@@ -467,7 +467,8 @@ void World::bringIn(const std::vector<EntityId>& ids) {
         Entity& e = *get(id);
         e.active = true;
         e.thinking = false;
-        e.hidden = e.fields.boolean("flags.hide");
+        // Things that come and go have a field of their own for it, besides the flag that all have.
+        e.hidden = e.fields.boolean("flags.hide") || e.fields.boolean("hide");
         e.activatable = e.fields.boolean("flags.isActivatable", true);
         e.targets = e.fields.names("targets");
         e.actor.reset();

@@ -56,6 +56,7 @@ GameInput Bot::straight(Vec3 goal) {
     const float off = std::remainder(std::atan2(d.y, d.x) - game_.yaw(), 2 * kPi);
     in.forward = std::cos(off), in.right = -std::sin(off), in.sprint = flat(d) > 300;
     watchProgress();
+    if (stuck_ > 0.1f && game_.hud().prompt == "Open") in.use = int(game_.seconds() * 6) % 2 == 0;
     if (stuck_ > 0.4f) in.jump = int(game_.seconds() * 3) % 2 == 0;
     if (stuck_ > 1.2f) startAround();
     goAround(in);
@@ -66,7 +67,7 @@ GameInput Bot::straight(Vec3 goal) {
 // Trembling between two rocks is no progress either.
 void Bot::watchProgress() {
     const Vec3 feet = game_.playerFeet();
-    if (flat(feet - lastFeet_) > 10) lastFeet_ = feet, stuck_ = 0;
+    if (flat(feet - lastFeet_) > 10 || game_.climbing()) lastFeet_ = feet, stuck_ = 0;
     else stuck_ += kStep;
 }
 
@@ -100,7 +101,8 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
     const HudState hud = game_.hud();
     in.heal = hud.health < 45 && int(game_.seconds() * 4) % 2 == 0;
 
-    Bandit* enemy = fight ? nearest(true) : nullptr;
+    // Without rounds it is better to keep going.
+    Bandit* enemy = fight && hud.clip + hud.reserve > 0 ? nearest(true) : nullptr;
     if (enemy) {
         watching_ += kStep;
         const Vec3 at = game_.solids().sees(game_.playerEye(), enemy->chest()) ? enemy->chest() : enemy->feet() + (enemy->eye() - enemy->feet()) * 0.88f;
@@ -121,9 +123,17 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
     if (repath_ <= 0 || lengthSq(goal - pathGoal_) > 100 * 100) {
         NavOptions o;
         o.maxDrop = 250;
-        o.obstacles = game_.solids().obstacles(Mover::Player).data(), o.obstacleCount = game_.solids().obstacles(Mover::Player).size();
+        // Settlers do not step aside, except that one may be the goal.
+        std::vector<Aabb> obstacles = game_.solids().obstacles(Mover::Player);
+        const size_t things = obstacles.size();
+        for (const LevelSolids::Body& b : game_.solids().bodies)
+            if (flat(b.feet - goal) > 70 && flat(b.feet - feet) > b.radius + 18) obstacles.push_back({b.feet - Vec3{b.radius, b.radius, 0}, b.feet + Vec3{b.radius, b.radius, b.height}});
+        o.obstacles = obstacles.data(), o.obstacleCount = obstacles.size();
         o.snapDistance = 160;
-        noWay_ = !game_.assets().nav.empty() && !game_.assets().nav.findPath(feet, goal, o, scratch_, path_);
+        const NavMesh& nav = game_.assets().nav;
+        noWay_ = !nav.empty() && !nav.findPath(feet, goal, o, scratch_, path_);
+        // Somebody in a doorway may move on.
+        if (noWay_ && obstacles.size() > things) o.obstacleCount = things, noWay_ = !nav.findPath(feet, goal, o, scratch_, path_);
         pathGoal_ = goal, next_ = 1, repath_ = 1;
     }
     Vec3 to = goal;
@@ -140,7 +150,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
     in.sprint = flat(goal - feet) > 400;
     // Doors, and whatever else stops it.
     watchProgress();
-    if (game_.useTarget() != kNoEntity && stuck_ > 0.1f) in.use = int(game_.seconds() * 6) % 2 == 0;
+    if (stuck_ > 0.1f && game_.hud().prompt == "Open") in.use = int(game_.seconds() * 6) % 2 == 0;
     if (stuck_ > 0.7f) in.jump = int(game_.seconds() * 3) % 2 == 0;
     if (stuck_ > 1.4f) startAround();
     goAround(in);

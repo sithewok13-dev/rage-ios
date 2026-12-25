@@ -322,6 +322,27 @@ Objective Story::objective(World& world) {
         }
         return nullptr;
     };
+    // Who has the next job of the main story. When there are several, the one that most of the others wait for: the
+    // rest is off the main path.
+    const auto nextJob = [&](std::string& found) -> const Entity* {
+        int most = -1;
+        const auto offered = [&](const Interactions& all) -> const std::string* {
+            const TalkChoice c = chooseTalk(all, jobs_, query(), heard_);
+            return c.what == TalkChoice::What::Offer ? &c.item->job : nullptr;
+        };
+        person([&, this](const Interactions& all) {
+            const std::string* name = offered(all);
+            const Field* job = name ? decls_.find("job", *name) : nullptr;
+            if (!job || job->text("edit.jobType") != "JOBTYPE_REQUIRED") return false;
+            if (const int n = waitingFor(world, *name); n > most) most = n, found = *name;
+            return false;
+        });
+        if (most < 0) return nullptr;
+        return person([&](const Interactions& all) {
+            const std::string* name = offered(all);
+            return name && *name == found;
+        });
+    };
     // The newest note, but a job may leave one about another that nobody took.
     std::string newest;
     for (const std::string& n : jobs_.notes()) {
@@ -331,38 +352,46 @@ Objective Story::objective(World& world) {
         if (job.empty() || s == JobState::Accepted || s == JobState::ReadyToTurnIn) newest = n;
     }
     if (newest.empty()) {
-        // A job in the background may know with whom it goes on.
+        // A job in the background may know with whom it goes on, or what to fetch.
         for (const auto& [name, state] : jobs_.states()) {
             const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
-            if (!job || job->text("edit.completeNPCName").empty() || !firstOf(*job, "edit.acceptedMiniMapTravelEnt")) continue;
+            if (!job || !firstOf(*job, "edit.acceptedMiniMapTravelEnt")) continue;
             o.job = name, o.personKey = job->text("edit.completeNPCName");
+            if (o.personKey.empty())
+                for (const Field* c : job->list("edit.completion"))
+                    if (o.noteKey.empty() && c->text("completion") == "JOBCOMPLETE_JUSTDISPLAY") o.noteKey = c->text("triggerMessage");
             return o;
         }
         // Else somebody has the next job of the main story.
-        // When there are several, the one that most of the others wait for: the rest is off the main path.
-        const Entity* e = nullptr;
-        int most = -1;
-        person([&, this](const Interactions& all) {
-            const TalkChoice c = chooseTalk(all, jobs_, query(), heard_);
-            const Field* job = c.what == TalkChoice::What::Offer ? decls_.find("job", c.item->job) : nullptr;
-            if (!job || job->text("edit.jobType") != "JOBTYPE_REQUIRED") return false;
-            if (const int n = waitingFor(world, c.item->job); n > most) most = n, o.job = c.item->job;
-            return false;
-        });
-        if (most >= 0)
-            e = person([&](const Interactions& all) {
-                const TalkChoice c = chooseTalk(all, jobs_, query(), heard_);
-                return c.what == TalkChoice::What::Offer && c.item->job == o.job;
-            });
+        const Entity* e = nextJob(o.job);
         if (e && !e->fields.text("npcName").empty()) o.personKey = e->fields.text("npcName"), there(e);
         return o;
     }
     o = objectiveOf(world, newest);
+    // It may be over with another job that somebody has yet to give.
+    if (const Field* job = o.hasPlace ? nullptr : decls_.find("job", o.job))
+        for (const Field* c : job->list("edit.completion")) {
+            const std::string other = c->text("jobDecl");
+            if (o.hasPlace || other.empty() || jobs_.state(other) != JobState::None) continue;
+            there(person([&](const Interactions& all) {
+                const TalkChoice t = chooseTalk(all, jobs_, query(), heard_);
+                return t.what == TalkChoice::What::Offer && sameName(t.item->job, other);
+            }));
+        }
     // It may wait for another job that is under way: then the way is that one's.
     const std::vector<std::string>& notes = jobs_.notes();
     for (auto n = notes.rbegin(); n != notes.rend() && !o.hasPlace; ++n)
         if (*n != newest)
             if (const Objective other = objectiveOf(world, *n); other.hasPlace && jobs_.state(other.job) == JobState::Accepted) o.hasPlace = true, o.place = other.place, o.entity = other.entity;
+    // Or for a small one without a note, that only sends the player to somebody. It may be ready at once.
+    for (const auto& [name, state] : jobs_.states()) {
+        if (o.hasPlace || (state != JobState::Accepted && state != JobState::ReadyToTurnIn)) continue;
+        const Field* job = decls_.find("job", name);
+        if (job && job->text("edit.jobType") == "JOBTYPE_DATAMANAGEMENT" && !job->text("edit.completeNPCName").empty()) firstOf(*job, "edit.acceptedMiniMapTravelEnt");
+    }
+    // Or it takes another job first, and somebody here has that.
+    std::string next;
+    if (!o.hasPlace) there(nextJob(next));
     return o;
 }
 

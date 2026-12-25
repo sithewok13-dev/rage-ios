@@ -168,7 +168,11 @@ TEST(roads) {
     CHECK(!drive.empty());
     CHECK_NEAR(far(drive), 990 + 100 + 1000 + 1100, 60);
     for (size_t i = 1; i < drive.size(); ++i) CHECK(length(drive[i].position - drive[i - 1].position) <= 201);
-    CHECK(far(r.route({10, -50, 0}, {-20, 980, 0}, true)) < 1100);
+    CHECK(far(r.route({10, -50, 0}, {-20, 980, 0}, RoadNetwork::Use::Walk)) < 1100);
+    // Who drives stays on the road as long as it leads there, and gets off where only a path goes on.
+    const auto both = r.route({10, -50, 0}, {-20, 500, 0}, RoadNetwork::Use::DriveThenWalk);
+    CHECK(both.size() > 3 && !both.front().onFoot && both.back().onFoot && std::fabs(both.back().position.y - 500) < 1);
+    CHECK(far(r.route({10, -50, 0}, {40, 1000, 0}, RoadNetwork::Use::DriveThenWalk)) > 2500);
     CHECK(r.route({0, 0, 0}, {9000, 500, 0}).empty());
     const auto back = r.route({900, 10, 0}, {200, -10, 0});
     CHECK(back.size() >= 2 && back.front().position.x > back.back().position.x);

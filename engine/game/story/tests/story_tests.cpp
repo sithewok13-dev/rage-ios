@@ -361,6 +361,14 @@ TEST(the_objective_leads_there_and_back) {
     r.world->applyJob("jobs/meet", JobState::Accepted);
     o = r.story.objective(*r.world);
     CHECK(o.personKey == "#bell" && o.hasPlace && o.entity == r.world->find("bell")->id);
+    // Or what to fetch, in words of its own.
+    r.world->applyJob("jobs/meet", JobState::Completed);
+    r.files["job/jobs/get"] = "{ edit = { acceptedMiniMapTravelEnt = { num = 1; item[0] = \"bell\"; }"
+                              " completion = { num = 2; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; } item[1] = { completion = \"JOBCOMPLETE_JUSTDISPLAY\"; triggerMessage = \"#get\"; } } } }";
+    r.world->applyJob("jobs/get", JobState::Accepted);
+    o = r.story.objective(*r.world);
+    CHECK(o.noteKey == "#get" && o.personKey.empty() && o.entity == r.world->find("bell")->id);
+    r.world->applyJob("jobs/get", JobState::Completed);
     // To the level that the job is about.
     r.world->applyJob(kJob, JobState::Accepted);
     o = r.story.objective(*r.world);

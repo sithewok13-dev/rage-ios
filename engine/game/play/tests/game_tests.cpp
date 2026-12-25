@@ -38,6 +38,47 @@ TEST(player_walks_sprints_crouches_and_jumps) {
     CHECK(r.game->playerFeet().x < 2000);
 }
 
+TEST(ladders_lead_up_and_down) {
+    // A platform with a ladder at its edge, and an unseen fence all round the upper end.
+    Rig r({{{200, -100, 0}, {500, 100, 200}}, {{194, -20, 0}, {199, 20, 200}, kContentsPlayerClip, kSurfaceLadder}, {{170, -100, 190}, {240, 100, 400}, kContentsPlayerClip | kContentsMonsterClip}});
+    CHECK(r.start(""));
+    CHECK(r.game->assets().solids.ladders().size() == 1);
+    const Ladder& l = r.game->assets().solids.ladders()[0];
+    CHECK(l.foot.x < 190 && l.foot.z < 5 && l.landing.x > 240 && l.landing.x < 300 && l.landing.z > 195);
+    r.run(1.6, forward());
+    CHECK(r.game->climbing() && r.game->playerFeet().z > 40 && r.game->playerFeet().z < 150);
+    const float held = r.game->playerFeet().z;
+    r.run(1);
+    CHECK(r.game->climbing() && std::fabs(r.game->playerFeet().z - held) < 1);
+    CHECK(r.game->playerAlive() && !r.game->calm());
+    GameInput back;
+    back.forward = -1;
+    r.run(0.3, back);
+    CHECK(r.game->playerFeet().z < held - 20);
+    for (int i = 0; i < 40 && !(r.game->playerGrounded() && r.game->playerFeet().z > 195); ++i) r.run(0.1, forward());
+    CHECK(!r.game->climbing() && r.game->playerGrounded() && r.game->playerFeet().x > 240 && r.game->playerFeet().z > 195);
+    // Down again, by going toward it, and without a scratch.
+    r.game->placePlayer(l.landing, kPi);
+    r.run(0.2, forward());
+    CHECK(!r.game->climbing());
+    r.run(3.5, forward());
+    CHECK(r.game->playerGrounded() && r.game->playerFeet().z < 5 && r.game->playerFeet().x < 200);
+    CHECK(r.game->world().get(r.game->world().player())->actor->health > 99);
+    // A jump lets go.
+    r.game->placePlayer({150, 0, 0}, 0);
+    r.run(1, forward());
+    CHECK(r.game->climbing());
+    GameInput jump;
+    jump.jump = true;
+    r.run(0.1, jump);
+    CHECK(!r.game->climbing());
+    r.run(1.5);
+    CHECK(r.game->playerGrounded() && r.game->playerFeet().z < 5);
+    // One that ends below a ceiling leads nowhere.
+    Rig shut({{{200, -100, 0}, {500, 100, 200}}, {{194, -20, 0}, {199, 20, 200}, kContentsPlayerClip, kSurfaceLadder}, {{-900, -900, 210}, {900, 900, 400}}});
+    CHECK(shut.assets.solids.ladders().empty());
+}
+
 TEST(doors_and_props_block_until_they_move) {
     const std::string leaf = "clipModelInfo = { clipModelName = \"test/leaf\"; } renderModelInfo = { model = \"test/leaf\"; }\n";
     const std::string crate = "clipModelInfo = { clipModelName = \"test/crate\"; } renderModelInfo = { model = \"test/crate\"; } solid = true;\n";

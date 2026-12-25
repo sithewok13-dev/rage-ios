@@ -162,6 +162,26 @@ TEST(another_vehicle_takes_the_place_of_the_first) {
     CHECK(t.game().driving() && t.game().hud().speed > 5 && t.reload() && t.game().driving() && t.game().car()->kind->key == kLaterKey);
 }
 
+TEST(a_vehicle_waits_far_from_the_one_left_behind) {
+    Trip t;
+    CHECK(t.enter());
+    t.rig.assets.map = kTown;
+    t.rig.assets.entities += entity("spare", "idVehicle_Car", at(4600, 0, 30)) + entity("hand_over", "idTarget_AssignVehicle", at(4600, 0, 30) + "keyDecl = \"" + std::string(kKey) + "\"; " + target("spare"));
+    t.rig.game = std::make_unique<Game>(t.rig.assets);
+    CHECK(t.game().start(t.options, t.error));
+    const auto car = [&] { return t.game().car()->vehicle.position(); };
+    t.game().placePlayer({4400, 0, 0}, 0);
+    t.rig.run(1);
+    CHECK(length(car() - Vec3{-300, 0, 30}) < 40);  // no key, no vehicle
+    t.campaign.story().give(kKey, 1);
+    t.rig.run(1);
+    CHECK(length(car() - Vec3{4600, 0, 30}) < 40 && !t.game().world().find("spare")->present());
+    // Only once.
+    t.game().car()->vehicle.place({-300, 0, 30}, 0);
+    t.rig.run(1);
+    CHECK(length(car() - Vec3{-300, 0, 30}) < 40);
+}
+
 TEST(a_vehicle_on_its_back_can_be_used_again) {
     Trip t;
     CHECK(t.enter());

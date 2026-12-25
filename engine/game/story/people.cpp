@@ -14,6 +14,7 @@ constexpr float kFade = 0.33f;       // the 10 frames that nearly all edges of t
 const float kMostLookYaw = radians(50), kMostLookPitch = radians(35);
 const float kTurnRate = radians(170);
 constexpr int kFaceChannel = 7;
+constexpr float kSidestep = 12;      // a clip that goes less far is no step to another place
 const char* const kVoiceLanguage = "english";
 
 float angleBetween(float to, float from) { return std::remainder(to - from, 2 * kPi); }
@@ -266,7 +267,8 @@ void Person::lineOver(People& all, World& world) {
         say(all, i->endVo, Reason::End);
     } else if (why == Reason::Offer || why == Reason::End) {
         const Field* job = all.decls_.find("job", i->job);
-        if (job && job->boolean("edit.aiAcceptImmediatly")) {  // spelled like that
+        // Spelled like that. And there is nothing to ask about what only keeps track.
+        if (job && (job->boolean("edit.aiAcceptImmediatly") || job->text("edit.jobType") == "JOBTYPE_DATAMANAGEMENT")) {
             world.applyJob(i->job, JobState::Accepted);
             say(all, i->byeVo, Reason::Bye);
             return;
@@ -337,6 +339,26 @@ void Person::step(People& all, World& world, const Listener& who, float dt) {
     if (!acting_ && !speaking_ && !waiting_) roam(all, world, dt);
     if (walking()) walk(all, world, who, dt);
     animate(all, dt, who);
+    shift(all, world);
+}
+
+// A scene may have him step aside with a clip, and count on it: somebody else has to get past him.
+void Person::shift(People& all, World& world) {
+    const RigidTransform moved = std::exchange(moved_, {});
+    const AnimClip* c = player_.clip();
+    if (!inScene_ || walking() || gesturing_ || poseNode_ < 0 || !c || player_.looping()) return;
+    const Vec3 whole = c->root(c->lastFrame()).translation;
+    if (length(Vec3{whole.x, whole.y, 0}) < kSidestep) return;
+    const float turn = 2 * std::atan2(moved.rotation.z, moved.rotation.w);
+    if (lengthSq(moved.translation) < 1e-8f && std::fabs(turn) < 1e-5f) return;
+    Vec3 to = feet_ + transformPoint(Mat4::rotationZ(yaw_), Vec3{moved.translation.x, moved.translation.y, 0});
+    if (float height; all.sources_.floor) {
+        if (!all.sources_.floor(to, height)) return;  // not off the edge of anything
+        to.z = height;
+    }
+    feet_ = to;
+    yaw_ = home_ = std::remainder(yaw_ + turn, 2 * kPi);
+    world.setTransform(entity_, to, Axis::fromAngles(0, yaw_ * 180 / kPi, 0));
 }
 
 void Person::animate(People& all, float dt, const Listener& who) {
@@ -389,7 +411,7 @@ void Person::animate(People& all, float dt, const Listener& who) {
         go(talkNode_);
     }
     if (web_) advance(all);
-    player_.update(dt);  // they stay in place: where the clip would take them does not count
+    moved_ = player_.update(dt);  // counts only in scenes, see shift(); else they stay in place
     if (face_ && (faceFrame_ += dt * float(std::max(1, face_->framesPerSecond()))) > face_->lastFrame()) face_ = nullptr;
 
     float yaw = 0, pitch = 0;

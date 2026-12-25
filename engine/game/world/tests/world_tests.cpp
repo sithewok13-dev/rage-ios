@@ -155,7 +155,9 @@ TEST(show_hide_remove_teleport) {
                  entity("hide", "idTarget_Hide", "reuseable = true;" + targets({"THING"})) +
                  entity("remove", "idTarget_Remove", targets({"thing", "nobody"})) +
                  entity("tele", "idTarget_Teleport", "targetActivator = true;" + at(1, 2, 3) + targets({"thing"})) +
-                 entity("off", "idTarget_Hide", "flags = { isActivatable = false; }" + targets({"tele"}))));
+                 entity("off", "idTarget_Hide", "flags = { isActivatable = false; }" + targets({"tele"})) +
+                 entity("wall", "idDynamicEntity", "hide = true;")));  // the maps write it like this, too
+    CHECK(r.world.find("wall")->hidden);
     const EntityId p = r.world.spawnPlayer();
     const EntityId thing = r.world.find("thing")->id;
     auto go = [&](const char* n) {

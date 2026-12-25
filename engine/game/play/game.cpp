@@ -8,6 +8,8 @@ namespace {
 constexpr float kStep = 1.0f / kTicksPerSecond;
 
 // Chosen by feel: the data does not say how fast people run.
+constexpr float kClimbSpeed = 130, kOverEdge = 0.4f;
+constexpr const char* kRungSound = "footsteps/boots/ladder_metal";
 constexpr float kRunSpeed = 200, kSprintSpeed = 300, kCrouchSpeed = 95, kGravity = 1066, kJumpHeight = 42;
 constexpr float kRadius = 16, kStepHeight = 20;
 constexpr float kReach = 110;             // of the use button
@@ -20,6 +22,8 @@ constexpr const char* kHandsModel = "player/fp_hands.md6";
 
 // Something solid closer to it than this belongs to the thing itself or to what it is fixed to.
 constexpr float kFarOn = 1200;
+constexpr float kSettlerRadius = 14;
+constexpr float kPushFor = 0.6f;   // seconds of pushing until a settler lets the player by
 constexpr float kUnitsPerMeter = 39.37f;
 constexpr float kBackOnRoad = 2500;  // from where somebody died in the vehicle
 constexpr float kCalm = 4;  // seconds without a fight until dying leads back to here
@@ -64,6 +68,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), silenced_.clear(), objects_.clear();
     ride_.clear(), doorMiddles_.clear();
+    climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed);
     people_.reset(), car_.reset();
@@ -106,7 +111,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     motion_ = CharacterMotion();
     phase_ = Phase::Playing;
     ticks_ = 0, rest_ = 0, ahead_ = 1;
-    pitch_ = kick_ = walked_ = stride_ = handsMove_ = healing_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = 0;
+    pitch_ = kick_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = 0;
     sinceHurt_ = sincePain_ = 1e9f;
     eyeHeight_ = eyeBefore_ = standEye_;
     crouching_ = jumpHeld_ = useHeld_ = healHeld_ = fireHeld_ = killMark_ = false;
@@ -178,6 +183,7 @@ void Game::placePlayer(Vec3 feet, float yaw) {
     motion_.feet = before_ = feet;
     yaw_ = yaw, pitch_ = 0, fallSpeed_ = 0;
     ride_.clear();
+    climbing_ = false, stepOver_ = {};
     world_->setTransform(world_->player(), feet, playerAxis());
 }
 
@@ -323,9 +329,23 @@ void Game::placeBodies() {
         const Entity* e = world_->get(b->entity());
         if (e && e->present() && !b->dead()) solids_->bodies.push_back({b->entity(), b->feet(), b->capsule().radius, b->capsule().height});
     }
-    if (people_)
-        for (const Person& p : people_->all())
-            if (people_->present(p) && lengthSq(p.feet() - motion_.feet) < 400 * 400) solids_->bodies.push_back({p.entity(), p.feet(), 14, 80});
+    if (people_) {
+        // Settlers stand on narrow catwalks, some of them on purpose. Whoever keeps pushing gets past them.
+        EntityId pressed = kNoEntity;
+        bool between = false;
+        for (const Person& p : people_->all()) {
+            const Vec3 d = p.feet() - motion_.feet;
+            if (!people_->present(p) || lengthSq(d) > 400 * 400) continue;
+            const float away = length(Vec3{d.x, d.y, 0});
+            const bool level = std::fabs(d.z) < 80;
+            if (level && away < kRadius + kSettlerRadius + 4 && dot(d, wish_) > 0.3f * away) pressed = p.entity();
+            if (p.entity() == letBy_ && level && away < kRadius + kSettlerRadius + 6) between = true;
+            else solids_->bodies.push_back({p.entity(), p.feet(), kSettlerRadius, 80});
+        }
+        if (!between) letBy_ = kNoEntity;
+        pushing_ = pressed == kNoEntity ? 0 : pushing_ + kStep;
+        if (pushing_ > kPushFor) letBy_ = pressed;
+    }
     if (car_ && !car_->driven)
         for (float x : {-28.0f, 28.0f})
             solids_->bodies.push_back({kNoEntity, car_->vehicle.position() + car_->vehicle.forward() * x, 30, 46});
@@ -381,6 +401,9 @@ void Game::movePlayer(const GameInput& in) {
     const bool sprint = in.sprint && in.forward > 0.5f && !crouching_ && gun_.zoom() <= 0 && !gun_.reloading();
     float speed = crouching_ ? kCrouchSpeed : sprint ? kSprintSpeed : kRunSpeed;
     speed *= 1 + (gun_.def().zoomMove - 1) * gun_.zoom();
+    wish_ = wish;
+
+    if (climb(in, wish)) return tendHealth(in);
 
     const bool jump = in.jump && !jumpHeld_ && motion_.canJump() && !crouching_;
     jumpHeld_ = in.jump;
@@ -405,6 +428,70 @@ void Game::movePlayer(const GameInput& in) {
         }
     }
     tendHealth(in);
+}
+
+// Toward a ladder leads up and away from it down, wherever one looks. A jump lets go.
+bool Game::climb(const GameInput& in, Vec3 wish) {
+    letGo_ = std::max(0.0f, letGo_ - kStep);
+    const bool held = std::exchange(climbing_, false);
+    if (held && lengthSq(stepOver_) > 0) {
+        // Over the edge, to or from the floor above.
+        const Vec3 d = stepOver_ - motion_.feet;
+        const float left = length(d), way = kRunSpeed * kStep;
+        motion_.feet = left > way ? motion_.feet + d * (way / left) : stepOver_;
+        motion_.velocity = {}, motion_.grounded = false;
+        if (left <= way) stepOver_ = {};
+        return climbing_ = true;
+    }
+    if (letGo_ > 0) return false;
+    bool above = false;
+    for (const Ladder& ladder : assets_.solids.ladders()) {
+        const Aabb& l = ladder.box;
+        const Vec3 feet = motion_.feet;
+        Vec3 on = l.center() - ladder.landing;
+        on.z = 0, on = normalize(on);
+        // From above, by keeping on toward it.
+        if (motion_.grounded && length(feet - ladder.landing) < 40 && dot(wish, on) > 0.7f) {
+            above = true, onEdge_ += kStep;
+            if (onEdge_ < kOverEdge) break;
+            onEdge_ = 0;
+            stepOver_ = Vec3{ladder.foot.x, ladder.foot.y, l.max.z - 12};
+            return climbing_ = true;
+        }
+        Vec3 to = Vec3{clampf(feet.x, l.min.x, l.max.x), clampf(feet.y, l.min.y, l.max.y), feet.z} - feet;
+        const float away = length(to);
+        if (away > kRadius + 14 || feet.z > l.max.z || feet.z < l.min.z - 40) continue;
+        if (away > 1e-3f) to = to * (1 / away);
+        else to = normalize(Vec3{l.center().x - feet.x, l.center().y - feet.y, 0});
+        const float push = dot(wish, to);
+        if (motion_.grounded && push < 0.5f) continue;
+        // Whoever jumps past does not mean to climb; whoever falls along it does.
+        if (!held && !motion_.grounded && push < 0.3f && motion_.velocity.z > -60) continue;
+        if (in.jump && !jumpHeld_ && held) {
+            letGo_ = 0.5f, jumpHeld_ = true, motion_.velocity = to * -120 + Vec3{0, 0, 120};
+            sound("player_jump", feet, uint64_t(world_->player()));
+            return false;
+        }
+        const LevelSolids::Query solid(*solids_, Mover::Player, world_->player(), false);
+        const float up = std::fabs(push) < 0.15f ? 0 : push * kClimbSpeed;
+        motion_.feet = slideCapsule(solid, tuning_.capsule, feet, (wish - to * push) * (kClimbSpeed * 0.5f * kStep), false, tuning_.minGroundZ, nullptr);
+        bool hit = false;
+        motion_.feet = sweepVertical(solid, tuning_.capsule, motion_.feet, up * kStep, &hit);
+        if (hit && up < 0) {
+            motion_.velocity = {};  // back on the floor
+            return false;
+        }
+        jumpHeld_ = in.jump;
+        motion_.velocity = {}, motion_.grounded = false, fallSpeed_ = 0;
+        handsMove_ += (0 - handsMove_) * std::min(1.0f, kStep * 8);
+        walked_ += std::fabs(motion_.feet.z - feet.z);
+        if (walked_ > 34) walked_ = 0, sound(kRungSound, motion_.feet);
+        // Up to the last rung, or to the edge overhead.
+        if (up > 0 && (motion_.feet.z >= l.max.z - 2 || (hit && motion_.feet.z > l.max.z - 90))) stepOver_ = ladder.landing;
+        return climbing_ = true;
+    }
+    if (!above) onEdge_ = 0;
+    return false;
 }
 
 void Game::tendHealth(const GameInput& in) {
