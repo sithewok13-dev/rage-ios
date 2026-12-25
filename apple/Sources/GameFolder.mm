@@ -1,5 +1,7 @@
 #import "GameFolder.h"
 
+#include "engine/formats/zip_unpack.h"
+
 @implementation GameFolder
 
 + (NSURL*)documents {
@@ -10,7 +12,8 @@
     NSURL* note = [[self documents] URLByAppendingPathComponent:@"Put the Rage folder here.txt"];
     if ([NSFileManager.defaultManager fileExistsAtPath:note.path]) return;
     NSString* text = @"Copy the game folder from your own copy of RAGE (2011) here and name it \"Rage\".\n"
-                     @"It should contain the game's \"base\" folder. Then open the Rage app again.\n";
+                     @"It should contain the game's \"base\" folder. Zip files named \"rage-...\" can be put\n"
+                     @"here as they are; the app unpacks them. Then open the Rage app again.\n";
     [text writeToURL:note atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
@@ -34,6 +37,32 @@
     // Tens of gigabytes the user already has elsewhere: keep them out of iCloud backups.
     if (found) [found setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
     return found;
+}
+
++ (NSArray<NSURL*>*)packs {
+    NSArray<NSURL*>* entries = [NSFileManager.defaultManager contentsOfDirectoryAtURL:[self documents]
+                                                           includingPropertiesForKeys:nil
+                                                                              options:NSDirectoryEnumerationSkipsHiddenFiles
+                                                                                error:nil];
+    NSMutableArray<NSURL*>* packs = [NSMutableArray array];
+    for (NSURL* u in entries) {
+        NSString* name = u.lastPathComponent.lowercaseString;
+        if ([name hasPrefix:@"rage-"] && [name hasSuffix:@".zip"]) [packs addObject:u];
+    }
+    [packs sortUsingComparator:^(NSURL* a, NSURL* b) {
+        return [a.lastPathComponent localizedStandardCompare:b.lastPathComponent];
+    }];
+    return packs;
+}
+
++ (NSString*)unpack:(NSURL*)pack progress:(void (^)(float))progress {
+    NSURL* folder = [self find] ?: [[self documents] URLByAppendingPathComponent:@"Rage" isDirectory:YES];
+    std::string error;
+    if (!rage::unpackStoredZip(pack.fileSystemRepresentation, folder.fileSystemRepresentation, error,
+                               [progress](float done) { progress(done); }))
+        return [NSString stringWithFormat:@"%@: %s.", pack.lastPathComponent, error.c_str()];
+    [NSFileManager.defaultManager removeItemAtURL:pack error:nil];
+    return nil;
 }
 
 @end
