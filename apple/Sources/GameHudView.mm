@@ -201,6 +201,13 @@ static void put(UILabel* label, NSString* s) {
     NSString* offer = hud.offerGiver.empty() ? text(hud.offerText) : [NSString stringWithFormat:@"%@: %@", text(hud.offerGiver), text(hud.offerText)];
     put(_offerText, _usingPad ? [offer stringByAppendingString:@"\n\nA: accept     B: decline"] : offer);
     _offer.hidden = !hud.offer;
+    if (hud.offer) {
+        // From the top down, as far as it needs and there is room.
+        CGRect f = _offerText.frame;
+        const CGFloat room = _offer.bounds.size.height - 52;
+        f.size.height = std::min(room, std::ceil([_offerText sizeThatFits:CGSizeMake(f.size.width, CGFLOAT_MAX)].height));
+        if (!CGRectEqualToRect(f, _offerText.frame)) _offerText.frame = f;
+    }
     put(_objective, text(hud.objective));
     put(_prompt, hud.offer ? @"" : text(hud.prompt));
     put(_title, hud.dead ? @"You died" : hud.offer ? @"" : text(hud.title));

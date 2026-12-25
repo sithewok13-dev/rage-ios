@@ -38,6 +38,16 @@
     XCTAssertTrue([XCUIScreen.mainScreen.screenshot.PNGRepresentation writeToFile:path atomically:YES]);
 }
 
+// They are round.
+- (void)checkApart:(NSArray<NSString*>*)names {
+    for (NSUInteger i = 0; i < names.count; ++i)
+        for (NSUInteger j = 0; j < i; ++j) {
+            const CGRect a = _app.buttons[names[i]].frame, b = _app.buttons[names[j]].frame;
+            const CGFloat apart = hypot(CGRectGetMidX(a) - CGRectGetMidX(b), CGRectGetMidY(a) - CGRectGetMidY(b));
+            XCTAssertGreaterThan(apart, (a.size.width + b.size.width) / 2, @"%@ and %@", names[i], names[j]);
+        }
+}
+
 - (void)dragFrom:(CGVector)a to:(CGVector)b hold:(NSTimeInterval)hold {
     [[_app coordinateWithNormalizedOffset:a] pressForDuration:0.05
                                          thenDragToCoordinate:[_app coordinateWithNormalizedOffset:b]
@@ -104,6 +114,7 @@
     XCTAssertFalse(_app.buttons[@"Fly"].exists);
     for (NSString* name in @[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Levels", @"Next weapon", @"Throw", @"Next throwable", @"Next ammunition", @"Strike" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
     [self screenshot:@"mission-controls"];
+    [self checkApart:@[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Next weapon", @"Throw", @"Next throwable", @"Next ammunition", @"Strike" ]];
 
     // Firing, and looking around with the finger that fires.
     [fire tap];
@@ -152,6 +163,7 @@
     XCTAssertFalse(_app.buttons[@"Fire"].exists || _app.buttons[@"Reload"].exists);
     XCTAssertTrue(_app.staticTexts[@"64 km/h"].exists && _app.staticTexts[@"340 m"].exists);
     [self screenshot:@"driving-controls"];
+    [self checkApart:@[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use" ]];
     [_app.buttons[@"Boost"] pressForDuration:0.4];
     [_app.buttons[@"Handbrake"] tap];
     NSDictionary* s = [self status];
