@@ -1,0 +1,872 @@
+#include "engine/game/play/game.h"
+
+#include "engine/game/world/entities.h"
+
+namespace rage::game {
+namespace {
+
+constexpr float kStep = 1.0f / kTicksPerSecond;
+
+// Chosen by feel: the data does not say how fast people run.
+constexpr float kRunSpeed = 200, kSprintSpeed = 300, kCrouchSpeed = 95, kGravity = 1066, kJumpHeight = 42;
+constexpr float kRadius = 16, kStandHeight = 88, kCrouchHeight = 50, kStepHeight = 20;
+constexpr float kHipFov = 90;             // degrees across a 16:9 picture
+constexpr float kReach = 110;             // of the use button
+constexpr float kTakeRadius = 58;         // walking over things picks them up
+constexpr float kSafeFall = 900;          // units per second
+constexpr int kRoundsOnMelee = 4, kRoundsOnShooter = 8;
+constexpr float kRegenDelay = 6, kRegenPerSecond = 6;
+constexpr float kShotNoise = 1500;
+constexpr float kAssistRange = 1088;
+constexpr uint64_t kMusic = 1ull << 41, kLineSound = 1ull << 40;  // owners of sounds besides entities
+constexpr const char* kPistol = "weapon/pistol";
+constexpr const char* kHandsModel = "player/fp_hands.md6";
+
+float decay(float v, float seconds) { return std::max(0.0f, v - kStep / seconds); }
+
+// Vertical field of view of a 16:9 picture that is this wide.
+float verticalFov(float horizontal) { return 2 * std::atan(std::tan(horizontal / 2) * 9 / 16); }
+
+Mat4 matrix(Vec3 origin, const Axis& a, Vec3 scale = {1, 1, 1}) {
+    Mat4 m;
+    const Vec3 axes[3] = {a.x * scale.x, a.y * scale.y, a.z * scale.z};
+    for (int c = 0; c < 3; ++c)
+        for (int r = 0; r < 3; ++r) m.at(r, c) = axes[c][r];
+    for (int r = 0; r < 3; ++r) m.at(r, 3) = origin[r];
+    return m;
+}
+
+// Axes with x along a direction.
+Axis along(Vec3 x) {
+    Axis a;
+    a.x = normalize(x, {1, 0, 0});
+    a.y = normalize(cross(std::fabs(a.x.z) < 0.99f ? Vec3{0, 0, 1} : Vec3{1, 0, 0}, a.x));
+    a.z = cross(a.x, a.y);
+    return a;
+}
+
+}  // namespace
+
+const char* phaseName(Game::Phase p) {
+    static const char* names[] = {"playing", "cinematic", "dead", "complete"};
+    return names[size_t(p)];
+}
+
+Game::Game(const GameAssets& assets) : assets_(assets) {}
+Game::~Game() = default;
+
+bool Game::start(const GameOptions& options, std::string& error) {
+    options_ = options;
+    world_.reset();
+    bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), silenced_.clear(), objects_.clear();
+    ride_.clear();
+    rng_.seed(options.seed);
+    jobs_ = std::make_unique<JobLog>(*assets_.decls);
+    world_ = std::make_unique<World>(*assets_.decls, *jobs_);
+    WorldOptions w;
+    w.seed = options.seed;
+    if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
+    solids_ = std::make_unique<LevelSolids>(assets_.solids);
+    solids_->collect(*world_, assets_.shapes);
+
+    // The player.
+    const Field* def = assets_.decls->find("entitydef", "player");
+    const Field none;
+    const Field& body = def && def->find("edit") ? *def->find("edit") : none;
+    standEye_ = std::min(kStandHeight - 2, float(body.vector("actorConstants.perception.eyeOffset", {0, 0, 86}).z));
+    crouchEye_ = std::max(kCrouchHeight - 8, float(body.vector("actorConstants.perception.crouchedEyeOffset", {0, 0, 32}).z));
+    stepSound_ = body.text("actorConstants.actorSounds.sndFootsteps");
+    painSound_ = body.text("actorConstants.actorSounds.sndPainLarge");
+    tuning_ = MotionTuning();
+    tuning_.capsule.radius = kRadius, tuning_.capsule.height = kStandHeight;
+    tuning_.stepHeight = kStepHeight, tuning_.gravity = kGravity, tuning_.walkSpeed = kRunSpeed;
+    motion_ = CharacterMotion();
+    phase_ = Phase::Playing;
+    ticks_ = 0, rest_ = 0, ahead_ = 1;
+    pitch_ = kick_ = walked_ = healing_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = 0;
+    sinceHurt_ = sincePain_ = 1e9f;
+    eyeHeight_ = eyeBefore_ = standEye_;
+    crouching_ = jumpHeld_ = useHeld_ = healHeld_ = fireHeld_ = killMark_ = false;
+    bandages_ = kills_ = 0;
+    film_ = {};
+    useTarget_ = kNoEntity;
+    travels_.clear();
+    tapped_ = {};
+    mission_.clear(), music_.clear(), prompt_.clear(), objective_.clear(), title_.clear(), text_.clear();
+
+    // What the level gives a player who starts right here.
+    hands_ = assets_.model(kHandsModel);
+    WeaponDef weapon;
+    int rounds = 0;
+    bool armed = false;
+    for (const Entity& e : world_->entities())
+        if (e.name == "world" || e.className == "idWorldspawn")
+            for (const Field* item : e.fields.list("devmapStartInventory")) {
+                const std::string name = item->text("item");
+                if (name.compare(0, 7, "weapon/") == 0) armed = true;
+                else if (name.compare(0, 5, "ammo/") == 0) rounds += int(item->number("count", 1));
+                else if (name.find("bandage") != std::string::npos) bandages_ += int(item->number("count", 1));
+            }
+    if (!readWeapon(*assets_.decls, kPistol, weapon)) weapon = WeaponDef(), weapon.name = kPistol, weapon.clipSize = 12;
+    if (!armed || rounds <= 0) rounds = 50;
+    if (weapon.shotSound.empty()) weapon.shotSound = "weapon/pistol/normal/shot_01", weapon.lastShotSound = "weapon/pistol/normal/shot_last_01";
+    pistol_ = assets_.model(weapon.handsModel);
+    float reload = 1.6f;
+    if (hands_ && assets_.anims)
+        if (const auto clip = assets_.anims(hands_->model.def, "pistol/reload", 0)) reload = std::max(0.8f, clip->seconds() - 0.35f);
+    gun_ = Gun();
+    gun_.equip(weapon, std::min(weapon.clipSize, rounds), std::max(0, rounds - weapon.clipSize), reload);
+
+    // Everyone and everything that can matter.
+    for (const Entity& e : world_->entities()) {
+        if (const auto it = assets_.objects.find(lowerName(e.name)); it != assets_.objects.end() && it->second.mesh != kNone)
+            objects_.push_back({e.id, it->second});
+        if (e.className == "idProp_Moveable" && !e.fields.text("inventoryDecl").empty())
+            pickups_.push_back({e.id, e.fields.text("inventoryDecl"), std::max(1, int(e.fields.number("inventoryCount", 1)))});
+    }
+    handsAlias_.clear();
+    handsPlayer_ = pistolPlayer_ = ClipPlayer();
+    playHands("bringup", false);
+
+    if (world_->spawnPlayer(assets_.playerStart) == kNoEntity && world_->spawnPlayer() == kNoEntity) return error = assets_.map + ": no place to start", false;
+    world_->get(world_->player())->actor->health = float(body.number("health", 100));
+    world_->get(world_->player())->actor->maxHealth = float(body.number("health", 100));
+    for (const Entity& e : world_->entities())
+        if (e.className == "idAI2" && e.present() && e.actor) {
+            bandits_.push_back(std::make_unique<Bandit>(*this, e));
+            banditOf_[e.id] = bandits_.back().get();
+        }
+    for (const Event& e : world_->takeEvents()) handle(e);
+    checkpoint();
+    // Settle on the floor before anyone looks.
+    for (int i = 0; i < 90 && !motion_.grounded; ++i) motion_.step(kStep, {}, 0, tuning_, LevelSolids::Query(*solids_, Mover::Player, world_->player()));
+    before_ = motion_.feet;
+    checkpoint();
+    return true;
+}
+
+bool Game::playerAlive() const {
+    const Entity* e = world_ ? world_->get(world_->player()) : nullptr;
+    return e && e->actor && !e->actor->dead;
+}
+
+Axis Game::playerAxis() const { return Axis::fromAngles(0, yaw_ * 180 / kPi, 0); }
+
+void Game::placePlayer(Vec3 feet, float yaw) {
+    motion_ = CharacterMotion();
+    motion_.feet = before_ = feet;
+    yaw_ = yaw, pitch_ = 0, fallSpeed_ = 0;
+    ride_.clear();
+    world_->setTransform(world_->player(), feet, playerAxis());
+}
+
+void Game::checkpoint() {
+    safePlace_ = motion_.feet;
+    safeYaw_ = yaw_;
+    calmFor_ = 0;
+}
+
+void Game::update(float dt, const GameInput& input) {
+    if (!world_) return;
+    if (dt > 0) rest_ += std::min(dt, 0.1f);
+    // A display at the same rate as the game must not alternate between no step and two because of small errors.
+    if (std::fabs(rest_ - kStep) < 0.002f) rest_ = kStep;
+    GameInput in = input;
+    // A button that is let go again before the next step still counts.
+    for (bool GameInput::*b : {&GameInput::jump, &GameInput::fire, &GameInput::reload, &GameInput::use, &GameInput::heal}) in.*b = tapped_.*b = tapped_.*b || in.*b;
+    if (rest_ < kStep) {
+        // Turning must not wait for the next step.
+        if (phase_ != Phase::Cinematic && playerAlive()) {
+            const float turn = 1 + (gun_.def().zoomTurn - 1) * gun_.zoom();
+            yaw_ = std::remainder(yaw_ + in.yaw * turn, 2 * kPi);
+            pitch_ = clampf(pitch_ + in.pitch * turn, -1.5f, 1.5f);
+        }
+    } else {
+        tapped_ = {};
+    }
+    while (rest_ >= kStep) {
+        rest_ -= kStep;
+        step(in);
+        in.yaw = in.pitch = 0;
+    }
+    ahead_ = rest_ < 1e-5f ? 1 : rest_ / kStep;
+}
+
+void Game::step(const GameInput& in) {
+    if (!world_) return;
+    ++ticks_;
+    ahead_ = 1;
+    hurt_ = decay(hurt_, 0.8f), hitMark_ = decay(hitMark_, 0.25f), muzzleFlash_ = decay(muzzleFlash_, 0.06f);
+    messageFor_ = std::max(0.0f, messageFor_ - kStep);
+    if (messageFor_ <= 0) title_.clear(), text_.clear();
+    for (Effect& e : effects_) e.age += kStep;
+    while (!effects_.empty() && effects_.front().age > effects_.front().life) effects_.pop_front();
+
+    if (film_.running) {
+        stepFilm();
+        useTarget_ = kNoEntity, prompt_.clear();
+        return;
+    }
+    if (phase_ != Phase::Dead) fade_ = decay(fade_, 0.7f);
+
+    before_ = motion_.feet;
+    eyeBefore_ = eyeHeight_;
+    if (playerAlive()) {
+        const float turn = 1 + (gun_.def().zoomTurn - 1) * gun_.zoom();
+        yaw_ = std::remainder(yaw_ + in.yaw * turn, 2 * kPi);
+        pitch_ = clampf(pitch_ + in.pitch * turn, -1.5f, 1.5f);
+        placeBodies();
+        movePlayer(in);
+        useThings(in);
+        const Gun::Result r = gun_.step(kStep, in.fire && ride_.empty(), in.reload, in.aim && motion_.grounded);
+        if (r.fired) fireGun();
+        if (r.dry) sound("pistol_dryfire", playerEye(), uint64_t(world_->player())), playHands("dryfire", false);
+        if (r.reloadStarted) sound("pistol_reload", playerEye(), uint64_t(world_->player())), playHands("reload", false);
+    } else {
+        deadFor_ += kStep;
+        eyeHeight_ += (14 - eyeHeight_) * (1 - std::exp(-5 * kStep));
+        motion_.step(kStep, {}, 0, tuning_, LevelSolids::Query(*solids_, Mover::Player, world_->player()));
+        fade_ = clampf((deadFor_ - 1.5f) / 1.5f, 0, 1);
+        if (deadFor_ > 4 || (deadFor_ > 1.5f && (in.fire || in.use) && !fireHeld_)) respawn();
+    }
+    fireHeld_ = in.fire || in.use;
+    animateHands(kStep);
+
+    int fighting = 0;
+    for (const std::unique_ptr<Bandit>& b : bandits_) {
+        const Entity* e = world_->get(b->entity());
+        if (!e || !e->present()) continue;
+        b->step(*this, kStep);
+        fighting += b->fighting();
+    }
+    for (Travel& t : travels_) {
+        const Entity* e = world_->get(t.entity);
+        if (!e) continue;
+        t.time = t.time < t.flight.seconds ? t.time + kStep : 0;  // the scripts start over at the end
+        const float at = t.curve.length() * flightProgress(t.flight, t.time);
+        const Vec3 d = t.curve.direction(at);
+        const Mat4 turn = Mat4::rotationZ(std::remainder(std::atan2(d.y, d.x) - t.yaw, 2 * kPi));
+        world_->setTransform(t.entity, t.curve.point(at) + t.offset, {transformVector(turn, t.axis.x), transformVector(turn, t.axis.y), t.axis.z});
+    }
+    world_->setTransform(world_->player(), motion_.feet, playerAxis());
+    world_->step();
+    for (const Event& e : world_->takeEvents()) handle(e);
+    solids_->follow(*world_);
+
+    // A quiet moment is a good one to come back to.
+    calmFor_ = fighting || !motion_.grounded || !playerAlive() ? 0 : calmFor_ + kStep;
+    if (calmFor_ > 8) checkpoint();
+    if (motion_.feet.z < assets_.solids.solid().bounds().min.z - 400) world_->damage(world_->player(), 1e6f, kNoEntity);
+}
+
+void Game::placeBodies() {
+    solids_->bodies.clear();
+    solids_->bodies.push_back({world_->player(), motion_.feet, kRadius, tuning_.capsule.height});
+    for (const std::unique_ptr<Bandit>& b : bandits_) {
+        const Entity* e = world_->get(b->entity());
+        if (e && e->present() && !b->dead()) solids_->bodies.push_back({b->entity(), b->feet(), b->capsule().radius, b->capsule().height});
+    }
+}
+
+void Game::movePlayer(const GameInput& in) {
+    if (!ride_.empty()) {
+        // Hanging from the zipline.
+        rideSpeed_ = std::min(850.0f, rideSpeed_ + 500 * kStep);
+        float left = rideSpeed_ * kStep;
+        Vec3 at = motion_.feet;
+        while (!ride_.empty() && left > 0) {
+            const Vec3 d = ride_.front() - at;
+            const float l = length(d);
+            if (l > left) {
+                at += d * (left / l);
+                break;
+            }
+            at = ride_.front();
+            left -= l;
+            ride_.erase(ride_.begin());
+        }
+        motion_.feet = at;
+        motion_.velocity = {};
+        if (ride_.empty()) {
+            const Entity* line = world_->get(rideOn_);
+            sounds_.push_back({SoundCue::Kind::Stop, {}, {}, false, uint64_t(rideOn_) | kLineSound, {}, false});
+            if (line) sound(line->fields.text("ziplineSounds.sndStop"), motion_.feet);
+            motion_.grounded = false;
+            // Out of whatever the end of the line hangs next to.
+            const LevelSolids::Query solid(*solids_, Mover::Player, world_->player());
+            motion_.feet = slideCapsule(solid, tuning_.capsule, motion_.feet, {0, 0, 0.5f}, false, tuning_.minGroundZ, nullptr);
+        }
+        return;
+    }
+    const LevelSolids::Query solid(*solids_, Mover::Player, world_->player());
+    // Crouching.
+    if (in.crouch != crouching_) {
+        Contact c;
+        Capsule tall = tuning_.capsule;
+        tall.height = kStandHeight;
+        if (in.crouch || !solid.deepest(tall, motion_.feet, 3, c)) {
+            crouching_ = in.crouch;
+            tuning_.capsule.height = crouching_ ? kCrouchHeight : kStandHeight;
+            sound(crouching_ ? "object_event/movement/crouch_stand/crouch" : "object_event/movement/crouch_stand/stand", motion_.feet);
+        }
+    }
+    eyeHeight_ += ((crouching_ ? crouchEye_ : standEye_) - eyeHeight_) * (1 - std::exp(-12 * kStep));
+
+    Vec3 wish = forwardFromAngles(yaw_, 0) * clampf(in.forward, -1, 1) + rightFromYaw(yaw_) * clampf(in.right, -1, 1);
+    const float l = length(wish);
+    if (l > 1) wish = wish * (1 / l);
+    const bool sprint = in.sprint && in.forward > 0.5f && !crouching_ && gun_.zoom() <= 0 && !gun_.reloading();
+    float speed = crouching_ ? kCrouchSpeed : sprint ? kSprintSpeed : kRunSpeed;
+    speed *= 1 + (gun_.def().zoomMove - 1) * gun_.zoom();
+
+    const bool jump = in.jump && !jumpHeld_ && motion_.grounded && !crouching_;
+    jumpHeld_ = in.jump;
+    if (jump) sound("player_jump", motion_.feet, uint64_t(world_->player()));
+    const bool wasInAir = !motion_.grounded;
+    if (wasInAir) fallSpeed_ = std::max(fallSpeed_, -motion_.velocity.z);
+    motion_.step(kStep, wish * speed, jump ? std::sqrt(2 * kGravity * kJumpHeight) : 0, tuning_, solid);
+    motion_.settle(kStep);
+    if (motion_.grounded) {
+        if (wasInAir && fallSpeed_ > 250) sound(stepSound_, motion_.feet);
+        if (fallSpeed_ > kSafeFall) world_->damage(world_->player(), (fallSpeed_ - kSafeFall) * 0.15f, kNoEntity);
+        fallSpeed_ = 0;
+        const Vec3 v{motion_.velocity.x, motion_.velocity.y, 0};
+        walked_ += length(v) * kStep;
+        if (walked_ > (crouching_ ? 60 : 82)) {
+            walked_ = 0;
+            if (!crouching_) sound(stepSound_, motion_.feet);
+        }
+    }
+
+    // Health.
+    sinceHurt_ += kStep, sincePain_ += kStep;
+    Actor& self = *world_->get(world_->player())->actor;
+    if (in.heal && !healHeld_ && bandages_ > 0 && self.health < self.maxHealth) {
+        --bandages_;
+        healing_ = self.maxHealth;
+        sound("items/health/use", playerEye(), uint64_t(world_->player()));
+    }
+    healHeld_ = in.heal;
+    float more = sinceHurt_ > kRegenDelay ? kRegenPerSecond * kStep : 0;
+    if (healing_ > 0) more += 60 * kStep, healing_ -= 60 * kStep;
+    self.health = std::min(self.maxHealth, self.health + more);
+}
+
+void Game::take(size_t i) {
+    const Pickup p = pickups_[i];
+    const std::string kind = p.item.compare(0, 5, "ammo/") == 0 ? "ammo" : "health";
+    const Field* d = assets_.decls->find(kind, p.item);
+    const std::string name = d ? assets_.strings.get(d->text("edit.displayName")) : "";
+    if (kind == "ammo") gun_.addAmmo(p.count);
+    else bandages_ += p.count;
+    if (!name.empty()) message({}, name + (p.count > 1 ? " x" + std::to_string(p.count) : ""), 2);
+    sound(kind == "ammo" ? "ui/pickup/item" : "items/health/healthtape_pickup", motion_.feet);
+    log("took " + p.item);
+    world_->remove(p.entity);
+    pickups_.erase(pickups_.begin() + std::ptrdiff_t(i));
+}
+
+void Game::useThings(const GameInput& in) {
+    useTarget_ = kNoEntity;
+    prompt_.clear();
+    const bool pressed = in.use && !useHeld_;
+    useHeld_ = in.use;
+    if (!ride_.empty()) return;
+    const Vec3 middle = motion_.feet + Vec3{0, 0, 40};
+    for (size_t i = 0; i < pickups_.size(); ++i) {
+        const Entity* e = world_->get(pickups_[i].entity);
+        const std::string& item = pickups_[i].item;
+        const bool useful = sameName(item, gun_.def().ammo) || item.find("bandage") != std::string::npos;
+        if (!e || !e->present() || !useful) continue;
+        const Vec3 d = e->origin - middle;
+        if (d.x * d.x + d.y * d.y < kTakeRadius * kTakeRadius && std::fabs(d.z) < 75) return take(i);
+    }
+    // The dead have a few rounds on them.
+    for (const std::unique_ptr<Bandit>& b : bandits_) {
+        const Entity* e = world_->get(b->entity());
+        if (!b->dead() || b->searched || !e || !e->present()) continue;
+        const Vec3 d = b->feet() - motion_.feet;
+        if (d.x * d.x + d.y * d.y > kTakeRadius * kTakeRadius || std::fabs(d.z) > 75) continue;
+        b->searched = true;
+        const int rounds = b->weapon().melee ? kRoundsOnMelee : kRoundsOnShooter;
+        gun_.addAmmo(rounds);
+        const Field* ammo = assets_.decls->find("ammo", gun_.def().ammo);
+        const std::string name = ammo ? assets_.strings.get(ammo->text("edit.displayName")) : "";
+        if (!name.empty()) message({}, name + " x" + std::to_string(rounds), 2);
+        sound("ui/pickup/item", motion_.feet);
+    }
+    // The thing closest to the middle of the view.
+    const Vec3 eye = playerEye(), ahead = forwardFromAngles(yaw_, pitch_);
+    float best = 0.72f;
+    for (const Entity& e : world_->entities()) {
+        const bool door = e.className == "idDoor_Parametric";
+        if ((!door && e.className != "idProp_Zipline") || !e.present() || lengthSq(e.origin - middle) > 300 * 300) continue;
+        // A door is held by its hinge; aim for the middle of the leaf, wherever that is.
+        Vec3 at = e.origin;
+        if (door)
+            if (const std::shared_ptr<const SolidShape> shape = assets_.shapes ? assets_.shapes(e.fields.text("renderModelInfo.model")) : nullptr)
+                at = e.origin + e.axis.toWorld(shape->mesh.bounds().center());
+        Vec3 d = at - eye;
+        const float reach = door ? kReach : 160;
+        if (d.x * d.x + d.y * d.y > reach * reach || std::fabs(d.z) > 140) continue;
+        d.z *= 0.3f;  // looking slightly up or down should not matter
+        const float facing = dot(normalize(d), normalize(Vec3{ahead.x, ahead.y, ahead.z * 0.3f}));
+        if (facing < best) continue;
+        if (door) {
+            DoorLogic* logic = doorOf(world_->get(e.id));
+            if (!logic || (logic->state() != DoorLogic::State::Closed && e.fields.boolean("forceUnusableWhenOpened"))) continue;
+            prompt_ = logic->locked() ? "Locked" : logic->state() == DoorLogic::State::Closed ? "Open" : "Close";
+        } else {
+            prompt_ = "Ride the zipline";
+        }
+        best = facing;
+        useTarget_ = e.id;
+    }
+    if (pressed && useTarget_ != kNoEntity) world_->use(useTarget_, world_->player());
+}
+
+void Game::fireGun() {
+    const WeaponDef& w = gun_.def();
+    const Vec3 eye = playerEye();
+    Vec3 dir = forwardFromAngles(yaw_, clampf(pitch_ + kick_, -1.5f, 1.5f));
+    if (options_.aimAssist > 0) {
+        float best = std::cos(options_.aimAssist);
+        Vec3 bent = dir;
+        for (const std::unique_ptr<Bandit>& b : bandits_) {
+            const Entity* e = world_->get(b->entity());
+            if (!e || !e->present() || b->dead()) continue;
+            for (Vec3 p : {b->chest(), b->feet() + (b->eye() - b->feet()) * 0.88f}) {
+                const Vec3 d = p - eye;
+                const float c = dot(normalize(d), dir);
+                if (c > best && length(d) < kAssistRange && solids_->sees(eye, p)) best = c, bent = normalize(d);
+            }
+        }
+        dir = bent;
+    }
+    const Vec3 v{motion_.velocity.x, motion_.velocity.y, 0};
+    dir = spreadDirection(dir, gun_.spread(crouching_, length(v) / kRunSpeed), rng_);
+    const Vec3 end = eye + dir * w.range;
+    TraceHit hit;
+    const bool wall = solids_->trace(eye, end, kShotContents, hit);
+    const Vec3 stop = wall ? hit.position : end;
+    Bandit* who = nullptr;
+    BodyHit body;
+    for (const std::unique_ptr<Bandit>& b : bandits_) {
+        const Entity* e = world_->get(b->entity());
+        BodyHit h;
+        if (e && e->present() && !b->dead() && b->hitBy(eye, stop, h) && (!who || h.fraction < body.fraction)) who = b.get(), body = h;
+    }
+    kick_ += w.recoilPitch + radians(0.9f);
+    muzzleFlash_ = 1;
+    sound(gun_.clip() == 0 && !w.lastShotSound.empty() ? w.lastShotSound : w.shotSound, eye, uint64_t(world_->player()));
+    playHands(gun_.zoom() > 0.5f ? "zoomshoot" : "shoot", false, 0.02f);
+    noise(eye, kShotNoise, nullptr);
+    if (who) {
+        const Vec3 at = lerp(eye, stop, body.fraction);
+        blood(at, dir);
+        sound("projectile/impacts/bullet/flesh_01", at);
+        const float damage = w.damage * who->damageScale(body.box);
+        hitMark_ = 1;
+        killMark_ = false;
+        log("hit " + world_->get(who->entity())->name + " " + (body.box ? body.box->damageGroup : "body") + " for " + std::to_string(int(damage)));
+        who->hurt(*this, body.box, eye);
+        world_->damage(who->entity(), damage, world_->player());
+    } else if (wall) {
+        impact(hit);
+    }
+}
+
+void Game::hurtPlayer(float amount, Vec3 from, EntityId by) {
+    if (!playerAlive() || film_.running) return;
+    const Vec3 d = from - playerEye();
+    hurtYaw_ = std::remainder(std::atan2(d.y, d.x) - yaw_, 2 * kPi);
+    world_->damage(world_->player(), amount * options_.damageToPlayer, by);
+}
+
+void Game::noise(Vec3 at, float radius, const Bandit* by) {
+    for (const std::unique_ptr<Bandit>& b : bandits_) {
+        const Entity* e = world_->get(b->entity());
+        if (b.get() == by || !e || !e->present() || b->dead()) continue;
+        const float distance = length(b->eye() - at);
+        if (distance > radius) continue;
+        // Walls muffle it.
+        if (distance > radius * 0.45f && !solids_->sees(b->eye(), at)) continue;
+        b->hear(*this, by ? motion_.feet : at - Vec3{0, 0, eyeHeight_});
+    }
+}
+
+void Game::respawn() {
+    Entity* self = world_->get(world_->player());
+    self->actor->dead = false;
+    self->actor->health = self->actor->maxHealth;
+    for (const std::unique_ptr<Bandit>& b : bandits_) {
+        Entity* e = world_->get(b->entity());
+        if (!e || b->dead() || !e->present()) continue;
+        e->actor->health = float(e->fields.number("health", double(e->actor->maxHealth)));
+        b->calm(*this);
+        if (e->bindParent == kNoEntity) world_->setTransform(b->entity(), b->feet(), Axis::fromAngles(0, 0, 0));
+    }
+    placePlayer(safePlace_, safeYaw_);
+    crouching_ = false;
+    tuning_.capsule.height = kStandHeight;
+    eyeHeight_ = eyeBefore_ = standEye_;
+    phase_ = Phase::Playing;
+    deadFor_ = 0, hurt_ = 0, sinceHurt_ = 1e9f, healing_ = 0, fade_ = 1;
+    if (gun_.clip() + gun_.reserve() < 2 * gun_.def().clipSize) gun_.addAmmo(2 * gun_.def().clipSize - gun_.clip() - gun_.reserve());
+    handsAlias_.clear();
+    log("respawn");
+}
+
+// ---- What the level reports.
+
+void Game::handle(const Event& e) {
+    const Entity* self = world_->get(e.entity);
+    if (options_.trace && e.type != Event::Type::SoundStart && e.type != Event::Type::SoundStop) {
+        const Entity* other = world_->get(e.other);
+        std::string line = eventName(e.type);
+        for (const std::string& s : {self ? self->name : "", other ? "by " + other->name : "", e.text, e.text2})
+            if (!s.empty()) line += " " + s;
+        log(line);
+    }
+    const auto it = banditOf_.find(e.entity);
+    Bandit* bandit = it == banditOf_.end() ? nullptr : it->second;
+    switch (e.type) {
+    case Event::Type::Shown:
+        if (self && self->className == "idAI2" && self->actor && !self->actor->dead && self->actor->kind == ActorKind::Ai) {
+            // Most bandits are only there once the mission shows them.
+            if (!bandit) {
+                bandits_.push_back(std::make_unique<Bandit>(*this, *self));
+                bandit = banditOf_[e.entity] = bandits_.back().get();
+            }
+            bandit->show(*this);
+        }
+        break;
+    case Event::Type::Teleported:
+        if (e.entity == world_->player() && self) {
+            placePlayer(self->origin, std::atan2(self->axis.x.y, self->axis.x.x));
+            checkpoint();
+        }
+        break;
+    case Event::Type::Damaged:
+        if (e.entity == world_->player()) {
+            hurt_ = 1;
+            sinceHurt_ = 0;
+            healing_ = 0;
+            if (sincePain_ > 0.5f) sincePain_ = 0, sound(painSound_, playerEye(), e.entity >= 0 ? uint64_t(e.entity) : 0);
+        }
+        break;
+    case Event::Type::Died:
+        if (e.entity == world_->player()) {
+            phase_ = Phase::Dead;
+            deadFor_ = 0;
+            ride_.clear();
+            sound("player_death", playerEye(), uint64_t(e.entity));
+        } else if (bandit) {
+            bandit->die(*this, playerEye());
+            ++kills_;
+            killMark_ = true, hitMark_ = 1;
+        }
+        break;
+    case Event::Type::JobChanged:
+        if (JobState(int(e.value)) == JobState::ReadyToTurnIn || JobState(int(e.value)) == JobState::Completed) {
+            // Others change along with it that the player never hears of.
+            if (e.text != mission_) break;
+            if (phase_ == Phase::Playing) phase_ = Phase::Complete;
+            message("Mission complete", assets_.strings.get(jobs_->jobName(e.text)), 12);
+            sound("ui/event/job_readytoturnin", playerEye());
+        } else if (JobState(int(e.value)) == JobState::Accepted && mission_.empty()) {
+            mission_ = e.text;
+            message(assets_.strings.get(jobs_->jobName(e.text)), assets_.strings.get(jobs_->jobSummary(e.text)), 8);
+        }
+        break;
+    case Event::Type::NoteGiven:
+        objective_ = assets_.strings.get(jobs_->noteText(e.text));
+        if (ticks_ > 0) sound("ui/event/job_updated", playerEye());
+        break;
+    case Event::Type::NoteRemoved:
+        if (jobs_->notes().empty()) objective_.clear();
+        break;
+    case Event::Type::SoundStart:
+        // Ambience plays by itself; what the mission switches is passed on.
+        if (self && (self->fields.boolean("waitForTrigger") || silenced_.erase(e.entity)))
+            sounds_.push_back({SoundCue::Kind::EmitterStart, self->name, self->origin, true, 0, {}, false});
+        break;
+    case Event::Type::SoundStop:
+        if (self) {
+            silenced_.insert(e.entity);
+            sounds_.push_back({SoundCue::Kind::EmitterStop, self->name, self->origin, true, 0, {}, false});
+        }
+        break;
+    case Event::Type::DoorSound:
+        if (self) sound(e.text, self->origin, uint64_t(e.entity));
+        break;
+    case Event::Type::ScriptCall:
+        // The level's script changes the music with these.
+        if (e.text.compare(0, 12, "music_level_") == 0 && e.text.size() == 13 && e.text[12] >= '1' && e.text[12] <= '3') {
+            static const char* levels[] = {"one", "two", "three"};
+            const std::string name = "music/maps/" + assets_.map.substr(assets_.map.rfind('/') + 1) + "/level_" + levels[e.text[12] - '1'];
+            if (name == music_) break;
+            music_ = name;
+            sounds_.push_back({SoundCue::Kind::Stop, {}, {}, false, kMusic, {}, false});
+            sounds_.push_back({SoundCue::Kind::Play, name, {}, false, kMusic, {}, true});
+        }
+        break;
+    case Event::Type::ScriptTrigger: {
+        const auto flight = assets_.flights.find(e.text);
+        const Entity* path = flight == assets_.flights.end() ? nullptr : world_->find(flight->second.path);
+        if (!self || !path) break;
+        std::vector<Vec3> points;
+        for (const Field* p : path->fields.list("controlPoints"))
+            points.push_back({float(p->number("x")), float(p->number("y")), float(p->number("z"))});
+        if (points.size() < 2) break;
+        Travel t;
+        t.entity = e.entity, t.flight = flight->second, t.curve = Curve(points);
+        t.offset = self->origin - points[0], t.axis = self->axis;
+        const Vec3 d = t.curve.direction(0);
+        t.yaw = std::atan2(d.y, d.x);
+        travels_.erase(std::remove_if(travels_.begin(), travels_.end(), [&](const Travel& o) { return o.entity == e.entity; }), travels_.end());
+        travels_.push_back(std::move(t));
+        break;
+    }
+    case Event::Type::CinematicStarted: startFilm(e.entity, e.text); break;
+    case Event::Type::ZiplineUsed:
+        if (e.other == world_->player() && self && ride_.empty()) {
+            const Entity* path = world_->find(self->fields.text("ziplinePathParams.travelPath"));
+            if (!path) break;
+            for (const Field* p : path->fields.list("controlPoints"))
+                ride_.push_back(Vec3{float(p->number("x")), float(p->number("y")), float(p->number("z"))} - Vec3{0, 0, standEye_ + 8});
+            if (ride_.empty()) break;
+            rideOn_ = e.entity;
+            rideSpeed_ = 60;
+            sound(self->fields.text("ziplineSounds.sndAttach"), playerEye());
+            sounds_.push_back({SoundCue::Kind::Play, self->fields.text("ziplineSounds.sndMoveDown"), {}, false, uint64_t(rideOn_) | kLineSound, {}, true});
+        }
+        break;
+    default: break;
+    }
+}
+
+// ---- Cinematics. What they show cannot be played yet, so the picture goes black, the level runs on at high speed
+// for as long as the cinematic lasts, and the things it sets off happen in their order.
+
+void Game::startFilm(EntityId camera, const std::string& animation) {
+    const Entity* e = world_->get(camera);
+    GameAssets::Film film;
+    if (!e || !assets_.films || !assets_.films(e->fields.text("renderModelInfo.model"), animation, film)) film.seconds = 1;
+    const bool black = film_.running;
+    film_ = {};
+    film_.camera = camera;
+    film_.seconds = film.seconds;
+    film_.triggers = std::move(film.triggers);
+    film_.running = true;
+    if (!black && phase_ == Phase::Playing) phase_ = Phase::Cinematic;
+    motion_.velocity = {};
+}
+
+void Game::stepFilm() {
+    constexpr float kFade = 0.6f, kLinger = 5;
+    constexpr int kFast = 60;  // steps of the level in one step of the game
+    fade_ = std::min(1.0f, fade_ + kStep / kFade);
+    const int steps = fade_ < 1 ? 1 : kFast;
+    for (int i = 0; i < steps && film_.running; ++i) {
+        const EntityId camera = film_.camera;
+        if (!film_.over) {
+            film_.at += kStep;
+            while (film_.next < film_.triggers.size() && film_.triggers[film_.next].first <= film_.at) world_->activateByName(film_.triggers[film_.next++].second, world_->player());
+            if (film_.at >= film_.seconds) film_.over = true, world_->finishCinematic(camera);
+        } else {
+            // Another one or a change of place often follows at once.
+            film_.linger += kStep;
+            if (film_.linger > kLinger) film_.running = false;
+        }
+        world_->step();
+        for (const Event& e : world_->takeEvents()) handle(e);
+        solids_->follow(*world_);
+    }
+    if (film_.running) return;
+    if (phase_ == Phase::Cinematic) phase_ = Phase::Playing;
+    if (!playerAlive()) return;
+    for (int i = 0; i < 90 && !motion_.grounded; ++i) motion_.step(kStep, {}, 0, tuning_, LevelSolids::Query(*solids_, Mover::Player, world_->player()));
+    before_ = motion_.feet;
+    fallSpeed_ = 0;
+    world_->setTransform(world_->player(), motion_.feet, playerAxis());
+    checkpoint();
+}
+
+// ---- Sound and effects.
+
+void Game::sound(const std::string& name, Vec3 at, uint64_t owner, const std::string& channel) {
+    if (name.empty()) return;
+    SoundCue c;
+    c.sound = name, c.position = at, c.owner = owner, c.channel = channel;
+    c.positioned = !world_ || lengthSq(at - playerEye()) > 1;
+    sounds_.push_back(std::move(c));
+}
+
+void Game::voice(const std::string& name, Vec3 at, uint64_t owner) {
+    SoundCue c;
+    c.kind = SoundCue::Kind::Voice;
+    c.sound = name, c.position = at, c.owner = owner, c.positioned = true;
+    sounds_.push_back(std::move(c));
+}
+
+void Game::impact(const TraceHit& hit) {
+    effects_.push_back({Effect::Kind::Dust, hit.position + hit.normal * 3, hit.normal * 30, 0, 0.5f, 14});
+    effects_.push_back({Effect::Kind::Spark, hit.position + hit.normal, hit.normal, 0, 0.07f, 6});
+    marks_.push_back({Effect::Kind::Mark, hit.position + hit.normal * 0.3f, hit.normal, 0, 0, 3.2f});
+    if (marks_.size() > 48) marks_.pop_front();
+    sound("projectile/impacts/bullet/stone_01", hit.position);
+}
+
+void Game::tracer(Vec3 from, Vec3 to) {
+    const float l = length(to - from);
+    if (l > 60) effects_.push_back({Effect::Kind::Tracer, from, to, 0, l / 9000 + 0.02f, 1.6f});
+}
+
+void Game::flash(Vec3 at, float size) { effects_.push_back({Effect::Kind::Flash, at, {}, 0, 0.05f, size}); }
+
+void Game::blood(Vec3 at, Vec3 away) {
+    for (int i = 0; i < 3; ++i) {
+        const Vec3 v = away * 40 + Vec3{random(-30, 30), random(-30, 30), random(0, 40)};
+        effects_.push_back({Effect::Kind::Blood, at, v, 0, random(0.25f, 0.4f), random(7, 12)});
+    }
+}
+
+void Game::log(const std::string& line) {
+    if (!options_.trace) return;
+    char time[32];
+    std::snprintf(time, sizeof time, "%8.2f  ", seconds());
+    log_.push_back(time + line);
+}
+
+void Game::message(std::string title, std::string text, float seconds) {
+    title_ = std::move(title), text_ = std::move(text);
+    messageFor_ = seconds;
+}
+
+// ---- What to show.
+
+void Game::playHands(const char* alias, bool loop, float fade) {
+    if (loop && handsAlias_ == alias) return;
+    handsAlias_ = alias;
+    if (!assets_.anims) return;
+    const std::string full = std::string("pistol/") + alias;
+    if (hands_) handsPlayer_.play(assets_.anims(hands_->model.def, full, 0), loop, fade);
+    if (pistol_) {
+        std::shared_ptr<const AnimClip> c = assets_.anims(pistol_->model.def, full == "pistol/zoomshoot" ? "pistol/shoot" : full, 0);
+        const bool own = c != nullptr;
+        if (!c) c = assets_.anims(pistol_->model.def, "pistol/idle", 0);
+        pistolPlayer_.play(std::move(c), !own || loop, fade);
+    }
+}
+
+void Game::animateHands(float dt) {
+    kick_ *= std::exp(-9 * dt);
+    const bool aim = gun_.zoom() > 0;
+    const bool action = handsAlias_ == "reload" || handsAlias_ == "shoot" || handsAlias_ == "zoomshoot" || handsAlias_ == "dryfire" || handsAlias_ == "bringup";
+    handsPlayer_.update(dt);
+    pistolPlayer_.update(dt);
+    if (action && !handsPlayer_.finished()) return;
+    const bool aimed = handsAlias_.compare(0, 4, "zoom") == 0;
+    if (aim && !aimed) playHands("zoomin_withoutmonocular", false);
+    else if (aim && handsPlayer_.finished()) playHands("zoomidle_withoutmonocular", true, 0.1f);
+    else if (!aim && aimed && handsAlias_ != "zoomout_withoutmonocular") playHands("zoomout_withoutmonocular", false);
+    else if (!aim && (!aimed || handsPlayer_.finished())) playHands("idle", true, 0.15f);
+}
+
+GameView Game::view() const {
+    GameView v;
+    v.eye = lerp(before_, motion_.feet, ahead_) + Vec3{0, 0, eyeBefore_ + (eyeHeight_ - eyeBefore_) * ahead_ + motion_.stepOffset};
+    v.yaw = yaw_;
+    v.pitch = clampf(pitch_ + kick_, -1.5f, 1.5f);
+    const float hip = verticalFov(radians(kHipFov)), zoomed = gun_.def().zoomFov > 0 ? verticalFov(gun_.def().zoomFov) : hip;
+    v.fovY = hip + (zoomed - hip) * gun_.zoom();
+    return v;
+}
+
+HudState Game::hud() const {
+    HudState h;
+    if (!world_) return h;
+    const Actor& self = *world_->get(world_->player())->actor;
+    h.health = std::max(0.0f, self.health), h.maxHealth = self.maxHealth;
+    h.clip = gun_.clip(), h.reserve = gun_.reserve(), h.bandages = bandages_;
+    h.spread = gun_.spread(crouching_, length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed);
+    h.aim = gun_.zoom();
+    h.reloading = gun_.reloading(), h.crouching = crouching_;
+    h.hitMark = hitMark_, h.killMark = killMark_;
+    h.hurt = hurt_, h.hurtYaw = hurtYaw_;
+    h.objective = objective_, h.prompt = prompt_, h.title = title_, h.text = text_;
+    h.fade = fade_;
+    h.dead = !playerAlive();
+    h.complete = phase_ == Phase::Complete;
+    h.kills = kills_;
+    return h;
+}
+
+void Game::draw(DynamicFrame& frame) {
+    frame.clear();
+    if (!world_) return;
+    for (const auto& [id, object] : objects_) {
+        const Entity& e = world_->entities()[size_t(id)];
+        if (e.present()) frame.add(object.mesh, matrix(e.origin, e.axis, object.scale)).tint = object.tint;
+    }
+    for (const std::unique_ptr<Bandit>& b : bandits_) {
+        const Entity* e = world_->get(b->entity());
+        if (e && e->present()) b->draw(frame, ahead_);
+    }
+
+    const GameView v = view();
+    const EffectMeshes& m = assets_.effects;
+    auto sprite = [&](Vec3 at, float size, Vec4 tint, DynamicFrame::Layer layer = DynamicFrame::World) {
+        const Axis a = along(v.eye - at);
+        frame.add(m.glow, matrix(at, a, {1, size, size}), layer).tint = tint;
+    };
+    if (m.glow != kNone) {
+        for (const Effect& e : marks_) frame.add(m.mark, matrix(e.at, along(e.to), {1, e.size, e.size}));
+        for (const Effect& e : effects_) {
+            const float t = clampf(e.age / std::max(0.01f, e.life), 0, 1);
+            switch (e.kind) {
+            case Effect::Kind::Flash: sprite(e.at, e.size, {1, 0.75f, 0.35f, 1}), sprite(e.at, e.size * 0.5f, {1, 1, 0.8f, 1}); break;
+            case Effect::Kind::Spark: sprite(e.at, e.size, {1, 0.8f, 0.4f, 1 - t}); break;
+            case Effect::Kind::Dust: sprite(e.at + e.to * t, e.size * (0.5f + t), {0.42f, 0.36f, 0.3f, 0.6f * (1 - t)}); break;
+            case Effect::Kind::Blood: sprite(e.at + e.to * t - Vec3{0, 0, 60 * t * t}, e.size * (0.6f + t), {0.25f, 0.01f, 0.01f, 0.85f * (1 - t)}); break;
+            case Effect::Kind::Tracer: {
+                const Vec3 d = e.to - e.at;
+                const float l = length(d), at = std::min(l, e.age * 9000), tail = std::max(0.0f, at - 260);
+                frame.add(m.streak, matrix(e.at + d * (tail / l), along(d), {at - tail, e.size, e.size})).tint = {1, 0.85f, 0.5f, 0.8f};
+                break;
+            }
+            case Effect::Kind::Mark: break;
+            }
+        }
+    }
+
+    // The player's own hands and gun, held in front of the eye.
+    if (!hands_ || hands_->mesh == kNone || film_.running || !playerAlive() || !ride_.empty()) return;
+    Axis look;
+    look.x = forwardFromAngles(v.yaw, v.pitch), look.y = -rightFromYaw(v.yaw), look.z = cross(look.x, look.y);
+    const float moving = clampf(length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed, 0, 1) * (motion_.grounded ? 1.0f : 0.0f) * (1 - 0.8f * gun_.zoom());
+    const float phase = walked_ / 82 * kPi;
+    const Vec3 sway{0, std::cos(phase) * 0.35f * moving, -std::sin(phase) * 0.35f * moving};
+    const Mat4 at = matrix(v.eye + look.toWorld(hands_->model.def.offset + sway), look);
+    const Skeleton& s = hands_->model.skeleton;
+    handsPlayer_.pose(s, pose_);
+    modelMatrices(s, pose_, joints_);
+    skinningPalette(s, joints_, palette_);
+    frame.pose(frame.add(hands_->mesh, at, DynamicFrame::ViewModel), palette_.data(), palette_.size());
+    const JointTag* grip = pistol_ ? hands_->model.def.tag(pistol_->def, "RightHand") : nullptr;
+    if (!grip || pistol_->mesh == kNone) return;
+    const Mat4 held = at * toMat4(toMatrix(tagTransform(*grip, s, joints_)));
+    pistolPlayer_.pose(pistol_->model.skeleton, pose_);
+    modelMatrices(pistol_->model.skeleton, pose_, joints_);
+    skinningPalette(pistol_->model.skeleton, joints_, palette_);
+    frame.pose(frame.add(pistol_->mesh, held, DynamicFrame::ViewModel), palette_.data(), palette_.size());
+    if (muzzleFlash_ > 0 && m.glow != kNone)
+        if (const JointTag* muzzle = pistol_->model.def.tag("_info", "muzzle")) {
+            const Vec3 tip = transformPoint(held, tagTransform(*muzzle, pistol_->model.skeleton, joints_).translation);
+            sprite(tip, 9, {1, 0.7f, 0.3f, 1}, DynamicFrame::ViewModel);
+            sprite(tip, 4.5f, {1, 1, 0.85f, 1}, DynamicFrame::ViewModel);
+        }
+}
+
+}  // namespace rage::game

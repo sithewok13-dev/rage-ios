@@ -1,0 +1,73 @@
+#include "engine/game/play/game_sound.h"
+
+namespace rage::game {
+namespace {
+
+// For levels without data to take sounds from.
+class NoSounds : public SoundSource {
+    bool readDecl(std::string_view, std::string_view, std::string&) const override { return false; }
+    bool hasSample(std::string_view) const override { return false; }
+    bool readSample(std::string_view, AudioClip&, std::string&) const override { return false; }
+};
+
+}  // namespace
+
+GameSound::GameSound(const GameAssets& assets, uint32_t sampleRate) : assets_(assets), mixer_(sampleRate) {
+    library_ = std::make_unique<SoundLibrary>(assets.game ? makeGameSoundSource(*assets.game) : std::make_unique<NoSounds>());
+    system_ = std::make_unique<SoundSystem>(*library_, mixer_);
+    emitters_ = std::make_unique<SoundEmitters>(*system_);
+}
+
+GameSound::~GameSound() { emitters_.reset(); }
+
+void GameSound::begin(Game& game) {
+    system_->stopAll();
+    voices_.clear();
+    emitters_->clear();
+    std::string error;
+    if (entities_.root().children.empty()) entities_.parse(assets_.entities, error);
+    emitters_->load(entities_);
+    World& world = game.world();
+    emitters_->setActiveLayers([&world](std::string_view layer) { return world.layerOn(layer); });
+    system_->setOcclusionTest([&game](Vec3 from, Vec3 to) { return game.solids().sees(from, to) ? 0.0f : 0.7f; });
+    for (const char* name : {"weapon/pistol/normal/shot_01", "weapon/pistol/ai/set1_shot", "pistol_reload", "projectile/impacts/bullet/stone_01",
+                             "projectile/impacts/bullet/flesh_01"})
+        system_->preload(name);
+}
+
+void GameSound::play(const SoundCue& c) {
+    PlayOptions o;
+    o.position = c.position, o.positioned = c.positioned;
+    o.owner = c.owner, o.channel = c.channel;
+    switch (c.kind) {
+    case SoundCue::Kind::Play: system_->play(c.sound, o); break;
+    case SoundCue::Kind::Stop: system_->stopOwner(c.owner, c.channel, 0.4f); break;
+    case SoundCue::Kind::Voice: {
+        const auto [it, fresh] = lines_.try_emplace(c.sound);
+        if (fresh) it->second = library_->voiceOverSamples(c.sound);
+        if (it->second.empty()) break;
+        SoundHandle& speaking = voices_[c.owner];
+        system_->stop(speaking);
+        // Not the same line twice in a row.
+        speaking = system_->play(it->second[(turn_ += 1 + uint32_t(c.owner) % 3) % it->second.size()], o);
+        break;
+    }
+    case SoundCue::Kind::EmitterStart: emitters_->trigger(c.sound); break;
+    case SoundCue::Kind::EmitterStop: emitters_->stop(c.sound, 0.5f); break;
+    }
+}
+
+void GameSound::update(float dt, Game& game) {
+    const GameView v = game.view();
+    system_->setListener(v.eye, v.yaw, v.pitch);
+    for (const SoundCue& c : game.takeSounds()) play(c);
+    // People take their voices along.
+    for (const std::unique_ptr<Bandit>& b : game.bandits()) {
+        const auto it = voices_.find(uint64_t(b->entity()));
+        if (it != voices_.end()) system_->setPosition(it->second, b->eye());
+    }
+    emitters_->update(dt);
+    system_->update(dt);
+}
+
+}  // namespace rage::game

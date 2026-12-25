@@ -1,0 +1,36 @@
+// One playthrough of a level with a mission: the game, its sound and what it draws. Objective-C++ (ARC).
+#pragma once
+#import "AudioOutput.h"
+
+#include <memory>
+#include <string>
+
+#include "engine/game/play/game.h"
+#include "engine/game/play/game_sound.h"
+
+class PlaySession {
+public:
+    // First three on a background thread, in this order, around loading the level.
+    bool load(const std::string& gameFolder, const std::string& levelId, std::string& error);
+    void addTo(rage::LoadOptions& options) { assets_.addTo(options); }
+    bool bind(rage::Scene& scene, std::string& error);
+
+    // The rest on the main thread.
+    ~PlaySession();
+    bool start(std::string& error);  // or start over
+    void setPaused(bool paused);
+    void update(float dt, const rage::game::GameInput& input);
+
+    rage::game::Game& game() { return *game_; }
+    const rage::DynamicFrame& frame() const { return frame_; }
+
+private:
+    void applyVolume();
+
+    rage::game::GameAssets assets_;
+    std::unique_ptr<rage::game::Game> game_;
+    std::unique_ptr<rage::game::GameSound> sound_;
+    AudioOutput* output_ = nil;
+    rage::DynamicFrame frame_;
+    bool paused_ = false;
+};

@@ -13,6 +13,7 @@ public:
     void moved(uintptr_t id, Vec2 p);
     void ended(uintptr_t id);
     void cancelAll();
+    void drag(Vec2 delta);  // look with a finger that something else tracks, such as the fire button
 
     bool stickActive() const { return stickId_ != 0; }
     Vec2 stickOrigin() const { return origin_; }

@@ -1,0 +1,45 @@
+// An animated model as the game uses it: which mesh of the scene it is, and where bullets hit it.
+#pragma once
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "engine/anim/character.h"
+
+namespace rage::game {
+
+// Boxes around the vertices each joint moves, in the space of the joint. They follow the animation.
+struct HitBox {
+    int joint = 0;
+    Aabb box;
+    std::string damageGroup, painGroup, deathGroup;  // lower case names from the model's definition
+};
+std::vector<HitBox> makeHitBoxes(const AnimatedModel& model);
+
+struct BodyHit {
+    float fraction = 1;  // along the segment
+    const HitBox* box = nullptr;
+};
+// The first box on the segment a..b, given in model space. `model` holds the posed joint matrices.
+bool hitBody(const std::vector<HitBox>& boxes, const std::vector<JointMatrix>& model, Vec3 a, Vec3 b, BodyHit& hit);
+
+// A death animation that leaves the body lying down. Many end standing, for a simulated body to take over.
+struct DeathClip {
+    std::string alias, side, group;  // "death/light/front/head2", "front", "head"
+};
+
+struct CharacterModel {
+    std::string def;       // as asked for
+    std::string meshName;  // in Scene::meshes
+    uint32_t mesh = kNone;
+    AnimatedModel model;   // the vertices may be dropped once the scene has them
+    std::vector<HitBox> hitBoxes;
+    std::vector<JointShare> aim;  // joints that turn towards the target
+    std::vector<DeathClip> deaths;
+};
+
+using AnimSource = std::function<std::shared_ptr<const AnimClip>(const Md6Def& def, const std::string& alias, size_t variation)>;
+void findDeathClips(CharacterModel& model, const AnimSource& anims);
+
+}  // namespace rage::game

@@ -6,10 +6,13 @@
 #import <os/proc.h>
 
 #import "ControlsView.h"
+#import "GameButtonsView.h"
 #import "GameFolder.h"
+#import "GameHudView.h"
 #import "LevelPicker.h"
 #import "MetalRenderer.h"
 #import "PanelView.h"
+#import "PlaySession.h"
 #include "engine/core/camera.h"
 #include "engine/scene/level_provider.h"
 #include "engine/scene/test_level.h"
@@ -32,6 +35,7 @@ struct Level {
     TriangleBvh collision;
     SpawnPoint spawn;
     CameraTuning tuning;
+    std::unique_ptr<PlaySession> play;  // only for levels with a mission; the others are for looking around
 };
 
 NSString* str(const std::string& s) {
@@ -47,12 +51,15 @@ NSString* str(const std::string& s) {
     MTKView* _view;
     ControlsView* _controls;
     PanelView* _panel;
+    GameHudView* _gameHud;
+    GameButtonsView* _gameButtons;
     UILabel* _hud;
     UIStackView* _topButtons;
     UIStackView* _actionButtons;
     UIButton* _modeButton;
     UIButton* _upButton;
     UIButton* _downButton;
+    UIButton* _restartButton;
 
     std::unique_ptr<MetalRenderer> _renderer;
     std::unique_ptr<LevelRegistry> _registry;
@@ -65,6 +72,7 @@ NSString* str(const std::string& s) {
 
     BOOL _upHeld, _downHeld, _jumpQueued;
     BOOL _padModeWasDown, _padMenuWasDown;
+    BOOL _padCrouchWasDown, _sprinting;
     BOOL _usingPad;  // the last input came from a game controller
 
     CFTimeInterval _lastFrame, _hudTime;
@@ -72,8 +80,14 @@ NSString* str(const std::string& s) {
     double _cpuMs, _fps;
     uint64_t _frames;
 
+    BOOL _endShown;  // the panel at the end of the mission
+    double _completeFor;
+    game::HudState _preview;  // see RageHudPreview
+    int _previewTaps[4];      // fire, reload, jump, use
+    game::GameInput _previewBefore;
+
     // Automation, driven by launch arguments; see apple/README.md.
-    BOOL _writeStatus, _wantCapture;
+    BOOL _writeStatus, _wantCapture, _hudPreview;
     double _autoWalk;
 }
 
@@ -102,6 +116,18 @@ NSString* str(const std::string& s) {
     [self.view addSubview:_controls];
     __weak GameViewController* weak = self;
     _controls.onTouch = ^{ [weak setUsingPad:NO]; };
+    _gameHud = [[GameHudView alloc] initWithFrame:self.view.bounds];
+    _gameButtons = [[GameButtonsView alloc] initWithFrame:self.view.bounds];
+    for (UIView* v in @[ _gameHud, _gameButtons ]) {
+        v.autoresizingMask = _view.autoresizingMask;
+        v.hidden = YES;
+        [self.view addSubview:v];
+    }
+    _gameButtons.onTouch = ^{ [weak setUsingPad:NO]; };
+    _gameButtons.onDrag = ^(CGPoint d) {
+        GameViewController* me = weak;
+        if (me) [me->_controls input].drag({float(d.x), float(d.y)});
+    };
     [self addHud];
     [self addButtons];
 
@@ -123,6 +149,12 @@ NSString* str(const std::string& s) {
     _writeStatus = [args boolForKey:@"RageStatus"];
     _wantCapture = [args boolForKey:@"RageCapture"];
     _autoWalk = [args doubleForKey:@"RageWalk"];
+    _hudPreview = [args boolForKey:@"RageHudPreview"];
+    if (_hudPreview) {
+        _preview.clip = 12, _preview.reserve = 38, _preview.health = 72, _preview.bandages = 2, _preview.spread = 0.02f;
+        _preview.objective = "What the mission asks for", _preview.prompt = "Open";
+        _preview.title = "Title of the mission", _preview.text = "A message of a few lines that tells what it is all about and what to do first.";
+    }
 
     [GameFolder prepareDocuments];
     BOOL autoStart = [args boolForKey:@"RageAutoStart"];
@@ -169,7 +201,9 @@ NSString* str(const std::string& s) {
     [menu addTarget:self action:@selector(openMenu) forControlEvents:UIControlEventTouchUpInside];
     _modeButton = [self roundButton:@"airplane" label:@"Fly" size:44];
     [_modeButton addTarget:self action:@selector(toggleMode) forControlEvents:UIControlEventTouchUpInside];
-    _topButtons = [[UIStackView alloc] initWithArrangedSubviews:@[ _modeButton, menu ]];
+    _restartButton = [self roundButton:@"arrow.counterclockwise" label:@"Restart mission" size:44];
+    [_restartButton addTarget:self action:@selector(askToRestart) forControlEvents:UIControlEventTouchUpInside];
+    _topButtons = [[UIStackView alloc] initWithArrangedSubviews:@[ _restartButton, _modeButton, menu ]];
 
     _downButton = [self roundButton:@"arrow.down" label:@"Down" size:60];
     _upButton = [self roundButton:@"arrow.up" label:@"Jump" size:60];
@@ -200,6 +234,8 @@ NSString* str(const std::string& s) {
 - (void)setActive:(BOOL)active {
     _view.paused = !active;
     _lastFrame = 0;
+    if (!active && _level && _level->play) _level->play->setPaused(true);  // drawing goes on with playing
+    [_gameButtons releaseAll];
     [_controls input].cancelAll();
     [_controls setNeedsLayout];
     _upHeld = _downHeld = NO;
@@ -286,6 +322,7 @@ NSString* str(const std::string& s) {
     UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:picker];
     nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     [_controls input].cancelAll();
+    [_gameButtons releaseAll];
     [self presentViewController:nav animated:YES completion:nil];
 }
 
@@ -325,7 +362,13 @@ NSString* str(const std::string& s) {
                     });
                     return true;
                 };
-                ok = LevelRegistry::load(e, folder, options, scene, error);
+                if (game::isPlayable(e.info.id)) {
+                    level->play = std::make_unique<PlaySession>();
+                    ok = level->play->load(folder, e.info.id, error);
+                    if (ok) level->play->addTo(options);
+                }
+                ok = ok && LevelRegistry::load(e, folder, options, scene, error);
+                if (ok && level->play) ok = level->play->bind(scene, error);
             }
             if (ok) {
                 level->gpu = renderer->uploadAndRelease(scene, error);
@@ -340,13 +383,15 @@ NSString* str(const std::string& s) {
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_loading = NO;
-            if (ok) {
+            std::string why = error;
+            const bool good = ok && (!level->play || level->play->start(why));
+            if (good) {
                 [self enterLevel:level];
                 done();
                 return;
             }
             __weak GameViewController* weak = self;
-            [self showPanel:@"Could not load the level" body:str(error)];
+            [self showPanel:@"Could not load the level" body:str(why)];
             [self->_panel addButton:@"OK" primary:YES action:^{ [weak hidePanel]; }];
         });
     });
@@ -354,6 +399,9 @@ NSString* str(const std::string& s) {
 
 - (void)enterLevel:(std::shared_ptr<Level>)level {
     _level = level;
+    _endShown = NO, _completeFor = 0, _sprinting = NO;
+    _gameButtons.aiming = NO;
+    if (_gameButtons.crouching) [_gameButtons toggleCrouch];
     auto mode = level->collision.empty() ? CameraController::Mode::Fly : CameraController::Mode::Walk;
     _camera.reset(level->spawn.position, level->spawn.yaw, level->spawn.pitch, level->tuning, mode);
     // Automation: start flying at a given eye position, "x,y,z,yaw,pitch" in degrees.
@@ -363,6 +411,97 @@ NSString* str(const std::string& s) {
         _camera.reset(Vec3{p[0], p[1], p[2] - level->tuning.eyeHeight}, radians(p[3]), radians(p[4]), level->tuning,
                       CameraController::Mode::Fly);
     [self updateModeButton];
+}
+
+// ---- The mission ----------------------------------------------------------------------------
+
+- (void)askToRestart {
+    if (_loading || self.presentedViewController || !_level || !_level->play) return;
+    UIAlertController* a = [UIAlertController alertControllerWithTitle:@"Start the mission over?" message:nil preferredStyle:UIAlertControllerStyleAlert];
+    __weak GameViewController* weak = self;
+    [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Start over" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) { [weak restart]; }]];
+    [_gameButtons releaseAll];
+    [_controls input].cancelAll();
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+- (void)restart {
+    if (!_level || !_level->play) return;
+    std::string error;
+    if (!_level->play->start(error)) return [self showPanel:@"Could not start the mission" body:str(error)];
+    [self enterLevel:_level];
+    [self hidePanel];
+}
+
+// Once the end has sunk in.
+- (void)showEnd {
+    _endShown = YES;
+    game::Game& g = _level->play->game();
+    const int seconds = int(g.seconds());
+    [self showPanel:@"Mission complete"
+               body:[NSString stringWithFormat:@"%d bandits down in %d minutes and %d seconds.", g.hud().kills, seconds / 60, seconds % 60]];
+    __weak GameViewController* weak = self;
+    [_panel addButton:@"Look around" primary:NO action:^{ [weak hidePanel]; }];
+    [_panel addButton:@"Play again" primary:NO action:^{ [weak restart]; }];
+    [_panel addButton:@"Choose a level" primary:YES action:^{ [weak hidePanel]; [weak openMenu]; }];
+}
+
+- (BOOL)playing {
+    return _hudPreview || (_level && _level->play);
+}
+
+- (game::GameInput)gatherGameInput:(float)dt {
+    game::GameInput in;
+    TouchInput& touch = [_controls input];
+    Vec2 move = touch.move(), look = touch.takeLook();
+    [_gameButtons addTo:in];
+    if (GCExtendedGamepad* pad = [self gamepad]) {
+        const Vec2 l = applyDeadZone({pad.leftThumbstick.xAxis.value, pad.leftThumbstick.yAxis.value}, 0.12f);
+        const Vec2 r = applyDeadZone({pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value}, 0.10f);
+        move = move + l;
+        const float speed = 3.0f * length(r) * dt;
+        look = look + Vec2{-r.x * speed, r.y * speed * 0.7f};
+        in.fire |= pad.rightTrigger.value > 0.4f;
+        in.aim |= pad.leftTrigger.value > 0.4f;
+        in.jump |= pad.buttonA.isPressed;
+        in.reload |= pad.buttonX.isPressed;
+        in.use |= pad.buttonY.isPressed;
+        in.heal |= pad.dpad.up.isPressed;
+        const BOOL crouch = pad.buttonB.isPressed, menu = pad.buttonMenu.isPressed;
+        if (crouch && !_padCrouchWasDown) [_gameButtons toggleCrouch], in.crouch = _gameButtons.crouching;
+        if (menu && !_padMenuWasDown) [self openMenu];
+        // Pressing the stick starts a run that lasts until it is let go.
+        if (pad.leftThumbstickButton.isPressed) _sprinting = YES;
+        if (length(l) > 0 || length(r) > 0 || pad.rightTrigger.value > 0.4f || pad.leftTrigger.value > 0.4f || pad.buttonA.isPressed ||
+            pad.buttonY.isPressed || crouch)
+            [self setUsingPad:YES];
+        _padCrouchWasDown = crouch, _padMenuWasDown = menu;
+    }
+    if (move.y < 0.3f) _sprinting = NO;
+    in.right = clampf(move.x, -1, 1);
+    in.forward = clampf(move.y, -1, 1);
+    // On the glass the stick pushed all the way forward runs.
+    in.sprint = _sprinting || (!_usingPad && in.forward > 0.96f);
+    in.yaw = look.x;
+    in.pitch = look.y;
+    return in;
+}
+
+// The controls and what they show, over the test level: for checking them without game files.
+- (MoveInput)previewInput:(float)dt {
+    const game::GameInput g = [self gatherGameInput:dt];
+    const bool now[4] = {g.fire, g.reload, g.jump, g.use};
+    const bool before[4] = {_previewBefore.fire, _previewBefore.reload, _previewBefore.jump, _previewBefore.use};
+    for (int i = 0; i < 4; ++i) _previewTaps[i] += now[i] && !before[i];
+    if (now[0] && !before[0] && _preview.clip > 0) --_preview.clip;
+    if (now[1]) _preview.clip = 12;
+    if (g.heal) _preview.health = 100, _preview.bandages = 0;
+    _preview.aim = g.aim, _preview.crouching = g.crouch;
+    _previewBefore = g;
+    MoveInput in;
+    in.forward = g.forward, in.right = g.right, in.yaw = g.yaw, in.pitch = g.pitch, in.jump = g.jump, in.fast = g.sprint;
+    return in;
 }
 
 // ---- Input ----------------------------------------------------------------------------------
@@ -393,12 +532,17 @@ NSString* str(const std::string& s) {
 }
 
 - (void)updateControlsVisibility {
-    BOOL panel = _panel && !_panel.hidden;
+    BOOL panel = _panel && !_panel.hidden, playing = [self playing];
     _hud.hidden = panel;
     _controls.hidden = panel;
     _controls.stickHidden = _usingPad;
-    _actionButtons.hidden = panel || _usingPad;
+    _actionButtons.hidden = panel || _usingPad || playing;
     _topButtons.hidden = panel;
+    _modeButton.hidden = playing;
+    _restartButton.hidden = !_level || !_level->play;
+    _gameHud.hidden = panel || !playing;
+    _gameButtons.hidden = panel || !playing || _usingPad;
+    if (_gameButtons.hidden) [_gameButtons releaseAll], _gameButtons.aiming = NO;
     if (_controls.hidden) [_controls input].cancelAll();
     if (_actionButtons.hidden) _upHeld = _downHeld = _jumpQueued = NO;
 }
@@ -465,18 +609,37 @@ NSString* str(const std::string& s) {
     _lastFrame = now;
 
     FrameCamera cam;
-    if (_level) {
-        BOOL playing = _panel.hidden && !self.presentedViewController;
+    BOOL playing = _panel.hidden && !self.presentedViewController;
+    const DynamicFrame* moving = nullptr;
+    if (_level && _level->play) {
+        PlaySession& play = *_level->play;
+        play.setPaused(!playing);
+        play.update(dt, playing ? [self gatherGameInput:dt] : game::GameInput());
+        const game::GameView v = play.game().view();
+        const game::HudState hud = play.game().hud();
+        cam.view = viewFromAngles(v.eye, v.yaw, v.pitch);
+        cam.eye = v.eye, cam.fovY = v.fovY, cam.nearPlane = _level->tuning.nearPlane;
+        moving = &play.frame();
+        [_gameHud show:hud fovY:v.fovY];
+        [_gameButtons show:hud];
+        if (hud.complete && !_endShown && playing && (_completeFor += dt) > 7) [self showEnd];
+    } else if (_level) {
         MoveInput in;
-        if (playing) in = [self gatherInput:dt];
+        if (playing) in = _hudPreview ? [self previewInput:dt] : [self gatherInput:dt];
         if (playing && _autoWalk > 0) in.forward = 1, _autoWalk -= dt;
         _camera.update(dt, in, &_level->collision);
         cam.nearPlane = _level->tuning.nearPlane;
+        if (_hudPreview) {
+            [_gameHud show:_preview fovY:cam.fovY];
+            [_gameButtons show:_preview];
+        }
     }
-    cam.view = _camera.view();
-    cam.eye = _camera.eye();
+    if (!moving) {
+        cam.view = _camera.view();
+        cam.eye = _camera.eye();
+    }
     std::shared_ptr<GpuScene> gpu = _level ? _level->gpu : nullptr;
-    _renderer->draw(view, gpu, cam);
+    _renderer->draw(view, gpu, cam, moving);
     double cpu = (CACurrentMediaTime() - now) * 1000;
     _cpuMs += (cpu - _cpuMs) * 0.05;
     ++_frames;
@@ -484,7 +647,7 @@ NSString* str(const std::string& s) {
 
     if (_wantCapture && gpu) {
         _wantCapture = NO;
-        [self writeCapture:gpu camera:cam];
+        [self writeCapture:gpu camera:cam moving:moving];
     }
     if (now - _hudTime >= 0.5) {
         if (_hudTime > 0) _fps = _hudFrames / (now - _hudTime);
@@ -502,10 +665,12 @@ NSString* str(const std::string& s) {
     // The CPU figure includes waiting for a free frame when the GPU or display is the limit.
     _hud.text = [NSString stringWithFormat:@"%.0f fps   frame %.1f ms   gpu %.1f ms\n%@\n%zu of %zu parts, %.1fk triangles",
                                            _fps, _cpuMs, s.gpuMs, memory, s.drawsVisible, s.drawsTotal, double(s.triangles) / 1000];
+    if ([self playing]) _hud.text = [NSString stringWithFormat:@"%.0f fps", _fps];
     std::string error = _renderer->lastGpuError();
     if (!error.empty()) _hud.text = [_hud.text stringByAppendingFormat:@"\n%@", str(error)];
     if (!_writeStatus) return;
     Vec3 f = _camera.feet();
+    if (_level && _level->play) f = _level->play->game().playerFeet();
     NSDictionary* status = @{
         @"frames" : @(_frames), @"fps" : @(_fps), @"gpuMs" : @(s.gpuMs), @"memoryMB" : @(used),
         @"drawsVisible" : @(s.drawsVisible), @"drawsTotal" : @(s.drawsTotal), @"drawCalls" : @(s.drawCalls),
@@ -515,15 +680,17 @@ NSString* str(const std::string& s) {
         @"yaw" : @(_camera.yaw()), @"pitch" : @(_camera.pitch()), @"flying" : @(_camera.mode() == CameraController::Mode::Fly),
         @"controller" : [self gamepad].controller.vendorName ?: @"",
         @"folderFound" : @(_gameFolder != nil),
+        @"playing" : @([self playing]), @"aiming" : @(_gameButtons.aiming), @"crouching" : @(_gameButtons.crouching),
+        @"taps" : @[ @(_previewTaps[0]), @(_previewTaps[1]), @(_previewTaps[2]), @(_previewTaps[3]) ],
     };
     NSData* json = [NSJSONSerialization dataWithJSONObject:status options:NSJSONWritingPrettyPrinted error:nil];
     _hud.accessibilityValue = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
     [json writeToURL:[GameFolder.documents URLByAppendingPathComponent:@"status.json"] atomically:YES];
 }
 
-- (void)writeCapture:(const std::shared_ptr<GpuScene>&)gpu camera:(const FrameCamera&)cam {
+- (void)writeCapture:(const std::shared_ptr<GpuScene>&)gpu camera:(const FrameCamera&)cam moving:(const DynamicFrame*)moving {
     const size_t w = 640, h = 360;
-    std::vector<uint8_t> px = _renderer->capture(gpu, cam, w, h);
+    std::vector<uint8_t> px = _renderer->capture(gpu, cam, w, h, moving);
     if (px.empty()) return;
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGContextRef ctx = CGBitmapContextCreate(px.data(), w, h, 8, w * 4, space,

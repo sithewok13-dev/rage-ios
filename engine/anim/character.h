@@ -31,6 +31,7 @@ struct AnimatedModel {
     struct Part {
         std::string material;
         uint32_t firstIndex = 0, indexCount = 0;
+        std::string surface;  // name of the surface it came from
     };
     Md6Def def;
     Skeleton skeleton;

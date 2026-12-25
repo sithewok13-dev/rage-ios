@@ -41,6 +41,8 @@ struct Look {
     VirtualMapping mapping;
     uint32_t glow = kNone;            // Plain: an extra layer on top
     bool vertexColor = false;         // Plain: multiply by the model's colours
+    bool blended = false;             // Plain: also by the colour of the entity
+    bool redIsBrightness = false;     // Plain: the model's colour is only a strength, kept in red
     uint32_t faces[6] = {};           // SkyBox: materials for +x -x +y -y +z -z
 };
 
@@ -138,6 +140,8 @@ private:
                 if (look.material == kNone) break;
                 look.kind = Look::Kind::Plain;
                 look.vertexColor = !sky;
+                look.blended = !sky && state.blend != SurfaceBlend::Opaque;
+                look.redIsBrightness = stage && endsWith(*stage, "softadditiveblend");
                 break;
             }
         }
@@ -388,6 +392,7 @@ public:
         return uint32_t(scene_.meshes.size()) - 1;
     }
 
+    Vec3 tint{1, 1, 1};         // for what add() adds: the entity's colour
     Vec3 skyCenter;             // of sky boxes, which look right only from their middle
     size_t squeezed = 0;        // triangles whose texture repeats too often to be cut
 
@@ -458,6 +463,9 @@ private:
                 v.uv = {clampf(v.uv.x, 0, 1) * look.mapping.scaleS + look.mapping.biasS,
                         clampf(v.uv.y, 0, 1) * look.mapping.scaleT + look.mapping.biasT};
             if (glow) v.position += v.normal * kGlowOffset;
+            if (look.redIsBrightness) v.color[1] = v.color[2] = v.color[0];
+            if (look.blended)
+                for (int c = 0; c < 3; ++c) v.color[c] = uint8_t(float(v.color[c]) * clampf(to.tint[c], 0, 1) + 0.5f);
             to.mesh_.vertices.push_back(v);
             if (s) to.mesh_.skin.resize(to.mesh_.vertices.size() - 1), to.mesh_.skin.push_back(*s);
             return uint32_t(to.mesh_.vertices.size()) - 1;
@@ -537,6 +545,7 @@ struct Placement {
     Mat4 transform;
     Vec3 center;
     size_t triangles;
+    Vec3 tint{1, 1, 1};
 };
 
 // Splits the list in halves at the middle of its longer side until the parts are small enough.
@@ -700,7 +709,9 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         return true;
     };
     for (const LevelEntity& e : entities.entities) {
-        if (e.renderModel.empty() || e.className == "idStaticEntity" || e.hidden || !entities.initiallyActive(e)) continue;
+        if (e.renderModel.empty() || e.className == "idStaticEntity" || !entities.initiallyActive(e)) continue;
+        // The game may show what is hidden at first.
+        if (e.hidden && !(options.movable && options.movable(e.name, e.className))) continue;
         size_t piece;
         if (!prop(e.renderModel, piece)) {
             report.missingModels += e.renderModel != "NULL";
@@ -738,7 +749,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     builder.skyCenter = out.spawn.position;
     std::vector<Placement> still;
     for (size_t i = 0; i < report.areas; ++i)
-        if (pieces[i].triangles) still.push_back({i, true, {}, pieces[i].bounds.center(), pieces[i].triangles});
+        if (pieces[i].triangles) still.push_back({i, true, {}, pieces[i].bounds.center(), pieces[i].triangles, {1, 1, 1}});
     std::vector<uint32_t> uses(pieces.size(), 0), meshes(pieces.size(), kNone);
     for (const Placed& p : placed) ++uses[p.piece];
     auto meshOf = [&](size_t piece) {
@@ -754,12 +765,12 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         const Piece& piece = pieces[p.piece];
         const bool movable = options.movable && options.movable(p.entity->name, p.entity->className);
         if (!movable && (uses[p.piece] - 1) * piece.triangles <= kRepeatedTriangles && normalMatrix(at).determinant > 0) {
-            still.push_back({p.piece, false, at, transformPoint(at, piece.bounds.center()), piece.triangles});
+            still.push_back({p.piece, false, at, transformPoint(at, piece.bounds.center()), piece.triangles, vec(p.entity->color.data())});
             continue;
         }
         const uint32_t mesh = meshOf(p.piece);
         if (mesh == kNone) continue;
-        if (movable) out.objects.push_back({p.entity->name, mesh, at});
+        if (movable) out.objects.push_back({p.entity->name, mesh, at, {p.entity->color[0], p.entity->color[1], p.entity->color[2], 1}});
         else out.instances.push_back({mesh, at});
     }
     for (size_t i = 0; i < extra.size(); ++i) {
@@ -783,7 +794,9 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         builder.begin("part " + std::to_string(out.meshes.size()));
         for (Placement* p = first; p != last; ++p, ++finished) {
             Piece& piece = pieces[p->piece];
+            builder.tint = p->tint;
             builder.add(piece.model, p->world ? nullptr : &p->transform);
+            builder.tint = {1, 1, 1};
             if (!--uses[p->piece]) piece.model = Model();
         }
         const uint32_t mesh = builder.finish();

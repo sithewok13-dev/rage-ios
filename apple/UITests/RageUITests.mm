@@ -12,8 +12,11 @@
 - (void)setUp {
     self.continueAfterFailure = NO;
     XCUIDevice.sharedDevice.orientation = UIDeviceOrientationLandscapeLeft;
+}
+
+- (void)launch:(NSArray<NSString*>*)arguments {
     _app = [XCUIApplication new];
-    _app.launchArguments = @[ @"-RageStatus", @"YES" ];
+    _app.launchArguments = [@[ @"-RageStatus", @"YES" ] arrayByAddingObjectsFromArray:arguments];
     [_app launch];
 }
 
@@ -43,6 +46,7 @@
 }
 
 - (void)testPlayingWithTouches {
+    [self launch:@[]];
     XCUIElement* start = _app.buttons[@"Explore the test level"];
     XCTAssertTrue([start waitForExistenceWithTimeout:60]);
     XCTAssertTrue(_app.buttons[@"Check again"].exists);
@@ -89,6 +93,52 @@
     XCTAssertTrue(_app.staticTexts[@"Add your game files"].exists);
     [_app.buttons[@"Explore the test level"] tap];
     XCTAssertTrue([_app.buttons[@"Levels"] waitForExistenceWithTimeout:10]);
+}
+
+// The controls of a mission, shown over the test level.
+- (void)testMissionControls {
+    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES" ]];
+    XCUIElement* fire = _app.buttons[@"Fire"];
+    XCTAssertTrue([fire waitForExistenceWithTimeout:60]);
+    XCTAssertTrue(_app.staticTexts[@"What the mission asks for"].exists);
+    XCTAssertFalse(_app.buttons[@"Fly"].exists);
+    for (NSString* name in @[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Levels" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
+    [self screenshot:@"mission-controls"];
+
+    // Firing, and looking around with the finger that fires.
+    [fire tap];
+    [fire tap];
+    NSDictionary* s = [self status];
+    XCTAssertEqual([s[@"taps"][0] intValue], 2);
+    XCTAssertEqualWithAccuracy([s[@"yaw"] doubleValue], 0, 0.02);
+    XCTAssertTrue(_app.staticTexts[@"10 / 38"].exists);
+    XCUICoordinate* from = [fire coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)];
+    [from pressForDuration:0.05 thenDragToCoordinate:[from coordinateWithOffset:CGVectorMake(-80, 0)] withVelocity:XCUIGestureVelocityDefault thenHoldForDuration:0];
+    s = [self status];
+    XCTAssertEqual([s[@"taps"][0] intValue], 3);
+    XCTAssertGreaterThan([s[@"yaw"] doubleValue], 0.2);
+
+    // Aiming and crouching stay on; jumping stands up first.
+    [_app.buttons[@"Aim"] tap];
+    [_app.buttons[@"Crouch"] tap];
+    s = [self status];
+    XCTAssertTrue([s[@"aiming"] boolValue] && [s[@"crouching"] boolValue]);
+    [_app.buttons[@"Jump"] tap];
+    [_app.buttons[@"Aim"] tap];
+    s = [self status];
+    XCTAssertFalse([s[@"aiming"] boolValue] || [s[@"crouching"] boolValue]);
+    XCTAssertEqual([s[@"taps"][2] intValue], 0);
+    [_app.buttons[@"Jump"] tap];
+    [_app.buttons[@"Reload"] tap];
+    [_app.buttons[@"Use"] tap];
+    s = [self status];
+    XCTAssertEqual([s[@"taps"][1] intValue], 1);
+    XCTAssertEqual([s[@"taps"][2] intValue], 1);
+    XCTAssertEqual([s[@"taps"][3] intValue], 1);
+    XCTAssertTrue(_app.staticTexts[@"12 / 38"].exists);
+    [_app.buttons[@"Heal"] tap];
+    [self status];
+    XCTAssertFalse(_app.buttons[@"Heal"].exists);
 }
 
 @end

@@ -1,6 +1,6 @@
 // First-person camera: free flight (no collision) or walking with a capsule.
 #pragma once
-#include "engine/core/collision.h"
+#include "engine/core/character_motion.h"
 
 namespace rage {
 
@@ -33,27 +33,24 @@ public:
     void setMode(Mode m);
 
     Mode mode() const { return mode_; }
-    bool grounded() const { return grounded_; }
-    Vec3 feet() const { return feet_; }
-    Vec3 eye() const { return feet_ + Vec3{0, 0, tuning_.eyeHeight + eyeOffset_}; }
-    Vec3 velocity() const { return velocity_; }
+    bool grounded() const { return motion_.grounded; }
+    Vec3 feet() const { return motion_.feet; }
+    Vec3 eye() const { return motion_.feet + Vec3{0, 0, tuning_.eyeHeight + motion_.stepOffset}; }
+    Vec3 velocity() const { return motion_.velocity; }
     float yaw() const { return yaw_; }
     float pitch() const { return pitch_; }
     const CameraTuning& tuning() const { return tuning_; }
     Mat4 view() const { return viewFromAngles(eye(), yaw_, pitch_); }
 
 private:
-    void walkStep(float dt, const MoveInput& in, const TriangleBvh& world);
-    Vec3 slide(const TriangleBvh& world, Vec3 p, Vec3 delta, bool onGround, Vec3* velocity) const;
-    Vec3 sweepVertical(const TriangleBvh& world, Vec3 p, float dz, bool* hit) const;
+    void walkStep(float dt, const MoveInput& in, const SolidQuery& world);
 
     CameraTuning tuning_;
     Mode mode_ = Mode::Walk;
-    Vec3 feet_, spawn_, velocity_;
+    CharacterMotion motion_;
+    Vec3 spawn_;
     float spawnYaw_ = 0, spawnPitch_ = 0;
     float yaw_ = 0, pitch_ = 0;
-    float eyeOffset_ = 0;  // hides the pop when the capsule climbs a step
-    bool grounded_ = false;
 };
 
 }  // namespace rage
