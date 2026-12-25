@@ -45,13 +45,19 @@ bool Game::stepParts(const GameInput& in) {
     for (const auto& p : parts_)
         if (!director_ && p->view(1)) director_ = p.get();
     if (director_ && phase_ == Phase::Playing) phase_ = Phase::Cinematic;
+    if (director_) {
+        fade_ = director_->view(1)->fade;  // from there the picture comes back
+        useHeld_ = in.use, jumpHeld_ = in.jump, fireHeld_ = in.fire || in.use;  // meant for the film
+    }
     if (before && !director_) backFromFilm();
     return director_ != nullptr;
 }
 
 // The level goes on without the player.
 void Game::stepDirected() {
-    useTarget_ = kNoEntity, prompt_.clear();
+    useTarget_ = kNoEntity;
+    const char* const prompt = director_->prompt();
+    prompt_ = prompt ? prompt : "";
     before_ = motion_.feet, eyeBefore_ = eyeHeight_;
     motion_.velocity = {};
     if (people_) {
@@ -60,6 +66,9 @@ void Game::stepDirected() {
         people_->step(*world_, who);
         passSpeech();
     }
+    // Enemies wait, but who falls does not stop half way.
+    for (const std::unique_ptr<Bandit>& b : bandits_)
+        if (const Entity* e = b->dead() ? world_->get(b->entity()) : nullptr; e && e->present()) b->step(*this, 1.0f / kTicksPerSecond);
     world_->step();
     digest();
     if (options_.story) options_.story->step(*world_);

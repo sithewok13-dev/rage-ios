@@ -37,6 +37,7 @@ const char* kUsage =
     "  --memory MB    to load the picture into, as on a phone (default: no limit)\n"
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
+    "  --watch        cinematics to their end; otherwise they are skipped as soon as that is possible\n"
     "commands\n"
     "  wait SECONDS                do nothing\n"
     "  move FORWARD RIGHT SECONDS  the stick, -1 to 1\n"
@@ -73,6 +74,7 @@ const char* kUsage =
     "  loop                        the job of the first settlement from start to end\n"
     "  layer NAME                  put a layer on\n"
     "  show ENTITY                 as if the level showed it\n"
+    "  trigger ENTITY              as if the level set it off\n"
     "  until TEXT [SECONDS]        do nothing until a line with it turns up in the log\n"
     "  state                       print health, ammunition, mission and bandits\n"
     "  expect job NAME STATE | alive | dead | kills N | phase NAME | map NAME | item NAME N | driving yes|no |\n"
@@ -179,6 +181,7 @@ public:
 
     void step(GameInput in) {
         in.sprint |= sprint, in.crouch |= crouch, in.aim |= aim;
+        if (!watch && game->phase() == Game::Phase::Cinematic && steps % 8 == 0) in.use |= game->hud().prompt == "Skip";
         const auto t = std::chrono::steady_clock::now();
         game->step(in);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
@@ -236,7 +239,11 @@ public:
         const Vec3 p = game->playerFeet();
         std::printf("%8.2f  state %s health %.0f ammo %d/%d kills %d at (%.0f %.0f %.0f) yaw %.0f objective \"%s\"%s\n", game->seconds(), phaseName(game->phase()), double(h.health),
                     h.clip, h.reserve, h.kills, double(p.x), double(p.y), double(p.z), double(game->yaw() * 180 / kPi), h.objective.c_str(), h.prompt.empty() ? "" : (" prompt " + h.prompt).c_str());
-        if (h.way) std::printf("          the way: %.0f m, turn %.0f degrees%s\n", double(h.wayMeters), double(h.wayYaw * 180 / kPi), h.wayName.empty() ? "" : (", " + h.wayName).c_str());
+        if (h.way) {
+            const WayGuide& g = game->guide();
+            std::printf("          the way: %.0f m, turn %.0f degrees%s; %.0f m %s\n", double(h.wayMeters), double(h.wayYaw * 180 / kPi), h.wayName.empty() ? "" : (", " + h.wayName).c_str(),
+                        double(g.length() / 39.37f), g.known() ? "by road or floor" : "with a straight part");
+        }
         std::printf("          %s%s%s, %d of %s, money %d\n", h.weapon.c_str(), h.ammo.empty() ? "" : " with ", h.ammo.c_str(), h.throwables, h.throwable.empty() ? "nothing to throw" : h.throwable.c_str(), h.money);
         for (const auto& b : game->bandits()) {
             const Entity* e = game->world().get(b->entity());
@@ -260,7 +267,7 @@ public:
     GameAssets assets;
     std::unique_ptr<Game> game;
     std::unique_ptr<Bot> bot;
-    bool sprint = false, crouch = false, aim = false, pictures = true, log = false;
+    bool sprint = false, crouch = false, aim = false, pictures = true, log = false, watch = false;
     std::string waitingFor;  // cleared when it was logged
     double total = 0, worst = 0;
     size_t steps = 0;
@@ -306,6 +313,7 @@ int main(int argc, char** argv) {
         else if (o == "--save") saveFile = next();
         else if (o == "--stop") stop = true;
         else if (o == "--log") s.log = true;
+        else if (o == "--watch") s.watch = true;
         else if (o == "--memory") s.memory = size_t(std::atoi(next())) << 20;
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
         else if (o == "--wav") s.wav = next();
@@ -428,6 +436,10 @@ int main(int argc, char** argv) {
             top.x = at.x, top.y = at.y;
             if (s.game->solids().trace(top, top - Vec3{0, 0, 2000}, kShotContents, down)) at = down.position + Vec3{0, 0, 4};
             s.game->placePlayer(at, std::atan2(-front.y, -front.x));
+        } else if (c == "trigger") {
+            const std::string name = word();
+            if (!s.game->world().find(name)) fail("trigger " + name + ": not there");
+            s.game->world().activateByName(name, s.game->world().player());
         } else if (c == "place") {
             const float x = number(0), y = number(0), z = number(0);
             s.game->placePlayer({x, y, z}, radians(number(0)));

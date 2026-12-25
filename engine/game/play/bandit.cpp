@@ -8,6 +8,8 @@ namespace {
 
 // Nothing in the data gives these in a form that is understood; they are chosen by how it plays.
 constexpr float kSightRange = 2000, kSightHalfAngle = 1.2f;  // before it is alarmed
+constexpr float kPostNear = 600;                              // a place to guard is no further away
+constexpr float kLookout = 4000;                              // the most a lookout sees
 constexpr float kShoutRange = 700;                            // companions within this come too
 constexpr float kPistolRange = 850, kRifleRange = 1200;       // opens fire within these
 constexpr float kTooClose = 130;
@@ -85,6 +87,8 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
         if (!clip(game, entrance_)) entrance_ = weapon_.animPrefix + "/traversal/" + entrance.substr(entrance.rfind('/') + 1);
         if (!clip(game, entrance_)) entrance_.clear();
     }
+    // Few have this: those who guard a road from above. Thousands of units further than anybody could aim.
+    lookout_ = clampf(float(e.fields.number("aiEditable.perception.actorPerceptionRadius")), 0, kLookout);
     turret_ = e.fields.boolean("aiEditable.movement.turretMode");
     returns_ = e.fields.boolean("aiEditable.spawnSettings.returnToSpawnPos", true);
     group_ = e.fields.text("aiEditable.groupName");
@@ -188,7 +192,7 @@ Vec3 Bandit::standing(Game& game, Vec3 feet) {
 void Bandit::show(Game& game) {
     // Those the mission sends in the middle of a fight come for the player.
     const Entity* e = game.world().get(entity_);
-    if (e) motion_.feet = before_ = home_ = standing(game, e->origin);
+    if (e) motion_.feet = before_ = home_ = standing(game, e->origin), findPost(game, *e);
     if (alertAtOnce_) {
         lastKnown_ = game.playerFeet();
         sinceSeen_ = 0;
@@ -197,8 +201,21 @@ void Bandit::show(Game& game) {
     }
 }
 
+// Those who come with a combatHintClass are meant for a place marked with it, as the guards of the barricade.
+void Bandit::findPost(Game& game, const Entity& self) {
+    const std::string wanted = self.fields.text("aiEditable.behaviors.combatHintClass", self.fields.text("aiEditable.movement.combatHintClass"));
+    if (wanted.empty() || alertAtOnce_ || turret_) return;
+    float best = kPostNear;
+    for (const Entity& e : game.world().entities()) {
+        if (e.className != "idAICombatHint" || !e.active || !sameName(e.fields.text("hintClass"), wanted) || e.fields.text("combatHintType") != "COMBAT_HINT_DEFENSE_POINT") continue;
+        const float d = flat(e.origin - motion_.feet);
+        if (d >= best || std::fabs(e.origin.z - motion_.feet.z) > 90) continue;
+        best = d, home_ = e.origin, homeYaw_ = std::atan2(e.axis.x.y, e.axis.x.x), guards_ = returns_ = true;
+    }
+}
+
 void Bandit::calm(Game& game) {
-    if (dead()) return;
+    if (dead() || sits_) return;
     notice_ = 0, sees_ = false, sinceSeen_ = 1e9f, clip_ = weapon_.clipSize, reload_ = 0, burst_ = 0;
     const Entity* e = game.world().get(entity_);
     motion_ = CharacterMotion();
@@ -209,8 +226,24 @@ void Bandit::calm(Game& game) {
     enter(game, State::Idle);
 }
 
+void Bandit::sit(Game& game, Vec3 feet, float yaw) {
+    if (!sits_) before_ = feet, yawBefore_ = yaw;
+    sits_ = true;
+    motion_.feet = feet, motion_.velocity = {}, motion_.stepOffset = 0, motion_.grounded = true;
+    yaw_ = yaw;
+    posed_ = false;
+    if (dead() && alias_ != death_) {  // on an earlier visit
+        play(game, death_, false, 0);
+        if (player_.clip()) player_.update(player_.clip()->seconds() + 1);
+    }
+}
+
+void Bandit::perform(Game& game, const std::string& alias, bool loop, float fade) {
+    if (!dead()) play(game, alias, loop, fade);
+}
+
 void Bandit::hear(Game& game, Vec3 where) {
-    if (dead() || fighting()) return;
+    if (dead() || fighting() || sits_) return;
     lastKnown_ = where;
     sinceSeen_ = 0;
     say(game, "awareness.heardSomething", 0.6f);
@@ -225,10 +258,10 @@ void Bandit::perceive(Game& game, float dt) {
     sees_ = false;
     if (!game.playerAlive() || game.phase() == Game::Phase::Cinematic) return;
     const Vec3 target = game.playerEye(), from = eye(), d = target - from;
-    const float distance = length(d), range = kSightRange * (game.playerCrouching() && !fighting() ? 0.55f : 1);
+    const float distance = length(d), range = std::max(kSightRange, lookout_) * (game.playerCrouching() && !fighting() ? 0.55f : 1);
     if (distance > range && !fighting()) return;
     const bool alarmed = fighting() || state_ == State::Search;
-    if (!alarmed && distance > 70 && std::fabs(std::remainder(yawTo(from, target) - yaw_, 2 * kPi)) > kSightHalfAngle) return;
+    if (!alarmed && distance > 70 && lookout_ < kSightRange && std::fabs(std::remainder(yawTo(from, target) - yaw_, 2 * kPi)) > kSightHalfAngle) return;
     const Vec3 middle = game.playerFeet() + (target - game.playerFeet()) * 0.6f;
     if (!game.solids().sees(from, target) && !game.solids().sees(from, middle)) {
         notice_ = std::max(0.0f, notice_ - 0.1f);
@@ -236,7 +269,7 @@ void Bandit::perceive(Game& game, float dt) {
     }
     if (!alarmed) {
         // The further away, the longer it takes.
-        notice_ += 0.15f / clampf(distance / 1100, 0.15f, 1.6f);
+        notice_ += 0.15f / clampf(distance / 1100, 0.15f, lookout_ > 0 ? 1.0f : 1.6f);
         if (notice_ < 1) return;
     }
     const bool news = !fighting();
@@ -733,7 +766,7 @@ void Bandit::think(Game& game, float dt) {
     switch (state_) {
     case State::Idle: {
         if (patrol_.empty()) {
-            if (returns_ && flat(home_ - motion_.feet) > 40) return follow(game, dt, home_, kWalk);
+            if (returns_ && flat(home_ - motion_.feet) > 40) return follow(game, dt, home_, guards_ ? std::min(kRun, maxSpeed_) : kWalk);
             turnTo(homeYaw_, dt * 0.4f);
             break;
         }
@@ -770,7 +803,7 @@ void Bandit::think(Game& game, float dt) {
         // For a moment after losing sight it still guesses right where the player went.
         if (sinceSeen_ < 2) lastKnown_ = player;
         if (sinceSeen_ > kLoseAfter || (sinceSeen_ > 3 && flat(lastKnown_ - motion_.feet) < 60)) return enter(game, State::Search);
-        follow(game, dt, lastKnown_, std::min(kRun, maxSpeed_));
+        if (!guards_ || flat(home_ - motion_.feet) > 40) follow(game, dt, guards_ ? home_ : lastKnown_, std::min(kRun, maxSpeed_));
         if (voiceWait_ <= 0) {
             say(game, sinceSeen_ > 3 ? "squadEnemyTracking.enemyHiding" : "chatter.tauntChatter", 0.5f);
             voiceWait_ = game.random(6, 14);
@@ -871,6 +904,16 @@ void Bandit::events(Game& game) {
 }
 
 void Bandit::step(Game& game, float dt) {
+    if (sits_) {
+        inState_ += dt;
+        player_.update(dt);
+        if (pain_ && (painFrame_ += dt * float(std::max(1, pain_->framesPerSecond()))) > pain_->lastFrame()) pain_ = nullptr;
+        if (model_) events(game);
+        posed_ = false;
+        game.world().setTransform(entity_, motion_.feet, Axis::fromAngles(0, yaw_ * 180 / kPi, 0));
+        before_ = motion_.feet, yawBefore_ = yaw_;
+        return;
+    }
     before_ = motion_.feet;
     yawBefore_ = yaw_;
     if (dead()) {
@@ -951,6 +994,7 @@ void Bandit::hurt(Game& game, const HitBox* where, Vec3 from) {
     aimTime_ = 0;
     pause_ = std::max(pause_, 0.35f);
     say(game, "painAndDeath.pain", 0.7f);
+    if (sits_) return;
     // Under fire a place to hide is wanted at once, and leaning out ends.
     if (state_ == State::Shoot) coverWait_ = std::min(coverWait_, 0.3f);
     if (state_ == State::Cover && act_ == Act::Fire && game.random(0, 1) < 0.5f) actFor_ = 0;
@@ -969,6 +1013,7 @@ void Bandit::die(Game& game, Vec3 from) {
     enter(game, State::Dead);
     say(game, "painAndDeath.death");
     if (!model_) return;
+    if (sits_) return pain_ = nullptr, play(game, death_, false, 0.12f);
     // Any that fits the side; if there is none, any at all.
     std::vector<const DeathClip*> fits;
     for (const DeathClip& d : model_->deaths)
@@ -1045,6 +1090,7 @@ bool Bandit::hitBy(Vec3 a, Vec3 b, BodyHit& hit) {
 }
 
 Vec3 Bandit::muzzle() {
+    if (sits_) return barrel_;
     const float c = std::cos(yaw_), s = std::sin(yaw_);
     Vec3 p{24, -6, eyeHeight_ * 0.75f};
     if (model_ && hand_) {

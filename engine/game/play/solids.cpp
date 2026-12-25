@@ -86,7 +86,21 @@ std::shared_ptr<const SolidShape> makeShape(BcmModel model) {
     auto shape = std::make_shared<SolidShape>();
     shape->model = std::move(model);
     build(shape->model, kStopsPlayer | kStopsCharacter | kContentsShotClip, 0, shape->mesh);
-    return shape->mesh.empty() ? nullptr : shape;
+    if (shape->mesh.empty()) return nullptr;
+    for (const Mover m : {Mover::Player, Mover::Character}) {
+        const uint32_t stops = m == Mover::Player ? kStopsPlayer : kStopsCharacter;
+        auto own = std::make_unique<TriangleBvh>();
+        build(shape->model, stops, 0, *own);
+        std::vector<Aabb>& parts = shape->parts[size_t(m)];
+        for (const BcmChunk& c : shape->model.chunks)
+            for (const BcmBrush& b : c.brushes)
+                if (b.material < c.materials.size() && c.materials[b.material].contents & stops)
+                    parts.push_back({{float(b.min[0]), float(b.min[1]), float(b.min[2])}, {float(b.max[0]), float(b.max[1]), float(b.max[2])}});
+        if (own->empty()) parts.clear();
+        else if (parts.empty() || parts.size() > 32) parts = {own->bounds()};
+        if (own->triangleCount() != shape->mesh.triangleCount()) shape->only[size_t(m)] = std::move(own);
+    }
+    return shape;
 }
 
 ShapeSource shapesFromGame(const GameData& game) {
@@ -131,13 +145,19 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
 }
 
 void LevelSolids::follow(const World& level) {
-    obstacles_.clear();
+    for (std::vector<Aabb>& o : obstacles_) o.clear();
     for (Item& i : items_) {
         const Entity& e = level.entities()[size_t(i.entity)];
         i.present = e.present();
         if (!i.present) continue;
         if (lengthSq(e.origin - i.origin) > 0 || lengthSq(e.axis.x - i.axis.x) + lengthSq(e.axis.z - i.axis.z) > 0) place(i, e);
-        if (i.blocksPaths) obstacles_.push_back(i.box);
+        if (!i.blocksPaths) continue;
+        if (!i.solid) {  // whatever it is made of
+            obstacles_[size_t(Mover::Character)].push_back(i.box);
+            continue;
+        }
+        for (const Mover m : {Mover::Player, Mover::Character})
+            for (const Aabb& part : i.shape->parts[size_t(m)]) obstacles_[size_t(m)].push_back(toWorld(part, i.origin, i.axis));
     }
 }
 
@@ -178,7 +198,7 @@ bool LevelSolids::Query::deepest(const Capsule& c, Vec3 feet, float tolerance, C
     if (deepestContact(s_.world_.clip(mover_), c, feet, tolerance, k)) take(k);
     const Aabb box = capsuleBox(c, feet, 0);
     for (const Item& i : s_.items_)
-        if (i.present && i.solid && i.box.overlaps(box)) nearPlaced(i.shape->mesh, i.origin, i.axis, c, feet, 0, take);
+        if (i.present && i.solid && i.box.overlaps(box)) nearPlaced(i.shape->stops(mover_), i.origin, i.axis, c, feet, 0, take);
     for (const Body& b : s_.bodies) {
         if (b.entity == self_ || feet.z > b.feet.z + b.height || feet.z + c.height < b.feet.z) continue;
         const Vec3 d{feet.x - b.feet.x, feet.y - b.feet.y, 0};
@@ -197,7 +217,7 @@ bool LevelSolids::Query::support(const Capsule& c, Vec3 feet, float reach, float
     bool found = false;
     for (const Item& i : s_.items_)
         if (!found && i.present && i.solid && i.box.overlaps(box))
-            nearPlaced(i.shape->mesh, i.origin, i.axis, c, feet, reach,
+            nearPlaced(i.shape->stops(mover_), i.origin, i.axis, c, feet, reach,
                        [&](const Contact& k) { found |= k.faceNormal.z >= minZ && k.normal.z > 0.1f; });
     return found;
 }

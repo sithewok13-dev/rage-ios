@@ -1,0 +1,47 @@
+// The way to where the player has to go: along the roads of an open level and over the walkable floor elsewhere. It
+// tells where an arrow should point and marks the next stretch on the ground.
+#pragma once
+#include <functional>
+#include <vector>
+
+#include "engine/ai/nav/nav_mesh.h"
+#include "engine/game/vehicle/roads.h"
+#include "engine/scene/scene.h"
+
+namespace rage::game {
+
+class WayGuide {
+public:
+    // The floor under a point, for the marks; false if there is none near.
+    using Floor = std::function<bool(Vec3 at, float& height)>;
+
+    // Finds the way anew; call it now and then, about twice a second. Either of roads and nav may be empty.
+    void plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving, const Floor& floor);
+    void clear() { line_.clear(), marks_.clear(), known_ = false; }
+
+    // Whether the line follows roads or floor all the way; otherwise its ends are straight.
+    bool known() const { return known_; }
+    const std::vector<Vec3>& line() const { return line_; }  // from the player to the goal
+    float length() const;
+    // The point of the way this far ahead of a place near it.
+    Vec3 ahead(Vec3 from, float distance) const;
+
+    // Soft lights on the ground. `disc` is a unit square facing +x.
+    void draw(DynamicFrame& frame, uint32_t disc, Vec3 eye, float seconds) const;
+
+private:
+    struct Mark {
+        Vec3 at;
+        float along;
+    };
+    bool byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving);
+    bool onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& out);
+    void mark(bool driving, const Floor& floor);
+
+    std::vector<Vec3> line_;
+    std::vector<Mark> marks_;
+    bool known_ = false;
+    NavScratch scratch_;
+};
+
+}  // namespace rage::game

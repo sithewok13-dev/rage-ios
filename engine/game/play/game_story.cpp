@@ -1,5 +1,7 @@
 // The part of Game that belongs to the campaign: settlers, ways out, the vehicle, where to go, and what is kept
 // from one visit of a level to the next.
+#include <sstream>
+
 #include "engine/game/play/part.h"
 #include "engine/game/world/entities.h"
 
@@ -13,25 +15,40 @@ constexpr float kSaveEvery = 60;          // seconds
 constexpr float kGetOffSpeed = 150;       // units per second
 constexpr float kRunOverSpeed = 260;
 constexpr float kRoadAhead = 1100;        // how far along the road the arrow points
+constexpr float kWalkAhead = 260;        // the same on foot, indoors
 constexpr float kNearGoal = 1500;         // closer than that it points straight at it
 constexpr float kLongWalk = 7000;         // to a goal further away than that one drives
-constexpr uint8_t kPlayerState = 1, kCarState = 1, kLevelState = 1;  // versions
+constexpr uint8_t kPlayerState = 1, kCarState = 2, kLevelState = 1;  // versions
 
 const char* const kPlayerPart = "player";
 const char* const kCarPart = "car";
+const char* const kBlasts[] = {"expl", "blast", "grenade"};  // in the names of effects
 
 struct CarState {
-    std::string map;
+    std::string map, key;  // key: which vehicle it is
     Vec3 at;
     float yaw = 0, boost = 1;
     bool driven = false, started = false;
     void io(StateIo& s) {
         uint8_t version = kCarState;
         s.io(version);
-        if (version != kCarState) s.fail();
+        if (version < 1 || version > kCarState) s.fail();
         s.io(map), s.io(at), s.io(yaw), s.io(boost), s.io(driven), s.io(started);
+        if (version > 1) s.io(key);  // before there was only one
     }
 };
+
+// An fx decl lists what happens, as `sound "name"` among others.
+std::vector<std::string> soundsOfFx(const GameData& game, const std::string& fx) {
+    std::vector<uint8_t> bytes;
+    std::string ignored;
+    std::vector<std::string> found;
+    if (!game.readFile("generated/decls/fx/" + fx + ".decl", bytes, ignored)) return found;
+    std::istringstream text(std::string(bytes.begin(), bytes.end()));
+    for (std::string word; text >> word;)
+        if (word == "sound" && text >> word && word.size() > 2 && word.front() == '"' && word.back() == '"') found.push_back(word.substr(1, word.size() - 2));
+    return found;
+}
 
 void inventoryState(StateIo& io, Inventory::State& s) {
     const size_t n = io.count(s.weapons.size(), 12);
@@ -131,6 +148,17 @@ void Game::beginStory() {
             const CharacterModel* m = assets_.model(def);
             return m ? &m->model : nullptr;
         };
+        s.way = [this](Vec3 from, Vec3 to) {
+            NavOptions options;
+            options.moves = kNavWalkOnly;
+            NavScratch scratch;
+            NavPath path;
+            std::vector<Vec3> way;
+            if (!assets_.nav.empty() && assets_.nav.findPath(from, to, options, scratch, path) && path.complete)
+                for (const NavPoint& p : path.points) way.push_back(p.position);
+            return way;
+        };
+        s.floor = [this](Vec3 at, float& height) { return floorAt(at, height); };
         people_ = std::make_unique<People>(std::move(s), story, *assets_.decls, options_.seed);
     } else {
         PeopleSources s;
@@ -142,9 +170,11 @@ void Game::beginStory() {
     if (assets_.car) {
         CarState c;
         const bool known = part(kCarPart, [&](StateIo& io) { c.io(io); }) && c.map == assets_.map;
-        const Entity* e = world_->find(assets_.car->entity);
+        GameAssets::Car* kind = known && !c.key.empty() ? assets_.carFor(c.key) : nullptr;
+        if (!kind) kind = assets_.car.get();
+        const Entity* e = world_->find(kind->entity);
         if (known || (e && e->present())) {
-            car_ = std::make_unique<Car>(assets_.car->spec, assets_.solids.model());
+            car_ = std::make_unique<Car>(*kind, assets_.solids.model());
             if (!known) c.at = e->origin, c.yaw = std::atan2(e->axis.x.y, e->axis.x.x);
             car_->entity = e ? e->id : kNoEntity;
             car_->vehicle.place(c.at, c.yaw);
@@ -185,7 +215,7 @@ void Game::store() {
         StateIo io;
         CarState c;
         c.map = assets_.map, c.at = car_->vehicle.position(), c.yaw = car_->vehicle.yaw(), c.boost = car_->vehicle.boostLeft();
-        c.driven = car_->driven, c.started = car_->started;
+        c.driven = car_->driven, c.started = car_->started, c.key = car_->kind->key;
         c.io(io);
         extras[kCarPart] = std::move(io.bytes());
     }
@@ -273,26 +303,31 @@ void Game::findWay() {
     objective_ = o.noteKey.empty() ? "" : assets_.strings.get(o.noteKey);
     if (const std::string who = o.personKey.empty() ? "" : assets_.strings.get(o.personKey); !who.empty()) objective_ = "Talk to " + who;
     wayKnown_ = o.hasPlace, wayToCar_ = false;
-    if (!o.hasPlace) return;
+    if (!o.hasPlace) return guide_.clear();
     way_ = wayTo_ = o.place;
     if (car_) {
         const Vec3 car = car_->vehicle.position();
         const float far = length(o.place - motion_.feet);
         if (o.entity == car_->entity) way_ = wayTo_ = car;  // wherever it was left
         // First to the vehicle, if that is worth the way.
-        else if (!driving() && far > kLongWalk && length(car - motion_.feet) + length(o.place - car) * 0.5f < far && (assets_.car->key.empty() || inventory_.count(assets_.car->key) > 0))
+        else if (!driving() && far > kLongWalk && length(car - motion_.feet) + length(o.place - car) * 0.5f < far && (car_->kind->key.empty() || inventory_.count(car_->kind->key) > 0))
             way_ = wayTo_ = car, wayToCar_ = true;
     }
-    if (assets_.roads.empty() || length(wayTo_ - motion_.feet) < kNearGoal) return;
-    // Along the road, unless that is far from here or from there.
-    const std::vector<RoadPoint> road = assets_.roads.route(motion_.feet, wayTo_);
-    if (road.size() < 2 || length(road.back().position - wayTo_) > 6000) return;
-    size_t at = 0;
-    for (size_t i = 0; i < road.size() && i < 40; ++i)
-        if (lengthSq(road[i].position - motion_.feet) < lengthSq(road[at].position - motion_.feet)) at = i;
-    float left = kRoadAhead;
-    while (at + 1 < road.size() && left > 0) left -= length(road[at + 1].position - road[at].position), ++at;
-    if (at + 1 < road.size()) way_ = road[at].position + Vec3{0, 0, 40};
+    guide_.plan(assets_.roads, assets_.nav, motion_.feet, wayTo_, driving(), [this](Vec3 p, float& z) {
+        // Between two points of a road the ground may be well above or below the line.
+        return floorAt(p, z) || floorAt(p + Vec3{0, 0, 200}, z) || floorAt(p - Vec3{0, 0, 200}, z);
+    });
+    // Indoors a straight line through the walls would only mislead.
+    if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) return wayKnown_ = false, guide_.clear();
+    if (length(wayTo_ - motion_.feet) > kNearGoal || (!driving() && guide_.known())) way_ = guide_.ahead(motion_.feet, driving() ? kRoadAhead : kWalkAhead) + Vec3{0, 0, 40};
+}
+
+// What one can stand on, near a point that is about on the ground.
+bool Game::floorAt(Vec3 at, float& height) const {
+    TraceHit hit;
+    if (!solids_->trace(at + Vec3{0, 0, 60}, at - Vec3{0, 0, 160}, kContentsSolid, hit) || hit.normal.z < 0.5f) return false;
+    height = hit.position.z;
+    return true;
 }
 
 void Game::tellNews() {
@@ -375,7 +410,7 @@ bool Game::useStory(const GameInput&, bool pressed) {
         return true;
     }
     if (const bool over = car_ && car_->vehicle.canTurnOver(motion_.feet); over || (car_ && car_->vehicle.canEnter(motion_.feet))) {
-        const std::string& need = assets_.car->key;
+        const std::string& need = car_->kind->key;
         if (!need.empty() && inventory_.count(need) == 0) {
             prompt_ = "The key is missing";
             return false;
@@ -390,7 +425,52 @@ bool Game::useStory(const GameInput&, bool pressed) {
     return false;
 }
 
+// ---- What some classes of the level tell; see world/entities_effects.cpp.
+
+void Game::signal(const Event& e) {
+    const Entity* self = world_->get(e.entity);
+    if (!self) return;
+    if (e.text == "vehicle") {
+        bringCar(e);
+    } else if (e.text == "area") {
+        if (const std::string name = assets_.strings.get(e.text2); !name.empty() && name != area_) area_ = name, news_.push_back({"", name, 4});
+    } else if (e.text == "voice" && self->fields.text("voiceOver").empty()) {  // else the scenes say it
+        voice(e.text2, self->origin, uint64_t(self->id));
+    } else if (e.text == "equip") {
+        selectWeapon(e.text2);
+    } else if (e.text == "effect off") {
+        silence(uint64_t(self->id));
+    } else if (e.text == "effect" || e.text == "effect on") {
+        const std::string name = lowerName(e.text2);
+        if (self->className == "idEntityFx" && assets_.game)
+            for (const std::string& s : soundsOfFx(*assets_.game, name)) sound(s, self->origin, uint64_t(self->id));
+        const bool blast = std::any_of(std::begin(kBlasts), std::end(kBlasts), [&](const char* b) { return name.find(b) != std::string::npos; });
+        if (!blast || lengthSq(self->origin - playerEye()) > 6000.0f * 6000) return;
+        // The game's particles are not read; this stands for them.
+        for (int i = 0; i < 9; ++i) {
+            const Vec3 way{random(-1, 1), random(-1, 1), random(0.1f, 1)};
+            effects_.push_back({Effect::Kind::Dust, self->origin + way * 60, way * 220, 0, random(1.2f, 2.4f), random(150, 280)});
+        }
+        effects_.push_back({Effect::Kind::Flash, self->origin + Vec3{0, 0, 30}, {}, 0, 0.16f, 520});
+    }
+}
+
 // ---- The vehicle.
+
+void Game::bringCar(const Event& e) {
+    const Entity* spot = world_->get(e.entity);
+    GameAssets::Car* kind = assets_.carFor(e.text2);
+    if (!kind || !spot || driving()) return;
+    if (!car_ || car_->kind != kind) {
+        car_ = std::make_unique<Car>(*kind, assets_.solids.model());
+        const Entity* own = world_->find(kind->entity);
+        car_->entity = own ? own->id : kNoEntity;
+    }
+    car_->vehicle.place(spot->origin, std::atan2(spot->axis.x.y, spot->axis.x.x));
+    car_->trail.clear();
+    saveWish_ = true;
+    log("the vehicle is at " + spot->name);
+}
 
 void Game::enterCar() {
     Car& c = *car_;

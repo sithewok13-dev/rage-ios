@@ -2,7 +2,21 @@
 #include "engine/game/play/part.h"
 
 namespace rage::game {
+namespace {
 
-std::unique_ptr<GamePart> makeScenePart() { return nullptr; }
+class ScenePart : public GamePart {
+public:
+    const char* name() const override { return "scenes"; }
+    void event(Game& game, const Event& e) override {
+        if (e.type != Event::Type::Signal) return;
+        // Loudspeakers and radios: heard from there, with the text on the screen.
+        if (e.text == "voice" && game.people()) game.people()->announce(game.world(), e.entity);
+        if (e.text == "scene step left out") game.log(e.text + ": " + e.text2);
+    }
+};
+
+}  // namespace
+
+std::unique_ptr<GamePart> makeScenePart() { return std::make_unique<ScenePart>(); }
 
 }  // namespace rage::game

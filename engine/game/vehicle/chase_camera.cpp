@@ -3,6 +3,8 @@
 namespace rage::game {
 namespace {
 
+constexpr float kRoof = 260;  // above the vehicle
+
 float turnBetween(float from, float to) { return std::remainder(to - from, 2 * kPi); }
 float ease(float seconds, float time) { return 1 - std::exp(-seconds / time); }
 
@@ -60,11 +62,16 @@ CameraView ChaseCamera::make(const Vehicle& v, bool jump) {
     Vec3 pivot = Vec3{base.x, base.y, height_} + Vec3{0, 0, c.height * 0.72f};
     if (ground.trace(inside, pivot, hit, contents)) pivot = lerp(inside, pivot, std::max(0.0f, hit.fraction - 0.15f));
 
-    const float wish = c.minRange + (c.maxRange - c.minRange) * clampf(fast, 0, 1.2f);
+    float wish = c.minRange + (c.maxRange - c.minRange) * clampf(fast, 0, 1.2f);
+    // Under a roof there are beams and lifts that nothing collides with: stay close and low.
+    const float roof = ground.trace(pivot, pivot + Vec3{0, 0, kRoof}, hit, contents) ? 1.0f : 0.0f;
+    roofed_ = jump ? roof : roofed_ + (roof - roofed_) * ease(Vehicle::kStep, 0.4f);
+    wish += (std::min(wish, c.minRange * 0.55f) - wish) * roofed_;
+    const float rise = 0.12f * (1 - roofed_);
     // A little higher than straight behind, more so when the ground rises there.
     float best = -1, bestLift = 0;
     for (const float lift : {0.0f, 0.18f, 0.4f}) {
-        const Vec3 back = normalize(-ahead + Vec3{0, 0, 0.12f + lift});
+        const Vec3 back = normalize(-ahead + Vec3{0, 0, rise + lift});
         float clear = 1;
         for (const Vec2 k : {Vec2{0, 0}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}}) {
             const Vec3 corner = right * (k.x * nearClearance) + up * (k.y * nearClearance);
@@ -78,7 +85,7 @@ CameraView ChaseCamera::make(const Vehicle& v, bool jump) {
         if (clear > best + 0.12f) best = clear, bestLift = lift;
         if (best > 0.95f) break;
     }
-    const Vec3 back = normalize(-ahead + Vec3{0, 0, 0.12f + bestLift});
+    const Vec3 back = normalize(-ahead + Vec3{0, 0, rise + bestLift});
     const float room = wish * std::max(best, 0.05f);
     // In at once, out slowly.
     range_ = jump || room < range_ ? room : range_ + (room - range_) * ease(Vehicle::kStep, 0.35f);

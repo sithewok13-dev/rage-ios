@@ -1,0 +1,140 @@
+#include "engine/game/play/way_guide.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace rage::game {
+namespace {
+
+constexpr float kWalkTo = 5000;    // up to here the floor is asked first, for one on foot
+constexpr float kDirect = 700;     // so close, a detour over the road makes no sense
+constexpr float kOffRoad = 6000;   // from the road to the goal, or to the road
+constexpr float kSnap = 200;       // the goal may be a thing on a table
+constexpr float kNear = 260;       // the end of the floor to the goal
+constexpr float kLift = 5;         // of the marks over the ground
+
+float flat(Vec3 v) { return length(Vec3{v.x, v.y, 0}); }
+
+}  // namespace
+
+bool WayGuide::onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& out) {
+    if (nav.empty()) return false;
+    NavOptions options;  // closed doors are no matter: the way leads through them
+    options.snapDistance = kSnap;
+    NavPath path;
+    bool there = nav.findPath(from, to, options, scratch_, path) && path.complete;
+    // Somebody behind a counter is reached well enough.
+    if (!path.points.empty() && flat(path.points.back().position - to) < kNear && std::fabs(path.points.back().position.z - to.z) < 120) there = true;
+    for (const NavPoint& p : path.points) out.push_back(p.position);
+    return there;
+}
+
+bool WayGuide::byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving) {
+    if (roads.empty()) return false;
+    const std::vector<RoadPoint> road = roads.route(from, to, !driving);
+    if (road.size() < 2 || flat(road.front().position - from) > kOffRoad || flat(road.back().position - to) > kOffRoad) return false;
+    // From where one is, not from the place nearest to it: that may lie behind.
+    size_t first = 0;
+    for (size_t i = 1; i < road.size() && i < 40; ++i)
+        if (lengthSq(road[i].position - from) < lengthSq(road[first].position - from)) first = i;
+    line_.push_back(from);
+    if (!driving) {
+        std::vector<Vec3> walk;
+        if (flat(road[first].position - from) > kDirect && onFoot(nav, from, road[first].position, walk)) line_.insert(line_.end(), walk.begin(), walk.end());
+    }
+    for (size_t i = first; i < road.size(); ++i) line_.push_back(road[i].position);
+    // The rest is for the feet, so what can be walked counts, also while still driving.
+    std::vector<Vec3> walk;
+    if (onFoot(nav, road.back().position, to, walk)) line_.insert(line_.end(), walk.begin(), walk.end());
+    line_.push_back(to);
+    return true;
+}
+
+void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving, const Floor& floor) {
+    line_.clear();
+    known_ = false;
+    if (!driving && (roads.empty() || flat(to - from) < kWalkTo)) {
+        std::vector<Vec3> walk;
+        known_ = onFoot(nav, from, to, walk);
+        if (known_ || roads.empty()) line_ = std::move(walk);
+    }
+    if (!known_ && !(flat(to - from) < kDirect && line_.empty())) {
+        std::vector<Vec3> part = std::move(line_);
+        line_.clear();
+        known_ = byRoad(roads, nav, from, to, driving);
+        if (!known_) line_ = std::move(part);
+    }
+    if (line_.empty()) line_.push_back(from);
+    if (flat(line_.back() - to) > 1) line_.push_back(to);
+    if (flat(line_.front() - from) > 1) line_.insert(line_.begin(), from);
+    mark(driving, floor);
+}
+
+float WayGuide::length() const {
+    float l = 0;
+    for (size_t i = 1; i < line_.size(); ++i) l += rage::length(line_[i] - line_[i - 1]);
+    return l;
+}
+
+Vec3 WayGuide::ahead(Vec3 from, float distance) const {
+    if (line_.empty()) return from;
+    // The nearest place on the first stretch.
+    size_t at = 0;
+    float best = 1e30f, walked = 0;
+    Vec3 p = line_[0];
+    for (size_t i = 0; i + 1 < line_.size() && walked < 4000; ++i) {
+        const Vec3 e = line_[i + 1] - line_[i];
+        const float l = lengthSq(e), t = l > 0 ? clampf(dot(from - line_[i], e) / l, 0, 1) : 0;
+        const Vec3 q = line_[i] + e * t;
+        if (const float d = lengthSq(q - from); d < best) best = d, at = i, p = q;
+        walked += std::sqrt(l);
+    }
+    for (size_t i = at + 1; i < line_.size(); ++i) {
+        const float l = rage::length(line_[i] - p);
+        if (l >= distance) return p + (line_[i] - p) * (distance / l);
+        distance -= l, p = line_[i];
+    }
+    return line_.back();
+}
+
+void WayGuide::mark(bool driving, const Floor& floor) {
+    marks_.clear();
+    const float gap = driving ? 260.0f : 130.0f, first = driving ? 420.0f : 110.0f, last = driving ? 4200.0f : 1500.0f;
+    float along = 0, next = first;
+    // They stay where they are while one goes along: their places count from the goal.
+    if (const float all = length(); all > first) next = first + std::fmod(all - first, gap);
+    for (size_t i = 1; i < line_.size() && next < last; ++i) {
+        const Vec3 a = line_[i - 1], b = line_[i];
+        const float l = rage::length(b - a);
+        for (; next <= along + l && next < last; next += gap) {
+            Vec3 p = a + (b - a) * ((next - along) / std::max(l, 1e-3f));
+            if (float height; floor) {
+                if (!floor(p, height)) continue;
+                p.z = height;
+            }
+            marks_.push_back({p + Vec3{0, 0, kLift}, next});
+        }
+        along += l;
+    }
+}
+
+void WayGuide::draw(DynamicFrame& frame, uint32_t disc, Vec3 eye, float seconds) const {
+    if (disc == kNone || marks_.empty()) return;
+    const float end = marks_.back().along + 1;
+    for (const Mark& m : marks_) {
+        const float away = rage::length(m.at - eye);
+        if (away < 60) continue;
+        // A light runs along them, to tell the direction.
+        const float wave = 0.5f + 0.5f * std::cos(m.along * 0.006f - seconds * 5);
+        const float size = clampf(away * 0.06f, 16, 150) * (0.8f + 0.4f * wave);
+        // Open country is drawn coarser than it is walked on; higher up they do not sink into it.
+        Mat4 at = Mat4::translation(m.at + Vec3{0, 0, std::min(away * 0.02f, 40.0f)});
+        // Lying on the ground: its own x is up.
+        at.m[0] = 0, at.m[1] = 0, at.m[2] = 1;
+        at.m[4] = size, at.m[5] = 0, at.m[6] = 0;
+        at.m[8] = 0, at.m[9] = size, at.m[10] = 0;
+        frame.add(disc, at).tint = {0.03f, 0.5f, 1.6f, (0.6f + 0.4f * wave) * (1 - 0.5f * m.along / end)};
+    }
+}
+
+}  // namespace rage::game

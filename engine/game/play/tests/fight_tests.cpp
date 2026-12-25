@@ -1,0 +1,116 @@
+// The gunner on his mounted gun, and what keeps only some from passing.
+#include "engine/game/play/part.h"
+#include "engine/game/play/tests/rig.h"
+#include "engine/game/play/turret.h"
+
+using namespace rage;
+using namespace rage::game;
+using namespace rig;
+
+namespace {
+
+const char* kOrders =
+    "targets = { num = 1; item[0] = \"minions\"; } gunnerStartingHitPoints = 60; minTriggerDownDuration = 1; maxTriggerDownDuration = 1.5;"
+    " minFireInterval = 3; maxFireInterval = 4; maxLivingMinions = 1; deathTrigger = \"gunner_died\";";
+
+struct GunRig : Rig {
+    GunRig() : Rig() {
+        files["entitydef/misc/gun"] =
+            "{ class = \"idVehicleMountedTurret\"; expandInheritance = false; edit = { renderModelInfo = { model = \"gun.md6\"; } gunnerDef = \"misc/gunner\";"
+            " yawJointName = \"base\"; pitchJointName = \"barrel\"; weaponDecl = \"weapon/rifle\";"
+            " shieldModels = { shieldModels[0] = \"shield.lwo\"; } shieldModelTags = { shieldModelTags[0] = \"front\"; } } }";
+        files["entitydef/misc/gunner"] = "{ class = \"idTurretGunner\"; expandInheritance = false; edit = { renderModelInfo = { model = \"gunner.md6\"; } } }";
+        files["maps/test/raider"] = "{ class = \"idAI2\"; expandInheritance = false; edit = { health = 50; " + carries("weapon/pistol") + " } }";
+    }
+    static std::string level() {
+        return entity("wreck", "idAnimated_AnimWeb",
+                      at(900, 0, 0) + facing(-1, 0) + "animWebParms = { initialWebNode = \"w/a/up\"; } startingAttachments = { num = 1; item[0] = { tag = \"mounted\"; entityDef = \"misc/gun\"; } }") +
+               entity("fall", "idTarget_AnimWebChangeState", target("wreck") + "destAnimRef = \"w/a/crash\";") + entity("orders", "idTurretSpawnerControlGroup", kOrders) +
+               entity("minions", "idTarget_Spawn", at(1200, 900, 0) + target("raider") + "spawnEditable = { maxCount = 9999; } entityDefs = { num = 1; item[0] = { name = \"raider\"; text = \"generated/maps/test/raider.decl\"; } }") +
+               entity("gunner_died", "idTarget_Count", "call = \"way_is_open\";");
+    }
+    const Entity* gunner() {
+        for (const Entity& e : game->world().entities())
+            if (e.active && e.className == "idTurretGunner") return &e;
+        return nullptr;
+    }
+    int alive() {
+        int n = 0;
+        for (const Entity& e : game->world().entities()) n += e.active && e.className == "idAI2" && e.actor && !e.actor->dead;
+        return n;
+    }
+};
+
+}  // namespace
+
+TEST(orders_of_gunners_are_read_and_rubbish_is_not) {
+    const auto read = [](const std::string& text) {
+        Decl d;
+        std::string error;
+        CHECK(d.parse(text, error));
+        return readOrders(fieldsFrom(&d.root()));
+    };
+    const GunnerOrders o = read(kOrders);
+    CHECK(o.health == 60 && o.fireMin == 1 && o.fireMax == 1.5f && o.everyMin == 3 && o.everyMax == 4 && o.companions == 1 && o.deathTrigger == "gunner_died");
+    const GunnerOrders bad = read("minTriggerDownDuration = 2714355505831036400000000000000; maxTriggerDownDuration = 264525222116209980000; minFireInterval = 0.0000003067;"
+                                  " maxFireInterval = 18727987291901016000000000000000; maxLivingMinions = 305419896;");
+    CHECK(bad.health == 0 && bad.fireMin == 3 && bad.fireMax == 4 && bad.everyMin == 8 && bad.everyMax == 12 && bad.companions == 0);
+    GunRig r;
+    const MountedGun g = readMountedGun(*r.assets.decls, "misc/gun");
+    CHECK(g.gunner == "misc/gunner" && g.gunnerModel == "gunner.md6" && g.shield == "shield.lwo" && g.shieldTag == "front" && g.weapon == "weapon/rifle");
+    CHECK(readMountedGun(*r.assets.decls, "misc/gunner").gunner.empty() && readMountedGun(*r.assets.decls, "misc/nothing").model.empty());
+}
+
+TEST(a_gunner_fires_in_bursts_until_he_dies_and_opens_the_way) {
+    GunRig r;
+    CHECK(r.start(GunRig::level()));
+    r.run(2);
+    CHECK(!r.gunner());
+    r.game->world().activateByName("fall", r.game->world().player());
+    r.run(1);
+    CHECK(r.gunner() && r.gunner()->actor->health == 60);
+    CHECK(r.game->world().get(r.game->world().player())->actor->health == 100 && r.alive() == 0);  // still falling
+    r.run(20);
+    CHECK(r.logged("Damaged player1 by gunner") > 2 && r.alive() == 1);
+    CHECK(length(r.gunner()->origin - Vec3{900, 0, 60}) < 5);
+    // Another comes for one that is gone.
+    for (const Entity& e : r.game->world().entities())
+        if (e.className == "idAI2" && e.actor) r.game->world().damage(e.id, 1000, r.game->world().player());
+    r.run(6);
+    CHECK(r.alive() == 1 && r.logged("Died raider") == 1 && r.logged("Spawned raider") == 2);
+    // And he can be shot where he sits.
+    CHECK(r.logged("way_is_open") == 0);
+    Bandit* who = r.game->banditAt(r.gunner()->id);
+    CHECK(who);
+    r.game->respawn();
+    for (int i = 0; i < 12 && !who->dead(); ++i) r.game->world().get(r.game->world().player())->actor->health = 100, r.shoot(who->feet() + Vec3{0, 0, 45});
+    CHECK(who->dead());
+    r.run(0.2);
+    CHECK(r.logged("way_is_open") == 1);
+    for (const Entity& e : r.game->world().entities())
+        if (e.className == "idAI2" && e.actor && !e.actor->dead) r.game->world().damage(e.id, 1000, r.game->world().player());
+    r.log.clear();
+    r.run(10);
+    CHECK(r.alive() == 0 && r.logged("by gunner") == 0);
+}
+
+TEST(clips_stop_only_those_they_are_for) {
+    Rig r;
+    const auto was = r.assets.shapes;
+    r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> {
+        const Vec3 a{-20, -500, 0}, b{20, 500, 200};
+        return name == "test/player" ? makeShape(boxes({{a, b, 0x8}})) : name == "test/others" ? makeShape(boxes({{a, b, 0x10}})) : was(name);
+    };
+    CHECK(r.start(entity("p", "idDynamicEntity", at(300, 0, 0) + "clipModelInfo = { clipModelName = \"test/player\"; }") +
+                  entity("o", "idDynamicEntity", at(-300, 0, 0) + "clipModelInfo = { clipModelName = \"test/others\"; }")));
+    const LevelSolids& s = r.game->solids();
+    CHECK(s.obstacles(Mover::Player).size() == 1 && s.obstacles(Mover::Player)[0].min.x == 280);
+    CHECK(s.obstacles(Mover::Character).size() == 1 && s.obstacles(Mover::Character)[0].max.x == -280);
+    GameInput in;
+    in.yaw = -r.game->yaw(), in.forward = 1;
+    r.run(4, in);
+    CHECK(std::fabs(r.game->playerFeet().x - (280 - 16)) < 4);
+    in.yaw = 0, in.forward = -1;
+    r.run(6, in);
+    CHECK(r.game->playerFeet().x < -400);
+}

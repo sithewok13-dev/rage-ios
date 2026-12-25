@@ -37,6 +37,15 @@ public:
     void hear(Game& game, Vec3 where);  // a shot, or a companion's shout
     void calm(Game& game);              // back to its post, as at the start: after the player died
 
+    // ---- For who sits at a mounted gun. From the first sit() on somebody else decides where it is and what it does.
+    void sit(Game& game, Vec3 feet, float yaw);
+    void arm(const WeaponDef& gun, const std::string& death) { weapon_ = gun, gun_ = second_ = nullptr, death_ = death; }
+    void perform(Game& game, const std::string& alias, bool loop, float fade = 0.2f);
+    bool performed() const { return player_.finished(); }
+    void attend(Game& game, bool on) { if (on != fighting()) enter(game, on ? State::Shoot : State::Idle); }
+    // One shot out of `barrel`.
+    void fireFrom(Game& game, Vec3 barrel, Vec3 target, float spreadDegrees) { barrel_ = barrel, clip_ = 1000, volley(game, barrel, target, spreadDegrees); }
+
     // A segment in world space against the body as it is posed now.
     bool hitBy(Vec3 a, Vec3 b, BodyHit& hit);
     float damageScale(const HitBox* where) const;
@@ -48,8 +57,8 @@ public:
     bool fighting() const { return state_ != State::Idle && state_ != State::Search && state_ != State::Dead; }
     bool threatens() const { return fighting() && sinceSeen_ < 3; }  // knows where the player is
     Vec3 feet() const { return motion_.feet; }
-    Vec3 eye() const { return motion_.feet + Vec3{0, 0, low() ? eyeHeight_ * 0.55f : eyeHeight_}; }
-    Vec3 chest() const { return motion_.feet + Vec3{0, 0, eyeHeight_ * (low() ? 0.4f : 0.7f)}; }
+    Vec3 eye() const { return motion_.feet + Vec3{0, 0, sits_ || low() ? eyeHeight_ * 0.55f : eyeHeight_}; }
+    Vec3 chest() const { return motion_.feet + Vec3{0, 0, eyeHeight_ * (sits_ ? 0.32f : low() ? 0.4f : 0.7f)}; }
     const Capsule& capsule() const { return tuning_.capsule; }
     const WeaponDef& weapon() const { return weapon_; }
     const BanditTraits& traits() const { return traits_; }
@@ -62,6 +71,7 @@ public:
 
 private:
     void enter(Game& game, State s);
+    void findPost(Game& game, const Entity& self);
     void perceive(Game& game, float dt);
     void think(Game& game, float dt);
     void follow(Game& game, float dt, Vec3 goal, float speed);
@@ -116,10 +126,15 @@ private:
     std::string routine_;   // clip to loop while idle
     std::string entrance_;  // clip that brings it into the level
     bool turret_ = false;   // stays where it is
+    bool sits_ = false;     // see sit()
+    std::string death_;     // clip of its end there
+    Vec3 barrel_;
     std::vector<EntityId> patrol_;
     std::string group_;
     bool alertAtOnce_ = false, returns_ = true;
     float eyeHeight_ = 90;
+    bool guards_ = false;   // home_ is a place that it does not leave to go after the player
+    float lookout_ = 0;     // looks out all around as far as this; 0: like most
     float maxSpeed_ = 260, turnRate_ = 6;
 
     State state_ = State::Idle;

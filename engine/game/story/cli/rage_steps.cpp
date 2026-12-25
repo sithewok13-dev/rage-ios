@@ -1,6 +1,7 @@
 // Plays the main story step by step without a screen: talks, takes, touches and travels as a player would, and says which
 // jobs do not come as far as they should. What needs fighting or driving is left to rage_play.
 #include <cstdlib>
+#include <fstream>
 #include <sstream>
 
 #include "engine/game/story/cli/session.h"
@@ -15,6 +16,7 @@ const char* kUsage =
     "usage: rage_steps GAMEDIR [--through] [STEP...]\n"
     "  plays these steps of the story, or all of them, each from its own start\n"
     "  --through  goes on from one to the next instead, from the first one named to the end\n"
+    "  --do FILE  does this in the step instead: lines as in the source of this program\n"
     "  --list     lists them\n";
 
 // What to do in a step, one thing in a line:
@@ -25,6 +27,8 @@ const char* kUsage =
 //   trigger NAME    in place of what is not played here
 //   wait SECONDS    or less, if the jobs are done before
 //   go NAME         leave by this volume
+//   accept JOB      without anybody
+//   look NAME       says where a thing is, which way it points and what it offers
 struct Script {
     const char *step, *actions;
 };
@@ -38,8 +42,10 @@ const Script kScripts[] = {
     {"buggy", "talk hagar/durar\nwait 1\ntalk outrigger/johan"},
     {"parts", "go volume_showgui_leveltransition_dam_facility_top"},
     {"dam", "take prop_pickup_wasted_garage_wg_alternator_1\ntake prop_inventory_jobitems_wg_distributor_1\ntake prop_pickup_wasted_garage_wg_piston_1\nwait 1\ngo volume_showgui_1"},
-    {"dam_return", "talk hagar/durar\nwait 1\ntake prop_inventory_jobitems_towtruckradio_1\nwait 1"},
-    {"barricade", "talk hagar/dan\nstand func_mover_4_c4_use_volume_bb\nuse func_mover_4_c4_use_volume_bb\nwait 30\ntalk hagar/dan"},
+    {"dam_return", "talk hagar/durar\nwait 1\ntake prop_inventory_jobitems_towtruckradio_1\nwait 3\n"
+                   "trigger target_relay_after_firstvehicle_cinematic\nwait 3"},
+    {"barricade", "talk hagar/dan\nstand triggers_jobs_testplayer_for_activate_barricade\nwait 1\nstand triggers_trigger_45\nwait 1\n"
+                  "stand func_mover_4_c4_use_volume_bb\nuse func_mover_4_c4_use_volume_bb\nstand triggers_trigger_45\nwait 30\ntalk hagar/dan"},
     {"message", "talk hagar/dan"},
     {"gate", "talk wellspring/guard1\nwait 60\ngo volume_showgui_wellspring_foot"},
     {"mayor", "talk wellspring/mayor_clayton_layer1"},
@@ -109,6 +115,7 @@ void act(Session& s, size_t step, const std::string& verb, const std::string& wh
     std::printf(" %s %s\n", verb.c_str(), what.c_str());
     if (verb == "talk") return talk(s, what);
     if (verb == "go") return leaveBy(s, what);
+    if (verb == "accept") return void(s.world->applyJob(what, JobState::Accepted));
     if (verb == "wait") {
         const auto want = goals(step);
         const double seconds = std::strtod(what.c_str(), nullptr);
@@ -126,7 +133,12 @@ void act(Session& s, size_t step, const std::string& verb, const std::string& wh
     } else if (verb == "stand") {
         const Vec3 c = e->clipBounds.center();
         s.stand(e->clip ? Vec3{c.x, c.y, e->clipBounds.min.z} : e->origin, s.who.yaw);
+    } else if (verb == "look") {
+        const char* const offer = s.world->promptOf(*e);
+        std::printf("  %s, at %.0f %.0f %.0f, ahead %.2f %.2f %.2f%s%s\n", e->present() ? "there" : "not there", double(e->origin.x), double(e->origin.y), double(e->origin.z),
+                    double(e->axis.x.x), double(e->axis.x.y), double(e->axis.x.z), offer ? ", " : "", offer ? offer : "");
     } else if (verb == "use") {
+        if (!s.world->promptOf(*e)) return fail(what + " does not offer itself");
         s.world->use(e->id, s.world->player());
     } else {
         s.world->activate(e->id, s.world->player());
@@ -178,19 +190,25 @@ int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     std::vector<std::string> names;
     bool through = false;
-    std::string dir;
+    std::string dir, instead;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--list") {
             for (const StoryStep& s : storySteps()) std::printf("%-11s %s, %s\n", s.name.c_str(), s.map.c_str(), s.spot.c_str());
             return 0;
         }
-        if (a == "--through")
+        if (a == "--through") {
             through = true;
-        else if (dir.empty())
+        } else if (a == "--do" && i + 1 < argc) {
+            std::ifstream in(argv[++i]);
+            std::stringstream text;
+            text << in.rdbuf();
+            instead = text.str() + "\n";
+        } else if (dir.empty()) {
             dir = a;
-        else
+        } else {
             names.push_back(a);
+        }
     }
     if (dir.empty()) return std::fputs(kUsage, stderr), 2;
     const std::vector<StoryStep>& all = storySteps();
@@ -219,10 +237,10 @@ int main(int argc, char** argv) {
         if (enter(*s, step)) {
             for (const Script& script : kScripts)
                 if (step.name == script.step) {
-                    std::istringstream lines(script.actions);
+                    std::istringstream lines(instead.empty() ? script.actions : instead);
                     for (std::string verb, what; lines >> verb >> what;) act(*s, i, verb, what);
                 }
-            settle(*s, i);
+            if (instead.empty()) settle(*s, i);
         }
         summary += (failures == before ? "  ok    " : "  FAIL  ") + step.name + "\n";
     }

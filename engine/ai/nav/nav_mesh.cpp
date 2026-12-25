@@ -247,7 +247,8 @@ bool NavMesh::blocked(Vec3 a, Vec3 b, const NavOptions& options) const {
         Aabb box = options.obstacles[i];
         if (!box.valid()) continue;
         box.min = box.min - Vec3{radius_, radius_, std::max(0.0f, settings_.bounds.max.z)};
-        box.max = box.max + Vec3{radius_, radius_, 0};
+        // What is no higher than a step is no obstacle. That also lets stairs pass over a wall that stands below them.
+        box.max = box.max + Vec3{radius_, radius_, -std::max(0.0f, settings_.maxStepHeight)};
         if (!inside(box, a) && segmentHitsBox(a, b, box)) return true;
     }
     return false;

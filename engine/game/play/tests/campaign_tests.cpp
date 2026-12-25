@@ -12,6 +12,7 @@ namespace {
 
 const char* const kTown = Story::kFirstMap;
 const char* const kKey = "inventory/keys/quad";
+const char* const kLaterKey = "inventory/keys/later";
 
 struct Trip {
     std::string file = "campaign_test_" + std::to_string(::getpid()) + ".sav";
@@ -23,7 +24,7 @@ struct Trip {
     Trip() {
         std::remove(file.c_str());
         rig.files["job/jobs/support/support_game_start"] = "{ edit = { } }";
-        rig.files["inventoryitem/inventory/keys/quad"] = "{ edit = { } }";
+        rig.files["inventoryitem/inventory/keys/quad"] = rig.files["inventoryitem/inventory/keys/later"] = "{ edit = { } }";
         campaign.open(rig.assets.decls, file);
         auto car = std::make_shared<GameAssets::Car>();
         car->entity = "quad", car->key = kKey;
@@ -33,6 +34,10 @@ struct Trip {
             car->spec.wheels.push_back(w);
         }
         rig.assets.car = car;
+        auto later = std::make_shared<GameAssets::Car>(*car);
+        later->entity = "parked", later->key = kLaterKey;
+        for (WheelSpec& w : later->spec.wheels) w.hub.x *= 1.25f;
+        rig.assets.laterCars = {later};
     }
     ~Trip() { std::remove(file.c_str()); }
     bool enter() {
@@ -41,7 +46,7 @@ struct Trip {
             rig.assets.entities = "Version 3\n" + entity(Story::kFirstSpot, "idPlayerStart", at(0, 0, 10)) + entity("back", "idPlayerStart", at(900, 0, 10)) +
                                   entity("gun", "idProp_Moveable", at(90, 0, 50) + "inventoryDecl = \"weapon/pistol\"; triggerTargets = true; " + target("key")) +
                                   entity("key", "idTarget_GiveItems", "itemList = { num = 1; item[0] = { item = \"" + std::string(kKey) + "\"; count = 1; } }") +
-                                  entity("quad", "idVehicle_Car", at(-300, 0, 30) + target("off")) + entity("off", "idTarget_Count", "call = \"off\";") +
+                                  entity("quad", "idVehicle_Car", at(-300, 0, 30) + target("off")) + entity("give", "idTarget_AssignVehicle", "keyDecl = \"" + std::string(kLaterKey) + "\"; " + target("bay")) + entity("bay", "idInfo", at(400, 300, 30)) + entity("off", "idTarget_Count", "call = \"off\";") +
                                   entity("way", "idVolume_ShowGui_Leveltransition", at(0, 1000, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\n" + target("to_cave")) +
                                   entity("to_cave", "idTarget_LevelTransition", at(0, 0, 0) + "mapName = \"game/cave\"; spawnSpot = \"mouth\";");
         } else {
@@ -124,6 +129,37 @@ TEST(a_vehicle_needs_its_key_and_stays_where_it_was_left) {
     t.campaign.story().goTo(kTown, "back");
     t.campaign.leave(t.game());
     CHECK(t.enter() && t.game().car() && length(t.game().car()->vehicle.position() - parked) < 5);
+}
+
+TEST(another_vehicle_takes_the_place_of_the_first) {
+    Trip t;
+    CHECK(t.enter());
+    t.campaign.story().give(kKey, 1);
+    // A file from before there was a second one does not say which it is.
+    CHECK(t.campaign.save(t.game(), t.error));
+    std::vector<uint8_t>& kept = t.campaign.story().extras()["car"];
+    StateIo tail;
+    std::string key = kKey;
+    tail.io(key);
+    CHECK(kept.size() > tail.bytes().size() && kept[0] == 2);
+    kept[0] = 1, kept.resize(kept.size() - tail.bytes().size());
+    CHECK(t.enter() && t.game().car()->kind == t.rig.assets.car.get() && length(t.game().car()->vehicle.position() - Vec3{-300, 0, 30}) < 40);
+
+    t.game().world().activateByName("give", kNoEntity);
+    t.rig.run(0.5);
+    const auto later = [&] { return t.game().car()->kind == t.rig.assets.laterCars[0].get() && length(t.game().car()->vehicle.position() - Vec3{400, 300, 30}) < 40; };
+    CHECK(later());
+    t.game().placePlayer({400, 385, 0}, -kPi / 2);
+    t.press(&GameInput::use);
+    CHECK(!t.game().driving());  // its key is another one
+    CHECK(t.reload() && later());
+    t.campaign.story().give(kLaterKey, 1);
+    t.game().placePlayer({400, 385, 0}, -kPi / 2);
+    t.press(&GameInput::use);
+    CHECK(t.game().driving());
+    t.game().world().activateByName("give", kNoEntity);
+    t.rig.run(2, forward());
+    CHECK(t.game().driving() && t.game().hud().speed > 5 && t.reload() && t.game().driving() && t.game().car()->kind->key == kLaterKey);
 }
 
 TEST(a_vehicle_on_its_back_can_be_used_again) {

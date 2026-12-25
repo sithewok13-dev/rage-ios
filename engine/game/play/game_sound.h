@@ -28,6 +28,7 @@ private:
     std::unique_ptr<SoundSystem> system_;
     std::unique_ptr<SoundEmitters> emitters_;
     std::unique_ptr<VehicleSound> car_;
+    const void* carKind_ = nullptr;
     bool driving_ = false;
     Decl entities_;
     std::unordered_map<uint64_t, SoundHandle> voices_;  // people say one thing at a time

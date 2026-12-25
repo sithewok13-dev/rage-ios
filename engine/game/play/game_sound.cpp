@@ -81,6 +81,8 @@ void GameSound::update(float dt, Game& game) {
         if (it != voices_.end()) system_->setPosition(it->second, b->eye());
     }
     if (Game::Car* car = game.car()) {
+        if (carKind_ != car->kind) car_.reset(), driving_ = false;  // the player got another one
+        carKind_ = car->kind;
         if (!car_) car_ = std::make_unique<VehicleSound>(*system_, car->vehicle.spec(), kVehicleOwner);
         if (car->driven != driving_) (driving_ = car->driven) ? car_->enter(car->vehicle) : car_->leave(car->vehicle);
         car_->update(car->vehicle, car->events, dt);

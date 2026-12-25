@@ -90,6 +90,9 @@ bool VehicleModel::use(AnimatedModel body, VehicleSpec& spec, std::string& error
     for (size_t j = 0; j < s.size(); ++j) locals_[j] = toMatrix(s.bind[j]);
     wheels_.clear();
     seat_ = spec.seatTag;
+    // Where the camera of the seat is and where the figure goes can be two places.
+    for (const JointTag& t : body_.def.tags)
+        if (sameName(t.name, "driver_model_tag")) seat_ = t.name;
     bodyMesh_ = body_.def.mesh.empty() ? spec.model : body_.def.mesh;
     steering_ = spec.steeringJoint.empty() ? -1 : s.find(spec.steeringJoint);
 

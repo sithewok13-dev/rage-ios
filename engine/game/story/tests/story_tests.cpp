@@ -61,6 +61,7 @@ Files campaign() {
                     entity("ann", "idAI2", at(100, 0) + "npcName = \"#ann\"; aiEditable = { interactions = { playerInteraction = \"talk/ann\"; } }") +
                     entity("bell", "idTarget_GameStateIntSet", at(0, 50) + "gameStateDecl = \"state/bell\"; value = 3;") +
                     entity("knife", "idProp2", at(0, 90) + "inventoryDecl = \"weapon/knife\"; requiredJobDecl = \"jobs/fetch\";", "lay/new") +
+                    entity("shop", "idVolume_ShowGui_Leveltransition", at(1000, 0) + kBox + "targets = { num = 1; item[0] = \"shelves\"; }") + entity("shelves", "idTarget_ShowGui", "") +
                     entity("way", "idVolume_ShowGui_Leveltransition", at(1000, 0) + kBox + "targets = { num = 1; item[0] = \"to_cave\"; }") +
                     entity("to_cave", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/cave\"; spawnSpot = \"mouth\";");
     f["map/game/cave"] = entity("other", "idPlayerStart", at(700, 0)) + entity("mouth", "idPlayerStart", at(50, 0)) +
@@ -366,7 +367,7 @@ TEST(the_objective_leads_there_and_back) {
     CHECK(o.noteKey == "#go" && o.personKey.empty() && o.hasPlace && o.entity == r.world->find("way")->id);
     r.story.goTo("game/cave", "mouth");
     r.story.leave(*r.world);
-    CHECK(r.enter() && !r.story.objective(*r.world).hasPlace);  // here
+    CHECK(r.enter() && r.story.objective(*r.world).entity == r.world->find("cup")->id);  // what the job asks for
     // Out, and to whoever pays.
     r.world->applyJob(kJob, JobState::ReadyToTurnIn);
     o = r.story.objective(*r.world);

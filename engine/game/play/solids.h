@@ -39,6 +39,10 @@ bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& ou
 struct SolidShape {
     BcmModel model;
     TriangleBvh mesh;  // what stops anyone
+    // By Mover, if that is less: some only keep the enemies out of a place, or only the player.
+    std::unique_ptr<TriangleBvh> only[2];
+    std::vector<Aabb> parts[2];  // boxes that together cover it, for path finding; a frame is not one big block
+    const TriangleBvh& stops(Mover m) const { return only[size_t(m)] ? *only[size_t(m)] : mesh; }
 };
 // By clip model name; null when there is none or nothing in it is solid.
 using ShapeSource = std::function<std::shared_ptr<const SolidShape>(const std::string& name)>;
@@ -78,8 +82,8 @@ public:
     // The first thing on the way from a to b, bodies not included. `entity` tells which door or prop it was.
     bool trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, EntityId* entity = nullptr) const;
     bool sees(Vec3 a, Vec3 b) const;
-    // Boxes of the doors and props present, as obstacles for path finding.
-    const std::vector<Aabb>& obstacles() const { return obstacles_; }
+    // Boxes of the props present that stop one of them, as obstacles for path finding.
+    const std::vector<Aabb>& obstacles(Mover mover = Mover::Character) const { return obstacles_[size_t(mover)]; }
     size_t movingCount() const { return items_.size(); }
     // The solid things within some distance, for a vehicle to bump into.
     void near(Vec3 at, float distance, std::vector<VehicleGround::Placed>& out) const;
@@ -97,7 +101,7 @@ private:
 
     const SolidWorld& world_;
     std::vector<Item> items_;
-    std::vector<Aabb> obstacles_;
+    std::vector<Aabb> obstacles_[2];
 };
 
 }  // namespace rage::game

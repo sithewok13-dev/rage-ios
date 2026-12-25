@@ -1,6 +1,7 @@
 // Everything a playable level needs besides what is drawn of it. Filled from the game's data by loadGameAssets,
 // off the main thread, or by hand in tests.
 #pragma once
+#include <array>
 #include <functional>
 #include <map>
 #include <memory>
@@ -8,6 +9,7 @@
 
 #include "engine/ai/nav/nav_mesh.h"
 #include "engine/formats/resources.h"
+#include "engine/game/cinematic/music_cues.h"
 #include "engine/game/play/character_model.h"
 #include "engine/game/play/script_flights.h"
 #include "engine/game/play/solids.h"
@@ -40,6 +42,8 @@ struct GameAssets {
     NavMesh nav;               // may be empty: characters then walk straight at things
     StringTable strings;
     std::map<std::string, Flight> flights;  // of movers, by script object
+    std::array<std::string, 4> levelMusic;  // for calm to fierce, 1 to 3; those the level's script names
+    std::map<std::string, std::vector<MusicCue>> music;  // of the script's functions for cinematics
     AnimSource anims;          // may be null; nothing is animated then
 
     // Length of a cinematic, and the entities it sets off on the way with their times. May be null.
@@ -60,14 +64,16 @@ struct GameAssets {
     EffectMeshes effects;
     float unitsPerMeter = 39.37f;
 
-    // The vehicle of an open level; null elsewhere.
+    // A vehicle of an open level that the player can come to own.
     struct Car {
         std::string entity;  // that stands for it in the level
         std::string key;     // item one needs to drive it; may be empty
         VehicleSpec spec;
         VehicleModel model;
     };
-    std::shared_ptr<Car> car;
+    std::shared_ptr<Car> car;                      // the first one; null where nobody drives
+    std::vector<std::shared_ptr<Car>> laterCars;  // the others, one for each key
+    Car* carFor(const std::string& key) const;  // null if there is none
     RoadNetwork roads;
 
     std::shared_ptr<const GameData> game;     // kept open for sounds and animations read later

@@ -205,6 +205,7 @@ void World::entityState(StateIo& io, Entity& e) {
     // One that was saved when its class or script had no behaviour yet starts with that as it is.
     if (e.logic && !(io.reading() && !io.left())) e.logic->state(io);
     if (e.script && !(io.reading() && !io.left())) e.script->state(io);
+    if (!io.reading() || io.left()) io.io(e.activatable);
 }
 
 uint64_t World::levelHash() const {
@@ -467,6 +468,7 @@ void World::bringIn(const std::vector<EntityId>& ids) {
         e.active = true;
         e.thinking = false;
         e.hidden = e.fields.boolean("flags.hide");
+        e.activatable = e.fields.boolean("flags.isActivatable", true);
         e.targets = e.fields.names("targets");
         e.actor.reset();
         e.clip.reset();
@@ -610,7 +612,7 @@ void World::touchTriggers() {
             const Entity& actor = *get(a);
             Entity& e = *get(t);
             if (!actor.present() || !actor.actor || actor.actor->dead) break;
-            if (!e.present() || !e.clip || (!e.logic && !e.script)) continue;
+            if (!e.present() || !e.activatable || !e.clip || (!e.logic && !e.script)) continue;
             const Aabb box = moved(actor.actor->box, actor.origin);
             if (!e.clipBounds.overlaps(box) || !e.clip->touches(e.origin, e.axis, box)) continue;
             if (e.logic) e.logic->touch(*this, e, a);
@@ -638,7 +640,7 @@ void World::deliver() {
         const Activation a = queue_.front();
         queue_.pop_front();
         Entity& e = *get(a.target);
-        if (!e.active || !e.fields.boolean("flags.isActivatable", true)) continue;
+        if (!e.active || !e.activatable) continue;
         if (options_.trace) emit(Event::Type::Activated, e.id, a.activator);
         if (e.logic)
             e.logic->activate(*this, e, a.activator);
@@ -775,6 +777,10 @@ bool World::bind(EntityId child, EntityId parent) {
     p->children.push_back(child);
     setTransform(child, c->origin, c->axis);  // works out the offset
     return true;
+}
+
+void World::unbind(EntityId child) {
+    if (Entity* c = get(child)) detach(*c);
 }
 
 // ---- Actors.

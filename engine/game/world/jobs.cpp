@@ -110,6 +110,13 @@ void JobLog::step(const Field& edit, const std::string& job, JobState state, std
             others.emplace_back(other, JobState::Completed);
         } else if (reward.kind == "JOBREWARD_JOBACCEPT") {
             others.emplace_back(other, JobState::Accepted);
+        } else if (reward.kind == "JOBREWARD_ACTIVATE_JOB") {
+            // The job to go on with. The newest note is what the player is told to do, so those of this job become that.
+            const std::string next = r->text("jobDecl");
+            std::stable_partition(notes_.begin(), notes_.end(), [&](const std::string& n) {
+                const Field* note = decls_.find("jobnotes", n);
+                return !note || !sameName(note->text("edit.jobDeclReference"), next);
+            });
         } else if (reward.kind == "JOBREWARD_JOBREMOVE" || reward.kind == "JOBREWARD_JOBREMOVE_INPROGRESS") {
             const JobState now = this->state(other);
             if (reward.kind == "JOBREWARD_JOBREMOVE" || now == JobState::Accepted || now == JobState::ReadyToTurnIn)

@@ -131,6 +131,9 @@ private:
     void state(StateIo& io);
     SaveInfo info(int64_t now);
     const Interactions& interactions(const std::string& decl);
+    int waitingFor(World& world, const std::string& job);  // how many jobs of this level need that one before
+    Objective objectiveOf(World& world, const std::string& note);
+    const std::string& placeOf(World& world, const std::string& job);
     void applyLayers(const std::vector<JobChange>& changes);
     void handOver(const std::string& job);
     void reward(const std::string& kind, const std::string& decl, int count, bool tell);
@@ -150,6 +153,9 @@ private:
     double playSeconds_ = 0;
     std::vector<Notice> notices_;
     std::map<std::string, Interactions> interactions_;  // that were asked for, by decl
+    std::map<std::string, std::set<std::string>> needs_;  // jobs of the level needsOf_, and what has to be done first
+    std::string needsOf_;
+    std::map<std::string, std::string> places_;  // see placeOf, by map and job
 };
 
 // Whether an entity is a settler who stands around and may talk, rather than somebody to fight.

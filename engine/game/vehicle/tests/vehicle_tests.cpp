@@ -528,6 +528,25 @@ TEST(camera) {
     CHECK_NEAR(c.view().yaw, 1.5, 0.02);  // stays turned while it stands
 }
 
+TEST(camera_stays_low_under_a_roof) {
+    Ground g;
+    Drive d(g.floor().box({-2000, -400, 230}, {900, 400, 240}));
+    CHECK(d.placed);
+    ChaseCamera c;
+    c.reset(d.v);
+    const float in = d.v.middle().x - c.view().eye.x, height = c.view().eye.z;
+    CHECK(in > 60 && in < 150 && height < 170);
+    float last = in;
+    for (int i = 0; i < 400; ++i) {
+        d.run(1.0f / 60, go(0.8f));
+        c.step(d.v);
+        const float now = d.v.middle().x - c.view().eye.x;
+        CHECK(std::fabs(now - last) < 12);  // it moves back smoothly when it is out
+        last = now;
+    }
+    CHECK(d.v.position().x > 1500 && last > in + 60);
+}
+
 TEST(model_follows_the_wheels) {
     // Four wheels under steering knuckles and arms, all joints with the axes of the model.
     AnimatedModel m;
