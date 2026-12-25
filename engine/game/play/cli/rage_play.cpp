@@ -66,6 +66,7 @@ const char* kUsage =
     "  thumb CLUMSY BOOST          how the bot drives: 0 to 1, and 0 or 1\n"
     "  travel [MAP]                use the way out in front; the next level loads\n"
     "  resume                      save, go on from the file, and compare\n"
+    "  things                      what is carried, and the jobs under way\n"
     "  loop                        the job of the first settlement from start to end\n"
     "  layer NAME                  put a layer on\n"
     "  show ENTITY                 as if the level showed it\n"
@@ -630,6 +631,9 @@ int main(int argc, char** argv) {
             s.waitingFor.clear();
         } else if (c == "state") {
             s.state();
+        } else if (c == "things") {
+            for (const Game::Thing& t : s.game->things()) std::printf("          %3d %s%s (%s)\n", t.count, t.name.c_str(), t.held ? ", in hand" : "", t.item.c_str());
+            for (const Game::OpenJob& j : s.game->openJobs()) std::printf("          job: %s%s\n", j.title.c_str(), j.done ? ", done" : "");
         } else if (c == "expect") {
             const std::string what = word();
             if (what == "job") {

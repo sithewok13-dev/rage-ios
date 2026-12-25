@@ -1,5 +1,5 @@
-// The touch buttons of a level that is played: fire, aim, reload, jump, crouch, use and bandage. Touches between
-// them go through to the view below.
+// The touch buttons of a level that is played: fighting on foot, driving, and answering the offer of a job.
+// Touches between them go through to the view below.
 #pragma once
 #import <UIKit/UIKit.h>
 
@@ -17,6 +17,6 @@
 @property(nonatomic) BOOL aiming;
 @property(nonatomic, readonly) BOOL crouching;
 
-// Shows the use and bandage buttons only when they do something.
+// Shows only the buttons that do something now.
 - (void)show:(const rage::game::HudState&)hud;
 @end

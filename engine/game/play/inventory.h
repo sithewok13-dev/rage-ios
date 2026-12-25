@@ -52,6 +52,7 @@ public:
     // The kind to throw next: the one chosen as long as there are any, else another. Empty: none.
     std::string throwable() const;
     void nextThrowable();
+    bool chooseThrowable(const std::string& name);  // false if there is none
 
     const State& state() const { return state_; }
     void restore(State state) { state_ = std::move(state); }

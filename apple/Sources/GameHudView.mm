@@ -22,6 +22,13 @@ static NSString* text(const std::string& s) {
     UILabel* _prompt;
     UILabel* _title;
     UILabel* _message;
+    UILabel* _gear;
+    UILabel* _speech;
+    UILabel* _distance;
+    CAShapeLayer* _arrow;
+    UIView* _offer;
+    UILabel* _offerTitle;
+    UILabel* _offerText;
     CGFloat _shownGap;
 }
 
@@ -52,7 +59,33 @@ static NSString* text(const std::string& s) {
         _message = [self label:15 weight:UIFontWeightMedium name:@"message"];
         _message.numberOfLines = 4;
         _ammo.textAlignment = NSTextAlignmentRight;
-        for (UILabel* l in @[ _objective, _prompt, _title, _message ]) l.textAlignment = NSTextAlignmentCenter;
+        _gear = [self label:12 weight:UIFontWeightSemibold name:@"gear"];
+        _speech = [self label:15 weight:UIFontWeightMedium name:@"speech"];
+        _speech.numberOfLines = 3;
+        _distance = [self label:12 weight:UIFontWeightSemibold name:@"distance"];
+        _arrow = [self line:1 color:[UIColor colorWithWhite:0 alpha:0.6]];
+        _arrow.fillColor = [UIColor colorWithRed:0.95 green:0.6 blue:0.25 alpha:1].CGColor;
+        UIBezierPath* arrow = [UIBezierPath bezierPath];
+        [arrow moveToPoint:CGPointMake(0, -9)];
+        [arrow addLineToPoint:CGPointMake(7, 7)];
+        [arrow addLineToPoint:CGPointMake(0, 3)];
+        [arrow addLineToPoint:CGPointMake(-7, 7)];
+        [arrow closePath];
+        _arrow.path = arrow.CGPath;
+        _offer = [UIView new];
+        _offer.backgroundColor = [UIColor colorWithWhite:0.05 alpha:0.8];
+        _offer.layer.cornerRadius = 14;
+        _offer.hidden = YES;
+        [self addSubview:_offer];
+        _offerTitle = [self label:19 weight:UIFontWeightBold name:@"offer"];
+        _offerText = [self label:15 weight:UIFontWeightRegular name:@"offer-text"];
+        for (UILabel* l in @[ _offerTitle, _offerText ]) {
+            l.numberOfLines = 0;
+            l.adjustsFontSizeToFitWidth = YES;
+            l.minimumScaleFactor = 0.6;
+            [_offer addSubview:l];
+        }
+        for (UILabel* l in @[ _objective, _prompt, _title, _message, _gear, _speech, _distance ]) l.textAlignment = NSTextAlignmentCenter;
     }
     return self;
 }
@@ -89,6 +122,14 @@ static NSString* text(const std::string& s) {
     _title.frame = CGRectMake(middle - 280, CGRectGetHeight(self.bounds) * 0.2, 560, 34);
     _message.frame = CGRectMake(middle - 200, CGRectGetMaxY(_title.frame) + 4, 400, 76);
     _prompt.frame = CGRectMake(middle - 160, CGRectGetHeight(self.bounds) * 0.62, 320, 22);
+    _gear.frame = CGRectMake(middle - 160, bottom - 58, 320, 16);
+    _arrow.position = CGPointMake(middle, CGRectGetMinY(b) + 62);
+    _distance.frame = CGRectMake(middle - 60, CGRectGetMinY(b) + 71, 120, 15);
+    // The buttons for the answer are below it, to the right.
+    const CGFloat width = std::min<CGFloat>(480, b.size.width - 40), top = CGRectGetMinY(b) + 58;
+    _offer.frame = CGRectMake(middle - width / 2, top, width, std::max<CGFloat>(120, bottom - 112 - top));
+    _offerTitle.frame = CGRectMake(18, 10, width - 36, 28);
+    _offerText.frame = CGRectMake(18, 42, width - 36, _offer.bounds.size.height - 52);
     for (CAShapeLayer* l in @[ _cross, _hit, _hurt ]) l.position = CGPointMake(middle, CGRectGetMidY(self.bounds));
     _shownGap = -1;
     CGMutablePathRef x = CGPathCreateMutable();
@@ -125,7 +166,7 @@ static void put(UILabel* label, NSString* s) {
         CGPathRelease(p);
     }
     const bool out = hud.dead || hud.fade > 0.5f;
-    _cross.opacity = out ? 0 : 1 - hud.aim;
+    _cross.opacity = out || hud.driving || hud.offer ? 0 : 1 - hud.aim;
     _hit.opacity = out ? 0 : hud.hitMark;
     _hit.strokeColor = (hud.killMark ? UIColor.systemRedColor : UIColor.whiteColor).CGColor;
     _hurt.opacity = hud.hurt;
@@ -134,15 +175,41 @@ static void put(UILabel* label, NSString* s) {
     const CGRect back = _healthBack.frame;
     _healthBar.frame = CGRectMake(back.origin.x, back.origin.y, back.size.width * part, back.size.height);
     _healthBar.backgroundColor = (part > 0.35 ? [UIColor colorWithRed:0.95 green:0.6 blue:0.25 alpha:1] : UIColor.systemRedColor).CGColor;
+    // Straight up is straight ahead.
+    const bool way = hud.way && !hud.offer && !out;
+    _arrow.opacity = way ? 1 : 0;
+    _arrow.affineTransform = CGAffineTransformMakeRotation(-hud.wayYaw);
     [CATransaction commit];
 
+    put(_distance, !way ? @"" : hud.wayMeters < 1000 ? [NSString stringWithFormat:@"%d m", int(hud.wayMeters)] : [NSString stringWithFormat:@"%.1f km", double(hud.wayMeters) / 1000]);
     put(_health, [NSString stringWithFormat:@"%d", int(std::ceil(hud.health))]);
-    put(_ammo, hud.reloading ? [NSString stringWithFormat:@"- / %d", hud.reserve] : [NSString stringWithFormat:@"%d / %d", hud.clip, hud.reserve]);
-    _ammo.textColor = hud.clip == 0 && !hud.reloading ? UIColor.systemRedColor : UIColor.whiteColor;
+    NSString* count = hud.reloading ? [NSString stringWithFormat:@"- / %d", hud.reserve] : [NSString stringWithFormat:@"%d / %d", hud.clip, hud.reserve];
+    if (hud.fists) count = @"";
+    if (hud.driving) count = [NSString stringWithFormat:@"%d km/h", int(std::round(hud.speed))];
+    put(_ammo, count);
+    _ammo.textColor = hud.clip == 0 && !hud.reloading && !hud.driving ? UIColor.systemRedColor : UIColor.whiteColor;
+    NSMutableArray<NSString*>* gear = [NSMutableArray array];
+    if (hud.driving) {
+        [gear addObject:[NSString stringWithFormat:@"Boost %d%%", int(std::round(hud.boost * 100))]];
+    } else {
+        if (!hud.weapon.empty()) [gear addObject:hud.ammoKinds > 1 ? [NSString stringWithFormat:@"%@, %@", text(hud.weapon), text(hud.ammo)] : text(hud.weapon)];
+        if (hud.throwables > 0) [gear addObject:[NSString stringWithFormat:@"%@ %d", text(hud.throwable), hud.throwables]];
+        if (hud.money > 0) [gear addObject:[NSString stringWithFormat:@"$%d", hud.money]];
+    }
+    put(_gear, [gear componentsJoinedByString:@"   "]);
+    put(_offerTitle, text(hud.offerTitle));
+    NSString* offer = hud.offerGiver.empty() ? text(hud.offerText) : [NSString stringWithFormat:@"%@: %@", text(hud.offerGiver), text(hud.offerText)];
+    put(_offerText, _usingPad ? [offer stringByAppendingString:@"\n\nA: accept     B: decline"] : offer);
+    _offer.hidden = !hud.offer;
     put(_objective, text(hud.objective));
-    put(_prompt, text(hud.prompt));
-    put(_title, hud.dead ? @"You died" : text(hud.title));
-    put(_message, hud.dead ? @"" : text(hud.text));
+    put(_prompt, hud.offer ? @"" : text(hud.prompt));
+    put(_title, hud.dead ? @"You died" : hud.offer ? @"" : text(hud.title));
+    put(_message, hud.dead || hud.offer ? @"" : text(hud.text));
+    put(_speech, hud.subtitle.empty() || hud.offer ? @"" : hud.speaker.empty() ? text(hud.subtitle) : [NSString stringWithFormat:@"%@: %@", text(hud.speaker), text(hud.subtitle)]);
+    // Below a message, or in its place.
+    const CGFloat y = _title.text.length || _message.text.length ? CGRectGetMaxY(_message.frame) - 8 : CGRectGetMinY(_title.frame) + 14;
+    const CGRect speech = CGRectMake(CGRectGetMidX(self.bounds) - 220, y, 440, 56);
+    if (!CGRectEqualToRect(_speech.frame, speech)) _speech.frame = speech;
 }
 
 @end

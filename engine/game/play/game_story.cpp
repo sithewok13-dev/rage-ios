@@ -50,6 +50,29 @@ std::string Game::itemName(const std::string& item) const {
     return d ? assets_.strings.get(d->text("edit.displayName")) : std::string();
 }
 
+std::vector<Game::Thing> Game::things() const {
+    std::vector<Thing> all;
+    for (const Inventory::Weapon& w : inventory_.weapons()) {
+        const std::string name = itemName(w.name);
+        all.push_back({w.name, name.empty() ? w.name : name, 1, sameName(w.name, inventory_.heldName())});
+    }
+    for (const auto& [item, n] : inventory_.state().items)
+        if (std::string name = n > 0 ? itemName(item) : ""; !name.empty()) all.push_back({item, std::move(name), n, isThrowable(item) && item == inventory_.throwable()});
+    return all;
+}
+
+std::vector<Game::OpenJob> Game::openJobs() const {
+    std::vector<OpenJob> all;
+    if (!world_) return all;
+    JobLog& jobs = world_->jobs();
+    for (const auto& [job, state] : jobs.states()) {
+        if (state != JobState::Accepted && state != JobState::ReadyToTurnIn) continue;
+        std::string title = assets_.strings.get(jobs.jobName(job));
+        if (!title.empty()) all.push_back({std::move(title), assets_.strings.get(jobs.jobSummary(job)), state == JobState::ReadyToTurnIn});
+    }
+    return all;
+}
+
 // ---- Coming in and going out.
 
 void Game::beginStory() {
