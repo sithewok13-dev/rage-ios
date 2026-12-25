@@ -75,6 +75,7 @@ NSString* str(const std::string& s) {
     std::shared_ptr<game::Campaign> _campaign;  // null until the game folder was read
     CameraController _camera;
     dispatch_queue_t _loader;
+    dispatch_queue_t _saver;  // writes saved games, one after the other
     BOOL _loading, _panelBlocksPlay;
 
     BOOL _upHeld, _downHeld, _jumpQueued;
@@ -116,6 +117,7 @@ NSString* str(const std::string& s) {
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.blackColor;
     _loader = dispatch_queue_create("level loader", dispatch_queue_attr_make_with_qos_class(nil, QOS_CLASS_USER_INITIATED, 0));
+    _saver = dispatch_queue_create("saved games", dispatch_queue_attr_make_with_qos_class(nil, QOS_CLASS_UTILITY, 0));
     _registry = std::make_unique<LevelRegistry>();
 
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
@@ -360,7 +362,7 @@ NSString* str(const std::string& s) {
     _lastFrame = 0;
     if (!active && _level && _level->play) {
         _level->play->setPaused(true);  // drawing goes on with playing
-        if (_level->campaign && _level->play->game().calm()) [self save];
+        if (_level->campaign && _level->play->game().calm()) [self save], [self finishSaving];
     }
     [_gameButtons releaseAll];
     [_controls input].cancelAll();
@@ -505,6 +507,7 @@ NSString* str(const std::string& s) {
 }
 
 - (void)openPicker {
+    [self finishSaving];
     NSMutableArray<NSString*>* titles = [NSMutableArray array];
     for (auto& e : _levels) [titles addObject:str(e.info.title)];
     __weak GameViewController* weak = self;
@@ -568,6 +571,7 @@ NSString* str(const std::string& s) {
     if (_loading || !_campaign) return;
     std::string error;
     game::SaveInfo info;
+    [self finishSaving];
     // The same level again needs no loading.
     const BOOL same = _campaign->saved(info, error) && _level && _level->campaign == _campaign && _level->play->map() == info.map;
     [self endCampaignLevel:same];
@@ -612,11 +616,24 @@ NSString* str(const std::string& s) {
 }
 
 - (void)save {
-    std::string error;
-    if (_level->campaign->save(_level->play->game(), error)) {
-        _savedTime = CACurrentMediaTime();
-        return;
-    }
+    std::shared_ptr<game::Campaign> campaign = _level->campaign;
+    std::vector<uint8_t> packed = campaign->pack(_level->play->game());
+    dispatch_async(_saver, ^{
+        std::string error;
+        const bool ok = campaign->write(packed, error);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (ok) self->_savedTime = CACurrentMediaTime();
+            else [self couldNotSave:error];
+        });
+    });
+}
+
+// Before the file is read, or the app may be gone.
+- (void)finishSaving {
+    dispatch_sync(_saver, ^{});
+}
+
+- (void)couldNotSave:(const std::string&)error {
     runlog::line("Could not save: %s", error.c_str());
     if (self.presentedViewController || !_panel.hidden) return;
     __weak GameViewController* weak = self;
@@ -639,6 +656,7 @@ NSString* str(const std::string& s) {
     for (const std::string& f : _level->missing) list += "\n" + f;
     if (list.empty() || list == _missingTold) return [self hidePanel];
     _missingTold = list;
+    _panelBlocksPlay = NO;
     runlog::line("Missing files:%s", list.c_str());
     __weak GameViewController* weak = self;
     [self showPanel:@"Some files are missing"
