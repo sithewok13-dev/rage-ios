@@ -1,0 +1,5 @@
+# name  x,y,z  yaw  pitch    (metres and degrees; eye positions in the test level)
+spawn 2,5,1.65 0 0
+room2 21,5,3.3 0 0
+yard 22,24,1.7 -60 0
+details 25,19.5,2.5 105 -12
