@@ -110,7 +110,10 @@ jobs:
       - name: Use the touch controls
         run: |
           TEST_RUNNER_RAGE_SCREENSHOTS="$PWD/screenshots" xcodebuild test -project build-sim/rage_ios.xcodeproj \
-            -scheme RageApp -configuration Release -destination "id=$SIMULATOR_UDID" -quiet
+            -scheme RageApp -configuration Release -destination "id=$SIMULATOR_UDID" > ui-tests.log 2>&1 ||
+            { grep -E "error:|status|Executed" ui-tests.log | tail -40; tail -40 ui-tests.log; exit 1; }
+          grep -E "^Test Case|Executed" ui-tests.log
+          apple/scripts/upright.sh screenshots/touch-*.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
