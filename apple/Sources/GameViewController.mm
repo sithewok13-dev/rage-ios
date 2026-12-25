@@ -65,6 +65,7 @@ NSString* str(const std::string& s) {
 
     BOOL _upHeld, _downHeld, _jumpQueued;
     BOOL _padModeWasDown, _padMenuWasDown;
+    BOOL _usingPad;  // the last input came from a game controller
 
     CFTimeInterval _lastFrame, _hudTime;
     int _hudFrames;
@@ -99,6 +100,8 @@ NSString* str(const std::string& s) {
     _controls = [[ControlsView alloc] initWithFrame:self.view.bounds];
     _controls.autoresizingMask = _view.autoresizingMask;
     [self.view addSubview:_controls];
+    __weak GameViewController* weak = self;
+    _controls.onTouch = ^{ [weak setUsingPad:NO]; };
     [self addHud];
     [self addButtons];
 
@@ -114,8 +117,7 @@ NSString* str(const std::string& s) {
     _view.delegate = self;
 
     NSNotificationCenter* nc = NSNotificationCenter.defaultCenter;
-    [nc addObserver:self selector:@selector(updateControlsVisibility) name:GCControllerDidConnectNotification object:nil];
-    [nc addObserver:self selector:@selector(updateControlsVisibility) name:GCControllerDidDisconnectNotification object:nil];
+    [nc addObserver:self selector:@selector(controllerLeft) name:GCControllerDidDisconnectNotification object:nil];
 
     NSUserDefaults* args = NSUserDefaults.standardUserDefaults;
     _writeStatus = [args boolForKey:@"RageStatus"];
@@ -138,6 +140,7 @@ NSString* str(const std::string& s) {
     _hud.shadowColor = [UIColor colorWithWhite:0 alpha:0.8];
     _hud.shadowOffset = CGSizeMake(0, 1);
     _hud.userInteractionEnabled = NO;
+    _hud.accessibilityIdentifier = @"hud";
     _hud.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:_hud];
     UILayoutGuide* safe = self.view.safeAreaLayoutGuide;
@@ -391,12 +394,24 @@ NSString* str(const std::string& s) {
 
 - (void)updateControlsVisibility {
     BOOL panel = _panel && !_panel.hidden;
-    BOOL pad = [self gamepad] != nil;
-    _controls.hidden = panel || pad;
-    _actionButtons.hidden = panel || pad;
+    _hud.hidden = panel;
+    _controls.hidden = panel;
+    _controls.stickHidden = _usingPad;
+    _actionButtons.hidden = panel || _usingPad;
     _topButtons.hidden = panel;
     if (_controls.hidden) [_controls input].cancelAll();
     if (_actionButtons.hidden) _upHeld = _downHeld = _jumpQueued = NO;
+}
+
+// On-screen controls step aside once a controller is used, not merely connected, and come back at
+// the first touch.
+- (void)setUsingPad:(BOOL)pad {
+    if (pad == _usingPad) return;
+    _usingPad = pad;
+    [self updateControlsVisibility];
+}
+- (void)controllerLeft {
+    [self setUsingPad:NO];
 }
 
 - (GCExtendedGamepad*)gamepad {
@@ -427,6 +442,7 @@ NSString* str(const std::string& s) {
         BOOL mode = pad.buttonY.isPressed, menu = pad.buttonMenu.isPressed;
         if (mode && !_padModeWasDown) [self toggleMode];
         if (menu && !_padMenuWasDown) [self openMenu];
+        if (length(l) > 0 || length(r) > 0 || pad.buttonA.isPressed || pad.buttonB.isPressed || mode) [self setUsingPad:YES];
         _padModeWasDown = mode;
         _padMenuWasDown = menu;
     }
@@ -496,9 +512,12 @@ NSString* str(const std::string& s) {
         @"triangles" : @(s.triangles), @"level" : _level ? str(_level->name) : @"", @"gpuError" : str(error),
         @"feet" : @[ @(f.x), @(f.y), @(f.z) ], @"grounded" : @(_camera.grounded()),
         @"device" : _view.device.name, @"nativeBC" : @(_renderer->nativeBC()), @"panel" : @(!_panel.hidden),
+        @"yaw" : @(_camera.yaw()), @"pitch" : @(_camera.pitch()), @"flying" : @(_camera.mode() == CameraController::Mode::Fly),
+        @"controller" : [self gamepad].controller.vendorName ?: @"",
         @"folderFound" : @(_gameFolder != nil),
     };
     NSData* json = [NSJSONSerialization dataWithJSONObject:status options:NSJSONWritingPrettyPrinted error:nil];
+    _hud.accessibilityValue = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
     [json writeToURL:[GameFolder.documents URLByAppendingPathComponent:@"status.json"] atomically:YES];
 }
 

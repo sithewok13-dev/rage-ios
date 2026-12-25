@@ -31,6 +31,11 @@
     return _input;
 }
 
+- (void)setStickHidden:(BOOL)hidden {
+    _stickHidden = hidden;
+    [self refresh];
+}
+
 - (void)layoutSubviews {
     [super layoutSubviews];
     _input.setViewSize(self.bounds.size.width, self.bounds.size.height);
@@ -48,7 +53,7 @@
     CATransaction.disableActions = YES;
     _base.position = active ? CGPointMake(o.x, o.y) : rest;
     _knob.position = active ? CGPointMake(k.x, k.y) : rest;
-    _base.opacity = _knob.opacity = active ? 1 : 0.45;
+    _base.opacity = _knob.opacity = active ? 1 : (_stickHidden ? 0 : 0.45);
     [CATransaction commit];
 }
 
@@ -60,6 +65,7 @@ static uintptr_t touchId(UITouch* t) { return reinterpret_cast<uintptr_t>((__bri
 }
 
 - (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+    if (_onTouch) _onTouch();
     for (UITouch* t in touches) _input.began(touchId(t), [self point:t]);
     [self refresh];
 }

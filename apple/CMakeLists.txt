@@ -38,3 +38,24 @@ set_target_properties(RageApp PROPERTIES
   XCODE_ATTRIBUTE_ENABLE_BITCODE NO
   XCODE_ATTRIBUTE_GCC_OPTIMIZATION_LEVEL[variant=Release] 3
   XCODE_GENERATE_SCHEME ON)
+
+# UI tests that use the app with real touches in a simulator: xcodebuild test -scheme RageApp
+option(RAGE_UI_TESTS "Add the UI test bundle" OFF)
+if(RAGE_UI_TESTS)
+  add_library(RageUITests MODULE ${CMAKE_CURRENT_SOURCE_DIR}/UITests/RageUITests.mm)
+  add_dependencies(RageUITests RageApp)
+  target_compile_options(RageUITests PRIVATE -fobjc-arc)
+  set_target_properties(RageUITests PROPERTIES
+    BUNDLE ON
+    XCTEST ON
+    XCTEST_TESTEE RageApp
+    XCODE_PRODUCT_TYPE com.apple.product-type.bundle.ui-testing
+    MACOSX_BUNDLE_BUNDLE_NAME RageUITests
+    MACOSX_BUNDLE_GUI_IDENTIFIER com.chihuahua2.rage.uitests
+    XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER com.chihuahua2.rage.uitests
+    XCODE_ATTRIBUTE_TEST_TARGET_NAME RageApp
+    XCODE_ATTRIBUTE_USES_XCTRUNNER YES
+    XCODE_ATTRIBUTE_ENABLE_TESTING_SEARCH_PATHS YES
+    XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "-"
+    XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2")
+endif()

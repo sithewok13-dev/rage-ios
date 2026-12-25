@@ -340,8 +340,9 @@ Scene makeTestLevel() {
     // Yard: x 14..38, y 10.3..34, floor at 0, open sky.
     const float Y = 10 + T;
     b.box(kConcrete, {14, Y, -T}, {38, 34, 0});
-    b.box(kBrick, {20, Y - 0.02f, 0}, {24, Y, F}, 8);  // base of the second room
-    b.box(kBrick, {28, Y - 0.02f, 0}, {38, Y, F}, 8);
+    b.box(kBrick, {20, Y - 0.02f, 0}, {24, Y, F - T}, 8);  // base of the second room
+    b.box(kBrick, {28, Y - 0.02f, 0}, {32 + T, Y, F - T}, 8);
+    b.box(kBrick, {32 + T, Y - 0.02f, 0}, {38, Y, F}, 8);
     b.box(kBrick, {14 - T, Y - T, 0}, {14, 34 + T, 3});
     b.box(kBrick, {38, Y - T, 0}, {38 + T, 34 + T, 3});
     b.box(kBrick, {14, 34, 0}, {38, 34 + T, 3});
