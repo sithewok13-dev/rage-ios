@@ -316,8 +316,8 @@ NSString* str(const std::string& s) {
                 ok = validate(scene, &error);
             } else {
                 LoadOptions options;
-                // Leave room for the GPU copy that exists alongside the scene during upload.
-                options.memoryBudget = size_t(os_proc_available_memory()) / 3;
+                options.memoryBudget = size_t(os_proc_available_memory()) / 2;
+                options.blockFormats = renderer->blockFormats();
                 options.progress = [self](float f, const char* what) {
                     NSString* text = [NSString stringWithFormat:@"%.0f%%  %s", f * 100, what ? what : ""];
                     dispatch_async(dispatch_get_main_queue(), ^{
@@ -328,7 +328,7 @@ NSString* str(const std::string& s) {
                 ok = LevelRegistry::load(e, folder, options, scene, error);
             }
             if (ok) {
-                level->gpu = renderer->upload(scene, error);
+                level->gpu = renderer->uploadAndRelease(scene, error);
                 ok = level->gpu != nullptr;
             }
             if (ok) {

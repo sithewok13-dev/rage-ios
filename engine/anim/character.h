@@ -1,0 +1,97 @@
+// Animated models ready to draw, loaded from the game's data, and a small player for their clips.
+//
+//   AnimatedModel ghost;
+//   loadAnimatedModel(game, "bandits/ghost/ghost1/pistol.md6", "", ghost, error);
+//   ClipLibrary clips(game);
+//   ClipPlayer player;
+//   player.play(clips.find(ghost.def, "pistol/combat/idle"), true);
+//   ... each frame:
+//   placement = placement * player.update(seconds);
+//   player.pose(ghost.skeleton, pose);
+//   modelMatrices(ghost.skeleton, pose, model);
+//   skinningPalette(ghost.skeleton, model, palette);
+#pragma once
+#include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "engine/anim/md6_anim.h"
+#include "engine/anim/md6_def.h"
+#include "engine/anim/pose.h"
+
+namespace rage {
+
+class GameData;
+
+struct AnimatedModel {
+    // Triangles with one material, after skins and after splitting merged surfaces into their source
+    // materials. Texture coordinates are the source material's own (see MaterialDecl::mapping).
+    struct Part {
+        std::string material;
+        uint32_t firstIndex = 0, indexCount = 0;
+    };
+    Md6Def def;
+    Skeleton skeleton;
+    std::vector<Vertex> vertices;       // bind pose
+    std::vector<SkinWeights> weights;   // one per vertex
+    std::vector<uint32_t> indices;      // counter-clockwise
+    std::vector<Part> parts;
+    Aabb bindBounds;
+};
+
+// Fills everything but `def` from a .bmd6model file.
+bool buildAnimatedModel(const std::vector<uint8_t>& file, const Skin* skin, AnimatedModel& out, std::string& error);
+// Resolves an md6Def with its parents, its mesh and a skin. An empty skin name means no replacement.
+bool loadAnimatedModel(const GameData& game, std::string_view md6Def, std::string_view skin, AnimatedModel& out,
+                       std::string& error);
+
+// Where a tag is, in model space.
+RigidTransform tagTransform(const JointTag& tag, const Skeleton& skeleton, const std::vector<JointMatrix>& model);
+
+// The members of a group with their weights, for turnJoints: group("headTrackingGroup", "aim") spreads an
+// aiming turn over the spine. Joints that the skeleton lacks are left out.
+std::vector<JointShare> jointShares(const JointGroup& group, const Skeleton& skeleton);
+
+// Loads clips on first use and keeps them. Not for use from several threads at once.
+class ClipLibrary {
+public:
+    explicit ClipLibrary(const GameData& game) : game_(game) {}
+    // By full name, "md6/.../idle.md6anim". Null if missing or damaged.
+    std::shared_ptr<const AnimClip> load(std::string_view name);
+    // By alias or full name. Variations are numbered from 0; the number wraps.
+    std::shared_ptr<const AnimClip> find(const Md6Def& def, std::string_view name, size_t variation = 0);
+    size_t size() const { return clips_.size(); }
+
+private:
+    const GameData& game_;
+    std::map<std::string, std::shared_ptr<const AnimClip>> clips_;
+};
+
+// Plays one clip at a time, fading from whatever was showing when the next one starts.
+class ClipPlayer {
+public:
+    // Null stops the motion and keeps the pose of the bind position. Restarts if the clip is already playing.
+    void play(std::shared_ptr<const AnimClip> clip, bool loop, float fadeSeconds = 0.15f);
+    // Advances time and returns the root motion of this step, in the character's space before it.
+    RigidTransform update(float seconds);
+    // The current pose, without root motion.
+    void pose(const Skeleton& skeleton, Pose& out);
+
+    const AnimClip* clip() const { return clip_.get(); }
+    float frame() const { return frame_; }
+    float previousFrame() const { return previous_; }  // before the last update; for eventsBetween
+    bool looping() const { return loop_; }
+    bool finished() const { return !clip_ || (!loop_ && frame_ >= clip_->lastFrame()); }
+    float speed = 1;  // playback rate, not negative
+
+private:
+    std::shared_ptr<const AnimClip> clip_;
+    bool loop_ = false;
+    float frame_ = 0, previous_ = 0;
+    float fade_ = 0, fadeLength_ = 0;
+    Pose shown_, from_;
+};
+
+}  // namespace rage

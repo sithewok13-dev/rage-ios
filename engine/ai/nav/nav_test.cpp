@@ -1,0 +1,329 @@
+// Tests on made-up data only.
+#include <cstring>
+#include <random>
+
+#include "engine/ai/nav/nav_mesh.h"
+#include "engine/ai/nav/world_trace.h"
+#include "tests/check.h"
+
+using namespace rage;
+
+int main() { return check::runAll(); }
+
+namespace {
+
+struct Writer {
+    std::vector<uint8_t> d;
+    void u16(uint32_t v) { d.push_back(uint8_t(v >> 8)), d.push_back(uint8_t(v)); }
+    void u32(uint32_t v) { u16(v >> 16), u16(v & 0xffff); }
+    void f32(float f) {
+        uint32_t b;
+        std::memcpy(&b, &f, 4);
+        u32(b);
+    }
+    void vec(Vec3 v) { f32(v.x), f32(v.y), f32(v.z); }
+    void shorts(Vec3 v) { u16(uint16_t(int16_t(v.x))), u16(uint16_t(int16_t(v.y))), u16(uint16_t(int16_t(v.z))); }
+    void zeros(size_t n) { d.insert(d.end(), n, uint8_t(0)); }
+    void name(const char* s) {  // length first, little-endian
+        const size_t n = std::strlen(s);
+        d.push_back(uint8_t(n)), zeros(3);
+        d.insert(d.end(), s, s + n);
+    }
+};
+
+struct Rect {
+    float x0, y0, x1, y1, z;
+};
+struct Reach {
+    uint32_t type, time, from, to;
+    Vec3 start, end;
+};
+
+// Areas (numbered from 1), seen from above:
+//
+//   4 (z -200)  |  3        3 borders 2, and drops to 4
+//   ------------+-----      1 borders 2; there is a ledge up from 1 to 5
+//   1           |  2        6 is on its own, 7 lies above 1
+const Rect kRects[] = {{0, 0, 200, 200, 0},        {200, 0, 400, 200, 0},        {200, 200, 400, 400, 10},
+                       {0, 250, 150, 400, -200},   {-150, 0, -50, 200, 50},      {1000, 1000, 1100, 1100, 0},
+                       {0, 0, 200, 200, 300}};
+const Reach kReaches[] = {
+    {0x20, 5, 1, 2, {199, 100, 0}, {201, 100, 0}},
+    {0x20, 5, 2, 1, {201, 100, 0}, {199, 100, 0}},
+    {0x20, 5, 2, 3, {300, 199, 0}, {300, 201, 10}},
+    {0x20, 5, 3, 2, {300, 201, 10}, {300, 199, 0}},
+    {0x40, 110, 3, 4, {200, 325, 10}, {150, 325, -200}},
+    {0x100, 100, 1, 5, {0, 100, 0}, {-50, 100, 50}},
+    {0x2020000, 30, 4, 1, {75, 250, -200}, {75, 200, 0}},
+};
+constexpr size_t kAreas = sizeof kRects / sizeof *kRects;
+
+std::vector<uint8_t> makeFile() {
+    Writer w;
+    w.d = {'2', 'S', 'A', 'A', 3, 0x10};
+    w.zeros(8), w.u32(1);
+    w.name("aas_test"), w.name("aas"), w.name("aas_test");
+    w.vec({-24, -24, 0}), w.vec({24, 24, 96});
+    w.zeros(12), w.vec({0, 0, -1});
+    for (float f : {1000.f, 18.f, 64.f, 0.f, 900.f, 0.7f, 80.f, 250.f}) w.f32(f);
+    w.zeros(80);
+
+    w.u32(3);  // planes: dummy, x > 200, y > 200
+    w.zeros(16);
+    w.vec({1, 0, 0}), w.f32(-200);
+    w.vec({0, 1, 0}), w.f32(-200);
+    w.u32(kAreas * 4);
+    for (const Rect& r : kRects) w.vec({r.x0, r.y0, r.z}), w.vec({r.x0, r.y1, r.z}), w.vec({r.x1, r.y1, r.z}), w.vec({r.x1, r.y0, r.z});
+    w.u32(kAreas * 4 + 1);
+    w.zeros(12);
+    for (uint32_t i = 0; i < kAreas * 4; ++i) {
+        const uint32_t next = i % 4 == 3 ? i - 3 : i + 1;
+        if (i % 2) w.u32(next), w.u32(i);  // odd ones are stored backwards
+        else w.u32(i), w.u32(next);
+        w.u32(1);
+    }
+    w.u32(kAreas * 4);
+    for (uint32_t i = 0; i < kAreas * 4; ++i) w.u32(i % 2 ? uint32_t(-int32_t(i + 1)) : i + 1);
+    w.u32(sizeof kReaches / sizeof *kReaches);
+    for (const Reach& r : kReaches) {
+        w.u32(r.type), w.u16(r.time), w.u16(r.from), w.u16(r.to), w.u16(0x117);
+        w.shorts(r.start), w.shorts(r.end), w.u32(0), w.u32(0xffffffff);
+    }
+    w.u32(kAreas + 1);
+    w.zeros(40);
+    for (uint32_t i = 0; i < kAreas; ++i) w.u32(8), w.u16(2), w.u16(4), w.u32(i * 4), w.u16(1), w.zeros(26);
+    w.u32(4);  // nodes: dummy, x split, y split on both sides
+    w.zeros(16);
+    w.u32(1), w.u32(0), w.u32(2), w.u32(3);
+    w.u32(2), w.u32(0), w.u32(uint32_t(-3)), w.u32(uint32_t(-2));
+    w.u32(2), w.u32(0), w.u32(0), w.u32(uint32_t(-1));
+    w.u32(1), w.zeros(12);  // portals
+    w.u32(0);
+    w.u32(1), w.zeros(16);  // clusters
+    w.u32(3), w.zeros(3);   // PVS
+    w.u32(0);
+    w.u32(1);
+    std::vector<uint8_t> name(128, uint8_t(0));
+    std::memcpy(name.data(), "test/climb", 10);
+    w.d.insert(w.d.end(), name.begin(), name.end());
+    w.u32(0), w.u32(0);
+    w.u32(2), w.zeros(44);  // cover
+    w.vec({30, 40, 0}), w.vec({0, 1, 0}), w.u16(1), w.u16(7), w.zeros(16);
+    w.u32(0), w.u32(0);
+    w.u32(2), w.zeros(56);  // traversals
+    w.vec({75, 250, -200}), w.vec({75, 200, 0}), w.u16(0), w.u16(0x8001);
+    w.zeros(8), w.u16(0), w.zeros(8), w.u16(4), w.u16(1), w.zeros(6);
+    w.u32(1), w.zeros(24);
+    w.u32(1), w.zeros(24);
+    w.u32(kAreas + 1), w.zeros(12 * (kAreas + 1));
+    return w.d;
+}
+
+NavMesh makeMesh() {
+    const std::vector<uint8_t> d = makeFile();
+    AasFile f;
+    NavMesh m;
+    std::string error;
+    CHECK(parseAas(d.data(), d.size(), f, error));
+    CHECK(m.build(f, error));
+    return m;
+}
+
+bool near(Vec3 a, Vec3 b, float eps = 0.1f) { return length(a - b) <= eps; }
+
+// A box with its faces outward, as one chunk per box.
+BcmChunk boxChunk(Vec3 lo, Vec3 hi, uint32_t contents) {
+    BcmChunk c;
+    for (int i = 0; i < 3; ++i) c.bounds.min[i] = lo[i], c.bounds.max[i] = hi[i];
+    for (int i = 0; i < 8; ++i) c.vertices.push_back({i & 1 ? hi.x : lo.x, i & 2 ? hi.y : lo.y, i & 4 ? hi.z : lo.z});
+    c.materials.push_back({contents, 0, 5});
+    const uint16_t faces[6][4] = {{0, 4, 6, 2}, {1, 3, 7, 5}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 2, 3, 1}, {4, 5, 7, 6}};
+    for (const auto& f : faces) {
+        BcmPolygon p{};
+        for (int i = 0; i < 3; ++i) p.min[i] = int16_t(lo[i]), p.max[i] = int16_t(hi[i]);
+        p.numEdges = 4, p.firstEdge = uint16_t(c.edgeRefs.size());
+        for (int i = 0; i < 4; ++i) {
+            c.edgeRefs.push_back(uint16_t(c.edges.size()));
+            c.edges.push_back({{f[i], f[(i + 1) % 4]}});
+        }
+        c.refs.push_back(uint16_t(c.polygons.size()));
+        c.polygons.push_back(p);
+    }
+    BcmNode n;
+    n.numPolygons = 6;
+    c.nodes.push_back(n);
+    return c;
+}
+
+}  // namespace
+
+TEST(aas_paths) {
+    CHECK(aasPath("game/a/well", "aas_monster48") == "generated/maps/game/a/well/well.baas_monster48");
+}
+
+TEST(aas_parse) {
+    const std::vector<uint8_t> d = makeFile();
+    AasFile f;
+    std::string error;
+    CHECK(parseAas(d.data(), d.size(), f, error));
+    CHECK(f.areas.size() == kAreas + 1);
+    CHECK_NEAR(f.settings.bounds.max.z, 96, 0);
+    CHECK_NEAR(f.settings.gravity, 1000, 0);
+    CHECK_NEAR(f.settings.maxStepHeight, 18, 0);
+    CHECK_NEAR(f.settings.groundSpeed, 250, 0);
+    CHECK(f.cover.size() == 2 && f.cover[1].area == 1 && f.cover[1].flags == 7);
+    CHECK(f.traversals.size() == 2 && f.traversals[1].animation == "test/climb" && f.traversals[1].from == 4);
+    CHECK_NEAR(f.traversals[1].heading[1], -1, 1e-4);
+    CHECK(f.areaAt({100, 100, 5}) == 1);
+    CHECK(f.areaAt({300, 100, 5}) == 2);
+    CHECK(f.areaAt({300, 300, 5}) == 3);
+    CHECK(f.areaAt({100, 300, 5}) == 0);
+}
+
+TEST(aas_damaged) {
+    const std::vector<uint8_t> good = makeFile();
+    AasFile f;
+    std::string error;
+    for (size_t n = 0; n < good.size(); ++n) {
+        const std::vector<uint8_t> cut(good.begin(), good.begin() + std::ptrdiff_t(n));
+        CHECK(!parseAas(cut.data(), cut.size(), f, error));
+    }
+    std::vector<uint8_t> longer = good;
+    longer.push_back(0);
+    CHECK(!parseAas(longer.data(), longer.size(), f, error));
+
+    std::mt19937 rng(1);
+    NavScratch scratch;
+    NavPath path;
+    for (int i = 0; i < 20000; ++i) {
+        std::vector<uint8_t> d = good;
+        for (unsigned k = 1 + rng() % 3; k; --k) d[rng() % d.size()] = uint8_t(rng() % 4 ? rng() : 0xff);
+        NavMesh m;
+        if (!parseAas(d.data(), d.size(), f, error) || !m.build(f, error)) continue;
+        f.areaAt({100, 100, 5});
+        NavOptions all;
+        all.moves = kNavAllMoves;
+        m.findPath({10, 10, 0}, {350, 390, 10}, all, scratch, path);
+        m.walkStraight({10, 10, 0}, {390, 190, 0});
+    }
+}
+
+TEST(nav_nearest) {
+    const NavMesh m = makeMesh();
+    NavHit h = m.nearest({50, 60, 20});
+    CHECK(h.area == 1 && near(h.position, {50, 60, 0}));
+    h = m.nearest({210, -30, 0});
+    CHECK(h.area == 2 && near(h.position, {210, 0, 0}));
+    CHECK(!m.nearest({600, 600, 0}));
+    CHECK(m.nearest({50, 60, 280}).area == 7);
+    CHECK(m.nearest({150, 60, 140}, 400).area == 1);  // half-way up, the floor below wins
+    CHECK(!m.nearest({NAN, 0, 0}));
+}
+
+TEST(nav_straight_and_corner) {
+    const NavMesh m = makeMesh();
+    NavScratch s;
+    NavPath p;
+    CHECK(m.findPath({20, 20, 0}, {380, 60, 0}, {}, s, p));
+    CHECK(p.complete && p.points.size() == 2);
+    CHECK_NEAR(p.length(), std::hypot(360, 40), 0.1);
+    // Round the inner corner at (200, 200).
+    CHECK(m.findPath({20, 150, 0}, {220, 380, 10}, {}, s, p));
+    CHECK(p.points.size() == 3);
+    if (p.points.size() == 3) CHECK(near({p.points[1].position.x, p.points[1].position.y, 0}, {200, 200, 0}, 1));
+    CHECK(m.findPath({20, 20, 0}, {20, 20, 0}, {}, s, p));
+    CHECK(!p.points.empty());
+}
+
+TEST(nav_moves) {
+    const NavMesh m = makeMesh();
+    NavScratch s;
+    NavPath p;
+    CHECK(m.findPath({20, 20, 0}, {50, 380, -200}, {}, s, p));
+    int drops = 0;
+    for (size_t i = 1; i < p.points.size(); ++i)
+        if (p.points[i].move == NavMove::Drop) {
+            ++drops;
+            CHECK(near(p.points[i].position, {150, 325, -200}) && near(p.points[i - 1].position, {200, 325, 10}));
+        }
+    CHECK(drops == 1);
+
+    NavOptions o;
+    o.moves = kNavWalkOnly;
+    CHECK(!m.findPath({20, 20, 0}, {50, 380, -200}, o, s, p));
+    CHECK(!p.complete && !p.points.empty());
+    o.moves = kNavDefaultMoves, o.maxDrop = 100;
+    CHECK(!m.findPath({20, 20, 0}, {50, 380, -200}, o, s, p));
+
+    CHECK(m.findPath({20, 20, 0}, {-100, 20, 50}, {}, s, p));
+    CHECK(!m.findPath({50, 380, -200}, {20, 20, 0}, {}, s, p));
+    o = {}, o.moves = kNavAllMoves;
+    CHECK(m.findPath({50, 380, -200}, {20, 20, 0}, o, s, p));
+    CHECK(p.points.size() > 2);
+    bool animated = false;
+    for (const NavPoint& q : p.points) animated |= q.move == NavMove::Traversal && q.traversal == 1;
+    CHECK(animated && m.traversals()[1].animation == "test/climb");
+
+    CHECK(!m.findPath({20, 20, 0}, {1050, 1050, 0}, {}, s, p));
+    CHECK(!p.points.empty());
+    CHECK(!m.findPath({20, 20, 0}, {600, 600, 0}, {}, s, p));
+    CHECK(p.points.empty());
+}
+
+TEST(nav_obstacles) {
+    const NavMesh m = makeMesh();
+    NavScratch s;
+    NavPath p;
+    Aabb door;
+    door.min = {195, 0, 0}, door.max = {205, 200, 90};
+    NavOptions o;
+    o.obstacles = &door, o.obstacleCount = 1;
+    CHECK(!m.findPath({20, 100, 0}, {380, 100, 0}, o, s, p));
+    CHECK(!m.walkStraight({20, 100, 0}, {380, 100, 0}, o).reached);
+    CHECK(m.walkStraight({20, 100, 0}, {380, 100, 0}).reached);
+    door.min.z = 200, door.max.z = 300;  // overhead
+    CHECK(m.findPath({20, 100, 0}, {380, 100, 0}, o, s, p));
+}
+
+TEST(nav_walk) {
+    const NavMesh m = makeMesh();
+    CHECK(m.walkStraight({20, 20, 0}, {380, 180, 0}).reached);
+    const NavWalk w = m.walkStraight({20, 150, 0}, {220, 380, 10});  // cuts the corner
+    CHECK(!w.reached && w.area == 1);
+    CHECK_NEAR(w.end.y, 200, 1);
+    CHECK(m.walkStraight({300, 20, 0}, {300, 380, 10}).reached);  // up a step
+    CHECK(!m.walkStraight({100, 100, 0}, {-100, 100, 50}).reached);
+}
+
+TEST(trace_boxes) {
+    BcmModel w;
+    w.chunks.push_back(boxChunk({100, -50, -50}, {110, 50, 50}, kContentsSolid | kContentsOpaque));
+    w.chunks.push_back(boxChunk({200, -50, -50}, {210, 50, 50}, kContentsShotClip));
+    TraceHit h;
+    CHECK(traceSegment(w, {0, 0, 0}, {300, 0, 0}, kContentsSolid, h));
+    CHECK_NEAR(h.position.x, 100, 0.01);
+    CHECK_NEAR(h.normal.x, -1, 1e-4);
+    CHECK(h.surfaceType == 5);
+    CHECK(!lineOfSight(w, {0, 0, 0}, {300, 0, 0}));
+    CHECK(lineOfSight(w, {150, 0, 0}, {300, 0, 0}));  // the second box only stops bullets
+    CHECK(traceSegment(w, {150, 0, 0}, {300, 0, 0}, kShotContents, h));
+    CHECK(lineOfSight(w, {0, 0, 60}, {300, 0, 60}));
+    CHECK(lineOfSight(w, {0, 0, 0}, {90, 0, 0}));
+    CHECK(!lineOfSight(w, {0, 0, 0}, {300, 0, 0}, kContentsOpaque));
+
+    // The same through a tree: x > 150 holds chunk 1.
+    BcmTreeNode n;
+    n.axis = 0, n.dist = 150, n.child[0] = -2, n.child[1] = -1;
+    w.tree.push_back(n);
+    std::mt19937 rng(3);
+    BcmModel flat = w;
+    flat.tree.clear();
+    for (int i = 0; i < 2000; ++i) {
+        auto r = [&] { return float(rng() % 400) - 60.5f; };
+        const Vec3 a{r(), r() - 100, r() - 100}, b{r(), r() - 100, r() - 100};
+        TraceHit g;
+        CHECK(traceSegment(w, a, b, kShotContents, h) == traceSegment(flat, a, b, kShotContents, g));
+        CHECK_NEAR(h.fraction, g.fraction, 1e-5);
+    }
+    CHECK(!traceSegment(w, {NAN, 0, 0}, {1, 0, 0}, kContentsSolid, h));
+}

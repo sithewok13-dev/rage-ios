@@ -1,15 +1,28 @@
 #include "engine/scene/scene.h"
 
 #include "engine/core/bc_decode.h"
+#include "engine/render/etc2.h"
 
 namespace rage {
 
 namespace {
 bool isBlock(TextureFormat f) { return f != TextureFormat::RGBA8; }
 size_t blockBytes(TextureFormat f) {
-    return f == TextureFormat::BC1 || f == TextureFormat::BC4 ? 8 : 16;
+    return f == TextureFormat::BC1 || f == TextureFormat::BC4 || f == TextureFormat::ETC2 ? 8 : 16;
 }
 }  // namespace
+
+bool isSupported(TextureFormat f, BlockFormats formats) {
+    if (f == TextureFormat::RGBA8) return true;
+    const bool etc = f == TextureFormat::ETC2 || f == TextureFormat::ETC2A;
+    return formats == (etc ? BlockFormats::ETC2 : BlockFormats::BC);
+}
+
+uint32_t findMesh(const Scene& scene, const std::string& name) {
+    for (size_t i = 0; i < scene.meshes.size(); ++i)
+        if (scene.meshes[i].name == name) return uint32_t(i);
+    return kNone;
+}
 
 size_t mipByteSize(TextureFormat f, uint32_t w, uint32_t h) {
     if (!isBlock(f)) return size_t(w) * h * 4;
@@ -84,6 +97,8 @@ std::vector<uint8_t> decodeMip(const Texture& t, size_t level) {
                 case TextureFormat::BC3: decodeBC3(src, block); break;
                 case TextureFormat::BC4: decodeBC4(src, block); break;
                 case TextureFormat::BC5: decodeBC5(src, block); break;
+                case TextureFormat::ETC2: decodeEtc2Rgb(src, block); break;
+                case TextureFormat::ETC2A: decodeEtc2Rgba(src, block); break;
                 case TextureFormat::RGBA8: break;
             }
             for (uint32_t y = 0; y < 4 && by + y < m.height; ++y)
@@ -129,8 +144,15 @@ bool validate(const Scene& s, std::string* error) {
             w = std::max(1u, w / 2), h = std::max(1u, h / 2);
         }
     }
-    for (size_t i = 0; i < s.virtualTextures.size(); ++i)
-        if (!s.virtualTextures[i]) return fail(at("virtual texture", i, "") + "null source");
+    for (size_t i = 0; i < s.virtualTextures.size(); ++i) {
+        const std::string where = at("virtual texture", i, "");
+        if (!s.virtualTextures[i]) return fail(where + "null source");
+        const VirtualTextureInfo v = s.virtualTextures[i]->info();
+        if (!v.levels || v.levels > 12 || v.widthPages != 1u << (v.levels - 1)) return fail(where + "bad size");
+        if (v.pageSize < 16 || v.pageSize > 1024 || v.pageSize % 4 || v.border >= v.pageSize / 4)
+            return fail(where + "bad page size");
+        if (!v.mips || (v.pageSize >> (v.mips - 1)) < 4 || (v.pageSize >> (v.mips - 1)) % 4) return fail(where + "bad mip count");
+    }
     for (size_t i = 0; i < s.materials.size(); ++i) {
         const Material& m = s.materials[i];
         std::string where = at("material", i, m.name);
@@ -146,6 +168,7 @@ bool validate(const Scene& s, std::string* error) {
             if (!isFinite(v.position)) return fail(where + "vertex position is not finite");
         for (uint32_t x : m.indices)
             if (x >= m.vertices.size()) return fail(where + "index out of range");
+        if (!m.skin.empty() && m.skin.size() != m.vertices.size()) return fail(where + "skin and vertex counts differ");
         for (const Submesh& u : m.submeshes) {
             if (u.indexCount % 3) return fail(where + "submesh index count is not a multiple of 3");
             if (size_t(u.firstIndex) + u.indexCount > m.indices.size()) return fail(where + "submesh range out of bounds");
@@ -158,6 +181,12 @@ bool validate(const Scene& s, std::string* error) {
         if (n.mesh >= s.meshes.size()) return fail(at("instance", i, "") + "mesh out of range");
         for (float f : n.transform.m)
             if (!std::isfinite(f)) return fail(at("instance", i, "") + "transform is not finite");
+    }
+    for (size_t i = 0; i < s.objects.size(); ++i) {
+        const SceneObject& o = s.objects[i];
+        if (o.mesh >= s.meshes.size()) return fail(at("object", i, o.name) + "mesh out of range");
+        for (float f : o.transform.m)
+            if (!std::isfinite(f)) return fail(at("object", i, o.name) + "transform is not finite");
     }
     if (s.collision.indices.size() % 3) return fail("collision index count is not a multiple of 3");
     for (uint32_t x : s.collision.indices)
@@ -174,7 +203,7 @@ CollisionMesh collisionFromGeometry(const Scene& s) {
         uint32_t base = uint32_t(out.vertices.size());
         for (const Vertex& v : m.vertices) out.vertices.push_back(transformPoint(n.transform, v.position));
         for (const Submesh& u : m.submeshes) {
-            if (s.materials[u.material].alphaMode == AlphaMode::Blend) continue;
+            if (s.materials[u.material].alphaMode == AlphaMode::Blend || u.nearDistance > 0) continue;
             for (uint32_t i = 0; i < u.indexCount; ++i) out.indices.push_back(base + m.indices[u.firstIndex + i]);
         }
     }
@@ -193,11 +222,13 @@ SceneStats sceneStats(const Scene& s) {
     SceneStats r;
     for (const Mesh& m : s.meshes) {
         r.vertices += m.vertices.size();
-        r.meshTriangles += m.indices.size() / 3;
-        r.geometryBytes += m.vertices.size() * sizeof(Vertex) + m.indices.size() * 4;
+        for (const Submesh& u : m.submeshes)
+            if (u.nearDistance <= 0) r.meshTriangles += u.indexCount / 3;
+        r.geometryBytes += m.vertices.size() * sizeof(Vertex) + m.indices.size() * 4 + m.skin.size() * sizeof(VertexSkin);
     }
     for (const Instance& n : s.instances)
-        for (const Submesh& u : s.meshes[n.mesh].submeshes) r.triangles += u.indexCount / 3, ++r.draws;
+        for (const Submesh& u : s.meshes[n.mesh].submeshes)
+            if (u.nearDistance <= 0) r.triangles += u.indexCount / 3, ++r.draws;
     for (const Texture& t : s.textures) r.textureBytes += t.data.size();
     return r;
 }

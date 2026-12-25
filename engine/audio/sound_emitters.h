@@ -1,0 +1,78 @@
+// The sounds placed in a level: "idSound" entities (looping ambience, sounds that repeat every now and
+// then, and sounds that wait for a trigger).
+#pragma once
+#include <functional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include "engine/audio/sound_system.h"
+#include "engine/formats/decl.h"
+
+namespace rage {
+
+struct SoundEmitterDef {
+    std::string entity;               // name of the entity
+    std::vector<std::string> layers;  // none: always there
+    std::string sound;                // name of a sound
+    std::string voiceOver;            // or of a "voiceover" declaration
+    Vec3 position;
+    float wait = 0, random = 0;  // above 0: plays again every wait +- random seconds
+    bool waitForTrigger = false;
+    // The entity's own "parms". They replace single values of the sound's.
+    std::vector<DeclNode> overrides;  // points into the Decl it was read from
+};
+
+// Reads one "entity { layers { } entityDef name { } }" block. False if it is not an idSound that plays
+// anything.
+bool readSoundEmitter(const DeclNode& entity, SoundEmitterDef& out);
+
+class SoundEmitters {
+public:
+    explicit SoundEmitters(SoundSystem& sounds) : sounds_(sounds) {}
+    ~SoundEmitters() { clear(); }
+    SoundEmitters(const SoundEmitters&) = delete;
+    SoundEmitters& operator=(const SoundEmitters&) = delete;
+
+    // Reads all idSound entities of a parsed .entities file. Returns how many of them can play.
+    int load(const Decl& entities);
+    void clear();
+
+    // Decides which emitters exist; call again when layers change. Null: all of them.
+    void setActiveLayers(const std::function<bool(std::string_view)>& isActive);
+
+    // By entity name, for triggers and scripts. False if there is no such emitter.
+    bool trigger(std::string_view entity);
+    bool stop(std::string_view entity, float fade = 0.05f);
+    bool setPosition(std::string_view entity, Vec3 position);  // for emitters bound to something that moves
+    SoundHandle handle(std::string_view entity) const;
+
+    void update(float seconds);  // before SoundSystem::update
+
+    size_t size() const { return emitters_.size(); }
+
+private:
+    struct Emitter {
+        std::string entity, sound;
+        std::vector<std::string> layers;
+        std::vector<std::string> recordings;  // of a voiceover
+        SoundPicker picker;
+        SoundParms parms;
+        Vec3 position;
+        float wait = 0, random = 0, countdown = 0;
+        bool waitForTrigger = false;
+        bool active = true, running = false;
+        SoundHandle handle = 0;
+    };
+
+    void start(Emitter& e);
+    void play(Emitter& e);
+    Emitter* find(std::string_view entity);
+
+    SoundSystem& sounds_;
+    std::vector<Emitter> emitters_;
+    std::unordered_map<std::string, size_t> byName_;
+};
+
+}  // namespace rage

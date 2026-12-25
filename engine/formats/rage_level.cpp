@@ -1,10 +1,12 @@
 #include "engine/formats/rage_level.h"
 
+#include <array>
 #include <atomic>
 #include <cstring>
 #include <map>
 #include <mutex>
-#include <unordered_set>
+#include <tuple>
+#include <unordered_map>
 
 #include "engine/formats/bcm.h"
 #include "engine/formats/bimage.h"
@@ -12,12 +14,15 @@
 #include "engine/formats/level.h"
 #include "engine/formats/material.h"
 #include "engine/formats/page_atlas.h"
+#include "engine/render/simplify.h"
 
 namespace rage {
 namespace {
 
-constexpr size_t kPageBytes = 86016;  // one atlas page as RGBA8 with its mip levels
-constexpr size_t kMinPageBudget = 64u << 20;
+constexpr size_t kMinPageBudget = size_t(48) << 20, kMaxPageBudget = size_t(160) << 20;
+constexpr size_t kChunkTriangles = 12000;       // static geometry is merged into pieces of about this size
+constexpr size_t kRepeatedTriangles = 20000;    // objects adding more than this by being copied stay instances
+constexpr float kRepeatSlack = 1e-3f;
 constexpr float kGlowOffset = 0.25f;  // glow layers sit this far in front of their surface
 
 std::string_view text(const std::vector<uint8_t>& b) { return {reinterpret_cast<const char*>(b.data()), b.size()}; }
@@ -30,10 +35,10 @@ Vec3 vec(const float* f) { return {f[0], f[1], f[2]}; }
 
 // How a surface's material is drawn.
 struct Look {
-    enum class Kind { Hidden, Pages, Plain, ByPart, SkyBox } kind = Kind::Hidden;
-    int pageFile = -1;                // Pages
-    bool masked = false;              // Pages
+    enum class Kind { Hidden, Plain, ByPart, SkyBox } kind = Kind::Hidden;
     uint32_t material = kNone;        // Plain: index into Scene::materials
+    bool mapped = false;              // Plain: texture coordinates repeat within `mapping`
+    VirtualMapping mapping;
     uint32_t glow = kNone;            // Plain: an extra layer on top
     bool vertexColor = false;         // Plain: multiply by the model's colours
     uint32_t faces[6] = {};           // SkyBox: materials for +x -x +y -y +z -z
@@ -42,8 +47,8 @@ struct Look {
 // Builds materials and small textures on demand, by material name.
 class Materials {
 public:
-    Materials(const GameData& game, Scene& scene, PageAtlas& atlas, RageLevelReport& report)
-        : game_(game), scene_(scene), atlas_(atlas), report_(report) {
+    Materials(const GameData& game, Scene& scene, BlockFormats formats, RageLevelReport& report)
+        : game_(game), scene_(scene), formats_(formats), report_(report) {
         std::vector<uint8_t> bytes;
         std::string error;
         for (const auto& archive : game.archives())
@@ -63,15 +68,6 @@ public:
         if (fresh) it->second = make(name);
         return it->second;
     }
-
-    // The rectangles of _vmtr that props need.
-    struct Prop {
-        uint32_t material;
-        VirtualMapping mapping;
-        bool masked;
-    };
-    std::vector<Prop> props;
-    std::string propFile;
 
 private:
     uint32_t addMaterial(Material m) {
@@ -100,25 +96,24 @@ private:
             case MaterialKind::Nothing: break;
             case MaterialKind::VmtrByPart: look.kind = Look::Kind::ByPart; break;
             case MaterialKind::Unique: {
-                const int file = atlas_.addFile(game_.virtualTexturePath(decl.pageFile, ".pages"));
-                if (atlas_.levels(file)) {
-                    look.kind = Look::Kind::Pages;
-                    look.pageFile = file;
-                    look.masked = state.alphaTest;
-                    break;
-                }
+                look.kind = Look::Kind::Plain;
+                look.material = pageMaterial(decl.pageFile, true, state.alphaTest, state.alphaTest);
+                if (look.material != kNone) break;
                 ++report_.missingTextures;
                 m.baseColor = {0.35f, 0.32f, 0.28f, 1};
-                look.kind = Look::Kind::Plain;
                 look.material = addMaterial(m);
                 break;
             }
             case MaterialKind::Vmtr:
                 look.kind = Look::Kind::Plain;
-                if (state.alphaTest) m.alphaMode = AlphaMode::Mask;
-                look.material = addMaterial(m);
-                props.push_back({look.material, decl.mapping, state.alphaTest});
-                if (propFile.empty()) propFile = game_.virtualTexturePath(decl.pageFile, ".pages");
+                look.mapped = true;
+                look.mapping = decl.mapping;
+                look.material = pageMaterial(decl.pageFile, false, state.alphaTest, m.twoSided);
+                if (look.material == kNone) {
+                    ++report_.missingTextures;
+                    m.baseColor = {0.3f, 0.3f, 0.3f, 1};
+                    look.material = addMaterial(m);
+                }
                 if (decl.program("addprogram") && decl.mainImage())
                     look.glow = imageMaterial(name + " glow", *decl.mainImage(), SurfaceBlend::Add, false, m.twoSided, false);
                 break;
@@ -147,6 +142,36 @@ private:
             }
         }
         return look;
+    }
+
+    // The material for everything that shows pages of one file in the same way, or kNone without the file.
+    // Surfaces of the level (`baked`) are already lit.
+    uint32_t pageMaterial(const std::string& file, bool baked, bool masked, bool twoSided) {
+        const auto source = std::make_tuple(file, baked, masked);
+        auto known = sources_.find(source);
+        if (known == sources_.end()) {
+            PageFileSource::Options o;
+            o.masked = masked, o.doubled = baked, o.formats = formats_;
+            auto pages = std::make_shared<PageFileSource>(game_.virtualTexturePath(file, ".pages"), o);
+            uint32_t index = kNone;
+            if (pages->usable()) {
+                index = uint32_t(scene_.virtualTextures.size());
+                scene_.virtualTextures.push_back(std::move(pages));
+            }
+            known = sources_.emplace(source, index).first;
+        }
+        if (known->second == kNone) return kNone;
+        auto [it, fresh] = pageMaterials_.try_emplace(std::make_pair(known->second, twoSided));
+        if (fresh) {
+            Material m;
+            m.name = file + (masked ? " masked" : "") + (twoSided ? " two-sided" : "");
+            m.unlit = baked;
+            m.alphaMode = masked ? AlphaMode::Mask : AlphaMode::Opaque;
+            m.twoSided = twoSided;
+            m.virtualTexture = known->second;
+            it->second = addMaterial(m);
+        }
+        return it->second;
     }
 
     // An unlit material showing one image, or kNone.
@@ -201,7 +226,7 @@ private:
                     ok = from && from->size == t.mips[l].size;
                     if (ok) std::memcpy(t.data.data() + t.mips[l].offset, image.pixels(*from), from->size);
                 }
-                if (ok) return addTexture(std::move(t), wanted);
+                if (ok) return addTexture(convertTexture(std::move(t), formats_), wanted);
                 t = Texture();
             }
             if (!decodeBImage(image, *base, px)) return kNone;
@@ -230,7 +255,7 @@ private:
             }
         }
         t = makeTextureRGBA8("", w, h, std::move(px));
-        if (w % 4 == 0 && h % 4 == 0) t = compressTexture(t, alphaTest || blend != SurfaceBlend::Opaque);
+        if (w % 4 == 0 && h % 4 == 0) t = compressTexture(t, alphaTest || blend != SurfaceBlend::Opaque, formats_);
         return addTexture(std::move(t), wanted);
     }
 
@@ -242,9 +267,11 @@ private:
 
     const GameData& game_;
     Scene& scene_;
-    PageAtlas& atlas_;
+    BlockFormats formats_;
     RageLevelReport& report_;
     RenderProgSet programs_;
+    std::map<std::tuple<std::string, bool, bool>, uint32_t> sources_;     // to Scene::virtualTextures
+    std::map<std::pair<uint32_t, bool>, uint32_t> pageMaterials_;
     std::map<std::string, Look> looks_;
     std::map<std::pair<std::string, int>, uint32_t> textures_;
 };
@@ -283,37 +310,69 @@ void addNormals(ModelSurface& s) {
     }
 }
 
-// Converts models to meshes.
+// Converts models to meshes. A mesh can hold many models; there is one submesh per material.
 class MeshBuilder {
 public:
-    MeshBuilder(Scene& scene, Materials& materials, PageAtlas& atlas) : scene_(scene), materials_(materials), atlas_(atlas) {}
+    MeshBuilder(Scene& scene, Materials& materials) : scene_(scene), materials_(materials) {}
 
-    // `level` is the finest page level to use. Returns the mesh's index, or kNone if nothing is visible.
-    uint32_t add(const std::string& name, Model& model, uint32_t level) {
+    void begin(const std::string& name) {
         mesh_ = Mesh();
         mesh_.name = name;
         lists_.clear();
+    }
+
+    void add(Model& model, const Mat4* transform = nullptr) {
+        const size_t first = mesh_.vertices.size();
         for (size_t i = 0; i < model.surfaces.size(); ++i) {
             ModelSurface& s = model.surfaces[i];
-            const Look look = materials_.look(s.material);
+            const Look& look = materials_.look(s.material);
             if (look.kind == Look::Kind::Hidden) continue;
             if (look.kind == Look::Kind::SkyBox) {
                 addSkyBox(look, s);
                 continue;
             }
             addNormals(s);
-            if (look.kind == Look::Kind::Pages) {
-                addPages(s, look, level);
-            } else if (look.kind == Look::Kind::Plain) {
-                addPlain(s, look, 0, uint32_t(s.vertices.size()) - 1);
+            if (look.kind == Look::Kind::Plain) {
+                addSurface(s, look, 0, uint32_t(s.vertices.size()) - 1);
             } else {
                 for (const ModelSourceMaterial& part : model.sources) {
                     if (part.surface != i || part.firstVertex > part.lastVertex || part.lastVertex == kNone) continue;
-                    const Look partLook = materials_.look(part.material);
-                    if (partLook.kind == Look::Kind::Plain) addPlain(s, partLook, part.firstVertex, part.lastVertex);
+                    const Look& partLook = materials_.look(part.material);
+                    if (partLook.kind == Look::Kind::Plain) addSurface(s, partLook, part.firstVertex, part.lastVertex);
                 }
             }
         }
+        if (!transform) return;
+        const NormalMatrix n = normalMatrix(*transform);
+        for (size_t i = first; i < mesh_.vertices.size(); ++i) {
+            Vertex& v = mesh_.vertices[i];
+            v.position = transformPoint(*transform, v.position);
+            v.normal = normalize(n * v.normal, v.normal);
+            const Vec3 t = normalize(transformVector(*transform, {v.tangent.x, v.tangent.y, v.tangent.z}), {1, 0, 0});
+            v.tangent = {t.x, t.y, t.z, v.tangent.w};
+        }
+    }
+
+    // A mesh made elsewhere. Submesh materials count into `names`.
+    void add(const Mesh& mesh, const std::vector<std::string>& names) {
+        for (const Submesh& u : mesh.submeshes) {
+            if (u.material >= names.size() || size_t(u.firstIndex) + u.indexCount > mesh.indices.size()) continue;
+            const Look& look = materials_.look(names[u.material]);
+            if (look.kind != Look::Kind::Plain) continue;
+            for (int layer = 0; layer < (look.glow == kNone ? 1 : 2); ++layer) {
+                Emitter e(*this, look, layer, mesh.vertices.size());
+                if (mesh.skin.size() == mesh.vertices.size()) e.skin = mesh.skin.data();
+                for (uint32_t i = 0; i + 2 < u.indexCount; i += 3) {
+                    const uint32_t* v = &mesh.indices[u.firstIndex + i];
+                    if (std::max({v[0], v[1], v[2]}) >= mesh.vertices.size()) continue;
+                    e.triangle(v, {mesh.vertices[v[0]], mesh.vertices[v[1]], mesh.vertices[v[2]]});
+                }
+            }
+        }
+    }
+
+    // Returns the mesh's index, or kNone if nothing is visible.
+    uint32_t finish() {
         size_t total = 0;
         for (const auto& l : lists_) total += l.second.size();
         if (!total) return kNone;
@@ -324,66 +383,102 @@ public:
             mesh_.indices.insert(mesh_.indices.end(), l.second.begin(), l.second.end());
         }
         mesh_.vertices.shrink_to_fit();
+        mesh_.skin.shrink_to_fit();
         scene_.meshes.push_back(std::move(mesh_));
         return uint32_t(scene_.meshes.size()) - 1;
     }
 
-    Vec3 skyCenter;  // of sky boxes, which look right only from their middle
-
-    // Page materials know their texture only as a number within the atlas until the atlas is built.
-    void assignTextures(uint32_t firstAtlasTexture) {
-        for (int masked = 0; masked < 2; ++masked)
-            for (size_t i = 0; i < pageMaterials_[masked].size(); ++i)
-                scene_.materials[pageMaterials_[masked][i]].albedoTexture =
-                    firstAtlasTexture + (masked ? atlas_.textureCount(false) : 0) + uint32_t(i);
-    }
+    Vec3 skyCenter;             // of sky boxes, which look right only from their middle
+    size_t squeezed = 0;        // triangles whose texture repeats too often to be cut
 
 private:
-    void addPlain(const ModelSurface& s, const Look& look, uint32_t first, uint32_t last) {
-        std::vector<uint32_t> map(s.vertices.size(), kNone);
-        for (int layer = 0; layer < (look.glow == kNone ? 1 : 2); ++layer) {
-            std::fill(map.begin(), map.end(), kNone);
-            std::vector<uint32_t>& list = lists_[layer ? look.glow : look.material];
-            for (size_t i = 0; i + 2 < s.indices.size(); i += 3) {
-                if (s.indices[i] < first || s.indices[i] > last) continue;
-                for (int k = 0; k < 3; ++k) {
-                    const uint16_t v = s.indices[i + size_t(k)];
-                    if (map[v] == kNone) {
-                        map[v] = uint32_t(mesh_.vertices.size());
-                        mesh_.vertices.push_back(convert(s.vertices[v], look.vertexColor));
-                        Vertex& o = mesh_.vertices.back();
-                        if (layer) o.position += o.normal * kGlowOffset;
-                    }
-                    list.push_back(map[v]);
-                }
+    // Adds triangles of one surface, with texture coordinates moved to where the material's picture is.
+    struct Emitter {
+        MeshBuilder& to;
+        const Look& look;
+        const bool glow;
+        const VertexSkin* skin = nullptr;
+        std::vector<uint32_t>& list;
+        std::unordered_map<uint64_t, uint32_t> moved;  // vertex and repeat to new vertex
+        std::vector<uint32_t> known;                   // for repeat (0, 0)
+
+        Emitter(MeshBuilder& b, const Look& l, int layer, size_t vertices)
+            : to(b), look(l), glow(layer != 0), list(b.lists_[layer ? l.glow : l.material]), known(vertices, kNone) {}
+
+        void triangle(const uint32_t v[3], const std::array<Vertex, 3>& t) {
+            if (!look.mapped || glow) {
+                for (int k = 0; k < 3; ++k) list.push_back(corner(v[k], 0, 0, t[size_t(k)]));
+                return;
+            }
+            // Repeating pictures are cut where they start again.
+            int lo[2], cells = 1;
+            for (int c = 0; c < 2; ++c) {
+                float a = FLT_MAX, b = -FLT_MAX;
+                for (const Vertex& q : t) a = std::min(a, c ? q.uv.y : q.uv.x), b = std::max(b, c ? q.uv.y : q.uv.x);
+                if (!(a > -1e6f && b < 1e6f)) a = b = 0;
+                lo[c] = int(std::floor(a + kRepeatSlack));
+                cells = std::max(cells, int(std::ceil(b - kRepeatSlack)) - lo[c]);
+            }
+            const Vec2 origin{float(lo[0]), float(lo[1])};
+            if (cells > 1) {
+                std::array<Vertex, 3> grid = t;
+                for (Vertex& q : grid) q.uv = (q.uv - origin) * (1 / float(cells));
+                if (cells <= 64 && cutToPages(grid.data(), uint32_t(cells), [&](const PagePolygon& p) {
+                        uint32_t c[8];
+                        for (int k = 0; k < p.count; ++k) {
+                            const int from = p.source[k];
+                            c[k] = from >= 0 ? corner(v[from], lo[0] + int(p.x), lo[1] + int(p.y), p.corners[k])
+                                             : put(p.corners[k], skin ? &skin[v[nearest(t, p.corners[k].position)]] : nullptr);
+                        }
+                        for (int k = 2; k < p.count; ++k) list.insert(list.end(), {c[0], c[k - 1], c[k]});
+                    }, kRepeatSlack))
+                    return;
+                ++to.squeezed;
+            }
+            for (int k = 0; k < 3; ++k) {
+                Vertex q = t[size_t(k)];
+                q.uv = q.uv - origin;
+                list.push_back(corner(v[k], lo[0], lo[1], q));
             }
         }
-    }
 
-    void addPages(const ModelSurface& s, const Look& look, uint32_t level) {
-        const uint32_t levels = atlas_.levels(look.pageFile);
-        std::unordered_map<uint64_t, uint32_t> shared;  // atlas page and vertex to new vertex
-        for (size_t i = 0; i + 2 < s.indices.size(); i += 3) {
-            const uint16_t* v = &s.indices[i];
-            const Vertex tri[3] = {convert(s.vertices[v[0]], false), convert(s.vertices[v[1]], false),
-                                   convert(s.vertices[v[2]], false)};
-            for (uint32_t l = std::min(level, levels - 1); l < levels; ++l) {
-                const bool done = cutToPages(tri, 1u << (levels - 1 - l), [&](const PagePolygon& p) {
-                    const PageAtlas::Tile tile = atlas_.place(look.pageFile, l, p.x, p.y, look.masked);
-                    std::vector<uint32_t>& list = lists_[pageMaterial(tile.texture, look.masked)];
-                    const uint64_t page = (uint64_t(tile.texture) << 8 | tile.y << 4 | tile.x) << 16;
-                    uint32_t corner[8];
-                    for (int c = 0; c < p.count; ++c) {
-                        uint32_t next = uint32_t(mesh_.vertices.size());
-                        if (p.source[c] >= 0) next = shared.try_emplace(page | v[p.source[c]], next).first->second;
-                        corner[c] = next;
-                        if (next < mesh_.vertices.size()) continue;
-                        mesh_.vertices.push_back(p.corners[c]);
-                        mesh_.vertices.back().uv = PageAtlas::atlasUv(tile, p.corners[c].uv);
-                    }
-                    for (int c = 2; c < p.count; ++c) list.insert(list.end(), {corner[0], corner[c - 1], corner[c]});
-                });
-                if (done) break;
+        uint32_t corner(uint32_t v, int x, int y, const Vertex& data) {
+            if (!x && !y) {
+                if (known[v] == kNone) known[v] = put(data, skin ? &skin[v] : nullptr);
+                return known[v];
+            }
+            const uint64_t key = uint64_t(uint32_t(x) & 0xfffff) << 44 | uint64_t(uint32_t(y) & 0xfffff) << 24 | v;
+            auto [it, fresh] = moved.try_emplace(key);
+            if (fresh) it->second = put(data, skin ? &skin[v] : nullptr);
+            return it->second;
+        }
+
+        uint32_t put(Vertex v, const VertexSkin* s) {
+            if (look.mapped && !glow)
+                v.uv = {clampf(v.uv.x, 0, 1) * look.mapping.scaleS + look.mapping.biasS,
+                        clampf(v.uv.y, 0, 1) * look.mapping.scaleT + look.mapping.biasT};
+            if (glow) v.position += v.normal * kGlowOffset;
+            to.mesh_.vertices.push_back(v);
+            if (s) to.mesh_.skin.resize(to.mesh_.vertices.size() - 1), to.mesh_.skin.push_back(*s);
+            return uint32_t(to.mesh_.vertices.size()) - 1;
+        }
+
+        static size_t nearest(const std::array<Vertex, 3>& t, Vec3 p) {
+            size_t best = 0;
+            for (size_t k = 1; k < 3; ++k)
+                if (lengthSq(t[k].position - p) < lengthSq(t[best].position - p)) best = k;
+            return best;
+        }
+    };
+
+    void addSurface(const ModelSurface& s, const Look& look, uint32_t first, uint32_t last) {
+        for (int layer = 0; layer < (look.glow == kNone ? 1 : 2); ++layer) {
+            Emitter e(*this, look, layer, s.vertices.size());
+            for (size_t i = 0; i + 2 < s.indices.size(); i += 3) {
+                const uint32_t v[3] = {s.indices[i], s.indices[i + 1], s.indices[i + 2]};
+                if (v[0] < first || v[0] > last) continue;
+                e.triangle(v, {convert(s.vertices[v[0]], look.vertexColor), convert(s.vertices[v[1]], look.vertexColor),
+                               convert(s.vertices[v[2]], look.vertexColor)});
             }
         }
     }
@@ -414,88 +509,53 @@ private:
         }
     }
 
-    uint32_t pageMaterial(uint32_t texture, bool masked) {
-        std::vector<uint32_t>& known = pageMaterials_[masked];
-        while (known.size() <= texture) {
-            Material m;
-            m.name = std::string(masked ? "masked pages " : "pages ") + std::to_string(known.size());
-            m.unlit = true;
-            m.alphaMode = masked ? AlphaMode::Mask : AlphaMode::Opaque;
-            m.twoSided = masked;
-            known.push_back(uint32_t(scene_.materials.size()));
-            scene_.materials.push_back(std::move(m));
-        }
-        return known[texture];
-    }
-
     Scene& scene_;
     Materials& materials_;
-    PageAtlas& atlas_;
     Mesh mesh_;
     std::map<uint32_t, std::vector<uint32_t>> lists_;  // indices by material
-    std::vector<uint32_t> pageMaterials_[2];
 };
 
 // A model being loaded: a piece of the world or an object.
-struct Area {
+struct Piece {
+    std::string name;
     Model model;
     Aabb bounds;
-    float distance = 0;               // from the start position
-    std::vector<uint64_t> pages;      // finest level pages touched: file, masked, y, x
-    uint32_t level = 0;
+    size_t triangles = 0;
 };
 
-uint64_t coarser(uint64_t page, uint32_t level) {
-    const uint64_t x = (page & 0xffff) >> level, y = (page >> 16 & 0xffff) >> level;
-    return page >> 32 << 32 | y << 16 | x;
+void measure(Piece& p) {
+    for (const ModelSurface& s : p.model.surfaces) {
+        if (s.boundsMin[0] <= s.boundsMax[0]) p.bounds.add(vec(s.boundsMin)), p.bounds.add(vec(s.boundsMax));
+        p.triangles += s.indices.size() / 3;
+    }
 }
 
-void listPages(Area& a, Materials& materials, const PageAtlas& atlas) {
-    std::unordered_set<uint64_t> set;
-    for (const ModelSurface& s : a.model.surfaces) {
-        const Look& look = materials.look(s.material);
-        if (look.kind != Look::Kind::Pages) continue;
-        const int wide = 1 << (atlas.levels(look.pageFile) - 1);
-        for (size_t i = 0; i + 2 < s.indices.size(); i += 3) {
-            int lo[2] = {wide, wide}, hi[2] = {0, 0};
-            for (int k = 0; k < 3; ++k)
-                for (int c = 0; c < 2; ++c) {
-                    const float st = s.vertices[s.indices[i + size_t(k)]].st[c];
-                    const int p = std::min(int(clampf(std::isfinite(st) ? st : 0, 0, 1) * float(wide)), wide - 1);
-                    lo[c] = std::min(lo[c], p), hi[c] = std::max(hi[c], p);
-                }
-            if (int64_t(hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) > 4096) continue;
-            for (int y = lo[1]; y <= hi[1]; ++y)
-                for (int x = lo[0]; x <= hi[0]; ++x)
-                    set.insert(uint64_t(look.pageFile) << 33 | uint64_t(look.masked) << 32 | uint64_t(y) << 16 | uint64_t(x));
-        }
-    }
-    a.pages.assign(set.begin(), set.end());
-}
+// Something that never moves, to be merged with its neighbours.
+struct Placement {
+    size_t piece;
+    bool world;
+    Mat4 transform;
+    Vec3 center;
+    size_t triangles;
+};
 
-// Picks a page level per area so that at most `limit` pages are used: the finest that fits everywhere,
-// and one finer for as many of the nearest areas as possible.
-void chooseLevels(std::vector<Area>& areas, size_t limit) {
-    std::vector<Area*> near;
-    for (Area& a : areas) near.push_back(&a);
-    std::stable_sort(near.begin(), near.end(), [](const Area* a, const Area* b) { return a->distance < b->distance; });
-    auto count = [&](size_t fine, uint32_t level) {  // the first `fine` areas use level - 1
-        std::unordered_set<uint64_t> set;
-        for (size_t i = 0; i < near.size() && set.size() <= limit; ++i) {
-            const uint32_t l = i < fine ? level - 1 : level;
-            for (uint64_t p : near[i]->pages) set.insert(coarser(p, l) | uint64_t(l) << 60);
-        }
-        return set.size();
-    };
-    uint32_t level = 0;
-    while (level < 14 && count(0, level) > limit) ++level;
-    size_t lo = 0, hi = level ? near.size() : 0;
-    while (lo < hi) {
-        const size_t mid = (lo + hi + 1) / 2;
-        if (count(mid, level) <= limit) lo = mid;
-        else hi = mid - 1;
+// Splits the list in halves at the middle of its longer side until the parts are small enough.
+void group(Placement* first, Placement* last, const std::function<void(Placement*, Placement*)>& done) {
+    size_t triangles = 0;
+    Aabb b;
+    for (Placement* p = first; p != last; ++p) triangles += p->triangles, b.add(p->center);
+    if (triangles <= kChunkTriangles || last - first < 2) {
+        if (first != last) done(first, last);
+        return;
     }
-    for (size_t i = 0; i < near.size(); ++i) near[i]->level = i < lo ? level - 1 : level;
+    const Vec3 e = b.extent();
+    const int axis = e.x >= e.y && e.x >= e.z ? 0 : e.y >= e.z ? 1 : 2;
+    std::stable_sort(first, last, [&](const Placement& x, const Placement& y) { return x.center[axis] < y.center[axis]; });
+    size_t half = 0;
+    Placement* middle = first;
+    while (middle + 1 < last && half < triangles / 2) half += middle++->triangles;
+    group(first, middle, done);
+    group(middle, last, done);
 }
 
 bool loadModel(const GameData& game, const GameData::Hit& hit, Model& out) {
@@ -601,62 +661,64 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     }
 
     // World geometry.
-    std::vector<Area> areas(size_t(proc.numAreas));
+    std::vector<Piece> pieces(size_t(proc.numAreas));
     std::atomic<size_t> missing{0}, done{0};
-    if (!parallelFor(areas.size(), [&](size_t i, unsigned) {
-            Area& a = areas[i];
+    if (!parallelFor(pieces.size(), [&](size_t i, unsigned) {
+            Piece& a = pieces[i];
             if (!loadModel(game, game.findFile(areaModelPath(map, int(i))), a.model)) ++missing, a.model = Model();
-            for (const ModelSurface& s : a.model.surfaces)
-                if (s.boundsMin[0] <= s.boundsMax[0]) a.bounds.add(vec(s.boundsMin)), a.bounds.add(vec(s.boundsMax));
-            const Vec3 p = out.spawn.position;
-            if (a.bounds.valid()) a.distance = length(vmin(vmax(p, a.bounds.min), a.bounds.max) - p);
+            measure(a);
             const size_t n = ++done;
-            return n % 32 || step(0.05f + 0.15f * float(n) / float(areas.size()), "Geometry");
+            return n % 32 || step(0.05f + 0.35f * float(n) / float(pieces.size()), "Geometry");
         }))
         return false;
-    report.areas = areas.size();
+    report.areas = pieces.size();
     report.missingAreas = missing;
-    if (report.missingAreas == areas.size()) {
+    if (report.missingAreas == pieces.size()) {
         error = map + ": the level's geometry could not be read";
         return false;
     }
 
     // Objects. Static ones are already part of the areas.
-    struct Prop {
-        std::string name;
-        size_t piece = 0;  // index into areas, after those of the world
-        std::vector<Mat4> placed;
+    struct Placed {
+        const LevelEntity* entity;
+        size_t piece;
     };
-    std::map<const ResourceEntry*, Prop> props;
+    std::vector<Placed> placed;
+    std::map<const ResourceEntry*, size_t> props;
+    auto prop = [&](const std::string& name, size_t& piece) {
+        GameData::Hit hit = game.find("model", name);
+        if (!hit) hit = game.find("model", name + ".bmodel");
+        if (!hit) return false;
+        auto [it, fresh] = props.try_emplace(hit.entry, pieces.size());
+        if (fresh) {
+            pieces.emplace_back();
+            pieces.back().name = name;
+            if (!loadModel(game, hit, pieces.back().model)) ++report.missingModels, pieces.back().model = Model();
+            measure(pieces.back());
+        }
+        piece = it->second;
+        return true;
+    };
     for (const LevelEntity& e : entities.entities) {
         if (e.renderModel.empty() || e.className == "idStaticEntity" || e.hidden || !entities.initiallyActive(e)) continue;
-        GameData::Hit hit = game.find("model", e.renderModel);
-        if (!hit) hit = game.find("model", e.renderModel + ".bmodel");
-        if (!hit) {
+        size_t piece;
+        if (!prop(e.renderModel, piece)) {
             report.missingModels += e.renderModel != "NULL";
             continue;
         }
-        auto [it, fresh] = props.try_emplace(hit.entry);
-        if (fresh) {
-            it->second.name = e.renderModel;
-            it->second.piece = areas.size();
-            areas.emplace_back();
-            areas.back().distance = FLT_MAX;
-            if (!loadModel(game, hit, areas.back().model)) ++report.missingModels, areas.back().model = Model();
-        }
-        Area& piece = areas[it->second.piece];
-        if (piece.model.surfaces.empty()) continue;
-        it->second.placed.push_back(placement(e));
-        piece.distance = std::min(piece.distance, length(vec(e.position.data()) - out.spawn.position));
+        if (pieces[piece].model.surfaces.empty()) continue;
+        placed.push_back({&e, piece});
         ++report.entities;
     }
+    std::vector<size_t> extra(options.extraMeshes.size(), SIZE_MAX);
+    for (size_t i = 0; i < extra.size(); ++i)
+        if (options.extraMeshes[i].mesh.vertices.empty()) prop(options.extraMeshes[i].mesh.name, extra[i]);
     Model sky;
     loadModel(game, game.findFile(skyModelPath(map)), sky);
-    if (!step(0.22f, "Materials")) return false;
+    if (!step(0.42f, "Materials")) return false;
 
-    // Materials, and with them the ordinary images. This settles what is left for pages.
-    PageAtlas atlas;
-    Materials materials(game, out, atlas, report);
+    // Materials, and with them the ordinary images.
+    Materials materials(game, out, options.blockFormats, report);
     if (options.memoryBudget) materials.maxImageSize = 512;
     size_t vertices = 0, indices = 0;
     auto prepare = [&](const Model& m) {
@@ -666,90 +728,94 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
                 for (const ModelSourceMaterial& part : m.sources) materials.look(part.material);
         }
     };
-    for (const Area& a : areas) prepare(a.model);
+    for (const Piece& a : pieces) prepare(a.model);
     prepare(sky);
+    if (!step(0.7f, "Geometry")) return false;
 
-    auto expanded = [](uint32_t w, uint32_t h) { return size_t(w) * h * 16 / 3; };
-    size_t used = vertices * 5 / 4 * sizeof(Vertex) + indices * 5 / 4 * 4 + out.collision.vertices.size() * sizeof(Vec3) +
-                  out.collision.indices.size() * 4;
-    for (const Texture& t : out.textures) used += expanded(t.width, t.height);
-    const size_t budget = options.memoryBudget ? options.memoryBudget : SIZE_MAX;
-    const int propPages = materials.props.empty() ? -1 : atlas.addFile(materials.propFile);
-    const uint32_t propLevels = propPages < 0 ? 0 : atlas.levels(propPages);
-    uint32_t propSize = 1024;
-    size_t propBytes = 0;
-    for (; propLevels; propSize /= 2) {
-        propBytes = 0;
-        for (const Materials::Prop& p : materials.props) {
-            uint32_t level, w, h;
-            virtualRectSize({p.mapping.scaleS, p.mapping.scaleT}, 1u << (propLevels - 1), propSize, level, w, h);
-            propBytes += expanded(w, h);
-        }
-        if (propBytes <= (budget > used ? budget - used : 0) / 4 || propSize <= 64) break;
-    }
-    used += propBytes;
-    if (!parallelFor(areas.size(), [&](size_t i, unsigned) {
-            listPages(areas[i], materials, atlas);  // every material is known by now, so this only reads
-            return true;
-        }))
-        return false;
-    const size_t pageBudget = std::max(kMinPageBudget, budget > used ? budget - used : 0);
-    chooseLevels(areas, pageBudget / kPageBytes);
-
-    // Meshes. Models are released as they are converted.
-    MeshBuilder builder(out, materials, atlas);
+    // Meshes. What does not move is merged, so that few draw calls are needed and small parts can still be
+    // skipped. Models are released as they are converted.
+    MeshBuilder builder(out, materials);
     builder.skyCenter = out.spawn.position;
-    for (size_t i = 0; i < report.areas; ++i) {
-        const uint32_t mesh = builder.add("area " + std::to_string(i), areas[i].model, areas[i].level);
-        if (mesh != kNone) out.instances.push_back({mesh, {}});
-        areas[i].model = Model();
-        if (i % 32 == 0 && !step(0.25f + 0.15f * float(i) / float(areas.size()), "Geometry")) return false;
+    std::vector<Placement> still;
+    for (size_t i = 0; i < report.areas; ++i)
+        if (pieces[i].triangles) still.push_back({i, true, {}, pieces[i].bounds.center(), pieces[i].triangles});
+    std::vector<uint32_t> uses(pieces.size(), 0), meshes(pieces.size(), kNone);
+    for (const Placed& p : placed) ++uses[p.piece];
+    auto meshOf = [&](size_t piece) {
+        if (meshes[piece] == kNone && pieces[piece].triangles) {
+            builder.begin(pieces[piece].name);
+            builder.add(pieces[piece].model);
+            meshes[piece] = builder.finish();
+        }
+        return meshes[piece];
+    };
+    for (const Placed& p : placed) {
+        const Mat4 at = placement(*p.entity);
+        const Piece& piece = pieces[p.piece];
+        const bool movable = options.movable && options.movable(p.entity->name, p.entity->className);
+        if (!movable && (uses[p.piece] - 1) * piece.triangles <= kRepeatedTriangles && normalMatrix(at).determinant > 0) {
+            still.push_back({p.piece, false, at, transformPoint(at, piece.bounds.center()), piece.triangles});
+            continue;
+        }
+        const uint32_t mesh = meshOf(p.piece);
+        if (mesh == kNone) continue;
+        if (movable) out.objects.push_back({p.entity->name, mesh, at});
+        else out.instances.push_back({mesh, at});
     }
-    for (auto& p : props) {
-        Area& piece = areas[p.second.piece];
-        const uint32_t mesh = p.second.placed.empty() ? kNone : builder.add(p.second.name, piece.model, piece.level);
-        if (mesh != kNone)
-            for (const Mat4& m : p.second.placed) out.instances.push_back({mesh, m});
-        piece.model = Model();
-    }
-    const uint32_t skyMesh = builder.add("sky", sky, 0);
-    if (skyMesh != kNone) out.instances.push_back({skyMesh, {}});
-    sky = Model();
-
-    // Textures.
-    const size_t firstProp = out.textures.size();
-    out.textures.resize(firstProp + (propLevels ? materials.props.size() : 0));
-    std::atomic<size_t> unreadable{0};
-    if (!parallelFor(out.textures.size() - firstProp, [&](size_t i, unsigned) {
-            const Materials::Prop& p = materials.props[i];
-            const std::string& name = out.materials[p.material].name;
-            Texture t;
-            if (!readVirtualRect(materials.propFile, {p.mapping.scaleS, p.mapping.scaleT},
-                                 {p.mapping.biasS, p.mapping.biasT}, propSize, t)) {
-                ++unreadable;
-                t = makeTextureRGBA8("", 4, 4, std::vector<uint8_t>(64, 128));
-            }
-            t.name = name;
-            out.textures[firstProp + i] = compressTexture(t, p.masked);
-            return i % 8 || step(0.4f + 0.1f * float(i) / float(materials.props.size()), "Textures");
-        }))
-        return false;
-    for (size_t i = 0; i < materials.props.size(); ++i) {
-        Material& m = out.materials[materials.props[i].material];
-        if (propLevels) {
-            m.albedoTexture = uint32_t(firstProp + i);
-        } else {
-            m.baseColor = {0.3f, 0.3f, 0.3f, 1};
-            m.alphaMode = AlphaMode::Opaque;
-            ++report.missingTextures;
+    for (size_t i = 0; i < extra.size(); ++i) {
+        const LoadOptions::ExtraMesh& e = options.extraMeshes[i];
+        if (extra[i] != SIZE_MAX) {
+            meshOf(extra[i]);
+        } else if (!e.mesh.vertices.empty()) {
+            builder.begin(e.mesh.name);
+            builder.add(e.mesh, e.materials);
+            builder.finish();
         }
     }
-    const uint32_t firstAtlas = uint32_t(out.textures.size());
-    if (!atlas.build(out.textures, [&](float f) { return step(0.5f + 0.5f * f, "Textures"); })) return false;
-    builder.assignTextures(firstAtlas);
-    report.missingTextures += unreadable + atlas.failedPages();
-    report.pages = atlas.pageCount();
-    report.finestPages = atlas.pageCount(0);
+    std::fill(uses.begin(), uses.end(), 0);
+    for (const Placement& p : still) ++uses[p.piece];
+    for (size_t i = report.areas; i < pieces.size(); ++i)
+        if (!uses[i]) pieces[i].model = Model();
+    size_t finished = 0;
+    bool going = true;
+    group(still.data(), still.data() + still.size(), [&](Placement* first, Placement* last) {
+        if (!going) return;
+        builder.begin("part " + std::to_string(out.meshes.size()));
+        for (Placement* p = first; p != last; ++p, ++finished) {
+            Piece& piece = pieces[p->piece];
+            builder.add(piece.model, p->world ? nullptr : &p->transform);
+            if (!--uses[p->piece]) piece.model = Model();
+        }
+        const uint32_t mesh = builder.finish();
+        if (mesh != kNone) out.instances.push_back({mesh, {}});
+        going = step(0.7f + 0.2f * float(finished) / float(still.size()), "Geometry");
+    });
+    if (!going) return false;
+    SimplifyOptions simplify;
+    simplify.unitsPerMeter = out.unitsPerMeter;
+    finalize(out);
+    std::vector<bool> placedMesh(out.meshes.size());
+    for (const Instance& i : out.instances) placedMesh[i.mesh] = true;
+    done = 0;
+    if (!parallelFor(out.meshes.size(), [&](size_t i, unsigned) {
+            if (placedMesh[i]) addDistantLevels(out.meshes[i], out.materials, simplify);
+            const size_t n = ++done;
+            return n % 16 || step(0.9f + 0.1f * float(n) / float(out.meshes.size()), "Geometry");
+        }))
+        return false;
+    builder.begin("sky");
+    builder.add(sky);
+    const uint32_t skyMesh = builder.finish();
+    if (skyMesh != kNone) out.instances.push_back({skyMesh, {}});
+
+    // What is left of the budget goes to the pages near the player.
+    size_t used = out.collision.vertices.size() * sizeof(Vec3) + out.collision.indices.size() * 4;
+    for (const Mesh& m : out.meshes) used += m.vertices.size() * sizeof(Vertex) + m.indices.size() * 4;
+    for (const Texture& t : out.textures) used += t.data.size();
+    const size_t budget = options.memoryBudget ? options.memoryBudget : SIZE_MAX;
+    out.virtualPoolBytes = std::clamp(budget > used ? budget - used : 0, kMinPageBudget, kMaxPageBudget);
+    report.virtualTextures = out.virtualTextures.size();
+    report.squeezed = builder.squeezed;
     return true;
 }
 

@@ -1,9 +1,11 @@
 // CPU renderer for checking scenes without a GPU. Follows the same shading rules as the app:
 // linear-light, reversed depth, back-face culling, trilinear repeat sampling, sRGB output.
 #pragma once
+#include <memory>
 #include <vector>
 
 #include "engine/render/draw_list.h"
+#include "engine/render/page_streamer.h"
 
 namespace rage {
 
@@ -25,14 +27,38 @@ struct RenderParams {
     ViewMode mode = ViewMode::Shaded;
     bool cullBackFaces = true;
     unsigned threads = 0;  // 0: one per core
+    const DynamicFrame* dynamic = nullptr;
+    float minSize = kMinDrawSize;
 };
+
+// The scene's virtual textures as a renderer has them: only as many pages as the pool holds.
+class SoftwarePages {
+public:
+    explicit SoftwarePages(const Scene& scene, unsigned threads = 3);
+    ~SoftwarePages();
+    // Moves to a view and copies pages in: at most `most`, or everything that the view asks for.
+    void update(const PageStreamer::View& view, const std::vector<PagePlan::Dynamic>& dynamic = {}, size_t most = SIZE_MAX);
+    void addFeedback();  // reports the pages that sample() wanted since the last call
+    Vec4 sample(const Material& m, Vec2 uv, Vec2 dx, Vec2 dy) const;  // derivatives per pixel
+    PageStreamer& streamer() { return streamer_; }
+
+private:
+    struct Tile;
+    struct Wishes;
+    PageStreamer streamer_;
+    std::vector<std::vector<std::unique_ptr<Tile>>> tiles_;  // by pool and slot
+    std::unique_ptr<Wishes> wishes_;
+};
+PageStreamer::View streamingView(const RenderParams& params);
 
 struct RenderStats {
     size_t drawsVisible = 0, drawsTotal = 0, trianglesDrawn = 0;
+    size_t drawCalls = 0, trianglesSubmitted = 0;  // as the app counts them, with instancing
 };
 
-// The scene must validate().
-Image renderSoftware(const Scene& scene, const RenderParams& params, RenderStats* stats = nullptr);
+// The scene must validate(). Without `pages` the virtual textures are read for this picture alone.
+Image renderSoftware(const Scene& scene, const RenderParams& params, RenderStats* stats = nullptr,
+                     const SoftwarePages* pages = nullptr);
 bool writePng(const std::string& path, const Image& image);
 
 }  // namespace rage

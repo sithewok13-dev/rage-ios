@@ -24,13 +24,14 @@ constexpr uint32_t kPlayerContents = 0x109;
 struct RageLevelReport {
     size_t areas = 0, missingAreas = 0;       // area models
     size_t entities = 0, missingModels = 0;   // placed; without a readable static model
-    size_t missingTextures = 0;               // materials shown in a flat colour, and unreadable pages
-    size_t pages = 0, finestPages = 0;        // virtual texture pages used, and those at full detail
+    size_t missingTextures = 0;               // materials shown in a flat colour
+    size_t virtualTextures = 0;               // page files in use; masked surfaces count separately
+    size_t squeezed = 0;                      // triangles whose texture repeats too often to be shown right
 };
 
-// `map` is for example "game/wasteland1/wellspring". With options.memoryBudget set, texture detail is
-// reduced to fit, first far from the start position. The budget counts textures at the size they have when
-// expanded to RGBA8, since GPUs without BC formats need that.
+// `map` is for example "game/wasteland1/wellspring". Everything that never moves is merged into pieces of
+// neighbouring geometry with one submesh per material. The textures of the level and of props are virtual:
+// no page is read here, and options.memoryBudget decides the size of the pool for them.
 bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptions& options, Scene& out,
                    std::string& error, RageLevelReport* report = nullptr);
 

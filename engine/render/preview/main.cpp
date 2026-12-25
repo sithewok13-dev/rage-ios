@@ -27,6 +27,10 @@ static const char* kHelp = R"(rage_preview - render a level to PNG without a GPU
   --collision         draw the collision mesh instead of the visible one
   --no-cull           draw back faces too (finds wrong winding)
   --stats             print scene statistics
+  --budget MB         memory budget for the level, as the app passes it (default: none)
+  --pool MB           memory for pages of virtual textures (default: what the level asks for)
+  --feedback          let the picture decide which of those pages matter most, as the app does
+  --formats F         bc | etc2 | none: compressed textures to assume the GPU can use (default bc)
 )";
 
 static int fail(const std::string& m) {
@@ -64,6 +68,9 @@ int main(int argc, char** argv) {
     rp.supersample = 2;
     bool list = false, stats = false, overview = false, collision = false, havePos = false;
     float yaw = NAN, pitch = NAN;
+    LoadOptions options;
+    double pool = 0;
+    bool feedback = false;
     Vec3 pos;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -73,6 +80,7 @@ int main(int argc, char** argv) {
         if (flag("--stats")) { stats = true; continue; }
         if (flag("--overview")) { overview = true; continue; }
         if (flag("--collision")) { collision = true; continue; }
+        if (flag("--feedback")) { feedback = true; continue; }
         if (flag("--no-cull")) { rp.cullBackFaces = false; continue; }
         if (i + 1 >= argc) return fail("unknown option or missing value: " + a + " (try --help)");
         const char* v = argv[++i];
@@ -84,6 +92,13 @@ int main(int argc, char** argv) {
         else if (flag("--pitch")) pitch = radians(float(std::atof(v)));
         else if (flag("--fov")) rp.fovY = radians(clampf(float(std::atof(v)), 5, 170));
         else if (flag("--supersample")) rp.supersample = uint32_t(clampf(float(std::atof(v)), 1, 8));
+        else if (flag("--budget")) options.memoryBudget = size_t(std::max(0.0, std::atof(v)) * 1e6);
+        else if (flag("--pool")) pool = std::max(0.0, std::atof(v));
+        else if (flag("--formats")) {
+            const std::string f = v;
+            if (f != "bc" && f != "etc2" && f != "none") return fail("--formats wants bc, etc2 or none");
+            options.blockFormats = f == "bc" ? BlockFormats::BC : f == "etc2" ? BlockFormats::ETC2 : BlockFormats::None;
+        }
         else if (flag("--size")) {
             if (std::sscanf(v, "%ux%u", &rp.width, &rp.height) != 2 || !rp.width || !rp.height ||
                 rp.width > 8192 || rp.height > 8192)
@@ -123,9 +138,10 @@ int main(int argc, char** argv) {
         for (auto& e : levels)
             if (e.info.id == level) pick = &e;
         if (!pick) return fail("no level called " + level + " (see --list)");
-        if (!LevelRegistry::load(*pick, data, {}, scene, error)) return fail(error);
+        if (!LevelRegistry::load(*pick, data, options, scene, error)) return fail(error);
     }
     double loadMs = ms(t0);
+    if (pool > 0) scene.virtualPoolBytes = size_t(pool * 1e6);
     if (stats) {
         SceneStats st = sceneStats(scene);
         Aabb b = worldBounds(scene);
@@ -161,8 +177,29 @@ int main(int argc, char** argv) {
     rp.view = viewFromAngles(pos, yaw, pitch);
     t0 = now();
     RenderStats rs;
-    Image img = renderSoftware(scene, rp, &rs);
-    if (stats) std::printf("rendered %zu of %zu draws, %zu triangles in %.0f ms\n", rs.drawsVisible, rs.drawsTotal, rs.trianglesDrawn, ms(t0));
+    std::unique_ptr<SoftwarePages> pages;
+    if (!scene.virtualTextures.empty()) {
+        pages = std::make_unique<SoftwarePages>(scene);
+        const double listed = ms(t0);
+        pages->update(streamingView(rp));
+        if (feedback) {  // draw once to find out what is really seen
+            renderSoftware(scene, rp, nullptr, pages.get());
+            pages->addFeedback();
+            pages->update(streamingView(rp));
+        }
+        const PageStreamer::Stats st = pages->streamer().stats();
+        size_t bytes = 0;
+        for (const PagePool& p : pages->streamer().pools()) bytes += p.bytes();
+        if (stats)
+            std::printf("%zu virtual textures, %zu pages in use, %zu wanted from here, %zu loaded into a pool of %zu (%.1f MB), "
+                        "%zu failed, %.2f screen pixels per texel, %.1f MB of tables, listed in %.0f ms, read in %.0f ms\n",
+                        scene.virtualTextures.size(), st.pagesInUse, st.wanted, st.loaded, st.capacity, double(bytes) / 1e6,
+                        st.failed, double(st.sharpness), double(st.bookkeepingBytes) / 1e6, listed, ms(t0) - listed);
+    }
+    t0 = now();
+    Image img = renderSoftware(scene, rp, &rs, pages.get());
+    if (stats) std::printf("rendered %zu of %zu draws in %zu calls with %zu triangles, in %.0f ms\n", rs.drawsVisible,
+                           rs.drawsTotal, rs.drawCalls, rs.trianglesSubmitted, ms(t0));
     if (!writePng(out, img)) return fail("cannot write " + out);
     return 0;
 }

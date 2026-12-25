@@ -6,6 +6,7 @@
 #include "engine/formats/bcm.h"
 #include "engine/formats/bmodel.h"
 #include "engine/formats/rage_level.h"
+#include "engine/render/preview/software_renderer.h"
 #include "tests/check.h"
 #include "tests/formats_data.h"
 
@@ -61,7 +62,7 @@ bool load(const Folder& f, const LoadOptions& options, Scene& scene, std::string
 }
 
 // Colour of the level's floor at a point, through the mesh and its texture.
-int floorBrightness(const Scene& s, float x, float y) {
+int floorBrightness(const Scene& s, const SoftwarePages& pages, float x, float y) {
     for (const Submesh& u : s.meshes[0].submeshes)
         for (uint32_t i = 0; i < u.indexCount; i += 3) {
             const Vertex* v[3];
@@ -72,9 +73,10 @@ int floorBrightness(const Scene& s, float x, float y) {
             const float w0 = edge(v[1], v[2]), w1 = edge(v[2], v[0]), w2 = edge(v[0], v[1]), sum = w0 + w1 + w2;
             if (w0 < 0 || w1 < 0 || w2 < 0 || sum <= 0) continue;
             const Vec2 uv = (v[0]->uv * w0 + v[1]->uv * w1 + v[2]->uv * w2) * (1 / sum);
-            const Texture& t = s.textures.at(s.materials[u.material].albedoTexture);
-            const std::vector<uint8_t> px = decodeMip(t, 0);
-            return px[(size_t(uv.y * float(t.height)) * t.width + size_t(uv.x * float(t.width))) * 4 + 1];
+            const Material& mat = s.materials[u.material];
+            if (mat.virtualTexture == kNone) return -1;
+            const float texel = 1.0f / 512;  // sharp enough for the finest level
+            return int(std::lround(linearToSrgb(pages.sample(mat, uv, {texel, 0}, {0, texel}).y) * 255));
         }
     return -1;
 }
@@ -90,7 +92,6 @@ TEST(level_loads_from_archive) {
     CHECK(s.name == "Toy");
     CHECK(s.meshes.size() == 1 && s.instances.size() == 1);
     if (s.meshes.empty()) return;
-    // The square covers four pages, so it is cut in quarters. Its total area must not change.
     double area = 0;
     const Mesh& m = s.meshes[0];
     for (size_t i = 0; i < m.indices.size(); i += 3) {
@@ -100,11 +101,16 @@ TEST(level_loads_from_archive) {
         area += n.z / 2;
     }
     CHECK_NEAR(area, 10000, 0.5);
+    SoftwarePages pages(s, 1);
+    PageStreamer::View view;
+    view.eye = {50, 50, 20};
+    view.viewProjection = perspectiveReversedInfinite(1, 1, 1) * viewFromAngles(view.eye, 0, radians(-89));
+    pages.update(view);
     // Stored 32 and 64 are shown doubled. The missing page falls back to the coarser level.
-    CHECK_NEAR(floorBrightness(s, 20, 80), 64, 6);
-    CHECK_NEAR(floorBrightness(s, 80, 80), 128, 6);
-    CHECK_NEAR(floorBrightness(s, 20, 20), 128, 6);
-    CHECK_NEAR(floorBrightness(s, 80, 20), 128, 6);
+    CHECK_NEAR(floorBrightness(s, pages, 20, 80), 64, 6);
+    CHECK_NEAR(floorBrightness(s, pages, 80, 80), 128, 6);
+    CHECK_NEAR(floorBrightness(s, pages, 20, 20), 128, 6);
+    CHECK_NEAR(floorBrightness(s, pages, 80, 20), 128, 6);
     CHECK(s.collision.indices.size() == 6);
 }
 
@@ -127,7 +133,60 @@ TEST(level_without_page_files) {
     std::string error;
     CHECK(load(f, {}, s, error));
     CHECK(s.meshes.size() == 1);
-    if (!s.materials.empty()) CHECK(s.materials[0].albedoTexture == kNone);
+    if (!s.materials.empty()) CHECK(s.materials[0].albedoTexture == kNone && s.materials[0].virtualTexture == kNone);
+}
+
+TEST(level_gives_the_gpu_what_it_can_sample) {
+    Folder f("formats");
+    for (BlockFormats formats : {BlockFormats::None, BlockFormats::BC, BlockFormats::ETC2}) {
+        Scene s;
+        std::string error;
+        LoadOptions o;
+        o.blockFormats = formats;
+        CHECK(load(f, o, s, error));
+        CHECK(!s.virtualTextures.empty());
+        for (const auto& v : s.virtualTextures) CHECK(isSupported(v->info().format, formats));
+        for (const Texture& t : s.textures) CHECK(isSupported(t.format, formats));
+    }
+}
+
+TEST(level_adds_extra_meshes) {
+    Folder f("extra");
+    LoadOptions o;
+    LoadOptions::ExtraMesh made, model, absent;
+    made.mesh.name = "made";
+    for (int i = 0; i < 3; ++i) {
+        Vertex v;
+        v.position = {float(i == 1), float(i == 2), 0}, v.normal = {0, 0, 1}, v.tangent = {1, 0, 0, 1};
+        v.uv = {float(i == 1) * 3, float(i == 2)};  // repeats
+        made.mesh.vertices.push_back(v);
+        made.mesh.skin.push_back({});
+    }
+    made.mesh.indices = {0, 1, 2};
+    Submesh u;
+    u.indexCount = 3;
+    made.mesh.submeshes.push_back(u);
+    made.materials = {"crate"};
+    model.mesh.name = "crate.bmodel", absent.mesh.name = "no such model";
+    o.extraMeshes = {made, model, absent};
+    Scene s;
+    std::string error;
+    CHECK(load(f, o, s, error));
+    if (!error.empty()) std::printf("%s\n", error.c_str());
+    const uint32_t a = findMesh(s, "made"), b = findMesh(s, "crate.bmodel");
+    CHECK(a != kNone && b != kNone && findMesh(s, "no such model") == kNone);
+    if (a == kNone || b == kNone) return;
+    CHECK(s.meshes[a].skin.size() == s.meshes[a].vertices.size() && !s.meshes[a].vertices.empty());
+    CHECK(s.instances.size() == 1);  // the level only
+    Material m = s.materials[s.meshes[a].submeshes.at(0).material];
+    CHECK(m.virtualTexture != kNone);
+    // Broken ones are refused, not read out of bounds.
+    o.extraMeshes = {made};
+    o.extraMeshes[0].mesh.indices[1] = 1000;
+    CHECK(!load(f, o, s, error) || findMesh(s, "made") == kNone);
+    o.extraMeshes = {made};
+    o.extraMeshes[0].materials.clear();
+    (void)load(f, o, s, error);
 }
 
 TEST(level_survives_damage) {
@@ -148,7 +207,10 @@ TEST(level_survives_damage) {
         write(f.path / "virtualtextures/toy.pages", p);
         Scene s;
         std::string error;
-        for (auto& l : registry.list(f.path.string())) (void)LevelRegistry::load(l, f.path.string(), {}, s, error);
+        for (auto& l : registry.list(f.path.string())) {
+            if (!LevelRegistry::load(l, f.path.string(), {}, s, error)) continue;
+            SoftwarePages(s, 2).update({});  // reads the damaged pages
+        }
     }
 }
 

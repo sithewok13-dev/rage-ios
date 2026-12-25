@@ -10,6 +10,7 @@
 
 #include "ShaderTypes.h"
 #include "engine/render/draw_list.h"
+#include "engine/render/page_streamer.h"
 
 struct FrameCamera {
     rage::Mat4 view;
@@ -18,11 +19,20 @@ struct FrameCamera {
     float nearPlane = 0.05f;
 };
 
+// The small picture that tells which pages of the virtual textures are in view.
+struct PageFeedback {
+    id<MTLTexture> pages, depth;
+    id<MTLBuffer> result;
+    NSUInteger width = 0, height = 0;
+    std::atomic<int> state{0};  // 0 idle, 1 being drawn, 2 ready to read
+};
+
 // A scene living on the GPU. Independent of the rage::Scene it was made from.
 struct GpuScene {
     struct Range {
         uint32_t buffer = 0;
-        NSUInteger vertexOffset = 0, indexOffset = 0;
+        NSUInteger vertexOffset = 0, indexOffset = 0, skinOffset = 0;
+        MTLIndexType indexType = MTLIndexTypeUInt32;
     };
     rage::DrawList draws;
     std::vector<InstanceUniforms> instances;  // one per draw item
@@ -31,11 +41,21 @@ struct GpuScene {
     std::vector<id<MTLBuffer>> buffers;
     std::vector<id<MTLTexture>> textures;
     rage::Environment environment;
+    rage::DynamicDraws dynamic;
+
+    // Virtual textures. Null without any. Used on the main thread once upload() is done.
+    std::unique_ptr<rage::PageStreamer> streamer;
+    std::vector<id<MTLTexture>> pagePools, pageTables;  // by pool; by virtual texture
+    std::shared_ptr<PageFeedback> feedback;
+    uint32_t frame = 0;
+    size_t bytes = 0;  // of graphics memory
 };
 
 struct FrameStats {
     size_t drawsVisible = 0, drawsTotal = 0, drawCalls = 0, triangles = 0;
     double gpuMs = 0;  // of a recent frame
+    size_t pagesLoaded = 0, pagesWaiting = 0;  // of virtual textures
+    size_t sceneBytes = 0;                     // graphics memory of the scene
 };
 
 class MetalRenderer {
@@ -49,42 +69,73 @@ public:
 
     // Safe to call on a background thread while frames are being drawn. The scene must validate().
     std::shared_ptr<GpuScene> upload(const rage::Scene& scene, std::string& error);
+    // The same, but frees vertices, indices and texture data piece by piece as they are copied, so that
+    // a level is never in memory twice. All else in the scene stays, including names and submeshes.
+    std::shared_ptr<GpuScene> uploadAndRelease(rage::Scene& scene, std::string& error);
 
-    // Main thread. `scene` may be null, which just clears the view.
-    void draw(MTKView* view, const std::shared_ptr<GpuScene>& scene, const FrameCamera& camera);
+    // Main thread. `scene` may be null, which just clears the view. `dynamic` is what moves; it is only read
+    // during the call. Pages of virtual textures are loaded in the background as the camera moves.
+    void draw(MTKView* view, const std::shared_ptr<GpuScene>& scene, const FrameCamera& camera,
+              const rage::DynamicFrame* dynamic = nullptr);
     // Renders off screen and waits; returns top-to-bottom BGRA rows (sRGB). Empty on failure.
     std::vector<uint8_t> capture(const std::shared_ptr<GpuScene>& scene, const FrameCamera& camera,
-                                 NSUInteger width, NSUInteger height);
+                                 NSUInteger width, NSUInteger height, const rage::DynamicFrame* dynamic = nullptr);
 
     const FrameStats& stats() const { return stats_; }
     std::string lastGpuError();
     bool nativeBC() const { return nativeBC_; }
+    // For LoadOptions::blockFormats. Other formats still work: they are expanded to RGBA8.
+    rage::BlockFormats blockFormats() const {
+        return nativeBC_ ? rage::BlockFormats::BC : nativeETC_ ? rage::BlockFormats::ETC2 : rage::BlockFormats::None;
+    }
 
 private:
     static constexpr int kFramesInFlight = 3;
     struct FrameSlot {
-        id<MTLBuffer> uniforms, instances;
+        id<MTLBuffer> uniforms, instances, joints, pages;
     };
+    struct Pass;  // state of the render encoder
 
-    void encodeScene(id<MTLRenderCommandEncoder> enc, const GpuScene& scene, const FrameCamera& camera,
-                     float aspect, FrameSlot& slot);
+    std::shared_ptr<GpuScene> upload(const rage::Scene& scene, rage::Scene* release, std::string& error);
+    bool createPages(const rage::Scene& scene, GpuScene& g, std::string& error);
+    // Call in this order, all with the same slot.
+    void prepare(GpuScene& scene, const FrameCamera& camera, const rage::DynamicFrame* dynamic, NSUInteger width,
+                 NSUInteger height, FrameSlot& slot);
+    void streamPages(id<MTLCommandBuffer> cmd, GpuScene& scene, const rage::DynamicFrame* dynamic, NSUInteger height,
+                     float fovY, FrameSlot& slot);
+    void encodeFeedback(id<MTLCommandBuffer> cmd, GpuScene& scene, NSUInteger width, NSUInteger height, FrameSlot& slot);
+    void encodeScene(id<MTLRenderCommandEncoder> enc, const GpuScene& scene, const rage::DynamicFrame* dynamic,
+                     NSUInteger width, NSUInteger height, FrameSlot& slot);
+    void copyPages(id<MTLBlitCommandEncoder> blit, GpuScene& scene, const std::vector<rage::PageStreamer::Upload>& uploads,
+                   id<MTLBuffer> staging);
+    void copyTables(id<MTLBlitCommandEncoder> blit, GpuScene& scene,
+                    const std::vector<rage::PageStreamer::TableChange>& changes);
     void finish(id<MTLCommandBuffer> cmd, const std::shared_ptr<GpuScene>& scene);
     id<MTLTexture> uploadTexture(const rage::Texture& t, id<MTLBlitCommandEncoder> blit, id<MTLBuffer> staging,
                                  NSUInteger& offset);
     NSUInteger stagingSize(const rage::Texture& t) const;
-    bool uploadsNatively(rage::TextureFormat f) const { return f == rage::TextureFormat::RGBA8 || nativeBC_; }
+    bool uploadsNatively(rage::TextureFormat f) const {
+        return rage::isSupported(f, rage::BlockFormats::BC) ? f == rage::TextureFormat::RGBA8 || nativeBC_ : nativeETC_;
+    }
 
     id<MTLDevice> device_;
     id<MTLCommandQueue> queue_, uploadQueue_;
-    id<MTLRenderPipelineState> opaque_, mask_, blend_;
+    id<MTLRenderPipelineState> pipelines_[3][2][2];  // by AlphaMode, virtual texture, skin
+    id<MTLRenderPipelineState> feedbackPipeline_;
     id<MTLDepthStencilState> depthWrite_, depthTest_;
-    id<MTLSamplerState> sampler_;
+    id<MTLSamplerState> sampler_, pageSampler_;
     id<MTLTexture> white_;
     dispatch_semaphore_t inFlight_;
     FrameSlot slots_[kFramesInFlight];
     int slot_ = 0;
-    bool nativeBC_ = false;
+    bool nativeBC_ = false, nativeETC_ = false;
+    // Filled by prepare().
     rage::VisibleSet visible_;
+    std::vector<rage::BlendedDraw> blended_;
+    rage::Mat4 viewProjection_;
+    rage::Vec3 eye_;
+    std::vector<rage::PageStreamer::Upload> uploads_;
+    std::vector<rage::PageStreamer::TableChange> tableChanges_;
     FrameStats stats_;
     // Completion handlers may outlive the renderer, so what they touch is shared.
     struct Shared {

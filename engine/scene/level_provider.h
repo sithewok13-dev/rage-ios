@@ -18,7 +18,21 @@ struct LevelInfo {
 };
 
 struct LoadOptions {
-    size_t memoryBudget = 0;  // rough limit in bytes for the filled Scene; 0 = no limit
+    // Rough limit in bytes for the filled Scene, pages of virtual textures included; 0 = no limit.
+    size_t memoryBudget = 0;
+    // What the GPU can sample. Loaders give compressed textures in this form; ask the renderer.
+    BlockFormats blockFormats = BlockFormats::BC;
+    // Meshes to add besides what the level places, for DynamicInstance: characters, weapons, effects. They
+    // keep their name in Scene::meshes; see findMesh(). The loader makes the materials.
+    struct ExtraMesh {
+        Mesh mesh;  // submesh materials are indices into `materials`. Without vertices: a static model of
+                    // the game with the mesh's name is loaded (and left out if there is none)
+        std::vector<std::string> materials;  // the game's names; uv are those of the material itself
+    };
+    std::vector<ExtraMesh> extraMeshes;
+    // Says which placed entities the game may move or remove. Those become Scene::objects, the others are
+    // merged into the level. Empty: nothing moves.
+    std::function<bool(const std::string& entity, const std::string& className)> movable;
     // Fraction done and a short description. Return false to cancel. May be empty.
     std::function<bool(float, const char*)> progress;
 };

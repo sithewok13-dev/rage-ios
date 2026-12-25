@@ -1,0 +1,605 @@
+#include "engine/game/world/entities.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace rage::game {
+namespace {
+
+using Type = Event::Type;
+
+// Activates the targets and calls the script function, as triggers and relays do.
+void fire(World& world, const Entity& self, EntityId activator) {
+    world.activateTargets(self, activator);
+    if (const std::string call = self.fields.text("call"); !call.empty()) world.emit(Type::ScriptCall, self.id, activator, call);
+}
+
+// ---- Triggers.
+
+// idTrigger. Fires when an actor touches it or when it is activated.
+class TriggerLogic : public EntityLogic {
+public:
+    void spawn(World& world, Entity& self) override {
+        const Field& f = self.fields;
+        armed_ = !f.boolean("triggerFirst");
+        once_ = f.boolean("triggerOnce", true);
+        wait_ = f.number("wait", 0.5);  // guess, but not 0: some triggers ask for that
+        delay_ = f.number("delay");
+        byPlayer_ = f.boolean("playerCanActivate", true);
+        byAi_ = f.boolean("aiCanActivate");
+        byAnyVehicle_ = f.boolean("anyVehicleCanActivate");
+        byPlayerVehicle_ = byAnyVehicle_ || f.boolean("playerVehicleCanActivate");
+        byName_ = f.text("entityCanActivate");
+        world.useClip(self);
+    }
+
+    // The first activation of a triggerFirst trigger only makes it respond to touch.
+    void activate(World& world, Entity& self, EntityId activator) override {
+        if (!armed_)
+            armed_ = true;
+        else
+            tryFire(world, self, activator);
+    }
+
+    void touch(World& world, Entity& self, EntityId actor) override {
+        const Entity& who = *world.get(actor);
+        if (armed_ && !spent_ && accepts(who)) tryFire(world, self, actor);
+    }
+
+    void timer(World& world, Entity& self, int, EntityId activator) override { go(world, self, activator); }
+
+protected:
+    virtual void go(World& world, Entity& self, EntityId activator) { fire(world, self, activator); }
+
+private:
+    bool accepts(const Entity& who) const {
+        if (!byName_.empty() && sameName(who.name, byName_)) return true;
+        switch (who.actor->kind) {
+            case ActorKind::Player: return byPlayer_;
+            case ActorKind::Ai: return byAi_;
+            case ActorKind::PlayerVehicle: return byPlayerVehicle_;
+            case ActorKind::OtherVehicle: return byAnyVehicle_;
+        }
+        return false;
+    }
+
+    void tryFire(World& world, Entity& self, EntityId activator) {
+        if (spent_ || world.tick() < next_) return;
+        spent_ = once_;
+        next_ = world.tick() + (wait_ > 0 ? ticksFor(wait_) : 1);
+        if (delay_ > 0)
+            world.after(self, delay_, 0, activator);
+        else
+            go(world, self, activator);
+    }
+
+    bool armed_ = true, once_ = true, spent_ = false;
+    bool byPlayer_ = true, byAi_ = false, byAnyVehicle_ = false, byPlayerVehicle_ = false;
+    std::string byName_;
+    double wait_ = 0, delay_ = 0;
+    uint64_t next_ = 0;
+};
+
+// idTrigger_Hurt. The damage decl's playerDamageScale applies to the player.
+class HurtTriggerLogic : public TriggerLogic {
+    void go(World& world, Entity& self, EntityId activator) override {
+        const Field* decl = world.decls().find("damage", self.fields.text("damageDecl"));
+        if (decl) {
+            const float lo = float(decl->number("edit.minDamage")), hi = float(decl->number("edit.maxDamage", lo));
+            const float scale = activator == world.player() ? float(decl->number("edit.playerDamageScale", 1)) : 1;
+            world.damage(activator, world.random(lo, std::max(lo, hi)) * scale, self.id);
+        }
+        fire(world, self, activator);
+    }
+};
+
+// ---- Targets.
+
+// idTarget_Count, better known as a relay: every `count` activations it fires, once or, with `repeat`,
+// again and again.
+class CountLogic : public EntityLogic {
+    void spawn(World&, Entity& self) override {
+        const Field& f = self.fields;
+        count_ = int(clampf(float(f.number("count", 1)), 1, 1e6f));
+        repeat_ = f.boolean("repeat");
+        delay_ = f.number("delay");
+        interval_ = f.number("waitInterval");
+    }
+    void activate(World& world, Entity& self, EntityId activator) override {
+        if (done_ || world.tick() < next_ || ++seen_ < count_) return;
+        seen_ = 0;
+        done_ = !repeat_;
+        if (interval_ > 0) next_ = world.tick() + ticksFor(interval_);  // guess: ignored until then
+        if (delay_ > 0)
+            world.after(self, delay_, 0, activator);
+        else
+            fire(world, self, activator);
+    }
+    void timer(World& world, Entity& self, int, EntityId activator) override { fire(world, self, activator); }
+
+    int count_ = 1, seen_ = 0;
+    bool repeat_ = false, done_ = false;
+    double delay_ = 0, interval_ = 0;
+    uint64_t next_ = 0;
+};
+
+// idTarget_Show, idTarget_Hide. Works once unless `reuseable`.
+class ShowHideLogic : public EntityLogic {
+public:
+    explicit ShowHideLogic(bool hide) : hide_(hide) {}
+
+private:
+    void activate(World& world, Entity& self, EntityId) override {
+        if (used_) return;
+        used_ = !self.fields.boolean("reuseable");
+        for (const std::string& t : self.targets)
+            if (const Entity* e = world.find(t)) world.setHidden(e->id, hide_);
+    }
+    bool hide_, used_ = false;
+};
+
+class RemoveLogic : public EntityLogic {
+    void activate(World& world, Entity& self, EntityId) override {
+        for (const std::string& t : self.targets)
+            if (const Entity* e = world.find(t)) world.remove(e->id);
+    }
+};
+
+class JobLogic : public EntityLogic {
+    void activate(World& world, Entity& self, EntityId) override {
+        static const std::pair<const char*, JobState> actions[] = {
+            {"TARGETJOB_ACCEPTED", JobState::Accepted},
+            {"TARGETJOB_READYTOTURNIN", JobState::ReadyToTurnIn},
+            {"TARGETJOB_COMPLETED", JobState::Completed},
+            {"TARGETJOB_FAILED", JobState::Failed}};
+        const std::string action = self.fields.text("action", "TARGETJOB_COMPLETED");
+        for (const auto& [name, state] : actions)
+            if (action == name) world.applyJob(self.fields.text("jobDecl"), state);
+    }
+};
+
+class GiveNoteLogic : public EntityLogic {
+    void activate(World& world, Entity& self, EntityId) override {
+        const std::string note = lowerName(self.fields.text("jobNote"));
+        std::string old;
+        if (!world.jobs().giveNote(note, &old)) return;
+        if (!old.empty()) world.emit(Type::NoteRemoved, self.id, kNoEntity, old);
+        world.emit(Type::NoteGiven, self.id, kNoEntity, note);
+    }
+};
+
+// idTarget_Teleport moves its targets, or whoever set it off, to itself.
+class TeleportLogic : public EntityLogic {
+    void activate(World& world, Entity& self, EntityId activator) override {
+        std::vector<EntityId> who;
+        if (self.fields.boolean("targetActivator")) who.push_back(activator);
+        for (const std::string& t : self.targets)
+            if (const Entity* e = world.find(t)) who.push_back(e->id);
+        for (EntityId id : who) {
+            const Entity* e = world.get(id);
+            if (!e || !e->active) continue;
+            world.setTransform(id, self.origin, self.axis);
+            world.emit(Type::Teleported, id, self.id);
+        }
+    }
+};
+
+class LevelTransitionLogic : public EntityLogic {
+    void activate(World& world, Entity& self, EntityId activator) override {
+        world.emit(Type::LevelTransition, self.id, activator, self.fields.text("mapName"), self.fields.text("spawnSpot"));
+    }
+};
+
+class LayerChangeLogic : public EntityLogic {
+    void activate(World& world, Entity& self, EntityId) override {
+        std::vector<std::string> off, on;
+        for (const Field* c : self.fields.list("layerChanges"))
+            (c->text("action") == "TARGETLAYERCHANGE_DEACTIVATE" ? off : on).push_back(c->text("layerDecl"));
+        world.changeLayers(off, on);
+    }
+};
+
+class LockDoorLogic : public EntityLogic {
+public:
+    explicit LockDoorLogic(bool lock) : lock_(lock) {}
+
+private:
+    void activate(World& world, Entity& self, EntityId) override {
+        for (const std::string& t : self.targets) {
+            Entity* e = world.find(t);
+            if (DoorLogic* d = doorOf(e)) d->setLocked(world, *e, lock_);
+        }
+    }
+    bool lock_;
+};
+
+// ---- Sound.
+
+// idSound. A looping sound just runs. Others play once, or with `wait` again every wait +- random
+// seconds, starting after the first wait so that a level does not open with all of them at once (guess).
+// Activating it switches it on or off.
+class SoundLogic : public EntityLogic {
+    void start(World& world, Entity& self) override {
+        if (self.fields.boolean("waitForTrigger")) return;
+        if (repeats(self)) {
+            on_ = true;
+            again(world, self);
+        } else {
+            play(world, self);
+        }
+    }
+    void activate(World& world, Entity& self, EntityId) override {
+        if (!on_) return play(world, self);
+        on_ = false;
+        ++round_;
+        world.emit(Type::SoundStop, self.id);
+    }
+    void timer(World& world, Entity& self, int round, EntityId) override {
+        if (on_ && round == round_) play(world, self);
+    }
+    void play(World& world, Entity& self) {
+        const std::string shader = self.fields.text("soundShader");
+        if (shader.empty()) return;
+        const bool looping = loops(self), repeating = repeats(self);
+        world.emit(Type::SoundStart, self.id, kNoEntity, shader, {}, looping ? 1.f : 0.f);
+        on_ = looping || repeating;
+        if (repeating) again(world, self);
+    }
+    void again(World& world, Entity& self) {
+        const float wait = float(self.fields.number("wait")), spread = float(self.fields.number("random"));
+        world.after(self, std::max(0.1f, wait + world.random(-spread, spread)), ++round_, kNoEntity);
+    }
+    static bool loops(const Entity& self) {
+        return self.fields.text("parms.soundShaderFlags").find("SSF_LOOPING") != std::string::npos;
+    }
+    static bool repeats(const Entity& self) { return !loops(self) && self.fields.number("wait") > 0; }
+
+    bool on_ = false;
+    int round_ = 0;  // tells the current repeat timer from cancelled ones
+};
+
+// ---- Bandits, as far as missions care.
+
+class AiLogic : public EntityLogic {
+    void spawn(World&, Entity& self) override {
+        const Field& f = self.fields;
+        Actor& a = self.actor.emplace();
+        a.kind = ActorKind::Ai;
+        a.maxHealth = float(f.number("maxHealth", 100));
+        a.health = float(f.number("health", a.maxHealth));
+        a.group = f.text("aiEditable.groupName");
+        const Vec3 size = f.vector("clipModelInfo.size", {48, 48, 96});
+        a.box = {{-size.x / 2, -size.y / 2, 0}, {size.x / 2, size.y / 2, size.z}};
+    }
+    void killed(World& world, Entity& self, EntityId attacker) override {
+        world.activateByName(self.fields.text("aiEditable.death.trigger"), attacker);
+    }
+};
+
+// idEncounterGroupMgr: fires targets when an encounter group reaches a condition. Combat stages only
+// matter here for the triggers they carry.
+class GroupManagerLogic : public EntityLogic {
+public:
+    void setStage(std::string_view group, std::string_view stage) {
+        for (Group& g : groups_) {
+            if (!sameName(g.name, group)) continue;
+            for (size_t i = 0; i < g.stages.size(); ++i)
+                if (sameName(g.stages[i].name, stage)) g.stage = i;
+        }
+        seen_ = ~0u;
+    }
+
+private:
+    struct Condition {
+        std::string type, op, target;
+        int value = 0;
+        bool once = true, met = false;
+    };
+    struct Stage {
+        std::string name;
+        std::vector<Condition> conditions;
+    };
+    struct Group {
+        std::string name;
+        std::vector<Condition> conditions;
+        std::vector<Stage> stages;
+        size_t stage = 0;
+    };
+
+    static std::vector<Condition> read(const Field& f, std::string_view path) {
+        std::vector<Condition> out;
+        for (const Field* c : f.list(path))
+            out.push_back({c->text("type"), c->text("op", "TRIGGEROP_EQUAL"), c->text("target"), int(c->number("value")),
+                           c->boolean("triggerOnce", true), false});
+        return out;
+    }
+    void spawn(World& world, Entity& self) override {
+        for (const Field* g : self.fields.list("groups")) {
+            Group& out = groups_.emplace_back();
+            out.name = g->text("groupName");
+            out.conditions = read(*g, "triggers");
+            for (const Field* s : g->list("combatStages"))
+                out.stages.push_back({s->text("name"), read(*s, "stageTriggers")});
+        }
+        world.think(self, true);
+    }
+    void tick(World& world, Entity&) override {
+        if (seen_ == world.groupVersion()) return;
+        seen_ = world.groupVersion();
+        for (Group& g : groups_) {
+            const World::GroupCount n = world.countGroup(g.name);
+            check(world, g.conditions, n);
+            if (g.stage < g.stages.size()) check(world, g.stages[g.stage].conditions, n);
+        }
+    }
+    static void check(World& world, std::vector<Condition>& conditions, const World::GroupCount& n) {
+        for (Condition& c : conditions) {
+            // The types about enemies are taken to mean the same as being in combat.
+            const int have = c.type == "GROUP_MEMBERS_DEAD" ? n.dead : c.type == "GROUP_MEMBERS_ALIVE" ? n.alive : n.inCombat;
+            const bool met = c.op == "TRIGGEROP_GREATER_THAN_EQUAL" ? have >= c.value
+                             : c.op == "TRIGGEROP_GREATER_THAN"     ? have > c.value
+                             : c.op == "TRIGGEROP_LESS_THAN_EQUAL"  ? have <= c.value
+                             : c.op == "TRIGGEROP_LESS_THAN"        ? have < c.value
+                                                                    : have == c.value;
+            if (met && !c.met) world.activateByName(c.target, world.player());
+            c.met = met || (c.met && c.once);
+        }
+    }
+
+    std::vector<Group> groups_;
+    uint32_t seen_ = ~0u;
+};
+
+// idTarget_SetGroupCombatStage
+class SetCombatStageLogic : public EntityLogic {
+    void activate(World& world, Entity& self, EntityId) override {
+        const std::string group = self.fields.text("groupName"), stage = self.fields.text("combatStage");
+        for (const Entity& e : world.entities())
+            if (auto* m = e.active ? dynamic_cast<GroupManagerLogic*>(e.logic.get()) : nullptr) m->setStage(group, stage);
+    }
+};
+
+// ---- Props that need the host.
+
+// idAnimCamera: the host plays the cinematic and reports its end.
+class CameraLogic : public EntityLogic {
+    void activate(World& world, Entity& self, EntityId activator) override {
+        if (playing_) return;
+        playing_ = true;
+        activator_ = activator;
+        world.emit(Type::CinematicStarted, self.id, activator, self.fields.text("animationName"));
+    }
+    void cinematicDone(World& world, Entity& self) override {
+        if (!playing_) return;
+        playing_ = false;
+        world.activateByName(self.fields.text("triggerWhenDone"), activator_);
+        world.activateTargets(self, activator_);
+    }
+    bool playing_ = false;
+    EntityId activator_ = kNoEntity;
+};
+
+class ZiplineLogic : public EntityLogic {
+    void use(World& world, Entity& self, EntityId user) override {
+        world.emit(Type::ZiplineUsed, self.id, user);
+        if (self.fields.boolean("triggerTargets")) world.activateTargets(self, user);
+    }
+};
+
+// Classes that take part only by being pointed at. Listing them keeps them out of Unhandled events.
+class InertLogic : public EntityLogic {};
+
+template <class T, class... Args>
+World::Factory make(Args... args) {
+    return [=] { return std::make_unique<T>(args...); };
+}
+
+}  // namespace
+
+// ---- Mover.
+
+void MoverLogic::spawn(World&, Entity& self) {
+    const Field& f = self.fields;
+    setTimes(float(f.number("move_time", 1)), float(f.number("acceltime")), float(f.number("deceltime")));
+    if (!f.child("move_time")) speed_ = float(f.number("move_speed"));
+}
+
+void MoverLogic::setTimes(float move, float accelerate, float decelerate) {
+    time_ = std::max(move, 0.f);
+    accelerate_ = std::max(accelerate, 0.f);
+    decelerate_ = std::max(decelerate, 0.f);
+    speed_ = 0;
+}
+
+// Part of the way covered: speeds up evenly, holds, slows down evenly.
+float MoverLogic::fraction(uint64_t ticks, uint64_t total) const {
+    if (ticks >= total) return 1;
+    const float t = float(ticks) / float(total), seconds = std::max(float(total) / kTicksPerSecond, 1e-6f);
+    float a = accelerate_ / seconds, d = decelerate_ / seconds;
+    if (a + d > 1) {
+        const float sum = a + d;
+        a /= sum;
+        d /= sum;
+    }
+    const float top = 1 / (1 - a / 2 - d / 2);
+    if (t < a) return top * t * t / (2 * a);
+    if (t > 1 - d) return 1 - top * (1 - t) * (1 - t) / (2 * d);
+    return top * (t - a / 2);
+}
+
+void MoverLogic::place(World& world, Entity& self, Vec3 origin, const Axis& axis) {
+    if (const Entity* p = world.get(self.bindParent))
+        world.setTransform(self.id, p->origin + p->axis.toWorld(origin), self.bindTurns ? p->axis * axis : axis);
+    else
+        world.setTransform(self.id, origin, axis);
+}
+
+void MoverLogic::moveTo(World& world, Entity& self, Vec3 position) {
+    if (!isFinite(position)) return;
+    const Entity* p = world.get(self.bindParent);
+    from_ = p ? self.bindOrigin : self.origin;
+    to_ = p ? p->axis.toLocal(position - p->origin) : position;
+    moveStart_ = world.tick();
+    moveTicks_ = ticksFor(speed_ > 0 ? length(to_ - from_) / speed_ : time_);
+    world.think(self, true);
+    world.emit(Type::MoveStarted, self.id);
+}
+
+void MoverLogic::rotateBy(World& world, Entity& self, float pitch, float yaw, float roll) {
+    turnFrom_ = world.get(self.bindParent) && self.bindTurns ? self.bindAxis : self.axis;
+    turn_ = {pitch, yaw, roll};
+    turnStart_ = world.tick();
+    turnTicks_ = ticksFor(time_);
+    world.think(self, true);
+    world.emit(Type::MoveStarted, self.id);
+}
+
+void MoverLogic::stop(World& world, Entity& self) {
+    moveTicks_ = turnTicks_ = 0;
+    world.think(self, false);
+}
+
+void MoverLogic::tick(World& world, Entity& self) {
+    const bool bound = world.get(self.bindParent) != nullptr;
+    Vec3 origin = bound ? self.bindOrigin : self.origin;
+    Axis axis = bound && self.bindTurns ? self.bindAxis : self.axis;
+    if (moveTicks_) {
+        const uint64_t t = world.tick() - moveStart_;
+        origin = lerp(from_, to_, fraction(t, moveTicks_));
+        if (t >= moveTicks_) origin = to_, moveTicks_ = 0;
+    }
+    if (turnTicks_) {
+        const uint64_t t = world.tick() - turnStart_;
+        const Vec3 a = turn_ * fraction(t, turnTicks_);
+        axis = Axis::fromAngles(a.x, a.y, a.z) * turnFrom_;
+        if (t >= turnTicks_) turnTicks_ = 0;
+    }
+    place(world, self, origin, axis);
+    if (moving()) return;
+    world.think(self, false);
+    world.emit(Type::MoveDone, self.id);
+}
+
+// ---- Door.
+
+void DoorLogic::spawn(World&, Entity& self) {
+    locked_ = self.fields.boolean("locked");
+    closed_ = self.axis;
+}
+
+void DoorLogic::setLocked(World& world, Entity& self, bool locked) {
+    if (locked_ == locked) return;
+    locked_ = locked;
+    if (locked) return;
+    if (const std::string s = self.fields.text("unlock_sound"); !s.empty()) world.emit(Type::DoorSound, self.id, kNoEntity, s);
+    if (self.fields.boolean("opensWhenUnlocked")) open(world, self, kNoEntity);
+}
+
+// Guess from the name of canLockOnActivate: activation turns the key.
+void DoorLogic::activate(World& world, Entity& self, EntityId) {
+    if (locked_)
+        setLocked(world, self, false);
+    else if (self.fields.boolean("canLockOnActivate", true))
+        setLocked(world, self, true);
+}
+
+void DoorLogic::use(World& world, Entity& self, EntityId user) {
+    if (!self.fields.boolean("playerUsable", true)) return;
+    if (state_ == State::Open || state_ == State::Opening) {
+        if (!self.fields.boolean("forceUnusableWhenOpened")) close(world, self);
+    } else if (locked_) {
+        if (const std::string s = self.fields.text("locked_sound"); !s.empty()) world.emit(Type::DoorSound, self.id, user, s);
+    } else {
+        open(world, self, user);
+    }
+}
+
+void DoorLogic::open(World& world, Entity& self, EntityId by) {
+    if (locked_ || state_ == State::Open || state_ == State::Opening) return;
+    // Guesses: the leaf reaches along +x, opens 90 degrees at 180 per second, and swings away from the user.
+    const float most = float(self.fields.number("max_angle", 90)), speed = float(self.fields.number("angularspeed", 180));
+    float side = self.fields.boolean("invertRotationDir") ? -1.f : 1.f;
+    if (const Entity* e = world.get(by)) side *= dot(e->origin - self.origin, closed_.y) > 0 ? -1.f : 1.f;
+    goal_ = most * side;
+    step_ = std::max(speed, 1.f) / kTicksPerSecond;
+    state_ = State::Opening;
+    world.think(self, true);
+    world.emit(Type::MoveStarted, self.id, by);
+    if (const std::string s = self.fields.text("start_sound"); !s.empty()) world.emit(Type::DoorSound, self.id, by, s);
+    world.activateTargets(self, by);
+}
+
+void DoorLogic::close(World& world, Entity& self) {
+    if (state_ == State::Closed || state_ == State::Closing) return;
+    goal_ = 0;
+    state_ = State::Closing;
+    world.think(self, true);
+    world.emit(Type::MoveStarted, self.id);
+}
+
+void DoorLogic::tick(World& world, Entity& self) {
+    angle_ = std::fabs(goal_ - angle_) <= step_ ? goal_ : angle_ + (goal_ > angle_ ? step_ : -step_);
+    world.setTransform(self.id, self.origin, closed_ * Axis::fromAngles(0, angle_, 0));
+    if (angle_ != goal_) return;
+    world.think(self, false);
+    world.emit(Type::MoveDone, self.id);
+    if (state_ == State::Closing) {
+        state_ = State::Closed;
+        if (const std::string s = self.fields.text("close_sound"); !s.empty()) world.emit(Type::DoorSound, self.id, kNoEntity, s);
+    } else {
+        state_ = State::Open;
+        scheduleClose(world, self);
+    }
+}
+
+void DoorLogic::scheduleClose(World& world, Entity& self) {
+    // 0 means it stays open; 5 is a guess for the others.
+    const double wait = self.fields.number("close_time", 5);
+    if (wait > 0) world.after(self, wait, 0, kNoEntity);
+}
+
+bool DoorLogic::someoneNear(World& world, const Entity& self) const {
+    const float range = float(self.fields.number("close_range", 96));  // guess
+    if (range <= 0) return false;
+    for (const Entity& e : world.entities())
+        if (e.present() && e.actor && !e.actor->dead && length(e.origin - self.origin) < range) return true;
+    return false;
+}
+
+void DoorLogic::timer(World& world, Entity& self, int, EntityId) {
+    if (state_ != State::Open) return;
+    if (someoneNear(world, self))
+        world.after(self, 0.5, 0, kNoEntity);
+    else
+        close(world, self);
+}
+
+MoverLogic* moverOf(Entity* e) { return e && e->active ? dynamic_cast<MoverLogic*>(e->logic.get()) : nullptr; }
+DoorLogic* doorOf(Entity* e) { return e && e->active ? dynamic_cast<DoorLogic*>(e->logic.get()) : nullptr; }
+
+void registerMissionClasses(World& w) {
+    w.registerClass("idPlayerStart", make<InertLogic>());
+    w.registerClass("idTrigger", make<TriggerLogic>());
+    w.registerClass("idTrigger_Hurt", make<HurtTriggerLogic>());
+    w.registerClass("idTarget_Count", make<CountLogic>());
+    w.registerClass("idTarget_Show", make<ShowHideLogic>(false));
+    w.registerClass("idTarget_Hide", make<ShowHideLogic>(true));
+    w.registerClass("idTarget_Remove", make<RemoveLogic>());
+    w.registerClass("idTarget_Job", make<JobLogic>());
+    w.registerClass("idTarget_GiveJobNote", make<GiveNoteLogic>());
+    w.registerClass("idTarget_Teleport", make<TeleportLogic>());
+    w.registerClass("idTarget_LevelTransition", make<LevelTransitionLogic>());
+    w.registerClass("idTarget_LayerChange", make<LayerChangeLogic>());
+    w.registerClass("idTarget_LockDoor", make<LockDoorLogic>(true));
+    w.registerClass("idTarget_UnlockDoor", make<LockDoorLogic>(false));
+    w.registerClass("idTarget_SetGroupCombatStage", make<SetCombatStageLogic>());
+    w.registerClass("idMover", make<MoverLogic>());
+    w.registerClass("idDoor_Parametric", make<DoorLogic>());
+    w.registerClass("idSound", make<SoundLogic>());
+    w.registerClass("idAI2", make<AiLogic>());
+    w.registerClass("idEncounterGroupMgr", make<GroupManagerLogic>());
+    w.registerClass("idAnimCamera", make<CameraLogic>());
+    w.registerClass("idProp_Zipline", make<ZiplineLogic>());
+}
+
+}  // namespace rage::game
