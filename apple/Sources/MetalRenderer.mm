@@ -14,8 +14,9 @@ simd_float4x4 toSimd(const Mat4& m) {
 }
 
 MTLPixelFormat pixelFormat(TextureFormat f, bool srgb) {
-    switch (f) {
-        case TextureFormat::RGBA8: return srgb ? MTLPixelFormatRGBA8Unorm_sRGB : MTLPixelFormatRGBA8Unorm;
+    if (f == TextureFormat::RGBA8) return srgb ? MTLPixelFormatRGBA8Unorm_sRGB : MTLPixelFormatRGBA8Unorm;
+    if (@available(iOS 16.4, *)) switch (f) {
+        case TextureFormat::RGBA8: break;
         case TextureFormat::BC1: return srgb ? MTLPixelFormatBC1_RGBA_sRGB : MTLPixelFormatBC1_RGBA;
         case TextureFormat::BC2: return srgb ? MTLPixelFormatBC2_RGBA_sRGB : MTLPixelFormatBC2_RGBA;
         case TextureFormat::BC3: return srgb ? MTLPixelFormatBC3_RGBA_sRGB : MTLPixelFormatBC3_RGBA;
@@ -31,7 +32,7 @@ std::string describe(NSError* e, const char* fallback) {
 
 }  // namespace
 
-std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, std::string& error) {
+std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, bool forbidBC, std::string& error) {
     if (!device) {
         error = "Metal is not available on this device.";
         return nullptr;
@@ -42,7 +43,7 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, std::
     r->uploadQueue_ = [device newCommandQueue];
     r->inFlight_ = dispatch_semaphore_create(kFramesInFlight);
     // Older iPhone GPUs cannot sample BC textures; those are expanded to RGBA8 on upload.
-    if (@available(iOS 16.4, *)) r->nativeBC_ = device.supportsBCTextureCompression;
+    if (@available(iOS 16.4, *)) r->nativeBC_ = !forbidBC && device.supportsBCTextureCompression;
 
     NSError* e = nil;
     id<MTLLibrary> lib = [device newDefaultLibrary];

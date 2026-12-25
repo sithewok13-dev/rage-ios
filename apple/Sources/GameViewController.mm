@@ -86,7 +86,7 @@ NSString* str(const std::string& s) {
 
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     std::string error;
-    _renderer = MetalRenderer::create(device, error);
+    _renderer = MetalRenderer::create(device, [NSUserDefaults.standardUserDefaults boolForKey:@"RageExpandBC"], error);
 
     _view = [[MTKView alloc] initWithFrame:self.view.bounds device:device];
     _view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
