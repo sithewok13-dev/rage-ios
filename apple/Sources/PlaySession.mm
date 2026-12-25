@@ -32,6 +32,7 @@ bool PlaySession::start(std::string& error, game::Campaign* campaign) {
     if (!sound_) {
         sound_ = std::make_unique<game::GameSound>(assets_);
         output_ = [[AudioOutput alloc] initWithMixer:&sound_->mixer()];
+        output_.ignoresSilentSwitch = YES;
         output_.onChange = ^{ this->applyVolume(); };
     }
     sound_->begin(*game_);
