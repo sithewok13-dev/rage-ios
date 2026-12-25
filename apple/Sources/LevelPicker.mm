@@ -25,8 +25,8 @@
     self.navigationItem.searchController = search;
     __weak LevelPicker* weak = self;
     self.navigationItem.rightBarButtonItem =
-        [[UIBarButtonItem alloc] initWithSystemItem:UIBarButtonSystemItemClose
-                                      primaryAction:[UIAction actionWithHandler:^(UIAction*) {
+        [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose
+                                               primaryAction:[UIAction actionWithHandler:^(UIAction*) {
                                           [weak dismissViewControllerAnimated:YES completion:nil];
                                       }]];
 }
