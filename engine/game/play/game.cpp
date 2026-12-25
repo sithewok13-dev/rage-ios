@@ -1,4 +1,5 @@
 #include "engine/game/play/part.h"
+#include "engine/game/town/town_part.h"
 
 #include "engine/game/world/entities.h"
 
@@ -167,6 +168,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     before_ = motion_.feet;
     if (story) world_->setTransform(world_->player(), motion_.feet, playerAxis());
     checkpoint();
+    arriveByCar();
     if (car_ && car_->driven) car_->driven = false, enterCar();
     return true;
 }
@@ -233,6 +235,8 @@ void Game::step(const GameInput& in) {
         before_ = motion_.feet, eyeBefore_ = eyeHeight_;
         return;
     }
+    for (const auto& p : parts_)
+        if (p->holds(*this)) return;
     ++ticks_;
     hurt_ = decay(hurt_, 0.8f), hitMark_ = decay(hitMark_, 0.25f), muzzleFlash_ = decay(muzzleFlash_, 0.06f);
     messageFor_ = std::max(0.0f, messageFor_ - kStep);
@@ -264,7 +268,7 @@ void Game::step(const GameInput& in) {
         placeBodies();
         movePlayer(in);
         useThings(in);
-        useWeapons(in);
+        if (!handsDown()) useWeapons(in);
     } else {
         deadFor_ += kStep;
         useTarget_ = kNoEntity, prompt_.clear();
@@ -346,6 +350,9 @@ void Game::placeBodies() {
         pushing_ = pressed == kNoEntity ? 0 : pushing_ + kStep;
         if (pushing_ > kPushFor) letBy_ = pressed;
     }
+    for (const Car* c : otherCars())
+        if (lengthSq(c->vehicle.position() - motion_.feet) < 1000 * 1000)
+            for (float x : {-55.0f, 0.0f, 55.0f}) solids_->bodies.push_back({kNoEntity, c->vehicle.position() + c->vehicle.forward() * x, 36, 56});
     if (car_ && !car_->driven)
         for (float x : {-28.0f, 28.0f})
             solids_->bodies.push_back({kNoEntity, car_->vehicle.position() + car_->vehicle.forward() * x, 30, 46});
@@ -595,10 +602,13 @@ bool Game::canReach(Vec3 eye, Vec3 thing, EntityId id, float slack) const {
 
 void Game::hurtPlayer(float amount, Vec3 from, EntityId by) {
     if (!playerAlive() || film_.running) return;
-    if (options_.story)  // armour
-        for (const auto& [item, n] : inventory_.state().items)
-            if (n > 0 && item.compare(0, 12, "playerarmor/") == 0)
-                if (const Field* d = assets_.decls->find("playerarmor", item)) amount *= 1 - clampf(float(d->number("edit.protectionPercent")) / 100, 0, 0.9f);
+    if (driving())
+        for (const auto& p : parts_)
+            if (p->shield(*this, amount * options_.damageToPlayer, from, by)) {
+                hurt_ = std::max(hurt_, 0.6f), hurtYaw_ = std::remainder(std::atan2(from.y - playerEye().y, from.x - playerEye().x) - yaw_, 2 * kPi);
+                return;
+            }
+    if (options_.story) amount *= 1 - clothesOf(*assets_.decls, purseOf(*this).items()).protection;
     const Vec3 d = from - playerEye();
     hurtYaw_ = std::remainder(std::atan2(d.y, d.x) - yaw_, 2 * kPi);
     world_->damage(world_->player(), amount * options_.damageToPlayer, by);
@@ -1006,6 +1016,7 @@ HudState Game::hud() const {
         h.stuck = car_->vehicle.stuck();
         h.aim = 1;
     }
+    for (const auto& p : parts_) p->hud(*this, h);
     return h;
 }
 
@@ -1061,7 +1072,7 @@ void Game::draw(DynamicFrame& frame) {
     }
 
     // The player's own hands and gun, held in front of the eye.
-    if (!hands_ || hands_->mesh == kNone || film_.running || director_ || driving() || !playerAlive() || !ride_.empty()) return;
+    if (!hands_ || hands_->mesh == kNone || film_.running || director_ || driving() || !playerAlive() || !ride_.empty() || handsDown()) return;
     Axis look;
     look.x = forwardFromAngles(v.yaw, v.pitch), look.y = -rightFromYaw(v.yaw), look.z = cross(look.x, look.y);
     const float moving = handsMove_ * (1 - 0.8f * gun_.zoom()), phase = stride_ * kPi;

@@ -431,6 +431,7 @@ bool NavMesh::findPath(Vec3 from, Vec3 to, const NavOptions& options, NavScratch
             const Link& l = links_[i];
             if (!(options.moves & navMoveBit(l.move))) continue;
             if (l.move == NavMove::Drop && l.start.z - l.end.z > options.maxDrop) continue;
+            if (l.move == NavMove::Traversal && options.traversals && (l.traversal < 0 || size_t(l.traversal) >= options.traversals->size() || (*options.traversals)[size_t(l.traversal)] < 0)) continue;
             if (options.obstacleCount && (blocked(at, l.start, options) || blocked(l.start, l.end, options))) continue;
             const float move = std::max(l.seconds, length(l.end - l.start) / speed);
             open(i, node, cost + length(l.start - at) / speed + move, l.end);

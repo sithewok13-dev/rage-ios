@@ -2,7 +2,9 @@
 // from one visit of a level to the next.
 #include <sstream>
 
+#include "engine/game/opening/opening_classes.h"
 #include "engine/game/play/part.h"
+#include "engine/game/town/goods.h"
 #include "engine/game/world/entities.h"
 
 namespace rage::game {
@@ -64,9 +66,8 @@ void inventoryState(StateIo& io, Inventory::State& s) {
 std::string Game::itemName(const std::string& item) const {
     const Field* d = findItem(*assets_.decls, item);
     if (d) return assets_.strings.get(d->text("displayName"));
-    const std::string n = lowerName(item);
-    d = n.compare(0, 12, "playerarmor/") == 0 ? assets_.decls->find("playerarmor", n) : nullptr;
-    return d ? assets_.strings.get(d->text("edit.displayName")) : std::string();
+    d = findGoods(*assets_.decls, item);
+    return d ? assets_.strings.get(d->text("displayName")) : std::string();
 }
 
 std::vector<Game::Thing> Game::things() const {
@@ -226,6 +227,8 @@ bool Game::calm() const {
     if (!world_ || !playerAlive() || film_.running || director_ || phase_ != Phase::Playing || !ride_.empty() || !switchTo_.empty() || throwFor_ > 0 || !flying_.empty()) return false;
     if (options_.story && options_.story->leaving()) return false;
     if (driving() ? car_->vehicle.groundedWheels() < 3 || car_->vehicle.stuck() : !motion_.grounded) return false;
+    for (const auto& p : parts_)
+        if (p->busy()) return false;
     for (const std::unique_ptr<Bandit>& b : bandits_)
         if (!b->dead() && b->threatens() && world_->entities()[size_t(b->entity())].present()) return false;
     return true;
@@ -300,6 +303,8 @@ void Game::stepStory(const GameInput& in) {
 }
 
 void Game::findWay() {
+    // On the way to the first talk somebody else drives, and the only door leads there.
+    if (openingUnderWay(world_->jobs(), assets_.map)) return objective_.clear(), wayKnown_ = false, guide_.clear();
     const Objective o = options_.story->objective(*world_);
     objective_ = o.noteKey.empty() ? "" : assets_.strings.get(o.noteKey);
     if (const std::string who = o.personKey.empty() ? "" : assets_.strings.get(o.personKey); !who.empty()) objective_ = "Talk to " + who;
@@ -493,6 +498,23 @@ void Game::findCar() {
         world_->setHidden(taken, true);
         return;
     }
+}
+
+// Out of a town's garage one comes driving, to a place that is named for it.
+void Game::arriveByCar() {
+    const Entity* spot = options_.story ? world_->find(options_.story->spot()) : nullptr;
+    if (!spot || spot->className != "idPlayerStart" || spot->name.find("_vehicle") == std::string::npos) return;
+    if (std::hypot(spot->origin.x - motion_.feet.x, spot->origin.y - motion_.feet.y) > 60) return;  // the campaign goes on somewhere else
+    if (!car_) {
+        GameAssets::Car* kind = assets_.carFor("inventory/keys/dunebuster");
+        if (!kind) return;
+        car_ = std::make_unique<Car>(*kind, assets_.solids.model());
+        const Entity* own = world_->find(kind->entity);
+        car_->entity = own ? own->id : kNoEntity;
+    }
+    if (!car_->kind->key.empty() && inventory_.count(car_->kind->key) == 0) return;
+    car_->vehicle.place(spot->origin, std::atan2(spot->axis.x.y, spot->axis.x.x));
+    car_->driven = car_->started = true;
 }
 
 void Game::enterCar() {

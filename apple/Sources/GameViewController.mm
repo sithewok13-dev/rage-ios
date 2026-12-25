@@ -3,17 +3,24 @@
 #import <GameController/GameController.h>
 #import <MetalKit/MetalKit.h>
 
+#import "AppSettings.h"
 #import "ControlsView.h"
 #import "Diagnostics.h"
 #import "GameButtonsView.h"
 #import "GameFolder.h"
 #import "GameHudView.h"
-#import "LevelPicker.h"
+#import "LoadingView.h"
+#import "MenuView.h"
 #import "MetalRenderer.h"
 #import "PanelView.h"
+#import "PhoneHaptics.h"
 #import "PlaySession.h"
-#import "ThingsView.h"
+#import "TownView.h"
+#include <algorithm>
+#include <array>
+
 #include "engine/core/camera.h"
+#include "engine/game/app/menu_facts.h"
 #include "engine/render/effects.h"
 #include "engine/render/resolution_scaler.h"
 #include "engine/render/run_log.h"
@@ -46,6 +53,18 @@ NSString* str(const std::string& s) {
     return [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding] ?: @"(unreadable text)";
 }
 
+UIImage* imageOf(const app::AreaMap& map) {
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef c = CGBitmapContextCreate(const_cast<uint8_t*>(map.rgba.data()), size_t(map.width), size_t(map.height), 8, size_t(map.width) * 4, space,
+                                           uint32_t(kCGImageAlphaNoneSkipLast) | uint32_t(kCGBitmapByteOrder32Big));
+    CGImageRef image = c ? CGBitmapContextCreateImage(c) : nullptr;  // with a copy of the pixels
+    UIImage* out = image ? [UIImage imageWithCGImage:image] : nil;
+    CGImageRelease(image);
+    CGContextRelease(c);
+    CGColorSpaceRelease(space);
+    return out;
+}
+
 }  // namespace
 
 @interface GameViewController () <MTKViewDelegate>
@@ -54,7 +73,11 @@ NSString* str(const std::string& s) {
 @implementation GameViewController {
     MTKView* _view;
     ControlsView* _controls;
+    TownView* _townView;
     PanelView* _panel;
+    MenuView* _menuView;
+    LoadingView* _loadingView;
+    PhoneHaptics* _phoneHaptics;
     GameHudView* _gameHud;
     GameButtonsView* _gameButtons;
     UILabel* _hud;
@@ -63,9 +86,9 @@ NSString* str(const std::string& s) {
     UIButton* _modeButton;
     UIButton* _upButton;
     UIButton* _downButton;
-    UIButton* _restartButton;
-    UIButton* _infoButton;
     UIButton* _thingsButton;
+    NSArray<NSLayoutConstraint*>* _actionsRight;  // where the buttons for flying are, for either hand
+    NSArray<NSLayoutConstraint*>* _actionsLeft;
 
     std::unique_ptr<MetalRenderer> _renderer;
     std::unique_ptr<LevelRegistry> _registry;
@@ -74,13 +97,26 @@ NSString* str(const std::string& s) {
     std::shared_ptr<Level> _level;
     std::shared_ptr<game::Campaign> _campaign;  // null until the game folder was read
     CameraController _camera;
+    BOOL _inTown;     // a shop, a game for money or the workbench is open
+    BOOL _aimingNow;  // as the last frame showed it
     dispatch_queue_t _loader;
     dispatch_queue_t _saver;  // writes saved games, one after the other
     BOOL _loading, _panelBlocksPlay;
 
+    app::Settings _settings;
+    app::Haptics _haptics;
+    app::PadKeys _padKeys;   // in the menu and on the panel
+    int _slot;               // of the campaign that is played, or was last
+    std::array<std::string, app::Settings::kDifficulties> _difficultyNames;
+    std::string _storyProblem;  // why the campaign cannot be played from the start
+    std::string _mapOf;      // the level that _areaMap is of, or will be
+    app::AreaMap _areaMap;   // without its pixels, which are in the image
+    UIImage* _areaImage;
+    BOOL _justSaved;         // from the menu
+
     BOOL _upHeld, _downHeld, _jumpQueued;
     BOOL _padModeWasDown, _padMenuWasDown;
-    BOOL _padCrouchWasDown, _padThingsWasDown, _padBackWasDown, _sprinting;
+    BOOL _padCrouchWasDown, _padThingsWasDown, _sprinting;
     BOOL _padHeld;      // buttons that answered an offer do nothing else until they are let go
     BOOL _healQueued;   // from the inventory
     CFTimeInterval _savedTime;  // when "Saved" came up
@@ -130,7 +166,6 @@ NSString* str(const std::string& s) {
     _view.colorPixelFormat = MetalRenderer::kColorFormat;
     _view.depthStencilPixelFormat = MetalRenderer::kDepthFormat;
     _view.sampleCount = MetalRenderer::kSamples;
-    _view.preferredFramesPerSecond = 60;
     _view.autoResizeDrawable = NO;  // see updateResolution
 #if !TARGET_OS_SIMULATOR
     if (@available(iOS 16.0, *)) _view.depthStencilStorageMode = MTLStorageModeMemoryless;  // never leaves the GPU's tiles
@@ -157,10 +192,28 @@ NSString* str(const std::string& s) {
     [self addHud];
     [self addButtons];
 
+    _townView = [[TownView alloc] initWithFrame:self.view.bounds];
+    _townView.autoresizingMask = _view.autoresizingMask;
+    _townView.hidden = YES;
+    _townView.onTouch = ^{ [weak setUsingPad:NO]; };
+    [self.view addSubview:_townView];
     _panel = [[PanelView alloc] initWithFrame:self.view.bounds];
     _panel.autoresizingMask = _view.autoresizingMask;
     _panel.hidden = YES;
     [self.view addSubview:_panel];
+    _loadingView = [[LoadingView alloc] initWithFrame:self.view.bounds];
+    _menuView = [[MenuView alloc] initWithFrame:self.view.bounds];
+    for (UIView* v in @[ _loadingView, _menuView ]) {
+        v.autoresizingMask = _view.autoresizingMask;
+        v.hidden = YES;
+        [self.view addSubview:v];
+    }
+    _menuView.onTouch = ^{ [weak setUsingPad:NO]; };
+    _menuView.onCommand = ^(const app::MenuCommand& c) { [weak obey:c]; };
+    _menuView.onPage = ^{ [weak menuTurned]; };
+    _phoneHaptics = [PhoneHaptics new];
+    _settings = loadAppSettings();
+    [self applySettings];
 
     if (!_renderer) {
         runlog::line("Metal cannot start: %s", error.c_str());
@@ -192,7 +245,7 @@ NSString* str(const std::string& s) {
         _preview.way = true, _preview.wayYaw = 0.6f, _preview.wayMeters = 340;
         NSString* scene = [args stringForKey:@"RageHudScene"];
         if ([scene isEqualToString:@"drive"]) {
-            _preview.driving = _preview.stuck = true, _preview.speed = 64, _preview.boost = 0.5f, _preview.prompt = "Get out";
+            _preview.driving = _preview.stuck = true, _preview.speed = 64, _preview.boost = 0.5f, _preview.vehicleHealth = 1340, _preview.vehicleMaxHealth = 2000, _preview.vehicleWeapons = 2, _preview.vehicleAmmo = 640, _preview.vehicleWeapon = "Minigun Ammo", _preview.repairs = 1, _preview.prompt = "Get out";
             _preview.title.clear(), _preview.text.clear();
         } else if ([scene isEqualToString:@"offer"]) {
             _preview.offer = true, _preview.offerTitle = "Name of the job", _preview.offerGiver = "Somebody";
@@ -244,17 +297,13 @@ NSString* str(const std::string& s) {
 }
 
 - (void)addButtons {
-    UIButton* menu = [self roundButton:@"list.bullet" label:@"Levels" size:44];
+    UIButton* menu = [self roundButton:@"pause.fill" label:@"Pause" size:44];
     [menu addTarget:self action:@selector(openMenu) forControlEvents:UIControlEventTouchUpInside];
     _modeButton = [self roundButton:@"airplane" label:@"Fly" size:44];
     [_modeButton addTarget:self action:@selector(toggleMode) forControlEvents:UIControlEventTouchUpInside];
-    _restartButton = [self roundButton:@"arrow.counterclockwise" label:@"Restart mission" size:44];
-    [_restartButton addTarget:self action:@selector(askToRestart) forControlEvents:UIControlEventTouchUpInside];
-    _infoButton = [self roundButton:@"info.circle" label:@"Diagnostics" size:44];
-    [_infoButton addTarget:self action:@selector(openDiagnostics) forControlEvents:UIControlEventTouchUpInside];
     _thingsButton = [self roundButton:@"bag.fill" label:@"Inventory" size:44];
     [_thingsButton addTarget:self action:@selector(openThings) forControlEvents:UIControlEventTouchUpInside];
-    _topButtons = [[UIStackView alloc] initWithArrangedSubviews:@[ _infoButton, _restartButton, _thingsButton, _modeButton, menu ]];
+    _topButtons = [[UIStackView alloc] initWithArrangedSubviews:@[ _thingsButton, _modeButton, menu ]];
 
     _downButton = [self roundButton:@"arrow.down" label:@"Down" size:60];
     _upButton = [self roundButton:@"arrow.up" label:@"Jump" size:60];
@@ -270,8 +319,10 @@ NSString* str(const std::string& s) {
         s.spacing = 14;
         s.translatesAutoresizingMaskIntoConstraints = NO;
         [self.view addSubview:s];
-        [s.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16].active = YES;
     }
+    [_topButtons.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16].active = YES;
+    _actionsRight = @[ [_actionButtons.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16] ];
+    _actionsLeft = @[ [_actionButtons.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16] ];
     [_topButtons.topAnchor constraintEqualToAnchor:safe.topAnchor constant:12].active = YES;
     [_actionButtons.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-24].active = YES;
     [self updateControlsVisibility];
@@ -284,30 +335,8 @@ NSString* str(const std::string& s) {
 
 // ---- Diagnostics ----------------------------------------------------------------------------
 
-- (void)openDiagnostics {
-    if (self.presentedViewController) return;
-    [_gameButtons releaseAll];
-    [_controls input].cancelAll();
-    NSString* last = [Diagnostics lastEnd];
-    UIAlertController* a = [UIAlertController alertControllerWithTitle:@"Diagnostics"
-                                                               message:last ? [@"Last time: " stringByAppendingString:last] : nil
-                                                        preferredStyle:UIAlertControllerStyleActionSheet];
-    __weak GameViewController* weak = self;
-    [a addAction:[UIAlertAction actionWithTitle:Diagnostics.overlay ? @"Hide measurements" : @"Show measurements"
-                                          style:UIAlertActionStyleDefault
-                                        handler:^(UIAlertAction*) {
-                                            Diagnostics.overlay = !Diagnostics.overlay;
-                                            [weak updateHud];
-                                        }]];
-    [a addAction:[UIAlertAction actionWithTitle:@"Share the log" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [weak shareLog]; }]];
-    [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    a.popoverPresentationController.sourceView = _infoButton;  // iPad
-    a.popoverPresentationController.sourceRect = _infoButton.bounds;
-    [self presentViewController:a animated:YES completion:nil];
-}
-
 - (void)shareLog {
-    [Diagnostics shareFrom:self source:_infoButton.window && !_topButtons.hidden ? _infoButton : _panel];
+    [Diagnostics shareFrom:self source:_menuView.hidden ? _panel : _menuView];
 }
 
 - (void)heatChanged {
@@ -343,18 +372,49 @@ NSString* str(const std::string& s) {
 
 // ---- Size of the picture --------------------------------------------------------------------
 
+// What the player wants, or what the device manages.
+- (float)pictureScale {
+    const float chosen = _settings.pictureScale();
+    return chosen > 0 ? chosen : _resolution.scale();
+}
+
 - (void)updateResolution {
     // Until the view is on a screen it does not know how fine that is.
-    if (UIScreen* screen = self.view.window.windowScene.screen) _view.contentScaleFactor = screen.nativeScale;
-    const CGFloat scale = _view.contentScaleFactor * CGFloat(_resolution.scale());
+    if (UIScreen* screen = self.view.window.windowScene.screen) {
+        _view.contentScaleFactor = screen.nativeScale;
+        [self updateFrameRate];
+    }
+    const CGFloat scale = _view.contentScaleFactor * CGFloat([self pictureScale]);
     const CGSize s = _view.bounds.size;
     const CGSize wanted = CGSizeMake(std::max<CGFloat>(16, std::round(s.width * scale)), std::max<CGFloat>(16, std::round(s.height * scale)));
     if (!CGSizeEqualToSize(_view.drawableSize, wanted)) _view.drawableSize = wanted;
 }
 
+- (void)updateFrameRate {
+    UIScreen* screen = self.view.window.windowScene.screen;
+    const int rate = _settings.frameRate(screen ? int(screen.maximumFramesPerSecond) : 60);
+    if (_view.preferredFramesPerSecond == rate) return;
+    _view.preferredFramesPerSecond = rate;
+    _resolution.setBudget(1000.0f / float(rate));
+    _resolution.reset();
+}
+
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     [self updateResolution];
+}
+
+// ---- Settings -------------------------------------------------------------------------------
+
+- (void)applySettings {
+    _controls.leftHanded = _settings.leftHanded;
+    [_gameButtons setSize:_settings.buttonSize leftHanded:_settings.leftHanded];
+    [NSLayoutConstraint deactivateConstraints:_settings.leftHanded ? _actionsRight : _actionsLeft];
+    [NSLayoutConstraint activateConstraints:_settings.leftHanded ? _actionsLeft : _actionsRight];
+    if (_level && _level->play) _level->play->apply(_settings);
+    [self updateFrameRate];
+    [self updateResolution];
+    [self updateHud];
 }
 
 - (void)setInBackground:(BOOL)background {
@@ -373,6 +433,7 @@ NSString* str(const std::string& s) {
     if (!active && _level && _level->play) {
         _level->play->setPaused(true);  // drawing goes on with playing
         if (_level->campaign && _level->play->game().calm()) [self save], [self finishSaving];
+        if (!_loading && !_hudPreview && [self uncovered]) [self openMenu];  // nobody is ready the moment the app comes back
     }
     [_gameButtons releaseAll];
     [_controls input].cancelAll();
@@ -385,16 +446,34 @@ NSString* str(const std::string& s) {
 
 // ---- Levels ---------------------------------------------------------------------------------
 
+// Nothing is in front of the game.
+- (BOOL)uncovered {
+    return _panel.hidden && _menuView.hidden && _loadingView.hidden;
+}
+
 - (void)showPanel:(NSString*)title body:(NSString*)body {
+    [self closeMenu];
+    _loadingView.hidden = YES;
+    if (_panel.hidden) _padKeys.hold();
     [_panel setTitle:title body:body];
     [_panel removeButtons];
     _panel.hidden = NO;
     [self updateControlsVisibility];
 }
 
-- (void)hidePanel {
+- (void)showLoading {
+    [self closeMenu];
     _panel.hidden = YES;
+    _loadingView.hidden = NO;
+    [self updateControlsVisibility];
+}
+
+- (void)hidePanel {
+    _panel.hidden = _loadingView.hidden = YES;
+    [self closeMenu];
     _panelBlocksPlay = NO;
+    // What is held now was for what was in front.
+    _padHeld = _padCrouchWasDown = _padMenuWasDown = _padThingsWasDown = _padModeWasDown = YES;
     [self updateControlsVisibility];
 }
 
@@ -402,6 +481,9 @@ NSString* str(const std::string& s) {
 - (void)checkFolder {
     _panelBlocksPlay = YES;
     LevelRegistry* registry = _registry.get();
+    const int latest = app::latestSlot(app::readSlots([self saveFolder]));
+    if (latest >= 0) _slot = latest;
+    const std::string saveFile = app::slotFile([self saveFolder], _slot);
     dispatch_async(_loader, ^{
         if (NSString* problem = [self unpackPacks]) {
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -420,15 +502,25 @@ NSString* str(const std::string& s) {
         if (!levels.empty()) {
             campaign = std::make_shared<game::Campaign>();
             std::string error;
-            if (!campaign->open(folder.fileSystemRepresentation, [self saveFile], error)) {
+            if (!campaign->open(folder.fileSystemRepresentation, saveFile, error)) {
                 runlog::line("No campaign: %s", error.c_str());
                 campaign = nullptr;
             }
         }
+        std::string storyProblem;
+        std::array<std::string, app::Settings::kDifficulties> names;
+        if (campaign) {
+            const std::string missing = campaign->missingFor(campaign->map());
+            if (!missing.empty()) storyProblem = "To play the story from the start: " + game::Campaign::missingText(missing);
+            for (size_t i = 0; i < names.size(); ++i) names[i] = campaign->text("#str_difficulty_desc" + std::to_string(i));  // reads the words, for later too
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_gameFolder = folder;
+            [self->_townView setGameFolder:folder ? @(folder.fileSystemRepresentation) : nil];
             self->_levels = levels;
             self->_campaign = campaign;  // a level that is still there keeps its own
+            self->_storyProblem = storyProblem;
+            self->_difficultyNames = names;
             if (self->_loading || !self->_panelBlocksPlay) return;
             [self showFolderPanel:str(note)];
         });
@@ -441,14 +533,17 @@ NSString* str(const std::string& s) {
     NSArray<NSURL*>* packs = [GameFolder packs];
     for (NSUInteger i = 0; i < packs.count; ++i) {
         NSString* title = [NSString stringWithFormat:@"Unpacking %lu of %lu", (unsigned long)i + 1, (unsigned long)packs.count];
-        dispatch_async(dispatch_get_main_queue(), ^{ [self showPanel:title body:@"Keep the app open. This happens once."]; });
+        NSString* note = @"Keep the app open. This happens once.";
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self showLoading];
+            [self->_loadingView showTitle:title note:note fraction:0];
+        });
         __block int shown = -1;
         NSString* problem = [GameFolder unpack:packs[i] progress:^(float done) {
             const int percent = int(done * 100);
             if (percent == shown) return;
             shown = percent;
-            NSString* text = [NSString stringWithFormat:@"%d%%\n\nKeep the app open. This happens once.", percent];
-            dispatch_async(dispatch_get_main_queue(), ^{ [self->_panel setTitle:title body:text]; });
+            dispatch_async(dispatch_get_main_queue(), ^{ [self->_loadingView showTitle:title note:note fraction:done]; });
         }];
         if (problem) return problem;
     }
@@ -458,6 +553,16 @@ NSString* str(const std::string& s) {
 - (void)showFolderPanel:(NSString*)note {
     __weak GameViewController* weak = self;
     BOOL readable = !_levels.empty();
+    if (readable) {
+        // Coming back from Files, the menu stays where it was.
+        if (!_menuView.hidden && !_menuView.menu.facts().playing) {
+            _menuView.menu.update([self facts]);
+            [_menuView refresh];
+        } else {
+            [self openMenuAt:app::MenuPage::Game];
+        }
+        return;
+    }
     if (!_gameFolder) {
         [self showPanel:@"Add your game files"
                    body:@"This app shows levels from your own copy of RAGE. It does not come with any.\n\n"
@@ -467,28 +572,6 @@ NSString* str(const std::string& s) {
                         @"3.  Put the folder there and name it “Rage”. It should contain a folder called “base”. "
                         @"Zips named “rage-…” can go there as they are.\n\n"
                         @"Then come back here. Until then you can walk around a built-in test level."];
-    } else if (readable) {
-        NSString* body = [NSString stringWithFormat:@"%zu levels found in “%@”.", _levels.size(), _gameFolder.lastPathComponent];
-        game::SaveInfo info;
-        std::string error;
-        const bool saved = _campaign && _campaign->saved(info, error);
-        if (saved) {
-            NSString* when = [NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:NSTimeInterval(info.savedAt)]
-                                                            dateStyle:NSDateFormatterMediumStyle
-                                                            timeStyle:NSDateFormatterShortStyle];
-            const int minutes = int(info.playSeconds / 60);
-            body = [body stringByAppendingFormat:@"\n\nSaved game: %@, %d:%02d played, %@.", str([self titleOf:info.map]), minutes / 60, minutes % 60, when];
-        } else if (!error.empty()) {
-            body = [body stringByAppendingFormat:@"\n\nThe saved game cannot be read: %@", str(error)];
-        }
-        if (_campaign) {
-            const std::string missing = _campaign->missingFor(saved ? info.map : _campaign->map());
-            if (!missing.empty()) body = [body stringByAppendingFormat:@"\n\nTo play the story from the start: %@", str(game::Campaign::missingText(missing))];
-        }
-        [self showPanel:@"Your game files are ready" body:body];
-        if (saved) [_panel addButton:@"Continue" primary:YES action:^{ [weak continueCampaign]; }];
-        if (_campaign) [_panel addButton:@"New game" primary:!saved action:^{ [weak askForNewGame]; }];
-        [_panel addButton:@"Choose a level" primary:!_campaign action:^{ [weak openPicker]; }];
     } else {
         NSString* why = note.length ? note
                         : _registry->hasReaders()
@@ -496,9 +579,8 @@ NSString* str(const std::string& s) {
                             : @"This version of the app cannot read the game's levels yet, so only the test level is available.";
         [self showPanel:@"Found your Rage folder" body:why];
     }
-    // Otherwise it is at the end of the list of levels.
-    if (!readable || !_campaign) [_panel addButton:@"Explore the test level" primary:!readable action:^{ [weak playTestLevel]; }];
-    if (!readable) [_panel addButton:@"Check again" primary:NO action:^{ [weak checkFolder]; }];
+    [_panel addButton:@"Explore the test level" primary:YES action:^{ [weak playTestLevel]; }];
+    [_panel addButton:@"Check again" primary:NO action:^{ [weak checkFolder]; }];
     if ([Diagnostics endedBadly]) {
         [_panel appendBody:[NSString stringWithFormat:@"\n\nThe app ended unexpectedly last time. %@", [Diagnostics lastEnd]]];
         [_panel addButton:@"Share the log" primary:NO action:^{ [weak shareLog]; }];
@@ -510,38 +592,194 @@ NSString* str(const std::string& s) {
     else [self loadLevel:nil then:^{ [self hidePanel]; }];
 }
 
+// ---- The menu -------------------------------------------------------------------------------
+
 - (void)openMenu {
-    if (_loading || self.presentedViewController) return;
-    if (_levels.empty()) [self checkFolder];
-    else [self openPicker];
+    [self openMenuAt:app::MenuPage::Game];
 }
 
-- (void)openPicker {
+- (void)openThings {
+    if ([self mission]) [self openMenuAt:app::MenuPage::Things];
+}
+
+- (BOOL)mission {
+    return _level && _level->play && !_panelBlocksPlay;
+}
+
+- (void)openMenuAt:(app::MenuPage)page {
+    if (_loading || self.presentedViewController || !_renderer) return;
     [self finishSaving];
-    NSMutableArray<NSString*>* titles = [NSMutableArray array];
-    for (auto& e : _levels) [titles addObject:str(e.info.title)];
-    __weak GameViewController* weak = self;
-    NSMutableArray<NSString*>* first = [NSMutableArray array];
-    if (_campaign) {
-        game::SaveInfo info;
-        std::string error;
-        [first addObject:@"New game"];
-        if (_campaign->saved(info, error)) [first addObject:[NSString stringWithFormat:@"Continue the saved game: %@", str([self titleOf:info.map])]];
-    }
-    LevelPicker* picker = [[LevelPicker alloc] initWithTitles:titles
-                                                              first:first
-                                                             picked:^(NSInteger i) { [weak pick:i]; }];
-    UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:picker];
-    nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    [_controls input].cancelAll();
     [_gameButtons releaseAll];
-    [self presentViewController:nav animated:YES completion:nil];
+    [_controls input].cancelAll();
+    _justSaved = NO;
+    _panel.hidden = _loadingView.hidden = YES;
+    _menuView.hidden = NO;
+    _menuView.showsFocus = _usingPad;
+    _padKeys.hold();
+    _menuView.menu.open([self facts], _settings, page);
+    [_menuView refresh];
+    [self updateControlsVisibility];
+}
+
+- (void)closeMenu {
+    if (!_menuView || _menuView.hidden) return;
+    _menuView.hidden = YES;
+    _menuView.menu.close();
+    [_menuView setNeedsLayout];
+}
+
+- (app::MenuFacts)facts {
+    app::MenuFacts f;
+    f.playing = !_panelBlocksPlay && _level;
+    f.place = _level ? _level->name : "";
+    if ([self mission]) {
+        app::tellOfGame(f, _level->play->game());
+        f.campaign = _level->campaign != nullptr;
+        f.place = [self titleOf:_level->play->map()];
+    } else if (_hudPreview) {
+        f.mission = true, f.place = "Name of the level";
+        f.journal.next = _preview.objective;
+        f.journal.jobs = {{"Name of a job", "What there is to do, in a few sentences, and what it is good for.", app::JournalJob::State::Open}, {"Another one", "It is over.", app::JournalJob::State::Done}};
+        f.things = {{"weapon/one", "Pistol", "", "Weapons", true, false}, {"weapon/two", "Shotgun", "", "Weapons", false, false}, {"throwable/one", "Grenades", "3", "To throw", false, false}};
+    }
+    f.slot = _slot;
+    f.justSaved = _justSaved;
+    f.story = _campaign != nullptr;
+    f.storyProblem = _storyProblem;
+    f.slots = app::readSlots([self saveFolder]);
+    for (size_t i = 0; i < f.slots.size(); ++i) {
+        if (!f.slots[i].good) continue;
+        const game::SaveInfo& info = f.slots[i].info;
+        f.slotTitle[i] = [self titleOf:info.map];
+        const std::string job = _campaign ? _campaign->text(info.jobKey) : "";
+        if (!job.empty()) f.slotTitle[i] += ": " + job;
+        NSString* when = [NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:NSTimeInterval(info.savedAt)]
+                                                        dateStyle:NSDateFormatterMediumStyle
+                                                        timeStyle:NSDateFormatterShortStyle];
+        f.slotDetail[i] = app::playedFor(info.playSeconds) + ", " + when.UTF8String;
+    }
+    for (size_t i = 0; i < f.difficulties.size(); ++i)
+        if (!_difficultyNames[i].empty()) f.difficulties[i] = _difficultyNames[i];
+    for (const auto& e : _levels) f.levels.push_back(e.info.title);
+    f.measurements = Diagnostics.overlay;
+    if (UIScreen* screen = self.view.window.windowScene.screen) f.displayRate = int(screen.maximumFramesPerSecond);
+    f.controller = [self gamepad] != nil;
+    if (!f.playing && [Diagnostics endedBadly]) f.notice = [@"The app ended unexpectedly last time. " stringByAppendingString:[Diagnostics lastEnd] ?: @""].UTF8String;
+    if (_gameFolder) f.help = [NSString stringWithFormat:@"%zu levels found in “%@”.", _levels.size(), _gameFolder.lastPathComponent].UTF8String;
+    return f;
+}
+
+- (void)refreshMenu {
+    if (_menuView.hidden) return;
+    _menuView.menu.update([self facts]);
+    [_menuView refresh];
+}
+
+// What the menu asks for. It has already moved on by itself.
+- (void)obey:(const app::MenuCommand&)c {
+    using Do = app::MenuCommand::Kind;
+    if (_menuView.menu.settings() != _settings) {
+        _settings = _menuView.menu.settings();
+        saveAppSettings(_settings);
+        [self applySettings];
+    }
+    switch (c.kind) {
+    case Do::None:
+    case Do::Settings: return;
+    case Do::Resume: return [self hidePanel];
+    case Do::Continue: return [self continueCampaign:c.slot];
+    case Do::NewGame: return [self newCampaign:c.slot];
+    case Do::SaveNow: return [self saveTo:_slot];
+    case Do::SaveTo: return [self saveTo:c.slot];
+    case Do::Delete: {
+        std::string error;
+        [self finishSaving];
+        if (!app::deleteSlot([self saveFolder], c.slot, error)) runlog::line("Could not delete slot %d: %s", c.slot + 1, error.c_str());
+        return [self refreshMenu];
+    }
+    case Do::LastSave:
+    case Do::Restart: return [self restart];
+    case Do::Level: return [self pick:c.number];
+    case Do::TestLevel: return [self playTestLevel];
+    case Do::UseThing:
+        [self useThing:c.item];
+        return [self hidePanel];
+    case Do::Workbench:
+        [self hidePanel];
+        if ([self mission]) _level->play->game().openWorkbench();
+        return;
+    case Do::ShareLog: return [self shareLog];
+    case Do::Measurements:
+        Diagnostics.overlay = !Diagnostics.overlay;
+        [self updateHud];
+        return [self refreshMenu];
+    case Do::CheckFiles: return [self checkFolder];
+    }
+}
+
+// The map is read when it is first looked at.
+- (void)menuTurned {
+    if (_menuView.menu.page() != app::MenuPage::Map || ![self mission]) return;
+    PlaySession& play = *_level->play;
+    const app::MapMarks marks = app::readMarks(play.game());
+    if (_mapOf == play.map()) return [_menuView setMapImage:_areaImage map:_areaMap marks:marks];
+    _mapOf = play.map(), _areaImage = nil, _areaMap = {};
+    [_menuView setMapImage:nil map:_areaMap marks:marks];
+    if (!app::hasAreaMap(_mapOf)) return;
+    const std::string name = _mapOf;
+    std::shared_ptr<const GameData> files = play.game().assets().game;
+    dispatch_async(_loader, ^{
+        app::AreaMap map;
+        std::string error;
+        UIImage* image = files && app::loadAreaMap(*files, name, map, error) ? imageOf(map) : nil;
+        map.rgba.clear(), map.rgba.shrink_to_fit();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!image) runlog::line("No map of %s: %s", name.c_str(), error.c_str());
+            if (self->_mapOf != name) return;
+            self->_areaMap = map, self->_areaImage = image;
+            if (image && !self->_menuView.hidden) [self menuTurned];
+        });
+    });
+}
+
+// The controller while the menu or the panel is up.
+- (void)driveMenuWithPad:(float)dt {
+    GCExtendedGamepad* pad = [self gamepad];
+    if (!pad) return;
+    app::PadState s;
+    s.x = pad.leftThumbstick.xAxis.value, s.y = pad.leftThumbstick.yAxis.value;
+    s.up = pad.dpad.up.isPressed, s.down = pad.dpad.down.isPressed, s.left = pad.dpad.left.isPressed, s.right = pad.dpad.right.isPressed;
+    s.accept = pad.buttonA.isPressed, s.back = pad.buttonB.isPressed, s.close = pad.buttonMenu.isPressed || pad.buttonOptions.isPressed;
+    s.nextTab = pad.rightShoulder.isPressed, s.previousTab = pad.leftShoulder.isPressed;
+    const Vec2 push = applyDeadZone({pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value}, 0.15f);
+    const std::vector<app::MenuKey> keys = _padKeys.update(s, dt);
+    if (!keys.empty() || length(push) > 0) [self setUsingPad:YES];
+    // Something else may be in front: whatever the user shares the log with.
+    if (UIViewController* other = self.presentedViewController) {
+        if (!other.isBeingDismissed && std::find(keys.begin(), keys.end(), app::MenuKey::Back) != keys.end()) [self dismissViewControllerAnimated:YES completion:nil];
+        return;
+    }
+    const CGPoint stick = CGPointMake(push.x, push.y);
+    if (!_menuView.hidden) {
+        if (length(push) > 0) [_menuView push:stick dt:dt];
+        for (const app::MenuKey k : keys) {
+            if (_menuView.hidden) break;  // the one before closed it
+            [_menuView key:k];
+        }
+        if (!keys.empty() && _settings.vibration && _menuView.hidden == NO && !pad.controller.haptics) [_phoneHaptics tick];
+    } else if (!_panel.hidden) {
+        if (length(push) > 0) [_panel push:stick dt:dt];
+        for (const app::MenuKey k : keys) {
+            if (_panel.hidden) break;
+            [_panel key:k];
+        }
+    }
 }
 
 // ---- The campaign ---------------------------------------------------------------------------
 
-- (std::string)saveFile {
-    return [GameFolder.documents URLByAppendingPathComponent:@"Rage saved game.dat"].fileSystemRepresentation;
+- (std::string)saveFolder {
+    return GameFolder.documents.fileSystemRepresentation;
 }
 
 - (std::string)titleOf:(const std::string&)map {
@@ -550,21 +788,32 @@ NSString* str(const std::string& s) {
     return map;
 }
 
-- (void)askForNewGame {
-    if (!_campaign) return;
+// Another file from now on. What is played now is saved to its own before, if this is a moment for it.
+- (void)useSlot:(int)slot {
+    if (_level && _level->campaign && _level->play->game().calm()) [self save];
     [self finishSaving];
-    game::SaveInfo info;
+    _slot = slot;
+    _campaign->setSaveFile(app::slotFile([self saveFolder], slot));
+}
+
+- (void)saveTo:(int)slot {
+    if (!_level || !_level->campaign || !_level->play->game().calm()) return [self refreshMenu];
+    [self finishSaving];
+    std::shared_ptr<game::Campaign> campaign = _level->campaign;
+    const std::string before = campaign->saveFile();
+    campaign->setSaveFile(app::slotFile([self saveFolder], slot));
     std::string error;
-    const bool saved = _campaign->saved(info, error);
-    if (!saved && error.empty()) return [self newCampaign];
-    UIAlertController* a = [UIAlertController alertControllerWithTitle:@"Start a new game?"
-                                                               message:saved ? @"It takes the place of the saved one."
-                                                                     : @"There is a saved game that cannot be read. It is kept as “Rage saved game (old)” in the app's folder."
-                                                        preferredStyle:UIAlertControllerStyleAlert];
+    if (campaign->write(campaign->pack(_level->play->game()), error)) {
+        _slot = slot;
+        _justSaved = YES;
+        [self refreshMenu];
+        return;
+    }
+    campaign->setSaveFile(before);
+    runlog::line("Could not save: %s", error.c_str());
+    [self showPanel:@"Could not save" body:str(error)];
     __weak GameViewController* weak = self;
-    [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    [a addAction:[UIAlertAction actionWithTitle:@"New game" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) { [weak newCampaign]; }]];
-    [self presentViewController:a animated:YES completion:nil];
+    [_panel addButton:@"OK" primary:YES action:^{ [weak hidePanel]; }];
 }
 
 // The level that is played now holds on to the story. True if it was a part of the campaign, and is over.
@@ -576,15 +825,17 @@ NSString* str(const std::string& s) {
     return YES;
 }
 
-- (void)newCampaign {
+- (void)newCampaign:(int)slot {
     if (_loading || !_campaign) return;
+    [self useSlot:slot];
     [self endCampaignLevel:NO];
-    _campaign->newGame();
+    _campaign->newGame(_settings.opening ? game::Campaign::Beginning::Ark : game::Campaign::Beginning::Hagar);
     [self loadCampaignLevel];
 }
 
-- (void)continueCampaign {
+- (void)continueCampaign:(int)slot {
     if (_loading || !_campaign) return;
+    if (slot != _slot) [self useSlot:slot];
     std::string error;
     game::SaveInfo info;
     [self finishSaving];
@@ -598,7 +849,8 @@ NSString* str(const std::string& s) {
         [_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
         return;
     }
-    if (!same) return [self loadCampaignLevel];
+    // Without it the vehicles of the opening are missing.
+    if (!same || (_campaign->opening() && !_level->play->opening())) return [self loadCampaignLevel];
     if (!_level->play->start(error, _campaign.get())) return [self campaignFailed:error];
     [self enterLevel:_level];
     [self hidePanel];
@@ -618,7 +870,7 @@ NSString* str(const std::string& s) {
     if (!missing.empty()) {
         runlog::line("Missing for \"%s\": %s", _campaign->map().c_str(), missing.c_str());
         [self showPanel:@"A file is missing" body:str(game::Campaign::missingText(missing))];
-        [_panel addButton:@"Choose a level" primary:NO action:^{ [weak openPicker]; }];
+        [_panel addButton:@"Choose a level" primary:NO action:^{ [weak openMenuAt:app::MenuPage::Levels]; }];
         [_panel addButton:@"Check again" primary:YES action:^{ [weak checkFolder]; }];
         return;
     }
@@ -653,7 +905,7 @@ NSString* str(const std::string& s) {
 
 - (void)couldNotSave:(const std::string&)error {
     runlog::line("Could not save: %s", error.c_str());
-    if (self.presentedViewController || !_panel.hidden) return;
+    if (self.presentedViewController || ![self uncovered]) return;
     __weak GameViewController* weak = self;
     [self showPanel:@"Could not save" body:str(error)];
     [_panel addButton:@"OK" primary:YES action:^{ [weak hidePanel]; }];
@@ -686,42 +938,17 @@ NSString* str(const std::string& s) {
     [_panel addButton:@"Play" primary:YES action:^{ [weak hidePanel]; }];
 }
 
-- (void)openThings {
-    if (_loading || self.presentedViewController || !_level || !_level->play || !_panel.hidden) return;
-    [_gameButtons releaseAll];
-    [_controls input].cancelAll();
-    __weak GameViewController* weak = self;
-    ThingsView* list = [[ThingsView alloc] initWithGame:_level->play->game() use:^(const std::string& item) { [weak useThing:item]; }];
-    UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:list];
-    nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    [self presentViewController:nav animated:YES completion:nil];
-}
-
 - (void)useThing:(const std::string&)item {
     if (!_level || !_level->play) return;
     game::Game& g = _level->play->game();
     if (game::isWeapon(item)) g.selectWeapon(item);
     else if (game::isThrowable(item)) g.selectThrowable(item);
+    else if (!g.usable(item).empty()) g.useItem(item);
     else if (game::isBandage(item)) _healQueued = YES;
 }
 
-// A controller cannot move through the lists, but it can close them again.
-- (void)closeListWithPad {
-    GCExtendedGamepad* pad = [self gamepad];
-    if (!pad) return;
-    const BOOL things = pad.buttonOptions.isPressed, menu = pad.buttonMenu.isPressed, back = pad.buttonB.isPressed;
-    if (([self.presentedViewController isKindOfClass:UINavigationController.class]) && !self.presentedViewController.isBeingDismissed &&
-        ((things && !_padThingsWasDown) || (menu && !_padMenuWasDown) || (back && !_padBackWasDown)))
-        [self dismissViewControllerAnimated:YES completion:nil];
-    _padThingsWasDown = things, _padMenuWasDown = menu, _padBackWasDown = back;
-    _padHeld = YES;
-}
-
 - (void)pick:(NSInteger)index {
-    if (index == -2) return [self askForNewGame];
-    if (index == -3) return [self continueCampaign];
-    if (index < 0) return [self playTestLevel];
-    if (size_t(index) >= _levels.size()) return;
+    if (index < 0 || size_t(index) >= _levels.size()) return;
     LevelRegistry::Entry e = _levels[size_t(index)];
     [self loadLevel:&e campaign:nullptr then:^{ [self hidePanelUnlessMissing]; }];
 }
@@ -735,7 +962,8 @@ NSString* str(const std::string& s) {
     if (_loading) return;
     _loading = YES;
     if (_level && _level->campaign && _level->play->game().calm()) [self save];
-    [self showPanel:@"Loading" body:entry ? str(entry->info.title) : @"Test level"];
+    [_loadingView beginTitle:entry ? str(entry->info.title) : @"Test level"];
+    [self showLoading];
     const std::string title = entry ? entry->info.title : "Test level";
     runlog::level(title);
     runlog::phase("Loading \"" + title + "\"");
@@ -747,9 +975,16 @@ NSString* str(const std::string& s) {
     }
     const BOOL effects = _effects;
     BOOL builtIn = !entry;
+    const bool opening = campaign && campaign->opening();
     LevelRegistry::Entry e = entry ? *entry : LevelRegistry::Entry{};
     std::string folder = _gameFolder ? _gameFolder.fileSystemRepresentation : "";
     MetalRenderer* renderer = _renderer.get();
+    using Part = app::LoadProgress::Part;
+    void (^tell)(Part, float) = ^(Part part, float done) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (self->_loading) [self->_loadingView setPart:part done:done];
+        });
+    };
     dispatch_async(_loader, ^{
         runlog::guardThread();
         auto level = std::make_shared<Level>();
@@ -766,17 +1001,15 @@ NSString* str(const std::string& s) {
                 options.memoryBudget = [Diagnostics bytesFree] / 2;
                 options.blockFormats = renderer->blockFormats();
                 std::string phase;
-                options.progress = [self, phase](float f, const char* what) mutable {
+                options.progress = [tell, phase](float f, const char* what) mutable {
                     if (what && phase != what) runlog::phase("Loading: " + (phase = what));
-                    NSString* text = [NSString stringWithFormat:@"%.0f%%  %s", f * 100, what ? what : ""];
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        if (self->_loading) [self->_panel setTitle:@"Loading" body:text];
-                    });
+                    tell(Part::Level, f);
                     return true;
                 };
                 if (campaign || game::isPlayable(e.info.id)) {
+                    tell(Part::Mission, 0);
                     level->play = std::make_unique<PlaySession>();
-                    ok = level->play->load(folder, e.info.id, error);
+                    ok = level->play->load(folder, e.info.id, opening, error);
                     if (ok) level->play->addTo(options);
                 }
                 ok = ok && LevelRegistry::load(e, folder, options, scene, error);
@@ -784,11 +1017,13 @@ NSString* str(const std::string& s) {
             }
             if (ok) {
                 runlog::phase("Loading: copying to the GPU");
+                tell(Part::Graphics, 0);
                 level->gpu = renderer->uploadAndRelease(scene, error);
                 ok = level->gpu != nullptr;
             }
             if (ok) {
                 runlog::phase("Loading: collision");
+                tell(Part::Collision, 0);
                 level->name = scene.name;
                 level->spawn = scene.spawn;
                 level->tuning = CameraTuning::forUnits(scene.unitsPerMeter);
@@ -800,6 +1035,8 @@ NSString* str(const std::string& s) {
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_loading = NO;
             std::string why = error;
+            [self->_loadingView finish];
+            if (level->play) level->play->apply(self->_settings);
             const bool good = ok && (!level->play || level->play->start(why, campaign.get()));
             if (good) {
                 runlog::phase("Playing");
@@ -819,11 +1056,14 @@ NSString* str(const std::string& s) {
 }
 
 - (void)enterLevel:(std::shared_ptr<Level>)level {
+    [_townView show:nullptr pad:nil dt:0];  // what it showed belongs to the level before
+    _inTown = NO;
     _level = level;
     _resolution.reset();
     [self updateResolution];
     if (level->gpu) runlog::line("On the GPU: %zu MB, %zu draws", level->gpu->bytes / kMegabyte, level->gpu->draws.items().size());
-    _endShown = NO, _completeFor = 0, _sprinting = NO;
+    _endShown = NO, _completeFor = 0, _sprinting = NO, _aimingNow = NO;
+    _haptics.reset();
     _gameButtons.aiming = NO;
     if (_gameButtons.crouching) [_gameButtons toggleCrouch];
     auto mode = level->collision.empty() ? CameraController::Mode::Fly : CameraController::Mode::Walk;
@@ -844,25 +1084,11 @@ NSString* str(const std::string& s) {
 
 // ---- The mission ----------------------------------------------------------------------------
 
-- (void)askToRestart {
-    if (_loading || self.presentedViewController || !_level || !_level->play) return;
-    const BOOL campaign = _level->campaign != nullptr;
-    UIAlertController* a = [UIAlertController alertControllerWithTitle:campaign ? @"Go back to the last save?" : @"Start the mission over?"
-                                                               message:nil
-                                                        preferredStyle:UIAlertControllerStyleAlert];
-    __weak GameViewController* weak = self;
-    [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    [a addAction:[UIAlertAction actionWithTitle:campaign ? @"Go back" : @"Start over" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) { [weak restart]; }]];
-    [_gameButtons releaseAll];
-    [_controls input].cancelAll();
-    [self presentViewController:a animated:YES completion:nil];
-}
-
 - (void)restart {
     if (!_level || !_level->play) return;
     if (_level->campaign) {
         _campaign = _level->campaign;
-        return [self continueCampaign];
+        return [self continueCampaign:_slot];
     }
     std::string error;
     if (!_level->play->start(error)) return [self showPanel:@"Could not start the mission" body:str(error)];
@@ -880,7 +1106,7 @@ NSString* str(const std::string& s) {
     __weak GameViewController* weak = self;
     [_panel addButton:@"Look around" primary:NO action:^{ [weak hidePanel]; }];
     [_panel addButton:@"Play again" primary:NO action:^{ [weak restart]; }];
-    [_panel addButton:@"Choose a level" primary:YES action:^{ [weak hidePanel]; [weak openMenu]; }];
+    [_panel addButton:@"Choose a level" primary:YES action:^{ [weak openMenuAt:app::MenuPage::Levels]; }];
 }
 
 - (BOOL)playing {
@@ -889,14 +1115,23 @@ NSString* str(const std::string& s) {
 
 - (game::GameInput)gatherGameInput:(float)dt {
     game::GameInput in;
+    if (_inTown) {
+        // The controller works the shop; only the menu comes before it.
+        GCExtendedGamepad* pad = [self gamepad];
+        const BOOL menu = pad && pad.buttonMenu.isPressed;
+        if (menu && !_padMenuWasDown) [self openMenu];
+        _padMenuWasDown = menu, _padHeld = _padCrouchWasDown = _padThingsWasDown = YES;
+        return in;
+    }
     TouchInput& touch = [_controls input];
     Vec2 move = touch.move(), look = touch.takeLook();
     [_gameButtons addTo:in];
+    look = look * _settings.lookScale(false, _aimingNow);
     if (GCExtendedGamepad* pad = [self gamepad]) {
         const Vec2 l = applyDeadZone({pad.leftThumbstick.xAxis.value, pad.leftThumbstick.yAxis.value}, 0.12f);
         const Vec2 r = applyDeadZone({pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value}, 0.10f);
         move = move + l;
-        const float speed = 3.0f * length(r) * dt;
+        const float speed = 3.0f * length(r) * dt * _settings.lookScale(true, _aimingNow);
         look = look + Vec2{-r.x * speed, r.y * speed * 0.7f};
         const BOOL a = pad.buttonA.isPressed, b = pad.buttonB.isPressed, x = pad.buttonX.isPressed, y = pad.buttonY.isPressed;
         const BOOL menu = pad.buttonMenu.isPressed, things = pad.buttonOptions.isPressed;
@@ -910,6 +1145,9 @@ NSString* str(const std::string& s) {
             in.throttle = pad.rightTrigger.value - pad.leftTrigger.value;
             if (!_padHeld) in.boost |= a, in.handbrake |= x || b, in.use |= y;
             in.recover |= pad.dpad.up.isPressed;
+            in.fire |= pad.rightShoulder.isPressed;
+            in.nextWeapon |= pad.leftShoulder.isPressed;
+            in.heal |= pad.dpad.down.isPressed;
         } else {
             in.fire |= pad.rightTrigger.value > 0.4f;
             in.aim |= pad.leftTrigger.value > 0.4f;
@@ -932,7 +1170,7 @@ NSString* str(const std::string& s) {
         if (length(l) > 0 || length(r) > 0 || pad.rightTrigger.value > 0.4f || pad.leftTrigger.value > 0.4f || a || b || x || y || pad.rightShoulder.isPressed ||
             pad.leftShoulder.isPressed)
             [self setUsingPad:YES];
-        _padCrouchWasDown = _padBackWasDown = b, _padMenuWasDown = menu, _padThingsWasDown = things;
+        _padCrouchWasDown = b, _padMenuWasDown = menu, _padThingsWasDown = things;
     }
     if (move.y < 0.3f) _sprinting = NO;
     in.right = clampf(move.x, -1, 1);
@@ -940,7 +1178,7 @@ NSString* str(const std::string& s) {
     // On the glass the stick pushed all the way forward runs.
     in.sprint = _sprinting || (!_usingPad && in.forward > 0.96f);
     in.yaw = look.x;
-    in.pitch = look.y;
+    in.pitch = look.y * _settings.pitchSign();
     in.heal |= _healQueued;
     _healQueued = NO;
     return in;
@@ -994,15 +1232,17 @@ NSString* str(const std::string& s) {
 }
 
 - (void)updateControlsVisibility {
-    BOOL panel = _panel && !_panel.hidden, playing = [self playing];
+    BOOL panel = _panel && _menuView && ![self uncovered], playing = [self playing];
+    if (_inTown) panel = YES;  // it has its own buttons
     _hud.hidden = panel;
     _controls.hidden = panel;
     _controls.stickHidden = _usingPad;
     _actionButtons.hidden = panel || _usingPad || playing;
     _topButtons.hidden = panel;
     _modeButton.hidden = playing;
-    _restartButton.hidden = _thingsButton.hidden = !_level || !_level->play;
-    _restartButton.accessibilityLabel = _level && _level->campaign ? @"Go back to the last save" : @"Restart mission";
+    _thingsButton.hidden = !_level || !_level->play;
+    _townView.usingPad = _usingPad;
+    _menuView.showsFocus = _panel.showsFocus = _usingPad;
     _gameHud.usingPad = _usingPad;
     _gameHud.hidden = panel || !playing;
     _gameButtons.hidden = panel || !playing || _usingPad;
@@ -1034,6 +1274,7 @@ NSString* str(const std::string& s) {
     MoveInput in;
     TouchInput& touch = [_controls input];
     Vec2 move = touch.move(), look = touch.takeLook();
+    look = look * _settings.lookScale(false, false);
     in.jump = _jumpQueued;
     _jumpQueued = NO;
     in.up = (_upHeld ? 1.0f : 0.0f) - (_downHeld ? 1.0f : 0.0f);
@@ -1042,7 +1283,7 @@ NSString* str(const std::string& s) {
         Vec2 l = applyDeadZone({pad.leftThumbstick.xAxis.value, pad.leftThumbstick.yAxis.value}, 0.12f);
         Vec2 r = applyDeadZone({pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value}, 0.10f);
         move = move + l;
-        float speed = 3.0f * length(r) * dt;  // gentle near the centre, 3 rad/s at the edge
+        float speed = 3.0f * length(r) * dt * _settings.lookScale(true, false);  // gentle near the centre, 3 rad/s at the edge
         look = look + Vec2{-r.x * speed, r.y * speed * 0.7f};
         in.jump = in.jump || pad.buttonA.isPressed;
         in.up += (pad.buttonA.isPressed ? 1.0f : 0.0f) - (pad.buttonB.isPressed ? 1.0f : 0.0f);
@@ -1058,7 +1299,7 @@ NSString* str(const std::string& s) {
     in.forward = clampf(move.y, -1, 1);
     in.up = clampf(in.up, -1, 1);
     in.yaw = look.x;
-    in.pitch = look.y;
+    in.pitch = look.y * _settings.pitchSign();
     return in;
 }
 
@@ -1075,15 +1316,30 @@ NSString* str(const std::string& s) {
     _lastFrame = now;
 
     FrameCamera cam;
-    BOOL playing = _panel.hidden && !self.presentedViewController;
+    if (!_loadingView.hidden) [_loadingView advance:dt];
+    if (self.presentedViewController || !_menuView.hidden || !_panel.hidden) [self driveMenuWithPad:dt];
+    BOOL playing = [self uncovered] && !self.presentedViewController;
     const DynamicFrame* moving = nullptr;
-    if (self.presentedViewController) [self closeListWithPad];
     if (_level && _level->play) {
         PlaySession& play = *_level->play;
         play.setPaused(!playing);
         play.update(dt, playing ? [self gatherGameInput:dt] : game::GameInput());
+        game::Screen* screen = playing ? play.game().screen() : nullptr;
+        if ((screen != nullptr) != _inTown) {
+            _inTown = screen != nullptr;
+            [self updateControlsVisibility];
+        }
+        [_townView show:screen pad:[self gamepad] dt:dt];
         const game::GameView v = play.game().view();
-        const game::HudState hud = play.game().hud();
+        game::HudState hud = play.game().hud();
+        _aimingNow = hud.aim > 0.5f;
+        if (playing && _settings.vibration) {
+            GCController* shaking = _usingPad ? [self gamepad].controller : nil;
+            for (const app::Haptic& h : _haptics.update(hud, dt)) [_phoneHaptics play:h controller:shaking];
+        } else {
+            _haptics.reset();
+        }
+        if (!_settings.subtitles) hud.subtitle.clear(), hud.speaker.clear();
         cam.view = game::viewMatrix(v);
         cam.eye = v.eye, cam.fovY = v.fovY, cam.nearPlane = _level->tuning.nearPlane;
         moving = &play.frame();
@@ -1114,7 +1370,7 @@ NSString* str(const std::string& s) {
     cam.time = float(std::fmod(_time, 3600));
     _time += dt;
     std::shared_ptr<GpuScene> gpu = _level ? _level->gpu : nullptr;
-    if (gpu && playing && !_loading && _resolution.add(float(_renderer->stats().gpuMs), dt)) [self updateResolution];
+    if (gpu && playing && !_loading && _settings.pictureScale() == 0 && _resolution.add(float(_renderer->stats().gpuMs), dt)) [self updateResolution];
     _renderer->draw(view, gpu, cam, moving);
     double cpu = (CACurrentMediaTime() - now) * 1000;
     _cpuMs += (cpu - _cpuMs) * 0.05;
@@ -1149,7 +1405,7 @@ NSString* str(const std::string& s) {
     Vec3 f = _level && _level->play ? _level->play->game().playerFeet() : _camera.feet();
     runlog::line("%.0f fps, worst frame %.0f ms, gpu %.1f ms, picture %.0f%%, %zu draws, %zuk triangles, pages %zu + %zu waiting, "
                  "%zu MB used, %zu free, at %.0f %.0f %.0f",
-                 _logFrames / (now - _logTime), _logWorst, s.gpuMs, double(_resolution.scale()) * 100, s.drawCalls, s.triangles / 1000,
+                 _logFrames / (now - _logTime), _logWorst, s.gpuMs, double([self pictureScale]) * 100, s.drawCalls, s.triangles / 1000,
                  s.pagesLoaded, s.pagesWaiting, [Diagnostics bytesInUse] / kMegabyte, [Diagnostics bytesFree] / kMegabyte, double(f.x),
                  double(f.y), double(f.z));
     _logTime = now, _logWorst = _logFrames = 0;
@@ -1169,9 +1425,10 @@ NSString* str(const std::string& s) {
                                                 "picture %.0f x %.0f (%.0f%%)\n%zu draws, %.0fk triangles, %zu sprites\n"
                                                 "pages: %zu loaded, %zu waiting, room %.0f MB",
                                                _fps, _worstShown, _cpuMs, s.gpuMs, memory, double(runlog::peakBytes()) / 1e6,
-                                               _view.drawableSize.width, _view.drawableSize.height, double(_resolution.scale()) * 100,
+                                               _view.drawableSize.width, _view.drawableSize.height, double([self pictureScale]) * 100,
                                                s.drawCalls, double(s.triangles) / 1000, s.sprites, s.pagesLoaded, s.pagesWaiting,
                                                double(s.poolBytes) / 1e6];
+    else if (!_settings.showFrameRate) _hud.text = @"";
     else if ([self playing]) _hud.text = [NSString stringWithFormat:@"%.0f fps", _fps];
     if (_savedTime > 0 && CACurrentMediaTime() - _savedTime < 2.5) _hud.text = [_hud.text stringByAppendingString:@"\nSaved"];
     std::string error = _renderer->lastGpuError();
@@ -1185,11 +1442,11 @@ NSString* str(const std::string& s) {
         @"drawsVisible" : @(s.drawsVisible), @"drawsTotal" : @(s.drawsTotal), @"drawCalls" : @(s.drawCalls),
         @"triangles" : @(s.triangles), @"level" : _level ? str(_level->name) : @"", @"gpuError" : str(error),
         @"feet" : @[ @(f.x), @(f.y), @(f.z) ], @"grounded" : @(_camera.grounded()),
-        @"device" : _view.device.name, @"nativeBC" : @(_renderer->nativeBC()), @"panel" : @(!_panel.hidden),
+        @"device" : _view.device.name, @"nativeBC" : @(_renderer->nativeBC()), @"panel" : @(![self uncovered]), @"menu" : _menuView.hidden ? @"" : str(_menuView.menu.title()), @"settings" : str(_settings.text()),
         @"yaw" : @(_camera.yaw()), @"pitch" : @(_camera.pitch()), @"flying" : @(_camera.mode() == CameraController::Mode::Fly),
         @"controller" : [self gamepad].controller.vendorName ?: @"",
         @"folderFound" : @(_gameFolder != nil),
-        @"scale" : @(_resolution.scale()), @"pagesWaiting" : @(s.pagesWaiting), @"sprites" : @(s.sprites),
+        @"scale" : @([self pictureScale]), @"pagesWaiting" : @(s.pagesWaiting), @"sprites" : @(s.sprites),
         @"lastEnd" : [Diagnostics lastEnd] ?: @"",
         @"playing" : @([self playing]), @"aiming" : @(_gameButtons.aiming), @"crouching" : @(_gameButtons.crouching),
         @"taps" : @[ @(_previewTaps[0]), @(_previewTaps[1]), @(_previewTaps[2]), @(_previewTaps[3]) ],
@@ -1198,7 +1455,7 @@ NSString* str(const std::string& s) {
         ],
     };
     NSData* json = [NSJSONSerialization dataWithJSONObject:status options:NSJSONWritingPrettyPrinted error:nil];
-    _hud.accessibilityValue = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
+    _hud.accessibilityValue = _menuView.status = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
     [json writeToURL:[GameFolder.documents URLByAppendingPathComponent:@"status.json"] atomically:YES];
 }
 

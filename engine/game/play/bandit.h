@@ -8,7 +8,13 @@
 //   Throw    throws its stick or a dagger from further away
 //   Cover    runs to a place behind something, hides there and leans out to fire
 //   Search   lost the player; looks around, then goes back
-//   Dead
+//   Traverse climbs, vaults or drops where the path data have an animated move for that
+//   React    dives under fire, staggers, or stops for a show of rage
+//   Dead     falls as its death animation has it and then as a Ragdoll
+//
+// Mutants are of this kind too. What sets them apart comes from their decls and from the events of their clips; only
+// how they run at one is decided here, see mutant_. The blows are in bandit_melee.cpp, the moves over things and the
+// falling in bandit_traverse.cpp.
 #pragma once
 #include "engine/anim/character.h"
 #include "engine/core/character_motion.h"
@@ -16,6 +22,7 @@
 #include "engine/game/play/bandit_traits.h"
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/projectile.h"
+#include "engine/game/play/ragdoll.h"
 
 namespace rage::game {
 
@@ -23,7 +30,7 @@ class Game;
 
 class Bandit {
 public:
-    enum class State : uint8_t { Idle, Enter, Notice, Chase, Shoot, Strike, Throw, Cover, Search, Dead };
+    enum class State : uint8_t { Idle, Enter, Notice, Chase, Shoot, Strike, Throw, Cover, Search, Traverse, React, Dead };
 
     Bandit(Game& game, const Entity& entity);
 
@@ -64,12 +71,26 @@ public:
     const BanditTraits& traits() const { return traits_; }
     // Behind cover and not leaning out.
     bool hiding() const { return state_ == State::Cover && (act_ == Act::Hide || act_ == Act::Reload); }
+    bool gone() const { return gone_; }  // the body went away
+    const Ragdoll& ragdoll() const { return doll_; }
     // The place it is in or on its way to; null if none.
     const Vec3* coverSpot() const { return state_ == State::Cover ? &spot_ : nullptr; }
     void comment(Game& game, const char* event, float chance) { say(game, event, chance); }
     bool searched = false;  // the player took what the body had
 
 private:
+    // Part of a swing that is dangerous, from the events of its clip.
+    struct Blow {
+        float from = 0, until = 0;             // frames
+        enum class With : uint8_t { Weapon, Joints } with = With::Weapon;
+        bool left = false, right = false;      // which hand's weapon; neither: both
+        std::string tag;                       // on the weapon
+        bool blunt = false;                    // a punch or stamp: hits all that is close in front
+        int a = -1, b = -1;                    // joints it is between; b may be -1
+        float damage = 0;                      // 0: as the strike
+        bool landed = false, swung = false;
+        Vec3 last[2];                          // where the end was a step ago
+    };
     void enter(Game& game, State s);
     void findPost(Game& game, const Entity& self);
     void perceive(Game& game, float dt);
@@ -84,6 +105,24 @@ private:
     bool burst(Game& game, float dt);  // pulls the trigger as its weapon wants. False: the clip is empty
     void reload(Game& game, const std::string& alias);
     bool startStrike(Game& game, float distance);
+    void readBlows(Game& game);
+    bool blowPlace(const Blow& blow, bool left, Vec3& from, Vec3& to);
+    bool lands(Game& game, Blow& blow);
+    float strikeScale(Game& game);  // of the root motion, for this moment
+    bool react(Game& game, std::initializer_list<const char*> what);  // false if it has no animation for any
+    bool dive(Game& game);
+    bool stagger(Game& game, bool front);
+    const NavMesh& nav(const Game& game) const;
+    // Moves over things and into the level: clips played one after another with nothing in the way, bent so that they
+    // end at `to` if that is known.
+    bool startWay(Game& game, State as, std::vector<std::string> clips, Vec3 from, float yaw, const Vec3* to);
+    bool traverse(Game& game, size_t traversal, Vec3 from);
+    bool traverseTo(Game& game, const Entity& traversal);
+    void moveOn(Game& game, const RigidTransform& moved);
+    void stepWay(Game& game, float dt);
+    void findGate(Game& game, const Entity& self);
+    void fall(Game& game, float dt);
+    bool startFalling(Game& game);
     void hurl(Game& game, float dt);
     bool findCover(Game& game);
     void cover(Game& game, float dt);
@@ -124,7 +163,15 @@ private:
     int speakingPriority_ = 0;
     std::map<std::string, float> damageScales_;
     std::string routine_;   // clip to loop while idle
-    std::string entrance_;  // clip that brings it into the level
+    std::vector<std::string> entrance_;  // clips that bring it into the level
+    bool mutant_ = false;   // comes running, in numbers, and does not care
+    float run_ = 230;       // how fast it goes at the player
+    std::string running_ = "combat/runforward";
+    std::shared_ptr<const MoveTable> moves_;  // may be null
+    std::vector<int> moveOf_;                 // by number of the path data's traversal; -1: cannot
+    bool large_ = false;                      // goes by the path data for large ones
+    bool stiff_ = false;                      // its death animations need no physics
+    float fades_ = 0;                         // its body goes away at some time
     bool turret_ = false;   // stays where it is
     bool sits_ = false;     // see sit()
     std::string death_;     // clip of its end there
@@ -170,7 +217,15 @@ private:
     float strikeFor_ = 0, strikeDamage_ = 0, strikeScale_ = 1;
     std::string strikeAlias_;
     bool strikeMoves_ = false;
-    float leapWait_ = 2, throwWait_ = 1;
+    std::vector<Blow> blows_;
+    // The frames between which the clip's root motion is stretched to arrive at the player.
+    float stretchFrom_ = -1, stretchTo_ = -1, stretchLeast_ = 1, stretchMost_ = 1.5f;
+    bool leaps_ = false, stretching_ = false;
+    float hop_ = 0;                            // how high it is over its place while leaping
+    float strikeWait_ = 0;
+    float leapWait_ = 2, throwWait_ = 1, reactWait_ = 0, diveWait_ = 0;
+    std::string react_;
+    bool reactMoves_ = false;
     bool thrown_ = false, empty_ = false;  // empty_: nothing in the right hand for the moment
 
     // Cover. The sides are 1 left, -1 right and 0 over it.
@@ -181,6 +236,25 @@ private:
     int side_ = 0;
     float inAct_ = 0, actFor_ = 0, coverWait_ = 0;
     Vec3 leaned_;           // how far leaning out moved it
+
+    // A move over something: see startWay.
+    struct Way {
+        std::vector<std::string> clips;
+        size_t at = 0;
+        int traversal = -1;
+        State after = State::Chase;
+        Vec3 place, off, miss;   // where the clips alone would have it, and what is added at the start and by the end
+        float yaw = 0, turn = 0; // the same for the direction
+        float length = 0, gone = 0, time = 0;
+    } way_;
+    EntityId gate_ = kNoEntity;             // a traversal it was told to come in by
+    float gateFor_ = 0;
+
+    // A dead body.
+    Ragdoll doll_;
+    int fallWait_ = 0;
+    float airborne_ = 0, dead_ = 0;
+    bool gone_ = false;
 
     // Looks.
     ClipPlayer player_;

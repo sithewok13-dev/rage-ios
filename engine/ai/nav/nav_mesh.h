@@ -43,6 +43,8 @@ struct NavOptions {
     const Aabb* obstacles = nullptr;
     size_t obstacleCount = 0;
     float snapDistance = 96;            // how far start and goal may be from the floor
+    // One number for each of NavMesh::traversals(): those with a negative one are not for this character. Null: all are.
+    const std::vector<int>* traversals = nullptr;
 };
 
 struct NavHit {
