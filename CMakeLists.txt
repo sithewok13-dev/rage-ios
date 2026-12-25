@@ -1,0 +1,62 @@
+cmake_minimum_required(VERSION 3.22)
+
+# Linux/macOS: engine library, tests and the rage_preview tool.
+# iOS (-DCMAKE_SYSTEM_NAME=iOS -G Xcode): engine library and the app in apple/.
+project(rage_ios LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "" FORCE)
+endif()
+option(RAGE_SANITIZE "Build with address and undefined-behaviour sanitizers" OFF)
+option(RAGE_WERROR "Treat warnings in platform code as errors" OFF)
+if(RAGE_SANITIZE)
+  add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+find_package(Threads REQUIRED)
+
+function(rage_warnings target)
+  target_compile_options(${target} PRIVATE -Wall -Wextra $<$<BOOL:${RAGE_WERROR}>:-Werror>)
+endfunction()
+
+file(GLOB RAGE_ENGINE_SOURCES CONFIGURE_DEPENDS
+  engine/core/*.cpp engine/core/*.h engine/scene/*.cpp engine/scene/*.h engine/render/*.cpp engine/render/*.h)
+add_library(rage_engine STATIC ${RAGE_ENGINE_SOURCES})
+target_include_directories(rage_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+rage_warnings(rage_engine)
+
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  enable_testing()
+endif()
+
+# Game data readers, once they exist. See engine/scene/level_provider.h.
+add_library(rage_levels INTERFACE)
+target_link_libraries(rage_levels INTERFACE rage_engine)
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/engine/formats/CMakeLists.txt)
+  add_subdirectory(engine/formats)
+  if(TARGET rage_formats)
+    target_link_libraries(rage_levels INTERFACE rage_formats rage_engine)
+    target_compile_definitions(rage_levels INTERFACE RAGE_HAVE_FORMATS=1)
+  endif()
+endif()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  add_subdirectory(apple)
+  return()
+endif()
+
+add_library(rage_software STATIC engine/render/preview/software_renderer.cpp)
+target_link_libraries(rage_software PUBLIC rage_engine Threads::Threads)
+rage_warnings(rage_software)
+
+add_executable(rage_preview engine/render/preview/main.cpp)
+target_link_libraries(rage_preview PRIVATE rage_software rage_levels)
+rage_warnings(rage_preview)
+
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tools/CMakeLists.txt)
+  add_subdirectory(tools)
+endif()
+add_subdirectory(tests)

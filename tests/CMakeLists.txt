@@ -1,0 +1,6 @@
+file(GLOB RAGE_PLATFORM_TESTS CONFIGURE_DEPENDS platform_*.cpp)
+add_executable(rage_platform_tests ${RAGE_PLATFORM_TESTS})
+target_link_libraries(rage_platform_tests PRIVATE rage_software)
+rage_warnings(rage_platform_tests)
+add_test(NAME platform COMMAND rage_platform_tests)
+add_test(NAME preview_cli COMMAND rage_preview --size 320x180 --stats --out ${CMAKE_CURRENT_BINARY_DIR}/preview.png)

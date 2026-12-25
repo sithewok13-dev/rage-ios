@@ -1,0 +1,14 @@
+build*/
+.DS_Store
+xcuserdata/
+*.xcodeproj/
+*.ipa
+# Game data must never be committed.
+/Rage/
+/RAGE/
+*.resources
+*.streamed
+*.pages
+*.vmtr
+*.index
+*.header
