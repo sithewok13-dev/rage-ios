@@ -29,11 +29,7 @@ wait_for() {  # wait_for FILE SECONDS
 }
 screenshot() {
   xcrun simctl io "$udid" screenshot "$out/$1.png"
-  # The simulator hands over the portrait panel; turn it the way the app is held.
-  local w h
-  w=$(sips -g pixelWidth "$out/$1.png" | awk '/pixelWidth/ {print $2}')
-  h=$(sips -g pixelHeight "$out/$1.png" | awk '/pixelHeight/ {print $2}')
-  if [ "$h" -gt "$w" ]; then sips -r 270 "$out/$1.png" >/dev/null; fi
+  "$here/upright.sh" "$out/$1.png"
 }
 check() {  # check PYTHON_EXPRESSION, with the status as s
   python3 - "$docs/status.json" "$1" <<'PY'

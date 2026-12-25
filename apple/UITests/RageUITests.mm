@@ -32,7 +32,7 @@
     NSString* dir = NSProcessInfo.processInfo.environment[@"RAGE_SCREENSHOTS"];
     if (!dir) return;
     NSString* path = [dir stringByAppendingPathComponent:[name stringByAppendingString:@".png"]];
-    XCTAssertTrue([_app.screenshot.PNGRepresentation writeToFile:path atomically:YES]);
+    XCTAssertTrue([XCUIScreen.mainScreen.screenshot.PNGRepresentation writeToFile:path atomically:YES]);
 }
 
 - (void)dragFrom:(CGVector)a to:(CGVector)b hold:(NSTimeInterval)hold {
