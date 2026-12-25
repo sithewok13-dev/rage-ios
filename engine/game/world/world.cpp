@@ -14,7 +14,8 @@ constexpr size_t kMaxDeliveries = 20000;
 constexpr size_t kMaxQueue = 60000;
 constexpr int kMaxBindDepth = 32;
 // Limits on a saved state, far above what play reaches.
-constexpr uint16_t kStateVersion = 1;
+constexpr uint16_t kStateVersion = 2;  // 1 had no entities made during play
+constexpr size_t kMaxMade = 4096;
 constexpr size_t kMaxEntities = 1u << 20;
 constexpr uint64_t kMaxTick = 1ull << 40;
 constexpr uint64_t kMaxDraws = 1u << 28;  // about a second to run through
@@ -26,6 +27,15 @@ Axis axisFrom(const LevelEntity& e) {
 }
 
 Aabb moved(const Aabb& b, Vec3 by) { return {b.min + by, b.max + by}; }
+
+void axisState(StateIo& io, Axis& a) { io.io(a.x), io.io(a.y), io.io(a.z); }
+
+void fieldState(StateIo& io, Field& f, int depth = 0) {
+    if (depth > 64) return io.fail();
+    io.io(f.key), io.io(f.type), io.io(f.value), io.io(f.quoted), io.io(f.block), io.io(f.replaces);
+    f.children.resize(io.count(f.children.size(), 19));
+    for (Field& c : f.children) fieldState(io, c, depth + 1);
+}
 
 }  // namespace
 
@@ -87,12 +97,17 @@ const char* eventName(Event::Type t) {
         "Activated", "Unhandled", "Shown", "Hidden", "Removed", "Spawned", "Teleported", "Damaged", "Died",
         "JobChanged", "JobReward", "NoteGiven", "NoteRemoved", "LayerOn", "LayerOff", "LayersPending", "SoundStart",
         "SoundStop", "DoorSound", "MoveStarted", "MoveDone", "ScriptCall", "ScriptTrigger", "LevelTransition",
-        "CinematicStarted", "ItemGiven", "GameStateSet", "ZiplineUsed"};
-    static_assert(sizeof(names) / sizeof(names[0]) == size_t(Event::Type::ZiplineUsed) + 1);
+        "CinematicStarted", "ItemGiven", "GameStateSet", "ZiplineUsed", "Signal"};
+    static_assert(sizeof(names) / sizeof(names[0]) == size_t(Event::Type::Signal) + 1);
     return size_t(t) < sizeof(names) / sizeof(names[0]) ? names[size_t(t)] : "?";
 }
 
-World::World(DeclLibrary& decls, JobLog& jobs) : decls_(decls), jobs_(jobs) { registerMissionClasses(*this); }
+World::World(DeclLibrary& decls, JobLog& jobs) : decls_(decls), jobs_(jobs) {
+    registerMissionClasses(*this);
+    registerScriptObjects(*this);
+    registerEffectClasses(*this);
+    registerSpawnClasses(*this);
+}
 
 // What saveState() writes, taken apart.
 struct World::SavedState {
@@ -102,6 +117,12 @@ struct World::SavedState {
     std::vector<EntityId> removed;  // sorted
     std::vector<std::pair<EntityId, std::vector<uint8_t>>> changed;
     std::optional<std::vector<uint8_t>> player;
+    struct SavedMade {
+        bool removed = false;  // then there is nothing else; it only keeps the others' ids
+        Made from;
+        std::vector<uint8_t> bytes;
+    };
+    std::vector<SavedMade> made;
     std::vector<EntityId> thinkers;
     struct SavedTimer {
         uint64_t tick, order;
@@ -123,7 +144,7 @@ struct World::SavedState {
 bool World::SavedState::state(StateIo& io, size_t entities) {
     uint16_t version = kStateVersion;
     io.io(version);
-    if (version != kStateVersion) io.fail();
+    if (version < 1 || version > kStateVersion) io.fail();
     io.io(level), io.io(seed), io.io(draws), io.io(tick), io.io(order);
     if (draws > kMaxDraws || tick > kMaxTick || order > kMaxTick) io.fail();
     io.io(layers), io.io(nextLayers);
@@ -131,9 +152,13 @@ bool World::SavedState::state(StateIo& io, size_t entities) {
         io.io(e);
         if (e < 0 || size_t(e) >= entities) io.fail();
     };
-    auto anyId = [&](EntityId& e) {  // also the player or none
+    auto anyId = [&](EntityId& e) {  // also the player, one made during play or none
         io.io(e);
-        if (e < kNoEntity || (e > 0 && size_t(e) > entities)) io.fail();
+        if (e < kNoEntity || (e > 0 && size_t(e) > entities + made.size())) io.fail();
+    };
+    auto someId = [&](EntityId& e) {
+        anyId(e);
+        if (e == kNoEntity) io.fail();
     };
     removed.resize(io.count(removed.size(), 4));
     for (EntityId& e : removed) id(e);
@@ -146,10 +171,19 @@ bool World::SavedState::state(StateIo& io, size_t entities) {
         if (!player) player.emplace();
         io.io(*player);
     }
+    if (version >= 2) {
+        made.resize(io.count(made.size(), 1));
+        if (made.size() > kMaxMade) io.fail();
+        for (SavedMade& m : made) {
+            io.io(m.removed);
+            if (m.removed || io.failed()) continue;
+            io.io(m.from.def), io.io(m.from.name), fieldState(io, m.from.over), io.io(m.from.origin), axisState(io, m.from.axis), io.io(m.bytes);
+        }
+    }
     thinkers.resize(io.count(thinkers.size(), 4));
-    for (EntityId& e : thinkers) id(e);
+    for (EntityId& e : thinkers) someId(e);
     timers.resize(io.count(timers.size(), 28));
-    for (SavedTimer& t : timers) io.io(t.tick), io.io(t.order), id(t.entity), io.io(t.token), anyId(t.activator);
+    for (SavedTimer& t : timers) io.io(t.tick), io.io(t.order), someId(t.entity), io.io(t.token), anyId(t.activator);
     queue.resize(io.count(queue.size(), 8));
     for (auto& [target, activator] : queue) anyId(target), anyId(activator);
     if (queue.size() > kMaxQueue || (io.reading() && io.left())) io.fail();
@@ -168,7 +202,9 @@ void World::entityState(StateIo& io, Entity& e) {
         io.enumeration(a.kind, ActorKind::OtherVehicle);
         io.io(a.box.min), io.io(a.box.max), io.io(a.health), io.io(a.maxHealth), io.io(a.dead), io.io(a.inCombat), io.io(a.group);
     }
-    if (e.logic) e.logic->state(io);
+    // One that was saved when its class or script had no behaviour yet starts with that as it is.
+    if (e.logic && !(io.reading() && !io.left())) e.logic->state(io);
+    if (e.script && !(io.reading() && !io.left())) e.script->state(io);
 }
 
 uint64_t World::levelHash() const {
@@ -200,6 +236,12 @@ std::vector<uint8_t> World::saveState() const {
         if (hashBytes(bytes.data(), bytes.size()) != e.fresh) s.changed.emplace_back(e.id, std::move(bytes));
     }
     if (player_ != kNoEntity) s.player = bytesOf(entities_[size_t(player_)]);
+    for (size_t k = 0; k < made_.size(); ++k) {
+        const Entity& e = entities_[mapEntities_ + 1 + k];
+        SavedState::SavedMade& m = s.made.emplace_back();
+        m.removed = !e.active;
+        if (e.active) m.from = made_[k], m.bytes = bytesOf(e);
+    }
     for (EntityId id : thinkers_)
         if (entities_[size_t(id)].active && entities_[size_t(id)].thinking) s.thinkers.push_back(id);
     for (auto timers = timers_; !timers.empty(); timers.pop()) {
@@ -223,6 +265,7 @@ bool World::restore(const SavedState& saved, std::string& problem) {
     std::vector<char> kept(entities_.size(), 0);
     for (size_t i = 0; i < mapEntities_; ++i) kept[i] = entities_[i].active && saved.wasThere(entities_[i]);
     if (resume && player_ != kNoEntity) kept[size_t(player_)] = 1;
+    for (size_t k = 0; k < saved.made.size(); ++k) kept[mapEntities_ + 1 + k] = entities_[mapEntities_ + 1 + k].active;
 
     // Take back what start() did for those that go on instead.
     events_.erase(std::remove_if(events_.begin(), events_.end(), [&](const Event& e) { return e.entity >= 0 && kept[size_t(e.entity)]; }),
@@ -257,11 +300,16 @@ bool World::restore(const SavedState& saved, std::string& problem) {
             return problem = "the saved state of " + entities_[size_t(id)].name + " is not usable", false;
     if (resume && saved.player && !apply(entities_[size_t(player_)], *saved.player))
         return problem = "the saved state of the player is not usable", false;
+    for (size_t k = 0; k < saved.made.size(); ++k)
+        if (Entity& e = entities_[mapEntities_ + 1 + k]; e.active && !apply(e, saved.made[k].bytes))
+            return problem = "the saved state of " + e.name + " is not usable", false;
     // Parents again, now that all of them are known.
     std::vector<EntityId> again;
     for (const auto& change : saved.changed)
         if (kept[size_t(change.first)]) again.push_back(change.first);
     if (resume && saved.player) again.push_back(player_);
+    for (size_t k = 0; k < saved.made.size(); ++k)
+        if (kept[mapEntities_ + 1 + k]) again.push_back(EntityId(mapEntities_ + 1 + k));
     for (EntityId id : again) {
         Entity& e = entities_[size_t(id)];
         Entity* p = get(e.bindParent);
@@ -286,7 +334,10 @@ bool World::restore(const SavedState& saved, std::string& problem) {
     if (resume) order_ = saved.order, nextLayers_ = saved.nextLayers;
     ++groupVersion_;
     for (size_t i = 0; i < kept.size(); ++i)
-        if (Entity& e = entities_[i]; kept[i] && e.logic) e.logic->resumed(*this, e);
+        if (Entity& e = entities_[i]; kept[i]) {
+            if (e.logic) e.logic->resumed(*this, e);
+            if (e.script) e.script->resumed(*this, e);
+        }
     return true;
 }
 
@@ -323,6 +374,8 @@ bool World::load(std::string_view text, const std::string& map, const ClipSource
 bool World::begin(std::string_view text, const SavedState* saved, std::string& error) {
     entities_.clear();
     byName_.clear();
+    made_.clear();
+    scripted_.clear();
     thinkers_.clear();
     touchable_.clear();
     actors_.clear();
@@ -346,6 +399,7 @@ bool World::begin(std::string_view text, const SavedState* saved, std::string& e
         e.id = EntityId(entities_.size() - 1);
         e.name = le.name;
         e.className = le.className;
+        e.def = le.inherit;
         e.layers = le.layers;
         e.fields = decls_.withInherited(le.inherit, fieldsFrom(edit));
         e.origin = {le.position[0], le.position[1], le.position[2]};
@@ -362,10 +416,11 @@ bool World::begin(std::string_view text, const SavedState* saved, std::string& e
     if (saved) {
         // Every id in it is below kMaxEntities; the hash covers the number of entities too.
         const auto beyond = [&](EntityId id) { return size_t(id) >= mapEntities_; };
+        const auto farBeyond = [&](EntityId id) { return size_t(id) > mapEntities_ + saved->made.size(); };
         if (saved->level != levelHash() || std::any_of(saved->removed.begin(), saved->removed.end(), beyond) ||
             std::any_of(saved->changed.begin(), saved->changed.end(), [&](const auto& c) { return beyond(c.first); }) ||
-            std::any_of(saved->thinkers.begin(), saved->thinkers.end(), beyond) ||
-            std::any_of(saved->timers.begin(), saved->timers.end(), [&](const auto& t) { return beyond(t.entity); })) {
+            std::any_of(saved->thinkers.begin(), saved->thinkers.end(), farBeyond) ||
+            std::any_of(saved->timers.begin(), saved->timers.end(), [&](const auto& t) { return farBeyond(t.entity); })) {
             stateProblem_ = "the level is not the one that was saved";
             return true;
         }
@@ -385,7 +440,14 @@ bool World::begin(std::string_view text, const SavedState* saved, std::string& e
             if (!byName_.count(lowerName(t))) dangling_.push_back(e.name + " -> " + t);
         if (!e.removed && layerWants(e)) first.push_back(e.id);
     }
-    if (saved && options_.resume && saved->player) addPlayer();
+    if (saved && ((options_.resume && saved->player) || !saved->made.empty())) {
+        addPlayer();
+        // Coming back, it only keeps its place until spawnPlayer().
+        if (!options_.resume || !saved->player) get(player_)->active = false, get(player_)->removed = true;
+        for (const SavedState::SavedMade& m : saved->made)
+            if (!make(m.from)) entities_.back().removed = true;
+            else first.push_back(entities_.back().id);
+    }
     bringIn(first);
     events_.erase(std::remove_if(events_.begin(), events_.end(), [](const Event& e) { return e.type == Event::Type::Spawned; }),
                   events_.end());
@@ -408,16 +470,19 @@ void World::bringIn(const std::vector<EntityId>& ids) {
         e.targets = e.fields.names("targets");
         e.actor.reset();
         e.clip.reset();
-        const Vec3 at = e.fields.vector("spawnPosition");
-        e.origin = at;
         const Axis unit;
-        if (const Field* m = e.fields.find("spawnOrientation.mat"))
-            e.axis = {m->vector("mat[0]", unit.x), m->vector("mat[1]", unit.y), m->vector("mat[2]", unit.z)};
-        else
-            e.axis = unit;
+        if (size_t(id) < mapEntities_) e.origin = e.fields.vector("spawnPosition");
+        if (size_t(id) < mapEntities_) {  // others are where they were made
+            const Field* m = e.fields.find("spawnOrientation.mat");
+            e.axis = m ? Axis{m->vector("mat[0]", unit.x), m->vector("mat[1]", unit.y), m->vector("mat[2]", unit.z)} : unit;
+        }
         const auto f = factories_.find(e.className);
         e.logic = f == factories_.end() ? nullptr : f->second();
         if (e.logic) e.logic->spawn(*this, e);
+        const std::string object = e.fields.text("scriptObject.type"), type = object.empty() ? e.fields.text("call") : object;
+        const auto s = type.empty() ? scripts_.end() : scripts_.find(lowerName(type));
+        e.script = s == scripts_.end() ? nullptr : s->second();
+        if (e.script) e.script->spawn(*this, e), scripted_.insert(id);
         if (e.actor) actors_.insert(id);
         emit(Event::Type::Spawned, id);
     }
@@ -434,6 +499,7 @@ void World::bringIn(const std::vector<EntityId>& ids) {
     for (EntityId id : ids) {
         Entity& e = *get(id);
         if (e.logic && e.active) e.logic->start(*this, e);
+        if (e.script && e.active) e.script->start(*this, e);
     }
     for (EntityId id : ids) {
         StateIo io;
@@ -459,7 +525,10 @@ void World::takeOut(Entity& e) {
 }
 
 void World::addPlayer() {
-    if (player_ != kNoEntity) return;
+    if (player_ != kNoEntity) {
+        get(player_)->active = true, get(player_)->removed = false;
+        return;
+    }
     Entity& e = entities_.emplace_back();
     e.id = player_ = EntityId(entities_.size() - 1);
     e.name = "player1";  // what scripts call it
@@ -505,7 +574,8 @@ void World::step() {
         const Timer t = timers_.top();
         timers_.pop();
         Entity& e = *get(t.entity);
-        if (e.active && e.life == t.life && e.logic) e.logic->timer(*this, e, t.token, t.activator);
+        if (!e.active || e.life != t.life) continue;
+        if (EntityLogic* l = (t.token & kScriptToken ? e.script : e.logic).get()) l->timer(*this, e, t.token & ~kScriptToken, t.activator);
     }
     for (size_t i = 0; i < thinkers_.size(); ++i) {  // may grow meanwhile
         Entity& e = *get(thinkers_[i]);
@@ -519,6 +589,8 @@ void World::step() {
                                        return true;
                                    }),
                     thinkers_.end());
+    for (EntityId id : scripted_)
+        if (Entity& e = *get(id); e.active && e.script) e.script->tick(*this, e);
     touchTriggers();
     deliver();
 }
@@ -538,9 +610,11 @@ void World::touchTriggers() {
             const Entity& actor = *get(a);
             Entity& e = *get(t);
             if (!actor.present() || !actor.actor || actor.actor->dead) break;
-            if (!e.present() || !e.clip || !e.logic) continue;
+            if (!e.present() || !e.clip || (!e.logic && !e.script)) continue;
             const Aabb box = moved(actor.actor->box, actor.origin);
-            if (e.clipBounds.overlaps(box) && e.clip->touches(e.origin, e.axis, box)) e.logic->touch(*this, e, a);
+            if (!e.clipBounds.overlaps(box) || !e.clip->touches(e.origin, e.axis, box)) continue;
+            if (e.logic) e.logic->touch(*this, e, a);
+            if (e.script) e.script->touch(*this, e, a);
         }
     }
 }
@@ -568,8 +642,9 @@ void World::deliver() {
         if (options_.trace) emit(Event::Type::Activated, e.id, a.activator);
         if (e.logic)
             e.logic->activate(*this, e, a.activator);
-        else
+        else if (!e.script)
             emit(Event::Type::Unhandled, e.id, a.activator, e.className);
+        if (e.script) e.script->activate(*this, e, a.activator);
         if (const std::string script = e.fields.text("scriptObject.type"); !script.empty())
             emit(Event::Type::ScriptTrigger, e.id, a.activator, script);
     }
@@ -596,6 +671,41 @@ void World::remove(EntityId id) {
     if (!e || !e->active || id == player_) return;
     e->removed = true;
     takeOut(*e);
+}
+
+// Appends the entity of `from`; not in the level yet. False, with an entity that is none, if its def is missing.
+bool World::make(const Made& from) {
+    made_.push_back(from);
+    Entity& e = entities_.emplace_back();
+    e.id = EntityId(entities_.size() - 1);
+    const Field* def = decls_.entityDef(from.def);
+    if (!def) return false;
+    e.def = from.def, e.name = from.name, e.className = def->text("class");
+    if (const Field* edit = def->child("edit")) e.fields = *edit;
+    Field over = from.over;
+    e.fields.block = over.block = true;
+    inheritFields(e.fields, over);
+    e.origin = from.origin, e.axis = from.axis;
+    byName_.try_emplace(lowerName(e.name), e.id);
+    return true;
+}
+
+EntityId World::spawn(std::string_view def, Vec3 origin, const Axis& axis, std::string_view name, const Field& over) {
+    if (player() == kNoEntity || made_.size() >= kMaxMade || !isFinite(origin) || !decls_.entityDef(def)) return kNoEntity;
+    Made from{std::string(def), std::string(name.empty() ? def.substr(def.rfind('/') + 1) : name), over, origin, axis};
+    if (const size_t dot = from.name.rfind(".decl"); dot != std::string::npos) from.name.erase(dot);
+    if (byName_.count(lowerName(from.name)))
+        for (size_t n = made_.size() + 1;; ++n)
+            if (const std::string numbered = from.name + "_" + std::to_string(n); !byName_.count(lowerName(numbered))) {
+                from.name = numbered;
+                break;
+            }
+    make(from);
+    const EntityId id = entities_.back().id;
+    bringIn({id});
+    // The files of the maps hide it, as a pattern for others.
+    if (Entity& e = *get(id); e.active) e.hidden = false;
+    return id;
 }
 
 void World::changeLayers(const std::vector<std::string>& off, const std::vector<std::string>& on) {
@@ -679,6 +789,7 @@ void World::damage(EntityId id, float amount, EntityId attacker) {
     ++groupVersion_;
     emit(Event::Type::Died, id, attacker);
     if (e->logic) e->logic->killed(*this, *e, attacker);
+    if (e->script) e->script->killed(*this, *e, attacker);
 }
 
 void World::setInCombat(EntityId id, bool inCombat) {
@@ -705,7 +816,15 @@ World::GroupCount World::countGroup(std::string_view group) const {
 
 void World::use(EntityId id, EntityId user) {
     Entity* e = get(id);
-    if (e && e->present() && e->logic) e->logic->use(*this, *e, user);
+    if (!e || !e->present()) return;
+    if (e->logic) e->logic->use(*this, *e, user);
+    if (e->script) e->script->use(*this, *e, user);
+}
+
+const char* World::promptOf(const Entity& e) {
+    if (!e.present()) return nullptr;
+    const char* p = e.script ? e.script->prompt(*this, e) : nullptr;
+    return p || !e.logic ? p : e.logic->prompt(*this, e);
 }
 
 void World::finishCinematic(EntityId id) {
@@ -741,8 +860,11 @@ void World::applyJob(std::string_view job, JobState state) {
         }
     }
     for (const JobChange& c : changes)
-        for (size_t i = 0; i < mapEntities_; ++i)
-            if (Entity& e = entities_[i]; e.active && e.logic) e.logic->jobChanged(*this, e, c.job, c.state);
+        for (size_t i = 0; i < entities_.size(); ++i) {
+            Entity& e = entities_[i];
+            if (e.active && e.logic) e.logic->jobChanged(*this, e, c.job, c.state);
+            if (e.active && e.script) e.script->jobChanged(*this, e, c.job, c.state);
+        }
 }
 
 void World::itemTaken(EntityId id) {

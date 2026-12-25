@@ -1084,7 +1084,7 @@ NSString* str(const std::string& s) {
         play.update(dt, playing ? [self gatherGameInput:dt] : game::GameInput());
         const game::GameView v = play.game().view();
         const game::HudState hud = play.game().hud();
-        cam.view = viewFromAngles(v.eye, v.yaw, v.pitch);
+        cam.view = game::viewMatrix(v);
         cam.eye = v.eye, cam.fovY = v.fovY, cam.nearPlane = _level->tuning.nearPlane;
         moving = &play.frame();
         [_gameHud show:hud fovY:v.fovY];

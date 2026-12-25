@@ -32,6 +32,7 @@ public:
     bool saved(SaveInfo& info, std::string& error) const;
 
     void newGame();
+    bool startAt(const std::string& step);  // see story_steps.h; for tools
     // Goes on from the save file. False with a reason, and nothing changes, if that is not possible.
     bool resume(std::string& error);
 

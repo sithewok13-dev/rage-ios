@@ -1,6 +1,5 @@
 // The part of Game that deals with weapons: what the player holds, throws, hits and picks up, and what flies
 // through the level.
-#include "engine/formats/level.h"
 #include "engine/game/play/game.h"
 
 namespace rage::game {
@@ -155,12 +154,7 @@ bool Game::selectWeapon(const std::string& name) {
 
 void Game::collectThings() {
     loot_.collect(*world_);
-    kinds_.clear(), containers_.clear();
-    EntityFile file;
-    std::string ignored;
-    if (parseEntities(assets_.entities, file, ignored))
-        for (const LevelEntity& e : file.entities)
-            if (e.className == "idAI2") kinds_[e.name] = e.inherit;
+    containers_.clear();
     for (const Entity& e : world_->entities())
         if (e.className == "idLoot_Blocker" && !opened_.count(e.name)) containers_.insert(e.id);
 }

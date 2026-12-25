@@ -69,10 +69,15 @@ public:
 
     // Starts over in a level of choice. The layers come from the job that the game begins with.
     void newGame(const std::string& map = kFirstMap, const std::string& spot = kFirstSpot);
+    // The same further on, for tests; see story_steps.h: these jobs come this far, one after the other, and then these
+    // layers are on. No layers: those that the jobs lead to.
+    void startAt(const std::string& map, const std::string& spot, const std::vector<std::pair<std::string, JobState>>& jobs, const std::set<std::string>& layers);
 
     JobLog& jobs() { return jobs_; }
     PlayerQuery query() const;
     void setItemStore(ItemStore store) { store_ = std::move(store); }
+    // What was given while there was no item store, for whoever is the store from now on.
+    std::map<std::string, int> releaseItems() { return std::exchange(items_, {}); }
 
     // ---- Levels.
     const std::string& map() const { return map_; }    // of the level to load, or that is loaded
@@ -127,6 +132,7 @@ private:
     SaveInfo info(int64_t now);
     const Interactions& interactions(const std::string& decl);
     void applyLayers(const std::vector<JobChange>& changes);
+    void handOver(const std::string& job);
     void reward(const std::string& kind, const std::string& decl, int count, bool tell);
     void notice(Notice n);
 

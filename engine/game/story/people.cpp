@@ -238,6 +238,21 @@ void Person::talk(People& all, World& world) {
     }
 }
 
+// Some jobs only are to talk to somebody. They name him, but he has nothing to say about them.
+void Person::heardOut(People& all, World& world) {
+    const Entity* e = world.get(entity_);
+    const std::string who = e ? e->fields.text("npcName") : "";
+    if (who.empty()) return;
+    std::vector<std::string> over;
+    for (const auto& [job, state] : world.jobs().states()) {
+        const Field* d = state == JobState::ReadyToTurnIn ? all.decls_.find("job", job) : nullptr;
+        if (!d || d->text("edit.completeNPCName") != who) continue;
+        const auto about = [&, name = job](const Interaction& i) { return i.job == name; };
+        if (std::none_of(interactions_.list.begin(), interactions_.list.end(), about)) over.push_back(job);
+    }
+    for (const std::string& job : over) world.applyJob(job, JobState::Completed);
+}
+
 void Person::lineOver(People& all, World& world) {
     const Reason why = why_;
     silence(all);
@@ -246,6 +261,7 @@ void Person::lineOver(People& all, World& world) {
     for (const Interaction& x : interactions_.list)
         if (x.name == item_) i = &x;
     if (!i) return;
+    if (why == Reason::Message || why == Reason::Offer) heardOut(all, world);
     if (why == Reason::Message) {
         if (i->messageOnce) all.story_.heard().insert(i->name);
         world.activateByName(i->trigger, world.player());

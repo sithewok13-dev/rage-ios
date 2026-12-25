@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include "engine/game/story/people.h"
+#include "engine/game/story/story_steps.h"
 #include "engine/game/story/save_file.h"
 
 using namespace rage;
@@ -456,6 +457,70 @@ TEST(save_files) {
             CHECK(!unpackSave(bad, got, error));
         }
     for (size_t n = 0; n < file.size(); ++n) CHECK(!unpackSave({file.begin(), file.begin() + long(n)}, got, error));
+}
+
+TEST(starting_further_on) {
+    Rig r;
+    r.files["job/jobs/first"] =
+        "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JOB_ACCEPTED\"; jobDecl = \"jobs/second\"; } }"
+        " acceptRewards = { num = 1; item[0] = { reward = \"JOBREWARD_ITEM\"; inventoryDecl = \"inventory/letter\"; } }"
+        " jobLayerInfo = { acceptLayers = { num = 1; item[0] = \"lay/first\"; } } } }";
+    r.files["job/jobs/second"] =
+        "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"inventory/letter\"; removeInventory = true; } } } }";
+    r.files["joblayers/jobs/first"] = "{ edit = { acceptLayers = \"lay/new,Lay/Table\"; completeLayers = \"\"; } }";
+    CHECK((layersAfter(r.decls, "jobs/first", JobState::Accepted) == std::set<std::string>{"lay/new", "lay/table"}) && layersAfter(r.decls, "jobs/none", JobState::Accepted).empty());
+
+    r.story.startAt("town", "spot_a", {{"jobs/first", JobState::Accepted}}, {});
+    CHECK(r.enter() && r.world->layerOn("lay/first") && r.story.count("inventory/letter") == 1);
+    r.steps(20);
+    CHECK(r.story.jobs().state("jobs/first") == JobState::Accepted);  // nobody took the second one
+    r.world->applyJob("jobs/second", JobState::Accepted);
+    r.steps(20);
+    CHECK(r.story.jobs().state("jobs/first") == JobState::ReadyToTurnIn);
+
+    r.story.startAt("town", "spot_a", {{"jobs/first", JobState::Completed}, {"jobs/second", JobState::Completed}}, {"lay/table"});
+    CHECK(r.enter() && r.world->layerOn("lay/table") && !r.world->layerOn("lay/first"));
+    CHECK(r.story.count("inventory/letter") == 0 && r.story.jobs().state("jobs/second") == JobState::Completed);
+    r.story.give("inventory/letter", 2);
+    CHECK((r.story.releaseItems() == std::map<std::string, int>{{"inventory/letter", 2}}) && r.story.count("inventory/letter") == 0);
+
+    // The points of the real story follow from each other, whatever the decls are.
+    std::set<std::string> names;
+    for (const StoryStep& s : storySteps()) {
+        CHECK(names.insert(s.name).second && startAtStep(r.story, r.decls, s.name) && r.story.map() == s.map && r.story.spot() == s.spot);
+        for (const auto& [job, state] : s.jobs) CHECK(r.story.jobs().state(job) == state);
+    }
+    CHECK(!startAtStep(r.story, r.decls, "nowhere") && r.story.jobs().state("jobs/wasteland1/hagar/dans_message") == JobState::Completed);
+}
+
+TEST(a_note_about_a_job_nobody_took) {
+    Rig r;
+    r.files["job/jobs/one"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 2; item[0] = \"note/one\"; item[1] = \"note/two\"; } } } }";
+    r.files["job/jobs/two"] = "{ edit = { } }";
+    r.files["jobnotes/note/one"] = "{ edit = { hudInformation = \"#one\"; jobDeclReference = \"jobs/one\"; } }";
+    r.files["jobnotes/note/two"] = "{ edit = { hudInformation = \"#two\"; jobDeclReference = \"jobs/two\"; } }";
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/one", JobState::Accepted);
+    CHECK(r.story.objective(*r.world).noteKey == "#one");
+    r.world->applyJob("jobs/two", JobState::Accepted);
+    CHECK(r.story.objective(*r.world).noteKey == "#two");
+}
+
+TEST(a_job_that_is_only_to_talk) {
+    Rig r;
+    r.files["job/jobs/see_ann"] = "{ edit = { completeNPCName = \"#ann\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"inventory/letter\"; } } } }";
+    r.files["job/jobs/see_bob"] = "{ edit = { completeNPCName = \"#bob\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"inventory/letter\"; } } } }";
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/see_ann", JobState::Accepted), r.world->applyJob("jobs/see_bob", JobState::Accepted);
+    r.story.give("inventory/letter", 1);
+    r.steps(20);
+    CHECK(r.story.jobs().state("jobs/see_ann") == JobState::ReadyToTurnIn);
+    for (int n = 0; n < 40 && !r.people->offer(); ++n) r.people->use(*r.world), r.steps(20);
+    r.people->answer(*r.world, true);
+    r.steps(20);
+    CHECK(r.story.jobs().state("jobs/see_ann") == JobState::Completed && r.story.jobs().state("jobs/see_bob") == JobState::ReadyToTurnIn);
 }
 
 int main() { return check::runAll(); }

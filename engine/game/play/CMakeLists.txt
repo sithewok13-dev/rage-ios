@@ -1,11 +1,12 @@
 # A playable level: player, pistol, bandits and mission. See game.h.
-add_library(rage_game STATIC
-  assets.cpp bandit.cpp bandit_traits.cpp character_model.cpp game.cpp game_combat.cpp game_sound.cpp game_story.cpp campaign.cpp inventory.cpp loot.cpp projectile.cpp script_flights.cpp solids.cpp strings.cpp weapon.cpp)
+file(GLOB RAGE_GAME_SOURCES CONFIGURE_DEPENDS *.cpp *.h ../cinematic/*.cpp ../cinematic/*.h)
+add_library(rage_game STATIC ${RAGE_GAME_SOURCES})
 target_link_libraries(rage_game PUBLIC rage_story rage_vehicle rage_world rage_nav rage_anim rage_audio)
 rage_warnings(rage_game)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
-  add_executable(rage_game_tests tests/game_tests.cpp tests/combat_tests.cpp tests/campaign_tests.cpp)
+  file(GLOB RAGE_GAME_TESTS CONFIGURE_DEPENDS tests/*.cpp ../cinematic/tests/*.cpp)
+  add_executable(rage_game_tests ${RAGE_GAME_TESTS})
   target_link_libraries(rage_game_tests PRIVATE rage_game)
   rage_warnings(rage_game_tests)
   add_test(NAME game COMMAND rage_game_tests)
