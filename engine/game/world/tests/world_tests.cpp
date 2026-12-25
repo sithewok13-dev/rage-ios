@@ -484,6 +484,214 @@ TEST(hurt_trigger_and_cinematic) {
     CHECK(r.world.get(p)->actor->dead);
 }
 
+TEST(jobs_pass_through_the_states_they_skip) {
+    Rig r;
+    r.files["job/j/main"] =
+        "{ edit = { acceptRewards = { num = 1; item[0] = { reward = \"JOBREWARD_JOBCOMPLETION\"; jobDecl = \"j/base\"; } }"
+        " jobLayerInfo = { acceptLayersRemove = { num = 1; item[0] = \"lay/intro\"; } } } }";
+    r.files["job/j/base"] =
+        "{ edit = { acceptRewards = { num = 1; item[0] = { reward = \"JOBREWARD_ITEM\"; inventoryDecl = \"map\"; } }"
+        " jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"n/a\"; } completeJobNotesRemove = { num = 1; item[0] = \"n/a\"; } }"
+        " jobLayerInfo = { acceptLayers = { num = 3; item[0] = \"lay/intro\"; item[1] = \"lay/base\"; item[2] = \"lay/early\"; }"
+        " readyLayersRemove = { num = 1; item[0] = \"lay/early\"; } } } }";
+    r.files["job/j/after"] =
+        "{ edit = { preconditions = { num = 2; item[0] = { precondition = \"JOBPRECONDITION_JOB\"; jobDecl = \"j/main\"; jobStatus = \"JOBPRECONDITIONSTATUS_ACCEPTED\"; }"
+        " item[1] = { precondition = \"JOBPRECONDITION_ITEM\"; inventoryDecl = \"map\"; } }"
+        " acceptRewards = { num = 1; item[0] = { reward = \"JOBREWARD_JOBREMOVE\"; jobDecl = \"j/main\"; } } } }";
+    PlayerQuery nothing, map;
+    map.items = [](const std::string& i) { return int(i == "map"); };
+    CHECK(!r.jobs.available("j/after", map) && !r.jobs.available("j/none", map) && r.jobs.available("j/main", nothing));
+    CHECK(r.load(entity("in_early", "idInfo", "", "lay/early")));
+    r.world.applyJob("j/main", JobState::Accepted);
+    r.take();
+    CHECK(r.jobs.state("j/base") == JobState::Completed && r.jobs.notes().empty());
+    CHECK(r.count(Type::JobReward, "JOBREWARD_ITEM") == 1 && r.count(Type::NoteGiven) == 0);
+    CHECK((r.world.nextLayers() == std::set<std::string>{"lay/base"}));
+    CHECK(!r.jobs.available("j/after", nothing) && r.jobs.available("j/after", map) && !r.jobs.available("j/main", map));
+    r.world.applyJob("j/after", JobState::Accepted);
+    CHECK(r.jobs.state("j/main") == JobState::None);
+}
+
+TEST(conditions_on_the_player) {
+    Rig r;
+    r.files["job/j/a"] = r.files["job/j/b"] = "{ edit = { } }";
+    int items = 0, game = 0;
+    r.world.setPlayerQuery({[&](const std::string&) { return items; }, [&](const std::string&) { return game; }});
+    const std::string is = "requiredJobsList = { num = 1; item[0] = { job = \"j/a\"; ";
+    auto test = [&](const char* name, const std::string& f) {
+        return entity(name, "idTarget_TestPlayerState", "useOnce = false; call = \"" + std::string(name) + "\"; " + f);
+    };
+    CHECK(r.load(test("taken", is + "} }") + test("until", is + "maxStatus = \"JOBSTATUS_ACCEPTED\"; } }") +
+                 test("free", is + "minStatus = \"JOBSTATUS_NONE\"; maxStatus = \"JOBSTATUS_ACCEPTED\"; } }") +
+                 test("not", is + "} } fireOnJobFail = true;") + test("item", "requiredItemList = { num = 1; item[0] = { item = \"x\"; count = 2; } }") +
+                 test("state", "requiredGameStateIntList = { num = 1; item[0] = { gameStateInt = \"g\"; } } givenGameStateInt = \"g\";") +
+                 entity("soon", "idTarget_JobTriggered", "jobDecl = \"j/a\"; jobStatus = \"JOBSTATUS_ACCEPTED\"; " + targets({"hit"})) +
+                 entity("load", "idTarget_JobTriggered", "jobDecl = \"j/a\"; jobStatus = \"JOBSTATUS_ACCEPTED\"; triggerTime = \"JOBTRIGGEREDTIME_MAPLOAD\"; " + targets({"hit"})) +
+                 entity("hit", "idTarget_Count", "repeat = true; call = \"hit\";") +
+                 entity("give", "idTarget_GiveItems", "itemList = { num = 1; item[0] = { item = \"cash\"; count = 7; } }") +
+                 entity("set", "idTarget_GameStateIntSet", "gameStateDecl = \"G/One\";") +
+                 entity("way", "idVolume_ShowGui_Leveltransition", at(0, 0, 0) + kBox + "availableJobDecl = \"j/a\"; availableJobStatus = \"JOBSTATUS_READYTOTURNIN\"; useSound = \"creak\"; " + targets({"leave"})) +
+                 entity("leave", "idTarget_LevelTransition", "mapName = \"game/b\"; spawnSpot = \"in\";") +
+                 entity("shelf", "idVolume_ItemGroup", at(0, 0, 0) + kBox + targets({"hit"})) + entity("gun", "idProp_Moveable", at(10, 0, 50)) +
+                 entity("far", "idProp_Moveable", at(500, 0, 50)) + entity("bat", "idTrigger_TestPlayerState", at(0, 0, 0) + kBox + "triggerOnce = true; call = \"bat\"; " + is + "} }")));
+    r.world.spawnPlayer();
+    auto fired = [&](const char* name) {
+        r.world.activateByName(name, r.world.player());
+        r.steps(1);
+        r.take();
+        return r.count(Type::ScriptCall, name) == 1;
+    };
+    CHECK(!fired("taken") && !fired("until") && fired("free") && fired("not") && !fired("item") && fired("state"));
+    CHECK(r.count(Type::GameStateSet, "g") == 1);
+    items = 2, game = 1;
+    CHECK(fired("item") && !fired("state"));
+    r.put(0);
+    r.steps(2);
+    r.take();
+    CHECK(r.count(Type::ScriptCall, "bat") == 0);
+    r.world.applyJob("j/a", JobState::Accepted);
+    r.steps(2);
+    r.take();
+    CHECK(r.count(Type::ScriptCall, "bat") == 1 && r.count(Type::ScriptCall, "hit") == 1);
+    CHECK(fired("taken") && fired("until") && !fired("not"));
+    const EntityId way = r.world.find("way")->id;
+    CHECK(!transitionAvailable(r.world, *r.world.get(way)));
+    r.world.use(way, r.world.player());
+    r.steps(1);
+    r.take();
+    CHECK(r.count(Type::LevelTransition) == 0);
+    r.world.applyJob("j/a", JobState::ReadyToTurnIn);
+    CHECK(!fired("until") && transitionAvailable(r.world, *r.world.get(way)));
+    r.world.use(way, r.world.player());
+    r.steps(1);
+    r.take();
+    CHECK(r.count(Type::LevelTransition, "game/b") == 1 && r.count(Type::DoorSound, "creak") == 1);
+    r.world.activateByName("give", r.world.player());
+    r.world.activateByName("set", r.world.player());
+    r.world.itemTaken(r.world.find("far")->id);
+    r.steps(1);
+    r.take();
+    CHECK(r.count(Type::ItemGiven, "cash") == 1 && r.count(Type::GameStateSet, "g/one") == 1 && r.count(Type::ScriptCall, "hit") == 0);
+    r.world.itemTaken(r.world.find("gun")->id);
+    r.steps(1);
+    r.take();
+    CHECK(r.count(Type::ScriptCall, "hit") == 1 && !r.world.find("gun"));
+
+    // One that waits for the level to start.
+    Rig q;
+    q.files = r.files;
+    q.jobs.setState("j/a", JobState::Accepted, "");
+    CHECK(q.load(entity("load", "idTarget_JobTriggered", "jobDecl = \"j/a\"; jobStatus = \"JOBSTATUS_ACCEPTED\"; triggerTime = \"JOBTRIGGEREDTIME_MAPLOAD\"; " + targets({"hit"})) +
+                 entity("hit", "idTarget_Count", "call = \"hit\";")));
+    q.steps(1);
+    q.take();
+    CHECK(q.count(Type::ScriptCall, "hit") == 1);
+}
+
+namespace {
+// A level with something of every kind that keeps state.
+std::string busyLevel() {
+    const std::string guard = "health = 30; aiEditable = { groupName = \"yard\"; death = { trigger = \"count\"; } }";
+    return entity("trig", "idTrigger", at(0, 0, 0) + kBox + "triggerOnce = false; wait = 0.2; delay = 0.3; " + targets({"count"})) +
+           entity("count", "idTarget_Count", "count = 3; repeat = true; delay = 0.7; call = \"count\"; " + targets({"hide"})) +
+           entity("hide", "idTarget_Hide", targets({"box"})) + entity("box", "idInfo", "") +
+           entity("bird", "idSound", "soundShader = \"bird\"; wait = 0.5; random = 0.4;") +
+           entity("hum", "idSound", "soundShader = \"hum\"; parms = { soundShaderFlags = \"SSF_LOOPING\"; }") +
+           entity("horn", "idSound", "soundShader = \"horn\"; waitForTrigger = true; parms = { soundShaderFlags = \"SSF_LOOPING\"; }") +
+           entity("pool", "idTrigger_Hurt", at(300, 0, 0) + kBox + "damageDecl = \"acid\"; triggerOnce = false; wait = 0.1;") +
+           entity("lift", "idMover", at(0, 500, 0) + "move_time = 2; acceltime = 0.5;") + entity("rail", "idInfo", at(0, 520, 40) + "bindInfo = { bindParent = \"lift\"; }") +
+           entity("door", "idDoor_Parametric", at(0, 900, 0) + "close_time = 1;") + entity("cam", "idAnimCamera", "animationName = \"intro\"; triggerWhenDone = \"count\";") +
+           entity("ann", "idAI2", at(900, 0, 0) + guard) + entity("bob", "idAI2", at(950, 0, 0) + guard, "lay/bob") + entity("cat", "idInfo", "", "lay/cat") +
+           entity("junk", "idInfo", "") + entity("mgr", "idEncounterGroupMgr", "groups = { num = 1; item[0] = { groupName = \"yard\"; triggers = { num = 1; item[0] = {"
+           " type = \"GROUP_MEMBERS_DEAD\"; target = \"count\"; value = 1; op = \"TRIGGEROP_GREATER_THAN_EQUAL\"; } } } }");
+}
+// The same events, without looking at the ticks.
+std::string story(const std::vector<Event>& events) {
+    std::string s;
+    for (const Event& e : events) s += std::string(eventName(e.type)) + " " + std::to_string(e.tick) + " " + std::to_string(e.entity) + " " + std::to_string(e.other) + " " + e.text + "\n";
+    return s;
+}
+void disturb(Rig& r, int n) {
+    World& w = r.world;
+    if (n == 20) r.put(0);
+    if (n == 40) moverOf(w.find("lift"))->moveTo(w, *w.find("lift"), {0, 500, 300}), w.use(w.find("door")->id, w.player());
+    if (n == 60) w.damage(w.find("ann")->id, 50, w.player()), w.activateByName("cam", w.player()), w.activateByName("horn", kNoEntity);
+    if (n == 80) w.remove(w.find("junk")->id), r.put(300), w.bind(w.find("box")->id, w.find("lift")->id);
+    if (n == 100) w.changeLayers({}, {"lay/bob"}), w.setHidden(w.find("bob")->id, true);
+    if (n == 130) w.finishCinematic(w.find("cam")->id), r.put(0);
+}
+}  // namespace
+
+TEST(a_saved_world_goes_on_as_it_would_have) {
+    const std::map<std::string, std::string> decls = {{"entitydef/none", "{ edit = { } }"}, {"damage/acid", "{ edit = { minDamage = 1; maxDamage = 3; } }"}};
+    for (int at : {0, 1, 35, 41, 65, 90, 120, 170}) {
+        Rig a;
+        a.files = decls;
+        CHECK(a.load(busyLevel()));
+        a.world.spawnPlayer();
+        for (int n = 0; n < at; ++n) disturb(a, n), a.world.step();
+        a.world.takeEvents();
+        const std::vector<uint8_t> state = a.world.saveState();
+
+        Rig b;
+        b.files = decls;
+        WorldOptions o;
+        o.state = &state;
+        o.resume = true;
+        o.seed = 99;  // the saved one counts
+        CHECK(b.load(busyLevel(), o) && b.world.stateProblem().empty());
+        CHECK(b.world.saveState() == state);
+        b.take();
+        // Only what is still running is announced again.
+        CHECK(b.count(Type::SoundStart, "hum") == 1 && b.count(Type::SoundStart, "horn") == (at > 60) && b.count(Type::CinematicStarted) == (at > 60 && at <= 130));
+        for (int n = at; n < 300; ++n) {
+            disturb(a, n), a.world.step();
+            disturb(b, n), b.world.step();
+        }
+        CHECK(story(a.world.takeEvents()) == story(b.world.takeEvents()));
+        CHECK(a.world.saveState() == b.world.saveState());
+        if (at == 170) CHECK(!b.world.find("junk") && b.world.find("ann")->actor->dead && b.world.get(b.world.find("box")->bindParent)->name == "lift");
+    }
+}
+
+TEST(coming_back_to_a_level) {
+    Rig r;
+    CHECK(r.load(busyLevel()));
+    r.world.spawnPlayer();
+    for (int n = 0; n < 200; ++n) disturb(r, n), r.world.step();
+    const std::vector<uint8_t> state = r.world.saveState();
+    CHECK(state.size() < 4000);
+    // Meanwhile Bob has left and there is a cat.
+    WorldOptions o;
+    o.state = &state;
+    o.layers = std::vector<std::string>{"lay/cat"};
+    CHECK(r.load(busyLevel(), o) && r.world.stateProblem().empty());
+    CHECK(r.world.player() == kNoEntity && !r.world.find("junk") && !r.world.find("bob") && r.world.find("cat"));
+    CHECK(r.world.find("ann")->actor->dead && r.world.tick() == 200 && (r.world.nextLayers() == std::set<std::string>{"lay/cat"}));
+    CHECK(r.world.spawnPlayer() != kNoEntity);
+    r.steps(300);
+
+    // Someone else's state, and one that is cut off or changed, start the level afresh.
+    const auto usable = [&](const std::vector<uint8_t>& s, const std::string& level) {
+        WorldOptions bad;
+        bad.state = &s;
+        bad.resume = true;
+        CHECK(r.load(level, bad));
+        if (r.world.stateProblem().empty()) return true;
+        CHECK(r.world.find("junk") && r.world.tick() == 0 && r.world.player() == kNoEntity);
+        return false;
+    };
+    CHECK(usable(state, busyLevel()) && !usable(state, busyLevel() + entity("more", "idInfo", "")));
+    for (size_t n = 0; n < state.size(); n += 7) CHECK(!usable({state.begin(), state.begin() + long(n)}, busyLevel()));
+    for (size_t n = 0; n < state.size(); n += 3) {
+        std::vector<uint8_t> s = state;
+        s[n] ^= uint8_t(1 + n * 37);
+        usable(s, busyLevel());  // may pass; must not crash
+        r.world.spawnPlayer();
+        r.steps(3);
+    }
+}
+
 TEST(damaged_levels_are_refused) {
     const std::string good = "Version 3\n" + entity("a", "idTrigger", at(1, 2, 3) + kBox + targets({"a", "b"}), "lay/x") +
                              entity("b", "idEncounterGroupMgr", "groups = { num = 99999999999; item[0] = { triggers = { num = -4; } } }") +

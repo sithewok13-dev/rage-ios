@@ -1,0 +1,40 @@
+// One spoken line: which recording it is, the key of its text, and what the face and body do meanwhile.
+// It comes from a voicetrack (.bmvtr), which holds the line in every language.
+#pragma once
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace rage::game {
+
+struct VoiceLine {
+    std::string textKey;  // "#str_vo_...", for the string table
+    std::string sample;   // "sound/vo/english/....wav", the recording
+    float seconds = 0;    // a little longer than the recording
+    std::string gesture;  // clip alias for the line as a whole; mostly empty
+
+    struct Viseme {
+        float start = 0, seconds = 0, fadeIn = 0;
+        int shape = 0;     // index into the visemes of the "visemeset" decl; 0 is the closed mouth at rest
+        float weight = 0;  // 0..1
+    };
+    struct Word {
+        float start = 0, seconds = 0;
+        std::string text;  // as it is spoken; not for display
+    };
+    struct Gesture {
+        float start = 0;
+        std::string clip;  // an alias of the speaker's md6 def
+        int channel = 0;   // 7 is the face; others the whole body
+        float fadeIn = 0, fadeOut = 0;
+    };
+    std::vector<Viseme> visemes;  // by start time
+    std::vector<Word> words;
+    std::vector<Gesture> gestures;
+};
+
+// `language` as in "english". False on damaged data or a missing language.
+bool parseVoiceTrack(const std::vector<uint8_t>& file, std::string_view language, VoiceLine& out, std::string& error);
+
+}  // namespace rage::game

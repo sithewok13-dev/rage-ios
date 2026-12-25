@@ -36,14 +36,22 @@ const char* kUsage =
     "  turn YAW PITCH              degrees; left and up are positive\n"
     "  look YAW PITCH              the same, absolute\n"
     "  face ENTITY                 look at it\n"
-    "  fire N | jump | reload | use | heal\n"
+    "  fire N | jump | reload | use | heal | melee | throw | ammo\n"
+    "  burst SECONDS               keeps the trigger down\n"
+    "  give ITEM [N]               \"weapon/regimeshotgun\", \"throwable/wingstick\"\n"
+    "  weapon NAME|next            and waits until it is in the hands\n"
     "  place X Y Z YAW             put the player somewhere\n"
     "  go ENTITY|X,Y,Z [SECONDS]   the bot walks there and fights on the way\n"
     "  touch ENTITY [SECONDS]      the bot walks into a trigger\n"
     "  run ENTITY|X,Y,Z [SECONDS]  the same without fighting\n"
     "  hunt [SECONDS]              the bot goes after everyone who is there\n"
+    "  near ENTITY DISTANCE        put the player in front of it, looking at it\n"
     "  hold SECONDS                the bot defends itself\n"
     "  shot NAME                   save NAME.png\n"
+    "  shotof ENTITY NAME [ANGLE DISTANCE]   the same, of somebody; degrees from its front\n"
+    "  layer NAME                  put a layer on\n"
+    "  show ENTITY                 as if the level showed it\n"
+    "  until TEXT [SECONDS]        do nothing until a line with it turns up in the log\n"
     "  state                       print health, ammunition, mission and bandits\n"
     "  expect job NAME STATE | alive | dead | kills N | phase NAME   fail unless it is so\n";
 
@@ -109,10 +117,12 @@ public:
         }
     }
 
-    void shot(const std::string& name) {
+    void shot(const std::string& name) { shot(name, nullptr); }
+    void shot(const std::string& name, const GameView* from) {
         if (!pictures) return;
-        const GameView v = game->view();
+        const GameView v = from ? *from : game->view();
         game->draw(frame);
+        if (from) frame.viewModel.clear();
         RenderParams p;
         p.width = width, p.height = height;
         p.threads = 2;
@@ -141,6 +151,7 @@ public:
         const Vec3 p = game->playerFeet();
         std::printf("%8.2f  state %s health %.0f ammo %d/%d kills %d at (%.0f %.0f %.0f) yaw %.0f objective \"%s\"%s\n", game->seconds(), phaseName(game->phase()), double(h.health),
                     h.clip, h.reserve, h.kills, double(p.x), double(p.y), double(p.z), double(game->yaw() * 180 / kPi), h.objective.c_str(), h.prompt.empty() ? "" : (" prompt " + h.prompt).c_str());
+        std::printf("          %s%s%s, %d of %s, money %d\n", h.weapon.c_str(), h.ammo.empty() ? "" : " with ", h.ammo.c_str(), h.throwables, h.throwable.empty() ? "nothing to throw" : h.throwable.c_str(), h.money);
         for (const auto& b : game->bandits()) {
             const Entity* e = game->world().get(b->entity());
             if (!e || !e->present() || b->dead()) continue;
@@ -163,13 +174,16 @@ public:
     std::unique_ptr<Game> game;
     std::unique_ptr<Bot> bot;
     bool sprint = false, crouch = false, aim = false, pictures = true, log = false;
+    std::string waitingFor;  // cleared when it was logged
     double total = 0, worst = 0;
     size_t steps = 0;
 
 private:
     void flush() {
-        for (const std::string& l : game->takeLog())
+        for (const std::string& l : game->takeLog()) {
             if (log) std::printf("%s\n", l.c_str());
+            if (!waitingFor.empty() && l.find(waitingFor) != std::string::npos) waitingFor.clear();
+        }
     }
 
     GameAssets assets;
@@ -207,7 +221,7 @@ int main(int argc, char** argv) {
         else return std::fputs(kUsage, stderr), 2;
     }
     s.pictures = s.filmEvery > 0;
-    for (int k = i; k < argc; ++k) s.pictures |= !std::strcmp(argv[k], "shot");
+    for (int k = i; k < argc; ++k) s.pictures |= !std::strcmp(argv[k], "shot") || !std::strcmp(argv[k], "shotof");
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     std::string error;
     if (!s.open(error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
@@ -280,6 +294,41 @@ int main(int argc, char** argv) {
             press(&GameInput::use);
         } else if (c == "heal") {
             press(&GameInput::heal);
+        } else if (c == "melee") {
+            press(&GameInput::melee);
+        } else if (c == "throw") {
+            press(&GameInput::throwItem);
+        } else if (c == "ammo") {
+            press(&GameInput::nextAmmo), run(0.8f, {});
+        } else if (c == "burst") {
+            GameInput in;
+            in.fire = true;
+            run(number(1), in);
+        } else if (c == "give") {
+            const std::string item = word();
+            if (g.give(item, int(number(1))) <= 0) fail("give " + item);
+        } else if (c == "weapon") {
+            const std::string name = word();
+            if (name == "next") press(&GameInput::nextWeapon);
+            else if (!g.selectWeapon(name)) fail("weapon " + name);
+            run(1.3f, {});
+        } else if (c == "near") {
+            const std::string name = word();
+            const float distance = number(150);
+            const Entity* e = g.world().find(name);
+            if (!e) {
+                fail("near " + name);
+                continue;
+            }
+            const Vec3 front = e->axis.x;
+            Vec3 at = e->origin + front * distance;
+            TraceHit up, down;
+            Vec3 top = e->origin + Vec3{0, 0, 60};
+            if (g.solids().trace(top, top + Vec3{0, 0, 400}, kShotContents, up)) top = up.position - Vec3{0, 0, 10};
+            else top.z += 400;
+            top.x = at.x, top.y = at.y;
+            if (g.solids().trace(top, top - Vec3{0, 0, 2000}, kShotContents, down)) at = down.position + Vec3{0, 0, 4};
+            g.placePlayer(at, std::atan2(-front.y, -front.x));
         } else if (c == "place") {
             const float x = number(0), y = number(0), z = number(0);
             g.placePlayer({x, y, z}, radians(number(0)));
@@ -318,6 +367,33 @@ int main(int argc, char** argv) {
             while (g.seconds() < end) s.step(s.bot->stay());
         } else if (c == "shot") {
             s.shot(word());
+        } else if (c == "shotof") {
+            const std::string who = word(), name = word();
+            const float angle = radians(number(30)), distance = number(170);
+            const Entity* e = g.world().find(who);
+            if (!e) {
+                fail("shotof " + who);
+                continue;
+            }
+            GameView v;
+            const float yaw = std::atan2(e->axis.x.y, e->axis.x.x) + angle;
+            v.eye = e->origin + Vec3{std::cos(yaw) * distance, std::sin(yaw) * distance, 75};
+            v.yaw = yaw + kPi, v.pitch = -0.12f;
+            s.shot(name, &v);
+        } else if (c == "layer") {
+            g.world().changeLayers({}, {word()});
+            s.step({});
+        } else if (c == "show") {
+            const std::string who = word();
+            if (const Entity* e = g.world().find(who)) g.world().setHidden(e->id, false);
+            else fail("show " + who);
+            s.step({});
+        } else if (c == "until") {
+            s.waitingFor = word();
+            const double end = g.seconds() + double(number(20));
+            while (!s.waitingFor.empty() && g.seconds() < end) s.step({});
+            if (!s.waitingFor.empty()) fail("until " + s.waitingFor);
+            s.waitingFor.clear();
         } else if (c == "state") {
             s.state();
         } else if (c == "expect") {

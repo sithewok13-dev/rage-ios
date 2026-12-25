@@ -77,6 +77,10 @@
     _body.text = body;
 }
 
+- (void)appendBody:(NSString*)text {
+    _body.text = [_body.text stringByAppendingString:text];
+}
+
 - (void)removeButtons {
     for (UIView* v in _buttons.arrangedSubviews.copy) [v removeFromSuperview];
 }

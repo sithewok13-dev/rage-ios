@@ -65,9 +65,30 @@ screenshot test-level
 check 's["level"] == "Test level" and s["grounded"] and s["feet"][0] > 10 and s["drawsVisible"] > 3 and not s["gpuError"]'
 cp "$docs/status.json" "$out/status.json"
 
+echo "== the log tells of a crash"
+log="$docs/Rage log.txt"
+for how in signal exception; do
+  launch -RageAutoStart YES -RageTestCrash $how
+  for _ in $(seq 60); do grep -q -E 'CRASH|!! ERROR' "$log" && break; sleep 1; done
+  sleep 2
+  launch
+  wait_for "$docs/status.json" 60
+  sleep 3
+  if [ $how = signal ]; then
+    screenshot after-crash
+    check '"crashed (SIG" in s["lastEnd"] and "Test level" in s["lastEnd"]'
+    grep -q 'CRASH .* at address 0x10' "$log"
+  else
+    check '"TestException" in s["lastEnd"]'
+  fi
+  cp "$log" "$out/log-$how.txt"
+  rm "$log"
+done
+cat "$out"/log-*.txt
+
 echo "== comparing with the software renderer"
-while read -r name pos yaw pitch <&3; do
-  launch -RageAutoStart YES -RageCapture YES -RagePose "$pos,$yaw,$pitch"
+while read -r name pos yaw pitch extra <&3; do
+  launch -RageAutoStart YES -RageCapture YES -RagePose "$pos,$yaw,$pitch" ${extra:+-RageEffects YES}
   wait_for "$docs/capture.png" 60
   wait_for "$docs/status.json" 10
   check 's["frames"] > 0 and not s["gpuError"]'

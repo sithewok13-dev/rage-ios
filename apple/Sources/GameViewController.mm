@@ -2,10 +2,9 @@
 
 #import <GameController/GameController.h>
 #import <MetalKit/MetalKit.h>
-#import <mach/mach.h>
-#import <os/proc.h>
 
 #import "ControlsView.h"
+#import "Diagnostics.h"
 #import "GameButtonsView.h"
 #import "GameFolder.h"
 #import "GameHudView.h"
@@ -14,6 +13,9 @@
 #import "PanelView.h"
 #import "PlaySession.h"
 #include "engine/core/camera.h"
+#include "engine/render/effects.h"
+#include "engine/render/resolution_scaler.h"
+#include "engine/render/run_log.h"
 #include "engine/scene/level_provider.h"
 #include "engine/scene/test_level.h"
 
@@ -21,12 +23,11 @@ using namespace rage;
 
 namespace {
 
-double megabytesInUse() {
-    task_vm_info_data_t info;
-    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
-    if (task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS) return 0;
-    return double(info.phys_footprint) / 1e6;
-}
+constexpr size_t kMegabyte = 1 << 20;
+constexpr size_t kLowMemory = 160 * kMegabyte;     // left, below which pages are given up
+constexpr size_t kSmallestPool = 24 * kMegabyte;   // for pages
+constexpr size_t kRoomForTwo = 1400 * kMegabyte;   // needed to keep the old level while the next one loads
+constexpr double kLogEvery = 30;                   // seconds
 
 // Everything that belongs to one loaded level.
 struct Level {
@@ -60,6 +61,7 @@ NSString* str(const std::string& s) {
     UIButton* _upButton;
     UIButton* _downButton;
     UIButton* _restartButton;
+    UIButton* _infoButton;
 
     std::unique_ptr<MetalRenderer> _renderer;
     std::unique_ptr<LevelRegistry> _registry;
@@ -79,6 +81,13 @@ NSString* str(const std::string& s) {
     int _hudFrames;
     double _cpuMs, _fps;
     uint64_t _frames;
+    double _worstMs, _worstShown;  // longest time between two frames of late
+    double _time;                  // seconds of drawing, for what moves by itself
+    ResolutionScaler _resolution;
+    CFTimeInterval _poolTime, _logTime;
+    double _logWorst, _logFrames;
+    std::string _gpuErrorTold;
+    DynamicFrame _show;  // see RageEffects
 
     BOOL _endShown;  // the panel at the end of the mission
     double _completeFor;
@@ -87,7 +96,7 @@ NSString* str(const std::string& s) {
     game::GameInput _previewBefore;
 
     // Automation, driven by launch arguments; see apple/README.md.
-    BOOL _writeStatus, _wantCapture, _hudPreview;
+    BOOL _writeStatus, _wantCapture, _hudPreview, _effects;
     double _autoWalk;
 }
 
@@ -109,6 +118,10 @@ NSString* str(const std::string& s) {
     _view.depthStencilPixelFormat = MetalRenderer::kDepthFormat;
     _view.sampleCount = MetalRenderer::kSamples;
     _view.preferredFramesPerSecond = 60;
+    _view.autoResizeDrawable = NO;  // see updateResolution
+#if !TARGET_OS_SIMULATOR
+    if (@available(iOS 16.0, *)) _view.depthStencilStorageMode = MTLStorageModeMemoryless;  // never leaves the GPU's tiles
+#endif
     [self.view addSubview:_view];
 
     _controls = [[ControlsView alloc] initWithFrame:self.view.bounds];
@@ -137,12 +150,14 @@ NSString* str(const std::string& s) {
     [self.view addSubview:_panel];
 
     if (!_renderer) {
+        runlog::line("Metal cannot start: %s", error.c_str());
         [self showPanel:@"Cannot start" body:str(error)];
         return;
     }
     _view.delegate = self;
 
     NSNotificationCenter* nc = NSNotificationCenter.defaultCenter;
+    [nc addObserver:self selector:@selector(heatChanged) name:NSProcessInfoThermalStateDidChangeNotification object:nil];
     [nc addObserver:self selector:@selector(controllerLeft) name:GCControllerDidDisconnectNotification object:nil];
 
     NSUserDefaults* args = NSUserDefaults.standardUserDefaults;
@@ -150,6 +165,11 @@ NSString* str(const std::string& s) {
     _wantCapture = [args boolForKey:@"RageCapture"];
     _autoWalk = [args doubleForKey:@"RageWalk"];
     _hudPreview = [args boolForKey:@"RageHudPreview"];
+    _effects = [args boolForKey:@"RageEffects"];
+    if (NSString* how = [args stringForKey:@"RageTestCrash"])
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [Diagnostics crashForTesting:how]; });
+    runlog::line("GPU: %s, %s textures", device.name.UTF8String,
+                 _renderer->blockFormats() == BlockFormats::BC ? "BC" : _renderer->blockFormats() == BlockFormats::ETC2 ? "ETC2" : "plain");
     if (_hudPreview) {
         _preview.clip = 12, _preview.reserve = 38, _preview.health = 72, _preview.bandages = 2, _preview.spread = 0.02f;
         _preview.objective = "What the mission asks for", _preview.prompt = "Open";
@@ -203,7 +223,9 @@ NSString* str(const std::string& s) {
     [_modeButton addTarget:self action:@selector(toggleMode) forControlEvents:UIControlEventTouchUpInside];
     _restartButton = [self roundButton:@"arrow.counterclockwise" label:@"Restart mission" size:44];
     [_restartButton addTarget:self action:@selector(askToRestart) forControlEvents:UIControlEventTouchUpInside];
-    _topButtons = [[UIStackView alloc] initWithArrangedSubviews:@[ _restartButton, _modeButton, menu ]];
+    _infoButton = [self roundButton:@"info.circle" label:@"Diagnostics" size:44];
+    [_infoButton addTarget:self action:@selector(openDiagnostics) forControlEvents:UIControlEventTouchUpInside];
+    _topButtons = [[UIStackView alloc] initWithArrangedSubviews:@[ _infoButton, _restartButton, _modeButton, menu ]];
 
     _downButton = [self roundButton:@"arrow.down" label:@"Down" size:60];
     _upButton = [self roundButton:@"arrow.up" label:@"Jump" size:60];
@@ -231,12 +253,84 @@ NSString* str(const std::string& s) {
 - (BOOL)prefersHomeIndicatorAutoHidden { return YES; }
 - (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return UIRectEdgeAll; }
 
+// ---- Diagnostics ----------------------------------------------------------------------------
+
+- (void)openDiagnostics {
+    if (self.presentedViewController) return;
+    [_gameButtons releaseAll];
+    [_controls input].cancelAll();
+    NSString* last = [Diagnostics lastEnd];
+    UIAlertController* a = [UIAlertController alertControllerWithTitle:@"Diagnostics"
+                                                               message:last ? [@"Last time: " stringByAppendingString:last] : nil
+                                                        preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak GameViewController* weak = self;
+    [a addAction:[UIAlertAction actionWithTitle:Diagnostics.overlay ? @"Hide measurements" : @"Show measurements"
+                                          style:UIAlertActionStyleDefault
+                                        handler:^(UIAlertAction*) {
+                                            Diagnostics.overlay = !Diagnostics.overlay;
+                                            [weak updateHud];
+                                        }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Share the log" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [weak shareLog]; }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    a.popoverPresentationController.sourceView = _infoButton;  // iPad
+    a.popoverPresentationController.sourceRect = _infoButton.bounds;
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+- (void)shareLog {
+    [Diagnostics shareFrom:self source:_infoButton.window && !_topButtons.hidden ? _infoButton : _panel];
+}
+
+- (void)heatChanged {
+    static const char* const names[] = {"normal", "fair", "serious", "critical"};
+    const NSInteger state = NSProcessInfo.processInfo.thermalState;
+    runlog::line("Heat: %s", state >= 0 && state < 4 ? names[state] : "unknown");
+}
+
+- (void)didReceiveMemoryWarning {
+    [super didReceiveMemoryWarning];
+    runlog::memoryWarning();
+    [self giveUpPages];
+}
+
+// Everything else is needed, but with fewer pages the picture only gets less sharp.
+- (void)giveUpPages {
+    if (!_level || !_level->gpu || !_level->gpu->streamer || !_renderer) return;
+    size_t now = 0;
+    for (const PagePool& p : _level->gpu->streamer->pools()) now += p.bytes();
+    const size_t wanted = std::max(kSmallestPool, now * 3 / 5), left = [Diagnostics bytesFree];
+    if (wanted >= now) return;
+    // Copying needs both for a moment.
+    const bool keep = left == 0 || left > wanted + 48 * kMegabyte;
+    _poolTime = CACurrentMediaTime();
+    if (_renderer->shrinkPages(*_level->gpu, wanted, keep))
+        runlog::line("Room for pages cut from %zu to %zu MB, %s, %zu MB free before", now / kMegabyte, wanted / kMegabyte,
+                     keep ? "keeping what fits" : "starting empty", left / kMegabyte);
+}
+
+// ---- Size of the picture --------------------------------------------------------------------
+
+- (void)updateResolution {
+    // Until the view is on a screen it does not know how fine that is.
+    if (UIScreen* screen = self.view.window.windowScene.screen) _view.contentScaleFactor = screen.nativeScale;
+    const CGFloat scale = _view.contentScaleFactor * CGFloat(_resolution.scale());
+    const CGSize s = _view.bounds.size;
+    const CGSize wanted = CGSizeMake(std::max<CGFloat>(16, std::round(s.width * scale)), std::max<CGFloat>(16, std::round(s.height * scale)));
+    if (!CGSizeEqualToSize(_view.drawableSize, wanted)) _view.drawableSize = wanted;
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    [self updateResolution];
+}
+
 - (void)setInBackground:(BOOL)background {
     if (_renderer) _renderer->setInBackground(background);
 }
 
 - (void)setActive:(BOOL)active {
     _view.paused = !active;
+    [self updateResolution];
     _lastFrame = 0;
     if (!active && _level && _level->play) _level->play->setPaused(true);  // drawing goes on with playing
     [_gameButtons releaseAll];
@@ -335,6 +429,10 @@ NSString* str(const std::string& s) {
     }
     [_panel addButton:@"Explore the test level" primary:!readable action:^{ [weak playTestLevel]; }];
     if (!readable) [_panel addButton:@"Check again" primary:NO action:^{ [weak checkFolder]; }];
+    if ([Diagnostics endedBadly]) {
+        [_panel appendBody:[NSString stringWithFormat:@"\n\nThe app ended unexpectedly last time. %@", [Diagnostics lastEnd]]];
+        [_panel addButton:@"Share the log" primary:NO action:^{ [weak shareLog]; }];
+    }
 }
 
 - (void)playTestLevel {
@@ -372,6 +470,16 @@ NSString* str(const std::string& s) {
     if (_loading) return;
     _loading = YES;
     [self showPanel:@"Loading" body:entry ? str(entry->info.title) : @"Test level"];
+    const std::string title = entry ? entry->info.title : "Test level";
+    runlog::level(title);
+    runlog::phase("Loading \"" + title + "\"");
+    // A large level needs the memory of the one before it.
+    const size_t left = [Diagnostics bytesFree];
+    if (entry && left && left < kRoomForTwo && _level) {
+        runlog::line("Letting go of \"%s\" first, %zu MB free", _level->name.c_str(), left / kMegabyte);
+        _level.reset();
+    }
+    const BOOL effects = _effects;
     BOOL builtIn = !entry;
     LevelRegistry::Entry e = entry ? *entry : LevelRegistry::Entry{};
     std::string folder = _gameFolder ? _gameFolder.fileSystemRepresentation : "";
@@ -384,12 +492,15 @@ NSString* str(const std::string& s) {
             Scene scene;
             if (builtIn) {
                 scene = makeTestLevel();
+                if (effects) showWater(scene, {9, 6, 0.06f});
                 ok = validate(scene, &error);
             } else {
                 LoadOptions options;
-                options.memoryBudget = size_t(os_proc_available_memory()) / 2;
+                options.memoryBudget = [Diagnostics bytesFree] / 2;
                 options.blockFormats = renderer->blockFormats();
-                options.progress = [self](float f, const char* what) {
+                std::string phase;
+                options.progress = [self, phase](float f, const char* what) mutable {
+                    if (what && phase != what) runlog::phase("Loading: " + (phase = what));
                     NSString* text = [NSString stringWithFormat:@"%.0f%%  %s", f * 100, what ? what : ""];
                     dispatch_async(dispatch_get_main_queue(), ^{
                         if (self->_loading) [self->_panel setTitle:@"Loading" body:text];
@@ -405,10 +516,12 @@ NSString* str(const std::string& s) {
                 if (ok && level->play) ok = level->play->bind(scene, error);
             }
             if (ok) {
+                runlog::phase("Loading: copying to the GPU");
                 level->gpu = renderer->uploadAndRelease(scene, error);
                 ok = level->gpu != nullptr;
             }
             if (ok) {
+                runlog::phase("Loading: collision");
                 level->name = scene.name;
                 level->spawn = scene.spawn;
                 level->tuning = CameraTuning::forUnits(scene.unitsPerMeter);
@@ -420,12 +533,16 @@ NSString* str(const std::string& s) {
             std::string why = error;
             const bool good = ok && (!level->play || level->play->start(why));
             if (good) {
+                runlog::phase("Playing");
                 [self enterLevel:level];
                 done();
                 return;
             }
             __weak GameViewController* weak = self;
+            runlog::level(self->_level ? self->_level->name : "");
+            runlog::phase("Loading failed: " + why);
             [self showPanel:@"Could not load the level" body:str(why)];
+            [self->_panel addButton:@"Share the log" primary:NO action:^{ [weak shareLog]; }];
             [self->_panel addButton:@"OK" primary:YES action:^{ [weak hidePanel]; }];
         });
     });
@@ -433,6 +550,9 @@ NSString* str(const std::string& s) {
 
 - (void)enterLevel:(std::shared_ptr<Level>)level {
     _level = level;
+    _resolution.reset();
+    [self updateResolution];
+    if (level->gpu) runlog::line("On the GPU: %zu MB, %zu draws", level->gpu->bytes / kMegabyte, level->gpu->draws.items().size());
     _endShown = NO, _completeFor = 0, _sprinting = NO;
     _gameButtons.aiming = NO;
     if (_gameButtons.crouching) [_gameButtons toggleCrouch];
@@ -444,6 +564,11 @@ NSString* str(const std::string& s) {
     if (pose && sscanf(pose.UTF8String, "%f,%f,%f,%f,%f", p, p + 1, p + 2, p + 3, p + 4) == 5)
         _camera.reset(Vec3{p[0], p[1], p[2] - level->tuning.eyeHeight}, radians(p[3]), radians(p[4]), level->tuning,
                       CameraController::Mode::Fly);
+    if (_effects) {
+        const Vec3 feet = _camera.feet(), forward{std::cos(_camera.yaw()), std::sin(_camera.yaw()), 0};
+        _show.clear();
+        showEffects(_show, feet + forward * (4 * level->tuning.eyeHeight / 1.65f), level->tuning.eyeHeight / 1.65f);
+    }
     [self updateModeButton];
 }
 
@@ -635,11 +760,13 @@ NSString* str(const std::string& s) {
 // ---- Frame ----------------------------------------------------------------------------------
 
 - (void)mtkView:(MTKView*)view drawableSizeWillChange:(CGSize)size {
+    runlog::line("Picture: %.0f x %.0f", size.width, size.height);
 }
 
 - (void)drawInMTKView:(MTKView*)view {
     CFTimeInterval now = CACurrentMediaTime();
     float dt = _lastFrame > 0 ? float(std::min(now - _lastFrame, 0.1)) : 1 / 60.0f;
+    if (_lastFrame > 0) _worstMs = std::max(_worstMs, (now - _lastFrame) * 1000);
     _lastFrame = now;
 
     FrameCamera cam;
@@ -672,7 +799,12 @@ NSString* str(const std::string& s) {
         cam.view = _camera.view();
         cam.eye = _camera.eye();
     }
+    if (!moving && _effects) moving = &_show;
+    // The capture is taken in the first frame, at time 0.
+    cam.time = float(std::fmod(_time, 3600));
+    _time += dt;
     std::shared_ptr<GpuScene> gpu = _level ? _level->gpu : nullptr;
+    if (gpu && playing && !_loading && _resolution.add(float(_renderer->stats().gpuMs), dt)) [self updateResolution];
     _renderer->draw(view, gpu, cam, moving);
     double cpu = (CACurrentMediaTime() - now) * 1000;
     _cpuMs += (cpu - _cpuMs) * 0.05;
@@ -681,26 +813,58 @@ NSString* str(const std::string& s) {
 
     if (_wantCapture && gpu) {
         _wantCapture = NO;
+        cam.time = 0;
         [self writeCapture:gpu camera:cam moving:moving];
     }
     if (now - _hudTime >= 0.5) {
         if (_hudTime > 0) _fps = _hudFrames / (now - _hudTime);
+        _worstShown = _worstMs, _worstMs = 0;
+        // Before iOS says anything: its warning can come too late.
+        const size_t left = [Diagnostics bytesFree];
+        if (left && left < kLowMemory && now - _poolTime > 3) [self giveUpPages];
+        if (playing) [self logFrames:now];
+        else _logTime = _logWorst = _logFrames = 0;
         _hudTime = now;
         _hudFrames = 0;
         [self updateHud];
     }
 }
 
-- (void)updateHud {
+// Now and then a line about how it runs.
+- (void)logFrames:(CFTimeInterval)now {
+    _logWorst = std::max(_logWorst, _worstShown), _logFrames += _hudFrames;
+    if (_logTime == 0) _logTime = now;
+    if (now - _logTime < kLogEvery) return;
     const FrameStats& s = _renderer->stats();
-    double used = megabytesInUse(), left = double(os_proc_available_memory()) / 1e6;
+    Vec3 f = _level && _level->play ? _level->play->game().playerFeet() : _camera.feet();
+    runlog::line("%.0f fps, worst frame %.0f ms, gpu %.1f ms, picture %.0f%%, %zu draws, %zuk triangles, pages %zu + %zu waiting, "
+                 "%zu MB used, %zu free, at %.0f %.0f %.0f",
+                 _logFrames / (now - _logTime), _logWorst, s.gpuMs, double(_resolution.scale()) * 100, s.drawCalls, s.triangles / 1000,
+                 s.pagesLoaded, s.pagesWaiting, [Diagnostics bytesInUse] / kMegabyte, [Diagnostics bytesFree] / kMegabyte, double(f.x),
+                 double(f.y), double(f.z));
+    _logTime = now, _logWorst = _logFrames = 0;
+}
+
+- (void)updateHud {
+    if (!_renderer) return;
+    const FrameStats& s = _renderer->stats();
+    double used = double([Diagnostics bytesInUse]) / 1e6, left = double([Diagnostics bytesFree]) / 1e6;
     NSString* memory = left > 0 ? [NSString stringWithFormat:@"%.0f MB used, %.0f MB free", used, left]
                                 : [NSString stringWithFormat:@"%.0f MB used", used];
     // The CPU figure includes waiting for a free frame when the GPU or display is the limit.
     _hud.text = [NSString stringWithFormat:@"%.0f fps   frame %.1f ms   gpu %.1f ms\n%@\n%zu of %zu parts, %.1fk triangles",
                                            _fps, _cpuMs, s.gpuMs, memory, s.drawsVisible, s.drawsTotal, double(s.triangles) / 1000];
-    if ([self playing]) _hud.text = [NSString stringWithFormat:@"%.0f fps", _fps];
+    if (Diagnostics.overlay)
+        _hud.text = [NSString stringWithFormat:@"%.0f fps   worst frame %.0f ms   cpu %.1f ms   gpu %.1f ms\n%@, at most %.0f MB\n"
+                                                "picture %.0f x %.0f (%.0f%%)\n%zu draws, %.0fk triangles, %zu sprites\n"
+                                                "pages: %zu loaded, %zu waiting, room %.0f MB",
+                                               _fps, _worstShown, _cpuMs, s.gpuMs, memory, double(runlog::peakBytes()) / 1e6,
+                                               _view.drawableSize.width, _view.drawableSize.height, double(_resolution.scale()) * 100,
+                                               s.drawCalls, double(s.triangles) / 1000, s.sprites, s.pagesLoaded, s.pagesWaiting,
+                                               double(s.poolBytes) / 1e6];
+    else if ([self playing]) _hud.text = [NSString stringWithFormat:@"%.0f fps", _fps];
     std::string error = _renderer->lastGpuError();
+    if (error != _gpuErrorTold) runlog::line("GPU error: %s", (_gpuErrorTold = error).c_str());
     if (!error.empty()) _hud.text = [_hud.text stringByAppendingFormat:@"\n%@", str(error)];
     if (!_writeStatus) return;
     Vec3 f = _camera.feet();
@@ -714,6 +878,8 @@ NSString* str(const std::string& s) {
         @"yaw" : @(_camera.yaw()), @"pitch" : @(_camera.pitch()), @"flying" : @(_camera.mode() == CameraController::Mode::Fly),
         @"controller" : [self gamepad].controller.vendorName ?: @"",
         @"folderFound" : @(_gameFolder != nil),
+        @"scale" : @(_resolution.scale()), @"pagesWaiting" : @(s.pagesWaiting), @"sprites" : @(s.sprites),
+        @"lastEnd" : [Diagnostics lastEnd] ?: @"",
         @"playing" : @([self playing]), @"aiming" : @(_gameButtons.aiming), @"crouching" : @(_gameButtons.crouching),
         @"taps" : @[ @(_previewTaps[0]), @(_previewTaps[1]), @(_previewTaps[2]), @(_previewTaps[3]) ],
     };

@@ -1,0 +1,186 @@
+// Sprites, decals, water and the choice of resolution.
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+#include "engine/render/effects.h"
+#include "engine/render/preview/software_renderer.h"
+#include "engine/render/resolution_scaler.h"
+#include "engine/scene/test_level.h"
+#include "tests/check.h"
+
+using namespace rage;
+
+namespace {
+
+Scene wallScene() {  // a grey wall at x = 5 that faces the viewer at the origin
+    Scene s;
+    Material m;
+    m.name = "wall", m.unlit = true, m.baseColor = {0.2f, 0.2f, 0.2f, 1};
+    s.materials.push_back(m);
+    Mesh mesh;
+    mesh.name = "wall";
+    for (int i = 0; i < 4; ++i) {
+        Vertex v;
+        v.position = {5, i & 1 ? -9.0f : 9.0f, i & 2 ? 9.0f : -9.0f};
+        v.normal = {-1, 0, 0}, v.tangent = {0, -1, 0, 1};
+        mesh.vertices.push_back(v);
+    }
+    mesh.indices = {0, 1, 2, 2, 1, 3};
+    Submesh u;
+    u.indexCount = 6;
+    mesh.submeshes.push_back(u);
+    s.meshes.push_back(mesh);
+    s.instances.push_back({0, {}});
+    finalize(s);
+    return s;
+}
+RenderParams ahead() {
+    RenderParams p;
+    p.width = p.height = 64, p.threads = 1;
+    p.view = viewFromAngles({0, 0, 0}, 0, 0);
+    return p;
+}
+Sprite sprite(Vec3 at, Vec4 color, float glow = 0) {
+    Sprite s;
+    s.position = at, s.size = 1, s.color = color, s.glow = glow;
+    s.rect = effectRect(EffectPicture::Soft);
+    return s;
+}
+int red(const Image& i) { return i.pixel(32, 32)[0]; }
+
+}  // namespace
+
+TEST(effects_picture_is_sound) {
+    const Texture t = effectPictures();
+    CHECK(!t.mips.empty() && t.data.size() == t.mips.back().offset + t.mips.back().size);
+    for (int i = 0; i < 16; ++i) {
+        const Vec4 r = effectRect(EffectPicture(i));
+        CHECK(r.x >= 0 && r.y >= 0 && r.x + r.z <= 1 && r.y + r.w <= 1);
+    }
+}
+
+TEST(effects_come_and_go) {
+    Effects e(1, 7);
+    DynamicFrame f;
+    e.muzzle({5, 0, 0}, {1, 0, 0});
+    e.impact({6, 0, 0}, {-1, 0, 0});
+    e.blood({6, 1, 0}, {-1, 0, 0});
+    e.bloodMark({6, 1, 0}, {0, 0, 1}, 1);
+    e.dust({6, 2, 0}, {0, 0, 1}, 1);
+    e.explosion({8, 0, 0}, 2);
+    e.draw(f);
+    CHECK(f.sprites.size() > 10);
+    for (const Sprite& s : f.sprites) CHECK(std::isfinite(s.position.x) && s.size > 0 && s.color.w >= 0);
+    const int fire = e.startFire({3, 0, 0}, 0.5f);
+    for (int i = 0; i < 60; ++i) e.update(1 / 60.0f);
+    e.moveFire(fire, {4, 0, 0});
+    e.stopFire(fire);
+    for (int i = 0; i < 1200; ++i) e.update(1 / 60.0f);
+    f.clear();
+    CHECK(f.sprites.empty());
+    e.draw(f);
+    for (const Sprite& s : f.sprites) CHECK(lengthSq(s.normal) > 0);  // only marks stay
+    for (int i = 0; i < 500; ++i) e.explosion({8, 0, 0}, 2), e.bloodMark({6, 1, 0}, {0, 0, 1}, 1);
+    f.clear();
+    e.draw(f);
+    CHECK(f.sprites.size() <= 700);
+    // Nonsense does no harm.
+    e.stopFire(-5), e.stopFire(1000), e.moveFire(99, {}), e.update(-1), e.update(1e9f);
+    e.clear();
+    f.clear();
+    e.draw(f);
+    CHECK(f.sprites.empty());
+}
+
+TEST(sprites_blend_glow_and_hide) {
+    const Scene s = wallScene();
+    Image bare, with;
+    RenderParams p = ahead();
+    bare = renderSoftware(s, p);
+    DynamicFrame f;
+    p.dynamic = &f;
+    const Vec4 c{0.5f, 0.5f, 0.5f, 1};
+    f.sprites = {sprite({3, 0, 0}, c)};
+    with = renderSoftware(s, p);
+    CHECK(red(with) > red(bare) + 40);
+    const int covers = red(with);
+    f.sprites = {sprite({3, 0, 0}, c, 1)};  // adds
+    with = renderSoftware(s, p);
+    CHECK(red(with) > covers);
+    f.sprites = {sprite({7, 0, 0}, c, 1), sprite({-3, 0, 0}, c, 1)};  // behind the wall, behind the viewer
+    with = renderSoftware(s, p);
+    CHECK(red(with) == red(bare));
+    // The nearer one is drawn last whatever the order.
+    f.sprites = {sprite({2, 0, 0}, {0, 0, 0, 1}), sprite({3, 0, 0}, {1, 1, 1, 1})};
+    with = renderSoftware(s, p);
+    CHECK(red(with) < red(bare) - 30);
+    // A mark on the wall is not swallowed by it.
+    Sprite mark = sprite({5, 0, 0}, {0, 0, 0, 1});
+    mark.normal = {-1, 0, 0};
+    f.sprites = {mark};
+    with = renderSoftware(s, p);
+    CHECK(red(with) < red(bare) - 30);
+}
+
+TEST(sprite_quads) {
+    const RenderParams p = ahead();
+    const Mat4 vp = perspectiveReversedInfinite(1, 1, 0.1f) * p.view;
+    SpriteQuads q;
+    std::vector<Sprite> in = {sprite({3, 0, 0}, {1, 1, 1, 1}), sprite({4, 0, 0}, {1, 1, 1, 0}), sprite({3, 0, 0}, {1, 1, 1, 1})};
+    in[2].normal = {-1, 0, 0};
+    in[0].material = 12345;  // not there
+    buildSprites(in, {}, p.view, vp, {0, 0, 0}, 0.1f, q);
+    size_t quads = 0;
+    for (const auto* list : {&q.decals, &q.sprites})
+        for (const SpriteBatch& b : *list) {
+            CHECK((size_t(b.first) + b.count) * 4 <= q.vertices.size());
+            quads += b.count;
+        }
+    CHECK(quads * 4 == q.vertices.size() && q.decals.size() == 1);
+    buildSprites({}, {}, p.view, vp, {0, 0, 0}, 0.1f, q);
+    CHECK(q.vertices.empty() && q.decals.empty() && q.sprites.empty());
+}
+
+TEST(water_moves_and_mirrors) {
+    Material m;
+    m.water = 2, m.baseColor = {0.1f, 0.1f, 0.05f, 0.6f}, m.reflection = {0.4f, 0.5f, 0.6f};
+    Environment env;
+    env.sunColor = {0, 0, 0};
+    const Vec4 below = shadeWater(m, env, {0, 0, 0}, {0, 0, 3}, 0), flat = shadeWater(m, env, {30, 0, 0}, {0, 0, 1}, 0);
+    CHECK(flat.z > below.z && flat.w > below.w && below.w >= 0.6f);
+    float least = 9, most = 0;
+    for (int i = 0; i < 50; ++i) {
+        const Vec4 c = shadeWater(m, env, {4, 0, 0}, {0, 0, 1}, float(i) * 0.1f);
+        CHECK(std::isfinite(c.x) && c.w <= 1);
+        least = std::min(least, c.z), most = std::max(most, c.z);
+    }
+    CHECK(most > least + 0.01f);
+    CHECK(std::isfinite(shadeWater(m, env, {1, 2, 3}, {1, 2, 3}, 5).x));  // the eye in the surface
+}
+
+TEST(resolution_follows_the_gpu) {
+    ResolutionScaler r(16);
+    auto run = [&](float fullMs, float seconds) {  // the time goes with the number of pixels
+        int changes = 0;
+        for (float t = 0; t < seconds; t += 1 / 60.0f) changes += r.add(fullMs * r.scale() * r.scale(), 1 / 60.0f);
+        return changes;
+    };
+    run(10, 20);
+    CHECK(r.scale() == 1);
+    CHECK(run(24, 3) > 0);
+    CHECK(24 * r.scale() * r.scale() < 16);
+    const float held = r.scale();
+    CHECK(run(24, 60) <= 2 && r.scale() == held);
+    run(200, 5);
+    CHECK(r.scale() == 0.5f);
+    run(8, 60);
+    CHECK(r.scale() == 1);
+    // One slow frame is no reason.
+    r.add(150, 1 / 60.0f);
+    run(8, 1);
+    CHECK(r.scale() == 1);
+    // On the edge between two sizes it does not go back and forth all the time.
+    CHECK(run(18.5f, 120) < 12);
+    CHECK(!r.add(0, 0.1f) && !r.add(NAN, 0.1f) && !r.add(5, 0));
+}

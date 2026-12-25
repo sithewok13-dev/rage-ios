@@ -1,9 +1,12 @@
 #include "engine/render/preview/software_renderer.h"
 
+#include <array>
 #include <atomic>
 #include <memory>
 #include <mutex>
 #include <thread>
+
+#include "engine/render/effects.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STB_IMAGE_WRITE_STATIC
@@ -66,7 +69,7 @@ Vec4 sample(const DecodedTexture& t, float u, float v, float lod) {
     return f < 0.004f || l0 == l1 ? a : a * (1 - f) + sampleLevel(t, t.levels[l1], u, v) * f;
 }
 
-constexpr int kAttribs = 9;  // uv, colour rgba, world normal
+constexpr int kAttribs = 9;  // uv, colour rgba, world normal (water: position; sprites: glow)
 struct ClipVertex {
     Vec4 pos;
     float a[kAttribs];
@@ -97,6 +100,7 @@ struct RasterTriangle {
     float flip;  // -1 when a two-sided surface shows its back
     Vec4 tint;
     float nearPlane, depthBase, depthScale;
+    const DecodedTexture* sprite;  // null for ordinary surfaces
 };
 
 DecodedTexture decode(const Texture& src) {
@@ -242,17 +246,23 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
         if (!k || !list.sameDraw(visible.solid[k - 1], visible.solid[k])) ++calls;
     }
     for (const DynamicDraw& d : moving.solid) addDynamic(d, false);
+    const size_t solidParts = parts.size();
     std::vector<BlendedDraw> blended;
     mergeBlended(list, visible, &moving, p.eye, blended);
     for (const BlendedDraw& b : blended) {
         if (b.dynamic) addDynamic(moving.blended[b.index], false);
         else addStatic(b.index), ++calls;
     }
+    const size_t worldParts = parts.size();
     for (const DynamicDraw& d : moving.viewSolid) addDynamic(d, true);
     for (const DynamicDraw& d : moving.viewBlended) addDynamic(d, true);
     const bool split = !moving.viewSolid.empty() || !moving.viewBlended.empty();
     const float viewNear = split && p.dynamic->viewModelNear > 0 ? p.dynamic->viewModelNear : p.nearPlane * 0.25f;
     const Mat4 viewVp = split ? perspectiveReversedInfinite(p.dynamic->viewModelFovY, float(p.width) / float(p.height), viewNear) * p.view : vp;
+
+    SpriteQuads quads;
+    if (p.dynamic) buildSprites(p.dynamic->sprites, s.materials, p.view, vp, p.eye, p.nearPlane, quads);
+    calls += quads.decals.size() + quads.sprites.size(), submitted += quads.quads() * 2;
 
     // Decode only what is on screen.
     std::vector<std::unique_ptr<DecodedTexture>> textures(s.textures.size());
@@ -271,10 +281,105 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
         if (t != kNone && !textures[t]) textures[t] = std::make_unique<DecodedTexture>(decode(s.textures[t]));
     }
     if (!pages) pages = own.get();
+    std::unique_ptr<DecodedTexture> effects;
+    auto spriteTexture = [&](uint32_t material) -> const DecodedTexture* {
+        if (material == kNone) {
+            if (!effects) effects = std::make_unique<DecodedTexture>(decode(effectPictures()));
+            return effects.get();
+        }
+        std::unique_ptr<DecodedTexture>& t = textures[s.materials[material].albedoTexture];
+        if (!t) t = std::make_unique<DecodedTexture>(decode(s.textures[s.materials[material].albedoTexture]));
+        return t.get();
+    };
 
     std::vector<RasterTriangle> tris;
     std::vector<ClipVertex> cv;
-    for (const Part& item : parts) {
+    auto addTriangle = [&](const ClipVertex in[3], float nearPlane, bool view, bool mirrored, bool twoSided, uint32_t material, Vec4 tint,
+                           const DecodedTexture* sprite) {
+        ClipVertex poly[4];
+        // Clip against the near plane only (w >= near); the rest is handled by the bounds.
+        int n = 0;
+        for (int k = 0; k < 3; ++k) {
+            const ClipVertex &a = in[k], &b = in[(k + 1) % 3];
+            float da = a.pos.w - nearPlane, db = b.pos.w - nearPlane;
+            if (da >= 0) poly[n++] = a;
+            if ((da >= 0) != (db >= 0)) {
+                float t = da / (da - db);
+                ClipVertex c;
+                c.pos = a.pos * (1 - t) + b.pos * t;
+                for (int j = 0; j < kAttribs; ++j) c.a[j] = a.a[j] * (1 - t) + b.a[j] * t;
+                poly[n++] = c;
+            }
+        }
+        for (int f = 1; f + 1 < n; ++f) {
+            const ClipVertex* v[3] = {&poly[0], &poly[f], &poly[f + 1]};
+            double x[3], y[3], iw[3];
+            for (int k = 0; k < 3; ++k) {
+                iw[k] = 1.0 / v[k]->pos.w;
+                x[k] = (v[k]->pos.x * iw[k] * 0.5 + 0.5) * W;
+                y[k] = (0.5 - v[k]->pos.y * iw[k] * 0.5) * H;
+            }
+            // y points down, so a counter-clockwise triangle has negative area here.
+            double area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+            if (area == 0 || !std::isfinite(area)) continue;
+            bool front = (area < 0) != mirrored;
+            if (!front && p.cullBackFaces && !twoSided) continue;
+
+            RasterTriangle t;
+            double sign = area > 0 ? 1 : -1;
+            for (int k = 0; k < 3; ++k) {
+                int a = (k + 1) % 3, b = (k + 2) % 3;
+                t.ex[k] = (y[a] - y[b]) * sign;
+                t.ey[k] = (x[b] - x[a]) * sign;
+                t.ec[k] = (x[a] * y[b] - x[b] * y[a]) * sign;
+                t.topLeft[k] = t.ex[k] > 0 || (t.ex[k] == 0 && t.ey[k] > 0);
+            }
+            auto plane = [&](double q0, double q1, double q2) {
+                double k = 1 / std::fabs(area);
+                return Plane{(t.ex[0] * q0 + t.ex[1] * q1 + t.ex[2] * q2) * k,
+                             (t.ey[0] * q0 + t.ey[1] * q1 + t.ey[2] * q2) * k,
+                             (t.ec[0] * q0 + t.ec[1] * q1 + t.ec[2] * q2) * k};
+            };
+            t.invW = plane(iw[0], iw[1], iw[2]);
+            for (int j = 0; j < kAttribs; ++j)
+                t.attr[j] = plane(v[0]->a[j] * iw[0], v[1]->a[j] * iw[1], v[2]->a[j] * iw[2]);
+            auto pixel = [](double d, int hi) { return int(std::min(std::max(d, 0.0), double(hi))); };
+            t.x0 = pixel(std::floor(std::min({x[0], x[1], x[2]})), W);
+            t.x1 = pixel(std::ceil(std::max({x[0], x[1], x[2]})), W);
+            t.y0 = pixel(std::floor(std::min({y[0], y[1], y[2]})), H);
+            t.y1 = pixel(std::ceil(std::max({y[0], y[1], y[2]})), H);
+            if (t.x0 >= t.x1 || t.y0 >= t.y1) continue;
+            t.material = material;
+            t.id = uint32_t(tris.size());
+            t.flip = front ? 1.0f : -1.0f;
+            t.tint = tint;
+            t.nearPlane = nearPlane;
+            t.depthBase = view ? kViewModelDepth : 0;
+            t.depthScale = view ? 1 - kViewModelDepth : split ? kViewModelDepth : 1;
+                t.sprite = sprite;
+            tris.push_back(t);
+        }
+    };
+    auto addSprites = [&](const std::vector<SpriteBatch>& batches) {
+        for (const SpriteBatch& b : batches) {
+            const DecodedTexture* texture = spriteTexture(b.material);
+            for (uint32_t q = b.first; q < b.first + b.count; ++q)
+                for (const auto& corners : {std::array<int, 3>{0, 1, 2}, std::array<int, 3>{2, 1, 3}}) {
+                    ClipVertex in[3];
+                    for (size_t k = 0; k < 3; ++k) {
+                        const SpriteVertex& v = quads.vertices[size_t(q) * 4 + size_t(corners[k])];
+                        in[k].pos = vp * Vec4{v.position.x, v.position.y, v.position.z, 1};
+                        const float a[kAttribs] = {v.uv.x, v.uv.y, v.color.x, v.color.y, v.color.z, v.color.w, v.glow, 0, 0};
+                        std::copy(a, a + kAttribs, in[k].a);
+                    }
+                    addTriangle(in, p.nearPlane, false, false, true, 0, {1, 1, 1, 1}, texture);
+                }
+        }
+    };
+    for (size_t number = 0; number < parts.size(); ++number) {
+        const Part& item = parts[number];
+        if (number == solidParts) addSprites(quads.decals);
+        if (number == worldParts) addSprites(quads.sprites);
         const Mesh& mesh = s.meshes[item.mesh];
         const Material& mat = s.materials[item.material];
         const Mat4& model = item.model;
@@ -301,79 +406,21 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
             }
             ClipVertex c;
             c.pos = mvp * Vec4{at.x, at.y, at.z, 1};
-            Vec3 n = normalize(nm * normal);
+            Vec3 n = mat.water > 0 ? transformPoint(model, at) : normalize(nm * normal);
             const float a[kAttribs] = {v.uv.x, v.uv.y, v.color[0] / 255.0f, v.color[1] / 255.0f,
                                        v.color[2] / 255.0f, v.color[3] / 255.0f, n.x, n.y, n.z};
             std::copy(a, a + kAttribs, c.a);
             return c;
         };
         for (uint32_t i = 0; i < item.indexCount; i += 3) {
-            ClipVertex in[3], poly[4];
+            ClipVertex in[3];
             for (int k = 0; k < 3; ++k) in[k] = shadeVertex(mesh.indices[item.firstIndex + i + uint32_t(k)]);
-            // Clip against the near plane only (w >= near); the rest is handled by the bounds.
-            int n = 0;
-            for (int k = 0; k < 3; ++k) {
-                const ClipVertex &a = in[k], &b = in[(k + 1) % 3];
-                float da = a.pos.w - nearPlane, db = b.pos.w - nearPlane;
-                if (da >= 0) poly[n++] = a;
-                if ((da >= 0) != (db >= 0)) {
-                    float t = da / (da - db);
-                    ClipVertex c;
-                    c.pos = a.pos * (1 - t) + b.pos * t;
-                    for (int j = 0; j < kAttribs; ++j) c.a[j] = a.a[j] * (1 - t) + b.a[j] * t;
-                    poly[n++] = c;
-                }
-            }
-            for (int f = 1; f + 1 < n; ++f) {
-                const ClipVertex* v[3] = {&poly[0], &poly[f], &poly[f + 1]};
-                double x[3], y[3], iw[3];
-                for (int k = 0; k < 3; ++k) {
-                    iw[k] = 1.0 / v[k]->pos.w;
-                    x[k] = (v[k]->pos.x * iw[k] * 0.5 + 0.5) * W;
-                    y[k] = (0.5 - v[k]->pos.y * iw[k] * 0.5) * H;
-                }
-                // y points down, so a counter-clockwise triangle has negative area here.
-                double area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
-                if (area == 0 || !std::isfinite(area)) continue;
-                bool front = (area < 0) != item.mirrored;
-                if (!front && p.cullBackFaces && !mat.twoSided) continue;
-
-                RasterTriangle t;
-                double sign = area > 0 ? 1 : -1;
-                for (int k = 0; k < 3; ++k) {
-                    int a = (k + 1) % 3, b = (k + 2) % 3;
-                    t.ex[k] = (y[a] - y[b]) * sign;
-                    t.ey[k] = (x[b] - x[a]) * sign;
-                    t.ec[k] = (x[a] * y[b] - x[b] * y[a]) * sign;
-                    t.topLeft[k] = t.ex[k] > 0 || (t.ex[k] == 0 && t.ey[k] > 0);
-                }
-                auto plane = [&](double q0, double q1, double q2) {
-                    double k = 1 / std::fabs(area);
-                    return Plane{(t.ex[0] * q0 + t.ex[1] * q1 + t.ex[2] * q2) * k,
-                                 (t.ey[0] * q0 + t.ey[1] * q1 + t.ey[2] * q2) * k,
-                                 (t.ec[0] * q0 + t.ec[1] * q1 + t.ec[2] * q2) * k};
-                };
-                t.invW = plane(iw[0], iw[1], iw[2]);
-                for (int j = 0; j < kAttribs; ++j)
-                    t.attr[j] = plane(v[0]->a[j] * iw[0], v[1]->a[j] * iw[1], v[2]->a[j] * iw[2]);
-                auto pixel = [](double d, int hi) { return int(std::min(std::max(d, 0.0), double(hi))); };
-                t.x0 = pixel(std::floor(std::min({x[0], x[1], x[2]})), W);
-                t.x1 = pixel(std::ceil(std::max({x[0], x[1], x[2]})), W);
-                t.y0 = pixel(std::floor(std::min({y[0], y[1], y[2]})), H);
-                t.y1 = pixel(std::ceil(std::max({y[0], y[1], y[2]})), H);
-                if (t.x0 >= t.x1 || t.y0 >= t.y1) continue;
-                t.material = item.material;
-                t.id = uint32_t(tris.size());
-                t.flip = front ? 1.0f : -1.0f;
-                t.tint = item.tint;
-                t.nearPlane = nearPlane;
-                t.depthBase = item.view ? kViewModelDepth : 0;
-                t.depthScale = item.view ? 1 - kViewModelDepth : split ? kViewModelDepth : 1;
-                tris.push_back(t);
-            }
+            addTriangle(in, nearPlane, item.view, item.mirrored, mat.twoSided, item.material, item.tint, nullptr);
         }
     }
-    if (stats) *stats = {parts.size(), list.items().size(), tris.size(), calls, submitted};
+    if (parts.size() == solidParts) addSprites(quads.decals);
+    if (parts.size() == worldParts) addSprites(quads.sprites);
+    if (stats) *stats = {parts.size(), list.items().size(), tris.size(), calls, submitted, quads.quads()};
 
     // Bin by horizontal band; each band keeps submission order, so blending stays correct.
     const int bandH = 16, bands = (H + bandH - 1) / bandH;
@@ -390,8 +437,9 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
         int by0 = band * bandH, by1 = std::min(H, by0 + bandH);
         for (uint32_t ti : bins[band]) {
             const RasterTriangle& t = tris[ti];
-            const Material& mat = s.materials[t.material];
-            const DecodedTexture* tex = mat.albedoTexture == kNone ? nullptr : textures[mat.albedoTexture].get();
+            static const Material plain;
+            const Material& mat = t.sprite ? plain : s.materials[t.material];
+            const DecodedTexture* tex = t.sprite ? t.sprite : mat.albedoTexture == kNone ? nullptr : textures[mat.albedoTexture].get();
             for (int yi = std::max(t.y0, by0); yi < std::min(t.y1, by1); ++yi) {
                 double py = yi + 0.5;
                 for (int xi = t.x0; xi < t.x1; ++xi) {
@@ -427,6 +475,17 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         double r2 = std::max(dudx * dudx + dvdx * dvdx, dudy * dudy + dvdy * dvdy);
                         Vec4 q = sample(*tex, a[0], a[1], r2 > 0 ? float(0.5 * std::log2(r2)) : 0);
                         c = {c.x * q.x, c.y * q.y, c.z * q.z, c.w * q.w};
+                    }
+                    if (t.sprite) {
+                        const float alpha = clampf(c.w * a[5], 0, 1);
+                        const Vec3 one{1, 1, 1}, light = vmin(Vec3{c.x * a[2], c.y * a[3], c.z * a[4]} * alpha, one);
+                        color[at] = vmin(color[at] * (1 - alpha * (1 - a[6])) + light, one);  // as in 8 bits per channel
+                        continue;
+                    }
+                    if (mat.water > 0 && p.mode == ViewMode::Shaded) {
+                        const Vec4 q = shadeWater(mat, env, {a[6], a[7], a[8]}, p.eye, p.time);
+                        color[at] = lerp(color[at], {q.x, q.y, q.z}, q.w);
+                        continue;
                     }
                     if (p.mode == ViewMode::Shaded)
                         c = {c.x * a[2] * t.tint.x, c.y * a[3] * t.tint.y, c.z * a[4] * t.tint.z, c.w * a[5] * t.tint.w};

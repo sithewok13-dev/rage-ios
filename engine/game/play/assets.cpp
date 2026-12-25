@@ -3,6 +3,8 @@
 #include <set>
 
 #include "engine/formats/level.h"
+#include "engine/game/play/inventory.h"
+#include "engine/game/play/projectile.h"
 #include "engine/game/world/game_level.h"
 
 namespace rage::game {
@@ -10,6 +12,8 @@ namespace {
 
 constexpr const char* kHands = "player/fp_hands.md6";
 constexpr const char* kCharacterNav = "aas_monster48";
+// What the player can come to hold early in the game, whatever the level itself has lying around.
+constexpr const char* kPlayerItems[] = {"weapon/pistol", "weapon/fists", "weapon/regimeshotgun", "weapon/settlermachinegun", "throwable/wingstick", "throwable/grenade/highexplosive"};
 
 bool movable(const std::string&, const std::string& className) {
     static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable"};
@@ -111,11 +115,19 @@ void GameAssets::addTo(LoadOptions& options) {
     for (auto& [name, m] : models) {
         m->model.vertices = {}, m->model.weights = {}, m->model.indices = {};
     }
+    for (const auto& [name, mesh] : props) {
+        LoadOptions::ExtraMesh x;
+        x.mesh.name = name;
+        options.extraMeshes.push_back(std::move(x));
+    }
     options.movable = movable;
 }
 
 void GameAssets::bind(Scene& scene) {
     for (auto& [name, m] : models) m->mesh = findMesh(scene, m->meshName);
+    // The level may have placed the same model under a name in other letters.
+    for (size_t i = 0; i < scene.meshes.size() && !props.empty(); ++i)
+        if (const auto it = props.find(lowerName(scene.meshes[i].name)); it != props.end()) it->second = uint32_t(i);
     objects.clear();
     for (const SceneObject& o : scene.objects) {
         const float* t = o.transform.m;
@@ -137,7 +149,7 @@ bool isPlayable(const std::string& level) {
 bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error) {
     out = GameAssets();
     out.map = map;
-    out.playerStart = "player_start_1";
+    if (map == "game/wasteland1/ghost_hideout") out.playerStart = "player_start_1";
     auto game = std::make_shared<GameData>();
     if (!game->open(gameDir, GameData::Mode::SinglePlayer, error)) return false;
     out.game = game;
@@ -169,25 +181,41 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         return true;
     };
 
-    // The models of the characters in the level, of what they carry and of the player's own hands.
-    std::set<std::string> wanted = {kHands}, hidden, weapons = {"weapon/pistol"};
+    // The models of the characters in the level, of what they carry and throw, and of the player's hands and
+    // everything those may hold.
+    std::set<std::string> wanted = {kHands}, hidden, items, playerItems(std::begin(kPlayerItems), std::end(kPlayerItems));
     EntityFile file;
     parseEntities(out.entities, file, ignored, [&](const LevelEntity& e, const DeclNode* edit) {
+        if (e.className == "idProp_Moveable" && edit) {
+            const std::string item = lowerName(fieldsFrom(edit).text("inventoryDecl"));
+            if (isWeapon(item) || isThrowable(item)) playerItems.insert(item);
+        }
         if (e.className != "idAI2") return;
         wanted.insert(lowerName(e.renderModel));
         const Field f = fieldsFrom(edit);
-        for (const Field* item : f.list("startingInventory")) weapons.insert(item->text("inventoryDecl"));
+        for (const Field* item : f.list("startingInventory")) items.insert(lowerName(item->text("inventoryDecl")));
     });
-    for (const std::string& w : weapons) {
+    const auto flies = [&](const std::string& projectile) {
+        ProjectileDef def;
+        if (readProjectile(*out.decls, projectile, def) && !def.model.empty()) out.props[lowerName(def.model)] = kNone;
+    };
+    for (const std::string& i : items) {
         WeaponDef def;
-        if (w.compare(0, 7, "weapon/") != 0 || !readWeapon(*out.decls, w, def)) continue;
-        if (w == "weapon/pistol") {
-            wanted.insert(lowerName(def.handsModel));
-            // The model has parts for every kind of ammunition.
-            if (const Field* a = out.decls->find("ammo", def.ammo))
-                for (const std::string& part : a->names("edit.meshesHiddenOnWeapon")) hidden.insert(lowerName(def.handsModel + " " + part));
+        if (isThrowable(i)) flies(projectileOf(*out.decls, i));
+        if (!isWeapon(i) || !readWeapon(*out.decls, i, def)) continue;
+        flies(def.projectile);
+        if (!def.worldModel.empty()) wanted.insert(lowerName(def.worldModel));
+    }
+    for (const std::string& i : playerItems) {
+        WeaponDef def;
+        if (isThrowable(i)) {
+            flies(projectileOf(*out.decls, i));
+            if (const Field* t = findItem(*out.decls, i)) wanted.insert(lowerName(t->text("handsModelMD6")));
         }
-        else if (!def.worldModel.empty()) wanted.insert(lowerName(def.worldModel));
+        if (!isWeapon(i) || !readWeapon(*out.decls, i, def) || def.handsModel.empty()) continue;
+        wanted.insert(lowerName(def.handsModel));
+        // The model has parts for every kind of ammunition and for upgrades.
+        for (const std::string& part : def.hiddenParts) hidden.insert(lowerName(def.handsModel + " " + part));
     }
     // Several definitions share a mesh; its vertices are wanted once.
     for (const std::string& name : wanted) {

@@ -12,6 +12,7 @@
 
 #include "ShaderTypes.h"
 #include "engine/render/draw_list.h"
+#include "engine/render/effects.h"
 #include "engine/render/page_streamer.h"
 
 struct FrameCamera {
@@ -19,6 +20,7 @@ struct FrameCamera {
     rage::Vec3 eye;
     float fovY = rage::radians(65);
     float nearPlane = 0.05f;
+    float time = 0;  // seconds, for water
 };
 
 // The small picture that tells which pages of the virtual textures are in view.
@@ -58,6 +60,8 @@ struct FrameStats {
     double gpuMs = 0;  // of a recent frame
     size_t pagesLoaded = 0, pagesWaiting = 0;  // of virtual textures
     size_t sceneBytes = 0;                     // graphics memory of the scene
+    size_t poolBytes = 0;                      // of that, for pages
+    size_t sprites = 0;
 };
 
 class MetalRenderer {
@@ -83,6 +87,10 @@ public:
     std::vector<uint8_t> capture(const std::shared_ptr<GpuScene>& scene, const FrameCamera& camera,
                                  NSUInteger width, NSUInteger height, const rage::DynamicFrame* dynamic = nullptr);
 
+    // Main thread. Makes do with at most `bytes` for the pages of virtual textures. With `keep`, what is loaded and
+    // still fits stays, but for a moment old and new textures exist together. False if nothing could be freed.
+    bool shrinkPages(GpuScene& scene, size_t bytes, bool keep);
+
     // Main thread. iOS refuses GPU work of apps in the background, so uploads wait until this is over.
     void setInBackground(bool background);
 
@@ -97,7 +105,7 @@ public:
 private:
     static constexpr int kFramesInFlight = 3;
     struct FrameSlot {
-        id<MTLBuffer> uniforms, instances, joints, pages;
+        id<MTLBuffer> uniforms, instances, joints, pages, sprites;
     };
     struct Pass;  // state of the render encoder
 
@@ -105,6 +113,7 @@ private:
     // Runs what `encode` puts into an encoder on the upload queue, and waits for it. It may be called again if the
     // app went to the background meanwhile. Returns the error, or nil.
     NSError* runUpload(const std::function<void(id<MTLBlitCommandEncoder>)>& encode);
+    id<MTLTexture> makePool(const rage::PagePool& pool);
     bool createPages(const rage::Scene& scene, GpuScene& g, std::string& error);
     // Call in this order, all with the same slot.
     void prepare(GpuScene& scene, const FrameCamera& camera, const rage::DynamicFrame* dynamic, NSUInteger width,
@@ -129,10 +138,10 @@ private:
     id<MTLDevice> device_;
     id<MTLCommandQueue> queue_, uploadQueue_;
     id<MTLRenderPipelineState> pipelines_[3][2][2];  // by AlphaMode, virtual texture, skin
-    id<MTLRenderPipelineState> feedbackPipeline_;
+    id<MTLRenderPipelineState> feedbackPipeline_, spritePipeline_, waterPipeline_;
     id<MTLDepthStencilState> depthWrite_, depthTest_;
     id<MTLSamplerState> sampler_, pageSampler_;
-    id<MTLTexture> white_;
+    id<MTLTexture> white_, effects_;
     dispatch_semaphore_t inFlight_;
     FrameSlot slots_[kFramesInFlight];
     int slot_ = 0;
@@ -140,6 +149,7 @@ private:
     // Filled by prepare().
     rage::VisibleSet visible_;
     std::vector<rage::BlendedDraw> blended_;
+    rage::SpriteQuads sprites_;
     rage::Mat4 viewProjection_;
     rage::Vec3 eye_;
     std::vector<rage::PageStreamer::Upload> uploads_;

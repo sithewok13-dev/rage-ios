@@ -1,0 +1,56 @@
+// The roads of an open level, as the game's own route finder has them: the map places idQuestNavSplinePath
+// entities along every road, with a width at each point. Here they become a graph.
+#pragma once
+#include <string>
+#include <vector>
+
+#include "engine/core/math.h"
+#include "engine/formats/decl.h"
+
+namespace rage::game {
+
+struct RoadPoint {
+    Vec3 position;     // on the ground, about
+    float width = 350;  // how far from the middle one is still on the road
+};
+
+class RoadNetwork {
+public:
+    struct Road {
+        std::string name;
+        std::vector<RoadPoint> points;
+        bool onFoot = false;  // through doors and up stairs, not for vehicles
+    };
+    // Text of the level's .entities file. False if it has no roads.
+    bool load(std::string_view entities, std::string& error);
+    void build(std::vector<Road> roads);  // the same from a list
+
+    bool empty() const { return roads_.empty(); }
+    const std::vector<Road>& roads() const { return roads_; }
+
+    struct Place {
+        size_t road = SIZE_MAX;
+        float along = 0;     // point number and fraction
+        Vec3 position;
+        float width = 0;
+        float distance = 1e30f;  // from the point asked about
+        explicit operator bool() const { return road != SIZE_MAX; }
+    };
+    Place nearest(Vec3 p, bool onFoot = false) const;
+    // The shortest way along roads, from the place nearest to `from` to the one nearest to `to`, with points at most
+    // `spacing` apart. Empty when they are not connected. Ways that only people can take are left out
+    // unless onFoot is set.
+    std::vector<RoadPoint> route(Vec3 from, Vec3 to, bool onFoot = false, float spacing = 200) const;
+
+private:
+    struct Link {
+        uint32_t to;
+        float cost;
+    };
+    std::vector<Road> roads_;
+    std::vector<uint32_t> first_;           // node of a road's first point
+    std::vector<std::vector<Link>> links_;  // by node
+    std::vector<bool> walkers_;             // nodes of roads that are only for people
+};
+
+}  // namespace rage::game

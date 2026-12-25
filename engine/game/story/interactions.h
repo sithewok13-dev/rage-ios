@@ -1,0 +1,43 @@
+// What somebody has to say and to offer: an "aiplayerinteraction" decl.
+#pragma once
+#include <set>
+#include <string>
+#include <vector>
+
+#include "engine/game/world/jobs.h"
+
+namespace rage::game {
+
+struct Interaction {
+    struct Condition {
+        enum class Kind : uint8_t { Job, Item, GameState, Always, Never } kind = Kind::Never;
+        std::string decl;
+        JobState need = JobState::Completed;  // for jobs: that far at least
+        bool holds(const JobLog& jobs, const PlayerQuery& player) const;
+    };
+    std::string name;
+    std::string approachVo;  // voiceover decls, as are the other ...Vo; often empty
+    std::string messageVo;
+    bool messageOnce = true;  // the message is over once it has been heard
+    std::string job;          // offered, followed and paid here
+    std::string offerVo, endVo, byeVo, progressVo, completeVo;
+    std::string trigger;      // entity to activate after the message
+    std::vector<Condition> available, expired;
+    bool expiredOnAny = false;
+};
+
+struct Interactions {
+    float approachRadius = 150, departureRadius = 256;  // guesses where the decl has none
+    std::vector<Interaction> list;
+};
+Interactions readInteractions(const Field& decl);
+
+// What talking to somebody would come to now.
+struct TalkChoice {
+    enum class What : uint8_t { Nothing, Message, Offer, Progress, Complete } what = What::Nothing;
+    const Interaction* item = nullptr;
+};
+// The first item that has something. `heard` holds the names of messages that are over.
+TalkChoice chooseTalk(const Interactions& all, JobLog& jobs, const PlayerQuery& player, const std::set<std::string>& heard);
+
+}  // namespace rage::game

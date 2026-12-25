@@ -1,0 +1,368 @@
+// Tests of the weapons, of what one carries and of how bandits fight. Everything here is made up.
+#include "engine/game/play/loot.h"
+#include "engine/game/play/projectile.h"
+#include "engine/game/play/tests/rig.h"
+
+using namespace rage;
+using namespace rage::game;
+using namespace rig;
+
+namespace {
+
+constexpr float kTick = 1 / 60.0f;
+
+// More weapons and things for the rig.
+void stock(Rig& r) {
+    r.files["weapon/weapon/pump"] =
+        "{ edit = { initialAmmoDecl = \"ammo/shot\"; weaponSlot = 2; validAmmoClips = { num = 2; item[0] = { validAmmoDecl = \"ammo/shot\"; clipSize = 4; ammoPerReload = 1; }"
+        " item[1] = { validAmmoDecl = \"ammo/slug\"; clipSize = 2; } } firingInterval = 300; maxRange = 2000; maxOptimalRange = 200; loopingReloadAnim = true; } }";
+    r.files["ammo/ammo/shot"] = "{ edit = { projectileDecl = \"shot\"; maxCount = 20; } }";
+    r.files["ammo/ammo/slug"] = "{ edit = { projectileDecl = \"slug\"; } }";
+    r.files["projectile/shot"] = "{ edit = { damageDecl = \"shot\"; spawnCount = 8; damageFalloff = 0.25; maxRange = 1000; } }";
+    r.files["projectile/slug"] = "{ edit = { damageDecl = \"slug\"; } }";
+    r.files["damage/shot"] = "{ edit = { maxDamage = 5; } }";
+    r.files["damage/slug"] = "{ edit = { maxDamage = 70; } }";
+    r.files["weapon/weapon/fists"] = "{ edit = { initialAmmoDecl = \"ammo/fists\"; weaponSlot = 9; } }";
+    r.files["ammo/ammo/fists"] = "{ edit = { projectileDecl = \"melee/fist\"; } }";
+    r.files["projectile/melee/fist"] = "{ edit = { damageDecl = \"fist\"; maxRange = 100; } }";
+    r.files["damage/fist"] = "{ edit = { maxDamage = 30; } }";
+
+    r.files["throwable/throwable/wingstick"] = "{ edit = { projectile = \"wing\"; projectileDecl = \"wing\"; maxCount = 3; } }";
+    r.files["projectile/wing"] =
+        "{ edit = { hitscan = false; maxRange = 1500; damageDecl = \"wing\"; notHitscanInfo = { speed = 900; entityDef = \"wing\"; wingstickInfo = { a = 1; } physicsProperties = { noGravity = true; } } } }";
+    r.files["entitydef/wing"] = "{ edit = { inventoryItem = \"throwable/wingstick\"; } }";
+    r.files["damage/wing"] = "{ edit = { maxDamage = 100; } }";
+    r.files["throwable/throwable/bomb"] = "{ edit = { projectile = \"bomb\"; projectileDecl = \"bomb\"; } }";
+    r.files["projectile/bomb"] = "{ edit = { hitscan = false; splashDamageDecl = \"bomb\"; notHitscanInfo = { grenadeInfo = { maxDetonationDelay = 2000; maxSpeed = 600; } } } }";
+    r.files["damage/bomb"] = "{ edit = { maxDamage = 120; radius = 300; } }";
+}
+
+std::string guy(const std::string& name, int x, int y, const std::string& more, int fx = -1, int fy = 0) {
+    return entity(name, "idAI2", at(x, y, 0) + facing(fx, fy) + more);
+}
+
+GameInput press(bool GameInput::*button) {
+    GameInput in;
+    in.*button = true;
+    return in;
+}
+
+// One flat area that covers the floor on this side of the wall.
+void floorPaths(Rig& r, const std::vector<AasCover>& cover) {
+    AasFile f;
+    f.settings.bounds.min = {-24, -24, 0}, f.settings.bounds.max = {24, 24, 96};
+    f.settings.maxStepHeight = 18, f.settings.groundSpeed = 250, f.settings.gravity = 1066, f.settings.maxFallHeight = 900;
+    f.planes.resize(1);
+    f.vertices = {{-1900, -1900, 0}, {-1900, 1900, 0}, {1900, 1900, 0}, {1900, -1900, 0}};
+    f.edges.resize(1);
+    f.edgeRefs.push_back(0);
+    for (uint32_t i = 0; i < 4; ++i) {
+        AasEdge e;
+        e.v[0] = i, e.v[1] = (i + 1) % 4, e.flags = 1;
+        f.edges.push_back(e);
+        f.edgeRefs.push_back(int32_t(i + 1));
+    }
+    f.areas.resize(2);
+    f.areas[1].contents = 8, f.areas[1].flags = 2, f.areas[1].firstEdge = 1, f.areas[1].numEdges = 4;
+    f.nodes.resize(2);
+    f.cover = cover;
+    f.cover.insert(f.cover.begin(), AasCover());  // the first one of a file does not count
+    for (AasCover& c : f.cover) c.area = 1;
+    std::string error;
+    CHECK(r.assets.nav.build(f, error));
+    if (!error.empty()) std::printf("%s\n", error.c_str());
+}
+
+}  // namespace
+
+TEST(weapons_come_from_their_decls) {
+    Rig r;
+    stock(r);
+    CHECK(r.start(""));
+    DeclLibrary& d = *r.assets.decls;
+    WeaponDef w;
+    CHECK(!readWeapon(d, "weapon/nothing", w));
+    CHECK(readWeapon(d, "weapon/pump", w));
+    CHECK(w.pellets == 8 && w.clipSize == 4 && w.shellsPerReload == 1 && w.loads.size() == 2 && !w.melee && w.hitscan && w.slot == 2);
+    CHECK_NEAR(damageAt(w, 100), 1, 1e-4);
+    CHECK_NEAR(damageAt(w, 5000), 0.25, 1e-4);
+    CHECK(damageAt(w, 500) < 1 && damageAt(w, 500) > damageAt(w, 800));
+    CHECK(readWeapon(d, "weapon/pump", w, "AMMO/Slug"));
+    CHECK(w.pellets == 1 && w.clipSize == 2 && w.damage == 70);
+    CHECK(readWeapon(d, "weapon/fists", w));
+    CHECK(w.melee && w.blow.damage == 30 && w.blow.reach == 100);
+}
+
+TEST(guns_fire_on_and_shells_go_in_one_by_one) {
+    WeaponDef rifle;
+    rifle.automatic = true, rifle.clipSize = 30, rifle.interval = 0.1f;
+    Gun g;
+    g.equip(rifle, 30, 60, 1);
+    int shots = 0;
+    for (int i = 0; i < 60; ++i) shots += g.step(kTick, true, false, false).fired;
+    CHECK(shots >= 9 && shots <= 11);
+    shots = 0;
+    for (int i = 0; i < 30; ++i) shots += g.step(kTick, false, false, false).fired;
+    CHECK(shots == 0);
+
+    WeaponDef pump;
+    pump.clipSize = 4, pump.interval = 0.2f, pump.shellsPerReload = 1;
+    g.equip(pump, 0, 10, ReloadTimes{0.5f, 0.5f, 0.3f});
+    for (int i = 0; i < 40; ++i) g.step(kTick, false, false, false);
+    CHECK(g.clip() == 1 && g.reloading() && g.reserve() == 9);
+    // A pull stops it: the shell that is in can be fired.
+    bool fired = false;
+    g.step(kTick, true, false, false);
+    for (int i = 0; i < 25; ++i) g.step(kTick, false, false, false);
+    CHECK(!g.reloading() && g.clip() == 1);
+    for (int i = 0; i < 5; ++i) fired |= g.step(kTick, true, false, false).fired;
+    CHECK(fired);
+    for (int i = 0; i < 240; ++i) g.step(kTick, false, false, false);
+    CHECK(g.clip() == 4 && g.reserve() == 5 && !g.reloading());
+}
+
+TEST(the_inventory_counts_and_comes_back) {
+    Rig r;
+    stock(r);
+    CHECK(r.start(""));
+    DeclLibrary& d = *r.assets.decls;
+    Inventory i;
+    CHECK(i.give(d, "weapon/fists") == 1 && i.give(d, "Weapon/Pump") == 1);
+    CHECK(i.weapons().size() == 2 && i.weapons()[0].name == "weapon/pump" && i.weapons()[0].clip == 4);  // by slot
+    CHECK(i.give(d, "weapon/pump") == 1 && i.count("ammo/shot") == 4);  // a second one is its rounds
+    CHECK(i.give(d, "ammo/shot", 100) == 16 && i.count("ammo/shot") == 20);
+    CHECK(i.give(d, "ammo/shot", 1) == 0);
+    CHECK(!i.take("ammo/shot", 21) && i.count("ammo/shot") == 20 && i.take("ammo/shot", 20) && i.count("ammo/shot") == 0);
+    CHECK(i.hold("weapon/pump") && !i.hold("weapon/none") && i.next(1) == "weapon/fists" && i.next(-1) == "weapon/fists");
+    CHECK(i.throwable().empty());
+    CHECK(i.give(d, "throwable/wingstick", 5) == 3 && i.give(d, "throwable/bomb") == 1);
+    CHECK(i.throwable() == "throwable/wingstick");
+    i.nextThrowable();
+    CHECK(i.throwable() == "throwable/bomb" && i.take("throwable/bomb") && i.throwable() == "throwable/wingstick");
+    CHECK(isItem("inventory/x") && !isItem("faction/x"));
+
+    // The next level starts with it.
+    GameOptions o;
+    o.inventory = i.state();
+    CHECK(r.start("", o));
+    CHECK(r.game->inventory().state() == i.state());
+    CHECK(r.game->gun().def().name == "weapon/pump" && r.game->gun().clip() == 4 && r.game->hud().throwables == 3);
+}
+
+TEST(loot_goes_by_kind_and_chance) {
+    Rig r;
+    stock(r);
+    r.files["entitydef/people/bad"] = "{ inherit = \"people\"; edit = { } }";
+    r.files["entitydef/people/bad/worse"] = "{ inherit = \"people/bad\"; edit = { } }";
+    r.files["entitydef/people"] = "{ edit = { } }";
+    r.files["lootpool/bad"] =
+        "{ edit = { lootBox = { loot = { num = 2; item[0] = { item = \"ammo/slug\"; minCount = 2; maxCount = 4; } item[1] = { item = \"ammo/a\"; dropPercent = 0; } } } } }";
+    r.files["lootpool/any"] = "{ edit = { lootBox = { loot = { num = 1; item[0] = { item = \"ammo/a\"; dropPercent = 50; } } } } }";
+    CHECK(r.start(entity("l1", "idRandomLoot", "lootClass = \"people/bad\"; lootPool = \"bad\";") + entity("l2", "idRandomLoot", "lootPool = \"any\";") +
+                  entity("box", "idLoot_Blocker", at(60, 0, 40) + "loot = { loot = { num = 1; item[0] = { item = \"weapon/pump\"; } } }") +
+                  entity("guy", "idAI2", at(600, 0, 0) + facing(1, 0) + carries("weapon/club"), "people/bad/worse")));
+    DeclLibrary& d = *r.assets.decls;
+    LootTables t;
+    t.collect(r.game->world());
+    CHECK(t.poolFor(d, "people/bad/worse") == "bad" && t.poolFor(d, "people") == "any");
+    std::mt19937 rng(1);
+    int some = 0;
+    for (int i = 0; i < 200; ++i) {
+        const auto got = rollPool(d, "bad", rng);
+        CHECK(got.size() == 1 && got[0].item == "ammo/slug" && got[0].count >= 2 && got[0].count <= 4);
+        some += int(rollPool(d, "any", rng).size());
+    }
+    CHECK(some > 60 && some < 140);
+    // A box to search, once.
+    r.run(0.1);
+    CHECK(r.game->hud().prompt == "Search");
+    r.run(0.1, press(&GameInput::use));
+    CHECK(r.game->inventory().count("weapon/pump") == 1);
+    r.run(1);
+    CHECK(r.game->hud().prompt.empty() && r.game->gun().def().name == "weapon/pump");
+    // And a body.
+    r.game->world().damage(r.bandit("guy").entity(), 1e6f, r.game->world().player());
+    r.run(1.5);
+    r.game->placePlayer({570, 0, 0}, 0);
+    r.run(0.2);
+    for (int i = 0; i < 40 && r.game->inventory().count("ammo/slug") == 0; ++i) r.run(kTick, press(&GameInput::use)), r.run(0.1);
+    CHECK(r.game->inventory().count("ammo/slug") >= 2 && r.game->inventory().count("ammo/slug") <= 4);
+}
+
+TEST(a_shotgun_hits_harder_up_close) {
+    float hurt[2] = {};
+    for (int k = 0; k < 2; ++k) {
+        Rig r;
+        stock(r);
+        CHECK(r.start(guy("guy", k ? 900 : 120, 0, carries("weapon/club") + "health = 1000;", 1)));
+        CHECK(r.game->give("weapon/pump") == 1 && r.game->selectWeapon("weapon/pump"));
+        r.run(1);
+        const EntityId id = r.bandit("guy").entity();
+        const float before = r.game->world().get(id)->actor->health;
+        r.shoot(r.bandit("guy").chest());
+        hurt[k] = before - r.game->world().get(id)->actor->health;
+        CHECK(r.game->gun().clip() == 3);
+    }
+    CHECK(hurt[0] >= 39.9f && hurt[1] > 0 && hurt[1] < 0.7f * hurt[0]);
+}
+
+TEST(other_rounds_and_other_weapons) {
+    Rig r;
+    stock(r);
+    CHECK(r.start(""));
+    r.game->give("weapon/pump"), r.game->give("ammo/shot", 7), r.game->give("ammo/slug", 5);
+    CHECK(r.game->hud().weapons == 3);
+    r.run(kTick, press(&GameInput::nextWeapon));
+    r.run(1);
+    CHECK(r.game->inventory().heldName() == "weapon/pump");
+    CHECK(r.game->gun().clip() == 4 && r.game->gun().reserve() == 7);
+    r.run(kTick, press(&GameInput::nextAmmo));
+    r.run(2.5);
+    CHECK(r.game->gun().def().ammo == "ammo/slug" && r.game->inventory().count("ammo/shot") == 11);
+    CHECK(r.game->gun().clip() == 2 && r.game->gun().reserve() == 3);
+    CHECK(r.game->spend("ammo/slug", 3) && !r.game->spend("ammo/slug", 1) && r.game->gun().reserve() == 0);
+    // Coming back to it, everything is as it was.
+    GameInput first;
+    first.weapon = 0;
+    r.run(kTick, first);
+    r.run(1);
+    CHECK(r.game->inventory().heldName() != "weapon/pump");
+    CHECK(r.game->selectWeapon("weapon/pump"));
+    r.run(1);
+    CHECK(r.game->gun().def().ammo == "ammo/slug" && r.game->gun().clip() == 2);
+}
+
+TEST(fists_need_somebody_in_reach) {
+    Rig r;
+    stock(r);
+    CHECK(r.start(guy("guy", 300, 0, carries("weapon/pistol") + "health = 60;", 1)));
+    CHECK(r.game->selectWeapon("weapon/fists"));
+    r.run(1);
+    CHECK(r.game->hud().fists);
+    r.run(1, press(&GameInput::fire));
+    CHECK(r.logged("hit guy") == 0);
+    const Vec3 p = r.bandit("guy").feet();
+    r.game->placePlayer(p - Vec3{70, 0, 0}, 0);
+    r.run(3, press(&GameInput::fire));
+    CHECK(r.logged("hit guy") == 2 && r.bandit("guy").dead());
+}
+
+TEST(wingsticks_find_their_way_and_come_back) {
+    Rig r;
+    stock(r);
+    CHECK(r.start(guy("guy", 600, 120, carries("weapon/club") + "health = 60;", 1)));
+    r.game->give("throwable/wingstick", 3);
+    r.run(kTick, press(&GameInput::throwItem));
+    r.run(2);
+    CHECK(r.logged("threw") == 1 && r.bandit("guy").dead());  // though it was not aimed at him
+    // Into the open: it returns to the hand.
+    r.game->placePlayer({0, 0, 0}, kPi);
+    r.run(3);
+    const int before = r.game->inventory().count("throwable/wingstick");
+    r.run(kTick, press(&GameInput::throwItem));
+    r.run(1);
+    CHECK(r.game->flying().size() == 1 && r.game->inventory().count("throwable/wingstick") == before - 1);
+    r.run(5);
+    CHECK(r.game->flying().empty() && r.game->inventory().count("throwable/wingstick") == before);
+    // Against a wall it breaks.
+    r.game->placePlayer({1700, 0, 0}, 0);
+    r.run(kTick, press(&GameInput::throwItem));
+    r.run(4);
+    CHECK(r.game->flying().empty() && r.game->inventory().count("throwable/wingstick") == before - 1);
+}
+
+TEST(grenades_bounce_and_go_off) {
+    const Vec3 v = lobVelocity({0, 0, 50}, {300, 40, 0}, 1000, 0.8f);
+    const Vec3 end = Vec3{0, 0, 50} + v * 0.8f - Vec3{0, 0, 0.5f * 1000 * 0.64f};
+    CHECK_NEAR(length(end - Vec3{300, 40, 0}), 0, 0.1);
+    Rig r({{{1000, -300, 0}, {1010, 300, 200}}});
+    stock(r);
+    CHECK(r.start(guy("near", 900, 60, carries("weapon/club") + "health = 60;", 1) + guy("behind", 1100, 0, carries("weapon/club") + "health = 60;", 1)));
+    ProjectileDef bomb;
+    CHECK(readProjectile(*r.assets.decls, projectileOf(*r.assets.decls, "throwable/bomb"), bomb));
+    CHECK(bomb.kind == ProjectileDef::Kind::Grenade && bomb.blast == 120 && bomb.fuse == 2);
+    r.game->launch(bomb, r.game->world().player(), {700, 0, 60}, {500, 0, 100});
+    r.run(1.9);
+    CHECK(r.game->flying().size() == 1 && r.game->flying()[0].position().x < 1000 && r.game->flying()[0].position().z > -1);
+    CHECK(!r.bandit("near").dead());
+    r.run(0.3);
+    CHECK(r.game->flying().empty() && r.logged("explosion") == 1);
+    CHECK(r.bandit("near").dead() && !r.bandit("behind").dead());  // the wall is in between
+}
+
+TEST(clubs_can_be_thrown) {
+    Rig r;
+    stock(r);
+    r.files["aibehavior/thrower"] = "{ edit = { rolePreferenceOrder = { num = 2; item[0] = \"ROLE_THROW\"; item[1] = \"ROLE_CHARGE\"; } minThrowInterval = 1000; maxThrowInterval = 1500; } }";
+    r.files["projectile/c"] =
+        "{ edit = { damageDecl = \"c\"; hitscan = false; maxRange = 1500; notHitscanInfo = { speed = 800; physicsProperties = { noGravity = true; } } } }";
+    // No paths: he stays where he is, a long way off.
+    CHECK(r.start(guy("guy", 700, 0, carries("weapon/club") + "aiEditable = { behaviors = { decl = \"thrower\"; } }")));
+    const BanditTraits& t = r.bandit("guy").traits();
+    CHECK(t.throws && t.charges && t.throwMin == 1 && t.throwMax == 1.5f);
+    r.run(6);
+    CHECK(r.logged("throw guy") >= 1);
+    CHECK(r.logged("Damaged player1 by guy") >= 1);
+}
+
+TEST(bandits_use_cover_and_look_out_of_it) {
+    // A low wall in front of the place to hide.
+    Rig r({{{550, -80, 0}, {570, 80, 62}}});
+    stock(r);
+    AasCover c;
+    c.position = {600, 0, 0}, c.normal = {-1, 0, 0};
+    AasCover wrong = c;  // nothing there
+    wrong.position = {500, 700, 0};
+    floorPaths(r, {c, wrong});
+    r.files["aibehavior/hider"] =
+        "{ edit = { forwardCoverCaps = { pistolCoverCaps = { crouchCaps = { fireLeanLeft = true; fireLeanRight = true; fireOver = true; } } }"
+        " minWaitInCoverTime = { setting = { setting[1] = 800; } } maxWaitInCoverTime = { setting = { setting[1] = 1200; } } } }";
+    r.files["weapon/weapon/pistol"].insert(10, "animPrefix = \"pistol_\"; ");
+    r.files["aibehaviorvo/hider"] = "{ edit = { individualActions = { takingCover = { shader = \"down\"; priority = \"AIVOICEPRIORITY_HIGH\"; } } awareness = { enemySighted = { shader = \"there\"; } } } }";
+    GameOptions o;
+    o.damageToPlayer = 0;
+    CHECK(r.start(guy("guy", 750, 200, carries("weapon/pistol") + "health = 60; aiEditable = { behaviors = { decl = \"hider\"; declBehaviorVo = \"hider\"; } }"), o));
+    Bandit& b = r.bandit("guy");
+    CHECK(b.traits().takesCover && b.traits().low.over && !b.traits().high.left);
+    bool hid = false, said = false, called = false;
+    for (int i = 0; i < 60 * 25; ++i) {
+        r.run(kTick);
+        hid |= b.hiding() && std::fabs(b.feet().x - 600) < 40 && std::fabs(b.feet().y) < 40;
+        for (const SoundCue& s : r.game->takeSounds()) said |= s.sound == "down", called |= s.sound == "there";
+    }
+    CHECK(hid);
+    CHECK(said);
+    CHECK(called);
+    CHECK(r.logged("cover guy") >= 1 && r.logged("hides guy low") >= 1);
+    CHECK(r.logged("leans guy") + r.logged("blind guy") >= 1);
+    CHECK(!r.game->solids().sees(Vec3{600, 0, 40}, r.game->playerEye()));
+}
+
+TEST(only_enemies_fight_the_player) {
+    Rig r;
+    r.files["faction/faction/town"] = "{ edit = { relationships = { relationships = { num = 1; item[0] = { otherFaction = \"faction/player\"; attitude = \"ATTITUDE_LIKE\"; } } } } }";
+    r.files["faction/faction/gang"] = "{ edit = { relationships = { relationships = { num = 1; item[0] = { otherFaction = \"faction/player\"; attitude = \"ATTITUDE_HATE\"; } } } } }";
+    CHECK(r.start(guy("friend", 300, 0, carries("weapon/pistol") + "faction = { myFaction = \"faction/town\"; }") +
+                  guy("foe", 400, 0, carries("weapon/pistol") + "faction = { myFaction = \"faction/gang\"; }") +
+                  guy("bandit", 500, 0, carries("weapon/pistol") + "factionType = \"FACTIONTYPE_BANDIT\"; faction = { myFaction = \"faction/town\"; }")));
+    CHECK(r.game->bandits().size() == 2);
+    CHECK(!r.game->banditAt(r.game->world().find("friend")->id) && r.game->banditAt(r.game->world().find("foe")->id));
+}
+
+TEST(combat_is_the_same_every_time) {
+    std::vector<std::string> logs[2];
+    for (int k = 0; k < 2; ++k) {
+        Rig r;
+        stock(r);
+        GameOptions o;
+        o.seed = 5;
+        CHECK(r.start(guy("a", 500, 100, carries("weapon/pump")) + guy("b", 700, -100, carries("weapon/rifle")), o));
+        r.game->give("weapon/pump"), r.game->give("throwable/bomb", 2);
+        r.game->selectWeapon("weapon/pump");
+        r.run(2);
+        r.run(1, press(&GameInput::fire));
+        r.run(3, press(&GameInput::throwItem));
+        logs[k] = r.log;
+    }
+    CHECK(logs[0].size() > 5 && logs[0] == logs[1]);
+}

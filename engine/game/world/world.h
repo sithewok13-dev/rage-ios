@@ -7,6 +7,9 @@
 //   each 1/60 s:  world.setTransform(world.player(), feet, axis);  world.step();
 //                 for (const Event& e : world.takeEvents()) ...
 //
+// A level can be left and entered again, or saved and resumed: saveState() gives what changed since the
+// level was loaded, and WorldOptions::state puts it back.
+//
 // Rules the events obey: an entity in no active layer does not exist for the world; a hidden one exists
 // and can be activated, but is not drawn, does not collide and cannot be touched or hurt.
 #pragma once
@@ -28,6 +31,7 @@
 #include "engine/game/world/decl_library.h"
 #include "engine/game/world/fields.h"
 #include "engine/game/world/jobs.h"
+#include "engine/game/world/state_io.h"
 
 namespace rage::game {
 
@@ -95,6 +99,12 @@ public:
     virtual void cinematicDone(World&, Entity&) {}
     virtual void tick(World&, Entity&) {}  // every step while thinking
     virtual void touch(World&, Entity&, EntityId /*actor*/) {}  // every step an actor is in the clip volume
+    virtual void jobChanged(World&, Entity&, const std::string& /*job*/, JobState) {}  // lower case name
+    // Reads or writes whatever spawn() and start() do not work out again.
+    virtual void state(StateIo&) {}
+    // Its state was put back: time to repeat events that the host must know about, such as a sound that
+    // is running. The events and timers of start() have been taken back by then.
+    virtual void resumed(World&, Entity&) {}
 };
 
 struct Entity {
@@ -121,6 +131,7 @@ struct Entity {
     Aabb clipBounds;                         // of clip, in world space
     std::unique_ptr<EntityLogic> logic;      // null: a class without behaviour
     uint32_t life = 0;                       // changes when the entity goes away; stops its timers
+    uint64_t fresh = 0;                      // hash of its state when it came in
 
     bool present() const { return active && !hidden; }
 };
@@ -145,6 +156,8 @@ struct Event {
         ScriptTrigger,    // onTrigger(other) of the script object text on entity
         LevelTransition,  // text = map, text2 = spawn spot
         CinematicStarted, // text = animation; answer with World::finishCinematic when it is over
+        ItemGiven,        // the level gives the player an item: text = item, value = count
+        GameStateSet,     // text = gamestateint decl, value = its new value
         ZiplineUsed,      // by other
     };
     Type type;
@@ -160,6 +173,12 @@ struct WorldOptions {
     bool jobLayersNow = false;  // jobs change layers at once instead of at the next load
     bool trace = false;
     uint32_t seed = 1;
+    // From saveState() for the same level; only read during load(). With `resume` the world goes on
+    // exactly where it was, layers and player included. Without it this is a return to the level after
+    // being elsewhere: `layers` decide who is there, whoever was there before is as it was left, and the
+    // player still has to be spawned.
+    const std::vector<uint8_t>* state = nullptr;
+    bool resume = false;
 };
 
 class World {
@@ -176,6 +195,11 @@ public:
     // Starts a level from the text of its .entities file. `map` is as in "game/wasteland1/wellspring".
     bool load(std::string_view entities, const std::string& map, const ClipSource& clips, WorldOptions options,
               std::string& error);
+
+    // The changes since the level was loaded, a few kilobytes. Call it between steps.
+    std::vector<uint8_t> saveState() const;
+    // Why load() could not use WorldOptions::state and started the level afresh; empty if it could.
+    const std::string& stateProblem() const { return stateProblem_; }
 
     // Creates the player, or moves it, to the named idPlayerStart and activates that start's targets.
     // An empty name picks the level's default start. kNoEntity if there is no such start.
@@ -205,6 +229,12 @@ public:
     void finishCinematic(EntityId camera);
     void setTransform(EntityId entity, Vec3 origin, const Axis& axis);  // carries bound entities along
 
+    // What the player has, for the classes that ask. Without it the player has nothing.
+    void setPlayerQuery(PlayerQuery query) { query_ = std::move(query); }
+    const PlayerQuery& playerQuery() const { return query_; }
+    // The player took this item: removes it, and tells the item group volume it lay in.
+    void itemTaken(EntityId item);
+
     // ---- For entity classes and scripts.
     // Activates an entity later in this step, in the order asked.
     void activate(EntityId target, EntityId activator);
@@ -230,6 +260,7 @@ public:
 
     // Layers the next load of a level should start from: this level's plus what jobs changed since.
     const std::set<std::string>& nextLayers() const { return nextLayers_; }
+    const std::set<std::string>& layers() const { return layers_; }  // now
 
     // Members of an encounter group, for the group manager.
     struct GroupCount {
@@ -248,6 +279,13 @@ private:
         EntityId activator;
         bool operator>(const Timer& o) const { return tick != o.tick ? tick > o.tick : order > o.order; }
     };
+    struct SavedState;
+    bool begin(std::string_view text, const SavedState* saved, std::string& error);
+    bool restore(const SavedState& saved, std::string& problem);
+    static void entityState(StateIo& io, Entity& e);
+    void detach(Entity& e);
+    void addPlayer();
+    uint64_t levelHash() const;
     bool layerWants(const Entity& e) const;
     void bringIn(const std::vector<EntityId>& ids);
     void takeOut(Entity& e);
@@ -275,6 +313,10 @@ private:
     std::deque<Activation> queue_;
     std::vector<Event> events_;
     std::mt19937 rng_;
+    uint64_t draws_ = 0;  // numbers taken from rng_
+    size_t mapEntities_ = 0;  // the ones from the file; the player comes after them
+    std::string stateProblem_;
+    PlayerQuery query_;
     uint64_t tick_ = 0, order_ = 0;
     uint32_t groupVersion_ = 0;
     EntityId player_ = kNoEntity;

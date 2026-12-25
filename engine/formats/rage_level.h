@@ -2,8 +2,8 @@
 // position and textures. registerFormatProviders() plugs this into the app and the preview tool.
 //
 // What is drawn: the _areaN models, the sky, and entities with a static model that are present when the
-// level starts. What is not: animated characters (.md6), particles, breakables, foliage, water,
-// view-dependent and scrolling effects, shadows. Entities do not collide yet, only the world does.
+// level starts, plants and still water. What is not: animated characters (.md6), particles, breakables,
+// flowing water, view-dependent and scrolling effects, shadows. Entities do not collide yet, only the world does.
 //
 // Baked surfaces come from the level's page files and are unlit, as in the game. Props are lit with the
 // scene's default light, because the game's ambient light grid is not decoded.
@@ -26,6 +26,7 @@ struct RageLevelReport {
     size_t entities = 0, missingModels = 0;   // placed; without a readable static model
     size_t missingTextures = 0;               // materials shown in a flat colour
     size_t virtualTextures = 0;               // page files in use; masked surfaces count separately
+    size_t plants = 0;                        // pictures of them
     size_t squeezed = 0;                      // triangles whose texture repeats too often to be shown right
 };
 

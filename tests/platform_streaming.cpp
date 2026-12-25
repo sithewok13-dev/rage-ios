@@ -252,6 +252,38 @@ TEST(streamer_stays_within_its_pool_while_moving) {
     CHECK(source->reads > c.s.stats().capacity);
 }
 
+TEST(streamer_gives_up_memory) {
+    for (bool keep : {true, false}) {
+        std::shared_ptr<FakePages> source;
+        const Scene scene = floorScene(128, 128, &source);
+        Client c(scene, size_t(64) << 20);
+        const uint32_t layers = c.s.pools()[0].layers;
+        CHECK(layers >= 4);
+        for (float x : {20.0f, 100.0f}) c.s.setView(above(x, 60, 3)), c.settle();
+        CHECK(c.levelAt(100, 60) == 0);
+        CHECK(!c.s.shrink(size_t(1) << 30, keep));
+        c.s.setView(above(90, 60, 3));  // while a plan is being made
+        CHECK(c.s.shrink(size_t(32) << 20, keep));
+        CHECK(c.s.pools()[0].layers < layers && c.s.pools()[0].bytes() <= size_t(32) << 20);
+        CHECK(c.s.stats().capacity == c.s.pools()[0].capacity && c.s.stats().loaded <= c.s.stats().capacity);
+        if (!keep) CHECK(c.s.stats().loaded == 0);
+        c.s.allTables(c.changes);
+        for (const auto& t : c.changes)
+            for (size_t i = 0; i < size_t(t.width) * t.height; ++i) c.copies[t.level][i] = c.s.table(0, t.level)[i];
+        c.checkTables();
+        c.settle();
+        c.checkTables();
+        CHECK(c.levelAt(90, 60) == 0);
+        CHECK(c.s.shrink(1, keep) && c.s.pools()[0].layers == 1 && !c.s.shrink(1, keep));
+        c.s.allTables(c.changes);
+        for (const auto& t : c.changes)
+            for (size_t i = 0; i < size_t(t.width) * t.height; ++i) c.copies[t.level][i] = c.s.table(0, t.level)[i];
+        c.settle();
+        c.checkTables();
+        CHECK(c.s.stats().loaded <= c.s.stats().capacity);
+    }
+}
+
 TEST(streamer_puts_pages_on_screen_first) {
     Client c(floorScene(32, 64), 60 * 32 * 32 * 4);
     c.s.setView(above(32, 32, 1.5f));

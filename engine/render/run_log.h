@@ -1,0 +1,59 @@
+// A small log of what the program did, kept as a text file, that also tells how the previous run ended: closed,
+// crashed, stuck, or killed by the system for its memory, which gives a program no chance to say anything.
+//
+// What is going on (phase, level, memory) sits in a small file that is mapped into memory. The system writes that
+// file even if the process is killed, so the next run can read what the last moments were like.
+//
+// No names, no addresses of the user's files, nothing is sent anywhere. POSIX only. All functions may be called from
+// any thread, and do nothing before open().
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace rage {
+namespace runlog {
+
+struct Options {
+    std::string logFile;    // text, appended to
+    std::string stateFile;  // of the mapped state
+    std::string about;      // one line: version, device model, system
+    std::string hide;       // a path that is replaced by "~" wherever it shows up, such as the home folder
+    size_t mostBytes = 128 * 1024;  // the oldest half goes when the text gets longer
+    bool catchCrashes = true;       // install the signal and terminate handlers
+};
+
+enum class End { FirstRun, Closed, InBackground, Crash, Exception, Memory, Stuck, Unknown };
+struct Previous {
+    End end = End::FirstRun;
+    std::string text;  // a sentence about it, with phase, level and memory
+    bool bad() const { return end == End::Crash || end == End::Exception || end == End::Memory || end == End::Stuck || end == End::Unknown; }
+};
+
+// Once per process. False if the files cannot be written; the reason for the last end is found either way.
+bool open(const Options& options, Previous& previous);
+
+// Adds a line with the seconds since the start in front.
+void line(const char* format, ...) __attribute__((format(printf, 1, 2)));
+// What the program is doing. Written to the log with the memory in use.
+void phase(const std::string& what);
+void level(const std::string& name);
+void background(bool inBackground);
+void memoryWarning();
+void closed();  // the program is about to end in an orderly way
+
+// Call ten times a second or so from a thread that is never held up. `free` is what is left before the system would
+// kill the program, 0 if that is not known. Returns the seconds for which the main thread has not called beat().
+double sample(size_t usedBytes, size_t freeBytes);
+void beat();
+size_t peakBytes();  // of sample()
+
+// An error that is about to end the program, for example an Objective-C exception. Not for signal handlers.
+void exception(const std::string& name, const std::string& why, const std::vector<uintptr_t>& calls = {});
+
+// Forgets everything, so that open() can be used again. For tests.
+void reset();
+
+}  // namespace runlog
+}  // namespace rage

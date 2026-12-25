@@ -1,0 +1,148 @@
+// The campaign across levels: jobs, belongings, which layers are on, how each level was left, and saving all
+// of it. It knows nothing of drawing or input. One Story lives as long as the game that is played; a World
+// lives as long as the level is loaded.
+//
+//   Story story(decls);
+//   story.newGame();                                   // or story.load(bytes, error)
+//   for (;;) {
+//       World world(decls, story.jobs());
+//       world.load(text of story.map(), story.map(), clips, story.worldOptions(), error);
+//       story.entered(world);                          // the player is there now
+//       each 1/60 s: world.step(); events = world.takeEvents(); story.handle(events); story.step(world);
+//       when story.leaving(): story.leave(world);      // map() and the rest are those of the next level
+//   }
+#pragma once
+#include <deque>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "engine/game/world/world.h"
+
+namespace rage::game {
+
+// Where the player's things are kept. A Story has a simple store of its own; the code that owns weapons and
+// ammunition can put itself in between. Names are those of the decls in lower case.
+struct ItemStore {
+    std::function<int(const std::string& item)> count;
+    std::function<void(const std::string& item, int count)> give;  // negative: takes that many
+};
+
+// Something to tell the player.
+struct Notice {
+    enum class Kind : uint8_t { JobAccepted, JobReady, JobCompleted, JobFailed, Item, Note };
+    Kind kind;
+    std::string key;  // of the text: the job's name, the item's name or the note
+    std::string decl;
+    int count = 1;
+};
+
+// What to do next, for the display and the map.
+struct Objective {
+    std::string job, noteKey;
+    bool hasPlace = false;  // in this level
+    Vec3 place;
+};
+
+// What a menu shows of a save without loading it.
+struct SaveInfo {
+    std::string map;
+    std::string jobKey;  // name of a job under way
+    double playSeconds = 0;
+    int64_t savedAt = 0;  // seconds since 1970, from the caller
+};
+
+class Story {
+public:
+    explicit Story(DeclLibrary& decls);
+    Story(const Story&) = delete;
+    Story& operator=(const Story&) = delete;
+
+    // Where the campaign starts when the drive that opens the game is left out: next to Dan Hagar.
+    static constexpr const char* kFirstMap = "game/wasteland1/wasteland1";
+    static constexpr const char* kFirstSpot = "player_start_dan_1";
+
+    // Starts over in a level of choice. The layers come from the job that the game begins with.
+    void newGame(const std::string& map = kFirstMap, const std::string& spot = kFirstSpot);
+
+    JobLog& jobs() { return jobs_; }
+    PlayerQuery query() const;
+    void setItemStore(ItemStore store) { store_ = std::move(store); }
+
+    // ---- Levels.
+    const std::string& map() const { return map_; }    // of the level to load, or that is loaded
+    const std::string& spot() const { return spot_; }  // idPlayerStart to arrive at
+    // How to load map(). The options point into this object, so use them at once.
+    WorldOptions worldOptions() const;
+    // Call after World::load, before the first step. Puts the player there; false if there is no place for
+    // that. `problem` tells when the remembered state of the level could not be used.
+    bool entered(World& world, std::string* problem = nullptr);
+    // A level transition was set off; the next leave() goes there.
+    bool leaving() const { return next_.has_value(); }
+    void goTo(const std::string& map, const std::string& spot);
+    // Keeps how the level is and moves on to the next one.
+    void leave(World& world);
+
+    // ---- While playing.
+    void handle(const std::vector<Event>& events);  // rewards, gifts, transitions
+    void step(World& world);  // jobs that are done once the player has the things they ask for
+    // The player takes an item from the level: it goes to the store, and out of the world. False, and
+    // nothing happens, if it is not for taking (yet): some wait for a job.
+    bool take(World& world, EntityId item);
+    bool canTake(const World& world, EntityId item) const;
+    int count(const std::string& item) const;
+    void give(const std::string& item, int count);
+    int gameState(const std::string& name) const;
+    void setGameState(const std::string& name, int value);
+    // Messages that have been heard and are not said again.
+    std::set<std::string>& heard() { return heard_; }
+    const std::set<std::string>& factions() const { return factions_; }  // that accepted the player
+    std::vector<Notice> takeNotices() { return std::exchange(notices_, {}); }
+    Objective objective(World& world);
+    double playSeconds() const { return playSeconds_; }
+
+    // Anything that other parts of the game want in the save, by a name of their own: the player's health and
+    // weapons, the car. Written by them before save(), read after load().
+    std::map<std::string, std::vector<uint8_t>>& extras() { return extras_; }
+
+    // ---- Saving. Call between steps. The bytes are for writeSaveFile.
+    std::vector<uint8_t> save(const World& world, int64_t now = 0);
+    // Replaces everything, or nothing if the bytes are no good. Then load map() and call entered(): the level
+    // goes on where it was, the player in the same place.
+    bool load(const std::vector<uint8_t>& bytes, std::string& error);
+    static bool readInfo(const std::vector<uint8_t>& bytes, SaveInfo& out, std::string& error);
+
+private:
+    struct Destination {
+        std::string map, spot;
+    };
+    void state(StateIo& io);
+    void applyLayers(const std::vector<JobChange>& changes);
+    void reward(const std::string& kind, const std::string& decl, int count, bool tell);
+    void notice(Notice n);
+
+    DeclLibrary& decls_;
+    JobLog jobs_;
+    ItemStore store_;
+    std::string map_, spot_;
+    std::optional<Destination> next_;
+    std::map<std::string, int> items_, gameState_;
+    std::set<std::string> layers_;  // of the whole game, for the next level that is loaded
+    std::set<std::string> heard_, factions_;
+    std::map<std::string, std::vector<uint8_t>> levels_;  // as they were left, by map
+    std::map<std::string, std::vector<uint8_t>> extras_;
+    std::vector<uint8_t> resume_;  // the level of a save that was just loaded
+    double playSeconds_ = 0;
+    std::vector<Notice> notices_;
+};
+
+// Whether an entity is a settler who stands around and may talk, rather than somebody to fight.
+bool isFriendly(const Entity& e);
+
+// The way to another level that the player stands at and looks to; kNoEntity if there is none. World::use on
+// it goes there. `promptKey` gets the key of the text to show.
+EntityId transitionAt(World& world, Vec3 feet, float yaw, std::string* promptKey = nullptr);
+
+}  // namespace rage::game

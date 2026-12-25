@@ -10,6 +10,7 @@
 #pragma once
 #include <deque>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -17,6 +18,9 @@
 
 #include "engine/game/play/assets.h"
 #include "engine/game/play/bandit.h"
+#include "engine/game/play/inventory.h"
+#include "engine/game/play/loot.h"
+#include "engine/game/play/projectile.h"
 
 namespace rage::game {
 
@@ -27,6 +31,11 @@ struct GameInput {
     bool sprint = false, crouch = false, jump = false;
     bool fire = false, aim = false, reload = false, use = false;
     bool heal = false;             // use a bandage
+    bool nextWeapon = false, previousWeapon = false;
+    int weapon = -1;               // take this one of Inventory::weapons()
+    bool nextAmmo = false;         // load another kind
+    bool throwItem = false, nextThrowable = false;
+    bool melee = false;            // hit with what is in the hands; fists do that with `fire` too
 };
 
 struct GameOptions {
@@ -34,6 +43,7 @@ struct GameOptions {
     float damageToPlayer = 1;  // difficulty
     float aimAssist = 0;       // radians; shots this close to a bandit bend towards it. For touch and sticks
     bool trace = false;        // keep a log of events; see Game::log
+    std::optional<Inventory::State> inventory;  // what the player brings along; otherwise what the level gives
 };
 
 struct SoundCue {
@@ -63,6 +73,11 @@ struct HudState {
     float fade = 0;              // 1: black
     bool dead = false, complete = false;
     int kills = 0;
+    std::string weapon, ammo;    // names to show
+    bool fists = false;          // nothing to load
+    int weapons = 0;             // how many there are to choose from
+    std::string throwable;       // empty: nothing to throw
+    int throwables = 0, money = 0;
 };
 
 struct GameView {
@@ -116,12 +131,34 @@ public:
     // Entity that the use button would act on, or kNoEntity.
     EntityId useTarget() const { return useTarget_; }
 
+    // ---- Things carried.
+    const Inventory& inventory() const { return inventory_; }
+    // Returns how many were taken. `quiet`: without a message and a sound.
+    int give(const std::string& item, int count = 1, bool quiet = false);
+    bool spend(const std::string& item, int count);  // false if there are not enough
+    bool selectWeapon(const std::string& name);      // puts the other one away first
+    const std::vector<Projectile>& flying() const { return flying_; }
+
+    // ---- Combat, for bandits and projectiles.
+    void launch(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target = kNoEntity);
+    uint64_t nextSoundOwner() { return ++soundOwner_; }
+    Bandit* banditAt(EntityId id);
+    // The first living body on a segment, apart from one.
+    Bandit* bodyOn(Vec3 a, Vec3 b, BodyHit& hit, EntityId except);
+    bool playerOn(Vec3 a, Vec3 b, float width, float* along = nullptr) const;
+    // `damage` before what the place it hit makes of it.
+    void strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by);
+    void explode(const ProjectileDef& def, Vec3 at, EntityId by);
+    void caught(const ProjectileDef& def);  // the player has it back
+    bool coverTaken(Vec3 spot, EntityId by) const;
+    bool mayThrowGrenade();                 // bandits take turns
+
     void hurtPlayer(float amount, Vec3 from, EntityId by);
     void sound(const std::string& name, Vec3 at, uint64_t owner = 0, const std::string& channel = {});
     void silence(uint64_t owner);  // stops what goes on and on of its sounds
     void voice(const std::string& name, Vec3 at, uint64_t owner);
     // A shot through the level from a to b that was already found to miss or hit the player.
-    void impact(const TraceHit& hit);
+    void impact(const TraceHit& hit, bool quiet = false);
     void tracer(Vec3 from, Vec3 to);
     void flash(Vec3 at, float size);
     void blood(Vec3 at, Vec3 away);
@@ -143,7 +180,15 @@ private:
     void movePlayer(const GameInput& in);
     void useThings(const GameInput& in);
     bool canReach(Vec3 eye, Vec3 thing, EntityId id) const;
+    void collectThings();
+    void arm();
+    void useWeapons(const GameInput& in);
+    void equip(const std::string& weapon);
+    void keepCount();  // what is in the gun, in the inventory
+    void hit();
     void fireGun();
+    const Entity* container(Vec3 eye, Vec3 ahead) const;
+    void take(const std::vector<LootItem>& items);
     void handle(const Event& e);
     void take(size_t pickup);
     void startFilm(EntityId camera, const std::string& animation);
@@ -152,7 +197,8 @@ private:
     void message(std::string title, std::string text, float seconds);
     void checkpoint();
     void animateHands(float dt);
-    void playHands(const char* alias, bool loop, float fade = 0.05f);
+    void playHands(const std::string& alias, bool loop, float fade = 0.05f);
+    bool handsHave(const std::string& alias) const;
     Axis playerAxis() const;
 
     const GameAssets& assets_;
@@ -179,8 +225,17 @@ private:
     float walked_ = 0, sinceHurt_ = 1e9f, healing_ = 0, sincePain_ = 1e9f, fallSpeed_ = 0;
     float hurtYaw_ = 0, hurt_ = 0, hitMark_ = 0, calmFor_ = 0;
     bool killMark_ = false;
-    int bandages_ = 0, kills_ = 0;
+    int kills_ = 0;
     Gun gun_;
+    Inventory inventory_;
+    LootTables loot_;
+    std::unordered_map<std::string, std::string> kinds_;  // entityDefs of the characters, by name
+    std::set<EntityId> containers_;                       // that have not been opened
+    std::vector<Projectile> flying_;
+    uint64_t soundOwner_ = 0;
+    std::string switchTo_, throwing_;
+    float switchFor_ = 0, blowFor_ = 0, blowAt_ = 0, throwFor_ = 0, throwAt_ = 0, grenadeWait_ = 8;
+    bool combatHeld_ = false, thrown_ = false;
     std::vector<Vec3> ride_;  // the rest of the zipline
     EntityId rideOn_ = kNoEntity;
     float rideSpeed_ = 0;
@@ -225,8 +280,9 @@ private:
 
     // First-person model.
     const CharacterModel* hands_ = nullptr;
-    const CharacterModel* pistol_ = nullptr;
-    ClipPlayer handsPlayer_, pistolPlayer_;
+    const CharacterModel* held_ = nullptr;   // the weapon in them
+    const CharacterModel* spare_ = nullptr;  // about to be thrown, in the left hand
+    ClipPlayer handsPlayer_, heldPlayer_;
     std::string handsAlias_;
     float muzzleFlash_ = 0;
     std::vector<JointMatrix> joints_, palette_;

@@ -1,0 +1,380 @@
+// Tests of the campaign around the levels: talking, jobs, travel and saves. All data here is made up.
+#include "tests/check.h"
+
+#include <cmath>
+#include <cstdio>
+#include <map>
+#include <string>
+
+#include <unistd.h>
+
+#include "engine/game/story/people.h"
+#include "engine/game/story/save_file.h"
+
+using namespace rage;
+using namespace rage::game;
+using What = TalkChoice::What;
+
+namespace {
+
+using Files = std::map<std::string, std::string>;
+
+DeclLibrary::Reader sourceOf(const Files& files) {
+    return [&files](const std::string& type, const std::string& name, std::string& text) {
+        const auto it = files.find(type + "/" + name);
+        if (it == files.end()) return false;
+        text = it->second;
+        return true;
+    };
+}
+
+std::string entity(const std::string& name, const std::string& cls, const std::string& edit, const std::string& layer = {}) {
+    return "entity {\n" + (layer.empty() ? "" : "layers { \"" + layer + "\" }\n") + "entityDef " + name + " {\ninherit = \"none\"; class = \"" + cls +
+           "\"; expandInheritance = false; edit = {\n" + edit + "\n}\n}\n}\n";
+}
+std::string at(int x, int y) { return "spawnPosition = { x = " + std::to_string(x) + "; y = " + std::to_string(y) + "; }\n"; }
+const std::string kBox = "clipModelInfo = { clipModelName = \"test/box\"; }\n";
+
+const char* const kJob = "jobs/fetch";
+
+// Two levels and somebody with a job: find the cup in the other level.
+Files campaign() {
+    Files f;
+    f["entitydef/none"] = "{ edit = { } }";
+    f["job/jobs/support/support_game_start"] = "{ edit = { jobLayerInfo = { completeLayers = { num = 1; item[0] = \"lay/new\"; } } } }";
+    f["job/jobs/fetch"] =
+        "{ edit = { jobNameId = \"#fetch\"; jobSummaryId = \"#summary\";"
+        " completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"inventory/cup\"; count = 1; } }"
+        " acceptRewards = { num = 1; item[0] = { reward = \"JOBREWARD_ITEM\"; inventoryDecl = \"inventory/coin\"; count = 5; } }"
+        " rewards = { num = 2; item[0] = { reward = \"JOBREWARD_ITEM\"; inventoryDecl = \"inventory/coin\"; count = 10; }"
+        " item[1] = { reward = \"JOBREWARD_ITEM_REMOVE\"; inventoryDecl = \"inventory/cup\"; count = 1; } }"
+        " jobLayerInfo = { acceptLayers = { num = 1; item[0] = \"lay/cup\"; } acceptLayersRemove = { num = 1; item[0] = \"lay/new\"; } } } }";
+    f["inventoryitem/inventory/coin"] = "{ edit = { displayName = \"#coin\"; } }";
+    f["aiplayerinteraction/talk/ann"] =
+        "{ edit = { approachRadius = 150; departureRadius = 300; interactList = { num = 2;"
+        " item[0] = { interactName = \"Fetch\"; approachVO = \"vo/hey\"; interactionJob = \"jobs/fetch\"; interactionJobVO = {"
+        " jobOfferVO = \"vo/offer\"; jobEndVO = \"vo/end\"; jobByeVO = \"vo/bye\"; jobInProgressVO = \"vo/progress\"; jobCompleteVO = \"vo/thanks\"; } }"
+        " item[1] = { interactName = \"Tale\"; messageVO = \"vo/tale\"; messageTriggerEnt = \"bell\"; isAvailableCondition = { num = 1;"
+        " item[0] = { condition = \"INTERACTIONCONDITION_JOB\"; jobDecl = \"jobs/fetch\"; } } } } } }";
+    f["map/town"] = entity("spot_a", "idPlayerStart", at(0, 0)) + entity("spot_b", "idPlayerStart", at(900, 0)) +
+                    entity("ann", "idAI2", at(100, 0) + "npcName = \"#ann\"; aiEditable = { interactions = { playerInteraction = \"talk/ann\"; } }") +
+                    entity("bell", "idTarget_GameStateIntSet", at(0, 50) + "gameStateDecl = \"state/bell\"; value = 3;") +
+                    entity("knife", "idProp2", at(0, 90) + "inventoryDecl = \"weapon/knife\"; requiredJobDecl = \"jobs/fetch\";", "lay/new") +
+                    entity("way", "idVolume_ShowGui_Leveltransition", at(1000, 0) + kBox + "targets = { num = 1; item[0] = \"to_cave\"; }") +
+                    entity("to_cave", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/cave\"; spawnSpot = \"mouth\";");
+    f["map/game/cave"] = entity("other", "idPlayerStart", at(700, 0)) + entity("mouth", "idPlayerStart", at(50, 0)) +
+                    entity("cup", "idProp2", at(100, 0) + "inventoryDecl = \"inventory/cup\";", "lay/cup");
+    return f;
+}
+
+bool boxes(const std::string& name, ClipVolume& v) {
+    if (name != "test/box") return false;
+    v.pieces.push_back({{{-50, -50, 0}, {50, 50, 100}}, {}});
+    return true;
+}
+
+struct Rig {
+    Files files = campaign();
+    DeclLibrary decls{sourceOf(files)};
+    Story story{decls};
+    std::unique_ptr<World> world;
+    std::unique_ptr<People> people;
+    Listener who;
+    std::vector<std::string> cues, subtitles;
+    std::vector<Notice> notices;
+
+    bool enter(std::string* problem = nullptr) {
+        world = std::make_unique<World>(decls, story.jobs());
+        std::string error;
+        const std::string text = "Version 3\n" + files["map/" + story.map()];
+        if (!world->load(text, "game/" + story.map(), boxes, story.worldOptions(), error)) return std::printf("%s\n", error.c_str()), false;
+        const bool ok = story.entered(*world, problem);
+        PeopleSources s;
+        s.line = [](const std::string& vo, uint32_t, VoiceLine& out) {
+            out.textKey = "#" + vo, out.sample = vo + ".wav", out.seconds = 1;
+            return true;
+        };
+        people = std::make_unique<People>(s, story, decls);
+        people->enter(*world);
+        if (const Entity* p = world->get(world->player())) look(p->origin, 0);
+        return ok;
+    }
+    void look(Vec3 feet, float yaw) { who.feet = feet, who.eye = feet + Vec3{0, 0, 70}, who.yaw = yaw; }
+    void steps(int n) {
+        while (n--) {
+            people->step(*world, who);
+            world->step();
+            story.handle(world->takeEvents());
+            story.step(*world);
+            for (const Notice& x : story.takeNotices()) notices.push_back(x);
+            for (const SpeechCue& c : people->takeCues()) cues.push_back(c.sample);
+            const std::string s = people->subtitle().text;
+            if (!s.empty() && (subtitles.empty() || subtitles.back() != s)) subtitles.push_back(s);
+        }
+    }
+    Person& ann() { return *people->find(world->find("ann")->id); }
+    // Saves and loads into another rig, as after a restart.
+    std::unique_ptr<Rig> again() {
+        auto r = std::make_unique<Rig>();
+        std::string error, problem;
+        CHECK(r->story.load(story.save(*world, 5), error));
+        CHECK(r->enter(&problem) && problem.empty());
+        CHECK(r->story.save(*r->world, 5) == story.save(*world, 5));
+        return r;
+    }
+};
+
+struct Bytes {
+    std::vector<uint8_t> b;
+    Bytes& n(uint32_t v, int bytes) {
+        while (bytes--) b.push_back(uint8_t(v >> (8 * bytes)));
+        return *this;
+    }
+    Bytes& s(const std::string& t) {
+        for (int i = 0; i < 4; ++i) b.push_back(uint8_t(t.size() >> (8 * i)));
+        b.insert(b.end(), t.begin(), t.end());
+        return *this;
+    }
+    Bytes& raw(const std::string& t) { return b.insert(b.end(), t.begin(), t.end()), *this; }
+    Bytes& zero(int k) { return b.insert(b.end(), size_t(k), 0), *this; }
+};
+
+std::vector<uint8_t> voiceTrack() {
+    Bytes line;
+    line.raw("\x1fRTV").n(1, 4).s("shapes").s("#str_hello").zero(8).s("vo/hello").zero(8).s("nod").zero(46).n(1500, 4).zero(2);
+    line.n(1, 2).zero(2).n(1, 2).zero(4);
+    line.n(2, 4).n(400, 4).n(100, 2).n(3, 1).n(50, 2).n(255, 1).n(100, 4).n(200, 2).n(1, 1).n(20, 2).n(51, 1);
+    line.n(0, 4).n(1, 4).n(100, 4).n(300, 2).s("hello").n(1, 4).zero(7);
+    line.n(1, 4).n(250, 4).n(1, 2).s("wave").n(7, 2).n(100, 2).n(200, 2).n(4096, 4).n(0, 1);
+    Bytes file;
+    file.raw("\x1fVTR").n(2, 4);
+    file.raw("german").zero(10).n(0, 4).n(56, 4);
+    file.raw("english").zero(9).n(uint32_t(line.b.size()), 4).n(56, 4);
+    file.b.insert(file.b.end(), line.b.begin(), line.b.end());
+    return file.b;
+}
+
+}  // namespace
+
+TEST(voice_tracks) {
+    const std::vector<uint8_t> file = voiceTrack();
+    VoiceLine v;
+    std::string error;
+    CHECK(parseVoiceTrack(file, "english", v, error));
+    CHECK(v.textKey == "#str_hello" && v.sample == "sound/vo/hello.wav" && v.gesture == "nod" && std::fabs(v.seconds - 1.5f) < 1e-5f);
+    CHECK(v.visemes.size() == 2 && v.visemes[0].shape == 1 && v.visemes[1].shape == 3 && v.visemes[1].weight == 1);
+    CHECK(v.words.size() == 1 && v.words[0].text == "hello");
+    CHECK(v.gestures.size() == 1 && v.gestures[0].clip == "wave" && v.gestures[0].channel == 7 && v.gestures[0].start == 0.25f);
+    CHECK(!parseVoiceTrack(file, "french", v, error) && !parseVoiceTrack(file, "german", v, error));
+    for (size_t n = 0; n < file.size(); ++n) CHECK(!parseVoiceTrack({file.begin(), file.begin() + long(n)}, "english", v, error));
+    // Any byte may be wrong; it only must not crash.
+    for (size_t i = 0; i < file.size(); ++i)
+        for (const uint8_t x : {0xff, 0x80, 0x01}) {
+            std::vector<uint8_t> bad = file;
+            bad[i] ^= x;
+            parseVoiceTrack(bad, "english", v, error);
+        }
+}
+
+TEST(ways_through_an_animation_web) {
+    const auto node = [](const std::string& name, const char* wrap, const std::string& edges) {
+        return "node \"" + name + "\" { blendTrees { tree { anims { alias {\nname \"clip_" + name + "\"\nwrap " + wrap + "\n} } } } edges { " + edges + " } }\n";
+    };
+    const auto edge = [](const char* state, const char* web) { return std::string("edge {\ntoState \"") + state + "\"\ntoSubWeb \"" + web + "\"\n} "; };
+    Files f;
+    f["animweb/w"] = "{ subWebs { subWeb \"stand\" {\n" + node("idle", "WRAP_REPEAT", edge("idle_interact_into", "stand") + edge("nod", "more") + edge("gone", "more")) +
+                     node("idle_interact_into", "WRAP_CLAMP", edge("idle_interact", "stand")) + node("idle_interact", "WRAP_REPEAT", edge("idle", "stand")) +
+                     "} subWeb \"more\" { " + node("nod", "WRAP_CLAMP", edge("idle", "stand")) + node("alone", "WRAP_CLAMP", "") + "} } }";
+    f["animweb/empty"] = "{ }";
+    DeclLibrary decls(sourceOf(f));
+    const Field* decl = decls.find("animweb", "w");
+    CHECK(decl);
+    if (!decl) return;
+    const AnimWeb w(*decl);
+    const int idle = w.find("Stand/Idle"), into = w.find("stand/idle_interact_into"), talk = w.find("stand/idle_interact"), nod = w.find("more/nod");
+    CHECK(w.size() == 5 && idle >= 0 && into >= 0 && talk >= 0 && nod >= 0 && w.find("more/gone") == -1);
+    CHECK(w.node(idle).loops && !w.node(into).loops && w.node(nod).clip == "clip_nod");
+    CHECK(w.talkNode(idle) == talk && w.talkNode(nod) == -1);
+    CHECK((w.path(idle, talk) == std::vector<int>{into, talk}) && (w.path(nod, talk) == std::vector<int>{idle, into, talk}));
+    CHECK(w.path(idle, idle).empty() && w.path(idle, -1).empty() && w.path(idle, 99).empty());
+    CHECK((w.path(idle, w.find("more/alone")) == std::vector<int>{w.find("more/alone")}));
+    const Field* empty = decls.find("animweb", "empty");
+    CHECK(empty && AnimWeb(*empty).size() == 0);
+
+    std::string web, name;
+    CHECK(splitWebNode("ai/dan/body/hands/idle", web, name) && web == "ai/dan/body" && name == "hands/idle");
+    CHECK(!splitWebNode("idle", web, name));
+}
+
+TEST(a_job_from_offer_to_reward) {
+    Rig r;
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter() && r.world->layerOn("lay/new"));
+    CHECK(length(r.world->get(r.world->player())->origin) < 0.01f);
+    const EntityId knife = r.world->find("knife")->id;
+    CHECK(!r.story.canTake(*r.world, knife) && !r.story.take(*r.world, knife));
+    CHECK(!r.story.take(*r.world, kNoEntity) && !r.story.take(*r.world, 9999));
+
+    r.steps(2);
+    CHECK(r.subtitles == std::vector<std::string>{"#vo/hey"} && r.cues.back() == "vo/hey.wav");
+    CHECK(r.people->usable() == r.ann().entity());
+    r.people->use(*r.world);
+    r.steps(30);
+    CHECK(r.subtitles.back() == "#vo/offer" && !r.people->offer());
+    r.steps(125);
+    CHECK(r.people->offer() && r.people->offer()->job == kJob && r.people->offer()->title == "#fetch" && r.people->offer()->giver == "#ann");
+    CHECK(r.people->usable() == kNoEntity);
+    r.people->answer(*r.world, false);
+    CHECK(!r.people->offer() && r.story.jobs().state(kJob) == JobState::None);
+
+    // Walking off takes the question back.
+    r.steps(1);
+    r.people->use(*r.world), r.people->use(*r.world), r.people->use(*r.world);
+    CHECK(r.people->offer());
+    r.look({-900, 0, 0}, 0);
+    r.steps(1);
+    CHECK(!r.people->offer());
+    r.people->answer(*r.world, true);
+    CHECK(r.story.jobs().state(kJob) == JobState::None);
+
+    r.look({0, 0, 0}, kPi);  // the back to her
+    r.steps(1);
+    CHECK(r.people->usable() == kNoEntity);
+    r.look({0, 0, 0}, 0);
+    r.steps(1);
+    CHECK(r.subtitles.back() == "#vo/end");  // greeted only once
+    r.people->use(*r.world), r.people->use(*r.world), r.people->use(*r.world);
+    r.people->answer(*r.world, true);
+    r.steps(2);
+    CHECK(r.subtitles.back() == "#vo/bye" && r.story.jobs().state(kJob) == JobState::Accepted && r.story.count("Inventory/Coin") == 5);
+    CHECK(r.story.take(*r.world, knife) && r.story.count("weapon/knife") == 1 && !r.story.take(*r.world, knife));
+    r.steps(70);
+    r.people->use(*r.world);
+    r.steps(1);
+    CHECK(r.subtitles.back() == "#vo/progress");
+
+    r.story.give("inventory/cup", 1);
+    r.steps(16);
+    CHECK(r.story.jobs().state(kJob) == JobState::ReadyToTurnIn);
+    r.people->use(*r.world);  // skips
+    r.people->use(*r.world);
+    r.steps(1);
+    CHECK(r.subtitles.back() == "#vo/thanks" && r.story.jobs().state(kJob) == JobState::Completed);
+    CHECK(r.story.count("inventory/coin") == 15 && r.story.count("inventory/cup") == 0);
+    std::vector<Notice::Kind> kinds;
+    for (const Notice& n : r.notices)
+        if (n.kind != Notice::Kind::Item) kinds.push_back(n.kind);
+    CHECK((kinds == std::vector<Notice::Kind>{Notice::Kind::JobAccepted, Notice::Kind::JobReady, Notice::Kind::JobCompleted}));
+
+    // Then a story, once, which rings the bell.
+    r.steps(70);
+    r.people->use(*r.world);
+    r.steps(70);
+    CHECK(r.subtitles.back() == "#vo/tale" && r.story.gameState("state/bell") == 3 && r.story.heard().size() == 1);
+    CHECK(r.people->usable() == kNoEntity);
+}
+
+TEST(there_and_back_with_a_save_at_every_stage) {
+    auto r = std::make_unique<Rig>();
+    r->story.newGame("town", "spot_a");
+    CHECK(r->enter());
+    r->steps(5);
+    r = r->again();
+    CHECK(r->story.map() == "town" && r->world->tick() == 5);
+    r->world->applyJob(kJob, JobState::Accepted);
+    r->steps(1);
+    CHECK(r->story.take(*r->world, r->world->find("knife")->id));
+    r = r->again();
+    CHECK(r->story.jobs().state(kJob) == JobState::Accepted && r->story.count("weapon/knife") == 1 && !r->world->find("knife"));
+
+    CHECK(transitionAt(*r->world, {0, 0, 0}, 0) == kNoEntity);
+    const EntityId way = transitionAt(*r->world, {1000, 0, 10}, 0);
+    CHECK(way == r->world->find("way")->id);
+    r->world->use(way, r->world->player());
+    r->steps(1);
+    CHECK(r->story.leaving());
+    r->story.leave(*r->world);
+    CHECK(!r->story.leaving() && r->story.map() == "game/cave" && r->story.spot() == "mouth");
+    CHECK(r->enter());
+    CHECK(length(r->world->get(r->world->player())->origin - Vec3{50, 0, 0}) < 0.01f);
+    CHECK(r->world->layerOn("lay/cup") && r->story.take(*r->world, r->world->find("cup")->id));
+    r->steps(20);
+    CHECK(r->story.jobs().state(kJob) == JobState::ReadyToTurnIn);
+
+    r->story.extras()["car"] = {1, 2, 3};
+    r->story.goTo("town", "spot_b");
+    r->story.leave(*r->world);
+    CHECK(r->enter());
+    CHECK(length(r->world->get(r->world->player())->origin - Vec3{900, 0, 0}) < 0.01f);
+    CHECK(!r->world->find("knife") && !r->world->layerOn("lay/new"));
+    r = r->again();
+    CHECK((r->story.extras()["car"] == std::vector<uint8_t>{1, 2, 3}));
+    r->look({0, 0, 0}, 0);
+    r->steps(1);
+    CHECK(r->subtitles.empty());  // no greeting when it is about the pay
+    r->people->use(*r->world);
+    r->steps(1);
+    r = r->again();
+    CHECK(r->story.jobs().state(kJob) == JobState::Completed && r->story.count("inventory/coin") == 15);
+}
+
+TEST(damaged_saves_change_nothing) {
+    Rig r;
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    r.world->applyJob(kJob, JobState::Accepted);
+    r.steps(3);
+    const std::vector<uint8_t> good = r.story.save(*r.world, 77);
+    SaveInfo info;
+    std::string error;
+    CHECK(Story::readInfo(good, info, error) && info.map == "town" && info.jobKey == "#fetch" && info.savedAt == 77);
+    Rig q;
+    q.story.newGame("town", "spot_b");
+    for (size_t n = 0; n < good.size(); ++n) CHECK(!q.story.load({good.begin(), good.begin() + long(n)}, error));
+    std::vector<uint8_t> longer = good;
+    longer.push_back(0);
+    CHECK(!q.story.load(longer, error) && q.story.spot() == "spot_b" && q.story.count("inventory/coin") == 0);
+    // The checksum of the file finds these; without it they must do no harm.
+    for (size_t i = 0; i < good.size(); ++i) {
+        std::vector<uint8_t> bad = good;
+        bad[i] ^= uint8_t(1 + i % 255);
+        Rig b;
+        if (b.story.load(bad, error) && b.files.count("map/" + b.story.map()) && b.enter()) b.steps(2);
+    }
+    // The level has changed since: it starts afresh, the rest stays.
+    Rig c;
+    c.files["map/town"] += entity("new", "idInfo", at(1, 1));
+    CHECK(c.story.load(good, error));
+    std::string problem;
+    CHECK(c.enter(&problem) && !problem.empty());
+    CHECK(c.story.count("inventory/coin") == 5 && c.world->player() != kNoEntity && c.world->layerOn("lay/cup"));
+}
+
+TEST(save_files) {
+    const std::string path = "/tmp/rage_story_test_" + std::to_string(getpid()) + ".save";
+    const std::vector<uint8_t> one = {1, 2, 3}, two(100000, 7);
+    std::vector<uint8_t> got;
+    std::string error;
+    CHECK(!readSaveFile(path, got, error) && !error.empty());
+    CHECK(writeSaveFile(path, one, error) && readSaveFile(path, got, error) && got == one);
+    CHECK(writeSaveFile(path, two, error) && readSaveFile(path, got, error) && got == two);
+    CHECK(access((path + ".part").c_str(), F_OK) != 0);
+    // What is left of a write that was cut short does not matter.
+    std::FILE* f = std::fopen((path + ".part").c_str(), "wb");
+    CHECK(f);
+    if (f) std::fputs("half", f), std::fclose(f);
+    CHECK(readSaveFile(path, got, error) && got == two && writeSaveFile(path, one, error) && readSaveFile(path, got, error) && got == one);
+    CHECK(!writeSaveFile("/nonexistent/folder/save", one, error) && !error.empty());
+    std::remove(path.c_str());
+
+    const std::vector<uint8_t> file = packSave(one);
+    for (size_t i = 0; i < file.size(); ++i)
+        for (int bit = 0; bit < 8; ++bit) {
+            std::vector<uint8_t> bad = file;
+            bad[i] ^= uint8_t(1 << bit);
+            CHECK(!unpackSave(bad, got, error));
+        }
+    for (size_t n = 0; n < file.size(); ++n) CHECK(!unpackSave({file.begin(), file.begin() + long(n)}, got, error));
+}
+
+int main() { return check::runAll(); }

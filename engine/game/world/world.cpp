@@ -13,6 +13,11 @@ namespace {
 constexpr size_t kMaxDeliveries = 20000;
 constexpr size_t kMaxQueue = 60000;
 constexpr int kMaxBindDepth = 32;
+// Limits on a saved state, far above what play reaches.
+constexpr uint16_t kStateVersion = 1;
+constexpr size_t kMaxEntities = 1u << 20;
+constexpr uint64_t kMaxTick = 1ull << 40;
+constexpr uint64_t kMaxDraws = 1u << 28;  // about a second to run through
 const Aabb kPlayerBox{{-16, -16, 0}, {16, 16, 96}};
 
 Axis axisFrom(const LevelEntity& e) {
@@ -82,12 +87,208 @@ const char* eventName(Event::Type t) {
         "Activated", "Unhandled", "Shown", "Hidden", "Removed", "Spawned", "Teleported", "Damaged", "Died",
         "JobChanged", "JobReward", "NoteGiven", "NoteRemoved", "LayerOn", "LayerOff", "LayersPending", "SoundStart",
         "SoundStop", "DoorSound", "MoveStarted", "MoveDone", "ScriptCall", "ScriptTrigger", "LevelTransition",
-        "CinematicStarted", "ZiplineUsed"};
+        "CinematicStarted", "ItemGiven", "GameStateSet", "ZiplineUsed"};
     static_assert(sizeof(names) / sizeof(names[0]) == size_t(Event::Type::ZiplineUsed) + 1);
     return size_t(t) < sizeof(names) / sizeof(names[0]) ? names[size_t(t)] : "?";
 }
 
 World::World(DeclLibrary& decls, JobLog& jobs) : decls_(decls), jobs_(jobs) { registerMissionClasses(*this); }
+
+// What saveState() writes, taken apart.
+struct World::SavedState {
+    uint32_t seed = 1;
+    uint64_t level = 0, draws = 0, tick = 0, order = 0;
+    std::set<std::string> layers, nextLayers;
+    std::vector<EntityId> removed;  // sorted
+    std::vector<std::pair<EntityId, std::vector<uint8_t>>> changed;
+    std::optional<std::vector<uint8_t>> player;
+    std::vector<EntityId> thinkers;
+    struct SavedTimer {
+        uint64_t tick, order;
+        EntityId entity;
+        int token;
+        EntityId activator;
+    };
+    std::vector<SavedTimer> timers;
+    std::vector<std::pair<EntityId, EntityId>> queue;
+
+    bool state(StateIo& io, size_t entities);
+    bool wasThere(const Entity& e) const {
+        return !std::binary_search(removed.begin(), removed.end(), e.id) &&
+               (e.layers.empty() || std::any_of(e.layers.begin(), e.layers.end(), [&](const std::string& l) { return layers.count(lowerName(l)); }));
+    }
+};
+
+// `entities` counts the ones of the level file; the player's id follows.
+bool World::SavedState::state(StateIo& io, size_t entities) {
+    uint16_t version = kStateVersion;
+    io.io(version);
+    if (version != kStateVersion) io.fail();
+    io.io(level), io.io(seed), io.io(draws), io.io(tick), io.io(order);
+    if (draws > kMaxDraws || tick > kMaxTick || order > kMaxTick) io.fail();
+    io.io(layers), io.io(nextLayers);
+    auto id = [&](EntityId& e) {  // of a level entity
+        io.io(e);
+        if (e < 0 || size_t(e) >= entities) io.fail();
+    };
+    auto anyId = [&](EntityId& e) {  // also the player or none
+        io.io(e);
+        if (e < kNoEntity || (e > 0 && size_t(e) > entities)) io.fail();
+    };
+    removed.resize(io.count(removed.size(), 4));
+    for (EntityId& e : removed) id(e);
+    if (!std::is_sorted(removed.begin(), removed.end())) io.fail();
+    changed.resize(io.count(changed.size(), 8));
+    for (auto& [e, bytes] : changed) id(e), io.io(bytes);
+    bool there = player.has_value();
+    io.io(there);
+    if (there) {
+        if (!player) player.emplace();
+        io.io(*player);
+    }
+    thinkers.resize(io.count(thinkers.size(), 4));
+    for (EntityId& e : thinkers) id(e);
+    timers.resize(io.count(timers.size(), 28));
+    for (SavedTimer& t : timers) io.io(t.tick), io.io(t.order), id(t.entity), io.io(t.token), anyId(t.activator);
+    queue.resize(io.count(queue.size(), 8));
+    for (auto& [target, activator] : queue) anyId(target), anyId(activator);
+    if (queue.size() > kMaxQueue || (io.reading() && io.left())) io.fail();
+    return !io.failed();
+}
+
+void World::entityState(StateIo& io, Entity& e) {
+    io.io(e.hidden), io.io(e.origin), io.io(e.axis.x), io.io(e.axis.y), io.io(e.axis.z);
+    io.io(e.bindParent);
+    if (e.bindParent != kNoEntity) io.io(e.bindOrigin), io.io(e.bindAxis.x), io.io(e.bindAxis.y), io.io(e.bindAxis.z), io.io(e.bindTurns);
+    bool actor = e.actor.has_value();
+    io.io(actor);
+    if (io.reading() && actor != e.actor.has_value()) return io.fail();  // its class changed
+    if (e.actor) {
+        Actor& a = *e.actor;
+        io.enumeration(a.kind, ActorKind::OtherVehicle);
+        io.io(a.box.min), io.io(a.box.max), io.io(a.health), io.io(a.maxHealth), io.io(a.dead), io.io(a.inCombat), io.io(a.group);
+    }
+    if (e.logic) e.logic->state(io);
+}
+
+uint64_t World::levelHash() const {
+    uint64_t h = hashBytes(map_.data(), map_.size());
+    for (size_t i = 0; i < mapEntities_; ++i) {
+        const Entity& e = entities_[i];
+        h = hashBytes(e.name.c_str(), e.name.size() + 1, h);
+        h = hashBytes(e.className.c_str(), e.className.size() + 1, h);
+    }
+    return h;
+}
+
+std::vector<uint8_t> World::saveState() const {
+    auto bytesOf = [](const Entity& e) {
+        StateIo io;
+        entityState(io, const_cast<Entity&>(e));  // writing changes nothing
+        return std::move(io.bytes());
+    };
+    SavedState s;
+    s.seed = options_.seed;
+    s.level = levelHash();
+    s.draws = draws_, s.tick = tick_, s.order = order_;
+    s.layers = layers_, s.nextLayers = nextLayers_;
+    for (size_t i = 0; i < mapEntities_; ++i) {
+        const Entity& e = entities_[i];
+        if (e.removed) s.removed.push_back(e.id);
+        if (!e.active) continue;
+        std::vector<uint8_t> bytes = bytesOf(e);
+        if (hashBytes(bytes.data(), bytes.size()) != e.fresh) s.changed.emplace_back(e.id, std::move(bytes));
+    }
+    if (player_ != kNoEntity) s.player = bytesOf(entities_[size_t(player_)]);
+    for (EntityId id : thinkers_)
+        if (entities_[size_t(id)].active && entities_[size_t(id)].thinking) s.thinkers.push_back(id);
+    for (auto timers = timers_; !timers.empty(); timers.pop()) {
+        const Timer& t = timers.top();
+        const Entity& e = entities_[size_t(t.entity)];
+        if (e.active && e.life == t.life) s.timers.push_back({t.tick, t.order, t.entity, t.token, t.activator});
+    }
+    for (const Activation& a : queue_) s.queue.emplace_back(a.target, a.activator);
+    StateIo io;
+    s.state(io, mapEntities_);
+    return std::move(io.bytes());
+}
+
+// Puts the saved state on a level that begin() has set up with it.
+bool World::restore(const SavedState& saved, std::string& problem) {
+    const bool resume = options_.resume;
+    if (resume && saved.player) {
+        const Entity* p = get(player_);
+        if (!p) return problem = "the player is missing", false;
+    }
+    std::vector<char> kept(entities_.size(), 0);
+    for (size_t i = 0; i < mapEntities_; ++i) kept[i] = entities_[i].active && saved.wasThere(entities_[i]);
+    if (resume && player_ != kNoEntity) kept[size_t(player_)] = 1;
+
+    // Take back what start() did for those that go on instead.
+    events_.erase(std::remove_if(events_.begin(), events_.end(), [&](const Event& e) { return e.entity >= 0 && kept[size_t(e.entity)]; }),
+                  events_.end());
+    decltype(timers_) timers;
+    for (; !timers_.empty(); timers_.pop())
+        if (!kept[size_t(timers_.top().entity)]) timers.push(timers_.top());
+    for (const SavedState::SavedTimer& t : saved.timers)
+        if (kept[size_t(t.entity)]) timers.push({t.tick, t.order, t.entity, entities_[size_t(t.entity)].life, t.token, t.activator});
+    timers_ = std::move(timers);
+    std::vector<EntityId> thinkers;
+    for (EntityId id : saved.thinkers)
+        if (kept[size_t(id)]) thinkers.push_back(id);
+    for (EntityId id : thinkers_)
+        if (!kept[size_t(id)]) thinkers.push_back(id);
+    for (EntityId id : thinkers_) entities_[size_t(id)].thinking = false;
+    for (EntityId id : thinkers) entities_[size_t(id)].thinking = true;
+    thinkers_ = std::move(thinkers);
+    if (resume) queue_.clear();  // otherwise it holds what start() noticed about the time away
+    for (const auto& [target, activator] : saved.queue)
+        if (target >= 0 && size_t(target) < entities_.size() && kept[size_t(target)]) queue_.push_back({target, activator});
+
+    auto apply = [&](Entity& e, const std::vector<uint8_t>& bytes) {
+        detach(e);
+        StateIo io(bytes);
+        entityState(io, e);
+        if (io.failed() || io.left()) return false;
+        return e.bindParent == kNoEntity || (e.bindParent >= 0 && size_t(e.bindParent) < entities_.size() && e.bindParent != e.id);
+    };
+    for (const auto& [id, bytes] : saved.changed)
+        if (kept[size_t(id)] && !apply(entities_[size_t(id)], bytes))
+            return problem = "the saved state of " + entities_[size_t(id)].name + " is not usable", false;
+    if (resume && saved.player && !apply(entities_[size_t(player_)], *saved.player))
+        return problem = "the saved state of the player is not usable", false;
+    // Parents again, now that all of them are known.
+    std::vector<EntityId> again;
+    for (const auto& change : saved.changed)
+        if (kept[size_t(change.first)]) again.push_back(change.first);
+    if (resume && saved.player) again.push_back(player_);
+    for (EntityId id : again) {
+        Entity& e = entities_[size_t(id)];
+        Entity* p = get(e.bindParent);
+        if (p && p->active)
+            p->children.push_back(id);
+        else
+            e.bindParent = kNoEntity;
+    }
+    for (EntityId id : again) {
+        int depth = 0;
+        for (const Entity* p = get(id); p; p = get(p->bindParent))
+            if (++depth > kMaxBindDepth) return problem = "entities are bound in a circle", false;
+        Entity& e = entities_[size_t(id)];
+        if (e.clip) e.clipBounds = e.clip->bounds(e.origin, e.axis);
+    }
+
+    rng_.seed(saved.seed);
+    rng_.discard(saved.draws);
+    options_.seed = saved.seed;
+    draws_ = saved.draws;
+    order_ = std::max(order_, saved.order);
+    if (resume) order_ = saved.order, nextLayers_ = saved.nextLayers;
+    ++groupVersion_;
+    for (size_t i = 0; i < kept.size(); ++i)
+        if (Entity& e = entities_[i]; kept[i] && e.logic) e.logic->resumed(*this, e);
+    return true;
+}
 
 bool World::load(std::string_view text, const std::string& map, const ClipSource& clips, WorldOptions options,
                  std::string& error) {
@@ -95,6 +296,31 @@ bool World::load(std::string_view text, const std::string& map, const ClipSource
     clips_ = clips;
     map_ = map;
     clipCache_.clear();
+    stateProblem_.clear();
+    const std::vector<uint8_t>* state = std::exchange(options_.state, nullptr);
+    if (!state) return options_.resume = false, begin(text, nullptr, error);
+
+    // begin() reads the entities, so the saved state is checked against them in there.
+    StateIo io(*state);
+    SavedState saved;
+    const WorldOptions asked = options_;
+    if (!saved.state(io, kMaxEntities)) {
+        stateProblem_ = "the saved state is damaged";
+    } else if (!begin(text, &saved, error)) {
+        return false;
+    } else if (stateProblem_.empty() && restore(saved, stateProblem_)) {
+        return true;
+    }
+    options_ = asked;
+    options_.resume = false;
+    const std::string problem = stateProblem_;
+    const bool ok = begin(text, nullptr, error);
+    stateProblem_ = problem;
+    return ok;
+}
+
+// Reads the entities and brings in the ones whose layers are on.
+bool World::begin(std::string_view text, const SavedState* saved, std::string& error) {
     entities_.clear();
     byName_.clear();
     thinkers_.clear();
@@ -106,9 +332,12 @@ bool World::load(std::string_view text, const std::string& map, const ClipSource
     queue_.clear();
     events_.clear();
     rng_.seed(options_.seed);
-    tick_ = order_ = 0;
+    draws_ = 0;
+    tick_ = saved ? saved->tick : 0;
+    order_ = saved ? saved->order : 0;
     groupVersion_ = 0;
     player_ = kNoEntity;
+    mapEntities_ = 0;
 
     EntityFile file;
     std::string message;
@@ -129,16 +358,34 @@ bool World::load(std::string_view text, const std::string& map, const ClipSource
         error = message;
         return false;
     }
-    for (const std::string& l : options_.layers ? *options_.layers : file.initialLayers) layers_.insert(lowerName(l));
+    mapEntities_ = entities_.size();
+    if (saved) {
+        // Every id in it is below kMaxEntities; the hash covers the number of entities too.
+        const auto beyond = [&](EntityId id) { return size_t(id) >= mapEntities_; };
+        if (saved->level != levelHash() || std::any_of(saved->removed.begin(), saved->removed.end(), beyond) ||
+            std::any_of(saved->changed.begin(), saved->changed.end(), [&](const auto& c) { return beyond(c.first); }) ||
+            std::any_of(saved->thinkers.begin(), saved->thinkers.end(), beyond) ||
+            std::any_of(saved->timers.begin(), saved->timers.end(), [&](const auto& t) { return beyond(t.entity); })) {
+            stateProblem_ = "the level is not the one that was saved";
+            return true;
+        }
+        for (EntityId id : saved->removed) entities_[size_t(id)].removed = true;
+    }
+    if (saved && options_.resume) {
+        layers_ = saved->layers;
+    } else {
+        for (const std::string& l : options_.layers ? *options_.layers : file.initialLayers) layers_.insert(lowerName(l));
+        jobs_.enterMap(map_);
+    }
     nextLayers_ = layers_;
-    jobs_.enterMap(map_);
 
     std::vector<EntityId> first;
     for (Entity& e : entities_) {
         for (const std::string& t : e.fields.names("targets"))
             if (!byName_.count(lowerName(t))) dangling_.push_back(e.name + " -> " + t);
-        if (layerWants(e)) first.push_back(e.id);
+        if (!e.removed && layerWants(e)) first.push_back(e.id);
     }
+    if (saved && options_.resume && saved->player) addPlayer();
     bringIn(first);
     events_.erase(std::remove_if(events_.begin(), events_.end(), [](const Event& e) { return e.type == Event::Type::Spawned; }),
                   events_.end());
@@ -188,18 +435,42 @@ void World::bringIn(const std::vector<EntityId>& ids) {
         Entity& e = *get(id);
         if (e.logic && e.active) e.logic->start(*this, e);
     }
+    for (EntityId id : ids) {
+        StateIo io;
+        entityState(io, *get(id));
+        get(id)->fresh = hashBytes(io.bytes().data(), io.bytes().size());
+    }
     ++groupVersion_;
+}
+
+void World::detach(Entity& e) {
+    if (Entity* p = get(e.bindParent)) p->children.erase(std::remove(p->children.begin(), p->children.end(), e.id), p->children.end());
+    e.bindParent = kNoEntity;
 }
 
 void World::takeOut(Entity& e) {
     e.active = false;
     ++e.life;
-    if (Entity* p = get(e.bindParent)) p->children.erase(std::remove(p->children.begin(), p->children.end(), e.id), p->children.end());
-    e.bindParent = kNoEntity;
+    detach(e);
     for (EntityId c : e.children) entities_[size_t(c)].bindParent = kNoEntity;
     e.children.clear();
     if (e.actor) ++groupVersion_;
     emit(Event::Type::Removed, e.id);
+}
+
+void World::addPlayer() {
+    if (player_ != kNoEntity) return;
+    Entity& e = entities_.emplace_back();
+    e.id = player_ = EntityId(entities_.size() - 1);
+    e.name = "player1";  // what scripts call it
+    e.className = "idPlayer";
+    e.active = true;
+    e.fields.block = true;
+    e.actor.emplace();
+    e.actor->kind = ActorKind::Player;
+    e.actor->box = kPlayerBox;
+    byName_.try_emplace(e.name, e.id);
+    actors_.insert(e.id);
 }
 
 EntityId World::spawnPlayer(std::string_view start) {
@@ -219,19 +490,7 @@ EntityId World::spawnPlayer(std::string_view start) {
     }
     if (!at) return kNoEntity;
     const EntityId startId = at->id;
-    if (player_ == kNoEntity) {
-        Entity& e = entities_.emplace_back();
-        e.id = player_ = EntityId(entities_.size() - 1);
-        e.name = "player1";  // what scripts call it
-        e.className = "idPlayer";
-        e.active = true;
-        e.fields.block = true;
-        e.actor.emplace();
-        e.actor->kind = ActorKind::Player;
-        e.actor->box = kPlayerBox;
-        byName_.try_emplace(e.name, e.id);
-        actors_.insert(e.id);
-    }
+    addPlayer();
     setTransform(player_, get(startId)->origin, get(startId)->axis);
     emit(Event::Type::Teleported, player_, startId);
     activateTargets(*get(startId), player_);
@@ -401,8 +660,7 @@ bool World::bind(EntityId child, EntityId parent) {
     if (!c || !p) return false;
     for (const Entity* a = p; a; a = get(a->bindParent))
         if (a == c) return false;
-    if (Entity* old = get(c->bindParent))
-        old->children.erase(std::remove(old->children.begin(), old->children.end(), child), old->children.end());
+    detach(*c);
     c->bindParent = parent;
     p->children.push_back(child);
     setTransform(child, c->origin, c->axis);  // works out the offset
@@ -458,20 +716,44 @@ void World::finishCinematic(EntityId id) {
 // ---- Jobs and events.
 
 void World::applyJob(std::string_view job, JobState state) {
-    for (const JobChange& c : jobs_.setState(job, state, map_)) {
+    const std::vector<JobChange> changes = jobs_.setState(job, state, map_);
+    for (const JobChange& c : changes) {
         emit(Event::Type::JobChanged, kNoEntity, kNoEntity, c.job, jobStateName(c.state), float(c.state));
         for (const std::string& n : c.notesRemoved) emit(Event::Type::NoteRemoved, kNoEntity, kNoEntity, n);
         for (const std::string& n : c.notesAdded) emit(Event::Type::NoteGiven, kNoEntity, kNoEntity, n);
         for (const JobReward& r : c.rewards)
             emit(Event::Type::JobReward, kNoEntity, kNoEntity, r.kind, r.decl, float(r.count));
+    }
+    // Layers of the jobs it set off come before its own: that is how the game's own tables of the layers
+    // after each job (joblayers decls) come out.
+    std::set<std::string> next = nextLayers_;
+    for (auto c = changes.rbegin(); c != changes.rend(); ++c) {
+        for (const std::string& l : c->layersOff) next.erase(lowerName(l));
+        for (const std::string& l : c->layersOn) next.insert(lowerName(l));
+    }
+    if (next != nextLayers_) {
         if (options_.jobLayersNow) {
-            changeLayers(c.layersOff, c.layersOn);
-            continue;
+            const std::vector<std::string> off(nextLayers_.begin(), nextLayers_.end()), on(next.begin(), next.end());
+            changeLayers(off, on);
+        } else {
+            nextLayers_ = std::move(next);
+            emit(Event::Type::LayersPending, kNoEntity);
         }
-        const std::set<std::string> before = nextLayers_;
-        for (const std::string& l : c.layersOff) nextLayers_.erase(lowerName(l));
-        for (const std::string& l : c.layersOn) nextLayers_.insert(lowerName(l));
-        if (before != nextLayers_) emit(Event::Type::LayersPending, kNoEntity);
+    }
+    for (const JobChange& c : changes)
+        for (size_t i = 0; i < mapEntities_; ++i)
+            if (Entity& e = entities_[i]; e.active && e.logic) e.logic->jobChanged(*this, e, c.job, c.state);
+}
+
+void World::itemTaken(EntityId id) {
+    const Entity* item = get(id);
+    if (!item || !item->active) return;
+    const Vec3 at = item->origin;
+    remove(id);
+    for (EntityId t : touchable_) {
+        Entity& e = *get(t);
+        if (e.present() && e.clip && e.className == "idVolume_ItemGroup" && e.clip->touches(e.origin, e.axis, {at, at}))
+            activate(t, player_);
     }
 }
 
@@ -480,6 +762,7 @@ void World::emit(Event::Type type, EntityId entity, EntityId other, std::string 
 }
 
 float World::random(float lo, float hi) {
+    ++draws_;
     return lo + (hi - lo) * (float(rng_() >> 8) / float(1u << 24));  // the same on every platform
 }
 

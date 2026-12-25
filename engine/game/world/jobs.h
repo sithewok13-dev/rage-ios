@@ -1,9 +1,11 @@
 // The mission log: the state of each job, the notes shown to the player, and the layers that jobs switch
 // on and off. It outlives a level. What a job does when its state changes comes from its decl.
 #pragma once
+#include <functional>
 #include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "engine/game/world/decl_library.h"
@@ -29,6 +31,14 @@ struct JobChange {
     std::vector<JobReward> rewards;  // without the ones that accept or complete another job; the log does those
 };
 
+// Answers about the player for whoever decides on jobs and conditions. Decl names in lower case.
+struct PlayerQuery {
+    std::function<int(const std::string& item)> items;
+    std::function<int(const std::string& name)> gameState;
+    int itemCount(std::string_view item) const { return items ? items(lowerName(item)) : 0; }
+    int gameStateInt(std::string_view name) const { return gameState ? gameState(lowerName(name)) : 0; }
+};
+
 class JobLog {
 public:
     explicit JobLog(DeclLibrary& decls) : decls_(decls) {}
@@ -36,14 +46,19 @@ public:
     JobState state(std::string_view job) const;
 
     // Moves a job on. Returns the changes, this job first and then any jobs its rewards changed; empty
-    // when nothing changed. States only go forward: a completed job stays so, and one that is ready
-    // cannot become accepted. A failed job can be accepted again. A job may skip states. `map` is the current map, such as
-    // "game/wasteland1/wellspring"; a job accepted there swaps in the notes for it.
+    // when nothing changed. Layers are to be switched from the last change to the first. States only go forward: a completed job stays so, and one that is ready
+    // cannot become accepted. A failed job can be accepted again. A job that skips states goes through
+    // them in passing, with all they do. `map` is the current map, such as "game/wasteland1/wellspring";
+    // a job accepted there swaps in the notes for it.
     std::vector<JobChange> setState(std::string_view job, JobState state, std::string_view map);
+
+    // Whether the job can be given to the player: not taken yet, or failed, and all its preconditions hold.
+    bool available(std::string_view job, const PlayerQuery& player);
 
     // Adds a note and removes the one it follows. False if it was there already or its job is over.
     // `replaced` gets the removed note, or becomes empty.
     bool giveNote(std::string_view note, std::string* replaced = nullptr);
+    bool removeNote(const std::string& note);  // in lower case; false if it was not there
     // Active notes, oldest first.
     const std::vector<std::string>& notes() const { return notes_; }
 
@@ -66,7 +81,8 @@ public:
 private:
     void change(const std::string& job, JobState state, std::string_view map, std::vector<JobChange>& out, int depth);
     bool addNote(const std::string& note);
-    bool removeNote(const std::string& note);
+    void step(const Field& edit, const std::string& job, JobState state, std::string_view map, JobChange& c,
+              std::vector<std::pair<std::string, JobState>>& others);
     void mapNotes(const Field& edit, std::string_view map, JobChange& change);
 
     DeclLibrary& decls_;

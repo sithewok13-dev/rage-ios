@@ -4,6 +4,7 @@
 #include <random>
 
 #include "engine/formats/bcm.h"
+#include "engine/formats/bimage.h"
 #include "engine/formats/bmodel.h"
 #include "engine/formats/rage_level.h"
 #include "engine/render/preview/software_renderer.h"
@@ -112,6 +113,65 @@ TEST(level_loads_from_archive) {
     CHECK_NEAR(floorBrightness(s, pages, 20, 20), 128, 6);
     CHECK_NEAR(floorBrightness(s, pages, 80, 20), 128, 6);
     CHECK(s.collision.indices.size() == 6);
+}
+
+// A second area with a pond, and plants with a picture that is opaque on its lower half.
+std::vector<fake::Entry> overgrownEntries() {
+    const std::string at = "maps/game/toy/toy/";
+    std::vector<fake::Entry> e = levelEntries();
+    e[0].data = "mapProcFile005\ninterAreaPortals { 2 0 }\n";
+    fake::Bytes image;
+    image.be32(0).raw("\x07MIB", 4).be32(0).be32(64).be32(64).be32(1).be32(1).u8(0).be32(3).be32(5).be32(1);
+    image.u8(0);
+    image.be32(0).be32(0).be32(64).be32(64).be32(64 * 64 * 4);
+    for (int i = 0; i < 64 * 64; ++i) image.u8(40).u8(200).u8(40).u8(i < 32 * 64 ? 0 : 255);
+    e.push_back({"model", at + "_combo/_area1.bmodel", at + "_combo/_area1.bmodel", str(fake::squareModel("pond", 50, 1))});
+    e.push_back({"material", "pond", "pond.decl", "{\nstageProgram waterSurfaceStill\nwaterFogNearColor { 0.1, 0.2, 0.3, 1 }\nenvMap leaf\n}"});
+    e.push_back({"foliageModel", at + "toy.bfoliage", at + "toy.bfoliage", str(fake::foliageFile("bush", 10, 80, 0))});
+    e.push_back({"foliage", "bush", "bush.decl", "{\nmaterial = \"leafy\";\n}"});
+    e.push_back({"material", "leafy", "leafy.decl", "{\nstageProgram softParticleBlend\ntransSortMap leaf\n}"});
+    e.push_back({"image", "leaf", bimagePath("leaf"), str(image)});
+    return e;
+}
+
+TEST(level_has_plants_and_water) {
+    Folder f("plants");
+    write(f.path / "base/gameresources.resources", str(fake::archive(overgrownEntries())));
+    Scene s;
+    std::string error;
+    CHECK(load(f, {}, s, error));
+    CHECK(validate(s, &error));
+    if (!error.empty()) std::printf("%s\n", error.c_str());
+    const uint32_t plants = findMesh(s, "plants");
+    CHECK(plants != kNone);
+    if (plants == kNone) return;
+    // Two pictures for the one that stands alone, one each for the other two.
+    CHECK(s.meshes[plants].vertices.size() == 16 && s.meshes[plants].indices.size() == 24);
+    const Material& m = s.materials[s.meshes[plants].submeshes[0].material];
+    CHECK(m.alphaMode == AlphaMode::Mask && m.twoSided && m.albedoTexture != kNone);
+    float top = 0;
+    for (const Vertex& v : s.meshes[plants].vertices) top = std::max(top, v.position.z);
+    CHECK_NEAR(top, 60, 1);
+    size_t water = 0;
+    for (const Material& w : s.materials)
+        if (w.water > 0) {
+            ++water;
+            CHECK_NEAR(w.baseColor.y, 0.2, 1e-5);
+            CHECK(w.reflection.y > w.reflection.x && w.alphaMode == AlphaMode::Blend);
+        }
+    CHECK(water == 1);
+
+    std::mt19937 random(9);
+    const std::string good = str(fake::archive(overgrownEntries()));
+    for (int i = 0; i < 100; ++i) {
+        std::string a = good;
+        for (int k = 0; k < 6; ++k) a[random() % a.size()] = char(random());
+        write(f.path / "base/gameresources.resources", a);
+        LevelRegistry registry;
+        registerFormatProviders(registry);
+        for (auto& l : registry.list(f.path.string()))
+            if (LevelRegistry::load(l, f.path.string(), {}, s, error)) CHECK(validate(s, &error));
+    }
 }
 
 TEST(level_respects_memory_budget_and_cancel) {
