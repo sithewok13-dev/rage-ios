@@ -2,13 +2,15 @@
 
 @implementation LevelPicker {
     NSArray<NSString*>* _titles;
+    NSArray<NSString*>* _first;
     NSArray<NSNumber*>* _shown;
     void (^_picked)(NSInteger);
 }
 
-- (instancetype)initWithTitles:(NSArray<NSString*>*)titles picked:(void (^)(NSInteger))picked {
+- (instancetype)initWithTitles:(NSArray<NSString*>*)titles first:(NSArray<NSString*>*)first picked:(void (^)(NSInteger))picked {
     if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) {
         _titles = titles;
+        _first = first;
         _picked = picked;
         self.title = @"Levels";
         [self filter:@""];
@@ -33,6 +35,8 @@
 
 - (void)filter:(NSString*)text {
     NSMutableArray* shown = [NSMutableArray array];
+    if (!text.length)
+        for (NSUInteger i = 0; i < _first.count; ++i) [shown addObject:@(-2 - NSInteger(i))];
     for (NSUInteger i = 0; i < _titles.count; ++i)
         if (!text.length || [_titles[i] localizedStandardContainsString:text]) [shown addObject:@(i)];
     if (!text.length) [shown addObject:@(-1)];
@@ -52,7 +56,7 @@
     UITableViewCell* cell = [t dequeueReusableCellWithIdentifier:@"level" forIndexPath:p];
     NSInteger i = _shown[NSUInteger(p.row)].integerValue;
     UIListContentConfiguration* c = [cell defaultContentConfiguration];
-    c.text = i < 0 ? @"Test level (built in)" : _titles[NSUInteger(i)];
+    c.text = i < -1 ? _first[NSUInteger(-2 - i)] : i < 0 ? @"Test level (built in)" : _titles[NSUInteger(i)];
     cell.contentConfiguration = c;
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     return cell;

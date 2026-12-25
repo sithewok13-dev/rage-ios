@@ -102,7 +102,7 @@
     XCTAssertTrue([fire waitForExistenceWithTimeout:60]);
     XCTAssertTrue(_app.staticTexts[@"What the mission asks for"].exists);
     XCTAssertFalse(_app.buttons[@"Fly"].exists);
-    for (NSString* name in @[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Levels" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
+    for (NSString* name in @[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Levels", @"Next weapon", @"Throw", @"Next throwable", @"Next ammunition", @"Strike" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
     [self screenshot:@"mission-controls"];
 
     // Firing, and looking around with the finger that fires.
@@ -139,6 +139,47 @@
     [_app.buttons[@"Heal"] tap];
     [self status];
     XCTAssertFalse(_app.buttons[@"Heal"].exists);
+    for (NSString* name in @[ @"Next weapon", @"Throw", @"Strike" ]) [_app.buttons[name] tap];
+    s = [self status];
+    for (int i = 0; i < 3; ++i) XCTAssertEqual([s[@"more"][i] intValue], 1);
+    XCTAssertFalse(_app.buttons[@"Boost"].exists || _app.buttons[@"Accept"].exists);
+}
+
+- (void)testDrivingControls {
+    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"drive" ]];
+    XCTAssertTrue([_app.buttons[@"Boost"] waitForExistenceWithTimeout:60]);
+    for (NSString* name in @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
+    XCTAssertFalse(_app.buttons[@"Fire"].exists || _app.buttons[@"Reload"].exists);
+    XCTAssertTrue(_app.staticTexts[@"64 km/h"].exists && _app.staticTexts[@"340 m"].exists);
+    [self screenshot:@"driving-controls"];
+    [_app.buttons[@"Boost"] pressForDuration:0.4];
+    [_app.buttons[@"Handbrake"] tap];
+    NSDictionary* s = [self status];
+    XCTAssertEqual([s[@"more"][3] intValue], 1);
+    XCTAssertEqual([s[@"more"][4] intValue], 1);
+    XCTAssertEqual([s[@"taps"][0] intValue], 0);
+}
+
+// What somebody says, and the answer to an offer.
+- (void)testConversation {
+    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"talk" ]];
+    XCUIElement* speech = _app.staticTexts[@"speech"];
+    XCTAssertTrue([speech waitForExistenceWithTimeout:60]);
+    XCTAssertTrue([speech.label hasPrefix:@"Somebody: "]);
+    [self screenshot:@"conversation"];
+
+    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"offer" ]];
+    XCTAssertTrue([_app.buttons[@"Accept"] waitForExistenceWithTimeout:60]);
+    XCTAssertTrue(_app.buttons[@"Accept"].isHittable && _app.buttons[@"Decline"].isHittable);
+    XCTAssertTrue(_app.staticTexts[@"Name of the job"].exists);
+    XCTAssertFalse(_app.buttons[@"Fire"].exists);
+    [self screenshot:@"offer"];
+    [_app.buttons[@"Accept"] tap];
+    NSDictionary* s = [self status];
+    XCTAssertEqual([s[@"more"][5] intValue], 1);
+    XCTAssertEqual([s[@"more"][6] intValue], 0);
+    XCTAssertFalse(_app.buttons[@"Accept"].exists);
+    XCTAssertTrue(_app.buttons[@"Fire"].exists);
 }
 
 @end

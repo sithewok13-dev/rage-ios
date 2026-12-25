@@ -139,6 +139,9 @@ TEST(the_inventory_counts_and_comes_back) {
     CHECK(i.throwable() == "throwable/wingstick");
     i.nextThrowable();
     CHECK(i.throwable() == "throwable/bomb" && i.take("throwable/bomb") && i.throwable() == "throwable/wingstick");
+    CHECK(i.give(d, "throwable/bomb") == 1 && i.chooseThrowable("throwable/bomb") && i.throwable() == "throwable/bomb");
+    CHECK(!i.chooseThrowable("throwable/none") && !i.chooseThrowable("ammo/shot") && i.throwable() == "throwable/bomb");
+    CHECK(i.take("throwable/bomb") && i.throwable() == "throwable/wingstick");
     CHECK(isItem("inventory/x") && !isItem("faction/x"));
 
     // The next level starts with it.
@@ -215,7 +218,7 @@ TEST(other_rounds_and_other_weapons) {
     r.run(kTick, press(&GameInput::nextWeapon));
     r.run(1);
     CHECK(r.game->inventory().heldName() == "weapon/pump");
-    CHECK(r.game->gun().clip() == 4 && r.game->gun().reserve() == 7);
+    CHECK(r.game->gun().clip() == 4 && r.game->gun().reserve() == 7 && r.game->hud().ammoKinds == 2);
     r.run(kTick, press(&GameInput::nextAmmo));
     r.run(2.5);
     CHECK(r.game->gun().def().ammo == "ammo/slug" && r.game->inventory().count("ammo/shot") == 11);

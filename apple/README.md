@@ -17,11 +17,31 @@ walking and flying, jump or go up and down, and open the level list. Game contro
 moves, right stick looks, A jumps (or rises), B descends, Y switches walking and flying, right
 trigger runs, Menu opens the level list.
 
-Levels with a mission are played instead of explored (`engine/game/play`, one level so far). There the
-right thumb has buttons to fire (drag on it to look at the same time), aim, reload, jump, crouch and, when
-they do something, use and bandage; the stick pushed all the way forward sprints. Aiming and crouching stay
-on until the next press. The round arrow at the top starts over. Game controller: right trigger fires, left
-trigger aims, A jumps, B crouches, X reloads, Y uses, D-pad up bandages, pressing the left stick sprints.
+"New game" plays the story from its first settlement on: people to talk to, jobs, driving, and ways from level to
+level. The game saves by itself, whenever something worth keeping has happened and it is quiet, and when the app
+goes to the background, into `Rage saved game.dat` next to the game folder. "Continue" goes on from there, and the
+round arrow at the top goes back to it. If a file is missing the app names it. "Choose a level" still opens any level
+directly, without the story: a level with a mission of its own is played (one so far), the others are for looking
+around. That does not touch the saved game.
+
+While playing, the right thumb has buttons to fire (drag on it to look at the same time), aim, reload, jump, crouch
+and strike and, when they do something, to use, bandage, throw, and change the weapon, the ammunition and what is
+thrown. The stick pushed all the way forward sprints. Aiming and crouching stay on until the next press. The bag at
+the top lists what is carried and the jobs under way; tap something to take it in hand. In a vehicle the stick points
+where to go, with buttons for boost, handbrake and getting out, and one that puts it back on its wheels when it is
+stuck. The offer of a job has buttons to accept and decline. The arrow at the top points to the objective.
+
+| Game controller | On foot | In a vehicle |
+| --- | --- | --- |
+| left stick, right stick | move (press: sprint), look (press: strike) | steer, look |
+| right trigger, left trigger | fire, aim | accelerate, brake and reverse |
+| A, B, X, Y | jump, crouch, reload, use | boost, handbrake, handbrake, get out |
+| right shoulder, left shoulder | next weapon, throw | |
+| D-pad up, down | bandage, previous weapon | back on the wheels (up) |
+| D-pad left, right | next ammunition, next throwable | |
+| Options, Menu | inventory, level list; the same button or B closes them | |
+
+A accepts a job that is offered, B declines it.
 
 ## When something goes wrong
 
@@ -48,3 +68,4 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageEffects YES` | smoke, blood, fire and a pond in the test level |
 | `-RageTestCrash signal` or `exception` | crash after three seconds |
 | `-RageHudPreview YES` | show the controls of a mission over the test level |
+| `-RageHudScene drive`, `talk` or `offer` | with it, what that shows in a vehicle, in a conversation, or for a job |

@@ -22,14 +22,33 @@ using rage::game::HudState;
 @end
 
 namespace {
-enum Kind { Fire, Aim, Reload, Jump, Crouch, Use, Heal, kCount };
+enum Kind { Fire, Aim, Reload, Jump, Crouch, Use, Heal, Weapon, Throw, NextThrow, Ammo, Melee, Boost, Handbrake, Recover, Accept, Decline, kCount };
 struct Look {
     const char* symbol;
     const char* label;
     CGFloat size;
+    CGPoint place;
 };
-const Look kLooks[kCount] = {{"scope", "Fire", 80},          {"plus.magnifyingglass", "Aim", 58}, {"arrow.clockwise", "Reload", 50}, {"arrow.up", "Jump", 56},
-                             {"arrow.down.to.line", "Crouch", 50}, {"hand.raised.fill", "Use", 62},        {"cross.case.fill", "Heal", 50}};
+// Middles, from the corner under the right thumb. Those that are never shown together may share a place.
+const Look kLooks[kCount] = {
+    {"scope", "Fire", 80, {58, 108}},
+    {"plus.magnifyingglass", "Aim", 58, {52, 194}},
+    {"arrow.clockwise", "Reload", 50, {146, 104}},
+    {"arrow.up", "Jump", 56, {36, 30}},
+    {"arrow.down.to.line", "Crouch", 50, {114, 30}},
+    {"hand.raised.fill", "Use", 62, {196, 58}},
+    {"cross.case.fill", "Heal", 50, {136, 172}},
+    {"arrow.left.arrow.right", "Next weapon", 50, {208, 128}},
+    {"arrow.up.forward", "Throw", 50, {196, 188}},
+    {"arrow.triangle.2.circlepath", "Next throwable", 42, {262, 150}},
+    {"square.stack.3d.up.fill", "Next ammunition", 42, {262, 206}},
+    {"hand.point.right.fill", "Strike", 46, {262, 94}},
+    {"bolt.fill", "Boost", 80, {58, 108}},
+    {"exclamationmark.octagon", "Handbrake", 62, {146, 60}},
+    {"arrow.counterclockwise.circle", "Back on the wheels", 58, {52, 194}},
+    {"checkmark", "Accept", 66, {58, 66}},
+    {"xmark", "Decline", 66, {150, 66}},
+};
 }  // namespace
 
 @implementation GameButtonsView {
@@ -64,7 +83,7 @@ const Look kLooks[kCount] = {{"scope", "Fire", 80},          {"plus.magnifyinggl
             [self addSubview:b];
             _buttons[i] = b;
         }
-        _buttons[Use].hidden = _buttons[Heal].hidden = YES;
+        [self show:HudState()];
     }
     return self;
 }
@@ -73,12 +92,10 @@ const Look kLooks[kCount] = {{"scope", "Fire", 80},          {"plus.magnifyinggl
     [super layoutSubviews];
     const CGRect b = UIEdgeInsetsInsetRect(self.bounds, self.safeAreaInsets);
     const CGFloat right = CGRectGetMaxX(b) - 14, bottom = CGRectGetMaxY(b) - 14;
-    // Middles, from the corner under the right thumb.
-    static const CGPoint places[kCount] = {{58, 108}, {52, 194}, {146, 104}, {36, 30}, {114, 30}, {196, 58}, {136, 172}};
     for (int i = 0; i < kCount; ++i) {
         const CGFloat s = kLooks[i].size;
         _buttons[i].bounds = CGRectMake(0, 0, s, s);
-        _buttons[i].center = CGPointMake(right - places[i].x, bottom - places[i].y);
+        _buttons[i].center = CGPointMake(right - kLooks[i].place.x, bottom - kLooks[i].place.y);
     }
 }
 
@@ -128,6 +145,16 @@ const Look kLooks[kCount] = {{"scope", "Fire", 80},          {"plus.magnifyinggl
     in.jump |= _held[Jump] || _pressed[Jump];
     in.use |= _held[Use] || _pressed[Use];
     in.heal |= _held[Heal] || _pressed[Heal];
+    in.nextWeapon |= _held[Weapon] || _pressed[Weapon];
+    in.throwItem |= _held[Throw] || _pressed[Throw];
+    in.nextThrowable |= _held[NextThrow] || _pressed[NextThrow];
+    in.nextAmmo |= _held[Ammo] || _pressed[Ammo];
+    in.melee |= _held[Melee] || _pressed[Melee];
+    in.boost |= _held[Boost] || _pressed[Boost];
+    in.handbrake |= _held[Handbrake] || _pressed[Handbrake];
+    in.recover |= _held[Recover] || _pressed[Recover];
+    in.accept |= _held[Accept] || _pressed[Accept];
+    in.decline |= _held[Decline] || _pressed[Decline];
     in.aim |= _aiming;
     in.crouch |= _crouching;
     for (BOOL& p : _pressed) p = NO;
@@ -142,8 +169,29 @@ const Look kLooks[kCount] = {{"scope", "Fire", 80},          {"plus.magnifyinggl
 }
 
 - (void)show:(const HudState&)hud {
-    _buttons[Use].hidden = hud.prompt.empty();
-    _buttons[Heal].hidden = hud.bandages <= 0 || hud.health >= hud.maxHealth;
+    const bool foot = !hud.driving && !hud.offer, gun = foot && !hud.fists;
+    bool shown[kCount];
+    shown[Fire] = shown[Jump] = shown[Crouch] = foot;
+    shown[Aim] = shown[Reload] = shown[Melee] = gun;
+    shown[Use] = !hud.offer && !hud.prompt.empty();
+    shown[Heal] = foot && hud.bandages > 0 && hud.health < hud.maxHealth;
+    shown[Weapon] = foot && hud.weapons > 1;
+    shown[Throw] = foot && hud.throwables > 0;
+    shown[NextThrow] = foot && hud.throwableKinds > 1;
+    shown[Ammo] = gun && hud.ammoKinds > 1;
+    shown[Boost] = shown[Handbrake] = hud.driving && !hud.offer;
+    shown[Recover] = hud.driving && hud.stuck;
+    shown[Accept] = shown[Decline] = hud.offer;
+    for (int i = 0; i < kCount; ++i) {
+        if (_buttons[i].hidden == !shown[i]) continue;
+        _buttons[i].hidden = !shown[i];
+        if (shown[i]) continue;
+        // A finger may still be on it.
+        _held[i] = _pressed[i] = NO;
+        [_buttons[i] cancelTrackingWithEvent:nil];
+        if (i == Aim) self.aiming = NO;
+        [self paint:i];
+    }
 }
 
 @end

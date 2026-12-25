@@ -826,6 +826,9 @@ HudState Game::hud() const {
     h.ammo = h.fists ? "" : name(gun_.def().ammo);
     if (const std::string t = inventory_.throwable(); !t.empty()) h.throwable = name(t).empty() ? t : name(t), h.throwables = inventory_.count(t);
     h.money = inventory_.count("inventory/currency/currency_unit");
+    for (const auto& [item, n] : inventory_.state().items) h.throwableKinds += n > 0 && isThrowable(item);
+    for (const WeaponDef::Load& l : gun_.def().loads)
+        h.ammoKinds += l.clipSize > 0 && (sameName(l.ammo, gun_.def().ammo) || inventory_.count(l.ammo) > 0);
     if (people_) {
         Subtitle s = people_->subtitle();
         h.speaker = std::move(s.speaker), h.subtitle = std::move(s.text);

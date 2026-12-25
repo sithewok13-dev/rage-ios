@@ -21,12 +21,13 @@ PlaySession::~PlaySession() {
     output_ = nil;
 }
 
-bool PlaySession::start(std::string& error) {
+bool PlaySession::start(std::string& error, game::Campaign* campaign) {
     if (!game_) game_ = std::make_unique<game::Game>(assets_);
     game::GameOptions options;
     options.seed = arc4random();
     options.damageToPlayer = 0.6f;  // aiming with a thumb is harder than with a mouse
     options.aimAssist = radians(2.5f);
+    if (campaign) options.story = &campaign->story(), options.noWayTo = campaign->wayCheck();
     if (!game_->start(options, error)) return false;
     if (!sound_) {
         sound_ = std::make_unique<game::GameSound>(assets_);

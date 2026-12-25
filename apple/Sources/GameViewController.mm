@@ -12,6 +12,7 @@
 #import "MetalRenderer.h"
 #import "PanelView.h"
 #import "PlaySession.h"
+#import "ThingsView.h"
 #include "engine/core/camera.h"
 #include "engine/render/effects.h"
 #include "engine/render/resolution_scaler.h"
@@ -37,6 +38,8 @@ struct Level {
     SpawnPoint spawn;
     CameraTuning tuning;
     std::unique_ptr<PlaySession> play;  // only for levels with a mission; the others are for looking around
+    std::shared_ptr<game::Campaign> campaign;  // that the level is played in, if it is not by itself
+    std::vector<std::string> missing;   // files that would make it look better
 };
 
 NSString* str(const std::string& s) {
@@ -62,19 +65,25 @@ NSString* str(const std::string& s) {
     UIButton* _downButton;
     UIButton* _restartButton;
     UIButton* _infoButton;
+    UIButton* _thingsButton;
 
     std::unique_ptr<MetalRenderer> _renderer;
     std::unique_ptr<LevelRegistry> _registry;
     std::vector<LevelRegistry::Entry> _levels;
     NSURL* _gameFolder;
     std::shared_ptr<Level> _level;
+    std::shared_ptr<game::Campaign> _campaign;  // null until the game folder was read
     CameraController _camera;
     dispatch_queue_t _loader;
     BOOL _loading, _panelBlocksPlay;
 
     BOOL _upHeld, _downHeld, _jumpQueued;
     BOOL _padModeWasDown, _padMenuWasDown;
-    BOOL _padCrouchWasDown, _sprinting;
+    BOOL _padCrouchWasDown, _padThingsWasDown, _padBackWasDown, _sprinting;
+    BOOL _padHeld;      // buttons that answered an offer do nothing else until they are let go
+    BOOL _healQueued;   // from the inventory
+    CFTimeInterval _savedTime;  // when "Saved" came up
+    std::string _missingTold;   // the last list of missing files that was shown
     BOOL _usingPad;  // the last input came from a game controller
 
     CFTimeInterval _lastFrame, _hudTime;
@@ -93,6 +102,7 @@ NSString* str(const std::string& s) {
     double _completeFor;
     game::HudState _preview;  // see RageHudPreview
     int _previewTaps[4];      // fire, reload, jump, use
+    int _previewMore[7];      // next weapon, throw, strike, boost, handbrake, accept, decline
     game::GameInput _previewBefore;
 
     // Automation, driven by launch arguments; see apple/README.md.
@@ -174,6 +184,20 @@ NSString* str(const std::string& s) {
         _preview.clip = 12, _preview.reserve = 38, _preview.health = 72, _preview.bandages = 2, _preview.spread = 0.02f;
         _preview.objective = "What the mission asks for", _preview.prompt = "Open";
         _preview.title = "Title of the mission", _preview.text = "A message of a few lines that tells what it is all about and what to do first.";
+        _preview.weapon = "Pistol", _preview.ammo = "Rounds", _preview.weapons = 2, _preview.ammoKinds = 2;
+        _preview.throwable = "Grenades", _preview.throwables = 3, _preview.throwableKinds = 2, _preview.money = 120;
+        _preview.way = true, _preview.wayYaw = 0.6f, _preview.wayMeters = 340;
+        NSString* scene = [args stringForKey:@"RageHudScene"];
+        if ([scene isEqualToString:@"drive"]) {
+            _preview.driving = _preview.stuck = true, _preview.speed = 64, _preview.boost = 0.5f, _preview.prompt = "Get out";
+            _preview.title.clear(), _preview.text.clear();
+        } else if ([scene isEqualToString:@"offer"]) {
+            _preview.offer = true, _preview.offerTitle = "Name of the job", _preview.offerGiver = "Somebody";
+            _preview.offerText = "What there is to do, in a few sentences, and what it is good for. It can be longer than one line, and then it goes on in the next.";
+        } else if ([scene isEqualToString:@"talk"]) {
+            _preview.title.clear(), _preview.text.clear();
+            _preview.speaker = "Somebody", _preview.subtitle = "A sentence that is long enough to need more than a single line of the picture.";
+        }
     }
 
     [GameFolder prepareDocuments];
@@ -225,7 +249,9 @@ NSString* str(const std::string& s) {
     [_restartButton addTarget:self action:@selector(askToRestart) forControlEvents:UIControlEventTouchUpInside];
     _infoButton = [self roundButton:@"info.circle" label:@"Diagnostics" size:44];
     [_infoButton addTarget:self action:@selector(openDiagnostics) forControlEvents:UIControlEventTouchUpInside];
-    _topButtons = [[UIStackView alloc] initWithArrangedSubviews:@[ _infoButton, _restartButton, _modeButton, menu ]];
+    _thingsButton = [self roundButton:@"bag.fill" label:@"Inventory" size:44];
+    [_thingsButton addTarget:self action:@selector(openThings) forControlEvents:UIControlEventTouchUpInside];
+    _topButtons = [[UIStackView alloc] initWithArrangedSubviews:@[ _infoButton, _restartButton, _thingsButton, _modeButton, menu ]];
 
     _downButton = [self roundButton:@"arrow.down" label:@"Down" size:60];
     _upButton = [self roundButton:@"arrow.up" label:@"Jump" size:60];
@@ -332,7 +358,10 @@ NSString* str(const std::string& s) {
     _view.paused = !active;
     [self updateResolution];
     _lastFrame = 0;
-    if (!active && _level && _level->play) _level->play->setPaused(true);  // drawing goes on with playing
+    if (!active && _level && _level->play) {
+        _level->play->setPaused(true);  // drawing goes on with playing
+        if (_level->campaign && _level->play->game().calm()) [self save];
+    }
     [_gameButtons releaseAll];
     [_controls input].cancelAll();
     [_controls setNeedsLayout];
@@ -374,10 +403,20 @@ NSString* str(const std::string& s) {
         NSURL* folder = [GameFolder find];
         std::string note;
         std::vector<LevelRegistry::Entry> levels;
+        std::shared_ptr<game::Campaign> campaign;
         if (folder) levels = registry->list(folder.fileSystemRepresentation, &note);
+        if (!levels.empty()) {
+            campaign = std::make_shared<game::Campaign>();
+            std::string error;
+            if (!campaign->open(folder.fileSystemRepresentation, [self saveFile], error)) {
+                runlog::line("No campaign: %s", error.c_str());
+                campaign = nullptr;
+            }
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_gameFolder = folder;
             self->_levels = levels;
+            self->_campaign = campaign;  // a level that is still there keeps its own
             if (self->_loading || !self->_panelBlocksPlay) return;
             [self showFolderPanel:str(note)];
         });
@@ -417,9 +456,27 @@ NSString* str(const std::string& s) {
                         @"Zips named “rage-…” can go there as they are.\n\n"
                         @"Then come back here. Until then you can walk around a built-in test level."];
     } else if (readable) {
-        [self showPanel:@"Your game files are ready"
-                   body:[NSString stringWithFormat:@"%zu levels found in “%@”.", _levels.size(), _gameFolder.lastPathComponent]];
-        [_panel addButton:@"Choose a level" primary:YES action:^{ [weak openPicker]; }];
+        NSString* body = [NSString stringWithFormat:@"%zu levels found in “%@”.", _levels.size(), _gameFolder.lastPathComponent];
+        game::SaveInfo info;
+        std::string error;
+        const bool saved = _campaign && _campaign->saved(info, error);
+        if (saved) {
+            NSString* when = [NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:NSTimeInterval(info.savedAt)]
+                                                            dateStyle:NSDateFormatterMediumStyle
+                                                            timeStyle:NSDateFormatterShortStyle];
+            const int minutes = int(info.playSeconds / 60);
+            body = [body stringByAppendingFormat:@"\n\nSaved game: %@, %d:%02d played, %@.", str([self titleOf:info.map]), minutes / 60, minutes % 60, when];
+        } else if (!error.empty()) {
+            body = [body stringByAppendingFormat:@"\n\nThe saved game cannot be read: %@", str(error)];
+        }
+        if (_campaign) {
+            const std::string missing = _campaign->missingFor(saved ? info.map : _campaign->map());
+            if (!missing.empty()) body = [body stringByAppendingFormat:@"\n\nTo play the story from the start: %@", str(game::Campaign::missingText(missing))];
+        }
+        [self showPanel:@"Your game files are ready" body:body];
+        if (saved) [_panel addButton:@"Continue" primary:YES action:^{ [weak continueCampaign]; }];
+        if (_campaign) [_panel addButton:@"New game" primary:!saved action:^{ [weak askForNewGame:saved]; }];
+        [_panel addButton:@"Choose a level" primary:!_campaign action:^{ [weak openPicker]; }];
     } else {
         NSString* why = note.length ? note
                         : _registry->hasReaders()
@@ -427,7 +484,8 @@ NSString* str(const std::string& s) {
                             : @"This version of the app cannot read the game's levels yet, so only the test level is available.";
         [self showPanel:@"Found your Rage folder" body:why];
     }
-    [_panel addButton:@"Explore the test level" primary:!readable action:^{ [weak playTestLevel]; }];
+    // Otherwise it is at the end of the list of levels.
+    if (!readable || !_campaign) [_panel addButton:@"Explore the test level" primary:!readable action:^{ [weak playTestLevel]; }];
     if (!readable) [_panel addButton:@"Check again" primary:NO action:^{ [weak checkFolder]; }];
     if ([Diagnostics endedBadly]) {
         [_panel appendBody:[NSString stringWithFormat:@"\n\nThe app ended unexpectedly last time. %@", [Diagnostics lastEnd]]];
@@ -450,7 +508,16 @@ NSString* str(const std::string& s) {
     NSMutableArray<NSString*>* titles = [NSMutableArray array];
     for (auto& e : _levels) [titles addObject:str(e.info.title)];
     __weak GameViewController* weak = self;
-    LevelPicker* picker = [[LevelPicker alloc] initWithTitles:titles picked:^(NSInteger i) { [weak pick:i]; }];
+    NSMutableArray<NSString*>* first = [NSMutableArray array];
+    if (_campaign) {
+        game::SaveInfo info;
+        std::string error;
+        [first addObject:@"New game"];
+        if (_campaign->saved(info, error)) [first addObject:[NSString stringWithFormat:@"Continue the saved game: %@", str([self titleOf:info.map])]];
+    }
+    LevelPicker* picker = [[LevelPicker alloc] initWithTitles:titles
+                                                              first:first
+                                                             picked:^(NSInteger i) { [weak pick:i]; }];
     UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:picker];
     nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     [_controls input].cancelAll();
@@ -458,17 +525,181 @@ NSString* str(const std::string& s) {
     [self presentViewController:nav animated:YES completion:nil];
 }
 
+// ---- The campaign ---------------------------------------------------------------------------
+
+- (std::string)saveFile {
+    return [GameFolder.documents URLByAppendingPathComponent:@"Rage saved game.dat"].fileSystemRepresentation;
+}
+
+- (std::string)titleOf:(const std::string&)map {
+    for (auto& e : _levels)
+        if (e.info.id == "sp:" + map) return e.info.title;
+    return map;
+}
+
+- (void)askForNewGame:(BOOL)saved {
+    if (!saved) return [self newCampaign];
+    UIAlertController* a = [UIAlertController alertControllerWithTitle:@"Start a new game?"
+                                                               message:@"It takes the place of the saved one."
+                                                        preferredStyle:UIAlertControllerStyleAlert];
+    __weak GameViewController* weak = self;
+    [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:@"New game" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) { [weak newCampaign]; }]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+// The level that is played now holds on to the story. True if it was a part of the campaign, and is over.
+- (BOOL)endCampaignLevel:(BOOL)keepScene {
+    if (!_level || !_level->campaign) return NO;
+    _level->play->setPaused(true);
+    if (keepScene) _level->play->stop();
+    else _level.reset();
+    return YES;
+}
+
+- (void)newCampaign {
+    if (_loading || !_campaign) return;
+    [self endCampaignLevel:NO];
+    _campaign->newGame();
+    [self loadCampaignLevel];
+}
+
+- (void)continueCampaign {
+    if (_loading || !_campaign) return;
+    std::string error;
+    game::SaveInfo info;
+    // The same level again needs no loading.
+    const BOOL same = _campaign->saved(info, error) && _level && _level->campaign == _campaign && _level->play->map() == info.map;
+    [self endCampaignLevel:same];
+    if (!_campaign->resume(error)) {
+        _level.reset();
+        __weak GameViewController* weak = self;
+        [self showPanel:@"Could not go on from the saved game" body:str(error)];
+        [_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
+        return;
+    }
+    if (!same) return [self loadCampaignLevel];
+    if (!_level->play->start(error, _campaign.get())) return [self campaignFailed:error];
+    [self enterLevel:_level];
+    [self hidePanel];
+}
+
+- (void)campaignFailed:(const std::string&)why {
+    [self endCampaignLevel:NO];
+    __weak GameViewController* weak = self;
+    [self showPanel:@"Could not load the level" body:str(why)];
+    [_panel addButton:@"Share the log" primary:NO action:^{ [weak shareLog]; }];
+    [_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
+}
+
+- (void)loadCampaignLevel {
+    const std::string missing = _campaign->missingFor(_campaign->map());
+    __weak GameViewController* weak = self;
+    if (!missing.empty()) {
+        runlog::line("Missing for \"%s\": %s", _campaign->map().c_str(), missing.c_str());
+        [self showPanel:@"A file is missing" body:str(game::Campaign::missingText(missing))];
+        [_panel addButton:@"Choose a level" primary:NO action:^{ [weak openPicker]; }];
+        [_panel addButton:@"Check again" primary:YES action:^{ [weak checkFolder]; }];
+        return;
+    }
+    for (const LevelRegistry::Entry& e : _levels) {
+        if (e.info.id != _campaign->level()) continue;
+        const LevelRegistry::Entry copy = e;
+        [self loadLevel:&copy campaign:_campaign then:^{ [weak hidePanelUnlessMissing]; }];
+        return;
+    }
+    [self campaignFailed:"The level \"" + _campaign->map() + "\" is not in the game files."];
+}
+
+- (void)save {
+    std::string error;
+    if (_level->campaign->save(_level->play->game(), error)) {
+        _savedTime = CACurrentMediaTime();
+        return;
+    }
+    runlog::line("Could not save: %s", error.c_str());
+    if (self.presentedViewController || !_panel.hidden) return;
+    __weak GameViewController* weak = self;
+    [self showPanel:@"Could not save" body:str(error)];
+    [_panel addButton:@"OK" primary:YES action:^{ [weak hidePanel]; }];
+}
+
+// The player took a way out, and the picture is black.
+- (void)travel {
+    if (_loading || !_level || !_level->campaign) return;
+    _campaign = _level->campaign;
+    _campaign->leave(_level->play->game());
+    [self endCampaignLevel:NO];
+    [self loadCampaignLevel];
+}
+
+// The level can be played, but some of it has no picture. Says so once.
+- (void)hidePanelUnlessMissing {
+    std::string list;
+    for (const std::string& f : _level->missing) list += "\n" + f;
+    if (list.empty() || list == _missingTold) return [self hidePanel];
+    _missingTold = list;
+    runlog::line("Missing files:%s", list.c_str());
+    __weak GameViewController* weak = self;
+    [self showPanel:@"Some files are missing"
+               body:[@"Parts of this level are drawn in a plain colour without these files. To see them as they are, copy them from the game's folder "
+                     @"to the same place in the Rage folder here.\n" stringByAppendingString:str(list)]];
+    [_panel addButton:@"Play" primary:YES action:^{ [weak hidePanel]; }];
+}
+
+- (void)openThings {
+    if (_loading || self.presentedViewController || !_level || !_level->play || !_panel.hidden) return;
+    [_gameButtons releaseAll];
+    [_controls input].cancelAll();
+    __weak GameViewController* weak = self;
+    ThingsView* list = [[ThingsView alloc] initWithGame:_level->play->game() use:^(const std::string& item) { [weak useThing:item]; }];
+    UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:list];
+    nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    [self presentViewController:nav animated:YES completion:nil];
+}
+
+- (void)useThing:(const std::string&)item {
+    if (!_level || !_level->play) return;
+    game::Game& g = _level->play->game();
+    if (game::isWeapon(item)) g.selectWeapon(item);
+    else if (game::isThrowable(item)) g.selectThrowable(item);
+    else if (game::isBandage(item)) _healQueued = YES;
+}
+
+// A controller cannot move through the lists, but it can close them again.
+- (void)closeListWithPad {
+    GCExtendedGamepad* pad = [self gamepad];
+    if (!pad) return;
+    const BOOL things = pad.buttonOptions.isPressed, menu = pad.buttonMenu.isPressed, back = pad.buttonB.isPressed;
+    if (([self.presentedViewController isKindOfClass:UINavigationController.class]) && !self.presentedViewController.isBeingDismissed &&
+        ((things && !_padThingsWasDown) || (menu && !_padMenuWasDown) || (back && !_padBackWasDown)))
+        [self dismissViewControllerAnimated:YES completion:nil];
+    _padThingsWasDown = things, _padMenuWasDown = menu, _padBackWasDown = back;
+    _padHeld = YES;
+}
+
 - (void)pick:(NSInteger)index {
+    if (index == -2) {
+        game::SaveInfo info;
+        std::string error;
+        return [self askForNewGame:_campaign->saved(info, error)];
+    }
+    if (index == -3) return [self continueCampaign];
     if (index < 0) return [self playTestLevel];
     if (size_t(index) >= _levels.size()) return;
     LevelRegistry::Entry e = _levels[size_t(index)];
-    [self loadLevel:&e then:^{ [self hidePanel]; }];
+    [self loadLevel:&e campaign:nullptr then:^{ [self hidePanelUnlessMissing]; }];
 }
 
 // Null `entry` means the built-in level. On failure the previous level stays.
 - (void)loadLevel:(const LevelRegistry::Entry*)entry then:(void (^)(void))done {
+    [self loadLevel:entry campaign:nullptr then:done];
+}
+
+- (void)loadLevel:(const LevelRegistry::Entry*)entry campaign:(std::shared_ptr<game::Campaign>)campaign then:(void (^)(void))done {
     if (_loading) return;
     _loading = YES;
+    if (_level && _level->campaign && _level->play->game().calm()) [self save];
     [self showPanel:@"Loading" body:entry ? str(entry->info.title) : @"Test level"];
     const std::string title = entry ? entry->info.title : "Test level";
     runlog::level(title);
@@ -507,7 +738,7 @@ NSString* str(const std::string& s) {
                     });
                     return true;
                 };
-                if (game::isPlayable(e.info.id)) {
+                if (campaign || game::isPlayable(e.info.id)) {
                     level->play = std::make_unique<PlaySession>();
                     ok = level->play->load(folder, e.info.id, error);
                     if (ok) level->play->addTo(options);
@@ -525,13 +756,15 @@ NSString* str(const std::string& s) {
                 level->name = scene.name;
                 level->spawn = scene.spawn;
                 level->tuning = CameraTuning::forUnits(scene.unitsPerMeter);
+                level->missing = scene.missingFiles;
+                level->campaign = campaign;
                 level->collision.build(std::move(scene.collision.vertices), std::move(scene.collision.indices));
             }
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_loading = NO;
             std::string why = error;
-            const bool good = ok && (!level->play || level->play->start(why));
+            const bool good = ok && (!level->play || level->play->start(why, campaign.get()));
             if (good) {
                 runlog::phase("Playing");
                 [self enterLevel:level];
@@ -541,6 +774,7 @@ NSString* str(const std::string& s) {
             __weak GameViewController* weak = self;
             runlog::level(self->_level ? self->_level->name : "");
             runlog::phase("Loading failed: " + why);
+            if (campaign) return [self campaignFailed:why];
             [self showPanel:@"Could not load the level" body:str(why)];
             [self->_panel addButton:@"Share the log" primary:NO action:^{ [weak shareLog]; }];
             [self->_panel addButton:@"OK" primary:YES action:^{ [weak hidePanel]; }];
@@ -576,10 +810,13 @@ NSString* str(const std::string& s) {
 
 - (void)askToRestart {
     if (_loading || self.presentedViewController || !_level || !_level->play) return;
-    UIAlertController* a = [UIAlertController alertControllerWithTitle:@"Start the mission over?" message:nil preferredStyle:UIAlertControllerStyleAlert];
+    const BOOL campaign = _level->campaign != nullptr;
+    UIAlertController* a = [UIAlertController alertControllerWithTitle:campaign ? @"Go back to the last save?" : @"Start the mission over?"
+                                                               message:nil
+                                                        preferredStyle:UIAlertControllerStyleAlert];
     __weak GameViewController* weak = self;
     [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    [a addAction:[UIAlertAction actionWithTitle:@"Start over" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) { [weak restart]; }]];
+    [a addAction:[UIAlertAction actionWithTitle:campaign ? @"Go back" : @"Start over" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) { [weak restart]; }]];
     [_gameButtons releaseAll];
     [_controls input].cancelAll();
     [self presentViewController:a animated:YES completion:nil];
@@ -587,6 +824,10 @@ NSString* str(const std::string& s) {
 
 - (void)restart {
     if (!_level || !_level->play) return;
+    if (_level->campaign) {
+        _campaign = _level->campaign;
+        return [self continueCampaign];
+    }
     std::string error;
     if (!_level->play->start(error)) return [self showPanel:@"Could not start the mission" body:str(error)];
     [self enterLevel:_level];
@@ -621,21 +862,41 @@ NSString* str(const std::string& s) {
         move = move + l;
         const float speed = 3.0f * length(r) * dt;
         look = look + Vec2{-r.x * speed, r.y * speed * 0.7f};
-        in.fire |= pad.rightTrigger.value > 0.4f;
-        in.aim |= pad.leftTrigger.value > 0.4f;
-        in.jump |= pad.buttonA.isPressed;
-        in.reload |= pad.buttonX.isPressed;
-        in.use |= pad.buttonY.isPressed;
-        in.heal |= pad.dpad.up.isPressed;
-        const BOOL crouch = pad.buttonB.isPressed, menu = pad.buttonMenu.isPressed;
-        if (crouch && !_padCrouchWasDown) [_gameButtons toggleCrouch], in.crouch = _gameButtons.crouching;
+        const BOOL a = pad.buttonA.isPressed, b = pad.buttonB.isPressed, x = pad.buttonX.isPressed, y = pad.buttonY.isPressed;
+        const BOOL menu = pad.buttonMenu.isPressed, things = pad.buttonOptions.isPressed;
+        const bool driving = _hudPreview ? _preview.driving : _level->play->game().driving();
+        const bool offer = _hudPreview ? _preview.offer : _level->play->game().people() && _level->play->game().people()->offer();
+        if (!a && !b && !x && !y) _padHeld = NO;
+        if (offer) {
+            if (!_padHeld) in.accept |= a, in.decline |= b;
+            if (a || b) _padHeld = YES;
+        } else if (driving) {
+            in.throttle = pad.rightTrigger.value - pad.leftTrigger.value;
+            if (!_padHeld) in.boost |= a, in.handbrake |= x || b, in.use |= y;
+            in.recover |= pad.dpad.up.isPressed;
+        } else {
+            in.fire |= pad.rightTrigger.value > 0.4f;
+            in.aim |= pad.leftTrigger.value > 0.4f;
+            if (!_padHeld) {
+                in.jump |= a, in.reload |= x, in.use |= y;
+                if (b && !_padCrouchWasDown) [_gameButtons toggleCrouch], in.crouch = _gameButtons.crouching;
+            }
+            in.heal |= pad.dpad.up.isPressed;
+            in.previousWeapon |= pad.dpad.down.isPressed;
+            in.nextAmmo |= pad.dpad.left.isPressed;
+            in.nextThrowable |= pad.dpad.right.isPressed;
+            in.nextWeapon |= pad.rightShoulder.isPressed;
+            in.throwItem |= pad.leftShoulder.isPressed;
+            in.melee |= pad.rightThumbstickButton.isPressed;
+        }
         if (menu && !_padMenuWasDown) [self openMenu];
+        if (things && !_padThingsWasDown) [self openThings];
         // Pressing the stick starts a run that lasts until it is let go.
         if (pad.leftThumbstickButton.isPressed) _sprinting = YES;
-        if (length(l) > 0 || length(r) > 0 || pad.rightTrigger.value > 0.4f || pad.leftTrigger.value > 0.4f || pad.buttonA.isPressed ||
-            pad.buttonY.isPressed || crouch)
+        if (length(l) > 0 || length(r) > 0 || pad.rightTrigger.value > 0.4f || pad.leftTrigger.value > 0.4f || a || b || x || y || pad.rightShoulder.isPressed ||
+            pad.leftShoulder.isPressed)
             [self setUsingPad:YES];
-        _padCrouchWasDown = crouch, _padMenuWasDown = menu;
+        _padCrouchWasDown = _padBackWasDown = b, _padMenuWasDown = menu, _padThingsWasDown = things;
     }
     if (move.y < 0.3f) _sprinting = NO;
     in.right = clampf(move.x, -1, 1);
@@ -644,6 +905,8 @@ NSString* str(const std::string& s) {
     in.sprint = _sprinting || (!_usingPad && in.forward > 0.96f);
     in.yaw = look.x;
     in.pitch = look.y;
+    in.heal |= _healQueued;
+    _healQueued = NO;
     return in;
 }
 
@@ -657,6 +920,10 @@ NSString* str(const std::string& s) {
     if (now[1]) _preview.clip = 12;
     if (g.heal) _preview.health = 100, _preview.bandages = 0;
     _preview.aim = g.aim, _preview.crouching = g.crouch;
+    static constexpr bool game::GameInput::* const more[7] = {&game::GameInput::nextWeapon, &game::GameInput::throwItem, &game::GameInput::melee, &game::GameInput::boost,
+                                                              &game::GameInput::handbrake,  &game::GameInput::accept,    &game::GameInput::decline};
+    for (int i = 0; i < 7; ++i) _previewMore[i] += g.*more[i] && !(_previewBefore.*more[i]);
+    if (g.accept || g.decline) _preview.offer = false;
     _previewBefore = g;
     MoveInput in;
     in.forward = g.forward, in.right = g.right, in.yaw = g.yaw, in.pitch = g.pitch, in.jump = g.jump, in.fast = g.sprint;
@@ -698,7 +965,9 @@ NSString* str(const std::string& s) {
     _actionButtons.hidden = panel || _usingPad || playing;
     _topButtons.hidden = panel;
     _modeButton.hidden = playing;
-    _restartButton.hidden = !_level || !_level->play;
+    _restartButton.hidden = _thingsButton.hidden = !_level || !_level->play;
+    _restartButton.accessibilityLabel = _level && _level->campaign ? @"Go back to the last save" : @"Restart mission";
+    _gameHud.usingPad = _usingPad;
     _gameHud.hidden = panel || !playing;
     _gameButtons.hidden = panel || !playing || _usingPad;
     if (_gameButtons.hidden) [_gameButtons releaseAll], _gameButtons.aiming = NO;
@@ -772,6 +1041,7 @@ NSString* str(const std::string& s) {
     FrameCamera cam;
     BOOL playing = _panel.hidden && !self.presentedViewController;
     const DynamicFrame* moving = nullptr;
+    if (self.presentedViewController) [self closeListWithPad];
     if (_level && _level->play) {
         PlaySession& play = *_level->play;
         play.setPaused(!playing);
@@ -783,7 +1053,11 @@ NSString* str(const std::string& s) {
         moving = &play.frame();
         [_gameHud show:hud fovY:v.fovY];
         [_gameButtons show:hud];
-        if (hud.complete && !_endShown && playing && (_completeFor += dt) > 7) [self showEnd];
+        if (_level->campaign && playing) {
+            if (play.game().leaving()) dispatch_async(dispatch_get_main_queue(), ^{ [self travel]; });
+            else if (play.game().takeSaveWish()) [self save];
+        }
+        if (hud.complete && !_level->campaign && !_endShown && playing && (_completeFor += dt) > 7) [self showEnd];
     } else if (_level) {
         MoveInput in;
         if (playing) in = _hudPreview ? [self previewInput:dt] : [self gatherInput:dt];
@@ -863,6 +1137,7 @@ NSString* str(const std::string& s) {
                                                s.drawCalls, double(s.triangles) / 1000, s.sprites, s.pagesLoaded, s.pagesWaiting,
                                                double(s.poolBytes) / 1e6];
     else if ([self playing]) _hud.text = [NSString stringWithFormat:@"%.0f fps", _fps];
+    if (_savedTime > 0 && CACurrentMediaTime() - _savedTime < 2.5) _hud.text = [_hud.text stringByAppendingString:@"\nSaved"];
     std::string error = _renderer->lastGpuError();
     if (error != _gpuErrorTold) runlog::line("GPU error: %s", (_gpuErrorTold = error).c_str());
     if (!error.empty()) _hud.text = [_hud.text stringByAppendingFormat:@"\n%@", str(error)];
@@ -882,6 +1157,9 @@ NSString* str(const std::string& s) {
         @"lastEnd" : [Diagnostics lastEnd] ?: @"",
         @"playing" : @([self playing]), @"aiming" : @(_gameButtons.aiming), @"crouching" : @(_gameButtons.crouching),
         @"taps" : @[ @(_previewTaps[0]), @(_previewTaps[1]), @(_previewTaps[2]), @(_previewTaps[3]) ],
+        @"more" : @[
+            @(_previewMore[0]), @(_previewMore[1]), @(_previewMore[2]), @(_previewMore[3]), @(_previewMore[4]), @(_previewMore[5]), @(_previewMore[6])
+        ],
     };
     NSData* json = [NSJSONSerialization dataWithJSONObject:status options:NSJSONWritingPrettyPrinted error:nil];
     _hud.accessibilityValue = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];

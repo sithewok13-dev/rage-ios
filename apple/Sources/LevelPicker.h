@@ -3,5 +3,6 @@
 
 // A searchable list. Calls `picked` with the index into `titles`; -1 for the test level.
 @interface LevelPicker : UITableViewController <UISearchResultsUpdating>
-- (instancetype)initWithTitles:(NSArray<NSString*>*)titles picked:(void (^)(NSInteger index))picked;
+// `first` come before the levels, as -2, -3 and so on.
+- (instancetype)initWithTitles:(NSArray<NSString*>*)titles first:(NSArray<NSString*>*)first picked:(void (^)(NSInteger index))picked;
 @end

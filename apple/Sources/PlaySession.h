@@ -5,7 +5,7 @@
 #include <memory>
 #include <string>
 
-#include "engine/game/play/game.h"
+#include "engine/game/play/campaign.h"
 #include "engine/game/play/game_sound.h"
 
 class PlaySession {
@@ -17,11 +17,15 @@ public:
 
     // The rest on the main thread.
     ~PlaySession();
-    bool start(std::string& error);  // or start over
+    // Or start over. With a campaign the level is a part of it; without one it is played by itself.
+    bool start(std::string& error, rage::game::Campaign* campaign = nullptr);
+    // Before the campaign goes back to its save file. start() is next.
+    void stop() { game_.reset(); }
     void setPaused(bool paused);  // paused at first; sound comes with the first frame that plays
     void update(float dt, const rage::game::GameInput& input);
 
     rage::game::Game& game() { return *game_; }
+    const std::string& map() const { return assets_.map; }
     const rage::DynamicFrame& frame() const { return frame_; }
 
 private:

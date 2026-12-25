@@ -93,6 +93,7 @@ struct HudState {
     int weapons = 0;             // how many there are to choose from
     std::string throwable;       // empty: nothing to throw
     int throwables = 0, money = 0;
+    int ammoKinds = 0, throwableKinds = 0;  // there are of each to choose from, what is loaded included
     // Somebody talks.
     std::string speaker, subtitle;
     // A job that waits for GameInput::accept or decline.
@@ -186,10 +187,24 @@ public:
 
     // ---- Things carried.
     const Inventory& inventory() const { return inventory_; }
+    // All of it that has a name, for people: weapons in the order of GameInput::weapon, then the rest.
+    struct Thing {
+        std::string item, name;
+        int count = 1;
+        bool held = false;
+    };
+    std::vector<Thing> things() const;
+    // Jobs taken and not handed in yet.
+    struct OpenJob {
+        std::string title, text;
+        bool done = false;  // it only has to be handed in
+    };
+    std::vector<OpenJob> openJobs() const;
     // Returns how many were taken. `quiet`: without a message and a sound.
     int give(const std::string& item, int count = 1, bool quiet = false);
     bool spend(const std::string& item, int count);  // false if there are not enough
     bool selectWeapon(const std::string& name);      // puts the other one away first
+    bool selectThrowable(const std::string& name) { return inventory_.chooseThrowable(name); }
     const std::vector<Projectile>& flying() const { return flying_; }
 
     // ---- Combat, for bandits and projectiles.

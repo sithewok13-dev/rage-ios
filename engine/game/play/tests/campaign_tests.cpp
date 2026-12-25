@@ -126,6 +126,20 @@ TEST(a_vehicle_needs_its_key_and_stays_where_it_was_left) {
     CHECK(t.enter() && t.game().car() && length(t.game().car()->vehicle.position() - parked) < 5);
 }
 
+TEST(what_is_carried_is_listed_for_people) {
+    Trip t;
+    t.rig.files["inventoryitem/inventory/parts/rag"] = "{ edit = { displayName = \"Rag\"; maxCount = 10; } }";
+    CHECK(t.enter());
+    t.game().give("weapon/pistol", 1, true);
+    t.game().give("inventory/parts/rag", 3, true);
+    t.campaign.story().give(kKey, 1);  // has no name to show
+    const std::vector<Game::Thing> all = t.game().things();
+    int rags = 0, keys = 0;
+    for (const Game::Thing& x : all) rags += x.name == "Rag" ? x.count : 0, keys += x.item == kKey;
+    CHECK(!all.empty() && all[0].item == "weapon/pistol" && rags == 3 && keys == 0);
+    CHECK(t.game().openJobs().empty() && t.game().hud().throwableKinds == 0);
+}
+
 TEST(a_way_without_its_files_says_so) {
     Trip t;
     t.options.noWayTo = [](const std::string& map) { return map == "game/cave" ? Campaign::missingText("virtualtextures/cave.pages") : std::string(); };

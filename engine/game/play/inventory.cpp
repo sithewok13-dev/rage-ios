@@ -126,6 +126,12 @@ std::string Inventory::throwable() const {
     return {};
 }
 
+bool Inventory::chooseThrowable(const std::string& name) {
+    if (!isThrowable(name) || count(name) <= 0) return false;
+    state_.throwable = name;
+    return true;
+}
+
 void Inventory::nextThrowable() {
     const std::string now = throwable();
     std::string first;
