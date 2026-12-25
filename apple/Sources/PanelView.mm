@@ -87,7 +87,7 @@
     c.title = title;
     c.buttonSize = UIButtonConfigurationSizeLarge;
     if (primary) c.baseBackgroundColor = [UIColor colorWithRed:0.78 green:0.36 blue:0.16 alpha:1];
-    if (primary) c.baseForegroundColor = UIColor.whiteColor;
+    c.baseForegroundColor = UIColor.whiteColor;
     UIButton* b = [UIButton buttonWithConfiguration:c
                                       primaryAction:[UIAction actionWithHandler:^(UIAction*) { action(); }]];
     b.titleLabel.adjustsFontSizeToFitWidth = YES;

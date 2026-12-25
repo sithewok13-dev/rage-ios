@@ -6,4 +6,6 @@
 
 @interface ControlsView : UIView
 - (rage::TouchInput&)input;
+@property(nonatomic) BOOL stickHidden;               // touches still work
+@property(nonatomic, copy) void (^onTouch)(void);  // a finger came down
 @end
