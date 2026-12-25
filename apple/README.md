@@ -25,4 +25,3 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageWalk SECONDS` | hold the stick forward |
 | `-RageCapture YES` | write one 640x360 frame to `Documents/capture.png` |
 | `-RageStatus YES` | keep `Documents/status.json` up to date |
-| `-RageExpandBC YES` | expand block-compressed textures, as on GPUs without BC support |

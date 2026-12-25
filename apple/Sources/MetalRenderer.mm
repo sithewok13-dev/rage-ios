@@ -32,7 +32,7 @@ std::string describe(NSError* e, const char* fallback) {
 
 }  // namespace
 
-std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, bool forbidBC, std::string& error) {
+std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, std::string& error) {
     if (!device) {
         error = "Metal is not available on this device.";
         return nullptr;
@@ -43,7 +43,7 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, bool 
     r->uploadQueue_ = [device newCommandQueue];
     r->inFlight_ = dispatch_semaphore_create(kFramesInFlight);
     // Older iPhone GPUs cannot sample BC textures; those are expanded to RGBA8 on upload.
-    if (@available(iOS 16.4, *)) r->nativeBC_ = !forbidBC && device.supportsBCTextureCompression;
+    if (@available(iOS 16.4, *)) r->nativeBC_ = device.supportsBCTextureCompression;
 
     NSError* e = nil;
     id<MTLLibrary> lib = [device newDefaultLibrary];
