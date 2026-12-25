@@ -11,6 +11,7 @@ using namespace rage::game;
 struct Box {
     Vec3 min, max;
     uint32_t contents = 3;  // solid and opaque
+    uint32_t surface = 0;
 };
 
 inline BcmModel boxes(const std::vector<Box>& list) {
@@ -21,7 +22,7 @@ inline BcmModel boxes(const std::vector<Box>& list) {
     for (const Box& b : list) {
         const uint16_t first = uint16_t(c.vertices.size());
         BcmMaterial material;
-        material.contents = b.contents;
+        material.contents = b.contents, material.surfaceFlags = b.surface;
         c.materials.push_back(material);
         for (int i = 0; i < 8; ++i) c.vertices.push_back({i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z});
         for (const auto& face : corners) {

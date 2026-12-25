@@ -196,6 +196,7 @@ public:
     void placePlayer(Vec3 feet, float yaw);
     // Entity that the use button would act on, or kNoEntity.
     EntityId useTarget() const { return useTarget_; }
+    bool climbing() const { return climbing_; }
 
     // ---- Things carried.
     const Inventory& inventory() const { return inventory_; }
@@ -275,6 +276,7 @@ private:
     bool drive(const GameInput& in);  // false when the player got out
     void bringCar(const Event& e);    // another vehicle for the player, or the same at another place
     void signal(const Event& e);
+    void findCar();
     void enterCar();
     bool leaveCar();
     std::string itemName(const std::string& item) const;
@@ -331,6 +333,9 @@ private:
     float yaw_ = 0, pitch_ = 0, kick_ = 0;
     float eyeHeight_ = 0, standEye_ = 0, crouchEye_ = 0;
     bool crouching_ = false, jumpHeld_ = false, useHeld_ = false, healHeld_ = false, fireHeld_ = false;
+    Vec3 wish_;                        // where the stick points, in the level
+    float pushing_ = 0;                // against a settler, seconds
+    EntityId letBy_ = kNoEntity;       // the one who lets the player through
     float stride_ = 0, handsMove_ = 0;  // where in two steps the hands swing, and how much
     float walked_ = 0, sinceHurt_ = 1e9f, healing_ = 0, sincePain_ = 1e9f, fallSpeed_ = 0;
     float hurtYaw_ = 0, hurt_ = 0, hitMark_ = 0, calmFor_ = 0;
@@ -359,6 +364,11 @@ private:
     std::string prompt_;
     std::string objective_, title_, text_, area_;
     float messageFor_ = 0, fade_ = 0;
+    bool climb(const GameInput& in, Vec3 wish);
+    bool climbing_ = false;
+    float letGo_ = 0;   // for so long no ladder is taken hold of
+    float onEdge_ = 0;  // pushing toward one from above
+    Vec3 stepOver_;     // where to, over the upper end of one; zero for not
     std::string stepSound_, painSound_, music_;
     GameInput tapped_;  // buttons pressed since the last step
     // Movers under way on their splines.

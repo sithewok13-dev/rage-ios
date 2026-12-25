@@ -1,6 +1,7 @@
 // Tests of the way to the goal. Roads and floors here are made up.
 #include "tests/check.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "engine/game/play/way_guide.h"
@@ -32,6 +33,33 @@ TEST(the_way_follows_the_road) {
     g.draw(f, 0, {100, 200, 80}, 0);
     CHECK(f.world.size() > 5);
     for (const DynamicInstance& i : f.world) CHECK(i.transform.at(2, 3) > 3 && i.transform.at(1, 3) > 200);
+}
+
+TEST(a_driver_is_told_where_the_path_begins) {
+    RoadNetwork n;
+    n.build({{"road", {{{0, 0, 0}}, {{5000, 0, 0}}, {{10000, 0, 0}}}}, {"path", {{{5000, 0, 0}}, {{5000, 6000, 900}}}, true}});
+    WayGuide g;
+    g.plan(n, NavMesh(), {100, 0, 0}, {5100, 6050, 900}, true, flat);
+    CHECK(g.known() && length(g.roadEnd() - Vec3{5000, 0, 0}) < 1 && g.length() > 10000);
+    CHECK(length(g.line().back() - Vec3{5100, 6050, 900}) < 1);
+}
+
+TEST(a_ladder_is_part_of_the_way) {
+    WayGuide g;
+    const std::vector<Ladder> ladders = {{{{990, -20, 0}, {1000, 20, 300}}, {970, 0, 0}, {1040, 0, 300}}};
+    const auto passes = [&](Vec3 p) { return std::any_of(g.line().begin(), g.line().end(), [&](Vec3 q) { return length(p - q) < 1; }); };
+    g.plan(RoadNetwork(), NavMesh(), {0, 0, 0}, {1300, 0, 300}, false, flat, ladders);
+    CHECK(passes({970, 0, 0}) && passes({995, 0, 300}) && passes({1040, 0, 300}) && length(g.line().back() - Vec3{1300, 0, 300}) < 1);
+    CHECK(g.ahead({970, 0, 0}, 150).z > 60);
+    // Halfway up it only goes on.
+    g.plan(RoadNetwork(), NavMesh(), {974, 0, 150}, {1300, 0, 300}, false, flat, ladders);
+    CHECK(!passes({970, 0, 0}) && passes({995, 0, 300}));
+    // Down again.
+    g.plan(RoadNetwork(), NavMesh(), {1300, 0, 300}, {700, 0, 0}, false, flat, ladders);
+    CHECK(passes({1040, 0, 300}) && passes({970, 0, 0}));
+    // On one floor it is of no use.
+    g.plan(RoadNetwork(), NavMesh(), {0, 0, 0}, {300, 0, 0}, false, flat, ladders);
+    CHECK(!passes({995, 0, 300}));
 }
 
 TEST(marks_stay_where_they_are) {

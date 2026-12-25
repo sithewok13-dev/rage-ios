@@ -103,6 +103,10 @@ GameAssets::Car* GameAssets::carFor(const std::string& key) const {
     return nullptr;
 }
 
+bool GameAssets::isOwnCar(const std::string& entity) const {
+    return (car && car->entity == entity) || std::any_of(laterCars.begin(), laterCars.end(), [&](const auto& c) { return c->entity == entity; });
+}
+
 void GameAssets::addTo(LoadOptions& options) {
     std::set<std::string> done;
     for (auto& [name, m] : models) {

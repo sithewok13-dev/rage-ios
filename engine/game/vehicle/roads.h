@@ -12,6 +12,7 @@ namespace rage::game {
 struct RoadPoint {
     Vec3 position;     // on the ground, about
     float width = 350;  // how far from the middle one is still on the road
+    bool onFoot = false;  // of a way that only people can take
 };
 
 class RoadNetwork {
@@ -38,9 +39,10 @@ public:
     };
     Place nearest(Vec3 p, bool onFoot = false) const;
     // The shortest way along roads, from the place nearest to `from` to the one nearest to `to`, with points at most
-    // `spacing` apart. Empty when they are not connected. Ways that only people can take are left out
-    // unless onFoot is set.
-    std::vector<RoadPoint> route(Vec3 from, Vec3 to, bool onFoot = false, float spacing = 200) const;
+    // `spacing` apart. Empty when they are not connected. Ways that only people can take are left out by a driver; one
+    // who gets off in the end uses them where no road goes.
+    enum class Use { Drive, Walk, DriveThenWalk };
+    std::vector<RoadPoint> route(Vec3 from, Vec3 to, Use use = Use::Drive, float spacing = 200) const;
 
 private:
     struct Link {

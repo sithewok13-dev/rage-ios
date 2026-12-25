@@ -21,6 +21,7 @@ enum BcmContents : uint32_t {
     kContentsIkClip = 0x100,     // where feet are placed
 };
 // Most walls are only marked solid, and some that are not solid are marked opaque, so sight needs both.
+constexpr uint32_t kSurfaceLadder = 0x80;  // in BcmMaterial::surfaceFlags, by the surf_* decls
 constexpr uint32_t kSightContents = kContentsSolid | kContentsOpaque;
 constexpr uint32_t kShotContents = kContentsSolid | kContentsShotClip;
 

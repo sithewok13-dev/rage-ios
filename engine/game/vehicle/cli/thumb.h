@@ -27,10 +27,25 @@ public:
         off = best;
         const Vec3 end = way.back().position - p;
         if (length(Vec3{end.x, end.y, 0}) < 130) return false;
+        // Against a wall: away from it, with the wheels turned the other way, and once more.
+        still_ = length(p - last_) > 40 ? 0 : still_ + Vehicle::kStep;
+        if (still_ == 0) last_ = p;
+        if (back_ <= 0 && still_ > 1.2f) ahead_ = stick_.y < 0, back_ = 1.3f + 0.4f * float(++backed_ % 3), still_ = -back_;
+        if (back_ > 0) {
+            back_ -= Vehicle::kStep, due_ = 0;
+            const Vec3 q = way[std::min(at_ + 1, way.size() - 1)].position;
+            const float turn = std::remainder(std::atan2(q.y - p.y, q.x - p.x) - v.yaw(), 2 * kPi);
+            stick_ = {backed_ % 4 == 3 ? 0.0f : (turn > 0) != ahead_ ? 0.9f : -0.9f, ahead_ ? 0.8f : -0.8f};
+            in = driveFromStick(stick_);
+            in.engine = true;
+            return true;
+        }
         due_ -= Vehicle::kStep;
         if (due_ <= 0) {
             due_ = 0.05f + 0.2f * clumsy_;
-            const float ahead = 170 + 0.55f * std::fabs(v.speed());
+            // Where the way hugs a corner, a look past it helps after some attempts.
+            if (at_ > since_ + 6) since_ = at_, backed_ = 0;
+            const float ahead = 170 + 0.55f * std::fabs(v.speed()) + 130 * float(backed_ / 2 % 4);
             size_t k = at_;
             float left = ahead;
             while (k + 1 < way.size() && left > 0) left -= length(way[k + 1].position - way[k].position), ++k;
@@ -46,6 +61,8 @@ public:
             const float narrow = clampf(way[std::min(k, way.size() - 1)].width / 250, 0.55f, 1);
             float wish = (1 - 0.45f * clampf(bend - 0.25f, 0, 1) - 0.35f * clampf(std::fabs(turn) - 0.3f, 0, 1)) * narrow;
             if (length(end) < 700) wish = std::min(wish, 0.45f);
+            // Between houses, at walking pace round the corners.
+            if (way[k].width < 170 || way[at_].width < 170) wish = std::min(wish, (std::fabs(turn) > 0.4f || bend > 0.4f ? 260 : 420) / v.spec().maxSpeed);
             const float share = v.speed() / v.spec().maxSpeed;
             stick_.x = clampf(side, -1, 1);
             stick_.y = share > wish + 0.25f ? -0.7f : share > wish + 0.05f ? 0.0f : clampf(0.5f + (wish - share) * 2, 0, 1);
@@ -65,6 +82,11 @@ private:
     float clumsy_, due_ = 0;
     std::minstd_rand random_;
     size_t at_ = 0;
+    Vec3 last_;
+    float still_ = 0, back_ = 0;
+    int backed_ = 0;
+    bool ahead_ = false;  // it was held from behind
+    size_t since_ = 0;  // where it last got on
     Vec2 stick_;
     bool boost_ = false;
 };

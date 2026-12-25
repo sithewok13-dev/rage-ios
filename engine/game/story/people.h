@@ -118,6 +118,7 @@ private:
     void advance(People& all);
     void play(std::shared_ptr<const AnimClip> clip, bool loop, float fade);
     void animate(People& all, float dt, const Listener& who);
+    void shift(People& all, World& world);
     std::shared_ptr<const AnimClip> clip(People& all, const std::string& name) const;
     // people_scene.cpp
     bool act(People& all, World& world, const SceneStep& s, float seconds, const Listener& who);
@@ -146,6 +147,7 @@ private:
     // Body.
     std::shared_ptr<const AnimWeb> web_;
     ClipPlayer player_;
+    RigidTransform moved_;        // where the clip took him in this step
     std::string node_;
     int at_ = -1, idle_ = -1, talkNode_ = -1;
     std::vector<int> way_;       // nodes still to go through

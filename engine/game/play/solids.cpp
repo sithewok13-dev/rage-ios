@@ -61,6 +61,66 @@ void SolidWorld::build(BcmModel model) {
     game::build(model_, kContentsSolid, 0, solid_);
     game::build(model_, kContentsPlayerClip, kContentsSolid, playerClip_);
     game::build(model_, kContentsMonsterClip, kContentsSolid, characterClip_);
+    findLadders();
+}
+
+void SolidWorld::findLadders() {
+    std::vector<Aabb> found;
+    for (const BcmChunk& c : model_.chunks)
+        for (const BcmPolygon& p : c.polygons) {
+            if (!(c.materials[p.material].surfaceFlags & kSurfaceLadder) || p.numEdges < 3) continue;
+            Aabb box;
+            for (unsigned k = 0; k < p.numEdges; ++k) {
+                const BcmVertex& v = c.vertices[c.polygonVertex(p, k)];
+                box.add(Aabb{{v.x, v.y, v.z}, {v.x, v.y, v.z}});
+            }
+            // Its sides come one by one, and more than once when it reaches into several chunks.
+            for (size_t i = 0; i < found.size();) {
+                if (!found[i].overlaps(Aabb{box.min - Vec3{1, 1, 1}, box.max + Vec3{1, 1, 1}})) {
+                    ++i;
+                    continue;
+                }
+                box.add(found[i]);
+                found.erase(found.begin() + std::ptrdiff_t(i));
+                i = 0;
+            }
+            found.push_back(box);
+        }
+    ladders_.clear();
+    for (const Aabb& b : found)
+        if (Ladder l{b, {}, {}}; b.max.z - b.min.z > 40 && findEnds(l)) ladders_.push_back(l);
+}
+
+// One steps onto it from the open side and over its last rung to the nearest floor. The clip around the upper end is no
+// matter: it keeps people from falling down there, and climbing leads through it.
+bool SolidWorld::findEnds(Ladder& l) const {
+    const Capsule c{16, 74};
+    const auto stands = [&](Vec3 p, Vec3& feet) {
+        TraceHit hit;
+        if (!traceSegment(model_, p + Vec3{0, 0, 40}, p - Vec3{0, 0, 70}, kStopsPlayer, hit) || hit.normal.z < 0.7f) return false;
+        feet = hit.position + Vec3{0, 0, 1};
+        // Deep inside of a block nothing touches; but the next face overhead is then one seen from within.
+        for (const uint32_t what : {uint32_t(kContentsSolid), uint32_t(kContentsPlayerClip)})
+            if (traceSegment(model_, feet + Vec3{0, 0, 40}, feet + Vec3{0, 0, 3000}, what, hit) && hit.normal.z > 0) return false;
+        Contact k;
+        return !deepestContact(solid_, c, feet, 3, k) && !deepestContact(playerClip_, c, feet, 3, k);
+    };
+    const auto nearest = [&](float z, Vec3 along, float closest, float farthest, Vec3& feet) {
+        const Vec3 m = l.box.center(), half = l.box.extent();
+        for (float far = closest; far <= farthest; far += 8)
+            for (int i = 0; i < 16; ++i) {
+                // First along the box's own axes.
+                const float a = float(i % 4) * kPi / 2 + float(i / 4 == 0 ? 0 : i / 4 == 1 ? 2 : i / 4 == 2 ? 1 : 3) * kPi / 8;
+                const Vec3 d{std::cos(a), std::sin(a), 0};
+                if (dot(d, along) < -0.1f) continue;
+                if (stands({m.x + d.x * (half.x + far), m.y + d.y * (half.y + far), z}, feet)) return true;
+            }
+        return false;
+    };
+    if (!nearest(l.box.min.z, {}, 18, 60, l.foot)) return false;
+    Vec3 on = l.box.center() - l.foot;
+    on.z = 0;
+    return nearest(l.box.max.z, normalize(on), 18, 220, l.landing);
 }
 
 bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& out, std::string& error) {
@@ -97,7 +157,7 @@ std::shared_ptr<const SolidShape> makeShape(BcmModel model) {
                 if (b.material < c.materials.size() && c.materials[b.material].contents & stops)
                     parts.push_back({{float(b.min[0]), float(b.min[1]), float(b.min[2])}, {float(b.max[0]), float(b.max[1]), float(b.max[2])}});
         if (own->empty()) parts.clear();
-        else if (parts.empty() || parts.size() > 32) parts = {own->bounds()};
+        else if (parts.empty() || parts.size() > 32) parts.assign(1, own->bounds());
         if (own->triangleCount() != shape->mesh.triangleCount()) shape->only[size_t(m)] = std::move(own);
     }
     return shape;
@@ -195,7 +255,7 @@ bool LevelSolids::Query::deepest(const Capsule& c, Vec3 feet, float tolerance, C
     auto take = [&](const Contact& n) {
         if (n.depth > tolerance && (!found || n.depth > out.depth)) out = n, found = true;
     };
-    if (deepestContact(s_.world_.clip(mover_), c, feet, tolerance, k)) take(k);
+    if (clips_ && deepestContact(s_.world_.clip(mover_), c, feet, tolerance, k)) take(k);
     const Aabb box = capsuleBox(c, feet, 0);
     for (const Item& i : s_.items_)
         if (i.present && i.solid && i.box.overlaps(box)) nearPlaced(i.shape->stops(mover_), i.origin, i.axis, c, feet, 0, take);
@@ -211,7 +271,8 @@ bool LevelSolids::Query::deepest(const Capsule& c, Vec3 feet, float tolerance, C
 }
 
 bool LevelSolids::Query::support(const Capsule& c, Vec3 feet, float reach, float minZ) const {
-    if (hasWalkableSupport(s_.world_.solid(), c, feet, reach, minZ) || hasWalkableSupport(s_.world_.clip(mover_), c, feet, reach, minZ))
+    if (hasWalkableSupport(s_.world_.solid(), c, feet, reach, minZ) ||
+        (clips_ && hasWalkableSupport(s_.world_.clip(mover_), c, feet, reach, minZ)))
         return true;
     const Aabb box = capsuleBox(c, feet, reach);
     bool found = false;

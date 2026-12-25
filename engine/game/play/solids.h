@@ -20,6 +20,12 @@ namespace rage::game {
 
 enum class Mover : uint8_t { Player, Character };  // whose clip surfaces count besides solid ones
 
+// An upright box the player can climb: from where, and where one gets off at its upper end.
+struct Ladder {
+    Aabb box;
+    Vec3 foot, landing;
+};
+
 // The static part, shared by several playthroughs.
 class SolidWorld {
 public:
@@ -28,10 +34,16 @@ public:
     const TriangleBvh& solid() const { return solid_; }
     const TriangleBvh& clip(Mover m) const { return m == Mover::Player ? playerClip_ : characterClip_; }
     bool empty() const { return solid_.empty(); }
+    // Those that lead somewhere.
+    const std::vector<Ladder>& ladders() const { return ladders_; }
 
 private:
+    void findLadders();
+    bool findEnds(Ladder& l) const;
+
     BcmModel model_;
     TriangleBvh solid_, playerClip_, characterClip_;  // the clips without what is solid anyway
+    std::vector<Ladder> ladders_;
 };
 bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& out, std::string& error);
 
@@ -69,7 +81,8 @@ public:
     // For CharacterMotion. `self` does not collide with its own body.
     class Query : public SolidQuery {
     public:
-        Query(const LevelSolids& s, Mover mover, EntityId self) : s_(s), mover_(mover), self_(self) {}
+        // Without `clips` only what is really there counts.
+        Query(const LevelSolids& s, Mover mover, EntityId self, bool clips = true) : s_(s), mover_(mover), self_(self), clips_(clips) {}
         bool deepest(const Capsule& c, Vec3 feet, float tolerance, Contact& out) const override;
         bool support(const Capsule& c, Vec3 feet, float reach, float minZ) const override;
 
@@ -77,6 +90,7 @@ public:
         const LevelSolids& s_;
         Mover mover_;
         EntityId self_;
+        bool clips_;
     };
 
     // The first thing on the way from a to b, bodies not included. `entity` tells which door or prop it was.

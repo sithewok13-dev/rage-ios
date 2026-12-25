@@ -18,6 +18,7 @@ constexpr float kRoadAhead = 1100;        // how far along the road the arrow po
 constexpr float kWalkAhead = 260;        // the same on foot, indoors
 constexpr float kNearGoal = 1500;         // closer than that it points straight at it
 constexpr float kLongWalk = 7000;         // to a goal further away than that one drives
+constexpr float kCarFar = 4000, kCarNear = 1500;  // from the player: the vehicle left behind, and one that waits here
 constexpr uint8_t kPlayerState = 1, kCarState = 2, kLevelState = 1;  // versions
 
 const char* const kPlayerPart = "player";
@@ -294,7 +295,7 @@ void Game::stepStory(const GameInput& in) {
         car_->trail.step(car_->vehicle);
         for (const VehicleEvent& e : car_->vehicle.takeEvents()) car_->events.push_back(e);
     }
-    if (ticks_ % 30 == 1) findWay();
+    if (ticks_ % 30 == 1) findCar(), findWay();
     tellNews();
 }
 
@@ -302,7 +303,8 @@ void Game::findWay() {
     const Objective o = options_.story->objective(*world_);
     objective_ = o.noteKey.empty() ? "" : assets_.strings.get(o.noteKey);
     if (const std::string who = o.personKey.empty() ? "" : assets_.strings.get(o.personKey); !who.empty()) objective_ = "Talk to " + who;
-    wayKnown_ = o.hasPlace, wayToCar_ = false;
+    const bool wantedCar = std::exchange(wayToCar_, false);
+    wayKnown_ = o.hasPlace;
     if (!o.hasPlace) return guide_.clear();
     way_ = wayTo_ = o.place;
     if (car_) {
@@ -310,13 +312,17 @@ void Game::findWay() {
         const float far = length(o.place - motion_.feet);
         if (o.entity == car_->entity) way_ = wayTo_ = car;  // wherever it was left
         // First to the vehicle, if that is worth the way.
-        else if (!driving() && far > kLongWalk && length(car - motion_.feet) + length(o.place - car) * 0.5f < far && (car_->kind->key.empty() || inventory_.count(car_->kind->key) > 0))
-            way_ = wayTo_ = car, wayToCar_ = true;
+        else if (!driving() && far > kLongWalk && (car_->kind->key.empty() || inventory_.count(car_->kind->key) > 0)) {
+            // By time, as a road may end far below the goal. Not to and fro when both take about as long.
+            const float walk = WayGuide::effort(assets_.roads, motion_.feet, o.place, false);
+            const float ride = WayGuide::effort(assets_.roads, motion_.feet, car, false) + WayGuide::effort(assets_.roads, car, o.place, true);
+            if (ride < walk * (wantedCar ? 1.1f : 0.9f)) way_ = wayTo_ = car, wayToCar_ = true;
+        }
     }
     guide_.plan(assets_.roads, assets_.nav, motion_.feet, wayTo_, driving(), [this](Vec3 p, float& z) {
         // Between two points of a road the ground may be well above or below the line.
         return floorAt(p, z) || floorAt(p + Vec3{0, 0, 200}, z) || floorAt(p - Vec3{0, 0, 200}, z);
-    });
+    }, assets_.solids.ladders());
     // Indoors a straight line through the walls would only mislead.
     if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) return wayKnown_ = false, guide_.clear();
     if (length(wayTo_ - motion_.feet) > kNearGoal || (!driving() && guide_.known())) way_ = guide_.ahead(motion_.feet, driving() ? kRoadAhead : kWalkAhead) + Vec3{0, 0, 40};
@@ -470,6 +476,23 @@ void Game::bringCar(const Event& e) {
     car_->trail.clear();
     saveWish_ = true;
     log("the vehicle is at " + spot->name);
+}
+
+// Where a mission ends far from where one left the vehicle, the level has another waiting outside, and a target to hand
+// it over that nothing sets off. There is only one here, so that one comes.
+void Game::findCar() {
+    if (!car_ || driving() || lengthSq(car_->vehicle.position() - motion_.feet) < kCarFar * kCarFar) return;
+    for (const Entity& e : world_->entities()) {
+        if (e.className != "idTarget_AssignVehicle" || !e.present() || e.targets.empty()) continue;
+        const Entity* spare = world_->find(e.targets[0]);
+        const std::string key = lowerName(e.fields.text("keyDecl"));
+        if (!spare || spare->className != "idVehicle_Car" || !spare->present() || assets_.isOwnCar(spare->name)) continue;
+        if (key != car_->kind->key || inventory_.count(key) == 0 || lengthSq(spare->origin - motion_.feet) > kCarNear * kCarNear) continue;
+        const EntityId taken = spare->id;
+        world_->activate(e.id, world_->player());
+        world_->setHidden(taken, true);
+        return;
+    }
 }
 
 void Game::enterCar() {

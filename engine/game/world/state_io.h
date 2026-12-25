@@ -36,7 +36,7 @@ public:
         uint8_t raw[sizeof(T)] = {};
         if (!reading_) {
             pack(v, raw);
-            out_.insert(out_.end(), raw, raw + sizeof(T));
+            for (const uint8_t b : raw) out_.push_back(b);  // insert() makes GCC warn when sanitizing
             return;
         }
         if (!take(raw, sizeof(T))) return;

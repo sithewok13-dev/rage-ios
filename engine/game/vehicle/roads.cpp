@@ -7,6 +7,7 @@
 
 namespace rage::game {
 namespace {
+constexpr float kWalkCost = 10;  // of a unit on foot, for one who would rather drive
 constexpr float kJoin = 420;  // ends of roads this close to another road meet it
 }
 
@@ -74,18 +75,18 @@ RoadNetwork::Place RoadNetwork::nearest(Vec3 p, bool onFoot) const {
     return out;
 }
 
-std::vector<RoadPoint> RoadNetwork::route(Vec3 from, Vec3 to, bool onFoot, float spacing) const {
+std::vector<RoadPoint> RoadNetwork::route(Vec3 from, Vec3 to, Use use, float spacing) const {
     std::vector<RoadPoint> way;
-    const Place a = nearest(from, onFoot), b = nearest(to, onFoot);
+    const Place a = nearest(from, use == Use::Walk), b = nearest(to, use != Use::Drive);
     if (!a || !b) return way;
     if (a.road == b.road) {
         const std::vector<RoadPoint>& p = roads_[a.road].points;
-        way.push_back({a.position, a.width});
+        way.push_back({a.position, a.width, roads_[a.road].onFoot});
         if (a.along <= b.along)
-            for (size_t k = size_t(a.along) + 1; float(k) < b.along; ++k) way.push_back(p[k]);
+            for (size_t k = size_t(a.along) + 1; float(k) < b.along; ++k) way.push_back({p[k].position, p[k].width, roads_[a.road].onFoot});
         else
-            for (size_t k = size_t(std::ceil(a.along)); k-- > 0 && float(k) > b.along;) way.push_back(p[k]);
-        way.push_back({b.position, b.width});
+            for (size_t k = size_t(std::ceil(a.along)); k-- > 0 && float(k) > b.along;) way.push_back({p[k].position, p[k].width, roads_[a.road].onFoot});
+        way.push_back({b.position, b.width, roads_[b.road].onFoot});
     } else {
         // From b's two neighbours back to a's, so that following the links leads the right way.
         std::vector<float> cost(links_.size(), FLT_MAX);
@@ -101,8 +102,11 @@ std::vector<RoadPoint> RoadNetwork::route(Vec3 from, Vec3 to, bool onFoot, float
             const auto [c, n] = open.top();
             open.pop();
             if (c > cost[n]) continue;
-            for (const Link& l : links_[n])
-                if ((onFoot || !walkers_[l.to]) && c + l.cost < cost[l.to]) cost[l.to] = c + l.cost, next[l.to] = n, open.push({cost[l.to], l.to});
+            for (const Link& l : links_[n]) {
+                if (use == Use::Drive && walkers_[l.to]) continue;
+                const float d = c + l.cost * (use == Use::DriveThenWalk && (walkers_[n] || walkers_[l.to]) ? kWalkCost : 1);
+                if (d < cost[l.to]) cost[l.to] = d, next[l.to] = n, open.push({d, l.to});
+            }
         }
         uint32_t at = UINT32_MAX;
         float best = FLT_MAX;
@@ -110,12 +114,13 @@ std::vector<RoadPoint> RoadNetwork::route(Vec3 from, Vec3 to, bool onFoot, float
             if (cost[n] < FLT_MAX && cost[n] + d < best) best = cost[n] + d, at = n;
         });
         if (at == UINT32_MAX) return way;
-        way.push_back({a.position, a.width});
+        way.push_back({a.position, a.width, roads_[a.road].onFoot});
         for (; at != UINT32_MAX; at = next[at]) {
             const size_t road = size_t(std::upper_bound(first_.begin(), first_.end(), at) - first_.begin()) - 1;
             way.push_back(roads_[road].points[at - first_[road]]);
+            way.back().onFoot = roads_[road].onFoot;
         }
-        way.push_back({b.position, b.width});
+        way.push_back({b.position, b.width, roads_[b.road].onFoot});
     }
     std::vector<RoadPoint> fine;
     for (const RoadPoint& p : way) {
@@ -126,7 +131,7 @@ std::vector<RoadPoint> RoadNetwork::route(Vec3 from, Vec3 to, bool onFoot, float
             const int parts = std::max(1, int(std::ceil(l / std::max(1.0f, spacing))));
             for (int i = 1; i < parts; ++i) {
                 const float t = float(i) / float(parts);
-                fine.push_back({lerp(last.position, p.position, t), last.width + (p.width - last.width) * t});
+                fine.push_back({lerp(last.position, p.position, t), last.width + (p.width - last.width) * t, last.onFoot || p.onFoot});
             }
         }
         fine.push_back(p);
