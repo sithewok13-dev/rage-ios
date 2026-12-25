@@ -28,6 +28,7 @@ private:
     CameraView now_, before_;
     float yaw_ = 0, turned_ = 0, pitched_ = 0, idle_ = 0;
     float range_ = 200, height_ = 0;
+    float roofed_ = 0;  // 0 to 1
 };
 
 }  // namespace rage::game

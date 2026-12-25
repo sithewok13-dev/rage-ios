@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "engine/anim/character.h"
+#include "engine/game/story/action_script.h"
 #include "engine/game/story/anim_web.h"
 #include "engine/game/story/interactions.h"
 #include "engine/game/story/story.h"
@@ -34,6 +35,10 @@ struct PeopleSources {
     // `pick` chooses among several recordings.
     std::function<bool(const std::string& voiceOver, uint32_t pick, VoiceLine& out)> line;
     std::function<std::string(const std::string& key)> text;
+    // The way for somebody on foot, with the floor at its corners; empty if there is none. Without it they go straight.
+    std::function<std::vector<Vec3>(Vec3 from, Vec3 to)> way;
+    // The floor near a point.
+    std::function<bool(Vec3 at, float& height)> floor;
 };
 // Reads from the game's archives and the string table that `text` stands for. `model` still has to be set.
 PeopleSources peopleFromGame(std::shared_ptr<const GameData> game, std::shared_ptr<ClipLibrary> clips, DeclLibrary& decls,
@@ -75,6 +80,8 @@ public:
     float facing() const { return yaw_ + clipYaw_; }      // where the body looks
     Vec3 head() const;  // the eyes, where they are now
     bool talking() const { return speaking_; }
+    bool walking() const { return !route_.empty(); }
+    bool acting() const { return acting_; }               // in a scene
     const std::string& clipName() const;  // full name of what the body is doing
     const std::string& pose() const { return node_; }  // node of the web, "hands_relaxed/idle3"
 
@@ -84,13 +91,20 @@ public:
 
 private:
     friend class People;
-    enum class Reason : uint8_t { None, Greeting, Message, Offer, End, Bye, Progress, Complete };
+    enum class Reason : uint8_t { None, Greeting, Message, Offer, End, Bye, Progress, Complete, Scene };
     struct Accent {
         int node = -1;
         double every = 0;  // seconds from one time to the next
         float least = 0, most = 0;  // how long a looping one lasts
         double ready = 0;
         bool looks = true;
+    };
+
+    // Where he goes to by himself, one after the other.
+    struct Stop {
+        std::string node;  // an idActionNode
+        Vec3 at;
+        float yaw = 0;
     };
 
     void step(People& all, World& world, const Listener& who, float dt);
@@ -105,6 +119,16 @@ private:
     void play(std::shared_ptr<const AnimClip> clip, bool loop, float fade);
     void animate(People& all, float dt, const Listener& who);
     std::shared_ptr<const AnimClip> clip(People& all, const std::string& name) const;
+    // people_scene.cpp
+    bool act(People& all, World& world, const SceneStep& s, float seconds, const Listener& who);
+    void sceneOver();
+    void settle(People& all, const Entity* place, const std::string& idle);  // what to do while nobody asks
+    int nodeNamed(People& all, std::string name);  // -1 if there is none; may change the web
+    void setIdle(int node);
+    void walkTo(People& all, Vec3 to);
+    void walk(People& all, World& world, const Listener& who, float dt);
+    void roam(People& all, World& world, float dt);
+    std::string pose(const char* kind, int number) const;
 
     EntityId entity_ = kNoEntity;
     uint32_t life_ = ~0u;
@@ -134,6 +158,26 @@ private:
     float clipYaw_ = 0;
     bool turning_ = false;
     std::vector<JointShare> look_;
+    std::string baseWeb_;         // names of nodes without a web mean this one
+    int poseNode_ = -1;           // that a scene wants instead of the idle one
+    bool once_ = false;           // only until its clip is over
+
+    // Going somewhere.
+    std::vector<Vec3> route_;
+    float pace_ = 0, blocked_ = 0;
+    int walkNode_ = -1;
+    float expected_ = 0;          // seconds that takes
+    std::vector<Stop> stops_;
+    size_t stop_ = 0;
+    float stay_ = 0;
+
+    // Scenes.
+    bool acting_ = false, inScene_ = false;
+    const SceneStep* saying_ = nullptr;  // whose line is being said
+    std::string focus_;           // entity to look at instead of the player
+    bool focusBody_ = false, mayLook_ = true;
+    std::optional<Vec3> gaze_;    // where that is
+
     std::vector<uint8_t> mouth_;  // joints the mouth shapes move
     std::vector<std::shared_ptr<const AnimClip>> shapes_;
     std::shared_ptr<const AnimClip> face_;  // additive
@@ -152,7 +196,7 @@ private:
     std::vector<JointMatrix> joints_, palette_, heldPalette_;
 };
 
-class People {
+class People : public SceneStage {
 public:
     People(PeopleSources sources, Story& story, DeclLibrary& decls, uint32_t seed = 1);
 
@@ -171,6 +215,12 @@ public:
     std::vector<SpeechCue> takeCues() { return std::exchange(cues_, {}); }
     Subtitle subtitle() const;  // of the nearest line; empty when nobody talks
 
+    // A voice without a person, such as a loudspeaker: an entity with `voiceOver`.
+    void announce(World& world, EntityId speaker);
+
+    bool moves(EntityId actor) const override;
+    bool act(World& world, EntityId actor, const SceneStep& step, float seconds) override;
+
     std::vector<Person>& all() { return people_; }
     Person* find(EntityId entity);
     bool present(const Person& p) const { return p.present_; }
@@ -181,6 +231,24 @@ private:
     friend class Person;
     std::shared_ptr<const AnimWeb> web(const std::string& name);
     void cue(const Person& p, const std::string& sample);
+    void playScenes(World& world);
+    // What scenes changed about somebody for good; it is kept in the save, by map.
+    struct Kept {
+        bool ignores = false;     // does not greet
+        std::string idle, place;  // node of the web, and group of action nodes
+    };
+    Kept kept(const Entity& e) const {
+        const auto it = kept_.empty() ? kept_.end() : kept_.find(lowerName(e.name));
+        return it == kept_.end() ? Kept() : it->second;
+    }
+    void keep(const Entity& e, const std::function<void(Kept&)>& change);
+    struct Voice {
+        EntityId entity;
+        std::string name;
+        VoiceLine line;
+        Vec3 at;
+        float in = 0;
+    };
 
     PeopleSources sources_;
     Story& story_;
@@ -189,6 +257,10 @@ private:
     std::vector<Person> people_;
     std::map<std::string, std::shared_ptr<const AnimWeb>> webs_;
     std::vector<std::string> shapeNames_;  // clips of the mouth shapes, in the order of the viseme set
+    std::map<std::string, Kept> kept_;  // by entity
+    std::string keptAs_;
+    std::vector<EntityId> scenes_;
+    std::vector<Voice> voices_;
     std::vector<SpeechCue> cues_;
     std::optional<JobOffer> offer_;
     EntityId offering_ = kNoEntity, usable_ = kNoEntity;

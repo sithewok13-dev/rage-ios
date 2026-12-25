@@ -24,6 +24,7 @@
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/loot.h"
 #include "engine/game/play/projectile.h"
+#include "engine/game/play/way_guide.h"
 #include "engine/game/story/people.h"
 #include "engine/game/vehicle/chase_camera.h"
 #include "engine/game/vehicle/vehicle_model.h"
@@ -90,6 +91,7 @@ struct HudState {
     std::string title, text;     // a message over the picture
     float fade = 0;              // 1: black
     bool dead = false, complete = false;
+    bool film = false;           // a cinematic has the picture
     int kills = 0;
     std::string weapon, ammo;    // names to show
     bool fists = false;          // nothing to load
@@ -123,6 +125,7 @@ Mat4 viewMatrix(const GameView& view);
 class Game {
 public:
     static constexpr float kStandHeight = 88, kCrouchHeight = 50;
+    static constexpr float kHipFov = 90;  // degrees across a 16:9 picture
     enum class Phase : uint8_t { Playing, Cinematic, Dead, Complete };
 
     explicit Game(const GameAssets& assets);
@@ -161,9 +164,10 @@ public:
     bool playerGrounded() const { return motion_.grounded; }
     bool riding() const { return !ride_.empty(); }
     bool driving() const { return car_ && car_->driven; }
-    // The vehicle of this level, if there is one.
+    // The vehicle that the player has in this level, if any.
     struct Car {
-        Car(const VehicleSpec& spec, const BcmModel& level) : ground(level), vehicle(spec, ground) {}
+        Car(GameAssets::Car& what, const BcmModel& level) : kind(&what), ground(level), vehicle(what.spec, ground) {}
+        GameAssets::Car* kind;
         VehicleGround ground;
         Vehicle vehicle;
         ChaseCamera camera;
@@ -174,6 +178,7 @@ public:
     };
     Car* car() { return car_.get(); }
     People* people() { return people_.get(); }
+    const WayGuide& guide() const { return guide_; }
     Story* story() { return options_.story; }
 
     // ---- The campaign. The player took a way out and the picture is black: store(), Story::leave(), and on to
@@ -232,6 +237,9 @@ public:
     void sound(const std::string& name, Vec3 at, uint64_t owner = 0, const std::string& channel = {});
     void silence(uint64_t owner);  // stops what goes on and on of its sounds
     void voice(const std::string& name, Vec3 at, uint64_t owner);
+    void speak(const std::string& sample, Vec3 at, uint64_t owner);  // one recording; empty: be quiet
+    void hush(uint64_t owner);                                       // stops all of its sounds
+    void music(const std::string& name, bool loop);                  // instead of what is playing
     // A shot through the level from a to b that was already found to miss or hit the player.
     void impact(const TraceHit& hit, bool quiet = false);
     void tracer(Vec3 from, Vec3 to);
@@ -263,7 +271,10 @@ private:
     void digest();  // passes on what the level reported
     void tellNews();
     void findWay();
+    bool floorAt(Vec3 at, float& height) const;
     bool drive(const GameInput& in);  // false when the player got out
+    void bringCar(const Event& e);    // another vehicle for the player, or the same at another place
+    void signal(const Event& e);
     void enterCar();
     bool leaveCar();
     std::string itemName(const std::string& item) const;
@@ -277,6 +288,7 @@ private:
     const Entity* container(Vec3 eye, Vec3 ahead) const;
     void take(const std::vector<LootItem>& items);
     void handle(const Event& e);
+    void showSpawned(const Entity& e);
     void take(size_t pickup);
     void startFilm(EntityId camera, const std::string& animation);
     void stepFilm();
@@ -345,7 +357,7 @@ private:
     std::unordered_map<EntityId, Vec3> doorMiddles_;  // in their own space
     bool complete_ = false;
     std::string prompt_;
-    std::string objective_, title_, text_;
+    std::string objective_, title_, text_, area_;
     float messageFor_ = 0, fade_ = 0;
     std::string stepSound_, painSound_, music_;
     GameInput tapped_;  // buttons pressed since the last step
@@ -378,6 +390,7 @@ private:
     bool acceptHeld_ = false, recoverHeld_ = false;
     bool wayKnown_ = false, wayToCar_ = false;
     Vec3 way_, wayTo_;  // where to head for now, and in the end
+    WayGuide guide_;
     struct Cinematic {
         EntityId camera = kNoEntity;
         float seconds = 0, at = 0, linger = 0;

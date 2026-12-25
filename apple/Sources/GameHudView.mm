@@ -166,7 +166,7 @@ static void put(UILabel* label, NSString* s) {
         CGPathRelease(p);
     }
     const bool out = hud.dead || hud.fade > 0.5f;
-    _cross.opacity = out || hud.driving || hud.offer ? 0 : 1 - hud.aim;
+    _cross.opacity = out || hud.driving || hud.offer || hud.film ? 0 : 1 - hud.aim;
     _hit.opacity = out ? 0 : hud.hitMark;
     _hit.strokeColor = (hud.killMark ? UIColor.systemRedColor : UIColor.whiteColor).CGColor;
     _hurt.opacity = hud.hurt;
@@ -175,6 +175,7 @@ static void put(UILabel* label, NSString* s) {
     const CGRect back = _healthBack.frame;
     _healthBar.frame = CGRectMake(back.origin.x, back.origin.y, back.size.width * part, back.size.height);
     _healthBar.backgroundColor = (part > 0.35 ? [UIColor colorWithRed:0.95 green:0.6 blue:0.25 alpha:1] : UIColor.systemRedColor).CGColor;
+    _healthBack.opacity = _healthBar.opacity = hud.film ? 0 : 1;
     // Straight up is straight ahead.
     const bool way = hud.way && !hud.offer && !out;
     _arrow.opacity = way ? 1 : 0;
@@ -183,14 +184,16 @@ static void put(UILabel* label, NSString* s) {
 
     NSString* far = !way ? @"" : hud.wayMeters < 1000 ? [NSString stringWithFormat:@"%d m", int(hud.wayMeters)] : [NSString stringWithFormat:@"%.1f km", double(hud.wayMeters) / 1000];
     put(_distance, way && !hud.wayName.empty() ? [NSString stringWithFormat:@"%@, %@", text(hud.wayName), far] : far);
-    put(_health, [NSString stringWithFormat:@"%d", int(std::ceil(hud.health))]);
+    put(_health, hud.film ? @"" : [NSString stringWithFormat:@"%d", int(std::ceil(hud.health))]);
     NSString* count = hud.reloading ? [NSString stringWithFormat:@"- / %d", hud.reserve] : [NSString stringWithFormat:@"%d / %d", hud.clip, hud.reserve];
-    if (hud.fists) count = @"";
-    if (hud.driving) count = [NSString stringWithFormat:@"%d km/h", int(std::round(hud.speed))];
+    if (hud.fists || hud.film) count = @"";
+    if (hud.driving && !hud.film) count = [NSString stringWithFormat:@"%d km/h", int(std::round(hud.speed))];
     put(_ammo, count);
     _ammo.textColor = hud.clip == 0 && !hud.reloading && !hud.driving ? UIColor.systemRedColor : UIColor.whiteColor;
     NSMutableArray<NSString*>* gear = [NSMutableArray array];
-    if (hud.driving) {
+    if (hud.film) {
+        // nothing: a cinematic has the picture to itself
+    } else if (hud.driving) {
         [gear addObject:[NSString stringWithFormat:@"Boost %d%%", int(std::round(hud.boost * 100))]];
     } else {
         if (!hud.weapon.empty()) [gear addObject:hud.ammoKinds > 1 ? [NSString stringWithFormat:@"%@, %@", text(hud.weapon), text(hud.ammo)] : text(hud.weapon)];
@@ -209,7 +212,7 @@ static void put(UILabel* label, NSString* s) {
         f.size.height = std::min(room, std::ceil([_offerText sizeThatFits:CGSizeMake(f.size.width, CGFLOAT_MAX)].height));
         if (!CGRectEqualToRect(f, _offerText.frame)) _offerText.frame = f;
     }
-    put(_objective, text(hud.objective));
+    put(_objective, hud.film ? @"" : text(hud.objective));
     put(_prompt, hud.offer ? @"" : text(hud.prompt));
     put(_title, hud.dead ? @"You died" : hud.offer ? @"" : text(hud.title));
     put(_message, hud.dead || hud.offer ? @"" : text(hud.text));

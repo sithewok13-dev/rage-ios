@@ -46,11 +46,12 @@ public:
 
     void touch(World& world, Entity& self, EntityId actor) override {
         const Entity& who = *world.get(actor);
-        if (armed_ && !spent_ && accepts(who)) tryFire(world, self, actor);
+        if (armed_ && !spent_ && accepts(world, who)) tryFire(world, self, actor);
     }
 
     void timer(World& world, Entity& self, int, EntityId activator) override { go(world, self, activator); }
     void state(StateIo& io) override { io.io(armed_), io.io(spent_), io.io(next_); }
+    bool idle() const override { return !armed_ || spent_; }
 
 protected:
     // Asked before the trigger counts as used.
@@ -58,10 +59,10 @@ protected:
     virtual void go(World& world, Entity& self, EntityId activator) { fire(world, self, activator); }
 
 private:
-    bool accepts(const Entity& who) const {
+    bool accepts(const World& world, const Entity& who) const {
         if (!byName_.empty() && sameName(who.name, byName_)) return true;
         switch (who.actor->kind) {
-            case ActorKind::Player: return byPlayer_;
+            case ActorKind::Player: return byPlayer_ || (byPlayerVehicle_ && world.playerDriving());
             case ActorKind::Ai: return byAi_;
             case ActorKind::PlayerVehicle: return byPlayerVehicle_;
             case ActorKind::OtherVehicle: return byAnyVehicle_;
@@ -371,7 +372,11 @@ class SoundLogic : public EntityLogic {
     }
     void play(World& world, Entity& self) {
         const std::string shader = self.fields.text("soundShader");
-        if (shader.empty()) return;
+        if (shader.empty()) {
+            // A voice from somewhere, which is for those who know lines and subtitles.
+            if (const std::string line = self.fields.text("voiceOver"); !line.empty()) world.emit(Type::Signal, self.id, kNoEntity, "voice", line);
+            return;
+        }
         const bool looping = loops(self), repeating = repeats(self);
         world.emit(Type::SoundStart, self.id, kNoEntity, shader, {}, looping ? 1.f : 0.f);
         on_ = looping || repeating;
@@ -782,6 +787,7 @@ void registerMissionClasses(World& w) {
     w.registerClass("idDoor_Parametric", make<DoorLogic>());
     w.registerClass("idSound", make<SoundLogic>());
     w.registerClass("idAI2", make<AiLogic>());
+    w.registerClass("idTurretGunner", make<AiLogic>());
     w.registerClass("idEncounterGroupMgr", make<GroupManagerLogic>());
     w.registerClass("idAnimCamera", make<CameraLogic>());
     w.registerClass("idProp_Zipline", make<ZiplineLogic>());

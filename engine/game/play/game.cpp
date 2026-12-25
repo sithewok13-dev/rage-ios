@@ -10,11 +10,11 @@ constexpr float kStep = 1.0f / kTicksPerSecond;
 // Chosen by feel: the data does not say how fast people run.
 constexpr float kRunSpeed = 200, kSprintSpeed = 300, kCrouchSpeed = 95, kGravity = 1066, kJumpHeight = 42;
 constexpr float kRadius = 16, kStepHeight = 20;
-constexpr float kHipFov = 90;             // degrees across a 16:9 picture
 constexpr float kReach = 110;             // of the use button
 constexpr float kTakeRadius = 58;         // walking over things picks them up
 constexpr float kSafeFall = 900;          // units per second
 constexpr float kRegenDelay = 6, kRegenPerSecond = 6;
+constexpr int kFast = 60;                 // steps of the level in one of the game while a cinematic is passed over
 constexpr uint64_t kMusic = 1ull << 41, kLineSound = 1ull << 40;  // owners of sounds besides entities
 constexpr const char* kHandsModel = "player/fp_hands.md6";
 
@@ -23,6 +23,8 @@ constexpr float kFarOn = 1200;
 constexpr float kUnitsPerMeter = 39.37f;
 constexpr float kBackOnRoad = 2500;  // from where somebody died in the vehicle
 constexpr float kCalm = 4;  // seconds without a fight until dying leads back to here
+
+bool isFighter(const Entity& e) { return e.className == "idAI2" || e.className == "idTurretGunner"; }
 
 float decay(float v, float seconds) { return std::max(0.0f, v - kStep / seconds); }
 
@@ -113,7 +115,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     useTarget_ = kNoEntity;
     travels_.clear();
     tapped_ = {};
-    mission_.clear(), music_.clear(), prompt_.clear(), objective_.clear(), title_.clear(), text_.clear();
+    mission_.clear(), music_.clear(), prompt_.clear(), objective_.clear(), title_.clear(), text_.clear(), area_.clear();
 
     // What the level gives a player who starts right here.
     hands_ = assets_.model(kHandsModel);
@@ -130,6 +132,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     for (const Entity& e : world_->entities()) {
         if (const auto it = assets_.objects.find(lowerName(e.name)); it != assets_.objects.end() && it->second.mesh != kNone)
             objects_.push_back({e.id, it->second});
+        showSpawned(e);
         // A door is held by its hinge; one aims for the middle of the leaf, wherever that is.
         if (e.className == "idDoor_Parametric" && assets_.shapes)
             if (const std::shared_ptr<const SolidShape> shape = assets_.shapes(e.fields.text("renderModelInfo.model")))
@@ -146,7 +149,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
         self.actor->health = story && health_ > 0 ? std::min(health_, self.actor->maxHealth) : self.actor->maxHealth;
     }
     for (const Entity& e : world_->entities())
-        if (e.className == "idAI2" && e.present() && e.actor && !isFriendly(e) && hostileToPlayer(*assets_.decls, e.fields)) {
+        if (isFighter(e) && e.present() && e.actor && !isFriendly(e) && hostileToPlayer(*assets_.decls, e.fields)) {
             bandits_.push_back(std::make_unique<Bandit>(*this, e));
             banditOf_[e.id] = bandits_.back().get();
             if (e.actor->dead) bandits_.back()->lie(*this), bandits_.back()->searched = searched_.count(e.name) != 0;
@@ -236,7 +239,11 @@ void Game::step(const GameInput& in) {
         useTarget_ = kNoEntity, prompt_.clear();
         return;
     }
-    if (stepParts(in)) return stepDirected();
+    if (stepParts(in)) {
+        stepDirected();
+        for (int i = 1; i < kFast && director_ && director_->hurry() && !(options_.story && options_.story->leaving()) && stepParts({}); ++i) stepDirected();
+        return;
+    }
     if (phase_ != Phase::Dead) fade_ = decay(fade_, 0.7f);
 
     before_ = motion_.feet;
@@ -295,6 +302,7 @@ void Game::step(const GameInput& in) {
     }
     world_->setTransform(world_->player(), motion_.feet, playerAxis());
     if (options_.story) stepStory(in);
+    world_->setPlayerDriving(driving());
     world_->step();
     digest();
     if (options_.story) options_.story->step(*world_);
@@ -564,6 +572,15 @@ void Game::respawn() {
 
 // ---- What the level reports.
 
+// Things that spawners make are not among the objects of the scene, but their models are.
+void Game::showSpawned(const Entity& e) {
+    if (e.def.compare(0, 15, "generated/maps/") != 0 || e.actor) return;
+    const auto it = assets_.props.find(lowerName(e.fields.text("renderModelInfo.model")));
+    if (it == assets_.props.end() || it->second == kNone) return;
+    if (std::any_of(objects_.begin(), objects_.end(), [&](const auto& o) { return o.first == e.id; })) return;
+    objects_.push_back({e.id, {it->second, {1, 1, 1}, {1, 1, 1, 1}}});
+}
+
 void Game::handle(const Event& e) {
     const Entity* self = world_->get(e.entity);
     if (options_.trace && e.type != Event::Type::SoundStart && e.type != Event::Type::SoundStop) {
@@ -576,9 +593,11 @@ void Game::handle(const Event& e) {
     const auto it = banditOf_.find(e.entity);
     Bandit* bandit = it == banditOf_.end() ? nullptr : it->second;
     switch (e.type) {
-    case Event::Type::Shown:
     case Event::Type::Spawned:
-        if (self && self->present() && self->className == "idAI2" && self->actor && !self->actor->dead && self->actor->kind == ActorKind::Ai && !isFriendly(*self) && (bandit || hostileToPlayer(*assets_.decls, self->fields))) {
+        if (self) showSpawned(*self);
+        [[fallthrough]];
+    case Event::Type::Shown:
+        if (self && self->present() && isFighter(*self) && self->actor && !self->actor->dead && self->actor->kind == ActorKind::Ai && !isFriendly(*self) && (bandit || hostileToPlayer(*assets_.decls, self->fields))) {
             // Most bandits are only there once the mission shows them.
             if (!bandit) {
                 bandits_.push_back(std::make_unique<Bandit>(*this, *self));
@@ -672,13 +691,11 @@ void Game::handle(const Event& e) {
         break;
     case Event::Type::ScriptCall:
         // The level's script changes the music with these.
-        if (e.text.compare(0, 12, "music_level_") == 0 && e.text.size() == 13 && e.text[12] >= '1' && e.text[12] <= '3') {
-            static const char* levels[] = {"one", "two", "three"};
-            const std::string name = "music/maps/" + assets_.map.substr(assets_.map.rfind('/') + 1) + "/level_" + levels[e.text[12] - '1'];
-            if (name == music_) break;
-            music_ = name;
-            sounds_.push_back({SoundCue::Kind::Stop, {}, {}, false, kMusic, {}, false});
-            sounds_.push_back({SoundCue::Kind::Play, name, {}, false, kMusic, {}, true});
+        if (e.text.compare(0, 12, "music_level_") == 0 && e.text.size() == 13 && e.text[12] >= '0' && e.text[12] <= '3') {
+            const std::string& name = assets_.levelMusic[size_t(e.text[12] - '0')];
+            if (name == music_ || (name.empty() && e.text[12] != '0')) break;
+            if (!name.empty()) music(name, true);
+            else if (music_.find("/level_") != std::string::npos) music_.clear(), hush(kMusic);
         }
         break;
     case Event::Type::ScriptTrigger: {
@@ -699,6 +716,7 @@ void Game::handle(const Event& e) {
         travels_.push_back(std::move(t));
         break;
     }
+    case Event::Type::Signal: signal(e); break;
     case Event::Type::CinematicStarted: startFilm(e.entity, e.text); break;
     case Event::Type::ZiplineUsed:
         if (e.other == world_->player() && self && ride_.empty()) {
@@ -741,7 +759,6 @@ void Game::startFilm(EntityId camera, const std::string& animation) {
 
 void Game::stepFilm() {
     constexpr float kFade = 0.6f, kLinger = 5;
-    constexpr int kFast = 60;  // steps of the level in one step of the game
     fade_ = std::min(1.0f, fade_ + kStep / kFade);
     const int steps = fade_ < 1 ? 1 : kFast;
     for (int i = 0; i < steps && film_.running; ++i) {
@@ -795,6 +812,16 @@ void Game::voice(const std::string& name, Vec3 at, uint64_t owner) {
     c.kind = SoundCue::Kind::Voice;
     c.sound = name, c.position = at, c.owner = owner, c.positioned = true;
     sounds_.push_back(std::move(c));
+}
+
+void Game::speak(const std::string& sample, Vec3 at, uint64_t owner) { sounds_.push_back({SoundCue::Kind::Speech, sample, at, true, owner, {}, false}); }
+
+void Game::hush(uint64_t owner) { sounds_.push_back({SoundCue::Kind::Stop, {}, {}, false, owner, {}, false}); }
+
+void Game::music(const std::string& name, bool loop) {
+    music_ = loop ? name : "";  // what goes on when the player comes back
+    hush(kMusic);
+    sounds_.push_back({SoundCue::Kind::Play, name, {}, false, kMusic, {}, loop});
 }
 
 void Game::impact(const TraceHit& hit, bool quiet) {
@@ -876,9 +903,11 @@ HudState Game::hud() const {
     if (people_) {
         Subtitle s = people_->subtitle();
         h.speaker = std::move(s.speaker), h.subtitle = std::move(s.text);
-        if (const JobOffer* o = people_->offer()) h.offer = true, h.offerTitle = o->title, h.offerText = o->summary, h.offerGiver = o->giver;
+        if (const JobOffer* o = director_ ? nullptr : people_->offer()) h.offer = true, h.offerTitle = o->title, h.offerText = o->summary, h.offerGiver = o->giver;
     }
-    if (h.way = wayKnown_; h.way) {
+    if (h.film = director_ || film_.running; director_)
+        if (const std::string key = director_->subtitle(); !key.empty()) h.speaker.clear(), h.subtitle = assets_.strings.get(key);
+    if (h.way = wayKnown_ && !h.film; h.way) {
         const GameView v = view();
         const Vec3 d = way_ - v.eye;
         h.wayYaw = std::remainder(std::atan2(d.y, d.x) - v.yaw, 2 * kPi);
@@ -910,10 +939,11 @@ void Game::draw(DynamicFrame& frame) {
         return m ? m->mesh : kNone;
     });
     if (car_) {
-        assets_.car->model.draw(car_->vehicle, ahead_, car_->driven, frame);
-        if (assets_.effects.glow != kNone) car_->trail.draw(assets_.car->model, car_->vehicle, ahead_, view().eye, assets_.effects.glow, frame);
+        car_->kind->model.draw(car_->vehicle, ahead_, car_->driven, frame);
+        if (assets_.effects.glow != kNone) car_->trail.draw(car_->kind->model, car_->vehicle, ahead_, view().eye, assets_.effects.glow, frame);
     }
 
+    if (wayKnown_ && !director_ && !film_.running && playerAlive() && !(people_ && people_->offer())) guide_.draw(frame, assets_.effects.glow, view().eye, float(seconds()));
     for (const Projectile& p : flying_) p.draw(frame, assets_, ahead_);
     for (const auto& p : parts_) p->draw(*this, frame, ahead_);
 

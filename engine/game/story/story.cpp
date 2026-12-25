@@ -250,6 +250,56 @@ const Interactions& Story::interactions(const std::string& decl) {
     return interactions_[name] = std::move(read);
 }
 
+int Story::waitingFor(World& world, const std::string& job) {
+    if (needsOf_ != world.map()) {
+        needsOf_ = world.map(), needs_.clear();
+        for (const Entity& e : world.entities()) {
+            const std::string talks = e.fields.text("aiEditable.interactions.playerInteraction");
+            if (talks.empty()) continue;
+            for (const Interaction& i : interactions(talks).list) {
+                const Field* d = i.job.empty() ? nullptr : decls_.find("job", i.job);
+                if (!d || d->text("edit.jobType") == "JOBTYPE_OPTIONAL") continue;
+                std::set<std::string>& first = needs_[lowerName(i.job)];
+                for (const Field* p : d->list("edit.preconditions"))
+                    if (const std::string other = p->text("jobDecl"); !other.empty()) first.insert(lowerName(other));
+            }
+        }
+    }
+    std::set<std::string> later{lowerName(job)};
+    for (bool more = true; more;) {
+        more = false;
+        for (const auto& [name, first] : needs_)
+            if (!later.count(name) && std::any_of(first.begin(), first.end(), [&](const std::string& f) { return later.count(f) != 0; })) more = later.insert(name).second;
+    }
+    return int(later.size()) - 1;
+}
+
+// The trigger or thing that in the end sets a job to done, by name: from the entity that does it backwards along what
+// activates it. Empty if there is none.
+const std::string& Story::placeOf(World& world, const std::string& job) {
+    const std::string key = world.map() + " " + lowerName(job);
+    const auto [it, fresh] = places_.try_emplace(key);
+    if (!fresh) return it->second;
+    std::set<std::string> seen, front;
+    for (const Entity& e : world.entities()) {
+        if (e.className != "idTarget_Job" || !e.active || !sameName(e.fields.text("jobDecl"), job)) continue;
+        const std::string action = e.fields.text("action", "TARGETJOB_COMPLETED");
+        if (action == "TARGETJOB_READYTOTURNIN" || action == "TARGETJOB_COMPLETED") front.insert(lowerName(e.name));
+    }
+    for (int depth = 0; depth < 6 && !front.empty(); ++depth) {
+        std::set<std::string> before;
+        seen.insert(front.begin(), front.end());
+        for (const Entity& e : world.entities()) {
+            if (!e.active || seen.count(lowerName(e.name))) continue;
+            if (std::none_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return front.count(lowerName(t)) != 0; })) continue;
+            if (e.clip) return it->second = e.name;
+            before.insert(lowerName(e.name));
+        }
+        front = std::move(before);
+    }
+    return it->second;
+}
+
 Objective Story::objective(World& world) {
     Objective o;
     const auto there = [&](const Entity* e) {
@@ -289,16 +339,55 @@ Objective Story::objective(World& world) {
             return o;
         }
         // Else somebody has the next job of the main story.
-        const Entity* e = person([&](const Interactions& all) {
+        // When there are several, the one that most of the others wait for: the rest is off the main path.
+        const Entity* e = nullptr;
+        int most = -1;
+        person([&, this](const Interactions& all) {
             const TalkChoice c = chooseTalk(all, jobs_, query(), heard_);
             const Field* job = c.what == TalkChoice::What::Offer ? decls_.find("job", c.item->job) : nullptr;
             if (!job || job->text("edit.jobType") != "JOBTYPE_REQUIRED") return false;
-            o.job = c.item->job;
-            return true;
+            if (const int n = waitingFor(world, c.item->job); n > most) most = n, o.job = c.item->job;
+            return false;
         });
+        if (most >= 0)
+            e = person([&](const Interactions& all) {
+                const TalkChoice c = chooseTalk(all, jobs_, query(), heard_);
+                return c.what == TalkChoice::What::Offer && c.item->job == o.job;
+            });
         if (e && !e->fields.text("npcName").empty()) o.personKey = e->fields.text("npcName"), there(e);
         return o;
     }
+    o = objectiveOf(world, newest);
+    // It may wait for another job that is under way: then the way is that one's.
+    const std::vector<std::string>& notes = jobs_.notes();
+    for (auto n = notes.rbegin(); n != notes.rend() && !o.hasPlace; ++n)
+        if (*n != newest)
+            if (const Objective other = objectiveOf(world, *n); other.hasPlace && jobs_.state(other.job) == JobState::Accepted) o.hasPlace = true, o.place = other.place, o.entity = other.entity;
+    return o;
+}
+
+Objective Story::objectiveOf(World& world, const std::string& newest) {
+    Objective o;
+    const auto there = [&](const Entity* e) {
+        if (!e) return false;
+        o.hasPlace = true, o.place = e->origin, o.entity = e->id;
+        if (e->clip && e->clipBounds.valid()) o.place = {e->clipBounds.center().x, e->clipBounds.center().y, e->clipBounds.min.z};
+        return true;
+    };
+    const auto firstOf = [&](const Field& job, const char* key) {
+        for (const std::string& name : job.names(key))
+            if (const Entity* e = world.find(name); e && e->present() && there(e)) return true;
+        return false;
+    };
+    // Whoever has something to say for which `is` holds.
+    const auto person = [&](const auto& is) -> const Entity* {
+        for (const Entity& e : world.entities()) {
+            if ((e.className != "idAI2" && e.className != "idAnimated_AnimWeb") || !e.present() || (e.actor && e.actor->dead)) continue;
+            const std::string talks = e.fields.text("aiEditable.interactions.playerInteraction");
+            if (!talks.empty() && is(interactions(talks))) return &e;
+        }
+        return nullptr;
+    };
     o.noteKey = jobs_.noteText(newest);
     const Field* note = decls_.find("jobnotes", newest);
     if (!note) return o;
@@ -322,8 +411,13 @@ Objective Story::objective(World& world) {
         // Whoever takes it, here or outside.
         if (!there(person([&](const Interactions& all) {
                 return std::any_of(all.list.begin(), all.list.end(), [&](const Interaction& i) { return i.job == o.job; });
-            })))
+            }))) {
+            // Or the one it names, though he has no lines of his own for it.
+            const std::string who = job->text("edit.completeNPCName");
+            for (const Entity& e : world.entities())
+                if (!who.empty() && isFriendly(e) && e.present() && e.fields.text("npcName") == who) return there(&e), o;
             wayOut(isOpenCountry);
+        }
         return o;
     }
     // A smaller job that came with it.
@@ -334,6 +428,17 @@ Objective Story::objective(World& world) {
         const Field* other = now == JobState::Accepted || now == JobState::ReadyToTurnIn ? decls_.find("job", part) : nullptr;
         if (other && ((now == JobState::ReadyToTurnIn && firstOf(*other, "edit.readyToTurnInMiniMapCompletionEnt")) || firstOf(*other, "edit.acceptedMiniMapTravelEnt"))) return o;
     }
+    // What it asks for, where that lies in this level.
+    const PlayerQuery player = query();
+    bool byTrigger = false;
+    for (const Field* c : job->list("edit.completion")) {
+        const std::string item = c->text("completion") == "JOBCOMPLETE_ITEM" ? c->text("inventoryDecl") : "";
+        byTrigger |= c->text("completion") == "JOBCOMPLETE_TRIGGER";
+        if (item.empty() || player.itemCount(item) >= std::max(1, int(clampf(float(c->number("count", 1)), 0, 1e6f)))) continue;
+        for (const Entity& e : world.entities())
+            if (e.present() && sameName(e.fields.text("inventoryDecl"), item) && there(&e)) return o;
+    }
+    if (const Entity* e = byTrigger ? world.find(placeOf(world, o.job)) : nullptr; e && e->present() && !(e->logic && e->logic->idle()) && there(e)) return o;
     // The level it is about, unless this is the one.
     std::set<std::string> maps;
     for (std::string map : job->names("edit.relevantMaps")) {
@@ -448,6 +553,13 @@ EntityId transitionAt(World& world, Vec3 feet, float yaw, std::string* promptKey
     for (const Entity& e : world.entities()) {
         if (!e.clip || !transitionAvailable(world, e)) continue;
         if (!e.clipBounds.overlaps(body) || !e.clip->touches(e.origin, e.axis, body)) continue;
+        // Workshops and the like only open a screen of their own, which there is none of here. Offering them would keep
+        // the player from the vehicle that stands in one.
+        if (!e.targets.empty() && std::all_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) {
+                const Entity* to = world.find(t);
+                return to && to->className == "idTarget_ShowGui";
+            }))
+            continue;
         // One with something to face wants the player to look that way, within 60 degrees (guess).
         if (const Entity* to = world.find(e.fields.text("facingTarget"))) {
             const Vec3 d{to->origin.x - feet.x, to->origin.y - feet.y, 0};

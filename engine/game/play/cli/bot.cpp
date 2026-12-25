@@ -121,7 +121,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
     if (repath_ <= 0 || lengthSq(goal - pathGoal_) > 100 * 100) {
         NavOptions o;
         o.maxDrop = 250;
-        o.obstacles = game_.solids().obstacles().data(), o.obstacleCount = game_.solids().obstacles().size();
+        o.obstacles = game_.solids().obstacles(Mover::Player).data(), o.obstacleCount = game_.solids().obstacles(Mover::Player).size();
         o.snapDistance = 160;
         noWay_ = !game_.assets().nav.empty() && !game_.assets().nav.findPath(feet, goal, o, scratch_, path_);
         pathGoal_ = goal, next_ = 1, repath_ = 1;

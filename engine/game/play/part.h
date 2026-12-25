@@ -27,6 +27,12 @@ public:
     // the game cannot be saved. The level, scenes and settlers go on.
     virtual const GameView* view(float /*ahead*/) { return nullptr; }
 
+    // Whether the level should go on as fast as it can while this part has the picture.
+    virtual bool hurry() { return false; }
+    // While it has the picture: what the use button would do, and the key of what is being said. Null and empty: nothing.
+    virtual const char* prompt() { return nullptr; }
+    virtual std::string subtitle() { return {}; }
+
     virtual void draw(Game&, DynamicFrame&, float /*ahead*/) {}  // ahead: where the picture is between two steps, 0 to 1
     virtual void state(StateIo&) {}  // for saving, and when the level is left; reading what is no good must do no harm
 };

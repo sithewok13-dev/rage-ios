@@ -104,6 +104,8 @@ public:
     virtual void tick(World&, Entity&) {}  // every step while thinking; script objects always
     virtual void touch(World&, Entity&, EntityId /*actor*/) {}  // every step an actor is in the clip volume
     virtual void jobChanged(World&, Entity&, const std::string& /*job*/, JobState) {}  // lower case name
+    // Touching it does nothing now: it waits for something else first, or is used up.
+    virtual bool idle() const { return false; }
     // Reads or writes whatever spawn() and start() do not work out again.
     virtual void state(StateIo&) {}
     // Its state was put back: time to repeat events that the host must know about, such as a sound that
@@ -122,6 +124,7 @@ struct Entity {
     bool removed = false;  // for good, whatever the layers do
     bool hidden = false;
     bool thinking = false;  // gets tick(); see World::think
+    bool activatable = true;  // otherwise nothing sets it off, nor does it notice who touches it
     Vec3 origin;
     Axis axis;
     EntityId bindParent = kNoEntity;  // moves along with this entity
@@ -241,6 +244,9 @@ public:
     void finishCinematic(EntityId camera);
     void setTransform(EntityId entity, Vec3 origin, const Axis& axis);  // carries bound entities along
 
+    // Whether the player sits in his vehicle; some triggers only want that. To be told anew after load().
+    void setPlayerDriving(bool driving) { driving_ = driving; }
+    bool playerDriving() const { return driving_; }
     // What the player has, for the classes that ask. Without it the player has nothing.
     void setPlayerQuery(PlayerQuery query) { query_ = std::move(query); }
     const PlayerQuery& playerQuery() const { return query_; }
@@ -270,6 +276,7 @@ public:
     void after(const Entity& entity, double seconds, int token, EntityId activator);
     void afterScript(const Entity& entity, double seconds, int token, EntityId activator) { after(entity, seconds, token | kScriptToken, activator); }
     bool bind(EntityId child, EntityId parent);  // false if it would close a loop
+    void unbind(EntityId child);                 // it stays where it is
     void emit(Event::Type type, EntityId entity, EntityId other = kNoEntity, std::string text = {},
               std::string text2 = {}, float value = 0);
     void applyJob(std::string_view job, JobState state);
@@ -347,6 +354,7 @@ private:
     size_t mapEntities_ = 0;  // the ones from the file; the player comes after them, then made_
     std::string stateProblem_;
     PlayerQuery query_;
+    bool driving_ = false;
     uint64_t tick_ = 0, order_ = 0;
     uint32_t groupVersion_ = 0;
     EntityId player_ = kNoEntity;

@@ -109,35 +109,31 @@ void Person::begin(People& all, World& world) {
         for (Interaction& i : interactions_.list) i.name = talks_ + "#" + i.name;  // unique in the whole game
     }
 
-    // What to do while nobody asks: the action node it is sent to says, else the plain idle pose.
-    std::string idle, web;
     bool rifle = false, left = false;
     heldName_ = heldModel(all.decls_, e, &rifle, &left);
-    std::vector<const Field*> anims;
-    for (const std::string& t : e.targets)
-        if (const Entity* node = world.find(t); node && node->className == "idActionNode" && length(node->origin - e.origin) < 48) {
-            anims = node->fields.list("anims");
-            break;
-        }
-    if (!anims.empty()) idle = anims[0]->text("animWebNode");
-    if (idle.empty()) idle = e.fields.text("animWebParms.initialWebNode");
-    if (idle.empty()) idle = e.fields.text("aiConstants.animation.animWebs.animWebs[0]") + (rifle ? "/rifle_relaxed/idle" : "/hands_relaxed/idle");
-    std::string node;
-    if (splitWebNode(idle, web, node)) web_ = all.web(web);
-    if (web_) idle_ = web_->find(node);
-    if (idle_ >= 0) talkNode_ = web_->talkNode(idle_);
-    if (node.find("sit") != node.npos) turns_ = false;
-    for (size_t i = 1; i < anims.size() && web_; ++i) {
-        std::string otherWeb, name;
-        Accent a;
-        if (!splitWebNode(anims[i]->text("animWebNode"), otherWeb, name) || !sameName(otherWeb, web)) continue;
-        if ((a.node = web_->find(name)) < 0) continue;
-        a.every = clampf(float(anims[i]->number("timeBetween", 10)), 1, 600);  // 10 is a guess
-        a.least = clampf(float(anims[i]->number("minLoopTime", 2)), 0, 120), a.most = std::max(a.least, clampf(float(anims[i]->number("maxLoopTime", 6)), 0, 120));
-        a.looks = anims[i]->boolean("enableHeadTracking", true);
-        a.ready = a.every * double(all.rng_() % 1000) / 1000;
-        accents_.push_back(a);
+    baseWeb_ = e.fields.text("aiConstants.animation.animWebs.animWebs[0]");
+    if (baseWeb_.empty()) baseWeb_ = e.fields.text("animWebParms.webDecl");
+    const People::Kept kept = all.kept(e);
+    // Of the action nodes it is sent to, the one where it is. When there are several, the group tells.
+    const std::string group = kept.place.empty() ? e.fields.text("aiEditable.interactions.actionNodeGroup") : kept.place;
+    const Entity* place = nullptr;
+    const Vec3 start = e.fields.vector("spawnPosition");
+    for (const std::string& t : e.targets) {
+        const Entity* node = world.find(t);
+        if (!node || node->className != "idActionNode") continue;
+        const bool here = length(node->origin - e.origin) < 48, wanted = !group.empty() && sameName(node->fields.text("groupName"), group);
+        if (here && (!place || (wanted && !sameName(place->fields.text("groupName"), group)))) place = node;
+        if (length(node->origin - start) >= 48) stops_.push_back({node->name, node->origin, std::atan2(node->axis.x.y, node->axis.x.x)});
+        else stops_.insert(stops_.begin(), {node->name, node->origin, std::atan2(node->axis.x.y, node->axis.x.x)});
     }
+    // One who has a place stays there; only who starts out away from all of them goes about.
+    if (stops_.empty() || length(stops_[0].at - start) < 48) stops_.clear();
+    std::string idle = e.fields.text("animWebParms.initialWebNode");
+    if (idle.empty()) idle = rifle ? "rifle_relaxed/idle" : "hands_relaxed/idle";
+    settle(all, place, idle);
+    if (!kept.idle.empty() && !place)
+        if (const int n = nodeNamed(all, kept.idle); n >= 0) setIdle(n);
+    if (place && !stops_.empty()) stay_ = 5;
     pause_ = 2 + float(all.rng_() % 600) / 100;
 
     model_ = all.sources_.model ? all.sources_.model(modelName_) : nullptr;
@@ -207,7 +203,7 @@ void Person::say(People& all, const std::string& voiceOver, Reason why) {
     speaking_ = true;
     if (!line_.sample.empty()) all.cue(*this, line_.sample);
     if (!line_.gesture.empty()) line_.gestures.insert(line_.gestures.begin(), {0, line_.gesture, 0, 0.25f, 0.25f});
-    if (talkNode_ >= 0 && at_ != talkNode_ && !line_.textKey.empty()) accent_ = -1, go(talkNode_);
+    if (talkNode_ >= 0 && at_ != talkNode_ && poseNode_ < 0 && !walking() && !line_.textKey.empty()) accent_ = -1, go(talkNode_);
 }
 
 void Person::silence(People& all) {
@@ -257,6 +253,7 @@ void Person::lineOver(People& all, World& world) {
     const Reason why = why_;
     silence(all);
     why_ = Reason::None;
+    if (why == Reason::Scene) return;  // it knows by itself how to go on
     const Interaction* i = nullptr;
     for (const Interaction& x : interactions_.list)
         if (x.name == item_) i = &x;
@@ -296,9 +293,10 @@ void Person::step(People& all, World& world, const Listener& who, float dt) {
     const Vec3 d{who.feet.x - feet_.x, who.feet.y - feet_.y, 0};
     const float away = length(d) + std::fabs(who.feet.z - feet_.z);
     if (away > interactions_.departureRadius) {
-        if (near_ || speaking_ || waiting_) {
+        near_ = false;
+        if ((speaking_ && why_ != Reason::Scene) || waiting_) {
             silence(all);
-            near_ = waiting_ = false;
+            waiting_ = false;
             why_ = Reason::None;
             if (all.offering_ == entity_) all.offer_.reset(), all.offering_ = kNoEntity;
         }
@@ -306,7 +304,7 @@ void Person::step(People& all, World& world, const Listener& who, float dt) {
         near_ = true;
         const TalkChoice c = chooseTalk(interactions_, world.jobs(), all.story_.query(), all.story_.heard());
         const bool news = c.what == TalkChoice::What::Offer || c.what == TalkChoice::What::Message;
-        if (news && !c.item->approachVo.empty() && greeted_ != c.item->name && !speaking_ && !waiting_) {
+        if (news && !acting_ && !all.kept(*e).ignores && !c.item->approachVo.empty() && greeted_ != c.item->name && !speaking_ && !waiting_) {
             greeted_ = item_ = c.item->name;
             say(all, c.item->approachVo, Reason::Greeting);
         }
@@ -317,31 +315,53 @@ void Person::step(People& all, World& world, const Listener& who, float dt) {
             const VoiceLine::Gesture& g = line_.gestures[nextGesture_];
             const std::shared_ptr<const AnimClip> c = clip(all, g.clip);
             if (!c) continue;
+            if (g.channel != kFaceChannel && !c->additive() && walking()) continue;
             if (g.channel == kFaceChannel || c->additive()) {
                 face_ = c, faceFrame_ = 0;
             } else {
                 play(c, false, clampf(g.fadeIn, 0.1f, 0.6f));
                 gesturing_ = true;
                 accent_ = -1;
-                if (talkNode_ >= 0) at_ = talkNode_, node_ = web_->node(at_).name, way_.clear();
+                if (poseNode_ >= 0) at_ = poseNode_, node_ = web_->node(at_).name, way_.clear();
+                else if (talkNode_ >= 0) at_ = talkNode_, node_ = web_->node(at_).name, way_.clear();
             }
         }
         if (inLine_ >= line_.seconds) lineOver(all, world);
     }
+    gaze_.reset();
+    if (!focus_.empty())
+        if (Entity* f = world.find(focus_)) {
+            const Person* other = all.find(f->id);
+            gaze_ = f->id == world.player() ? who.eye : other && other != this ? other->head() : f->origin;
+        }
+    if (!acting_ && !speaking_ && !waiting_) roam(all, world, dt);
+    if (walking()) walk(all, world, who, dt);
     animate(all, dt, who);
 }
 
 void Person::animate(People& all, float dt, const Listener& who) {
     const bool busy = speaking_ || waiting_;
     // Turn on the spot when the head alone cannot reach.
-    const float to = yawTo(feet_, who.feet), off = angleBetween(to, facing());
-    const bool face = turns_ && near_ && busy;
+    const Vec3 seen = gaze_ ? *gaze_ : who.eye;
+    const float to = yawTo(feet_, seen), off = angleBetween(to, facing());
+    const bool face = turns_ && !walking() && (gaze_ || inScene_ ? focusBody_ : near_ && busy);
     if (face && std::fabs(off) > kMostLookYaw) turning_ = true;
     const float want = face ? off : angleBetween(home_, yaw_);
     if (face ? turning_ : std::fabs(want) > 1e-4f) yaw_ += clampf(want, -kTurnRate * dt, kTurnRate * dt);
     if (std::fabs(want) < 0.05f) turning_ = false;
 
-    if (!busy && web_ && idle_ >= 0) {
+    const auto finished = [&](int n) { return at_ == n && way_.empty() && !gesturing_ && player_.finished(); };
+    if (poseNode_ >= 0 && once_ && web_ && finished(poseNode_)) poseNode_ = -1;
+    if (walking() && walkNode_ >= 0) {
+        if (at_ != walkNode_ && (way_.empty() || way_.back() != walkNode_)) accent_ = -1, gesturing_ = false, way_.assign(1, walkNode_);
+        // Straight into it: the way through the web may take long.
+        if (at_ != walkNode_ && web_) {
+            at_ = walkNode_, way_.clear(), node_ = web_->node(at_).name;
+            if (std::shared_ptr<const AnimClip> c = clip(all, web_->node(at_).clip)) play(std::move(c), true, 0.25f);
+        }
+    } else if (poseNode_ >= 0) {
+        if (at_ != poseNode_ && way_.empty() && !gesturing_) go(poseNode_);
+    } else if (!busy && web_ && idle_ >= 0) {
         if (accent_ < 0) {
             if (at_ != idle_ && way_.empty() && !gesturing_) go(idle_);
             pause_ -= dt;
@@ -373,11 +393,11 @@ void Person::animate(People& all, float dt, const Listener& who) {
     if (face_ && (faceFrame_ += dt * float(std::max(1, face_->framesPerSecond()))) > face_->lastFrame()) face_ = nullptr;
 
     float yaw = 0, pitch = 0;
-    const bool looks = near_ && (accent_ < 0 || accents_[size_t(accent_)].looks);
+    const bool looks = mayLook_ && !walking() && (near_ || gaze_) && (accent_ < 0 || accents_[size_t(accent_)].looks);
     if (const float now = angleBetween(to, facing()); looks && std::fabs(now) < radians(100)) {
         const Vec3 h = head();
         yaw = clampf(now, -kMostLookYaw, kMostLookYaw);
-        pitch = clampf(std::atan2(who.eye.z - h.z, std::max(1.0f, length(Vec3{who.eye.x - h.x, who.eye.y - h.y, 0}))), -kMostLookPitch, kMostLookPitch);
+        pitch = clampf(std::atan2(seen.z - h.z, std::max(1.0f, length(Vec3{seen.x - h.x, seen.y - h.y, 0}))), -kMostLookPitch, kMostLookPitch);
     }
     const float ease = 1 - std::exp(-5 * dt);
     lookYaw_ += (yaw - lookYaw_) * ease, lookPitch_ += (pitch - lookPitch_) * ease;
@@ -452,6 +472,15 @@ void People::enter(World& world) {
     cues_.clear();
     offer_.reset();
     offering_ = usable_ = kNoEntity;
+    voices_.clear(), scenes_.clear(), kept_.clear();
+    for (const Entity& e : world.entities())
+        if (e.className == "idTarget_ActionScript") scenes_.push_back(e.id);
+    keptAs_ = "people " + world.map();
+    if (const auto it = story_.extras().find(keptAs_); it != story_.extras().end()) {
+        StateIo io(it->second);
+        io.map(kept_, [&](Kept& k) { io.io(k.ignores), io.io(k.idle), io.io(k.place); });
+        if (io.failed() || io.left()) kept_.clear();
+    }
     // Also those in layers that are off: a job may bring them in.
     for (const Entity& e : world.entities())
         if (isFriendly(e)) people_.emplace_back().entity_ = e.id;
@@ -472,7 +501,7 @@ void People::step(World& world, const Listener& player) {
     const Vec3 ahead{std::cos(player.yaw), std::sin(player.yaw), 0};
     for (Person& p : people_) {
         p.step(*this, world, player, kStep);
-        if (!p.present_ || p.waiting_ || offer_) continue;
+        if (!p.present_ || p.waiting_ || offer_ || (p.acting_ && !p.speaking_)) continue;
         const Vec3 d{p.feet_.x - player.feet.x, p.feet_.y - player.feet.y, 0};
         if (length(d) > kReach || std::fabs(p.feet_.z - player.feet.z) > 100) continue;
         const float facing = dot(normalize(d), ahead);
@@ -482,6 +511,7 @@ void People::step(World& world, const Listener& player) {
         best = facing;
         usable_ = p.entity_;
     }
+    playScenes(world);
 }
 
 void People::use(World& world) {
@@ -513,6 +543,9 @@ Subtitle People::subtitle() const {
         if (p.present_ && p.speaking_ && !p.line_.textKey.empty() &&
             (!near || lengthSq(p.feet_ - who_.feet) < lengthSq(near->feet_ - who_.feet)))
             near = &p;
+    for (const Voice& v : voices_)
+        if (!v.line.textKey.empty() && (!near || lengthSq(v.at - who_.feet) < lengthSq(near->feet_ - who_.feet)))
+            return {v.name, sources_.text ? sources_.text(v.line.textKey) : v.line.textKey};
     if (!near) return {};
     return {near->name_, sources_.text ? sources_.text(near->line_.textKey) : near->line_.textKey};
 }

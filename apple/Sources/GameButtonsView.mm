@@ -169,7 +169,7 @@ const Look kLooks[kCount] = {
 }
 
 - (void)show:(const HudState&)hud {
-    const bool foot = !hud.driving && !hud.offer, gun = foot && !hud.fists;
+    const bool foot = !hud.driving && !hud.offer && !hud.film, gun = foot && !hud.fists;
     bool shown[kCount];
     shown[Fire] = shown[Jump] = shown[Crouch] = foot;
     shown[Aim] = shown[Reload] = shown[Melee] = gun;
