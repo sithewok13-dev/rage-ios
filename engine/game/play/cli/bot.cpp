@@ -32,6 +32,62 @@ void Bot::turn(GameInput& in, float yaw, float pitch, float rate) {
     in.pitch = clampf(pitch - game_.pitch(), -rate * kStep, rate * kStep);
 }
 
+GameInput Bot::reach(Vec3 thing) {
+    const Vec3 d = thing - game_.playerEye();
+    if (flat(d) > 85) return toward(thing, false);
+    GameInput in;
+    turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
+    if (std::fabs(in.yaw) < 0.03f && std::fabs(in.pitch) < 0.03f) in.use = int(game_.seconds() * 5) % 2 == 0;
+    return in;
+}
+
+GameInput Bot::meet(Vec3 head) {
+    const Vec3 d = head - game_.playerEye();
+    if (flat(d) > 90) return toward(head - Vec3{0, 0, 70}, false);
+    GameInput in;
+    turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
+    return in;
+}
+
+GameInput Bot::straight(Vec3 goal) {
+    GameInput in;
+    const Vec3 feet = game_.playerFeet(), d = goal - feet;
+    turn(in, std::atan2(d.y, d.x), 0, 6);
+    const float off = std::remainder(std::atan2(d.y, d.x) - game_.yaw(), 2 * kPi);
+    in.forward = std::cos(off), in.right = -std::sin(off), in.sprint = flat(d) > 300;
+    watchProgress();
+    if (stuck_ > 0.4f) in.jump = int(game_.seconds() * 3) % 2 == 0;
+    if (stuck_ > 1.2f) startAround();
+    goAround(in);
+    return in;
+}
+
+// Past what is in the way, now on one side and now on the other.
+// Trembling between two rocks is no progress either.
+void Bot::watchProgress() {
+    const Vec3 feet = game_.playerFeet();
+    if (flat(feet - lastFeet_) > 10) lastFeet_ = feet, stuck_ = 0;
+    else stuck_ += kStep;
+}
+
+void Bot::startAround() {
+    ++tries_;
+    side_ = -side_, sideways_ = 0.2f + 0.15f * float(tries_ % 5), around_ = sideways_ + 1.2f, stuck_ = 0.5f;
+    yaw_ = game_.yaw();
+}
+
+void Bot::goAround(GameInput& in) {
+    if (around_ <= 0) return;
+    around_ -= kStep;
+    in.sprint = false, in.yaw = clampf(std::remainder(yaw_ - game_.yaw(), 2 * kPi), -0.1f, 0.1f);
+    // A step back and to the side, then ahead with a jump.
+    const bool ahead = around_ < 1.2f;
+    in.forward = ahead ? 1.0f : -0.6f, in.right = ahead ? 0 : side_;
+    in.jump = ahead && int(game_.seconds() * 6) % 2 == 0;
+    in.crouch = tries_ % 4 >= 2;  // there may be something overhead
+    if (around_ <= 0) repath_ = 0, stuck_ = 0.5f;
+}
+
 GameInput Bot::toward(Vec3 goal, bool fight) {
     GameInput in;
     const Vec3 feet = game_.playerFeet();
@@ -83,12 +139,11 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
     in.forward = std::cos(off), in.right = -std::sin(off);
     in.sprint = flat(goal - feet) > 400;
     // Doors, and whatever else stops it.
-    if (flat(feet - lastFeet_) < 0.6f) stuck_ += kStep;
-    else stuck_ = std::max(0.0f, stuck_ - 2 * kStep);
-    lastFeet_ = feet;
+    watchProgress();
     if (game_.useTarget() != kNoEntity && stuck_ > 0.1f) in.use = int(game_.seconds() * 6) % 2 == 0;
     if (stuck_ > 0.7f) in.jump = int(game_.seconds() * 3) % 2 == 0;
-    if (stuck_ > 1.4f) in.right = int(game_.seconds()) % 2 ? 1.0f : -1.0f, repath_ = 0;
+    if (stuck_ > 1.4f) startAround();
+    goAround(in);
     return in;
 }
 

@@ -9,6 +9,7 @@
 #include "engine/ai/nav/world_trace.h"
 #include "engine/core/character_motion.h"
 #include "engine/formats/bcm.h"
+#include "engine/game/vehicle/vehicle_ground.h"
 #include "engine/game/world/world.h"
 
 namespace rage {
@@ -80,6 +81,8 @@ public:
     // Boxes of the doors and props present, as obstacles for path finding.
     const std::vector<Aabb>& obstacles() const { return obstacles_; }
     size_t movingCount() const { return items_.size(); }
+    // The solid things within some distance, for a vehicle to bump into.
+    void near(Vec3 at, float distance, std::vector<VehicleGround::Placed>& out) const;
 
 private:
     struct Item {

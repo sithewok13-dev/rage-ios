@@ -13,6 +13,8 @@
 #include "engine/game/play/solids.h"
 #include "engine/game/play/strings.h"
 #include "engine/game/play/weapon.h"
+#include "engine/game/vehicle/roads.h"
+#include "engine/game/vehicle/vehicle_model.h"
 #include "engine/game/world/world.h"
 #include "engine/scene/level_provider.h"
 
@@ -58,6 +60,16 @@ struct GameAssets {
     EffectMeshes effects;
     float unitsPerMeter = 39.37f;
 
+    // The vehicle of an open level; null elsewhere.
+    struct Car {
+        std::string entity;  // that stands for it in the level
+        std::string key;     // item one needs to drive it; may be empty
+        VehicleSpec spec;
+        VehicleModel model;
+    };
+    std::shared_ptr<Car> car;
+    RoadNetwork roads;
+
     std::shared_ptr<const GameData> game;     // kept open for sounds and animations read later
     std::shared_ptr<ClipLibrary> clips;
 
@@ -68,7 +80,7 @@ struct GameAssets {
     void bind(Scene& scene);
 };
 
-// Whether a level has a mission this code can play. `level` is a LevelInfo::id.
+// Whether a level has a mission that can be played by itself. `level` is a LevelInfo::id.
 bool isPlayable(const std::string& level);
 std::string mapOfLevel(const std::string& level);
 

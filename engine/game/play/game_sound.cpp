@@ -3,6 +3,8 @@
 namespace rage::game {
 namespace {
 
+constexpr uint64_t kVehicleOwner = 1ull << 42;
+
 // For levels without data to take sounds from.
 class NoSounds : public SoundSource {
     bool readDecl(std::string_view, std::string_view, std::string&) const override { return false; }
@@ -18,9 +20,14 @@ GameSound::GameSound(const GameAssets& assets, uint32_t sampleRate) : assets_(as
     emitters_ = std::make_unique<SoundEmitters>(*system_);
 }
 
-GameSound::~GameSound() { emitters_.reset(); }
+GameSound::~GameSound() {
+    car_.reset();
+    emitters_.reset();
+}
 
 void GameSound::begin(Game& game) {
+    car_.reset();
+    driving_ = false;
     system_->stopAll();
     voices_.clear();
     emitters_->clear();
@@ -53,6 +60,12 @@ void GameSound::play(const SoundCue& c) {
         speaking = system_->play(it->second[(turn_ += 1 + uint32_t(c.owner) % 3) % it->second.size()], o);
         break;
     }
+    case SoundCue::Kind::Speech: {
+        SoundHandle& speaking = voices_[c.owner];
+        system_->stop(speaking);
+        speaking = c.sound.empty() ? 0 : system_->play(c.sound, o);
+        break;
+    }
     case SoundCue::Kind::EmitterStart: emitters_->trigger(c.sound); break;
     case SoundCue::Kind::EmitterStop: emitters_->stop(c.sound, 0.5f); break;
     }
@@ -66,6 +79,12 @@ void GameSound::update(float dt, Game& game) {
     for (const std::unique_ptr<Bandit>& b : game.bandits()) {
         const auto it = voices_.find(uint64_t(b->entity()));
         if (it != voices_.end()) system_->setPosition(it->second, b->eye());
+    }
+    if (Game::Car* car = game.car()) {
+        if (!car_) car_ = std::make_unique<VehicleSound>(*system_, car->vehicle.spec(), kVehicleOwner);
+        if (car->driven != driving_) (driving_ = car->driven) ? car_->enter(car->vehicle) : car_->leave(car->vehicle);
+        car_->update(car->vehicle, car->events, dt);
+        car->events.clear();
     }
     emitters_->update(dt);
     system_->update(dt);

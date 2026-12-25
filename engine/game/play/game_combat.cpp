@@ -107,8 +107,7 @@ int Game::give(const std::string& item, int count, bool quiet) {
     const int taken = inventory_.give(*assets_.decls, item, count);
     if (inventory_.count(gun_.def().ammo) != before && !gun_.def().melee) gun_.setReserve(inventory_.count(gun_.def().ammo));
     if (taken > 0 && !quiet) {
-        const Field* d = findItem(*assets_.decls, item);
-        const std::string name = d ? assets_.strings.get(d->text("displayName")) : "";
+        const std::string name = itemName(item);
         if (!name.empty()) message({}, name + (taken > 1 ? " x" + std::to_string(taken) : ""), 2);
         sound(isBandage(item) ? "items/health/healthtape_pickup" : "ui/pickup/item", playerFeet());
     }
@@ -128,8 +127,7 @@ void Game::take(const std::vector<LootItem>& items) {
         const int n = give(i.item, i.count, true);
         if (n <= 0) continue;
         bandage |= isBandage(i.item);
-        const Field* d = findItem(*assets_.decls, i.item);
-        const std::string name = d ? assets_.strings.get(d->text("displayName")) : "";
+        const std::string name = itemName(i.item);
         if (!name.empty()) text += (text.empty() ? "" : ", ") + name + (n > 1 ? " x" + std::to_string(n) : "");
         log("got " + i.item + " x" + std::to_string(n));
         // A new weapon wants to be tried.
@@ -164,7 +162,7 @@ void Game::collectThings() {
         for (const LevelEntity& e : file.entities)
             if (e.className == "idAI2") kinds_[e.name] = e.inherit;
     for (const Entity& e : world_->entities())
-        if (e.className == "idLoot_Blocker") containers_.insert(e.id);
+        if (e.className == "idLoot_Blocker" && !opened_.count(e.name)) containers_.insert(e.id);
 }
 
 // A box or a body that the level put something into, close by and in front.

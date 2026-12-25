@@ -169,6 +169,11 @@ void Story::handle(const std::vector<Event>& events) {
                 // Jobs without a name are bookkeeping.
                 const std::string name = jobs_.jobName(e.text);
                 const JobState s = jobs_.state(e.text);
+                // What was asked for stays with whoever asked.
+                if (const Field* job = s == JobState::Completed ? decls_.find("job", e.text) : nullptr)
+                    for (const Field* c : job->list("edit.completion"))
+                        if (const std::string item = c->text("inventoryDecl"); c->boolean("removeInventory") && !item.empty())
+                            give(item, -std::min(count(item), std::max(1, int(clampf(float(c->number("count", 1)), 0, 1e6f)))));
                 if (name.empty() || s == JobState::None) break;
                 notice({s == JobState::Accepted        ? Notice::Kind::JobAccepted
                         : s == JobState::ReadyToTurnIn ? Notice::Kind::JobReady
@@ -192,7 +197,7 @@ void Story::step(World& world) {
         if (!decl) continue;
         bool any = false, all = true;
         for (const Field* c : decl->list("edit.completion")) {
-            const std::string kind = c->text("completion");
+            const std::string kind = c->text("completion", c->text("jobDecl").empty() ? "" : "JOBCOMPLETE_JOB");
             if (kind == "JOBCOMPLETE_JUSTDISPLAY") continue;
             any = true;
             if (kind == "JOBCOMPLETE_ITEM")

@@ -1,0 +1,153 @@
+// The campaign around the levels: things, the vehicle, ways out and saves, in made-up levels.
+#include <unistd.h>
+
+#include "engine/game/play/campaign.h"
+#include "engine/game/play/tests/rig.h"
+
+using namespace rage;
+using namespace rage::game;
+using namespace rig;
+
+namespace {
+
+const char* const kTown = Story::kFirstMap;
+const char* const kKey = "inventory/keys/quad";
+
+struct Trip {
+    std::string file = "campaign_test_" + std::to_string(::getpid()) + ".sav";
+    Rig rig;
+    Campaign campaign;
+    GameOptions options;
+    std::string error;
+
+    Trip() {
+        std::remove(file.c_str());
+        rig.files["job/jobs/support/support_game_start"] = "{ edit = { } }";
+        rig.files["inventoryitem/inventory/keys/quad"] = "{ edit = { } }";
+        campaign.open(rig.assets.decls, file);
+        auto car = std::make_shared<GameAssets::Car>();
+        car->entity = "quad", car->key = kKey;
+        for (const Vec3 hub : {Vec3{40, 35, 19}, {40, -35, 19}, {-33, 35, 19}, {-33, -35, 19}}) {
+            WheelSpec w;
+            w.joint = "wheel", w.hub = hub, w.radius = 19, w.steering = hub.x > 0 ? 1.0f : 0.0f;
+            car->spec.wheels.push_back(w);
+        }
+        rig.assets.car = car;
+    }
+    ~Trip() { std::remove(file.c_str()); }
+    bool enter() {
+        rig.assets.map = campaign.map();
+        if (campaign.map() == kTown) {
+            rig.assets.entities = "Version 3\n" + entity(Story::kFirstSpot, "idPlayerStart", at(0, 0, 10)) + entity("back", "idPlayerStart", at(900, 0, 10)) +
+                                  entity("gun", "idProp_Moveable", at(90, 0, 50) + "inventoryDecl = \"weapon/pistol\"; triggerTargets = true; " + target("key")) +
+                                  entity("key", "idTarget_GiveItems", "itemList = { num = 1; item[0] = { item = \"" + std::string(kKey) + "\"; count = 1; } }") +
+                                  entity("quad", "idVehicle_Car", at(-300, 0, 30) + target("off")) + entity("off", "idTarget_Count", "call = \"off\";") +
+                                  entity("way", "idVolume_ShowGui_Leveltransition", at(0, 1000, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\n" + target("to_cave")) +
+                                  entity("to_cave", "idTarget_LevelTransition", at(0, 0, 0) + "mapName = \"game/cave\"; spawnSpot = \"mouth\";");
+        } else {
+            rig.assets.entities = "Version 3\n" + entity("mouth", "idPlayerStart", at(50, 0, 10));
+        }
+        rig.game = std::make_unique<Game>(rig.assets);
+        options.trace = true;
+        options.story = &campaign.story();
+        const bool ok = rig.game->start(options, error);
+        if (!ok) std::printf("%s\n", error.c_str());
+        return ok;
+    }
+    bool reload() { return campaign.save(*rig.game, error) && campaign.resume(error) && enter(); }
+    Game& game() { return *rig.game; }
+    void press(bool GameInput::*button) {
+        GameInput in;
+        in.*button = true;
+        rig.run(0.1, in);
+        rig.run(0.1);
+    }
+};
+
+}  // namespace
+
+TEST(a_campaign_starts_with_nothing_and_keeps_what_is_taken) {
+    Trip t;
+    SaveInfo info;
+    CHECK(!t.campaign.saved(info, t.error) && t.error.empty());
+    CHECK(t.enter() && t.campaign.map() == kTown);
+    CHECK(t.game().inventory().count("weapon/pistol") == 0);
+    t.rig.run(0.2);
+    CHECK(t.game().takeSaveWish() && !t.game().takeSaveWish());
+    CHECK(t.game().hud().prompt.compare(0, 4, "Take") == 0);  // it lies out of reach of the feet
+    t.press(&GameInput::use);
+    CHECK(t.game().inventory().count("weapon/pistol") == 1 && t.campaign.story().count("weapon/pistol") == 1);
+    CHECK(t.game().inventory().count(kKey) == 1 && !t.game().world().find("gun"));
+    t.rig.run(1.5);
+    t.press(&GameInput::fire);
+    const int clip = t.game().hud().clip;
+    t.game().world().damage(t.game().world().player(), 30, kNoEntity);
+    t.rig.run(0.1);
+    CHECK(t.reload());
+    CHECK(t.campaign.saved(info, t.error) && info.map == kTown);
+    CHECK(t.game().hud().clip == clip && t.game().hud().health < 90 && !t.game().world().find("gun") && t.game().inventory().count(kKey) == 1);
+}
+
+TEST(a_vehicle_needs_its_key_and_stays_where_it_was_left) {
+    Trip t;
+    CHECK(t.enter());
+    CHECK(t.game().car() && !t.game().driving());
+    t.game().placePlayer({-300, 85, 0}, -kPi / 2);
+    t.press(&GameInput::use);
+    CHECK(!t.game().driving() && !t.game().hud().prompt.empty());
+    t.campaign.story().give(kKey, 1);
+    t.press(&GameInput::use);
+    CHECK(t.game().driving() && t.rig.logged("off") > 0 && t.game().hud().driving);
+    t.rig.run(3, forward());
+    CHECK(t.game().hud().speed > 10 && t.game().playerFeet().x > 0 && length(t.game().view().eye - t.game().playerFeet()) > 60);
+    CHECK(t.game().hud().prompt.empty());  // too fast to get off
+    t.press(&GameInput::use);
+    CHECK(t.game().driving() && t.reload() && t.game().driving());
+    for (int i = 0; i < 40; ++i) t.rig.run(0.1);
+    const Vec3 left = t.game().car()->vehicle.position();
+    GameInput brake;
+    brake.handbrake = true;
+    t.rig.run(4, brake);
+    t.press(&GameInput::use);
+    CHECK(!t.game().driving() && t.game().playerGrounded() && length(t.game().playerFeet() - left) < 900);
+    // It is still there after a trip elsewhere.
+    const Vec3 parked = t.game().car()->vehicle.position();
+    t.game().placePlayer({0, 1000, 0}, 0);
+    t.rig.run(0.1);
+    t.press(&GameInput::use);
+    t.rig.run(1);
+    CHECK(t.game().leaving());
+    t.campaign.leave(t.game());
+    CHECK(t.campaign.map() == "game/cave" && t.enter());
+    CHECK(!t.game().car() && t.game().inventory().count(kKey) == 1 && std::fabs(t.game().playerFeet().x - 50) < 1);
+    CHECK(t.reload() && t.campaign.map() == "game/cave");
+    t.campaign.story().goTo(kTown, "back");
+    t.campaign.leave(t.game());
+    CHECK(t.enter() && t.game().car() && length(t.game().car()->vehicle.position() - parked) < 5);
+}
+
+TEST(a_way_without_its_files_says_so) {
+    Trip t;
+    t.options.noWayTo = [](const std::string& map) { return map == "game/cave" ? Campaign::missingText("virtualtextures/cave.pages") : std::string(); };
+    CHECK(t.enter());
+    t.game().placePlayer({0, 1000, 0}, 0);
+    t.rig.run(0.1);
+    t.press(&GameInput::use);
+    t.rig.run(1);
+    CHECK(!t.campaign.story().leaving() && !t.game().leaving());
+    CHECK(t.game().hud().text.find("virtualtextures/cave.pages") != std::string::npos);
+}
+
+TEST(a_damaged_save_leaves_the_campaign_alone) {
+    Trip t;
+    CHECK(t.enter());
+    t.campaign.story().give(kKey, 1);
+    CHECK(t.campaign.save(t.game(), t.error));
+    std::vector<uint8_t> bytes = {1, 2, 3};
+    std::FILE* f = std::fopen(t.file.c_str(), "wb");
+    std::fwrite(bytes.data(), 1, bytes.size(), f);
+    std::fclose(f);
+    SaveInfo info;
+    CHECK(!t.campaign.saved(info, t.error) && !t.error.empty());
+    CHECK(!t.campaign.resume(t.error) && t.campaign.story().count(kKey) == 1);
+}

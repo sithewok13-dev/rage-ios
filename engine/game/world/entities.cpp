@@ -128,7 +128,7 @@ bool playerPasses(World& world, const Field& f) {
     const auto items = f.list("requiredItemList");
     if (!items.empty()) {
         const bool any = f.boolean("anyItemActivates");
-        const auto has = [&](const Field* i) { return world.playerQuery().itemCount(i->text("item")) >= int(i->number("count", 1)); };
+        const auto has = [&](const Field* i) { return world.playerQuery().itemCount(i->text("requiredItem")) >= int(i->number("requiredCount", 1)); };
         const bool in = any ? std::any_of(items.begin(), items.end(), has) : std::all_of(items.begin(), items.end(), has);
         if (in == f.boolean("fireOnInventoryFail")) return false;
     }

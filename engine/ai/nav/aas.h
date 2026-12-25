@@ -62,7 +62,7 @@ struct AasNode {
 
 struct AasCover {
     Vec3 position;
-    Vec3 normal;       // horizontal unit vector, away from what gives cover (from pictures)
+    Vec3 normal;       // horizontal unit vector, towards what gives cover
     uint16_t area = 0;
     uint16_t flags = 0;  // unknown: probably standing/crouching and which sides one can fire from
 };

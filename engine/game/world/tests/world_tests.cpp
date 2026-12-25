@@ -523,7 +523,7 @@ TEST(conditions_on_the_player) {
     };
     CHECK(r.load(test("taken", is + "} }") + test("until", is + "maxStatus = \"JOBSTATUS_ACCEPTED\"; } }") +
                  test("free", is + "minStatus = \"JOBSTATUS_NONE\"; maxStatus = \"JOBSTATUS_ACCEPTED\"; } }") +
-                 test("not", is + "} } fireOnJobFail = true;") + test("item", "requiredItemList = { num = 1; item[0] = { item = \"x\"; count = 2; } }") +
+                 test("not", is + "} } fireOnJobFail = true;") + test("item", "requiredItemList = { num = 1; item[0] = { requiredItem = \"x\"; requiredCount = 2; } }") +
                  test("state", "requiredGameStateIntList = { num = 1; item[0] = { gameStateInt = \"g\"; } } givenGameStateInt = \"g\";") +
                  entity("soon", "idTarget_JobTriggered", "jobDecl = \"j/a\"; jobStatus = \"JOBSTATUS_ACCEPTED\"; " + targets({"hit"})) +
                  entity("load", "idTarget_JobTriggered", "jobDecl = \"j/a\"; jobStatus = \"JOBSTATUS_ACCEPTED\"; triggerTime = \"JOBTRIGGEREDTIME_MAPLOAD\"; " + targets({"hit"})) +
@@ -533,6 +533,7 @@ TEST(conditions_on_the_player) {
                  entity("way", "idVolume_ShowGui_Leveltransition", at(0, 0, 0) + kBox + "availableJobDecl = \"j/a\"; availableJobStatus = \"JOBSTATUS_READYTOTURNIN\"; useSound = \"creak\"; " + targets({"leave"})) +
                  entity("leave", "idTarget_LevelTransition", "mapName = \"game/b\"; spawnSpot = \"in\";") +
                  entity("shelf", "idVolume_ItemGroup", at(0, 0, 0) + kBox + targets({"hit"})) + entity("gun", "idProp_Moveable", at(10, 0, 50)) +
+                 entity("trap", "idProp_Moveable", at(900, 0, 50) + "triggerTargets = true; " + targets({"hit"})) +
                  entity("far", "idProp_Moveable", at(500, 0, 50)) + entity("bat", "idTrigger_TestPlayerState", at(0, 0, 0) + kBox + "triggerOnce = true; call = \"bat\"; " + is + "} }")));
     r.world.spawnPlayer();
     auto fired = [&](const char* name) {
@@ -576,6 +577,10 @@ TEST(conditions_on_the_player) {
     r.steps(1);
     r.take();
     CHECK(r.count(Type::ScriptCall, "hit") == 1 && !r.world.find("gun"));
+    r.world.itemTaken(r.world.find("trap")->id);
+    r.steps(1);
+    r.take();
+    CHECK(r.count(Type::ScriptCall, "hit") == 1 && !r.world.find("trap"));
 
     // One that waits for the level to start.
     Rig q;

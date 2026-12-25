@@ -232,7 +232,8 @@ public:
     // What the player has, for the classes that ask. Without it the player has nothing.
     void setPlayerQuery(PlayerQuery query) { query_ = std::move(query); }
     const PlayerQuery& playerQuery() const { return query_; }
-    // The player took this item: removes it, and tells the item group volume it lay in.
+    // The player took this item: removes it, fires its targets if it wants that, and tells the item group
+    // volume it lay in.
     void itemTaken(EntityId item);
 
     // ---- For entity classes and scripts.

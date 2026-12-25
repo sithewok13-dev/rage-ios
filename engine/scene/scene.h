@@ -258,6 +258,9 @@ struct Scene {
     std::vector<Texture> textures;
     std::vector<std::shared_ptr<VirtualTextureSource>> virtualTextures;
     size_t virtualPoolBytes = size_t(96) << 20;  // memory for pages of virtual textures
+    // Files the level asks for and that are not there, or no good: "virtualtextures/x.pages". What they would
+    // have covered is drawn in one plain colour.
+    std::vector<std::string> missingFiles;
     std::vector<Instance> instances;    // never move
     std::vector<SceneObject> objects;   // may move; not drawn by themselves
     Environment environment;

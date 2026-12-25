@@ -979,6 +979,13 @@ void Bandit::die(Game& game, Vec3 from) {
     if (!fits.empty()) play(game, fits[game.rng()() % fits.size()]->alias, false, 0.12f);
 }
 
+void Bandit::lie(Game& game) {
+    enter(game, State::Dead);
+    if (!model_ || model_->deaths.empty()) return;
+    play(game, model_->deaths[size_t(entity_) % model_->deaths.size()].alias, false, 0);
+    if (player_.clip()) player_.update(player_.clip()->seconds() + 1);
+}
+
 float Bandit::damageScale(const HitBox* where) const {
     const auto it = where ? damageScales_.find(where->damageGroup) : damageScales_.end();
     return it == damageScales_.end() ? 1 : it->second;

@@ -220,6 +220,13 @@ bool LevelSolids::trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, Entity
     return found;
 }
 
+void LevelSolids::near(Vec3 at, float distance, std::vector<VehicleGround::Placed>& out) const {
+    const Aabb around{at - Vec3{distance, distance, distance}, at + Vec3{distance, distance, distance}};
+    out.clear();
+    for (const Item& i : items_)
+        if (i.present && i.solid && i.box.overlaps(around)) out.push_back({&i.shape->mesh, i.origin, i.axis, i.box});
+}
+
 bool LevelSolids::sees(Vec3 a, Vec3 b) const {
     if (!lineOfSight(world_.model(), a, b)) return false;
     TraceHit hit;

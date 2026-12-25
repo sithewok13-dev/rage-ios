@@ -1,6 +1,7 @@
 // Plays a level without a screen: a script says what the player does, and pictures can be taken on the way.
 //
 //   rage_play GAMEDIR LEVEL [options] COMMAND...
+//   rage_play GAMEDIR new --save FILE loop
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -8,8 +9,11 @@
 #include <fstream>
 #include <memory>
 
+#include "engine/game/play/campaign.h"
 #include "engine/game/play/cli/bot.h"
 #include "engine/game/play/game_sound.h"
+#include "engine/game/vehicle/cli/thumb.h"
+#include "engine/game/world/entities.h"
 #include "engine/render/preview/software_renderer.h"
 
 using namespace rage;
@@ -19,13 +23,15 @@ namespace {
 
 const char* kUsage =
     "usage: rage_play GAMEDIR LEVEL [options] COMMAND...\n"
-    "  LEVEL is an id such as sp:game/wasteland1/ghost_hideout\n"
+    "  LEVEL is an id such as sp:game/wasteland1/ghost_hideout, or \"new\" or \"continue\" for the campaign\n"
     "options\n"
+    "  --save FILE    of the campaign (default: nothing is saved)\n"
     "  --out DIR      where pictures go (default .)\n"
     "  --size WxH     of pictures (default 960x540)\n"
     "  --seed N       of everything random\n"
     "  --damage F     factor on what the player takes\n"
     "  --assist DEG   aim assist\n"
+    "  --stop         at the first failure\n"
     "  --log          print what happens in the level\n"
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
@@ -49,11 +55,47 @@ const char* kUsage =
     "  hold SECONDS                the bot defends itself\n"
     "  shot NAME                   save NAME.png\n"
     "  shotof ENTITY NAME [ANGLE DISTANCE]   the same, of somebody; degrees from its front\n"
+    "  answer yes|no               to the offer of a job\n"
+    "  visit INTERACTION [SECONDS] the bot walks up to whoever has it, until it can talk to them\n"
+    "  talk [SECONDS]              use whoever is in front until there is an offer or nothing more to say\n"
+    "  take ENTITY                 the bot walks up to a thing and uses it\n"
+    "  walk ENTITY|X,Y,Z [SECONDS] on foot along the roads and paths of an open level\n"
+    "  board | leave               the vehicle\n"
+    "  drive ENTITY|X,Y,Z [SECONDS]  along the roads, until it is there\n"
+    "  ride ENTITY|X,Y,Z SECONDS   the same, but only for so long\n"
+    "  thumb CLUMSY BOOST          how the bot drives: 0 to 1, and 0 or 1\n"
+    "  travel [MAP]                use the way out in front; the next level loads\n"
+    "  resume                      save, go on from the file, and compare\n"
+    "  loop                        the job of the first settlement from start to end\n"
     "  layer NAME                  put a layer on\n"
     "  show ENTITY                 as if the level showed it\n"
     "  until TEXT [SECONDS]        do nothing until a line with it turns up in the log\n"
     "  state                       print health, ammunition, mission and bandits\n"
-    "  expect job NAME STATE | alive | dead | kills N | phase NAME   fail unless it is so\n";
+    "  expect job NAME STATE | alive | dead | kills N | phase NAME | map NAME | item NAME N | driving yes|no\n"
+    "                              fail unless it is so\n";
+
+// The first job, as a player would go about it: listen, take what lies ready, drive there, fight, drive back.
+const char* const kLoop[] = {
+    "wait", "2", "visit", "pcinteractions/hagar/dan", "20", "resume", "talk", "60", "answer", "no",
+    "wait", "1", "talk", "60", "answer", "yes", "wait", "0.5", "expect", "job", "jobs/wasteland1/hagar/quell_bandit_threat", "ACCEPTED", "resume",
+    "take", "dan_pistol_1", "take", "dan_sixpack_1", "take", "dan_sixpack_2", "take", "dan_sixpack_3", "take", "prop_health_bandages_dan_2", "wait", "12",
+    "expect", "item", "weapon/pistol", "1", "expect", "item", "inventory/keys/jetter", "1", "resume", "state",
+    "go", "vehicle_jetter_hagar", "20", "board", "expect", "driving", "yes", "ride", "info_null_ghostreturn", "20", "resume", "drive", "info_null_ghostreturn", "90", "leave", "resume", "state",
+    "walk", "volume_showgui_leveltransition_ghost_hideout", "60", "travel", "game/wasteland1/ghost_hideout", "resume", "state",
+    "hideout",
+    "expect", "job", "jobs/wasteland1/hagar/quell_bandit_threat", "READYTOTURNIN", "resume", "state",
+    "go", "-5900,40,130", "20", "go", "-5900,-240,5", "20", "go", "volume_showgui_leveltransition_1", "60", "travel", "game/wasteland1/wasteland1", "resume", "state",
+    "walk", "info_null_ghostreturn", "60", "board", "ride", "-13288,-6808,48", "15", "resume", "drive", "-13288,-6808,48", "150", "leave", "resume", "state",
+    "visit", "pcinteractions/hagar/dan", "60", "talk", "20",
+    "expect", "job", "jobs/wasteland1/hagar/quell_bandit_threat", "COMPLETED", "expect", "item", "playerarmor/arkarmor", "1", "resume", "state",
+};
+// Its middle, by the order of the triggers.
+const char* const kHideout[] = {
+    "touch", "game_triggers_trigger_loot", "40", "touch", "game_triggers_trigger_6", "30", "crouch", "on", "run", "-4400,-600,20", "8", "run", "-4300,-620,20", "8", "crouch", "off",
+    "run", "-4200,-647,60", "5", "move", "1", "0", "0.6", "touch", "game_triggers_trigger_53", "40",
+};
+const char* const kHideoutFights[] = {"58", "16", "9", "39", "save", "sneaktut", "41", "20", "24", "25", "26", "50", "28", "30", "29", "42"};
+const char* const kHideoutEnd[] = {"go", "-970,525,1984", "60", "face", "prop_zipline_2", "wait", "0.2", "use", "wait", "12", "state", "touch", "game_triggers_trigger_38", "30", "wait", "3", "state"};
 
 class Session {
 public:
@@ -62,7 +104,33 @@ public:
     GameOptions options;
     float filmEvery = 0;
 
+    // The campaign: the level is the one it is in.
+    std::unique_ptr<Campaign> campaign;
+    size_t saves = 0;
+    double slowestSave = 0;
+
+    bool save(std::string& error) {
+        const auto t = std::chrono::steady_clock::now();
+        if (!campaign->save(*game, error)) return false;
+        slowestSave = std::max(slowestSave, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count());
+        return ++saves, true;
+    }
+    // Goes on where the campaign is. `again`: in the same level as before.
+    bool begin(std::string& error, bool again) {
+        if (campaign) {
+            const std::string missing = campaign->missingFor(campaign->map());
+            if (pictures && !missing.empty()) return error = Campaign::missingText(missing), false;
+            level = campaign->level();
+            options.story = &campaign->story();
+            options.noWayTo = pictures ? campaign->wayCheck() : nullptr;
+        }
+        return again ? startGame(error) : open(error);
+    }
+
     bool open(std::string& error) {
+        // What depended on the last level goes before it does.
+        bot.reset(), sound.reset(), game.reset(), pages.reset();
+        frame = DynamicFrame(), scene = Scene();
         auto now = [] { return std::chrono::steady_clock::now(); };
         const auto t0 = now();
         if (!loadGameAssets(gameDir, mapOfLevel(level), assets, error)) return false;
@@ -80,16 +148,23 @@ public:
             assets.bind(scene);
             finalize(scene);
             if (!validate(scene, &error)) return false;
+            for (const std::string& f : scene.missingFiles) std::printf("missing: %s\n", f.c_str());
             pages = std::make_unique<SoftwarePages>(scene, 2);
         }
         const auto t2 = now();
+        if (!startGame(error)) return false;
+        std::printf("loaded: game %.1f s, level %.1f s, start %.2f s; %zu models, %zu moving solids\n", std::chrono::duration<double>(t1 - t0).count(),
+                    std::chrono::duration<double>(t2 - t1).count(), std::chrono::duration<double>(now() - t2).count(), assets.models.size(), game->solids().movingCount());
+        return true;
+    }
+
+    bool startGame(std::string& error) {
+        bot.reset(), sound.reset(), game.reset();
         game = std::make_unique<Game>(assets);
         options.trace = true;
         if (!game->start(options, error)) return false;
         bot = std::make_unique<Bot>(*game);
         if (!wav.empty()) sound = std::make_unique<GameSound>(assets), sound->begin(*game);
-        std::printf("loaded: game %.1f s, level %.1f s, start %.2f s; %zu models, %zu moving solids\n", std::chrono::duration<double>(t1 - t0).count(),
-                    std::chrono::duration<double>(t2 - t1).count(), std::chrono::duration<double>(now() - t2).count(), assets.models.size(), game->solids().movingCount());
         flush();
         return true;
     }
@@ -101,6 +176,8 @@ public:
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         total += ms, ++steps, worst = std::max(worst, ms);
         flush();
+        std::string error;
+        if (campaign && game->takeSaveWish() && !save(error)) std::printf("FAILED to save: %s\n", error.c_str());
         if (sound) {
             sound->update(1.0f / kTicksPerSecond, *game);
             float left[800], right[800];
@@ -171,6 +248,7 @@ public:
         for (float s : samples) u16(uint16_t(int16_t(clampf(s, -1, 1) * 32767)));
     }
 
+    GameAssets assets;
     std::unique_ptr<Game> game;
     std::unique_ptr<Bot> bot;
     bool sprint = false, crouch = false, aim = false, pictures = true, log = false;
@@ -186,7 +264,6 @@ private:
         }
     }
 
-    GameAssets assets;
     Scene scene;
     std::unique_ptr<SoftwarePages> pages;
     std::unique_ptr<GameSound> sound;
@@ -202,6 +279,8 @@ int main(int argc, char** argv) {
     if (argc < 3) return std::fputs(kUsage, stderr), 2;
     Session s;
     s.gameDir = argv[1], s.level = argv[2];
+    std::string saveFile;
+    bool stop = false;
     int i = 3;
     for (; i < argc && !std::strncmp(argv[i], "--", 2); ++i) {
         const std::string o = argv[i];
@@ -215,28 +294,37 @@ int main(int argc, char** argv) {
         } else if (o == "--seed") s.options.seed = uint32_t(std::atoi(next()));
         else if (o == "--damage") s.options.damageToPlayer = float(std::atof(next()));
         else if (o == "--assist") s.options.aimAssist = radians(float(std::atof(next())));
+        else if (o == "--save") saveFile = next();
+        else if (o == "--stop") stop = true;
         else if (o == "--log") s.log = true;
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
         else if (o == "--wav") s.wav = next();
         else return std::fputs(kUsage, stderr), 2;
     }
     s.pictures = s.filmEvery > 0;
-    for (int k = i; k < argc; ++k) s.pictures |= !std::strcmp(argv[k], "shot") || !std::strcmp(argv[k], "shotof");
+    std::vector<std::string> todo(argv + i, argv + argc);
+    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "shotof";
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     std::string error;
-    if (!s.open(error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
-    Game& g = *s.game;
+    if (s.level == "new" || s.level == "continue") {
+        s.campaign = std::make_unique<Campaign>();
+        if (!s.campaign->open(s.gameDir, saveFile, error) || (s.level == "continue" && !s.campaign->resume(error))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+    }
+    if (!s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
     int failures = 0;
 
-    auto word = [&] { return std::string(i < argc ? argv[i++] : ""); };
+    size_t at = 0;
+    auto word = [&] { return at < todo.size() ? todo[at++] : std::string(); };
     auto number = [&](float fallback) {
-        if (i >= argc) return fallback;
+        if (at >= todo.size()) return fallback;
         char* end = nullptr;
-        const float v = std::strtof(argv[i], &end);
-        if (end == argv[i] || *end) return fallback;
-        ++i;
+        const float v = std::strtof(todo[at].c_str(), &end);
+        if (end == todo[at].c_str() || *end) return fallback;
+        ++at;
         return v;
     };
+    float clumsy = 0.5f;
+    bool boost = false;
     auto run = [&](float seconds, const GameInput& in) {
         for (int n = int(seconds * kTicksPerSecond + 0.5f); n > 0; --n) s.step(in);
     };
@@ -249,16 +337,16 @@ int main(int argc, char** argv) {
     auto place = [&](const std::string& name, Vec3& p) {
         float x, y, z;
         if (std::sscanf(name.c_str(), "%f,%f,%f", &x, &y, &z) == 3) return p = {x, y, z}, true;
-        for (const Entity& e : g.world().entities())
+        for (const Entity& e : s.game->world().entities())
             if (sameName(e.name, name)) return p = e.clip && e.clipBounds.valid() ? Vec3{e.clipBounds.center().x, e.clipBounds.center().y, e.clipBounds.min.z} : e.origin, true;
         return false;
     };
     auto fail = [&](const std::string& what) {
-        std::printf("%8.2f  FAILED %s\n", g.seconds(), what.c_str());
+        std::printf("%8.2f  FAILED %s\n", s.game->seconds(), what.c_str());
         ++failures;
     };
 
-    while (i < argc) {
+    while (at < todo.size() && !(stop && failures)) {
         const std::string c = word();
         if (c == "wait") {
             run(number(1), {});
@@ -274,12 +362,12 @@ int main(int argc, char** argv) {
                 Vec3 p;
                 const std::string name = word();
                 if (!place(name, p)) fail("face");
-                for (const auto& b : g.bandits())
-                    if (const Entity* e = g.world().get(b->entity()); e && sameName(e->name, name)) p = b->chest();
-                const Vec3 d = p - g.playerEye();
-                yaw = std::atan2(d.y, d.x) - g.yaw(), pitch = std::atan2(d.z, length(Vec3{d.x, d.y, 0})) - g.pitch();
+                for (const auto& b : s.game->bandits())
+                    if (const Entity* e = s.game->world().get(b->entity()); e && sameName(e->name, name)) p = b->chest();
+                const Vec3 d = p - s.game->playerEye();
+                yaw = std::atan2(d.y, d.x) - s.game->yaw(), pitch = std::atan2(d.z, length(Vec3{d.x, d.y, 0})) - s.game->pitch();
             } else {
-                yaw = radians(number(0)) - (c == "look" ? g.yaw() : 0), pitch = radians(number(0)) - (c == "look" ? g.pitch() : 0);
+                yaw = radians(number(0)) - (c == "look" ? s.game->yaw() : 0), pitch = radians(number(0)) - (c == "look" ? s.game->pitch() : 0);
             }
             GameInput in;
             in.yaw = std::remainder(yaw, 2 * kPi), in.pitch = pitch;
@@ -306,16 +394,16 @@ int main(int argc, char** argv) {
             run(number(1), in);
         } else if (c == "give") {
             const std::string item = word();
-            if (g.give(item, int(number(1))) <= 0) fail("give " + item);
+            if (s.game->give(item, int(number(1))) <= 0) fail("give " + item);
         } else if (c == "weapon") {
             const std::string name = word();
             if (name == "next") press(&GameInput::nextWeapon);
-            else if (!g.selectWeapon(name)) fail("weapon " + name);
+            else if (!s.game->selectWeapon(name)) fail("weapon " + name);
             run(1.3f, {});
         } else if (c == "near") {
             const std::string name = word();
             const float distance = number(150);
-            const Entity* e = g.world().find(name);
+            const Entity* e = s.game->world().find(name);
             if (!e) {
                 fail("near " + name);
                 continue;
@@ -324,14 +412,14 @@ int main(int argc, char** argv) {
             Vec3 at = e->origin + front * distance;
             TraceHit up, down;
             Vec3 top = e->origin + Vec3{0, 0, 60};
-            if (g.solids().trace(top, top + Vec3{0, 0, 400}, kShotContents, up)) top = up.position - Vec3{0, 0, 10};
+            if (s.game->solids().trace(top, top + Vec3{0, 0, 400}, kShotContents, up)) top = up.position - Vec3{0, 0, 10};
             else top.z += 400;
             top.x = at.x, top.y = at.y;
-            if (g.solids().trace(top, top - Vec3{0, 0, 2000}, kShotContents, down)) at = down.position + Vec3{0, 0, 4};
-            g.placePlayer(at, std::atan2(-front.y, -front.x));
+            if (s.game->solids().trace(top, top - Vec3{0, 0, 2000}, kShotContents, down)) at = down.position + Vec3{0, 0, 4};
+            s.game->placePlayer(at, std::atan2(-front.y, -front.x));
         } else if (c == "place") {
             const float x = number(0), y = number(0), z = number(0);
-            g.placePlayer({x, y, z}, radians(number(0)));
+            s.game->placePlayer({x, y, z}, radians(number(0)));
         } else if (c == "go" || c == "run" || c == "touch") {
             const std::string name = word();
             const float limit = number(120);
@@ -340,37 +428,37 @@ int main(int argc, char** argv) {
                 fail(c + " " + name + ": no such place");
                 continue;
             }
-            const double end = g.seconds() + double(limit);
+            const double end = s.game->seconds() + double(limit);
             auto there = [&] {
                 if (c != "touch") return s.bot->arrived(p);
-                for (const Entity& e : g.world().entities())
+                for (const Entity& e : s.game->world().entities())
                     if (sameName(e.name, name) && e.clip) {
-                        const Vec3 f = g.playerFeet();
+                        const Vec3 f = s.game->playerFeet();
                         return !e.present() || e.clip->touches(e.origin, e.axis, {f - Vec3{16, 16, 0}, f + Vec3{16, 16, 88}});
                     }
                 return s.bot->arrived(p);
             };
-            while (!there() && g.seconds() < end) s.step(s.bot->toward(p, c != "run"));
+            while (!there() && s.game->seconds() < end) s.step(s.bot->toward(p, c != "run"));
             s.step({});
             if (!there()) fail(c + " " + name + (s.bot->noWay() ? ": no way there" : ": did not arrive")), s.state();
         } else if (c == "hunt") {
-            const double end = g.seconds() + double(number(120));
+            const double end = s.game->seconds() + double(number(120));
             Bandit* b;
-            double reachable = g.seconds();
-            while ((b = s.bot->nearest(false)) && g.seconds() < end && g.seconds() - reachable < 6) {
+            double reachable = s.game->seconds();
+            while ((b = s.bot->nearest(false)) && s.game->seconds() < end && s.game->seconds() - reachable < 6) {
                 s.step(s.bot->toward(b->feet()));
-                if (!s.bot->noWay()) reachable = g.seconds();
+                if (!s.bot->noWay()) reachable = s.game->seconds();
             }
-            if (s.bot->nearest(false)) std::printf("%8.2f  hunt: someone is left\n", g.seconds());
+            if (s.bot->nearest(false)) std::printf("%8.2f  hunt: someone is left\n", s.game->seconds());
         } else if (c == "hold") {
-            const double end = g.seconds() + double(number(5));
-            while (g.seconds() < end) s.step(s.bot->stay());
+            const double end = s.game->seconds() + double(number(5));
+            while (s.game->seconds() < end) s.step(s.bot->stay());
         } else if (c == "shot") {
             s.shot(word());
         } else if (c == "shotof") {
             const std::string who = word(), name = word();
             const float angle = radians(number(30)), distance = number(170);
-            const Entity* e = g.world().find(who);
+            const Entity* e = s.game->world().find(who);
             if (!e) {
                 fail("shotof " + who);
                 continue;
@@ -380,18 +468,164 @@ int main(int argc, char** argv) {
             v.eye = e->origin + Vec3{std::cos(yaw) * distance, std::sin(yaw) * distance, 75};
             v.yaw = yaw + kPi, v.pitch = -0.12f;
             s.shot(name, &v);
+        } else if (c == "loop" || c == "hideout") {
+            std::vector<std::string> more;
+            const auto add = [&](const auto& list) { more.insert(more.end(), std::begin(list), std::end(list)); };
+            if (c == "loop") {
+                if (!s.campaign) {
+                    fail("loop: only in the campaign");
+                    continue;
+                }
+                add(kLoop);
+            } else {
+                add(kHideout);
+                for (const char* t : kHideoutFights)
+                    for (const char* w : {"touch", "", "80", "hunt", "60"}) more.push_back(*w ? w : std::string("game_triggers_trigger_") + t);
+                add(kHideoutEnd);
+            }
+            todo.insert(todo.begin() + std::ptrdiff_t(at), more.begin(), more.end());
+        } else if (c == "answer") {
+            if (!s.game->people() || !s.game->people()->offer()) fail("answer: nobody asks");
+            press(word() == "yes" ? &GameInput::accept : &GameInput::decline);
+        } else if (c == "talk") {
+            const double end = s.game->seconds() + double(number(60));
+            People* people = s.game->people();
+            // The first thing said may only be a greeting.
+            int quiet = 0;
+            bool spoke = false;
+            while (people && !people->offer() && s.game->seconds() < end && quiet < 3) {
+                const bool talking = !people->subtitle().text.empty();
+                spoke |= talking, quiet = talking ? 0 : quiet + 1;
+                if (quiet == 2) press(&GameInput::use);
+                run(0.55f, {});
+            }
+            if (!spoke) fail("talk: nobody says anything"), s.state();
+        } else if (c == "visit") {
+            const std::string talks = word();
+            const double end = s.game->seconds() + double(number(60));
+            EntityId who = kNoEntity;
+            for (const Entity& e : s.game->world().entities())
+                if (e.present() && sameName(e.fields.text("aiEditable.interactions.playerInteraction"), talks)) who = e.id;
+            People* people = s.game->people();
+            while (who != kNoEntity && people && people->usable() != who && s.game->seconds() < end) s.step(s.bot->meet(people->find(who)->head()));
+            if (who == kNoEntity || !people || people->usable() != who) fail("visit " + talks), s.state();
+        } else if (c == "take") {
+            const std::string name = word();
+            const auto there = [&] {
+                const Entity* e = s.game->world().find(name);
+                return e && e->present();
+            };
+            Vec3 p;
+            if (!there() || !place(name, p)) {
+                fail("take " + name + ": it is not there");
+                continue;
+            }
+            const double end = s.game->seconds() + 15;
+            while (there() && s.game->seconds() < end) s.step(s.bot->reach(p));
+            run(0.1f, {});
+            if (there()) fail("take " + name), s.state();
+        } else if (c == "board" || c == "leave") {
+            const double end = s.game->seconds() + 10;
+            const bool in = c == "board";
+            while (s.game->driving() != in && s.game->car() && s.game->seconds() < end) {
+                press(&GameInput::use);
+                if (in) run(0.2f, s.game->driving() ? GameInput() : s.bot->toward(s.game->car()->vehicle.position()));
+                else run(0.3f, {});
+            }
+            if (s.game->driving() != in) fail(c), s.state();
+        } else if (c == "thumb") {
+            clumsy = number(0.5f), boost = number(0) > 0;
+        } else if (c == "drive" || c == "ride" || c == "walk") {
+            const std::string name = word();
+            const double begun = s.game->seconds(), end = begun + double(number(180));
+            Vec3 p;
+            if (!place(name, p) || (c != "walk") != s.game->driving()) {
+                fail(c + " " + name);
+                continue;
+            }
+            if (c != "walk") {
+                Vehicle& v = s.game->car()->vehicle;
+                std::vector<RoadPoint> way = s.assets.roads.route(v.position(), p);
+                way.push_back({p, 200});
+                Thumb thumb(clumsy, s.options.seed);
+                DriveInput d;
+                double stuck = 0;
+                float top = 0;
+                int helped = 0;
+                while (s.game->driving() && s.game->seconds() < end && thumb.drive(v, way, boost, d)) {
+                    GameInput in;
+                    in.right = thumb.stick().x, in.forward = thumb.stick().y, in.boost = thumb.boosting();
+                    stuck = v.stuck() ? stuck + 1.0 / kTicksPerSecond : 0;
+                    if (stuck > 1) in.recover = true, stuck = 0, ++helped;
+                    s.step(in);
+                    top = std::max(top, s.game->hud().speed);
+                }
+                GameInput brake;
+                for (int n = 0; n < 240 && s.game->driving() && std::fabs(v.speed()) > 40; ++n) brake.forward = v.speed() > 0 ? -1.0f : 1.0f, s.step(brake);
+                std::printf("%8.2f  drove for %.0f s, up to %.0f km/h, put back %d times\n", s.game->seconds(), s.game->seconds() - begun, double(top), helped);
+                if (c == "drive" && length(Vec3{v.position().x - p.x, v.position().y - p.y, 0}) > 700) fail("drive " + name + ": did not arrive"), s.state();
+            } else {
+                std::vector<RoadPoint> way = s.assets.roads.route(s.game->playerFeet(), p, true);
+                way.push_back({p, 200});
+                for (const RoadPoint& r : way) {
+                    const auto far = [&](Vec3 q) { return length(Vec3{q.x - s.game->playerFeet().x, q.y - s.game->playerFeet().y, 0}); };
+                    while (far(r.position) > 40 && s.game->seconds() < end) s.step(s.bot->straight(r.position));
+                }
+                s.step({});
+                if (!s.bot->arrived(p, 60)) fail("walk " + name + ": did not arrive"), s.state();
+            }
+        } else if (c == "travel") {
+            const std::string map = word();
+            const double end = s.game->seconds() + 10;
+            // Look about for the sign that has the button.
+            while (s.campaign && !s.game->leaving() && s.game->seconds() < end) {
+                if (s.campaign->story().leaving()) run(0.1f, {});
+                else if (transitionAt(s.game->world(), s.game->playerFeet(), s.game->yaw()) != kNoEntity) press(&GameInput::use);
+                else {
+                    GameInput in;
+                    in.yaw = 0.05f;
+                    s.step(in);
+                }
+            }
+            if (!s.campaign || !s.game->leaving()) {
+                fail("travel"), s.state();
+                continue;
+            }
+            s.campaign->leave(*s.game);
+            if (!s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+            if (s.campaign->map() != map) fail("travel: this is " + s.campaign->map());
+        } else if (c == "resume") {
+            if (!s.campaign) {
+                fail("resume: only in the campaign");
+                continue;
+            }
+            const double end = s.game->seconds() + 15;
+            while (!s.game->calm() && s.game->seconds() < end) s.step({});
+            if (!s.game->calm()) fail("resume: no peace for saving");
+            const HudState was = s.game->hud();
+            const Vec3 feet = s.game->playerFeet();
+            const bool driving = s.game->driving();
+            const Inventory::State things = s.game->inventory().state();
+            if (!s.save(error) || !s.campaign->resume(error) || !s.begin(error, true)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+            for (int n = 0; n < 40; ++n) s.step({});
+            const HudState is = s.game->hud();
+            std::map<std::string, int> a = things.items, b = s.game->inventory().state().items;
+            const float moved = length(s.game->playerFeet() - feet);
+            std::printf("%8.2f  reloaded, %.0f units away\n", s.game->seconds(), double(moved));
+            if (moved > 60 || s.game->driving() != driving || is.weapon != was.weapon || is.clip != was.clip || std::fabs(is.health - was.health) > 12 || is.money != was.money || a != b)
+                fail("resume: something is different"), s.state();
         } else if (c == "layer") {
-            g.world().changeLayers({}, {word()});
+            s.game->world().changeLayers({}, {word()});
             s.step({});
         } else if (c == "show") {
             const std::string who = word();
-            if (const Entity* e = g.world().find(who)) g.world().setHidden(e->id, false);
+            if (const Entity* e = s.game->world().find(who)) s.game->world().setHidden(e->id, false);
             else fail("show " + who);
             s.step({});
         } else if (c == "until") {
             s.waitingFor = word();
-            const double end = g.seconds() + double(number(20));
-            while (!s.waitingFor.empty() && g.seconds() < end) s.step({});
+            const double end = s.game->seconds() + double(number(20));
+            while (!s.waitingFor.empty() && s.game->seconds() < end) s.step({});
             if (!s.waitingFor.empty()) fail("until " + s.waitingFor);
             s.waitingFor.clear();
         } else if (c == "state") {
@@ -399,16 +633,25 @@ int main(int argc, char** argv) {
         } else if (c == "expect") {
             const std::string what = word();
             if (what == "job") {
-                const std::string job = word(), state = word(), is = jobStateName(g.world().jobs().state(job));
+                const std::string job = word(), state = word(), is = jobStateName(s.game->world().jobs().state(job));
                 if (is != state) fail("expect job " + job + " " + state + ", is " + is);
             } else if (what == "alive" || what == "dead") {
-                if (g.playerAlive() != (what == "alive")) fail("expect " + what);
+                if (s.game->playerAlive() != (what == "alive")) fail("expect " + what);
             } else if (what == "kills") {
                 const int n = int(number(0));
-                if (g.hud().kills < n) fail("expect kills");
+                if (s.game->hud().kills < n) fail("expect kills");
             } else if (what == "phase") {
                 const std::string p = word();
-                if (p != phaseName(g.phase())) fail("expect phase " + p + ", is " + phaseName(g.phase()));
+                if (p != phaseName(s.game->phase())) fail("expect phase " + p + ", is " + phaseName(s.game->phase()));
+            } else if (what == "map") {
+                const std::string map = word();
+                if (s.assets.map != map) fail("expect map " + map + ", is " + s.assets.map);
+            } else if (what == "item") {
+                const std::string item = word();
+                const int n = int(number(1));
+                if (s.game->inventory().count(item) < n) fail("expect item " + item + ", there are " + std::to_string(s.game->inventory().count(item)));
+            } else if (what == "driving") {
+                if (s.game->driving() != (word() == "yes")) fail("expect driving");
             } else {
                 return std::fputs(kUsage, stderr), 2;
             }
@@ -418,6 +661,7 @@ int main(int argc, char** argv) {
     }
     s.state();
     s.saveSound();
+    if (s.campaign) std::printf("%zu saves, slowest %.1f ms; %.0f s in the campaign\n", s.saves, s.slowestSave, s.campaign->story().playSeconds());
     std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures);
     return failures ? 1 : 0;
 }
