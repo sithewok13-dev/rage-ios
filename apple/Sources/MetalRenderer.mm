@@ -1,5 +1,7 @@
 #import "MetalRenderer.h"
 
+#include <chrono>
+#include <thread>
 #include <unordered_set>
 
 using namespace rage;
@@ -298,24 +300,26 @@ std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, Scene* release, 
                 size += n;
             }
             id<MTLBuffer> staging = [device_ newBufferWithLength:size options:MTLResourceStorageModeShared];
-            id<MTLCommandBuffer> cmd = [uploadQueue_ commandBuffer];
-            id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
-            bool ok = staging && blit;
-            NSUInteger offset = 0;
-            for (size_t i = first; ok && i < last; ++i) {
-                id<MTLTexture> t = uploadTexture(s.textures[i], blit, staging, offset);
-                ok = t != nil;
-                if (!ok) break;
-                g->textures.push_back(t);
-                g->bytes += t.allocatedSize;
-                if (release) std::vector<uint8_t>().swap(release->textures[i].data);
-            }
-            [blit endEncoding];
-            [cmd commit];
-            [cmd waitUntilCompleted];
-            if (!ok || cmd.status == MTLCommandBufferStatusError) {
-                error = describe(cmd.error, "Not enough graphics memory for the level's textures.");
+            bool ok = staging != nil;
+            NSError* failure = nil;
+            if (ok)
+                failure = runUpload([&](id<MTLBlitCommandEncoder> blit) {
+                    NSUInteger offset = 0;
+                    ok = true;
+                    g->textures.resize(first);
+                    for (size_t i = first; ok && i < last; ++i) {
+                        id<MTLTexture> t = uploadTexture(s.textures[i], blit, staging, offset);
+                        ok = t != nil;
+                        if (ok) g->textures.push_back(t);
+                    }
+                });
+            if (!ok || failure) {
+                error = describe(failure, "Not enough graphics memory for the level's textures.");
                 return nullptr;
+            }
+            for (size_t i = first; i < last; ++i) {
+                g->bytes += g->textures[i].allocatedSize;
+                if (release) std::vector<uint8_t>().swap(release->textures[i].data);
             }
             first = last;
         }
@@ -324,6 +328,34 @@ std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, Scene* release, 
 }
 
 // ---- Virtual textures -------------------------------------------------------------------------
+
+void MetalRenderer::setInBackground(bool background) {
+    {
+        std::lock_guard<std::mutex> lock(backgroundLock_);
+        background_ = background;
+    }
+    foreground_.notify_all();
+}
+
+NSError* MetalRenderer::runUpload(const std::function<void(id<MTLBlitCommandEncoder>)>& encode) {
+    for (int refused = 0;; ++refused) {
+        {
+            std::unique_lock<std::mutex> lock(backgroundLock_);
+            foreground_.wait(lock, [&] { return !background_; });
+        }
+        id<MTLCommandBuffer> cmd = [uploadQueue_ commandBuffer];
+        id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
+        encode(blit);
+        [blit endEncoding];
+        [cmd commit];
+        [cmd waitUntilCompleted];
+        if (cmd.status != MTLCommandBufferStatusError) return nil;
+        NSError* error = cmd.error ?: [NSError errorWithDomain:MTLCommandBufferErrorDomain code:0 userInfo:nil];
+        // The app can be on its way to the background before it is told.
+        if (error.code != MTLCommandBufferErrorNotPermitted || refused >= 20) return error;
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    }
+}
 
 // Makes the pools and tables and fills them with what the start position needs most.
 bool MetalRenderer::createPages(const Scene& s, GpuScene& g, std::string& error) {
@@ -388,20 +420,17 @@ bool MetalRenderer::createPages(const Scene& s, GpuScene& g, std::string& error)
     for (size_t done = 0; more;) {
         @autoreleasepool {
             more = done < kFirstPages && g.streamer->wait();
-            id<MTLCommandBuffer> cmd = [uploadQueue_ commandBuffer];
-            id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
             if (more) {
                 g.streamer->take(64, uploads, changes);
                 done += uploads.size();
-                copyPages(blit, g, uploads, staging);
             } else {
                 g.streamer->allTables(changes);
-                copyTables(blit, g, changes);
             }
-            [blit endEncoding];
-            [cmd commit];
-            [cmd waitUntilCompleted];
-            if (cmd.status == MTLCommandBufferStatusError) return fail();
+            NSError* failure = runUpload([&](id<MTLBlitCommandEncoder> blit) {
+                if (more) copyPages(blit, g, uploads, staging);
+                else copyTables(blit, g, changes);
+            });
+            if (failure) return fail();
         }
     }
     g.feedback = std::make_shared<PageFeedback>();

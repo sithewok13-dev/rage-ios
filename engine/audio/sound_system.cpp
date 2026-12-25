@@ -157,6 +157,10 @@ SoundHandle SoundSystem::play(std::string_view name, const PlayOptions& o) {
         if (copies >= limits_.sameSound) stop(oldest->handle, 0.03f);
     }
     if (s->owner && !s->channel.empty()) stopOwner(s->owner, s->channel, 0.03f);
+    // Animations can ask twice for the same loop.
+    if (s->owner && s->looping)
+        for (size_t i = 0; i < sounds_.size(); ++i)
+            if (sounds_[i]->owner == s->owner && sounds_[i]->looping && sounds_[i]->decl == decl) stop(sounds_[i]->handle, 0.03f);
 
     s->handle = ++lastHandle_;
     if (!decl->before.empty() && decl->before != decl->name) {
@@ -202,6 +206,11 @@ void SoundSystem::stopOwner(uint64_t owner, std::string_view channel, float fade
     for (size_t i = 0; i < sounds_.size(); ++i)
         if (sounds_[i]->owner == owner && (channel.empty() || sounds_[i]->channel == channel))
             stop(sounds_[i]->handle, fade);
+}
+
+void SoundSystem::stopLoops(uint64_t owner, float fade) {
+    for (size_t i = 0; i < sounds_.size(); ++i)
+        if (sounds_[i]->owner == owner && sounds_[i]->looping) stop(sounds_[i]->handle, fade);
 }
 
 void SoundSystem::stopAll(float fade) {

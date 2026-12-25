@@ -40,8 +40,12 @@ struct MotionTuning {
 struct CharacterMotion {
     Vec3 feet, velocity;
     bool grounded = false;
+    int touching = 0;      // steps in a row that were spent in the air but on something to stand on
+    int hanging = 0;       // steps in a row that falling went nowhere: wedged between things too steep to stand on
     float stepOffset = 0;  // add to the eye height: hides the pop when climbing a step; fades with settle()
 
+    // Whether there is something to jump off.
+    bool canJump() const { return grounded || hanging > 3; }
     // Moves one short step, at most about 1/60 s. `wish` is the horizontal velocity to aim for and
     // `jumpSpeed` the upward speed to leave the ground with, 0 for no jump.
     void step(float dt, Vec3 wish, float jumpSpeed, const MotionTuning& t, const SolidQuery& world);

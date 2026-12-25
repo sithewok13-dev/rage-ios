@@ -14,21 +14,27 @@ void CharacterMotion::step(float dt, Vec3 wish, float jumpSpeed, const MotionTun
     velocity.x += (wish.x - velocity.x) * blend;
     velocity.y += (wish.y - velocity.y) * blend;
 
-    if (grounded && jumpSpeed > 0) {
+    if (canJump() && jumpSpeed > 0) {
         velocity.z = jumpSpeed;
+        touching = hanging = 0;
         grounded = false;
     }
 
     if (!grounded) {
         velocity.z -= t.gravity * dt;
+        const Vec3 before = feet;
         feet = slideCapsule(world, t.capsule, feet, velocity * dt, false, t.minGroundZ, &velocity);
-        if (velocity.z <= 0.05f * t.walkSpeed &&
-            world.support(t.capsule, feet, 0.02f * t.capsule.radius, t.minGroundZ)) {
+        // Sliding up a slope keeps the speed upward for as long as one goes on, so staying in touch counts too.
+        touching = world.support(t.capsule, feet, 0.02f * t.capsule.radius, t.minGroundZ) ? touching + 1 : 0;
+        if (touching > 0 && (velocity.z <= 0.05f * t.walkSpeed || touching > 3)) {
             grounded = true;
             velocity.z = 0;
         }
+        // At the top of a jump this holds for two steps at most.
+        hanging = !grounded && std::fabs(feet.z - before.z) < 0.4f * t.gravity * dt * dt ? hanging + 1 : 0;
         return;
     }
+    touching = hanging = 0;
 
     velocity.z = 0;
     Vec3 delta = velocity * dt, start = feet, next = feet;

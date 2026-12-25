@@ -22,6 +22,11 @@ constexpr uint64_t kMusic = 1ull << 41, kLineSound = 1ull << 40;  // owners of s
 constexpr const char* kPistol = "weapon/pistol";
 constexpr const char* kHandsModel = "player/fp_hands.md6";
 
+// Something solid closer to it than this belongs to the thing itself or to what it is fixed to.
+constexpr float kUseSlack = 30;
+constexpr float kFarOn = 1200;
+constexpr float kCalm = 4;  // seconds without a fight until dying leads back to here
+
 float decay(float v, float seconds) { return std::max(0.0f, v - kStep / seconds); }
 
 // Vertical field of view of a 16:9 picture that is this wide.
@@ -59,7 +64,8 @@ bool Game::start(const GameOptions& options, std::string& error) {
     options_ = options;
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), silenced_.clear(), objects_.clear();
-    ride_.clear();
+    ride_.clear(), doorMiddles_.clear();
+    complete_ = false;
     rng_.seed(options.seed);
     jobs_ = std::make_unique<JobLog>(*assets_.decls);
     world_ = std::make_unique<World>(*assets_.decls, *jobs_);
@@ -121,6 +127,10 @@ bool Game::start(const GameOptions& options, std::string& error) {
     for (const Entity& e : world_->entities()) {
         if (const auto it = assets_.objects.find(lowerName(e.name)); it != assets_.objects.end() && it->second.mesh != kNone)
             objects_.push_back({e.id, it->second});
+        // A door is held by its hinge; one aims for the middle of the leaf, wherever that is.
+        if (e.className == "idDoor_Parametric" && assets_.shapes)
+            if (const std::shared_ptr<const SolidShape> shape = assets_.shapes(e.fields.text("renderModelInfo.model")))
+                doorMiddles_[e.id] = shape->mesh.bounds().center();
         if (e.className == "idProp_Moveable" && !e.fields.text("inventoryDecl").empty())
             pickups_.push_back({e.id, e.fields.text("inventoryDecl"), std::max(1, int(e.fields.number("inventoryCount", 1)))});
     }
@@ -200,7 +210,7 @@ void Game::step(const GameInput& in) {
     messageFor_ = std::max(0.0f, messageFor_ - kStep);
     if (messageFor_ <= 0) title_.clear(), text_.clear();
     for (Effect& e : effects_) e.age += kStep;
-    while (!effects_.empty() && effects_.front().age > effects_.front().life) effects_.pop_front();
+    effects_.erase(std::remove_if(effects_.begin(), effects_.end(), [](const Effect& e) { return e.age > e.life; }), effects_.end());
 
     if (film_.running) {
         stepFilm();
@@ -218,7 +228,7 @@ void Game::step(const GameInput& in) {
         placeBodies();
         movePlayer(in);
         useThings(in);
-        const Gun::Result r = gun_.step(kStep, in.fire && ride_.empty(), in.reload, in.aim && motion_.grounded);
+        const Gun::Result r = gun_.step(kStep, in.fire && ride_.empty(), in.reload, in.aim && motion_.canJump());
         if (r.fired) fireGun();
         if (r.dry) sound("pistol_dryfire", playerEye(), uint64_t(world_->player())), playHands("dryfire", false);
         if (r.reloadStarted) sound("pistol_reload", playerEye(), uint64_t(world_->player())), playHands("reload", false);
@@ -237,7 +247,7 @@ void Game::step(const GameInput& in) {
         const Entity* e = world_->get(b->entity());
         if (!e || !e->present()) continue;
         b->step(*this, kStep);
-        fighting += b->fighting();
+        fighting += b->threatens();
     }
     for (Travel& t : travels_) {
         const Entity* e = world_->get(t.entity);
@@ -255,7 +265,9 @@ void Game::step(const GameInput& in) {
 
     // A quiet moment is a good one to come back to.
     calmFor_ = fighting || !motion_.grounded || !playerAlive() ? 0 : calmFor_ + kStep;
-    if (calmFor_ > 8) checkpoint();
+    if (calmFor_ > kCalm) checkpoint();
+    // Someone who runs past a fight should not have to come all the way again.
+    if (motion_.grounded && playerAlive() && sinceHurt_ > 3 && lengthSq(motion_.feet - safePlace_) > kFarOn * kFarOn) checkpoint();
     if (motion_.feet.z < assets_.solids.solid().bounds().min.z - 400) world_->damage(world_->player(), 1e6f, kNoEntity);
 }
 
@@ -319,7 +331,7 @@ void Game::movePlayer(const GameInput& in) {
     float speed = crouching_ ? kCrouchSpeed : sprint ? kSprintSpeed : kRunSpeed;
     speed *= 1 + (gun_.def().zoomMove - 1) * gun_.zoom();
 
-    const bool jump = in.jump && !jumpHeld_ && motion_.grounded && !crouching_;
+    const bool jump = in.jump && !jumpHeld_ && motion_.canJump() && !crouching_;
     jumpHeld_ = in.jump;
     if (jump) sound("player_jump", motion_.feet, uint64_t(world_->player()));
     const bool wasInAir = !motion_.grounded;
@@ -401,17 +413,15 @@ void Game::useThings(const GameInput& in) {
     for (const Entity& e : world_->entities()) {
         const bool door = e.className == "idDoor_Parametric";
         if ((!door && e.className != "idProp_Zipline") || !e.present() || lengthSq(e.origin - middle) > 300 * 300) continue;
-        // A door is held by its hinge; aim for the middle of the leaf, wherever that is.
         Vec3 at = e.origin;
-        if (door)
-            if (const std::shared_ptr<const SolidShape> shape = assets_.shapes ? assets_.shapes(e.fields.text("renderModelInfo.model")) : nullptr)
-                at = e.origin + e.axis.toWorld(shape->mesh.bounds().center());
+        if (const auto middle = doorMiddles_.find(e.id); middle != doorMiddles_.end()) at += e.axis.toWorld(middle->second);
+        const Vec3 there = at;
         Vec3 d = at - eye;
         const float reach = door ? kReach : 160;
         if (d.x * d.x + d.y * d.y > reach * reach || std::fabs(d.z) > 140) continue;
         d.z *= 0.3f;  // looking slightly up or down should not matter
         const float facing = dot(normalize(d), normalize(Vec3{ahead.x, ahead.y, ahead.z * 0.3f}));
-        if (facing < best) continue;
+        if (facing < best || !canReach(eye, there, e.id)) continue;
         if (door) {
             DoorLogic* logic = doorOf(world_->get(e.id));
             if (!logic || (logic->state() != DoorLogic::State::Closed && e.fields.boolean("forceUnusableWhenOpened"))) continue;
@@ -423,6 +433,13 @@ void Game::useThings(const GameInput& in) {
         useTarget_ = e.id;
     }
     if (pressed && useTarget_ != kNoEntity) world_->use(useTarget_, world_->player());
+}
+
+// Not through walls, nor through what the mission has yet to take away.
+bool Game::canReach(Vec3 eye, Vec3 thing, EntityId id) const {
+    TraceHit hit;
+    EntityId in = kNoEntity;
+    return !solids_->trace(eye, thing, kContentsSolid | kContentsPlayerClip | kContentsShotClip, hit, &in) || in == id || length(thing - hit.position) < kUseSlack;
 }
 
 void Game::fireGun() {
@@ -507,10 +524,13 @@ void Game::respawn() {
         if (e->bindParent == kNoEntity) world_->setTransform(b->entity(), b->feet(), Axis::fromAngles(0, 0, 0));
     }
     placePlayer(safePlace_, safeYaw_);
-    crouching_ = false;
+    // The place may have been reached crouching.
+    Contact c;
     tuning_.capsule.height = kStandHeight;
-    eyeHeight_ = eyeBefore_ = standEye_;
-    phase_ = Phase::Playing;
+    crouching_ = LevelSolids::Query(*solids_, Mover::Player, world_->player()).deepest(tuning_.capsule, safePlace_, 3, c);
+    if (crouching_) tuning_.capsule.height = kCrouchHeight;
+    eyeHeight_ = eyeBefore_ = crouching_ ? crouchEye_ : standEye_;
+    phase_ = complete_ ? Phase::Complete : Phase::Playing;
     deadFor_ = 0, hurt_ = 0, sinceHurt_ = 1e9f, healing_ = 0, fade_ = 1;
     if (gun_.clip() + gun_.reserve() < 2 * gun_.def().clipSize) gun_.addAmmo(2 * gun_.def().clipSize - gun_.clip() - gun_.reserve());
     handsAlias_.clear();
@@ -571,6 +591,7 @@ void Game::handle(const Event& e) {
         if (JobState(int(e.value)) == JobState::ReadyToTurnIn || JobState(int(e.value)) == JobState::Completed) {
             // Others change along with it that the player never hears of.
             if (e.text != mission_) break;
+            complete_ = true;
             if (phase_ == Phase::Playing) phase_ = Phase::Complete;
             message("Mission complete", assets_.strings.get(jobs_->jobName(e.text)), 12);
             sound("ui/event/job_readytoturnin", playerEye());
@@ -582,6 +603,8 @@ void Game::handle(const Event& e) {
     case Event::Type::NoteGiven:
         objective_ = assets_.strings.get(jobs_->noteText(e.text));
         if (ticks_ > 0) sound("ui/event/job_updated", playerEye());
+        // Something was achieved, which is worth coming back to even in the middle of a fight.
+        if (ticks_ > 0 && !film_.running && motion_.grounded && playerAlive()) checkpoint();
         break;
     case Event::Type::NoteRemoved:
         if (jobs_->notes().empty()) objective_.clear();
@@ -684,7 +707,7 @@ void Game::stepFilm() {
         solids_->follow(*world_);
     }
     if (film_.running) return;
-    if (phase_ == Phase::Cinematic) phase_ = Phase::Playing;
+    if (phase_ == Phase::Cinematic) phase_ = complete_ ? Phase::Complete : Phase::Playing;
     if (!playerAlive()) return;
     for (int i = 0; i < 90 && !motion_.grounded; ++i) motion_.step(kStep, {}, 0, tuning_, LevelSolids::Query(*solids_, Mover::Player, world_->player()));
     before_ = motion_.feet;
@@ -700,6 +723,12 @@ void Game::sound(const std::string& name, Vec3 at, uint64_t owner, const std::st
     SoundCue c;
     c.sound = name, c.position = at, c.owner = owner, c.channel = channel;
     c.positioned = !world_ || lengthSq(at - playerEye()) > 1;
+    sounds_.push_back(std::move(c));
+}
+
+void Game::silence(uint64_t owner) {
+    SoundCue c;
+    c.kind = SoundCue::Kind::StopLoops, c.owner = owner;
     sounds_.push_back(std::move(c));
 }
 

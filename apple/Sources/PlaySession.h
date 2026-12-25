@@ -18,7 +18,7 @@ public:
     // The rest on the main thread.
     ~PlaySession();
     bool start(std::string& error);  // or start over
-    void setPaused(bool paused);
+    void setPaused(bool paused);  // paused at first; sound comes with the first frame that plays
     void update(float dt, const rage::game::GameInput& input);
 
     rage::game::Game& game() { return *game_; }
@@ -32,5 +32,5 @@ private:
     std::unique_ptr<rage::game::GameSound> sound_;
     AudioOutput* output_ = nil;
     rage::DynamicFrame frame_;
-    bool paused_ = false;
+    bool paused_ = true;
 };

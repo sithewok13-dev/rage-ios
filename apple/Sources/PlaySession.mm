@@ -32,7 +32,6 @@ bool PlaySession::start(std::string& error) {
         sound_ = std::make_unique<game::GameSound>(assets_);
         output_ = [[AudioOutput alloc] initWithMixer:&sound_->mixer()];
         output_.onChange = ^{ this->applyVolume(); };
-        [output_ start];
     }
     sound_->begin(*game_);
     applyVolume();

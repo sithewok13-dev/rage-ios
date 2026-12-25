@@ -3,6 +3,8 @@
 #import <MetalKit/MetalKit.h>
 
 #include <atomic>
+#include <condition_variable>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -81,6 +83,9 @@ public:
     std::vector<uint8_t> capture(const std::shared_ptr<GpuScene>& scene, const FrameCamera& camera,
                                  NSUInteger width, NSUInteger height, const rage::DynamicFrame* dynamic = nullptr);
 
+    // Main thread. iOS refuses GPU work of apps in the background, so uploads wait until this is over.
+    void setInBackground(bool background);
+
     const FrameStats& stats() const { return stats_; }
     std::string lastGpuError();
     bool nativeBC() const { return nativeBC_; }
@@ -97,6 +102,9 @@ private:
     struct Pass;  // state of the render encoder
 
     std::shared_ptr<GpuScene> upload(const rage::Scene& scene, rage::Scene* release, std::string& error);
+    // Runs what `encode` puts into an encoder on the upload queue, and waits for it. It may be called again if the
+    // app went to the background meanwhile. Returns the error, or nil.
+    NSError* runUpload(const std::function<void(id<MTLBlitCommandEncoder>)>& encode);
     bool createPages(const rage::Scene& scene, GpuScene& g, std::string& error);
     // Call in this order, all with the same slot.
     void prepare(GpuScene& scene, const FrameCamera& camera, const rage::DynamicFrame* dynamic, NSUInteger width,
@@ -137,6 +145,9 @@ private:
     std::vector<rage::PageStreamer::Upload> uploads_;
     std::vector<rage::PageStreamer::TableChange> tableChanges_;
     FrameStats stats_;
+    std::mutex backgroundLock_;
+    std::condition_variable foreground_;
+    bool background_ = false;
     // Completion handlers may outlive the renderer, so what they touch is shared.
     struct Shared {
         std::atomic<double> gpuMs{0};

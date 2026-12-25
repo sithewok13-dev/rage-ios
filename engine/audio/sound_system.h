@@ -73,6 +73,7 @@ public:
 
     void stop(SoundHandle sound, float fade = 0.05f);
     void stopOwner(uint64_t owner, std::string_view channel = {}, float fade = 0.05f);  // no channel: all
+    void stopLoops(uint64_t owner, float fade = 0.05f);
     void stopAll(float fade = 0.05f);
     bool playing(SoundHandle sound) const { return byHandle_.count(sound) != 0; }
     void setPosition(SoundHandle sound, Vec3 position);

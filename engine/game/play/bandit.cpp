@@ -76,6 +76,7 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     const Vec3 size = e.fields.vector("clipModelInfo.size", {48, 48, 96});
     tuning_.capsule.radius = clampf(std::min(size.x, size.y) * 0.4f, 4, 64);
     tuning_.capsule.height = clampf(size.z * 0.85f, 2 * tuning_.capsule.radius, 200);
+    whole_ = tuning_.capsule;
     tuning_.stepHeight = 20;
     tuning_.gravity = 1066;
     tuning_.walkSpeed = kWalk;
@@ -120,6 +121,7 @@ void Bandit::say(Game& game, const char* what, float chance) {
 
 void Bandit::enter(Game& game, State s) {
     if (state_ == State::Dead) return;
+    if (state_ == State::Enter && s != State::Enter) game.silence(uint64_t(entity_));  // the zipline's hum
     state_ = s;
     inState_ = 0;
     path_.points.clear();
@@ -151,6 +153,7 @@ void Bandit::calm(Game& game) {
     motion_.feet = before_ = e && e->bindParent != kNoEntity ? e->origin : home_;
     yaw_ = yawBefore_ = homeYaw_;
     patrolAt_ = 0;
+    tuning_.capsule = whole_, squeeze_ = 0;
     enter(game, State::Idle);
 }
 
@@ -206,7 +209,7 @@ void Bandit::follow(Game& game, float dt, Vec3 goal, float speed) {
     if (!nav.empty() && (path_.points.empty() ? repath_ <= 0 : (repath_ <= 0 && lengthSq(goal - pathGoal_) > 40 * 40) || repath_ < -3)) {
         thread_local NavScratch scratch;
         NavOptions options;
-        options.maxDrop = 200;
+        options.maxDrop = 320;  // the mission has them jump down into halls
         options.obstacles = game.solids().obstacles().data();
         options.obstacleCount = game.solids().obstacles().size();
         nav.findPath(feet, goal, options, scratch, path_);
@@ -233,13 +236,14 @@ void Bandit::follow(Game& game, float dt, Vec3 goal, float speed) {
     if (l < 2) return;
     wish_ = d * (std::min(speed, l / dt * 0.5f) / l);
     // Getting nowhere: open a door that is in the way, or try another line.
-    if (flat(motion_.velocity) < 0.2f * speed) stuck_ += dt;
+    if (actual_ < 0.2f * speed) stuck_ += dt;
     else stuck_ = std::max(0.0f, stuck_ - 2 * dt);
     if (stuck_ > 0.3f)
         for (const Entity& e : game.world().entities())
             if (e.className == "idDoor_Parametric" && e.present() && lengthSq(e.origin - feet) < 120 * 120)
                 if (DoorLogic* door = doorOf(game.world().get(e.id)); door && !door->locked() && door->state() == DoorLogic::State::Closed)
                     game.world().use(e.id, entity_);
+    if (stuck_ > 0.5f && squeeze_ <= 0) squeeze_ = 1.5f;  // the way may lead through a gap that is too tight for it
     if (stuck_ > 0.8f) {
         const float side = game.random(-1, 1) < 0 ? -1.0f : 1.0f;
         wish_ = Vec3{-d.y, d.x, 0} * (side * speed / l);
@@ -482,6 +486,7 @@ void Bandit::step(Game& game, float dt) {
     yawBefore_ = yaw_;
     if (dead()) {
         inState_ += dt;
+        checkFloor(game);
         const bool resting = player_.finished() && motion_.grounded && inState_ > 1;
         if (resting) return;
         tuning_.capsule.height = 2 * tuning_.capsule.radius;
@@ -512,12 +517,36 @@ void Bandit::step(Game& game, float dt) {
         else turnTo(yawTo(motion_.feet, lastKnown_), dt);
     }
     if (turret_) wish_ = {};
-    // Standing on the spot costs nothing.
+    // Standing on the spot costs next to nothing.
+    squeeze(game, dt);
+    if (!carried) checkFloor(game);
     if (!carried && (lengthSq(wish_) > 0 || !motion_.grounded || lengthSq(motion_.velocity) > 1))
         motion_.step(dt, wish_, 0, tuning_, LevelSolids::Query(game.solids(), Mover::Character, entity_));
     motion_.settle(dt);
+    actual_ = flat(motion_.feet - before_) / dt;
     animate(game, dt);
     game.world().setTransform(entity_, motion_.feet, Axis::fromAngles(0, yaw_ * 180 / kPi, 0));
+}
+
+// Navigation lets characters through some gaps that their capsules do not fit. Being thin for a moment helps,
+// and lasts until there is room again.
+void Bandit::squeeze(Game& game, float dt) {
+    if (squeeze_ > 0) {
+        squeeze_ -= dt;
+        tuning_.capsule.radius = 0.4f * whole_.radius, tuning_.capsule.height = 0.6f * whole_.height;
+    } else if (tuning_.capsule.radius < whole_.radius) {
+        Contact c;
+        const LevelSolids::Query solid(game.solids(), Mover::Character, entity_);
+        if (!solid.deepest(whole_, motion_.feet, 0.15f * whole_.radius, c)) tuning_.capsule = whole_;
+    }
+}
+
+// What one stands on can go away.
+void Bandit::checkFloor(Game& game) {
+    if (!motion_.grounded || --floorWait_ > 0) return;
+    floorWait_ = 6;
+    const LevelSolids::Query solid(game.solids(), Mover::Character, entity_);
+    if (!solid.support(tuning_.capsule, motion_.feet, 0.1f * tuning_.capsule.radius, tuning_.minGroundZ)) motion_.grounded = false;
 }
 
 void Bandit::hurt(Game& game, const HitBox* where, Vec3 from) {

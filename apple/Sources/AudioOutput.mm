@@ -19,6 +19,7 @@
 - (instancetype)initWithMixer:(rage::Mixer*)mixer {
     if (!(self = [super init])) return nil;
     _mixer = mixer;
+    _background = UIApplication.sharedApplication.applicationState == UIApplicationStateBackground;
     NSNotificationCenter* center = NSNotificationCenter.defaultCenter;
     AVAudioSession* session = AVAudioSession.sharedInstance;
     [center addObserver:self
