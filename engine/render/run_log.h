@@ -52,6 +52,10 @@ size_t peakBytes();  // of sample()
 // An error that is about to end the program, for example an Objective-C exception. Not for signal handlers.
 void exception(const std::string& name, const std::string& why, const std::vector<uintptr_t>& calls = {});
 
+// For threads other than the one that called open(): from here until the thread ends, running out of stack can be told
+// from other ends. Cheap when called again.
+void guardThread();
+
 // Forgets everything, so that open() can be used again. For tests.
 void reset();
 

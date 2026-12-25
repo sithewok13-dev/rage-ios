@@ -382,6 +382,18 @@ TEST(recovers_from_its_back) {
     CHECK(d.v.up().z > 0.95f && d.v.groundedWheels() == 4);
 }
 
+TEST(goes_back_along_its_way) {
+    Ground g;
+    Drive d(g.floor(), {-9000, 0, 0});
+    d.run(8, go(1));
+    const float x = d.v.position().x;
+    d.v.goBack(1500);
+    CHECK(d.v.position().x < x - 1450 && d.v.position().x > x - 2600);
+    CHECK(length(d.v.velocity()) < 1);
+    d.v.goBack(1e6f);  // there is nothing so far away: to the start
+    CHECK_NEAR(d.v.position().x, -9000, 5);
+}
+
 TEST(recovers_when_wedged_or_lost) {
     // Walls all around: neither ahead nor back.
     Ground g;

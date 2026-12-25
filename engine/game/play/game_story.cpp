@@ -14,6 +14,7 @@ constexpr float kGetOffSpeed = 150;       // units per second
 constexpr float kRunOverSpeed = 260;
 constexpr float kRoadAhead = 1100;        // how far along the road the arrow points
 constexpr float kNearGoal = 1500;         // closer than that it points straight at it
+constexpr float kLongWalk = 7000;         // to a goal further away than that one drives
 constexpr uint8_t kPlayerState = 1, kCarState = 1, kLevelState = 1;  // versions
 
 const char* const kPlayerPart = "player";
@@ -262,13 +263,22 @@ void Game::stepStory(const GameInput& in) {
 void Game::findWay() {
     const Objective o = options_.story->objective(*world_);
     objective_ = o.noteKey.empty() ? "" : assets_.strings.get(o.noteKey);
-    wayKnown_ = o.hasPlace;
+    if (const std::string who = o.personKey.empty() ? "" : assets_.strings.get(o.personKey); !who.empty()) objective_ = "Talk to " + who;
+    wayKnown_ = o.hasPlace, wayToCar_ = false;
     if (!o.hasPlace) return;
     way_ = wayTo_ = o.place;
-    if (assets_.roads.empty() || length(o.place - motion_.feet) < kNearGoal) return;
+    if (car_) {
+        const Vec3 car = car_->vehicle.position();
+        const float far = length(o.place - motion_.feet);
+        if (o.entity == car_->entity) way_ = wayTo_ = car;  // wherever it was left
+        // First to the vehicle, if that is worth the way.
+        else if (!driving() && far > kLongWalk && length(car - motion_.feet) + length(o.place - car) * 0.5f < far && (assets_.car->key.empty() || inventory_.count(assets_.car->key) > 0))
+            way_ = wayTo_ = car, wayToCar_ = true;
+    }
+    if (assets_.roads.empty() || length(wayTo_ - motion_.feet) < kNearGoal) return;
     // Along the road, unless that is far from here or from there.
-    const std::vector<RoadPoint> road = assets_.roads.route(motion_.feet, o.place);
-    if (road.size() < 2 || length(road.back().position - o.place) > 6000) return;
+    const std::vector<RoadPoint> road = assets_.roads.route(motion_.feet, wayTo_);
+    if (road.size() < 2 || length(road.back().position - wayTo_) > 6000) return;
     size_t at = 0;
     for (size_t i = 0; i < road.size() && i < 40; ++i)
         if (lengthSq(road[i].position - motion_.feet) < lengthSq(road[at].position - motion_.feet)) at = i;
@@ -356,14 +366,17 @@ bool Game::useStory(const GameInput&, bool pressed) {
         if (pressed) take(best);
         return true;
     }
-    if (car_ && car_->vehicle.canEnter(motion_.feet)) {
+    if (const bool over = car_ && car_->vehicle.canTurnOver(motion_.feet); over || (car_ && car_->vehicle.canEnter(motion_.feet))) {
         const std::string& need = assets_.car->key;
         if (!need.empty() && inventory_.count(need) == 0) {
             prompt_ = "The key is missing";
             return false;
         }
-        prompt_ = "Drive";
-        if (pressed) enterCar();
+        prompt_ = over ? "Turn over and drive" : "Drive";
+        if (pressed) {
+            if (over) car_->vehicle.recover();
+            enterCar();
+        }
         return true;
     }
     return false;

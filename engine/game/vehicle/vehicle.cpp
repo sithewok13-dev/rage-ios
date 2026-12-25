@@ -167,6 +167,8 @@ bool Vehicle::place(Vec3 position, float yaw) {
     return ok;
 }
 
+void Vehicle::put(const RigidTransform& pose) { settleAt({pose.translation + rotate(pose.rotation, spec_.centreOfMass), pose.rotation}); }
+
 void Vehicle::recover() {
     ++recoveries_;
     // Where it is, if it only fell over. Being wedged needs to get away from here.
@@ -185,6 +187,19 @@ void Vehicle::recover() {
         found = touching(s.centre, s.rotation) < 2 && !buried(s.centre);
     }
     if (!found) s = start_;
+    settleAt(s);
+    event(VehicleEvent::Type::Recovered, 0, centre_);
+}
+
+void Vehicle::goBack(float distance) {
+    Safe s = start_;
+    while (!safe_.empty()) {
+        s = safe_.back();
+        if (length(s.centre - centre_) >= distance) break;
+        safe_.pop_back();
+        s = start_;
+    }
+    s.centre += rotate(s.rotation, {0, 0, 2});
     settleAt(s);
     event(VehicleEvent::Type::Recovered, 0, centre_);
 }
@@ -514,8 +529,11 @@ void Vehicle::step(const DriveInput& in) {
         }
 }
 
-bool Vehicle::canEnter(Vec3 feet) const {
-    if (length(velocity_) > 150 || up().z < 0.3f) return false;
+bool Vehicle::canEnter(Vec3 feet) const { return up().z >= 0.3f && near(feet); }
+bool Vehicle::canTurnOver(Vec3 feet) const { return up().z < 0.3f && near(feet); }
+
+bool Vehicle::near(Vec3 feet) const {
+    if (length(velocity_) > 150) return false;
     const Vec3 d = rotate(conjugate(rotation_), feet - pose().translation);
     const Vec3 c{clampf(d.x, spec_.box.min.x, spec_.box.max.x), clampf(d.y, spec_.box.min.y, spec_.box.max.y), clampf(d.z, 0, spec_.box.max.z)};
     return length(d - c) < 60;

@@ -1,5 +1,6 @@
 // The run log: what it writes, and what the next run makes of the ways in which a program can end.
 #include <signal.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -66,6 +67,11 @@ void work(size_t used, size_t free) {
 }
 constexpr size_t MB = 1 << 20;
 volatile uintptr_t nowhere = 0x10;  // unknown to the compiler
+int useUp(int n) {
+    volatile char room[4096];
+    room[n % 4096] = char(n);
+    return n == 0 ? 0 : useUp(n + 1) + room[(n + 1) % 4096];
+}
 
 }  // namespace
 
@@ -104,6 +110,26 @@ TEST(run_log_records_crashes) {
     CHECK(run([] { std::thread([] { *reinterpret_cast<volatile int*>(nowhere) = 1; }).join(); }) == SIGSEGV);
     CHECK(has(text(), "at address 0x10"));
     CHECK(next().end == runlog::End::Crash);
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    // Without a stack left; the handler has one of its own.
+    CHECK(run([] {
+              std::thread([] {
+                  runlog::guardThread();
+                  runlog::guardThread();
+                  useUp(1);
+              }).join();
+          }) != 0);
+    CHECK(next().end == runlog::End::Crash);
+    // Out of memory inside of the log itself: it must end, with the reason.
+    CHECK(run([] {
+              const std::string large(size_t(200) << 20, 'x');
+              const rlimit little{size_t(16) << 20, size_t(16) << 20};
+              if (setrlimit(RLIMIT_DATA, &little) != 0) _exit(5);
+              alarm(20);
+              runlog::phase(large);
+          }) == SIGABRT);
+    CHECK(next().end == runlog::End::Exception);
+#endif
     CHECK(run([] { std::abort(); }) == SIGABRT);
     CHECK(next().end == runlog::End::Crash);
     CHECK(run([] { std::thread([] { throw std::runtime_error("cannot read /home/somebody/file"); }).join(); }) == SIGABRT);

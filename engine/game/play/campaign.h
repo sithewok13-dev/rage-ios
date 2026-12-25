@@ -43,9 +43,14 @@ public:
     bool save(Game& game, std::string& error);
     // The same in two halves: the second takes a while on some devices, and may run on another thread.
     std::vector<uint8_t> pack(Game& game);
+    // A file that is there but cannot be read, because it is from another version perhaps, is not lost: it is kept
+    // under another name, "... (old).dat".
     bool write(const std::vector<uint8_t>& packed, std::string& error) const;
     // The player goes on to the next level: map() is that one afterwards.
     void leave(Game& game);
+    // After leave(), before the next level is there: a save that goes on where that one is entered. Loading takes the
+    // most memory, so it may be the last thing the program does.
+    std::vector<uint8_t> pack();
 
     // The file without which there is nothing to see of a level, as "virtualtextures/wasteland1.pages", or empty.
     std::string missingFor(const std::string& map) const;

@@ -50,6 +50,8 @@ public:
 
     // Stands it on the ground below or a little above `position`. False if there is none; then it is put there as is.
     bool place(Vec3 position, float yaw);
+    // Puts it just so, at rest and in the air or not, as pose() has it.
+    void put(const RigidTransform& pose);
     void step(const DriveInput& input);  // exactly kStep
     std::vector<VehicleEvent> takeEvents() { return std::exchange(events_, {}); }
 
@@ -95,8 +97,13 @@ public:
     void recover();
     int recoveries() const { return recoveries_; }
 
+    // Back to a place where it drove a while ago, at least so far from here if there is one.
+    void goBack(float distance);
+
     // Near enough and slow enough to get in, for someone standing at `feet`.
     bool canEnter(Vec3 feet) const;
+    // The same, but it lies on its side or back: recover() first.
+    bool canTurnOver(Vec3 feet) const;
     // Where the driver gets out: beside it if there is room, else behind, in front or on top. False if there is
     // nowhere to stand.
     bool findExit(const SolidQuery& solids, const Capsule& body, Vec3& feet) const;
@@ -127,6 +134,7 @@ private:
     bool buried(Vec3 middle) const;
     bool standAt(Vec3 near, float yaw, Safe& out) const;
     void settleAt(const Safe& s);
+    bool near(Vec3 feet) const;
     void watch(const DriveInput& input);
     void event(VehicleEvent::Type t, float strength, Vec3 at) { events_.push_back({t, strength, at}); }
 

@@ -53,6 +53,10 @@ struct GpuScene {
     std::shared_ptr<PageFeedback> feedback;
     uint32_t frame = 0;
     size_t bytes = 0;  // of graphics memory
+    // The GPU did not do what filled the pages, for example because the app was just leaving the screen. They are read
+    // again with the next frame. Set by completion handlers.
+    std::atomic<bool> pagesLost{false};
+    uint32_t poolWait = 0;  // frames since a pool without a texture was tried again
 };
 
 struct FrameStats {
@@ -88,8 +92,9 @@ public:
                                  NSUInteger width, NSUInteger height, const rage::DynamicFrame* dynamic = nullptr);
 
     // Main thread. Makes do with at most `bytes` for the pages of virtual textures. With `keep`, what is loaded and
-    // still fits stays, but for a moment old and new textures exist together. False if nothing could be freed.
-    bool shrinkPages(GpuScene& scene, size_t bytes, bool keep);
+    // still fits stays, but for a moment old and new textures exist together. False if nothing could be freed, which
+    // is always so in the background: it takes the GPU.
+    bool shrinkPages(const std::shared_ptr<GpuScene>& scene, size_t bytes, bool keep);
 
     // Main thread. iOS refuses GPU work of apps in the background, so uploads wait until this is over.
     void setInBackground(bool background);
@@ -114,6 +119,7 @@ private:
     // app went to the background meanwhile. Returns the error, or nil.
     NSError* runUpload(const std::function<void(id<MTLBlitCommandEncoder>)>& encode);
     id<MTLTexture> makePool(const rage::PagePool& pool);
+    bool fillPools(GpuScene& scene);
     bool createPages(const rage::Scene& scene, GpuScene& g, std::string& error);
     // Call in this order, all with the same slot.
     void prepare(GpuScene& scene, const FrameCamera& camera, const rage::DynamicFrame* dynamic, NSUInteger width,
@@ -125,7 +131,7 @@ private:
                      NSUInteger width, NSUInteger height, FrameSlot& slot);
     void copyPages(id<MTLBlitCommandEncoder> blit, GpuScene& scene, const std::vector<rage::PageStreamer::Upload>& uploads,
                    id<MTLBuffer> staging);
-    void copyTables(id<MTLBlitCommandEncoder> blit, GpuScene& scene,
+    bool copyTables(id<MTLBlitCommandEncoder> blit, GpuScene& scene,  // false without memory
                     const std::vector<rage::PageStreamer::TableChange>& changes);
     void finish(id<MTLCommandBuffer> cmd, const std::shared_ptr<GpuScene>& scene);
     id<MTLTexture> uploadTexture(const rage::Texture& t, id<MTLBlitCommandEncoder> blit, id<MTLBuffer> staging,

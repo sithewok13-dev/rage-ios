@@ -56,13 +56,30 @@ std::vector<uint8_t> Campaign::pack(Game& game) {
 }
 
 bool Campaign::write(const std::vector<uint8_t>& packed, std::string& error) const {
-    return saveFile_.empty() || writeSaveFile(saveFile_, packed, error);
+    if (saveFile_.empty()) return true;
+    SaveInfo info;
+    std::string why;
+    if (!saved(info, why) && !why.empty()) {
+        namespace fs = std::filesystem;
+        const fs::path file(saveFile_);
+        std::error_code ec;
+        for (int i = 1; i < 100; ++i) {
+            const fs::path old = file.parent_path() / (file.stem().string() + (i == 1 ? " (old)" : " (old " + std::to_string(i) + ")") + file.extension().string());
+            if (fs::exists(old, ec)) continue;
+            fs::rename(file, old, ec);
+            break;
+        }
+        if (ec) return error = "the saved game that is there cannot be read or put aside: " + ec.message(), false;
+    }
+    return writeSaveFile(saveFile_, packed, error);
 }
 
 void Campaign::leave(Game& game) {
     game.store();
     story_->leave(game.world());
 }
+
+std::vector<uint8_t> Campaign::pack() { return story_->save(int64_t(std::time(nullptr))); }
 
 std::string Campaign::missingFor(const std::string& map) const {
     if (!game_ || map.empty()) return {};

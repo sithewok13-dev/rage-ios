@@ -126,6 +126,81 @@ TEST(a_vehicle_needs_its_key_and_stays_where_it_was_left) {
     CHECK(t.enter() && t.game().car() && length(t.game().car()->vehicle.position() - parked) < 5);
 }
 
+TEST(a_vehicle_on_its_back_can_be_used_again) {
+    Trip t;
+    CHECK(t.enter());
+    t.campaign.story().give(kKey, 1);
+    Vehicle& v = t.game().car()->vehicle;
+    v.put({axisAngle({1, 0, 0}, kPi), v.position() + Vec3{0, 0, 90}});
+    t.rig.run(2);
+    CHECK(v.up().z < 0.3f);
+    t.game().placePlayer(v.position() + Vec3{0, 90, 0} - Vec3{0, 0, v.position().z}, -kPi / 2);
+    CHECK(!v.canEnter(t.game().playerFeet()) && v.canTurnOver(t.game().playerFeet()));
+    t.rig.run(0.1);
+    CHECK(!t.game().hud().prompt.empty());
+    t.press(&GameInput::use);
+    CHECK(t.game().driving() && v.up().z > 0.9f);
+    t.rig.run(2, forward());
+    CHECK(t.game().hud().speed > 10);
+}
+
+TEST(dying_in_the_vehicle_leads_back_along_the_road) {
+    Trip t;
+    CHECK(t.enter());
+    t.campaign.story().give(kKey, 1);
+    t.game().placePlayer({-300, 85, 0}, -kPi / 2);
+    t.press(&GameInput::use);
+    CHECK(t.game().driving());
+    t.rig.run(3, forward());
+    const Vec3 at = t.game().playerFeet();
+    t.game().world().damage(t.game().world().player(), 1e6f, kNoEntity);
+    t.rig.run(0.5);
+    CHECK(!t.game().playerAlive() && t.game().hud().prompt.empty());
+    t.rig.run(5);
+    CHECK(t.game().playerAlive() && t.game().driving() && t.game().playerFeet().x < at.x - 200);
+    t.rig.run(1, forward());
+    CHECK(t.game().hud().speed > 5);
+}
+
+TEST(a_trip_is_saved_before_the_next_level_loads) {
+    Trip t;
+    CHECK(t.enter());
+    t.campaign.story().give(kKey, 1);
+    t.campaign.story().goTo("game/cave", "mouth");
+    t.campaign.leave(t.game());
+    CHECK(t.campaign.write(t.campaign.pack(), t.error));
+    // The app ends here and starts again.
+    CHECK(t.campaign.resume(t.error) && t.campaign.map() == "game/cave" && t.enter());
+    CHECK(std::fabs(t.game().playerFeet().x - 50) < 1 && t.game().inventory().count(kKey) == 1);
+}
+
+TEST(a_save_that_cannot_be_read_is_kept) {
+    Trip t;
+    CHECK(t.enter());
+    const auto put = [&](const char* text) {
+        std::FILE* f = std::fopen(t.file.c_str(), "wb");
+        std::fputs(text, f);
+        std::fclose(f);
+    };
+    const auto size = [](const std::string& file) {
+        std::FILE* f = std::fopen(file.c_str(), "rb");
+        if (!f) return -1L;
+        std::fseek(f, 0, SEEK_END);
+        const long n = std::ftell(f);
+        std::fclose(f);
+        return n;
+    };
+    const std::string stem = t.file.substr(0, t.file.size() - 4);
+    put("abc");
+    CHECK(t.campaign.save(t.game(), t.error) && size(stem + " (old).sav") == 3);
+    CHECK(t.campaign.save(t.game(), t.error) && size(stem + " (old 2).sav") == -1);  // a good one is replaced
+    put("abcd");
+    CHECK(t.campaign.save(t.game(), t.error) && size(stem + " (old).sav") == 3 && size(stem + " (old 2).sav") == 4);
+    SaveInfo info;
+    CHECK(t.campaign.saved(info, t.error));
+    std::remove((stem + " (old).sav").c_str()), std::remove((stem + " (old 2).sav").c_str());
+}
+
 TEST(what_is_carried_is_listed_for_people) {
     Trip t;
     t.rig.files["inventoryitem/inventory/parts/rag"] = "{ edit = { displayName = \"Rag\"; maxCount = 10; } }";

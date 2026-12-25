@@ -1,6 +1,8 @@
 #include "engine/formats/page_atlas.h"
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstring>
 #include <exception>
 #include <memory>
@@ -87,10 +89,26 @@ void halve(const uint8_t* src, uint32_t w, uint8_t* dst) {
             }
 }
 
-// The game's shaders double the stored colour of baked surfaces, in display space.
+// The game's shaders double the stored colour of baked surfaces, in display space. Sunlit ground then is far above white,
+// and just cutting it off leaves nothing of the ground, so the brightest of a pixel's colours bends towards white from
+// kKnee on, and the others keep their share of it.
 void brighten(uint8_t* rgba, size_t pixels) {
-    for (size_t i = 0; i < pixels * 4; ++i)
-        if (i % 4 != 3) rgba[i] = uint8_t(std::min(255, rgba[i] * 2));
+    constexpr float kKnee = 0.6f;
+    struct Table {
+        uint16_t factor[256];  // times 128
+        Table() {
+            for (int i = 0; i < 256; ++i) {
+                const float twice = float(i) * 2 / 255;
+                const float shown = twice <= kKnee ? twice : kKnee + (1 - kKnee) * (1 - std::exp(-(twice - kKnee) / (1 - kKnee)));
+                factor[i] = uint16_t(i ? std::lround(shown * 255 / float(i) * 128) : 256);
+            }
+        }
+    };
+    static const Table table;
+    for (uint8_t* p = rgba; p < rgba + pixels * 4; p += 4) {
+        const uint32_t f = table.factor[std::max({p[0], p[1], p[2]})];
+        for (int c = 0; c < 3; ++c) p[c] = uint8_t(std::min(255u, (p[c] * f + 64) >> 7));
+    }
 }
 
 }  // namespace

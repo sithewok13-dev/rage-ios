@@ -124,7 +124,7 @@ static NSString* text(const std::string& s) {
     _prompt.frame = CGRectMake(middle - 160, CGRectGetHeight(self.bounds) * 0.62, 320, 22);
     _gear.frame = CGRectMake(middle - 160, bottom - 58, 320, 16);
     _arrow.position = CGPointMake(middle, CGRectGetMinY(b) + 62);
-    _distance.frame = CGRectMake(middle - 60, CGRectGetMinY(b) + 71, 120, 15);
+    _distance.frame = CGRectMake(middle - 120, CGRectGetMinY(b) + 71, 240, 15);
     // The buttons for the answer are below it, to the right.
     const CGFloat width = std::min<CGFloat>(480, b.size.width - 40), top = CGRectGetMinY(b) + 58;
     _offer.frame = CGRectMake(middle - width / 2, top, width, std::max<CGFloat>(120, bottom - 112 - top));
@@ -181,7 +181,8 @@ static void put(UILabel* label, NSString* s) {
     _arrow.affineTransform = CGAffineTransformMakeRotation(-hud.wayYaw);
     [CATransaction commit];
 
-    put(_distance, !way ? @"" : hud.wayMeters < 1000 ? [NSString stringWithFormat:@"%d m", int(hud.wayMeters)] : [NSString stringWithFormat:@"%.1f km", double(hud.wayMeters) / 1000]);
+    NSString* far = !way ? @"" : hud.wayMeters < 1000 ? [NSString stringWithFormat:@"%d m", int(hud.wayMeters)] : [NSString stringWithFormat:@"%.1f km", double(hud.wayMeters) / 1000];
+    put(_distance, way && !hud.wayName.empty() ? [NSString stringWithFormat:@"%@, %@", text(hud.wayName), far] : far);
     put(_health, [NSString stringWithFormat:@"%d", int(std::ceil(hud.health))]);
     NSString* count = hud.reloading ? [NSString stringWithFormat:@"- / %d", hud.reserve] : [NSString stringWithFormat:@"%d / %d", hud.clip, hud.reserve];
     if (hud.fists) count = @"";

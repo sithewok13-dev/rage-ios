@@ -22,7 +22,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <memory>
 #include <mutex>
+#include <new>
 
 namespace rage {
 namespace runlog {
@@ -373,12 +375,43 @@ size_t peakBytes() {
 }
 
 void exception(const std::string& name, const std::string& why, const std::vector<uintptr_t>& calls) {
-    std::lock_guard<std::mutex> lock(lock_);
+    // It may have come out of a function here that holds the lock. Then there is no line, but still the reason.
+    std::unique_lock<std::mutex> lock(lock_, std::try_to_lock);
+    for (int i = 0; i < 50 && !lock.owns_lock(); ++i) {
+        usleep(2000);
+        (void)lock.try_lock();
+    }
     if (!state_) return;
     copy(state_->why, sizeof(state_->why), hidden(name + ", " + why));
     state_->exception = 1;
+    if (!lock.owns_lock()) return;
     add("!! ERROR " + name + ": " + why);
     for (uintptr_t a : calls) writeAddress(a);
+}
+
+void guardThread() {
+    if (!options_.catchCrashes || !state_) return;
+    struct Stack {
+        std::unique_ptr<char[]> memory{new (std::nothrow) char[sizeof(signalStack_)]};
+        Stack() {
+            stack_t now{}, own{};
+            if (!memory || sigaltstack(nullptr, &now) != 0 || !(now.ss_flags & SS_DISABLE)) {
+                memory.reset();
+                return;
+            }
+            own.ss_sp = memory.get(), own.ss_size = sizeof(signalStack_);
+            sigaltstack(&own, nullptr);
+        }
+        ~Stack() {
+            if (!memory) return;
+            stack_t none{};
+            none.ss_flags = SS_DISABLE;
+            none.ss_size = sizeof(signalStack_);  // some systems look at it all the same
+            sigaltstack(&none, nullptr);
+        }
+    };
+    thread_local Stack stack;
+    (void)stack;
 }
 
 void reset() {

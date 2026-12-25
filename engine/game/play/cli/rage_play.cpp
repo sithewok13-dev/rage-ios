@@ -62,6 +62,7 @@ const char* kUsage =
     "  take ENTITY                 the bot walks up to a thing and uses it\n"
     "  walk ENTITY|X,Y,Z [SECONDS] on foot along the roads and paths of an open level\n"
     "  board | leave               the vehicle\n"
+    "  tip                         turn the vehicle on its back\n"
     "  drive ENTITY|X,Y,Z [SECONDS]  along the roads, until it is there\n"
     "  ride ENTITY|X,Y,Z SECONDS   the same, but only for so long\n"
     "  thumb CLUMSY BOOST          how the bot drives: 0 to 1, and 0 or 1\n"
@@ -73,21 +74,22 @@ const char* kUsage =
     "  show ENTITY                 as if the level showed it\n"
     "  until TEXT [SECONDS]        do nothing until a line with it turns up in the log\n"
     "  state                       print health, ammunition, mission and bandits\n"
-    "  expect job NAME STATE | alive | dead | kills N | phase NAME | map NAME | item NAME N | driving yes|no\n"
+    "  expect job NAME STATE | alive | dead | kills N | phase NAME | map NAME | item NAME N | driving yes|no |\n"
+    "         way ENTITY|vehicle|no      where the arrow leads, within 5 m\n"
     "                              fail unless it is so\n";
 
 // The first job, as a player would go about it: listen, take what lies ready, drive there, fight, drive back.
 const char* const kLoop[] = {
-    "wait", "2", "visit", "pcinteractions/hagar/dan", "20", "resume", "talk", "60", "answer", "no",
-    "wait", "1", "talk", "60", "answer", "yes", "wait", "0.5", "expect", "job", "jobs/wasteland1/hagar/quell_bandit_threat", "ACCEPTED", "resume",
+    "wait", "1", "expect", "way", "ai_settlers_wasteland1_dan_hagar_1", "wait", "1", "visit", "pcinteractions/hagar/dan", "20", "resume", "talk", "60", "answer", "no",
+    "wait", "1", "talk", "60", "answer", "yes", "wait", "0.5", "expect", "job", "jobs/wasteland1/hagar/quell_bandit_threat", "ACCEPTED", "resume", "expect", "way", "dan_pistol_1",
     "take", "dan_pistol_1", "take", "dan_sixpack_1", "take", "dan_sixpack_2", "take", "dan_sixpack_3", "take", "prop_health_bandages_dan_2", "wait", "12",
-    "expect", "item", "weapon/pistol", "1", "expect", "item", "inventory/keys/jetter", "1", "resume", "state",
+    "expect", "item", "weapon/pistol", "1", "expect", "item", "inventory/keys/jetter", "1", "resume", "expect", "way", "vehicle_jetter_hagar", "state",
     "go", "vehicle_jetter_hagar", "20", "board", "expect", "driving", "yes", "ride", "info_null_ghostreturn", "20", "resume", "drive", "info_null_ghostreturn", "90", "leave", "resume", "state",
     "walk", "volume_showgui_leveltransition_ghost_hideout", "60", "travel", "game/wasteland1/ghost_hideout", "resume", "state",
     "hideout",
-    "expect", "job", "jobs/wasteland1/hagar/quell_bandit_threat", "READYTOTURNIN", "resume", "state",
-    "go", "-5900,40,130", "20", "go", "-5900,-240,5", "20", "go", "volume_showgui_leveltransition_1", "60", "travel", "game/wasteland1/wasteland1", "resume", "state",
-    "walk", "info_null_ghostreturn", "60", "board", "ride", "-13288,-6808,48", "15", "resume", "drive", "-13288,-6808,48", "150", "leave", "resume", "state",
+    "expect", "job", "jobs/wasteland1/hagar/quell_bandit_threat", "READYTOTURNIN", "resume", "expect", "way", "volume_showgui_leveltransition_1", "state",
+    "go", "-5900,40,130", "20", "go", "-5900,-240,5", "20", "go", "volume_showgui_leveltransition_1", "60", "travel", "game/wasteland1/wasteland1", "resume", "expect", "way", "vehicle", "state",
+    "walk", "info_null_ghostreturn", "60", "board", "expect", "way", "ai_settlers_wasteland1_dan_hagar_1", "ride", "-13288,-6808,48", "15", "resume", "drive", "-13288,-6808,48", "150", "leave", "resume", "state",
     "visit", "pcinteractions/hagar/dan", "60", "talk", "20",
     "expect", "job", "jobs/wasteland1/hagar/quell_bandit_threat", "COMPLETED", "expect", "item", "playerarmor/arkarmor", "1", "resume", "state",
 };
@@ -233,6 +235,7 @@ public:
         const Vec3 p = game->playerFeet();
         std::printf("%8.2f  state %s health %.0f ammo %d/%d kills %d at (%.0f %.0f %.0f) yaw %.0f objective \"%s\"%s\n", game->seconds(), phaseName(game->phase()), double(h.health),
                     h.clip, h.reserve, h.kills, double(p.x), double(p.y), double(p.z), double(game->yaw() * 180 / kPi), h.objective.c_str(), h.prompt.empty() ? "" : (" prompt " + h.prompt).c_str());
+        if (h.way) std::printf("          the way: %.0f m, turn %.0f degrees%s\n", double(h.wayMeters), double(h.wayYaw * 180 / kPi), h.wayName.empty() ? "" : (", " + h.wayName).c_str());
         std::printf("          %s%s%s, %d of %s, money %d\n", h.weapon.c_str(), h.ammo.empty() ? "" : " with ", h.ammo.c_str(), h.throwables, h.throwable.empty() ? "nothing to throw" : h.throwable.c_str(), h.money);
         for (const auto& b : game->bandits()) {
             const Entity* e = game->world().get(b->entity());
@@ -539,6 +542,11 @@ int main(int argc, char** argv) {
                 else run(0.3f, {});
             }
             if (s.game->driving() != in) fail(c), s.state();
+        } else if (c == "tip") {
+            Vehicle& v = s.game->car()->vehicle;
+            v.put({axisAngle({1, 0, 0}, kPi * 0.95f), v.position() + Vec3{0, 0, 90}});
+            run(3, {});
+            if (v.up().z > 0.3f) fail("tip");
         } else if (c == "thumb") {
             clumsy = number(0.5f), boost = number(0) > 0;
         } else if (c == "drive" || c == "ride" || c == "walk") {
@@ -598,6 +606,8 @@ int main(int argc, char** argv) {
                 continue;
             }
             s.campaign->leave(*s.game);
+            // As if the program ended on the way.
+            if (!saveFile.empty() && (!s.campaign->write(s.campaign->pack(), error) || !s.campaign->resume(error))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
             if (!s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
             if (s.campaign->map() != map) fail("travel: this is " + s.campaign->map());
         } else if (c == "resume") {
@@ -661,6 +671,13 @@ int main(int argc, char** argv) {
                 if (s.game->inventory().count(item) < n) fail("expect item " + item + ", there are " + std::to_string(s.game->inventory().count(item)));
             } else if (what == "driving") {
                 if (s.game->driving() != (word() == "yes")) fail("expect driving");
+            } else if (what == "way") {
+                const std::string to = word();
+                run(0.6f, {});  // it is found now and then
+                const HudState h = s.game->hud();
+                Vec3 p;
+                if (to == "no" ? h.way : !h.way || (to == "vehicle") != !h.wayName.empty()) fail("expect way " + to), s.state();
+                else if (to != "no" && to != "vehicle" && (!place(to, p) || std::fabs(length(p - s.game->playerFeet()) / 39.37f - h.wayMeters) > 5)) fail("expect way " + to), s.state();
             } else {
                 return std::fputs(kUsage, stderr), 2;
             }

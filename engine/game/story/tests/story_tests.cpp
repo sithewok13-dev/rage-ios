@@ -339,6 +339,66 @@ TEST(there_and_back_with_a_save_at_every_stage) {
     CHECK(r->story.jobs().state(kJob) == JobState::Completed && r->story.count("inventory/coin") == 15);
 }
 
+TEST(the_objective_leads_there_and_back) {
+    Rig r;
+    r.files["job/jobs/fetch"].insert(r.files["job/jobs/fetch"].find("jobNameId"),
+                                     "jobType = \"JOBTYPE_REQUIRED\"; relevantMaps = { num = 1; item[0] = \"maps/game/cave.map\"; }"
+                                     " jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/go\"; } readyJobNotes = { num = 1; item[0] = \"note/back\"; }"
+                                     " readyJobNotesRemove = { num = 1; item[0] = \"note/go\"; } completeJobNotesRemove = { num = 1; item[0] = \"note/back\"; } } ");
+    r.files["jobnotes/note/go"] = "{ edit = { jobDeclReference = \"jobs/fetch\"; hudInformation = \"#go\"; } }";
+    r.files["jobnotes/note/back"] = "{ edit = { jobDeclReference = \"jobs/fetch\"; hudInformation = \"#back\"; } }";
+    r.files["map/game/cave"] += entity("out", "idVolume_ShowGui_Leveltransition", at(-500, 0) + kBox + "targets = { num = 1; item[0] = \"to_town\"; }") +
+                                entity("to_town", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/town/town\";");
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    // Nobody asked for anything yet: somebody will.
+    Objective o = r.story.objective(*r.world);
+    CHECK(o.noteKey.empty() && o.personKey == "#ann" && o.hasPlace && o.entity == r.world->find("ann")->id);
+    // A job in the background may say so too, and comes first.
+    r.files["job/jobs/meet"] = "{ edit = { completeNPCName = \"#bell\"; acceptedMiniMapTravelEnt = { num = 2; item[0] = \"nobody\"; item[1] = \"bell\"; } } }";
+    r.world->applyJob("jobs/meet", JobState::Accepted);
+    o = r.story.objective(*r.world);
+    CHECK(o.personKey == "#bell" && o.hasPlace && o.entity == r.world->find("bell")->id);
+    // To the level that the job is about.
+    r.world->applyJob(kJob, JobState::Accepted);
+    o = r.story.objective(*r.world);
+    CHECK(o.noteKey == "#go" && o.personKey.empty() && o.hasPlace && o.entity == r.world->find("way")->id);
+    r.story.goTo("game/cave", "mouth");
+    r.story.leave(*r.world);
+    CHECK(r.enter() && !r.story.objective(*r.world).hasPlace);  // here
+    // Out, and to whoever pays.
+    r.world->applyJob(kJob, JobState::ReadyToTurnIn);
+    o = r.story.objective(*r.world);
+    CHECK(o.noteKey == "#back" && o.hasPlace && o.entity == r.world->find("out")->id);
+    r.story.goTo("town", "spot_b");
+    r.story.leave(*r.world);
+    CHECK(r.enter());
+    o = r.story.objective(*r.world);
+    CHECK(o.noteKey == "#back" && o.hasPlace && o.entity == r.world->find("ann")->id);
+}
+
+TEST(a_save_between_two_levels) {
+    Rig r;
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    r.world->applyJob(kJob, JobState::Accepted);
+    r.steps(1);
+    r.story.goTo("game/cave", "mouth");
+    r.story.leave(*r.world);
+    const std::vector<uint8_t> bytes = r.story.save(7);
+    SaveInfo info;
+    std::string error, problem;
+    CHECK(Story::readInfo(bytes, info, error) && info.map == "game/cave" && info.savedAt == 7);
+    Rig b;
+    CHECK(b.story.load(bytes, error) && b.enter(&problem) && problem.empty());
+    CHECK(length(b.world->get(b.world->player())->origin - Vec3{50, 0, 0}) < 0.01f && b.world->layerOn("lay/cup"));
+    CHECK(b.story.jobs().state(kJob) == JobState::Accepted && b.story.count("inventory/coin") == 5);
+    // The level that was left is as it was.
+    b.story.goTo("town", "spot_b");
+    b.story.leave(*b.world);
+    CHECK(b.enter(&problem) && problem.empty() && !b.world->layerOn("lay/new"));
+}
+
 TEST(damaged_saves_change_nothing) {
     Rig r;
     r.story.newGame("town", "spot_a");
