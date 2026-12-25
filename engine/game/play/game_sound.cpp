@@ -42,6 +42,7 @@ void GameSound::play(const SoundCue& c) {
     switch (c.kind) {
     case SoundCue::Kind::Play: system_->play(c.sound, o); break;
     case SoundCue::Kind::Stop: system_->stopOwner(c.owner, c.channel, 0.4f); break;
+    case SoundCue::Kind::StopLoops: system_->stopLoops(c.owner, 0.3f); break;
     case SoundCue::Kind::Voice: {
         const auto [it, fresh] = lines_.try_emplace(c.sound);
         if (fresh) it->second = library_->voiceOverSamples(c.sound);

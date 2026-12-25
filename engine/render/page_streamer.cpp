@@ -540,11 +540,13 @@ bool PageStreamer::wait() {
 
 void PageStreamer::take(size_t most, std::vector<Upload>& uploads, std::vector<TableChange>& changes) {
     uploads.clear(), changes.clear();
+    bool room = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         while (uploads.size() < most && !finished_.empty()) {
             Finished f = std::move(finished_.front());
             finished_.pop_front();
+            room = true;
             Page& state = pages_[f.page];
             if (!state.wanted || state.slot != kNone) continue;
             const uint32_t p = textures_[PageKey::texture(f.page)].pool;
@@ -564,8 +566,9 @@ void PageStreamer::take(size_t most, std::vector<Upload>& uploads, std::vector<T
             uploads.push_back({p, slot / (side * side), in % side, in / side, std::move(f.tile)});
         }
     }
+    // Also when all of them were of no use any more: the readers wait for room.
+    if (room) wake_.notify_all();
     if (uploads.empty()) return;
-    wake_.notify_all();
     // Many or large pieces: everything once is simpler.
     size_t entries = 0, all = 0;
     for (const TableChange& c : changes) entries += size_t(c.width) * c.height;

@@ -39,6 +39,7 @@ public:
     State state() const { return state_; }
     bool dead() const { return state_ == State::Dead; }
     bool fighting() const { return state_ != State::Idle && state_ != State::Search && state_ != State::Dead; }
+    bool threatens() const { return fighting() && sinceSeen_ < 3; }  // knows where the player is
     Vec3 feet() const { return motion_.feet; }
     Vec3 eye() const { return motion_.feet + Vec3{0, 0, eyeHeight_}; }
     Vec3 chest() const { return motion_.feet + Vec3{0, 0, eyeHeight_ * 0.7f}; }
@@ -55,6 +56,8 @@ private:
     void shoot(Game& game, float dt);
     void strike(Game& game, float dt);
     void fire(Game& game);
+    void checkFloor(Game& game);
+    void squeeze(Game& game, float dt);
     void animate(Game& game, float dt);
     void play(Game& game, const std::string& alias, bool loop, float fade = 0.2f);
     std::shared_ptr<const AnimClip> clip(const Game& game, const std::string& alias, size_t variation = 0) const;
@@ -83,6 +86,7 @@ private:
     float inState_ = 0;
     CharacterMotion motion_;
     MotionTuning tuning_;
+    int floorWait_ = 0;           // steps until the next look at the floor
     Vec3 before_;                 // feet one step ago, for drawing in between
     float yaw_ = 0, yawBefore_ = 0, homeYaw_ = 0;
     Vec3 home_, wish_;
@@ -97,6 +101,9 @@ private:
     NavPath path_;
     size_t next_ = 0;
     float repath_ = 0, stuck_ = 0;
+    float actual_ = 0;     // speed over the ground in the last step
+    float squeeze_ = 0;    // seconds left of being thin
+    Capsule whole_;        // the capsule when not
     Vec3 pathGoal_;
     size_t patrolAt_ = 0;
     float patrolWait_ = 0;

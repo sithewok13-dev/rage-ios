@@ -215,6 +215,132 @@ TEST(doors_and_props_block_until_they_move) {
     CHECK(r.game->playerFeet().x < -220);
 }
 
+TEST(jumping_works_uphill_and_when_wedged) {
+    struct Slope : SolidQuery {
+        Vec3 n = normalize(Vec3{-0.4f, 0, 1});
+        bool deepest(const Capsule& c, Vec3 feet, float tolerance, Contact& out) const override {
+            out.normal = out.faceNormal = n;
+            out.depth = c.radius - dot(n, feet + Vec3{0, 0, c.radius});
+            return out.depth > tolerance;
+        }
+        bool support(const Capsule& c, Vec3 feet, float reach, float) const override { return c.radius + reach > dot(n, feet + Vec3{0, 0, c.radius}); }
+    } slope;
+    CharacterMotion up;
+    MotionTuning t;
+    t.capsule.radius = 16, t.capsule.height = 88, t.stepHeight = 20, t.gravity = 1066, t.walkSpeed = 200;
+    up.feet = {0, 0, 5};
+    for (int i = 0; i < 60; ++i) up.step(1 / 60.0f, {200, 0, 0}, 0, t, slope);
+    CHECK(up.grounded);
+    up.step(1 / 60.0f, {200, 0, 0}, 300, t, slope);
+    for (int i = 0; i < 5; ++i) up.step(1 / 60.0f, {200, 0, 0}, 0, t, slope), CHECK(!up.grounded);
+    for (int i = 0; i < 60; ++i) up.step(1 / 60.0f, {200, 0, 0}, 0, t, slope);
+    CHECK(up.grounded);
+
+    // Held up by the edges of two blocks, over nothing that can be stood on.
+    struct Funnel : SolidQuery {
+        bool deepest(const Capsule& c, Vec3 feet, float tolerance, Contact& out) const override {
+            // Two walls that lean away from each other and meet at z = 0.
+            const float s = 0.5f, n = std::sqrt(1 - s * s);
+            const float ball = feet.z + c.radius;
+            float best = tolerance;
+            bool found = false;
+            for (float side : {-1.0f, 1.0f}) {
+                const Vec3 normal{-side * n, 0, s};
+                const float depth = c.radius - (normal.x * feet.x + normal.z * ball);
+                if (depth > best) best = depth, out.depth = depth, out.normal = out.faceNormal = normal, found = true;
+            }
+            return found;
+        }
+        bool support(const Capsule&, Vec3, float, float) const override { return false; }
+    } funnel;
+    CharacterMotion m;
+    m.feet = {0, 0, 60};
+    m.step(1 / 60.0f, {}, 0, t, funnel);
+    CHECK(!m.canJump());
+    for (int i = 0; i < 60; ++i) m.step(1 / 60.0f, {}, 0, t, funnel);
+    CHECK(!m.grounded && m.canJump());
+    const float z = m.feet.z;
+    m.step(1 / 60.0f, {}, 300, t, funnel);
+    m.step(1 / 60.0f, {}, 0, t, funnel);
+    CHECK(m.feet.z > z + 5 && !m.canJump());
+}
+
+TEST(things_cannot_be_used_through_what_covers_them) {
+    const std::string crate = "clipModelInfo = { clipModelName = \"test/crate\"; } renderModelInfo = { model = \"test/crate\"; } solid = true;\n";
+    Rig r;
+    CHECK(r.start(entity("line", "idProp_Zipline", at(130, 0, 80) + "ziplinePathParams = { travelPath = \"way\"; }") + entity("cover", "idDynamicEntity", at(60, 0, 20) + crate) +
+                  entity("way", "idSplinePath", "controlPoints = { num = 2; item[0] = { x = 130; y = 0; z = 100; } item[1] = { x = 900; y = 0; z = 100; } }") +
+                  entity("away", "idTarget_Remove", target("cover"))));
+    GameInput use;
+    use.use = true;
+    r.run(0.1);
+    CHECK(r.game->useTarget() == kNoEntity && r.game->hud().prompt.empty());
+    r.run(0.1, use);
+    CHECK(!r.game->riding());
+    r.game->world().activateByName("away", kNoEntity);
+    r.run(0.1);
+    CHECK(r.game->useTarget() != kNoEntity);
+    r.run(0.1, use);
+    CHECK(r.game->riding());
+}
+
+TEST(bandits_fall_when_the_floor_goes) {
+    const std::string crate = "clipModelInfo = { clipModelName = \"test/crate\"; } renderModelInfo = { model = \"test/crate\"; } solid = true;\n";
+    Rig r;
+    CHECK(r.start(entity("crate", "idDynamicEntity", at(800, 0, 0) + crate) + entity("guy", "idAI2", at(800, 0, 92) + facing(1, 0) + carries("weapon/club")) +
+                  entity("away", "idTarget_Remove", target("crate"))));
+    r.run(1);
+    CHECK(r.bandit("guy").feet().z > 85);
+    r.game->world().activateByName("away", kNoEntity);
+    r.run(1.5);
+    CHECK_NEAR(r.bandit("guy").feet().z, 0, 1);
+}
+
+TEST(respawning_keeps_low_and_keeps_the_end) {
+    Rig r({{{-300, 300, 60}, {300, 900, 70}}});  // a ceiling one has to crouch under
+    r.files["job/m"] = "{ edit = { } }";
+    r.assets.playerStart = "begin";
+    CHECK(r.start(entity("begin", "idPlayerStart", at(0, 0, 0) + target("accept")) + entity("accept", "idTarget_Job", "jobDecl = \"m\"; action = \"TARGETJOB_ACCEPTED\";") +
+                  entity("ready", "idTarget_Job", "jobDecl = \"m\"; action = \"TARGETJOB_READYTOTURNIN\";")));
+    GameInput low = forward();
+    low.crouch = true;
+    r.game->placePlayer({0, 200, 0}, kPi / 2);
+    r.run(3, low);
+    low.forward = 0;
+    r.run(6, low);  // long enough to be a place to come back to
+    const Vec3 safe = r.game->playerFeet();
+    CHECK(safe.y > 350);
+    r.game->world().activateByName("ready", kNoEntity);
+    r.run(0.1, low);
+    CHECK(r.game->phase() == Game::Phase::Complete);
+    r.game->world().damage(r.game->world().player(), 1e6f, kNoEntity);
+    r.run(0.1, low);
+    CHECK(r.game->phase() == Game::Phase::Dead);
+    r.game->respawn();
+    CHECK(r.game->phase() == Game::Phase::Complete && r.game->playerCrouching());
+    r.run(0.5);
+    CHECK_NEAR(length(r.game->playerFeet() - safe), 0, 1);
+}
+
+TEST(effects_end_in_time) {
+    Rig r;
+    CHECK(r.start(""));
+    r.assets.effects.glow = r.assets.effects.mark = r.assets.effects.streak = 0;
+    DynamicFrame frame;
+    TraceHit wall;
+    wall.position = {100, 0, 50}, wall.normal = {-1, 0, 0};
+    r.game->impact(wall);  // lasts longer than the flash after it
+    r.run(0.1);
+    r.game->draw(frame);
+    const size_t before = frame.world.size();
+    r.game->flash({100, 0, 50}, 20);
+    r.game->draw(frame);
+    CHECK(frame.world.size() > before);
+    r.run(0.1);
+    r.game->draw(frame);
+    CHECK(frame.world.size() == before);
+}
+
 TEST(gun_fires_reloads_and_runs_dry) {
     WeaponDef d;
     d.clipSize = 3, d.interval = 0.1f, d.spread = 0.01f, d.spreadPerShot = 0.02f, d.spreadMax = 0.03f, d.zoomSeconds = 0.1f, d.zoomSpread = 0.5f, d.zoomFov = 1;

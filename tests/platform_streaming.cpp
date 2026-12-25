@@ -2,10 +2,12 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <functional>
 #include <random>
 #include <stdexcept>
+#include <thread>
 
 #include "engine/render/etc2.h"
 #include "engine/render/preview/software_renderer.h"
@@ -306,6 +308,24 @@ TEST(streamer_follows_dynamic_meshes) {
     c.settle();
     c.checkTables();
     CHECK(c.s.stats().loaded > before && c.levelAt(3, 3) == 0);
+}
+
+TEST(streamer_goes_on_after_a_leap) {
+    const Scene scene = floorScene(128, 256);
+    Client c(scene, size_t(2) << 20);
+    c.s.setView(above(20, 20, 3));
+    c.settle();
+    // While no frame is drawn the readers fill up with pages for a place that is left again at once.
+    using std::chrono::milliseconds;
+    c.s.setView(above(100, 20, 3));
+    std::this_thread::sleep_for(milliseconds(200));
+    c.s.setView(above(230, 230, 3));
+    std::this_thread::sleep_for(milliseconds(200));
+    for (int i = 0; i < 2000 && (i < 20 || c.s.stats().waiting > 0); ++i) {
+        c.take(24);
+        std::this_thread::sleep_for(milliseconds(2));
+    }
+    CHECK(c.s.stats().waiting == 0);
 }
 
 TEST(streamer_can_be_destroyed_while_busy) {

@@ -18,6 +18,8 @@
 }
 - (void)sceneDidBecomeActive:(UIScene*)scene { [_game setActive:YES]; }
 - (void)sceneWillResignActive:(UIScene*)scene { [_game setActive:NO]; }
+- (void)sceneWillEnterForeground:(UIScene*)scene { [_game setInBackground:NO]; }
+- (void)sceneDidEnterBackground:(UIScene*)scene { [_game setInBackground:YES]; }
 @end
 
 @interface AppDelegate : UIResponder <UIApplicationDelegate>

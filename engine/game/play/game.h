@@ -37,7 +37,7 @@ struct GameOptions {
 };
 
 struct SoundCue {
-    enum class Kind : uint8_t { Play, Stop, Voice, EmitterStart, EmitterStop };
+    enum class Kind : uint8_t { Play, Stop, StopLoops, Voice, EmitterStart, EmitterStop };
     Kind kind = Kind::Play;
     std::string sound;        // a sound decl; for Voice a voiceover decl; for emitters the entity's name
     Vec3 position;
@@ -118,6 +118,7 @@ public:
 
     void hurtPlayer(float amount, Vec3 from, EntityId by);
     void sound(const std::string& name, Vec3 at, uint64_t owner = 0, const std::string& channel = {});
+    void silence(uint64_t owner);  // stops what goes on and on of its sounds
     void voice(const std::string& name, Vec3 at, uint64_t owner);
     // A shot through the level from a to b that was already found to miss or hit the player.
     void impact(const TraceHit& hit);
@@ -141,6 +142,7 @@ private:
 
     void movePlayer(const GameInput& in);
     void useThings(const GameInput& in);
+    bool canReach(Vec3 eye, Vec3 thing, EntityId id) const;
     void fireGun();
     void handle(const Event& e);
     void take(size_t pickup);
@@ -188,6 +190,8 @@ private:
     // Mission.
     std::vector<Pickup> pickups_;
     EntityId useTarget_ = kNoEntity;
+    std::unordered_map<EntityId, Vec3> doorMiddles_;  // in their own space
+    bool complete_ = false;
     std::string prompt_;
     std::string objective_, title_, text_;
     float messageFor_ = 0, fade_ = 0;

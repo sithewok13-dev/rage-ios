@@ -231,6 +231,10 @@ NSString* str(const std::string& s) {
 - (BOOL)prefersHomeIndicatorAutoHidden { return YES; }
 - (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return UIRectEdgeAll; }
 
+- (void)setInBackground:(BOOL)background {
+    if (_renderer) _renderer->setInBackground(background);
+}
+
 - (void)setActive:(BOOL)active {
     _view.paused = !active;
     _lastFrame = 0;

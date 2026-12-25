@@ -572,6 +572,21 @@ TEST(one_shots) {
     CHECK(w.sounds.play("shot", o) == 0);
 }
 
+TEST(loops_of_an_owner) {
+    World w;
+    PlayOptions o = at({50, 0, 0});
+    o.owner = 5;
+    const SoundHandle a = w.sounds.play("loop", o), b = w.sounds.play("loop", o);  // no second copy
+    const SoundHandle shot = w.sounds.play("shot", o);
+    o.owner = 6;
+    const SoundHandle other = w.sounds.play("loop", o);
+    w.run(0.1);
+    CHECK(!w.sounds.playing(a) && w.sounds.playing(b) && w.sounds.playing(other));
+    w.sounds.stopLoops(5);
+    w.run(0.1);
+    CHECK(!w.sounds.playing(b) && w.sounds.playing(shot) && w.sounds.playing(other));
+}
+
 TEST(voice_limits) {
     SoundSystem::Limits limits;
     limits.voices = 8, limits.sameSound = 4;
