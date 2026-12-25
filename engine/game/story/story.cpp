@@ -51,6 +51,26 @@ void Story::newGame(const std::string& map, const std::string& spot) {
         applyLayers(jobs_.setState(job, state, map));
 }
 
+void Story::startAt(const std::string& map, const std::string& spot, const std::vector<std::pair<std::string, JobState>>& jobs, const std::set<std::string>& layers) {
+    newGame(map, spot);
+    store_ = {};
+    for (const auto& [job, state] : jobs) {
+        const std::vector<JobChange> changes = jobs_.setState(job, state, map);
+        applyLayers(changes);
+        for (const JobChange& c : changes) handOver(c.job);
+    }
+    if (!layers.empty()) layers_ = layers;
+}
+
+// What a job asked for stays with whoever asked, once it is over.
+void Story::handOver(const std::string& name) {
+    const Field* job = jobs_.state(name) == JobState::Completed ? decls_.find("job", name) : nullptr;
+    if (!job) return;
+    for (const Field* c : job->list("edit.completion"))
+        if (const std::string item = c->text("inventoryDecl"); c->boolean("removeInventory") && !item.empty())
+            give(item, -std::min(count(item), std::max(1, int(clampf(float(c->number("count", 1)), 0, 1e6f)))));
+}
+
 // As World::applyJob does it, for when there is no level.
 void Story::applyLayers(const std::vector<JobChange>& changes) {
     for (auto c = changes.rbegin(); c != changes.rend(); ++c) {
@@ -177,11 +197,7 @@ void Story::handle(const std::vector<Event>& events) {
                 // Jobs without a name are bookkeeping.
                 const std::string name = jobs_.jobName(e.text);
                 const JobState s = jobs_.state(e.text);
-                // What was asked for stays with whoever asked.
-                if (const Field* job = s == JobState::Completed ? decls_.find("job", e.text) : nullptr)
-                    for (const Field* c : job->list("edit.completion"))
-                        if (const std::string item = c->text("inventoryDecl"); c->boolean("removeInventory") && !item.empty())
-                            give(item, -std::min(count(item), std::max(1, int(clampf(float(c->number("count", 1)), 0, 1e6f)))));
+                handOver(e.text);
                 if (name.empty() || s == JobState::None) break;
                 notice({s == JobState::Accepted        ? Notice::Kind::JobAccepted
                         : s == JobState::ReadyToTurnIn ? Notice::Kind::JobReady
@@ -214,6 +230,8 @@ void Story::step(World& world) {
                 all &= player.gameStateInt(c->text("gameStateIntDecl")) != 0;
             else if (kind == "JOBCOMPLETE_JOB")
                 all &= jobs_.state(c->text("jobDecl")) == JobState::Completed;
+            else if (const JobState s = jobs_.state(c->text("jobDecl")); kind == "JOBCOMPLETE_JOB_ACCEPTED")
+                all &= s != JobState::None && s != JobState::Failed;
             else
                 all = false;  // the level says when
         }
@@ -254,8 +272,15 @@ Objective Story::objective(World& world) {
         }
         return nullptr;
     };
-    const std::vector<std::string>& notes = jobs_.notes();
-    if (notes.empty()) {
+    // The newest note, but a job may leave one about another that nobody took.
+    std::string newest;
+    for (const std::string& n : jobs_.notes()) {
+        const Field* d = decls_.find("jobnotes", n);
+        const std::string job = d ? d->text("edit.jobDeclReference") : "";
+        const JobState s = jobs_.state(job);
+        if (job.empty() || s == JobState::Accepted || s == JobState::ReadyToTurnIn) newest = n;
+    }
+    if (newest.empty()) {
         // A job in the background may know with whom it goes on.
         for (const auto& [name, state] : jobs_.states()) {
             const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
@@ -274,8 +299,8 @@ Objective Story::objective(World& world) {
         if (e && !e->fields.text("npcName").empty()) o.personKey = e->fields.text("npcName"), there(e);
         return o;
     }
-    o.noteKey = jobs_.noteText(notes.back());
-    const Field* note = decls_.find("jobnotes", notes.back());
+    o.noteKey = jobs_.noteText(newest);
+    const Field* note = decls_.find("jobnotes", newest);
     if (!note) return o;
     o.job = lowerName(note->text("edit.jobDeclReference"));
     if (there(world.find(note->text("edit.waypointEntOverride")))) return o;

@@ -98,6 +98,7 @@ private:
     void say(People& all, const std::string& voiceOver, Reason why);
     void silence(People& all);
     void lineOver(People& all, World& world);
+    void heardOut(People& all, World& world);
     void talk(People& all, World& world);
     void go(int node);  // through the web
     void advance(People& all);

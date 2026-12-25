@@ -1,6 +1,6 @@
 # The logic of a level: entities, activation, missions. See world.h. Needs rage_formats.
-add_library(rage_world STATIC
-  decl_library.cpp entities.cpp fields.cpp game_level.cpp jobs.cpp world.cpp)
+file(GLOB RAGE_WORLD_SOURCES CONFIGURE_DEPENDS *.cpp *.h)
+add_library(rage_world STATIC ${RAGE_WORLD_SOURCES})
 target_link_libraries(rage_world PUBLIC rage_formats)
 rage_warnings(rage_world)
 
@@ -9,7 +9,8 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
   target_link_libraries(rage_world_run PRIVATE rage_world)
   rage_warnings(rage_world_run)
 
-  add_executable(rage_world_tests tests/world_tests.cpp)
+  file(GLOB RAGE_WORLD_TESTS CONFIGURE_DEPENDS tests/*.cpp)
+  add_executable(rage_world_tests ${RAGE_WORLD_TESTS})
   target_link_libraries(rage_world_tests PRIVATE rage_world)
   rage_warnings(rage_world_tests)
   enable_testing()

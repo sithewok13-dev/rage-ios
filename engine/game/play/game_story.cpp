@@ -1,6 +1,6 @@
 // The part of Game that belongs to the campaign: settlers, ways out, the vehicle, where to go, and what is kept
 // from one visit of a level to the next.
-#include "engine/game/play/game.h"
+#include "engine/game/play/part.h"
 #include "engine/game/world/entities.h"
 
 namespace rage::game {
@@ -180,6 +180,7 @@ void Game::store() {
         }
         extras["level " + assets_.map] = std::move(io.bytes());
     }
+    storeParts();
     if (car_) {
         StateIo io;
         CarState c;
@@ -191,7 +192,7 @@ void Game::store() {
 }
 
 bool Game::calm() const {
-    if (!world_ || !playerAlive() || film_.running || phase_ != Phase::Playing || !ride_.empty() || !switchTo_.empty() || throwFor_ > 0 || !flying_.empty()) return false;
+    if (!world_ || !playerAlive() || film_.running || director_ || phase_ != Phase::Playing || !ride_.empty() || !switchTo_.empty() || throwFor_ > 0 || !flying_.empty()) return false;
     if (options_.story && options_.story->leaving()) return false;
     if (driving() ? car_->vehicle.groundedWheels() < 3 || car_->vehicle.stuck() : !motion_.grounded) return false;
     for (const std::unique_ptr<Bandit>& b : bandits_)
@@ -225,11 +226,23 @@ void Game::digest() {
             }
         story->handle(events);
     }
-    for (const Event& e : events) handle(e);
+    for (const Event& e : events) {
+        handle(e);
+        for (const auto& p : parts_) p->event(*this, e);
+    }
     if (story && story->leaving()) {
         log("leaving");
         ride_.clear();
         silence(uint64_t(world_->player()));
+    }
+}
+
+void Game::passSpeech() {
+    for (SpeechCue& c : people_->takeCues()) {
+        SoundCue s;
+        s.kind = SoundCue::Kind::Speech;
+        s.sound = std::move(c.sample), s.position = c.mouth, s.positioned = true, s.owner = uint64_t(c.speaker);
+        sounds_.push_back(std::move(s));
     }
 }
 
@@ -243,12 +256,7 @@ void Game::stepStory(const GameInput& in) {
         const bool answered = in.accept || in.decline;
         if (answered && !acceptHeld_ && people_->offer() && playerAlive()) people_->answer(*world_, in.accept);
         acceptHeld_ = answered;
-        for (SpeechCue& c : people_->takeCues()) {
-            SoundCue s;
-            s.kind = SoundCue::Kind::Speech;
-            s.sound = std::move(c.sample), s.position = c.mouth, s.positioned = true, s.owner = uint64_t(c.speaker);
-            sounds_.push_back(std::move(s));
-        }
+        passSpeech();
     }
     // Whatever pushed it rolls out.
     if (car_ && !car_->driven && lengthSq(car_->vehicle.position() - motion_.feet) < 2500.0f * 2500) {

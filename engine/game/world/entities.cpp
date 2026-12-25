@@ -11,7 +11,10 @@ using Type = Event::Type;
 // Activates the targets and calls the script function, as triggers and relays do.
 void fire(World& world, const Entity& self, EntityId activator) {
     world.activateTargets(self, activator);
-    if (const std::string call = self.fields.text("call"); !call.empty()) world.emit(Type::ScriptCall, self.id, activator, call);
+    const std::string call = self.fields.text("call");
+    if (call.empty()) return;
+    world.emit(Type::ScriptCall, self.id, activator, call);
+    if (Entity* e = world.get(self.id); e && e->script) e->script->called(world, *e, activator);
 }
 
 // ---- Triggers.

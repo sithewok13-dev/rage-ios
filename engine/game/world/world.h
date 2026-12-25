@@ -86,7 +86,8 @@ struct Actor {
 class World;
 struct Entity;
 
-// Behaviour of one entity. Subclasses are in entities.cpp; World::registerClass adds more.
+// Behaviour of one entity, by its class or by its script object; an entity can have both. Subclasses are in the
+// entities....cpp files; World::registerClass and registerScript add more.
 class EntityLogic {
 public:
     virtual ~EntityLogic() = default;
@@ -94,10 +95,13 @@ public:
     virtual void start(World&, Entity&) {}  // everything has spawned
     virtual void activate(World&, Entity&, EntityId /*activator*/) {}
     virtual void timer(World&, Entity&, int /*token*/, EntityId /*activator*/) {}
+    virtual void called(World&, Entity&, EntityId /*activator*/) {}  // scripts only, see registerScript
     virtual void use(World&, Entity&, EntityId /*user*/) {}
+    // What the use button would do to it now, "Open"; null when it is not for using.
+    virtual const char* prompt(World&, const Entity&) { return nullptr; }
     virtual void killed(World&, Entity&, EntityId /*attacker*/) {}
     virtual void cinematicDone(World&, Entity&) {}
-    virtual void tick(World&, Entity&) {}  // every step while thinking
+    virtual void tick(World&, Entity&) {}  // every step while thinking; script objects always
     virtual void touch(World&, Entity&, EntityId /*actor*/) {}  // every step an actor is in the clip volume
     virtual void jobChanged(World&, Entity&, const std::string& /*job*/, JobState) {}  // lower case name
     // Reads or writes whatever spawn() and start() do not work out again.
@@ -110,6 +114,7 @@ public:
 struct Entity {
     EntityId id = kNoEntity;
     std::string name, className;
+    std::string def;                  // the entityDef it was made from
     std::vector<std::string> layers;  // empty: always there
     Field fields;                     // the edit block
 
@@ -130,6 +135,7 @@ struct Entity {
     std::shared_ptr<const ClipVolume> clip;  // only for classes that can be touched
     Aabb clipBounds;                         // of clip, in world space
     std::unique_ptr<EntityLogic> logic;      // null: a class without behaviour
+    std::unique_ptr<EntityLogic> script;     // of its scriptObject; mostly null
     uint32_t life = 0;                       // changes when the entity goes away; stops its timers
     uint64_t fresh = 0;                      // hash of its state when it came in
 
@@ -159,6 +165,7 @@ struct Event {
         ItemGiven,        // the level gives the player an item: text = item, value = count
         GameStateSet,     // text = gamestateint decl, value = its new value
         ZiplineUsed,      // by other
+        Signal,           // whatever a class has to tell those who know it: text = what, text2 and value
     };
     Type type;
     uint64_t tick = 0;
@@ -191,6 +198,10 @@ public:
 
     // Adds or replaces the behaviour of a class for levels loaded later.
     void registerClass(const std::string& className, Factory factory) { factories_[className] = std::move(factory); }
+    // The same for a script object, by scriptObject.type. Its activate() is what the script calls onTrigger; its
+    // timers are set with afterScript. Also for a function that entities name in `call`: each of them has one of these,
+    // whose called() is the function.
+    void registerScript(const std::string& type, Factory factory) { scripts_[lowerName(type)] = std::move(factory); }
 
     // Starts a level from the text of its .entities file. `map` is as in "game/wasteland1/wellspring".
     bool load(std::string_view entities, const std::string& map, const ClipSource& clips, WorldOptions options,
@@ -204,7 +215,7 @@ public:
     // Creates the player, or moves it, to the named idPlayerStart and activates that start's targets.
     // An empty name picks the level's default start. kNoEntity if there is no such start.
     EntityId spawnPlayer(std::string_view start = {});
-    EntityId player() const { return player_; }
+    EntityId player() const { return player_ != kNoEntity && entities_[size_t(player_)].removed ? kNoEntity : player_; }
 
     // Advances the world by 1/60 s.
     void step();
@@ -223,6 +234,7 @@ public:
     // ---- Things the host does.
     // Player pressed use on it: doors open, ziplines start.
     void use(EntityId entity, EntityId user);
+    const char* promptOf(const Entity& entity);  // see EntityLogic::prompt
     // Ignored for hidden, dead and non-actor entities. Does not scale by difficulty or hit location.
     void damage(EntityId entity, float amount, EntityId attacker);
     void setInCombat(EntityId entity, bool inCombat);
@@ -245,11 +257,18 @@ public:
     void think(Entity& entity, bool on);
     void useClip(Entity& entity);  // loads the volume named in its fields and starts touch() calls
     void remove(EntityId entity);
+    // Brings somebody or something new into the level; it is there, and shown, at once. `def` is an entityDef or a file
+    // that the map has for this, "generated/maps/....decl"; `over` is laid over its fields. The name gets a number when
+    // it is taken; empty: that of the def. It is saved with the level, and stays when the player comes back.
+    // kNoEntity without such a def, before the player is there, and when far too many were made. Not to be called
+    // from EntityLogic::spawn.
+    EntityId spawn(std::string_view def, Vec3 origin, const Axis& axis, std::string_view name = {}, const Field& over = {});
     // Changes layers in one go: an entity that is in one of each just stays.
     void changeLayers(const std::vector<std::string>& off, const std::vector<std::string>& on);
     bool layerOn(std::string_view layer) const;
     // Calls logic->timer after this many seconds, at least one step, unless the entity goes first.
     void after(const Entity& entity, double seconds, int token, EntityId activator);
+    void afterScript(const Entity& entity, double seconds, int token, EntityId activator) { after(entity, seconds, token | kScriptToken, activator); }
     bool bind(EntityId child, EntityId parent);  // false if it would close a loop
     void emit(Event::Type type, EntityId entity, EntityId other = kNoEntity, std::string text = {},
               std::string text2 = {}, float value = 0);
@@ -272,6 +291,7 @@ public:
     uint32_t groupVersion() const { return groupVersion_; }
 
 private:
+    static constexpr int kScriptToken = 1 << 28;
     struct Timer {
         uint64_t tick, order;
         EntityId entity;
@@ -280,7 +300,15 @@ private:
         EntityId activator;
         bool operator>(const Timer& o) const { return tick != o.tick ? tick > o.tick : order > o.order; }
     };
+    // What an entity was made from during play. The first one's id follows the player's.
+    struct Made {
+        std::string def, name;
+        Field over;
+        Vec3 origin;
+        Axis axis;
+    };
     struct SavedState;
+    bool make(const Made& from);  // the next entity
     bool begin(std::string_view text, const SavedState* saved, std::string& error);
     bool restore(const SavedState& saved, std::string& problem);
     static void entityState(StateIo& io, Entity& e);
@@ -296,15 +324,16 @@ private:
 
     DeclLibrary& decls_;
     JobLog& jobs_;
-    std::unordered_map<std::string, Factory> factories_;
+    std::unordered_map<std::string, Factory> factories_, scripts_;
     std::unordered_map<std::string, std::shared_ptr<const ClipVolume>> clipCache_;
     ClipSource clips_;
     WorldOptions options_;
     std::string map_;
     std::deque<Entity> entities_;  // a deque: references survive additions
     std::unordered_map<std::string, EntityId> byName_;  // lower case
+    std::vector<Made> made_;
     std::vector<EntityId> thinkers_;
-    std::set<EntityId> touchable_, actors_;  // may hold entities that are gone
+    std::set<EntityId> touchable_, actors_, scripted_;  // may hold entities that are gone
     std::vector<std::string> dangling_;
     std::set<std::string> layers_, nextLayers_;  // lower case
     std::priority_queue<Timer, std::vector<Timer>, std::greater<Timer>> timers_;
@@ -315,7 +344,7 @@ private:
     std::vector<Event> events_;
     std::mt19937 rng_;
     uint64_t draws_ = 0;  // numbers taken from rng_
-    size_t mapEntities_ = 0;  // the ones from the file; the player comes after them
+    size_t mapEntities_ = 0;  // the ones from the file; the player comes after them, then made_
     std::string stateProblem_;
     PlayerQuery query_;
     uint64_t tick_ = 0, order_ = 0;
@@ -323,8 +352,11 @@ private:
     EntityId player_ = kNoEntity;
 };
 
-// The classes of entities.cpp, for World's constructor.
-void registerMissionClasses(World& world);
+// For World's constructor: the classes and script objects of the files of these names.
+void registerMissionClasses(World& world);  // entities.cpp
+void registerScriptObjects(World& world);   // entities_script.cpp
+void registerEffectClasses(World& world);   // entities_effects.cpp
+void registerSpawnClasses(World& world);    // entities_spawn.cpp
 
 // Seconds to whole steps, rounded up; at least 1.
 uint64_t ticksFor(double seconds);

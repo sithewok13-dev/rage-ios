@@ -16,7 +16,8 @@ namespace rage::game {
 
 class DeclLibrary {
 public:
-    // Gets the text of generated/decls/<type>/<name>.decl. Both are lower case. False if there is none.
+    // Gets the text of generated/decls/<type>/<name>.decl, or of generated/maps/<name>.decl for the type "maps". Both
+    // are lower case. False if there is none.
     using Reader = std::function<bool(const std::string& type, const std::string& name, std::string& text)>;
 
     DeclLibrary() = default;
@@ -28,6 +29,9 @@ public:
     // Null if it is missing or damaged. A parent that is missing or closes a loop is ignored. The pointer
     // stays valid as long as the library. Not thread-safe.
     const Field* find(std::string_view type, std::string_view name);
+
+    // An entityDef by its name, or by the file of one that belongs to a map, "generated/maps/<map>/<name>.decl".
+    const Field* entityDef(std::string_view name);
 
     // Lays a map entity's fields on top of its entityDef. Shipped maps already repeat everything they
     // inherit, so this only matters for edited or generated entities.

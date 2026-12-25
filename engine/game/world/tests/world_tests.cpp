@@ -717,4 +717,118 @@ TEST(damaged_levels_are_refused) {
     CHECK(loaded >= 1 && loaded < 20);
 }
 
+namespace {
+// Counts what happens to it, sets off its targets a second after it was activated, and can be used after that.
+struct Bomb : EntityLogic {
+    int steps = 0, touched = 0, called_ = 0;
+    bool ready = false;
+    void activate(World& w, Entity& e, EntityId by) override { w.afterScript(e, 1, 7, by); }
+    void timer(World& w, Entity& e, int token, EntityId by) override {
+        CHECK(token == 7);
+        ready = true;
+        w.activateTargets(e, by);
+    }
+    const char* prompt(World&, const Entity&) override { return ready ? "Arm" : nullptr; }
+    void use(World& w, Entity& e, EntityId by) override { w.emit(Type::Signal, e.id, by, "armed", "", 3); }
+    void called(World&, Entity&, EntityId) override { ++called_; }
+    void tick(World&, Entity&) override { ++steps; }
+    void state(StateIo& io) override { io.io(steps), io.io(called_), io.io(ready); }
+};
+Bomb* bomb(Rig& r, const char* name) { return static_cast<Bomb*>(r.world.find(name)->script.get()); }
+}  // namespace
+
+TEST(script_objects_and_functions) {
+    const std::string level = entity("mover", "idMover", at(0, 0, 0) + "scriptObject = { type = \"Bomb\"; } " + targets({"after"})) + entity("after", "idTarget_Count", "call = \"other\";") +
+                              entity("relay", "idTarget_Count", "count = 2; call = \"set_bomb\";") + entity("plain", "idMover", "");
+    Rig r;
+    r.world.registerScript("bomb", [] { return std::make_unique<Bomb>(); });
+    r.world.registerScript("set_bomb", [] { return std::make_unique<Bomb>(); });
+    CHECK(r.load(level));
+    r.world.spawnPlayer();
+    CHECK(bomb(r, "mover") && bomb(r, "relay") && !r.world.find("plain")->script && !r.world.find("after")->script);
+    CHECK(moverOf(r.world.find("mover")));  // the class still does its part
+    r.world.activateByName("mover", r.world.player());
+    r.world.activateByName("relay", r.world.player());
+    r.steps(30);
+    CHECK(bomb(r, "relay")->called_ == 0);
+    r.world.activateByName("relay", r.world.player());
+    r.steps(5);
+    CHECK(bomb(r, "relay")->called_ == 1 && bomb(r, "mover")->steps == 35 && !r.world.promptOf(*r.world.find("mover")));
+
+    const std::vector<uint8_t> state = r.world.saveState();
+    WorldOptions o;
+    o.state = &state;
+    o.resume = true;
+    CHECK(r.load(level, o) && r.world.stateProblem().empty());
+    CHECK(bomb(r, "relay")->called_ == 1 && bomb(r, "mover")->steps == 35);
+    r.world.takeEvents();
+    r.steps(30);
+    r.take();
+    CHECK(r.count(Type::ScriptCall, "other") == 1 && std::string(r.world.promptOf(*r.world.find("mover"))) == "Arm" && !r.world.promptOf(*r.world.find("plain")));
+    r.world.use(r.world.find("mover")->id, r.world.player());
+    r.take();
+    CHECK(r.count(Type::Signal, "armed") == 1);
+}
+
+TEST(somebody_comes_during_play) {
+    const auto rig = [] {
+        auto r = std::make_unique<Rig>();
+        r->files["entitydef/ai/raider"] = "{ class = \"idAI2\"; edit = { health = 60; aiEditable = { groupName = \"gang\"; } } }";
+        // As the maps write what their spawners make: a file for each kind, hidden.
+        r->files["maps/game/test/raider_1"] = "{ inherit = \"ai/raider\"; edit = { health = 40; flags = { hide = true; } spawnPosition = { x = 77; } } }";
+        return r;
+    };
+    const std::string level = entity("bell", "idTarget_Count", "call = \"bell\";");
+    const std::string file = "generated/maps/game/test/raider_1.decl";
+    auto r = rig();
+    CHECK(r->load(level));
+    CHECK(r->world.spawn("ai/raider", {}, Axis()) == kNoEntity);  // too early
+    r->world.spawnPlayer();
+    CHECK(r->world.spawn("ai/nobody", {}, Axis()) == kNoEntity);
+    r->take();
+    const EntityId one = r->world.spawn(file, {100, 20, 3}, Axis::fromAngles(0, 90, 0));
+    const EntityId two = r->world.spawn("ai/raider", {200, 0, 0}, Axis(), "raider_1", parseFields("aiEditable = { death = { trigger = \"bell\"; } }"));
+    r->take();
+    CHECK(one > r->world.player() && two == one + 1 && r->count(Type::Spawned) == 2);
+    const Entity *a = r->world.get(one), *b = r->world.get(two);
+    CHECK(a->present() && a->name == "raider_1" && a->className == "idAI2" && a->def == file && a->actor && a->fields.number("health") == 40);
+    CHECK(length(a->origin - Vec3{100, 20, 3}) < 0.01f && std::fabs(a->axis.x.y - 1) < 0.01f);
+    CHECK(b->present() && b->name != "raider_1" && r->world.find(b->name) == b && b->fields.number("health") == 60);
+    r->world.setTransform(one, {150, 0, 0}, Axis());
+    r->world.damage(two, 1000, r->world.player());
+    r->steps(2);
+    r->take();
+    CHECK(b->actor->dead && r->count(Type::ScriptCall, "bell") == 1);
+    r->world.remove(r->world.spawn("ai/raider", {}, Axis(), "gone"));
+    const std::vector<uint8_t> state = r->world.saveState();
+    const std::string second = b->name;
+
+    for (const bool resume : {true, false}) {
+        auto q = rig();
+        WorldOptions o;
+        o.state = &state;
+        o.resume = resume;
+        CHECK(q->load(level, o) && q->world.stateProblem().empty());
+        if (!resume) CHECK(q->world.player() == kNoEntity && q->world.spawnPlayer() != kNoEntity);
+        const Entity *c = q->world.find("raider_1"), *d = q->world.find(second);
+        CHECK(c && c->id == one && c->present() && !c->actor->dead && std::fabs(c->origin.x - 150) < 0.01f && c->fields.number("health") == 40);
+        CHECK(d && d->id == two && d->actor->dead && !q->world.find("gone"));
+        if (resume) CHECK(q->world.saveState() == state);
+        CHECK(q->world.spawn("ai/raider", {}, Axis()) == two + 2);
+        q->steps(3);
+    }
+    // Damaged ones may pass; they must not crash.
+    for (size_t n = 0; n < state.size(); ++n) {
+        std::vector<uint8_t> bad = state;
+        bad[n] ^= uint8_t(1 + n * 37);
+        WorldOptions o;
+        o.state = &bad;
+        o.resume = n % 2;
+        auto q = rig();
+        CHECK(q->load(level, o));
+        q->world.spawnPlayer();
+        q->steps(2);
+    }
+}
+
 int main() { return check::runAll(); }

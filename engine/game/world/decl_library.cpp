@@ -9,7 +9,7 @@ constexpr int kMaxInherit = 32;  // the shipped decls go 7 deep
 
 DeclLibrary DeclLibrary::fromGame(const GameData& game) {
     return DeclLibrary([&game](const std::string& type, const std::string& name, std::string& text) {
-        const GameData::Hit hit = game.findFile("generated/decls/" + type + "/" + name + ".decl");
+        const GameData::Hit hit = game.findFile((type == "maps" ? "generated/" : "generated/decls/") + type + "/" + name + ".decl");
         std::vector<uint8_t> bytes;
         std::string error;
         if (!hit || !game.read(hit, bytes, error)) return false;
@@ -47,7 +47,7 @@ const Field* DeclLibrary::load(const std::string& type, const std::string& name,
     auto own = std::make_unique<Field>(fieldsFrom(&parsed.body()));
     if (const std::string parent = own->text("inherit"); !parent.empty()) {
         slot.loading = true;
-        if (const Field* base = load(type, lowerName(parent), depth + 1)) {
+        if (const Field* base = load(type == "maps" ? "entitydef" : type, lowerName(parent), depth + 1)) {
             auto merged = std::make_unique<Field>(*base);
             inheritFields(*merged, *own);
             own = std::move(merged);
@@ -56,6 +56,13 @@ const Field* DeclLibrary::load(const std::string& type, const std::string& name,
     }
     slot.decl = std::move(own);
     return slot.decl.get();
+}
+
+const Field* DeclLibrary::entityDef(std::string_view name) {
+    const std::string file = lowerName(name), maps = "generated/maps/", end = ".decl";
+    if (file.compare(0, maps.size(), maps) != 0) return find("entitydef", file);
+    const bool whole = file.size() > maps.size() + end.size() && file.compare(file.size() - end.size(), end.size(), end) == 0;
+    return find("maps", file.substr(maps.size(), whole ? file.size() - maps.size() - end.size() : std::string::npos));
 }
 
 Field DeclLibrary::withInherited(std::string_view entityDef, const Field& edit) {

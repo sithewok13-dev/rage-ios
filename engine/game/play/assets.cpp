@@ -186,6 +186,10 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     // The models of the characters in the level, of what they carry and throw, and of the player's hands and
     // everything those may hold.
     std::set<std::string> wanted = {kHands}, hidden, items, playerItems(std::begin(kPlayerItems), std::end(kPlayerItems));
+    const auto someone = [&](const std::string& model, const Field& fields, const char* carries) {
+        wanted.insert(lowerName(model));
+        for (const Field* item : fields.list(carries)) items.insert(lowerName(item->text("inventoryDecl")));
+    };
     EntityFile file;
     parseEntities(out.entities, file, ignored, [&](const LevelEntity& e, const DeclNode* edit) {
         if (e.className == "idVehicle_Car" && edit && !out.car) {
@@ -200,10 +204,11 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             const std::string item = lowerName(fieldsFrom(edit).text("inventoryDecl"));
             if (isWeapon(item) || isThrowable(item)) playerItems.insert(item);
         }
-        if (e.className != "idAI2") return;
-        wanted.insert(lowerName(e.renderModel));
-        const Field f = fieldsFrom(edit);
-        for (const Field* item : f.list("startingInventory")) items.insert(lowerName(item->text("inventoryDecl")));
+        // Those who may come later: a map has a file for each kind of enemy that its spawners make.
+        if (edit && e.className.compare(0, 14, "idTarget_Spawn") == 0)
+            for (const Field* d : fieldsFrom(edit).list("entityDefs"))
+                if (const Field* def = out.decls->entityDef(d->text("text")); def && def->text("class") == "idAI2") someone(def->text("edit.renderModelInfo.model"), *def, "edit.startingInventory");
+        if (e.className == "idAI2") someone(e.renderModel, fieldsFrom(edit), "startingInventory");
     });
     if (out.car) out.roads.load(out.entities, ignored);
     const auto flies = [&](const std::string& projectile) {

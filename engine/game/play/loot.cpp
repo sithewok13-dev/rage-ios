@@ -37,7 +37,7 @@ std::string LootTables::poolFor(DeclLibrary& decls, const std::string& entityDef
     for (int depth = 0; !kind.empty() && depth < 32; ++depth) {
         for (const Pool& p : pools_)
             if (p.kind == kind) return p.pool;
-        const Field* d = decls.find("entitydef", kind);
+        const Field* d = decls.entityDef(kind);
         kind = d ? lowerName(d->text("inherit")) : "";
     }
     for (const Pool& p : pools_)

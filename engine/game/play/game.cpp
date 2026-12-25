@@ -1,4 +1,4 @@
-#include "engine/game/play/game.h"
+#include "engine/game/play/part.h"
 
 #include "engine/game/world/entities.h"
 
@@ -85,6 +85,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
         jobs_ = std::make_unique<JobLog>(*assets_.decls);
     }
     world_ = std::make_unique<World>(*assets_.decls, story ? story->jobs() : *jobs_);
+    makeParts();
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
     solids_->collect(*world_, assets_.shapes);
@@ -118,6 +119,11 @@ bool Game::start(const GameOptions& options, std::string& error) {
     hands_ = assets_.model(kHandsModel);
     if (story) beginStory();
     arm();
+    if (story) {
+        const std::map<std::string, int> given = story->releaseItems();
+        for (const auto& [item, n] : given) give(item, n, true);
+        if (given.count("weapon/pistol")) equip("weapon/pistol");
+    }
 
     // Everyone and everything that can matter.
     collectThings();
@@ -145,6 +151,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
             banditOf_[e.id] = bandits_.back().get();
             if (e.actor->dead) bandits_.back()->lie(*this), bandits_.back()->searched = searched_.count(e.name) != 0;
         }
+    beginParts();
     digest();
     checkpoint();
     // Settle on the floor before anyone looks.
@@ -229,6 +236,7 @@ void Game::step(const GameInput& in) {
         useTarget_ = kNoEntity, prompt_.clear();
         return;
     }
+    if (stepParts(in)) return stepDirected();
     if (phase_ != Phase::Dead) fade_ = decay(fade_, 0.7f);
 
     before_ = motion_.feet;
@@ -433,8 +441,7 @@ void Game::useThings(const GameInput& in) {
         b->searched = true;
         searched_.insert(e->name);
         std::vector<LootItem> items;
-        const auto kind = kinds_.find(e->name);
-        if (loot_.search(*world_, kind == kinds_.end() ? "" : kind->second, *e, rng_, items)) {
+        if (loot_.search(*world_, e->def, *e, rng_, items)) {
             // In a level that does not say, a few rounds.
             if (items.empty() && loot_.empty()) items.push_back({gun_.def().ammo, b->weapon().melee ? 4 : 8});
             take(items);
@@ -445,8 +452,10 @@ void Game::useThings(const GameInput& in) {
     const Vec3 eye = playerEye(), ahead = forwardFromAngles(yaw_, pitch_);
     float best = 0.72f;
     for (const Entity& e : world_->entities()) {
-        const bool door = e.className == "idDoor_Parametric";
-        if ((!door && e.className != "idProp_Zipline") || !e.present() || lengthSq(e.origin - middle) > 300 * 300) continue;
+        const bool door = e.className == "idDoor_Parametric", line = e.className == "idProp_Zipline";
+        if (!e.present() || lengthSq(e.origin - middle) > 300 * 300) continue;
+        const char* const other = door || line ? nullptr : world_->promptOf(e);
+        if (!door && !line && !other) continue;
         Vec3 at = e.origin;
         if (const auto middle = doorMiddles_.find(e.id); middle != doorMiddles_.end()) at += e.axis.toWorld(middle->second);
         const Vec3 there = at;
@@ -461,7 +470,7 @@ void Game::useThings(const GameInput& in) {
             if (!logic || (logic->state() != DoorLogic::State::Closed && e.fields.boolean("forceUnusableWhenOpened"))) continue;
             prompt_ = logic->locked() ? "Locked" : logic->state() == DoorLogic::State::Closed ? "Open" : "Close";
         } else {
-            prompt_ = "Ride the zipline";
+            prompt_ = other ? other : "Ride the zipline";
         }
         best = facing;
         useTarget_ = e.id;
@@ -708,6 +717,11 @@ void Game::handle(const Event& e) {
 // for as long as the cinematic lasts, and the things it sets off happen in their order.
 
 void Game::startFilm(EntityId camera, const std::string& animation) {
+    for (const auto& p : parts_)
+        if (p->film(*this, camera, animation)) {
+            log("film by " + std::string(p->name()));
+            return;
+        }
     const Entity* e = world_->get(camera);
     GameAssets::Film film;
     if (!e || !assets_.films || !assets_.films(e->fields.text("renderModelInfo.model"), animation, film)) film.seconds = 1;
@@ -737,11 +751,16 @@ void Game::stepFilm() {
             film_.linger += kStep;
             if (film_.linger > kLinger) film_.running = false;
         }
+        for (const auto& p : parts_) p->step(*this, {});
         world_->step();
         digest();
         solids_->follow(*world_);
     }
-    if (film_.running) return;
+    if (!film_.running) backFromFilm();
+}
+
+// The player has the picture again.
+void Game::backFromFilm() {
     if (phase_ == Phase::Cinematic) phase_ = complete_ ? Phase::Complete : Phase::Playing;
     if (!playerAlive()) return;
     for (int i = 0; i < 90 && !motion_.grounded; ++i) motion_.step(kStep, {}, 0, tuning_, LevelSolids::Query(*solids_, Mover::Player, world_->player()));
@@ -811,6 +830,7 @@ void Game::message(std::string title, std::string text, float seconds) {
 // ---- What to show.
 
 GameView Game::view() const {
+    if (const GameView* v = director_ ? director_->view(ahead_) : nullptr) return *v;
     GameView v;
     if (driving()) {
         const CameraView c = car_->camera.view(ahead_);
@@ -837,7 +857,7 @@ HudState Game::hud() const {
     h.hitMark = hitMark_, h.killMark = killMark_;
     h.hurt = hurt_, h.hurtYaw = hurtYaw_;
     h.objective = objective_, h.prompt = prompt_, h.title = title_, h.text = text_;
-    h.fade = fade_;
+    h.fade = director_ ? view().fade : fade_;
     h.dead = !playerAlive();
     h.complete = phase_ == Phase::Complete;
     h.kills = kills_;
@@ -891,6 +911,7 @@ void Game::draw(DynamicFrame& frame) {
     }
 
     for (const Projectile& p : flying_) p.draw(frame, assets_, ahead_);
+    for (const auto& p : parts_) p->draw(*this, frame, ahead_);
 
     const GameView v = view();
     const EffectMeshes& m = assets_.effects;
@@ -919,7 +940,7 @@ void Game::draw(DynamicFrame& frame) {
     }
 
     // The player's own hands and gun, held in front of the eye.
-    if (!hands_ || hands_->mesh == kNone || film_.running || driving() || !playerAlive() || !ride_.empty()) return;
+    if (!hands_ || hands_->mesh == kNone || film_.running || director_ || driving() || !playerAlive() || !ride_.empty()) return;
     Axis look;
     look.x = forwardFromAngles(v.yaw, v.pitch), look.y = -rightFromYaw(v.yaw), look.z = cross(look.x, look.y);
     const float moving = clampf(length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed, 0, 1) * (motion_.grounded ? 1.0f : 0.0f) * (1 - 0.8f * gun_.zoom());

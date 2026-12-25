@@ -7,11 +7,10 @@
 #include <memory>
 #include <set>
 
-#include "engine/game/play/strings.h"
-#include "engine/game/story/people.h"
+#include "engine/game/story/cli/session.h"
 #include "engine/game/story/save_file.h"
+#include "engine/game/story/story_steps.h"
 #include "engine/game/world/entities.h"
-#include "engine/game/world/game_level.h"
 #include "engine/render/preview/software_renderer.h"
 #include "engine/scene/level_provider.h"
 
@@ -32,116 +31,21 @@ const char* kUsage =
 const std::string kJob = "jobs/wasteland1/hagar/quell_bandit_threat";
 const std::string kHideout = "game/wasteland1/ghost_hideout";
 
-constexpr float kEyes = 72;
 int failures = 0;
 void check(bool ok, const std::string& what) {
     std::printf("%s %s\n", ok ? "  ok  " : "  FAIL", what.c_str());
     failures += !ok;
 }
 
-struct Data {
-    std::shared_ptr<GameData> game = std::make_shared<GameData>();
-    std::shared_ptr<ClipLibrary> clips;
-    StringTable strings;
-    std::map<std::string, AnimatedModel> models;
-
-    bool open(const std::string& dir, std::string& error) {
-        if (!game->open(dir, GameData::Mode::SinglePlayer, error)) return false;
-        clips = std::make_shared<ClipLibrary>(*game);
-        std::vector<uint8_t> bytes;
-        if (!game->readFile("strings/english.lang", bytes, error)) return false;
-        strings.load({reinterpret_cast<const char*>(bytes.data()), bytes.size()});
-        return true;
-    }
-    const AnimatedModel* model(const std::string& def) {
-        const auto [it, fresh] = models.try_emplace(def);
-        std::string why;
-        if (fresh && !loadAnimatedModel(*game, def, "", it->second, why)) std::printf("  no model %s: %s\n", def.c_str(), why.c_str());
-        return it->second.skeleton.size() ? &it->second : nullptr;
-    }
-};
-
-// The game as it runs: everything here is made anew after a save.
-struct Session {
-    Data& data;
-    DeclLibrary decls;
-    Story story;
-    std::unique_ptr<World> world;
-    std::unique_ptr<People> people;
-    Listener who;
-    std::vector<std::string> said;     // text keys
-    std::vector<std::string> samples;  // recordings
-    std::vector<Notice> notices;
-    std::string lastLine;
-
-    explicit Session(Data& d) : data(d), decls(DeclLibrary::fromGame(*d.game)), story(decls) {}
-
-    PeopleSources sources() {
-        PeopleSources s = peopleFromGame(data.game, data.clips, decls, [this](const std::string& k) { return data.strings.get(k); });
-        s.model = [this](const std::string& def) { return data.model(def); };
-        return s;
-    }
-    bool enter() {
-        std::string error, problem;
-        world = std::make_unique<World>(decls, story.jobs());
-        if (!loadLevel(*world, *data.game, story.map(), story.worldOptions(), error)) return std::printf("%s\n", error.c_str()), false;
-        const bool there = story.entered(*world, &problem);
-        if (!problem.empty()) std::printf("  the level starts afresh: %s\n", problem.c_str());
-        people = std::make_unique<People>(sources(), story, decls);
-        people->enter(*world);
-        const Entity* p = world->get(world->player());
-        if (p) who.feet = p->origin, who.eye = p->origin + Vec3{0, 0, kEyes}, who.yaw = std::atan2(p->axis.x.y, p->axis.x.x);
-        return there && problem.empty();
-    }
-    void stand(Vec3 feet, float yaw) {
-        who.feet = feet, who.eye = feet + Vec3{0, 0, kEyes}, who.yaw = yaw;
-        if (world->player() != kNoEntity) world->setTransform(world->player(), feet, Axis::fromAngles(0, yaw * 180 / kPi, 0));
-    }
-    // In front of somebody, looking at him.
-    void face(const Entity& e, float distance) {
-        const Vec3 at = e.origin + e.axis.x * distance;
-        stand(at, std::atan2(-e.axis.x.y, -e.axis.x.x));
-    }
-    void step() {
-        people->step(*world, who);
-        world->step();
-        story.handle(world->takeEvents());
-        story.step(*world);
-        for (const Notice& n : story.takeNotices()) notices.push_back(n);
-        for (const SpeechCue& c : people->takeCues())
-            if (!c.sample.empty()) samples.push_back(c.sample);
-        const Subtitle s = people->subtitle();
-        if (s.text != lastLine && !s.text.empty()) std::printf("  [%.1f] %s: %.60s...\n", world->seconds(), s.speaker.c_str(), s.text.c_str()), said.push_back(s.text);
-        lastLine = s.text;
-    }
-    void wait(double seconds) {
-        for (int n = int(seconds * kTicksPerSecond); n > 0; --n) step();
-    }
-    bool told(Notice::Kind kind, const std::string& decl) const {
-        return std::any_of(notices.begin(), notices.end(), [&](const Notice& n) { return n.kind == kind && n.decl == decl; });
-    }
-};
-
-std::set<std::string> splitList(const std::string& text) {
-    std::set<std::string> out;
-    for (size_t at = 0; at < text.size();) {
-        const size_t end = std::min(text.find(',', at), text.size());
-        if (end > at) out.insert(lowerName(text.substr(at, end - at)));
-        at = end + 1;
-    }
-    return out;
-}
-
 // The game ships a table of the layers that are on after each step of a job.
-void checkLayers(Session& s, const char* step) {
-    const Field* d = s.decls.find("joblayers", kJob);
-    const std::set<std::string> want = splitList(d ? d->text("edit." + std::string(step)) : "");
+void checkLayers(Session& s, JobState state) {
+    const std::set<std::string> want = layersAfter(s.decls, kJob, state);
     std::string wrong;
     for (const std::string& l : want)
         if (!s.world->nextLayers().count(l)) wrong += " -" + l;
     for (const std::string& l : s.world->nextLayers())
         if (!want.count(l)) wrong += " +" + l;
-    check(!want.empty() && wrong.empty(), "the layers are those of the game's table, " + std::string(step) + wrong);
+    check(!want.empty() && wrong.empty(), "the layers are those of the game's table, " + std::string(jobStateName(state)) + wrong);
 }
 
 // Saves, throws everything away, and goes on from the file.
@@ -244,7 +148,7 @@ int loop(Data& data, const std::string& file) {
     s->step();
     check(s->story.jobs().state(kJob) == JobState::Accepted && s->told(Notice::Kind::JobAccepted, kJob), "accepted");
     check(s->story.count("inventory/currency/currency_unit") == 50 && s->told(Notice::Kind::Item, "inventory/currency/currency_unit"), "50 on account");
-    checkLayers(*s, "acceptLayers");
+    checkLayers(*s, JobState::Accepted);
     Objective o = s->story.objective(*s->world);
     check(o.hasPlace && o.job == kJob, "to do: " + data.strings.get(o.noteKey));
     s->wait(11);
@@ -291,7 +195,7 @@ int loop(Data& data, const std::string& file) {
     s->world->applyJob(kJob, JobState::ReadyToTurnIn);  // rage_play plays it for real
     s->wait(0.5);
     check(s->story.jobs().state(kJob) == JobState::ReadyToTurnIn && s->told(Notice::Kind::JobReady, kJob), "the job is done (by script)");
-    checkLayers(*s, "readyLayers");
+    checkLayers(*s, JobState::ReadyToTurnIn);
     if (!reload(s, file, "with the job done")) return 1;
 
     std::printf("Back in the wasteland\n");
@@ -315,7 +219,7 @@ int loop(Data& data, const std::string& file) {
     check(s->story.count("inventory/currency/currency_unit") == money + 100 && s->story.count("playerarmor/arkarmor") == 1, "the armour and 100 more");
     for (const Notice& n : s->notices)
         if (n.kind == Notice::Kind::Item) std::printf("  received %d x %s\n", n.count, data.strings.get(n.key).c_str());
-    checkLayers(*s, "completeLayers");
+    checkLayers(*s, JobState::Completed);
     if (!reload(s, file, "with the reward")) return 1;
     check(s->story.jobs().state(kJob) == JobState::Completed && s->story.count("playerarmor/arkarmor") == 1, "and still there");
     s->wait(0.2);

@@ -3,6 +3,8 @@
 #include <ctime>
 #include <filesystem>
 
+#include "engine/game/story/story_steps.h"
+
 namespace rage::game {
 
 bool Campaign::open(const std::string& gameDir, const std::string& saveFile, std::string& error) {
@@ -35,6 +37,11 @@ bool Campaign::saved(SaveInfo& info, std::string& error) const {
 void Campaign::newGame() {
     story_ = std::make_unique<Story>(*decls_);
     story_->newGame();
+}
+
+bool Campaign::startAt(const std::string& step) {
+    newGame();
+    return startAtStep(*story_, *decls_, step);
 }
 
 bool Campaign::resume(std::string& error) {

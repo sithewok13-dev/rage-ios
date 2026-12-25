@@ -23,7 +23,8 @@ namespace {
 
 const char* kUsage =
     "usage: rage_play GAMEDIR LEVEL [options] COMMAND...\n"
-    "  LEVEL is an id such as sp:game/wasteland1/ghost_hideout, or \"new\" or \"continue\" for the campaign\n"
+    "  LEVEL is an id such as sp:game/wasteland1/ghost_hideout, or for the campaign \"new\", \"continue\"\n"
+    "  or \"step:NAME\", a point of the story as listed by rage_steps\n"
     "options\n"
     "  --save FILE    of the campaign (default: nothing is saved)\n"
     "  --out DIR      where pictures go (default .)\n"
@@ -211,7 +212,7 @@ public:
         p.width = width, p.height = height;
         p.threads = 2;
         p.eye = v.eye;
-        p.view = viewFromAngles(v.eye, v.yaw, v.pitch);
+        p.view = viewMatrix(v);
         p.fovY = v.fovY;
         p.nearPlane = 0.05f * assets.unitsPerMeter;
         p.dynamic = &frame;
@@ -315,9 +316,10 @@ int main(int argc, char** argv) {
     for (const std::string& c : todo) s.pictures |= c == "shot" || c == "shotof";
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     std::string error;
-    if (s.level == "new" || s.level == "continue") {
+    if (const bool step = s.level.compare(0, 5, "step:") == 0; step || s.level == "new" || s.level == "continue") {
         s.campaign = std::make_unique<Campaign>();
         if (!s.campaign->open(s.gameDir, saveFile, error) || (s.level == "continue" && !s.campaign->resume(error))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+        if (step && !s.campaign->startAt(s.level.substr(5))) return std::fprintf(stderr, "no such step\n"), 1;
     }
     if (!s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
     int failures = 0;

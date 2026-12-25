@@ -49,6 +49,8 @@ struct GameInput {
     bool boost = false, handbrake = false, recover = false;
 };
 
+class GamePart;
+
 struct GameOptions {
     uint32_t seed = 1;
     float damageToPlayer = 1;  // difficulty
@@ -58,6 +60,7 @@ struct GameOptions {
     Story* story = nullptr;    // the campaign this level is a part of; its map() must be that of the assets
     // Why the player cannot go to a level, for people; empty if he can. Null: anywhere.
     std::function<std::string(const std::string& map)> noWayTo;
+    std::function<std::unique_ptr<GamePart>()> part;  // one more than those of part.h; for tests
 };
 
 struct SoundCue {
@@ -112,7 +115,10 @@ struct HudState {
 struct GameView {
     Vec3 eye;
     float yaw = 0, pitch = 0, fovY = radians(58);
+    float roll = 0;  // radians; positive tilts the head to the right
+    float fade = 0;  // 1: black; only counts in a view of a GamePart
 };
+Mat4 viewMatrix(const GameView& view);
 
 class Game {
 public:
@@ -274,6 +280,14 @@ private:
     void take(size_t pickup);
     void startFilm(EntityId camera, const std::string& animation);
     void stepFilm();
+    void backFromFilm();
+    void passSpeech();
+    void makeParts();
+    void beginParts();
+    void storeParts();
+    bool stepParts(const GameInput& in);
+    void stepDirected();
+    std::string partKey(const GamePart& part) const;
     void placeBodies();
     void message(std::string title, std::string text, float seconds);
     void checkpoint();
@@ -287,6 +301,8 @@ private:
     std::unique_ptr<JobLog> jobs_;
     std::unique_ptr<World> world_;
     std::unique_ptr<LevelSolids> solids_;
+    std::vector<std::unique_ptr<GamePart>> parts_;
+    GamePart* director_ = nullptr;  // whose view it is; null: the player's
     std::vector<std::unique_ptr<Bandit>> bandits_;
     std::unordered_map<EntityId, Bandit*> banditOf_;
     std::mt19937 rng_;
@@ -310,7 +326,6 @@ private:
     Gun gun_;
     Inventory inventory_;
     LootTables loot_;
-    std::unordered_map<std::string, std::string> kinds_;  // entityDefs of the characters, by name
     std::set<EntityId> containers_;                       // that have not been opened
     std::vector<Projectile> flying_;
     uint64_t soundOwner_ = 0;
