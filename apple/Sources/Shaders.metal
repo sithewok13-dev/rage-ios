@@ -128,3 +128,83 @@ fragment uint2 pageFragment(Varyings in [[stage_in]], constant FrameUniforms& fr
     uint2 page = pageAt(f.uv, mat.pagesWide >> level);
     return uint2(page.x | page.y << 14 | level << 28, mat.virtualTexture);
 }
+
+// ---- Sprites and decals ---------------------------------------------------------------------------
+
+// Must match rage::SpriteVertex. Four per quad.
+struct SpriteData {
+    packed_float3 position;
+    packed_float2 uv;
+    packed_float4 color;
+    float glow;
+};
+
+struct SpriteVaryings {
+    float4 position [[position]];
+    float2 uv;
+    float4 color;
+    float glow;
+};
+
+vertex SpriteVaryings spriteVertex(uint vid [[vertex_id]], const device SpriteData* corners [[buffer(BufferVertices)]],
+                                   constant FrameUniforms& frame [[buffer(BufferFrame)]]) {
+    const uint k = vid % 6;
+    const device SpriteData& v = corners[vid / 6 * 4 + (k < 3 ? k : k == 3 ? 2 : k == 4 ? 1 : 3)];
+    SpriteVaryings out;
+    out.position = frame.viewProjection * float4(float3(v.position), 1);
+    out.uv = float2(v.uv);
+    out.color = float4(v.color);
+    out.glow = v.glow;
+    return out;
+}
+
+// The colour is already multiplied with alpha; what glows leaves more of what is behind it.
+fragment float4 spriteFragment(SpriteVaryings in [[stage_in]], texture2d<float> picture [[texture(TextureAlbedo)]],
+                               sampler repeating [[sampler(SamplerRepeat)]]) {
+    float4 c = picture.sample(repeating, in.uv) * in.color;
+    return float4(c.rgb * c.a, c.a * (1 - in.glow));
+}
+
+// ---- Water ----------------------------------------------------------------------------------------
+
+struct WaterVaryings {
+    float4 position [[position]];
+    float3 world;
+};
+
+vertex WaterVaryings waterVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
+                                 const device VertexData* vertices [[buffer(BufferVertices)]],
+                                 constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                                 const device InstanceUniforms* instances [[buffer(BufferInstances)]]) {
+    const device VertexData& v = vertices[vid];
+    float4 at = instances[iid].model * float4(float3(v.position), 1);
+    WaterVaryings out;
+    out.position = frame.viewProjection * at;
+    out.world = at.xyz;
+    return out;
+}
+
+// The same steps as shadeWater() in engine/render/effects.cpp.
+fragment float4 waterFragment(WaterVaryings in [[stage_in]], constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                              constant MaterialUniforms& mat [[buffer(BufferMaterial)]]) {
+    const float4 waves[4] = {float4(0.80f, 0.60f, 1.00f, 0.100f), float4(-0.55f, 0.84f, 1.73f, 0.090f),
+                             float4(0.25f, -0.97f, 3.10f, 0.085f), float4(-0.92f, -0.39f, 5.30f, 0.070f)};
+    const float speeds[4] = {1.1f, 1.6f, 2.3f, 3.1f};
+    const float ripple = mat.reflection.w;
+    float3 toEye = frame.eye.xyz - in.world;
+    float away = length(toEye);
+    float calm = 1 / (1 + away / (30 * ripple));
+    float2 slope = float2(0.0f);
+    for (uint i = 0; i < 4; ++i) {
+        float4 w = waves[i];
+        float phase = dot(in.world.xy, w.xy) * w.z * 6.2831853f / ripple + frame.eye.w * speeds[i];
+        slope += w.xy * (cos(phase) * w.w * calm);
+    }
+    float3 n = normalize(float3(-slope, 1.0f)), v = toEye / max(away, 1e-6f);
+    float mirror = 0.04f + 0.96f * pow(1 - saturate(abs(dot(n, v))), 5.0f);
+    float glint = pow(saturate(dot(n, normalize(v + frame.toSun.xyz))), 300.0f) * calm;
+    float up = saturate(2 * dot(n, v) * n.z - v.z);
+    float3 c = mix(mat.baseColor.xyz, mat.reflection.xyz * (0.55f + 1.5f * up), mirror) + frame.sunColor.xyz * glint;
+    float a = saturate(mat.baseColor.w + (1 - mat.baseColor.w) * mirror + glint);
+    return float4(c, a);
+}

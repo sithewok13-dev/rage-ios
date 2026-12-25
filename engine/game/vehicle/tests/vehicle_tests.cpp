@@ -1,0 +1,616 @@
+// Driving on made-up ground with a made-up vehicle. No game data.
+#include <map>
+#include <random>
+
+#include "engine/game/vehicle/chase_camera.h"
+#include "engine/game/vehicle/roads.h"
+#include "engine/game/vehicle/vehicle_model.h"
+#include "engine/game/vehicle/vehicle_sound.h"
+#include "tests/check.h"
+
+using namespace rage;
+using namespace rage::game;
+
+namespace {
+
+struct Ground {
+    BcmModel model;
+    Ground() {
+        model.chunks.emplace_back();
+        model.chunkInfo.emplace_back();
+    }
+    // Anticlockwise from outside.
+    Ground& face(std::vector<Vec3> corners, uint32_t contents = 1) {
+        BcmChunk& c = model.chunks[0];
+        BcmMaterial material;
+        material.contents = contents, material.surfaceType = 10;
+        if (c.materials.empty() || c.materials.back().contents != contents) c.materials.push_back(material);
+        BcmPolygon p{};
+        p.material = uint8_t(c.materials.size() - 1), p.numEdges = uint8_t(corners.size()), p.firstEdge = uint16_t(c.edgeRefs.size());
+        const uint16_t first = uint16_t(c.vertices.size());
+        Aabb box;
+        for (size_t k = 0; k < corners.size(); ++k) {
+            box.add(corners[k]), all.add(corners[k]);
+            c.vertices.push_back({corners[k].x, corners[k].y, corners[k].z});
+            c.edgeRefs.push_back(uint16_t(c.edges.size()));
+            c.edges.push_back({{uint16_t(first + k), uint16_t(first + (k + 1) % corners.size())}});
+        }
+        for (int i = 0; i < 3; ++i) p.min[i] = int16_t(std::floor(box.min[i])), p.max[i] = int16_t(std::ceil(box.max[i]));
+        c.polygons.push_back(p);
+        return *this;
+    }
+    Ground& box(Vec3 a, Vec3 b, uint32_t contents = 1) {
+        auto at = [&](int i) { return Vec3{i & 1 ? b.x : a.x, i & 2 ? b.y : a.y, i & 4 ? b.z : a.z}; };
+        for (const auto& f : {std::array<int, 4>{0, 2, 3, 1}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}}) face({at(f[0]), at(f[1]), at(f[2]), at(f[3])}, contents);
+        return *this;
+    }
+    Ground& floor(float half = 12000) { return box({-half, -half, -100}, {half, half, 0}); }
+    const BcmModel& done() {
+        BcmChunk& c = model.chunks[0];
+        BcmNode leaf;
+        leaf.numPolygons = uint16_t(c.polygons.size());
+        c.refs.clear();
+        for (size_t i = 0; i < c.polygons.size(); ++i) c.refs.push_back(uint16_t(i));
+        c.nodes.assign(1, leaf);
+        for (int i = 0; i < 3; ++i) c.bounds.min[i] = all.min[i], c.bounds.max[i] = all.max[i];
+        model.bounds = model.chunkInfo[0].bounds = c.bounds;
+        return model;
+    }
+    Aabb all;
+};
+
+VehicleSpec quad() {
+    VehicleSpec s;
+    for (const Vec3 hub : {Vec3{40, 35, 19}, {40, -35, 19}, {-33, 35, 19}, {-33, -35, 19}}) {
+        WheelSpec w;
+        w.joint = "wheel", w.hub = hub, w.radius = 19, w.steering = hub.x > 0 ? 1.0f : 0.0f, w.handbrake = hub.x < 0;
+        s.wheels.push_back(w);
+    }
+    s.boostLevel = 1;
+    return s;
+}
+
+struct Drive {
+    VehicleSpec spec = quad();
+    VehicleGround ground;
+    Vehicle v;
+    std::vector<VehicleEvent> events;
+    explicit Drive(Ground& g, Vec3 at = {}, float yaw = 0) : ground(g.done()), v(spec, ground) { placed = v.place(at, yaw); }
+    bool placed;
+    void run(float seconds, DriveInput in) {
+        in.engine = true;
+        for (int i = 0; i < int(seconds * 60 + 0.5f); ++i) step(in);
+    }
+    void step(const DriveInput& in) {
+        v.step(in);
+        for (const VehicleEvent& e : v.takeEvents()) events.push_back(e);
+        lowest = std::min(lowest, v.middle().z), leastUp = std::min(leastUp, v.up().z);
+    }
+    int count(VehicleEvent::Type t) const { return int(std::count_if(events.begin(), events.end(), [&](const VehicleEvent& e) { return e.type == t; })); }
+    float lowest = 1e9f, leastUp = 1;
+};
+DriveInput go(float throttle, float steer = 0) {
+    DriveInput in;
+    in.throttle = throttle, in.steer = steer;
+    return in;
+}
+
+}  // namespace
+
+TEST(curves) {
+    CurveTable t;
+    CHECK(t.parse("{ min 10 max 30 left 0 right 100 { 0:0, 0.5:1, 1:0 } }"));
+    CHECK_NEAR(t(0), 10, 1e-4);
+    CHECK_NEAR(t(25), 20, 1e-4);
+    CHECK_NEAR(t(50), 30, 1e-4);
+    CHECK_NEAR(t(1000), 10, 1e-4);
+    CHECK_NEAR(t(-5), 10, 1e-4);
+    CHECK(t.parse("{ spline clamp { 1, 3, 2 } }"));
+    CHECK_NEAR(t(0), 1, 1e-4);
+    CHECK_NEAR(t(0.5f), 3, 1e-4);
+    CHECK_NEAR(t(1), 2, 1e-4);
+    for (float x = 0; x <= 1; x += 0.01f) CHECK(t(x) >= 0.999f && t(x) <= 3.001f);  // no overshoot
+    CHECK(std::isfinite(t(NAN)));
+    for (const char* bad : {"", "{", "{}", "{ { } }", "{ { 1:", "{ { 1:x } }", "{ min { 1 } }", "{ { 0.5:1, 0.2:1 } }", "{ { 1e999 } }"}) CHECK(!t.parse(bad));
+    CHECK_NEAR(t(1), 2, 1e-4);  // still what it was
+}
+
+TEST(spec_from_decls) {
+    std::map<std::string, std::string> files;
+    files["entitydef/none"] = "{ edit = { } }";
+    files["entitydef/car"] = "{ inherit = \"none\"; edit = { vehicleProps = \"p\"; occupantDef = \"man\"; renderModelInfo = { model = \"m.md6\"; } } }";
+    files["entitydef/man"] = "{ inherit = \"none\"; edit = { renderModelInfo = { model = \"man.md6\"; } } }";
+    std::string wheels = "wheels = { num = 4; ";
+    for (int i = 0; i < 4; ++i)
+        wheels += "item[" + std::to_string(i) + "] = { wheelJoint = \"w" + std::to_string(i) + "\"; wheelRadius = 12; suspensionUp = 9; suspensionDown = 4; steering = " + (i < 2 ? "1" : "0") +
+                  "; hasDrive = " + (i < 2 ? "false" : "true") + "; friction_lateral = \"grip\"; } ";
+    files["vehicle/p"] = "{ edit = { maxSpeed = 100; brakeForce = 500; baseBoostUpgrade = 2; motorTorque = \"missing\"; " + wheels + "} } }";
+    files["table/grip"] = "{ min 0 max 2 left 0 right 10 { 0:1, 1:0.5 } }";
+    const DeclLibrary::Reader reader = [&](const std::string& type, const std::string& name, std::string& text) {
+        const auto it = files.find(lowerName(type) + "/" + lowerName(name));
+        return it != files.end() && (text = it->second, true);
+    };
+    DeclLibrary decls(reader);
+    VehicleSpec s;
+    std::string error;
+    CHECK(readVehicleSpec(decls, reader, "car", s, error));
+    CHECK(s.model == "m.md6" && s.occupantModel == "man.md6" && s.wheels.size() == 4 && s.boostLevel == 2);
+    CHECK_NEAR(s.maxSpeed, 1760, 0.1);
+    CHECK_NEAR(s.brake, 500, 0.1);
+    if (s.wheels.size() == 4) {
+        CHECK(s.wheels[0].joint == "w0" && !s.wheels[0].drive && s.wheels[3].drive && s.wheels[0].steering == 1 && s.wheels[3].steering == 0);
+        CHECK_NEAR(s.wheels[0].radius, 12, 1e-4);
+        CHECK_NEAR(s.wheels[1].up, 9, 1e-4);
+        CHECK_NEAR(s.wheels[0].lateral(0), 2, 1e-4);
+        CHECK_NEAR(s.wheels[0].lateral(10), 1, 1e-4);
+    }
+    CHECK(!readVehicleSpec(decls, reader, "nothing", s, error) && !error.empty());
+    CHECK(!readVehicleSpec(decls, reader, "man", s, error));  // not a vehicle
+    CHECK(s.wheels.size() == 4);                              // left alone
+    CHECK(std::string(surfaceName(10)) == "dirt" && std::string(surfaceName(4000000000u)) == "none");
+}
+
+TEST(roads) {
+    RoadNetwork r;
+    // A square with a shortcut that is for people only, and a road elsewhere.
+    r.build({{"a", {{{0, 0, 0}}, {{1000, 0, 0}, 200}}, false},
+             {"b", {{{1100, 0, 0}, 200}, {{1100, 1000, 0}, 200}, {{0, 1000, 0}, 200}}, false},
+             {"c", {{{0, 0, 0}}, {{0, 1000, 0}}}, true},
+             {"d", {{{9000, 0, 0}}, {{9000, 900, 0}}}, false},
+             {"point", {{{5, 5, 0}}}, false}});
+    CHECK(r.roads().size() == 4);
+    auto far = [](const std::vector<RoadPoint>& w) {
+        float d = 0;
+        for (size_t i = 1; i < w.size(); ++i) d += length(w[i].position - w[i - 1].position);
+        return d;
+    };
+    const auto drive = r.route({10, -50, 0}, {-20, 980, 0});
+    CHECK(!drive.empty());
+    CHECK_NEAR(far(drive), 990 + 100 + 1000 + 1100, 60);
+    for (size_t i = 1; i < drive.size(); ++i) CHECK(length(drive[i].position - drive[i - 1].position) <= 201);
+    CHECK(far(r.route({10, -50, 0}, {-20, 980, 0}, true)) < 1100);
+    CHECK(r.route({0, 0, 0}, {9000, 500, 0}).empty());
+    const auto back = r.route({900, 10, 0}, {200, -10, 0});
+    CHECK(back.size() >= 2 && back.front().position.x > back.back().position.x);
+    CHECK_NEAR(far(back), 700, 1);
+    CHECK(!RoadNetwork().nearest({}) && RoadNetwork().route({}, {1, 1, 1}).empty());
+    std::string error;
+    CHECK(!RoadNetwork().load("", error));
+    CHECK(!RoadNetwork().load("entity { entityDef x {", error));
+}
+
+TEST(ground_contacts) {
+    Ground g;
+    g.box({-100, -100, -50}, {100, 100, 0}).box({200, -100, 0}, {210, 100, 100}, 0x20);
+    const VehicleGround ground(g.done());
+    std::vector<SphereContact> out;
+    CHECK(ground.contacts({0, 0, 6}, 10, out) == 1);
+    CHECK_NEAR(out[0].depth, 4, 1e-3);
+    CHECK_NEAR(out[0].normal.z, 1, 1e-4);
+    CHECK(out[0].surfaceType == 10);
+    out.clear();
+    CHECK(ground.contacts({0, 0, -6}, 10, out) == 1);  // a little behind: still up
+    CHECK_NEAR(out[0].depth, 16, 1e-3);
+    CHECK_NEAR(out[0].normal.z, 1, 1e-4);
+    out.clear();
+    CHECK(ground.contacts({0, 0, 11}, 10, out) == 0);
+    CHECK(ground.contacts({106, 0, 4}, 10, out) > 0);  // the edge
+    float deepest = 0;
+    for (const SphereContact& c : out) deepest = std::max(deepest, c.depth);
+    CHECK_NEAR(deepest, 10 - std::sqrt(36.0f + 16.0f), 0.01);
+    out.clear();
+    CHECK(ground.contacts({195, 0, 50}, 10, out) == 1 && ground.contacts({195, 0, 50}, 10, out, kContentsSolid) == 0);
+    CHECK(ground.contacts({NAN, 0, 0}, 10, out) == 0);
+    TraceHit hit;
+    CHECK(ground.trace({0, 0, 50}, {0, 0, -20}, hit) && hit.normal.z > 0.9f);
+    CHECK_NEAR(hit.position.z, 0, 1e-3);
+    CHECK(!ground.trace({150, 0, 50}, {250, 0, 50}, hit, kContentsSolid) && ground.trace({150, 0, 50}, {250, 0, 50}, hit));
+}
+
+TEST(rests_on_flat_ground) {
+    Ground g;
+    Drive d(g.floor(), {5, 5, 30}, 0.7f);
+    CHECK(d.placed);
+    d.run(3, go(0));
+    CHECK(d.v.groundedWheels() == 4 && d.events.empty());
+    CHECK_NEAR(d.v.position().z, 0, 1.5);
+    CHECK_NEAR(d.v.yaw(), 0.7, 0.01);
+    CHECK_NEAR(d.v.position().x, 5, 1);
+    CHECK_NEAR(d.v.up().z, 1, 1e-3);
+    CHECK(length(d.v.velocity()) < 1);
+    DriveInput nobody;
+    nobody.throttle = 1;
+    for (int i = 0; i < 120; ++i) d.v.step(nobody);
+    CHECK_NEAR(d.v.position().x, 5, 1);  // nobody drives
+}
+
+TEST(parks_on_a_slope) {
+    Ground g;
+    g.face({{-2000, -2000, -700}, {2000, -2000, 700}, {2000, 2000, 700}, {-2000, 2000, -700}});
+    Drive d(g, {0, 0, 0}, 0);
+    CHECK(d.placed);
+    const Vec3 at = d.v.position();
+    for (int i = 0; i < 600; ++i) d.v.step(DriveInput());
+    CHECK(length(d.v.position() - at) < 25);
+}
+
+TEST(drives_and_brakes) {
+    Ground g;
+    Drive d(g.floor(), {-11000, 0, 0});
+    d.run(1.5f, go(1));
+    CHECK(d.v.speed() > 400);
+    d.run(8, go(1));
+    CHECK(d.v.speed() > 0.9f * d.spec.maxSpeed && d.v.speed() < 1.02f * d.spec.maxSpeed);
+    CHECK(std::fabs(d.v.position().y) < 5 && d.leastUp > 0.97f);
+    CHECK(d.v.wheels()[0].rate > 0);
+    const float from = d.v.position().x, v = d.v.speed();
+    int steps = 0;
+    for (; d.v.speed() > 45 && steps < 600; ++steps) d.run(1.0f / 60, go(-1));
+    CHECK_NEAR(d.v.position().x - from, v * v / (2 * d.spec.brake), 130);
+    d.run(4, go(-1));
+    CHECK(d.v.speed() < -0.8f * d.spec.reverseSpeed * d.spec.maxSpeed && d.v.speed() > -1.1f * d.spec.reverseSpeed * d.spec.maxSpeed);
+    CHECK(d.count(VehicleEvent::Type::Recovered) == 0);
+}
+
+TEST(steering_never_rolls_or_spins) {
+    Ground g;
+    for (const float side : {1.0f, -1.0f}) {
+        Drive d(g.floor());
+        d.run(5, go(1));
+        const float before = d.v.yaw();
+        d.run(0.5f, go(1, side));
+        CHECK(std::remainder(d.v.yaw() - before, 2 * kPi) * side < -0.1f);  // right is clockwise
+        for (int i = 0; i < 480; ++i) {
+            d.run(1.0f / 60, go(1, side));
+            const Vec3 v = d.v.velocity();
+            CHECK(dot(v, d.v.forward()) > 0.8f * length(v));
+        }
+        CHECK(d.leastUp > 0.9f && d.v.recoveries() == 0);
+        // To and fro as fast as a thumb can.
+        for (int i = 0; i < 30; ++i) d.run(0.2f, go(1, i & 1 ? 1.0f : -1.0f));
+        CHECK(d.leastUp > 0.9f && d.v.recoveries() == 0);
+    }
+}
+
+TEST(handbrake_turns_faster) {
+    Ground g;
+    float turned[2];
+    for (const bool hand : {false, true}) {
+        Drive d(g.floor(), {-3000, 0, 0});
+        d.run(4, go(1));
+        DriveInput in = go(0.5f, 1);
+        in.handbrake = hand;
+        const float before = d.v.yaw();
+        d.run(0.7f, in);
+        turned[hand] = std::fabs(std::remainder(d.v.yaw() - before, 2 * kPi));
+        CHECK(d.leastUp > 0.85f);
+    }
+    CHECK(turned[1] > turned[0] * 1.15f);
+}
+
+TEST(stick) {
+    CHECK(driveFromStick({}).throttle == 0 && driveFromStick({0.02f, 0.02f}).steer == 0);
+    CHECK_NEAR(driveFromStick({0, 1}).throttle, 1, 1e-4);
+    CHECK(driveFromStick({0, -1}).throttle < -0.9f);
+    const DriveInput right = driveFromStick({1, 0});
+    CHECK(right.steer > 0.99f && right.throttle > 0.3f && right.throttle < 0.8f);
+    CHECK(driveFromStick({0.2f, 0.9f}).steer < 0.15f);
+    CHECK_NEAR(driveFromStick({-0.5f, 0.5f}).steer, -driveFromStick({0.5f, 0.5f}).steer, 1e-5);
+}
+
+TEST(ramp_and_landing) {
+    Ground g;
+    g.floor().face({{2000, -300, 0}, {2600, -300, 180}, {2600, 300, 180}, {2000, 300, 0}}).face({{2600, -300, 0}, {2600, 300, 0}, {2600, 300, 180}, {2600, -300, 180}});
+    Drive d(g);
+    d.run(7, go(1));
+    CHECK(d.v.position().x > 3200 && d.count(VehicleEvent::Type::Landed) >= 1 && d.v.recoveries() == 0);
+    CHECK(d.lowest > 15 && d.leastUp > 0.7f);
+    CHECK_NEAR(d.v.position().z, 0, 3);
+}
+
+TEST(steps_are_rolled_over) {
+    Ground g;
+    g.floor().box({500, -300, 0}, {900, 300, 8});
+    Drive d(g);
+    d.run(4, go(0.6f));
+    CHECK(d.v.position().x > 1000 && d.v.recoveries() == 0 && d.leastUp > 0.9f);
+}
+
+TEST(walls_hold) {
+    // One-sided faces without any thickness, as terrain has, at every angle and at full boost.
+    for (const uint32_t contents : {1u, 0x20u})
+        for (const float angle : {0.0f, 0.5f, 1.1f}) {
+            Ground g;
+            g.floor().face({{2500, -4000, 0}, {2500, -4000, 400}, {2500, 4000, 400}, {2500, 4000, 0}}, contents);
+            Drive d(g, {0, -1500 * std::tan(angle * 0.6f), 0}, angle * 0.6f);
+            DriveInput in = go(1);
+            in.boost = true;
+            for (int i = 0; i < 360; ++i) {
+                d.run(1.0f / 60, in);
+                CHECK(d.v.middle().x < 2500);
+            }
+            CHECK(d.lowest > 10);
+            CHECK(d.count(VehicleEvent::Type::Crashed) >= 1);
+        }
+}
+
+TEST(does_not_climb_walls) {
+    Ground h;
+    h.floor().face({{1000, -2000, 0}, {1300, -2000, 1200}, {1300, 2000, 1200}, {1000, 2000, 0}});
+    Drive d(h);
+    float top = 0;
+    for (int i = 0; i < 480; ++i) d.run(1.0f / 60, go(1)), top = std::max(top, d.v.position().z);
+    CHECK(top < 500 && d.v.position().z < 150);
+}
+
+TEST(boost) {
+    Ground g;
+    Drive d(g.floor(), {-11500, 0, 0});
+    d.run(3, go(1));
+    const float before = d.v.speed();
+    DriveInput in = go(1);
+    in.boost = true;
+    d.run(1.5f, in);
+    CHECK(d.v.boosting() && d.v.speed() > before * 1.15f && d.v.boostLeft() < 0.6f);
+    d.run(3, in);
+    CHECK(!d.v.boosting() && d.v.boostLeft() < 0.2f && d.count(VehicleEvent::Type::BoostEmpty) == 1 && d.count(VehicleEvent::Type::BoostStarted) == 1);
+    d.v.place({-11000, 0, 0}, 0);
+    d.run(15, go(0));
+    CHECK(d.v.boostLeft() == 1 && d.count(VehicleEvent::Type::BoostFull) == 1);
+    d.spec.boostLevel = 0;
+    d.run(1, in);
+    CHECK(!d.v.boosting());
+}
+
+TEST(recovers_from_its_back) {
+    // Rolled off the edge of a table by a hard sideways slope.
+    Ground g;
+    g.floor().box({-400, -200, 0}, {400, 200, 90});
+    Drive d(g, {0, 150, 95}, 0);
+    d.run(0.5f, go(0));
+    // Whatever happens at the edge, the end is on the wheels.
+    d.run(2, go(1, -1));
+    d.run(8, go(0));
+    CHECK(d.v.up().z > 0.9f && d.v.groundedWheels() >= 3);
+    // Asked for.
+    const int n = d.v.recoveries();
+    DriveInput in = go(0);
+    in.recover = true;
+    d.run(1, in);
+    CHECK(d.v.recoveries() == n + 1);  // once for each press
+    d.run(1, go(0));
+    CHECK(d.v.up().z > 0.95f && d.v.groundedWheels() == 4);
+}
+
+TEST(recovers_when_wedged_or_lost) {
+    // Walls all around: neither ahead nor back.
+    Ground g;
+    g.floor();
+    for (const auto& [a, b] : {std::pair<Vec3, Vec3>{{70, -200, 0}, {90, 200, 200}}, {{-90, -200, 0}, {-70, 200, 200}}}) g.box(a, b);
+    Drive d(g);
+    CHECK(d.placed);
+    d.run(3, go(1));
+    CHECK(d.v.stuck() && d.v.recoveries() == 0);  // pushing against a wall alone is no reason
+    d.run(3, go(-1));
+    CHECK(d.v.recoveries() >= 1);
+
+    // Over the edge of the world.
+    Ground small;
+    Drive e(small.floor(1500));
+    e.run(2, go(0.5f));
+    for (int i = 0; i < 900 && e.v.recoveries() == 0; ++i) e.run(1.0f / 60, go(1));
+    CHECK(e.v.recoveries() == 1);
+    e.run(1, go(0));
+    CHECK_NEAR(e.v.position().z, 0, 2);
+    CHECK(std::fabs(e.v.position().x) < 1500);
+}
+
+TEST(no_ground) {
+    Ground g;
+    Drive d(g.box({0, 0, 0}, {10, 10, 10}), {500, 500, 500});
+    CHECK(!d.placed);
+    d.run(5, go(1));
+    CHECK(isFinite(d.v.position()));
+}
+
+TEST(damaged_input) {
+    Ground g;
+    Drive d(g.floor());
+    std::minstd_rand random(5);
+    const float values[] = {NAN, INFINITY, -INFINITY, 1e30f, -1, 1, 0};
+    for (int i = 0; i < 2000; ++i) {
+        DriveInput in = go(values[random() % 7], values[random() % 7]);
+        in.boost = random() & 64, in.handbrake = random() & 64;
+        d.run(1.0f / 60, in);
+        CHECK(isFinite(d.v.position()));
+    }
+    CHECK(d.lowest > 10);
+}
+
+TEST(random_rubble) {
+    std::minstd_rand random(3);
+    auto in = [&](float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(random); };
+    for (int world = 0; world < 6; ++world) {
+        Ground g;
+        g.floor(4000);
+        for (int i = 0; i < 40; ++i) {
+            const Vec3 a{in(-3500, 3500), in(-3500, 3500), 0};
+            if (length(a) < 400) continue;
+            if (i & 1) g.box(a, a + Vec3{in(20, 300), in(20, 300), in(5, 200)});
+            else g.face({a, a + Vec3{in(100, 500), 0, in(-20, 200)}, a + Vec3{in(0, 100), in(100, 500), in(-20, 200)}});
+        }
+        Drive d(g);
+        for (int i = 0; i < 40; ++i) {
+            DriveInput k = go(in(-0.4f, 1), in(-1, 1));
+            k.boost = in(0, 1) < 0.3f;
+            d.run(1, k);
+            CHECK(d.v.middle().z > 0 || std::max(std::fabs(d.v.position().x), std::fabs(d.v.position().y)) > 3900);
+        }
+    }
+}
+
+TEST(getting_in_and_out) {
+    Ground g;
+    g.floor();
+    Drive d(g);
+    CHECK(d.v.canEnter({0, 80, 0}) && !d.v.canEnter({0, 200, 0}) && !d.v.canEnter({0, 0, 400}));
+    std::vector<Vec3> vertices;
+    std::vector<uint32_t> indices;
+    auto quads = [&](std::initializer_list<Vec3> q) {
+        const uint32_t n = uint32_t(vertices.size());
+        vertices.insert(vertices.end(), q);
+        for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u}) indices.push_back(n + k);
+    };
+    quads({{-500, -500, 0}, {500, -500, 0}, {500, 500, 0}, {-500, 500, 0}});
+    auto exit = [&](Drive& from, Vec3& feet) {
+        TriangleBvh bvh;
+        bvh.build(vertices, indices);
+        const Capsule body{16, 74};
+        return from.v.findExit(BvhQuery(bvh), body, feet);
+    };
+    Vec3 feet;
+    CHECK(exit(d, feet));
+    CHECK(feet.y > d.spec.box.max.y + 16 && std::fabs(feet.z) < 20);  // to the left
+    // A wall there: to the right.
+    g.box({-300, 60, 0}, {300, 70, 200});
+    Drive e(g);
+    quads({{-300, 60, 0}, {300, 60, 0}, {300, 60, 200}, {-300, 60, 200}});
+    CHECK(exit(e, feet));
+    CHECK(feet.y < e.spec.box.min.y - 16);
+    e.run(2, go(1));
+    CHECK(!e.v.canEnter(e.v.position()));  // too fast
+}
+
+TEST(camera) {
+    Ground g;
+    // A wall close behind, a low roof further on, and terrain that rises behind.
+    g.floor().box({-160, -2000, 0}, {-140, 2000, 500}).box({1500, -2000, 95}, {2500, 2000, 140}).face({{3000, -2000, 0}, {4000, -2000, 500}, {4000, 2000, 500}, {3000, 2000, 0}});
+    Drive d(g);
+    ChaseCamera c;
+    c.reset(d.v);
+    CHECK(c.view().eye.x > -140);
+    TraceHit hit;
+    std::vector<SphereContact> found;
+    float worst = 0, turned = c.view().yaw;
+    for (int i = 0; i < 900; ++i) {
+        d.run(1.0f / 60, go(i < 600 ? 0.8f : -1, i > 300 && i < 500 ? 0.6f : 0));
+        c.step(d.v, i > 700 && i < 760 ? Vec2{0.03f, 0.01f} : Vec2{});
+        const CameraView v = c.view();
+        CHECK(!d.ground.trace(d.v.middle(), v.eye, hit, kContentsSolid));
+        found.clear();
+        d.ground.contacts(v.eye, 5, found, kContentsSolid);
+        for (const SphereContact& k : found) worst = std::max(worst, k.depth);
+        CHECK(std::fabs(std::remainder(v.yaw - turned, 2 * kPi)) < 0.2f);  // no jumps
+        turned = v.yaw;
+        CHECK(length(v.eye - d.v.middle()) < 420);
+    }
+    CHECK(worst < 4.5f);
+    // Looking ahead at rest in the open.
+    Ground open;
+    Drive e(open.floor(), {}, 1);
+    c.reset(e.v);
+    CHECK_NEAR(c.view().yaw, 1, 0.01);
+    CHECK(length(c.view().eye - e.v.middle()) > 150 && c.view().eye.z > 60);
+    c.step(e.v, {0.5f, 0});
+    for (int i = 0; i < 300; ++i) c.step(e.v);
+    CHECK_NEAR(c.view().yaw, 1.5, 0.02);  // stays turned while it stands
+}
+
+TEST(model_follows_the_wheels) {
+    // Four wheels under steering knuckles and arms, all joints with the axes of the model.
+    AnimatedModel m;
+    auto joint = [&](const std::string& name, int parent, Vec3 at) {
+        m.skeleton.names.push_back(name), m.skeleton.parents.push_back(parent);
+        JointPose p;
+        p.translation = at;
+        m.skeleton.bind.push_back(p);
+        return int(m.skeleton.parents.size()) - 1;
+    };
+    VehicleSpec spec = quad();
+    const int root = joint("origin", -1, {0, 0, 30});
+    spec.steeringJoint = "bars";
+    const int bars = joint("bars", root, {20, 0, 30});
+    std::vector<int> wheels;
+    for (size_t i = 0; i < 4; ++i) {
+        const Vec3 hub = spec.wheels[i].hub;
+        const std::string n = std::to_string(i);
+        const float side = hub.y > 0 ? 1.0f : -1.0f;
+        const int arm = joint("arm" + n, root, {hub.x, 10 * side, 0});
+        const int end = joint("end" + n, arm, {0, hub.y - 14 * side, hub.z - 30});
+        const int knuckle = joint("rotate" + n, end, {});
+        wheels.push_back(joint("wheel" + n, knuckle, {0, 4 * side, 0}));
+        spec.wheels[i].joint = "wheel" + n;
+        spec.wheels[i].levers.push_back({"arm" + n, ""});
+    }
+    m.skeleton.inverseBind.resize(m.skeleton.parents.size());
+    m.skeleton.nameIds.resize(m.skeleton.parents.size());
+    std::vector<JointMatrix> bind;
+    modelMatrices(m.skeleton, m.skeleton.bind, bind);
+    for (size_t j = 0; j < bind.size(); ++j) {
+        // They are not turned, only moved.
+        m.skeleton.inverseBind[j] = bind[j];
+        for (int k : {3, 7, 11}) m.skeleton.inverseBind[j].m[k] = -bind[j].m[k];
+    }
+    VehicleModel model;
+    std::string error;
+    CHECK(model.use(m, spec, error));
+    for (size_t i = 0; i < 4; ++i) CHECK(length(spec.wheels[i].hub - quad().wheels[i].hub) < 0.01f);
+
+    Ground g;
+    g.floor().box({900, 0, 0}, {5000, 400, 7});  // only for the wheels on the left
+    const VehicleGround ground(g.done());
+    Vehicle v(spec, ground);
+    CHECK(v.place({}, 0));
+    std::vector<JointMatrix> now;
+    auto at = [&](int j) { return Vec3{now[size_t(j)].m[3], now[size_t(j)].m[7], now[size_t(j)].m[11]}; };
+    float most = 0;
+    for (int i = 0; i < 200; ++i) {
+        DriveInput in = go(0.5f, i > 150 ? -1.0f : 0.0f);
+        in.engine = true;
+        v.step(in);
+        model.animate(v, 1, now);
+        for (size_t w = 0; w < 4; ++w) {
+            const float moved = at(wheels[w]).z - spec.wheels[w].hub.z;
+            if (std::fabs(v.wheels()[w].travel) < 12) CHECK_NEAR(moved, v.wheels()[w].travel, 0.6);
+            most = std::max(most, std::fabs(moved));
+        }
+    }
+    CHECK(most > 1.5f);
+    CHECK(v.steerAngle() > 0.1f);
+    // The axle of a front wheel turned with the steering; one behind did not. Neither depends on how far it rolled.
+    const JointMatrix &front = now[size_t(wheels[0])], &back = now[size_t(wheels[2])];
+    CHECK_NEAR(std::atan2(-front.m[1], front.m[5]), v.steerAngle(), 0.02);
+    CHECK_NEAR(std::atan2(-back.m[1], back.m[5]), 0, 0.02);
+    CHECK(std::fabs(v.wheels()[0].angle) > 5);
+    CHECK(std::fabs(now[size_t(bars)].m[1]) > 0.1f);
+
+    spec.wheels[1].joint = "missing";
+    CHECK(!model.use(m, spec, error) && !error.empty());
+    CHECK(!model.use(AnimatedModel(), spec, error));
+}
+
+namespace {
+struct Silence : SoundSource {
+    bool readDecl(std::string_view, std::string_view, std::string&) const override { return false; }
+    bool hasSample(std::string_view) const override { return false; }
+    bool readSample(std::string_view, AudioClip&, std::string&) const override { return false; }
+};
+}  // namespace
+
+TEST(sounds_need_nothing) {
+    SoundLibrary library(std::make_unique<Silence>());
+    Mixer mixer(48000);
+    SoundSystem sounds(library, mixer);
+    Ground g;
+    Drive d(g.floor());
+    d.spec.sounds.gears.push_back({500, "a", "b", -3, 3, -10, 0});
+    d.spec.sounds.idle = "c";
+    VehicleSound sound(sounds, d.spec, 7);
+    sound.enter(d.v);
+    for (int i = 0; i < 100; ++i) d.run(1.0f / 60, go(1)), sound.update(d.v, d.events, 1.0f / 60), sounds.update(1.0f / 60);
+    sound.leave(d.v);
+    sound.update(d.v, {}, 1.0f / 60);
+    CHECK(true);
+}
+
+int main() { return check::runAll(); }

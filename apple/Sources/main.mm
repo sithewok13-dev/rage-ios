@@ -1,6 +1,9 @@
 #import <UIKit/UIKit.h>
 
+#import "Diagnostics.h"
 #import "GameViewController.h"
+
+#include "engine/render/run_log.h"
 
 @interface SceneDelegate : UIResponder <UIWindowSceneDelegate>
 @property(nonatomic, strong) UIWindow* window;
@@ -16,8 +19,15 @@
     self.window.rootViewController = _game;
     [self.window makeKeyAndVisible];
 }
-- (void)sceneDidBecomeActive:(UIScene*)scene { [_game setActive:YES]; }
-- (void)sceneWillResignActive:(UIScene*)scene { [_game setActive:NO]; }
+// Swiping the app away starts with it being inactive, so an end from then on is nothing unusual.
+- (void)sceneDidBecomeActive:(UIScene*)scene {
+    rage::runlog::background(false);
+    [_game setActive:YES];
+}
+- (void)sceneWillResignActive:(UIScene*)scene {
+    [_game setActive:NO];
+    rage::runlog::background(true);
+}
 - (void)sceneWillEnterForeground:(UIScene*)scene { [_game setInBackground:NO]; }
 - (void)sceneDidEnterBackground:(UIScene*)scene { [_game setInBackground:YES]; }
 @end
@@ -33,10 +43,12 @@
     c.delegateClass = SceneDelegate.class;
     return c;
 }
+- (void)applicationWillTerminate:(UIApplication*)app { rage::runlog::closed(); }
 @end
 
 int main(int argc, char* argv[]) {
     @autoreleasepool {
+        [Diagnostics start];
         return UIApplicationMain(argc, argv, nil, NSStringFromClass(AppDelegate.class));
     }
 }

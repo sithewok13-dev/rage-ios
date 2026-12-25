@@ -12,6 +12,7 @@ class MoverLogic : public EntityLogic {
 public:
     void spawn(World& world, Entity& self) override;
     void tick(World& world, Entity& self) override;
+    void state(StateIo& io) override;
 
     // Seconds for the next moves, and the parts of them spent speeding up and slowing down.
     void setTimes(float move, float accelerate, float decelerate);
@@ -42,6 +43,7 @@ public:
     void use(World& world, Entity& self, EntityId user) override;
     void timer(World& world, Entity& self, int token, EntityId activator) override;
     void tick(World& world, Entity& self) override;
+    void state(StateIo& io) override;
 
     void open(World& world, Entity& self, EntityId by);  // away from `by`; does nothing while locked
     void close(World& world, Entity& self);
@@ -63,5 +65,8 @@ private:
 // These return null if the entity has another class or is not active.
 MoverLogic* moverOf(Entity* e);
 DoorLogic* doorOf(Entity* e);
+
+// Whether an idVolume_ShowGui_Leveltransition can be used now, as far as jobs decide.
+bool transitionAvailable(World& world, const Entity& e);
 
 }  // namespace rage::game

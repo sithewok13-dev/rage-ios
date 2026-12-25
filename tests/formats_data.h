@@ -76,6 +76,24 @@ inline Bytes floorCollision(float size, uint32_t contents) {
     return m;
 }
 
+// Two kinds of plant in one cell: one that stands alone at (x, y, z), and one of two pictures 20 units further.
+inline Bytes foliageFile(const std::string& decl, uint32_t x, uint32_t y, uint32_t z) {
+    Bytes b;
+    b.be32(3).be32(16).be32(2).be32(16 + 3 * 16);
+    for (uint32_t i = 0; i < 3; ++i) {
+        b.be16(x + (i ? 20 : 0)).be16(y).be16(z).u8(i ? 1 : 0).u8(128).u8(127).u8(127).u8(127).u8(i == 2 ? 1 : 0);
+        b.u8(128).u8(128).u8(255).u8(0);
+    }
+    for (uint32_t i = 0; i < 2; ++i) {
+        b.f32(1).f32(1).f32(0).f32(0).be16(0).be16(30).be16(60);
+        b.u8(25).u8(0).u8(1).u8(i).u8(5).zeros(5);
+    }
+    Bytes f;
+    f.raw("FOL\7", 4).be32(1).string(decl).be32(1).zeros(4).be16(0x8000).be16(0x8000).be32(1);
+    f.zeros(20).be16(uint32_t(b.b.size())).be16(8).raw(b).zeros(8);
+    return f.raw("FOL\7", 4);
+}
+
 struct Bits {
     std::vector<uint8_t> b;
     int used = 0;

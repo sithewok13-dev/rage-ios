@@ -1,0 +1,126 @@
+#include "engine/game/vehicle/vehicle_spec.h"
+
+#include "engine/formats/resources.h"
+
+namespace rage::game {
+namespace {
+
+const char* const kSurfaceNames[kSurfaceTypes] = {
+    "none",       "metal",   "stone",       "flesh",        "wood",         "cardboard",     "liquid",     "glass",
+    "plastic",    "asphalt", "dirt",        "concrete",     "foliage",      "linoleum",      "fabric",     "rubber",
+    "rock",       "steampipe", "waterpipe", "armor",        "sludge",       "impnest",       "hollowmetal", "fleshplayer",
+    "shield",     "fleshdarkangel", "bloodpool", "vehicleshield", "ash",    "fleshmutant",   "thickpadding", "playerapcmetal",
+    "ricketymetal", "ricketywood"};
+
+// What a surface without sounds of its own sounds like.
+const char* relative(const std::string& name) {
+    if (name == "steampipe" || name == "waterpipe" || name == "armor" || name == "hollowmetal" || name == "playerapcmetal" || name == "ricketymetal")
+        return "metal";
+    if (name == "ricketywood") return "wood";
+    if (name == "sludge" || name == "bloodpool") return "liquid";
+    return "dirt";
+}
+
+}  // namespace
+
+const char* surfaceName(uint32_t type) { return type < kSurfaceTypes ? kSurfaceNames[type] : kSurfaceNames[0]; }
+
+DeclLibrary::Reader declReader(const GameData& game) {
+    return [&game](const std::string& type, const std::string& name, std::string& text) {
+        std::vector<uint8_t> bytes;
+        std::string error;
+        const GameData::Hit hit = game.findFile("generated/decls/" + lowerName(type) + "/" + lowerName(name) + ".decl");
+        if (!hit || !game.read(hit, bytes, error)) return false;
+        text.assign(bytes.begin(), bytes.end());
+        return true;
+    };
+}
+
+bool readVehicleSpec(DeclLibrary& decls, const DeclLibrary::Reader& text, const std::string& entityDef, VehicleSpec& out, std::string& error) {
+    VehicleSpec s;
+    s.entityDef = entityDef;
+    const Field* def = decls.find("entityDef", entityDef);
+    if (!def) return error = entityDef + ": no such vehicle", false;
+    s.decl = def->text("edit.vehicleProps");
+    s.model = def->text("edit.renderModelInfo.model");
+    const std::vector<const Field*> seats = def->list("edit.seatInfo");
+    if (!seats.empty()) s.seatTag = seats[0]->text("tagName", s.seatTag);
+    if (const Field* occupant = decls.find("entityDef", def->text("edit.occupantDef"))) s.occupantModel = occupant->text("edit.renderModelInfo.model");
+    const Field* decl = decls.find("vehicle", s.decl);
+    const Field* v = decl ? decl->child("edit") : nullptr;
+    if (!v) return error = entityDef + ": its vehicle decl is missing", false;
+
+    auto curve = [&](const Field& from, std::string_view path, CurveTable& into) {
+        const std::string name = from.text(path);
+        std::string body;
+        if (!name.empty() && text("table", name, body)) into.parse(body);
+    };
+    auto positive = [](const Field& from, std::string_view path, float fallback) {
+        const double value = from.number(path, fallback);
+        return value > 0 && value < 1e6 ? float(value) : fallback;
+    };
+    s.clipModel = v->text("body.model");
+    s.maxSpeed = positive(*v, "maxSpeed", 55) * kMilesPerHour;
+    s.brake = positive(*v, "brakeForce", s.brake);
+    s.handbrake = positive(*v, "handBrakeForce", s.handbrake);
+    s.handbrakeGrip = clampf(positive(*v, "handbrakeFrictionScale", s.handbrakeGrip), 0.05f, 1);
+    s.rollStabilization = clampf(float(v->number("rollStabilization", s.rollStabilization)), 0, 1);
+    s.boostLevel = int(clampf(float(v->number("baseBoostUpgrade", 0)), 0, 9));
+    curve(*v, "motorTorque", s.torque);
+    curve(*v, "steeringWheel.maxAngle", s.steerAngle);
+    s.steerRate = positive(*v, "steeringWheel.speed", s.steerRate);
+    s.steeringJoint = v->text("steeringWheel.jointName");
+    s.steeringAxis = int(clampf(float(v->number("steeringWheel.rotationAxis", 0)), 0, 2));
+    s.steeringSign = v->text("steeringWheel.rotationDirection") == "ROTATE_RIGHT" ? -1.0f : 1.0f;
+
+    s.camera.pitch = float(v->number("camera.pitch", s.camera.pitch));
+    s.camera.height = positive(*v, "camera.height", s.camera.height);
+    s.camera.minRange = positive(*v, "camera.minRange", s.camera.minRange);
+    s.camera.maxRange = std::max(s.camera.minRange, positive(*v, "camera.maxRange", s.camera.maxRange));
+
+    for (const Field* f : v->list("wheels")) {
+        WheelSpec w;
+        w.joint = f->text("wheelJoint");
+        if (w.joint.empty() || s.wheels.size() >= 16) continue;
+        w.radius = clampf(positive(*f, "wheelRadius", w.radius), 1, 200);
+        w.up = clampf(positive(*f, "suspensionUp", w.up), 1, 100);
+        w.down = clampf(positive(*f, "suspensionDown", w.down), 1, 100);
+        curve(*f, "friction_lateral", w.lateral);
+        curve(*f, "friction_longitudinal", w.longitudinal);
+        w.steering = clampf(float(f->number("steering", 0)), -1, 1);
+        w.drive = f->boolean("hasDrive", true);
+        w.handbrake = f->boolean("hasHandbrake", true);
+        for (const Field* l : f->list("suspensionLever"))
+            if (const std::string joint = l->text("joint"); !joint.empty())
+                w.levers.push_back({joint, l->text("direction") == "DIR_ALIGN_TO" ? l->text("alignToJoint") : std::string()});
+        s.wheels.push_back(std::move(w));
+    }
+    if (s.wheels.size() < 3) return error = entityDef + ": has no wheels", false;
+
+    VehicleSpec::Sounds& o = s.sounds;
+    if (const Field* f = v->find("sounds")) {
+        for (const Field* g : f->list("gears"))
+            o.gears.push_back({positive(*g, "maxSpeed", 55) * kMilesPerHour, g->text("loaded"), g->text("unloaded"), float(g->number("minPitch")), float(g->number("maxPitch")),
+                               float(g->number("minVolume")), float(g->number("maxVolume"))});
+        o.idle = f->text("idle.sound"), o.start = f->text("enterVehicle"), o.stop = f->text("engineStop");
+        o.boost = f->text("boostParms.boost"), o.boostOverlay = f->text("boostParms.boostOverlay");
+        o.boostFull = f->text("boostParms.boostFull"), o.boostEmpty = f->text("boostParms.boostEmpty");
+        o.boostPitch = positive(*f, "boostParms.boostPitchModifier", 1);
+        o.boostOverlayDelay = float(f->number("boostParms.boostOverlayDelay", 0.5));
+        o.boostFade = float(f->number("boostParms.boostFadeOutTime", 1));
+        o.wind = f->text("windParms.wind");
+        curve(*f, "windParms.windVolumeTable", o.windVolume), curve(*f, "windParms.windPitchTable", o.windPitch);
+        o.crash = f->text("crash.generic"), o.landing = f->text("landing.medium");
+        for (size_t i = 0; i < kSurfaceTypes; ++i) {
+            const Field* surface = f->find(std::string("surfaceList.") + kSurfaceNames[i]);
+            if (!surface) surface = f->find(std::string("surfaceList.") + relative(kSurfaceNames[i]));
+            if (surface) o.surfaces[i] = {surface->text("roll"), surface->text("skid"), surface->text("scrape")};
+        }
+        if (const Field* dirt = f->find("surfaceList.dirt"))
+            curve(*dirt, "rollVolume", o.rollVolume), curve(*dirt, "rollPitch", o.rollPitch), curve(*dirt, "skidVolume", o.skidVolume);
+    }
+    out = std::move(s);
+    return true;
+}
+
+}  // namespace rage::game

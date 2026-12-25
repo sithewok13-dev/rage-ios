@@ -138,6 +138,11 @@ public:
     void take(size_t most, std::vector<Upload>& uploads, std::vector<TableChange>& changes);
     // Waits until take() has something, or nothing more is to come: then returns false.
     bool wait();
+    // Gives up memory: the pools keep only as many layers as fit into `poolBytes`, at least one each. The pages in
+    // the remaining layers stay where they are unless `keep` is false, and what is missing is read again as far as
+    // there is room. Before the next take() the textures must be replaced by ones with the layers in pools(), and all
+    // tables copied. False if nothing changes. May wait a moment for a plan that is being made.
+    bool shrink(size_t poolBytes, bool keep = true);
     // Every entry of every table, for the first copy.
     void allTables(std::vector<TableChange>& changes) const;
 

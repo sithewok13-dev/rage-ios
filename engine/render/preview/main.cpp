@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "engine/core/camera.h"
+#include "engine/render/effects.h"
 #include "engine/render/preview/software_renderer.h"
 #include "engine/scene/level_provider.h"
 #include "engine/scene/test_level.h"
@@ -27,6 +28,8 @@ static const char* kHelp = R"(rage_preview - render a level to PNG without a GPU
   --collision         draw the collision mesh instead of the visible one
   --no-cull           draw back faces too (finds wrong winding)
   --stats             print scene statistics
+  --effects           smoke, dust, blood and fire in front of the viewer; a pond in the test level
+  --time SECONDS      for water (default 0)
   --budget MB         memory budget for the level, as the app passes it (default: none)
   --pool MB           memory for pages of virtual textures (default: what the level asks for)
   --feedback          let the picture decide which of those pages matter most, as the app does
@@ -36,6 +39,21 @@ static const char* kHelp = R"(rage_preview - render a level to PNG without a GPU
 static int fail(const std::string& m) {
     std::fprintf(stderr, "rage_preview: %s\n", m.c_str());
     return 1;
+}
+
+// The most memory the process has had in RAM, in MB; 0 where that is unknown.
+static double peakMemory() {
+    double mb = 0;
+#ifdef __linux__
+    if (FILE* f = std::fopen("/proc/self/status", "r")) {
+        char line[256];
+        long kb;
+        while (std::fgets(line, sizeof line, f))
+            if (std::sscanf(line, "VmHWM: %ld", &kb) == 1) mb = double(kb) * 1024 / 1e6;
+        std::fclose(f);
+    }
+#endif
+    return mb;
 }
 
 static void showCollision(Scene& s) {
@@ -70,7 +88,7 @@ int main(int argc, char** argv) {
     float yaw = NAN, pitch = NAN;
     LoadOptions options;
     double pool = 0;
-    bool feedback = false;
+    bool feedback = false, effects = false;
     Vec3 pos;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -81,6 +99,7 @@ int main(int argc, char** argv) {
         if (flag("--overview")) { overview = true; continue; }
         if (flag("--collision")) { collision = true; continue; }
         if (flag("--feedback")) { feedback = true; continue; }
+        if (flag("--effects")) { effects = true; continue; }
         if (flag("--no-cull")) { rp.cullBackFaces = false; continue; }
         if (i + 1 >= argc) return fail("unknown option or missing value: " + a + " (try --help)");
         const char* v = argv[++i];
@@ -93,6 +112,7 @@ int main(int argc, char** argv) {
         else if (flag("--fov")) rp.fovY = radians(clampf(float(std::atof(v)), 5, 170));
         else if (flag("--supersample")) rp.supersample = uint32_t(clampf(float(std::atof(v)), 1, 8));
         else if (flag("--budget")) options.memoryBudget = size_t(std::max(0.0, std::atof(v)) * 1e6);
+        else if (flag("--time")) rp.time = float(std::atof(v));
         else if (flag("--pool")) pool = std::max(0.0, std::atof(v));
         else if (flag("--formats")) {
             const std::string f = v;
@@ -122,6 +142,7 @@ int main(int argc, char** argv) {
     if (data.empty()) {
         if (list || !level.empty()) return fail("--list and --level need --data");
         scene = makeTestLevel();
+        if (effects) showWater(scene, {9, 6, 0.06f});  // as the app with -RageEffects
         if (!validate(scene, &error)) return fail("test level is invalid: " + error);
     } else {
         LevelRegistry registry;
@@ -151,6 +172,7 @@ int main(int argc, char** argv) {
                     st.triangles, st.meshTriangles, st.vertices, st.draws, scene.collision.indices.size() / 3);
         std::printf("%.1f MB geometry, %.1f MB textures, loaded in %.0f ms\n", st.geometryBytes / 1e6,
                     st.textureBytes / 1e6, loadMs);
+        std::printf("peak memory %.0f MB\n", peakMemory());
         std::printf("bounds (%g %g %g) to (%g %g %g), %g units per metre\n", b.min.x, b.min.y, b.min.z,
                     b.max.x, b.max.y, b.max.z, scene.unitsPerMeter);
     }
@@ -195,6 +217,11 @@ int main(int argc, char** argv) {
                         "%zu failed, %.2f screen pixels per texel, %.1f MB of tables, listed in %.0f ms, read in %.0f ms\n",
                         scene.virtualTextures.size(), st.pagesInUse, st.wanted, st.loaded, st.capacity, double(bytes) / 1e6,
                         st.failed, double(st.sharpness), double(st.bookkeepingBytes) / 1e6, listed, ms(t0) - listed);
+    }
+    DynamicFrame frame;
+    if (effects) {
+        showEffects(frame, pos + Vec3{std::cos(yaw), std::sin(yaw), 0} * (4 * scene.unitsPerMeter) - Vec3{0, 0, tuning.eyeHeight}, scene.unitsPerMeter);
+        rp.dynamic = &frame;
     }
     t0 = now();
     Image img = renderSoftware(scene, rp, &rs, pages.get());

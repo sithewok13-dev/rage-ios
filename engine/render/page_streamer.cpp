@@ -576,6 +576,45 @@ void PageStreamer::take(size_t most, std::vector<Upload>& uploads, std::vector<T
     if (entries > all / 2) allTables(changes);
 }
 
+bool PageStreamer::shrink(size_t poolBytes, bool keep) {
+    size_t now = 0;
+    for (const PagePool& p : pools_) now += p.bytes();
+    if (threads_.empty() || poolBytes >= now) return false;
+    std::vector<uint32_t> layers;
+    bool any = false;
+    for (const PagePool& p : pools_) {
+        layers.push_back(std::max(1u, uint32_t(double(p.layers) * double(poolBytes) / double(now))));
+        any |= layers.back() < p.layers;
+    }
+    if (!any) return false;
+    std::vector<TableChange> unused;
+    {
+        std::unique_lock<std::mutex> lock(mutex_);
+        ready_.wait(lock, [&] { return stop_ || !planning_; });  // it reads the capacity without the lock
+        for (size_t i = 0; i < pools_.size(); ++i) {
+            PagePool& p = pools_[i];
+            Slots& s = slots_[i];
+            const uint32_t capacity = std::min(p.capacity, p.tilesPerSide * p.tilesPerSide * layers[i]);
+            for (uint32_t slot = keep ? capacity : 0; slot < p.capacity; ++slot) {
+                if (s.page[slot] == kNoKey) continue;
+                pages_[s.page[slot]].slot = kNone;
+                setEntry(s.page[slot], kNone, unused);
+                unused.clear();
+                s.page[slot] = kNoKey;
+                --stats_.loaded;
+            }
+            stats_.capacity -= p.capacity - capacity;
+            p.layers = layers[i], p.capacity = capacity;
+            s.page.resize(capacity);
+            s.page.shrink_to_fit();
+            s.available.clear();  // the plan fills it again; until then nothing is handed out
+        }
+        planWanted_ = true;
+    }
+    wake_.notify_all();
+    return true;
+}
+
 void PageStreamer::allTables(std::vector<TableChange>& changes) const {
     changes.clear();
     for (uint32_t t = 0; t < textures_.size(); ++t)

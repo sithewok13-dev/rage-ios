@@ -4,13 +4,18 @@
 //   Notice   has seen or heard something and turns to it
 //   Chase    runs to where it last knew the player to be
 //   Shoot    in sight and in range: fires in bursts, reloads, steps aside
-//   Strike   next to the player with something to hit with
+//   Strike   next to the player with something to hit with, or leaping there
+//   Throw    throws its stick or a dagger from further away
+//   Cover    runs to a place behind something, hides there and leans out to fire
 //   Search   lost the player; looks around, then goes back
 //   Dead
 #pragma once
 #include "engine/anim/character.h"
 #include "engine/core/character_motion.h"
 #include "engine/game/play/assets.h"
+#include "engine/game/play/bandit_traits.h"
+#include "engine/game/play/inventory.h"
+#include "engine/game/play/projectile.h"
 
 namespace rage::game {
 
@@ -18,12 +23,13 @@ class Game;
 
 class Bandit {
 public:
-    enum class State : uint8_t { Idle, Enter, Notice, Chase, Shoot, Strike, Search, Dead };
+    enum class State : uint8_t { Idle, Enter, Notice, Chase, Shoot, Strike, Throw, Cover, Search, Dead };
 
     Bandit(Game& game, const Entity& entity);
 
     void step(Game& game, float dt);  // only while the entity is present
     void show(Game& game);            // the mission brought it in
+    static Vec3 standing(Game& game, Vec3 feet);
     // A shot from `from` hit it. The damage is counted by the World, which then calls die().
     void hurt(Game& game, const HitBox* where, Vec3 from);
     void die(Game& game, Vec3 from);
@@ -41,10 +47,16 @@ public:
     bool fighting() const { return state_ != State::Idle && state_ != State::Search && state_ != State::Dead; }
     bool threatens() const { return fighting() && sinceSeen_ < 3; }  // knows where the player is
     Vec3 feet() const { return motion_.feet; }
-    Vec3 eye() const { return motion_.feet + Vec3{0, 0, eyeHeight_}; }
-    Vec3 chest() const { return motion_.feet + Vec3{0, 0, eyeHeight_ * 0.7f}; }
+    Vec3 eye() const { return motion_.feet + Vec3{0, 0, low() ? eyeHeight_ * 0.55f : eyeHeight_}; }
+    Vec3 chest() const { return motion_.feet + Vec3{0, 0, eyeHeight_ * (low() ? 0.4f : 0.7f)}; }
     const Capsule& capsule() const { return tuning_.capsule; }
     const WeaponDef& weapon() const { return weapon_; }
+    const BanditTraits& traits() const { return traits_; }
+    // Behind cover and not leaning out.
+    bool hiding() const { return state_ == State::Cover && (act_ == Act::Hide || act_ == Act::Reload); }
+    // The place it is in or on its way to; null if none.
+    const Vec3* coverSpot() const { return state_ == State::Cover ? &spot_ : nullptr; }
+    void comment(Game& game, const char* event, float chance) { say(game, event, chance); }
     bool searched = false;  // the player took what the body had
 
 private:
@@ -55,7 +67,20 @@ private:
     void turnTo(float yaw, float dt);
     void shoot(Game& game, float dt);
     void strike(Game& game, float dt);
-    void fire(Game& game);
+    void fire(Game& game, float extraSpread = 0);
+    // The weapon counts as fired from `from`; whether it hits is up to the dice.
+    void volley(Game& game, Vec3 from, Vec3 target, float spreadDegrees);
+    bool burst(Game& game, float dt);  // pulls the trigger as its weapon wants. False: the clip is empty
+    void reload(Game& game, const std::string& alias);
+    bool startStrike(Game& game, float distance);
+    void hurl(Game& game, float dt);
+    bool findCover(Game& game);
+    void cover(Game& game, float dt);
+    void act(Game& game, int what);
+    void toss(Game& game);
+    bool ranged() const { return !weapon_.melee; }
+    float fireRange() const;
+    bool low() const { return state_ == State::Cover && crouched_ && act_ != Act::Run && !(act_ == Act::Fire && side_ == 0); }
     void checkFloor(Game& game);
     void squeeze(Game& game, float dt);
     void animate(Game& game, float dt);
@@ -65,13 +90,27 @@ private:
     void pose();
     Mat4 placement(float ahead) const;
     Vec3 muzzle();
-    void say(Game& game, const char* what, float chance = 1);
+    // "awareness.enemySighted"; silent if its kind has no such line.
+    void say(Game& game, const char* event, float chance = 1);
+    // The alias of an animation for the weapon it holds, or the one for any weapon; empty if neither exists.
+    const std::string& named(const Game& game, const std::string& what);
 
     EntityId entity_;
     const CharacterModel* model_ = nullptr;
     const CharacterModel* gun_ = nullptr;
     const JointTag* hand_ = nullptr;
+    const CharacterModel* second_ = nullptr;  // in the left hand
+    const JointTag* left_ = nullptr;
     WeaponDef weapon_;
+    ProjectileDef missile_;   // what it throws, or what its weapon fires
+    bool hasMissile_ = false;
+    ProjectileDef grenade_;
+    int grenades_ = 0;
+    BanditTraits traits_;
+    std::map<std::string, std::string> names_;     // see named()
+    std::map<std::string, float> said_;            // seconds since the level began
+    float speaking_ = 0;
+    int speakingPriority_ = 0;
     std::map<std::string, float> damageScales_;
     std::string routine_;   // clip to loop while idle
     std::string entrance_;  // clip that brings it into the level
@@ -112,7 +151,20 @@ private:
     int clip_ = 1;
     float burst_ = 0, pause_ = 0, reload_ = 0, aimTime_ = 0, strafe_ = 0, strafeWait_ = 1, kick_ = 0;
     bool struck_ = false;
-    float strikeFor_ = 0;
+    float strikeFor_ = 0, strikeDamage_ = 0, strikeScale_ = 1;
+    std::string strikeAlias_;
+    bool strikeMoves_ = false;
+    float leapWait_ = 2, throwWait_ = 1;
+    bool thrown_ = false, empty_ = false;  // empty_: nothing in the right hand for the moment
+
+    // Cover. The sides are 1 left, -1 right and 0 over it.
+    enum class Act : uint8_t { Run, Hide, Into, Fire, Out, Blind, Reload, Toss };
+    Act act_ = Act::Run;
+    Vec3 spot_, toward_;    // where, and the way to what gives cover
+    bool crouched_ = false;
+    int side_ = 0;
+    float inAct_ = 0, actFor_ = 0, coverWait_ = 0;
+    Vec3 leaned_;           // how far leaning out moved it
 
     // Looks.
     ClipPlayer player_;
@@ -121,7 +173,7 @@ private:
     float painFrame_ = 0, aimPitch_ = 0, voiceWait_ = 0;
     bool posed_ = false;
     Pose pose_;
-    std::vector<JointMatrix> joints_, palette_, gunPalette_;
+    std::vector<JointMatrix> joints_, palette_, gunPalette_, secondPalette_;
 };
 
 const char* stateName(Bandit::State s);

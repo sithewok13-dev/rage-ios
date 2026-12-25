@@ -11,6 +11,7 @@
 #include "engine/formats/bcm.h"
 #include "engine/formats/bimage.h"
 #include "engine/formats/bmodel.h"
+#include "engine/formats/foliage.h"
 #include "engine/formats/level.h"
 #include "engine/formats/material.h"
 #include "engine/formats/page_atlas.h"
@@ -23,6 +24,10 @@ constexpr size_t kMinPageBudget = size_t(48) << 20, kMaxPageBudget = size_t(160)
 constexpr size_t kChunkTriangles = 12000;       // static geometry is merged into pieces of about this size
 constexpr size_t kRepeatedTriangles = 20000;    // objects adding more than this by being copied stay instances
 constexpr float kRepeatSlack = 1e-3f;
+// Plants: how far they are drawn, small ones and tall ones, and the squares of ground that they are drawn by.
+constexpr float kNearPlants = 60, kFarPlants = 170, kPlantSquare = 40;  // metres
+constexpr float kTallPlant = 55;                                        // units
+constexpr uint32_t kPlantPicture = 256;                                 // most pixels along a side
 constexpr float kGlowOffset = 0.25f;  // glow layers sit this far in front of their surface
 
 std::string_view text(const std::vector<uint8_t>& b) { return {reinterpret_cast<const char*>(b.data()), b.size()}; }
@@ -64,6 +69,86 @@ public:
     }
 
     size_t maxImageSize = 16384;
+
+    // One texture with the pictures of the plants and their places in it, by foliage decl. An empty rectangle
+    // stands for a picture that is missing. Returns the material, or kNone without any picture.
+    uint32_t plantMaterial(const std::vector<std::string>& decls, std::vector<Vec4>& rects) {
+        struct Picture {
+            uint32_t w = 0, h = 0, x = 0, y = 0;
+            std::vector<uint8_t> px;
+        };
+        std::map<std::string, Picture> pictures;  // by image
+        std::vector<std::string> images;          // by decl
+        for (const std::string& name : decls) {
+            images.emplace_back();
+            MaterialDecl material;
+            std::vector<uint8_t> bytes;
+            std::string error;
+            GameData::Hit hit = game_.find("foliage", name);
+            if (!hit || !game_.read(hit, bytes, error)) continue;
+            const std::string wanted = foliageMaterial(std::string(text(bytes)));
+            hit = game_.find("material", wanted);
+            if (!hit || !game_.read(hit, bytes, error) || !parseMaterial(wanted, std::string(text(bytes)), material)) continue;
+            const std::string* image = material.mainImage();
+            if (!image) image = material.image("transsortmap");
+            if (!image) continue;
+            auto [it, fresh] = pictures.try_emplace(*image);
+            Picture& p = it->second;
+            if (fresh && !readImage(*image, kPlantPicture, p.w, p.h, p.px)) p = Picture();
+            if (p.w) images.back() = *image;
+        }
+        // Rows of pictures, tall ones first, on places that are multiples of 32, so that five levels stay apart.
+        std::vector<Picture*> order;
+        size_t area = 0;
+        for (auto& p : pictures)
+            if (p.second.w) order.push_back(&p.second), area += size_t(p.second.w + 31) / 32 * 32 * ((p.second.h + 31) / 32 * 32);
+        rects.assign(decls.size(), {0, 0, 0, 0});
+        if (order.empty()) return kNone;
+        std::stable_sort(order.begin(), order.end(), [](const Picture* a, const Picture* b) { return a->h > b->h; });
+        uint32_t wide = 256;
+        while (size_t(wide) * wide < area) wide *= 2;
+        uint32_t x = 0, y = 0, row = 0;
+        for (Picture* p : order) {
+            const uint32_t w = (p->w + 31) / 32 * 32, h = (p->h + 31) / 32 * 32;
+            if (x + w > wide) x = 0, y += row, row = 0;
+            p->x = x, p->y = y;
+            x += w, row = std::max(row, h);
+        }
+        const uint32_t high = y + row;
+        std::vector<uint8_t> px(size_t(wide) * high * 4);
+        for (Picture* p : order) {
+            // What cannot be seen gets the average colour: it shows at the edges.
+            uint64_t sum[3] = {}, count = 1;
+            for (size_t i = 0; i < p->px.size(); i += 4)
+                if (p->px[i + 3] > 127) sum[0] += p->px[i], sum[1] += p->px[i + 1], sum[2] += p->px[i + 2], ++count;
+            for (size_t i = 0; i < p->px.size(); i += 4)
+                if (p->px[i + 3] < 16)
+                    for (size_t k = 0; k < 3; ++k) p->px[i + k] = uint8_t(sum[k] / count);
+            for (uint32_t j = 0; j < p->h; ++j) std::memcpy(&px[(size_t(p->y + j) * wide + p->x) * 4], &p->px[size_t(j) * p->w * 4], size_t(p->w) * 4);
+        }
+        for (size_t i = 0; i < decls.size(); ++i) {
+            if (images[i].empty()) continue;
+            const Picture& p = pictures[images[i]];
+            rects[i] = {(float(p.x) + 1) / float(wide), (float(p.y) + 1) / float(high), (float(p.w) - 2) / float(wide), (float(p.h) - 2) / float(high)};
+        }
+        Texture full = makeTextureRGBA8("", wide, high, std::move(px)), t;
+        const uint32_t levels = std::min<uint32_t>(5, uint32_t(full.mips.size()));
+        t.width = wide, t.height = high, t.srgb = full.srgb;
+        t.data.resize(layoutMips(t, levels));
+        std::memcpy(t.data.data(), full.data.data(), t.data.size());
+        // Thin leaves would vanish in the distance.
+        for (uint32_t l = 1; l < levels; ++l)
+            for (size_t i = 3; i < t.mips[l].size; i += 4) {
+                uint8_t& a = t.data[t.mips[l].offset + i];
+                a = uint8_t(std::min(255, int(a) * (4 + int(l)) / 4));
+            }
+        Material m;
+        m.name = "plants";
+        m.unlit = true, m.twoSided = true;
+        m.alphaMode = AlphaMode::Mask, m.alphaCutoff = 0.4f;
+        m.albedoTexture = addTexture(compressTexture(t, true, formats_), "plants");
+        return addMaterial(m);
+    }
 
     const Look& look(const std::string& name) {
         auto [it, fresh] = looks_.try_emplace(name);
@@ -121,6 +206,11 @@ private:
                 break;
             case MaterialKind::Images: {
                 const std::string* stage = decl.program("stageprogram");
+                if (stage && startsWith(*stage, "watersurface")) {
+                    look.kind = Look::Kind::Plain;
+                    look.material = waterMaterial(decl);
+                    break;
+                }
                 const std::string* blend = decl.program("blendprogram");
                 RenderProg prog;
                 if (stage && blend && startsWith(*stage, "environment") && programs_.resolve(*blend, prog))
@@ -198,6 +288,63 @@ private:
         return addMaterial(m);
     }
 
+    uint32_t waterMaterial(const MaterialDecl& decl) {
+        Material m;
+        m.name = decl.name;
+        m.unlit = true, m.twoSided = true;
+        m.alphaMode = AlphaMode::Blend;
+        m.water = 2.5f * kRageUnitsPerMeter;
+        float c[4] = {0.1f, 0.1f, 0.08f, 0};
+        decl.constant("waterfognearcolor", c);
+        m.baseColor = {clampf(c[0], 0, 1), clampf(c[1], 0, 1), clampf(c[2], 0, 1), 0.72f};
+        const std::string* around = decl.image("envmap");
+        if (around) averageColor(*around, m.reflection);
+        return addMaterial(m);
+    }
+
+    GameData::Hit findImage(const std::string& name) const {
+        const std::string wanted = normalizeImageName(name);
+        GameData::Hit hit = game_.find("image", wanted);
+        if (!hit) hit = game_.find("atlas", wanted);
+        if (!hit) hit = game_.findFile(bimagePath(wanted));
+        return hit;
+    }
+
+    // The largest level of an image that fits.
+    bool readImage(const std::string& name, uint32_t limit, uint32_t& w, uint32_t& h, std::vector<uint8_t>& px) const {
+        BImage image;
+        std::vector<uint8_t> bytes;
+        std::string error;
+        const GameData::Hit hit = findImage(name);
+        if (!hit || !game_.read(hit, bytes, error) || !parseBImage(std::move(bytes), image)) return false;
+        uint32_t skip = 0;
+        while (skip + 1 < image.levelCount && std::max(image.width, image.height) >> skip > limit) ++skip;
+        const BImageLevel* l = image.find(skip);
+        if (!l || !l->width || !l->height || std::max(l->width, l->height) > 4 * limit || !decodeBImage(image, *l, px)) return false;
+        w = l->width, h = l->height;
+        return px.size() == size_t(w) * h * 4;
+    }
+
+    // Of what surrounds a place, leaving out what is below.
+    void averageColor(const std::string& name, Vec3& out) const {
+        BImage image;
+        std::vector<uint8_t> bytes, px;
+        std::string error;
+        const GameData::Hit hit = findImage(name);
+        if (!hit || !game_.read(hit, bytes, error) || !parseBImage(std::move(bytes), image)) return;
+        uint32_t skip = 0;
+        while (skip + 1 < image.levelCount && std::max(image.width, image.height) >> skip > 16) ++skip;
+        Vec3 sum;
+        float count = 0;
+        for (uint32_t face = 0; face < std::min(image.faceCount(), 5u); ++face) {
+            const BImageLevel* l = image.find(skip, face);
+            if (!l || !decodeBImage(image, *l, px)) continue;
+            for (size_t i = 0; i + 3 < px.size(); i += 4, ++count)
+                sum += {srgbToLinear(float(px[i]) / 255), srgbToLinear(float(px[i + 1]) / 255), srgbToLinear(float(px[i + 2]) / 255)};
+        }
+        if (count > 0) out = sum * (1 / count);
+    }
+
     uint32_t loadImage(const std::string& name, SurfaceBlend blend, bool alphaTest, bool sky, uint32_t face) {
         const std::string wanted = normalizeImageName(name);
         Texture t;
@@ -208,9 +355,7 @@ private:
         if (startsWith(wanted, "_white") || startsWith(wanted, "constantcolor")) {
             px.assign(64, 255);
         } else {
-            GameData::Hit hit = game_.find("image", wanted);
-            if (!hit) hit = game_.find("atlas", wanted);
-            if (!hit) hit = game_.findFile(bimagePath(wanted));
+            const GameData::Hit hit = findImage(name);
             if (!hit || !game_.read(hit, bytes, error) || !parseBImage(std::move(bytes), image)) return kNone;
             const uint32_t limit = uint32_t(sky ? std::max<size_t>(maxImageSize, 2048) : maxImageSize);
             uint32_t skip = 0;
@@ -615,6 +760,62 @@ void loadCollision(const GameData& game, const std::string& map, CollisionMesh& 
     }
 }
 
+// Turns the level's plants into meshes, one per square of ground. The tall ones come first in each, so that they
+// alone can be drawn further away.
+size_t addPlants(const FoliageFile& file, const std::vector<Vec4>& rects, uint32_t material, Scene& scene) {
+    std::map<std::pair<int, int>, std::vector<uint32_t>> squares;
+    const float square = kPlantSquare * scene.unitsPerMeter;
+    for (uint32_t i = 0; i < file.plants.size(); ++i) {
+        const FoliagePlant& p = file.plants[i];
+        if (rects[file.types[p.type].name].z <= 0) continue;
+        squares[{int(std::floor(p.position[0] / square)), int(std::floor(p.position[1] / square))}].push_back(i);
+    }
+    size_t count = 0;
+    for (auto& s : squares) {
+        auto tall = [&](uint32_t i) { return file.types[file.plants[i].type].height >= kTallPlant; };
+        std::stable_partition(s.second.begin(), s.second.end(), tall);
+        Mesh m;
+        m.name = "plants";
+        uint32_t tallIndices = 0;
+        for (uint32_t i : s.second) {
+            const FoliagePlant& p = file.plants[i];
+            const FoliageType& t = file.types[p.type];
+            const Vec4 rect = rects[t.name];
+            // The same for both pictures of a plant.
+            uint32_t h = uint32_t(int(p.position[0])) * 73856093u ^ uint32_t(int(p.position[1])) * 19349663u ^ uint32_t(int(p.position[2])) * 83492791u;
+            h = (h ^ (h >> 13)) * 1274126177u, h ^= h >> 16;
+            const float width = t.width * (1 + t.widthVariation * (float(h & 255) / 127.5f - 1));
+            const float height = t.height * (1 + t.heightVariation * (float(h >> 8 & 255) / 127.5f - 1));
+            const bool flip = t.mirrored && (h >> 16 & 1);
+            const Vec3 up = normalize(vec(p.normal) + Vec3{0, 0, 1}, {0, 0, 1}), at = vec(p.position);
+            // The game turns pictures that stand alone to the viewer. Here they become two that cross.
+            for (int k = 0; k < (t.crossed ? 1 : 2); ++k) {
+                const float turn = p.turn + (p.second || k ? kPi / 2 : 0);
+                const Vec3 side = normalize(cross(cross(up, Vec3{std::cos(turn), std::sin(turn), 0}), up), {1, 0, 0}) * (width * 0.5f);
+                const uint32_t base = uint32_t(m.vertices.size());
+                for (int c = 0; c < 4; ++c) {
+                    Vertex v;
+                    v.position = at + side * (c & 1 ? 1.0f : -1.0f) + up * (c & 2 ? 0.0f : height);
+                    v.normal = up, v.tangent = {1, 0, 0, 1};
+                    v.uv = {rect.x + rect.z * ((c & 1) != flip ? 1.0f : 0.0f), rect.y + rect.w * (c & 2 ? 1.0f : 0.0f)};
+                    for (int j = 0; j < 3; ++j) v.color[j] = uint8_t(srgbToLinear(std::min(1.0f, float(p.color[j]) / 127.5f)) * 255 + 0.5f);
+                    m.vertices.push_back(v);
+                }
+                for (uint32_t c : {0u, 2u, 1u, 1u, 2u, 3u}) m.indices.push_back(base + c);
+                ++count;
+            }
+            if (tall(i)) tallIndices = uint32_t(m.indices.size());
+        }
+        const float near = kNearPlants * scene.unitsPerMeter;
+        m.submeshes.push_back({0, uint32_t(m.indices.size()), material, {}, 0, near});
+        if (tallIndices) m.submeshes.push_back({0, tallIndices, material, {}, near, kFarPlants * scene.unitsPerMeter});
+        m.vertices.shrink_to_fit(), m.indices.shrink_to_fit();
+        scene.instances.push_back({uint32_t(scene.meshes.size()), {}});
+        scene.meshes.push_back(std::move(m));
+    }
+    return count;
+}
+
 std::string titleOf(const std::string& map) {
     const size_t slash = map.rfind('/');
     std::string t = slash == std::string::npos ? map : map.substr(slash + 1);
@@ -820,6 +1021,14 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     builder.add(sky);
     const uint32_t skyMesh = builder.finish();
     if (skyMesh != kNone) out.instances.push_back({skyMesh, {}});
+
+    std::vector<uint8_t> plantBytes;
+    FoliageFile plants;
+    if (game.readFile(foliagePath(map), plantBytes, why) && parseFoliage(plantBytes.data(), plantBytes.size(), plants, why) && !plants.plants.empty()) {
+        std::vector<Vec4> rects;
+        const uint32_t material = materials.plantMaterial(plants.names, rects);
+        if (material != kNone) report.plants = addPlants(plants, rects, material, out);
+    }
 
     // What is left of the budget goes to the pages near the player.
     size_t used = out.collision.vertices.size() * sizeof(Vec3) + out.collision.indices.size() * 4;

@@ -131,6 +131,25 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, std::
                 r->pipelines_[mode][isVirtual][skinned] = p;
                 built = built && p;
             }
+    // Sprites and water.
+    auto special = [&](NSString* vertexName, NSString* fragmentName, MTLBlendFactor source) -> id<MTLRenderPipelineState> {
+        MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
+        d.vertexFunction = [lib newFunctionWithName:vertexName];
+        d.fragmentFunction = [lib newFunctionWithName:fragmentName];
+        if (!d.vertexFunction || !d.fragmentFunction) return nil;
+        d.rasterSampleCount = kSamples;
+        d.depthAttachmentPixelFormat = kDepthFormat;
+        d.colorAttachments[0].pixelFormat = kColorFormat;
+        d.colorAttachments[0].blendingEnabled = YES;
+        d.colorAttachments[0].sourceRGBBlendFactor = source;
+        d.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+        d.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorZero;
+        d.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOne;
+        return [device newRenderPipelineStateWithDescriptor:d error:&e];
+    };
+    r->spritePipeline_ = special(@"spriteVertex", @"spriteFragment", MTLBlendFactorOne);
+    r->waterPipeline_ = special(@"waterVertex", @"waterFragment", MTLBlendFactorSourceAlpha);
+    built = built && r->spritePipeline_ && r->waterPipeline_;
     MTLRenderPipelineDescriptor* fd = [MTLRenderPipelineDescriptor new];
     fd.vertexFunction = function(@"sceneVertex", false, false, false);
     fd.fragmentFunction = function(@"pageFragment", false, false, false);
@@ -166,9 +185,11 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, std::
     id<MTLCommandBuffer> cmd = [r->uploadQueue_ commandBuffer];
     id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
     Texture white = makeTextureRGBA8("white", 1, 1, {255, 255, 255, 255});
-    id<MTLBuffer> staging = [device newBufferWithLength:r->stagingSize(white) options:MTLResourceStorageModeShared];
+    Texture effects = effectPictures();
+    id<MTLBuffer> staging = [device newBufferWithLength:r->stagingSize(white) + r->stagingSize(effects) options:MTLResourceStorageModeShared];
     NSUInteger offset = 0;
     r->white_ = r->uploadTexture(white, blit, staging, offset);
+    r->effects_ = r->uploadTexture(effects, blit, staging, offset);
     [blit endEncoding];
     [cmd commit];
     [cmd waitUntilCompleted];
@@ -357,6 +378,60 @@ NSError* MetalRenderer::runUpload(const std::function<void(id<MTLBlitCommandEnco
     }
 }
 
+id<MTLTexture> MetalRenderer::makePool(const PagePool& p) {
+    MTLTextureDescriptor* d = [MTLTextureDescriptor new];
+    d.textureType = MTLTextureType2DArray;
+    d.pixelFormat = pixelFormat(p.format, p.srgb);
+    d.width = d.height = p.tilesPerSide * p.pageSize;
+    d.arrayLength = p.layers;
+    d.mipmapLevelCount = p.mips;
+    d.storageMode = MTLStorageModePrivate;
+    d.usage = MTLTextureUsageShaderRead;
+    id<MTLTexture> t = [device_ newTextureWithDescriptor:d];
+    t.label = @"pages";
+    return t;
+}
+
+bool MetalRenderer::shrinkPages(GpuScene& g, size_t bytes, bool keep) {
+    if (!g.streamer || !g.streamer->shrink(bytes, keep)) return false;
+    if (!keep) {
+        // The old textures are gone once the frames under way are done with them.
+        for (int i = 0; i < kFramesInFlight; ++i) dispatch_semaphore_wait(inFlight_, DISPATCH_TIME_FOREVER);
+        for (int i = 0; i < kFramesInFlight; ++i) dispatch_semaphore_signal(inFlight_);
+    }
+    id<MTLCommandBuffer> cmd = [queue_ commandBuffer];
+    id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
+    for (size_t i = 0; i < g.pagePools.size(); ++i) {
+        const PagePool& p = g.streamer->pools()[i];
+        id<MTLTexture> old = g.pagePools[i];
+        if (old.arrayLength == p.layers) continue;
+        const size_t before = old.allocatedSize;
+        if (!keep) g.pagePools[i] = old = nil;
+        id<MTLTexture> t = makePool(p);
+        if (!t) {
+            if (!old) g.bytes -= before;
+            continue;  // the old one does as well: it has all of these layers
+        }
+        if (old)
+            [blit copyFromTexture:old
+                      sourceSlice:0
+                      sourceLevel:0
+                        toTexture:t
+                 destinationSlice:0
+                 destinationLevel:0
+                       sliceCount:p.layers
+                       levelCount:p.mips];
+        g.pagePools[i] = t;
+        g.bytes = g.bytes - before + t.allocatedSize;
+    }
+    std::vector<PageStreamer::TableChange> changes;
+    g.streamer->allTables(changes);
+    copyTables(blit, g, changes);
+    [blit endEncoding];
+    [cmd commit];  // before the next frame, which goes to the same queue
+    return true;
+}
+
 // Makes the pools and tables and fills them with what the start position needs most.
 bool MetalRenderer::createPages(const Scene& s, GpuScene& g, std::string& error) {
     auto fail = [&] {
@@ -371,17 +446,8 @@ bool MetalRenderer::createPages(const Scene& s, GpuScene& g, std::string& error)
                 error = "This GPU cannot use the level's texture format.";
                 return false;
             }
-            MTLTextureDescriptor* d = [MTLTextureDescriptor new];
-            d.textureType = MTLTextureType2DArray;
-            d.pixelFormat = pixelFormat(p.format, p.srgb);
-            d.width = d.height = p.tilesPerSide * p.pageSize;
-            d.arrayLength = p.layers;
-            d.mipmapLevelCount = p.mips;
-            d.storageMode = MTLStorageModePrivate;
-            d.usage = MTLTextureUsageShaderRead;
-            id<MTLTexture> t = [device_ newTextureWithDescriptor:d];
+            id<MTLTexture> t = makePool(p);
             if (!t) break;
-            t.label = @"pages";
             g.pagePools.push_back(t);
         }
         if (g.pagePools.size() == g.streamer->pools().size()) break;
@@ -538,12 +604,13 @@ struct MetalRenderer::Pass {
     void bind(uint32_t index, uint32_t meshIndex, bool mirror, bool skinned) {
         const Material& m = g.materials[index];
         const bool isVirtual = m.virtualTexture != kNone;
-        id<MTLRenderPipelineState> wanted = feedback ? r.feedbackPipeline_ : r.pipelines_[int(m.alphaMode)][isVirtual][skinned];
+        id<MTLRenderPipelineState> wanted = feedback ? r.feedbackPipeline_ : m.water > 0 ? r.waterPipeline_ : r.pipelines_[int(m.alphaMode)][isVirtual][skinned];
         if (wanted != pipeline) [enc setRenderPipelineState:pipeline = wanted];
         if (index != material) {
             material = index;
             MaterialUniforms u{};
             u.baseColor = v4(m.baseColor), u.virtualRect = v4(m.virtualRect);
+            u.reflection = v4(m.reflection, m.water);
             u.alphaCutoff = m.alphaCutoff, u.unlit = m.unlit ? 1 : 0, u.twoSided = m.twoSided ? 1 : 0;
             if (isVirtual) {
                 const VirtualTextureInfo& v = g.streamer->info(m.virtualTexture);
@@ -586,6 +653,19 @@ struct MetalRenderer::Pass {
                  indexBufferOffset:at.indexOffset + NSUInteger(firstIndex) * (at.indexType == MTLIndexTypeUInt16 ? 2 : 4)
                      instanceCount:count];
     }
+    // Quads that prepare() wrote into slot.sprites.
+    void sprites(const std::vector<SpriteBatch>& batches) {
+        if (batches.empty()) return;
+        [enc setRenderPipelineState:pipeline = r.spritePipeline_];
+        [enc setCullMode:MTLCullModeNone];
+        [enc setDepthStencilState:r.depthTest_];
+        [enc setVertexBuffer:slot.sprites offset:0 atIndex:BufferVertices];
+        for (const SpriteBatch& b : batches) {
+            [enc setFragmentTexture:b.material == kNone ? r.effects_ : g.textures[g.materials[b.material].albedoTexture] atIndex:TextureAlbedo];
+            [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:NSUInteger(b.first) * 6 vertexCount:NSUInteger(b.count) * 6];
+        }
+        material = mesh = kNone;
+    }
     void frame(int uniforms) {
         [enc setVertexBuffer:slot.uniforms offset:uniforms * kUniformStride atIndex:BufferFrame];
         [enc setFragmentBuffer:slot.uniforms offset:uniforms * kUniformStride atIndex:BufferFrame];
@@ -627,8 +707,17 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
     if (slot.joints && dynamic && !dynamic->joints.empty())
         memcpy(slot.joints.contents, dynamic->joints.data(), dynamic->joints.size() * sizeof(PaletteMatrix));
 
+    static const std::vector<Sprite> none;
+    buildSprites(dynamic ? dynamic->sprites : none, g.materials, cam.view, viewProjection_, cam.eye, cam.nearPlane, sprites_);
+    if (sprites_.quads()) {
+        grow(slot.sprites, sprites_.vertices.size() * sizeof(SpriteVertex));
+        if (slot.sprites) memcpy(slot.sprites.contents, sprites_.vertices.data(), sprites_.vertices.size() * sizeof(SpriteVertex));
+        else sprites_ = SpriteQuads();
+    }
+
     const Environment& env = g.environment;
     FrameUniforms u{};
+    u.eye = v4(cam.eye, cam.time);
     u.viewProjection = toSimd(viewProjection_);
     u.toSun = v4(normalize(-env.sunDirection)), u.sunColor = v4(env.sunColor);
     u.ambientUp = v4(env.ambientUp), u.ambientDown = v4(env.ambientDown);
@@ -719,6 +808,8 @@ void MetalRenderer::encodeScene(id<MTLRenderCommandEncoder> enc, const GpuScene&
     stats_ = {still + moving.instances, items.size() + (dynamic ? dynamic->world.size() + dynamic->viewModel.size() : 0), 0, 0,
               shared_->gpuMs.load()};
     stats_.sceneBytes = g.bytes;
+    stats_.sprites = sprites_.quads();
+    for (id<MTLTexture> t : g.pagePools) stats_.poolBytes += t.allocatedSize;
     if (g.streamer) {
         const PageStreamer::Stats s = g.streamer->stats();
         stats_.pagesLoaded = s.loaded, stats_.pagesWaiting = s.waiting;
@@ -748,6 +839,11 @@ void MetalRenderer::encodeScene(id<MTLRenderCommandEncoder> enc, const GpuScene&
         i += n;
     }
     for (const DynamicDraw& d : moving.solid) drawDynamic(d);
+    auto drawSprites = [&](const std::vector<SpriteBatch>& batches) {
+        pass.sprites(batches);
+        for (const SpriteBatch& b : batches) count(b.count * 6, 1);
+    };
+    drawSprites(sprites_.decals);
     // Static blended draws appear in blended_ in the same order as in visible_.
     size_t next = solid.size();
     for (const BlendedDraw& b : blended_) {
@@ -760,6 +856,7 @@ void MetalRenderer::encodeScene(id<MTLRenderCommandEncoder> enc, const GpuScene&
         pass.draw(item.firstIndex, item.indexCount, next++, 1);
         count(item.indexCount, 1);
     }
+    drawSprites(sprites_.sprites);
     if (!viewModels) return;
     viewport(kViewModelDepth, 1);
     pass.frame(UniformsViewModel);

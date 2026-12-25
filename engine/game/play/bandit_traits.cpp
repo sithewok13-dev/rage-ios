@@ -1,0 +1,92 @@
+#include "engine/game/play/bandit_traits.h"
+
+#include <algorithm>
+
+namespace rage::game {
+namespace {
+
+constexpr int kSkill = 1;  // which of the settings by difficulty: normal
+
+// Most times are in milliseconds, but some decls have seconds.
+float span(const Field& f, std::string_view path, float fallback) {
+    const double v = f.number(path, -1);
+    return v < 0 ? fallback : float(v < 100 ? v : v / 1000);
+}
+
+double bySkill(const Field& f, const std::string& path, double fallback) {
+    return f.number(path + ".setting.setting[" + std::to_string(kSkill) + "]", fallback);
+}
+
+BanditTraits::Cover coverCaps(const Field* f) {
+    BanditTraits::Cover c;
+    if (!f) return c;
+    c.left = f->boolean("fireLeanLeft"), c.right = f->boolean("fireLeanRight"), c.over = f->boolean("fireOver");
+    c.blindLeft = f->boolean("blindfireLeft"), c.blindRight = f->boolean("blindfireRight"), c.blindOver = f->boolean("blindfireOver");
+    return c;
+}
+
+int priorityOf(const std::string& s) {
+    return s == "AIVOICEPRIORITY_HIGH" ? 3 : s == "AIVOICEPRIORITY_MED" ? 2 : s == "AIVOICEPRIORITY_NONE" ? 0 : 1;
+}
+
+float damageOf(DeclLibrary& decls, const std::string& name) {
+    const Field* d = decls.find("damage", name);
+    return d ? float(d->number("edit.maxDamage")) : 0;
+}
+
+}  // namespace
+
+BanditTraits readTraits(DeclLibrary& decls, const Field& edit, const std::string& prefix) {
+    BanditTraits t;
+    const Field* whole = decls.find("aibehavior", edit.text("aiEditable.behaviors.decl"));
+    if (const Field* b = whole ? whole->find("edit") : nullptr) {
+        for (const std::string& role : b->names("rolePreferenceOrder")) {
+            t.charges |= role == "ROLE_CHARGE", t.throws |= role == "ROLE_THROW";
+        }
+        const std::vector<std::string> roles = b->names("rolePreferenceOrder");
+        t.defends = !roles.empty() && roles[0] == "ROLE_DEFEND";
+        const Field* uses = b->find("takeCoverBehaviors.usesForwardCover.setting.setting[" + std::to_string(kSkill) + "]");
+        const Field* caps = b->find(prefix == "pistol" ? "forwardCoverCaps.pistolCoverCaps" : "forwardCoverCaps.rifleCoverCaps");
+        if (caps) t.low = coverCaps(caps->find("crouchCaps")), t.high = coverCaps(caps->find("fullCaps"));
+        const bool can = t.low.left || t.low.right || t.low.over || t.high.left || t.high.right;
+        t.takesCover = can && (!uses || uses->value == "true" || uses->value == "1");
+        t.hideMin = std::max(0.3f, float(bySkill(*b, "minWaitInCoverTime", double(t.hideMin) * 1000) / 1000));
+        t.hideMax = std::max(t.hideMin, float(bySkill(*b, "maxWaitInCoverTime", double(t.hideMax) * 1000) / 1000));
+        t.closeMelee = std::clamp(float(b->number("closeMeleeDist", t.closeMelee)), 40.0f, 160.0f);
+        t.movingMelee = std::clamp(float(b->number("movingMeleeDist", 0)), 0.0f, 400.0f);
+        t.leapChance = float(b->number("leapAttackChance")) / 100;
+        t.leapMin = float(b->number("minLeapAttackDistance")), t.leapMax = float(b->number("maxLeapAttackDistance"));
+        t.leapWaitMin = span(*b, "minLeapAttackInterval", t.leapWaitMin);
+        t.leapWaitMax = std::max(t.leapWaitMin, span(*b, "maxLeapAttackInterval", t.leapWaitMax));
+        t.throwMin = span(*b, "minThrowInterval", t.throwMin);
+        t.throwMax = std::max(t.throwMin, span(*b, "maxThrowInterval", t.throwMax));
+        t.throwError = float(bySkill(*b, "maxThrowError", t.throwError));
+        t.punch = damageOf(decls, b->text("closeMeleePunchDamage"));
+        t.kick = damageOf(decls, b->text("closeMeleeKickDamage"));
+    }
+    whole = decls.find("aibehaviorvo", edit.text("aiEditable.behaviors.declBehaviorVo"));
+    if (const Field* v = whole ? whole->find("edit") : nullptr)
+        for (const Field& group : v->children)
+            for (const Field& event : group.children) {
+                BanditTraits::Line line;
+                line.voiceOver = event.text("voiceOver"), line.sound = event.text("shader");
+                if (line.voiceOver.empty() && line.sound.empty()) continue;
+                line.chance = std::clamp(float(event.number("playChance", 100)) / 100, 0.0f, 1.0f);
+                line.wait = span(event, "interval", 0);
+                line.priority = priorityOf(event.text("priority"));
+                t.lines[group.key + "." + event.key] = std::move(line);
+            }
+    return t;
+}
+
+bool hostileToPlayer(DeclLibrary& decls, const Field& edit) {
+    const std::string type = edit.text("factionType"), own = edit.text("faction.myFaction");
+    if (type == "FACTIONTYPE_BANDIT" || type == "FACTIONTYPE_MUTANT" || type == "FACTIONTYPE_AUTHORITY") return true;
+    if (own.empty()) return true;
+    if (const Field* f = decls.find("faction", own))
+        for (const Field* r : f->list("edit.relationships.relationships"))
+            if (sameName(r->text("otherFaction"), "faction/player")) return r->text("attitude") == "ATTITUDE_HATE";
+    return false;
+}
+
+}  // namespace rage::game

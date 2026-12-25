@@ -29,6 +29,7 @@ struct RenderParams {
     unsigned threads = 0;  // 0: one per core
     const DynamicFrame* dynamic = nullptr;
     float minSize = kMinDrawSize;
+    float time = 0;  // seconds, for water
 };
 
 // The scene's virtual textures as a renderer has them: only as many pages as the pool holds.
@@ -54,6 +55,7 @@ PageStreamer::View streamingView(const RenderParams& params);
 struct RenderStats {
     size_t drawsVisible = 0, drawsTotal = 0, trianglesDrawn = 0;
     size_t drawCalls = 0, trianglesSubmitted = 0;  // as the app counts them, with instancing
+    size_t sprites = 0;
 };
 
 // The scene must validate(). Without `pages` the virtual textures are read for this picture alone.

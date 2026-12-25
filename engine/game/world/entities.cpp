@@ -47,8 +47,11 @@ public:
     }
 
     void timer(World& world, Entity& self, int, EntityId activator) override { go(world, self, activator); }
+    void state(StateIo& io) override { io.io(armed_), io.io(spent_), io.io(next_); }
 
 protected:
+    // Asked before the trigger counts as used.
+    virtual bool allowed(World&, Entity&) { return true; }
     virtual void go(World& world, Entity& self, EntityId activator) { fire(world, self, activator); }
 
 private:
@@ -64,7 +67,7 @@ private:
     }
 
     void tryFire(World& world, Entity& self, EntityId activator) {
-        if (spent_ || world.tick() < next_) return;
+        if (spent_ || world.tick() < next_ || !allowed(world, self)) return;
         spent_ = once_;
         next_ = world.tick() + (wait_ > 0 ? ticksFor(wait_) : 1);
         if (delay_ > 0)
@@ -93,6 +96,130 @@ class HurtTriggerLogic : public TriggerLogic {
     }
 };
 
+// ---- Conditions on the player.
+
+const std::pair<const char*, JobState> kJobStatus[] = {{"JOBSTATUS_NONE", JobState::None},
+                                                       {"JOBSTATUS_ACCEPTED", JobState::Accepted},
+                                                       {"JOBSTATUS_READYTOTURNIN", JobState::ReadyToTurnIn},
+                                                       {"JOBSTATUS_COMPLETED", JobState::Completed},
+                                                       {"JOBSTATUS_FAILED", JobState::Failed}};
+
+JobState jobStatus(const Field& f, std::string_view key, JobState fallback) {
+    const std::string s = f.text(key);
+    for (const auto& [name, state] : kJobStatus)
+        if (s == name) return state;
+    return fallback;
+}
+
+// The required...List fields of the TestPlayerState classes. A job passes when it is accepted at least,
+// unless a minimum or maximum says otherwise: the maps write out NONE where it may be untouched. A game
+// state passes at 0 (both follow from which values are left out).
+bool playerPasses(World& world, const Field& f) {
+    for (const Field* j : f.list("requiredJobsList")) {
+        const JobState s = world.jobs().state(j->text("job"));
+        const JobState lo = jobStatus(*j, "minStatus", JobState::Accepted), hi = jobStatus(*j, "maxStatus", JobState::Completed);
+        const bool in = s == JobState::Failed ? lo == JobState::Failed || hi == JobState::Failed : s >= lo && s <= hi;
+        if (in == f.boolean("fireOnJobFail")) return false;
+    }
+    for (const Field* g : f.list("requiredGameStateIntList")) {
+        const int have = world.playerQuery().gameStateInt(g->text("gameStateInt")), want = int(g->number("comparisonValue"));
+        if (!(g->text("comparison") == "GAMESTATEINT_GREATER_THAN" ? have > want : have == want)) return false;
+    }
+    const auto items = f.list("requiredItemList");
+    if (!items.empty()) {
+        const bool any = f.boolean("anyItemActivates");
+        const auto has = [&](const Field* i) { return world.playerQuery().itemCount(i->text("item")) >= int(i->number("count", 1)); };
+        const bool in = any ? std::any_of(items.begin(), items.end(), has) : std::all_of(items.begin(), items.end(), has);
+        if (in == f.boolean("fireOnInventoryFail")) return false;
+    }
+    return true;
+}
+
+// Guess: the state it "gives" is set to 1, so that the usual test for 0 fails from then on.
+void giveGameState(World& world, const Entity& self) {
+    if (const std::string g = lowerName(self.fields.text("givenGameStateInt")); !g.empty())
+        world.emit(Type::GameStateSet, self.id, kNoEntity, g, {}, 1);
+}
+
+// idTrigger_TestPlayerState
+class TestPlayerTriggerLogic : public TriggerLogic {
+    bool allowed(World& world, Entity& self) override { return playerPasses(world, self.fields); }
+    void go(World& world, Entity& self, EntityId activator) override {
+        giveGameState(world, self);
+        fire(world, self, activator);
+    }
+};
+
+// idTarget_TestPlayerState
+class TestPlayerLogic : public EntityLogic {
+    void activate(World& world, Entity& self, EntityId activator) override {
+        if (used_ || !playerPasses(world, self.fields)) return;
+        used_ = self.fields.boolean("useOnce", true);
+        giveGameState(world, self);
+        fire(world, self, activator);
+    }
+    void state(StateIo& io) override { io.io(used_); }
+    bool used_ = false;
+};
+
+// idTarget_JobTriggered fires by itself when a job reaches a state, when the level starts with the job in
+// that state, or on both occasions.
+class JobTriggeredLogic : public EntityLogic {
+    void start(World& world, Entity& self) override {
+        const std::string when = self.fields.text("triggerTime");
+        if (when != "JOBTRIGGEREDTIME_BOTH" && when != "JOBTRIGGEREDTIME_MAPLOAD") return;
+        if (matches(self, world.jobs().state(self.fields.text("jobDecl")))) go(world, self);
+    }
+    void jobChanged(World& world, Entity& self, const std::string& job, JobState state) override {
+        // Guess: without a time it means at once.
+        if (self.fields.text("triggerTime") == "JOBTRIGGEREDTIME_MAPLOAD" || !sameName(self.fields.text("jobDecl"), job)) return;
+        if (matches(self, state)) go(world, self);
+    }
+    static bool matches(const Entity& self, JobState s) {
+        const JobState want = jobStatus(self.fields, "jobStatus", JobState::Completed);
+        const bool more = self.fields.text("triggerType") == "JOBTRIGGEREDTYPE_GREATER_OR_EQUAL" && s != JobState::Failed;
+        return s == want || (more && s > want);
+    }
+    static void go(World& world, Entity& self) { world.activateTargets(self, world.player()); }
+};
+
+// idVolume_ShowGui_Leveltransition: the player uses it to go to another level through its targets.
+class TransitionVolumeLogic : public EntityLogic {
+    void spawn(World& world, Entity& self) override { world.useClip(self); }
+    void use(World& world, Entity& self, EntityId user) override {
+        if (!transitionAvailable(world, self)) return;
+        if (const std::string s = self.fields.text("useSound"); !s.empty()) world.emit(Type::DoorSound, self.id, user, s);
+        world.activateTargets(self, user);
+    }
+};
+
+// idVolume_ItemGroup fires its targets when the player takes something that lies in it; see World::itemTaken.
+class ItemGroupLogic : public EntityLogic {
+    void spawn(World& world, Entity& self) override { world.useClip(self); }
+    void activate(World& world, Entity& self, EntityId activator) override { world.activateTargets(self, activator); }
+};
+
+class GiveItemsLogic : public EntityLogic {
+    void activate(World& world, Entity& self, EntityId activator) override {
+        for (const Field* i : self.fields.list("itemList"))
+            world.emit(Type::ItemGiven, self.id, activator, i->text("item"), {}, clampf(float(i->number("count", 1)), 0, 1e6f));
+    }
+};
+
+// idTarget_GameStateIntSet. No level writes a value, so it must be the one that ends a test for 0.
+class GameStateSetLogic : public EntityLogic {
+    void activate(World& world, Entity& self, EntityId) override {
+        world.emit(Type::GameStateSet, self.id, kNoEntity, lowerName(self.fields.text("gameStateDecl")), {}, float(self.fields.number("value", 1)));
+    }
+};
+
+class RemoveNoteLogic : public EntityLogic {
+    void activate(World& world, Entity& self, EntityId) override {
+        const std::string note = lowerName(self.fields.text("jobNote"));
+        if (world.jobs().removeNote(note)) world.emit(Type::NoteRemoved, self.id, kNoEntity, note);
+    }
+};
+
 // ---- Targets.
 
 // idTarget_Count, better known as a relay: every `count` activations it fires, once or, with `repeat`,
@@ -116,6 +243,7 @@ class CountLogic : public EntityLogic {
             fire(world, self, activator);
     }
     void timer(World& world, Entity& self, int, EntityId activator) override { fire(world, self, activator); }
+    void state(StateIo& io) override { io.io(seen_), io.io(done_), io.io(next_); }
 
     int count_ = 1, seen_ = 0;
     bool repeat_ = false, done_ = false;
@@ -135,6 +263,7 @@ private:
         for (const std::string& t : self.targets)
             if (const Entity* e = world.find(t)) world.setHidden(e->id, hide_);
     }
+    void state(StateIo& io) override { io.io(used_); }
     bool hide_, used_ = false;
 };
 
@@ -249,6 +378,10 @@ class SoundLogic : public EntityLogic {
         const float wait = float(self.fields.number("wait")), spread = float(self.fields.number("random"));
         world.after(self, std::max(0.1f, wait + world.random(-spread, spread)), ++round_, kNoEntity);
     }
+    void state(StateIo& io) override { io.io(on_), io.io(round_); }
+    void resumed(World& world, Entity& self) override {
+        if (on_ && loops(self)) world.emit(Type::SoundStart, self.id, kNoEntity, self.fields.text("soundShader"), {}, 1);
+    }
     static bool loops(const Entity& self) {
         return self.fields.text("parms.soundShaderFlags").find("SSF_LOOPING") != std::string::npos;
     }
@@ -332,6 +465,17 @@ private:
             if (g.stage < g.stages.size()) check(world, g.stages[g.stage].conditions, n);
         }
     }
+    void state(StateIo& io) override {
+        for (Group& g : groups_) {
+            uint32_t stage = uint32_t(g.stage);
+            io.io(stage);
+            if (stage > g.stages.size()) return io.fail();
+            g.stage = stage;
+            for (Condition& c : g.conditions) io.io(c.met);
+            for (Stage& s : g.stages)
+                for (Condition& c : s.conditions) io.io(c.met);
+        }
+    }
     static void check(World& world, std::vector<Condition>& conditions, const World::GroupCount& n) {
         for (Condition& c : conditions) {
             // The types about enemies are taken to mean the same as being in combat.
@@ -375,6 +519,10 @@ class CameraLogic : public EntityLogic {
         world.activateByName(self.fields.text("triggerWhenDone"), activator_);
         world.activateTargets(self, activator_);
     }
+    void state(StateIo& io) override { io.io(playing_), io.io(activator_); }
+    void resumed(World& world, Entity& self) override {  // from its beginning
+        if (playing_) world.emit(Type::CinematicStarted, self.id, activator_, self.fields.text("animationName"));
+    }
     bool playing_ = false;
     EntityId activator_ = kNoEntity;
 };
@@ -396,7 +544,28 @@ World::Factory make(Args... args) {
 
 }  // namespace
 
+bool transitionAvailable(World& world, const Entity& e) {
+    if (e.className != "idVolume_ShowGui_Leveltransition" || !e.present()) return false;
+    const Field& f = e.fields;
+    // Guess: a job named without a status has to be accepted at least.
+    if (const std::string job = f.text("availableJobDecl"); !job.empty()) {
+        const JobState have = world.jobs().state(job), need = jobStatus(f, "availableJobStatus", JobState::Accepted);
+        if (need == JobState::Failed ? have != need : have == JobState::Failed || have < need) return false;
+    }
+    if (const std::string job = f.text("unAvailableJobDecl"); !job.empty()) {
+        const JobState have = world.jobs().state(job);
+        if (have != JobState::Failed && have >= jobStatus(f, "unAvailableJobStatus", JobState::Completed)) return false;
+    }
+    return true;
+}
+
 // ---- Mover.
+
+void MoverLogic::state(StateIo& io) {
+    io.io(time_), io.io(accelerate_), io.io(decelerate_), io.io(speed_), io.io(from_), io.io(to_);
+    io.io(turnFrom_.x), io.io(turnFrom_.y), io.io(turnFrom_.z), io.io(turn_);
+    io.io(moveStart_), io.io(moveTicks_), io.io(turnStart_), io.io(turnTicks_);
+}
 
 void MoverLogic::spawn(World&, Entity& self) {
     const Field& f = self.fields;
@@ -481,6 +650,11 @@ void MoverLogic::tick(World& world, Entity& self) {
 }
 
 // ---- Door.
+
+void DoorLogic::state(StateIo& io) {
+    io.enumeration(state_, State::Closing);
+    io.io(locked_), io.io(angle_), io.io(goal_), io.io(step_);
+}
 
 void DoorLogic::spawn(World&, Entity& self) {
     locked_ = self.fields.boolean("locked");
@@ -593,6 +767,14 @@ void registerMissionClasses(World& w) {
     w.registerClass("idTarget_LockDoor", make<LockDoorLogic>(true));
     w.registerClass("idTarget_UnlockDoor", make<LockDoorLogic>(false));
     w.registerClass("idTarget_SetGroupCombatStage", make<SetCombatStageLogic>());
+    w.registerClass("idTarget_JobTriggered", make<JobTriggeredLogic>());
+    w.registerClass("idTarget_TestPlayerState", make<TestPlayerLogic>());
+    w.registerClass("idTrigger_TestPlayerState", make<TestPlayerTriggerLogic>());
+    w.registerClass("idTarget_GiveItems", make<GiveItemsLogic>());
+    w.registerClass("idTarget_GameStateIntSet", make<GameStateSetLogic>());
+    w.registerClass("idTarget_RemoveJobNote", make<RemoveNoteLogic>());
+    w.registerClass("idVolume_ShowGui_Leveltransition", make<TransitionVolumeLogic>());
+    w.registerClass("idVolume_ItemGroup", make<ItemGroupLogic>());
     w.registerClass("idMover", make<MoverLogic>());
     w.registerClass("idDoor_Parametric", make<DoorLogic>());
     w.registerClass("idSound", make<SoundLogic>());

@@ -67,58 +67,114 @@ std::vector<JobChange> JobLog::setState(std::string_view job, JobState state, st
     return out;
 }
 
-void JobLog::change(const std::string& job, JobState state, std::string_view map, std::vector<JobChange>& out, int depth) {
-    if (job.empty() || state == JobState::None || depth > kMaxChain) return;
-    JobState& now = states_[job];
-    const bool retry = now == JobState::Failed && state == JobState::Accepted;
-    if (!retry && (now >= state || now == JobState::Completed)) return;
-    now = state;
+// What a job does on reaching one state.
+void JobLog::step(const Field& edit, const std::string& job, JobState state, std::string_view map, JobChange& c,
+                  std::vector<std::pair<std::string, JobState>>& others) {
+    const std::string prefix = state == JobState::Accepted ? "accept" : state == JobState::ReadyToTurnIn ? "ready"
+                               : state == JobState::Completed ? "complete" : "fail";
+    // The change as a whole says what is different in the end, so a later step can undo an earlier one.
+    auto move = [](std::vector<std::string>& to, std::vector<std::string>& from, const std::string& s) {
+        const auto same = [&](const std::string& o) { return sameName(o, s); };
+        from.erase(std::remove_if(from.begin(), from.end(), same), from.end());
+        if (std::none_of(to.begin(), to.end(), same)) to.push_back(s);
+    };
+    auto dropNote = [&](const std::string& n) {
+        if (!removeNote(n)) return;
+        const auto given = std::find(c.notesAdded.begin(), c.notesAdded.end(), n);
+        if (given != c.notesAdded.end())
+            c.notesAdded.erase(given);
+        else
+            c.notesRemoved.push_back(n);
+    };
+    for (const std::string& n : edit.names("jobNoteInfo." + prefix + "JobNotesRemove")) dropNote(lowerName(n));
+    for (const std::string& n : edit.names("jobNoteInfo." + prefix + "JobNotes"))
+        if (addNote(lowerName(n))) c.notesAdded.push_back(lowerName(n));
+    if (state == JobState::Accepted) mapNotes(edit, map, c);
+    if (state == JobState::Failed)  // decls list no notes for this case
+        for (const std::string& n : std::vector<std::string>(notes_)) {
+            const Field* note = decls_.find("jobnotes", n);
+            if (note && sameName(note->text("edit.jobDeclReference"), job)) dropNote(n);
+        }
+    for (const std::string& l : edit.names("jobLayerInfo." + prefix + "Layers")) move(c.layersOn, c.layersOff, l);
+    for (const std::string& l : edit.names("jobLayerInfo." + prefix + "LayersRemove")) move(c.layersOff, c.layersOn, l);
 
+    const char* rewards = state == JobState::Accepted ? "acceptRewards" : state == JobState::ReadyToTurnIn ? "readyRewards"
+                          : state == JobState::Completed ? "rewards" : "";
+    if (!*rewards) return;
+    for (const Field* r : edit.list(rewards)) {
+        JobReward reward;
+        reward.kind = r->text("reward");
+        reward.count = int(clampf(float(r->number("count", 1)), 0, 1e6f));
+        const std::string other = lowerName(r->text("jobDecl"));
+        if (reward.kind == "JOBREWARD_JOBCOMPLETION") {
+            others.emplace_back(other, JobState::Completed);
+        } else if (reward.kind == "JOBREWARD_JOBACCEPT") {
+            others.emplace_back(other, JobState::Accepted);
+        } else if (reward.kind == "JOBREWARD_JOBREMOVE" || reward.kind == "JOBREWARD_JOBREMOVE_INPROGRESS") {
+            const JobState now = this->state(other);
+            if (reward.kind == "JOBREWARD_JOBREMOVE" || now == JobState::Accepted || now == JobState::ReadyToTurnIn)
+                others.emplace_back(other, JobState::None);
+        } else {
+            for (const Field& f : r->children)
+                if (f.key.size() > 4 && f.key.compare(f.key.size() - 4, 4, "Decl") == 0) reward.decl = r->text(f.key);
+            c.rewards.push_back(std::move(reward));
+        }
+    }
+}
+
+void JobLog::change(const std::string& job, JobState state, std::string_view map, std::vector<JobChange>& out, int depth) {
+    if (job.empty() || depth > kMaxChain) return;
+    const JobState before = this->state(job);
     JobChange c;
     c.job = job;
     c.state = state;
     const Field* decl = decls_.find("job", job);
     const Field* edit = decl ? decl->child("edit") : nullptr;
-    if (!edit) {
-        out.push_back(std::move(c));
-        return;
-    }
-
-    const char* step = state == JobState::Accepted ? "accept" : state == JobState::ReadyToTurnIn ? "ready"
-                       : state == JobState::Completed ? "complete" : "fail";
-    const std::string prefix = step;
-    for (const std::string& n : edit->names("jobNoteInfo." + prefix + "JobNotesRemove"))
-        if (removeNote(lowerName(n))) c.notesRemoved.push_back(lowerName(n));
-    for (const std::string& n : edit->names("jobNoteInfo." + prefix + "JobNotes"))
-        if (addNote(lowerName(n))) c.notesAdded.push_back(lowerName(n));
-    if (state == JobState::Accepted) mapNotes(*edit, map, c);
-    if (state == JobState::Failed)  // decls list no notes for this case
+    std::vector<std::pair<std::string, JobState>> others;
+    if (state == JobState::None) {  // as if it had never been taken
+        if (before == JobState::None) return;
+        states_.erase(job);
         for (const std::string& n : std::vector<std::string>(notes_)) {
             const Field* note = decls_.find("jobnotes", n);
             if (note && sameName(note->text("edit.jobDeclReference"), job) && removeNote(n)) c.notesRemoved.push_back(n);
         }
-    c.layersOn = edit->names("jobLayerInfo." + prefix + "Layers");
-    c.layersOff = edit->names("jobLayerInfo." + prefix + "LayersRemove");
-
-    std::vector<std::pair<std::string, JobState>> others;
-    const char* rewards = state == JobState::Accepted ? "acceptRewards" : state == JobState::ReadyToTurnIn ? "readyRewards"
-                          : state == JobState::Completed ? "rewards" : "";
-    if (*rewards)
-        for (const Field* r : edit->list(rewards)) {
-            JobReward reward;
-            reward.kind = r->text("reward");
-            reward.count = int(clampf(float(r->number("count", 1)), 0, 1e6f));
-            const bool completes = reward.kind == "JOBREWARD_JOBCOMPLETION";
-            if (completes || reward.kind == "JOBREWARD_JOBACCEPT") {
-                others.emplace_back(lowerName(r->text("jobDecl")), completes ? JobState::Completed : JobState::Accepted);
-                continue;
-            }
-            for (const Field& f : r->children)
-                if (f.key.size() > 4 && f.key.compare(f.key.size() - 4, 4, "Decl") == 0) reward.decl = r->text(f.key);
-            c.rewards.push_back(std::move(reward));
-        }
+        out.push_back(std::move(c));
+        return;
+    }
+    const bool retry = before == JobState::Failed && state == JobState::Accepted;
+    if (!retry && (before >= state || before == JobState::Completed)) return;
+    states_[job] = state;
+    if (edit) {
+        if (state == JobState::Failed)
+            step(*edit, job, state, map, c, others);
+        else
+            for (int s = retry ? 1 : int(before) + 1; s <= int(state); ++s) step(*edit, job, JobState(s), map, c, others);
+    }
     out.push_back(std::move(c));
     for (const auto& [other, next] : others) change(other, next, map, out, depth + 1);
+}
+
+bool JobLog::available(std::string_view job, const PlayerQuery& player) {
+    if (const JobState s = state(job); s != JobState::None && s != JobState::Failed) return false;
+    const Field* decl = decls_.find("job", job);
+    const Field* edit = decl ? decl->child("edit") : nullptr;
+    if (!edit) return false;
+    for (const Field* p : edit->list("preconditions")) {
+        const std::string kind = p->text("precondition");
+        if (kind == "JOBPRECONDITION_JOB") {
+            const std::string want = p->text("jobStatus");  // left out for completed ones
+            const JobState need = want == "JOBPRECONDITIONSTATUS_ACCEPTED"        ? JobState::Accepted
+                                  : want == "JOBPRECONDITIONSTATUS_READYTOTURNIN" ? JobState::ReadyToTurnIn
+                                                                                  : JobState::Completed;
+            const JobState have = state(p->text("jobDecl"));
+            if (have == JobState::Failed || have < need) return false;
+        } else if (kind == "JOBPRECONDITION_ITEM") {
+            if (player.itemCount(p->text("inventoryDecl")) < std::max(1, int(clampf(float(p->number("count", 1)), 0, 1e6f)))) return false;
+        } else if (kind == "JOBPRECONDITION_GAMESTATEINT") {
+            if (player.gameStateInt(p->text("gameStateIntDecl")) == 0) return false;  // guess: any value but 0
+        }
+    }
+    return true;
 }
 
 bool JobLog::giveNote(std::string_view name, std::string* replaced) {

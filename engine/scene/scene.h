@@ -95,14 +95,29 @@ struct DynamicInstance {
     uint32_t firstJoint = 0, jointCount = 0;  // in DynamicFrame::joints; 0 joints: bind pose
 };
 
+// A flat picture: smoke, dust, blood, fire. With a normal it lies on a surface (a decal), otherwise it faces the
+// viewer. Never lit. engine/render/effects.h makes these for the usual cases.
+struct Sprite {
+    Vec3 position;            // of the middle
+    Vec3 normal;              // zero, or unit length
+    Vec3 stretch;             // sprites without a normal: drawn out along this vector, for sparks and drops
+    float size = 1;           // from edge to edge
+    float turn = 0;           // radians
+    Vec4 color{1, 1, 1, 1};   // linear, times the picture; may be above 1
+    float glow = 0;           // 0 covers what is behind, 1 only adds light to it
+    uint32_t material = kNone;  // whose albedoTexture to show, or kNone for the pictures that renderers bring
+    Vec4 rect{0, 0, 1, 1};    // the part of the picture: x, y, width, height
+};
+
 struct DynamicFrame {
     enum Layer { World, ViewModel };
     std::vector<DynamicInstance> world, viewModel;
+    std::vector<Sprite> sprites;  // decals are drawn in this order, the others far to near
     std::vector<PaletteMatrix> joints;
     float viewModelFovY = radians(55);
     float viewModelNear = 0;  // 0: a quarter of the camera's
 
-    void clear() { world.clear(), viewModel.clear(), joints.clear(); }
+    void clear() { world.clear(), viewModel.clear(), sprites.clear(), joints.clear(); }
     // The reference is valid until the next add.
     DynamicInstance& add(uint32_t mesh, const Mat4& transform, Layer layer = World) {
         std::vector<DynamicInstance>& list = layer == ViewModel ? viewModel : world;
@@ -208,6 +223,11 @@ struct Material {
 
     uint32_t virtualTexture = kNone;  // index into Scene::virtualTextures; replaces albedoTexture
     Vec4 virtualRect{0, 0, 1, 1};     // mesh uv * zw + xy = position in the whole texture, clamped to 0..1
+
+    // A water surface when above 0: the length of its longer ripples in world units. Such a surface has no
+    // texture. baseColor is what is seen looking straight down, `reflection` what a flat view shows.
+    float water = 0;
+    Vec3 reflection{0.3f, 0.35f, 0.4f};
 };
 
 // ---- Scene ----------------------------------------------------------------------------------

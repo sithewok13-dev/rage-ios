@@ -13,6 +13,7 @@ struct FrameUniforms {
     simd_float4 sunColor;
     simd_float4 ambientUp;
     simd_float4 ambientDown;
+    simd_float4 eye;  // and the time in seconds
     float derivativeScale;  // 1, or less in the small picture that finds out which pages are in use
     float pad[3];
 };
@@ -28,6 +29,7 @@ struct InstanceUniforms {
 struct MaterialUniforms {
     simd_float4 baseColor;
     simd_float4 virtualRect;
+    simd_float4 reflection;  // of water, and the length of its ripples; 0 for all else
     float alphaCutoff;
     float unlit;     // 0 or 1
     float twoSided;  // 0 or 1
