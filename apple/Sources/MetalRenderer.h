@@ -45,8 +45,7 @@ public:
     static constexpr NSUInteger kSamples = 4;
 
     // Returns null and sets `error` if the device or shaders are unusable.
-    // `forbidBC` expands block-compressed textures even where the GPU can sample them.
-    static std::unique_ptr<MetalRenderer> create(id<MTLDevice> device, bool forbidBC, std::string& error);
+    static std::unique_ptr<MetalRenderer> create(id<MTLDevice> device, std::string& error);
 
     // Safe to call on a background thread while frames are being drawn. The scene must validate().
     std::shared_ptr<GpuScene> upload(const rage::Scene& scene, std::string& error);

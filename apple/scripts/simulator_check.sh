@@ -81,24 +81,13 @@ screenshot test-level
 check 's["level"] == "Test level" and s["grounded"] and s["feet"][0] > 10 and s["drawsVisible"] > 3 and not s["gpuError"]'
 cp "$docs/status.json" "$out/status.json"
 
-compare() {  # compare NAME POSE LABEL [ARGS...]
-  local name=$1 pose=$2 label=$3
-  shift 3
-  launch -RageAutoStart YES -RageCapture YES -RagePose "$pose" "$@"
-  wait_for "$docs/capture.png" 60
-  wait_for "$docs/status.json" 10
-  cp "$docs/capture.png" "$out/capture-$label.png"
-  python3 "$here/compare_images.py" "$refs/$name.png" "$out/capture-$label.png" "$out/diff-$label.png"
-}
 echo "== comparing with the software renderer"
 while read -r name pos yaw pitch <&3; do
-  compare "$name" "$pos,$yaw,$pitch" "$name"
-  check 'not s["gpuError"]'
-  if [ "$name" = yard ]; then
-    sleep 2
-    screenshot test-level-yard
-    # Most iPhones cannot sample BC textures, so the expanding path must look the same.
-    compare "$name" "$pos,$yaw,$pitch" "$name-expanded-bc" -RageExpandBC YES
-    check 'not s["nativeBC"] and not s["gpuError"]'
-  fi
+  launch -RageAutoStart YES -RageCapture YES -RagePose "$pos,$yaw,$pitch"
+  wait_for "$docs/capture.png" 60
+  wait_for "$docs/status.json" 10
+  check 's["frames"] > 0 and not s["gpuError"]'
+  cp "$docs/capture.png" "$out/capture-$name.png"
+  python3 "$here/compare_images.py" "$refs/$name.png" "$out/capture-$name.png" "$out/diff-$name.png"
+  if [ "$name" = yard ]; then sleep 2; screenshot test-level-yard; fi
 done 3< <(grep -v '^#' "$here/poses.txt")
