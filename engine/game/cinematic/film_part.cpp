@@ -199,8 +199,10 @@ private:
             return;
         }
         const double t = double(int64_t(world.tick()) - film_.start) / kTicksPerSecond;
-        const bool wish = in.use && released_ && double(int64_t(world.tick()) - film_.shown) * double(kStep) > double(kSkipAfter);
-        if (!in.use) released_ = true;
+        // The button that jumps is where people look for it on a controller.
+        const bool pressed = in.use || in.jump;
+        const bool wish = pressed && released_ && double(int64_t(world.tick()) - film_.shown) * double(kStep) > double(kSkipAfter);
+        if (!pressed) released_ = true;
         // The last events are on the last frame, so it counts in full.
         const bool over = t >= double(film_.seconds);
         const double to = over ? double(film_.seconds) + 1 : t;
