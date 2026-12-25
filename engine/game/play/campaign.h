@@ -41,6 +41,9 @@ public:
 
     // Call between steps; best when Game::takeSaveWish says so.
     bool save(Game& game, std::string& error);
+    // The same in two halves: the second takes a while on some devices, and may run on another thread.
+    std::vector<uint8_t> pack(Game& game);
+    bool write(const std::vector<uint8_t>& packed, std::string& error) const;
     // The player goes on to the next level: map() is that one afterwards.
     void leave(Game& game);
 

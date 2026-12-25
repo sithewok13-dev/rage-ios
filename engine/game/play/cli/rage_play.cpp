@@ -33,6 +33,7 @@ const char* kUsage =
     "  --assist DEG   aim assist\n"
     "  --stop         at the first failure\n"
     "  --log          print what happens in the level\n"
+    "  --memory MB    to load the picture into, as on a phone (default: no limit)\n"
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
     "commands\n"
@@ -104,6 +105,7 @@ public:
     uint32_t width = 960, height = 540;
     GameOptions options;
     float filmEvery = 0;
+    size_t memory = 0;  // see LoadOptions::memoryBudget
 
     // The campaign: the level is the one it is in.
     std::unique_ptr<Campaign> campaign;
@@ -125,6 +127,7 @@ public:
             options.story = &campaign->story();
             options.noWayTo = pictures ? campaign->wayCheck() : nullptr;
         }
+        nextFilm = filmEvery / 4;  // the clock starts again
         return again ? startGame(error) : open(error);
     }
 
@@ -139,6 +142,7 @@ public:
         if (pictures) {
             LevelRegistry registry;
             LoadOptions load;
+            load.memoryBudget = memory;
             assets.addTo(load);
             const LevelRegistry::Entry* entry = nullptr;
             const std::vector<LevelRegistry::Entry> list = registry.list(gameDir);
@@ -298,6 +302,7 @@ int main(int argc, char** argv) {
         else if (o == "--save") saveFile = next();
         else if (o == "--stop") stop = true;
         else if (o == "--log") s.log = true;
+        else if (o == "--memory") s.memory = size_t(std::atoi(next())) << 20;
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
         else if (o == "--wav") s.wav = next();
         else return std::fputs(kUsage, stderr), 2;

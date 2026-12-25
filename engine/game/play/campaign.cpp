@@ -47,9 +47,16 @@ bool Campaign::resume(std::string& error) {
 }
 
 bool Campaign::save(Game& game, std::string& error) {
-    if (saveFile_.empty()) return true;
+    return saveFile_.empty() || write(pack(game), error);
+}
+
+std::vector<uint8_t> Campaign::pack(Game& game) {
     game.store();
-    return writeSaveFile(saveFile_, story_->save(game.world(), int64_t(std::time(nullptr))), error);
+    return story_->save(game.world(), int64_t(std::time(nullptr)));
+}
+
+bool Campaign::write(const std::vector<uint8_t>& packed, std::string& error) const {
+    return saveFile_.empty() || writeSaveFile(saveFile_, packed, error);
 }
 
 void Campaign::leave(Game& game) {
