@@ -179,8 +179,8 @@ const Look kLooks[kCount] = {
     shown[Throw] = foot && hud.throwables > 0;
     shown[NextThrow] = foot && hud.throwableKinds > 1;
     shown[Ammo] = gun && hud.ammoKinds > 1;
-    shown[Boost] = shown[Handbrake] = hud.driving && !hud.offer;
-    shown[Recover] = hud.driving && hud.stuck;
+    shown[Boost] = shown[Handbrake] = hud.driving && !hud.offer && !hud.film;
+    shown[Recover] = hud.driving && hud.stuck && !hud.film;
     shown[Accept] = shown[Decline] = hud.offer;
     for (int i = 0; i < kCount; ++i) {
         if (_buttons[i].hidden == !shown[i]) continue;
