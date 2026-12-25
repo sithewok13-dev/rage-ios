@@ -251,6 +251,10 @@ private:
             if (pages->usable()) {
                 index = uint32_t(scene_.virtualTextures.size());
                 scene_.virtualTextures.push_back(std::move(pages));
+            } else {
+                const std::string name = "virtualtextures/" + file + ".pages";
+                std::vector<std::string>& missing = scene_.missingFiles;
+                if (std::find(missing.begin(), missing.end(), name) == missing.end()) missing.push_back(name);
             }
             known = sources_.emplace(source, index).first;
         }
@@ -910,9 +914,9 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         return true;
     };
     for (const LevelEntity& e : entities.entities) {
-        if (e.renderModel.empty() || e.className == "idStaticEntity" || !entities.initiallyActive(e)) continue;
-        // The game may show what is hidden at first.
-        if (e.hidden && !(options.movable && options.movable(e.name, e.className))) continue;
+        if (e.renderModel.empty() || e.className == "idStaticEntity") continue;
+        // The game may show what is hidden at first, or put other layers on.
+        if ((e.hidden || !entities.initiallyActive(e)) && !(options.movable && options.movable(e.name, e.className))) continue;
         size_t piece;
         if (!prop(e.renderModel, piece)) {
             report.missingModels += e.renderModel != "NULL";

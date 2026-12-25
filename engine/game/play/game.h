@@ -7,6 +7,9 @@
 //   each frame: game.update(dt, input);        // runs whole steps of 1/60 s
 //               game.draw(frame);              // moving things for the renderer
 //               game.view(), game.hud(), game.takeSounds()
+//
+// By itself a level is one mission from start to end. With GameOptions::story it is a part of the campaign: jobs,
+// belongings and settlers, a vehicle, and ways out that lead to other levels. See campaign.h for how to go on there.
 #pragma once
 #include <deque>
 #include <memory>
@@ -21,6 +24,9 @@
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/loot.h"
 #include "engine/game/play/projectile.h"
+#include "engine/game/story/people.h"
+#include "engine/game/vehicle/chase_camera.h"
+#include "engine/game/vehicle/vehicle_model.h"
 
 namespace rage::game {
 
@@ -36,6 +42,11 @@ struct GameInput {
     bool nextAmmo = false;         // load another kind
     bool throwItem = false, nextThrowable = false;
     bool melee = false;            // hit with what is in the hands; fists do that with `fire` too
+    // While HudState::offer is set.
+    bool accept = false, decline = false;
+    // Driving goes by `forward` and `right` as one stick, and by `throttle` for whoever has triggers.
+    float throttle = 0;            // 1 ahead, -1 brakes and backwards
+    bool boost = false, handbrake = false, recover = false;
 };
 
 struct GameOptions {
@@ -44,12 +55,16 @@ struct GameOptions {
     float aimAssist = 0;       // radians; shots this close to a bandit bend towards it. For touch and sticks
     bool trace = false;        // keep a log of events; see Game::log
     std::optional<Inventory::State> inventory;  // what the player brings along; otherwise what the level gives
+    Story* story = nullptr;    // the campaign this level is a part of; its map() must be that of the assets
+    // Why the player cannot go to a level, for people; empty if he can. Null: anywhere.
+    std::function<std::string(const std::string& map)> noWayTo;
 };
 
 struct SoundCue {
-    enum class Kind : uint8_t { Play, Stop, StopLoops, Voice, EmitterStart, EmitterStop };
+    enum class Kind : uint8_t { Play, Stop, StopLoops, Voice, Speech, EmitterStart, EmitterStop };
     Kind kind = Kind::Play;
-    std::string sound;        // a sound decl; for Voice a voiceover decl; for emitters the entity's name
+    std::string sound;        // a sound decl; for Voice a voiceover decl; for Speech a recording, or empty to be
+                              // quiet; for emitters the entity's name
     Vec3 position;
     bool positioned = false;  // false: heard at the listener
     uint64_t owner = 0;       // stopping goes by owner and channel
@@ -78,6 +93,18 @@ struct HudState {
     int weapons = 0;             // how many there are to choose from
     std::string throwable;       // empty: nothing to throw
     int throwables = 0, money = 0;
+    // Somebody talks.
+    std::string speaker, subtitle;
+    // A job that waits for GameInput::accept or decline.
+    bool offer = false;
+    std::string offerTitle, offerText, offerGiver;
+    // Where the objective is.
+    bool way = false;
+    float wayYaw = 0;            // relative to the view; positive is to the left
+    float wayMeters = 0;         // in a straight line
+    // In a vehicle.
+    bool driving = false, stuck = false;  // stuck: `recover` helps
+    float speed = 0, boost = 0;  // km/h; 0..1
 };
 
 struct GameView {
@@ -87,6 +114,7 @@ struct GameView {
 
 class Game {
 public:
+    static constexpr float kStandHeight = 88, kCrouchHeight = 50;
     enum class Phase : uint8_t { Playing, Cinematic, Dead, Complete };
 
     explicit Game(const GameAssets& assets);
@@ -124,6 +152,31 @@ public:
     bool playerCrouching() const { return crouching_; }
     bool playerGrounded() const { return motion_.grounded; }
     bool riding() const { return !ride_.empty(); }
+    bool driving() const { return car_ && car_->driven; }
+    // The vehicle of this level, if there is one.
+    struct Car {
+        Car(const VehicleSpec& spec, const BcmModel& level) : ground(level), vehicle(spec, ground) {}
+        VehicleGround ground;
+        Vehicle vehicle;
+        ChaseCamera camera;
+        VehicleTrail trail;
+        bool driven = false, started = false;  // started: driven at least once
+        EntityId entity = kNoEntity;  // that stood for it in the level
+        std::vector<VehicleEvent> events;  // for the sound
+    };
+    Car* car() { return car_.get(); }
+    People* people() { return people_.get(); }
+    Story* story() { return options_.story; }
+
+    // ---- The campaign. The player took a way out and the picture is black: store(), Story::leave(), and on to
+    // the next level.
+    bool leaving() const { return options_.story && options_.story->leaving() && fade_ >= 1; }
+    // Puts what this class knows into Story::extras, before saving or leaving.
+    void store();
+    // Whether this is a good moment for saving: alive, on the ground, no fight, no cinematic.
+    bool calm() const;
+    // True once after something worth saving, as soon as it is calm, and otherwise now and then.
+    bool takeSaveWish();
     float yaw() const { return yaw_; }
     float pitch() const { return pitch_; }
     const Gun& gun() const { return gun_; }
@@ -178,8 +231,20 @@ private:
     };
 
     void movePlayer(const GameInput& in);
+    void tendHealth(const GameInput& in);
     void useThings(const GameInput& in);
-    bool canReach(Vec3 eye, Vec3 thing, EntityId id) const;
+    bool canReach(Vec3 eye, Vec3 thing, EntityId id, float slack = 30) const;  // slack: what is that close to it is not in the way
+    // With a story: people, ways out, the vehicle and things in reach. True if one of them has the use button.
+    bool useStory(const GameInput& in, bool pressed);
+    void beginStory();
+    void stepStory(const GameInput& in);
+    void digest();  // passes on what the level reported
+    void tellNews();
+    void findWay();
+    bool drive(const GameInput& in);  // false when the player got out
+    void enterCar();
+    bool leaveCar();
+    std::string itemName(const std::string& item) const;
     void collectThings();
     void arm();
     void useWeapons(const GameInput& in);
@@ -255,6 +320,7 @@ private:
     // Movers under way on their splines.
     struct Travel {
         EntityId entity = kNoEntity;
+        std::string script;  // the name of the flight
         Flight flight;
         Curve curve;
         float time = 0;
@@ -264,6 +330,22 @@ private:
     };
     std::vector<Travel> travels_;
     std::string mission_;  // the job this level is about
+
+    // Campaign.
+    std::unique_ptr<People> people_;
+    std::unique_ptr<Car> car_;
+    Vec2 carLook_;
+    struct News {
+        std::string title, text;
+        float seconds;
+    };
+    std::deque<News> news_;
+    std::set<std::string> opened_, searched_;  // containers and bodies, by name
+    bool saveWish_ = false;
+    float sinceSave_ = 0, health_ = 0;  // health_: brought along; 0 for all of it
+    bool acceptHeld_ = false, recoverHeld_ = false;
+    bool wayKnown_ = false;
+    Vec3 way_, wayTo_;  // where to head for now, and in the end
     struct Cinematic {
         EntityId camera = kNoEntity;
         float seconds = 0, at = 0, linger = 0;

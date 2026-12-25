@@ -1,0 +1,429 @@
+// The part of Game that belongs to the campaign: settlers, ways out, the vehicle, where to go, and what is kept
+// from one visit of a level to the next.
+#include "engine/game/play/game.h"
+#include "engine/game/world/entities.h"
+
+namespace rage::game {
+namespace {
+
+constexpr float kStep = 1.0f / kTicksPerSecond;
+constexpr float kTakeReach = 120;         // of the use button, for things on tables
+constexpr float kClutter = 50;            // what stands around on a counter does not matter
+constexpr float kSaveEvery = 60;          // seconds
+constexpr float kGetOffSpeed = 150;       // units per second
+constexpr float kRunOverSpeed = 260;
+constexpr float kRoadAhead = 1100;        // how far along the road the arrow points
+constexpr float kNearGoal = 1500;         // closer than that it points straight at it
+constexpr uint8_t kPlayerState = 1, kCarState = 1, kLevelState = 1;  // versions
+
+const char* const kPlayerPart = "player";
+const char* const kCarPart = "car";
+
+struct CarState {
+    std::string map;
+    Vec3 at;
+    float yaw = 0, boost = 1;
+    bool driven = false, started = false;
+    void io(StateIo& s) {
+        uint8_t version = kCarState;
+        s.io(version);
+        if (version != kCarState) s.fail();
+        s.io(map), s.io(at), s.io(yaw), s.io(boost), s.io(driven), s.io(started);
+    }
+};
+
+void inventoryState(StateIo& io, Inventory::State& s) {
+    const size_t n = io.count(s.weapons.size(), 12);
+    if (io.reading()) s.weapons.assign(n, {});
+    for (Inventory::Weapon& w : s.weapons) io.io(w.name), io.io(w.ammo), io.io(w.clip);
+    io.map(s.items, [&](int& count) { io.io(count); });
+    io.io(s.held), io.io(s.throwable);
+}
+
+}  // namespace
+
+std::string Game::itemName(const std::string& item) const {
+    const Field* d = findItem(*assets_.decls, item);
+    if (d) return assets_.strings.get(d->text("displayName"));
+    const std::string n = lowerName(item);
+    d = n.compare(0, 12, "playerarmor/") == 0 ? assets_.decls->find("playerarmor", n) : nullptr;
+    return d ? assets_.strings.get(d->text("edit.displayName")) : std::string();
+}
+
+// ---- Coming in and going out.
+
+void Game::beginStory() {
+    Story& story = *options_.story;
+    const auto part = [&](const std::string& name, const std::function<void(StateIo&)>& read) {
+        const auto it = story.extras().find(name);
+        if (it == story.extras().end()) return false;
+        StateIo io(it->second);
+        read(io);
+        return !io.failed() && io.left() == 0;
+    };
+    // Who starts out has nothing.
+    Inventory::State things;
+    float health = 0;
+    if (part(kPlayerPart, [&](StateIo& io) {
+            uint8_t version = kPlayerState;
+            io.io(version);
+            if (version != kPlayerState) io.fail();
+            io.io(health);
+            inventoryState(io, things);
+        }))
+        options_.inventory = std::move(things), health_ = health;
+    else
+        options_.inventory = Inventory::State(), health_ = 0;
+
+    // How the level was left, as far as the World does not know it.
+    std::set<std::string> opened, searched;
+    std::vector<Travel> travels;
+    if (part("level " + assets_.map, [&](StateIo& io) {
+            uint8_t version = kLevelState;
+            io.io(version);
+            if (version != kLevelState) io.fail();
+            io.io(opened), io.io(searched), io.io(music_);
+            for (size_t n = io.count(0, 40); n > 0 && !io.failed(); --n) {
+                Travel t;
+                std::string name;
+                io.io(name), io.io(t.script), io.io(t.time), io.io(t.offset), io.io(t.axis.x), io.io(t.axis.y), io.io(t.axis.z), io.io(t.yaw);
+                const Entity* e = world_->find(name);
+                const auto flight = assets_.flights.find(t.script);
+                const Entity* path = flight == assets_.flights.end() ? nullptr : world_->find(flight->second.path);
+                if (!e || !path) continue;
+                std::vector<Vec3> points;
+                for (const Field* p : path->fields.list("controlPoints")) points.push_back({float(p->number("x")), float(p->number("y")), float(p->number("z"))});
+                if (points.size() < 2) continue;
+                t.entity = e->id, t.flight = flight->second, t.curve = Curve(points);
+                travels.push_back(std::move(t));
+            }
+        }))
+        opened_ = std::move(opened), searched_ = std::move(searched), travels_ = std::move(travels);
+    if (!music_.empty()) sounds_.push_back({SoundCue::Kind::Play, music_, {}, false, 1ull << 41, {}, true});
+
+    if (assets_.game && assets_.clips) {
+        PeopleSources s = peopleFromGame(assets_.game, assets_.clips, *assets_.decls, [this](const std::string& key) { return assets_.strings.get(key); });
+        s.model = [this](const std::string& def) {
+            const CharacterModel* m = assets_.model(def);
+            return m ? &m->model : nullptr;
+        };
+        people_ = std::make_unique<People>(std::move(s), story, *assets_.decls, options_.seed);
+    } else {
+        PeopleSources s;
+        s.text = [this](const std::string& key) { return assets_.strings.get(key); };
+        people_ = std::make_unique<People>(std::move(s), story, *assets_.decls, options_.seed);
+    }
+    people_->enter(*world_);
+
+    if (assets_.car) {
+        CarState c;
+        const bool known = part(kCarPart, [&](StateIo& io) { c.io(io); }) && c.map == assets_.map;
+        const Entity* e = world_->find(assets_.car->entity);
+        if (known || (e && e->present())) {
+            car_ = std::make_unique<Car>(assets_.car->spec, assets_.solids.model());
+            if (!known) c.at = e->origin, c.yaw = std::atan2(e->axis.x.y, e->axis.x.x);
+            car_->entity = e ? e->id : kNoEntity;
+            car_->vehicle.place(c.at, c.yaw);
+            car_->vehicle.setBoost(c.boost);
+            car_->driven = c.driven, car_->started = c.started;
+        }
+    }
+    saveWish_ = true;
+}
+
+void Game::store() {
+    if (!options_.story || !world_) return;
+    keepCount();
+    std::map<std::string, std::vector<uint8_t>>& extras = options_.story->extras();
+    {
+        StateIo io;
+        uint8_t version = kPlayerState;
+        float health = std::max(1.0f, world_->get(world_->player())->actor->health);
+        Inventory::State things = inventory_.state();
+        io.io(version), io.io(health);
+        inventoryState(io, things);
+        extras[kPlayerPart] = std::move(io.bytes());
+    }
+    {
+        StateIo io;
+        uint8_t version = kLevelState;
+        io.io(version), io.io(opened_), io.io(searched_), io.io(music_);
+        io.count(travels_.size(), 40);
+        for (Travel& t : travels_) {
+            const Entity* e = world_->get(t.entity);
+            std::string name = e ? e->name : "";
+            io.io(name), io.io(t.script), io.io(t.time), io.io(t.offset), io.io(t.axis.x), io.io(t.axis.y), io.io(t.axis.z), io.io(t.yaw);
+        }
+        extras["level " + assets_.map] = std::move(io.bytes());
+    }
+    if (car_) {
+        StateIo io;
+        CarState c;
+        c.map = assets_.map, c.at = car_->vehicle.position(), c.yaw = car_->vehicle.yaw(), c.boost = car_->vehicle.boostLeft();
+        c.driven = car_->driven, c.started = car_->started;
+        c.io(io);
+        extras[kCarPart] = std::move(io.bytes());
+    }
+}
+
+bool Game::calm() const {
+    if (!world_ || !playerAlive() || film_.running || phase_ != Phase::Playing || !ride_.empty() || !switchTo_.empty() || throwFor_ > 0 || !flying_.empty()) return false;
+    if (options_.story && options_.story->leaving()) return false;
+    if (driving() ? car_->vehicle.groundedWheels() < 3 || car_->vehicle.stuck() : !motion_.grounded) return false;
+    for (const std::unique_ptr<Bandit>& b : bandits_)
+        if (!b->dead() && b->threatens() && world_->entities()[size_t(b->entity())].present()) return false;
+    return true;
+}
+
+bool Game::takeSaveWish() {
+    if ((!saveWish_ && sinceSave_ < kSaveEvery) || !calm()) return false;
+    saveWish_ = false;
+    sinceSave_ = 0;
+    return true;
+}
+
+// ---- Every step.
+
+void Game::digest() {
+    std::vector<Event> events = world_->takeEvents();
+    Story* const story = options_.story;
+    if (story) {
+        if (options_.noWayTo)
+            for (size_t i = 0; i < events.size();) {
+                const std::string why = events[i].type == Event::Type::LevelTransition ? options_.noWayTo(lowerName(events[i].text)) : "";
+                if (why.empty()) {
+                    ++i;
+                    continue;
+                }
+                message({}, why, 6);
+                log("no way to " + events[i].text);
+                events.erase(events.begin() + std::ptrdiff_t(i));
+            }
+        story->handle(events);
+    }
+    for (const Event& e : events) handle(e);
+    if (story && story->leaving()) {
+        log("leaving");
+        ride_.clear();
+        silence(uint64_t(world_->player()));
+    }
+}
+
+void Game::stepStory(const GameInput& in) {
+    sinceSave_ += kStep;
+    Listener who;
+    who.feet = motion_.feet, who.eye = playerEye(), who.yaw = yaw_;
+    who.sees = [this](Vec3 a, Vec3 b) { return solids_->sees(a, b); };
+    if (people_) {
+        people_->step(*world_, who);
+        const bool answered = in.accept || in.decline;
+        if (answered && !acceptHeld_ && people_->offer() && playerAlive()) people_->answer(*world_, in.accept);
+        acceptHeld_ = answered;
+        for (SpeechCue& c : people_->takeCues()) {
+            SoundCue s;
+            s.kind = SoundCue::Kind::Speech;
+            s.sound = std::move(c.sample), s.position = c.mouth, s.positioned = true, s.owner = uint64_t(c.speaker);
+            sounds_.push_back(std::move(s));
+        }
+    }
+    // Whatever pushed it rolls out.
+    if (car_ && !car_->driven && lengthSq(car_->vehicle.position() - motion_.feet) < 2500.0f * 2500) {
+        car_->vehicle.step({});
+        car_->trail.step(car_->vehicle);
+        for (const VehicleEvent& e : car_->vehicle.takeEvents()) car_->events.push_back(e);
+    }
+    if (ticks_ % 30 == 1) findWay();
+    tellNews();
+}
+
+void Game::findWay() {
+    const Objective o = options_.story->objective(*world_);
+    objective_ = o.noteKey.empty() ? "" : assets_.strings.get(o.noteKey);
+    wayKnown_ = o.hasPlace;
+    if (!o.hasPlace) return;
+    way_ = wayTo_ = o.place;
+    if (assets_.roads.empty() || length(o.place - motion_.feet) < kNearGoal) return;
+    // Along the road, unless that is far from here or from there.
+    const std::vector<RoadPoint> road = assets_.roads.route(motion_.feet, o.place);
+    if (road.size() < 2 || length(road.back().position - o.place) > 6000) return;
+    size_t at = 0;
+    for (size_t i = 0; i < road.size() && i < 40; ++i)
+        if (lengthSq(road[i].position - motion_.feet) < lengthSq(road[at].position - motion_.feet)) at = i;
+    float left = kRoadAhead;
+    while (at + 1 < road.size() && left > 0) left -= length(road[at + 1].position - road[at].position), ++at;
+    if (at + 1 < road.size()) way_ = road[at].position + Vec3{0, 0, 40};
+}
+
+void Game::tellNews() {
+    using Kind = Notice::Kind;
+    for (const Notice& n : options_.story->takeNotices()) {
+        const std::string name = n.key.empty() ? "" : assets_.strings.get(n.key);
+        switch (n.kind) {
+        case Kind::JobAccepted:
+            news_.push_back({name, assets_.strings.get(world_->jobs().jobSummary(n.decl)), 7});
+            sound("ui/event/job_updated", playerEye());
+            break;
+        case Kind::JobReady:
+            news_.push_back({"Job done", name, 6});
+            sound("ui/event/job_readytoturnin", playerEye());
+            break;
+        case Kind::JobCompleted:
+            news_.push_back({"Job complete", name, 6});
+            sound("ui/event/job_completed", playerEye());
+            break;
+        case Kind::JobFailed: news_.push_back({"Job failed", name, 6}); break;
+        case Kind::Item: {
+            const std::string known = name.empty() ? itemName(n.decl) : name;
+            if (known.empty()) break;
+            const std::string text = known + (n.count > 1 ? " x" + std::to_string(n.count) : "");
+            // Several things at once are one message.
+            if (!news_.empty() && news_.back().title.empty()) news_.back().text += ", " + text;
+            else news_.push_back({"", text, 3.5f});
+            sound("ui/pickup/item", playerFeet());
+            break;
+        }
+        case Kind::Note: break;  // the objective shows it
+        }
+        log("news " + n.decl);
+    }
+    if (messageFor_ > 0 || news_.empty()) return;
+    message(news_.front().title, news_.front().text, news_.front().seconds);
+    news_.pop_front();
+}
+
+bool Game::useStory(const GameInput&, bool pressed) {
+    const Vec3 eye = playerEye(), ahead = forwardFromAngles(yaw_, pitch_);
+    if (people_ && people_->offer()) return true;
+    const auto facingTo = [&](Vec3 p, float height) {  // height: how much that counts
+        const Vec3 d = p - eye;
+        return dot(normalize(Vec3{d.x, d.y, d.z * height}), normalize(Vec3{ahead.x, ahead.y, ahead.z * height}));
+    };
+    // What lies out of reach of the feet, on a counter or a shelf.
+    size_t best = pickups_.size();
+    float facing = -1;
+    for (size_t i = 0; i < pickups_.size(); ++i) {
+        const Entity* e = world_->get(pickups_[i].entity);
+        if (!e || !e->present() || !options_.story->canTake(*world_, e->id)) continue;
+        const Vec3 d = e->origin - eye;
+        if (d.x * d.x + d.y * d.y > kTakeReach * kTakeReach || std::fabs(d.z) > 100) continue;
+        const float f = facingTo(e->origin, 1);
+        if (f <= facing || facingTo(e->origin, 0.4f) < 0.85f || !canReach(eye, e->origin + Vec3{0, 0, 4}, e->id, kClutter)) continue;
+        facing = f, best = i;
+    }
+    // Somebody behind the counter must not keep the player from what lies on it.
+    const Person* p = people_ && people_->usable() != kNoEntity ? people_->find(people_->usable()) : nullptr;
+    if (p && (best == pickups_.size() || facingTo(p->head(), 1) > facing)) {
+        useTarget_ = p->entity();
+        prompt_ = p->talking() ? "Go on" : !p->name().empty() ? "Talk to " + p->name() : "Talk";
+        if (pressed) people_->use(*world_);
+        return true;
+    }
+    std::string key;
+    if (const EntityId way = transitionAt(*world_, motion_.feet, yaw_, &key); way != kNoEntity) {
+        prompt_ = key.empty() ? "" : assets_.strings.get(key);
+        if (prompt_.empty()) prompt_ = "Go on";
+        useTarget_ = way;
+        if (pressed) world_->use(way, world_->player());
+        return true;
+    }
+    if (best < pickups_.size()) {
+        const std::string name = itemName(pickups_[best].item);
+        prompt_ = name.empty() ? "Take" : "Take " + name;
+        useTarget_ = pickups_[best].entity;
+        if (pressed) take(best);
+        return true;
+    }
+    if (car_ && car_->vehicle.canEnter(motion_.feet)) {
+        const std::string& need = assets_.car->key;
+        if (!need.empty() && inventory_.count(need) == 0) {
+            prompt_ = "The key is missing";
+            return false;
+        }
+        prompt_ = "Drive";
+        if (pressed) enterCar();
+        return true;
+    }
+    return false;
+}
+
+// ---- The vehicle.
+
+void Game::enterCar() {
+    Car& c = *car_;
+    c.driven = true;
+    gun_.stopReload();
+    keepCount();
+    spare_ = nullptr;
+    blowFor_ = throwFor_ = 0;
+    carLook_ = {};
+    c.camera.reset(c.vehicle);
+    if (crouching_) crouching_ = false, tuning_.capsule.height = kStandHeight;
+    eyeHeight_ = eyeBefore_ = 60;
+    log("got into the vehicle");
+    if (const Entity* e = c.started ? nullptr : world_->get(c.entity)) world_->activateTargets(*e, world_->player());
+    c.started = true;
+    placeBodies();
+}
+
+bool Game::leaveCar() {
+    Car& c = *car_;
+    Vec3 feet;
+    Capsule tall = tuning_.capsule;
+    tall.height = kStandHeight;
+    if (!c.vehicle.findExit(LevelSolids::Query(*solids_, Mover::Player, world_->player()), tall, feet)) {
+        message({}, "There is no room to get off here", 2.5f);
+        return false;
+    }
+    c.driven = false;
+    placePlayer(feet, c.vehicle.yaw());
+    eyeHeight_ = eyeBefore_ = standEye_;
+    equip(inventory_.heldName());
+    checkpoint();
+    log("got out of the vehicle");
+    return true;
+}
+
+bool Game::drive(const GameInput& in) {
+    Car& c = *car_;
+    useTarget_ = kNoEntity;
+    prompt_.clear();
+    solids_->near(c.vehicle.position(), 500, c.ground.placed);
+    DriveInput d = driveFromStick({clampf(in.right, -1, 1), clampf(in.forward, -1, 1)});
+    if (in.throttle != 0) d.throttle = clampf(in.throttle, -1, 1), d.steer = clampf(in.right, -1, 1);
+    d.engine = true, d.boost = in.boost, d.handbrake = in.handbrake;
+    d.recover = in.recover && !recoverHeld_;
+    recoverHeld_ = in.recover;
+    c.vehicle.step(d);
+    bool jumped = false;
+    for (const VehicleEvent& e : c.vehicle.takeEvents()) {
+        jumped |= e.type == VehicleEvent::Type::Recovered;
+        if (c.events.size() < 64) c.events.push_back(e);
+    }
+    if (jumped) c.camera.reset(c.vehicle), c.trail.clear(), log("the vehicle was put back");
+    c.camera.step(c.vehicle, {std::exchange(carLook_.x, 0) + in.yaw, std::exchange(carLook_.y, 0) + in.pitch});
+    c.trail.step(c.vehicle);
+    motion_ = CharacterMotion();
+    motion_.feet = c.vehicle.position(), motion_.velocity = c.vehicle.velocity(), motion_.grounded = true;
+    yaw_ = c.camera.view().yaw, pitch_ = 0;
+    if (jumped) before_ = motion_.feet;
+    tendHealth(in);
+
+    // Whoever stands in the way.
+    const float speed = length(c.vehicle.velocity());
+    if (speed > kRunOverSpeed)
+        for (const std::unique_ptr<Bandit>& b : bandits_) {
+            const Entity* e = world_->get(b->entity());
+            if (!e || !e->present() || b->dead()) continue;
+            const Vec3 to = b->feet() - c.vehicle.position();
+            if (lengthSq(Vec3{to.x, to.y, 0}) > 70 * 70 || std::fabs(to.z) > 80 || dot(to, c.vehicle.velocity()) < 0) continue;
+            strikeBody(*b, nullptr, speed * 0.4f, b->chest(), normalize(c.vehicle.velocity()), world_->player());
+        }
+
+    const bool pressed = in.use && !useHeld_;
+    useHeld_ = in.use;
+    if (speed > kGetOffSpeed) return true;
+    prompt_ = "Get off";
+    return !(pressed && leaveCar());
+}
+
+}  // namespace rage::game

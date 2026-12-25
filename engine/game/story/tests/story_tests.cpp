@@ -274,6 +274,27 @@ TEST(a_job_from_offer_to_reward) {
     CHECK(r.people->usable() == kNoEntity);
 }
 
+TEST(jobs_that_follow_jobs_and_keep_what_they_asked_for) {
+    Rig r;
+    r.files["job/jobs/parent"] = "{ edit = { jobNameId = \"#parent\"; completion = { num = 1; item[0] = { jobDecl = \"jobs/fetch\"; } } } }";  // no kind given
+    r.files["job/jobs/bring"] =
+        "{ edit = { jobNameId = \"#bring\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"inventory/coin\"; count = 3; removeInventory = true; } } } }";
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/parent", JobState::Accepted);
+    r.world->applyJob("jobs/bring", JobState::Accepted);
+    r.steps(20);
+    CHECK(r.story.jobs().state("jobs/parent") == JobState::Accepted && r.story.jobs().state("jobs/bring") == JobState::Accepted);
+    r.story.give("inventory/coin", 4);
+    r.world->applyJob(kJob, JobState::Completed);
+    r.steps(20);
+    const int coins = r.story.count("inventory/coin");
+    CHECK(r.story.jobs().state("jobs/parent") == JobState::ReadyToTurnIn && r.story.jobs().state("jobs/bring") == JobState::ReadyToTurnIn);
+    r.world->applyJob("jobs/bring", JobState::Completed);
+    r.steps(2);
+    CHECK(r.story.count("inventory/coin") == coins - 3);
+}
+
 TEST(there_and_back_with_a_save_at_every_stage) {
     auto r = std::make_unique<Rig>();
     r->story.newGame("town", "spot_a");

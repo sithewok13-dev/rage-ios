@@ -121,6 +121,7 @@ void GameAssets::addTo(LoadOptions& options) {
         options.extraMeshes.push_back(std::move(x));
     }
     options.movable = movable;
+    if (car) car->model.addTo(options);
 }
 
 void GameAssets::bind(Scene& scene) {
@@ -133,6 +134,7 @@ void GameAssets::bind(Scene& scene) {
         const float* t = o.transform.m;
         objects[lowerName(o.name)] = {o.mesh, {length(Vec3{t[0], t[1], t[2]}), length(Vec3{t[4], t[5], t[6]}), length(Vec3{t[8], t[9], t[10]})}, o.tint};
     }
+    if (car) car->model.bind(scene);
     effects = addEffects(scene);
     unitsPerMeter = scene.unitsPerMeter;
 }
@@ -186,6 +188,14 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     std::set<std::string> wanted = {kHands}, hidden, items, playerItems(std::begin(kPlayerItems), std::end(kPlayerItems));
     EntityFile file;
     parseEntities(out.entities, file, ignored, [&](const LevelEntity& e, const DeclNode* edit) {
+        if (e.className == "idVehicle_Car" && edit && !out.car) {
+            // The one that waits for the player needs a key.
+            const std::string key = lowerName(fieldsFrom(edit).text("keys"));
+            if (key.compare(0, 15, "inventory/keys/") != 0) return;
+            auto car = std::make_shared<GameAssets::Car>();
+            car->entity = e.name, car->key = key;
+            if (readVehicleSpec(*out.decls, declReader(*game), e.inherit, car->spec, ignored) && car->model.load(*game, car->spec, ignored)) out.car = std::move(car);
+        }
         if (e.className == "idProp_Moveable" && edit) {
             const std::string item = lowerName(fieldsFrom(edit).text("inventoryDecl"));
             if (isWeapon(item) || isThrowable(item)) playerItems.insert(item);
@@ -195,6 +205,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         const Field f = fieldsFrom(edit);
         for (const Field* item : f.list("startingInventory")) items.insert(lowerName(item->text("inventoryDecl")));
     });
+    if (out.car) out.roads.load(out.entities, ignored);
     const auto flies = [&](const std::string& projectile) {
         ProjectileDef def;
         if (readProjectile(*out.decls, projectile, def) && !def.model.empty()) out.props[lowerName(def.model)] = kNone;
@@ -202,6 +213,8 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     for (const std::string& i : items) {
         WeaponDef def;
         if (isThrowable(i)) flies(projectileOf(*out.decls, i));
+        // Settlers hold cups and tools.
+        if (const Field* thing = isWeapon(i) ? nullptr : out.decls->find("inventoryitem", i)) wanted.insert(lowerName(thing->text("edit.thirdPersonMD6")));
         if (!isWeapon(i) || !readWeapon(*out.decls, i, def)) continue;
         flies(def.projectile);
         if (!def.worldModel.empty()) wanted.insert(lowerName(def.worldModel));

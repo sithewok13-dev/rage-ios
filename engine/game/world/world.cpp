@@ -749,6 +749,7 @@ void World::itemTaken(EntityId id) {
     const Entity* item = get(id);
     if (!item || !item->active) return;
     const Vec3 at = item->origin;
+    if (item->fields.boolean("triggerTargets")) activateTargets(*item, player_);
     remove(id);
     for (EntityId t : touchable_) {
         Entity& e = *get(t);

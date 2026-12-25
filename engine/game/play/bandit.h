@@ -33,6 +33,7 @@ public:
     // A shot from `from` hit it. The damage is counted by the World, which then calls die().
     void hurt(Game& game, const HitBox* where, Vec3 from);
     void die(Game& game, Vec3 from);
+    void lie(Game& game);  // died on an earlier visit
     void hear(Game& game, Vec3 where);  // a shot, or a companion's shout
     void calm(Game& game);              // back to its post, as at the start: after the player died
 

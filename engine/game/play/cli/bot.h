@@ -12,6 +12,12 @@ public:
     // The next step's input for walking to `goal` while dealing with whoever is in the way. `fight` false:
     // runs on regardless.
     GameInput toward(Vec3 goal, bool fight = true);
+    // Straight at a place, with a jump where something is in the way.
+    GameInput straight(Vec3 goal);
+    // Walks up to a thing, looks at it and uses it.
+    GameInput reach(Vec3 thing);
+    // Walks up to somebody and looks at them.
+    GameInput meet(Vec3 head);
     // Only defends itself.
     GameInput stay() { return toward(game_.playerFeet()); }
     bool arrived(Vec3 goal, float within = 40) const;
@@ -20,6 +26,9 @@ public:
     bool noWay() const { return noWay_; }
 
 private:
+    void watchProgress();
+    void startAround();
+    void goAround(GameInput& in);
     void turn(GameInput& in, float yaw, float pitch, float rate);
 
     Game& game_;
@@ -28,6 +37,8 @@ private:
     size_t next_ = 0;
     Vec3 pathGoal_, lastFeet_;
     float repath_ = 0, watching_ = 0, trigger_ = 0, stuck_ = 0, strafe_ = 1, strafeFor_ = 0;
+    float around_ = 0, sideways_ = 0, side_ = 1, yaw_ = 0;
+    int tries_ = 0;
     bool noWay_ = false;
 };
 

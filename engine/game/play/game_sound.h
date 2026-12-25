@@ -5,6 +5,7 @@
 
 #include "engine/audio/sound_emitters.h"
 #include "engine/game/play/game.h"
+#include "engine/game/vehicle/vehicle_sound.h"
 
 namespace rage::game {
 
@@ -26,6 +27,8 @@ private:
     std::unique_ptr<SoundLibrary> library_;
     std::unique_ptr<SoundSystem> system_;
     std::unique_ptr<SoundEmitters> emitters_;
+    std::unique_ptr<VehicleSound> car_;
+    bool driving_ = false;
     Decl entities_;
     std::unordered_map<uint64_t, SoundHandle> voices_;  // people say one thing at a time
     std::unordered_map<std::string, std::vector<std::string>> lines_;
