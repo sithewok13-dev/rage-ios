@@ -104,7 +104,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     motion_ = CharacterMotion();
     phase_ = Phase::Playing;
     ticks_ = 0, rest_ = 0, ahead_ = 1;
-    pitch_ = kick_ = walked_ = healing_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = 0;
+    pitch_ = kick_ = walked_ = stride_ = handsMove_ = healing_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = 0;
     sinceHurt_ = sincePain_ = 1e9f;
     eyeHeight_ = eyeBefore_ = standEye_;
     crouching_ = jumpHeld_ = useHeld_ = healHeld_ = fireHeld_ = killMark_ = false;
@@ -381,12 +381,16 @@ void Game::movePlayer(const GameInput& in) {
     if (wasInAir) fallSpeed_ = std::max(fallSpeed_, -motion_.velocity.z);
     motion_.step(kStep, wish * speed, jump ? std::sqrt(2 * kGravity * kJumpHeight) : 0, tuning_, solid);
     motion_.settle(kStep);
+    const float moves = motion_.grounded ? clampf(length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed, 0, 1) : 0;
+    handsMove_ += (moves - handsMove_) * std::min(1.0f, kStep * 8);
     if (motion_.grounded) {
         if (wasInAir && fallSpeed_ > 250) sound(stepSound_, motion_.feet);
         if (fallSpeed_ > kSafeFall) world_->damage(world_->player(), (fallSpeed_ - kSafeFall) * 0.15f, kNoEntity);
         fallSpeed_ = 0;
         const Vec3 v{motion_.velocity.x, motion_.velocity.y, 0};
         walked_ += length(v) * kStep;
+        // Two steps, left and right, make one swing of the hands. Unlike walked_ this never jumps.
+        stride_ = std::fmod(stride_ + length(v) * kStep / (crouching_ ? 60 : 82), 2.0f);
         if (walked_ > (crouching_ ? 60 : 82)) {
             walked_ = 0;
             if (!crouching_) sound(stepSound_, motion_.feet);
@@ -943,9 +947,8 @@ void Game::draw(DynamicFrame& frame) {
     if (!hands_ || hands_->mesh == kNone || film_.running || director_ || driving() || !playerAlive() || !ride_.empty()) return;
     Axis look;
     look.x = forwardFromAngles(v.yaw, v.pitch), look.y = -rightFromYaw(v.yaw), look.z = cross(look.x, look.y);
-    const float moving = clampf(length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed, 0, 1) * (motion_.grounded ? 1.0f : 0.0f) * (1 - 0.8f * gun_.zoom());
-    const float phase = walked_ / 82 * kPi;
-    const Vec3 sway{0, std::cos(phase) * 0.35f * moving, -std::sin(phase) * 0.35f * moving};
+    const float moving = handsMove_ * (1 - 0.8f * gun_.zoom()), phase = stride_ * kPi;
+    const Vec3 sway{0, std::sin(phase) * 0.3f * moving, (std::cos(2 * phase) - 1) * 0.1f * moving};
     const Mat4 at = matrix(v.eye + look.toWorld(hands_->model.def.offset + sway), look);
     const Skeleton& s = hands_->model.skeleton;
     handsPlayer_.pose(s, pose_);
