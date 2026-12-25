@@ -1,0 +1,383 @@
+#include "engine/audio/sound_system.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace rage {
+namespace {
+
+constexpr float kInaudible = 0.0006f;       // -64 dB
+constexpr float kNear = 64;                 // closer than this, direction fades out
+constexpr float kOccludedDb = -9, kOccludedHz = 900;
+constexpr float kOpenHz = 20000;
+constexpr int kOcclusionTestsPerUpdate = 4;
+
+float mixHz(float from, float to, float t) { return from * std::pow(to / from, clampf(t, 0, 1)); }
+
+// Some kinds of sound must not lose their voice to a noisy scene.
+float importance(SoundGroup g) {
+    switch (g) {
+        case SoundGroup::Voice: return 6;
+        case SoundGroup::Music:
+        case SoundGroup::Interface: return 20;
+        case SoundGroup::Ambient: return 0.6f;
+        default: return 1;
+    }
+}
+
+}  // namespace
+
+Spatial spatialize(const SoundListener& l, Vec3 position, uint32_t channels, float minDistance) {
+    const Vec3 to = position - l.position;
+    const float distance = length(to);
+    float side = 0, front = 1;
+    if (distance > 1e-3f) {
+        const float nearness = std::min(distance / kNear, 1.0f);
+        side = clampf(dot(to, l.right) / distance, -1, 1) * nearness;
+        front = clampf(dot(to, l.forward) / distance, -1, 1) * nearness;
+    }
+    Spatial out{};
+    out.behind = std::max(0.0f, -front);
+    // Equal power, but never completely in one ear, which is tiring on headphones.
+    const auto pan = [](float x, float* gain, float scale) {
+        const float angle = (clampf(x, -1, 1) * 0.88f + 1) * (kPi / 4);
+        gain[0] = std::cos(angle) * scale;
+        gain[1] = std::sin(angle) * scale;
+    };
+    const float level = 1 - 0.12f * out.behind;
+    if (channels < 2) {
+        pan(side, out.gain[0], level);
+    } else {
+        // A stereo recording is wide when close and narrows to a point with distance.
+        // Both channels then reach the same ear, so they are turned down by up to 3 dB.
+        const float narrow = clampf(distance / std::max(minDistance, 1.0f), 0, 1), width = 1 - 0.8f * narrow;
+        const float each = level * (1 - 0.29f * narrow);
+        pan(side - width, out.gain[0], each);
+        pan(side + width, out.gain[1], each);
+    }
+    return out;
+}
+
+SoundSystem::SoundSystem(SoundLibrary& library, Mixer& mixer, Limits limits)
+    : library_(library), mixer_(mixer), limits_(limits), random_(0x2545f491) {
+    // Some voices are left over for sounds that are fading out.
+    limits_.voices = std::clamp(limits_.voices, 1, Mixer::kVoices - 16);
+    std::fill(std::begin(groupGain_), std::end(groupGain_), 1.0f);
+}
+
+SoundSystem::~SoundSystem() {
+    for (auto& s : sounds_)
+        if (s->voice >= 0) mixer_.discard(s->voice);
+}
+
+SoundSystem::Instance* SoundSystem::get(SoundHandle sound) {
+    const auto it = byHandle_.find(sound);
+    return it == byHandle_.end() ? nullptr : it->second;
+}
+
+float SoundSystem::distanceGain(const Instance& s, float distance) const {
+    const SoundParms& p = s.parms;
+    if (distance <= p.minDistance) return 1;
+    if (distance >= p.maxDistance) return 0;
+    const float x = (distance - p.minDistance) / (p.maxDistance - p.minDistance);
+    return p.falloff ? p.falloff->at(x) : (1 - x) * (1 - x);
+}
+
+float SoundSystem::levelOf(const Instance& s) const {
+    const float distance = s.global ? 0.0f : length(s.position - listener_.position);
+    const float byDistance = s.global ? 1.0f : distanceGain(s, distance);
+    if (!(byDistance > 0)) return 0;
+    return byDistance * decibelsToGain(s.volumeDb + s.fadeDb + s.occlusion * kOccludedDb) *
+           groupGain_[size_t(s.parms.group)];
+}
+
+VoiceParams SoundSystem::voiceParams(const Instance& s) const {
+    VoiceParams p;
+    p.speed = s.speed * s.userSpeed;
+    const uint32_t channels = s.sample->clip()->channels;
+    float hz = kOpenHz;
+    Spatial spatial{};
+    if (s.global || s.parms.has(SoundParms::Omnidirectional)) {
+        if (channels == 1)
+            spatial.gain[0][0] = spatial.gain[0][1] = std::sqrt(0.5f);
+        else
+            spatial.gain[0][0] = spatial.gain[1][1] = 1;
+    } else {
+        spatial = spatialize(listener_, s.position, channels, s.parms.minDistance);
+        hz = mixHz(hz, 7000, spatial.behind);
+    }
+    if (!s.global && s.parms.has(SoundParms::DistanceLowPass)) {
+        const float from = s.parms.lowPassMinDistance > 0 ? s.parms.lowPassMinDistance : s.parms.minDistance;
+        const float span = std::max(s.parms.maxDistance - from, 1.0f);
+        const float x = clampf((length(s.position - listener_.position) - from) / span, 0, 1);
+        hz = std::min(hz, mixHz(kOpenHz, 500, x * s.parms.lowPassStrength));
+    }
+    if (s.occlusion > 0) hz = std::min(hz, mixHz(kOpenHz, kOccludedHz, s.occlusion));
+    p.lowPassHz = hz < kOpenHz * 0.99f ? hz : 0;
+    for (int c = 0; c < 2; ++c)
+        for (int e = 0; e < 2; ++e) p.gain[c][e] = spatial.gain[c][e] * s.level;
+    return p;
+}
+
+bool SoundSystem::chooseSample(Instance& s) {
+    const auto& names = s.decl->samples;
+    const size_t n = pickers_[s.decl.get()].pick(names.size(), s.parms.has(SoundParms::Sequential), random_);
+    s.sample = library_.request(names[n]);
+    s.started = false;
+    s.frame = 0;
+    return s.sample != nullptr;
+}
+
+SoundHandle SoundSystem::play(std::string_view name, const PlayOptions& o) {
+    std::shared_ptr<const SoundDecl> decl = library_.find(name);
+    if (!decl || int(sounds_.size()) >= limits_.active) return 0;
+
+    auto s = std::make_unique<Instance>();
+    s->decl = decl;
+    s->parms = o.parms ? *o.parms : decl->parms;
+    library_.resolve(s->parms);
+    s->looping = s->parms.has(SoundParms::Looping);
+    s->global = !o.positioned || s->parms.has(SoundParms::Global);
+    s->position = o.position;
+    s->positioned = o.positioned;
+    if (o.positioned && !isFinite(o.position)) return 0;
+    s->owner = o.owner;
+    s->channel = o.channel.empty() ? s->parms.channel : std::string(o.channel);
+    s->volumeDb = s->parms.volume.pick(random_) + o.volumeDb;
+    s->speed = semitonesToRatio(s->parms.pitch.pick(random_));
+    s->userSpeed = o.speed;
+    s->fadeIn = o.fadeIn;
+
+    if (!s->looping) {
+        if (suspended_ || (!s->global && length(s->position - listener_.position) >= s->parms.maxDistance)) return 0;
+        Instance* oldest = nullptr;
+        int copies = 0;
+        for (auto& other : sounds_)
+            if (other->decl == decl && !other->looping && !other->stopping && ++copies == 1) oldest = other.get();
+        if (copies >= limits_.sameSound) stop(oldest->handle, 0.03f);
+    }
+    if (s->owner && !s->channel.empty()) stopOwner(s->owner, s->channel, 0.03f);
+
+    s->handle = ++lastHandle_;
+    if (!decl->before.empty() && decl->before != decl->name) {
+        PlayOptions b = o;
+        b.parms = nullptr;
+        b.channel = {};
+        b.owner = 0;
+        const auto click = library_.find(decl->before);
+        // Only simple sounds: one that itself waits for another could go round in circles.
+        if (click && click->before.empty() && click->after.empty()) s->waitFor = play(decl->before, b);
+    }
+    s->after = decl->after;
+    // Silent loops load their recording when they come into range.
+    if (!s->looping || s->global || levelOf(*s) > kInaudible) chooseSample(*s);
+    const SoundHandle handle = s->handle;
+    byHandle_[handle] = s.get();
+    sounds_.push_back(std::move(s));
+    return handle;
+}
+
+void SoundSystem::preload(std::string_view name) {
+    if (const auto decl = library_.find(name))
+        for (const std::string& s : decl->samples) library_.request(s);
+}
+
+void SoundSystem::dropVoice(Instance& s, float fade) {
+    if (s.voice < 0) return;
+    s.frame = mixer_.playFrame(s.voice);
+    mixer_.discard(s.voice, fade);
+    s.voice = -1;
+}
+
+void SoundSystem::stop(SoundHandle sound, float fade) {
+    Instance* s = get(sound);
+    if (!s || s->stopping) return;
+    dropVoice(*s, s->paused ? 0.0f : std::max(fade, 0.005f));
+    s->stopping = s->ended = true;
+    s->after.clear();
+    if (s->waitFor) stop(s->waitFor, fade);
+}
+
+void SoundSystem::stopOwner(uint64_t owner, std::string_view channel, float fade) {
+    for (size_t i = 0; i < sounds_.size(); ++i)
+        if (sounds_[i]->owner == owner && (channel.empty() || sounds_[i]->channel == channel))
+            stop(sounds_[i]->handle, fade);
+}
+
+void SoundSystem::stopAll(float fade) {
+    for (size_t i = 0; i < sounds_.size(); ++i) stop(sounds_[i]->handle, fade);
+}
+
+void SoundSystem::setPosition(SoundHandle sound, Vec3 position) {
+    if (Instance* s = get(sound); s && isFinite(position)) s->position = position;
+}
+
+void SoundSystem::setSpeed(SoundHandle sound, float speed) {
+    if (Instance* s = get(sound)) s->userSpeed = speed;
+}
+
+void SoundSystem::fade(SoundHandle sound, float db, float seconds) {
+    Instance* s = get(sound);
+    if (!s) return;
+    s->fadeTarget = clampf(db, kSilenceDb, 24);
+    if (seconds > 0)
+        s->fadeRate = std::fabs(s->fadeTarget - s->fadeDb) / seconds;
+    else
+        s->fadeDb = s->fadeTarget;
+}
+
+void SoundSystem::setGroupVolume(SoundGroup group, float gain) {
+    if (group < SoundGroup::Count) groupGain_[size_t(group)] = clampf(gain, 0, 4);
+}
+
+void SoundSystem::setPaused(bool paused) { paused_ = paused; }
+
+// Moves time on for a sound without a voice.
+void SoundSystem::advance(Instance& s, float seconds) {
+    const AudioClip& clip = *s.sample->clip();
+    s.frame += double(seconds) * clip.sampleRate * double(s.speed * s.userSpeed);
+    if (!s.looping || s.parms.has(SoundParms::Sequential)) {
+        if (s.frame < clip.frames) return;
+        if (s.looping)
+            chooseSample(s);
+        else
+            s.ended = true;
+    } else if (s.frame >= clip.loopEnd) {
+        s.frame = clip.loopStart + std::fmod(s.frame - clip.loopStart, double(clip.loopEnd - clip.loopStart));
+    }
+}
+
+void SoundSystem::updateOcclusion(float seconds) {
+    const size_t n = order_.size();
+    int tests = 0;
+    for (size_t i = 0; i < n; ++i) {
+        Instance& s = *order_[(occlusionNext_ + i) % n];
+        if (!occlusionTest_ || s.global || s.parms.has(SoundParms::NoOcclusion)) {
+            s.occlusionTarget = 0;
+            continue;
+        }
+        if (tests < kOcclusionTestsPerUpdate || !s.occlusionKnown) {
+            // A new sound must not begin at the wrong level, so it is always tested.
+            s.occlusionTarget = clampf(occlusionTest_(s.position, listener_.position), 0, 1);
+            if (!s.occlusionKnown) s.occlusion = s.occlusionTarget;
+            s.occlusionKnown = true;
+            if (++tests == kOcclusionTestsPerUpdate) occlusionNext_ = (occlusionNext_ + i + 1) % n;
+        }
+    }
+    for (Instance* s : order_)
+        s->occlusion += (s->occlusionTarget - s->occlusion) * (1 - std::exp(-seconds / 0.12f));
+    // Only now is the occlusion of new sounds known.
+    for (Instance* s : order_)
+        if (s->occlusion > 0) s->level = levelOf(*s);
+}
+
+void SoundSystem::update(float seconds) {
+    seconds = clampf(seconds, 0, 1);
+    mixer_.collect();
+
+    order_.clear();
+    const size_t count = sounds_.size();  // sounds added below wait for the next update
+    for (size_t i = 0; i < count; ++i) {
+        Instance& s = *sounds_[i];
+        if (s.ended) continue;
+        s.paused = paused_ && s.parms.group != SoundGroup::Interface && s.parms.group != SoundGroup::Music;
+        const float frameSeconds = s.paused || suspended_ ? 0 : seconds;
+        if (s.fadeDb != s.fadeTarget) {
+            const float step = s.fadeRate * frameSeconds;
+            s.fadeDb += clampf(s.fadeTarget - s.fadeDb, -step, step);
+        }
+        if (s.voice >= 0 && mixer_.finished(s.voice)) {
+            mixer_.release(s.voice);
+            s.voice = -1;
+            // A looping playlist goes on with the next recording.
+            if (s.looping)
+                chooseSample(s);
+            else
+                s.ended = true;
+        }
+        if (s.ended) continue;
+        s.level = levelOf(s);
+        if (!s.sample) {
+            if (s.level <= kInaudible) continue;
+            chooseSample(s);
+        }
+        const SoundSample::State state = s.sample->state();
+        if (state == SoundSample::State::Failed) s.ended = true;
+        if (state != SoundSample::State::Ready) continue;
+        if (s.waitFor && playing(s.waitFor)) continue;
+        s.waitFor = 0;
+        if (!s.started) {
+            s.started = true;
+            const AudioClip& clip = *s.sample->clip();
+            // Equal loops next to each other would otherwise sound like one.
+            if (s.looping && !clip.hasIntro() && !s.parms.has(SoundParms::NoRandomOffset) &&
+                !s.parms.has(SoundParms::Sequential))
+                s.frame = double(random_.below(clip.frames));
+        } else if (s.voice < 0) {
+            advance(s, frameSeconds);
+        }
+        if (s.ended || !s.started) continue;
+        if (s.level > kInaudible) {
+            order_.push_back(&s);
+        } else {
+            dropVoice(s, 0.05f);
+            if (s.looping && !s.global && length(s.position - listener_.position) > s.parms.maxDistance * 1.2f) {
+                s.sample = nullptr;  // far away: the library may drop the recording
+                s.started = false;
+            }
+        }
+    }
+    updateOcclusion(seconds);
+
+    // The best get voices. One that already plays is preferred a little, so that two sounds of the same
+    // level do not keep replacing each other.
+    const auto score = [](const Instance* s) {
+        return s->level * importance(s->parms.group) * (s->voice >= 0 ? 1.4f : 1.0f);
+    };
+    std::sort(order_.begin(), order_.end(), [&](const Instance* a, const Instance* b) {
+        const float x = score(a), y = score(b);
+        return x != y ? x > y : a->handle < b->handle;
+    });
+    const size_t mixed = std::min(order_.size(), size_t(limits_.voices));
+    for (size_t i = mixed; i < order_.size(); ++i) dropVoice(*order_[i], 0.05f);
+    stats_ = {int(count), int(order_.size()), 0};
+    for (size_t i = 0; i < mixed; ++i) {
+        Instance& s = *order_[i];
+        const VoiceParams params = voiceParams(s);
+        if (s.voice < 0 && !s.paused && !suspended_) {
+            const bool loop = s.looping && !s.parms.has(SoundParms::Sequential);
+            // Sounds that come in halfway fade in; those that begin keep their attack.
+            const float fade = s.fadeIn > 0 ? s.fadeIn : (s.frame > 0 ? 0.05f : 0.0f);
+            s.voice = mixer_.start(s.sample->clip(), params, loop, uint32_t(s.frame), fade);
+            s.fadeIn = 0;
+        } else if (s.voice >= 0) {
+            mixer_.setParams(s.voice, params);
+        }
+        if (s.voice >= 0) {
+            mixer_.setPaused(s.voice, s.paused);
+            ++stats_.mixed;
+        }
+    }
+
+    for (size_t i = 0; i < count; ++i) {
+        Instance& s = *sounds_[i];
+        if (!s.ended || s.after.empty()) continue;
+        PlayOptions o;
+        o.position = s.position;
+        o.positioned = s.positioned;
+        const std::string after = std::move(s.after);
+        s.after.clear();
+        const auto click = library_.find(after);
+        if (click && click->before.empty() && click->after.empty()) play(after, o);
+    }
+    sounds_.erase(std::remove_if(sounds_.begin(), sounds_.end(),
+                                 [&](const std::unique_ptr<Instance>& s) {
+                                     if (!s->ended) return false;
+                                     dropVoice(*s, 0.05f);
+                                     byHandle_.erase(s->handle);
+                                     return true;
+                                 }),
+                  sounds_.end());
+}
+
+}  // namespace rage

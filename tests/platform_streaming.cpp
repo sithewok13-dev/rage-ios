@@ -1,0 +1,522 @@
+// Virtual textures, simplified geometry and moving instances, on made-up scenes.
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstring>
+#include <functional>
+#include <random>
+#include <stdexcept>
+
+#include "engine/render/etc2.h"
+#include "engine/render/preview/software_renderer.h"
+#include "engine/render/simplify.h"
+#include "engine/scene/test_level.h"
+#include "tests/check.h"
+
+using namespace rage;
+
+namespace {
+
+// Each page is one colour: red tells the level, green and blue the place.
+struct FakePages : VirtualTextureSource {
+    enum Fault { Fine, Missing, Throws, WrongSize, Truncated };
+    VirtualTextureInfo v;
+    std::atomic<size_t> reads{0};
+    std::function<Fault(uint32_t, uint32_t, uint32_t)> fault;
+    explicit FakePages(uint32_t wide) {
+        v.widthPages = wide, v.pageSize = 32, v.border = 4, v.srgb = false;
+        for (v.levels = 1; wide >> v.levels; ++v.levels) {}
+    }
+    VirtualTextureInfo info() const override { return v; }
+    static int red(uint32_t level) { return 250 - int(level) * 25; }
+    bool readPage(uint32_t level, uint32_t x, uint32_t y, Texture& out) override {
+        ++reads;
+        const Fault f = fault ? fault(level, x, y) : Fine;
+        if (f == Missing) return false;
+        if (f == Throws) throw std::runtime_error("damaged");
+        out = Texture();
+        out.width = out.height = f == WrongSize ? 16 : v.pageSize;
+        out.srgb = false;
+        out.data.resize(layoutMips(out, 1));
+        for (size_t i = 0; i < out.data.size(); i += 4)
+            out.data[i] = uint8_t(red(level)), out.data[i + 1] = uint8_t(x * 7), out.data[i + 2] = uint8_t(y * 7), out.data[i + 3] = 255;
+        if (f == Truncated) out.data.resize(100);
+        return true;
+    }
+};
+
+// A floor of size x size metres on which the whole texture is stretched, in tiles of one page.
+Scene floorScene(uint32_t wide, float size, std::shared_ptr<FakePages>* source = nullptr, bool placed = true) {
+    Scene s;
+    auto pages = std::make_shared<FakePages>(wide);
+    if (source) *source = pages;
+    s.virtualTextures.push_back(pages);
+    Material m;
+    m.name = "floor", m.unlit = true, m.virtualTexture = 0;
+    s.materials.push_back(m);
+    Mesh mesh;
+    mesh.name = "floor";
+    for (uint32_t y = 0; y < wide; ++y)
+        for (uint32_t x = 0; x < wide; ++x) {
+            const uint32_t at = uint32_t(mesh.vertices.size());
+            for (uint32_t i = 0; i < 4; ++i) {
+                Vertex v;
+                v.uv = {float(x + (i & 1)) / float(wide), float(y + (i >> 1)) / float(wide)};
+                v.position = {v.uv.x * size, v.uv.y * size, 0};
+                v.normal = {0, 0, 1}, v.tangent = {1, 0, 0, 1};
+                mesh.vertices.push_back(v);
+            }
+            for (uint32_t i : {0, 1, 2, 2, 1, 3}) mesh.indices.push_back(at + i);
+        }
+    Submesh u;
+    u.indexCount = uint32_t(mesh.indices.size());
+    mesh.submeshes.push_back(u);
+    s.meshes.push_back(mesh);
+    if (placed) s.instances.push_back({0, Mat4()});
+    finalize(s);
+    return s;
+}
+
+PageStreamer::View above(float x, float y, float height) {
+    PageStreamer::View v;
+    v.eye = {x, y, height};
+    v.viewProjection = perspectiveReversedInfinite(radians(65), 1.5f, 0.05f) * viewFromAngles(v.eye, 0, radians(-89));
+    v.pixelsPerRadian = 600;
+    return v;
+}
+
+// What a renderer does, with a record of which page is in which tile.
+struct Client {
+    PageStreamer s;
+    std::vector<PageStreamer::Upload> uploads;
+    std::vector<PageStreamer::TableChange> changes;
+    std::vector<std::array<uint8_t, 3>> tiles;       // colour, by slot of pool 0
+    std::vector<std::vector<uint32_t>> copies;       // of texture 0's tables, updated from changes only
+    Client(const Scene& scene, size_t bytes, unsigned threads = 2) : s(scene, bytes, threads) {
+        for (uint32_t l = 0; l < s.info(0).levels; ++l) {
+            const size_t w = s.info(0).widthPages >> l;
+            copies.emplace_back(w * w, kNoPage);
+        }
+        const PagePool& p = s.pools()[0];
+        tiles.resize(size_t(p.layers) * p.tilesPerSide * p.tilesPerSide);
+    }
+    size_t take(size_t most) {
+        s.take(most, uploads, changes);
+        const PagePool& p = s.pools()[0];
+        for (const auto& u : uploads) {
+            CHECK(u.x < p.tilesPerSide && u.y < p.tilesPerSide && u.layer < p.layers);
+            const size_t slot = (size_t(u.layer) * p.tilesPerSide + u.y) * p.tilesPerSide + u.x;
+            CHECK(slot < p.capacity);
+            tiles.at(slot) = {u.tile.data[0], u.tile.data[1], u.tile.data[2]};
+        }
+        for (const auto& c : changes) {
+            const uint32_t wide = s.info(0).widthPages >> c.level;
+            CHECK(c.x + c.width <= wide && c.y + c.height <= wide);
+            for (uint32_t y = c.y; y < c.y + c.height; ++y)
+                for (uint32_t x = c.x; x < c.x + c.width; ++x) copies[c.level][size_t(y) * wide + x] = s.table(0, c.level)[size_t(y) * wide + x];
+        }
+        return uploads.size();
+    }
+    void settle() {
+        while (s.wait()) take(16);
+    }
+    // Every entry leads to a tile that really holds that page or its nearest loaded ancestor.
+    void checkTables() {
+        const PagePool& p = s.pools()[0];
+        size_t wrong = 0;
+        for (uint32_t l = 0; l < s.info(0).levels; ++l) {
+            const uint32_t wide = s.info(0).widthPages >> l;
+            for (uint32_t i = 0; i < wide * wide; ++i) {
+                const uint32_t entry = copies[l][i];
+                wrong += entry != s.table(0, l)[i];
+                if (entry == kNoPage) {
+                    wrong += l + 1 < s.info(0).levels && copies[l + 1][size_t(i / wide / 2) * (wide / 2) + i % wide / 2] != kNoPage;
+                    continue;
+                }
+                const PageEntry e = PageEntry::unpack(entry);
+                const auto& t = tiles.at((size_t(e.layer) * p.tilesPerSide + e.y) * p.tilesPerSide + e.x);
+                wrong += e.level < l || t[0] != FakePages::red(e.level) || t[1] != uint8_t((i % wide >> (e.level - l)) * 7) ||
+                         t[2] != uint8_t((i / wide >> (e.level - l)) * 7);
+                if (e.level > l) wrong += entry != copies[l + 1][size_t(i / wide / 2) * (wide / 2) + i % wide / 2];
+            }
+        }
+        CHECK(wrong == 0);
+    }
+    uint32_t levelAt(uint32_t x, uint32_t y) const { return PageEntry::unpack(s.table(0, 0)[size_t(y) * s.info(0).widthPages + x]).level; }
+};
+
+Material flat(Vec4 color, AlphaMode mode = AlphaMode::Opaque) {
+    Material m;
+    m.name = "flat", m.unlit = true, m.baseColor = color, m.alphaMode = mode;
+    return m;
+}
+// A square facing -X, centred on the origin.
+Mesh card(float half, uint32_t material) {
+    Mesh m;
+    m.name = "card" + std::to_string(material);
+    for (int i = 0; i < 4; ++i) {
+        Vertex v;
+        v.position = {0, i & 1 ? -half : half, i & 2 ? half : -half};
+        v.normal = {-1, 0, 0}, v.tangent = {0, -1, 0, 1};
+        m.vertices.push_back(v);
+    }
+    m.indices = {0, 1, 2, 2, 1, 3};
+    Submesh u;
+    u.indexCount = 6, u.material = material;
+    m.submeshes.push_back(u);
+    return m;
+}
+RenderParams lookingAlongX() {
+    RenderParams p;
+    p.width = 60, p.height = 60, p.threads = 1;
+    p.view = viewFromAngles({0, 0, 0}, 0, 0);
+    return p;
+}
+bool isColor(const Image& i, uint32_t x, uint32_t y, int r, int g, int b) {
+    const uint8_t* p = i.pixel(x, y);
+    return std::abs(p[0] - r) < 4 && std::abs(p[1] - g) < 4 && std::abs(p[2] - b) < 4;
+}
+
+}  // namespace
+
+TEST(etc2_blocks) {
+    std::mt19937 random(5);
+    double error = 0;
+    for (int n = 0; n < 400; ++n) {
+        uint8_t in[64], out[64], block[16];
+        const int base[4] = {int(random() % 200), int(random() % 200), int(random() % 200), int(random() % 200)};
+        const int step = int(random() % 14);
+        for (int i = 0; i < 16; ++i)
+            for (int c = 0; c < 4; ++c) in[i * 4 + c] = uint8_t(base[c] + (i % 4 + i / 4) * step / 2);
+        encodeEacAlpha(in, block);
+        encodeEtc2Rgb(in, block + 8);
+        decodeEtc2Rgba(block, out);
+        for (int i = 0; i < 64; ++i) error += (in[i] - out[i]) * (in[i] - out[i]);
+        // The colour half alone decodes to the same colours.
+        uint8_t rgb[64];
+        decodeEtc2Rgb(block + 8, rgb);
+        for (int i = 0; i < 64; ++i) CHECK(rgb[i] == (i % 4 == 3 ? 255 : out[i]));
+    }
+    CHECK(error / (400 * 64) < 20);
+    // Any bits decode to something.
+    for (int n = 0; n < 2000; ++n) {
+        uint8_t block[16], out[64];
+        for (uint8_t& b : block) b = uint8_t(random());
+        decodeEtc2Rgba(block, out);
+    }
+}
+
+TEST(streamer_loads_what_the_view_needs) {
+    std::shared_ptr<FakePages> source;
+    Client c(floorScene(32, 64, &source), size_t(64) << 20);
+    CHECK(c.s.stats().pagesInUse == 1024 + 256 + 64 + 16 + 4 + 1);
+    c.s.setView(above(10, 10, 2));
+    c.settle();
+    c.checkTables();
+    CHECK(c.levelAt(5, 5) == 0);    // right below: 24 texels on 2 m
+    CHECK(c.s.stats().waiting == 0 && c.s.stats().failed == 0);
+    const size_t before = source->reads;
+    c.s.setView(above(10.001f, 10, 2));  // as good as the same place
+    c.settle();
+    CHECK(source->reads == before);
+    // From high up one texel covers less than a pixel, so coarse pages do.
+    Client far(floorScene(32, 64, &source), size_t(64) << 20);
+    far.s.setView(above(32, 32, 1000));
+    far.settle();
+    far.checkTables();
+    CHECK(far.levelAt(16, 16) >= 1);
+    CHECK(far.s.stats().loaded < c.s.stats().loaded);
+}
+
+TEST(streamer_stays_within_its_pool_while_moving) {
+    const size_t page = 32 * 32 * 4, budget = 100 * page;
+    std::shared_ptr<FakePages> source;
+    Client c(floorScene(32, 64, &source), budget);
+    size_t bytes = 0;
+    for (const PagePool& p : c.s.pools()) bytes += p.bytes();
+    CHECK(bytes <= budget && c.s.stats().capacity <= 100 && c.s.stats().capacity >= 50);
+    for (int i = 0; i < 40; ++i) {
+        c.s.setView(above(2 + 1.5f * float(i), 32, 1.5f));
+        if (i % 8 == 7) c.settle();
+        for (int k = 0; k < 3; ++k) CHECK(c.take(4) <= 4);
+        c.checkTables();
+        CHECK(c.s.stats().loaded <= c.s.stats().capacity);
+        CHECK(c.s.table(0, 5)[0] == c.copies[5][0]);
+    }
+    c.settle();
+    c.checkTables();
+    CHECK(c.levelAt(30, 16) == 0);  // where it is now
+    CHECK(c.levelAt(1, 16) > 0);    // where it started
+    CHECK(source->reads > c.s.stats().capacity);
+}
+
+TEST(streamer_puts_pages_on_screen_first) {
+    Client c(floorScene(32, 64), 60 * 32 * 32 * 4);
+    c.s.setView(above(32, 32, 1.5f));
+    c.settle();
+    CHECK(c.levelAt(1, 1) > 0);
+    c.s.addFeedback({{0, 0, 1, 1}, {0, 0, 2, 1}, {7, 0, 0, 0}, {0, 9, 0, 0}, {0, 0, 99, 0}});  // some nonsense too
+    c.settle();
+    c.checkTables();
+    CHECK(c.levelAt(1, 1) == 0 && c.levelAt(2, 1) == 0);
+    const PageStreamer::Seen s = PageStreamer::Seen::unpack(3u << 28 | 5u << 14 | 9u, 2);
+    CHECK(s.texture == 1 && s.level == 3 && s.y == 5 && s.x == 9);
+}
+
+TEST(streamer_survives_bad_pages) {
+    std::shared_ptr<FakePages> source;
+    const Scene scene = floorScene(16, 32, &source);
+    source->fault = [](uint32_t level, uint32_t x, uint32_t y) {
+        return level > 1 ? FakePages::Fine : FakePages::Fault((x + y) % 5);
+    };
+    Client c(scene, size_t(16) << 20);
+    c.s.setView(above(16, 16, 1.5f));
+    c.settle();
+    c.checkTables();
+    CHECK(c.s.stats().failed > 0);
+    const size_t reads = source->reads;  // failed pages are not tried again
+    c.s.setView(above(17, 16, 1.5f));
+    c.settle();
+    c.s.setView(above(16, 16, 1.5f));
+    c.settle();
+    CHECK(source->reads <= reads + c.s.stats().capacity);
+    // Nothing at all is there.
+    source->fault = [](uint32_t, uint32_t, uint32_t) { return FakePages::Missing; };
+    Client none(scene, size_t(16) << 20);
+    none.s.setView(above(16, 16, 1.5f));
+    none.settle();
+    none.checkTables();
+    CHECK(none.s.stats().loaded == 0);
+}
+
+TEST(streamer_follows_dynamic_meshes) {
+    const Scene s = floorScene(16, 2, nullptr, false);
+    Client c(s, size_t(16) << 20);
+    c.s.setView(above(0, 0, 1));
+    c.settle();
+    const size_t before = c.s.stats().loaded;
+    CHECK(c.levelAt(3, 3) > 0);
+    DynamicFrame f;
+    f.add(0, Mat4::translation({0, 0, 0}));
+    DynamicDraws d;
+    d.build(s);
+    const PageStreamer::View v = above(1, 1, 1);
+    d.cull(f, v.viewProjection, v.eye);
+    c.s.setView(v, streamedMeshes(f, d, v.eye));
+    c.settle();
+    c.checkTables();
+    CHECK(c.s.stats().loaded > before && c.levelAt(3, 3) == 0);
+}
+
+TEST(streamer_can_be_destroyed_while_busy) {
+    for (int i = 0; i < 20; ++i) {
+        Client c(floorScene(32, 64), size_t(4) << 20, 3);
+        c.s.setView(above(float(i), 32, 1.5f));
+        if (i % 2) c.take(4);
+    }
+    Scene empty = makeTestLevel();
+    PageStreamer s(empty, size_t(4) << 20);
+    s.setView(above(0, 0, 1));
+    CHECK(!s.wait());
+}
+
+TEST(software_shows_the_right_page) {
+    const Scene s = floorScene(8, 8);
+    RenderParams p;
+    p.width = 90, p.height = 60, p.threads = 1;
+    p.eye = {4.5f, 4.5f, 1};
+    p.view = viewFromAngles(p.eye, 0, radians(-90));
+    const Image i = renderSoftware(s, p);
+    const uint8_t* c = i.pixel(45, 30);
+    const int level0 = int(std::lround(linearToSrgb(250 / 255.0f) * 255));
+    CHECK_NEAR(c[0], level0, 3);
+    CHECK_NEAR(c[1], std::lround(linearToSrgb(4 * 7 / 255.0f) * 255), 3);
+    CHECK_NEAR(c[2], std::lround(linearToSrgb(4 * 7 / 255.0f) * 255), 3);
+}
+
+TEST(culling_by_distance_and_size) {
+    Scene s;
+    s.materials = {flat({1, 1, 1, 1})};
+    s.meshes = {card(0.5f, 0)};
+    s.meshes[0].submeshes[0].drawDistance = 10;
+    Submesh coarse = s.meshes[0].submeshes[0];
+    coarse.nearDistance = 10, coarse.drawDistance = 0;
+    s.meshes[0].submeshes.push_back(coarse);
+    s.instances = {{0, Mat4::translation({5, 0, 0})}, {0, Mat4::translation({50, 0, 0})}};
+    finalize(s);
+    DrawList list;
+    list.build(s);
+    VisibleSet v;
+    const Mat4 vp = perspectiveReversedInfinite(1, 1, 0.1f) * viewFromAngles({0, 0, 0}, 0, 0);
+    list.cull(vp, {0, 0, 0}, v);
+    CHECK(v.solid.size() == 2);  // one version of each
+    for (uint32_t i : v.solid) CHECK(list.items()[i].submesh == list.items()[i].instance);
+    list.cull(vp, {0, 0, 0}, v, 0.05f);
+    CHECK(v.solid.size() == 1);
+    CHECK(sceneStats(s).triangles == 4);  // stand-ins do not count
+    CHECK(collisionFromGeometry(s).indices.size() == 12);
+}
+
+TEST(distant_levels_keep_the_shape) {
+    // A bumpy sheet of 64 x 64 quads, 32 m wide.
+    Mesh m;
+    constexpr uint32_t n = 64;
+    for (uint32_t y = 0; y <= n; ++y)
+        for (uint32_t x = 0; x <= n; ++x) {
+            Vertex v;
+            v.position = {float(x) * 0.5f, float(y) * 0.5f, 0.02f * std::sin(float(x * 3 + y))};
+            v.normal = {0, 0, 1}, v.tangent = {1, 0, 0, 1}, v.uv = {float(x) / n, float(y) / n};
+            m.vertices.push_back(v);
+        }
+    for (uint32_t y = 0; y < n; ++y)
+        for (uint32_t x = 0; x < n; ++x) {
+            const uint32_t a = y * (n + 1) + x;
+            for (uint32_t i : {a, a + 1, a + n + 1, a + n + 1, a + 1, a + n + 2}) m.indices.push_back(i);
+        }
+    Submesh u;
+    u.indexCount = uint32_t(m.indices.size());
+    m.submeshes.push_back(u);
+    Scene s;
+    s.materials = {flat({1, 1, 1, 1})};
+    s.meshes = {m};
+    s.instances = {{0, Mat4()}};
+    finalize(s);
+    SimplifyOptions o;
+    addDistantLevels(s.meshes[0], s.materials, o);
+    CHECK(validate(s));
+    const Mesh& r = s.meshes[0];
+    CHECK(r.submeshes.size() >= 3);
+    CHECK(r.submeshes[0].nearDistance == 0 && r.submeshes[0].indexCount == u.indexCount);
+    std::vector<Submesh> levels = r.submeshes;
+    std::sort(levels.begin(), levels.end(), [](const Submesh& a, const Submesh& b) { return a.nearDistance < b.nearDistance; });
+    for (size_t i = 0; i < levels.size(); ++i) {
+        // Without gaps in distance, each smaller than the one before, and with nearly the same area and extent.
+        if (i) CHECK(levels[i].nearDistance == levels[i - 1].drawDistance && levels[i].indexCount < levels[i - 1].indexCount);
+        double area = 0;
+        Aabb box;
+        for (uint32_t k = 0; k < levels[i].indexCount; k += 3) {
+            const uint32_t* t = &r.indices[levels[i].firstIndex + k];
+            const Vec3 a = r.vertices[t[0]].position;
+            area += cross(r.vertices[t[1]].position - a, r.vertices[t[2]].position - a).z / 2;
+            for (int j = 0; j < 3; ++j) box.add(r.vertices[t[j]].position);
+        }
+        const float slack = std::max(0.01f, levels[i].nearDistance * o.error * 2);
+        CHECK_NEAR(area, 1024, 4 * 32 * slack);
+        CHECK(box.max.x > 32 - slack && box.min.x < slack);
+    }
+    CHECK(levels.back().drawDistance == 0);
+}
+
+TEST(dynamic_instances_are_skinned) {
+    Scene s;
+    s.materials = {flat({1, 0, 0, 1})};
+    s.meshes = {card(0.5f, 0)};
+    s.meshes[0].skin.resize(4);
+    for (VertexSkin& k : s.meshes[0].skin) k.joints[0] = 1;
+    CHECK(findMesh(s, "card0") == 0 && findMesh(s, "other") == kNone);
+    finalize(s);
+    std::string e;
+    CHECK(validate(s, &e));
+    RenderParams p = lookingAlongX();
+    DynamicFrame f;
+    p.dynamic = &f;
+    PaletteMatrix palette[2];
+    palette[1].m[7] = 1.5f;  // joint 1 moves 1.5 to the left (+Y)
+    DynamicInstance& i = f.add(0, Mat4::translation({4, 0, 0}));
+    f.pose(i, palette, 2);
+    f.add(77, Mat4());  // no such mesh: ignored
+    Image img = renderSoftware(s, p);
+    CHECK(!isColor(img, 30, 30, 255, 0, 0));
+    CHECK(isColor(img, 30 - 17, 30, 255, 0, 0));
+    DynamicDraws d;
+    d.build(s);
+    CHECK_NEAR(d.bounds(f, f.world[0]).center().y, 1.5, 1e-5);
+    // Too few joints: bind pose. The palette of the wrong size must not be read.
+    f.world[0].jointCount = 1;
+    img = renderSoftware(s, p);
+    CHECK(isColor(img, 30, 30, 255, 0, 0));
+    f.world[0].jointCount = 2, f.world[0].firstJoint = 0xffffffffu;
+    img = renderSoftware(s, p);
+    CHECK(isColor(img, 30, 30, 255, 0, 0));
+    f.world[0].tint = {0, 1, 1, 1};
+    img = renderSoftware(s, p);
+    CHECK(isColor(img, 30, 30, 0, 0, 0));
+    // The skin is checked like everything else.
+    s.meshes[0].skin.pop_back();
+    CHECK(!validate(s, &e));
+}
+
+TEST(view_models_are_never_inside_walls) {
+    Scene s;
+    s.materials = {flat({1, 0, 0, 1}), flat({0, 1, 0, 1}), flat({0, 0, 1, 1})};
+    s.meshes = {card(5, 0), card(0.3f, 1), card(0.1f, 2)};
+    s.instances = {{0, Mat4::translation({0.4f, 0, 0})}};  // a wall close by
+    finalize(s);
+    RenderParams p = lookingAlongX();
+    DynamicFrame f;
+    p.dynamic = &f;
+    f.add(1, Mat4::translation({1, 0, 0}));
+    CHECK(isColor(renderSoftware(s, p), 30, 30, 255, 0, 0));  // behind the wall
+    f.clear();
+    f.add(1, Mat4::translation({1, 0, 0}), DynamicFrame::ViewModel);
+    CHECK(isColor(renderSoftware(s, p), 30, 30, 0, 255, 0));
+    CHECK(isColor(renderSoftware(s, p), 2, 2, 255, 0, 0));
+    // View models hide each other by depth, in either order.
+    f.add(2, Mat4::translation({0.7f, 0, 0}), DynamicFrame::ViewModel);
+    CHECK(isColor(renderSoftware(s, p), 30, 30, 0, 0, 255));
+    std::swap(f.viewModel[0], f.viewModel[1]);
+    CHECK(isColor(renderSoftware(s, p), 30, 30, 0, 0, 255));
+    // A wider field of view makes them smaller.
+    auto greens = [&] {
+        const Image i = renderSoftware(s, p);
+        int n = 0;
+        for (uint32_t x = 0; x < 60; ++x) n += isColor(i, x, 30, 0, 255, 0) || isColor(i, x, 30, 0, 0, 255);
+        return n;
+    };
+    const int narrow = greens();
+    f.viewModelFovY = radians(100);
+    CHECK(greens() < narrow * 3 / 4);
+}
+
+TEST(blended_draws_are_ordered_together) {
+    Scene s;
+    s.materials = {flat({1, 0, 0, 0.5f}, AlphaMode::Blend), flat({0, 0, 1, 0.5f}, AlphaMode::Blend)};
+    s.meshes = {card(3, 0), card(3, 1)};
+    s.instances = {{0, Mat4::translation({4, 0, 0})}, {0, Mat4::translation({8, 0, 0})}};
+    s.environment.skyColor = {0, 0, 0};
+    finalize(s);
+    RenderParams p = lookingAlongX();
+    DynamicFrame f;
+    p.dynamic = &f;
+    f.add(1, Mat4::translation({6, 0, 0}));
+    DrawList list;
+    list.build(s);
+    DynamicDraws d;
+    d.build(s);
+    const Mat4 vp = perspectiveReversedInfinite(p.fovY, 1, p.nearPlane) * p.view;
+    VisibleSet v;
+    list.cull(vp, p.eye, v);
+    d.cull(f, vp, p.eye);
+    std::vector<BlendedDraw> out;
+    mergeBlended(list, v, &d, p.eye, out);
+    CHECK(out.size() == 3);
+    if (out.size() == 3) CHECK(!out[0].dynamic && out[1].dynamic && !out[2].dynamic && out[0].distance > out[2].distance);
+    // Red over blue over red over black: 0.5 + 0.125 and 0.25.
+    CHECK(isColor(renderSoftware(s, p), 30, 30, int(std::lround(linearToSrgb(0.625f) * 255)), 0, int(std::lround(linearToSrgb(0.25f) * 255))));
+}
+
+TEST(validate_checks_the_new_parts) {
+    auto broken = [](auto&& damage) {
+        Scene s = floorScene(4, 4);
+        CHECK(validate(s));
+        damage(s);
+        std::string e;
+        return !validate(s, &e) && !e.empty();
+    };
+    CHECK(broken([](Scene& s) { s.virtualTextures[0].reset(); }));
+    CHECK(broken([](Scene& s) { s.materials[0].virtualTexture = 1; }));
+    CHECK(broken([](Scene& s) { static_cast<FakePages&>(*s.virtualTextures[0]).v.widthPages = 3; }));
+    CHECK(broken([](Scene& s) { static_cast<FakePages&>(*s.virtualTextures[0]).v.levels = 9; }));
+    CHECK(broken([](Scene& s) { static_cast<FakePages&>(*s.virtualTextures[0]).v.border = 16; }));
+    CHECK(broken([](Scene& s) { s.objects.push_back({"door", 9, Mat4()}); }));
+}

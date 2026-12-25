@@ -1,0 +1,152 @@
+// Path finding and floor queries for one size of character.
+//
+//   rage::NavMesh nav;
+//   if (!rage::loadNavMesh(game, "game/wasteland1/ghost_hideout", "aas_monster48", nav, error)) ...
+//   rage::NavScratch scratch;             // one per thread, reused between calls
+//   rage::NavPath path;
+//   if (nav.findPath(self, target, {}, scratch, path)) follow(path.points);
+//
+// Positions are the character's feet, in world units with z up. Following a path: walk straight to
+// points[1]; when its move is not Walk, do that move from points[0] first, and so on. Heights of
+// points lie on the simplified navigation floor, so let collision settle the character.
+//
+// All queries are const and may run on several threads, each with its own NavScratch.
+#pragma once
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "engine/ai/nav/aas.h"
+
+namespace rage {
+
+class GameData;
+
+enum class NavMove : uint8_t {
+    Walk,
+    Drop,         // off a ledge, up to maxDrop
+    BarrierDown,  // down from something waist-high
+    BarrierUp,    // jump up onto something waist-high
+    Traversal,    // plays an animation; see NavPoint::traversal
+};
+constexpr uint32_t navMoveBit(NavMove m) { return 1u << uint32_t(m); }
+constexpr uint32_t kNavWalkOnly = navMoveBit(NavMove::Walk);
+constexpr uint32_t kNavDefaultMoves = kNavWalkOnly | navMoveBit(NavMove::Drop) |
+                                      navMoveBit(NavMove::BarrierDown) | navMoveBit(NavMove::BarrierUp);
+constexpr uint32_t kNavAllMoves = kNavDefaultMoves | navMoveBit(NavMove::Traversal);
+
+// Things that are in the way right now, such as closed doors. Boxes are the obstacles themselves;
+// queries grow them by the character's half width. A box the character is already in is ignored.
+struct NavOptions {
+    uint32_t moves = kNavDefaultMoves;
+    float maxDrop = 1e9f;               // the files hold drops up to 900 units
+    const Aabb* obstacles = nullptr;
+    size_t obstacleCount = 0;
+    float snapDistance = 96;            // how far start and goal may be from the floor
+};
+
+struct NavHit {
+    uint32_t area = 0;  // 0: nothing found
+    Vec3 position;      // on the floor of the area
+    float distance = 0;
+    explicit operator bool() const { return area != 0; }
+};
+
+struct NavPoint {
+    Vec3 position;
+    NavMove move = NavMove::Walk;  // how to get here from the previous point
+    int32_t traversal = -1;        // index into NavMesh::traversals() if known
+    uint32_t area = 0;
+};
+
+struct NavPath {
+    std::vector<NavPoint> points;  // starts at the start position on the floor
+    bool complete = false;         // false: ends as close to the goal as one can get
+    float seconds = 0;             // estimate at the file's running speed
+    float length() const;
+};
+
+struct NavWalk {
+    bool reached = false;
+    Vec3 end;           // the target on the floor, or where the floor or an obstacle stopped the walk
+    uint32_t area = 0;
+};
+
+struct NavScratch {
+    struct Node {
+        float cost;
+        uint32_t parent;
+        uint32_t stamp = 0;
+        bool closed;
+    };
+    std::vector<Node> nodes;
+    std::vector<std::pair<float, uint32_t>> heap;
+    uint32_t stamp = 0;
+};
+
+class NavMesh {
+public:
+    // Areas that are not proper polygons are left out. False if nothing usable remains.
+    bool build(const AasFile& file, std::string& error);
+
+    bool empty() const { return areas_.empty(); }
+    const AasSettings& settings() const { return settings_; }
+    float agentRadius() const { return radius_; }
+    const std::vector<AasCover>& cover() const { return cover_; }
+    const std::vector<AasTraversal>& traversals() const { return traversals_; }
+
+    // Area numbers are those of the file: 1 .. areaCount() - 1. Unusable ones have no corners.
+    size_t areaCount() const { return areas_.size(); }
+    size_t cornerCount(uint32_t area) const { return areas_[area].count; }
+    Vec3 corner(uint32_t area, size_t i) const { return corners_[areas_[area].first + i]; }  // counter-clockwise
+
+    // The closest point on the floor within maxDistance. Prefers floor below p to floor above it.
+    NavHit nearest(Vec3 p, float maxDistance = 96) const;
+
+    // The way from `from` to `to`. Returns false, with the way to the closest reachable place, when there
+    // is none; points is empty if `from` or `to` is nowhere near the floor.
+    bool findPath(Vec3 from, Vec3 to, const NavOptions& options, NavScratch& scratch, NavPath& out) const;
+
+    // Can a character walk in a straight line, without jumping or dropping?
+    NavWalk walkStraight(Vec3 from, Vec3 to, const NavOptions& options = {}) const;
+
+private:
+    struct Area {
+        uint32_t first = 0, count = 0;            // corners_
+        uint32_t firstHull = 0, hullCount = 0;    // hull_
+        uint32_t firstLink = 0, linkCount = 0;    // links_
+        Aabb box;
+    };
+    struct Link {
+        Vec3 start, end;
+        Vec3 left, right;  // for walking: the shared border, seen in the direction of travel
+        uint32_t to = 0;
+        float seconds = 0;
+        NavMove move = NavMove::Walk;
+        int32_t traversal = -1;
+    };
+
+    Vec3 closestOnArea(const Area& a, Vec3 p) const;
+    float floorHeight(const Area& a, float x, float y) const;
+    bool containsXY(const Area& a, float x, float y, float slack) const;
+    uint32_t stepInto(uint32_t from, Vec3 p) const;
+    NavWalk walk(uint32_t area, Vec3 from, Vec3 to, const NavOptions& options) const;
+    bool blocked(Vec3 a, Vec3 b, const NavOptions& options) const;
+    void addWalkRun(const std::vector<uint32_t>& chain, size_t first, size_t last, Vec3 from, Vec3 to,
+                    uint32_t toArea, const NavOptions& options, NavPath& out) const;
+
+    AasSettings settings_;
+    float radius_ = 0;
+    std::vector<Area> areas_;
+    std::vector<Vec3> corners_;  // as in the file: carries the heights, and may be concave by a hair
+    std::vector<Vec2> hull_;     // convex outline without superfluous corners, for tests from above
+    std::vector<Link> links_;
+    std::vector<AasCover> cover_;
+    std::vector<AasTraversal> traversals_;
+};
+
+// Fails when the map has no file for this size of character.
+bool loadNavMesh(const GameData& game, const std::string& map, const std::string& aasName, NavMesh& out,
+                 std::string& error);
+
+}  // namespace rage

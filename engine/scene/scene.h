@@ -12,6 +12,7 @@
 // Call validate() after filling a scene: renderers index without further checks.
 #pragma once
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -19,6 +20,8 @@
 #include "engine/core/math.h"
 
 namespace rage {
+
+struct Scene;
 
 constexpr uint32_t kNone = 0xffffffffu;  // "no texture", "no virtual texture"
 
@@ -38,7 +41,17 @@ struct Submesh {
     uint32_t indexCount = 0;  // multiple of 3
     uint32_t material = 0;    // index into Scene::materials
     Aabb bounds;              // mesh space; filled by finalize() when left invalid
+    // Drawn when the bounds are at least nearDistance and less than drawDistance (0: any) from the eye. A
+    // submesh with a nearDistance stands in for another one and adds nothing of its own; see simplify.h.
+    float nearDistance = 0, drawDistance = 0;
 };
+
+// Up to four joints per vertex. Weights are 0..255 and add up to 255. Same bytes as anim's SkinWeights.
+struct VertexSkin {
+    uint8_t joints[4] = {};
+    uint8_t weights[4] = {255, 0, 0, 0};
+};
+static_assert(sizeof(VertexSkin) == 8, "VertexSkin is uploaded to the GPU as is");
 
 // Culling works per instance and submesh, so split large level geometry into chunks.
 struct Mesh {
@@ -46,11 +59,72 @@ struct Mesh {
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
     std::vector<Submesh> submeshes;
+    std::vector<VertexSkin> skin;   // empty, or one per vertex: then drawn with a joint palette
 };
+uint32_t findMesh(const Scene& scene, const std::string& name);  // kNone if absent
 
 struct Instance {
     uint32_t mesh = 0;
     Mat4 transform;  // mesh to world; affine
+};
+
+// ---- Moving things ----------------------------------------------------------------------------
+//
+// Everything that moves is passed to the renderer again each frame, in one of these:
+//
+//     DynamicFrame frame;                            // keep it around to reuse its memory
+//     DynamicInstance& e = frame.add(enemyMesh, transform);
+//     frame.pose(e, palette.data(), palette.size()); // only for meshes that have a skin
+//     frame.add(gunMesh, gunToWorld, DynamicFrame::ViewModel);
+//     renderer->draw(view, gpuScene, camera, &frame);
+//
+// Meshes come from Scene::meshes; they need no Instance. palette[j] takes a vertex from the mesh's bind
+// pose to its place for joint j, still in mesh space: animated joint matrix * inverse bind matrix, as three
+// rows of four floats. The output of skinningPalette() (engine/anim/pose.h) goes in as it is.
+// View models are drawn last with their own field of view, over the world however near that is.
+// Their transform is in world space too, so place them with the camera's position and angles.
+
+struct PaletteMatrix {
+    float m[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};  // rows
+};
+
+struct DynamicInstance {
+    uint32_t mesh = 0;
+    Mat4 transform;           // mesh to world; affine
+    Vec4 tint{1, 1, 1, 1};    // linear, multiplies the colour; alpha fades only Blend materials
+    uint32_t firstJoint = 0, jointCount = 0;  // in DynamicFrame::joints; 0 joints: bind pose
+};
+
+struct DynamicFrame {
+    enum Layer { World, ViewModel };
+    std::vector<DynamicInstance> world, viewModel;
+    std::vector<PaletteMatrix> joints;
+    float viewModelFovY = radians(55);
+    float viewModelNear = 0;  // 0: a quarter of the camera's
+
+    void clear() { world.clear(), viewModel.clear(), joints.clear(); }
+    // The reference is valid until the next add.
+    DynamicInstance& add(uint32_t mesh, const Mat4& transform, Layer layer = World) {
+        std::vector<DynamicInstance>& list = layer == ViewModel ? viewModel : world;
+        list.emplace_back();
+        list.back().mesh = mesh, list.back().transform = transform;
+        return list.back();
+    }
+    template <class Matrix>  // any type that holds just those 12 floats
+    void pose(DynamicInstance& i, const Matrix* palette, size_t count) {
+        static_assert(sizeof(Matrix) == sizeof(PaletteMatrix), "a palette entry is three rows of four floats");
+        i.firstJoint = uint32_t(joints.size()), i.jointCount = uint32_t(count);
+        joints.resize(joints.size() + count);
+        if (count) std::memcpy(joints.data() + i.firstJoint, palette, count * sizeof(PaletteMatrix));
+    }
+};
+
+// Something placed in the level that the game may move, so that it is not among Scene::instances. The
+// game draws it with a DynamicInstance.
+struct SceneObject {
+    std::string name;  // of the entity
+    uint32_t mesh = 0;
+    Mat4 transform;    // where it starts
 };
 
 // ---- Textures -------------------------------------------------------------------------------
@@ -62,7 +136,12 @@ enum class TextureFormat : uint8_t {
     BC3,    // DXT5, 16 bytes per block
     BC4,    // one channel, 8 bytes per block; read as (r, r, r, 1)
     BC5,    // two channels, 16 bytes per block; read as (r, g, 0, 1)
+    ETC2,   // RGB, 8 bytes per block
+    ETC2A,  // RGB with alpha, 16 bytes per block: EAC alpha, then colour
 };
+// The compressed colour formats a GPU can sample. iPhones before the A17 have no BC.
+enum class BlockFormats : uint8_t { None, BC, ETC2 };
+bool isSupported(TextureFormat f, BlockFormats formats);
 
 struct MipLevel {
     uint32_t width = 0, height = 0;
@@ -90,22 +169,26 @@ std::vector<uint8_t> decodeMip(const Texture& t, size_t level);
 
 // ---- Virtual textures -----------------------------------------------------------------------
 //
-// Room for very large page-streamed textures. No renderer samples these yet: a material that
-// uses one should also set an albedoTexture or baseColor as the stand-in shown until then.
+// Very large textures of which only the pages near the viewer are in memory. A renderer keeps a fixed
+// number of pages (Scene::virtualPoolBytes) and swaps them on worker threads as the viewer moves; see
+// engine/render/page_streamer.h.
 
 struct VirtualTextureInfo {
-    uint32_t widthPages = 0, heightPages = 0;  // at level 0
-    uint32_t levels = 1;                       // each level halves the page counts
-    uint32_t pageSize = 128;                   // texels along a side, borders included
-    uint32_t border = 4;                       // texels of border on each side
+    uint32_t widthPages = 0;  // at level 0: a power of two, up to 2048; the texture is square
+    uint32_t levels = 1;      // each level halves the page count. 1 + log2(widthPages), down to one page
+    uint32_t pageSize = 128;  // texels along a side, borders included; a multiple of 4
+    uint32_t border = 4;      // texels of border on each side
+    uint32_t mips = 1;        // levels in the texture that readPage returns; 2 give smooth transitions
+    TextureFormat format = TextureFormat::RGBA8;
+    bool srgb = true;
 };
 
 class VirtualTextureSource {
 public:
     virtual ~VirtualTextureSource() = default;
     virtual VirtualTextureInfo info() const = 0;
-    // Fills `out` with one pageSize x pageSize level (more mips optional). Returns false for a page
-    // that does not exist. Called from worker threads, several at once.
+    // Fills `out` with a pageSize x pageSize texture as info() describes it. Returns false for a page
+    // that does not exist; the coarser one is shown there. Called from worker threads, several at once.
     virtual bool readPage(uint32_t level, uint32_t x, uint32_t y, Texture& out) = 0;
 };
 
@@ -122,8 +205,8 @@ struct Material {
     bool twoSided = false;
     bool unlit = false;              // lighting is already baked into the albedo or vertex colours
 
-    uint32_t virtualTexture = kNone;  // index into Scene::virtualTextures
-    Vec4 virtualRect{0, 0, 1, 1};     // mesh uv * zw + xy = position in the whole texture, 0..1
+    uint32_t virtualTexture = kNone;  // index into Scene::virtualTextures; replaces albedoTexture
+    Vec4 virtualRect{0, 0, 1, 1};     // mesh uv * zw + xy = position in the whole texture, clamped to 0..1
 };
 
 // ---- Scene ----------------------------------------------------------------------------------
@@ -153,7 +236,9 @@ struct Scene {
     std::vector<Material> materials;
     std::vector<Texture> textures;
     std::vector<std::shared_ptr<VirtualTextureSource>> virtualTextures;
-    std::vector<Instance> instances;
+    size_t virtualPoolBytes = size_t(96) << 20;  // memory for pages of virtual textures
+    std::vector<Instance> instances;    // never move
+    std::vector<SceneObject> objects;   // may move; not drawn by themselves
     Environment environment;
     SpawnPoint spawn;
     CollisionMesh collision;  // empty: the camera flies instead of walking

@@ -1,22 +1,62 @@
 #import "MetalRenderer.h"
 
+#include <unordered_set>
+
 using namespace rage;
 
 namespace {
 
+constexpr size_t kPagesPerFrame = 24;
+constexpr size_t kFirstPages = 1536;       // read before the level is shown
+constexpr uint32_t kFeedbackEvery = 6;     // frames
+constexpr NSUInteger kFeedbackScale = 8;   // of the picture's size
+constexpr NSUInteger kUniformStride = 512;
+enum { UniformsWorld = 0, UniformsViewModel = 1, UniformsFeedback = 2, UniformsCount = 3 };
+static_assert(sizeof(FrameUniforms) <= kUniformStride, "uniform blocks would overlap");
+
+// What the shader reads per vertex: rage::Vertex without the tangent, which nothing uses yet.
+struct GpuVertex {
+    Vec3 position;
+    Vec2 uv;
+    int8_t normal[4];
+    uint8_t color[4];
+};
+static_assert(sizeof(GpuVertex) == 28, "must match VertexData in Shaders.metal");
+
+GpuVertex pack(const Vertex& v) {
+    GpuVertex g;
+    g.position = v.position, g.uv = v.uv;
+    auto n = [](float f) { return int8_t(clampf(f, -1, 1) * 127 + (f < 0 ? -0.5f : 0.5f)); };
+    g.normal[0] = n(v.normal.x), g.normal[1] = n(v.normal.y), g.normal[2] = n(v.normal.z), g.normal[3] = 0;
+    memcpy(g.color, v.color, 4);
+    return g;
+}
+
 NSUInteger alignUp(NSUInteger v, NSUInteger a) { return (v + a - 1) / a * a; }
 
 simd_float4 v4(Vec3 v, float w = 0) { return simd_make_float4(v.x, v.y, v.z, w); }
+simd_float4 v4(Vec4 v) { return simd_make_float4(v.x, v.y, v.z, v.w); }
 simd_float4x4 toSimd(const Mat4& m) {
     simd_float4x4 r;
     memcpy(&r, m.m, sizeof(r));
     return r;
 }
+InstanceUniforms instanceUniforms(const Mat4& m, Vec4 tint, uint32_t firstJoint) {
+    const NormalMatrix n = normalMatrix(m);
+    InstanceUniforms u{};
+    u.model = toSimd(m), u.normal0 = v4(n.c0), u.normal1 = v4(n.c1), u.normal2 = v4(n.c2);
+    u.tint = v4(tint), u.firstJoint = firstJoint;
+    return u;
+}
 
 MTLPixelFormat pixelFormat(TextureFormat f, bool srgb) {
     if (f == TextureFormat::RGBA8) return srgb ? MTLPixelFormatRGBA8Unorm_sRGB : MTLPixelFormatRGBA8Unorm;
+    if (f == TextureFormat::ETC2) return srgb ? MTLPixelFormatETC2_RGB8_sRGB : MTLPixelFormatETC2_RGB8;
+    if (f == TextureFormat::ETC2A) return srgb ? MTLPixelFormatEAC_RGBA8_sRGB : MTLPixelFormatEAC_RGBA8;
     if (@available(iOS 16.4, *)) switch (f) {
-        case TextureFormat::RGBA8: break;
+        case TextureFormat::RGBA8:
+        case TextureFormat::ETC2:
+        case TextureFormat::ETC2A: break;
         case TextureFormat::BC1: return srgb ? MTLPixelFormatBC1_RGBA_sRGB : MTLPixelFormatBC1_RGBA;
         case TextureFormat::BC2: return srgb ? MTLPixelFormatBC2_RGBA_sRGB : MTLPixelFormatBC2_RGBA;
         case TextureFormat::BC3: return srgb ? MTLPixelFormatBC3_RGBA_sRGB : MTLPixelFormatBC3_RGBA;
@@ -24,6 +64,10 @@ MTLPixelFormat pixelFormat(TextureFormat f, bool srgb) {
         case TextureFormat::BC5: return MTLPixelFormatBC5_RGUnorm;
     }
     return MTLPixelFormatInvalid;
+}
+
+NSUInteger bytesPerRow(const Texture& t, const MipLevel& m) {
+    return m.size / (t.format == TextureFormat::RGBA8 ? m.height : (m.height + 3) / 4);
 }
 
 std::string describe(NSError* e, const char* fallback) {
@@ -42,8 +86,10 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, std::
     r->queue_ = [device newCommandQueue];
     r->uploadQueue_ = [device newCommandQueue];
     r->inFlight_ = dispatch_semaphore_create(kFramesInFlight);
-    // Older iPhone GPUs cannot sample BC textures; those are expanded to RGBA8 on upload.
+    // Older iPhone GPUs cannot sample BC textures but every one can sample ETC2. What a GPU cannot sample
+    // is expanded to RGBA8 on upload.
     if (@available(iOS 16.4, *)) r->nativeBC_ = device.supportsBCTextureCompression;
+    r->nativeETC_ = [device supportsFamily:MTLGPUFamilyApple2];
 
     NSError* e = nil;
     id<MTLLibrary> lib = [device newDefaultLibrary];
@@ -51,14 +97,18 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, std::
         error = "The app's shaders are missing.";
         return nullptr;
     }
-    auto pipeline = [&](AlphaMode mode) -> id<MTLRenderPipelineState> {
+    auto function = [&](NSString* name, bool mask, bool isVirtual, bool skinned) -> id<MTLFunction> {
         MTLFunctionConstantValues* values = [MTLFunctionConstantValues new];
-        bool mask = mode == AlphaMode::Mask;
-        [values setConstantValue:&mask type:MTLDataTypeBool atIndex:0];
+        [values setConstantValue:&mask type:MTLDataTypeBool atIndex:ConstantMask];
+        [values setConstantValue:&isVirtual type:MTLDataTypeBool atIndex:ConstantVirtual];
+        [values setConstantValue:&skinned type:MTLDataTypeBool atIndex:ConstantSkinned];
+        return [lib newFunctionWithName:name constantValues:values error:&e];
+    };
+    auto pipeline = [&](AlphaMode mode, bool isVirtual, bool skinned) -> id<MTLRenderPipelineState> {
         MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
-        d.vertexFunction = [lib newFunctionWithName:@"sceneVertex"];
-        d.fragmentFunction = [lib newFunctionWithName:@"sceneFragment" constantValues:values error:&e];
-        if (!d.fragmentFunction) return nil;
+        d.vertexFunction = function(@"sceneVertex", false, false, skinned);
+        d.fragmentFunction = function(@"sceneFragment", mode == AlphaMode::Mask, isVirtual, false);
+        if (!d.vertexFunction || !d.fragmentFunction) return nil;
         d.rasterSampleCount = kSamples;
         d.depthAttachmentPixelFormat = kDepthFormat;
         d.colorAttachments[0].pixelFormat = kColorFormat;
@@ -71,10 +121,21 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, std::
         }
         return [device newRenderPipelineStateWithDescriptor:d error:&e];
     };
-    r->opaque_ = pipeline(AlphaMode::Opaque);
-    r->mask_ = pipeline(AlphaMode::Mask);
-    r->blend_ = pipeline(AlphaMode::Blend);
-    if (!r->opaque_ || !r->mask_ || !r->blend_) {
+    bool built = true;
+    for (int mode = 0; mode < 3; ++mode)
+        for (int isVirtual = 0; isVirtual < 2; ++isVirtual)
+            for (int skinned = 0; skinned < 2; ++skinned) {
+                id<MTLRenderPipelineState> p = pipeline(AlphaMode(mode), isVirtual, skinned);
+                r->pipelines_[mode][isVirtual][skinned] = p;
+                built = built && p;
+            }
+    MTLRenderPipelineDescriptor* fd = [MTLRenderPipelineDescriptor new];
+    fd.vertexFunction = function(@"sceneVertex", false, false, false);
+    fd.fragmentFunction = function(@"pageFragment", false, false, false);
+    fd.depthAttachmentPixelFormat = kDepthFormat;
+    fd.colorAttachments[0].pixelFormat = MTLPixelFormatRG32Uint;
+    if (built && fd.vertexFunction && fd.fragmentFunction) r->feedbackPipeline_ = [device newRenderPipelineStateWithDescriptor:fd error:&e];
+    if (!r->feedbackPipeline_) {
         error = describe(e, "Could not build the render pipelines.");
         return nullptr;
     }
@@ -92,9 +153,11 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, std::
     sd.sAddressMode = sd.tAddressMode = MTLSamplerAddressModeRepeat;
     sd.maxAnisotropy = 4;
     r->sampler_ = [device newSamplerStateWithDescriptor:sd];
+    sd.sAddressMode = sd.tAddressMode = MTLSamplerAddressModeClampToEdge;
+    r->pageSampler_ = [device newSamplerStateWithDescriptor:sd];
 
     for (FrameSlot& s : r->slots_) {
-        s.uniforms = [device newBufferWithLength:sizeof(FrameUniforms) options:MTLResourceStorageModeShared];
+        s.uniforms = [device newBufferWithLength:kUniformStride * UniformsCount options:MTLResourceStorageModeShared];
         s.instances = [device newBufferWithLength:256 * sizeof(InstanceUniforms) options:MTLResourceStorageModeShared];
     }
 
@@ -162,18 +225,21 @@ id<MTLTexture> MetalRenderer::uploadTexture(const Texture& t, id<MTLBlitCommandE
     return tex;
 }
 
-std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, std::string& error) {
+std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, std::string& error) { return upload(s, nullptr, error); }
+std::shared_ptr<GpuScene> MetalRenderer::uploadAndRelease(Scene& s, std::string& error) { return upload(s, &s, error); }
+
+std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, Scene* release, std::string& error) {
     auto g = std::make_shared<GpuScene>();
     g->draws.build(s);
+    g->dynamic.build(s);
     g->materials = s.materials;
     g->environment = s.environment;
-    for (const DrawItem& item : g->draws.items()) {
-        const Mat4& m = s.instances[item.instance].transform;
-        NormalMatrix n = normalMatrix(m);
-        g->instances.push_back({toSimd(m), v4(n.c0), v4(n.c1), v4(n.c2)});
-    }
+    for (const DrawItem& item : g->draws.items())
+        g->instances.push_back(instanceUniforms(s.instances[item.instance].transform, {1, 1, 1, 1}, 0));
+    // Needs the vertices, and wants its memory before the rest is taken.
+    if (!s.virtualTextures.empty() && !createPages(s, *g, error)) return nullptr;
 
-    // Pack many meshes into each buffer: vertices then indices, mesh after mesh.
+    // Pack many meshes into each buffer: vertices, indices, skin, mesh after mesh.
     constexpr NSUInteger kChunk = 32 << 20;
     g->meshes.resize(s.meshes.size());
     for (size_t first = 0; first < s.meshes.size();) {
@@ -181,10 +247,13 @@ std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, std::string& err
         size_t last = first;
         for (; last < s.meshes.size(); ++last) {
             const Mesh& m = s.meshes[last];
-            NSUInteger vb = alignUp(m.vertices.size() * sizeof(Vertex), 16), ib = alignUp(m.indices.size() * 4, 16);
-            if (last > first && size + vb + ib > kChunk) break;
-            g->meshes[last] = {uint32_t(g->buffers.size()), size, size + vb};
-            size += vb + ib;
+            const bool small = m.vertices.size() <= 0x10000;
+            NSUInteger vb = alignUp(m.vertices.size() * sizeof(GpuVertex), 16), ib = alignUp(m.indices.size() * (small ? 2 : 4), 16);
+            NSUInteger sb = alignUp(m.skin.size() * sizeof(VertexSkin), 16);
+            if (last > first && size + vb + ib + sb > kChunk) break;
+            g->meshes[last] = {uint32_t(g->buffers.size()), size, size + vb, size + vb + ib,
+                               small ? MTLIndexTypeUInt16 : MTLIndexTypeUInt32};
+            size += vb + ib + sb;
         }
         id<MTLBuffer> buffer = size <= device_.maxBufferLength
                                    ? [device_ newBufferWithLength:std::max<NSUInteger>(size, 16)
@@ -197,9 +266,24 @@ std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, std::string& err
         uint8_t* base = static_cast<uint8_t*>(buffer.contents);
         for (size_t i = first; i < last; ++i) {
             const Mesh& m = s.meshes[i];
-            if (!m.vertices.empty()) memcpy(base + g->meshes[i].vertexOffset, m.vertices.data(), m.vertices.size() * sizeof(Vertex));
-            if (!m.indices.empty()) memcpy(base + g->meshes[i].indexOffset, m.indices.data(), m.indices.size() * 4);
+            const GpuScene::Range& at = g->meshes[i];
+            auto* vertices = reinterpret_cast<GpuVertex*>(base + at.vertexOffset);
+            for (size_t v = 0; v < m.vertices.size(); ++v) vertices[v] = pack(m.vertices[v]);
+            if (at.indexType == MTLIndexTypeUInt16) {
+                auto* out = reinterpret_cast<uint16_t*>(base + at.indexOffset);
+                for (size_t k = 0; k < m.indices.size(); ++k) out[k] = uint16_t(m.indices[k]);
+            } else {
+                memcpy(base + at.indexOffset, m.indices.data(), m.indices.size() * 4);
+            }
+            if (!m.skin.empty()) memcpy(base + at.skinOffset, m.skin.data(), m.skin.size() * sizeof(VertexSkin));
+            if (release) {
+                Mesh& done = release->meshes[i];
+                std::vector<Vertex>().swap(done.vertices);
+                std::vector<uint32_t>().swap(done.indices);
+                std::vector<VertexSkin>().swap(done.skin);
+            }
         }
+        g->bytes += size;
         g->buffers.push_back(buffer);
         first = last;
     }
@@ -221,7 +305,10 @@ std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, std::string& err
             for (size_t i = first; ok && i < last; ++i) {
                 id<MTLTexture> t = uploadTexture(s.textures[i], blit, staging, offset);
                 ok = t != nil;
-                if (ok) g->textures.push_back(t);
+                if (!ok) break;
+                g->textures.push_back(t);
+                g->bytes += t.allocatedSize;
+                if (release) std::vector<uint8_t>().swap(release->textures[i].data);
             }
             [blit endEncoding];
             [cmd commit];
@@ -236,77 +323,419 @@ std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, std::string& err
     return g;
 }
 
-void MetalRenderer::encodeScene(id<MTLRenderCommandEncoder> enc, const GpuScene& g, const FrameCamera& cam,
-                                float aspect, FrameSlot& slot) {
-    Mat4 vp = perspectiveReversedInfinite(cam.fovY, aspect, cam.nearPlane) * cam.view;
-    g.draws.cull(vp, cam.eye, visible_);
-    const auto& items = g.draws.items();
-    size_t count = visible_.solid.size() + visible_.blended.size();
-    stats_ = {count, items.size(), 0, 0, shared_->gpuMs.load()};
-    if (!count) return;
+// ---- Virtual textures -------------------------------------------------------------------------
 
-    if (slot.instances.length < count * sizeof(InstanceUniforms)) {
-        slot.instances = [device_ newBufferWithLength:count * 3 / 2 * sizeof(InstanceUniforms)
-                                              options:MTLResourceStorageModeShared];
-        if (!slot.instances) return;
+// Makes the pools and tables and fills them with what the start position needs most.
+bool MetalRenderer::createPages(const Scene& s, GpuScene& g, std::string& error) {
+    auto fail = [&] {
+        error = "Not enough graphics memory for the level's textures.";
+        return false;
+    };
+    for (size_t bytes = s.virtualPoolBytes;; bytes /= 2) {
+        g.streamer = std::make_unique<PageStreamer>(s, bytes);
+        g.pagePools.clear();
+        for (const PagePool& p : g.streamer->pools()) {
+            if (!uploadsNatively(p.format)) {
+                error = "This GPU cannot use the level's texture format.";
+                return false;
+            }
+            MTLTextureDescriptor* d = [MTLTextureDescriptor new];
+            d.textureType = MTLTextureType2DArray;
+            d.pixelFormat = pixelFormat(p.format, p.srgb);
+            d.width = d.height = p.tilesPerSide * p.pageSize;
+            d.arrayLength = p.layers;
+            d.mipmapLevelCount = p.mips;
+            d.storageMode = MTLStorageModePrivate;
+            d.usage = MTLTextureUsageShaderRead;
+            id<MTLTexture> t = [device_ newTextureWithDescriptor:d];
+            if (!t) break;
+            t.label = @"pages";
+            g.pagePools.push_back(t);
+        }
+        if (g.pagePools.size() == g.streamer->pools().size()) break;
+        if (bytes < size_t(24) << 20) return fail();
     }
-    const Environment& env = g.environment;
-    FrameUniforms u{toSimd(vp), v4(normalize(-env.sunDirection)), v4(env.sunColor), v4(env.ambientUp), v4(env.ambientDown)};
-    memcpy(slot.uniforms.contents, &u, sizeof(u));
+    for (id<MTLTexture> t : g.pagePools) g.bytes += t.allocatedSize;
+    for (uint32_t i = 0; i < s.virtualTextures.size(); ++i) {
+        const VirtualTextureInfo& v = g.streamer->info(i);
+        MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR32Uint
+                                                                                     width:v.widthPages
+                                                                                    height:v.widthPages
+                                                                                 mipmapped:NO];
+        d.mipmapLevelCount = v.levels;
+        d.storageMode = MTLStorageModePrivate;
+        d.usage = MTLTextureUsageShaderRead;
+        id<MTLTexture> t = [device_ newTextureWithDescriptor:d];
+        if (!t) return fail();
+        t.label = @"page table";
+        g.pageTables.push_back(t);
+        g.bytes += t.allocatedSize;
+    }
 
-    [enc setVertexBuffer:slot.uniforms offset:0 atIndex:BufferFrame];
-    [enc setFragmentBuffer:slot.uniforms offset:0 atIndex:BufferFrame];
-    [enc setVertexBuffer:slot.instances offset:0 atIndex:BufferInstances];
-    [enc setFragmentSamplerState:sampler_ atIndex:0];
+    PageStreamer::View view;
+    view.eye = s.spawn.position + Vec3{0, 0, 1.7f * s.unitsPerMeter};
+    view.viewProjection = perspectiveReversedInfinite(radians(65), 2, 0.05f * s.unitsPerMeter) *
+                          viewFromAngles(view.eye, s.spawn.yaw, s.spawn.pitch);
+    g.streamer->setView(view);
+    std::vector<PageStreamer::Upload> uploads;
+    std::vector<PageStreamer::TableChange> changes;
+    size_t tileBytes = 0;
+    for (const PagePool& p : g.streamer->pools())
+        for (uint32_t l = 0; l < p.mips; ++l) tileBytes = std::max(tileBytes, 2 * mipByteSize(p.format, p.pageSize, p.pageSize));
+    id<MTLBuffer> staging = [device_ newBufferWithLength:tileBytes * 64 options:MTLResourceStorageModeShared];
+    if (!staging) return fail();
+    bool more = true;
+    for (size_t done = 0; more;) {
+        @autoreleasepool {
+            more = done < kFirstPages && g.streamer->wait();
+            id<MTLCommandBuffer> cmd = [uploadQueue_ commandBuffer];
+            id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
+            if (more) {
+                g.streamer->take(64, uploads, changes);
+                done += uploads.size();
+                copyPages(blit, g, uploads, staging);
+            } else {
+                g.streamer->allTables(changes);
+                copyTables(blit, g, changes);
+            }
+            [blit endEncoding];
+            [cmd commit];
+            [cmd waitUntilCompleted];
+            if (cmd.status == MTLCommandBufferStatusError) return fail();
+        }
+    }
+    g.feedback = std::make_shared<PageFeedback>();
+    return true;
+}
 
-    auto* out = static_cast<InstanceUniforms*>(slot.instances.contents);
-    size_t written = 0;
+void MetalRenderer::copyPages(id<MTLBlitCommandEncoder> blit, GpuScene& g, const std::vector<PageStreamer::Upload>& uploads,
+                              id<MTLBuffer> staging) {
+    NSUInteger offset = 0;
+    for (const PageStreamer::Upload& u : uploads) {
+        const PagePool& pool = g.streamer->pools()[u.pool];
+        for (uint32_t l = 0; l < pool.mips; ++l) {
+            const MipLevel& m = u.tile.mips[l];
+            memcpy(static_cast<uint8_t*>(staging.contents) + offset, u.tile.data.data() + m.offset, m.size);
+            [blit copyFromBuffer:staging
+                       sourceOffset:offset
+                  sourceBytesPerRow:bytesPerRow(u.tile, m)
+                sourceBytesPerImage:m.size
+                         sourceSize:MTLSizeMake(m.width, m.height, 1)
+                          toTexture:g.pagePools[u.pool]
+                   destinationSlice:u.layer
+                   destinationLevel:l
+                  destinationOrigin:MTLOriginMake(u.x * m.width, u.y * m.height, 0)];
+            offset += alignUp(m.size, 64);
+        }
+    }
+}
+
+void MetalRenderer::copyTables(id<MTLBlitCommandEncoder> blit, GpuScene& g, const std::vector<PageStreamer::TableChange>& changes) {
+    NSUInteger size = 0, offset = 0;
+    for (const PageStreamer::TableChange& c : changes) size += NSUInteger(c.width) * c.height * 4;
+    if (!size) return;
+    id<MTLBuffer> staging = [device_ newBufferWithLength:size options:MTLResourceStorageModeShared];
+    if (!staging) return;
+    for (const PageStreamer::TableChange& c : changes) {
+        const uint32_t wide = g.streamer->info(c.texture).widthPages >> c.level;
+        const uint32_t* table = g.streamer->table(c.texture, c.level);
+        uint8_t* out = static_cast<uint8_t*>(staging.contents) + offset;
+        for (uint32_t y = 0; y < c.height; ++y)
+            memcpy(out + size_t(y) * c.width * 4, table + size_t(c.y + y) * wide + c.x, size_t(c.width) * 4);
+        [blit copyFromBuffer:staging
+                   sourceOffset:offset
+              sourceBytesPerRow:NSUInteger(c.width) * 4
+            sourceBytesPerImage:NSUInteger(c.width) * c.height * 4
+                     sourceSize:MTLSizeMake(c.width, c.height, 1)
+                      toTexture:g.pageTables[c.texture]
+               destinationSlice:0
+               destinationLevel:c.level
+              destinationOrigin:MTLOriginMake(c.x, c.y, 0)];
+        offset += NSUInteger(c.width) * c.height * 4;
+    }
+}
+
+// Tells the streamer where the camera is and copies the pages that are ready.
+void MetalRenderer::streamPages(id<MTLCommandBuffer> cmd, GpuScene& g, const DynamicFrame* dynamic, NSUInteger height,
+                                float fovY, FrameSlot& slot) {
+    if (!g.streamer) return;
+    PageFeedback& f = *g.feedback;
+    if (f.state == 2) {
+        std::unordered_set<uint64_t> unique;
+        uint64_t before = 0;
+        for (NSUInteger y = 0; y < f.height; ++y) {
+            const auto* row = reinterpret_cast<const uint64_t*>(static_cast<const uint8_t*>(f.result.contents) + y * alignUp(f.width * 8, 256));
+            for (NSUInteger x = 0; x < f.width; ++x)
+                if (row[x] != before) unique.insert(before = row[x]);
+        }
+        std::vector<PageStreamer::Seen> seen;
+        for (uint64_t v : unique)
+            if (v >> 32) seen.push_back(PageStreamer::Seen::unpack(uint32_t(v), uint32_t(v >> 32)));
+        g.streamer->addFeedback(seen);
+        f.state = 0;
+    }
+    PageStreamer::View view;
+    view.eye = eye_, view.viewProjection = viewProjection_;
+    view.pixelsPerRadian = float(height) / (2 * std::tan(fovY * 0.5f));
+    g.streamer->setView(view, dynamic ? streamedMeshes(*dynamic, g.dynamic, eye_) : std::vector<PagePlan::Dynamic>());
+
+    size_t tileBytes = 0;
+    for (const PagePool& p : g.streamer->pools()) tileBytes = std::max(tileBytes, 2 * mipByteSize(p.format, p.pageSize, p.pageSize));
+    if (slot.pages.length < tileBytes * kPagesPerFrame) {
+        slot.pages = [device_ newBufferWithLength:tileBytes * kPagesPerFrame options:MTLResourceStorageModeShared];
+        if (!slot.pages) return;
+    }
+    g.streamer->take(kPagesPerFrame, uploads_, tableChanges_);
+    if (uploads_.empty() && tableChanges_.empty()) return;
+    id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
+    copyPages(blit, g, uploads_, slot.pages);
+    copyTables(blit, g, tableChanges_);
+    [blit endEncoding];
+}
+
+// ---- Frames -----------------------------------------------------------------------------------
+
+// Remembers what is bound, so that nothing is bound twice.
+struct MetalRenderer::Pass {
+    const MetalRenderer& r;
+    const GpuScene& g;
+    id<MTLRenderCommandEncoder> enc;
+    FrameSlot& slot;
+    bool feedback = false;
     uint32_t material = kNone, mesh = kNone;
     int mirrored = -1;
-    auto draw = [&](const std::vector<uint32_t>& list, bool batch) {
-        for (size_t i = 0; i < list.size();) {
-            const DrawItem& item = items[list[i]];
-            size_t n = 1;
-            while (batch && i + n < list.size() && g.draws.sameDraw(list[i], list[i + n])) ++n;
-            for (size_t k = 0; k < n; ++k) out[written + k] = g.instances[list[i + k]];
+    id<MTLRenderPipelineState> pipeline = nil;
 
-            if (item.material != material) {
-                material = item.material;
-                const Material& m = g.materials[material];
-                MaterialUniforms mu{simd_make_float4(m.baseColor.x, m.baseColor.y, m.baseColor.z, m.baseColor.w),
-                                    m.alphaCutoff, m.unlit ? 1.0f : 0.0f, m.twoSided ? 1.0f : 0.0f, 0};
-                [enc setFragmentBytes:&mu length:sizeof(mu) atIndex:BufferMaterial];
-                [enc setFragmentTexture:m.albedoTexture == kNone ? white_ : g.textures[m.albedoTexture] atIndex:0];
-                [enc setCullMode:m.twoSided ? MTLCullModeNone : MTLCullModeBack];
-                [enc setRenderPipelineState:m.alphaMode == AlphaMode::Opaque ? opaque_
-                                            : m.alphaMode == AlphaMode::Mask ? mask_
-                                                                             : blend_];
-                [enc setDepthStencilState:m.alphaMode == AlphaMode::Blend ? depthTest_ : depthWrite_];
+    void bind(uint32_t index, uint32_t meshIndex, bool mirror, bool skinned) {
+        const Material& m = g.materials[index];
+        const bool isVirtual = m.virtualTexture != kNone;
+        id<MTLRenderPipelineState> wanted = feedback ? r.feedbackPipeline_ : r.pipelines_[int(m.alphaMode)][isVirtual][skinned];
+        if (wanted != pipeline) [enc setRenderPipelineState:pipeline = wanted];
+        if (index != material) {
+            material = index;
+            MaterialUniforms u{};
+            u.baseColor = v4(m.baseColor), u.virtualRect = v4(m.virtualRect);
+            u.alphaCutoff = m.alphaCutoff, u.unlit = m.unlit ? 1 : 0, u.twoSided = m.twoSided ? 1 : 0;
+            if (isVirtual) {
+                const VirtualTextureInfo& v = g.streamer->info(m.virtualTexture);
+                const uint32_t pool = g.streamer->poolOf(m.virtualTexture);
+                u.virtualTexture = m.virtualTexture + 1;
+                u.pagesWide = v.widthPages, u.lastLevel = float(v.levels - 1);
+                u.pageSize = float(v.pageSize), u.pageBorder = float(v.border);
+                u.poolSize = float(g.pagePools[pool].width);
+                if (!feedback) {
+                    [enc setFragmentTexture:g.pageTables[m.virtualTexture] atIndex:TexturePageTable];
+                    [enc setFragmentTexture:g.pagePools[pool] atIndex:TexturePagePool];
+                }
+            } else if (!feedback) {
+                [enc setFragmentTexture:m.albedoTexture == kNone ? r.white_ : g.textures[m.albedoTexture] atIndex:TextureAlbedo];
             }
-            if (int(item.mirrored) != mirrored) {
-                mirrored = item.mirrored;
-                [enc setFrontFacingWinding:mirrored ? MTLWindingClockwise : MTLWindingCounterClockwise];
-            }
-            const GpuScene::Range& r = g.meshes[item.mesh];
-            if (item.mesh != mesh) {
-                mesh = item.mesh;
-                [enc setVertexBuffer:g.buffers[r.buffer] offset:r.vertexOffset atIndex:BufferVertices];
-            }
-            [enc setVertexBufferOffset:written * sizeof(InstanceUniforms) atIndex:BufferInstances];
-            [enc drawIndexedPrimitives:MTLPrimitiveTypeTriangle
-                            indexCount:item.indexCount
-                             indexType:MTLIndexTypeUInt32
-                           indexBuffer:g.buffers[r.buffer]
-                     indexBufferOffset:r.indexOffset + NSUInteger(item.firstIndex) * 4
-                         instanceCount:n];
-            ++stats_.drawCalls;
-            stats_.triangles += item.indexCount / 3 * n;
-            written += n;
-            i += n;
+            [enc setFragmentBytes:&u length:sizeof(u) atIndex:BufferMaterial];
+            [enc setCullMode:m.twoSided ? MTLCullModeNone : MTLCullModeBack];
+            // For feedback, what is behind a fence should not vanish because of the fence.
+            const bool writes = feedback ? m.alphaMode == AlphaMode::Opaque : m.alphaMode != AlphaMode::Blend;
+            [enc setDepthStencilState:writes ? r.depthWrite_ : r.depthTest_];
         }
+        if (int(mirror) != mirrored) {
+            mirrored = mirror;
+            [enc setFrontFacingWinding:mirrored ? MTLWindingClockwise : MTLWindingCounterClockwise];
+        }
+        if (meshIndex != mesh) {
+            mesh = meshIndex;
+            const GpuScene::Range& at = g.meshes[mesh];
+            [enc setVertexBuffer:g.buffers[at.buffer] offset:at.vertexOffset atIndex:BufferVertices];
+        }
+        if (skinned) [enc setVertexBuffer:g.buffers[g.meshes[mesh].buffer] offset:g.meshes[mesh].skinOffset atIndex:BufferSkin];
+    }
+    void draw(uint32_t firstIndex, uint32_t indexCount, size_t instance, size_t count) {
+        const GpuScene::Range& at = g.meshes[mesh];
+        [enc setVertexBufferOffset:instance * sizeof(InstanceUniforms) atIndex:BufferInstances];
+        [enc drawIndexedPrimitives:MTLPrimitiveTypeTriangle
+                        indexCount:indexCount
+                         indexType:at.indexType
+                       indexBuffer:g.buffers[at.buffer]
+                 indexBufferOffset:at.indexOffset + NSUInteger(firstIndex) * (at.indexType == MTLIndexTypeUInt16 ? 2 : 4)
+                     instanceCount:count];
+    }
+    void frame(int uniforms) {
+        [enc setVertexBuffer:slot.uniforms offset:uniforms * kUniformStride atIndex:BufferFrame];
+        [enc setFragmentBuffer:slot.uniforms offset:uniforms * kUniformStride atIndex:BufferFrame];
+        [enc setVertexBuffer:slot.instances offset:0 atIndex:BufferInstances];
+        [enc setVertexBuffer:slot.joints offset:0 atIndex:BufferJoints];
+        [enc setFragmentSamplerState:r.sampler_ atIndex:SamplerRepeat];
+        [enc setFragmentSamplerState:r.pageSampler_ atIndex:SamplerPages];
+    }
+};
+
+// Decides what is visible and writes the frame's uniforms.
+void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFrame* dynamic, NSUInteger width,
+                            NSUInteger height, FrameSlot& slot) {
+    const float aspect = float(width) / float(std::max<NSUInteger>(1, height));
+    viewProjection_ = perspectiveReversedInfinite(cam.fovY, aspect, cam.nearPlane) * cam.view;
+    eye_ = cam.eye;
+    g.draws.cull(viewProjection_, cam.eye, visible_, kMinDrawSize);
+    static const DynamicFrame nothing;
+    g.dynamic.cull(dynamic ? *dynamic : nothing, viewProjection_, cam.eye);
+    mergeBlended(g.draws, visible_, &g.dynamic, cam.eye, blended_);
+
+    // Static instances first, in the order of visible_, then all dynamic ones.
+    const size_t still = visible_.solid.size() + visible_.blended.size();
+    const size_t moving = dynamic ? dynamic->world.size() + dynamic->viewModel.size() : 0;
+    auto grow = [&](__strong id<MTLBuffer>& b, size_t bytes) {
+        if (b.length < bytes) b = [device_ newBufferWithLength:bytes * 3 / 2 options:MTLResourceStorageModeShared];
     };
-    draw(visible_.solid, true);
-    draw(visible_.blended, false);
+    grow(slot.instances, std::max<size_t>(1, still + moving) * sizeof(InstanceUniforms));
+    grow(slot.joints, std::max<size_t>(1, dynamic ? dynamic->joints.size() : 0) * sizeof(PaletteMatrix));
+    if (slot.instances) {
+        auto* out = static_cast<InstanceUniforms*>(slot.instances.contents);
+        for (uint32_t i : visible_.solid) *out++ = g.instances[i];
+        for (uint32_t i : visible_.blended) *out++ = g.instances[i];
+        for (uint32_t i = 0; i < moving; ++i) {
+            const DynamicInstance& d = DynamicDraws::instance(*dynamic, i);
+            *out++ = instanceUniforms(d.transform, d.tint, d.firstJoint);
+        }
+    }
+    if (slot.joints && dynamic && !dynamic->joints.empty())
+        memcpy(slot.joints.contents, dynamic->joints.data(), dynamic->joints.size() * sizeof(PaletteMatrix));
+
+    const Environment& env = g.environment;
+    FrameUniforms u{};
+    u.viewProjection = toSimd(viewProjection_);
+    u.toSun = v4(normalize(-env.sunDirection)), u.sunColor = v4(env.sunColor);
+    u.ambientUp = v4(env.ambientUp), u.ambientDown = v4(env.ambientDown);
+    u.derivativeScale = 1;
+    uint8_t* uniforms = static_cast<uint8_t*>(slot.uniforms.contents);
+    memcpy(uniforms + UniformsWorld * kUniformStride, &u, sizeof(u));
+    if (dynamic) {
+        const float near = dynamic->viewModelNear > 0 ? dynamic->viewModelNear : cam.nearPlane * 0.25f;
+        u.viewProjection = toSimd(perspectiveReversedInfinite(dynamic->viewModelFovY, aspect, near) * cam.view);
+    }
+    memcpy(uniforms + UniformsViewModel * kUniformStride, &u, sizeof(u));
+    // The feedback picture looks between its own pixels in turn.
+    static const Vec2 kOffsets[4] = {{-0.25f, -0.25f}, {0.25f, 0.25f}, {0.25f, -0.25f}, {-0.25f, 0.25f}};
+    const Vec2 shift = kOffsets[g.frame / kFeedbackEvery % 4];
+    Mat4 vp = viewProjection_;
+    for (int c = 0; c < 4; ++c) {
+        vp.at(0, c) += vp.at(3, c) * shift.x * 2 * float(kFeedbackScale) / float(std::max<NSUInteger>(1, width));
+        vp.at(1, c) += vp.at(3, c) * shift.y * 2 * float(kFeedbackScale) / float(std::max<NSUInteger>(1, height));
+    }
+    u.viewProjection = toSimd(vp);
+    u.derivativeScale = 1 / float(kFeedbackScale);
+    memcpy(uniforms + UniformsFeedback * kUniformStride, &u, sizeof(u));
+}
+
+// Now and then draws the page numbers into a small picture that streamPages() reads a few frames later.
+void MetalRenderer::encodeFeedback(id<MTLCommandBuffer> cmd, GpuScene& g, NSUInteger width, NSUInteger height, FrameSlot& slot) {
+    if (!g.streamer || !slot.instances || g.frame++ % kFeedbackEvery || g.feedback->state != 0) return;
+    PageFeedback& f = *g.feedback;
+    const NSUInteger w = std::max<NSUInteger>(1, width / kFeedbackScale), h = std::max<NSUInteger>(1, height / kFeedbackScale);
+    if (f.width != w || f.height != h) {
+        auto target = [&](MTLPixelFormat format) {
+            MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:w height:h mipmapped:NO];
+            d.usage = MTLTextureUsageRenderTarget;
+            d.storageMode = MTLStorageModePrivate;
+            return [device_ newTextureWithDescriptor:d];
+        };
+        f.pages = target(MTLPixelFormatRG32Uint);
+        f.depth = target(kDepthFormat);
+        f.result = [device_ newBufferWithLength:alignUp(w * 8, 256) * h options:MTLResourceStorageModeShared];
+        f.width = w, f.height = h;
+    }
+    if (!f.pages || !f.depth || !f.result) {
+        f.width = 0;
+        return;
+    }
+    MTLRenderPassDescriptor* d = [MTLRenderPassDescriptor renderPassDescriptor];
+    d.colorAttachments[0].texture = f.pages;
+    d.colorAttachments[0].loadAction = MTLLoadActionClear;
+    d.colorAttachments[0].storeAction = MTLStoreActionStore;
+    d.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
+    d.depthAttachment.texture = f.depth;
+    d.depthAttachment.loadAction = MTLLoadActionClear;
+    d.depthAttachment.storeAction = MTLStoreActionDontCare;
+    d.depthAttachment.clearDepth = 0;
+    id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:d];
+    Pass pass{*this, g, enc, slot};
+    pass.feedback = true;
+    pass.frame(UniformsFeedback);
+    for (size_t i = 0; i < visible_.solid.size(); ++i) {
+        const DrawItem& item = g.draws.items()[visible_.solid[i]];
+        pass.bind(item.material, item.mesh, item.mirrored, false);
+        pass.draw(item.firstIndex, item.indexCount, i, 1);
+    }
+    [enc endEncoding];
+    id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
+    [blit copyFromTexture:f.pages
+                     sourceSlice:0
+                     sourceLevel:0
+                    sourceOrigin:MTLOriginMake(0, 0, 0)
+                      sourceSize:MTLSizeMake(w, h, 1)
+                        toBuffer:f.result
+               destinationOffset:0
+          destinationBytesPerRow:alignUp(w * 8, 256)
+        destinationBytesPerImage:alignUp(w * 8, 256) * h];
+    [blit endEncoding];
+    f.state = 1;
+    std::shared_ptr<PageFeedback> keep = g.feedback;
+    [cmd addCompletedHandler:^(id<MTLCommandBuffer> c) {
+        keep->state = c.status == MTLCommandBufferStatusCompleted ? 2 : 0;
+    }];
+}
+
+void MetalRenderer::encodeScene(id<MTLRenderCommandEncoder> enc, const GpuScene& g, const DynamicFrame* dynamic,
+                                NSUInteger width, NSUInteger height, FrameSlot& slot) {
+    const auto& items = g.draws.items();
+    const DynamicDraws& moving = g.dynamic;
+    const size_t still = visible_.solid.size() + visible_.blended.size();
+    stats_ = {still + moving.instances, items.size() + (dynamic ? dynamic->world.size() + dynamic->viewModel.size() : 0), 0, 0,
+              shared_->gpuMs.load()};
+    stats_.sceneBytes = g.bytes;
+    if (g.streamer) {
+        const PageStreamer::Stats s = g.streamer->stats();
+        stats_.pagesLoaded = s.loaded, stats_.pagesWaiting = s.waiting;
+    }
+    if (!slot.instances || !slot.joints) return;
+
+    Pass pass{*this, g, enc, slot};
+    auto count = [&](uint32_t indices, size_t n) { ++stats_.drawCalls, stats_.triangles += indices / 3 * n; };
+    auto drawDynamic = [&](const DynamicDraw& d) {
+        pass.bind(d.material, d.mesh, d.mirrored, d.skinned);
+        pass.draw(d.firstIndex, d.indexCount, still + d.instance, 1);
+        count(d.indexCount, 1);
+    };
+    auto viewport = [&](double from, double to) { [enc setViewport:{0, 0, double(width), double(height), from, to}]; };
+    const bool viewModels = !moving.viewSolid.empty() || !moving.viewBlended.empty();
+    if (viewModels) viewport(0, kViewModelDepth);
+
+    pass.frame(UniformsWorld);
+    const std::vector<uint32_t>& solid = visible_.solid;
+    for (size_t i = 0; i < solid.size();) {
+        const DrawItem& item = items[solid[i]];
+        size_t n = 1;
+        while (i + n < solid.size() && g.draws.sameDraw(solid[i], solid[i + n])) ++n;
+        pass.bind(item.material, item.mesh, item.mirrored, false);
+        pass.draw(item.firstIndex, item.indexCount, i, n);
+        count(item.indexCount, n);
+        i += n;
+    }
+    for (const DynamicDraw& d : moving.solid) drawDynamic(d);
+    // Static blended draws appear in blended_ in the same order as in visible_.
+    size_t next = solid.size();
+    for (const BlendedDraw& b : blended_) {
+        if (b.dynamic) {
+            drawDynamic(moving.blended[b.index]);
+            continue;
+        }
+        const DrawItem& item = items[b.index];
+        pass.bind(item.material, item.mesh, item.mirrored, false);
+        pass.draw(item.firstIndex, item.indexCount, next++, 1);
+        count(item.indexCount, 1);
+    }
+    if (!viewModels) return;
+    viewport(kViewModelDepth, 1);
+    pass.frame(UniformsViewModel);
+    for (const DynamicDraw& d : moving.viewSolid) drawDynamic(d);
+    for (const DynamicDraw& d : moving.viewBlended) drawDynamic(d);
 }
 
 void MetalRenderer::finish(id<MTLCommandBuffer> cmd, const std::shared_ptr<GpuScene>& scene) {
@@ -335,7 +764,8 @@ static MTLClearColor clearColor(const std::shared_ptr<GpuScene>& s) {
     return MTLClearColorMake(c.x, c.y, c.z, 1);
 }
 
-void MetalRenderer::draw(MTKView* view, const std::shared_ptr<GpuScene>& scene, const FrameCamera& camera) {
+void MetalRenderer::draw(MTKView* view, const std::shared_ptr<GpuScene>& scene, const FrameCamera& camera,
+                         const DynamicFrame* dynamic) {
     dispatch_semaphore_wait(inFlight_, DISPATCH_TIME_FOREVER);
     view.clearColor = clearColor(scene);
     view.clearDepth = 0;
@@ -347,16 +777,21 @@ void MetalRenderer::draw(MTKView* view, const std::shared_ptr<GpuScene>& scene, 
         return;
     }
     FrameSlot& slot = slots_[slot_ = (slot_ + 1) % kFramesInFlight];
+    const NSUInteger width = drawable.texture.width, height = drawable.texture.height;
+    if (scene) {
+        prepare(*scene, camera, dynamic, width, height, slot);
+        streamPages(cmd, *scene, dynamic, height, camera.fovY, slot);
+        encodeFeedback(cmd, *scene, width, height, slot);
+    }
     id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:pass];
-    CGSize size = view.drawableSize;
-    if (scene) encodeScene(enc, *scene, camera, float(size.width / std::max(1.0, double(size.height))), slot);
+    if (scene) encodeScene(enc, *scene, dynamic, width, height, slot);
     [enc endEncoding];
     [cmd presentDrawable:drawable];
     finish(cmd, scene);
 }
 
 std::vector<uint8_t> MetalRenderer::capture(const std::shared_ptr<GpuScene>& scene, const FrameCamera& camera,
-                                            NSUInteger width, NSUInteger height) {
+                                            NSUInteger width, NSUInteger height, const DynamicFrame* dynamic) {
     if (!scene) return {};
     auto target = [&](MTLPixelFormat f, bool msaa) {
         MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:f width:width height:height mipmapped:NO];
@@ -382,8 +817,10 @@ std::vector<uint8_t> MetalRenderer::capture(const std::shared_ptr<GpuScene>& sce
     dispatch_semaphore_wait(inFlight_, DISPATCH_TIME_FOREVER);
     FrameSlot& slot = slots_[slot_ = (slot_ + 1) % kFramesInFlight];
     id<MTLCommandBuffer> cmd = [queue_ commandBuffer];
+    prepare(*scene, camera, dynamic, width, height, slot);
+    streamPages(cmd, *scene, dynamic, height, camera.fovY, slot);
     id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:pass];
-    encodeScene(enc, *scene, camera, float(width) / float(height), slot);
+    encodeScene(enc, *scene, dynamic, width, height, slot);
     [enc endEncoding];
     id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
     [blit copyFromTexture:resolved

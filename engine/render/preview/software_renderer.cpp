@@ -1,6 +1,8 @@
 #include "engine/render/preview/software_renderer.h"
 
+#include <atomic>
 #include <memory>
+#include <mutex>
 #include <thread>
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -76,6 +78,16 @@ struct Plane {
     double at(double x, double y) const { return c + x * dx + y * dy; }
 };
 
+// What one mesh part needs to be drawn, static or dynamic.
+struct Part {
+    uint32_t mesh, material, firstIndex, indexCount;
+    bool mirrored;
+    Mat4 model;
+    const PaletteMatrix* palette;  // or null
+    Vec4 tint;
+    bool view;
+};
+
 struct RasterTriangle {
     double ex[3], ey[3], ec[3];  // edge functions, positive inside
     bool topLeft[3];
@@ -83,46 +95,213 @@ struct RasterTriangle {
     int x0, y0, x1, y1;
     uint32_t material, id;
     float flip;  // -1 when a two-sided surface shows its back
+    Vec4 tint;
+    float nearPlane, depthBase, depthScale;
 };
+
+DecodedTexture decode(const Texture& src) {
+    DecodedTexture d;
+    d.srgb = src.srgb && src.format != TextureFormat::BC4 && src.format != TextureFormat::BC5;
+    for (size_t l = 0; l < src.mips.size(); ++l)
+        d.levels.push_back({int(src.mips[l].width), int(src.mips[l].height), decodeMip(src, l)});
+    return d;
+}
+
+float dot2(Vec2 a) { return a.x * a.x + a.y * a.y; }
 
 }  // namespace
 
-Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats) {
+// Pages are decoded when they are first looked at.
+struct SoftwarePages::Tile {
+    std::once_flag once;
+    Texture packed;
+    DecodedTexture decoded;
+};
+struct SoftwarePages::Wishes {  // one flag per page table entry, by texture and level
+    std::vector<std::vector<std::vector<std::atomic<bool>>>> flags;
+};
+
+SoftwarePages::SoftwarePages(const Scene& scene, unsigned threads) : streamer_(scene, scene.virtualPoolBytes, threads) {
+    for (const PagePool& p : streamer_.pools()) tiles_.emplace_back(p.capacity);
+    wishes_ = std::make_unique<Wishes>();
+    for (uint32_t t = 0; t < scene.virtualTextures.size(); ++t) {
+        wishes_->flags.emplace_back();
+        for (uint32_t l = 0; l < streamer_.info(t).levels; ++l) {
+            const size_t wide = streamer_.info(t).widthPages >> l;
+            wishes_->flags[t].emplace_back(wide * wide);
+        }
+    }
+}
+SoftwarePages::~SoftwarePages() = default;
+
+void SoftwarePages::update(const PageStreamer::View& view, const std::vector<PagePlan::Dynamic>& dynamic, size_t most) {
+    streamer_.setView(view, dynamic);
+    std::vector<PageStreamer::Upload> uploads;
+    std::vector<PageStreamer::TableChange> changes;
+    while (most && (most != SIZE_MAX || streamer_.wait())) {
+        streamer_.take(std::min<size_t>(most, 64), uploads, changes);
+        for (PageStreamer::Upload& u : uploads) {
+            const uint32_t side = streamer_.pools()[u.pool].tilesPerSide;
+            auto tile = std::make_unique<Tile>();
+            tile->packed = std::move(u.tile);
+            tile->packed.srgb = streamer_.pools()[u.pool].srgb;
+            tiles_[u.pool][size_t(u.layer) * side * side + u.y * side + u.x] = std::move(tile);
+        }
+        if (most == SIZE_MAX) continue;
+        if (uploads.empty()) break;
+        most -= uploads.size();
+    }
+}
+
+void SoftwarePages::addFeedback() {
+    std::vector<PageStreamer::Seen> seen;
+    for (uint32_t t = 0; t < wishes_->flags.size(); ++t)
+        for (uint32_t l = 0; l < wishes_->flags[t].size(); ++l) {
+            const uint32_t wide = streamer_.info(t).widthPages >> l;
+            for (uint32_t i = 0; i < wide * wide; ++i)
+                if (wishes_->flags[t][l][i].exchange(false)) seen.push_back({t, l, i % wide, i / wide});
+        }
+    streamer_.addFeedback(seen);
+}
+
+PageStreamer::View streamingView(const RenderParams& p) {
+    PageStreamer::View v;
+    v.eye = p.eye;
+    v.viewProjection = perspectiveReversedInfinite(p.fovY, float(p.width) / float(p.height), p.nearPlane) * p.view;
+    v.pixelsPerRadian = float(p.height * std::max(1u, p.supersample)) / (2 * std::tan(p.fovY * 0.5f));
+    return v;
+}
+
+// Same steps as sampleVirtual() in Shaders.metal.
+Vec4 SoftwarePages::sample(const Material& m, Vec2 uv, Vec2 dx, Vec2 dy) const {
+    const VirtualTextureInfo& info = streamer_.info(m.virtualTexture);
+    const PagePool& pool = streamer_.pools()[streamer_.poolOf(m.virtualTexture)];
+    const float payload = float(info.pageSize - 2 * info.border);
+    auto scale = [&](Vec2 v) { return Vec2{v.x * m.virtualRect.z, v.y * m.virtualRect.w}; };
+    uv = scale(uv) + Vec2{m.virtualRect.x, m.virtualRect.y};
+    uv = {clampf(uv.x, 0, 1), clampf(uv.y, 0, 1)};
+    const float texels = payload * float(info.widthPages);
+    dx = scale(dx) * texels, dy = scale(dy) * texels;
+    const Vec2 major = dot2(dx) > dot2(dy) ? dx : dy, minor = dot2(dx) > dot2(dy) ? dy : dx;
+    const float width2 = std::max(dot2(minor), dot2(major) / 16);
+    const float lod = clampf(0.5f * std::log2(std::max(width2, 1e-12f)), 0, float(info.levels - 1));
+    auto pageOf = [&](float v, uint32_t wide) { return std::min(uint32_t(v * float(wide)), wide - 1); };
+    uint32_t wide = info.widthPages >> uint32_t(lod);
+    const size_t wanted = size_t(pageOf(uv.y, wide)) * wide + pageOf(uv.x, wide);
+    wishes_->flags[m.virtualTexture][uint32_t(lod)][wanted].store(true, std::memory_order_relaxed);
+    const uint32_t entry = streamer_.table(m.virtualTexture, uint32_t(lod))[wanted];
+    if (entry == kNoPage) return {0.2f, 0.2f, 0.2f, 1};
+    const PageEntry e = PageEntry::unpack(entry);
+    wide = info.widthPages >> e.level;
+    Tile& tile = *tiles_[streamer_.poolOf(m.virtualTexture)][size_t(e.layer) * pool.tilesPerSide * pool.tilesPerSide + e.y * pool.tilesPerSide + e.x];
+    std::call_once(tile.once, [&] { tile.decoded = decode(tile.packed), tile.packed = Texture(); });
+    const float px = float(info.pageSize), down = 1 / float(1u << e.level);
+    const Vec2 at = {(float(info.border) + (uv.x * float(wide) - float(pageOf(uv.x, wide))) * payload) / px,
+                     (float(info.border) + (uv.y * float(wide) - float(pageOf(uv.y, wide))) * payload) / px};
+    const float inTile = clampf(0.5f * std::log2(std::max(width2, 1e-12f)) - float(e.level), 0, float(info.mips - 1));
+    // Up to four samples along the longer side of the footprint, as the GPU's anisotropic filter does.
+    const int n = int(clampf(std::ceil(std::sqrt(dot2(major) / std::max(width2, 1e-12f)) - 0.01f), 1, 4));
+    Vec4 sum;
+    for (int i = 0; i < n; ++i) {
+        const Vec2 q = at + major * (((float(i) + 0.5f) / float(n) - 0.5f) * down / px);
+        sum = sum + rage::sample(tile.decoded, clampf(q.x, 0, 0.9999f), clampf(q.y, 0, 0.9999f), inTile);
+    }
+    return sum * (1 / float(n));
+}
+
+Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, const SoftwarePages* pages) {
     const int ss = int(std::max(1u, p.supersample)), W = int(p.width) * ss, H = int(p.height) * ss;
     Mat4 vp = perspectiveReversedInfinite(p.fovY, float(p.width) / float(p.height), p.nearPlane) * p.view;
     DrawList list;
     list.build(s);
     VisibleSet visible;
-    list.cull(vp, p.eye, visible);
-    std::vector<uint32_t> order = visible.solid;
-    order.insert(order.end(), visible.blended.begin(), visible.blended.end());
+    list.cull(vp, p.eye, visible, p.minSize);
+    DynamicDraws moving;
+    if (p.dynamic) {
+        moving.build(s);
+        moving.cull(*p.dynamic, vp, p.eye);
+    }
+
+    // Everything in drawing order.
+    std::vector<Part> parts;
+    size_t calls = 0, submitted = 0;
+    auto addStatic = [&](uint32_t i) {
+        const DrawItem& d = list.items()[i];
+        parts.push_back({d.mesh, d.material, d.firstIndex, d.indexCount, d.mirrored, s.instances[d.instance].transform,
+                         nullptr, {1, 1, 1, 1}, false});
+        submitted += d.indexCount / 3;
+    };
+    auto addDynamic = [&](const DynamicDraw& d, bool view) {
+        const DynamicInstance& i = DynamicDraws::instance(*p.dynamic, d.instance);
+        parts.push_back({d.mesh, d.material, d.firstIndex, d.indexCount, d.mirrored, i.transform,
+                         d.skinned ? &p.dynamic->joints[i.firstJoint] : nullptr, i.tint, view});
+        submitted += d.indexCount / 3, ++calls;
+    };
+    for (size_t k = 0; k < visible.solid.size(); ++k) {
+        addStatic(visible.solid[k]);
+        if (!k || !list.sameDraw(visible.solid[k - 1], visible.solid[k])) ++calls;
+    }
+    for (const DynamicDraw& d : moving.solid) addDynamic(d, false);
+    std::vector<BlendedDraw> blended;
+    mergeBlended(list, visible, &moving, p.eye, blended);
+    for (const BlendedDraw& b : blended) {
+        if (b.dynamic) addDynamic(moving.blended[b.index], false);
+        else addStatic(b.index), ++calls;
+    }
+    for (const DynamicDraw& d : moving.viewSolid) addDynamic(d, true);
+    for (const DynamicDraw& d : moving.viewBlended) addDynamic(d, true);
+    const bool split = !moving.viewSolid.empty() || !moving.viewBlended.empty();
+    const float viewNear = split && p.dynamic->viewModelNear > 0 ? p.dynamic->viewModelNear : p.nearPlane * 0.25f;
+    const Mat4 viewVp = split ? perspectiveReversedInfinite(p.dynamic->viewModelFovY, float(p.width) / float(p.height), viewNear) * p.view : vp;
 
     // Decode only what is on screen.
     std::vector<std::unique_ptr<DecodedTexture>> textures(s.textures.size());
-    for (uint32_t i : order) {
-        uint32_t t = s.materials[list.items()[i].material].albedoTexture;
-        if (t == kNone || textures[t]) continue;
-        auto d = std::make_unique<DecodedTexture>();
-        const Texture& src = s.textures[t];
-        d->srgb = src.srgb && src.format != TextureFormat::BC4 && src.format != TextureFormat::BC5;
-        for (size_t l = 0; l < src.mips.size(); ++l)
-            d->levels.push_back({int(src.mips[l].width), int(src.mips[l].height), decodeMip(src, l)});
-        textures[t] = std::move(d);
+    std::unique_ptr<SoftwarePages> own;
+    for (const Part& part : parts) {
+        const Material& m = s.materials[part.material];
+        if (m.virtualTexture != kNone) {
+            if (pages || own) continue;
+            own = std::make_unique<SoftwarePages>(s);
+            std::vector<PagePlan::Dynamic> dynamic;
+            if (p.dynamic) dynamic = streamedMeshes(*p.dynamic, moving, p.eye);
+            own->update(streamingView(p), dynamic);
+            continue;
+        }
+        const uint32_t t = m.albedoTexture;
+        if (t != kNone && !textures[t]) textures[t] = std::make_unique<DecodedTexture>(decode(s.textures[t]));
     }
+    if (!pages) pages = own.get();
 
     std::vector<RasterTriangle> tris;
     std::vector<ClipVertex> cv;
-    for (uint32_t itemIndex : order) {
-        const DrawItem& item = list.items()[itemIndex];
+    for (const Part& item : parts) {
         const Mesh& mesh = s.meshes[item.mesh];
         const Material& mat = s.materials[item.material];
-        const Mat4& model = s.instances[item.instance].transform;
-        const Mat4 mvp = vp * model;
+        const Mat4& model = item.model;
+        const Mat4 mvp = (item.view ? viewVp : vp) * model;
+        const float nearPlane = item.view ? viewNear : p.nearPlane;
         const NormalMatrix nm = normalMatrix(model);
-        auto shadeVertex = [&](const Vertex& v) {
+        auto shadeVertex = [&](uint32_t index) {
+            const Vertex& v = mesh.vertices[index];
+            Vec3 at = v.position, normal = v.normal;
+            if (item.palette) {
+                PaletteMatrix q;
+                for (float& f : q.m) f = 0;
+                const VertexSkin& skin = mesh.skin[index];
+                for (int j = 0; j < 4; ++j)
+                    if (skin.weights[j])
+                        for (int e = 0; e < 12; ++e) q.m[e] += item.palette[skin.joints[j]].m[e] * float(skin.weights[j]) / 255;
+                const float* f = q.m;
+                at = {f[0] * v.position.x + f[1] * v.position.y + f[2] * v.position.z + f[3],
+                      f[4] * v.position.x + f[5] * v.position.y + f[6] * v.position.z + f[7],
+                      f[8] * v.position.x + f[9] * v.position.y + f[10] * v.position.z + f[11]};
+                normal = {f[0] * v.normal.x + f[1] * v.normal.y + f[2] * v.normal.z,
+                          f[4] * v.normal.x + f[5] * v.normal.y + f[6] * v.normal.z,
+                          f[8] * v.normal.x + f[9] * v.normal.y + f[10] * v.normal.z};
+            }
             ClipVertex c;
-            c.pos = mvp * Vec4{v.position.x, v.position.y, v.position.z, 1};
-            Vec3 n = normalize(nm * v.normal);
+            c.pos = mvp * Vec4{at.x, at.y, at.z, 1};
+            Vec3 n = normalize(nm * normal);
             const float a[kAttribs] = {v.uv.x, v.uv.y, v.color[0] / 255.0f, v.color[1] / 255.0f,
                                        v.color[2] / 255.0f, v.color[3] / 255.0f, n.x, n.y, n.z};
             std::copy(a, a + kAttribs, c.a);
@@ -130,12 +309,12 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats) 
         };
         for (uint32_t i = 0; i < item.indexCount; i += 3) {
             ClipVertex in[3], poly[4];
-            for (int k = 0; k < 3; ++k) in[k] = shadeVertex(mesh.vertices[mesh.indices[item.firstIndex + i + k]]);
+            for (int k = 0; k < 3; ++k) in[k] = shadeVertex(mesh.indices[item.firstIndex + i + uint32_t(k)]);
             // Clip against the near plane only (w >= near); the rest is handled by the bounds.
             int n = 0;
             for (int k = 0; k < 3; ++k) {
                 const ClipVertex &a = in[k], &b = in[(k + 1) % 3];
-                float da = a.pos.w - p.nearPlane, db = b.pos.w - p.nearPlane;
+                float da = a.pos.w - nearPlane, db = b.pos.w - nearPlane;
                 if (da >= 0) poly[n++] = a;
                 if ((da >= 0) != (db >= 0)) {
                     float t = da / (da - db);
@@ -186,11 +365,15 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats) 
                 t.material = item.material;
                 t.id = uint32_t(tris.size());
                 t.flip = front ? 1.0f : -1.0f;
+                t.tint = item.tint;
+                t.nearPlane = nearPlane;
+                t.depthBase = item.view ? kViewModelDepth : 0;
+                t.depthScale = item.view ? 1 - kViewModelDepth : split ? kViewModelDepth : 1;
                 tris.push_back(t);
             }
         }
     }
-    if (stats) *stats = {order.size(), list.items().size(), tris.size()};
+    if (stats) *stats = {parts.size(), list.items().size(), tris.size(), calls, submitted};
 
     // Bin by horizontal band; each band keeps submission order, so blending stays correct.
     const int bandH = 16, bands = (H + bandH - 1) / bandH;
@@ -220,7 +403,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats) 
                     }
                     if (!inside) continue;
                     double iw = t.invW.at(px, py);
-                    float z = float(iw * p.nearPlane);
+                    float z = t.depthBase + t.depthScale * float(iw * t.nearPlane);
                     size_t at = size_t(yi) * W + xi;
                     if (z <= depth[at]) continue;
                     double w = 1 / iw;
@@ -228,7 +411,14 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats) 
                     for (int j = 0; j < kAttribs; ++j) a[j] = float(t.attr[j].at(px, py) * w);
 
                     Vec4 c = mat.baseColor;
-                    if (tex) {
+                    if (mat.virtualTexture != kNone) {
+                        auto slope = [&](const Plane& u, float value, bool down) {
+                            return float(((down ? u.dy : u.dx) - value * (down ? t.invW.dy : t.invW.dx)) * w);
+                        };
+                        Vec4 q = pages->sample(mat, {a[0], a[1]}, {slope(t.attr[0], a[0], false), slope(t.attr[1], a[1], false)},
+                                               {slope(t.attr[0], a[0], true), slope(t.attr[1], a[1], true)});
+                        c = {c.x * q.x, c.y * q.y, c.z * q.z, c.w * q.w};
+                    } else if (tex) {
                         const auto& top = tex->levels[0];
                         double dudx = (t.attr[0].dx - a[0] * t.invW.dx) * w * top.w;
                         double dvdx = (t.attr[1].dx - a[1] * t.invW.dx) * w * top.h;
@@ -239,7 +429,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats) 
                         c = {c.x * q.x, c.y * q.y, c.z * q.z, c.w * q.w};
                     }
                     if (p.mode == ViewMode::Shaded)
-                        c = {c.x * a[2], c.y * a[3], c.z * a[4], c.w * a[5]};
+                        c = {c.x * a[2] * t.tint.x, c.y * a[3] * t.tint.y, c.z * a[4] * t.tint.z, c.w * a[5] * t.tint.w};
                     if (mat.alphaMode == AlphaMode::Mask && c.w < mat.alphaCutoff) continue;
                     Vec3 rgb{c.x, c.y, c.z};
                     Vec3 n = normalize(Vec3{a[6], a[7], a[8]}) * t.flip;

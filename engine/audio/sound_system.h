@@ -1,0 +1,157 @@
+// Plays named sounds in the world. Lives on the game thread and drives a Mixer.
+//
+//   SoundLibrary library(makeGameSoundSource(game));
+//   Mixer mixer(48000);                 // given to the audio output, which calls render()
+//   SoundSystem sounds(library, mixer);
+//   sounds.play("weapon/pistol/normal/shot_01", at(muzzle));
+//   each frame: sounds.setListener(eye, yaw, pitch); sounds.update(dt);
+//
+// Any number of sounds may be active. The loudest ones get one of the mixer's voices; the others keep
+// their place in time silently, and loops out of range do not even stay loaded.
+#pragma once
+#include <functional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include "engine/audio/mixer.h"
+#include "engine/audio/sound_library.h"
+#include "engine/core/math.h"
+
+namespace rage {
+
+struct SoundListener {
+    Vec3 position;
+    Vec3 forward{1, 0, 0}, right{0, -1, 0};
+};
+
+// Where a sound of unit volume ends up. Distance attenuation is not included.
+struct Spatial {
+    float gain[2][2];  // as in VoiceParams
+    float behind;      // 0 in front to 1 straight behind
+};
+Spatial spatialize(const SoundListener& listener, Vec3 position, uint32_t channels, float minDistance);
+
+using SoundHandle = uint64_t;  // 0 is no sound; numbers are never reused
+
+struct PlayOptions {
+    Vec3 position;
+    bool positioned = false;         // false: heard as if it was at the listener
+    uint64_t owner = 0;              // entity; needed for channels
+    std::string_view channel;        // overrides the declaration's
+    const SoundParms* parms = nullptr;  // overrides all of the declaration's parms
+    float volumeDb = 0;
+    float speed = 1;
+    float fadeIn = 0;
+};
+inline PlayOptions at(Vec3 position) {
+    PlayOptions o;
+    o.position = position;
+    o.positioned = true;
+    return o;
+}
+
+class SoundSystem {
+public:
+    struct Limits {
+        int voices = 32;      // at most this many are mixed
+        int sameSound = 6;    // copies of one non-looping sound; the oldest makes room
+        int active = 1024;    // including silent ones
+    };
+
+    SoundSystem(SoundLibrary& library, Mixer& mixer, Limits limits);
+    SoundSystem(SoundLibrary& library, Mixer& mixer) : SoundSystem(library, mixer, Limits()) {}
+    ~SoundSystem();
+    SoundSystem(const SoundSystem&) = delete;
+    SoundSystem& operator=(const SoundSystem&) = delete;
+
+    // 0 if the sound does not exist, or if it does not loop and cannot be heard from here.
+    SoundHandle play(std::string_view name, const PlayOptions& options = {});
+    // Loads all recordings of a sound ahead of time.
+    void preload(std::string_view name);
+
+    void stop(SoundHandle sound, float fade = 0.05f);
+    void stopOwner(uint64_t owner, std::string_view channel = {}, float fade = 0.05f);  // no channel: all
+    void stopAll(float fade = 0.05f);
+    bool playing(SoundHandle sound) const { return byHandle_.count(sound) != 0; }
+    void setPosition(SoundHandle sound, Vec3 position);
+    void setSpeed(SoundHandle sound, float speed);
+    // Moves the volume to db over some seconds, for scripts that fade sounds.
+    void fade(SoundHandle sound, float db, float seconds);
+
+    void setGroupVolume(SoundGroup group, float gain);  // 0..1, the settings menu
+    void setMasterVolume(float gain) { mixer_.setMasterGain(gain); }
+    // Pauses everything but interface sounds and music.
+    void setPaused(bool paused);
+    // While the audio output is stopped, sounds that do not loop are refused instead of piling up.
+    void setSuspended(bool suspended) { suspended_ = suspended; }
+
+    void setListener(const SoundListener& listener) { listener_ = listener; }
+    void setListener(Vec3 eye, float yaw, float pitch) {
+        listener_ = {eye, forwardFromAngles(yaw, pitch), rightFromYaw(yaw)};
+    }
+    const SoundListener& listener() const { return listener_; }
+    // How much of a sound is blocked between two points, 0 to 1. Called for a few sounds per update.
+    void setOcclusionTest(std::function<float(Vec3 from, Vec3 to)> test) { occlusionTest_ = std::move(test); }
+
+    void update(float seconds);
+
+    struct Stats {
+        int active = 0, audible = 0, mixed = 0;
+    };
+    Stats stats() const { return stats_; }
+    SoundRandom& random() { return random_; }
+    SoundLibrary& library() { return library_; }
+
+private:
+    struct Instance {
+        SoundHandle handle = 0;
+        std::shared_ptr<const SoundDecl> decl;
+        SoundParms parms;
+        std::string channel;
+        uint64_t owner = 0;
+        std::shared_ptr<SoundSample> sample;
+        Vec3 position;
+        bool positioned = false, looping = false, global = false;
+        bool started = false;    // time runs
+        bool stopping = false, ended = false, paused = false;
+        float volumeDb = 0, speed = 1, userSpeed = 1;
+        float fadeDb = 0, fadeTarget = 0, fadeRate = 0;
+        float fadeIn = 0, stopTime = 0;
+        float occlusion = 0, occlusionTarget = 0;
+        bool occlusionKnown = false;
+        float level = 0;         // before spatialisation, from the last update
+        double frame = 0;        // place in the clip while there is no voice
+        int voice = -1;
+        SoundHandle waitFor = 0;
+        std::string after;
+    };
+
+    Instance* get(SoundHandle sound);
+    float distanceGain(const Instance& s, float distance) const;
+    float levelOf(const Instance& s) const;
+    VoiceParams voiceParams(const Instance& s) const;
+    void dropVoice(Instance& s, float fade);
+    void advance(Instance& s, float seconds);
+    void updateOcclusion(float seconds);
+    bool chooseSample(Instance& s);
+
+    SoundLibrary& library_;
+    Mixer& mixer_;
+    Limits limits_;
+    SoundRandom random_;
+    SoundListener listener_;
+    std::function<float(Vec3, Vec3)> occlusionTest_;
+    std::vector<std::unique_ptr<Instance>> sounds_;
+    std::unordered_map<SoundHandle, Instance*> byHandle_;
+    std::unordered_map<const SoundDecl*, SoundPicker> pickers_;
+    std::vector<Instance*> order_;
+    size_t occlusionNext_ = 0;
+    float groupGain_[size_t(SoundGroup::Count)];
+    SoundHandle lastHandle_ = 0;
+    bool paused_ = false, suspended_ = false;
+    Stats stats_;
+};
+
+}  // namespace rage

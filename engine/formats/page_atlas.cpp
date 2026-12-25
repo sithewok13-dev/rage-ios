@@ -9,12 +9,12 @@
 
 #include "engine/core/bc_decode.h"
 #include "engine/formats/vt.h"
+#include "engine/render/etc2.h"
 
 namespace rage {
 namespace {
 
-constexpr float kPayload = float(kVtPagePayload);
-constexpr float kSlack = 1.5f / kPayload;  // of a page; the border holds 4 texels
+constexpr size_t kUsesPerOpen = 4096;  // VtFile remembers every place it has been to; this limits that
 constexpr int kMaxCells = 256;
 
 // Alpha half of a BC3 block, interpolating between the block's extremes.
@@ -31,9 +31,10 @@ void encodeAlpha(const uint8_t* px, uint8_t* b) {
     for (int i = 0; i < 6; ++i) b[2 + i] = uint8_t(bits >> (8 * i));
 }
 
-// Compresses pixels into `dst`, whose rows of blocks are `dstBlocks` long. Sides may be any size.
-void compressBlocks(const uint8_t* px, uint32_t w, uint32_t h, bool alpha, uint8_t* dst, size_t dstBlocks) {
-    const size_t bytes = alpha ? 16 : 8;
+// Compresses pixels. Sides may be any size.
+void compressBlocks(const uint8_t* px, uint32_t w, uint32_t h, TextureFormat format, uint8_t* dst) {
+    const bool etc = format == TextureFormat::ETC2 || format == TextureFormat::ETC2A;
+    const bool alpha = format == TextureFormat::BC3 || format == TextureFormat::ETC2A;
     for (uint32_t y = 0; y < h; y += 4)
         for (uint32_t x = 0; x < w; x += 4) {
             uint8_t block[64];
@@ -41,9 +42,8 @@ void compressBlocks(const uint8_t* px, uint32_t w, uint32_t h, bool alpha, uint8
                 for (uint32_t i = 0; i < 4; ++i)
                     std::memcpy(block + (j * 4 + i) * 4,
                                 px + (size_t(std::min(y + j, h - 1)) * w + std::min(x + i, w - 1)) * 4, 4);
-            uint8_t* out = dst + (size_t(y / 4) * dstBlocks + x / 4) * bytes;
-            if (alpha) encodeAlpha(block, out), out += 8;
-            encodeBC1(block, out);
+            if (alpha) (etc ? encodeEacAlpha : encodeAlpha)(block, dst), dst += 8;
+            (etc ? encodeEtc2Rgb : encodeBC1)(block, dst), dst += 8;
         }
 }
 
@@ -93,28 +93,6 @@ void brighten(uint8_t* rgba, size_t pixels) {
         if (i % 4 != 3) rgba[i] = uint8_t(std::min(255, rgba[i] * 2));
 }
 
-// One page, or the matching part of the nearest coarser page that can be read.
-bool readPage(VtFile& f, uint32_t level, uint32_t x, uint32_t y, uint8_t* rgba) {
-    for (uint32_t up = 0; level + up < f.levels(); ++up) {
-        VtPageRef ref;
-        VtPage page;
-        if (!f.find(level + up, x >> up, y >> up, ref) || !f.read(ref, page)) continue;
-        std::vector<uint8_t> px(kVtPagePixels * 4);
-        if (!decodeVtDiffuse(page, up ? px.data() : rgba)) continue;
-        if (!up) return true;
-        const float scale = 1.0f / float(1u << up);
-        const float ox = float(x & ((1u << up) - 1)) * kPayload * scale, oy = float(y & ((1u << up) - 1)) * kPayload * scale;
-        auto from = [&](uint32_t i, float o) {
-            return size_t(clampf(o + (float(i) + 0.5f - kVtPageBorder) * scale + kVtPageBorder, 0, kVtPageSize - 1));
-        };
-        for (uint32_t j = 0; j < uint32_t(kVtPageSize); ++j)
-            for (uint32_t i = 0; i < uint32_t(kVtPageSize); ++i)
-                std::memcpy(rgba + (size_t(j) * kVtPageSize + i) * 4, &px[(from(j, oy) * kVtPageSize + from(i, ox)) * 4], 4);
-        return true;
-    }
-    return false;
-}
-
 }  // namespace
 
 bool parallelFor(size_t n, const std::function<bool(size_t, unsigned)>& fn) {
@@ -141,19 +119,36 @@ bool parallelFor(size_t n, const std::function<bool(size_t, unsigned)>& fn) {
     return !stop;
 }
 
-Texture compressTexture(const Texture& in, bool alpha) {
+Texture compressTexture(const Texture& in, bool alpha, BlockFormats formats) {
+    if (formats == BlockFormats::None) return in;
+    const bool etc = formats == BlockFormats::ETC2;
     Texture t;
     t.name = in.name, t.srgb = in.srgb;
     t.width = in.width, t.height = in.height;
-    t.format = alpha ? TextureFormat::BC3 : TextureFormat::BC1;
+    t.format = etc ? (alpha ? TextureFormat::ETC2A : TextureFormat::ETC2) : alpha ? TextureFormat::BC3 : TextureFormat::BC1;
     t.data.resize(layoutMips(t, uint32_t(in.mips.size())));
     for (size_t l = 0; l < t.mips.size(); ++l)
-        compressBlocks(in.data.data() + in.mips[l].offset, t.mips[l].width, t.mips[l].height, alpha,
-                       t.data.data() + t.mips[l].offset, (t.mips[l].width + 3) / 4);
+        compressBlocks(in.data.data() + in.mips[l].offset, t.mips[l].width, t.mips[l].height, t.format,
+                       t.data.data() + t.mips[l].offset);
     return t;
 }
 
-bool cutToPages(const Vertex tri[3], uint32_t pagesWide, const std::function<void(const PagePolygon&)>& emit) {
+Texture convertTexture(Texture t, BlockFormats formats) {
+    if (isSupported(t.format, formats)) return t;
+    Texture rgba;
+    rgba.name = t.name, rgba.srgb = t.srgb;
+    rgba.width = t.width, rgba.height = t.height;
+    rgba.data.resize(layoutMips(rgba, uint32_t(t.mips.size())));
+    for (size_t l = 0; l < t.mips.size(); ++l) {
+        const std::vector<uint8_t> px = decodeMip(t, l);
+        std::memcpy(rgba.data.data() + rgba.mips[l].offset, px.data(), px.size());
+    }
+    bool alpha = false;
+    for (size_t i = 3; i < rgba.data.size() && !alpha; i += 4) alpha = rgba.data[i] != 255;
+    return compressTexture(rgba, alpha, formats);
+}
+
+bool cutToPages(const Vertex tri[3], uint32_t pagesWide, const std::function<void(const PagePolygon&)>& emit, float slack) {
     const float n = float(pagesWide);
     PagePolygon whole;
     whole.count = 3;
@@ -168,8 +163,8 @@ bool cutToPages(const Vertex tri[3], uint32_t pagesWide, const std::function<voi
     }
     int first[2], last[2];
     for (int k = 0; k < 2; ++k) {
-        first[k] = std::min(int(lo[k] + kSlack), int(pagesWide) - 1);
-        last[k] = std::max(first[k], std::min(int(std::ceil(hi[k] - kSlack)) - 1, int(pagesWide) - 1));
+        first[k] = std::min(int(lo[k] + slack), int(pagesWide) - 1);
+        last[k] = std::max(first[k], std::min(int(std::ceil(hi[k] - slack)) - 1, int(pagesWide) - 1));
     }
     if (int64_t(last[0] - first[0] + 1) * (last[1] - first[1] + 1) > kMaxCells) return false;
     for (int y = first[1]; y <= last[1]; ++y)
@@ -188,129 +183,59 @@ bool cutToPages(const Vertex tri[3], uint32_t pagesWide, const std::function<voi
     return true;
 }
 
-int PageAtlas::addFile(const std::string& path) {
-    for (size_t i = 0; i < files_.size(); ++i)
-        if (files_[i].path == path) return int(i);
-    VtFile f;
-    File file;
-    file.path = path;
-    if (f.open(path) && !f.empty()) file.levels = f.levels();
-    files_.push_back(file);
-    return int(files_.size()) - 1;
+PageFileSource::PageFileSource(std::string path, Options options) : path_(std::move(path)), options_(options) {
+    auto file = std::make_unique<VtFile>();
+    if (!file->open(path_) || file->empty() || file->levels() > 12 || file->pagesWide() != 1u << (file->levels() - 1)) return;
+    levels_ = file->levels();
+    idle_.push_back({std::move(file), 0});
 }
 
-PageAtlas::Tile PageAtlas::place(int file, uint32_t level, uint32_t x, uint32_t y, bool masked) {
-    const uint64_t key = uint64_t(file) << 40 | uint64_t(level) << 32 | uint64_t(y) << 16 | x;
-    auto [it, fresh] = index_[masked].try_emplace(key, uint32_t(pages_[masked].size()));
-    if (fresh) pages_[masked].push_back({file, level, x, y});
-    const uint32_t i = it->second, in = i % kPagesPerTexture;
-    return {i / kPagesPerTexture, in % kPagesPerSide, in / kPagesPerSide};
+PageFileSource::~PageFileSource() = default;
+
+VirtualTextureInfo PageFileSource::info() const {
+    VirtualTextureInfo v;
+    v.levels = levels_, v.widthPages = levels_ ? 1u << (levels_ - 1) : 0;
+    v.pageSize = uint32_t(kVtPageSize), v.border = uint32_t(kVtPageBorder), v.mips = 2;
+    switch (options_.formats) {
+        case BlockFormats::None: v.format = TextureFormat::RGBA8; break;
+        case BlockFormats::BC: v.format = options_.masked ? TextureFormat::BC3 : TextureFormat::BC1; break;
+        case BlockFormats::ETC2: v.format = options_.masked ? TextureFormat::ETC2A : TextureFormat::ETC2; break;
+    }
+    return v;
 }
 
-size_t PageAtlas::pageCount(uint32_t level) const {
-    size_t n = 0;
-    for (const auto& pages : pages_)
-        for (const Page& p : pages) n += p.level == level;
-    return n;
-}
-
-Vec2 PageAtlas::atlasUv(const Tile& t, Vec2 uv) {
-    auto map = [](uint32_t tile, float v) {
-        return (float(tile * kVtPageSize + kVtPageBorder) + v * kPayload) / float(kTextureSize);
-    };
-    return {map(t.x, uv.x), map(t.y, uv.y)};
-}
-
-bool PageAtlas::build(std::vector<Texture>& out, const std::function<bool(float)>& progress) {
-    // Each worker has its own open files. Pages next to each other in the atlas share ancestors.
-    std::vector<std::vector<std::unique_ptr<VtFile>>> open(kMaxWorkers);
-    for (auto& o : open) o.resize(files_.size());
-    std::atomic<size_t> failed{0}, done{0};
-    std::mutex progressMutex;
-    const size_t first = out.size();
-    for (bool masked : {false, true})
-        for (uint32_t i = 0; i < textureCount(masked); ++i) {
-            Texture t;
-            t.name = std::string(masked ? "masked pages " : "pages ") + std::to_string(i);
-            t.format = masked ? TextureFormat::BC3 : TextureFormat::BC1;
-            t.width = kTextureSize, t.height = kTextureSize;
-            t.data.resize(layoutMips(t, kMips));
-            out.push_back(std::move(t));
-        }
-    const size_t opaque = pages_[0].size(), total = pageCount();
-    const bool finished = parallelFor(total, [&](size_t i, unsigned worker) {
-        const bool masked = i >= opaque;
-        const size_t n = masked ? i - opaque : i;
-        const Page& page = pages_[masked][n];
-        Texture& t = out[first + (masked ? textureCount(false) : 0) + n / kPagesPerTexture];
-        std::unique_ptr<VtFile>& file = open[worker][size_t(page.file)];
-        if (!file) {
-            file = std::make_unique<VtFile>();
-            file->open(files_[size_t(page.file)].path);
-        }
-        std::vector<uint8_t> px(kVtPagePixels * 4), half(kVtPagePixels);
-        if (!readPage(*file, page.level, page.x, page.y, px.data())) {
-            std::fill(px.begin(), px.end(), uint8_t(128));
-            ++failed;
-        } else {
-            brighten(px.data(), kVtPagePixels);
-        }
-        const size_t in = n % kPagesPerTexture, tx = in % kPagesPerSide, ty = in / kPagesPerSide;
-        uint32_t size = kVtPageSize;
-        for (uint32_t l = 0; l < kMips; ++l, size /= 2) {
-            const size_t across = size_t(kTextureSize >> l) / 4;
-            uint8_t* dst = t.data.data() + t.mips[l].offset + (ty * (size / 4) * across + tx * (size / 4)) * (masked ? 16 : 8);
-            compressBlocks(px.data(), size, size, masked, dst, across);
-            half.resize(size_t(size) * size);
-            halve(px.data(), size, half.data());
-            px.swap(half);
-        }
-        const size_t k = ++done;
-        if (progress && k % 64 == 0) {
-            std::lock_guard<std::mutex> lock(progressMutex);
-            return progress(float(k) / float(total));
-        }
-        return true;
-    });
-    failed_ = failed;
-    return finished;
-}
-
-void virtualRectSize(Vec2 scale, uint32_t pagesWide, uint32_t maxSize, uint32_t& level, uint32_t& w, uint32_t& h) {
-    const float full = float(pagesWide) * kPayload;
-    level = 0;
-    float fw = std::fabs(scale.x) * full, fh = std::fabs(scale.y) * full;
-    while (std::max(fw, fh) > float(maxSize) && pagesWide >> (level + 1)) fw /= 2, fh /= 2, ++level;
-    auto size = [&](float v) { return uint32_t(clampf(std::round(v / 4), 1, float(std::max(4u, maxSize) / 4))) * 4; };
-    w = size(fw), h = size(fh);
-}
-
-bool readVirtualRect(const std::string& path, Vec2 scale, Vec2 bias, uint32_t maxSize, Texture& out) {
-    VtFile f;
-    if (!f.open(path) || f.empty()) return false;
-    uint32_t level, w, h;
-    virtualRectSize(scale, f.pagesWide(), maxSize, level, w, h);
-    const uint32_t wide = f.pagesWide() >> level;
-    std::unordered_map<uint32_t, std::vector<uint8_t>> pages;
-    std::vector<uint8_t> px(size_t(w) * h * 4);
-    size_t good = 0;
-    for (uint32_t y = 0; y < h; ++y)
-        for (uint32_t x = 0; x < w; ++x) {
-            float s = clampf(bias.x + scale.x * (float(x) + 0.5f) / float(w), 0, 1) * float(wide);
-            float t = clampf(bias.y + scale.y * (float(y) + 0.5f) / float(h), 0, 1) * float(wide);
-            uint32_t pageX = std::min(uint32_t(s), wide - 1), pageY = std::min(uint32_t(t), wide - 1);
-            auto [it, fresh] = pages.try_emplace(pageY << 16 | pageX);
-            if (fresh) {
-                it->second.assign(kVtPagePixels * 4, 128);
-                good += readPage(f, level, pageX, pageY, it->second.data());
-            }
-            auto texel = [](float v, uint32_t page) {
-                return size_t(std::min(int((v - float(page)) * kPayload), kVtPagePayload - 1) + kVtPageBorder);
-            };
-            std::memcpy(&px[(size_t(y) * w + x) * 4], &it->second[(texel(t, pageY) * kVtPageSize + texel(s, pageX)) * 4], 4);
-        }
-    out = makeTextureRGBA8("", w, h, std::move(px));
-    return good > 0;
+bool PageFileSource::readPage(uint32_t level, uint32_t x, uint32_t y, Texture& out) {
+    Handle h;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!idle_.empty()) h = std::move(idle_.back()), idle_.pop_back();
+    }
+    if (!h.file || ++h.uses > kUsesPerOpen) {
+        h.file = std::make_unique<VtFile>(), h.uses = 0;
+        if (!h.file->open(path_)) return false;
+    }
+    VtPageRef ref;
+    VtPage page;
+    std::vector<uint8_t> px(kVtPagePixels * 4), half(kVtPagePixels);
+    const bool ok = h.file->find(level, x, y, ref) && h.file->read(ref, page) && decodeVtDiffuse(page, px.data());
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        idle_.push_back(std::move(h));
+    }
+    if (!ok) return false;
+    if (options_.doubled) brighten(px.data(), kVtPagePixels);
+    out = Texture();
+    out.format = info().format;
+    out.width = out.height = uint32_t(kVtPageSize);
+    out.data.resize(layoutMips(out, 2));
+    halve(px.data(), uint32_t(kVtPageSize), half.data());
+    for (uint32_t l = 0; l < 2; ++l) {
+        const std::vector<uint8_t>& from = l ? half : px;
+        uint8_t* to = out.data.data() + out.mips[l].offset;
+        if (out.format == TextureFormat::RGBA8) std::memcpy(to, from.data(), out.mips[l].size);
+        else compressBlocks(from.data(), out.mips[l].width, out.mips[l].height, out.format, to);
+    }
+    return true;
 }
 
 }  // namespace rage

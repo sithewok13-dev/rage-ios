@@ -233,9 +233,9 @@ int loadMap(const std::string& root, const std::string& map, double budgetMb, Ga
     std::printf("%s: %.1f s, peak %.0f MB, geometry %.0f MB, textures %.0f MB (%.0f MB as RGBA8), collision %.0f MB\n",
                 map.c_str(), seconds, peak, double(s.geometryBytes) / 1e6, double(s.textureBytes) / 1e6, double(expanded) / 1e6,
                 double(scene.collision.vertices.size() * sizeof(Vec3) + scene.collision.indices.size() * 4) / 1e6);
-    std::printf("  %zu triangles, %zu draws, %zu areas (%zu missing), %zu objects (%zu without model), %zu pages (%zu finest), "
+    std::printf("  %zu triangles, %zu draws, %zu areas (%zu missing), %zu objects (%zu without model), %zu virtual textures (pool %.0f MB), "
                 "%zu texture problems\n",
-                s.triangles, s.draws, r.areas, r.missingAreas, r.entities, r.missingModels, r.pages, r.finestPages, r.missingTextures);
+                s.triangles, s.draws, r.areas, r.missingAreas, r.entities, r.missingModels, r.virtualTextures, double(scene.virtualPoolBytes) / 1e6, r.missingTextures);
     return 0;
 }
 

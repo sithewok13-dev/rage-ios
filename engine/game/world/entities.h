@@ -1,0 +1,67 @@
+// The classes whose state other code needs to reach. The rest are only in entities.cpp.
+//
+// Defaults: the maps' editor left out every field that had its default value, so a value that is
+// written out somewhere is not the default. Defaults that are only guessed say so.
+#pragma once
+#include "engine/game/world/world.h"
+
+namespace rage::game {
+
+// idMover: moves and turns when told to, by a script or the host. Its own fields hold no path.
+class MoverLogic : public EntityLogic {
+public:
+    void spawn(World& world, Entity& self) override;
+    void tick(World& world, Entity& self) override;
+
+    // Seconds for the next moves, and the parts of them spent speeding up and slowing down.
+    void setTimes(float move, float accelerate, float decelerate);
+    void moveTo(World& world, Entity& self, Vec3 position);
+    // Degrees about the world's axes: pitch y, yaw z, roll x.
+    void rotateBy(World& world, Entity& self, float pitch, float yaw, float roll);
+    void stop(World& world, Entity& self);  // stays where it is; no MoveDone
+    bool moving() const { return moveTicks_ > 0 || turnTicks_ > 0; }
+
+private:
+    float fraction(uint64_t ticks, uint64_t total) const;
+    // While bound to something, positions are relative to it.
+    void place(World& world, Entity& self, Vec3 origin, const Axis& axis);
+
+    float time_ = 1, accelerate_ = 0, decelerate_ = 0, speed_ = 0;
+    Vec3 from_, to_;
+    Axis turnFrom_;
+    Vec3 turn_;  // pitch, yaw, roll
+    uint64_t moveStart_ = 0, moveTicks_ = 0, turnStart_ = 0, turnTicks_ = 0;  // 0 ticks: not moving
+};
+
+// idDoor_Parametric: a leaf that swings about the entity's z axis.
+class DoorLogic : public EntityLogic {
+public:
+    enum class State : uint8_t { Closed, Opening, Open, Closing };
+    void spawn(World& world, Entity& self) override;
+    void activate(World& world, Entity& self, EntityId activator) override;
+    void use(World& world, Entity& self, EntityId user) override;
+    void timer(World& world, Entity& self, int token, EntityId activator) override;
+    void tick(World& world, Entity& self) override;
+
+    void open(World& world, Entity& self, EntityId by);  // away from `by`; does nothing while locked
+    void close(World& world, Entity& self);
+    void setLocked(World& world, Entity& self, bool locked);
+    bool locked() const { return locked_; }
+    State state() const { return state_; }
+    float angle() const { return angle_; }
+
+private:
+    void scheduleClose(World& world, Entity& self);
+    bool someoneNear(World& world, const Entity& self) const;
+
+    State state_ = State::Closed;
+    bool locked_ = false;
+    float angle_ = 0, goal_ = 0, step_ = 0;
+    Axis closed_;
+};
+
+// These return null if the entity has another class or is not active.
+MoverLogic* moverOf(Entity* e);
+DoorLogic* doorOf(Entity* e);
+
+}  // namespace rage::game

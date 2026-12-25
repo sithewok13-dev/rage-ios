@@ -1,0 +1,289 @@
+// The logic of a level without any drawing, sound or input: entities, layers, activation, timers and
+// the classes that make up missions. It runs in fixed steps and reports what happened as events.
+//
+//   World world(decls, jobs);
+//   if (!world.load(entitiesText, "game/wasteland1/wellspring", clips, options, error)) ...
+//   world.spawnPlayer();
+//   each 1/60 s:  world.setTransform(world.player(), feet, axis);  world.step();
+//                 for (const Event& e : world.takeEvents()) ...
+//
+// Rules the events obey: an entity in no active layer does not exist for the world; a hidden one exists
+// and can be activated, but is not drawn, does not collide and cannot be touched or hurt.
+#pragma once
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <queue>
+#include <random>
+#include <set>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "engine/core/math.h"
+#include "engine/game/world/decl_library.h"
+#include "engine/game/world/fields.h"
+#include "engine/game/world/jobs.h"
+
+namespace rage::game {
+
+constexpr int kTicksPerSecond = 60;
+
+using EntityId = int32_t;  // index into the entity table; never reused within a level
+constexpr EntityId kNoEntity = -1;
+
+// Local axes in world space: world = origin + axis.x * local.x + axis.y * local.y + axis.z * local.z.
+struct Axis {
+    Vec3 x{1, 0, 0}, y{0, 1, 0}, z{0, 0, 1};
+    Vec3 toWorld(Vec3 v) const { return x * v.x + y * v.y + z * v.z; }
+    Vec3 toLocal(Vec3 v) const { return {dot(x, v), dot(y, v), dot(z, v)}; }
+    // Degrees; turns by roll about x, then pitch about y, then yaw about z, right-handed.
+    static Axis fromAngles(float pitch, float yaw, float roll);
+};
+// `child` given relative to `parent`.
+Axis operator*(const Axis& parent, const Axis& child);
+
+// The shape of a trigger: a union of convex pieces in the entity's space.
+struct ClipVolume {
+    struct Plane {
+        Vec3 n;  // outward
+        float d;  // inside when dot(n, p) + d <= 0
+    };
+    struct Convex {
+        Aabb bounds;
+        std::vector<Plane> planes;  // may be empty: a plain box
+    };
+    std::vector<Convex> pieces;
+
+    // Whether a world-space box meets this volume placed at origin/axis. Exact for a volume made of boxes
+    // that is not turned; otherwise it may say yes slightly outside sharp corners.
+    bool touches(Vec3 origin, const Axis& axis, const Aabb& box) const;
+    Aabb bounds(Vec3 origin, const Axis& axis) const;  // in world space
+};
+// Finds a volume by clipModelInfo.clipModelName. False if there is none.
+using ClipSource = std::function<bool(const std::string& name, ClipVolume& out)>;
+
+enum class ActorKind : uint8_t { Player, Ai, PlayerVehicle, OtherVehicle };
+
+// What a player, bandit or vehicle has on top of a plain entity.
+struct Actor {
+    ActorKind kind = ActorKind::Ai;
+    Aabb box;  // relative to the origin (the feet)
+    float health = 100, maxHealth = 100;
+    bool dead = false;
+    bool inCombat = false;  // set by the AI code; the encounter group manager counts it
+    std::string group;      // encounter group
+};
+
+class World;
+struct Entity;
+
+// Behaviour of one entity. Subclasses are in entities.cpp; World::registerClass adds more.
+class EntityLogic {
+public:
+    virtual ~EntityLogic() = default;
+    virtual void spawn(World&, Entity&) {}  // all fields are set; other entities may not have spawned yet
+    virtual void start(World&, Entity&) {}  // everything has spawned
+    virtual void activate(World&, Entity&, EntityId /*activator*/) {}
+    virtual void timer(World&, Entity&, int /*token*/, EntityId /*activator*/) {}
+    virtual void use(World&, Entity&, EntityId /*user*/) {}
+    virtual void killed(World&, Entity&, EntityId /*attacker*/) {}
+    virtual void cinematicDone(World&, Entity&) {}
+    virtual void tick(World&, Entity&) {}  // every step while thinking
+    virtual void touch(World&, Entity&, EntityId /*actor*/) {}  // every step an actor is in the clip volume
+};
+
+struct Entity {
+    EntityId id = kNoEntity;
+    std::string name, className;
+    std::vector<std::string> layers;  // empty: always there
+    Field fields;                     // the edit block
+
+    bool active = false;   // its layer is on and it has not been removed
+    bool removed = false;  // for good, whatever the layers do
+    bool hidden = false;
+    bool thinking = false;  // gets tick(); see World::think
+    Vec3 origin;
+    Axis axis;
+    EntityId bindParent = kNoEntity;  // moves along with this entity
+    std::vector<EntityId> children;
+    Vec3 bindOrigin;  // relative to the parent
+    Axis bindAxis;
+    bool bindTurns = true;  // also turns with the parent
+
+    std::vector<std::string> targets;
+    std::optional<Actor> actor;
+    std::shared_ptr<const ClipVolume> clip;  // only for classes that can be touched
+    Aabb clipBounds;                         // of clip, in world space
+    std::unique_ptr<EntityLogic> logic;      // null: a class without behaviour
+    uint32_t life = 0;                       // changes when the entity goes away; stops its timers
+
+    bool present() const { return active && !hidden; }
+};
+
+struct Event {
+    enum class Type : uint8_t {
+        Activated,        // entity was activated by other (only with WorldOptions::trace)
+        Unhandled,        // entity was activated but its class (text) has no behaviour here
+        Shown, Hidden, Removed, Spawned,  // Spawned: came in with a layer
+        Teleported,       // entity was moved to its present transform
+        Damaged, Died,    // entity by other; value is the damage
+        JobChanged,       // text = job, value = JobState
+        JobReward,        // text = kind, text2 = decl, value = count
+        NoteGiven, NoteRemoved,  // text = note
+        LayerOn, LayerOff,       // text = layer; the active layers changed
+        LayersPending,    // a job wants layers changed at the next level load; see World::nextLayers
+        SoundStart,       // text = sound decl, value = 1 when looping; entity.fields "parms" has the rest
+        SoundStop,
+        DoorSound,        // text = sound decl
+        MoveStarted, MoveDone,  // movers and doors
+        ScriptCall,       // text = function; arguments are (entity, other)
+        ScriptTrigger,    // onTrigger(other) of the script object text on entity
+        LevelTransition,  // text = map, text2 = spawn spot
+        CinematicStarted, // text = animation; answer with World::finishCinematic when it is over
+        ZiplineUsed,      // by other
+    };
+    Type type;
+    uint64_t tick = 0;
+    EntityId entity = kNoEntity, other = kNoEntity;
+    std::string text, text2;
+    float value = 0;
+};
+const char* eventName(Event::Type t);
+
+struct WorldOptions {
+    std::optional<std::vector<std::string>> layers;  // instead of the map's own initial layers
+    bool jobLayersNow = false;  // jobs change layers at once instead of at the next load
+    bool trace = false;
+    uint32_t seed = 1;
+};
+
+class World {
+public:
+    using Factory = std::function<std::unique_ptr<EntityLogic>()>;
+
+    World(DeclLibrary& decls, JobLog& jobs);
+    World(const World&) = delete;
+    World& operator=(const World&) = delete;
+
+    // Adds or replaces the behaviour of a class for levels loaded later.
+    void registerClass(const std::string& className, Factory factory) { factories_[className] = std::move(factory); }
+
+    // Starts a level from the text of its .entities file. `map` is as in "game/wasteland1/wellspring".
+    bool load(std::string_view entities, const std::string& map, const ClipSource& clips, WorldOptions options,
+              std::string& error);
+
+    // Creates the player, or moves it, to the named idPlayerStart and activates that start's targets.
+    // An empty name picks the level's default start. kNoEntity if there is no such start.
+    EntityId spawnPlayer(std::string_view start = {});
+    EntityId player() const { return player_; }
+
+    // Advances the world by 1/60 s.
+    void step();
+    uint64_t tick() const { return tick_; }
+    double seconds() const { return double(tick_) / kTicksPerSecond; }
+    std::vector<Event> takeEvents() { return std::exchange(events_, {}); }
+
+    // ---- Entities.
+    // By name, only if it is active. For the rest use entities().
+    Entity* find(std::string_view name);
+    Entity* get(EntityId id) { return id >= 0 && size_t(id) < entities_.size() ? &entities_[size_t(id)] : nullptr; }
+    const std::deque<Entity>& entities() const { return entities_; }
+    // Targets that name nothing in the level, "entity -> target". Shipped levels have many.
+    const std::vector<std::string>& danglingTargets() const { return dangling_; }
+
+    // ---- Things the host does.
+    // Player pressed use on it: doors open, ziplines start.
+    void use(EntityId entity, EntityId user);
+    // Ignored for hidden, dead and non-actor entities. Does not scale by difficulty or hit location.
+    void damage(EntityId entity, float amount, EntityId attacker);
+    void setInCombat(EntityId entity, bool inCombat);
+    void finishCinematic(EntityId camera);
+    void setTransform(EntityId entity, Vec3 origin, const Axis& axis);  // carries bound entities along
+
+    // ---- For entity classes and scripts.
+    // Activates an entity later in this step, in the order asked.
+    void activate(EntityId target, EntityId activator);
+    void activateByName(std::string_view name, EntityId activator);
+    void activateTargets(const Entity& source, EntityId activator);
+    void setHidden(EntityId entity, bool hidden);
+    void think(Entity& entity, bool on);
+    void useClip(Entity& entity);  // loads the volume named in its fields and starts touch() calls
+    void remove(EntityId entity);
+    // Changes layers in one go: an entity that is in one of each just stays.
+    void changeLayers(const std::vector<std::string>& off, const std::vector<std::string>& on);
+    bool layerOn(std::string_view layer) const;
+    // Calls logic->timer after this many seconds, at least one step, unless the entity goes first.
+    void after(const Entity& entity, double seconds, int token, EntityId activator);
+    bool bind(EntityId child, EntityId parent);  // false if it would close a loop
+    void emit(Event::Type type, EntityId entity, EntityId other = kNoEntity, std::string text = {},
+              std::string text2 = {}, float value = 0);
+    void applyJob(std::string_view job, JobState state);
+    float random(float lo, float hi);
+    DeclLibrary& decls() { return decls_; }
+    JobLog& jobs() { return jobs_; }
+    const std::string& map() const { return map_; }
+
+    // Layers the next load of a level should start from: this level's plus what jobs changed since.
+    const std::set<std::string>& nextLayers() const { return nextLayers_; }
+
+    // Members of an encounter group, for the group manager.
+    struct GroupCount {
+        int alive = 0, dead = 0, inCombat = 0;
+    };
+    GroupCount countGroup(std::string_view group) const;
+    // Changes whenever countGroup could give a new answer.
+    uint32_t groupVersion() const { return groupVersion_; }
+
+private:
+    struct Timer {
+        uint64_t tick, order;
+        EntityId entity;
+        uint32_t life;
+        int token;
+        EntityId activator;
+        bool operator>(const Timer& o) const { return tick != o.tick ? tick > o.tick : order > o.order; }
+    };
+    bool layerWants(const Entity& e) const;
+    void bringIn(const std::vector<EntityId>& ids);
+    void takeOut(Entity& e);
+    void deliver();
+    void moveChildren(Entity& e, int depth);
+    void touchTriggers();
+
+    DeclLibrary& decls_;
+    JobLog& jobs_;
+    std::unordered_map<std::string, Factory> factories_;
+    std::unordered_map<std::string, std::shared_ptr<const ClipVolume>> clipCache_;
+    ClipSource clips_;
+    WorldOptions options_;
+    std::string map_;
+    std::deque<Entity> entities_;  // a deque: references survive additions
+    std::unordered_map<std::string, EntityId> byName_;  // lower case
+    std::vector<EntityId> thinkers_;
+    std::set<EntityId> touchable_, actors_;  // may hold entities that are gone
+    std::vector<std::string> dangling_;
+    std::set<std::string> layers_, nextLayers_;  // lower case
+    std::priority_queue<Timer, std::vector<Timer>, std::greater<Timer>> timers_;
+    struct Activation {
+        EntityId target, activator;
+    };
+    std::deque<Activation> queue_;
+    std::vector<Event> events_;
+    std::mt19937 rng_;
+    uint64_t tick_ = 0, order_ = 0;
+    uint32_t groupVersion_ = 0;
+    EntityId player_ = kNoEntity;
+};
+
+// The classes of entities.cpp, for World's constructor.
+void registerMissionClasses(World& world);
+
+// Seconds to whole steps, rounded up; at least 1.
+uint64_t ticksFor(double seconds);
+
+}  // namespace rage::game

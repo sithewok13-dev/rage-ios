@@ -8,7 +8,7 @@ add_test(NAME preview_cli COMMAND rage_preview --size 320x180 --stats --out ${CM
 if(TARGET rage_formats)
   file(GLOB RAGE_FORMAT_TESTS CONFIGURE_DEPENDS formats_*.cpp)
   add_executable(rage_formats_tests ${RAGE_FORMAT_TESTS} platform_main.cpp)
-  target_link_libraries(rage_formats_tests PRIVATE rage_formats)
+  target_link_libraries(rage_formats_tests PRIVATE rage_formats rage_software)
   rage_warnings(rage_formats_tests)
   add_test(NAME formats COMMAND rage_formats_tests ${CMAKE_CURRENT_BINARY_DIR})
 endif()
