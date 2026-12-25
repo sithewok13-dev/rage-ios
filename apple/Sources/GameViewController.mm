@@ -268,6 +268,15 @@ NSString* str(const std::string& s) {
     _panelBlocksPlay = YES;
     LevelRegistry* registry = _registry.get();
     dispatch_async(_loader, ^{
+        if (NSString* problem = [self unpackPacks]) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __weak GameViewController* weak = self;
+                [self showPanel:@"Could not unpack a zip" body:problem];
+                [self->_panel addButton:@"Try again" primary:YES action:^{ [weak checkFolder]; }];
+                [self->_panel addButton:@"Explore the test level" primary:NO action:^{ [weak playTestLevel]; }];
+            });
+            return;
+        }
         NSURL* folder = [GameFolder find];
         std::string note;
         std::vector<LevelRegistry::Entry> levels;
@@ -281,6 +290,26 @@ NSString* str(const std::string& s) {
     });
 }
 
+// Unpacks zips of game files the user put next to the game folder. Off the main thread. Returns
+// what went wrong, or nil.
+- (NSString*)unpackPacks {
+    NSArray<NSURL*>* packs = [GameFolder packs];
+    for (NSUInteger i = 0; i < packs.count; ++i) {
+        NSString* title = [NSString stringWithFormat:@"Unpacking %lu of %lu", (unsigned long)i + 1, (unsigned long)packs.count];
+        dispatch_async(dispatch_get_main_queue(), ^{ [self showPanel:title body:@"Keep the app open. This happens once."]; });
+        __block int shown = -1;
+        NSString* problem = [GameFolder unpack:packs[i] progress:^(float done) {
+            const int percent = int(done * 100);
+            if (percent == shown) return;
+            shown = percent;
+            NSString* text = [NSString stringWithFormat:@"%d%%\n\nKeep the app open. This happens once.", percent];
+            dispatch_async(dispatch_get_main_queue(), ^{ [self->_panel setTitle:title body:text]; });
+        }];
+        if (problem) return problem;
+    }
+    return nil;
+}
+
 - (void)showFolderPanel:(NSString*)note {
     __weak GameViewController* weak = self;
     BOOL readable = !_levels.empty();
@@ -290,7 +319,8 @@ NSString* str(const std::string& s) {
                         @"1.  Get the game's install folder from your computer onto this device, for example by "
                         @"cable, AirDrop or a USB drive.\n"
                         @"2.  In the Files app, open On My iPhone, then Rage.\n"
-                        @"3.  Put the folder there and name it “Rage”. It should contain a folder called “base”.\n\n"
+                        @"3.  Put the folder there and name it “Rage”. It should contain a folder called “base”. "
+                        @"Zips named “rage-…” can go there as they are.\n\n"
                         @"Then come back here. Until then you can walk around a built-in test level."];
     } else if (readable) {
         [self showPanel:@"Your game files are ready"
