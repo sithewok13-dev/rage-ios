@@ -52,6 +52,11 @@ public:
     void timer(World& world, Entity& self, int, EntityId activator) override { go(world, self, activator); }
     void state(StateIo& io) override { io.io(armed_), io.io(spent_), io.io(next_); }
     bool idle() const override { return !armed_ || spent_; }
+    // Doctor Kvasir has one trigger for each of his visitor's errands, and their scenes are in layers. That it works
+    // again only then is a guess.
+    void cameBack(World&, Entity&, bool newTargets) override {
+        if (newTargets) spent_ = false;
+    }
 
 protected:
     // Asked before the trigger counts as used.
@@ -163,6 +168,8 @@ class TestPlayerLogic : public EntityLogic {
         fire(world, self, activator);
     }
     void state(StateIo& io) override { io.io(used_); }
+    // Once in a visit: the gate of Wellspring asks such a one each time that somebody goes in on foot.
+    void cameBack(World&, Entity&, bool) override { used_ = false; }
     bool used_ = false;
 };
 
@@ -341,6 +348,7 @@ private:
         for (const std::string& t : self.targets) {
             Entity* e = world.find(t);
             if (DoorLogic* d = doorOf(e)) d->setLocked(world, *e, lock_);
+            else if (e && e->logic) e->logic->lock(world, *e, lock_);
         }
     }
     bool lock_;
@@ -515,23 +523,30 @@ class SetCombatStageLogic : public EntityLogic {
 
 // idAnimCamera: the host plays the cinematic and reports its end.
 class CameraLogic : public EntityLogic {
+    void spawn(World&, Entity& self) override { pauses_ = self.fields.boolean("shouldPauseOnStart"); }
     void activate(World& world, Entity& self, EntityId activator) override {
-        if (playing_) return;
-        playing_ = true;
+        if (playing_) {  // one that stood still at its first picture goes on
+            if (held_) held_ = false, world.emit(Type::Signal, self.id, activator, "film on");
+            return;
+        }
+        playing_ = true, held_ = pauses_;
         activator_ = activator;
         world.emit(Type::CinematicStarted, self.id, activator, self.fields.text("animationName"));
     }
     void cinematicDone(World& world, Entity& self) override {
         if (!playing_) return;
-        playing_ = false;
+        playing_ = held_ = false;
         world.activateByName(self.fields.text("triggerWhenDone"), activator_);
         world.activateTargets(self, activator_);
     }
-    void state(StateIo& io) override { io.io(playing_), io.io(activator_); }
+    void state(StateIo& io) override {
+        io.io(playing_), io.io(activator_);
+        if (pauses_) io.io(held_);
+    }
     void resumed(World& world, Entity& self) override {  // from its beginning
         if (playing_) world.emit(Type::CinematicStarted, self.id, activator_, self.fields.text("animationName"));
     }
-    bool playing_ = false;
+    bool playing_ = false, pauses_ = false, held_ = false;
     EntityId activator_ = kNoEntity;
 };
 

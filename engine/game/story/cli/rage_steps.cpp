@@ -23,11 +23,13 @@ const char* kUsage =
 //   talk DECL       to whoever has this interaction, taking every job he offers, until he has nothing more to say
 //   take NAME       an item, once it can be taken
 //   stand NAME      in the middle of a volume, or where a thing is
+//   touch NAME      in the middle of the first piece of a volume, for those that are walls around a place
 //   use NAME        a thing
 //   trigger NAME    in place of what is not played here
 //   wait SECONDS    or less, if the jobs are done before
 //   go NAME         leave by this volume
 //   accept JOB      without anybody
+//   buy ITEM        from whoever sells it, for the money that he wants
 //   look NAME       says where a thing is, which way it points and what it offers
 struct Script {
     const char *step, *actions;
@@ -49,6 +51,24 @@ const Script kScripts[] = {
     {"message", "talk hagar/dan"},
     {"gate", "talk wellspring/guard1\nwait 60\ngo volume_showgui_wellspring_foot"},
     {"mayor", "talk wellspring/mayor_clayton_layer1"},
+    {"end", "talk wellspring/mayor_clayton_layer1"},
+    {"clothes", "stand triggers_jobs_testplayer_getarmor\nwait 1\ntalk wellspring/coffer\ntalk wellspring/mayor_clayton_layer1"},
+    {"garage", "stand triggers_jobs_testplayer_rentgarage\nwait 1\ntalk wellspring/mick_layer1\nwait 2\ntalk wellspring/sheriff_black"},
+    {"arming", "talk wellspring/rusty\ntalk wellspring/slim"},
+    {"guns", "talk wellspring/rusty\nbuy inventory/vehicleupgrades/class2/dunebuster/weapons_machine_guns\nwait 1\ntalk wellspring/sheriff_black\ngo volume_showgui_leveltransition_garage"},
+    {"dan", "talk hagar/dan\nwait 6\ntake prop_weapon_crossbow_1\nwait 3\ngo volume_showgui_leveltransition_vehicle_into_wellspring"},
+    {"back", "talk wellspring/mayor_clayton_layer2\ngo volume_showgui_leveltransition_1"},
+    {"crater", "touch msf_triggers_trigger_1\nwait 1\ntouch msf_triggers_trigger_3\nwait 5\nuse msf_func_mover_panel_1\nwait 30\ntake prop_pickup_jobitems_feltrite_sample_2\nwait 1\ngo volume_showgui_leveltransition_vehicle_into_wellspring"},
+    {"crater_back", "talk wellspring/mayor_clayton_layer2\ngo volume_showgui_leveltransition_garage"},
+    {"kvasir", "use func_mover_kvasir_intercomm_brush\nwait 40\ngo volume_showgui_leveltransition_scientist"},
+    {"doctor", "stand triggers_trigger_approached_kvasir\nwait 30\nuse func_mover_placeforfeltrite\nwait 90\ntalk wasteland1/doctor_kvasir\ngo volume_showgui_leveltransition_fel_accpt"},
+    {"deadcity", "go volume_showgui_leveltransition_deadcity_1"},
+    {"streets", "go volume_showgui_leveltransition_dc_central"},
+    {"hospital", "take prop_inventory_jobitems_defib_upgrade_1\nwait 1\ngo volume_showgui_leveltransition_wl"},
+    {"way_back", "go volume_showgui_leveltransition_scientist"},
+    {"doctor_back", "stand triggers_trigger_approached_kvasir\nwait 90\ngo volume_showgui_leveltransition_upgrade_rdy"},
+    {"home", "go volume_showgui_wellspring_foot"},
+    {"report", "talk wellspring/mayor_clayton_layer2"},
 };
 
 int failures = 0;
@@ -73,7 +93,7 @@ void talk(Session& s, const std::string& decl) {
     double quiet = 0;
     for (double t = 0; t < 240 && quiet < 1; t += 0.25) {
         if (s.people->offer()) {
-            std::printf("  takes the job %s\n", s.people->offer()->job.c_str());
+            std::printf("  takes the %s %s\n", s.people->offer()->race.empty() ? "job" : "race", (s.people->offer()->job + s.people->offer()->race).c_str());
             s.people->answer(*s.world, true);
         } else if (s.people->usable() == e->id) {
             const size_t before = s.said.size();
@@ -116,6 +136,15 @@ void act(Session& s, size_t step, const std::string& verb, const std::string& wh
     if (verb == "talk") return talk(s, what);
     if (verb == "go") return leaveBy(s, what);
     if (verb == "accept") return void(s.world->applyJob(what, JobState::Accepted));
+    if (verb == "buy") {
+        // Guns for vehicles are paid with what races bring.
+        const Field* d = s.decls.find("vehicleupgrade", what);
+        const std::string money = "inventory/currency/race_certificates";
+        const int price = d ? int(d->number("edit.price")) : -1;
+        if (price < 0 || s.story.count(money) < price) return fail("cannot pay for " + what);
+        s.story.give(money, -price), s.story.receive(what, 1);
+        return s.step();
+    }
     if (verb == "wait") {
         const auto want = goals(step);
         const double seconds = std::strtod(what.c_str(), nullptr);
@@ -133,6 +162,10 @@ void act(Session& s, size_t step, const std::string& verb, const std::string& wh
     } else if (verb == "stand") {
         const Vec3 c = e->clipBounds.center();
         s.stand(e->clip ? Vec3{c.x, c.y, e->clipBounds.min.z} : e->origin, s.who.yaw);
+    } else if (verb == "touch" && e->clip) {
+        // Some are walls around a place, with nothing in their middle.
+        const Vec3 c = e->clip->pieces.empty() ? Vec3{} : e->clip->pieces[0].bounds.center();
+        s.stand(e->origin + e->axis.toWorld(c) - Vec3{0, 0, kEyes / 2}, s.who.yaw);
     } else if (verb == "look") {
         const char* const offer = s.world->promptOf(*e);
         std::printf("  %s, at %.0f %.0f %.0f, ahead %.2f %.2f %.2f%s%s\n", e->present() ? "there" : "not there", double(e->origin.x), double(e->origin.y), double(e->origin.z),

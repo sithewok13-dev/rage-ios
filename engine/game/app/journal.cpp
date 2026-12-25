@@ -1,0 +1,45 @@
+#include "engine/game/app/journal.h"
+
+#include <algorithm>
+
+namespace rage::app {
+
+using State = JournalJob::State;
+
+Journal readJournal(game::Game& game) {
+    Journal j;
+    j.next = game.hud().objective;
+    for (const game::Game::OpenJob& o : game.openJobs()) j.jobs.push_back({o.title, o.text == o.title ? "" : o.text, o.done ? State::HandIn : State::Open});
+    // What has to be handed in can be finished right away.
+    std::stable_sort(j.jobs.begin(), j.jobs.end(), [](const JournalJob& a, const JournalJob& b) { return a.state == State::HandIn && b.state != State::HandIn; });
+    if (game::Story* story = game.story()) {
+        const game::StringTable& strings = game.assets().strings;
+        const size_t open = j.jobs.size();
+        for (const auto& [job, state] : story->jobs().states()) {
+            // Many are only switches behind the scenes: they have no summary.
+            if (state != game::JobState::Completed) continue;
+            std::string title = strings.get(story->jobs().jobName(job)), text = strings.get(story->jobs().jobSummary(job));
+            if (title.empty() || text.empty()) continue;
+            const bool twice = std::any_of(j.jobs.begin() + std::ptrdiff_t(open), j.jobs.end(), [&](const JournalJob& o) { return o.title == title; });
+            if (!twice) j.jobs.push_back({std::move(title), std::move(text), State::Done});
+        }
+    }
+    return j;
+}
+
+MapMarks readMarks(game::Game& game) {
+    MapMarks m;
+    m.known = true, m.player = game.playerFeet(), m.yaw = game.view().yaw;
+    if (game::Game::Car* car = game.car()) {
+        m.carAt = car->vehicle.position(), m.car = !car->driven;
+        if (car->driven) m.player = m.carAt;
+    }
+    if (game::Story* story = game.story()) {
+        const game::Objective o = story->objective(game.world());
+        m.goal = o.hasPlace, m.goalAt = o.place;
+        if (m.goal && game.guide().known()) m.way = game.guide().line();
+    }
+    return m;
+}
+
+}  // namespace rage::app

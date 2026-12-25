@@ -1,6 +1,7 @@
 // Tests of the campaign around the levels: talking, jobs, travel and saves. All data here is made up.
 #include "tests/check.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <map>
@@ -530,6 +531,118 @@ TEST(a_job_that_is_only_to_talk) {
     r.people->answer(*r.world, true);
     r.steps(20);
     CHECK(r.story.jobs().state("jobs/see_ann") == JobState::Completed && r.story.jobs().state("jobs/see_bob") == JobState::ReadyToTurnIn);
+}
+
+TEST(things_can_bring_more_things) {
+    Rig r;
+    r.files["vehicleupgrade/inventory/vehicleupgrades/gun"] = "{ edit = { displayName = \"#gun\"; giveItemsOnReceive = { num = 1; item[0] = \"inventory/proof\"; }"
+                                             " giveItemsOnRecieveWithCount = { num = 1; item[0] = { item = \"ammo/belt\"; count = 800; } } } }";
+    r.files["inventoryitem/inventory/loop"] = "{ edit = { giveItemsOnReceive = { num = 1; item[0] = \"inventory/loop\"; } } }";
+    r.story.newGame("town", "spot_a");
+    r.story.receive("inventory/vehicleupgrades/gun", 1);
+    CHECK(r.story.count("inventory/vehicleupgrades/gun") == 1 && r.story.count("inventory/proof") == 1 && r.story.count("ammo/belt") == 800);
+    CHECK(r.story.takeNotices().size() == 3);
+    r.story.receive("inventory/loop", 1);  // must come to an end
+    CHECK(r.story.count("inventory/loop") >= 1);
+}
+
+TEST(a_race_pays_for_the_place) {
+    Rig r;
+    r.files["job/jobs/won"] = r.files["job/jobs/lost"] = "{ edit = { } }";
+    r.files["race/races/oval"] =
+        "{ edit = { raceCertificateRewards = { certificateType = \"money/race\"; tokenType = \"money/ever\"; firstPlaceCount = 15; secondPlaceCount = 10; thirdPlaceCount = 5; }"
+        " raceRewards = { num = 2; item[0] = { conditionType = \"REWARD_CONDITION_WIN\"; prizeType = \"RACE_PRIZE_GIVE_JOB\"; jobDecl = \"jobs/won\"; }"
+        " item[1] = { conditionType = \"REWARD_CONDITION_FAILED\"; prizeType = \"RACE_PRIZE_READYTOTURNIN_JOB\"; jobDecl = \"jobs/lost\"; } } } }";
+    r.story.newGame("town", "spot_a");
+    r.story.raceOver("races/nowhere", 1);
+    CHECK(r.story.count("money/race") == 0);
+    r.story.raceOver("races/oval", 2);
+    CHECK(r.story.count("money/race") == 10 && r.story.count("money/ever") == 10);
+    CHECK(r.story.jobs().state("jobs/won") == JobState::None && r.story.jobs().state("jobs/lost") == JobState::ReadyToTurnIn);
+    r.story.raceOver("races/oval", 1);
+    CHECK(r.story.count("money/race") == 25 && r.story.jobs().state("jobs/won") == JobState::Accepted);
+    r.story.raceOver("races/oval", 0), r.story.raceOver("races/oval", 4);
+    CHECK(r.story.count("money/race") == 25);
+}
+
+TEST(the_first_time_trial_is_won_by_asking) {
+    Rig r;
+    r.files["racecircuit/circuit_a"] = "{ edit = { circuitRaces = { num = 2; item[0] = \"races/others\"; item[1] = \"races/alone\"; } } }";
+    r.files["race/races/others"] = "{ edit = { raceDescription = \"about/others\"; } }";
+    r.files["race/races/alone"] = "{ edit = { raceDescription = \"about/alone\"; raceCertificateRewards = { certificateType = \"money/race\"; tokenType = \"money/ever\"; firstPlaceCount = 15; } } }";
+    r.files["racedescription/about/others"] = "{ edit = { raceType = \"RACETYPE_RACE\"; } }";
+    r.files["racedescription/about/alone"] = "{ edit = { raceType = \"RACETYPE_TIMETRIAL\"; raceName = \"#oval\"; } }";
+    r.files["aiplayerinteraction/talk/ann"] = "{ edit = { interactList = { num = 1; item[0] = { interactName = \"Races\"; messageVO = \"vo/races\"; messageExpiresInteraction = false;"
+                                              " raceCircuits = { num = 2; item[0] = \"circuit_none\"; item[1] = \"circuit_a\"; } } } } }";
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    const auto asked = [&] {
+        for (int n = 0; n < 6 && !r.people->offer(); ++n) r.people->use(*r.world), r.steps(20);
+        return r.people->offer() ? r.people->offer()->race : std::string();
+    };
+    CHECK(asked() == "races/alone");
+    r.people->answer(*r.world, false);
+    CHECK(r.story.count("money/race") == 0 && asked() == "races/alone");
+    r.people->answer(*r.world, true);
+    CHECK(r.story.count("money/race") == 15 && asked().empty());
+}
+
+TEST(one_suit_of_several_is_free) {
+    Rig r;
+    r.files["job/jobs/dress"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; } } } }";
+    r.files["playerarmor/suit/red"] = "{ edit = { displayName = \"#red\"; } }";
+    r.files["playerarmor/suit/blue"] = "{ edit = { displayName = \"#blue\"; } }";
+    r.files["aiplayerinteraction/talk/ann"] =
+        "{ edit = { approachRadius = 150; departureRadius = 300; interactList = { num = 1; item[0] = { interactName = \"Suits\"; messageVO = \"vo/choose\"; oneOffClothesInteraction = {"
+        " jobToSetReady = \"jobs/dress\"; clothingData = { num = 2; item[0] = { clothing = \"suit/red\"; responseVO = \"vo/red\"; } item[1] = { clothing = \"suit/blue\"; responseVO = \"vo/blue\"; } } } } } } }";
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/dress", JobState::Accepted);
+    const auto next = [&] {
+        for (int n = 0; n < 20 && !r.people->offer(); ++n) r.people->use(*r.world), r.steps(20);
+        return r.people->offer() ? r.people->offer()->item : std::string();
+    };
+    CHECK(next() == "suit/red");
+    r.people->answer(*r.world, false);
+    CHECK(next() == "suit/blue");
+    r.people->answer(*r.world, false);
+    CHECK(next() == "suit/red" && r.story.count("suit/red") == 0);
+    r.people->answer(*r.world, false);
+    CHECK(next() == "suit/blue");
+    r.people->answer(*r.world, true);
+    r.steps(20);
+    CHECK(r.story.count("suit/blue") == 1 && r.story.count("suit/red") == 0 && r.story.jobs().state("jobs/dress") == JobState::ReadyToTurnIn);
+    CHECK(std::count(r.subtitles.begin(), r.subtitles.end(), "#vo/blue") == 1);
+}
+
+TEST(a_job_for_somebody_else_is_not_paid_here) {
+    // Ann sends the player to Bob, who has the word of thanks.
+    Rig r;
+    r.files["job/jobs/parcel"] = "{ edit = { completeNPCName = \"#bob\"; } }";
+    const auto talk = [](const std::string& more) {
+        return "{ edit = { interactList = { num = 1; item[0] = { interactName = \"Parcel\"; interactionJob = \"jobs/parcel\"; interactionJobVO = { jobInProgressVO = \"vo/go\"; " + more + "} } } } }";
+    };
+    r.files["aiplayerinteraction/talk/ann"] = talk("");
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/parcel", JobState::ReadyToTurnIn);
+    for (int n = 0; n < 5; ++n) r.people->use(*r.world), r.steps(20);
+    CHECK(r.story.jobs().state("jobs/parcel") == JobState::ReadyToTurnIn && r.subtitles == std::vector<std::string>{"#vo/go"});
+
+    // One who has a line for it does pay, whatever the job says; so does the one it names without a line.
+    for (const auto& [more, name] : {std::pair<std::string, std::string>{"jobCompleteVO = \"vo/thanks\"; ", "#ann"}, {"", "#bob"}}) {
+        DeclLibrary& d = r.decls;
+        Rig other;
+        other.files["job/jobs/parcel"] = "{ edit = { completeNPCName = \"#bob\"; } }";
+        Interactions all;
+        Interaction i;
+        i.job = "jobs/parcel", i.progressVo = "vo/go", i.completeVo = more.empty() ? "" : "vo/thanks";
+        all.list = {i};
+        markElsewhere(all, other.decls, name);
+        CHECK(!all.list[0].elsewhere);
+        markElsewhere(all, d, "#carl");
+        CHECK(all.list[0].elsewhere == more.empty());
+    }
 }
 
 int main() { return check::runAll(); }

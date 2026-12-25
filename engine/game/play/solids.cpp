@@ -175,7 +175,8 @@ ShapeSource shapesFromGame(const GameData& game) {
 }
 
 void LevelSolids::place(Item& i, const Entity& e) {
-    i.origin = e.origin, i.axis = e.axis;
+    i.of = e.origin, i.ofAxis = e.axis;
+    i.origin = e.origin + e.axis.toWorld(i.offset), i.axis = e.axis * i.turn;
     i.box = toWorld(i.shape->mesh.bounds(), i.origin, i.axis);
 }
 
@@ -185,7 +186,7 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
     for (const Entity& e : level.entities()) {
         const bool door = e.className == "idDoor_Parametric", mover = e.className == "idMover";
         const bool obstacle = e.className == "idAASObstacle";  // only for path finding
-        if (!door && !mover && !obstacle && e.className != "idDynamicEntity") continue;
+        if (!door && !mover && !obstacle && e.className != "idDynamicEntity" && e.className != "idTowerTurret") continue;
         if (!e.fields.boolean("solid", true) || e.fields.text("clipModelInfo.type") == "CLIPMODEL_NONE") continue;
         std::string name = e.fields.text("clipModelInfo.clipModelName");
         if (name.empty()) name = e.fields.text("renderModelInfo.model");
@@ -204,13 +205,22 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
     follow(level);
 }
 
+void LevelSolids::add(const World& level, EntityId entity, std::shared_ptr<const SolidShape> shape, Vec3 at, const Axis& turn) {
+    if (!shape || entity < 0 || size_t(entity) >= level.entities().size()) return;
+    Item i;
+    i.entity = entity, i.shape = std::move(shape), i.offset = at, i.turn = turn;
+    place(i, level.entities()[size_t(entity)]);
+    items_.push_back(std::move(i));
+    follow(level);
+}
+
 void LevelSolids::follow(const World& level) {
     for (std::vector<Aabb>& o : obstacles_) o.clear();
     for (Item& i : items_) {
         const Entity& e = level.entities()[size_t(i.entity)];
-        i.present = e.present();
+        i.present = e.present() && !(e.logic && e.logic->passable());
         if (!i.present) continue;
-        if (lengthSq(e.origin - i.origin) > 0 || lengthSq(e.axis.x - i.axis.x) + lengthSq(e.axis.z - i.axis.z) > 0) place(i, e);
+        if (lengthSq(e.origin - i.of) > 0 || lengthSq(e.axis.x - i.ofAxis.x) + lengthSq(e.axis.z - i.ofAxis.z) > 0) place(i, e);
         if (!i.blocksPaths) continue;
         if (!i.solid) {  // whatever it is made of
             obstacles_[size_t(Mover::Character)].push_back(i.box);
@@ -260,7 +270,7 @@ bool LevelSolids::Query::deepest(const Capsule& c, Vec3 feet, float tolerance, C
     for (const Item& i : s_.items_)
         if (i.present && i.solid && i.box.overlaps(box)) nearPlaced(i.shape->stops(mover_), i.origin, i.axis, c, feet, 0, take);
     for (const Body& b : s_.bodies) {
-        if (b.entity == self_ || feet.z > b.feet.z + b.height || feet.z + c.height < b.feet.z) continue;
+        if (!bodies_ || b.entity == self_ || feet.z > b.feet.z + b.height || feet.z + c.height < b.feet.z) continue;
         const Vec3 d{feet.x - b.feet.x, feet.y - b.feet.y, 0};
         const float l = length(d);
         k.normal = k.faceNormal = l > 0.01f ? d * (1 / l) : Vec3{1, 0, 0};

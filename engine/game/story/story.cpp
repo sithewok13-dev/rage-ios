@@ -18,11 +18,16 @@ constexpr int kMostItems = 1000000000;
 // several types.
 const Field* itemDecl(DeclLibrary& decls, const std::string& name) {
     const std::string type = name.substr(0, name.find('/'));
+    if (type == "vehicle") return decls.find("vehiclequickuseitem", name);
     if (type != "inventory") return decls.find(type, name);
+    if (name.compare(0, 26, "inventory/vehicleupgrades/") == 0) return decls.find("vehicleupgrade", name);
+    if (name.compare(0, 24, "inventory/collectorcard/") == 0) return decls.find("collectorcard", name);
     for (const char* t : {"inventoryitem", "health", "key"})
         if (const Field* d = decls.find(t, name)) return d;
     return nullptr;
 }
+
+int countOf(const Field& f) { return int(clampf(float(f.number("count", 1)), 0, 1e6f)); }
 
 // "game/wasteland1/wasteland1", from which the other levels of its folder are entered.
 bool isOpenCountry(const std::string& map) {
@@ -49,6 +54,14 @@ void Story::newGame(const std::string& map, const std::string& spot) {
     playSeconds_ = 0;
     for (const auto& [job, state] : {std::pair(kStartJob, JobState::Completed), std::pair(kFirstTalk, JobState::Accepted)})
         applyLayers(jobs_.setState(job, state, map));
+}
+
+void Story::newGameInArk() {
+    newGame(kFirstMap, kArkSpot);
+    // The level itself has this one accepted on arrival; nothing else has happened yet.
+    jobs_.restore({}, {});
+    layers_.clear(), items_.clear();
+    applyLayers(jobs_.setState(kStartJob, JobState::Completed, map_));
 }
 
 void Story::startAt(const std::string& map, const std::string& spot, const std::vector<std::pair<std::string, JobState>>& jobs, const std::set<std::string>& layers) {
@@ -153,15 +166,28 @@ void Story::notice(Notice n) {
 void Story::reward(const std::string& kind, const std::string& decl, int n, bool tell) {
     const bool item = kind == "JOBREWARD_ITEM";
     if (item || kind == "JOBREWARD_ITEM_REMOVE") {
-        give(decl, item ? n : -n);
-        if (!item || !tell) return;
-        const std::string name = lowerName(decl);
-        const Field* d = itemDecl(decls_, name);
-        notice({Notice::Kind::Item, d ? d->text("edit.displayName") : std::string(), name, n});
+        if (item) receive(decl, n, tell);
+        else give(decl, -n);
     } else if (kind == "JOBREWARD_GAMESTATEINT") {
         setGameState(decl, n);
     } else if (kind == "JOBREWARD_FACTION") {
         factions_.insert(lowerName(decl));
+    }
+}
+
+void Story::receive(const std::string& item, int n, bool tell) {
+    // What comes along may bring more, but none of it twice.
+    std::vector<std::pair<std::string, int>> all{{lowerName(item), n}};
+    std::set<std::string> seen;
+    for (size_t i = 0; i < all.size() && i < 64; ++i) {
+        const auto [name, count] = all[i];
+        if (name.empty() || count <= 0 || !seen.insert(name).second) continue;
+        give(name, count);
+        const Field* d = itemDecl(decls_, name);
+        if (tell) notice({Notice::Kind::Item, d ? d->text("edit.displayName") : std::string(), name, count});
+        if (!d) continue;
+        for (const std::string& more : d->names("edit.giveItemsOnReceive")) all.emplace_back(lowerName(more), 1);
+        for (const Field* more : d->list("edit.giveItemsOnRecieveWithCount")) all.emplace_back(lowerName(more->text("item")), countOf(*more));  // spelled like that
     }
 }
 
@@ -182,6 +208,28 @@ bool Story::take(World& world, EntityId id) {
     reward("JOBREWARD_ITEM", item, n, true);
     world.itemTaken(id);
     return true;
+}
+
+void Story::raceOver(const std::string& race, int place, World* world) {
+    const Field* d = decls_.find("race", race);
+    if (!d) return;
+    const char* const counts[] = {"firstPlaceCount", "secondPlaceCount", "thirdPlaceCount"};
+    const int certificates = place >= 1 && place <= 3 ? int(clampf(float(d->number(std::string("edit.raceCertificateRewards.") + counts[place - 1])), 0, 1e6f)) : 0;
+    if (certificates > 0) {
+        // One to pay with, one that counts all there ever were.
+        reward("JOBREWARD_ITEM", d->text("edit.raceCertificateRewards.certificateType"), certificates, true);
+        reward("JOBREWARD_ITEM", d->text("edit.raceCertificateRewards.tokenType"), certificates, false);
+    }
+    for (const Field* r : d->list("edit.raceRewards")) {
+        if (r->text("conditionType") != (place == 1 ? "REWARD_CONDITION_WIN" : "REWARD_CONDITION_FAILED")) continue;
+        const std::string kind = r->text("prizeType");
+        const JobState to = kind == "RACE_PRIZE_GIVE_JOB" ? JobState::Accepted : kind == "RACE_PRIZE_READYTOTURNIN_JOB" ? JobState::ReadyToTurnIn : kind == "RACE_PRIZE_FAIL_JOB" ? JobState::Failed : JobState::None;
+        if (to == JobState::None) continue;
+        if (world)
+            world->applyJob(r->text("jobDecl"), to);
+        else
+            applyLayers(jobs_.setState(r->text("jobDecl"), to, map_));
+    }
 }
 
 // ---- Events.
@@ -240,14 +288,15 @@ void Story::step(World& world) {
     for (const std::string& job : ready) world.applyJob(job, JobState::ReadyToTurnIn);
 }
 
-const Interactions& Story::interactions(const std::string& decl) {
-    const std::string name = lowerName(decl);
-    const auto it = interactions_.find(name);
+const Interactions& Story::interactions(const std::string& decl, const std::string& npcName) {
+    const std::string name = lowerName(decl), key = name + "|" + npcName;
+    const auto it = interactions_.find(key);
     if (it != interactions_.end()) return it->second;
     const Field* d = decls_.find("aiplayerinteraction", name);
     Interactions read = d ? readInteractions(*d) : Interactions();
     for (Interaction& i : read.list) i.name = name + "#" + i.name;  // as People does it
-    return interactions_[name] = std::move(read);
+    markElsewhere(read, decls_, npcName);
+    return interactions_[key] = std::move(read);
 }
 
 int Story::waitingFor(World& world, const std::string& job) {
@@ -256,7 +305,7 @@ int Story::waitingFor(World& world, const std::string& job) {
         for (const Entity& e : world.entities()) {
             const std::string talks = e.fields.text("aiEditable.interactions.playerInteraction");
             if (talks.empty()) continue;
-            for (const Interaction& i : interactions(talks).list) {
+            for (const Interaction& i : interactions(talks, e.fields.text("npcName")).list) {
                 const Field* d = i.job.empty() ? nullptr : decls_.find("job", i.job);
                 if (!d || d->text("edit.jobType") == "JOBTYPE_OPTIONAL") continue;
                 std::set<std::string>& first = needs_[lowerName(i.job)];
@@ -318,7 +367,7 @@ Objective Story::objective(World& world) {
         for (const Entity& e : world.entities()) {
             if ((e.className != "idAI2" && e.className != "idAnimated_AnimWeb") || !e.present() || (e.actor && e.actor->dead)) continue;
             const std::string talks = e.fields.text("aiEditable.interactions.playerInteraction");
-            if (!talks.empty() && is(interactions(talks))) return &e;
+            if (!talks.empty() && is(interactions(talks, e.fields.text("npcName")))) return &e;
         }
         return nullptr;
     };
@@ -413,7 +462,7 @@ Objective Story::objectiveOf(World& world, const std::string& newest) {
         for (const Entity& e : world.entities()) {
             if ((e.className != "idAI2" && e.className != "idAnimated_AnimWeb") || !e.present() || (e.actor && e.actor->dead)) continue;
             const std::string talks = e.fields.text("aiEditable.interactions.playerInteraction");
-            if (!talks.empty() && is(interactions(talks))) return &e;
+            if (!talks.empty() && is(interactions(talks, e.fields.text("npcName")))) return &e;
         }
         return nullptr;
     };
@@ -439,7 +488,7 @@ Objective Story::objectiveOf(World& world, const std::string& newest) {
     if (ready) {
         // Whoever takes it, here or outside.
         if (!there(person([&](const Interactions& all) {
-                return std::any_of(all.list.begin(), all.list.end(), [&](const Interaction& i) { return i.job == o.job; });
+                return std::any_of(all.list.begin(), all.list.end(), [&](const Interaction& i) { return i.job == o.job && !i.elsewhere; });
             }))) {
             // Or the one it names, though he has no lines of his own for it.
             const std::string who = job->text("edit.completeNPCName");
