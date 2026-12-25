@@ -1,0 +1,76 @@
+// Everything a playable level needs besides what is drawn of it. Filled from the game's data by loadGameAssets,
+// off the main thread, or by hand in tests.
+#pragma once
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+
+#include "engine/ai/nav/nav_mesh.h"
+#include "engine/formats/resources.h"
+#include "engine/game/play/character_model.h"
+#include "engine/game/play/script_flights.h"
+#include "engine/game/play/solids.h"
+#include "engine/game/play/strings.h"
+#include "engine/game/play/weapon.h"
+#include "engine/game/world/world.h"
+#include "engine/scene/level_provider.h"
+
+namespace rage::game {
+
+// Pictures the game draws itself, as meshes of the scene: see addEffects.
+struct EffectMeshes {
+    uint32_t glow = kNone;    // a unit square facing +x with a soft white disc
+    uint32_t mark = kNone;    // the same with a dark spot, for bullet holes
+    uint32_t streak = kNone;  // two crossed unit strips along +x from 0 to 1, for tracers
+};
+// Appends them with their materials and textures. Call before the scene goes to the renderer.
+EffectMeshes addEffects(Scene& scene);
+
+struct GameAssets {
+    std::string map;           // "game/wasteland1/ghost_hideout"
+    std::string playerStart;   // empty: the level's default
+    std::string entities;      // text of the .entities file
+    std::shared_ptr<DeclLibrary> decls;
+    ClipSource volumes;
+    ShapeSource shapes;
+    SolidWorld solids;
+    NavMesh nav;               // may be empty: characters then walk straight at things
+    StringTable strings;
+    std::map<std::string, Flight> flights;  // of movers, by script object
+    AnimSource anims;          // may be null; nothing is animated then
+
+    // Length of a cinematic, and the entities it sets off on the way with their times. May be null.
+    struct Film {
+        float seconds = 0;
+        std::vector<std::pair<float, std::string>> triggers;
+    };
+    std::function<bool(const std::string& model, const std::string& animation, Film& out)> films;
+
+    std::map<std::string, std::shared_ptr<CharacterModel>> models;  // by lower case name of the md6 def
+    struct ObjectMesh {
+        uint32_t mesh = kNone;
+        Vec3 scale{1, 1, 1};
+        Vec4 tint{1, 1, 1, 1};
+    };
+    std::map<std::string, ObjectMesh> objects;  // level objects that may move, by lower case name of the entity
+    EffectMeshes effects;
+    float unitsPerMeter = 39.37f;
+
+    std::shared_ptr<const GameData> game;     // kept open for sounds and animations read later
+    std::shared_ptr<ClipLibrary> clips;
+
+    const CharacterModel* model(const std::string& def) const;
+    // What to pass to the level loader so that the scene has what the game draws. Moves the vertices out.
+    void addTo(LoadOptions& options);
+    // Finds the meshes again in the loaded scene and adds the effects.
+    void bind(Scene& scene);
+};
+
+// Whether a level has a mission this code can play. `level` is a LevelInfo::id.
+bool isPlayable(const std::string& level);
+std::string mapOfLevel(const std::string& level);
+
+bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error);
+
+}  // namespace rage::game

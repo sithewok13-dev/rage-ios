@@ -1,0 +1,209 @@
+#include "engine/game/play/assets.h"
+
+#include <set>
+
+#include "engine/formats/level.h"
+#include "engine/game/world/game_level.h"
+
+namespace rage::game {
+namespace {
+
+constexpr const char* kHands = "player/fp_hands.md6";
+constexpr const char* kCharacterNav = "aas_monster48";
+
+bool movable(const std::string&, const std::string& className) {
+    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable"};
+    return kinds.count(className) != 0;
+}
+
+uint32_t addMaterial(Scene& scene, const char* name, const std::function<Vec4(float r)>& shade) {
+    constexpr uint32_t kSize = 64;
+    std::vector<uint8_t> pixels(kSize * kSize * 4);
+    for (uint32_t y = 0; y < kSize; ++y)
+        for (uint32_t x = 0; x < kSize; ++x) {
+            const float u = (float(x) + 0.5f) / kSize * 2 - 1, v = (float(y) + 0.5f) / kSize * 2 - 1;
+            const Vec4 c = shade(std::sqrt(u * u + v * v));
+            const float parts[4] = {c.x, c.y, c.z, c.w};
+            for (int i = 0; i < 4; ++i) pixels[(y * kSize + x) * 4 + size_t(i)] = uint8_t(clampf(parts[i], 0, 1) * 255 + 0.5f);
+        }
+    Material m;
+    m.name = name;
+    m.albedoTexture = uint32_t(scene.textures.size());
+    m.alphaMode = AlphaMode::Blend;
+    m.twoSided = m.unlit = true;
+    scene.textures.push_back(makeTextureRGBA8(name, kSize, kSize, std::move(pixels)));
+    scene.materials.push_back(m);
+    return uint32_t(scene.materials.size() - 1);
+}
+
+void addQuad(Mesh& mesh, const Vec3 (&p)[4], Vec3 normal) {
+    const Vec2 uv[4] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+    const uint32_t base = uint32_t(mesh.vertices.size());
+    for (int i = 0; i < 4; ++i) {
+        Vertex v;
+        v.position = p[i], v.normal = normal, v.uv = uv[i];
+        const Vec3 t = normalize(p[1] - p[0]);
+        v.tangent = {t.x, t.y, t.z, 1};
+        mesh.vertices.push_back(v);
+    }
+    for (uint32_t i : {0u, 1u, 2u, 0u, 2u, 3u}) mesh.indices.push_back(base + i);
+}
+
+uint32_t addMesh(Scene& scene, Mesh mesh, uint32_t material) {
+    Submesh s;
+    s.indexCount = uint32_t(mesh.indices.size());
+    s.material = material;
+    mesh.submeshes.push_back(s);
+    scene.meshes.push_back(std::move(mesh));
+    return uint32_t(scene.meshes.size() - 1);
+}
+
+}  // namespace
+
+EffectMeshes addEffects(Scene& scene) {
+    EffectMeshes e;
+    const uint32_t glow = addMaterial(scene, "effect glow", [](float r) {
+        const float a = clampf(1 - r, 0, 1);
+        return Vec4{1, 1, 1, a * a * (3 - 2 * a)};
+    });
+    const uint32_t mark = addMaterial(scene, "effect mark", [](float r) {
+        const float a = clampf((1 - r) * 2.2f, 0, 1);
+        const float c = r < 0.35f ? 0.05f : 0.3f;
+        return Vec4{c, c, c, a};
+    });
+    Mesh square;
+    square.name = "effect glow";
+    addQuad(square, {{0, -0.5f, -0.5f}, {0, 0.5f, -0.5f}, {0, 0.5f, 0.5f}, {0, -0.5f, 0.5f}}, {1, 0, 0});
+    Mesh spot = square, streak;
+    spot.name = "effect mark", streak.name = "effect streak";
+    addQuad(streak, {{0, -0.5f, 0}, {1, -0.5f, 0}, {1, 0.5f, 0}, {0, 0.5f, 0}}, {0, 0, 1});
+    addQuad(streak, {{0, 0, -0.5f}, {1, 0, -0.5f}, {1, 0, 0.5f}, {0, 0, 0.5f}}, {0, -1, 0});
+    e.glow = addMesh(scene, std::move(square), glow);
+    e.mark = addMesh(scene, std::move(spot), mark);
+    e.streak = addMesh(scene, std::move(streak), glow);
+    return e;
+}
+
+const CharacterModel* GameAssets::model(const std::string& def) const {
+    const auto it = models.find(lowerName(def));
+    return it == models.end() ? nullptr : it->second.get();
+}
+
+void GameAssets::addTo(LoadOptions& options) {
+    std::set<std::string> done;
+    for (auto& [name, m] : models) {
+        AnimatedModel& a = m->model;
+        if (a.vertices.empty() || !done.insert(m->meshName).second) continue;
+        LoadOptions::ExtraMesh x;
+        x.mesh.name = m->meshName;
+        x.mesh.vertices = std::move(a.vertices);
+        x.mesh.indices = std::move(a.indices);
+        x.mesh.skin.resize(a.weights.size());
+        for (size_t i = 0; i < a.weights.size(); ++i) std::memcpy(x.mesh.skin[i].joints, a.weights[i].joints, 4), std::memcpy(x.mesh.skin[i].weights, a.weights[i].weights, 4);
+        for (const AnimatedModel::Part& p : a.parts) {
+            Submesh s;
+            s.firstIndex = p.firstIndex, s.indexCount = p.indexCount, s.material = uint32_t(x.materials.size());
+            x.mesh.submeshes.push_back(s);
+            x.materials.push_back(p.material);
+        }
+        options.extraMeshes.push_back(std::move(x));
+    }
+    for (auto& [name, m] : models) {
+        m->model.vertices = {}, m->model.weights = {}, m->model.indices = {};
+    }
+    options.movable = movable;
+}
+
+void GameAssets::bind(Scene& scene) {
+    for (auto& [name, m] : models) m->mesh = findMesh(scene, m->meshName);
+    objects.clear();
+    for (const SceneObject& o : scene.objects) {
+        const float* t = o.transform.m;
+        objects[lowerName(o.name)] = {o.mesh, {length(Vec3{t[0], t[1], t[2]}), length(Vec3{t[4], t[5], t[6]}), length(Vec3{t[8], t[9], t[10]})}, o.tint};
+    }
+    effects = addEffects(scene);
+    unitsPerMeter = scene.unitsPerMeter;
+}
+
+std::string mapOfLevel(const std::string& level) {
+    const size_t colon = level.find(':');
+    return colon == std::string::npos ? level : level.substr(colon + 1);
+}
+
+bool isPlayable(const std::string& level) {
+    return level.compare(0, 3, "sp:") == 0 && mapOfLevel(level) == "game/wasteland1/ghost_hideout";
+}
+
+bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error) {
+    out = GameAssets();
+    out.map = map;
+    out.playerStart = "player_start_1";
+    auto game = std::make_shared<GameData>();
+    if (!game->open(gameDir, GameData::Mode::SinglePlayer, error)) return false;
+    out.game = game;
+    std::vector<uint8_t> bytes;
+    if (!game->readFile(entitiesPath(map), bytes, error)) return false;
+    out.entities.assign(bytes.begin(), bytes.end());
+    if (!loadSolidWorld(*game, map, out.solids, error)) return false;
+    std::string ignored;
+    if (!loadNavMesh(*game, map, kCharacterNav, out.nav, ignored)) out.nav = NavMesh();
+    out.decls = std::make_shared<DeclLibrary>(DeclLibrary::fromGame(*game));
+    out.volumes = clipsFromGame(*game);
+    out.shapes = shapesFromGame(*game);
+    if (game->readFile("strings/english.lang", bytes, ignored))
+        out.strings.load({reinterpret_cast<const char*>(bytes.data()), bytes.size()});
+    if (game->readFile("maps/" + map + ".script", bytes, ignored)) out.flights = readFlights({bytes.begin(), bytes.end()});
+    out.clips = std::make_shared<ClipLibrary>(*game);
+    out.anims = [clips = out.clips](const Md6Def& def, const std::string& alias, size_t variation) { return clips->find(def, alias, variation); };
+    out.films = [game, clips = out.clips](const std::string& model, const std::string& animation, GameAssets::Film& film) {
+        Md6Def def;
+        std::string why;
+        if (!loadMd6Def(*game, model, def, why)) return false;
+        const std::shared_ptr<const AnimClip> clip = clips->find(def, animation);
+        if (!clip || clip->framesPerSecond() <= 0) return false;
+        film.seconds = clip->seconds();
+        if (const AnimEvents* events = def.eventsOf(clip->name()))
+            for (const AnimEvent& e : events->events)
+                if (e.type == "ae_trigger" && !e.parameters.empty())
+                    film.triggers.push_back({float(e.frame) / float(clip->framesPerSecond()), e.parameters[0].second});
+        return true;
+    };
+
+    // The models of the characters in the level, of what they carry and of the player's own hands.
+    std::set<std::string> wanted = {kHands}, hidden, weapons = {"weapon/pistol"};
+    EntityFile file;
+    parseEntities(out.entities, file, ignored, [&](const LevelEntity& e, const DeclNode* edit) {
+        if (e.className != "idAI2") return;
+        wanted.insert(lowerName(e.renderModel));
+        const Field f = fieldsFrom(edit);
+        for (const Field* item : f.list("startingInventory")) weapons.insert(item->text("inventoryDecl"));
+    });
+    for (const std::string& w : weapons) {
+        WeaponDef def;
+        if (w.compare(0, 7, "weapon/") != 0 || !readWeapon(*out.decls, w, def)) continue;
+        if (w == "weapon/pistol") {
+            wanted.insert(lowerName(def.handsModel));
+            // The model has parts for every kind of ammunition.
+            if (const Field* a = out.decls->find("ammo", def.ammo))
+                for (const std::string& part : a->names("edit.meshesHiddenOnWeapon")) hidden.insert(lowerName(def.handsModel + " " + part));
+        }
+        else if (!def.worldModel.empty()) wanted.insert(lowerName(def.worldModel));
+    }
+    // Several definitions share a mesh; its vertices are wanted once.
+    for (const std::string& name : wanted) {
+        auto m = std::make_shared<CharacterModel>();
+        if (name.empty() || !loadAnimatedModel(*game, name, "", m->model, ignored)) continue;
+        m->def = name;
+        m->meshName = m->model.def.mesh;
+        std::vector<AnimatedModel::Part>& parts = m->model.parts;
+        parts.erase(std::remove_if(parts.begin(), parts.end(), [&](const auto& p) { return hidden.count(lowerName(name + " " + p.surface)); }), parts.end());
+        m->hitBoxes = makeHitBoxes(m->model);
+        if (const JointGroup* g = m->model.def.group("headTrackingGroup", "aim")) m->aim = jointShares(*g, m->model.skeleton);
+        if (!m->aim.empty()) findDeathClips(*m, out.anims);
+        out.models[name] = std::move(m);
+    }
+    if (!out.model(kHands)) return error = map + ": the player's hands could not be read", false;
+    return true;
+}
+
+}  // namespace rage::game

@@ -1,0 +1,100 @@
+// Everything solid in a level: the world's collision model, doors, movers and props that come and go,
+// and the bodies of characters. Movement, bullets and sight all ask here.
+#pragma once
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "engine/ai/nav/world_trace.h"
+#include "engine/core/character_motion.h"
+#include "engine/formats/bcm.h"
+#include "engine/game/world/world.h"
+
+namespace rage {
+class GameData;
+}
+
+namespace rage::game {
+
+enum class Mover : uint8_t { Player, Character };  // whose clip surfaces count besides solid ones
+
+// The static part, shared by several playthroughs.
+class SolidWorld {
+public:
+    void build(BcmModel model);  // with its chunks
+    const BcmModel& model() const { return model_; }
+    const TriangleBvh& solid() const { return solid_; }
+    const TriangleBvh& clip(Mover m) const { return m == Mover::Player ? playerClip_ : characterClip_; }
+    bool empty() const { return solid_.empty(); }
+
+private:
+    BcmModel model_;
+    TriangleBvh solid_, playerClip_, characterClip_;  // the clips without what is solid anyway
+};
+bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& out, std::string& error);
+
+// The shape of something that can move, in its own space.
+struct SolidShape {
+    BcmModel model;
+    TriangleBvh mesh;  // what stops anyone
+};
+// By clip model name; null when there is none or nothing in it is solid.
+using ShapeSource = std::function<std::shared_ptr<const SolidShape>(const std::string& name)>;
+ShapeSource shapesFromGame(const GameData& game);
+std::shared_ptr<const SolidShape> makeShape(BcmModel model);
+
+class LevelSolids {
+public:
+    explicit LevelSolids(const SolidWorld& world) : world_(world) {}
+
+    // Collects the doors, movers and solid props of a level. Call once after loading it.
+    void collect(const World& level, const ShapeSource& shapes);
+    // Follows them; call after each World::step.
+    void follow(const World& level);
+
+    // Bodies that others cannot walk through: upright cylinders standing on `feet`.
+    struct Body {
+        EntityId entity;
+        Vec3 feet;
+        float radius, height;
+    };
+    std::vector<Body> bodies;
+
+    // For CharacterMotion. `self` does not collide with its own body.
+    class Query : public SolidQuery {
+    public:
+        Query(const LevelSolids& s, Mover mover, EntityId self) : s_(s), mover_(mover), self_(self) {}
+        bool deepest(const Capsule& c, Vec3 feet, float tolerance, Contact& out) const override;
+        bool support(const Capsule& c, Vec3 feet, float reach, float minZ) const override;
+
+    private:
+        const LevelSolids& s_;
+        Mover mover_;
+        EntityId self_;
+    };
+
+    // The first thing on the way from a to b, bodies not included. `entity` tells which door or prop it was.
+    bool trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, EntityId* entity = nullptr) const;
+    bool sees(Vec3 a, Vec3 b) const;
+    // Boxes of the doors and props present, as obstacles for path finding.
+    const std::vector<Aabb>& obstacles() const { return obstacles_; }
+    size_t movingCount() const { return items_.size(); }
+
+private:
+    struct Item {
+        EntityId entity;
+        std::shared_ptr<const SolidShape> shape;
+        Vec3 origin;
+        Axis axis;
+        Aabb box;  // in the world
+        bool present = false, blocksPaths = false, solid = true;
+    };
+    void place(Item& i, const Entity& e);
+
+    const SolidWorld& world_;
+    std::vector<Item> items_;
+    std::vector<Aabb> obstacles_;
+};
+
+}  // namespace rage::game

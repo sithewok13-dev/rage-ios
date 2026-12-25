@@ -1,0 +1,35 @@
+// Turns the cues of a Game into sounds and plays the ambience placed in its level. Everything runs on the game
+// thread; the audio output only takes samples from the mixer.
+#pragma once
+#include <memory>
+
+#include "engine/audio/sound_emitters.h"
+#include "engine/game/play/game.h"
+
+namespace rage::game {
+
+class GameSound {
+public:
+    explicit GameSound(const GameAssets& assets, uint32_t sampleRate = 48000);
+    ~GameSound();
+    // Call when the mission starts (again): stops everything and brings the level's ambience in.
+    void begin(Game& game);
+    void update(float dt, Game& game);  // plays what the game asked for since the last call
+
+    Mixer& mixer() { return mixer_; }
+    SoundSystem& system() { return *system_; }
+
+private:
+    void play(const SoundCue& cue);
+    const GameAssets& assets_;
+    Mixer mixer_;
+    std::unique_ptr<SoundLibrary> library_;
+    std::unique_ptr<SoundSystem> system_;
+    std::unique_ptr<SoundEmitters> emitters_;
+    Decl entities_;
+    std::unordered_map<uint64_t, SoundHandle> voices_;  // people say one thing at a time
+    std::unordered_map<std::string, std::vector<std::string>> lines_;
+    uint32_t turn_ = 0;
+};
+
+}  // namespace rage::game

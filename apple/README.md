@@ -16,6 +16,12 @@ walking and flying, jump or go up and down, and open the level list. Game contro
 moves, right stick looks, A jumps (or rises), B descends, Y switches walking and flying, right
 trigger runs, Menu opens the level list.
 
+Levels with a mission are played instead of explored (`engine/game/play`, one level so far). There the
+right thumb has buttons to fire (drag on it to look at the same time), aim, reload, jump, crouch and, when
+they do something, use and bandage; the stick pushed all the way forward sprints. Aiming and crouching stay
+on until the next press. The round arrow at the top starts over. Game controller: right trigger fires, left
+trigger aims, A jumps, B crouches, X reloads, Y uses, D-pad up bandages, pressing the left stick sprints.
+
 Launch arguments used by CI (`scripts/simulator_check.sh`):
 
 | Argument | Effect |
@@ -25,3 +31,4 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageWalk SECONDS` | hold the stick forward |
 | `-RageCapture YES` | write one 640x360 frame to `Documents/capture.png` |
 | `-RageStatus YES` | keep `Documents/status.json` up to date |
+| `-RageHudPreview YES` | show the controls of a mission over the test level |

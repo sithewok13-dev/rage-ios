@@ -30,9 +30,13 @@ void TouchInput::moved(uintptr_t id, Vec2 p) {
     } else if (id == lookId_) {
         Vec2 d = p - lookLast_;
         lookLast_ = p;
-        look_.x -= d.x * lookSensitivity;
-        look_.y -= d.y * lookSensitivity;
+        drag(d);
     }
+}
+
+void TouchInput::drag(Vec2 d) {
+    look_.x -= d.x * lookSensitivity;
+    look_.y -= d.y * lookSensitivity;
 }
 
 void TouchInput::ended(uintptr_t id) {

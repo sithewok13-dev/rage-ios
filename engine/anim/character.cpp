@@ -36,9 +36,9 @@ bool buildAnimatedModel(const std::vector<uint8_t>& file, const Skin* skin, Anim
     out.vertices.clear(), out.weights.clear(), out.indices.clear(), out.parts.clear();
     out.bindBounds = Aabb();
 
-    auto addPart = [&](const std::string& material, uint32_t first) {
+    auto addPart = [&](const std::string& material, uint32_t first, const std::string& surface) {
         const uint32_t count = uint32_t(out.indices.size()) - first;
-        if (count) out.parts.push_back({skin ? skin->replace(material) : material, first, count});
+        if (count) out.parts.push_back({skin ? skin->replace(material) : material, first, count, surface});
     };
     for (size_t s = 0; s < model.surfaces.size(); ++s) {
         const SkinnedSurface& surface = model.surfaces[s];
@@ -67,7 +67,7 @@ bool buildAnimatedModel(const std::vector<uint8_t>& file, const Skin* skin, Anim
                 if (t[0] >= owner.size() || t[1] >= owner.size() || t[2] >= owner.size() || owner[t[0]] != p) continue;
                 for (int c = 0; c < 3; ++c) out.indices.push_back(base + t[c]);
             }
-            addPart(p == kNone ? surface.material : model.sources[p].material, first);
+            addPart(p == kNone ? surface.material : model.sources[p].material, first, surface.name);
         }
     }
     return true;

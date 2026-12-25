@@ -27,9 +27,8 @@ bool toFloat(std::string_view s, float& out) {
 }
 
 // Components that are not written keep their default.
-void readVec(const DeclNode* n, std::array<float, 3>& v) {
-    static const char* const names[3] = {"x", "y", "z"};
-    for (int i = 0; i < 3; ++i) toFloat(entityValue(n, names[i]), v[size_t(i)]);
+void readVec(const DeclNode* n, std::array<float, 3>& v, const char* names = "xyz") {
+    for (size_t i = 0; i < 3; ++i) toFloat(entityValue(n, {names + i, 1}), v[i]);
 }
 
 std::string text(const DeclNode* n, std::string_view name) { return std::string(entityValue(n, name)); }
@@ -52,6 +51,7 @@ LevelEntity toEntity(const DeclNode& def, const DeclNode* layers) {
     e.renderModel = text(render, "model");
     if (e.renderModel == "NULL") e.renderModel.clear();
     readVec(entityField(render, "scale"), e.scale);
+    readVec(entityField(render, "color"), e.color, "rgb");
     const DeclNode* clip = entityField(edit, "clipModelInfo");
     e.clipType = text(clip, "type");
     e.clipModel = text(clip, "clipModelName");

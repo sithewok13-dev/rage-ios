@@ -1,0 +1,117 @@
+#include "engine/game/play/character_model.h"
+
+#include "engine/game/world/fields.h"
+
+namespace rage::game {
+namespace {
+
+JointMatrix inverseRigid(const JointMatrix& a) {
+    // Joints may be scaled uniformly, so divide by the square of the length of an axis.
+    JointMatrix r;
+    const float s = 1 / std::max(1e-12f, a.m[0] * a.m[0] + a.m[4] * a.m[4] + a.m[8] * a.m[8]);
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) r.m[i * 4 + j] = a.m[j * 4 + i] * s;
+        r.m[i * 4 + 3] = -(a.m[i] * a.m[3] + a.m[4 + i] * a.m[7] + a.m[8 + i] * a.m[11]) * s;
+    }
+    return r;
+}
+
+}  // namespace
+
+std::vector<HitBox> makeHitBoxes(const AnimatedModel& m) {
+    const size_t n = m.skeleton.size();
+    std::vector<Aabb> boxes(n);
+    std::vector<size_t> count(n);
+    for (size_t i = 0; i < m.vertices.size() && i < m.weights.size(); ++i) {
+        const SkinWeights& w = m.weights[i];
+        int best = 0;
+        for (int k = 1; k < 4; ++k)
+            if (w.weights[k] > w.weights[best]) best = k;
+        const size_t j = w.joints[best];
+        if (j >= n || j >= m.skeleton.inverseBind.size()) continue;
+        boxes[j].add(transformPoint(m.skeleton.inverseBind[j], m.vertices[i].position));
+        ++count[j];
+    }
+    // Each joint belongs to at most one group of a kind; one in none is like its parent.
+    auto groups = [&](const char* kind) {
+        std::vector<std::string> names(n);
+        for (const JointGroup& g : m.def.groups)
+            if (sameName(g.kind, kind))
+                for (const JointGroup::Member& j : g.members)
+                    if (const int at = m.skeleton.find(j.joint); at >= 0 && names[size_t(at)].empty()) names[size_t(at)] = lowerName(g.name);
+        for (size_t j = 0; j < n; ++j)
+            if (const int p = m.skeleton.parents[j]; names[j].empty() && p >= 0) names[j] = names[size_t(p)];
+        return names;
+    };
+    const std::vector<std::string> damage = groups("damageGroup"), pain = groups("twitchGroup"), death = groups("deathGroup");
+    std::vector<HitBox> out;
+    for (size_t j = 0; j < n; ++j) {
+        if (count[j] < 4) continue;
+        out.push_back({int(j), boxes[j], damage[j], pain[j], death[j]});
+    }
+    return out;
+}
+
+bool hitBody(const std::vector<HitBox>& boxes, const std::vector<JointMatrix>& model, Vec3 a, Vec3 b, BodyHit& hit) {
+    hit = BodyHit();
+    for (const HitBox& h : boxes) {
+        if (size_t(h.joint) >= model.size()) continue;
+        const JointMatrix inv = inverseRigid(model[size_t(h.joint)]);
+        const Vec3 p = transformPoint(inv, a), d = transformPoint(inv, b) - p;
+        float t0 = 0, t1 = hit.fraction;
+        for (int i = 0; i < 3 && t0 <= t1; ++i) {
+            if (std::fabs(d[i]) < 1e-9f) {
+                if (p[i] < h.box.min[i] || p[i] > h.box.max[i]) t0 = 2;
+                continue;
+            }
+            float u = (h.box.min[i] - p[i]) / d[i], v = (h.box.max[i] - p[i]) / d[i];
+            if (u > v) std::swap(u, v);
+            t0 = std::max(t0, u), t1 = std::min(t1, v);
+        }
+        if (t0 > t1 || (hit.box && t0 >= hit.fraction)) continue;
+        hit.fraction = t0, hit.box = &h;
+    }
+    return hit.box != nullptr;
+}
+
+void findDeathClips(CharacterModel& m, const AnimSource& anims) {
+    m.deaths.clear();
+    const int hips = m.model.skeleton.find("hips"), head = m.model.skeleton.find("head");
+    if (hips < 0 || head < 0 || !anims) return;
+    // The body without helpers that hang off the root.
+    std::vector<bool> body(m.model.skeleton.parents.size());
+    for (size_t i = 0; i < body.size(); ++i) {
+        const int parent = m.model.skeleton.parents[i];
+        body[i] = int(i) == hips || (parent >= 0 && size_t(parent) < i && body[size_t(parent)]);
+    }
+    Pose pose;
+    std::vector<JointMatrix> joints;
+    std::vector<std::pair<float, DeathClip>> found;
+    for (const AnimAlias& a : m.model.def.aliases) {
+        const std::string name = lowerName(a.name);
+        if (name.compare(0, 6, "death/") != 0) continue;
+        const size_t s1 = name.find('/', 6), s2 = s1 == std::string::npos ? s1 : name.find('/', s1 + 1);
+        if (s2 == std::string::npos || name.compare(6, 6, "crouch") == 0) continue;
+        const std::string side = name.substr(s1 + 1, s2 - s1 - 1);
+        std::string group = name.substr(s2 + 1);
+        if (group.find("electrocute") != std::string::npos) continue;
+        while (!group.empty() && group.back() >= '0' && group.back() <= '9') group.pop_back();
+        const std::shared_ptr<const AnimClip> clip = anims(m.model.def, a.name, 0);
+        if (!clip || clip->additive() || clip->lastFrame() < 2) continue;
+        clip->sample(clip->lastFrame(), m.model.skeleton, pose);
+        modelMatrices(m.model.skeleton, pose, joints);
+        const float floor = clip->endRoot().translation.z;
+        if (std::fabs(floor) > 16) continue;
+        // Many clips stop in mid-fall, where the physics of the game takes over. Only a body at rest will do here.
+        float top = 0;
+        for (size_t i = 0; i < body.size(); ++i)
+            if (body[i]) top = std::max(top, transformPoint(joints[i], {}).z - floor);
+        found.push_back({top, {a.name, side, group}});
+    }
+    std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    const float limit = found.empty() ? 0 : std::max(30.0f, found.front().first + 4);
+    for (auto& [top, clip] : found)
+        if (top <= limit) m.deaths.push_back(std::move(clip));
+}
+
+}  // namespace rage::game

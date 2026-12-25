@@ -115,7 +115,7 @@ struct DynamicFrame {
         static_assert(sizeof(Matrix) == sizeof(PaletteMatrix), "a palette entry is three rows of four floats");
         i.firstJoint = uint32_t(joints.size()), i.jointCount = uint32_t(count);
         joints.resize(joints.size() + count);
-        if (count) std::memcpy(joints.data() + i.firstJoint, palette, count * sizeof(PaletteMatrix));
+        if (count) std::memcpy(static_cast<void*>(joints.data() + i.firstJoint), palette, count * sizeof(PaletteMatrix));
     }
 };
 
@@ -125,6 +125,7 @@ struct SceneObject {
     std::string name;  // of the entity
     uint32_t mesh = 0;
     Mat4 transform;    // where it starts
+    Vec4 tint{1, 1, 1, 1};
 };
 
 // ---- Textures -------------------------------------------------------------------------------
