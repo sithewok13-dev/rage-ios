@@ -143,6 +143,8 @@ public:
     // there is room. Before the next take() the textures must be replaced by ones with the layers in pools(), and all
     // tables copied. False if nothing changes. May wait a moment for a plan that is being made.
     bool shrink(size_t poolBytes, bool keep = true);
+    // The textures lost what was copied into them: every page is read again. All tables have to be copied.
+    void forget();
     // Every entry of every table, for the first copy.
     void allTables(std::vector<TableChange>& changes) const;
 

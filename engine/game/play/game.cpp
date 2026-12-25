@@ -21,6 +21,7 @@ constexpr const char* kHandsModel = "player/fp_hands.md6";
 // Something solid closer to it than this belongs to the thing itself or to what it is fixed to.
 constexpr float kFarOn = 1200;
 constexpr float kUnitsPerMeter = 39.37f;
+constexpr float kBackOnRoad = 2500;  // from where somebody died in the vehicle
 constexpr float kCalm = 4;  // seconds without a fight until dying leads back to here
 
 float decay(float v, float seconds) { return std::max(0.0f, v - kStep / seconds); }
@@ -65,7 +66,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     rng_.seed(options.seed);
     people_.reset(), car_.reset();
     news_.clear(), opened_.clear(), searched_.clear();
-    saveWish_ = acceptHeld_ = recoverHeld_ = wayKnown_ = false;
+    saveWish_ = acceptHeld_ = recoverHeld_ = wayKnown_ = wayToCar_ = false;
     sinceSave_ = 0, carLook_ = {};
     Story* const story = options.story;
     WorldOptions w;
@@ -245,8 +246,19 @@ void Game::step(const GameInput& in) {
         useWeapons(in);
     } else {
         deadFor_ += kStep;
-        eyeHeight_ += (14 - eyeHeight_) * (1 - std::exp(-5 * kStep));
-        motion_.step(kStep, {}, 0, tuning_, LevelSolids::Query(*solids_, Mover::Player, world_->player()));
+        useTarget_ = kNoEntity, prompt_.clear();
+        if (driving()) {
+            // It rolls out.
+            solids_->near(car_->vehicle.position(), 500, car_->ground.placed);
+            car_->vehicle.step({});
+            car_->vehicle.takeEvents();
+            car_->camera.step(car_->vehicle, {});
+            motion_.feet = car_->vehicle.position(), motion_.velocity = car_->vehicle.velocity();
+            yaw_ = car_->camera.view().yaw;
+        } else {
+            eyeHeight_ += (14 - eyeHeight_) * (1 - std::exp(-5 * kStep));
+            motion_.step(kStep, {}, 0, tuning_, LevelSolids::Query(*solids_, Mover::Player, world_->player()));
+        }
         fade_ = clampf((deadFor_ - 1.5f) / 1.5f, 0, 1);
         if (deadFor_ > 4 || (deadFor_ > 1.5f && (in.fire || in.use) && !fireHeld_)) respawn();
     }
@@ -510,6 +522,14 @@ void Game::respawn() {
     if (driving()) {
         phase_ = Phase::Playing;
         deadFor_ = 0, hurt_ = 0, sinceHurt_ = 1e9f, healing_ = 0, fade_ = 1;
+        // Not in front of the same guns again.
+        car_->vehicle.goBack(kBackOnRoad);
+        car_->vehicle.takeEvents();
+        car_->camera.reset(car_->vehicle), car_->trail.clear();
+        motion_ = CharacterMotion();
+        motion_.feet = before_ = car_->vehicle.position(), motion_.grounded = true;
+        yaw_ = car_->camera.view().yaw;
+        flying_.clear();
         log("respawn");
         return;
     }
@@ -839,6 +859,7 @@ HudState Game::hud() const {
         const Vec3 d = way_ - v.eye;
         h.wayYaw = std::remainder(std::atan2(d.y, d.x) - v.yaw, 2 * kPi);
         h.wayMeters = length(wayTo_ - motion_.feet) / kUnitsPerMeter;
+        if (wayToCar_) h.wayName = "Your vehicle";
     }
     if (h.driving = driving(); h.driving) {
         h.speed = std::fabs(car_->vehicle.speed()) / kUnitsPerMeter * 3.6f, h.boost = car_->vehicle.boostLeft();

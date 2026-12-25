@@ -20,7 +20,8 @@ trigger runs, Menu opens the level list.
 "New game" plays the story from its first settlement on: people to talk to, jobs, driving, and ways from level to
 level. The game saves by itself, whenever something worth keeping has happened and it is quiet, and when the app
 goes to the background, into `Rage saved game.dat` next to the game folder. "Continue" goes on from there, and the
-round arrow at the top goes back to it. If a file is missing the app names it. "Choose a level" still opens any level
+round arrow at the top goes back to it. A saved game that this version cannot read is never overwritten: it stays as
+`Rage saved game (old).dat`. If a file is missing the app names it. "Choose a level" still opens any level
 directly, without the story: a level with a mission of its own is played (one so far), the others are for looking
 around. That does not touch the saved game.
 

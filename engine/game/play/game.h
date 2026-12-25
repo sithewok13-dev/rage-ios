@@ -103,6 +103,7 @@ struct HudState {
     bool way = false;
     float wayYaw = 0;            // relative to the view; positive is to the left
     float wayMeters = 0;         // in a straight line
+    std::string wayName;         // of what is there, if it is not the objective itself: the vehicle
     // In a vehicle.
     bool driving = false, stuck = false;  // stuck: `recover` helps
     float speed = 0, boost = 0;  // km/h; 0..1
@@ -359,7 +360,7 @@ private:
     bool saveWish_ = false;
     float sinceSave_ = 0, health_ = 0;  // health_: brought along; 0 for all of it
     bool acceptHeld_ = false, recoverHeld_ = false;
-    bool wayKnown_ = false;
+    bool wayKnown_ = false, wayToCar_ = false;
     Vec3 way_, wayTo_;  // where to head for now, and in the end
     struct Cinematic {
         EntityId camera = kNoEntity;

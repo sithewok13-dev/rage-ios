@@ -4,6 +4,8 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "engine/render/run_log.h"
+
 namespace rage {
 namespace {
 
@@ -490,6 +492,7 @@ void PageStreamer::plan(std::unique_lock<std::mutex>& lock) {
 }
 
 void PageStreamer::work() {
+    runlog::guardThread();
     std::unique_lock<std::mutex> lock(mutex_);
     for (;;) {
         wake_.wait(lock, [&] {
@@ -613,6 +616,27 @@ bool PageStreamer::shrink(size_t poolBytes, bool keep) {
     }
     wake_.notify_all();
     return true;
+}
+
+void PageStreamer::forget() {
+    std::vector<TableChange> unused;
+    {
+        std::unique_lock<std::mutex> lock(mutex_);
+        ready_.wait(lock, [&] { return stop_ || !planning_; });
+        for (Slots& s : slots_) {
+            for (uint64_t& page : s.page) {
+                if (page == kNoKey) continue;
+                pages_[page].slot = kNone;
+                setEntry(page, kNone, unused);
+                unused.clear();
+                page = kNoKey;
+                --stats_.loaded;
+            }
+            s.available.clear();  // as in shrink()
+        }
+        planWanted_ = true;
+    }
+    wake_.notify_all();
 }
 
 void PageStreamer::allTables(std::vector<TableChange>& changes) const {

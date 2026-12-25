@@ -97,6 +97,7 @@ NSString* str(const std::string& s) {
     CFTimeInterval _poolTime, _logTime;
     double _logWorst, _logFrames;
     std::string _gpuErrorTold;
+    BOOL _inBackground, _giveUpLater;  // later: a memory warning came in the background
     DynamicFrame _show;  // see RageEffects
 
     BOOL _endShown;  // the panel at the end of the mission
@@ -324,6 +325,10 @@ NSString* str(const std::string& s) {
 // Everything else is needed, but with fewer pages the picture only gets less sharp.
 - (void)giveUpPages {
     if (!_level || !_level->gpu || !_level->gpu->streamer || !_renderer) return;
+    if (_inBackground) {
+        _giveUpLater = YES;  // iOS lets nobody use the GPU there
+        return;
+    }
     size_t now = 0;
     for (const PagePool& p : _level->gpu->streamer->pools()) now += p.bytes();
     const size_t wanted = std::max(kSmallestPool, now * 3 / 5), left = [Diagnostics bytesFree];
@@ -331,7 +336,7 @@ NSString* str(const std::string& s) {
     // Copying needs both for a moment.
     const bool keep = left == 0 || left > wanted + 48 * kMegabyte;
     _poolTime = CACurrentMediaTime();
-    if (_renderer->shrinkPages(*_level->gpu, wanted, keep))
+    if (_renderer->shrinkPages(_level->gpu, wanted, keep))
         runlog::line("Room for pages cut from %zu to %zu MB, %s, %zu MB free before", now / kMegabyte, wanted / kMegabyte,
                      keep ? "keeping what fits" : "starting empty", left / kMegabyte);
 }
@@ -353,7 +358,12 @@ NSString* str(const std::string& s) {
 }
 
 - (void)setInBackground:(BOOL)background {
+    _inBackground = background;
     if (_renderer) _renderer->setInBackground(background);
+    if (!background && _giveUpLater) {
+        _giveUpLater = NO;
+        [self giveUpPages];
+    }
 }
 
 - (void)setActive:(BOOL)active {
@@ -477,7 +487,7 @@ NSString* str(const std::string& s) {
         }
         [self showPanel:@"Your game files are ready" body:body];
         if (saved) [_panel addButton:@"Continue" primary:YES action:^{ [weak continueCampaign]; }];
-        if (_campaign) [_panel addButton:@"New game" primary:!saved action:^{ [weak askForNewGame:saved]; }];
+        if (_campaign) [_panel addButton:@"New game" primary:!saved action:^{ [weak askForNewGame]; }];
         [_panel addButton:@"Choose a level" primary:!_campaign action:^{ [weak openPicker]; }];
     } else {
         NSString* why = note.length ? note
@@ -540,10 +550,16 @@ NSString* str(const std::string& s) {
     return map;
 }
 
-- (void)askForNewGame:(BOOL)saved {
-    if (!saved) return [self newCampaign];
+- (void)askForNewGame {
+    if (!_campaign) return;
+    [self finishSaving];
+    game::SaveInfo info;
+    std::string error;
+    const bool saved = _campaign->saved(info, error);
+    if (!saved && error.empty()) return [self newCampaign];
     UIAlertController* a = [UIAlertController alertControllerWithTitle:@"Start a new game?"
-                                                               message:@"It takes the place of the saved one."
+                                                               message:saved ? @"It takes the place of the saved one."
+                                                                     : @"There is a saved game that cannot be read. It is kept as “Rage saved game (old)” in the app's folder."
                                                         preferredStyle:UIAlertControllerStyleAlert];
     __weak GameViewController* weak = self;
     [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
@@ -616,8 +632,10 @@ NSString* str(const std::string& s) {
 }
 
 - (void)save {
-    std::shared_ptr<game::Campaign> campaign = _level->campaign;
-    std::vector<uint8_t> packed = campaign->pack(_level->play->game());
+    [self write:_level->campaign->pack(_level->play->game()) of:_level->campaign];
+}
+
+- (void)write:(std::vector<uint8_t>)packed of:(std::shared_ptr<game::Campaign>)campaign {
     dispatch_async(_saver, ^{
         std::string error;
         const bool ok = campaign->write(packed, error);
@@ -646,7 +664,10 @@ NSString* str(const std::string& s) {
     if (_loading || !_level || !_level->campaign) return;
     _campaign = _level->campaign;
     _campaign->leave(_level->play->game());
+    // Loading takes the most memory of all. Should the app end there, the way is not lost.
+    [self write:_campaign->pack() of:_campaign];
     [self endCampaignLevel:NO];
+    [self finishSaving];
     [self loadCampaignLevel];
 }
 
@@ -697,11 +718,7 @@ NSString* str(const std::string& s) {
 }
 
 - (void)pick:(NSInteger)index {
-    if (index == -2) {
-        game::SaveInfo info;
-        std::string error;
-        return [self askForNewGame:_campaign->saved(info, error)];
-    }
+    if (index == -2) return [self askForNewGame];
     if (index == -3) return [self continueCampaign];
     if (index < 0) return [self playTestLevel];
     if (size_t(index) >= _levels.size()) return;
@@ -734,6 +751,7 @@ NSString* str(const std::string& s) {
     std::string folder = _gameFolder ? _gameFolder.fileSystemRepresentation : "";
     MetalRenderer* renderer = _renderer.get();
     dispatch_async(_loader, ^{
+        runlog::guardThread();
         auto level = std::make_shared<Level>();
         std::string error;
         bool ok = true;

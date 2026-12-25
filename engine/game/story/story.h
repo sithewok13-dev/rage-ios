@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/game/story/interactions.h"
 #include "engine/game/world/world.h"
 
 namespace rage::game {
@@ -42,8 +43,10 @@ struct Notice {
 // What to do next, for the display and the map.
 struct Objective {
     std::string job, noteKey;
-    bool hasPlace = false;  // in this level
+    std::string personKey;  // without a note: the name of whom to talk to
+    bool hasPlace = false;  // in this level; the way out if it goes on elsewhere
     Vec3 place;
+    EntityId entity = kNoEntity;  // that is at the place
 };
 
 // What a menu shows of a save without loading it.
@@ -109,6 +112,8 @@ public:
 
     // ---- Saving. Call between steps. The bytes are for writeSaveFile.
     std::vector<uint8_t> save(const World& world, int64_t now = 0);
+    // Between two levels, after leave(): the game goes on where the next one is entered.
+    std::vector<uint8_t> save(int64_t now = 0);
     // Replaces everything, or nothing if the bytes are no good. Then load map() and call entered(): the level
     // goes on where it was, the player in the same place.
     bool load(const std::vector<uint8_t>& bytes, std::string& error);
@@ -119,6 +124,8 @@ private:
         std::string map, spot;
     };
     void state(StateIo& io);
+    SaveInfo info(int64_t now);
+    const Interactions& interactions(const std::string& decl);
     void applyLayers(const std::vector<JobChange>& changes);
     void reward(const std::string& kind, const std::string& decl, int count, bool tell);
     void notice(Notice n);
@@ -136,6 +143,7 @@ private:
     std::vector<uint8_t> resume_;  // the level of a save that was just loaded
     double playSeconds_ = 0;
     std::vector<Notice> notices_;
+    std::map<std::string, Interactions> interactions_;  // that were asked for, by decl
 };
 
 // Whether an entity is a settler who stands around and may talk, rather than somebody to fight.

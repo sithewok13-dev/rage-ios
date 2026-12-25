@@ -1,5 +1,6 @@
 #import "MetalRenderer.h"
 
+#include <algorithm>
 #include <chrono>
 #include <thread>
 #include <unordered_set>
@@ -392,27 +393,22 @@ id<MTLTexture> MetalRenderer::makePool(const PagePool& p) {
     return t;
 }
 
-bool MetalRenderer::shrinkPages(GpuScene& g, size_t bytes, bool keep) {
-    if (!g.streamer || !g.streamer->shrink(bytes, keep)) return false;
-    if (!keep) {
-        // The old textures are gone once the frames under way are done with them.
-        for (int i = 0; i < kFramesInFlight; ++i) dispatch_semaphore_wait(inFlight_, DISPATCH_TIME_FOREVER);
-        for (int i = 0; i < kFramesInFlight; ++i) dispatch_semaphore_signal(inFlight_);
+bool MetalRenderer::shrinkPages(const std::shared_ptr<GpuScene>& scene, size_t bytes, bool keep) {
+    GpuScene& g = *scene;
+    {
+        std::lock_guard<std::mutex> lock(backgroundLock_);
+        if (background_) return false;
     }
+    if (!g.streamer || !g.streamer->shrink(bytes, keep)) return false;
     id<MTLCommandBuffer> cmd = [queue_ commandBuffer];
     id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
-    for (size_t i = 0; i < g.pagePools.size(); ++i) {
-        const PagePool& p = g.streamer->pools()[i];
-        id<MTLTexture> old = g.pagePools[i];
-        if (old.arrayLength == p.layers) continue;
-        const size_t before = old.allocatedSize;
-        if (!keep) g.pagePools[i] = old = nil;
-        id<MTLTexture> t = makePool(p);
-        if (!t) {
-            if (!old) g.bytes -= before;
-            continue;  // the old one does as well: it has all of these layers
-        }
-        if (old)
+    if (keep) {
+        for (size_t i = 0; i < g.pagePools.size(); ++i) {
+            const PagePool& p = g.streamer->pools()[i];
+            id<MTLTexture> old = g.pagePools[i];
+            if (!old || old.arrayLength == p.layers) continue;
+            id<MTLTexture> t = makePool(p);
+            if (!t) continue;  // the old one does as well: it has all of these layers
             [blit copyFromTexture:old
                       sourceSlice:0
                       sourceLevel:0
@@ -421,14 +417,45 @@ bool MetalRenderer::shrinkPages(GpuScene& g, size_t bytes, bool keep) {
                  destinationLevel:0
                        sliceCount:p.layers
                        levelCount:p.mips];
-        g.pagePools[i] = t;
-        g.bytes = g.bytes - before + t.allocatedSize;
+            g.pagePools[i] = t;
+            g.bytes = g.bytes - old.allocatedSize + t.allocatedSize;
+        }
+    } else {
+        // The old textures are gone once the frames under way are done with them.
+        for (int i = 0; i < kFramesInFlight; ++i) dispatch_semaphore_wait(inFlight_, DISPATCH_TIME_FOREVER);
+        for (int i = 0; i < kFramesInFlight; ++i) dispatch_semaphore_signal(inFlight_);
+        for (;;) {
+            for (size_t i = 0; i < g.pagePools.size(); ++i)
+                if (g.pagePools[i] && g.pagePools[i].arrayLength != g.streamer->pools()[i].layers) {
+                    g.bytes -= g.pagePools[i].allocatedSize;
+                    g.pagePools[i] = nil;
+                }
+            if (fillPools(g)) break;
+            // Not even that much is left. With no texture at all streamPages() tries again later.
+            if (!g.streamer->shrink(bytes /= 2, false)) break;
+        }
     }
     std::vector<PageStreamer::TableChange> changes;
     g.streamer->allTables(changes);
-    copyTables(blit, g, changes);
+    if (!copyTables(blit, g, changes)) g.pagesLost = true;
     [blit endEncoding];
+    auto shared = scene;
+    [cmd addCompletedHandler:^(id<MTLCommandBuffer> c) {
+        if (c.status == MTLCommandBufferStatusError) shared->pagesLost = true;
+    }];
     [cmd commit];  // before the next frame, which goes to the same queue
+    return true;
+}
+
+// Makes the textures of pools that have none. False if there is no memory for one.
+bool MetalRenderer::fillPools(GpuScene& g) {
+    for (size_t i = 0; i < g.pagePools.size(); ++i) {
+        if (g.pagePools[i]) continue;
+        id<MTLTexture> t = makePool(g.streamer->pools()[i]);
+        if (!t) return false;
+        g.pagePools[i] = t;
+        g.bytes += t.allocatedSize;
+    }
     return true;
 }
 
@@ -508,6 +535,7 @@ void MetalRenderer::copyPages(id<MTLBlitCommandEncoder> blit, GpuScene& g, const
     NSUInteger offset = 0;
     for (const PageStreamer::Upload& u : uploads) {
         const PagePool& pool = g.streamer->pools()[u.pool];
+        if (!g.pagePools[u.pool]) continue;  // see streamPages
         for (uint32_t l = 0; l < pool.mips; ++l) {
             const MipLevel& m = u.tile.mips[l];
             memcpy(static_cast<uint8_t*>(staging.contents) + offset, u.tile.data.data() + m.offset, m.size);
@@ -525,12 +553,12 @@ void MetalRenderer::copyPages(id<MTLBlitCommandEncoder> blit, GpuScene& g, const
     }
 }
 
-void MetalRenderer::copyTables(id<MTLBlitCommandEncoder> blit, GpuScene& g, const std::vector<PageStreamer::TableChange>& changes) {
+bool MetalRenderer::copyTables(id<MTLBlitCommandEncoder> blit, GpuScene& g, const std::vector<PageStreamer::TableChange>& changes) {
     NSUInteger size = 0, offset = 0;
     for (const PageStreamer::TableChange& c : changes) size += NSUInteger(c.width) * c.height * 4;
-    if (!size) return;
+    if (!size) return true;
     id<MTLBuffer> staging = [device_ newBufferWithLength:size options:MTLResourceStorageModeShared];
-    if (!staging) return;
+    if (!staging) return false;
     for (const PageStreamer::TableChange& c : changes) {
         const uint32_t wide = g.streamer->info(c.texture).widthPages >> c.level;
         const uint32_t* table = g.streamer->table(c.texture, c.level);
@@ -548,6 +576,7 @@ void MetalRenderer::copyTables(id<MTLBlitCommandEncoder> blit, GpuScene& g, cons
               destinationOrigin:MTLOriginMake(c.x, c.y, 0)];
         offset += NSUInteger(c.width) * c.height * 4;
     }
+    return true;
 }
 
 // Tells the streamer where the camera is and copies the pages that are ready.
@@ -580,11 +609,16 @@ void MetalRenderer::streamPages(id<MTLCommandBuffer> cmd, GpuScene& g, const Dyn
         slot.pages = [device_ newBufferWithLength:tileBytes * kPagesPerFrame options:MTLResourceStorageModeShared];
         if (!slot.pages) return;
     }
+    // A pool may have found no memory.
+    bool lost = g.pagesLost.exchange(false);
+    if (std::any_of(g.pagePools.begin(), g.pagePools.end(), [](id<MTLTexture> t) { return t == nil; }) && ++g.poolWait % 60 == 0) lost |= fillPools(g);
+    if (lost) g.streamer->forget();
     g.streamer->take(kPagesPerFrame, uploads_, tableChanges_);
+    if (lost) g.streamer->allTables(tableChanges_);
     if (uploads_.empty() && tableChanges_.empty()) return;
     id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
     copyPages(blit, g, uploads_, slot.pages);
-    copyTables(blit, g, tableChanges_);
+    if (!copyTables(blit, g, tableChanges_)) g.pagesLost = true;
     [blit endEncoding];
 }
 
@@ -871,10 +905,13 @@ void MetalRenderer::finish(id<MTLCommandBuffer> cmd, const std::shared_ptr<GpuSc
     [cmd addCompletedHandler:^(id<MTLCommandBuffer> c) {
         shared->gpuMs = (c.GPUEndTime - c.GPUStartTime) * 1000;
         if (c.status == MTLCommandBufferStatusError) {
-            std::lock_guard<std::mutex> l(shared->lock);
-            shared->error = describe(c.error, "GPU error");
+            if (keep) keep->pagesLost = true;  // if it had any to copy
+            // One that came too late, on the way to the background, is nothing to tell.
+            if (c.error.code != MTLCommandBufferErrorNotPermitted) {
+                std::lock_guard<std::mutex> l(shared->lock);
+                shared->error = describe(c.error, "GPU error");
+            }
         }
-        (void)keep;
         dispatch_semaphore_signal(sem);
     }];
     [cmd commit];

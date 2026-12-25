@@ -252,6 +252,24 @@ TEST(streamer_stays_within_its_pool_while_moving) {
     CHECK(source->reads > c.s.stats().capacity);
 }
 
+TEST(streamer_reads_again_what_the_textures_lost) {
+    std::shared_ptr<FakePages> source;
+    Client c(floorScene(32, 64, &source), size_t(64) << 20);
+    c.s.setView(above(10, 10, 2));
+    c.settle();
+    const size_t loaded = c.s.stats().loaded, reads = source->reads;
+    CHECK(loaded > 0 && c.levelAt(5, 5) == 0);
+    c.s.forget();
+    CHECK(c.s.stats().loaded == 0);
+    c.s.allTables(c.changes);
+    for (const auto& t : c.changes)
+        for (size_t i = 0; i < size_t(t.width) * t.height; ++i) c.copies[t.level][i] = c.s.table(0, t.level)[i];
+    CHECK(c.s.table(0, 0)[0] == kNoPage);
+    c.settle();
+    c.checkTables();
+    CHECK(c.s.stats().loaded == loaded && source->reads >= reads + loaded && c.levelAt(5, 5) == 0);
+}
+
 TEST(streamer_gives_up_memory) {
     for (bool keep : {true, false}) {
         std::shared_ptr<FakePages> source;
