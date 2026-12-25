@@ -110,3 +110,6 @@ jobs:
         with:
           name: simulator-screenshots
           path: screenshots
+      - name: Reduced copies in the log
+        if: always()
+        run: venv/bin/python apple/scripts/log_pictures.py screenshots/*.png
