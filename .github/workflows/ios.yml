@@ -177,3 +177,11 @@ jobs:
         with:
           name: screens
           path: looks
+      - name: Reduced copies in the log
+        if: always()
+        run: |
+          python3 -m venv venv && venv/bin/pip install --quiet pillow
+          for device in small large tablet; do
+            for f in looks/"$device"/*.png; do if [ -e "$f" ]; then cp "$f" "looks/$device-$(basename "$f")"; fi; done
+          done
+          venv/bin/python apple/scripts/log_pictures.py looks/*.png
