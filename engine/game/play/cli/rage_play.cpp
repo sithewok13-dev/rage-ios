@@ -630,6 +630,8 @@ int main(int argc, char** argv) {
     auto along = [&](bool fight) {
         const WayGuide& way = s.game->guide();
         const Vec3 feet = s.game->playerFeet(), to = way.line().empty() ? feet : way.ahead(feet, 90);
+        // On a lift under way.
+        if (way.line().empty() && !s.game->driving()) return s.step({});
         const double now = s.game->seconds();
         if (now < stoodSince) stoodSince = asideUntil = now, upSince = -9;  // another level
         // Without rounds there is nothing to stop for.

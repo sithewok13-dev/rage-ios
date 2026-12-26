@@ -682,7 +682,12 @@ void Game::findWay() {
         if (!up.empty() && lengthSq(up.back() - foot) < 80 * 80) up.push_back(onLadder), guide_.follow(up, ground), way_ = wayTo_ = onLadder;
     }
     // Indoors a straight line through the walls would only mislead.
-    if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) return wayKnown_ = false, guide_.clear();
+    // On a lift under way he cannot follow it anywhere, and it tells how far there is to go.
+    if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) {
+        guide_.clear(), wayLever_ = kNoEntity, wayOnto_.reset();
+        if (wayStill_ || driving()) wayKnown_ = false;
+        return;
+    }
     if (length(wayTo_ - motion_.feet) > kNearGoal || (!driving() && guide_.known())) way_ = guide_.ahead(motion_.feet, driving() ? kRoadAhead : kWalkAhead) + Vec3{0, 0, 40};
     wayOnto_.reset();
     wayLever_ = driving() ? kNoEntity : leverOnTheWay(wayOnto_);
