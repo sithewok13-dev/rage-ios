@@ -33,6 +33,16 @@ public:
     virtual const char* prompt() { return nullptr; }
     virtual std::string subtitle() { return {}; }
 
+    // What of it can be hit now. Asked for in every step, after step(); the pointers have to last until the next.
+    virtual void targets(Game&, std::vector<Target*>&) {}
+    // Something went off in the level. Its targets in reach have been struck already; this is for whatever else minds.
+    virtual void blast(Game&, const ProjectileDef&, Vec3 /*at*/, EntityId /*by*/) {}
+
+    // The player is at something of this part, such as a mounted gun: he looks from there, does not walk and holds nothing,
+    // while enemies and all else go on. step() gets what he does; getting off is up to the part.
+    virtual const GameView* seat(float /*ahead*/) { return nullptr; }
+    virtual void hud(HudState&) {}  // changes what the player is told
+
     virtual void draw(Game&, DynamicFrame&, float /*ahead*/) {}  // ahead: where the picture is between two steps, 0 to 1
     virtual void state(StateIo&) {}  // for saving, and when the level is left; reading what is no good must do no harm
 };
@@ -41,5 +51,9 @@ public:
 std::unique_ptr<GamePart> makeFilmPart();    // cinematic/film_part.cpp
 std::unique_ptr<GamePart> makeTurretPart();  // turret.cpp
 std::unique_ptr<GamePart> makeScenePart();   // scene_part.cpp
+std::unique_ptr<GamePart> makeDropShipPart();    // dropship.cpp
+std::unique_ptr<GamePart> makeDronePart();       // drone.cpp
+std::unique_ptr<GamePart> makeEnemyTurretPart(); // enemy_turret.cpp
+std::unique_ptr<GamePart> makeMountedGunPart();  // weapon_mounted.cpp
 
 }  // namespace rage::game
