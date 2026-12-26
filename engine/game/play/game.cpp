@@ -27,6 +27,7 @@ constexpr const char* kHandsModel = "player/fp_hands.md6";
 constexpr float kShutNear = 1500;
 constexpr float kFarOn = 1200;
 constexpr size_t kLately = 60;
+constexpr float kFellAgain = 10, kDeepBelow = 250;  // seconds after coming back; units
 constexpr float kPeace = 6, kSoonAgain = 60;  // seconds that nobody harms somebody who is back; what counts as the same fight
 constexpr float kSettlerRadius = 14;
 constexpr float kPushFor = 0.6f;   // seconds of pushing until a settler lets the player by
@@ -184,6 +185,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     beginParts();
     digest();
     checkpoint();
+    makeRoom();
     // Settle on the floor before anyone looks.
     for (int i = 0; i < 90 && !motion_.grounded; ++i) motion_.step(kStep, {}, 0, tuning_, LevelSolids::Query(*solids_, Mover::Player, world_->player()));
     before_ = motion_.feet;
@@ -208,6 +210,15 @@ void Game::placePlayer(Vec3 feet, float yaw) {
     ride_.clear();
     climbing_ = false, stepOver_ = {};
     world_->setTransform(world_->player(), feet, playerAxis());
+}
+
+// A barrier may come up just where the player stands, or a lift take him down along the wall that he leans over. Left in it, he would sooner or later be let out on either side,
+// and beside a lift one of them is the shaft.
+void Game::makeRoom() {
+    Vec3 to;
+    if (!solids_->freePlace(Mover::Player, tuning_.capsule, motion_.feet, world_->player(), to)) return;
+    motion_.feet = before_ = to;
+    world_->setTransform(world_->player(), to, playerAxis());
 }
 
 void Game::checkpoint() {
@@ -400,6 +411,7 @@ void Game::step(const GameInput& input) {
     for (const std::unique_ptr<Bandit>& b : bandits_)
         if (const Entity* e = world_->get(b->entity()); e && e->present() && e->bindParent == kNoEntity && b->stands()) standsOn(b.get(), b->capsule(), b->feet());
     world_->step();
+    bool taken = false;  // the player, by a lift
     for (const Stand& s : stands) {
         const EntityId id = s.who ? s.who->entity() : world_->player();
         const Entity *floor = world_->get(s.floor), *e = world_->get(id);
@@ -413,7 +425,7 @@ void Game::step(const GameInput& input) {
         if (s.who) {
             s.who->carry(*world_, by, turn);
         } else {
-            motion_.feet = to;
+            motion_.feet = to, taken = true;
             yaw_ += turn;
             world_->setTransform(id, to, playerAxis());
             // It may not come down again for whoever would wake up where it was.
@@ -423,6 +435,11 @@ void Game::step(const GameInput& input) {
     digest();
     if (options_.story) options_.story->step(*world_);
     solids_->follow(*world_);
+    if (Vec3 to; playerAlive() && !driving() && !seat_ && ride_.empty() && solids_->pushed(Mover::Player, tuning_.capsule, motion_.feet, world_->player(), to)) {
+        motion_.feet = to;
+        world_->setTransform(world_->player(), to, playerAxis());
+    }
+    if ((solids_->appeared() || taken) && playerAlive() && !driving() && !seat_ && ride_.empty()) makeRoom();
 
     if (ticks_ % 60 == 0) {
         buryDead();
@@ -882,6 +899,13 @@ void Game::respawn() {
     if (const Entity* on = world_->get(safeOn_); on && on->present()) safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
     unlockSafePlace();
     lately_.clear(), staysShut_.forget();
+    // Whoever only fell down again from there would do so for ever.
+    if (sinceBack_ < kFellAgain && motion_.feet.z < safePlace_.z - kDeepBelow) {
+        const Entity* start = nullptr;
+        for (const Entity& e : world_->entities())
+            if (e.present() && e.className == "idPlayerStart" && (!start || lengthSq(e.origin - safePlace_) < lengthSq(start->origin - safePlace_))) start = &e;
+        if (start) safePlace_ = start->origin, safeYaw_ = std::atan2(start->axis.x.y, start->axis.x.x), safeOn_ = kNoEntity, log("nowhere to stand there");
+    }
     placePlayer(safePlace_, safeYaw_);
     // Whoever comes back into the same fight can first get away or take cover, the longer the more often it went wrong.
     fallen_ = sinceBack_ < kSoonAgain ? std::min(fallen_ + 1, 3) : 1;
