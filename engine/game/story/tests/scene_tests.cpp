@@ -346,6 +346,18 @@ TEST(a_note_without_a_place_may_be_about_one_that_is_known) {
     CHECK(r.story.objective(*r.world).entity == r.world->find("game_target_jobs_givenote_usestil_2")->id);
 }
 
+TEST(what_brings_the_next_note_when_it_is_taken_is_where_the_arrow_leads) {
+    Rig r(entity("case", "idProp_Moveable", at(700, 0) + "inventoryDecl = \"inventory/papers\"; targets = { num = 1; item[0] = \"relay\"; }") + entity("relay", "idTarget_Count", at(100, 0) + "targets = { num = 1; item[0] = \"second\"; }") +
+          entity("second", "idTarget_GiveJobNote", at(800, 0) + "jobNote = \"note/second\";"));
+    r.files["jobnotes/note/first"] = "{ edit = { jobDeclReference = \"jobs/extra\"; } }";
+    r.files["jobnotes/note/second"] = "{ edit = { jobDeclReference = \"jobs/extra\"; removeNote = \"note/first\"; } }";
+    CHECK(r.enter());
+    r.files["job/jobs/extra"] = "{ edit = { relevantMaps = { num = 1; item[0] = \"maps/" + r.world->map() + ".map\"; } } }";
+    r.world->applyJob("jobs/extra", JobState::Accepted);
+    r.world->jobs().giveNote("note/first");
+    CHECK(r.story.objective(*r.world).entity == r.world->find("case")->id);
+}
+
 TEST(a_switch_that_a_note_asks_for_comes_first) {
     const std::string note = "jobnote/wl2/power/3_switch";
     Rig r(entity("game_func_mover_3", "idGuiEntity", at(2700, 0) + "usable = true; initialState = \"INIT_STATE_READY\";") + entity("sign", "idTrigger", at(700, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\ntargets = { num = 1; item[0] = \"second\"; }") +

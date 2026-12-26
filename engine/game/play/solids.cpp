@@ -337,6 +337,27 @@ void LevelSolids::lay(Item& i) {
     }
 }
 
+namespace {
+// Planks up to a wall and the like: from above one mostly comes upon a slope that can be walked on.
+bool isRamp(const SolidShape& shape, const Axis& axis) {
+    constexpr int kSamples = 8;
+    constexpr float kLeast = 48, kRises = 24, kLevel = 0.985f, kSteep = 0.6f;
+    const Aabb box = toWorld(shape.mesh.bounds(), {}, axis);
+    const Vec3 size = box.max - box.min;
+    if (shape.mesh.empty() || size.x < kLeast || size.y < kLeast || size.z < kRises) return false;
+    int slopes = 0;
+    for (int x = 0; x < kSamples; ++x)
+        for (int y = 0; y < kSamples; ++y) {
+            const Vec3 from{box.min.x + size.x * (float(x) + 0.5f) / kSamples, box.min.y + size.y * (float(y) + 0.5f) / kSamples, box.max.z + 1};
+            RayHit hit;
+            if (!shape.stops(Mover::Player).raycast(axis.toLocal(from), axis.toLocal({0, 0, -1}), size.z + 2, &hit)) continue;
+            const float up = std::fabs(axis.toWorld(hit.normal).z);
+            slopes += up > kSteep && up < kLevel;
+        }
+    return 2 * slopes > kSamples * kSamples;
+}
+}  // namespace
+
 void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
     items_.clear(), stands_.clear(), standing_.clear();
     listed_ = false;
@@ -376,9 +397,10 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
         Item i;
         i.entity = e.id;
         i.shape = it->second;
-        i.blocksPaths = !door && !still;  // characters open doors, and the ways go around what always stands there
+        const bool ground = still || (e.className == "idDynamicEntity" && isRamp(*i.shape, e.axis));
+        i.blocksPaths = !door && !ground;  // characters open doors, and the ways go around what always stands there
         i.solid = !obstacle;
-        i.moves = mover, i.still = still;
+        i.moves = mover, i.still = ground;
         i.pushes = mover && !e.fields.boolean("noPush", true);
         place(i, e);
         items_.push_back(std::move(i));

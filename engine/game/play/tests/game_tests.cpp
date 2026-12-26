@@ -189,6 +189,21 @@ TEST(things_are_as_solid_as_they_are_large) {
     CHECK(r.game->playerFeet().x > 300 && r.game->playerFeet().x < 340);
 }
 
+TEST(planks_up_to_a_wall_are_ground_and_no_obstacle) {
+    const std::string tilted = "spawnOrientation = { mat = { mat[0] = { x = 0.866; z = 0.5; } mat[1] = { y = 1; } mat[2] = { x = -0.5; z = 0.866; } } }";
+    for (const int kind : {0, 1, 2}) {
+        Rig r;
+        const Aabb slab = kind == 2 ? Aabb{{-5, -100, 0}, {5, 100, 150}} : Aabb{{-120, -50, 0}, {120, 50, 10}};
+        r.assets.shapes = [slab](const std::string&) { return makeShape(boxes({{slab.min, slab.max}})); };
+        CHECK(r.start(entity("plank", "idDynamicEntity", at(500, 0, 60) + "solid = true; clipModelInfo = { clipModelName = \"test/plank\"; }" + (kind == 0 ? tilted : ""))));
+        CHECK((r.game->solids().standing().size() == 1) == (kind == 0) && r.game->solids().obstacles(Mover::Player).empty() == (kind == 0));
+        CHECK(r.game->solids().boxOf(r.game->world().find("plank")->id).valid());
+        r.game->world().find("plank")->hidden = true;
+        r.run(0.1f);
+        CHECK(r.game->solids().standing().empty());
+    }
+}
+
 TEST(jumping_works_uphill_and_when_wedged) {
     struct Slope : SolidQuery {
         Vec3 n = normalize(Vec3{-0.4f, 0, 1});
