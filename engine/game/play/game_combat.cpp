@@ -78,7 +78,7 @@ void Game::equip(const std::string& name) {
     if (def.shotSound.empty() && sameName(name, kPistol)) def.shotSound = "weapon/pistol/normal/shot_01", def.lastShotSound = "weapon/pistol/normal/shot_last_01";
     held_ = assets_.model(def.handsModel);
     const auto seconds = [&](const char* alias, float fallback) {
-        const auto clip = hands_ && assets_.anims ? assets_.anims(hands_->model.def, def.hands + alias, 0) : nullptr;
+        const auto clip = hands_ ? gunClip(hands_->model.def, def, alias) : nullptr;
         return clip ? clip->seconds() : fallback;
     };
     ReloadTimes times;
@@ -510,23 +510,35 @@ bool Game::mayThrowGrenade() {
 
 bool Game::handsHave(const std::string& alias) const { return hands_ && assets_.anims && assets_.anims(hands_->model.def, gun_.def().hands + alias, 0) != nullptr; }
 
+// Not all weapons have the plain names: the rifle rests in "idle1" and has a reload for each size of its magazine.
+std::shared_ptr<const AnimClip> Game::gunClip(const Md6Def& model, const WeaponDef& gun, const std::string& alias) const {
+    if (!assets_.anims) return nullptr;
+    std::vector<std::string> names{alias};
+    if (alias == "idle") names.push_back("idle1");
+    if (alias == "reload") names.push_back(gun.clipSize <= 1 ? "reload_single" : "reloadmagazine");
+    // What the weapon itself does may go by "weapon".
+    for (const std::string& set : {gun.hands, std::string("weapon/")})
+        for (const std::string& name : names)
+            if (std::shared_ptr<const AnimClip> c = assets_.anims(model, set + name, 0)) return c;
+    return nullptr;
+}
+
 void Game::playHands(const std::string& alias, bool loop, float fade) {
     if (loop && handsAlias_ == alias) return;
     handsAlias_ = alias;
     if (!assets_.anims) return;
-    const std::string& set = gun_.def().hands;
     if (hands_) {
-        std::shared_ptr<const AnimClip> c = assets_.anims(hands_->model.def, set + alias, 0);
-        if (!c) c = assets_.anims(hands_->model.def, set + "idle", 0);
+        std::shared_ptr<const AnimClip> c = gunClip(hands_->model.def, gun_.def(), alias);
+        if (!c) c = gunClip(hands_->model.def, gun_.def(), "idle");
         handsPlayer_.play(std::move(c), loop, fade);
     }
     if (held_) {
         // Few of the hands' animations have a counterpart for the weapon.
         std::shared_ptr<const AnimClip> c;
         for (const std::string& a : {alias, alias.substr(0, alias.find('_')), starts(alias, "zoomshoot") ? std::string("shoot") : std::string()})
-            if (!c && !a.empty()) c = assets_.anims(held_->model.def, set + a, 0);
+            if (!c && !a.empty()) c = gunClip(held_->model.def, gun_.def(), a);
         const bool own = c != nullptr;
-        if (!c) c = assets_.anims(held_->model.def, set + "idle", 0);
+        if (!c) c = gunClip(held_->model.def, gun_.def(), "idle");
         heldPlayer_.play(std::move(c), !own || loop, fade);
     }
 }
