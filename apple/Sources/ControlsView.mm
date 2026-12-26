@@ -1,5 +1,7 @@
 #import "ControlsView.h"
 
+#include "engine/game/app/touch_layout.h"
+
 @implementation ControlsView {
     rage::TouchInput _input;
     CAShapeLayer* _base;
@@ -36,6 +38,14 @@
     [self refresh];
 }
 
+- (void)setLeftHanded:(BOOL)on {
+    if (on == _leftHanded) return;
+    _leftHanded = on;
+    _input.cancelAll();
+    _input.mirrored = on;
+    [self refresh];
+}
+
 - (void)layoutSubviews {
     [super layoutSubviews];
     _input.setViewSize(self.bounds.size.width, self.bounds.size.height);
@@ -45,9 +55,10 @@
 // While no finger is down, a faint stick shows where to put the thumb.
 - (void)refresh {
     BOOL active = _input.stickActive();
-    UIEdgeInsets safe = self.safeAreaInsets;
-    CGFloat r = _input.stickRadius;
-    CGPoint rest = CGPointMake(safe.left + r + 28, self.bounds.size.height - safe.bottom - r - 28);
+    const UIEdgeInsets safe = self.safeAreaInsets;
+    const CGSize s = self.bounds.size;
+    const rage::Vec2 at = rage::app::layTouch({float(s.width), float(s.height), float(safe.left), float(safe.top), float(safe.right), float(safe.bottom)}, 1, _leftHanded, _input.stickRadius).stick;
+    const CGPoint rest = CGPointMake(at.x, at.y);
     rage::Vec2 o = _input.stickOrigin(), k = _input.stickKnob();
     [CATransaction begin];
     CATransaction.disableActions = YES;

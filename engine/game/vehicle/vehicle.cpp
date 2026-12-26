@@ -108,6 +108,19 @@ bool Vehicle::buried(Vec3 middle) const {
     return ground_.trace(middle, middle + Vec3{0, 0, 400}, hit) && hit.normal.z > 0.3f;
 }
 
+std::vector<Vehicle::Ball> Vehicle::body() const {
+    std::vector<Ball> out = balls_;
+    for (Ball& b : out) b.at = toWorld(b.at);
+    return out;
+}
+
+void Vehicle::shove(Vec3 at, Vec3 impulse) {
+    if (!isFinite(at) || !isFinite(impulse)) return;
+    push(at - centre_, impulse);
+    // Nothing makes it whirl like a top.
+    if (const float s = length(spin_); s > 7) spin_ = spin_ * (7 / s);
+}
+
 float Vehicle::touching(Vec3 centre, Quat rotation) const {
     std::vector<SphereContact> found;
     const Vec3 middle = centre + rotate(rotation, spec_.box.center() - spec_.centreOfMass);
@@ -139,7 +152,7 @@ bool Vehicle::standAt(Vec3 near, float yaw, Safe& out) const {
         out.rotation = upright(yaw, up);
         const Vec3 base = {middle.x, middle.y, std::max(middle.z, ground.z)};
         for (const float raise : {1.0f, 6.0f, 14.0f}) {
-            out.centre = base + rotate(out.rotation, spec_.centreOfMass + Vec3{0, 0, raise - spec_.floor});
+            out.centre = base + rotate(out.rotation, spec_.centreOfMass + Vec3{0, 0, raise});
             if (touching(out.centre, out.rotation) < 1 && !buried(out.centre + rotate(out.rotation, spec_.box.center() - spec_.centreOfMass))) return true;
         }
     }
@@ -160,7 +173,7 @@ void Vehicle::settleAt(const Safe& s) {
 bool Vehicle::place(Vec3 position, float yaw) {
     Safe s;
     const bool ok = standAt(position, yaw, s);
-    if (!ok) s.rotation = upright(yaw, {0, 0, 1}), s.centre = position + rotate(s.rotation, spec_.centreOfMass - Vec3{0, 0, spec_.floor});
+    if (!ok) s.rotation = upright(yaw, {0, 0, 1}), s.centre = position + rotate(s.rotation, spec_.centreOfMass);
     settleAt(s);
     start_ = s;
     safe_.clear();
