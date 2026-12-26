@@ -13,6 +13,7 @@ constexpr const char* kRungSound = "footsteps/boots/ladder_metal";
 constexpr float kRunSpeed = 200, kSprintSpeed = 300, kCrouchSpeed = 95, kGravity = 1066, kJumpHeight = 42;
 constexpr float kRadius = 16, kStepHeight = 20;
 constexpr float kReach = 110;             // of the use button
+constexpr float kSheet = 48;              // half of what a sheet to use covers
 constexpr float kTakeRadius = 58;         // walking over things picks them up
 constexpr float kSafeFall = 900;          // units per second
 constexpr float kRegenDelay = 6, kRegenPerSecond = 6;
@@ -564,7 +565,8 @@ void Game::useThings(const GameInput& in) {
         if (d.x * d.x + d.y * d.y > reach * reach || std::fabs(d.z) > 140) continue;
         d.z *= 0.3f;  // looking slightly up or down should not matter
         const float facing = dot(normalize(d), normalize(Vec3{ahead.x, ahead.y, ahead.z * 0.3f}));
-        if (facing < best || !canReach(eye, there, e.id)) continue;
+        // A sheet hangs around what it is for, and is wider than its middle.
+        if (facing < best || !canReach(eye, there, e.id, e.className == "idDoor_Blocker" ? kSheet : 30)) continue;
         if (door) {
             DoorLogic* logic = doorOf(world_->get(e.id));
             if (!logic || (logic->state() != DoorLogic::State::Closed && e.fields.boolean("forceUnusableWhenOpened"))) continue;
