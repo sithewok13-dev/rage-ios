@@ -125,6 +125,18 @@ TEST(vehicles_leave_somebody_on_foot_time_to_recover) {
     CHECK(q.logged("vehicle a attacks") > 0);
 }
 
+// The maps keep some inside of mountains, and they would shoot from in there.
+TEST(a_vehicle_kept_inside_of_the_ground_does_not_come_from_there) {
+    Road r;
+    BcmModel land = boxes({{{-20000, -20000, -50}, {20000, 20000, 0}}});
+    land.chunks[0].polygons.erase(land.chunks[0].polygons.begin() + 4);  // like land, a surface without an underside
+    r.assets.solids.build(std::move(land));
+    CHECK(r.begin(Road::enemy("below", 3000, 0, "", "spawnPosition = { x = 3000; y = 0; z = -900; }") + Road::enemy("near", 3000, 1500) + Road::enemy("sunk", 3000, -1500, "", "spawnPosition = { x = 3000; y = -1500; z = -30; }")));
+    r.run(5);
+    CHECK(r.foeOf("near").state == State::Driving && r.foeOf("sunk").state == State::Driving && r.foeOf("below").state == State::Waiting);
+    CHECK(r.logged("vehicle below attacks") == 0);
+}
+
 // A shell hurts twice, by hitting and by bursting, and several are on their way at once.
 TEST(shells_of_a_vehicle_leave_somebody_on_foot_time_as_well) {
     Road r;

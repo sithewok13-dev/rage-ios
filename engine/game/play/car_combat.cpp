@@ -571,6 +571,8 @@ private:
                 if (o.get() != &r && o->solid() && length(o->car.vehicle.position() - r.home) < 180) return r.wait = 10, void();
             const float d = length(r.home - player_);
             if (d > r.brain.orders().dormancy || (ticks_ > 120 && d < 1500) || (r.fell && (d < kBackFrom || seen(g, r.home)))) return r.wait = 1, void();
+            // Some are only kept there, inside of a mountain, until a group fetches them to places of its own.
+            if (TraceHit hit; g.solids().trace(r.home + Vec3{0, 0, 80}, r.home + Vec3{0, 0, 4000}, kContentsSolid, hit) && hit.normal.z > 0.3f) return r.asked = false, g.log("vehicle " + r.name + " stays inside of the ground");
             return appear(g, r, r.home, r.homeYaw);
         }
         const float distance = length(v.position() - player_);
