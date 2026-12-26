@@ -68,6 +68,26 @@ TEST(nothing_of_the_players_hurts_a_friend) {
     CHECK(!r.bandit("ann").fighting());
 }
 
+TEST(who_changes_sides_is_an_enemy_and_may_be_a_friend_again) {
+    Rig r;
+    factions(r);
+    CHECK(r.start(guy("ann", 300, 0, carries("weapon/pistol") + kTown + "health = 400; maxHealth = 400;"), unhurt()));
+    r.game->give("weapon/pistol"), r.game->give("ammo/a", 50);
+    r.run(2);
+    CHECK(r.bandit("ann").friendly() && !r.bandit("ann").fighting());
+    Side side;
+    side.faction = "faction/gang";
+    r.game->sides().swap(r.game->world().find("ann")->id, side);
+    r.run(3);
+    CHECK(!r.bandit("ann").friendly() && r.bandit("ann").fighting());
+    for (int i = 0; i < 3; ++i) r.shoot(r.bandit("ann").chest());
+    CHECK(r.logged("Damaged ann by player1") > 0);
+    side.faction = "faction/town";
+    r.game->sides().swap(r.game->world().find("ann")->id, side);
+    r.run(20);
+    CHECK(r.bandit("ann").friendly() && !r.bandit("ann").fighting());
+}
+
 TEST(a_change_of_sides_is_kept) {
     Rig r;
     factions(r);

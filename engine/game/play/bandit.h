@@ -51,6 +51,7 @@ public:
     void die(Game& game, Vec3 from);
     void lie(Game& game);  // died on an earlier visit
     void hear(Game& game, Vec3 where);  // a shot, or a companion's shout
+    bool behindShield() const { return kind_ && kind_->shielded; }
     void calm(Game& game);              // back to its post, as at the start: after the player died
 
     // ---- Orders of the mission, see order_part.cpp. From the first obey() until release() it does only that, unless a
@@ -405,6 +406,7 @@ private:
     } foe_;
     float foeWait_ = 0;
     bool friendly_ = false;
+    uint32_t sidesSeen_ = 0;  // Allegiance::version() when that was so
     std::unique_ptr<FighterKind> kind_;
     KindOrder order_;
     Vec3 aimAt_;

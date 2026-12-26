@@ -55,7 +55,7 @@ public:
     }
 
     const KindOrder& decide(const KindSight& s, std::mt19937& rng) override {
-        order_.fire = false, order_.spread = 0;
+        order_.fire = false, order_.spread = 0, order_.plain = true;
         for (float* w : {&fireWait_, &strikeWait_, &kneelFor_}) *w = std::max(0.0f, *w - s.dt);
         if (gone_ > 0 && (gone_ -= s.dt) <= 0 && doing_ != Doing::Down) {
             gone_ = 0;
@@ -97,6 +97,9 @@ public:
                 return order_;
             }
         }
+        // Whoever steps out before him has a moment. Guess.
+        if (s.sees && unseen_ > 1) fireWait_ = std::max(fireWait_, 0.6f);
+        unseen_ = s.sees ? 0 : s.unseen;
         // Kneels when he stands still, and creeps on from there.
         if (kneelFor_ <= 0) kneels_ = !kneels_, kneelFor_ = std::uniform_real_distribution<float>(kneels_ ? 3 : 1.5f, kneels_ ? 5 : 3)(rng);
         const bool in = s.sees && s.distance <= far_;
@@ -129,7 +132,7 @@ private:
     std::string next_;
     bool down_ = false, raises_ = false, low_ = false, kneels_ = false;
     float range_, near_, far_, restLeast_, restMost_, close_, blow_, back_, comesBack_;
-    float gone_ = 0, fireWait_ = 1, strikeWait_ = 0, kneelFor_ = 0, pain_ = 0;
+    float gone_ = 0, fireWait_ = 1, strikeWait_ = 0, kneelFor_ = 0, pain_ = 0, unseen_ = 1e9f;
 };
 
 }  // namespace
