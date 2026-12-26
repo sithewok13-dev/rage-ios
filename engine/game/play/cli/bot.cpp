@@ -45,6 +45,20 @@ bool Bot::rearm(GameInput& in) {
     change_ -= kStep;
     const HudState hud = game_.hud();
     if (hud.clip + hud.reserve > 0) return true;
+    // Who knows their guns takes the one that does the most and still has a good many rounds.
+    if (able && change_ <= 0) {
+        const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
+        float most = 0;
+        int best = -1;
+        for (size_t i = 0; i < all.size(); ++i) {
+            WeaponDef d;
+            const int rounds = all[i].clip + (all[i].ammo.empty() ? 0 : game_.inventory().count(all[i].ammo));
+            if (rounds < 25 || !readWeapon(*game_.assets().decls, all[i].name, d) || d.melee) continue;
+            // Most of a shotgun's pellets miss from where one mostly shoots.
+            if (const float does = d.damage * float(std::min(d.pellets, 3)) / std::max(0.05f, d.interval); d.hitscan && does > most) most = does, best = int(i);
+        }
+        if (best >= 0) return in.weapon = best, change_ = 1.5f, true;
+    }
     // Another kind of round for the same one first.
     if (hud.ammoKinds > 1) {
         if (change_ <= 0) in.nextAmmo = true, change_ = 1.5f;

@@ -165,6 +165,7 @@ struct HudState {
         bool on = false, over = false, wrongWay = false;
         int lap = 1, laps = 0, place = 1, racers = 1;
         int countdown = 0;       // 3, 2, 1; 0: under way
+        int points = 0, most = 0, needed = 0;  // of a rally: his, those of the best of the others, and those that win; 0: it is none
         float seconds = 0, par = 0;  // since the start; the time to beat, 0 for none
     } race;
 };
@@ -290,6 +291,8 @@ public:
     EntityId wayKey() const { return wayKey_; }  // lies about, and comes before the door that it is for
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
     const WayGuide& guide() const { return guide_; }
+    bool wayLow() const { return !driving() && floorWay_.low(motion_.feet); }  // it goes on where one has to crouch
+    Vec3 wayAhead(float distance) const;  // that far along it, but not over the edge where a zipline begins
     Story* story() { return options_.story; }
 
     // ---- The campaign. The player took a way out and the picture is black: store(), Story::leave(), and on to

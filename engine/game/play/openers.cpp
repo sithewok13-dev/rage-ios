@@ -80,6 +80,9 @@ void Openers::read(std::string_view script) {
             if (at != s.npos && s[at] == '.')
                 for (const std::string_view what : {".open", ".activate", ".move", ".moveto", ".hide", ".remove"})
                     does |= lowerName(s.substr(at, what.size())) == what && at + what.size() < s.size() && !letter(s[at + what.size()]);
+            // A screen is switched on for use.
+            if (at != s.npos && lowerName(s.substr(at, 15)) == ".enableinteract")
+                if (const size_t in = s.find_first_not_of(" \t(", at + 15); in != s.npos) does |= lowerName(s.substr(in, 4)) == "true";
             const size_t open = s.find_last_not_of(" \t", i - 1);
             does |= open != s.npos && s[open] == '(' && wordBefore(s, open) == "sys.trigger";
             std::vector<std::string>& all = functions_[name];
@@ -141,6 +144,7 @@ void Openers::know(const World& world) const {
                     if (f.key != "type") by_[lowerName(f.value)].push_back(e.id);
                     else calls_[lowerName(f.value) + "::use"].push_back(e.id), calls_[lowerName(f.value) + "::ontrigger"].push_back(e.id);
                 }
+        if (const std::string t = e.fields.text("spawner"); !t.empty()) by_[lowerName(t)].push_back(e.id);
         if (const std::string f = e.fields.text("call"); !f.empty()) calls_[lowerName(f)].push_back(e.id);
         for (const char* death : {"aiEditable.death.trigger", "spawnEditable.deathTrigger", "deathTrigger"})
             if (const std::string t = e.fields.text(death); !t.empty()) by_[lowerName(t)].push_back(e.id);
@@ -157,6 +161,9 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from, const std::s
     std::unordered_map<std::string, std::vector<EntityId>> members;
     for (const Entity& e : world.entities())
         if (const std::string group = e.active && e.actor && e.actor->kind == ActorKind::Ai ? e.fields.text("aiEditable.groupName") : std::string(); !group.empty()) members[lowerName(group)].push_back(e.id);
+    // Those yet to come count by what makes them.
+    for (const Entity& e : world.entities())
+        if (const std::string group = e.active && e.className == "idTarget_Spawn" ? e.fields.text("spawnEditable.groupName") : std::string(); !group.empty()) members[lowerName(group)].push_back(e.id);
     for (const Entity& e : world.entities()) {
         if (!e.active || e.className != "idEncounterGroupMgr" || members.empty()) continue;
         for (const Field* g : e.fields.list("groups")) {

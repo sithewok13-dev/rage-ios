@@ -188,6 +188,15 @@ private:
     float stroll_ = 0, strollWait_ = 4;
     bool sniper_ = true;  // on a stand only those whom the level sends as one
     bool holds() const { return post_ && !charging_ && !weapon_.melee && bored_ >= 0; }
+    // Where it searches, by the level's marks for that.
+    struct Corner {
+        EntityId mark = kNoEntity;
+        Vec3 at;
+        float yaw = 0, sway = 0;     // how it looks about there
+        float on = 0, there = 0;     // seconds on the way, and since it is there
+    } corner_;
+    std::vector<EntityId> corners_;  // since it lost him
+    bool looked_ = false;            // for the first of them
     float bored_ = 0;              // below 0: has had enough of waiting there
     float falling_ = 0;            // seconds in which it runs to its post first
     float ordersWait_ = 0, fought_ = 0;
@@ -208,6 +217,7 @@ private:
     bool orderedClip(Game& game, bool moves);
     void orderedMotion(const RigidTransform& moved, Game& game);
     void findPost(Game& game, const Entity& self);
+    bool lookElsewhere(Game& game);  // the next place to search for the player; false: enough
     Vec3 roomNear(Game& game, Vec3 at) const;
     Vec3 placeOf(Game& game, const Entity& self) const;
     void perceive(Game& game, float dt);
