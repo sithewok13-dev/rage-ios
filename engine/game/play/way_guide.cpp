@@ -16,6 +16,7 @@ constexpr float kNear = 260;       // the end of the floor to the goal
 constexpr float kDoorStep = 60;    // from the middle of a door to where one stands before and behind it
 constexpr float kLadderSnap = 60, kStandOff = 36, kPlatform = 500, kFromLadder = 4000;
 constexpr float kBody = 14;        // half of somebody, a little less than it is
+constexpr float kOpens = 40;       // seconds; so much of a detour is better than to wait for something to open
 constexpr float kLift = 5;         // of the marks over the ground
 
 float flat(Vec3 v) { return length(Vec3{v.x, v.y, 0}); }
@@ -30,18 +31,18 @@ bool WayGuide::onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>&
     const auto near = [&](const NavPath& p) { return !p.points.empty() && flat(p.points.back().position - to) < kNear && std::fabs(p.points.back().position.z - to.z) < 120; };
     // Round what is closed now, if one can get there that way: a gate for vehicles often has a door beside it. Doors are
     // no matter, the way leads through them. And up onto what is waist-high, a railing for one, only where there are no stairs.
-    const std::vector<Aabb> nothing;
-    std::vector<const std::vector<Aabb>*> rounds{&inTheWay_};
-    if (walls_.size() < inTheWay_.size()) rounds.push_back(&walls_);
-    if (!rounds.back()->empty()) rounds.push_back(&nothing);
+    // What has to be opened first is passed as if it stood open, but no more of that than needed.
+    std::vector<std::pair<const std::vector<Aabb>*, float>> rounds{{&inTheWay_, 0.0f}};
+    if (walls_.size() < inTheWay_.size()) rounds.push_back({&walls_, 0.0f});
+    if (!rounds.back().first->empty()) rounds.push_back({rounds.back().first, kOpens});
     NavPath path;
     bool there = false, close = false;
     for (int over = 0; over < 2 && !there; ++over)
-        for (const std::vector<Aabb>* closed : rounds) {
+        for (const auto& [closed, opens] : rounds) {
             NavOptions options;
             options.snapDistance = kSnap;
             options.moves = (kNavDefaultMoves | navMoveBit(NavMove::Stairs)) & ~(over ? 0 : navMoveBit(NavMove::BarrierUp));
-            options.obstacles = closed->data(), options.obstacleCount = closed->size();
+            options.obstacles = closed->data(), options.obstacleCount = closed->size(), options.throughObstacle = opens;
             NavPath found;
             there = nav.findPath(from, to, options, scratch_, found) && found.complete;
             if (there || (!close && near(found)) || path.points.empty()) path = std::move(found), close = near(path);

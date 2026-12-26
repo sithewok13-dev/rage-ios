@@ -281,6 +281,9 @@ TEST(nav_obstacles) {
     CHECK(!m.findPath({20, 100, 0}, {380, 100, 0}, o, s, p));
     CHECK(!m.walkStraight({20, 100, 0}, {380, 100, 0}, o).reached);
     CHECK(m.walkStraight({20, 100, 0}, {380, 100, 0}).reached);
+    o.throughObstacle = 30;  // it opens sooner or later
+    CHECK(m.findPath({20, 100, 0}, {380, 100, 0}, o, s, p) && p.seconds > 30 && p.seconds < 70);
+    o.throughObstacle = 0;
     door.min.z = 200, door.max.z = 300;  // overhead
     CHECK(m.findPath({20, 100, 0}, {380, 100, 0}, o, s, p));
     // The same among many others, which are searched in another way.

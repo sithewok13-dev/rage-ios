@@ -68,6 +68,7 @@ struct NavOptions {
     float maxDrop = 1e9f;               // the files hold drops up to 900 units
     const Aabb* obstacles = nullptr;
     size_t obstacleCount = 0;
+    float throughObstacle = 0;          // above 0: findPath may lead through one, as if it took so many seconds
     const NavGrid* grid = nullptr;      // of the obstacles; a search through many makes its own
     float snapDistance = 96;            // how far start and goal may be from the floor
     // One number for each of NavMesh::traversals(): those with a negative one are not for this character. Null: all are.
