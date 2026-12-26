@@ -348,6 +348,20 @@ TEST(the_objective_finds_what_a_job_asks_for) {
     CHECK(o.job == "jobs/enter" && o.hasPlace && o.place.x == 900);
 }
 
+TEST(what_lies_behind_a_lid_is_the_goal_where_the_job_belongs) {
+    for (const bool here : {true, false}) {
+        Rig r(entity("ark", "idProp2", at(700, 0) + "inventoryDecl = \"item/ark\"; flags = { hide = true; }"));
+        r.files["job/jobs/fetch"] = "{ edit = { relevantMaps = { num = 1; item[0] = \"maps/game/" + std::string(here ? "town" : "attic") +
+                                    ".map\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"item/ark\"; } } } }";
+        r.files["jobnotes/note/fetch"] = "{ edit = { jobDeclReference = \"jobs/fetch\"; } }";
+        CHECK(r.enter());
+        r.world->applyJob("jobs/fetch", JobState::Accepted);
+        r.world->jobs().giveNote("note/fetch");
+        const Objective o = r.story.objective(*r.world);
+        CHECK((o.hasPlace && o.place.x == 700) == here);
+    }
+}
+
 TEST(the_objective_of_the_place_one_is_in_comes_first) {
     Rig r(entity("heap", "idProp_BreakableLoot", at(900, 0) + "targets = { num = 1; item[0] = \"done\"; }") + entity("done", "idTarget_Job", "jobDecl = \"jobs/cellar\"; action = \"TARGETJOB_COMPLETED\";"));
     const auto job = [](const std::string& map) {

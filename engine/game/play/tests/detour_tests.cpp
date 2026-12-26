@@ -40,7 +40,7 @@ NavMesh halls() {
     f.nodes[1].plane = 1, f.nodes[1].child[0] = -2, f.nodes[1].child[1] = -1;
     AasReach r;
     r.type = AasReach::kWalk, r.from = 1, r.to = 2, r.start = {120, 4800, 0}, r.end = {180, 4800, 0};
-    f.reaches = {r};
+    f.reaches.push_back(r);
     NavMesh out;
     std::string error;
     CHECK(out.build(f, error));

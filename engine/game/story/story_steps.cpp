@@ -96,6 +96,7 @@ const std::vector<StoryStep>& storySteps() {
              // Those in there carry rounds for the assault rifle, which the shops of both towns sell.
              {{"weapon/settlermachinegun", 1}, {"weapon/regimeshotgun", 1}, {"weapon/regimemachinegun", 1}, {"ammo/settlermachinegun/standard", 120}, {"ammo/shotgun/buckshot_standard", 50}, {"ammo/regimemachinegun/standard", 200}, {"inventory/health/bandages", 6}}},
             {"power_done", under, "player_start_return", {{subway + "raidthegearheadvault", done}, {subway + "infiltratethepowerplant", ready}}, {}},
+            {"canyon", "game/wasteland2/jackalcanyon", "player_start_from_wasteland", {{subway + "infiltratethepowerplant", done}, {subway + "winninginfluencewithredstone", done}, {subway + "retrieve_ark_equipment", taken}}, {}},
             {"war", under, "player_start_return", {{subway + "infiltratethepowerplant", done}, {subway + "winninginfluencewithredstone", done}, {subway + "retrieve_ark_equipment", ready}}, {{"inventory/jobitems/ark_equipment", 1}}},
             {"bridge_done", under, "player_start_return", {{subway + "retrieve_ark_equipment", done}, {subway + "hidden/delay_assault_bridge", done}, {subway + "assault_the_bridge", ready}}, {}},
         };

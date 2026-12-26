@@ -290,6 +290,8 @@ public:
         EntityId floor = kNoEntity;  // of the lift: only who stands on that comes along; none: whoever is near
     };
     std::vector<Passage>& passages() { return passages_; }
+    // By the name of a clip model, in lower case; null when there is none.
+    std::shared_ptr<const ClipVolume> volume(const std::string& name);
     // Where the player looks, for those who want to be looked at. Without it: ahead, at the height of his eyes.
     void setPlayerView(Vec3 eye, Vec3 direction) { view_ = {eye, direction}; }
     std::pair<Vec3, Vec3> playerView() const;
@@ -380,7 +382,6 @@ private:
     void deliver();
     void moveChildren(Entity& e, int depth);
     void touchTriggers();
-    std::shared_ptr<const ClipVolume> volume(const std::string& name);
 
     DeclLibrary& decls_;
     JobLog& jobs_;

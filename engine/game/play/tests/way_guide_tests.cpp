@@ -197,6 +197,15 @@ TEST(who_is_on_the_stairs_does_not_go_back_to_their_foot) {
     CHECK(back({-10, 300, 0}));  // beside them, he has to
 }
 
+TEST(it_does_not_begin_behind_who_stands_beside_the_floor) {
+    AasReach over;
+    over.type = AasReach::kWalk, over.from = 1, over.to = 2, over.start = {-30, 0, 0}, over.end = {30, 0, 0};
+    WayGuide g;
+    g.plan(RoadNetwork(), twoRooms({over}), {-10, 5, 0}, {600, 0, 0}, false, flat);
+    CHECK(g.known() && g.line().size() >= 2);
+    for (const Vec3& p : g.line()) CHECK(p.x > -11);
+}
+
 // Two floors 500 apart: off the edge right here, or down the stairs at the other end.
 TEST(it_does_not_send_anyone_down_a_deep_fall) {
     AasFile f;

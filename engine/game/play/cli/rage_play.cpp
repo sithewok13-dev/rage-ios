@@ -85,6 +85,7 @@ const char* kUsage =
     "  visit INTERACTION [SECONDS] the bot walks up to whoever has it, until it can talk to them\n"
     "  talk [SECONDS]              use whoever is in front until there is an offer or nothing more to say\n"
     "  take ENTITY                 the bot walks up to a thing and uses it\n"
+    "  fetch S                     the bot walks up to what the arrow leads to, opens what is over it and takes it\n"
     "  walk ENTITY|X,Y,Z [SECONDS] on foot along the roads and paths of an open level\n"
     "  board | leave               the vehicle\n"
     "  tip                         turn the vehicle on its back\n"
@@ -166,7 +167,7 @@ const char* const kStory[] = {
     "arrow", "200", "walk", "25720,-24750,1130", "20", "face", "ai_settlers_wellspring_guard1_1", "wait", "0.5", "talk", "60", "state", "wait", "25", "state",
     "wait", "1", "arrow", "30", "travel", "game/wasteland1/wellspring", "resume", "wait", "1", "state",
     // Out again and back: the gate has to open more than once.
-    "travel", "game/wasteland1/wasteland1", "resume", "wait", "1", "state", "walk", "volume_showgui_wellspring_foot", "20", "travel", "game/wasteland1/wellspring", "resume", "wait", "1",
+    "travel", "game/wasteland1/wasteland1", "resume", "wait", "1", "state", "arrow", "30", "travel", "game/wasteland1/wellspring", "resume", "wait", "1",
     "arrow", "200", "state", "talk", "60", "state", "expect", "job", "jobs/wasteland1/hagar/dans_message", "COMPLETED", "resume", "state",
 };
 // On from the mayor: the town and its shops, the guns for the vehicle, the crater and the doctor over the chasm, up to where
@@ -214,6 +215,7 @@ public:
     std::unique_ptr<Campaign> campaign;
     size_t saves = 0;
     double slowestSave = 0;
+    int deaths = 0;
 
     bool save(std::string& error) {
         const auto t = std::chrono::steady_clock::now();
@@ -299,6 +301,7 @@ public:
         const auto t = std::chrono::steady_clock::now();
         const bool alive = game->playerAlive();
         game->step(in);
+        deaths += alive && !game->playerAlive();
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         total += ms, ++steps, worst = std::max(worst, ms);
         flush();
@@ -482,7 +485,23 @@ int main(int argc, char** argv) {
             if (sameName(e.name, name)) return p = e.clip && e.clipBounds.valid() ? Vec3{e.clipBounds.center().x, e.clipBounds.center().y, e.clipBounds.min.z} : e.origin, true;
         return false;
     };
+    // Whoever died on the way goes it again, from where the arrow was last followed, and tries once more what failed.
+    std::vector<std::pair<size_t, size_t>> since;  // the commands from there on
+    size_t begun = 0, triedUpTo = 0;
+    int diedBefore = 0, attempts = 0;
     auto fail = [&](const std::string& what) {
+        if (s.campaign && !s.thrifty && !since.empty() && s.deaths > diedBefore && (at > triedUpTo || attempts < 2)) {
+            std::printf("%8.2f  %s, but died on the way: once more\n", s.game->seconds(), what.c_str());
+            std::vector<std::string> more;
+            const size_t failed = begun;
+            for (const auto& [from, to] : since)
+                if (const std::string& n = todo[from]; n == "arrow" || n == "walk" || n == "go" || n == "face" || from == failed) more.insert(more.end(), todo.begin() + std::ptrdiff_t(from), todo.begin() + std::ptrdiff_t(to ? to : at));
+            attempts = at > triedUpTo ? 1 : attempts + 1;
+            diedBefore = s.deaths;
+            todo.insert(todo.begin() + std::ptrdiff_t(at), more.begin(), more.end());
+            triedUpTo = at + more.size();
+            return;
+        }
         std::printf("%8.2f  FAILED %s\n", s.game->seconds(), what.c_str());
         ++failures;
     };
@@ -598,7 +617,12 @@ int main(int argc, char** argv) {
     };
 
     while (at < todo.size() && !(stop && failures)) {
+        if (!since.empty()) since.back().second = at;
+        begun = at;
         const std::string c = word();
+        if (c == "arrow") since.clear(), diedBefore = s.deaths;
+        if (c == "travel" || c == "visitmap") since.clear();
+        if (c == "arrow" || !since.empty()) since.push_back({begun, 0});
         if (c == "wait") {
             run(number(1), {});
         } else if (c == "move") {
@@ -1354,8 +1378,8 @@ int main(int argc, char** argv) {
                     for (int n = 0; n < 20 && s.game->driving(); ++n) press(&GameInput::use), run(0.3f, {});
                     run(0.6f, {});
                 } else if (const Entity* lever = s.game->world().get(s.game->wayLever())) {
-                    const Vec3 d = lever->origin - s.game->playerFeet();
-                    s.step(length(Vec3{d.x, d.y, 0}) > 80 ? s.bot->straight(lever->origin) : s.bot->reach(lever->origin));
+                    const Vec3 grip = s.game->gripOf(*lever), d = grip - s.game->playerFeet();
+                    s.step(length(Vec3{d.x, d.y, 0}) > 80 ? s.bot->straight(grip) : s.bot->reach(grip));
                     if (s.game->wayLever() == kNoEntity) run(5, {});  // off it goes
                 } else if (s.game->wayOnto()) {
                     s.step(s.bot->straight(*s.game->wayOnto()));
@@ -1373,6 +1397,17 @@ int main(int argc, char** argv) {
                 }
             }
             if (!s.game->hud().way || s.game->driving() || !atGoal()) fail("arrow: did not arrive"), s.state();
+        } else if (c == "fetch") {
+            // What the arrow leads to, and what has to be opened for it.
+            const double end = s.game->seconds() + double(number(20));
+            const Objective o = s.campaign ? s.campaign->story().objective(s.game->world()) : Objective();
+            const auto there = [&] {
+                const Entity* e = s.game->world().get(o.entity);
+                return e && s.campaign->story().objective(s.game->world()).entity == o.entity ? e : nullptr;
+            };
+            if (!there()) fail("fetch: nothing to fetch");
+            while (const Entity* e = s.game->seconds() < end ? there() : nullptr) s.step(s.bot->reach(s.game->gripOf(*e)));
+            if (there()) fail("fetch: it is still there"), s.state();
         } else if (c == "route") {
             if (s.campaign) {
                 for (const std::string& n : s.campaign->story().jobs().notes()) std::printf("          note %s\n", n.c_str());

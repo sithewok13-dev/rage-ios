@@ -24,6 +24,10 @@ constexpr uint64_t kMusic = 1ull << 41, kLineSound = 1ull << 40;  // owners of s
 constexpr const char* kHandsModel = "player/fp_hands.md6";
 
 // Something solid closer to it than this belongs to the thing itself or to what it is fixed to.
+constexpr int kHardAfter = 3;  // deaths at the same place
+constexpr float kElsewhere = 400;
+constexpr float kFarOff = 24;
+constexpr float kGrip = 30;  // so far below a zipline hangs what one takes hold of
 constexpr float kShutNear = 1500;
 constexpr float kFarOn = 1200;
 constexpr float kGunSees = 2000;  // no waking up so close before a hostile gun. Guess
@@ -82,6 +86,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), searchOut_ = 0, roundFor_ = kNoEntity, roundSince_ = 0;
+    blockers_.clear(), wayBlocked_ = kNoEntity, staysShut_ = {};
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed);
@@ -162,6 +167,10 @@ bool Game::start(const GameOptions& options, std::string& error) {
         if (e.className == "idDoor_Parametric" && assets_.shapes)
             if (const std::shared_ptr<const SolidShape> shape = assets_.shapes(e.fields.text("renderModelInfo.model")); shape && !shape->mesh.empty())
                 doorMiddles_[e.id] = shape->mesh.bounds().center();
+        // So does what one takes hold of far from where it is hung up.
+        if (e.className == "idMover" && !e.fields.text("scriptObject.type").empty())
+            if (const std::shared_ptr<const ClipVolume> grip = world_->volume(lowerName(e.fields.text("clipModelInfo.clipModelName"))))
+                if (const Aabb b = grip->bounds({}, Axis()); b.min.z > kFarOff || b.max.z < -kFarOff) doorMiddles_[e.id] = b.center();
         listPickup(e);
     }
     if (story ? !story->entered(*world_) : world_->spawnPlayer(assets_.playerStart) == kNoEntity && world_->spawnPlayer() == kNoEntity)
@@ -182,6 +191,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
             if (e.actor->dead) bandits_.back()->lie(*this), bandits_.back()->searched = searched_.count(e.name) != 0;
         }
     mix();
+    addPassages();
     beginParts();
     digest();
     checkpoint();
@@ -212,6 +222,7 @@ void Game::placePlayer(Vec3 feet, float yaw) {
 }
 
 void Game::checkpoint() {
+    if (lengthSq(motion_.feet - safePlace_) > kElsewhere * kElsewhere) diedHere_ = 0;
     safePlace_ = motion_.feet;
     const Entity* on = solids_ && !driving() ? world_->get(solids_->under(tuning_.capsule, motion_.feet)) : nullptr;
     safeOn_ = on ? on->id : kNoEntity;
@@ -679,6 +690,13 @@ void Game::take(size_t i) {
     pickups_.erase(pickups_.begin() + std::ptrdiff_t(i));
 }
 
+Vec3 Game::gripOf(const Entity& e) const {
+    Vec3 at = e.origin;
+    if (const auto middle = doorMiddles_.find(e.id); middle != doorMiddles_.end()) at += e.axis.toWorld(middle->second);
+    if (e.className == "idProp_Zipline") at.z -= kGrip;
+    return at;
+}
+
 void Game::useThings(const GameInput& in) {
     useTarget_ = kNoEntity;
     prompt_.clear();
@@ -716,13 +734,11 @@ void Game::useThings(const GameInput& in) {
     float best = 0.72f;
     for (const Entity& e : world_->entities()) {
         const bool door = e.className == "idDoor_Parametric", line = e.className == "idProp_Zipline";
-        if (!e.present() || lengthSq(e.origin - middle) > 300 * 300) continue;
+        if (!e.present() || lengthSq(e.origin - middle) > 400 * 400) continue;
         const char* const other = door || line ? nullptr : world_->promptOf(e);
         if (!door && !line && !other) continue;
-        Vec3 at = e.origin;
-        if (const auto middle = doorMiddles_.find(e.id); middle != doorMiddles_.end()) at += e.axis.toWorld(middle->second);
-        const Vec3 there = at;
-        Vec3 d = at - eye;
+        const Vec3 there = gripOf(e);
+        Vec3 d = there - eye;
         const float reach = door ? kReach : 160;
         if (d.x * d.x + d.y * d.y > reach * reach || std::fabs(d.z) > 140) continue;
         d.z *= 0.3f;  // looking slightly up or down should not matter
@@ -871,10 +887,12 @@ void Game::respawn() {
     Entity* self = world_->get(world_->player());
     self->actor->dead = false;
     self->actor->health = self->actor->maxHealth;
+    // Whoever does not get on here is helped: what he has done to the others stays, and there is more to shoot with.
+    const bool hard = ++diedHere_ >= kHardAfter;
     for (const std::unique_ptr<Bandit>& b : bandits_) {
         Entity* e = world_->get(b->entity());
         if (!e || b->dead() || !e->present()) continue;
-        e->actor->health = float(e->fields.number("health", double(e->actor->maxHealth)));
+        if (!hard) e->actor->health = float(e->fields.number("health", double(e->actor->maxHealth)));
         b->calm(*this);
         if (e->bindParent == kNoEntity) world_->setTransform(b->entity(), b->feet(), Axis::fromAngles(0, 0, 0));
     }
@@ -908,6 +926,8 @@ void Game::respawn() {
     phase_ = complete_ ? Phase::Complete : Phase::Playing;
     deadFor_ = 0, hurt_ = 0, sinceHurt_ = 1e9f, healing_ = 0, fade_ = 1;
     restock();
+    if (const int least = 5 * gun_.def().clipSize; hard && !gun_.def().melee && gun_.clip() + gun_.reserve() < least) gun_.addAmmo(least - gun_.clip() - gun_.reserve());
+    keepCount();
     clearFlying();
     handsAlias_.clear();
     log("respawn");
@@ -1107,6 +1127,14 @@ void Game::handle(const Event& e) {
             for (const Field* p : path->fields.list("controlPoints"))
                 ride_.push_back(Vec3{float(p->number("x")), float(p->number("y")), float(p->number("z"))} - Vec3{0, 0, standEye_ + 8});
             if (ride_.empty()) break;
+            // One lets go some way before the end, which may well hang beyond the edge.
+            for (float left = float(self->fields.number("ziplinePathParams.endDist")); left > 0 && ride_.size() > 1;) {
+                const Vec3 d = ride_.back() - ride_[ride_.size() - 2];
+                const float l = length(d);
+                if (l > left) ride_.back() -= d * (left / l);
+                else ride_.pop_back();
+                left -= l;
+            }
             rideOn_ = e.entity;
             rideSpeed_ = 60;
             sound(self->fields.text("ziplineSounds.sndAttach"), playerEye());

@@ -273,9 +273,10 @@ private:
         const Vec3 from = transformPoint(place_, pivot_ + Vec3{0, 0, 8});
         bool sees = false;
         Vec3 at;
+        const auto clear = [&](Vec3 to) { return g.solids().sees(from, to) && g.solids().shootsPast(from, to); };
         if (!friend_) {
             const Vec3 eye = g.playerEye(), body = g.playerFeet() + (eye - g.playerFeet()) * 0.7f;
-            if (may && within(body, spec_.range) && (g.solids().sees(from, body) || g.solids().sees(from, eye))) sees = true, at = body, prey_ = g.world().player();
+            if (may && within(body, spec_.range) && (clear(body) || clear(eye))) sees = true, at = body, prey_ = g.world().player();
         } else {
             // The closest that can be seen; whom it has already is worth a look first.
             std::vector<std::pair<float, Bandit*>> all;
@@ -285,7 +286,7 @@ private:
             }
             std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
             for (size_t i = 0; i < all.size() && i < 3 && !sees; ++i)
-                if (g.solids().sees(from, all[i].second->chest())) sees = true, at = all[i].second->chest(), prey_ = all[i].second->entity();
+                if (clear(all[i].second->chest())) sees = true, at = all[i].second->chest(), prey_ = all[i].second->entity();
         }
         sees_ = sees;
         if (mode_ == Mode::Search && up_ >= 1 && spec_.laser) {
