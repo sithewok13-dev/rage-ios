@@ -512,6 +512,13 @@ std::string Story::behind(World& world, std::set<std::string> front) {
 }
 
 namespace {
+// The levels that a job is about, as Story::map names them.
+std::set<std::string> mapsOf(const Field& job) {
+    std::set<std::string> maps;
+    for (const std::string& map : job.names("edit.relevantMaps")) maps.insert(levelOf(map));
+    return maps;
+}
+
 bool placeIs(const World& world, const Entity* e, Objective& o) {
     if (!e) return false;
     o.hasPlace = true, o.place = e->origin, o.entity = e->id;
@@ -644,13 +651,15 @@ Objective Story::objective(World& world) {
     const auto background = [&](bool wanted) {
         // First those that go on with somebody, then those that bring another job. The rest only shows something and may
         // be a challenge that nobody has to take.
+        // One that comes by itself in passing and says nothing about it is an errand off the way.
         const auto rank = [](const Field& job) {
-            if (!job.text("edit.completeNPCName").empty()) return 0;
+            const bool silent = job.text("edit.jobType") == "JOBTYPE_SIMPLE" && !job.boolean("edit.normalFlowVars.showsGUI", true);
+            if (!job.text("edit.completeNPCName").empty()) return silent ? 2 : 0;
             for (const Field* r : job.list("edit.rewards"))
                 if (!r->text("jobDecl").empty()) return 1;
-            return 2;
+            return 3;
         };
-        for (int n = 0; n < 3; ++n) for (const auto& [name, state] : jobs_.states()) {
+        for (int n = 0; n < 4; ++n) for (const auto& [name, state] : jobs_.states()) {
             const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
             if (!job || rank(*job) != n || (wanted && waitingFor(world, name) == 0) || !firstOf(*job, "edit.acceptedMiniMapTravelEnt")) continue;
             o.job = name, o.personKey = job->text("edit.completeNPCName");
@@ -680,6 +689,17 @@ Objective Story::objective(World& world) {
         const bool late = std::any_of(past.begin(), past.end(), [&](const std::string& n) { return sameName(n, newest); });
         for (const std::string& n : late ? job->names("edit.jobNoteInfo.readyJobNotes") : std::vector<std::string>())
             if (const auto is = std::find_if(jobs_.notes().begin(), jobs_.notes().end(), [&](const std::string& have) { return sameName(have, n); }); is != jobs_.notes().end()) newest = *is;
+    }
+    // Nor is what a job says first the news of somebody who has already been told what comes next.
+    if (const Field* note = decls_.find("jobnotes", newest)) {
+        const std::string name = lowerName(note->text("edit.jobDeclReference"));
+        const Field* job = jobs_.state(name) == JobState::Accepted ? decls_.find("job", name) : nullptr;
+        const std::vector<std::string> first = job ? job->names("edit.jobNoteInfo.acceptJobNotes") : std::vector<std::string>();
+        const std::vector<std::string> last = job ? job->names("edit.jobNoteInfo.readyJobNotes") : std::vector<std::string>();  // not yet
+        const auto in = [](const std::vector<std::string>& list, const std::string& n) { return std::any_of(list.begin(), list.end(), [&](const std::string& f) { return sameName(f, n); }); };
+        if (in(first, newest))
+            for (const std::string& n : jobs_.notes())
+                if (const Field* other = in(first, n) || in(last, n) ? nullptr : decls_.find("jobnotes", n); other && sameName(other->text("edit.jobDeclReference"), name)) newest = n;
     }
     o = objectiveOf(world, newest);
     // It may be over with another job that somebody has yet to give.
@@ -810,8 +830,7 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
         const Field* other = now == JobState::Accepted || now == JobState::ReadyToTurnIn ? decls_.find("job", part) : nullptr;
         if (other && ((now == JobState::ReadyToTurnIn && firstOf(*other, "edit.readyToTurnInMiniMapCompletionEnt")) || firstOf(*other, "edit.acceptedMiniMapTravelEnt"))) return o;
     }
-    std::set<std::string> maps;  // it is about these
-    for (const std::string& map : job->names("edit.relevantMaps")) maps.insert(levelOf(map));
+    const std::set<std::string> maps = mapsOf(*job);  // it is about these
     const bool here = maps.count(map_) != 0;
     // In the level that it is all about: where it goes on, if one note comes after the other there.
     if (here)
@@ -854,6 +873,9 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
                 }
         }
     }
+    // Not out of a level that has not brought yet what it is there for, whoever sent the player.
+    for (const auto& [name, state] : jobs_.states())
+        if (const Field* under = state == JobState::Accepted ? decls_.find("job", name) : nullptr; under && mapsOf(*under).count(map_)) return o;
     // The level it is about, unless this is the one.
     if (!here) wayOut([&](const std::string& map) { return maps.count(map) != 0; });
     // Or it names a place that is not here: then outside, unless something here is to come first. A level that it is about says itself what to do.

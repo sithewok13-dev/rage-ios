@@ -28,7 +28,7 @@ bool isBombCar(const std::string& vehicle) { return lowerName(vehicle).find("rcb
 constexpr float kDeck = 200;  // how far the floor of the paths may be from the middle of a lift
 constexpr const char* kLargeNav = "aas_monster96";
 // What the player can come to hold early in the game, whatever the level itself has lying around.
-constexpr const char* kPlayerItems[] = {"weapon/pistol", "weapon/fists", "weapon/regimeshotgun", "weapon/settlermachinegun", "weapon/regimemachinegun", "throwable/wingstick", "throwable/grenade/highexplosive"};
+constexpr const char* kPlayerItems[] = {"weapon/pistol", "weapon/fists", "weapon/regimeshotgun", "weapon/settlermachinegun", "weapon/regimemachinegun", "weapon/rifle", "weapon/crossbow", "throwable/wingstick", "throwable/grenade/highexplosive"};
 
 // He can build these anywhere.
 constexpr const char* kGadgets[] = {"deployable/turret", "deployable/turretfull", "deployable/sentrybot", "deployable/sentrybotupgrade", "vehicle/rcbombcontroller", "vehicle/rcbombcontroller_upgrade"};
@@ -408,6 +408,10 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         }
         if (!isWeapon(i) || !readWeapon(*out.decls, i, def) || def.handsModel.empty()) continue;
         wanted.insert(lowerName(def.handsModel));
+        // Bolts and the like, of whatever kind he may load.
+        flies(def.projectile);
+        for (const WeaponDef::Load& l : def.loads)
+            if (WeaponDef with; readWeapon(*out.decls, i, with, l.ammo)) flies(with.projectile);
         // The model has parts for every kind of ammunition and for upgrades.
         for (const std::string& part : def.hiddenParts) hidden.insert(lowerName(def.handsModel + " " + part));
     }

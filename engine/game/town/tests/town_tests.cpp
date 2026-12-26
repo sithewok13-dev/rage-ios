@@ -166,6 +166,20 @@ TEST(town_shop_buys_and_sells) {
     CHECK(offerOf(shop.buying(), "weapon/pistol")->cost == 90 && shop.buy("weapon/pistol") && bag.things[kDollars] == 0);
 }
 
+TEST(town_shop_is_no_way_to_make_money) {
+    Files f = goods();
+    f["ammo/ammo/plain"] = "{ edit = { displayName = \"#plain\"; buyCount = 12; price = 10; sellPrice = 10; } }";
+    DeclLibrary d = library(std::move(f));
+    JobLog jobs(d);
+    Bag bag;
+    bag.things["playerarmor/local"] = 1, bag.things[kDollars] = 100, bag.things["ammo/plain"] = 24;
+    Shop shop(d, jobs, merchant(), bag.purse());
+    CHECK(offerOf(shop.selling(), "ammo/plain")->cost == 9);
+    for (int i = 0; i < 5; ++i) CHECK(shop.buy("ammo/plain") && shop.sell("ammo/plain"));
+    CHECK(bag.things[kDollars] <= 100 && bag.things["ammo/plain"] == 24);
+    CHECK(shop.sell("ammo/plain", true) && bag.things[kDollars] <= 118);
+}
+
 TEST(town_shop_gives_money_back_without_room) {
     DeclLibrary d = library(goods());
     JobLog jobs(d);
@@ -590,6 +604,7 @@ TEST(town_infusions) {
     CHECK(t.game->useItem("inventory/health/drip") && !t.game->useItem("inventory/health/drip"));
     t.run(1);
     CHECK_NEAR(t.game->hud().health, low + 10, 0.5f);
+    t.run(6);  // it runs out
     // It lasts in the next level.
     t.game->store();
     CHECK(t.begin(""));

@@ -39,6 +39,8 @@ public:
     void doors(std::vector<Vec3> at) { doors_ = std::move(at); }
     // The boxes of locked doors: where possible it goes round all of them, or else round the first `firm`, which never open.
     void locked(std::vector<Aabb> doors, size_t firm) { locked_ = std::move(doors), firm_ = std::min(firm, locked_.size()); }
+    // Goes through these first, from where the player is; the way planned last begins behind them.
+    void begin(Vec3 from, const std::vector<Vec3>& through, const Floor& floor);
     // How long that takes, about, as the distance one could walk meanwhile.
     static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving);
     void clear() { line_.clear(), marks_.clear(), known_ = false; }

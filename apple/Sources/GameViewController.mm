@@ -481,8 +481,12 @@ UIImage* imageOf(const app::AreaMap& map) {
 - (void)checkFolder {
     _panelBlocksPlay = YES;
     LevelRegistry* registry = _registry.get();
-    const int latest = app::latestSlot(app::readSlots([self saveFolder]));
-    if (latest >= 0) _slot = latest;
+    if (_level && _level->campaign) {
+        // From the menu of a level that is played: it goes on where it is, in its own slot.
+        if (_level->play->game().canLeave()) [self save], [self finishSaving];
+    } else if (const int latest = app::latestSlot(app::readSlots([self saveFolder])); latest >= 0) {
+        _slot = latest;
+    }
     const std::string saveFile = app::slotFile([self saveFolder], _slot);
     dispatch_async(_loader, ^{
         if (NSString* problem = [self unpackPacks]) {

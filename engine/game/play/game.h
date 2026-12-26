@@ -338,6 +338,7 @@ public:
     void lookThrough(float fovX, float turn, float share) { lens_ = {fovX, turn, share}; }
     void message(std::string title, std::string text, float seconds);
     void hurtPlayer(float amount, Vec3 from, EntityId by);
+    bool spared() const { return sparedFor_ > 0; }  // back a moment ago: nobody sees or harms him yet
     void sound(const std::string& name, Vec3 at, uint64_t owner = 0, const std::string& channel = {});
     void sound(SoundCue cue) { sounds_.push_back(std::move(cue)); }
     void silence(uint64_t owner);  // stops what goes on and on of its sounds
@@ -393,6 +394,7 @@ private:
     };
     Locks locksOnTheWay() const;
     bool floorAt(Vec3 at, float& height) const;
+    bool leaveShed();
     bool drive(const GameInput& in);  // false when the player got out
     void bringCar(const Event& e);    // another vehicle for the player, or the same at another place
     void signal(const Event& e);
@@ -407,6 +409,8 @@ private:
     void lowerHands(const GameInput& in);
     void useWeapons(const GameInput& in);
     void equip(const std::string& weapon);
+    void restock();    // enough to go on with, for the weapon in his hands and the pistol
+    void clearFlying();
     void keepCount();  // what is in the gun, in the inventory
     void hit();
     void fireGun();
@@ -499,6 +503,10 @@ private:
     bool shutBehind_ = false;  // a door, for good; time to remember the place
     EntityId safeOn_ = kNoEntity;  // a lift for one; then safeLocal_ is the place on it
     Vec3 safeLocal_;
+    std::vector<Vec3> wayOut_;   // corners still ahead, out of a trailer or the like
+    uint64_t searchOut_ = 0;     // not again before this tick
+    float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
+    int fallen_ = 0;                          // times in the same fight
     float safeYaw_ = 0, deadFor_ = 0;
 
     // Mission.
