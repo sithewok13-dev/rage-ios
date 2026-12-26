@@ -12,6 +12,7 @@
 // belongings and settlers, a vehicle, and ways out that lead to other levels. See campaign.h for how to go on there.
 #pragma once
 #include <deque>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -279,6 +280,12 @@ public:
     const std::vector<Parked>& parked() const { return parked_; }
     People* people() { return people_.get(); }
     EntityId wayLever() const { return wayLever_; }    // of the lift that the player stands on
+    struct Shot {
+        std::string weapon, ammo;
+        EntityId lying = kNoEntity;
+    };
+    Shot shotFor(const Entity& target) const;
+    std::optional<Vec3> coreInView(const Entity& core, Vec3 eye) const;  // where on an energy core one can hit it from there, if one can
     const std::optional<Vec3>& wayOnto() const { return wayOnto_; }  // the middle of one that he stands beside
     EntityId wayKey() const { return wayKey_; }  // lies about, and comes before the door that it is for
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
@@ -474,6 +481,7 @@ private:
     void findWay();
     // The locked doors of the level: those whose key lies about, and all others.
     struct Locks {
+        std::vector<Aabb> fields;  // of those that are shut, what hurts and is nothing solid
         std::vector<FloorWay::Shut> shut;
         std::vector<std::pair<Aabb, EntityId>> keys;
         std::vector<EntityId> doors;  // of `shut`
@@ -482,7 +490,11 @@ private:
         EntityId keyFor(const std::vector<Vec3>& line) const;  // the first one that whoever goes along there needs
         bool on(const std::vector<Vec3>& line, bool forGood) const;  // whether it leads through another one; or one that never opens
     };
-    Locks locksOnTheWay() const;
+    static bool burns(const Entity& e);  // a fire or a field that hurts now
+    Locks locksOnTheWay();
+    std::map<EntityId, std::set<EntityId>> behindIt_;  // what opens a door but is on its other side
+    std::map<EntityId, bool> fields_;  // the force fields there are now, and whether something opens them
+    size_t fieldsAsked_ = 0;
     EntityId openerOf(const Entity& door) const;  // whom or what to go to for a door that only the mission opens
     EntityId lockOn(const Entity& door) const;    // what hangs on it and can be ground open with what is in the bag
     // The arrow rather leads through a gate that may open by itself than through one that only a switch opens which the
@@ -547,6 +559,7 @@ private:
     void addPassages();
     const Entity* gateAhead();
     const Entity* liftTo(Vec3 goal, float& least) const;
+    std::optional<Vec3> viewOf(const Entity& core);  // the nearest place to go to where coreInView holds
     const Entity* openerOnTheWay() const;  // of a closed gate close by, on the way that is planned now
     // The console that brings the vehicle down again from where a platform took it. `rides`: it is under way.
     const Entity* liftDown(bool& rides) const;
@@ -743,6 +756,10 @@ private:
     EntityId wayKey_ = kNoEntity, wayKeyFor_ = kNoEntity;  // to be fetched first, and what for
     EntityId leverOnTheWay(std::optional<Vec3>& onto) const;
     std::optional<Vec3> wayOnto_;
+    EntityId viewFor_ = kNoEntity;  // see viewOf
+    uint64_t viewSince_ = 0;
+    std::optional<Vec3> viewFrom_;
+    NavScratch viewScratch_;
     EntityId wayLever_ = kNoEntity, wayOpener_ = kNoEntity, wayNoCar_ = kNoEntity;
     Vec3 wayNoCarFrom_;
     Vec3 wayShortTo_, wayCheckedTo_;  // where a way over the ground is much shorter, and where it was asked last whether one is

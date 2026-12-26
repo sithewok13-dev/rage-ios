@@ -13,6 +13,7 @@
 #include "engine/game/town/crafting.h"
 #include "engine/game/town/goods.h"
 #include "engine/game/play/campaign.h"
+#include "engine/game/play/openers.h"
 #include "engine/game/play/car_combat.h"
 #include "engine/game/race/race_part.h"
 #include "engine/game/play/cli/bot.h"
@@ -339,6 +340,7 @@ public:
         game->step(in);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         total += ms, ++steps, worst = std::max(worst, ms);
+        if (log && ms > 12) std::printf("%8.2f  took %.1f ms\n", game->seconds(), ms);
         flush();
         if (alive && !game->playerAlive()) fell(), lies = true;
         if (lies && (game->playerAlive() || !game->rising())) (game->playerAlive() ? rises : deaths) += 1, lies = false;
@@ -1618,6 +1620,20 @@ int main(int argc, char** argv) {
                     else while (s.game->wayOpener() == opener && before(until) && s.game->playerAlive()) s.step(s.bot->shootAt(thing, from));
                 } else if (s.game->wayOnto()) {
                     s.step(s.bot->straight(*s.game->wayOnto()));
+                } else if (const Entity* core = s.game->world().get(s.game->wayOpener()); core && Openers::isShot(s.game->world(), *core) && s.game->coreInView(*core, s.game->playerEye()) && !s.bot->nearest(true)) {
+                    // In view: shot from here, and once more if somebody comes in between.
+                    const Vec3 at = *s.game->coreInView(*core, s.game->playerEye()), from = s.game->playerFeet();
+                    const EntityId id = core->id;
+                    const auto live = [&] { const Entity* e = s.game->world().get(id); return e && Openers::isShot(s.game->world(), *e); };
+                    if (const Game::Shot with = s.game->shotFor(*core); !with.weapon.empty() && s.game->choose(with.weapon, with.ammo)) run(3, {});
+                    for (const double till = s.game->seconds() + 25; before(std::min(end, till)) && live() && s.game->playerAlive() && !s.bot->nearest(true);) {
+                        GameInput in = s.bot->shootAt(at, from);
+                        const HudState hud = s.game->hud();
+                        if (!s.bot->rearm(in)) break;
+                        in.reload = hud.clip <= 0 && hud.reserve > 0 && !hud.reloading;
+                        s.step(in);
+                    }
+                    if (!live()) run(1, {});
                 } else if (const Entity* opener = s.game->world().get(s.game->wayOpener()); opener && s.game->world().promptOf(*opener) && length(opener->origin - s.game->playerFeet()) < 160) {
                     // It has to be looked at.
                     if (h.prompt.empty()) s.step(s.bot->reach(s.game->gripOf(*opener)));
@@ -1626,7 +1642,9 @@ int main(int argc, char** argv) {
                     s.step(s.bot->reach(s.game->gripOf(*key)));
                 } else if (atGoal() && s.game->wayOpener() != kNoEntity) {
                     // Right into it, or it is to be used.
+                    const Entity* e = s.game->world().get(s.game->wayOpener());
                     if (!h.prompt.empty()) press(&GameInput::use), run(1, {});
+                    else if (e && length((e->clipBounds.valid() ? e->clipBounds.center() : e->origin) - s.game->playerFeet()) > 300) run(0.5f, {});  // the way ends here for now, before a field
                     else along(true);
                 } else if (atGoal() && h.wayName.empty()) {
                     // Into what waits for the player, not only up to it.
