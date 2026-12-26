@@ -472,6 +472,16 @@ TEST(the_objective_leads_there_and_back) {
     r.world->applyJob("jobs/get", JobState::Accepted);
     o = r.story.objective(*r.world);
     CHECK(o.noteKey == "#get" && o.personKey.empty() && o.entity == r.world->find("bell")->id);
+    // A silent errand that somebody pays for comes after what goes on with the story.
+    r.files["job/jobs/aab"] = "{ edit = { completeNPCName = \"#ann\"; jobType = \"JOBTYPE_SIMPLE\"; normalFlowVars = { showsGUI = false; } acceptedMiniMapTravelEnt = { num = 1; item[0] = \"ann\"; } } }";
+    r.files["job/jobs/zzy"] = "{ edit = { acceptedMiniMapTravelEnt = { num = 1; item[0] = \"bell\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JUSTDISPLAY\"; triggerMessage = \"#onward\"; } }"
+                              " rewards = { num = 1; item[0] = { reward = \"JOBREWARD_JOBACCEPT\"; jobDecl = \"jobs/meet\"; } } } }";
+    r.world->applyJob("jobs/get", JobState::Completed);
+    r.world->applyJob("jobs/aab", JobState::Accepted), r.world->applyJob("jobs/zzy", JobState::Accepted);
+    CHECK(r.story.objective(*r.world).noteKey == "#onward");
+    r.world->applyJob("jobs/zzy", JobState::Failed);
+    CHECK(r.story.objective(*r.world).personKey == "#ann");
+    r.world->applyJob("jobs/aab", JobState::Completed);
     // One that brings another goes before a mere challenge, whatever their names are, and one with a person before both.
     const std::string shows = "completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JUSTDISPLAY\"; triggerMessage = \"#";
     r.files["job/jobs/aaa"] = "{ edit = { acceptedMiniMapTravelEnt = { num = 1; item[0] = \"ann\"; } " + shows + "race\"; } } } }";
@@ -487,9 +497,16 @@ TEST(the_objective_leads_there_and_back) {
     r.world->applyJob(kJob, JobState::Accepted);
     o = r.story.objective(*r.world);
     CHECK(o.noteKey == "#go" && o.personKey.empty() && o.hasPlace && o.entity == r.world->find("way")->id);
+    // Somebody else's errand elsewhere does not lead out of the level before this one is done with.
+    const std::string elsewhere = "{ edit = { relevantMaps = { num = 1; item[0] = \"maps/game/far.map\"; } jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/far\"; } } } }";
+    r.files["job/jobs/far"] = elsewhere;
+    r.files["jobnotes/note/far"] = "{ edit = { jobDeclReference = \"jobs/far\"; hudInformation = \"#far\"; } }";
     r.story.goTo("game/cave", "mouth");
     r.story.leave(*r.world);
     CHECK(r.enter() && r.story.objective(*r.world).entity == r.world->find("cup")->id);  // what the job asks for
+    r.world->applyJob("jobs/far", JobState::Accepted);
+    CHECK(r.story.objective(*r.world).noteKey == "#far" && r.story.objective(*r.world).entity != r.world->find("out")->id);
+    r.world->applyJob("jobs/far", JobState::Completed);
     // Out, and to whoever pays.
     r.world->applyJob(kJob, JobState::ReadyToTurnIn);
     o = r.story.objective(*r.world);
@@ -606,6 +623,23 @@ TEST(the_objective_leads_to_who_helps_with_a_job) {
     r.files["job/jobs/pay"] = "{ edit = { completeNPCName = \"#elder\"; } }";
     r.world->applyJob("jobs/rent", JobState::Accepted);
     CHECK(r.story.objective(*r.world).entity == r.world->find("elder")->id);
+}
+
+TEST(the_objective_does_not_go_back_nor_astray) {
+    Rig r;
+    const auto job = [&](const std::string& name, const std::string& more) {
+        r.files["job/jobs/" + name] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/" + name + "\"; } } " + more + " } }";
+        r.files["jobnotes/note/" + name] = "{ edit = { jobDeclReference = \"jobs/" + name + "\"; hudInformation = \"#" + name + "\"; } }";
+    };
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    // Somebody has said what comes next before the job itself begins: that is not undone by its first note.
+    job("races", "completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; } }");
+    r.files["jobnotes/note/win"] = "{ edit = { jobDeclReference = \"jobs/races\"; hudInformation = \"#win\"; } }";
+    r.world->jobs().giveNote("note/win");
+    r.world->applyJob("jobs/races", JobState::Accepted);
+    CHECK(r.story.objective(*r.world).noteKey == "#win");
+    r.world->applyJob("jobs/races", JobState::Completed);
 }
 
 TEST(a_save_between_two_levels) {

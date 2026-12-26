@@ -14,6 +14,8 @@ constexpr float kDirect = 1500;       // from farther off it takes the road
 constexpr float kReroute = 1.2f;      // seconds
 constexpr float kShootFrom = 1300;    // where it stops to shoot
 constexpr float kArrive = 260;
+// Passes at somebody on foot: how far beside him, how near is past, how far away it waits; seconds of fire and of rest.
+constexpr float kPassBeside = 330, kPassNear = 450, kPassAway = 2300, kPassFire = 3, kPassRest = 9;
 
 float flat(Vec3 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
 float bearing(const Vehicle& v, Vec3 to) {
@@ -256,6 +258,29 @@ void VehicleBrain::head(const Vehicle& v, Vec3 to, float speed, bool direct, Dri
     steer(v, way_[k].position, speed * (1 - 0.5f * clampf(bend - 0.3f, 0, 1)), in);
 }
 
+// Past somebody on foot with a burst or two, then away from him and a rest, in which he can go on or shoot back.
+void VehicleBrain::pass(const Sees& s, float distance, Wish& out) {
+    const Vehicle& v = *s.self;
+    const Vec3 p = v.position(), to = normalize(Vec3{s.at.x - p.x, s.at.y - p.y, 0}, v.forward());
+    const Vec3 beside = s.at + cross(Vec3{0, 0, 1}, to) * (side_ * kPassBeside);
+    const float top = v.spec().maxSpeed;
+    if (rest_ > 0) {
+        rest_ -= kDt;
+        if (rest_ <= 0) fired_ = 0, side_ = -side_;
+        if (distance > kPassAway) out.drive.handbrake = true, still_ = 0;
+        else if (dot(v.forward(), to) > 0 && distance > kPassNear) steer(v, beside, top * 0.8f, out.drive);
+        else steer(v, p + v.forward() * 600, top * 0.8f, out.drive);
+        return;
+    }
+    out.fire = s.clear && distance < s.reach;
+    if (out.fire) fired_ += kDt;
+    if (fired_ > kPassFire || distance < kPassNear) {
+        rest_ = kPassRest, ++tries_, way_.clear(), due_ = 0;
+        return;
+    }
+    head(v, beside, clampf(distance, 500, top), s.clear && distance < kDirect * 1.6f, out.drive);
+}
+
 void VehicleBrain::step(const Sees& s, Wish& out) {
     out = Wish();
     if (!s.self) return;
@@ -313,6 +338,7 @@ void VehicleBrain::step(const Sees& s, Wish& out) {
     }
     using Kind = VehicleAttack::Kind;
     const Kind kind = a ? a->kind : Kind::ChaseShoot;
+    if (s.onFoot && kind != Kind::Bomb) return pass(s, distance, out);
     out.fire = s.clear && distance < s.reach && kind != Kind::Bomb;
     switch (kind) {
     case Kind::RangeShoot:
