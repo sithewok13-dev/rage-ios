@@ -21,6 +21,8 @@ public:
     virtual void step(Game&, const GameInput&) {}
     // Before the player does what the buttons say. True: he is held where he is and can use nothing; `in` may be changed.
     virtual bool steer(Game&, GameInput&) { return false; }
+    // Where the arrow is to lead instead. True: `to` has been set.
+    virtual bool goal(Game&, Vec3& /*to*/) { return false; }
     virtual std::string note() { return {}; }  // instead of the objective, if there is something
     virtual void event(Game&, const Event&) {}  // after Game has dealt with it
 
@@ -90,5 +92,6 @@ std::unique_ptr<GamePart> makeLevelPart();   // level_part.cpp
 std::unique_ptr<GamePart> makeTownPart();    // town/town_part.cpp
 std::unique_ptr<GamePart> makeCarCombatPart();  // car_combat.cpp
 std::unique_ptr<GamePart> makeTowerPart();      // tower.cpp
+std::unique_ptr<GamePart> makeStanleyPart();    // stanley_part.cpp
 
 }  // namespace rage::game
