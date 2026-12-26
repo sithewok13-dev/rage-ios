@@ -30,6 +30,7 @@ public:
     // Things that look smaller than `minSize` (radius divided by distance) are left out.
     void cull(const Mat4& viewProjection, Vec3 eye, VisibleSet& out, float minSize = 0) const;
     const std::vector<DrawItem>& items() const { return items_; }
+    const std::vector<Glow>& glows() const { return glows_; }  // in world space
     // True if two items differ only by instance (and may share one instanced draw call).
     bool sameDraw(uint32_t a, uint32_t b) const {
         const DrawItem &x = items_[a], &y = items_[b];
@@ -38,6 +39,7 @@ public:
 
 private:
     std::vector<DrawItem> items_;
+    std::vector<Glow> glows_;
     size_t solidCount_ = 0;  // solid items come first
 };
 
@@ -58,6 +60,7 @@ public:
 
     std::vector<DynamicDraw> solid, blended;          // blended: far to near
     std::vector<DynamicDraw> viewSolid, viewBlended;  // view models, not culled
+    std::vector<Glow> glows;                          // in world space, not culled
     size_t instances = 0;                             // visible ones, view models included
     std::vector<Vec3> middles;                        // by DynamicDraw::instance; only set for visible ones
 
@@ -72,6 +75,7 @@ private:
         std::vector<Submesh> submeshes;
         Aabb bounds;
         std::vector<Aabb> joints;  // of the vertices each joint moves
+        std::vector<Glow> glows;
     };
     bool posed(const DynamicFrame& frame, const DynamicInstance& instance) const;
     std::vector<Shape> shapes_;

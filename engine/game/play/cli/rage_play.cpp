@@ -1130,13 +1130,13 @@ int main(int argc, char** argv) {
             // The first thing said may only be a greeting.
             int quiet = 0;
             bool spoke = false;
-            while (people && !people->offer() && before(end) && quiet < (spoke ? 3 : 6)) {
+            while (people && !people->offer() && !s.game->screen() && before(end) && quiet < (spoke ? 3 : 6)) {
                 const bool talking = !people->subtitle().text.empty();
                 spoke |= talking, quiet = talking ? 0 : quiet + 1;
                 if (quiet == 2 || quiet == 5) press(&GameInput::use);
                 run(0.55f, {});
             }
-            if (!spoke && !(people && people->offer())) fail("talk: nobody says anything"), s.state();
+            if (!spoke && !s.game->screen() && !(people && people->offer())) fail("talk: nobody says anything"), s.state();
         } else if (c == "visit") {
             const std::string talks = word();
             const double end = s.game->seconds() + double(number(60));
@@ -1148,7 +1148,10 @@ int main(int argc, char** argv) {
             const auto silent = [&] {
                 const Field* d = s.assets.decls->find("aiplayerinteraction", talks);
                 Story* const story = s.game->story();
-                return !d || !story || chooseTalk(readInteractions(*d), s.game->world().jobs(), story->query(), story->heard()).what == TalkChoice::What::Nothing;
+                if (!d || !story) return true;
+                Interactions all = readInteractions(*d);
+                for (Interaction& i : all.list) i.name = lowerName(talks) + "#" + i.name;  // as People keeps what was heard
+                return chooseTalk(all, s.game->world().jobs(), story->query(), story->heard()).what == TalkChoice::What::Nothing;
             };
             // Up to him, and where he does not answer, for he may have a wall at his back, around him.
             double since = -1, begun = s.game->seconds();
@@ -1166,9 +1169,11 @@ int main(int argc, char** argv) {
                 s.step(now - since < 3.5 && !s.bot->arrived(beside, 25) ? s.bot->toward(beside, false) : s.bot->look(head));
             }
             if (who != kNoEntity && people && people->usable() != who && silent()) {
-                std::printf("  %s has nothing to say now\n", talks.c_str());
+                std::printf("  %s has nothing (more) to say now\n", talks.c_str());
                 continue;
             }
+            // He may have been in view only while walking past.
+            for (int n = 0; n < 60 && who != kNoEntity && people && people->find(who); ++n) s.step(s.bot->look(people->find(who)->head()));
             if (who == kNoEntity || !people || people->usable() != who) fail("visit " + talks), s.state();
         } else if (c == "take") {
             const std::string name = word();

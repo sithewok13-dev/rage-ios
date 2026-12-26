@@ -89,6 +89,10 @@ TEST(cards_are_offered_for_money) {
     r.run(0.1);
     r.key(PadKey::A);
     CHECK(!r.game->screen() && r.money() == 10 && r.game->inventory().count(kSet) == 1 && r.game->inventory().count(kCards + "three") == 1 && r.game->inventory().count(kCards + "five") == 0);
+    r.game->give(kDollars, 60, true);
+    w.activateByName("sale", w.player());  // not a second time
+    r.run(0.1);
+    CHECK(!r.game->screen());
 }
 
 TEST(a_table_without_cards_can_be_left) {

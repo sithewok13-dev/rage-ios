@@ -56,12 +56,22 @@ struct VertexSkin {
 static_assert(sizeof(VertexSkin) == 8, "VertexSkin is uploaded to the GPU as is");
 
 // Culling works per instance and submesh, so split large level geometry into chunks.
+// A flat picture that turns with the viewer: the glow around a lamp, a beam of light.
+struct Glow {
+    Vec3 from, to;        // the line in its middle; with both the same it faces the viewer and stands upright
+    float half = 0;       // from that line to an edge
+    Vec2 uv[4];           // left and right of `from` (of the upper edge without a line), then of `to`
+    Vec4 color;           // for the screen as it is
+    uint32_t material = 0;
+};
+
 struct Mesh {
     std::string name;
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
     std::vector<Submesh> submeshes;
     std::vector<VertexSkin> skin;   // empty, or one per vertex: then drawn with a joint palette
+    std::vector<Glow> glows;
 };
 uint32_t findMesh(const Scene& scene, const std::string& name);  // kNone if absent
 
@@ -229,6 +239,8 @@ struct Material {
     bool litByVertex = false;        // with unlit: the vertex colour is the light, times kBakedScale (light_field.h)
     float glow = 0;                  // Blend only: 0 covers what is behind, 1 only adds light to it
     float nearFade = 0;              // Blend only: thinner the nearer it is, all of it from 1 / nearFade units on; 0: never
+    float softDepth = 0;             // Blend only: fades out on the last units in front of what is solid; 0: never
+    bool edgeFade = false;           // Blend only: thinner the more it is seen from the side, and nothing from behind
     bool filter = false;             // sprites only: multiplies what is behind with its colour, as far as its alpha says
     bool sky = false;                // neither fog nor the light around it changes it
 

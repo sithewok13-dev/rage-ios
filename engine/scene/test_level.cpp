@@ -75,7 +75,7 @@ Vec4 grey(float v, Vec3 tint) { return {v * tint.x, v * tint.y, v * tint.z, 1}; 
 
 // ---- Geometry -------------------------------------------------------------------------------
 
-enum Mat : uint32_t { kFloor, kBrick, kPlaster, kConcrete, kChart, kCrate, kFence, kGlass, kLamp, kMatCount };
+enum Mat : uint32_t { kFloor, kBrick, kPlaster, kConcrete, kChart, kCrate, kFence, kGlass, kLamp, kShaft, kGlow, kMatCount };
 
 struct Builder {
     struct Part {
@@ -180,7 +180,7 @@ void bake(Scene& s, const TriangleBvh& world, const std::vector<Light>& lights) 
                          (1 / 3.0f);
                 for (int k = 0; k < 3; ++k) {
                     inward[t[k]] = c;
-                    if (mat.unlit && u.material != kLamp) baked[t[k]] = 1;
+                    if (mat.unlit && u.material != kLamp && u.material != kShaft) baked[t[k]] = 1;
                 }
             }
         }
@@ -272,6 +272,10 @@ Scene makeTestLevel() {
         float d = std::min(a, c);
         return Vec4{0.55f, 0.57f, 0.60f, d < 0.10f ? 1.0f : 0.0f};
     }));
+    uint32_t glowTex = add("glow", paint(256, [](float u, float v) {
+        const float d = std::max(0.0f, 1 - 2 * std::hypot(u - 0.5f, v - 0.5f));
+        return Vec4{1.0f, 0.93f, 0.78f, d * d};
+    }));
     s.textures[brickTex] = toBC1(s.textures[brickTex]);  // keep the compressed path exercised
 
     s.materials.resize(kMatCount);
@@ -291,7 +295,12 @@ Scene makeTestLevel() {
     Material& glass = mat(kGlass, "glass", kNone, true);
     glass.alphaMode = AlphaMode::Blend, glass.baseColor = {0.25f, 0.55f, 0.60f, 0.35f};
     mat(kLamp, "lamp", kNone, true).baseColor = {1.0f, 0.93f, 0.78f, 1};
+    Material& shaft = mat(kShaft, "light shaft", kNone, true);
+    shaft.alphaMode = AlphaMode::Blend, shaft.twoSided = true, shaft.glow = 1, shaft.baseColor = {0.35f, 0.25f, 0.12f, 0.8f};
+    shaft.nearFade = 0.3f, shaft.softDepth = 1.5f, shaft.edgeFade = true;
 
+    Material& glow = mat(kGlow, "glow", glowTex, true);
+    glow.alphaMode = AlphaMode::Blend, glow.glow = 1, glow.nearFade = 0.2f, glow.softDepth = 1;
     const float T = 0.3f;  // wall thickness
     // Wall with a doorway, running along y at x0..x0+T.
     auto wallX = [&](uint32_t m, float x0, float y0, float y1, float z0, float z1, float d0, float d1, float dz0, float dz1) {
@@ -311,6 +320,7 @@ Scene makeTestLevel() {
     b.box(kChart, {5, 9.94f, 1}, {7, 10, 3}, 1 | 2 | 4 | 16 | 32, 2, true);
     b.box(kConcrete, {8, 1, 0}, {10, 3, 0.4f});  // low platform: one step up
     b.box(kConcrete, {8.5f, 1.5f, 0.4f}, {9.5f, 2.5f, 1.4f});
+    b.quad(kShaft, {6, 8, 0}, {3, -5, 0}, {0, 0, 3});
     b.endPart("room 1");
 
     // Hall: x 12.3..20, y 3.5..6.5, eight 0.2 m steps from x 14 to 17.2.
@@ -366,6 +376,15 @@ Scene makeTestLevel() {
     b.box(kLamp, {25.6f, 4.8f, 5.9f}, {26.4f, 5.2f, 6}, 31);
     b.box(kLamp, {15.8f, 4.8f, 4.4f}, {16.2f, 5.2f, 4.5f}, 31);
     b.endPart("lamps");
+    for (Vec3 at : {Vec3{6, 5, 3.7f}, Vec3{26, 5, 5.7f}}) {
+        Glow g;  // one around the lamp, and one below it
+        g.material = kGlow, g.color = {1, 1, 1, 0.6f};
+        g.from = g.to = at, g.half = 1.2f;
+        for (int k = 0; k < 4; ++k) g.uv[k] = {float(k & 1), float(k >> 1)};
+        s.meshes.back().glows.push_back(g);
+        g.to = at - Vec3{0.8f, 0.3f, 2.5f}, g.half = 0.3f;
+        s.meshes.back().glows.push_back(g);
+    }
 
     b.box(kCrate, {-0.5f, -0.5f, 0}, {0.5f, 0.5f, 1}, 63, 1, true);
     uint32_t crate = b.endPart("crate", false);
