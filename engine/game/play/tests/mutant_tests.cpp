@@ -510,3 +510,18 @@ TEST(the_dead_fall_down_even_if_their_clip_leaves_them_standing) {
     m.draw(frame, *r.game, 0.5f);
     CHECK(frame.world.empty());
 }
+
+// The clip goes on for as long as the highest hook needs it; the floor below this one is nearer.
+TEST(who_is_let_down_from_a_hook_stands_on_the_first_floor) {
+    MutantRig r({{{300, -100, 80}, {500, 100, 100}}});
+    r.clip("club/override/letdown", 31, [](float t) { return Vec3{0, 0, -280 * t}; });
+    CHECK(r.start(r.mutant("hung", {400, 0, 300}, "spawnSettings = { actionScript = { num = 2;"
+                                                  " item[0] = { eventName = \"action_SetScriptAbort\"; parms = { num = 2; item[0] = { intVal = 0; } item[1] = { intVal = 0; } } }"
+                                                  " item[1] = { eventName = \"action_StartAnim\"; parms = { num = 3; item[0] = { strVal = \"ai/mutant_test/body/club_override/letdown\"; }"
+                                                  " item[1] = { intVal = 1; } item[2] = { intVal = 1; } } } } } } bindInfo = { bindParent = \"hook\";",
+                           -1) + entity("hook", "idMover", at(400, 0, 340))));
+    r.run(0.5);
+    CHECK(r.bandit("hung").feet().z > 110 && r.bandit("hung").feet().z < 290);
+    r.run(1.5);
+    CHECK(std::fabs(r.bandit("hung").feet().z - 100) < 2);
+}
