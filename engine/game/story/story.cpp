@@ -601,6 +601,12 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
             }
         return false;
     };
+    std::set<std::string> maps;
+    for (std::string map : job->names("edit.relevantMaps")) {
+        map = lowerName(map);
+        if (map.compare(0, 5, "maps/") == 0) map.erase(0, 5);
+        maps.insert(map.substr(0, map.find('.')));
+    }
     if (ready) {
         // Some jobs send the player on to somebody else before they are over.
         if (const std::string next = job->boolean("edit.doesFakeJob") ? job->text("edit.fakeJobCompleteNPC") : ""; !next.empty())
@@ -614,7 +620,8 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
             const std::string who = job->text("edit.completeNPCName");
             for (const Entity& e : world.entities())
                 if (!who.empty() && isFriendly(e) && e.present() && e.fields.text("npcName") == who) return there(&e), o;
-            wayOut(isOpenCountry);
+            // A mission below a town leads back into the town: by what the job names, or else by any way there is.
+            if (!wayOut(isOpenCountry) && !wayOut([&](const std::string& map) { return map != map_ && maps.count(map) != 0; })) wayOut([&](const std::string& map) { return map != map_; });
         }
         return o;
     }
@@ -663,12 +670,6 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
         }
     }
     // The level it is about, unless this is the one.
-    std::set<std::string> maps;
-    for (std::string map : job->names("edit.relevantMaps")) {
-        map = lowerName(map);
-        if (map.compare(0, 5, "maps/") == 0) map.erase(0, 5);
-        maps.insert(map.substr(0, map.find('.')));
-    }
     if (!maps.count(map_)) wayOut([&](const std::string& map) { return maps.count(map) != 0; });
     // Or it names a place that is not here: then outside, unless something here is to come first.
     if (const std::vector<std::string> to = job->names("edit.acceptedMiniMapTravelEnt"); outside && !o.hasPlace && !isOpenCountry(map_) && !to.empty() && std::none_of(to.begin(), to.end(), [&](const std::string& n) { return world.find(n); })) wayOut(isOpenCountry);

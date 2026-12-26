@@ -144,6 +144,7 @@ void Bandit::stepWay(Game& game, float dt) {
         }
     }
     motion_.velocity = {}, motion_.grounded = false;
+    if (state_ == State::Enter) home_ = motion_.feet, homeYaw_ = yaw_;  // there may be no way out of where it came from; see calm()
     enter(game, way_.after);
 }
 

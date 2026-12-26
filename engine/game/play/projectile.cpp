@@ -13,6 +13,10 @@ constexpr float kSteer = 3.2f;         // radians per second that a wingstick tu
 constexpr float kOutward = 1100;       // it turns back after this far if it finds nothing
 constexpr float kCatch = 55;
 constexpr float kBreaks = 0.4f;        // the chance that it does not survive hitting somebody
+constexpr float kBoltBreaks = 0.35f;   // where the data does not say
+constexpr float kThrown = 0.15f, kFullThrust = 1.2f;  // a missile's share of its speed before its motor, and the seconds that takes to give all
+constexpr float kBoltStays = 90;       // seconds
+constexpr float kPullOut = 62;         // how close one has to be to a bolt to have it back
 constexpr uint64_t kSounds = 1ull << 42;  // owners of their sounds, besides entities
 
 const Field* edit(DeclLibrary& decls, std::string_view type, const std::string& name) {
@@ -52,33 +56,65 @@ bool readProjectile(DeclLibrary& decls, const std::string& name, ProjectileDef& 
     out.flySound = info->text("flySound");
     out.breakSound = info->text("explodeSound");
     out.model = p->text("clientModelName");
-    if (info->find("wingstickInfo")) out.kind = ProjectileDef::Kind::Wingstick;
-    // Many inherit an empty one: without a fuse it is no grenade.
-    if (const Field* g = info->find("grenadeInfo"); g && g->number("maxDetonationDelay", 3000) > 0) {
+    const Field* const thing = edit(decls, "entitydef", info->text("entityDef"));
+    const std::string body = thing ? lowerName(decls.find("entitydef", info->text("entityDef"))->text("class")) : "";
+    const std::string client = lowerName(p->text("clientType")), fx = lowerName(p->text("fxDecl"));
+    if (info->find("wingstickInfo") || body.find("projectile_wingstick") != std::string::npos) out.kind = ProjectileDef::Kind::Wingstick;
+    out.sticks = body.find("projectile_arrow") != std::string::npos;
+    out.controls = body.find("arrowcontrol") != std::string::npos;
+    const bool rocket = body.find("projectile_rocket") != std::string::npos || body.find("projectile_homing") != std::string::npos;
+    const bool plasma = body.find("projectile_bfg") != std::string::npos || fx.find("plasma") != std::string::npos || fx.find("pulse") != std::string::npos;
+    out.straight = out.sticks || rocket || plasma || client.find("rocket") != std::string::npos;
+    // Every bullet inherits one of these; only with a delay does it mean something.
+    const Field* const g = info->find("grenadeInfo");
+    const bool waits = g && g->number("maxDetonationDelay", 3000) > 0;
+    if (waits && out.sticks) {
+        out.delayed = true;
+        out.fuse = std::max(0.2f, float(g->number("maxDetonationDelay", 3000)) / 1000);
+    } else if (waits) {
         out.kind = ProjectileDef::Kind::Grenade;
         out.fuse = std::max(0.2f, float(g->number("maxDetonationDelay", 3000)) / 1000);
         out.speed = std::max(50.0f, float(g->number("maxSpeed", 1500)));
         out.bounceSound = g->text("bounceSound");
     }
     out.damageDecl = p->text("damageDecl"), out.blastDecl = p->text("splashDamageDecl");
-    if (const Field* d = edit(decls, "damage", p->text("damageDecl"))) out.damage = float(d->number("maxDamage"));
+    if (edit(decls, "damage", p->text("damageDecl"))) {
+        const Harm h = readHarm(decls, p->text("damageDecl"));
+        out.damage = h.damage, out.harm = h.kinds;
+    }
     if (const Field* d = edit(decls, "damage", p->text("splashDamageDecl"))) {
         out.blast = float(d->number("maxDamage")), out.blastRadius = clampf(float(d->number("radius")), 0, 4000);
         out.blastOnPlayer = float(d->number("playerDamageScale", 1));
+        out.blastHarm = readHarm(decls, p->text("splashDamageDecl")).kinds;
         out.sparesFriends = d->boolean("ignoreFriendlyFire");
-        out.emp = lowerName(d->text("damageTypes")).find("damagetype_emp") != std::string::npos;
     }
     // Some have one damage for whom they hit and all around: the fire of the jet pack.
-    if (const Field* d = edit(decls, "damage", p->text("damageDecl")); d && out.blast <= 0 && d->number("radius") >= 100) {
+    if (const Field* d = edit(decls, "damage", p->text("damageDecl")); d && p->text("splashDamageDecl").empty() && d->number("radius") >= 100) {
         out.blast = out.damage, out.damage = 0, out.blastRadius = clampf(float(d->number("radius")), 0, 4000);
         out.blastOnPlayer = float(d->number("playerDamageScale", 1));
+        out.blastHarm = out.harm, out.blastDecl = out.damageDecl;
     }
-    // Some have one damage for whom they hit and all around: the fire of the jet pack.
-    if (const Field* d = edit(decls, "damage", p->text("damageDecl")); d && out.blast <= 0 && d->number("radius") >= 100) {
-        out.blast = out.damage, out.damage = 0, out.blastRadius = clampf(float(d->number("radius")), 0, 4000);
-        out.blastOnPlayer = float(d->number("playerDamageScale", 1));
-    }
-    if (const Field* e = edit(decls, "entitydef", info->text("entityDef"))) {
+    if (const std::string shock = p->text("electricDamageDecl"); !shock.empty()) out.shock = readHarm(decls, shock);
+    if (plasma) out.trail = ProjectileDef::Trail::Plasma, out.light = out.blastRadius > 0 ? Vec4{0.45f, 1, 0.75f, 0.9f} : Vec4{0.35f, 0.75f, 1, 0.9f}, out.lightSize = out.blastRadius > 0 ? 34 : 12;
+    else if (rocket) out.trail = ProjectileDef::Trail::Smoke, out.light = {1, 0.7f, 0.3f, 0.9f}, out.lightSize = 16;
+    else if (out.sticks && out.delayed) out.trail = ProjectileDef::Trail::Fuse, out.light = {1, 0.75f, 0.35f, 0.9f}, out.lightSize = 5;
+    else if (out.sticks && (out.harm & kHarmElectric)) out.trail = ProjectileDef::Trail::Spark, out.light = {0.4f, 0.65f, 1, 0.9f}, out.lightSize = 9;
+    else if (out.controls) out.light = {0.6f, 1, 0.3f, 0.8f}, out.lightSize = 6;
+    if (out.blastHarm == (kHarmEmp | kHarmStuns) || out.blastHarm == kHarmEmp) out.light = {0.35f, 0.6f, 1, 0.8f}, out.lightSize = 7;
+    if (info->boolean("useLocking")) out.turnRate = radians(180.0f);
+    out.thrustAfter = clampf(float(info->number("thrustDelay")) / 1000, 0, 5);
+    if (const Field* e = thing) {
+        if (out.turnRate > 0) {
+            out.turnRate = radians(clampf(float(e->number("maxTurnRadius", 180)), 1, 720));
+            out.proximity = clampf(float(e->number("proximityExplosion")), 0, 1000);
+        }
+        if (out.sticks) out.breaks = clampf(float(e->number("breakChance", kBoltBreaks * 100)) / 100, 0, 1);
+        out.children = std::clamp(int(e->number("numSubMunitions")), 0, 12);
+        if (const std::vector<std::string> parts = e->names("subMunitionProjectileList"); !parts.empty()) out.child = lowerName(parts[0]);
+        out.stickSound = e->text("empStuckToSound"), out.findSound = e->text("empMoveToSound");
+        if (!out.findSound.empty()) out.finds = 220;
+        out.victims = std::clamp(int(e->number("maxNumTargets", 1)), 1, 8);
+        if (const Field* s = e->find("renderModelInfo.scale")) out.scale = clampf(float(s->number("x", 1)), 0.01f, 20);
         out.model = e->text("renderModelInfo.model", out.model);
         out.item = lowerName(e->text("inventoryItem"));
         out.catchSound = e->text("returnSound");
@@ -106,9 +142,12 @@ bool Projectile::step(Game& game, float dt) {
         humming_ = true;
         sound_ = kSounds + game.nextSoundOwner();
         game.sound(def_.flySound, at_, sound_);
+        if (target_ != kNoEntity && def_.turnRate > 0) game.sound(def_.findSound, at_, sound_);
     }
     before_ = at_;
     age_ += dt;
+    ++steps_;
+    if (stuck_) return stepStuck(game, dt);
     switch (def_.kind) {
     case ProjectileDef::Kind::Wingstick: return stepWingstick(game, dt);
     case ProjectileDef::Kind::Grenade: return stepGrenade(game, dt);
@@ -150,13 +189,35 @@ bool Projectile::stepWingstick(Game& game, float dt) {
     // Its blades are wide.
     if (!who && !returning_ && target_ != kNoEntity)
         if (Bandit* b = game.banditAt(target_); b && !b->dead() && length(b->chest() - end) < 26) who = b, body.fraction = 1;
+    Game::TargetHit met;
+    Target* const machine = mine && !returning_ ? game.targetOn(at_, end, met) : nullptr;
+    if (machine && (!who || met.fraction < body.fraction)) {
+        at_ = lerp(at_, end, met.fraction);
+        game.strikeTarget(*machine, {def_.damage, def_.harm}, at_, dir, thrower_);
+        game.sound(def_.breakSound, at_);
+        return gone(game);
+    }
     if (who) {
         struck_ = who->entity();
         const Vec3 at = lerp(at_, end, body.fraction);
         if (!def_.fleshSound.empty()) game.sound(def_.fleshSound, at);
-        game.strikeBody(*who, body.box, def_.damage, at, dir, thrower_);
-        if (game.random(0, 1) < kBreaks) return at_ = at, game.sound(def_.breakSound, at), gone(game);
-        returning_ = true, target_ = kNoEntity;
+        game.strikeBody(*who, body.box, def_.damage, at, dir, thrower_, def_.harm);
+        target_ = kNoEntity;
+        if (++victims_ < def_.victims) {
+            // On to the next one close by.
+            float best = 700;
+            for (const auto& b : game.bandits()) {
+                const Entity* e = game.world().get(b->entity());
+                const float d = length(b->chest() - at);
+                if (!e || !e->present() || b->dead() || b->entity() == struck_ || d > best || !game.solids().sees(at, b->chest())) continue;
+                best = d, target_ = b->entity();
+            }
+            flown_ = 0, age_ = std::max(age_, 0.6f);
+        }
+        if (target_ == kNoEntity) {
+            if (game.random(0, 1) < kBreaks) return at_ = at, game.sound(def_.breakSound, at), gone(game);
+            returning_ = true;
+        }
     } else if (stopped) {
         at_ = end;
         game.strikeThings(from, end, def_.damage, def_.damageDecl, thrower_);
@@ -173,6 +234,32 @@ bool Projectile::stepGrenade(Game& game, float dt) {
     if (age_ >= def_.fuse) {
         game.explode(def_, at_, thrower_);
         return gone(game);
+    }
+    if (def_.finds > 0 && age_ > 0.25f && target_ == kNoEntity && steps_ % 6 == 0)
+        for (const Target* t : game.targets())
+            if (t->hostile() && length(t->middle() - at_) < def_.finds + t->radius() && game.solids().sees(at_, t->middle() + normalize(at_ - t->middle()) * t->radius())) {
+                target_ = t->entity(), resting_ = false;
+                game.sound(def_.findSound, at_);
+                break;
+            }
+    if (target_ != kNoEntity && def_.finds > 0) {
+        const Target* what = nullptr;
+        for (const Target* t : game.targets())
+            if (t->entity() == target_) what = t;
+        if (!what) {
+            target_ = kNoEntity;
+        } else {
+            const Vec3 to = what->middle() - at_;
+            const float l = length(to), way = 600 * dt;
+            if (l - what->radius() * 0.6f <= way) {
+                game.sound(def_.stickSound, at_);
+                stick(game, at_, target_);
+                return true;
+            }
+            velocity_ = to * (600 / l);
+            at_ += to * (way / l);
+            return true;
+        }
     }
     if (resting_) return true;
     spin_ += 9 * dt;
@@ -202,27 +289,117 @@ bool Projectile::stepGrenade(Game& game, float dt) {
     return true;
 }
 
-bool Projectile::stepDart(Game& game, float dt) {
-    spin_ += 14 * dt;
-    velocity_.z -= def_.gravity * dt;
-    const Vec3 to = at_ + velocity_ * dt;
-    TraceHit wall;
-    const bool stopped = game.solids().trace(at_, to, kShotContents, wall);
-    const Vec3 end = stopped ? wall.position : to;
+void Projectile::trail(Game& game) {
     const Vec3 dir = normalize(velocity_, {1, 0, 0});
-    if (thrower_ != game.world().player() && game.playerOn(at_, end, kPlayerWidth)) {
-        game.sound(def_.fleshSound, end);
-        // Rockets are made for vehicles. Of one that hits somebody on foot and bursts there a healthy player gets away.
-        const float blast = def_.blast * def_.blastOnPlayer;
-        game.hurtPlayer(def_.blast > 0 && !game.driving() ? std::min(def_.damage, std::max(0.0f, kMostOnFoot - blast)) : def_.damage, at_ - dir * 200, thrower_);
-        if (def_.blast > 0) game.explode(def_, at_, thrower_);
+    switch (def_.trail) {
+    case ProjectileDef::Trail::Smoke:
+        if (steps_ % 2 == 0) game.puff(at_ - dir * 14, Vec3{game.random(-6, 6), game.random(-6, 6), game.random(4, 16)}, 22, {0.75f, 0.73f, 0.7f, 0.35f}, 0.7f);
+        break;
+    case ProjectileDef::Trail::Fuse:
+        if (steps_ % 3 == 0) game.glow(at_ - dir * 8 + Vec3{game.random(-2, 2), game.random(-2, 2), game.random(-1, 3)}, 4, {1, 0.7f, 0.3f, 0.9f}, 0.12f);
+        break;
+    case ProjectileDef::Trail::Spark:
+        if (steps_ % 3 == 0) game.glow(at_ - dir * game.random(0, 30), 7, {0.4f, 0.65f, 1, 0.6f}, 0.15f);
+        break;
+    case ProjectileDef::Trail::Plasma:
+        if (steps_ % 3 == 0) game.glow(at_ - dir * 6, def_.lightSize * 0.7f, {def_.light.x, def_.light.y, def_.light.z, 0.4f}, 0.22f);
+        break;
+    case ProjectileDef::Trail::None: break;
+    }
+}
+
+bool Projectile::follow(Game& game, float dt) {
+    if (def_.turnRate <= 0) return false;
+    if (def_.thrustAfter > 0) {
+        // Thrown out of the tube, and only then the motor starts. Slow as it is, it comes about in little room.
+        const float now = length(velocity_), up = clampf((age_ - def_.thrustAfter) / kFullThrust, 0, 1);
+        if (now > 0) velocity_ = velocity_ * (def_.speed * (kThrown + (1 - kThrown) * up * up) / now);
+    }
+    if (target_ == kNoEntity) return false;
+    const Target* what = nullptr;
+    for (const Target* t : game.targets())
+        if (t->entity() == target_) what = t;
+    if (!what) return target_ = kNoEntity, false;
+    const Vec3 to = what->middle() - at_;
+    const float l = length(to), speed = length(velocity_), near = std::min(def_.proximity, what->radius() + 60);
+    // Past it, or as close as it gets.
+    if (l < near && l > closest_) return true;
+    closest_ = std::min(closest_, l);
+    velocity_ = steer(velocity_ * (1 / std::max(1.0f, speed)), normalize(to, {1, 0, 0}), def_.turnRate * dt) * speed;
+    return false;
+}
+
+void Projectile::stick(Game& game, Vec3 at, EntityId in) {
+    if (humming_ && !def_.delayed) game.silence(sound_);
+    stuck_ = true;
+    at_ = at, age_ = def_.kind == ProjectileDef::Kind::Grenade ? age_ : 0;
+    in_ = in;
+    if (const Entity* e = in == kNoEntity ? nullptr : game.world().get(in)) {
+        inAt_ = e->axis.toLocal(at - e->origin), inWay_ = e->axis.toLocal(normalize(velocity_, {1, 0, 0}));
+    } else {
+        in_ = kNoEntity;
+    }
+}
+
+bool Projectile::stepStuck(Game& game, float dt) {
+    if (in_ != kNoEntity) {
+        const Entity* e = game.world().get(in_);
+        if (e && e->present()) at_ = e->origin + e->axis.toWorld(inAt_), velocity_ = e->axis.toWorld(inWay_) * 100;
+        else in_ = kNoEntity;
+    }
+    if (def_.delayed || def_.kind == ProjectileDef::Kind::Grenade) {
+        trail(game);
+        if (age_ < def_.fuse) return true;
+        game.explode(def_, at_, thrower_);
         return gone(game);
     }
-    if (thrower_ == game.world().player()) {
+    (void)dt;
+    if (age_ > kBoltStays) return gone(game);
+    // Whoever shot it has it back.
+    if (thrower_ == game.world().player() && !def_.item.empty() && age_ > 0.5f && steps_ % 8 == 0 && game.playerAlive()) {
+        const Vec3 feet = game.playerFeet(), near{feet.x, feet.y, clampf(at_.z, feet.z, game.playerEye().z)};
+        if (length(at_ - near) < kPullOut) return game.caught(def_), gone(game);
+    }
+    return true;
+}
+
+bool Projectile::stepDart(Game& game, float dt) {
+    const bool mine = thrower_ == game.world().player(), blasts = def_.blastRadius > 0 && (def_.blast > 0 || (def_.blastHarm & kHarmStuns)) && !def_.controls;
+    spin_ += 14 * dt;
+    velocity_.z -= def_.gravity * dt;
+    if (follow(game, dt)) return game.explode(def_, at_, thrower_), gone(game);
+    trail(game);
+    const Vec3 to = at_ + velocity_ * dt;
+    TraceHit wall;
+    EntityId wallOf = kNoEntity;
+    const bool stopped = game.solids().trace(at_, to, kShotContents, wall, &wallOf);
+    const Vec3 end = stopped ? wall.position : to;
+    const Vec3 dir = normalize(velocity_, {1, 0, 0});
+    if (!mine && game.playerOn(at_, end, kPlayerWidth)) {
+        game.sound(def_.fleshSound, end);
+        // Rockets are made for vehicles. Of one that hits somebody on foot and bursts there a healthy player gets away.
+        const float burst = def_.blast * def_.blastOnPlayer;
+        game.hurtPlayer(def_.blast > 0 && !game.driving() ? std::min(def_.damage, std::max(0.0f, kMostOnFoot - burst)) : def_.damage, at_ - dir * 200, thrower_);
+        if (blasts && def_.delayed) return stick(game, end, game.world().player()), true;
+        if (blasts) game.explode(def_, at_, thrower_);
+        return gone(game);
+    }
+    if (mine) {
         BodyHit body;
-        if (Bandit* who = game.bodyOn(at_, end, body, kNoEntity)) {
-            game.strikeBody(*who, body.box, def_.damage, lerp(at_, end, body.fraction), dir, thrower_);
-            if (def_.blast > 0) game.explode(def_, at_, thrower_);
+        Game::TargetHit met;
+        Bandit* who = game.bodyOn(at_, end, body, kNoEntity);
+        Target* what = game.targetOn(at_, end, met);
+        if (who && what && body.fraction < met.fraction) what = nullptr;
+        else if (what) who = nullptr;
+        if (who || what) {
+            const Vec3 at = lerp(at_, end, who ? body.fraction : met.fraction);
+            const EntityId in = who ? who->entity() : what->entity();
+            if (who && def_.controls && game.control(*who)) return gone(game);
+            game.sound(def_.fleshSound, at);
+            if (who) game.strikeBody(*who, body.box, def_.damage, at, dir, thrower_, def_.harm);
+            else game.strikeTarget(*what, {def_.damage, def_.harm}, at, dir, thrower_);
+            if (blasts && def_.delayed) return stick(game, at, in), true;
+            if (blasts) game.explode(def_, at - dir * 8, thrower_);
             return gone(game);
         }
         float along = 1;
@@ -236,9 +413,17 @@ bool Projectile::stepDart(Game& game, float dt) {
     game.strikeThings(at_, end, def_.damage, def_.damageDecl, thrower_);
     flown_ += length(end - at_);
     at_ = end;
-    if (stopped && def_.blast > 0) game.explode(def_, end + wall.normal * 6, thrower_);
-    else if (stopped) game.impact(wall);
-    return stopped || flown_ > def_.range ? gone(game) : true;
+    if (stopped) {
+        if (dot(dir, wall.normal) > 0) wall.normal = wall.normal * -1.f;
+        if (def_.sticks) game.impact(wall, true, false), game.sound("projectile/impacts/crossbow_bolt/default", end);
+        if (def_.delayed) return stick(game, end - dir * 2, wallOf), true;
+        if (def_.shock.kinds) game.electrify(def_, end, thrower_);
+        if (blasts) return game.explode(def_, end + wall.normal * 6, thrower_), gone(game);
+        if (!def_.sticks) game.impact(wall);
+        else if (!def_.item.empty() && game.random(0, 1) >= def_.breaks) return stick(game, end - dir * 2, wallOf), true;
+        return gone(game);
+    }
+    return flown_ > def_.range ? gone(game) : true;
 }
 
 void Projectile::draw(DynamicFrame& frame, const GameAssets& assets, float ahead) const {
@@ -250,12 +435,12 @@ void Projectile::draw(DynamicFrame& frame, const GameAssets& assets, float ahead
     Axis a;
     // A wingstick lies flat and whirls; the others turn over as they fly.
     if (def_.kind == ProjectileDef::Kind::Wingstick) a = Axis::fromAngles(slope, yaw, 12) * Axis::fromAngles(0, spin, 0);
-    else a = Axis::fromAngles(slope + (resting_ ? 0 : spin), yaw, 0) * Axis::fromAngles(def_.turn.x, def_.turn.y, def_.turn.z);
+    else a = Axis::fromAngles(slope + (resting_ || stuck_ || def_.straight ? 0 : spin), yaw, 0) * Axis::fromAngles(def_.turn.x, def_.turn.y, def_.turn.z);
     const Vec3 at = lerp(before_, at_, ahead);
     Mat4 m;
     const Vec3 axes[3] = {a.x, a.y, a.z};
     for (int c = 0; c < 3; ++c)
-        for (int r = 0; r < 3; ++r) m.at(r, c) = axes[c][r];
+        for (int r = 0; r < 3; ++r) m.at(r, c) = axes[c][r] * def_.scale;
     for (int r = 0; r < 3; ++r) m.at(r, 3) = at[r];
     frame.add(it->second, m);
 }

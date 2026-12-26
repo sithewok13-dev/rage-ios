@@ -1,0 +1,60 @@
+// Guns that watch, turn and fire by themselves: idTurret, on floors and hanging from ceilings. See enemy_turret.cpp.
+//
+// Whether one works depends on two things that know nothing of each other: what the level orders, by `startOff` and by
+// setting it off, and whether it has power. Whatever feeds it, such as the power tiles of the prison, only calls
+//
+//   setTurretPower(world, turret, false);   // goes dead at once, keeps its damage
+//   setTurretPower(world, turret, true);    // goes on if the level has it on
+//
+// at any time once the level is loaded. The answer is false if that is no turret. Both are saved with the game.
+#pragma once
+#include <string>
+
+#include "engine/game/world/entities_regime.h"
+#include "engine/game/world/world.h"
+
+namespace rage::game {
+
+// What every idTurret of a level is.
+class TurretLogic : public PoweredLogic {
+public:
+    void spawn(World&, Entity& self) override {
+        startsOff = self.fields.boolean("startOff");
+        on = !startsOff;
+        health = clampf(float(self.fields.number("health", 100)), 1, 10000);
+    }
+    // One that waits is woken, by a trigger that may go off again and again; the others change between on and off.
+    void activate(World&, Entity&, EntityId) override { on = startsOff || !on; }
+    void supply(World&, Entity&, bool to, EntityId) override { power = to; }  // from the net of the panels
+    bool powered() const override { return on && power; }
+    // The rest is saved by the part that runs it.
+    void state(StateIo& io) override { io.io(health), io.io(ours); }
+
+    bool on = true, power = true, broken = false, startsOff = false;
+    float health = 100;  // of one that the player put up in an earlier version; gadget_part.cpp takes those over
+    bool ours = false;   // such a one
+};
+
+bool setTurretPower(World& world, EntityId turret, bool on);
+bool turretHasPower(World& world, EntityId turret);
+bool turretWorks(World& world, EntityId turret);      // on, with power, and not destroyed
+bool turretDestroyed(World& world, EntityId turret);
+
+// What the fields of one say. Angles in radians, each to one side; times in seconds.
+struct TurretSpec {
+    std::string model, weapon;
+    std::string readySound, dyingSound, seenSound, turningSound, haywireSound;
+    std::string raise, lower, broken;  // animations; without `raise` it always stands ready
+    std::string turnJoint, tiltJoint;
+    float health = 100;
+    float view = radians(45), arc = kPi;         // how wide it looks, and how far it turns from where it faces
+    float fireYaw = radians(5), firePitch = radians(5);  // fires when it points this close
+    float turnSpeed = 1, tiltSpeed = 1, searchSpeed = 0.5f, searchArc = kPi;
+    float range = 2048, fireRange = 1536;
+    float suppress = 2.5f, searchTime = 6, windup = 0.03f, start = 0;
+    bool startsOff = false, vulnerable = true, laser = false;
+    Vec3 size{40, 40, 64};
+};
+TurretSpec readTurret(DeclLibrary& decls, const Field& fields);
+
+}  // namespace rage::game

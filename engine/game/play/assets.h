@@ -5,6 +5,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 
 #include "engine/ai/nav/nav_mesh.h"
@@ -44,8 +45,8 @@ struct GameAssets {
     NavMesh largeNav;          // for those too big for the other one; empty where there are none
     std::map<std::string, std::shared_ptr<const MoveTable>> moves;  // by lower case name of the animation web
     StringTable strings;
+    std::string script;                     // of the level, when the world is to run it
     std::map<std::string, Flight> flights;  // of movers, by script object
-    std::string script;  // of the level, if the world is to run it
     std::array<std::string, 4> levelMusic;  // for calm to fierce, 1 to 3; those the level's script names
     std::map<std::string, std::vector<MusicCue>> music;  // of the script's functions for cinematics
     AnimSource anims;          // may be null; nothing is animated then
@@ -80,6 +81,7 @@ struct GameAssets {
     std::vector<std::shared_ptr<Car>> laterCars;  // the others, one for each key
     Car* carFor(const std::string& key) const;  // null if there is none
     bool isOwnCar(const std::string& entity) const;
+    std::map<std::string, std::shared_ptr<Car>> bombCars;  // that the player steers from afar, by entityDef
     // Those of others, by the lower case name of the vehicle's entityDef; see car_combat.h.
     std::map<std::string, std::shared_ptr<Car>> foes;
     // Those of the ride that opens the game, by name of the entity. Only when it was asked for; see opening_part.cpp.
@@ -95,6 +97,16 @@ struct GameAssets {
     // Finds the meshes again in the loaded scene and adds the effects.
     void bind(Scene& scene);
 };
+
+// What an entity of the level needs besides what is drawn where it stands: names of md6 defs and of static models, in
+// lower case. Each kind of machine adds its own; see part.h.
+struct AssetWishes {
+    std::set<std::string> models, props;
+};
+void wishDropShip(const std::string& className, const Field& fields, DeclLibrary& decls, AssetWishes& out);
+void wishDrone(const std::string& className, const Field& fields, DeclLibrary& decls, AssetWishes& out);
+void wishEnemyTurret(const std::string& className, const Field& fields, DeclLibrary& decls, AssetWishes& out);
+void wishMountedGun(const std::string& className, const Field& fields, DeclLibrary& decls, AssetWishes& out);
 
 // Whether a level has a mission that can be played by itself. `level` is a LevelInfo::id.
 bool isPlayable(const std::string& level);

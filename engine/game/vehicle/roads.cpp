@@ -97,7 +97,12 @@ namespace {
 bool crossesAny(const std::vector<Aabb>& boxes, Vec3 a, Vec3 b) {
     // Roads lie on the ground, which may be a little under a gate.
     a.z += 30, b.z += 30;
-    return std::any_of(boxes.begin(), boxes.end(), [&](const Aabb& box) { return RoadNetwork::crosses(box, a, b); });
+    const Vec3 low = vmin(a, b), high = vmax(a, b);
+    return std::any_of(boxes.begin(), boxes.end(), [&](const Aabb& box) {
+        // Nearly all of them are somewhere else.
+        if (box.min.x > high.x || box.max.x < low.x || box.min.y > high.y || box.max.y < low.y) return false;
+        return RoadNetwork::crosses(box, a, b);
+    });
 }
 }  // namespace
 
@@ -161,10 +166,9 @@ std::vector<RoadPoint> RoadNetwork::route(Vec3 from, Vec3 to, Use use, float spa
             if (c > cost[n]) continue;
             for (const Link& l : links_[n]) {
                 if (use == Use::Drive && walkers_[l.to]) continue;
-                if (!closed.empty() && crossesAny(closed, pointOf(n), pointOf(l.to))) continue;
                 const bool walks = use == Use::Walk || walkers_[n] || walkers_[l.to];
                 const float d = c + l.cost * (use == Use::Walk ? 1 : walks ? kWalkCost : l.drive);
-                if (d < cost[l.to]) cost[l.to] = d, next[l.to] = n, open.push({d, l.to});
+                if (d < cost[l.to] && (closed.empty() || !crossesAny(closed, pointOf(n), pointOf(l.to)))) cost[l.to] = d, next[l.to] = n, open.push({d, l.to});
             }
         }
         uint32_t at = UINT32_MAX;

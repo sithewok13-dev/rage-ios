@@ -1,4 +1,5 @@
 // The script objects and the small classes of entities_script.cpp and entities_effects.cpp, in made-up levels.
+#include "engine/game/world/script_machine.h"
 #include "engine/game/world/tests/world_rig.h"
 
 using namespace rage;
@@ -257,4 +258,43 @@ TEST(a_job_can_say_with_which_to_go_on) {
     CHECK(r.jobs.notes().back() == "a1");
     r.world.applyJob("a", JobState::ReadyToTurnIn);
     CHECK(r.jobs.notes().size() == 3 && r.jobs.notes().back() == "b1" && r.jobs.notes()[1] == "a2");
+}
+
+TEST(a_script_switches_screens_and_fades_colours) {
+    const std::string level = entity("world", "idWorldspawn", "") + entity("screen", "idGuiEntity", "initialState = \"INIT_STATE_OFFLINE\"; usable = true; target = \"used\";") +
+                              entity("used", "idTarget_Count", "call = \"used\";") + entity("lamp", "idDynamicEntity", "renderModelInfo = { color = { r = 0.5; g = 0.25; } }") +
+                              entity("wake", "idTarget_Count", "call = \"wake\";") + entity("dim", "idTarget_Count", "repeat = true; call = \"dim\";");
+    const std::string script = "void wake( entity a, entity b ) { $screen.enableInteract( true ); $lamp.moveToState( 1 ); }\n"
+                               "void used( entity a, entity b ) { $screen.moveToState( 2 ); }\n"
+                               "void dim( entity a, entity b ) { vector c; c = $lamp.getColor(); $lamp.setColor( c_x * 0.5, c_y, c_z ); }\n";
+    Rig r;
+    const auto load = [&](const WorldOptions& o) {
+        useLevelScript(r.world, script);
+        return r.load(level, o);
+    };
+    CHECK(load({}));
+    r.world.spawnPlayer();
+    CHECK(!offers(r, "screen"));
+    set(r, "wake");
+    r.steps(1);
+    CHECK(offers(r, "screen"));
+    use(r, "screen");
+    CHECK(!offers(r, "screen"));
+    CHECK(scriptComplaints(r.world).size() == 1);  // the lamp is no screen
+    r.take();
+    set(r, "dim"), set(r, "dim");
+    r.steps(1);
+    const auto colour = [&] {
+        std::string last;
+        r.take();
+        for (const Event& e : r.seen)
+            if (e.text == "script color") last = e.text2;
+        return last;
+    };
+    CHECK(colour() == "0.125 0.25 1");
+    const std::vector<uint8_t> state = r.world.saveState();
+    WorldOptions o;
+    o.state = &state, o.resume = true;
+    CHECK(load(o) && r.world.stateProblem().empty());
+    CHECK(colour() == "0.125 0.25 1");  // told again to those who draw it
 }

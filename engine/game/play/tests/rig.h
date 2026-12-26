@@ -87,7 +87,7 @@ struct Rig {
             return true;
         };
         assets.shapes = [](const std::string& name) -> std::shared_ptr<const SolidShape> {
-            return name == "test/leaf" ? makeShape(boxes({{{0, -4, 0}, {60, 4, 120}}})) : name == "test/crate" ? makeShape(boxes({{{-30, -30, 0}, {30, 30, 90}}})) : nullptr;
+            return name == "test/leaf" ? makeShape(boxes({{{0, -4, 0}, {60, 4, 120}}})) : name == "test/ladder" ? makeShape(boxes({{{-3, -20, -100}, {3, 20, 100}, kContentsPlayerClip, kSurfaceLadder}})) : name == "test/crate" ? makeShape(boxes({{{-30, -30, 0}, {30, 30, 90}}})) : nullptr;
         };
         files["entitydef/none"] = "{ edit = { } }";
         files["weapon/weapon/pistol"] =

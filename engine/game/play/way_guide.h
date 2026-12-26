@@ -18,8 +18,9 @@ public:
 
     // Finds the way anew; call it now and then, about twice a second. Either of roads and nav may be empty.
     void plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving, const Floor& floor, const std::vector<Ladder>& ladders = {}, const std::vector<Aabb>& inTheWay = {},
-              const std::vector<Aabb>& parked = {});
-    // On foot it goes round `inTheWay`, closed gates for one, if there is another way, and past what is `parked`.
+              const std::vector<Aabb>& parked = {}, const std::vector<Aabb>& walls = {});
+    // On foot it goes round `inTheWay`, closed gates for one, if there is another way, else at least round those of them
+    // that are `walls`, and past what is `parked`.
     // Takes a way that somebody else found.
     void follow(std::vector<Vec3> line, const Floor& floor);
     // The middles of the doors of a level, for rooms whose floor is not joined to the one outside.
@@ -66,7 +67,7 @@ private:
     void keep(const std::vector<Vec3>& before, Vec3 from);
     std::vector<Aabb> around_, closed_;  // what the last way had to go round
     bool drove_ = false;
-    std::vector<Aabb> inTheWay_;  // closed gates and the like
+    std::vector<Aabb> inTheWay_, walls_;  // closed gates and the like
     NavScratch scratch_;
 };
 
