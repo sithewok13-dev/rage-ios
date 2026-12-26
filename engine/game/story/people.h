@@ -118,6 +118,7 @@ private:
     void talk(People& all, World& world);
     void showOutfit(People& all, const Interaction& i);
     void showRace(People& all, const Interaction& i);
+    void showErrand(People& all, World& world, const Interaction& i, const std::string& after);
     void go(int node);  // through the web
     void advance(People& all);
     void play(std::shared_ptr<const AnimClip> clip, bool loop, float fade);
