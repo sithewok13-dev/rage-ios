@@ -26,8 +26,9 @@ struct Widget {
         Picture,  // `picture` is a material of the game
         Symbol,   // `picture` is the name of a system symbol
         Bar,      // filled to `value`
+        Tile,     // for pressing: nothing but `picture`, which `text` says to those who cannot see it
     };
-    enum class Tone : uint8_t { Plain, Dim, Accent, Good, Bad };
+    enum class Tone : uint8_t { Plain, Dim, Accent, Good, Bad };  // of a tile: its edge
     Kind kind = Kind::Text;
     Tone tone = Tone::Plain;
     std::string id;  // the same as long as it is the same thing

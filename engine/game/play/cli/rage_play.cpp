@@ -54,6 +54,7 @@ const char* kUsage =
     "  useitem ITEM                a turret is put up, an infusion is taken\n"
     "  page | press ID             what an open shop shows, and its buttons\n"
     "  close                       leave the shop, if one is open\n"
+    "  enter [SECONDS]             presses what a controller is on, over and over, until the screen can be left\n"
     "  weapon NAME|next            and waits until it is in the hands\n"
     "  place X Y Z YAW             put the player somewhere\n"
     "  go ENTITY|X,Y,Z [SECONDS]   the bot walks there and fights on the way\n"
@@ -567,6 +568,12 @@ int main(int argc, char** argv) {
         } else if (c == "useitem") {
             const std::string item = word();
             if (!s.game->useItem(item)) fail("useitem " + item);
+        } else if (c == "enter") {
+            const double end = s.game->seconds() + double(number(300));
+            do {
+                if (Screen* open = s.game->screen()) open->page({874, 402}), open->key(PadKey::A);
+                run(0.3f, {});
+            } while (s.game->screen() && !s.game->screen()->closable() && s.game->seconds() < end);
         } else if (c == "press") {
             // A button of the shop, table or workbench that is open; "page" lists them.
             const std::string id = word();

@@ -295,7 +295,7 @@ bool hasUse(DeclLibrary& decls, const std::string& item) {
     const std::string n = lowerName(item);
     const auto starts = [&](const char* with) { return n.rfind(with, 0) == 0; };
     if (GadgetDef g; isGadget(n)) return readGadget(decls, n, g);
-    if (starts("deployable/") || starts("inventory/collectorcard/") || starts("inventory/cardsets/") || starts("inventory/authorityboost/")) return false;
+    if (starts("deployable/") || starts("inventory/authorityboost/")) return false;
     // What the vehicle can take so far; see play/car_combat.cpp.
     if (starts("vehicle/quickuse/")) return n == "vehicle/quickuse/repairbot" || n == "vehicle/quickuse/health";
     // What applyUpgrades knows.

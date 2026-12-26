@@ -3,7 +3,7 @@
 //
 //   rage_town <game folder> stock <map> [job=state ...] [item=count ...]
 //   rage_town <game folder> recipes
-//   rage_town <game folder> page <shop|make|use|dice|fillet> <width> <height> <left> <right> <bottom> <map> <merchant> [presses, "job:x=3", "item=count"]...
+//   rage_town <game folder> page <shop|make|use|dice|fillet|cards> <width> <height> <left> <right> <bottom> <map> <merchant> [presses, "job:x=3", "item=count"]...
 //   rage_town <game folder> icon <material> <out.rgba>
 #include <cstdio>
 #include <cstdlib>
@@ -11,6 +11,7 @@
 
 #include "engine/game/play/assets.h"
 #include "engine/game/play/inventory.h"
+#include "engine/game/town/card_screen.h"
 #include "engine/game/town/icons.h"
 #include "engine/game/town/town_part.h"
 #include "engine/formats/level.h"
@@ -121,12 +122,14 @@ int main(int argc, char** argv) {
     std::vector<uint8_t> bytes;
     if (!game.readFile(entitiesPath(map), bytes, error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
     std::vector<std::pair<std::string, Merchant>> merchants;
+    std::vector<std::pair<std::string, std::vector<DeckDef>>> players;
     Field table;
     EntityFile file;
     parseEntities(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), file, error, [&](const LevelEntity& e, const DeclNode* edit) {
         if (!edit) return;
         if (e.className == "idMiniGameVolume_Dice" || e.className == "idMiniGameVolume_TripleF") table = fieldsFrom(edit);
         if (e.className != "idAI2") return;
+        if (std::vector<DeckDef> d = decksOf(decls, fieldsFrom(edit)); !d.empty()) players.emplace_back(e.name, std::move(d));
         Merchant m = readMerchant(fieldsFrom(edit));
         if (!m.empty()) merchants.emplace_back(e.name, std::move(m));
     });
@@ -163,12 +166,20 @@ int main(int argc, char** argv) {
     } else if (kind == "dice" || kind == "fillet") {
         screen = kind == "dice" ? makeDiceScreen(bag.purse(), readTable(table), 4) : makeFilletScreen(bag.purse(), readTable(table), 4);
     }
+    if (kind == "cards")
+        for (const auto& [name, d] : players)
+            if (name.find(who) != std::string::npos) {
+                CardTalk talk;
+                talk.opponent = who;
+                screen = makeCardScreen(decls, bag.purse(), text, d, 4, {}, std::move(talk));
+            }
     if (!screen) return std::fprintf(stderr, "nobody like that\n"), 1;
     for (; next < argc; ++next) {
         const std::string a = argv[next];
         screen->page(size);
         if (a.compare(0, 5, "wait:") == 0)
             for (int i = std::atoi(a.c_str() + 5); i > 0; --i) screen->step(1 / 60.0f);
+        else if (a.compare(0, 4, "key:") == 0) screen->key(PadKey(std::clamp(std::atoi(a.c_str() + 4), 0, 9)));
         else screen->press(a);
     }
     print(screen->page(size), size);
