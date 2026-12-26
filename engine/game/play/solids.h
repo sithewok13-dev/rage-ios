@@ -54,10 +54,11 @@ struct SolidShape {
     TriangleBvh mesh;  // what stops anyone
     // By Mover, if that is less: some only keep the enemies out of a place, or only the player.
     std::unique_ptr<TriangleBvh> only[2];
+    std::vector<Aabb> avoid;     // stops nobody, but characters go round it while its entity is on
     std::vector<Aabb> parts[2];  // boxes that together cover it, for path finding; a frame is not one big block
     const TriangleBvh& stops(Mover m) const { return only[size_t(m)] ? *only[size_t(m)] : mesh; }
 };
-// By clip model name; null when there is none or nothing in it is solid.
+// By clip model name; null when there is none or nothing in it is solid or to be avoided.
 using ShapeSource = std::function<std::shared_ptr<const SolidShape>(const std::string& name)>;
 ShapeSource shapesFromGame(const GameData& game);
 std::shared_ptr<const SolidShape> makeShape(BcmModel model);

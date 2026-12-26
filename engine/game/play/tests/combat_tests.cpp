@@ -378,8 +378,9 @@ TEST(only_enemies_fight_the_player) {
     CHECK(r.start(guy("friend", 300, 0, carries("weapon/pistol") + "faction = { myFaction = \"faction/town\"; }") +
                   guy("foe", 400, 0, carries("weapon/pistol") + "faction = { myFaction = \"faction/gang\"; }") +
                   guy("bandit", 500, 0, carries("weapon/pistol") + "factionType = \"FACTIONTYPE_BANDIT\"; faction = { myFaction = \"faction/town\"; }")));
-    CHECK(r.game->bandits().size() == 2);
-    CHECK(!r.game->banditAt(r.game->world().find("friend")->id) && r.game->banditAt(r.game->world().find("foe")->id));
+    CHECK(r.game->bandits().size() == 3);
+    CHECK(r.game->banditAt(r.game->world().find("friend")->id)->friendly() && r.game->banditAt(r.game->world().find("bandit")->id)->friendly());
+    CHECK(!r.game->banditAt(r.game->world().find("foe")->id)->friendly() && r.game->banditAt(r.game->world().find("foe")->id));
 }
 
 TEST(combat_is_the_same_every_time) {

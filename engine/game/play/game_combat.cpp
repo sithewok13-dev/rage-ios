@@ -258,7 +258,7 @@ void Game::useWeapons(const GameInput& in) {
                         const Entity* e = world_->get(b->entity());
                         const Vec3 d = b->chest() - eye;
                         const float c = dot(normalize(d), look);
-                        if (!e || !e->present() || b->dead() || c < best || length(d) > def.range || !solids_->sees(eye, b->chest())) continue;
+                        if (!e || !e->present() || b->dead() || b->friendly() || c < best || length(d) > def.range || !solids_->sees(eye, b->chest())) continue;
                         best = c, target = b->entity();
                     }
                     for (const Dummy& d : dummies)
@@ -332,7 +332,7 @@ void Game::hit() {
     float best = std::cos(kBlowAngle);
     for (const std::unique_ptr<Bandit>& b : bandits_) {
         const Entity* e = world_->get(b->entity());
-        if (!e || !e->present() || b->dead()) continue;
+        if (!e || !e->present() || b->dead() || b->friendly()) continue;
         const Vec3 d = b->chest() - eye;
         const float reach = w.blow.reach + b->capsule().radius * 0.5f, c = dot(normalize(Vec3{d.x, d.y, 0.5f * d.z}), normalize(Vec3{look.x, look.y, 0.5f * look.z}));
         if (length(Vec3{d.x, d.y, 0}) > reach || std::fabs(d.z) > reach || c < best || !solids_->sees(eye, b->chest())) continue;
@@ -364,7 +364,7 @@ Vec3 Game::assisted(Vec3 eye, Vec3 dir) const {
     };
     for (const std::unique_ptr<Bandit>& b : bandits_) {
         const Entity* e = world_->get(b->entity());
-        if (!e || !e->present() || b->dead()) continue;
+        if (!e || !e->present() || b->dead() || b->friendly()) continue;
         look(b->chest()), look(b->feet() + (b->eye() - b->feet()) * 0.88f);
     }
     for (const Target* t : targets_)
@@ -550,14 +550,18 @@ void Game::strikeTarget(Target& what, const Harm& full, Vec3 at, Vec3 direction,
 }
 
 void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by, uint32_t kinds) {
+    // Nothing that the player does hurts a friend.
+    if (by == world_->player() && who.friendly()) return;
     harmKinds_ = kinds;
-    blood(at, direction);
-    damage *= who.damageScale(where) * (by == world_->player() ? playerDamage_ : 1);
+    bool stopped = false;
+    damage = who.takes(*this, where, damage * (by == world_->player() ? playerDamage_ : 1), by == world_->player() ? playerEye() : at - direction * 100, !where, stopped);
+    if (!stopped) blood(at, direction);
     if (by == world_->player()) {
         hitMark_ = 1;
         killMark_ = false;
         log("hit " + world_->get(who.entity())->name + " " + (where ? where->damageGroup : "body") + " for " + std::to_string(int(damage)));
     }
+    who.turnOn(*this, by);
     who.hurt(*this, where, by == world_->player() ? playerEye() : at - direction * 100);
     world_->damage(who.entity(), damage, by);
     harmKinds_ = kHarmHealth;
@@ -572,7 +576,7 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
     }
     effects_.push_back({Effect::Kind::Flash, at + Vec3{0, 0, 14}, {}, 0, 0.14f, 260});
     noise(at, kBlastNoise, nullptr);
-    if (def.blast <= 0 || def.blastRadius <= 0) return;
+    if ((def.blast <= 0 && !def.emp) || def.blastRadius <= 0) return;
     for (const auto& p : parts_) p->blast(*this, def, at, by);
     // All of it close by, and less and less further out.
     const auto share = [&](Vec3 body) {
@@ -592,6 +596,7 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
         Bandit& b = *bandits_[i];
         const Entity* e = world_->get(b.entity());
         if (!e || !e->present() || b.dead()) continue;
+        if (const float s = share(b.chest()); s > 0 && def.emp) b.shortOut(*this);
         if (const float s = share(b.chest()); s > 0) strikeBody(b, nullptr, (def.blastHarm & kHarmHealth) ? def.blast * s : 0, b.chest(), normalize(b.chest() - at, {0, 0, 1}), by, def.blastHarm);
     }
     // From here on nothing is left of `def` if it belonged to one that is gone.

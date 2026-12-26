@@ -37,7 +37,6 @@ struct GameAssets {
     std::string map;           // "game/wasteland1/ghost_hideout"
     std::string playerStart;   // empty: the level's default
     std::string entities;      // text of the .entities file
-    std::string script;        // of the level, if its own script is to be run
     std::shared_ptr<DeclLibrary> decls;
     ClipSource volumes;
     ShapeSource shapes;
@@ -47,6 +46,7 @@ struct GameAssets {
     std::map<std::string, std::shared_ptr<const MoveTable>> moves;  // by lower case name of the animation web
     StringTable strings;
     std::map<std::string, Flight> flights;  // of movers, by script object
+    std::string script;  // of the level, if the world is to run it
     std::array<std::string, 4> levelMusic;  // for calm to fierce, 1 to 3; those the level's script names
     std::map<std::string, std::vector<MusicCue>> music;  // of the script's functions for cinematics
     AnimSource anims;          // may be null; nothing is animated then

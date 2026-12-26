@@ -34,7 +34,7 @@ constexpr const char* kPlayerItems[] = {"weapon/pistol", "weapon/fists", "weapon
 constexpr const char* kGadgets[] = {"deployable/turret", "deployable/turretfull", "deployable/sentrybot", "deployable/sentrybotupgrade", "vehicle/rcbombcontroller", "vehicle/rcbombcontroller_upgrade"};
 
 bool movable(const std::string&, const std::string& className) {
-    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idRegimeTile", "idProp_Breakable", "idBreakable"};
+    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idRegimeTile", "idProp_Breakable", "idBreakable", "idProp_Explosive"};
     return kinds.count(className) != 0;
 }
 
@@ -136,6 +136,10 @@ void GameAssets::addTo(LoadOptions& options) {
         for (const AnimatedModel::Part& p : a.parts) {
             Submesh s;
             s.firstIndex = p.firstIndex, s.indexCount = p.indexCount, s.material = uint32_t(x.materials.size());
+            // Armour can come off. Everything of the kind has a name like armor_head or plateShinLeft.
+            const size_t part = size_t(&p - a.parts.data()) + 1;
+            const std::string surface = lowerName(p.surface);
+            if (part < 64 && (surface.find("armor") != std::string::npos || surface.find("plate") != std::string::npos)) s.part = uint8_t(part);
             x.mesh.submeshes.push_back(s);
             x.materials.push_back(p.material);
         }
@@ -196,7 +200,6 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     if (!game->readFile(entitiesPath(map), bytes, error)) return false;
     out.entities.assign(bytes.begin(), bytes.end());
     std::string ignored;
-    if (runsLevelScript(map) && game->readFile("maps/" + map + ".script", bytes, ignored)) out.script.assign(bytes.begin(), bytes.end());
     if (!loadSolidWorld(*game, map, out.solids, error)) return false;
     if (!loadNavMesh(*game, map, kCharacterNav, out.nav, ignored)) out.nav = NavMesh();
     out.decls = std::make_shared<DeclLibrary>(DeclLibrary::fromGame(*game));
@@ -206,6 +209,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         out.strings.load({reinterpret_cast<const char*>(bytes.data()), bytes.size()});
     if (game->readFile("maps/" + map + ".script", bytes, ignored)) {
         const std::string script(bytes.begin(), bytes.end());
+        if (runsLevelScript(map)) out.script = script;
         out.flights = readFlights(script), out.music = readMusicCues(script);
         const char* const names[] = {"", "/level_one\"", "/level_two\"", "/level_three"};
         for (size_t i = 1; i < 4; ++i) {
@@ -215,7 +219,8 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             const std::string name = script.substr(from + 1, to - from - 1);
             // The third one's first mention may be how it ends.
             const bool ends = name.size() > 6 && name.compare(name.size() - 6, 6, "_outro") == 0;
-            out.levelMusic[i] = ends ? name.substr(0, name.size() - 6) + "_loop" : name;
+            const std::string plain = name.substr(0, ends ? name.size() - 6 : name.size());
+            out.levelMusic[i] = !ends ? name : script.find('"' + plain + '"') != std::string::npos ? plain : plain + "_loop";
         }
     }
     out.clips = std::make_shared<ClipLibrary>(*game);
@@ -238,8 +243,10 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     // everything those may hold.
     std::set<std::string> wanted = {kHands}, webs, hidden, items, playerItems(std::begin(kPlayerItems), std::end(kPlayerItems)), upgrades;
     bool large = false;
+    bool soldiers = false;
     const auto someone = [&](const std::string& model, const Field& fields, const char* carries) {
         wanted.insert(lowerName(model));
+        soldiers |= lowerName(model).compare(0, 7, "regime/") == 0;
         for (const Field* item : fields.list(carries)) items.insert(lowerName(item->text("inventoryDecl")));
         const std::string at = fields.find("edit") ? "edit.aiConstants." : "aiConstants.";
         if (const std::string web = fields.text(at + "animation.animWebs.animWebs[0]"); !web.empty()) webs.insert(lowerName(web));
@@ -325,6 +332,8 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                     else if (model.size() > 4 && lowerName(model).compare(model.size() - 4, 4, ".lwo") == 0) out.props[lowerName(model)] = kNone;
                 }
         }
+        if (e.className == "idAI2")
+            if (const std::string shield = lowerName(fieldsFrom(edit).text("aiEditable.attachment.name")); !shield.empty()) out.props[shield] = kNone;
         if (e.className == "idAI2" && edit) {
             std::vector<std::string> sold;
             addTownNeeds(*out.decls, fieldsFrom(edit), sold);
@@ -347,6 +356,8 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         DeclLibrary once = DeclLibrary::fromGame(*game);
         if (const Field* web = once.find("animweb", name)) out.moves[name] = std::make_shared<MoveTable>(AnimWeb(*web), name);
     }
+    if (const Field* pack = soldiers ? out.decls->find("inventoryitem", "inventory/ai/regime/jetpack") : nullptr)
+        if (const std::string mesh = lowerName(pack->text("edit.thirdPersonStatic")); !mesh.empty()) out.props[mesh] = kNone;
     if (out.car && out.roads.load(out.entities, ignored))
         out.roads.avoid([&](Vec3 a, Vec3 b) {
             const auto wall = [&](Vec3 from, Vec3 to, float height) {

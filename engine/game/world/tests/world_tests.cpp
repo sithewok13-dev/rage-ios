@@ -399,6 +399,10 @@ TEST(hurt_trigger_and_cinematic) {
                  entity("cam", "idAnimCamera", "animationName = \"intro\"; triggerWhenDone = \"after\";") +
                  entity("after", "idTarget_Count", "call = \"after\";")));
     const EntityId p = r.world.spawnPlayer();
+    r.put(1000);
+    r.world.activateByName("pool", p);  // by a switch elsewhere
+    r.steps(5);
+    CHECK(r.world.get(p)->actor->health == 100);
     r.put(0);
     r.steps(31);
     CHECK(r.world.get(p)->actor->health == 60);

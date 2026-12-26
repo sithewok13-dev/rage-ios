@@ -502,6 +502,6 @@ TEST(the_dead_fall_down_even_if_their_clip_leaves_them_standing) {
     r.run(20);
     CHECK(m.gone());
     DynamicFrame frame;
-    m.draw(frame, 0.5f);
+    m.draw(frame, *r.game, 0.5f);
     CHECK(frame.world.empty());
 }

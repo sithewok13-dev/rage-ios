@@ -22,7 +22,7 @@ const char* const kMaps[] = {
     "game/wasteland1/sewer_level_01", "game/wasteland1/sewer_level_02", "game/wasteland1/sewer_level_03",
     "game/wasteland1/sewer_level_04", "game/wasteland1/sewer_level_05", "game/wasteland1/sewer_level_06",
     "game/wasteland1/sewer_level_07", "game/wasteland1/sewer_level_08", "game/wasteland1/sewer_level_09",
-    "game/wasteland2/subway_town", "game/wasteland2/power_surge",
+    "game/wasteland2/subway_town", "game/wasteland2/power_surge", "game/wasteland2/mutantcave",
 };
 
 constexpr int kMostSteps = 50000;     // of one thread before it has to wait for the next step of the world
@@ -784,7 +784,7 @@ private:
             std::snprintf(s, sizeof s, "%.4g %.4g %.4g", double(v.x), double(v.y), double(v.z));
             return tell(world, on, name == "setLinearVelocity" ? "throw" : "script spin", s), Value();
         }
-        if (name == "setHighlight" || name == "endDefib") return {};
+        if (name == "endDefib") return {};
         if (name == "setColor") {
             char s[96];
             std::snprintf(s, sizeof s, "%.3g %.3g %.3g", number(a, 0), number(a, 1), number(a, 2));
@@ -799,6 +799,7 @@ private:
         }
         if (name == "setSoundShader") return speakerOf(*e).sound = text(a, 0), Value();
         if (name == "setLooping" || name == "setNonLooping") return speakerOf(*e).loops = name == "setLooping", Value();
+        if (name == "setHighlight") return tell(world, on, "script highlight", "", number(a, 0) != 0), Value();
         // Nothing here asks what a thing is made of.
         if (name == "getContents") return Value::of(0.0);
         if (name == "setCanBecomeDormant" || name == "setContents" || name == "addContentsFlag" || name == "removeContentsFlag" || name == "setShaderParm") return {};

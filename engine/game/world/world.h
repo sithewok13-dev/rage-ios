@@ -81,6 +81,7 @@ struct Actor {
     float health = 100, maxHealth = 100;
     bool dead = false;
     bool inCombat = false;  // set by the AI code; the encounter group manager counts it
+    EntityId enemy = kNoEntity;  // whom it fights, set by the AI code; not saved
     bool unhurt = false;    // nothing takes health from him now, because a script says so
     std::string group;      // encounter group
 };
@@ -267,6 +268,7 @@ public:
     // The things that can be struck and are there, within some distance.
     std::vector<EntityId> strikeablesNear(Vec3 at, float distance) const;
     void setInCombat(EntityId entity, bool inCombat);
+    void setEnemy(EntityId entity, EntityId enemy);  // kNoEntity: nobody
     void finishCinematic(EntityId camera);
     void setTransform(EntityId entity, Vec3 origin, const Axis& axis);  // carries bound entities along
 
@@ -333,6 +335,7 @@ public:
     // Members of an encounter group, for the group manager.
     struct GroupCount {
         int alive = 0, dead = 0, inCombat = 0;
+        int withEnemy = 0, withPlayer = 0;  // those who fight without saying whom fight the player
     };
     GroupCount countGroup(std::string_view group) const;
     // Changes whenever countGroup could give a new answer.
@@ -411,9 +414,11 @@ void registerEffectClasses(World& world);   // entities_effects.cpp
 void registerSpawnClasses(World& world);    // entities_spawn.cpp
 void registerInteractClasses(World& world); // entities_interact.cpp
 void registerRcBaseClasses(World& world);   // entities_rcbase.cpp
+void registerEncounterClasses(World& world);  // encounters.cpp
 void registerRegimeClasses(World& world);   // entities_regime.cpp
 void registerCommonClasses(World& world);   // entities_common2.cpp
 void registerSubwayTownClasses(World& world);  // entities_subwaytown.cpp
+void registerMutantCaveClasses(World& world);  // entities_mutantcave.cpp
 
 // Seconds to whole steps, rounded up; at least 1.
 uint64_t ticksFor(double seconds);
