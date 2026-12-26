@@ -151,6 +151,23 @@ TEST(spec_from_decls) {
     CHECK(std::string(surfaceName(10)) == "dirt" && std::string(surfaceName(4000000000u)) == "none");
 }
 
+TEST(a_wide_road_is_led_round_a_rock_in_its_middle) {
+    const Aabb rock{{800, -350, -100}, {1200, 250, 300}};
+    const auto free = [&](Vec3 a, Vec3 b) { return !RoadNetwork::crosses(rock, a, b); };
+    const auto ground = [&](Vec3& p) { return p.z = 0, p.x < 5000; };
+    RoadNetwork r;
+    const auto build = [&](float width) { r.build({{"wide", {{{0, 0, 40}, width}, {{2000, 0, 40}, width}, {{9000, 0, 0}, width}}}, {"path", {{{0, 0, 0}, width}, {{2000, 0, 0}, width}}, true}}); };
+    build(900);
+    CHECK(r.bend(free, ground) == 1);
+    const std::vector<RoadPoint>& p = r.roads()[0].points;
+    CHECK(p.size() > 3 && p.size() < 10 && r.roads()[1].points.size() == 2);
+    for (size_t i = 1; i < p.size(); ++i) CHECK(free(p[i - 1].position, p[i].position) && std::fabs(p[i].position.y) < 900);
+    CHECK(p[1].position.y > 0);  // the shorter way
+    CHECK(r.bend(free, ground) == 0);
+    build(200);
+    CHECK(r.bend(free, ground) == 0 && r.roads()[0].points.size() == 3);  // no room
+}
+
 TEST(who_drives_keeps_to_wide_and_open_roads) {
     RoadNetwork r;
     // Straight on through a lane, or round by the main road.

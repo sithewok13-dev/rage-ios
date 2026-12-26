@@ -489,6 +489,7 @@ private:
     bool settled() const;
     void buryDead();
     void checkpoint();
+    void leaveDeadlyPlace();
     void addPassages();
     EntityId blockedBy(const std::vector<Vec3>& line);
     bool belowTheLevel() const;
@@ -568,6 +569,12 @@ private:
     bool shutBehind_ = false;  // a door, for good; time to remember the place
     EntityId safeOn_ = kNoEntity;  // a lift for one; then safeLocal_ is the place on it
     Vec3 safeLocal_;
+    struct SafePlace {
+        Vec3 at, local;
+        EntityId on;
+        float yaw;
+    };
+    std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {
         Vec3 feet;
         float yaw;
@@ -577,7 +584,8 @@ private:
     std::vector<Vec3> wayOut_;   // corners still ahead, out of a trailer or the like
     uint64_t searchOut_ = 0;     // not again before this tick
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
-    bool deadlyPlace_ = false;  // he died there as soon as he was back
+    int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred
+    bool stirred_ = false;  // has walked or jumped since he is back
     int fallen_ = 0;                          // times in the same fight
     float safeYaw_ = 0, deadFor_ = 0;
 

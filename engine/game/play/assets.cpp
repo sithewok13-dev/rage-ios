@@ -393,7 +393,32 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     }
     if (const Field* pack = soldiers ? out.decls->find("inventoryitem", "inventory/ai/regime/jetpack") : nullptr)
         if (const std::string mesh = lowerName(pack->text("edit.thirdPersonStatic")); !mesh.empty()) out.props[mesh] = kNone;
-    if (out.car && out.roads.load(out.entities, ignored))
+    if (out.car && out.roads.load(out.entities, ignored)) {
+        const auto ground = [&](Vec3& p, float above) {
+            TraceHit hit;
+            if (!traceSegment(out.solids.model(), p + Vec3{0, 0, above}, p - Vec3{0, 0, 400}, kContentsSolid | kContentsVehicleClip, hit) || hit.normal.z < 0.3f) return false;
+            return p = hit.position, true;
+        };
+        // Neither a wall nor a bank that one gets up only by flying, seen from either end.
+        const auto free = [&](Vec3 a, Vec3 b) {
+            constexpr float kStep = 25, kSteep = 20, kBank = 32;
+            const Vec3 d = b - a;
+            const int n = std::max(1, int(length(d) / kStep));
+            float up = 0, down = 0;
+            Vec3 last = a;
+            for (int i = 1; i <= n; ++i) {
+                Vec3 at = a + d * (float(i) / float(n));
+                at.z = last.z;
+                if (!ground(at, 110)) return false;
+                const float rise = at.z - last.z;
+                up = rise > kSteep ? up + rise : 0, down = rise < -kSteep ? down - rise : 0;
+                if (up > kBank || down > kBank) return false;
+                last = at;
+            }
+            TraceHit hit;
+            return !traceSegment(out.solids.model(), a + Vec3{0, 0, 60}, b + Vec3{0, 0, 60}, kContentsSolid | kContentsVehicleClip, hit) || hit.normal.z > 0.6f;
+        };
+        out.roads.bend(free, [&](Vec3& p) { return ground(p, 300); });
         out.roads.avoid([&](Vec3 a, Vec3 b) {
             const auto wall = [&](Vec3 from, Vec3 to, float height) {
                 TraceHit hit;
@@ -401,6 +426,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             };
             return (wall(a, b, 45) && wall(a, b, 90)) || (wall(b, a, 45) && wall(b, a, 90));
         });
+    }
     // In a town, where the arrow leads to and fro all the time. It takes a moment, and elsewhere the floor will do.
     if (out.entities.find("idTownGarageCamera") != std::string::npos && out.roads.empty() && !out.nav.empty()) out.nav.join(findStairs(out.nav, out.solids));
     std::vector<NavMesh::Join> rides;
