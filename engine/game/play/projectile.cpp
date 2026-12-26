@@ -63,6 +63,12 @@ bool readProjectile(DeclLibrary& decls, const std::string& name, ProjectileDef& 
         out.blast = float(d->number("maxDamage")), out.blastRadius = clampf(float(d->number("radius")), 0, 4000);
         out.blastOnPlayer = float(d->number("playerDamageScale", 1));
         out.sparesFriends = d->boolean("ignoreFriendlyFire");
+        out.emp = lowerName(d->text("damageTypes")).find("damagetype_emp") != std::string::npos;
+    }
+    // Some have one damage for whom they hit and all around: the fire of the jet pack.
+    if (const Field* d = edit(decls, "damage", p->text("damageDecl")); d && out.blast <= 0 && d->number("radius") >= 100) {
+        out.blast = out.damage, out.damage = 0, out.blastRadius = clampf(float(d->number("radius")), 0, 4000);
+        out.blastOnPlayer = float(d->number("playerDamageScale", 1));
     }
     // Some have one damage for whom they hit and all around: the fire of the jet pack.
     if (const Field* d = edit(decls, "damage", p->text("damageDecl")); d && out.blast <= 0 && d->number("radius") >= 100) {

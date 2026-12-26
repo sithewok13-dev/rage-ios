@@ -22,6 +22,7 @@ struct ProjectileDef {
     };
     std::string name;
     Kind kind = Kind::Dart;
+    bool emp = false;  // its blast takes shields down
     float speed = 1000, gravity = 0;   // units per second, and per second squared
     float range = 2048;
     float damage = 0;                  // to what it touches

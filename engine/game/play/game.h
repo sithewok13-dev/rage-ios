@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "engine/game/play/assets.h"
+#include "engine/game/play/allegiance.h"
 #include "engine/game/play/bandit.h"
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/loot.h"
@@ -153,6 +154,11 @@ public:
     World& world() { return *world_; }
     LevelSolids& solids() { return *solids_; }
     std::vector<std::unique_ptr<Bandit>>& bandits() { return bandits_; }
+    // Sides. `mixed`: there are some here who fight each other.
+    bool hostile(EntityId a, EntityId b) { return sides_->hostile(*world_, a, b); }
+    bool mixed() const { return mixed_; }
+    Allegiance& sides() { return *sides_; }
+    const CombatOrders* orders(std::string_view group) { return board_.orders(*world_, group); }
     std::mt19937& rng() { return rng_; }
     float random(float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(rng_); }
     double seconds() const { return double(ticks_) / kTicksPerSecond; }
@@ -334,6 +340,11 @@ private:
     std::unique_ptr<LevelSolids> solids_;
     std::vector<std::unique_ptr<GamePart>> parts_;
     GamePart* director_ = nullptr;  // whose view it is; null: the player's
+    std::unique_ptr<Allegiance> sides_;
+    EncounterBoard board_;
+    bool mixed_ = false;
+    bool joins(const Entity& e);  // somebody who can fight, against the player or for them
+    void mix();
     std::vector<std::unique_ptr<Bandit>> bandits_;
     std::unordered_map<EntityId, Bandit*> banditOf_;
     std::mt19937 rng_;

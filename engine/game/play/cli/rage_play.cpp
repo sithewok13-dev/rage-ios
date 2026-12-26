@@ -534,6 +534,52 @@ int main(int argc, char** argv) {
             top.x = at.x, top.y = at.y;
             if (s.game->solids().trace(top, top - Vec3{0, 0, 2000}, kShotContents, down)) at = down.position + Vec3{0, 0, 4};
             s.game->placePlayer(at, std::atan2(-front.y, -front.x));
+        } else if (c == "bring") {
+            // Somebody to where the player is, at some distance on the same floor.
+            const std::string name = word();
+            const float distance = number(400);
+            const Entity* e = s.game->world().find(name);
+            const Vec3 from = s.game->playerFeet();
+            Vec3 best;
+            float far = 0;
+            for (int i = 0; e && i < 16; ++i) {
+                const float a = s.game->yaw() + float(i % 2 ? i + 1 : -i) / 2 * kPi / 8;
+                const Vec3 to = s.game->assets().nav.walkStraight(from, from + Vec3{std::cos(a), std::sin(a), 0} * distance).end;
+                if (const float d = length(to - from); d > far + 20) far = d, best = to;
+            }
+            if (far < 100) {
+                fail("bring " + name);
+                continue;
+            }
+            const EntityId id = e->id;
+            const float yaw = std::atan2(from.y - best.y, from.x - best.x);
+            s.game->world().setTransform(id, best + Vec3{0, 0, 6}, Axis::fromAngles(0, yaw * 180 / kPi, 0));
+            if (Entity* self = s.game->world().get(id)) self->bindParent = kNoEntity;
+            s.game->world().setHidden(id, true), s.game->world().setHidden(id, false);
+            run(0.1f, {});
+            s.game->placePlayer(from + Vec3{0, 0, 4}, yaw + kPi);
+            if (Bandit* b = s.game->banditAt(id)) b->hear(*s.game, from);
+            std::printf("%8.2f  met from %.0f\n", s.game->seconds(), double(far));
+        } else if (c == "meet") {
+            // On its own floor, with a free way between, wherever that is.
+            const std::string name = word();
+            const float distance = number(400);
+            const Entity* e = s.game->world().find(name);
+            const NavMesh& nav = s.game->assets().nav;
+            Vec3 best;
+            float far = 0;
+            for (int i = 0; e && i < 16; ++i) {
+                const float a = std::atan2(e->axis.x.y, e->axis.x.x) + float(i % 2 ? i + 1 : -i) / 2 * kPi / 8;
+                const Vec3 to = nav.walkStraight(e->origin, e->origin + Vec3{std::cos(a), std::sin(a), 0} * distance).end;
+                if (const float d = length(to - e->origin); d > far + 20) far = d, best = to;
+            }
+            if (far < 100) {
+                fail("meet " + name);
+                continue;
+            }
+            s.game->placePlayer(best + Vec3{0, 0, 6}, std::atan2(e->origin.y - best.y, e->origin.x - best.x));
+            if (Bandit* b = s.game->banditAt(e->id)) b->hear(*s.game, best);
+            std::printf("%8.2f  met from %.0f\n", s.game->seconds(), double(far));
         } else if (c == "trigger") {
             const std::string name = word();
             if (!s.game->world().find(name)) fail("trigger " + name + ": not there");
