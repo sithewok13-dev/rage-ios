@@ -46,6 +46,7 @@ const char* kUsage =
     "  look YAW PITCH              the same, absolute\n"
     "  face ENTITY                 look at it\n"
     "  fire N | jump | reload | use | heal | melee | throw | ammo\n"
+    "  gadget | nextgadget         puts to use what is chosen, such as a turret; chooses another\n"
     "  burst SECONDS               keeps the trigger down\n"
     "  give ITEM [N]               \"weapon/regimeshotgun\", \"throwable/wingstick\"\n"
     "  weapon NAME|next            and waits until it is in the hands\n"
@@ -273,6 +274,9 @@ public:
                         double(g.length() / 39.37f), g.known() ? "by road or floor" : "with a straight part");
         }
         std::printf("          %s%s%s, %d of %s, money %d\n", h.weapon.c_str(), h.ammo.empty() ? "" : " with ", h.ammo.c_str(), h.throwables, h.throwable.empty() ? "nothing to throw" : h.throwable.c_str(), h.money);
+        if (h.gadgets > 0 || h.remote || h.stronger > 0)
+            std::printf("          gadget %s (%d, of %d kinds)%s, stronger for %.0f s\n", h.gadget.c_str(), h.gadgets, h.gadgetKinds, h.remote ? ", steering from afar" : "", double(h.stronger));
+        if (h.remote) std::printf("          the machine goes %.0f km/h, signal %.2f, eye at (%.0f %.0f %.0f)\n", double(h.speed), double(h.signal), double(game->view().eye.x), double(game->view().eye.y), double(game->view().eye.z));
         for (const auto& b : game->bandits()) {
             const Entity* e = game->world().get(b->entity());
             if (!e || !e->present() || b->dead()) continue;
@@ -488,6 +492,10 @@ int main(int argc, char** argv) {
             press(&GameInput::melee);
         } else if (c == "throw") {
             press(&GameInput::throwItem);
+        } else if (c == "gadget") {
+            press(&GameInput::gadget);
+        } else if (c == "nextgadget") {
+            press(&GameInput::nextGadget);
         } else if (c == "ammo") {
             press(&GameInput::nextAmmo), run(0.8f, {});
         } else if (c == "burst") {

@@ -4,6 +4,7 @@
 
 #include "engine/formats/level.h"
 #include "engine/game/cinematic/actors.h"
+#include "engine/game/play/gadget.h"
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/projectile.h"
 #include "engine/game/play/turret.h"
@@ -17,6 +18,9 @@ constexpr const char* kIntroLayer = "lay/job/wl1/intro";
 constexpr const char* kCharacterNav = "aas_monster48";
 // What the player can come to hold early in the game, whatever the level itself has lying around.
 constexpr const char* kPlayerItems[] = {"weapon/pistol", "weapon/fists", "weapon/regimeshotgun", "weapon/settlermachinegun", "throwable/wingstick", "throwable/grenade/highexplosive"};
+
+// He can build these anywhere.
+constexpr const char* kGadgets[] = {"deployable/turret", "deployable/turretfull", "deployable/sentrybot", "deployable/sentrybotupgrade", "vehicle/rcbombcontroller", "vehicle/rcbombcontroller_upgrade"};
 
 bool movable(const std::string&, const std::string& className) {
     static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idFuncRotate"};
@@ -136,6 +140,7 @@ void GameAssets::addTo(LoadOptions& options) {
     }
     options.movable = movable;
     if (car) car->model.addTo(options);
+    for (const auto& [name, c] : bombCars) c->model.addTo(options);
     for (const auto& c : laterCars) c->model.addTo(options);
 }
 
@@ -150,6 +155,7 @@ void GameAssets::bind(Scene& scene) {
         objects[lowerName(o.name)] = {o.mesh, {length(Vec3{t[0], t[1], t[2]}), length(Vec3{t[4], t[5], t[6]}), length(Vec3{t[8], t[9], t[10]})}, o.tint};
     }
     if (car) car->model.bind(scene);
+    for (const auto& [name, c] : bombCars) c->model.bind(scene);
     for (const auto& c : laterCars) c->model.bind(scene);
     effects = addEffects(scene);
     unitsPerMeter = scene.unitsPerMeter;
@@ -269,6 +275,16 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         }
         if (e.className == "idAI2") someone(e.renderModel, fieldsFrom(edit), "startingInventory");
     });
+    for (const char* item : kGadgets) {
+        GadgetDef g;
+        if (!readGadget(*out.decls, item, g)) continue;
+        if (g.kind != GadgetDef::Kind::BombCar) {
+            wanted.insert(lowerName(g.model));
+            continue;
+        }
+        auto car = std::make_shared<GameAssets::Car>();
+        if (readVehicleSpec(*out.decls, declReader(*game), g.entity, car->spec, ignored) && car->model.load(*game, car->spec, ignored)) out.bombCars[g.entity] = std::move(car);
+    }
     if (out.car) out.roads.load(out.entities, ignored);
     const auto flies = [&](const std::string& projectile) {
         ProjectileDef def;
