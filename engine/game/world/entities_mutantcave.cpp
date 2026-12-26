@@ -184,7 +184,8 @@ const Entity* nextForCharges(World& world, Vec3 from) {
         };
         if (const Entity* door = there("game_func_mover_doorblock"); door && from.z > door->origin.z - 220) {
             if (const Entity* giant = there("game_ai_mutants_large_ranged_1"); giant && !giant->hidden && giant->actor && giant->actor->health > 0) return giant;
-            if (const Entity* middle = there("enc3_finale_trigger_facing")) return middle;
+            // Once that is due, it begins when one looks towards the way on.
+            if (const Entity* middle = there("enc3_finale_trigger_facing"); middle && middle->logic && middle->logic->idle()) return middle;
         }
         return place;
     }

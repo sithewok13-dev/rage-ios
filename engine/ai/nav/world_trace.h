@@ -15,6 +15,7 @@ enum BcmContents : uint32_t {
     kContentsWater = 0x4,
     kContentsPlayerClip = 0x8,
     kContentsMonsterClip = 0x10,
+    kContentsPathObstacle = 0x8000000,  // stops nobody, but characters go round it
     kContentsVehicleClip = 0x20,
     kContentsMoveableClip = 0x40,
     kContentsShotClip = 0x80,    // blocks bullets
