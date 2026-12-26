@@ -399,20 +399,25 @@ int main(int argc, char** argv) {
     auto driveTo = [&](Vec3 p, double end, double patience) {
         const double begun = s.game->seconds();
         Vehicle& v = s.game->car()->vehicle;
-        std::vector<RoadPoint> way = s.assets.roads.route(v.position(), p);
-        // The road marks run close by some walls; whoever sits in a vehicle keeps off them.
-        for (RoadPoint& r : way) {
-            const Vec3 at = r.position + Vec3{0, 0, 50};
-            Vec3 off;
-            for (int i = 0; i < 8; ++i) {
-                const Vec3 d{std::cos(float(i) * kPi / 4), std::sin(float(i) * kPi / 4), 0};
-                TraceHit hit;
-                if (traceSegment(s.assets.solids.model(), at, at + d * 140, kContentsSolid | kContentsVehicleClip, hit) && std::fabs(hit.normal.z) < 0.3f) off -= d * (140 * (1 - hit.fraction));
+        std::vector<RoadPoint> way;
+        const auto plan = [&] {
+            way = s.assets.roads.route(v.position(), p);
+            // The road marks run close by some walls; whoever sits in a vehicle keeps off them.
+            for (RoadPoint& r : way) {
+                const Vec3 at = r.position + Vec3{0, 0, 50};
+                Vec3 off;
+                for (int i = 0; i < 8; ++i) {
+                    const Vec3 d{std::cos(float(i) * kPi / 4), std::sin(float(i) * kPi / 4), 0};
+                    TraceHit hit;
+                    if (traceSegment(s.assets.solids.model(), at, at + d * 140, kContentsSolid | kContentsVehicleClip, hit) && std::fabs(hit.normal.z) < 0.3f) off -= d * (140 * (1 - hit.fraction));
+                }
+                if (const float l = length(off); l > 100) off = off * (100 / l);
+                r.position += off;
             }
-            if (const float l = length(off); l > 100) off = off * (100 / l);
-            r.position += off;
-        }
-        way.push_back({p, 200});
+            way.push_back({p, 200});
+        };
+        plan();
+        double planned = begun;
         Thumb thumb(clumsy, s.options.seed);
         DriveInput d;
         double stuck = 0;
@@ -428,6 +433,8 @@ int main(int argc, char** argv) {
             if (length(v.position() - here) > 350) here = v.position(), hereSince = s.game->seconds();
             if (stuck > 4 || s.game->seconds() - hereSince > 15) in.recover = true, stuck = 0, ++helped, hereSince = s.game->seconds();
             s.step(in);
+            // The marks on the ground are found anew all the time, so who has strayed gets others.
+            if (thumb.off > 350 && s.game->seconds() - planned > 3) plan(), thumb.restart(), planned = s.game->seconds();
             top = std::max(top, s.game->hud().speed);
             // Near enough to walk, when something is in the way.
             if (const float away = length(v.position() - p); away < nearest - 40) nearest = away, since = s.game->seconds();
