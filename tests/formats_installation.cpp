@@ -1,6 +1,7 @@
 // What is taken from an installation, and what is not. All of it is made up.
 #include <unistd.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
