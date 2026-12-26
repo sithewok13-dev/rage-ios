@@ -5,6 +5,7 @@
 
 #include "engine/formats/level.h"
 #include "engine/game/world/contest.h"
+#include "engine/game/world/script_machine.h"
 
 namespace rage::game {
 namespace {
@@ -262,6 +263,8 @@ void World::entityState(StateIo& io, Entity& e) {
     // Of an actor in an older save only the second is there.
     if (!io.reading() || io.left() > (e.actor ? 1 : 0)) io.io(e.touchable);
     if (e.actor && (!io.reading() || io.left())) io.io(e.actor->unhurt);
+    if (io.reading()) e.loose = false;
+    if (io.reading() ? io.left() > 0 : e.loose) io.io(e.loose);  // seldom, so that the others are as they were
 }
 
 uint64_t World::levelHash() const {
@@ -545,12 +548,14 @@ void World::bringIn(const std::vector<EntityId>& ids) {
         e.hidden = e.fields.boolean("flags.hide") || e.fields.boolean("hide");
         e.activatable = e.fields.boolean("flags.isActivatable", true);
         e.touchable = true;
+        e.loose = false;
         e.targets = e.fields.names("targets");
         e.actor.reset();
         e.clip.reset();
         e.target.reset();
         const Axis unit;
-        if (size_t(id) < mapEntities_) e.origin = e.fields.vector("spawnPosition");
+        // A cut-out piece of the terrain is drawn and solid where it was modelled.
+        if (size_t(id) < mapEntities_) e.origin = e.fields.find("megaModelSpawnPosition") ? Vec3() : e.fields.vector("spawnPosition");
         if (size_t(id) < mapEntities_) {  // others are where they were made
             const Field* m = e.fields.find("spawnOrientation.mat");
             e.axis = m ? Axis{m->vector("mat[0]", unit.x), m->vector("mat[1]", unit.y), m->vector("mat[2]", unit.z)} : unit;
@@ -568,7 +573,7 @@ void World::bringIn(const std::vector<EntityId>& ids) {
     }
     // Any entity may have been waiting for a parent among the new ones.
     for (Entity& e : entities_) {
-        if (!e.active || e.bindParent != kNoEntity) continue;
+        if (!e.active || e.loose || e.bindParent != kNoEntity) continue;
         const std::string parent = e.fields.text("bindInfo.bindParent");
         if (parent.empty()) continue;
         const Entity* p = find(parent);
@@ -644,7 +649,16 @@ EntityId World::spawnPlayer(std::string_view start) {
     addPlayer();
     setTransform(player_, get(startId)->origin, get(startId)->axis);
     emit(Event::Type::Teleported, player_, startId);
-    activateTargets(*get(startId), player_);
+    // A gate that arriving opens would close if it still stood open from the way there.
+    const auto open = [&](const Entity* gate) {
+        const ScriptValue closed = gate ? scriptMember(*this, gate->id, "doorIsClosed") : ScriptValue();
+        return closed.kind != ScriptValue::Kind::None && !closed.truth();
+    };
+    for (const std::string& name : std::vector<std::string>(get(startId)->targets)) {
+        const Entity* t = find(name);
+        if (t && (open(t) || std::any_of(t->targets.begin(), t->targets.end(), [&](const std::string& n) { return open(find(n)); }))) continue;
+        activateByName(name, player_);
+    }
     return player_;
 }
 
@@ -893,7 +907,7 @@ bool World::bind(EntityId child, EntityId parent) {
 }
 
 void World::unbind(EntityId child) {
-    if (Entity* c = get(child)) detach(*c);
+    if (Entity* c = get(child)) detach(*c), c->loose = true;
 }
 
 // ---- Actors.

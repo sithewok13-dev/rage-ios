@@ -9,12 +9,13 @@
 
 #include "engine/game/vehicle/roads.h"
 #include "engine/game/vehicle/vehicle.h"
+#include "engine/game/world/state_io.h"
 #include "engine/game/world/world.h"
 
 namespace rage::game {
 
 struct RideOrder {
-    enum class Kind : uint8_t { Say, WaitForPlayer, TakeAlong, Wait, Drive, Fire, LetOut, WaitForTrigger, Leave };
+    enum class Kind : uint8_t { Say, WaitForPlayer, TakeAlong, Wait, Drive, Fire, LetOut, WaitForTrigger, Toggle, Leave };
     Kind kind = Kind::Wait;
     std::string name;     // the line, the first waypoint, or the entity to set off
     bool waits = true;    // for the end of the line
@@ -22,6 +23,7 @@ struct RideOrder {
     float seconds = 0, again = 0;  // TakeAlong: until the line is said, and until it is said again
     float distance = 0;   // to the player
     float speed = 0;      // units per second; negative: backwards
+    // Toggle: from now on it stops whenever it is set off, and drives on the next time.
 };
 
 struct RideOrders {
@@ -84,6 +86,8 @@ public:
     bool aboard() const { return aboard_; }
     size_t order() const { return at_; }
     float toGo() const { return is(RideOrder::Kind::Drive) ? way_.length() - along_ : 0; }
+    bool paused() const { return paused_; }
+    void state(StateIo& io);  // of one with the same orders
     int rescues() const { return rescues_; }  // had to be put back on its way
 
 private:
@@ -95,10 +99,11 @@ private:
     const World* world_;
     const RoadNetwork* roads_;
     size_t at_ = 0;
-    bool active_ = false, begun_ = false, triggered_ = false, aboard_ = false, out_ = false;
+    bool active_ = false, begun_ = false, triggered_ = false, aboard_ = false, out_ = false, toggles_ = false, paused_ = false;
     float time_ = 0, until_ = 0;
     std::vector<RideStop> stops_;
     RideWay way_;
+    Vec3 from_;  // where that began
     size_t stop_ = 0;
     float along_ = 0, wait_ = 0;
     float stalled_ = 0, stalledAt_ = 0;

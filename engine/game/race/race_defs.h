@@ -69,6 +69,8 @@ struct RaceTicket {
 };
 // Off to the track; the next Story::leave goes there. `home` and `spot`: where the player comes back to.
 bool enterRace(DeclLibrary& decls, Story& story, const RaceDef& race, uint32_t seed, const std::string& home, const std::string& spot);
-std::optional<RaceTicket> raceTicket(Story& story);  // of the race that the level is visited for
+// Of the race that the level is visited for. There are other visits, such as to a show, and the ticket of the last race is
+// still there then.
+std::optional<RaceTicket> raceTicket(DeclLibrary& decls, Story& story);
 
 }  // namespace rage::game

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <set>
 
 #include "engine/game/world/fields.h"
 #include "engine/game/world/state_io.h"
@@ -224,6 +225,8 @@ const std::map<std::string, double>& constantNames() {
         {"DIR_UP", c::kUp}, {"DIR_DOWN", c::kDown}, {"DIR_LEFT", c::kLeft}, {"DIR_RIGHT", c::kRight}, {"DIR_FORWARD", c::kForward}, {"DIR_BACK", c::kBack},
         {"DIR_REL_UP", c::kOwnUp}, {"DIR_REL_DOWN", c::kOwnDown}, {"DIR_REL_LEFT", c::kOwnLeft}, {"DIR_REL_RIGHT", c::kOwnRight}, {"DIR_REL_FORWARD", c::kOwnForward}, {"DIR_REL_BACK", c::kOwnBack},
         {"AIACTION_FALSE", 0}, {"AIACTION_TRUE", 1}, {"TURN_NONE", 0}, {"TURN_LEFT", 1}, {"TURN_RIGHT", 2},
+        {"AISUBWEB_COMBAT", 1}, {"AIMPOINT_ORIGIN", 0}, {"AIMPOINT_HEAD", 1}, {"AIEVENT_PLAYER_INTERACTION", c::kPlayerComes},
+        {"AIANIMWAIT_DONT_WAIT", 0}, {"AIANIMWAIT_WAIT_FOR_DEST_TO_START_BLEND", 1}, {"AIANIMWAIT_WAIT_FOR_DEST_TO_FINISH_BLEND", 2},
         {"CONTENTS_SOLID", c::kSolid},
         {"X_AXIS", 0}, {"Y_AXIS", 1}, {"Z_AXIS", 2},
         {"ENTITYTYPE_LIVINGAI", c::kLivingAi}, {"ENTITYTYPE_DEADAI", c::kDeadAi},
@@ -856,6 +859,37 @@ int ScriptProgram::method(int object, const std::string& name) const {
     const auto& methods = objects_[size_t(object)].methods;
     const auto it = methods.find(name);
     return it == methods.end() || functions_[size_t(it->second)].code.empty() ? -1 : it->second;
+}
+
+namespace {
+constexpr size_t kMostIncludes = 32, kMostText = 4 << 20;
+
+void include(std::string_view text, const std::function<std::string(const std::string&)>& read, std::set<std::string>& had, std::string& out) {
+    for (size_t at = 0; at < text.size() && out.size() < kMostText;) {
+        const size_t end = std::min(text.find('\n', at), text.size() - 1) + 1;
+        const std::string_view line = text.substr(at, end - at);
+        at = end;
+        const size_t first = line.find_first_not_of(" \t");
+        if (first == std::string_view::npos || line.compare(first, 8, "#include") != 0) {
+            out += line;
+            continue;
+        }
+        const size_t from = line.find('"'), to = from == std::string_view::npos ? from : line.find('"', from + 1);
+        if (to != std::string_view::npos) {
+            std::string path = lowerName(std::string(line.substr(from + 1, to - from - 1)));
+            if (const size_t below = path.rfind("script/"); below != std::string::npos) path.erase(0, below);
+            if (had.size() < kMostIncludes && had.insert(path).second) include(read(path), read, had, out);
+        }
+        out += '\n';
+    }
+}
+}  // namespace
+
+std::string withIncludes(std::string_view text, const std::function<std::string(const std::string& path)>& read) {
+    std::string out;
+    std::set<std::string> had;
+    include(text, read, had, out);
+    return out;
 }
 
 }  // namespace rage::game

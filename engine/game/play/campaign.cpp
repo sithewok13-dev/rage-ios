@@ -52,6 +52,7 @@ void Campaign::newGame(Beginning from) {
     else story_->newGame();
 }
 
+std::set<std::string> Campaign::tripLayers() const { return story_->trip() ? story_->trip()->layers : std::set<std::string>{}; }
 bool Campaign::opening() const { return openingUnderWay(story_->jobs(), story_->map()); }
 
 bool Campaign::startAt(const std::string& step) {
@@ -132,12 +133,15 @@ std::unique_ptr<Story> Campaign::makeStory() const {
     auto story = std::make_unique<Story>(*decls_);
     // They need races with weapons and races against time.
     const std::string town = "jobs/wasteland1/wellspring/";
-    story->jobs().close({town + "starkys_challenge", "jobs/wasteland1/hagar/durars_time_trial"});
+    std::set<std::string> closed{town + "starkys_challenge", "jobs/wasteland1/hagar/durars_time_trial"};
+    // With it under way the arrow would lead to a closed door, and not to the Mayor, who has work.
+    if (!finished("game/wasteland1/rcbombbase")) closed.insert(town + "destroyrcbombcaches");
+    story->jobs().close(std::move(closed));
     return story;
 }
 
 bool Campaign::finished(const std::string& map) {
-    static const char* const all[] = {"wasteland1", "ghost_hideout", "dam_facility", "wellspring", "scientist", "deadcity1", "deadcity2", "bash_tv_entrance", "bash_tv", "well"};
+    static const char* const all[] = {"wasteland1", "ghost_hideout", "dam_facility", "wellspring", "scientist", "deadcity1", "deadcity2", "bash_tv_entrance", "bash_tv"};
     return map == "game/tracks/dusty8" || std::any_of(std::begin(all), std::end(all), [&](const char* m) { return map == std::string("game/wasteland1/") + m; });
 }
 

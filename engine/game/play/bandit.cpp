@@ -12,9 +12,11 @@ constexpr float kSetOutAgain = 6;  // seconds
 constexpr float kFallsForGood = 2;  // seconds, and faster than this in units per second
 constexpr float kFallsFast = 1000;
 constexpr float kPatience = 5;  // seconds at a post without a shot. Guess
-constexpr float kSightRange = 2000, kSightHalfAngle = 1.2f;  // before it is alarmed
+constexpr float kSightHalfAngle = 1.2f;  // before it is alarmed
 constexpr float kPostNear = 600;                              // a place to guard is no further away
 constexpr float kLookout = 4000;                              // the most a lookout sees
+constexpr float kSteady = 0.12f;                               // a marksman's share of the spread
+constexpr float kFromFar = 16000;                             // the same where the player is a marksman himself, and so are others
 constexpr float kShoutRange = 700;                            // companions within this come too
 constexpr float kPistolRange = 850, kRifleRange = 1200;       // opens fire within these
 constexpr float kTooClose = 130;
@@ -52,6 +54,7 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     // The first weapon goes into the right hand, one made for the left into that, and one that is put away
     // is for throwing.
     std::string away;
+    WeaponDef club;  // of one who draws it when it comes to it, having nothing else
     for (const Field* item : e.fields.list("startingInventory")) {
         const std::string name = item->text("inventoryDecl");
         const bool stowed = item->text("startSlot") == "HOLSTERED";
@@ -60,10 +63,12 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
             if (grenades_ == 0 && readProjectile(*assets.decls, projectileOf(*assets.decls, name), grenade_)) grenades_ = std::max(1, int(item->number("count", 1)));
         } else if (isWeapon(name) && readWeapon(*assets.decls, name, w)) {
             if (weapon_.name.empty() && !stowed) weapon_ = std::move(w);
+            else if (stowed && w.melee && club.name.empty()) club = std::move(w);
             else if (stowed) away = away.empty() ? w.projectile : away;
             else if (model_ && !second_ && (left_ = model_->model.def.tag(w.worldModel, "left_hand"))) second_ = assets.model(w.worldModel);
         }
     }
+    if (weapon_.name.empty() && away.empty()) weapon_ = std::move(club);
     hasMissile_ = readProjectile(*assets.decls, away.empty() ? weapon_.projectile : away, missile_);
     traits_ = readTraits(*assets.decls, e.fields, weapon_.animPrefix, game.skill());
     if (weapon_.melee && !away.empty()) traits_.throws = hasMissile_;
@@ -114,7 +119,8 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     fades_ = mutant_ ? float(e.fields.number("aiEditable.death.fadeOutTime")) : 0;
     large_ = sameName(e.fields.text("aiConstants.movement.aasName"), "aas_monster96");
     // Few have this: those who guard a road from above. Thousands of units further than anybody could aim.
-    lookout_ = clampf(float(e.fields.number("aiEditable.perception.actorPerceptionRadius")), 0, kLookout);
+    lookout_ = clampf(float(e.fields.number("aiEditable.perception.actorPerceptionRadius")), 0, game.stand() ? kFromFar : kLookout);
+    sniper_ = !game.stand() || lowerName(e.fields.text("aiEditable.behaviors.decl")).find("sniper") != std::string::npos;
     turret_ = e.fields.boolean("aiEditable.movement.turretMode");
     returns_ = e.fields.boolean("aiEditable.spawnSettings.returnToSpawnPos", true);
     group_ = e.fields.text("aiEditable.groupName");
@@ -159,6 +165,7 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     }
     becomeKind(game, e);
     friendly_ = !game.hostile(e.id, game.world().player());
+    quarry_ = game.hostile(game.world().player(), e.id) || lowerName(e.fields.text("factionType")) == "factiontype_mutant";
     foe_.id = friendly_ ? kNoEntity : game.world().player();
     foe_.isPlayer = !friendly_, foe_.feet = game.playerFeet(), foe_.eye = game.playerEye(), foe_.alive = !friendly_;
     enter(game, State::Idle);
@@ -227,7 +234,13 @@ void Bandit::enter(Game& game, State s) {
 // Some are placed a little under the open ground, where they would fall forever.
 Vec3 Bandit::standing(Game& game, Vec3 feet) {
     TraceHit hit;
-    if (game.solids().trace(feet + Vec3{0, 0, 10}, feet - Vec3{0, 0, 300}, kShotContents, hit)) return feet;
+    if (game.solids().trace(feet + Vec3{0, 0, 10}, feet - Vec3{0, 0, 300}, kShotContents, hit)) {
+        // At the edge of a rock, within it: on top, if one can walk there and not below.
+        const NavMesh& paths = game.assets().nav;
+        if (feet.z - hit.position.z < 100 || paths.empty() || paths.nearest(hit.position, 60)) return feet;
+        const NavHit top = paths.nearest(feet, 150);
+        return top && top.position.z > feet.z && flat(top.position - feet) < 40 ? top.position : feet;
+    }
     if (!game.solids().trace(feet + Vec3{0, 0, 120}, feet, kShotContents, hit)) {
         // In a hollow under the floor, from where nobody should fall out of the level.
         const NavHit floor = game.assets().nav.empty() ? NavHit() : game.assets().nav.nearest(feet, 250);
@@ -387,8 +400,10 @@ void Bandit::perceive(Game& game, float dt) {
     sees_ = false;
     if (!foe_.alive || (foe_.isPlayer && (game.spared() || game.phase() == Game::Phase::Cinematic))) return;
     const Vec3 target = foe_.eye, from = eye(), d = target - from;
-    const float distance = length(d), range = std::max(kSightRange, lookout_) * (foe_.low && !fighting() ? 0.55f : 1);
+    const float distance = length(d), range = std::max(kSightRange, lookout(game)) * (foe_.low && !fighting() ? 0.55f : 1);
     if (distance > range && !fighting()) return;
+    // On his stand the player is hidden where the level says so.
+    if (game.stand() && foe_.isPlayer && !fighting() && distance > range * attention(game, foe_.feet)) return;
     const bool alarmed = fighting() || state_ == State::Search;
     if (!alarmed && distance > 70 && lookout_ < kSightRange && std::fabs(std::remainder(yawTo(from, target) - yaw_, 2 * kPi)) > kSightHalfAngle) return;
     const Vec3 middle = foe_.feet + (target - foe_.feet) * 0.6f;
@@ -503,7 +518,9 @@ void Bandit::follow(Game& game, float dt, Vec3 goal, float speed) {
     } else if (!nav.empty()) {
         // No way there from here. Much of the open wasteland is not in the path data at all (its floors are up
         // to 300 units below the ground there): straight on then, but only in sight and not over an edge.
-        if (!sees_ || nav.nearest(feet)) return;
+        // To its cover it goes anyway where the level has it all happen out there.
+        const bool cover = game.stand() && (sees_ || (post_ && (stroll_ > 0 || lengthSq(goal - post_->at) < 1)));
+        if (!cover && (!sees_ || nav.nearest(feet))) return;
         const Vec3 d = normalize(Vec3{to.x - feet.x, to.y - feet.y, 0});
         const Vec3 ahead = feet + d * 70.f + Vec3{0, 0, 60};
         TraceHit ground;
@@ -529,8 +546,29 @@ void Bandit::follow(Game& game, float dt, Vec3 goal, float speed) {
     }
 }
 
+// Seen from a stand nobody comes closer or goes away. So he changes his place now and then, as far as his orders let him,
+// and is not behind the same thing for ever.
+bool Bandit::strolls(Game& game, float dt) {
+    if (!game.stand() || !holds() || marksman() || reload_ > 0) return stroll_ = 0, false;
+    if (stroll_ <= 0) {
+        if ((strollWait_ -= dt) > 0) return false;
+        strollWait_ = game.random(5, 10), stroll_ = 3.5f;
+        const float a = game.random(-kPi, kPi), far = post_->radius * game.random(0.5f, 0.95f);
+        strollTo_ = post_->at + Vec3{std::cos(a) * far, std::sin(a) * far, 0};
+    }
+    stroll_ -= dt;
+    if (flat(strollTo_ - motion_.feet) < 24) stroll_ = 0;
+    follow(game, dt, strollTo_, std::min(kRun, maxSpeed_));
+    if (lengthSq(wish_) > 1) turnTo(std::atan2(wish_.y, wish_.x), dt);
+    return true;
+}
+
+// Among others of his kind he hits from where he is, and leaves that place for nobody.
+bool Bandit::marksman() const { return sniper_ && lookout_ > kLookout && 0.9f * weapon_.range > kLookout; }
+
 float Bandit::fireRange() const {
     const float most = 0.9f * weapon_.range;
+    if (marksman()) return most;
     if (weapon_.optimalMax > 0) return std::min(most, 1.55f * weapon_.optimalMax);
     return std::min(most, weapon_.automatic ? kRifleRange : kPistolRange);
 }
@@ -539,6 +577,7 @@ void Bandit::fire(Game& game, float extraSpread) {
     float spread = kBestSpread + (kFirstSpread - kBestSpread) * std::exp(-aimTime_ / 0.8f);
     spread += 3.0f * clampf(flat(foe_.velocity) / 300, 0, 1);
     if (flat(motion_.velocity) > 20) spread += 1.5f;
+    if (marksman()) spread *= kSteady;
     volley(game, eye(), foe_.feet + (foe_.eye - foe_.feet) * 0.75f, spread + extraSpread);
 }
 
@@ -625,8 +664,9 @@ void Bandit::shoot(Game& game, float dt) {
         strafe_ = 0;
         strafeWait_ = game.random(1.2f, 3.5f);
     }
+    if (marksman()) strafe_ = 0;
     if (strafe_ != 0) wish_ = Vec3{-std::sin(yaw_), std::cos(yaw_), 0} * (strafe_ * kWalk);
-    if (weapon_.optimalMax > 0 && distance > weapon_.optimalMax && sees_ && strafe_ == 0) {
+    if (weapon_.optimalMax > 0 && distance > weapon_.optimalMax && sees_ && strafe_ == 0 && !marksman()) {
         // Its weapon does better from closer.
         wish_ = Vec3{std::cos(yaw_), std::sin(yaw_), 0} * kWalk;
         if (!nav(game).empty() && !nav(game).walkStraight(motion_.feet, motion_.feet + wish_ * 0.5f).reached) wish_ = {};
@@ -684,7 +724,7 @@ void Bandit::hurl(Game& game, float dt) {
 // 44 places of ghost_hideout something solid is found that way at knee height, and never the other way.
 
 bool Bandit::findCover(Game& game) {
-    if (!traits_.takesCover || turret_ || coverWait_ > 0 || !ranged()) return false;
+    if (!traits_.takesCover || marksman() || turret_ || coverWait_ > 0 || !ranged()) return false;
     coverWait_ = game.random(2.5f, 5);
     const Vec3 player = foe_.feet, target = foe_.eye;
     struct Place {
@@ -951,7 +991,7 @@ void Bandit::think(Game& game, float dt) {
                 follow(game, dt, post_->at, std::min(kRun, maxSpeed_));
             } else {
                 turnTo(yawTo(motion_.feet, lastKnown_), dt);
-                if ((bored_ += dt) > kPatience) bored_ = -2 * kPatience;
+                if (!marksman() && (bored_ += dt) > kPatience) bored_ = -2 * kPatience;
             }
             break;
         }
@@ -969,6 +1009,7 @@ void Bandit::think(Game& game, float dt) {
         if (sees_ && hits_ && level && reload_ <= 0 && distance < traits_.closeMelee && startStrike(game, distance)) return;
         if (holds() && !atPost(120) && inState_ > 2 && reload_ <= 0) return falling_ = 4, enter(game, State::Chase);
         if (reload_ <= 0 && inState_ > 0.3f && findCover(game)) return;
+        if (strolls(game, dt)) break;
         shoot(game, dt);
         break;
     case State::Strike: strike(game, dt); break;

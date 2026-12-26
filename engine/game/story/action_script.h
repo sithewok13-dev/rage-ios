@@ -27,7 +27,8 @@ struct SceneStep {
         Loop,          // text: node of the web; seconds > 0: goes on that long
         Play,          // text: node, once; flag: to its end
         Pose,          // goes to node text, by way of `via` if there is one, and stays; flag: arrived
-        TurnTo, MoveTo,  // entity; distance: how close; number: 1 to look where it looks, 2 to be put there if need be
+        TurnTo,        // entity, or `at` if spot; number: degrees further round to the left than that
+        MoveTo,        // entity; distance: how close; number: 1 to look where it looks, 2 to be put there if need be
         Near,          // until entity is within distance, or in that volume
         Idle,          // back to what he does by himself
         Stand, Sit,    // number: which idle pose that is from now on
@@ -51,7 +52,7 @@ struct SceneStep {
     float seconds = 0, distance = 0;
     int number = 0;
     bool flag = false;
-    bool spot = false;  // MoveTo: to `at` instead of an entity
+    bool spot = false;  // MoveTo, TurnTo: to `at` instead of an entity
     Vec3 at, face;     // face: which way he looks there; nothing: as he came
 };
 // The steps of an idTarget_ActionScript, from its fields. Those that are not known come as Skip.
@@ -72,11 +73,21 @@ public:
     virtual void waits(World&, EntityId, const SceneStep&) {}  // every step of a Wait
 };
 
+// What two or more say to each other in passing (an aiInteraction decl, which an idAIInteraction names): for each of
+// them, by his place among its targets, what he does. One who begins later waits first.
+struct TalkPart {
+    int actor = 0;
+    std::vector<SceneStep> steps;
+};
+std::vector<TalkPart> readTalk(const Field& decl);
+
 // Goes on in a list of steps as far as possible for now. True at its end. Without a stage he only waits and triggers.
 bool playScene(World& world, const std::vector<SceneStep>& steps, uint32_t& step, uint32_t& ticks, const Entity& actor, SceneStage* stage);
 
 class SceneLogic : public EntityLogic {
 public:
+    // `together`: several, each with steps of his own, as an idAIInteraction has them.
+    explicit SceneLogic(bool together = false) : together_(together) {}
     void spawn(World& world, Entity& self) override;
     void activate(World& world, Entity& self, EntityId activator) override;
     void tick(World& world, Entity& self) override;
@@ -94,16 +105,21 @@ public:
     // Whether it does more than hold him where he is.
     bool busy(const std::string& actor) const;
     void drop(const std::string& actor);  // another scene takes him
+    std::vector<std::string> waiting() const;  // those who go on once the player comes near
 
 private:
     struct Run {
         std::string actor;
         uint32_t step = 0, ticks = 0;  // since the step began
+        uint32_t part = 0;             // whose steps
     };
-    std::vector<SceneStep> steps_;
+    const std::vector<SceneStep>& stepsOf(const Run& r) const;
+    std::vector<TalkPart> parts_;  // a scene has one, for all of its actors
     std::vector<Run> runs_;
     bool staged_ = false;
+    const bool together_;
 };
+bool isScene(const Entity& e);  // by its class
 // Null unless it is a scene that is in the level.
 SceneLogic* sceneOf(Entity* e);
 

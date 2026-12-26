@@ -5,6 +5,7 @@
 #include <list>
 
 #include "engine/game/world/entities.h"
+#include "engine/game/world/entities_common2.h"
 #include "engine/game/world/entities_regime.h"
 #include "engine/game/world/entities_spawn.h"
 #include "engine/game/world/script_motion.h"
@@ -25,11 +26,12 @@ const char* const kMaps[] = {
     "game/wasteland1/sewer_level_07", "game/wasteland1/sewer_level_08", "game/wasteland1/sewer_level_09",
     "game/wasteland1/prison", "game/wasteland2/subway_town", "game/wasteland2/plaza", "game/wasteland2/power_surge",
     "game/wasteland2/mutantcave", "game/wasteland2/jackalcanyon", "game/wasteland2/authority_base", "game/wasteland2/distillery",
+    "game/wasteland2/wasteland2",
 };
 
-const std::pair<const char*, const char*> kParts[] = {
-    {"game/wasteland2/wasteland2", "startAirship"},
-    {"game/wasteland2/wasteland2", "hideHud"},
+const std::vector<std::pair<const char*, const char*>> kParts = {
+    {"game/wasteland1/wasteland1", "large_regime_door"},  // the gate before the prison, and its console
+    {"game/wasteland1/wasteland1", "usePrisonGateGui"},
 };
 
 constexpr int kMostSteps = 50000;     // of one thread before it has to wait for the next step of the world
@@ -40,6 +42,7 @@ constexpr float kDegrees = 180 / kPi;
 constexpr float kLine = 4;            // guess, in seconds: how long somebody speaks
 constexpr float kSound = 2;           // guess: how long a sound is
 constexpr float kUnheard = 0.25f;     // seconds until an order counts as one that nobody carries out
+constexpr float kHeeds = 700;         // guess: how near the player is when somebody whose script waits for that takes notice
 constexpr float kGesture = 3;         // guess: how long an animation is that a script waits for
 
 struct Frame {
@@ -51,7 +54,7 @@ struct Frame {
 };
 
 struct Thread {
-    enum class Wait : uint8_t { None, Until, Motion, Thread, Order };
+    enum class Wait : uint8_t { None, Until, Motion, Thread, Order, Player };
     int id = 0;
     std::string name;
     std::vector<Value> stack;
@@ -131,10 +134,9 @@ public:
         for (const Entity& e : world.entities()) byName_.try_emplace(lowerName(e.name), e.id);
         for (const Program::Variable& g : p_.globals()) globals_.push_back(scriptConvert({}, g.type));
         if (p_.beginning() >= 0) spawnThread(world, p_.beginning(), kNoEntity, {});
-        if (!link_->whole) return;
         std::vector<EntityId> all;
         for (const Entity& e : world.entities())
-            if (e.active && !e.fields.text("scriptObject.type").empty()) all.push_back(e.id);
+            if (e.active && !e.fields.text("scriptObject.type").empty() && (link_->whole || (e.script && !byHand(e)))) all.push_back(e.id);
         for (EntityId id : all) create(world, id, false);
         for (EntityId id : all) init(world, id);
     }
@@ -209,6 +211,12 @@ public:
             case Thread::Wait::Thread:
                 if (std::any_of(threads_.begin(), threads_.end(), [&](const Thread& o) { return o.id == t.on && !o.dead; })) continue;
                 break;
+            case Thread::Wait::Player: {
+                const Entity *const e = world.get(t.on), *const who = world.get(world.player());
+                if (!e || !e->active || (e->actor && e->actor->dead)) t.dead = true;
+                if (t.dead || !who || !e->present() || lengthSq(who->origin - e->origin) > kHeeds * kHeeds) continue;
+                break;
+            }
             case Thread::Wait::Order: {
                 Entity* const e = world.get(t.on);
                 if (!e || !e->active || !e->actor || e->actor->dead || e->actor->order == Actor::Order::BrokenOff) {
@@ -260,11 +268,14 @@ public:
         uint8_t version = 4;  // 2 had no colours, 3 did not know what is no longer solid
         uint64_t hash = p_.hash();
         io.io(version), io.io(hash);
-        if (version < 2 || version > 4 || hash != p_.hash()) return io.fail();
+        // Of another text, as when only a part of the script used to be run. As long as nothing of it was going on, it
+        // begins as in a level that nobody ran it in yet.
+        const bool other = hash != p_.hash();
+        if (version < 2 || version > 4) return io.fail();
         io.io(ran_), io.io(lastThread_), io.io(held_), io.io(shade_);
         std::vector<Value> globals = globals_;
         valuesState(io, globals);
-        if (io.reading() && globals.size() != globals_.size()) return io.fail();
+        if (io.reading() && !other && globals.size() != globals_.size()) return io.fail();
         mapState(io, objects_, 9, [&](Object& o) {
             io.io(o.type), valuesState(io, o.members);
             if (o.type < 0 || size_t(o.type) >= p_.objects().size() || o.members.size() != p_.objects()[size_t(o.type)].members.size()) io.fail();
@@ -281,12 +292,18 @@ public:
         for (const Thread& t : threads_) n += !t.dead;
         n = io.count(n, 20);
         if (n > kMostThreads) return io.fail();
+        if (io.reading() && other) {
+            if (n || !objects_.empty() || io.failed()) return io.fail();
+            held_ = restored_ = false, lastThread_ = 0, shade_ = 0;
+            for (uint8_t skipped = 0; io.left() > 2 && !io.failed();) io.io(skipped);
+            return;
+        }
         std::list<Thread> threads;
         if (io.reading()) threads.resize(n);
         else for (const Thread& t : threads_) if (!t.dead) threads.push_back(t);
         for (Thread& t : threads) {
             if (io.failed()) return;
-            io.io(t.id), io.io(t.name), io.enumeration(t.wait, Thread::Wait::Order), io.io(t.until), io.io(t.on);
+            io.io(t.id), io.io(t.name), io.enumeration(t.wait, Thread::Wait::Player), io.io(t.until), io.io(t.on);
             valuesState(io, t.stack);
             t.frames.resize(io.count(t.frames.size(), 20));
             for (Frame& f : t.frames) {
@@ -596,6 +613,11 @@ private:
             if (const auto m = motions_.find(on); m != motions_.end() && m->second.busy()) t.wait = Thread::Wait::Motion, t.on = on;
             return {};
         }
+        if (name == "waitForFlags") {
+            if (number(a, 0) != script_constant::kPlayerComes) complain("sys.waitForFlags for something else than the player"), sleep(world, t, kTicksPerSecond);
+            else t.wait = Thread::Wait::Player, t.on = t.self;
+            return {};
+        }
         if (name == "threadCall") return perform(world, entity(a, 0), text(a, 1)), Value();
         if (name == "waitForThread") return t.wait = Thread::Wait::Thread, t.on = int(clampf(float(number(a, 0)), 0, 2e9f)), Value();
         if (name == "trigger") return trigger(world, entity(a, 0), entity(a, 1)), Value();
@@ -619,6 +641,11 @@ private:
             for (Thread& o : threads_)
                 if (!who.empty() && o.name == who) o.dead = true;
             return {};
+        }
+        if (name == "radiusDamage") {
+            // The first of the two entities is what it is for; the last number may be the radius.
+            if (world.get(entity(a, 1))) tell(world, entity(a, 1), "script blast", text(a, 4));
+            return blast(world, vector(a, 0), text(a, 4), entity(a, 2), 0, entity(a, 3)), Value();
         }
         if (name == "killByType") return killByType(world, entity(a, 0), int(number(a, 1))), Value();
         if (name == "sin") return Value::of(std::sin(number(a, 0) / double(kDegrees)));
@@ -701,6 +728,12 @@ private:
         const Aabb box{body->actor->box.min + body->origin, body->actor->box.max + body->origin};
         if (volume->actor) return box.overlaps({volume->actor->box.min + volume->origin, volume->actor->box.max + volume->origin});
         return volume->clip && volume->clip->touches(volume->origin, volume->axis, box);
+    }
+    // Degrees from where he looks to the other, to the left more than 0.
+    static float yawTo(const Entity& e, const Entity& to) {
+        const Vec3 d = to.origin - e.origin;
+        if (lengthSq(Vec3{d.x, d.y, 0}) < 1) return 0;
+        return std::remainder((std::atan2(d.y, d.x) - (e.actor && e.actor->yaw ? *e.actor->yaw : std::atan2(e.axis.x.y, e.axis.x.x))) * kDegrees, 360.f);
     }
     static int peopleIn(World& world, Entity& volume) {
         int n = 0;
@@ -808,6 +841,22 @@ private:
             const Entity* to = world.get(entity(a, 0));
             return Value::of(to ? double(length(to->origin - e->origin)) : 0.0);
         }
+        if (name == "angleTo") {  // how far to the left of where he looks, 0 to 360
+            const Entity* to = world.get(entity(a, 0));
+            const double d = to ? double(yawTo(*e, *to)) : 0;
+            return Value::of(d < 0 ? d + 360 : d);
+        }
+        if (name == "shouldTurnTo") {  // 1 to the left, 2 to the right, to stand the given angle round from where the other is
+            const Entity* to = world.get(entity(a, 0));
+            const float d = to ? std::remainder(yawTo(*e, *to) + float(number(a, 3)), 360.f) : 0;
+            return Value::of(double(double(std::cos(d / kDegrees)) >= number(a, d > 0 ? 1 : 2) ? 0 : d > 0 ? 1 : 2));
+        }
+        // Walls are not known here; what is before him counts as seen.
+        if (name == "isEntityVisible") {
+            const Entity* to = world.get(entity(a, 0));
+            return Value::of(to && to->present() && std::fabs(yawTo(*e, *to)) < 90);
+        }
+        if (name == "getLastAIEventOriginator" || name == "getLastAIEventInstigator") return Value::ofEntity(world.player());
         if (name == "touches") return Value::of(touch(world, *e, world.get(entity(a, 0))));
         if (name == "getModelForward") return Value::of(e->axis.x);
         // Doors.
@@ -1031,7 +1080,7 @@ std::shared_ptr<const ScriptProgram> useLevelScript(World& world, std::string_vi
     world.registerClass("idWorldspawn", [link] { return std::make_unique<Machine>(link); });
     const auto wanted = [&](const std::string& name) { return parts.empty() || std::any_of(parts.begin(), parts.end(), [&](const std::string& p) { return sameName(p, name); }); };
     for (const Program::Object& o : program->objects())
-        if (parts.empty()) world.registerScript(o.name, [link] { return std::make_unique<Scripted>(link, ""); });
+        if (wanted(o.name)) world.registerScript(o.name, [link] { return std::make_unique<Scripted>(link, ""); });
     for (const Program::Function& f : program->functions())
         if (f.object < 0 && f.name != "main" && wanted(f.name)) world.registerScript(f.name, [link, name = f.name] { return std::make_unique<Scripted>(link, name); });
     return program;

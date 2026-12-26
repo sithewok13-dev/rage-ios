@@ -35,6 +35,10 @@ struct ScriptValue {
 // `op` is a character: + - * / % & | = (same) < > and the ones for "or the same", l and g.
 ScriptValue scriptOperation(char op, const ScriptValue& a, const ScriptValue& b);
 
+// The text of a script with the files that it includes in their places; `read` gives the text of one, empty if there is
+// none. The paths are taken as below script/, wherever they start from. Every file comes once.
+std::string withIncludes(std::string_view text, const std::function<std::string(const std::string& path)>& read);
+
 class ScriptProgram {
 public:
     enum class Type : uint8_t { Void, Float, Int, Bool, Vector, Text, Entity };
@@ -115,6 +119,7 @@ namespace script_constant {
 constexpr int kUp = -1, kDown = -2, kLeft = -3, kRight = -4, kForward = -5, kBack = -6;  // for move()
 constexpr int kOwnUp = -7, kOwnDown = -8, kOwnLeft = -9, kOwnRight = -10, kOwnForward = -11, kOwnBack = -12;  // the same, along its own axes
 constexpr int kSolid = 1;  // of what something is made of
+constexpr int kPlayerComes = 2097152;  // for waitForFlags(): somebody comes near
 constexpr int kLivingAi = 1, kDeadAi = 2;                                                // for killByType()
 }  // namespace script_constant
 

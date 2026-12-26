@@ -41,6 +41,7 @@ public:
     void newGame(Beginning from = Beginning::Hagar);
     // Whether the level to load is still in that opening: loadGameAssets has to know.
     bool opening() const;
+    std::set<std::string> tripLayers() const;  // of the job that the player is there for, see story/job_trip.h; the level has to be loaded with them
     bool startAt(const std::string& step);  // see story_steps.h; for tools
     // Goes on from the save file. False with a reason, and nothing changes, if that is not possible.
     bool resume(std::string& error);

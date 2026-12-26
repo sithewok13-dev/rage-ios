@@ -482,6 +482,7 @@ TEST(conditions_on_the_player) {
                  entity("give", "idTarget_GiveItems", "itemList = { num = 1; item[0] = { item = \"cash\"; count = 7; } }") +
                  entity("set", "idTarget_GameStateIntSet", "gameStateDecl = \"G/One\";") +
                  entity("way", "idVolume_ShowGui_Leveltransition", at(0, 0, 0) + kBox + "availableJobDecl = \"j/a\"; availableJobStatus = \"JOBSTATUS_READYTOTURNIN\"; useSound = \"creak\"; " + targets({"leave"})) +
+                 entity("gate", "idVolume_ShowGui_Leveltransition", at(0, 0, 0) + kBox + "availableJobDecl = \"j/a\"; availableJobStatus = \"JOBSTATUS_FAILED\"; " + targets({"leave"})) +
                  entity("leave", "idTarget_LevelTransition", "mapName = \"game/b\"; spawnSpot = \"in\";") +
                  entity("shelf", "idVolume_ItemGroup", at(0, 0, 0) + kBox + targets({"hit"})) + entity("gun", "idProp_Moveable", at(10, 0, 50)) +
                  entity("trap", "idProp_Moveable", at(900, 0, 50) + "triggerTargets = true; " + targets({"hit"})) +
@@ -493,6 +494,7 @@ TEST(conditions_on_the_player) {
         r.take();
         return r.count(Type::ScriptCall, name) == 1;
     };
+    CHECK(!transitionAvailable(r.world, *r.world.find("gate")));
     CHECK(!fired("taken") && !fired("until") && fired("free") && fired("not") && !fired("item") && fired("state"));
     CHECK(r.count(Type::GameStateSet, "g") == 1);
     items = 2, game = 1;
@@ -507,7 +509,7 @@ TEST(conditions_on_the_player) {
     CHECK(r.count(Type::ScriptCall, "bat") == 1 && r.count(Type::ScriptCall, "hit") == 1);
     CHECK(fired("taken") && fired("until") && !fired("not"));
     const EntityId way = r.world.find("way")->id;
-    CHECK(!transitionAvailable(r.world, *r.world.get(way)));
+    CHECK(!transitionAvailable(r.world, *r.world.get(way)) && transitionAvailable(r.world, *r.world.find("gate")));
     r.world.use(way, r.world.player());
     r.steps(1);
     r.take();
@@ -853,3 +855,30 @@ TEST(somebody_comes_during_play) {
 }
 
 int main() { return check::runAll(); }
+
+TEST(who_was_let_go_stays_so) {
+    const std::string level = entity("cart", "idMover", "") + entity("rider", "idInfo", at(10, 0, 0) + "bindInfo = { bindParent = \"cart\"; }") + entity("late", "idInfo", "flags = { hide = true; }") +
+                              entity("spawner", "idTarget_Spawn", targets({"late"}));
+    Rig r;
+    CHECK(r.load(level));
+    CHECK(r.world.find("rider")->bindParent == r.world.find("cart")->id);
+    r.world.unbind(r.world.find("rider")->id);
+    r.world.activateByName("spawner", r.world.player());
+    r.steps(3);
+    CHECK(r.world.find("rider")->bindParent == kNoEntity);
+    const std::vector<uint8_t> state = r.world.saveState();
+    Rig later;
+    WorldOptions o;
+    o.state = &state, o.resume = true;
+    CHECK(later.load(level, o) && later.world.stateProblem().empty());
+    later.world.activateByName("spawner", later.world.player());
+    later.steps(3);
+    CHECK(later.world.find("rider")->bindParent == kNoEntity && later.world.find("rider")->loose);
+}
+
+TEST(a_piece_of_terrain_is_where_it_was_modelled) {
+    const std::string text = entity("rock", "idStaticEntity", at(900, 800, 700) + "megaModelSpawnPosition = { x = 900; y = 800; z = 700; }") + entity("crate", "idStaticEntity", at(900, 800, 700));
+    Rig r;
+    CHECK(r.load(text));
+    CHECK(length(r.world.find("rock")->origin) == 0 && r.world.find("crate")->origin.x == 900);
+}

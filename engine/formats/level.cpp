@@ -43,6 +43,7 @@ LevelEntity toEntity(const DeclNode& def, const DeclNode* layers) {
             for (const DeclToken& t : l.tokens) e.layers.emplace_back(t.text);
     const DeclNode* edit = entityField(&def, "edit");
     readVec(entityField(edit, "spawnPosition"), e.position);
+    if (entityField(edit, "megaModelSpawnPosition")) e.position[0] = e.position[1] = e.position[2] = 0;  // drawn and solid where it was modelled
     const DeclNode* mat = entityField(entityField(edit, "spawnOrientation"), "mat");
     readVec(entityField(mat, "mat[0]"), e.axis[0]);
     readVec(entityField(mat, "mat[1]"), e.axis[1]);

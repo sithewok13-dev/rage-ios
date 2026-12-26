@@ -14,16 +14,20 @@ const Vec3 kGoal{300, 0, 0};
 class Goal : public GamePart {
 public:
     const char* name() const override { return "goal"; }
-    bool goal(Game&, Vec3& to) override { return to = kGoal, true; }
+    explicit Goal(Vec3 at = kGoal) : at_(at) {}
+    bool goal(Game&, Vec3& to) override { return to = at_, true; }
+
+private:
+    Vec3 at_;
 };
 
 // Two long halls side by side; characters only get from one to the other at the far end.
-NavMesh halls() {
+NavMesh halls(float far) {
     AasFile f;
     f.settings.bounds.min = {-24, -24, 0}, f.settings.bounds.max = {24, 24, 96};
     f.settings.maxStepHeight = 18, f.settings.groundSpeed = 250;
     f.planes = {{}, {1, 0, 0, -150}};
-    f.vertices = {{-1000, -500, 0}, {-1000, 4900, 0}, {120, 4900, 0}, {120, -500, 0}, {180, -500, 0}, {180, 4900, 0}, {1000, 4900, 0}, {1000, -500, 0}};
+    f.vertices = {{-1000, -500, 0}, {-1000, far, 0}, {120, far, 0}, {120, -500, 0}, {180, -500, 0}, {180, far, 0}, {1000, far, 0}, {1000, -500, 0}};
     f.edges.resize(1), f.edgeRefs.push_back(0);
     for (uint32_t i = 0; i < 8; ++i) {
         AasEdge e;
@@ -35,7 +39,7 @@ NavMesh halls() {
     f.nodes.resize(2);
     f.nodes[1].plane = 1, f.nodes[1].child[0] = -2, f.nodes[1].child[1] = -1;
     AasReach r;
-    r.type = AasReach::kWalk, r.from = 1, r.to = 2, r.start = {120, 4800, 0}, r.end = {180, 4800, 0};
+    r.type = AasReach::kWalk, r.from = 1, r.to = 2, r.start = {120, far - 100, 0}, r.end = {180, far - 100, 0};
     f.reaches.push_back(r);
     NavMesh out;
     std::string error;
@@ -43,15 +47,19 @@ NavMesh halls() {
     return out;
 }
 
-float wayOf(Rig& r) {
-    r.assets.nav = halls();
+float wayOf(Rig& r, float far, bool* wrong = nullptr, bool* atOnce = nullptr) {
+    r.assets.nav = halls(far);
     Story story(*r.assets.decls);
     story.newGame("game/test", "start");
     GameOptions o;
     o.story = &story;
     o.part = [] { return std::make_unique<Goal>(); };
     CHECK(r.start("", o));
-    r.run(4);
+    for (int i = 0; i < 400; ++i) {
+        r.run(0.05f);
+        if (wrong && r.game->guide().known()) *wrong |= r.game->guide().length() > 2000;
+        if (atOnce && i < 20) *atOnce |= r.game->guide().known();
+    }
     CHECK(r.game->guide().known());
     return r.game->guide().length();
 }
@@ -60,8 +68,42 @@ float wayOf(Rig& r) {
 
 TEST(a_gap_in_the_paths_is_no_reason_for_a_long_way_round) {
     Rig open;
-    CHECK(wayOf(open) < 500);
+    bool wrong = false;
+    CHECK(wayOf(open, 9900, &wrong) < 500);
+    CHECK(!wrong);  // not even until the short one is found
     // Behind a wall it is the way.
     Rig walled({{{140, -5000, 0}, {160, 4700, 300}}});
-    CHECK(wayOf(walled) > 9000);
+    bool atOnce = false;
+    CHECK(wayOf(walled, 4900, nullptr, &atOnce) > 9000);
+    CHECK(atOnce);  // and nobody waits for it, unless it goes round everything
+}
+
+class Handle : public EntityLogic {
+    const char* prompt(World&, const Entity&) override { return "Up"; }
+};
+
+// The switch can be reached from beside the lift, but whoever stands there stays behind.
+TEST(first_onto_the_lift_and_then_to_its_switch) {
+    Rig r({{{270, -400, 200}, {900, 400, 300}}});
+    const auto was = r.assets.shapes;
+    r.assets.shapes = [was](const std::string& name) { return name == "test/lift" ? makeShape(boxes({{{-60, -60, -10}, {60, 60, 0}}})) : was(name); };
+    Story story(*r.assets.decls);
+    story.newGame("game/test", "start");
+    GameOptions o;
+    o.story = &story;
+    class Classes : public Goal {
+    public:
+        Classes() : Goal({600, 0, 300}) {}
+        void classes(World& w) override { w.registerClass("idTestHandle", [] { return std::make_unique<Handle>(); }); }
+    };
+    o.part = [] { return std::make_unique<Classes>(); };
+    CHECK(r.start(entity("lift", "idMover", at(200, 0, 10) + "clipModelInfo = { clipModelName = \"test/lift\"; }") + entity("handle", "idTestHandle", at(200, 50, 60)), o));
+    World& w = r.game->world();
+    w.passages().push_back({{200, 0, 10}, {200, 0, 300}, 110, w.find("handle")->id, false, w.find("lift")->id});
+    r.game->placePlayer({110, 0, 0}, 0);
+    r.run(3);
+    CHECK(r.game->wayLever() == kNoEntity && r.game->wayOnto() && r.game->wayOnto()->x == 200);
+    r.game->placePlayer({200, 0, 12}, 0);
+    r.run(1);
+    CHECK(r.game->wayLever() == w.find("handle")->id && !r.game->wayOnto());
 }

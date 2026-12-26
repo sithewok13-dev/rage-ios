@@ -324,3 +324,38 @@ TEST(vehicles_of_the_opening_only_during_it) {
         if (opening) CHECK(r.e("own").actor->kind == ActorKind::PlayerVehicle && r.e("other").actor->kind == ActorKind::OtherVehicle);
     }
 }
+
+TEST(a_ride_that_stops_and_goes_on_whenever_it_is_set_off) {
+    Trip t;
+    RideOrders o;
+    CHECK(readRideOrders(parseFields("startActive = true; setup = { controlVehicle = { vehicleEnt = \"car\"; } commands = { num = 2; item[0] = { type = \"CMD_TRIGGER_ACTION\"; triggerAction = \"TA_TOGGLE_ACTIVE_STATE\"; }"
+                                     " item[1] = { type = \"CMD_TRAVEL\"; travel = { waypoint = \"way_1\"; normalSpeed = 40; iterations = 2; } } } }"), o));
+    CHECK(o.orders.size() == 3 && o.orders[0].kind == RideOrder::Kind::Toggle && o.orders[2].name == "way_1");
+    t.ride = std::make_unique<Ride>(o, t.world, t.roads);
+    t.run(3);
+    CHECK(t.car.speed() > 200 && !t.ride->paused());
+    t.ride->trigger();
+    t.run(6);
+    CHECK(t.ride->paused() && std::fabs(t.car.speed()) < 20);
+
+    // Saved like that, and taken up by another.
+    StateIo out;
+    t.ride->state(out);
+    const std::vector<uint8_t> bytes = out.bytes();
+    Ride again(o, t.world, t.roads);
+    StateIo in(bytes);
+    again.state(in);
+    CHECK(!in.failed() && again.paused() && again.order() == t.ride->order() && std::fabs(again.toGo() - t.ride->toGo()) < 1);
+    again.trigger();
+    const Vec3 from = t.car.position();
+    for (int n = 0; n < 180; ++n) again.step(t.car, t.hooks, false);
+    CHECK(length(t.car.position() - from) > 300);
+    for (size_t cut = 0; cut < bytes.size(); cut += 3) {
+        const std::vector<uint8_t> some(bytes.begin(), bytes.begin() + std::ptrdiff_t(cut));
+        StateIo part(some);
+        Ride broken(o, t.world, t.roads);
+        broken.state(part);
+        CHECK(part.failed());
+        broken.step(t.car, t.hooks, false);
+    }
+}

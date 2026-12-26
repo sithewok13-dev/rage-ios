@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include "engine/game/play/bandit.h"
+#include "engine/game/opening/opening_classes.h"
 #include "engine/game/play/part.h"
 #include "engine/game/story/action_script.h"
 
@@ -27,7 +28,7 @@ public:
             if (e.present()) start(game, e, late);
         if (restored_)
             for (const Entity& e : game.world().entities())
-                if (const SceneLogic* const s = e.className == "idTarget_ActionScript" ? sceneOf(game.world().get(e.id)) : nullptr) s->remind(game.world(), *this);
+                if (const SceneLogic* const s = isScene(e) ? sceneOf(game.world().get(e.id)) : nullptr) s->remind(game.world(), *this);
         for (const auto& b : game.bandits())
             if (const Entity* e = game.world().get(b->entity()); e && unarmed_.count(e->name)) b->setUnarmed(true);
         for (auto it = runs_.begin(); it != runs_.end();) it = it->second.steps.empty() && !it->second.over && game.world().find(it->first) == nullptr ? runs_.erase(it) : std::next(it);
@@ -89,13 +90,13 @@ public:
         // Where there are no settlers nobody else goes through the scenes.
         if (!game.people())
             for (const Entity& e : world.entities())
-                if (SceneLogic* const s = e.className == "idTarget_ActionScript" ? sceneOf(world.get(e.id)) : nullptr) {
+                if (SceneLogic* const s = isScene(e) ? sceneOf(world.get(e.id)) : nullptr) {
                     s->setStaged();
                     if (s->running()) s->perform(world, *world.get(e.id), this);
                 }
         std::set<EntityId> acting;
         for (const Entity& e : world.entities())
-            if (const SceneLogic* s = e.className == "idTarget_ActionScript" ? sceneOf(world.get(e.id)) : nullptr; s && s->running())
+            if (const SceneLogic* s = isScene(e) ? sceneOf(world.get(e.id)) : nullptr; s && s->running())
                 // Not its targets: those may be the spawners that brought them.
                 for (const std::string& name : s->actors())
                     if (const Entity* who = world.find(name)) acting.insert(who->id);
@@ -161,6 +162,8 @@ public:
         // Of what a script said only the script knows the rest.
         for (const auto& [name, r] : runs_)
             if (!r.script) runs[name].step = r.step, runs[name].ticks = r.ticks, runs[name].over = r.over;
+            // But then what he came with is over.
+            else if (const Entity* e = game_ && !io.reading() ? game_->world().find(name) : nullptr; e && !ownSteps(game_->world(), *e).empty()) runs[name].over = true;
         io.map(runs, [&](Run& r) { io.io(r.step), io.io(r.ticks), io.io(r.over); });
         std::vector<std::string> unarmed;
         if (!io.reading() && game_)
@@ -185,9 +188,32 @@ private:
             if (b->entity() == id) return b.get();
         return nullptr;
     }
+    // A way that no fight ends, with things to do at its stops, is such a list too: the man with the bomb cars runs to
+    // where he steers them from. Other ways are walked round and round, see Bandit::think.
+    static std::vector<SceneStep> alongTheWay(World& world, const Entity& e) {
+        std::vector<SceneStep> steps;
+        if (!onlyPosted(e.layers) || e.targets.empty()) return steps;
+        std::set<EntityId> seen;
+        bool does = false;
+        for (const Entity* at = world.find(e.targets[0]); at && at->className == "idInfoPath" && seen.insert(at->id).second; at = at->targets.empty() ? nullptr : world.find(at->targets[0])) {
+            if (at->fields.boolean("abortForCombat", true)) return {};
+            SceneStep gait, go;
+            gait.kind = SceneStep::Kind::Gait, gait.name = "walkState", gait.number = at->fields.text("walkState") == "WALKSTATE_RUNNING" ? 2 : 1;
+            go.kind = SceneStep::Kind::MoveTo, go.name = "path", go.entity = at->name;
+            go.number = at->fields.boolean("alignToNode") ? 3 : 2;
+            if (steps.empty()) steps.emplace_back().kind = SceneStep::Kind::Abort;
+            steps.push_back(std::move(gait)), steps.push_back(std::move(go));
+            for (SceneStep& s : readScene(at->fields)) does = true, steps.push_back(std::move(s));
+        }
+        return does ? steps : std::vector<SceneStep>();
+    }
+    static std::vector<SceneStep> ownSteps(World& world, const Entity& e) {
+        std::vector<SceneStep> steps = readScene(e.fields.list("aiEditable.spawnSettings.actionScript"));
+        return steps.empty() ? alongTheWay(world, e) : steps;
+    }
     static void endScenes(Game& game, const Entity& actor) {
         for (const Entity& s : game.world().entities())
-            if (SceneLogic* const scene = s.className == "idTarget_ActionScript" ? sceneOf(game.world().get(s.id)) : nullptr) scene->drop(lowerName(actor.name));
+            if (SceneLogic* const scene = isScene(s) ? sceneOf(game.world().get(s.id)) : nullptr) scene->drop(lowerName(actor.name));
     }
 
     // Mutants break a gate or a wall as they come, and the way on may hang on it. What one had yet to set off by his own
@@ -207,13 +233,17 @@ private:
     // Reads what somebody has to do, and lets him begin or go on with it.
     void start(Game& game, const Entity& e, bool late) {
         if (!e.actor || e.actor->dead || e.actor->kind != ActorKind::Ai) return;
-        std::vector<SceneStep> steps = readScene(e.fields.list("aiEditable.spawnSettings.actionScript"));
+        std::vector<SceneStep> steps = ownSteps(game.world(), e);
         if (steps.empty() || (!runs_.count(e.name) && runs_.size() >= kMostRuns)) return;
         const auto [it, fresh] = runs_.try_emplace(e.name);
         Run& r = it->second;
         if (r.script || !r.steps.empty()) return;  // shown again
         r.steps = std::move(steps);
         if (fresh) r.over = late;
+        if (r.over)
+            for (const SceneStep& s : r.steps)
+                if (const Entity* foe = s.kind == SceneStep::Kind::Know && !s.entity.empty() ? game.world().find(s.entity) : nullptr)
+                    if (Bandit* const b = find(game, e.id)) b->goesFor(foe->id);
         if (r.over || r.step == 0) return;
         // In the middle of it. How he was to do things came before; where he stood is not known, so that he walks anew.
         for (size_t i = 0; i < std::min<size_t>(r.step, r.steps.size()); ++i)

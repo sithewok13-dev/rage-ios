@@ -52,6 +52,7 @@ public:
     bool place(Vec3 position, float yaw);
     // Puts it just so, at rest and in the air or not, as pose() has it.
     void put(const RigidTransform& pose);
+    void shift(Vec3 by);  // along with what it stands on
     void step(const DriveInput& input);  // exactly kStep
     std::vector<VehicleEvent> takeEvents() { return std::exchange(events_, {}); }
 
