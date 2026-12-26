@@ -289,10 +289,10 @@ public:
     Shot shotFor(const Entity& target) const;
     std::optional<Vec3> coreInView(const Entity& core, Vec3 eye) const;  // where on an energy core one can hit it from there, if one can
     const std::optional<Vec3>& wayOnto() const { return wayOnto_; }  // the middle of one that he stands beside
-    std::vector<Vec3> wayByCar() const { return floorWay_.carWay(motion_.feet); }  // of the bomb car, from where the arrow ends
     EntityId wayKey() const { return wayKey_; }  // lies about, and comes before the door that it is for
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
     const WayGuide& guide() const { return guide_; }
+    std::vector<Vec3> carWay() const { return floorWay_.beyond(motion_.feet); }  // on from here, where only the bomb car gets through
     Story* story() { return options_.story; }
 
     // ---- The campaign. The player took a way out and the picture is black: store(), Story::leave(), and on to

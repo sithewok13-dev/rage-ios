@@ -593,6 +593,12 @@ Aabb LevelSolids::boxOf(EntityId entity) const {
     return {};
 }
 
+LevelSolids::Standing LevelSolids::askew(EntityId entity) const {
+    for (const Item& i : items_)
+        if (i.entity == entity && i.solid && i.present && i.shape && std::min(std::fabs(i.axis.x.x), std::fabs(i.axis.x.y)) > 0.1f) return {i.shape, i.origin, i.axis, i.box};
+    return {};
+}
+
 EntityId LevelSolids::ownerOf(const Aabb& box) const {
     EntityId best = kNoEntity;
     float least = FLT_MAX;
