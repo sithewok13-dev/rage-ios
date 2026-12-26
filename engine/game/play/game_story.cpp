@@ -4,6 +4,7 @@
 
 #include "engine/game/opening/opening_classes.h"
 #include "engine/game/play/part.h"
+#include "engine/game/play/way_out.h"
 #include "engine/game/town/goods.h"
 #include "engine/game/world/entities.h"
 
@@ -174,7 +175,7 @@ void Game::beginStory() {
     }
     people_->enter(*world_);
 
-    if (assets_.car) {
+    if (assets_.car && !onFootHere()) {
         CarState c;
         const bool known = part(kCarPart, [&](StateIo& io) { c.io(io); }) && c.map == assets_.map;
         GameAssets::Car* kind = known && !c.key.empty() ? assets_.carFor(c.key) : nullptr;
@@ -349,7 +350,9 @@ void Game::stepStory(const GameInput& in) {
 void Game::findWay() {
     // On the way to the first talk somebody else drives, and the only door leads there.
     if (openingUnderWay(world_->jobs(), assets_.map)) return objective_.clear(), wayKnown_ = false, guide_.clear();
-    const Objective o = options_.story->objective(*world_);
+    Objective o = options_.story->objective(*world_);
+    for (const auto& p : parts_)
+        if (p->goal(*this, o.place)) o.hasPlace = true, o.entity = kNoEntity;
     objective_ = o.noteKey.empty() ? "" : assets_.strings.get(o.noteKey);
     if (const std::string who = o.personKey.empty() ? "" : assets_.strings.get(o.personKey); !who.empty()) objective_ = "Talk to " + who;
     const bool wantedCar = std::exchange(wayToCar_, false);
@@ -359,7 +362,7 @@ void Game::findWay() {
     if (car_) {
         const Vec3 car = car_->vehicle.position();
         const float far = length(o.place - motion_.feet);
-        if (o.entity == car_->entity) way_ = wayTo_ = car;  // wherever it was left
+        if (o.entity != kNoEntity && o.entity == car_->entity) way_ = wayTo_ = car;  // wherever it was left
         // First to the vehicle, if that is worth the way.
         else if (!driving() && far > kLongWalk && (car_->kind->key.empty() || inventory_.count(car_->kind->key) > 0)) {
             // By time, as a road may end far below the goal. Not to and fro when both take about as long.
@@ -405,15 +408,16 @@ void Game::findWay() {
         if (l.forGood) shut.push_back(l.box);
     const size_t firm = shut.size();
     for (const auto& k : locks.keys) shut.push_back(k.first);
-    const auto planPast = [&](const std::vector<Aabb>& beyond) {
+    const auto planPast = [&](const std::vector<Aabb>& beyond, const Vec3* from = nullptr) {
         std::vector<Aabb> all = beyond;
         all.insert(all.end(), shut.begin(), shut.end());
         guide_.locked(std::move(all), beyond.size() + firm);
-        guide_.plan(assets_.roads, assets_.nav, motion_.feet, wayTo_, driving(), ground, solids_->ladders(), narrow, parked, walls);
+        guide_.plan(assets_.roads, assets_.nav, from ? *from : motion_.feet, wayTo_, driving(), ground, solids_->ladders(), narrow, parked, walls);
     };
     const auto plan = [&] { planPast({}); };
     if (assets_.roads.empty() && !driving()) planPast(gatesToAvoid());
     else plan();
+    if (leaveShed()) planPast({}, &wayOut_.back()), guide_.begin(motion_.feet, wayOut_, ground);
     if (assets_.roads.empty() && !driving()) lookForGates(narrow);
     if (assets_.roads.empty() && !driving()) {
         // A key that lies about comes before the door that it is for.
@@ -569,6 +573,21 @@ bool Game::Locks::on(const std::vector<Vec3>& line, bool forGood) const {
         for (const FloorWay::Shut& s : shut)
             if ((s.forGood || !forGood) && FloorWay::crosses(line[i], line[i + 1], s.box)) return true;
     return false;
+}
+
+// Out of a trailer or the like first, see way_out.h. False if there is no need or no way.
+bool Game::leaveShed() {
+    const BcmModel& solid = assets_.solids.model();
+    const Vec3 feet = motion_.feet;
+    if (driving() || assets_.roads.empty() || assets_.nav.empty()) return wayOut_.clear(), false;
+    const auto away = [&](Vec3 p) { return std::hypot(p.x - feet.x, p.y - feet.y); };
+    // On to the next corner as soon as nothing is between him and it, or he would have to go back to one that he cut.
+    while (!wayOut_.empty() && (away(wayOut_.front()) < 30 || (wayOut_.size() > 1 && away(wayOut_[1]) < 130 && wayIsFree(solid, {feet, wayOut_[1]})))) wayOut_.erase(wayOut_.begin());
+    if (!wayOut_.empty() && away(wayOut_.front()) > 200) wayOut_.clear();
+    if (!wayOut_.empty()) return true;
+    if (ticks_ < searchOut_ || !hasRoof(solid, feet) || !isCutOff(solid, assets_.nav, feet) || wayIsFree(solid, guide_.line())) return false;
+    searchOut_ = ticks_ + 4 * uint64_t(kTicksPerSecond);  // it takes a moment
+    return findWayOut(solid, assets_.nav, feet, wayTo_, wayOut_);
 }
 
 // What one can stand on, near a point that is about on the ground.
@@ -757,6 +776,7 @@ void Game::findCar() {
 
 // Out of a town's garage one comes driving, to a place that is named for it.
 void Game::arriveByCar() {
+    if (onFootHere()) return;
     const Entity* spot = options_.story ? world_->find(options_.story->spot()) : nullptr;
     if (!spot || spot->className != "idPlayerStart" || spot->name.find("_vehicle") == std::string::npos) return;
     if (std::hypot(spot->origin.x - motion_.feet.x, spot->origin.y - motion_.feet.y) > 60) return;  // the campaign goes on somewhere else
@@ -772,6 +792,25 @@ void Game::arriveByCar() {
     if (!car_->kind->key.empty() && inventory_.count(car_->kind->key) == 0) return;
     car_->vehicle.place(spot->origin, std::atan2(spot->axis.x.y, spot->axis.x.x));
     car_->driven = car_->started = true;
+}
+
+bool Game::onFootHere() const {
+    const JobTrip* trip = options_.story ? options_.story->trip() : nullptr;
+    return trip && trip->hideVehicles;
+}
+
+bool Game::lend(const std::string& vehicle, Vec3 at, float yaw) {
+    const auto kind = assets_.borrowed.find(vehicle);
+    if (kind == assets_.borrowed.end()) return false;
+    car_ = std::make_unique<Car>(*kind->second, assets_.solids.model());
+    solids_->near(at, 500, car_->ground.placed);
+    car_->vehicle.place(at, yaw);
+    car_->started = true;
+    motion_ = CharacterMotion();
+    motion_.feet = before_ = car_->vehicle.position(), motion_.grounded = true;
+    enterCar();
+    yaw_ = car_->camera.view().yaw, pitch_ = 0;
+    return true;
 }
 
 void Game::enterCar() {
@@ -819,13 +858,14 @@ bool Game::drive(const GameInput& in) {
     d.engine = true, d.boost = in.boost, d.handbrake = in.handbrake;
     d.recover = in.recover && !recoverHeld_;
     recoverHeld_ = in.recover;
+    const Vec3 was = c.vehicle.position();
     c.vehicle.step(d);
     bool jumped = false;
     for (const VehicleEvent& e : c.vehicle.takeEvents()) {
         jumped |= e.type == VehicleEvent::Type::Recovered;
         if (c.events.size() < 64) c.events.push_back(e);
     }
-    if (jumped) c.camera.reset(c.vehicle), c.trail.clear(), log("the vehicle was put back");
+    if (jumped) c.camera.reset(c.vehicle), c.trail.clear(), log("the vehicle was put back from " + std::to_string(int(was.x)) + " " + std::to_string(int(was.y)) + " " + std::to_string(int(was.z)));
     c.camera.step(c.vehicle, {std::exchange(carLook_.x, 0) + in.yaw, std::exchange(carLook_.y, 0) + in.pitch});
     c.trail.step(c.vehicle);
     motion_ = CharacterMotion();

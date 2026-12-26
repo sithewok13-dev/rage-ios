@@ -138,6 +138,22 @@ TEST(there_has_to_be_room_for_it) {
     CHECK(r.logged("put down") == 0 && r.hud().gadgets == 1 && !r.hud().text.empty());
 }
 
+TEST(turrets_do_not_stand_in_each_other) {
+    Yard r;
+    CHECK(r.start(""));
+    r.game->give("deployable/turret", 2);
+    r.run(0.2);
+    CHECK(r.game->useItem("deployable/turret"));
+    r.run(0.2);
+    r.game->useItem("deployable/turret");
+    CHECK(r.logged("put down") == 1 && r.game->inventory().count("deployable/turret") == 1);
+    r.game->placePlayer({0, 300, 0}, 0);
+    r.run(0.5);
+    CHECK(r.game->useItem("deployable/turret"));
+    r.run(0.1);
+    CHECK(r.logged("put down") == 2);
+}
+
 TEST(others_can_break_a_turret_but_not_the_player) {
     Yard r;
     CHECK(r.start(""));
@@ -160,6 +176,32 @@ TEST(others_can_break_a_turret_but_not_the_player) {
     r.game->shootAtPlayer(gun, a, {0, -1, 0}, 77);
     r.run(0.1);
     CHECK(r.game->targets().empty() && r.logged("lost deployable/turret") == 1);
+}
+
+TEST(enemies_turn_on_a_turret_that_is_nearer_than_the_player) {
+    for (const bool put : {true, false}) {
+        Yard r;
+        CHECK(r.start(entity("guy", "idAI2", at(-700, 0, 0) + facing(1, 0) + carries("weapon/pistol"))));
+        const float full = r.game->world().get(r.game->world().player())->actor->health;
+        if (put) {
+            r.game->give("deployable/turret", 1);
+            r.run(0.2);
+            r.press(&GameInput::gadget);
+            r.run(0.1);
+            CHECK(r.game->targets().size() == 1 && r.game->targets()[0]->ofPlayer());
+        }
+        // The turret cannot turn that far, and the player is out of the line between the two.
+        r.game->placePlayer({400, 700, 0}, 0);
+        r.run(1.5);
+        const float now = r.game->world().get(r.game->world().player())->actor->health;
+        if (put) CHECK(now == full && r.bandit("guy").foe() != r.game->world().player());
+        else CHECK(r.bandit("guy").foe() == r.game->world().player());
+        if (!put) continue;
+        for (int i = 0; i < 40 && !r.game->targets().empty(); ++i) r.run(1);
+        CHECK(r.logged("lost deployable/turret") == 1);
+        r.run(1);
+        CHECK(r.bandit("guy").foe() == r.game->world().player());
+    }
 }
 
 TEST(a_bot_keeps_to_the_player_and_fights) {

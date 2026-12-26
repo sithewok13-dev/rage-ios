@@ -81,6 +81,7 @@ public:
                 Body b;
                 b.state(io);
                 if (!io.failed()) body_ = b;
+                else body_.extra = b.extra;  // earlier versions cut the rest off when a cure had just run out
             }
         if (Entity* self = w.get(w.player()); self && self->actor) {
             base_ = self->actor->maxHealth;
@@ -160,7 +161,7 @@ public:
         Entity* self = w.get(w.player());
         if (self && self->actor && !self->actor->dead) {
             body_.rush = std::max(0.0f, body_.rush - kDt);
-            if (body_.heal > 0) body_.heal -= kDt, self->actor->health += body_.healBy * kRegen * kDt;
+            if (body_.heal > 0) body_.heal = std::max(0.0f, body_.heal - kDt), self->actor->health += body_.healBy * kRegen * kDt;
             self->actor->maxHealth = most();
             self->actor->health = std::min(self->actor->health, most());
             body_.health = self->actor->health;
@@ -234,8 +235,11 @@ private:
             io.io(version);
             if (version != 1) return io.fail();
             for (float* f : {&extra, &rush, &rushBy, &heal, &healBy, &health}) {
+                if (!io.reading()) *f = std::isfinite(*f) ? clampf(*f, 0, 10000) : 0;
                 io.io(*f);
-                if (!(*f >= 0 && *f <= 10000)) return io.fail();
+                if (!io.failed() && *f >= 0 && *f <= 10000) continue;
+                *f = 0;
+                return io.fail();
             }
         }
     };

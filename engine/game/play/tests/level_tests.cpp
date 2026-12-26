@@ -94,6 +94,21 @@ TEST(a_failed_mission_is_told_and_not_saved) {
     CHECK(r.game->start({}, error) && !r.game->failed() && r.game->hud().title.empty());
 }
 
+TEST(nothing_is_saved_between_a_failed_job_and_the_start_over) {
+    for (const bool restarts : {true, false}) {
+        Rig r;
+        CHECK(r.start(entity("lose", "idTarget_Job", "jobDecl = \"jobs/test/one\"; action = \"TARGETJOB_FAILED\";") + (restarts ? entity("fail", "idTarget_RestartMapForMissionFailure", "") : "")));
+        r.run(1);
+        CHECK(r.game->calm());
+        r.game->world().activateByName("lose", kNoEntity);
+        r.run(1);
+        CHECK(r.logged("JobChanged") == 1);
+        CHECK(r.game->calm() == !restarts && r.game->canLeave() == !restarts);
+        r.run(25);  // it did not start over after all
+        CHECK(r.game->calm());
+    }
+}
+
 TEST(the_health_of_a_target_is_shown) {
     Rig r;
     CHECK(r.start(entity("tell", "idTarget_ShowTargetHealth", "trackedTargets = { num = 1; item[0] = \"friend\"; }") + entity("friend", "idAI2", at(900, 0, 0) + "health = 100; maxHealth = 100;")));

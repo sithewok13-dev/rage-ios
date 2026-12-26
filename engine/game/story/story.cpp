@@ -13,6 +13,7 @@ constexpr const char* kStartJob = "jobs/support/support_game_start";
 constexpr const char* kFirstTalk = "jobs/wasteland1/hagar/hidden/talk_to_dan_1";  // what the opening leaves accepted
 constexpr size_t kMaxNotices = 64;
 constexpr int kMostItems = 1000000000;
+constexpr const char* kTripPart = "job trip", *kCarPart = "car";  // among the extras; the car is where the campaign left it
 
 // The decl of something that can be carried: "weapon/pistol" is of the type "weapon", "inventory/..." of one of
 // several types.
@@ -64,7 +65,7 @@ PlayerQuery Story::query() const {
 void Story::newGame(const std::string& map, const std::string& spot) {
     jobs_.restore({}, {});
     map_ = map, spot_ = spot;
-    next_.reset();
+    next_.reset(), trip_.reset(), ahead_.reset();
     items_.clear(), gameState_.clear(), layers_.clear(), heard_.clear(), factions_.clear();
     levels_.clear(), extras_.clear(), resume_.clear(), notices_.clear();
     playSeconds_ = 0;
@@ -115,10 +116,11 @@ WorldOptions Story::worldOptions() const {
     if (!resume_.empty()) {
         o.state = &resume_;
         o.resume = true;
-    } else if (const auto it = levels_.find(map_); it != levels_.end()) {
+    } else if (const auto it = levels_.find(map_); it != levels_.end() && !trip_) {
         o.state = &it->second;
     }
-    if (!layers_.empty()) o.layers = std::vector<std::string>(layers_.begin(), layers_.end());
+    if (trip_) o.layers = std::vector<std::string>(trip_->layers.begin(), trip_->layers.end());
+    else if (!layers_.empty()) o.layers = std::vector<std::string>(layers_.begin(), layers_.end());
     // The number only has to differ from visit to visit.
     o.seed = uint32_t(hashBytes(map_.data(), map_.size())) ^ uint32_t(playSeconds_ * kTicksPerSecond);
     return o;
@@ -141,10 +143,108 @@ void Story::goTo(const std::string& map, const std::string& spot) {
 
 void Story::leave(World& world) {
     if (!next_) return;
-    levels_[map_] = world.saveState();
-    layers_ = world.nextLayers();
+    if (trip_) {
+        endTrip(world);
+    } else {
+        levels_[map_] = world.saveState();
+        layers_ = world.nextLayers();
+    }
     map_ = next_->map, spot_ = next_->spot;
-    next_.reset();
+    if (next_->trip) beginTrip(std::move(*next_->trip));
+    next_.reset(), ahead_.reset();
+    dropLost();
+}
+
+// ---- Trips, see job_trip.h.
+
+void Story::planTrip(const std::string& job) {
+    const JobState s = jobs_.state(job);
+    if (s == JobState::None || (s != JobState::Accepted && !(trip_ && trip_->job == job))) return;
+    // One that is over in passing, as when being ready is all it takes, goes by its last state.
+    if (const JobSpawn to = jobSpawn(decls_, job, s)) ahead_ = TripAhead{job, s, to.delay, false};
+}
+
+void Story::stepTrip(World& world) {
+    if (!ahead_ || leaving()) return;
+    TripAhead& a = *ahead_;
+    if ((a.wait -= 1.0f / kTicksPerSecond) > 0) return;
+    const std::string job = a.job;
+    const JobSpawn to = jobSpawn(decls_, job, a.state);
+    if (jobs_.state(job) != a.state || !to) return void(ahead_.reset());
+    if (!a.asked) {
+        // As through a door, so that whoever knows why there is no going there can say so.
+        a.asked = true, a.wait = 0;
+        return world.emit(Event::Type::LevelTransition, world.player(), kNoEntity, to.map, to.spot);
+    }
+    // It cannot be. The job can be taken again.
+    ahead_.reset();
+    if (a.state == JobState::Accepted && !to.layers.empty()) world.applyJob(job, JobState::Failed);
+}
+
+void Story::beginTrip(JobTrip trip) {
+    trip_ = std::move(trip);
+    const std::string end = " " + trip_->map;
+    for (auto it = extras_.begin(); it != extras_.end();) {
+        const std::string name = lowerName(it->first);
+        const bool his = name == kCarPart || (name.size() > end.size() && name.compare(name.size() - end.size(), end.size(), end) == 0);
+        if (his) trip_->kept.insert(*it), it = extras_.erase(it);
+        else ++it;
+    }
+}
+
+void Story::endTrip(const World& world) {
+    const JobTrip was = std::move(*trip_);
+    trip_.reset();
+    // What the job changed counts for the campaign.
+    for (const std::string& l : was.layers)
+        if (!world.nextLayers().count(l)) layers_.erase(l);
+    for (const std::string& l : world.nextLayers())
+        if (!was.layers.count(l)) layers_.insert(l);
+    const std::string end = " " + was.map;
+    for (auto it = extras_.begin(); it != extras_.end();) {
+        const std::string name = lowerName(it->first);
+        if (name == kCarPart || (name.size() > end.size() && name.compare(name.size() - end.size(), end.size(), end) == 0)) it = extras_.erase(it);
+        else ++it;
+    }
+    for (const auto& [name, bytes] : was.kept) extras_[name] = bytes;
+}
+
+// Jobs that can only be done on a trip, when there is none.
+void Story::dropLost() {
+    const std::map<std::string, JobState> all = jobs_.states();
+    for (const auto& [job, s] : all)
+        if (s == JobState::Accepted && !(trip_ && trip_->job == job) && !(ahead_ && ahead_->job == job) && !jobSpawn(decls_, job, s).layers.empty())
+            applyLayers(jobs_.setState(job, JobState::Failed, map_));
+}
+
+void Story::keepTrip() {
+    if (!trip_ && !ahead_) return void(extras_.erase(kTripPart));
+    StateIo io;
+    bool on = trip_.has_value(), ahead = ahead_.has_value();
+    io.io(on);
+    if (on) trip_->io(io);
+    io.io(ahead);
+    if (ahead) ahead_->io(io);
+    extras_[kTripPart] = std::move(io.bytes());
+}
+
+void Story::readTrip() {
+    trip_.reset(), ahead_.reset();
+    if (const auto it = extras_.find(kTripPart); it != extras_.end()) {
+        StateIo io(it->second);
+        bool on = false, ahead = false;
+        JobTrip trip;
+        TripAhead next;
+        io.io(on);
+        if (on) trip.io(io);
+        io.io(ahead);
+        if (ahead) next.io(io), next.asked = false;
+        if (!io.failed() && !io.left()) {
+            if (on && trip.map == map_) trip_ = std::move(trip);
+            if (ahead) ahead_ = std::move(next);
+        }
+    }
+    dropLost();
 }
 
 // ---- Belongings.
@@ -257,13 +357,23 @@ void Story::handle(const std::vector<Event>& events) {
             case Event::Type::JobReward: reward(e.text, e.text2, int(e.value), true); break;
             case Event::Type::ItemGiven: reward("JOBREWARD_ITEM", e.text, int(e.value), true); break;
             case Event::Type::GameStateSet: setGameState(e.text, int(e.value)); break;
-            case Event::Type::LevelTransition: goTo(e.text, e.text2); break;
+            case Event::Type::LevelTransition:
+                goTo(e.text, e.text2);
+                // Asked for by a job of its own.
+                if (next_ && ahead_ && ahead_->asked)
+                    if (const JobSpawn to = jobSpawn(decls_, ahead_->job, ahead_->state); to.map == next_->map && to.spot == next_->spot && ahead_->state == JobState::Accepted) {
+                        if (!to.layers.empty()) next_->trip = JobTrip{ahead_->job, to.map, to.layers, to.hideVehicles, {}};
+                        // Travelling is all there was to it, and may happen again.
+                        else if (const Field* d = decls_.find("job", ahead_->job); d && d->text("edit.jobType") == "JOBTYPE_JUSTGUI") jobs_.setState(ahead_->job, JobState::Failed, map_);
+                    }
+                break;
             case Event::Type::NoteGiven: notice({Notice::Kind::Note, jobs_.noteText(e.text), e.text, 1}); break;
             case Event::Type::JobChanged: {
                 // Jobs without a name are bookkeeping.
                 const std::string name = jobs_.jobName(e.text);
                 const JobState s = jobs_.state(e.text);
                 handOver(e.text);
+                planTrip(lowerName(e.text));
                 if (name.empty() || s == JobState::None) break;
                 notice({s == JobState::Accepted        ? Notice::Kind::JobAccepted
                         : s == JobState::ReadyToTurnIn ? Notice::Kind::JobReady
@@ -278,6 +388,7 @@ void Story::handle(const std::vector<Event>& events) {
 
 void Story::step(World& world) {
     playSeconds_ += 1.0 / kTicksPerSecond;
+    stepTrip(world);
     if (world.tick() % (kTicksPerSecond / 4) != 0) return;
     if (world.tick() == 2 * kTicksPerSecond) giveLocalJob(world);
     std::vector<std::string> ready;
@@ -401,6 +512,17 @@ std::string Story::behind(World& world, std::set<std::string> front) {
 }
 
 namespace {
+// The levels that a job is about, as Story::map names them.
+std::set<std::string> mapsOf(const Field& job) {
+    std::set<std::string> maps;
+    for (std::string map : job.names("edit.relevantMaps")) {
+        map = lowerName(map);
+        if (map.compare(0, 5, "maps/") == 0) map.erase(0, 5);
+        maps.insert(map.substr(0, map.find('.')));
+    }
+    return maps;
+}
+
 bool placeIs(const World& world, const Entity* e, Objective& o) {
     if (!e) return false;
     o.hasPlace = true, o.place = e->origin, o.entity = e->id;
@@ -541,13 +663,15 @@ Objective Story::objective(World& world) {
     const auto background = [&](bool wanted) {
         // First those that go on with somebody, then those that bring another job. The rest only shows something and may
         // be a challenge that nobody has to take.
+        // One that comes by itself in passing and says nothing about it is an errand off the way.
         const auto rank = [](const Field& job) {
-            if (!job.text("edit.completeNPCName").empty()) return 0;
+            const bool silent = job.text("edit.jobType") == "JOBTYPE_SIMPLE" && !job.boolean("edit.normalFlowVars.showsGUI", true);
+            if (!job.text("edit.completeNPCName").empty()) return silent ? 2 : 0;
             for (const Field* r : job.list("edit.rewards"))
                 if (!r->text("jobDecl").empty()) return 1;
-            return 2;
+            return 3;
         };
-        for (int n = 0; n < 3; ++n) for (const auto& [name, state] : jobs_.states()) {
+        for (int n = 0; n < 4; ++n) for (const auto& [name, state] : jobs_.states()) {
             const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
             if (!job || rank(*job) != n || (wanted && waitingFor(world, name) == 0) || !firstOf(*job, "edit.acceptedMiniMapTravelEnt")) continue;
             o.job = name, o.personKey = job->text("edit.completeNPCName");
@@ -578,6 +702,17 @@ Objective Story::objective(World& world) {
         const bool late = std::any_of(past.begin(), past.end(), [&](const std::string& n) { return sameName(n, newest); });
         for (const std::string& n : late ? job->names("edit.jobNoteInfo.readyJobNotes") : std::vector<std::string>())
             if (const auto is = std::find_if(jobs_.notes().begin(), jobs_.notes().end(), [&](const std::string& have) { return sameName(have, n); }); is != jobs_.notes().end()) newest = *is;
+    }
+    // Nor is what a job says first the news of somebody who has already been told what comes next.
+    if (const Field* note = decls_.find("jobnotes", newest)) {
+        const std::string name = lowerName(note->text("edit.jobDeclReference"));
+        const Field* job = jobs_.state(name) == JobState::Accepted ? decls_.find("job", name) : nullptr;
+        const std::vector<std::string> first = job ? job->names("edit.jobNoteInfo.acceptJobNotes") : std::vector<std::string>();
+        const std::vector<std::string> last = job ? job->names("edit.jobNoteInfo.readyJobNotes") : std::vector<std::string>();  // not yet
+        const auto in = [](const std::vector<std::string>& list, const std::string& n) { return std::any_of(list.begin(), list.end(), [&](const std::string& f) { return sameName(f, n); }); };
+        if (in(first, newest))
+            for (const std::string& n : jobs_.notes())
+                if (const Field* other = in(first, n) || in(last, n) ? nullptr : decls_.find("jobnotes", n); other && sameName(other->text("edit.jobDeclReference"), name)) newest = n;
     }
     o = objectiveOf(world, newest);
     // It may be over with another job that somebody has yet to give.
@@ -763,6 +898,9 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
             return there(&giver), o;
         }
     // The level it is about, unless this is the one.
+    // Not out of a level that has not brought yet what it is there for, whoever sent the player.
+    for (const auto& [name, state] : jobs_.states())
+        if (const Field* under = state == JobState::Accepted ? decls_.find("job", name) : nullptr; under && mapsOf(*under).count(map_)) return o;
     if (!here) wayOut([&](const std::string& map) { return maps.count(map) != 0; });
     // Or it names a place that is not here: then outside, unless something here is to come first. A level that it is about says itself what to do.
     if (const std::vector<std::string> to = job->names("edit.acceptedMiniMapTravelEnt"); outside && !here && !o.hasPlace && !isOpenCountry(map_) && !to.empty() && std::none_of(to.begin(), to.end(), [&](const std::string& n) { return world.find(n); })) wayOut(isOpenCountry);
@@ -814,7 +952,9 @@ std::vector<uint8_t> Story::save(const World& world, int64_t now) {
     infoState(io, head);
     resume_ = world.saveState();
     // Layers of the level now, should its saved state not fit any more.
-    const std::set<std::string> layers = std::exchange(layers_, world.nextLayers());
+    const std::set<std::string> layers = layers_;
+    if (!trip_) layers_ = world.nextLayers();
+    keepTrip();
     state(io);
     layers_ = layers;
     resume_.clear();
@@ -825,6 +965,7 @@ std::vector<uint8_t> Story::save(int64_t now) {
     SaveInfo head = info(now);
     StateIo io;
     infoState(io, head);
+    keepTrip();
     state(io);
     return std::move(io.bytes());
 }
@@ -844,6 +985,7 @@ bool Story::load(const std::vector<uint8_t>& bytes, std::string& error) {
     levels_ = std::move(fresh.levels_), extras_ = std::move(fresh.extras_), resume_ = std::move(fresh.resume_);
     playSeconds_ = fresh.playSeconds_;
     notices_.clear();
+    readTrip();
     return true;
 }
 
