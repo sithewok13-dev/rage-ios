@@ -148,6 +148,26 @@ TEST(shells_of_a_vehicle_leave_somebody_on_foot_time_as_well) {
     CHECK(r.logged("Died player1") == 0);
 }
 
+// What spares somebody on foot from shells is not for what drives up to him to blow up.
+TEST(a_rolling_bomb_hurts_as_much_as_its_charge_says) {
+    for (const bool driving : {false, true}) {
+        Road r;
+        r.files["entitydef/vehicle/class2/foe"] = "{ edit = { health = 600; startingWeapons = { num = 1; item[0] = \"weapon/vehicle/tube\"; } } }";
+        r.files["damage/s"] = "{ edit = { maxDamage = 80; radius = 300; } }";
+        r.files["vehicleattack/roll"] = "{ edit = { state = \"ATTACK_RC_BOMB_OUTSIDE\"; } }";
+        CHECK(r.begin(entity("bomb", "idVehicleAI", at(2500, 0, 10) + "setup = { controlVehicle = { vehicleDef = \"vehicle/class2/foe\"; } decisionState = \"VEHICLE_RC_BOMB_OUTSIDE\";" +
+                                                        " attack = { types = { num = 1; item[0] = { decl = \"roll\"; } } } }")));
+        if (driving) r.board();
+        const auto health = [&] { return driving ? r.cars().hull().health : r.game->hud().health; };
+        float before = 0;
+        for (int i = 0; i < 30 * 60 && !r.logged("explosion of bomb"); ++i) before = health(), r.run(1 / 60.0);
+        CHECK(r.logged("explosion of bomb") == 1);
+// Nearly all of the 80, of which the vehicle takes half.
+        const float lost = before - health();
+        CHECK(driving ? lost > 25 && lost <= 40 : lost > 60 && lost <= 80);
+    }
+}
+
 // It may circle there for good, so waiting for it to go away would mean never to save again.
 TEST(a_vehicle_outside_does_not_keep_one_indoors_from_saving) {
     Road r;
