@@ -15,11 +15,11 @@ Field fields(const std::string& text) {
 }
 
 const char* kArmoured =
-    "damageGroups = { num = 4; item[0] = { groupName = \"Head\"; damageScale = 2; locationArmor = 35; armoredDamageScale = 0.15; spawnEntity = \"prop/helmet\";"
+    "actorEditable = { damageGroups = { num = 4; item[0] = { groupName = \"Head\"; damageScale = 2; locationArmor = 35; armoredDamageScale = 0.15; spawnEntity = \"prop/helmet\";"
     " tagName = \"fx_head\"; hideMeshes = { num = 2; item[0] = \"Armor_Head\"; item[1] = \"armor_head_light\"; } }"
     " item[1] = { groupName = \"torso\"; locationArmor = 50; armoredDamageScale = 0.1; hideMeshes = { num = 1; item[0] = \"armor_chest\"; } }"
     " item[2] = { groupName = \"left_leg\"; damageScale = 0.5; }"
-    " item[3] = { groupName = \"rock\"; damageScale = 0; locationArmor = 10000; armoredDamageScale = 0; } }";
+    " item[3] = { groupName = \"rock\"; damageScale = 0; locationArmor = 10000; armoredDamageScale = 0; } } }";
 
 }  // namespace
 
@@ -79,12 +79,13 @@ TEST(armour_shields) {
     CHECK_NEAR(b.damage, 320, 1e-4);
     CHECK(b.shieldBroke && around.shield() == 0);
     Armour held;
-    held.read(fields(text));
+    held.read(fields(std::string(text) + " aiEditable = { attachment = { damageScale = 0.25; } }"));
     held.carried = true;
     CHECK_NEAR(held.hit("", 40).damage, 40, 1e-4);  // past it
-    b = held.block(40);
+    b = held.block(160);
     CHECK(b.damage == 0 && b.stopped && !b.shieldBroke);
-    b = held.block(80);
+    CHECK_NEAR(held.shield(), 60, 1e-4);
+    b = held.block(260);
     CHECK_NEAR(b.damage, 10, 1e-4);
     CHECK(b.shieldBroke);
     CHECK_NEAR(held.block(30).damage, 30, 1e-4);
