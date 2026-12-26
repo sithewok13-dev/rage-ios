@@ -20,8 +20,18 @@ struct Interaction {
     std::string messageVo;
     bool messageOnce = true;  // the message is over once it has been heard
     std::string job;          // offered, followed and paid here
+    bool elsewhere = false;   // but paid by somebody else, see markElsewhere
     std::string offerVo, endVo, byeVo, progressVo, completeVo;
     std::string trigger;      // entity to activate after the message
+    std::string gameState;    // a gamestateint that is 1 from then on
+    bool noShop = false;      // a merchant does not trade now
+    // Things to choose one of, for nothing; then `outfitJob` is ready to be turned in.
+    struct Outfit {
+        std::string item, responseVo;
+    };
+    std::vector<Outfit> outfits;
+    std::string outfitJob;
+    std::vector<std::string> circuits;  // racecircuit decls: he has races
     std::vector<Condition> available, expired;
     bool expiredOnAny = false;
 };
@@ -31,10 +41,13 @@ struct Interactions {
     std::vector<Interaction> list;
 };
 Interactions readInteractions(const Field& decl);
+// Finds the jobs that somebody of this name (a text key) hands out for others: they name another who completes them, and
+// he has no line for it.
+void markElsewhere(Interactions& all, DeclLibrary& decls, const std::string& npcName);
 
 // What talking to somebody would come to now.
 struct TalkChoice {
-    enum class What : uint8_t { Nothing, Message, Offer, Progress, Complete } what = What::Nothing;
+    enum class What : uint8_t { Nothing, Message, Offer, Progress, Complete, Outfits } what = What::Nothing;
     const Interaction* item = nullptr;
 };
 // The first item that has something. `heard` holds the names of messages that are over.

@@ -24,7 +24,7 @@ struct BodyHit {
 // The first box on the segment a..b, given in model space. `model` holds the posed joint matrices.
 bool hitBody(const std::vector<HitBox>& boxes, const std::vector<JointMatrix>& model, Vec3 a, Vec3 b, BodyHit& hit);
 
-// A death animation that leaves the body lying down. Many end standing, for a simulated body to take over.
+// A death animation. Some leave the body lying down; many end in mid-fall, for a simulated body to take over.
 struct DeathClip {
     std::string alias, side, group;  // "death/light/front/head2", "front", "head"
 };
@@ -37,6 +37,7 @@ struct CharacterModel {
     std::vector<HitBox> hitBoxes;
     std::vector<JointShare> aim;  // joints that turn towards the target
     std::vector<DeathClip> deaths;
+    std::vector<DeathClip> falls;  // those that end before the body lies, for a Ragdoll to go on from
 };
 
 using AnimSource = std::function<std::shared_ptr<const AnimClip>(const Md6Def& def, const std::string& alias, size_t variation)>;

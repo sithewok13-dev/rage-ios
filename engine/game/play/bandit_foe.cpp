@@ -107,8 +107,13 @@ bool Bandit::meets(Game& game, Vec3 from, Vec3 to, float width, float* along, co
 
 void Bandit::wound(Game& game, float damage, Vec3 from, const HitBox* box) {
     if (foe_.spot) return;
-    if (foe_.isPlayer) return game.hurtPlayer(damage, from, entity_);
-    if (Bandit* b = game.banditAt(foe_.id); b && !b->dead()) game.strikeBody(*b, box, damage * kOnOthers, b->chest(), normalize(b->chest() - from), entity_);
+    if (foe_.isPlayer) {
+        game.hurtPlayer(damage, from, entity_);
+        foe_.alive = game.playerAlive();
+    } else if (Bandit* b = game.banditAt(foe_.id); b && !b->dead()) {
+        game.strikeBody(*b, box, damage * kOnOthers, b->chest(), normalize(b->chest() - from), entity_);
+        foe_.alive = !b->dead();
+    }
 }
 
 }  // namespace rage::game

@@ -6,9 +6,12 @@ const std::vector<StoryStep>& storySteps() {
     static const std::vector<StoryStep> steps = [] {
         constexpr JobState taken = JobState::Accepted, ready = JobState::ReadyToTurnIn, done = JobState::Completed;
         const std::string out = Story::kFirstMap, hagar = "jobs/wasteland1/hagar/", rigger = "jobs/wasteland1/outrigger/", spring = "jobs/wasteland1/wellspring/",
-                          town = "game/wasteland2/subway_town", subway = "jobs/wasteland2/subwaytown/";
+                          under = "game/wasteland2/subway_town", subway = "jobs/wasteland2/subwaytown/";
         const std::string quell = hagar + "quell_bandit_threat", supplies = hagar + "retrieve_medical_supplies", juno = rigger + "juno_remains", buggy = hagar + "getting_the_buggy_fixed",
                           parts = rigger + "retrieve_the_buggy_parts", radio = hagar + "hidden/pickup_towtruckradio", barricade = hagar + "destroy_the_barricade", message = hagar + "dans_message";
+        const std::string town = "game/wasteland1/wellspring", foot = "player_start_from_wasteland_foot";
+        const std::string clothes = spring + "getsomeclothes", garage = spring + "rentagarage", mick = spring + "hidden/talktomick", arming = spring + "armingdunebuster", resupply = spring + "resupplyhagar",
+                          crossbow = hagar + "pickup_the_crossbow", back = spring + "return_to_wellspring", crater = spring + "feltritecrater", sample = spring + "feltritesample", defib = spring + "upgradedefib";
         return std::vector<StoryStep>{
             {"start", out, Story::kFirstSpot, {}, {}},
             {"hideout", "game/wasteland1/ghost_hideout", "player_start_from_wasteland", {{quell, taken}},
@@ -26,19 +29,38 @@ const std::vector<StoryStep>& storySteps() {
             {"gate", out, "player_start_wellspring", {{message, taken}}, {}},
             {"mayor", "game/wasteland1/wellspring", "player_start_from_wasteland_foot", {{spring + "hidden/entrance_guard", done}, {spring + "hidden/entrance_open", done}, {message, ready}}, {}},
             {"end", "game/wasteland1/wellspring", "player_start_from_wasteland_foot", {{message, done}}, {}},
+            {"clothes", town, foot, {{clothes, taken}}, {}},
+            {"garage", town, foot, {{clothes, done}, {garage, taken}}, {{"playerarmor/wastelander", 1}}},
+            {"arming", town, foot, {{mick, done}, {garage, done}, {arming, taken}}, {}},
+            {"guns", town, "player_start_track", {}, {{"inventory/currency/race_certificates", 15}, {"inventory/currency/race_certificates_awarded", 15}}},
+            {"dan", out, "player_start_wellspring_vehicle", {{arming, done}, {resupply, ready}},
+             {{"inventory/vehicleupgrades/class2/dunebuster/weapons_machine_guns", 1}, {"inventory/jobitems/proof_of_armed_buggy", 1}, {"ammo/vehicle/bullet_chaingun", 800}}},
+            {"back", town, "player_start_vehicle", {{crossbow, done}, {back, taken}, {resupply, done}}, {{"weapon/crossbow", 1}}},
+            {"crater", out, "player_start_wellspring", {{back, done}, {crater, taken}}, {}},
+            {"crater_back", town, "player_start_vehicle", {{crater, ready}}, {{"inventory/jobitems/feltritesample", 1}}},
+            {"kvasir", out, "player_start_wellspring_vehicle", {{crater, done}, {sample, taken}}, {{"inventory/jobitems/feltritesample", 1}}},
+            {"doctor", "game/wasteland1/scientist", "player_start_from_wasteland", {{"jobs/wasteland1/hidden/kvasir_entrance_open", done}}, {{"inventory/jobitems/feltritesample", 1}}},
+            {"deadcity", out, "player_start_scientist", {{defib, taken}}, {}},
+            {"streets", "game/wasteland1/deadcity1", "player_start_from_delivery", {}, {}},
+            {"hospital", "game/wasteland1/deadcity2", "player_start_from_delivery", {}, {}},
+            {"way_back", out, "player_start_deadcity", {{defib, ready}}, {{"inventory/jobitems/defib_upgrade", 1}, {"inventory/jobitems/feltritesample", 1}}},
+            {"doctor_back", "game/wasteland1/scientist", "player_start_from_wasteland", {}, {{"inventory/jobitems/feltritesample", 1}, {"inventory/jobitems/defib_upgrade", 1}}},
+            {"home", out, "player_start_scientist", {{defib, done}, {sample, ready}}, {{"defibupgrade/doublecharge", 1}, {"inventory/jobitems/feltritesample", 1}}},
+            {"report", town, foot, {}, {{"inventory/jobitems/feltritesample", 1}}},
+            {"last", town, foot, {{sample, done}}, {}},
             {"prison", "game/wasteland1/prison", "player_start_from_wasteland", {{message, done}}, {}},
             // The second wasteland. What was found on the way there is left out.
-            {"town", town, "player_start_initial_sequence",
+            {"town", under, "player_start_initial_sequence",
              {{spring + "rescuetheresistanceleader", done}, {spring + "recoverlostidentificationdrive", done}, {spring + "retrieveresearchdata", done}, {spring + "traveltosubwaytown", taken}}, {}},
-            {"redstone", town, "player_start_return", {{spring + "traveltosubwaytown", done}, {subway + "winninginfluencewithredstone", taken}}, {}},
-            {"jones", town, "player_start_redstone_debug", {{subway + "findforemanjones", taken}}, {}},
+            {"redstone", under, "player_start_return", {{spring + "traveltosubwaytown", done}, {subway + "winninginfluencewithredstone", taken}}, {}},
+            {"jones", under, "player_start_redstone_debug", {{subway + "findforemanjones", taken}}, {}},
             {"mutants", "game/wasteland2/mutantcave", "player_start_from_wasteland_1", {{subway + "stopthemutantexpansion", taken}}, {}},
-            {"vault", town, "player_start_return", {{subway + "stopthemutantexpansion", done}, {subway + "findforemanjones", done}}, {}},
-            {"power", town, "player_start_return_from_vault", {{subway + "raidthegearheadvault", ready}}, {{"inventory/jobitems/plutonium_feltrite", 1}, {"inventory/jobitems/keys/management_office", 1}}},
+            {"vault", under, "player_start_return", {{subway + "stopthemutantexpansion", done}, {subway + "findforemanjones", done}}, {}},
+            {"power", under, "player_start_return_from_vault", {{subway + "raidthegearheadvault", ready}}, {{"inventory/jobitems/plutonium_feltrite", 1}, {"inventory/jobitems/keys/management_office", 1}}},
             {"power_plant", "game/wasteland2/power_surge", "player_start_from_wasteland", {{subway + "raidthegearheadvault", done}, {subway + "infiltratethepowerplant", taken}}, {}},
-            {"power_done", town, "player_start_return", {{subway + "raidthegearheadvault", done}, {subway + "infiltratethepowerplant", ready}}, {}},
-            {"war", town, "player_start_return", {{subway + "infiltratethepowerplant", done}, {subway + "winninginfluencewithredstone", done}, {subway + "retrieve_ark_equipment", ready}}, {{"inventory/jobitems/ark_equipment", 1}}},
-            {"bridge_done", town, "player_start_return", {{subway + "retrieve_ark_equipment", done}, {subway + "hidden/delay_assault_bridge", done}, {subway + "assault_the_bridge", ready}}, {}},
+            {"power_done", under, "player_start_return", {{subway + "raidthegearheadvault", done}, {subway + "infiltratethepowerplant", ready}}, {}},
+            {"war", under, "player_start_return", {{subway + "infiltratethepowerplant", done}, {subway + "winninginfluencewithredstone", done}, {subway + "retrieve_ark_equipment", ready}}, {{"inventory/jobitems/ark_equipment", 1}}},
+            {"bridge_done", under, "player_start_return", {{subway + "retrieve_ark_equipment", done}, {subway + "hidden/delay_assault_bridge", done}, {subway + "assault_the_bridge", ready}}, {}},
         };
     }();
     return steps;
