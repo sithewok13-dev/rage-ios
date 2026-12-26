@@ -52,6 +52,7 @@ void put(Field& root, std::string_view block, const std::string& key, const std:
 class SpawnLogic : public EntityLogic {
 public:
     EntityId last = kNoEntity;
+    int made() const { return made_; }
 
     EntityId bring(World& world, Entity& self, Vec3 origin, const Axis& axis) {
         const std::vector<std::string> names = self.fields.names("targets");
@@ -172,6 +173,12 @@ EntityId spawnFrom(World& world, EntityId spawner, Vec3 origin, const Axis& axis
     Entity* e = world.get(spawner);
     SpawnLogic* s = e && e->active ? dynamic_cast<SpawnLogic*>(e->logic.get()) : nullptr;
     return s ? s->bring(world, *e, origin, axis) : kNoEntity;
+}
+
+int spawnedBy(World& world, EntityId spawner) {
+    const Entity* e = world.get(spawner);
+    const SpawnLogic* s = e && e->active ? dynamic_cast<const SpawnLogic*>(e->logic.get()) : nullptr;
+    return s ? s->made() : 0;
 }
 
 void registerSpawnClasses(World& w) {

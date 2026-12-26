@@ -243,8 +243,11 @@ NavHit NavMesh::nearest(Vec3 p, float maxDistance) const {
 }
 
 bool NavMesh::blocked(Vec3 a, Vec3 b, const NavOptions& options) const {
+    // Nearly all of them are elsewhere in the level, and this is asked for every link that a search looks at.
+    const Vec3 low = vmin(a, b) - Vec3{radius_, radius_, 0}, high = vmax(a, b) + Vec3{radius_, radius_, std::max(0.0f, settings_.bounds.max.z)};
     for (size_t i = 0; i < options.obstacleCount; ++i) {
         Aabb box = options.obstacles[i];
+        if (box.min.x > high.x || box.max.x < low.x || box.min.y > high.y || box.max.y < low.y || box.min.z > high.z || box.max.z < low.z) continue;
         if (!box.valid()) continue;
         box.min = box.min - Vec3{radius_, radius_, std::max(0.0f, settings_.bounds.max.z)};
         // What is no higher than a step is no obstacle. That also lets stairs pass over a wall that stands below them.

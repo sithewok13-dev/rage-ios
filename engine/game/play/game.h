@@ -192,6 +192,13 @@ public:
         std::vector<VehicleEvent> events;  // for the sound
     };
     Car* car() { return car_.get(); }
+    // Others that only stand there, as on the lift of a garage.
+    struct Parked {
+        EntityId entity;
+        std::unique_ptr<Car> car;
+        bool there = false;  // settled on its wheels
+    };
+    const std::vector<Parked>& parked() const { return parked_; }
     People* people() { return people_.get(); }
     const WayGuide& guide() const { return guide_; }
     Story* story() { return options_.story; }
@@ -203,6 +210,9 @@ public:
     void store();
     // Whether this is a good moment for saving: alive, on the ground, no fight, no cinematic.
     bool calm() const;
+    // Whether what is saved now is a good place to go on from for one who has to leave in the middle of a fight. The
+    // enemies will have lost sight of the player by then.
+    bool canLeave() const;
     // True once after something worth saving, as soon as it is calm, and otherwise now and then.
     bool takeSaveWish();
     float yaw() const { return yaw_; }
@@ -329,7 +339,8 @@ private:
     void movePlayer(const GameInput& in);
     void tendHealth(const GameInput& in);
     void useThings(const GameInput& in);
-    bool canReach(Vec3 eye, Vec3 thing, EntityId id, float slack = 30) const;  // slack: what is that close to it is not in the way
+    // `slack`: what is that close to it is not in the way; `barrier`: the same for what only stops the player.
+    bool canReach(Vec3 eye, Vec3 thing, EntityId id, float slack = 30, float barrier = 0) const;
     // With a story: people, ways out, the vehicle and things in reach. True if one of them has the use button.
     bool useStory(const GameInput& in, bool pressed);
     void beginStory();
@@ -372,6 +383,9 @@ private:
     void stepDirected();
     std::string partKey(const GamePart& part) const;
     void placeBodies();
+    void stepParked();
+    bool settled() const;
+    void buryDead();
     void message(std::string title, std::string text, float seconds);
     void checkpoint();
     void animateHands(float dt);
@@ -466,6 +480,7 @@ private:
     // Campaign.
     std::unique_ptr<People> people_;
     std::unique_ptr<Car> car_;
+    std::vector<Parked> parked_;
     Vec2 carLook_;
     struct News {
         std::string title, text;

@@ -93,6 +93,16 @@ TEST(weapons_come_from_their_decls) {
     CHECK(w.melee && w.blow.damage == 30 && w.blow.reach == 100);
 }
 
+TEST(only_the_rifle_has_its_own_scope) {
+    Rig r;
+    const std::string zoom = "{ edit = { ironSightZoom = { zoomedFOV = 60; zoomTime = 100; } scopeZoom = { num = 2; item[0] = { zoomedFOV = 20; zoomTime = 200; hideHandsOnZoom = true; scopeGuiNum = \"SCOPE_";
+    r.files["weapon/weapon/long"] = zoom + "RIFLE\"; } item[1] = { zoomedFOV = 7; } } hasScopeUpgrade = true; } }";
+    r.files["weapon/weapon/short"] = zoom + "MONOCULAR\"; } } } }";
+    WeaponDef w;
+    CHECK(readWeapon(*r.assets.decls, "weapon/long", w) && w.scoped && w.scopes.size() == 1 && std::fabs(w.scopes[0].fov - radians(20.0f)) < 1e-4f && std::fabs(w.zoomSeconds - 0.2f) < 1e-4f);
+    CHECK(readWeapon(*r.assets.decls, "weapon/short", w) && !w.scoped && std::fabs(w.zoomFov - radians(60.0f)) < 1e-4f);
+}
+
 TEST(guns_fire_on_and_shells_go_in_one_by_one) {
     WeaponDef rifle;
     rifle.automatic = true, rifle.clipSize = 30, rifle.interval = 0.1f;
