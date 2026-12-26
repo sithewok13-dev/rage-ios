@@ -532,6 +532,7 @@ private:
     const Entity* liftDown(bool& rides) const;
     EntityId blockedBy(const std::vector<Vec3>& line);
     EntityId switchedOff(const std::vector<Aabb>& closed) const;
+    bool aroundMovingLift(const Aabb& box) const;
     EntityId openerOfBar(EntityId bar) const;
     bool belowTheLevel() const;
     void makeRoom();  // around the player, if he is stuck in something

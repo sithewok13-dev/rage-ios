@@ -550,6 +550,7 @@ void Game::findWay() {
         if (dead && wayBlocked_ != kNoEntity) now.push_back(solids_->boxOf(wayBlocked_));
         std::vector<Aabb> still = narrow;
         for (const EntityId id : blockers_) still.push_back(solids_->boxOf(id));
+        for (std::vector<Aabb>* boxes : {&now, &still}) boxes->erase(std::remove_if(boxes->begin(), boxes->end(), [&](const Aabb& b) { return aroundMovingLift(b); }), boxes->end());
         const std::vector<Aabb>& closed = staysShut_.look(now, still, wayTo_, motion_.feet, 0.5f);
         wayBlocked_ = kNoEntity;
         const bool round = !closed.empty();
@@ -559,7 +560,7 @@ void Game::findWay() {
         if ((closed.size() != std::exchange(barsLooked_, closed.size()) || barsWait_ % kBarSeen == 0) && round && bars_.size() < 5)
             if (const EntityId id = switchedOff(closed); id != kNoEntity) bars_.push_back({id, solids_->boxOf(id)});
         // Something large that stands askew has a box that the player is within already: that counts as open. But it holds up.
-        barSeen_ = ahead != kNoEntity && ahead == std::exchange(barAhead_, ahead) ? barSeen_ + 1 : 0;
+        barSeen_ = ahead != kNoEntity && !aroundMovingLift(solids_->boxOf(ahead)) && ahead == std::exchange(barAhead_, ahead) ? barSeen_ + 1 : 0;
         if (barSeen_ > 0 && barSeen_ % kBarSeen == 0 && bars_.size() < 5 && std::none_of(bars_.begin(), bars_.end(), [&](const Bar& b) { return b.id == ahead; }) && openerOfBar(ahead) != kNoEntity) bars_.push_back({ahead, solids_->boxOf(ahead)});
         // To a store of bombs the bomb car goes, through where nobody walks.
         const Entity* goal = world_->get(o.entity);
@@ -875,6 +876,17 @@ void Game::addPassages() {
         for (const Entity& c : world_->entities())
             if (sameName(c.fields.text("scriptObject.plat_ref"), e.name)) world_->passages().push_back({low->origin, high->origin, kPlatform, c.id});
     }
+}
+
+// Some have a rail or a hatch that is shut as long as they move.
+bool Game::aroundMovingLift(const Aabb& box) const {
+    for (const World::Passage& p : world_->passages()) {
+        const Entity* const lift = world_->get(p.floor);
+        if (!lift || std::fabs(lift->origin.z - p.a.z) < 40 || std::fabs(lift->origin.z - p.b.z) < 40) continue;
+        for (const Vec3 end : {p.a, p.b})
+            if (box.overlaps({end - Vec3{p.radius, p.radius, 60}, end + Vec3{p.radius, p.radius, 120}})) return true;
+    }
+    return false;
 }
 
 // Whoever stands on a lift that is on the way has to set it going.

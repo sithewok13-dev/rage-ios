@@ -358,6 +358,26 @@ TEST(up_on_a_platform_the_arrow_leads_to_what_brings_the_vehicle_down) {
     CHECK(t.game().hud().way && t.game().wayOpener() == kNoEntity);
 }
 
+// A rail that is there only while the lift moves is not shut for good, so nobody has to go and open it.
+TEST(the_arrow_waits_for_a_lift_that_moves) {
+    for (const bool moves : {true, false}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.assets.script = "void open( entity a, entity b ) { $rail.hide(); }\n";
+        const auto shut = [](const std::string& name, int y) { return entity(name, "idDynamicEntity", at(0, y, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }"); };
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + shut("rail", -300) + shut("far", 400) + entity("deck", "idMover", at(0, -300, moves ? 300 : 600)) +
+                 entity("plate", "idTrigger", at(-600, 200, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } call = \"open\";");
+        CHECK(t.enter());
+        t.game().world().passages().push_back({{0, -300, 0}, {0, -300, 600}, 100, kNoEntity, false, t.game().world().find("deck")->id});
+        t.game().placePlayer({-60, -300, 1}, 0);
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.rig.run(12);
+        CHECK((t.game().wayOpener() == t.game().world().find("plate")->id) == !moves);
+    }
+}
+
 // Whatever moment before a cliff is saved: whoever goes on from there without doing anything is not lost.
 TEST(a_vehicle_saved_at_a_cliff_does_not_go_over_it) {
     int saved = 0;
