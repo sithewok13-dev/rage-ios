@@ -501,6 +501,7 @@ void Bandit::volley(Game& game, Vec3 from, Vec3 target, float spread) {
         float along = 0;
         const HitBox* part = nullptr;
         const bool met = foe_.alive && meets(game, from, stop, 15, &along, &part);
+        if (met) box = part;
         // A sentry of the player's may stand in between.
         Game::TargetHit other;
         if (Target* t = friendly() ? nullptr : game.friendOn(from, stop, other); t && (!met || other.fraction * length(stop - from) < along)) {
@@ -509,7 +510,6 @@ void Bandit::volley(Game& game, Vec3 from, Vec3 target, float spread) {
             game.strikeTarget(*t, {weapon_.damage * damageAt(weapon_, length(there - from)), weapon_.harm}, there, dir, entity_);
             continue;
         }
-        if (met) box = part;
         if (n < 3) game.tracer(at, met ? from + dir * along : stop);
         game.strikeThings(from, met ? from + dir * along : stop, weapon_.damage * damageAt(weapon_, length(stop - from)), weapon_.damageDecl, entity_);
         if (met) hurts += weapon_.damage * damageAt(weapon_, along);
@@ -1204,13 +1204,15 @@ void Bandit::pose() {
 }
 
 bool Bandit::hitBy(Vec3 a, Vec3 b, BodyHit& hit) {
-    const Vec3 middle = motion_.feet + Vec3{0, 0, 45 + hop_}, d = b - a;
+    // A ball around all of it. The large ones are three times as tall as others.
+    const float size = std::max(1.0f, std::max(eyeHeight_, whole_.height) / 100);
+    const Vec3 middle = motion_.feet + Vec3{0, 0, 45 * size + hop_}, d = b - a;
     const float t = clampf(dot(middle - a, d) / std::max(1e-6f, lengthSq(d)), 0, 1);
-    if (lengthSq(a + d * t - middle) > 95 * 95) return false;
+    if (lengthSq(a + d * t - middle) > 95 * 95 * size * size) return false;
     if (!model_ || model_->hitBoxes.empty()) {
         // No model: a cylinder will do.
         const Vec3 p = a + d * t;
-        if (flat(p - middle) > tuning_.capsule.radius || std::fabs(p.z - middle.z) > 45) return false;
+        if (flat(p - middle) > tuning_.capsule.radius || std::fabs(p.z - middle.z) > 45 * size) return false;
         hit.fraction = t, hit.box = nullptr;
         return true;
     }

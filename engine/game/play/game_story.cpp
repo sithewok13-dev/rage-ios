@@ -392,8 +392,8 @@ void Game::findWay() {
     // The paths are for characters, who are wider: the player also gets through gaps that are too narrow for them.
     const float spare = std::max(0.f, assets_.nav.agentRadius() - tuning_.capsule.radius);
     std::vector<Aabb> shut = solids_->obstacles(Mover::Player), walls = solids_->walls();
-    for (std::vector<Aabb>* list : {&shut, &walls})
-        for (Aabb& b : *list)
+    for (std::vector<Aabb>* all : {&shut, &walls})
+        for (Aabb& b : *all)
             for (const int k : {0, 1}) {
                 const float by = std::min(spare, (b.max[k] - b.min[k]) / 2);
                 b.min[k] += by, b.max[k] -= by;

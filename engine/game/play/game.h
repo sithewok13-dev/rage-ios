@@ -46,8 +46,8 @@ struct GameInput {
     int weapon = -1;               // take this one of Inventory::weapons()
     bool nextAmmo = false;         // load another kind
     bool throwItem = false, nextThrowable = false;
-    bool gadget = false;  // puts to use what HudState::gadget says
     bool nextScope = false;        // look closer through a scope, or not so close again
+    bool gadget = false;  // puts to use what HudState::gadget says
     bool melee = false;            // hit with what is in the hands; fists do that with `fire` too
     // While HudState::offer is set.
     bool accept = false, decline = false;
@@ -108,11 +108,6 @@ struct HudState {
     int weapons = 0;             // how many there are to choose from
     std::string throwable;       // empty: nothing to throw
     int throwables = 0, money = 0;
-    std::string gadget;          // the turret, bomb car or such that was used last; empty: there is none
-    int gadgets = 0;
-    float stronger = 0;          // seconds that the player still hits harder
-    bool remote = false;         // he steers something from afar: `fire` sets it off, `speed` is its own
-    float signal = 1;            // of the picture from there; 0: lost
     // Weapons with more to them.
     bool scope = false;          // the picture is seen through a scope; draw one over it
     int scopeLevel = 0, scopeLevels = 0;
@@ -120,6 +115,11 @@ struct HudState {
     float lock = 0;              // 0..1; at 1 the missile follows the machine at these angles from the middle of the view
     float lockYaw = 0, lockPitch = 0;  // radians; left and up are positive
     float heat = 0;              // 0..1 of a mounted gun
+    std::string gadget;          // the turret, bomb car or such that was used last; empty: there is none
+    int gadgets = 0;
+    float stronger = 0;          // seconds that the player still hits harder
+    bool remote = false;         // he steers something from afar: `fire` sets it off, `speed` is its own
+    float signal = 1;            // of the picture from there; 0: lost
     int ammoKinds = 0, throwableKinds = 0;  // there are of each to choose from, what is loaded included
     // Somebody talks.
     std::string speaker, subtitle;
@@ -444,6 +444,7 @@ private:
     std::string partKey(const GamePart& part) const;
     void placeBodies();
     float turnScale() const;
+    bool throughScope() const { return gun_.def().scoped && gun_.zoom() > 0.6f; }  // the eye is at it
     void stepParked();
     bool settled() const;
     void buryDead();
@@ -464,15 +465,15 @@ private:
     std::vector<Target*> targets_;
     std::vector<Hum> hums_;
     uint32_t harmKinds_ = kHarmHealth;
-    float playerDamage_ = 1;
-    struct Lens {
-        float fovX = 0, turn = 1, share = 0;
-    } lens_;
     std::unique_ptr<Allegiance> sides_;
     EncounterBoard board_;
     bool mixed_ = false;
     bool joins(const Entity& e);  // somebody who can fight, against the player or for them
     void mix();
+    float playerDamage_ = 1;
+    struct Lens {
+        float fovX = 0, turn = 1, share = 0;
+    } lens_;
     std::vector<std::unique_ptr<Bandit>> bandits_;
     std::unordered_map<EntityId, Bandit*> banditOf_;
     std::mt19937 rng_;

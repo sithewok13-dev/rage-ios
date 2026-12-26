@@ -13,11 +13,10 @@
 #include <cmath>
 #include <map>
 
-#include "engine/game/play/gadget.h"
 #include "engine/game/play/enemy_turret.h"
+#include "engine/game/play/gadget.h"
 #include "engine/game/play/part.h"
 #include "engine/game/vehicle/chase_camera.h"
-#include "engine/game/world/entities_regime.h"
 
 namespace rage::game {
 namespace {
@@ -138,18 +137,37 @@ public:
 // The car while the player steers it.
 class Remote : public Target {
 public:
-    Remote(const GadgetDef& d, GameAssets::Car& what, const BcmModel& level) : def(d), kind(what), spec(raised(what.spec)), ground(level), vehicle(spec, ground) {
+    Remote(const GadgetDef& d, GameAssets::Car& what, const BcmModel& level) : def(d), kind(what), floor(floorOf(what.spec)), spec(raised(what.spec, floor)), ground(level), vehicle(spec, ground) {
         camera.contents = kContentsSolid | kContentsMoveableClip;  // see room()
         camera.nearClearance = 6;
     }
     // The data has the camera so low that every stone hides the car. All of this is chosen by feel.
-    static VehicleSpec raised(VehicleSpec s) {
+    static VehicleSpec raised(VehicleSpec s, float floor) {
+        if (floor != 0) {
+            // This small one is modelled with its middle at zero, while a vehicle is to stand on z = 0.
+            float middle = 0, radius = 0;
+            for (WheelSpec& w : s.wheels) w.hub.z -= floor, middle += w.hub.x / float(s.wheels.size()), radius += w.radius / float(s.wheels.size());
+            s.box.min.z -= floor, s.box.max.z -= floor;
+            s.centreOfMass = {middle, 0, 1.25f * radius};
+        }
         s.camera.height = std::max(s.camera.height, 40.0f), s.camera.pitch = std::max(s.camera.pitch, 14.0f);
         s.acceleration *= 2.5f;  // light as it is, it gets up slopes
         return s;
     }
+    // How far below the zero of the model its wheels end; 0 if they about stand on it.
+    static float floorOf(const VehicleSpec& s) {
+        float z = 0;
+        for (const WheelSpec& w : s.wheels) z += (w.hub.z - w.radius) / float(s.wheels.size());
+        return std::fabs(z) > 1 ? z : 0;
+    }
+    void draw(DynamicFrame& frame, float ahead) {
+        const size_t first = frame.world.size();
+        kind.model.draw(vehicle, ahead, false, frame);
+        for (size_t i = first; i < frame.world.size(); ++i) frame.world[i].transform = frame.world[i].transform * Mat4::translation({0, 0, -floor});
+    }
     GadgetDef def;
     GameAssets::Car& kind;
+    float floor;
     VehicleSpec spec;
     VehicleGround ground;
     Vehicle vehicle;
@@ -171,8 +189,8 @@ class GadgetPart : public GamePart {
 public:
     const char* name() const override { return "gadgets"; }
 
-    // Earlier versions kept the player's own turrets as entities of the level; their saves still hold them.
     void begin(Game& g) override {
+        // Earlier versions kept the player's own turrets as entities of the level.
         std::vector<EntityId> old;
         for (const Entity& e : g.world().entities()) {
             const auto* t = dynamic_cast<const TurretLogic*>(e.logic.get());
@@ -285,7 +303,7 @@ public:
             skinningPalette(p->model->model.skeleton, p->joints, palette_);
             frame.pose(frame.add(p->model->mesh, p->at(ahead)), palette_.data(), palette_.size());
         }
-        if (remote_) remote_->kind.model.draw(remote_->vehicle, ahead, false, frame);
+        if (remote_) remote_->draw(frame, ahead);
     }
 
     void state(StateIo& io) override {

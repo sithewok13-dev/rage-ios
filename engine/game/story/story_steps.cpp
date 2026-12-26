@@ -60,7 +60,7 @@ const std::vector<StoryStep>& storySteps() {
             {"still", "game/wasteland2/distillery", "player_start_from_wasteland", {{subway + "stopthemutantexpansion", ready}, {subway + "defend_distillery", taken}},
              {{"weapon/regimeshotgun", 1}, {"weapon/regimemachinegun", 1}, {"ammo/shotgun/buckshot_standard", 50}, {"ammo/regimemachinegun/standard", 300}, {"inventory/health/bandages", 10}}, true},
             {"vault", under, "player_start_return", {{subway + "stopthemutantexpansion", done}, {subway + "findforemanjones", done}}, {}},
-            {"vault_in", "game/wasteland2/plaza", "player_start_from_subway", {{subway + "raidthegearheadvault", taken}}, {{"weapon/regimeshotgun", 1}, {"weapon/regimemachinegun", 1}, {"ammo/shotgun/buckshot_standard", 50}, {"ammo/regimemachinegun/standard", 300}, {"inventory/health/bandages", 10}}, true},
+            {"plaza", "game/wasteland2/plaza", "player_start_from_subway", {{subway + "raidthegearheadvault", taken}}, {{"weapon/regimeshotgun", 1}, {"weapon/regimemachinegun", 1}, {"ammo/shotgun/buckshot_standard", 50}, {"ammo/regimemachinegun/standard", 300}, {"inventory/health/bandages", 10}}, true},
             {"power", under, "player_start_return_from_vault", {{subway + "raidthegearheadvault", ready}}, {{"inventory/jobitems/plutonium_feltrite", 1}, {"inventory/jobitems/keys/management_office", 1}}},
             // With the cards from the first town.
             {"subway", under, "player_start_return_from_vault", {}, {{"inventory/cardsets/basic_cardset", 1}, {"inventory/collectorcard/settler_mayor_clayton", 1}, {"inventory/collectorcard/settler_sheriff_black", 1}}, true},

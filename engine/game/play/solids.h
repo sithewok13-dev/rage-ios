@@ -52,8 +52,8 @@ struct SolidShape {
     TriangleBvh mesh;  // what stops anyone
     // By Mover, if that is less: some only keep the enemies out of a place, or only the player.
     std::unique_ptr<TriangleBvh> only[2];
-    std::vector<Aabb> ladders;
     std::vector<Aabb> avoid;     // stops nobody, but characters go round it while its entity is on
+    std::vector<Aabb> ladders;
     std::vector<Aabb> parts[2];  // boxes that together cover it, for path finding; a frame is not one big block
     const TriangleBvh& stops(Mover m) const { return only[size_t(m)] ? *only[size_t(m)] : mesh; }
 };
@@ -123,11 +123,11 @@ private:
         Axis axis;
         Aabb box;  // in the world
         bool present = false, blocksPaths = false, solid = true, moves = false, seeksEnds = false;
-        std::vector<Ladder> ladders;
-        std::vector<Aabb> parts[2];  // in the world, by Mover
         bool moved = false;  // in the last step, from here:
         Vec3 oldOrigin;
         Axis oldAxis;
+        std::vector<Ladder> ladders;
+        std::vector<Aabb> parts[2];  // in the world, by Mover
         Vec3 offset = {};  // from the entity
         Axis turn = {};
         Vec3 of = {};      // the entity's place then

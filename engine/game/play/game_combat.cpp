@@ -1,6 +1,5 @@
 // The part of Game that deals with weapons: what the player holds, throws, hits and picks up, and what flies
 // through the level.
-#include "engine/game/play/game.h"
 #include "engine/game/town/town_part.h"
 #include "engine/game/play/part.h"
 
@@ -742,12 +741,11 @@ void Game::strikeTarget(Target& what, const Harm& full, Vec3 at, Vec3 direction,
 void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by, uint32_t kinds) {
     // Nothing that the player does hurts a friend.
     if (by == world_->player() && who.friendly()) return;
-    if (by == world_->player()) damage *= playerDamage_;
     harmKinds_ = who.struckBy = kinds;
     if (kinds & kHarmEmp) who.shortOut(*this);
     if (kinds & kHarmElectric) glow(at, 46, {0.4f, 0.65f, 1, 0.9f}, 0.25f);
     bool stopped = false;
-    damage = who.takes(*this, where, damage, by == world_->player() ? playerEye() : at - direction * 100, !where, stopped);
+    damage = who.takes(*this, where, damage * (by == world_->player() ? playerDamage_ : 1), by == world_->player() ? playerEye() : at - direction * 100, !where, stopped);
     if (damage > 0 && !stopped) blood(at, direction);
     if ((kinds & kHarmElectric) && !stopped && !who.controlled()) who.shock(*this, kShockFor);
     if (by == world_->player()) {
