@@ -1027,7 +1027,31 @@ int main(int argc, char** argv) {
             for (const Entity& e : s.game->world().entities())
                 if (e.present() && sameName(e.fields.text("aiEditable.interactions.playerInteraction"), talks)) who = e.id;
             People* people = s.game->people();
-            while (who != kNoEntity && people && people->usable() != who && before(end)) s.step(s.bot->meet(people->find(who)->head()));
+            // Who has nothing to say cannot be talked to, however one stands.
+            const auto silent = [&] {
+                const Field* d = s.assets.decls->find("aiplayerinteraction", talks);
+                Story* const story = s.game->story();
+                return !d || !story || chooseTalk(readInteractions(*d), s.game->world().jobs(), story->query(), story->heard()).what == TalkChoice::What::Nothing;
+            };
+            // Up to him, and where he does not answer, for he may have a wall at his back, around him.
+            double since = -1, begun = s.game->seconds();
+            float turn = 0;
+            while (who != kNoEntity && people && people->usable() != who && before(end)) {
+                const Vec3 head = people->find(who)->head(), d = head - s.game->playerEye();
+                const double now = s.game->seconds();
+                if (since < 0 && length(Vec3{d.x, d.y, 0}) > 95 && now - begun < 40) {
+                    s.step(s.bot->meet(head));
+                    continue;
+                }
+                if (since < 0) since = now;
+                if (now - since > 5) since = now, turn += kPi / 4;
+                const Vec3 beside = head + Vec3{110 * std::cos(turn), 110 * std::sin(turn), -70};
+                s.step(now - since < 3.5 && !s.bot->arrived(beside, 25) ? s.bot->toward(beside, false) : s.bot->look(head));
+            }
+            if (who != kNoEntity && people && people->usable() != who && silent()) {
+                std::printf("  %s has nothing to say now\n", talks.c_str());
+                continue;
+            }
             if (who == kNoEntity || !people || people->usable() != who) fail("visit " + talks), s.state();
         } else if (c == "take") {
             const std::string name = word();
