@@ -7,7 +7,7 @@ namespace rage::game {
 void Armour::read(const Field& edit) {
     zones_.clear();
     ++version_;
-    for (const Field* g : edit.list("damageGroups")) {
+    for (const Field* g : edit.list("actorEditable.damageGroups")) {
         const std::string name = lowerName(g->text("groupName"));
         if (name.empty()) continue;
         // Some list a group twice; what comes later replaces it.
@@ -26,6 +26,7 @@ void Armour::read(const Field& edit) {
         if (Zone* z = zone(lowerName(name))) z->points = 0;
     most_ = std::clamp(float(edit.number("maxShieldPoints", edit.number("shieldPoints"))), 0.0f, 100000.0f);
     shield_ = std::clamp(float(edit.number("shieldPoints")), 0.0f, most_);
+    carry_ = std::clamp(float(edit.number("aiEditable.attachment.damageScale", 1)), 0.0f, 1.0f);
     bleed_ = std::clamp(float(edit.number("shieldBleedThrough", 0.5)), 0.0f, 1.0f);
 }
 
@@ -90,8 +91,9 @@ Armour::Blow Armour::block(float damage) {
     if (shield_ <= 0) return b.damage = damage, b;
     b.stopped = true;
     // Of the shot that breaks it, a share of what is left over goes on.
-    if (damage >= shield_) b.damage = (damage - shield_) * bleed_, b.shieldBroke = true;
-    shield_ = std::max(0.0f, shield_ - damage);
+    const float worn = damage * carry_;
+    if (worn >= shield_) b.damage = (damage - shield_ / std::max(carry_, 1e-3f)) * bleed_, b.shieldBroke = true;
+    shield_ = std::max(0.0f, shield_ - worn);
     return b;
 }
 

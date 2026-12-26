@@ -32,7 +32,7 @@ public:
         bool shieldBroke = false;
     };
 
-    // Of an actor with these fields: damageGroups, aiEditable.spawnSettings.missingArmor, shieldPoints.
+    // Of an actor with these fields: actorEditable.damageGroups, aiEditable.spawnSettings.missingArmor, shieldPoints.
     void read(const Field& edit);
 
     // A bullet or a blow to one part; an unknown or empty group is plain skin. `pierces`: a damage that ignores armour.
@@ -63,6 +63,7 @@ private:
 
     std::vector<Zone> zones_;
     float shield_ = 0, most_ = 0, bleed_ = 0.5f;
+    float carry_ = 1;  // of the damage to a carried shield
     uint32_t version_ = 0;
 };
 
