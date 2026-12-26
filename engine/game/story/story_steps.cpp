@@ -98,6 +98,8 @@ const std::vector<StoryStep>& storySteps() {
             {"power_done", under, "player_start_return", {{subway + "raidthegearheadvault", done}, {subway + "infiltratethepowerplant", ready}}, {}},
             {"canyon", "game/wasteland2/jackalcanyon", "player_start_from_wasteland", {{subway + "infiltratethepowerplant", done}, {subway + "winninginfluencewithredstone", done}, {subway + "retrieve_ark_equipment", taken}}, {}},
             {"war", under, "player_start_return", {{subway + "infiltratethepowerplant", done}, {subway + "winninginfluencewithredstone", done}, {subway + "retrieve_ark_equipment", ready}}, {{"inventory/jobitems/ark_equipment", 1}}},
+            {"bridge", "game/wasteland2/wasteland2", "player_start_subwaytown_vehicle", {{subway + "retrieve_ark_equipment", done}, {subway + "hidden/delay_assault_bridge", done}, {subway + "assault_the_bridge", taken}},
+             {{"weapon/regimeshotgun", 1}, {"weapon/regimemachinegun", 1}, {"ammo/shotgun/buckshot_standard", 50}, {"ammo/regimemachinegun/standard", 300}, {"inventory/health/bandages", 10}}, true},
             {"bridge_done", under, "player_start_return", {{subway + "retrieve_ark_equipment", done}, {subway + "hidden/delay_assault_bridge", done}, {subway + "assault_the_bridge", ready}}, {}},
         };
     }();

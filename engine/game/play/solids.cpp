@@ -389,6 +389,7 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
         i.blocksPaths = !door && !still;  // characters open doors, and the ways go around what always stands there
         i.solid = !obstacle;
         i.moves = mover;
+        i.pushes = mover && !e.fields.boolean("noPush", true);
         place(i, e);
         items_.push_back(std::move(i));
     }
@@ -421,10 +422,12 @@ void LevelSolids::add(const World& level, EntityId entity, std::shared_ptr<const
 
 void LevelSolids::follow(const World& level) {
     bool changed = false;
+    appeared_ = false;
     for (Item& i : items_) {
         const Entity& e = level.entities()[size_t(i.entity)];
         const bool here = e.present() && !e.passable && !(e.logic && e.logic->passable());
         changed |= i.present != here;
+        appeared_ |= here && !i.present;
         i.moved = false;
         i.present = here;
         if (!i.present) continue;
@@ -499,6 +502,50 @@ bool LevelSolids::carried(Mover mover, const Capsule& c, Vec3 feet, Vec3& to) co
     return false;
 }
 
+bool LevelSolids::pushed(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to) const {
+    constexpr float kLeap = 60;  // as above
+    const float slack = 0.02f * c.radius;
+    for (const Item& i : items_) {
+        if (!i.moved || !i.pushes || !i.present || !i.solid || !i.box.overlaps(capsuleBox(c, feet, 0))) continue;
+        float in = 0, was = 0;
+        nearPlaced(i.shape->stops(mover), i.origin, i.axis, c, feet, 0, [&](const Contact& k) { in = std::max(in, k.depth); });
+        if (in <= slack) continue;
+        nearPlaced(i.shape->stops(mover), i.oldOrigin, i.oldAxis, c, feet, 0, [&](const Contact& k) { was = std::max(was, k.depth); });
+        if (in <= was) continue;  // it goes away from him
+        const Vec3 there = i.origin + i.axis.toWorld(i.oldAxis.toLocal(feet - i.oldOrigin));
+        if (lengthSq(there - feet) > kLeap * kLeap) continue;
+        // Not into a wall, or through the floor. Where he is in something already it may stay so, but not get worse.
+        Contact k;
+        const Query q(*this, mover, self);
+        const float before = q.deepest(c, feet, slack, k) ? k.depth : slack;
+        if (q.deepest(c, there, std::max(before, 0.1f * c.radius), k)) continue;
+        return to = there, true;
+    }
+    return false;
+}
+
+bool LevelSolids::freePlace(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to) const {
+    constexpr int kTurns = 16;
+    const Query q(*this, mover, self, true, false);
+    // Not half over an edge, from where he would slip off.
+    const Capsule thin{0.3f * c.radius, c.height};
+    Contact k;
+    if (!q.deepest(c, feet, 0.25f * c.radius, k)) return false;
+    const EntityId on = under(c, feet);
+    bool found = false;
+    for (float away = 0.25f * c.radius; away <= 3 * c.radius; away += 0.25f * c.radius)
+        for (int i = 0; i < kTurns; ++i) {
+            const float a = 2 * kPi * float(i) / kTurns;
+            const Vec3 at = feet + Vec3{std::cos(a) * away, std::sin(a) * away, 0.03f * c.radius};
+            if (q.deepest(c, at, 0.05f * c.radius, k) || !q.support(thin, at, 0.3f * c.radius, 0.7f)) continue;
+            const bool same = under(c, at) == on;
+            if (!same && found) continue;
+            to = at, found = true;
+            if (same) return true;
+        }
+    return found;
+}
+
 bool LevelSolids::Query::deepest(const Capsule& c, Vec3 feet, float tolerance, Contact& out) const {
     bool found = deepestContact(s_.world_.solid(), c, feet, tolerance, out);
     Contact k;
@@ -566,6 +613,23 @@ bool LevelSolids::trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, Entity
         if (entity) *entity = i.entity;
     }
     return found;
+}
+
+bool LevelSolids::lifts(Vec3 middle, Vec3& by) const {
+    constexpr float kBelow = 90, kLeap = 60;
+    constexpr uint32_t kHolds = kContentsSolid | kContentsVehicleClip;
+    TraceHit hit;
+    for (const Item& i : items_) {
+        if (!i.moved || !i.present || !i.solid) continue;
+        const Vec3 local = i.oldAxis.toLocal(middle - i.oldOrigin), moved = i.origin + i.axis.toWorld(local) - middle;
+        if (lengthSq(moved) > kLeap * kLeap || !toWorld(i.shape->mesh.bounds(), i.oldOrigin, i.oldAxis).overlaps({middle - Vec3{1, 1, kBelow}, middle + Vec3{1, 1, 1}})) continue;
+        if (!traceSegment(i.shape->model, local, i.oldAxis.toLocal(middle - Vec3{0, 0, kBelow} - i.oldOrigin), kHolds, hit)) continue;
+        const Vec3 at = i.oldOrigin + i.oldAxis.toWorld(hit.position), n = i.oldAxis.toWorld(hit.normal);
+        // Unless it stands on the ground above that.
+        if (n.z < 0.6f || traceSegment(world_.model(), middle, at + Vec3{0, 0, 2}, kHolds, hit)) continue;
+        return by = moved, true;
+    }
+    return false;
 }
 
 void LevelSolids::near(Vec3 at, float distance, std::vector<VehicleGround::Placed>& out) const {

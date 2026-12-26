@@ -1,4 +1,5 @@
 // The scripts of levels, with made-up ones.
+#include "engine/game/world/game_level.h"
 #include "engine/game/world/script_machine.h"
 #include "engine/game/world/tests/world_rig.h"
 
@@ -152,4 +153,66 @@ TEST(arriving_opens_a_gate_but_never_closes_it) {
     CHECK(!closed());
     r.world.activateByName("relay", kNoEntity), r.steps(3);
     CHECK(closed());
+}
+
+TEST(a_script_includes_others) {
+    const std::map<std::string, std::string> files = {
+        {"maps/game/one/one.script", "// #include \"no.script\"\n#include \"../../../script/jobs/Bridge.script\" // of the bridge\n  #include \"missing.script\"\n#include \"../../../../../outside.script\"\nvoid main() { b = b + 1; }\n"},
+        {"script/jobs/bridge.script", "#include \"bridge.script\"\nfloat b;"},
+    };
+    std::vector<std::string> asked;
+    const std::string text = withIncludes("maps/game/one/one.script", [&](const std::string& file, std::string& into) {
+        asked.push_back(file);
+        const auto it = files.find(file);
+        return it != files.end() && (into = it->second, true);
+    });
+    CHECK(text == "// #include \"no.script\"\nfloat b;\nvoid main() { b = b + 1; }\n");
+    CHECK((asked == std::vector<std::string>{"maps/game/one/one.script", "script/jobs/bridge.script", "maps/game/one/missing.script"}));
+}
+
+TEST(a_level_saved_with_a_part_of_its_script_goes_on_with_all_of_it) {
+    const std::string part = "float n; void go( entity a, entity b ) { n = n + 1; sys.wait( 2 ); }", rest = "object box { float opened; void init(); void onTrigger( entity a ); }; void box::init() { opened = 1; } void box::onTrigger( entity a ) { opened = 2; }\nvoid main() { n = 100; }";
+    const std::string level = entity("world", "idWorldspawn", "") + relay("one", "go") + entity("crate", "idDynamicEntity", "scriptObject = { type = \"box\"; }");
+    for (const float seconds : {3.0f, 0.5f}) {
+        Rig r;
+        useLevelScript(r.world, part, {"go"});
+        CHECK(r.load(level));
+        r.world.spawnPlayer();
+        r.world.activateByName("one", r.world.player());
+        r.steps(int(seconds * 60));
+        r.world.find("crate")->hidden = true;
+        const std::vector<uint8_t> bytes = r.world.saveState();
+        Rig s;
+        useLevelScript(s.world, part + rest);
+        WorldOptions o;
+        o.state = &bytes, o.resume = true;
+        CHECK(s.load(level, o));
+        // Only while nothing of it is going on.
+        CHECK(s.world.stateProblem().empty() == (seconds > 2) && s.world.find("crate")->hidden == (seconds > 2));
+        if (seconds < 2) continue;
+        s.steps(5);
+        CHECK(scriptGlobal(s.world, "n").number == 100 && scriptMember(s.world, s.world.find("crate")->id, "opened").number == 1);
+        s.world.activateByName("crate", s.world.player());
+        s.steps(5);
+        CHECK(scriptMember(s.world, s.world.find("crate")->id, "opened").number == 2);
+    }
+}
+
+TEST(a_level_saved_without_a_script_gets_its_parts) {
+    const std::string level = entity("world", "idWorldspawn", "") + entity("gate", "idMover", "scriptObject = { type = \"gate\"; shut = \"1\"; }") + entity("crate", "idDynamicEntity", "");
+    Rig r;
+    CHECK(r.load(level));
+    r.world.spawnPlayer(), r.steps(30);
+    r.world.find("crate")->hidden = true;
+    const std::vector<uint8_t> bytes = r.world.saveState();
+    Rig s;
+    useLevelScript(s.world, "object gate { float shut; void onTrigger( entity a ); };\nvoid gate::onTrigger( entity a ) { shut = 0; }\n", {"gate"});
+    WorldOptions o;
+    o.state = &bytes, o.resume = true;
+    CHECK(s.load(level, o));
+    CHECK(s.world.stateProblem().empty() && s.world.find("crate")->hidden);
+    const EntityId gate = s.world.find("gate")->id;
+    CHECK(scriptMember(s.world, gate, "shut").truth());
+    s.world.activateByName("gate", s.world.player()), s.steps(3);
+    CHECK(!scriptMember(s.world, gate, "shut").truth());
 }

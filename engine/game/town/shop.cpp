@@ -4,6 +4,8 @@
 #include <cmath>
 #include <set>
 
+#include "engine/game/play/weapon.h"
+
 namespace rage::game {
 namespace {
 
@@ -72,6 +74,8 @@ Offer Shop::offer(const Goods& g) const {
     const float off = part ? 0 : clothesOf(decls_, purse_.items()).discount;
     o.cost = std::max(1, int(std::ceil(double(g.price) * o.count / g.bundle * (1 - double(off)) - 1e-4)));
     using State = Offer::State;
+    WeaponDef gun;
+    if (g.kind == Goods::Kind::Weapon && o.have == 0 && readWeapon(decls_, g.item, gun)) o.rounds = roundsFor(gun, purse_.count);
     if (g.once && o.have > 0) o.state = State::Owned;
     else if (o.have >= g.most) o.state = State::Full;
     else if (purse_.count(o.money) < o.cost) o.state = State::TooDear;

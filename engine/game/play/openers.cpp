@@ -1,4 +1,5 @@
 #include "engine/game/play/openers.h"
+#include "engine/game/world/entities.h"
 
 #include <algorithm>
 #include <cctype>
@@ -133,6 +134,30 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from) const {
         }
         if (best != kNoEntity) return best;
         now = std::move(next);
+    }
+    return kNoEntity;
+}
+
+std::vector<EntityId> Openers::heldBy(World& world, const Entity& lock) {
+    constexpr float kReach = 130, kSame = 8;
+    std::vector<EntityId> out;
+    float best = kReach;
+    for (const bool find : {true, false})
+        for (const Entity& d : world.entities()) {
+            const float away = d.present() ? length(d.origin - lock.origin) : kReach;
+            if (away >= kReach || (!find && away > best + kSame)) continue;
+            if (const DoorLogic* door = doorOf(world.get(d.id)); !door || !door->locked()) continue;
+            if (find) best = std::min(best, away);
+            else out.push_back(d.id);
+        }
+    return out;
+}
+
+EntityId Openers::lockOn(World& world, const Entity& door, const std::function<bool(const std::string& item)>& has) {
+    for (const Entity& e : world.entities()) {
+        if (e.className != "idProp_LockGrinder" || !e.present() || !world.promptOf(e) || !has(lowerName(e.fields.text("requiredInvDecl", "inventory/lockgrinder")))) continue;
+        const std::vector<EntityId> held = heldBy(world, e);
+        if (std::find(held.begin(), held.end(), door.id) != held.end()) return e.id;
     }
     return kNoEntity;
 }

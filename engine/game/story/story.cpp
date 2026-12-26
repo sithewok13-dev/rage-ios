@@ -828,6 +828,8 @@ const Entity* Story::wayOut(World& world, const std::function<bool(const std::st
     return nullptr;
 }
 
+constexpr float kBesideMark = 600, kAboveWayOut = 350;
+
 Objective Story::objectiveOf(World& world, const std::string& newest, bool outside) {
     Objective o;
     const auto there = [&](const Entity* e) { return placeIs(world, e, o); };
@@ -849,11 +851,32 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
     const Field* note = decls_.find("jobnotes", newest);
     if (!note) return o;
     o.job = lowerName(note->text("edit.jobDeclReference"));
-    if (there(world.find(note->text("edit.waypointEntOverride")))) return o;
+    // A mere mark may have something beside it that is to be used and brings another note of the job: then that.
+    const auto beside = [&] {
+        const Entity* const mark = world.get(o.entity);
+        if (!mark || mark->className != "idEntity") return;
+        std::set<std::string> givers;
+        for (const Entity& g : world.entities())
+            if (g.className == "idTarget_GiveJobNote" && g.active && !sameName(g.fields.text("jobNote"), newest))
+                if (const Field* n = decls_.find("jobnotes", g.fields.text("jobNote")); n && sameName(n->text("edit.jobDeclReference"), o.job)) givers.insert(lowerName(g.name));
+        const Entity* best = nullptr;
+        float least = kBesideMark;
+        for (const Entity& e : world.entities())
+            if (const float far = length(e.origin - mark->origin); far < least && e.present() && std::any_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return givers.count(lowerName(t)) != 0; }) && world.promptOf(e)) best = &e, least = far;
+        // Or it hangs above a way out.
+        if (!best) {
+            least = kAboveWayOut;
+            for (const Entity& e : world.entities())
+                if (e.className == "idVolume_ShowGui_Leveltransition" && e.present() && e.clipBounds.valid())
+                    if (const float far = length(e.clipBounds.center() - mark->origin); far < least) best = &e, least = far;
+        }
+        there(best);
+    };
+    if (there(world.find(note->text("edit.waypointEntOverride")))) return beside(), o;
     const Field* job = decls_.find("job", o.job);
     if (!job) return o;
     const bool ready = jobs_.state(o.job) == JobState::ReadyToTurnIn;
-    if (firstOf(*job, ready ? "edit.readyToTurnInMiniMapCompletionEnt" : "edit.acceptedMiniMapTravelEnt")) return o;
+    if (firstOf(*job, ready ? "edit.readyToTurnInMiniMapCompletionEnt" : "edit.acceptedMiniMapTravelEnt")) return beside(), o;
 
     std::set<std::string> maps;  // it is about these
     for (const std::string& map : job->names("edit.relevantMaps")) maps.insert(levelOf(map));
@@ -943,6 +966,7 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
     // Not out of a level that has not brought yet what it is there for, whoever sent the player.
     for (const auto& [name, state] : jobs_.states())
         if (const Field* under = state == JobState::Accepted ? decls_.find("job", name) : nullptr; under && mapsOf(*under).count(map_)) return o;
+    // The level it is about, unless this is the one.
     if (!here) wayOut([&](const std::string& map) { return maps.count(map) != 0; });
     // Or it names a place that is not here: then outside, unless something here is to come first. A level that it is about says itself what to do.
     if (const std::vector<std::string> to = job->names("edit.acceptedMiniMapTravelEnt"); outside && !here && !o.hasPlace && !isOpenCountry(map_) && !to.empty() && std::none_of(to.begin(), to.end(), [&](const std::string& n) { return world.find(n); })) wayOut(isOpenCountry);
