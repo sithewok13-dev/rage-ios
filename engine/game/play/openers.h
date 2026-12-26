@@ -1,6 +1,6 @@
 // Doors that only the mission opens: who has to do with that, and so where the player has to go first. The search goes
 // from the door backwards, over the level's script, over targets, and over what sets off something when it dies, up to a
-// trigger that waits for the player, a switch that he can use, or somebody who has to die.
+// trigger that waits for the player, a switch to use, or somebody who has to die.
 #pragma once
 #include <map>
 #include <string>
