@@ -113,7 +113,7 @@ const char* kUsage =
     "  ride ENTITY|X,Y,Z SECONDS   the same, but only for so long\n"
     "  thumb CLUMSY BOOST          how the bot drives: 0 to 1, and 0 or 1\n"
     "  visitmap MAP                into that level, whatever the story says of it\n"
-    "  enter RACE                  as if somebody had taken the entry for it; then travel\n"
+    "  entry RACE                  as if somebody had taken the entry for it; then travel\n"
     "  race [SKILL SECONDS]        another one drives the race, that well\n"
     "  travel [MAP]                use the way out in front; the next level loads\n"
     "  resume                      save, go on from the file, and compare\n"
@@ -1337,11 +1337,11 @@ int main(int argc, char** argv) {
                 from.yaw = yaw + kPi, from.pitch = -0.27f, from.roll = 0;
                 s.shot(name, &from);
             }
-        } else if (c == "enter") {
+        } else if (c == "entry") {
             // Off to a race without anybody who would take the entry; "travel MAP" is next.
             RaceDef def;
             const std::string name = word();
-            if (!s.campaign || !readRace(*s.assets.decls, name, def) || !enterRace(*s.assets.decls, s.campaign->story(), def, 1, s.game->world().map(), "")) fail("enter " + name);
+            if (!s.campaign || !readRace(*s.assets.decls, name, def) || !enterRace(*s.assets.decls, s.campaign->story(), def, 1, s.game->world().map(), "")) fail("entry " + name);
         } else if (c == "race" || c == "racers") {
             // Another one drives, that well (1 is as good as the others), for so many seconds or until the end.
             Race* race = Race::of(*s.game);

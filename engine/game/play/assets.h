@@ -14,6 +14,7 @@
 #include "engine/game/cinematic/music_cues.h"
 #include "engine/game/play/bandit_moves.h"
 #include "engine/game/play/character_model.h"
+#include "engine/game/play/cloth.h"
 #include "engine/game/play/level_effects.h"
 #include "engine/game/play/script_flights.h"
 #include "engine/game/play/senses.h"
@@ -74,6 +75,7 @@ struct GameAssets {
         bool blinks = false;  // only marks where something can be put
     };
     std::set<std::string> switched;             // surfaces that the level hides and shows, in lower case
+    std::map<ClothShape, uint32_t> cloths;      // their meshes
     std::map<std::string, uint32_t> props;      // static models of things that fly, by lower case name; kNone if absent
     std::map<std::string, ObjectMesh> objects;  // level objects that may move, by lower case name of the entity
     EffectMeshes effects;
