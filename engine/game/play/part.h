@@ -119,6 +119,7 @@ std::unique_ptr<GamePart> makeStanleyPart();    // stanley_part.cpp
 std::unique_ptr<GamePart> makeRacePart();       // race/race_part.cpp
 std::unique_ptr<GamePart> makePaddockPart();    // race/paddock_part.cpp
 std::unique_ptr<GamePart> makeContestPart();    // contest_part.cpp
+std::unique_ptr<GamePart> makeDefibPart();      // defib_part.cpp
 std::unique_ptr<GamePart> makeGiantPart();      // huge_mutant.cpp
 
 }  // namespace rage::game

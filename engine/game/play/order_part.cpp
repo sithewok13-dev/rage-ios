@@ -40,8 +40,8 @@ public:
         if (e.type == Event::Type::Died) return hasten(game, *self);
         if (self->actor->dead) return;
         if (e.type == Event::Type::Spawned || e.type == Event::Type::Shown) {
-            // One whose model is a corpse is only there to fall.
-            if (self->present() && lowerName(self->fields.text("renderModelInfo.model")).compare(0, 16, "settlers/corpse/") == 0) return game.world().damage(self->id, 1e6f, kNoEntity);
+            // One whose model is a corpse is only there to fall. But someone alive looks like that as well: whose death matters.
+            if (self->present() && self->fields.text("aiEditable.death.trigger").empty() && lowerName(self->fields.text("renderModelInfo.model")).compare(0, 16, "settlers/corpse/") == 0) return game.world().damage(self->id, 1e6f, kNoEntity);
             return start(game, *self, false);
         }
         if (e.type != Event::Type::Signal) return;

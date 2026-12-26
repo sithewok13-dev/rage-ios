@@ -83,4 +83,4 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageTestCrash signal` or `exception` | crash after three seconds |
 | `-RageSettings "left_handed 100"` | these settings instead of those that are kept; hundredths, see `settings.cpp` |
 | `-RageHudPreview YES` | show the controls of a mission over the test level |
-| `-RageHudScene drive`, `hint`, `talk` or `offer` | with it, what that shows in a vehicle, with a hint on foot, in a conversation, or for a job |
+| `-RageHudScene drive`, `hint`, `talk`, `offer` or `rise` | with it, what that shows in a vehicle, with a hint on foot, in a conversation, for a job, or to get up again |

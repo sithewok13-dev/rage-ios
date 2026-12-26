@@ -1,8 +1,12 @@
 #include "engine/game/play/openers.h"
 #include "engine/game/world/entities.h"
+#include "engine/game/world/entities_common2.h"
+#include "engine/game/world/entities_regime.h"
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -42,9 +46,11 @@ std::string wordBefore(const std::string& s, size_t at) {
 }  // namespace
 
 void Openers::read(std::string_view script) {
-    functions_.clear();
+    functions_.clear(), known_ = nullptr;
     const std::string s = withoutComments(script);
     std::string function;
+    std::unordered_map<std::string, std::set<std::string>> callers;  // of the methods of an object, among each other
+    std::map<std::string, float> rises, falls;
     int depth = 0;
     for (size_t i = 0; i < s.size(); ++i) {
         if (s[i] == '{') {
@@ -52,11 +58,19 @@ void Openers::read(std::string_view script) {
             const size_t close = s.find_last_of(')', i), open = close == s.npos ? s.npos : s.find_last_of('(', close);
             const size_t before = s.find_last_of(";}", i);
             function = open == s.npos || (before != s.npos && before > open) ? "" : lowerName(wordBefore(s, open));
-            // Of an object, only what happens to it from outside: somebody uses it, or something sets it off.
-            const auto ends = [&](std::string_view with) { return function.size() > with.size() && function.compare(function.size() - with.size(), with.size(), with) == 0; };
-            if (function.find(':') != function.npos && !ends("::use") && !ends("::ontrigger")) function.clear();
         } else if (s[i] == '}') {
             depth = std::max(0, depth - 1);
+        } else if (s[i] == '(' && depth && function.find("::") != function.npos) {
+            std::string called = lowerName(wordBefore(s, i));
+            if (called.compare(0, 5, "self.") == 0) called.erase(0, 5);
+            // One that goes up by so much, and down again.
+            const size_t object = function.find("::");
+            if (called == "move" && function.compare(object, function.npos, "::ontrigger") == 0) {
+                const std::string how = lowerName(s.substr(i + 1, 40));
+                const size_t up = how.find("dir_up"), down = how.find("dir_down"), comma = how.find(','), end = how.find(')');
+                if (comma < end && end != how.npos && std::min(up, down) < comma) (up < down ? rises : falls)[function.substr(0, object)] = std::strtof(how.c_str() + comma + 1, nullptr);
+            }
+            if (!called.empty()) callers[function.substr(0, function.find(':')) + "::" + called].insert(function);
         } else if (s[i] == '$' && depth && !function.empty()) {
             size_t end = i + 1;
             while (end < s.size() && letter(s[end])) ++end;
@@ -73,27 +87,72 @@ void Openers::read(std::string_view script) {
             i = end - 1;
         }
     }
+    lifts_.clear();
+    for (const auto& [object, height] : rises)
+        if (const auto f = falls.find(object); f != falls.end() && f->second == height && height > 0) lifts_[object] = height;
+    // Of an object, only what happens to it from outside: somebody uses it, or something sets it off. The rest is what
+    // these two do.
+    const auto outside = [](const std::string& f) {
+        const size_t at = f.find("::");
+        return at == f.npos || f.substr(at) == "::use" || f.substr(at) == "::ontrigger";
+    };
+    for (auto& entry : functions_) {
+        std::vector<std::string> all = entry.second;
+        std::set<std::string> seen(all.begin(), all.end());
+        for (size_t i = 0; i < all.size(); ++i)
+            if (const auto c = outside(all[i]) ? callers.end() : callers.find(all[i]); c != callers.end())
+                for (const std::string& by : c->second)
+                    if (seen.insert(by).second) all.push_back(by);
+        all.erase(std::remove_if(all.begin(), all.end(), [&](const std::string& f) { return !outside(f); }), all.end());
+        entry.second = std::move(all);
+    }
     for (auto it = functions_.begin(); it != functions_.end();) it = it->second.empty() ? functions_.erase(it) : std::next(it);
 }
 
-EntityId Openers::find(World& world, const Entity& door, Vec3 from) const {
-    // Who points at whom, the other way round.
-    std::unordered_map<std::string, std::vector<EntityId>> by, calls;
+bool Openers::shot(const Entity& e) {
+    return (e.className == "idProp_Breakable" || e.className == "idBreakable") && e.present() && !e.targets.empty();
+}
+
+bool Openers::taken(const Entity& e) { return e.present() && !e.targets.empty() && !e.actor && !e.fields.text("inventoryDecl").empty(); }
+
+// What feeds a field with power, and can be shot.
+bool Openers::isLiveCore(World& world, const Entity& e) {
+    const RegimeTileLogic* const tile = e.className == "idRegimeTile" && e.present() ? tileOf(world.get(e.id)) : nullptr;
+    return tile && tile->powered() && e.fields.boolean("damageable") && e.fields.number("nonEMPDamageScale", 1) > 0;
+}
+
+// A switch that goes off when the right thing hits it, such as a bolt with a charge.
+bool Openers::isTarget(World& world, const Entity& e) {
+    return e.className == "idTrigger_TakeDamage" && e.present() && e.activatable && e.logic && !e.logic->idle() && world.get(e.id)->clipBounds.valid();
+}
+
+// Who points at whom, the other way round. That only changes when something new comes into the level.
+void Openers::know(const World& world) const {
+    if (known_ == &world && count_ == world.entities().size()) return;
+    known_ = &world, count_ = world.entities().size(), by_.clear(), calls_.clear();
     for (const Entity& e : world.entities()) {
-        if (!e.active) continue;
-        for (const std::string& t : e.targets) by[lowerName(t)].push_back(e.id);
-        if (const std::string t = e.className == "idGuiEntity" ? e.fields.text("target") : ""; !t.empty()) by[lowerName(t)].push_back(e.id);  // a console
+        for (const std::string& t : e.targets) by_[lowerName(t)].push_back(e.id);
+        for (const std::string& t : orderedTriggers(e)) by_[lowerName(t)].push_back(e.id);
+        if (const std::string t = e.className == "idGuiEntity" ? e.fields.text("target") : ""; !t.empty()) by_[lowerName(t)].push_back(e.id);  // a console
         // A lever that a script moves something with.
         if (const Field* script = e.fields.find("scriptObject"))
             for (const Field& f : script->children)
                 if (!f.block && !f.value.empty()) {
-                    if (f.key != "type") by[lowerName(f.value)].push_back(e.id);
-                    else calls[lowerName(f.value) + "::use"].push_back(e.id), calls[lowerName(f.value) + "::ontrigger"].push_back(e.id);
+                    if (f.key != "type") by_[lowerName(f.value)].push_back(e.id);
+                    else calls_[lowerName(f.value) + "::use"].push_back(e.id), calls_[lowerName(f.value) + "::ontrigger"].push_back(e.id);
                 }
-        if (const std::string f = e.fields.text("call"); !f.empty()) calls[lowerName(f)].push_back(e.id);
+        if (const std::string f = e.fields.text("call"); !f.empty()) calls_[lowerName(f)].push_back(e.id);
         for (const char* death : {"aiEditable.death.trigger", "spawnEditable.deathTrigger", "deathTrigger"})
-            if (const std::string t = e.fields.text(death); !t.empty()) by[lowerName(t)].push_back(e.id);
+            if (const std::string t = e.fields.text(death); !t.empty()) by_[lowerName(t)].push_back(e.id);
     }
+}
+
+EntityId Openers::find(World& world, const Entity& door, Vec3 from, const std::set<EntityId>& except) const {
+    know(world);
+    auto& by = by_;
+    const auto& calls = calls_;
+    // What the dead of a group set off changes, so that is added for this time only.
+    std::vector<std::pair<std::string, size_t>> before;
     // And what comes once so many of a group are dead.
     std::unordered_map<std::string, std::vector<EntityId>> members;
     for (const Entity& e : world.entities())
@@ -108,22 +167,31 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from) const {
             for (const Field* t : g->list("triggers"))
                 if (const std::string to = t->text("target"); !to.empty() && t->text("type") == "GROUP_MEMBERS_DEAD" && dead < t->number("value")) {
                     std::vector<EntityId>& all = by[lowerName(to)];
+                    before.push_back({lowerName(to), all.size()});
                     all.insert(all.end(), m->second.begin(), m->second.end());
                 }
         }
     }
+    EntityId found = kNoEntity;
     std::unordered_set<EntityId> seen{door.id};
     std::vector<EntityId> now{door.id};
+    // What is there already is not brought by that; somebody closes it behind the player.
+    const auto puts = [&](const Entity& e) { return door.present() && e.className == "idTarget_Show"; };
     for (int step = 0; step < kSteps && !now.empty(); ++step) {
         std::vector<EntityId> next;
         const auto add = [&](const std::unordered_map<std::string, std::vector<EntityId>>& who, const std::string& name) {
             if (const auto it = who.find(name); it != who.end())
                 for (const EntityId id : it->second)
-                    if (seen.insert(id).second) next.push_back(id);
+                    if (const Entity* e = world.get(id); e && e->active && (step > 0 || !puts(*e)) && seen.insert(id).second) next.push_back(id);
         };
-        for (const EntityId id : now) {
-            const std::string name = lowerName(world.get(id)->name);
+        for (size_t i = 0; i < now.size(); ++i) {
+            const std::string name = lowerName(world.get(now[i])->name);
+            const size_t had = next.size();
             add(by, name);
+            // Panels only pass it on, sometimes along a whole corridor.
+            for (size_t k = had; k < next.size();)
+                if (const Entity& e = *world.get(next[k]); e.className == "idRegimeTile" && !isLiveCore(world, e)) now.push_back(e.id), next.erase(next.begin() + std::ptrdiff_t(k));
+                else ++k;
             if (const auto f = functions_.find(name); f != functions_.end())
                 for (const std::string& function : f->second) add(calls, function);
         }
@@ -131,16 +199,19 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from) const {
         float least = 1e30f;
         for (const EntityId id : next) {
             const Entity& e = *world.get(id);
-            if (!e.present()) continue;
-            const bool waits = e.className == "idTrigger" && e.activatable && e.logic && !e.logic->idle();
+            if (!e.present() || except.count(id)) continue;
+            // Some wait for somebody else.
+            const std::string who = e.className == "idTrigger" ? e.fields.text("entityCanActivate") : "";
+            const bool waits = (e.className == "idTrigger" || e.className == "idTrigger_Facing") && e.activatable && e.logic && !e.logic->idle() && (who.empty() || world.find(who) == world.get(world.player()));
             const bool lives = e.actor && e.actor->kind == ActorKind::Ai && !e.actor->dead;
-            if (!waits && !lives && !world.promptOf(e)) continue;
+            if (!waits && !lives && !shot(e) && !taken(e) && !world.promptOf(e) && !isShot(world, e)) continue;
             if (const float d = length(e.origin - from); d < least) least = d, best = id;
         }
-        if (best != kNoEntity) return best;
+        if (found = best; found != kNoEntity) break;
         now = std::move(next);
     }
-    return kNoEntity;
+    for (auto it = before.rbegin(); it != before.rend(); ++it) by[it->first].resize(it->second);
+    return found;
 }
 
 std::vector<EntityId> Openers::heldBy(World& world, const Entity& lock) {

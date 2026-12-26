@@ -1,6 +1,7 @@
 #include "engine/game/play/solids.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <map>
 
 #include "engine/formats/level.h"
@@ -500,18 +501,22 @@ bool LevelSolids::carried(Mover mover, const Capsule& c, Vec3 feet, Vec3& to) co
     return false;
 }
 
-bool LevelSolids::pushed(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to) const {
+bool LevelSolids::pushed(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to, EntityId* pressed) const {
     constexpr float kLeap = 60;  // as above
     const float slack = 0.02f * c.radius;
     for (const Item& i : items_) {
         if (!i.moved || !i.pushes || !i.present || !i.solid || !i.box.overlaps(capsuleBox(c, feet, 0))) continue;
-        float in = 0, was = 0;
-        nearPlaced(i.shape->stops(mover), i.origin, i.axis, c, feet, 0, [&](const Contact& k) { in = std::max(in, k.depth); });
+        float in = 0, was = 0, down = 0;
+        nearPlaced(i.shape->stops(mover), i.origin, i.axis, c, feet, 0, [&](const Contact& k) {
+            if (k.depth > in) in = k.depth, down = -k.normal.z;
+        });
         if (in <= slack) continue;
         nearPlaced(i.shape->stops(mover), i.oldOrigin, i.oldAxis, c, feet, 0, [&](const Contact& k) { was = std::max(was, k.depth); });
         if (in <= was) continue;  // it goes away from him
         const Vec3 there = i.origin + i.axis.toWorld(i.oldAxis.toLocal(feet - i.oldOrigin));
         if (lengthSq(there - feet) > kLeap * kLeap) continue;
+        // Whoever had room below would have gone there by now.
+        if (pressed && down > 0.7f && there.z < feet.z && in > 0.5f * c.radius) *pressed = i.entity;
         // Not into a wall, or through the floor. Where he is in something already it may stay so, but not get worse.
         Contact k;
         const Query q(*this, mover, self);
@@ -536,6 +541,10 @@ bool LevelSolids::freePlace(Mover mover, const Capsule& c, Vec3 feet, EntityId s
             const float a = 2 * kPi * float(i) / kTurns;
             const Vec3 at = feet + Vec3{std::cos(a) * away, std::sin(a) * away, 0.03f * c.radius};
             if (q.deepest(c, at, 0.05f * c.radius, k) || !q.support(thin, at, 0.3f * c.radius, 0.7f)) continue;
+            // Not on the other side of a wall, from where he may fall out of the level.
+            TraceHit hit;
+            const auto wall = [&](float h) { return traceSegment(world_.model(), feet + Vec3{0, 0, h}, at + Vec3{0, 0, h}, uint32_t(kContentsSolid) | (mover == Mover::Player ? uint32_t(kContentsPlayerClip) : 0u), hit); };
+            if (wall(0.5f * c.height) || wall(0.85f * c.height)) continue;
             const bool same = under(c, at) == on;
             if (!same && found) continue;
             to = at, found = true;
@@ -582,6 +591,24 @@ Aabb LevelSolids::boxOf(EntityId entity) const {
     for (const Item& i : items_)
         if (i.entity == entity && i.solid) return i.box;
     return {};
+}
+
+LevelSolids::Standing LevelSolids::askew(EntityId entity) const {
+    for (const Item& i : items_)
+        if (i.entity == entity && i.solid && i.present && i.shape && std::min(std::fabs(i.axis.x.x), std::fabs(i.axis.x.y)) > 0.1f) return {i.shape, i.origin, i.axis, i.box};
+    return {};
+}
+
+EntityId LevelSolids::ownerOf(const Aabb& box) const {
+    EntityId best = kNoEntity;
+    float least = FLT_MAX;
+    for (const Item& i : items_) {
+        if (!i.present || !i.solid || i.entity == kNoEntity || !i.box.valid()) continue;
+        const Vec3 lo = box.min - i.box.min, hi = i.box.max - box.max;
+        if (std::min({lo.x, lo.y, lo.z, hi.x, hi.y, hi.z}) < -1) continue;
+        if (const float spare = length(lo) + length(hi); spare < least) least = spare, best = i.entity;
+    }
+    return best;
 }
 
 EntityId LevelSolids::under(const Capsule& c, Vec3 feet) const {

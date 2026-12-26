@@ -165,7 +165,7 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     }
     becomeKind(game, e);
     friendly_ = !game.hostile(e.id, game.world().player());
-    quarry_ = game.hostile(game.world().player(), e.id) || lowerName(e.fields.text("factionType")) == "factiontype_mutant";
+    quarry_ = quarryOf(game);
     foe_.id = friendly_ ? kNoEntity : game.world().player();
     foe_.isPlayer = !friendly_, foe_.feet = game.playerFeet(), foe_.eye = game.playerEye(), foe_.alive = !friendly_;
     enter(game, State::Idle);
@@ -328,6 +328,22 @@ void Bandit::calm(Game& game) {
     path_.points.clear(), repath_ = 0;
     if (kind_) kind_->calm();  // or it would wait for the end of a blow that nobody plays any more
     enter(game, State::Idle);
+}
+
+// Levels let a great one in and shut the gate behind it. Back at its post it would stand behind that for good, and a
+// fight that has to be won would never end.
+void Bandit::moveHome(Game& game) {
+    const NavMesh& nav = game.assets().nav;
+    if (dead() || sits_ || told_.on || nav.empty() || flat(home_ - motion_.feet) < 150) return;
+    NavOptions options;
+    NavScratch scratch;
+    NavPath path;
+    if (!nav.findPath(motion_.feet, home_, options, scratch, path) || !path.complete) return;  // it leapt, or came by a rope
+    options.obstacles = game.solids().obstacles().data();
+    options.obstacleCount = game.solids().obstacles().size();
+    const bool any = nav.findPath(motion_.feet, home_, options, scratch, path);
+    if (any && path.complete) return;
+    home_ = any && !path.points.empty() ? path.points.back().position : motion_.feet, homeYaw_ = yaw_;
 }
 
 void Bandit::sit(Game& game, Vec3 feet, float yaw, bool stands) {

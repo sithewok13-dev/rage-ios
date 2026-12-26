@@ -1,4 +1,7 @@
+#include <algorithm>
+
 #include "engine/game/play/openers.h"
+#include "engine/game/world/entities_regime.h"
 #include "engine/game/world/tests/world_rig.h"
 
 using namespace rage;
@@ -20,6 +23,23 @@ TEST(the_functions_that_open_doors_are_found) {
     CHECK(o.functions().size() == 2 && o.functions().at("door") == std::vector<std::string>{"let_in"} && o.functions().count("lamp"));
     o.read("{ } } $x.open( void {");  // nonsense
     CHECK(o.functions().empty());
+}
+
+TEST(what_an_object_does_by_its_own_functions_counts_for_who_uses_it) {
+    Openers o;
+    o.read("boolean Wheel::use( entity a, float b ) { work(); }\nvoid wheel::onTrigger( entity a ) { self.work(); }\nvoid wheel::work() { thread lift(); }\n"
+           "void wheel::lift() { $gate.moveTo( $up ); work(); }\nvoid wheel::init() { reset(); }\nvoid wheel::reset() { $lid.hide(); }\nvoid lamp::use() { lift(); }\n");
+    CHECK(o.functions().size() == 1 && o.functions().count("gate"));
+    std::vector<std::string> by = o.functions().at("gate");
+    std::sort(by.begin(), by.end());
+    CHECK((by == std::vector<std::string>{"wheel::ontrigger", "wheel::use"}));
+}
+
+TEST(a_lift_that_only_a_script_knows_is_found_with_its_height) {
+    Openers o;
+    o.read("void pump::onTrigger( entity a ) { if( up ) { self.move( DIR_DOWN, 176 ); } else { self.move( DIR_UP, 176 ); } }\nvoid lid::onTrigger( entity a ) { self.move( DIR_UP, 40 ); }\n"
+           "void odd::onTrigger( entity a ) { self.move( DIR_UP, 40 ); self.move( DIR_DOWN, 20 ); self.move( DIR_UP }\n");
+    CHECK(o.lifts().size() == 1 && o.lifts().count("pump") && o.lifts().at("pump") == 176);
 }
 
 TEST(a_door_may_wait_until_enough_of_a_group_are_dead) {
@@ -102,6 +122,23 @@ TEST(a_dead_lever_leads_to_the_breaker_that_powers_it) {
     CHECK(o.find(r.world, *r.world.find("gate"), {}) == r.world.find("breaker_1")->id);
 }
 
+// What has to be shot, or taken, or looked at from the right place, opens things as well as a switch does.
+TEST(not_only_switches_open_things) {
+    test::Rig r;
+    CHECK(r.load(entity("wall", "idDynamicEntity", at(500, 0, 0)) + entity("gone", "idTarget_Hide", targets({"wall"})) + entity("tank", "idProp_Breakable", at(100, 0, 0) + "health = 5;" + targets({"gone"})) +
+                 entity("rubble", "idDynamicEntity", at(500, 500, 0)) + entity("away", "idTarget_Hide", targets({"rubble"})) + entity("launcher", "idProp_Moveable", at(200, 0, 0) + "inventoryDecl = \"weapon/a\";" + targets({"away"})) +
+                 entity("gate", "idDynamicEntity", at(900, 0, 0)) + entity("falls", "idTarget_Hide", targets({"gate"})) + entity("spot", "idTrigger_Facing", at(300, 0, 0) + kBox + "facingTarget = \"gate\";" + targets({"falls"}))));
+    r.steps(2);
+    const Openers o;
+    const auto by = [&](const char* name) {
+        const Entity* e = r.world.get(o.find(r.world, *r.world.find(name), {}));
+        return e ? e->name : std::string();
+    };
+    CHECK(by("wall") == "tank" && by("rubble") == "launcher" && by("gate") == "spot");
+    r.world.setHidden(r.world.find("tank")->id, true);
+    CHECK(by("wall").empty());
+}
+
 TEST(a_gate_in_the_open_is_opened_at_its_console) {
     test::Rig r;
     r.world.registerScript("big_gate", [] { return std::make_unique<EntityLogic>(); });
@@ -110,4 +147,85 @@ TEST(a_gate_in_the_open_is_opened_at_its_console) {
     r.steps(2);
     const Entity* e = r.world.get(Openers().find(r.world, *r.world.find("clip"), {}));
     CHECK(e && e->name == "console");
+}
+
+TEST(what_an_object_does_when_it_is_used_may_take_several_steps) {
+    struct Lever : EntityLogic {
+        const char* prompt(World&, const Entity&) override { return "Use"; }
+    };
+    test::Rig r;
+    r.world.registerScript("valve_wheel", [] { return std::make_unique<Lever>(); });
+    CHECK(r.load(entity("upper", "idMover", at(1000, 0, 0)) + entity("shown", "idMover", at(1000, 300, 0)) + entity("wheel", "idMover", at(300, 0, 0) + "scriptObject = { type = \"valve_wheel\"; }")));
+    r.steps(2);
+    Openers o;
+    o.read("void valve_wheel::raise() { $upper.moveTo( $there ); lift(); }\nvoid valve_wheel::lift() { raise(); }\nvoid valve_wheel::init() { $shown.moveTo( $there ); }\n"
+           "boolean valve_wheel::use( entity a, float b ) { if ( ready ) { thread lift(); } return true; }\n");
+    CHECK(o.functions().at("upper") == std::vector<std::string>{"valve_wheel::use"} && !o.functions().count("shown"));
+    CHECK(o.find(r.world, *r.world.find("upper"), {}) == r.world.find("wheel")->id);
+}
+
+TEST(a_trigger_for_somebody_else_opens_nothing_for_the_player) {
+    for (const bool other : {true, false}) {
+        test::Rig r;
+        CHECK(r.load(entity("door", "idDoor_Animated", at(1000, 0, 0) + "locked = true; playerUsable = false;") +
+                     entity("touch", "idTrigger", at(900, 0, 0) + kBox + (other ? "entityCanActivate = \"friend\"; " : "") + "call = \"let_in\";") + entity("friend", "idAI2", at(500, 0, 0) + "health = 10;")));
+        r.steps(2);
+        Openers o;
+        o.read("void let_in( entity a, entity b ) { $door.open( $player1 ); }");
+        CHECK(o.find(r.world, *r.world.find("door"), {}) == (other ? kNoEntity : r.world.find("touch")->id));
+    }
+}
+
+TEST(the_way_through_a_field_leads_to_the_core_that_feeds_it) {
+    // Panels of the same net cannot be shot, nor can what only a grenade harms.
+    test::Rig r;
+    CHECK(r.load(entity("field", "idDynamicEntity", at(1000, 0, 0)) + entity("off", "idTarget_Remove", at(0, 0, 0) + targets({"field"})) + entity("relay", "idTarget_Count", at(0, 0, 0) + targets({"off"})) +
+                 entity("panel", "idRegimeTile", at(990, 0, 0) + "damageable = false; " + targets({"relay"})) + entity("hard", "idRegimeTile", at(980, 0, 0) + "damageable = true; nonEMPDamageScale = 0; " + targets({"relay"})) +
+                 entity("core", "idRegimeTile", at(300, 0, 0) + "damageable = true; nonEMPDamageScale = 1; maxHealth = 20; powerDownTime = -1; " + targets({"relay"}))));
+    r.steps(2);
+    const Openers o;
+    CHECK(o.find(r.world, *r.world.find("field"), {}) == r.world.find("core")->id);
+    tileOf(r.world.find("core"))->setPower(r.world, *r.world.find("core"), false, kNoEntity);
+    CHECK(o.find(r.world, *r.world.find("field"), {}) == kNoEntity);
+}
+
+TEST(a_core_may_feed_a_field_along_a_whole_corridor) {
+    std::string all = entity("field", "idDynamicEntity", at(1000, 0, 0)) + entity("off", "idTarget_Remove", at(0, 0, 0) + targets({"field"})) +
+                      entity("core", "idRegimeTile", at(300, 0, 0) + "damageable = true; nonEMPDamageScale = 1; maxHealth = 20; powerDownTime = -1; " + targets({"panel_0"}));
+    for (int i = 0; i < 40; ++i) all += entity("panel_" + std::to_string(i), "idRegimeTile", at(i * 10, 0, 0) + "targets = { num = 2; item[0] = \"" + (i < 39 ? "panel_" + std::to_string(i + 1) : std::string("off")) + "\"; item[1] = \"panel_0\"; }");
+    test::Rig r;
+    CHECK(r.load(all));
+    r.steps(2);
+    CHECK(Openers().find(r.world, *r.world.find("field"), {}) == r.world.find("core")->id);
+}
+
+TEST(a_fence_is_switched_off_by_a_shot_where_its_lever_is_behind_it) {
+    test::Rig r;
+    CHECK(r.load(entity("fence", "idTrigger_Hurt", at(1000, 0, 0) + kBox) + entity("wire", "idDynamicEntity", at(1000, 0, 0) + "scriptObject = { type = \"toggle\"; trigger_hurt = \"fence\"; }") +
+                 entity("lever", "idTrigger", at(1100, 0, 0) + kBox + targets({"wire"})) + entity("box", "idTrigger_TakeDamage", at(1200, 0, 0) + kBox + "damageDef = \"damage/bolt\"; triggerOnce = true; " + targets({"lever"}))));
+    r.steps(2);
+    const Openers o;
+    Entity &lever = *r.world.find("lever"), &box = *r.world.find("box");
+    CHECK(o.find(r.world, *r.world.find("fence"), {}) == lever.id);
+    CHECK(Openers::isTarget(r.world, box) && Openers::isShot(r.world, box) && !Openers::isTarget(r.world, lever));
+    CHECK(o.find(r.world, *r.world.find("fence"), {}, {lever.id}) == box.id);
+    CHECK(o.find(r.world, *r.world.find("fence"), {}, {lever.id, box.id}) == kNoEntity);
+    box.activatable = false;
+    CHECK(o.find(r.world, *r.world.find("fence"), {}, {lever.id}) == kNoEntity);
+}
+
+TEST(somebody_with_orders_may_be_the_one_who_opens) {
+    test::Rig r;
+    CHECK(r.load(entity("door", "idDoor_Animated", at(1000, 0, 0) + "locked = true; playerUsable = false;") + entity("step", "idTrigger", at(300, 0, 0) + kBox + targets({"orders"})) +
+                 entity("orders", "idTarget_ActionScript", at(0, 0, 0) + "actionScript = { num = 3; item[0] = { eventName = \"action_Wait\"; parms = { num = 1; item[0] = { type = 2; } } } item[1] = { eventName = \"action_Trigger\"; parms = { num = 1; item[0] = { type = 3; strVal = \"$door\"; } } } item[2] = { eventName = \"action_Trigger\"; } }")));
+    r.steps(2);
+    CHECK(Openers().find(r.world, *r.world.find("door"), {}) == r.world.find("step")->id);
+}
+
+TEST(what_puts_a_barrier_there_does_not_take_it_away) {
+    test::Rig r;
+    CHECK(r.load(entity("bar", "idDynamicEntity", at(1000, 0, 0)) + entity("puts", "idTarget_Show", at(0, 0, 0) + targets({"bar"})) + entity("takes", "idTarget_Hide", at(0, 0, 0) + targets({"bar"})) +
+                 entity("behind", "idTrigger", at(900, 0, 0) + kBox + targets({"puts"})) + entity("before", "idTrigger", at(300, 0, 0) + kBox + targets({"takes"}))));
+    r.steps(2);
+    CHECK(Openers().find(r.world, *r.world.find("bar"), {1000, 0, 0}) == r.world.find("before")->id);
 }

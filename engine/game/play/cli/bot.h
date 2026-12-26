@@ -26,6 +26,9 @@ public:
     // A place to walk to from where `thing` can be hit, somewhat away from it. Moves `thing` up to what is seen of it.
     bool sightOf(Vec3& thing, Vec3& from);
     GameInput shootAt(Vec3 thing, Vec3 from);
+    bool armed() const;               // with rounds for anything carried
+    bool rounds(const std::vector<Vec3>& except, Vec3& at);  // that lie about for a weapon carried, and can be walked to
+    bool lies(Vec3 at) const;         // still, something to take
     // Only defends itself.
     GameInput stay() { return toward(game_.playerFeet()); }
     // Stays where it is and shoots at the enemies that can be seen, however far, through the sights of the weapon.
@@ -34,6 +37,8 @@ public:
     // The nearest bandit that is there, alive, and `seen` or not.
     Bandit* nearest(bool seen) const;
     bool noWay() const { return noWay_; }
+    // On a lift that goes up or down since the last time this was asked: nobody walks about there.
+    bool carried();
     // Fighting, hiding or searching, and so not on its way.
     // For whoever moves it by other means: it has to get out of sight first, by toward(). Asked for in every step.
     bool flees();
@@ -88,6 +93,8 @@ private:
     float vain_ = 0, closer_ = 0;
     int tries_ = 0;
     bool noWay_ = false;
+    EntityId floor_ = kNoEntity;
+    float floorAt_ = 0;
     bool viewing_ = false;
     Vec3 view_;
     float seek_ = 0, viewFor_ = 0;

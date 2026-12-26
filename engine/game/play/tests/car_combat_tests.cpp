@@ -125,6 +125,49 @@ TEST(vehicles_leave_somebody_on_foot_time_to_recover) {
     CHECK(q.logged("vehicle a attacks") > 0);
 }
 
+// The maps keep some inside of mountains, and they would shoot from in there.
+TEST(a_vehicle_kept_inside_of_the_ground_does_not_come_from_there) {
+    Road r;
+    BcmModel land = boxes({{{-20000, -20000, -50}, {20000, 20000, 0}}});
+    land.chunks[0].polygons.erase(land.chunks[0].polygons.begin() + 4);  // like land, a surface without an underside
+    r.assets.solids.build(std::move(land));
+    CHECK(r.begin(Road::enemy("below", 3000, 0, "", "spawnPosition = { x = 3000; y = 0; z = -900; }") + Road::enemy("near", 3000, 1500) + Road::enemy("sunk", 3000, -1500, "", "spawnPosition = { x = 3000; y = -1500; z = -30; }")));
+    r.run(5);
+    CHECK(r.foeOf("near").state == State::Driving && r.foeOf("sunk").state == State::Driving && r.foeOf("below").state == State::Waiting);
+    CHECK(r.logged("vehicle below attacks") == 0);
+}
+
+// A shell hurts twice, by hitting and by bursting, and several are on their way at once.
+TEST(shells_of_a_vehicle_leave_somebody_on_foot_time_as_well) {
+    Road r;
+    r.files["entitydef/vehicle/class2/foe"] = "{ edit = { health = 600; startingWeapons = { num = 1; item[0] = \"weapon/vehicle/tube\"; } } }";
+    r.files["damage/m"] = "{ edit = { maxDamage = 60; } }", r.files["damage/s"] = "{ edit = { maxDamage = 300; radius = 300; } }";
+    CHECK(r.begin(Road::enemy("a", 3000, 0)));
+    r.run(60);
+    CHECK(r.logged("explosion of weapon/vehicle/tube") > 3 && r.logged("Damaged player1") > 0);
+    CHECK(r.logged("Died player1") == 0);
+}
+
+// What spares somebody on foot from shells is not for what drives up to him to blow up.
+TEST(a_rolling_bomb_hurts_as_much_as_its_charge_says) {
+    for (const bool driving : {false, true}) {
+        Road r;
+        r.files["entitydef/vehicle/class2/foe"] = "{ edit = { health = 600; startingWeapons = { num = 1; item[0] = \"weapon/vehicle/tube\"; } } }";
+        r.files["damage/s"] = "{ edit = { maxDamage = 80; radius = 300; } }";
+        r.files["vehicleattack/roll"] = "{ edit = { state = \"ATTACK_RC_BOMB_OUTSIDE\"; } }";
+        CHECK(r.begin(entity("bomb", "idVehicleAI", at(2500, 0, 10) + "setup = { controlVehicle = { vehicleDef = \"vehicle/class2/foe\"; } decisionState = \"VEHICLE_RC_BOMB_OUTSIDE\";" +
+                                                        " attack = { types = { num = 1; item[0] = { decl = \"roll\"; } } } }")));
+        if (driving) r.board();
+        const auto health = [&] { return driving ? r.cars().hull().health : r.game->hud().health; };
+        float before = 0;
+        for (int i = 0; i < 30 * 60 && !r.logged("explosion of bomb"); ++i) before = health(), r.run(1 / 60.0);
+        CHECK(r.logged("explosion of bomb") == 1);
+// Nearly all of the 80, of which the vehicle takes half.
+        const float lost = before - health();
+        CHECK(driving ? lost > 25 && lost <= 40 : lost > 60 && lost <= 80);
+    }
+}
+
 // It may circle there for good, so waiting for it to go away would mean never to save again.
 TEST(a_vehicle_outside_does_not_keep_one_indoors_from_saving) {
     Road r;

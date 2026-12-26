@@ -110,7 +110,8 @@ public:
 
     // Where somebody standing at `feet` is taken by a lift or the like that came up against him in the last follow(). False
     // if none did, or if there is no room there.
-    bool pushed(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to) const;
+    // `pressed`: what comes down on somebody who has no room to give way.
+    bool pushed(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to, EntityId* pressed = nullptr) const;
 
     // Whether something has come to be there in the last follow() that was not before.
     bool appeared() const { return appeared_; }
@@ -119,7 +120,19 @@ public:
     bool freePlace(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to) const;
 
     // The first thing on the way from a to b, bodies not included. `entity` tells which door or prop it was.
+    // What is part of the level as much as its own ground, though a script may take it away: rubble, stairs, walls.
+    struct Standing {
+        std::shared_ptr<const SolidShape> shape;
+        Vec3 origin;
+        Axis axis;
+        Aabb box;  // in the world
+    };
     Aabb boxOf(EntityId entity) const;  // of what is solid about a thing, in the world; not valid if nothing is
+    // The other way round, also for a box that was made smaller since.
+    EntityId ownerOf(const Aabb& box) const;
+    // How a solid thing stands that does so at an angle, so that its box holds much more than itself; without a shape
+    // for all others.
+    Standing askew(EntityId entity) const;
     EntityId under(const Capsule& c, Vec3 feet) const;  // the thing, not the level, that somebody stands on
     bool trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, EntityId* entity = nullptr) const;
     bool shootsPast(Vec3 a, Vec3 b) const;  // whether a bullet gets there
@@ -130,13 +143,6 @@ public:
     const std::vector<Aabb>& obstacles(Mover mover = Mover::Character) const { return obstacles_[size_t(mover)]; }
     // Only what stands still by nature. What a machine moves, as the blades of a fan, lets one pass sooner than a wall does.
     const std::vector<Aabb>& walls() const { return walls_; }
-    // What is part of the level as much as its own ground, though a script may take it away: rubble, stairs, walls.
-    struct Standing {
-        std::shared_ptr<const SolidShape> shape;
-        Vec3 origin;
-        Axis axis;
-        Aabb box;  // in the world
-    };
     const std::vector<Standing>& standing() const { return standing_; }
     uint32_t standingChanges() const { return standingChanges_; }
     // Those of the level itself and of the props present that stand still.

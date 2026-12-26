@@ -27,6 +27,25 @@ public:
         off = best;
         const Vec3 end = way.back().position - p;
         if (length(Vec3{end.x, end.y, 0}) < 130) return false;
+        // The way leads off behind it: to and fro until it does not, as there may be no room to turn round in one go.
+        const Vec3 on = way[std::min(at_ + 2, way.size() - 1)].position;
+        const float away = std::remainder(std::atan2(on.y - p.y, on.x - p.x) - v.yaw(), 2 * kPi);
+        if (round_ == 0 && std::fabs(away) > 1.6f && std::fabs(v.speed()) < 200 && length(on - p) > 100) round_ = -1, turning_ = here_ = 0, spot_ = p;
+        if (round_ != 0) {
+            turning_ += Vehicle::kStep, here_ = length(p - spot_) > 12 ? 0 : here_ + Vehicle::kStep;
+            if (here_ == 0) spot_ = p;
+            if (turning_ > 1.8f || here_ > 0.6f) round_ = -round_, turning_ = here_ = 0;
+            still_ = back_ = 0, last_ = p, due_ = 0;
+            if (std::fabs(away) < 0.6f) round_ = 0;
+        }
+        if (round_ != 0) {
+            const bool slow = std::fabs(v.speed()) < 170;
+            stick_ = {(away > 0) == (round_ < 0) ? 0.95f : -0.95f, slow ? 0.6f * float(round_) : 0.0f};
+            in = driveFromStick(stick_);
+            in.engine = true;
+            boost_ = false;
+            return true;
+        }
         // Against a wall: away from it, with the wheels turned the other way, and once more.
         still_ = length(p - last_) > 40 ? 0 : still_ + Vehicle::kStep;
         if (still_ == 0) last_ = p;
@@ -89,6 +108,9 @@ private:
     float still_ = 0, back_ = 0;
     int backed_ = 0;
     bool ahead_ = false;  // it was held from behind
+    int round_ = 0;  // turning round: -1 backwards, 1 forwards
+    float turning_ = 0, here_ = 0;
+    Vec3 spot_;
     size_t since_ = 0;  // where it last got on
     Vec2 stick_;
     bool boost_ = false;

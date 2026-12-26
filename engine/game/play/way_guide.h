@@ -2,6 +2,8 @@
 // tells where an arrow should point and marks the next stretch on the ground.
 #pragma once
 #include <functional>
+#include <map>
+#include <tuple>
 #include <vector>
 
 #include "engine/ai/nav/nav_mesh.h"
@@ -50,7 +52,7 @@ public:
     void begin(Vec3 from, const std::vector<Vec3>& through, const Floor& floor);
     // How long that takes, about, as the distance one could walk meanwhile.
     static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving);
-    void clear() { line_.clear(), marks_.clear(), known_ = false, found_ = {}; }
+    void clear() { line_.clear(), marks_.clear(), known_ = false, found_ = {}, other_ = {}; }
 
     // Whether the line follows roads or floor all the way; otherwise its ends are straight.
     bool known() const { return known_; }
@@ -77,15 +79,26 @@ private:
         Vec3 before, from, to, after;
     };
     bool climb(const NavMesh& nav, const std::vector<Ladder>& ladders, Vec3 from, Vec3 to, bool driving, bool gently, Climb& out);  // `gently`: without deep falls
+    bool reaches(const NavMesh& nav, Vec3 a, Vec3 b, const NavOptions& options);
+    std::map<std::tuple<uint32_t, uint32_t, float>, std::vector<bool>> reach_;  // by area, moves and longest fall
+    const NavMesh* reachNav_ = nullptr;
     // Where a road goes up or down a cliff there is a ladder for those on foot.
     void byLadders(const NavMesh& nav, const std::vector<Ladder>& ladders);
-    void planTo(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving);
+    // `walked` is what onFoot said to the same question, if it was asked, and `arrived` whether it got there.
+    void planTo(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving, const std::vector<Vec3>* walked = nullptr, bool arrived = false);
     bool onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& out);
     // From one piece of floor to another through a door between them.
     bool byDoor(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& out);
+    static bool nearGoal(const NavPath& path, Vec3 to);
+    struct Asked {
+        Vec3 from, to;
+        std::vector<Vec3> way;
+        bool there = false;
+    };
+    std::vector<Asked> asked_;  // of onFoot, by the plan that is being made
     void mark(bool driving, const Floor& floor);
 
-    bool onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked, std::vector<Vec3>& out);
+    bool onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked, bool once, std::vector<Vec3>& out);  // `once`: no use in trying more than one way
 
     std::vector<Vec3> doors_;
     std::vector<Aabb> locked_;
@@ -105,7 +118,7 @@ private:
         Vec3 from, to, roadEnd;
         bool known = false, driving = false;
         int again = 0;  // so often it may still be taken
-    } found_;
+    } found_, other_;  // the latter to the goal before that: what is to be opened first and what lies behind take turns
     bool goRound(const NavMesh& nav, const Aabb& box);
     bool wideRound(const Aabb& box, Vec3 a, Vec3 b, bool last, std::vector<Vec3>& out) const;  // by any places that are free
     Leg leg_;

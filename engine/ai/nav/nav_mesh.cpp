@@ -533,6 +533,26 @@ void NavMesh::addWalkRun(const std::vector<uint32_t>& chain, size_t first, size_
     add(to, toArea);
 }
 
+bool NavMesh::allowed(const Link& l, const NavOptions& options) {
+    if (!(options.moves & navMoveBit(l.move))) return false;
+    if (l.move == NavMove::Drop && l.start.z - l.end.z > options.maxDrop) return false;
+    return l.move != NavMove::Traversal || !options.traversals || (l.traversal >= 0 && size_t(l.traversal) < options.traversals->size() && (*options.traversals)[size_t(l.traversal)] >= 0);
+}
+
+std::vector<bool> NavMesh::reach(uint32_t area, const NavOptions& options) const {
+    std::vector<bool> there(areas_.size());
+    if (area >= areas_.size()) return there;
+    std::vector<uint32_t> next{area};
+    there[area] = true;
+    while (!next.empty()) {
+        const Area& in = areas_[next.back()];
+        next.pop_back();
+        for (uint32_t i = in.firstLink; i < in.firstLink + in.linkCount; ++i)
+            if (const Link& l = links_[i]; !there[l.to] && allowed(l, options)) there[l.to] = true, next.push_back(l.to);
+    }
+    return there;
+}
+
 bool NavMesh::findPath(Vec3 from, Vec3 to, const NavOptions& given, NavScratch& scratch, NavPath& out) const {
     out = NavPath{};
     NavOptions options = given;
@@ -579,9 +599,7 @@ bool NavMesh::findPath(Vec3 from, Vec3 to, const NavOptions& given, NavScratch& 
             const bool seen = n.stamp == scratch.stamp;
             if (seen && n.closed) continue;
             const Link& l = links_[i];
-            if (!(options.moves & navMoveBit(l.move))) continue;
-            if (l.move == NavMove::Drop && l.start.z - l.end.z > options.maxDrop) continue;
-            if (l.move == NavMove::Traversal && options.traversals && (l.traversal < 0 || size_t(l.traversal) >= options.traversals->size() || (*options.traversals)[size_t(l.traversal)] < 0)) continue;
+            if (!allowed(l, options)) continue;
             const float move = std::max(l.seconds, length(l.end - l.start) / speed);
             // Obstacles only add to it, and to look for them takes longest.
             if (seen && n.cost <= cost + length(l.start - at) / speed + move) continue;

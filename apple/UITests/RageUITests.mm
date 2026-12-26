@@ -288,6 +288,26 @@
     [self screenshot:@"look-credits"];
 }
 
+// Getting up again: an arrow for each thumb, and then both hold on.
+- (void)testDefibrillator {
+    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"rise" ]];
+    XCUIElement* message = _app.staticTexts[@"message"];
+    XCTAssertTrue([message waitForExistenceWithTimeout:60]);
+    XCTAssertTrue([message.label hasPrefix:@"Swipe"]);
+    XCTAssertFalse(_app.buttons[@"Fire"].exists || _app.buttons[@"Aim"].exists || _app.buttons[@"Jump"].exists);
+    [self screenshot:@"defibrillator"];
+    const auto swipe = [&](CGFloat x, CGFloat toX, CGFloat toY) {
+        XCUICoordinate* from = [_app coordinateWithNormalizedOffset:CGVectorMake(x, 0.6)];
+        [from pressForDuration:0.05 thenDragToCoordinate:[from coordinateWithOffset:CGVectorMake(toX, toY)]];
+    };
+    swipe(0.2, 0, 90);  // the wrong way
+    swipe(0.8, 90, 0);
+    XCTAssertTrue([message.label hasPrefix:@"Swipe"]);
+    swipe(0.2, 0, -90);
+    XCTAssertTrue([message.label hasPrefix:@"Hold"]);
+    [self screenshot:@"defibrillator-hold"];
+}
+
 // What somebody says, and the answer to an offer.
 - (void)testConversation {
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"talk" ]];

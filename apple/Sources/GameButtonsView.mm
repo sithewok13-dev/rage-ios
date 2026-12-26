@@ -214,14 +214,14 @@ const Look kLooks[kCount] = {
     if (hud.gadgets > 0 && hud.gadget != _gadget) _gadget = hud.gadget, _buttons[Gadget].accessibilityLabel = [@"Use " stringByAppendingString:@(_gadget.c_str()) ?: @""];
     if (hud.throwables > 0 && hud.throwable != _throwable) _throwable = hud.throwable, _buttons[Throw].accessibilityLabel = [(hud.driving ? @"Use " : @"Throw ") stringByAppendingString:@(_throwable.c_str()) ?: @""];
     // While he steers a bomb car there is only the trigger, which sets it off.
-    const bool foot = !hud.driving && !hud.offer && !hud.film && !hud.remote, gun = foot && !hud.fists;
+    const bool foot = !hud.rise.on && !hud.driving && !hud.offer && !hud.film && !hud.remote, gun = foot && !hud.fists;
     const bool drives = hud.driving && !hud.offer && !hud.film, armed = drives && hud.vehicleWeapons > 0;
     if (drives && _boostInFront != !armed) _boostInFront = !armed, [self setNeedsLayout];
     bool shown[kCount];
     shown[Fire] = foot || armed || (hud.remote && !hud.film);
     shown[Jump] = shown[Crouch] = foot;
     shown[Aim] = shown[Reload] = shown[Melee] = gun;
-    shown[Use] = !hud.offer && !hud.prompt.empty();
+    shown[Use] = !hud.offer && !hud.rise.on && !hud.prompt.empty();
     shown[Heal] = drives ? hud.repairs > 0 && hud.vehicleHealth < hud.vehicleMaxHealth : foot && hud.bandages > 0 && hud.health < hud.maxHealth;
     shown[Weapon] = drives ? hud.vehicleWeapons > 1 : foot && hud.weapons > 1;
     shown[Throw] = (foot || drives) && hud.throwables > 0;

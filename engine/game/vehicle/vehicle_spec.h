@@ -58,6 +58,7 @@ struct VehicleSpec {
     int steeringAxis = 2;
     float steeringSign = 1;
     int boostLevel = 0;                   // 0: none
+    void setBoost(int level);  // a better one lasts longer, it is not faster
 
     // Ours.
     Vec3 centreOfMass{2, 0, 24};

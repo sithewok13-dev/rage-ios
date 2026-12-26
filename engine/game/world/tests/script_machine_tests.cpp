@@ -198,6 +198,29 @@ TEST(a_level_saved_with_a_part_of_its_script_goes_on_with_all_of_it) {
     }
 }
 
+TEST(what_a_job_brings_while_nobody_is_there_has_its_object) {
+    const std::string script = "object charge { float ready; void init(); boolean use( entity actor, float state ); };\n"
+                               "void charge::init() { ready = 1; }\nboolean charge::use( entity actor, float state ) { ready = 2; return true; }\n";
+    const std::string level = entity("world", "idWorldspawn", "") + entity("here", "idMover", "scriptObject = { type = \"charge\"; }") +
+                              "entity { layers { \"lay/later\" } entityDef later { class = \"idMover\"; edit = { scriptObject = { type = \"charge\"; } } } }\n";
+    Rig r;
+    useLevelScript(r.world, script, {});
+    WorldOptions o;
+    o.layers = std::vector<std::string>{};
+    CHECK(r.load(level, o));
+    r.world.spawnPlayer(), r.steps(30);
+    r.world.use(r.world.find("here")->id, r.world.player()), r.steps(3);
+    const std::vector<uint8_t> bytes = r.world.saveState();
+    Rig s;
+    useLevelScript(s.world, script, {});
+    o.state = &bytes, o.layers = std::vector<std::string>{"lay/later"};
+    CHECK(s.load(level, o));
+    s.world.spawnPlayer(), s.steps(3);
+    CHECK(s.world.stateProblem().empty() && scriptMember(s.world, s.world.find("here")->id, "ready").number == 2);
+    const EntityId later = s.world.find("later")->id;
+    CHECK(scriptMember(s.world, later, "ready").number == 1 && s.world.promptOf(*s.world.get(later)));
+}
+
 TEST(a_level_saved_without_a_script_gets_its_parts) {
     const std::string level = entity("world", "idWorldspawn", "") + entity("gate", "idMover", "scriptObject = { type = \"gate\"; shut = \"1\"; }") + entity("crate", "idDynamicEntity", "");
     Rig r;

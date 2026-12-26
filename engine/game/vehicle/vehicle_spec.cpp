@@ -66,9 +66,7 @@ bool readVehicleSpec(DeclLibrary& decls, const DeclLibrary::Reader& text, const 
     s.handbrake = positive(*v, "handBrakeForce", s.handbrake);
     s.handbrakeGrip = clampf(positive(*v, "handbrakeFrictionScale", s.handbrakeGrip), 0.05f, 1);
     s.rollStabilization = clampf(float(v->number("rollStabilization", s.rollStabilization)), 0, 1);
-    s.boostLevel = int(clampf(float(v->number("baseBoostUpgrade", 0)), 0, 9));
-    // A better one lasts longer, it is not faster: twice as long, and four times.
-    if (s.boostLevel > 1) s.boostSeconds *= s.boostLevel == 2 ? 2.0f : 4.0f;
+    s.setBoost(int(clampf(float(v->number("baseBoostUpgrade", 0)), 0, 9)));
     curve(*v, "motorTorque", s.torque);
     curve(*v, "steeringWheel.maxAngle", s.steerAngle);
     s.steerRate = positive(*v, "steeringWheel.speed", s.steerRate);
@@ -125,6 +123,13 @@ bool readVehicleSpec(DeclLibrary& decls, const DeclLibrary::Reader& text, const 
     }
     out = std::move(s);
     return true;
+}
+
+void VehicleSpec::setBoost(int level) {
+    // The data only numbers them. That the second lasts twice as long is known; three times for the third is a guess.
+    const auto times = [](int l) { return l < 2 ? 1.0f : l == 2 ? 2.0f : 3.0f; };
+    boostSeconds *= times(level) / times(boostLevel);
+    boostLevel = level;
 }
 
 }  // namespace rage::game

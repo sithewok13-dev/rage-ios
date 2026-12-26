@@ -269,6 +269,10 @@ UIImage* imageOf(const app::AreaMap& map) {
         } else if ([scene isEqualToString:@"offer"]) {
             _preview.offer = true, _preview.offerTitle = "Name of the job", _preview.offerGiver = "Somebody";
             _preview.offerText = "What there is to do, in a few sentences, and what it is good for. It can be longer than one line, and then it goes on in the next.";
+        } else if ([scene isEqualToString:@"rise"]) {
+            _preview.dead = true, _preview.health = 0, _preview.prompt.clear(), _preview.way = false;
+            _preview.title = "Defibrillator", _preview.text = "Swipe with both thumbs the way the arrows point";
+            _preview.rise.on = _preview.rise.arrows = true, _preview.rise.left = 1, _preview.rise.right = 2, _preview.rise.pairs = 1, _preview.rise.time = 0.7f;
         } else if ([scene isEqualToString:@"talk"]) {
             _preview.title.clear(), _preview.text.clear();
             _preview.speaker = "Somebody", _preview.subtitle = "A sentence that is long enough to need more than a single line of the picture.";
@@ -1366,6 +1370,23 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
     Vec2 move = touch.move(), look = touch.takeLook();
     [_gameButtons addTo:in];
     look = look * _settings.lookScale(false, _aimingNow);
+    const game::HudState::Rise rise = _hudPreview ? _preview.rise : _level->play->game().rising() ? _level->play->game().hud().rise : game::HudState::Rise();
+    if (rise.on) {
+        // Fallen, with the defibrillator to get up again: nothing else counts.
+        in.riseLeft = touch.takeSwipe(0), in.riseRight = touch.takeSwipe(1), in.riseHold = touch.bothDown();
+        if (GCExtendedGamepad* pad = [self gamepad]) {
+            const uint8_t l = fourWay({pad.leftThumbstick.xAxis.value, pad.leftThumbstick.yAxis.value}, 0.6f), r = fourWay({pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value}, 0.6f);
+            if (l) in.riseLeft = l;
+            if (r) in.riseRight = r;
+            in.riseHold |= pad.leftTrigger.value > 0.4f && pad.rightTrigger.value > 0.4f;
+            if (l || r || pad.leftTrigger.value > 0.4f || pad.rightTrigger.value > 0.4f) [self setUsingPad:YES];
+            const BOOL menu = pad.buttonMenu.isPressed;
+            if (menu && !_padMenuWasDown) [self openMenu];
+            _padMenuWasDown = menu, _padHeld = _padCrouchWasDown = _padThingsWasDown = YES;
+        }
+        return in;
+    }
+    touch.forgetSwipes();
     if (GCExtendedGamepad* pad = [self gamepad]) {
         const Vec2 l = applyDeadZone({pad.leftThumbstick.xAxis.value, pad.leftThumbstick.yAxis.value}, 0.12f);
         const Vec2 r = applyDeadZone({pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value}, 0.10f);
@@ -1440,6 +1461,10 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
                                                               &game::GameInput::handbrake,  &game::GameInput::accept,    &game::GameInput::decline};
     for (int i = 0; i < 7; ++i) _previewMore[i] += g.*more[i] && !(_previewBefore.*more[i]);
     if (g.accept || g.decline) _preview.offer = false;
+    if (game::HudState::Rise& r = _preview.rise; r.on) {
+        r.leftDone |= g.riseLeft == r.left, r.rightDone |= g.riseRight == r.right;
+        if (r.arrows && r.leftDone && r.rightDone) r.arrows = false, r.holding = true, r.hold = 0.4f, _preview.text = "Hold with both thumbs";
+    }
     _previewBefore = g;
     MoveInput in;
     in.forward = g.forward, in.right = g.right, in.yaw = g.yaw, in.pitch = g.pitch, in.jump = g.jump, in.fast = g.sprint;
