@@ -1235,7 +1235,7 @@ int main(int argc, char** argv) {
                     if (const float d = length(o.at - s.game->playerFeet()); d < most)
                         std::printf("          %s %s, %s %s, health %.0f at (%.0f %.0f %.0f), %.0f away\n", o.name.c_str(), states[int(o.state)], minds[int(o.mind)], o.attack.c_str(), double(o.health), double(o.at.x),
                                     double(o.at.y), double(o.at.z), double(d));
-            } else if (c == "visitmap") {
+            } else if (c == "send") {
                 if (const std::string name = word(); !cars->start(*s.game, name)) fail("send " + name);
             } else if (c == "chase") {
                 const std::string name = word();
