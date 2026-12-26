@@ -36,10 +36,9 @@ public:
     bool empty() const { return solid_.empty(); }
     // Those that lead somewhere.
     const std::vector<Ladder>& ladders() const { return ladders_; }
+    bool findEnds(Ladder& l) const;  // of the box; false when it leads nowhere
 
 private:
-    void findLadders();
-    bool findEnds(Ladder& l) const;
 
     BcmModel model_;
     TriangleBvh solid_, playerClip_, characterClip_;  // the clips without what is solid anyway
@@ -53,6 +52,7 @@ struct SolidShape {
     TriangleBvh mesh;  // what stops anyone
     // By Mover, if that is less: some only keep the enemies out of a place, or only the player.
     std::unique_ptr<TriangleBvh> only[2];
+    std::vector<Aabb> ladders;
     std::vector<Aabb> parts[2];  // boxes that together cover it, for path finding; a frame is not one big block
     const TriangleBvh& stops(Mover m) const { return only[size_t(m)] ? *only[size_t(m)] : mesh; }
 };
@@ -99,6 +99,10 @@ public:
     bool sees(Vec3 a, Vec3 b) const;
     // Boxes of the props present that stop one of them, as obstacles for path finding.
     const std::vector<Aabb>& obstacles(Mover mover = Mover::Character) const { return obstacles_[size_t(mover)]; }
+    // Only what stands still by nature. What a machine moves, as the blades of a fan, lets one pass sooner than a wall does.
+    const std::vector<Aabb>& walls() const { return walls_; }
+    // Those of the level itself and of the props present that stand still.
+    const std::vector<Ladder>& ladders() const { return ladders_; }
     size_t movingCount() const { return items_.size(); }
     // The solid things within some distance, for a vehicle to bump into.
     void near(Vec3 at, float distance, std::vector<VehicleGround::Placed>& out) const;
@@ -110,13 +114,17 @@ private:
         Vec3 origin;
         Axis axis;
         Aabb box;  // in the world
-        bool present = false, blocksPaths = false, solid = true;
+        bool present = false, blocksPaths = false, solid = true, moves = false, seeksEnds = false;
+        std::vector<Ladder> ladders;
+        std::vector<Aabb> parts[2];  // in the world, by Mover
     };
     void place(Item& i, const Entity& e);
 
     const SolidWorld& world_;
     std::vector<Item> items_;
-    std::vector<Aabb> obstacles_[2];
+    bool listed_ = false;  // the lists below are up to date but for what changes
+    std::vector<Aabb> obstacles_[2], walls_;
+    std::vector<Ladder> ladders_;
 };
 
 }  // namespace rage::game

@@ -18,8 +18,9 @@ public:
 
     // Finds the way anew; call it now and then, about twice a second. Either of roads and nav may be empty.
     void plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving, const Floor& floor, const std::vector<Ladder>& ladders = {}, const std::vector<Aabb>& inTheWay = {},
-              const std::vector<Aabb>& parked = {});
-    // On foot it goes round `inTheWay`, closed gates for one, if there is another way, and past what is `parked`.
+              const std::vector<Aabb>& parked = {}, const std::vector<Aabb>& walls = {});
+    // On foot it goes round `inTheWay`, closed gates for one, if there is another way, else at least round those of them
+    // that are `walls`, and past what is `parked`.
     // How long that takes, about, as the distance one could walk meanwhile.
     static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving);
     void clear() { line_.clear(), marks_.clear(), known_ = false; }
@@ -56,7 +57,7 @@ private:
     std::vector<Mark> marks_;
     bool known_ = false;
     bool goRound(const NavMesh& nav, const Aabb& box);
-    std::vector<Aabb> inTheWay_;  // closed gates and the like
+    std::vector<Aabb> inTheWay_, walls_;  // closed gates and the like
     NavScratch scratch_;
 };
 
