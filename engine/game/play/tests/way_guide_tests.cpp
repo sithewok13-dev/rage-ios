@@ -185,6 +185,41 @@ TEST(stairs_are_better_than_a_railing) {
     CHECK(g.known() && g.length() < 1200);
 }
 
+// Two floors 500 apart: off the edge right here, or down the stairs at the other end.
+TEST(it_does_not_send_anyone_down_a_deep_fall) {
+    AasFile f;
+    f.settings.bounds.min = {-24, -24, 0}, f.settings.bounds.max = {24, 24, 96};
+    f.settings.maxStepHeight = 18, f.settings.groundSpeed = 250;
+    f.planes = {{}, {1, 0, 0, 0}};
+    f.vertices = {{-1000, -500, 500}, {-1000, 500, 500}, {-30, 500, 500}, {-30, -500, 500}, {30, -500, 0}, {30, 500, 0}, {1000, 500, 0}, {1000, -500, 0}};
+    f.edges.resize(1), f.edgeRefs.push_back(0);
+    for (uint32_t i = 0; i < 8; ++i) {
+        AasEdge e;
+        e.v[0] = i, e.v[1] = i % 4 == 3 ? i - 3 : i + 1, e.flags = 1;
+        f.edges.push_back(e), f.edgeRefs.push_back(int32_t(i + 1));
+    }
+    f.areas.resize(3);
+    for (uint32_t a = 1; a < 3; ++a) f.areas[a].contents = 8, f.areas[a].flags = 2, f.areas[a].firstEdge = a * 4 - 3, f.areas[a].numEdges = 4;
+    f.nodes.resize(2);
+    f.nodes[1].plane = 1, f.nodes[1].child[0] = -2, f.nodes[1].child[1] = -1;
+    AasReach fall, stairs;
+    fall.type = AasReach::kDrop, fall.from = 1, fall.to = 2, fall.start = {-30, -300, 500}, fall.end = {30, -300, 0};
+    stairs.type = AasReach::kWalk, stairs.from = 1, stairs.to = 2, stairs.start = {-30, 400, 500}, stairs.end = {30, 400, 0};
+    std::string error;
+    WayGuide g;
+    for (const bool both : {true, false}) {
+        f.reaches = both ? std::vector<AasReach>{fall, stairs} : std::vector<AasReach>{fall};
+        NavMesh nav;
+        CHECK(nav.build(f, error));
+        g.plan(RoadNetwork(), nav, {-300, -300, 500}, {300, -300, 0}, false, [](Vec3 p, float& z) { return z = p.x < 0 ? 500.f : 0.f, true; });
+        CHECK(g.known() && std::any_of(g.line().begin(), g.line().end(), [](Vec3 p) { return p.y > 300; }) == both);
+        if (both) continue;
+        const Ladder ladder{{{-10, 380, 0}, {10, 420, 500}}, {40, 400, 0}, {-60, 400, 500}};
+        g.plan(RoadNetwork(), nav, {-300, -300, 500}, {300, -300, 0}, false, [](Vec3 p, float& z) { return z = p.x < 0 ? 500.f : 0.f, true; }, {ladder});
+        CHECK(std::any_of(g.line().begin(), g.line().end(), [](Vec3 p) { return p.y > 390; }));
+    }
+}
+
 TEST(of_closed_gates_it_goes_through_no_more_than_it_has_to) {
     AasReach near, far;
     near.type = far.type = AasReach::kWalk, near.from = far.from = 1, near.to = far.to = 2;
@@ -212,4 +247,45 @@ TEST(the_way_leads_through_a_door_that_the_floor_does_not_cross) {
     // In the same room no door is needed.
     g.plan(RoadNetwork(), nav, {500, 300, 0}, {600, -300, 0}, false, flat);
     CHECK(g.known() && g.length() < 700);
+}
+
+TEST(the_way_tells_what_it_is_closed_by) {
+    AasReach r;
+    r.type = AasReach::kWalk, r.from = 1, r.to = 2, r.start = {-30, 0, 0}, r.end = {30, 0, 0};
+    const NavMesh rooms = twoRooms({r});
+    const Aabb gate{{-10, -500, 0}, {10, 500, 128}}, step{{-10, -500, 0}, {10, 500, 16}}, lintel{{-10, -500, 100}, {10, 500, 200}}, around{{200, -500, 0}, {900, 500, 300}};
+    WayGuide g;
+    const auto closed = [&](const std::vector<Aabb>& boxes) {
+        g.plan(RoadNetwork(), rooms, {-600, 0, 0}, {600, 0, 0}, false, flat, {}, boxes);
+        CHECK(g.known());
+        return g.closed();
+    };
+    CHECK(closed({}).empty());
+    // Neither a step, nor what hangs high, nor the pieces among which the goal lies.
+    CHECK(closed({step, lintel, around}).empty());
+    const std::vector<Aabb> c = closed({step, gate, around});
+    CHECK(c.size() == 1 && c[0].max.z == 128);
+    g.clear();
+    CHECK(g.closed().empty());
+}
+
+TEST(what_is_closed_counts_only_once_it_stays_so) {
+    StaysShut stays;
+    const Aabb gate{{0, -50, 0}, {10, 50, 200}}, other{{500, -50, 0}, {510, 50, 200}};
+    const std::vector<Aabb> way{gate}, all{gate, other};
+    const Vec3 goal{1000, 0, 0};
+    // From afar, or passing by, one cannot tell: it may open for whoever comes.
+    for (int i = 0; i < 40; ++i) CHECK(stays.look(way, all, goal, {-600, 0, 0}, 0.5f).empty());
+    for (int i = 0; i < 6; ++i) CHECK(stays.look(way, all, goal, {-60, 0, 0}, 0.5f).empty());
+    CHECK(stays.look(way, all, goal, {-600, 0, 0}, 0.5f).empty());
+    CHECK(stays.look(way, all, goal, {-60, 0, 0}, 0.5f).empty());
+    // Nor on another floor.
+    for (int i = 0; i < 40; ++i) CHECK(stays.look(way, all, goal, {-60, 0, 400}, 0.5f).empty());
+    for (int i = 0; i < 10; ++i) stays.look(way, all, goal, {-60, 0, 0}, 0.5f);
+    CHECK(stays.look(way, all, goal, {-60, 0, 0}, 0.5f).size() == 1);
+    // It is remembered on the way round, until it opens or the goal is another.
+    CHECK(stays.look({}, all, goal, {-600, 300, 0}, 0.5f).size() == 1);
+    CHECK(stays.look({}, all, {2000, 0, 0}, {-600, 300, 0}, 0.5f).empty());
+    for (int i = 0; i < 10; ++i) stays.look(way, all, goal, {-60, 0, 0}, 0.5f);
+    CHECK(stays.look({}, {other}, goal, {-600, 300, 0}, 0.5f).empty());
 }

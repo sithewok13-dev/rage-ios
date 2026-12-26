@@ -7,6 +7,7 @@
 //   "equip"                     the player takes a weapon in his hands; text2 = weapon
 //   "vehicle"                   the player's vehicle is put where the entity is; text2 = its key
 #include "engine/game/world/entities.h"
+#include "engine/game/world/entities_common2.h"
 
 #include <algorithm>
 
@@ -144,19 +145,11 @@ class AssignVehicleLogic : public EntityLogic {
     }
 };
 
-// idTarget_ApplyExplosionImpulse. Only the harm it does: all of it in the middle and none at the edge.
+// idTarget_ApplyExplosionImpulse. Only the harm it does, to people and to what breaks; nothing is thrown about.
 class BlastLogic : public EntityLogic {
     void activate(World& world, Entity& self, EntityId activator) override {
-        const Field* decl = world.decls().find("damage", self.fields.text("damageDecl"));
-        const float radius = float(self.fields.number("radius.value")), most = decl ? float(decl->number("edit.maxDamage", decl->number("edit.minDamage"))) : 0;
-        if (!(radius > 0) || !(most > 0)) return;
-        std::vector<std::pair<EntityId, float>> hit;
-        for (const Entity& e : world.entities()) {
-            if (!e.present() || !e.actor || e.actor->dead) continue;
-            const float d = length((e.actor->box.min + e.actor->box.max) * 0.5f + e.origin - self.origin);
-            if (d < radius) hit.emplace_back(e.id, most * (1 - d / radius) * (e.id == world.player() ? float(decl->number("edit.playerDamageScale", 1)) : 1));
-        }
-        for (const auto& [id, amount] : hit) world.damage(id, amount, activator);
+        const float radius = float(self.fields.number("radius.value"));
+        if (radius > 0) blast(world, self.origin, self.fields.text("damageDecl"), activator, radius);
     }
 };
 

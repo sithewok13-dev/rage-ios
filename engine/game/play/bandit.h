@@ -199,6 +199,9 @@ private:
     void perceive(Game& game, float dt);
     void think(Game& game, float dt);
     void follow(Game& game, float dt, Vec3 goal, float speed);
+    // Out of a hole beside the floor that it knows, once it has been there long and nobody looks.
+    void leaveHole(Game& game, float dt);
+    NavOptions ways(Game& game) const;  // how it gets about
     void turnTo(float yaw, float dt);
     void shoot(Game& game, float dt);
     void strike(Game& game, float dt);
@@ -332,6 +335,8 @@ private:
     NavPath path_;
     size_t next_ = 0;
     float repath_ = 0, stuck_ = 0;
+    Vec3 around_;          // it has not got away from here for so many seconds, though it wants to
+    float nowhere_ = 0;
     float actual_ = 0;     // speed over the ground in the last step
     float squeeze_ = 0;    // seconds left of being thin
     Capsule whole_;        // the capsule when not

@@ -180,6 +180,21 @@ TEST(without_a_stage_a_scene_still_triggers) {
     CHECK(r.set("end"));
 }
 
+TEST(a_scene_for_whoever_a_spawner_brought) {
+    Rig r(counter("end") + entity("hole", "idTarget_Spawn", at(200, 0) + "targets = { num = 1; item[0] = \"bob\"; } entityDefs = { num = 1; item[0] = { name = \"bob\"; text = \"generated/maps/test/bob.decl\"; } }") +
+          scene("play", "hole", {{"Trigger", {text("end")}}}));
+    r.files["maps/test/bob"] = "{ class = \"idAI2\"; expandInheritance = false; edit = { health = 60; } }";
+    CHECK(r.enter());
+    r.start("play");
+    r.seconds(0.5f);
+    CHECK(!r.set("end"));  // nobody yet
+    r.start("hole");
+    r.seconds(1);
+    r.start("play");
+    r.seconds(0.5f);
+    CHECK(r.set("end"));
+}
+
 TEST(damaged_scenes_do_no_harm) {
     Rig r(scene("play", "nobody", {{"Wait", {}}}) + entity("bare", "idTarget_ActionScript", "targets = { num = 1; item[0] = \"ann\"; }") +
           scene("odd", "ann", {{"MoveToEntity", {}}, {"SetFocus", {}}, {"TurnToEntity", {text("gone")}}, {"StartAnim", {text("no/such/pose"), number(1)}}, {"SetStandState", {number(-5)}}, {"Trigger", {}}, {"WaitForEntity", {}}}));
@@ -264,6 +279,29 @@ TEST(the_objective_does_not_follow_what_is_only_for_fun) {
     // With nothing else to do it is as good as any.
     r.world->applyJob("jobs/main", JobState::Completed), r.world->applyJob("jobs/next", JobState::Completed);
     CHECK(r.story.objective(*r.world).job == "jobs/fun");
+}
+
+// The way goes to where the next note is given; in the level for a job, that job comes first.
+TEST(the_objective_goes_from_note_to_note_where_a_job_belongs) {
+    Rig r(settler("bob", 200) + entity("sign", "idTrigger", at(700, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\ntargets = { num = 1; item[0] = \"second\"; }") + entity("second", "idTarget_GiveJobNote", at(800, 0) + "jobNote = \"note/second\";") +
+          entity("third", "idTarget_GiveJobNote", at(1000, 0) + "jobNote = \"note/third\";"));
+    r.files["job/jobs/main"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completeNPCName = \"#bob\"; readyToTurnInMiniMapCompletionEnt = { num = 1; item[0] = \"bob\"; } } }";
+    r.files["jobnotes/note/main"] = "{ edit = { jobDeclReference = \"jobs/main\"; } }";
+    r.files["jobnotes/note/first"] = "{ edit = { jobDeclReference = \"jobs/extra\"; } }";
+    r.files["jobnotes/note/second"] = "{ edit = { jobDeclReference = \"jobs/extra\"; removeNote = \"note/first\"; } }";
+    r.files["jobnotes/note/third"] = "{ edit = { jobDeclReference = \"jobs/extra\"; removeNote = \"note/second\"; } }";
+    CHECK(r.enter());
+    const auto extra = [&](const std::string& map) { return "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; relevantMaps = { num = 1; item[0] = \"maps/" + map + ".map\"; } } }"; };
+    r.files["job/jobs/extra"] = extra(r.world->map());
+    r.world->applyJob("jobs/main", JobState::Accepted), r.world->applyJob("jobs/main", JobState::ReadyToTurnIn), r.world->applyJob("jobs/extra", JobState::Accepted);
+    r.world->jobs().giveNote("note/main"), r.world->jobs().giveNote("note/first");
+    Objective o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/extra" && o.hasPlace && o.place.x == 700);
+    r.world->jobs().removeNote("note/first"), r.world->jobs().giveNote("note/second");
+    o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/extra" && o.hasPlace && o.place.x == 1000);
+    r.world->applyJob("jobs/extra", JobState::ReadyToTurnIn);
+    CHECK(r.story.objective(*r.world).job == "jobs/main");
 }
 
 // What somebody would have gone on to say after a job, had the player stayed.

@@ -16,11 +16,14 @@ constexpr float kNear = 260;       // the end of the floor to the goal
 constexpr float kDoorStep = 60;    // from the middle of a door to where one stands before and behind it
 constexpr float kLadderSnap = 60, kStandOff = 36, kPlatform = 500, kFromLadder = 4000;
 constexpr float kBody = 14;        // half of somebody, a little less than it is
+constexpr float kDeep = 380;       // a longer fall hurts
 constexpr float kOpens = 40;       // seconds; so much of a detour is better than to wait for something to open
 constexpr float kLift = 5;         // of the marks over the ground
 constexpr float kOnTheWay = 60, kReached = 30;  // from the way last shown, and from a corner of it
 constexpr float kBesideIt = 80;                 // a parked vehicle
 constexpr float kClearlyShorter = 0.7f;         // another way has to be, to be shown instead
+
+constexpr float kBeforeIt = 120, kWaitsForIt = 4;  // how near, and for how many seconds, until something counts as closed for good
 
 float flat(Vec3 v) { return length(Vec3{v.x, v.y, 0}); }
 
@@ -31,6 +34,19 @@ bool sameBoxes(const std::vector<Aabb>& a, const std::vector<Aabb>& b) {
 }
 
 }  // namespace
+
+const std::vector<Aabb>& StaysShut::look(const std::vector<Aabb>& closed, const std::vector<Aabb>& all, Vec3 goal, Vec3 feet, float seconds) {
+    const auto among = [](const std::vector<Aabb>& list, const Aabb& box) { return std::any_of(list.begin(), list.end(), [&](const Aabb& b) { return rage::lengthSq(b.min - box.min) + rage::lengthSq(b.max - box.max) < 1; }); };
+    if (rage::lengthSq(goal - goal_) > 1) shut_.clear(), goal_ = goal, before_ = 0;
+    // Opened, moved or gone.
+    shut_.erase(std::remove_if(shut_.begin(), shut_.end(), [&](const Aabb& b) { return !among(all, b); }), shut_.end());
+    const Aabb body{feet - Vec3{kBeforeIt, kBeforeIt, 0}, feet + Vec3{kBeforeIt, kBeforeIt, 70}};
+    before_ = std::any_of(closed.begin(), closed.end(), [&](const Aabb& b) { return b.overlaps(body); }) ? before_ + seconds : 0;
+    if (before_ >= kWaitsForIt)
+        for (const Aabb& b : closed)
+            if (!among(shut_, b)) shut_.push_back(b);
+    return shut_;
+}
 
 bool WayGuide::onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& out) {
     if (nav.empty()) return false;
@@ -69,6 +85,13 @@ bool WayGuide::onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked,
             options.obstacles = closed->data(), options.obstacleCount = closed->size(), options.throughObstacle = opens;
             NavPath found;
             there = nav.findPath(from, to, options, scratch_, found) && found.complete;
+            bool falls = false;
+            for (size_t i = 1; there && i < found.points.size(); ++i) falls |= found.points[i].move == NavMove::Drop && found.points[i - 1].position.z - found.points[i].position.z > kDeep;
+            if (falls) {
+                NavPath gentler;
+                options.maxDrop = kDeep;
+                if (nav.findPath(from, to, options, scratch_, gentler) && gentler.complete) found = std::move(gentler);
+            }
             if (there || (!close && near(found)) || path.points.empty()) path = std::move(found), close = near(path);
             if (there) break;
         }
@@ -147,9 +170,10 @@ float WayGuide::effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool drivin
     return !driving && straight < kWalkTo && std::fabs(to.z - from.z) < 0.3f * straight ? std::min(sum, straight * 1.3f) : sum;
 }
 
-bool WayGuide::climb(const NavMesh& nav, const std::vector<Ladder>& ladders, Vec3 from, Vec3 to, bool driving, Climb& out) {
+bool WayGuide::climb(const NavMesh& nav, const std::vector<Ladder>& ladders, Vec3 from, Vec3 to, bool driving, bool gently, Climb& out) {
     NavOptions options;
     options.snapDistance = kLadderSnap;
+    if (gently) options.maxDrop = kDeep;
     NavPath path;
     const auto walks = [&](Vec3 a, Vec3 b) {
         if (!nav.empty() && nav.findPath(a, b, options, scratch_, path) && path.complete) return true;
@@ -181,7 +205,10 @@ void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec
     Climb way;
     std::vector<Vec3> walk;
     const bool level = !driving && flat(to - from) < kWalkTo && onFoot(nav, from, to, walk);
-    if (!level && climb(nav, ladders, from, to, driving, way)) {
+    // Rather down a ladder than to fall a long way.
+    bool falls = false;
+    for (size_t i = 1; level && i < walk.size(); ++i) falls |= walk[i - 1].z - walk[i].z > kDeep && flat(walk[i] - walk[i - 1]) < walk[i - 1].z - walk[i].z;
+    if ((!level || falls) && climb(nav, ladders, from, to, driving, falls, way)) {
         // Already on it, or beside it?
         const Vec3 on{way.from.x, way.from.y, from.z};
         const bool climbing = !driving && flat(on - from) < kStandOff + 30 && from.z > std::min(way.from.z, way.to.z) + 20 && from.z < std::max(way.from.z, way.to.z);
@@ -209,6 +236,24 @@ void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec
             })) keep(before, from);
     }
     mark(driving, floor);
+}
+
+std::vector<Aabb> WayGuide::closed() const {
+    std::vector<Aabb> out;
+    for (const Aabb& box : inTheWay_) {
+        // Neither a step nor what hangs above the head.
+        const Aabb body{{box.min.x, box.min.y, box.min.z - 70}, {box.max.x, box.max.y, box.max.z - 24}};
+        if (!box.valid() || !body.valid() || line_.empty()) continue;
+        // Nor what one stands within, here or there: pieces that lie about are one large box.
+        const auto within = [&](Vec3 p) { return p.x > box.min.x && p.x < box.max.x && p.y > box.min.y && p.y < box.max.y; };
+        if (within(line_.front()) || within(line_.back())) continue;
+        for (size_t i = 1; i < line_.size(); ++i)
+            if (crossesBox(body, line_[i - 1], line_[i])) {
+                out.push_back(box);
+                break;
+            }
+    }
+    return out;
 }
 
 // Two ways round a vehicle can be about as long, each the shorter one from its own side: whoever follows them would go

@@ -66,6 +66,16 @@ TEST(a_fight_ends_orders_only_where_it_may) {
     CHECK(busy.logged("gate_opens") == 1 && busy.bandit("guard").fighting());
 }
 
+// Allowed to fight first and told whom afterwards, without seeing anybody: a robot let down behind the player's back.
+TEST(told_of_an_enemy_he_goes_for_him) {
+    Rig r({{{180, -300, 0}, {200, 300, 300}}});
+    CHECK(r.start(guard({kStubborn, {"Wait", {number(1000)}}, kFree, {"SetPlayerEnemy", {}}, {"Wait", {number(-1)}}})));
+    r.run(0.5);
+    CHECK(r.bandit("guard").ordered() && !r.bandit("guard").fighting());
+    r.run(1.5);
+    CHECK(!r.bandit("guard").ordered() && r.bandit("guard").fighting());
+}
+
 TEST(a_scene_of_the_level_moves_enemies_too) {
     Rig r;
     CHECK(r.start(guard({kStubborn, {"Wait", {number(-1)}}}) + kPost + kGate + entity("scene", "idTarget_ActionScript", target("guard") + list({{"SetWalkState", {number(2)}}, kGo, kOpen}))));
@@ -75,6 +85,22 @@ TEST(a_scene_of_the_level_moves_enemies_too) {
     r.game->world().activateByName("scene", r.game->world().player());
     r.run(5);
     CHECK(b.feet().y > 400 && r.logged("gate_opens") == 1);
+}
+
+// The scene may name the spawner instead: meant is who came from there.
+TEST(a_scene_moves_whom_a_spawner_brought) {
+    Rig r;
+    r.files["maps/test/raider"] = "{ class = \"idAI2\"; expandInheritance = false; edit = { health = 50; " + carries("weapon/pistol") + " } }";
+    CHECK(r.start(entity("hole", "idTarget_Spawn", at(400, 0, 0) + target("raider") + "entityDefs = { num = 1; item[0] = { name = \"raider\"; text = \"generated/maps/test/raider.decl\"; } }") + kPost + kGate +
+                  entity("scene", "idTarget_ActionScript", target("hole") + list({kStubborn, {"SetWalkState", {number(2)}}, kGo, kOpen, kFree}))));
+    r.game->world().activateByName("hole", r.game->world().player());
+    r.run(0.2);
+    CHECK(r.game->bandits().size() == 1);
+    r.game->world().activateByName("scene", r.game->world().player());
+    r.run(0.5);
+    CHECK(r.game->bandits().size() == 1 && r.game->bandits()[0]->ordered());
+    r.run(5);
+    CHECK(r.logged("gate_opens") == 1 && r.game->bandits()[0]->feet().y > 400);
 }
 
 TEST(a_script_tells_an_enemy_one_thing_after_another) {

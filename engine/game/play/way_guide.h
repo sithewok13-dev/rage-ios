@@ -11,6 +11,19 @@
 
 namespace rage::game {
 
+// What the way to a goal leads through and stays closed. Much of what is closed opens when somebody comes, so it only
+// counts once the player has stood before it for a while.
+class StaysShut {
+public:
+    // `closed`: what the way leads through now; `all`: what there is still. Every `seconds`.
+    const std::vector<Aabb>& look(const std::vector<Aabb>& closed, const std::vector<Aabb>& all, Vec3 goal, Vec3 feet, float seconds);
+
+private:
+    std::vector<Aabb> shut_;
+    Vec3 goal_;
+    float before_ = 0;
+};
+
 class WayGuide {
 public:
     // The floor under a point, for the marks; false if there is none near.
@@ -33,6 +46,8 @@ public:
 
     // Whether the line follows roads or floor all the way; otherwise its ends are straight.
     bool known() const { return known_; }
+    // What was `inTheWay` and the line still leads through, as the floor knows no way round it.
+    std::vector<Aabb> closed() const;
     const std::vector<Vec3>& line() const { return line_; }  // from the player to the goal
     float length() const;
     // Where a driver gets off, since only a path goes on from there; else the goal itself.
@@ -53,7 +68,7 @@ private:
     struct Climb {
         Vec3 before, from, to, after;
     };
-    bool climb(const NavMesh& nav, const std::vector<Ladder>& ladders, Vec3 from, Vec3 to, bool driving, Climb& out);
+    bool climb(const NavMesh& nav, const std::vector<Ladder>& ladders, Vec3 from, Vec3 to, bool driving, bool gently, Climb& out);  // `gently`: without deep falls
     void planTo(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving);
     bool onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& out);
     // From one piece of floor to another through a door between them.
