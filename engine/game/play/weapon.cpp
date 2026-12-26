@@ -270,6 +270,8 @@ Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
     }
     // One who keeps the trigger down reloads as soon as there is nothing left.
     if (def_.automatic && clip_ == 0 && reserve_ > 0 && !pulled) queued_ = false;
+    // And whoever keeps pulling it hears that it is empty, but does not put the reloading off with that.
+    if (!def_.automatic && queued_ && wait_ <= 0 && clip_ == 0 && reserve_ > 0) queued_ = waits_ = false, charge_ = 0, r.dry = true;
     if (queued_ && wait_ <= 0) {
         queued_ = waits_ = false, charge_ = 0;
         wait_ = def_.interval;
