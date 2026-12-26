@@ -63,6 +63,8 @@ const Known kKnown[] = {
     {"WaitForAnim", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Play, s.text = a.text(0), s.flag = true; }},
     {"WaitForAnimVia", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Pose, s.text = a.text(0), s.via = a.text(1), s.flag = true; }},
     {"TurnToEntity", [](const Arguments& a, SceneStep& s) { s.kind = Kind::TurnTo, s.entity = a.text(0); }},
+    {"TurnToEntityWithOffset", [](const Arguments& a, SceneStep& s) { s.kind = Kind::TurnTo, s.entity = a.text(0), s.number = int(clampf(a.real(1), -360, 360)); }},
+    {"TurnToPoint", [](const Arguments& a, SceneStep& s) { s.kind = Kind::TurnTo, s.spot = true, s.at = a.point(0); }},
     {"MoveToEntity", [](const Arguments& a, SceneStep& s) { s.kind = Kind::MoveTo, s.entity = a.text(0), s.distance = a.real(2); }},
     {"MoveToEntityNoFail", [](const Arguments& a, SceneStep& s) { s.kind = Kind::MoveTo, s.entity = a.text(0), s.distance = a.real(2), s.number = 2; }},
     {"MoveToPathPoint", [](const Arguments& a, SceneStep& s) { s.kind = Kind::MoveTo, s.entity = a.text(0), s.number = 1; }},
@@ -107,6 +109,7 @@ const Known kKnown[] = {
     {"StandToCrouch", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
     {"CrouchToStand", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
     {"DrawWeapon", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
+    {"PlayOverrideAnim", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},  // only one map has it, where nothing sets it off
     {"EnablePain", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
     {"EnableAutoFocus", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
     {"EnableBodyRotation", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},

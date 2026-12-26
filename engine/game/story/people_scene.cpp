@@ -222,11 +222,11 @@ bool Person::act(People& all, World& world, const SceneStep& s, float t, const L
         return (there && (!c || poseNode_ < 0 || t >= c->seconds())) || t > kLongest;
     }
     case Kind::TurnTo: {
-        const Entity* e = named(world, s.entity);
-        if (!e) return true;
-        const Vec3 d = (e->id == world.player() ? who.feet : e->origin) - feet_;
+        const Entity* e = s.spot ? nullptr : named(world, s.entity);
+        if (!e && !s.spot) return true;
+        const Vec3 d = (s.spot ? s.at : e->id == world.player() ? who.feet : e->origin) - feet_;
         if (flatLength(d) < 1) return true;
-        home_ = std::atan2(d.y, d.x);
+        home_ = std::remainder(std::atan2(d.y, d.x) + float(s.number) * kPi / 180, 2 * kPi);
         return std::fabs(turnBetween(home_, yaw_)) < 0.05f || t > 3;
     }
     case Kind::MoveTo: {

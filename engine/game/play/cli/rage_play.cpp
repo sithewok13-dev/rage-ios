@@ -576,6 +576,7 @@ int main(int argc, char** argv) {
             // Near enough to walk, when something is in the way.
             if (const float away = length(v.position() - p); away < nearest - 40) nearest = away, since = s.game->seconds();
             else if (away < 1500 && s.game->seconds() - since > patience) break;
+            else if (away < 3000 && s.game->seconds() - since > 2 * patience && helped > 0) break;  // a gate too narrow for how it drives
         }
         GameInput brake;
         for (int n = 0; n < 240 && !until && s.game->driving() && std::fabs(v.speed()) > 40; ++n) brake.forward = v.speed() > 0 ? -1.0f : 1.0f, s.step(brake);
@@ -1383,6 +1384,10 @@ int main(int argc, char** argv) {
                     if (s.game->wayLever() == kNoEntity) run(5, {});  // off it goes
                 } else if (s.game->wayOnto()) {
                     s.step(s.bot->straight(*s.game->wayOnto()));
+                } else if (const Entity* opener = s.game->world().get(s.game->wayOpener()); opener && s.game->world().promptOf(*opener) && length(opener->origin - s.game->playerFeet()) < 160) {
+                    // It has to be looked at.
+                    if (h.prompt.empty()) s.step(s.bot->reach(s.game->gripOf(*opener)));
+                    else press(&GameInput::use), run(5, {});
                 } else if (atGoal() && s.game->wayOpener() != kNoEntity) {
                     // Right into it, or it is to be used.
                     if (!h.prompt.empty()) press(&GameInput::use), run(1, {});
@@ -1415,6 +1420,7 @@ int main(int argc, char** argv) {
                 const Entity* e = s.game->world().get(o.entity);
                 std::printf("          to %s at (%.0f %.0f %.0f), job %s\n", o.hasPlace ? e ? e->name.c_str() : "a place" : "nowhere", double(o.place.x), double(o.place.y), double(o.place.z), o.job.c_str());
             }
+            if (const Entity* opener = s.game->world().get(s.game->wayOpener())) std::printf("          first to %s\n", opener->name.c_str());
             for (const Vec3& p : s.game->guide().line()) std::printf("          by (%.0f %.0f %.0f)\n", double(p.x), double(p.y), double(p.z));
         } else if (c == "things") {
             for (const Game::Thing& t : s.game->things()) std::printf("          %3d %s%s (%s)\n", t.count, t.name.c_str(), t.held ? ", in hand" : "", t.item.c_str());

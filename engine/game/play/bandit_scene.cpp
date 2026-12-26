@@ -161,9 +161,11 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
         return !s.flag || told_.played || t > kLongest;
     }
     case Kind::TurnTo: {
-        const Entity* e = at(s.entity);
-        if (!e || flat(e->origin - motion_.feet) < 1) return true;
-        homeYaw_ = std::atan2(e->origin.y - motion_.feet.y, e->origin.x - motion_.feet.x);
+        const Entity* e = s.spot ? nullptr : at(s.entity);
+        if (!e && !s.spot) return true;
+        const Vec3 d = (s.spot ? s.at : e->origin) - motion_.feet;
+        if (flat(d) < 1) return true;
+        homeYaw_ = std::remainder(std::atan2(d.y, d.x) + float(s.number) * kPi / 180, 2 * kPi);
         told_.focus.clear();
         return std::fabs(std::remainder(homeYaw_ - yaw_, 2 * kPi)) < 0.08f || t > 3;
     }
