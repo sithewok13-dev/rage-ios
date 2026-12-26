@@ -15,8 +15,9 @@ struct StoryStep {
     // jobs hand out is not listed.
     std::vector<std::pair<std::string, JobState>> jobs;
     std::vector<std::pair<std::string, int>> items;
+    bool aside = false;  // a start for something beside the story; the later steps know nothing of it
 };
-// In the order of the story, from the first talk to the mayor of Wellspring having the message.
+// In the order of the story, from the first talk to Subway Town after the bridge.
 const std::vector<StoryStep>& storySteps();
 
 // Starts the campaign over at a step. False if there is no step of that name.

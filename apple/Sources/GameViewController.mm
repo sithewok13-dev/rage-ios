@@ -3,6 +3,7 @@
 #import <GameController/GameController.h>
 #import <MetalKit/MetalKit.h>
 
+#import "ArmsView.h"
 #import "AppSettings.h"
 #import "ControlsView.h"
 #import "Diagnostics.h"
@@ -80,6 +81,8 @@ UIImage* imageOf(const app::AreaMap& map) {
     PhoneHaptics* _phoneHaptics;
     GameHudView* _gameHud;
     GameButtonsView* _gameButtons;
+    ArmsView* _arms;
+    BOOL _scoped;  // the picture is seen through a scope
     UILabel* _hud;
     UIStackView* _topButtons;
     UIStackView* _actionButtons;
@@ -189,8 +192,13 @@ UIImage* imageOf(const app::AreaMap& map) {
         GameViewController* me = weak;
         if (me) [me->_controls input].drag({float(d.x), float(d.y)});
     };
+    _gameButtons.onChoose = ^{ [weak openArms]; };
     [self addHud];
     [self addButtons];
+    _arms = [[ArmsView alloc] initWithFrame:self.view.bounds];
+    _arms.autoresizingMask = _view.autoresizingMask;
+    _arms.onChoose = ^(const std::string& weapon, const std::string& ammo) { [weak chooseArm:weapon with:ammo]; };
+    [self.view addSubview:_arms];
 
     _townView = [[TownView alloc] initWithFrame:self.view.bounds];
     _townView.autoresizingMask = _view.autoresizingMask;
@@ -938,6 +946,20 @@ UIImage* imageOf(const app::AreaMap& map) {
     [_panel addButton:@"Play" primary:YES action:^{ [weak hidePanel]; }];
 }
 
+- (void)openArms {
+    if (_loading || self.presentedViewController || !_panel.hidden) return;
+    std::vector<game::Game::Choice> all;
+    if (_hudPreview) all = {{"a", "First weapon", true, {{"a1", "Rounds", 38, true}, {"a2", "Other rounds", 6, false}}}, {"b", "Second weapon", false, {{"b1", "Bolts", 12, true}}}};
+    else if (_level && _level->play && _level->play->game().playerAlive() && !_level->play->game().driving()) all = _level->play->game().choices();
+    [_gameButtons releaseAll];
+    [_arms open:std::move(all)];
+}
+
+- (void)chooseArm:(const std::string&)weapon with:(const std::string&)ammo {
+    if (_hudPreview) _preview.weapon = weapon, _preview.ammo = ammo;
+    else if (_level && _level->play) _level->play->game().choose(weapon, ammo);
+}
+
 - (void)useThing:(const std::string&)item {
     if (!_level || !_level->play) return;
     game::Game& g = _level->play->game();
@@ -1096,6 +1118,14 @@ UIImage* imageOf(const app::AreaMap& map) {
     [self hidePanel];
 }
 
+// The story is over. The save from before its end stays.
+- (void)leaveFinishedGame {
+    if (!_panel.hidden || self.presentedViewController) return;
+    runlog::phase("The game is finished");
+    [self finishSaving];
+    [self showFolderPanel:nil];
+}
+
 // Once the end has sunk in.
 - (void)showEnd {
     _endShown = YES;
@@ -1157,7 +1187,7 @@ UIImage* imageOf(const app::AreaMap& map) {
             }
             in.heal |= pad.dpad.up.isPressed;
             in.previousWeapon |= pad.dpad.down.isPressed;
-            in.nextAmmo |= pad.dpad.left.isPressed;
+            (_scoped ? in.nextScope : in.nextAmmo) |= pad.dpad.left.isPressed;
             (in.aim ? in.gadget : in.nextThrowable) |= pad.dpad.right.isPressed;
             in.nextWeapon |= pad.rightShoulder.isPressed;
             in.throwItem |= pad.leftShoulder.isPressed;
@@ -1194,6 +1224,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     if (now[1]) _preview.clip = 12;
     if (g.heal) _preview.health = 100, _preview.bandages = 0;
     _preview.aim = g.aim, _preview.crouching = g.crouch;
+    _preview.scope = g.aim, _preview.scopeLevels = 2;
     static constexpr bool game::GameInput::* const more[7] = {&game::GameInput::nextWeapon, &game::GameInput::throwItem, &game::GameInput::melee, &game::GameInput::boost,
                                                               &game::GameInput::handbrake,  &game::GameInput::accept,    &game::GameInput::decline};
     for (int i = 0; i < 7; ++i) _previewMore[i] += g.*more[i] && !(_previewBefore.*more[i]);
@@ -1247,6 +1278,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     _gameHud.hidden = panel || !playing;
     _gameButtons.hidden = panel || !playing || _usingPad;
     if (_gameButtons.hidden) [_gameButtons releaseAll], _gameButtons.aiming = NO;
+    if (_gameButtons.hidden && !_arms.hidden) [_arms close];
     if (_controls.hidden) [_controls input].cancelAll();
     if (_actionButtons.hidden) _upHeld = _downHeld = _jumpQueued = NO;
 }
@@ -1345,11 +1377,14 @@ UIImage* imageOf(const app::AreaMap& map) {
         moving = &play.frame();
         [_gameHud show:hud fovY:v.fovY];
         [_gameButtons show:hud];
+        _scoped = hud.scope;
+        if (!_arms.hidden && (hud.dead || hud.driving || hud.film || hud.offer)) [_arms close];
         if (_level->campaign && playing) {
             if (play.game().leaving()) dispatch_async(dispatch_get_main_queue(), ^{ [self travel]; });
             else if (play.game().takeSaveWish()) [self save];
         }
         if (playing && play.game().failed() && !_loading) dispatch_async(dispatch_get_main_queue(), ^{ [self restart]; });
+        if (playing && play.game().finished() && !_loading) dispatch_async(dispatch_get_main_queue(), ^{ [self leaveFinishedGame]; });
         if (hud.complete && !_level->campaign && !_endShown && playing && (_completeFor += dt) > 7) [self showEnd];
     } else if (_level) {
         MoveInput in;

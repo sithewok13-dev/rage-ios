@@ -21,6 +21,8 @@ public:
               const std::vector<Aabb>& parked = {}, const std::vector<Aabb>& walls = {});
     // On foot it goes round `inTheWay`, closed gates for one, if there is another way, else at least round those of them
     // that are `walls`, and past what is `parked`.
+    // Takes a way that somebody else found.
+    void follow(std::vector<Vec3> line, const Floor& floor);
     // The middles of the doors of a level, for rooms whose floor is not joined to the one outside.
     void doors(std::vector<Vec3> at) { doors_ = std::move(at); }
     // How long that takes, about, as the distance one could walk meanwhile.

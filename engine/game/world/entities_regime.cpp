@@ -97,7 +97,7 @@ void RegimeTileLogic::spawn(World& world, Entity& self) {
     if (f.boolean("damageable")) world.useStrikes(self, {{-32, -32, 0}, {32, 32, 128}});
 }
 
-void RegimeTileLogic::state(StateIo& io) { io.io(on_), io.io(health_); }
+void RegimeTileLogic::state(StateIo& io) { io.io(on_), io.io(cut_), io.io(health_); }
 
 bool RegimeTileLogic::struck(World& world, Entity& self, const Strike& s) {
     if (!on_) return false;
@@ -111,7 +111,8 @@ bool RegimeTileLogic::struck(World& world, Entity& self, const Strike& s) {
 // Relays switch it, tiles do not come this way.
 void RegimeTileLogic::activate(World& world, Entity& self, EntityId activator) { setPower(world, self, !on_, activator); }
 
-void RegimeTileLogic::setPower(World& world, Entity& self, bool on, EntityId activator) {
+void RegimeTileLogic::setPower(World& world, Entity& self, bool on, EntityId activator, bool byNet) {
+    if (byNet) cut_ = !on;
     if (on_ == on) return;
     on_ = on;
     const Field& f = self.fields;
@@ -123,9 +124,9 @@ void RegimeTileLogic::setPower(World& world, Entity& self, bool on, EntityId act
         world.setHidden(self.id, false);
         return;
     }
-    // What is drawn of it is the glow alone.
-    world.after(self, millis(f, "fadeTime", 0), kDark, activator);
-    if (const double back = f.number("powerDownTime", 5000); back >= 0) world.after(self, back / 1000, kBack, activator);
+    // What is drawn of most is the glow alone.
+    if (f.boolean("shouldFadeOnActivate", true)) world.after(self, millis(f, "fadeTime", 0), kDark, activator);
+    if (const double back = f.number("powerDownTime", 5000); back >= 0 && !cut_) world.after(self, back / 1000, kBack, activator);
 }
 
 void RegimeTileLogic::timer(World& world, Entity& self, int token, EntityId activator) {
@@ -135,12 +136,14 @@ void RegimeTileLogic::timer(World& world, Entity& self, int token, EntityId acti
         for (const std::string& t : self.targets) {
             Entity* e = world.find(t);
             if (!e) continue;
-            if (RegimeTileLogic* tile = tileOf(e)) tile->setPower(world, *e, token == kPassOn, activator);
+            if (RegimeTileLogic* tile = tileOf(e)) tile->setPower(world, *e, token == kPassOn, activator, true);
             else if (PoweredLogic* load = poweredOf(e)) load->supply(world, *e, token == kPassOn, activator);
             else world.activate(e->id, activator);
         }
         break;
-    case kBack: setPower(world, self, true, activator); break;
+    case kBack:
+        if (!cut_) setPower(world, self, true, activator);
+        break;
     case kDark:
         if (!on_) world.setHidden(self.id, true);
         break;

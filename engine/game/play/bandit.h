@@ -10,19 +10,25 @@
 //   Search   lost the player; looks around, then goes back
 //   Traverse climbs, vaults or drops where the path data have an animated move for that
 //   React    dives under fire, staggers, or stops for a show of rage
+//   Own      does what its FighterKind says
 //   Dead     falls as its death animation has it and then as a Ragdoll
 //
 // Mutants are of this kind too. What sets them apart comes from their decls and from the events of their clips; only
 // how they run at one is decided here, see mutant_. The blows are in bandit_melee.cpp, the moves over things and the
-// falling in bandit_traverse.cpp.
+// falling in bandit_traverse.cpp, what the mission tells one to do in bandit_scene.cpp.
 #pragma once
+#include <optional>
+
 #include "engine/anim/character.h"
 #include "engine/core/character_motion.h"
+#include "engine/game/play/armour.h"
+#include "engine/game/play/fighter_kind.h"
 #include "engine/game/play/assets.h"
 #include "engine/game/play/bandit_traits.h"
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/projectile.h"
 #include "engine/game/play/ragdoll.h"
+#include "engine/game/story/action_script.h"
 
 namespace rage::game {
 
@@ -30,7 +36,7 @@ class Game;
 
 class Bandit {
 public:
-    enum class State : uint8_t { Idle, Enter, Notice, Chase, Shoot, Strike, Throw, Cover, Search, Traverse, React, Dead };
+    enum class State : uint8_t { Idle, Enter, Notice, Chase, Shoot, Strike, Throw, Cover, Search, Traverse, React, Own, Dead };
 
     Bandit(Game& game, const Entity& entity);
 
@@ -44,28 +50,60 @@ public:
     void hear(Game& game, Vec3 where);  // a shot, or a companion's shout
     void calm(Game& game);              // back to its post, as at the start: after the player died
 
+    // ---- Orders of the mission, see order_part.cpp. From the first obey() until release() it does only that, unless a
+    // fight may end it: then ordered() is false of its own accord.
+    bool obey(Game& game, const SceneStep& step, float seconds);  // as SceneStage::act
+    void rest() { told_.rests = true; }  // nothing more to come before somebody else tells it something
+    void release(Game& game);
+    bool ordered() const { return told_.on; }
+
     // ---- For who sits at a mounted gun. From the first sit() on somebody else decides where it is and what it does.
-    void sit(Game& game, Vec3 feet, float yaw);
-    void arm(const WeaponDef& gun, const std::string& death) { weapon_ = gun, gun_ = second_ = nullptr, death_ = death; }
+    // `stands`: he is on his feet behind it, dies like anybody and can go again; see leave().
+    void sit(Game& game, Vec3 feet, float yaw, bool stands = false);
+    void arm(const WeaponDef& gun, const std::string& death) {
+        if (!sits_) own_ = weapon_, ownGun_ = gun_, ownSecond_ = second_;
+        weapon_ = gun, gun_ = second_ = nullptr, death_ = death;
+    }
+    void leave(Game& game);  // back to his own weapon and his own mind
+    // Runs there whatever else he had in mind; null: no longer.
+    void errand(Game& game, const Vec3* goal);
+    bool sitting() const { return sits_; }
+    bool busy() const { return turret_ || errand_; }
     void perform(Game& game, const std::string& alias, bool loop, float fade = 0.2f);
     bool performed() const { return player_.finished(); }
     void attend(Game& game, bool on) { if (on != fighting()) enter(game, on ? State::Shoot : State::Idle); }
+    // On its own feet again, or falling if there is no floor; a dead one falls down. Here is its post from now on.
+    void stand(Game& game);
+    // Where something of it is that has this tag in its model; false without one. In the world, as it is posed now.
+    bool tag(std::string_view prop, std::string_view name, Mat4& out);
+    const CharacterModel* model() const { return model_; }
     // One shot out of `barrel`.
     void fireFrom(Game& game, Vec3 barrel, Vec3 target, float spreadDegrees) { barrel_ = barrel, clip_ = 1000, volley(game, barrel, target, spreadDegrees); }
+
+    // ---- Not its own master for a while; in weapon_control.cpp.
+    void shock(Game& game, float seconds);  // cramps, and can do nothing
+    bool shocked() const { return shock_ > 0; }
+    bool canBeControlled(const Game& game) const;
+    void control(Game& game, bool on);
+    bool controlled() const { return controlled_; }
+    void lead(Vec3 wish, float yaw) { lead_ = wish, leadYaw_ = yaw; }  // wanted in every step while controlled
+    uint32_t struckBy = 1;  // HarmKinds of what hit it last
+    bool blownUp = false;   // nothing is left to draw
 
     // A segment in world space against the body as it is posed now.
     bool hitBy(Vec3 a, Vec3 b, BodyHit& hit);
     float damageScale(const HitBox* where) const;
-    void draw(DynamicFrame& frame, float ahead);
+    void draw(DynamicFrame& frame, const Game& game, float ahead);
 
     EntityId entity() const { return entity_; }
     State state() const { return state_; }
     bool dead() const { return state_ == State::Dead; }
     bool fighting() const { return state_ != State::Idle && state_ != State::Search && state_ != State::Dead; }
-    bool threatens() const { return fighting() && sinceSeen_ < 3; }  // knows where the player is
+    bool threatens() const { return fighting() && foe_.isPlayer && sinceSeen_ < 3; }  // knows where the player is
     Vec3 feet() const { return motion_.feet; }
-    Vec3 eye() const { return motion_.feet + Vec3{0, 0, sits_ || low() ? eyeHeight_ * 0.55f : eyeHeight_}; }
-    Vec3 chest() const { return motion_.feet + Vec3{0, 0, eyeHeight_ * (sits_ ? 0.32f : low() ? 0.4f : 0.7f)}; }
+    void carried(Game& game);  // by a lift or the like
+    Vec3 eye() const { return motion_.feet + Vec3{0, 0, (sits_ && !stands_) || low() ? eyeHeight_ * 0.55f : eyeHeight_}; }
+    Vec3 chest() const { return motion_.feet + Vec3{0, 0, eyeHeight_ * (sits_ && !stands_ ? 0.32f : low() ? 0.4f : middle_)}; }
     const Capsule& capsule() const { return tuning_.capsule; }
     const WeaponDef& weapon() const { return weapon_; }
     const BanditTraits& traits() const { return traits_; }
@@ -78,7 +116,28 @@ public:
     void comment(Game& game, const char* event, float chance) { say(game, event, chance); }
     bool searched = false;  // the player took what the body had
 
+    // See bandit_kind.cpp.
+    float takes(Game& game, const HitBox* where, float damage, Vec3 from, bool blast, bool& stopped);
+    // On the side of the player, or on none that minds them.
+    bool friendly() const { return friendly_; }
+    EntityId foe() const { return foe_.id; }
+    Vec3 velocity() const { return motion_.velocity; }
+    // Comes down on a jet pack from there, and fights when it is on the ground. False if it cannot, or that is too low.
+    // For drop ships: show the soldier first (World::setHidden), then call this. `land`: where, near to below it.
+    bool dropFrom(Game& game, Vec3 from, const Vec3* land = nullptr);
+    bool packed() const { return pack_; }  // with the jet pack on the back
+    void shortOut(Game& game);  // an electric pulse
+    void turnOn(Game& game, EntityId who);
+    bool dropping() const { return dropping_; }
+    const FighterKind* kind() const { return kind_.get(); }
+    const Armour& armour() const { return armour_; }
+
 private:
+    bool held(Game& game, float dt);  // the step of one that is shocked or controlled. False: it is neither
+    const char* shockDeath(const Game& game) const;
+    float shock_ = 0, leadYaw_ = 0;
+    bool controlled_ = false;
+    Vec3 lead_;
     // Part of a swing that is dangerous, from the events of its clip.
     struct Blow {
         float from = 0, until = 0;             // frames
@@ -91,7 +150,45 @@ private:
         bool landed = false, swung = false;
         Vec3 last[2];                          // where the end was a step ago
     };
+    void drop(Game& game, float dt);
+    // Orders of its group. See bandit_orders.cpp.
+    void findFloor(Game& game);
+    Mover mover_ = Mover::Character;
+    void takeOrders(Game& game, float dt);
+    std::optional<Vec3> fakeEnemy(Game& game);
+    bool mayShoot(Game& game) const;
+    float firing_ = 0;             // above 0: counts as one who fires
+    int most_ = -1;                // of the group may fire at the same time; -1: all
+    bool atPost(float more = 0) const;
+    bool allowed(Vec3 spot) const;
+    struct Post {
+        EntityId entity;
+        Vec3 at;
+        float radius;
+    };
+    std::optional<Post> post_;     // where it is to fight
+    bool charging_ = false;        // goes for the enemy, whatever else it likes
+    bool stays_ = false;           // does not give up looking
+    bool holds() const { return post_ && !charging_ && !weapon_.melee && bored_ >= 0; }
+    float bored_ = 0;              // below 0: has had enough of waiting there
+    float falling_ = 0;            // seconds in which it runs to its post first
+    float ordersWait_ = 0, fought_ = 0;
+    uint32_t stage_ = 0;
+    float callWait_ = 0;  // until it tells the others of its side again whom it fights
+    void watchFoe(Game& game, float dt);
+    bool meets(Game& game, Vec3 from, Vec3 to, float width, float* along, const HitBox** box = nullptr);
+    void wound(Game& game, float damage, Vec3 from, const HitBox* box = nullptr);
+    void becomeKind(Game& game, const Entity& e);
+    bool ownWay(Game& game, float dt);
+    void lob(Game& game, float spread);
+    void ownBlow(Game& game, const KindOrder& o);
+    uint64_t bareParts();
+    void drawShield(DynamicFrame& frame, const Game& game, const Mat4& at);
     void enter(Game& game, State s);
+    bool heeds(Game& game, State s);  // whether orders let it go over to that
+    void serve(Game& game, float dt);
+    bool orderedClip(Game& game, bool moves);
+    void orderedMotion(const RigidTransform& moved, Game& game);
     void findPost(Game& game, const Entity& self);
     Vec3 roomNear(Game& game, Vec3 at) const;
     Vec3 placeOf(Game& game, const Entity& self) const;
@@ -109,8 +206,8 @@ private:
     bool startStrike(Game& game, float distance);
     void readBlows(Game& game);
     bool blowPlace(const Blow& blow, bool left, Vec3& from, Vec3& to);
-    bool lands(Game& game, Blow& blow);
-    float strikeScale(Game& game);  // of the root motion, for this moment
+    bool lands(Game& game, Blow& blow, const HitBox*& box);
+    float strikeScale();  // of the root motion, for this moment
     bool react(Game& game, std::initializer_list<const char*> what);  // false if it has no animation for any
     bool dive(Game& game);
     bool stagger(Game& game, bool front);
@@ -175,7 +272,11 @@ private:
     bool stiff_ = false;                      // its death animations need no physics
     float fades_ = 0;                         // its body goes away at some time
     bool turret_ = false;   // stays where it is
-    bool sits_ = false;     // see sit()
+    bool sits_ = false, stands_ = false;  // see sit()
+    WeaponDef own_;         // what he had before arm()
+    const CharacterModel* ownGun_ = nullptr;
+    const CharacterModel* ownSecond_ = nullptr;
+    std::optional<Vec3> errand_;
     std::string death_;     // clip of its end there
     Vec3 barrel_;
     std::vector<EntityId> patrol_;
@@ -185,6 +286,23 @@ private:
     bool guards_ = false;   // home_ is a place that it does not leave to go after the player
     float lookout_ = 0;     // looks out all around as far as this; 0: like most
     float maxSpeed_ = 260, turnRate_ = 6;
+
+    // What it was told; see obey.
+    struct Told {
+        bool on = false;
+        enum class Fights : uint8_t { Unsaid, No, Yes } fights = Fights::Unsaid;  // whether a fight may end it
+        bool rests = false;      // nothing more to come until somebody else tells it something
+        bool knows = false;      // where the player is: goes for him when it is over
+        bool ready = false;      // the weapon is up
+        int gait = 0;
+        bool going = false, lost = false;
+        Vec3 goal;
+        float under = 0, expected = 0;  // seconds on the way
+        std::string clip, then;  // what it plays, and after that
+        bool loop = false, played = false;
+        std::string focus;
+        bool trigger = false;
+    } told_;
 
     State state_ = State::Idle;
     float inState_ = 0;
@@ -257,6 +375,34 @@ private:
     int fallWait_ = 0;
     float airborne_ = 0, dead_ = 0;
     bool gone_ = false;
+
+    // On a jet pack. See bandit_drop.cpp.
+    bool dropping_ = false, landing_ = false, pack_ = false, jets_ = false;
+    Vec3 dropAt_;
+    float dropTo_ = 0, dropSpeed_ = 0, landScale_ = 1, landed_ = 0;
+    std::string fallClip_, landClip_, packMesh_;
+    // The one it fights.
+    struct Foe {
+        EntityId id = kNoEntity;
+        Vec3 feet, eye, velocity;
+        bool alive = false, low = false, isPlayer = false;
+        bool spot = false;  // nobody, only a place to fire at
+    } foe_;
+    float foeWait_ = 0;
+    bool friendly_ = false;
+    std::unique_ptr<FighterKind> kind_;
+    KindOrder order_;
+    Vec3 aimAt_;
+    float middle_ = 0.7f;  // of the height of the eyes: where the most of it is
+    uint32_t performed_ = 0;
+    int shotsNow_ = 0;
+    float straightWait_ = 0;
+    bool straight_ = false, walks_ = false;
+    Armour armour_;
+    uint64_t bare_ = 0;           // parts of the model whose armour is gone
+    uint32_t bareVersion_ = ~0u;
+    std::string shieldMesh_;
+    const JointTag* shieldTag_ = nullptr;
 
     // Looks.
     ClipPlayer player_;

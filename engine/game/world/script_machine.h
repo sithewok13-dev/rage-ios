@@ -16,12 +16,12 @@
 //   "script fade CHANNEL"   value = decibels
 //   "script color"          text2 = red, green, blue
 //   "script light"          value 1: on
-//   "script highlight"      value 1: it is to be seen that something can be done with it
-//   "throw"                 text2 = its speed: x, y, z
+//   "script hide hud"       of the player: nothing is written over the picture from here on
 //   "script fx"             text2 = condition, FX_...; value 1: it begins, 0: it is over
 //   "script action_NAME"    somebody is told to do something; text2 = the arguments, with | between them
-//   "script spin"           text2 = what it turns by, as "x y z"; with "throw", which has its speed
+//   "script spin"           text2 = what it turns by, as "x y z"; with "throw", whose text2 is its speed
 //   "hold player", "fade"   as play/level_part.cpp takes them
+//   "script highlight"      value 1: it is to be seen that something can be done with it
 #pragma once
 #include <memory>
 #include <string>

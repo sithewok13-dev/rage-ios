@@ -19,7 +19,7 @@ Bandit* Bot::nearest(bool seen) const {
     for (const std::unique_ptr<Bandit>& b : game_.bandits()) {
         const Entity* e = game_.world().get(b->entity());
         // Those flying past on a balloon are not worth the rounds.
-        if (!e || !e->present() || b->dead() || e->bindParent != kNoEntity) continue;
+        if (!e || !e->present() || b->dead() || b->friendly() || e->bindParent != kNoEntity) continue;
         const float d = length(b->feet() - game_.playerFeet());
         if (d >= distance || (seen && (d > 2200 || (!game_.solids().sees(game_.playerEye(), b->chest()) && !game_.solids().sees(game_.playerEye(), b->eye()))))) continue;
         best = b.get(), distance = d;
@@ -118,10 +118,11 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
         const float off = std::fabs(std::remainder(std::atan2(d.y, d.x) - game_.yaw(), 2 * kPi));
         in.aim = length(d) > 300;
-        if (watching_ > 0.3f && off < 0.04f && trigger_ <= 0) in.fire = true, trigger_ = 0.32f;
+        if (watching_ > 0.3f && off < 0.04f && trigger_ <= 0 && hud.clip > 0 && !hud.reloading) in.fire = true, trigger_ = 0.32f;
         if (strafeFor_ <= 0) strafe_ = -strafe_, strafeFor_ = 0.9f;
         in.right = strafe_ * 0.8f;
         if (length(d) < 220) in.forward = -1;
+        in.reload = hud.clip <= 0 && hud.reserve > 0 && !hud.reloading;
         path_.points.clear();
         return in;
     }
@@ -142,6 +143,8 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         noWay_ = !nav.empty() && !nav.findPath(feet, goal, o, scratch_, path_);
         // Somebody in a doorway may move on.
         if (noWay_ && obstacles.size() > things) o.obstacleCount = things, noWay_ = !nav.findPath(feet, goal, o, scratch_, path_);
+        // Some things only go once one has walked up to them.
+        if (noWay_ && things) o.obstacleCount = 0, noWay_ = !nav.findPath(feet, goal, o, scratch_, path_);
         pathGoal_ = goal, next_ = 1, repath_ = 1;
     }
     Vec3 to = goal;

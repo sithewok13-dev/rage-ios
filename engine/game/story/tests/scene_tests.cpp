@@ -358,3 +358,35 @@ TEST(the_objective_knows_who_takes_it) {
     const Objective o = r.story.objective(*r.world);
     CHECK(o.hasPlace && o.entity == r.world->find("bob")->id);
 }
+
+TEST(some_jobs_are_over_on_the_way_there) {
+    Rig r("");
+    r.files["aiplayerinteraction/talk/ann"] = "{ edit = { approachRadius = 150; departureRadius = 256; interactList = { num = 2;"
+        " item[0] = { interactName = \"first\"; approachVO = \"hey\"; interactionJob = \"jobs/near\"; }"
+        " item[1] = { interactName = \"second\"; interactionJob = \"jobs/real\"; interactionJobVO = { jobOfferVO = \"offer\"; } } } } }";
+    r.files["job/jobs/near"] = "{ edit = { jobType = \"JOBTYPE_DATAMANAGEMENT\"; giveAndCompleteOnApproach = true; } }";
+    r.files["job/jobs/real"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; } }";
+    CHECK(r.enter());
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.hasPlace && o.job == "jobs/real" && o.place.x == 100);  // it leads there though he says the other thing first
+    r.look({-600, 0, 0});
+    r.seconds(0.2);
+    CHECK(r.story.jobs().state("jobs/near") == JobState::None);
+    r.look({0, 0, 0});
+    r.seconds(0.2);
+    CHECK(r.story.jobs().state("jobs/near") == JobState::Completed);
+    CHECK(r.story.jobs().state("jobs/real") == JobState::None);
+
+    // Spoken to from where that is not near enough yet, he says the real thing at once.
+    Rig q("");
+    q.files.insert(r.files.begin(), r.files.end());
+    std::string& talks = q.files["aiplayerinteraction/talk/ann"];
+    talks.replace(talks.find("150"), 3, "60"), talks.replace(talks.find("256"), 3, "80");
+    CHECK(q.enter());
+    q.look({0, 0, 0}), q.seconds(0.2);
+    CHECK(q.story.jobs().state("jobs/near") == JobState::None);
+    q.people->use(*q.world);
+    q.seconds(1.5);
+    CHECK(q.story.jobs().state("jobs/near") == JobState::Completed);
+    CHECK(q.people->offer() && q.people->offer()->job == "jobs/real");
+}

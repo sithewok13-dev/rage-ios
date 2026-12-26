@@ -55,6 +55,15 @@
                                           thenHoldForDuration:hold];
 }
 
+// adjustToNormalizedSliderPosition goes by what the slider says of itself: percent of the normal speed, not of its way.
+- (void)slide:(NSString*)name from:(CGFloat)a to:(CGFloat)b {
+    XCUIElement* slider = _app.sliders[name];
+    XCTAssertTrue(slider.isHittable);
+    const CGFloat w = slider.frame.size.width, knob = 28;
+    const auto at = [&](CGFloat f) { return [slider coordinateWithNormalizedOffset:CGVectorMake((knob / 2 + f * (w - knob)) / w, 0.5)]; };
+    [at(a) pressForDuration:0.3 thenDragToCoordinate:at(b) withVelocity:XCUIGestureVelocitySlow thenHoldForDuration:0.2];
+}
+
 - (void)testPlayingWithTouches {
     [self launch:@[]];
     XCUIElement* start = _app.buttons[@"Explore the test level"];
@@ -126,7 +135,9 @@
         [self screenshot:[@"menu-" stringByAppendingString:tab.lowercaseString]];
     }
     [_app.buttons[@"Controls"] tap];
-    [_app.sliders[@"Look speed"] adjustToNormalizedSliderPosition:1];
+    [self slide:@"Look speed" from:0.32 to:1];
+    [self screenshot:@"menu-slider"];
+    NSLog(@"slider status: %@ says %@", NSStringFromCGRect(_app.sliders[@"Look speed"].frame), _app.sliders[@"Look speed"].value);
     XCUIElement* left = _app.buttons[@"Left-handed"];
     for (int i = 0; i < 3 && !left.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
     [left tap];
@@ -144,7 +155,7 @@
     [pause tap];
     [_app.buttons[@"Settings"] tap];
     [_app.buttons[@"Controls"] tap];
-    [_app.sliders[@"Look speed"] adjustToNormalizedSliderPosition:0.32];
+    [self slide:@"Look speed" from:1 to:0.32];
     for (int i = 0; i < 3 && !left.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
     [left tap];
     XCTAssertTrue([[self status][@"settings"] containsString:@"left_handed 0"]);
@@ -179,6 +190,9 @@
     [_app.buttons[@"Crouch"] tap];
     s = [self status];
     XCTAssertTrue([s[@"aiming"] boolValue] && [s[@"crouching"] boolValue]);
+    XCTAssertTrue(_app.buttons[@"Scope"].isHittable);
+    [self checkApart:@[ @"Scope", @"Aim", @"Fire", @"Next ammunition", @"Heal", @"Pause" ]];
+    [self screenshot:@"scope"];
     [_app.buttons[@"Jump"] tap];
     [_app.buttons[@"Aim"] tap];
     s = [self status];
@@ -199,6 +213,15 @@
     s = [self status];
     for (int i = 0; i < 3; ++i) XCTAssertEqual([s[@"more"][i] intValue], 1);
     XCTAssertFalse(_app.buttons[@"Boost"].exists || _app.buttons[@"Accept"].exists);
+    // All weapons at once; holding the button does not go on to the next one.
+    [_app.buttons[@"Next weapon"] pressForDuration:0.8];
+    XCTAssertTrue([_app.buttons[@"Second weapon"] waitForExistenceWithTimeout:5]);
+    XCTAssertTrue(_app.buttons[@"First weapon"].isHittable && _app.buttons[@"Other rounds"].isHittable && _app.buttons[@"Bolts"].isHittable);
+    [self screenshot:@"weapons"];
+    [_app.buttons[@"Bolts"] tap];
+    s = [self status];
+    XCTAssertEqual([s[@"more"][0] intValue], 1);
+    XCTAssertFalse(_app.buttons[@"Second weapon"].exists);
 }
 
 - (void)testDrivingControls {

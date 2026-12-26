@@ -14,6 +14,7 @@
 #include <map>
 
 #include "engine/game/play/gadget.h"
+#include "engine/game/play/enemy_turret.h"
 #include "engine/game/play/part.h"
 #include "engine/game/vehicle/chase_camera.h"
 #include "engine/game/world/entities_regime.h"
@@ -166,32 +167,16 @@ public:
     }
 };
 
-// Turrets that are part of a level: all they have is power. Earlier versions also kept the player's own as such an
-// entity, with its health and whose it is in place of the power; their saves still hold that.
-class TurretLogic : public PoweredLogic {
-public:
-    void state(StateIo& io) override {
-        const size_t left = io.left();  // one byte of the entity's own may follow
-        if (io.reading() ? left == 5 || left == 6 : own) io.io(health), io.io(own);
-        else PoweredLogic::state(io);
-    }
-    float health = 100;
-    bool own = false;
-};
-
 class GadgetPart : public GamePart {
 public:
     const char* name() const override { return "gadgets"; }
 
-    void classes(World& w) override {
-        w.registerClass("idTurret", [] { return std::make_unique<TurretLogic>(); });
-    }
-
+    // Earlier versions kept the player's own turrets as entities of the level; their saves still hold them.
     void begin(Game& g) override {
         std::vector<EntityId> old;
         for (const Entity& e : g.world().entities()) {
             const auto* t = dynamic_cast<const TurretLogic*>(e.logic.get());
-            if (!t || !t->own || e.removed) continue;
+            if (!t || !t->ours || e.removed) continue;
             saved_.push_back({e.fields.text("disassembleLoot.lootBoxes.item[0].loot.item[0].item", "deployable/turret"), e.origin, std::atan2(e.axis.x.y, e.axis.x.x), clampf(t->health, 1, 1e6f)});
             old.push_back(e.id);
         }

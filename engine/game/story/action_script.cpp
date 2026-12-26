@@ -3,6 +3,8 @@
 #include "engine/game/world/entities_spawn.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 
 namespace rage::game {
 namespace {
@@ -21,6 +23,7 @@ struct Arguments {
         return p ? p->number("intVal", fallback) : fallback;
     }
     float real(size_t i) const { return i < list.size() ? float(list[i]->number("floatVal.x")) : 0; }
+    Vec3 point(size_t i) const { return i < list.size() ? list[i]->vector("floatVal") : Vec3{}; }
     std::string text(size_t i) const {
         if (i >= list.size()) return {};
         const std::string s = list[i]->text("strVal");
@@ -66,13 +69,40 @@ const Known kKnown[] = {
     {"NoticePlayerApproach", [](const Arguments&, SceneStep& s) { s.kind = Kind::Heed, s.flag = true; }},
     {"EnableHeadTracking", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Look, s.flag = a.on(0); }},
     {"ForcePlayerInteraction", [](const Arguments&, SceneStep& s) { s.kind = Kind::Talk; }},
+    // What a fight and a search may do to the scene; the two are always the same.
+    {"SetScriptAbort", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Abort, s.flag = a.on(0); }},
+    {"SetWalkState", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Gait, s.number = int(clampf(float(a.number(0)), 0, 3)); }},
+    {"SetSubWeb", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Ready, s.number = int(clampf(float(a.number(0)), 0, 9)); }},
+    {"SetEnemy", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Know, s.entity = a.text(0); }},
+    {"SetPlayerEnemy", [](const Arguments&, SceneStep& s) { s.kind = Kind::Know; }},
+    {"ForceAwarenessByDistance", [](const Arguments&, SceneStep& s) { s.kind = Kind::Know; }},
+    {"ForceOpenCombat", [](const Arguments&, SceneStep& s) { s.kind = Kind::Know; }},
+    {"SetPlayerFocus", [](const Arguments&, SceneStep& s) { s.kind = Kind::Focus, s.entity = "$player1", s.flag = true; }},
+    {"ClearAimFocus", [](const Arguments&, SceneStep& s) { s.kind = Kind::Focus; }},
+    {"EnableDamage", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Harm, s.flag = a.on(0); }},
+    {"PullTriggerRight", [](const Arguments&, SceneStep& s) { s.kind = Kind::Fire, s.flag = true; }},
+    {"ReleaseTriggerRight", [](const Arguments&, SceneStep& s) { s.kind = Kind::Fire; }},
+    // The fourth argument says what to wait for; 2 is the end of it (its name in the scripts), 0 nothing.
+    {"ForceAnimState", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Play, s.text = a.text(1), s.flag = a.number(3) == 2; }},
+    {"MoveToPoint", [](const Arguments& a, SceneStep& s) { s.kind = Kind::MoveTo, s.spot = true, s.at = a.point(0); }},
+    {"MoveToPointNoFail", [](const Arguments& a, SceneStep& s) { s.kind = Kind::MoveTo, s.spot = true, s.at = a.point(0), s.number = 2; }},
+    {"SetScriptFlag", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
+    {"ClearScriptFlag", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
+    {"EnablePain", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
+    {"EnableAutoFocus", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
+    {"EnableWalkIK", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
+    {"SetAlertCycle", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
+    {"SetMoveMode", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
+    {"SetMovePushStatus", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
 };
 
 }  // namespace
 
-std::vector<SceneStep> readScene(const Field& fields) {
+std::vector<SceneStep> readScene(const Field& fields) { return readScene(fields.list("actionScript")); }
+
+std::vector<SceneStep> readScene(const std::vector<const Field*>& events) {
     std::vector<SceneStep> steps;
-    for (const Field* f : fields.list("actionScript")) {
+    for (const Field* f : events) {
         if (steps.size() >= kMostSteps) break;
         SceneStep s;
         s.name = f->text("eventName");
@@ -84,6 +114,38 @@ std::vector<SceneStep> readScene(const Field& fields) {
         steps.push_back(std::move(s));
     }
     return steps;
+}
+
+SceneStep readOrder(const std::string& name, const std::string& arguments) {
+    // Written as in a map. What kind each argument is does not show, so it is there as every one.
+    std::vector<Field> written;
+    for (size_t at = 0; !arguments.empty() && at <= arguments.size() && written.size() < 32;) {
+        const size_t end = std::min(arguments.find('|', at), arguments.size());
+        const std::string s = arguments.substr(at, end - at);
+        at = end + 1;
+        Field f, point;
+        const auto put = [](Field& to, const char* key, const std::string& value) {
+            Field c;
+            c.key = key, c.value = value;
+            to.children.push_back(std::move(c));
+        };
+        double x[3] = {};
+        const int n = std::sscanf(s.c_str(), "%lf %lf %lf", &x[0], &x[1], &x[2]);
+        f.block = point.block = true, point.key = "floatVal";
+        for (int i = 0; i < n; ++i) put(point, i == 0 ? "x" : i == 1 ? "y" : "z", std::to_string(std::isfinite(x[i]) ? x[i] : 0));
+        put(f, "intVal", n > 0 ? std::to_string((long long)(clampf(float(x[0]), -1e9f, 1e9f))) : "0");
+        put(f, "strVal", s);
+        f.children.push_back(std::move(point));
+        written.push_back(std::move(f));
+    }
+    Arguments a;
+    for (const Field& f : written) a.list.push_back(&f);
+    SceneStep s;
+    s.name = name;
+    const std::string low = lowerName(name), known = low.compare(0, 7, "action_") == 0 ? low.substr(7) : low;
+    for (const Known& k : kKnown)
+        if (sameName(known, k.name)) k.read(a, s);
+    return s;
 }
 
 void SceneLogic::spawn(World& world, Entity& self) {
@@ -129,46 +191,43 @@ void SceneLogic::tick(World& world, Entity& self) {
     if (!staged_) perform(world, self, nullptr);
 }
 
+bool playScene(World& world, const std::vector<SceneStep>& steps, uint32_t& step, uint32_t& ticks, const Entity& actor, SceneStage* stage) {
+    // One who is hidden cannot do anything, but what he sets off must not be missing.
+    SceneStage* const on = stage && actor.present() && stage->moves(actor.id) ? stage : nullptr;
+    for (size_t n = 0; n < steps.size() + 1; ++n) {
+        if (step >= steps.size()) return true;
+        const SceneStep& s = steps[step];
+        const float t = float(ticks) / kTicksPerSecond;
+        bool done = true;
+        switch (s.kind) {
+        case Kind::Skip:
+            world.emit(Event::Type::Signal, actor.id, kNoEntity, "scene step left out", s.name);
+            break;
+        case Kind::Trigger: world.activateByName(s.text, world.player()); break;
+        case Kind::Wait:
+            done = s.seconds >= 0 && t >= s.seconds - 1e-4f;
+            if (on && !done) on->waits(world, actor.id, s);
+            break;
+        default:
+            if (on) done = on->act(world, actor.id, s, t);
+            else if (s.kind == Kind::Say || s.kind == Kind::SayNear) done = !s.flag || t >= kLineAlone;
+            else if (s.kind == Kind::Near) done = t >= kNearAlone;
+        }
+        if (!done) return ++ticks, false;
+        ++step, ticks = 0;
+        // What he set off may be what shows him, and that takes until the next step of the level.
+        if (s.kind == Kind::Trigger && stage && !on) return false;
+    }
+    return false;
+}
+
 void SceneLogic::perform(World& world, Entity& self, SceneStage* stage) {
     (void)self;
     for (size_t i = 0; i < runs_.size();) {
         Run& r = runs_[i];
         const Entity* e = world.find(r.actor);
-        bool over = !e || (e->actor && e->actor->dead);
-        // One who is hidden cannot do anything, but what he sets off must not be missing.
-        SceneStage* const on = !over && stage && e->present() && stage->moves(e->id) ? stage : nullptr;
-        for (size_t n = 0; !over && n < steps_.size() + 1; ++n) {
-            if (r.step >= steps_.size()) {
-                over = true;
-                break;
-            }
-            const SceneStep& s = steps_[r.step];
-            const float t = float(r.ticks) / kTicksPerSecond;
-            bool done = true;
-            switch (s.kind) {
-            case Kind::Skip:
-                world.emit(Event::Type::Signal, e->id, kNoEntity, "scene step left out", s.name);
-                break;
-            case Kind::Trigger: world.activateByName(s.text, world.player()); break;
-            case Kind::Wait: done = s.seconds >= 0 && t >= s.seconds - 1e-4f; break;
-            default:
-                if (on) done = on->act(world, e->id, s, t);
-                else if (s.kind == Kind::Say || s.kind == Kind::SayNear) done = !s.flag || t >= kLineAlone;
-                else if (s.kind == Kind::Near) done = t >= kNearAlone;
-            }
-            if (!done) {
-                ++r.ticks;
-                break;
-            }
-            ++r.step, r.ticks = 0;
-            // What he set off may be what shows him, and that takes until the next step of the level.
-            if (s.kind == Kind::Trigger && stage && !on) break;
-        }
-        if (!over) {
-            ++i;
-            continue;
-        }
-        runs_.erase(runs_.begin() + std::ptrdiff_t(i));
+        if (!e || (e->actor && e->actor->dead) || playScene(world, steps_, r.step, r.ticks, *e, stage)) runs_.erase(runs_.begin() + std::ptrdiff_t(i));
+        else ++i;
     }
 }
 

@@ -70,6 +70,20 @@ TEST(a_damage_trigger_wants_its_kind_and_enough) {
     CHECK(!shoot("emp", 100));  // once
 }
 
+TEST(a_damage_trigger_names_itself_unless_it_passes_the_attacker_on) {
+    for (const bool passes : {false, true}) {
+        CommonRig r;
+        CHECK(r.load(entity("t", "idTrigger_TakeDamage", kBox + (passes ? "passAttackerToActivatedTargets = true; " : "") + targets({"m"})) + entity("m", "idTarget_Count", "call = \"heard\";")));
+        r.world.spawnPlayer();
+        r.take();
+        r.world.strikeAlong({-200, 0, 50}, {200, 0, 50}, {5, "bullet", r.world.player()});
+        r.steps(2);
+        r.take();
+        const EntityId by = passes ? r.world.player() : r.world.find("t")->id;
+        CHECK(std::any_of(r.seen.begin(), r.seen.end(), [&](const Event& e) { return e.type == Event::Type::ScriptCall && e.text == "heard" && e.other == by; }));
+    }
+}
+
 TEST(characters_set_off_a_damage_trigger_only_where_they_may) {
     for (const bool may : {false, true}) {
         CommonRig r;
@@ -109,6 +123,17 @@ TEST(a_random_relay_can_take_its_time) {
     CHECK(n() >= 2);
     r.steps(121);
     CHECK(n() == 3);
+}
+
+TEST(a_random_relay_can_wait_before_it_starts) {
+    CommonRig r;
+    CHECK(r.load(entity("any", "idTarget_Count_Random", "delay = 1; numToActivate = 2; " + targets({"a", "b"})) + mark("a") + mark("b")));
+    r.world.spawnPlayer();
+    r.world.activateByName("any", kNoEntity);
+    r.steps(50);
+    CHECK(!r.set("a") && !r.set("b"));
+    r.steps(15);
+    CHECK(r.set("a") && r.set("b"));
 }
 
 TEST(barrels_set_each_other_off) {
@@ -178,4 +203,23 @@ TEST(what_a_level_tells_the_game) {
     CHECK(health->tracked(r.world, *r.world.find("health")).size() == 1);
     r.world.damage(r.world.find("guard")->id, 1e6f, kNoEntity);
     CHECK(health->tracked(r.world, *r.world.find("health")).empty());
+}
+
+TEST(a_key_opens_its_door) {
+    Rig r;
+    CHECK(r.load(entity("office", "idDoor_Parametric", at(100, 0, 0) + "locked = true; requiredKey = \"inventory/keys/office\"; locked_sound = \"no\"; unlock_sound = \"click\";")));
+    r.world.spawnPlayer();
+    int keys = 0;
+    PlayerQuery q;
+    q.items = [&](const std::string& item) { return item == "inventory/keys/office" ? keys : 0; };
+    r.world.setPlayerQuery(q);
+    const EntityId door = r.world.find("office")->id;
+    r.world.use(door, r.world.player());
+    r.steps(60), r.take();
+    CHECK(doorOf(r.world.get(door))->locked() && r.count(Type::DoorSound, "no") == 1);
+    keys = 1;
+    r.world.use(door, r.world.player());
+    r.steps(60), r.take();
+    CHECK(!doorOf(r.world.get(door))->locked() && doorOf(r.world.get(door))->state() == DoorLogic::State::Open);
+    CHECK(r.count(Type::DoorSound, "click") == 1);
 }

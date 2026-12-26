@@ -84,6 +84,7 @@ public:
     void close(World& world, Entity& self);
     void setLocked(World& world, Entity& self, bool locked);
     bool locked() const { return locked_; }
+    bool hasKey(const World& world, const Entity& self) const;  // the player, of one that needs it
     State state() const { return state_; }
     float angle() const { return angle_; }
 

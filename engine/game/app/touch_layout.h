@@ -5,7 +5,7 @@
 namespace rage::app {
 
 enum class TouchButton : int {
-    Fire, Aim, Reload, Jump, Crouch, Use, Heal, Weapon, Throw, NextThrow, Ammo, Melee, Gadget, Boost, Handbrake, Recover, Accept, Decline, Count
+    Fire, Aim, Reload, Jump, Crouch, Use, Heal, Weapon, Throw, NextThrow, Ammo, Melee, Gadget, Scope, Boost, Handbrake, Recover, Accept, Decline, Count
 };
 constexpr int kTouchButtons = int(TouchButton::Count);
 

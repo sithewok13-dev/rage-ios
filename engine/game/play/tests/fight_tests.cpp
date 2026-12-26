@@ -94,6 +94,29 @@ TEST(a_gunner_fires_in_bursts_until_he_dies_and_opens_the_way) {
     CHECK(r.alive() == 0 && r.logged("by gunner") == 0);
 }
 
+TEST(characters_go_round_what_stops_nobody) {
+    Rig r;
+    const auto was = r.assets.shapes;
+    BcmModel round = boxes({{{-20, -50, 0}, {20, 50, 9}, 0x8000000}});
+    BcmBrush brush{};
+    brush.min[0] = -20, brush.min[1] = -50, brush.max[0] = 20, brush.max[1] = 50, brush.max[2] = 9;
+    round.chunks[0].brushes.push_back(brush);
+    const std::shared_ptr<const SolidShape> made = makeShape(round);
+    r.assets.shapes = [was, made](const std::string& name) { return name == "test/round" ? made : was(name); };
+    const std::string shape = "clipModelInfo = { clipModelName = \"test/round\"; }";
+    CHECK(r.start(entity("on", "idAASObstacle", at(300, 0, 0) + "startOn = true; " + shape) + entity("off", "idAASObstacle", at(-300, 0, 0) + shape) +
+                  entity("other", "idDynamicEntity", at(0, 300, 0) + shape)));
+    const LevelSolids& s = r.game->solids();
+    CHECK(s.obstacles(Mover::Player).empty() && s.obstacles().size() == 1 && s.obstacles()[0].min.x == 280 && s.obstacles()[0].max.y == 50);
+    for (const char* name : {"on", "off"}) r.game->world().activateByName(name, r.game->world().player());
+    r.run(0.1f);
+    CHECK(s.obstacles().size() == 1 && s.obstacles()[0].max.x == -280);
+    GameInput in;
+    in.yaw = -r.game->yaw(), in.forward = 1;
+    r.run(4, in);
+    CHECK(r.game->playerFeet().x > 400);
+}
+
 TEST(clips_stop_only_those_they_are_for) {
     Rig r;
     const auto was = r.assets.shapes;
@@ -113,4 +136,25 @@ TEST(clips_stop_only_those_they_are_for) {
     in.yaw = 0, in.forward = -1;
     r.run(6, in);
     CHECK(r.game->playerFeet().x < -400);
+}
+
+// A platform of many pieces, with a pillar in its middle: its floor does not keep characters from walking on it.
+TEST(a_large_platform_is_no_block_for_path_finding) {
+    std::vector<rig::Box> all{{{-40, -40, 0}, {40, 40, 200}, 0x1}};
+    for (int x = -4; x < 4; ++x)
+        for (int y = -4; y < 4; ++y) all.push_back({{x * 100.f, y * 100.f, -40}, {x * 100.f + 100, y * 100.f + 100, 0}, 0x1});
+    const auto shape = makeShape(boxes(all));
+    CHECK(shape);
+    const std::vector<Aabb>& parts = shape->parts[size_t(Mover::Character)];
+    CHECK(!parts.empty() && parts.size() < 80);
+    Aabb high, whole;
+    for (const Aabb& b : parts) {
+        whole.add(b);
+        if (b.max.z > 10) high.add(b);
+    }
+    CHECK(high.valid() && high.max.z == 200 && high.min.x > -100 && high.max.x < 100 && high.min.y > -100 && high.max.y < 100);
+    CHECK(whole.min.x == -400 && whole.max.y == 400 && whole.min.z == -40);
+    // A small one stays one box.
+    for (rig::Box& b : all) b.min = b.min * 0.2f, b.max = b.max * 0.2f;
+    CHECK(makeShape(boxes(all))->parts[size_t(Mover::Character)].size() == 1);
 }
