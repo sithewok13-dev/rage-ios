@@ -93,6 +93,17 @@ TEST(a_campaign_starts_with_nothing_and_keeps_what_is_taken) {
     CHECK(t.game().hud().clip == clip && t.game().hud().health < 90 && !t.game().world().find("gun") && t.game().inventory().count(kKey) == 1);
 }
 
+// What keeps the player from climbing onto a counter does not keep the hands from what lies there; a wall does.
+TEST(things_on_a_counter_are_in_reach) {
+    for (const bool wall : {false, true}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-5000, -5000, -50}, {5000, 5000, 0}}, {{16, -200, 0}, {200, 200, 300}, wall ? 3u : uint32_t(kContentsPlayerClip)}}));
+        CHECK(t.enter());
+        t.rig.run(0.3);
+        CHECK((t.game().hud().prompt.compare(0, 4, "Take") == 0) == !wall);
+    }
+}
+
 TEST(a_vehicle_needs_its_key_and_stays_where_it_was_left) {
     Trip t;
     CHECK(t.enter());

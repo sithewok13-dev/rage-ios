@@ -320,6 +320,35 @@ TEST(a_bandit_notices_shoots_and_dies) {
     CHECK(r.game->hud().clip + r.game->hud().reserve > rounds);
 }
 
+TEST(those_from_one_place_do_not_stand_in_each_other) {
+    Rig r;
+    CHECK(r.start(entity("start2", "idTarget_Count", "")));
+    r.files["entitydef/guy"] = "{ class = \"idAI2\"; edit = { health = 60; " + carries("weapon/rifle") + " } }";
+    for (int i = 0; i < 4; ++i) CHECK(r.game->world().spawn("guy", {1500, 0, 0}, Axis(), "guy", {}) != kNoEntity);
+    r.run(0.1);
+    const auto apart = [&] {
+        float least = 1e9f;
+        for (const auto& a : r.game->bandits())
+            for (const auto& b : r.game->bandits())
+                if (a != b) least = std::min(least, length(a->feet() - b->feet()));
+        return least;
+    };
+    CHECK(r.game->bandits().size() == 4 && apart() > 40);
+    r.game->respawn();
+    CHECK(apart() > 40);
+}
+
+TEST(one_can_leave_in_the_middle_of_a_fight) {
+    Rig r;
+    GameOptions o;
+    o.damageToPlayer = 0;
+    CHECK(r.start(entity("guy", "idAI2", at(800, 0, 0) + facing(-1, 0) + "health = 60;" + carries("weapon/rifle")), o));
+    r.run(3);
+    CHECK(r.bandit("guy").fighting() && !r.game->calm() && r.game->canLeave());
+    r.game->world().get(r.game->world().player())->actor->health = 20;
+    CHECK(!r.game->canLeave());
+}
+
 TEST(a_shot_calls_bandits_and_clubs_need_reach) {
     Rig r;
     CHECK(r.start(entity("guy", "idAI2", at(900, 0, 0) + facing(1, 0) + "health = 1000;" + carries("weapon/club"))));
