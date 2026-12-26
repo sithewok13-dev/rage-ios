@@ -34,6 +34,8 @@ constexpr float kCalm = 4;  // seconds without a fight until dying leads back to
 
 bool isFighter(const Entity& e) { return e.className == "idAI2" || e.className == "idTurretGunner"; }
 
+constexpr float kPanelsSeen = 3000;
+
 float decay(float v, float seconds) { return std::max(0.0f, v - kStep / seconds); }
 
 // Vertical field of view of a 16:9 picture that is this wide.
@@ -322,6 +324,7 @@ void Game::step(const GameInput& in) {
     world_->setTransform(world_->player(), motion_.feet, playerAxis());
     if (options_.story) stepStory(in);
     world_->setPlayerDriving(driving());
+    if (const GameView v = view(); true) world_->setPlayerView(v.eye, forwardFromAngles(v.yaw, v.pitch));
     world_->step();
     digest();
     if (options_.story) options_.story->step(*world_);
@@ -1057,7 +1060,7 @@ HudState Game::hud() const {
         h.stuck = car_->vehicle.stuck();
         h.aim = 1;
     }
-    for (const auto& p : parts_) p->hud(h);
+    for (const auto& p : parts_) p->hud(const_cast<Game&>(*this), h);
     return h;
 }
 
@@ -1066,6 +1069,8 @@ void Game::draw(DynamicFrame& frame) {
     if (!world_) return;
     for (const auto& [id, object] : objects_) {
         const Entity& e = world_->entities()[size_t(id)];
+        // There are hundreds of those panels.
+        if (e.className == "idRegimeTile" && !e.fields.boolean("damageable") && lengthSq(e.origin - motion_.feet) > kPanelsSeen * kPanelsSeen) continue;
         if (!e.present()) continue;
         Vec4& tint = frame.add(object.mesh, matrix(e.origin, e.axis, object.scale)).tint;
         tint = object.tint;

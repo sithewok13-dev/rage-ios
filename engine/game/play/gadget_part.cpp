@@ -238,7 +238,7 @@ public:
         view_.eye = c.eye, view_.yaw = c.yaw, view_.pitch = c.pitch, view_.fovY = c.fovY;
         return &view_;
     }
-    void hud(HudState& h) override {
+    void hud(Game&, HudState& h) override {
         h.gadget = shownName_, h.gadgets = shownCount_, h.gadgetKinds = shownKinds_, h.stronger = boostLeft_;
         if (reach_ && h.prompt.empty()) h.prompt = "Take it back";
         if (!remote_) return;

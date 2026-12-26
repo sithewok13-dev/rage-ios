@@ -414,6 +414,7 @@ void Bandit::volley(Game& game, Vec3 from, Vec3 target, float spread) {
             continue;
         }
         if (n < 3) game.tracer(at, met ? from + dir * along : stop);
+        game.strikeThings(from, met ? from + dir * along : stop, weapon_.damage * damageAt(weapon_, length(stop - from)), weapon_.damageDecl, entity_);
         if (met) hurts += weapon_.damage * damageAt(weapon_, along);
         else if (wall) game.impact(hit, n > 0);
     }
