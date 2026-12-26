@@ -5,7 +5,7 @@
 
 namespace rage::game {
 
-// idDoor_Animated: opens once, by hand or when set off.
+// idDoor_Animated on the map of the opening: opens once, by hand or when set off.
 class AnimatedDoorLogic : public EntityLogic {
 public:
     static constexpr float kPassable = 2.5f;  // seconds until nobody bumps into it

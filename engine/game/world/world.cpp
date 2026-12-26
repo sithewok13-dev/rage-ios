@@ -134,6 +134,8 @@ World::World(DeclLibrary& decls, JobLog& jobs) : decls_(decls), jobs_(jobs) {
     registerScriptObjects(*this);
     registerEffectClasses(*this);
     registerSpawnClasses(*this);
+    registerInteractClasses(*this);
+    registerRcBaseClasses(*this);
     registerEncounterClasses(*this);
     registerRegimeClasses(*this);
     registerCommonClasses(*this);

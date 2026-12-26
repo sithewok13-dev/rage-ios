@@ -3,6 +3,7 @@
 #include <array>
 #include <atomic>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <mutex>
 #include <tuple>
@@ -25,6 +26,7 @@ constexpr size_t kChunkTriangles = 12000;       // static geometry is merged int
 constexpr size_t kRepeatedTriangles = 20000;    // objects adding more than this by being copied stay instances
 constexpr float kRepeatSlack = 1e-3f;
 // Plants: how far they are drawn, small ones and tall ones, and the squares of ground that they are drawn by.
+constexpr uintmax_t kEmptyPageFile = 4096;     // no page fits into less
 constexpr float kNearPlants = 60, kFarPlants = 170, kPlantSquare = 40;  // metres
 constexpr float kTallPlant = 55;                                        // units
 constexpr uint32_t kPlantPicture = 256;                                 // most pixels along a side
@@ -251,7 +253,8 @@ private:
             if (pages->usable()) {
                 index = uint32_t(scene_.virtualTextures.size());
                 scene_.virtualTextures.push_back(std::move(pages));
-            } else {
+            } else if (std::error_code ec; std::filesystem::file_size(game_.virtualTexturePath(file, ".pages"), ec) > kEmptyPageFile || ec) {
+                // Some levels come with an empty one, as their picture is in another; that is not missing.
                 const std::string name = "virtualtextures/" + file + ".pages";
                 std::vector<std::string>& missing = scene_.missingFiles;
                 if (std::find(missing.begin(), missing.end(), name) == missing.end()) missing.push_back(name);

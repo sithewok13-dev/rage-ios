@@ -108,6 +108,27 @@ TEST(past_a_parked_vehicle) {
     CHECK(g.line().size() == 2);
 }
 
+// Beside a vehicle each way round is the shorter one from its own side: the arrow must not change with every step.
+TEST(it_does_not_lead_to_and_fro_before_a_vehicle) {
+    const Aabb car{{400, -200, -10}, {500, 200, 80}};
+    const auto plan = [&](WayGuide& g, float y) { g.plan(RoadNetwork(), NavMesh(), {380, y, 0}, {900, 0, 0}, false, flat, {}, {}, {car}); };
+    const auto north = [](const WayGuide& g) { return g.line().size() > 2 && g.line()[1].y > 0; };
+    WayGuide g, fresh;
+    plan(g, 20), plan(fresh, -20);
+    CHECK(north(g) && !north(fresh));
+    plan(g, -20);
+    CHECK(north(g) && length(g.line().front() - Vec3{380, -20, 0}) < 1 && g.line().back().x == 900);
+    // Whoever goes the other way all the same is led on that way.
+    plan(g, -120);
+    CHECK(!north(g));
+    // Nor is it kept for another goal, or once the vehicle is gone.
+    plan(g, -20);
+    g.plan(RoadNetwork(), NavMesh(), {380, 20, 0}, {900, 50, 0}, false, flat, {}, {}, {car});
+    CHECK(north(g));
+    g.plan(RoadNetwork(), NavMesh(), {380, 20, 0}, {900, 50, 0}, false, flat);
+    CHECK(g.line().size() == 2);
+}
+
 TEST(on_foot_it_neither_turns_back_nor_goes_through_gates) {
     WayGuide g;
     RoadNetwork n;

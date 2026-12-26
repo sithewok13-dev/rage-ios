@@ -9,6 +9,9 @@ namespace {
 
 constexpr float kStrikeReach = 105;    // of blows whose clips do not say what they hit with
 constexpr float kStopShort = 40;       // where a leap or lunge comes to an end
+// Guesses. The large ones lash out with one arm after the other, and as wide as they hit here, one step could catch
+// all of them at once: more than anybody survives.
+constexpr float kLarge = 100, kBetweenBlows = 0.4f;
 constexpr float kBlowWidth = 32;       // of the player and what hits him together; as generous as it has to be to feel fair
 constexpr float kStepIn = 58, kStepInSpeed = 150;  // gets this close while it swings
 constexpr float kMovingBlow = 110;     // lunges from further away than this
@@ -176,6 +179,7 @@ void Bandit::strike(Game& game, float dt) {
     if (strikeFor_ == 0) {
         play(game, strikeAlias_, false, 0.1f);
         readBlows(game);
+        lastBlow_ = -1;
         say(game, "individualActions.charging", 0.3f);
     }
     const Vec3 d = foe_.feet - motion_.feet;
@@ -193,9 +197,10 @@ void Bandit::strike(Game& game, float dt) {
         for (Blow& b : blows_) {
             last = std::max(last, b.until);
             if (b.landed || now < b.from || now > b.until || !foe_.alive) continue;
+            if (eyeHeight_ > kLarge && lastBlow_ >= 0 && strikeFor_ - lastBlow_ < kBetweenBlows) continue;
             const HitBox* box = nullptr;
             if (!lands(game, b, box)) continue;
-            b.landed = true;
+            b.landed = true, lastBlow_ = strikeFor_;
             hit(b.damage > 0 ? b.damage : strikeDamage_, box);
         }
         if (mutant_ && !strikeMoves_ && now < last && flat(d) > kStepIn && std::fabs(d.z) < 60 && traits_.closeMelee > flat(d)) wish_ = Vec3{d.x, d.y, 0} * (kStepInSpeed / flat(d));

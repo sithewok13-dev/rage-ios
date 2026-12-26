@@ -84,17 +84,23 @@ public:
     void close(World& world, Entity& self);
     void setLocked(World& world, Entity& self, bool locked);
     bool locked() const { return locked_; }
+    void setUsable(bool on) { usable_ = on; }  // by the player's hand; at first what the field playerUsable says
+    bool usable() const { return usable_; }
     bool hasKey(const World& world, const Entity& self) const;  // the player, of one that needs it
     State state() const { return state_; }
     float angle() const { return angle_; }
+
+protected:
+    virtual void swing(World& world, Entity& self, EntityId by);  // sets goal_ and step_ for opening
+    virtual void place(World& world, Entity& self);               // puts it where angle_ says
+    float angle_ = 0, goal_ = 0, step_ = 0;
 
 private:
     void scheduleClose(World& world, Entity& self);
     bool someoneNear(World& world, const Entity& self) const;
 
     State state_ = State::Closed;
-    bool locked_ = false;
-    float angle_ = 0, goal_ = 0, step_ = 0;
+    bool locked_ = false, usable_ = true, usableFirst_ = true;
     Axis closed_;
 };
 
