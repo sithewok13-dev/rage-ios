@@ -136,3 +136,20 @@ TEST(of_some_levels_only_parts_of_the_script_are_run) {
     r.steps(3);
     CHECK(scriptGlobal(r.world, "n").asNumber() == 1 && !r.world.find("clip")->present());
 }
+
+TEST(arriving_opens_a_gate_but_never_closes_it) {
+    Rig r;
+    useLevelScript(r.world, "object gate { boolean doorIsClosed; void onTrigger( entity activator ); };\nvoid gate::onTrigger( entity activator ) { doorIsClosed = !doorIsClosed; }\n");
+    CHECK(r.load(entity("world", "idWorldspawn", "") + entity("a", "idMover", "scriptObject = { type = \"gate\"; doorIsClosed = \"1\"; }") + entity("relay", "idTarget_Count", "repeat = true; count = 1; targets = { num = 1; item[0] = \"a\"; }") +
+                 entity("back", "idPlayerStart", "targets = { num = 1; item[0] = \"relay\"; }")));
+    const EntityId gate = r.world.find("a")->id;
+    const auto closed = [&] { return scriptMember(r.world, gate, "doorIsClosed").truth(); };
+    r.steps(2);
+    CHECK(closed());
+    r.world.spawnPlayer("back"), r.steps(3);
+    CHECK(!closed());
+    r.world.spawnPlayer("back"), r.steps(3);
+    CHECK(!closed());
+    r.world.activateByName("relay", kNoEntity), r.steps(3);
+    CHECK(closed());
+}
