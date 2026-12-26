@@ -380,7 +380,7 @@ NSString* str(const std::string& s) {
     _lastFrame = 0;
     if (!active && _level && _level->play) {
         _level->play->setPaused(true);  // drawing goes on with playing
-        if (_level->campaign && _level->play->game().calm()) [self save], [self finishSaving];
+        if (_level->campaign && _level->play->game().canLeave()) [self save], [self finishSaving];
     }
     [_gameButtons releaseAll];
     [_controls input].cancelAll();
@@ -756,7 +756,7 @@ NSString* str(const std::string& s) {
 - (void)loadLevel:(const LevelRegistry::Entry*)entry campaign:(std::shared_ptr<game::Campaign>)campaign then:(void (^)(void))done {
     if (_loading) return;
     _loading = YES;
-    if (_level && _level->campaign && _level->play->game().calm()) [self save];
+    if (_level && _level->campaign && _level->play->game().canLeave()) [self save];
     [self showPanel:@"Loading" body:entry ? str(entry->info.title) : @"Test level"];
     const std::string title = entry ? entry->info.title : "Test level";
     runlog::level(title);

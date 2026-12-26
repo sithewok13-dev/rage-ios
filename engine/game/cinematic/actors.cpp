@@ -295,7 +295,7 @@ void CastMember::follow(World& world, DeclLibrary& decls, const Sources& sources
     }
     if (!logic->over && settled(heard_)) {
         // Only the end matters from now on, and all events up to it were told.
-        if (moves_) logic->baseAt = legs_.back().base.translation, logic->baseTurn = legs_.back().base.rotation;
+        if (moves_ && !legs_.empty()) logic->baseAt = legs_.back().base.translation, logic->baseTurn = legs_.back().base.rotation;
         logic->over = true, logic->from.clear(), logic->via.clear();
         build(*logic, decls, sources);
         heard_ = time(*logic, world);

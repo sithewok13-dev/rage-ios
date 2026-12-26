@@ -11,4 +11,7 @@ EntityId lastSpawned(World& world, EntityId spawner);
 // the spawner may make does not count. kNoEntity if it is no idTarget_Spawn or has nobody.
 EntityId spawnFrom(World& world, EntityId spawner, Vec3 origin, const Axis& axis);
 
+// How many it has brought in.
+int spawnedBy(World& world, EntityId spawner);
+
 }  // namespace rage::game

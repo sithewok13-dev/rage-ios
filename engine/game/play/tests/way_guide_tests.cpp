@@ -62,6 +62,48 @@ TEST(a_ladder_is_part_of_the_way) {
     CHECK(!passes({995, 0, 300}));
 }
 
+TEST(past_a_parked_vehicle) {
+    WayGuide g;
+    const Aabb car{{400, -60, -10}, {500, 40, 80}};
+    const auto near = [&] {
+        float least = 1e9f;
+        for (size_t i = 1; i < g.line().size(); ++i)
+            for (int k = 0; k <= 50; ++k) {
+                const Vec3 p = g.line()[i - 1] + (g.line()[i] - g.line()[i - 1]) * (float(k) / 50);
+                least = std::min(least, std::max(std::max(car.min.x - p.x, p.x - car.max.x), std::max(car.min.y - p.y, p.y - car.max.y)));
+            }
+        return least;
+    };
+    // From everywhere about it, also from close by, and never first away from the goal.
+    for (const Vec3 from : {Vec3{0, 0, 0}, Vec3{385, 0, 0}, Vec3{385, -50, 0}, Vec3{420, 55, 0}, Vec3{300, 300, 0}, Vec3{380, 60, 0}}) {
+        g.plan(RoadNetwork(), NavMesh(), from, {900, 0, 0}, false, flat, {}, {}, {car});
+        CHECK(near() > 12);
+        CHECK(length(g.ahead(from, 60) - from) > 40);
+        CHECK(g.line().size() < 6 && g.line().back().x == 900);
+    }
+    g.plan(RoadNetwork(), NavMesh(), {0, 200, 0}, {900, 200, 0}, false, flat, {}, {}, {car});
+    CHECK(g.line().size() == 2);
+}
+
+TEST(on_foot_it_neither_turns_back_nor_goes_through_gates) {
+    WayGuide g;
+    RoadNetwork n;
+    n.build({{"to the gate", {{{0, 0, 0}}, {{0, 3000, 0}}}}, {"round", {{{0, 0, 0}}, {{2000, 0, 0}}, {{2000, 3000, 0}}, {{0, 3000, 0}}}}});
+    const auto passes = [&](float x) { return std::any_of(g.line().begin(), g.line().end(), [&](Vec3 q) { return std::fabs(q.x - x) < 1; }); };
+    g.plan(n, NavMesh(), {10, 10, 0}, {0, 2900, 0}, false, flat);
+    CHECK(g.known() && !passes(2000));
+    const std::vector<Aabb> gate{{{-200, 1400, 0}, {200, 1450, 200}}};
+    g.plan(n, NavMesh(), {10, 10, 0}, {0, 2900, 0}, false, flat, {}, gate);
+    CHECK(g.known() && passes(2000));
+    // With no other way it leads there all the same.
+    g.plan(n, NavMesh(), {10, 10, 0}, {0, 2900, 0}, false, flat, {}, {{{-200, 1400, 0}, {2200, 1450, 200}}});
+    CHECK(g.known() && !passes(2000));
+    // Past the end of the road, on to what stands beside it.
+    g.plan(n, NavMesh(), {-150, 3100, 0}, {-400, 3300, 0}, false, flat);
+    CHECK(length(g.ahead({-150, 3100, 0}, 100) - Vec3{-400, 3300, 0}) < length(Vec3{-150, 3100, 0} - Vec3{-400, 3300, 0}));
+    CHECK(g.line().size() == 2);
+}
+
 TEST(marks_stay_where_they_are) {
     WayGuide g;
     const auto first = [&](float y) {
