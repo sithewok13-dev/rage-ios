@@ -80,6 +80,7 @@ struct Actor {
     float health = 100, maxHealth = 100;
     bool dead = false;
     bool inCombat = false;  // set by the AI code; the encounter group manager counts it
+    EntityId enemy = kNoEntity;  // whom it fights, set by the AI code; not saved
     std::string group;      // encounter group
 };
 
@@ -241,6 +242,7 @@ public:
     // Ignored for hidden, dead and non-actor entities. Does not scale by difficulty or hit location.
     void damage(EntityId entity, float amount, EntityId attacker);
     void setInCombat(EntityId entity, bool inCombat);
+    void setEnemy(EntityId entity, EntityId enemy);  // kNoEntity: nobody
     void finishCinematic(EntityId camera);
     void setTransform(EntityId entity, Vec3 origin, const Axis& axis);  // carries bound entities along
 
@@ -292,6 +294,7 @@ public:
     // Members of an encounter group, for the group manager.
     struct GroupCount {
         int alive = 0, dead = 0, inCombat = 0;
+        int withEnemy = 0, withPlayer = 0;  // those who fight without saying whom fight the player
     };
     GroupCount countGroup(std::string_view group) const;
     // Changes whenever countGroup could give a new answer.
@@ -365,6 +368,7 @@ void registerMissionClasses(World& world);  // entities.cpp
 void registerScriptObjects(World& world);   // entities_script.cpp
 void registerEffectClasses(World& world);   // entities_effects.cpp
 void registerSpawnClasses(World& world);    // entities_spawn.cpp
+void registerEncounterClasses(World& world);  // encounters.cpp
 
 // Seconds to whole steps, rounded up; at least 1.
 uint64_t ticksFor(double seconds);
