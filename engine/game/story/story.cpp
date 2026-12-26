@@ -918,6 +918,8 @@ const Entity* Story::wayOut(World& world, const std::function<bool(const std::st
 const std::vector<std::pair<const char*, const char*>> kGuides = {{"jobnote/wl1/wspr/prison/3_help", "ai_settlers_wellspring_marshall"}};
 // What a note says is to be used, without a place that names it.
 const std::vector<std::pair<const char*, const char*>> kToUse = {{"jobnote/wl2/power/3_switch", "game_func_mover_3"}};
+// And what stands where the thing is to be done that a note without a place of its own is about.
+const std::vector<std::pair<const char*, const char*>> kWhere = {{"jobnote/wl2/distil/5_fill2", "game_target_jobs_givenote_usestil_2"}};
 constexpr float kWithGuide = 110, kGuideWent = 150;
 constexpr float kBesideMark = 600, kChargesBeside = 500, kAboveWayOut = 350;
 
@@ -976,6 +978,8 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
     const Field* job = decls_.find("job", o.job);
     if (!job) return o;
     const bool ready = jobs_.state(o.job) == JobState::ReadyToTurnIn;
+    for (const auto& [of, where] : kWhere)
+        if (!ready && sameName(of, newest) && there(world.find(where))) return o;
     if (firstOf(*job, ready ? "edit.readyToTurnInMiniMapCompletionEnt" : "edit.acceptedMiniMapTravelEnt")) return beside(), o;
 
     const std::set<std::string> maps = mapsOf(*job);  // it is about these

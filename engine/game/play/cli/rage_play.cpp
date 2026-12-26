@@ -1567,7 +1567,7 @@ int main(int argc, char** argv) {
             }
             for (const Ladder& l : s.game->solids().ladders())
                 if (at.x > l.box.min.x - far && at.x < l.box.max.x + far && at.y > l.box.min.y - far && at.y < l.box.max.y + far && at.z > l.box.min.z - far && at.z < l.box.max.z + far)
-                    std::printf("          ladder from (%.0f %.0f %.0f) to (%.0f %.0f %.0f)\n", double(l.foot.x), double(l.foot.y), double(l.foot.z), double(l.landing.x), double(l.landing.y), double(l.landing.z));
+                    std::printf("          ladder (%.0f %.0f %.0f) to (%.0f %.0f %.0f), from (%.0f %.0f %.0f) to (%.0f %.0f %.0f)\n", double(l.box.min.x), double(l.box.min.y), double(l.box.min.z), double(l.box.max.x), double(l.box.max.y), double(l.box.max.z), double(l.foot.x), double(l.foot.y), double(l.foot.z), double(l.landing.x), double(l.landing.y), double(l.landing.z));
             // Which ways the player gets on, a step of 24 at a time.
             const LevelSolids::Query query(s.game->solids(), Mover::Player, s.game->world().player());
             for (int i = 0; i < 8; ++i) {
@@ -1649,6 +1649,13 @@ int main(int argc, char** argv) {
                     // Into what waits for the player, not only up to it.
                     const Objective o = s.campaign ? s.campaign->story().objective(s.game->world()) : Objective();
                     const Entity* waits = s.game->world().get(o.entity);
+                    if (waits && waits->className == "idVolume_ShowGui_Leveltransition" && h.prompt.empty()) {
+                        const Vec3 in = waits->clipBounds.valid() ? waits->clipBounds.center() : waits->origin;
+                        for (const double till = s.game->seconds() + 3; before(till) && s.game->hud().prompt.empty();) s.step(s.bot->straight(in));
+                        if (s.game->hud().prompt.empty()) break;
+                        press(&GameInput::use), run(1, {});
+                        continue;
+                    }
                     if (!waits || waits->className.compare(0, 9, "idTrigger") != 0) break;
                     const auto still = [&] {
                         const Entity* e = s.game->world().get(o.entity);

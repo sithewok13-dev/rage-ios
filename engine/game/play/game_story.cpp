@@ -15,6 +15,7 @@ constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr float kTakeReach = 120;         // of the use button, for things on tables
 constexpr float kDoorReach = 110;
 constexpr float kClutter = 50;            // what stands around on a counter does not matter
+constexpr float kSeesMark = 500, kBesideMark = 350;  // from the mark of a goal to the machine that it stands for (guesses)
 constexpr float kOnLadder = 110;         // so near is the way that somebody on a ladder is on it
 constexpr float kCounter = 100;           // nor does what keeps the player from climbing onto it
 constexpr float kInSight = 400;          // so near the goal nobody has to be led out of anything
@@ -508,7 +509,8 @@ void Game::findWay() {
         if (!key && guide_.known() && (wayKey_ = locks.keyFor(guide_.line())) != kNoEntity) wayKeyFor_ = o.entity, key = world_->get(wayKey_);
         // As does whoever opens a door that only the mission opens, once it is known that nothing leads round it.
         const auto stays = [&](EntityId id) {
-            const Aabb box = solids_->boxOf(id);
+            const Entity* e = world_->get(id);
+            const Aabb box = e && e->present() && !e->hidden ? solids_->boxOf(id) : Aabb();  // a script may have taken it away
             return wayDoorBox_.valid() && box.valid() && lengthSq(box.min - wayDoorBox_.min) + lengthSq(box.max - wayDoorBox_.max) < 1;
         };
         if ((std::find(locks.doors.begin(), locks.doors.end(), wayDoor_) == locks.doors.end() && !stays(wayDoor_)) || wayDoorFor_ != o.entity) wayDoor_ = kNoEntity;
@@ -521,6 +523,7 @@ void Game::findWay() {
             if (!gate) wayFlame_ = wayValve_ = kNoEntity;
             else if (valve && world_->promptOf(*valve) && box.valid() && std::any_of(on.begin(), on.end(), [&](const Aabb& b) { return b.overlaps(box); })) opener = valve;
         }
+        if (!key && !opener) opener = toUseAt(o);
         wayOpener_ = opener ? opener->id : kNoEntity;
         if (opener) key = opener;
         if (key) way_ = wayTo_ = opener && opener->clipBounds.valid() ? opener->clipBounds.center() : key->origin;
@@ -564,6 +567,19 @@ void Game::findWay() {
         const bool dead = !guide_.known() || locks.on(guide_.line(), true);
         // Or the way leads through what else is closed, perhaps for good, and the player may climb over rubble instead.
         std::vector<Aabb> now = guide_.known() ? guide_.closed() : std::vector<Aabb>();
+        // Whoever stands before something slanted is within its box, which the guide then takes for no obstacle.
+        if (guide_.known())
+            for (const Aabb& b : narrow) {
+                const Vec3 at = motion_.feet;
+                if (at.x < b.min.x || at.x > b.max.x || at.y < b.min.y || at.y > b.max.y || at.z + kBody < b.min.z || at.z > b.max.z) continue;
+                const FloorWay::Shut it{b, true, solids_->askew(solids_->ownerOf(b))};
+                const std::vector<Vec3>& line = guide_.line();
+                for (size_t i = 1; it.thing.shape && i < line.size(); ++i)
+                    if (FloorWay::meets(line[i - 1], line[i], it, false)) {
+                        now.push_back(b);
+                        break;
+                    }
+            }
         // The ground search knows nothing of what stands on the ground: what its way ran into just now.
         if (wayBlocked_ != kNoEntity) now.push_back(solids_->boxOf(wayBlocked_));
         std::vector<Aabb> still = narrow;
@@ -791,6 +807,21 @@ const Entity* Game::gateAhead() {
             if (FloorWay::crosses(line[i - 1], line[i], box)) return gate;
     }
     return nullptr;
+}
+
+// Some goals are only a mark beside a machine that the level's script runs: what is to be used there just now.
+const Entity* Game::toUseAt(const Objective& o) {
+    const Entity* mark = world_->get(o.entity);
+    if (!mark || mark->className.compare(0, 8, "idTarget") != 0 || length(o.place - motion_.feet) > kSeesMark) return nullptr;
+    const Entity* best = nullptr;
+    float least = kBesideMark;
+    for (const Entity& e : world_->entities()) {
+        const float far = length((e.clipBounds.valid() ? e.clipBounds.center() : e.origin) - o.place);
+        if (far >= least || !e.present() || doorOf(world_->get(e.id))) continue;
+        // Or a thing for the job that lies there.
+        if ((e.script && world_->promptOf(e)) || e.fields.text("inventoryDecl").compare(0, 19, "inventory/jobitems/") == 0) least = far, best = &e;
+    }
+    return best;
 }
 
 // What stands across the first steps of that way, no matter whether it may go some time.

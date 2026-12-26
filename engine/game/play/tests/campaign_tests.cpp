@@ -371,6 +371,22 @@ TEST(a_lift_takes_the_parked_vehicle_along) {
     CHECK(length(send(401) - Vec3{500, 0, 0}) < 5);
 }
 
+TEST(beside_the_mark_of_a_goal_the_arrow_leads_to_what_is_to_be_used_there) {
+    Trip t;
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.rig.assets.script = "object machine { boolean use( entity actor, float state ); };\nboolean machine::use( entity actor, float state ) { return true; }\n";
+    t.more = entity("world", "idWorldspawn", "") + entity("goal", "idTarget_Count", at(350, 0, 40)) + entity("near", "idMover", at(350, 150, 40) + "scriptObject = { type = \"machine\"; }") +
+             entity("far", "idMover", at(350, -900, 40) + "scriptObject = { type = \"machine\"; }");
+    CHECK(t.enter());
+    t.game().world().applyJob("m", JobState::Accepted);
+    t.rig.run(2);
+    CHECK(t.game().wayOpener() == t.game().world().find("near")->id);
+    t.game().world().find("near")->hidden = true;
+    t.rig.run(2);
+    CHECK(t.game().wayOpener() == kNoEntity);
+}
+
 TEST(up_on_a_platform_the_arrow_leads_to_what_brings_the_vehicle_down) {
     Trip t;
     t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
