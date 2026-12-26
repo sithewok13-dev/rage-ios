@@ -225,6 +225,7 @@ void Game::store() {
 bool Game::calm() const {
     if (!world_ || !playerAlive() || film_.running || director_ || phase_ != Phase::Playing || !ride_.empty() || !switchTo_.empty() || throwFor_ > 0 || !flying_.empty()) return false;
     if (options_.story && options_.story->leaving()) return false;
+    if (std::any_of(parts_.begin(), parts_.end(), [](const auto& p) { return p->failing(); })) return false;
     if (driving() ? car_->vehicle.groundedWheels() < 3 || car_->vehicle.stuck() : !motion_.grounded) return false;
     for (const std::unique_ptr<Bandit>& b : bandits_)
         if (!b->dead() && b->threatens() && world_->entities()[size_t(b->entity())].present()) return false;

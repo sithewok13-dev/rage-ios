@@ -892,6 +892,14 @@ NSString* str(const std::string& s) {
     [self hidePanel];
 }
 
+// The story is over. The save from before its end stays.
+- (void)leaveFinishedGame {
+    if (!_panel.hidden || self.presentedViewController) return;
+    runlog::phase("The game is finished");
+    [self finishSaving];
+    [self showFolderPanel:nil];
+}
+
 // Once the end has sunk in.
 - (void)showEnd {
     _endShown = YES;
@@ -1119,6 +1127,8 @@ NSString* str(const std::string& s) {
             if (play.game().leaving()) dispatch_async(dispatch_get_main_queue(), ^{ [self travel]; });
             else if (play.game().takeSaveWish()) [self save];
         }
+        if (playing && play.game().failed() && !_loading) dispatch_async(dispatch_get_main_queue(), ^{ [self restart]; });
+        if (playing && play.game().finished() && !_loading) dispatch_async(dispatch_get_main_queue(), ^{ [self leaveFinishedGame]; });
         if (hud.complete && !_level->campaign && !_endShown && playing && (_completeFor += dt) > 7) [self showEnd];
     } else if (_level) {
         MoveInput in;

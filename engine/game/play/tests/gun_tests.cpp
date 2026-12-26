@@ -375,3 +375,15 @@ TEST(a_shock_throws_a_man_off_the_gun) {
     r.run(1);
     CHECK(who.shocked() && !who.sitting() && r.logged("left gun") == 1);
 }
+
+TEST(a_net_of_panels_feeds_a_turret) {
+    Rig r;
+    CHECK(r.start(turret() + entity("core", "idRegimeTile", at(0, 3000, 0) + "powerDownTime = -1; propogationDelay = 10;\n" + target("tower"))));
+    World& w = r.game->world();
+    const EntityId tower = w.find("tower")->id;
+    r.run(0.3);
+    CHECK(turretWorks(w, tower));
+    w.activateByName("core", kNoEntity);
+    r.run(0.5);
+    CHECK(!turretHasPower(w, tower) && !turretWorks(w, tower));
+}

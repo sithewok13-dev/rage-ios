@@ -22,7 +22,7 @@ constexpr const char* kPlayerItems[] = {"weapon/pistol", "weapon/fists", "weapon
                                         "throwable/grenade/highexplosive", "throwable/grenade/emp", "throwable/grenade/cluster"};
 
 bool movable(const std::string&, const std::string& className) {
-    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idFuncRotate"};
+    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idFuncRotate", "idRegimeTile", "idProp_Breakable", "idBreakable"};
     return kinds.count(className) != 0;
 }
 
