@@ -65,7 +65,7 @@ bool readProjectile(DeclLibrary& decls, const std::string& name, ProjectileDef& 
     }
     if (const Field* e = edit(decls, "entitydef", info->text("entityDef"))) {
         out.model = e->text("renderModelInfo.model", out.model);
-        out.item = lowerName(e->text("inventoryItem"));
+        if (info->boolean("isRetrievable", true)) out.item = lowerName(e->text("inventoryItem"));
         out.catchSound = e->text("returnSound");
         out.turn = {float(e->number("rotationOffset.pitch")), float(e->number("rotationOffset.yaw")), float(e->number("rotationOffset.roll"))};
     }
@@ -123,6 +123,7 @@ bool Projectile::stepWingstick(Game& game, float dt) {
     } else if (target_ != kNoEntity) {
         Bandit* b = game.banditAt(target_);
         if (b && !b->dead()) dir = steer(dir, normalize(b->chest() - at_, dir), (kSteer + 4 * age_) * dt);
+        else if (const Game::Dummy* d = b ? nullptr : game.dummyOf(target_)) dir = steer(dir, normalize(d->at - at_, dir), (kSteer + 4 * age_) * dt);
         else target_ = kNoEntity;
     }
     velocity_ = dir * speed;
@@ -132,6 +133,15 @@ bool Projectile::stepWingstick(Game& game, float dt) {
     const Vec3 end = stopped ? wall.position : to;
     BodyHit body;
     Bandit* who = game.bodyOn(at_, end, body, struck_);
+    if (!who)
+        for (const Game::Dummy& d : game.dummies) {
+            const Vec3 along = end - at_;
+            const float t = clampf(dot(d.at - at_, along) / std::max(1e-6f, lengthSq(along)), 0, 1);
+            if (!mine || length(at_ + along * t - d.at) > d.radius) continue;
+            at_ = at_ + along * t;
+            game.world().emit(Event::Type::Signal, d.entity, thrower_, "dummy hit");
+            return game.sound(def_.breakSound, at_), gone(game);
+        }
     // Its blades are wide.
     if (!who && !returning_ && target_ != kNoEntity)
         if (Bandit* b = game.banditAt(target_); b && !b->dead() && length(b->chest() - end) < 26) who = b, body.fraction = 1;

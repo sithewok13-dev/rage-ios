@@ -221,6 +221,15 @@ public:
     const std::vector<Projectile>& flying() const { return flying_; }
 
     // ---- Combat, for bandits and projectiles.
+    // Things that wingsticks turn to and break on, apart from bandits. Who puts them here hears of a hit by the
+    // signal "dummy hit" of the entity.
+    struct Dummy {
+        EntityId entity;
+        Vec3 at;
+        float radius;
+    };
+    std::vector<Dummy> dummies;
+    const Dummy* dummyOf(EntityId id) const;
     void launch(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target = kNoEntity);
     uint64_t nextSoundOwner() { return ++soundOwner_; }
     Bandit* banditAt(EntityId id);
@@ -240,7 +249,8 @@ public:
     void voice(const std::string& name, Vec3 at, uint64_t owner);
     void speak(const std::string& sample, Vec3 at, uint64_t owner);  // one recording; empty: be quiet
     void hush(uint64_t owner);                                       // stops all of its sounds
-    void music(const std::string& name, bool loop);                  // instead of what is playing
+    void music(const std::string& name, bool loop);                  // instead of what is playing; empty: none
+    const std::string& music() const { return music_; }              // what goes on and on
     // A shot through the level from a to b that was already found to miss or hit the player.
     void impact(const TraceHit& hit, bool quiet = false);
     void tracer(Vec3 from, Vec3 to);

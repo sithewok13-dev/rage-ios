@@ -47,6 +47,7 @@ const char* kUsage =
     "  face ENTITY                 look at it\n"
     "  fire N | jump | reload | use | heal | melee | throw | ammo\n"
     "  burst SECONDS               keeps the trigger down\n"
+    "  wingsticks [SECONDS]        throw at the targets of the training as they come up\n"
     "  give ITEM [N]               \"weapon/regimeshotgun\", \"throwable/wingstick\"\n"
     "  weapon NAME|next            and waits until it is in the hands\n"
     "  place X Y Z YAW             put the player somewhere\n"
@@ -489,6 +490,19 @@ int main(int argc, char** argv) {
             press(&GameInput::melee);
         } else if (c == "throw") {
             press(&GameInput::throwItem);
+        } else if (c == "wingsticks") {
+            // Looks at the target that is up, no faster than a person would, and throws.
+            const double end = s.game->seconds() + double(number(30));
+            while (s.game->seconds() < end) {
+                GameInput in;
+                if (!s.game->dummies.empty()) {
+                    const Vec3 d = s.game->dummies[0].at - s.game->playerEye();
+                    const float yaw = std::remainder(std::atan2(d.y, d.x) - s.game->yaw(), 2 * kPi), pitch = std::atan2(d.z, length(Vec3{d.x, d.y, 0})) - s.game->pitch();
+                    in.yaw = clampf(yaw, -0.04f, 0.04f), in.pitch = clampf(pitch, -0.04f, 0.04f);
+                    in.throwItem = std::fabs(yaw) + std::fabs(pitch) < 0.05f && int(s.game->seconds() * 10) % 2 == 0;
+                }
+                s.step(in);
+            }
         } else if (c == "ammo") {
             press(&GameInput::nextAmmo), run(0.8f, {});
         } else if (c == "burst") {
