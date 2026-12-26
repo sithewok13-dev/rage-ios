@@ -20,7 +20,7 @@ namespace rage::app {
 enum class MenuPage : uint8_t {
     Game, Jobs, Map, Things, Settings,           // these have a tab
     Controls, Sound, Picture, Difficulty,        // of the settings
-    Slots, Slot, NewGame, NewDifficulty, Levels, Help, Confirm,
+    Slots, Slot, NewGame, NewDifficulty, Levels, Help, Credits, Confirm,
 };
 
 // What is asked of the app. The menu stays open unless it says so.
@@ -79,6 +79,7 @@ struct MenuFacts {
     int displayRate = 60;    // what the display can do
     bool controller = false; // one is connected
     std::string notice;      // on the first page: how the app ended last time
+    std::vector<std::pair<std::string, std::string>> credits;  // a part and who did it; without the second: a headline
     std::string help;        // a few lines about files and the log
 };
 

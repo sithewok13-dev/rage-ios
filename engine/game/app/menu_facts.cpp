@@ -4,6 +4,7 @@
 
 #include "engine/game/app/area_map.h"
 #include "engine/game/race/race_part.h"
+#include "engine/game/town/credits.h"
 
 namespace rage::app {
 
@@ -29,6 +30,18 @@ void tellOfGame(MenuFacts& f, game::Game& game) {
             m.usable = hands && !t.held && (weapon || thrown || !m.use.empty() || game::isBandage(t.item));
             f.things.push_back(std::move(m));
         }
+    f.credits.clear();
+    using Kind = game::CreditLine::Kind;
+    for (const game::CreditLine& l : game::readCredits(*game.assets().decls, game.assets().strings)) {
+        if (l.kind == Kind::Heading || l.kind == Kind::Role) {
+            // Nobody under the last one: a headline.
+            f.credits.push_back({l.text, ""});
+            continue;
+        }
+        if (f.credits.empty()) f.credits.push_back({"", ""});
+        std::string& who = f.credits.back().second;
+        who += (who.empty() ? "" : "\n") + l.text + (l.second.empty() ? "" : l.text.empty() ? l.second : ", " + l.second);
+    }
 }
 
 std::string playedFor(double seconds) {

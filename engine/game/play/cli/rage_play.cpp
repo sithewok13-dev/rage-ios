@@ -795,6 +795,8 @@ int main(int argc, char** argv) {
             const std::string id = word();
             if (Screen* screen = s.game->screen()) screen->page({874, 402}), screen->press(id);
             else fail("press " + id + ": nothing is open");
+            if (id == "page" && s.game->screen())
+                for (const Widget& w : s.game->screen()->page({874, 402}).widgets) std::printf("          %-10s %4.0f %4.0f  %s\n", w.id.c_str(), double(w.at.x), double(w.at.y), w.text.c_str());
         } else if (c == "close") {
             if (Screen* screen = s.game->screen()) screen->page({874, 402}), screen->press("close");
             run(0.3f, {});

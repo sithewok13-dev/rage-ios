@@ -298,6 +298,12 @@ void Menu::build() {
         add(action("Test level (built in)", Do::TestLevel));
         break;
     }
+    case MenuPage::Credits:
+        title_ = "Credits";
+        for (const auto& [what, who] : facts_.credits)
+            if (who.empty()) add(heading(what));
+            else add(text(what, who));
+        break;
     case MenuPage::Help: {
         title_ = "Help and log";
         MenuRow m = action("Show measurements", Do::Measurements, "Frame times, memory and draws, over the picture");
@@ -306,6 +312,7 @@ void Menu::build() {
         add(action("Share the log", Do::ShareLog, "A small text file about how the app ran. Nothing personal."));
         add(action("Check the files again", Do::CheckFiles));
         rows_.back().enabled = !facts_.playing;
+        if (!facts_.credits.empty()) add(opens("Credits", MenuPage::Credits));
         if (!facts_.help.empty()) add(text("Files", facts_.help));
         add(heading("Controller, on foot"));
         add(text("Left stick, right stick", "Move, look. Press the left one to run, the right one to strike."));
