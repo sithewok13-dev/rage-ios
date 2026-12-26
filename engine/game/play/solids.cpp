@@ -326,6 +326,23 @@ bool LevelSolids::Query::support(const Capsule& c, Vec3 feet, float reach, float
     return found;
 }
 
+Aabb LevelSolids::boxOf(EntityId entity) const {
+    for (const Item& i : items_)
+        if (i.entity == entity && i.solid) return i.box;
+    return {};
+}
+
+EntityId LevelSolids::under(const Capsule& c, Vec3 feet) const {
+    const Aabb box = capsuleBox(c, feet, 4);
+    for (const Item& i : items_) {
+        if (!i.present || !i.solid || !i.box.overlaps(box)) continue;
+        bool found = false;
+        nearPlaced(i.shape->stops(Mover::Player), i.origin, i.axis, c, feet, 4, [&](const Contact& k) { found |= k.faceNormal.z >= 0.6f && k.normal.z > 0.6f; });
+        if (found) return i.entity;
+    }
+    return kNoEntity;
+}
+
 bool LevelSolids::trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, EntityId* entity) const {
     if (entity) *entity = kNoEntity;
     bool found = traceSegment(world_.model(), a, b, contents, hit);

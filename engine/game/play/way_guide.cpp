@@ -145,6 +145,13 @@ void WayGuide::planTo(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, V
     if (flat(line_.front() - from) > 1) line_.insert(line_.begin(), from);
 }
 
+void WayGuide::follow(std::vector<Vec3> line, const Floor& floor) {
+    line_ = std::move(line);
+    known_ = line_.size() > 1;
+    if (known_) roadEnd_ = line_.back();
+    mark(false, floor);
+}
+
 float WayGuide::length() const {
     float l = 0;
     for (size_t i = 1; i < line_.size(); ++i) l += rage::length(line_[i] - line_[i - 1]);

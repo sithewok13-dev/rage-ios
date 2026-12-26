@@ -667,10 +667,18 @@ void DoorLogic::activate(World& world, Entity& self, EntityId) {
         setLocked(world, self, true);
 }
 
+bool DoorLogic::hasKey(const World& world, const Entity& self) const {
+    const std::string key = self.fields.text("requiredKey");
+    return !key.empty() && world.playerQuery().itemCount(key) > 0;
+}
+
 void DoorLogic::use(World& world, Entity& self, EntityId user) {
     if (!self.fields.boolean("playerUsable", true)) return;
     if (state_ == State::Open || state_ == State::Opening) {
         if (!self.fields.boolean("forceUnusableWhenOpened")) close(world, self);
+    } else if (locked_ && user == world.player() && hasKey(world, self)) {
+        setLocked(world, self, false);
+        open(world, self, user);
     } else if (locked_) {
         if (const std::string s = self.fields.text("locked_sound"); !s.empty()) world.emit(Type::DoorSound, self.id, user, s);
     } else {

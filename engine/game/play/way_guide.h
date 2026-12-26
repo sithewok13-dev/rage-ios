@@ -18,6 +18,8 @@ public:
 
     // Finds the way anew; call it now and then, about twice a second. Either of roads and nav may be empty.
     void plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving, const Floor& floor, const std::vector<Ladder>& ladders = {});
+    // Takes a way that somebody else found.
+    void follow(std::vector<Vec3> line, const Floor& floor);
     // How long that takes, about, as the distance one could walk meanwhile.
     static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving);
     void clear() { line_.clear(), marks_.clear(), known_ = false; }

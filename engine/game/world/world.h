@@ -215,6 +215,7 @@ public:
     // The same for a script object, by scriptObject.type. Its activate() is what the script calls onTrigger; its
     // timers are set with afterScript. Also for a function that entities name in `call`: each of them has one of these,
     // whose called() is the function.
+    // "main" is for the level as a whole.
     // With `map`, "prison", only for that level, where it comes before one for all: scripts share names.
     void registerScript(const std::string& type, Factory factory, const std::string& map = {}) { scripts_[lowerName(map.empty() ? type : map + "/" + type)] = std::move(factory); }
 
@@ -266,6 +267,12 @@ public:
     void setPlayerDriving(bool driving) { driving_ = driving; }
     bool playerDriving() const { return driving_; }
     // Where the player looks, for those who want to be looked at. Without it: ahead, at the height of his eyes.
+    // Lifts and the like that take whoever stands within `radius` of one end to the other, for finding the way.
+    struct Passage {
+        Vec3 a, b;
+        float radius;
+    };
+    std::vector<Passage>& passages() { return passages_; }
     void setPlayerView(Vec3 eye, Vec3 direction) { view_ = {eye, direction}; }
     std::pair<Vec3, Vec3> playerView() const;
     // What the player has, for the classes that ask. Without it the player has nothing.
@@ -358,6 +365,7 @@ private:
     JobLog& jobs_;
     std::unordered_map<std::string, Factory> factories_, scripts_;
     std::unordered_map<std::string, std::shared_ptr<const ClipVolume>> clipCache_;
+    std::vector<Passage> passages_;
     ClipSource clips_;
     WorldOptions options_;
     std::string map_;
@@ -393,6 +401,7 @@ void registerEffectClasses(World& world);   // entities_effects.cpp
 void registerSpawnClasses(World& world);    // entities_spawn.cpp
 void registerRegimeClasses(World& world);   // entities_regime.cpp
 void registerCommonClasses(World& world);   // entities_common2.cpp
+void registerSubwayTownClasses(World& world);  // entities_subwaytown.cpp
 
 // Seconds to whole steps, rounded up; at least 1.
 uint64_t ticksFor(double seconds);
