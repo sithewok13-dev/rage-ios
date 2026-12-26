@@ -356,7 +356,7 @@ void FloorWay::step(Vec3 from, int work) {
         if (!known) expand(c);
         if (queue_.empty() && to_ == To::Near && !std::exchange(wide_, true)) begin(kRoundFence, false);
         // It lies in a niche or behind a lid: from before that. Whoever could only fall into it from above does not count.
-        if (queue_.empty() && to_ != To::Near && !wide_ && size_t(std::count_if(cells_.begin(), cells_.end(), [&](const Cell& o) { return o.at.z < cells_.front().at.z + kNicheHigh; })) < kNiche) wide_ = true, begin(kBeforeNiche, false);
+        if (queue_.empty() && to_ != To::Near && !wide_ && size_t(std::count_if(cells_.begin(), cells_.end(), [&](const Cell& o) { return o.car == (to_ == To::ByCar) && o.at.z < cells_.front().at.z + kNicheHigh; })) < kNiche) wide_ = true, begin(kBeforeNiche, false);
         while (to_ != To::ByCar && stuck() && leapt_ < cells_.size() && rays_ < work) leaps(int32_t(leapt_++));
         if (!known && lengthSq(cells_[size_t(c)].at - from) < kNear * kNear && cellAt(from) >= 0) return;
     }

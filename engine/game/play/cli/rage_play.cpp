@@ -703,6 +703,7 @@ int main(int argc, char** argv) {
         run(1, {});
     };
     // To a store of bombs: with a car from where the way on foot ends, and one lies about if there is none in the bag.
+    double cleared = -1e9;
     EntityId missed = kNoEntity;  // the car that it did not get to
     auto blowUp = [&](const Entity& store) {
         const auto cars = [&] {
@@ -729,7 +730,13 @@ int main(int argc, char** argv) {
             return;
         }
         const std::vector<Vec3> way = s.game->carWay();
-        if (!atGoal() || way.empty()) return along(true);
+        if (!atGoal() || way.empty() || s.bot->nearest(true)) return along(true);
+        // Whoever steers stands there and sees nothing of what comes: first after those who are close.
+        if (s.game->seconds() - cleared > 60 || s.game->seconds() < cleared) cleared = s.game->seconds();
+        if (const Bandit* b = s.bot->nearest(false); b && s.game->seconds() - cleared < 25 && length(b->feet() - s.game->playerFeet()) < 2500) {
+            for (const double till = s.game->seconds() + 5; before(till) && s.game->playerAlive() && (b = s.bot->nearest(false));) s.step(s.bot->toward(b->feet()));
+            return;
+        }
         const Vec3 to = way[std::min<size_t>(3, way.size() - 1)] - s.game->playerFeet();
         GameInput look;
         look.yaw = std::remainder(std::atan2(to.y, to.x) - s.game->yaw(), 2 * kPi), look.pitch = -s.game->pitch();

@@ -584,7 +584,12 @@ void Game::findWay() {
             for (const Aabb& leaf : locks.open) all.push_back({leaf, false});
             if (key)
                 for (const auto& k : locks.keys) all.push_back({k.first, false});
-            for (const Aabb& b : closed) all.push_back({b, true, solids_->askew(solids_->ownerOf(b))});
+            // On the way for the car, what somebody opens is not closed for good.
+            const auto opens = [&](const Aabb& b) {
+                const Entity* const it = car ? world_->get(solids_->ownerOf(b)) : nullptr;
+                return it && openerOf(*it) != kNoEntity;
+            };
+            for (const Aabb& b : closed) all.push_back({b, !opens(b), solids_->askew(solids_->ownerOf(b))});
             // Nobody goes through steam and fire who can go round it. Some of it comes and goes, but the way need not.
             for (const Entity& e : world_->entities())
                 if (e.active && e.className == "idTrigger_Hurt" && e.clipBounds.valid()) all.push_back({e.clipBounds, false});
@@ -620,10 +625,10 @@ void Game::findWay() {
             if (!key && !car && !detour && !floorWay_.seeking() && line.empty()) wayDoor_ = locks.doorOn(guide_.line()), wayDoorFor_ = o.entity;
             if (!key && line.size() > 1) wayDoor_ = locks.doorOn(line), wayDoorFor_ = o.entity, wayDoorBox_ = {};
             // The way over the ground leads through a gate only where none leads round it.
-            if (!key && wayDoor_ == kNoEntity && round && !dead && !car)
+            if (!key && wayDoor_ == kNoEntity && round && !dead)
                 for (size_t i = 1; i < line.size() && wayDoor_ == kNoEntity; ++i)
                     for (const Aabb& b : closed)
-                        if (FloorWay::crosses(line[i - 1], line[i], b) && (wayDoor_ = solids_->ownerOf(b)) != kNoEntity) {
+                        if (FloorWay::crosses(line[i - 1], line[i], b) && (!car || opens(b)) && (wayDoor_ = solids_->ownerOf(b)) != kNoEntity) {
                             wayDoorBox_ = solids_->boxOf(wayDoor_), wayDoorFor_ = o.entity;
                             break;
                         }
@@ -1011,7 +1016,7 @@ Game::Locks Game::locksOnTheWay() {
     for (const Entity& e : all)
         if (const DoorLogic* d = e.present() ? dynamic_cast<const DoorLogic*>(e.logic.get()) : nullptr; d && d->state() == DoorLogic::State::Open) {
             if (const Aabb box = solids_->boxOf(e.id); box.valid()) out.open.push_back(box);
-        } else if (d && d->locked() && d->state() == DoorLogic::State::Closed && !d->hasKey(*world_, e))
+        } else if (d && d->locked() && d->state() == DoorLogic::State::Closed && !(d->hasKey(*world_, e) && (d->usable() || e.fields.text("requiredKey").empty())))  // the key may be for a button beside it
             if (const Aabb box = solids_->boxOf(e.id); box.valid()) {
                 if (const EntityId key = lying(e.fields.text("requiredKey")); key != kNoEntity) out.keys.push_back({box, key});
                 else out.shut.push_back({box, forGood(e, *d) && lockOn(e) == kNoEntity}), out.doors.push_back(e.id);
