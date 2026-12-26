@@ -126,7 +126,10 @@ std::unique_ptr<Story> Campaign::makeStory() const {
     auto story = std::make_unique<Story>(*decls_);
     // They need races with weapons or a level that is not finished.
     const std::string town = "jobs/wasteland1/wellspring/";
-    story->jobs().close({town + "starkys_challenge", town + "stanley_express_1", town + "stanley_express_2", town + "stanley_express_3", "jobs/wasteland1/hagar/durars_time_trial"});
+    std::set<std::string> closed{town + "starkys_challenge", town + "stanley_express_1", town + "stanley_express_2", town + "stanley_express_3", "jobs/wasteland1/hagar/durars_time_trial"};
+    // With it under way the arrow would lead to a closed door, and not to the Mayor, who has work.
+    if (!finished("game/wasteland1/rcbombbase")) closed.insert(town + "destroyrcbombcaches");
+    story->jobs().close(std::move(closed));
     return story;
 }
 
