@@ -44,7 +44,7 @@ class VideoLogic : public EntityLogic {
 void JointDoorLogic::swing(World&, Entity&, EntityId) { goal_ = 1, step_ = 1 / (seconds_ * kTicksPerSecond); }
 
 const char* JointDoorLogic::prompt(World&, const Entity& self) {
-    if (!self.fields.boolean("playerUsable", true)) return nullptr;
+    if (!usable()) return nullptr;
     if (state() == State::Closed) return locked() ? "Locked" : "Open";
     return state() == State::Open && !self.fields.boolean("forceUnusableWhenOpened") && self.fields.boolean("playerCanClose", true) ? "Close" : nullptr;
 }

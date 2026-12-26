@@ -49,6 +49,8 @@ public:
     void close(World& world, Entity& self);
     void setLocked(World& world, Entity& self, bool locked);
     bool locked() const { return locked_; }
+    void setUsable(bool on) { usable_ = on; }  // by the player's hand; at first what the field playerUsable says
+    bool usable() const { return usable_; }
     State state() const { return state_; }
     float angle() const { return angle_; }
 
@@ -62,7 +64,7 @@ private:
     bool someoneNear(World& world, const Entity& self) const;
 
     State state_ = State::Closed;
-    bool locked_ = false;
+    bool locked_ = false, usable_ = true, usableFirst_ = true;
     Axis closed_;
 };
 
