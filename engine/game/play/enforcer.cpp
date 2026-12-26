@@ -30,6 +30,9 @@ public:
 
     void calm() override {
         doing_ = Doing::Nothing, order_.what = KindOrder::Do::AsUsual, order_.gait.clear(), order_.low = false;
+        order_.blow = order_.reach = 0, order_.travels = false;
+        next_.clear(), down_ = false;
+        if (raises_) raise();
         if (gone_ > 0) gone_ = std::min(gone_, 0.01f);
     }
     void shieldBroke() override {
