@@ -5,6 +5,7 @@
 #include <list>
 
 #include "engine/game/world/entities.h"
+#include "engine/game/world/entities_regime.h"
 #include "engine/game/world/entities_spawn.h"
 #include "engine/game/world/script_motion.h"
 
@@ -17,7 +18,7 @@ using Value = ScriptValue;
 
 // The maps whose scripts run. The ones that are not here have their missions written by hand in entities_script.cpp and
 // other files; both at once would do everything twice.
-const char* const kMaps[] = {"game/wasteland1/bash_tv", "game/wasteland1/well", "game/wasteland2/subway_town", "game/wasteland2/power_surge", "game/wasteland2/mutantcave"};
+const char* const kMaps[] = {"game/wasteland1/bash_tv", "game/wasteland1/well", "game/wasteland2/subway_town", "game/wasteland2/power_surge", "game/wasteland2/mutantcave", "game/wasteland1/prison"};
 
 constexpr int kMostSteps = 50000;     // of one thread before it has to wait for the next step of the world
 constexpr size_t kMostThreads = 1000;
@@ -26,6 +27,7 @@ constexpr int kMostNested = 12;       // threads that start others at once
 constexpr float kDegrees = 180 / kPi;
 constexpr float kLine = 4;            // guess, in seconds: how long somebody speaks
 constexpr float kSound = 2;           // guess: how long a sound is
+constexpr float kUnheard = 0.25f;     // seconds until an order counts as one that nobody carries out
 constexpr float kGesture = 3;         // guess: how long an animation is that a script waits for
 
 struct Frame {
@@ -37,7 +39,7 @@ struct Frame {
 };
 
 struct Thread {
-    enum class Wait : uint8_t { None, Until, Motion, Thread };
+    enum class Wait : uint8_t { None, Until, Motion, Thread, Order };
     int id = 0;
     std::string name;
     std::vector<Value> stack;
@@ -46,6 +48,8 @@ struct Thread {
     uint64_t until = 0;
     EntityId on = kNoEntity;  // or the number of a thread
     bool dead = false;
+    bool acting = false;      // what `self` does, one thing after the other
+    EntityId self = kNoEntity;
     Value result;
 };
 
@@ -53,6 +57,16 @@ struct Object {
     int type = -1;
     std::vector<Value> members;
 };
+
+// What somebody was told, to say it again after loading.
+struct Told {
+    std::vector<std::string> names, arguments;
+    size_t settings = 0;  // so many of them say how he is to do things, and not what
+};
+bool isSetting(const std::string& order) {
+    static const char* const kSettings[] = {"action_SetScriptAbort", "action_SetWalkState", "action_SetSubWeb", "action_SetStandState", "action_SetFocus", "action_EnableDamage"};
+    return std::any_of(std::begin(kSettings), std::end(kSettings), [&](const char* s) { return order == s; });
+}
 
 struct Speaker {
     std::string sound;
@@ -177,17 +191,31 @@ public:
             case Thread::Wait::Thread:
                 if (std::any_of(threads_.begin(), threads_.end(), [&](const Thread& o) { return o.id == t.on && !o.dead; })) continue;
                 break;
+            case Thread::Wait::Order: {
+                Entity* const e = world.get(t.on);
+                if (!e || !e->active || !e->actor || e->actor->dead || e->actor->order == Actor::Order::BrokenOff) {
+                    t.dead = true;
+                    continue;
+                }
+                // To be idle has no end of its own.
+                if (const auto told = told_.find(t.on); told != told_.end() && world.tick() < t.until && !told->second.names.empty() && told->second.names.back() == "action_Idle") continue;
+                if (e->actor->order == Actor::Order::Taken || (e->actor->order == Actor::Order::Given && world.tick() < t.until)) continue;
+                e->actor->order = Actor::Order::None;
+                break;
+            }
             }
             t.wait = Thread::Wait::None;
             run(world, t);
         }
+        for (const Thread& t : threads_)
+            if (t.dead && t.acting) dismiss(world, t.self);
         threads_.remove_if([](const Thread& t) { return t.dead; });
     }
 
     void resumed(World& world, Entity& self) override {
         if (!restored_) {  // the save is older than that: from the beginning, with things as they are now
             begun_ = ran_ = false;
-            threads_.clear(), objects_.clear(), globals_.clear(), motions_.clear(), speakers_.clear(), targets_.clear(), harm_.clear();
+            threads_.clear(), objects_.clear(), globals_.clear(), motions_.clear(), speakers_.clear(), targets_.clear(), harm_.clear(), told_.clear();
             return start(world, self);
         }
         for (const auto& [id, targets] : targets_)
@@ -196,6 +224,14 @@ public:
             if (s.on && s.loops) tell(world, id, "speaker on", s.sound, 1);
         for (const auto& [id, h] : std::map<EntityId, Harm>(harm_))
             if (Entity* e = world.get(id)) harm(*e, h);
+        for (Thread& t : threads_) {
+            Entity* const e = t.acting ? world.get(t.self) : nullptr;
+            const auto told = told_.find(t.self);
+            if (!e || !e->actor || told == told_.end()) continue;
+            e->actor->scripted = true;
+            for (size_t i = 0; i < told->second.names.size(); ++i) tell(world, t.self, "script " + told->second.names[i], told->second.arguments[i]);
+            if (t.wait == Thread::Wait::Order) e->actor->order = Actor::Order::Given;
+        }
         if (held_) tell(world, world.player(), "hold player", "", 1);
         if (shade_ > 0) tell(world, world.player(), "fade", "0", shade_);
     }
@@ -227,7 +263,7 @@ public:
         else for (const Thread& t : threads_) if (!t.dead) threads.push_back(t);
         for (Thread& t : threads) {
             if (io.failed()) return;
-            io.io(t.id), io.io(t.name), io.enumeration(t.wait, Thread::Wait::Thread), io.io(t.until), io.io(t.on);
+            io.io(t.id), io.io(t.name), io.enumeration(t.wait, Thread::Wait::Order), io.io(t.until), io.io(t.on);
             valuesState(io, t.stack);
             t.frames.resize(io.count(t.frames.size(), 20));
             for (Frame& f : t.frames) {
@@ -237,6 +273,15 @@ public:
                     return io.fail();
             }
             if (t.frames.empty() || t.frames.size() > kMostFrames || t.stack.size() > kMostValues) return io.fail();
+        }
+        if (!io.reading() || io.left()) {  // not in older saves
+            for (Thread& t : threads) io.io(t.acting), io.io(t.self);
+            mapState(io, told_, 12, [&](Told& o) {
+                io.io(o.names), io.io(o.arguments);
+                uint32_t n = uint32_t(o.settings);
+                io.io(n), o.settings = n;
+                if (o.names.size() != o.arguments.size() || n > o.names.size()) io.fail();
+            });
         }
         if (io.reading() && !io.failed()) globals_ = std::move(globals), threads_ = std::move(threads), begun_ = restored_ = true;
     }
@@ -283,7 +328,31 @@ private:
         const auto it = byName_.find(lowerName(name));
         return it == byName_.end() ? kNoEntity : it->second;
     }
-    void init(World& world, EntityId id) { call(world, id, "init", {}); }
+    void init(World& world, EntityId id) {
+        const Entity* e = world.get(id);
+        if (e && e->actor) perform(world, id, "init");
+        else call(world, id, "init", {});
+    }
+    // From now on he does this, and nothing of what his script had for him before.
+    void perform(World& world, EntityId who, const std::string& method) {
+        const auto o = objects_.find(who);
+        const int f = o == objects_.end() ? -1 : p_.method(o->second.type, method);
+        Entity* const e = world.get(who);
+        if (f < 0 || !e || !e->active || !e->actor || e->actor->dead) {
+            if (f < 0 && method != "init") complain("nobody to do " + method);
+            return;
+        }
+        for (Thread& t : threads_)
+            if (t.acting && t.self == who) t.dead = true, t.acting = false;
+        told_.erase(who);
+        if (e->actor->scripted) tell(world, who, "script drops orders", "");
+        e->actor->scripted = false, e->actor->order = Actor::Order::None;
+        spawnThread(world, f, who, {}, true);
+    }
+    void dismiss(World& world, EntityId who) {
+        told_.erase(who);
+        if (Entity* e = world.get(who); e && e->actor) e->actor->scripted = false, e->actor->order = Actor::Order::None;
+    }
 
     void complain(const std::string& what) {
         if (complaints.size() < 200 && std::find(complaints.begin(), complaints.end(), what) == complaints.end()) complaints.push_back(what);
@@ -317,10 +386,10 @@ private:
         t.frames.push_back({function, 0, uint32_t(base), uint32_t(base - below), self});
     }
 
-    int spawnThread(World& world, int function, EntityId self, std::vector<Value> arguments) {
+    int spawnThread(World& world, int function, EntityId self, std::vector<Value> arguments, bool acting = false) {
         if (threads_.size() >= kMostThreads) return complain("too many threads"), 0;
         Thread& t = threads_.emplace_back();
-        t.id = ++lastThread_;
+        t.id = ++lastThread_, t.acting = acting, t.self = self;
         prepare(t, function, self, std::move(arguments));
         const int id = t.id;
         if (nested_ < kMostNested) run(world, t);
@@ -503,6 +572,7 @@ private:
             if (const auto m = motions_.find(on); m != motions_.end() && m->second.busy()) t.wait = Thread::Wait::Motion, t.on = on;
             return {};
         }
+        if (name == "threadCall") return perform(world, entity(a, 0), text(a, 1)), Value();
         if (name == "waitForThread") return t.wait = Thread::Wait::Thread, t.on = int(clampf(float(number(a, 0)), 0, 2e9f)), Value();
         if (name == "trigger") return trigger(world, entity(a, 0), entity(a, 1)), Value();
         if (name == "getEntity") {
@@ -597,6 +667,11 @@ private:
         return it == harm_.end() ? Harm() : it->second;
     }
 
+    static Vec3 colorOf(const Entity& e) {
+        const auto part = [&](const char* name) { return float(e.fields.number(std::string("lightColor.") + name, 1)); };
+        return {part("r"), part("g"), part("b")};
+    }
+
     static bool touch(World& world, Entity& a, Entity* b) {
         if (!b || !a.present() || !b->present()) return false;
         Entity* volume = a.actor ? b : &a;
@@ -622,10 +697,30 @@ private:
             all += (i ? "|" : "") + (who ? who->name : a[i].asText());
         }
         tell(world, e.id, "script " + name, all);
+        if (t.acting && t.self == e.id && e.actor) return obeys(world, t, e, name, all, a);
         float seconds = 0;
         if (name == "action_WaitForAnim" || (name == "action_StartAnim" && number(a, 2) != 0)) seconds = kGesture;
         if (name == "action_LoopAnim" || name == "action_LoopAnimExitAtEnd") seconds = clampf(float(number(a, 1)) / 1000, 0, 600);
         if (seconds > 0) sleep(world, t, ticksFor(seconds));
+    }
+
+    // He does the next thing when this is done. Whoever moves him says when that is; without such a one it takes a while.
+    void obeys(World& world, Thread& t, Entity& e, const std::string& name, const std::string& all, const std::vector<Value>& a) {
+        Told& told = told_[e.id];
+        told.names.resize(told.settings), told.arguments.resize(told.settings);
+        if (isSetting(name)) {
+            size_t i = 0;
+            while (i < told.settings && told.names[i] != name) ++i;
+            if (i == told.settings) ++told.settings, told.names.emplace_back(), told.arguments.emplace_back();
+            told.names[i] = name, told.arguments[i] = all;
+        } else {
+            told.names.push_back(name), told.arguments.push_back(all);
+        }
+        const bool timed = name == "action_Wait" || name == "action_Idle" || name == "action_LoopAnim";
+        const double ms = name == "action_LoopAnim" ? number(a, 1) : number(a, 0);
+        const float seconds = !timed ? 0 : ms < 0 ? 1e6f : clampf(float(ms) / 1000, 0, 3600);
+        e.actor->scripted = true, e.actor->order = Actor::Order::Given;
+        t.wait = Thread::Wait::Order, t.on = e.id, t.until = world.tick() + ticksFor(std::max(seconds, kUnheard));
     }
 
     void retarget(Entity& e) { targets_[e.id] = e.targets; }
@@ -774,8 +869,17 @@ private:
             std::snprintf(s, sizeof s, "%.4g %.4g %.4g", double(v.x), double(v.y), double(v.z));
             return tell(world, on, name == "setLinearVelocity" ? "throw" : "script spin", s), Value();
         }
-        if (name == "endDefib") return {};
+        if (name == "endDefib" || name == "enableAutoFocus" || name == "disableAutoFocus") return {};
+        if (name == "getColor") {
+            const auto c = colors_.find(on);
+            return Value::of(c != colors_.end() ? c->second : colorOf(*e));
+        }
+        if (name == "enableInteract") {
+            if (ScreenLogic* s = screenOf(e)) return s->enableInteract(world, *e, number(a, 0) != 0), Value();
+            return complain("." + name + " of " + e->className), Value();
+        }
         if (name == "setColor") {
+            colors_[on] = {float(number(a, 0)), float(number(a, 1)), float(number(a, 2))};
             char s[96];
             std::snprintf(s, sizeof s, "%.3g %.3g %.3g", number(a, 0), number(a, 1), number(a, 2));
             return tell(world, on, "script color", s), Value();
@@ -816,6 +920,8 @@ private:
     std::map<EntityId, Speaker> speakers_;
     std::map<EntityId, std::vector<std::string>> targets_;
     std::map<EntityId, Harm> harm_;
+    std::map<EntityId, Told> told_;
+    std::map<EntityId, Vec3> colors_;  // not saved: scripts end a change of light with the colour itself
     std::list<Thread> threads_;  // a list: they start others while they run
 };
 

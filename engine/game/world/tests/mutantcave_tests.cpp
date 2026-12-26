@@ -96,12 +96,18 @@ TEST(charges_and_the_plunger) {
 TEST(the_way_to_the_charges_is_through_the_gate_of_the_fuse_box) {
     CaveRig r;
     CHECK(r.load(plunger() + entity("box", "idTrigger_Hurt", "scriptObject = { type = \"electric_box\"; trigger_take_damage = \"feels\"; }") + entity("feels", "idTrigger_TakeDamage", at(50, 0, 50)) +
-                 entity("game_burrito_gate", "idMover", at(0, 0, 10)) + entity("game_burrito_open_node", "idInfo", at(0, 0, 144))));
+                 entity("game_burrito_gate", "idMover", at(0, 0, 10)) + entity("game_burrito_open_node", "idInfo", at(0, 0, 144)) + entity("game_func_mover_doorblock", "idMover", at(0, 0, 816)) +
+                 entity("enc3_finale_trigger_facing", "idTrigger_Facing", at(5000, 0, 744) + "triggerFirst = true; clipModelInfo = { clipModelName = \"test/box\"; }")));
     r.world.spawnPlayer();
     r.steps(3);
     r.bombs = 2;
     CHECK(nextForCharges(r.world, {}) == r.world.find("feels"));
     r.world.find("game_burrito_gate")->origin.z = 140;
+    // The hall is fought out from its middle, until the end of that is due.
+    CHECK(nextForCharges(r.world, {0, 0, 640}) == r.world.find("enc3_finale_trigger_facing"));
+    r.set("enc3_finale_trigger_facing");
+    r.steps(2);
+    CHECK(nextForCharges(r.world, {0, 0, 640})->className == "idProp_Explosive");
     CHECK(nextForCharges(r.world, {})->className == "idProp_Explosive");
 }
 
