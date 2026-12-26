@@ -111,6 +111,17 @@ TEST(a_random_relay_can_take_its_time) {
     CHECK(n() == 3);
 }
 
+TEST(a_random_relay_can_wait_before_it_starts) {
+    CommonRig r;
+    CHECK(r.load(entity("any", "idTarget_Count_Random", "delay = 1; numToActivate = 2; " + targets({"a", "b"})) + mark("a") + mark("b")));
+    r.world.spawnPlayer();
+    r.world.activateByName("any", kNoEntity);
+    r.steps(50);
+    CHECK(!r.set("a") && !r.set("b"));
+    r.steps(15);
+    CHECK(r.set("a") && r.set("b"));
+}
+
 TEST(barrels_set_each_other_off) {
     CommonRig r;
     const std::string barrel = "health = 60; explodes = true; explodeDamage = \"boom\"; breakable = \"barrel\"; sound_break = \"bang\"; ";
