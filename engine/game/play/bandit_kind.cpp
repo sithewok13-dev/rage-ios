@@ -103,7 +103,7 @@ bool Bandit::ownWay(Game& game, float dt) {
     aimAt_ = o.late <= 0 || lengthSq(chest - aimAt_) > 400 * 400 ? chest : lerp(aimAt_, chest, 1 - std::exp(-dt / o.late));
     if (o.fire) {
         if (hasMissile_ && missile_.kind == ProjectileDef::Kind::Grenade) lob(game, o.spread);
-        else volley(game, eye(), aimAt_, o.spread);
+        else volley(game, eye(), aimAt_, o.spread), firing_ = 0.6f;
         clip_ = std::max(clip_, 1);  // these never have to load
     }
     return true;
