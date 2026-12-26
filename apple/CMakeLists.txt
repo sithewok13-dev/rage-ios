@@ -22,9 +22,9 @@ set(APP_ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/Assets.xcassets)
 add_executable(RageApp MACOSX_BUNDLE ${APP_SOURCES} ${APP_ASSETS} ${METALLIB})
 set_source_files_properties(${APP_ASSETS} ${METALLIB} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 
-target_link_libraries(RageApp PRIVATE rage_levels rage_audio rage_game
+target_link_libraries(RageApp PRIVATE rage_levels rage_audio rage_game rage_app
   "-framework UIKit" "-framework Foundation" "-framework QuartzCore" "-framework CoreGraphics"
-  "-framework Metal" "-framework MetalKit" "-framework AVFoundation" "-framework GameController")
+  "-framework Metal" "-framework MetalKit" "-framework AVFoundation" "-framework GameController" "-framework CoreHaptics")
 target_compile_options(RageApp PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 rage_warnings(RageApp)
 target_compile_options(RageApp PRIVATE -Wno-unused-parameter)

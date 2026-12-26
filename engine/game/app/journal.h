@@ -1,0 +1,33 @@
+// What a level knows that the menu shows: the jobs, the belongings, and where things are on the map.
+#pragma once
+#include <string>
+#include <vector>
+
+#include "engine/game/play/game.h"
+
+namespace rage::app {
+
+struct JournalJob {
+    enum class State : uint8_t { Open, HandIn, Done };
+    std::string title, text;
+    State state = State::Open;
+};
+struct Journal {
+    std::string next;              // what to do now
+    std::vector<JournalJob> jobs;  // open ones first
+};
+Journal readJournal(game::Game& game);
+
+struct MapMarks {
+    bool known = false;  // there is a player
+    Vec3 player;
+    float yaw = 0;
+    bool goal = false;
+    Vec3 goalAt;
+    bool car = false;  // that the player does not sit in
+    Vec3 carAt;
+    std::vector<Vec3> way;  // to the goal, if it is known
+};
+MapMarks readMarks(game::Game& game);
+
+}  // namespace rage::app

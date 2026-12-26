@@ -108,6 +108,19 @@ bool Vehicle::buried(Vec3 middle) const {
     return ground_.trace(middle, middle + Vec3{0, 0, 400}, hit) && hit.normal.z > 0.3f;
 }
 
+std::vector<Vehicle::Ball> Vehicle::body() const {
+    std::vector<Ball> out = balls_;
+    for (Ball& b : out) b.at = toWorld(b.at);
+    return out;
+}
+
+void Vehicle::shove(Vec3 at, Vec3 impulse) {
+    if (!isFinite(at) || !isFinite(impulse)) return;
+    push(at - centre_, impulse);
+    // Nothing makes it whirl like a top.
+    if (const float s = length(spin_); s > 7) spin_ = spin_ * (7 / s);
+}
+
 float Vehicle::touching(Vec3 centre, Quat rotation) const {
     std::vector<SphereContact> found;
     const Vec3 middle = centre + rotate(rotation, spec_.box.center() - spec_.centreOfMass);

@@ -1,0 +1,269 @@
+// Blows, leaps and what else a Bandit does with its whole body in a fight. When a swing is dangerous, with what, and
+// how far a leap carries are in the events of the clips.
+#include "engine/game/play/bandit.h"
+
+#include "engine/game/play/game.h"
+
+namespace rage::game {
+namespace {
+
+constexpr float kStrikeReach = 105;    // of blows whose clips do not say what they hit with
+constexpr float kStopShort = 40;       // where a leap or lunge comes to an end
+constexpr float kBlowWidth = 32;       // of the player and what hits him together; as generous as it has to be to feel fair
+constexpr float kStepIn = 58, kStepInSpeed = 150;  // gets this close while it swings
+constexpr float kMovingBlow = 110;     // lunges from further away than this
+
+float yawTo(Vec3 from, Vec3 to) { return std::atan2(to.y - from.y, to.x - from.x); }
+float flat(Vec3 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
+bool starts(const std::string& s, std::string_view with) { return s.compare(0, with.size(), with) == 0; }
+
+}  // namespace
+
+// Picks a blow for this distance. False if there is none to reach the player with.
+bool Bandit::startStrike(Game& game, float distance) {
+    std::vector<std::string> can;
+    const auto offer = [&](const char* what) {
+        if (const std::string& a = named(game, what); !a.empty()) can.push_back(a);
+    };
+    float damage = weapon_.name.empty() ? std::max(traits_.punch, traits_.kick) : weapon_.damage;
+    bool moves = false;
+    leaps_ = false;
+    if (distance <= traits_.closeMelee) {
+        if (strikeWait_ > 0) return false;
+        if (ranged()) {
+            // With the butt of the gun, a fist or a foot.
+            if (traits_.kick > 0) offer("combat/meleekick");
+            if (traits_.punch > 0) offer("combat/meleepunch");
+            if (can.empty()) offer("combat/meleeforward");
+            if (can.empty()) return false;
+            damage = std::max(traits_.punch, traits_.kick) > 0 ? std::max(traits_.punch, traits_.kick) : 15;
+        } else {
+            // To where the player is, for those who have a blow for each side.
+            const float a = std::remainder(yawTo(motion_.feet, foe_.feet) - yaw_, 2 * kPi);
+            if (mutant_ && std::fabs(a) > 0.8f) offer(std::fabs(a) > 2.35f ? "combat/meleeback" : a > 0 ? "combat/meleeleft" : "combat/meleeright");
+            if (can.empty())
+                for (const char* w : {"combat/meleeforward", "combat/meleeforward2", "combat/meleeforward3"}) offer(w);
+            if (mutant_ && can.size() < 2) offer("combat/melee_kick");
+        }
+    } else if (!ranged() && distance <= traits_.longMelee && strikeWait_ <= 0) {
+        offer(distance <= traits_.mediumMelee ? "combat/meleemedium" : "combat/meleelong");
+        if (can.empty()) return false;
+    } else if (!ranged() && leapWait_ <= 0 && distance >= traits_.leapMin && distance <= traits_.leapMax) {
+        leapWait_ = game.random(traits_.leapWaitMin, traits_.leapWaitMax);
+        if (game.random(0, 1) > traits_.leapChance) return false;
+        for (const char* a : {"combat/meleeforward_jump_slice", "combat/leapattack", "combat/charge"})
+            if (can.empty()) offer(a);
+        moves = leaps_ = true;
+    } else if (!ranged() && distance <= traits_.movingMelee && distance > kMovingBlow) {
+        if (strikeWait_ > 0) return false;
+        for (const char* a : {"combat/meleeforward_medium", "combat/melee_moving"}) offer(a);
+        moves = true;
+    } else {
+        return false;
+    }
+    if (can.empty() && (moves || distance > traits_.closeMelee)) return false;
+    enter(game, State::Strike);
+    strikeAlias_ = can.empty() ? "" : can[game.rng()() % can.size()];
+    strikeDamage_ = damage;
+    strikeScale_ = 1;
+    if (const std::shared_ptr<const AnimClip> c = clip(game, strikeAlias_)) {
+        const float whole = flat(c->endRoot().translation);
+        if (moves) strikeScale_ = whole > 1 ? clampf((distance - kStopShort) / whole, 0, 1.5f) : 0;
+        else moves = mutant_ && whole > 20;
+    }
+    strikeMoves_ = moves;
+    return true;
+}
+
+// What the clip now playing says about it.
+void Bandit::readBlows(Game& game) {
+    blows_.clear();
+    stretchFrom_ = stretchTo_ = -1, stretching_ = false;
+    const AnimEvents* list = player_.clip() && model_ ? model_->model.def.eventsOf(player_.clip()->name()) : nullptr;
+    if (!list) return;
+    const Skeleton& skeleton = model_->model.skeleton;
+    for (const AnimEvent& e : list->events) {
+        const auto parameter = [&](size_t i) { return i < e.parameters.size() ? lowerName(e.parameters[i].second) : std::string(); };
+        if (e.type == "ae_deltaScaleToTarget") {
+            stretchFrom_ = float(e.frame);
+            const float least = float(std::atof(parameter(0).c_str())), most = float(std::atof(parameter(1).c_str()));
+            if (least >= 0 && most >= least && most > 0) stretchLeast_ = least, stretchMost_ = std::min(most, 3.0f);
+        } else if (e.type == "ae_deltaScaleStrikeFrame") {
+            stretchTo_ = float(e.frame);
+        }
+        const bool trace = starts(e.type, "ae_startMeleeTrace"), punch = e.type == "ae_meleePunch", kick = e.type == "ae_meleeKick";
+        if (!trace && !punch && !kick) continue;
+        Blow b;
+        b.from = float(e.frame);
+        b.until = b.from + 4;  // until the end that belongs to it, or for a moment
+        if (trace)
+            for (const AnimEvent& end : list->events)
+                if (end.type == "ae_endMeleeTrace" && end.frame > e.frame) {
+                    b.until = float(end.frame);
+                    break;
+                }
+        if (starts(e.type, "ae_startMeleeTraceTag")) {
+            b.tag = parameter(0);
+            b.left = parameter(1) == "weapon_left", b.right = parameter(1) == "weapon_right";
+        } else {
+            b.with = Blow::With::Joints;
+            b.a = skeleton.find(parameter(0)), b.b = parameter(1).empty() ? -1 : skeleton.find(parameter(1));
+            // A bare fist or foot.
+            b.blunt = punch || kick;
+            if (punch) b.damage = traits_.punch;
+            if (kick) b.damage = traits_.kick;
+        }
+        for (const auto& p : e.parameters)
+            if (starts(lowerName(p.second), "damage/"))
+                if (const float d = damageOf(*game.assets().decls, p.second); d > 0) b.damage = d;
+        blows_.push_back(std::move(b));
+    }
+    if (stretchTo_ <= stretchFrom_) stretchFrom_ = stretchTo_ = -1;
+}
+
+// Both ends of what hits, in the world.
+bool Bandit::blowPlace(const Blow& blow, bool left, Vec3& from, Vec3& to) {
+    pose();
+    const Skeleton& skeleton = model_->model.skeleton;
+    const auto joint = [&](int j) { return transformPoint(joints_[size_t(j)], {}); };
+    if (blow.with == Blow::With::Joints) {
+        if (left || blow.a < 0) return false;
+        to = joint(blow.a), from = blow.b >= 0 ? joint(blow.b) : to;
+    } else {
+        if ((left && blow.right) || (!left && blow.left)) return false;
+        const JointTag* hand = left ? left_ : hand_;
+        const CharacterModel* held = left ? second_ : gun_;
+        if (!hand) {
+            const int j = skeleton.find(left ? "lefthand" : "righthand");
+            if (left || j < 0) return false;
+            from = to = joint(j);
+        } else {
+            const RigidTransform at = tagTransform(*hand, skeleton, joints_);
+            from = to = at.translation;
+            if (const JointTag* tip = held ? held->model.def.tag("_info", blow.tag) : nullptr) {
+                std::vector<JointMatrix> own;
+                modelMatrices(held->model.skeleton, held->model.skeleton.bind, own);
+                to = (at * tagTransform(*tip, held->model.skeleton, own)).translation;
+            }
+        }
+    }
+    const float c = std::cos(yaw_), s = std::sin(yaw_);
+    for (Vec3* p : {&from, &to}) *p = motion_.feet + Vec3{p->x * c - p->y * s, p->x * s + p->y * c, p->z + hop_};
+    return true;
+}
+
+// Whether it meets the one it fights in this step. Counts once for each blow.
+bool Bandit::lands(Game& game, Blow& blow, const HitBox*& box) {
+    bool met = false;
+    const Vec3 d = foe_.feet - motion_.feet;
+    const float width = kBlowWidth * clampf(eyeHeight_ / 80, 1, 2.5f);  // the large ones hit as wide as they are
+    for (int hand = 0; hand < 2; ++hand) {
+        Vec3 from, to;
+        if (!blowPlace(blow, hand == 1, from, to)) continue;
+        const Vec3 last = blow.swung ? blow.last[hand] : to;
+        blow.last[hand] = to;
+        // Along itself, and along the way it came.
+        met |= meets(game, length(to - from) > 1 ? from : from - Vec3{0, 0, 1}, to, width, nullptr, &box);
+        met |= length(to - last) > 1 && meets(game, last, to, width, nullptr, &box);
+        if (blow.blunt) met |= flat(d) < std::max(kStrikeReach, flat(to - motion_.feet) + kBlowWidth) && std::fabs(d.z) < 70 && std::cos(std::remainder(yawTo({}, d) - yaw_, 2 * kPi)) > 0.5f;
+    }
+    blow.swung = true;
+    const Vec3 chest = foe_.feet + (foe_.eye - foe_.feet) * 0.7f;
+    return met && (game.solids().sees(eye(), chest) || game.solids().sees(eye(), foe_.eye));
+}
+
+void Bandit::strike(Game& game, float dt) {
+    if (strikeFor_ == 0) {
+        play(game, strikeAlias_, false, 0.1f);
+        readBlows(game);
+        say(game, "individualActions.charging", 0.3f);
+    }
+    const Vec3 d = foe_.feet - motion_.feet;
+    const float now = player_.frame();
+    // Whoever has jumped off cannot change his mind.
+    if (stretchFrom_ < 0 || now < stretchFrom_) turnTo(yawTo({}, d), dt * (mutant_ ? 1.0f : 0.6f));
+    strikeFor_ += dt;
+    const auto hit = [&](float damage, const HitBox* box) {
+        struck_ = true;
+        wound(game, damage, eye(), box);
+        if (!foe_.alive) say(game, "misc.enemyKilled");
+    };
+    if (!blows_.empty()) {
+        float last = 0;
+        for (Blow& b : blows_) {
+            last = std::max(last, b.until);
+            if (b.landed || now < b.from || now > b.until || !foe_.alive) continue;
+            const HitBox* box = nullptr;
+            if (!lands(game, b, box)) continue;
+            b.landed = true;
+            hit(b.damage > 0 ? b.damage : strikeDamage_, box);
+        }
+        if (mutant_ && !strikeMoves_ && now < last && flat(d) > kStepIn && std::fabs(d.z) < 60 && traits_.closeMelee > flat(d)) wish_ = Vec3{d.x, d.y, 0} * (kStepInSpeed / flat(d));
+    } else if (!struck_ && strikeFor_ > (player_.clip() ? 0.4f * player_.clip()->seconds() : 0.3f)) {
+        const bool ahead = std::cos(std::remainder(yawTo({}, d) - yaw_, 2 * kPi)) > 0.5f;
+        if (flat(d) < kStrikeReach && std::fabs(d.z) < 70 && ahead && foe_.alive) hit(strikeDamage_, nullptr);
+    }
+    if (player_.clip() ? !player_.finished() : strikeFor_ <= 1) return;
+    strikeWait_ = game.random(traits_.meleeWaitMin, traits_.meleeWaitMax);
+    const float chance = !struck_ ? 0 : foe_.alive ? traits_.tauntsHit : traits_.tauntsKill;
+    if (mutant_ && game.random(0, 1) < chance && react(game, {"combat/ragetaunt", "combat/ragetaunt2", "combat/rage", "combat/rage2", "combat/rage3", "combat/rage4"})) return say(game, "chatter.tauntChatter");
+    enter(game, State::Chase);
+}
+
+// A leap is stretched or shortened so that it arrives where the player is, or will be.
+float Bandit::strikeScale() {
+    if (stretchFrom_ < 0 || !player_.clip()) return strikeScale_;
+    const float now = player_.frame();
+    if (now < stretchFrom_ || now >= stretchTo_) return 1;
+    if (!stretching_) {
+        stretching_ = true;
+        const float seconds = (stretchTo_ - now) / float(std::max(1, player_.clip()->framesPerSecond()));
+        const Vec3 there = foe_.feet + foe_.velocity * (leaps_ ? traits_.leapLead * seconds : 0);
+        const float whole = flat(player_.clip()->root(stretchTo_).translation - player_.clip()->root(now).translation);
+        strikeScale_ = whole > 1 ? clampf((flat(there - motion_.feet) - kStopShort) / whole, stretchLeast_, stretchMost_) : 1;
+    }
+    return strikeScale_;
+}
+
+bool Bandit::react(Game& game, std::initializer_list<const char*> what) {
+    std::vector<std::string> can;
+    for (const char* w : what)
+        if (const std::string& a = named(game, w); !a.empty()) can.push_back(a);
+    if (can.empty()) return false;
+    react_ = can[game.rng()() % can.size()];
+    const std::shared_ptr<const AnimClip> c = clip(game, react_);
+    if (!c || c->seconds() < 0.1f) return false;
+    enter(game, State::React);
+    reactMoves_ = flat(c->endRoot().translation) > 5;
+    if (const Entity* e = game.world().get(entity_)) game.log("react " + e->name + " " + react_);
+    play(game, react_, false, 0.1f);
+    return true;
+}
+
+// Under fire and still far away.
+bool Bandit::dive(Game& game) {
+    if (!mutant_ || state_ != State::Chase || diveWait_ > 0 || !motion_.grounded || gate_ != kNoEntity) return false;
+    diveWait_ = game.random(1.5f, 3);
+    const float distance = flat(foe_.feet - motion_.feet);
+    if (distance < 420 || game.random(0, 1) >= traits_.dives) return false;
+    const Vec3 ahead = Vec3{std::cos(yaw_), std::sin(yaw_), 0} * 300.0f;
+    if (!nav(game).empty() && !nav(game).walkStraight(motion_.feet, motion_.feet + ahead).reached) return false;
+    return react(game, {"combat/diveforward"});
+}
+
+bool Bandit::stagger(Game& game, bool front) {
+    if (!mutant_ || !model_ || reactWait_ > 0 || !motion_.grounded || (state_ != State::Chase && state_ != State::Notice && !(state_ == State::Strike && !leaps_))) return false;
+    reactWait_ = game.random(1.5f, 3);
+    const std::string where = std::string("pain/stagger/") + (front ? "front/" : "back/");
+    std::vector<std::string> can;
+    for (const std::string& set : {lowerName(weapon_.animPrefix) + "/" + where, where}) {
+        for (const AnimAlias& a : model_->model.def.aliases)
+            if (starts(lowerName(a.name), set)) can.push_back(a.name);
+        if (!can.empty()) break;
+    }
+    if (can.empty()) return false;
+    const std::string& a = can[game.rng()() % can.size()];
+    return react(game, {a.c_str()});
+}
+
+}  // namespace rage::game

@@ -1,0 +1,592 @@
+// The parts of the app around the game: settings, menu, saved games, touch layout, haptics.
+#include <unistd.h>
+
+#include <filesystem>
+#include <fstream>
+
+#include "engine/core/touch_input.h"
+#include "engine/game/app/area_map.h"
+#include "engine/game/app/haptics.h"
+#include "engine/game/app/loading.h"
+#include "engine/game/app/menu_facts.h"
+#include "engine/game/app/menu_layout.h"
+#include "engine/game/play/bandit_traits.h"
+#include "engine/game/play/campaign.h"
+#include "engine/game/play/tests/rig.h"
+
+using namespace rage;
+using namespace rage::app;
+using Do = MenuCommand::Kind;
+
+namespace {
+
+float textHeight(const std::string& text, float size, bool, float width) {
+    const float letters = std::max(1.0f, width / (size * 0.5f));
+    return std::ceil(float(text.size()) / letters) * std::ceil(size * 1.2f);
+}
+
+MenuFacts playing() {
+    MenuFacts f;
+    f.playing = f.mission = f.campaign = f.canSave = f.story = f.map = true;
+    f.place = "A town";
+    f.slots[0].there = f.slots[0].good = true, f.slots[0].info.savedAt = 100;
+    f.slots[2].there = f.slots[2].good = true, f.slots[2].info.savedAt = 300;
+    f.slotTitle = {"A town", "", "A cave"}, f.slotDetail = {"1:00", "", "2:00"};
+    for (int i = 0; i < 30; ++i) f.levels.push_back("Level " + std::to_string(i));
+    f.journal.next = "Go there";
+    f.journal.jobs = {{"One", "Do it", JournalJob::State::HandIn}, {"Two", "Do that", JournalJob::State::Open}, {"Three", "It was done", JournalJob::State::Done}};
+    f.things = {{"weapon/a", "Pistol", "", "Weapons", true, false}, {"weapon/b", "Rifle", "", "Weapons", false, true}, {"part", "Part", "3", "Other", false, false}};
+    return f;
+}
+
+int find(const Menu& m, const std::string& title) {
+    for (size_t i = 0; i < m.rows().size(); ++i)
+        if (m.rows()[i].title == title) return int(i);
+    std::printf("no row \"%s\" on \"%s\"\n", title.c_str(), m.title().c_str());
+    ++check::failures();
+    return -1;
+}
+MenuCommand press(Menu& m, const std::string& title) { return m.press(find(m, title)); }
+
+struct Folder {
+    std::string path = "app_test_" + std::to_string(::getpid());
+    Folder() { std::filesystem::create_directory(path); }
+    ~Folder() {
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+    }
+};
+
+}  // namespace
+
+// ---- Settings.
+
+TEST(settings_come_back_as_they_were) {
+    Settings s;
+    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.difficulty = 3, s.subtitles = false;
+    const Settings t = Settings::parse(s.text());
+    CHECK(t == s && t != Settings());
+    CHECK_NEAR(t.touchSpeed, 1.35, 1e-5);
+    CHECK(t.leftHanded && t.assist == Assist::Strong && t.framesPerSecond == 120 && t.difficulty == 3 && !t.subtitles);
+}
+
+TEST(settings_survive_nonsense) {
+    CHECK(Settings::parse("") == Settings());
+    CHECK(Settings::parse("music\n\n = 3\nmusic x\nmusic 5y\nnews_of_a_later_version 7\n") == Settings());
+    const Settings s = Settings::parse("music 90000000000000000000\r\ntouch_speed -5\ndifficulty 900\nframes_per_second 5000\naim_assist 100000\npicture -100\nsubtitles 0");
+    CHECK(s.music == 1 && s.touchSpeed == Settings::kSlowest && s.difficulty == 3 && s.framesPerSecond == 60 && s.assist == Assist::Strong && s.picture == Picture::Automatic && !s.subtitles);
+}
+
+TEST(settings_mean_something) {
+    Settings s;
+    // What the app always had.
+    CHECK_NEAR(s.damageToPlayer(), 0.6, 1e-6);
+    CHECK_NEAR(s.assistAngle(), radians(2.5f), 1e-6);
+    CHECK(s.pictureScale() == 0 && s.frameRate(60) == 60 && s.lookScale(false, false) == 1 && s.pitchSign() == 1);
+    float before = 0;
+    for (s.difficulty = 0; s.difficulty < 4; ++s.difficulty) CHECK(s.damageToPlayer() > before), before = s.damageToPlayer();
+    s.framesPerSecond = 120;
+    CHECK(s.frameRate(60) == 60 && s.frameRate(120) == 120);
+    s.framesPerSecond = 30;
+    CHECK(s.frameRate(120) == 30);
+    s.stickSpeed = 2, s.aimSpeed = 0.5f;
+    CHECK(s.lookScale(true, true) == 1 && s.lookScale(true, false) == 2 && s.lookScale(false, true) == 0.5f);
+}
+
+TEST(difficulty_reaches_the_enemies) {
+    rig::Rig r;
+    r.files["aibehavior/some"] =
+        "{ edit = { minWaitInCoverTime = { setting = { setting[0] = 2500; setting[1] = 1000; } } maxWaitInCoverTime = { setting = { setting[2] = 3000; setting[3] = 2500; } }"
+        " maxThrowError = { setting = { setting[0] = 192; setting[1] = 192; setting[2] = 128; setting[3] = 64; } } } }";
+    game::Field edit;
+    Decl decl;
+    std::string error;
+    CHECK(decl.parse("{ aiEditable = { behaviors = { decl = \"some\"; } } }", error));
+    edit = game::fieldsFrom(&decl.body());
+    const auto at = [&](int skill) { return game::readTraits(*r.assets.decls, edit, "pistol", skill); };
+    CHECK_NEAR(at(0).hideMin, 2.5, 1e-4);
+    CHECK_NEAR(at(1).hideMin, 1, 1e-4);
+    CHECK_NEAR(at(3).hideMax, 2.5, 1e-4);
+    CHECK_NEAR(at(0).throwError, 192, 1e-3);
+    CHECK_NEAR(at(3).throwError, 64, 1e-3);
+}
+
+TEST(difficulty_changes_while_playing) {
+    rig::Rig r;
+    CHECK(r.start(""));
+    const auto lost = [&] {
+        const float before = r.game->hud().health;
+        r.game->hurtPlayer(10, {100, 0, 50}, game::kNoEntity);
+        r.run(1 / 60.0);
+        return before - r.game->hud().health;
+    };
+    r.game->tune(0.5f, 0, 0);
+    CHECK_NEAR(lost(), 5, 0.1);
+    r.game->tune(1.5f, 0, 3);
+    CHECK_NEAR(lost(), 15, 0.1);
+    CHECK(r.game->skill() == 3);
+}
+
+// ---- Saved games.
+
+TEST(the_first_slot_is_the_old_save) {
+    CHECK(slotFile("/there", 0) == "/there/Rage saved game.dat");
+    CHECK(slotFile("/there", 2) == "/there/Rage saved game 3.dat");
+}
+
+TEST(three_games_next_to_each_other) {
+    Folder folder;
+    rig::Rig rig;
+    rig.files["job/jobs/support/support_game_start"] = "{ edit = { } }";
+    game::Campaign c;
+    std::string error;
+    SaveSlots slots = readSlots(folder.path);
+    CHECK(latestSlot(slots) == -1 && freeSlot(slots) == 0);
+    // One that an earlier version of the app has saved.
+    c.open(rig.assets.decls, folder.path + "/Rage saved game.dat");
+    c.story().give("thing/first", 1);
+    CHECK(c.write(c.story().save(1000), error));
+    slots = readSlots(folder.path);
+    CHECK(slots[0].good && slots[0].info.savedAt == 1000 && !slots[1].there && latestSlot(slots) == 0 && freeSlot(slots) == 1);
+    // Another game in the third.
+    c.setSaveFile(slotFile(folder.path, 2));
+    c.newGame();
+    c.story().give("thing/third", 3);
+    CHECK(c.write(c.story().save(2000), error));
+    slots = readSlots(folder.path);
+    CHECK(latestSlot(slots) == 2 && slots[0].good && slots[2].good && freeSlot(slots) == 1);
+    // Each is still itself.
+    c.setSaveFile(slotFile(folder.path, 0));
+    CHECK(c.resume(error) && c.story().count("thing/first") == 1 && c.story().count("thing/third") == 0);
+    c.setSaveFile(slotFile(folder.path, 2));
+    CHECK(c.resume(error) && c.story().count("thing/third") == 3);
+    // One that cannot be read is told, not taken for empty, and put aside when something else is saved there.
+    std::ofstream(slotFile(folder.path, 1)) << "nonsense";
+    slots = readSlots(folder.path);
+    CHECK(slots[1].there && !slots[1].good && !slots[1].problem.empty() && freeSlot(slots) == -1 && latestSlot(slots) == 2);
+    c.setSaveFile(slotFile(folder.path, 1));
+    CHECK(!c.resume(error) && c.write(c.story().save(3000), error));
+    CHECK(std::filesystem::exists(folder.path + "/Rage saved game 2 (old).dat") && latestSlot(readSlots(folder.path)) == 1);
+    CHECK(deleteSlot(folder.path, 1, error) && !readSlots(folder.path)[1].there && latestSlot(readSlots(folder.path)) == 2);
+    CHECK(deleteSlot(folder.path, 1, error));
+}
+
+// ---- What a level tells the menu.
+
+TEST(a_level_tells_of_jobs_belongings_and_places) {
+    rig::Rig r;
+    r.files["job/jobs/support/support_game_start"] = "{ edit = { } }";
+    r.files["job/jobs/first"] = "{ edit = { jobNameId = \"#str_first\"; jobSummaryId = \"#str_first_text\"; } }";
+    r.files["job/jobs/second"] = "{ edit = { jobNameId = \"#str_second\"; jobSummaryId = \"#str_second_text\"; } }";
+    r.files["job/jobs/switch"] = "{ edit = { jobNameId = \"#str_first\"; } }";
+    r.assets.strings.load("{\n\"#str_first\" \"The first\"\n\"#str_first_text\" \"Find it.\"\n\"#str_second\" \"The second\"\n\"#str_second_text\" \"Bring it.\"\n}\n");
+    game::Campaign c;
+    c.open(r.assets.decls, "app_test_no_such_file");
+    game::JobLog& jobs = c.story().jobs();
+    const std::string map = "game/wasteland1/wasteland1";
+    jobs.setState("jobs/first", game::JobState::Completed, map);
+    jobs.setState("jobs/switch", game::JobState::Completed, map);
+    jobs.setState("jobs/second", game::JobState::ReadyToTurnIn, map);
+    game::GameOptions options;
+    options.story = &c.story();
+    r.assets.map = map;
+    CHECK(r.start("", options));
+    MenuFacts f;
+    tellOfGame(f, *r.game);
+    CHECK(f.mission && f.campaign && f.map);
+    CHECK(f.journal.jobs.size() == 2);
+    if (f.journal.jobs.size() == 2) {
+        CHECK(f.journal.jobs[0].title == "The second" && f.journal.jobs[0].text == "Bring it." && f.journal.jobs[0].state == JournalJob::State::HandIn);
+        CHECK(f.journal.jobs[1].title == "The first" && f.journal.jobs[1].state == JournalJob::State::Done);
+    }
+    const MapMarks m = readMarks(*r.game);
+    CHECK(m.known && !m.goal && !m.car && m.way.empty());
+    CHECK_NEAR(m.player.x, r.game->playerFeet().x, 1e-3);
+    CHECK(playedFor(3725) == "1:02 played" && playedFor(-5) == "0:00 played" && playedFor(NAN) == "0:00 played");
+}
+
+// ---- The menu.
+
+TEST(menu_resumes_and_goes_back) {
+    Menu m;
+    m.open(playing(), {});
+    CHECK(m.isOpen() && m.page() == MenuPage::Game && m.rows()[size_t(m.focus())].title == "Resume" && m.tabs().size() == 5);
+    CHECK(press(m, "Saved games").kind == Do::None && m.page() == MenuPage::Slots && m.canGoBack());
+    CHECK(m.back().kind == Do::None && m.page() == MenuPage::Game && m.rows()[size_t(m.focus())].title == "Saved games");
+    CHECK(m.back().kind == Do::Resume && !m.isOpen());
+    CHECK(m.key(MenuKey::Accept).kind == Do::None);
+    m.open(playing(), {});
+    CHECK(m.key(MenuKey::Accept).kind == Do::Resume && !m.isOpen());
+}
+
+TEST(start_menu_goes_on_with_the_latest_game) {
+    MenuFacts f = playing();
+    f.playing = f.mission = f.campaign = f.map = false;
+    Menu m;
+    m.open(f, {});
+    CHECK(m.tabs().size() == 2 && m.title() == "Rage");
+    CHECK(m.back().kind == Do::None && m.isOpen());  // nothing behind it
+    CHECK(m.key(MenuKey::Close).kind == Do::None && m.isOpen());
+    const MenuCommand c = m.key(MenuKey::Accept);
+    CHECK(c.kind == Do::Continue && c.slot == 2);
+    // Without a saved game or the files for it.
+    f.slots = {};
+    m.open(f, {});
+    CHECK(m.rows()[size_t(m.focus())].title == "New game" && m.rows()[size_t(m.focus())].primary);
+    f.story = false;
+    m.open(f, {});
+    CHECK(m.rows()[size_t(m.focus())].title == "Choose a level");
+}
+
+TEST(a_new_game_asks_before_it_takes_a_place) {
+    Menu m;
+    m.open(playing(), {});
+    press(m, "New game");
+    press(m, "Slot 2");
+    CHECK(m.page() == MenuPage::NewDifficulty && m.rows()[size_t(m.focus())].title == "Normal");
+    CHECK(m.settings().opening && press(m, "With the opening").kind == Do::Settings && !m.settings().opening);
+    CHECK(m.page() == MenuPage::NewDifficulty && !Settings::parse(m.settings().text()).opening && Settings::parse("difficulty 100").opening);
+    MenuCommand c = press(m, "Hard");
+    CHECK(c.kind == Do::NewGame && c.slot == 1 && m.settings().difficulty == 2 && !m.settings().opening);
+
+    m.open(playing(), {});
+    press(m, "New game");
+    press(m, "Slot 3");
+    CHECK(press(m, "Nightmare").kind == Do::None && m.page() == MenuPage::Confirm);
+    CHECK(m.rows()[size_t(m.focus())].title == "Cancel" && m.settings().difficulty == 1);
+    m.key(MenuKey::Accept);
+    CHECK(m.page() == MenuPage::NewDifficulty && m.settings().difficulty == 1);
+    press(m, "Nightmare");
+    m.key(MenuKey::Up);
+    c = m.key(MenuKey::Accept);
+    CHECK(c.kind == Do::NewGame && c.slot == 2 && m.settings().difficulty == 3);
+}
+
+TEST(slots_load_save_and_delete) {
+    Menu m;
+    MenuFacts f = playing();
+    m.open(f, {});
+    press(m, "Saved games");
+    CHECK(m.rows()[0].value == "Playing" && m.rows()[1].detail == "Empty");
+    press(m, "Slot 3");
+    CHECK(press(m, "Play this one").kind == Do::None && m.page() == MenuPage::Confirm);
+    CHECK(press(m, "Play it").kind == Do::Continue && m.page() == MenuPage::Slot);
+    press(m, "Save the game here");
+    MenuCommand c = press(m, "Save");
+    CHECK(c.kind == Do::SaveTo && c.slot == 2);
+    press(m, "Delete");
+    CHECK(m.rows()[1].danger);
+    c = press(m, "Delete");
+    CHECK(c.kind == Do::Delete && c.slot == 2);
+    m.back();
+    press(m, "Slot 2");
+    CHECK(!m.rows()[size_t(find(m, "Play this one"))].enabled && !m.rows()[size_t(find(m, "Delete"))].enabled);
+    CHECK(press(m, "Play this one").kind == Do::None && m.page() == MenuPage::Slot);
+    CHECK(press(m, "Save the game here").kind == Do::SaveTo);  // nothing to lose there
+    m.back();
+    press(m, "Slot 1");
+    CHECK(!m.rows()[size_t(find(m, "Delete"))].enabled);  // it is played
+    CHECK(press(m, "Save the game here").kind == Do::SaveNow);
+    f.canSave = false;
+    m.update(f);
+    CHECK(m.page() == MenuPage::Slot && press(m, "Save the game here").kind == Do::None);
+}
+
+TEST(settings_change_by_touch_and_by_controller) {
+    Menu m;
+    m.open(playing(), {}, MenuPage::Settings);
+    CHECK(m.tab() == 4);
+    press(m, "Controls");
+    const int look = find(m, "Look speed");
+    CHECK(m.slide(look, 1).kind == Do::Settings);
+    CHECK_NEAR(m.settings().touchSpeed, Settings::kFastest, 1e-5);
+    CHECK(m.slide(look, 1).kind == Do::None);
+    CHECK(m.key(MenuKey::Right).kind == Do::None);
+    CHECK(m.key(MenuKey::Left).kind == Do::Settings);
+    CHECK_NEAR(m.settings().touchSpeed, Settings::kFastest - 0.05f, 1e-5);
+    CHECK(press(m, "Left-handed").kind == Do::Settings && m.settings().leftHanded);
+    CHECK(m.key(MenuKey::Right).kind == Do::None && m.key(MenuKey::Left).kind == Do::Settings && !m.settings().leftHanded);
+    const int assist = find(m, "Aim assist");
+    CHECK(m.press(assist).kind == Do::Settings && m.settings().assist == Assist::Strong);
+    CHECK(m.press(assist).kind == Do::Settings && m.settings().assist == Assist::Off);  // around
+    CHECK(m.step(assist, -1).kind == Do::None);
+    m.back();
+    press(m, "Picture");
+    CHECK(press(m, "Frames per second").kind == Do::Settings && m.settings().framesPerSecond == 30);
+    m.back();
+    press(m, "Difficulty");
+    CHECK(press(m, "Easy").kind == Do::Settings && m.settings().difficulty == 0);
+    // A slider in all its steps, there and back.
+    m.back();
+    press(m, "Sound and subtitles");
+    int steps = 0;
+    while (m.step(0, -1).kind == Do::Settings) ++steps;
+    CHECK(steps == 20 && m.settings().music == 0);
+    while (m.step(0, 1).kind == Do::Settings) --steps;
+    CHECK(steps == 0 && m.settings().music == 1);
+}
+
+TEST(a_display_that_can_do_more_offers_more) {
+    Menu m;
+    MenuFacts f = playing();
+    Settings s;
+    s.framesPerSecond = 120;  // from another device
+    m.open(f, s, MenuPage::Picture);
+    CHECK(m.rows()[0].value == "60");
+    f.displayRate = 120;
+    m.open(f, s, MenuPage::Picture);
+    CHECK(m.rows()[0].value == "120");
+}
+
+TEST(everything_can_be_reached_with_a_controller) {
+    // From every page, by the direction keys alone, each row gets the focus.
+    for (const MenuPage page : {MenuPage::Game, MenuPage::Jobs, MenuPage::Map, MenuPage::Things, MenuPage::Settings, MenuPage::Controls, MenuPage::Sound, MenuPage::Picture, MenuPage::Difficulty,
+                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::Help}) {
+        Menu m;
+        m.open(playing(), {}, page);
+        CHECK(m.page() == page && !m.title().empty());
+        for (size_t i = 0; i < m.rows().size(); ++i) m.key(MenuKey::Up);
+        std::set<int> seen{m.focus()};
+        for (size_t i = 0; i < m.rows().size(); ++i) m.key(MenuKey::Down), seen.insert(m.focus());
+        size_t can = 0;
+        for (const MenuRow& r : m.rows()) can += r.focusable();
+        CHECK(seen.size() == can && can > 0);
+    }
+    Menu m;
+    m.open(playing(), {});
+    for (int i = 0; i < 5; ++i) CHECK(m.tab() == i), m.key(MenuKey::NextTab);
+    CHECK(m.tab() == 0);
+    m.key(MenuKey::PreviousTab);
+    CHECK(m.page() == MenuPage::Settings);
+}
+
+TEST(things_and_levels_are_picked) {
+    Menu m;
+    m.open(playing(), {}, MenuPage::Things);
+    CHECK(press(m, "Pistol").kind == Do::None);
+    MenuCommand c = press(m, "Rifle");
+    CHECK(c.kind == Do::UseThing && c.item == "weapon/b");
+    m.open(playing(), {}, MenuPage::Levels);
+    c = press(m, "Level 7");
+    CHECK(c.kind == Do::Level && c.number == 7);
+    CHECK(press(m, "Test level (built in)").kind == Do::TestLevel);
+}
+
+TEST(the_menu_fits_the_screens) {
+    const TouchArea screens[] = {{568, 320, 0, 0, 0, 0}, {667, 375, 0, 0, 0, 0}, {956, 440, 62, 0, 62, 21}, {1366, 1024, 0, 24, 0, 20}};
+    for (const TouchArea& a : screens)
+        for (int page = 0; page < int(MenuPage::Confirm); ++page) {
+            Menu m;
+            m.open(playing(), {}, MenuPage(page));
+            const MenuLayout l = layMenu(m, a, textHeight);
+            CHECK(l.rows.size() == m.rows().size() && l.tabs.size() == m.tabs().size());
+            CHECK(l.card.x >= a.left && l.card.y >= a.top && l.card.right() <= a.width - a.right && l.card.bottom() <= a.height - a.bottom);
+            CHECK(l.list.h > 180 && l.list.w > 400 && l.list.bottom() <= l.card.bottom());
+            for (const MenuBox& t : l.tabs) CHECK(t.bottom() <= l.card.bottom() && t.h >= 40 && t.right() < l.list.x);
+            float y = 0;
+            for (size_t i = 0; i < l.rows.size(); ++i) {
+                const MenuLayout::Row& r = l.rows[i];
+                CHECK(r.box.y >= y && r.box.w <= l.list.w);
+                y = r.box.bottom();
+                CHECK(r.title.w > 60 || m.rows()[i].kind == MenuRow::Kind::Map);
+                CHECK(r.title.y >= r.box.y && r.detail.bottom() <= r.box.bottom());
+                if (r.bar.w > 0) CHECK(r.bar.x >= r.title.right() && r.bar.right() <= r.value.x);
+            }
+            CHECK(l.listHeight >= y);
+            // Whatever has the focus can be seen.
+            float at = 0;
+            for (int i = 0; i < int(l.rows.size()); ++i) {
+                at = l.scrollTo(i, at);
+                CHECK(l.rows[size_t(i)].box.y >= at - 0.01f && (l.rows[size_t(i)].box.bottom() <= at + l.list.h + 0.01f || l.rows[size_t(i)].box.h > l.list.h));
+            }
+        }
+}
+
+TEST(the_map_moves_within_its_edges) {
+    MapView v;
+    v.show({1200, 1200}, {600, 300}, {100, 1100});
+    CHECK_NEAR(v.scale(), 0.5, 1e-6);
+    CHECK(v.picture().x <= 0.01f && v.picture().right() >= 599.9f && v.picture().bottom() >= 299.9f);
+    v.zoom(4, {300, 150});
+    CHECK_NEAR(v.scale(), 2, 1e-5);
+    v.move({-100, 0});
+    const Vec2 p = v.toWindow({300, 1000});
+    v.zoom(1.2f, p);  // what is under the fingers stays there
+    CHECK_NEAR(v.toWindow({300, 1000}).x, p.x, 0.05);
+    v.move({1e6f, 1e6f});
+    CHECK_NEAR(v.picture().x, 0, 0.01);
+    CHECK_NEAR(v.picture().y, 0, 0.01);
+    v.zoom(1e-6f, {0, 0});
+    CHECK_NEAR(v.picture().h, 300, 0.01);  // all of it, in the middle
+    CHECK_NEAR(v.picture().x, 150, 0.01);
+    float before = v.scale();
+    for (int i = 0; i < 3; ++i) v.nextZoom(), CHECK(std::fabs(v.scale() - before) > 0.01f), before = v.scale();
+    CHECK_NEAR(v.picture().h, 300, 0.01);
+}
+
+TEST(only_known_places_have_a_map) {
+    CHECK(hasAreaMap("game/wasteland1/wasteland1") && !hasAreaMap("game/wasteland1/wellspring") && !hasAreaMap(""));
+    AreaMap m;
+    std::string error;
+    GameData none;
+    CHECK(!loadAreaMap(none, "game/cave", m, error) && !error.empty() && m.empty());
+    CHECK(!loadAreaMap(none, "game/wasteland1/wasteland1", m, error) && !error.empty());
+    m.unitsPerPixel = 50, m.middle = {600, 600};
+    CHECK_NEAR(m.place({500, 1000, 0}).x, 610, 1e-3);
+    CHECK_NEAR(m.place({500, 1000, 0}).y, 580, 1e-3);
+}
+
+// ---- Controls.
+
+TEST(pad_keys_repeat_and_wait) {
+    PadKeys k;
+    PadState s;
+    const float dt = 1 / 60.0f;
+    s.accept = true;  // still held from before the menu
+    CHECK(k.update(s, dt).empty());
+    s.accept = false;
+    CHECK(k.update(s, dt).empty());
+    s.accept = true;
+    CHECK(k.update(s, dt) == std::vector<MenuKey>{MenuKey::Accept} && k.update(s, dt).empty());
+    s = {};
+    s.down = true;
+    int n = 0;
+    for (int i = 0; i < 60; ++i) n += int(k.update(s, dt).size());
+    CHECK(n >= 6 && n <= 8);
+    s = {};
+    k.update(s, dt);
+    s.y = 0.5f;
+    CHECK(k.update(s, dt).empty());
+    s.y = 0.8f, s.x = 0.3f;
+    CHECK(k.update(s, dt) == std::vector<MenuKey>{MenuKey::Up});
+    s.y = 0.45f;  // trembling is not a second push
+    CHECK(k.update(s, dt).empty());
+    k.hold();
+    s = {};
+    s.back = true;
+    CHECK(k.update(s, dt).empty() && k.update(s, dt).empty());
+}
+
+TEST(touch_buttons_fit_for_both_hands) {
+    const TouchArea screens[] = {{568, 320, 0, 0, 0, 0}, {667, 375, 0, 0, 0, 0}, {844, 390, 47, 0, 47, 21}, {956, 440, 62, 0, 62, 21}, {1366, 1024, 0, 24, 0, 20}};
+    for (const TouchArea& a : screens)
+        for (const float size : {Settings::kSmallest, 1.0f, Settings::kLargest})
+            for (const bool left : {false, true}) {
+                const TouchLayout l = layTouch(a, size, left, 60);
+                CHECK(l.scale <= size + 1e-5f);
+                for (int i = 0; i < kTouchButtons; ++i) {
+                    const TouchLayout::Spot& s = l.button[i];
+                    CHECK(s.middle.x - s.size / 2 >= a.left && s.middle.x + s.size / 2 <= a.width - a.right);
+                    CHECK(s.middle.y - s.size / 2 >= a.top + 56 && s.middle.y + s.size / 2 <= a.height - a.bottom);
+                    CHECK((s.middle.x > a.width / 2) != left);  // the stick has the other half
+                    for (int k = 0; k < i; ++k)
+                        if (shownTogether(TouchButton(i), TouchButton(k))) CHECK(length(s.middle - l.button[k].middle) > (s.size + l.button[k].size) / 2);
+                }
+                CHECK((l.stick.x < a.width / 2) != left);
+            }
+    // On the phone that is played on, the usual size is as it always was.
+    const TouchLayout l = layTouch({956, 440, 62, 0, 62, 21}, 1, false, 60);
+    CHECK_NEAR(l.scale, 1, 1e-6);
+    CHECK_NEAR(l.button[int(TouchButton::Fire)].middle.x, 956 - 62 - 14 - 58, 1e-3);
+    CHECK_NEAR(l.button[int(TouchButton::Fire)].middle.y, 440 - 21 - 14 - 108, 1e-3);
+}
+
+TEST(the_stick_changes_sides) {
+    TouchInput t;
+    t.setViewSize(800, 400);
+    t.mirrored = true;
+    t.began(1, {600, 200});
+    t.moved(1, {600, 140});
+    t.began(2, {200, 200});
+    t.moved(2, {180, 200});
+    CHECK_NEAR(t.move().y, 1, 1e-5);
+    CHECK(t.takeLook().x > 0);
+}
+
+// ---- What the hand feels.
+
+TEST(haptics_follow_the_display) {
+    using Kind = Haptic::Kind;
+    Haptics h;
+    game::HudState s;
+    s.clip = 6, s.reserve = 20, s.weapon = "Pistol";
+    const float dt = 1 / 60.0f;
+    CHECK(h.update(s, dt).empty() && h.update(s, dt).empty());
+    --s.clip, s.hitMark = 1;
+    std::vector<Haptic> felt = h.update(s, dt);
+    CHECK(felt.size() == 2 && felt[0].kind == Kind::Shot && felt[1].kind == Kind::Hit);
+    s.hitMark = 0.9f;
+    CHECK(h.update(s, dt).empty());
+    s.weapon = "Rifle", s.clip = 2;  // another weapon, no shot
+    CHECK(h.update(s, dt).empty());
+    s.reloading = true;
+    CHECK(h.update(s, dt).empty());
+    s.reloading = false, s.clip = 20;
+    felt = h.update(s, dt);
+    CHECK(felt.size() == 1 && felt[0].kind == Kind::Loaded);
+    s.health -= 30;
+    felt = h.update(s, dt);
+    CHECK(felt.size() == 1 && felt[0].kind == Kind::Hurt && felt[0].strength > 0.9f);
+    s.health = 0, s.dead = true;
+    felt = h.update(s, dt);
+    CHECK(felt.size() == 1 && felt[0].kind == Kind::Died);
+    s.dead = false, s.health = 100;
+    CHECK(h.update(s, dt).empty());
+}
+
+TEST(haptics_tell_a_wall_from_the_brakes) {
+    using Kind = Haptic::Kind;
+    Haptics h;
+    game::HudState s;
+    s.driving = true, s.speed = 90, s.boost = 1;
+    const float dt = 1 / 60.0f;
+    int crashes = 0;
+    const auto run = [&](float to, float perSecond, float seconds) {
+        for (float t = 0; t < seconds; t += dt) {
+            s.speed = s.speed > to ? std::max(to, s.speed - perSecond * dt) : std::min(to, s.speed + perSecond * dt);
+            for (const Haptic& x : h.update(s, dt)) crashes += x.kind == Kind::Crash;
+        }
+    };
+    run(90, 1, 0.5f);
+    run(0, 60, 2);
+    CHECK(crashes == 0);
+    run(90, 40, 3);
+    CHECK(crashes == 0);
+    s.speed = 30;
+    run(30, 1, 0.5f);
+    CHECK(crashes == 1);
+}
+
+// ---- Loading.
+
+TEST(loading_only_goes_on) {
+    LoadProgress p;
+    using Part = LoadProgress::Part;
+    float last = 0;
+    const auto grows = [&](float seconds) {
+        for (float t = 0; t < seconds; t += 1 / 60.0f) {
+            const float now = p.shown(1 / 60.0f);
+            CHECK(now >= last && now <= 1);
+            last = now;
+        }
+    };
+    p.set(Part::Mission, 0);
+    grows(60);
+    CHECK(last > 0.2f && last < 0.3f);  // creeps, but not into the next part
+    p.set(Part::Level, 0.5f);
+    grows(1);
+    CHECK(last > 0.5f);
+    p.set(Part::Level, 0.2f);
+    p.set(Part::Mission, 1);
+    p.set(Part::Level, NAN);
+    grows(1);
+    p.set(Part::Graphics, 0);
+    p.set(Part::Collision, 0);
+    grows(1);
+    CHECK(last < 1 && last > 0.9f);
+    p.finish();
+    grows(2);
+    CHECK(last > 0.99f);
+}
+
+int main() { return check::runAll(); }

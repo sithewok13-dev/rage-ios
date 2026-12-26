@@ -49,6 +49,13 @@ GameInput Bot::meet(Vec3 head) {
     return in;
 }
 
+GameInput Bot::look(Vec3 at) {
+    GameInput in;
+    const Vec3 d = at - game_.playerEye();
+    turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
+    return in;
+}
+
 GameInput Bot::straight(Vec3 goal) {
     GameInput in;
     const Vec3 feet = game_.playerFeet(), d = goal - feet;

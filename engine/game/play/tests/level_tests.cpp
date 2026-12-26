@@ -181,3 +181,14 @@ TEST(a_script_holds_and_spares_the_player) {
     r.run(0.1);
     CHECK(!r.game->playerAlive());
 }
+
+// The player's own turrets are of the same class as those of the levels.
+TEST(a_turret_of_the_level_hears_about_its_power) {
+    Rig r;
+    CHECK(r.start(entity("turret", "idTurret", at(300, 0, 0))));
+    const auto* l = dynamic_cast<const PoweredLogic*>(r.game->world().find("turret")->logic.get());
+    CHECK(l && l->powered());
+    r.game->world().activateByName("turret", kNoEntity);
+    r.run(0.2);
+    CHECK(l && !l->powered());
+}
