@@ -11,6 +11,8 @@ static NSString* text(const std::string& s) {
 
 @implementation GameHudView {
     UIView* _fade;
+    CAShapeLayer* _scope;
+    CAShapeLayer* _scopeCross;
     CAShapeLayer* _cross;
     CAShapeLayer* _hit;
     CAShapeLayer* _hurt;
@@ -40,6 +42,11 @@ static NSString* text(const std::string& s) {
         _fade.backgroundColor = UIColor.blackColor;
         _fade.alpha = 0;
         [self addSubview:_fade];
+        _scope = [self line:0 color:UIColor.clearColor];
+        _scope.fillColor = UIColor.blackColor.CGColor;
+        _scope.fillRule = kCAFillRuleEvenOdd;
+        _scopeCross = [self line:1 color:[UIColor colorWithWhite:0 alpha:0.9]];
+        _scope.opacity = _scopeCross.opacity = 0;
         _hurt = [self line:6 color:[UIColor colorWithRed:0.85 green:0.1 blue:0.05 alpha:1]];
         _cross = [self line:2 color:[UIColor colorWithWhite:1 alpha:0.85]];
         _hit = [self line:2.5 color:UIColor.whiteColor];
@@ -131,6 +138,20 @@ static NSString* text(const std::string& s) {
     _offerTitle.frame = CGRectMake(18, 10, width - 36, 28);
     _offerText.frame = CGRectMake(18, 42, width - 36, _offer.bounds.size.height - 52);
     for (CAShapeLayer* l in @[ _cross, _hit, _hurt ]) l.position = CGPointMake(middle, CGRectGetMidY(self.bounds));
+    // What a telescopic sight leaves free: a round picture with a cross that is open in the middle.
+    const CGFloat rim = CGRectGetHeight(self.bounds) * 0.46;
+    _scope.frame = _scopeCross.frame = self.bounds;
+    const CGPoint centre = CGPointMake(middle, CGRectGetMidY(self.bounds));
+    UIBezierPath* around = [UIBezierPath bezierPathWithRect:self.bounds];
+    [around appendPath:[UIBezierPath bezierPathWithArcCenter:centre radius:rim startAngle:0 endAngle:2 * M_PI clockwise:YES]];
+    _scope.path = around.CGPath;
+    UIBezierPath* lines = [UIBezierPath bezierPath];
+    for (int i = 0; i < 4; ++i) {
+        const CGFloat dx = i == 0 ? 1 : i == 1 ? -1 : 0, dy = i == 2 ? 1 : i == 3 ? -1 : 0;
+        [lines moveToPoint:CGPointMake(centre.x + dx * 6, centre.y + dy * 6)];
+        [lines addLineToPoint:CGPointMake(centre.x + dx * rim, centre.y + dy * rim)];
+    }
+    _scopeCross.path = lines.CGPath;
     _shownGap = -1;
     CGMutablePathRef x = CGPathCreateMutable();
     for (int i = 0; i < 4; ++i) {
@@ -167,6 +188,7 @@ static void put(UILabel* label, NSString* s) {
     }
     const bool out = hud.dead || hud.fade > 0.5f;
     _cross.opacity = out || hud.driving || hud.offer || hud.film ? 0 : 1 - hud.aim;
+    _scope.opacity = _scopeCross.opacity = hud.scope && !out ? 1 : 0;
     _hit.opacity = out ? 0 : hud.hitMark;
     _hit.strokeColor = (hud.killMark ? UIColor.systemRedColor : UIColor.whiteColor).CGColor;
     _hurt.opacity = hud.hurt;

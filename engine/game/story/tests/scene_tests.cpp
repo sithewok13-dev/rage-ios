@@ -235,6 +235,39 @@ TEST(the_objective_prefers_what_others_wait_for) {
     CHECK(o.job == "jobs/main" && o.personKey == "#cat" && o.hasPlace && o.place.x == 300);
 }
 
+// A small job may be taken without a word from anybody: a race against time that nothing else waits for.
+TEST(the_objective_does_not_follow_what_is_only_for_fun) {
+    Rig r(settler("bob", 200) + settler("cat", 300) + settler("dot", 400) + entity("track", "idInfoPath", at(900, 0)));
+    r.files["aiplayerinteraction/talk/bob"] = offer("jobs/fun"), r.files["aiplayerinteraction/talk/cat"] = offer("jobs/main"), r.files["aiplayerinteraction/talk/dot"] = offer("jobs/next");
+    r.files["job/jobs/fun"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; completeNPCName = \"#bob\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"track\"; } } }";
+    r.files["job/jobs/extra"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; } }";
+    r.files["jobnotes/note/extra"] = "{ edit = { jobDeclReference = \"jobs/extra\"; } }";
+    r.files["job/jobs/main"] = after(""), r.files["job/jobs/next"] = after("jobs/main");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/fun", JobState::Accepted);
+    Objective o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/main" && o.personKey == "#cat" && o.place.x == 300);
+    r.world->applyJob("jobs/extra", JobState::Accepted);
+    r.world->jobs().giveNote("note/extra");
+    CHECK(r.story.objective(*r.world).job == "jobs/main");
+    // With nothing else to do it is as good as any.
+    r.world->applyJob("jobs/main", JobState::Completed), r.world->applyJob("jobs/next", JobState::Completed);
+    CHECK(r.story.objective(*r.world).job == "jobs/fun");
+}
+
+// What somebody would have gone on to say after a job, had the player stayed.
+TEST(the_objective_leads_back_to_who_had_more_to_say) {
+    Rig r(settler("bob", 200) + settler("cat", 300));
+    r.files["aiplayerinteraction/talk/bob"] = offer("jobs/parts"), r.files["aiplayerinteraction/talk/cat"] = offer("jobs/next");
+    r.files["job/jobs/parts"] = after("", "completeNPCName = \"#bob\";");
+    r.files["job/jobs/radio"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; preconditions = { num = 1; item[0] = { precondition = \"JOBPRECONDITION_JOB\"; jobDecl = \"jobs/parts\"; } } } }";
+    r.files["job/jobs/next"] = after("jobs/radio");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/parts", JobState::Completed);
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/radio" && o.personKey == "#bob" && o.hasPlace && o.place.x == 200);
+}
+
 TEST(the_objective_finds_what_a_job_asks_for) {
     const std::string box = "clipModelInfo = { clipModelName = \"test/box\"; }\n";
     Rig r(entity("wheel", "idProp2", at(700, 0) + "inventoryDecl = \"item/wheel\";") + entity("gate", "idTrigger", at(900, 0) + box + "triggerFirst = true; targets = { num = 1; item[0] = \"relay\"; }") +
