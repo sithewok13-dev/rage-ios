@@ -204,6 +204,7 @@ bool Story::canTake(const World& world, EntityId id) const {
     if (id < 0 || size_t(id) >= world.entities().size()) return false;
     const Entity& e = world.entities()[size_t(id)];
     if (!e.present() || e.fields.text("inventoryDecl").empty()) return false;
+    if (e.script && e.script->idle()) return false;
     const std::string job = e.fields.text("requiredJobDecl");
     const JobState s = jobs_.state(job);
     return job.empty() || (s != JobState::None && s != JobState::Failed);
@@ -415,7 +416,8 @@ Objective Story::objective(World& world) {
     std::string newest;
     for (const std::string& n : jobs_.notes()) {
         const Field* d = decls_.find("jobnotes", n);
-        const std::string job = d ? d->text("edit.jobDeclReference") : "";
+        if (!d) continue;  // a level names one that is not there
+        const std::string job = d->text("edit.jobDeclReference");
         const JobState s = jobs_.state(job);
         if (job.empty() || s == JobState::Accepted || s == JobState::ReadyToTurnIn) newest = n;
     }
@@ -454,7 +456,13 @@ Objective Story::objective(World& world) {
                 const TalkChoice t = chooseTalk(all, jobs_, query(), heard_);
                 return t.what == TalkChoice::What::Offer && sameName(t.item->job, other);
             }));
+            // Or will give it, once he has seen what the player brings.
+            const Field* next = o.hasPlace ? nullptr : decls_.find("job", other);
+            const std::string who = next ? next->text("edit.completeNPCName") : "";
+            for (const Entity& e : world.entities())
+                if (!o.hasPlace && !who.empty() && isFriendly(e) && e.present() && !(e.actor && e.actor->dead) && e.fields.text("npcName") == who) there(&e);
         }
+    if (!o.hasPlace) o = objectiveOf(world, newest, true);
     // It may wait for another job that is under way: then the way is that one's.
     const std::vector<std::string>& notes = jobs_.notes();
     for (auto n = notes.rbegin(); n != notes.rend() && !o.hasPlace; ++n)
@@ -472,7 +480,7 @@ Objective Story::objective(World& world) {
     return o;
 }
 
-Objective Story::objectiveOf(World& world, const std::string& newest) {
+Objective Story::objectiveOf(World& world, const std::string& newest, bool outside) {
     Objective o;
     const auto there = [&](const Entity* e) { return placeIs(world, e, o); };
     const auto firstOf = [&](const Field& job, const char* key) {
@@ -591,6 +599,8 @@ Objective Story::objectiveOf(World& world, const std::string& newest) {
         maps.insert(map.substr(0, map.find('.')));
     }
     if (!maps.count(map_)) wayOut([&](const std::string& map) { return maps.count(map) != 0; });
+    // Or it names a place that is not here: then outside, unless something here is to come first.
+    if (const std::vector<std::string> to = job->names("edit.acceptedMiniMapTravelEnt"); outside && !o.hasPlace && !isOpenCountry(map_) && !to.empty() && std::none_of(to.begin(), to.end(), [&](const std::string& n) { return world.find(n); })) wayOut(isOpenCountry);
     return o;
 }
 

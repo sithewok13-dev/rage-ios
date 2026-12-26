@@ -75,6 +75,8 @@ private:
     std::string gameDir_, saveFile_;
     std::shared_ptr<GameData> game_;  // its own, so that a level can load meanwhile
     std::shared_ptr<DeclLibrary> decls_;
+    std::unique_ptr<Story> makeStory() const;  // without the jobs that lead nowhere yet
+
     std::unique_ptr<Story> story_;
     StringTable strings_;  // read when first asked for
     bool stringsRead_ = false;

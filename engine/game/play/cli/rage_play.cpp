@@ -48,6 +48,7 @@ const char* kUsage =
     "  face ENTITY                 look at it\n"
     "  fire N | jump | reload | use | heal | melee | throw | ammo\n"
     "  burst SECONDS               keeps the trigger down\n"
+    "  pull NAME                   use a lever or a button, until it does not offer itself any more\n"
     "  give ITEM [N]               \"weapon/regimeshotgun\", \"throwable/wingstick\"\n"
     "  useitem ITEM                a turret is put up, an infusion is taken\n"
     "  page | press ID             what an open shop shows, and its buttons\n"
@@ -84,6 +85,7 @@ const char* kUsage =
     "  things                      what is carried, and the jobs under way\n"
     "  loop                        the job of the first settlement from start to end\n"
     "  story                       after that: the jobs up to the mayor of Wellspring\n"
+    "  town                        after that: the town, its shops, the crater and the doctor, to where this version ends\n"
     "  layer NAME                  put a layer on\n"
     "  show ENTITY                 as if the level showed it\n"
     "  trigger ENTITY              as if the level set it off\n"
@@ -135,6 +137,31 @@ const char* const kStory[] = {
     "arrow", "200", "walk", "25720,-24750,1130", "20", "face", "ai_settlers_wellspring_guard1_1", "wait", "0.5", "talk", "60", "state", "wait", "25", "state",
     "wait", "1", "arrow", "30", "travel", "game/wasteland1/wellspring", "resume", "wait", "1", "state", "arrow", "200", "state", "talk", "60", "state", "expect",
     "job", "jobs/wasteland1/hagar/dans_message", "COMPLETED", "resume", "state",
+};
+// On from the mayor: the town and its shops, the guns for the vehicle, the crater and the doctor over the chasm, up to where
+// this version ends.
+const char* const kTown[] = {
+    "wait", "1", "arrow", "120", "talk", "60", "wait", "1", "answer", "yes", "talk", "20", "arrow", "120", "talk", "40", "answer", "no", "wait", "1", "answer", "yes",
+    "wait", "1", "close", "talk", "20", "close", "state", "arrow", "120", "talk", "60", "answer", "yes", "talk", "60", "arrow", "120", "talk", "60", "close", "state",
+    "resume",
+    "arrow", "100", "talk", "60", "answer", "yes", "talk", "60", "state", "resume", "arrow", "100", "talk", "60", "state", "close", "resume", "arrow", "60", "talk",
+    "120", "answer", "yes", "talk", "40", "state", "resume",
+    "arrow", "100", "talk", "40", "press", "inventory/vehicleupgrades/class2/dunebuster/weapons_machine_guns", "press", "do buy", "close", "state", "resume", "arrow",
+    "100", "talk", "60", "answer", "yes", "talk", "60", "state", "resume",
+    "arrow", "100", "state", "go", "volume_showgui_leveltransition_garage", "15", "travel", "game/wasteland1/wasteland1", "wait", "1", "state", "resume", "arrow", "600",
+    "talk", "60", "take", "prop_weapon_crossbow_1", "wait", "3", "state", "resume",
+    "arrow", "600", "state", "travel", "game/wasteland1/wellspring", "wait", "1", "resume", "arrow", "200", "talk", "60", "answer", "yes", "talk", "60", "state",
+    "resume",
+    "arrow", "100", "go", "volume_showgui_leveltransition_garage", "15", "travel", "game/wasteland1/wasteland1", "wait", "1", "state", "resume", "arrow", "600", "state",
+    "wait", "1", "pull", "msf_func_mover_panel_1", "wait", "20", "take", "prop_pickup_jobitems_feltrite_sample_2", "wait", "1", "state",
+    "arrow", "600", "state", "travel", "game/wasteland1/wellspring", "wait", "1", "state", "resume", "arrow", "100", "talk", "60", "answer", "yes", "talk", "60",
+    "state", "resume",
+    "arrow", "100", "go", "volume_showgui_leveltransition_garage", "15", "travel", "game/wasteland1/wasteland1", "wait", "1", "state", "resume", "arrow", "900", "state",
+    "resume", "pull", "func_mover_kvasir_intercomm_brush", "wait", "40", "state", "arrow", "100", "travel", "game/wasteland1/scientist", "wait", "1", "state", "resume",
+    "go", "triggers_trigger_approached_kvasir", "40", "wait", "25", "pull", "func_mover_placeforfeltrite", "wait", "95", "talk", "60", "talk", "60", "answer", "yes",
+    "talk", "60", "state", "resume",
+    "expect", "job", "jobs/wasteland1/wellspring/upgradedefib", "ACCEPTED", "arrow", "30", "travel", "game/wasteland1/wasteland1", "wait", "1", "state", "resume",
+    "arrow", "900", "state",
 };
 // The middle of the first one, by the order of the triggers.
 const char* const kHideout[] = {
@@ -605,7 +632,7 @@ int main(int argc, char** argv) {
             v.eye = e->origin + Vec3{std::cos(yaw) * distance, std::sin(yaw) * distance, 75};
             v.yaw = yaw + kPi, v.pitch = -0.12f;
             s.shot(name, &v);
-        } else if (c == "loop" || c == "story" || c == "hideout") {
+        } else if (c == "loop" || c == "story" || c == "town" || c == "hideout") {
             std::vector<std::string> more;
             const auto add = [&](const auto& list) { more.insert(more.end(), std::begin(list), std::end(list)); };
             if (c != "hideout") {
@@ -614,7 +641,8 @@ int main(int argc, char** argv) {
                     continue;
                 }
                 if (c == "loop") add(kLoop);
-                else add(kStory);
+                else if (c == "story") add(kStory);
+                else add(kTown);
             } else {
                 add(kHideout);
                 for (const char* t : kHideoutFights)
@@ -632,11 +660,11 @@ int main(int argc, char** argv) {
             run(0.1f, {});
             if (people && people->usable() == kNoEntity && !people->offer() && people->subtitle().text.empty()) {
                 EntityId who = kNoEntity;
-                float best = 260;
+                float best = 500;
                 for (const Entity& e : s.game->world().entities())
                     if (const Person* p = e.present() ? people->find(e.id) : nullptr)
                         if (const float d = length(p->head() - s.game->playerEye()); d < best) best = d, who = e.id;
-                for (int n = 0; who != kNoEntity && n < 300 && people->usable() == kNoEntity && people->find(who); ++n) s.step(s.bot->meet(people->find(who)->head()));
+                for (int n = 0; who != kNoEntity && n < 300 && people->usable() == kNoEntity && people->find(who); ++n) s.step(best > 260 ? s.bot->look(people->find(who)->head()) : s.bot->meet(people->find(who)->head()));
             }
             // The first thing said may only be a greeting.
             int quiet = 0;
@@ -647,7 +675,7 @@ int main(int argc, char** argv) {
                 if (quiet == 2 || quiet == 5) press(&GameInput::use);
                 run(0.55f, {});
             }
-            if (!spoke) fail("talk: nobody says anything"), s.state();
+            if (!spoke && !(people && people->offer())) fail("talk: nobody says anything"), s.state();
         } else if (c == "visit") {
             const std::string talks = word();
             const double end = s.game->seconds() + double(number(60));
@@ -672,6 +700,20 @@ int main(int argc, char** argv) {
             while (there() && s.game->seconds() < end) s.step(s.bot->reach(p));
             run(0.1f, {});
             if (there()) fail("take " + name), s.state();
+        } else if (c == "pull") {
+            const std::string name = word();
+            const auto offers = [&] {
+                const Entity* e = s.game->world().find(name);
+                return e && e->present() && s.game->world().promptOf(*e);
+            };
+            Vec3 p;
+            if (!offers() || !place(name, p)) {
+                fail("pull " + name + ": it is not for using");
+                continue;
+            }
+            const double end = s.game->seconds() + 15;
+            while (offers() && s.game->seconds() < end) s.step(length(Vec3{p.x - s.game->playerFeet().x, p.y - s.game->playerFeet().y, 0}) > 80 ? s.bot->straight(p) : s.bot->reach(p));
+            if (offers()) fail("pull " + name), s.state();
         } else if (c == "board" || c == "leave") {
             const double end = s.game->seconds() + 10;
             const bool in = c == "board";
@@ -887,6 +929,7 @@ int main(int argc, char** argv) {
             if (!s.game->hud().way || s.game->driving() || !atGoal()) fail("arrow: did not arrive"), s.state();
         } else if (c == "route") {
             if (s.campaign) {
+                for (const std::string& n : s.campaign->story().jobs().notes()) std::printf("          note %s\n", n.c_str());
                 const Objective o = s.campaign->story().objective(s.game->world());
                 const Entity* e = s.game->world().get(o.entity);
                 std::printf("          to %s at (%.0f %.0f %.0f), job %s\n", o.hasPlace ? e ? e->name.c_str() : "a place" : "nowhere", double(o.place.x), double(o.place.y), double(o.place.z), o.job.c_str());

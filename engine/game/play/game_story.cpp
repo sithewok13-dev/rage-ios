@@ -12,6 +12,7 @@ namespace {
 
 constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr float kTakeReach = 120;         // of the use button, for things on tables
+constexpr float kDoorReach = 110;
 constexpr float kClutter = 50;            // what stands around on a counter does not matter
 constexpr float kSaveEvery = 60;          // seconds
 constexpr float kGetOffSpeed = 150;       // units per second
@@ -426,7 +427,22 @@ bool Game::useStory(const GameInput&, bool pressed) {
         if (pressed) take(best);
         return true;
     }
-    if (const bool over = car_ && car_->vehicle.canTurnOver(motion_.feet); over || (car_ && car_->vehicle.canEnter(motion_.feet))) {
+    // A lever or a door beside the vehicle, when that is what the player looks at.
+    const auto looksAtThing = [&] {
+        const float vehicle = facingTo(car_->vehicle.middle(), 0.3f);
+        for (const Entity& e : world_->entities()) {
+            if (!e.present() || lengthSq(e.origin - eye) > 200 * 200) continue;
+            const bool door = e.className == "idDoor_Parametric";
+            if (!door && !world_->promptOf(e)) continue;
+            Vec3 at = e.origin;
+            if (const auto middle = doorMiddles_.find(e.id); middle != doorMiddles_.end()) at += e.axis.toWorld(middle->second);
+            const Vec3 d = at - eye;
+            if (d.x * d.x + d.y * d.y > (door ? kDoorReach * kDoorReach : 160.0f * 160) || std::fabs(d.z) > 140) continue;
+            if (const float f = facingTo(at, 0.3f); f > 0.9f && f > vehicle && canReach(eye, at, e.id)) return true;
+        }
+        return false;
+    };
+    if (const bool over = car_ && car_->vehicle.canTurnOver(motion_.feet); (over || (car_ && car_->vehicle.canEnter(motion_.feet))) && !looksAtThing()) {
         const std::string& need = car_->kind->key;
         if (!need.empty() && inventory_.count(need) == 0) {
             prompt_ = "The key is missing";

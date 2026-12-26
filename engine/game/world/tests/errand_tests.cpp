@@ -66,6 +66,11 @@ TEST(a_sample_calls_its_guards_and_a_hatch_falls_open) {
     set(r, "hatch"), set(r, "hatch");
     r.steps(120);
     CHECK(std::fabs(std::fabs(std::atan2(r.world.find("hatch")->axis.y.z, r.world.find("hatch")->axis.y.y)) * 180 / kPi - 80.93f) < 0.1f);
+    // Not through the machine, before that is open.
+    CHECK(r.world.find("sample")->script->idle());
+    set(r, "sample");
+    r.steps(1);
+    CHECK(!r.world.find("sample")->script->idle());
     r.world.itemTaken(r.world.find("sample")->id);
     r.steps(2);
     r.take();

@@ -430,6 +430,15 @@ TEST(the_objective_leads_to_who_helps_with_a_job) {
     r.world->jobs().giveNote("note/late");
     o = r.story.objective(*r.world);
     CHECK(o.noteKey == "#done" && o.entity == r.world->find("elder")->id);
+    r.world->jobs().giveNote("note/that_is_not_there");
+    CHECK(r.story.objective(*r.world).noteKey == "#done");
+    r.world->applyJob("jobs/arm", JobState::Completed);
+
+    // A place that is not here is outside, but not before what somebody here has to give first.
+    noted("rent", "completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JOB\"; jobDecl = \"jobs/pay\"; } } acceptedMiniMapTravelEnt = { num = 1; item[0] = \"marker_outside\"; }");
+    r.files["job/jobs/pay"] = "{ edit = { completeNPCName = \"#elder\"; } }";
+    r.world->applyJob("jobs/rent", JobState::Accepted);
+    CHECK(r.story.objective(*r.world).entity == r.world->find("elder")->id);
 }
 
 TEST(a_save_between_two_levels) {
@@ -690,3 +699,19 @@ TEST(a_job_for_somebody_else_is_not_paid_here) {
 }
 
 int main() { return check::runAll(); }
+
+TEST(who_listens_to_the_whole_room_hears_the_player_from_afar) {
+    Rig r;
+    for (const auto& [name, radius] : {std::pair<std::string, std::string>{"near", "150"}, {"far", "30000"}}) {
+        r.files["aiplayerinteraction/talk/" + name] = "{ edit = { approachRadius = " + radius + "; interactList = { num = 1; item[0] = { interactName = \"Talk\"; messageVO = \"vo/talk\"; } } } }";
+        r.files["map/town"] += entity(name, "idAI2", at(name == "far" ? 2000 : -2000, 2000) + "npcName = \"#x\"; aiEditable = { interactions = { playerInteraction = \"talk/" + name + "\"; } }");
+    }
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    r.look({1650, 2000, 0}, 0);
+    r.steps(2);
+    CHECK(r.people->usable() == r.world->find("far")->id);
+    r.look({-2350, 2000, 0}, 0);
+    r.steps(2);
+    CHECK(r.people->usable() == kNoEntity);
+}

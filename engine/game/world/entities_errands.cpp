@@ -21,8 +21,12 @@ private:
     bool done_ = false;
 };
 
-// feltriteSample: taking it brings the last of those who guard it.
+// feltriteSample: it is down in the machine until that has brought it up. Taking it brings the last of those who guard it.
 class SampleLogic : public EntityLogic {
+    bool idle() const override { return !up_; }
+    void activate(World&, Entity&, EntityId) override { up_ = true; }
+    void state(StateIo& io) override { io.io(up_); }
+    bool up_ = false;
     void use(World& world, Entity&, EntityId user) override { world.activateByName("msf_triggers_trigger_8", user); }
 };
 
@@ -92,6 +96,7 @@ Acts digger() {
             {second, Act::Turn, high, "", 3, 0, -180, 0, 0.05f, 0.05f},
             {second, Act::Sound, low, "maps/bash_tv/adoor_open_3s"},
             {still, Act::Fire, "msf_func_emitter_interior_steam_open_1"},
+            {still, Act::Fire, "prop_pickup_jobitems_feltrite_sample_2"},
             {end, Act::Fire, "msf_func_emitter_interior_steam_constant_1"},
             {end, Act::Fire, "msf_speaker_steam_loop"}};
 }
