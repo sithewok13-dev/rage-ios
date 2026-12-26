@@ -141,6 +141,7 @@ struct Entity {
     bool hidden = false;
     bool thinking = false;  // gets tick(); see World::think
     bool activatable = true;  // otherwise nothing sets it off, nor does it notice who touches it
+    bool touchable = true;    // otherwise only the latter; scripts switch it with enable and disable
     Vec3 origin;
     Axis axis;
     EntityId bindParent = kNoEntity;  // moves along with this entity
