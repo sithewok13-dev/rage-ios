@@ -1113,13 +1113,13 @@ int main(int argc, char** argv) {
             // The first thing said may only be a greeting.
             int quiet = 0;
             bool spoke = false;
-            while (people && !people->offer() && before(end) && quiet < (spoke ? 3 : 6)) {
+            while (people && !people->offer() && !s.game->screen() && before(end) && quiet < (spoke ? 3 : 6)) {
                 const bool talking = !people->subtitle().text.empty();
                 spoke |= talking, quiet = talking ? 0 : quiet + 1;
                 if (quiet == 2 || quiet == 5) press(&GameInput::use);
                 run(0.55f, {});
             }
-            if (!spoke && !(people && people->offer())) fail("talk: nobody says anything"), s.state();
+            if (!spoke && !s.game->screen() && !(people && people->offer())) fail("talk: nobody says anything"), s.state();
         } else if (c == "visit") {
             const std::string talks = word();
             const double end = s.game->seconds() + double(number(60));
@@ -1152,6 +1152,8 @@ int main(int argc, char** argv) {
                 std::printf("  %s has nothing to say now\n", talks.c_str());
                 continue;
             }
+            // He may have been in view only while walking past.
+            for (int n = 0; n < 60 && who != kNoEntity && people && people->find(who); ++n) s.step(s.bot->look(people->find(who)->head()));
             if (who == kNoEntity || !people || people->usable() != who) fail("visit " + talks), s.state();
         } else if (c == "take") {
             const std::string name = word();
