@@ -45,6 +45,7 @@ public:
     bool busy() const { return able && (hiding_ || watching_ > 0 || search_ > 0); }
     // Another weapon when this one has no rounds left; false if all are empty.
     bool rearm(GameInput& in);
+    const Target* gun() const;  // the nearest hostile one in sight that nobody stands at
     // The nearest thing worth picking up: rounds, bandages, and the dead that nobody has searched.
     bool find(float within, const std::vector<Vec3>& except, Vec3& at) const;
 
@@ -58,7 +59,6 @@ private:
     // Out of everybody's sight until it is well again; false: nothing to hide from, or nowhere.
     bool hides(GameInput& in);
     int seenFrom(Vec3 feet, int enough = 1) const;  // by how many; counts no further than `enough`
-    const Target* gun() const;  // the nearest hostile one in sight that nobody stands at
     float gunFor_ = 0;          // shot at one for so long. Those that stand that are left alone for a while
     void feel();  // what the last step did to it
     bool gathers(Vec3& at);

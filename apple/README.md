@@ -49,7 +49,7 @@ stuck. The offer of a job has buttons to accept and decline. The arrow at the to
 | A, B, X, Y | jump, crouch, reload, use | boost, handbrake, handbrake, get out |
 | right shoulder, left shoulder | next weapon, throw | fire, next weapon |
 | D-pad up, down | bandage, previous weapon | back on the wheels, repair |
-| D-pad left, right | next ammunition (closer, while looking through a scope), next throwable | |
+| D-pad left, right | next ammunition (closer, while looking through a scope), next throwable | use the mine, shield or such that is chosen (or press the right stick), choose another |
 | left trigger and D-pad right | the turret, bomb car or such used last | |
 | Options, Menu | inventory, pause menu; the same button closes them | |
 
@@ -78,6 +78,7 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageCapture YES` | write one 640x360 frame to `Documents/capture.png` |
 | `-RageStatus YES` | keep `Documents/status.json` up to date |
 | `-RageEffects YES` | smoke, blood, fire and a pond in the test level |
+| `-RageTestFolder PATH` | "Choose the game's folder" takes this one without asking |
 | `-RageTestDrawing fail` or `die` | pretend that the first frame drawn in one pass failed, or end while it is tried |
 | `-RageTestCrash signal` or `exception` | crash after three seconds |
 | `-RageSettings "left_handed 100"` | these settings instead of those that are kept; hundredths, see `settings.cpp` |

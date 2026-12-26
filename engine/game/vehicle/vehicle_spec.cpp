@@ -104,6 +104,7 @@ bool readVehicleSpec(DeclLibrary& decls, const DeclLibrary::Reader& text, const 
             o.gears.push_back({positive(*g, "maxSpeed", 55) * kMilesPerHour, g->text("loaded"), g->text("unloaded"), float(g->number("minPitch")), float(g->number("maxPitch")),
                                float(g->number("minVolume")), float(g->number("maxVolume"))});
         o.idle = f->text("idle.sound"), o.start = f->text("enterVehicle"), o.stop = f->text("engineStop");
+        o.music = f->text("nonCombatMusic"), o.fightMusic = f->text("combatMusic"), o.fightMusic2 = f->text("combatMusic2");
         o.boost = f->text("boostParms.boost"), o.boostOverlay = f->text("boostParms.boostOverlay");
         o.boostFull = f->text("boostParms.boostFull"), o.boostEmpty = f->text("boostParms.boostEmpty");
         o.boostPitch = positive(*f, "boostParms.boostPitchModifier", 1);

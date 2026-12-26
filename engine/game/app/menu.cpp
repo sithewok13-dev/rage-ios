@@ -314,7 +314,9 @@ void Menu::build() {
         add(text("D-pad", "Up: bandage. Down: previous weapon. Left: ammunition. Right: what to throw. Right while aiming: the turret or other machine used last."));
         add(heading("Controller, in a vehicle"));
         add(text("Right trigger, left trigger", "Accelerate; brake and go back"));
-        add(text("A, B or X, Y", "Boost, handbrake, get out. D-pad up: back on the wheels."));
+        add(text("A, B or X, Y", "Boost, handbrake, get out"));
+        add(text("Right shoulder, left shoulder", "Fire, next weapon"));
+        add(text("D-pad", "Up: back on the wheels. Down: repair. Left: use the mine, shield or such that is chosen, and so does pressing the right stick. Right: choose another."));
         add(heading("Controller, anywhere"));
         add(text("Menu, Options", "This menu, the inventory. The shoulder buttons change the page."));
         break;

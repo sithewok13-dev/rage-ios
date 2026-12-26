@@ -8,42 +8,20 @@
 
 #include "engine/formats/installation.h"
 #include "tests/check.h"
-#include "tests/formats_data.h"
+#include "tests/stand_in_game.h"
 
 using namespace rage;
 namespace fs = std::filesystem;
 
 namespace {
 
-std::string levelList(const std::vector<std::string>& pages) {
-    fake::Bytes b;
-    b.be32(0).be32(0).be32(0).be32(uint32_t(pages.size()));
-    for (const std::string& p : pages) b.string(p);
-    return std::string(b.b.begin(), b.b.end());
-}
-
 struct Game {
     fs::path path = fs::temp_directory_path() / ("rage_installation_test_" + std::to_string(getpid()));
     Game() {
         fs::remove_all(path);
-        const std::string at = "generated/buildgame/game/west/";
-        const fake::Bytes a = fake::archive({{"file", "", at + "cave.mapresources", levelList({"cave", "cave", "hills"})},
-                                             {"file", "", at + "town.mapresources", levelList({"town", "hills", "../out"})},
-                                             {"file", "", "generated/buildgame/common.mapresources", levelList({})}});
-        put("base/gameresources.resources", std::string(a.b.begin(), a.b.end()));
-        put("base/streamed.resources", "sounds");
-        put("base/english.streamed", "voices");
-        put("base/french.streamed", "voix");
-        put("base/video/intro.bik", "film");
-        put("Rage.exe", "program");
-        for (const char* p : {"_vmtr", "cave", "town", "unused"}) put(std::string("virtualtextures/") + p + ".pages", p);
-        put("dlc/more/virtualtextures/hills.pages", "hills");
+        fake::writeGame(root());
     }
     ~Game() { fs::remove_all(path); }
-    void put(const std::string& name, const std::string& data) const {
-        fs::create_directories((path / "game" / name).parent_path());
-        std::ofstream(path / "game" / name, std::ios::binary) << data;
-    }
     std::string root() const { return (path / "game").string(); }
     std::string out() const { return (path / "out").string(); }
 };
@@ -61,7 +39,7 @@ TEST(installation_takes_what_levels_need) {
     std::string error;
     CHECK(readInstallation(g.root(), {}, all, error));
     CHECK(all.missing().empty());
-    CHECK(all.levels == std::vector<std::string>({"game/west/cave", "game/west/town"}));
+    CHECK(all.levels == std::vector<std::string>({"game/wasteland1/cave", "game/wasteland1/town", "game/wasteland2/pit"}));
     CHECK(all.languages == std::vector<std::string>({"english", "french"}));
     CHECK(copyInstallation(g.root(), all, g.out(), error));
     std::vector<std::string> names;
@@ -69,7 +47,7 @@ TEST(installation_takes_what_levels_need) {
         if (e.is_regular_file()) names.push_back(fs::relative(e.path(), g.out()).generic_string());
     std::sort(names.begin(), names.end());
     CHECK(names == std::vector<std::string>({"base/english.streamed", "base/gameresources.resources", "base/streamed.resources", "dlc/more/virtualtextures/hills.pages",
-                                             "virtualtextures/_vmtr.pages", "virtualtextures/cave.pages", "virtualtextures/town.pages"}));
+                                             "virtualtextures/_vmtr.pages", "virtualtextures/cave.pages", "virtualtextures/pit.pages", "virtualtextures/town.pages"}));
     CHECK(read(g.out() + "/virtualtextures/town.pages") == "town");
     // What is copied is an installation again, and complete.
     Installation again;
@@ -99,4 +77,31 @@ TEST(installation_names_what_is_missing) {
     CHECK(!readInstallation(g.root(), {"english", {"moon"}}, all, error) && error.find("moon") != std::string::npos);
     CHECK(!copyInstallation(g.root(), all, g.root(), error));
     CHECK(!readInstallation((g.path / "nothing").string(), {}, all, error) && !error.empty());
+}
+
+TEST(installation_takes_a_part_of_the_world) {
+    const Game g;
+    Installation west;
+    std::string error;
+    CHECK(readInstallation(g.root(), {"english", {"wasteland1/"}}, west, error));
+    CHECK(west.levels == std::vector<std::string>({"game/wasteland1/cave", "game/wasteland1/town"}));
+    CHECK(!readInstallation(g.root(), {"english", {"land1/"}}, west, error));
+    CHECK(readInstallation(g.root(), {"english", {"wasteland1/"}}, west, error));
+    CHECK(west.bytesLeft(g.out()) == west.bytes());
+    CHECK(copyInstallation(g.root(), west, g.out(), error) && west.bytesLeft(g.out()) == 0);
+    // The rest later.
+    Installation all;
+    CHECK(readInstallation(g.root(), {}, all, error));
+    CHECK(all.bytesLeft(g.out()) == 3);
+}
+
+TEST(installation_is_found_in_what_somebody_chose) {
+    const Game g;
+    CHECK(findInstallation(g.root()) == g.root());
+    CHECK(findInstallation(g.path.string()) == g.root());
+    CHECK(findInstallation(g.root() + "/virtualtextures").empty());
+    CHECK(findInstallation((g.path / "nothing").string()).empty());
+    fs::create_directories(g.path / "a/mp/base");
+    fs::copy_file(g.root() + "/base/gameresources.resources", g.path / "a/mp/base/gameresources.resources");
+    CHECK(findInstallation((g.path / "a").string()).empty());
 }
