@@ -1436,7 +1436,17 @@ int main(int argc, char** argv) {
                     if (!h.prompt.empty()) press(&GameInput::use), run(1, {});
                     else along(true);
                 } else if (atGoal() && h.wayName.empty()) {
-                    break;
+                    // Into what waits for the player, not only up to it.
+                    const Objective o = s.campaign ? s.campaign->story().objective(s.game->world()) : Objective();
+                    const Entity* waits = s.game->world().get(o.entity);
+                    if (!waits || waits->className.compare(0, 9, "idTrigger") != 0) break;
+                    const auto still = [&] {
+                        const Entity* e = s.game->world().get(o.entity);
+                        return e && e->present() && s.campaign->story().objective(s.game->world()).entity == o.entity;
+                    };
+                    for (const double till = s.game->seconds() + 3; before(till) && still();) s.step(s.bot->straight(waits->origin));
+                    if (still()) break;
+                    run(1, {});
                 } else if (atGoal()) {
                     press(&GameInput::use);
                     if (!s.game->driving()) along(false);

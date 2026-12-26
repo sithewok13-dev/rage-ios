@@ -272,6 +272,8 @@ void WayGuide::byLadders(const NavMesh& nav, const std::vector<Ladder>& ladders)
         line_ = std::move(out);
         return;
     }
+    std::vector<const Ladder*> used;  // each once, and always further on
+    size_t behind = 0;
     for (size_t i = 0; i + 1 < line_.size(); ++i) {
         const auto steep = [&](size_t k) {
             const float d = line_[k + 1].z - line_[k].z;
@@ -288,7 +290,7 @@ void WayGuide::byLadders(const NavMesh& nav, const std::vector<Ladder>& ladders)
                 const Vec3 c = l.box.center(), e = b - a;
                 const float t = clampf(((c.x - a.x) * e.x + (c.y - a.y) * e.y) / std::max(1.f, e.x * e.x + e.y * e.y), 0, 1);
                 const float low = std::min(a.z, b.z), high = std::max(a.z, b.z);
-                if (std::fabs(l.foot.z - low) > kLevel || std::fabs(l.landing.z - high) > kLevel) continue;
+                if (std::fabs(l.foot.z - low) > kLevel || std::fabs(l.landing.z - high) > kLevel || std::find(used.begin(), used.end(), &l) != used.end()) continue;
                 if (const float d = flat(a + e * t - c); d < least) least = d, best = &l;
             }
         if (best) {
@@ -300,7 +302,7 @@ void WayGuide::byLadders(const NavMesh& nav, const std::vector<Ladder>& ladders)
             float far = 0;
             size_t from = i;
             std::vector<Vec3> walk;
-            for (size_t k = i + 1; k-- > 0 && far < kPlatform; far += k > 0 ? flat(line_[k] - line_[k - 1]) : 0)
+            for (size_t k = i + 1; k-- > behind && far < kPlatform; far += k > 0 ? flat(line_[k] - line_[k - 1]) : 0)
                 if (std::vector<Vec3> w; onFoot(nav, line_[k], before, w)) walk = std::move(w), from = k;
             out.assign(line_.begin(), line_.begin() + long(from) + 1);
             out.insert(out.end(), walk.begin(), walk.end());
@@ -309,7 +311,8 @@ void WayGuide::byLadders(const NavMesh& nav, const std::vector<Ladder>& ladders)
             const size_t done = out.size();
             onward(out, end);
             line_ = std::move(out);
-            end = done;
+            end = behind = done;
+            used.push_back(best);
         }
         i = end - 1;
     }

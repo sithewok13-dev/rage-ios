@@ -751,6 +751,11 @@ Objective Story::objective(World& world) {
                 const TalkChoice t = chooseTalk(all, jobs_, query(), heard_);
                 return t.what == TalkChoice::What::Offer && sameName(t.item->job, other);
             }));
+            // Until it can be had there may be others to do first.
+            std::string before;
+            int waiting = -1;
+            if (!o.hasPlace && !jobs_.available(other, query()) && waitingFor(world, other) >= 0)
+                if (const Entity* giver = nextJob(before, waiting); giver && waiting > waitingFor(world, other)) there(giver);
             // Or will give it, once he has seen what the player brings.
             const Field* next = o.hasPlace ? nullptr : decls_.find("job", other);
             const std::string who = next ? next->text("edit.completeNPCName") : "";
@@ -828,7 +833,7 @@ const Entity* Story::wayOut(World& world, const std::function<bool(const std::st
     return nullptr;
 }
 
-constexpr float kBesideMark = 600, kAboveWayOut = 350;
+constexpr float kBesideMark = 600, kChargesBeside = 500, kAboveWayOut = 350;
 
 Objective Story::objectiveOf(World& world, const std::string& newest, bool outside) {
     Objective o;
@@ -911,7 +916,12 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
     const bool here = maps.count(map_) != 0;
     // In the level that it is all about: where it goes on, if one note comes after the other there.
     if (here)
-        if (const Entity* e = world.find(placeAfter(world, newest)); e && e->present() && there(e)) return o;
+        if (const Entity* e = world.find(placeAfter(world, newest)); e && e->present() && there(e)) {
+            // The script may set that off once the charges beside it are laid.
+            if (const Entity* p = world.get(world.player()); p && e->className == "idTrigger")
+                if (const Entity* c = nextForCharges(world, p->origin); c && length(c->origin - e->origin) < kChargesBeside) there(c);
+            return o;
+        }
     // What it asks for, where that lies in this level.
     const PlayerQuery player = query();
     bool byTrigger = false;

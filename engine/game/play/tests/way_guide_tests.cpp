@@ -104,6 +104,11 @@ TEST(where_a_road_climbs_a_cliff_the_ladder_beside_it_is_taken) {
     CHECK(at({5100, 100, 200}) == 1 && at({5130, 100, 200}) == 2);
     g.plan(n, NavMesh(), {5080, 100, 90}, {100, 0, 0}, false, flat, ladders);
     CHECK(at({5100, 100, 0}) == 1);
+    // Steep up and down again and again, with the same ladder near all of it.
+    RoadNetwork waves;
+    waves.build({{"road", {{{0, 0, 0}}, {{100, 0, 200}}, {{200, 0, 0}}, {{300, 0, 200}}, {{400, 0, 0}}, {{500, 0, 200}}, {{5000, 0, 200}}}}});
+    g.plan(waves, NavMesh(), {0, 0, 0}, {4900, 0, 200}, false, flat, {{{{245, 50, 0}, {255, 90, 200}}, {220, 70, 0}, {280, 70, 200}}});
+    CHECK(g.line().size() > 3 && g.line().size() < 40 && length(g.line().back() - Vec3{4900, 0, 200}) < 1);
     // A vehicle climbs none.
     g.plan(n, NavMesh(), {100, 0, 0}, {8900, 0, 200}, true, flat, ladders);
     CHECK(at({5070, 100, 0}) < 0);
