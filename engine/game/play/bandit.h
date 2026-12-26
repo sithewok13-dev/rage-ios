@@ -14,7 +14,7 @@
 //
 // Mutants are of this kind too. What sets them apart comes from their decls and from the events of their clips; only
 // how they run at one is decided here, see mutant_. The blows are in bandit_melee.cpp, the moves over things and the
-// falling in bandit_traverse.cpp.
+// falling in bandit_traverse.cpp, what the mission tells one to do in bandit_scene.cpp.
 #pragma once
 #include "engine/anim/character.h"
 #include "engine/core/character_motion.h"
@@ -23,6 +23,7 @@
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/projectile.h"
 #include "engine/game/play/ragdoll.h"
+#include "engine/game/story/action_script.h"
 
 namespace rage::game {
 
@@ -43,6 +44,13 @@ public:
     void lie(Game& game);  // died on an earlier visit
     void hear(Game& game, Vec3 where);  // a shot, or a companion's shout
     void calm(Game& game);              // back to its post, as at the start: after the player died
+
+    // ---- Orders of the mission, see order_part.cpp. From the first obey() until release() it does only that, unless a
+    // fight may end it: then ordered() is false of its own accord.
+    bool obey(Game& game, const SceneStep& step, float seconds);  // as SceneStage::act
+    void rest() { told_.rests = true; }  // nothing more to come before somebody else tells it something
+    void release(Game& game);
+    bool ordered() const { return told_.on; }
 
     // ---- For who sits at a mounted gun. From the first sit() on somebody else decides where it is and what it does.
     void sit(Game& game, Vec3 feet, float yaw);
@@ -92,6 +100,10 @@ private:
         Vec3 last[2];                          // where the end was a step ago
     };
     void enter(Game& game, State s);
+    bool heeds(Game& game, State s);  // whether orders let it go over to that
+    void serve(Game& game, float dt);
+    bool orderedClip(Game& game, bool moves);
+    void orderedMotion(const RigidTransform& moved, Game& game);
     void findPost(Game& game, const Entity& self);
     Vec3 roomNear(Game& game, Vec3 at) const;
     Vec3 placeOf(Game& game, const Entity& self) const;
@@ -185,6 +197,23 @@ private:
     bool guards_ = false;   // home_ is a place that it does not leave to go after the player
     float lookout_ = 0;     // looks out all around as far as this; 0: like most
     float maxSpeed_ = 260, turnRate_ = 6;
+
+    // What it was told; see obey.
+    struct Told {
+        bool on = false;
+        enum class Fights : uint8_t { Unsaid, No, Yes } fights = Fights::Unsaid;  // whether a fight may end it
+        bool rests = false;      // nothing more to come until somebody else tells it something
+        bool knows = false;      // where the player is: goes for him when it is over
+        bool ready = false;      // the weapon is up
+        int gait = 0;
+        bool going = false, lost = false;
+        Vec3 goal;
+        float under = 0, expected = 0;  // seconds on the way
+        std::string clip, then;  // what it plays, and after that
+        bool loop = false, played = false;
+        std::string focus;
+        bool trigger = false;
+    } told_;
 
     State state_ = State::Idle;
     float inState_ = 0;

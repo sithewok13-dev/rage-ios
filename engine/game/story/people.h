@@ -233,6 +233,10 @@ public:
 
     bool moves(EntityId actor) const override;
     bool act(World& world, EntityId actor, const SceneStep& step, float seconds) override;
+    void waits(World& world, EntityId actor, const SceneStep& step) override { if (others_) others_->waits(world, actor, step); }
+    void setOthers(SceneStage* stage) { others_ = stage; }  // moves those in scenes who are no settlers; may be null
+    // Those who act() for somebody else than a scene, and whether that is more than to stay where they are.
+    void setTold(std::map<EntityId, bool> told) { told_ = std::move(told); }
 
     std::vector<Person>& all() { return people_; }
     Person* find(EntityId entity);
@@ -268,6 +272,8 @@ private:
     DeclLibrary& decls_;
     std::mt19937 rng_;
     std::vector<Person> people_;
+    SceneStage* others_ = nullptr;
+    std::map<EntityId, bool> told_;
     std::map<std::string, std::shared_ptr<const AnimWeb>> webs_;
     std::vector<std::string> shapeNames_;  // clips of the mouth shapes, in the order of the viseme set
     std::map<std::string, Kept> kept_;  // by entity

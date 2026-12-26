@@ -1,0 +1,116 @@
+// Enemies that do as the mission tells them.
+#include "engine/game/play/part.h"
+#include "engine/game/play/tests/rig.h"
+#include "engine/game/world/script_machine.h"
+
+using namespace rage;
+using namespace rage::game;
+using namespace rig;
+
+namespace {
+
+struct Step {
+    std::string name;
+    std::vector<std::string> parms;
+};
+std::string number(int n) { return "intVal = " + std::to_string(n) + ";"; }
+std::string text(const std::string& s) { return "strVal = \"" + s + "\";"; }
+std::string list(const std::vector<Step>& steps) {
+    std::string s = "actionScript = { num = " + std::to_string(steps.size()) + ";\n";
+    for (size_t i = 0; i < steps.size(); ++i) {
+        s += "item[" + std::to_string(i) + "] = { eventName = \"action_" + steps[i].name + "\"; parms = { num = " + std::to_string(steps[i].parms.size()) + ";";
+        for (size_t j = 0; j < steps[i].parms.size(); ++j) s += " item[" + std::to_string(j) + "] = { type = 1; " + steps[i].parms[j] + " }";
+        s += " } }\n";
+    }
+    return s + "}\n";
+}
+std::string guard(const std::vector<Step>& steps, const std::string& more = {}) {
+    return entity("guard", "idAI2", at(400, 0, 0) + facing(-1, 0) + "health = 100; " + carries("weapon/pistol") + more + "aiEditable = { spawnSettings = { " + list(steps) + "} }");
+}
+const std::string kPost = entity("post", "idInfo", at(400, 600, 0)), kGate = entity("gate", "idTarget_Count", "call = \"gate_opens\";");
+const Step kStubborn{"SetScriptAbort", {number(0), number(0)}}, kFree{"SetScriptAbort", {number(1), number(1)}}, kGo{"MoveToEntityNoFail", {text("post"), number(1)}}, kOpen{"Trigger", {text("gate")}};
+
+}  // namespace
+
+TEST(an_enemy_goes_where_he_is_told_before_he_fights) {
+    Rig r;
+    CHECK(r.start(guard({kStubborn, {"EnableDamage", {number(0)}}, {"Wait", {number(500)}}, {"SetWalkState", {number(2)}}, kGo, kOpen, {"EnableDamage", {number(1)}}, kFree, {"SetPlayerEnemy", {}}}) + kPost + kGate));
+    r.run(1);
+    Bandit& b = r.bandit("guard");
+    CHECK(b.ordered() && !b.fighting() && r.logged("gate_opens") == 0);
+    CHECK(r.game->world().get(b.entity())->actor->unhurt);
+    CHECK(b.feet().y > 20);
+    r.run(4);
+    CHECK(r.logged("gate_opens") == 1 && !b.ordered() && b.fighting());
+    CHECK(!r.game->world().get(b.entity())->actor->unhurt);
+    CHECK(b.feet().y > 400);
+}
+
+TEST(a_fight_ends_orders_only_where_it_may) {
+    // Allowed outright: he sees the player and leaves it at that.
+    Rig free;
+    CHECK(free.start(guard({kFree, {"Wait", {number(6000)}}, kOpen}) + kGate));
+    free.run(8);
+    CHECK(free.bandit("guard").fighting() && free.logged("gate_opens") == 0);
+    // Nothing said about it: only what has no end is left for a fight.
+    Rig idle;
+    CHECK(idle.start(guard({kOpen, {"Wait", {number(-1)}}}) + kGate));
+    idle.run(3);
+    CHECK(idle.bandit("guard").fighting() && idle.logged("gate_opens") == 1);
+    Rig busy;
+    CHECK(busy.start(guard({{"Wait", {number(3000)}}, kOpen}) + kGate));
+    busy.run(2);
+    CHECK(!busy.bandit("guard").fighting());
+    busy.run(2);
+    CHECK(busy.logged("gate_opens") == 1 && busy.bandit("guard").fighting());
+}
+
+TEST(a_scene_of_the_level_moves_enemies_too) {
+    Rig r;
+    CHECK(r.start(guard({kStubborn, {"Wait", {number(-1)}}}) + kPost + kGate + entity("scene", "idTarget_ActionScript", target("guard") + list({{"SetWalkState", {number(2)}}, kGo, kOpen}))));
+    r.run(1);
+    Bandit& b = r.bandit("guard");
+    CHECK(b.ordered() && b.feet().y < 1);
+    r.game->world().activateByName("scene", r.game->world().player());
+    r.run(5);
+    CHECK(b.feet().y > 400 && r.logged("gate_opens") == 1);
+}
+
+TEST(a_script_tells_an_enemy_one_thing_after_another) {
+    Rig r;
+    r.assets.script = "void main() { sys.wait( 0.2 ); $guard.action_SetScriptAbort( false, false ); $guard.action_SetWalkState( 2 ); $guard.action_MoveToEntity( $post, 0, 0, false, '0 0 0' ); }";
+    CHECK(r.start(entity("world", "idWorldspawn", "") + guard({}) + kPost));
+    r.run(5);
+    CHECK(r.bandit("guard").feet().y > 550);
+    CHECK(r.logged("left out") == 0);
+}
+
+TEST(orders_survive_nonsense) {
+    Rig r;
+    CHECK(r.start(guard({{"MoveToEntity", {}}, {"MoveToEntityNoFail", {text("nowhere")}}, {"StartAnim", {text("no/such/clip"), number(1)}}, {"ForceAnimState", {}}, {"ChangeAnimStateVia", {number(0), text("a"), text("b/c")}},
+                         {"SetFocus", {text("nobody")}}, {"PullTriggerRight", {}}, {"TurnToEntity", {}}, {"WaitForEntity", {}}, {"SetWalkState", {number(-7)}}, {"NoSuchThing", {number(1)}}, {"Trigger", {}}, kOpen}) + kGate));
+    r.run(4);
+    CHECK(r.logged("gate_opens") == 1 && r.logged("scene step left out: action_NoSuchThing") == 1);
+    const SceneStep far = readOrder("action_MoveToPoint", "1 nan 1e400|inf|"), none = readOrder("action_", "|||");
+    CHECK(far.kind == SceneStep::Kind::MoveTo && far.spot && std::isfinite(far.at.y) && std::isfinite(far.at.z) && none.kind == SceneStep::Kind::Skip);
+    GamePart* p = r.game->part("orders");
+    CHECK(p);
+    StateIo out;
+    p->state(out);
+    for (size_t n = 0; n < out.bytes().size(); ++n) {
+        const std::vector<uint8_t> cut(out.bytes().begin(), out.bytes().begin() + std::ptrdiff_t(n));
+        StateIo in(cut);
+        p->state(in);
+        CHECK(in.failed());
+    }
+}
+
+TEST(a_dead_man_does_nothing_more) {
+    Rig r;
+    CHECK(r.start(guard({kStubborn, {"Wait", {number(2000)}}, kOpen}) + kGate));
+    r.run(0.5);
+    for (int i = 0; i < 5; ++i) r.shoot({400, 0, 60});
+    CHECK(r.bandit("guard").dead());
+    r.run(3);
+    CHECK(r.logged("gate_opens") == 0);
+}
