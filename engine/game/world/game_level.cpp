@@ -2,6 +2,7 @@
 
 #include "engine/formats/bcm.h"
 #include "engine/formats/level.h"
+#include "engine/game/world/script_machine.h"
 
 namespace rage::game {
 
@@ -29,9 +30,16 @@ ClipSource clipsFromGame(const GameData& game) {
     };
 }
 
+void loadLevelScript(World& world, const GameData& game, const std::string& map) {
+    std::vector<uint8_t> bytes;
+    std::string ignored;
+    if (runsLevelScript(map) && game.readFile("maps/" + map + ".script", bytes, ignored)) useLevelScript(world, {reinterpret_cast<const char*>(bytes.data()), bytes.size()});
+}
+
 bool loadLevel(World& world, const GameData& game, const std::string& map, WorldOptions options, std::string& error) {
     std::vector<uint8_t> bytes;
     if (!game.readFile(entitiesPath(map), bytes, error)) return false;
+    loadLevelScript(world, game, map);
     return world.load({reinterpret_cast<const char*>(bytes.data()), bytes.size()}, map, clipsFromGame(game), std::move(options), error);
 }
 

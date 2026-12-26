@@ -128,13 +128,6 @@ bool VehicleModel::use(AnimatedModel body, VehicleSpec& spec, std::string& error
         }
         wheels_.push_back(std::move(j));
     }
-    // Large vehicles are modelled standing on z = 0, a small one with its middle there.
-    float floor = 0, middle = 0, radius = 0;
-    for (const WheelSpec& w : spec.wheels) {
-        const float share = 1 / float(spec.wheels.size());
-        floor += (w.hub.z - w.radius) * share, middle += w.hub.x * share, radius += w.radius * share;
-    }
-    if (std::fabs(floor) > 4) spec.floor = floor, spec.centreOfMass = {middle, 0, floor + 1.25f * radius};
     return true;
 }
 
