@@ -39,13 +39,11 @@ class DamageLogic : public EntityLogic {
 // The vehicles of the opening set off triggers. The player rides in the one with a clip for getting in.
 class VehicleLogic : public EntityLogic {
     void spawn(World& world, Entity& self) override {
+        if (onlyPosted(self.layers)) self.actor = vehicleActor();
         if (!onlyInOpening(self.layers) || !self.fields.text("keys").empty() || !openingUnderWay(world.jobs(), world.map())) return;
-        Actor a;
-        a.kind = ActorKind::OtherVehicle;
+        Actor a = vehicleActor();
         for (const Field* seat : self.fields.list("seatInfo"))
             if (seat->find("enterAnim")) a.kind = ActorKind::PlayerVehicle;
-        a.box = {{-60, -45, 0}, {60, 45, 70}};
-        a.health = a.maxHealth = 1e6f;
         self.actor = a;
     }
 };
@@ -85,6 +83,16 @@ const char* AnimatedDoorLogic::prompt(World&, const Entity&) { return open_ || m
 bool openingUnderWay(const JobLog& jobs, const std::string& map) {
     return sameName(map, Story::kFirstMap) && jobs.state("jobs/support/support_game_start") == JobState::Completed &&
            jobs.state("jobs/wasteland1/hagar/hidden/talk_to_dan_1") == JobState::None;
+}
+
+bool onlyPosted(const std::vector<std::string>& layers) { return layers.size() == 1 && lowerName(layers[0]).compare(0, 9, "lay/post/") == 0; }
+
+Actor vehicleActor() {
+    Actor a;
+    a.kind = ActorKind::OtherVehicle;
+    a.box = {{-60, -45, 0}, {60, 45, 70}};
+    a.health = a.maxHealth = 1e6f;
+    return a;
 }
 
 bool onlyInOpening(const std::vector<std::string>& layers) { return layers.size() == 1 && sameName(layers[0], "lay/job/wl1/intro"); }

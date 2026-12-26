@@ -7,7 +7,7 @@
 
 namespace rage::game {
 
-// What can be taken from it now, in its order. Shooting from a stand (sniperMission) is not there yet and left out.
+// What can be taken from it now, in its order.
 std::vector<std::string> jobsOnBoard(World& world, const Entity& board);
 
 }  // namespace rage::game

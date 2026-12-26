@@ -171,6 +171,7 @@ void GameAssets::addTo(LoadOptions& options) {
     for (const auto& [name, c] : borrowed) c->model.addTo(options);
     for (const auto& [name, c] : foes) c->model.addTo(options);
     for (const auto& [name, c] : openingCars) c->model.addTo(options);
+    for (const auto& [name, c] : rideCars) c->model.addTo(options);
 }
 
 void GameAssets::bind(Scene& scene) {
@@ -192,6 +193,7 @@ void GameAssets::bind(Scene& scene) {
     for (const auto& [name, c] : borrowed) c->model.bind(scene);
     for (const auto& [name, c] : foes) c->model.bind(scene);
     for (const auto& [name, c] : openingCars) c->model.bind(scene);
+    for (const auto& [name, c] : rideCars) c->model.bind(scene);
     effects = addEffects(scene);
     particles.bind(scene);
     unitsPerMeter = scene.unitsPerMeter;
@@ -206,7 +208,7 @@ bool isPlayable(const std::string& level) {
     return level.compare(0, 3, "sp:") == 0 && mapOfLevel(level) == "game/wasteland1/ghost_hideout";
 }
 
-bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error, const CarWishes& wishes, bool opening) {
+bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error, const CarWishes& wishes, bool opening, const std::set<std::string>& tripLayers) {
     out = GameAssets();
     out.wishes = wishes, out.race = !wishes.raceVehicle.empty();
     out.map = map;
@@ -230,7 +232,21 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         const std::string script(bytes.begin(), bytes.end());
         out.music = readMusicCues(script);
         if (runsLevelScript(map)) out.script = levelScript(*game, map);
-        else out.flights = readFlights(script);
+        else {
+            out.flights = readFlights(script);
+            const auto read = [&](const std::string& path) {
+                std::vector<uint8_t> file;
+                return game->readFile(path, file, ignored) ? std::string(file.begin(), file.end()) : std::string();
+            };
+            // How somebody walks is a number for whoever does it, and has a name in the script.
+            const std::string names = read("script/script_events.script");
+            for (size_t at = 0; at < names.size();) {
+                const size_t end = std::min(names.find('\n', at), names.size() - 1) + 1;
+                if (names.compare(at, 7, "#define") == 0 && std::string_view(names).substr(at, end - at).find("WALKSTATE_") != std::string_view::npos) out.jobScript.append(names, at, end - at);
+                at = end;
+            }
+            out.jobScript += withIncludes(script, read);
+        }
         if (!levelScriptParts(map).empty()) out.script = script;
         const char* const names[] = {"", "/level_one\"", "/level_two\"", "/level_three"};
         for (size_t i = 1; i < 4; ++i) {
@@ -285,6 +301,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         if (def.empty() || out.bombCars.count(def)) return;
         if (readVehicleSpec(*out.decls, declReader(*game), def, car->spec, ignored) && car->model.load(*game, car->spec, ignored)) out.bombCars[def] = std::move(car);
     };
+    std::map<std::string, std::shared_ptr<GameAssets::Car>> rideKinds;  // several are of the same
     EntityFile file;
     std::vector<Vec3> doors;
     std::vector<std::pair<std::string, std::string>> lifts;  // the places between which scripts move them
@@ -316,6 +333,16 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 auto car = std::make_shared<GameAssets::Car>();
                 car->entity = e.name;
                 if (readVehicleSpec(*out.decls, declReader(*game), e.inherit, car->spec, ignored) && car->model.load(*game, car->spec, ignored)) out.openingCars[e.name] = std::move(car);
+                return;
+            }
+            if (!tripLayers.empty() && std::any_of(e.layers.begin(), e.layers.end(), [&](const std::string& l) { return tripLayers.count(lowerName(l)) != 0; })) {
+                const auto [kind, fresh] = rideKinds.try_emplace(lowerName(e.inherit));
+                if (std::shared_ptr<GameAssets::Car>& car = kind->second; fresh) {
+                    car = std::make_shared<GameAssets::Car>();
+                    car->entity = e.name;
+                    if (!readVehicleSpec(*out.decls, declReader(*game), e.inherit, car->spec, ignored) || !car->model.load(*game, car->spec, ignored)) car = nullptr;
+                }
+                if (kind->second) out.rideCars[e.name] = kind->second;
                 return;
             }
             // Those that wait for the player need a key. The same vehicle can stand in several places.

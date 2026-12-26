@@ -58,6 +58,12 @@ std::string levelOf(const std::string& written) {
     return map.substr(0, map.find('.'));
 }
 
+// "deadcity1" and "deadcity2": parts of one place.
+bool sameButNumber(const std::string& a, const std::string& b) {
+    const auto stem = [](const std::string& s) { return s.substr(0, s.find_last_not_of("0123456789") + 1); };
+    return stem(a) == stem(b);
+}
+
 }  // namespace
 
 Story::Story(DeclLibrary& decls) : decls_(decls), jobs_(decls) {}
@@ -942,8 +948,7 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
     const bool ready = jobs_.state(o.job) == JobState::ReadyToTurnIn;
     if (firstOf(*job, ready ? "edit.readyToTurnInMiniMapCompletionEnt" : "edit.acceptedMiniMapTravelEnt")) return beside(), o;
 
-    std::set<std::string> maps;  // it is about these
-    for (const std::string& map : job->names("edit.relevantMaps")) maps.insert(levelOf(map));
+    const std::set<std::string> maps = mapsOf(*job);  // it is about these
     // Ways out, by where they go.
     const auto wayOut = [&](const std::function<bool(const std::string&)>& is) { return there(this->wayOut(world, is)); };
     if (ready) {
@@ -978,11 +983,12 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
         if (const Entity* e = world.find(placeAfter(world, newest)); e && e->present() && there(e)) return o;
     // What it asks for, where that lies in this level.
     const PlayerQuery player = query();
-    bool byTrigger = false;
+    bool byTrigger = false, wants = false;
     for (const Field* c : job->list("edit.completion")) {
         const std::string item = c->text("completion") == "JOBCOMPLETE_ITEM" ? c->text("inventoryDecl") : "";
         byTrigger |= c->text("completion") == "JOBCOMPLETE_TRIGGER";
         if (item.empty() || player.itemCount(item) >= std::max(1, int(clampf(float(c->number("count", 1)), 0, 1e6f)))) continue;
+        wants = true;
         for (const Entity& e : world.entities())
             if (e.present() && sameName(e.fields.text("inventoryDecl"), item) && there(&e)) return o;
         // Behind a lid it only shows once that is opened.
@@ -990,6 +996,8 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
             for (const Entity& e : world.entities())
                 if (e.active && e.hidden && sameName(e.fields.text("inventoryDecl"), item) && there(&e)) return o;
     }
+    // It lies further on in a place of several levels, of which the job only names the first.
+    if (here && wants && wayOut([&](const std::string& map) { return map != map_ && sameButNumber(map, map_); })) return o;
     if (const Entity* e = byTrigger ? world.find(placeOf(world, o.job)) : nullptr; e && e->present() && !(e->logic && e->logic->idle()) && there(e)) return o;
     // Something to blow up here.
     if (const Entity* p = world.get(world.player()); byTrigger && here && p && there(nextForCharges(world, p->origin))) return o;

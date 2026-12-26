@@ -94,7 +94,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     options_ = options;
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
-    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), searchOut_ = 0, roundFor_ = kNoEntity, roundSince_ = 0;
+    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), searchOut_ = 0;
     blockers_.clear(), wayBlocked_ = kNoEntity, staysShut_ = {};
     climbing_ = false, stepOver_ = {};
     complete_ = false;
@@ -132,10 +132,16 @@ bool Game::start(const GameOptions& options, std::string& error) {
     makeParts();
     sides_ = std::make_unique<Allegiance>(*assets_.decls);
     Allegiance::classes(*world_);
-    if (!assets_.script.empty()) useLevelScript(*world_, assets_.script, levelScriptParts(assets_.map));
-    openers_.read(assets_.script);
+    // A job with a stand for a shooter is all in the script; the rest of such a map is done by hand and stays that way.
+    const JobTrip* trip = story ? story->trip() : nullptr;
+    const Field* job = trip ? assets_.decls->find("job", trip->job) : nullptr;
+    stand_ = job && job->boolean("edit.sniperMission");
+    const std::string& script = stand_ ? assets_.jobScript : assets_.script;
+    if (!script.empty()) useLevelScript(*world_, script, stand_ ? std::vector<std::string>() : levelScriptParts(assets_.map));
+    openers_.read(script);
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
+    floorWay_ = {};
     solids_->collect(*world_, assets_.shapes);
 
     // The player.
@@ -456,6 +462,7 @@ void Game::step(const GameInput& input) {
     }
     world_->setTransform(world_->player(), motion_.feet, playerAxis());
     if (options_.story) stepStory(in);
+    stepStand();
     world_->setPlayerDriving(driving());
     if (const GameView v = view(); true) world_->setPlayerView(v.eye, forwardFromAngles(v.yaw, v.pitch));
     // Whoever stands on a lift goes with it, and turns with what turns.
@@ -878,6 +885,11 @@ void Game::noise(Vec3 at, float radius, const Bandit* by) {
     }
 }
 
+void Game::clearFlying() {
+    for (const Projectile& p : flying_) silence(p.soundOwner());
+    flying_.clear();
+}
+
 // Levels shut gates behind the player for good. If he falls in the fight that follows, the last quiet place is on the
 // wrong side of one. Then the first place he was at since then that is not shut off takes its part.
 void Game::unlockSafePlace() {
@@ -950,11 +962,6 @@ void Game::unlockSafePlace() {
         log("the way back is shut");
         return;
     }
-}
-
-void Game::clearFlying() {
-    for (const Projectile& p : flying_) silence(p.soundOwner());
-    flying_.clear();
 }
 
 // Rather to where he was before, than to a start of the level: that may be far back, behind a lift that has gone since.
@@ -1555,7 +1562,7 @@ void Game::draw(DynamicFrame& frame) {
         if (const JointTag* muzzle = held_->model.def.tag("_info", "muzzle")) {
             const Vec3 tip = transformPoint(held, tagTransform(*muzzle, held_->model.skeleton, joints_).translation), way = forwardFromAngles(v.yaw, v.pitch);
             TraceHit wall;
-            Vec3 end = v.eye + way * gun.range;
+            Vec3 end = v.eye + way * reach(gun);
             if (solids_->trace(v.eye, end, kShotContents, wall)) end = wall.position - way * 2;
             for (const std::unique_ptr<Bandit>& b : bandits_) {
                 // On somebody it is closer; near enough is good enough for a dot.

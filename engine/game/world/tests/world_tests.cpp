@@ -855,3 +855,30 @@ TEST(somebody_comes_during_play) {
 }
 
 int main() { return check::runAll(); }
+
+TEST(who_was_let_go_stays_so) {
+    const std::string level = entity("cart", "idMover", "") + entity("rider", "idInfo", at(10, 0, 0) + "bindInfo = { bindParent = \"cart\"; }") + entity("late", "idInfo", "flags = { hide = true; }") +
+                              entity("spawner", "idTarget_Spawn", targets({"late"}));
+    Rig r;
+    CHECK(r.load(level));
+    CHECK(r.world.find("rider")->bindParent == r.world.find("cart")->id);
+    r.world.unbind(r.world.find("rider")->id);
+    r.world.activateByName("spawner", r.world.player());
+    r.steps(3);
+    CHECK(r.world.find("rider")->bindParent == kNoEntity);
+    const std::vector<uint8_t> state = r.world.saveState();
+    Rig later;
+    WorldOptions o;
+    o.state = &state, o.resume = true;
+    CHECK(later.load(level, o) && later.world.stateProblem().empty());
+    later.world.activateByName("spawner", later.world.player());
+    later.steps(3);
+    CHECK(later.world.find("rider")->bindParent == kNoEntity && later.world.find("rider")->loose);
+}
+
+TEST(a_piece_of_terrain_is_where_it_was_modelled) {
+    const std::string text = entity("rock", "idStaticEntity", at(900, 800, 700) + "megaModelSpawnPosition = { x = 900; y = 800; z = 700; }") + entity("crate", "idStaticEntity", at(900, 800, 700));
+    Rig r;
+    CHECK(r.load(text));
+    CHECK(length(r.world.find("rock")->origin) == 0 && r.world.find("crate")->origin.x == 900);
+}

@@ -27,7 +27,8 @@ public:
     };
 
     // Does nothing while the goal stays about where it was. Through what is `shut` it only goes when there is no
-    void seek(const SolidWorld& world, Vec3 goal, const Links& lifts, const std::vector<Shut>& shut = {}, To to = To::There);
+    void seek(const SolidWorld& world, Vec3 goal, const Links& lifts, const std::vector<Shut>& shut = {}, To to = To::There, const LevelSolids* things = nullptr);
+    // `things`: what stands about in the level and is as good as its ground. It has to outlive the search.
     void clear();  // what is known of the ground stays, as that does not change
     // Goes on looking until `from` is reached, but does no more than about this much: a ray is 1, as are a few places
     // looked at that were known. Counted and not timed, so that a game played again goes the same way.
@@ -41,10 +42,11 @@ public:
     // Whether whoever walks along that line has to go through the box.
     static bool crosses(Vec3 from, Vec3 to, const Aabb& box);
 
-    bool seeking() const { return world_ && !queue_.empty(); }
+    bool seeking() const { return world_ && (!queue_.empty() || (to_ != To::ByCar && leapt_ < cells_.size() && cells_.size() <= kMostCells)); }
     size_t size() const { return cells_.size(); }
 
 private:
+    static constexpr size_t kMostCells = 150000;
     struct Cell {
         Vec3 at;
         float cost;
@@ -74,10 +76,13 @@ private:
     void offer(Vec3 at, float cost, int32_t next, bool car = false);
     int32_t cellAt(Vec3 from) const;
     void expand(int32_t c);
+    // Over gaps, once it is known that nothing else leads there: from where one can jump to that place.
+    void leaps(int32_t c);
 
     const SolidWorld* world_ = nullptr;
     Vec3 goal_, from_;
     bool wide_ = false;
+    size_t leapt_ = 0;  // for so many of the cells that has been asked
     To to_ = To::There;
     Links links_;
     std::vector<Shut> shut_;
@@ -87,6 +92,10 @@ private:
     mutable int rays_ = 0;
     mutable std::vector<Vec3> last_;
     const SolidWorld* ground_ = nullptr;
+    const LevelSolids* things_ = nullptr;
+    uint32_t thingsWere_ = 0;
+    std::unordered_map<uint64_t, std::vector<uint32_t>> about_;  // which of them, by large squares
+    void list();
     std::unordered_map<uint64_t, Piece> pieces_;
     std::vector<Spot> spots_;
     std::unordered_map<uint64_t, bool> joins_;

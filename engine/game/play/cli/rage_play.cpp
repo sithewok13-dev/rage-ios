@@ -84,6 +84,7 @@ const char* kUsage =
     "  hold SECONDS                the bot defends itself\n"
     "  break ENTITY [SECONDS]      the bot looks for a place from where it can shoot a gas bottle, and does\n"
     "  foe [SECONDS]               the bot fights the great enemy whose health is shown\n"
+    "  snipe [SECONDS]             the bot stays where it is and shoots at every enemy in sight, however far\n"
     "  shot NAME                   save NAME.png\n"
     "  shotof ENTITY NAME [ANGLE DISTANCE]   the same, of somebody; degrees from its front\n"
     "  answer yes|no               to the offer of a job\n"
@@ -255,7 +256,7 @@ public:
         frame = DynamicFrame(), scene = Scene();
         auto now = [] { return std::chrono::steady_clock::now(); };
         const auto t0 = now();
-        if (!loadGameAssets(gameDir, mapOfLevel(level), assets, error, campaign ? campaign->carWishes() : CarWishes(), campaign && campaign->opening())) return false;
+        if (!loadGameAssets(gameDir, mapOfLevel(level), assets, error, campaign ? campaign->carWishes() : CarWishes(), campaign && campaign->opening(), campaign ? campaign->tripLayers() : std::set<std::string>{})) return false;
         const auto t1 = now();
         if (pictures) {
             LevelRegistry registry;
@@ -1049,6 +1050,20 @@ int main(int argc, char** argv) {
         } else if (c == "hold") {
             const double end = s.game->seconds() + double(number(5));
             while (before(end)) s.step(s.bot->stay());
+        } else if (c == "snipe") {
+            const double end = s.game->seconds() + double(number(30));
+            const std::string far = "weapon/rifle", close = "weapon/regimeshotgun";
+            const JobTrip* trip = s.campaign ? s.campaign->story().trip() : nullptr;
+            const std::string job = trip ? trip->job : "";
+            double busy = 0;
+            bool pressed = false;
+            while (before(end) && !(trip && s.game->story()->jobs().state(job) != JobState::Accepted)) {
+                // Whoever has come up to the stand is a matter for another weapon.
+                const Bandit* b = s.bot->nearest(true);
+                const bool near = b && length(b->feet() - s.game->playerFeet()) < 500 && s.game->inventory().count(close);
+                if (near != pressed && s.game->seconds() > busy) pressed = near, busy = s.game->seconds() + 2, s.game->selectWeapon(near ? close : far);
+                s.step(pressed ? s.bot->stay() : s.bot->fromStand());
+            }
         } else if (c == "shot") {
             s.shot(word());
         } else if (c == "shotof") {

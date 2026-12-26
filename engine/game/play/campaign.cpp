@@ -52,6 +52,7 @@ void Campaign::newGame(Beginning from) {
     else story_->newGame();
 }
 
+std::set<std::string> Campaign::tripLayers() const { return story_->trip() ? story_->trip()->layers : std::set<std::string>{}; }
 bool Campaign::opening() const { return openingUnderWay(story_->jobs(), story_->map()); }
 
 bool Campaign::startAt(const std::string& step) {

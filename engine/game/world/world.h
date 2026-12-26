@@ -156,6 +156,7 @@ struct Entity {
     Vec3 bindOrigin;  // relative to the parent
     Axis bindAxis;
     bool bindTurns = true;  // also turns with the parent
+    bool loose = false;     // has been let go: the parent that the map gives it no longer counts
 
     std::vector<std::string> targets;
     std::optional<Actor> actor;

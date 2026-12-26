@@ -108,6 +108,66 @@ TEST(past_a_parked_vehicle) {
     CHECK(g.line().size() == 2);
 }
 
+// Left close to walls, there may be room on one side only, and first away from it.
+TEST(past_a_vehicle_that_was_left_by_a_wall) {
+    const Aabb car{{400, -60, -10}, {500, 40, 80}};
+    struct Case {
+        Vec3 from;
+        std::vector<Aabb> walls;
+        bool north;
+    };
+    const std::vector<Case> cases{
+        {{380, 0, 0}, {{{300, -900, 0}, {700, -70, 200}}}, true},  // by the wall of a hut
+        {{380, 0, 0}, {{{300, 50, 0}, {700, 900, 200}}}, false},
+        // Between it and a pipe, that ends behind him.
+        {{380, 0, 0}, {{{300, -900, 0}, {700, -70, 200}}, {{330, -70, 0}, {350, 160, 200}}}, true},
+        {{450, 57, 0}, {{{360, 75, 0}, {900, 90, 200}}, {{510, -900, 0}, {520, 75, 200}}}, true},
+    };
+    for (const Case& c : cases) {
+        WayGuide g;
+        g.legs([&](Vec3 from, Vec3& to) {
+            return std::none_of(c.walls.begin(), c.walls.end(), [&](Aabb w) {
+                w.min = w.min - Vec3{12, 12, 0}, w.max = w.max + Vec3{12, 12, 0};
+                return RoadNetwork::crosses(w, from, to);
+            });
+        });
+        g.plan(RoadNetwork(), NavMesh(), c.from, {900, 0, 0}, false, flat, {}, {}, {car});
+        CHECK(g.line().size() > 2);
+        float most = -1e9f, least = 1e9f;
+        for (size_t i = 1; i < g.line().size(); ++i) {
+            CHECK(!RoadNetwork::crosses(car, g.line()[i - 1], g.line()[i]));
+            for (const Aabb& w : c.walls) CHECK(i + 1 == g.line().size() || !RoadNetwork::crosses(w, g.line()[i - 1], g.line()[i]));
+            most = std::max(most, g.line()[i].y), least = std::min(least, g.line()[i].y);
+        }
+        CHECK(c.north ? most > 40 : least < -60);
+    }
+}
+
+// Looking for a way takes long, so one that still holds is taken again: but not for long, nor off it, nor once something is shut.
+TEST(the_way_is_not_looked_for_every_time) {
+    int looks = 0;
+    const NavMesh none;
+    WayGuide g;
+    g.legs([&](Vec3, Vec3&) { return ++looks, true; });
+    std::vector<Aabb> car{{{400, -60, -10}, {500, 40, 80}}};
+    const auto plan = [&](Vec3 from) {
+        const int before = looks;
+        g.plan(RoadNetwork(), none, from, {900, 0, 0}, false, flat, {}, {}, car);
+        CHECK(length(g.line().front() - from) < 1 && g.line().back().x == 900);
+        return looks > before;
+    };
+    CHECK(plan({0, 0, 0}));
+    const Vec3 corner = g.line()[1];
+    CHECK(!plan(corner * 0.1f) && !plan(corner * 0.2f));
+    CHECK(length(g.line()[1] - corner) < 1);
+    CHECK(plan(corner * 0.2f - Vec3{0, 50, 0}) || plan(corner * 0.2f + Vec3{0, 50, 0}));
+    int found = 0;
+    for (int i = 0; i < 20; ++i) found += plan({0, 0, 0});
+    CHECK(found > 2 && found < 10);
+    car[0].max.y = 90;
+    CHECK(plan({0, 0, 0}));
+}
+
 // Beside a vehicle each way round is the shorter one from its own side: the arrow must not change with every step.
 TEST(it_does_not_lead_to_and_fro_before_a_vehicle) {
     const Aabb car{{400, -200, -10}, {500, 200, 80}};
@@ -160,6 +220,18 @@ TEST(marks_stay_where_they_are) {
     CHECK(apart < 1 || std::fabs(apart - 260) < 1);
 }
 
+TEST(the_arrow_waits_at_the_end_of_a_railing) {
+    WayGuide guide;
+    guide.follow({{0, 0, 0}, {100, 0, 0}, {-200, 40, 0}}, nullptr);
+    // Not across the railing between the two stretches.
+    const Vec3 before = guide.ahead({40, 0, 0}, 90), at = guide.ahead({90, 0, 0}, 90);
+    CHECK(before.x > 99 && before.y < 1);
+    CHECK(at.x < 40 && at.y > 5);
+    // An ordinary corner is cut as ever.
+    guide.follow({{0, 0, 0}, {100, 0, 0}, {100, 200, 0}}, nullptr);
+    CHECK(guide.ahead({40, 0, 0}, 90).y > 25);
+}
+
 TEST(no_way_is_said_to_be_none) {
     WayGuide g;
     g.plan(RoadNetwork(), NavMesh(), {0, 0, 0}, {5000, 0, 0}, false, flat);
@@ -181,6 +253,7 @@ TEST(stairs_are_better_than_a_railing) {
     WayGuide g;
     g.plan(RoadNetwork(), twoRooms({over, stairs}), from, to, false, flat);
     CHECK(g.known() && g.length() > 1500);
+    g.clear();
     g.plan(RoadNetwork(), twoRooms({over}), from, to, false, flat);
     CHECK(g.known() && g.length() < 1200);
 }
@@ -232,6 +305,7 @@ TEST(it_does_not_send_anyone_down_a_deep_fall) {
         f.reaches = both ? std::vector<AasReach>{fall, stairs} : std::vector<AasReach>{fall};
         NavMesh nav;
         CHECK(nav.build(f, error));
+        g.clear();
         g.plan(RoadNetwork(), nav, {-300, -300, 500}, {300, -300, 0}, false, [](Vec3 p, float& z) { return z = p.x < 0 ? 500.f : 0.f, true; });
         CHECK(g.known() && std::any_of(g.line().begin(), g.line().end(), [](Vec3 p) { return p.y > 300; }) == both);
         if (both) continue;

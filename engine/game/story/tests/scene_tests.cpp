@@ -379,6 +379,22 @@ TEST(the_objective_leads_to_who_takes_part_of_it) {
     CHECK(o.hasPlace && o.place.x == 500);
 }
 
+// Of a place of two levels a job may name only the first, though what it wants lies in the second.
+TEST(what_a_job_asks_for_may_lie_one_level_further_on) {
+    const std::string box = "clipModelInfo = { clipModelName = \"test/box\"; }\n";
+    const auto way = [&](const std::string& name, float x, const std::string& map) {
+        return entity(name, "idVolume_ShowGui_Leveltransition", at(x, 0) + box + "targets = { num = 1; item[0] = \"to_" + name + "\"; }") + entity("to_" + name, "idTarget_LevelTransition", at(0, 0) + "mapName = \"" + map + "\";");
+    };
+    Rig r(way("back", 400, "game/hall") + way("on", 900, "game/town2"));
+    r.files["job/jobs/fetch"] = "{ edit = { relevantMaps = { num = 1; item[0] = \"maps/game/town.map\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"item/wheel\"; } } } }";
+    r.files["jobnotes/note/fetch"] = "{ edit = { jobDeclReference = \"jobs/fetch\"; } }";
+    CHECK(r.enter());
+    r.world->applyJob("jobs/fetch", JobState::Accepted);
+    r.world->jobs().giveNote("note/fetch");
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/fetch" && o.hasPlace && o.place.x == 900);
+}
+
 TEST(the_objective_finds_what_a_job_asks_for) {
     const std::string box = "clipModelInfo = { clipModelName = \"test/box\"; }\n";
     Rig r(entity("wheel", "idProp2", at(700, 0) + "inventoryDecl = \"item/wheel\";") + entity("gate", "idTrigger", at(900, 0) + box + "triggerFirst = true; targets = { num = 1; item[0] = \"relay\"; }") +
@@ -462,6 +478,8 @@ TEST(a_board_offers_one_job_after_the_other) {
     r.people->answer(*r.world, false);
     CHECK(r.people->offer() && r.people->offer()->job == "jobs/b");
     r.people->answer(*r.world, false);
+    CHECK(r.people->offer() && r.people->offer()->job == "jobs/shoot");
+    r.people->answer(*r.world, false);
     CHECK(!r.people->offer());  // that was all
     CHECK(read() == "jobs/a");
     r.people->answer(*r.world, true);
@@ -472,6 +490,8 @@ TEST(a_board_offers_one_job_after_the_other) {
     CHECK(!r.people->offer());  // walked off
     CHECK(read() == "jobs/b");
     r.look({0, 0, 0});
+    r.people->answer(*r.world, true);
+    CHECK(read() == "jobs/shoot");
     r.people->answer(*r.world, true);
     CHECK(r.world->promptOf(board) == nullptr);
 }

@@ -83,3 +83,21 @@ TEST(the_way_to_a_gate_leads_to_the_lever_of_a_script) {
     CHECK(o.find(r.world, *r.world.find("gate"), {}) == r.world.find("lever")->id);
     CHECK(o.find(r.world, *r.world.find("other"), {}) == kNoEntity);
 }
+
+TEST(a_dead_lever_leads_to_the_breaker_that_powers_it) {
+    struct Lever : EntityLogic {
+        const char* prompt(World&, const Entity& self) override { return self.fields.boolean("scriptObject.enabled") && !used ? "Use" : nullptr; }
+        void use(World&, Entity&, EntityId) override { used = true; }
+        bool used = false;
+    };
+    test::Rig r;
+    for (const char* type : {"gate_switch", "breaker"}) r.world.registerScript(type, [] { return std::make_unique<Lever>(); });
+    CHECK(r.load(entity("gate", "idMover", at(1000, 0, 0)) + entity("gate_goes", "idTarget_Count", at(0, 0, 0) + "call = \"open_gate\";") + entity("power", "idTarget_Count", at(0, 0, 0) + targets({"lever"})) +
+                 entity("lever", "idMover", at(300, 0, 0) + "scriptObject = { type = \"gate_switch\"; enabled = \"0\"; }") +
+                 entity("breaker_1", "idMover", at(-900, 0, 0) + "scriptObject = { type = \"breaker\"; enabled = \"1\"; }")));
+    r.steps(2);
+    Openers o;
+    o.read("void open_gate( entity a, entity b ) { $gate.moveTo( $there ); }\nboolean Gate_Switch::use( entity a, float b ) { sys.trigger ( $gate_goes, self ); }\n"
+           "boolean breaker::use ( entity a, float b ) { sys.trigger ( $power, a ); }\nvoid breaker::init() { $gate.hide(); }");
+    CHECK(o.find(r.world, *r.world.find("gate"), {}) == r.world.find("breaker_1")->id);
+}
