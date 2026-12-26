@@ -82,6 +82,7 @@ struct Actor {
     bool dead = false;
     bool inCombat = false;  // set by the AI code; the encounter group manager counts it
     EntityId enemy = kNoEntity;  // whom it fights, set by the AI code; not saved
+    bool unhurt = false;    // nothing takes health from him now, because a script says so
     std::string group;      // encounter group
 };
 
