@@ -625,6 +625,15 @@ TEST(town_table_opens_a_game) {
     CHECK(t.game->screen() && t.game->screen()->page(kPhone).find("title")->text == "Strum");
 }
 
+// A lock that hangs beside the middle of its door, as they do: whoever faces the door still gets to it.
+TEST(town_lock_before_its_door) {
+    Town t;
+    CHECK(t.begin(rig::entity("lock", "idProp_LockGrinder", rig::at(100, 25, 40) + "requiredInvDecl = \"inventory/lockgrinder\";") +
+                  rig::entity("door", "idDoor_Parametric", rig::at(120, 0, 0) + "locked = true; renderModelInfo = { model = \"test/leaf\"; }")));
+    t.run(0.2);
+    CHECK(t.game->hud().prompt == "Grind the lock open");
+}
+
 TEST(town_lock_grinder) {
     Town t;
     CHECK(t.begin(rig::entity("lock", "idProp_LockGrinder", rig::at(70, 0, 60) + "requiredInvDecl = \"inventory/lockgrinder\";" + rig::target("bell")) +

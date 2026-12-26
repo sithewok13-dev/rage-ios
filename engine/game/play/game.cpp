@@ -718,6 +718,8 @@ void Game::useThings(const GameInput& in) {
     // The thing closest to the middle of the view.
     const Vec3 eye = playerEye(), ahead = forwardFromAngles(yaw_, pitch_);
     float best = 0.72f;
+    EntityId shut = kNoEntity;
+    float shutBest = 0;
     for (const Entity& e : world_->entities()) {
         const bool door = e.className == "idDoor_Parametric", line = e.className == "idProp_Zipline";
         if (!e.present() || lengthSq(e.origin - middle) > 300 * 300) continue;
@@ -737,13 +739,19 @@ void Game::useThings(const GameInput& in) {
         if (door) {
             DoorLogic* logic = doorOf(world_->get(e.id));
             if (!logic || (logic->state() != DoorLogic::State::Closed && e.fields.boolean("forceUnusableWhenOpened"))) continue;
-            prompt_ = logic->locked() ? (logic->hasKey(*world_, e) ? "Unlock" : "Locked") : logic->state() == DoorLogic::State::Closed ? "Open" : "Close";
+            if (logic->locked() && !logic->hasKey(*world_, e)) {
+                // It can only be rattled. Whatever else there is comes first: the lock that hangs on it, for one.
+                if (facing > shutBest) shutBest = facing, shut = e.id;
+                continue;
+            }
+            prompt_ = logic->locked() ? "Unlock" : logic->state() == DoorLogic::State::Closed ? "Open" : "Close";
         } else {
             prompt_ = other ? other : "Ride the zipline";
         }
         best = facing;
         useTarget_ = e.id;
     }
+    if (useTarget_ == kNoEntity && shut != kNoEntity) prompt_ = "Locked", useTarget_ = shut;
     if (const Entity* box = useTarget_ == kNoEntity ? container(eye, ahead) : nullptr) {
         prompt_ = "Search";
         useTarget_ = box->id;
