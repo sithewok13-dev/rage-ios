@@ -1,0 +1,261 @@
+// What the mission tells an enemy to do: walk there, wait, play this, set that off. See story/action_script.h for the
+// steps and order_part.cpp for where they come from.
+//
+// A list says at its beginning whether a fight may end it and often allows it again at its end. Most that say nothing
+// end with the enemy going for the player. So (a guess that fits all the lists of the game): unless it is allowed
+// outright, a fight ends nothing but the last step, when that one goes on for ever.
+#include "engine/game/play/bandit.h"
+#include "engine/game/play/game.h"
+
+namespace rage::game {
+namespace {
+
+using Kind = SceneStep::Kind;
+
+constexpr float kWalk = 88, kSprint = 280;
+constexpr float kThere = 28;      // close enough
+constexpr float kLongest = 20;    // guess, seconds: no clip that a step waits for is longer
+constexpr float kStep = 20;       // a clip that ends this much higher or lower goes over an edge
+constexpr float kCarries = 24;    // units a clip has to move somebody to count as a way over things
+
+// ai/bandits/body/rifle_relaxed/idle: "rifle/relaxed/idle" to the animations.
+std::string aliasOf(const std::string& node) {
+    const size_t last = node.rfind('/');
+    if (last == std::string::npos) return node;
+    const size_t folder = last == 0 ? std::string::npos : node.rfind('/', last - 1);
+    std::string set = node.substr(folder == std::string::npos ? 0 : folder + 1, last - (folder == std::string::npos ? 0 : folder + 1));
+    std::replace(set.begin(), set.end(), '_', '/');
+    return set + node.substr(last);
+}
+float flat(Vec3 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
+bool isPlayer(const std::string& name) { return name.compare(0, 7, "$player") == 0; }
+
+}  // namespace
+
+bool Bandit::heeds(Game& game, State s) {
+    if (s == State::Idle || s == State::Dead || s == State::Traverse || s == State::Enter) return true;
+    const bool ends = told_.fights == Told::Fights::Yes || (told_.rests && told_.fights == Told::Fights::Unsaid);
+    if (!ends) return told_.knows = true, false;
+    release(game);
+    return true;
+}
+
+void Bandit::release(Game& game) {
+    if (!told_.on) return;
+    const bool knows = told_.knows;
+    told_ = {};
+    path_.points.clear(), repath_ = 0;
+    // Where it was sent is where it stays.
+    home_ = motion_.feet, homeYaw_ = yaw_;
+    alias_.clear();
+    if (dead() || !knows) return;
+    lastKnown_ = foe_.isPlayer ? game.playerFeet() : foe_.feet, sinceSeen_ = 0;
+    if (state_ == State::Traverse) way_.after = State::Chase;
+    if (state_ == State::Idle) enter(game, State::Chase);
+}
+
+bool Bandit::obey(Game& game, const SceneStep& s, float t) {
+    if (dead() || sits_) return true;
+    if (state_ == State::Enter || game.phase() == Game::Phase::Cinematic) return false;  // on the point of coming in
+    if (!told_.on) {
+        told_ = {};
+        told_.knows = fighting();
+        told_.on = true;
+        state_ = State::Idle, inState_ = 0;
+        path_.points.clear(), repath_ = 0;
+        game.world().setInCombat(entity_, false);
+    }
+    const auto at = [&](const std::string& name) -> const Entity* { return isPlayer(name) ? game.world().get(game.world().player()) : name.empty() ? nullptr : game.world().find(name); };
+    told_.rests = (s.kind == Kind::Loop && s.seconds < 0);
+    switch (s.kind) {
+    case Kind::Abort:
+        told_.fights = s.flag ? Told::Fights::Yes : Told::Fights::No;
+        if (s.flag && told_.knows) release(game);
+        return true;
+    case Kind::Gait:
+        told_.gait = s.number;
+        return true;
+    case Kind::Ready:
+        told_.ready = s.number != 0;
+        return true;
+    case Kind::Know:
+        if (s.entity.empty() || isPlayer(s.entity)) {
+            told_.knows = true;
+        } else if (const Entity* e = at(s.entity); e && game.hostile(entity_, e->id)) {
+            foe_.id = e->id, foe_.isPlayer = false, foe_.alive = true, foe_.feet = e->origin;
+            told_.knows = true;
+        }
+        // To look for somebody is all it is to do from now on.
+        if (s.flag && told_.knows) release(game);
+        return true;
+    case Kind::Harm:
+        if (Entity* self = game.world().get(entity_); self && self->actor) self->actor->unhurt = !s.flag;
+        return true;
+    case Kind::Fire:
+        told_.trigger = s.flag;
+        if (s.flag) pause_ = 0;
+        return true;
+    case Kind::Focus:
+        told_.focus = s.entity;
+        return true;
+    case Kind::Say:
+    case Kind::SayNear: {
+        const Entity* to = s.kind == Kind::SayNear && s.distance > 0 ? at(s.entity) : nullptr;
+        if (to && length(to->origin - motion_.feet) > s.distance) return false;
+        if (t <= 0 || speakingPriority_ != 1000) {
+            game.voice(s.text, eye(), uint64_t(entity_));
+            speaking_ = float(game.seconds()) + 2, speakingPriority_ = 1000;  // guess: about as long as a short line
+        }
+        if (s.flag && speaking_ > float(game.seconds())) return false;
+        speakingPriority_ = 0;
+        return true;
+    }
+    case Kind::Loop:
+    case Kind::Play:
+    case Kind::Pose: {
+        // An earlier step began it.
+        const bool begun = s.kind == Kind::Play && told_.begun == s.text && !s.text.empty();
+        if (t <= 0 && !begun) {
+            // The animation web knows which clip a node is; most have an alias of the same name besides.
+            const auto find = [&](const std::string& node) {
+                std::string alias = aliasOf(node);
+                if (!alias.empty() && !clip(game, alias) && moves_) alias = moves_->clipOf(node);
+                return alias;
+            };
+            const std::string alias = find(s.text), via = find(s.via);
+            const bool by = !via.empty() && clip(game, via), known = !alias.empty() && clip(game, alias);
+            told_.going = false;
+            if (!by && !known) {
+                if (!s.text.empty() && game.assets().anims) game.log("scene: no animation " + s.text);
+                return s.kind != Kind::Loop || s.seconds == 0;
+            }
+            told_.clip = by ? via : alias, told_.then = by ? alias : "", told_.loop = !by && s.kind != Kind::Play, told_.played = false;
+            told_.begun = s.kind == Kind::Play && !s.flag ? s.text : "", told_.way = false;
+            // Over a rail, up to a roof, down into a hole: nothing is in the way of that.
+            const std::shared_ptr<const AnimClip> c = s.kind == Kind::Play && !by ? clip(game, alias) : nullptr;
+            if (c && !turret_ && length(c->endRoot().translation) > kCarries && startWay(game, State::Traverse, {alias}, motion_.feet, yaw_, nullptr)) {
+                way_.after = State::Idle;
+                told_.way = true, told_.clip.clear();
+                if (const Entity* self = game.world().get(entity_)) game.log("acts " + self->name + " " + s.text.substr(s.text.rfind('/') + 1));
+            }
+        }
+        if (told_.way && s.kind == Kind::Play) {
+            if (state_ == State::Traverse && s.flag) return t > kLongest;
+            if (state_ != State::Traverse) told_.way = false, told_.played = true, homeYaw_ = yaw_;
+            if (s.flag) told_.begun.clear();
+            return true;
+        }
+        if (begun && s.flag && (told_.played || t > kLongest)) return told_.begun.clear(), true;
+        if (s.kind == Kind::Loop) return s.seconds >= 0 && t >= s.seconds;
+        if (s.kind == Kind::Pose) return told_.then.empty() || t > kLongest;
+        return !s.flag || told_.played || t > kLongest;
+    }
+    case Kind::TurnTo: {
+        const Entity* e = at(s.entity);
+        if (!e || flat(e->origin - motion_.feet) < 1) return true;
+        homeYaw_ = std::atan2(e->origin.y - motion_.feet.y, e->origin.x - motion_.feet.x);
+        told_.focus.clear();
+        return std::fabs(std::remainder(homeYaw_ - yaw_, 2 * kPi)) < 0.08f || t > 3;
+    }
+    case Kind::MoveTo: {
+        const Entity* e = s.spot ? nullptr : at(s.entity);
+        if (!e && !s.spot) return true;
+        const Vec3 to = s.spot ? s.at : e->origin;
+        const float left = flat(to - motion_.feet), close = std::max(s.distance, kThere);
+        if (t <= 0 || !told_.going) {
+            told_.going = true, told_.lost = false, told_.under = 0, told_.expected = left / kWalk;
+            told_.clip.clear(), told_.then.clear();
+            path_.points.clear(), repath_ = 0;
+            // Nobody walks while something carries him.
+            if (const Entity* self = game.world().get(entity_); self && self->bindParent != kNoEntity && left > close) game.world().unbind(entity_);
+        }
+        told_.goal = to;
+        const bool there = left <= close && std::fabs(to.z - motion_.feet.z) < 100;
+        if (!there && told_.under < told_.expected * 1.5f + 6) return false;
+        if (state_ == State::Traverse) return false;
+        told_.going = false, wish_ = {};
+        if (!there) {
+            game.log("scene: no way to " + (e ? e->name : std::string("a point")) + (s.number & 2 ? "; put there" : ""));
+            if ((s.number & 2) && e && !isPlayer(s.entity)) motion_.feet = before_ = standing(game, to), motion_.velocity = {};
+        }
+        if (s.number & 1 && e) homeYaw_ = std::atan2(e->axis.x.y, e->axis.x.x);
+        else homeYaw_ = yaw_;
+        return true;
+    }
+    case Kind::Near: {
+        const Entity* e = at(s.entity);
+        if (!e) return true;
+        if (s.distance > 0) return length(e->origin - motion_.feet) <= s.distance;
+        const Vec3 p = game.playerFeet();
+        return !e->clip || e->clip->touches(e->origin, e->axis, {p + Vec3{-16, -16, 0}, p + Vec3{16, 16, 88}});
+    }
+    case Kind::Idle:
+        told_.clip.clear(), told_.then.clear();
+        return true;
+    default: return true;
+    }
+}
+
+void Bandit::serve(Game& game, float dt) {
+    if (told_.going) {
+        const float speed = std::min(maxSpeed_, told_.gait == 3 ? kSprint : told_.gait == 2 || (told_.gait == 0 && told_.knows) ? run_ : kWalk);
+        told_.under += dt;
+        const bool near = flat(told_.goal - motion_.feet) < 60;
+        if (!near) follow(game, dt, told_.goal, speed);
+        // The path data end at some edges, such as that of a lift.
+        if (state_ == State::Idle && lengthSq(wish_) < 1 && flat(told_.goal - motion_.feet) > 4 && (near || path_.points.empty() || next_ >= path_.points.size()))
+            wish_ = normalize(Vec3{told_.goal.x - motion_.feet.x, told_.goal.y - motion_.feet.y, 0}) * std::min(speed, flat(told_.goal - motion_.feet) / dt * 0.5f);
+        return;
+    }
+    const bool player = isPlayer(told_.focus);
+    const Entity* e = player || told_.focus.empty() ? nullptr : game.world().find(told_.focus);
+    if (told_.clip.empty() || told_.loop) turnTo(player ? std::atan2(game.playerFeet().y - motion_.feet.y, game.playerFeet().x - motion_.feet.x)
+                                                 : e    ? std::atan2(e->origin.y - motion_.feet.y, e->origin.x - motion_.feet.x)
+                                                        : homeYaw_,
+                                                dt);
+    if (!told_.trigger || weapon_.melee || (!player && !e)) return;
+    if ((pause_ -= dt) > 0) return;
+    pause_ = std::max(0.05f, weapon_.interval);
+    if (!weapon_.automatic) told_.trigger = false;
+    clip_ = std::max(clip_, 2);
+    volley(game, eye(), player ? game.playerFeet() + (game.playerEye() - game.playerFeet()) * 0.75f : e->origin, 2);
+}
+
+// True: it plays what it was told to, and not what its movement asks for.
+bool Bandit::orderedClip(Game& game, bool moves) {
+    if (told_.clip.empty()) {
+        if (moves || !told_.ready) return false;
+        play(game, named(game, "combat/idle"), true);
+        return true;
+    }
+    if (!told_.loop && alias_ == told_.clip && player_.finished()) {
+        if (told_.then.empty()) {
+            told_.played = true;  // stays as it ends, until there is something else to do
+            return true;
+        }
+        told_.clip = std::exchange(told_.then, ""), told_.loop = true;
+    }
+    if (told_.played) return true;
+    if (alias_ != told_.clip) play(game, told_.clip, told_.loop, told_.loop ? 0.3f : 0.15f);
+    return true;
+}
+
+void Bandit::orderedMotion(const RigidTransform& moved, Game& game) {
+    if (told_.clip.empty() || told_.loop || told_.played || !player_.clip()) return;
+    const float c = std::cos(yaw_), s = std::sin(yaw_);
+    const Vec3 m = moved.translation;
+    Vec3 d{m.x * c - m.y * s, m.x * s + m.y * c, 0};
+    const Quat& q = moved.rotation;
+    yaw_ = std::remainder(yaw_ + std::atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)), 2 * kPi);
+    homeYaw_ = yaw_;
+    if (std::fabs(player_.clip()->endRoot().translation.z) > kStep) {
+        // Down from somewhere or up a ladder: nothing is in the way of that.
+        d.z = m.z;
+        motion_.feet += d, motion_.velocity = {}, motion_.grounded = false;
+        return;
+    }
+    const LevelSolids::Query solid(game.solids(), Mover::Character, entity_);
+    motion_.feet = slideCapsule(solid, tuning_.capsule, motion_.feet, d, true, tuning_.minGroundZ, nullptr);
+}
+
+}  // namespace rage::game

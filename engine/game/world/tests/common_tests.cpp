@@ -70,6 +70,20 @@ TEST(a_damage_trigger_wants_its_kind_and_enough) {
     CHECK(!shoot("emp", 100));  // once
 }
 
+TEST(a_damage_trigger_names_itself_unless_it_passes_the_attacker_on) {
+    for (const bool passes : {false, true}) {
+        CommonRig r;
+        CHECK(r.load(entity("t", "idTrigger_TakeDamage", kBox + (passes ? "passAttackerToActivatedTargets = true; " : "") + targets({"m"})) + entity("m", "idTarget_Count", "call = \"heard\";")));
+        r.world.spawnPlayer();
+        r.take();
+        r.world.strikeAlong({-200, 0, 50}, {200, 0, 50}, {5, "bullet", r.world.player()});
+        r.steps(2);
+        r.take();
+        const EntityId by = passes ? r.world.player() : r.world.find("t")->id;
+        CHECK(std::any_of(r.seen.begin(), r.seen.end(), [&](const Event& e) { return e.type == Event::Type::ScriptCall && e.text == "heard" && e.other == by; }));
+    }
+}
+
 TEST(characters_set_off_a_damage_trigger_only_where_they_may) {
     for (const bool may : {false, true}) {
         CommonRig r;

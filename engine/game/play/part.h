@@ -68,6 +68,7 @@ std::unique_ptr<GamePart> makeOpeningPart();  // opening/opening_part.cpp; befor
 std::unique_ptr<GamePart> makeFilmPart();    // cinematic/film_part.cpp
 std::unique_ptr<GamePart> makeTurretPart();  // turret.cpp
 std::unique_ptr<GamePart> makeScenePart();   // scene_part.cpp
+std::unique_ptr<GamePart> makeOrderPart();   // order_part.cpp; after the turrets, whose gunners have no orders
 std::unique_ptr<GamePart> makeLevelPart();   // level_part.cpp
 std::unique_ptr<GamePart> makeTownPart();    // town/town_part.cpp
 std::unique_ptr<GamePart> makeCarCombatPart();  // car_combat.cpp

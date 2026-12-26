@@ -201,7 +201,7 @@ public:
     }
 
     void state(StateIo& io) override {
-        if (io.reading() && io.left() <= 1) return;  // saved when nobody ran the script yet
+        if (io.reading() && io.left() <= 2) return;  // saved when nobody ran the script yet
         uint8_t version = 2;
         uint64_t hash = p_.hash();
         io.io(version), io.io(hash);
@@ -681,7 +681,7 @@ private:
         if (name == "show" || name == "hide") return world.setHidden(on, name == "hide"), Value();
         if (name == "isHidden") return Value::of(e->hidden);
         if (name == "remove") return world.remove(on), Value();
-        if (name == "enable" || name == "disable") return e->activatable = name == "enable", Value();
+        if (name == "enable" || name == "disable") return e->touchable = name == "enable", Value();
         if (name == "makeActivatable") return e->activatable = number(a, 0) != 0, Value();
         if (name == "setOrigin") return world.setTransform(on, vector(a, 0), e->axis), Value();
         if (name == "distanceTo") {
@@ -774,7 +774,7 @@ private:
             std::snprintf(s, sizeof s, "%.4g %.4g %.4g", double(v.x), double(v.y), double(v.z));
             return tell(world, on, name == "setLinearVelocity" ? "throw" : "script spin", s), Value();
         }
-        if (name == "setHighlight" || name == "endDefib") return {};
+        if (name == "endDefib") return {};
         if (name == "setColor") {
             char s[96];
             std::snprintf(s, sizeof s, "%.3g %.3g %.3g", number(a, 0), number(a, 1), number(a, 2));
@@ -789,6 +789,7 @@ private:
         }
         if (name == "setSoundShader") return speakerOf(*e).sound = text(a, 0), Value();
         if (name == "setLooping" || name == "setNonLooping") return speakerOf(*e).loops = name == "setLooping", Value();
+        if (name == "setHighlight") return tell(world, on, "script highlight", "", number(a, 0) != 0), Value();
         // Nothing here asks what a thing is made of.
         if (name == "getContents") return Value::of(0.0);
         if (name == "setContents" || name == "addContentsFlag" || name == "removeContentsFlag" || name == "setShaderParm") return {};
