@@ -240,6 +240,29 @@ TEST(a_lift_takes_the_parked_vehicle_along) {
     CHECK(length(send(401) - Vec3{500, 0, 0}) < 5);
 }
 
+// Whatever moment before a cliff is saved: whoever goes on from there without doing anything is not lost.
+TEST(a_vehicle_saved_at_a_cliff_does_not_go_over_it) {
+    int saved = 0;
+    for (int moment = 0; moment < 24; ++moment) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-1000, -600, -50}, {700, 1200, 0}}}));
+        CHECK(t.enter());
+        t.campaign.story().give(kKey, 1);
+        t.game().placePlayer({-300, 85, 0}, -kPi / 2);
+        t.press(&GameInput::use);
+        CHECK(t.game().driving());
+        while (t.game().driving() && t.game().playerFeet().x < 560) t.rig.run(1 / 60.0, forward());
+        t.rig.run(moment / 60.0, forward());
+        if (!t.game().canLeave()) continue;
+        ++saved;
+        CHECK(t.reload());
+        t.rig.run(12);
+        CHECK(t.game().phase() == Game::Phase::Playing && t.game().playerFeet().z > -40 && t.game().hud().health > 90);
+        if (t.game().playerFeet().z <= -40) std::printf("moment %d: %f %f\n", moment, t.game().playerFeet().x, t.game().playerFeet().z);
+    }
+    CHECK(saved > 5);
+}
+
 TEST(another_vehicle_takes_the_place_of_the_first) {
     Trip t;
     CHECK(t.enter());

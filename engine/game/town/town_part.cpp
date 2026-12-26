@@ -17,7 +17,6 @@ constexpr const char* kLockClass = "idProp_LockGrinder";
 constexpr const char* kGrindSound = "items/lockbreaker/sequence_2s";
 constexpr const char* kErrorSound = "gui/menu/shared/error";
 // By feel.
-constexpr float kLockReach = 130;     // from a lock to the door it holds
 constexpr float kRegen = 20;          // health a second for a regenAmount of 1
 
 // ---- What stands in the level. These only say that they were used; the part below does the rest.
@@ -194,17 +193,12 @@ public:
         } else if (e.text == "lock broken") {
             g.sound(self->fields.text("sound_break"), self->origin, uint64_t(self->id));
             g.flash(self->origin, 60);
-            Entity* nearest = nullptr;
-            float best = kLockReach;
-            for (const Entity& d : w.entities()) {
-                const DoorLogic* door = d.present() ? doorOf(w.get(d.id)) : nullptr;
-                if (!door || !door->locked()) continue;
-                if (const float away = length(d.origin - self->origin); away < best) best = away, nearest = w.get(d.id);
+            // Both leaves, where there are two.
+            for (const EntityId id : Openers::heldBy(w, *self)) {
+                Entity* leaf = w.get(id);
+                doorOf(leaf)->setLocked(w, *leaf, false);
+                doorOf(leaf)->open(w, *leaf, w.player());
             }
-            if (!nearest) return;
-            DoorLogic* door = doorOf(nearest);
-            door->setLocked(w, *nearest, false);
-            door->open(w, *nearest, w.player());
         } else if (e.text == "play dice" && !screen_) {
             open(g, makeDiceScreen(purseOf(g), readTable(self->fields), uint32_t(g.rng()())));
         } else if (e.text == "play fillet" && !screen_) {

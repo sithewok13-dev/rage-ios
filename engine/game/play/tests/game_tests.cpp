@@ -464,11 +464,10 @@ TEST(nobody_wakes_up_at_the_edge_of_a_chasm) {
     CHECK(r.logged("respawn at -4500 ") == 1);
 }
 
-TEST(who_dies_again_and_again_is_helped) {
+TEST(who_dies_without_a_round_gets_two_magazines_and_no_more) {
     Rig r;
     CHECK(r.start(entity("guy", "idAI2", at(500, 0, 0) + facing(-1, 0) + carries("weapon/rifle"))));
-    const EntityId guy = r.bandit("guy").entity();
-    // With an empty gun, shot into the air; the other one hurt.
+    // With an empty gun, shot into the air.
     const auto die = [&] {
         r.game->placePlayer(r.game->playerFeet(), kPi);
         for (int i = 0; i < 2000 && r.game->hud().clip + r.game->hud().reserve > 0; ++i) {
@@ -479,20 +478,11 @@ TEST(who_dies_again_and_again_is_helped) {
         }
         CHECK(r.game->hud().clip + r.game->hud().reserve == 0);
         r.game->world().damage(r.game->world().player(), 1e6f, kNoEntity);
-        r.game->world().get(guy)->actor->health = 7;
         r.game->respawn();
-        return r.game->world().get(guy)->actor->health;
+        return r.game->hud().clip + r.game->hud().reserve;
     };
-    const auto rounds = [&] { return r.game->hud().clip + r.game->hud().reserve; };
     const int clip = r.game->gun().def().clipSize;
-    CHECK(die() > 7 && rounds() == 2 * clip);
-    CHECK(die() > 7 && rounds() == 2 * clip);
-    CHECK(die() == 7 && rounds() == 2 * clip);
-    CHECK(die() == 7 && rounds() == 2 * clip);  // and it does not add up
-    // Elsewhere it begins anew.
-    r.game->placePlayer({-4000, 0, 0}, 0);
-    r.run(25);
-    CHECK(die() > 7 && rounds() == 2 * clip);
+    for (int i = 0; i < 4; ++i) CHECK(die() == 2 * clip);  // it does not add up
 }
 
 TEST(who_is_back_has_some_peace_and_rounds) {

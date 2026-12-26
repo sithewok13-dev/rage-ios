@@ -1,4 +1,5 @@
 // Tests of the weapons, of what one carries and of how bandits fight. Everything here is made up.
+#include "engine/game/world/entities.h"
 #include "engine/game/play/loot.h"
 #include "engine/game/play/projectile.h"
 #include "engine/game/play/tests/rig.h"
@@ -512,6 +513,121 @@ TEST(the_dead_do_not_stand_up_behind_a_shut_gate) {
         r.run(0.1);
         CHECK(r.logged("the way back is shut") - before == int(shut));
     }
+}
+
+// Whoever stands half over the shaft when the lift comes up is on it afterwards, and not in it.
+TEST(a_lift_takes_along_who_is_in_its_way) {
+    for (const bool pushes : {true, false}) {
+        Rig r;
+        const auto was = r.assets.shapes;
+        r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> {
+            return name == "test/lift" ? makeShape(boxes({{{-60, -60, -60}, {60, 60, 0}, 0x1}})) : was(name);
+        };
+        CHECK(r.start(entity("lift", "idMover", at(600, 0, -10) + "clipModelInfo = { clipModelName = \"test/lift\"; }" + (pushes ? " noPush = false;" : ""))));
+        r.game->placePlayer({535, 0, 1}, 0), r.run(0.5);
+        for (int i = 1; i <= 60; ++i) {
+            const Entity& lift = *r.game->world().find("lift");
+            r.game->world().setTransform(lift.id, {600, 0, -10 + float(i)}, lift.axis);
+            r.run(1 / 60.0);
+        }
+        r.run(0.5);
+        CHECK(pushes ? r.game->playerFeet().z > 45 : r.game->playerFeet().z < 45);
+    }
+}
+
+// The barrier that closes a lift may come up around whoever stands at its edge: he is on the lift then, not in the shaft.
+TEST(a_barrier_leaves_one_on_the_lift) {
+    Rig r;
+    const auto was = r.assets.shapes;
+    r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> {
+        if (name == "test/lift") return makeShape(boxes({{{-60, -60, -10}, {60, 60, 0}, 0x1}}));
+        return name == "test/barrier" ? makeShape(boxes({{{50, -60, 0}, {52, 60, 200}, 0x1}})) : was(name);
+    };
+    CHECK(r.start(entity("lift", "idMover", at(600, 0, 400) + "clipModelInfo = { clipModelName = \"test/lift\"; }") +
+                  entity("barrier", "idMover", at(600, 0, 400) + "clipModelInfo = { clipModelName = \"test/barrier\"; } flags = { hide = true; }")));
+    r.game->placePlayer({655, 0, 401}, 0), r.run(0.5);
+    CHECK(std::fabs(r.game->playerFeet().z - 400) < 3);
+    r.game->world().setHidden(r.game->world().find("barrier")->id, false);
+    r.run(1);
+    CHECK(std::fabs(r.game->playerFeet().z - 400) < 3 && r.game->playerFeet().x < 640);
+}
+
+// Nor does he end in the wall of the shaft who stands over the edge of the lift as it goes down.
+TEST(a_shaft_leaves_one_on_the_lift) {
+    Rig r;
+    const auto was = r.assets.shapes;
+    r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> {
+        if (name == "test/lift") return makeShape(boxes({{{-60, -60, -10}, {60, 60, 0}, 0x1}}));
+        return name == "test/shaft" ? makeShape(boxes({{{62, -100, -300}, {200, 100, 0}, 0x1}})) : was(name);
+    };
+    CHECK(r.start(entity("lift", "idMover", at(600, 0, 400) + "clipModelInfo = { clipModelName = \"test/lift\"; }") +
+                  entity("shaft", "idStaticEntity", at(600, 0, 400) + "clipModelInfo = { clipModelName = \"test/shaft\"; }")));
+    r.game->placePlayer({655, 0, 401}, 0), r.run(0.5);
+    Entity* lift = r.game->world().find("lift");
+    MoverLogic* m = moverOf(lift);
+    m->setTimes(2, 0.5f, 0.5f), m->moveTo(r.game->world(), *lift, {600, 0, 200});
+    r.run(2.5);
+    CHECK(std::fabs(r.game->playerFeet().z - 200) < 5 && r.game->playerFeet().x < 652);
+}
+
+// A place from which one only falls out of the level is not kept for ever.
+TEST(nobody_falls_for_ever) {
+    Rig r;
+    const auto was = r.assets.shapes;
+    r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> { return name == "test/lift" ? makeShape(boxes({{{-60, -60, -60}, {60, 60, 0}, 0x1}})) : was(name); };
+    CHECK(r.start(entity("raft", "idMover", at(200000, 0, 0) + "clipModelInfo = { clipModelName = \"test/lift\"; }")));
+    r.run(1);
+    r.game->placePlayer({200000, 0, 1}, 0), r.run(5);
+    CHECK(std::fabs(r.game->playerFeet().z) < 5);
+    r.game->world().setHidden(r.game->world().find("raft")->id, true);
+    bool back = false;
+    for (int i = 0; i < 6 && !back; ++i) {
+        for (int k = 0; k < 20 && r.game->phase() != Game::Phase::Dead; ++k) r.run(1);
+        r.game->respawn();
+        r.run(0.5);
+        back = std::fabs(r.game->playerFeet().x) < 1000;
+    }
+    CHECK(back && r.logged("nowhere to stand") == 1);
+}
+
+// Nor one in the middle of something that kills at once; but a fight that goes on there is no reason to leave it.
+TEST(a_place_that_kills_is_left) {
+    Rig r;
+    r.files["damage/doom"] = "{ edit = { maxDamage = 500; } }";
+    CHECK(r.start(entity("doom", "idTrigger_Hurt", at(800, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } damageDecl = \"doom\"; triggerOnce = false; wait = 0.1; hide = true;") + entity("rise", "idTarget_Show", target("doom"))));
+    r.run(1);
+    r.game->placePlayer({800, 0, 1}, 0), r.run(5);
+    r.game->world().activateByName("rise", kNoEntity);
+    for (int i = 0; i < 3; ++i) {
+        for (int k = 0; k < 12 && r.game->phase() != Game::Phase::Dead; ++k) r.run(1);
+        if (r.game->phase() != Game::Phase::Dead) break;
+        r.game->respawn();
+    }
+    CHECK(r.game->phase() == Game::Phase::Playing && std::fabs(r.game->playerFeet().x - 800) > 100);
+}
+
+// Whoever falls once finds everybody well again. Who falls again soon after has not hurt them for nothing.
+TEST(wounds_last_when_one_falls_again_in_the_same_fight) {
+    Rig r;
+    CHECK(r.start(entity("tough", "idAI2", at(1500, 0, 0) + facing(1, 0) + "health = 200;")));
+    r.run(1);
+    const auto health = [&] { return r.game->world().find("tough")->actor->health; };
+    const auto fall = [&] {
+        r.game->world().damage(r.game->world().find("tough")->id, 60, r.game->world().player());
+        r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+        r.run(1);
+        r.game->respawn();
+        r.run(1);
+    };
+    fall();
+    CHECK(health() == 200);
+    fall();
+    CHECK(health() == 140);
+    fall();
+    CHECK(health() == 80);
+    r.run(70);
+    fall();
+    CHECK(health() == 200);
 }
 
 // Who was last at peace on a lift that has sides wakes up on it, wherever he was before.
