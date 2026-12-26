@@ -29,6 +29,7 @@ constexpr int kSearch = 800;                 // rays a step for the way over the
 constexpr float kNearGoal = 1500;         // closer than that it points straight at it
 constexpr float kLongWalk = 7000;         // to a goal further away than that one drives
 constexpr float kCarFar = 4000, kCarNear = 1500;  // from the player: the vehicle left behind, and one that waits here
+constexpr float kRoadNear = 900;  // so near a vehicle that got caught is put on it
 constexpr uint8_t kPlayerState = 1, kCarState = 2, kLevelState = 1;  // versions
 
 const char* const kPlayerPart = "player";
@@ -809,6 +810,35 @@ void Game::arriveByCar() {
     car_->driven = car_->started = true;
 }
 
+// It may have been left with its nose against a door, or a post of the level may stand right in it, which was not there yet
+// when the level began.
+void Game::readyCar(bool turn) {
+    Vehicle& v = car_->vehicle;
+    solids_->near(v.position(), 1200, car_->ground.placed);
+    if (v.makeRoom()) turn = true, log("the vehicle has room now");
+    if (assets_.roads.empty() || (!turn && v.freeAhead())) return;
+    Vec3 to = v.position() + v.forward() * 3000;
+    if (options_.story)
+        if (const Objective o = options_.story->objective(*world_); o.hasPlace) to = o.place;
+    const std::vector<RoadPoint> way = assets_.roads.route(v.position(), to);
+    const Vec3 was = v.position();
+    const auto flat = [](Vec3 a, Vec3 b) { return std::hypot(a.x - b.x, a.y - b.y); };
+    // Best on the road, which leads past what is deep and what stands about.
+    for (size_t i = 0; i + 1 < way.size() && flat(way[i].position, was) < kRoadNear; ++i) {
+        const Vec3 at = way[i].position, d = way[i + 1].position - at;
+        if (std::fabs(at.z - was.z) > 150 || flat(at, way[i + 1].position) < 10) continue;
+        if (!car_->driven && flat(at, motion_.feet) < 200) continue;
+        float z = at.z;
+        if (!floorAt(at + Vec3{0, 0, 60}, z)) continue;
+        if (v.moveTo({at.x, at.y, z}, std::atan2(d.y, d.x))) return log("the vehicle stands on the road");
+    }
+    for (const RoadPoint& p : way)
+        if (flat(p.position, was) > 400) {
+            if (v.face(std::atan2(p.position.y - was.y, p.position.x - was.x))) log("the vehicle faces the way");
+            return;
+        }
+}
+
 bool Game::onFootHere() const {
     const JobTrip* trip = options_.story ? options_.story->trip() : nullptr;
     return trip && trip->hideVehicles;
@@ -880,6 +910,7 @@ bool Game::drive(const GameInput& in) {
         jumped |= e.type == VehicleEvent::Type::Recovered;
         if (c.events.size() < 64) c.events.push_back(e);
     }
+    if (jumped) readyCar(c.vehicle.caught() || length(c.vehicle.position() - was) > 150);
     if (jumped) c.camera.reset(c.vehicle), c.trail.clear(), log("the vehicle was put back from " + std::to_string(int(was.x)) + " " + std::to_string(int(was.y)) + " " + std::to_string(int(was.z)));
     c.camera.step(c.vehicle, {std::exchange(carLook_.x, 0) + in.yaw, std::exchange(carLook_.y, 0) + in.pitch});
     c.trail.step(c.vehicle);

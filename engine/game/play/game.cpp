@@ -192,6 +192,11 @@ bool Game::start(const GameOptions& options, std::string& error) {
     if (story) world_->setTransform(world_->player(), motion_.feet, playerAxis());
     checkpoint();
     arriveByCar();
+    if (car_) {
+        // Who comes out of a door finds it ready to leave; who loads a game finds it as it was, if it can get away.
+        const Entity* spot = story && !car_->driven ? world_->find(options.story->spot()) : nullptr;
+        readyCar(spot && std::hypot(spot->origin.x - motion_.feet.x, spot->origin.y - motion_.feet.y) < 60);
+    }
     if (car_ && car_->driven) car_->driven = false, enterCar();
     return true;
 }
@@ -899,6 +904,7 @@ void Game::respawn() {
         deadFor_ = 0, hurt_ = 0, sinceHurt_ = 1e9f, healing_ = 0, fade_ = 1;
         // Not in front of the same guns again.
         car_->vehicle.goBack(kBackOnRoad);
+        readyCar(true);
         car_->vehicle.takeEvents();
         car_->camera.reset(car_->vehicle), car_->trail.clear();
         motion_ = CharacterMotion();

@@ -92,13 +92,22 @@ public:
     float scraping() const { return scraping_; }  // speed at which the body slides along something
 
     // Wants to drive but gets nowhere, or lies on its back. It helps itself when it lies on its back, or when neither
-    // driving ahead nor back got it anywhere; pushing against a wall is no reason.
-    bool stuck() const { return stuckFor_ > 1.5f || overFor_ > 0.5f; }
+    // driving ahead nor back got it anywhere, or only to and fro in a pocket; pushing against a wall is no reason.
+    bool stuck() const { return stuckFor_ > 1.5f || overFor_ > 0.5f || (pocketFor_ > 5 && turns_ >= 2); }
     void recover();
     int recoveries() const { return recoveries_; }
+    bool caught() const { return again_ > 0; }  // the last time was not the first one there
 
-    // Back to a place where it drove a while ago, at least so far from here if there is one.
+    // Back to a place where it drove a while ago, at least so far from here if there is one, best with room around.
     void goBack(float distance);
+    // For where it was left, once everything that stands there is known: out of what it is in, to where it can drive
+    // off; `plenty`: to where there is room on all sides. True if that moved it.
+    bool makeRoom(bool plenty = false);
+    // Turns it on the spot about that way, if it fits and has room ahead then.
+    bool face(float yaw);
+    // Stands it there, if it fits and has room on all sides.
+    bool moveTo(Vec3 at, float yaw);
+    bool freeAhead() const { return runs({centre_, rotation_}, 330); }
 
     // ---- For collisions with other vehicles, explosions and the like.
     struct Ball {
@@ -139,8 +148,16 @@ private:
     float touching(Vec3 centre, Quat rotation) const;  // how deep the body is in something
     void bodyContacts(Vec3 middle, const Ball& b, Vec3 centre, float margin, std::vector<SphereContact>& out) const;
     bool buried(Vec3 middle) const;
-    // The nearest place around where it fits and can drive off.
-    bool freeNear(Safe& out) const;
+    // What there is around a place: Some is enough to move at all, Plenty goes on ahead for a few lengths and has firm
+    // ground on all sides.
+    enum class Room : uint8_t { None, Some, Plenty };
+    Room room(const Safe& s) const;
+    bool runs(const Safe& s, float way) const;  // on along its own line, backwards if negative
+    bool fits(const Safe& s) const;
+    // The nearest place around where it fits and can drive off, at least so far away.
+    bool freeNear(Safe& out, float least = 0) const;
+    bool isBad(Vec3 at) const;
+    bool takeSafe(Safe& out, float least);  // the last one that it came by at least so far from here
     bool standAt(Vec3 near, float yaw, Safe& out) const;
     void settleAt(const Safe& s);
     bool near(Vec3 feet) const;
@@ -164,6 +181,11 @@ private:
     float airborne_ = 0, fall_ = 0;
     float stuckFor_ = 0, overFor_ = 0, goneFor_ = 0, sinceSafe_ = 0;
     Vec3 stuckAt_;
+    Vec3 pocketAt_;          // where it has been going to and fro
+    std::deque<Vec3> bad_;  // from where it was put back lately
+    float pocketFor_ = 0;
+    int turns_ = 0, again_ = 0;  // between ahead and back in there; how often it was put back from about here lately
+    bool wasBack_ = false;
     std::deque<Safe> safe_;  // newest at the back
     Safe start_;
     int recoveries_ = 0;
