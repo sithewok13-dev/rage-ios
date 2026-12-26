@@ -854,12 +854,12 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
         const Vec4 tint = def.trail == ProjectileDef::Trail::Plasma ? Vec4{0.45f, 1, 0.75f, 0.9f} : Vec4{0.35f, 0.6f, 1, 0.9f};
         const float size = clampf(def.blastRadius, 60, 400);
         glow(at, size, tint, 0.35f), glow(at, size * 0.45f, {1, 1, 1, 0.9f}, 0.2f);
-        for (int i = 0; i < 10; ++i) glow(at + normalize(Vec3{random(-1, 1), random(-1, 1), random(-0.3f, 1)}) * (size * random(0.15f, 0.5f)), random(12, 30), tint, random(0.2f, 0.6f));
+        for (int i = 0; i < 10; ++i) glow(at + normalize(Vec3{looks(-1, 1), looks(-1, 1), looks(-0.3f, 1)}) * (size * looks(0.15f, 0.5f)), looks(12, 30), tint, looks(0.2f, 0.6f));
     } else {
         const bool shown = burst(at, false);
         for (int i = 0; i < 7 && !shown; ++i) {
-            const Vec3 way{random(-1, 1), random(-1, 1), random(0.2f, 1)};
-            effects_.push_back({Effect::Kind::Dust, at + way * 24, way * 90, 0, random(0.7f, 1.3f), random(70, 130)});
+            const Vec3 way{looks(-1, 1), looks(-1, 1), looks(0.2f, 1)};
+            effects_.push_back({Effect::Kind::Dust, at + way * 24, way * 90, 0, looks(0.7f, 1.3f), looks(70, 130)});
         }
         if (!shown) effects_.push_back({Effect::Kind::Flash, at + Vec3{0, 0, 14}, {}, 0, 0.14f, 260});
     }
@@ -926,7 +926,7 @@ void Game::electrify(const ProjectileDef& def, Vec3 at, EntityId by) {
         const float bottom = std::max(water.min.z - 160, std::min(water.min.z, at.z) - 40);
         const auto in = [&](Vec3 p, float up) { return p.x > water.min.x - 8 && p.x < water.max.x + 8 && p.y > water.min.y - 8 && p.y < water.max.y + 8 && p.z + up > bottom && p.z < water.max.z + 8; };
         if (!in(at, 0)) continue;
-        for (int i = 0; i < 12; ++i) glow({random(water.min.x, water.max.x), random(water.min.y, water.max.y), water.max.z + 4}, random(30, 70), {0.4f, 0.65f, 1, 0.8f}, random(0.3f, 0.9f));
+        for (int i = 0; i < 12; ++i) glow({looks(water.min.x, water.max.x), looks(water.min.y, water.max.y), water.max.z + 4}, looks(30, 70), {0.4f, 0.65f, 1, 0.8f}, looks(0.3f, 0.9f));
         log("water is live");
         for (const std::unique_ptr<Bandit>& b : bandits_) {
             const Entity* who = world_->get(b->entity());

@@ -409,7 +409,7 @@ private:
             if ((s.grounded = g.solids().trace(s.at, s.at - Vec3{0, 0, kDustHeight}, kShotContents, hit))) s.ground = hit.position.z;
         }
         if (!s.grounded) return;
-        const float way = g.random(0, 2 * kPi), out = g.random(150, 550), much = 1 - (s.at.z - s.ground) / kDustHeight;
+        const float way = g.looks(0, 2 * kPi), out = g.looks(150, 550), much = 1 - (s.at.z - s.ground) / kDustHeight;
         const Vec3 d{std::cos(way), std::sin(way), 0};
         g.puff(Vec3{s.at.x, s.at.y, s.ground + 25} + d * out, d * 260 + Vec3{0, 0, 25}, 190, {0.42f, 0.37f, 0.3f, 0.32f * much}, 1.5f);
     }

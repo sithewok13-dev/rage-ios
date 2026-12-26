@@ -247,7 +247,6 @@ public:
             if (pictures && !missing.empty()) return error = Campaign::missingText(missing), false;
             level = campaign->level();
             options.story = &campaign->story();
-            options.noWayTo = pictures ? campaign->wayCheck() : nullptr;
         }
         nextFilm = filmEvery / 4;  // the clock starts again
         return again ? startGame(error) : open(error);

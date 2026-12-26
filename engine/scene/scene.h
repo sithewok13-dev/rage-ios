@@ -241,7 +241,7 @@ struct Material {
     float nearFade = 0;              // Blend only: thinner the nearer it is, all of it from 1 / nearFade units on; 0: never
     float softDepth = 0;             // Blend only: fades out on the last units in front of what is solid; 0: never
     bool edgeFade = false;           // Blend only: thinner the more it is seen from the side, and nothing from behind
-    bool filter = false;             // sprites only: multiplies what is behind with its colour, as far as its alpha says
+    bool filter = false;             // Blend only: multiplies what is behind with its colour, as far as its alpha says
     bool sky = false;                // neither fog nor the light around it changes it
 
     uint32_t virtualTexture = kNone;  // index into Scene::virtualTextures; replaces albedoTexture

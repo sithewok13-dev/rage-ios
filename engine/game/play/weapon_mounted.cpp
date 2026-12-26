@@ -85,7 +85,7 @@ public:
         void struck(Game& g, const Harm& harm, Vec3, Vec3, EntityId) override {
             if (!there() || (health -= std::max(0.0f, harm.damage)) > 0) return;
             g.log("shield gone " + gun->name());
-            for (int i = 0; i < 4; ++i) g.puff(middle(), {g.random(-90, 90), g.random(-90, 90), g.random(10, 90)}, 8, {1, 0.7f, 0.3f, 1}, 0.4f);
+            for (int i = 0; i < 4; ++i) g.puff(middle(), {g.looks(-90, 90), g.looks(-90, 90), g.looks(10, 90)}, 8, {1, 0.7f, 0.3f, 1}, 0.4f);
         }
     };
 
@@ -219,7 +219,7 @@ public:
         broken_ = true, health_ = 0;
         g.log("destroyed " + name_);
         g.flash(pivot(), 170), g.glow(pivot(), 140, {1, 0.55f, 0.2f, 1}, 0.35f);
-        for (int i = 0; i < 6; ++i) g.puff(pivot(), {g.random(-50, 50), g.random(-50, 50), g.random(20, 80)}, g.random(40, 80), {0.16f, 0.15f, 0.14f, 0.8f}, g.random(0.8f, 1.6f));
+        for (int i = 0; i < 6; ++i) g.puff(pivot(), {g.looks(-50, 50), g.looks(-50, 50), g.looks(20, 80)}, g.looks(40, 80), {0.16f, 0.15f, 0.14f, 0.8f}, g.looks(0.8f, 1.6f));
         g.world().emit(Event::Type::Died, id_, by);
     }
 
@@ -311,7 +311,7 @@ private:
     void smoke(Game& g) {
         if (!heat_.over || (puff_ -= kStep) > 0) return;
         puff_ = 0.12f;
-        g.puff(muzzle(), {g.random(-6, 6), g.random(-6, 6), 40}, 12, {0.6f, 0.6f, 0.6f, 0.4f}, 1.1f);
+        g.puff(muzzle(), {g.looks(-6, 6), g.looks(-6, 6), 40}, 12, {0.6f, 0.6f, 0.6f, 0.4f}, 1.1f);
     }
     void quiet(Game& g) {
         fireLoop(g, false);
@@ -384,7 +384,7 @@ private:
         dir = g.assisted(from, dir, 1, kAssistTo);
         const Vec3 met = g.fireRays(weapon_, from, dir, weapon_.spread);
         if (++shots_ % 2 == 0 || weapon_.interval > 0.05f) g.tracer(from, met);
-        g.flash(from, g.random(18, 30));
+        g.flash(from, g.looks(18, 30));
         if (!weapon_.shotSound.empty()) g.sound(weapon_.shotSound, from, fireSound_);
         shake_ = g.random(-1, 1);
     }

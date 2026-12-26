@@ -201,7 +201,7 @@ private:
                 look.kind = SurfaceLook::Kind::Plain;
                 look.mapped = true;
                 look.mapping = decl.mapping;
-                look.material = pageMaterial(decl.pageFile, false, state.alphaTest, m.twoSided);
+                look.material = pageMaterial(decl.pageFile, false, state.alphaTest, m.twoSided, state.blend == SurfaceBlend::Add);  // holograms, the shine on an eye
                 if (look.material == kNone) {
                     ++report_.missingTextures;
                     m.baseColor = {0.3f, 0.3f, 0.3f, 1};
@@ -254,7 +254,7 @@ private:
 
     // The material for everything that shows pages of one file in the same way, or kNone without the file.
     // Surfaces of the level (`baked`) are already lit.
-    uint32_t pageMaterial(const std::string& file, bool baked, bool masked, bool twoSided) {
+    uint32_t pageMaterial(const std::string& file, bool baked, bool masked, bool twoSided, bool glows = false) {
         const auto source = std::make_tuple(file, baked, masked);
         auto known = sources_.find(source);
         if (known == sources_.end()) {
@@ -274,12 +274,13 @@ private:
             known = sources_.emplace(source, index).first;
         }
         if (known->second == kNone) return kNone;
-        auto [it, fresh] = pageMaterials_.try_emplace(std::make_pair(known->second, twoSided));
+        auto [it, fresh] = pageMaterials_.try_emplace(std::make_tuple(known->second, twoSided, glows));
         if (fresh) {
             Material m;
-            m.name = file + (masked ? " masked" : "") + (twoSided ? " two-sided" : "");
+            m.name = file + (masked ? " masked" : "") + (twoSided ? " two-sided" : "") + (glows ? " added" : "");
             m.unlit = baked;
-            m.alphaMode = masked ? AlphaMode::Mask : AlphaMode::Opaque;
+            m.alphaMode = glows ? AlphaMode::Blend : masked ? AlphaMode::Mask : AlphaMode::Opaque;
+            m.glow = glows ? 1 : 0;
             m.twoSided = twoSided;
             m.virtualTexture = known->second;
             it->second = addMaterial(m);
@@ -294,9 +295,8 @@ private:
         m.name = name;
         m.unlit = true, m.sky = sky;
         m.twoSided = twoSided;
-        // Decals: sprites can multiply, which other blended surfaces only imitate.
-        m.filter = forSprites && blend == SurfaceBlend::MultiplyAlpha;
-        if (m.filter) blend = ignoresAlpha ? SurfaceBlend::Add : SurfaceBlend::Alpha;
+        m.filter = blend == SurfaceBlend::Multiply || blend == SurfaceBlend::MultiplyAlpha;
+        if (m.filter) blend = ignoresAlpha || blend == SurfaceBlend::Multiply ? SurfaceBlend::Add : SurfaceBlend::Alpha;
         else if (blend == SurfaceBlend::Add || blend == SurfaceBlend::AddAlpha) m.glow = 1;
         m.alphaMode = blend != SurfaceBlend::Opaque ? AlphaMode::Blend : alphaTest ? AlphaMode::Mask : AlphaMode::Opaque;
         const auto key = std::make_pair(image, int(blend) + 16 * int(face) + (forSprites ? 1024 : 0));
@@ -430,8 +430,6 @@ private:
                 case SurfaceBlend::Premultiplied:
                     for (int c = 0; c < 3; ++c) p[c] = uint8_t(p[3] ? std::min(255, p[c] * 255 / p[3]) : 0);
                     break;
-                case SurfaceBlend::Multiply: black(255 - luma); break;
-                case SurfaceBlend::MultiplyAlpha: black(p[3] - luma); break;
                 case SurfaceBlend::InverseMultiply: black(luma); break;
                 default: break;
             }
@@ -453,7 +451,7 @@ private:
     RageLevelReport& report_;
     RenderProgSet programs_;
     std::map<std::tuple<std::string, bool, bool>, uint32_t> sources_;     // to Scene::virtualTextures
-    std::map<std::pair<uint32_t, bool>, uint32_t> pageMaterials_;
+    std::map<std::tuple<uint32_t, bool, bool>, uint32_t> pageMaterials_;
     std::map<std::string, SurfaceLook> looks_;
     std::map<std::pair<std::string, int>, uint32_t> textures_;
 };

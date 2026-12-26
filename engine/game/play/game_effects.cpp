@@ -55,13 +55,13 @@ void Game::impact(const TraceHit& hit, bool quiet, bool mark) {
     const uint32_t hole = assets_.particles.mark(kBulletHole);
     if (def) {
         // Of a load of shot only some raise dust: one cloud hides the next.
-        if (!quiet || random(0, 1) < 0.25f) show_.start(def, hit.position + hit.normal, hit.normal, 0.6f);
+        if (!quiet || looks(0, 1) < 0.25f) show_.start(def, hit.position + hit.normal, hit.normal, 0.6f);
     } else {
         effects_.push_back({Effect::Kind::Dust, hit.position + hit.normal * 3, hit.normal * 30, 0, 0.5f, 14});
         effects_.push_back({Effect::Kind::Spark, hit.position + hit.normal, hit.normal, 0, 0.07f, 6});
     }
     if (!mark) return;
-    if (hole != kNone) return show_.mark(hole, hit.position, hit.normal, random(7, 10), 60, random(0, 6.28f));
+    if (hole != kNone) return show_.mark(hole, hit.position, hit.normal, looks(7, 10), 60, looks(0, 6.28f));
     marks_.push_back({Effect::Kind::Mark, hit.position + hit.normal * 0.3f, hit.normal, 0, 0, 3.2f});
     if (marks_.size() > 48) marks_.pop_front();
 }
@@ -77,8 +77,8 @@ void Game::flash(Vec3 at, float size, Vec3 direction) {
 void Game::blood(Vec3 at, Vec3 away) {
     if (const auto def = assets_.particles.find(kBodyHit)) return show_.start(def, at, -away);
     for (int i = 0; i < 3; ++i) {
-        const Vec3 v = away * 40 + Vec3{random(-30, 30), random(-30, 30), random(0, 40)};
-        effects_.push_back({Effect::Kind::Blood, at, v, 0, random(0.25f, 0.4f), random(7, 12)});
+        const Vec3 v = away * 40 + Vec3{looks(-30, 30), looks(-30, 30), looks(0, 40)};
+        effects_.push_back({Effect::Kind::Blood, at, v, 0, looks(0.25f, 0.4f), looks(7, 12)});
     }
 }
 
@@ -89,7 +89,7 @@ bool Game::burst(Vec3 at, bool big) {
     const bool stands = solids_ && solids_->trace(at + Vec3{0, 0, 12}, at - Vec3{0, 0, 60}, 1, ground);
     show_.start(def, stands ? ground.position + ground.normal : at, stands ? ground.normal : Vec3{0, 0, 1}, big ? 1.5f : 1.0f);
     if (const auto light = assets_.particles.find(kBlastLight)) show_.start(light, at, Vec3{0, 0, 1});
-    if (stands) show_.mark(assets_.particles.mark(kScorch), ground.position, ground.normal, big ? 340.0f : 230.0f, 60, random(0, 6.28f));
+    if (stands) show_.mark(assets_.particles.mark(kScorch), ground.position, ground.normal, big ? 340.0f : 230.0f, 60, looks(0, 6.28f));
     return true;
 }
 
