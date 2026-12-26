@@ -130,16 +130,18 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
                 return s.kind != Kind::Loop || s.seconds == 0;
             }
             told_.clip = by ? via : alias, told_.then = by ? alias : "", told_.loop = !by && s.kind != Kind::Play, told_.played = false;
-            told_.begun = s.kind == Kind::Play && !s.flag ? s.text : "", told_.way = false;
+            told_.begun = s.kind != Kind::Loop && !by && !s.flag ? s.text : "", told_.way = false;
             // Over a rail, up to a roof, down into a hole: nothing is in the way of that.
-            const std::shared_ptr<const AnimClip> c = s.kind == Kind::Play && !by ? clip(game, alias) : nullptr;
-            if (c && !turret_ && length(c->endRoot().translation) > kCarries && startWay(game, State::Traverse, {alias}, motion_.feet, yaw_, nullptr)) {
+            // So does a pose that leads up or down, a ride on a rope; others that move are walks to go on with.
+            const std::shared_ptr<const AnimClip> c = s.kind != Kind::Loop && !by ? clip(game, alias) : nullptr;
+            const Vec3 far = c ? c->endRoot().translation : Vec3{};
+            if (!turret_ && (s.kind == Kind::Play ? length(far) > kCarries : std::fabs(far.z) > kStep) && startWay(game, State::Traverse, {alias}, motion_.feet, yaw_, nullptr)) {
                 way_.after = State::Idle;
                 told_.way = true, told_.clip.clear();
                 if (const Entity* self = game.world().get(entity_)) game.log("acts " + self->name + " " + s.text.substr(s.text.rfind('/') + 1));
             }
         }
-        if (told_.way && s.kind == Kind::Play) {
+        if (told_.way && s.kind != Kind::Loop) {
             if (state_ == State::Traverse && s.flag) return t > kLongest;
             if (state_ != State::Traverse) told_.way = false, told_.played = true, homeYaw_ = yaw_;
             if (s.flag) told_.begun.clear();
