@@ -23,6 +23,9 @@ public:
         const bool late = !restored_ && game.story() && game.story()->extras().count("part scenes " + game.world().map());
         for (const Entity& e : game.world().entities())
             if (e.present()) start(game, e, late);
+        if (restored_)
+            for (const Entity& e : game.world().entities())
+                if (const SceneLogic* const s = e.className == "idTarget_ActionScript" ? sceneOf(game.world().get(e.id)) : nullptr) s->remind(game.world(), *this);
         for (const auto& b : game.bandits())
             if (const Entity* e = game.world().get(b->entity()); e && unarmed_.count(e->name)) b->setUnarmed(true);
         for (auto it = runs_.begin(); it != runs_.end();) it = it->second.steps.empty() && !it->second.over && game.world().find(it->first) == nullptr ? runs_.erase(it) : std::next(it);
@@ -191,17 +194,8 @@ private:
         if (r.over || r.step == 0) return;
         // In the middle of it. How he was to do things came before; where he stood is not known, so that he walks anew.
         for (size_t i = 0; i < std::min<size_t>(r.step, r.steps.size()); ++i)
-            switch (r.steps[i].kind) {
-            case SceneStep::Kind::Abort:
-            case SceneStep::Kind::Gait:
-            case SceneStep::Kind::Ready:
-            case SceneStep::Kind::Know:
-            case SceneStep::Kind::Harm:
-            case SceneStep::Kind::Focus:
+            if (isManner(r.steps[i]))
                 if (Bandit* const b = find(game, e.id)) b->obey(game, r.steps[i], 0), had_.insert(e.id);
-                break;
-            default: break;
-            }
         if (r.step < r.steps.size() && r.steps[r.step].kind != SceneStep::Kind::Wait) r.ticks = 0;
     }
 

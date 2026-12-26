@@ -263,6 +263,27 @@ void SceneLogic::resumed(World&, Entity&) {
         if (r.step < steps_.size() && steps_[r.step].kind != Kind::Wait) r.ticks = 0;
 }
 
+bool isManner(const SceneStep& step) {
+    switch (step.kind) {
+    case Kind::Abort:
+    case Kind::Gait:
+    case Kind::Ready:
+    case Kind::Know:
+    case Kind::Harm:
+    case Kind::Focus: return true;
+    default: return false;
+    }
+}
+
+void SceneLogic::remind(World& world, SceneStage& stage) const {
+    for (const Run& r : runs_) {
+        const Entity* const e = world.find(r.actor);
+        if (!e || !e->actor || e->actor->dead || !stage.moves(e->id)) continue;
+        for (size_t i = 0; i < std::min<size_t>(r.step, steps_.size()); ++i)
+            if (isManner(steps_[i])) stage.act(world, e->id, steps_[i], 0);
+    }
+}
+
 SceneLogic* sceneOf(Entity* e) {
     return e && e->active && e->className == "idTarget_ActionScript" ? dynamic_cast<SceneLogic*>(e->logic.get()) : nullptr;
 }
