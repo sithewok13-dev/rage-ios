@@ -29,6 +29,8 @@ public:
     void turnTo(World& world, Entity& self, Vec3 angles);  // the shorter way about each axis
     // Degrees per second. With a time for slowing down it comes to rest after its time, otherwise never.
     void spin(World& world, Entity& self, Vec3 perSecond);
+    // To and fro for ever. Guess: `speed` and `phase` as a sine takes them, in radians.
+    void sway(World& world, Entity& self, float speed, float phase, Vec3 depth);
     void stopMoving() { way_ = Way::None; }
     void stopTurning() { turn_ = Turn::None; }
     void setAngles(World& world, Entity& self, Vec3 angles);
@@ -45,9 +47,10 @@ public:
 
 private:
     enum class Way : uint8_t { None, Line, Spline };
-    enum class Turn : uint8_t { None, Once, Endless };
+    enum class Turn : uint8_t { None, Once, Endless, Sway };
     void place(World& world, Entity& self, Vec3 origin, const Axis& axis);
     void startTurn(World& world, Entity& self, Turn turn, Vec3 change);
+    Vec3 turned(float seconds) const;  // since the start
 
     Way way_ = Way::None;
     Turn turn_ = Turn::None;
@@ -56,8 +59,8 @@ private:
     std::vector<Vec3> points_;  // of the spline; not saved
     std::vector<float> lengths_;
     uint64_t moveStart_ = 0, moveTicks_ = 0, turnStart_ = 0, turnTicks_ = 0;
-    float moveUp_ = 0, moveDown_ = 0, turnUp_ = 0, turnDown_ = 0;
-    Vec3 turnFrom_, change_;    // for ever: per second
+    float moveUp_ = 0, moveDown_ = 0, turnUp_ = 0, turnDown_ = 0;  // the last two are speed and phase when it sways
+    Vec3 turnFrom_, change_;    // for ever: per second; swaying: the most
     Vec3 now_;                  // the angles it has, which may be beyond a full circle
 };
 

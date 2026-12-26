@@ -150,6 +150,22 @@ void ScriptMotion::spin(World& world, Entity& self, Vec3 perSecond) {
     startTurn(world, self, Turn::Endless, perSecond);
 }
 
+void ScriptMotion::sway(World& world, Entity& self, float speed, float phase, Vec3 depth) {
+    if (!std::isfinite(speed) || !std::isfinite(phase) || !isFinite(depth)) return;
+    startTurn(world, self, Turn::Sway, depth);
+    turnUp_ = clampf(speed, -60, 60), turnDown_ = std::fmod(phase, 2 * kPi);
+}
+
+Vec3 ScriptMotion::turned(float t) const {
+    switch (turn_) {
+    case Turn::Once: return change_ * easedPart(t * kTicksPerSecond, float(turnTicks_), turnUp_ * kTicksPerSecond, turnDown_ * kTicksPerSecond);
+    case Turn::Endless: return change_ * (t < turnUp_ ? t * t / (2 * turnUp_) : t - turnUp_ / 2);
+    case Turn::Sway: return change_ * std::sin(std::fmod(turnUp_ * t, 2 * kPi) + turnDown_);
+    case Turn::None: break;
+    }
+    return {};
+}
+
 void ScriptMotion::setAngles(World& world, Entity& self, Vec3 a) {
     if (!isFinite(a)) return;
     turn_ = Turn::None;
@@ -170,8 +186,7 @@ void ScriptMotion::rebase(World& world, const Entity& self, EntityId parent) {
     const Axis& a = self.axis;
     now_ = anglesOf(p ? Axis{p->axis.toLocal(a.x), p->axis.toLocal(a.y), p->axis.toLocal(a.z)} : a);
     const float t = float(world.tick() - turnStart_) / kTicksPerSecond;
-    turnFrom_ = now_ - (turn_ == Turn::Once ? change_ * easedPart(t, float(turnTicks_) / kTicksPerSecond, turnUp_, turnDown_)
-                                            : change_ * (t < turnUp_ ? t * t / (2 * turnUp_) : t - turnUp_ / 2));
+    turnFrom_ = now_ - turned(t);
 }
 
 void ScriptMotion::place(World& world, Entity& self, Vec3 origin, const Axis& axis) {
@@ -210,11 +225,10 @@ void ScriptMotion::tick(World& world, Entity& self) {
     if (turn_ != Turn::None) {
         const uint64_t ticks = world.tick() - turnStart_;
         const float t = float(double(ticks) / kTicksPerSecond);
+        now_ = turnFrom_ + turned(t);
         if (turn_ == Turn::Once) {
-            now_ = turnFrom_ + change_ * easedPart(float(ticks), float(turnTicks_), turnUp_ * kTicksPerSecond, turnDown_ * kTicksPerSecond);
             if (ticks >= turnTicks_) now_ = turnFrom_ + change_, turn_ = Turn::None;
-        } else {
-            now_ = turnFrom_ + change_ * (t < turnUp_ ? t * t / (2 * turnUp_) : t - turnUp_ / 2);
+        } else if (turn_ == Turn::Endless) {
             // Large numbers would make it jerk.
             if (t > turnUp_ + 60) {
                 for (int i = 0; i < 3; ++i) turnFrom_[i] = std::fmod(now_[i], 360.f);
@@ -229,7 +243,7 @@ void ScriptMotion::tick(World& world, Entity& self) {
 
 void ScriptMotion::state(StateIo& io) {
     io.io(time), io.io(accelerate), io.io(decelerate), io.io(speed);
-    io.enumeration(way_, Way::Spline), io.enumeration(turn_, Turn::Endless);
+    io.enumeration(way_, Way::Spline), io.enumeration(turn_, Turn::Sway);
     io.io(from_), io.io(to_), io.io(spline_), io.io(moveStart_), io.io(moveTicks_), io.io(turnStart_), io.io(turnTicks_);
     io.io(moveUp_), io.io(moveDown_), io.io(turnUp_), io.io(turnDown_), io.io(turnFrom_), io.io(change_), io.io(now_);
     if (io.reading()) points_.clear(), lengths_.clear();

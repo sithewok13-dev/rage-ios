@@ -28,7 +28,11 @@ public:
     void supply(World&, Entity&, bool to, EntityId) override { power = to; }  // from the net of the panels
     bool powered() const override { return on && power; }
     // The rest is saved by the part that runs it.
-    void state(StateIo& io) override { io.io(health), io.io(ours); }
+    void state(StateIo& io) override {
+        // Before there was more to a turret than its power, a save held only that.
+        if (io.reading() && io.left() < 5) return io.io(on), io.io(power);
+        io.io(health), io.io(ours);
+    }
 
     bool on = true, power = true, broken = false, startsOff = false;
     float health = 100;  // of one that the player put up in an earlier version; gadget_part.cpp takes those over

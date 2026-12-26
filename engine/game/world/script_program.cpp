@@ -224,6 +224,7 @@ const std::map<std::string, double>& constantNames() {
         {"DIR_UP", c::kUp}, {"DIR_DOWN", c::kDown}, {"DIR_LEFT", c::kLeft}, {"DIR_RIGHT", c::kRight}, {"DIR_FORWARD", c::kForward}, {"DIR_BACK", c::kBack},
         {"DIR_REL_UP", c::kOwnUp}, {"DIR_REL_DOWN", c::kOwnDown}, {"DIR_REL_LEFT", c::kOwnLeft}, {"DIR_REL_RIGHT", c::kOwnRight}, {"DIR_REL_FORWARD", c::kOwnForward}, {"DIR_REL_BACK", c::kOwnBack},
         {"AIACTION_FALSE", 0}, {"AIACTION_TRUE", 1}, {"TURN_NONE", 0}, {"TURN_LEFT", 1}, {"TURN_RIGHT", 2},
+        {"CONTENTS_SOLID", c::kSolid},
         {"X_AXIS", 0}, {"Y_AXIS", 1}, {"Z_AXIS", 2},
         {"ENTITYTYPE_LIVINGAI", c::kLivingAi}, {"ENTITYTYPE_DEADAI", c::kDeadAi},
         {"GAME_FPS", 60}, {"M_PI", 3.14159265358979323846}};
@@ -604,6 +605,7 @@ private:
         if (to.kind == Place::Kind::Value) stop("nothing that could be set");
         const auto value = [&] {
             if (one) emit(Op::Push, constant(ScriptValue::of(1.0)));
+            else if (now().kind == Kind::Name && ahead().kind == Kind::Mark && ahead().text == "=") several();
             else expression();
             if (op) emit(Op::Two, op);
         };
@@ -620,6 +622,15 @@ private:
         value();
         if (to.part >= 0) emit(Op::SetPart, to.part);
         emit(to.kind == Place::Kind::Local ? Op::SetLocal : to.kind == Place::Kind::Member ? Op::SetMember : Op::SetGlobal, to.slot);
+    }
+
+    // The rest of a = b = c: b gets it first, and then its value is what a gets.
+    void several() {
+        const Deeper deeper(*this);
+        const Place place = prefix();
+        want("=");
+        assign(place, 0, false);
+        load(place);
     }
 
     void load(const Place& p) {

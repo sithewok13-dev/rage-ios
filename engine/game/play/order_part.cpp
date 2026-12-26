@@ -88,8 +88,9 @@ public:
         std::set<EntityId> acting;
         for (const Entity& e : world.entities())
             if (const SceneLogic* s = e.className == "idTarget_ActionScript" ? sceneOf(world.get(e.id)) : nullptr; s && s->running())
-                for (const std::string& t : e.targets)
-                    if (const Entity* who = s->has(lowerName(t)) ? world.find(t) : nullptr) acting.insert(who->id);
+                // Not its targets: those may be the spawners that brought them.
+                for (const std::string& name : s->actors())
+                    if (const Entity* who = world.find(name)) acting.insert(who->id);
         std::map<EntityId, bool> told;
         for (auto& [name, r] : runs_) {
             if (r.over) continue;
