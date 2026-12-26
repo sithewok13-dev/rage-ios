@@ -138,6 +138,22 @@ TEST(there_has_to_be_room_for_it) {
     CHECK(r.logged("put down") == 0 && r.hud().gadgets == 1 && !r.hud().text.empty());
 }
 
+TEST(turrets_do_not_stand_in_each_other) {
+    Yard r;
+    CHECK(r.start(""));
+    r.game->give("deployable/turret", 2);
+    r.run(0.2);
+    CHECK(r.game->useItem("deployable/turret"));
+    r.run(0.2);
+    r.game->useItem("deployable/turret");
+    CHECK(r.logged("put down") == 1 && r.game->inventory().count("deployable/turret") == 1);
+    r.game->placePlayer({0, 300, 0}, 0);
+    r.run(0.5);
+    CHECK(r.game->useItem("deployable/turret"));
+    r.run(0.1);
+    CHECK(r.logged("put down") == 2);
+}
+
 TEST(others_can_break_a_turret_but_not_the_player) {
     Yard r;
     CHECK(r.start(""));

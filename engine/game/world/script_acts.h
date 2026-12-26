@@ -7,6 +7,9 @@
 
 namespace rage::game {
 
+// The text of the signal that a charge has been laid; its value is the seconds until it goes off.
+inline constexpr const char* kChargeLaid = "charge laid";
+
 // One thing that a script does, some time after it was called.
 struct Act {
     enum What : uint8_t { Show, Hide, Remove, Fire, Targets, Sound, Open, Turn, Give, Move, Say, Line, Lock, Unlock };

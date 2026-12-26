@@ -291,6 +291,12 @@ TEST(gun_fires_reloads_and_runs_dry) {
     for (int i = 0; i < 600; ++i) fired += g.step(dt, i % 12 == 0, false, false).fired;
     CHECK(fired == 1 + 5 && g.clip() == 0 && g.reserve() == 0);
     CHECK(g.step(dt, true, false, false).dry);
+    // Pulling on and on does not keep a slow one from being reloaded.
+    d.interval = 0.9f;
+    g = Gun();
+    g.equip(d, 0, 6, 1.0f);
+    for (int i = 0; i < 240; ++i) g.step(dt, i % 19 == 0, false, false);
+    CHECK(g.clip() + g.reserve() < 6);
 
     std::mt19937 rng(3);
     float widest = 0;
@@ -413,6 +419,44 @@ TEST(player_dies_and_comes_back) {
     r.game->placePlayer({20000, 0, 0}, 0);
     r.run(9);
     CHECK(r.logged("respawn") >= 2 && std::fabs(r.game->playerFeet().x) < 5000);
+}
+
+TEST(who_is_back_has_some_peace_and_rounds) {
+    Rig r;
+    GameOptions o;
+    o.damageToPlayer = 10;
+    CHECK(r.start(entity("guy", "idAI2", at(500, 0, 0) + facing(-1, 0) + carries("weapon/rifle") + "health = 100000;"), o));
+    const auto lives = [&] {
+        double from = r.game->seconds();
+        for (int i = 0; i < 60 * 60 && r.game->playerAlive(); ++i) r.run(1 / 60.0);
+        CHECK(!r.game->playerAlive());
+        return r.game->seconds() - from;
+    };
+    const auto back = [&] {
+        r.game->respawn();
+        const Gun& g = r.game->gun();
+        CHECK(r.game->spared() && (g.def().melee || g.clip() + g.reserve() >= 2 * g.def().clipSize));
+    };
+    lives(), back();
+    CHECK(lives() > 6);
+    back();
+    CHECK(lives() > 12);  // the same fight again
+}
+
+TEST(a_bandage_goes_on_through_a_hit_and_is_not_doubled) {
+    Rig r;
+    CHECK(r.start(""));
+    r.game->give("inventory/health/bandage", 3, true);
+    r.game->hurtPlayer(80, {100, 0, 50}, kNoEntity);
+    r.run(0.1);
+    const int had = r.game->hud().bandages;
+    GameInput heal, none;
+    heal.heal = true;
+    r.run(0.05, heal), r.run(0.1, none), r.run(0.05, heal), r.run(0.1, none);
+    CHECK(had > 0 && r.game->hud().bandages == had - 1);
+    r.game->hurtPlayer(10, {100, 0, 50}, kNoEntity);
+    r.run(1.6);
+    CHECK(r.game->hud().health > 95);
 }
 
 TEST(mission_is_tracked_to_its_end) {

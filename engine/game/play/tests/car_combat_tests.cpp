@@ -1,5 +1,6 @@
 // Fights between vehicles, in a level made up for it. The rules without a Game are tested in vehicle/tests.
 #include "engine/game/play/car_combat.h"
+#include "engine/game/world/script_acts.h"
 
 #include "engine/game/play/part.h"
 #include "engine/game/play/projectile.h"
@@ -106,6 +107,22 @@ TEST(vehicles_of_the_level_come_and_attack) {
     CHECK(r.logged("vehicle near attacks") == 1);
     // On foot its gun hurts him.
     CHECK(r.game->hud().health < 100);
+}
+
+TEST(vehicles_leave_somebody_on_foot_time_to_recover) {
+    Road r;
+    CHECK(r.begin(Road::enemy("a", 3000, 0) + Road::enemy("b", 3000, 1200) + Road::enemy("c", 3000, -1200)));
+    r.run(90);
+    CHECK(r.logged("vehicle a attacks") > 0 && r.logged("Died player1") == 0);
+    // And they let him be for a while after a charge of his.
+    Road q;
+    CHECK(q.begin(Road::enemy("a", 3000, 0) + entity("charge", "idTarget_Timer", at(0, 0, 0))));
+    q.run(0.2);
+    q.game->world().emit(Event::Type::Signal, q.game->world().find("charge")->id, kNoEntity, kChargeLaid, {}, 5);
+    q.run(20);
+    CHECK(q.game->hud().health == 100);
+    q.run(20);
+    CHECK(q.logged("vehicle a attacks") > 0);
 }
 
 // It may circle there for good, so waiting for it to go away would mean never to save again.
