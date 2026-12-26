@@ -260,6 +260,7 @@ public:
     People* people() { return people_.get(); }
     EntityId wayLever() const { return wayLever_; }    // of the lift that the player stands on
     const std::optional<Vec3>& wayOnto() const { return wayOnto_; }  // the middle of one that he stands beside
+    EntityId wayKey() const { return wayKey_; }  // lies about, and comes before the door that it is for
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
     const WayGuide& guide() const { return guide_; }
     Story* story() { return options_.story; }
@@ -525,6 +526,8 @@ private:
     void leaveDeadlyPlace();
     void addPassages();
     const Entity* gateAhead();
+    // The console that brings the vehicle down again from where a platform took it. `rides`: it is under way.
+    const Entity* liftDown(bool& rides) const;
     EntityId blockedBy(const std::vector<Vec3>& line);
     EntityId switchedOff(const std::vector<Aabb>& closed) const;
     EntityId openerOfBar(EntityId bar) const;
@@ -693,6 +696,9 @@ private:
     size_t barsLooked_ = 0;  // for so many closed things that has been asked
     Aabb wayDoorBox_;  // of wayDoor_, where that is a gate and no door
     EntityId wayBlocked_ = kNoEntity;  // by this
+    EntityId wayFor_ = kNoEntity;  // what the way was planned for, and where that was
+    Vec3 wayForPlace_;
+    EntityId wayFlame_ = kNoEntity, wayValve_ = kNoEntity;  // the valve of a flame or a gate on the way, and what turns it
     EntityId wayGate_ = kNoEntity, wayGateKey_ = kNoEntity;  // the last closed gate in the open, and what opens it
     std::vector<EntityId> gates_;  // those that a script opens for vehicles
     bool gatesKnown_ = false;
@@ -701,6 +707,7 @@ private:
     EntityId leverOnTheWay(std::optional<Vec3>& onto) const;
     std::optional<Vec3> wayOnto_;
     EntityId wayLever_ = kNoEntity, wayOpener_ = kNoEntity, wayNoCar_ = kNoEntity;
+    Vec3 wayNoCarFrom_;
     Vec3 wayShortTo_, wayCheckedTo_;  // where a way over the ground is much shorter, and where it was asked last whether one is
     bool wayShort_ = false;
     uint64_t wayChecks_ = 0;  // until then

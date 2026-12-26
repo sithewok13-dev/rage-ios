@@ -675,6 +675,40 @@ TEST(the_objective_leads_to_who_helps_with_a_job) {
     CHECK(r.story.objective(*r.world).entity == r.world->find("elder")->id);
 }
 
+TEST(the_objective_leads_to_the_next_job_not_to_who_gives_the_last) {
+    Rig r;
+    const auto offers = [&](const std::string& name, const std::string& job, const std::string& more) {
+        r.files["job/jobs/" + job] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completeNPCName = \"#" + name + "\"; " + more + " } }";
+        r.files["aiplayerinteraction/talk/" + name] = "{ edit = { interactList = { num = 1; item[0] = { interactName = \"Job\"; interactionJob = \"jobs/" + job + "\"; interactionJobVO = { jobOfferVO = \"vo/offer\"; } } } } }";
+        r.files["map/town"] += entity(name, "idAI2", at(300, 300) + "npcName = \"#" + name + "\"; aiEditable = { interactions = { playerInteraction = \"talk/" + name + "\"; } }");
+    };
+    r.files["job/jobs/trip"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JOB\"; jobDecl = \"jobs/last\"; } } jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/trip\"; } } } }";
+    r.files["jobnotes/note/trip"] = "{ edit = { jobDeclReference = \"jobs/trip\"; hudInformation = \"#trip\"; } }";
+    offers("bert", "last", "preconditions = { num = 1; item[0] = { precondition = \"JOBPRECONDITION_JOB\"; jobDecl = \"jobs/middle\"; } }");
+    offers("cleo", "middle", "");
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/trip", JobState::Accepted);
+    CHECK(r.story.objective(*r.world).entity == r.world->find("cleo")->id);
+    r.world->applyJob("jobs/middle", JobState::Accepted), r.world->applyJob("jobs/middle", JobState::Completed);
+    CHECK(r.story.objective(*r.world).entity == r.world->find("bert")->id);
+}
+
+TEST(the_objective_leads_from_charge_to_charge_before_what_they_set_off) {
+    Rig r;
+    r.files["job/jobs/blast"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; } } relevantMaps = { num = 1; item[0] = \"game/cave\"; } jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/one\"; } } } }";
+    r.files["jobnotes/note/one"] = "{ edit = { jobDeclReference = \"jobs/blast\"; hudInformation = \"#one\"; } }";
+    r.files["jobnotes/note/two"] = "{ edit = { jobDeclReference = \"jobs/blast\"; hudInformation = \"#two\"; removeNote = \"note/one\"; } }";
+    r.files["map/game/cave"] += entity("give", "idTarget_GiveJobNote", at(0, 0) + "jobNote = \"note/two\";") + entity("after", "idTrigger", at(-510, 0) + kBox + "targets = { num = 1; item[0] = \"give\"; }") +
+                                entity("plunger", "idProp_ExplosivePlunger", at(-2000, 0) + kBox) + entity("charge", "idProp_Explosive", at(-300, 0) + kBox);
+    r.story.newGame("game/cave", "mouth");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/blast", JobState::Accepted);
+    CHECK(r.story.objective(*r.world).entity == r.world->find("charge")->id);
+    r.world->find("charge")->hidden = true;
+    CHECK(r.story.objective(*r.world).entity == r.world->find("after")->id);
+}
+
 TEST(the_objective_does_not_go_back_nor_astray) {
     Rig r;
     const auto job = [&](const std::string& name, const std::string& more) {
