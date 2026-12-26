@@ -91,6 +91,19 @@ float SoundSystem::levelOf(const Instance& s) const {
            groupGain_[size_t(s.parms.group)];
 }
 
+// How much of it the room gives back. A guess: with distance that gets less only half as fast as the sound itself, since
+// the echo comes from the walls around the listener; only at the far end both go to nothing together. What is behind
+// something still sounds through the room.
+float SoundSystem::sendOf(const Instance& s) const {
+    const SoundGroup g = s.parms.group;
+    if (s.parms.has(SoundParms::NoEffects) || g == SoundGroup::Interface || g == SoundGroup::Music) return 0;
+    // Wind that is everywhere and voices on the radio are not in the room.
+    if (s.global && (g == SoundGroup::Ambient || g == SoundGroup::Voice)) return 0;
+    const float byDistance = s.global ? 1.0f : distanceGain(s, length(s.position - listener_.position));
+    if (!(byDistance > 0)) return 0;
+    return std::min(std::sqrt(byDistance), 4 * byDistance) * decibelsToGain(s.volumeDb + s.fadeDb + s.occlusion * kOccludedDb * 0.5f) * groupGain_[size_t(g)];
+}
+
 VoiceParams SoundSystem::voiceParams(const Instance& s) const {
     VoiceParams p;
     p.speed = s.speed * s.userSpeed;
@@ -114,6 +127,7 @@ VoiceParams SoundSystem::voiceParams(const Instance& s) const {
     }
     if (s.occlusion > 0) hz = std::min(hz, mixHz(kOpenHz, kOccludedHz, s.occlusion));
     p.lowPassHz = hz < kOpenHz * 0.99f ? hz : 0;
+    p.send = sendOf(s);
     for (int c = 0; c < 2; ++c)
         for (int e = 0; e < 2; ++e) p.gain[c][e] = spatial.gain[c][e] * s.level;
     return p;

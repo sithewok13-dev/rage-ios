@@ -40,6 +40,11 @@ void GameSound::begin(Game& game) {
     World& world = game.world();
     emitters_->setActiveLayers([&world](std::string_view layer) { return world.layerOn(layer); });
     system_->setOcclusionTest([&game](Vec3 from, Vec3 to) { return game.solids().sees(from, to) ? 0.0f : 0.7f; });
+    rooms_.clear();
+    for (const Entity& e : world.entities())
+        if (e.className == "idSoundEnvironment")
+            rooms_.add(e.id, e.origin, roomEcho([&e](const char* name, double otherwise) { return e.fields.number(std::string("parms.") + name, otherwise); }));
+    mixer_.setEcho(rooms_.echo());
     for (const char* name : {"weapon/pistol/normal/shot_01", "weapon/pistol/ai/set1_shot", "pistol_reload", "projectile/impacts/bullet/stone_01",
                              "projectile/impacts/bullet/flesh_01"})
         system_->preload(name);
@@ -83,6 +88,8 @@ void GameSound::play(const SoundCue& c) {
 void GameSound::update(float dt, Game& game) {
     const GameView v = game.view();
     system_->setListener(v.eye, v.yaw, v.pitch);
+    if (rooms_.update(dt, v.eye, [&](Vec3 a, Vec3 b) { return game.solids().sees(a, b); }, [&](int id) { const Entity* e = game.world().get(id); return e && e->active; }))
+        mixer_.setEcho(rooms_.echo());
     for (const SoundCue& c : game.takeSounds()) play(c);
     // People take their voices along.
     for (const std::unique_ptr<Bandit>& b : game.bandits()) {

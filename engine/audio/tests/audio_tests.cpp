@@ -726,4 +726,35 @@ TEST(emitters_of_a_level) {
     CHECK(w.sounds.stats().active == 0);
 }
 
+TEST(what_echoes_and_what_does_not) {
+    World w;
+    EchoParams room;
+    room.roomDb = 0, room.decay = 2;
+    w.mixer.setEcho(room);
+    const auto echoes = [&](const char* parms, bool positioned = true, float distance = 50) {
+        SoundParms p;
+        Decl d;
+        std::string error;
+        CHECK(d.parse(std::string("{ parms = { minDistance = 100; maxDistance = 1000; ") + parms + " } }", error));
+        p.apply(*d.body().child("parms"));
+        PlayOptions o = at({distance, 0, 0});
+        o.positioned = positioned, o.parms = &p;
+        CHECK(w.sounds.play("tone.wav", o) != 0);
+        w.run(0.25);
+        const double heard = rms(w.run(0.3).l);  // after its end
+        for (int i = 0; i < 60 && w.mixer.echoing(); ++i) w.run(0.25);
+        CHECK(!w.mixer.echoing());
+        return heard;
+    };
+    const double near = echoes("");
+    CHECK(near > 0.01);
+    CHECK(echoes("soundShaderFlags = \"SSF_NO_EFFECTS\";") == 0);
+    CHECK(echoes("groups = \"SSG_MUSIC\";") == 0 && echoes("groups = \"SSG_SFX_UI\";") == 0);
+    CHECK(echoes("groups = \"SSG_VO\";") > 0.01 && echoes("groups = \"SSG_VO\";", false) == 0);
+    CHECK(echoes("", false) > 0.01);
+    CHECK_NEAR(echoes("", true, 550) / near, 0.5, 0.05);  // the sound itself is down to a quarter there
+    w.sounds.setEcho(0);
+    CHECK(echoes("") == 0);
+}
+
 int main() { return check::runAll(); }

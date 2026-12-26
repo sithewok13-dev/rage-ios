@@ -83,6 +83,8 @@ public:
 
     void setGroupVolume(SoundGroup group, float gain);  // 0..1, the settings menu
     void setMasterVolume(float gain) { mixer_.setMasterGain(gain); }
+    // How much rooms echo, 0..1; 0 is off and costs nothing.
+    void setEcho(float level) { mixer_.setEchoLevel(level); }
     // Pauses everything but interface sounds and music.
     void setPaused(bool paused);
     // While the audio output is stopped, sounds that do not loop are refused instead of piling up.
@@ -132,6 +134,7 @@ private:
     Instance* get(SoundHandle sound);
     float distanceGain(const Instance& s, float distance) const;
     float levelOf(const Instance& s) const;
+    float sendOf(const Instance& s) const;
     VoiceParams voiceParams(const Instance& s) const;
     void dropVoice(Instance& s, float fade);
     void advance(Instance& s, float seconds);
