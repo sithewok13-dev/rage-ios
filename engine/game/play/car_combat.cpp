@@ -1063,8 +1063,10 @@ private:
                 if (c.speed < kBumpFrom || r.sinceBump < 0.4f) continue;
                 r.sinceBump = 0;
                 r.brain.touched();
-                g.sound("vehicle/crash/car_medium", c.at);
-                if (!v.spec().sounds.crash.empty()) g.sound(v.spec().sounds.crash, c.at);
+                // Guess: what counts as soft and hard.
+                const VehicleSpec::Sounds& heard = v.spec().sounds;
+                if (const std::string& force = heard.impact[c.speed < 350 ? 0 : c.speed < 800 ? 1 : 2]; !force.empty()) g.sound(force, c.at);
+                if (!heard.crashCar.empty()) g.sound(heard.crashCar, c.at);
                 spark(g, c.at, c.normal);
                 // Whoever drives into the other has the better of it, more so with a ram in front.
                 const float damage = (c.speed - kBumpFrom) * kBumpDamage;
