@@ -35,7 +35,12 @@ std::unique_ptr<FighterKind> makeHeavy(DeclLibrary& decls, const Field& edit, co
 
     t.range = std::min(weapon.range, 1600.0f), t.near_ = weapon.optimalMin, t.far_ = weapon.optimalMax > 0 ? weapon.optimalMax : 0.6f * t.range;
     if (weapon.automatic) {
-        // Minigun and plasma rifle: warms up, sweeps, cools down. The decls would have it fire for ever.
+        // Minigun and plasma rifle: warms up, sweeps, cools down.
+        // As the data has it: the time between shots, how fast he turns, the damage, and that the barrels take as long to
+        // spin up as the clip lasts. Our guess, and gentler than the data so that somebody with cover can win: bursts of a few
+        // seconds (for the minigun the data says 100 s, so for as long as he sees anyone), the pauses (0.5 to 1.5 s there), the
+        // spread (0.75 degrees there), and that he turns slower while he fires. How long he goes on at a wall that somebody
+        // went behind is in no decl: 0.8 s, see Brute::decide.
         t.into = at + "shootinto", t.cycle = at + "shootcycle", t.out = at + "shootout";
         t.interval = std::clamp(weapon.interval, 0.05f, 1.0f);
         t.burstLeast = 2, t.burstMost = 3.2f, t.restLeast = 1.2f, t.restMost = 2.2f;

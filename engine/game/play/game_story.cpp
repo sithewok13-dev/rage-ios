@@ -438,7 +438,7 @@ void Game::findWay() {
             return wayDoorBox_.valid() && box.valid() && lengthSq(box.min - wayDoorBox_.min) + lengthSq(box.max - wayDoorBox_.max) < 1;
         };
         if ((std::find(locks.doors.begin(), locks.doors.end(), wayDoor_) == locks.doors.end() && !stays(wayDoor_)) || wayDoorFor_ != o.entity) wayDoor_ = kNoEntity;
-        const Entity* opener = key || wayDoor_ == kNoEntity ? nullptr : world_->get(openers_.find(*world_, *world_->get(wayDoor_), motion_.feet));
+        const Entity* opener = key || wayDoor_ == kNoEntity ? nullptr : world_->get(openerOf(*world_->get(wayDoor_)));
         wayOpener_ = opener ? opener->id : kNoEntity;
         if (opener) key = opener;
         if (key) way_ = wayTo_ = opener && opener->clipBounds.valid() ? opener->clipBounds.center() : key->origin, plan();
@@ -624,6 +624,15 @@ void Game::lookForGates(const std::vector<Aabb>& closed) {
     }
 }
 
+EntityId Game::openerOf(const Entity& door) const {
+    if (const EntityId lock = lockOn(door); lock != kNoEntity) return lock;
+    return openers_.find(*world_, door, motion_.feet);
+}
+
+EntityId Game::lockOn(const Entity& door) const {
+    return Openers::lockOn(*world_, door, [&](const std::string& item) { return inventory_.count(item) > 0; });
+}
+
 Game::Locks Game::locksOnTheWay() const {
     Locks out;
     const std::deque<Entity>& all = world_->entities();
@@ -644,7 +653,7 @@ Game::Locks Game::locksOnTheWay() const {
         } else if (d && d->locked() && d->state() == DoorLogic::State::Closed && !d->hasKey(*world_, e))
             if (const Aabb box = solids_->boxOf(e.id); box.valid()) {
                 if (const EntityId key = lying(e.fields.text("requiredKey")); key != kNoEntity) out.keys.push_back({box, key});
-                else out.shut.push_back({box, forGood(e, *d)}), out.doors.push_back(e.id);
+                else out.shut.push_back({box, forGood(e, *d) && lockOn(e) == kNoEntity}), out.doors.push_back(e.id);
             }
     return out;
 }
