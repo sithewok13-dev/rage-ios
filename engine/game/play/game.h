@@ -486,6 +486,7 @@ private:
     bool settled() const;
     void buryDead();
     void checkpoint();
+    bool belowTheLevel() const;
     void makeRoom();  // around the player, if he is stuck in something
     bool cutsOff(const Entity& mover) const;
     void animateHands(float dt);
@@ -569,6 +570,7 @@ private:
     std::vector<Vec3> wayOut_;   // corners still ahead, out of a trailer or the like
     uint64_t searchOut_ = 0;     // not again before this tick
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
+    bool deadlyPlace_ = false;  // he died there as soon as he was back
     int fallen_ = 0;                          // times in the same fight
     float safeYaw_ = 0, deadFor_ = 0;
 
