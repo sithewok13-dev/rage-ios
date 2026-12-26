@@ -114,3 +114,24 @@ TEST(clips_stop_only_those_they_are_for) {
     r.run(6, in);
     CHECK(r.game->playerFeet().x < -400);
 }
+
+// A platform of many pieces, with a pillar in its middle: its floor does not keep characters from walking on it.
+TEST(a_large_platform_is_no_block_for_path_finding) {
+    std::vector<Box> all{{{-40, -40, 0}, {40, 40, 200}, 0x1}};
+    for (int x = -4; x < 4; ++x)
+        for (int y = -4; y < 4; ++y) all.push_back({{x * 100.f, y * 100.f, -40}, {x * 100.f + 100, y * 100.f + 100, 0}, 0x1});
+    const auto shape = makeShape(boxes(all));
+    CHECK(shape);
+    const std::vector<Aabb>& parts = shape->parts[size_t(Mover::Character)];
+    CHECK(!parts.empty() && parts.size() < 80);
+    Aabb high, whole;
+    for (const Aabb& b : parts) {
+        whole.add(b);
+        if (b.max.z > 10) high.add(b);
+    }
+    CHECK(high.valid() && high.max.z == 200 && high.min.x > -100 && high.max.x < 100 && high.min.y > -100 && high.max.y < 100);
+    CHECK(whole.min.x == -400 && whole.max.y == 400 && whole.min.z == -40);
+    // A small one stays one box.
+    for (Box& b : all) b.min = b.min * 0.2f, b.max = b.max * 0.2f;
+    CHECK(makeShape(boxes(all))->parts[size_t(Mover::Character)].size() == 1);
+}

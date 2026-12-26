@@ -86,6 +86,7 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
         entrance_ = aliasOf(entrance);
         if (!clip(game, entrance_)) entrance_ = weapon_.animPrefix + "/traversal/" + entrance.substr(entrance.rfind('/') + 1);
         if (!clip(game, entrance_)) entrance_ = entrance_.substr(entrance_.find("/traversal/") + 1);  // mutants have one set for all weapons
+        if (!clip(game, entrance_)) entrance_ += "stand";  // up onto something, ending on its feet
         if (!clip(game, entrance_)) entrance_.clear();
     }
     // Few have this: those who guard a road from above. Thousands of units further than anybody could aim.
@@ -1010,7 +1011,10 @@ void Bandit::step(Game& game, float dt) {
     if (carried) motion_.feet = self->origin, motion_.velocity = {}, motion_.grounded = true;
     if (state_ == State::Enter) {
         animate(game, dt);
-        if (player_.finished()) motion_.velocity = {}, motion_.grounded = false, enter(game, State::Chase);
+        if (player_.finished()) {
+            motion_.velocity = {}, motion_.grounded = false, enter(game, State::Chase);
+            home_ = motion_.feet, homeYaw_ = yaw_;  // there may be no way out of where it came from; see calm()
+        }
         game.world().setTransform(entity_, motion_.feet, Axis::fromAngles(0, yaw_ * 180 / kPi, 0));
         return;
     }
