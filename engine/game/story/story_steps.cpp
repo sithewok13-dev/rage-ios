@@ -52,6 +52,8 @@ const std::vector<StoryStep>& storySteps() {
              {{"weapon/regimeshotgun", 1}, {"weapon/regimemachinegun", 1}, {"ammo/shotgun/buckshot_standard", 50}, {"ammo/regimemachinegun/standard", 300}, {"inventory/health/bandages", 10}}},
             // One for the second wasteland, on the errand that wants proof of beaten cars.
             {"roads", "game/wasteland2/wasteland2", "player_start_subwaytown_vehicle", {{"jobs/wasteland1/wellspring/traveltosubwaytown", done}, {"jobs/wasteland2/subwaytown/bar", taken}}, {}},
+            {"still", "game/wasteland2/distillery", "player_start_from_wasteland", {{"jobs/wasteland2/subwaytown/stopthemutantexpansion", ready}, {"jobs/wasteland2/subwaytown/defend_distillery", taken}},
+             {{"weapon/regimeshotgun", 1}, {"weapon/regimemachinegun", 1}, {"ammo/shotgun/buckshot_standard", 50}, {"ammo/regimemachinegun/standard", 300}, {"inventory/health/bandages", 10}}},
             // And one for the second town, with the cards from the first.
             {"subway", "game/wasteland2/subway_town", "player_start_return_from_vault", {}, {{"inventory/cardsets/basic_cardset", 1}, {"inventory/collectorcard/settler_mayor_clayton", 1}, {"inventory/collectorcard/settler_sheriff_black", 1}}},
         };
