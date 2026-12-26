@@ -252,6 +252,8 @@ void Game::useWeapons(const GameInput& in) {
                         if (!e || !e->present() || b->dead() || c < best || length(d) > def.range || !solids_->sees(eye, b->chest())) continue;
                         best = c, target = b->entity();
                     }
+                    for (const Dummy& d : dummies)
+                        if (const float c = dot(normalize(d.at - eye), look); c >= best && length(d.at - eye) <= def.range) best = c, target = d.entity;
                     if (Bandit* b = banditAt(target)) b->comment(*this, "avoidance.avoidWingstick", 0.6f);
                     // In a curve.
                     dir = normalize(look - rightFromYaw(yaw_) * 0.18f + Vec3{0, 0, 0.03f});
@@ -479,7 +481,14 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
     if (const float s = playerAlive() ? share(playerFeet() + Vec3{0, 0, 50}) : 0; s > 0) hurtPlayer(def.blast * def.blastOnPlayer * s, at, by);
 }
 
+const Game::Dummy* Game::dummyOf(EntityId id) const {
+    for (const Dummy& d : dummies)
+        if (d.entity == id) return &d;
+    return nullptr;
+}
+
 void Game::caught(const ProjectileDef& def) {
+    if (def.item.empty()) return;
     inventory_.give(*assets_.decls, def.item);
     sound(def.catchSound, playerEye(), uint64_t(world_->player()));
     log("caught " + def.item);

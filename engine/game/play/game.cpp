@@ -67,7 +67,7 @@ Game::~Game() = default;
 bool Game::start(const GameOptions& options, std::string& error) {
     options_ = options;
     world_.reset();
-    bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), silenced_.clear(), objects_.clear();
+    bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear();
     climbing_ = false, stepOver_ = {};
     complete_ = false;
@@ -260,13 +260,17 @@ void Game::step(const GameInput& in) {
         placeBodies();
         drive(in);
     } else if (playerAlive()) {
-        const float turn = 1 + (gun_.def().zoomTurn - 1) * gun_.zoom();
-        yaw_ = std::remainder(yaw_ + in.yaw * turn, 2 * kPi);
-        pitch_ = clampf(pitch_ + in.pitch * turn, -1.5f, 1.5f);
+        GameInput now = in;
+        bool held = false;
+        for (const auto& p : parts_) held = p->steer(*this, now) || held;
+        const float turn = held ? 1 : 1 + (gun_.def().zoomTurn - 1) * gun_.zoom();
+        yaw_ = std::remainder(yaw_ + now.yaw * turn, 2 * kPi);
+        pitch_ = clampf(pitch_ + now.pitch * turn, -1.5f, 1.5f);
         placeBodies();
-        movePlayer(in);
-        useThings(in);
-        useWeapons(in);
+        movePlayer(now);
+        if (held) useTarget_ = kNoEntity, prompt_.clear(), useHeld_ = true;
+        else useThings(now);
+        useWeapons(now);
     } else {
         deadFor_ += kStep;
         useTarget_ = kNoEntity, prompt_.clear();
@@ -911,7 +915,7 @@ void Game::hush(uint64_t owner) { sounds_.push_back({SoundCue::Kind::Stop, {}, {
 void Game::music(const std::string& name, bool loop) {
     music_ = loop ? name : "";  // what goes on when the player comes back
     hush(kMusic);
-    sounds_.push_back({SoundCue::Kind::Play, name, {}, false, kMusic, {}, loop});
+    if (!name.empty()) sounds_.push_back({SoundCue::Kind::Play, name, {}, false, kMusic, {}, loop});
 }
 
 void Game::impact(const TraceHit& hit, bool quiet) {
@@ -977,7 +981,10 @@ HudState Game::hud() const {
     h.reloading = gun_.reloading(), h.crouching = crouching_;
     h.hitMark = hitMark_, h.killMark = killMark_;
     h.hurt = hurt_, h.hurtYaw = hurtYaw_;
-    h.objective = objective_, h.prompt = prompt_, h.title = title_, h.text = text_;
+    h.objective = objective_;
+    for (const auto& p : parts_)
+        if (std::string note = p->note(); !note.empty()) h.objective = std::move(note);
+    h.prompt = prompt_, h.title = title_, h.text = text_;
     h.fade = director_ ? view().fade : fade_;
     h.dead = !playerAlive();
     h.complete = phase_ == Phase::Complete;
