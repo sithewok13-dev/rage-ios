@@ -131,3 +131,42 @@ TEST(clips_that_are_not_there_hold_nobody_up) {
     r.run(1);
     CHECK(r.logged("gate_opens") == 1 && r.logged("left out") == 0);
 }
+
+TEST(a_script_leads_somebody_step_by_step) {
+    const std::string text = "object leader { void init(); void on(); };\n"
+                             "void leader::init() { action_SetScriptAbort( false, false ); action_HideAttachment( 0 ); action_Wait( -1 ); }\n"
+                             "void leader::on() { action_SetWalkState( 2 ); action_MoveToPointNoFail( '400 300 0', 0, 0, 0, '0 1 0' ); action_MoveToEntity( $post, 0, 0, false, '0 0 0' ); action_Trigger( $gate ); action_ShowAttachment( 0 ); action_Wait( -1 ); }\n"
+                             "void lead( entity a, entity b ) { sys.threadCall( $guard, \"on\" ); }\n";
+    const std::string level = entity("world", "idWorldspawn", "") + guard({}, "scriptObject = { type = \"leader\"; } hide = true; ") + kPost + kGate + entity("lead", "idTarget_Count", "call = \"lead\";") + entity("show", "idTarget_Show", target("guard"));
+    Rig r;
+    r.assets.script = text;
+    CHECK(r.start(level));
+    r.run(1);
+    // Nothing is done before he is there.
+    CHECK(r.game->bandits().empty() && r.game->world().find("guard")->actor->scripted);
+    r.game->world().activateByName("show", r.game->world().player());
+    r.run(1);
+    CHECK(r.bandit("guard").unarmed() && r.bandit("guard").ordered() && !r.bandit("guard").fighting());
+    r.game->world().activateByName("lead", r.game->world().player());
+    r.run(1);
+    CHECK(r.bandit("guard").feet().y > 20 && r.logged("gate_opens") == 0 && r.bandit("guard").unarmed());
+    r.run(6);
+    CHECK(r.bandit("guard").feet().y > 550 && r.logged("gate_opens") == 1);
+    CHECK(!r.bandit("guard").unarmed() && r.bandit("guard").ordered() && !r.bandit("guard").fighting());
+}
+
+TEST(who_has_no_weapon_in_his_hands_has_none_after_loading) {
+    Rig r;
+    CHECK(r.start(guard({kStubborn, {"HideAttachment", {number(0)}}, {"Wait", {number(-1)}}})));
+    r.run(1);
+    CHECK(r.bandit("guard").unarmed());
+    StateIo out;
+    r.game->part("orders")->state(out);
+    Rig s;
+    CHECK(s.start(guard({})));
+    StateIo in(out.bytes());
+    s.game->part("orders")->state(in);
+    CHECK(!in.failed());
+    s.game->part("orders")->begin(*s.game);
+    CHECK(s.bandit("guard").unarmed());
+}
