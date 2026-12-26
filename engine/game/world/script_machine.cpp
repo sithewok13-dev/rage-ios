@@ -17,7 +17,7 @@ using Value = ScriptValue;
 
 // The maps whose scripts run. The ones that are not here have their missions written by hand in entities_script.cpp and
 // other files; both at once would do everything twice.
-const char* const kMaps[] = {"game/wasteland1/bash_tv", "game/wasteland1/well", "game/wasteland2/subway_town", "game/wasteland2/power_surge"};
+const char* const kMaps[] = {"game/wasteland1/bash_tv", "game/wasteland1/well", "game/wasteland2/subway_town", "game/wasteland2/power_surge", "game/wasteland2/mutantcave"};
 
 constexpr int kMostSteps = 50000;     // of one thread before it has to wait for the next step of the world
 constexpr size_t kMostThreads = 1000;
@@ -774,7 +774,7 @@ private:
             std::snprintf(s, sizeof s, "%.4g %.4g %.4g", double(v.x), double(v.y), double(v.z));
             return tell(world, on, name == "setLinearVelocity" ? "throw" : "script spin", s), Value();
         }
-        if (name == "setHighlight" || name == "endDefib") return {};
+        if (name == "endDefib") return {};
         if (name == "setColor") {
             char s[96];
             std::snprintf(s, sizeof s, "%.3g %.3g %.3g", number(a, 0), number(a, 1), number(a, 2));
@@ -789,6 +789,7 @@ private:
         }
         if (name == "setSoundShader") return speakerOf(*e).sound = text(a, 0), Value();
         if (name == "setLooping" || name == "setNonLooping") return speakerOf(*e).loops = name == "setLooping", Value();
+        if (name == "setHighlight") return tell(world, on, "script highlight", "", number(a, 0) != 0), Value();
         // Nothing here asks what a thing is made of.
         if (name == "getContents") return Value::of(0.0);
         if (name == "setContents" || name == "addContentsFlag" || name == "removeContentsFlag" || name == "setShaderParm") return {};

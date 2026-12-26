@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "engine/anim/pose.h"
+#include "engine/game/world/entities_regime.h"
 #include "engine/game/play/part.h"
 #include "engine/game/world/entities.h"
 
@@ -64,14 +65,21 @@ private:
     const char *what_, *prompt_;
 };
 
-class GunLogic : public EntityLogic {
+// The ones of the level get their power from elsewhere, or not.
+class GunLogic : public PoweredLogic {
 public:
-    void spawn(World&, Entity& self) override { health_ = clampf(float(self.fields.number("health", 100)), 1, 10000); }
+    void spawn(World& w, Entity& self) override {
+        PoweredLogic::spawn(w, self);
+        health_ = clampf(float(self.fields.number("health", 100)), 1, 10000);
+    }
     const char* prompt(World& w, const Entity& self) override { return ours(w, self) ? "Take the turret" : nullptr; }
     void use(World& w, Entity& self, EntityId user) override {
         if (ours(w, self)) w.emit(Event::Type::Signal, self.id, user, "take turret");
     }
-    void state(StateIo& io) override { io.io(health_), io.io(ours_); }
+    void state(StateIo& io) override {
+        io.io(health_), io.io(ours_);
+        if (!io.reading() || io.left() > 1) PoweredLogic::state(io);  // earlier saves end here, but for a flag that all have
+    }
     static bool ours(World&, const Entity& self) {
         const auto* l = dynamic_cast<const GunLogic*>(self.logic.get());
         return l && l->ours_;

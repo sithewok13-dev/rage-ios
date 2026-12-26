@@ -101,6 +101,8 @@ bool Game::start(const GameOptions& options, std::string& error) {
     }
     world_ = std::make_unique<World>(*assets_.decls, story ? story->jobs() : *jobs_);
     makeParts();
+    sides_ = std::make_unique<Allegiance>(*assets_.decls);
+    Allegiance::classes(*world_);
     if (!assets_.script.empty()) useLevelScript(*world_, assets_.script);
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
@@ -145,7 +147,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     collectThings();
     for (const Entity& e : world_->entities()) {
         if (const auto it = assets_.objects.find(lowerName(e.name)); it != assets_.objects.end() && it->second.mesh != kNone)
-            objects_.push_back({e.id, it->second}), objects_.back().second.blinks = lowerName(e.fields.text("renderModelInfo.customMaterial")).find("_strobe") != std::string::npos;
+            objects_.push_back({e.id, it->second}), objects_.back().second.blinks = lowerName(e.fields.text("renderModelInfo.customMaterial")).find("_strobe") != std::string::npos || e.className == "idProp_Explosive";
         showSpawned(e);
         // A door is held by its hinge; one aims for the middle of the leaf, wherever that is.
         if (e.className == "idDoor_Parametric" && assets_.shapes)
@@ -163,11 +165,12 @@ bool Game::start(const GameOptions& options, std::string& error) {
         self.actor->health = story && health_ > 0 ? std::min(health_, self.actor->maxHealth) : self.actor->maxHealth;
     }
     for (const Entity& e : world_->entities())
-        if (isFighter(e) && e.present() && e.actor && !isFriendly(e) && hostileToPlayer(*assets_.decls, e.fields)) {
+        if (e.present() && joins(e)) {
             bandits_.push_back(std::make_unique<Bandit>(*this, e));
             banditOf_[e.id] = bandits_.back().get();
             if (e.actor->dead) bandits_.back()->lie(*this), bandits_.back()->searched = searched_.count(e.name) != 0;
         }
+    mix();
     beginParts();
     digest();
     checkpoint();
@@ -728,6 +731,24 @@ void Game::respawn() {
     log("respawn");
 }
 
+// ---- Sides.
+
+bool Game::joins(const Entity& e) {
+    if (!isFighter(e) || !e.actor || e.actor->kind != ActorKind::Ai || isFriendly(e)) return false;
+    if (hostile(e.id, world_->player())) return true;
+    // The others only if they are armed, and there is somebody for them to fight.
+    for (const Field* item : e.fields.list("startingInventory"))
+        if (isWeapon(item->text("inventoryDecl"))) return true;
+    return false;
+}
+
+void Game::mix() {
+    mixed_ = false;
+    for (size_t i = 0; i < bandits_.size() && !mixed_; ++i)
+        for (size_t k = 0; k < bandits_.size() && !mixed_; ++k)
+            if (i != k && !bandits_[i]->dead() && !bandits_[k]->dead()) mixed_ = hostile(bandits_[i]->entity(), bandits_[k]->entity());
+}
+
 // ---- What the level reports.
 
 // Things that spawners make are not among the objects of the scene, but their models are.
@@ -748,6 +769,19 @@ void Game::handle(const Event& e) {
             if (!s.empty()) line += " " + s;
         log(line);
     }
+    sides_->event(*world_, e);
+    if (e.type == Event::Type::Signal && e.text == "swapFaction") mix();
+    // Somebody comes for the player, wherever he is.
+    if (e.type == Event::Type::Signal && self && e.text == "let go")
+        if (Bandit* b = banditAt(e.entity)) b->hear(*this, motion_.feet);
+    if (e.type == Event::Type::Signal && self && e.text == "aiEvent") {
+        for (const std::unique_ptr<Bandit>& b : bandits_)
+            if (const Entity* o = world_->get(b->entity()); o && o->present() && !b->dead() && length(b->feet() - self->origin) < e.value) b->hear(*this, self->origin);
+    }
+    if (e.type == Event::Type::Signal && e.text == "groupMessage" && !e.text2.empty()) {
+        for (const std::unique_ptr<Bandit>& b : bandits_)
+            if (const Entity* o = world_->get(b->entity()); o && o->present() && !b->dead() && !b->friendly() && o->actor && o->actor->group == e.text2) b->hear(*this, motion_.feet);
+    }
     const auto it = banditOf_.find(e.entity);
     Bandit* bandit = it == banditOf_.end() ? nullptr : it->second;
     switch (e.type) {
@@ -755,12 +789,13 @@ void Game::handle(const Event& e) {
         if (self) showSpawned(*self);
         [[fallthrough]];
     case Event::Type::Shown:
-        if (self && self->present() && isFighter(*self) && self->actor && !self->actor->dead && self->actor->kind == ActorKind::Ai && !isFriendly(*self) && (bandit || hostileToPlayer(*assets_.decls, self->fields))) {
+        if (self && self->present() && isFighter(*self) && self->actor && !self->actor->dead && (bandit || joins(*self))) {
             // Most bandits are only there once the mission shows them.
             if (!bandit) {
                 bandits_.push_back(std::make_unique<Bandit>(*this, *self));
                 bandit = banditOf_[e.entity] = bandits_.back().get();
             }
+            mix();
             bandit->show(*this);
         }
         break;
@@ -788,8 +823,7 @@ void Game::handle(const Event& e) {
             sound("player_death", playerEye(), uint64_t(e.entity));
         } else if (bandit) {
             bandit->die(*this, playerEye());
-            ++kills_;
-            killMark_ = true, hitMark_ = 1;
+            if (e.other == world_->player()) ++kills_, killMark_ = true, hitMark_ = 1;
             // Someone who saw it says so.
             for (const std::unique_ptr<Bandit>& b : bandits_) {
                 const Entity* other = world_->get(b->entity());
@@ -1092,14 +1126,14 @@ void Game::draw(DynamicFrame& frame) {
         if (!e.present()) continue;
         Vec4& tint = frame.add(object.mesh, matrix(e.origin, e.axis, object.scale)).tint;
         tint = object.tint;
-        if (object.blinks) {
+        if (object.blinks && !(e.logic && e.logic->idle())) {
             const float glow = 0.5f + 0.5f * std::sin(float(std::fmod(seconds(), 60.0)) * 2 * kPi);
             tint = {tint.x * (0.4f + 2.6f * glow), tint.y * (0.4f + 1.8f * glow), tint.z * (0.4f + 0.6f * glow), tint.w};
         }
     }
     for (const std::unique_ptr<Bandit>& b : bandits_) {
         const Entity* e = world_->get(b->entity());
-        if (e && e->present()) b->draw(frame, ahead_);
+        if (e && e->present()) b->draw(frame, *this, ahead_);
     }
 
     if (people_) people_->draw(frame, [this](const std::string& def) {
