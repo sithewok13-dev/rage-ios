@@ -42,6 +42,7 @@ struct GameAssets {
     SolidWorld solids;
     NavMesh nav;               // may be empty: characters then walk straight at things
     StringTable strings;
+    std::string script;                     // of the level, when the world is to run it
     std::map<std::string, Flight> flights;  // of movers, by script object
     std::array<std::string, 4> levelMusic;  // for calm to fierce, 1 to 3; those the level's script names
     std::map<std::string, std::vector<MusicCue>> music;  // of the script's functions for cinematics

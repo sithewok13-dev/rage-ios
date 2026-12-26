@@ -94,6 +94,9 @@ public:
         bool clips_;
     };
 
+    // Where somebody standing at `feet` is taken by what moved under it in the last follow(). False if nothing did.
+    bool carried(Mover mover, const Capsule& c, Vec3 feet, Vec3& to) const;
+
     // The first thing on the way from a to b, bodies not included. `entity` tells which door or prop it was.
     bool trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, EntityId* entity = nullptr) const;
     bool sees(Vec3 a, Vec3 b) const;
@@ -111,6 +114,9 @@ private:
         Axis axis;
         Aabb box;  // in the world
         bool present = false, blocksPaths = false, solid = true;
+        bool moved = false;  // in the last step, from here:
+        Vec3 oldOrigin;
+        Axis oldAxis;
     };
     void place(Item& i, const Entity& e);
 

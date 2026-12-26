@@ -83,6 +83,7 @@ public:
     bool fighting() const { return state_ != State::Idle && state_ != State::Search && state_ != State::Dead; }
     bool threatens() const { return fighting() && sinceSeen_ < 3; }  // knows where the player is
     Vec3 feet() const { return motion_.feet; }
+    void carried(Game& game);  // by a lift or the like
     Vec3 eye() const { return motion_.feet + Vec3{0, 0, (sits_ && !stands_) || low() ? eyeHeight_ * 0.55f : eyeHeight_}; }
     Vec3 chest() const { return motion_.feet + Vec3{0, 0, eyeHeight_ * (sits_ && !stands_ ? 0.32f : low() ? 0.4f : 0.7f)}; }
     const Capsule& capsule() const { return tuning_.capsule; }

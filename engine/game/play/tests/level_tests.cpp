@@ -113,3 +113,21 @@ TEST(static_entities_are_solid) {
     r.run(2, forward());
     CHECK(r.game->playerFeet().x < 120);
 }
+
+// A lift that the level's script sends up and down again, and somebody who stands on it.
+TEST(a_scripted_lift_carries_the_player) {
+    Rig r;
+    r.assets.script = "object up_and_down { void onTrigger( entity activator ); };\n"
+                      "void up_and_down::onTrigger( entity activator ) {\n"
+                      "  self.time( 2 ); self.accelTime( 0.5 ); self.decelTime( 0.5 );\n"
+                      "  self.move( DIR_UP, 300 ); sys.waitFor( self ); sys.wait( 1 ); self.move( DIR_DOWN, 300 );\n"
+                      "}\n";
+    CHECK(r.start(entity("world", "idWorldspawn", "") + entity("lift", "idMover", at(0, 0, -88) + "clipModelInfo = { type = \"CLIPMODEL_CUSTOM\"; clipModelName = \"test/crate\"; } scriptObject = { type = \"up_and_down\"; }")));
+    r.run(0.5);
+    const float low = r.game->playerFeet().z;
+    r.game->world().activateByName("lift", r.game->world().player());
+    r.run(2.5);
+    CHECK_NEAR(r.game->playerFeet().z, low + 300, 1.0);
+    r.run(3.5);
+    CHECK_NEAR(r.game->playerFeet().z, low, 1.0);
+}
