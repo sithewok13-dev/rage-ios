@@ -1,4 +1,5 @@
 #include "engine/game/story/story.h"
+#include "engine/game/story/action_script.h"
 
 #include <algorithm>
 #include <cmath>
@@ -633,6 +634,20 @@ Objective Story::objective(World& world) {
                     if (!item.empty() && e.present() && sameName(e.fields.text("inventoryDecl"), item)) return o.job = name, o.noteKey = c->text("triggerMessage"), there(&e);
             }
         }
+        // One of the main story may go on with somebody who gives the job that ends it, or lead out of here.
+        for (const auto& [name, state] : jobs_.states()) {
+            const bool ready = state == JobState::ReadyToTurnIn;
+            const Field* job = ready || state == JobState::Accepted ? decls_.find("job", name) : nullptr;
+            if (!job || job->text("edit.jobType") != "JOBTYPE_REQUIRED" || !job->list("edit.jobNoteInfo.acceptJobNotes").empty()) continue;
+            std::string who = ready ? job->text("edit.completeNPCName") : "";
+            for (const Field* c : job->list("edit.completion"))
+                if (const Field* last = !ready && who.empty() && jobs_.state(c->text("jobDecl")) == JobState::None ? decls_.find("job", c->text("jobDecl")) : nullptr) who = last->text("edit.completeNPCName");
+            if (who.empty()) continue;
+            for (const Entity& e : world.entities())
+                if (isFriendly(e) && e.present() && !(e.actor && e.actor->dead) && e.fields.text("npcName") == who) return o.job = name, o.personKey = who, there(&e);
+            const char* const marks = ready ? "edit.readyToTurnInMiniMapCompletionEnt" : "edit.acceptedMiniMapTravelEnt";
+            if (firstOf(*job, marks) || (!isOpenCountry(map_) && !job->names(marks).empty() && there(wayOut(world, isOpenCountry)))) return o.job = name, o.personKey = who, true;
+        }
         return false;
     };
     // The newest note, but a job may leave one about another that nobody took. The main story comes first: what is only
@@ -687,6 +702,22 @@ Objective Story::objective(World& world) {
         const Entity* e = nextJob(next, waiting);
         if (waiting <= 0 && background(false)) return o;
         if (e && !e->fields.text("npcName").empty()) return o.job = next, o.personKey = e->fields.text("npcName"), there(e), o;
+        // Or it goes on by itself with somebody the player has to come back to, after what is done or under way.
+        std::string then;
+        const Entity* on = person([&](const Interactions& all) {
+            const TalkChoice t = chooseTalk(all, jobs_, query(), heard_);
+            const Field* job = t.what == TalkChoice::What::Offer && byApproach(decls_, t.item->job) ? decls_.find("job", t.item->job) : nullptr;
+            const std::vector<const Field*> after = job ? job->list("edit.preconditions") : std::vector<const Field*>();
+            if (std::none_of(after.begin(), after.end(), [&](const Field* p) { return !p->text("jobDecl").empty(); })) return false;
+            return then = lowerName(t.item->job), true;
+        });
+        if (on && !on->fields.text("npcName").empty()) return o.job = then, o.personKey = on->fields.text("npcName"), there(on), o;
+        // Or somebody waits for him to come and listen.
+        for (const Entity& s : world.entities())
+            if (const SceneLogic* scene = isScene(s) ? sceneOf(world.get(s.id)) : nullptr)
+                for (const std::string& name : scene->waiting())
+                    if (const Entity* who = world.find(name); who && isFriendly(*who) && who->present() && !(who->actor && who->actor->dead) && !who->fields.text("npcName").empty())
+                        return o.personKey = who->fields.text("npcName"), there(who), o;
         if (aside.empty()) return o;
         newest = aside;
     }
@@ -725,6 +756,18 @@ Objective Story::objective(World& world) {
             const std::string who = next ? next->text("edit.completeNPCName") : "";
             for (const Entity& e : world.entities())
                 if (!o.hasPlace && !who.empty() && isFriendly(e) && e.present() && !(e.actor && e.actor->dead) && e.fields.text("npcName") == who) there(&e);
+        }
+    // Or with one that is ready, and somebody closes that as soon as the player comes to him.
+    if (const Field* job = o.hasPlace ? nullptr : decls_.find("job", o.job))
+        for (const Field* c : job->list("edit.completion")) {
+            const std::string other = c->text("jobDecl");
+            if (o.hasPlace || other.empty() || jobs_.state(other) != JobState::ReadyToTurnIn) continue;
+            there(person([&](const Interactions& all) {
+                const TalkChoice t = chooseTalk(all, jobs_, query(), heard_);
+                const Field* closes = t.what == TalkChoice::What::Offer && byApproach(decls_, t.item->job) ? decls_.find("job", t.item->job) : nullptr;
+                const std::vector<const Field*> rewards = closes ? closes->list("edit.rewards") : std::vector<const Field*>();
+                return std::any_of(rewards.begin(), rewards.end(), [&](const Field* r) { return r->text("reward") == "JOBREWARD_JOBCOMPLETION" && sameName(r->text("jobDecl"), other); });
+            }));
         }
     if (!o.hasPlace) o = objectiveOf(world, newest, true);
     // It may wait for another job that is under way: then the way is that one's.

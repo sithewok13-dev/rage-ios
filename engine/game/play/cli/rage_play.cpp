@@ -167,7 +167,7 @@ const char* const kStory[] = {
     "arrow", "200", "walk", "25720,-24750,1130", "20", "face", "ai_settlers_wellspring_guard1_1", "wait", "0.5", "talk", "60", "state", "wait", "25", "state",
     "wait", "1", "arrow", "30", "travel", "game/wasteland1/wellspring", "resume", "wait", "1", "state",
     // Out again and back: the gate has to open more than once.
-    "travel", "game/wasteland1/wasteland1", "resume", "wait", "1", "state", "walk", "volume_showgui_wellspring_foot", "20", "travel", "game/wasteland1/wellspring", "resume", "wait", "1",
+    "travel", "game/wasteland1/wasteland1", "resume", "wait", "1", "state", "arrow", "30", "travel", "game/wasteland1/wellspring", "resume", "wait", "1",
     "arrow", "200", "state", "talk", "60", "state", "expect", "job", "jobs/wasteland1/hagar/dans_message", "COMPLETED", "resume", "state",
 };
 // On from the mayor: the town and its shops, the guns for the vehicle, the crater and the doctor over the chasm, up to where
@@ -1412,6 +1412,8 @@ int main(int argc, char** argv) {
                     const Vec3 grip = s.game->gripOf(*lever), d = grip - s.game->playerFeet();
                     s.step(length(Vec3{d.x, d.y, 0}) > 80 ? s.bot->straight(grip) : s.bot->reach(grip));
                     if (s.game->wayLever() == kNoEntity) run(5, {});  // off it goes
+                } else if (s.game->wayOnto()) {
+                    s.step(s.bot->straight(*s.game->wayOnto()));
                 } else if (atGoal() && s.game->wayOpener() != kNoEntity) {
                     // Right into it, or it is to be used.
                     if (!h.prompt.empty()) press(&GameInput::use), run(1, {});

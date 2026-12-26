@@ -25,7 +25,7 @@ public:
             if (e.present()) start(game, e, late);
         if (restored_)
             for (const Entity& e : game.world().entities())
-                if (const SceneLogic* const s = e.className == "idTarget_ActionScript" ? sceneOf(game.world().get(e.id)) : nullptr) s->remind(game.world(), *this);
+                if (const SceneLogic* const s = isScene(e) ? sceneOf(game.world().get(e.id)) : nullptr) s->remind(game.world(), *this);
         for (const auto& b : game.bandits())
             if (const Entity* e = game.world().get(b->entity()); e && unarmed_.count(e->name)) b->setUnarmed(true);
         for (auto it = runs_.begin(); it != runs_.end();) it = it->second.steps.empty() && !it->second.over && game.world().find(it->first) == nullptr ? runs_.erase(it) : std::next(it);
@@ -81,13 +81,13 @@ public:
         // Where there are no settlers nobody else goes through the scenes.
         if (!game.people())
             for (const Entity& e : world.entities())
-                if (SceneLogic* const s = e.className == "idTarget_ActionScript" ? sceneOf(world.get(e.id)) : nullptr) {
+                if (SceneLogic* const s = isScene(e) ? sceneOf(world.get(e.id)) : nullptr) {
                     s->setStaged();
                     if (s->running()) s->perform(world, *world.get(e.id), this);
                 }
         std::set<EntityId> acting;
         for (const Entity& e : world.entities())
-            if (const SceneLogic* s = e.className == "idTarget_ActionScript" ? sceneOf(world.get(e.id)) : nullptr; s && s->running())
+            if (const SceneLogic* s = isScene(e) ? sceneOf(world.get(e.id)) : nullptr; s && s->running())
                 // Not its targets: those may be the spawners that brought them.
                 for (const std::string& name : s->actors())
                     if (const Entity* who = world.find(name)) acting.insert(who->id);
@@ -179,7 +179,7 @@ private:
     }
     static void endScenes(Game& game, const Entity& actor) {
         for (const Entity& s : game.world().entities())
-            if (SceneLogic* const scene = s.className == "idTarget_ActionScript" ? sceneOf(game.world().get(s.id)) : nullptr) scene->drop(lowerName(actor.name));
+            if (SceneLogic* const scene = isScene(s) ? sceneOf(game.world().get(s.id)) : nullptr) scene->drop(lowerName(actor.name));
     }
 
     // Reads what somebody has to do, and lets him begin or go on with it.
