@@ -136,8 +136,8 @@ struct Set : Rig {
         man->model.def.events = {{"walk", {happening("ae_trigger", 0, {"steps"}), happening("ae_trigger", 15, {"steps"}), happening("ae_trigger", 30, {"steps"}), happening("ae_sound", 10, {"creak"})}}};
         files["animweb/test/web"] = "{ subWebs { subWeb \"a\" {\n" + node("idle", "idle", true, edge("walk", 0, false, 0)) + node("walk", "walk", false, edge("end", 10, true, 10)) + node("end", "end", true) + "} } }";
     }
-    static std::string man(const std::string& more = "") {
-        return entity("man", "idAnimated_AnimWeb", at(500, 0, 0) + more + "renderModelInfo = { model = \"test/man.md6\"; } animWebParms = { webDecl = \"test/web\"; initialWebNode = \"test/web/a/idle\"; }") +
+    static std::string man(const std::string& more = "", const std::string& looks = "") {
+        return entity("man", "idAnimated_AnimWeb", at(500, 0, 0) + more + "renderModelInfo = { model = \"test/man.md6\"; " + looks + "} animWebParms = { webDecl = \"test/web\"; initialWebNode = \"test/web/a/idle\"; }") +
                entity("walk", "idTarget_AnimWebChangeStateVia", target("man") + "viaAnimRef = \"test/web/a/walk\"; destAnimRef = \"test/web/a/end\";");
     }
     static std::string camera(const std::string& name, const std::string& clip, const std::string& more = "") {
@@ -310,6 +310,15 @@ TEST(poses_follow_the_web) {
     s.set("walk");
     s.run(0.2);
     CHECK(s.head() < 100 && s.calls("steps") >= 2);
+}
+
+TEST(figures_may_be_small) {
+    Set s;
+    CHECK(s.start(Set::counters() + Set::man("", "scale = { x = 0.2; y = 0.2; z = 0.2; } ")));
+    s.run(0.2);
+    s.set("walk");
+    s.run(3);
+    CHECK(near(s.head(), 20));  // 100 of his own
 }
 
 TEST(poses_can_be_held_and_are_saved) {

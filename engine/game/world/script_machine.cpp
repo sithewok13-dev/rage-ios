@@ -290,7 +290,7 @@ public:
             }
             if (t.frames.empty() || t.frames.size() > kMostFrames || t.stack.size() > kMostValues) return io.fail();
         }
-        if (!io.reading() || io.left()) {  // not in older saves
+        if (!io.reading() || io.left() > 2) {  // not in older saves; two bytes of the entity itself always follow
             for (Thread& t : threads) io.io(t.acting), io.io(t.self);
             mapState(io, told_, 12, [&](Told& o) {
                 io.io(o.names), io.io(o.arguments);

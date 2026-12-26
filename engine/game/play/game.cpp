@@ -174,6 +174,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     }
     if (story ? !story->entered(*world_) : world_->spawnPlayer(assets_.playerStart) == kNoEntity && world_->spawnPlayer() == kNoEntity)
         return error = assets_.map + ": no place to start", false;
+    if (!world_->stateProblem().empty()) log("the level starts anew: " + world_->stateProblem());
     {
         Entity& self = *world_->get(world_->player());
         placePlayer(self.origin, std::atan2(self.axis.x.y, self.axis.x.x));
@@ -184,7 +185,8 @@ bool Game::start(const GameOptions& options, std::string& error) {
         if (e.present() && joins(e)) {
             bandits_.push_back(std::make_unique<Bandit>(*this, e));
             banditOf_[e.id] = bandits_.back().get();
-            if (e.id > world_->player()) bandits_.back()->wasSent();  // it came in the game that was loaded
+            // It came in the game that was loaded: made then, or shown.
+            if (e.id > world_->player() || e.fields.boolean("flags.hide") || e.fields.boolean("hide")) bandits_.back()->wasSent();
             if (e.actor->dead) bandits_.back()->lie(*this), bandits_.back()->searched = searched_.count(e.name) != 0;
         }
     mix();
@@ -372,10 +374,14 @@ void Game::step(const GameInput& input) {
         b->step(*this, kStep);
         fighting += b->threatens();
     }
+    fliesNow_ = true;
     for (size_t i = 0; i < flying_.size();) {
         if (flying_[i].step(*this, kStep)) ++i;
         else flying_.erase(flying_.begin() + std::ptrdiff_t(i));
     }
+    fliesNow_ = false;
+    for (const Projectile& p : std::exchange(launched_, {}))
+        if (flying_.size() < 64) flying_.push_back(p);
     for (Travel& t : travels_) {
         const Entity* e = world_->get(t.entity);
         if (!e) continue;
@@ -893,7 +899,7 @@ void Game::respawn() {
     }
     if (const Entity* on = world_->get(safeOn_); on && on->present()) safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
     unlockSafePlace();
-    lately_.clear();
+    lately_.clear(), staysShut_.forget();
     placePlayer(safePlace_, safeYaw_);
     // Whoever comes back into the same fight can first get away or take cover, the longer the more often it went wrong.
     fallen_ = sinceBack_ < kSoonAgain ? std::min(fallen_ + 1, 3) : 1;

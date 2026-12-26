@@ -17,6 +17,7 @@ class StaysShut {
 public:
     // `closed`: what the way leads through now; `all`: what there is still. Every `seconds`.
     const std::vector<Aabb>& look(const std::vector<Aabb>& closed, const std::vector<Aabb>& all, Vec3 goal, Vec3 feet, float seconds);
+    void forget() { shut_.clear(), before_ = 0; }  // the player is somewhere else, and what he waited for may yet come
 
 private:
     std::vector<Aabb> shut_;
