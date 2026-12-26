@@ -184,8 +184,12 @@ const Entity* nextForCharges(World& world, Vec3 from) {
         };
         if (const Entity* door = there("game_func_mover_doorblock"); door && from.z > door->origin.z - 220) {
             if (const Entity* giant = there("game_ai_mutants_large_ranged_1"); giant && !giant->hidden && giant->actor && giant->actor->health > 0) return giant;
-            // Once that is due, it begins when one looks towards the way on.
-            if (const Entity* middle = there("enc3_finale_trigger_facing"); middle && middle->logic && middle->logic->idle()) return middle;
+            // Once that is due, it begins when one looks towards the way on from there.
+            if (const Entity* middle = there("enc3_finale_trigger_facing"); middle && middle->logic) {
+                const Aabb& b = middle->clipBounds;
+                const bool in = b.valid() && from.x > b.min.x && from.x < b.max.x && from.y > b.min.y && from.y < b.max.y;
+                if (middle->logic->idle() || !in) return middle;
+            }
         }
         return place;
     }

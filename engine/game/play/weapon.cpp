@@ -1,5 +1,7 @@
 #include "engine/game/play/weapon.h"
 
+#include "engine/game/play/target.h"
+
 namespace rage::game {
 namespace {
 
@@ -14,6 +16,22 @@ const Field* edit(DeclLibrary& decls, std::string_view type, const std::string& 
 }
 
 }  // namespace
+
+Harm readHarm(DeclLibrary& decls, const std::string& name) {
+    Harm h{0, 0};
+    const Field* d = edit(decls, "damage", name);
+    if (!d) return h;
+    h.damage = float(d->number("maxDamage"));
+    const std::string kinds = " " + d->text("damageTypes") + " ";
+    // Without a word on it, it is plain harm.
+    if (kinds.size() <= 2) h.kinds = kHarmHealth;
+    static const std::pair<const char*, uint32_t> names[] = {{"HEALTH", kHarmHealth}, {"EXPLOSION", kHarmExplosion}, {"DELAYED_EXPLOSION", kHarmExplosion}, {"ELECTRIC", kHarmElectric},
+                                                             {"EMP", kHarmEmp}, {"ARMOR_PIERCING", kHarmPiercing}, {"VEHICLE", kHarmVehicle}, {"TOWER", kHarmTower}};
+    for (const auto& [kind, bit] : names)
+        if (kinds.find(" DAMAGETYPE_" + std::string(kind) + " ") != std::string::npos) h.kinds |= bit;
+    if (d->boolean("stuns")) h.kinds |= kHarmStuns;
+    return h;
+}
 
 float damageAt(const WeaponDef& w, float distance) {
     if (w.optimalRange <= 0 || w.range <= w.optimalRange) return 1;
@@ -114,6 +132,7 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
             out.damage = float(d->number("maxDamage", out.damage));
             out.damageDecl = p->text("damageDecl");
             out.melee = d->boolean("isMelee");
+            out.harm = readHarm(decls, p->text("damageDecl")).kinds;
         }
     }
     if (lowerName(out.projectile).find("melee") != std::string::npos) {

@@ -21,6 +21,8 @@ constexpr float kOnTheWay = 60, kReached = 30;  // from the way last shown, and 
 constexpr float kBesideIt = 80;                 // a parked vehicle
 constexpr float kClearlyShorter = 0.7f;         // another way has to be, to be shown instead
 
+constexpr float kBeforeIt = 120, kWaitsForIt = 4;  // how near, and for how many seconds, until something counts as closed for good
+
 float flat(Vec3 v) { return length(Vec3{v.x, v.y, 0}); }
 
 bool crossesBox(const Aabb& box, Vec3 a, Vec3 b) { return RoadNetwork::crosses(box, a, b); }
@@ -31,15 +33,40 @@ bool sameBoxes(const std::vector<Aabb>& a, const std::vector<Aabb>& b) {
 
 }  // namespace
 
+const std::vector<Aabb>& StaysShut::look(const std::vector<Aabb>& closed, const std::vector<Aabb>& all, Vec3 goal, Vec3 feet, float seconds) {
+    const auto among = [](const std::vector<Aabb>& list, const Aabb& box) { return std::any_of(list.begin(), list.end(), [&](const Aabb& b) { return rage::lengthSq(b.min - box.min) + rage::lengthSq(b.max - box.max) < 1; }); };
+    if (rage::lengthSq(goal - goal_) > 1) shut_.clear(), goal_ = goal, before_ = 0;
+    // Opened, moved or gone.
+    shut_.erase(std::remove_if(shut_.begin(), shut_.end(), [&](const Aabb& b) { return !among(all, b); }), shut_.end());
+    const Aabb body{feet - Vec3{kBeforeIt, kBeforeIt, 0}, feet + Vec3{kBeforeIt, kBeforeIt, 70}};
+    before_ = std::any_of(closed.begin(), closed.end(), [&](const Aabb& b) { return b.overlaps(body); }) ? before_ + seconds : 0;
+    if (before_ >= kWaitsForIt)
+        for (const Aabb& b : closed)
+            if (!among(shut_, b)) shut_.push_back(b);
+    return shut_;
+}
+
 bool WayGuide::onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& out) {
     if (nav.empty()) return false;
-    NavOptions options;  // closed doors are no matter: the way leads through them
-    options.snapDistance = kSnap;
+    for (const size_t n : {locked_.size(), firm_}) {
+        std::vector<Vec3> way;
+        if (!n || !onFootPast(nav, from, to, n, way)) continue;
+        out.insert(out.end(), way.begin(), way.end());
+        return true;
+    }
+    return onFootPast(nav, from, to, 0, out);
+}
+
+// Round the first so many of the locked doors; other closed doors are no matter: the way leads through them.
+bool WayGuide::onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked, std::vector<Vec3>& out) {
+    NavOptions options;
+    options.obstacles = locked_.data(), options.obstacleCount = locked;
+    options.snapDistance = kSnap, options.moves |= navMoveBit(NavMove::Door);
     NavPath path;
     // Somebody behind a counter is reached well enough.
     const auto near = [&](const NavPath& p) { return !p.points.empty() && flat(p.points.back().position - to) < kNear && std::fabs(p.points.back().position.z - to.z) < 120; };
     // Up onto what is waist-high, a railing for one, only where there are no stairs.
-    options.moves = (kNavDefaultMoves | navMoveBit(NavMove::Stairs)) & ~navMoveBit(NavMove::BarrierUp);
+    options.moves = (kNavDefaultMoves | navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs)) & ~navMoveBit(NavMove::BarrierUp);
     bool there = nav.findPath(from, to, options, scratch_, path) && path.complete;
     if (!there) {
         NavPath over;
@@ -51,7 +78,9 @@ bool WayGuide::onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>&
     if (there || near(path)) {
         // Round what is closed now, if one can get there that way: a gate for vehicles often has a door beside it.
         NavOptions round = options;
-        round.obstacles = inTheWay_.data(), round.obstacleCount = inTheWay_.size();
+        std::vector<Aabb> all = inTheWay_;
+        all.insert(all.end(), locked_.begin(), locked_.begin() + std::ptrdiff_t(locked));
+        round.obstacles = all.data(), round.obstacleCount = all.size();
         NavPath other;
         if (!inTheWay_.empty() && nav.findPath(from, to, round, scratch_, other) && (other.complete || (!there && near(other)))) path = std::move(other);
         there = true;

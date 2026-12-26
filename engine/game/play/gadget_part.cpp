@@ -1,0 +1,537 @@
+// The player's own machines in the level, and what else he puts to use; see gadget.h for what the decls say.
+//
+//   turret     stands where he puts it and fires at whoever it sees
+//   bot        the same on legs: it stays near him and goes after those who fight
+//   bomb car   he steers it from where he stands, and sets it off
+//   boost      for a while his weapons do more
+//   monocular  brings things near, until he fires or puts it away
+//
+// Where the data says nothing, it is a guess: how a bot keeps to him, that a car goes off where the signal ends, and how
+// far a sentry's shots go astray. Enemies do not go for the machines by themselves yet; what they fire at the player and
+// what goes off nearby damages them.
+#include <algorithm>
+#include <cmath>
+#include <map>
+
+#include "engine/game/play/gadget.h"
+#include "engine/game/play/part.h"
+#include "engine/game/vehicle/chase_camera.h"
+
+namespace rage::game {
+namespace {
+
+constexpr float kStep = 1.0f / kTicksPerSecond;
+constexpr size_t kMostSentries = 16;
+constexpr float kPutAt = 75, kPickUpFrom = 90;  // units in front of the player
+constexpr float kGoneAfter = 12;                // seconds that a wreck lies there
+constexpr float kStray = 0.012f;                // radians
+constexpr float kLoud = 900;                    // how far off a sentry is heard
+constexpr float kNear = 170, kFar = 260, kGoAfter = 1100, kKeepOff = 330;  // a bot: from the player, and from whom it fights
+constexpr uint64_t kSoundBase = uint64_t(1) << 50;
+
+using Kind = GadgetDef::Kind;
+
+float turnTo(float from, float to, float most) { return std::remainder(from + clampf(std::remainder(to - from, 2 * kPi), -most, most), 2 * kPi); }
+float flat(Vec3 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
+
+// A segment against an upright box.
+bool meets(Vec3 a, Vec3 b, Vec3 feet, float half, float height, float& fraction, Vec3& normal) {
+    const float from[3] = {a.x - feet.x, a.y - feet.y, a.z - feet.z}, way[3] = {b.x - a.x, b.y - a.y, b.z - a.z};
+    const float lo[3] = {-half, -half, 0}, hi[3] = {half, half, height};
+    float in = 0, out = 1;
+    int axis = -1;
+    for (int i = 0; i < 3; ++i) {
+        if (std::fabs(way[i]) < 1e-6f) {
+            if (from[i] < lo[i] || from[i] > hi[i]) return false;
+            continue;
+        }
+        float t0 = (lo[i] - from[i]) / way[i], t1 = (hi[i] - from[i]) / way[i];
+        if (t0 > t1) std::swap(t0, t1);
+        if (t0 > in) in = t0, axis = i;
+        out = std::min(out, t1);
+        if (in > out) return false;
+    }
+    fraction = in;
+    float n[3] = {};
+    if (axis >= 0) n[axis] = way[axis] > 0 ? -1.0f : 1.0f;
+    normal = axis >= 0 ? Vec3{n[0], n[1], n[2]} : normalize(a - b, {0, 0, 1});
+    return true;
+}
+
+class Placed : public Target {
+public:
+    GadgetDef def;
+    Sentry sentry;
+    const CharacterModel* model = nullptr;
+    ClipPlayer player;
+    std::string playing;
+    CharacterMotion motion;
+    MotionTuning tuning;
+    Vec3 before;
+    float yaw = 0;   // of the feet of a turret
+    float facing = 0;  // where a bot looks
+    float health = 100, dead = -1, shown = 0, power = 1;  // dead: seconds since; -1 is alive
+    std::vector<JointMatrix> joints;
+    std::vector<Sentry::Foe> foes;
+    NavPath path;
+    size_t next = 0;
+    float repath = 0, look = 0;
+    uint64_t sound = 0;
+
+    bool bot() const { return def.kind == Kind::Bot; }
+    float height() const { return bot() ? 48.0f : 64.0f; }
+    float half() const { return bot() ? 24.0f : 12.0f; }
+    Vec3 eye() const { return motion.feet + Vec3{0, 0, bot() ? 26.0f : 46.0f}; }
+    float heading() const { return bot() ? sentry.yaw() : yaw + sentry.yaw(); }
+
+    EntityId entity() const override { return kNoEntity; }  // so that the player's shots pass
+    Vec3 middle() const override { return motion.feet + Vec3{0, 0, height() * 0.6f}; }
+    float radius() const override { return height() * 0.7f; }
+    bool hostile() const override { return false; }
+    bool hitBy(Vec3 a, Vec3 b, float& fraction, Vec3& normal) const override { return meets(a, b, motion.feet, half(), height(), fraction, normal); }
+    void struck(Game& g, const Harm& harm, Vec3 at, Vec3, EntityId by) override {
+        if (dead >= 0 || by == g.world().player() || !(harm.is(kHarmHealth) || harm.is(kHarmEmp))) return;
+        g.glow(at, 14, {1, 0.8f, 0.4f, 1}, 0.15f);
+        health -= harm.damage;
+        if (health > 0) return;
+        dead = 0;
+        g.sound(def.deathSound, middle(), sound);
+        for (int i = 0; i < 4; ++i) g.puff(middle(), {g.random(-25, 25), g.random(-25, 25), g.random(20, 60)}, 50, {0.2f, 0.2f, 0.2f, 0.7f}, g.random(0.8f, 1.6f));
+        g.log("lost " + def.item);
+    }
+
+    void play(const Game& g, const char* alias, bool loop) {
+        if (!model || !g.assets().anims || (loop && playing == alias)) return;
+        std::shared_ptr<const AnimClip> clip = g.assets().anims(model->model.def, alias, 0);
+        if (!clip) return;
+        playing = alias;
+        player.speed = 1;
+        player.play(std::move(clip), loop, 0.15f);
+    }
+    void pose() {
+        if (!model) return;
+        const Skeleton& s = model->model.skeleton;
+        Pose p;
+        if (player.clip()) player.pose(s, p);
+        else p = s.bind;
+        if (dead < 0) {
+            const Quat up = axisAngle({0, 1, 0}, -sentry.pitch());
+            if (bot()) {
+                if (!model->aim.empty()) turnJoints(s, p, model->aim, up);
+            } else if (const int head = s.find(def.head); head >= 0) {
+                turnJoints(s, p, {{head, 1}}, up);
+                turnJoints(s, p, {{head, 1}}, axisAngle({0, 0, 1}, sentry.yaw()));
+            }
+        }
+        modelMatrices(s, p, joints);
+    }
+    Mat4 at(float ahead) const { return Mat4::translation(lerp(before, motion.feet, ahead)) * Mat4::rotationZ(bot() ? sentry.yaw() : yaw); }
+    Vec3 muzzle() const {
+        if (model && !joints.empty())
+            if (const JointTag* t = model->model.def.tag("_info", "muzzle")) return transformPoint(at(1), tagTransform(*t, model->model.skeleton, joints).translation);
+        return eye() + forwardFromAngles(heading(), sentry.pitch()) * 20;
+    }
+};
+
+// The car while the player steers it.
+class Remote : public Target {
+public:
+    Remote(const GadgetDef& d, GameAssets::Car& what, const BcmModel& level) : def(d), kind(what), spec(raised(what.spec)), ground(level), vehicle(spec, ground) {
+        camera.contents = kContentsSolid | kContentsMoveableClip;  // see room()
+        camera.nearClearance = 6;
+    }
+    // The data has the camera so low that every stone hides the car. All of this is chosen by feel.
+    static VehicleSpec raised(VehicleSpec s) {
+        s.camera.height = std::max(s.camera.height, 40.0f), s.camera.pitch = std::max(s.camera.pitch, 14.0f);
+        s.acceleration *= 2.5f;  // light as it is, it gets up slopes
+        return s;
+    }
+    GadgetDef def;
+    GameAssets::Car& kind;
+    VehicleSpec spec;
+    VehicleGround ground;
+    Vehicle vehicle;
+    ChaseCamera camera;
+    float health = 12, signal = 1, playerYaw = 0;
+    bool off = false;  // it is about to go off
+
+    EntityId entity() const override { return kNoEntity; }
+    Vec3 middle() const override { return vehicle.middle(); }
+    float radius() const override { return 30; }
+    bool hostile() const override { return false; }
+    bool hitBy(Vec3 a, Vec3 b, float& fraction, Vec3& normal) const override { return meets(a, b, vehicle.position(), 14, 22, fraction, normal); }
+    void struck(Game& g, const Harm& harm, Vec3, Vec3, EntityId by) override {
+        if (by != g.world().player() && (health -= harm.damage) <= 0) off = true;
+    }
+};
+
+class GadgetPart : public GamePart {
+public:
+    const char* name() const override { return "gadgets"; }
+
+    void begin(Game& g) override {
+        for (const Saved& s : saved_) {
+            const GadgetDef* def = find(g, s.item);
+            if (!def || (def->kind != Kind::Turret && def->kind != Kind::Bot)) continue;
+            Placed& p = put(g, *def, s.feet, s.yaw);
+            p.health = std::min(s.health, def->health), p.sentry.wake(), p.playing.clear(), p.shown = 10;
+        }
+        if (!owed_.empty()) g.give(owed_, 1, true), owed_.clear();
+        if (boostLeft_ > 0) g.setPlayerDamage(boost_);
+    }
+
+    void step(Game& g, const GameInput& in) override {
+        spent_.clear();
+        const bool use = in.gadget && !held_, next = in.nextGadget && !nextHeld_, pressed = in.use && !useHeld_;
+        held_ = in.gadget, nextHeld_ = in.nextGadget, useHeld_ = in.use;
+        const bool free = g.playerAlive() && g.phase() == Game::Phase::Playing && !g.driving() && !g.riding();
+        const bool remote = remote_ != nullptr;
+        if (remote_) steerCar(g, in, use || pressed || (in.fire && !fireHeld_) || !g.playerAlive());
+        fireHeld_ = in.fire;
+        choose(g, next && free && !remote);
+        if (use && free && !remote && !g.seated()) apply(g);
+
+        if (boostLeft_ > 0 && (boostLeft_ -= kStep) <= 0) boostLeft_ = 0, g.setPlayerDamage(1), g.log("the boost is over");
+
+        if (looking_ && (!free || in.fire || in.throwItem || in.melee || g.seated())) looking_ = false;
+        const float to = looking_ ? 1.0f : 0.0f;
+        raised_ += clampf(to - raised_, -kStep / lens_.zoomSeconds, kStep / lens_.zoomSeconds);
+        if (raised_ > 0 || lensOn_) g.lookThrough(lens_.zoomFov, lens_.zoomTurn, raised_), lensOn_ = raised_ > 0;
+
+        placed_.erase(std::remove_if(placed_.begin(), placed_.end(), [](const auto& p) { return p->dead > kGoneAfter; }), placed_.end());
+        for (const auto& p : placed_) run(g, *p);
+        // One within reach can be taken along.
+        reach_ = nullptr;
+        if (!free || remote || g.seated() || g.useTarget() != kNoEntity) return;
+        for (const auto& p : placed_) {
+            const Vec3 d = p->middle() - g.playerEye();
+            if (p->dead < 0 && length(d) < kPickUpFrom + 20 && dot(normalize(d), forwardFromAngles(g.yaw(), g.pitch())) > 0.8f) reach_ = p.get();
+        }
+        if (!reach_ || !pressed) return;
+        for (const LootItem& i : takeApart(*g.assets().decls, reach_->def, reach_->health / reach_->def.health, g.rng())) g.give(i.item, i.count);
+        g.log("took back " + reach_->def.item);
+        Placed* const gone = reach_;
+        reach_ = nullptr;
+        const auto it = std::find_if(placed_.begin(), placed_.end(), [gone](const auto& p) { return p.get() == gone; });
+        spent_.push_back(std::move(*it));
+        placed_.erase(it);
+    }
+
+    void targets(Game&, std::vector<Target*>& out) override {
+        for (const auto& p : placed_)
+            if (p->dead < 0) out.push_back(p.get());
+        if (remote_) out.push_back(remote_.get());
+    }
+    void blast(Game& g, const ProjectileDef& def, Vec3 at, EntityId by) override {
+        if (by == g.world().player() || def.blastRadius <= 0) return;
+        const auto hit = [&](Target& t) {
+            const float d = length(t.middle() - at) / def.blastRadius;
+            if (d < 1 && g.solids().sees(at + Vec3{0, 0, 8}, t.middle())) t.struck(g, {def.blast * (1 - 0.85f * d), def.blastHarm}, t.middle(), {}, by);
+        };
+        for (const auto& p : placed_) hit(*p);
+        if (remote_) hit(*remote_);
+    }
+
+    const GameView* seat(float ahead) override {
+        if (!remote_) return nullptr;
+        const CameraView c = remote_->camera.view(ahead);
+        view_.eye = c.eye, view_.yaw = c.yaw, view_.pitch = c.pitch, view_.fovY = c.fovY;
+        return &view_;
+    }
+    void hud(const Game&, HudState& h) override {
+        h.gadget = shownName_, h.gadgets = shownCount_, h.gadgetKinds = shownKinds_, h.stronger = boostLeft_;
+        if (reach_ && h.prompt.empty()) h.prompt = "Take it back";
+        if (!remote_) return;
+        h.remote = true, h.signal = remote_->signal, h.prompt = "Set it off";
+        h.speed = std::fabs(remote_->vehicle.speed()) / 39.37f * 3.6f;
+        h.fade = std::max(h.fade, 0.75f * (1 - remote_->signal));
+    }
+
+    void draw(Game&, DynamicFrame& frame, float ahead) override {
+        for (const auto& p : placed_) {
+            if (!p->model || p->model->mesh == kNone || p->joints.empty()) continue;
+            skinningPalette(p->model->model.skeleton, p->joints, palette_);
+            frame.pose(frame.add(p->model->mesh, p->at(ahead)), palette_.data(), palette_.size());
+        }
+        if (remote_) remote_->kind.model.draw(remote_->vehicle, ahead, false, frame);
+    }
+
+    void state(StateIo& io) override {
+        uint8_t layout = 1;
+        io.io(layout);
+        if (layout != 1) return io.fail();
+        std::string owed = remote_ ? remote_->def.item : owed_;
+        io.io(chosen_), io.io(owed), io.io(boost_), io.io(boostLeft_);
+        std::vector<Saved> all;
+        for (const auto& p : placed_)
+            if (p->dead < 0) all.push_back({p->def.item, p->motion.feet, p->bot() ? p->facing : p->yaw, p->health});
+        uint32_t n = uint32_t(all.size());
+        io.io(n);
+        if (n > kMostSentries) return io.fail(), forget();
+        all.resize(n);
+        for (Saved& s : all) io.io(s.item), io.io(s.feet.x), io.io(s.feet.y), io.io(s.feet.z), io.io(s.yaw), io.io(s.health);
+        if (io.failed()) return forget();
+        if (!io.reading()) return;
+        saved_ = std::move(all), owed_ = std::move(owed);
+        boostLeft_ = clampf(boostLeft_, 0, 3600), boost_ = clampf(boost_, 1, 1000);
+        for (Saved& s : saved_) s.health = clampf(s.health, 1, 1e6f);
+    }
+
+private:
+    struct Saved {
+        std::string item;
+        Vec3 feet;
+        float yaw = 0, health = 1;
+    };
+    void forget() { saved_.clear(), owed_.clear(), chosen_.clear(), boost_ = 1, boostLeft_ = 0; }
+
+    const GadgetDef* find(Game& g, const std::string& item) {
+        const auto [it, fresh] = defs_.try_emplace(item);
+        if (fresh) readGadget(*g.assets().decls, item, it->second);
+        return it->second.kind == Kind::None ? nullptr : &it->second;
+    }
+
+    void choose(Game& g, bool next) {
+        std::vector<std::string> have;
+        for (const auto& [item, n] : g.inventory().state().items)
+            if (n > 0 && isGadget(item) && find(g, item)) have.push_back(item);
+        auto it = std::find(have.begin(), have.end(), chosen_);
+        if (it == have.end()) chosen_ = have.empty() ? std::string() : have.front();
+        else if (next) chosen_ = ++it == have.end() ? have.front() : *it;
+        if (chosen_ != named_) {
+            named_ = chosen_;
+            const GadgetDef* def = chosen_.empty() ? nullptr : find(g, chosen_);
+            shownName_ = !def ? "" : g.assets().strings.get(def->name);
+            // Two of the boosters have no name in the data.
+            if (def && (shownName_.empty() || shownName_[0] == '#')) shownName_ = def->kind == Kind::DamageBoost ? "Damage boost" : chosen_;
+        }
+        shownKinds_ = int(have.size()), shownCount_ = chosen_.empty() ? 0 : g.inventory().count(chosen_);
+    }
+
+    void apply(Game& g) {
+        const GadgetDef* def = chosen_.empty() ? nullptr : find(g, chosen_);
+        if (!def) return;
+        switch (def->kind) {
+        case Kind::None: return;
+        case Kind::Monocular:
+            lens_ = *def, looking_ = !looking_;
+            g.log(looking_ ? "looks through the monocular" : "puts the monocular away");
+            return;
+        case Kind::DamageBoost:
+            if (!g.spend(def->item, 1)) return;
+            boost_ = def->factor, boostLeft_ = def->seconds;
+            g.setPlayerDamage(boost_);
+            g.sound(def->useSound, g.playerEye());
+            g.log("hits harder");
+            return;
+        case Kind::Turret:
+        case Kind::Bot: {
+            Vec3 spot;
+            if (placed_.size() >= kMostSentries || !room(g, def->kind == Kind::Bot ? kContentsMonsterClip : kContentsMoveableClip, spot)) return g.message({}, "There is no room for it here", 2.5f);
+            if (!g.spend(def->item, 1)) return;
+            Placed& p = put(g, *def, spot, g.yaw());
+            if (boostLeft_ > 0) p.power = boost_;
+            g.sound(def->useSound, spot);
+            g.log("put down " + def->item);
+            return;
+        }
+        case Kind::BombCar: {
+            Vec3 spot;
+            const auto car = g.assets().bombCars.find(def->entity);
+            if (car == g.assets().bombCars.end() || !room(g, kContentsVehicleClip, spot)) return g.message({}, "There is no room for it here", 2.5f);
+            if (!g.spend(def->item, 1)) return;
+            looking_ = false;
+            remote_ = std::make_unique<Remote>(*def, *car->second, g.assets().solids.model());
+            remote_->health = def->health, remote_->playerYaw = g.yaw();
+            g.solids().near(spot, 500, remote_->ground.placed);
+            remote_->vehicle.place(spot + Vec3{0, 0, 4}, g.yaw());
+            remote_->camera.reset(remote_->vehicle);
+            g.log("sent " + def->item);
+            return;
+        }
+        }
+    }
+
+    // Even ground in front of the player with nothing in the way. In many places the ground is no solid thing but one
+    // surface for each kind that stands on it, the one for loose things being the closest to what one sees.
+    static bool room(Game& g, uint32_t stands, Vec3& spot) {
+        const Vec3 eye = g.playerEye(), over = g.playerFeet() + forwardFromAngles(g.yaw(), 0) * kPutAt + Vec3{0, 0, 50};
+        TraceHit hit;
+        if (!g.playerGrounded() || !g.solids().sees(eye, over) || !g.solids().trace(over, over - Vec3{0, 0, 110}, kContentsSolid | stands, hit) || hit.normal.z < 0.7f) return false;
+        spot = hit.position;
+        // To all sides, so that it does not stand in a wall.
+        for (const Vec3 d : {Vec3{18, 0, 0}, {-18, 0, 0}, {0, 18, 0}, {0, -18, 0}})
+            if (!g.solids().sees(spot + Vec3{0, 0, 30}, spot + d + Vec3{0, 0, 30})) return false;
+        return true;
+    }
+
+    Placed& put(Game& g, const GadgetDef& def, Vec3 feet, float yaw) {
+        Placed& p = *placed_.emplace_back(std::make_unique<Placed>());
+        p.def = def, p.sentry = Sentry(sentryTuning(*g.assets().decls, def));
+        p.model = g.assets().model(def.model);
+        p.motion.feet = p.before = feet, p.motion.grounded = true;
+        p.tuning.capsule.radius = p.half(), p.tuning.capsule.height = p.height();
+        p.tuning.stepHeight = 20, p.tuning.gravity = 1066, p.tuning.walkSpeed = 100;
+        p.yaw = yaw, p.health = def.health, p.sound = kSoundBase + g.nextSoundOwner();
+        if (p.bot()) p.sentry.face(yaw), p.facing = yaw;
+        p.play(g, p.bot() ? "misc/drop" : "drop", false);
+        return p;
+    }
+
+    void run(Game& g, Placed& p) {
+        p.before = p.motion.feet;
+        p.shown += kStep;
+        p.player.update(kStep);
+        if (p.dead >= 0) {
+            if (p.dead == 0) p.play(g, p.bot() ? "death/heavy/front/collapse" : "break", false);
+            p.dead += kStep;
+            p.pose();
+            return;
+        }
+        if (g.phase() == Game::Phase::Cinematic) return p.pose();
+        if (p.look <= 0) p.look = 0.1f, search(g, p);
+        p.look -= kStep;
+        for (Sentry::Foe& f : p.foes)
+            if (const Bandit* b = g.banditAt(f.id)) f.at = b->chest(), f.clear = f.clear && !b->dead();
+        const Sentry::Did did = p.sentry.step(kStep, p.eye(), p.bot() ? 0 : p.yaw, p.foes);
+        if (did.woke) g.sound(p.def.readySound, p.eye(), p.sound);
+        if (did.found) g.sound(p.def.foundSound, p.eye(), p.sound, "voice");
+        if (p.bot()) walk(g, p);
+        p.pose();
+        for (int i = 0; i < did.shots; ++i) fire(g, p);
+    }
+
+    void search(Game& g, Placed& p) {
+        p.foes.clear();
+        const float range = p.sentry.tuning().range;
+        for (const auto& b : g.bandits()) {
+            const Entity* e = g.world().get(b->entity());
+            if (!e || !e->present() || b->dead() || length(b->chest() - p.eye()) > range) continue;
+            p.foes.push_back({b->entity(), b->chest(), g.solids().sees(p.eye(), b->chest())});
+        }
+        for (const Target* t : g.targets())
+            if (t->hostile() && t->entity() != kNoEntity && length(t->middle() - p.eye()) < range) p.foes.push_back({t->entity(), t->middle(), g.solids().sees(p.eye(), t->middle())});
+    }
+
+    void walk(Game& g, Placed& p) {
+        const Vec3 feet = p.motion.feet;
+        // After those who fight, but not far from the player; otherwise with him.
+        Vec3 goal = g.playerFeet();
+        float stop = p.motion.velocity.x * p.motion.velocity.x + p.motion.velocity.y * p.motion.velocity.y > 100 ? kNear : kFar, best = kGoAfter;
+        if (g.phase() != Game::Phase::Dead)
+            for (const auto& b : g.bandits()) {
+                const Entity* e = g.world().get(b->entity());
+                if (!e || !e->present() || !b->fighting() || b->dead() || length(b->feet() - g.playerFeet()) > kGoAfter) continue;
+                if (const float d = length(b->feet() - feet); d < best) best = d, goal = b->feet(), stop = kKeepOff;
+            }
+        bool blocked = false;
+        if (best < kGoAfter) blocked = !g.solids().sees(p.eye(), goal + Vec3{0, 0, 60});
+        Vec3 wish;
+        if (flat(goal - feet) > stop || blocked) wish = toward(g, p, goal) * p.def.speed;
+        const LevelSolids::Query solid(g.solids(), Mover::Character, kNoEntity);
+        p.motion.step(kStep, wish, 0, p.tuning, solid);
+        if (p.motion.feet.z < g.assets().solids.solid().bounds().min.z - 400) p.dead = kGoneAfter + 1;
+        const float speed = flat(p.motion.velocity);
+        if (speed > 25) p.sentry.face(turnTo(p.sentry.yaw(), std::atan2(p.motion.velocity.y, p.motion.velocity.x), p.sentry.tuning().turnRate * kStep));
+        else p.sentry.face(p.facing);
+        p.facing = p.sentry.yaw();
+        if (p.shown < 1) return;  // it unfolds first
+        if (speed < 25) return p.play(g, "combat/idle", true);
+        const float a = std::remainder(std::atan2(p.motion.velocity.y, p.motion.velocity.x) - p.sentry.yaw(), 2 * kPi);
+        p.play(g, std::fabs(a) < 0.8f ? "combat/runforward" : std::fabs(a) > 2.35f ? "combat/runback" : a > 0 ? "combat/runleft" : "combat/runright", true);
+        if (const AnimClip* c = p.player.clip(); c && c->seconds() > 0)
+            if (const float natural = flat(c->endRoot().translation) / c->seconds(); natural > 10) p.player.speed = clampf(speed / natural, 0.5f, 2);
+    }
+
+    static Vec3 toward(Game& g, Placed& p, Vec3 goal) {
+        const NavMesh& nav = g.assets().nav;
+        const Vec3 feet = p.motion.feet;
+        if (!nav.empty() && (p.repath -= kStep) <= 0) {
+            thread_local NavScratch scratch;
+            NavOptions options;
+            options.maxDrop = 320;
+            options.obstacles = g.solids().obstacles().data(), options.obstacleCount = g.solids().obstacles().size();
+            nav.findPath(feet, goal, options, scratch, p.path);
+            p.next = 1, p.repath = g.random(0.35f, 0.55f);
+        }
+        Vec3 to = goal;
+        while (p.next < p.path.points.size() && flat(p.path.points[p.next].position - feet) < 18) ++p.next;
+        if (p.next < p.path.points.size()) {
+            to = p.path.points[p.next].position;
+            if (p.path.points[p.next].move == NavMove::BarrierUp && p.motion.grounded && to.z > feet.z + p.tuning.stepHeight && flat(to - feet) < 60)
+                p.motion.velocity.z = std::sqrt(2 * p.tuning.gravity * (to.z - feet.z + 14)), p.motion.grounded = false;
+        }
+        return normalize(Vec3{to.x - feet.x, to.y - feet.y, 0}, {});
+    }
+
+    static void fire(Game& g, Placed& p) {
+        const WeaponDef& w = p.def.weapon;
+        const Vec3 from = p.muzzle(), eye = p.eye();
+        g.sound(w.shotSound, from, p.sound, "weapon");
+        g.flash(from, 22);
+        g.noise(p.eye(), kLoud, nullptr);
+        // It aims from the middle of its head; the shots seem to come out of the barrel.
+        const Vec3 aim = forwardFromAngles(p.heading(), p.sentry.pitch());
+        for (int n = 0; n < std::max(1, w.pellets); ++n) {
+            const Vec3 way = spreadDirection(aim, std::max(kStray, w.pellets > 1 ? w.spread : 0), g.rng()), end = eye + way * w.range;
+            TraceHit wall;
+            const bool stopped = g.solids().trace(eye, end, kShotContents, wall);
+            const Vec3 stop = stopped ? wall.position : end;
+            BodyHit body;
+            Game::TargetHit met;
+            Bandit* who = g.bodyOn(eye, stop, body, kNoEntity);
+            Target* what = g.targetOn(eye, stop, met);
+            if (what && who && body.fraction < met.fraction) what = nullptr;
+            const Vec3 at = lerp(eye, stop, what ? met.fraction : who ? body.fraction : 1);
+            if (n < 2) g.tracer(from, at);
+            const float damage = w.damage * damageAt(w, length(at - eye)) * p.power;
+            if (what) g.strikeTarget(*what, {damage, w.harm}, at, way, kNoEntity);
+            else if (who) g.strikeBody(*who, body.box, damage, at, way, kNoEntity, w.harm);
+            else if (stopped) g.impact(wall, n > 0);
+        }
+    }
+
+    void steerCar(Game& g, const GameInput& in, bool off) {
+        Remote& r = *remote_;
+        g.solids().near(r.vehicle.position(), 500, r.ground.placed);
+        DriveInput d = driveFromStick({clampf(in.right, -1, 1), clampf(in.forward, -1, 1)});
+        if (in.throttle != 0) d.throttle = clampf(in.throttle, -1, 1), d.steer = clampf(in.right, -1, 1);
+        d.engine = true, d.handbrake = in.handbrake;
+        r.vehicle.step(d);
+        for (const VehicleEvent& e : r.vehicle.takeEvents())
+            if (e.type == VehicleEvent::Type::Recovered) r.camera.reset(r.vehicle);
+        r.camera.step(r.vehicle, {in.yaw, in.pitch});
+        const float away = length(r.vehicle.position() - g.playerFeet());
+        r.signal = 1 - clampf((away - (r.def.range - r.def.noise)) / std::max(1.0f, r.def.noise), 0, 1);
+        if (!off && !r.off && r.signal > 0) return;
+        const Vec3 at = r.vehicle.middle();
+        const float yaw = r.playerYaw;
+        ProjectileDef bomb;
+        const bool goesOff = readProjectile(*g.assets().decls, r.def.bomb, bomb);
+        g.log(r.signal > 0 ? "set off the car" : "lost the car");
+        spent_.push_back(std::move(remote_));
+        g.placePlayer(g.playerFeet(), yaw);
+        if (goesOff) g.explode(bomb, at, g.world().player());
+    }
+
+    std::map<std::string, GadgetDef> defs_;
+    std::vector<std::unique_ptr<Placed>> placed_;
+    std::unique_ptr<Remote> remote_;
+    std::vector<std::unique_ptr<Target>> spent_;  // gone, but Game::targets() may name them until the next step
+    std::vector<Saved> saved_;
+    std::string owed_;  // a car that was out when the game was saved
+    Placed* reach_ = nullptr;
+    GadgetDef lens_;
+    std::string chosen_, named_ = "?", shownName_;
+    int shownCount_ = 0, shownKinds_ = 0;
+    float boost_ = 1, boostLeft_ = 0, raised_ = 0;
+    bool looking_ = false, lensOn_ = false, held_ = false, nextHeld_ = false, useHeld_ = false, fireHeld_ = false;
+    GameView view_;
+    std::vector<JointMatrix> palette_;
+};
+
+}  // namespace
+
+std::unique_ptr<GamePart> makeGadgetPart() { return std::make_unique<GadgetPart>(); }
+
+}  // namespace rage::game

@@ -218,3 +218,24 @@ TEST(the_way_tells_what_it_is_closed_by) {
     g.clear();
     CHECK(g.closed().empty());
 }
+
+TEST(what_is_closed_counts_only_once_it_stays_so) {
+    StaysShut stays;
+    const Aabb gate{{0, -50, 0}, {10, 50, 200}}, other{{500, -50, 0}, {510, 50, 200}};
+    const std::vector<Aabb> way{gate}, all{gate, other};
+    const Vec3 goal{1000, 0, 0};
+    // From afar, or passing by, one cannot tell: it may open for whoever comes.
+    for (int i = 0; i < 40; ++i) CHECK(stays.look(way, all, goal, {-600, 0, 0}, 0.5f).empty());
+    for (int i = 0; i < 6; ++i) CHECK(stays.look(way, all, goal, {-60, 0, 0}, 0.5f).empty());
+    CHECK(stays.look(way, all, goal, {-600, 0, 0}, 0.5f).empty());
+    CHECK(stays.look(way, all, goal, {-60, 0, 0}, 0.5f).empty());
+    // Nor on another floor.
+    for (int i = 0; i < 40; ++i) CHECK(stays.look(way, all, goal, {-60, 0, 400}, 0.5f).empty());
+    for (int i = 0; i < 10; ++i) stays.look(way, all, goal, {-60, 0, 0}, 0.5f);
+    CHECK(stays.look(way, all, goal, {-60, 0, 0}, 0.5f).size() == 1);
+    // It is remembered on the way round, until it opens or the goal is another.
+    CHECK(stays.look({}, all, goal, {-600, 300, 0}, 0.5f).size() == 1);
+    CHECK(stays.look({}, all, {2000, 0, 0}, {-600, 300, 0}, 0.5f).empty());
+    for (int i = 0; i < 10; ++i) stays.look(way, all, goal, {-60, 0, 0}, 0.5f);
+    CHECK(stays.look({}, {other}, goal, {-600, 300, 0}, 0.5f).empty());
+}

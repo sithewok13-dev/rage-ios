@@ -4,6 +4,7 @@
 
 #include "engine/formats/level.h"
 #include "engine/game/cinematic/actors.h"
+#include "engine/game/play/gadget.h"
 #include "engine/game/opening/opening_classes.h"
 #include "engine/game/play/car_combat.h"
 #include "engine/game/play/inventory.h"
@@ -20,12 +21,20 @@ namespace {
 
 constexpr const char* kHands = "player/fp_hands.md6";
 constexpr const char* kCharacterNav = "aas_monster48";
+constexpr float kDoorReach = 130;  // its origin is the hinge
+// Enemies' bomb cars; rcbase_part.cpp drives them, and car_combat.cpp all other vehicles.
+bool isBombCar(const std::string& vehicle) { return lowerName(vehicle).find("rcbombcar") != std::string::npos; }
+
+constexpr float kDeck = 200;  // how far the floor of the paths may be from the middle of a lift
 constexpr const char* kLargeNav = "aas_monster96";
 // What the player can come to hold early in the game, whatever the level itself has lying around.
 constexpr const char* kPlayerItems[] = {"weapon/pistol", "weapon/fists", "weapon/regimeshotgun", "weapon/settlermachinegun", "weapon/regimemachinegun", "throwable/wingstick", "throwable/grenade/highexplosive"};
 
+// He can build these anywhere.
+constexpr const char* kGadgets[] = {"deployable/turret", "deployable/turretfull", "deployable/sentrybot", "deployable/sentrybotupgrade", "vehicle/rcbombcontroller", "vehicle/rcbombcontroller_upgrade"};
+
 bool movable(const std::string&, const std::string& className) {
-    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate", "idRegimeTile", "idProp_Breakable", "idBreakable", "idProp_Explosive"};
+    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idRegimeTile", "idProp_Breakable", "idBreakable", "idProp_Explosive"};
     return kinds.count(className) != 0;
 }
 
@@ -146,6 +155,7 @@ void GameAssets::addTo(LoadOptions& options) {
     }
     options.movable = movable;
     if (car) car->model.addTo(options);
+    for (const auto& [name, c] : bombCars) c->model.addTo(options);
     for (const auto& c : laterCars) c->model.addTo(options);
     for (const auto& [name, c] : foes) c->model.addTo(options);
     for (const auto& [name, c] : openingCars) c->model.addTo(options);
@@ -162,6 +172,7 @@ void GameAssets::bind(Scene& scene) {
         objects[lowerName(o.name)] = {o.mesh, {length(Vec3{t[0], t[1], t[2]}), length(Vec3{t[4], t[5], t[6]}), length(Vec3{t[8], t[9], t[10]})}, o.tint, false};
     }
     if (car) car->model.bind(scene);
+    for (const auto& [name, c] : bombCars) c->model.bind(scene);
     for (const auto& c : laterCars) c->model.bind(scene);
     for (const auto& [name, c] : foes) c->model.bind(scene);
     for (const auto& [name, c] : openingCars) c->model.bind(scene);
@@ -241,7 +252,15 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         if (const std::string web = fields.text(at + "animation.animWebs.animWebs[0]"); !web.empty()) webs.insert(lowerName(web));
         large |= sameName(fields.text(at + "movement.aasName"), kLargeNav);
     };
+    const auto addBombCar = [&](const std::string& def) {
+        auto car = std::make_shared<GameAssets::Car>();
+        if (def.empty() || out.bombCars.count(def)) return;
+        if (readVehicleSpec(*out.decls, declReader(*game), def, car->spec, ignored) && car->model.load(*game, car->spec, ignored)) out.bombCars[def] = std::move(car);
+    };
     EntityFile file;
+    std::vector<Vec3> doors;
+    std::vector<std::pair<std::string, std::string>> lifts;  // the places between which scripts move them
+    std::map<std::string, Vec3> places;
     parseEntities(out.entities, file, ignored, [&](const LevelEntity& e, const DeclNode* edit) {
         if (e.className == "idVehicle_Car" && edit) {
             if (opening && onlyInOpening(e.layers)) {
@@ -260,6 +279,10 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 else out.car = std::move(car);
             }
         }
+        if (e.className == "idInfo") places[lowerName(e.name)] = {e.position[0], e.position[1], e.position[2]};
+        if (e.className == "idMover" && edit)
+            if (const Field f = fieldsFrom(edit); f.text("scriptObject.type").compare(0, 19, "mover_roundElevator") == 0) lifts.emplace_back(lowerName(f.text("scriptObject.downPos")), lowerName(f.text("scriptObject.upPos")));
+        if (e.className == "idDoor_Parametric" && edit && !fieldsFrom(edit).boolean("locked")) doors.push_back({e.position[0], e.position[1], e.position[2]});
         // The cast of the cinematics, and what else just plays a clip. Who begins after the intro will not see its people
         // and machines.
         if (e.className == "idAnimated_AnimWeb" && edit && (opening || !onlyInOpening(e.layers))) {
@@ -273,10 +296,19 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             }
             for (const std::string& part : needs.hidden) hidden.insert(lowerName(needs.models[0] + " " + part));
         }
+        if (edit && (e.className == "idDropShip" || e.className == "idDrone" || e.className == "idTurret" || e.className == "idProp_WeaponStatic")) {
+            const Field fields = fieldsFrom(edit);
+            AssetWishes wishes;
+            for (auto* wish : {wishDropShip, wishDrone, wishEnemyTurret, wishMountedGun}) wish(e.className, fields, *out.decls, wishes);
+            wanted.insert(wishes.models.begin(), wishes.models.end());
+            for (const std::string& p : wishes.props) out.props[p] = kNone;
+        }
         // Whoever drives about to fight, and the gunners on the towers.
         if (e.className == "idVehicleAI" && edit && !onlyInOpening(e.layers)) {
             VehicleOrders orders;
-            if (readVehicleOrders(*out.decls, fieldsFrom(edit), orders) && !out.foes.count(orders.vehicleDef)) {
+            const bool known = readVehicleOrders(*out.decls, fieldsFrom(edit), orders);
+            if (known && isBombCar(orders.vehicleDef)) return addBombCar(orders.vehicleDef);
+            if (known && !out.foes.count(orders.vehicleDef)) {
                 auto foe = std::make_shared<GameAssets::Car>();
                 if (readVehicleSpec(*out.decls, declReader(*game), orders.vehicleDef, foe->spec, ignored) && foe->model.load(*game, foe->spec, ignored)) steadyToy(foe->spec), out.foes[orders.vehicleDef] = std::move(foe);
             }
@@ -284,8 +316,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         if (e.className == "idTowerTurret" || (e.className == "idAFEntity_Dummy" && edit && fieldsFrom(edit).boolean("isEnemyOfPlayer"))) wanted.insert(lowerName(e.renderModel));
         if (e.className == "idTarget_UpdateVehicleKey" && edit)
             for (const std::string& u : fieldsFrom(edit).names("upgradeDecls")) upgrades.insert(lowerName(u));
-        // The doors of other levels are not opened by hand; without a model they stay out of the way.
-        if (e.className == "idDoor_Animated" && sameName(map, Story::kFirstMap)) wanted.insert(lowerName(e.renderModel));
+        if (e.className == "idDoor_Animated") wanted.insert(lowerName(e.renderModel));
         if (e.className == "idAnimCamera") wanted.insert(lowerName(e.renderModel));
         if (e.className == "idProp_Moveable" && edit) {
             const std::string item = lowerName(fieldsFrom(edit).text("inventoryDecl"));
@@ -310,6 +341,15 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         }
         if (e.className == "idAI2") someone(e.renderModel, fieldsFrom(edit), "startingInventory");
     });
+    for (const char* item : kGadgets) {
+        GadgetDef g;
+        if (!readGadget(*out.decls, item, g)) continue;
+        if (g.kind != GadgetDef::Kind::BombCar) {
+            wanted.insert(lowerName(g.model));
+            continue;
+        }
+        addBombCar(g.entity);
+    }
     if (large && !loadNavMesh(*game, map, kLargeNav, out.largeNav, ignored)) out.largeNav = NavMesh();
     // Only a small part of each web is wanted, so that the decls go away again at once.
     for (const std::string& name : webs) {
@@ -328,6 +368,14 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         });
     // In a town, where the arrow leads to and fro all the time. It takes a moment, and elsewhere the floor will do.
     if (out.entities.find("idTownGarageCamera") != std::string::npos && out.roads.empty() && !out.nav.empty()) out.nav.join(findStairs(out.nav, out.solids));
+    std::vector<NavMesh::Join> rides;
+    for (const auto& [low, high] : lifts)
+        if (places.count(low) && places.count(high)) {
+            const NavHit a = out.nav.nearest(places[low], kDeck), b = out.nav.nearest(places[high], kDeck);
+            if (a && b) rides.push_back({a.area, b.area, a.position, b.position});
+        }
+    out.nav.join(rides);
+    out.nav.joinDoors(doors, kDoorReach);  // after the stairs, which are looked for between floors that nothing joins
     for (const std::string& m : vehicleGear(*out.decls, out, upgrades))
         if (m.size() > 4 && m.compare(m.size() - 4, 4, ".lwo") == 0) out.props[m] = kNone;
         else wanted.insert(m);

@@ -12,6 +12,9 @@ const std::vector<StoryStep>& storySteps() {
         const std::string town = "game/wasteland1/wellspring", foot = "player_start_from_wasteland_foot";
         const std::string clothes = spring + "getsomeclothes", garage = spring + "rentagarage", mick = spring + "hidden/talktomick", arming = spring + "armingdunebuster", resupply = spring + "resupplyhagar",
                           crossbow = hagar + "pickup_the_crossbow", back = spring + "return_to_wellspring", crater = spring + "feltritecrater", sample = spring + "feltritesample", defib = spring + "upgradedefib";
+        const std::vector<std::pair<std::string, JobState>> tower{{hagar + "pickup_the_crossbow", done}, {spring + "resupplyhagar", done}, {spring + "talktomayor_afterresuply", done}, {spring + "cuprinoneeded", done}};
+        std::vector<std::pair<std::string, JobState>> base = tower;
+        base.insert(base.end(), {{spring + "northernguardtower", done}, {spring + "destroyrcbombcaches", taken}});
         return std::vector<StoryStep>{
             {"start", out, Story::kFirstSpot, {}, {}},
             {"hideout", "game/wasteland1/ghost_hideout", "player_start_from_wasteland", {{quell, taken}},
@@ -49,6 +52,9 @@ const std::vector<StoryStep>& storySteps() {
             {"home", out, "player_start_scientist", {{defib, done}, {sample, ready}}, {{"defibupgrade/doublecharge", 1}, {"inventory/jobitems/feltritesample", 1}}},
             {"report", town, foot, {}, {{"inventory/jobitems/feltritesample", 1}}},
             {"last", town, foot, {{sample, done}}, {}},
+            // Jobs beside the story, each with what it needs.
+            {"guardtower", town, foot, tower, {{"inventory/keys/cuprino", 1}}, true},
+            {"rcbase", "game/wasteland1/rcbombbase", "game_rcbomb_fromwasteland", base, {{"inventory/keys/cuprino", 1}}, true},
             // The second wasteland. What was found on the way there is left out.
             {"town", under, "player_start_initial_sequence",
              {{spring + "rescuetheresistanceleader", done}, {spring + "recoverlostidentificationdrive", done}, {spring + "retrieveresearchdata", done}, {spring + "traveltosubwaytown", taken}}, {}},
@@ -84,12 +90,13 @@ bool startAtStep(Story& story, DeclLibrary& decls, const std::string& name) {
     while (last < all.size() && all[last].name != name) ++last;
     if (last == all.size()) return false;
     std::vector<std::pair<std::string, JobState>> jobs;
-    for (size_t i = 0; i <= last; ++i) jobs.insert(jobs.end(), all[i].jobs.begin(), all[i].jobs.end());
+    for (size_t i = 0; i <= last; ++i)
+        if (i == last || !all[i].beside) jobs.insert(jobs.end(), all[i].jobs.begin(), all[i].jobs.end());
     story.startAt(all[last].map, all[last].spot, jobs, jobs.empty() ? std::set<std::string>() : layersAfter(decls, jobs.back().first, jobs.back().second));
     for (size_t i = 0; i <= last; ++i)
         for (const auto& [item, n] : all[i].items)
             // What a job asked for is gone again when it is over.
-            if (i == last || item.find("/jobitems/") == item.npos) story.give(item, n);
+            if (i == last || (!all[i].beside && item.find("/jobitems/") == item.npos)) story.give(item, n);
     return true;
 }
 

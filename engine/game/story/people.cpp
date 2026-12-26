@@ -4,12 +4,14 @@
 #include <cmath>
 
 #include "engine/formats/resources.h"
+#include "engine/game/world/job_board.h"
 
 namespace rage::game {
 namespace {
 
 constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr float kReach = 160;        // from how far one can talk to somebody, over a counter for example (guess)
+constexpr float kFromBoard = 260;    // so far away one reads no more
 constexpr float kWholeRoom = 1000, kReachInRoom = 600;
 constexpr float kFade = 0.33f;       // the 10 frames that nearly all edges of the webs ask for
 const float kMostLookYaw = radians(50), kMostLookPitch = radians(35);
@@ -33,6 +35,19 @@ std::string heldModel(DeclLibrary& decls, const Entity& e, bool* rifle = nullptr
         return lowerName(d->text("edit.thirdPersonMD6"));
     }
     return {};
+}
+
+// Neither asked about nor worked on: it is over as soon as he is met.
+bool onApproach(DeclLibrary& decls, const std::string& job) {
+    const Field* d = job.empty() ? nullptr : decls.find("job", job);
+    return d && d->boolean("edit.giveAndCompleteOnApproach");
+}
+
+// Only keeps track of who to see next. Nothing in the data ends some of these, so talking to him does (a guess).
+bool onlyToMeet(const Field& job) {
+    const auto parts = job.list("edit.completion");
+    return job.text("edit.jobType") == "JOBTYPE_SIMPLE" && !parts.empty() &&
+           std::all_of(parts.begin(), parts.end(), [](const Field* c) { return c->text("completion") == "JOBCOMPLETE_JUSTDISPLAY"; });
 }
 
 }  // namespace
@@ -255,8 +270,8 @@ void Person::heardOut(People& all, World& world) {
     if (who.empty()) return;
     std::vector<std::string> over;
     for (const auto& [job, state] : world.jobs().states()) {
-        const Field* d = state == JobState::ReadyToTurnIn ? all.decls_.find("job", job) : nullptr;
-        if (!d || d->text("edit.completeNPCName") != who) continue;
+        const Field* d = state == JobState::ReadyToTurnIn || state == JobState::Accepted ? all.decls_.find("job", job) : nullptr;
+        if (!d || (state == JobState::Accepted && !onlyToMeet(*d)) || d->text("edit.completeNPCName") != who) continue;
         const auto about = [&, name = job](const Interaction& i) { return i.job == name; };
         if (std::none_of(interactions_.list.begin(), interactions_.list.end(), about)) over.push_back(job);
     }
@@ -287,7 +302,7 @@ void Person::lineOver(People& all, World& world) {
         const Field* job = all.decls_.find("job", i->job);
         // Spelled like that. And there is nothing to ask about what only keeps track.
         if (job && (job->boolean("edit.aiAcceptImmediatly") || job->text("edit.jobType") == "JOBTYPE_DATAMANAGEMENT")) {
-            world.applyJob(i->job, JobState::Accepted);
+            world.applyJob(i->job, onApproach(all.decls_, i->job) ? JobState::Completed : JobState::Accepted);
             say(all, i->byeVo, Reason::Bye);
             return;
         }
@@ -373,6 +388,7 @@ void Person::step(People& all, World& world, const Listener& who, float dt) {
         } else if (news && !acting_ && !all.kept(*e).ignores && !c.item->approachVo.empty() && greeted_ != c.item->name && !speaking_ && !waiting_) {
             greeted_ = item_ = c.item->name;
             say(all, c.item->approachVo, Reason::Greeting);
+            if (c.what == TalkChoice::What::Offer && onApproach(all.decls_, c.item->job)) world.applyJob(c.item->job, JobState::Completed);
         }
     }
     if (speaking_) {
@@ -557,7 +573,7 @@ void People::enter(World& world) {
     people_.clear();
     cues_.clear();
     offer_.reset();
-    offering_ = usable_ = kNoEntity;
+    offering_ = usable_ = board_ = kNoEntity;
     voices_.clear(), scenes_.clear(), kept_.clear();
     for (const Entity& e : world.entities())
         if (e.className == "idTarget_ActionScript") scenes_.push_back(e.id);
@@ -598,6 +614,9 @@ void People::step(World& world, const Listener& player) {
         best = facing;
         usable_ = p.entity_;
     }
+    // Walking off from a board is an answer too.
+    if (const Entity* b = board_ == kNoEntity ? nullptr : world.get(board_); board_ != kNoEntity && (!b || !b->present() || length(Vec3{b->origin.x - player.feet.x, b->origin.y - player.feet.y, 0}) > kFromBoard))
+        offer_.reset(), board_ = kNoEntity;
     playScenes(world);
 }
 
@@ -647,11 +666,35 @@ void People::answer(World& world, bool accept) {
     offer_.reset();
     offering_ = kNoEntity;
     if (p) p->waiting_ = false;
+    if (const EntityId board = std::exchange(board_, kNoEntity); board != kNoEntity && !accept) {
+        board_ = board;
+        return nextOnBoard(world, job);
+    }
     if (!accept) return;
     world.applyJob(job, JobState::Accepted);
     if (!p) return;
     for (const Interaction& i : p->interactions_.list)
         if (i.name == p->item_) return p->say(*this, i.byeVo, Person::Reason::Bye);
+}
+
+void People::readBoard(World& world, EntityId board) {
+    if (offer_) return;
+    board_ = board;
+    nextOnBoard(world, {});
+}
+
+// The one after `after`, by the order of the board; nothing more after the last.
+void People::nextOnBoard(World& world, const std::string& after) {
+    const Entity* b = world.get(board_);
+    const std::vector<std::string> jobs = b ? jobsOnBoard(world, *b) : std::vector<std::string>();
+    auto next = jobs.begin();
+    if (!after.empty()) {
+        next = std::find(jobs.begin(), jobs.end(), after);
+        if (next != jobs.end()) ++next;
+    }
+    if (next == jobs.end()) return void(board_ = kNoEntity);
+    const auto text = [&](const std::string& key) { return sources_.text && !key.empty() ? sources_.text(key) : key; };
+    offer_ = JobOffer{*next, text(world.jobs().jobName(*next)), text(world.jobs().jobSummary(*next)), text(b->fields.text("displayName")), {}, {}};
 }
 
 Subtitle People::subtitle() const {
