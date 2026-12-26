@@ -32,7 +32,7 @@ float toward(float from, float to, float most) { return from + clampf(to - from,
 
 bool isGadget(const std::string& item) {
     const std::string n = lowerName(item);
-    for (const char* kind : {"deployable/", "vehicle/rcbombcontroller", "damageboost/", "inventory/monocular"})
+    for (const char* kind : {"deployable/", "vehicle/rcbombcontroller", "damageboost/", "inventory/authorityboost/", "inventory/monocular"})
         if (n.rfind(kind, 0) == 0) return true;
     return false;
 }
@@ -45,7 +45,7 @@ bool readGadget(DeclLibrary& decls, const std::string& item, GadgetDef& out) {
     GadgetDef g;
     g.item = n;
     const Field* e = nullptr;
-    for (const char* type : {"inventoryitem", "damageboost", "monocular"})
+    for (const char* type : {"inventoryitem", "damageboost", "authorityboost", "monocular"})
         if ((e = edit(decls, type, n))) break;
     if (!e) return false;
     g.name = e->text("displayName");
@@ -56,6 +56,13 @@ bool readGadget(DeclLibrary& decls, const std::string& item, GadgetDef& out) {
         // One of them leaves the numbers out, so these are what the game takes then: it is called quad damage.
         g.factor = within(*e, "damageBoostMultiplier", 4, 1, 1000);
         g.seconds = within(*e, "damageBoostDuration", 30, 1, 3600);
+    } else if (n.rfind("inventory/authorityboost/", 0) == 0) {
+        g.kind = Kind::DamageBoost;
+        g.seconds = within(*e, "duration", 45, 1, 3600);
+        g.engineerSeconds = within(*e, "boostedDuration", g.seconds, 1, 3600);
+        // What it does goes by the upgrades that he has. Of the three only this one is ever given.
+        for (const Field* i : e->list("itemEffects"))
+            if (i->number("damageBoostMultiplier") > 1) g.factor = within(*i, "damageBoostMultiplier", 1, 1, 1000), g.needs = lowerName(i->text("upgradeItem"));
     } else if (n == "inventory/monocular") {
         g.kind = Kind::Monocular;
         g.model = e->text("handsModelMD6");

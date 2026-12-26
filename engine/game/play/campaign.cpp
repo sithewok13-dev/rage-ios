@@ -134,14 +134,12 @@ std::unique_ptr<Story> Campaign::makeStory() const {
     // They need races with weapons and races against time.
     const std::string town = "jobs/wasteland1/wellspring/";
     std::set<std::string> closed{town + "starkys_challenge", "jobs/wasteland1/hagar/durars_time_trial"};
-    // With it under way the arrow would lead to a closed door, and not to the Mayor, who has work.
-    if (!finished("game/wasteland1/rcbombbase")) closed.insert(town + "destroyrcbombcaches");
     story->jobs().close(std::move(closed));
     return story;
 }
 
 bool Campaign::finished(const std::string& map) {
-    static const char* const all[] = {"wasteland1", "ghost_hideout", "dam_facility", "wellspring", "scientist", "deadcity1", "deadcity2", "bash_tv_entrance", "bash_tv", "well"};
+    static const char* const all[] = {"wasteland1", "ghost_hideout", "dam_facility", "wellspring", "scientist", "deadcity1", "deadcity2", "bash_tv_entrance", "bash_tv", "well", "rcbombbase"};
     return map == "game/tracks/dusty8" || std::any_of(std::begin(all), std::end(all), [&](const char* m) { return map == std::string("game/wasteland1/") + m; });
 }
 

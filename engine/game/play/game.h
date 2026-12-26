@@ -30,6 +30,7 @@
 #include "engine/game/play/target.h"
 #include "engine/game/play/floor_way.h"
 #include "engine/game/play/way_guide.h"
+#include "engine/game/play/way_out.h"
 #include "engine/game/play/weapon_upgrades.h"
 #include "engine/game/story/people.h"
 #include "engine/game/vehicle/chase_camera.h"
@@ -147,6 +148,7 @@ struct HudState {
     std::string offerTitle, offerText, offerGiver;
     // Where the objective is.
     bool way = false;
+    bool wayWaits = false;       // somebody near fights the player: that comes first, so it is to be shown faintly
     float wayYaw = 0;            // relative to the view; positive is to the left
     float wayMeters = 0;         // in a straight line
     std::string wayName;         // of what is there, if it is not the objective itself: the vehicle
@@ -292,6 +294,7 @@ public:
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
     const WayGuide& guide() const { return guide_; }
     bool wayLow() const { return !driving() && floorWay_.low(motion_.feet); }  // it goes on where one has to crouch
+    std::vector<Vec3> carWay() const { return floorWay_.beyond(motion_.feet); }  // on from here, where only the bomb car gets through
     Vec3 wayAhead(float distance) const;  // that far along it, but not over the edge where a zipline begins
     Story* story() { return options_.story; }
 
@@ -442,6 +445,9 @@ public:
     void hush(uint64_t owner);                                       // stops all of its sounds
     void music(const std::string& name, bool loop);                  // instead of what is playing; empty: none
     const std::string& music() const { return music_; }              // what goes on and on
+    // A piece that is played once, or music of a part's own, is on or may be: the vehicle's has to wait.
+    bool otherMusic() const { return world_->tick() < musicUntil_ || film_.running; }
+    void hasMusic(float seconds) { musicUntil_ = std::max(musicUntil_, world_->tick() + uint64_t(seconds * kTicksPerSecond)); }
     // A shot through the level from a to b that was already found to miss or hit the player.
     void impact(const TraceHit& hit, bool quiet = false, bool mark = true);  // mark: a hole stays there
     void tracer(Vec3 from, Vec3 to, Vec4 tint = {1, 0.85f, 0.5f, 0.8f}, float width = 1.6f);
@@ -566,6 +572,7 @@ private:
     const Entity* openerOnTheWay() const;  // of a closed gate close by, on the way that is planned now
     // The console that brings the vehicle down again from where a platform took it. `rides`: it is under way.
     const Entity* liftDown(bool& rides) const;
+    void shutForCar(const std::vector<Vec3>& line);  // what the player cannot go through there
     EntityId blockedBy(const std::vector<Vec3>& line);
     EntityId switchedOff(const std::vector<Aabb>& closed) const;
     bool aroundMovingLift(const Aabb& box) const;
@@ -677,6 +684,7 @@ private:
     std::vector<Step> lately_;  // where the player was since that, second by second; the oldest first
     void unlockSafePlace();
     std::vector<Vec3> wayOut_;   // corners still ahead, out of a trailer or the like
+    WayOutSearch outSearch_;
     uint64_t searchOut_ = 0;     // not again before this tick
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
     int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred
@@ -700,6 +708,7 @@ private:
     std::string stepSound_, painSound_, music_;
     bool rising_ = false;
     float pace_ = 1;
+    uint64_t musicUntil_ = 0;
     GameInput tapped_;  // buttons pressed since the last step
     // Movers under way on their splines.
     struct Travel {
@@ -744,6 +753,8 @@ private:
     std::vector<Bar> bars_;
     EntityId barsFor_ = kNoEntity;
     EntityId barAhead_ = kNoEntity;
+    std::vector<Aabb> carShut_;  // on the way to wayNoCar_ or the store now looked for
+    EntityId carShutFor_ = kNoEntity;
     bool wayStill_ = true;  // the player stands on nothing that moves
     int barSeen_ = 0, barsWait_ = 0;  // so many looks in turn
     size_t barsLooked_ = 0;  // for so many closed things that has been asked

@@ -23,8 +23,8 @@ float touchSize(TouchButton b) { return kPlaces[int(b)].size; }
 bool shownTogether(TouchButton a, TouchButton b) {
     const auto group = [](TouchButton t) { return t == TouchButton::Use ? 3 : t < TouchButton::Boost ? 1 : t < TouchButton::Accept ? 2 : 4; };
     const int g = group(a), h = group(b);
-    // A vehicle has weapons too, and can be repaired.
-    const auto either = [](TouchButton t) { return t == TouchButton::Fire || t == TouchButton::Heal || t == TouchButton::Weapon; };
+    // A vehicle has weapons too, can be repaired, and carries things to use on the way.
+    const auto either = [](TouchButton t) { return t == TouchButton::Fire || t == TouchButton::Heal || t == TouchButton::Weapon || t == TouchButton::Throw || t == TouchButton::NextThrow; };
     if ((either(a) && h == 2) || (either(b) && g == 2)) return true;
     if (g == 4 || h == 4) return g == h;
     return g == h || g == 3 || h == 3;

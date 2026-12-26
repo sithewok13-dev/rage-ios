@@ -26,7 +26,7 @@ const Field* itemDecl(DeclLibrary& decls, const std::string& name) {
     if (type != "inventory") return decls.find(type, name);
     if (name.compare(0, 26, "inventory/vehicleupgrades/") == 0) return decls.find("vehicleupgrade", name);
     if (name.compare(0, 24, "inventory/collectorcard/") == 0) return decls.find("collectorcard", name);
-    for (const char* t : {"inventoryitem", "health", "key"})
+    for (const char* t : {"inventoryitem", "health", "key", "authorityboost", "authorityboostupgrade"})
         if (const Field* d = decls.find(t, name)) return d;
     return nullptr;
 }

@@ -20,6 +20,8 @@ struct GadgetDef {
     std::string model;            // an md6 def
     WeaponDef weapon;             // of a sentry
     float factor = 1, seconds = 0;          // DamageBoost: on the player's damage, and how long
+    float engineerSeconds = 0;              // the same for who wears what makes an engineer of him; 0: no difference
+    std::string needs;                      // and it does nothing without this item; may be empty
     float zoomFov = 0, zoomTurn = 1, zoomSeconds = 0.3f;  // Monocular; the angle in radians, across the picture
     // BombCar: how far it may go, in units. The picture gets worse over the last part of it.
     float range = 0, noise = 0;

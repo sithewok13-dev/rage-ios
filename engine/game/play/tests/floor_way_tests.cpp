@@ -128,6 +128,8 @@ TEST(the_bomb_car_goes_where_nobody_walks) {
     for (int i = 0; i < 2000 && g.way.seeking() && g.way.way(player).empty(); ++i) g.way.step(player, 600);
     const std::vector<Vec3> w = g.way.way(player);
     CHECK(w.size() > 1 && w.back().x < 0 && w.back().x > -100 && w.back().y > 250 && w.back().y < 450);
+    const std::vector<Vec3> on = g.way.beyond(w.back());
+    CHECK(on.size() > 10 && length(on.back() - store) < 1);
     // On this side it is the whole way.
     CHECK(!g.way.way({500, 0, 0}).empty() && length(g.way.way({500, 0, 0}).back() - store) < 100);
 }
@@ -171,6 +173,32 @@ TEST(a_long_drop_is_only_taken_downwards) {
     CHECK(g.find(low, high, drop).empty() && !g.way.seeking());
 }
 
+TEST(what_stands_askew_is_not_as_big_as_its_box) {
+    // A passage with a door across it at an angle, and the player close before that: he has to go out and round.
+    Ground g({{{-900, -600, -50}, {900, 600, 0}}, {{-400, 100, 0}, {400, 110, 200}}, {{-400, -110, 0}, {400, -100, 200}}});
+    const Vec3 player{-20, 40, 0}, goal{300, 0, 0};
+    const float half = 150, k = std::sqrt(0.5f);
+    const std::shared_ptr<const SolidShape> leaf = boxShape({{-half, -5, 0}, {half, 5, 150}});
+    CHECK(leaf);
+    const LevelSolids::Standing door{leaf, {}, Axis{{k, k, 0}, {-k, k, 0}, {0, 0, 1}}, {{-half * k, -half * k, 0}, {half * k, half * k, 150}}};
+    CHECK(lengthOf(g.find(player, goal)) < 400);
+    g.way.seek(g.world, goal, {}, {{door.box, true, door}});
+    for (int i = 0; i < 2000 && g.way.seeking() && g.way.way(player).empty(); ++i) g.way.step(player, 600);
+    CHECK(lengthOf(g.way.way(player)) > 900);
+}
+
+TEST(the_way_along_a_ledge_keeps_off_its_edge) {
+    // A platform that is reached from one end, right at its edge.
+    Ground g({{{-900, -300, -50}, {900, 300, 0}}, {{-600, 10, 0}, {600, 300, 64}}, {{-660, 10, 0}, {-600, 40, 32}}, {{-720, 10, 0}, {-660, 40, 16}}, {{-630, 10, 0}, {-600, 40, 48}}});
+    const std::vector<Vec3> w = g.find({-800, 16, 0}, {560, 20, 64});
+    CHECK(w.size() > 1);
+    for (size_t i = 1; i + 1 < w.size(); ++i) {
+        // What is a straight line for longer has the platform to both sides.
+        if (std::min(w[i - 1].z, w[i].z) < 60 || length(w[i] - w[i - 1]) < 60) continue;
+        for (float t = 0.1f; t < 1; t += 0.1f) CHECK(lerp(w[i - 1], w[i], t).y > 10 + 11);
+    }
+}
+
 TEST(nobody_drops_through_a_floor) {
     // An upper floor over all of it, with a hole in one corner.
     Ground g({{{-600, -600, -50}, {600, 600, 0}}, {{-600, -600, 116}, {600, 400, 136}}, {{-600, 400, 116}, {400, 600, 136}}, {{-620, -620, 0}, {-600, 620, 300}}, {{600, -620, 0}, {620, 620, 300}},
@@ -187,6 +215,10 @@ TEST(one_jumps_over_a_gap_only_if_nothing_else_leads_there) {
     Ground bridge({left, right, {{-60, 200, -50}, {60, 300, 0}}});
     const std::vector<Vec3> w = bridge.find(a, b);
     CHECK(std::any_of(w.begin(), w.end(), [](Vec3 p) { return p.y > 150; }));
+    // But not first through what never opens.
+    bridge.way.seek(bridge.world, b, {}, {{{{-60, 200, 0}, {60, 300, 120}}, true}});
+    for (int i = 0; i < 2000 && bridge.way.seeking() && bridge.way.way(a).empty(); ++i) bridge.way.step(a, 600);
+    CHECK(!bridge.way.way(a).empty() && lengthOf(bridge.way.way(a)) < 1250);
     // Too wide, too high, and through a wall.
     Ground wide({{{-900, -300, -50}, {-150, 300, 0}}, right});
     CHECK(wide.find(a, b).empty() && !wide.way.seeking());
