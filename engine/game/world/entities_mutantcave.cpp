@@ -170,9 +170,9 @@ const Entity* nextForCharges(World& world, Vec3 from) {
     }
     if (!plunger || !place) return plunger;
     if (needs.empty() || world.playerQuery().itemCount(needs) >= open) {
-        // Nobody gets there before the fuse box has opened the gate.
+        // The fuse box opens a gate on the way there. There is another way, for whoever is past it.
         const Entity *gate = world.find("game_burrito_gate"), *up = world.find("game_burrito_open_node");
-        if (gate && up && gate->active && gate->origin.z < up->origin.z - 60)
+        if (gate && up && gate->active && gate->origin.z < up->origin.z - 60 && (length(gate->origin - from) < 2000 || length(place->origin - from) > 1000))
             for (const Entity& e : world.entities())
                 if (e.active && e.fields.text("scriptObject.type") == "electric_box")
                     if (const Entity* lid = world.find(e.fields.text("scriptObject.trigger_take_damage"))) return lid;
