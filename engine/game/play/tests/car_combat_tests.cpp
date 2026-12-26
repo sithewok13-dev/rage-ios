@@ -1,0 +1,261 @@
+// Fights between vehicles, in a level made up for it. The rules without a Game are tested in vehicle/tests.
+#include "engine/game/play/car_combat.h"
+
+#include "engine/game/play/part.h"
+#include "engine/game/play/projectile.h"
+#include "engine/game/play/tests/rig.h"
+#include "engine/game/story/story.h"
+
+using namespace rage;
+using namespace rage::game;
+using namespace rig;
+
+namespace {
+
+const char* const kMine = "inventory/keys/test";
+
+// A vehicle without a file: four wheels, and the rest as it comes.
+VehicleSpec onWheels(const std::string& def) {
+    VehicleSpec s;
+    s.entityDef = def;
+    for (const Vec3 hub : {Vec3{40, 35, 19}, {40, -35, 19}, {-33, 35, 19}, {-33, -35, 19}}) {
+        WheelSpec w;
+        w.joint = "wheel", w.hub = hub, w.radius = 19, w.steering = hub.x > 0 ? 1.0f : 0.0f, w.handbrake = hub.x < 0;
+        s.wheels.push_back(w);
+    }
+    return s;
+}
+
+std::string weapon(int slot, const std::string& ammo, const std::string& more) {
+    return "{ edit = { weaponSlot = " + std::to_string(slot) + "; initialAmmoDecl = \"" + ammo + "\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"" + ammo + "\"; clipSize = 4; } } " + more + " } }";
+}
+
+struct Road : Rig {
+    Road() {
+        assets.solids.build(boxes({{{-20000, -20000, -50}, {20000, 20000, 0}}}));
+        files["vehicleweapon/weapon/vehicle/gun"] = weapon(1, "ammo/vehicle/b", "firingInterval = 50; maxRange = 8000; minAngles = { pitch = -15; } maxAngles = { pitch = 15; }");
+        files["vehicleweapon/weapon/vehicle/tube"] =
+            weapon(2, "ammo/vehicle/m", "vehicleWeaponType = \"VEHICLEWEAPON_MISSILE\"; firingInterval = 500; lockTime = 0.2; minAngles = { pitch = -25; } maxAngles = { pitch = 25; }");
+        files["ammo/ammo/vehicle/b"] = "{ edit = { projectileDecl = \"v\"; } }";
+        files["ammo/ammo/vehicle/m"] = "{ edit = { projectileDecl = \"m\"; } }";
+        files["projectile/v"] = "{ edit = { damageDecl = \"v\"; } }";
+        files["projectile/m"] = "{ edit = { hitscan = false; damageDecl = \"m\"; splashDamageDecl = \"s\"; notHitscanInfo = { speed = 2200; } } }";
+        files["damage/v"] = "{ edit = { maxDamage = 30; } }";
+        files["damage/m"] = "{ edit = { maxDamage = 900; } }";
+        files["damage/s"] = "{ edit = { maxDamage = 100; radius = 300; } }";
+        files["entitydef/vehicle/class2/mine"] = "{ edit = { health = 1000; overallDamageScale = 0.5; } }";
+        files["entitydef/vehicle/class2/foe"] =
+            "{ edit = { health = 600; startingWeapons = { num = 1; item[0] = \"weapon/vehicle/gun\"; } } }";
+        assets.car = std::make_shared<GameAssets::Car>();
+        assets.car->entity = "car", assets.car->key = kMine, assets.car->spec = onWheels("vehicle/class2/mine");
+        foe = std::make_shared<GameAssets::Car>();
+        foe->spec = onWheels("vehicle/class2/foe");
+        assets.foes["vehicle/class2/foe"] = foe;
+    }
+    static std::string enemy(const std::string& name, int x, int y, const std::string& more = {}, const std::string& edit = {}) {
+        return entity(name, "idVehicleAI", at(x, y, 10) + "setup = { controlVehicle = { vehicleDef = \"vehicle/class2/foe\"; } decisionState = \"VEHICLE_AMBUSH\";" +
+                                               " attack = { types = { num = 1; item[0] = { decl = \"range_shoot\"; } } } " + more + " } " + edit);
+    }
+    bool begin(const std::string& entities) {
+        story = std::make_unique<Story>(*assets.decls);
+        story->newGame("game/test", "start");
+        GameOptions o;
+        o.story = story.get();
+        return start(entity("car", "idVehicle_Car", at(200, 0, 10) + "keys = \"" + std::string(kMine) + "\";") + entities, o);
+    }
+    CarCombat& cars() { return *CarCombat::of(*game); }
+    CarCombat::Foe foeOf(const std::string& name) {
+        for (const CarCombat::Foe& f : cars().foes())
+            if (f.name == name) return f;
+        CHECK(!"no such vehicle");
+        return {};
+    }
+    void board() {
+        files["inventoryitem/" + std::string(kMine)] = "{ edit = { } }";
+        story->give(kMine, 1);
+        run(0.3);
+        game->placePlayer(game->car()->vehicle.position() + Vec3{0, 85, 0}, -kPi / 2);
+        run(0.1);
+        GameInput in;
+        in.use = true;
+        run(0.1, in);
+        run(1.5);
+        CHECK(game->driving());
+    }
+    void wear(const char* what) {
+        const std::string upgrade = std::string("inventory/vehicleupgrades/class2/test/") + what;
+        files["inventoryitem/" + upgrade] = "{ edit = { } }";
+        game->give(upgrade, 1);
+        run(0.4);
+    }
+    std::shared_ptr<GameAssets::Car> foe;
+    std::unique_ptr<Story> story;
+};
+
+using State = CarCombat::Foe::State;
+
+}  // namespace
+
+TEST(vehicles_of_the_level_come_and_attack) {
+    Road r;
+    CHECK(r.begin(Road::enemy("near", 3000, 0) + Road::enemy("far", 19000, 19000) + Road::enemy("asleep", 3000, 1500, "", "startActive = false;")));
+    r.run(0.5);
+    CHECK(r.foeOf("near").state == State::Driving && r.foeOf("asleep").state == State::Waiting && r.foeOf("far").state == State::Waiting);
+    r.run(2.5);
+    CHECK(r.foeOf("near").mind == VehicleBrain::State::Attack);
+    CHECK(r.logged("vehicle near attacks") == 1);
+    // On foot its gun hurts him.
+    CHECK(r.game->hud().health < 100);
+}
+
+TEST(the_vehicle_takes_the_damage_for_its_driver_and_mends) {
+    Road r;
+    CHECK(r.begin(""));
+    r.board();
+    HudState h = r.game->hud();
+    CHECK(h.vehicleHealth == 1000 && h.vehicleMaxHealth == 1000 && h.vehicleWeapons == 0 && h.vehicleWeapon.empty());
+    r.game->hurtPlayer(400, {3000, 0, 40}, kNoEntity);
+    h = r.game->hud();
+    CHECK(h.health == 100 && std::fabs(h.vehicleHealth - 800) < 1);
+    // By itself, after a while.
+    r.run(5);
+    CHECK(r.game->hud().vehicleHealth < 801);
+    r.run(8);
+    CHECK(r.game->hud().vehicleHealth > 850);
+    // Or at once.
+    r.game->hurtPlayer(600, {3000, 0, 40}, kNoEntity);
+    r.files["inventoryitem/vehicle/quickuse/health"] = "{ edit = { } }";
+    r.game->give("vehicle/quickuse/health", 1);
+    CHECK(r.game->hud().repairs == 1);
+    GameInput in;
+    in.heal = true;
+    r.run(0.2, in);
+    CHECK(r.game->hud().vehicleHealth == 1000 && r.game->hud().repairs == 0);
+}
+
+TEST(a_wrecked_vehicle_ends_its_driver_and_is_whole_again_afterwards) {
+    Road r;
+    CHECK(r.begin(""));
+    r.board();
+    r.game->hurtPlayer(5000, {3000, 0, 40}, kNoEntity);
+    r.run(0.1);
+    CHECK(!r.game->playerAlive());
+    for (int i = 0; i < 60 && !r.game->playerAlive(); ++i) r.run(0.25);
+    r.run(0.5);
+    CHECK(r.game->playerAlive() && r.cars().hull().health == 1000);
+}
+
+TEST(upgrades_arm_the_vehicle_and_its_guns_find_their_target) {
+    Road r;
+    const std::string upgrade = "inventory/vehicleupgrades/class2/test/";
+    for (const char* w : {"gun", "tube"}) {
+        r.files["vehicleupgrade/" + upgrade + w] = std::string("{ edit = { appendDecl = { num = 1; item[0] = \"weapon/vehicle/") + w + "\"; } } }";
+        CHECK(weaponsOfUpgrade(*r.assets.decls, upgrade + w).size() == 1);
+    }
+    CHECK(r.begin(Road::enemy("foe", 3000, 200, "", "startActive = false;")));
+    r.board();
+    r.wear("gun"), r.wear("tube");
+    r.game->give("ammo/vehicle/b", 200), r.game->give("ammo/vehicle/m", 3);
+    HudState h = r.game->hud();
+    CHECK(h.vehicleWeapons == 2 && h.vehicleAmmo == 200);
+    CHECK(r.cars().start(*r.game, "foe"));
+    r.run(0.1);
+    GameInput in;
+    in.fire = true;
+    r.run(0.5, in);
+    CHECK(r.game->hud().vehicleAmmo < 194);
+    CHECK(r.foeOf("foe").health < 600);
+    // The other weapon: rockets, which make an end of it.
+    in = {};
+    in.nextWeapon = true;
+    r.run(0.1, in);
+    r.run(0.6);
+    h = r.game->hud();
+    CHECK(h.vehicleAmmo == 3 && h.vehicleLock == 1);
+    in = {};
+    in.fire = true;
+    r.run(0.1, in);
+    r.run(3);
+    CHECK(r.game->hud().vehicleAmmo == 2);
+    CHECK(r.foeOf("foe").state == State::Wreck && r.logged("is a wreck") == 1);
+}
+
+TEST(a_job_counts_the_wrecks_of_its_vehicles) {
+    Road r;
+    r.files["job/jobs/road"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; count = 2; } } } }";
+    CHECK(r.begin(Road::enemy("a", 6000, 0) + Road::enemy("b", 6000, 3000) +
+                  entity("sender", "idTarget_DynamicVehicleAiController",
+                         "firstVehicles = { num = 2; item[0] = \"a\"; item[1] = \"b\"; } numNormalVehicles = 2; dynamicJob = \"jobs/road\";") +
+                  entity("alarm", "idTarget_VehicleAi", target("sender") + "state = \"DYNJOB_ENEMY_RETURN\";")));
+    r.run(3);
+    CHECK(r.foeOf("a").state == State::Waiting && r.foeOf("b").state == State::Waiting);
+    r.game->world().activate(r.game->world().find("alarm")->id, r.game->world().player());
+    r.run(3);
+    CHECK(r.foeOf("a").state == State::Driving && r.foeOf("b").state == State::Driving);
+    ProjectileDef bang;
+    bang.name = "test", bang.blast = 5000, bang.blastRadius = 500;
+    for (const char* who : {"a", "b"}) {
+        CHECK(r.game->world().jobs().state("jobs/road") != JobState::Completed);
+        r.game->explode(bang, r.foeOf(who).at + Vec3{0, 0, 60}, r.game->world().player());
+        r.run(0.2);
+        CHECK(r.foeOf(who).state == State::Wreck);
+    }
+    CHECK(r.game->world().jobs().state("jobs/road") == JobState::Completed);
+}
+
+TEST(vehicles_that_hit_each_other_are_the_worse_for_it) {
+    Road r;
+    CHECK(r.begin(Road::enemy("foe", 1500, 0, "takesDamage = true;", "startActive = false;")));
+    r.board();
+    r.cars().start(*r.game, "foe");
+    GameInput in;
+    in.forward = 1;
+    r.game->car()->vehicle.put({axisAngle({0, 0, 1}, 0), {600, 0, 12}});
+    for (int i = 0; i < 40 && r.logged("vehicles collide") == 0; ++i) r.run(0.1, in);
+    CHECK(r.logged("vehicles collide") > 0);
+    CHECK(r.foeOf("foe").health < 600);
+}
+
+TEST(the_man_on_the_tower_shoots_and_can_be_shot) {
+    Road r;
+    r.files["weapon/weapon/tower"] = "{ edit = { initialAmmoDecl = \"ammo/r\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"ammo/r\"; clipSize = 100; } } firingInterval = 75; } }";
+    CHECK(r.start(entity("tower", "idTowerTurret", at(1800, 0, 0) + facing(-1, 0) + "health = 500; maxFireRange = 5000; turretFOV = 90; weapon = { decl = \"weapon/tower\"; } towerGunner = \"man\";" + target("news")) +
+                  entity("news", "idTarget_Relay", "") + entity("man", "idAFEntity_Dummy", at(1800, 0, 400) + "isEnemyOfPlayer = true;")));
+    r.run(6);
+    CHECK(r.logged("tower has seen the player") == 1);
+    CHECK(r.game->hud().health < 100);
+    for (int i = 0; i < 16 && r.logged("the gunner of tower is dead") == 0; ++i) r.shoot({1800, 0, 440});
+    CHECK(r.logged("the gunner of tower is dead") == 1);
+    ProjectileDef bang;
+    bang.name = "test", bang.blast = 900, bang.blastRadius = 400;
+    r.game->explode(bang, {1760, 0, 60}, r.game->world().player());
+    r.run(0.1);
+    CHECK(r.logged("tower tower falls") == 1 && r.game->world().find("tower")->hidden);
+}
+
+TEST(what_happened_to_the_vehicles_is_kept) {
+    Road r;
+    CHECK(r.begin(Road::enemy("foe", 3000, 0, "death = { respawnType = \"NO_RESPAWN\"; }")));
+    r.run(1);
+    ProjectileDef bang;
+    bang.name = "test", bang.blast = 5000, bang.blastRadius = 500;
+    r.game->explode(bang, r.foeOf("foe").at + Vec3{0, 0, 60}, r.game->world().player());
+    r.run(0.1);
+    CHECK(r.foeOf("foe").state == State::Wreck);
+    GamePart& part = *r.game->part("vehicles");
+    StateIo out;
+    part.state(out);
+    const std::vector<uint8_t> bytes = out.bytes();
+    Road again;
+    CHECK(again.begin(Road::enemy("foe", 3000, 0, "death = { respawnType = \"NO_RESPAWN\"; }")));
+    // Cut short, it does no harm.
+    for (size_t n = 0; n < bytes.size(); n += 3) {
+        StateIo in(bytes.data(), n);
+        again.game->part("vehicles")->state(in);
+    }
+    std::unique_ptr<GamePart> fresh = makeCarCombatPart();
+    StateIo in(bytes);
+    fresh->state(in);
+    fresh->begin(*again.game);
+    CHECK(dynamic_cast<CarCombat&>(*fresh).foes()[0].state == State::Gone);
+}

@@ -103,6 +103,7 @@ TEST(the_health_of_a_target_is_shown) {
     w.activateByName("tell", kNoEntity);
     r.run(0.1);
     w.damage(w.find("friend")->id, 25, kNoEntity);
+    r.run(0.05);
     CHECK(r.game->hud().objective.find("75 %") != std::string::npos);
 }
 

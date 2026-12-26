@@ -52,10 +52,12 @@ struct GameInput {
 };
 
 class GamePart;
+class Screen;
 
 struct GameOptions {
     uint32_t seed = 1;
     float damageToPlayer = 1;  // difficulty
+    int skill = 1;             // which of the values that the data gives by difficulty: 0 easy .. 3 nightmare
     float aimAssist = 0;       // radians; shots this close to a bandit bend towards it. For touch and sticks
     bool trace = false;        // keep a log of events; see Game::log
     std::optional<Inventory::State> inventory;  // what the player brings along; otherwise what the level gives
@@ -75,6 +77,8 @@ struct SoundCue {
     uint64_t owner = 0;       // stopping goes by owner and channel
     std::string channel;
     bool loop = false;
+    float volumeDb = 0;
+    EntityId follows = kNoEntity;  // one of otherCars() that it goes along with
 };
 
 struct HudState {
@@ -114,6 +118,13 @@ struct HudState {
     // In a vehicle.
     bool driving = false, stuck = false;  // stuck: `recover` helps
     float speed = 0, boost = 0;  // km/h; 0..1
+    float vehicleHealth = 0, vehicleMaxHealth = 0;  // 0: nothing can happen to it
+    std::string vehicleWeapon;   // what it fires; empty: it has no weapons
+    int vehicleWeapons = 0;      // kinds to choose from with GameInput::nextWeapon; `fire` fires
+    int vehicleAmmo = 0;
+    bool vehicleReloading = false;
+    float vehicleLock = 0;       // 1: the next rocket follows its target
+    int repairs = 0;             // GameInput::heal uses one
 };
 
 struct GameView {
@@ -143,6 +154,9 @@ public:
     // The mission failed, and the player had time to see it: go back to the last save, or start over.
     bool failed() const;
     void respawn();
+    // The settings while the game goes on. `skill` counts for enemies that appear from now on.
+    void tune(float damageToPlayer, float aimAssist, int skill) { options_.damageToPlayer = damageToPlayer, options_.aimAssist = aimAssist, options_.skill = skill; }
+    int skill() const { return options_.skill; }
 
     Phase phase() const { return phase_; }
     GameView view() const;
@@ -181,6 +195,18 @@ public:
         std::vector<VehicleEvent> events;  // for the sound
     };
     Car* car() { return car_.get(); }
+    std::vector<Car*> otherCars();  // of the parts
+    struct Mark {
+        EntityId entity = kNoEntity;
+        Vec3 at, velocity;
+    };
+    std::vector<Mark> marks();  // of the parts
+    // The part with this name; null if there is none.
+    GamePart* part(const std::string& name);
+    // The part that has something between a and b; see GamePart::onWay.
+    GamePart* partOn(Vec3 a, Vec3 b, float& along);
+    bool handsDown() const;     // some part says so
+    void markHit(bool killed);  // the player's shot hit something that is not a bandit
     // Others that only stand there, as on the lift of a garage.
     struct Parked {
         EntityId entity;
@@ -233,6 +259,14 @@ public:
     bool spend(const std::string& item, int count);  // false if there are not enough
     bool selectWeapon(const std::string& name);      // puts the other one away first
     bool selectThrowable(const std::string& name) { return inventory_.chooseThrowable(name); }
+    // What using a thing from the bag is called, "Put it up"; empty when it is not for that.
+    std::string usable(const std::string& item);
+    bool useItem(const std::string& item);
+    void refit();                    // takes the weapon in hand anew, after an upgrade
+    void tell(std::string text) { message({}, std::move(text), 4); }
+    // A shop, a game or the workbench that is open; null: none. While there is one the player gets no input.
+    Screen* screen();
+    void openWorkbench();
     const std::vector<Projectile>& flying() const { return flying_; }
 
     // ---- Combat, for bandits and projectiles.
@@ -253,6 +287,7 @@ public:
 
     void hurtPlayer(float amount, Vec3 from, EntityId by);
     void sound(const std::string& name, Vec3 at, uint64_t owner = 0, const std::string& channel = {});
+    void sound(SoundCue cue) { sounds_.push_back(std::move(cue)); }
     void silence(uint64_t owner);  // stops what goes on and on of its sounds
     void voice(const std::string& name, Vec3 at, uint64_t owner);
     void speak(const std::string& sample, Vec3 at, uint64_t owner);  // one recording; empty: be quiet
@@ -295,6 +330,7 @@ private:
     void bringCar(const Event& e);    // another vehicle for the player, or the same at another place
     void signal(const Event& e);
     void findCar();
+    void arriveByCar();
     void enterCar();
     bool leaveCar();
     std::string itemName(const std::string& item) const;

@@ -10,6 +10,7 @@
 #include "engine/ai/nav/nav_mesh.h"
 #include "engine/formats/resources.h"
 #include "engine/game/cinematic/music_cues.h"
+#include "engine/game/play/bandit_moves.h"
 #include "engine/game/play/character_model.h"
 #include "engine/game/play/script_flights.h"
 #include "engine/game/play/solids.h"
@@ -41,6 +42,8 @@ struct GameAssets {
     ShapeSource shapes;
     SolidWorld solids;
     NavMesh nav;               // may be empty: characters then walk straight at things
+    NavMesh largeNav;          // for those too big for the other one; empty where there are none
+    std::map<std::string, std::shared_ptr<const MoveTable>> moves;  // by lower case name of the animation web
     StringTable strings;
     std::map<std::string, Flight> flights;  // of movers, by script object
     std::array<std::string, 4> levelMusic;  // for calm to fierce, 1 to 3; those the level's script names
@@ -77,6 +80,10 @@ struct GameAssets {
     std::vector<std::shared_ptr<Car>> laterCars;  // the others, one for each key
     Car* carFor(const std::string& key) const;  // null if there is none
     bool isOwnCar(const std::string& entity) const;
+    // Those of others, by the lower case name of the vehicle's entityDef; see car_combat.h.
+    std::map<std::string, std::shared_ptr<Car>> foes;
+    // Those of the ride that opens the game, by name of the entity. Only when it was asked for; see opening_part.cpp.
+    std::map<std::string, std::shared_ptr<Car>> openingCars;
     RoadNetwork roads;
 
     std::shared_ptr<const GameData> game;     // kept open for sounds and animations read later
@@ -93,6 +100,7 @@ struct GameAssets {
 bool isPlayable(const std::string& level);
 std::string mapOfLevel(const std::string& level);
 
-bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error);
+// `opening`: with the cast and vehicles of the way from the Ark to Hagar, about 25 MB; see Campaign::opening.
+bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error, bool opening = false);
 
 }  // namespace rage::game
