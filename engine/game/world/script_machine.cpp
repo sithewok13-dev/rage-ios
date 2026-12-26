@@ -27,6 +27,11 @@ const char* const kMaps[] = {
     "game/wasteland2/mutantcave", "game/wasteland2/jackalcanyon", "game/wasteland2/authority_base", "game/wasteland2/distillery",
 };
 
+const std::pair<const char*, const char*> kParts[] = {
+    {"game/wasteland2/wasteland2", "startAirship"},
+    {"game/wasteland2/wasteland2", "hideHud"},
+};
+
 constexpr int kMostSteps = 50000;     // of one thread before it has to wait for the next step of the world
 constexpr size_t kMostThreads = 1000;
 constexpr size_t kMostFrames = 64, kMostValues = 4096;
@@ -106,6 +111,7 @@ public:
     struct Link {
         std::shared_ptr<const Program> program;
         Machine* machine = nullptr;
+        bool whole = true;  // otherwise only what is called
     };
 
     explicit Machine(std::shared_ptr<Link> link) : link_(std::move(link)), p_(*link_->program) { link_->machine = this; }
@@ -125,6 +131,7 @@ public:
         for (const Entity& e : world.entities()) byName_.try_emplace(lowerName(e.name), e.id);
         for (const Program::Variable& g : p_.globals()) globals_.push_back(scriptConvert({}, g.type));
         if (p_.beginning() >= 0) spawnThread(world, p_.beginning(), kNoEntity, {});
+        if (!link_->whole) return;
         std::vector<EntityId> all;
         for (const Entity& e : world.entities())
             if (e.active && !e.fields.text("scriptObject.type").empty()) all.push_back(e.id);
@@ -185,7 +192,7 @@ public:
     void tick(World& world, Entity&) override {
         if (!ran_) {
             ran_ = true;
-            if (const int f = p_.function("main"); f >= 0) spawnThread(world, f, kNoEntity, {});
+            if (const int f = p_.function("main"); f >= 0 && link_->whole) spawnThread(world, f, kNoEntity, {});
         }
         for (auto& [id, m] : motions_)
             if (Entity* e = world.get(id); e && e->active && (m.busy() || m.turning())) m.tick(world, *e);
@@ -1009,15 +1016,24 @@ bool runsLevelScript(std::string_view map) {
     return std::any_of(std::begin(kMaps), std::end(kMaps), [&](const char* m) { return sameName(m, map); });
 }
 
-std::shared_ptr<const ScriptProgram> useLevelScript(World& world, std::string_view text) {
+std::vector<std::string> levelScriptParts(std::string_view map) {
+    std::vector<std::string> out;
+    for (const auto& [where, function] : kParts)
+        if (sameName(where, map)) out.push_back(function);
+    return out;
+}
+
+std::shared_ptr<const ScriptProgram> useLevelScript(World& world, std::string_view text, const std::vector<std::string>& parts) {
     auto program = std::make_shared<Program>();
     program->read(text);
     auto link = std::make_shared<Machine::Link>();
-    link->program = program;
+    link->program = program, link->whole = parts.empty();
     world.registerClass("idWorldspawn", [link] { return std::make_unique<Machine>(link); });
-    for (const Program::Object& o : program->objects()) world.registerScript(o.name, [link] { return std::make_unique<Scripted>(link, ""); });
+    const auto wanted = [&](const std::string& name) { return parts.empty() || std::any_of(parts.begin(), parts.end(), [&](const std::string& p) { return sameName(p, name); }); };
+    for (const Program::Object& o : program->objects())
+        if (parts.empty()) world.registerScript(o.name, [link] { return std::make_unique<Scripted>(link, ""); });
     for (const Program::Function& f : program->functions())
-        if (f.object < 0 && f.name != "main") world.registerScript(f.name, [link, name = f.name] { return std::make_unique<Scripted>(link, name); });
+        if (f.object < 0 && f.name != "main" && wanted(f.name)) world.registerScript(f.name, [link, name = f.name] { return std::make_unique<Scripted>(link, name); });
     return program;
 }
 

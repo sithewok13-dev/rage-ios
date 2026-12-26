@@ -30,6 +30,7 @@ constexpr float kFarOff = 24;
 constexpr float kGrip = 30;  // so far below a zipline hangs what one takes hold of
 constexpr float kShutNear = 1500;
 constexpr float kFarOn = 1200;
+constexpr float kGunSees = 2000;  // no waking up so close before a hostile gun. Guess
 constexpr size_t kLately = 60;
 constexpr float kPeace = 6, kSoonAgain = 60;  // seconds that nobody harms somebody who is back; what counts as the same fight
 constexpr float kSettlerRadius = 14;
@@ -113,7 +114,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     makeParts();
     sides_ = std::make_unique<Allegiance>(*assets_.decls);
     Allegiance::classes(*world_);
-    if (!assets_.script.empty()) useLevelScript(*world_, assets_.script);
+    if (!assets_.script.empty()) useLevelScript(*world_, assets_.script, levelScriptParts(assets_.map));
     openers_.read(assets_.script);
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
@@ -229,6 +230,18 @@ void Game::checkpoint() {
     safeYaw_ = yaw_;
     calmFor_ = 0, shutBehind_ = false;
     lately_.clear();
+}
+
+// Whoever wakes up before a gun that waits there falls again and again.
+bool Game::underGuns() const {
+    const Vec3 eye = playerEye();
+    return std::any_of(targets_.begin(), targets_.end(), [&](const Target* t) {
+        if (!t->hostile()) return false;
+        const Vec3 at = t->middle(), way = eye - at;
+        const float far = length(way);
+        // From its outside: it may be solid itself.
+        return far < kGunSees && (far <= t->radius() || solids_->sees(at + way * (t->radius() / far), eye));
+    });
 }
 
 // Whether that, or what hangs on it, now stands across the way from here to where the player would wake up.
@@ -445,9 +458,9 @@ void Game::step(const GameInput& input) {
 
     // A quiet moment is a good one to come back to.
     calmFor_ = fighting || spared() || !motion_.grounded || !playerAlive() || driving() ? 0 : calmFor_ + kStep;
-    if (calmFor_ > kCalm || (shutBehind_ && motion_.grounded && playerAlive() && !driving())) checkpoint();
+    if ((calmFor_ > kCalm && !underGuns()) || (shutBehind_ && motion_.grounded && playerAlive() && !driving())) checkpoint();
     // Someone who runs past a fight should not have to come all the way again.
-    if (motion_.grounded && playerAlive() && !driving() && !spared() && sinceHurt_ > 3 && lengthSq(motion_.feet - safePlace_) > kFarOn * kFarOn) checkpoint();
+    if (motion_.grounded && playerAlive() && !driving() && !spared() && sinceHurt_ > 3 && lengthSq(motion_.feet - safePlace_) > kFarOn * kFarOn && !underGuns()) checkpoint();
     if (!driving() && motion_.feet.z < assets_.solids.solid().bounds().min.z - 400) world_->damage(world_->player(), 1e6f, kNoEntity);
 }
 

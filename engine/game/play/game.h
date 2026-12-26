@@ -490,6 +490,7 @@ private:
     void addPassages();
     EntityId blockedBy(const std::vector<Vec3>& line);
     bool cutsOff(const Entity& mover) const;
+    bool underGuns() const;
     void animateHands(float dt);
     void playHands(const std::string& alias, bool loop, float fade = 0.05f);
     bool handsHave(const std::string& alias) const;
