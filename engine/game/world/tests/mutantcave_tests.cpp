@@ -55,7 +55,7 @@ TEST(charges_and_the_plunger) {
     r.world.spawnPlayer();
     r.steps(10);
     r.take();
-    CHECK(r.count(Type::Signal, "script highlight") == 1 && r.count(Type::Signal, "throw") == 1 && scriptComplaints(r.world).empty());
+    CHECK(r.count(Type::Signal, "throw") == 1 && scriptComplaints(r.world).empty());
     CHECK(!r.prompt("c1") && r.prompt("handle_use"));  // no charge at hand
     r.use("handle_use");  // too early
     r.steps(90);

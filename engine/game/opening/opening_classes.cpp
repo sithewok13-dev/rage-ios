@@ -103,7 +103,7 @@ void registerOpeningClasses(World& world) {
     add("idTarget_HideShowHands", static_cast<HandsLogic*>(nullptr));
     add("idTarget_Damage", static_cast<DamageLogic*>(nullptr));
     add("idVehicle_Car", static_cast<VehicleLogic*>(nullptr));
-    // The orders of the driver say when somebody may get in; the panes and boxes only matter to look at.
+    // The orders of the driver say when somebody may get in; the boxes only matter to look at.
     for (const char* name : {"idTarget_ChangeSeatInfo", "idSoundDoor", "idLoot_Blocker"}) add(name, static_cast<NothingLogic*>(nullptr));
 
     const auto sequence = [&](const char* name, Acts acts) {

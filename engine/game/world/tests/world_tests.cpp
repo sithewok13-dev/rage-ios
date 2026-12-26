@@ -578,6 +578,50 @@ void disturb(Rig& r, int n) {
 }
 }  // namespace
 
+TEST(the_dead_of_a_group_count_when_their_bodies_are_gone) {
+    const std::string guard = "aiEditable = { groupName = \"Yard\"; }";
+    const std::string level = entity("ann", "idAI2", guard) + entity("bob", "idAI2", guard) + entity("cat", "idAI2", guard) +
+                              entity("all", "idTarget_Count", "count = 1; call = \"all\";") +
+                              entity("mgr", "idEncounterGroupMgr", "groups = { num = 1; item[0] = { groupName = \"yard\"; triggers = { num = 1; item[0] = {"
+                                     " type = \"GROUP_MEMBERS_DEAD\"; target = \"all\"; value = 2; op = \"TRIGGEROP_GREATER_THAN_EQUAL\"; } } } }");
+    Rig a;
+    CHECK(a.load(level));
+    a.world.spawnPlayer();
+    a.world.remove(a.world.find("cat")->id);  // alive: does not count
+    a.world.damage(a.world.find("ann")->id, 1000, a.world.player());
+    a.world.step();
+    a.world.remove(a.world.find("ann")->id);
+    a.world.step();
+    CHECK(a.world.countGroup("yard").dead == 1 && a.world.countGroup("yard").alive == 1);
+    CHECK(a.world.countGroup("other").dead == 0);
+    a.take();
+
+    const std::vector<uint8_t> state = a.world.saveState();
+    Rig b;
+    WorldOptions o;
+    o.state = &state;
+    o.resume = true;
+    CHECK(b.load(level, o) && b.world.stateProblem().empty());
+    CHECK(b.world.saveState() == state && b.world.countGroup("yard").dead == 1);
+    b.take();
+    b.world.damage(b.world.find("bob")->id, 1000, b.world.player());
+    b.world.step(), b.world.step();
+    b.take();
+    CHECK(b.count(Type::ScriptCall, "all") == 1);
+
+    // Version 2 ended where the list of them now follows.
+    Rig c;
+    CHECK(c.load(level));
+    c.world.spawnPlayer();
+    c.world.step();
+    std::vector<uint8_t> old = c.world.saveState();
+    CHECK(old.size() > 6 && old[0] == 3 && old[1] == 0);
+    old[0] = 2, old.resize(old.size() - 4);
+    Rig d;
+    o.state = &old;
+    CHECK(d.load(level, o) && d.world.stateProblem().empty() && d.world.countGroup("yard").alive == 3);
+}
+
 TEST(a_saved_world_goes_on_as_it_would_have) {
     const std::map<std::string, std::string> decls = {{"entitydef/none", "{ edit = { } }"}, {"damage/acid", "{ edit = { minDamage = 1; maxDamage = 3; } }"}};
     for (int at : {0, 1, 35, 41, 65, 90, 120, 170}) {

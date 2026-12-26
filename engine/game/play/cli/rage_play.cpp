@@ -705,10 +705,22 @@ int main(int argc, char** argv) {
             const NavMesh& nav = s.game->assets().nav;
             Vec3 best;
             float far = 0;
+            // Some ledges have a floor for enemies only.
+            const auto holds = [&](Vec3 p) {
+                TraceHit h;
+                return s.game->solids().trace(p + Vec3{0, 0, 40}, p - Vec3{0, 0, 40}, kContentsSolid | kContentsPlayerClip, h);
+            };
             for (int i = 0; e && i < 16; ++i) {
                 const float a = std::atan2(e->axis.x.y, e->axis.x.x) + float(i % 2 ? i + 1 : -i) / 2 * kPi / 8;
                 const Vec3 to = nav.walkStraight(e->origin, e->origin + Vec3{std::cos(a), std::sin(a), 0} * distance).end;
-                if (const float d = length(to - e->origin); d > far + 20) far = d, best = to;
+                if (const float d = length(to - e->origin); d > far + 20 && holds(to)) far = d, best = to;
+            }
+            // It stands on a ledge of its own: from wherever one sees it, at about that distance.
+            for (int i = 0; e && far < 100 && i < 400; ++i) {
+                const float a = float(i) * 2.4f, d = distance * (1 + 0.1f * float(i / 16));
+                for (const float up : {0.0f, -150.0f, -350.0f, 150.0f, -550.0f})
+                    if (const auto at = nav.nearest(e->origin + Vec3{std::cos(a) * d, std::sin(a) * d, up}); at && far < 100 && holds(at.position) && s.game->solids().sees(at.position + Vec3{0, 0, 80}, e->origin + Vec3{0, 0, 70}))
+                        best = at.position, far = length(best - e->origin);
             }
             if (far < 100) {
                 fail("meet " + name);
@@ -807,6 +819,15 @@ int main(int argc, char** argv) {
                     if (const Person* p = e.present() ? people->find(e.id) : nullptr)
                         if (const float d = length(p->head() - s.game->playerEye()); d < best) best = d, who = e.id;
                 for (int n = 0; who != kNoEntity && n < 300 && people->usable() == kNoEntity && people->find(who); ++n) s.step(best > 260 ? s.bot->look(people->find(who)->head()) : s.bot->meet(people->find(who)->head()));
+            }
+            // Who greets from the side has to be faced as well.
+            if (people && people->usable() == kNoEntity && !people->offer()) {
+                const Person* who = nullptr;
+                float best = 260;
+                for (const Entity& e : s.game->world().entities())
+                    if (const Person* p = e.present() ? people->find(e.id) : nullptr)
+                        if (const float d = length(p->head() - s.game->playerEye()); d < best) best = d, who = p;
+                for (int n = 0; who && n < 60 && people->usable() == kNoEntity; ++n) s.step(s.bot->look(who->head()));
             }
             // And look at him, not past him.
             for (int n = 0; n < 40 && people && people->usable() != kNoEntity && people->find(people->usable()); ++n) s.step(s.bot->look(people->find(people->usable())->head()));

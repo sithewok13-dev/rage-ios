@@ -137,3 +137,19 @@ TEST(clips_stop_only_those_they_are_for) {
     r.run(6, in);
     CHECK(r.game->playerFeet().x < -400);
 }
+
+TEST(pieces_of_the_scenery_that_are_entities_are_solid) {
+    Rig r;
+    r.assets.shapes = [](const std::string&) { return makeShape(boxes({{Vec3{-20, -500, 0}, Vec3{20, 500, 200}, 0x1}})); };
+    CHECK(r.start(entity("crate", "idStaticEntity", at(300, 0, 0) + "clipModelInfo = { clipModelName = \"test/player\"; }") +
+                  entity("ghost", "idStaticEntity", at(-300, 0, 0) + "clipModelInfo = { type = \"CLIPMODEL_NONE\"; clipModelName = \"test/player\"; }")));
+    r.run(0.1);
+    const LevelSolids& s = r.game->solids();
+    CHECK(s.movingCount() == 1);
+    GameInput in;
+    in.yaw = -r.game->yaw(), in.forward = 1;
+    r.run(4, in);
+    CHECK(std::fabs(r.game->playerFeet().x - (280 - 16)) < 4);
+    // Ways go around it without being told.
+    CHECK(s.obstacles(Mover::Player).empty() && s.obstacles().empty());
+}

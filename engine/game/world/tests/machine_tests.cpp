@@ -1,5 +1,6 @@
 // The levels' own scripts: what the reader understands and what scripts can have done. All the scripts here are made up.
 #include "engine/game/world/script_machine.h"
+#include "engine/game/world/entities_regime.h"
 #include "engine/game/world/tests/world_rig.h"
 
 using namespace rage;
@@ -195,4 +196,98 @@ TEST(people_get_their_orders_by_name) {
     for (const Event& e : r.seen) CHECK(e.text != "script action_MoveToEntity" || e.text2 == "spot|0");
     r.steps(120);
     CHECK(number(r, "done") == 2 && clean(r));
+}
+
+namespace {
+
+// Two things to do, one after the other, and a third instead of them.
+const std::string kActing = R"(
+float at;
+object soldier { void init(); void walk(); void stay(); };
+void soldier::init() { at = 1; action_SetWalkState( 2 ); action_MoveToEntity( $spot, 0 ); at = 2; action_Wait( 1000 ); at = 3; action_Wait( -1 ); at = 4; }
+void soldier::stay() { at = 10; action_PlayVoiceOver( "hello" ); at = 11; }
+void other( entity a, entity b ) { sys.threadCall( $guard, "stay" ); at = at + 0.5; }
+)";
+const std::string kActors = entity("world", "idWorldspawn", "") + entity("guard", "idAI2", at(100, 0, 0) + "health = 100; " + script("soldier")) + entity("spot", "idInfoNull", "") + entity("other", "idTarget_Count", "call = \"other\";");
+// Whoever moves him: takes what he is told, and is done with it.
+void take(Rig& r) {
+    Actor& a = *the(r, "guard").actor;
+    if (a.order == Actor::Order::Given) a.order = Actor::Order::Taken;
+}
+void finish(Rig& r) { the(r, "guard").actor->order = Actor::Order::None; }
+
+}  // namespace
+
+TEST(somebody_does_one_thing_after_the_other) {
+    Rig r;
+    useLevelScript(r.world, kActing);
+    CHECK(r.load(kActors));
+    r.steps(3);
+    Actor& a = *the(r, "guard").actor;
+    CHECK(a.scripted && a.order == Actor::Order::Given && number(r, "at") == 1);
+    take(r), finish(r), r.steps(2);  // how he walks
+    take(r), r.steps(300);           // under way for as long as it takes
+    r.take();
+    CHECK(number(r, "at") == 1 && r.count(Type::Signal, "script action_MoveToEntity") == 1);
+    finish(r), r.steps(2);
+    CHECK(number(r, "at") == 2);
+    // Something else comes up: what is left of the first is forgotten.
+    r.world.activateByName("other", kNoEntity);
+    r.steps(1);
+    r.take();
+    CHECK(r.count(Type::Signal, "script drops orders") == 1 && r.count(Type::Signal, "script action_PlayVoiceOver") == 1 && number(r, "at") == 10.5);
+    r.steps(120);  // nobody takes that order
+    CHECK(number(r, "at") == 11 && !a.scripted && clean(r));
+}
+
+TEST(somebody_who_breaks_off_leaves_his_script) {
+    Rig r;
+    useLevelScript(r.world, kActing);
+    CHECK(r.load(kActors));
+    r.steps(3);
+    the(r, "guard").actor->order = Actor::Order::BrokenOff;
+    r.steps(200);
+    CHECK(number(r, "at") == 1 && !the(r, "guard").actor->scripted && the(r, "guard").actor->order == Actor::Order::None);
+}
+
+TEST(a_loaded_game_tells_people_again_what_they_were_at) {
+    Rig r;
+    useLevelScript(r.world, kActing);
+    CHECK(r.load(kActors));
+    r.steps(3);
+    take(r), finish(r), r.steps(2), take(r), r.steps(20);
+    const std::vector<uint8_t> state = r.world.saveState();
+    r.take();
+    WorldOptions o;
+    o.state = &state, o.resume = true;
+    CHECK(r.load(kActors, o) && r.world.stateProblem().empty());
+    r.take();
+    CHECK(r.count(Type::Signal, "script action_SetWalkState") == 1 && r.count(Type::Signal, "script action_MoveToEntity") == 1);
+    take(r), r.steps(100);
+    CHECK(number(r, "at") == 1 && the(r, "guard").actor->scripted);
+    finish(r), r.steps(2);
+    CHECK(number(r, "at") == 2);
+    r.steps(90);
+    CHECK(number(r, "at") == 3);
+    r.steps(600);
+    CHECK(number(r, "at") == 3);  // waits for good
+}
+
+TEST(scripts_know_the_colour_of_lights_and_switch_screens) {
+    Rig r;
+    useLevelScript(r.world, R"(
+vector before; vector after;
+void go( entity a, entity b ) {
+    before = $lamp.getColor();
+    $lamp.setColor( 0.5, 0.25, 0 );
+    after = $lamp.getColor();
+    $screen.enableInteract( false );
+})");
+    CHECK(r.load(entity("world", "idWorldspawn", "") + entity("lamp", "idLight", "lightColor = { r = 1; g = 0.75; b = 0.5; }") +
+                 entity("screen", "idGuiEntity", "usable = true; initialState = \"INIT_STATE_READY\"; guiSwf = \"x\";") + entity("go", "idTarget_Count", "call = \"go\";")));
+    CHECK(screenOf(&the(r, "screen"))->usable());
+    r.world.activateByName("go", kNoEntity);
+    r.steps(3);
+    CHECK(scriptGlobal(r.world, "before").vector.y == 0.75f && scriptGlobal(r.world, "after").vector.y == 0.25f);
+    CHECK(!screenOf(&the(r, "screen"))->usable() && clean(r));
 }
