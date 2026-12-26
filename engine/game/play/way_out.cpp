@@ -88,8 +88,8 @@ PitSearch::Key PitSearch::keyOf(Vec3 p) const {
 }
 
 void PitSearch::begin(Vec3 from) {
-    from_ = from, cells_ = {from}, known_.clear(), cell_ = 0, way_ = 0, reached_ = {from, from};
-    known_[keyOf(from)] = true;
+    from_ = from, known_.clear(), cells_.clear(), cell_ = 0, way_ = 0, reached_ = {from, from};
+    cells_.push_back(from), known_[keyOf(from)] = true;
 }
 
 PitSearch::Found PitSearch::step(const Traces& trace, int traces) {
@@ -150,7 +150,8 @@ bool isCutOff(const BcmModel& solid, const NavMesh& nav, Vec3 at) {
 
 void WayOutSearch::begin(Vec3 from, Vec3 goal) {
     clear();
-    goal_ = goal, cells_ = {{from, 0, 0}}, known_ = {{{0, 0}, 0}}, keys_ = {{0, 0}}, tried_.clear();
+    goal_ = goal, cells_.clear(), known_ = {{{0, 0}, 0}}, keys_.clear(), tried_.clear();
+    cells_.push_back({from, 0, 0}), keys_.push_back({0, 0});
     open_.push({0, 0});
 }
 
