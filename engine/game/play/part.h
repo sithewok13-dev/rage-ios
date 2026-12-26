@@ -40,13 +40,21 @@ public:
 
     // What of it can be hit now. Asked for in every step, after step(); the pointers have to last until the next.
     virtual void targets(Game&, std::vector<Target*>&) {}
+    // Something went off in the level. Its targets in reach have been struck already; this is for whatever else minds.
+    virtual void blast(Game&, const ProjectileDef&, Vec3 /*at*/, EntityId /*by*/) {}
+
+    // The player's bolt makes this one do what he wants from now on. False: not by this part.
+    virtual bool control(Game&, Bandit&) { return false; }
 
     // The player is at something of this part, such as a mounted gun: he looks from there, does not walk and holds nothing,
     // while enemies and all else go on. step() gets what he does; getting off is up to the part.
     virtual const GameView* seat(float /*ahead*/) { return nullptr; }
 
-    virtual bool failed() const { return false; }  // see Game::failed
-    // For things from the bag; see Game::usable, useItem and openWorkbench. Only the town does that; town/town_part.cpp.
+    virtual void hud(const Game&, HudState&) {}  // may add to what is shown, last of all
+    virtual bool failing() const { return false; }  // the mission is lost, or the game over: nothing may be saved any more
+    virtual bool failed() const { return false; }   // see Game::failed
+    virtual bool finished() const { return false; } // see Game::finished
+    // For things from the bag; see Game::usable, useItem and openWorkbench. town/town_part.cpp and gadget_part.cpp do that.
     virtual std::string usable(Game&, const std::string& /*item*/) { return {}; }
     virtual bool useItem(Game&, const std::string& /*item*/) { return false; }
     virtual void openWorkbench(Game&) {}
@@ -60,12 +68,10 @@ public:
     // player's shot got no farther.
     virtual float onWay(Vec3 /*a*/, Vec3 /*b*/) { return 2; }
     virtual void struck(Game&, Vec3 /*at*/, Vec3 /*direction*/, float /*damage*/, EntityId /*by*/) {}
-    virtual void blast(Game&, const ProjectileDef&, Vec3 /*at*/, EntityId /*by*/) {}  // something went off
     // What the weapons of the player's vehicle can aim at and follow.
     virtual void marks(Game&, std::vector<Game::Mark>&) {}
     // Something would hurt the player in his vehicle. True: the vehicle has taken it.
     virtual bool shield(Game&, float /*amount*/, Vec3 /*from*/, EntityId /*by*/) { return false; }
-    virtual void hud(const Game&, HudState&) {}  // changes what the player is told
     virtual bool busy() { return false; }      // not a moment for saving
     virtual bool fighting() { return false; }  // the same, unless the player has to leave
     virtual void vehicles(std::vector<Game::Car*>&) {}  // that can be heard, besides the player's
@@ -78,17 +84,21 @@ std::unique_ptr<GamePart> makeOpeningPart();  // opening/opening_part.cpp; befor
 std::unique_ptr<GamePart> makeFilmPart();    // cinematic/film_part.cpp
 std::unique_ptr<GamePart> makeTurretPart();  // turret.cpp
 std::unique_ptr<GamePart> makeScenePart();   // scene_part.cpp
+std::unique_ptr<GamePart> makeOrderPart();   // order_part.cpp; after the turrets, whose gunners have no orders
 std::unique_ptr<GamePart> makeWingstickPart();  // wingstick_game.cpp
 std::unique_ptr<GamePart> makeDropShipPart();    // dropship.cpp
 std::unique_ptr<GamePart> makeDronePart();       // drone.cpp
 std::unique_ptr<GamePart> makeEnemyTurretPart(); // enemy_turret.cpp
 std::unique_ptr<GamePart> makeMountedGunPart();  // weapon_mounted.cpp
-std::unique_ptr<GamePart> makeGadgetPart();      // gadget_part.cpp
+std::unique_ptr<GamePart> makeControlPart();     // weapon_control.cpp
 std::unique_ptr<GamePart> makeRcBasePart();      // rcbase_part.cpp
-std::unique_ptr<GamePart> makeOrderPart();   // order_part.cpp; after the turrets, whose gunners have no orders
 std::unique_ptr<GamePart> makeLevelPart();   // level_part.cpp
+std::unique_ptr<GamePart> makeEndingPart();      // ending.cpp
 std::unique_ptr<GamePart> makeTownPart();    // town/town_part.cpp
 std::unique_ptr<GamePart> makeCarCombatPart();  // car_combat.cpp
 std::unique_ptr<GamePart> makeTowerPart();      // tower.cpp
+std::unique_ptr<GamePart> makeCardPart();    // town/card_part.cpp
+std::unique_ptr<GamePart> makeGadgetPart();      // gadget_part.cpp
+std::unique_ptr<GamePart> makeFirePart();        // fire_part.cpp
 
 }  // namespace rage::game

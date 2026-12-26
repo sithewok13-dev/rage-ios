@@ -50,7 +50,7 @@ struct Trip {
                                   entity("way", "idVolume_ShowGui_Leveltransition", at(0, 1000, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\n" + target("to_cave")) +
                                   entity("to_cave", "idTarget_LevelTransition", at(0, 0, 0) + "mapName = \"game/cave\"; spawnSpot = \"mouth\";");
         } else {
-            rig.assets.entities = "Version 3\n" + entity("mouth", "idPlayerStart", at(50, 0, 10));
+            rig.assets.entities = "Version 3\n" + entity("mouth", "idPlayerStart", at(50, 0, 10)) + entity("mouth_vehicle", "idPlayerStart", at(50, 0, 10));
         }
         rig.game = std::make_unique<Game>(rig.assets);
         options.trace = true;
@@ -311,4 +311,19 @@ TEST(a_damaged_save_leaves_the_campaign_alone) {
     SaveInfo info;
     CHECK(!t.campaign.saved(info, t.error) && !t.error.empty());
     CHECK(!t.campaign.resume(t.error) && t.campaign.story().count(kKey) == 1);
+}
+
+TEST(one_arrives_in_the_best_vehicle_one_has_the_key_of) {
+    // Neither stands anywhere in the cave. 0: on foot.
+    const auto arrive = [](std::vector<std::string> keys) {
+        Trip t;
+        t.rig.files["inventoryitem/inventory/keys/dunebuster"] = t.rig.files["inventoryitem/inventory/keys/cuprino"] = "{ edit = { } }";
+        t.rig.assets.car->key = "inventory/keys/dunebuster", t.rig.assets.laterCars[0]->key = "inventory/keys/cuprino";
+        t.campaign.story().newGame("game/cave", "mouth_vehicle");
+        for (const std::string& k : keys) t.campaign.story().give(k, 1);
+        CHECK(t.enter());
+        return !t.game().driving() ? 0 : t.game().car()->kind == t.rig.assets.car.get() ? 1 : 2;
+    };
+    CHECK(arrive({}) == 0 && arrive({"inventory/keys/dunebuster"}) == 1);
+    CHECK(arrive({"inventory/keys/dunebuster", "inventory/keys/cuprino"}) == 2);
 }

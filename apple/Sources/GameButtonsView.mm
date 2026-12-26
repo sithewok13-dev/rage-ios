@@ -25,7 +25,7 @@ using rage::game::HudState;
 
 namespace {
 // In the order of TouchButton.
-enum Kind { Fire, Aim, Reload, Jump, Crouch, Use, Heal, Weapon, Throw, NextThrow, Ammo, Melee, Boost, Handbrake, Recover, Accept, Decline, kCount };
+enum Kind { Fire, Aim, Reload, Jump, Crouch, Use, Heal, Weapon, Throw, NextThrow, Ammo, Melee, Scope, Gadget, Boost, Handbrake, Recover, Accept, Decline, kCount };
 static_assert(kCount == rage::app::kTouchButtons && Boost == int(rage::app::TouchButton::Boost) && Decline == int(rage::app::TouchButton::Decline), "the same buttons");
 struct Look {
     const char* symbol;
@@ -44,6 +44,8 @@ const Look kLooks[kCount] = {
     {"arrow.triangle.2.circlepath", "Next throwable"},
     {"square.stack.3d.up.fill", "Next ammunition"},
     {"hand.point.right.fill", "Strike"},
+    {"plus.forwardslash.minus", "Scope"},
+    {"wrench.and.screwdriver.fill", "Use the machine"},
     {"bolt.fill", "Boost"},
     {"exclamationmark.octagon", "Handbrake"},
     {"arrow.counterclockwise.circle", "Back on the wheels"},
@@ -55,9 +57,12 @@ const Look kLooks[kCount] = {
 @implementation GameButtonsView {
     DragButton* _buttons[kCount];
     BOOL _held[kCount], _pressed[kCount];
+    NSUInteger _holds;  // the presses of the weapon button so far
+    BOOL _waiting;      // a finger is on it, and it is not yet known what for
     float _size;
     BOOL _left;
     float _shownScale;
+    std::string _gadget;
     BOOL _boostInFront;  // where the trigger is otherwise: a vehicle without weapons
 }
 
@@ -126,10 +131,27 @@ const Look kLooks[kCount] = {
     _held[i] = _pressed[i] = YES;
     if (i == Aim) self.aiming = !_aiming;
     if (i == Crouch) [self toggleCrouch];
+    if (i == Weapon && _buttons[Boost].hidden) {  // not at the wheel
+        // It is the next one when the finger leaves it soon.
+        _held[i] = _pressed[i] = NO;
+        b.backgroundColor = [UIColor colorWithRed:0.78 green:0.36 blue:0.16 alpha:0.75];
+        const NSUInteger mine = ++_holds;
+        _waiting = YES;
+        __weak GameButtonsView* weak = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [weak heldWeapon:mine]; });
+        return;
+    }
     [self paint:int(i)];
 }
 
+- (void)heldWeapon:(NSUInteger)press {
+    if (press != _holds || !_waiting) return;
+    _waiting = NO;
+    if (_onChoose) _onChoose();
+}
+
 - (void)up:(UIButton*)b {
+    if (b.tag == Weapon && _waiting) _waiting = NO, _pressed[Weapon] = YES;
     _held[b.tag] = NO;
     [self paint:int(b.tag)];
 }
@@ -166,6 +188,8 @@ const Look kLooks[kCount] = {
     in.nextThrowable |= _held[NextThrow] || _pressed[NextThrow];
     in.nextAmmo |= _held[Ammo] || _pressed[Ammo];
     in.melee |= _held[Melee] || _pressed[Melee];
+    in.nextScope |= _held[Scope] || _pressed[Scope];
+    in.gadget |= _held[Gadget] || _pressed[Gadget];
     in.boost |= _held[Boost] || _pressed[Boost];
     in.handbrake |= _held[Handbrake] || _pressed[Handbrake];
     in.recover |= _held[Recover] || _pressed[Recover];
@@ -177,6 +201,7 @@ const Look kLooks[kCount] = {
 }
 
 - (void)releaseAll {
+    _waiting = NO;
     for (int i = 0; i < kCount; ++i) {
         _held[i] = _pressed[i] = NO;
         [_buttons[i] cancelTrackingWithEvent:nil];
@@ -185,11 +210,14 @@ const Look kLooks[kCount] = {
 }
 
 - (void)show:(const HudState&)hud {
-    const bool foot = !hud.driving && !hud.offer && !hud.film, gun = foot && !hud.fists;
+    // It says what it is about to use.
+    if (hud.gadgets > 0 && hud.gadget != _gadget) _gadget = hud.gadget, _buttons[Gadget].accessibilityLabel = [@"Use " stringByAppendingString:@(_gadget.c_str()) ?: @""];
+    // While he steers a bomb car there is only the trigger, which sets it off.
+    const bool foot = !hud.driving && !hud.offer && !hud.film && !hud.remote, gun = foot && !hud.fists;
     const bool drives = hud.driving && !hud.offer && !hud.film, armed = drives && hud.vehicleWeapons > 0;
     if (drives && _boostInFront != !armed) _boostInFront = !armed, [self setNeedsLayout];
     bool shown[kCount];
-    shown[Fire] = foot || armed;
+    shown[Fire] = foot || armed || (hud.remote && !hud.film);
     shown[Jump] = shown[Crouch] = foot;
     shown[Aim] = shown[Reload] = shown[Melee] = gun;
     shown[Use] = !hud.offer && !hud.prompt.empty();
@@ -198,6 +226,8 @@ const Look kLooks[kCount] = {
     shown[Throw] = foot && hud.throwables > 0;
     shown[NextThrow] = foot && hud.throwableKinds > 1;
     shown[Ammo] = gun && hud.ammoKinds > 1;
+    shown[Scope] = gun && hud.scope && hud.scopeLevels > 1;
+    shown[Gadget] = foot && hud.gadgets > 0;
     shown[Boost] = shown[Handbrake] = drives;
     shown[Recover] = hud.driving && hud.stuck && !hud.film;
     shown[Accept] = shown[Decline] = hud.offer;
@@ -206,6 +236,7 @@ const Look kLooks[kCount] = {
         _buttons[i].hidden = !shown[i];
         if (shown[i]) continue;
         // A finger may still be on it.
+        if (i == Weapon) _waiting = NO;
         _held[i] = _pressed[i] = NO;
         [_buttons[i] cancelTrackingWithEvent:nil];
         if (i == Aim) self.aiming = NO;

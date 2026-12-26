@@ -7,12 +7,13 @@
 //   monocular  brings things near, until he fires or puts it away
 //
 // Where the data says nothing, it is a guess: how a bot keeps to him, that a car goes off where the signal ends, and how
-// far a sentry's shots go astray. Enemies do not go for the machines by themselves yet; what they fire at the player and
+// far a sentry's shots go astray. What enemies fire at them and
 // what goes off nearby damages them.
 #include <algorithm>
 #include <cmath>
 #include <map>
 
+#include "engine/game/play/enemy_turret.h"
 #include "engine/game/play/gadget.h"
 #include "engine/game/play/part.h"
 #include "engine/game/vehicle/chase_camera.h"
@@ -136,18 +137,37 @@ public:
 // The car while the player steers it.
 class Remote : public Target {
 public:
-    Remote(const GadgetDef& d, GameAssets::Car& what, const BcmModel& level) : def(d), kind(what), spec(raised(what.spec)), ground(level), vehicle(spec, ground) {
+    Remote(const GadgetDef& d, GameAssets::Car& what, const BcmModel& level) : def(d), kind(what), floor(floorOf(what.spec)), spec(raised(what.spec, floor)), ground(level), vehicle(spec, ground) {
         camera.contents = kContentsSolid | kContentsMoveableClip;  // see room()
         camera.nearClearance = 6;
     }
     // The data has the camera so low that every stone hides the car. All of this is chosen by feel.
-    static VehicleSpec raised(VehicleSpec s) {
+    static VehicleSpec raised(VehicleSpec s, float floor) {
+        if (floor != 0) {
+            // This small one is modelled with its middle at zero, while a vehicle is to stand on z = 0.
+            float middle = 0, radius = 0;
+            for (WheelSpec& w : s.wheels) w.hub.z -= floor, middle += w.hub.x / float(s.wheels.size()), radius += w.radius / float(s.wheels.size());
+            s.box.min.z -= floor, s.box.max.z -= floor;
+            s.centreOfMass = {middle, 0, 1.25f * radius};
+        }
         s.camera.height = std::max(s.camera.height, 40.0f), s.camera.pitch = std::max(s.camera.pitch, 14.0f);
         s.acceleration *= 2.5f;  // light as it is, it gets up slopes
         return s;
     }
+    // How far below the zero of the model its wheels end; 0 if they about stand on it.
+    static float floorOf(const VehicleSpec& s) {
+        float z = 0;
+        for (const WheelSpec& w : s.wheels) z += (w.hub.z - w.radius) / float(s.wheels.size());
+        return std::fabs(z) > 1 ? z : 0;
+    }
+    void draw(DynamicFrame& frame, float ahead) {
+        const size_t first = frame.world.size();
+        kind.model.draw(vehicle, ahead, false, frame);
+        for (size_t i = first; i < frame.world.size(); ++i) frame.world[i].transform = frame.world[i].transform * Mat4::translation({0, 0, -floor});
+    }
     GadgetDef def;
     GameAssets::Car& kind;
+    float floor;
     VehicleSpec spec;
     VehicleGround ground;
     Vehicle vehicle;
@@ -170,6 +190,15 @@ public:
     const char* name() const override { return "gadgets"; }
 
     void begin(Game& g) override {
+        // Earlier versions kept the player's own turrets as entities of the level.
+        std::vector<EntityId> old;
+        for (const Entity& e : g.world().entities()) {
+            const auto* t = dynamic_cast<const TurretLogic*>(e.logic.get());
+            if (!t || !t->ours || e.removed) continue;
+            saved_.push_back({e.fields.text("disassembleLoot.lootBoxes.item[0].loot.item[0].item", "deployable/turret"), e.origin, std::atan2(e.axis.x.y, e.axis.x.x), clampf(t->health, 1, 1e6f)});
+            old.push_back(e.id);
+        }
+        for (const EntityId id : old) g.world().remove(id);
         for (const Saved& s : saved_) {
             const GadgetDef* def = find(g, s.item);
             if (!def || (def->kind != Kind::Turret && def->kind != Kind::Bot)) continue;
@@ -182,14 +211,14 @@ public:
 
     void step(Game& g, const GameInput& in) override {
         spent_.clear();
-        const bool use = in.gadget && !held_, next = in.nextGadget && !nextHeld_, pressed = in.use && !useHeld_;
-        held_ = in.gadget, nextHeld_ = in.nextGadget, useHeld_ = in.use;
-        const bool free = g.playerAlive() && g.phase() == Game::Phase::Playing && !g.driving() && !g.riding();
+        const bool use = in.gadget && !held_, pressed = in.use && !useHeld_;
+        held_ = in.gadget, useHeld_ = in.use;
+        const bool free = this->free(g);
         const bool remote = remote_ != nullptr;
         if (remote_) steerCar(g, in, use || pressed || (in.fire && !fireHeld_) || !g.playerAlive());
         fireHeld_ = in.fire;
-        choose(g, next && free && !remote);
-        if (use && free && !remote && !g.seated()) apply(g);
+        choose(g);
+        if (use && !remote) useItem(g, chosen_);
 
         if (boostLeft_ > 0 && (boostLeft_ -= kStep) <= 0) boostLeft_ = 0, g.setPlayerDamage(1), g.log("the boost is over");
 
@@ -217,6 +246,27 @@ public:
         placed_.erase(it);
     }
 
+    std::string usable(Game& g, const std::string& item) override {
+        const GadgetDef* def = isGadget(item) && g.inventory().count(item) > 0 ? find(g, lowerName(item)) : nullptr;
+        if (!def) return {};
+        switch (def->kind) {
+        case Kind::None: break;
+        case Kind::Turret:
+        case Kind::Bot: return "Put it up";
+        case Kind::BombCar: return "Send it out";
+        case Kind::DamageBoost: return "Use";
+        case Kind::Monocular: return "Look through it";
+        }
+        return {};
+    }
+    bool useItem(Game& g, const std::string& item) override {
+        if (usable(g, item).empty() || !free(g) || remote_ || g.seated()) return false;
+        const GadgetDef& def = *find(g, lowerName(item));
+        if (!apply(g, def)) return false;
+        chosen_ = def.item;
+        return true;
+    }
+
     void targets(Game&, std::vector<Target*>& out) override {
         for (const auto& p : placed_)
             if (p->dead < 0) out.push_back(p.get());
@@ -239,7 +289,7 @@ public:
         return &view_;
     }
     void hud(const Game&, HudState& h) override {
-        h.gadget = shownName_, h.gadgets = shownCount_, h.gadgetKinds = shownKinds_, h.stronger = boostLeft_;
+        h.gadget = shownName_, h.gadgets = shownCount_, h.stronger = boostLeft_;
         if (reach_ && h.prompt.empty()) h.prompt = "Take it back";
         if (!remote_) return;
         h.remote = true, h.signal = remote_->signal, h.prompt = "Set it off";
@@ -253,7 +303,7 @@ public:
             skinningPalette(p->model->model.skeleton, p->joints, palette_);
             frame.pose(frame.add(p->model->mesh, p->at(ahead)), palette_.data(), palette_.size());
         }
-        if (remote_) remote_->kind.model.draw(remote_->vehicle, ahead, false, frame);
+        if (remote_) remote_->draw(frame, ahead);
     }
 
     void state(StateIo& io) override {
@@ -291,13 +341,14 @@ private:
         return it->second.kind == Kind::None ? nullptr : &it->second;
     }
 
-    void choose(Game& g, bool next) {
+    static bool free(const Game& g) { return g.playerAlive() && g.phase() == Game::Phase::Playing && !g.driving() && !g.riding(); }
+
+    // What the button for it does: the same as the last time, or if none of that is left, something else.
+    void choose(Game& g) {
         std::vector<std::string> have;
         for (const auto& [item, n] : g.inventory().state().items)
             if (n > 0 && isGadget(item) && find(g, item)) have.push_back(item);
-        auto it = std::find(have.begin(), have.end(), chosen_);
-        if (it == have.end()) chosen_ = have.empty() ? std::string() : have.front();
-        else if (next) chosen_ = ++it == have.end() ? have.front() : *it;
+        if (std::find(have.begin(), have.end(), chosen_) == have.end()) chosen_ = have.empty() ? std::string() : have.front();
         if (chosen_ != named_) {
             named_ = chosen_;
             const GadgetDef* def = chosen_.empty() ? nullptr : find(g, chosen_);
@@ -305,51 +356,54 @@ private:
             // Two of the boosters have no name in the data.
             if (def && (shownName_.empty() || shownName_[0] == '#')) shownName_ = def->kind == Kind::DamageBoost ? "Damage boost" : chosen_;
         }
-        shownKinds_ = int(have.size()), shownCount_ = chosen_.empty() ? 0 : g.inventory().count(chosen_);
+        shownCount_ = chosen_.empty() ? 0 : g.inventory().count(chosen_);
     }
 
-    void apply(Game& g) {
-        const GadgetDef* def = chosen_.empty() ? nullptr : find(g, chosen_);
-        if (!def) return;
-        switch (def->kind) {
-        case Kind::None: return;
+    static bool noRoom(Game& g) {
+        g.message({}, "There is no room for it here", 2.5f);
+        return false;
+    }
+    bool apply(Game& g, const GadgetDef& def) {
+        switch (def.kind) {
+        case Kind::None: break;
         case Kind::Monocular:
-            lens_ = *def, looking_ = !looking_;
+            lens_ = def, looking_ = !looking_;
             g.log(looking_ ? "looks through the monocular" : "puts the monocular away");
-            return;
+            return true;
         case Kind::DamageBoost:
-            if (!g.spend(def->item, 1)) return;
-            boost_ = def->factor, boostLeft_ = def->seconds;
+            if (!g.spend(def.item, 1)) return false;
+            boost_ = def.factor, boostLeft_ = def.seconds;
             g.setPlayerDamage(boost_);
-            g.sound(def->useSound, g.playerEye());
+            g.sound(def.useSound, g.playerEye());
             g.log("hits harder");
-            return;
+            return true;
         case Kind::Turret:
         case Kind::Bot: {
             Vec3 spot;
-            if (placed_.size() >= kMostSentries || !room(g, def->kind == Kind::Bot ? kContentsMonsterClip : kContentsMoveableClip, spot)) return g.message({}, "There is no room for it here", 2.5f);
-            if (!g.spend(def->item, 1)) return;
-            Placed& p = put(g, *def, spot, g.yaw());
+            if (placed_.size() >= kMostSentries || !room(g, def.kind == Kind::Bot ? kContentsMonsterClip : kContentsMoveableClip, spot)) return noRoom(g);
+            if (!g.spend(def.item, 1)) return false;
+            Placed& p = put(g, def, spot, g.yaw());
             if (boostLeft_ > 0) p.power = boost_;
-            g.sound(def->useSound, spot);
-            g.log("put down " + def->item);
-            return;
+            g.sound(def.useSound, spot);
+            g.log("put down " + def.item);
+            return true;
         }
         case Kind::BombCar: {
             Vec3 spot;
-            const auto car = g.assets().bombCars.find(def->entity);
-            if (car == g.assets().bombCars.end() || !room(g, kContentsVehicleClip, spot)) return g.message({}, "There is no room for it here", 2.5f);
-            if (!g.spend(def->item, 1)) return;
+            const auto car = g.assets().bombCars.find(def.entity);
+            if (car == g.assets().bombCars.end() || !room(g, kContentsVehicleClip, spot)) return noRoom(g);
+            if (!g.spend(def.item, 1)) return false;
             looking_ = false;
-            remote_ = std::make_unique<Remote>(*def, *car->second, g.assets().solids.model());
-            remote_->health = def->health, remote_->playerYaw = g.yaw();
+            remote_ = std::make_unique<Remote>(def, *car->second, g.assets().solids.model());
+            remote_->health = def.health, remote_->playerYaw = g.yaw();
             g.solids().near(spot, 500, remote_->ground.placed);
             remote_->vehicle.place(spot + Vec3{0, 0, 4}, g.yaw());
             remote_->camera.reset(remote_->vehicle);
-            g.log("sent " + def->item);
-            return;
+            g.log("sent " + def.item);
+            return true;
         }
         }
+        return false;
     }
 
     // Even ground in front of the player with nothing in the way. In many places the ground is no solid thing but one
@@ -523,9 +577,9 @@ private:
     Placed* reach_ = nullptr;
     GadgetDef lens_;
     std::string chosen_, named_ = "?", shownName_;
-    int shownCount_ = 0, shownKinds_ = 0;
+    int shownCount_ = 0;
     float boost_ = 1, boostLeft_ = 0, raised_ = 0;
-    bool looking_ = false, lensOn_ = false, held_ = false, nextHeld_ = false, useHeld_ = false, fireHeld_ = false;
+    bool looking_ = false, lensOn_ = false, held_ = false, useHeld_ = false, fireHeld_ = false;
     GameView view_;
     std::vector<JointMatrix> palette_;
 };

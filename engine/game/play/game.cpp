@@ -24,8 +24,10 @@ constexpr uint64_t kMusic = 1ull << 41, kLineSound = 1ull << 40;  // owners of s
 constexpr const char* kHandsModel = "player/fp_hands.md6";
 
 // Something solid closer to it than this belongs to the thing itself or to what it is fixed to.
+constexpr float kGrip = 30;  // so far below a zipline hangs what one takes hold of
 constexpr float kShutNear = 1500;
 constexpr float kFarOn = 1200;
+constexpr size_t kLately = 60;
 constexpr float kSettlerRadius = 14;
 constexpr float kPushFor = 0.6f;   // seconds of pushing until a settler lets the player by
 constexpr float kUnitsPerMeter = 39.37f;
@@ -78,7 +80,8 @@ bool Game::start(const GameOptions& options, std::string& error) {
     options_ = options;
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
-    ride_.clear(), doorMiddles_.clear();
+    ride_.clear(), doorMiddles_.clear(), lately_.clear();
+    blockers_.clear(), wayBlocked_ = kNoEntity, staysShut_ = {};
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed);
@@ -176,6 +179,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
             if (e.actor->dead) bandits_.back()->lie(*this), bandits_.back()->searched = searched_.count(e.name) != 0;
         }
     mix();
+    addPassages();
     beginParts();
     digest();
     checkpoint();
@@ -212,6 +216,7 @@ void Game::checkpoint() {
     if (on) safeLocal_ = on->axis.toLocal(motion_.feet - on->origin);
     safeYaw_ = yaw_;
     calmFor_ = 0, shutBehind_ = false;
+    lately_.clear();
 }
 
 // Whether that, or what hangs on it, now stands across the way from here to where the player would wake up.
@@ -245,7 +250,7 @@ void Game::update(float dt, const GameInput& input) {
     GameInput in = input;
     // A button that is let go again before the next step still counts.
     for (bool GameInput::*b : {&GameInput::jump, &GameInput::fire, &GameInput::reload, &GameInput::use, &GameInput::heal, &GameInput::nextWeapon, &GameInput::previousWeapon, &GameInput::nextAmmo, &GameInput::throwItem,
-                                      &GameInput::nextThrowable, &GameInput::gadget, &GameInput::nextGadget, &GameInput::melee, &GameInput::accept, &GameInput::decline, &GameInput::recover}) in.*b = tapped_.*b = tapped_.*b || in.*b;
+                                      &GameInput::nextThrowable, &GameInput::nextScope, &GameInput::gadget, &GameInput::melee, &GameInput::accept, &GameInput::decline, &GameInput::recover}) in.*b = tapped_.*b = tapped_.*b || in.*b;
     if (in.weapon < 0) in.weapon = tapped_.weapon;
     tapped_.weapon = in.weapon;
     if (rest_ < kStep) {
@@ -319,6 +324,7 @@ void Game::step(const GameInput& input) {
             motion_.velocity = {}, wish_ = {};
             useTarget_ = kNoEntity, prompt_.clear();
             useHeld_ = in.use, jumpHeld_ = in.jump;
+            motion_.step(kStep, {}, 0, tuning_, LevelSolids::Query(*solids_, Mover::Player, world_->player()));
             tendHealth(in);
         } else {
             movePlayer(now);
@@ -384,7 +390,7 @@ void Game::step(const GameInput& input) {
     const auto standsOn = [&](Bandit* who, const Capsule& c, Vec3 feet) {
         if (const Entity* floor = world_->get(solids_->under(c, feet))) stands.push_back({who, floor->id, floor->origin, floor->axis, feet});
     };
-    if (motion_.grounded && !driving() && ride_.empty() && playerAlive()) standsOn(nullptr, tuning_.capsule, motion_.feet);
+    if (motion_.grounded && !driving() && !seat_ && ride_.empty() && playerAlive()) standsOn(nullptr, tuning_.capsule, motion_.feet);
     for (const std::unique_ptr<Bandit>& b : bandits_)
         if (const Entity* e = world_->get(b->entity()); e && e->present() && e->bindParent == kNoEntity && b->stands()) standsOn(b.get(), b->capsule(), b->feet());
     world_->step();
@@ -412,7 +418,13 @@ void Game::step(const GameInput& input) {
     if (options_.story) options_.story->step(*world_);
     solids_->follow(*world_);
 
-    if (ticks_ % 60 == 0) buryDead();
+    if (ticks_ % 60 == 0) {
+        buryDead();
+        if (motion_.grounded && playerAlive() && !driving()) {
+            if (lately_.size() >= kLately) lately_.erase(lately_.begin());
+            lately_.push_back({motion_.feet, yaw_});
+        }
+    }
 
     // A quiet moment is a good one to come back to.
     calmFor_ = fighting || !motion_.grounded || !playerAlive() || driving() ? 0 : calmFor_ + kStep;
@@ -526,7 +538,7 @@ void Game::movePlayer(const GameInput& in) {
     if (l > 1) wish = wish * (1 / l);
     const bool sprint = in.sprint && in.forward > 0.5f && !crouching_ && gun_.zoom() <= 0 && !gun_.reloading();
     float speed = crouching_ ? kCrouchSpeed : sprint ? kSprintSpeed : kRunSpeed;
-    speed *= 1 + (gun_.def().zoomMove - 1) * gun_.zoom();
+    speed *= 1 + (gun_.zoomMove() - 1) * gun_.zoom();
     wish_ = wish;
 
     if (climb(in, wish)) return tendHealth(in);
@@ -571,7 +583,7 @@ bool Game::climb(const GameInput& in, Vec3 wish) {
     }
     if (letGo_ > 0) return false;
     bool above = false;
-    for (const Ladder& ladder : assets_.solids.ladders()) {
+    for (const Ladder& ladder : solids_->ladders()) {
         const Aabb& l = ladder.box;
         const Vec3 feet = motion_.feet;
         Vec3 on = l.center() - ladder.landing;
@@ -683,6 +695,7 @@ void Game::useThings(const GameInput& in) {
         if (!door && !line && !other) continue;
         Vec3 at = e.origin;
         if (const auto middle = doorMiddles_.find(e.id); middle != doorMiddles_.end()) at += e.axis.toWorld(middle->second);
+        if (line) at.z -= kGrip;
         const Vec3 there = at;
         Vec3 d = at - eye;
         const float reach = door ? kReach : 160;
@@ -750,6 +763,64 @@ void Game::noise(Vec3 at, float radius, const Bandit* by) {
     }
 }
 
+// Levels shut gates behind the player for good. If he falls in the fight that follows, the last quiet place is on the
+// wrong side of one. Then the first place he was at since then that is not shut off takes its part.
+void Game::unlockSafePlace() {
+    if (assets_.nav.empty() || lately_.empty()) return;
+    const Vec3 last = lately_.back().feet;
+    NavOptions open;
+    open.maxDrop = 320;
+    NavOptions now = open;
+    // Not what he leaned against as he fell: a search does not end inside of anything.
+    std::vector<Aabb> boxes;
+    const float r = assets_.nav.agentRadius() + 1;
+    for (const Aabb& b : solids_->obstacles(Mover::Player))
+        if (last.x < b.min.x - r || last.x > b.max.x + r || last.y < b.min.y - r || last.y > b.max.y + r || last.z < b.min.z - 100 || last.z > b.max.z + r) boxes.push_back(b);
+    now.obstacles = boxes.data(), now.obstacleCount = boxes.size();
+    NavScratch scratch;
+    NavPath path;
+    const Capsule body{kRadius, kStandHeight};
+    const auto leads = [&](Vec3 from, const NavOptions& how) {
+        if (!assets_.nav.findPath(from, last, how, scratch, path) || !path.complete) return false;
+        // A search lets one out of the box that one is in, on any side. But who stands at a gate may not be through.
+        for (size_t i = 0; i < how.obstacleCount; ++i) {
+            const Aabb& b = how.obstacles[i];
+            if (from.x < b.min.x - r || from.x > b.max.x + r || from.y < b.min.y - r || from.y > b.max.y + r) continue;
+            Contact c;
+            if (LevelSolids::Query(*solids_, Mover::Player, world_->player()).deepest(body, from, 3, c)) return false;
+            Vec3 at = from + Vec3{0, 0, 40};
+            float gone = 0;
+            for (const NavPoint& p : path.points) {
+                const Vec3 to = p.position + Vec3{0, 0, 40};
+                TraceHit hit;
+                EntityId what = kNoEntity;
+                if (solids_->trace(at, to, kContentsSolid | kContentsPlayerClip, hit, &what) && what != kNoEntity) return false;
+                gone += length(to - at), at = to;
+                if (gone > 200) break;
+            }
+            break;
+        }
+        return true;
+    };
+    // Where the path data know of no way at all they cannot tell.
+    if (!leads(safePlace_, open) || leads(safePlace_, now)) return;
+    // Once past the gate he stayed there: few searches find the first place, which counts in a large level.
+    size_t shut = 0, end = lately_.size() - 1;
+    while (shut < end) {
+        const size_t middle = (shut + end) / 2;
+        if (leads(lately_[middle].feet, now)) end = middle;
+        else shut = middle + 1;
+    }
+    for (; end < lately_.size(); ++end) {
+        const Step& s = lately_[end];
+        Contact c;
+        if (LevelSolids::Query(*solids_, Mover::Player, world_->player()).deepest(body, s.feet, 3, c)) continue;
+        safePlace_ = s.feet, safeYaw_ = s.yaw, safeOn_ = kNoEntity;
+        log("the way back is shut");
+        return;
+    }
+}
+
 void Game::respawn() {
     Entity* self = world_->get(world_->player());
     self->actor->dead = false;
@@ -776,6 +847,8 @@ void Game::respawn() {
         return;
     }
     if (const Entity* on = world_->get(safeOn_); on && on->present()) safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
+    unlockSafePlace();
+    lately_.clear();
     placePlayer(safePlace_, safeYaw_);
     // The place may have been reached crouching.
     Contact c;
@@ -982,6 +1055,14 @@ void Game::handle(const Event& e) {
             for (const Field* p : path->fields.list("controlPoints"))
                 ride_.push_back(Vec3{float(p->number("x")), float(p->number("y")), float(p->number("z"))} - Vec3{0, 0, standEye_ + 8});
             if (ride_.empty()) break;
+            // One lets go some way before the end, which may well hang beyond the edge.
+            for (float left = float(self->fields.number("ziplinePathParams.endDist")); left > 0 && ride_.size() > 1;) {
+                const Vec3 d = ride_.back() - ride_[ride_.size() - 2];
+                const float l = length(d);
+                if (l > left) ride_.back() -= d * (left / l);
+                else ride_.pop_back();
+                left -= l;
+            }
             rideOn_ = e.entity;
             rideSpeed_ = 60;
             sound(self->fields.text("ziplineSounds.sndAttach"), playerEye());
@@ -1089,16 +1170,16 @@ void Game::impact(const TraceHit& hit, bool quiet, bool mark) {
     if (!quiet) sound("projectile/impacts/bullet/stone_01", hit.position);
 }
 
-void Game::tracer(Vec3 from, Vec3 to) {
+void Game::tracer(Vec3 from, Vec3 to, Vec4 tint, float width) {
     const float l = length(to - from);
-    if (l > 60) effects_.push_back({Effect::Kind::Tracer, from, to, 0, l / 9000 + 0.02f, 1.6f});
+    if (l > 60) effects_.push_back({Effect::Kind::Tracer, from, to, 0, l / 9000 + 0.02f, width, tint});
 }
 
 void Game::glow(Vec3 at, float size, Vec4 tint, float seconds) { effects_.push_back({Effect::Kind::Glow, at, {}, 0, seconds, size, tint}); }
 
 void Game::puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds) { effects_.push_back({Effect::Kind::Puff, at, drift, 0, seconds, size, tint}); }
 
-void Game::flash(Vec3 at, float size) { effects_.push_back({Effect::Kind::Flash, at, {}, 0, 0.05f, size, {}}); }
+void Game::flash(Vec3 at, float size) { effects_.push_back({Effect::Kind::Flash, at, {}, 0, 0.05f, size}); }
 
 void Game::blood(Vec3 at, Vec3 away) {
     for (int i = 0; i < 3; ++i) {
@@ -1121,7 +1202,7 @@ void Game::message(std::string title, std::string text, float seconds) {
 
 // ---- What to show.
 
-float Game::turnScale() const { return (1 + (gun_.def().zoomTurn - 1) * gun_.zoom()) * (1 + (lens_.turn - 1) * lens_.share); }
+float Game::turnScale() const { return (1 + (gun_.zoomTurn() - 1) * gun_.zoom()) * (1 + (lens_.turn - 1) * lens_.share); }
 
 GameView Game::view() const {
     if (const GameView* v = director_ ? director_->view(ahead_) : nullptr) return *v;
@@ -1135,7 +1216,9 @@ GameView Game::view() const {
     v.eye = lerp(before_, motion_.feet, ahead_) + Vec3{0, 0, eyeBefore_ + (eyeHeight_ - eyeBefore_) * ahead_ + motion_.stepOffset};
     v.yaw = yaw_;
     v.pitch = clampf(pitch_ + kick_, -1.5f, 1.5f);
-    const float hip = verticalFov(radians(kHipFov)), zoomed = gun_.def().zoomFov > 0 ? verticalFov(gun_.def().zoomFov) : hip;
+    const Vec2 drift = sway();
+    v.yaw += drift.x, v.pitch += drift.y;
+    const float hip = verticalFov(radians(kHipFov)), zoomed = gun_.zoomFov() > 0 ? verticalFov(gun_.zoomFov()) : hip;
     v.fovY = hip + (zoomed - hip) * gun_.zoom();
     if (lens_.share > 0) v.fovY += (verticalFov(lens_.fovX) - v.fovY) * lens_.share;
     return v;
@@ -1149,7 +1232,18 @@ HudState Game::hud() const {
     h.clip = gun_.clip(), h.reserve = gun_.reserve(), h.bandages = inventory_.bandages();
     h.spread = gun_.spread(crouching_, length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed);
     h.aim = gun_.zoom();
-    h.scope = throughScope() && !driving() && !director_ && !film_.running && playerAlive();
+    h.scope = throughScope() && !seat_ && !driving() && !director_ && !film_.running && playerAlive();
+    h.scopeLevel = int(gun_.scope()), h.scopeLevels = int(gun_.def().scopes.size());
+    h.charge = gun_.charge();
+    if (lockOn_ != kNoEntity && lock_ > 0)
+        for (const Target* t : targets_)
+            if (t->entity() == lockOn_) {
+                const GameView v = view();
+                const Vec3 d = t->middle() - v.eye;
+                h.lock = std::min(1.0f, lock_);
+                h.lockYaw = std::remainder(std::atan2(d.y, d.x) - v.yaw, 2 * kPi);
+                h.lockPitch = std::atan2(d.z, length(Vec3{d.x, d.y, 0})) - v.pitch;
+            }
     h.reloading = gun_.reloading(), h.crouching = crouching_;
     h.hitMark = hitMark_, h.killMark = killMark_;
     h.hurt = hurt_, h.hurtYaw = hurtYaw_;
@@ -1198,8 +1292,7 @@ void Game::draw(DynamicFrame& frame) {
     for (const auto& [id, object] : objects_) {
         const Entity& e = world_->entities()[size_t(id)];
         // There are hundreds of those panels.
-        if (e.className == "idRegimeTile" && !e.fields.boolean("damageable") && lengthSq(e.origin - motion_.feet) > kPanelsSeen * kPanelsSeen) continue;
-        if (!e.present()) continue;
+        if (!e.present() || (e.className == "idRegimeTile" && !e.fields.boolean("damageable") && lengthSq(e.origin - motion_.feet) > kPanelsSeen * kPanelsSeen)) continue;
         Vec4& tint = frame.add(object.mesh, matrix(e.origin, e.axis, object.scale)).tint;
         tint = object.tint;
         if (object.blinks && !(e.logic && e.logic->idle())) {
@@ -1235,6 +1328,8 @@ void Game::draw(DynamicFrame& frame) {
         frame.add(m.glow, matrix(at, a, {1, size, size}), layer).tint = tint;
     };
     if (m.glow != kNone) {
+        for (const Projectile& p : flying_)
+            if (p.def().lightSize > 0) sprite(p.drawnAt(ahead_), p.def().lightSize, p.def().light), sprite(p.drawnAt(ahead_), p.def().lightSize * 0.45f, {1, 1, 1, p.def().light.w});
         for (const Effect& e : marks_) frame.add(m.mark, matrix(e.at, along(e.to), {1, e.size, e.size}));
         for (const Effect& e : effects_) {
             const float t = clampf(e.age / std::max(0.01f, e.life), 0, 1);
@@ -1246,7 +1341,7 @@ void Game::draw(DynamicFrame& frame) {
             case Effect::Kind::Tracer: {
                 const Vec3 d = e.to - e.at;
                 const float l = length(d), at = std::min(l, e.age * 9000), tail = std::max(0.0f, at - 260);
-                frame.add(m.streak, matrix(e.at + d * (tail / l), along(d), {at - tail, e.size, e.size})).tint = {1, 0.85f, 0.5f, 0.8f};
+                frame.add(m.streak, matrix(e.at + d * (tail / l), along(d), {at - tail, e.size, e.size})).tint = e.tint;
                 break;
             }
             case Effect::Kind::Glow: sprite(e.at, e.size * (0.8f + 0.4f * t), {e.tint.x, e.tint.y, e.tint.z, e.tint.w * (1 - t)}); break;
@@ -1281,13 +1376,41 @@ void Game::draw(DynamicFrame& frame) {
     if (!grip || held_->mesh == kNone) return;
     const Mat4 held = at * toMat4(toMatrix(tagTransform(*grip, s, joints_)));
     heldPlayer_.pose(held_->model.skeleton, pose_);
+    if (const int barrel = gun_.def().barrel.empty() ? -1 : held_->model.skeleton.find(gun_.def().barrel); barrel >= 0 && size_t(barrel) < pose_.size())
+        pose_[size_t(barrel)].rotation = pose_[size_t(barrel)].rotation * axisAngle({1, 0, 0}, barrelAt_);
     modelMatrices(held_->model.skeleton, pose_, joints_);
     skinningPalette(held_->model.skeleton, joints_, palette_);
     frame.pose(frame.add(held_->mesh, held, DynamicFrame::ViewModel), palette_.data(), palette_.size());
-    if (muzzleFlash_ > 0 && m.glow != kNone)
+    const WeaponDef& gun = gun_.def();
+    const auto listed = [](const std::vector<std::string>& names, const std::string& n) { return std::find(names.begin(), names.end(), n) != names.end(); };
+    const bool loaded = gun_.clip() > 0 || (gun_.reloading() && gun_.reserve() > 0);
+    for (const CharacterModel::Piece& p : held_->pieces)
+        if (p.mesh != kNone && !listed(gun.hiddenParts, p.surface) && (loaded || !listed(gun.loadedParts, p.surface)))
+            frame.pose(frame.add(p.mesh, held, DynamicFrame::ViewModel), palette_.data(), palette_.size());
+    if (gun.chargeSeconds > 0 && gun_.charge() > 0 && m.glow != kNone)
         if (const JointTag* muzzle = held_->model.def.tag("_info", "muzzle")) {
             const Vec3 tip = transformPoint(held, tagTransform(*muzzle, held_->model.skeleton, joints_).translation);
-            sprite(tip, 9, {1, 0.7f, 0.3f, 1}, DynamicFrame::ViewModel);
+            sprite(tip, 3 + 9 * gun_.charge(), {0.45f, 1, 0.75f, 0.9f}, DynamicFrame::ViewModel), sprite(tip, 2 + 4 * gun_.charge(), {1, 1, 1, 1}, DynamicFrame::ViewModel);
+        }
+    if (upgraded_.laser && m.glow != kNone && !gun_.reloading())
+        if (const JointTag* muzzle = held_->model.def.tag("_info", "muzzle")) {
+            const Vec3 tip = transformPoint(held, tagTransform(*muzzle, held_->model.skeleton, joints_).translation), way = forwardFromAngles(v.yaw, v.pitch);
+            TraceHit wall;
+            Vec3 end = v.eye + way * gun.range;
+            if (solids_->trace(v.eye, end, kShotContents, wall)) end = wall.position - way * 2;
+            for (const std::unique_ptr<Bandit>& b : bandits_) {
+                // On somebody it is closer; near enough is good enough for a dot.
+                const float along = dot(b->chest() - v.eye, way);
+                if (along > 0 && along < length(end - v.eye) && !b->dead() && length(v.eye + way * along - b->chest()) < 20) end = v.eye + way * (along - 12);
+            }
+            const Vec3 d = end - tip;
+            if (const float l = length(d); l > 1) frame.add(m.streak, matrix(tip, along(d), {l, 0.35f, 0.35f})).tint = {1, 0.12f, 0.08f, 0.35f};
+            sprite(end, clampf(length(end - v.eye) * 0.004f, 1.2f, 8), {1, 0.15f, 0.1f, 1}, DynamicFrame::World);
+        }
+    if (muzzleFlash_ > 0 && m.glow != kNone && gun.shine != WeaponDef::Shine::None)
+        if (const JointTag* muzzle = held_->model.def.tag("_info", "muzzle")) {
+            const Vec3 tip = transformPoint(held, tagTransform(*muzzle, held_->model.skeleton, joints_).translation);
+            sprite(tip, 9, gun.shine == WeaponDef::Shine::Plasma ? Vec4{0.35f, 0.7f, 1, 1} : Vec4{1, 0.7f, 0.3f, 1}, DynamicFrame::ViewModel);
             sprite(tip, 4.5f, {1, 1, 0.85f, 1}, DynamicFrame::ViewModel);
         }
 }

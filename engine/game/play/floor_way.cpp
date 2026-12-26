@@ -15,6 +15,8 @@ constexpr float kAround = 96;       // how near one has to come to the goal
 constexpr float kNear = 320;        // to look whether that was it; more than any lift is wide
 constexpr float kMoved = 120;       // a goal that moved less is still the same
 constexpr float kRoundFence = 400;  // as far as this from the goal, if the fence has to do
+constexpr size_t kNiche = 12;         // squares that lead nowhere else
+constexpr float kBeforeNiche = 130;
 constexpr float kOffTheWay = 150;  // further from the last way it is no use any more
 constexpr float kCarCost = 4;       // so the player walks as far as there is a way
 constexpr float kCarHead = 26;      // the bomb car goes under what is higher than this
@@ -90,7 +92,7 @@ void FloorWay::seek(const SolidWorld& world, Vec3 goal, const Links& lifts, cons
 void FloorWay::begin(float around, bool seen) {
     // Whoever stands behind a counter or on a box is reached from in front of it.
     const bool car = to_ == To::ByCar;
-    const float eye = car ? 20 : 50, above = seen ? eye : 200;
+    const float eye = car ? 20 : 50, above = seen || to_ != To::Near ? eye : 200;
     const int n = int(around / kSquare);
     for (int x = -n; x <= n; ++x)
         for (int y = -n; y <= n; ++y) {
@@ -248,6 +250,8 @@ void FloorWay::step(Vec3 from, int work) {
         if (cells_.size() > kMostCells) return queue_.clear();
         expand(c);
         if (queue_.empty() && to_ == To::Near && !std::exchange(wide_, true)) begin(kRoundFence, false);
+        // It lies in a niche or behind a lid: from before that.
+        if (queue_.empty() && to_ != To::Near && cells_.size() < kNiche && !std::exchange(wide_, true)) begin(kBeforeNiche, false);
         if (lengthSq(cells_[size_t(c)].at - from) < kNear * kNear && cellAt(from) >= 0) return;
     }
 }

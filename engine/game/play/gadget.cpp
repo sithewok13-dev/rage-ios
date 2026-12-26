@@ -106,7 +106,11 @@ std::vector<LootItem> takeApart(DeclLibrary& decls, const GadgetDef& g, float he
     // The lists go from all of it to scrap. Where one ends and the next begins is a guess.
     const Field f = entityFields(decls, g.entity);
     const std::vector<const Field*> boxes = f.list("disassembleLoot.lootBoxes");
-    if (boxes.empty()) return {};
+    if (boxes.empty()) {
+        LootItem same;
+        same.item = g.item, same.count = 1;
+        return {same};
+    }
     size_t which = 0;
     if (health < 0.99f && boxes.size() > 1) which = 1 + std::min(boxes.size() - 2, size_t((1 - clampf(health, 0, 1)) * float(boxes.size() - 1)));
     return rollLoot(boxes[which]->list("loot"), rng);

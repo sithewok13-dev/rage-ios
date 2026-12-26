@@ -69,7 +69,7 @@ class DamageTriggerLogic : public TriggerLogic {
 // idTarget_Count_Random: like a relay, but only some of its targets have their turn, each time others. They can come one
 // by one.
 class RandomRelayLogic : public EntityLogic {
-    static constexpr int kGo = -1;
+    static constexpr int kGo = 1 << 20;  // above any target; not negative, which would be a timer of the script
 
     void activate(World& world, Entity& self, EntityId activator) override {
         const Field& f = self.fields;
@@ -81,7 +81,7 @@ class RandomRelayLogic : public EntityLogic {
     }
     void timer(World& world, Entity& self, int token, EntityId activator) override {
         if (token == kGo) go(world, self, activator);
-        else if (token >= 0 && size_t(token) < self.targets.size()) world.activateByName(self.targets[size_t(token)], activator);
+        else if (size_t(token) < self.targets.size()) world.activateByName(self.targets[size_t(token)], activator);
     }
     void go(World& world, Entity& self, EntityId activator) {
         const Field& f = self.fields;
