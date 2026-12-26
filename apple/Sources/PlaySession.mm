@@ -50,6 +50,7 @@ void PlaySession::applyVolume() {
     s.setGroupVolume(SoundGroup::Music, output_.otherAudioPlaying ? 0 : settings_.music);
     for (const SoundGroup g : {SoundGroup::Effects, SoundGroup::Ambient, SoundGroup::Interface}) s.setGroupVolume(g, settings_.effects);
     s.setGroupVolume(SoundGroup::Voice, settings_.voices);
+    s.setEcho(settings_.echo);
 }
 
 void PlaySession::apply(const app::Settings& settings) {

@@ -22,6 +22,7 @@ void each(S& s, F&& f) {
     f("aim_assist", s.assist, 0, float(int(Assist::Count) - 1));
     f("music", s.music, 0, 1);
     f("effects", s.effects, 0, 1);
+    f("echo", s.echo, 0, 1);
     f("voices", s.voices, 0, 1);
     f("subtitles", s.subtitles, 0, 1);
     f("frames_per_second", s.framesPerSecond, 30, 120);

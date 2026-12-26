@@ -214,6 +214,7 @@ void Menu::build() {
         volume("Music", &Settings::music);
         volume("Effects", &Settings::effects);
         volume("Voices", &Settings::voices);
+        volume("Echo of rooms", &Settings::echo);
         add(toggle("Subtitles", settings_.subtitles, [](Settings& s, bool on) { s.subtitles = on; }));
         break;
     }

@@ -44,6 +44,7 @@ const char* kUsage =
     "  --memory MB    to load the picture into, as on a phone (default: no limit)\n"
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
+    "  --echo F       how much of the echo of rooms, 0 to 1 (default 1); with --log and --wav the rooms are named\n"
     "  --effects L    low, medium or high: the switch in the settings\n"
     "  --watch        cinematics to their end; otherwise they are skipped as soon as that is possible\n"
     "  --able, --careful   the bot fights as a careful person does: bursts at heads, out of sight when it is hurt, searches the\n"
@@ -227,7 +228,7 @@ public:
     std::string gameDir, level, out = ".", wav;
     uint32_t width = 960, height = 540;
     GameOptions options;
-    float filmEvery = 0;
+    float filmEvery = 0, echo = 1;
     RenderQuality quality;
     size_t memory = 0;  // see LoadOptions::memoryBudget
 
@@ -297,7 +298,7 @@ public:
         if (!game->start(options, error)) return false;
         bot = std::make_unique<Bot>(*game);
         bot->thrifty = thrifty, bot->able = able;
-        if (!wav.empty()) sound = std::make_unique<GameSound>(assets), sound->begin(*game);
+        if (!wav.empty()) sound = std::make_unique<GameSound>(assets), sound->system().setEcho(echo), sound->begin(*game), room = kNoEntity;
         flush();
         return true;
     }
@@ -349,6 +350,10 @@ public:
         if (campaign && game->takeSaveWish() && !save(error)) std::printf("FAILED to save: %s\n", error.c_str());
         if (sound) {
             sound->update(1.0f / kTicksPerSecond, *game);
+            if (log && sound->room() != room) {
+                const Entity* e = game->world().get(room = sound->room());
+                std::printf("%8.2f  room %s\n", game->seconds(), e ? (e->name + " " + e->def).c_str() : "none");
+            }
             float left[800], right[800];
             sound->mixer().render(left, right, 800);
             for (int k = 0; k < 800; ++k) samples.push_back(left[k]), samples.push_back(right[k]);
@@ -459,6 +464,7 @@ private:
     Scene scene;
     std::unique_ptr<SoftwarePages> pages;
     std::unique_ptr<GameSound> sound;
+    EntityId room = kNoEntity;  // whose echo is heard
     std::vector<float> samples;
     DynamicFrame frame;
     double nextFilm = 0;
@@ -499,6 +505,7 @@ int main(int argc, char** argv) {
             const std::string v = next();
             s.quality = RenderQuality::of(v == "low" ? EffectLevel::Low : v == "medium" ? EffectLevel::Medium : EffectLevel::High);
         } else if (o == "--wav") s.wav = next();
+        else if (o == "--echo") s.echo = float(std::atof(next()));
         else return std::fputs(kUsage, stderr), 2;
     }
     s.pictures = s.filmEvery > 0;

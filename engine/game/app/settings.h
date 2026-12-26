@@ -23,6 +23,7 @@ struct Settings {
     Assist assist = Assist::Normal;
     // Sound, 0..1.
     float music = 1, effects = 1, voices = 1;
+    float echo = 1;          // of rooms
     bool subtitles = true;
     // Picture.
     int framesPerSecond = 60;  // 30, 60 or 120
