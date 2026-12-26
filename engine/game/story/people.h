@@ -213,6 +213,8 @@ public:
     // Set while somebody waits for the answer to a job.
     const JobOffer* offer() const { return offer_ ? &*offer_ : nullptr; }
     void answer(World& world, bool accept);
+    // Offers what is on a job board, one after the other: refusing one shows the next.
+    void readBoard(World& world, EntityId board);
 
     std::vector<SpeechCue> takeCues() { return std::exchange(cues_, {}); }
     Subtitle subtitle() const;  // of the nearest line; empty when nobody talks
@@ -234,6 +236,7 @@ private:
     std::shared_ptr<const AnimWeb> web(const std::string& name);
     void cue(const Person& p, const std::string& sample);
     void playScenes(World& world);
+    void nextOnBoard(World& world, const std::string& after);
     // What scenes changed about somebody for good; it is kept in the save, by map.
     struct Kept {
         bool ignores = false;     // does not greet
@@ -265,7 +268,7 @@ private:
     std::vector<Voice> voices_;
     std::vector<SpeechCue> cues_;
     std::optional<JobOffer> offer_;
-    EntityId offering_ = kNoEntity, usable_ = kNoEntity;
+    EntityId offering_ = kNoEntity, usable_ = kNoEntity, board_ = kNoEntity;
     Listener who_;
 };
 

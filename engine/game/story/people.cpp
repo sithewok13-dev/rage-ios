@@ -4,12 +4,14 @@
 #include <cmath>
 
 #include "engine/formats/resources.h"
+#include "engine/game/world/job_board.h"
 
 namespace rage::game {
 namespace {
 
 constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr float kReach = 160;        // from how far one can talk to somebody, over a counter for example (guess)
+constexpr float kFromBoard = 260;    // so far away one reads no more
 constexpr float kFade = 0.33f;       // the 10 frames that nearly all edges of the webs ask for
 const float kMostLookYaw = radians(50), kMostLookPitch = radians(35);
 const float kTurnRate = radians(170);
@@ -493,7 +495,7 @@ void People::enter(World& world) {
     people_.clear();
     cues_.clear();
     offer_.reset();
-    offering_ = usable_ = kNoEntity;
+    offering_ = usable_ = board_ = kNoEntity;
     voices_.clear(), scenes_.clear(), kept_.clear();
     for (const Entity& e : world.entities())
         if (e.className == "idTarget_ActionScript") scenes_.push_back(e.id);
@@ -533,6 +535,9 @@ void People::step(World& world, const Listener& player) {
         best = facing;
         usable_ = p.entity_;
     }
+    // Walking off from a board is an answer too.
+    if (const Entity* b = board_ == kNoEntity ? nullptr : world.get(board_); board_ != kNoEntity && (!b || !b->present() || length(Vec3{b->origin.x - player.feet.x, b->origin.y - player.feet.y, 0}) > kFromBoard))
+        offer_.reset(), board_ = kNoEntity;
     playScenes(world);
 }
 
@@ -552,11 +557,35 @@ void People::answer(World& world, bool accept) {
     offer_.reset();
     offering_ = kNoEntity;
     if (p) p->waiting_ = false;
+    if (const EntityId board = std::exchange(board_, kNoEntity); board != kNoEntity && !accept) {
+        board_ = board;
+        return nextOnBoard(world, job);
+    }
     if (!accept) return;
     world.applyJob(job, JobState::Accepted);
     if (!p) return;
     for (const Interaction& i : p->interactions_.list)
         if (i.name == p->item_) return p->say(*this, i.byeVo, Person::Reason::Bye);
+}
+
+void People::readBoard(World& world, EntityId board) {
+    if (offer_) return;
+    board_ = board;
+    nextOnBoard(world, {});
+}
+
+// The one after `after`, by the order of the board; nothing more after the last.
+void People::nextOnBoard(World& world, const std::string& after) {
+    const Entity* b = world.get(board_);
+    const std::vector<std::string> jobs = b ? jobsOnBoard(world, *b) : std::vector<std::string>();
+    auto next = jobs.begin();
+    if (!after.empty()) {
+        next = std::find(jobs.begin(), jobs.end(), after);
+        if (next != jobs.end()) ++next;
+    }
+    if (next == jobs.end()) return void(board_ = kNoEntity);
+    const auto text = [&](const std::string& key) { return sources_.text && !key.empty() ? sources_.text(key) : key; };
+    offer_ = JobOffer{*next, text(world.jobs().jobName(*next)), text(world.jobs().jobSummary(*next)), text(b->fields.text("displayName"))};
 }
 
 Subtitle People::subtitle() const {

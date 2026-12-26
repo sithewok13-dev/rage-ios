@@ -73,6 +73,7 @@ const char* kUsage =
     "  things                      what is carried, and the jobs under way\n"
     "  loop                        the job of the first settlement from start to end\n"
     "  story                       after that: the jobs up to the mayor of Wellspring\n"
+    "  job NAME STATE              as if it had come to that: ACCEPTED, READYTOTURNIN or COMPLETED\n"
     "  layer NAME                  put a layer on\n"
     "  show ENTITY                 as if the level showed it\n"
     "  trigger ENTITY              as if the level set it off\n"
@@ -711,6 +712,11 @@ int main(int argc, char** argv) {
             std::printf("%8.2f  reloaded, %.0f units away\n", s.game->seconds(), double(moved));
             if (moved > 60 || s.game->driving() != driving || is.weapon != was.weapon || is.clip != was.clip || std::fabs(is.health - was.health) > 12 || is.money != was.money || a != b)
                 fail("resume: something is different"), s.state();
+        } else if (c == "job") {
+            const std::string name = word(), to = word();
+            const JobState state = to == "ACCEPTED" ? JobState::Accepted : to == "READYTOTURNIN" ? JobState::ReadyToTurnIn : to == "COMPLETED" ? JobState::Completed : JobState::None;
+            if (state == JobState::None) fail("job " + name + ": no state " + to);
+            else s.game->world().applyJob(name, state);
         } else if (c == "layer") {
             s.game->world().changeLayers({}, {word()});
             s.step({});

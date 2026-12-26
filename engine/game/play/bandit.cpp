@@ -85,6 +85,10 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
         // Ways into the level are among the traversals.
         entrance_ = aliasOf(entrance);
         if (!clip(game, entrance_)) entrance_ = weapon_.animPrefix + "/traversal/" + entrance.substr(entrance.rfind('/') + 1);
+        // Those of mutants are made only for the ones with two weapons, and go by the name of the file: "ai/<body>/...".
+        if (const size_t body = entrance.find('/'), end = entrance.find('/', body + 1); end != std::string::npos)
+            for (const char* pose : {"", "stand"})
+                if (!clip(game, entrance_)) entrance_ = "md6/characters/" + entrance.substr(body + 1, end - body - 1) + "/shared/dual/traversal/" + entrance.substr(entrance.rfind('/') + 1) + pose + ".md6anim";
         if (!clip(game, entrance_)) entrance_.clear();
     }
     // Few have this: those who guard a road from above. Thousands of units further than anybody could aim.
@@ -185,14 +189,18 @@ void Bandit::enter(Game& game, State s) {
 Vec3 Bandit::standing(Game& game, Vec3 feet) {
     TraceHit hit;
     if (game.solids().trace(feet + Vec3{0, 0, 10}, feet - Vec3{0, 0, 300}, kShotContents, hit)) return feet;
-    if (!game.solids().trace(feet + Vec3{0, 0, 120}, feet, kShotContents, hit)) return feet;
+    if (!game.solids().trace(feet + Vec3{0, 0, 120}, feet, kShotContents, hit)) {
+        // In a hollow under the floor, from where nobody should fall out of the level.
+        const NavHit floor = game.assets().nav.empty() ? NavHit() : game.assets().nav.nearest(feet, 250);
+        return floor ? floor.position : feet;
+    }
     return hit.position + Vec3{0, 0, 1};
 }
 
 void Bandit::show(Game& game) {
     // Those the mission sends in the middle of a fight come for the player.
     const Entity* e = game.world().get(entity_);
-    if (e) motion_.feet = before_ = home_ = standing(game, e->origin), findPost(game, *e);
+    if (e) motion_.feet = before_ = home_ = entrance_.empty() ? standing(game, e->origin) : e->origin, findPost(game, *e);
     if (alertAtOnce_) {
         lastKnown_ = game.playerFeet();
         sinceSeen_ = 0;

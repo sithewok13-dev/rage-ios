@@ -299,6 +299,7 @@ const std::string& Story::placeOf(World& world, const std::string& job) {
         for (const Entity& e : world.entities()) {
             if (!e.active || seen.count(lowerName(e.name))) continue;
             if (std::none_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return front.count(lowerName(t)) != 0; })) continue;
+            if (e.className == "idAnimatedInteractable") continue;  // the makers' own way out, inside the walls
             if (e.clip || world.promptOf(e)) return it->second = e.name;
             before.insert(lowerName(e.name));
         }

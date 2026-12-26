@@ -3,6 +3,7 @@
 #include <map>
 
 #include "engine/game/world/entities.h"
+#include "engine/game/world/job_board.h"
 
 namespace rage::game {
 namespace {
@@ -48,6 +49,14 @@ class HeapLogic : public EntityLogic {
     }
 };
 
+// idProp_JobPosting. Signal "board" asks the host to show what is on it.
+class BoardLogic : public EntityLogic {
+    const char* prompt(World& world, const Entity& self) override { return jobsOnBoard(world, self).empty() ? nullptr : "Read the job board"; }
+    void use(World& world, Entity& self, EntityId user) override {
+        if (!jobsOnBoard(world, self).empty()) world.emit(Type::Signal, self.id, user, "board");
+    }
+};
+
 class NothingLogic : public EntityLogic {};
 
 }  // namespace
@@ -55,6 +64,7 @@ class NothingLogic : public EntityLogic {};
 void registerInteractClasses(World& w) {
     w.registerClass("idAnimatedInteractable", [] { return std::make_unique<LeverLogic>(); });
     w.registerClass("idProp_BreakableLoot", [] { return std::make_unique<HeapLogic>(); });
+    w.registerClass("idProp_JobPosting", [] { return std::make_unique<BoardLogic>(); });
     // What those inside hear, what is on the player's glasses, and what others look at.
     for (const char* name : {"idPerceptionVolume", "idVolume_PlayerViewEffect", "idInfo_Trigger_Facing_Target"})
         w.registerClass(name, [] { return std::make_unique<NothingLogic>(); });
