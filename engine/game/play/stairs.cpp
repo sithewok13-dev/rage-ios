@@ -102,7 +102,7 @@ std::vector<NavMesh::Join> findStairs(const NavMesh& nav, const SolidWorld& worl
             who.step(kDt, Vec3{d.x, d.y, 0} * (kPace / left), 0, tuning, query);
             idle = left < nearest - 0.5f ? 0 : idle + 1;
             nearest = std::min(nearest, left);
-            if (who.feet.z < from.z - kLow) return false;
+            if (who.feet.z < std::min(from.z, to.z) - kLow) return false;
         }
         return false;
     };
@@ -135,7 +135,8 @@ std::vector<NavMesh::Join> findStairs(const NavMesh& nav, const SolidWorld& worl
                 const Vec3 low = edges[p.low].at, high = edges[p.high].at;
                 if (tries >= kTries || std::any_of(failed.begin(), failed.end(), [&](const auto& f) { return length(f.first - low) < kFailed && length(f.second - high) < kFailed; }) || !rises(low, high)) continue;
                 ++tries;
-                if (!walks(low, high)) {
+                // Up somebody may slide along a railing to where it ends, and down stand behind it.
+                if (!walks(low, high) || !walks(high, low)) {
                     failed.push_back({low, high});
                     continue;
                 }

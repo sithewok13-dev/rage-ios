@@ -28,6 +28,19 @@ bool walks(const BcmModel& solid, Vec3 a, Vec3 b) {
     return clear(solid, a, b) && !traceSegment(solid, a + Vec3{0, 0, kKnee}, b + Vec3{0, 0, kKnee}, kWalls, hit);
 }
 
+// The paths are for characters, some of whom get over a railing where the player does not.
+bool walksAlong(const BcmModel& solid, const std::vector<Vec3>& way, float stretch) {
+    const Traces trace = [&](Vec3 a, Vec3 b, TraceHit& hit) { return traceSegment(solid, a, b, kWalls, hit); };
+    float far = 0;
+    for (size_t i = 1; i < way.size() && far < stretch; ++i) {
+        const float l = length(way[i] - way[i - 1]);
+        Vec3 to = l > stretch - far ? lerp(way[i - 1], way[i], (stretch - far) / l) : way[i];
+        if (!walksTo(trace, way[i - 1], to)) return false;
+        far += l;
+    }
+    return true;
+}
+
 }  // namespace
 
 bool wayIsFree(const BcmModel& solid, const std::vector<Vec3>& way, float stretch) {
@@ -38,6 +51,32 @@ bool wayIsFree(const BcmModel& solid, const std::vector<Vec3>& way, float stretc
         if (!clear(solid, way[i - 1], to)) return false;
         far += l;
     }
+    return true;
+}
+
+bool walksTo(const Traces& trace, Vec3 from, Vec3& to) {
+    constexpr float kStride = 24, kStep = 24, kHarmless = 130, kKnees = 26, kHead = 78, kHalf = 14;
+    const Vec3 d{to.x - from.x, to.y - from.y, 0};
+    const float far = length(d);
+    if (far < 1) return true;
+    const int n = std::min(2000, int(far / kStride) + 1);
+    const Vec3 side = Vec3{-d.y, d.x, 0} * (kHalf / far);
+    Vec3 at = from;
+    TraceHit hit;
+    for (int i = 1; i <= n; ++i) {
+        const Vec3 flat = from + d * (float(i) / float(n));
+        Vec3 next{flat.x, flat.y, at.z};
+        // Low enough to step on it, or else it is in the way.
+        for (const float s : {0.0f, 1.0f, -1.0f})
+            for (const float h : {kKnees, 43.0f, 60.0f, kHead})  // a railing is thin
+                if (const Vec3 o = side * s + Vec3{0, 0, h}; trace(at + o, next + o, hit)) return false;
+        if (!trace(next + Vec3{0, 0, kKnees}, next - Vec3{0, 0, kHarmless}, hit)) return false;
+        if (hit.normal.z < 0.5f && hit.position.z > at.z + 2) return false;
+        next.z = hit.position.z;
+        if (next.z > at.z + kStep) return false;
+        at = next;
+    }
+    to = at;
     return true;
 }
 
@@ -83,7 +122,7 @@ bool findWayOut(const BcmModel& solid, const NavMesh& nav, Vec3 from, Vec3 goal,
             nav.findPath(floor.position, goal, options, scratch, path);
             std::vector<Vec3> rest;
             for (const NavPoint& p : path.points) rest.push_back(p.position);
-            if (!rest.empty() && wayIsFree(solid, rest, kFree)) {
+            if (!rest.empty() && wayIsFree(solid, rest, kFree) && walksAlong(solid, rest, kFree)) {
                 out.assign(1, floor.position);
                 for (size_t i = n; i != 0; i = cells[i].before) out.push_back(cells[i].at);
                 std::reverse(out.begin(), out.end());
