@@ -376,6 +376,26 @@ TEST(blows_hurt_while_the_swing_does) {
     CHECK(s.logged("Damaged player") == 0);
 }
 
+TEST(the_arms_of_a_giant_do_not_all_hit_at_once) {
+    // Three arms swing within a few frames.
+    for (const int eye : {80, 200}) {
+        MutantRig r;
+        r.clip("club/combat/meleeforward", 31, [](float) { return Vec3{}; });
+        r.body->model.skeleton.names.push_back("reach"), r.body->model.skeleton.parents.push_back(0), r.body->model.skeleton.bind.push_back({{}, {70, 0, 60}, {1, 1, 1}}), r.body->model.skeleton.inverseBind.push_back({});
+        r.events("club/combat/meleeforward", {{"ae_startMeleeTrace2", 10, {{"joint", "reach"}, {"joint", "hips"}, {"damage", "damage/weaker"}}},
+                                              {"ae_startMeleeTrace2", 11, {{"joint", "reach"}, {"joint", "hips"}, {"damage", "damage/weaker"}}},
+                                              {"ae_startMeleeTrace2", 12, {{"joint", "reach"}, {"joint", "hips"}, {"damage", "damage/weaker"}}},
+                                              {"ae_endMeleeTrace", 15, {}}});
+        const std::string height = "actorConstants = { perception = { eyeOffset = { z = " + std::to_string(eye) + "; } } }\n";
+        std::string who = r.mutant("m", {80, 0, 0}, kAware);
+        who.insert(who.find("health = 50;"), height);
+        CHECK(r.start(who));
+        for (int i = 0; i < 60 && r.bandit("m").state() != Bandit::State::Strike; ++i) r.run(1 / 60.0);
+        r.run(0.9);
+        CHECK(r.logged("Damaged player") == (eye > 100 ? 1 : 3));
+    }
+}
+
 TEST(leaps_are_stretched_to_where_the_player_is) {
     for (const float distance : {230.f, 300.f}) {
         MutantRig r;
