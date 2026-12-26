@@ -158,6 +158,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     motion_ = CharacterMotion();
     phase_ = Phase::Playing;
     ticks_ = 0, rest_ = 0, ahead_ = 1;
+    rising(false, 1);
     pitch_ = kick_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
     sinceHurt_ = sincePain_ = sinceBack_ = 1e9f;
     fallen_ = deadlyPlace_ = 0, stirred_ = false, earlier_.clear();
@@ -322,7 +323,7 @@ bool Game::cutsOff(const Entity& mover) const {
 
 void Game::update(float dt, const GameInput& input) {
     if (!world_) return;
-    if (dt > 0) rest_ += std::min(dt, 0.1f);
+    if (dt > 0) rest_ += std::min(dt, 0.1f) * pace_;
     // A display at the same rate as the game must not alternate between no step and two because of small errors.
     if (std::fabs(rest_ - kStep) < 0.002f) rest_ = kStep;
     GameInput in = input;
@@ -331,6 +332,7 @@ void Game::update(float dt, const GameInput& input) {
                                       &GameInput::nextThrowable, &GameInput::nextScope, &GameInput::gadget, &GameInput::melee, &GameInput::accept, &GameInput::decline, &GameInput::recover}) in.*b = tapped_.*b = tapped_.*b || in.*b;
     if (in.weapon < 0) in.weapon = tapped_.weapon;
     tapped_.weapon = in.weapon;
+    for (uint8_t GameInput::*w : {&GameInput::riseLeft, &GameInput::riseRight}) in.*w = tapped_.*w = in.*w ? in.*w : tapped_.*w;
     if (rest_ < kStep) {
         // Turning must not wait for the next step.
         if (driving()) {
@@ -415,7 +417,7 @@ void Game::step(const GameInput& input) {
             if (!handsDown()) useWeapons(now);
         }
     } else {
-        deadFor_ += kStep;
+        deadFor_ = rising_ ? std::min(deadFor_ + kStep, 1.0f) : deadFor_ + kStep;
         useTarget_ = kNoEntity, prompt_.clear();
         if (driving()) {
             // It rolls out.
@@ -988,6 +990,19 @@ void Game::leaveDeadlyPlace() {
     for (const Entity& e : world_->entities())
         if (e.present() && e.className == "idPlayerStart" && lengthSq(e.origin - bad) > 50 * 50 && (!start || lengthSq(e.origin - bad) < lengthSq(start->origin - bad))) start = &e;
     if (start) safePlace_ = start->origin, safeYaw_ = std::atan2(start->axis.x.y, start->axis.x.x), safeOn_ = kNoEntity, log("nowhere to stand there");
+}
+
+// Where he fell, in the middle of it all.
+void Game::rise(float share, float peace) {
+    Entity* self = world_->get(world_->player());
+    if (playerAlive() || !self || !self->actor) return;
+    self->actor->dead = false;
+    self->actor->health = std::max(1.0f, self->actor->maxHealth * clampf(share, 0, 1));
+    rising(false, 1);
+    phase_ = complete_ ? Phase::Complete : Phase::Playing;
+    deadFor_ = 0, hurt_ = 0, sinceHurt_ = 0, healing_ = 0, fade_ = 0, deadlyPlace_ = 0;
+    sparedFor_ = std::max(sparedFor_, peace);
+    handsAlias_.clear();
 }
 
 void Game::respawn() {

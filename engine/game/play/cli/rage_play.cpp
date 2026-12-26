@@ -47,6 +47,7 @@ const char* kUsage =
     "  --watch        cinematics to their end; otherwise they are skipped as soon as that is possible\n"
     "  --able, --careful   the bot fights as a careful person does: bursts at heads, out of sight when it is hurt, searches the\n"
     "                 dead, and looks for a view of whom it cannot get to\n"
+    "  --defib HOW    how the bot gets up again when it fell: well (without it), badly or not\n"
     "  --thrifty      the bot changes weapon when one is empty, picks up what is near after a hunt, and gets its time back\n"
     "                 when it dies\n"
     "commands\n"
@@ -232,7 +233,10 @@ public:
     std::unique_ptr<Campaign> campaign;
     size_t saves = 0;
     double slowestSave = 0;
-    int deaths = 0;
+    int deaths = 0, rises = 0;
+    std::string defib;  // see getUp
+    int thumbs = 0;     // steps since the last pair of arrows
+    bool lies = false;
 
     bool save(std::string& error) {
         const auto t = std::chrono::steady_clock::now();
@@ -310,18 +314,34 @@ public:
         std::printf("%8.2f  fell at (%.0f %.0f %.0f), %d fighting near; left: %d bandages%s\n", game->seconds(), double(at.x), double(at.y), double(at.z), near, game->inventory().bandages(), left.c_str());
     }
 
+    // As fast as somebody with quick thumbs, or slowly and with the wrong way first.
+    void getUp(GameInput& in) {
+        const HudState::Rise r = game->hud().rise;
+        if (!r.on || defib == "not") return void(thumbs = 0);
+        in.riseHold = r.holding;
+        if (!r.arrows) return void(thumbs = 0);
+        ++thumbs;
+        const bool bad = defib == "badly";
+        // Steps are longer for him while all is slow.
+        const int first = bad ? 14 : 8;
+        if (thumbs == first && bad) in.riseLeft = uint8_t(r.left % 4 + 1);
+        if (thumbs == first + (bad ? 10 : 0)) in.riseLeft = r.left;
+        if (thumbs == first + (bad ? 14 : 2)) in.riseRight = r.right, thumbs = 0;
+    }
+
     void step(GameInput in) {
+        getUp(in);
         if (gun && game->driving()) in.fire = true;
         in.sprint |= sprint, in.crouch |= crouch, in.aim |= aim;
         if (!watch && game->phase() == Game::Phase::Cinematic && steps % 8 == 0) in.use |= game->hud().prompt == "Skip";
         const auto t = std::chrono::steady_clock::now();
         const bool alive = game->playerAlive();
         game->step(in);
-        deaths += alive && !game->playerAlive();
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         total += ms, ++steps, worst = std::max(worst, ms);
         flush();
-        if (alive && !game->playerAlive()) fell();
+        if (alive && !game->playerAlive()) fell(), lies = true;
+        if (lies && (game->playerAlive() || !game->rising())) (game->playerAlive() ? rises : deaths) += 1, lies = false;
         std::string error;
         if (campaign && game->takeSaveWish() && !save(error)) std::printf("FAILED to save: %s\n", error.c_str());
         if (sound) {
@@ -466,6 +486,7 @@ int main(int argc, char** argv) {
         else if (o == "--save") saveFile = next();
         else if (o == "--stop") stop = true;
         else if (o == "--log") s.log = true;
+        else if (o == "--defib") s.defib = i + 1 < argc ? argv[++i] : "";
         else if (o == "--thrifty") s.thrifty = true;
         else if (o == "--able" || o == "--careful") s.able = true;
         else if (o == "--watch") s.watch = true;
