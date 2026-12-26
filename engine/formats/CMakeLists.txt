@@ -1,6 +1,6 @@
 # Readers for the game's data files; see rage_level.h for how a level becomes a Scene.
 add_library(rage_formats STATIC
-  bcm.cpp bimage.cpp bmodel.cpp decl.cpp environment.cpp foliage.cpp inflate.cpp level.cpp material.cpp page_atlas.cpp particle_decl.cpp
+  bcm.cpp bimage.cpp bmodel.cpp decl.cpp environment.cpp foliage.cpp inflate.cpp installation.cpp level.cpp material.cpp page_atlas.cpp particle_decl.cpp
   rage_level.cpp resources.cpp vt.cpp zip_unpack.cpp)
 target_link_libraries(rage_formats PUBLIC rage_engine Threads::Threads)
 rage_warnings(rage_formats)
@@ -12,4 +12,7 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
   add_executable(rage_pages cli/rage_pages.cpp)
   target_link_libraries(rage_pages PRIVATE rage_formats)
   rage_warnings(rage_pages)
+  add_executable(rage_copy cli/rage_copy.cpp)
+  target_link_libraries(rage_copy PRIVATE rage_formats)
+  rage_warnings(rage_copy)
 endif()

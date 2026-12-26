@@ -230,6 +230,8 @@ void Menu::build() {
         add(choice("Effects", {"Low", "Medium", "High"}, int(settings_.detail), [](Settings& s, int i) { s.detail = Detail(i); },
                    "Smoke, fire, marks, shadows and the colours of each place. Low helps a phone that gets hot"));
         add(toggle("Show the frame rate", settings_.showFrameRate, [](Settings& s, bool on) { s.showFrameRate = on; }));
+        add(toggle("Draw in two passes", settings_.twoPasses, [](Settings& s, bool on) { s.twoPasses = on; },
+                   "Only if glass, light or smoke look wrong: it takes longer. Off counts from the next start on"));
         break;
     }
     case MenuPage::Difficulty:

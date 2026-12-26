@@ -23,6 +23,7 @@ constexpr float kCarCost = 4;       // so the player walks as far as there is a 
 constexpr float kCarHead = 26;      // the bomb car goes under what is higher than this
 constexpr size_t kMostKnown = 600000;  // pieces, and ways between two places
 constexpr int kPlace = 3;            // as much work as so many rays: what a place costs whose surroundings are known
+constexpr int kLooks = 4;            // looks whether there is a place, as much work as a ray
 constexpr float kSlab = 256, kSlabFrom = 7.3f;  // floors tend to lie at even heights: none is on the edge of a piece
 
 int column(float v) { return int(std::floor(v / kSquare)); }
@@ -264,7 +265,9 @@ void FloorWay::leaps(int32_t c) {
     const Vec3 at = cells_[size_t(c)].at;
     const float cost = cells_[size_t(c)].cost;
     if (cells_[size_t(c)].car) return;
+    int asked = 0;
     const auto known = [&](int cx, int cy) {
+        ++asked;
         for (int z = -10; z <= 10; ++z)
             if (index_.count(keyOf({middle(cx), middle(cy), at.z + float(z) * 4}))) return true;
         return false;
@@ -295,6 +298,7 @@ void FloorWay::leaps(int32_t c) {
                 }
             }
         }
+    rays_ += asked / kLooks;
 }
 
 int32_t FloorWay::cellAt(Vec3 from) const {

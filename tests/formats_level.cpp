@@ -139,10 +139,18 @@ std::vector<fake::Entry> overgrownEntries() {
 TEST(constant_colours_and_fading_surfaces) {
     const std::string at = "maps/game/toy/toy/";
     std::vector<fake::Entry> e = levelEntries();
-    e[0].data = "mapProcFile005\ninterAreaPortals { 2 0 }\n";
+    e[0].data = "mapProcFile005\ninterAreaPortals { 4 0 }\n";
+    e.push_back({"model", at + "_combo/_area3.bmodel", at + "_combo/_area3.bmodel", str(fake::squareModel("glass", 50, 1))});
+    e.push_back({"material", "glass", "glass.decl", "{\nstageProgram basicFilter\ntransMap constantColor( .2, .4, .6, 0)\n}"});
+    e.push_back({"renderProg", "basicfilter", "renderprogs/basicfilter.decl", "{\nstate {\nblend GL_DST_COLOR GL_ZERO\ndepthmask\n}\n}"});
     e.push_back({"model", at + "_combo/_area1.bmodel", at + "_combo/_area1.bmodel", str(fake::squareModel("shade", 50, 1))});
     e.push_back({"material", "shade", "shade.decl", "{\nstageProgram basicSoftInvertFilter\ntransMap constantColor( .6, .6, .6, 1)\nparticleFade 0.005\n}"});
-    e.push_back({"renderProg", "basicsoftinvertfilter", "renderprogs/basicsoftinvertfilter.decl", "{\nstate {\nblend GL_ZERO GL_ONE_MINUS_SRC_COLOR\ndepthmask\n}\n}"});
+    e.push_back({"renderProg", "basicsoftinvertfilter", "renderprogs/basicsoftinvertfilter.decl", "{\nstate {\nblend GL_ZERO GL_ONE_MINUS_SRC_COLOR\ndepthmask\n}\nhlsl_vp {\nresult.color.w *= $particleFade.x;\n}\n}"});
+    // Light that fades towards its edges; what its material does not say comes from the parameters' own declarations.
+    e.push_back({"model", at + "_combo/_area2.bmodel", at + "_combo/_area2.bmodel", str(fake::squareModel("shaft", 50, 1))});
+    e.push_back({"material", "shaft", "shaft.decl", "{\nstageProgram softEdgeFadeAdd\ntransMap constantColor( .6, .6, .6, 1)\ncolor { 0.5, 1, 0, 0.25 }\n}"});
+    e.push_back({"renderProg", "softedgefadeadd", "renderprogs/softedgefadeadd.decl", "{\ninherit softBase\nstate {\nblend GL_SRC_ALPHA GL_ONE\ndepthmask\n}\n}"});
+    e.push_back({"renderProg", "softbase", "renderprogs/softbase.decl", "{\nhlsl_vp {\nresult.color.w *= $particleFade.x;\n}\nhlsl_fp {\nfloat s = ComputeSoftParticleScale( $viewDepthMap, tc, z, $alphaScale.y );\n}\n}"});
     Folder f("shade");
     write(f.path / "base/gameresources.resources", str(fake::archive(e)));
     Scene s;
@@ -150,16 +158,64 @@ TEST(constant_colours_and_fading_surfaces) {
     CHECK(load(f, {}, s, error));
     size_t found = 0;
     for (const Material& m : s.materials) {
+        if (m.name == "shaft") {
+            ++found;
+            CHECK(m.glow == 1 && m.edgeFade && m.softDepth > 0);
+            CHECK_NEAR(m.nearFade, 0.009, 1e-6);
+            CHECK_NEAR(linearToSrgb(m.baseColor.x), 0.5, 1e-3);
+            CHECK_NEAR(m.baseColor.w, 0.25, 1e-6);
+        }
+        if (m.name == "glass") {
+            ++found;
+            CHECK(m.filter && m.alphaMode == AlphaMode::Blend && m.albedoTexture != kNone);
+            const std::vector<uint8_t> px = decodeMip(s.textures[m.albedoTexture], 0);
+            CHECK_NEAR(px[0], 51, 6);
+            CHECK_NEAR(px[2], 153, 6);
+            CHECK(px[3] == 255);
+        }
         if (m.name != "shade") continue;
         ++found;
         CHECK(m.alphaMode == AlphaMode::Blend && m.unlit && m.albedoTexture != kNone);
         CHECK_NEAR(m.nearFade, 0.005, 1e-6);
+        CHECK(!m.edgeFade && m.softDepth == 0);
         if (m.albedoTexture == kNone) continue;
         const std::vector<uint8_t> px = decodeMip(s.textures[m.albedoTexture], 0);
         CHECK(px[0] < 4);
         CHECK_NEAR(px[3], 153, 4);  // hides 60 % of what is behind, not all
     }
-    CHECK(found == 1);
+    CHECK(found == 3);
+}
+
+TEST(lamps_have_a_glow_that_turns_with_the_viewer) {
+    const std::string at = "maps/game/toy/toy/";
+    std::vector<fake::Entry> e = levelEntries();
+    e[0].data = "mapProcFile005\ninterAreaPortals { 3 0 }\n";
+    e.push_back({"model", at + "_combo/_area1.bmodel", at + "_combo/_area1.bmodel", str(fake::glowModel("bulb", 10, 0, 32))});
+    e.push_back({"model", at + "_combo/_area2.bmodel", at + "_combo/_area2.bmodel", str(fake::glowModel("beam", 20, 100, 23))});
+    for (const char* name : {"bulb", "beam"}) {
+        const std::string n = name, type = n == "bulb" ? "1" : "2";
+        e.push_back({"material", n, n + ".decl", "{\nstageProgram sprite" + type + "\ntransMap constantColor( .6, .6, .6, 1)\nalphaScale 16\n}"});
+        e.push_back({"renderProg", "sprite" + type, "renderprogs/sprite" + type + ".decl",
+                     "{\nparms {\nstageSort sortTrans\nautoSpriteType " + type + "\n}\nstate {\nblend GL_SRC_ALPHA GL_ONE\ndepthmask\n}\nhlsl_fp {\nComputeSoftParticleScale( x );\n}\n}"});
+    }
+    Folder f("glow");
+    write(f.path / "base/gameresources.resources", str(fake::archive(e)));
+    Scene s;
+    std::string error;
+    CHECK(load(f, {}, s, error));
+    CHECK(validate(s, &error));
+    size_t found = 0;
+    for (const Mesh& m : s.meshes)
+        for (const Glow& g : m.glows) {
+            const bool beam = s.materials[g.material].name == "beam";
+            ++found;
+            CHECK_NEAR(g.half, beam ? 23 : 32, 1e-3);
+            CHECK_NEAR(length(g.to - g.from), beam ? 100 : 0, 1e-3);
+            CHECK_NEAR(g.color.y, 1, 1e-3);  // the beam's bytes are no colour
+            CHECK(g.uv[0].x == 0.25f && g.uv[1].x == 0.75f && g.uv[0].y == 1 && g.uv[2].y == 0.5f);
+            CHECK(s.materials[g.material].softDepth > 0 && s.materials[g.material].glow == 1);
+        }
+    CHECK(found == 2);
 }
 
 TEST(level_has_plants_and_water) {

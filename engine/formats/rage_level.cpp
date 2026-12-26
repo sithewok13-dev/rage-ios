@@ -18,6 +18,7 @@
 #include "engine/formats/level.h"
 #include "engine/formats/material.h"
 #include "engine/formats/page_atlas.h"
+#include "engine/render/look.h"
 #include "engine/render/simplify.h"
 
 namespace rage {
@@ -51,7 +52,7 @@ struct SurfaceLook {
     uint32_t glow = kNone;            // Plain: an extra layer on top
     bool vertexColor = false;         // Plain: multiply by the model's colours
     bool blended = false;             // Plain: also by the colour of the entity
-    bool redIsBrightness = false;     // Plain: the model's colour is only a strength, kept in red
+    int spriteType = 0;               // Plain: RenderProg::spriteType, becomes a Glow
     uint32_t faces[6] = {};           // SkyBox: materials for +x -x +y -y +z -z
 };
 
@@ -200,7 +201,7 @@ private:
                 look.kind = SurfaceLook::Kind::Plain;
                 look.mapped = true;
                 look.mapping = decl.mapping;
-                look.material = pageMaterial(decl.pageFile, false, state.alphaTest, m.twoSided);
+                look.material = pageMaterial(decl.pageFile, false, state.alphaTest, m.twoSided, state.blend == SurfaceBlend::Add);  // holograms, the shine on an eye
                 if (look.material == kNone) {
                     ++report_.missingTextures;
                     m.baseColor = {0.3f, 0.3f, 0.3f, 1};
@@ -234,13 +235,17 @@ private:
                 if (!image || state.blend == SurfaceBlend::Other) break;
                 look.material = imageMaterial(name, *image, state.blend, state.alphaTest, m.twoSided, sky, 0, stage && stage->find("noalpha") != std::string::npos);
                 if (look.material == kNone) break;
-                float fade[4] = {};
-                if (stage && startsWith(*stage, "basicsoft") && decl.constant("particlefade", fade) && fade[0] > 0 && fade[0] < 1e3f)
-                    scene_.materials[look.material].nearFade = fade[0];
+                Material& made = scene_.materials[look.material];
+                made.nearFade = state.nearFade, made.softDepth = state.softDepth, made.edgeFade = state.edgeFade;
+                // One that changes with time is an expression, and stays as it is.
+                if (float c[4]; decl.constant("color", c)) {
+                    const bool counts = state.blend == SurfaceBlend::Alpha || state.blend == SurfaceBlend::AddAlpha;
+                    made.baseColor = {srgbToLinear(std::max(c[0], 0.0f)), srgbToLinear(std::max(c[1], 0.0f)), srgbToLinear(std::max(c[2], 0.0f)), counts ? clampf(c[3], 0, 1) : 1};
+                }
                 look.kind = SurfaceLook::Kind::Plain;
                 look.vertexColor = !sky;
                 look.blended = !sky && state.blend != SurfaceBlend::Opaque;
-                look.redIsBrightness = stage && endsWith(*stage, "softadditiveblend");
+                look.spriteType = state.spriteType;
                 break;
             }
         }
@@ -249,7 +254,7 @@ private:
 
     // The material for everything that shows pages of one file in the same way, or kNone without the file.
     // Surfaces of the level (`baked`) are already lit.
-    uint32_t pageMaterial(const std::string& file, bool baked, bool masked, bool twoSided) {
+    uint32_t pageMaterial(const std::string& file, bool baked, bool masked, bool twoSided, bool glows = false) {
         const auto source = std::make_tuple(file, baked, masked);
         auto known = sources_.find(source);
         if (known == sources_.end()) {
@@ -269,12 +274,13 @@ private:
             known = sources_.emplace(source, index).first;
         }
         if (known->second == kNone) return kNone;
-        auto [it, fresh] = pageMaterials_.try_emplace(std::make_pair(known->second, twoSided));
+        auto [it, fresh] = pageMaterials_.try_emplace(std::make_tuple(known->second, twoSided, glows));
         if (fresh) {
             Material m;
-            m.name = file + (masked ? " masked" : "") + (twoSided ? " two-sided" : "");
+            m.name = file + (masked ? " masked" : "") + (twoSided ? " two-sided" : "") + (glows ? " added" : "");
             m.unlit = baked;
-            m.alphaMode = masked ? AlphaMode::Mask : AlphaMode::Opaque;
+            m.alphaMode = glows ? AlphaMode::Blend : masked ? AlphaMode::Mask : AlphaMode::Opaque;
+            m.glow = glows ? 1 : 0;
             m.twoSided = twoSided;
             m.virtualTexture = known->second;
             it->second = addMaterial(m);
@@ -289,9 +295,8 @@ private:
         m.name = name;
         m.unlit = true, m.sky = sky;
         m.twoSided = twoSided;
-        // Decals: sprites can multiply, which other blended surfaces only imitate.
-        m.filter = forSprites && blend == SurfaceBlend::MultiplyAlpha;
-        if (m.filter) blend = ignoresAlpha ? SurfaceBlend::Add : SurfaceBlend::Alpha;
+        m.filter = blend == SurfaceBlend::Multiply || blend == SurfaceBlend::MultiplyAlpha;
+        if (m.filter) blend = ignoresAlpha || blend == SurfaceBlend::Multiply ? SurfaceBlend::Add : SurfaceBlend::Alpha;
         else if (blend == SurfaceBlend::Add || blend == SurfaceBlend::AddAlpha) m.glow = 1;
         m.alphaMode = blend != SurfaceBlend::Opaque ? AlphaMode::Blend : alphaTest ? AlphaMode::Mask : AlphaMode::Opaque;
         const auto key = std::make_pair(image, int(blend) + 16 * int(face) + (forSprites ? 1024 : 0));
@@ -425,8 +430,6 @@ private:
                 case SurfaceBlend::Premultiplied:
                     for (int c = 0; c < 3; ++c) p[c] = uint8_t(p[3] ? std::min(255, p[c] * 255 / p[3]) : 0);
                     break;
-                case SurfaceBlend::Multiply: black(255 - luma); break;
-                case SurfaceBlend::MultiplyAlpha: black(p[3] - luma); break;
                 case SurfaceBlend::InverseMultiply: black(luma); break;
                 default: break;
             }
@@ -448,7 +451,7 @@ private:
     RageLevelReport& report_;
     RenderProgSet programs_;
     std::map<std::tuple<std::string, bool, bool>, uint32_t> sources_;     // to Scene::virtualTextures
-    std::map<std::pair<uint32_t, bool>, uint32_t> pageMaterials_;
+    std::map<std::tuple<uint32_t, bool, bool>, uint32_t> pageMaterials_;
     std::map<std::string, SurfaceLook> looks_;
     std::map<std::pair<std::string, int>, uint32_t> textures_;
 };
@@ -499,7 +502,7 @@ public:
     }
 
     void add(Model& model, const Mat4* transform = nullptr) {
-        const size_t first = mesh_.vertices.size();
+        const size_t first = mesh_.vertices.size(), firstGlow = mesh_.glows.size();
         for (size_t i = 0; i < model.surfaces.size(); ++i) {
             ModelSurface& s = model.surfaces[i];
             const SurfaceLook& look = materials_.look(s.material);
@@ -528,6 +531,11 @@ public:
             const Vec3 t = normalize(transformVector(*transform, {v.tangent.x, v.tangent.y, v.tangent.z}), {1, 0, 0});
             v.tangent = {t.x, t.y, t.z, v.tangent.w};
         }
+        for (size_t i = firstGlow; i < mesh_.glows.size(); ++i) {
+            Glow& g = mesh_.glows[i];
+            g.from = transformPoint(*transform, g.from), g.to = transformPoint(*transform, g.to);
+            g.half *= std::cbrt(std::fabs(n.determinant));
+        }
     }
 
     // A mesh made elsewhere. Submesh materials count into `names`.
@@ -554,7 +562,7 @@ public:
     uint32_t finish() {
         size_t total = 0;
         for (const auto& l : lists_) total += l.second.size();
-        if (!total) return kNone;
+        if (!total && mesh_.glows.empty()) return kNone;
         mesh_.indices.reserve(total);
         for (const auto& l : lists_) {
             if (l.second.empty()) continue;
@@ -639,7 +647,6 @@ private:
                 v.uv = {clampf(v.uv.x, 0, 1) * look.mapping.scaleS + look.mapping.biasS,
                         clampf(v.uv.y, 0, 1) * look.mapping.scaleT + look.mapping.biasT};
             if (glow) v.position += v.normal * kGlowOffset;
-            if (look.redIsBrightness) v.color[1] = v.color[2] = v.color[0];
             if (look.blended)
                 for (int c = 0; c < 3; ++c) v.color[c] = uint8_t(float(v.color[c]) * clampf(to.tint[c], 0, 1) + 0.5f);
             to.mesh_.vertices.push_back(v);
@@ -655,7 +662,34 @@ private:
         }
     };
 
+    // Surfaces that turn with the viewer have all corners of a side on one point. Where they belong is in bytes that
+    // are something else elsewhere: for those that face the viewer the tangent has half the size and the sides to the
+    // left and up, the others have their longer axis and the side in the normal, and half the width in the colour.
+    void addGlows(const ModelSurface& s, const SurfaceLook& look, uint32_t first, uint32_t last) {
+        const Vec4 base = screenColor(scene_.materials[look.material].baseColor);
+        for (size_t i = 0; i + 5 < s.indices.size(); i += 6) {
+            Glow g;
+            g.material = look.material;
+            g.color = {base.x * tint.x, base.y * tint.y, base.z * tint.z, base.w};
+            const Vec3 start = vec(s.vertices[s.indices[i]].position);
+            int found = 0;
+            for (size_t k = i; k < i + 6; ++k) {
+                if (s.indices[k] < first || s.indices[k] > last) break;
+                const ModelVertex& v = s.vertices[s.indices[k]];
+                const Vec3 at = vec(v.position);
+                const bool line = look.spriteType == 2, second = line ? lengthSq(at - start) > 0 : v.tangent[2] < 128;
+                const bool right = line ? v.normal[3] >= 128 : v.tangent[1] < 128;
+                g.half = float(line ? v.color[0] : v.tangent[0]);
+                (second ? g.to : g.from) = at;
+                g.uv[second * 2 + right] = {v.st[0], v.st[1]};
+                found |= 1 << (second * 2 + right);
+            }
+            if (found == 15 && isFinite(g.from) && isFinite(g.to)) mesh_.glows.push_back(g);
+        }
+    }
+
     void addSurface(const ModelSurface& s, const SurfaceLook& look, uint32_t first, uint32_t last) {
+        if (look.spriteType) return addGlows(s, look, first, last);
         for (int layer = 0; layer < (look.glow == kNone ? 1 : 2); ++layer) {
             Emitter e(*this, look, layer, s.vertices.size());
             for (size_t i = 0; i + 2 < s.indices.size(); i += 3) {

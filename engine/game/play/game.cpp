@@ -101,7 +101,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     blockers_.clear(), wayBlocked_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = kNoEntity, gates_.clear(), gatesKnown_ = false, staysShut_ = {};
     climbing_ = false, stepOver_ = {};
     complete_ = false;
-    rng_.seed(options.seed);
+    rng_.seed(options.seed), looksRng_.seed(options.seed);
     people_.reset(), car_.reset();
     news_.clear(), opened_.clear(), searched_.clear();
     saveWish_ = acceptHeld_ = recoverHeld_ = wayKnown_ = wayToCar_ = false;
@@ -831,12 +831,15 @@ void Game::useThings(const GameInput& in) {
     const Vec3 middle = motion_.feet + Vec3{0, 0, 40};
     for (size_t i = 0; i < pickups_.size(); ++i) {
         const Entity* e = world_->get(pickups_[i].entity);
+        if (!e || !e->present()) continue;
+        // Most of them are elsewhere.
+        const Vec3 d = e->origin - middle;
+        if (d.x * d.x + d.y * d.y >= kTakeRadius * kTakeRadius || std::fabs(d.z) >= 75) continue;
         // Not what one cannot carry more of.
         const Field* decl = findItem(*assets_.decls, pickups_[i].item);
-        if (!e || !e->present() || inventory_.count(pickups_[i].item) >= (decl ? int(decl->number("maxCount", 999999)) : 999999)) continue;
+        if (inventory_.count(pickups_[i].item) >= (decl ? int(decl->number("maxCount", 999999)) : 999999)) continue;
         if (options_.story && !options_.story->canTake(*world_, e->id)) continue;
-        const Vec3 d = e->origin - middle;
-        if (d.x * d.x + d.y * d.y < kTakeRadius * kTakeRadius && std::fabs(d.z) < 75) return take(i);
+        return take(i);
     }
     // The dead have something on them.
     for (const std::unique_ptr<Bandit>& b : bandits_) {
@@ -867,7 +870,7 @@ void Game::useThings(const GameInput& in) {
         if (!door && !line && !other) continue;
         const Vec3 there = gripOf(e);
         Vec3 d = there - eye;
-        const float reach = door ? kReach : 160;
+        const float reach = door ? kReach : kTalkReach;
         if (d.x * d.x + d.y * d.y > reach * reach || std::fabs(d.z) > 140) continue;
         d.z *= 0.3f;  // looking slightly up or down should not matter
         const float facing = dot(normalize(d), normalize(Vec3{ahead.x, ahead.y, ahead.z * 0.3f}));

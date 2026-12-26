@@ -1,6 +1,9 @@
 #include "engine/render/draw_list.h"
 
+#include <cmath>
 #include <tuple>
+
+#include "engine/render/look.h"
 
 namespace rage {
 namespace {
@@ -14,11 +17,22 @@ Mat4 toMat4(const PaletteMatrix& p) {
 
 }  // namespace
 
+namespace {
+
+Glow placed(Glow g, const Mat4& m) {
+    g.from = transformPoint(m, g.from), g.to = transformPoint(m, g.to);
+    g.half *= std::cbrt(std::fabs(normalMatrix(m).determinant));
+    return g;
+}
+
+}  // namespace
+
 void DrawList::build(const Scene& s) {
-    items_.clear();
+    items_.clear(), glows_.clear();
     for (uint32_t i = 0; i < s.instances.size(); ++i) {
         const Instance& inst = s.instances[i];
         const Mesh& m = s.meshes[inst.mesh];
+        for (const Glow& g : m.glows) glows_.push_back(placed(g, inst.transform));
         bool mirrored = normalMatrix(inst.transform).determinant < 0;
         for (uint32_t k = 0; k < m.submeshes.size(); ++k) {
             const Submesh& u = m.submeshes[k];
@@ -63,7 +77,7 @@ void DynamicDraws::build(const Scene& s) {
     for (size_t i = 0; i < s.meshes.size(); ++i) {
         const Mesh& m = s.meshes[i];
         Shape& shape = shapes_[i];
-        shape.submeshes = m.submeshes;
+        shape.submeshes = m.submeshes, shape.glows = m.glows;
         for (const Submesh& u : m.submeshes)
             if (u.indexCount) shape.bounds.add(u.bounds);
         for (size_t v = 0; v < m.skin.size(); ++v)
@@ -96,13 +110,19 @@ Aabb DynamicDraws::bounds(const DynamicFrame& f, const DynamicInstance& i) const
 }
 
 void DynamicDraws::cull(const DynamicFrame& f, const Mat4& vp, Vec3 eye) {
-    solid.clear(), blended.clear(), viewSolid.clear(), viewBlended.clear();
+    solid.clear(), blended.clear(), viewSolid.clear(), viewBlended.clear(), glows.clear();
     instances = 0;
     middles.assign(f.world.size() + f.viewModel.size(), {});
     const Frustum frustum = Frustum::fromViewProjection(vp);
     for (uint32_t n = 0; n < f.world.size() + f.viewModel.size(); ++n) {
         const DynamicInstance& i = instance(f, n);
         const bool view = n >= f.world.size();
+        if (!view && i.mesh < shapes_.size())
+            for (Glow g : shapes_[i.mesh].glows) {
+                const Vec4 c = screenColor(i.tint);
+                g.color = {g.color.x * c.x, g.color.y * c.y, g.color.z * c.z, g.color.w * c.w};
+                glows.push_back(placed(g, i.transform));
+            }
         const Aabb box = bounds(f, i);
         if (!box.valid() || !isFinite(box.min) || !isFinite(box.max) || (!view && !frustum.intersects(box))) continue;
         ++instances;

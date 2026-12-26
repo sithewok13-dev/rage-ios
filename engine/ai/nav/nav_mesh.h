@@ -109,6 +109,9 @@ struct NavScratch {
         uint32_t parent;
         uint32_t stamp = 0;
         bool closed;
+        // What obstacles on the link itself cost, the same from wherever one comes to it.
+        uint32_t heldStamp = 0;
+        float held;
     };
     std::vector<Node> nodes;
     std::vector<std::pair<float, uint32_t>> heap;

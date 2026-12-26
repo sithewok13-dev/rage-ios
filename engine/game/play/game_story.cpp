@@ -1201,8 +1201,8 @@ void Game::signal(const Event& e) {
         if (!blast || lengthSq(self->origin - playerEye()) > 6000.0f * 6000) return;
         if (burst(self->origin, true)) return;
         for (int i = 0; i < 9; ++i) {
-            const Vec3 way{random(-1, 1), random(-1, 1), random(0.1f, 1)};
-            effects_.push_back({Effect::Kind::Dust, self->origin + way * 60, way * 220, 0, random(1.2f, 2.4f), random(150, 280)});
+            const Vec3 way{looks(-1, 1), looks(-1, 1), looks(0.1f, 1)};
+            effects_.push_back({Effect::Kind::Dust, self->origin + way * 60, way * 220, 0, looks(1.2f, 2.4f), looks(150, 280)});
         }
         effects_.push_back({Effect::Kind::Flash, self->origin + Vec3{0, 0, 30}, {}, 0, 0.16f, 520});
     }

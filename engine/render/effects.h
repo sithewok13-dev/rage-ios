@@ -93,11 +93,13 @@ struct SpriteBatch {
     uint32_t material;  // or kNone
     uint32_t first, count;  // quads
     bool filter;            // Material::filter
+    float softDepth = 0;    // Material::softDepth, for glows
 };
 
 struct SpriteQuads {
     std::vector<SpriteVertex> vertices;  // four per quad: top left, top right, bottom left, bottom right
-    std::vector<SpriteBatch> decals, sprites;  // decals go right after what is solid, sprites after all else
+    // Decals go right after what is solid, glows after all other surfaces, sprites last.
+    std::vector<SpriteBatch> decals, glows, sprites;
     size_t quads() const { return vertices.size() / 4; }
 };
 // Turns what is in view into quads. Sprites very near the eye fade out, so that nobody walks into a flat picture.
@@ -107,6 +109,10 @@ constexpr size_t kShadowRoom = 64;
 void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material>& materials, const Mat4& view,
                   const Mat4& viewProjection, Vec3 eye, float nearPlane, SpriteQuads& out,
                   const RenderQuality& quality = {}, float fovY = radians(65));
+
+// Adds glows, still and moving ones, to what buildSprites() made. What Material::nearFade does is in their colours.
+void addGlows(const std::vector<Glow>& still, const std::vector<Glow>& moving, const std::vector<Material>& materials,
+              const Mat4& view, const Mat4& viewProjection, Vec3 eye, SpriteQuads& out);
 
 // ---- Water --------------------------------------------------------------------------------------
 

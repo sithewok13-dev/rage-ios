@@ -339,8 +339,8 @@ private:
     void land(Game& g) {
         done_ = true;
         for (int i = 0; i < 14; ++i) {
-            const Vec3 way{g.random(-1, 1), g.random(-1, 1), g.random(0.1f, 0.8f)};
-            puffs_.push_back({now_.at + Vec3{way.x, way.y, 0} * 90, way * 150, g.random(90, 190), g.random(0.8f, 1.6f)});
+            const Vec3 way{g.looks(-1, 1), g.looks(-1, 1), g.looks(0.1f, 0.8f)};
+            puffs_.push_back({now_.at + Vec3{way.x, way.y, 0} * 90, way * 150, g.looks(90, 190), g.looks(0.8f, 1.6f)});
         }
         if (!g.playerAlive()) return;
         // The arm covers some ground; from there on it is less and less.
