@@ -157,6 +157,38 @@ TEST(the_arrow_leads_to_the_valve_of_a_flame) {
     }
 }
 
+TEST(a_pump_that_rises_is_a_way_up_from_where_it_began) {
+    Trip t;
+    t.more = entity("pump", "idMover", at(500, 0, 200) + "spawnPosition = { x = 500; y = 0; z = 200; } scriptObject = { type = \"well_pump\"; }") +
+             entity("switch", "idMover", at(560, 0, 240) + target("pump") + "scriptObject = { type = \"rotatingLever\"; }") + entity("other", "idMover", at(0, 500, 40) + "scriptObject = { type = \"rotatingLever\"; }");
+    CHECK(t.enter());
+    World& w = t.game().world();
+    const auto& all = w.passages();
+    const auto it = std::find_if(all.begin(), all.end(), [&](const World::Passage& p) { return p.floor == w.find("pump")->id; });
+    CHECK(it != all.end() && std::count_if(all.begin(), all.end(), [&](const World::Passage& p) { return p.floor == w.find("pump")->id; }) == 1);
+    if (it != all.end()) CHECK(it->lever == w.find("switch")->id && !it->down && it->b.z - it->a.z == 176 && it->a.z > 199 && it->a.z < 240);
+}
+
+// The way out hangs in the middle of a ladder, where nothing is to stand on.
+TEST(the_arrow_leads_up_the_ladder_that_the_goal_hangs_on) {
+    Trip t;
+    twoRooms(t.rig.assets.nav);
+    t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{700, -400, 0}, {900, -200, 900}}, {{694, -320, 0}, {699, -280, 700}, kContentsPlayerClip, kSurfaceLadder}}));
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(690, -300, 400));
+    CHECK(t.enter());
+    CHECK(t.game().solids().ladders().size() == 1);
+    t.game().placePlayer({-500, -300, 1}, 0);
+    t.game().world().applyJob("m", JobState::Accepted);
+    t.rig.run(4);
+    const std::vector<Vec3>& line = t.game().guide().line();
+    CHECK(t.game().guide().known() && line.size() > 2);
+    if (line.size() < 2) return;
+    CHECK(line.back().z > 350 && line[line.size() - 2].z < 60);
+    CHECK(length(line[line.size() - 2] - t.game().solids().ladders()[0].foot) < 60);
+}
+
 // The level showed him in the middle of it, and he may have to fall before a gate opens.
 TEST(who_was_sent_after_the_player_still_is_when_the_game_goes_on) {
     for (const bool sent : {true, false}) {

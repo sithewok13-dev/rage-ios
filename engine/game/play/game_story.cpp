@@ -30,6 +30,10 @@ constexpr int kSearch = 800;                 // rays a step for the way over the
 constexpr float kLineAbove = 350, kLineWide = 70;  // the floor below the end of a zipline; how near one has to be
 constexpr float kBlockedNear = 250;
 constexpr float kNearGoal = 1500;         // closer than that it points straight at it
+constexpr float kGateHere = 500;          // a closed gate that one stands before, about
+constexpr float kBesideRungs = 48;        // what hangs on a ladder
+constexpr float kPumpRise = 176, kPumpWide = 110;
+const Vec3 kOnPump{101, -59, 10};        // machines stand in its middle
 constexpr float kPlatform = 220;  // half as wide as one that takes a vehicle
 constexpr float kShortDrop = 130;
 constexpr uint64_t kChecks = 15 * uint64_t(kTicksPerSecond);  // so long there is no way rather than one that goes round everything
@@ -431,6 +435,13 @@ void Game::findWay() {
             if (ride < walk * (wantedCar ? 1.1f : 0.9f)) way_ = wayTo_ = car, wayToCar_ = true;
         }
     }
+    // What waits on a ladder, such as the way out of a shaft: to its foot first, and then up.
+    const Ladder* rungs = nullptr;
+    if (assets_.roads.empty())
+        for (const Ladder& l : solids_->ladders())
+            if (o.place.x > l.box.min.x - kBesideRungs && o.place.x < l.box.max.x + kBesideRungs && o.place.y > l.box.min.y - kBesideRungs && o.place.y < l.box.max.y + kBesideRungs && o.place.z > l.foot.z + 100 && o.place.z < l.box.max.z) rungs = &l;
+    const Vec3 onLadder = rungs ? Vec3{rungs->box.center().x, rungs->box.center().y, o.place.z} : Vec3{}, foot = rungs ? rungs->foot : Vec3{};
+    if (rungs) wayTo_ = foot;
     const auto ground = [this](Vec3 p, float& z) {
         // Between two points of a road the ground may be well above or below the line.
         return floorAt(p, z) || floorAt(p + Vec3{0, 0, 200}, z) || floorAt(p - Vec3{0, 0, 200}, z);
@@ -507,6 +518,13 @@ void Game::findWay() {
         wayOpener_ = opener ? opener->id : kNoEntity;
         if (opener) key = opener;
         if (key) way_ = wayTo_ = opener && opener->clipBounds.valid() ? opener->clipBounds.center() : key->origin, plan();
+        // On the way there may be another gate, right here, which has to be opened before.
+        for (int n = 0; n < 3 && opener; ++n) {
+            const Entity* const first = openerOnTheWay();
+            if (!first || first == opener) break;
+            key = opener = first, wayOpener_ = first->id;
+            way_ = wayTo_ = first->clipBounds.valid() ? first->clipBounds.center() : first->origin, plan();
+        }
         // The floor of the characters may have gaps where a person just walks on, and its paths go through every door.
         const bool dead = !guide_.known() || locks.on(guide_.line(), true);
         // Or the way leads through what else is closed, perhaps for good, and the player may climb over rubble instead.
@@ -566,6 +584,14 @@ void Game::findWay() {
             if (dead && line.size() > 1) wayBlocked_ = blockedBy(line);
             if (!key && !car && !detour && !floorWay_.seeking() && line.empty()) wayDoor_ = locks.doorOn(guide_.line()), wayDoorFor_ = o.entity;
             if (!key && line.size() > 1) wayDoor_ = locks.doorOn(line), wayDoorFor_ = o.entity, wayDoorBox_ = {};
+            // The way over the ground leads through a gate only where none leads round it.
+            if (!key && wayDoor_ == kNoEntity && round && !dead && !car)
+                for (size_t i = 1; i < line.size() && wayDoor_ == kNoEntity; ++i)
+                    for (const Aabb& b : closed)
+                        if (FloorWay::crosses(line[i - 1], line[i], b) && (wayDoor_ = solids_->ownerOf(b)) != kNoEntity) {
+                            wayDoorBox_ = solids_->boxOf(wayDoor_), wayDoorFor_ = o.entity;
+                            break;
+                        }
             // Or something else that a script puts there and takes away, such as a gate or a flame. That the way leads
             // through it means that there is none round it; so does that none was found.
             const std::vector<Vec3>& through = dead ? line : guide_.line();
@@ -594,6 +620,10 @@ void Game::findWay() {
         wayOpener_ = there ? opener->id : kNoEntity;
         if (there) way_ = wayTo_ = opener->origin, guide_.follow({motion_.feet, opener->origin}, ground);
     }
+    if (rungs && guide_.known() && lengthSq(wayTo_ - foot) < 1) {
+        std::vector<Vec3> up = guide_.line();
+        if (!up.empty() && lengthSq(up.back() - foot) < 80 * 80) up.push_back(onLadder), guide_.follow(up, ground), way_ = wayTo_ = onLadder;
+    }
     // Indoors a straight line through the walls would only mislead.
     if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) return wayKnown_ = false, guide_.clear();
     if (length(wayTo_ - motion_.feet) > kNearGoal || (!driving() && guide_.known())) way_ = guide_.ahead(motion_.feet, driving() ? kRoadAhead : kWalkAhead) + Vec3{0, 0, 40};
@@ -601,6 +631,20 @@ void Game::findWay() {
     wayLever_ = driving() ? kNoEntity : leverOnTheWay(wayOnto_);
     if (wayLever_ != kNoEntity) way_ = gripOf(*world_->get(wayLever_));
     else if (wayOnto_) way_ = *wayOnto_ + Vec3{0, 0, 40};
+}
+
+const Entity* Game::openerOnTheWay() const {
+    const std::vector<Vec3>& line = guide_.line();
+    const std::vector<Aabb> closed = guide_.known() ? guide_.closed() : std::vector<Aabb>();
+    float far = 0;
+    for (size_t i = 1; i < line.size() && far < kGateHere; far += length(line[i] - line[i - 1]), ++i)
+        for (const Aabb& b : closed) {
+            if (!FloorWay::crosses(line[i - 1], line[i], b) || length(b.center() - motion_.feet) > kGateHere) continue;
+            const Entity* const gate = world_->get(solids_->ownerOf(b));
+            const Entity* const opener = gate ? world_->get(openerOf(*gate)) : nullptr;
+            if (opener && world_->promptOf(*opener)) return opener;
+        }
+    return nullptr;
 }
 
 const Entity* Game::liftDown(bool& rides) const {
@@ -690,6 +734,14 @@ void Game::addPassages() {
         } else if (sameName(e.fields.text("scriptObject.type"), "hang_elevator")) {
             const Entity *low = world_->find(e.fields.text("scriptObject.e_basePos")), *high = world_->find(e.fields.text("scriptObject.e_topPos"));
             if (low && high) world_->passages().push_back({low->origin, high->origin, kLineWide, e.id});
+        } else if (sameName(e.fields.text("scriptObject.type"), "well_pump")) {
+            // Its script says how far it goes. Where it began, as it may be up by now.
+            const Field* const at = e.fields.find("spawnPosition");
+            if (!at) continue;
+            const Vec3 on = Vec3{float(at->number("x")), float(at->number("y")), float(at->number("z"))} + kOnPump;
+            for (const Entity& c : world_->entities())
+                if (sameName(c.fields.text("scriptObject.type"), "rotatingLever") && std::any_of(c.targets.begin(), c.targets.end(), [&](const std::string& t) { return sameName(t, e.name); }))
+                    world_->passages().push_back({on, on + Vec3{0, 0, kPumpRise}, kPumpWide, c.id, false, e.id});
         }
     }
     // Platforms of the level's script that go between two places, each with several consoles.
