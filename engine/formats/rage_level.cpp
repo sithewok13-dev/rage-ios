@@ -234,9 +234,13 @@ private:
                 if (!image || state.blend == SurfaceBlend::Other) break;
                 look.material = imageMaterial(name, *image, state.blend, state.alphaTest, m.twoSided, sky, 0, stage && stage->find("noalpha") != std::string::npos);
                 if (look.material == kNone) break;
-                float fade[4] = {};
-                if (stage && startsWith(*stage, "basicsoft") && decl.constant("particlefade", fade) && fade[0] > 0 && fade[0] < 1e3f)
-                    scene_.materials[look.material].nearFade = fade[0];
+                Material& made = scene_.materials[look.material];
+                made.nearFade = state.nearFade, made.softDepth = state.softDepth, made.edgeFade = state.edgeFade;
+                // One that changes with time is an expression, and stays as it is.
+                if (float c[4]; decl.constant("color", c)) {
+                    const bool counts = state.blend == SurfaceBlend::Alpha || state.blend == SurfaceBlend::AddAlpha;
+                    made.baseColor = {srgbToLinear(std::max(c[0], 0.0f)), srgbToLinear(std::max(c[1], 0.0f)), srgbToLinear(std::max(c[2], 0.0f)), counts ? clampf(c[3], 0, 1) : 1};
+                }
                 look.kind = SurfaceLook::Kind::Plain;
                 look.vertexColor = !sky;
                 look.blended = !sky && state.blend != SurfaceBlend::Opaque;

@@ -49,6 +49,13 @@ static half3 finishColor(half3 c, float depth, half glow, float sky, constant Fr
     return saturate(c);
 }
 
+// The second attachment keeps the distance of what is solid, for surfaces that fade in front of it. It never leaves
+// the GPU's tiles. Blended surfaces do not write it.
+struct ScenePixel {
+    half4 color [[color(0)]];
+    float behind [[color(1)]];
+};
+
 vertex Varyings sceneVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
                             const device VertexData* vertices [[buffer(BufferVertices)]],
                             constant FrameUniforms& frame [[buffer(BufferFrame)]],
@@ -132,7 +139,7 @@ static half4 sampleVirtual(float2 uv, constant FrameUniforms& frame, constant Ma
 }
 
 // Keep in step with the software renderer (engine/render/preview): CI compares the two.
-fragment half4 sceneFragment(Varyings in [[stage_in]],
+fragment ScenePixel sceneFragment(Varyings in [[stage_in]],
                              constant FrameUniforms& frame [[buffer(BufferFrame)]],
                              constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
                              texture2d<half> albedo [[texture(TextureAlbedo), function_constant(plainTextured)]],
@@ -146,9 +153,53 @@ fragment half4 sceneFragment(Varyings in [[stage_in]],
     c.rgb = finishColor(c.rgb, in.depth, half(mat.glow), mat.sky, frame);
     if (blended) {
         c.a = saturate(c.a) * half(saturate(in.depth * mat.nearFade));
-        return half4(c.rgb * c.a, c.a * (1 - half(mat.glow)));
+        return {half4(c.rgb * c.a, c.a * (1 - half(mat.glow))), in.depth};
     }
-    return c;
+    return {c, in.depth};
+}
+
+// ---- Light in the air, and other blended surfaces with softDepth or edgeFade ------------------------
+//
+// Only for those, as reading what is behind makes the GPU shade every sample.
+
+struct FadeVaryings {
+    float4 position [[position]];
+    float2 uv;
+    float4 color;
+    float depth;
+    float3 normal, toEye;
+};
+
+vertex FadeVaryings fadeVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
+                               const device VertexData* vertices [[buffer(BufferVertices)]],
+                               constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                               const device InstanceUniforms* instances [[buffer(BufferInstances)]],
+                               constant MaterialUniforms& mat [[buffer(BufferMaterial)]]) {
+    const device VertexData& v = vertices[vid];
+    const device InstanceUniforms& inst = instances[iid];
+    const float4 at = inst.model * float4(float3(v.position), 1);
+    const float3 n = float3(char4(v.normal).xyz);
+    FadeVaryings out;
+    out.position = frame.viewProjection * at;
+    out.depth = out.position.w;
+    out.uv = v.uv;
+    out.color = float4(uchar4(v.color)) / 255.0f * inst.tint;
+    out.color.rgb *= mat.vertexScale;
+    out.normal = normalize(inst.normal0.xyz * n.x + inst.normal1.xyz * n.y + inst.normal2.xyz * n.z);
+    out.toEye = frame.eye.xyz - at.xyz;
+    return out;
+}
+
+fragment half4 fadeFragment(FadeVaryings in [[stage_in]], float behind [[color(1)]],
+                            constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                            constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                            texture2d<float> albedo [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
+    const float4 c = mat.baseColor * in.color * albedo.sample(repeating, in.uv);
+    const half3 rgb = finishColor(half3(c.rgb), in.depth, half(mat.glow), mat.sky, frame);
+    float a = saturate(c.a) * saturate(in.depth * mat.nearFade);
+    if (mat.softDepth > 0) a *= saturate((behind - in.depth) / mat.softDepth);
+    if (mat.edgeFade > 0.5f) a *= saturate(dot(normalize(in.normal), normalize(in.toEye)));
+    return half4(rgb * half(a), half(a) * (1 - half(mat.glow)));
 }
 
 // Which page each pixel wants; read back by the CPU. See PageStreamer::Seen.

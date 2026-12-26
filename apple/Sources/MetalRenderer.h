@@ -76,6 +76,7 @@ class MetalRenderer {
 public:
     static constexpr MTLPixelFormat kColorFormat = MTLPixelFormatBGRA8Unorm;  // colours are encoded already: look.h
     static constexpr MTLPixelFormat kDepthFormat = MTLPixelFormatDepth32Float;
+    static constexpr MTLPixelFormat kBehindFormat = MTLPixelFormatR16Float;  // see ScenePixel in Shaders.metal
     static constexpr NSUInteger kSamples = 4;
 
     // Returns null and sets `error` if the device or shaders are unusable.
@@ -139,6 +140,7 @@ private:
                    id<MTLBuffer> staging);
     bool copyTables(id<MTLBlitCommandEncoder> blit, GpuScene& scene,  // false without memory
                     const std::vector<rage::PageStreamer::TableChange>& changes);
+    void attachBehind(MTLRenderPassDescriptor* pass, NSUInteger width, NSUInteger height);
     void finish(id<MTLCommandBuffer> cmd, const std::shared_ptr<GpuScene>& scene);
     id<MTLTexture> uploadTexture(const rage::Texture& t, id<MTLBlitCommandEncoder> blit, id<MTLBuffer> staging,
                                  NSUInteger& offset);
@@ -150,10 +152,10 @@ private:
     id<MTLDevice> device_;
     id<MTLCommandQueue> queue_, uploadQueue_;
     id<MTLRenderPipelineState> pipelines_[3][2][2];  // by AlphaMode, virtual texture, skin
-    id<MTLRenderPipelineState> feedbackPipeline_, spritePipeline_, filterPipeline_, waterPipeline_;
+    id<MTLRenderPipelineState> feedbackPipeline_, spritePipeline_, filterPipeline_, waterPipeline_, fadePipeline_;
     id<MTLDepthStencilState> depthWrite_, depthTest_;
     id<MTLSamplerState> sampler_, pageSampler_;
-    id<MTLTexture> white_, effects_;
+    id<MTLTexture> white_, effects_, behind_;
     dispatch_semaphore_t inFlight_;
     FrameSlot slots_[kFramesInFlight];
     int slot_ = 0;

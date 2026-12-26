@@ -251,6 +251,29 @@ TEST(surfaces_can_thin_out_up_close) {
     }
 }
 
+TEST(surfaces_can_fade_at_walls_and_towards_their_edges) {
+    // Light in the air 5 units ahead, with a black wall 10 units ahead.
+    const auto seen = [](float soft, bool edge, Vec3 normal) {
+        Scene s = cards(true);
+        s.materials[0].baseColor = {0, 0, 0, 1};
+        Material air;
+        air.name = "air", air.unlit = air.twoSided = true, air.alphaMode = AlphaMode::Blend, air.glow = 1;
+        air.baseColor = {0.4f, 0.4f, 0.4f, 0.5f}, air.softDepth = soft, air.edgeFade = edge;
+        s.materials.push_back(air);
+        card(s, {5, 0, 0}, 4, uint32_t(s.materials.size()) - 1);
+        for (Vertex& v : s.meshes.back().vertices) v.normal = normalize(normal);
+        finalize(s);
+        return float(renderSoftware(s, ahead()).pixel(16, 16)[0]);
+    };
+    const float full = seen(0, false, {-1, 0, 0});
+    CHECK_NEAR(full, screenColor(Vec3{0.4f, 0, 0}).x * 0.5f * 255, 2);
+    CHECK_NEAR(seen(4, false, {-1, 0, 0}), full, 2);
+    CHECK_NEAR(seen(10, false, {-1, 0, 0}), full / 2, 3);
+    CHECK_NEAR(seen(0, true, {-1, 0, 0}), full, 2);
+    CHECK_NEAR(seen(0, true, {-1, 1, 0}), full * 0.707f, 4);
+    CHECK_NEAR(seen(0, true, {1, 0, 0}), 0, 1);  // from behind, though it is two-sided
+}
+
 TEST(sprites_can_multiply_and_shadows_can_be_turned_off) {
     Scene s = cards(true, {1, 1, 1, 1});
     s.textures.push_back(makeTextureRGBA8("filter", 1, 1, {128, 64, 0, 255}));

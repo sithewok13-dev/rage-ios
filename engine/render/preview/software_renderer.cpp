@@ -440,6 +440,11 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
     std::vector<Vec3> color(size_t(W) * H, shaded ? finish(screenColor(env.skyColor), 0, 0, true) : env.skyColor);
     std::vector<float> depth(size_t(W) * H, 0.0f);
 
+    // From the eye through a pixel, for a depth of 1.
+    const float high = std::tan(p.fovY * 0.5f), wide = high * float(p.width) / float(p.height);
+    const Vec3 right = Vec3{p.view.at(0, 0), p.view.at(0, 1), p.view.at(0, 2)} * wide, up = Vec3{p.view.at(1, 0), p.view.at(1, 1), p.view.at(1, 2)} * high;
+    const Vec3 back{p.view.at(2, 0), p.view.at(2, 1), p.view.at(2, 2)};
+
     auto rasterBand = [&](int band) {
         int by0 = band * bandH, by1 = std::min(H, by0 + bandH);
         size_t shadedHere = 0, blendedHere = 0;
@@ -517,7 +522,14 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         }
                     }
                     if (mat.alphaMode == AlphaMode::Blend && shaded) {
-                        const float alpha = clampf(c.w, 0, 1) * (mat.nearFade > 0 ? std::min(1.0f, float(w) * mat.nearFade) : 1.0f);
+                        float alpha = clampf(c.w, 0, 1) * (mat.nearFade > 0 ? std::min(1.0f, float(w) * mat.nearFade) : 1.0f);
+                        if (mat.softDepth > 0 && depth[at] > t.depthBase)  // where nothing was drawn, nothing is near
+                            alpha *= clampf((t.depthScale * t.nearPlane / (depth[at] - t.depthBase) - float(w)) / mat.softDepth, 0, 1);
+                        if (mat.edgeFade) {
+                            // The back of a surface counts as its back even if it is two-sided.
+                            const Vec3 ray = right * (float(px / W) * 2 - 1) + up * (1 - float(py / H) * 2) - back;
+                            alpha *= clampf(-dot(normalize(Vec3{a[6], a[7], a[8]}), normalize(ray)), 0, 1);
+                        }
                         color[at] = vmin(color[at] * (1 - alpha * (1 - mat.glow)) + rgb * alpha, {1, 1, 1});
                     } else {
                         color[at] = rgb;

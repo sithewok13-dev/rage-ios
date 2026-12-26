@@ -46,7 +46,10 @@ struct RenderProg {
     bool hasState = false;
     bool hasFragment = false;
     std::string stageSort;               // lower case: sortcoverage, sorttrans, sortemit, ...
+    bool hasVertex = false;
     bool clips = false;                  // the fragment program discards pixels
+    bool nearFades = false;              // thinner close to the eye: "particlefade"
+    bool soft = false;                   // thinner close to what is behind it: "alphascale"
     std::vector<std::string> samplers;   // lower-case image parameters read, e.g. "transmap"
 };
 
@@ -141,6 +144,9 @@ struct SurfaceState {
     RenderState state;
     bool alphaTest = false;
     std::string program;
+    // See the fields of the same names in scene.h's Material.
+    float nearFade = 0, softDepth = 0;
+    bool edgeFade = false;
 };
 SurfaceState surfaceState(const MaterialDecl& material, const RenderProgSet& progs);
 SurfaceBlend classifyBlend(const RenderState& state);
