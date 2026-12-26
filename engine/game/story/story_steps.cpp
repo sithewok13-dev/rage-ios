@@ -32,6 +32,7 @@ const std::vector<StoryStep>& storySteps() {
              {{spring + "rescuetheresistanceleader", done}, {spring + "recoverlostidentificationdrive", done}, {spring + "retrieveresearchdata", done}, {spring + "traveltosubwaytown", taken}}, {}},
             {"redstone", town, "player_start_return", {{spring + "traveltosubwaytown", done}, {subway + "winninginfluencewithredstone", taken}}, {}},
             {"jones", town, "player_start_redstone_debug", {{subway + "findforemanjones", taken}}, {}},
+            {"mutants", "game/wasteland2/mutantcave", "player_start_from_wasteland_1", {{subway + "stopthemutantexpansion", taken}}, {}},
             {"vault", town, "player_start_return", {{subway + "stopthemutantexpansion", done}, {subway + "findforemanjones", done}}, {}},
             {"power", town, "player_start_return_from_vault", {{subway + "raidthegearheadvault", ready}}, {{"inventory/jobitems/plutonium_feltrite", 1}, {"inventory/jobitems/keys/management_office", 1}}},
             {"power_plant", "game/wasteland2/power_surge", "player_start_from_wasteland", {{subway + "raidthegearheadvault", done}, {subway + "infiltratethepowerplant", taken}}, {}},

@@ -410,6 +410,7 @@ void registerRegimeClasses(World& world);   // entities_regime.cpp
 void registerCommonClasses(World& world);   // entities_common2.cpp
 void registerSubwayTownClasses(World& world);  // entities_subwaytown.cpp
 void registerPowersurgeMachineClasses(World& world);  // entities_powersurge_machines.cpp
+void registerMutantCaveClasses(World& world);  // entities_mutantcave.cpp
 
 // Seconds to whole steps, rounded up; at least 1.
 uint64_t ticksFor(double seconds);

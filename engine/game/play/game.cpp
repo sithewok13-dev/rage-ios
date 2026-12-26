@@ -144,7 +144,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     collectThings();
     for (const Entity& e : world_->entities()) {
         if (const auto it = assets_.objects.find(lowerName(e.name)); it != assets_.objects.end() && it->second.mesh != kNone)
-            objects_.push_back({e.id, it->second}), objects_.back().second.blinks = lowerName(e.fields.text("renderModelInfo.customMaterial")).find("_strobe") != std::string::npos;
+            objects_.push_back({e.id, it->second}), objects_.back().second.blinks = lowerName(e.fields.text("renderModelInfo.customMaterial")).find("_strobe") != std::string::npos || e.className == "idProp_Explosive";
         showSpawned(e);
         // A door is held by its hinge; one aims for the middle of the leaf, wherever that is.
         if (e.className == "idDoor_Parametric" && assets_.shapes)
@@ -759,6 +759,9 @@ void Game::handle(const Event& e) {
     }
     sides_->event(*world_, e);
     if (e.type == Event::Type::Signal && e.text == "swapFaction") mix();
+    // Somebody comes for the player, wherever he is.
+    if (e.type == Event::Type::Signal && self && e.text == "let go")
+        if (Bandit* b = banditAt(e.entity)) b->hear(*this, motion_.feet);
     if (e.type == Event::Type::Signal && self && e.text == "aiEvent") {
         for (const std::unique_ptr<Bandit>& b : bandits_)
             if (const Entity* o = world_->get(b->entity()); o && o->present() && !b->dead() && length(b->feet() - self->origin) < e.value) b->hear(*this, self->origin);
@@ -1111,7 +1114,7 @@ void Game::draw(DynamicFrame& frame) {
         if (!e.present()) continue;
         Vec4& tint = frame.add(object.mesh, matrix(e.origin, e.axis, object.scale)).tint;
         tint = object.tint;
-        if (object.blinks) {
+        if (object.blinks && !(e.logic && e.logic->idle())) {
             const float glow = 0.5f + 0.5f * std::sin(float(std::fmod(seconds(), 60.0)) * 2 * kPi);
             tint = {tint.x * (0.4f + 2.6f * glow), tint.y * (0.4f + 1.8f * glow), tint.z * (0.4f + 0.6f * glow), tint.w};
         }
