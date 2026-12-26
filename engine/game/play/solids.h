@@ -33,6 +33,7 @@ public:
     const BcmModel& model() const { return model_; }
     const TriangleBvh& solid() const { return solid_; }
     const TriangleBvh& clip(Mover m) const { return m == Mover::Player ? playerClip_ : characterClip_; }
+    const TriangleBvh& vehicleClip() const { return vehicleClip_; }
     bool empty() const { return solid_.empty(); }
     // Those that lead somewhere.
     const std::vector<Ladder>& ladders() const { return ladders_; }
@@ -42,7 +43,7 @@ private:
     bool findEnds(Ladder& l) const;
 
     BcmModel model_;
-    TriangleBvh solid_, playerClip_, characterClip_;  // the clips without what is solid anyway
+    TriangleBvh solid_, playerClip_, characterClip_, vehicleClip_;  // the clips without what is solid anyway
     std::vector<Ladder> ladders_;
 };
 bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& out, std::string& error);
@@ -71,6 +72,10 @@ public:
     void collect(const World& level, const ShapeSource& shapes);
     // Follows them; call after each World::step.
     void follow(const World& level);
+
+    // A solid piece of an entity that the caller moves, and that is there while the entity is.
+    size_t addPiece(EntityId entity, std::shared_ptr<const SolidShape> shape, bool blocksPaths);
+    void movePiece(size_t piece, Vec3 origin, const Axis& axis);
 
     // Bodies that others cannot walk through: upright cylinders standing on `feet`.
     struct Body {
@@ -115,7 +120,7 @@ private:
         Vec3 origin;
         Axis axis;
         Aabb box;  // in the world
-        bool present = false, blocksPaths = false, solid = true;
+        bool present = false, blocksPaths = false, solid = true, piece = false;
         Vec3 offset = {};  // from the entity
         Axis turn = {};
         Vec3 of = {};      // the entity's place then

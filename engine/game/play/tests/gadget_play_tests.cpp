@@ -1,0 +1,191 @@
+// The player's own machines in a made-up level. No models: everything must also do without.
+#include "engine/game/play/part.h"
+#include "engine/game/play/tests/rig.h"
+
+using namespace rage;
+using namespace rage::game;
+using namespace rig;
+
+namespace {
+
+struct Yard : Rig {
+    explicit Yard(std::vector<rig::Box> level = {}) : Rig(std::move(level)) {
+        const auto edit = [](const std::string& f) { return "{ edit = { " + f + " } }"; };
+        files["inventoryitem/deployable/turret"] = edit("displayName = \"#t\"; maxCount = 9; entityDef = \"prop/turret\"; dropSound = \"drop\";");
+        files["inventoryitem/deployable/bot"] = edit("maxCount = 9; entityDef = \"ai/bot\";");
+        files["inventoryitem/vehicle/rcbombcontroller"] = edit("maxCount = 9; entityDef = \"vehicle/car\";");
+        files["damageboost/damageboost/twice"] = edit("damageBoostMultiplier = 2; damageBoostDuration = 2; maxCount = 9;");
+        files["inventoryitem/damageboost/twice"] = files["damageboost/damageboost/twice"];
+        files["monocular/inventory/monocular"] = files["inventoryitem/inventory/monocular"] = edit("zoom = { zoomedFOV = 20; sensitivity_scale = 0.15; zoomTime = 300; }");
+        files["entitydef/prop/turret"] = "{ class = \"idTurret\"; edit = { health = 70; turnSpeed = 1; maxTurnAngle = 60; turretFOV = 45; maxFireAngle = 5; windupTime = 30; initTime = 500; "
+                                         "soundDying = \"broken\"; weapon = { decl = \"weapon/rifle\"; } disassembleLoot = { lootBoxes = { num = 2; "
+                                         "item[0] = { loot = { num = 1; item[0] = { item = \"deployable/turret\"; dropPercent = 100; } } } item[1] = { loot = { num = 0; } } } } } }";
+        files["entitydef/ai/bot"] = "{ class = \"idAI2\"; edit = { health = 300; startingInventory = { num = 1; item[0] = { inventoryDecl = \"weapon/rifle\"; } } } }";
+        files["entitydef/vehicle/car"] = "{ class = \"idVehicle_Car\"; edit = { health = 12; remoteRange = 1000; remoteStaticRange = 300; startingWeapons = { num = 1; item[0] = \"weapon/bomb\"; } } }";
+        files["vehicleweapon/weapon/bomb"] = edit("initialAmmoDecl = \"ammo/bomb\";");
+        files["ammo/ammo/bomb"] = edit("projectileDecl = \"bomb\";");
+        files["projectile/bomb"] = edit("hitscan = false; splashDamageDecl = \"bomb\";");
+        files["damage/bomb"] = edit("maxDamage = 200; radius = 400;");
+        auto car = std::make_shared<GameAssets::Car>();
+        for (const Vec3 hub : {Vec3{12, 9, 5}, {12, -9, 5}, {-12, 9, 5}, {-12, -9, 5}}) {
+            WheelSpec w;
+            w.hub = hub, w.radius = 5;
+            w.steering = hub.x > 0 ? 1.0f : 0.0f, w.up = 4, w.down = 2;
+            car->spec.wheels.push_back(w);
+        }
+        car->spec.box = {{-18, -8, 4}, {18, 8, 14}};
+        car->spec.centreOfMass = {0, 0, 6};
+        car->spec.maxSpeed = 400;
+        assets.bombCars["vehicle/car"] = car;
+    }
+    static std::string guy(const std::string& name, int x, int y) {
+        return entity(name, "idAI2", at(x, y, 0) + facing(1, 0) + "aiEditable = { death = { trigger = \"\"; } }\n");
+    }
+    void press(bool GameInput::*button) {
+        GameInput in;
+        in.*button = true;
+        run(1 / 60.0, in);
+        run(1 / 60.0);
+    }
+    HudState hud() { return game->hud(); }
+};
+
+}  // namespace
+
+TEST(a_turret_fights_for_the_player_and_can_be_taken_back) {
+    Yard r;
+    CHECK(r.start(Yard::guy("guy", 700, 60)));
+    CHECK(r.hud().gadgets == 0);
+    r.press(&GameInput::gadget);  // nothing to use
+    CHECK(r.game->give("deployable/turret", 2) == 2);
+    r.run(0.1);
+    CHECK(r.hud().gadgets == 2 && r.hud().gadgetKinds == 1);
+    r.press(&GameInput::gadget);
+    CHECK(r.logged("put down deployable/turret") == 1 && r.hud().gadgets == 1);
+    CHECK(!r.bandit("guy").dead());
+    r.run(8);
+    CHECK(r.bandit("guy").dead() && r.logged("hit guy") == 0);  // the player did not do it
+    // Looking down at it.
+    GameInput in;
+    in.pitch = -0.5f;
+    r.run(1 / 60.0, in);
+    r.run(0.1);
+    CHECK(r.hud().prompt == "Take it back");
+    r.press(&GameInput::use);
+    CHECK(r.logged("took back") == 1);
+    r.run(0.1);
+    CHECK(r.hud().gadgets == 2 && r.hud().prompt.empty());
+}
+
+TEST(there_has_to_be_room_for_it) {
+    Yard r({{{60, -200, 0}, {90, 200, 200}}});
+    CHECK(r.start(""));
+    r.game->give("deployable/turret", 1);
+    r.run(0.2);
+    r.press(&GameInput::gadget);
+    CHECK(r.logged("put down") == 0 && r.hud().gadgets == 1 && !r.hud().text.empty());
+}
+
+TEST(others_can_break_a_turret_but_not_the_player) {
+    Yard r;
+    CHECK(r.start(""));
+    r.game->give("deployable/turret", 1);
+    r.run(0.2);
+    r.press(&GameInput::gadget);
+    r.run(0.1);
+    Game::TargetHit hit;
+    const Vec3 a{75, 400, 30}, b{75, -400, 30};
+    CHECK(r.game->targets().size() == 1 && !r.game->targetOn(a, b, hit));
+    Target* t = r.game->friendOn(a, b, hit);
+    CHECK(t && hit.fraction > 0.4f && hit.fraction < 0.5f && hit.normal.y > 0.9f);
+    t->struck(*r.game, {1000, kHarmHealth}, a, {}, r.game->world().player());
+    r.run(0.1);
+    CHECK(r.game->targets().size() == 1);
+    WeaponDef gun;
+    gun.damage = 40, gun.range = 2000;
+    CHECK(!r.game->shootAtPlayer(gun, a, {0, -1, 0}, 77));
+    CHECK(r.game->targets().size() == 1);
+    r.game->shootAtPlayer(gun, a, {0, -1, 0}, 77);
+    r.run(0.1);
+    CHECK(r.game->targets().empty() && r.logged("lost deployable/turret") == 1);
+}
+
+TEST(a_bot_keeps_to_the_player_and_fights) {
+    Yard r;
+    CHECK(r.start(""));
+    r.game->give("deployable/bot", 1);
+    r.run(0.2);
+    r.press(&GameInput::gadget);
+    r.run(2);
+    r.game->placePlayer({0, 1500, 0}, 0);
+    r.run(10);
+    CHECK(r.game->targets().size() == 1);
+    const float away = length(r.game->targets()[0]->middle() - r.game->playerFeet());
+    CHECK(away > 60 && away < 300);
+
+    Yard f;
+    CHECK(f.start(Yard::guy("guy", -900, 0)));  // behind both
+    f.game->give("deployable/bot", 1);
+    f.run(0.2);
+    f.press(&GameInput::gadget);
+    f.run(8);
+    CHECK(f.bandit("guy").dead());
+}
+
+TEST(a_car_is_steered_from_afar_and_set_off) {
+    Yard r;
+    CHECK(r.start(Yard::guy("guy", 950, 0)));
+    r.game->give("vehicle/rcbombcontroller", 2);
+    r.run(0.2);
+    const Vec3 stood = r.game->playerFeet();
+    r.press(&GameInput::gadget);
+    CHECK(r.logged("sent") == 1 && r.hud().remote && r.game->seated());
+    GameInput ahead;
+    ahead.forward = 1, ahead.yaw = 0.3f;
+    for (int i = 0; i < 600 && r.game->targets().size() == 1 && length(r.game->targets()[0]->middle() - r.bandit("guy").chest()) > 130; ++i) r.run(1 / 60.0, ahead);
+    CHECK(length(r.game->playerFeet() - stood) < 1 && !r.bandit("guy").dead() && r.hud().signal < 1);
+    CHECK(length(r.game->view().eye - r.game->playerEye()) > 200);
+    r.press(&GameInput::fire);
+    CHECK(r.logged("set off the car") == 1 && !r.hud().remote && !r.game->seated() && r.bandit("guy").dead());
+    CHECK(std::fabs(r.game->yaw()) < 0.01f && r.game->playerAlive());
+    // The other one goes where it is no longer heard.
+    r.run(0.5);
+    GameInput turn;
+    turn.yaw = kPi / 2;
+    r.run(1 / 60.0, turn);
+    r.press(&GameInput::gadget);
+    CHECK(r.hud().remote);
+    ahead.yaw = 0;
+    r.run(8, ahead);
+    CHECK(r.logged("lost the car") == 1 && !r.hud().remote && r.hud().gadgets == 0);
+}
+
+TEST(a_boost_and_the_monocular) {
+    Yard r;
+    CHECK(r.start(Yard::guy("guy", 700, 0)));
+    r.game->give("damageboost/twice", 1);
+    r.run(0.2);
+    const float before = r.game->world().get(r.bandit("guy").entity())->actor->health;
+    r.press(&GameInput::gadget);
+    CHECK(r.hud().stronger > 1.5f && r.hud().gadgets == 0);
+    r.game->strikeBody(r.bandit("guy"), nullptr, 5, {}, {1, 0, 0}, r.game->world().player());
+    r.game->strikeBody(r.bandit("guy"), nullptr, 5, {}, {1, 0, 0}, kNoEntity);
+    CHECK_NEAR(before - r.game->world().get(r.bandit("guy").entity())->actor->health, 15, 0.01);
+    r.run(2.1);
+    CHECK(r.hud().stronger == 0);
+
+    r.game->give("inventory/monocular", 1);
+    r.run(0.1);
+    const float wide = r.game->view().fovY;
+    r.press(&GameInput::gadget);
+    r.run(0.5);
+    CHECK(r.game->view().fovY < wide * 0.3f && r.hud().gadgets == 1);
+    const float yaw = r.game->yaw();
+    GameInput turn;
+    turn.yaw = 0.1f;
+    r.run(1 / 60.0, turn);
+    CHECK_NEAR(r.game->yaw() - yaw, 0.015, 0.001);
+    r.press(&GameInput::fire);
+    r.run(0.5);
+    CHECK_NEAR(r.game->view().fovY, wide, 0.01);
+}

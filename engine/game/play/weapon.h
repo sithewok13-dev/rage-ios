@@ -36,6 +36,7 @@ struct WeaponDef {
 
     // Shots of several pellets, each with the damage above.
     int pellets = 1;
+    uint32_t harm = 1;            // HarmKinds of its damage; see target.h
     float optimalRange = 0;       // full damage up to here; 0: everywhere
     float farDamage = 1;          // the share of it left at `range`
     // Where characters like to use it from.

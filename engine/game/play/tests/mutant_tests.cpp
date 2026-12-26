@@ -311,6 +311,19 @@ TEST(entrances_lead_through_walls_and_onto_the_floor) {
     CHECK_NEAR(m.feet().z, 0, 2);
 }
 
+TEST(an_entrance_ends_on_the_floor_of_the_paths_and_not_below_it) {
+    MutantRig r({{{0, -600, 120}, {1200, 600, 128}}});  // a walkway above the ground
+    twoFloors(r, "none");
+    r.clip("over/through", 40, [](float t) { return Vec3{200 * t, 0, -100 * t}; });
+    CHECK(r.start(r.mutant("m", {200, 0, 160}, "spawnSettings = { initialState = \"AIOVERRIDE_PLAY_ENTRANCE_ANIMATION\"; entranceAnim = \"ANIMOVERRIDE_ENTRANCE_CRAWL_PIPE_64\"; }", 1)));
+    r.game->placePlayer({900, 0, 130}, kPi);
+    r.send("m");
+    CHECK(r.bandit("m").state() == Bandit::State::Enter);
+    r.run(1.6);
+    CHECK(r.bandit("m").state() != Bandit::State::Enter);
+    CHECK_NEAR(r.bandit("m").feet().z, 128, 3);
+}
+
 TEST(a_mutant_comes_in_by_the_traversal_it_is_told) {
     MutantRig r({{{-300, -600, 0}, {-260, 600, 60}}});
     r.clip("over/up", 40, [](float t) { return Vec3{120 * t, 0, 80 * std::sin(kPi * t)}; });

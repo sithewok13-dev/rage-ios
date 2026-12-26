@@ -130,6 +130,23 @@ TEST(a_lift_takes_the_player_along) {
     CHECK(std::fabs(r.game->playerFeet().z - before.z) < 3);
 }
 
+TEST(a_lift_takes_enemies_along) {
+    Rig r;
+    CHECK(r.start(entity("lift", "idMover", at(0, 0, -60) + "clipModelInfo = { clipModelName = \"test/crate\"; } ") + entity("rider", "idAI2", at(0, 0, 32) + facing(1, 0) + carries("weapon/pistol"))));
+    r.game->placePlayer({-900, 0, 32}, kPi);  // behind his back
+    r.run(0.5);
+    const Entity* rider = r.game->world().find("rider");
+    const float before = rider->origin.z;
+    Entity* e = r.game->world().find("lift");
+    MoverLogic* m = moverOf(e);
+    m->setTimes(2, 0.5f, 0.5f), m->moveTo(r.game->world(), *e, e->origin + Vec3{0, 0, 400});
+    r.run(2.5);
+    CHECK(std::fabs(rider->origin.z - before - 400) < 3);
+    m->moveTo(r.game->world(), *e, e->origin - Vec3{0, 0, 400});
+    r.run(2.5);
+    CHECK(std::fabs(rider->origin.z - before) < 3);
+}
+
 TEST(who_dies_on_a_lift_wakes_up_on_it) {
     Rig r;
     CHECK(r.start(entity("lift", "idMover", at(0, 0, -60) + "clipModelInfo = { clipModelName = \"test/crate\"; } ")));
@@ -140,6 +157,24 @@ TEST(who_dies_on_a_lift_wakes_up_on_it) {
     MoverLogic* m = moverOf(e);
     m->setTimes(2, 0.5f, 0.5f), m->moveTo(r.game->world(), *e, e->origin + Vec3{0, 0, 600});
     r.run(1.5);
+    r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+    for (int i = 0; i < 20 * 60 && (i < 60 || !r.game->playerAlive()); ++i) r.game->step({});
+    r.run(1);
+    CHECK(r.game->playerAlive() && std::fabs(r.game->playerFeet().z - before - 600) < 3);
+}
+
+TEST(who_got_on_a_lift_does_not_wake_up_where_it_was) {
+    Rig r;
+    CHECK(r.start(entity("lift", "idMover", at(0, 0, -60) + "clipModelInfo = { clipModelName = \"test/crate\"; } ")));
+    r.game->placePlayer({-600, 0, 0}, 0);
+    r.run(8);  // the quiet moment is before that
+    r.game->placePlayer({0, 0, 32}, 0);
+    r.run(0.5);
+    const float before = r.game->playerFeet().z;
+    Entity* e = r.game->world().find("lift");
+    MoverLogic* m = moverOf(e);
+    m->setTimes(2, 0.5f, 0.5f), m->moveTo(r.game->world(), *e, e->origin + Vec3{0, 0, 600});
+    r.run(1);
     r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
     for (int i = 0; i < 20 * 60 && (i < 60 || !r.game->playerAlive()); ++i) r.game->step({});
     r.run(1);
@@ -194,4 +229,50 @@ TEST(a_turret_of_the_level_hears_about_its_power) {
     r.game->world().activateByName("turret", kNoEntity);
     r.run(0.2);
     CHECK(l && !l->powered());
+}
+
+TEST(who_is_shut_in_wakes_up_inside) {
+    Rig r;
+    CHECK(r.start(entity("door", "idDoor_Animated", at(0, 0, 0) + "playerUsable = false; clipModelInfo = { clipModelName = \"test/crate\"; }")));
+    Entity* e = r.game->world().find("door");
+    DoorLogic* d = dynamic_cast<DoorLogic*>(e->logic.get());
+    d->open(r.game->world(), *e, kNoEntity);
+    r.game->placePlayer({-150, 0, 0}, 0);
+    r.run(6);  // the quiet moment is before it, the next one well after
+    r.game->placePlayer({150, 0, 0}, 0);
+    r.run(0.5);
+    const auto dies = [&] {
+        r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+        for (int i = 0; i < 20 * 60 && (i < 60 || !r.game->playerAlive()); ++i) r.game->step({});
+        return r.game->playerFeet().x;
+    };
+    CHECK(dies() < -100);
+    r.game->placePlayer({150, 0, 0}, 0);
+    r.run(0.5);
+    d->close(r.game->world(), *e);
+    r.run(0.5);
+    CHECK(dies() > 100);
+}
+
+// A gate that a script lets down: the leaf hangs on what moves, and neither is a door.
+TEST(who_is_shut_in_by_a_gate_wakes_up_inside) {
+    for (const bool across : {true, false}) {
+        Rig r;
+        const std::string leaf = "clipModelInfo = { clipModelName = \"test/crate\"; }";
+        const int y = across ? 0 : 400;
+        CHECK(r.start(entity("gate", "idMover", at(0, y, 700) + leaf) + entity("leaf", "idDynamicEntity", at(0, y, 300) + "solid = true; " + leaf + " bindInfo = { bindParent = \"gate\"; }")));
+        Entity* e = r.game->world().find("gate");
+        CHECK(e && r.game->world().find("leaf")->bindParent == e->id);
+        r.game->placePlayer({-150, 0, 0}, 0);
+        r.run(6);
+        r.game->placePlayer({150, 0, 0}, 0);
+        r.run(0.2);
+        MoverLogic* m = moverOf(e);
+        m->setTimes(1, 0.5f, 0.5f), m->moveTo(r.game->world(), *e, e->origin - Vec3{0, 0, 300});
+        r.run(1.5);
+        r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+        for (int i = 0; i < 20 * 60 && (i < 60 || !r.game->playerAlive()); ++i) r.game->step({});
+        // One that comes down somewhere else changes nothing.
+        CHECK(across ? r.game->playerFeet().x > 100 : r.game->playerFeet().x < -100);
+    }
 }

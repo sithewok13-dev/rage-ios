@@ -28,6 +28,7 @@ enum class NavMove : uint8_t {
     BarrierDown,  // down from something waist-high
     BarrierUp,    // jump up onto something waist-high
     Traversal,    // plays an animation; see NavPoint::traversal
+    Door,         // through a door that the file knows nothing of; only after joinDoors()
     Stairs,       // not in the file; see NavMesh::join
 };
 constexpr uint32_t navMoveBit(NavMove m) { return 1u << uint32_t(m); }
@@ -102,6 +103,10 @@ public:
     size_t areaCount() const { return areas_.size(); }
     size_t cornerCount(uint32_t area) const { return areas_[area].count; }
     Vec3 corner(uint32_t area, size_t i) const { return corners_[areas_[area].first + i]; }  // counter-clockwise
+
+    // Some files end the floor on both sides of a door without a link. Joins such floors at the given doors, each within
+    // `reach`; only who asks for NavMove::Door goes there. Returns how many it joined.
+    size_t joinDoors(const std::vector<Vec3>& doors, float reach);
 
     // The closest point on the floor within maxDistance. Prefers floor below p to floor above it.
     NavHit nearest(Vec3 p, float maxDistance = 96) const;

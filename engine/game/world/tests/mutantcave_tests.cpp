@@ -107,7 +107,9 @@ TEST(the_way_to_the_charges_is_through_the_gate_of_the_fuse_box) {
     CHECK(nextForCharges(r.world, {0, 0, 640}) == r.world.find("enc3_finale_trigger_facing"));
     r.set("enc3_finale_trigger_facing");
     r.steps(2);
-    CHECK(nextForCharges(r.world, {0, 0, 640})->className == "idProp_Explosive");
+    // That begins for whoever looks ahead from there, not for somebody who is past it already.
+    CHECK(nextForCharges(r.world, {0, 0, 640}) == r.world.find("enc3_finale_trigger_facing"));
+    CHECK(nextForCharges(r.world, {5000, 0, 744})->className == "idProp_Explosive");
     CHECK(nextForCharges(r.world, {})->className == "idProp_Explosive");
 }
 

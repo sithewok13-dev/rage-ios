@@ -39,6 +39,8 @@ public:
     Bandit(Game& game, const Entity& entity);
 
     void step(Game& game, float dt);  // only while the entity is present
+    bool stands() const;               // on a floor that may take it along
+    void carry(World& world, Vec3 by, float turn);
     void show(Game& game);            // the mission brought it in
     static Vec3 standing(Game& game, Vec3 feet);
     // A shot from `from` hit it. The damage is counted by the World, which then calls die().

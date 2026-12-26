@@ -11,6 +11,19 @@
 
 namespace rage::game {
 
+// What the way to a goal leads through and stays closed. Much of what is closed opens when somebody comes, so it only
+// counts once the player has stood before it for a while.
+class StaysShut {
+public:
+    // `closed`: what the way leads through now; `all`: what there is still. Every `seconds`.
+    const std::vector<Aabb>& look(const std::vector<Aabb>& closed, const std::vector<Aabb>& all, Vec3 goal, Vec3 feet, float seconds);
+
+private:
+    std::vector<Aabb> shut_;
+    Vec3 goal_;
+    float before_ = 0;
+};
+
 class WayGuide {
 public:
     // The floor under a point, for the marks; false if there is none near.
@@ -24,6 +37,8 @@ public:
     void follow(std::vector<Vec3> line, const Floor& floor);
     // The middles of the doors of a level, for rooms whose floor is not joined to the one outside.
     void doors(std::vector<Vec3> at) { doors_ = std::move(at); }
+    // The boxes of locked doors: where possible it goes round all of them, or else round the first `firm`, which never open.
+    void locked(std::vector<Aabb> doors, size_t firm) { locked_ = std::move(doors), firm_ = std::min(firm, locked_.size()); }
     // How long that takes, about, as the distance one could walk meanwhile.
     static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving);
     void clear() { line_.clear(), marks_.clear(), known_ = false; }
@@ -59,7 +74,11 @@ private:
     bool byDoor(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& out);
     void mark(bool driving, const Floor& floor);
 
+    bool onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked, std::vector<Vec3>& out);
+
     std::vector<Vec3> doors_;
+    std::vector<Aabb> locked_;
+    size_t firm_ = 0;
     std::vector<Vec3> line_;
     Vec3 roadEnd_;
     std::vector<Mark> marks_;

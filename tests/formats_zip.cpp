@@ -1,4 +1,6 @@
 // Unpacking of stored zips, sound and damaged ones.
+#include <unistd.h>
+
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -49,7 +51,7 @@ std::string makeZip(const std::vector<Item>& items, int method = 0) {
 }
 
 struct Folder {
-    fs::path path = fs::temp_directory_path() / "rage_zip_test";
+    fs::path path = fs::temp_directory_path() / ("rage_zip_test_" + std::to_string(getpid()));
     Folder() { fs::remove_all(path), fs::create_directories(path); }
     ~Folder() { fs::remove_all(path); }
     bool unpack(const std::string& zip, std::string& error) const {
