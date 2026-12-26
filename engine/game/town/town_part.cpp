@@ -49,14 +49,15 @@ private:
 
 class TableLogic : public EntityLogic {
 public:
-    TableLogic(const char* what, const char* prompt) : what_(what), prompt_(prompt) {}
+    TableLogic(const char* what, const char* prompt, bool open = false) : what_(what), prompt_(prompt), open_(open) {}
     // Some tables are only for who is invited: a conversation starts them.
-    const char* prompt(World&, const Entity& self) override { return self.fields.boolean("playerUsable", true) ? prompt_ : nullptr; }
+    const char* prompt(World&, const Entity& self) override { return open_ || self.fields.boolean("playerUsable", true) ? prompt_ : nullptr; }
     void use(World& w, Entity& self, EntityId user) override { w.emit(Event::Type::Signal, self.id, user, what_); }
     void activate(World& w, Entity& self, EntityId by) override { use(w, self, by); }
 
 private:
     const char *what_, *prompt_;
+    bool open_;
 };
 
 class TownPart : public GamePart {
@@ -67,6 +68,8 @@ public:
         w.registerClass(kLockClass, [] { return std::make_unique<LockLogic>(); });
         w.registerClass("idMiniGameVolume_Dice", [] { return std::make_unique<TableLogic>("play dice", "Play Tombstones"); });
         w.registerClass("idMiniGameVolume_TripleF", [] { return std::make_unique<TableLogic>("play fillet", "Play Five Finger Fillet"); });
+        // Nobody invites to this one: it is the banjo player himself whom one walks up to.
+        w.registerClass("idMiniGameVolume_Twitch", [] { return std::make_unique<TableLogic>("play strum", "Play Strum", true); });
     }
 
     void begin(Game& g) override {
@@ -86,6 +89,10 @@ public:
             self->actor->maxHealth = most();
             if (whole && body_.health > base_) self->actor->health = std::min(body_.health, most());
         }
+        // The hands on the table are for the one who plays; the screen has its own.
+        for (const Entity& e : w.entities())
+            if (e.className == "idMiniGameVolume_TripleF")
+                if (const Entity* hands = w.find(e.fields.text("hands"))) w.setHidden(hands->id, true);
         for (const Entity& e : w.entities()) {
             if (!g.people() || !g.people()->find(e.id)) continue;
             Merchant m = readMerchant(e.fields);
@@ -201,6 +208,8 @@ public:
             open(g, makeDiceScreen(purseOf(g), readTable(self->fields), uint32_t(g.rng()())));
         } else if (e.text == "play fillet" && !screen_) {
             open(g, makeFilletScreen(purseOf(g), readTable(self->fields), uint32_t(g.rng()())));
+        } else if (e.text == "play strum" && !screen_) {
+            open(g, makeStrumScreen(purseOf(g), readTable(self->fields), readStrum(self->fields), uint32_t(g.rng()())));
         }
     }
 

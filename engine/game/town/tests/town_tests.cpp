@@ -251,6 +251,41 @@ TEST(town_fillet_strikes_and_waiting) {
     CHECK(strikes == 3 && f.phase() == Fillet::Phase::Lost && f.pot(10) == 0);
 }
 
+TEST(town_strum_by_somebody_who_listens) {
+    std::mt19937 rng(3);
+    Strum g;
+    CHECK(g.pot(10) == 0 && g.play(0) == Strum::Hit::None);
+    g.start(rng);
+    CHECK(g.pot(10) == 10 && g.next(10) == 14);
+    int64_t before = 10;
+    for (int round = 1; round <= Strum::kRounds; ++round) {
+        std::vector<int> heard;
+        for (int i = 0; i < 60 * 30 && g.phase() == Strum::Phase::Listening; ++i) {
+            CHECK(g.play(0) == Strum::Hit::None);  // it is not our turn
+            if (const int n = g.step(1 / 60.0f); n >= 0) heard.push_back(n), CHECK(g.sounding() == n);
+        }
+        CHECK(g.phase() == Strum::Phase::Playing && int(heard.size()) == g.length() && g.length() == 3 + round);
+        for (size_t i = 0; i < heard.size(); ++i) CHECK(g.next() == heard[i] && g.play(heard[i]) == (i + 1 < heard.size() ? Strum::Hit::Right : Strum::Hit::RoundOver));
+        CHECK(g.pot(10) > before), before = g.pot(10);
+        g.ride(rng);
+    }
+    CHECK(g.phase() == Strum::Phase::Won && g.pot(10) == 70);
+}
+
+TEST(town_strum_can_be_lost) {
+    std::mt19937 rng(3);
+    Strum g;
+    const auto listen = [&] {
+        g.start(rng);
+        while (g.phase() == Strum::Phase::Listening) g.step(1 / 60.0f);
+    };
+    listen();
+    CHECK(g.play(9) == Strum::Hit::None && g.play((g.next() + 1) % Strum::kNotes) == Strum::Hit::Wrong && g.phase() == Strum::Phase::Lost && g.pot(10) == 0);
+    listen();
+    for (int i = 0; i < 60 * 11; ++i) g.step(1 / 60.0f);
+    CHECK(g.phase() == Strum::Phase::Lost);
+}
+
 // ---- Screens.
 
 namespace {
@@ -439,6 +474,45 @@ TEST(town_fillet_screen) {
     CHECK(bag.things[kDollars] == 102 && s->closable());
 }
 
+TEST(town_strum_screen) {
+    Bag bag;
+    bag.things[kDollars] = 100;
+    const auto s = makeStrumScreen(bag.purse(), {50, 5}, {{"one", "two", "three", "four"}, "miss", "round"}, 5);
+    for (const ScreenSize& size : kSizes) checkPage(s->page(size), size);
+    s->press("begin");
+    CHECK(bag.things[kDollars] == 95 && !s->closable());
+    s->takeSounds();
+    // By the picture alone, and by the sound alone: both say the same.
+    static constexpr PadKey kPad[] = {PadKey::X, PadKey::Y, PadKey::A, PadKey::B};
+    std::vector<int> seen;
+    std::vector<std::string> heard;
+    int before = -1;
+    for (int i = 0; i < 60 * 30 && s->page(kPhone).find("say")->text != "Now you"; ++i) {
+        s->step(1 / 60.0f);
+        const Page p = s->page(kPhone);
+        if (i % 20 == 0) checkPage(p, kPhone);
+        int lit = -1;
+        for (int n = 0; n < Strum::kNotes; ++n)
+            if (p.find("note " + std::to_string(n))->tone == Widget::Tone::Accent) lit = n;
+        if (lit >= 0 && lit != before) seen.push_back(lit);
+        before = lit;
+        for (const std::string& h : s->takeSounds()) heard.push_back(h);
+    }
+    CHECK(seen.size() == 4 && heard.size() == 4);
+    static constexpr const char* kNames[] = {"one", "two", "three", "four"};
+    for (size_t i = 0; i < std::min(seen.size(), heard.size()); ++i) CHECK(heard[i] == kNames[seen[i]]);
+    for (size_t i = 0; i < seen.size(); ++i) {
+        if (i % 2) s->key(kPad[seen[i]]);
+        else s->press("note " + std::to_string(seen[i]));
+        s->page(kPhone);
+    }
+    const Page p = s->page(kPhone);
+    CHECK(p.find("take") && p.find("ride") && !s->closable());
+    for (const ScreenSize& size : kSizes) checkPage(s->page(size), size);
+    s->key(PadKey::X);
+    CHECK(bag.things[kDollars] == 102 && s->closable());
+}
+
 // ---- In a level.
 
 namespace {
@@ -516,7 +590,8 @@ TEST(town_merchant_with_work_under_way) {
 TEST(town_table_opens_a_game) {
     Town t;
     CHECK(t.begin(rig::entity("dice", "idMiniGameVolume_Dice", rig::at(90, 0, 60) + "tableLimit = 20; betIncrement = 10;") +
-                  rig::entity("knife", "idMiniGameVolume_TripleF", rig::at(-90, 0, 60) + "playerUsable = false;")));
+                  rig::entity("knife", "idMiniGameVolume_TripleF", rig::at(-90, 0, 60) + "playerUsable = false;") +
+                  rig::entity("banjo", "idMiniGameVolume_Twitch", rig::at(-900, 0, 60) + "playerUsable = false; notes = { item[0] = \"a\"; item[1] = \"b\"; }")));
     t.run(0.2);
     CHECK(t.game->hud().prompt == "Play Tombstones");
     t.use();
@@ -527,6 +602,13 @@ TEST(town_table_opens_a_game) {
     t.game->world().activateByName("knife", t.game->world().player());
     t.run(0.1);
     CHECK(t.game->screen() && t.game->screen()->page(kPhone).find("title")->text == "Five Finger Fillet");
+    if (!t.game->screen()) return;
+    t.game->screen()->close();
+    t.game->placePlayer({-990, 0, 0}, 0);
+    t.run(0.2);
+    CHECK(t.game->hud().prompt == "Play Strum");
+    t.use();
+    CHECK(t.game->screen() && t.game->screen()->page(kPhone).find("title")->text == "Strum");
 }
 
 TEST(town_lock_grinder) {
