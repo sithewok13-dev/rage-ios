@@ -685,6 +685,14 @@ private:
         }
         if (name == "setSoundShader") return speakerOf(*e).sound = text(a, 0), Value();
         if (name == "setLooping" || name == "setNonLooping") return speakerOf(*e).loops = name == "setLooping", Value();
+        if (name == "setHighlight") return tell(world, on, "script highlight", "", number(a, 0) != 0), Value();
+        if (name == "setLinearVelocity") {
+            const Vec3 v = vector(a, 0);
+            char s[96];
+            std::snprintf(s, sizeof s, "%.1f %.1f %.1f", double(v.x), double(v.y), double(v.z));
+            return tell(world, on, "throw", s), Value();
+        }
+        if (name == "setAngularVelocity") return {};  // what is thrown tumbles by itself
         // Nothing here asks what a thing is made of.
         if (name == "getContents") return Value::of(0.0);
         if (name == "setContents" || name == "addContentsFlag" || name == "removeContentsFlag" || name == "setShaderParm") return {};

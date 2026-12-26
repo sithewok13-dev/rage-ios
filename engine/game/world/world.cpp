@@ -319,7 +319,8 @@ bool World::restore(const SavedState& saved, std::string& problem) {
     for (EntityId id : saved.thinkers)
         if (kept[size_t(id)]) thinkers.push_back(id);
     for (EntityId id : thinkers_)
-        if (!kept[size_t(id)]) thinkers.push_back(id);
+        // The level itself goes on too if it had nothing to run yet when this was saved.
+        if (!kept[size_t(id)] || (entities_[size_t(id)].className == "idWorldspawn" && std::find(thinkers.begin(), thinkers.end(), id) == thinkers.end())) thinkers.push_back(id);
     for (EntityId id : thinkers_) entities_[size_t(id)].thinking = false;
     for (EntityId id : thinkers) entities_[size_t(id)].thinking = true;
     thinkers_ = std::move(thinkers);
