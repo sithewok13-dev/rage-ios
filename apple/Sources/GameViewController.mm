@@ -1360,6 +1360,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
     [_gameButtons addTo:in];
     look = look * _settings.lookScale(false, _aimingNow);
     const game::HudState::Rise rise = _hudPreview ? _preview.rise : _level->play->game().rising() ? _level->play->game().hud().rise : game::HudState::Rise();
+    if (_controls.stickHidden != (_usingPad || rise.on)) _controls.stickHidden = _usingPad || rise.on;  // it would lie under an arrow
     if (rise.on) {
         // Fallen, with the defibrillator to get up again: nothing else counts.
         in.riseLeft = touch.takeSwipe(0), in.riseRight = touch.takeSwipe(1), in.riseHold = touch.bothDown();
