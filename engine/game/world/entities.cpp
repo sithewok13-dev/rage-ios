@@ -718,18 +718,24 @@ void DoorLogic::use(World& world, Entity& self, EntityId user) {
 
 void DoorLogic::open(World& world, Entity& self, EntityId by) {
     if (locked_ || state_ == State::Open || state_ == State::Opening) return;
-    // Guesses: the leaf reaches along +x, opens 90 degrees at 180 per second, and swings away from the user.
-    const float most = float(self.fields.number("max_angle", 90)), speed = float(self.fields.number("angularspeed", 180));
-    float side = self.fields.boolean("invertRotationDir") ? -1.f : 1.f;
-    if (const Entity* e = world.get(by)) side *= dot(e->origin - self.origin, closed_.y) > 0 ? -1.f : 1.f;
-    goal_ = most * side;
-    step_ = std::max(speed, 1.f) / kTicksPerSecond;
+    swing(world, self, by);
     state_ = State::Opening;
     world.think(self, true);
     world.emit(Type::MoveStarted, self.id, by);
     if (const std::string s = self.fields.text("start_sound"); !s.empty()) world.emit(Type::DoorSound, self.id, by, s);
     world.activateTargets(self, by);
 }
+
+void DoorLogic::swing(World& world, Entity& self, EntityId by) {
+    // Guesses: the leaf reaches along +x, opens 90 degrees at 180 per second, and swings away from the user.
+    const float most = float(self.fields.number("max_angle", 90)), speed = float(self.fields.number("angularspeed", 180));
+    float side = self.fields.boolean("invertRotationDir") ? -1.f : 1.f;
+    if (const Entity* e = world.get(by)) side *= dot(e->origin - self.origin, closed_.y) > 0 ? -1.f : 1.f;
+    goal_ = most * side;
+    step_ = std::max(speed, 1.f) / kTicksPerSecond;
+}
+
+void DoorLogic::place(World& world, Entity& self) { world.setTransform(self.id, self.origin, closed_ * Axis::fromAngles(0, angle_, 0)); }
 
 void DoorLogic::close(World& world, Entity& self) {
     if (state_ == State::Closed || state_ == State::Closing) return;
@@ -741,7 +747,7 @@ void DoorLogic::close(World& world, Entity& self) {
 
 void DoorLogic::tick(World& world, Entity& self) {
     angle_ = std::fabs(goal_ - angle_) <= step_ ? goal_ : angle_ + (goal_ > angle_ ? step_ : -step_);
-    world.setTransform(self.id, self.origin, closed_ * Axis::fromAngles(0, angle_, 0));
+    place(world, self);
     if (angle_ != goal_) return;
     world.think(self, false);
     world.emit(Type::MoveDone, self.id);

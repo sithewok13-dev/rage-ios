@@ -4,6 +4,7 @@
 
 #include "engine/formats/level.h"
 #include "engine/game/cinematic/actors.h"
+#include "engine/game/play/gadget.h"
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/projectile.h"
 #include "engine/game/play/turret.h"
@@ -18,6 +19,9 @@ constexpr const char* kCharacterNav = "aas_monster48";
 constexpr float kDoorReach = 130;  // its origin is the hinge
 // What the player can come to hold early in the game, whatever the level itself has lying around.
 constexpr const char* kPlayerItems[] = {"weapon/pistol", "weapon/fists", "weapon/regimeshotgun", "weapon/settlermachinegun", "throwable/wingstick", "throwable/grenade/highexplosive"};
+
+// He can build these anywhere.
+constexpr const char* kGadgets[] = {"deployable/turret", "deployable/turretfull", "deployable/sentrybot", "deployable/sentrybotupgrade", "vehicle/rcbombcontroller", "vehicle/rcbombcontroller_upgrade"};
 
 bool movable(const std::string&, const std::string& className) {
     static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idFuncRotate", "idWingStickGameTarget"};
@@ -137,6 +141,7 @@ void GameAssets::addTo(LoadOptions& options) {
     }
     options.movable = movable;
     if (car) car->model.addTo(options);
+    for (const auto& [name, c] : bombCars) c->model.addTo(options);
     for (const auto& c : laterCars) c->model.addTo(options);
 }
 
@@ -151,6 +156,7 @@ void GameAssets::bind(Scene& scene) {
         objects[lowerName(o.name)] = {o.mesh, {length(Vec3{t[0], t[1], t[2]}), length(Vec3{t[4], t[5], t[6]}), length(Vec3{t[8], t[9], t[10]})}, o.tint, false};
     }
     if (car) car->model.bind(scene);
+    for (const auto& [name, c] : bombCars) c->model.bind(scene);
     for (const auto& c : laterCars) c->model.bind(scene);
     effects = addEffects(scene);
     unitsPerMeter = scene.unitsPerMeter;
@@ -221,6 +227,11 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         wanted.insert(lowerName(model));
         for (const Field* item : fields.list(carries)) items.insert(lowerName(item->text("inventoryDecl")));
     };
+    const auto addBombCar = [&](const std::string& def) {
+        auto car = std::make_shared<GameAssets::Car>();
+        if (def.empty() || out.bombCars.count(def)) return;
+        if (readVehicleSpec(*out.decls, declReader(*game), def, car->spec, ignored) && car->model.load(*game, car->spec, ignored)) out.bombCars[def] = std::move(car);
+    };
     EntityFile file;
     std::vector<Vec3> doors;
     parseEntities(out.entities, file, ignored, [&](const LevelEntity& e, const DeclNode* edit) {
@@ -249,6 +260,19 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             }
             for (const std::string& part : needs.hidden) hidden.insert(lowerName(needs.models[0] + " " + part));
         }
+        if (edit && (e.className == "idDropShip" || e.className == "idDrone" || e.className == "idTurret" || e.className == "idProp_WeaponStatic")) {
+            const Field fields = fieldsFrom(edit);
+            AssetWishes wishes;
+            for (auto* wish : {wishDropShip, wishDrone, wishEnemyTurret, wishMountedGun}) wish(e.className, fields, *out.decls, wishes);
+            wanted.insert(wishes.models.begin(), wishes.models.end());
+            for (const std::string& p : wishes.props) out.props[p] = kNone;
+        }
+        if (edit && e.className == "idDoor_Animated") {
+            AssetWishes wishes;
+            wishRcBase(e.className, fieldsFrom(edit), *out.decls, wishes);
+            wanted.insert(wishes.models.begin(), wishes.models.end());
+        }
+        if (edit && e.className == "idVehicleAI") addBombCar(fieldsFrom(edit).text("setup.controlVehicle.vehicleDef"));
         if (e.className == "idAnimCamera") wanted.insert(lowerName(e.renderModel));
         if (e.className == "idProp_Moveable" && edit) {
             const std::string item = lowerName(fieldsFrom(edit).text("inventoryDecl"));
@@ -267,6 +291,15 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         if (e.className == "idAI2") someone(e.renderModel, fieldsFrom(edit), "startingInventory");
     });
     out.nav.joinDoors(doors, kDoorReach);
+    for (const char* item : kGadgets) {
+        GadgetDef g;
+        if (!readGadget(*out.decls, item, g)) continue;
+        if (g.kind != GadgetDef::Kind::BombCar) {
+            wanted.insert(lowerName(g.model));
+            continue;
+        }
+        addBombCar(g.entity);
+    }
     if (out.car) out.roads.load(out.entities, ignored);
     const auto flies = [&](const std::string& projectile) {
         ProjectileDef def;

@@ -70,6 +70,10 @@ public:
     // Follows them; call after each World::step.
     void follow(const World& level);
 
+    // A solid piece of an entity that the caller moves, and that is there while the entity is.
+    size_t addPiece(EntityId entity, std::shared_ptr<const SolidShape> shape, bool blocksPaths);
+    void movePiece(size_t piece, Vec3 origin, const Axis& axis);
+
     // Bodies that others cannot walk through: upright cylinders standing on `feet`.
     struct Body {
         EntityId entity;
@@ -109,7 +113,7 @@ private:
         Vec3 origin;
         Axis axis;
         Aabb box;  // in the world
-        bool present = false, blocksPaths = false, solid = true;
+        bool present = false, blocksPaths = false, solid = true, piece = false;
     };
     void place(Item& i, const Entity& e);
 

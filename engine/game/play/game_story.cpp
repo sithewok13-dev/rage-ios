@@ -245,7 +245,7 @@ void Game::store() {
 }
 
 bool Game::settled() const {
-    if (!world_ || !playerAlive() || film_.running || director_ || phase_ != Phase::Playing || !ride_.empty() || !switchTo_.empty() || throwFor_ > 0 || !flying_.empty()) return false;
+    if (!world_ || !playerAlive() || film_.running || director_ || seat_ || phase_ != Phase::Playing || !ride_.empty() || !switchTo_.empty() || throwFor_ > 0 || !flying_.empty()) return false;
     if (options_.story && options_.story->leaving()) return false;
     return driving() ? car_->vehicle.groundedWheels() >= 3 && !car_->vehicle.stuck() : motion_.grounded;
 }

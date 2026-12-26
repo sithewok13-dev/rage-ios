@@ -14,6 +14,9 @@ bool sameMap(std::string_view file, std::string_view map) {
     return sameName(file, map);
 }
 
+// Can be taken again and again.
+bool repeats(const Field* edit) { return edit && edit->text("jobType") == "JOBTYPE_REPEATING"; }
+
 }  // namespace
 
 const char* jobStateName(JobState s) {
@@ -148,7 +151,7 @@ void JobLog::change(const std::string& job, JobState state, std::string_view map
         out.push_back(std::move(c));
         return;
     }
-    const bool retry = before == JobState::Failed && state == JobState::Accepted;
+    const bool retry = state == JobState::Accepted && (before == JobState::Failed || (before == JobState::Completed && repeats(edit)));
     if (!retry && (before >= state || before == JobState::Completed)) return;
     states_[job] = state;
     if (edit) {
@@ -162,10 +165,10 @@ void JobLog::change(const std::string& job, JobState state, std::string_view map
 }
 
 bool JobLog::available(std::string_view job, const PlayerQuery& player) {
-    if (const JobState s = state(job); s != JobState::None && s != JobState::Failed) return false;
     const Field* decl = decls_.find("job", job);
     const Field* edit = decl ? decl->child("edit") : nullptr;
     if (!edit) return false;
+    if (const JobState s = state(job); s != JobState::None && s != JobState::Failed && !(s == JobState::Completed && repeats(edit))) return false;
     for (const Field* p : edit->list("preconditions")) {
         const std::string kind = p->text("precondition");
         if (kind == "JOBPRECONDITION_JOB") {

@@ -122,6 +122,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     eyeHeight_ = eyeBefore_ = standEye_;
     crouching_ = jumpHeld_ = useHeld_ = healHeld_ = fireHeld_ = killMark_ = false;
     kills_ = 0;
+    playerDamage_ = 1, lens_ = {};
     film_ = {};
     useTarget_ = kNoEntity;
     travels_.clear();
@@ -207,7 +208,7 @@ void Game::update(float dt, const GameInput& input) {
     GameInput in = input;
     // A button that is let go again before the next step still counts.
     for (bool GameInput::*b : {&GameInput::jump, &GameInput::fire, &GameInput::reload, &GameInput::use, &GameInput::heal, &GameInput::nextWeapon, &GameInput::previousWeapon, &GameInput::nextAmmo, &GameInput::throwItem,
-                                      &GameInput::nextThrowable, &GameInput::melee, &GameInput::accept, &GameInput::decline, &GameInput::recover}) in.*b = tapped_.*b = tapped_.*b || in.*b;
+                                      &GameInput::nextThrowable, &GameInput::gadget, &GameInput::nextGadget, &GameInput::melee, &GameInput::accept, &GameInput::decline, &GameInput::recover}) in.*b = tapped_.*b = tapped_.*b || in.*b;
     if (in.weapon < 0) in.weapon = tapped_.weapon;
     tapped_.weapon = in.weapon;
     if (rest_ < kStep) {
@@ -215,7 +216,7 @@ void Game::update(float dt, const GameInput& input) {
         if (driving()) {
             carLook_ = carLook_ + Vec2{in.yaw, in.pitch};
         } else if (phase_ != Phase::Cinematic && playerAlive()) {
-            const float turn = 1 + (gun_.def().zoomTurn - 1) * gun_.zoom();
+            const float turn = turnScale();
             yaw_ = std::remainder(yaw_ + in.yaw * turn, 2 * kPi);
             pitch_ = clampf(pitch_ + in.pitch * turn, -1.5f, 1.5f);
         }
@@ -266,15 +267,24 @@ void Game::step(const GameInput& in) {
     } else if (playerAlive()) {
         GameInput now = in;
         bool held = false;
-        for (const auto& p : parts_) held = p->steer(*this, now) || held;
-        const float turn = held ? 1 : 1 + (gun_.def().zoomTurn - 1) * gun_.zoom();
+        if (!seat_)
+            for (const auto& p : parts_) held = p->steer(*this, now) || held;
+        const float turn = held ? 1 : turnScale();
         yaw_ = std::remainder(yaw_ + now.yaw * turn, 2 * kPi);
         pitch_ = clampf(pitch_ + now.pitch * turn, -1.5f, 1.5f);
         placeBodies();
-        movePlayer(now);
-        if (held) useTarget_ = kNoEntity, prompt_.clear(), useHeld_ = true;
-        else useThings(now);
-        useWeapons(now);
+        if (seat_) {
+            // The part has the input.
+            motion_.velocity = {}, wish_ = {};
+            useTarget_ = kNoEntity, prompt_.clear();
+            useHeld_ = in.use, jumpHeld_ = in.jump;
+            tendHealth(in);
+        } else {
+            movePlayer(now);
+            if (held) useTarget_ = kNoEntity, prompt_.clear(), useHeld_ = true;
+            else useThings(now);
+            useWeapons(now);
+        }
     } else {
         deadFor_ += kStep;
         useTarget_ = kNoEntity, prompt_.clear();
@@ -951,10 +961,10 @@ void Game::music(const std::string& name, bool loop) {
     if (!name.empty()) sounds_.push_back({SoundCue::Kind::Play, name, {}, false, kMusic, {}, loop});
 }
 
-void Game::impact(const TraceHit& hit, bool quiet) {
+void Game::impact(const TraceHit& hit, bool quiet, bool mark) {
     effects_.push_back({Effect::Kind::Dust, hit.position + hit.normal * 3, hit.normal * 30, 0, 0.5f, 14});
     effects_.push_back({Effect::Kind::Spark, hit.position + hit.normal, hit.normal, 0, 0.07f, 6});
-    marks_.push_back({Effect::Kind::Mark, hit.position + hit.normal * 0.3f, hit.normal, 0, 0, 3.2f});
+    if (mark) marks_.push_back({Effect::Kind::Mark, hit.position + hit.normal * 0.3f, hit.normal, 0, 0, 3.2f});
     if (marks_.size() > 48) marks_.pop_front();
     if (!quiet) sound("projectile/impacts/bullet/stone_01", hit.position);
 }
@@ -964,7 +974,11 @@ void Game::tracer(Vec3 from, Vec3 to) {
     if (l > 60) effects_.push_back({Effect::Kind::Tracer, from, to, 0, l / 9000 + 0.02f, 1.6f});
 }
 
-void Game::flash(Vec3 at, float size) { effects_.push_back({Effect::Kind::Flash, at, {}, 0, 0.05f, size}); }
+void Game::glow(Vec3 at, float size, Vec4 tint, float seconds) { effects_.push_back({Effect::Kind::Glow, at, {}, 0, seconds, size, tint}); }
+
+void Game::puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds) { effects_.push_back({Effect::Kind::Puff, at, drift, 0, seconds, size, tint}); }
+
+void Game::flash(Vec3 at, float size) { effects_.push_back({Effect::Kind::Flash, at, {}, 0, 0.05f, size, {}}); }
 
 void Game::blood(Vec3 at, Vec3 away) {
     for (int i = 0; i < 3; ++i) {
@@ -987,8 +1001,11 @@ void Game::message(std::string title, std::string text, float seconds) {
 
 // ---- What to show.
 
+float Game::turnScale() const { return (1 + (gun_.def().zoomTurn - 1) * gun_.zoom()) * (1 + (lens_.turn - 1) * lens_.share); }
+
 GameView Game::view() const {
     if (const GameView* v = director_ ? director_->view(ahead_) : nullptr) return *v;
+    if (const GameView* v = seat_ ? seat_->seat(ahead_) : nullptr) return *v;
     GameView v;
     if (driving()) {
         const CameraView c = car_->camera.view(ahead_);
@@ -1000,6 +1017,7 @@ GameView Game::view() const {
     v.pitch = clampf(pitch_ + kick_, -1.5f, 1.5f);
     const float hip = verticalFov(radians(kHipFov)), zoomed = gun_.def().zoomFov > 0 ? verticalFov(gun_.def().zoomFov) : hip;
     v.fovY = hip + (zoomed - hip) * gun_.zoom();
+    if (lens_.share > 0) v.fovY += (verticalFov(lens_.fovX) - v.fovY) * lens_.share;
     return v;
 }
 
@@ -1050,6 +1068,7 @@ HudState Game::hud() const {
         h.stuck = car_->vehicle.stuck();
         h.aim = 1;
     }
+    for (const auto& p : parts_) p->hud(h);
     return h;
 }
 
@@ -1108,13 +1127,15 @@ void Game::draw(DynamicFrame& frame) {
                 frame.add(m.streak, matrix(e.at + d * (tail / l), along(d), {at - tail, e.size, e.size})).tint = {1, 0.85f, 0.5f, 0.8f};
                 break;
             }
+            case Effect::Kind::Glow: sprite(e.at, e.size * (0.8f + 0.4f * t), {e.tint.x, e.tint.y, e.tint.z, e.tint.w * (1 - t)}); break;
+            case Effect::Kind::Puff: sprite(e.at + e.to * (e.age), e.size * (0.5f + t), {e.tint.x, e.tint.y, e.tint.z, e.tint.w * (1 - t)}); break;
             case Effect::Kind::Mark: break;
             }
         }
     }
 
     // The player's own hands and gun, held in front of the eye.
-    if (!hands_ || hands_->mesh == kNone || film_.running || director_ || driving() || !playerAlive() || !ride_.empty() || throughScope()) return;
+    if (!hands_ || hands_->mesh == kNone || film_.running || director_ || seat_ || lens_.share > 0.4f || driving() || !playerAlive() || !ride_.empty() || throughScope()) return;
     Axis look;
     look.x = forwardFromAngles(v.yaw, v.pitch), look.y = -rightFromYaw(v.yaw), look.z = cross(look.x, look.y);
     const float moving = handsMove_ * (1 - 0.8f * gun_.zoom()), phase = stride_ * kPi;

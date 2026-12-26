@@ -309,12 +309,29 @@ const std::string& Story::placeOf(World& world, const std::string& job) {
     const std::string key = world.map() + " " + lowerName(job);
     const auto [it, fresh] = places_.try_emplace(key);
     if (!fresh) return it->second;
-    std::set<std::string> seen, front;
+    std::set<std::string> front;
     for (const Entity& e : world.entities()) {
         if (e.className != "idTarget_Job" || !e.active || !sameName(e.fields.text("jobDecl"), job)) continue;
         const std::string action = e.fields.text("action", "TARGETJOB_COMPLETED");
         if (action == "TARGETJOB_READYTOTURNIN" || action == "TARGETJOB_COMPLETED") front.insert(lowerName(e.name));
     }
+    return it->second = behind(world, std::move(front));
+}
+
+// The same for what makes a note give way to the next one of its job.
+const std::string& Story::placeAfter(World& world, const std::string& note) {
+    const std::string key = world.map() + " note " + lowerName(note);
+    const auto [it, fresh] = places_.try_emplace(key);
+    if (!fresh) return it->second;
+    std::set<std::string> front;
+    for (const Entity& e : world.entities())
+        if (e.className == "idTarget_GiveJobNote" && e.active)
+            if (const Field* next = decls_.find("jobnotes", e.fields.text("jobNote")); next && sameName(next->text("edit.removeNote"), note)) front.insert(lowerName(e.name));
+    return it->second = behind(world, std::move(front));
+}
+
+std::string Story::behind(World& world, std::set<std::string> front) {
+    std::set<std::string> seen;
     for (int depth = 0; depth < 6 && !front.empty(); ++depth) {
         std::set<std::string> before;
         seen.insert(front.begin(), front.end());
@@ -322,12 +339,12 @@ const std::string& Story::placeOf(World& world, const std::string& job) {
             if (!e.active || seen.count(lowerName(e.name))) continue;
             if (std::none_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return front.count(lowerName(t)) != 0; })) continue;
             if (e.className == "idAnimatedInteractable") continue;  // the makers' own way out, inside the walls
-            if (e.clip || world.promptOf(e)) return it->second = e.name;
+            if (e.clip || world.promptOf(e)) return e.name;
             before.insert(lowerName(e.name));
         }
         front = std::move(before);
     }
-    return it->second;
+    return {};
 }
 
 Objective Story::objective(World& world) {
@@ -546,6 +563,8 @@ Objective Story::objectiveOf(World& world, const std::string& newest) {
         const Field* other = now == JobState::Accepted || now == JobState::ReadyToTurnIn ? decls_.find("job", part) : nullptr;
         if (other && ((now == JobState::ReadyToTurnIn && firstOf(*other, "edit.readyToTurnInMiniMapCompletionEnt")) || firstOf(*other, "edit.acceptedMiniMapTravelEnt"))) return o;
     }
+    // Where it goes on, if the level gives one note after the other.
+    if (const Entity* e = world.find(placeAfter(world, newest)); e && e->present() && there(e)) return o;
     // What it asks for, where that lies in this level.
     const PlayerQuery player = query();
     bool byTrigger = false;

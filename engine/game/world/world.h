@@ -368,6 +368,7 @@ void registerScriptObjects(World& world);   // entities_script.cpp
 void registerEffectClasses(World& world);   // entities_effects.cpp
 void registerSpawnClasses(World& world);    // entities_spawn.cpp
 void registerInteractClasses(World& world); // entities_interact.cpp
+void registerRcBaseClasses(World& world);   // entities_rcbase.cpp
 
 // Seconds to whole steps, rounded up; at least 1.
 uint64_t ticksFor(double seconds);

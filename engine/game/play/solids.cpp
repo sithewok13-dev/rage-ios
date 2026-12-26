@@ -204,13 +204,29 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
     follow(level);
 }
 
+size_t LevelSolids::addPiece(EntityId entity, std::shared_ptr<const SolidShape> shape, bool blocksPaths) {
+    Item i;
+    i.entity = entity, i.shape = std::move(shape), i.blocksPaths = blocksPaths, i.piece = true;
+    items_.push_back(std::move(i));
+    return items_.size() - 1;
+}
+
+void LevelSolids::movePiece(size_t piece, Vec3 origin, const Axis& axis) {
+    if (piece >= items_.size() || !items_[piece].piece) return;
+    Item& i = items_[piece];
+    i.origin = origin, i.axis = axis;
+    i.box = toWorld(i.shape->mesh.bounds(), origin, axis);
+}
+
 void LevelSolids::follow(const World& level) {
     for (std::vector<Aabb>& o : obstacles_) o.clear();
     for (Item& i : items_) {
         const Entity& e = level.entities()[size_t(i.entity)];
         i.present = e.present();
         if (!i.present) continue;
-        if (lengthSq(e.origin - i.origin) > 0 || lengthSq(e.axis.x - i.axis.x) + lengthSq(e.axis.z - i.axis.z) > 0) place(i, e);
+        if (i.piece) {
+            // movePiece() has been there
+        } else if (lengthSq(e.origin - i.origin) > 0 || lengthSq(e.axis.x - i.axis.x) + lengthSq(e.axis.z - i.axis.z) > 0) place(i, e);
         if (!i.blocksPaths) continue;
         if (!i.solid) {  // whatever it is made of
             obstacles_[size_t(Mover::Character)].push_back(i.box);

@@ -108,6 +108,7 @@ World::World(DeclLibrary& decls, JobLog& jobs) : decls_(decls), jobs_(jobs) {
     registerEffectClasses(*this);
     registerSpawnClasses(*this);
     registerInteractClasses(*this);
+    registerRcBaseClasses(*this);
 }
 
 // What saveState() writes, taken apart.

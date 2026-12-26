@@ -1,6 +1,6 @@
 // The part of Game that deals with weapons: what the player holds, throws, hits and picks up, and what flies
 // through the level.
-#include "engine/game/play/game.h"
+#include "engine/game/play/part.h"
 
 namespace rage::game {
 namespace {
@@ -342,24 +342,28 @@ void Game::hit() {
     if (solids_->trace(eye, eye + look * 80, kShotContents, wall)) sound("weapons/fist/impact_default", wall.position);
 }
 
+Vec3 Game::assisted(Vec3 eye, Vec3 dir) const {
+    if (options_.aimAssist <= 0) return dir;
+    float best = std::cos(options_.aimAssist);
+    Vec3 bent = dir;
+    const auto look = [&](Vec3 p) {
+        const Vec3 d = p - eye;
+        const float c = dot(normalize(d), dir);
+        if (c > best && length(d) < kAssistRange && solids_->sees(eye, p)) best = c, bent = normalize(d);
+    };
+    for (const std::unique_ptr<Bandit>& b : bandits_) {
+        const Entity* e = world_->get(b->entity());
+        if (!e || !e->present() || b->dead()) continue;
+        look(b->chest()), look(b->feet() + (b->eye() - b->feet()) * 0.88f);
+    }
+    for (const Target* t : targets_)
+        if (t->hostile()) look(t->middle());
+    return bent;
+}
+
 void Game::fireGun() {
     const WeaponDef& w = gun_.def();
-    const Vec3 eye = playerEye();
-    Vec3 dir = forwardFromAngles(yaw_, clampf(pitch_ + kick_, -1.5f, 1.5f));
-    if (options_.aimAssist > 0) {
-        float best = std::cos(options_.aimAssist);
-        Vec3 bent = dir;
-        for (const std::unique_ptr<Bandit>& b : bandits_) {
-            const Entity* e = world_->get(b->entity());
-            if (!e || !e->present() || b->dead()) continue;
-            for (Vec3 p : {b->chest(), b->feet() + (b->eye() - b->feet()) * 0.88f}) {
-                const Vec3 d = p - eye;
-                const float c = dot(normalize(d), dir);
-                if (c > best && length(d) < kAssistRange && solids_->sees(eye, p)) best = c, bent = normalize(d);
-            }
-        }
-        dir = bent;
-    }
+    const Vec3 eye = playerEye(), dir = assisted(eye, forwardFromAngles(yaw_, clampf(pitch_ + kick_, -1.5f, 1.5f)));
     const float spread = gun_.spread(crouching_, length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed);
     kick_ += w.recoilPitch + radians(w.pellets > 1 ? 4.0f : w.automatic ? 0.5f : 0.9f);
     muzzleFlash_ = 1;
@@ -371,6 +375,10 @@ void Game::fireGun() {
         launch(def, world_->player(), eye + dir * 24, dir * def.speed);
         return;
     }
+    fireRays(w, eye, dir, spread);
+}
+
+Vec3 Game::fireRays(const WeaponDef& w, Vec3 eye, Vec3 dir, float spread) {
     // Every pellet goes its own way; what they do to somebody adds up.
     struct Wound {
         Bandit* who;
@@ -379,18 +387,29 @@ void Game::fireGun() {
         float damage, worst;
     };
     std::vector<Wound> wounds;
+    Vec3 first = eye;
     for (int n = 0; n < w.pellets; ++n) {
         const Vec3 way = spreadDirection(dir, spread, rng_), end = eye + way * w.range;
         TraceHit wall;
         const bool stopped = solids_->trace(eye, end, kShotContents, wall);
         const Vec3 stop = stopped ? wall.position : end;
         BodyHit body;
+        TargetHit met;
         Bandit* who = bodyOn(eye, stop, body, kNoEntity);
+        Target* what = targetOn(eye, stop, met);
+        if (what && who && body.fraction < met.fraction) what = nullptr;
+        const Vec3 at = lerp(eye, stop, what ? met.fraction : who ? body.fraction : 1);
+        if (n == 0) first = at;
+        if (what) {
+            wall.position = at, wall.normal = met.normal;
+            impact(wall, n > 0, false);
+            strikeTarget(*what, {w.damage * damageAt(w, length(at - eye)), w.harm}, at, way, world_->player());
+            continue;
+        }
         if (!who) {
             if (stopped) impact(wall, n > 0);
             continue;
         }
-        const Vec3 at = lerp(eye, stop, body.fraction);
         const float damage = w.damage * damageAt(w, length(at - eye)) * who->damageScale(body.box);
         auto it = std::find_if(wounds.begin(), wounds.end(), [&](const Wound& o) { return o.who == who; });
         if (it == wounds.end()) it = wounds.insert(wounds.end(), {who, body.box, at, 0, 0});
@@ -400,8 +419,33 @@ void Game::fireGun() {
     for (const Wound& o : wounds) {
         const float scale = o.who->damageScale(o.box);
         sound("projectile/impacts/bullet/flesh_01", o.at);
-        strikeBody(*o.who, o.box, scale > 0 ? o.damage / scale : 0, o.at, dir, world_->player());
+        strikeBody(*o.who, o.box, scale > 0 ? o.damage / scale : 0, o.at, dir, world_->player(), w.harm);
     }
+    return first;
+}
+
+bool Game::shootAtPlayer(const WeaponDef& w, Vec3 from, Vec3 dir, EntityId by) {
+    float hurts = 0;
+    for (int n = 0; n < w.pellets; ++n) {
+        const Vec3 way = w.pellets > 1 ? spreadDirection(dir, w.spread, rng_) : dir, end = from + way * w.range;
+        TraceHit hit;
+        const bool wall = solids_->trace(from, end, kShotContents, hit);
+        const Vec3 stop = wall ? hit.position : end;
+        float along = 0;
+        const bool met = playerOn(from, stop, 15, &along);
+        TargetHit other;
+        if (Target* t = friendOn(from, stop, other); t && (!met || other.fraction * length(stop - from) < along)) {
+            const Vec3 at = lerp(from, stop, other.fraction);
+            if (n < 3) tracer(from, at);
+            strikeTarget(*t, {w.damage * damageAt(w, length(at - from)), w.harm}, at, way, by);
+            continue;
+        }
+        if (n < 3) tracer(from, met ? from + way * along : stop);
+        if (met) hurts += w.damage * damageAt(w, along);
+        else if (wall) impact(hit, n > 0);
+    }
+    if (hurts > 0) hurtPlayer(hurts, from, by);
+    return hurts > 0;
 }
 
 // ---- What flies.
@@ -443,9 +487,44 @@ bool Game::playerOn(Vec3 a, Vec3 b, float width, float* along) const {
     return best < width;
 }
 
-void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by) {
+Target* Game::targetOn(Vec3 a, Vec3 b, TargetHit& hit, EntityId except) const {
+    Target* what = nullptr;
+    for (Target* t : targets_) {
+        // Most are far from the line.
+        const Vec3 d = b - a, to = t->middle() - a;
+        const float along = clampf(dot(to, d) / std::max(1e-6f, lengthSq(d)), 0, 1), r = t->radius();
+        if (t->entity() == except || lengthSq(a + d * along - t->middle()) > r * r) continue;
+        TargetHit h;
+        if (t->hitBy(a, b, h.fraction, h.normal) && (!what || h.fraction < hit.fraction)) what = t, hit = h;
+    }
+    return what;
+}
+
+Target* Game::friendOn(Vec3 a, Vec3 b, TargetHit& hit) const {
+    Target* what = nullptr;
+    for (Target* t : targets_) {
+        TargetHit h;
+        if (!t->hostile() && t->hitBy(a, b, h.fraction, h.normal) && (!what || h.fraction < hit.fraction)) what = t, hit = h;
+    }
+    return what;
+}
+
+void Game::strikeTarget(Target& what, const Harm& full, Vec3 at, Vec3 direction, EntityId by) {
+    Harm harm = full;
+    if (by == world_->player()) {
+        harm.damage *= playerDamage_;
+        hitMark_ = 1;
+        killMark_ = false;
+        const Entity* e = world_->get(what.entity());
+        log("hit " + (e ? e->name : "a machine") + " for " + std::to_string(int(harm.damage)));
+    }
+    what.struck(*this, harm, at, direction, by);
+}
+
+void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by, uint32_t kinds) {
+    harmKinds_ = kinds;
     blood(at, direction);
-    damage *= who.damageScale(where);
+    damage *= who.damageScale(where) * (by == world_->player() ? playerDamage_ : 1);
     if (by == world_->player()) {
         hitMark_ = 1;
         killMark_ = false;
@@ -453,6 +532,7 @@ void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, V
     }
     who.hurt(*this, where, by == world_->player() ? playerEye() : at - direction * 100);
     world_->damage(who.entity(), damage, by);
+    harmKinds_ = kHarmHealth;
 }
 
 void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
@@ -476,9 +556,14 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
         Bandit& b = *bandits_[i];
         const Entity* e = world_->get(b.entity());
         if (!e || !e->present() || b.dead()) continue;
-        if (const float s = share(b.chest()); s > 0) strikeBody(b, nullptr, def.blast * s, b.chest(), normalize(b.chest() - at, {0, 0, 1}), by);
+        if (const float s = share(b.chest()); s > 0) strikeBody(b, nullptr, (def.blastHarm & kHarmHealth) ? def.blast * s : 0, b.chest(), normalize(b.chest() - at, {0, 0, 1}), by, def.blastHarm);
     }
-    if (const float s = playerAlive() ? share(playerFeet() + Vec3{0, 0, 50}) : 0; s > 0) hurtPlayer(def.blast * def.blastOnPlayer * s, at, by);
+    // From here on nothing is left of `def` if it belonged to one that is gone.
+    const std::vector<Target*> machines = by == world_->player() ? targets_ : std::vector<Target*>();
+    for (Target* t : machines)
+        if (const float s = !t->hostile() ? 0 : share(t->middle() + normalize(at - t->middle()) * (t->radius() * 0.5f)); s > 0) strikeTarget(*t, {def.blast * s, def.blastHarm}, t->middle(), normalize(t->middle() - at, {0, 0, 1}), by);
+    for (const auto& p : parts_) p->blast(*this, def, at, by);
+    if (const float s = playerAlive() ? share(playerFeet() + Vec3{0, 0, 50}) : 0; s > 0 && (def.blastHarm & kHarmHealth)) hurtPlayer(def.blast * def.blastOnPlayer * s, at, by);
 }
 
 const Game::Dummy* Game::dummyOf(EntityId id) const {
