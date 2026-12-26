@@ -790,7 +790,7 @@ Objective Story::objective(World& world) {
     if (const Field* job = o.hasPlace ? nullptr : decls_.find("job", o.job))
         for (const Field* c : job->list("edit.completion")) {
             const std::string other = c->text("jobDecl");
-            if (o.hasPlace || other.empty() || jobs_.state(other) != JobState::None) continue;
+            if (o.hasPlace || other.empty() || (jobs_.state(other) != JobState::None && jobs_.state(other) != JobState::Failed)) continue;  // a lost one is to be had again
             there(person([&](const Interactions& all) {
                 const TalkChoice t = chooseTalk(all, jobs_, query(), heard_);
                 return t.what == TalkChoice::What::Offer && (sameName(t.item->job, other) || leadsTo(t.item->job, other));

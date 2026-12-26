@@ -344,6 +344,22 @@ TEST(the_objective_looks_for_who_gives_the_job_before) {
     CHECK(o.job == "jobs/car" && o.hasPlace && o.place.x == 300);
 }
 
+// A contest that was lost is to be had again from the same man, and not the way out.
+TEST(the_objective_leads_back_to_who_gives_a_lost_job_again) {
+    Rig r(settler("cat", 300));
+    r.files["aiplayerinteraction/talk/cat"] = offer("jobs/show");
+    r.files["job/jobs/show"] = "{ edit = { } }";
+    r.files["job/jobs/sponsor"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JOB\"; jobDecl = \"jobs/show\"; } } } }";
+    r.files["jobnotes/note/sponsor"] = "{ edit = { jobDeclReference = \"jobs/sponsor\"; } }";
+    CHECK(r.enter());
+    r.world->applyJob("jobs/sponsor", JobState::Accepted);
+    r.world->jobs().giveNote("note/sponsor");
+    r.world->applyJob("jobs/show", JobState::Accepted);
+    r.world->applyJob("jobs/show", JobState::Failed);
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/sponsor" && o.hasPlace && o.place.x == 300);
+}
+
 // A race wins a car, a sponsor gives the race, and he wants a show to be won first. Its host comes before the way out, and
 // after him the way out, whose level is written in full. Other people's errands do not count.
 TEST(the_objective_leads_to_who_takes_part_of_it) {
