@@ -10,6 +10,7 @@
 
 #include "engine/game/play/car_combat.h"
 #include "engine/game/play/part.h"
+#include "engine/game/play/run_clock.h"
 
 namespace rage::game {
 namespace {
@@ -107,12 +108,12 @@ public:
         if (const Game::Car* car = g.car()) at_ = car->vehicle.position(), yaw_ = car->vehicle.yaw();
         const JobState job = g.world().jobs().state(job_);
         if (state_ == State::Run) {
-            left_ = std::max(0.0f, left_ - kStep);
+            const bool late = !clock_.step(kStep);
             down_ = g.playerAlive() ? 0 : down_ + kStep;
             if (g.playerAlive()) collect(g);
             const bool all = std::all_of(boxes_.begin(), boxes_.end(), [&](const Mailbox& b) { return counted(g, b); });
             if (job == JobState::Completed || job == JobState::ReadyToTurnIn) over(g);
-            else if (!all && (left_ <= 0 || down_ > kLieFor)) lose(g);
+            else if (!all && (late || down_ > kLieFor)) lose(g);
         } else if (state_ == State::Won && (wait_ -= kStep) <= 0) {
             state_ = State::Gone;
             toTown(g);
@@ -123,7 +124,7 @@ public:
         note_.clear();
         if (state_ != State::Run) return;
         const long done = std::count_if(boxes_.begin(), boxes_.end(), [&](const Mailbox& b) { return counted(g, b); });
-        const int left = int(std::ceil(left_));
+        const int left = int(std::ceil(clock_.left()));
         char text[64];
         std::snprintf(text, sizeof text, "%d:%02d   %ld / %zu", left / 60, left % 60, done, boxes_.size());
         note_ = text + (what_.empty() ? what_ : "   " + what_);
@@ -187,9 +188,9 @@ public:
         io.io(here);
         if (!here || io.failed()) return;
         StateIo* const p = &io;
-        p->enumeration(state_, State::Gone), p->io(left_), p->io(wait_), p->io(at_), p->io(yaw_);
+        p->enumeration(state_, State::Gone), clock_.state(io), p->io(wait_), p->io(at_), p->io(yaw_);
         p->map(own_, [&](int& n) { p->io(n); });
-        if (io.reading()) known_ = !io.failed(), left_ = clampf(left_, 0, kLongest);
+        if (io.reading()) known_ = !io.failed();
     }
 
 private:
@@ -205,7 +206,7 @@ private:
         if (!g.lend(vehicle_, from.origin, std::atan2(from.axis.x.y, from.axis.x.x))) g.log("stanley: there is no vehicle " + vehicle_);
         if (CarCombat* cars = CarCombat::of(g)) cars->renew();
         load(g, true);
-        left_ = time_, down_ = 0, next_ = boxes_.size();
+        clock_.start(time_), down_ = 0, next_ = boxes_.size();
     }
 
     // The first of those left on the shortest way through all of them.
@@ -256,14 +257,14 @@ private:
             const Entity* e = g.world().get(b.entity);
             if (e) g.sound(e->fields.text("sound_pickup"), g.playerEye(), kSound);
             g.world().setHidden(b.entity, true);
-            g.log("stanley: " + b.counts + " with " + std::to_string(int(left_)) + " s left");
+            g.log("stanley: " + b.counts + " with " + std::to_string(int(clock_.checkpoint())) + " s left");
         }
     }
 
     void over(Game& g) {
         state_ = State::Won, wait_ = kAfterwards;
         g.silence(kSound + 1);
-        g.log("stanley: done");
+        g.log("stanley: done with " + std::to_string(int(clock_.finish())) + " s left");
     }
 
     void lose(Game& g) {
@@ -303,7 +304,8 @@ private:
     std::vector<Mailbox> boxes_;
     std::unique_ptr<RunScreen> screen_;
     State state_ = State::Ask;
-    float time_ = 0, left_ = 0, wait_ = 0, down_ = 0, yaw_ = 0;
+    RunClock clock_;
+    float time_ = 0, wait_ = 0, down_ = 0, yaw_ = 0;
     Vec3 at_;
     size_t next_ = SIZE_MAX;
     bool known_ = false;

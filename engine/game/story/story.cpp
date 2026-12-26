@@ -515,11 +515,7 @@ namespace {
 // The levels that a job is about, as Story::map names them.
 std::set<std::string> mapsOf(const Field& job) {
     std::set<std::string> maps;
-    for (std::string map : job.names("edit.relevantMaps")) {
-        map = lowerName(map);
-        if (map.compare(0, 5, "maps/") == 0) map.erase(0, 5);
-        maps.insert(map.substr(0, map.find('.')));
-    }
+    for (const std::string& map : job.names("edit.relevantMaps")) maps.insert(levelOf(map));
     return maps;
 }
 
