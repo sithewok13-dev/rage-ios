@@ -93,6 +93,8 @@ const char* kUsage =
     "  snipe [SECONDS]             the bot stays where it is and shoots at every enemy in sight, however far\n"
     "  shot NAME                   save NAME.png\n"
     "  shotof ENTITY NAME [ANGLE DISTANCE]   the same, of somebody; degrees from its front\n"
+    "  sweep NAME [EVERY [FIRST COUNT]]   pictures from all over the floor and roads, one place each EVERY units, as NAME_0001_a.png\n"
+    "                              and so on: the two widest views and the closest wall; from the FIRST place on\n"
     "  answer yes|no               to the offer of a job\n"
     "  visit INTERACTION [SECONDS] the bot walks up to whoever has it, until it can talk to them\n"
     "  talk [SECONDS]              use whoever is in front until there is an offer or nothing more to say\n"
@@ -475,6 +477,76 @@ private:
     int filmed = 0;
 };
 
+// Pictures of a whole level, to look through for what is wrong with it.
+void sweep(Session& s, const std::string& name, float every, int first, int count) {
+    const NavMesh& nav = s.assets.nav;
+    every = std::max(every, 50.0f);
+    std::vector<Vec3> places;
+    const auto free = [&](Vec3 p) {
+        return std::none_of(places.begin(), places.end(), [&](Vec3 q) { return std::abs(q.z - p.z) < 120 && length(q - p) < every; });
+    };
+    for (uint32_t a = 1; a < nav.areaCount(); ++a) {
+        const size_t n = nav.cornerCount(a);
+        if (n < 3) continue;
+        Vec3 middle;
+        for (size_t i = 0; i < n; ++i) middle = middle + nav.corner(a, i) * (1.0f / float(n));
+        if (free(middle)) places.push_back(middle);
+        // Large pieces of floor have more than one.
+        for (size_t i = 0; i < n; ++i) {
+            const Vec3 way = nav.corner(a, i) - middle;
+            for (float d = every; d < length(way) - 30; d += every)
+                if (const Vec3 p = middle + normalize(way) * d; free(p)) places.push_back(p);
+        }
+    }
+    // Along the roads of an open level, with more between.
+    for (const RoadNetwork::Road& r : s.assets.roads.roads())
+        for (const RoadPoint& p : r.points)
+            if (std::none_of(places.begin(), places.end(), [&](Vec3 q) { return length(q - p.position) < every * 2.5f; })) places.push_back(p.position);
+    // One after the other as one would walk.
+    Vec3 at = s.game->playerFeet();
+    // A level without a floor for characters: wherever one gets to from here.
+    if (places.empty()) places.push_back(at);
+    for (size_t i = 0; nav.empty() && i < places.size() && places.size() < 1000; ++i)
+        for (int k = 0; k < 8; ++k) {
+            const Vec3 chest = places[i] + Vec3{0, 0, 40}, to = chest + Vec3{std::cos(float(k) * kPi / 4), std::sin(float(k) * kPi / 4), 0} * every * 0.5f;
+            TraceHit hit;
+            if (s.game->solids().trace(chest, to, kShotContents, hit) || !s.game->solids().trace(to, to - Vec3{0, 0, 140}, kShotContents, hit)) continue;
+            if (const Vec3 p = to - Vec3{0, 0, 140 * hit.fraction}; std::none_of(places.begin(), places.end(), [&](Vec3 q) { return length(q - p) < every * 0.4f; })) places.push_back(p);
+        }
+    for (size_t i = 0; i < places.size(); ++i) {
+        const auto next = std::min_element(places.begin() + long(i), places.end(), [&](Vec3 a, Vec3 b) { return length(a - at) < length(b - at); });
+        std::swap(places[i], *next), at = places[i];
+    }
+    std::printf("  %zu places\n", places.size());
+    constexpr int kWays = 12;
+    for (int i = std::max(0, first); i < int(places.size()) && i - first < count; ++i) {
+        GameView v = s.game->view();
+        v.eye = places[size_t(i)] + Vec3{0, 0, 62}, v.pitch = 0;
+        float open[kWays];
+        for (int k = 0; k < kWays; ++k) {
+            TraceHit hit;
+            const float yaw = float(k) * 2 * kPi / kWays;
+            open[k] = s.game->solids().trace(v.eye, v.eye + Vec3{std::cos(yaw), std::sin(yaw), 0} * 4000, kShotContents, hit) ? hit.fraction * 4000 : 4000;
+        }
+        const int far = int(std::max_element(open, open + kWays) - open);
+        int other = (far + kWays / 2) % kWays, wall = -1;
+        for (int k = 0; k < kWays; ++k) {
+            const int apart = std::min((k - far + kWays) % kWays, (far - k + kWays) % kWays);
+            if (apart >= 4 && open[k] > open[other]) other = k;
+            if (apart >= 2 && open[k] > 70 && (wall < 0 || open[k] < open[wall])) wall = k;
+        }
+        const int ways[3] = {far, other, wall};
+        for (int k = 0; k < 3; ++k) {
+            if (ways[k] < 0 || (k == 2 && wall == other)) continue;
+            char tail[16];
+            std::snprintf(tail, sizeof tail, "_%04d_%c", i, 'a' + k);
+            v.yaw = float(ways[k]) * 2 * kPi / kWays;
+            std::printf("  %s%s at %.0f,%.0f,%.0f yaw %d open %.0f\n", name.c_str(), tail, double(v.eye.x), double(v.eye.y), double(v.eye.z - 62), ways[k] * 360 / kWays, double(open[ways[k]]));
+            s.shot(name + tail, &v);
+        }
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -513,7 +585,7 @@ int main(int argc, char** argv) {
     }
     s.pictures = s.filmEvery > 0;
     std::vector<std::string> todo(argv + i, argv + argc);
-    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "shotof" || c == "shotcar";
+    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "shotof" || c == "shotcar";
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     std::string error;
     if (const bool step = s.level.compare(0, 5, "step:") == 0; step || s.level == "new" || s.level == "continue") {
@@ -1230,6 +1302,11 @@ int main(int argc, char** argv) {
             }
         } else if (c == "shot") {
             s.shot(word());
+        } else if (c == "sweep") {
+            const std::string name = word();
+            const float every = number(400);
+            const int first = int(number(0)), count = int(number(100000));
+            sweep(s, name, every, first, count);
         } else if (c == "shotof") {
             const std::string who = word(), name = word();
             const float angle = radians(number(30)), distance = number(170);
