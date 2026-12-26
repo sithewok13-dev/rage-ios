@@ -1,0 +1,122 @@
+// Hints for new players, set off by a level and by what happens to the player.
+#include "engine/game/play/hints.h"
+#include "engine/game/play/tests/rig.h"
+#include "engine/game/story/story.h"
+
+using namespace rig;
+using namespace rage;
+using namespace rage::game;
+
+namespace {
+
+struct School : Rig {
+    School() {
+        const auto simple = [&](const std::string& name, const std::string& text, const std::string& more) {
+            files["tutorialevent/" + name] = "{ edit = { bodyText = \"#str_" + text + "\"; type = \"TUTORIAL_SIMPLE\"; " + more + " } }";
+        };
+        simple("lesson/jump", "jump", "action = \"_jump\";");
+        simple("lesson/crouch", "crouch", "action = \"_crouch\"; gameStateInt = \"gamestateint/tut/crouch\";");
+        simple("lesson/car", "car", "special = \"TUTORIAL_SPECIAL_VEHICLE\"; action = \"_use\";");
+        simple("lesson/short", "short", "removeAfterMS = \"3000\";");
+        simple("new/fps/bandage", "none", "action = \"_quickuse\"; gameStateInt = \"gamestateint/tut/seenbandage\";");
+        simple("wl1/ghost/save", "short", "");
+        files["tutorialevent/lesson/page"] = "{ edit = { headingText = \"#str_head\"; bodyText = \"#str_short\"; } }";
+        CHECK(assets.strings.load("{ \"#str_jump\" \"Press _jump to jump.\" \"#str_crouch\" \"_crouch hides you.\" \"#str_car\" \"Press _use to boost.\" "
+                                  "\"#str_short\" \"A word.\" \"#str_head\" \"Title\" \"#str_none\" \"Press _quickuse.\" }") == 6);
+    }
+    static std::string lesson(const std::string& name) { return entity(name, "idTarget_TutorialGui", at(0, 0, 0) + "declTutorial = \"Lesson/" + name + "\";\n"); }
+    void tell(const std::string& name) { game->world().activate(game->world().find(name)->id, game->world().player()); }
+    std::string shown() { return game->hud().hintTouch; }
+};
+
+}  // namespace
+
+TEST(buttons_have_the_names_they_have_here) {
+    CHECK(sayControls("Press _jump to jump.", false, false) == "Press the jump button to jump.");
+    CHECK(sayControls("Press _jump to jump.", true, false) == "Press A to jump.");
+    CHECK(sayControls("_use", false, false) == "The use button" && sayControls("Hit _USE!", true, true) == "Hit A!");
+    CHECK(sayControls("Two\\nlines, _unknown and 5_", false, false) == "Two\nlines, _unknown and 5_");
+    CHECK(sayControls("a _quickuse b", false, true) == "a the throw button b");
+    CHECK(sayControls("", true, true).empty());
+}
+
+TEST(a_hint_comes_once_and_goes_when_it_was_followed) {
+    School r;
+    CHECK(r.start(School::lesson("jump") + School::lesson("crouch")));
+    r.run(1);
+    r.tell("jump"), r.tell("crouch"), r.tell("jump");
+    r.run(0.2);
+    CHECK(r.shown() == "Press the jump button to jump." && r.game->hud().hintPad == "Press A to jump.");
+    GameInput in;
+    in.jump = true;
+    r.run(0.1, in);
+    CHECK(!r.shown().empty());  // there is time to read it
+    r.run(2.5);
+    CHECK(r.shown() == "The crouch button hides you.");
+    r.run(20);
+    CHECK(r.shown().empty());
+    r.tell("jump"), r.tell("crouch");
+    r.run(2);
+    CHECK(r.shown().empty() && r.logged("hint lesson/jump") == 1 && r.logged("hint lesson/crouch") == 1);
+}
+
+TEST(who_does_it_already_is_not_told) {
+    School r;
+    CHECK(r.start(School::lesson("jump") + School::lesson("crouch")));
+    r.run(1);
+    r.tell("jump"), r.tell("crouch");
+    r.run(0.2);
+    GameInput in;
+    in.crouch = true;
+    r.run(0.1, in);
+    r.run(20);
+    CHECK(r.logged("hint lesson/jump") == 1 && r.logged("hint lesson/crouch") == 0);
+}
+
+TEST(hints_wait_for_their_moment_and_some_are_left_out) {
+    School r;
+    CHECK(r.start(School::lesson("car") + School::lesson("nothing") + School::lesson("page") +
+                  entity("save", "idTarget_TutorialGui", at(0, 0, 0) + "declTutorial = \"wl1/ghost/save\";\n")));
+    r.run(1);
+    r.tell("car"), r.tell("nothing"), r.tell("save");
+    r.run(1);
+    CHECK(r.shown().empty());  // he walks
+    r.tell("page");
+    r.run(0.2);
+    CHECK(r.shown() == "A word." && r.game->hud().hintTitle == "Title");
+    r.run(60);
+    CHECK(r.shown().empty() && r.logged("hint lesson/car") == 0);
+}
+
+TEST(a_campaign_remembers_its_hints) {
+    School r;
+    Story story(*r.assets.decls);
+    story.newGame("game/test", "start");
+    GameOptions o;
+    o.story = &story;
+    CHECK(r.start(School::lesson("short") + School::lesson("crouch"), o));
+    r.run(1);
+    r.tell("short"), r.tell("crouch");
+    r.run(0.2);
+    CHECK(r.shown() == "A word.");
+    r.run(15);
+    CHECK(story.gameState("gamestateint/tut/crouch") == 1);
+    r.log.clear();
+    CHECK(r.start(School::lesson("short") + School::lesson("crouch"), o));
+    r.run(1);
+    r.tell("short"), r.tell("crouch");
+    r.run(1);
+    CHECK(r.shown().empty() && r.logged("hint lesson") == 0);
+}
+
+TEST(somebody_hurt_hears_of_bandages) {
+    School r;
+    CHECK(r.start(""));
+    r.run(1);
+    r.game->hurtPlayer(60, {100, 0, 40}, kNoEntity);
+    r.run(1);
+    CHECK(r.shown().empty());  // he has none
+    CHECK(r.game->give("inventory/bandage", 1) == 1);
+    r.run(1);
+    CHECK(r.shown() == "Press the bandage button to use a bandage.");
+}

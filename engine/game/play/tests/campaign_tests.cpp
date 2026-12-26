@@ -187,7 +187,7 @@ TEST(the_arrow_leads_to_where_a_core_can_be_shot_from) {
         World& w = t.game().world();
         t.game().placePlayer({-500, -400, 1}, 0);
         w.applyJob("m", JobState::Accepted);
-        t.rig.run(8);
+        t.rig.run(10);  // jumps and crawling are looked at first
         const EntityId core = w.find("core")->id;
         CHECK(t.game().wayOpener() == core && !t.game().coreInView(*w.get(core), t.game().playerEye()) && t.game().guide().known());
         const Vec3 to = t.game().guide().line().empty() ? Vec3{} : t.game().guide().line().back();

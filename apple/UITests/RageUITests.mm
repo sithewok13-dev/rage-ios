@@ -168,9 +168,9 @@
     XCTAssertTrue([fire waitForExistenceWithTimeout:60]);
     XCTAssertTrue(_app.staticTexts[@"What the mission asks for"].exists);
     XCTAssertFalse(_app.buttons[@"Fly"].exists);
-    for (NSString* name in @[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Pause", @"Next weapon", @"Throw", @"Next throwable", @"Next ammunition", @"Strike" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
+    for (NSString* name in @[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Pause", @"Next weapon", @"Throw Grenades", @"Next throwable", @"Next ammunition", @"Strike" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
     [self screenshot:@"mission-controls"];
-    [self checkApart:@[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Next weapon", @"Throw", @"Next throwable", @"Next ammunition", @"Strike" ]];
+    [self checkApart:@[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Next weapon", @"Throw Grenades", @"Next throwable", @"Next ammunition", @"Strike" ]];
 
     // Firing, and looking around with the finger that fires.
     [fire tap];
@@ -209,7 +209,7 @@
     [_app.buttons[@"Heal"] tap];
     [self status];
     XCTAssertFalse(_app.buttons[@"Heal"].exists);
-    for (NSString* name in @[ @"Next weapon", @"Throw", @"Strike" ]) [_app.buttons[name] tap];
+    for (NSString* name in @[ @"Next weapon", @"Throw Grenades", @"Strike" ]) [_app.buttons[name] tap];
     s = [self status];
     for (int i = 0; i < 3; ++i) XCTAssertEqual([s[@"more"][i] intValue], 1);
     XCTAssertFalse(_app.buttons[@"Boost"].exists || _app.buttons[@"Accept"].exists);
@@ -227,11 +227,12 @@
 - (void)testDrivingControls {
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"drive" ]];
     XCTAssertTrue([_app.buttons[@"Boost"] waitForExistenceWithTimeout:60]);
-    for (NSString* name in @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Heal" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
+    for (NSString* name in @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Heal", @"Use Grenades", @"Next throwable" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
     XCTAssertFalse(_app.buttons[@"Aim"].exists || _app.buttons[@"Reload"].exists);
     XCTAssertTrue(_app.staticTexts[@"64 km/h"].exists && _app.staticTexts[@"340 m"].exists);
+    XCTAssertEqualObjects(_app.staticTexts[@"hint"].label, @"Press the boost button to boost.");
     [self screenshot:@"driving-controls"];
-    [self checkApart:@[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Heal" ]];
+    [self checkApart:@[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Heal", @"Use Grenades", @"Next throwable" ]];
     [_app.buttons[@"Boost"] pressForDuration:0.4];
     [_app.buttons[@"Handbrake"] tap];
     NSDictionary* s = [self status];

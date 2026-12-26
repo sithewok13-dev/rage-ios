@@ -261,6 +261,7 @@ UIImage* imageOf(const app::AreaMap& map) {
         if ([scene isEqualToString:@"drive"]) {
             _preview.driving = _preview.stuck = true, _preview.speed = 64, _preview.boost = 0.5f, _preview.vehicleHealth = 1340, _preview.vehicleMaxHealth = 2000, _preview.vehicleWeapons = 2, _preview.vehicleAmmo = 640, _preview.vehicleWeapon = "Minigun Ammo", _preview.repairs = 1, _preview.prompt = "Get out";
             _preview.title.clear(), _preview.text.clear();
+            _preview.hintTouch = "Press the boost button to boost.", _preview.hintPad = "Press A to boost.";
         } else if ([scene isEqualToString:@"offer"]) {
             _preview.offer = true, _preview.offerTitle = "Name of the job", _preview.offerGiver = "Somebody";
             _preview.offerText = "What there is to do, in a few sentences, and what it is good for. It can be longer than one line, and then it goes on in the next.";
@@ -1597,6 +1598,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         } else {
             _haptics.reset();
         }
+        if (!_settings.hints) hud.hintTitle.clear(), hud.hintTouch.clear(), hud.hintPad.clear();
         if (!_settings.subtitles) hud.subtitle.clear(), hud.speaker.clear();
         cam.view = game::viewMatrix(v);
         cam.eye = v.eye, cam.fovY = v.fovY, cam.nearPlane = _level->tuning.nearPlane;

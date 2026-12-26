@@ -72,6 +72,8 @@ public:
     virtual bool closable() const { return true; }  // not while a bet is on the table
     void close() { closed_ |= closable(); }
     bool closed() const { return closed_; }
+    // What was done in it that counts for the achievements; see play/deeds.h.
+    std::vector<std::string> takeDeeds() { return std::exchange(deeds_, {}); }
     std::vector<std::string> takeSounds() { return std::exchange(sounds_, {}); }
     const std::string& focus() const { return focus_; }
 
@@ -80,6 +82,7 @@ protected:
     virtual void focused(const std::string& /*id*/) {}
     virtual bool shortcut(PadKey) { return false; }  // before anything else happens with it
     void sound(const std::string& name) { sounds_.push_back(name); }
+    void deed(const std::string& name) { deeds_.push_back(name); }
     // Every page goes through here, which keeps the focus on something that is there: `first` if it is gone.
     Page finish(Page page, const std::string& first);
     std::string focus_;
@@ -87,7 +90,7 @@ protected:
 
 private:
     void move(PadKey way);
-    std::vector<std::string> sounds_;
+    std::vector<std::string> sounds_, deeds_;
     Page last_;
 };
 

@@ -72,6 +72,7 @@ struct GameOptions {
     float aimAssist = 0;       // radians; shots this close to a bandit bend towards it. For touch and sticks
     bool trace = false;        // keep a log of events; see Game::log
     std::optional<Inventory::State> inventory;  // what the player brings along; otherwise what the level gives
+    class Deeds* deeds = nullptr;  // where to count for the achievements, in the campaign; see deeds.h
     Story* story = nullptr;    // the campaign this level is a part of; its map() must be that of the assets
     // Why the player cannot go to a level, for people; empty if he can. Null: anywhere.
     std::function<std::string(const std::string& map)> noWayTo;
@@ -115,6 +116,7 @@ struct HudState {
         int pair = 0, pairs = 0;
         float time = 0, hold = 0;     // 0..1: what is left of it, and how long both have held on
     } rise;
+    std::string hintTitle, hintTouch, hintPad;  // for new players, as said to who has the glass or a controller; hints.h
     float fade = 0;              // 1: black
     bool dead = false, complete = false;
     bool film = false;           // a cinematic has the picture
@@ -235,7 +237,7 @@ public:
     Vec3 playerEye() const { return motion_.feet + Vec3{0, 0, eyeHeight_ + motion_.stepOffset}; }
     bool playerAlive() const;
     // The player has fallen and may get up again; all goes on that slowly. Then with so much of his health, and spared for a moment.
-    void rising(bool on, float speed) { rising_ = on, pace_ = on ? speed : 1; }
+    void rising(bool on, float speed) { rising_ = on, slowed_ = on ? speed : 1; }
     bool rising() const { return rising_; }
     void rise(float share, float peace);
     bool playerCrouching() const { return crouching_; }
@@ -258,6 +260,7 @@ public:
         std::vector<VehicleEvent> events;  // for the sound
     };
     Car* car() { return car_.get(); }
+    const Car* car() const { return car_.get(); }
     // Puts the player into a vehicle at a place, whatever he had before.
     void seat(GameAssets::Car& kind, Vec3 at, float yaw);
     std::vector<Car*> otherCars();  // of the parts
@@ -297,6 +300,9 @@ public:
     std::vector<Vec3> carWay() const { return floorWay_.beyond(motion_.feet); }  // on from here, where only the bomb car gets through
     Vec3 wayAhead(float distance) const;  // that far along it, but not over the edge where a zipline begins
     Story* story() { return options_.story; }
+    Deeds* deeds() { return options_.deeds; }
+    void deed(std::string_view name, int n = 1);  // counts it
+    void news(std::string title, std::string text, float seconds) { news_.push_back({std::move(title), std::move(text), seconds}); }  // a message when there is room
 
     // ---- The campaign. The player took a way out and the picture is black: store(), Story::leave(), and on to
     // the next level.
@@ -439,6 +445,7 @@ public:
     void hum(uint64_t key, const std::string& sound, Vec3 at, float volume, float pitch) { hums_.push_back({key, &sound, at, volume, pitch}); }
     const std::vector<Hum>& hums() const { return hums_; }
     void sound(SoundCue cue) { sounds_.push_back(std::move(cue)); }
+    bool watching() const { return film_.running; }  // a cinematic of the level
     void silence(uint64_t owner);  // stops what goes on and on of its sounds
     void voice(const std::string& name, Vec3 at, uint64_t owner);
     void speak(const std::string& sample, Vec3 at, uint64_t owner);  // one recording; empty: be quiet
@@ -452,6 +459,8 @@ public:
     void impact(const TraceHit& hit, bool quiet = false, bool mark = true);  // mark: a hole stays there
     void tracer(Vec3 from, Vec3 to, Vec4 tint = {1, 0.85f, 0.5f, 0.8f}, float width = 1.6f);
     void flash(Vec3 at, float size, Vec3 direction = {});  // with a direction: a shot from a gun
+    void pace(float share) { pace_ = clampf(share, 0.05f, 1); }  // how fast time goes, of what is usual
+    bool burst(const std::string& effect, Vec3 at);  // one of those of addParticles; false if there are no pictures for it
     bool burst(Vec3 at, bool big);  // something goes up; false if there are no pictures for it
     void glow(Vec3 at, float size, Vec4 tint, float seconds);  // light that fades, in any colour
     void puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds);
@@ -476,6 +485,7 @@ private:
     bool drawOwnFlash(Vec3 tip, Vec3 forward, DynamicFrame& frame) const;
     void drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerson) const;  // people: frame.world[first..last)
 
+    void slain(Bandit& who, const HitBox* where, EntityId by, bool unaware);  // deeds.cpp
     void movePlayer(const GameInput& in);
     void tendHealth(const GameInput& in);
     void useThings(const GameInput& in);
@@ -707,7 +717,7 @@ private:
     Vec3 stepOver_;     // where to, over the upper end of one; zero for not
     std::string stepSound_, painSound_, music_;
     bool rising_ = false;
-    float pace_ = 1;
+    float slowed_ = 1;  // by that, besides pace_
     uint64_t musicUntil_ = 0;
     GameInput tapped_;  // buttons pressed since the last step
     // Movers under way on their splines.
@@ -804,6 +814,10 @@ private:
 
     std::vector<SoundCue> sounds_;
     std::vector<std::string> log_;
+    float pace_ = 1;
+    friend class Means;
+    std::string means_;                       // see deeds.h
+    std::map<std::string, int> killsWith_;    // of one turret, bomb car or such
     std::deque<Effect> effects_, marks_;  // where `show_` has nothing
     ParticleShow show_;
     uint64_t shots_ = 0;

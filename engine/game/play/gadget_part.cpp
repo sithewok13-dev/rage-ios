@@ -13,6 +13,7 @@
 #include <cmath>
 #include <map>
 
+#include "engine/game/play/deeds.h"
 #include "engine/game/play/bomb_car.h"
 #include "engine/game/play/enemy_turret.h"
 #include "engine/game/play/gadget.h"
@@ -518,6 +519,7 @@ private:
 
     static void fire(Game& g, Placed& p) {
         const WeaponDef& w = p.def.weapon;
+        const Means means(g, (p.bot() ? "bot " : "turret ") + std::to_string(p.sound));
         const Vec3 from = p.muzzle(), eye = p.eye();
         g.sound(w.shotSound, from, p.sound, "weapon");
         g.flash(from, 22);
@@ -563,6 +565,7 @@ private:
         g.log(r.signal > 0 ? "set off the car" : "lost the car");
         spent_.push_back(std::move(remote_));
         g.placePlayer(g.playerFeet(), yaw);
+        const Means means(g, "bomb car " + std::to_string(g.world().tick()));
         if (goesOff) g.explode(bomb, at, g.world().player());
     }
 

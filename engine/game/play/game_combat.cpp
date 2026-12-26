@@ -1,6 +1,7 @@
 // The part of Game that deals with weapons: what the player holds, throws, hits and picks up, and what flies
 // through the level.
 #include "engine/game/town/town_part.h"
+#include "engine/game/play/deeds.h"
 #include "engine/game/play/part.h"
 
 namespace rage::game {
@@ -828,6 +829,9 @@ void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, V
     if (by == world_->player() && !who.quarry()) return;
     if (const Bandit* other = banditAt(by); other && who.friendly() && other->friendly() && who.quarry() == other->quarry()) return;
     harmKinds_ = who.struckBy = kinds;
+    const bool unaware = !who.fighting();
+    const Entity* const self = world_->get(who.entity());
+    const bool alive = self && self->actor && !self->actor->dead;
     if (kinds & kHarmEmp) who.shortOut(*this);
     if (kinds & kHarmElectric) glow(at, 46, {0.4f, 0.65f, 1, 0.9f}, 0.25f);
     bool stopped = false;
@@ -842,10 +846,12 @@ void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, V
     who.turnOn(*this, by);
     who.hurt(*this, where, by == world_->player() ? playerEye() : at - direction * 100);
     world_->damage(who.entity(), damage, by);
+    if (const Entity* e = world_->get(who.entity()); alive && e && e->actor && e->actor->dead) slain(who, where, by, unaware);
     harmKinds_ = kHarmHealth;
 }
 
 void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
+    const Means means(*this, means_.empty() && by == world_->player() ? def.name : means_);
     sound(def.breakSound, at);
     log("explosion of " + def.name);
     const bool cold = def.trail == ProjectileDef::Trail::Plasma || ((def.blastHarm & (kHarmElectric | kHarmEmp)) && !(def.blastHarm & kHarmExplosion));

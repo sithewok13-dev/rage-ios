@@ -371,7 +371,7 @@ bool Game::cutsOff(const Entity& mover) const {
 
 void Game::update(float dt, const GameInput& input) {
     if (!world_) return;
-    if (dt > 0) rest_ += std::min(dt, 0.1f) * pace_;
+    if (dt > 0) rest_ += std::min(dt, 0.1f) * pace_ * slowed_;
     // A display at the same rate as the game must not alternate between no step and two because of small errors.
     if (std::fabs(rest_ - kStep) < 0.002f) rest_ = kStep;
     GameInput in = input;
@@ -412,6 +412,8 @@ void Game::step(const GameInput& input) {
         before_ = motion_.feet, eyeBefore_ = eyeHeight_;
         return;
     }
+    if (Screen* const s = screen())
+        for (const std::string& what : s->takeDeeds()) deed(what);
     for (const auto& p : parts_)
         if (p->holds(*this)) return;
     ++ticks_;
@@ -1458,6 +1460,7 @@ GameView Game::view() const {
     if (driving()) {
         const CameraView c = car_->camera.view(ahead_);
         v.eye = c.eye, v.yaw = c.yaw, v.pitch = c.pitch, v.fovY = c.fovY;
+        for (const auto& p : parts_) p->camera(*this, v, ahead_);
         return v;
     }
     v.eye = lerp(before_, motion_.feet, ahead_) + Vec3{0, 0, eyeBefore_ + (eyeHeight_ - eyeBefore_) * ahead_ + motion_.stepOffset};

@@ -24,6 +24,7 @@ struct Settings {
     // Sound, 0..1.
     float music = 1, effects = 1, voices = 1;
     bool subtitles = true;
+    bool hints = true;  // for new players: which button does what
     // Picture.
     int framesPerSecond = 60;  // 30, 60 or 120
     Picture picture = Picture::Automatic;
