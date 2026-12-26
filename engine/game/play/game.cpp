@@ -209,6 +209,7 @@ void Game::checkpoint() {
     if (on) safeLocal_ = on->axis.toLocal(motion_.feet - on->origin);
     safeYaw_ = yaw_;
     calmFor_ = 0;
+    lately_.clear();
 }
 
 void Game::update(float dt, const GameInput& input) {
@@ -724,33 +725,31 @@ void Game::unlockSafePlace() {
     now.obstacles = boxes.data(), now.obstacleCount = boxes.size();
     NavScratch scratch;
     NavPath path;
+    const Capsule body{kRadius, kStandHeight};
     const auto leads = [&](Vec3 from, const NavOptions& how) {
         if (!assets_.nav.findPath(from, last, how, scratch, path) || !path.complete) return false;
-        // A search lets one out of what one is in, on any side. But who stands in a gate, or close to it, may not be through.
+        // A search lets one out of the box that one is in, on any side. But who stands at a gate may not be through.
         for (size_t i = 0; i < how.obstacleCount; ++i) {
             const Aabb& b = how.obstacles[i];
             if (from.x < b.min.x - r || from.x > b.max.x + r || from.y < b.min.y - r || from.y > b.max.y + r) continue;
-            Vec3 at = from;
+            Contact c;
+            if (LevelSolids::Query(*solids_, Mover::Player, world_->player()).deepest(body, from, 3, c)) return false;
+            Vec3 at = from + Vec3{0, 0, 40};
+            float gone = 0;
             for (const NavPoint& p : path.points) {
-                const Vec3 to = p.position;
-                float in = 0, out = 1;
-                for (int k = 0; k < 3; ++k) {
-                    const float lo = b.min[k] - (k == 2 ? kStandHeight : 0), hi = b.max[k] - (k == 2 ? 18 : 0), d = to[k] - at[k];
-                    if (std::fabs(d) < 1e-4f) {
-                        if (at[k] <= lo || at[k] >= hi) out = -1;
-                        continue;
-                    }
-                    in = std::max(in, std::min((lo - at[k]) / d, (hi - at[k]) / d)), out = std::min(out, std::max((lo - at[k]) / d, (hi - at[k]) / d));
-                }
-                if (in < out) return false;
-                at = to;
+                const Vec3 to = p.position + Vec3{0, 0, 40};
+                TraceHit hit;
+                EntityId what = kNoEntity;
+                if (solids_->trace(at, to, kContentsSolid | kContentsPlayerClip, hit, &what) && what != kNoEntity) return false;
+                gone += length(to - at), at = to;
+                if (gone > 200) break;
             }
+            break;
         }
         return true;
     };
     // Where the path data know of no way at all they cannot tell.
     if (!leads(safePlace_, open) || leads(safePlace_, now)) return;
-    const Capsule body{kRadius, kStandHeight};
     // Once past the gate he stayed there: few searches find the first place, which counts in a large level.
     size_t shut = 0, end = lately_.size() - 1;
     while (shut < end) {

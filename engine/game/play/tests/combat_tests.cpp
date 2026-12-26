@@ -426,3 +426,24 @@ TEST(the_dead_do_not_stand_up_behind_a_shut_gate) {
         CHECK(r.logged("the way back is shut") - before == int(shut));
     }
 }
+
+// Who was last at peace on a lift that has sides wakes up on it, wherever he was before.
+TEST(the_sides_of_a_lift_are_no_shut_gate) {
+    Rig r;
+    floorPaths(r, {});
+    const auto was = r.assets.shapes;
+    r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> {
+        return name == "test/lift" ? makeShape(boxes({{{-60, -60, -10}, {60, 60, 0}, 0x1}, {{-60, -60, 0}, {-55, 60, 90}, 0x1}, {{-60, -60, 0}, {60, -55, 90}, 0x1}})) : was(name);
+    };
+    CHECK(r.start(entity("lift", "idMover", at(600, 0, 1) + "clipModelInfo = { clipModelName = \"test/lift\"; }")));
+    r.run(5);
+    r.game->placePlayer({300, 0, 1}, 0), r.run(2);
+    r.game->placePlayer({600, 0, 3}, 0), r.run(5);
+    r.game->placePlayer({900, 0, 1}, 0), r.run(2);
+    r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+    r.run(0.1);
+    r.game->respawn();
+    CHECK(std::fabs(r.game->playerFeet().x - 600) < 30);
+    r.run(0.1);
+    CHECK(!r.logged("the way back is shut"));
+}
