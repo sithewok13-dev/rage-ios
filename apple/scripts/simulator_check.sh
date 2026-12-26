@@ -51,13 +51,20 @@ sleep 4
 screenshot instructions
 check 's["panel"] and not s["folderFound"] and s["frames"] > 10 and not s["gpuError"]'
 
+echo "== drawing in one pass does not work here, and two passes take over by themselves"
+log="$docs/Rage log.txt"
+check 's["twoPasses"] and s["onePassFailure"]'
+grep "Drawing: trying one pass" "$log"
+grep "Drawing: one pass does not work here" "$log"
+
 echo "== with a Rage folder"
 mkdir -p "$docs/Rage/base"
 launch
 wait_for "$docs/status.json" 60
 sleep 4
 screenshot folder-found
-check 's["panel"] and s["folderFound"]'
+check 's["panel"] and s["folderFound"] and s["twoPasses"]'
+grep "Drawing: two passes, as one did not work before" "$log"
 rm -rf "$docs/Rage"
 
 echo "== walking through the test level"
@@ -68,8 +75,25 @@ screenshot test-level
 check 's["level"] == "Test level" and s["grounded"] and s["feet"][0] > 10 and s["drawsVisible"] > 3 and not s["gpuError"]'
 cp "$docs/status.json" "$out/status.json"
 
+echo "== the first frame fails, and the picture is still right"
+read -r name pos yaw pitch extra < <(grep -v '^#' "$here/poses.txt")
+launch -RageAutoStart YES -RageTestDrawing fail -RageCapture YES -RagePose "$pos,$yaw,$pitch" ${extra:+-RageEffects YES}
+wait_for "$docs/capture.png" 60
+wait_for "$docs/status.json" 10
+check 's["twoPasses"] and "first frame" in s["onePassFailure"] and s["frames"] > 0 and not s["gpuError"]'
+grep "does not work here (the first frame failed" "$log"
+cp "$docs/capture.png" "$out/capture-switched.png"
+python3 "$here/compare_images.py" "$refs/$name.png" "$out/capture-switched.png" "$out/diff-switched.png"
+
+echo "== the app ends while one pass is tried"
+launch -RageTestDrawing die || true
+sleep 5
+launch
+wait_for "$docs/status.json" 60
+check 's["twoPasses"]'
+grep "the app ended while it was tried" "$log"
+
 echo "== the log tells of a crash"
-log="$docs/Rage log.txt"
 for how in signal exception; do
   launch -RageAutoStart YES -RageTestCrash $how
   for _ in $(seq 60); do grep -q -E 'CRASH|!! ERROR' "$log" && break; sleep 1; done

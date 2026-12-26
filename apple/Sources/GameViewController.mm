@@ -137,6 +137,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     CFTimeInterval _poolTime, _logTime;
     double _logWorst, _logFrames;
     std::string _gpuErrorTold;
+    BOOL _onePassTrial, _onePassSettled;
     BOOL _inBackground, _giveUpLater;  // later: a memory warning came in the background
     DynamicFrame _show;  // see RageEffects
 
@@ -163,7 +164,8 @@ UIImage* imageOf(const app::AreaMap& map) {
 
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     std::string error;
-    _renderer = MetalRenderer::create(device, error);
+    _settings = loadAppSettings();
+    [self createRenderer:device error:error];
 
     _view = [[MTKView alloc] initWithFrame:self.view.bounds device:device];
     _view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -221,7 +223,6 @@ UIImage* imageOf(const app::AreaMap& map) {
     _menuView.onCommand = ^(const app::MenuCommand& c) { [weak obey:c]; };
     _menuView.onPage = ^{ [weak menuTurned]; };
     _phoneHaptics = [PhoneHaptics new];
-    _settings = loadAppSettings();
     [self applySettings];
 
     if (!_renderer) {
@@ -415,12 +416,80 @@ UIImage* imageOf(const app::AreaMap& map) {
 
 // ---- Settings -------------------------------------------------------------------------------
 
+// One pass is only tried where it has not failed before. While it is on trial a note is kept, so that even a crash
+// happens once at most. Another version of the app or of iOS may do better and starts afresh.
+static NSString* const kOnePassFailed = @"RageOnePassFailed";
+static NSString* const kOnePassTrial = @"RageOnePassTrial";
+
+static NSString* onePassVersion() {
+    return [NSString stringWithFormat:@"%@, %@", [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"], NSProcessInfo.processInfo.operatingSystemVersionString];
+}
+
+- (void)onePassTrial:(BOOL)on {
+    NSUserDefaults* kept = NSUserDefaults.standardUserDefaults;
+    _onePassTrial = on;
+    if (on) [kept setObject:onePassVersion() forKey:kOnePassTrial];
+    else [kept removeObjectForKey:kOnePassTrial];
+    [kept synchronize];  // before anything can go wrong
+}
+
+- (void)onePassFailed:(const std::string&)why {
+    _onePassSettled = YES;
+    runlog::line("Drawing: one pass does not work here (%s); two passes from now on", why.c_str());
+    [NSUserDefaults.standardUserDefaults setObject:onePassVersion() forKey:kOnePassFailed];
+    [self onePassTrial:NO];
+}
+
+- (void)createRenderer:(id<MTLDevice>)device error:(std::string&)error {
+    NSUserDefaults* kept = NSUserDefaults.standardUserDefaults;
+    auto passes = MetalRenderer::Passes::Try;
+    NSString* const test = [kept stringForKey:@"RageTestDrawing"];
+    if (test) [kept removeObjectForKey:kOnePassFailed];
+    if ([test isEqualToString:@"fail"]) {
+        passes = MetalRenderer::Passes::TestFail;
+    } else if (_settings.twoPasses) {
+        runlog::line("Drawing: two passes, as set");
+        passes = MetalRenderer::Passes::Two;
+    } else if ([[kept stringForKey:kOnePassFailed] isEqualToString:onePassVersion()]) {
+        runlog::line("Drawing: two passes, as one did not work before");
+        passes = MetalRenderer::Passes::Two;
+    } else if ([[kept stringForKey:kOnePassTrial] isEqualToString:onePassVersion()]) {
+        [self onePassFailed:"the app ended while it was tried"];
+        passes = MetalRenderer::Passes::Two;
+    }
+    _onePassSettled = passes == MetalRenderer::Passes::Two;
+    if (_onePassSettled) {
+        _renderer = MetalRenderer::create(device, passes, error);
+        return;
+    }
+    runlog::line("Drawing: trying one pass");
+    [self onePassTrial:YES];
+    if ([test isEqualToString:@"die"]) _exit(1);
+    _renderer = MetalRenderer::create(device, passes, error);
+    if (_renderer && _renderer->twoPasses()) [self onePassFailed:_renderer->onePassFailure()];
+    else [self onePassTrial:NO];
+}
+
+// Before and after each frame until the first one with a level is known to be good or bad.
+- (void)watchOnePass:(BOOL)drawing {
+    if (_onePassSettled) return;
+    if (!_renderer->onePassFailure().empty()) return [self onePassFailed:_renderer->onePassFailure()];
+    if (_renderer->onePassProven()) {
+        _onePassSettled = YES;
+        runlog::line("Drawing: one pass works");
+        [self onePassTrial:NO];
+    } else if (drawing && !_renderer->twoPasses() && !_onePassTrial) {
+        [self onePassTrial:YES];
+    }
+}
+
 - (void)applySettings {
     _controls.leftHanded = _settings.leftHanded;
     [_gameButtons setSize:_settings.buttonSize leftHanded:_settings.leftHanded];
     [NSLayoutConstraint deactivateConstraints:_settings.leftHanded ? _actionsRight : _actionsLeft];
     [NSLayoutConstraint activateConstraints:_settings.leftHanded ? _actionsLeft : _actionsRight];
     if (_level && _level->play) _level->play->apply(_settings);
+    if (_renderer) _renderer->useTwoPasses(_settings.twoPasses);
     if (_renderer) _renderer->setQuality(RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))));
     [self updateFrameRate];
     [self updateResolution];
@@ -1423,6 +1492,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     _time += dt;
     std::shared_ptr<GpuScene> gpu = _level ? _level->gpu : nullptr;
     if (gpu && playing && !_loading && _settings.pictureScale() == 0 && _resolution.add(float(_renderer->stats().gpuMs), dt)) [self updateResolution];
+    [self watchOnePass:gpu != nullptr];
     _renderer->draw(view, gpu, cam, moving);
     double cpu = (CACurrentMediaTime() - now) * 1000;
     _cpuMs += (cpu - _cpuMs) * 0.05;
@@ -1494,6 +1564,7 @@ UIImage* imageOf(const app::AreaMap& map) {
         @"drawsVisible" : @(s.drawsVisible), @"drawsTotal" : @(s.drawsTotal), @"drawCalls" : @(s.drawCalls),
         @"triangles" : @(s.triangles), @"level" : _level ? str(_level->name) : @"", @"gpuError" : str(error),
         @"feet" : @[ @(f.x), @(f.y), @(f.z) ], @"grounded" : @(_camera.grounded()),
+        @"twoPasses" : @(_renderer->twoPasses()), @"onePassFailure" : str(_renderer->onePassFailure()),
         @"device" : _view.device.name, @"nativeBC" : @(_renderer->nativeBC()), @"panel" : @(![self uncovered]), @"menu" : _menuView.hidden ? @"" : str(_menuView.menu.title()), @"settings" : str(_settings.text()),
         @"yaw" : @(_camera.yaw()), @"pitch" : @(_camera.pitch()), @"flying" : @(_camera.mode() == CameraController::Mode::Fly),
         @"controller" : [self gamepad].controller.vendorName ?: @"",

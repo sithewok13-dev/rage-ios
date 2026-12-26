@@ -216,6 +216,11 @@ fragment half4 fadeFragmentTwoPasses(FadeVaryings in [[stage_in]], uint sample [
     return fade(in, behind.read(uint2(in.position.xy), sample).r, frame, mat, albedo, repeating);
 }
 
+// To find out whether an attachment can be read while drawing: one triangle leaves a distance, a second one shows it.
+vertex float4 tryVertex(uint vid [[vertex_id]]) { return float4(vid == 1 ? 3 : -1, vid == 2 ? 3 : -1, 0.5, 1); }
+fragment ScenePixel tryWrite() { return {half4(0, 0, 0, 1), 0.75f}; }
+fragment half4 tryRead(float behind [[color(1)]]) { return half4(half(behind), 1, 0, 1); }
+
 // Which page each pixel wants; read back by the CPU. See PageStreamer::Seen.
 fragment uint2 pageFragment(Varyings in [[stage_in]], constant FrameUniforms& frame [[buffer(BufferFrame)]],
                             constant MaterialUniforms& mat [[buffer(BufferMaterial)]]) {

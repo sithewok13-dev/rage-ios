@@ -29,6 +29,7 @@ struct Settings {
     Picture picture = Picture::Automatic;
     Detail detail = Detail::High;  // of smoke, fire, shadows and colours: RenderQuality::of
     bool showFrameRate = true;
+    bool twoPasses = false;  // the careful way to draw what fades; the app takes it by itself where the other fails
     // Of the game's own four, from the easiest.
     int difficulty = 1;
     // Whether a new game starts with waking up and the ride to the first settlement, or there.
