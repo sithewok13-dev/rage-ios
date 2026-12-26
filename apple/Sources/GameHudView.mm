@@ -30,6 +30,9 @@ static NSString* text(const std::string& s) {
     UILabel* _speech;
     UILabel* _distance;
     CAShapeLayer* _arrow;
+    CAShapeLayer* _rise[2];  // the ways for the thumbs, or where they hold on
+    CAShapeLayer* _held[2];
+    CAShapeLayer* _riseTime;
     UIView* _offer;
     UILabel* _offerTitle;
     UILabel* _offerText;
@@ -84,6 +87,14 @@ static NSString* text(const std::string& s) {
         [arrow addLineToPoint:CGPointMake(-7, 7)];
         [arrow closePath];
         _arrow.path = arrow.CGPath;
+        for (int i = 0; i < 2; ++i) {
+            _rise[i] = [self line:5 color:UIColor.whiteColor];
+            _held[i] = [self line:9 color:[UIColor colorWithRed:0.4 green:0.8 blue:1 alpha:1]];
+            _held[i].path = [UIBezierPath bezierPathWithArcCenter:CGPointZero radius:62 startAngle:-M_PI_2 endAngle:1.5 * M_PI clockwise:YES].CGPath;
+            _rise[i].opacity = _held[i].opacity = 0;
+        }
+        _riseTime = [self line:6 color:UIColor.whiteColor];
+        _riseTime.opacity = 0;
         _offer = [UIView new];
         _offer.backgroundColor = [UIColor colorWithWhite:0.05 alpha:0.8];
         _offer.layer.cornerRadius = 14;
@@ -188,6 +199,47 @@ static void put(UILabel* label, NSString* s) {
     if (![label.text isEqualToString:s]) label.text = s;
 }
 
+// An arrow for each thumb, pointing up, or a circle to hold on to.
+static CGPathRef risePath(bool arrow) {
+    static const CGPathRef both[2] = {
+        CGPathRetain([UIBezierPath bezierPathWithArcCenter:CGPointZero radius:48 startAngle:0 endAngle:2 * M_PI clockwise:YES].CGPath), [] {
+            UIBezierPath* p = [UIBezierPath bezierPath];
+            [p moveToPoint:CGPointMake(0, 52)];
+            [p addLineToPoint:CGPointMake(0, -48)];
+            [p moveToPoint:CGPointMake(-36, -14)];
+            [p addLineToPoint:CGPointMake(0, -52)];
+            [p addLineToPoint:CGPointMake(36, -14)];
+            return CGPathRetain(p.CGPath);
+        }()};
+    return both[arrow];
+}
+
+- (void)showRise:(const HudState&)hud {
+    const HudState::Rise& r = hud.rise;
+    const CGFloat w = self.bounds.size.width, y = self.bounds.size.height * 0.6;
+    UIColor* const good = [UIColor colorWithRed:0.4 green:0.8 blue:1 alpha:1];
+    for (int i = 0; i < 2; ++i) {
+        const bool done = i ? r.rightDone : r.leftDone;
+        const int way = i ? r.right : r.left;
+        _rise[i].opacity = !r.on || !(r.arrows || r.holding) ? 0 : r.arrows && done ? 0.35 : 1;
+        _held[i].opacity = r.on && r.holding ? 1 : 0;
+        if (!r.on) continue;
+        _rise[i].lineWidth = r.arrows ? 11 : 5;
+        _rise[i].path = risePath(r.arrows);
+        _rise[i].position = _held[i].position = CGPointMake(w * (i ? 0.8 : 0.2), y);
+        _rise[i].affineTransform = CGAffineTransformMakeRotation(r.arrows ? M_PI_2 * (way - 1) : 0);
+        _rise[i].strokeColor = (r.wrong && !done ? UIColor.systemRedColor : done || r.holding ? good : UIColor.whiteColor).CGColor;
+        _held[i].strokeEnd = r.hold;
+    }
+    _riseTime.opacity = r.on && (r.arrows || r.holding) ? 0.9 : 0;
+    if (!r.on) return;
+    UIBezierPath* line = [UIBezierPath bezierPath];
+    [line moveToPoint:CGPointMake(w / 2 - 90, y)];
+    [line addLineToPoint:CGPointMake(w / 2 - 90 + std::max(1.0, 180.0 * r.time), y)];
+    _riseTime.path = line.CGPath;
+    _riseTime.strokeColor = (r.time < 0.3f ? UIColor.systemRedColor : UIColor.whiteColor).CGColor;
+}
+
 - (void)show:(const HudState&)hud fovY:(float)fovY {
     [CATransaction begin];
     CATransaction.disableActions = YES;
@@ -233,6 +285,7 @@ static void put(UILabel* label, NSString* s) {
     _healthBar.frame = CGRectMake(back.origin.x, back.origin.y, back.size.width * part, back.size.height);
     _healthBar.backgroundColor = (part > 0.35 ? [UIColor colorWithRed:0.95 green:0.6 blue:0.25 alpha:1] : UIColor.systemRedColor).CGColor;
     _healthBack.opacity = _healthBar.opacity = hud.film ? 0 : 1;
+    [self showRise:hud];
     // Straight up is straight ahead.
     const bool way = hud.way && !hud.offer && !out;
     _arrow.opacity = way ? 1 : 0;
@@ -262,6 +315,7 @@ static void put(UILabel* label, NSString* s) {
         if (hud.throwables > 0) [gear addObject:[NSString stringWithFormat:@"%@ %d", text(hud.throwable), hud.throwables]];
         if (hud.gadgets > 0) [gear addObject:hud.gadgets > 1 ? [NSString stringWithFormat:@"%@ %d", text(hud.gadget), hud.gadgets] : text(hud.gadget)];
         if (hud.stronger > 0) [gear addObject:[NSString stringWithFormat:@"Damage boost %d s", int(std::ceil(hud.stronger))]];
+        if (hud.defib >= 0) [gear addObject:hud.defibs > 1 ? [NSString stringWithFormat:@"Defibrillator x%d", hud.defibs] : hud.defibs > 0 ? @"Defibrillator ready" : [NSString stringWithFormat:@"Defibrillator %d%%", int(hud.defib * 100)]];
         if (hud.money > 0) [gear addObject:[NSString stringWithFormat:@"$%d", hud.money]];
     }
     put(_gear, [gear componentsJoinedByString:@"   "]);
@@ -278,8 +332,10 @@ static void put(UILabel* label, NSString* s) {
     }
     put(_objective, hud.film ? @"" : text(hud.objective));
     put(_prompt, hud.offer ? @"" : text(hud.prompt));
-    put(_title, hud.dead ? @"You died" : hud.offer ? @"" : text(hud.title));
-    put(_message, hud.dead || hud.offer ? @"" : text(hud.text));
+    const bool dead = hud.dead && !hud.rise.on;
+    put(_title, dead ? @"You died" : hud.offer ? @"" : text(hud.title));
+    NSString* const holdOn = _usingPad && hud.rise.holding ? @"Hold both triggers" : _usingPad && hud.rise.arrows ? @"Push both sticks the way the arrows point" : nil;
+    put(_message, holdOn ? holdOn : dead || hud.offer ? @"" : text(hud.text));
     put(_speech, hud.subtitle.empty() || hud.offer ? @"" : hud.speaker.empty() ? text(hud.subtitle) : [NSString stringWithFormat:@"%@: %@", text(hud.speaker), text(hud.subtitle)]);
     // Below a message, or in its place.
     const CGFloat y = _title.text.length || _message.text.length ? CGRectGetMaxY(_message.frame) - 8 : CGRectGetMinY(_title.frame) + 14;

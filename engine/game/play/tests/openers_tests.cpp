@@ -1,6 +1,7 @@
 #include <algorithm>
 
 #include "engine/game/play/openers.h"
+#include "engine/game/world/entities_regime.h"
 #include "engine/game/world/tests/world_rig.h"
 
 using namespace rage;
@@ -173,4 +174,58 @@ TEST(a_trigger_for_somebody_else_opens_nothing_for_the_player) {
         o.read("void let_in( entity a, entity b ) { $door.open( $player1 ); }");
         CHECK(o.find(r.world, *r.world.find("door"), {}) == (other ? kNoEntity : r.world.find("touch")->id));
     }
+}
+
+TEST(the_way_through_a_field_leads_to_the_core_that_feeds_it) {
+    // Panels of the same net cannot be shot, nor can what only a grenade harms.
+    test::Rig r;
+    CHECK(r.load(entity("field", "idDynamicEntity", at(1000, 0, 0)) + entity("off", "idTarget_Remove", at(0, 0, 0) + targets({"field"})) + entity("relay", "idTarget_Count", at(0, 0, 0) + targets({"off"})) +
+                 entity("panel", "idRegimeTile", at(990, 0, 0) + "damageable = false; " + targets({"relay"})) + entity("hard", "idRegimeTile", at(980, 0, 0) + "damageable = true; nonEMPDamageScale = 0; " + targets({"relay"})) +
+                 entity("core", "idRegimeTile", at(300, 0, 0) + "damageable = true; nonEMPDamageScale = 1; maxHealth = 20; powerDownTime = -1; " + targets({"relay"}))));
+    r.steps(2);
+    const Openers o;
+    CHECK(o.find(r.world, *r.world.find("field"), {}) == r.world.find("core")->id);
+    tileOf(r.world.find("core"))->setPower(r.world, *r.world.find("core"), false, kNoEntity);
+    CHECK(o.find(r.world, *r.world.find("field"), {}) == kNoEntity);
+}
+
+TEST(a_core_may_feed_a_field_along_a_whole_corridor) {
+    std::string all = entity("field", "idDynamicEntity", at(1000, 0, 0)) + entity("off", "idTarget_Remove", at(0, 0, 0) + targets({"field"})) +
+                      entity("core", "idRegimeTile", at(300, 0, 0) + "damageable = true; nonEMPDamageScale = 1; maxHealth = 20; powerDownTime = -1; " + targets({"panel_0"}));
+    for (int i = 0; i < 40; ++i) all += entity("panel_" + std::to_string(i), "idRegimeTile", at(i * 10, 0, 0) + "targets = { num = 2; item[0] = \"" + (i < 39 ? "panel_" + std::to_string(i + 1) : std::string("off")) + "\"; item[1] = \"panel_0\"; }");
+    test::Rig r;
+    CHECK(r.load(all));
+    r.steps(2);
+    CHECK(Openers().find(r.world, *r.world.find("field"), {}) == r.world.find("core")->id);
+}
+
+TEST(a_fence_is_switched_off_by_a_shot_where_its_lever_is_behind_it) {
+    test::Rig r;
+    CHECK(r.load(entity("fence", "idTrigger_Hurt", at(1000, 0, 0) + kBox) + entity("wire", "idDynamicEntity", at(1000, 0, 0) + "scriptObject = { type = \"toggle\"; trigger_hurt = \"fence\"; }") +
+                 entity("lever", "idTrigger", at(1100, 0, 0) + kBox + targets({"wire"})) + entity("box", "idTrigger_TakeDamage", at(1200, 0, 0) + kBox + "damageDef = \"damage/bolt\"; triggerOnce = true; " + targets({"lever"}))));
+    r.steps(2);
+    const Openers o;
+    Entity &lever = *r.world.find("lever"), &box = *r.world.find("box");
+    CHECK(o.find(r.world, *r.world.find("fence"), {}) == lever.id);
+    CHECK(Openers::isTarget(r.world, box) && Openers::isShot(r.world, box) && !Openers::isTarget(r.world, lever));
+    CHECK(o.find(r.world, *r.world.find("fence"), {}, {lever.id}) == box.id);
+    CHECK(o.find(r.world, *r.world.find("fence"), {}, {lever.id, box.id}) == kNoEntity);
+    box.activatable = false;
+    CHECK(o.find(r.world, *r.world.find("fence"), {}, {lever.id}) == kNoEntity);
+}
+
+TEST(somebody_with_orders_may_be_the_one_who_opens) {
+    test::Rig r;
+    CHECK(r.load(entity("door", "idDoor_Animated", at(1000, 0, 0) + "locked = true; playerUsable = false;") + entity("step", "idTrigger", at(300, 0, 0) + kBox + targets({"orders"})) +
+                 entity("orders", "idTarget_ActionScript", at(0, 0, 0) + "actionScript = { num = 3; item[0] = { eventName = \"action_Wait\"; parms = { num = 1; item[0] = { type = 2; } } } item[1] = { eventName = \"action_Trigger\"; parms = { num = 1; item[0] = { type = 3; strVal = \"$door\"; } } } item[2] = { eventName = \"action_Trigger\"; } }")));
+    r.steps(2);
+    CHECK(Openers().find(r.world, *r.world.find("door"), {}) == r.world.find("step")->id);
+}
+
+TEST(what_puts_a_barrier_there_does_not_take_it_away) {
+    test::Rig r;
+    CHECK(r.load(entity("bar", "idDynamicEntity", at(1000, 0, 0)) + entity("puts", "idTarget_Show", at(0, 0, 0) + targets({"bar"})) + entity("takes", "idTarget_Hide", at(0, 0, 0) + targets({"bar"})) +
+                 entity("behind", "idTrigger", at(900, 0, 0) + kBox + targets({"puts"})) + entity("before", "idTrigger", at(300, 0, 0) + kBox + targets({"takes"}))));
+    r.steps(2);
+    CHECK(Openers().find(r.world, *r.world.find("bar"), {1000, 0, 0}) == r.world.find("before")->id);
 }

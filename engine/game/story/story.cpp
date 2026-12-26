@@ -6,6 +6,7 @@
 #include <tuple>
 
 #include "engine/game/world/entities.h"
+#include "engine/game/world/entities_common2.h"
 
 namespace rage::game {
 namespace {
@@ -541,7 +542,16 @@ std::string Story::behind(World& world, std::set<std::string> front) {
         for (const Entity& e : world.entities()) {
             if (!e.active || seen.count(lowerName(e.name))) continue;
             const bool screen = e.className == "idGuiEntity" && e.fields.boolean("usable") && front.count(lowerName(e.fields.text("target"))) != 0;  // perhaps not yet
-            if (!screen && std::none_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return front.count(lowerName(t)) != 0; })) continue;
+            // Or somebody whose death it is. While he is not there yet, whatever brings him.
+            const bool falls = e.actor && !e.actor->dead && front.count(lowerName(e.fields.text("aiEditable.death.trigger"))) != 0;
+            if (falls && e.present()) return e.name;
+            if (falls) {
+                before.insert(lowerName(e.name));
+                continue;
+            }
+            const std::vector<std::string> ordered = orderedTriggers(e);
+            const auto leads = [&](const std::string& t) { return front.count(lowerName(t)) != 0; };
+            if (!screen && std::none_of(e.targets.begin(), e.targets.end(), leads) && std::none_of(ordered.begin(), ordered.end(), leads)) continue;
             if (e.className == "idAnimatedInteractable") continue;  // the makers' own way out, inside the walls
             if (screen || e.clip || world.promptOf(e)) return e.name;
             before.insert(lowerName(e.name));
@@ -791,7 +801,7 @@ Objective Story::objective(World& world) {
     if (const Field* job = o.hasPlace ? nullptr : decls_.find("job", o.job))
         for (const Field* c : job->list("edit.completion")) {
             const std::string other = c->text("jobDecl");
-            if (o.hasPlace || other.empty() || jobs_.state(other) != JobState::None) continue;
+            if (o.hasPlace || other.empty() || (jobs_.state(other) != JobState::None && jobs_.state(other) != JobState::Failed)) continue;  // a lost one is to be had again
             there(person([&](const Interactions& all) {
                 const TalkChoice t = chooseTalk(all, jobs_, query(), heard_);
                 return t.what == TalkChoice::What::Offer && (sameName(t.item->job, other) || leadsTo(t.item->job, other));
@@ -904,6 +914,11 @@ const Entity* Story::wayOut(World& world, const std::function<bool(const std::st
     return nullptr;
 }
 
+// Who goes ahead as long as this is the newest note, and waits for the player.
+const std::vector<std::pair<const char*, const char*>> kGuides = {{"jobnote/wl1/wspr/prison/3_help", "ai_settlers_wellspring_marshall"}};
+// What a note says is to be used, without a place that names it.
+const std::vector<std::pair<const char*, const char*>> kToUse = {{"jobnote/wl2/power/3_switch", "game_func_mover_3"}};
+constexpr float kWithGuide = 110, kGuideWent = 150;
 constexpr float kBesideMark = 600, kChargesBeside = 500, kAboveWayOut = 350;
 
 Objective Story::objectiveOf(World& world, const std::string& newest, bool outside) {
@@ -948,6 +963,15 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
         }
         there(best);
     };
+    for (const auto& [of, what] : kToUse)
+        if (const Entity* e = sameName(of, newest) ? world.find(what) : nullptr; e && e->present() && world.promptOf(*e) && there(e)) return o;
+    for (const auto& [of, who] : kGuides) {
+        const Entity *e = sameName(of, newest) ? world.find(who) : nullptr, *p = world.get(world.player());
+        if (!e || !p || !e->present() || !e->actor || e->actor->dead) continue;
+        // Once with him, what comes next, until he goes on.
+        if (length(e->origin - p->origin) < kWithGuide) metGuide_ = e->origin;
+        if (!(metGuide_ && length(*metGuide_ - e->origin) < kGuideWent) && there(e)) return metGuide_.reset(), o;
+    }
     if (there(world.find(note->text("edit.waypointEntOverride")))) return beside(), o;
     const Field* job = decls_.find("job", o.job);
     if (!job) return o;

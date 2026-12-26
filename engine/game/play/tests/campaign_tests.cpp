@@ -157,6 +157,39 @@ TEST(the_arrow_leads_to_the_valve_of_a_flame) {
     }
 }
 
+// The core of a field stands behind it, and can be shot from this side, over a wall that nobody gets over.
+TEST(the_arrow_leads_to_where_a_core_can_be_shot_from) {
+    for (const bool solid : {true, false}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        // Before the core and all along the middle something is in the way, but for the gates.
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -255, 0}, {20, 60, 300}}, {{-20, -2000, 0}, {20, -345, 300}}, {{-20, 60, 0}, {20, 340, 50}}, {{-20, 460, 0}, {20, 2000, 300}}}));
+        const std::string field = std::string("damageDecl = \"damage/triggerhurt_regimefield\"; triggerOnce = false; wait = 0.1; clipModelInfo = { clipModelName = \"test/box\"; }\n");
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + entity("field", "idTrigger_Hurt", at(0, -300, 0) + field) + entity("field_2", "idTrigger_Hurt", at(0, 400, 0) + field) +
+                 (solid ? entity("clip", "idDynamicEntity", at(0, -300, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }") + entity("clip_2", "idDynamicEntity", at(0, 400, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }") : "") +
+                 entity("off", "idTarget_Remove", at(0, 0, 0) + "targets = { num = 4; item[0] = \"field\"; item[1] = \"field_2\"; item[2] = \"clip\"; item[3] = \"clip_2\"; }") +
+                 entity("core", "idRegimeTile", at(400, 160, 0) + "damageable = true; nonEMPDamageScale = 1; maxHealth = 20; powerDownTime = -1; propogationDelay = 10; clipModelInfo = { type = \"CLIPMODEL_CYLINDER\"; size = { x = 64; y = 64; z = 128; } } " + target("off"));
+        CHECK(t.enter());
+        World& w = t.game().world();
+        t.game().placePlayer({-500, -400, 1}, 0);
+        w.applyJob("m", JobState::Accepted);
+        t.rig.run(8);
+        const EntityId core = w.find("core")->id;
+        CHECK(t.game().wayOpener() == core && !t.game().coreInView(*w.get(core), t.game().playerEye()) && t.game().guide().known());
+        const Vec3 to = t.game().guide().line().empty() ? Vec3{} : t.game().guide().line().back();
+        CHECK(to.x < -20 && t.game().coreInView(*w.get(core), to + Vec3{0, 0, 60}));
+        // From there straight at it.
+        t.game().placePlayer(to + Vec3{0, 0, 1}, 0);
+        t.rig.run(2);
+        CHECK(t.game().wayOpener() == core && t.game().guide().line().size() == 2);
+        w.activateByName("core", w.player());
+        t.rig.run(5);
+        CHECK(t.game().wayOpener() == kNoEntity && t.game().guide().known());
+    }
+}
+
 // How far it goes only its script knows, and one gets on from every side.
 TEST(a_pump_that_rises_is_a_way_up_with_the_levers_that_move_it) {
     Trip t;

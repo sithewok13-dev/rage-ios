@@ -94,7 +94,7 @@ public:
             works_ = false, start_ = spec_.start;
             if (stun_ > 0) {
                 stun_ -= kStep;
-                if (away < kHeard * 2 && g.random(0, 1) < 0.12f) g.glow(middle() + Vec3{g.random(-14, 14), g.random(-14, 14), g.random(-14, 14)}, 16, {0.4f, 0.6f, 1, 1}, 0.12f);
+                if (away < kHeard * 2 && g.looks(0, 1) < 0.12f) g.glow(middle() + Vec3{g.looks(-14, 14), g.looks(-14, 14), g.looks(-14, 14)}, 16, {0.4f, 0.6f, 1, 1}, 0.12f);
             }
             // Down again, or hanging its head.
             if (raise_ && stun_ <= 0) up_ = std::max(0.0f, up_ - kStep / std::max(0.05f, lower_ ? lower_->seconds() : raise_->seconds()));
@@ -382,8 +382,8 @@ private:
         g.log("destroyed " + name_);
         g.flash(at, 190);
         g.glow(at, 150, {1, 0.55f, 0.2f, 1}, 0.35f);
-        for (int i = 0; i < 6; ++i) g.puff(at, {g.random(-60, 60), g.random(-60, 60), g.random(20, 90)}, g.random(50, 90), {0.16f, 0.15f, 0.14f, 0.8f}, g.random(0.8f, 1.6f));
-        for (int i = 0; i < 6; ++i) g.puff(at, {g.random(-160, 160), g.random(-160, 160), g.random(20, 200)}, 7, {1, 0.7f, 0.25f, 1}, g.random(0.3f, 0.6f));
+        for (int i = 0; i < 6; ++i) g.puff(at, {g.looks(-60, 60), g.looks(-60, 60), g.looks(20, 90)}, g.looks(50, 90), {0.16f, 0.15f, 0.14f, 0.8f}, g.looks(0.8f, 1.6f));
+        for (int i = 0; i < 6; ++i) g.puff(at, {g.looks(-160, 160), g.looks(-160, 160), g.looks(20, 200)}, 7, {1, 0.7f, 0.25f, 1}, g.looks(0.3f, 0.6f));
         g.noise(at, 1200, nullptr);
         w.emit(Event::Type::Died, id_, by);
         if (const Entity* e = w.get(id_)) w.activateTargets(*e, by);
@@ -394,7 +394,7 @@ private:
         smoke_ += kStep;
         if (away > 3000 || (puff_ -= kStep) > 0) return;
         puff_ = 0.3f;
-        g.puff(middle(), {g.random(-8, 8), g.random(-8, 8), 38}, 34, {0.25f, 0.25f, 0.25f, 0.5f * (1 - smoke_ / kSmokeFor)}, 2);
+        g.puff(middle(), {g.looks(-8, 8), g.looks(-8, 8), 38}, 34, {0.25f, 0.25f, 0.25f, 0.5f * (1 - smoke_ / kSmokeFor)}, 2);
     }
 
     EntityId id_;

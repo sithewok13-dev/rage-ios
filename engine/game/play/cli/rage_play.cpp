@@ -13,6 +13,7 @@
 #include "engine/game/town/crafting.h"
 #include "engine/game/town/goods.h"
 #include "engine/game/play/campaign.h"
+#include "engine/game/play/openers.h"
 #include "engine/game/play/car_combat.h"
 #include "engine/game/race/race_part.h"
 #include "engine/game/play/cli/bot.h"
@@ -47,6 +48,7 @@ const char* kUsage =
     "  --watch        cinematics to their end; otherwise they are skipped as soon as that is possible\n"
     "  --able, --careful   the bot fights as a careful person does: bursts at heads, out of sight when it is hurt, searches the\n"
     "                 dead, and looks for a view of whom it cannot get to\n"
+    "  --defib HOW    how the bot gets up again when it fell: well (without it), badly or not\n"
     "  --thrifty      the bot changes weapon when one is empty, picks up what is near after a hunt, and gets its time back\n"
     "                 when it dies\n"
     "commands\n"
@@ -232,7 +234,10 @@ public:
     std::unique_ptr<Campaign> campaign;
     size_t saves = 0;
     double slowestSave = 0;
-    int deaths = 0;
+    int deaths = 0, rises = 0;
+    std::string defib;  // see getUp
+    int thumbs = 0;     // steps since the last pair of arrows
+    bool lies = false;
 
     bool save(std::string& error) {
         const auto t = std::chrono::steady_clock::now();
@@ -247,7 +252,6 @@ public:
             if (pictures && !missing.empty()) return error = Campaign::missingText(missing), false;
             level = campaign->level();
             options.story = &campaign->story();
-            options.noWayTo = pictures ? campaign->wayCheck() : nullptr;
         }
         nextFilm = filmEvery / 4;  // the clock starts again
         return again ? startGame(error) : open(error);
@@ -311,18 +315,35 @@ public:
         std::printf("%8.2f  fell at (%.0f %.0f %.0f), %d fighting near; left: %d bandages%s\n", game->seconds(), double(at.x), double(at.y), double(at.z), near, game->inventory().bandages(), left.c_str());
     }
 
+    // As fast as somebody with quick thumbs, or slowly and with the wrong way first.
+    void getUp(GameInput& in) {
+        const HudState::Rise r = game->hud().rise;
+        if (!r.on || defib == "not") return void(thumbs = 0);
+        in.riseHold = r.holding;
+        if (!r.arrows) return void(thumbs = 0);
+        ++thumbs;
+        const bool bad = defib == "badly";
+        // Steps are longer for him while all is slow.
+        const int first = bad ? 14 : 8;
+        if (thumbs == first && bad) in.riseLeft = uint8_t(r.left % 4 + 1);
+        if (thumbs == first + (bad ? 10 : 0)) in.riseLeft = r.left;
+        if (thumbs == first + (bad ? 14 : 2)) in.riseRight = r.right, thumbs = 0;
+    }
+
     void step(GameInput in) {
+        getUp(in);
         if (gun && game->driving()) in.fire = true;
         in.sprint |= sprint, in.crouch |= crouch, in.aim |= aim;
         if (!watch && game->phase() == Game::Phase::Cinematic && steps % 8 == 0) in.use |= game->hud().prompt == "Skip";
         const auto t = std::chrono::steady_clock::now();
         const bool alive = game->playerAlive();
         game->step(in);
-        deaths += alive && !game->playerAlive();
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         total += ms, ++steps, worst = std::max(worst, ms);
+        if (log && ms > 12) std::printf("%8.2f  took %.1f ms\n", game->seconds(), ms);
         flush();
-        if (alive && !game->playerAlive()) fell();
+        if (alive && !game->playerAlive()) fell(), lies = true;
+        if (lies && (game->playerAlive() || !game->rising())) (game->playerAlive() ? rises : deaths) += 1, lies = false;
         std::string error;
         if (campaign && game->takeSaveWish() && !save(error)) std::printf("FAILED to save: %s\n", error.c_str());
         if (sound) {
@@ -467,6 +488,7 @@ int main(int argc, char** argv) {
         else if (o == "--save") saveFile = next();
         else if (o == "--stop") stop = true;
         else if (o == "--log") s.log = true;
+        else if (o == "--defib") s.defib = i + 1 < argc ? argv[++i] : "";
         else if (o == "--thrifty") s.thrifty = true;
         else if (o == "--able" || o == "--careful") s.able = true;
         else if (o == "--watch") s.watch = true;
@@ -1040,7 +1062,7 @@ int main(int argc, char** argv) {
         } else if (c == "round") {
             // Until a screen stops the game, dead or alive.
             const double end = s.game->seconds() + double(number(180));
-            while (!s.game->screen() && s.game->seconds() < end) {
+            while (!s.game->screen() && s.game->seconds() < end && !s.game->leaving()) {
                 const Bandit* b = s.bot->nearest(false);
                 s.step(b ? s.bot->toward(b->feet()) : s.bot->stay());
             }
@@ -1601,6 +1623,20 @@ int main(int argc, char** argv) {
                     else while (s.game->wayOpener() == opener && before(until) && s.game->playerAlive()) s.step(s.bot->shootAt(thing, from));
                 } else if (s.game->wayOnto()) {
                     s.step(s.bot->straight(*s.game->wayOnto()));
+                } else if (const Entity* core = s.game->world().get(s.game->wayOpener()); core && Openers::isShot(s.game->world(), *core) && s.game->coreInView(*core, s.game->playerEye()) && !s.bot->nearest(true)) {
+                    // In view: shot from here, and once more if somebody comes in between.
+                    const Vec3 at = *s.game->coreInView(*core, s.game->playerEye()), from = s.game->playerFeet();
+                    const EntityId id = core->id;
+                    const auto live = [&] { const Entity* e = s.game->world().get(id); return e && Openers::isShot(s.game->world(), *e); };
+                    if (const Game::Shot with = s.game->shotFor(*core); !with.weapon.empty() && s.game->choose(with.weapon, with.ammo)) run(3, {});
+                    for (const double till = s.game->seconds() + 25; before(std::min(end, till)) && live() && s.game->playerAlive() && !s.bot->nearest(true);) {
+                        GameInput in = s.bot->shootAt(at, from);
+                        const HudState hud = s.game->hud();
+                        if (!s.bot->rearm(in)) break;
+                        in.reload = hud.clip <= 0 && hud.reserve > 0 && !hud.reloading;
+                        s.step(in);
+                    }
+                    if (!live()) run(1, {});
                 } else if (const Entity* opener = s.game->world().get(s.game->wayOpener()); opener && s.game->world().promptOf(*opener) && length(opener->origin - s.game->playerFeet()) < 160) {
                     // It has to be looked at.
                     if (h.prompt.empty()) s.step(s.bot->reach(s.game->gripOf(*opener)));
@@ -1609,7 +1645,9 @@ int main(int argc, char** argv) {
                     s.step(s.bot->reach(s.game->gripOf(*key)));
                 } else if (atGoal() && s.game->wayOpener() != kNoEntity) {
                     // Right into it, or it is to be used.
+                    const Entity* e = s.game->world().get(s.game->wayOpener());
                     if (!h.prompt.empty()) press(&GameInput::use), run(1, {});
+                    else if (e && length((e->clipBounds.valid() ? e->clipBounds.center() : e->origin) - s.game->playerFeet()) > 300) run(0.5f, {});  // the way ends here for now, before a field
                     else along(true);
                 } else if (atGoal() && h.wayName.empty()) {
                     // Into what waits for the player, not only up to it.

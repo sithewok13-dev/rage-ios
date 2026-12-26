@@ -75,7 +75,7 @@ Vec4 grey(float v, Vec3 tint) { return {v * tint.x, v * tint.y, v * tint.z, 1}; 
 
 // ---- Geometry -------------------------------------------------------------------------------
 
-enum Mat : uint32_t { kFloor, kBrick, kPlaster, kConcrete, kChart, kCrate, kFence, kGlass, kLamp, kShaft, kGlow, kMatCount };
+enum Mat : uint32_t { kFloor, kBrick, kPlaster, kConcrete, kChart, kCrate, kFence, kGlass, kLamp, kShaft, kGlow, kTint, kMatCount };
 
 struct Builder {
     struct Part {
@@ -180,7 +180,7 @@ void bake(Scene& s, const TriangleBvh& world, const std::vector<Light>& lights) 
                          (1 / 3.0f);
                 for (int k = 0; k < 3; ++k) {
                     inward[t[k]] = c;
-                    if (mat.unlit && u.material != kLamp && u.material != kShaft) baked[t[k]] = 1;
+                    if (mat.unlit && u.material != kLamp && u.material != kShaft && u.material != kTint) baked[t[k]] = 1;
                 }
             }
         }
@@ -301,6 +301,8 @@ Scene makeTestLevel() {
 
     Material& glow = mat(kGlow, "glow", glowTex, true);
     glow.alphaMode = AlphaMode::Blend, glow.glow = 1, glow.nearFade = 0.2f, glow.softDepth = 1;
+    Material& tint = mat(kTint, "tinted glass", kNone, true);
+    tint.alphaMode = AlphaMode::Blend, tint.filter = true, tint.baseColor = {0.9f, 0.3f, 0.2f, 0.9f};
     const float T = 0.3f;  // wall thickness
     // Wall with a doorway, running along y at x0..x0+T.
     auto wallX = [&](uint32_t m, float x0, float y0, float y1, float z0, float z1, float d0, float d1, float dz0, float dz1) {
@@ -347,6 +349,7 @@ Scene makeTestLevel() {
     b.box(kConcrete, {22, 7, F}, {22.6f, 7.6f, 6}, 15);
     b.box(kConcrete, {29.4f, 7, F}, {30, 7.6f, 6}, 15);
     b.box(kGlass, {25, 3, F}, {27, 3.05f, F + 2}, 63);
+    b.box(kTint, {28, 3.5f, F}, {28.05f, 5, F + 2}, 63);
     b.endPart("room 2");
 
     // Yard: x 14..38, y 10.3..34, floor at 0, open sky.

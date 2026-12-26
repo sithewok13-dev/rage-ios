@@ -9,6 +9,10 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef _WIN32  // only for the tools
+#include <io.h>
+#include <windows.h>
+#endif
 
 #include "inflate.h"
 
@@ -20,6 +24,22 @@ constexpr uint32_t kPieceSize = 24;
 constexpr uint32_t kEntryTailSize = 20;
 // Smallest possible entry: id, three empty strings, offset, size, packed size, piece count, tail.
 constexpr uint32_t kMinEntrySize = 4 + 3 * 4 + 4 * 4 + kEntryTailSize;
+
+#ifdef _WIN32
+constexpr int kOpenFlags = O_RDONLY | O_BINARY;
+
+ssize_t readPart(int fd, void* dst, size_t n, uint64_t offset) {
+    OVERLAPPED at{};
+    at.Offset = DWORD(offset), at.OffsetHigh = DWORD(offset >> 32);
+    DWORD got = 0;
+    if (::ReadFile(reinterpret_cast<HANDLE>(::_get_osfhandle(fd)), dst, DWORD(n), &got, &at)) return ssize_t(got);
+    return ::GetLastError() == ERROR_HANDLE_EOF ? 0 : (errno = EIO, -1);
+}
+#else
+constexpr int kOpenFlags = O_RDONLY | O_CLOEXEC;
+
+ssize_t readPart(int fd, void* dst, size_t n, uint64_t offset) { return ::pread(fd, dst, n, off_t(offset)); }
+#endif
 
 uint32_t be32(const uint8_t* p) {
     return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3];
@@ -88,7 +108,7 @@ bool RandomAccessFile::open(const std::string& path, std::string& error) {
         fd_ = -1;
         size_ = 0;
     }
-    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    const int fd = ::open(path.c_str(), kOpenFlags);
     if (fd < 0) {
         error = path + ": " + std::strerror(errno);
         return false;
@@ -116,7 +136,7 @@ bool RandomAccessFile::readAt(uint64_t offset, void* dst, size_t n, std::string&
     uint8_t* p = static_cast<uint8_t*>(dst);
     while (n) {
         // Some systems reject single reads of 2 GB and more.
-        const ssize_t got = ::pread(fd_, p, std::min<size_t>(n, 1u << 30), off_t(offset));
+        const ssize_t got = readPart(fd_, p, std::min<size_t>(n, 1u << 30), offset);
         if (got < 0 && errno == EINTR) continue;
         if (got <= 0) {
             error = got < 0 ? std::string("read failed: ") + std::strerror(errno) : "file became shorter";

@@ -1,5 +1,7 @@
 #include "engine/game/play/openers.h"
 #include "engine/game/world/entities.h"
+#include "engine/game/world/entities_common2.h"
+#include "engine/game/world/entities_regime.h"
 
 #include <algorithm>
 #include <cctype>
@@ -44,7 +46,7 @@ std::string wordBefore(const std::string& s, size_t at) {
 }  // namespace
 
 void Openers::read(std::string_view script) {
-    functions_.clear();
+    functions_.clear(), known_ = nullptr;
     const std::string s = withoutComments(script);
     std::string function;
     std::unordered_map<std::string, std::set<std::string>> callers;  // of the methods of an object, among each other
@@ -113,24 +115,44 @@ bool Openers::shot(const Entity& e) {
 
 bool Openers::taken(const Entity& e) { return e.present() && !e.targets.empty() && !e.actor && !e.fields.text("inventoryDecl").empty(); }
 
-EntityId Openers::find(World& world, const Entity& door, Vec3 from) const {
-    // Who points at whom, the other way round.
-    std::unordered_map<std::string, std::vector<EntityId>> by, calls;
+// What feeds a field with power, and can be shot.
+bool Openers::isLiveCore(World& world, const Entity& e) {
+    const RegimeTileLogic* const tile = e.className == "idRegimeTile" && e.present() ? tileOf(world.get(e.id)) : nullptr;
+    return tile && tile->powered() && e.fields.boolean("damageable") && e.fields.number("nonEMPDamageScale", 1) > 0;
+}
+
+// A switch that goes off when the right thing hits it, such as a bolt with a charge.
+bool Openers::isTarget(World& world, const Entity& e) {
+    return e.className == "idTrigger_TakeDamage" && e.present() && e.activatable && e.logic && !e.logic->idle() && world.get(e.id)->clipBounds.valid();
+}
+
+// Who points at whom, the other way round. That only changes when something new comes into the level.
+void Openers::know(const World& world) const {
+    if (known_ == &world && count_ == world.entities().size()) return;
+    known_ = &world, count_ = world.entities().size(), by_.clear(), calls_.clear();
     for (const Entity& e : world.entities()) {
-        if (!e.active) continue;
-        for (const std::string& t : e.targets) by[lowerName(t)].push_back(e.id);
-        if (const std::string t = e.className == "idGuiEntity" ? e.fields.text("target") : ""; !t.empty()) by[lowerName(t)].push_back(e.id);  // a console
+        for (const std::string& t : e.targets) by_[lowerName(t)].push_back(e.id);
+        for (const std::string& t : orderedTriggers(e)) by_[lowerName(t)].push_back(e.id);
+        if (const std::string t = e.className == "idGuiEntity" ? e.fields.text("target") : ""; !t.empty()) by_[lowerName(t)].push_back(e.id);  // a console
         // A lever that a script moves something with.
         if (const Field* script = e.fields.find("scriptObject"))
             for (const Field& f : script->children)
                 if (!f.block && !f.value.empty()) {
-                    if (f.key != "type") by[lowerName(f.value)].push_back(e.id);
-                    else calls[lowerName(f.value) + "::use"].push_back(e.id), calls[lowerName(f.value) + "::ontrigger"].push_back(e.id);
+                    if (f.key != "type") by_[lowerName(f.value)].push_back(e.id);
+                    else calls_[lowerName(f.value) + "::use"].push_back(e.id), calls_[lowerName(f.value) + "::ontrigger"].push_back(e.id);
                 }
-        if (const std::string f = e.fields.text("call"); !f.empty()) calls[lowerName(f)].push_back(e.id);
+        if (const std::string f = e.fields.text("call"); !f.empty()) calls_[lowerName(f)].push_back(e.id);
         for (const char* death : {"aiEditable.death.trigger", "spawnEditable.deathTrigger", "deathTrigger"})
-            if (const std::string t = e.fields.text(death); !t.empty()) by[lowerName(t)].push_back(e.id);
+            if (const std::string t = e.fields.text(death); !t.empty()) by_[lowerName(t)].push_back(e.id);
     }
+}
+
+EntityId Openers::find(World& world, const Entity& door, Vec3 from, const std::set<EntityId>& except) const {
+    know(world);
+    auto& by = by_;
+    const auto& calls = calls_;
+    // What the dead of a group set off changes, so that is added for this time only.
+    std::vector<std::pair<std::string, size_t>> before;
     // And what comes once so many of a group are dead.
     std::unordered_map<std::string, std::vector<EntityId>> members;
     for (const Entity& e : world.entities())
@@ -145,22 +167,31 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from) const {
             for (const Field* t : g->list("triggers"))
                 if (const std::string to = t->text("target"); !to.empty() && t->text("type") == "GROUP_MEMBERS_DEAD" && dead < t->number("value")) {
                     std::vector<EntityId>& all = by[lowerName(to)];
+                    before.push_back({lowerName(to), all.size()});
                     all.insert(all.end(), m->second.begin(), m->second.end());
                 }
         }
     }
+    EntityId found = kNoEntity;
     std::unordered_set<EntityId> seen{door.id};
     std::vector<EntityId> now{door.id};
+    // What is there already is not brought by that; somebody closes it behind the player.
+    const auto puts = [&](const Entity& e) { return door.present() && e.className == "idTarget_Show"; };
     for (int step = 0; step < kSteps && !now.empty(); ++step) {
         std::vector<EntityId> next;
         const auto add = [&](const std::unordered_map<std::string, std::vector<EntityId>>& who, const std::string& name) {
             if (const auto it = who.find(name); it != who.end())
                 for (const EntityId id : it->second)
-                    if (seen.insert(id).second) next.push_back(id);
+                    if (const Entity* e = world.get(id); e && e->active && (step > 0 || !puts(*e)) && seen.insert(id).second) next.push_back(id);
         };
-        for (const EntityId id : now) {
-            const std::string name = lowerName(world.get(id)->name);
+        for (size_t i = 0; i < now.size(); ++i) {
+            const std::string name = lowerName(world.get(now[i])->name);
+            const size_t had = next.size();
             add(by, name);
+            // Panels only pass it on, sometimes along a whole corridor.
+            for (size_t k = had; k < next.size();)
+                if (const Entity& e = *world.get(next[k]); e.className == "idRegimeTile" && !isLiveCore(world, e)) now.push_back(e.id), next.erase(next.begin() + std::ptrdiff_t(k));
+                else ++k;
             if (const auto f = functions_.find(name); f != functions_.end())
                 for (const std::string& function : f->second) add(calls, function);
         }
@@ -168,18 +199,19 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from) const {
         float least = 1e30f;
         for (const EntityId id : next) {
             const Entity& e = *world.get(id);
-            if (!e.present()) continue;
+            if (!e.present() || except.count(id)) continue;
             // Some wait for somebody else.
             const std::string who = e.className == "idTrigger" ? e.fields.text("entityCanActivate") : "";
             const bool waits = (e.className == "idTrigger" || e.className == "idTrigger_Facing") && e.activatable && e.logic && !e.logic->idle() && (who.empty() || world.find(who) == world.get(world.player()));
             const bool lives = e.actor && e.actor->kind == ActorKind::Ai && !e.actor->dead;
-            if (!waits && !lives && !shot(e) && !taken(e) && !world.promptOf(e)) continue;
+            if (!waits && !lives && !shot(e) && !taken(e) && !world.promptOf(e) && !isShot(world, e)) continue;
             if (const float d = length(e.origin - from); d < least) least = d, best = id;
         }
-        if (best != kNoEntity) return best;
+        if (found = best; found != kNoEntity) break;
         now = std::move(next);
     }
-    return kNoEntity;
+    for (auto it = before.rbegin(); it != before.rend(); ++it) by[it->first].resize(it->second);
+    return found;
 }
 
 std::vector<EntityId> Openers::heldBy(World& world, const Entity& lock) {
