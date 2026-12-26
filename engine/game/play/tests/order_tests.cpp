@@ -170,3 +170,14 @@ TEST(who_has_no_weapon_in_his_hands_has_none_after_loading) {
     s.game->part("orders")->begin(*s.game);
     CHECK(s.bandit("guard").unarmed());
 }
+
+TEST(who_is_told_where_and_how_to_stand_stands_exactly_so) {
+    const auto spot = [](const char* x, const char* y) { return std::string("subType = 18; floatVal = { x = ") + x + "; y = " + y + "; z = 0; }"; };
+    Rig r;
+    CHECK(r.start(guard({kStubborn, {"MoveToPointNoFail", {spot("400", "300"), number(1), number(2), number(1), spot("1", "0")}}, kOpen, {"Wait", {number(-1)}}}) + kGate));
+    r.run(6);
+    const Bandit& b = r.bandit("guard");
+    CHECK(r.logged("gate_opens") == 1);
+    CHECK(std::fabs(b.feet().x - 400) < 2 && std::fabs(b.feet().y - 300) < 2);
+    CHECK(r.game->world().get(b.entity())->axis.x.x > 0.999f);
+}

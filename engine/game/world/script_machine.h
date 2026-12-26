@@ -18,9 +18,14 @@
 //   "script light"          value 1: on
 //   "script fx"             text2 = condition, FX_...; value 1: it begins, 0: it is over
 //   "script action_NAME"    somebody is told to do something; text2 = the arguments, with | between them
+//   "script drops orders"   what is left of the orders before is not to be done any more: something else comes up
 //   "script spin"           text2 = what it turns by, as "x y z"; with "throw", which has its speed
 //   "hold player", "fade"   as play/level_part.cpp takes them
 //   "script highlight"      value 1: it is to be seen that something can be done with it
+//
+// A thread that sys.threadCall() starts on a character, and init() of one, waits at each order until it is done. Whoever
+// moves the character says so in Actor::order: Taken when he begins, None when he is done, BrokenOff if he will not go on.
+// An order that nobody takes counts as done after a moment.
 #pragma once
 #include <memory>
 #include <string>
