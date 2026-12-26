@@ -120,6 +120,8 @@ public:
 
     // The first thing on the way from a to b, bodies not included. `entity` tells which door or prop it was.
     Aabb boxOf(EntityId entity) const;  // of what is solid about a thing, in the world; not valid if nothing is
+    // The other way round, also for a box that was made smaller since.
+    EntityId ownerOf(const Aabb& box) const;
     EntityId under(const Capsule& c, Vec3 feet) const;  // the thing, not the level, that somebody stands on
     bool trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, EntityId* entity = nullptr) const;
     bool shootsPast(Vec3 a, Vec3 b) const;  // whether a bullet gets there

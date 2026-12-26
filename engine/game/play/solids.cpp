@@ -1,6 +1,7 @@
 #include "engine/game/play/solids.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <map>
 
 #include "engine/formats/level.h"
@@ -582,6 +583,18 @@ Aabb LevelSolids::boxOf(EntityId entity) const {
     for (const Item& i : items_)
         if (i.entity == entity && i.solid) return i.box;
     return {};
+}
+
+EntityId LevelSolids::ownerOf(const Aabb& box) const {
+    EntityId best = kNoEntity;
+    float least = FLT_MAX;
+    for (const Item& i : items_) {
+        if (!i.present || !i.solid || i.entity == kNoEntity || !i.box.valid()) continue;
+        const Vec3 lo = box.min - i.box.min, hi = i.box.max - box.max;
+        if (std::min({lo.x, lo.y, lo.z, hi.x, hi.y, hi.z}) < -1) continue;
+        if (const float spare = length(lo) + length(hi); spare < least) least = spare, best = i.entity;
+    }
+    return best;
 }
 
 EntityId LevelSolids::under(const Capsule& c, Vec3 feet) const {

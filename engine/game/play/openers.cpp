@@ -173,7 +173,9 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from) const {
         for (const EntityId id : next) {
             const Entity& e = *world.get(id);
             if (!e.present()) continue;
-            const bool waits = (e.className == "idTrigger" || e.className == "idTrigger_Facing") && e.activatable && e.logic && !e.logic->idle();
+            // Some wait for somebody else.
+            const std::string who = e.className.compare(0, 9, "idTrigger") == 0 ? e.fields.text("entityCanActivate") : "";
+            const bool waits = (e.className == "idTrigger" || e.className == "idTrigger_Facing") && e.activatable && e.logic && !e.logic->idle() && (who.empty() || world.find(who) == world.get(world.player()));
             const bool lives = e.actor && e.actor->kind == ActorKind::Ai && !e.actor->dead;
             if (!waits && !lives && !shot(e) && !taken(e) && !world.promptOf(e)) continue;
             if (const float d = length(e.origin - from); d < least) least = d, best = id;
