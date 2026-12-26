@@ -222,6 +222,16 @@ TEST(a_film_from_start_to_end) {
     CHECK(s.game->hud().fade == 0);
 }
 
+TEST(a_film_that_carries_the_player_away_is_a_way) {
+    Set s;
+    s.clips["ride"] = makeClip("ride", 61, {0, 0, 100}, {600, 0, 100});
+    s.assets.models["camera/default.md6"]->model.def.events.push_back({"ride", {happening("ae_cameraTeleportClientToViewPos", 60)}});
+    const std::string grip = "scriptObject = { type = \"grip\"; }";
+    CHECK(s.start(entity("here", "idMover", at(10, 0, 0) + grip) + entity("there", "idMover", at(300, 300, 0) + grip) + Set::camera("film", "ride") + Set::camera("short", "fly")));
+    const std::vector<World::Passage>& ways = s.game->world().passages();
+    CHECK(ways.size() == 1 && ways[0].down && ways[0].lever == s.game->world().find("here")->id && length(ways[0].b - Vec3{0, 600, 0}) < 5);
+}
+
 TEST(a_film_is_the_same_at_any_rate_and_when_skipped) {
     std::string ends[4];
     for (int way = 0; way < 4; ++way) {

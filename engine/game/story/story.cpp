@@ -854,6 +854,10 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
         if (item.empty() || player.itemCount(item) >= std::max(1, int(clampf(float(c->number("count", 1)), 0, 1e6f)))) continue;
         for (const Entity& e : world.entities())
             if (e.present() && sameName(e.fields.text("inventoryDecl"), item) && there(&e)) return o;
+        // Behind a lid it only shows once that is opened.
+        if (here)
+            for (const Entity& e : world.entities())
+                if (e.active && e.hidden && sameName(e.fields.text("inventoryDecl"), item) && there(&e)) return o;
     }
     if (const Entity* e = byTrigger ? world.find(placeOf(world, o.job)) : nullptr; e && e->present() && !(e->logic && e->logic->idle()) && there(e)) return o;
     // Something to blow up here.

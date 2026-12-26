@@ -172,7 +172,9 @@ bool Bandit::lands(Game& game, Blow& blow, const HitBox*& box) {
     }
     blow.swung = true;
     const Vec3 chest = foe_.feet + (foe_.eye - foe_.feet) * 0.7f;
-    return met && (game.solids().sees(eye(), chest) || game.solids().sees(eye(), foe_.eye));
+    // What stops a bullet, such as bars, stops a blow.
+    const auto open = [&](Vec3 p) { return game.solids().sees(eye(), p) && game.solids().shootsPast(eye(), p); };
+    return met && (open(chest) || open(foe_.eye));
 }
 
 void Bandit::strike(Game& game, float dt) {

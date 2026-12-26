@@ -256,7 +256,8 @@ void World::entityState(StateIo& io, Entity& e) {
     if (e.script && had(*e.script)) e.script->state(io);
     if (!io.reading() || io.left()) io.io(e.activatable);
     if (!io.reading() || io.left()) io.io(e.touchable);
-    if (!io.reading() || io.left()) io.io(e.loose);
+    if (io.reading()) e.loose = false;
+    if (io.reading() ? io.left() > 0 : e.loose) io.io(e.loose);  // seldom, so that the others are as they were
 }
 
 uint64_t World::levelHash() const {

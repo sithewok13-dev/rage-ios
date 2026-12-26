@@ -91,6 +91,26 @@ int Ball::hits = 0, Ball::blasts = 0;
 
 }  // namespace
 
+// Whoever is in a hurry taps on; that must not keep the gun from being loaded.
+TEST(tapping_an_empty_gun_does_not_put_off_the_reload) {
+    WeaponDef d;
+    d.clipSize = 6, d.interval = 0.3f;
+    Gun g;
+    g.equip(d, 0, 12, 1.0f);
+    int dry = 0, started = 0;
+    for (int i = 0; i < 90; ++i) {
+        const Gun::Result r = g.step(1 / 60.0f, i % 6 < 3, false, false);
+        dry += r.dry, started += r.reloadStarted;
+        CHECK(!r.fired || i > 60);
+    }
+    CHECK(dry == 0 && started == 1 && g.reserve() == 6 && g.clip() < 6);
+    // With nothing left it only clicks.
+    g.equip(d, 0, 0, 1.0f);
+    dry = 0;
+    for (int i = 0; i < 60; ++i) dry += g.step(1 / 60.0f, i % 6 < 3, false, false).dry;
+    CHECK(dry >= 3 && !g.reloading());
+}
+
 TEST(scopes_come_closer_in_steps) {
     Rig r;
     arms(r);

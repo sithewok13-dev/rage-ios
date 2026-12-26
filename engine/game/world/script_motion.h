@@ -26,6 +26,7 @@ public:
     bool follow(World& world, Entity& self, const Entity& spline);
     void turnBy(World& world, Entity& self, Vec3 angles);
     void turnTo(World& world, Entity& self, int axis, float angle, bool up);
+    void turnTo(World& world, Entity& self, Vec3 angles);  // the shorter way about each axis
     // Degrees per second. With a time for slowing down it comes to rest after its time, otherwise never.
     void spin(World& world, Entity& self, Vec3 perSecond);
     // To and fro for ever. Guess: `speed` and `phase` as a sine takes them, in radians.

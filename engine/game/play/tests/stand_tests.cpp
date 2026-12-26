@@ -130,7 +130,7 @@ TEST(a_volume_says_how_far_one_is_noticed) {
     const auto notices = [&](const std::string& volumes) {
         Stand r;
         CHECK(r.go(bob + volumes));
-        r.run(3);
+        r.run(7);  // some of it in peace
         return r.bandit("bob").fighting();
     };
     CHECK(notices(""));
