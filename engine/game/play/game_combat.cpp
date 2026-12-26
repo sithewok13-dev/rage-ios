@@ -1,6 +1,7 @@
 // The part of Game that deals with weapons: what the player holds, throws, hits and picks up, and what flies
 // through the level.
 #include "engine/game/town/town_part.h"
+#include "engine/game/play/deeds.h"
 #include "engine/game/play/part.h"
 
 namespace rage::game {
@@ -518,6 +519,7 @@ void Game::hit() {
         const Vec3 at = body.box ? lerp(eye, eye + d * (w.blow.reach + 40), body.fraction) : who->chest();
         sound(w.blow.hitSound, at);
         strikeBody(*who, body.box, w.blow.damage, at, d, world_->player());
+        spatter(w.blow.damageDecl, w.blow.damage, length(at - eye));
         return;
     }
     if (TargetHit met; Target* what = targetOn(eye, eye + look * (w.blow.reach + 10), met)) {
@@ -705,6 +707,7 @@ Vec3 Game::fireRays(const WeaponDef& w, Vec3 eye, Vec3 dir, float spread) {
         const float scale = o.who->damageScale(o.box);
         sound("projectile/impacts/bullet/flesh_01", o.at);
         strikeBody(*o.who, o.box, scale > 0 ? o.damage / scale : 0, o.at, dir, world_->player(), w.harm);
+        spatter(w.damageDecl, o.damage, length(o.at - eye));
     }
     return first;
 }
@@ -729,7 +732,7 @@ bool Game::shootAtPlayer(const WeaponDef& w, Vec3 from, Vec3 dir, EntityId by) {
         if (met) hurts += w.damage * damageAt(w, along);
         else if (wall) impact(hit, n > 0);
     }
-    if (hurts > 0) hurtPlayer(hurts, from, by);
+    if (hurts > 0) hurtPlayer(hurts, from, by, w.damageDecl);
     return hurts > 0;
 }
 
@@ -822,12 +825,20 @@ void Game::strikeTarget(Target& what, const Harm& full, Vec3 at, Vec3 direction,
     what.struck(*this, harm, at, direction, by);
 }
 
+// From somebody who was hit that close. How much makes a small or a large splash is a guess.
+void Game::spatter(const std::string& how, float damage, float distance) {
+    senses_.splash(how, damage > 80 ? Senses::Splash::Large : damage > 30 ? Senses::Splash::Medium : Senses::Splash::Small, distance);
+}
+
 void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by, uint32_t kinds) {
     // Nothing that the player does hurts a friend, but whoever is only at peace with him is another matter; nor do those on
     // one side hurt each other.
     if (by == world_->player() && !who.quarry()) return;
     if (const Bandit* other = banditAt(by); other && who.friendly() && other->friendly() && who.quarry() == other->quarry()) return;
     harmKinds_ = who.struckBy = kinds;
+    const bool unaware = !who.fighting();
+    const Entity* const self = world_->get(who.entity());
+    const bool alive = self && self->actor && !self->actor->dead;
     if (kinds & kHarmEmp) who.shortOut(*this);
     if (kinds & kHarmElectric) glow(at, 46, {0.4f, 0.65f, 1, 0.9f}, 0.25f);
     bool stopped = false;
@@ -842,10 +853,12 @@ void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, V
     who.turnOn(*this, by);
     who.hurt(*this, where, by == world_->player() ? playerEye() : at - direction * 100);
     world_->damage(who.entity(), damage, by);
+    if (const Entity* e = world_->get(who.entity()); alive && e && e->actor && e->actor->dead) slain(who, where, by, unaware);
     harmKinds_ = kHarmHealth;
 }
 
 void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
+    const Means means(*this, means_.empty() && by == world_->player() ? def.name : means_);
     sound(def.breakSound, at);
     log("explosion of " + def.name);
     const bool cold = def.trail == ProjectileDef::Trail::Plasma || ((def.blastHarm & (kHarmElectric | kHarmEmp)) && !(def.blastHarm & kHarmExplosion));
@@ -898,7 +911,7 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
     for (Target* t : machines)
         if (const float s = !t->hostile() ? 0 : share(t->middle() + normalize(at - t->middle()) * (t->radius() * 0.5f)); s > 0) strikeTarget(*t, {def.blast * s, def.blastHarm}, t->middle(), normalize(t->middle() - at, {0, 0, 1}), by);
     for (const auto& p : parts_) p->blast(*this, def, at, by);
-    if (const float s = playerAlive() ? share(playerFeet() + Vec3{0, 0, 50}) : 0; s > 0 && (def.blastHarm & kHarmHealth)) hurtPlayer(def.blast * def.blastOnPlayer * s, at, by);
+    if (const float s = playerAlive() ? share(playerFeet() + Vec3{0, 0, 50}) : 0; s > 0 && (def.blastHarm & kHarmHealth)) hurtPlayer(def.blast * def.blastOnPlayer * s, at, by, def.blastDecl);
 }
 
 bool Game::control(Bandit& who) {

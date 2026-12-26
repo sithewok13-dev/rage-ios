@@ -20,7 +20,8 @@ public:
     struct Racer {
         std::string name;  // empty: the player
         const Vehicle* vehicle = nullptr;
-        int passed = 0;          // gates since the start
+        int passed = 0;          // gates since the start; of a rally: the points that he got to first
+        int points = 0, wrecks = 0;  // of a rally; how many of the others he shot
         float along = 0;         // on the line of the course
         float finished = 0;      // seconds it took; 0: still on the way
         int place = 1;

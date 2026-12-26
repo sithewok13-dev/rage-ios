@@ -412,6 +412,11 @@ void LevelSolids::add(const World& level, EntityId entity, std::shared_ptr<const
     follow(level);
 }
 
+void LevelSolids::walkedOn(const World& level, EntityId platform) {
+    for (Item& i : items_) i.deck |= i.entity == platform || level.entities()[size_t(i.entity)].bindParent == platform;
+    listed_ = false;
+}
+
 void LevelSolids::follow(const World& level) {
     bool changed = false;
     appeared_ = false;
@@ -436,6 +441,8 @@ void LevelSolids::follow(const World& level) {
                 if (Ladder l{toWorld(b, i.origin, i.axis), {}, {}}; l.box.max.z - l.box.min.z > 40 && world_.findEnds(l)) i.ladders.push_back(l);
         }
     }
+    for (Item& i : items_)
+        if (i.deck) changed |= std::exchange(i.rests, !i.moved) == i.moved;
     if (!changed && listed_) return;
     listed_ = true;
     for (std::vector<Aabb>& o : obstacles_) o.clear();
@@ -443,12 +450,12 @@ void LevelSolids::follow(const World& level) {
     ladders_ = world_.ladders();
     std::vector<EntityId> stands;
     for (const Item& i : items_)
-        if (i.present && i.still && i.solid) stands.push_back(i.entity);
+        if (i.present && (i.still || i.rests) && i.solid) stands.push_back(i.entity);
     if (stands != stands_) {
         stands_ = std::move(stands), ++standingChanges_;
         standing_.clear();
         for (const Item& i : items_)
-            if (i.present && i.still && i.solid) standing_.push_back({i.shape, i.origin, i.axis, i.box});
+            if (i.present && (i.still || i.rests) && i.solid) standing_.push_back({i.shape, i.origin, i.axis, i.box});
     }
     for (const Item& i : items_) {
         if (!i.present) continue;

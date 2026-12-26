@@ -8,6 +8,7 @@
 
 namespace rage::game {
 namespace {
+constexpr float kPitSquare = 32;
 
 constexpr float kCell = 50, kChest = 60, kKnee = 32, kBody = 20;
 constexpr float kUp = 30, kDown = 90;    // from one cell to the next
@@ -82,41 +83,59 @@ bool walksTo(const Traces& trace, Vec3 from, Vec3& to) {
     return true;
 }
 
-bool isPit(const Traces& trace, Vec3 from, Aabb& reached) {
-    constexpr float kSquare = 32, kUpTo = 80, kAbyss = 4000, kFar = 600, kHalf = 12;
+PitSearch::Key PitSearch::keyOf(Vec3 p) const {
+    return {int(std::lround((p.x - from_.x) / kPitSquare)), int(std::lround((p.y - from_.y) / kPitSquare)), int(std::floor(p.z / 40))};
+}
+
+void PitSearch::begin(Vec3 from) {
+    from_ = from, cells_ = {from}, known_.clear(), cell_ = 0, way_ = 0, reached_ = {from, from};
+    known_[keyOf(from)] = true;
+}
+
+PitSearch::Found PitSearch::step(const Traces& trace, int traces) {
+    while (cell_ < cells_.size()) {
+        if (traces <= 0) return Found::NotYet;
+        const Found found = look(trace, cells_[cell_], way_, traces);
+        if (found != Found::NotYet) return stop(), found;
+        if (++way_ == 16) way_ = 0, ++cell_;
+    }
+    return stop(), Found::Pit;
+}
+
+PitSearch::Found PitSearch::look(const Traces& trace, Vec3 at, int way, int& traces) {
+    constexpr float kUpTo = 80, kAbyss = 4000, kFar = 600, kHalf = 12;
     constexpr int kLeap = 5;
     constexpr size_t kMost = 260;
-    std::vector<Vec3> cells{from};
-    std::map<std::array<int, 3>, bool> known;
-    const auto key = [&](Vec3 p) { return std::array<int, 3>{int(std::lround((p.x - from.x) / kSquare)), int(std::lround((p.y - from.y) / kSquare)), int(std::floor(p.z / 40))}; };
-    known[key(from)] = true;
-    reached = {from, from};
     TraceHit hit;
-    for (size_t i = 0; i < cells.size(); ++i) {
-        const Vec3 at = cells[i];
-        for (int k = 0; k < 16; ++k) {
-            const Vec3 d{std::cos(float(k) * kPi / 8), std::sin(float(k) * kPi / 8), 0}, side = Vec3{-d.y, d.x, 0} * kHalf;
-            for (int n = 1; n <= kLeap; ++n) {
-                const Vec3 to = at + d * (kSquare * float(n));
-                bool open = false;
-                for (const float h : {30.0f, 60.0f, kUpTo + 20}) {
-                    bool free = true;
-                    for (const float s : {0.0f, 1.0f, -1.0f}) free = free && !trace(at + side * s + Vec3{0, 0, h}, to + side * s + Vec3{0, 0, h}, hit);
-                    if (!free) continue;
-                    open = true;
-                    if (!trace(to + Vec3{0, 0, h}, to - Vec3{0, 0, kAbyss}, hit)) return false;  // that is no place to stay, but it leads out
-                    if (hit.position.z > at.z + kUpTo || (hit.normal.z < 0.5f && hit.position.z > at.z - kSquare)) continue;  // down a steep slope one slides
-                    const Vec3 p = hit.position;
-                    if (!known.try_emplace(key(p), true).second) continue;
-                    if (length(p - from) > kFar || cells.size() >= kMost) return false;
-                    cells.push_back(p);
-                    for (int c = 0; c < 3; ++c) reached.min[c] = std::min(reached.min[c], p[c]), reached.max[c] = std::max(reached.max[c], p[c]);
-                }
-                if (!open) break;
-            }
+    const Vec3 d{std::cos(float(way) * kPi / 8), std::sin(float(way) * kPi / 8), 0}, side = Vec3{-d.y, d.x, 0} * kHalf;
+    for (int n = 1; n <= kLeap; ++n) {
+        const Vec3 to = at + d * (kPitSquare * float(n));
+        bool open = false;
+        for (const float h : {30.0f, 60.0f, kUpTo + 20}) {
+            bool free = true;
+            for (const float s : {0.0f, 1.0f, -1.0f}) free = free && (--traces, !trace(at + side * s + Vec3{0, 0, h}, to + side * s + Vec3{0, 0, h}, hit));
+            if (!free) continue;
+            open = true;
+            --traces;
+            if (!trace(to + Vec3{0, 0, h}, to - Vec3{0, 0, kAbyss}, hit)) return Found::NoPit;  // that is no place to stay, but it leads out
+            if (hit.position.z > at.z + kUpTo || (hit.normal.z < 0.5f && hit.position.z > at.z - kPitSquare)) continue;  // down a steep slope one slides
+            const Vec3 p = hit.position;
+            if (!known_.try_emplace(keyOf(p), true).second) continue;
+            if (length(p - from_) > kFar || cells_.size() >= kMost) return Found::NoPit;
+            cells_.push_back(p);
+            for (int c = 0; c < 3; ++c) reached_.min[c] = std::min(reached_.min[c], p[c]), reached_.max[c] = std::max(reached_.max[c], p[c]);
         }
+        if (!open) break;
     }
-    return true;
+    return Found::NotYet;
+}
+
+bool isPit(const Traces& trace, Vec3 from, Aabb& reached) {
+    PitSearch search;
+    search.begin(from);
+    const PitSearch::Found found = search.step(trace, 1 << 30);
+    reached = search.reached();
+    return found == PitSearch::Found::Pit;
 }
 
 bool hasRoof(const BcmModel& solid, Vec3 at) {

@@ -128,6 +128,8 @@ CarWishes carWishes(DeclLibrary& decls, Story& story) {
     if (const std::optional<RaceTicket> t = raceTicket(decls, story)) {
         w.raceVehicle = t->vehicle, w.raceKey = t->key;
         for (const RaceDef::Rival& r : t->rivals) w.rivals.push_back(r.vehicle);
+        if (RaceDef race; readRace(decls, t->race, race))
+            for (const RaceDef::Arms* a : {&race.arms, &race.rivalArms}) w.raceWeapons.insert(w.raceWeapons.end(), a->weapons.begin(), a->weapons.end());
     }
     return w;
 }

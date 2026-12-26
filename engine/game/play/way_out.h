@@ -1,6 +1,7 @@
 // Out of a place that the walkable floor of a level knows nothing of. In open country it leads right through the walls of
 // a trailer or a shed: whoever follows it from inside stands before the wall for good.
 #pragma once
+#include <array>
 #include <functional>
 #include <map>
 #include <queue>
@@ -58,5 +59,27 @@ bool findWayOut(const BcmModel& solid, const NavMesh& nav, Vec3 from, Vec3 goal,
 // Whether somebody is caught there: neither walking nor jumping nor dropping leads further than a few steps. In doubt it
 // says no. `reached` gets what there is of it. A few milliseconds.
 bool isPit(const Traces& trace, Vec3 from, Aabb& reached);
+
+// The same, spread over many steps.
+class PitSearch {
+public:
+    enum class Found : uint8_t { NotYet, Pit, NoPit };
+    void begin(Vec3 from);
+    void stop() { cells_.clear(); }
+    bool searching() const { return !cells_.empty(); }
+    Found step(const Traces& trace, int traces);  // about so many of them
+    const Aabb& reached() const { return reached_; }
+
+private:
+    using Key = std::array<int, 3>;
+    Key keyOf(Vec3 p) const;
+    Found look(const Traces& trace, Vec3 at, int way, int& traces);  // one of the 16 ways from there
+    Vec3 from_;
+    std::vector<Vec3> cells_;
+    std::map<Key, bool> known_;
+    size_t cell_ = 0;
+    int way_ = 0;
+    Aabb reached_;
+};
 
 }  // namespace rage::game

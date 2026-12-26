@@ -87,7 +87,8 @@ float SoundSystem::levelOf(const Instance& s) const {
     const float distance = s.global ? 0.0f : length(s.position - listener_.position);
     const float byDistance = s.global ? 1.0f : distanceGain(s, distance);
     if (!(byDistance > 0)) return 0;
-    return byDistance * decibelsToGain(s.volumeDb + s.fadeDb + s.occlusion * kOccludedDb) *
+    const bool world = !s.parms.has(SoundParms::NoEffects) && s.parms.group != SoundGroup::Interface && s.parms.group != SoundGroup::Music;
+    return byDistance * decibelsToGain(s.volumeDb + s.fadeDb + s.occlusion * kOccludedDb + (world ? worldDb_ : 0)) *
            groupGain_[size_t(s.parms.group)];
 }
 

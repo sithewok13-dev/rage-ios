@@ -1,3 +1,4 @@
+#include "engine/game/play/deeds.h"
 #include "engine/game/play/projectile.h"
 
 #include "engine/game/play/game.h"
@@ -211,6 +212,7 @@ bool Projectile::stepWingstick(Game& game, float dt) {
         struck_ = who->entity();
         const Vec3 at = lerp(at_, end, body.fraction);
         if (!def_.fleshSound.empty()) game.sound(def_.fleshSound, at);
+        const Means means(game, thrower_ == game.world().player() ? def_.name : "");
         game.strikeBody(*who, body.box, def_.damage, at, dir, thrower_, def_.harm);
         target_ = kNoEntity;
         if (++victims_ < def_.victims) {
@@ -390,7 +392,7 @@ bool Projectile::stepDart(Game& game, float dt) {
         game.sound(def_.fleshSound, end);
         // Rockets are made for vehicles. Of one that hits somebody on foot and bursts there a healthy player gets away.
         const float burst = def_.blast * def_.blastOnPlayer;
-        game.hurtPlayer(def_.blast > 0 && !game.driving() ? std::min(def_.damage, std::max(0.0f, kMostOnFoot - burst)) : def_.damage, at_ - dir * 200, thrower_);
+        game.hurtPlayer(def_.blast > 0 && !game.driving() ? std::min(def_.damage, std::max(0.0f, kMostOnFoot - burst)) : def_.damage, at_ - dir * 200, thrower_, def_.damageDecl);
         if (blasts && def_.delayed) return stick(game, end, game.world().player()), true;
         if (blasts) game.explode(def_, at_, thrower_);
         return gone(game);
@@ -407,6 +409,7 @@ bool Projectile::stepDart(Game& game, float dt) {
             const EntityId in = who ? who->entity() : what->entity();
             if (who && def_.controls && game.control(*who)) return gone(game);
             game.sound(def_.fleshSound, at);
+            const Means means(game, thrower_ == game.world().player() ? def_.name : "");
             if (who) game.strikeBody(*who, body.box, def_.damage, at, dir, thrower_, def_.harm);
             else game.strikeTarget(*what, {def_.damage, def_.harm}, at, dir, thrower_);
             if (blasts && def_.delayed) return stick(game, at, in), true;

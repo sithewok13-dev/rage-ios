@@ -797,6 +797,13 @@ Objective Story::objective(World& world) {
                 if (const Field* other = in(first, n) || in(last, n) ? nullptr : decls_.find("jobnotes", n); other && sameName(other->text("edit.jobDeclReference"), name)) newest = n;
     }
     o = objectiveOf(world, newest);
+    // The last one of all: to what ends the game.
+    if (!o.hasPlace)
+        for (const Entity& e : world.entities())
+            if (e.className == "idTarget_CompleteGame" && e.active) {
+                if (const Entity* last = world.find(behind(world, {lowerName(e.name)})); last && last->present()) there(last);
+                break;
+            }
     // It may be over with another job that somebody has yet to give. Or he gives one that has it for its reward: a sponsor
     // first, then his race.
     const auto leadsTo = [&](const std::string& job, const std::string& other) {
@@ -950,6 +957,8 @@ const std::vector<std::pair<const char*, const char*>> kToUse = {
     {"jobnote/wl2/posted/distil/5_use2", "game_prop_inventory_jobitems_empty_bottle_6"},
     {"jobnote/wl2/posted/distil/5_use2", "game_prop_inventory_jobitems_empty_bottle_7"},
 };
+// And what stands where the thing is to be done that a note without a place of its own is about.
+const std::vector<std::pair<const char*, const char*>> kWhere = {{"jobnote/wl2/distil/5_fill2", "game_target_jobs_givenote_usestil_2"}};
 constexpr float kWithGuide = 110, kGuideWent = 150;
 constexpr float kBesideMark = 600, kChargesBeside = 500, kAboveWayOut = 350;
 
@@ -1014,6 +1023,8 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
     const Field* job = decls_.find("job", o.job);
     if (!job) return o;
     const bool ready = jobs_.state(o.job) == JobState::ReadyToTurnIn;
+    for (const auto& [of, where] : kWhere)
+        if (!ready && sameName(of, newest) && there(world.find(where))) return o;
     if (firstOf(*job, ready ? "edit.readyToTurnInMiniMapCompletionEnt" : "edit.acceptedMiniMapTravelEnt")) return beside(), o;
 
     const std::set<std::string> maps = mapsOf(*job);  // it is about these

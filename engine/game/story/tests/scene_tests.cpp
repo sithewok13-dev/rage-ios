@@ -328,6 +328,18 @@ TEST(the_objective_leads_to_a_screen_that_gives_the_next_note) {
     CHECK(r.story.objective(*r.world).entity == r.world->find("panel")->id);
 }
 
+// Nothing follows the last note of all, but something ends the game.
+TEST(the_last_objective_leads_to_what_ends_the_game) {
+    Rig r(entity("panel", "idGuiEntity", at(700, 0) + "usable = true; initialState = \"INIT_STATE_STANDBY\"; target = \"relay\";") + entity("relay", "idTarget_Count", at(800, 0) + "targets = { num = 1; item[0] = \"over\"; }") +
+          entity("over", "idTarget_CompleteGame", at(900, 0)));
+    r.files["jobnotes/note/last"] = "{ edit = { jobDeclReference = \"jobs/extra\"; } }";
+    CHECK(r.enter());
+    r.files["job/jobs/extra"] = "{ edit = { relevantMaps = { num = 1; item[0] = \"maps/" + r.world->map() + ".map\"; } } }";
+    r.world->applyJob("jobs/extra", JobState::Accepted);
+    r.world->jobs().giveNote("note/last");
+    CHECK(r.story.objective(*r.world).entity == r.world->find("panel")->id);
+}
+
 // Or it goes on once somebody has fallen, who may not be there yet.
 TEST(the_objective_leads_to_whose_death_gives_the_next_note) {
     for (const bool hidden : {false, true}) {
@@ -343,6 +355,17 @@ TEST(the_objective_leads_to_whose_death_gives_the_next_note) {
         CHECK(to && to->name == (r.world->find("chief")->present() ? "chief" : "gate"));
         CHECK(r.world->find("chief")->present() == !hidden);
     }
+}
+
+TEST(a_note_without_a_place_may_be_about_one_that_is_known) {
+    const std::string note = "jobnote/wl2/distil/5_fill2";
+    Rig r(entity("gate", "idTrigger", at(300, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }") + entity("game_target_jobs_givenote_usestil_2", "idTarget_GiveJobNote", at(900, 0) + "jobNote = \"" + note + "\";"));
+    r.files["jobnotes/" + note] = "{ edit = { jobDeclReference = \"jobs/extra\"; } }";
+    CHECK(r.enter());
+    r.files["job/jobs/extra"] = "{ edit = { relevantMaps = { num = 1; item[0] = \"maps/" + r.world->map() + ".map\"; } } }";
+    r.world->applyJob("jobs/extra", JobState::Accepted);
+    r.world->jobs().giveNote(note);
+    CHECK(r.story.objective(*r.world).entity == r.world->find("game_target_jobs_givenote_usestil_2")->id);
 }
 
 TEST(a_switch_that_a_note_asks_for_comes_first) {

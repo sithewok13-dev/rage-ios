@@ -17,6 +17,7 @@ struct GiantBlow {
     float seconds = 0;    // until it lands
     Vec3 at;              // where, in the world
     float radius = 0, least = 0, most = 0;  // of the harm
+    std::string how;      // damage declaration
 };
 // Those of `nodes` whose clips hurt somebody. The places follow from the pose at that moment.
 std::vector<GiantBlow> readBlows(const Entity& self, const CharacterModel& model, DeclLibrary& decls, const AnimSource& anims, const std::vector<std::string>& nodes);

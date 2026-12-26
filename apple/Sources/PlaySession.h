@@ -45,5 +45,6 @@ private:
     rage::DynamicFrame frame_;
     rage::app::Settings settings_;
     bool paused_ = true, opening_ = false;
+    float sinceDeeds_ = 0;  // since they were written; see AppSettings.h
     std::set<std::string> tripLayers_;
 };

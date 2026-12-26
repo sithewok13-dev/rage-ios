@@ -81,6 +81,18 @@ TEST(a_pit_is_what_nobody_gets_out_of) {
         return std::vector<Box>{{{-2000, -2000, -20}, {2000, 2000, 0}}, {{-150, -150, 0}, {-130, 150, high}}, {{130, -150, 0}, {150, 150, high}}, {{-150, -150, 0}, {150, -130, high}}, {{-150 + gap, 130, 0}, {150, 150, high}}};
     };
     CHECK(pit(walls(300, 0), {0, 0, 0}));
+    // A little in each step comes to the same.
+    const BcmModel m = boxes(walls(300, 0));
+    PitSearch search;
+    search.begin({0, 0, 0});
+    int steps = 0, asked = 0, most = 0;
+    PitSearch::Found found = PitSearch::Found::NotYet;
+    while (found == PitSearch::Found::NotYet && ++steps < 5000) {
+        asked = 0;
+        found = search.step([&](Vec3 a, Vec3 b, TraceHit& hit) { return ++asked, traceSegment(m, a, b, kContentsSolid, hit); }, 100);
+        most = std::max(most, asked);
+    }
+    CHECK(found == PitSearch::Found::Pit && steps > 5 && most < 200 && !search.searching() && search.reached().max.x > 80);
     CHECK(!pit(walls(300, 60), {-60, 0, 0}));  // a gap that one gets through
     CHECK(!pit(walls(60, 0), {0, 0, 0}));      // over the wall
     CHECK(!pit({{{-2000, -2000, -20}, {2000, 2000, 0}}}, {0, 0, 0}));

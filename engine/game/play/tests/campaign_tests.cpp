@@ -99,7 +99,6 @@ void twoRooms(NavMesh& nav) {
 
 }  // namespace
 
-// Both gates are shut. The near one only opens from its other side; the far one does when somebody here is dead.
 TEST(a_parked_bomb_car_can_be_taken) {
     // It is a thing that breaks, and has something in it for the bag.
     Trip t;
@@ -112,6 +111,7 @@ TEST(a_parked_bomb_car_can_be_taken) {
     CHECK((!parked || !parked->present()) && barrel && barrel->present());
 }
 
+// Both gates are shut. The near one only opens from its other side; the far one does when somebody here is dead.
 TEST(the_arrow_leads_to_the_gate_that_opens_from_here) {
     for (const bool guarded : {true, false}) {
         Trip t;
@@ -141,6 +141,29 @@ TEST(the_arrow_leads_to_the_gate_that_opens_from_here) {
         t.game().placePlayer({-500, -300, 1}, 0);
         t.rig.run(4);
         CHECK(t.game().guide().known() && !goesFar());
+    }
+}
+
+// Nobody opens that door by hand, key or not. Locked, a button beside it does; shut and not locked, nothing.
+TEST(the_arrow_leads_to_the_button_beside_a_door) {
+    for (const bool locked : {true, false}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.assets.script = "object button { boolean use( entity actor, float state ); };\nboolean button::use( entity actor, float state ) { $door.activate( actor ); return true; }\n";
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -2000, 0}, {20, -330, 300}}, {{-20, -270, 0}, {20, 370, 300}}, {{-20, 430, 0}, {20, 2000, 300}}}));
+        const auto door = [](const std::string& name, int y, const std::string& more) { return entity(name, "idDoor_Parametric", at(0, y, 0) + "playerUsable = false; requiredKey = \"" + kKey + "\"; clipModelInfo = { clipModelName = \"test/crate\"; }" + more); };
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + door("door", -300, locked ? "locked = true; opensWhenUnlocked = true;" : "") +
+                 (locked ? door("other", 400, "locked = true;") + entity("push", "idMover", at(-500, 100, 50) + "scriptObject = { type = \"button\"; }") : "");
+        t.campaign.story().give(kKey, 1);
+        CHECK(t.enter());
+        t.game().placePlayer({-500, -300, 1}, 0);
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.rig.run(9);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        if (locked) CHECK(t.game().wayOpener() == t.game().world().find("push")->id);
+        else CHECK(t.game().guide().known() && std::any_of(line.begin(), line.end(), [](Vec3 p) { return p.y > 300; }));
     }
 }
 
@@ -187,7 +210,7 @@ TEST(the_arrow_leads_to_where_a_core_can_be_shot_from) {
         World& w = t.game().world();
         t.game().placePlayer({-500, -400, 1}, 0);
         w.applyJob("m", JobState::Accepted);
-        t.rig.run(8);
+        t.rig.run(10);  // jumps and crawling are looked at first
         const EntityId core = w.find("core")->id;
         CHECK(t.game().wayOpener() == core && !t.game().coreInView(*w.get(core), t.game().playerEye()) && t.game().guide().known());
         const Vec3 to = t.game().guide().line().empty() ? Vec3{} : t.game().guide().line().back();
@@ -374,6 +397,22 @@ TEST(a_lift_takes_the_parked_vehicle_along) {
     CHECK(length(send(401) - Vec3{500, 0, 0}) < 5);
 }
 
+TEST(beside_the_mark_of_a_goal_the_arrow_leads_to_what_is_to_be_used_there) {
+    Trip t;
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.rig.assets.script = "object machine { boolean use( entity actor, float state ); };\nboolean machine::use( entity actor, float state ) { return true; }\n";
+    t.more = entity("world", "idWorldspawn", "") + entity("goal", "idTarget_Count", at(350, 0, 40)) + entity("near", "idMover", at(350, 150, 40) + "scriptObject = { type = \"machine\"; }") +
+             entity("far", "idMover", at(350, -900, 40) + "scriptObject = { type = \"machine\"; }");
+    CHECK(t.enter());
+    t.game().world().applyJob("m", JobState::Accepted);
+    t.rig.run(2);
+    CHECK(t.game().wayOpener() == t.game().world().find("near")->id);
+    t.game().world().find("near")->hidden = true;
+    t.rig.run(2);
+    CHECK(t.game().wayOpener() == kNoEntity);
+}
+
 TEST(up_on_a_platform_the_arrow_leads_to_what_brings_the_vehicle_down) {
     Trip t;
     t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
@@ -440,6 +479,23 @@ TEST(the_arrow_waits_for_a_lift_that_moves) {
         t.game().world().applyJob("m", JobState::Accepted);
         t.rig.run(12);
         CHECK((t.game().wayOpener() == t.game().world().find("plate")->id) == !moves);
+    }
+}
+
+// Lifts without a lever, which start with whoever steps onto them, and a platform that a script takes up to its first stop.
+TEST(the_way_leads_over_what_starts_by_itself) {
+    Trip t;
+    const auto crate = [](const char* name, int x, const std::string& more) { return entity(name, "idMover", at(x, 0, 0) + "clipModelInfo = { clipModelName = \"test/crate\"; }" + more); };
+    t.more = crate("lift", 300, "scriptObject = { type = \"lift\"; up_pos = \"high\"; down_pos = \"low\"; lift_trigger = \"plate\"; }") + entity("low", "idInfo", at(300, 0, 0)) + entity("high", "idInfo", at(300, 0, 500)) +
+             entity("plate", "idTrigger", at(300, 0, 40) + "clipModelInfo = { clipModelName = \"test/box\"; }") + crate("platform", -600, "scriptObject = { type = \"big\"; first_pos = \"stop\"; }") + entity("stop", "idInfo", at(-600, 0, 700)) +
+             crate("other", 600, "scriptObject = { type = \"lift\"; up_pos = \"high\"; }");
+    CHECK(t.enter());
+    const std::vector<World::Passage>& all = t.game().world().passages();
+    CHECK(all.size() == 2);
+    for (const World::Passage& p : all) {
+        const bool lift = p.a.x > 0;
+        CHECK(p.floor == t.game().world().find(lift ? "lift" : "platform")->id && p.lever == kNoEntity && p.down == !lift);
+        CHECK(std::fabs(p.b.z - p.a.z - (lift ? 500 : 700)) < 1 && p.radius > 10);
     }
 }
 

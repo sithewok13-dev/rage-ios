@@ -63,7 +63,7 @@ struct Folder {
 
 TEST(settings_come_back_as_they_were) {
     Settings s;
-    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.detail = Detail::Low, s.difficulty = 3, s.subtitles = false, s.twoPasses = true;
+    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.detail = Detail::Low, s.difficulty = 3, s.subtitles = false, s.twoPasses = true, s.senses = 0.4f;
     const Settings t = Settings::parse(s.text());
     CHECK(t == s && t != Settings());
     CHECK_NEAR(t.touchSpeed, 1.35, 1e-5);
@@ -354,9 +354,12 @@ TEST(a_display_that_can_do_more_offers_more) {
 TEST(everything_can_be_reached_with_a_controller) {
     // From every page, by the direction keys alone, each row gets the focus.
     for (const MenuPage page : {MenuPage::Game, MenuPage::Jobs, MenuPage::Map, MenuPage::Things, MenuPage::Settings, MenuPage::Controls, MenuPage::Sound, MenuPage::Picture, MenuPage::Difficulty,
-                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::Help}) {
+                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::Help, MenuPage::Credits, MenuPage::Achievements}) {
         Menu m;
-        m.open(playing(), {}, page);
+        MenuFacts f = playing();
+        f.feats = {{"First", "Do it", 1, 1, true}, {"Second", "Do it ten times", 4, 10, false}};
+        f.credits = {{"Made by", ""}, {"Work", "Somebody\nAnother"}, {"Thanks", "All"}};
+        m.open(f, {}, page);
         CHECK(m.page() == page && !m.title().empty());
         for (size_t i = 0; i < m.rows().size(); ++i) m.key(MenuKey::Up);
         std::set<int> seen{m.focus()};

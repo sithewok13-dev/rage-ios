@@ -726,4 +726,25 @@ TEST(emitters_of_a_level) {
     CHECK(w.sounds.stats().active == 0);
 }
 
+TEST(the_world_fades_for_who_is_dazed) {
+    // Not what is his own, such as his heart, and not the interface.
+    for (const int kind : {0, 1, 2}) {
+        World w;
+        w.source->decls["sound own"] =
+            "{ edit = { parms = { minDistance = 100; maxDistance = 1000; soundShaderFlags = \"SSF_LOOPING SSF_NO_EFFECTS\"; }"
+            " soundFiles = { num = 1; item[0] = \"tone.wav\"; } } }";
+        PlayOptions o = at({90, 0, 0});
+        SoundParms menu;
+        menu.minDistance = 100, menu.maxDistance = 1000, menu.flags = SoundParms::Looping, menu.group = SoundGroup::Interface;
+        if (kind == 2) o.parms = &menu;
+        w.sounds.play(kind == 1 ? "own" : "loop", o);
+        w.run(0.3);
+        const double full = rms(w.run(0.2).l);
+        w.sounds.setWorldVolume(-20);
+        w.run(0.3);
+        CHECK(full > 0.01);
+        CHECK_NEAR(rms(w.run(0.2).l) / full, kind ? 1 : 0.1, 0.01);
+    }
+}
+
 int main() { return check::runAll(); }

@@ -16,7 +16,7 @@ namespace rage::game {
 
 // The models that the vehicles of a level need besides their own: armour, weapons and what those fire. Lower case names
 // of static models and md6 defs. `upgrades`: more of them than the usual ones.
-std::set<std::string> vehicleGear(DeclLibrary& decls, const GameAssets& assets, const std::set<std::string>& upgrades);
+std::set<std::string> vehicleGear(DeclLibrary& decls, const GameAssets& assets, const std::set<std::string>& upgrades, const std::vector<std::string>& weapons = {});
 
 class CarCombat : public GamePart {
 public:
@@ -34,6 +34,29 @@ public:
     virtual std::vector<Foe> foes() const = 0;
     virtual const VehicleHull& hull() const = 0;  // of the player's vehicle
     virtual bool start(Game& game, const std::string& foe) = 0;  // now, wherever it is; false if there is no such vehicle
+    // A race with weapons: only those who take part in it shoot and are shot at, all with the same weapons and with so
+    // many rounds; what the player owns does not count. A wreck does not die, it waits until whole() is called.
+    struct Racer {
+        EntityId entity = kNoEntity;  // stands for them among the targets
+        std::string name;
+        Game::Car* car = nullptr;
+    };
+    struct RaceArms {
+        std::vector<std::string> weapons, rivalWeapons;
+        std::string ammo;
+        int rounds = 0, rivalRounds = 0, repairs = 0;
+        float skill = 1;
+    };
+    virtual void race(Game& game, const RaceArms& arms, const std::vector<Racer>& rivals) = 0;  // 0 is the player from then on, 1 the first of these
+    virtual void hold(bool fire) = 0;  // nobody shoots, as before the start
+    virtual bool wrecked(size_t racer) const = 0;
+    virtual void whole(size_t racer) = 0;
+    virtual void reload(size_t racer, const std::string& ammo, int rounds) = 0;  // of a kind that nobody has here: nothing
+    struct Wrecked {
+        size_t who = 0;
+        int by = -1;  // a racer; -1: nobody
+    };
+    virtual std::vector<Wrecked> takeWrecked() = 0;
     // For what the vehicle can carry besides its weapons; see car_gadgets.cpp. All of it is the player's doing.
     virtual void fire(Game& game, const VehicleWeaponDef& gun, Vec3 from, Vec3 way) = 0;       // one round
     virtual void fling(Game& game, Vec3 at, float radius, float speed, float damage) = 0;  // throws the others up and away

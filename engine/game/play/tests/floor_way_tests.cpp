@@ -33,9 +33,36 @@ TEST(the_way_goes_through_the_gap) {
     CHECK(lengthOf(w) > 1300 && lengthOf(w) < 1700);
     CHECK(length(w.back() - Vec3{300, -300, 0}) < 1);
     CHECK(g.way.way({5000, 0, 0}).empty());
-    // A beam at the height of the head shuts it.
-    Ground shut({{{-600, -600, -50}, {600, 600, 0}}, {{-10, -600, 0}, {10, 300, 200}}, {{-10, 370, 0}, {10, 600, 200}}, {{-10, 300, 50}, {10, 370, 200}}});
+    // A beam at the height of the knees shuts it.
+    Ground shut({{{-600, -600, -50}, {600, 600, 0}}, {{-10, -600, 0}, {10, 300, 200}}, {{-10, 370, 0}, {10, 600, 200}}, {{-10, 300, 35}, {10, 370, 200}}});
     CHECK(shut.find({-300, -300, 0}, {300, -300, 0}).empty() && !shut.way.seeking());
+}
+
+TEST(one_crouches_where_nothing_else_leads) {
+    const std::vector<Box> room{{{-600, -600, -50}, {600, 600, 0}}, {{-10, -600, 0}, {10, 300, 200}}, {{-10, 370, 0}, {10, 600, 200}}, {{-10, 300, 60}, {10, 370, 200}}};
+    const Vec3 a{-300, -300, 0}, b{300, -300, 0};
+    Ground low(room);
+    CHECK(lengthOf(low.find(a, b)) > 1300);
+    const auto under = [](const FloorWay& way) {
+        for (int x = -60; x <= 60; x += 4)
+            if (way.low({float(x), 335, 0})) return true;
+        return false;
+    };
+    CHECK(!low.way.low(a) && under(low.way) && !low.way.low(b));
+    // Not to save a few steps.
+    std::vector<Box> more = room;
+    more[2] = {{-10, 370, 0}, {10, 480, 200}};
+    Ground round(more);
+    const std::vector<Vec3> w = round.find(a, b);
+    CHECK(std::any_of(w.begin(), w.end(), [](Vec3 p) { return p.y > 480; }) && !under(round.way));
+}
+
+TEST(one_gets_onto_a_crate_where_nothing_else_leads) {
+    // A window in a wall, high up, with a crate before it.
+    for (const float high : {48.f, 80.f}) {
+        Ground g({{{-600, -600, -50}, {600, 600, 0}}, {{-10, -600, 0}, {10, -60, 300}}, {{-10, 60, 0}, {10, 600, 300}}, {{-10, -60, 0}, {10, 60, high}}, {{-120, -60, 0}, {-10, 60, high}}});
+        CHECK(g.find({-400, 0, 0}, {400, 0, 0}).empty() == (high > 60));
+    }
 }
 
 TEST(stairs_drops_and_lifts) {
@@ -90,6 +117,9 @@ TEST(whoever_stands_on_a_lift_finds_the_way_off_it) {
     CHECK(!g.find({40, 30, 424}, {400, 0, 400}, lift).empty());
     CHECK(!g.find({-400, 0, 0}, {400, 0, 400}, lift).empty());
     CHECK(g.find({40, 30, 200}, {400, 0, 400}, lift).empty());
+    // Straight off it, from wherever he stands, and not to its middle first.
+    const std::vector<Vec3> off = g.find({100, 30, 424}, {400, 0, 400}, lift);
+    CHECK(off.size() > 1 && off[1].x > 100);
 }
 
 TEST(the_bomb_car_goes_where_nobody_walks) {
@@ -115,11 +145,16 @@ TEST(what_lies_in_a_niche_is_reached_from_before_it) {
 }
 
 TEST(one_drops_down_from_a_ledge_but_not_from_a_roof) {
-    for (const float high : {200.f, 300.f}) {
+    for (const float high : {200.f, 300.f, 400.f}) {
         Ground g({{{-900, -300, -50}, {900, 300, 0}}, {{-900, -300, 0}, {0, 300, high}}});
-        CHECK(g.find({-600, 0, high}, {500, 0, 0}).empty() == (high > 250));
+        CHECK(g.find({-600, 0, high}, {500, 0, 0}).empty() == (high > 380));
         CHECK(g.find({500, 0, 0}, {-600, 0, high}).empty());
     }
+}
+
+TEST(the_way_is_also_found_from_the_top_of_a_barrel) {
+    Ground g({{{-900, -900, -50}, {900, 900, 0}}, {{-15, -15, 0}, {15, 15, 45}}});
+    CHECK(lengthOf(g.find({0, 0, 45}, {500, 0, 0})) > 400);
 }
 
 TEST(what_is_fenced_in_is_reached_as_far_as_the_fence) {

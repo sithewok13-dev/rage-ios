@@ -1,0 +1,286 @@
+#include "engine/game/play/hints.h"
+
+#include <algorithm>
+#include <deque>
+#include <set>
+
+#include "engine/game/play/part.h"
+#include "engine/game/race/race_part.h"
+#include "engine/game/story/story.h"
+
+namespace rage::game {
+namespace {
+
+constexpr float kDt = 1.0f / kTicksPerSecond;
+constexpr float kReads = 1.5f;     // seconds that one stays although the player does it already
+constexpr float kPause = 0.6f;     // between two
+constexpr float kStale = 40;       // one that waited so long for its moment is no longer of use
+constexpr float kSimple = 12;      // the longest for one line about a button
+constexpr float kHurt = 0.5f;      // of the full health: time to speak of bandages
+constexpr const char* kBandageHint = "new/fps/bandage", *kReloadHint = "new/fps/reload", *kRaceHint = "new/veh/race/boost";
+
+const struct {
+    Control control;
+    const char *touch, *pad;
+} kNames[] = {
+    {Control::Use, "the use button", "Y"},
+    {Control::Fire, "the fire button", "the right trigger"},
+    {Control::Aim, "the aim button", "the left trigger"},
+    {Control::Reload, "the reload button", "X"},
+    {Control::Jump, "the jump button", "A"},
+    {Control::Crouch, "the crouch button", "B"},
+    {Control::Sprint, "the stick all the way forward", "the left stick"},
+    {Control::Weapon, "the weapon button", "the right shoulder button"},
+    {Control::Ammo, "the ammunition button", "D-pad left"},
+    {Control::Scope, "the scope button", "D-pad left"},
+    {Control::Bandage, "the bandage button", "D-pad up"},
+    {Control::Throw, "the throw button", "the left shoulder button"},
+    {Control::Inventory, "the bag button", "the options button"},
+    {Control::Forward, "the stick", "the right trigger"},
+    {Control::Back, "the stick, pulled back,", "the left trigger"},
+    {Control::Brake, "the handbrake button", "X"},
+    {Control::Boost, "the boost button", "A"},
+    {Control::VehicleFire, "the fire button", "the right shoulder button"},
+    {Control::VehicleWeapon, "the weapon button", "the left shoulder button"},
+    {Control::VehicleItem, "the throw button", "D-pad left"},
+};
+static_assert(std::size(kNames) + 1 == size_t(Control::Count));
+
+// The data's own names, on foot and while driving.
+const struct {
+    const char* name;
+    Control walking, driving;
+} kActions[] = {
+    {"_changeweapon", Control::Weapon, Control::VehicleWeapon}, {"_moveforward", Control::Forward, Control::Forward}, {"_quickselect", Control::Throw, Control::VehicleItem},
+    {"_inventory", Control::Inventory, Control::Inventory},     {"_quickuse", Control::Throw, Control::VehicleItem},   {"_moveback", Control::Back, Control::Back},
+    {"_weapnext", Control::Weapon, Control::VehicleWeapon},     {"_attack1", Control::Fire, Control::VehicleFire},     {"_crouch", Control::Crouch, Control::None},
+    {"_reload", Control::Reload, Control::None},                {"_sprint", Control::Sprint, Control::Brake},          {"_jump", Control::Jump, Control::None},
+    {"_zoom", Control::Aim, Control::None},                     {"_use", Control::Use, Control::Boost},
+};
+
+// Where this version works differently. An empty text: that of the data.
+const struct {
+    const char* name;
+    const char *touch, *pad;
+} kOwn[] = {
+    {"new/minimap", "The arrow at the top shows the way to where you have to go.", "The arrow at the top shows the way to where you have to go."},
+    {"new/fps/weap_switch", "Press the weapon button for the next weapon, or hold it to choose one.", "Press the right shoulder button for the next weapon."},
+    {"new/fps/sprint", "Push the stick all the way forward to run.", "Press the left stick to run."},
+    {"new/fps/sneak", "Behind low walls enemies do not see you while you crouch. The crouch button gets you down.", "Behind low walls enemies do not see you while you crouch. B gets you down."},
+    {"new/fps/zoom", "Press the aim button to aim. Press it again to stop.", ""},
+    {"new/fps/bandage", "Press the bandage button to use a bandage.", "Press D-pad up to use a bandage."},
+    {"new/fps/grenade", "Press the throw button to throw a grenade. The small button beside it takes something else to throw.", "Press the left shoulder button to throw a grenade. D-pad right takes something else to throw."},
+    {"wl1/hagar/post_wingstick", "You have wingsticks now. The throw button throws one, and vendors have more of them.", "You have wingsticks now. The left shoulder button throws one, and vendors have more of them."},
+    {"wl1/outrigger/ammo_types", "There is a stronger kind of rounds for your pistol now. The ammunition button changes from one kind to the other.", "There is a stronger kind of rounds for your pistol now. D-pad left changes from one kind to the other."},
+    {"wl1/sniper/first", "The sniper rifle reaches enemies who are far away. The scope button looks even closer while you aim.", "The sniper rifle reaches enemies who are far away. D-pad left looks even closer while you aim."},
+};
+// To save early and often, when the app does it by itself; a question that the settings answer; a shop on the internet.
+constexpr const char* kNotOurs[] = {"wl1/ghost/save", "wl1/intro/invert_question", "wl1/sewer_dlc"};
+
+class HintLogic : public EntityLogic {
+    void activate(World& world, Entity& self, EntityId activator) override {
+        world.emit(Event::Type::Signal, self.id, activator, "hint", self.fields.text("declTutorial"));
+        world.activateTargets(self, activator);
+    }
+};
+
+class HintPart : public GamePart {
+public:
+    const char* name() const override { return "hints"; }
+    void classes(World& world) override {
+        world.registerClass("idTarget_TutorialGui", [] { return std::make_unique<HintLogic>(); });
+    }
+
+    void event(Game& g, const Event& e) override {
+        if (e.type == Event::Type::Signal && e.text == "hint") want(g, e.text2);
+    }
+
+    void step(Game& g, const GameInput& in) override {
+        if (++ticks_ % 30 == 0) notice(g);
+        since_ += kDt;
+        for (Waiting& w : waiting_)
+            if ((w.since += kDt) < kStale && fits(g, w.hint) && pressed(w.hint.control, in)) w.since = kStale + 1, remember(g, w.hint);  // knows it already
+        waiting_.erase(std::remove_if(waiting_.begin(), waiting_.end(), [](const Waiting& w) { return w.since > kStale; }), waiting_.end());
+        const bool free = g.playerAlive() && g.phase() == Game::Phase::Playing && !g.watching() && !g.screen() && !(g.people() && g.people()->offer());
+        if (shows_) {
+            if (free) shown_ += kDt;
+            done_ |= pressed(now_.control, in);
+            // Shorter if the next is about what he is at now.
+            const bool next = std::any_of(waiting_.begin(), waiting_.end(), [&](const Waiting& w) { return fits(g, w.hint); });
+            const float most = next ? std::min(now_.seconds, 3 + float(now_.touch.size()) / 30) : now_.seconds;
+            if (shown_ < most && !(done_ && shown_ > kReads) && fits(g, now_)) return;
+            shows_ = false, since_ = 0;
+            return;
+        }
+        if (!free || since_ < kPause) return;
+        for (size_t i = 0; i < waiting_.size(); ++i) {
+            if (!fits(g, waiting_[i].hint)) continue;
+            now_ = std::move(waiting_[i].hint);
+            waiting_.erase(waiting_.begin() + std::ptrdiff_t(i));
+            shows_ = true, shown_ = 0, done_ = false;
+            remember(g, now_);
+            g.log("hint " + now_.name);
+            return;
+        }
+    }
+
+    void hud(const Game& g, HudState& h) override {
+        if (!shows_ || h.film || h.offer || h.dead) return;
+        h.hintTitle = now_.title.empty() ? "" : g.assets().strings.get(now_.title, "");
+        h.hintTouch = now_.touch, h.hintPad = now_.pad;
+    }
+
+    // Without a campaign there is nobody else to remember.
+    void state(StateIo& io) override {
+        uint32_t n = uint32_t(seen_.size());
+        io.io(n);
+        if (n > 1000) return io.fail(), seen_.clear();
+        std::vector<std::string> all(seen_.begin(), seen_.end());
+        all.resize(n);
+        for (std::string& s : all) io.io(s);
+        if (io.reading()) seen_ = io.failed() ? std::set<std::string>() : std::set<std::string>(all.begin(), all.end());
+    }
+
+private:
+    struct Waiting {
+        Hint hint;
+        float since = 0;
+    };
+
+    static std::string flag(const std::string& name) { return "hint/" + name; }
+    bool known(Game& g, const std::string& name, const std::string& state) const {
+        if (seen_.count(name)) return true;
+        const Story* s = g.story();
+        return s && (s->gameState(flag(name)) > 0 || (!state.empty() && s->gameState(state) > 0));
+    }
+    void remember(Game& g, const Hint& h) {
+        seen_.insert(h.name);
+        if (Story* s = g.story()) {
+            s->setGameState(flag(h.name), 1);
+            if (!h.state.empty()) s->setGameState(h.state, 1);
+        }
+    }
+    static bool fits(Game& g, const Hint& h) {
+        return !(h.driving && !g.driving()) && !(h.walking && g.driving()) && (h.item.empty() || g.inventory().count(h.item) > 0);
+    }
+
+    void want(Game& g, const std::string& wanted) {
+        const std::string name = lowerName(wanted);
+        Hint h;
+        if (name.empty() || seen_.count(name) || !readHint(g.assets(), name, h) || known(g, name, h.state)) return;
+        const auto same = [&](const Waiting& w) { return w.hint.name == name; };
+        if ((shows_ && now_.name == name) || std::any_of(waiting_.begin(), waiting_.end(), same)) return;
+        if (h.minor && (shows_ || !waiting_.empty())) return;
+        waiting_.push_back({std::move(h), 0});
+    }
+
+    // What no level speaks of.
+    void notice(Game& g) {
+        const Entity* self = g.world().get(g.world().player());
+        if (!self || !self->actor || !g.playerAlive() || g.phase() != Game::Phase::Playing) return;
+        if (g.driving()) {
+            if (Race::of(g)) want(g, kRaceHint);
+            return;
+        }
+        if (self->actor->health < self->actor->maxHealth * kHurt && g.inventory().bandages() > 0) want(g, kBandageHint);
+        const HudState h = g.hud();
+        if (h.clip == 0 && h.reserve > 0 && !h.fists && !h.reloading && !h.weapon.empty()) want(g, kReloadHint);
+    }
+
+    std::set<std::string> seen_;
+    std::deque<Waiting> waiting_;
+    Hint now_;
+    bool shows_ = false, done_ = false;
+    float shown_ = 0, since_ = 0;
+    int ticks_ = 0;
+};
+
+}  // namespace
+
+std::string sayControls(const std::string& text, bool pad, bool vehicle) {
+    std::string out;
+    for (size_t i = 0; i < text.size();) {
+        if (text[i] == '\\' && i + 1 < text.size() && text[i + 1] == 'n') {
+            out += '\n', i += 2;
+            continue;
+        }
+        const auto* found = std::end(kActions);
+        // Longer names come before those that they begin with.
+        if (text[i] == '_')
+            found = std::find_if(std::begin(kActions), std::end(kActions), [&](const auto& a) { return lowerName(text.substr(i, std::string_view(a.name).size())) == a.name; });
+        if (found == std::end(kActions)) {
+            out += text[i++];
+            continue;
+        }
+        const Control c = vehicle && found->driving != Control::None ? found->driving : found->walking;
+        std::string word = pad ? kNames[size_t(c) - 1].pad : kNames[size_t(c) - 1].touch;
+        // Where a sentence begins with it.
+        if (out.empty() && !word.empty()) word[0] = char(word[0] >= 'a' && word[0] <= 'z' ? word[0] - 32 : word[0]);
+        out += word;
+        i += std::string_view(found->name).size();
+    }
+    return out;
+}
+
+bool pressed(Control c, const GameInput& in) {
+    switch (c) {
+    case Control::None:
+    case Control::Inventory:
+    case Control::Count: return false;
+    case Control::Use: return in.use;
+    case Control::Fire:
+    case Control::VehicleFire: return in.fire;
+    case Control::Aim: return in.aim;
+    case Control::Reload: return in.reload;
+    case Control::Jump: return in.jump;
+    case Control::Crouch: return in.crouch;
+    case Control::Sprint: return in.sprint && in.forward > 0.5f;
+    case Control::Weapon:
+    case Control::VehicleWeapon: return in.nextWeapon || in.previousWeapon || in.weapon >= 0;
+    case Control::Ammo: return in.nextAmmo;
+    case Control::Scope: return in.nextScope;
+    case Control::Bandage: return in.heal;
+    case Control::Throw:
+    case Control::VehicleItem: return in.throwItem;
+    case Control::Forward: return in.forward > 0.5f || in.throttle > 0.5f;
+    case Control::Back: return in.forward < -0.5f || in.throttle < -0.5f;
+    case Control::Brake: return in.handbrake;
+    case Control::Boost: return in.boost;
+    }
+    return false;
+}
+
+bool readHint(const GameAssets& assets, const std::string& wanted, Hint& out) {
+    out = {};
+    const std::string name = lowerName(wanted);
+    if (!assets.decls || std::find(std::begin(kNotOurs), std::end(kNotOurs), name) != std::end(kNotOurs)) return false;
+    const Field* d = assets.decls->find("tutorialevent", name);
+    if (d) d = d->find("edit");
+    if (!d) return false;
+    out.name = name;
+    out.title = d->text("headingText"), out.state = d->text("gameStateInt");
+    out.minor = d->boolean("lowPriority");
+    const std::string special = d->text("special");
+    out.driving = special == "TUTORIAL_SPECIAL_VEHICLE", out.walking = special == "TUTORIAL_SPECIAL_NONVEHICLE" || special == "TUTORIAL_SPECIAL_CROUCH";
+    if (special == "TUTORIAL_SPECIAL_QUICKSELECTOR") out.item = lowerName(d->text("inventoryDecl"));
+    const std::string action = lowerName(d->text("action"));
+    for (const auto& a : kActions)
+        if (action == a.name) out.control = out.driving ? a.driving : a.walking;
+    if (name == kBandageHint) out.control = Control::Bandage;
+    if (!out.driving && out.control != Control::None && out.control != Control::Inventory) out.walking = true;
+    const std::string text = assets.strings.get(d->text("bodyText"), "");
+    out.touch = sayControls(text, false, out.driving), out.pad = sayControls(text, true, out.driving);
+    for (const auto& o : kOwn)
+        if (name == o.name) {
+            if (*o.touch) out.touch = o.touch;
+            if (*o.pad) out.pad = o.pad;
+        }
+    if (out.touch.empty()) return false;
+    const float after = clampf(float(d->number("removeAfterMS")) / 1000, 0, 60);
+    out.seconds = after > 0 ? after : d->text("type") == "TUTORIAL_SIMPLE" ? kSimple : clampf(4 + float(out.touch.size()) / 15, 6, 16);
+    return true;
+}
+
+std::unique_ptr<GamePart> makeHintPart() { return std::make_unique<HintPart>(); }
+
+}  // namespace rage::game

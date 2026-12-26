@@ -14,7 +14,7 @@
 namespace rage::game {
 
 // What the way to a goal leads through and stays closed. Much of what is closed opens when somebody comes, so it only
-// counts once the player has stood before it for a while.
+// counts once the player has stood before it for a while, if need be with short breaks.
 class StaysShut {
 public:
     // `closed`: what the way leads through now; `all`: what there is still. Every `seconds`.
@@ -108,6 +108,7 @@ private:
     std::vector<Mark> marks_;
     bool known_ = false;
     // The way last found, as long as all is as it was then and one is still on it: to look for it anew takes long.
+    void offEdges(const Floor& floor);
     bool stillOnIt(Vec3 from, Vec3 to, bool driving, const std::vector<Aabb>& inTheWay, const std::vector<Aabb>& parked, const std::vector<Aabb>& walls, const std::vector<Vec3>& places);
     struct Found {
         std::vector<Vec3> line;

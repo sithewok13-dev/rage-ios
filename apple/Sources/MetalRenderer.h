@@ -15,6 +15,7 @@
 #include "engine/render/effects.h"
 #include "engine/render/look.h"
 #include "engine/render/page_streamer.h"
+#include "engine/render/screen.h"
 #include "engine/scene/light_field.h"
 
 struct FrameCamera {
@@ -159,6 +160,10 @@ private:
     bool copyTables(id<MTLBlitCommandEncoder> blit, GpuScene& scene,  // false without memory
                     const std::vector<rage::PageStreamer::TableChange>& changes);
     void attachBehind(MTLRenderPassDescriptor* pass, NSUInteger width, NSUInteger height);
+    // Lets the pass draw into a texture instead, if there is something to do on the way to the screen. Returns where
+    // that goes with encodeScreen(); nil: the pass draws to the screen itself.
+    id<MTLTexture> takeAside(MTLRenderPassDescriptor* pass, const rage::DynamicFrame* dynamic, NSUInteger width, NSUInteger height);
+    void encodeScreen(id<MTLCommandBuffer> cmd, id<MTLTexture> target, const GpuScene& scene, const rage::ScreenEffects& effects);
     void finish(id<MTLCommandBuffer> cmd, const std::shared_ptr<GpuScene>& scene);
     id<MTLTexture> uploadTexture(const rage::Texture& t, id<MTLBlitCommandEncoder> blit, id<MTLBuffer> staging,
                                  NSUInteger& offset);
@@ -176,6 +181,11 @@ private:
     id<MTLSamplerState> sampler_, pageSampler_;
     id<MTLTexture> white_, effects_, behind_;
     id<MTLTexture> spare_, color_, depth_;  // only for two passes
+    // For ScreenEffects. Without them, or once they failed, everything else is drawn all the same.
+    id<MTLRenderPipelineState> screenPipeline_, screenPicturePipeline_;
+    id<MTLTexture> aside_;
+    uint32_t asideUnused_ = 0;  // frames
+    bool screenUsed_ = false;   // in this frame
     bool twoPasses_ = false, testFail_ = false;
     std::string onePassFailure_;
     dispatch_semaphore_t inFlight_;
@@ -202,6 +212,7 @@ private:
         std::string error;
         std::atomic<bool> onePassWorked{false}, onePassFailed{false};
         std::string onePassError;
+        std::atomic<bool> screenWorked{false}, screenFailed{false};
     };
     std::shared_ptr<Shared> shared_ = std::make_shared<Shared>();
 };

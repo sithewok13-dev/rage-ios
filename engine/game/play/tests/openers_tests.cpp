@@ -64,6 +64,30 @@ TEST(a_door_may_wait_until_enough_of_a_group_are_dead) {
     CHECK(next().empty());
 }
 
+TEST(those_yet_to_come_are_brought_by_what_makes_them) {
+    // The waves of a hall: a console brings the first ones, and once two are dead the next door is open.
+    test::Rig r;
+    CHECK(r.load(entity("done", "idTarget_Count", at(1000, 0, 0)) + entity("maker", "idTarget_Spawn", at(100, 0, 0) + "spawnEditable = { spawnAt = \"place\"; groupName = \"wave\"; }") + entity("place", "idInfo", at(100, 0, 0)) +
+                 entity("one", "idInfo", at(200, 0, 0) + "spawner = \"maker\";") + entity("start", "idTarget_Count", at(300, 0, 0) + targets({"one"})) +
+                 entity("console", "idGuiEntity", at(900, 200, 0) + "initialState = \"INIT_STATE_READY\"; usable = true; target = \"start\";") +
+                 entity("orders", "idEncounterGroupMgr", "groups = { num = 1; item[0] = { groupName = \"Wave\"; triggers = { num = 1; item[0] = { value = 2; op = \"TRIGGEROP_GREATER_THAN_EQUAL\"; type = \"GROUP_MEMBERS_DEAD\"; target = \"done\"; } } } }")));
+    r.steps(2);
+    const Entity* e = r.world.get(Openers().find(r.world, *r.world.find("done"), {}));
+    CHECK(e && e->name == "console");
+}
+
+TEST(a_screen_that_is_off_leads_to_what_switches_it_on) {
+    test::Rig r;
+    CHECK(r.load(entity("last", "idGuiEntity", at(900, 200, 0) + "initialState = \"INIT_STATE_STANDBY\"; usable = true; target = \"x\";") + entity("goes", "idTarget_Count", at(0, 0, 0) + "call = \"power_on\";") +
+                 entity("off", "idTarget_Count", at(0, 0, 0) + "call = \"power_off\";") + entity("first", "idGuiEntity", at(300, 0, 0) + "initialState = \"INIT_STATE_READY\"; usable = true; target = \"goes\";") +
+                 entity("never", "idGuiEntity", at(100, 0, 0) + "initialState = \"INIT_STATE_READY\"; usable = true; target = \"off\";")));
+    r.steps(2);
+    Openers o;
+    o.read("void power_on( entity a, entity b ) { $last.enableInteract( true ); }\nvoid power_off( entity a, entity b ) { $last.enableInteract( false ); }\n");
+    CHECK(o.functions().at("last") == std::vector<std::string>{"power_on"});
+    CHECK(o.find(r.world, *r.world.find("last"), {}) == r.world.find("first")->id);
+}
+
 TEST(the_way_to_a_door_leads_to_whoever_opens_it) {
     // The door opens by a trigger that waits until a guard is dead, who only comes when another trigger is touched.
     test::Rig r;
