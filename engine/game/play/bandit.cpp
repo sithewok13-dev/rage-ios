@@ -403,18 +403,58 @@ void Bandit::turnTo(float yaw, float dt) {
     yaw_ = std::remainder(yaw_ + clampf(d, -turnRate_ * dt, turnRate_ * dt), 2 * kPi);
 }
 
+NavOptions Bandit::ways(Game& game) const {
+    NavOptions options;
+    options.maxDrop = 320;  // the mission has them jump down into halls
+    if (!moveOf_.empty()) options.moves = kNavAllMoves, options.traversals = &moveOf_;
+    options.obstacles = game.solids().obstacles().data();
+    options.obstacleCount = game.solids().obstacles().size();
+    return options;
+}
+
+void Bandit::leaveHole(Game& game, float dt) {
+    constexpr float kSame = 160, kLong = 8, kAtOnce = 5, kFar = 300;
+    const Vec3 feet = motion_.feet, goal = foe_.feet;
+    if (flat(feet - around_) > kSame) around_ = feet, nowhere_ = 0;
+    // Whoever waits or fights where it is does not want to go anywhere.
+    if (flat(motion_.velocity) < 1 && lengthSq(wish_) < 1 && state_ != State::Idle && state_ != State::Search && state_ != State::Chase) nowhere_ = 0;
+    nowhere_ += dt;
+    if (nowhere_ < kAtOnce || !motion_.grounded || flat(goal - feet) < kFar) return;
+    const NavMesh& nav = this->nav(game);
+    const bool outside = !nav.nearest(feet, 40);
+    if (!outside && nowhere_ < kLong) return;
+    nowhere_ -= 1;  // else once a second
+    if (!outside && state_ == State::Idle) return;
+    const Vec3 up{0, 0, whole_.height * 0.9f}, from = game.playerEye();
+    if (length(from - feet) < kFar || game.solids().sees(from, feet + up)) return;
+    std::vector<NavHit> spots;
+    for (const float r : {0.0f, 200.0f, 400.0f})
+        for (int k = 0; k < (r > 0 ? 8 : 1); ++k) {
+            const float a = float(k) * kPi / 4;
+            const NavHit hit = nav.nearest(feet + Vec3{std::cos(a), std::sin(a), 0} * r, 320);
+            if (hit && std::none_of(spots.begin(), spots.end(), [&](const NavHit& s) { return s.area == hit.area; })) spots.push_back(hit);
+        }
+    std::sort(spots.begin(), spots.end(), [&](const NavHit& a, const NavHit& b) { return lengthSq(a.position - feet) < lengthSq(b.position - feet); });
+    thread_local NavScratch scratch;
+    int tries = 0;
+    for (const NavHit& s : spots) {
+        if (length(from - s.position) < kFar || game.solids().sees(from, s.position + up)) continue;
+        if (++tries > 4) return;
+        if (NavPath path; !nav.findPath(s.position, goal, ways(game), scratch, path) || !path.complete) continue;
+        motion_.feet = before_ = around_ = s.position, motion_.velocity = {};
+        nowhere_ = stuck_ = repath_ = 0, path_.points.clear();
+        if (alertAtOnce_ && !fighting()) lastKnown_ = goal, sinceSeen_ = 0, enter(game, State::Chase);
+        return;
+    }
+}
+
 void Bandit::follow(Game& game, float dt, Vec3 goal, float speed) {
     const NavMesh& nav = this->nav(game);
     const Vec3 feet = motion_.feet;
     repath_ -= dt;
     if (!nav.empty() && (path_.points.empty() ? repath_ <= 0 : (repath_ <= 0 && lengthSq(goal - pathGoal_) > 40 * 40) || repath_ < -3)) {
         thread_local NavScratch scratch;
-        NavOptions options;
-        options.maxDrop = 320;  // the mission has them jump down into halls
-        if (!moveOf_.empty()) options.moves = kNavAllMoves, options.traversals = &moveOf_;
-        options.obstacles = game.solids().obstacles().data();
-        options.obstacleCount = game.solids().obstacles().size();
-        nav.findPath(feet, goal, options, scratch, path_);
+        nav.findPath(feet, goal, ways(game), scratch, path_);
         pathGoal_ = goal;
         next_ = 1;
         repath_ = game.random(0.35f, 0.55f);
@@ -916,6 +956,10 @@ void Bandit::think(Game& game, float dt) {
         if (inState_ < 6) {
             turnTo(yaw_ + std::sin(inState_ * 1.1f), dt * 0.4f);
             if (voiceWait_ <= 0) say(game, "chatter.searchChatter", 0.6f), voiceWait_ = game.random(6, 12);
+        } else if (mutant_ && alertAtOnce_ && foe_.alive) {
+            // Sent for the player, it does not give up.
+            lastKnown_ = player, sinceSeen_ = 0;
+            enter(game, State::Chase);
         } else {
             enter(game, State::Idle);
             notice_ = 0.5f;
@@ -1075,6 +1119,8 @@ void Bandit::step(Game& game, float dt) {
     if (told_.on) serve(game, dt);
     else if (errand_) follow(game, dt, *errand_, std::min(kRun, maxSpeed_));
     else think(game, dt);
+    // In the open wasteland the floor they know lies below the ground.
+    if (!told_.on && !errand_ && !turret_ && !carried && !friendly_ && (fighting() || alertAtOnce_) && game.assets().roads.empty() && !nav(game).empty()) leaveHole(game, dt);
     if (errand_ || state_ == State::Chase || (state_ == State::Cover && act_ == Act::Run) || (state_ == State::Idle && lengthSq(wish_) > 1)) {
         if (lengthSq(wish_) > 1) turnTo(std::atan2(wish_.y, wish_.x), dt);
         else turnTo(yawTo(motion_.feet, lastKnown_), dt);

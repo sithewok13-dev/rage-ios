@@ -1157,7 +1157,8 @@ int main(int argc, char** argv) {
             const float moved = length(s.game->playerFeet() - feet);
             std::printf("%8.2f  reloaded, %.0f units away\n", s.game->seconds(), double(moved));
             if (moved > 60 || s.game->driving() != driving || is.weapon != was.weapon || is.clip != was.clip || std::fabs(is.health - was.health) > 12 || money != was.money || a != b)
-                fail("resume: something is different"), s.state();
+                std::printf("          %.0f away; health %d, %d; rounds %d, %d; money %d, %d; %s\n", double(moved), int(was.health), int(is.health), was.clip, is.clip, int(was.money), money, a != b ? "other things" : "the same things"),
+                    fail("resume: something is different"), s.state();
         } else if (c == "job") {
             const std::string name = word(), to = word();
             const JobState state = to == "ACCEPTED" ? JobState::Accepted : to == "READYTOTURNIN" ? JobState::ReadyToTurnIn : to == "COMPLETED" ? JobState::Completed : JobState::None;

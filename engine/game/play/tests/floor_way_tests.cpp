@@ -71,6 +71,13 @@ TEST(a_locked_door_is_walked_round) {
     CHECK(go() > 1200);
     g.way.seek(g.world, b, {}, {});
     CHECK(go() < 750);
+    // While another one is looked for, the last one is still good for whoever is on it.
+    g.way.seek(g.world, b, {}, {{near}});
+    CHECK(g.way.way(a).empty());
+    CHECK(lengthOf(g.way.meanwhile({0, -300, 0})) > 250 && lengthOf(g.way.meanwhile({0, -300, 0})) < 400);
+    CHECK(g.way.meanwhile({-300, 300, 0}).empty());
+    g.way.seek(g.world, a, {}, {{near}});
+    CHECK(g.way.meanwhile({0, -300, 0}).empty());
     CHECK(FloorWay::crosses({-300, -300, 0}, {300, -300, 0}, near) && !FloorWay::crosses({-300, 0, 0}, {300, 0, 0}, near));
 }
 
