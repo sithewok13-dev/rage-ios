@@ -75,7 +75,8 @@ GameInput Bot::straight(Vec3 goal) {
 // Trembling between two rocks is no progress either.
 void Bot::watchProgress() {
     const Vec3 feet = game_.playerFeet();
-    if (flat(feet - lastFeet_) > 10 || game_.climbing()) lastFeet_ = feet, stuck_ = 0;
+    // On a ladder one may hang without getting anywhere too; a jump lets go of it.
+    if (flat(feet - lastFeet_) > 10 || (game_.climbing() && std::fabs(feet.z - lastFeet_.z) > 10)) lastFeet_ = feet, stuck_ = 0;
     else stuck_ += kStep;
 }
 

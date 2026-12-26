@@ -1141,7 +1141,7 @@ void Game::message(std::string title, std::string text, float seconds) {
 
 // ---- What to show.
 
-float Game::turnScale() const { return (1 + (gun_.def().zoomTurn - 1) * gun_.zoom()) * (1 + (lens_.turn - 1) * lens_.share); }
+float Game::turnScale() const { return (1 + (gun_.zoomTurn() - 1) * gun_.zoom()) * (1 + (lens_.turn - 1) * lens_.share); }
 
 GameView Game::view() const {
     if (const GameView* v = director_ ? director_->view(ahead_) : nullptr) return *v;

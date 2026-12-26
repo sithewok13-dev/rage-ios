@@ -7,6 +7,7 @@
 #include "engine/formats/bimage.h"
 #include "engine/formats/bmodel.h"
 #include "engine/formats/rage_level.h"
+#include "engine/formats/vt.h"
 #include "engine/render/preview/software_renderer.h"
 #include "tests/check.h"
 #include "tests/formats_data.h"
@@ -272,6 +273,35 @@ TEST(level_survives_damage) {
             SoftwarePages(s, 2).update({});  // reads the damaged pages
         }
     }
+}
+
+TEST(a_part_of_a_page_file_is_one_itself) {
+    Folder f("extract");
+    const std::string whole = (f.path / "virtualtextures/_vmtr.pages").string(), small = (f.path / "virtualtextures/_vmtr_small.pages").string();
+    std::string error;
+    CHECK(extractVtPages(whole, small, {{0, 0}, {1, 1}}, &error));  // there is no (1, 1)
+    VtFile a, b;
+    CHECK(a.open(whole) && b.open(small));
+    CHECK(b.levels() == a.levels() && b.pagesWide() == a.pagesWide());
+    std::vector<uint8_t> left(kVtPagePixels * 4), right(left.size());
+    for (uint32_t level = 0; level < 2; ++level) {
+        VtPageRef ra, rb;
+        VtPage pa, pb;
+        CHECK(a.find(level, 0, 0, ra) && b.find(level, 0, 0, rb) && a.read(ra, pa) && b.read(rb, pb));
+        CHECK(decodeVtDiffuse(pa, left.data()) && decodeVtDiffuse(pb, right.data()) && left == right);
+        CHECK(pb.level == level);
+    }
+    VtPageRef r;
+    CHECK(a.find(0, 1, 0, r) && !b.find(0, 1, 0, r) && !b.find(0, 1, 1, r));
+    CHECK(fs::file_size(small) < fs::file_size(whole));
+    CHECK(!extractVtPages(whole, whole, {{0, 0}}, &error) && a.find(0, 1, 0, r));
+    CHECK(!extractVtPages((f.path / "nothing").string(), small, {}, &error) && !error.empty());
+    // The whole is read if it is there, else the extract.
+    GameData game;
+    CHECK(game.open(f.path.string(), GameData::Mode::SinglePlayer, error));
+    CHECK(fs::equivalent(game.virtualTexturePath("_vmtr", ".pages"), whole));
+    fs::remove(whole);
+    CHECK(fs::exists(game.virtualTexturePath("_vmtr", ".pages")) && fs::equivalent(game.virtualTexturePath("_vmtr", ".pages"), small));
 }
 
 TEST(models_and_collision_reject_truncation) {
