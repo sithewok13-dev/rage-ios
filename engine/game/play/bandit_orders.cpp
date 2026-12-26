@@ -74,6 +74,12 @@ void Bandit::takeOrders(Game& game, float dt) {
     }
 }
 
+std::optional<Vec3> Bandit::fakeEnemy(Game& game) {
+    const Entity* self = game.world().get(entity_);
+    const CombatOrders* o = self && self->actor && !self->actor->group.empty() ? game.orders(self->actor->group) : nullptr;
+    return o ? game.sides().fakeEnemy(game.world(), entity_, o) : std::nullopt;
+}
+
 // Some groups take turns.
 bool Bandit::mayShoot(Game& game) const {
     if (most_ < 0) return true;

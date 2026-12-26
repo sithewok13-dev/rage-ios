@@ -10,6 +10,7 @@ constexpr float kLookAgain = 0.4f;   // seconds between two looks around
 constexpr float kOtherRange = 1800;  // others further away than this are left alone
 constexpr float kCall = 1200;        // so far away others of the side hear that there is somebody
 constexpr float kCallAgain = 4;
+constexpr float kNotTheSpot = 700;   // with the player this close it does not fire at a mere spot. Guess
 constexpr float kStay = 0.6f;        // somebody new has to be closer than this share of the way to the old one
 constexpr float kOnOthers = 0.35f;   // of the damage, between two of the level's own: a fight that the player finds
                                      // going on is still going on when they get there. Guess
@@ -45,6 +46,22 @@ void Bandit::watchFoe(Game& game, float dt) {
         }
     }
     foe_.isPlayer = foe_.id == world.player();
+    // Its orders name a spot to fire at. Whoever comes near or has been seen is more important.
+    const bool real = fighting() && !foe_.spot && (sees_ || sinceSeen_ < 3);
+    const float near = foe_.isPlayer && game.playerAlive() ? length(game.playerFeet() - motion_.feet) : 1e9f;
+    const std::optional<Vec3> spot = !ranged() || real || near < kNotTheSpot ? std::nullopt : fakeEnemy(game);
+    if (foe_.spot && !spot) sees_ = false, sinceSeen_ = std::max(sinceSeen_, 2.0f);
+    foe_.spot = spot.has_value();
+    if (spot) {
+        foe_.isPlayer = false, foe_.alive = true, foe_.low = false, foe_.velocity = {};
+        foe_.eye = *spot, foe_.feet = *spot - Vec3{0, 0, eyeHeight_};
+        world.setEnemy(entity_, kNoEntity);
+        if (!fighting() && !sits_ && !dropping_ && state_ != State::Enter && game.solids().sees(eye(), *spot)) {
+            lastKnown_ = foe_.feet, sinceSeen_ = 0;
+            enter(game, State::Notice);
+        }
+        return;
+    }
     if (foe_.isPlayer) {
         foe_.feet = game.playerFeet(), foe_.eye = game.playerEye(), foe_.velocity = game.playerVelocity();
         foe_.alive = game.playerAlive(), foe_.low = game.playerCrouching();
@@ -78,6 +95,7 @@ void Bandit::turnOn(Game& game, EntityId who) {
 
 // Whether something along this way meets the one it fights.
 bool Bandit::meets(Game& game, Vec3 from, Vec3 to, float width, float* along, const HitBox** box) {
+    if (foe_.spot) return false;
     if (foe_.isPlayer) return game.playerOn(from, to, width, along);
     Bandit* b = game.banditAt(foe_.id);
     BodyHit hit;
@@ -88,6 +106,7 @@ bool Bandit::meets(Game& game, Vec3 from, Vec3 to, float width, float* along, co
 }
 
 void Bandit::wound(Game& game, float damage, Vec3 from, const HitBox* box) {
+    if (foe_.spot) return;
     if (foe_.isPlayer) return game.hurtPlayer(damage, from, entity_);
     if (Bandit* b = game.banditAt(foe_.id); b && !b->dead()) game.strikeBody(*b, box, damage * kOnOthers, b->chest(), normalize(b->chest() - from), entity_);
 }
