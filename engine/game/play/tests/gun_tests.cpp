@@ -196,6 +196,21 @@ TEST(a_turret_sees_and_fires_and_is_destroyed) {
     CHECK(r.game->hud().health >= health);
 }
 
+TEST(nobody_wakes_up_before_a_gun) {
+    for (const bool gun : {true, false}) {
+        Rig r;
+        addGuns(r);
+        GameOptions o;
+        o.damageToPlayer = 0;
+        CHECK(r.start(gun ? turret("maxRange = 300;", 1500) : "", o));  // it does not notice him from there
+        r.run(1);
+        r.game->placePlayer({700, 0, 1}, 0);
+        r.run(8);
+        r.game->respawn();
+        CHECK(std::fabs(r.game->playerFeet().x - (gun ? 0 : 700)) < 60);
+    }
+}
+
 TEST(a_turret_minds_walls_range_and_its_view) {
     Rig r({{{250, -200, 0}, {270, 200, 300}}});
     addGuns(r);

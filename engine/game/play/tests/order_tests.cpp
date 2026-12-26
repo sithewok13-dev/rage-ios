@@ -154,6 +154,18 @@ TEST(one_who_is_sent_to_look_for_the_player_leaves_its_scene) {
     CHECK(!r.bandit("guard").ordered() && r.bandit("guard").fighting());
 }
 
+TEST(who_was_set_upon_somebody_does_not_stay_at_its_post) {
+    for (const bool told : {true, false}) {
+        Rig r({{{200, -3000, 0}, {220, 3000, 600}}});  // never in sight
+        const Step wait{"Wait", {number(100)}};
+        CHECK(r.start(guard({kFree, told ? Step{"SetPlayerEnemy", {}} : wait, wait})));
+        r.run(30);
+        bool out = false;
+        for (int i = 0; i < 40; ++i) r.run(1), out |= r.bandit("guard").fighting();
+        CHECK(out == told);
+    }
+}
+
 TEST(clips_that_are_not_there_hold_nobody_up) {
     Rig r;
     CHECK(r.start(guard({kStubborn, {"StartAnim", {text("web/body/set/jump"), "", ""}}, {"WaitForTraversalAnim", {text("web/body/set/jump")}}, {"SetEnemy", {text("nobody")}}, {"SetAccuracy", {""}}, kOpen}) + kGate));

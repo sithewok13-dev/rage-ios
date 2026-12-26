@@ -31,6 +31,8 @@ void Bandit::watchFoe(Game& game, float dt) {
     if (foe_.machine && !(foe_.machine = machineOf(game))) foeWait_ = 0;  // broken, or taken back
     if ((foeWait_ -= dt) <= 0) {
         foeWait_ = kLookAgain;
+        // Levels turn a friend, or somebody who minds nobody, into an enemy, and the other way round.
+        if (const uint32_t v = game.sides().version(); v != sidesSeen_) sidesSeen_ = v, friendly_ = !game.hostile(entity_, world.player());
         const Entity* now = world.get(foe_.id);
         const bool usable = now && now->present() && now->actor && !now->actor->dead && game.hostile(entity_, foe_.id);
         const Vec3 from = eye();

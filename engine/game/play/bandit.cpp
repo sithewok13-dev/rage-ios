@@ -302,7 +302,8 @@ void Bandit::calm(Game& game) {
     yaw_ = yawBefore_ = homeYaw_;
     patrolAt_ = 0;
     tuning_.capsule = whole_, squeeze_ = 0, gate_ = kNoEntity;
-    if (kind_) kind_->calm();
+    path_.points.clear(), repath_ = 0;
+    if (kind_) kind_->calm();  // or it would wait for the end of a blow that nobody plays any more
     enter(game, State::Idle);
 }
 
