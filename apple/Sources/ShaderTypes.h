@@ -3,7 +3,7 @@
 #include <simd/simd.h>
 
 enum { BufferVertices = 0, BufferFrame = 1, BufferInstances = 2, BufferMaterial = 3, BufferSkin = 4, BufferJoints = 5 };
-enum { TextureAlbedo = 0, TexturePageTable = 1, TexturePagePool = 2, TextureBehind = 3 };
+enum { TextureAlbedo = 0, TexturePageTable = 1, TexturePagePool = 2, TextureBehind = 3, TextureOther = 4, TextureScene = 5 };
 enum { SamplerRepeat = 0, SamplerPages = 1 };
 enum { ConstantMask = 0, ConstantVirtual = 1, ConstantSkinned = 2, ConstantBlend = 3 };
 
@@ -50,5 +50,21 @@ struct MaterialUniforms {
     float nearFade;              // Material::nearFade, or so much that it changes nothing
     float softDepth;             // Material::softDepth
     float edgeFade;              // 0 or 1
+    float pad;
+};
+
+// rage::ScreenEffects
+struct ScreenUniforms {
+    simd_float4 levels;  // blur, radialReach, radialShare, drained
+    simd_float4 places;  // doubleVision, radialAt
+};
+
+// rage::ScreenPicture
+struct ScreenPictureUniforms {
+    simd_float4 corners[2];  // upper left, upper right; lower left, lower right
+    simd_float4 rect;
+    simd_float4 color;  // and strength
+    float bend, blur;
+    unsigned int kind;
     float pad;
 };

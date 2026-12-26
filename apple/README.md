@@ -20,7 +20,7 @@ trigger runs, Menu pauses.
 The pause button opens the menu: go on, save, start or change games, the jobs, a map of the wasteland (drag, pinch, tap
 twice), what is carried, the achievements, and the settings: look speed for touch, controller and aiming, invert, aim assist, left-handed
 layout, size of the buttons, vibration, hints, volume of music, effects and voices, subtitles, frames per second (120 where the
-display can), resolution, and difficulty. All of it, and the panels with instructions, can be used with a controller:
+display can), resolution, how much is seen and heard of being hurt, and difficulty. All of it, and the panels with instructions, can be used with a controller:
 D-pad or left stick to move and to change a setting, A to choose, B to go back, the shoulder buttons for the next page,
 the right stick to scroll or move the map, Menu to go on playing. What is in the menu and how one moves through it is in
 `engine/game/app`, with tests; `MenuView.mm` only shows it.
@@ -78,6 +78,7 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageCapture YES` | write one 640x360 frame to `Documents/capture.png` |
 | `-RageStatus YES` | keep `Documents/status.json` up to date |
 | `-RageEffects YES` | smoke, blood, fire and a pond in the test level |
+| `-RageScreen YES` | in the test level, all that can lie on the finished picture: red edges, marks of hits, blood and water on the lens, blur |
 | `-RageTestFolder PATH` | "Choose the game's folder" takes this one without asking |
 | `-RageTestDrawing fail` or `die` | pretend that the first frame drawn in one pass failed, or end while it is tried |
 | `-RageTestCrash signal` or `exception` | crash after three seconds |

@@ -58,6 +58,7 @@ const char* kUsage =
     "  try COMMAND                 any of these, but it is no failure when it does not get there in its time\n"
     "  wait SECONDS                do nothing\n"
     "  move FORWARD RIGHT SECONDS  the stick, -1 to 1\n"
+    "  struck AMOUNT YAW DAMAGE    the player, from that side; DAMAGE is a declaration, or \"-\"\n"
     "  sprint|crouch|aim on|off    held from here on\n"
     "  turn YAW PITCH              degrees; left and up are positive\n"
     "  look YAW PITCH              the same, absolute\n"
@@ -884,6 +885,10 @@ int main(int argc, char** argv) {
             press(&GameInput::reload);
         } else if (c == "use") {
             press(&GameInput::use);
+        } else if (c == "struck") {
+            const float amount = number(10), from = s.game->yaw() + radians(number(0));
+            const std::string how = word();
+            s.game->hurtPlayer(amount, s.game->playerEye() + Vec3{std::cos(from), std::sin(from), 0} * 100, kNoEntity, how == "-" ? "" : how);
         } else if (c == "heal") {
             press(&GameInput::heal);
         } else if (c == "melee") {

@@ -196,6 +196,7 @@ void GameAssets::bind(Scene& scene) {
     for (const auto& [name, c] : rideCars) c->model.bind(scene);
     effects = addEffects(scene);
     particles.bind(scene);
+    senses.images.bind(scene);
     unitsPerMeter = scene.unitsPerMeter;
 }
 
@@ -224,6 +225,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     if (!loadNavMesh(*game, map, kCharacterNav, out.nav, ignored)) out.nav = NavMesh();
     out.decls = std::make_shared<DeclLibrary>(DeclLibrary::fromGame(*game));
     addParticles(*game, out.particles);
+    loadSenses(*game, *out.decls, out.senses);
     out.volumes = clipsFromGame(*game);
     out.shapes = shapesFromGame(*game);
     if (game->readFile("strings/english.lang", bytes, ignored))

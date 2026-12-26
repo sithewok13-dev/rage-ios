@@ -103,6 +103,7 @@ struct HudState {
     bool killMark = false;       // that hit killed
     float hurt = 0;              // 1 just got hurt, fading
     float hurtYaw = 0;           // where from, relative to the view; positive is to the left
+    bool hurtShown = false;      // the picture shows that already
     std::string objective;       // the mission's current note
     std::string prompt;          // what the use button does here, empty for nothing
     std::string title, text;     // a message over the picture
@@ -430,7 +431,9 @@ public:
     // The player looks through something: the angle across the picture, a factor on turning, and how far it is up, 0 to 1.
     void lookThrough(float fovX, float turn, float share) { lens_ = {fovX, turn, share}; }
     void message(std::string title, std::string text, float seconds);
-    void hurtPlayer(float amount, Vec3 from, EntityId by);
+    // `how`: the damage declaration, for what he feels of it.
+    void hurtPlayer(float amount, Vec3 from, EntityId by, const std::string& how = {});
+    Senses& senses() { return senses_; }
     bool stand() const { return stand_; }    // the player shoots from one, and does nothing else
     bool spared() const { return sparedFor_ > 0; }  // back a moment ago: nobody sees or harms him yet
     void sound(const std::string& name, Vec3 at, uint64_t owner = 0, const std::string& channel = {});
@@ -639,9 +642,18 @@ private:
     EntityId letBy_ = kNoEntity;       // the one who lets the player through
     float stride_ = 0, handsMove_ = 0;  // where in two steps the hands swing, and how much
     float lowered_ = 0, friendFor_ = 0, readyFor_ = 0;  // the hands; how long yet after he looked away; how long yet after they were used
-    float walked_ = 0, sinceHurt_ = 1e9f, healing_ = 0, sincePain_ = 1e9f, fallSpeed_ = 0;
+    float walked_ = 0, sinceHurt_ = 1e9f, healing_ = 0, fallSpeed_ = 0;
     float hurtYaw_ = 0, hurt_ = 0, hitMark_ = 0, calmFor_ = 0;
     bool killMark_ = false;
+    Senses senses_;
+    struct Hurt {
+        float amount, yaw;
+        std::string how;
+    };
+    std::vector<Hurt> hurts_;  // by hurtPlayer(), until the level reports them
+    void feelHit(const Event& e);
+    void spatter(const std::string& how, float damage, float distance);
+    void stepSenses();
     int kills_ = 0;
     Gun gun_;
     Inventory inventory_;
@@ -716,7 +728,7 @@ private:
     float letGo_ = 0;   // for so long no ladder is taken hold of
     float onEdge_ = 0;  // pushing toward one from above
     Vec3 stepOver_;     // where to, over the upper end of one; zero for not
-    std::string stepSound_, painSound_, music_;
+    std::string stepSound_, music_;
     bool rising_ = false;
     float slowed_ = 1;  // by that, besides pace_
     uint64_t musicUntil_ = 0;
