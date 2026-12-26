@@ -494,6 +494,8 @@ private:
     bool belowTheLevel() const;
     void makeRoom();  // around the player, if he is stuck in something
     bool cutsOff(const Entity& mover) const;
+    bool atAnEdge() const;
+    bool underGuns() const;
     void animateHands(float dt);
     void playHands(const std::string& alias, bool loop, float fade = 0.05f);
     bool handsHave(const std::string& alias) const;

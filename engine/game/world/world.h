@@ -424,6 +424,7 @@ void registerSpawnClasses(World& world);    // entities_spawn.cpp
 void registerInteractClasses(World& world); // entities_interact.cpp
 void registerRcBaseClasses(World& world);   // entities_rcbase.cpp
 void registerEncounterClasses(World& world);  // encounters.cpp
+void registerResistanceClasses(World& world);  // entities_resistance.cpp
 void registerRegimeClasses(World& world);   // entities_regime.cpp
 void registerCommonClasses(World& world);   // entities_common2.cpp
 void registerSubwayTownClasses(World& world);  // entities_subwaytown.cpp

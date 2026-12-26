@@ -37,6 +37,8 @@ constexpr const char* kPlayerItems[] = {"weapon/pistol", "weapon/fists", "weapon
 // He can build these anywhere.
 constexpr const char* kGadgets[] = {"deployable/turret", "deployable/turretfull", "deployable/sentrybot", "deployable/sentrybotupgrade", "vehicle/rcbombcontroller", "vehicle/rcbombcontroller_upgrade"};
 
+bool hasJoints(const std::string& model) { return model.size() > 4 && sameName(std::string_view(model).substr(model.size() - 4), ".md6"); }
+
 bool movable(const std::string&, const std::string& className) {
     static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idRegimeTile", "idProp_Breakable", "idBreakable", "idProp_Explosive"};
     return kinds.count(className) != 0;
@@ -224,6 +226,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         out.music = readMusicCues(script);
         if (runsLevelScript(map)) out.script = script;
         else out.flights = readFlights(script);
+        if (!levelScriptParts(map).empty()) out.script = script;
         const char* const names[] = {"", "/level_one\"", "/level_two\"", "/level_three"};
         for (size_t i = 1; i < 4; ++i) {
             const size_t at = script.find(names[i]);
@@ -337,7 +340,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         if (e.className == "idTarget_UpdateVehicleKey" && edit)
             for (const std::string& u : fieldsFrom(edit).names("upgradeDecls")) upgrades.insert(lowerName(u));
         if (e.className == "idDoor_Animated") wanted.insert(lowerName(e.renderModel));
-        if (e.className == "idAnimCamera") wanted.insert(lowerName(e.renderModel));
+        if (e.className == "idAnimCamera" || (e.className == "idMover" && hasJoints(e.renderModel))) wanted.insert(lowerName(e.renderModel));
         if (e.className == "idProp_Moveable" && edit) {
             const std::string item = lowerName(fieldsFrom(edit).text("inventoryDecl"));
             if (isWeapon(item) || isThrowable(item)) playerItems.insert(item);

@@ -45,7 +45,8 @@ ClipSource clipsFromGame(const GameData& game) {
 void loadLevelScript(World& world, const GameData& game, const std::string& map) {
     std::vector<uint8_t> bytes;
     std::string ignored;
-    if (runsLevelScript(map) && game.readFile("maps/" + map + ".script", bytes, ignored)) useLevelScript(world, {reinterpret_cast<const char*>(bytes.data()), bytes.size()});
+    const std::vector<std::string> parts = levelScriptParts(map);
+    if ((runsLevelScript(map) || !parts.empty()) && game.readFile("maps/" + map + ".script", bytes, ignored)) useLevelScript(world, {reinterpret_cast<const char*>(bytes.data()), bytes.size()}, parts);
 }
 
 bool loadLevel(World& world, const GameData& game, const std::string& map, WorldOptions options, std::string& error) {

@@ -452,6 +452,18 @@ TEST(player_dies_and_comes_back) {
     CHECK(r.logged("respawn") >= 2 && std::fabs(r.game->playerFeet().x) < 5000);
 }
 
+TEST(nobody_wakes_up_at_the_edge_of_a_chasm) {
+    Rig r;
+    CHECK(r.start(""));
+    r.game->placePlayer({-4500, 0, 0}, 0);
+    r.run(15);
+    r.game->placePlayer({-4975, 0, 0}, 0);
+    r.run(15);
+    r.game->placePlayer({20000, 0, 0}, 0);
+    for (int i = 0; i < 60 * 15 && r.logged("respawn") < 1; ++i) r.run(1 / 60.0);
+    CHECK(r.logged("respawn at -4500 ") == 1);
+}
+
 TEST(who_is_back_has_some_peace_and_rounds) {
     Rig r;
     GameOptions o;

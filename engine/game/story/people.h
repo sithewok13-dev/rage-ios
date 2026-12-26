@@ -147,6 +147,7 @@ private:
     std::string modelName_, heldName_;
     Vec3 feet_;
     float yaw_ = 0, home_ = 0;
+    std::optional<Axis> carried_;  // sits on something that turns him
     bool turns_ = true;  // may turn on the spot to face the player
 
     // Body.
@@ -244,6 +245,8 @@ public:
     std::vector<Person>& all() { return people_; }
     Person* find(EntityId entity);
     bool present(const Person& p) const { return p.present_; }
+    // Whether this one sits on something that moves; he is drawn here then, and nowhere else.
+    bool carries(EntityId entity) const { return std::any_of(people_.begin(), people_.end(), [&](const Person& p) { return p.entity_ == entity && p.carried_; }); }
     // Adds everybody who is there and what they hold. `meshOf` gives the mesh of an md6 def in the scene.
     void draw(DynamicFrame& frame, const std::function<uint32_t(const std::string& def)>& meshOf);
 
