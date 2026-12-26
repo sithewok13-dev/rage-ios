@@ -290,7 +290,7 @@ void FloorWay::crawl(int32_t c) {
                     const bool hop = at.z - p.z > kStepUp && !here && !spot.low;
                     const float whole = cost + (hop ? kLeapCost : 0) + kLowCost * length(at - p) + (p.z - at.z > 2 * kStepUp ? kDropCost : 0);
                     if (const auto it = index_.find(keyOf(p)); it != index_.end() && (cells_[size_t(it->second)].closed || cells_[size_t(it->second)].cost <= whole)) continue;
-                    if (joined(p, at, false, hop ? How::Hop : How::Low)) offer(p, whole + barred(p, at), c, false, !spot.stands);
+                    if (joined(p, at, false, hop ? How::Hop : How::Low)) offer(p, whole + barred(p, at), c, false, !spot.stands || (!hop && !joined(p, at, false)));
                 }
             }
         }
