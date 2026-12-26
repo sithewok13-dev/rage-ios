@@ -337,7 +337,9 @@ void Game::hit() {
         return;
     }
     TraceHit wall;
-    if (solids_->trace(eye, eye + look * 80, kShotContents, wall)) sound("weapons/fist/impact_default", wall.position);
+    const bool stopped = solids_->trace(eye, eye + look * 80, kShotContents, wall);
+    strikeThings(eye, stopped ? wall.position : eye + look * 80, w.blow.damage, w.blow.damageDecl, world_->player());
+    if (stopped) sound("weapons/fist/impact_default", wall.position);
 }
 
 void Game::fireGun() {
@@ -385,6 +387,7 @@ void Game::fireGun() {
         BodyHit body;
         Bandit* who = bodyOn(eye, stop, body, kNoEntity);
         if (!who) {
+            strikeThings(eye, stop, w.damage * damageAt(w, length(stop - eye)), w.damageDecl, world_->player());
             if (stopped) impact(wall, n > 0);
             continue;
         }
@@ -411,6 +414,14 @@ void Game::launch(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 ve
 Bandit* Game::banditAt(EntityId id) {
     const auto it = banditOf_.find(id);
     return it == banditOf_.end() ? nullptr : it->second;
+}
+
+bool Game::strikeThings(Vec3 a, Vec3 b, float damage, const std::string& decl, EntityId by) {
+    // Their shapes are coarse, and what one sees of them may stick out a little.
+    const Vec3 way = normalize(b - a);
+    if (!world_->strikeAlong(a, b + way * 10, {damage, decl, by})) return false;
+    if (by == world_->player()) hitMark_ = 1, killMark_ = false;
+    return true;
 }
 
 Bandit* Game::bodyOn(Vec3 a, Vec3 b, BodyHit& hit, EntityId except) {
@@ -469,6 +480,13 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
         if (d >= 1 || !solids_->sees(at + Vec3{0, 0, 8}, body)) return 0.0f;
         return d < 0.25f ? 1.0f : 1 - 0.85f * (d - 0.25f) / 0.75f;
     };
+    for (const EntityId id : world_->strikeablesNear(at, def.blastRadius)) {
+        const Entity& e = *world_->get(id);
+        const Aabb b = e.target->bounds(e.origin, e.axis);
+        const Vec3 near{clampf(at.x, b.min.x, b.max.x), clampf(at.y, b.min.y, b.max.y), clampf(at.z, b.min.z, b.max.z)};
+        const float d = length(near - at) / def.blastRadius;
+        if (solids_->sees(at + Vec3{0, 0, 8}, lerp(b.center(), at, 0.3f))) world_->strike(id, {def.blast * (d < 0.25f ? 1 : 1 - 0.85f * (d - 0.25f) / 0.75f), def.blastDecl, by});
+    }
     const bool all = by == world_->player() || !def.sparesFriends;
     for (size_t i = 0; all && i < bandits_.size(); ++i) {
         Bandit& b = *bandits_[i];

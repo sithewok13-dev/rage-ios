@@ -19,7 +19,7 @@ constexpr const char* kCharacterNav = "aas_monster48";
 constexpr const char* kPlayerItems[] = {"weapon/pistol", "weapon/fists", "weapon/regimeshotgun", "weapon/settlermachinegun", "throwable/wingstick", "throwable/grenade/highexplosive"};
 
 bool movable(const std::string&, const std::string& className) {
-    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idFuncRotate"};
+    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idFuncRotate", "idRegimeTile", "idProp_Breakable", "idBreakable"};
     return kinds.count(className) != 0;
 }
 
