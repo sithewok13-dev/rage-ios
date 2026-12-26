@@ -53,6 +53,13 @@ public:
         // Left over if the game was saved or the level left in the middle of it.
         const std::string stick = "throwable/wingstick_minigame";
         if (const int n = game.inventory().count(stick)) game.spend(stick, n);
+        // And the target that was up lies down again.
+        for (const Entity& e : game.world().entities()) {
+            if (e.className != "idWingStickGameTarget") continue;
+            const Axis unit;
+            const Field* m = e.fields.find("spawnOrientation.mat");
+            game.world().setTransform(e.id, e.origin, m ? Axis{m->vector("mat[0]", unit.x), m->vector("mat[1]", unit.y), m->vector("mat[2]", unit.z)} : unit);
+        }
     }
 
     bool steer(Game& game, GameInput& in) override {
