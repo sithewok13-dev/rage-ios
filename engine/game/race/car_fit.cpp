@@ -122,13 +122,12 @@ void applyFit(DeclLibrary& decls, const DeclLibrary::Reader& text, const CarFit&
 
 CarWishes carWishes(DeclLibrary& decls, Story& story) {
     CarWishes w;
-    if (story.trip()) w.tripLayers = story.trip()->layers;
     // Also those he has no key for yet: he may get it in the level.
     for (const char* key : kKeys) w.fits[key] = carFit(decls, story, key);
     for (const char* key : kGarageKeys)
         if (const Field* k = story.count(key) > 0 ? decls.find("key", key) : nullptr)
             if (const std::string def = lowerName(k->text("edit.vehicleDef")); !def.empty()) w.owned.emplace_back(key, def);
-    if (const std::optional<RaceTicket> t = raceTicket(story)) {
+    if (const std::optional<RaceTicket> t = raceTicket(decls, story)) {
         w.raceVehicle = t->vehicle, w.raceKey = t->key;
         for (const RaceDef::Rival& r : t->rivals) w.rivals.push_back(r.vehicle);
     }

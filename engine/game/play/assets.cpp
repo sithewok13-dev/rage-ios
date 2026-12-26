@@ -145,7 +145,7 @@ void GameAssets::addTo(LoadOptions& options) {
             // Armour can come off. Everything of the kind has a name like armor_head or plateShinLeft.
             const size_t part = size_t(&p - a.parts.data()) + 1;
             const std::string surface = lowerName(p.surface);
-            if (part < 64 && (surface.find("armor") != std::string::npos || surface.find("plate") != std::string::npos)) s.part = uint8_t(part);
+            if (part < 64 && (surface.find("armor") != std::string::npos || surface.find("plate") != std::string::npos || switched.count(surface))) s.part = uint8_t(part);
             x.mesh.submeshes.push_back(s);
             x.materials.push_back(p.material);
         }
@@ -208,7 +208,7 @@ bool isPlayable(const std::string& level) {
     return level.compare(0, 3, "sp:") == 0 && mapOfLevel(level) == "game/wasteland1/ghost_hideout";
 }
 
-bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error, const CarWishes& wishes, bool opening) {
+bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error, const CarWishes& wishes, bool opening, const std::set<std::string>& tripLayers) {
     out = GameAssets();
     out.wishes = wishes, out.race = !wishes.raceVehicle.empty();
     out.map = map;
@@ -231,8 +231,9 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     if (game->readFile("maps/" + map + ".script", bytes, ignored)) {
         const std::string script(bytes.begin(), bytes.end());
         out.music = readMusicCues(script);
-        if (runsLevelScript(map)) out.script = script;
+        if (runsLevelScript(map)) out.script = levelScript(*game, map);
         else {
+            out.flights = readFlights(script);
             const auto read = [&](const std::string& path) {
                 std::vector<uint8_t> file;
                 return game->readFile(path, file, ignored) ? std::string(file.begin(), file.end()) : std::string();
@@ -245,9 +246,8 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 at = end;
             }
             out.jobScript += withIncludes(script, read);
-            out.flights = readFlights(script);
         }
-        if (!levelScriptParts(map).empty()) out.script = script;
+        if (out.scriptParts = levelScriptParts(map); !out.scriptParts.empty()) out.script = script;
         const char* const names[] = {"", "/level_one\"", "/level_two\"", "/level_three"};
         for (size_t i = 1; i < 4; ++i) {
             const size_t at = script.find(names[i]);
@@ -323,6 +323,11 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         for (auto& [name, foe] : out.foes) foe->spec.boostLevel = std::max(foe->spec.boostLevel, 1);
     }
     parseEntities(out.entities, file, ignored, [&](const LevelEntity& e, const DeclNode* edit) {
+        if (edit && (e.className == "idTarget_HideShowMesh" || e.className == "idAnimated_AnimWeb")) {
+            const Field f = fieldsFrom(edit);
+            for (const std::string& m : f.names("hideMeshes")) out.switched.insert(lowerName(m));
+            if (const std::string m = lowerName(f.text("meshName")); !m.empty()) out.switched.insert(m);
+        }
         if (e.className == "idVehicle_Car" && edit && !out.race) {
             if (opening && onlyInOpening(e.layers)) {
                 auto car = std::make_shared<GameAssets::Car>();
@@ -330,7 +335,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 if (readVehicleSpec(*out.decls, declReader(*game), e.inherit, car->spec, ignored) && car->model.load(*game, car->spec, ignored)) out.openingCars[e.name] = std::move(car);
                 return;
             }
-            if (!wishes.tripLayers.empty() && std::any_of(e.layers.begin(), e.layers.end(), [&](const std::string& l) { return wishes.tripLayers.count(lowerName(l)) != 0; })) {
+            if (!tripLayers.empty() && std::any_of(e.layers.begin(), e.layers.end(), [&](const std::string& l) { return tripLayers.count(lowerName(l)) != 0; })) {
                 const auto [kind, fresh] = rideKinds.try_emplace(lowerName(e.inherit));
                 if (std::shared_ptr<GameAssets::Car>& car = kind->second; fresh) {
                     car = std::make_shared<GameAssets::Car>();
@@ -450,14 +455,55 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     }
     if (const Field* pack = soldiers ? out.decls->find("inventoryitem", "inventory/ai/regime/jetpack") : nullptr)
         if (const std::string mesh = lowerName(pack->text("edit.thirdPersonStatic")); !mesh.empty()) out.props[mesh] = kNone;
-    if (out.car && out.roads.load(out.entities, ignored))
+    if (out.car && out.roads.load(out.entities, ignored)) {
+        const auto ground = [&](Vec3& p, float above) {
+            TraceHit hit;
+            if (!traceSegment(out.solids.model(), p + Vec3{0, 0, above}, p - Vec3{0, 0, 400}, kContentsSolid | kContentsVehicleClip, hit) || hit.normal.z < 0.3f) return false;
+            return p = hit.position, true;
+        };
+        // Neither a wall nor a bank that one gets up only by flying, seen from either end.
+        const auto free = [&](Vec3 a, Vec3 b) {
+            constexpr float kStep = 25, kSteep = 20, kBank = 32;
+            const Vec3 d = b - a;
+            const int n = std::max(1, int(length(d) / kStep));
+            float up = 0, down = 0;
+            Vec3 last = a;
+            for (int i = 1; i <= n; ++i) {
+                Vec3 at = a + d * (float(i) / float(n));
+                at.z = last.z;
+                if (!ground(at, 110)) return false;
+                const float rise = at.z - last.z;
+                up = rise > kSteep ? up + rise : 0, down = rise < -kSteep ? down - rise : 0;
+                if (up > kBank || down > kBank) return false;
+                last = at;
+            }
+            TraceHit hit;
+            return !traceSegment(out.solids.model(), a + Vec3{0, 0, 60}, b + Vec3{0, 0, 60}, kContentsSolid | kContentsVehicleClip, hit) || hit.normal.z > 0.6f;
+        };
+        out.roads.bend(free, [&](Vec3& p) { return ground(p, 300); });
+        const auto wall = [&](Vec3 from, Vec3 to, float height, Vec3* at = nullptr) {
+            TraceHit hit;
+            if (!traceSegment(out.solids.model(), from + Vec3{0, 0, height}, to + Vec3{0, 0, height}, kContentsVehicleClip, hit) || std::fabs(hit.normal.z) >= 0.3f) return false;
+            if (at) *at = hit.position - Vec3{0, 0, height};
+            return true;
+        };
+        out.roads.part([&](const RoadPoint& a, const RoadPoint& b, Vec3& at) {
+            const auto across = [&](Vec3 from, Vec3 to) { return wall(from, to, 45, &at) && wall(from, to, 90); };
+            if (!across(a.position, b.position) && !across(b.position, a.position)) return false;
+            const Vec3 middle = at, d = normalize(Vec3{b.position.x - a.position.x, b.position.y - a.position.y, 0}), left{-d.y, d.x, 0};
+            // The wall may be askew.
+            const float width = std::min(std::min(a.width, b.width), 350.0f);
+            for (float side = 80; side < width + 80; side += 80)
+                for (const float s : {-std::min(side, width), std::min(side, width)}) {
+                    const Vec3 from = middle + left * s - d * 300, to = middle + left * s + d * 300;
+                    if (!wall(from, to, 45) && !wall(to, from, 45)) return false;
+                }
+            return at = middle, true;
+        });
         out.roads.avoid([&](Vec3 a, Vec3 b) {
-            const auto wall = [&](Vec3 from, Vec3 to, float height) {
-                TraceHit hit;
-                return traceSegment(out.solids.model(), from + Vec3{0, 0, height}, to + Vec3{0, 0, height}, kContentsVehicleClip, hit) && std::fabs(hit.normal.z) < 0.3f;
-            };
             return (wall(a, b, 45) && wall(a, b, 90)) || (wall(b, a, 45) && wall(b, a, 90));
         });
+    }
     // In a town, where the arrow leads to and fro all the time. It takes a moment, and elsewhere the floor will do.
     if (out.entities.find("idTownGarageCamera") != std::string::npos && out.roads.empty() && !out.nav.empty()) out.nav.join(findStairs(out.nav, out.solids));
     std::vector<NavMesh::Join> rides;

@@ -85,6 +85,35 @@ TEST(a_ladder_is_part_of_the_way) {
     CHECK(!passes({995, 0, 300}));
 }
 
+TEST(where_a_road_climbs_a_cliff_the_ladder_beside_it_is_taken) {
+    RoadNetwork n;
+    n.build({{"road", {{{0, 0, 0}}, {{5000, 0, 0}}, {{5200, 0, 200}}, {{9000, 0, 200}}}}});
+    const std::vector<Ladder> ladders = {{{{5095, 80, 0}, {5105, 120, 200}}, {5070, 100, 0}, {5130, 100, 200}}, {{{7000, 0, 0}, {7010, 40, 200}}, {6970, 20, 0}, {7040, 20, 200}}};
+    WayGuide g;
+    const auto at = [&](Vec3 p) {
+        const auto i = std::find_if(g.line().begin(), g.line().end(), [&](Vec3 q) { return length(p - q) < 1; });
+        return i == g.line().end() ? -1 : int(i - g.line().begin());
+    };
+    g.plan(n, NavMesh(), {100, 0, 0}, {8900, 0, 200}, false, flat, ladders);
+    CHECK(at({5070, 100, 0}) > 0 && at({5130, 100, 200}) == at({5070, 100, 0}) + 3 && at({7040, 20, 200}) < 0);
+    CHECK(length(g.line().back() - Vec3{8900, 0, 200}) < 1);
+    g.plan(n, NavMesh(), {8900, 0, 200}, {100, 0, 0}, false, flat, ladders);
+    CHECK(at({5130, 100, 200}) > 0 && at({5070, 100, 0}) == at({5130, 100, 200}) + 3);
+    // On it already: on to the end that the way leads to.
+    g.plan(n, NavMesh(), {5080, 100, 90}, {8900, 0, 200}, false, flat, ladders);
+    CHECK(at({5100, 100, 200}) == 1 && at({5130, 100, 200}) == 2);
+    g.plan(n, NavMesh(), {5080, 100, 90}, {100, 0, 0}, false, flat, ladders);
+    CHECK(at({5100, 100, 0}) == 1);
+    // Steep up and down again and again, with the same ladder near all of it.
+    RoadNetwork waves;
+    waves.build({{"road", {{{0, 0, 0}}, {{100, 0, 200}}, {{200, 0, 0}}, {{300, 0, 200}}, {{400, 0, 0}}, {{500, 0, 200}}, {{5000, 0, 200}}}}});
+    g.plan(waves, NavMesh(), {0, 0, 0}, {4900, 0, 200}, false, flat, {{{{245, 50, 0}, {255, 90, 200}}, {220, 70, 0}, {280, 70, 200}}});
+    CHECK(g.line().size() > 3 && g.line().size() < 40 && length(g.line().back() - Vec3{4900, 0, 200}) < 1);
+    // A vehicle climbs none.
+    g.plan(n, NavMesh(), {100, 0, 0}, {8900, 0, 200}, true, flat, ladders);
+    CHECK(at({5070, 100, 0}) < 0);
+}
+
 TEST(past_a_parked_vehicle) {
     WayGuide g;
     const Aabb car{{400, -60, -10}, {500, 40, 80}};
@@ -261,6 +290,18 @@ TEST(stairs_are_better_than_a_railing) {
     g.clear();
     g.plan(RoadNetwork(), twoRooms({over}), from, to, false, flat);
     CHECK(g.known() && g.length() < 1200);
+}
+
+TEST(who_is_on_the_stairs_does_not_go_back_to_their_foot) {
+    AasReach stairs;
+    stairs.type = AasReach::kBarrierUp, stairs.from = 1, stairs.to = 2, stairs.start = {-30, 400, 0}, stairs.end = {30, 400, 0};
+    WayGuide g;
+    const auto back = [&](Vec3 from) {
+        g.plan(RoadNetwork(), twoRooms({stairs}), from, {600, -300, 0}, false, flat);
+        return std::any_of(g.line().begin() + 1, g.line().end(), [&](Vec3 p) { return p.x < from.x; });
+    };
+    CHECK(!back({-10, 405, 5}) && !back({0, 395, 20}));
+    CHECK(back({-10, 300, 0}));  // beside them, he has to
 }
 
 TEST(it_does_not_begin_behind_who_stands_beside_the_floor) {

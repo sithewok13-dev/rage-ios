@@ -8,6 +8,7 @@
 #include <string>
 
 #include "engine/game/story/people.h"
+#include "engine/game/world/entities_common2.h"
 
 using namespace rage;
 using namespace rage::game;
@@ -317,6 +318,67 @@ TEST(the_objective_leads_back_to_who_had_more_to_say) {
     CHECK(o.job == "jobs/radio" && o.personKey == "#bob" && o.hasPlace && o.place.x == 200);
 }
 
+// A job may be over with another one that nobody offers, because it comes as the reward of a third.
+TEST(the_objective_looks_for_who_gives_the_job_before) {
+    Rig r(settler("bob", 200) + settler("cat", 300));
+    r.files["aiplayerinteraction/talk/bob"] = offer("jobs/side"), r.files["aiplayerinteraction/talk/cat"] = offer("jobs/sponsor");
+    r.files["job/jobs/side"] = after("");
+    r.files["job/jobs/sponsor"] = "{ edit = { rewards = { num = 1; item[0] = { reward = \"JOBREWARD_JOBACCEPT\"; jobDecl = \"jobs/race\"; } } } }";
+    r.files["job/jobs/race"] = "{ edit = { } }";
+    r.files["job/jobs/car"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JOB\"; jobDecl = \"jobs/race\"; } } } }";
+    r.files["jobnotes/note/car"] = "{ edit = { jobDeclReference = \"jobs/car\"; } }";
+    CHECK(r.enter());
+    r.world->applyJob("jobs/car", JobState::Accepted);
+    r.world->jobs().giveNote("note/car");
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/car" && o.hasPlace && o.place.x == 300);
+}
+
+// A race wins a car, a sponsor gives the race, and he wants a show to be won first. Its host comes before the way out, and
+// after him the way out, whose level is written in full. Other people's errands do not count.
+TEST(the_objective_leads_to_who_takes_part_of_it) {
+    Rig r(settler("bob", 200) + settler("cat", 300) + entity("door", "idVolume_ShowGui_Leveltransition", at(900, 0) + "targets = { num = 1; item[0] = \"to_town\"; }") +
+          entity("to_town", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/town/town.map\";"));
+    r.files["aiplayerinteraction/talk/bob"] = offer("jobs/errand"), r.files["aiplayerinteraction/talk/cat"] = offer("jobs/show");
+    const auto over = [](const std::string& job) { return "completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JOB\"; jobDecl = \"" + job + "\"; } }"; };
+    r.files["job/jobs/errand"] = r.files["job/jobs/show"] = after("");
+    r.files["job/jobs/race"] = "{ edit = { } }";
+    r.files["job/jobs/sponsor"] = "{ edit = { " + over("jobs/show") + " rewards = { num = 1; item[0] = { reward = \"JOBREWARD_JOBACCEPT\"; jobDecl = \"jobs/race\"; } } } }";
+    r.files["job/jobs/car"] = "{ edit = { " + over("jobs/race") + " acceptedMiniMapTravelEnt = { num = 1; item[0] = \"gate_outside\"; } } }";
+    r.files["jobnotes/note/car"] = "{ edit = { jobDeclReference = \"jobs/car\"; } }";
+    CHECK(r.enter());
+    for (const char* job : {"jobs/errand", "jobs/car", "jobs/sponsor", "jobs/show"}) r.world->applyJob(job, JobState::Accepted);
+    r.world->jobs().giveNote("note/car");
+    r.world->applyJob("jobs/errand", JobState::ReadyToTurnIn), r.world->applyJob("jobs/show", JobState::ReadyToTurnIn);
+    Objective o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/car" && o.hasPlace && o.place.x == 300);
+    r.world->applyJob("jobs/show", JobState::Completed);
+    o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/car" && o.hasPlace && o.place.x == 900);
+    // Where the sponsor's agent is, it is his turn.
+    r.files["aiplayerinteraction/talk/dot"] = offer("jobs/sponsor");
+    Rig there(settler("dot", 400));
+    there.files.insert(r.files.begin(), r.files.end());
+    CHECK(there.enter());
+    for (const char* job : {"jobs/car", "jobs/sponsor"}) there.world->applyJob(job, JobState::Accepted);
+    there.world->jobs().giveNote("note/car");
+    there.world->applyJob("jobs/sponsor", JobState::ReadyToTurnIn);
+    o = there.story.objective(*there.world);
+    CHECK(o.hasPlace && o.place.x == 400);
+    // The race itself is on somebody's list.
+    Rig track(settler("bob", 200) + settler("eve", 500));
+    track.files.insert(r.files.begin(), r.files.end());
+    track.files["aiplayerinteraction/talk/eve"] = "{ edit = { interactList = { num = 1; item[0] = { interactName = \"races\"; raceCircuits = { num = 1; item[0] = \"circuits/a\"; } } } } }";
+    track.files["racecircuit/circuits/a"] = "{ edit = { circuitRaces = { num = 2; item[0] = \"races/one\"; item[1] = \"races/two\"; } } }";
+    track.files["race/races/one"] = "{ edit = { } }";
+    track.files["race/races/two"] = "{ edit = { raceRewards = { num = 1; item[0] = { conditionType = \"REWARD_CONDITION_WIN\"; prizeType = \"RACE_PRIZE_READYTOTURNIN_JOB\"; jobDecl = \"jobs/race\"; } } } }";
+    CHECK(track.enter());
+    for (const char* job : {"jobs/car", "jobs/race"}) track.world->applyJob(job, JobState::Accepted);
+    track.world->jobs().giveNote("note/car");
+    o = track.story.objective(*track.world);
+    CHECK(o.hasPlace && o.place.x == 500);
+}
+
 // Of a place of two levels a job may name only the first, though what it wants lies in the second.
 TEST(what_a_job_asks_for_may_lie_one_level_further_on) {
     const std::string box = "clipModelInfo = { clipModelName = \"test/box\"; }\n";
@@ -476,4 +538,102 @@ TEST(some_jobs_are_over_on_the_way_there) {
     q.seconds(1.5);
     CHECK(q.story.jobs().state("jobs/near") == JobState::Completed);
     CHECK(q.people->offer() && q.people->offer()->job == "jobs/real");
+}
+
+TEST(a_job_of_the_story_without_a_note_leads_on) {
+    const std::string ben = settler("ben", 500);
+    Rig r(ben);
+    // It is ready, and the one who takes it is here; or it is over with another that he has yet to give.
+    r.files["job/jobs/bring"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JOB\"; jobDecl = \"jobs/after\"; } } } }";
+    r.files["job/jobs/after"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completeNPCName = \"#ben\"; } }";
+    CHECK(r.enter());
+    CHECK(!r.story.objective(*r.world).hasPlace);
+    r.world->applyJob("jobs/bring", JobState::Accepted);
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.hasPlace && o.job == "jobs/bring" && o.personKey == "#ben" && o.place.x > 400);
+}
+
+// Two who talk to each other, each with steps of his own; the second begins half a second later.
+TEST(a_talk_in_passing_has_steps_for_each) {
+    const std::string bob = settler("bob", 150);
+    Rig r(counter("end") + bob + entity("chat", "idAIInteraction", at(0, 0) + "targets = { num = 3; item[0] = \"ann\"; item[1] = \"bob\"; item[2] = \"nobody\"; }\ninteractionDecl = \"town/chat\";") + entity("lost", "idAIInteraction", at(0, 0) + "targets = { num = 1; item[0] = \"ann\"; }\ninteractionDecl = \"town/none\";"));
+    const auto says = [](const std::string& vo) { return "item[0] = { eventName = \"action_PlayVoiceOver\"; parms = { num = 2; item[0] = { type = 4; declVal = \"" + vo + "\"; } item[1] = { type = 1; intVal = 1; } } }"; };
+    r.files["aiinteraction/town/chat"] = "{ edit = { events = { num = 3;\n"
+        "item[0] = { type = \"IEV_ACTIONSCRIPT\"; actorIndex = 0; actionScript = { num = 1; " + says("vo/a") + " } }\n"
+        "item[1] = { type = \"IEV_ACTIONSCRIPT\"; timeMS = 500; actorIndex = 1; actionScript = { num = 2; " + says("vo/b") + " item[1] = { eventName = \"action_Trigger\"; parms = { num = 1; item[0] = { type = 3; strVal = \"end\"; } } } } }\n"
+        "item[2] = { type = \"IEV_ACTIONSCRIPT\"; actorIndex = 7; actionScript = { num = 1; " + says("vo/c") + " } } } } }";
+    CHECK(r.enter());
+    r.start("chat"), r.start("lost");
+    r.seconds(0.3);
+    CHECK(r.cues == std::vector<std::string>{"vo/a"});
+    const std::vector<uint8_t> save = r.story.save(*r.world, 1);
+    std::string error;
+    CHECK(r.story.load(save, error) && r.enter());
+    r.seconds(0.4);  // hers begins anew
+    CHECK(r.cues.size() == 3 && r.cues.back() == "vo/b" && !r.set("end"));
+    r.seconds(1.2);
+    CHECK(r.set("end") && !r.ann().acting());
+}
+
+TEST(parts_of_a_figure_come_and_go) {
+    const auto shows = [](const std::string& name, const char* mesh, const char* hide) { return entity(name, "idTarget_HideShowMesh", at(0, 0) + "targets = { num = 1; item[0] = \"arm\"; } meshName = \"" + mesh + "\";" + hide); };
+    Rig r(entity("arm", "idAnimated_AnimWeb", at(300, 0) + "hideMeshes = { num = 2; item[0] = \"Dart\"; item[1] = \"cup\"; }") + shows("take", "dart", "") + shows("give", "Dart", " hide = false;") + shows("odd", "", ""));
+    CHECK(r.enter());
+    const auto hidden = [&] { return r.seconds(0.1), hiddenMeshes(*r.world, *r.world->find("arm")); };
+    CHECK((hidden() == std::vector<std::string>{"cup", "dart"}));
+    r.start("give"), r.start("odd");
+    CHECK((hidden() == std::vector<std::string>{"cup"}));
+    const std::vector<uint8_t> save = r.story.save(*r.world, 1);
+    std::string error;
+    CHECK(r.story.load(save, error) && r.enter());
+    CHECK((hidden() == std::vector<std::string>{"cup"}));
+    r.start("take");
+    CHECK((hidden() == std::vector<std::string>{"cup", "dart"}));
+    r.start("give");
+    CHECK((hidden() == std::vector<std::string>{"cup"}));
+}
+
+TEST(the_objective_knows_who_closes_a_job_in_passing) {
+    Rig r(settler("bob", 200) + settler("ben", 500));
+    r.files["jobnotes/note/back"] = "{ edit = { jobDeclReference = \"jobs/long\"; } }";
+    r.files["job/jobs/long"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JOB\"; jobDecl = \"jobs/part\"; } } acceptedMiniMapTravelEnt = { num = 1; item[0] = \"far_away\"; } } }";
+    r.files["job/jobs/part"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; } }";
+    r.files["job/jobs/close"] = "{ edit = { jobType = \"JOBTYPE_DATAMANAGEMENT\"; giveAndCompleteOnApproach = true; preconditions = { num = 1; item[0] = { precondition = \"JOBPRECONDITION_JOB\"; jobDecl = \"jobs/part\"; jobStatus = \"JOBPRECONDITIONSTATUS_READYTOTURNIN\"; } }"
+        " rewards = { num = 1; item[0] = { reward = \"JOBREWARD_JOBCOMPLETION\"; jobDecl = \"jobs/part\"; } } } }";
+    r.files["aiplayerinteraction/talk/ben"] = "{ edit = { approachRadius = 150; departureRadius = 256; interactList = { num = 1; item[0] = { interactName = \"first\"; approachVO = \"hey\"; interactionJob = \"jobs/close\"; } } } }";
+    CHECK(r.enter());
+    r.world->applyJob("jobs/long", JobState::Accepted), r.world->applyJob("jobs/part", JobState::Accepted);
+    r.world->jobs().giveNote("note/back");
+    CHECK(!r.story.objective(*r.world).hasPlace);
+    r.world->applyJob("jobs/part", JobState::ReadyToTurnIn);
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.hasPlace && o.job == "jobs/long" && o.place.x == 500);
+}
+
+TEST(who_goes_on_when_the_player_comes_back_is_shown_when_nothing_else_is) {
+    Rig r(settler("ben", 500));
+    r.files["job/jobs/taken"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; } }";
+    r.files["job/jobs/on"] = "{ edit = { jobType = \"JOBTYPE_DATAMANAGEMENT\"; giveAndCompleteOnApproach = true; preconditions = { num = 1; item[0] = { precondition = \"JOBPRECONDITION_JOB\"; jobDecl = \"jobs/taken\"; } } } }";
+    r.files["aiplayerinteraction/talk/ben"] = "{ edit = { approachRadius = 150; departureRadius = 256; interactList = { num = 1; item[0] = { interactName = \"first\"; approachVO = \"hey\"; interactionJob = \"jobs/on\"; } } } }";
+    CHECK(r.enter());
+    CHECK(!r.story.objective(*r.world).hasPlace);
+    r.world->applyJob("jobs/taken", JobState::Accepted), r.world->applyJob("jobs/taken", JobState::Completed);
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.hasPlace && o.job == "jobs/on" && o.personKey == "#ben" && o.place.x == 500);
+    r.world->applyJob("jobs/on", JobState::Accepted), r.world->applyJob("jobs/on", JobState::Completed);
+    CHECK(!r.story.objective(*r.world).hasPlace);
+}
+
+TEST(who_waits_for_the_player_is_shown_when_nothing_else_is) {
+    Rig r(settler("ben", 900) + counter("end") + scene("play", "ben", {{"WaitForEntity", {text("$player1"), wide(150)}}, {"Trigger", {text("end")}}}));
+    CHECK(r.enter());
+    r.seconds(0.1);
+    CHECK(!r.story.objective(*r.world).hasPlace);
+    r.start("play");
+    r.seconds(0.5);
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.hasPlace && o.personKey == "#ben" && o.place.x == 900 && !r.set("end"));
+    r.look({850, 0, 0});
+    r.seconds(0.5);
+    CHECK(r.set("end") && !r.story.objective(*r.world).hasPlace);
 }

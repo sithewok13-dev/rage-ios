@@ -432,7 +432,8 @@ bool transitionAvailable(World& world, const Entity& e) {
     // Guess: a job named without a status has to be accepted at least.
     if (const std::string job = f.text("availableJobDecl"); !job.empty()) {
         const JobState have = world.jobs().state(job), need = jobStatus(f, "availableJobStatus", JobState::Accepted);
-        if (need == JobState::Failed ? have != need : have == JobState::Failed || have < need) return false;
+        // One gate asks for FAILED and has to open for whoever has just taken its job: from there on, then, not only then.
+        if (need == JobState::Failed ? have == JobState::None : have == JobState::Failed || have < need) return false;
     }
     if (const std::string job = f.text("unAvailableJobDecl"); !job.empty()) {
         const JobState have = world.jobs().state(job);

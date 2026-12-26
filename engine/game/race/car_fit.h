@@ -2,7 +2,6 @@
 // what a level is to load on top of its own vehicles because of that, or because a race is run in it.
 #pragma once
 #include <map>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -61,8 +60,7 @@ struct CarWishes {
     // In a race only its own vehicles are there.
     std::string raceVehicle, raceKey;    // the player's; no key if it is lent
     std::vector<std::string> rivals;     // entityDefs
-    std::set<std::string> tripLayers;    // of the job that the player is there for, see story/job_trip.h
-    bool operator==(const CarWishes& o) const { return tripLayers == o.tripLayers && fits == o.fits && owned == o.owned && raceVehicle == o.raceVehicle && raceKey == o.raceKey && rivals == o.rivals; }
+    bool operator==(const CarWishes& o) const { return fits == o.fits && owned == o.owned && raceVehicle == o.raceVehicle && raceKey == o.raceKey && rivals == o.rivals; }
 };
 CarWishes carWishes(DeclLibrary& decls, Story& story);
 

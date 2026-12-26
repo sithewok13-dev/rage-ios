@@ -118,3 +118,13 @@ TEST(not_only_switches_open_things) {
     r.world.setHidden(r.world.find("tank")->id, true);
     CHECK(by("wall").empty());
 }
+
+TEST(a_gate_in_the_open_is_opened_at_its_console) {
+    test::Rig r;
+    r.world.registerScript("big_gate", [] { return std::make_unique<EntityLogic>(); });
+    CHECK(r.load(entity("clip", "idDynamicEntity", at(1000, 0, 0)) + entity("gate", "idMover", at(1000, 0, 0) + "scriptObject = { type = \"big_gate\"; pclip = \"clip\"; }") +
+                 entity("relay", "idTarget_Count", at(900, 0, 0) + targets({"gate"})) + entity("console", "idGuiEntity", at(900, 200, 0) + "initialState = \"INIT_STATE_READY\"; usable = true; target = \"relay\";")));
+    r.steps(2);
+    const Entity* e = r.world.get(Openers().find(r.world, *r.world.find("clip"), {}));
+    CHECK(e && e->name == "console");
+}

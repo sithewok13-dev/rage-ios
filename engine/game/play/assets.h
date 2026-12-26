@@ -52,6 +52,7 @@ struct GameAssets {
     std::map<std::string, Flight> flights;  // of movers, by script object
     std::string script;  // of the level, if the world is to run it
     std::string jobScript;  // of the level, with the files it includes: run instead while the player shoots from a stand there for a job
+    std::vector<std::string> scriptParts;  // only these of it; none: all
     std::array<std::string, 4> levelMusic;  // for calm to fierce, 1 to 3; those the level's script names
     std::map<std::string, std::vector<MusicCue>> music;  // of the script's functions for cinematics
     AnimSource anims;          // may be null; nothing is animated then
@@ -70,6 +71,7 @@ struct GameAssets {
         Vec4 tint{1, 1, 1, 1};
         bool blinks = false;  // only marks where something can be put
     };
+    std::set<std::string> switched;             // surfaces that the level hides and shows, in lower case
     std::map<std::string, uint32_t> props;      // static models of things that fly, by lower case name; kNone if absent
     std::map<std::string, ObjectMesh> objects;  // level objects that may move, by lower case name of the entity
     EffectMeshes effects;
@@ -94,7 +96,7 @@ struct GameAssets {
     std::map<std::string, std::shared_ptr<Car>> foes;
     // Those of the ride that opens the game, by name of the entity. Only when it was asked for; see opening_part.cpp.
     std::map<std::string, std::shared_ptr<Car>> openingCars;
-    // The same for those that drive about while a job has the player there for itself alone; see ride_part.cpp.
+    // The same for those that drive about while a job has the player there for itself alone; see driven_part.cpp.
     std::map<std::string, std::shared_ptr<Car>> rideCars;
     RoadNetwork roads;
     CarWishes wishes;   // that it was loaded with
@@ -127,6 +129,6 @@ std::string mapOfLevel(const std::string& level);
 
 // `wishes`: how the player's vehicles are fitted out, and what a race brings; see carWishes.
 // `opening`: with the cast and vehicles of the way from the Ark to Hagar, about 25 MB; see Campaign::opening.
-bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error, const CarWishes& wishes = {}, bool opening = false);
+bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error, const CarWishes& wishes = {}, bool opening = false, const std::set<std::string>& tripLayers = {});  // of a JobTrip
 
 }  // namespace rage::game

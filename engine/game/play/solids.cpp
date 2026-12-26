@@ -185,6 +185,23 @@ bool SolidWorld::findEnds(Ladder& l) const {
             }
         return false;
     };
+    // A flat one is climbed from in front or from behind, and not from beside it: from where the floor above is across from.
+    const Vec3 half = l.box.extent();
+    const int thin = half.x < half.y ? 0 : 1;
+    if (half[thin] * 2 < half[1 - thin]) {
+        float least = 1e30f;
+        Vec3 foot, landing;
+        for (const float side : {1.0f, -1.0f}) {
+            Vec3 d, f, t;
+            d[thin] = side;
+            bool below = false;
+            for (float far = 18; far <= 60 && !below; far += 8) below = stands({l.box.center().x + d.x * (half.x + far), l.box.center().y + d.y * (half.y + far), l.box.min.z}, f);
+            if (!below || !nearest(l.box.max.z, d * -1.0f, 18, 220, t)) continue;
+            const Vec3 across = t - l.box.center();
+            if (const float far = std::hypot(across.x, across.y); far < least) least = far, foot = f, landing = t;
+        }
+        if (least < 1e30f) return l.foot = foot, l.landing = landing, true;
+    }
     if (!nearest(l.box.min.z, {}, 18, 60, l.foot)) return false;
     Vec3 on = l.box.center() - l.foot;
     on.z = 0;
@@ -594,6 +611,23 @@ bool LevelSolids::trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, Entity
         if (entity) *entity = i.entity;
     }
     return found;
+}
+
+bool LevelSolids::lifts(Vec3 middle, Vec3& by) const {
+    constexpr float kBelow = 90, kLeap = 60;
+    constexpr uint32_t kHolds = kContentsSolid | kContentsVehicleClip;
+    TraceHit hit;
+    for (const Item& i : items_) {
+        if (!i.moved || !i.present || !i.solid) continue;
+        const Vec3 local = i.oldAxis.toLocal(middle - i.oldOrigin), moved = i.origin + i.axis.toWorld(local) - middle;
+        if (lengthSq(moved) > kLeap * kLeap || !toWorld(i.shape->mesh.bounds(), i.oldOrigin, i.oldAxis).overlaps({middle - Vec3{1, 1, kBelow}, middle + Vec3{1, 1, 1}})) continue;
+        if (!traceSegment(i.shape->model, local, i.oldAxis.toLocal(middle - Vec3{0, 0, kBelow} - i.oldOrigin), kHolds, hit)) continue;
+        const Vec3 at = i.oldOrigin + i.oldAxis.toWorld(hit.position), n = i.oldAxis.toWorld(hit.normal);
+        // Unless it stands on the ground above that.
+        if (n.z < 0.6f || traceSegment(world_.model(), middle, at + Vec3{0, 0, 2}, kHolds, hit)) continue;
+        return by = moved, true;
+    }
+    return false;
 }
 
 void LevelSolids::near(Vec3 at, float distance, std::vector<VehicleGround::Placed>& out) const {

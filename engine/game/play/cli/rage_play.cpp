@@ -82,9 +82,9 @@ const char* kUsage =
     "  gather [DISTANCE SECONDS]   the bot picks up rounds and bandages and searches the dead\n"
     "  shoot ENTITY|X,Y,Z TEXT [N] single rounds at it until TEXT is in the log, at most N\n"
     "  hold SECONDS                the bot defends itself\n"
-    "  snipe [SECONDS]             the bot stays where it is and shoots at every enemy in sight, however far\n"
     "  break ENTITY [SECONDS]      the bot looks for a place from where it can shoot a gas bottle, and does\n"
     "  foe [SECONDS]               the bot fights the great enemy whose health is shown\n"
+    "  snipe [SECONDS]             the bot stays where it is and shoots at every enemy in sight, however far\n"
     "  shot NAME                   save NAME.png\n"
     "  shotof ENTITY NAME [ANGLE DISTANCE]   the same, of somebody; degrees from its front\n"
     "  answer yes|no               to the offer of a job\n"
@@ -102,6 +102,7 @@ const char* kUsage =
     "  gun on|off                  the trigger, while driving\n"
     "  gunnext | repair            the vehicle's next weapon; mend it\n"
     "  shotcar VEHICLE|mine NAME [ANGLE DISTANCE]   a picture of a vehicle\n"
+    "  steer PEDAL WHEEL SECONDS   -1 to 1 each: the vehicle by hand\n"
     "  drive ENTITY|X,Y,Z [SECONDS]  along the roads, until it is there\n"
     "  deliver [SECONDS]           Stanley's mail, from box to box as the arrow leads; fires at whoever is in the sights\n"
     "  ride ENTITY|X,Y,Z SECONDS   the same, but only for so long\n"
@@ -255,7 +256,7 @@ public:
         frame = DynamicFrame(), scene = Scene();
         auto now = [] { return std::chrono::steady_clock::now(); };
         const auto t0 = now();
-        if (!loadGameAssets(gameDir, mapOfLevel(level), assets, error, campaign ? campaign->carWishes() : CarWishes(), campaign && campaign->opening())) return false;
+        if (!loadGameAssets(gameDir, mapOfLevel(level), assets, error, campaign ? campaign->carWishes() : CarWishes(), campaign && campaign->opening(), campaign ? campaign->tripLayers() : std::set<std::string>{})) return false;
         const auto t1 = now();
         if (pictures) {
             LevelRegistry registry;
@@ -380,6 +381,18 @@ public:
                         double(g.length() / 39.37f), g.known() ? "by road or floor" : "with a straight part");
         }
         std::printf("          %s%s%s, %d of %s, money %d\n", h.weapon.c_str(), h.ammo.empty() ? "" : " with ", h.ammo.c_str(), h.throwables, h.throwable.empty() ? "nothing to throw" : h.throwable.c_str(), h.money);
+        // What there is to shoot with all in all, and what only fits a gun that is not there.
+        std::string rounds;
+        int idle = 0;
+        for (const auto& [item, n] : game->inventory().state().items)
+            if (isAmmo(item) && item.rfind("ammo/vehicle", 0) != 0 && !game->hasGunFor(item)) idle += n;
+        for (const Inventory::Weapon& w : game->inventory().weapons()) {
+            WeaponDef gun;
+            if (!readWeapon(*game->assets().decls, w.name, gun) || gun.melee) continue;
+            const bool held = w.name == game->inventory().heldName();
+            rounds += " " + w.name.substr(w.name.find('/') + 1) + " " + std::to_string((held ? h.clip : w.clip) + roundsFor(gun, [&](const std::string& a) { return game->inventory().count(a); }));
+        }
+        std::printf("          rounds:%s, for no gun %d\n", rounds.c_str(), idle);
         if (h.gadgets > 0 || h.remote || h.stronger > 0)
             std::printf("          gadget %s (%d)%s, stronger for %.0f s\n", h.gadget.c_str(), h.gadgets, h.remote ? ", steering from afar" : "", double(h.stronger));
         if (h.remote) std::printf("          the machine goes %.0f km/h, signal %.2f, eye at (%.0f %.0f %.0f)\n", double(h.speed), double(h.signal), double(game->view().eye.x), double(game->view().eye.y), double(game->view().eye.z));
@@ -473,7 +486,7 @@ int main(int argc, char** argv) {
         if (step && !s.campaign->startAt(s.level.substr(5))) return std::fprintf(stderr, "no such step\n"), 1;
     }
     if (!s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
-    int failures = 0;
+    int failures = 0, oncemore = 0;
 
     size_t at = 0;
     auto word = [&] { return at < todo.size() ? todo[at++] : std::string(); };
@@ -511,6 +524,7 @@ int main(int argc, char** argv) {
     auto fail = [&](const std::string& what) {
         if (s.campaign && !s.thrifty && !since.empty() && s.deaths > diedBefore && (at > triedUpTo || attempts < 2)) {
             std::printf("%8.2f  %s, but died on the way: once more\n", s.game->seconds(), what.c_str());
+            ++oncemore;
             std::vector<std::string> more;
             const size_t failed = begun;
             for (const auto& [from, to] : since)
@@ -595,6 +609,7 @@ int main(int argc, char** argv) {
             // Near enough to walk, when something is in the way.
             if (const float away = length(v.position() - p); away < nearest - 40) nearest = away, since = s.game->seconds();
             else if (away < 1500 && s.game->seconds() - since > patience) break;
+            else if (away < 3000 && s.game->seconds() - since > 2 * patience && helped > 0) break;  // a gate too narrow for how it drives
         }
         GameInput brake;
         for (int n = 0; n < 240 && !until && s.game->driving() && std::fabs(v.speed()) > 40; ++n) brake.forward = v.speed() > 0 ? -1.0f : 1.0f, s.step(brake);
@@ -1316,6 +1331,15 @@ int main(int argc, char** argv) {
                     Vec3 now = to;
                     return !part->goal(*s.game, now) || length(now - to) > 1;
                 });
+        } else if (c == "steer") {
+            // By hand: how far the pedal is down, where the wheel is, and for how long.
+            GameInput in;
+            in.throttle = number(0), in.right = number(0);
+            const Vec3 from = s.game->playerFeet();
+            run(number(1), in);
+            const Vec3 p = s.game->playerFeet();
+            std::printf("%8.2f  steered from (%.0f %.0f %.0f) to (%.0f %.0f %.0f), %.0f units, facing %.0f\n", s.game->seconds(), double(from.x), double(from.y), double(from.z), double(p.x), double(p.y),
+                        double(p.z), double(length(p - from)), s.game->car() ? double(s.game->car()->vehicle.yaw() * 180 / kPi) : 0);
         } else if (c == "drive" || c == "ride" || c == "walk") {
             const std::string name = word();
             const double begun = s.game->seconds(), end = begun + double(number(180));
@@ -1538,12 +1562,28 @@ int main(int argc, char** argv) {
                     const double until = std::min(end, s.game->seconds() + 12);
                     if (!s.bot->sightOf(thing, from)) along(true);
                     else while (s.game->wayOpener() == opener && before(until) && s.game->playerAlive()) s.step(s.bot->shootAt(thing, from));
+                } else if (s.game->wayOnto()) {
+                    s.step(s.bot->straight(*s.game->wayOnto()));
+                } else if (const Entity* opener = s.game->world().get(s.game->wayOpener()); opener && s.game->world().promptOf(*opener) && length(opener->origin - s.game->playerFeet()) < 160) {
+                    // It has to be looked at.
+                    if (h.prompt.empty()) s.step(s.bot->reach(s.game->gripOf(*opener)));
+                    else press(&GameInput::use), run(5, {});
                 } else if (atGoal() && s.game->wayOpener() != kNoEntity) {
                     // Right into it, or it is to be used.
                     if (!h.prompt.empty()) press(&GameInput::use), run(1, {});
                     else along(true);
                 } else if (atGoal() && h.wayName.empty()) {
-                    break;
+                    // Into what waits for the player, not only up to it.
+                    const Objective o = s.campaign ? s.campaign->story().objective(s.game->world()) : Objective();
+                    const Entity* waits = s.game->world().get(o.entity);
+                    if (!waits || waits->className.compare(0, 9, "idTrigger") != 0) break;
+                    const auto still = [&] {
+                        const Entity* e = s.game->world().get(o.entity);
+                        return e && e->present() && s.campaign->story().objective(s.game->world()).entity == o.entity;
+                    };
+                    for (const double till = s.game->seconds() + 3; before(till) && still();) s.step(s.bot->straight(waits->origin));
+                    if (still()) break;
+                    run(1, {});
                 } else if (atGoal()) {
                     press(&GameInput::use);
                     if (!s.game->driving()) along(false);
@@ -1570,7 +1610,7 @@ int main(int argc, char** argv) {
                 const Entity* e = s.game->world().get(o.entity);
                 std::printf("          to %s at (%.0f %.0f %.0f), job %s\n", o.hasPlace ? e ? e->name.c_str() : "a place" : "nowhere", double(o.place.x), double(o.place.y), double(o.place.z), o.job.c_str());
             }
-            if (const Entity* e = s.game->world().get(s.game->wayOpener())) std::printf("          first to %s\n", e->name.c_str());
+            if (const Entity* opener = s.game->world().get(s.game->wayOpener())) std::printf("          first to %s\n", opener->name.c_str());
             for (const Vec3& p : s.game->guide().line()) std::printf("          by (%.0f %.0f %.0f)\n", double(p.x), double(p.y), double(p.z));
         } else if (c == "things") {
             for (const Game::Thing& t : s.game->things()) std::printf("          %3d %s%s (%s)\n", t.count, t.name.c_str(), t.held ? ", in hand" : "", t.item.c_str());
@@ -1616,6 +1656,6 @@ int main(int argc, char** argv) {
     if (s.campaign) std::printf("%zu saves, slowest %.1f ms; %.0f s in the campaign\n", s.saves, s.slowestSave, s.campaign->story().playSeconds());
     if (s.log && s.game)
         for (const std::string& what : scriptComplaints(s.game->world())) std::printf("the level's script: %s\n", what.c_str());
-    std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures);
+    std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures%s\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures, oncemore ? (", " + std::to_string(oncemore) + " times once more after a death").c_str() : "");
     return failures ? 1 : 0;
 }

@@ -482,6 +482,7 @@ TEST(conditions_on_the_player) {
                  entity("give", "idTarget_GiveItems", "itemList = { num = 1; item[0] = { item = \"cash\"; count = 7; } }") +
                  entity("set", "idTarget_GameStateIntSet", "gameStateDecl = \"G/One\";") +
                  entity("way", "idVolume_ShowGui_Leveltransition", at(0, 0, 0) + kBox + "availableJobDecl = \"j/a\"; availableJobStatus = \"JOBSTATUS_READYTOTURNIN\"; useSound = \"creak\"; " + targets({"leave"})) +
+                 entity("gate", "idVolume_ShowGui_Leveltransition", at(0, 0, 0) + kBox + "availableJobDecl = \"j/a\"; availableJobStatus = \"JOBSTATUS_FAILED\"; " + targets({"leave"})) +
                  entity("leave", "idTarget_LevelTransition", "mapName = \"game/b\"; spawnSpot = \"in\";") +
                  entity("shelf", "idVolume_ItemGroup", at(0, 0, 0) + kBox + targets({"hit"})) + entity("gun", "idProp_Moveable", at(10, 0, 50)) +
                  entity("trap", "idProp_Moveable", at(900, 0, 50) + "triggerTargets = true; " + targets({"hit"})) +
@@ -493,6 +494,7 @@ TEST(conditions_on_the_player) {
         r.take();
         return r.count(Type::ScriptCall, name) == 1;
     };
+    CHECK(!transitionAvailable(r.world, *r.world.find("gate")));
     CHECK(!fired("taken") && !fired("until") && fired("free") && fired("not") && !fired("item") && fired("state"));
     CHECK(r.count(Type::GameStateSet, "g") == 1);
     items = 2, game = 1;
@@ -507,7 +509,7 @@ TEST(conditions_on_the_player) {
     CHECK(r.count(Type::ScriptCall, "bat") == 1 && r.count(Type::ScriptCall, "hit") == 1);
     CHECK(fired("taken") && fired("until") && !fired("not"));
     const EntityId way = r.world.find("way")->id;
-    CHECK(!transitionAvailable(r.world, *r.world.get(way)));
+    CHECK(!transitionAvailable(r.world, *r.world.get(way)) && transitionAvailable(r.world, *r.world.find("gate")));
     r.world.use(way, r.world.player());
     r.steps(1);
     r.take();

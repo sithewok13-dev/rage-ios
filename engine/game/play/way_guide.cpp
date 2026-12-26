@@ -14,6 +14,7 @@ constexpr float kOffRoad = 6000;   // from the road to the goal, or to the road
 constexpr float kSnap = 200;       // the goal may be a thing on a table
 constexpr float kNear = 260;       // the end of the floor to the goal
 constexpr float kDoorStep = 60;    // from the middle of a door to where one stands before and behind it
+constexpr float kSteep = 0.8f, kCliff = 90, kBesideRoad = 200;  // of a road that nobody walks up, and how far off the ladder may be. Guess
 constexpr float kLadderSnap = 60, kStandOff = 36, kPlatform = 500, kFromLadder = 4000;
 constexpr float kBody = 14;        // half of somebody, a little less than it is
 constexpr float kDeep = 380;       // a longer fall hurts
@@ -22,6 +23,7 @@ constexpr float kLift = 5;         // of the marks over the ground
 constexpr int kAgain = 3;             // times that a way found is taken again before it is looked for anew
 constexpr int kNoneAgain = 9;         // and that there is none, which takes longest to find out
 constexpr float kOnTheWay = 60, kReached = 30;  // from the way last shown, and from a corner of it
+constexpr float kOnStretch = 40, kStretchHigh = 48;  // beside, and above or below, the line between the ends of some stairs. Guess
 constexpr float kBesideIt = 80;                 // a parked vehicle
 constexpr float kWalking = 300, kAtCorner = 25; // nobody drives by an arrow this short; and so near he is at a corner
 constexpr float kBeginning = 250;
@@ -244,6 +246,7 @@ void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec
         if (flat(line_.back() - to) > 1) line_.push_back(to);
     } else {
         planTo(roads, nav, from, to, driving);
+        if (!driving && !roads.empty()) byLadders(nav, ladders);
         bool past = true;
         for (const Aabb& box : parked) past &= goRound(nav, box);
         if (!past) {
@@ -285,6 +288,76 @@ bool WayGuide::stillOnIt(Vec3 from, Vec3 to, bool driving, const std::vector<Aab
     --found_.again;
     line_ = found_.line = std::move(line), known_ = found_.known, roadEnd_ = found_.roadEnd;
     return true;
+}
+
+void WayGuide::byLadders(const NavMesh& nav, const std::vector<Ladder>& ladders) {
+    if (ladders.empty() || line_.size() < 2) return;
+    // On to the last point of the line soon behind `at` that the floor leads to, and on from there.
+    const auto onward = [&](std::vector<Vec3>& out, size_t at) {
+        std::vector<Vec3> walk;
+        size_t to = at;
+        float far = 0;
+        for (size_t i = at; i < line_.size() && far < kPlatform; far += i + 1 < line_.size() ? flat(line_[i + 1] - line_[i]) : 0, ++i)
+            if (std::vector<Vec3> w; onFoot(nav, out.back(), line_[i], w)) walk = std::move(w), to = i;
+        out.insert(out.end(), walk.begin(), walk.end());
+        out.insert(out.end(), line_.begin() + long(to), line_.end());
+    };
+    // On one already?
+    for (const Ladder& l : ladders) {
+        const Vec3 c = l.box.center(), p = line_[0];
+        if (flat(c - p) > kStandOff + 30 || p.z < l.box.min.z + 20 || p.z > l.box.max.z - 10) continue;
+        size_t at = 1;
+        while (at + 1 < line_.size() && line_[at].z > l.box.min.z + 30 && line_[at].z < l.box.max.z - 30) ++at;
+        const bool up = std::fabs(line_[at].z - l.box.max.z) < std::fabs(line_[at].z - l.box.min.z);
+        std::vector<Vec3> out{p, {c.x, c.y, up ? l.box.max.z : l.box.min.z}, up ? l.landing : l.foot};
+        onward(out, at);
+        line_ = std::move(out);
+        return;
+    }
+    std::vector<const Ladder*> used;  // each once, and always further on
+    size_t behind = 0;
+    for (size_t i = 0; i + 1 < line_.size(); ++i) {
+        const auto steep = [&](size_t k) {
+            const float d = line_[k + 1].z - line_[k].z;
+            return std::fabs(d) > kSteep * flat(line_[k + 1] - line_[k]) ? d : 0;
+        };
+        if (steep(i) == 0) continue;
+        size_t end = i + 1;
+        while (end + 1 < line_.size() && steep(end) * steep(i) > 0) ++end;
+        const Vec3 a = line_[i], b = line_[end];
+        const Ladder* best = nullptr;
+        float least = kBesideRoad;
+        if (std::fabs(b.z - a.z) > kCliff)
+            for (const Ladder& l : ladders) {
+                const Vec3 c = l.box.center(), e = b - a;
+                const float t = clampf(((c.x - a.x) * e.x + (c.y - a.y) * e.y) / std::max(1.f, e.x * e.x + e.y * e.y), 0, 1);
+                const float low = std::min(a.z, b.z), high = std::max(a.z, b.z);
+                if (std::fabs(l.foot.z - low) > kLevel || std::fabs(l.landing.z - high) > kLevel || std::find(used.begin(), used.end(), &l) != used.end()) continue;
+                if (const float d = flat(a + e * t - c); d < least) least = d, best = &l;
+            }
+        if (best) {
+            const Vec3 c = best->box.center(), top{c.x, c.y, best->box.max.z}, bottom{c.x, c.y, best->box.min.z};
+            const bool up = b.z > a.z;
+            const Vec3 before = up ? best->foot : best->landing;
+            std::vector<Vec3> out;
+            // As early as the floor leads there.
+            float far = 0;
+            size_t from = i;
+            std::vector<Vec3> walk;
+            for (size_t k = i + 1; k-- > behind && far < kPlatform; far += k > 0 ? flat(line_[k] - line_[k - 1]) : 0)
+                if (std::vector<Vec3> w; onFoot(nav, line_[k], before, w)) walk = std::move(w), from = k;
+            out.assign(line_.begin(), line_.begin() + long(from) + 1);
+            out.insert(out.end(), walk.begin(), walk.end());
+            if (flat(out.back() - before) > 1) out.push_back(before);
+            out.push_back(up ? bottom : top), out.push_back(up ? top : bottom), out.push_back(up ? best->landing : best->foot);
+            const size_t done = out.size();
+            onward(out, end);
+            line_ = std::move(out);
+            end = behind = done;
+            used.push_back(best);
+        }
+        i = end - 1;
+    }
 }
 
 std::vector<Aabb> WayGuide::closed() const {
@@ -464,6 +537,15 @@ void WayGuide::planTo(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, V
     if (line_.empty()) line_.push_back(from);
     if (flat(line_.back() - to) > 1) line_.push_back(to);
     if (flat(line_.front() - from) > 1) line_.insert(line_.begin(), from);
+    // Who is on stairs already does not go back to their foot: the floor's data has only their two ends.
+    for (size_t i = 1; !driving && i < 4 && i + 1 < line_.size(); ++i) {
+        const Vec3 e = line_[i + 1] - line_[i], d = from - line_[i];
+        const float l = e.x * e.x + e.y * e.y, t = l > 1 ? (d.x * e.x + d.y * e.y) / l : 0;
+        const Vec3 off = d - e * t;
+        if (t <= 0 || t >= 1 || flat(off) >= kOnStretch || std::fabs(off.z) >= kStretchHigh) continue;
+        line_.erase(line_.begin() + 1, line_.begin() + std::ptrdiff_t(i) + 1);
+        break;
+    }
 }
 
 void WayGuide::follow(std::vector<Vec3> line, const Floor& floor) {

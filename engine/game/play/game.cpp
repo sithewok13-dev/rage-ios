@@ -32,6 +32,8 @@ constexpr float kFarOn = 1200;
 constexpr float kGunSees = 2000;  // no waking up so close before a hostile gun. Guess
 constexpr size_t kLately = 60;
 constexpr float kDeadlyWithin = 10;  // seconds after coming back
+constexpr int kDeadly = 2;
+constexpr float kEarlier = 300;  // so far apart are the places kept to go back to
 constexpr float kPeace = 6, kSoonAgain = 60;  // seconds that nobody harms somebody who is back; what counts as the same fight
 constexpr float kGreat = 600;  // health of those who keep their wounds when the player dies
 constexpr float kSettlerRadius = 14;
@@ -93,7 +95,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), searchOut_ = 0;
-    blockers_.clear(), wayBlocked_ = kNoEntity, staysShut_ = {};
+    blockers_.clear(), wayBlocked_ = wayGate_ = wayOpener_ = kNoEntity, gates_.clear(), gatesKnown_ = false, staysShut_ = {};
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed);
@@ -135,7 +137,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     const Field* job = trip ? assets_.decls->find("job", trip->job) : nullptr;
     stand_ = job && job->boolean("edit.sniperMission");
     const std::string& script = stand_ ? assets_.jobScript : assets_.script;
-    if (!script.empty()) useLevelScript(*world_, script, stand_ ? std::vector<std::string>() : levelScriptParts(assets_.map));
+    if (!script.empty()) useLevelScript(*world_, script, stand_ ? std::vector<std::string>() : assets_.scriptParts);
     // What opens what it says also where all that is done by hand.
     openers_.read(script.empty() ? assets_.jobScript : script);
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
@@ -159,7 +161,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     ticks_ = 0, rest_ = 0, ahead_ = 1;
     pitch_ = kick_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
     sinceHurt_ = sincePain_ = sinceBack_ = 1e9f;
-    fallen_ = 0, deadlyPlace_ = false;
+    fallen_ = deadlyPlace_ = 0, stirred_ = false, earlier_.clear();
     eyeHeight_ = eyeBefore_ = standEye_;
     crouching_ = jumpHeld_ = useHeld_ = healHeld_ = fireHeld_ = killMark_ = false;
     kills_ = 0;
@@ -225,6 +227,11 @@ bool Game::start(const GameOptions& options, std::string& error) {
     if (story) world_->setTransform(world_->player(), motion_.feet, playerAxis());
     checkpoint();
     arriveByCar();
+    if (car_) {
+        // Who comes out of a door finds it ready to leave; who loads a game finds it as it was, if it can get away.
+        const Entity* spot = story && !car_->driven ? world_->find(options.story->spot()) : nullptr;
+        readyCar(spot && std::hypot(spot->origin.x - motion_.feet.x, spot->origin.y - motion_.feet.y) < 60);
+    }
     if (car_ && car_->driven) car_->driven = false, enterCar();
     return true;
 }
@@ -264,6 +271,9 @@ void Game::checkpoint() {
     safeYaw_ = yaw_;
     calmFor_ = 0, shutBehind_ = false;
     lately_.clear();
+    if (!earlier_.empty() && lengthSq(earlier_.back().at - safePlace_) < kEarlier * kEarlier) return;
+    if (earlier_.size() >= 8) earlier_.erase(earlier_.begin());
+    earlier_.push_back({safePlace_, safeLocal_, safeOn_, safeYaw_});
 }
 
 // One step from a deep fall: no place to wake up and run from.
@@ -357,6 +367,7 @@ void Game::step(const GameInput& input) {
         if (p->holds(*this)) return;
     ++ticks_;
     sparedFor_ = std::max(0.0f, sparedFor_ - kStep), sinceBack_ += kStep;
+    stirred_ |= input.forward != 0 || input.right != 0 || input.jump;
     hurt_ = decay(hurt_, 0.8f), hitMark_ = decay(hitMark_, 0.25f), muzzleFlash_ = decay(muzzleFlash_, 0.06f);
     messageFor_ = std::max(0.0f, messageFor_ - kStep);
     if (messageFor_ <= 0) title_.clear(), text_.clear();
@@ -786,6 +797,7 @@ void Game::useThings(const GameInput& in) {
         if (loot_.search(*world_, e->def, *e, rng_, items)) {
             // In a level that does not say, a few rounds.
             if (items.empty() && loot_.empty()) items.push_back({gun_.def().ammo, b->weapon().melee ? 4 : 8});
+            shareRounds(items);
             take(items);
         }
     }
@@ -953,6 +965,23 @@ void Game::unlockSafePlace() {
     }
 }
 
+// Rather to where he was before, than to a start of the level: that may be far back, behind a lift that has gone since.
+void Game::leaveDeadlyPlace() {
+    deadlyPlace_ = 0;
+    const Vec3 bad = safePlace_;
+    while (!earlier_.empty()) {
+        const SafePlace p = earlier_.back();
+        earlier_.pop_back();
+        if (lengthSq(p.at - bad) < kEarlier * kEarlier) continue;
+        safePlace_ = p.at, safeYaw_ = p.yaw, safeOn_ = p.on, safeLocal_ = p.local;
+        return log("nowhere to stand there");
+    }
+    const Entity* start = nullptr;
+    for (const Entity& e : world_->entities())
+        if (e.present() && e.className == "idPlayerStart" && lengthSq(e.origin - bad) > 50 * 50 && (!start || lengthSq(e.origin - bad) < lengthSq(start->origin - bad))) start = &e;
+    if (start) safePlace_ = start->origin, safeYaw_ = std::atan2(start->axis.x.y, start->axis.x.x), safeOn_ = kNoEntity, log("nowhere to stand there");
+}
+
 void Game::respawn() {
     Entity* self = world_->get(world_->player());
     self->actor->dead = false;
@@ -972,6 +1001,7 @@ void Game::respawn() {
         deadFor_ = 0, hurt_ = 0, sinceHurt_ = 1e9f, healing_ = 0, fade_ = 1;
         // Not in front of the same guns again.
         car_->vehicle.goBack(kBackOnRoad);
+        readyCar(true);
         car_->vehicle.takeEvents();
         car_->camera.reset(car_->vehicle), car_->trail.clear();
         motion_ = CharacterMotion();
@@ -981,20 +1011,15 @@ void Game::respawn() {
         log("respawn");
         return;
     }
+    // Whoever came back only to die there again, and by nobody's hand, would do so for ever. A careless step beside an abyss is no reason yet.
+    if (deadlyPlace_ >= kDeadly) leaveDeadlyPlace();
     if (const Entity* on = world_->get(safeOn_); on && on->present()) safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
     unlockSafePlace();
     lately_.clear(), staysShut_.forget();
-    // Whoever came back only to die there again, and by nobody's hand, would do so for ever.
-    if (std::exchange(deadlyPlace_, false)) {
-        const Entity* start = nullptr;
-        for (const Entity& e : world_->entities())
-            if (e.present() && e.className == "idPlayerStart" && lengthSq(e.origin - safePlace_) > 50 * 50 && (!start || lengthSq(e.origin - safePlace_) < lengthSq(start->origin - safePlace_))) start = &e;
-        if (start) safePlace_ = start->origin, safeYaw_ = std::atan2(start->axis.x.y, start->axis.x.x), safeOn_ = kNoEntity, log("nowhere to stand there");
-    }
     placePlayer(safePlace_, safeYaw_);
     // Whoever comes back into the same fight can first get away or take cover, the longer the more often it went wrong.
     fallen_ = sinceBack_ < kSoonAgain ? std::min(fallen_ + 1, 3) : 1;
-    sparedFor_ = kPeace * float(fallen_), sinceBack_ = 0;
+    sparedFor_ = kPeace * float(fallen_), sinceBack_ = 0, stirred_ = false;
     // The place may have been reached crouching.
     Contact c;
     tuning_.capsule.height = kStandHeight;
@@ -1099,7 +1124,8 @@ void Game::handle(const Event& e) {
         if (e.entity == world_->player()) {
             phase_ = Phase::Dead;
             deadFor_ = 0;
-            if (const Entity* by = world_->get(e.other); sinceBack_ < kDeadlyWithin && (by ? !by->actor : belowTheLevel())) deadlyPlace_ = true;
+            if (const Entity* by = world_->get(e.other); sinceBack_ < kDeadlyWithin && (by ? !by->actor : belowTheLevel())) deadlyPlace_ += stirred_ ? 1 : kDeadly;
+            else deadlyPlace_ = 0;
             ride_.clear();
             sound("player_death", playerEye(), uint64_t(e.entity));
         } else if (bandit) {

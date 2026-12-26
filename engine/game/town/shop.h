@@ -33,6 +33,7 @@ struct Offer {
     int count = 1;       // that change hands at once
     int cost = 0;        // or what the player gets
     int have = 0;
+    int rounds = 0;      // that he carries for this gun, without having it
     std::string money;   // the item it is paid with
     enum class State : uint8_t { Ok, Owned, Full, TooDear } state = State::Ok;
 };

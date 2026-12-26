@@ -47,7 +47,7 @@ public:
 
     void begin(Game& g) override {
         Story* story = g.story();
-        const std::optional<RaceTicket> t = story ? raceTicket(*story) : std::nullopt;
+        const std::optional<RaceTicket> t = story ? raceTicket(*g.assets().decls, *story) : std::nullopt;
         if (!t) return;
         state_ = State::Left;
         std::string error;

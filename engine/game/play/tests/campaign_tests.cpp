@@ -221,6 +221,25 @@ TEST(a_vehicle_needs_its_key_and_stays_where_it_was_left) {
     CHECK(t.enter() && t.game().car() && length(t.game().car()->vehicle.position() - parked) < 5);
 }
 
+TEST(a_lift_takes_the_parked_vehicle_along) {
+    Trip t;
+    t.more = entity("deck", "idMover", at(-300, 0, 1) + "clipModelInfo = { clipModelName = \"test/deck\"; }");
+    CHECK(t.enter());
+    t.rig.run(2);
+    const Vec3 before = t.game().car()->vehicle.position();
+    const EntityId deck = t.game().world().find("deck")->id;
+    const auto send = [&](float z) {
+        for (float at = t.game().world().get(deck)->origin.z; at != z; t.rig.run(1 / 60.0)) t.game().world().setTransform(deck, {-300, 0, at = at < z ? std::min(z, at + 5) : std::max(z, at - 5)}, Axis());
+        t.rig.run(1);
+        return t.game().car()->vehicle.position() - before;
+    };
+    CHECK(length(send(601) - Vec3{0, 0, 600}) < 5);
+    CHECK(length(send(1)) < 5);
+    // From below it is not taken.
+    t.game().car()->vehicle.shift({500, 0, 0});
+    CHECK(length(send(401) - Vec3{500, 0, 0}) < 5);
+}
+
 // Whatever moment before a cliff is saved: whoever goes on from there without doing anything is not lost.
 TEST(a_vehicle_saved_at_a_cliff_does_not_go_over_it) {
     int saved = 0;
@@ -242,6 +261,30 @@ TEST(a_vehicle_saved_at_a_cliff_does_not_go_over_it) {
         if (t.game().playerFeet().z <= -40) std::printf("moment %d: %f %f\n", moment, t.game().playerFeet().x, t.game().playerFeet().z);
     }
     CHECK(saved > 5);
+}
+
+// Its nose stands against a wall, and the way leads back.
+TEST(who_comes_out_finds_the_vehicle_ready_to_leave) {
+    for (const bool there : {true, false}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-5000, -5000, -50}, {5000, 5000, 0}}, {{-220, -500, 0}, {-200, -100, 300}}, {{-220, 60, 0}, {-200, 500, 300}}, {{-220, -100, 0}, {-200, 60, 300}}}));
+        t.rig.assets.roads.build({{"road", {{{-350, 250, 0}}, {{-2000, 250, 0}}, {{-4000, 250, 0}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(-4000, 250, 0));
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        if (!there) t.game().placePlayer({700, 0, 0}, 0);
+        t.rig.run(1);
+        CHECK(t.reload());
+        const Vehicle& v = t.game().car()->vehicle;
+        CHECK(std::cos(v.yaw()) < -0.9f && v.freeAhead() && length(v.position() - Vec3{-300, 0, 0}) < 900);  // a wall before it is reason enough anywhere
+        t.campaign.story().give(kKey, 1);
+        t.game().placePlayer(v.position() + Vec3{0, 85, 0}, -kPi / 2);
+        t.press(&GameInput::use);
+        t.rig.run(2, forward());
+        CHECK(t.game().driving() && t.game().playerFeet().x < -900);
+    }
 }
 
 TEST(another_vehicle_takes_the_place_of_the_first) {

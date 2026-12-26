@@ -89,6 +89,7 @@ struct Actor {
     Order order = Order::None;
     bool scripted = false;  // has such a script, and is held by it between one order and the next
     std::string group;      // encounter group
+    std::optional<float> yaw;  // where he looks, in radians, when that is not where the entity does; set by who moves him, not saved
 };
 
 class World;
@@ -288,6 +289,7 @@ public:
         float radius;
         EntityId lever = kNoEntity;  // on the lift, that sets it going
         bool down = false;           // only from a to b: a drop that nobody gets up again
+        EntityId floor = kNoEntity;  // of the lift: only who stands on that comes along; none: whoever is near
     };
     std::vector<Passage>& passages() { return passages_; }
     // By the name of a clip model, in lower case; null when there is none.

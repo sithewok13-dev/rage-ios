@@ -259,6 +259,7 @@ public:
     const std::vector<Parked>& parked() const { return parked_; }
     People* people() { return people_.get(); }
     EntityId wayLever() const { return wayLever_; }    // of the lift that the player stands on
+    const std::optional<Vec3>& wayOnto() const { return wayOnto_; }  // the middle of one that he stands beside
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
     const WayGuide& guide() const { return guide_; }
     Story* story() { return options_.story; }
@@ -313,6 +314,7 @@ public:
     bool readArm(const std::string& weapon, WeaponDef& out, const std::string& ammo, Upgraded* upgraded = nullptr) const;  // with the player's upgrades of it
     bool spend(const std::string& item, int count);  // false if there are not enough
     bool selectWeapon(const std::string& name);      // puts the other one away first
+    bool hasGunFor(const std::string& ammo) const;  // whether one of the player's takes it
     bool selectAmmo(const std::string& ammo);        // for the weapon in hand; false if there is none or it does not fit
     bool choose(const std::string& weapon, const std::string& ammo);  // both at once; no ammunition: what is in it
     // Weapons with all they can be loaded with, for a chooser.
@@ -474,6 +476,7 @@ private:
     void findCar();
     void arriveByCar();
     bool onFootHere() const;  // on a trip without vehicles
+    void readyCar(bool turn);  // sees to it that one can drive off from where it is; `turn`: the way to go is ahead
     void enterCar();
     bool leaveCar();
     std::string itemName(const std::string& item) const;
@@ -496,6 +499,8 @@ private:
     const std::string& handsAlias(const std::string& alias) const;  // as this weapon calls it
     const Entity* container(Vec3 eye, Vec3 ahead) const;
     void take(const std::vector<LootItem>& items);
+    void shareRounds(std::vector<LootItem>& items);
+    std::string whereToBuyFor(const std::string& ammo) const;  // a hint, if these are the first rounds for a gun that is not there yet
     void handle(const Event& e);
     void showSpawned(const Entity& e);
     void listPickup(const Entity& e);  // if it is something to take
@@ -517,7 +522,9 @@ private:
     bool settled() const;
     void buryDead();
     void checkpoint();
+    void leaveDeadlyPlace();
     void addPassages();
+    const Entity* gateAhead();
     EntityId blockedBy(const std::vector<Vec3>& line);
     EntityId switchedOff(const std::vector<Aabb>& closed) const;
     EntityId openerOfBar(EntityId bar) const;
@@ -603,17 +610,24 @@ private:
     bool shutBehind_ = false;  // a door, for good; time to remember the place
     EntityId safeOn_ = kNoEntity;  // a lift for one; then safeLocal_ is the place on it
     Vec3 safeLocal_;
-    std::vector<Vec3> wayOut_;   // corners still ahead, out of a trailer or the like
-    uint64_t searchOut_ = 0;     // not again before this tick
-    float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
-    int fallen_ = 0;                          // times in the same fight
+    struct SafePlace {
+        Vec3 at, local;
+        EntityId on;
+        float yaw;
+    };
+    std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {
         Vec3 feet;
         float yaw;
     };
     std::vector<Step> lately_;  // where the player was since that, second by second; the oldest first
     void unlockSafePlace();
-    bool deadlyPlace_ = false;  // he died there as soon as he was back
+    std::vector<Vec3> wayOut_;   // corners still ahead, out of a trailer or the like
+    uint64_t searchOut_ = 0;     // not again before this tick
+    float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
+    int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred
+    bool stirred_ = false;  // has walked or jumped since he is back
+    int fallen_ = 0;                          // times in the same fight
     float safeYaw_ = 0, deadFor_ = 0;
 
     // Mission.
@@ -679,9 +693,13 @@ private:
     size_t barsLooked_ = 0;  // for so many closed things that has been asked
     Aabb wayDoorBox_;  // of wayDoor_, where that is a gate and no door
     EntityId wayBlocked_ = kNoEntity;  // by this
+    EntityId wayGate_ = kNoEntity, wayGateKey_ = kNoEntity;  // the last closed gate in the open, and what opens it
+    std::vector<EntityId> gates_;  // those that a script opens for vehicles
+    bool gatesKnown_ = false;
     std::vector<EntityId> blockers_;   // and by these before
     EntityId wayKey_ = kNoEntity, wayKeyFor_ = kNoEntity;  // to be fetched first, and what for
-    EntityId leverOnTheWay() const;
+    EntityId leverOnTheWay(std::optional<Vec3>& onto) const;
+    std::optional<Vec3> wayOnto_;
     EntityId wayLever_ = kNoEntity, wayOpener_ = kNoEntity, wayNoCar_ = kNoEntity;
     Vec3 wayShortTo_, wayCheckedTo_;  // where a way over the ground is much shorter, and where it was asked last whether one is
     bool wayShort_ = false;
