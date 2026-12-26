@@ -1,6 +1,7 @@
 #include "engine/game/play/bandit.h"
 
 #include "engine/game/play/game.h"
+#include "engine/game/play/large_way.h"
 #include "engine/game/world/entities.h"
 
 namespace rage::game {
@@ -93,6 +94,15 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     if (const auto web = assets.moves.find(lowerName(e.fields.text("aiConstants.animation.animWebs.animWebs[0]"))); web != assets.moves.end()) moves_ = web->second;
     std::string entrance = e.fields.text("aiEditable.spawnSettings.entranceAnimPath");
     if (entrance.empty()) entrance = e.fields.text("aiEditable.spawnSettings.entranceAnim");
+    // Or his script begins with it.
+    if (entrance.empty() && moves_)
+        for (const Field* step : e.fields.list("aiEditable.spawnSettings.actionScript")) {
+            const std::string what = lowerName(step->text("eventName"));
+            if (what.compare(0, 13, "action_moveto") == 0 || what == "action_trigger" || !entrance.empty()) break;
+            if (what != "action_waitforanim") continue;
+            for (const Field* q : step->list("parms"))
+                if (const std::string way = q->text("strVal"); moves_->find(way, weapon_.animPrefix, true) >= 0) entrance = cameBy_ = way, alertAtOnce_ = true;
+        }
     if (!entrance.empty()) {
         // Ways into the level are among the traversals.
         if (const int move = moves_ ? moves_->find(entrance, weapon_.animPrefix, true) : -1; move >= 0) entrance_ = moves_->chain(move, game.rng());
@@ -101,7 +111,7 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
         // Some have one set for all weapons, and some of those say how they end.
         if (!clip(game, entrance_[0])) entrance_ = {entrance_[0].substr(entrance_[0].find("/traversal/") + 1)};
         if (!clip(game, entrance_[0])) entrance_[0] += "stand";
-        if (!clip(game, entrance_[0])) entrance_.clear();
+        if (!clip(game, entrance_[0])) entrance_.clear(), cameBy_.clear();
     }
     // The large ones name no faction.
     mutant_ = e.fields.text("factionType") == "FACTIONTYPE_MUTANT" || lowerName(e.fields.text("renderModelInfo.model")).compare(0, 8, "mutants/") == 0;
@@ -155,7 +165,7 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     }
     becomeKind(game, e);
     friendly_ = !game.hostile(e.id, game.world().player());
-    quarry_ = game.hostile(game.world().player(), e.id) || lowerName(e.fields.text("factionType")) == "factiontype_mutant";
+    quarry_ = quarryOf(game);
     foe_.id = friendly_ ? kNoEntity : game.world().player();
     foe_.isPlayer = !friendly_, foe_.feet = game.playerFeet(), foe_.eye = game.playerEye(), foe_.alive = !friendly_;
     enter(game, State::Idle);
@@ -315,7 +325,8 @@ void Bandit::calm(Game& game) {
     yaw_ = yawBefore_ = homeYaw_;
     patrolAt_ = 0;
     tuning_.capsule = whole_, squeeze_ = 0, gate_ = kNoEntity;
-    if (kind_) kind_->calm();
+    path_.points.clear(), repath_ = 0;
+    if (kind_) kind_->calm();  // or it would wait for the end of a blow that nobody plays any more
     enter(game, State::Idle);
 }
 
@@ -474,7 +485,13 @@ void Bandit::follow(Game& game, float dt, Vec3 goal, float speed) {
     repath_ -= dt;
     if (!nav.empty() && (path_.points.empty() ? repath_ <= 0 : (repath_ <= 0 && lengthSq(goal - pathGoal_) > 40 * 40) || repath_ < -3)) {
         thread_local NavScratch scratch;
-        nav.findPath(feet, goal, ways(game), scratch, path_);
+        const NavOptions options = ways(game);
+        if (!nav.findPath(feet, goal, options, scratch, path_) && fighting()) {
+            // No way at all, as from behind a window: as near as it goes, to be seen there.
+            const auto open = [&](Vec3 p) { return game.solids().sees(p + Vec3{0, 0, eyeHeight_}, foe_.eye) && game.solids().sees(p + Vec3{0, 0, 0.7f * eyeHeight_}, foe_.eye); };
+            if (large_) wayTowards(nav, game.assets().nav, feet, goal, options, scratch, path_);
+            else if (moves_ && path_.points.size() == 1) path_.points.push_back({nearestOpen(nav, feet, goal, options, open), NavMove::Walk});
+        }
         pathGoal_ = goal;
         next_ = 1;
         repath_ = game.random(0.35f, 0.55f);
@@ -568,7 +585,7 @@ void Bandit::volley(Game& game, Vec3 from, Vec3 target, float spread) {
     const Vec3 at = muzzle();
     --clip_;
     kick_ = 1;
-    game.flash(at, weapon_.automatic || weapon_.pellets > 1 ? 26.0f : 20.0f);
+    game.flash(at, weapon_.automatic || weapon_.pellets > 1 ? 26.0f : 20.0f, target - from);
     game.sound(clip_ == 0 && !weapon_.lastShotSound.empty() ? weapon_.lastShotSound : weapon_.shotSound, at, uint64_t(entity_));
     const Vec3 aim = spreadDirection(normalize(target - from), radians(spread), game.rng());
     if (hasMissile_ && !weapon_.hitscan) {

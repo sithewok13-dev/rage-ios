@@ -68,7 +68,6 @@ struct Subtitle {
 struct JobOffer {
     std::string job, title, summary, giver;
     std::string item;  // instead of a job: one of several things to choose from; saying no brings the next one
-    std::string race;  // or a race
 };
 
 class People;
@@ -117,7 +116,6 @@ private:
     void heardOut(People& all, World& world);
     void talk(People& all, World& world);
     void showOutfit(People& all, const Interaction& i);
-    void showRace(People& all, const Interaction& i);
     void showErrand(People& all, World& world, const Interaction& i, const std::string& after);
     void go(int node);  // through the web
     void advance(People& all);
@@ -147,6 +145,7 @@ private:
     std::string modelName_, heldName_;
     Vec3 feet_;
     float yaw_ = 0, home_ = 0;
+    std::optional<Axis> carried_;  // sits on something that turns him
     bool turns_ = true;  // may turn on the spot to face the player
 
     // Body.
@@ -226,6 +225,10 @@ public:
     // Somebody who trades: he can always be talked to. When that comes to more than news of a job, takeServed() names him.
     void serve(EntityId entity);
     EntityId takeServed() { return std::exchange(served_, kNoEntity); }
+    // Somebody who takes entries for races: he can always be talked to as well. takeRaceCall() names him when it comes to
+    // that, after what he has to say, and circuitsOf gives the racecircuit decls he has.
+    EntityId takeRaceCall() { return std::exchange(raceCall_, kNoEntity); }
+    std::vector<std::string> circuitsOf(World& world, EntityId entity);
     void cutShort(World& world, EntityId entity);  // what he says to a customer; as if he had finished
 
     std::vector<SpeechCue> takeCues() { return std::exchange(cues_, {}); }
@@ -233,6 +236,11 @@ public:
 
     // A voice without a person, such as a loudspeaker: an entity with `voiceOver`.
     void announce(World& world, EntityId speaker);
+    bool announcing(EntityId speaker) const;  // and not done with it
+    // The clip that an animation web has for a node, "ai/bandits/rifle/combined/rifle_combat/idle". Empty: none. If
+    // there is no such web, or none is named, the node is looked for in `usual`.
+    std::string clipOfNode(std::string node, const std::string& usual);
+    void announce(World& world, EntityId speaker, const std::string& voiceOver, const std::string& nameKey);
 
     bool moves(EntityId actor) const override;
     bool act(World& world, EntityId actor, const SceneStep& step, float seconds) override;
@@ -244,6 +252,8 @@ public:
     std::vector<Person>& all() { return people_; }
     Person* find(EntityId entity);
     bool present(const Person& p) const { return p.present_; }
+    // Whether this one sits on something that moves; he is drawn here then, and nowhere else.
+    bool carries(EntityId entity) const { return std::any_of(people_.begin(), people_.end(), [&](const Person& p) { return p.entity_ == entity && p.carried_; }); }
     // Adds everybody who is there and what they hold. `meshOf` gives the mesh of an md6 def in the scene.
     void draw(DynamicFrame& frame, const std::function<uint32_t(const std::string& def)>& meshOf);
 
@@ -286,7 +296,7 @@ private:
     std::vector<Voice> voices_;
     std::vector<SpeechCue> cues_;
     std::optional<JobOffer> offer_;
-    EntityId offering_ = kNoEntity, usable_ = kNoEntity, board_ = kNoEntity, served_ = kNoEntity;
+    EntityId offering_ = kNoEntity, usable_ = kNoEntity, board_ = kNoEntity, served_ = kNoEntity, raceCall_ = kNoEntity;
     Listener who_;
 };
 

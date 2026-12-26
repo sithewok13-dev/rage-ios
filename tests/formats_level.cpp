@@ -78,7 +78,7 @@ int floorBrightness(const Scene& s, const SoftwarePages& pages, float x, float y
             const Material& mat = s.materials[u.material];
             if (mat.virtualTexture == kNone) return -1;
             const float texel = 1.0f / 512;  // sharp enough for the finest level
-            return int(std::lround(linearToSrgb(pages.sample(mat, uv, {texel, 0}, {0, texel}).y) * 255));
+            return int(std::lround(pages.sample(mat, uv, {texel, 0}, {0, texel}).y * 255));
         }
     return -1;
 }
@@ -133,6 +133,33 @@ std::vector<fake::Entry> overgrownEntries() {
     e.push_back({"material", "leafy", "leafy.decl", "{\nstageProgram softParticleBlend\ntransSortMap leaf\n}"});
     e.push_back({"image", "leaf", bimagePath("leaf"), str(image)});
     return e;
+}
+
+// The darkness in a doorway: a constant colour that takes light away, less the nearer one comes.
+TEST(constant_colours_and_fading_surfaces) {
+    const std::string at = "maps/game/toy/toy/";
+    std::vector<fake::Entry> e = levelEntries();
+    e[0].data = "mapProcFile005\ninterAreaPortals { 2 0 }\n";
+    e.push_back({"model", at + "_combo/_area1.bmodel", at + "_combo/_area1.bmodel", str(fake::squareModel("shade", 50, 1))});
+    e.push_back({"material", "shade", "shade.decl", "{\nstageProgram basicSoftInvertFilter\ntransMap constantColor( .6, .6, .6, 1)\nparticleFade 0.005\n}"});
+    e.push_back({"renderProg", "basicsoftinvertfilter", "renderprogs/basicsoftinvertfilter.decl", "{\nstate {\nblend GL_ZERO GL_ONE_MINUS_SRC_COLOR\ndepthmask\n}\n}"});
+    Folder f("shade");
+    write(f.path / "base/gameresources.resources", str(fake::archive(e)));
+    Scene s;
+    std::string error;
+    CHECK(load(f, {}, s, error));
+    size_t found = 0;
+    for (const Material& m : s.materials) {
+        if (m.name != "shade") continue;
+        ++found;
+        CHECK(m.alphaMode == AlphaMode::Blend && m.unlit && m.albedoTexture != kNone);
+        CHECK_NEAR(m.nearFade, 0.005, 1e-6);
+        if (m.albedoTexture == kNone) continue;
+        const std::vector<uint8_t> px = decodeMip(s.textures[m.albedoTexture], 0);
+        CHECK(px[0] < 4);
+        CHECK_NEAR(px[3], 153, 4);  // hides 60 % of what is behind, not all
+    }
+    CHECK(found == 1);
 }
 
 TEST(level_has_plants_and_water) {

@@ -51,6 +51,7 @@ public:
     void die(Game& game, Vec3 from);
     void lie(Game& game);  // died on an earlier visit
     void hear(Game& game, Vec3 where);  // a shot, or a companion's shout
+    bool behindShield() const { return kind_ && kind_->shielded; }
     void calm(Game& game);              // back to its post, as at the start: after the player died
 
     // ---- Orders of the mission, see order_part.cpp. From the first obey() until release() it does only that, unless a
@@ -104,6 +105,7 @@ public:
     State state() const { return state_; }
     bool dead() const { return state_ == State::Dead; }
     bool fighting() const { return state_ != State::Idle && state_ != State::Search && state_ != State::Dead; }
+    bool mutant() const { return mutant_; }
     bool threatens() const { return fighting() && foe_.isPlayer && sinceSeen_ < 3; }  // knows where the player is
     Vec3 feet() const { return motion_.feet; }
     Vec3 eye() const { return motion_.feet + Vec3{0, 0, (sits_ && !stands_) || low() ? eyeHeight_ * 0.55f : eyeHeight_}; }
@@ -300,6 +302,7 @@ private:
     std::vector<EntityId> patrol_;
     std::string group_;
     bool alertAtOnce_ = false, returns_ = true;
+    std::string cameBy_;  // the way in that his own list names
     bool sent_ = false;  // after the player, by the mission; does not give up for good
     float eyeHeight_ = 90;
     bool guards_ = false;   // home_ is a place that it does not leave to go after the player
@@ -426,7 +429,9 @@ private:
     std::vector<EntityId> named_;  // see goesFor
     const Entity* namedFoe(Game& game) const;  // the one it fights, if that is one of them and no fighter
     bool friendly_ = false, quarry_ = false;
+    bool quarryOf(Game& game) const;
     Target* machineOf(Game& game) const;  // foe_.machine if it is still there
+    uint32_t sidesSeen_ = 0;  // Allegiance::version() when that was so
     std::unique_ptr<FighterKind> kind_;
     KindOrder order_;
     Vec3 aimAt_;

@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "engine/formats/level.h"
+#include "engine/game/world/contest.h"
 
 namespace rage::game {
 namespace {
@@ -134,12 +135,15 @@ World::World(DeclLibrary& decls, JobLog& jobs) : decls_(decls), jobs_(jobs) {
     registerScriptObjects(*this);
     registerEffectClasses(*this);
     registerSpawnClasses(*this);
+    registerContestClasses(*this);
+    registerWellClasses(*this);
     registerInteractClasses(*this);
     registerRcBaseClasses(*this);
     registerEncounterClasses(*this);
     registerRegimeClasses(*this);
     registerCommonClasses(*this);
     registerSubwayTownClasses(*this);
+    registerResistanceClasses(*this);
     registerMutantCaveClasses(*this);
 }
 
@@ -247,7 +251,7 @@ void World::entityState(StateIo& io, Entity& e) {
     // One that was saved when its class or script had no behaviour yet starts with that as it is. Then nothing is left but
     // the flags below, less than the behaviour itself would have written.
     const auto had = [&](auto& behaviour) {
-        if (!io.reading() || io.left() > 2) return true;
+        if (!io.reading() || io.left() > (e.actor ? 3 : 2)) return true;
         StateIo own;
         behaviour.state(own);
         return own.bytes().size() < io.left();
@@ -255,7 +259,9 @@ void World::entityState(StateIo& io, Entity& e) {
     if (e.logic && had(*e.logic)) e.logic->state(io);
     if (e.script && had(*e.script)) e.script->state(io);
     if (!io.reading() || io.left()) io.io(e.activatable);
-    if (!io.reading() || io.left()) io.io(e.touchable);
+    // Of an actor in an older save only the second is there.
+    if (!io.reading() || io.left() > (e.actor ? 1 : 0)) io.io(e.touchable);
+    if (e.actor && (!io.reading() || io.left())) io.io(e.actor->unhurt);
     if (io.reading()) e.loose = false;
     if (io.reading() ? io.left() > 0 : e.loose) io.io(e.loose);  // seldom, so that the others are as they were
 }

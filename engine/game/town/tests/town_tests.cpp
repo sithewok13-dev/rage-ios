@@ -625,6 +625,15 @@ TEST(town_table_opens_a_game) {
     CHECK(t.game->screen() && t.game->screen()->page(kPhone).find("title")->text == "Strum");
 }
 
+// A lock that hangs beside the middle of its door, as they do: whoever faces the door still gets to it.
+TEST(town_lock_before_its_door) {
+    Town t;
+    CHECK(t.begin(rig::entity("lock", "idProp_LockGrinder", rig::at(100, 25, 40) + "requiredInvDecl = \"inventory/lockgrinder\";") +
+                  rig::entity("door", "idDoor_Parametric", rig::at(120, 0, 0) + "locked = true; renderModelInfo = { model = \"test/leaf\"; }")));
+    t.run(0.2);
+    CHECK(t.game->hud().prompt == "Grind the lock open");
+}
+
 TEST(town_lock_grinder) {
     Town t;
     CHECK(t.begin(rig::entity("lock", "idProp_LockGrinder", rig::at(70, 0, 60) + "requiredInvDecl = \"inventory/lockgrinder\";" + rig::target("bell")) +
@@ -645,6 +654,31 @@ TEST(town_lock_grinder) {
     const Entity* lock = t.game->world().find("lock");
     CHECK(!lock || !lock->present());
     CHECK(t.logged("bell") > 0);
+}
+
+// Two leaves with one lock between them, in a wall that nothing leads round. The arrow only counts on them for whoever has
+// something to grind it open with, and leads to the lock then.
+TEST(town_arrow_knows_the_lock) {
+    for (const bool has : {false, true}) {
+        Town t({{{292, -300, 0}, {308, -50, 300}}, {{292, 50, 0}, {308, 300, 300}}, {{-200, 300, 0}, {900, 320, 300}}, {{-200, -320, 0}, {900, -300, 300}}, {{-220, -320, 0}, {-200, 320, 300}}, {{900, -320, 0}, {920, 320, 300}}});
+        t.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        const auto leaf = [](const std::string& name, int y) { return rig::entity(name, "idDoor_Parametric", rig::at(300, y, 0) + rig::facing(0, y < 0 ? 1 : -1) + "locked = true; renderModelInfo = { model = \"test/leaf\"; }"); };
+        CHECK(t.begin(rig::entity("goal", "idInfo", rig::at(700, 0, 0)) + leaf("left", -50) + leaf("right", 50) + rig::entity("lock", "idProp_LockGrinder", rig::at(285, 0, 60) + "requiredInvDecl = \"inventory/lockgrinder\";")));
+        const Entity& lock = *t.game->world().find("lock");
+        CHECK(Openers::heldBy(t.game->world(), lock).size() == 2);
+        if (has) t.game->give("inventory/lockgrinder", 1, true);
+        t.game->world().applyJob("m", JobState::Accepted);
+        t.run(4);
+        CHECK((t.game->wayOpener() == lock.id) == has);
+        if (!has) continue;
+        t.game->placePlayer({225, 0, 1}, 0);
+        t.run(0.2);
+        t.use();
+        t.run(3);
+        for (const char* name : {"left", "right"}) CHECK(!doorOf(t.game->world().find(name))->locked());
+        CHECK(t.game->wayOpener() == kNoEntity);
+    }
 }
 
 TEST(town_turret_guards_and_comes_back) {

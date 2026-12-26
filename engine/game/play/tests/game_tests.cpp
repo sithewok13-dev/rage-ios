@@ -2,6 +2,7 @@
 #include <algorithm>
 
 #include "engine/game/play/game_sound.h"
+#include "engine/game/play/tests/floor.h"
 #include "engine/game/play/tests/rig.h"
 
 using namespace rage;
@@ -76,9 +77,9 @@ TEST(ladders_lead_up_and_down) {
     CHECK(!r.game->climbing());
     r.run(1.5);
     CHECK(r.game->playerGrounded() && r.game->playerFeet().z < 5);
-    // One that ends below a ceiling leads nowhere.
+    // One that ends below a ceiling can still be climbed, but has no floor above.
     Rig shut({{{200, -100, 0}, {500, 100, 200}}, {{194, -20, 0}, {199, 20, 200}, kContentsPlayerClip, kSurfaceLadder}, {{-900, -900, 210}, {900, 900, 400}}});
-    CHECK(shut.assets.solids.ladders().empty());
+    CHECK(shut.assets.solids.ladders().size() == 1 && !shut.assets.solids.ladders()[0].floorAbove);
 }
 
 TEST(a_shape_without_brushes_is_covered_by_what_it_takes_up) {
@@ -452,34 +453,16 @@ TEST(player_dies_and_comes_back) {
     CHECK(r.logged("respawn") >= 2 && std::fabs(r.game->playerFeet().x) < 5000);
 }
 
-TEST(who_dies_again_and_again_is_helped) {
+TEST(nobody_wakes_up_at_the_edge_of_a_chasm) {
     Rig r;
-    CHECK(r.start(entity("guy", "idAI2", at(500, 0, 0) + facing(-1, 0) + carries("weapon/rifle"))));
-    const EntityId guy = r.bandit("guy").entity();
-    // With an empty gun, shot into the air; the other one hurt.
-    const auto die = [&] {
-        r.game->placePlayer(r.game->playerFeet(), kPi);
-        for (int i = 0; i < 2000 && r.game->hud().clip + r.game->hud().reserve > 0; ++i) {
-            GameInput in;
-            in.fire = r.game->hud().clip > 0 && i % 2 == 0, in.reload = r.game->hud().clip == 0 && i % 40 == 0;
-            r.run(0.1, in);
-            r.game->world().get(r.game->world().player())->actor->health = 100;
-        }
-        CHECK(r.game->hud().clip + r.game->hud().reserve == 0);
-        r.game->world().damage(r.game->world().player(), 1e6f, kNoEntity);
-        r.game->world().get(guy)->actor->health = 7;
-        r.game->respawn();
-        return r.game->world().get(guy)->actor->health;
-    };
-    const auto rounds = [&] { return r.game->hud().clip + r.game->hud().reserve; };
-    const int clip = r.game->gun().def().clipSize;
-    CHECK(die() > 7 && rounds() == 2 * clip);
-    CHECK(die() > 7 && rounds() == 2 * clip);
-    CHECK(die() == 7 && rounds() == 5 * clip);
-    // Elsewhere it begins anew.
-    r.game->placePlayer({-4000, 0, 0}, 0);
-    r.run(25);
-    CHECK(die() > 7 && rounds() == 2 * clip);
+    CHECK(r.start(""));
+    r.game->placePlayer({-4500, 0, 0}, 0);
+    r.run(15);
+    r.game->placePlayer({-4975, 0, 0}, 0);
+    r.run(15);
+    r.game->placePlayer({20000, 0, 0}, 0);
+    for (int i = 0; i < 60 * 15 && r.logged("respawn") < 1; ++i) r.run(1 / 60.0);
+    CHECK(r.logged("respawn at -4500 ") == 1);
 }
 
 TEST(who_is_back_has_some_peace_and_rounds) {
@@ -518,6 +501,42 @@ TEST(a_bandage_goes_on_through_a_hit_and_is_not_doubled) {
     r.game->hurtPlayer(10, {100, 0, 50}, kNoEntity);
     r.run(1.6);
     CHECK(r.game->hud().health > 95);
+}
+
+TEST(the_great_ones_keep_their_wounds_when_the_player_dies) {
+    for (const int whole : {1000, 100}) {
+        Rig r;
+        CHECK(r.start(entity("guy", "idAI2", at(500, 0, 0) + facing(1, 0) + "health = " + std::to_string(whole) + ";" + carries("weapon/club"))));
+        r.run(0.5);
+        Entity* e = r.game->world().get(r.bandit("guy").entity());
+        r.shoot(r.bandit("guy").chest());
+        const float left = e->actor->health;
+        CHECK(left < float(whole) && left > 0);
+        r.game->hurtPlayer(1e6f, {}, kNoEntity);
+        for (int i = 0; i < 60 * 6 && r.logged("respawn") < 1; ++i) r.run(1 / 60.0);
+        CHECK(r.logged("respawn") == 1 && e->actor->health == (whole > 500 ? left : float(whole)));
+    }
+}
+
+TEST(nobody_comes_back_outside_of_a_gate_that_closed_behind_him) {
+    const std::string crate = "clipModelInfo = { clipModelName = \"test/crate\"; } renderModelInfo = { model = \"test/crate\"; } solid = true;\n";
+    for (const bool shut : {true, false}) {
+        // A wall with an opening that is as wide as the crate.
+        Rig r({{{270, -500, 0}, {330, -30, 200}}, {{270, 30, 0}, {330, 500, 200}}});
+        r.assets.nav = floorTo(1000);
+        CHECK(r.start(entity("gate", "idDynamicEntity", at(300, 0, -500) + crate)));
+        r.run(5);
+        for (int i = 0; i < 60 * 12 && r.game->playerFeet().x < 500; ++i) r.run(1 / 60.0, forward());
+        CHECK(r.game->playerFeet().x >= 500);
+        World& w = r.game->world();
+        if (shut) w.setTransform(w.find("gate")->id, {300, 0, 0}, Axis());
+        r.run(0.1);
+        r.game->hurtPlayer(1e6f, {}, kNoEntity);
+        for (int i = 0; i < 60 * 6 && r.logged("respawn") < 1; ++i) r.run(1 / 60.0);
+        CHECK(r.game->playerAlive());
+        if (shut) CHECK(r.game->playerFeet().x > 340 && r.game->playerFeet().x < 520);
+        else CHECK(r.game->playerFeet().x < 200);
+    }
 }
 
 TEST(mission_is_tracked_to_its_end) {

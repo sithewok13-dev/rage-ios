@@ -5,6 +5,7 @@
 
 #include "engine/formats/level.h"
 #include "engine/formats/resources.h"
+#include "engine/game/play/static_solids.h"
 #include "engine/game/world/entities.h"
 
 namespace rage::game {
@@ -187,10 +188,12 @@ bool SolidWorld::findEnds(Ladder& l) const {
     if (!nearest(l.box.min.z, {}, 18, 60, l.foot)) return false;
     Vec3 on = l.box.center() - l.foot;
     on.z = 0;
-    return nearest(l.box.max.z, normalize(on), 18, 220, l.landing);
+    l.floorAbove = nearest(l.box.max.z, normalize(on), 18, 220, l.landing);
+    if (!l.floorAbove) l.landing = {l.foot.x, l.foot.y, l.box.max.z};
+    return true;
 }
 
-bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& out, std::string& error) {
+bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& out, std::string& error, const std::string& entities) {
     std::vector<uint8_t> bytes, stream;
     BcmModel model;
     if (!game.readFile(worldCollisionPath(map), bytes, error) || !parseBcm(bytes.data(), bytes.size(), model, error)) return false;
@@ -203,6 +206,15 @@ bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& ou
                 !parseBcmChunk(stream.data() + info.offset, info.size, true, model.chunks[i], error))
                 model.chunks[i] = BcmChunk();
         }
+    }
+    if (!entities.empty()) {
+        // What a script hides, or something else of the level, has to stay a thing of its own.
+        std::string script, ignored;
+        if (game.readFile("maps/" + map + ".script", bytes, ignored)) script.assign(bytes.begin(), bytes.end());
+        out.within = addStatics(model, entities, [&](const std::string& name, BcmModel& m) {
+            const GameData::Hit hit = game.find("cm", name);
+            return hit && game.read(hit, bytes, ignored) && parseBcm(bytes.data(), bytes.size(), m, ignored);
+        }, script);
     }
     out.build(std::move(model));
     if (out.empty()) error = map + ": the level has nothing to stand on";
@@ -239,31 +251,7 @@ std::shared_ptr<const SolidShape> scaledShape(const SolidShape& shape, Vec3 scal
     for (int i = 0; i < 3; ++i)
         if (!(scale[i] > 0.001f) || !(scale[i] < 1000)) return nullptr;
     BcmModel m = shape.model;
-    const auto bounds = [&](BcmBounds& b) {
-        for (int i = 0; i < 3; ++i) b.min[i] *= scale[i], b.max[i] *= scale[i];
-    };
-    const auto small = [&](int16_t* min, int16_t* max) {
-        for (int i = 0; i < 3; ++i) {
-            min[i] = int16_t(clampf(std::floor(float(min[i]) * scale[i]), -32768, 32767));
-            max[i] = int16_t(clampf(std::ceil(float(max[i]) * scale[i]), -32768, 32767));
-        }
-    };
-    bounds(m.bounds);
-    for (BcmTreeNode& n : m.tree) n.dist *= scale[int(n.axis % 3)];
-    for (BcmChunkInfo& c : m.chunkInfo) bounds(c.bounds);
-    for (BcmChunk& c : m.chunks) {
-        bounds(c.bounds);
-        for (BcmNode& n : c.nodes)
-            if (n.axis >= 0 && n.axis < 3) n.dist *= scale[n.axis];
-        for (BcmVertex& v : c.vertices) v.x *= scale.x, v.y *= scale.y, v.z *= scale.z;
-        for (BcmPolygon& p : c.polygons) small(p.min, p.max);
-        for (BcmBrush& b : c.brushes) small(b.min, b.max);
-        for (BcmPlane& p : c.planes) {
-            const Vec3 n{p.n[0] / scale.x, p.n[1] / scale.y, p.n[2] / scale.z};
-            const float l = length(n);
-            if (l > 0) p.n[0] = n.x / l, p.n[1] = n.y / l, p.n[2] = n.z / l, p.d /= l;
-        }
-    }
+    scaleModel(m, {scale.x, scale.y, scale.z});
     return makeShape(std::move(m));
 }
 
@@ -350,6 +338,7 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
             if (i.shape) place(i, e), items_.push_back(std::move(i));
             continue;
         }
+        if (still && world_.within.count(e.name)) continue;
         if (!door && !mover && !obstacle && !still && e.className != "idDynamicEntity" && e.className != "idTowerTurret") continue;
         if (!e.fields.boolean("solid", true) || e.fields.text("clipModelInfo.type") == "CLIPMODEL_NONE") continue;
         std::string name = e.fields.text("clipModelInfo.clipModelName");
@@ -372,6 +361,7 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
         i.blocksPaths = !door && !still;  // characters open doors, and the ways go around what always stands there
         i.solid = !obstacle;
         i.moves = mover, i.still = still;
+        i.pushes = mover && !e.fields.boolean("noPush", true);
         place(i, e);
         items_.push_back(std::move(i));
     }
@@ -404,10 +394,12 @@ void LevelSolids::add(const World& level, EntityId entity, std::shared_ptr<const
 
 void LevelSolids::follow(const World& level) {
     bool changed = false;
+    appeared_ = false;
     for (Item& i : items_) {
         const Entity& e = level.entities()[size_t(i.entity)];
         const bool here = e.present() && !e.passable && !(e.logic && e.logic->passable());
         changed |= i.present != here;
+        appeared_ |= here && !i.present;
         i.moved = false;
         i.present = here;
         if (!i.present) continue;
@@ -489,6 +481,50 @@ bool LevelSolids::carried(Mover mover, const Capsule& c, Vec3 feet, Vec3& to) co
         if (on) return to = there, true;
     }
     return false;
+}
+
+bool LevelSolids::pushed(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to) const {
+    constexpr float kLeap = 60;  // as above
+    const float slack = 0.02f * c.radius;
+    for (const Item& i : items_) {
+        if (!i.moved || !i.pushes || !i.present || !i.solid || !i.box.overlaps(capsuleBox(c, feet, 0))) continue;
+        float in = 0, was = 0;
+        nearPlaced(i.shape->stops(mover), i.origin, i.axis, c, feet, 0, [&](const Contact& k) { in = std::max(in, k.depth); });
+        if (in <= slack) continue;
+        nearPlaced(i.shape->stops(mover), i.oldOrigin, i.oldAxis, c, feet, 0, [&](const Contact& k) { was = std::max(was, k.depth); });
+        if (in <= was) continue;  // it goes away from him
+        const Vec3 there = i.origin + i.axis.toWorld(i.oldAxis.toLocal(feet - i.oldOrigin));
+        if (lengthSq(there - feet) > kLeap * kLeap) continue;
+        // Not into a wall, or through the floor. Where he is in something already it may stay so, but not get worse.
+        Contact k;
+        const Query q(*this, mover, self);
+        const float before = q.deepest(c, feet, slack, k) ? k.depth : slack;
+        if (q.deepest(c, there, std::max(before, 0.1f * c.radius), k)) continue;
+        return to = there, true;
+    }
+    return false;
+}
+
+bool LevelSolids::freePlace(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to) const {
+    constexpr int kTurns = 16;
+    const Query q(*this, mover, self, true, false);
+    // Not half over an edge, from where he would slip off.
+    const Capsule thin{0.3f * c.radius, c.height};
+    Contact k;
+    if (!q.deepest(c, feet, 0.25f * c.radius, k)) return false;
+    const EntityId on = under(c, feet);
+    bool found = false;
+    for (float away = 0.25f * c.radius; away <= 3 * c.radius; away += 0.25f * c.radius)
+        for (int i = 0; i < kTurns; ++i) {
+            const float a = 2 * kPi * float(i) / kTurns;
+            const Vec3 at = feet + Vec3{std::cos(a) * away, std::sin(a) * away, 0.03f * c.radius};
+            if (q.deepest(c, at, 0.05f * c.radius, k) || !q.support(thin, at, 0.3f * c.radius, 0.7f)) continue;
+            const bool same = under(c, at) == on;
+            if (!same && found) continue;
+            to = at, found = true;
+            if (same) return true;
+        }
+    return found;
 }
 
 bool LevelSolids::Query::deepest(const Capsule& c, Vec3 feet, float tolerance, Contact& out) const {

@@ -49,6 +49,8 @@ void Bandit::watchFoe(Game& game, float dt) {
     if (foe_.machine && !(foe_.machine = machineOf(game))) foeWait_ = 0;  // broken, or taken back
     if ((foeWait_ -= dt) <= 0) {
         foeWait_ = kLookAgain;
+        // Levels turn a friend, or somebody who minds nobody, into an enemy, and the other way round.
+        if (const uint32_t v = game.sides().version(); v != sidesSeen_) sidesSeen_ = v, friendly_ = !game.hostile(entity_, world.player()), quarry_ = quarryOf(game);
         const Entity* now = world.get(foe_.id);
         const bool usable = now && now->present() && now->actor && !now->actor->dead && game.hostile(entity_, foe_.id);
         const Vec3 from = eye();
@@ -197,6 +199,13 @@ void Bandit::wound(Game& game, float damage, Vec3 from, const HitBox* box) {
 
 void Bandit::goesFor(EntityId who) {
     if (who != kNoEntity && named_.size() < kMostNamed && std::find(named_.begin(), named_.end(), who) == named_.end()) named_.push_back(who);
+}
+
+// Whether the player is right to shoot, though it may do nothing to him.
+bool Bandit::quarryOf(Game& game) const {
+    const EntityId player = game.world().player();
+    const Entity* self = game.world().get(entity_);
+    return self && (game.hostile(player, entity_) || lowerName(self->fields.text("factionType")) == "factiontype_mutant");
 }
 
 const Entity* Bandit::namedFoe(Game& game) const {

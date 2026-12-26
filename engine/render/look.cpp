@@ -1,0 +1,125 @@
+#include "engine/render/look.h"
+
+namespace rage {
+
+float screenValue(float v) {
+    if (!(v > 0)) return 0;
+    return v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
+}
+Vec3 screenColor(Vec3 c) { return {screenValue(c.x), screenValue(c.y), screenValue(c.z)}; }
+
+// ---- Grading ------------------------------------------------------------------------------------
+//
+// The names and ranges are the game's, its formulas are not in its data. Dodge, burn, multiply and screen are used as
+// picture editors define them. Colour balance is our own: three humps over the brightness, each 1 at its top and 0 at
+// black and white, times kBalance at a setting of 100.
+
+namespace {
+
+constexpr float kBalance = 0.15f;
+
+float lerpf(float a, float b, float t) { return a + (b - a) * t; }
+
+}  // namespace
+
+GradingTerms gradingTerms(const Grading& g) {
+    GradingTerms t;
+    t.shadow = g.shadow * (6.75f * kBalance / 100), t.midtone = g.midtone * (4 * kBalance / 100), t.highlight = g.highlight * (6.75f * kBalance / 100);
+    for (int i = 0; i < 3; ++i) {
+        t.dodge[i] = 1 / std::max(0.01f, 1 - g.dodge[i]);
+        // Screen comes before burn: levels that burn by b mostly screen by about 1 - b, which cancels out only this way
+        // round. The other way everything darker than 1 - b becomes one flat colour.
+        t.burn[i] = (1 - g.screen[i]) / std::max(0.01f, g.burn[i]);
+        t.burnOffset[i] = 1 - t.burn[i];
+        t.gain[i] = g.multiply[i] * g.brightness;
+    }
+    t.desaturate = g.desaturate;
+    return t;
+}
+
+Vec3 applyGrading(Vec3 c, const GradingTerms& g) {
+    const Vec3 one{1, 1, 1};
+    c = vmin(vmax(c, {}), one);
+    const float gray = c.x * 0.33f + c.y * 0.59f + c.z * 0.11f;
+    c = lerp(c, {gray, gray, gray}, g.desaturate);
+    const Vec3 u = one - c;
+    c += c * u * (g.shadow * u + g.midtone + g.highlight * c);
+    c = vmin(c * g.dodge, one);
+    c = vmax(c * g.burn + g.burnOffset, {});
+    return vmin(vmax(c * g.gain, {}), one);
+}
+
+FinishTerms finishTerms(const Look& look, const RenderQuality& quality) {
+    FinishTerms f{look, gradingTerms(look.grading), {}, quality.fog && look.fogDensity > 0, quality.grading};
+    f.under = applyGrading({kUnderGlow, kUnderGlow, kUnderGlow}, f.grading);
+    return f;
+}
+
+Vec3 finishColor(Vec3 c, float depth, float glow, bool sky, const FinishTerms& f) {
+    c = c * f.look.exposure;
+    if (f.fog && !sky) c = lerp(f.look.fogColor * (1 - glow), c, fogLeft(f.look, depth));
+    if (f.graded) c = applyGrading(c + Vec3{1, 1, 1} * (kUnderGlow * glow), f.grading) - f.under * glow;
+    return vmin(vmax(c, {}), {1, 1, 1});
+}
+
+float fogLeft(const Look& l, float depth) {
+    return std::exp2(-clampf(depth - l.fogStart, 0, std::max(0.0f, l.fogEnd)) * l.fogDensity);
+}
+
+Look mix(const Look& a, const Look& b, float t) {
+    Look r = b;
+    r.exposure = lerpf(a.exposure, b.exposure, t);
+    // Fog that is not there has no colour of its own.
+    r.fogColor = a.fogDensity <= 0 ? b.fogColor : b.fogDensity <= 0 ? a.fogColor : lerp(a.fogColor, b.fogColor, t);
+    r.fogDensity = lerpf(a.fogDensity, b.fogDensity, t);
+    r.fogStart = lerpf(a.fogStart, b.fogStart, t), r.fogEnd = lerpf(a.fogEnd, b.fogEnd, t);
+    Grading& g = r.grading;
+    const Grading &x = a.grading, &y = b.grading;
+    g.desaturate = lerpf(x.desaturate, y.desaturate, t), g.brightness = lerpf(x.brightness, y.brightness, t);
+    g.shadow = lerp(x.shadow, y.shadow, t), g.midtone = lerp(x.midtone, y.midtone, t), g.highlight = lerp(x.highlight, y.highlight, t);
+    g.dodge = lerp(x.dodge, y.dodge, t), g.burn = lerp(x.burn, y.burn, t);
+    g.multiply = lerp(x.multiply, y.multiply, t), g.screen = lerp(x.screen, y.screen, t);
+    return r;
+}
+
+// ---- Areas --------------------------------------------------------------------------------------
+
+const LookArea* areaAt(const Environment& env, Vec3 p) {
+    const LookArea* best = nullptr;
+    float least = 0;
+    for (const LookArea& a : env.areas) {
+        if (!a.contains(p)) continue;
+        const float volume = a.extent.x * a.extent.y * a.extent.z;
+        if (!best || volume < least) best = &a, least = volume;
+    }
+    return best;
+}
+
+const Look& LookBlend::update(const Environment& env, Vec3 eye, float time) {
+    const LookArea* area = areaAt(env, eye);
+    const Look& wanted = area ? area->look : env.look;
+    if (!known_ || env_ != &env || time < last_ || time > last_ + 1) {
+        now_ = wanted, blending_ = false, ++version_;
+    } else if (area != area_) {
+        from_ = now_, start_ = last_, blending_ = true;
+    }
+    known_ = true, env_ = &env, area_ = area, last_ = time;
+    if (blending_) {
+        const float t = clampf((time - start_) / std::max(0.05f, wanted.blendTime), 0, 1);
+        now_ = mix(from_, wanted, t * t * (3 - 2 * t));
+        blending_ = t < 1, ++version_;
+    }
+    return now_;
+}
+
+RenderQuality RenderQuality::of(EffectLevel level) {
+    RenderQuality q;
+    if (level == EffectLevel::High) return q;
+    q.particles = level == EffectLevel::Medium ? 250 : 100;
+    q.particleSize = level == EffectLevel::Medium ? 0.8f : 0.5f;
+    q.marks = level == EffectLevel::Medium ? 48 : 24;
+    if (level == EffectLevel::Low) q.shadows = false, q.grading = false;
+    return q;
+}
+
+}  // namespace rage

@@ -63,7 +63,8 @@ bool Bandit::startWay(Game& game, State as, std::vector<std::string> clips, Vec3
         // In open country the path data follow the ground only roughly.
         if (!game.assets().roads.empty() && game.solids().trace({end.x, end.y, floor.position.z + kRough}, {end.x, end.y, floor.position.z - kRough}, kShotContents, ground)) way.miss = ground.position - end;
     }
-    else if (game.solids().trace({end.x, end.y, hangs ? std::max(from.z, end.z + 40) : end.z + 40}, end - Vec3{0, 0, 60}, kShotContents, ground)) way.miss = ground.position - end;
+    // One that drops from high up may go well through it.
+    else if (game.solids().trace({end.x, end.y, hangs ? std::max(from.z, end.z + 40) : end.z + (from.z - end.z > 150 ? 100 : 40)}, end - Vec3{0, 0, 60}, kShotContents, ground)) way.miss = ground.position - end;
     // Up a slope it would end below the ground, with nothing to stand on.
     else if (!hangs && !game.solids().trace(end, end - Vec3{0, 0, kNothingBelow}, kShotContents, ground) && game.solids().trace({end.x, end.y, std::max(from.z, end.z) + kSlope}, end, kShotContents, ground)) way.miss = ground.position - end;
     way.after = fighting() || as == State::Enter ? State::Chase : State::Idle;
