@@ -423,6 +423,25 @@ TEST(the_arrow_waits_for_a_lift_that_moves) {
     }
 }
 
+// Nobody is to walk on over the edge that it hangs above, not even before the arrow knows that he is there.
+TEST(the_way_along_a_zipline_ends_where_one_gets_hold_of_it) {
+    Trip t;
+    t.rig.assets.solids.build(boxes({{{-1000, -600, -50}, {500, 1200, 0}}, {{1500, -600, -350}, {3000, 1200, -300}}}));
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.more = entity("goal", "idInfo", at(2500, 300, -300)) + entity("line", "idProp_Zipline", at(470, 300, 90) + "ziplinePathParams = { travelPath = \"path\"; }") +
+             entity("path", "idInfo", at(470, 300, 90) + "controlPoints = { num = 2; item[0] = { x = 470; y = 300; z = 90; } item[1] = { x = 1600; y = 300; z = -210; } }");
+    CHECK(t.enter());
+    t.game().world().applyJob("m", JobState::Accepted);
+    CHECK(t.game().world().passages().size() == 1);
+    for (const float x : {200.0f, 420.0f, 460.0f}) {
+        t.game().placePlayer({x, 300, 1}, 0);
+        t.rig.run(4);
+        CHECK(t.game().guide().known() && t.game().guide().line().back().x > 2300);
+        CHECK(t.game().wayAhead(90).x < 480 && t.game().wayAhead(300).x < 480);
+    }
+}
+
 // Whatever moment before a cliff is saved: whoever goes on from there without doing anything is not lost.
 TEST(a_vehicle_saved_at_a_cliff_does_not_go_over_it) {
     int saved = 0;

@@ -655,14 +655,14 @@ int main(int argc, char** argv) {
         const Vec3 feet = s.game->playerFeet();
         // On a lift under way.
         if (way.line().empty() && !s.game->driving() && !s.game->assets().nav.empty()) return s.step({});
-        Vec3 to = way.line().empty() ? feet : way.ahead(feet, 90);
+        Vec3 to = way.line().empty() ? feet : s.game->wayAhead(90);
         // Round the corner of a ledge one goes close, and does not step off it on the inside.
         for (const float t : {0.3f, 0.6f, 0.85f}) {
             const Vec3 p = lerp(feet, to, t);
             const float low = std::min(feet.z, to.z) - 30;
             TraceHit hit;
             if (s.game->solids().trace(p + Vec3{0, 0, 20}, {p.x, p.y, low}, kContentsSolid | kContentsPlayerClip, hit)) continue;
-            to = way.ahead(feet, 30);
+            to = s.game->wayAhead(30);
             break;
         }
         const double now = s.game->seconds();

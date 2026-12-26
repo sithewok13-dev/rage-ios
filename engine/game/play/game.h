@@ -293,6 +293,7 @@ public:
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
     const WayGuide& guide() const { return guide_; }
     std::vector<Vec3> carWay() const { return floorWay_.beyond(motion_.feet); }  // on from here, where only the bomb car gets through
+    Vec3 wayAhead(float distance) const;  // that far along it, but not over the edge where a zipline begins
     Story* story() { return options_.story; }
 
     // ---- The campaign. The player took a way out and the picture is black: store(), Story::leave(), and on to

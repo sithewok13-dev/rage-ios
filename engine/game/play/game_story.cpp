@@ -752,7 +752,7 @@ void Game::findWay() {
         if (wayStill_ || driving()) wayKnown_ = false;
         return;
     }
-    if (length(wayTo_ - motion_.feet) > kNearGoal || (!driving() && guide_.known())) way_ = guide_.ahead(motion_.feet, driving() ? kRoadAhead : kWalkAhead) + Vec3{0, 0, 40};
+    if (length(wayTo_ - motion_.feet) > kNearGoal || (!driving() && guide_.known())) way_ = (driving() ? guide_.ahead(motion_.feet, kRoadAhead) : wayAhead(kWalkAhead)) + Vec3{0, 0, 40};
     wayOnto_.reset();
     wayLever_ = driving() ? kNoEntity : leverOnTheWay(wayOnto_);
     if (wayLever_ != kNoEntity) way_ = gripOf(*world_->get(wayLever_));
@@ -1022,6 +1022,15 @@ void Game::addPassages() {
         for (const Entity& c : world_->entities())
             if (sameName(c.fields.text("scriptObject.plat_ref"), e.name)) world_->passages().push_back({low->origin, high->origin, kPlatform, c.id});
     }
+}
+
+Vec3 Game::wayAhead(float distance) const {
+    const std::vector<Vec3>& line = guide_.line();
+    const auto at = [](Vec3 p, Vec3 end, float near) { return std::fabs(p.z - end.z) < 60 && std::hypot(p.x - end.x, p.y - end.y) < near; };
+    for (size_t i = 0; i + 1 < line.size() && length(line[i] - motion_.feet) < distance; ++i)
+        for (const World::Passage& p : world_->passages())
+            if (p.down && p.lever != kNoEntity && at(line[i], p.a, kLineWide) && at(line[i + 1], p.b, 2 * kLineWide)) return p.a;  // the line leaves out what one need not walk to
+    return guide_.ahead(motion_.feet, distance);
 }
 
 // Some have a rail or a hatch that is shut as long as they move.
