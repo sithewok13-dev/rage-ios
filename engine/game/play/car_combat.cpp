@@ -225,8 +225,9 @@ public:
         h.vehicleReloading = guns_.trigger.reloadLeft() > 0;
         h.vehicleLock = !w->missile || target_ == kNoEntity ? 0 : w->lockSeconds > 0 ? clampf(lock_ / w->lockSeconds, 0, 1) : 1;
     }
-    bool busy() override {
-        return !missiles_.empty() || std::any_of(riders_.begin(), riders_.end(), [&](const auto& r) { return r->fights() && lengthSq(r->car.vehicle.position() - player_) < 7000.0f * 7000; });
+    bool fighting() override {
+        // One that circles outside while the player sits indoors must not keep him from saving for good.
+        return !missiles_.empty() || std::any_of(riders_.begin(), riders_.end(), [&](const auto& r) { return r->fights() && r->unseen < 8 && lengthSq(r->car.vehicle.position() - player_) < 7000.0f * 7000; });
     }
     void vehicles(std::vector<Game::Car*>& out) override {
         for (const std::unique_ptr<Rider>& r : riders_)
@@ -351,6 +352,7 @@ private:
         float since = 0;       // it became a wreck
         bool clear = false;
         float pause = 1, burst = 0, smoke = 0, sinceBump = 9, alert = 0;
+        float unseen = 0;  // seconds since it could see the player
         bool solid() const { return state == Foe::State::Driving || state == Foe::State::Wreck; }
         bool fights() const { return state == Foe::State::Driving && brain.state() == VehicleBrain::State::Attack; }
     };
@@ -578,6 +580,7 @@ private:
         s.at = mine ? mine->vehicle.position() : g.playerFeet(), s.velocity = mine ? mine->vehicle.velocity() : g.playerVelocity();
         if ((ticks_ + uint64_t(r.entity)) % 8 == 0) r.clear = distance < 9000 && g.solids().sees(v.middle() + Vec3{0, 0, 14}, at);
         s.clear = r.clear;
+        r.unseen = r.clear ? 0 : r.unseen + kDt;
         s.lost = !r.guards.empty();
         for (const Rider::Spot& p : r.guards) {
             const float d = length(p.at - s.at);
