@@ -40,7 +40,7 @@ void arms(Rig& r) {
     r.files["weapon/weapon/tube"] =
         "{ edit = { initialAmmoDecl = \"ammo/seeker\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"ammo/seeker\"; clipSize = 3; } } firingInterval = 500; lockTime = 1; lockAngle = 30; unlockYaw = 40; } }";
     r.files["ammo/ammo/seeker"] = "{ edit = { projectileDecl = \"seeker\"; lockableTypes = { num = 1; item[0] = \"idThing\"; } } }";
-    r.files["projectile/seeker"] = "{ edit = { hitscan = false; maxRange = 6000; damageDecl = \"steel\"; notHitscanInfo = { speed = 800; useLocking = true; entityDef = \"seeker\"; physicsProperties = { noGravity = true; } } } }";
+    r.files["projectile/seeker"] = "{ edit = { hitscan = false; maxRange = 6000; damageDecl = \"steel\"; notHitscanInfo = { speed = 3000; thrustDelay = 300; useLocking = true; entityDef = \"seeker\"; physicsProperties = { noGravity = true; } } } }";
     r.files["entitydef/seeker"] = "{ class = \"idProjectile_Rocket\"; edit = { maxTurnRadius = 180; } }";
 
     r.files["weapon/weapon/three"] =
@@ -280,6 +280,13 @@ TEST(missiles_follow_what_they_locked_on) {
     r.run(3);
     CHECK(Ball::hits == 1);
     CHECK_NEAR(Ball::taken, 40, 1e-3);
+    // Close by, too.
+    Ball::place = {260, 60, 60};
+    r.run(2);
+    CHECK(r.game->hud().lock >= 1);
+    r.shoot({2000, 0, 60});
+    r.run(3);
+    CHECK(Ball::hits == 2);
     // Looking away loses it.
     r.game->placePlayer({0, 0, 0}, kPi);
     r.run(1);
@@ -340,4 +347,14 @@ TEST(upgrades_are_on_the_gun_at_once) {
     r.run(kTick, in);
     r.run(2.5);
     CHECK(r.game->gun().clip() == 9 && r.game->gun().clip() + r.game->gun().reserve() == all);
+}
+
+TEST(a_trigger_kept_down_reloads_and_goes_on) {
+    WeaponDef w;
+    w.automatic = true, w.clipSize = 5, w.interval = 0.1f;
+    Gun g;
+    g.equip(w, 5, 20, 0.5f);
+    int fired = 0;
+    for (int i = 0; i < 120; ++i) fired += g.step(kTick, true, false, false).fired;
+    CHECK(fired > 7 && g.reserve() < 20);
 }

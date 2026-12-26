@@ -12,6 +12,7 @@ constexpr float kOutward = 1100;       // it turns back after this far if it fin
 constexpr float kCatch = 55;
 constexpr float kBreaks = 0.4f;        // the chance that it does not survive hitting somebody
 constexpr float kBoltBreaks = 0.35f;   // where the data does not say
+constexpr float kThrown = 0.15f, kFullThrust = 1.2f;  // a missile's share of its speed before its motor, and the seconds that takes to give all
 constexpr float kBoltStays = 90;       // seconds
 constexpr float kPullOut = 62;         // how close one has to be to a bolt to have it back
 constexpr uint64_t kSounds = 1ull << 42;  // owners of their sounds, besides entities
@@ -295,7 +296,13 @@ void Projectile::trail(Game& game) {
 }
 
 bool Projectile::follow(Game& game, float dt) {
-    if (target_ == kNoEntity || def_.turnRate <= 0 || age_ < def_.thrustAfter) return false;
+    if (def_.turnRate <= 0) return false;
+    if (def_.thrustAfter > 0) {
+        // Thrown out of the tube, and only then the motor starts. Slow as it is, it comes about in little room.
+        const float now = length(velocity_), up = clampf((age_ - def_.thrustAfter) / kFullThrust, 0, 1);
+        if (now > 0) velocity_ = velocity_ * (def_.speed * (kThrown + (1 - kThrown) * up * up) / now);
+    }
+    if (target_ == kNoEntity) return false;
     const Target* what = nullptr;
     for (const Target* t : game.targets())
         if (t->entity() == target_) what = t;

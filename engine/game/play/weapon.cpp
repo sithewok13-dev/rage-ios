@@ -266,6 +266,8 @@ Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
             queued_ = charge_ >= def_.chargeSeconds;
         }
     }
+    // One who keeps the trigger down reloads as soon as there is nothing left.
+    if (def_.automatic && clip_ == 0 && reserve_ > 0 && !pulled) queued_ = false;
     if (queued_ && wait_ <= 0) {
         queued_ = waits_ = false, charge_ = 0;
         wait_ = def_.interval;
