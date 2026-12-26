@@ -134,8 +134,11 @@ World::World(DeclLibrary& decls, JobLog& jobs) : decls_(decls), jobs_(jobs) {
     registerScriptObjects(*this);
     registerEffectClasses(*this);
     registerSpawnClasses(*this);
+    registerEncounterClasses(*this);
     registerRegimeClasses(*this);
     registerCommonClasses(*this);
+    registerSubwayTownClasses(*this);
+    registerMutantCaveClasses(*this);
 }
 
 // What saveState() writes, taken apart.
@@ -243,6 +246,7 @@ void World::entityState(StateIo& io, Entity& e) {
     if (e.logic && !(io.reading() && !io.left())) e.logic->state(io);
     if (e.script && !(io.reading() && !io.left())) e.script->state(io);
     if (!io.reading() || io.left()) io.io(e.activatable);
+    if (!io.reading() || io.left()) io.io(e.touchable);
 }
 
 uint64_t World::levelHash() const {
@@ -427,6 +431,7 @@ bool World::begin(std::string_view text, const SavedState* saved, std::string& e
     entities_.clear();
     byName_.clear();
     made_.clear();
+    passages_.clear();
     scripted_.clear();
     thinkers_.clear();
     touchable_.clear();
@@ -524,6 +529,7 @@ void World::bringIn(const std::vector<EntityId>& ids) {
         // Things that come and go have a field of their own for it, besides the flag that all have.
         e.hidden = e.fields.boolean("flags.hide") || e.fields.boolean("hide");
         e.activatable = e.fields.boolean("flags.isActivatable", true);
+        e.touchable = true;
         e.targets = e.fields.names("targets");
         e.actor.reset();
         e.clip.reset();
@@ -671,7 +677,7 @@ void World::touchTriggers() {
             const Entity& actor = *get(a);
             Entity& e = *get(t);
             if (!actor.present() || !actor.actor || actor.actor->dead) break;
-            if (!e.present() || !e.activatable || !e.clip || (!e.logic && !e.script)) continue;
+            if (!e.present() || !e.activatable || !e.touchable || !e.clip || (!e.logic && !e.script)) continue;
             const Aabb box = moved(actor.actor->box, actor.origin);
             if (!e.clipBounds.overlaps(box) || !e.clip->touches(e.origin, e.axis, box)) continue;
             if (e.logic) e.logic->touch(*this, e, a);
@@ -932,6 +938,13 @@ void World::setInCombat(EntityId id, bool inCombat) {
     ++groupVersion_;
 }
 
+void World::setEnemy(EntityId id, EntityId enemy) {
+    Entity* e = get(id);
+    if (!e || !e->actor || e->actor->enemy == enemy) return;
+    e->actor->enemy = enemy;
+    ++groupVersion_;
+}
+
 World::GroupCount World::countGroup(std::string_view group) const {
     GroupCount n;
     if (const auto gone = buried_.find(lowerName(group)); gone != buried_.end()) n.dead = gone->second;
@@ -942,7 +955,11 @@ World::GroupCount World::countGroup(std::string_view group) const {
             ++n.dead;
         } else {
             ++n.alive;
-            n.inCombat += e.actor->inCombat && !e.hidden;
+            if (e.hidden) continue;
+            const bool fights = e.actor->inCombat, knows = e.actor->enemy != kNoEntity;
+            n.inCombat += fights;
+            n.withEnemy += fights || knows;
+            n.withPlayer += knows ? e.actor->enemy == player_ : fights;
         }
     }
     return n;

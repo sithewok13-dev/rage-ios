@@ -67,7 +67,8 @@ class Ball : public GamePart, public Target {
 public:
     static Vec3 place;
     static float taken;
-    static int hits;
+    static int hits, blasts;
+    void blast(Game&, const ProjectileDef&, Vec3, EntityId) override { ++blasts; }
     const char* name() const override { return "ball"; }
     void step(Game&, const GameInput&) override {}
     void targets(Game&, std::vector<Target*>& out) override { out.push_back(this); }
@@ -86,7 +87,7 @@ public:
 };
 Vec3 Ball::place;
 float Ball::taken = 0;
-int Ball::hits = 0;
+int Ball::hits = 0, Ball::blasts = 0;
 
 }  // namespace
 
@@ -358,4 +359,18 @@ TEST(a_trigger_kept_down_reloads_and_goes_on) {
     int fired = 0;
     for (int i = 0; i < 120; ++i) fired += g.step(kTick, true, false, false).fired;
     CHECK(fired > 7 && g.reserve() < 20);
+}
+
+// Vehicles and towers take their damage from this.
+TEST(the_parts_hear_of_a_blast_once) {
+    Rig r;
+    arms(r);
+    GameOptions o;
+    o.part = [] { return std::unique_ptr<GamePart>(std::make_unique<Ball>()); };
+    CHECK(r.start("", o));
+    Ball::place = {2000, 0, 60}, Ball::blasts = 0;
+    ProjectileDef bang;
+    bang.blast = 50, bang.blastRadius = 200, bang.blastHarm = kHarmHealth;
+    r.game->explode(bang, {500, 0, 60}, r.game->world().player());
+    CHECK(Ball::blasts == 1);
 }

@@ -102,6 +102,8 @@ bool Game::start(const GameOptions& options, std::string& error) {
     }
     world_ = std::make_unique<World>(*assets_.decls, story ? story->jobs() : *jobs_);
     makeParts();
+    sides_ = std::make_unique<Allegiance>(*assets_.decls);
+    Allegiance::classes(*world_);
     if (!assets_.script.empty()) useLevelScript(*world_, assets_.script);
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
@@ -146,7 +148,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     collectThings();
     for (const Entity& e : world_->entities()) {
         if (const auto it = assets_.objects.find(lowerName(e.name)); it != assets_.objects.end() && it->second.mesh != kNone)
-            objects_.push_back({e.id, it->second}), objects_.back().second.blinks = lowerName(e.fields.text("renderModelInfo.customMaterial")).find("_strobe") != std::string::npos;
+            objects_.push_back({e.id, it->second}), objects_.back().second.blinks = lowerName(e.fields.text("renderModelInfo.customMaterial")).find("_strobe") != std::string::npos || e.className == "idProp_Explosive";
         showSpawned(e);
         // A door is held by its hinge; one aims for the middle of the leaf, wherever that is.
         if (e.className == "idDoor_Parametric" && assets_.shapes)
@@ -164,11 +166,12 @@ bool Game::start(const GameOptions& options, std::string& error) {
         self.actor->health = story && health_ > 0 ? std::min(health_, self.actor->maxHealth) : self.actor->maxHealth;
     }
     for (const Entity& e : world_->entities())
-        if (isFighter(e) && e.present() && e.actor && !isFriendly(e) && hostileToPlayer(*assets_.decls, e.fields)) {
+        if (e.present() && joins(e)) {
             bandits_.push_back(std::make_unique<Bandit>(*this, e));
             banditOf_[e.id] = bandits_.back().get();
             if (e.actor->dead) bandits_.back()->lie(*this), bandits_.back()->searched = searched_.count(e.name) != 0;
         }
+    mix();
     beginParts();
     digest();
     checkpoint();
@@ -200,6 +203,9 @@ void Game::placePlayer(Vec3 feet, float yaw) {
 
 void Game::checkpoint() {
     safePlace_ = motion_.feet;
+    const Entity* on = solids_ && !driving() ? world_->get(solids_->under(tuning_.capsule, motion_.feet)) : nullptr;
+    safeOn_ = on ? on->id : kNoEntity;
+    if (on) safeLocal_ = on->axis.toLocal(motion_.feet - on->origin);
     safeYaw_ = yaw_;
     calmFor_ = 0;
 }
@@ -235,8 +241,10 @@ void Game::update(float dt, const GameInput& input) {
     ahead_ = rest_ < 1e-5f ? 1 : rest_ / kStep;
 }
 
-void Game::step(const GameInput& in) {
+void Game::step(const GameInput& input) {
     if (!world_) return;
+    GameInput in = input;
+    if (bound_) in = {}, in.yaw = input.yaw, in.pitch = input.pitch;
     ahead_ = 1;
     if (options_.story && options_.story->leaving()) {
         // On the way out; nothing happens here any more.
@@ -332,11 +340,27 @@ void Game::step(const GameInput& in) {
     if (options_.story) stepStory(in);
     world_->setPlayerDriving(driving());
     if (const GameView v = view(); true) world_->setPlayerView(v.eye, forwardFromAngles(v.yaw, v.pitch));
+    // Whoever stands on a lift goes with it, and turns with what turns.
+    const bool stands = motion_.grounded && !driving() && !seat_ && ride_.empty() && playerAlive();
+    const Entity* floor = stands ? world_->get(solids_->under(tuning_.capsule, motion_.feet)) : nullptr;
+    const Vec3 wasAt = floor ? floor->origin : Vec3{};
+    const Axis wasTurned = floor ? floor->axis : Axis();
     world_->step();
+    // Unless a script has just put him somewhere else.
+    const Entity* me = world_->get(world_->player());
+    if (floor && floor->present() && me && lengthSq(me->origin - motion_.feet) < 0.01f) {
+        const Vec3 to = floor->origin + floor->axis.toWorld(wasTurned.toLocal(motion_.feet - wasAt)), by = to - motion_.feet;
+        // Not when it was put somewhere else at once.
+        const Vec3 ahead = floor->axis.toWorld(wasTurned.toLocal({1, 0, 0}));
+        if (lengthSq(by) < 60 * 60 && (lengthSq(by) > 0 || ahead.y != 0)) {
+            motion_.feet = to;
+            yaw_ += std::atan2(ahead.y, ahead.x);
+            world_->setTransform(world_->player(), motion_.feet, playerAxis());
+        }
+    }
     digest();
     if (options_.story) options_.story->step(*world_);
     solids_->follow(*world_);
-    if (Vec3 to; motion_.grounded && playerAlive() && !driving() && !seat_ && ride_.empty() && solids_->carried(Mover::Player, tuning_.capsule, motion_.feet, to)) motion_.feet = to;
     for (const std::unique_ptr<Bandit>& b : bandits_) b->carried(*this);
 
     if (ticks_ % 60 == 0) {
@@ -627,7 +651,7 @@ void Game::useThings(const GameInput& in) {
         if (door) {
             DoorLogic* logic = doorOf(world_->get(e.id));
             if (!logic || (logic->state() != DoorLogic::State::Closed && e.fields.boolean("forceUnusableWhenOpened"))) continue;
-            prompt_ = logic->locked() ? "Locked" : logic->state() == DoorLogic::State::Closed ? "Open" : "Close";
+            prompt_ = logic->locked() ? (logic->hasKey(*world_, e) ? "Unlock" : "Locked") : logic->state() == DoorLogic::State::Closed ? "Open" : "Close";
         } else {
             prompt_ = other ? other : "Ride the zipline";
         }
@@ -698,7 +722,30 @@ void Game::unlockSafePlace() {
     now.obstacles = boxes.data(), now.obstacleCount = boxes.size();
     NavScratch scratch;
     NavPath path;
-    const auto leads = [&](Vec3 from, const NavOptions& how) { return assets_.nav.findPath(from, last, how, scratch, path) && path.complete; };
+    const auto leads = [&](Vec3 from, const NavOptions& how) {
+        if (!assets_.nav.findPath(from, last, how, scratch, path) || !path.complete) return false;
+        // A search lets one out of what one is in, on any side. But who stands in a gate, or close to it, may not be through.
+        for (size_t i = 0; i < how.obstacleCount; ++i) {
+            const Aabb& b = how.obstacles[i];
+            if (from.x < b.min.x - r || from.x > b.max.x + r || from.y < b.min.y - r || from.y > b.max.y + r) continue;
+            Vec3 at = from;
+            for (const NavPoint& p : path.points) {
+                const Vec3 to = p.position;
+                float in = 0, out = 1;
+                for (int k = 0; k < 3; ++k) {
+                    const float lo = b.min[k] - (k == 2 ? kStandHeight : 0), hi = b.max[k] - (k == 2 ? 18 : 0), d = to[k] - at[k];
+                    if (std::fabs(d) < 1e-4f) {
+                        if (at[k] <= lo || at[k] >= hi) out = -1;
+                        continue;
+                    }
+                    in = std::max(in, std::min((lo - at[k]) / d, (hi - at[k]) / d)), out = std::min(out, std::max((lo - at[k]) / d, (hi - at[k]) / d));
+                }
+                if (in < out) return false;
+                at = to;
+            }
+        }
+        return true;
+    };
     // Where the path data know of no way at all they cannot tell.
     if (!leads(safePlace_, open) || leads(safePlace_, now)) return;
     const Capsule body{kRadius, kStandHeight};
@@ -713,7 +760,7 @@ void Game::unlockSafePlace() {
         const Step& s = lately_[end];
         Contact c;
         if (LevelSolids::Query(*solids_, Mover::Player, world_->player()).deepest(body, s.feet, 3, c)) continue;
-        safePlace_ = s.feet, safeYaw_ = s.yaw;
+        safePlace_ = s.feet, safeYaw_ = s.yaw, safeOn_ = kNoEntity;
         log("the way back is shut");
         return;
     }
@@ -744,6 +791,7 @@ void Game::respawn() {
         log("respawn");
         return;
     }
+    if (const Entity* on = world_->get(safeOn_); on && on->present()) safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
     unlockSafePlace();
     lately_.clear();
     placePlayer(safePlace_, safeYaw_);
@@ -760,6 +808,24 @@ void Game::respawn() {
     flying_.clear();
     handsAlias_.clear();
     log("respawn");
+}
+
+// ---- Sides.
+
+bool Game::joins(const Entity& e) {
+    if (!isFighter(e) || !e.actor || e.actor->kind != ActorKind::Ai || isFriendly(e)) return false;
+    if (hostile(e.id, world_->player())) return true;
+    // The others only if they are armed, and there is somebody for them to fight.
+    for (const Field* item : e.fields.list("startingInventory"))
+        if (isWeapon(item->text("inventoryDecl"))) return true;
+    return false;
+}
+
+void Game::mix() {
+    mixed_ = false;
+    for (size_t i = 0; i < bandits_.size() && !mixed_; ++i)
+        for (size_t k = 0; k < bandits_.size() && !mixed_; ++k)
+            if (i != k && !bandits_[i]->dead() && !bandits_[k]->dead()) mixed_ = hostile(bandits_[i]->entity(), bandits_[k]->entity());
 }
 
 // ---- What the level reports.
@@ -782,6 +848,19 @@ void Game::handle(const Event& e) {
             if (!s.empty()) line += " " + s;
         log(line);
     }
+    sides_->event(*world_, e);
+    if (e.type == Event::Type::Signal && e.text == "swapFaction") mix();
+    // Somebody comes for the player, wherever he is.
+    if (e.type == Event::Type::Signal && self && e.text == "let go")
+        if (Bandit* b = banditAt(e.entity)) b->hear(*this, motion_.feet);
+    if (e.type == Event::Type::Signal && self && e.text == "aiEvent") {
+        for (const std::unique_ptr<Bandit>& b : bandits_)
+            if (const Entity* o = world_->get(b->entity()); o && o->present() && !b->dead() && length(b->feet() - self->origin) < e.value) b->hear(*this, self->origin);
+    }
+    if (e.type == Event::Type::Signal && e.text == "groupMessage" && !e.text2.empty()) {
+        for (const std::unique_ptr<Bandit>& b : bandits_)
+            if (const Entity* o = world_->get(b->entity()); o && o->present() && !b->dead() && !b->friendly() && o->actor && o->actor->group == e.text2) b->hear(*this, motion_.feet);
+    }
     const auto it = banditOf_.find(e.entity);
     Bandit* bandit = it == banditOf_.end() ? nullptr : it->second;
     switch (e.type) {
@@ -789,12 +868,13 @@ void Game::handle(const Event& e) {
         if (self) showSpawned(*self);
         [[fallthrough]];
     case Event::Type::Shown:
-        if (self && self->present() && isFighter(*self) && self->actor && !self->actor->dead && self->actor->kind == ActorKind::Ai && !isFriendly(*self) && (bandit || hostileToPlayer(*assets_.decls, self->fields))) {
+        if (self && self->present() && isFighter(*self) && self->actor && !self->actor->dead && (bandit || joins(*self))) {
             // Most bandits are only there once the mission shows them.
             if (!bandit) {
                 bandits_.push_back(std::make_unique<Bandit>(*this, *self));
                 bandit = banditOf_[e.entity] = bandits_.back().get();
             }
+            mix();
             bandit->show(*this);
         }
         break;
@@ -822,8 +902,7 @@ void Game::handle(const Event& e) {
             sound("player_death", playerEye(), uint64_t(e.entity));
         } else if (bandit) {
             bandit->die(*this, playerEye());
-            ++kills_;
-            killMark_ = true, hitMark_ = 1;
+            if (e.other == world_->player()) ++kills_, killMark_ = true, hitMark_ = 1;
             // Someone who saw it says so.
             for (const std::unique_ptr<Bandit>& b : bandits_) {
                 const Entity* other = world_->get(b->entity());
@@ -1143,14 +1222,14 @@ void Game::draw(DynamicFrame& frame) {
         if (!e.present() || (e.className == "idRegimeTile" && !e.fields.boolean("damageable") && lengthSq(e.origin - motion_.feet) > kPanelsSeen * kPanelsSeen)) continue;
         Vec4& tint = frame.add(object.mesh, matrix(e.origin, e.axis, object.scale)).tint;
         tint = object.tint;
-        if (object.blinks) {
+        if (object.blinks && !(e.logic && e.logic->idle())) {
             const float glow = 0.5f + 0.5f * std::sin(float(std::fmod(seconds(), 60.0)) * 2 * kPi);
             tint = {tint.x * (0.4f + 2.6f * glow), tint.y * (0.4f + 1.8f * glow), tint.z * (0.4f + 0.6f * glow), tint.w};
         }
     }
     for (const std::unique_ptr<Bandit>& b : bandits_) {
         const Entity* e = world_->get(b->entity());
-        if (e && e->present()) b->draw(frame, ahead_);
+        if (e && e->present()) b->draw(frame, *this, ahead_);
     }
 
     if (people_) people_->draw(frame, [this](const std::string& def) {

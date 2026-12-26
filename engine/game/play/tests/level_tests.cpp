@@ -1,4 +1,5 @@
 // The machinery of a level in the hands of the player: shots at cores and barrels, screens, failure.
+#include "engine/game/world/entities.h"
 #include "engine/game/play/part.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/world/entities_common2.h"
@@ -68,9 +69,8 @@ TEST(the_player_uses_a_screen) {
 
 TEST(a_facing_trigger_follows_the_players_eyes) {
     Rig r;
-    CHECK(r.start(entity("t", "idTrigger_Facing", "clipModelInfo = { clipModelName = \"box\"; } facingTarget = \"spot\";\n" + target("mark")) +
+    CHECK(r.start(entity("t", "idTrigger_Facing", "clipModelInfo = { clipModelName = \"test/box\"; } facingTarget = \"spot\";\n" + target("mark")) +
                   entity("spot", "idInfo_Trigger_Facing_Target", at(0, 800, 90) + "radius = { value = 80; }") + entity("mark", "idTarget_Count", "call = \"seen\";")));
-    if (!r.game->world().find("t")->clip) return;  // no such volume in this rig
     r.run(0.5);
     CHECK(r.logged("seen") == 0);
     GameInput in;
@@ -103,6 +103,7 @@ TEST(the_health_of_a_target_is_shown) {
     w.activateByName("tell", kNoEntity);
     r.run(0.1);
     w.damage(w.find("friend")->id, 25, kNoEntity);
+    r.run(0.05);
     CHECK(r.game->hud().objective.find("75 %") != std::string::npos);
 }
 
@@ -130,4 +131,93 @@ TEST(a_scripted_lift_carries_the_player) {
     CHECK_NEAR(r.game->playerFeet().z, low + 300, 1.0);
     r.run(3.5);
     CHECK_NEAR(r.game->playerFeet().z, low, 1.0);
+}
+
+TEST(a_lift_takes_the_player_along) {
+    Rig r;
+    CHECK(r.start(entity("lift", "idMover", at(0, 0, -60) + "clipModelInfo = { clipModelName = \"test/crate\"; } ")));
+    r.game->placePlayer({0, 0, 32}, 0);
+    r.run(0.5);
+    CHECK(std::fabs(r.game->playerFeet().z - 30) < 2);
+    Entity* e = r.game->world().find("lift");
+    MoverLogic* m = moverOf(e);
+    m->setTimes(2, 0.5f, 0.5f), m->moveTo(r.game->world(), *e, e->origin + Vec3{40, 0, 200});
+    const Vec3 before = r.game->playerFeet();
+    r.run(2.5);
+    CHECK(std::fabs(r.game->playerFeet().z - before.z - 200) < 3 && std::fabs(r.game->playerFeet().x - before.x - 40) < 2);
+    m->rotateBy(r.game->world(), *e, 0, 90, 0);
+    const float yaw = r.game->yaw();
+    r.run(2.5);
+    CHECK(std::fabs(std::remainder(r.game->yaw() - yaw - kPi / 2, 2 * kPi)) < 0.02f);
+    m->moveTo(r.game->world(), *e, e->origin - Vec3{0, 0, 200});
+    r.run(1);
+    CHECK(r.game->playerFeet().z < before.z + 150);
+    r.run(1.5);
+    CHECK(std::fabs(r.game->playerFeet().z - before.z) < 3);
+}
+
+TEST(who_dies_on_a_lift_wakes_up_on_it) {
+    Rig r;
+    CHECK(r.start(entity("lift", "idMover", at(0, 0, -60) + "clipModelInfo = { clipModelName = \"test/crate\"; } ")));
+    r.game->placePlayer({0, 0, 32}, 0);
+    r.run(8);  // a quiet moment to come back to
+    const float before = r.game->playerFeet().z;
+    Entity* e = r.game->world().find("lift");
+    MoverLogic* m = moverOf(e);
+    m->setTimes(2, 0.5f, 0.5f), m->moveTo(r.game->world(), *e, e->origin + Vec3{0, 0, 600});
+    r.run(1.5);
+    r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+    for (int i = 0; i < 20 * 60 && (i < 60 || !r.game->playerAlive()); ++i) r.game->step({});
+    r.run(1);
+    CHECK(r.game->playerAlive() && std::fabs(r.game->playerFeet().z - before - 600) < 3);
+}
+
+TEST(a_lift_lets_go_of_whom_a_script_takes_away) {
+    Rig r;
+    CHECK(r.start(entity("lift", "idMover", at(0, 0, -60) + "clipModelInfo = { clipModelName = \"test/crate\"; } ") + entity("later", "idTarget_Count", "delay = 0.2; targets = { num = 1; item[0] = \"away\"; } ") +
+                  entity("away", "idTarget_Teleport", at(300, 0, 0) + "targetActivator = true; ")));
+    r.game->placePlayer({0, 0, 32}, 0);
+    r.run(0.5);
+    World& w = r.game->world();
+    Entity* e = w.find("lift");
+    MoverLogic* m = moverOf(e);
+    m->setTimes(2, 0, 0), m->moveTo(w, *e, e->origin + Vec3{0, 0, 200});
+    r.run(0.5);
+    w.activateByName("later", w.player());
+    r.run(0.5);
+    CHECK(std::fabs(r.game->playerFeet().x - 300) < 2 && r.game->playerFeet().z < 20);
+}
+
+TEST(a_script_holds_and_spares_the_player) {
+    Rig r;
+    CHECK(r.start(""));
+    World& w = r.game->world();
+    const auto tell = [&](const char* what, float value, const char* more = "") { w.emit(Event::Type::Signal, w.player(), kNoEntity, what, more, value), r.run(0.1); };
+    GameInput go;
+    go.forward = 1;
+    w.get(w.player())->actor->unhurt = true;
+    tell("hold player", 1), tell("fade", 1, "0.5");
+    const Vec3 at = r.game->playerFeet();
+    for (int i = 0; i < 60; ++i) r.game->step(go);
+    w.damage(w.player(), 1000, kNoEntity);
+    r.run(0.1);
+    CHECK(length(r.game->playerFeet() - at) < 1 && r.game->playerAlive() && r.game->hud().fade > 0.99f);
+    w.get(w.player())->actor->unhurt = false;
+    tell("hold player", 0), tell("fade", 0, "0.2");
+    for (int i = 0; i < 60; ++i) r.game->step(go);
+    CHECK(length(r.game->playerFeet() - at) > 50 && r.game->hud().fade < 0.01f);
+    w.damage(w.player(), 1000, kNoEntity);
+    r.run(0.1);
+    CHECK(!r.game->playerAlive());
+}
+
+// The player's own turrets are of the same class as those of the levels.
+TEST(a_turret_of_the_level_hears_about_its_power) {
+    Rig r;
+    CHECK(r.start(entity("turret", "idTurret", at(300, 0, 0))));
+    const auto* l = dynamic_cast<const PoweredLogic*>(r.game->world().find("turret")->logic.get());
+    CHECK(l && l->powered());
+    r.game->world().activateByName("turret", kNoEntity);
+    r.run(0.2);
+    CHECK(l && !l->powered());
 }

@@ -5,6 +5,7 @@
 #include <list>
 
 #include "engine/game/world/entities_regime.h"
+#include "engine/game/world/entities.h"
 #include "engine/game/world/entities_spawn.h"
 #include "engine/game/world/script_motion.h"
 
@@ -17,13 +18,16 @@ using Value = ScriptValue;
 
 // The maps whose scripts run. The ones that are not here have their missions written by hand in entities_script.cpp and
 // other files; both at once would do everything twice.
-const char* const kMaps[] = {"game/wasteland1/bash_tv", "game/wasteland1/well", "game/wasteland2/authority_base"};
+const char* const kMaps[] = {"game/wasteland1/bash_tv", "game/wasteland1/well", "game/wasteland2/subway_town", "game/wasteland2/power_surge", "game/wasteland2/mutantcave", "game/wasteland2/authority_base"};
 
 constexpr int kMostSteps = 50000;     // of one thread before it has to wait for the next step of the world
 constexpr size_t kMostThreads = 1000;
 constexpr size_t kMostFrames = 64, kMostValues = 4096;
 constexpr int kMostNested = 12;       // threads that start others at once
 constexpr float kDegrees = 180 / kPi;
+constexpr float kLine = 4;            // guess, in seconds: how long somebody speaks
+constexpr float kSound = 2;           // guess: how long a sound is
+constexpr float kGesture = 3;         // guess: how long an animation is that a script waits for
 
 struct Frame {
     int function = 0;
@@ -72,6 +76,10 @@ void valuesState(StateIo& io, std::vector<Value>& list) {
     for (Value& v : list) valueState(io, v);
 }
 
+// Marks what the machine put on an entity. Objects and functions that were written by hand are left to themselves.
+class Attached : public EntityLogic {};
+bool byHand(const Entity& e) { return e.script && !dynamic_cast<const Attached*>(e.script.get()); }
+
 // The script of a level belongs to its worldspawn entity.
 class Machine : public EntityLogic {
 public:
@@ -105,8 +113,8 @@ public:
     }
 
     void create(World& world, EntityId id, bool run = true) {
-        if (objects_.count(id)) return;
         const Entity& e = *world.get(id);
+        if (objects_.count(id) || byHand(e)) return;
         Object o;
         o.type = p_.object(e.fields.text("scriptObject.type"));
         if (o.type < 0) return;
@@ -177,20 +185,30 @@ public:
         threads_.remove_if([](const Thread& t) { return t.dead; });
     }
 
-    void resumed(World& world, Entity&) override {
+    void resumed(World& world, Entity& self) override {
+        if (!restored_) {  // the save is older than that: from the beginning, with things as they are now
+            begun_ = ran_ = false;
+            threads_.clear(), objects_.clear(), globals_.clear(), motions_.clear(), speakers_.clear(), targets_.clear(), harm_.clear();
+            return start(world, self);
+        }
         for (const auto& [id, targets] : targets_)
             if (Entity* e = world.get(id)) e->targets = targets;
         for (const auto& [id, s] : speakers_)
             if (s.on && s.loops) tell(world, id, "speaker on", s.sound, 1);
+        for (const auto& [id, h] : std::map<EntityId, Harm>(harm_))
+            if (Entity* e = world.get(id)) harm(*e, h);
         for (const auto& [id, c] : colors_) tellColor(world, id, c);
+        if (held_) tell(world, world.player(), "hold player", "", 1);
+        if (shade_ > 0) tell(world, world.player(), "fade", "0", shade_);
     }
 
     void state(StateIo& io) override {
-        uint8_t version = 2;  // 1 had no colours
+        if (io.reading() && io.left() <= 2) return;  // saved when nobody ran the script yet
+        uint8_t version = 3;  // 2 had no colours
         uint64_t hash = p_.hash();
         io.io(version), io.io(hash);
-        if (version < 1 || version > 2 || hash != p_.hash()) return io.fail();
-        io.io(ran_), io.io(lastThread_);
+        if (version < 2 || version > 3 || hash != p_.hash()) return io.fail();
+        io.io(ran_), io.io(lastThread_), io.io(held_), io.io(shade_);
         std::vector<Value> globals = globals_;
         valuesState(io, globals);
         if (io.reading() && globals.size() != globals_.size()) return io.fail();
@@ -202,7 +220,7 @@ public:
         mapState(io, speakers_, 6, [&](Speaker& s) { io.io(s.sound), io.io(s.loops), io.io(s.on); });
         mapState(io, targets_, 4, [&](std::vector<std::string>& t) { io.io(t); });
         mapState(io, harm_, 2, [&](Harm& h) { io.io(h.takes), io.io(h.loses); });
-        if (version > 1) mapState(io, colors_, 12, [&](Vec3& c) { io.io(c); });
+        if (version > 2) mapState(io, colors_, 12, [&](Vec3& c) { io.io(c); });
         size_t n = 0;
         for (const Thread& t : threads_) n += !t.dead;
         n = io.count(n, 20);
@@ -223,7 +241,7 @@ public:
             }
             if (t.frames.empty() || t.frames.size() > kMostFrames || t.stack.size() > kMostValues) return io.fail();
         }
-        if (io.reading() && !io.failed()) globals_ = std::move(globals), threads_ = std::move(threads), begun_ = true;
+        if (io.reading() && !io.failed()) globals_ = std::move(globals), threads_ = std::move(threads), begun_ = restored_ = true;
     }
 
     const Program& program() const { return p_; }
@@ -433,7 +451,7 @@ private:
             }
             const std::vector<Value> a = arguments(t, count);
             pop(t);
-            return put(method(world, on, name, a));
+            return put(method(world, t, on, name, a));
         }
         case Op::Return: {
             Value v = pop(t);
@@ -519,6 +537,10 @@ private:
         if (name == "vecLength") return Value::of(double(length(vector(a, 0))));
         if (name == "vecNormalize") return Value::of(lengthSq(vector(a, 0)) > 0 ? normalize(vector(a, 0)) : Vec3{});
         if (name == "print" || name == "println" || name == "warning" || name == "cacheSoundShader" || name == "disableSaves" || name == "enableSaves") return {};
+        if (name == "isEntityValid") return Value::of(world.get(entity(a, 0)) && world.get(entity(a, 0))->active);
+        if (name == "isValidDecl") return Value::of(!text(a, 0).empty());
+        if (name == "strLeft") return Value::of(text(a, 0).substr(0, size_t(clampf(float(number(a, 1)), 0, 1e6f))));
+        if (name == "error") return complain("it says: " + text(a, 0)), Value();
         complain("sys." + name);
         return {};
     }
@@ -549,6 +571,10 @@ private:
         namespace c = script_constant;
         if (angle == float(c::kUp)) return {0, 0, 1};
         if (angle == float(c::kDown)) return {0, 0, -1};
+        if (angle <= float(c::kOwnUp) && angle >= float(c::kOwnBack) && angle == std::trunc(angle)) {
+            const Vec3 own[] = {e.axis.z, e.axis.z * -1.f, e.axis.y, e.axis.y * -1.f, e.axis.x, e.axis.x * -1.f};
+            return own[int(float(c::kOwnUp) - angle)];
+        }
         const float ahead = std::atan2(e.axis.x.y, e.axis.x.x);
         const float yaw = angle == float(c::kLeft) ? ahead + kPi / 2 : angle == float(c::kRight) ? ahead - kPi / 2 : angle == float(c::kForward) ? ahead : angle == float(c::kBack) ? ahead + kPi : angle / kDegrees;
         // Quarter turns stay exactly on the axes.
@@ -574,9 +600,40 @@ private:
         return it == harm_.end() ? Harm() : it->second;
     }
 
+    static bool touch(World& world, Entity& a, Entity* b) {
+        if (!b || !a.present() || !b->present()) return false;
+        Entity* volume = a.actor ? b : &a;
+        const Entity* body = a.actor ? &a : b;
+        if (!body->actor) return false;
+        if (!volume->clip && !volume->actor) world.useClip(*volume);
+        const Aabb box{body->actor->box.min + body->origin, body->actor->box.max + body->origin};
+        if (volume->actor) return box.overlaps({volume->actor->box.min + volume->origin, volume->actor->box.max + volume->origin});
+        return volume->clip && volume->clip->touches(volume->origin, volume->axis, box);
+    }
+    static int peopleIn(World& world, Entity& volume) {
+        int n = 0;
+        for (const Entity& e : world.entities())
+            if (e.present() && e.actor && e.actor->kind == ActorKind::Ai && !e.actor->dead) n += touch(world, volume, world.get(e.id));
+        return n;
+    }
+
+    // What somebody is told to do, for whoever moves him. The script waits where it means to, for about as long as it takes.
+    void act(World& world, Thread& t, Entity& e, const std::string& name, const std::vector<Value>& a) {
+        std::string all;
+        for (size_t i = 0; i < a.size(); ++i) {
+            const Entity* who = a[i].kind == Value::Kind::Entity ? world.get(a[i].entity) : nullptr;
+            all += (i ? "|" : "") + (who ? who->name : a[i].asText());
+        }
+        tell(world, e.id, "script " + name, all);
+        float seconds = 0;
+        if (name == "action_WaitForAnim" || (name == "action_StartAnim" && number(a, 2) != 0)) seconds = kGesture;
+        if (name == "action_LoopAnim" || name == "action_LoopAnimExitAtEnd") seconds = clampf(float(number(a, 1)) / 1000, 0, 600);
+        if (seconds > 0) sleep(world, t, ticksFor(seconds));
+    }
+
     void retarget(Entity& e) { targets_[e.id] = e.targets; }
 
-    Value method(World& world, EntityId on, const std::string& name, const std::vector<Value>& a) {
+    Value method(World& world, Thread& t, EntityId on, const std::string& name, const std::vector<Value>& a) {
         Entity* const e = world.get(on);
         if (!e) return complain("." + name + " of nobody"), Value();
         if (name == "getName") return Value::of(e->name);
@@ -586,6 +643,11 @@ private:
         if (name == "accelTime") return motionOf(*e).accelerate = clampf(float(number(a, 0)), 0, 3600), Value();
         if (name == "decelTime") return motionOf(*e).decelerate = clampf(float(number(a, 0)), 0, 3600), Value();
         if (name == "speed") return motionOf(*e).speed = clampf(float(number(a, 0)), 0, 1e6f), Value();
+        if (name == "setParmsForTime") {
+            ScriptMotion& m = motionOf(*e);
+            const auto seconds = [&](size_t i) { return clampf(float(number(a, i)), 0, 3600); };
+            return m.time = seconds(0), m.accelerate = seconds(1), m.decelerate = seconds(2), m.speed = 0, Value();
+        }
         if (name == "move") return motionOf(*e).moveTo(world, *e, e->origin + direction(*e, float(number(a, 0))) * float(number(a, 1))), Value();
         if (name == "moveTo" || name == "moveToPos") {
             const Entity* to = world.get(entity(a, 0));
@@ -622,7 +684,24 @@ private:
         if (name == "show" || name == "hide") return world.setHidden(on, name == "hide"), Value();
         if (name == "isHidden") return Value::of(e->hidden);
         if (name == "remove") return world.remove(on), Value();
-        if (name == "enable" || name == "disable") return e->activatable = name == "enable", Value();
+        if (name == "enable" || name == "disable") return e->touchable = name == "enable", Value();
+        if (name == "makeActivatable") return e->activatable = number(a, 0) != 0, Value();
+        if (name == "setOrigin") return world.setTransform(on, vector(a, 0), e->axis), Value();
+        if (name == "distanceTo") {
+            const Entity* to = world.get(entity(a, 0));
+            return Value::of(to ? double(length(to->origin - e->origin)) : 0.0);
+        }
+        if (name == "touches") return Value::of(touch(world, *e, world.get(entity(a, 0))));
+        if (name == "getModelForward") return Value::of(e->axis.x);
+        // Doors.
+        if (name == "open" || name == "close" || name == "kickOpen" || name == "setLocked") {
+            DoorLogic* d = doorOf(e);
+            if (!d) return complain("." + name + " of " + e->className), Value();
+            if (name == "setLocked") d->setLocked(world, *e, number(a, 0) != 0);
+            else if (name == "close") d->close(world, *e);
+            else d->open(world, *e, entity(a, 0));
+            return {};
+        }
         if (name == "activate") return trigger(world, on, entity(a, 0)), Value();
         if (name == "activateTargets") return world.activateTargets(*e, entity(a, 0)), Value();
         if (name == "numTargets") return Value::of(double(e->targets.size()));
@@ -654,12 +733,51 @@ private:
             return harm(*e, h), Value();
         }
         if (name == "numOfItemTypeInInventory") return Value::of(double(on == world.player() ? world.playerQuery().itemCount(text(a, 0)) : 0));
+        if (name == "action_EnableDamage") {
+            Harm h = harmOf(*e);
+            return h.takes = number(a, 0) != 0, harm(*e, h), Value();
+        }
+        if (name == "giveInventoryItem") {
+            if (on == world.player()) world.emit(Event::Type::ItemGiven, on, on, text(a, 0), {}, float(std::max(1.0, number(a, 1, 1))));
+            return {};
+        }
+        if (name == "isJobComplete") return Value::of(world.jobs().state(text(a, 0)) == JobState::Completed);
+        if (name == "inhibitControl") return held_ = number(a, 0) != 0, tell(world, on, "hold player", "", held_), Value();
+        if (name == "fadeView") {  // to a colour, of which only black is made; the time is in milliseconds
+            shade_ = clampf(float(number(a, 1)), 0, 1);
+            char s[32];
+            std::snprintf(s, sizeof s, "%.3f", clampf(float(number(a, 2)), 0, 60000) / 1000);
+            return tell(world, on, "fade", s, shade_), Value();
+        }
+        if (name == "numAIsInVolume") return Value::of(double(peopleIn(world, *e)));
+        // Joints go by their names; where they are is a guess from the height.
+        if (name == "getJointHandle") return Value::of(text(a, 0));
+        if (name == "getJointPos") {
+            const std::string joint = lowerName(text(a, 0));
+            const float part = joint.find("head") != std::string::npos ? 0.95f : joint.find("neck") != std::string::npos ? 0.9f : joint.find("spine") != std::string::npos ? 0.65f : 0.5f;
+            return Value::of(e->origin + Vec3{0, 0, e->actor ? e->actor->box.max.z * part : 0});
+        }
+        if (name.rfind("action_", 0) == 0) return act(world, t, *e, name, a), Value();
         if (name == "getHealth") return Value::of(e->actor ? double(e->actor->health) : 0.0);
         // What is seen and heard.
-        if (name == "startSoundShader") return tell(world, on, "script sound " + text(a, 1), text(a, 0)), Value();
+        if (name == "startSoundShader") return tell(world, on, "script sound " + text(a, 1), text(a, 0)), Value::of(double(kSound));
         if (name == "stopSound") return tell(world, on, "script sound " + text(a, 0), ""), Value();
         if (name == "fadeSound") return tell(world, on, "script fade " + text(a, 0), "", float(number(a, 1))), Value();
-        if (name == "playVoiceOver") return tell(world, on, "script say " + text(a, 2), text(a, 0)), Value();
+        if (name == "playVoiceOver") return tell(world, on, "script say " + text(a, 2), text(a, 0)), Value::of(double(kLine));
+        if (name == "startVoiceOver") return tell(world, on, "script say ", text(a, 1)), Value();
+        if (name == "accelSound") return tell(world, on, "script sound body", text(a, 0)), Value();
+        if (name == "isPlayingSound") {
+            const auto s = speakers_.find(on);
+            return Value::of((s != speakers_.end() && s->second.on) || soundPlays(*e));
+        }
+        if (name == "startFX" || name == "stopFX") return tell(world, on, "script fx", text(a, 0), name == "startFX"), Value();
+        if (name == "setLinearVelocity" || name == "setAngularVelocity") {
+            const Vec3 v = vector(a, 0);
+            char s[96];
+            std::snprintf(s, sizeof s, "%.4g %.4g %.4g", double(v.x), double(v.y), double(v.z));
+            return tell(world, on, name == "setLinearVelocity" ? "throw" : "script spin", s), Value();
+        }
+        if (name == "endDefib") return {};
         if (name == "setColor") {
             Vec3 c;
             for (int i = 0; i < 3; ++i) c[i] = clampf(float(number(a, size_t(i))), -16, 16);
@@ -686,13 +804,6 @@ private:
         if (name == "setSoundShader") return speakerOf(*e).sound = text(a, 0), Value();
         if (name == "setLooping" || name == "setNonLooping") return speakerOf(*e).loops = name == "setLooping", Value();
         if (name == "setHighlight") return tell(world, on, "script highlight", "", number(a, 0) != 0), Value();
-        if (name == "setLinearVelocity") {
-            const Vec3 v = vector(a, 0);
-            char s[96];
-            std::snprintf(s, sizeof s, "%.1f %.1f %.1f", double(v.x), double(v.y), double(v.z));
-            return tell(world, on, "throw", s), Value();
-        }
-        if (name == "setAngularVelocity") return {};  // what is thrown tumbles by itself
         // Nothing here asks what a thing is made of.
         if (name == "getContents") return Value::of(0.0);
         if (name == "setContents" || name == "addContentsFlag" || name == "removeContentsFlag" || name == "setShaderParm") return {};
@@ -719,8 +830,10 @@ private:
 
     std::shared_ptr<Link> link_;
     const Program& p_;
-    bool begun_ = false, ran_ = false;
+    bool begun_ = false, ran_ = false, restored_ = false;
     int lastThread_ = 0, nested_ = 0;
+    bool held_ = false;  // the player
+    float shade_ = 0;    // how dark his view is
     std::vector<Value> globals_;
     std::unordered_map<std::string, EntityId> byName_;  // also of those that are not in the level now
     std::map<EntityId, Object> objects_;
@@ -733,7 +846,7 @@ private:
 };
 
 // An entity that names an object of the script, or one of its functions to call.
-class Scripted : public EntityLogic {
+class Scripted : public Attached {
 public:
     Scripted(std::shared_ptr<Machine::Link> link, std::string function) : link_(std::move(link)), function_(std::move(function)) {}
 

@@ -5,6 +5,7 @@
 
 #include "engine/anim/pose.h"
 #include "engine/game/play/enemy_turret.h"
+#include "engine/game/world/entities_regime.h"
 #include "engine/game/play/part.h"
 #include "engine/game/play/weapon_upgrades.h"
 #include "engine/game/world/entities.h"

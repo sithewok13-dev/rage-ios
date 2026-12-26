@@ -397,7 +397,16 @@ Objective Story::objective(World& world) {
     const auto nextJob = [&](std::string& found, int& most) -> const Entity* {
         most = -1;
         const auto offered = [&](const Interactions& all) -> const std::string* {
-            const TalkChoice c = chooseTalk(all, jobs_, query(), heard_);
+            TalkChoice c = chooseTalk(all, jobs_, query(), heard_);
+            // What is over on the way there hides what comes after it.
+            Interactions rest;
+            if (c.what == TalkChoice::What::Offer && byApproach(decls_, c.item->job)) {
+                rest = all;
+                const std::ptrdiff_t past = c.item - all.list.data() + 1;
+                rest.list.erase(rest.list.begin(), rest.list.begin() + past);
+                c = chooseTalk(rest, jobs_, query(), heard_);
+                return c.what == TalkChoice::What::Offer ? &all.list[size_t(c.item - rest.list.data() + past)].job : nullptr;
+            }
             return c.what == TalkChoice::What::Offer ? &c.item->job : nullptr;
         };
         const Entity* giver = nullptr;
@@ -433,6 +442,27 @@ Objective Story::objective(World& world) {
         }
         return giver;
     };
+    // A job without a note of its own: one that is done leads to whom it names, and one that wants a thing to that,
+    // where it lies here.
+    const auto quietly = [&](bool things) -> bool {
+        for (const auto& [name, state] : jobs_.states()) {
+            const Field* job = state == JobState::ReadyToTurnIn || state == JobState::Accepted ? decls_.find("job", name) : nullptr;
+            if (!job || job->text("edit.jobType") == "JOBTYPE_DATAMANAGEMENT" || job->text("edit.jobType").compare(0, 16, "JOBTYPE_OPTIONAL") == 0) continue;
+            if (state == JobState::ReadyToTurnIn) {
+                const std::string who = job->text("edit.completeNPCName");
+                for (const Entity& e : world.entities())
+                    if (!who.empty() && isFriendly(e) && e.present() && e.fields.text("npcName") == who) return o.job = name, o.personKey = who, there(&e);
+                continue;
+            }
+            for (const Field* c : job->list("edit.completion")) {
+                const std::string item = things && c->text("completion") == "JOBCOMPLETE_ITEM" ? c->text("inventoryDecl") : "";
+                if (query().itemCount(item) >= std::max(1, int(clampf(float(c->number("count", 1)), 0, 1e6f)))) continue;
+                for (const Entity& e : world.entities())
+                    if (!item.empty() && e.present() && sameName(e.fields.text("inventoryDecl"), item)) return o.job = name, o.noteKey = c->text("triggerMessage"), there(&e);
+            }
+        }
+        return false;
+    };
     // The newest note, but a job may leave one about another that nobody took. The main story comes first: what is only
     // done for its own sake, sometimes taken without a question, must not lead away from it.
     std::string newest, aside;
@@ -467,7 +497,7 @@ Objective Story::objective(World& world) {
         return false;
     };
     if (newest.empty()) {
-        if (background(true)) return o;
+        if (background(true) || quietly(true)) return o;
         // Else somebody may have a job that the rest of the story waits for.
         std::string next;
         int waiting = -1;
@@ -517,7 +547,7 @@ Objective Story::objective(World& world) {
     // Or it takes another job first, and somebody here has that.
     std::string next;
     int waiting = -1;
-    if (!o.hasPlace) there(nextJob(next, waiting));
+    if (!o.hasPlace && !quietly(false)) there(nextJob(next, waiting));
     return o;
 }
 

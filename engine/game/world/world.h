@@ -82,6 +82,7 @@ struct Actor {
     float health = 100, maxHealth = 100;
     bool dead = false;
     bool inCombat = false;  // set by the AI code; the encounter group manager counts it
+    EntityId enemy = kNoEntity;  // whom it fights, set by the AI code; not saved
     bool unhurt = false;    // nothing takes health from him now, because a script says so
     std::string group;      // encounter group
 };
@@ -142,6 +143,7 @@ struct Entity {
     bool hidden = false;
     bool thinking = false;  // gets tick(); see World::think
     bool activatable = true;  // otherwise nothing sets it off, nor does it notice who touches it
+    bool touchable = true;    // otherwise only the latter; scripts switch it with enable and disable
     Vec3 origin;
     Axis axis;
     EntityId bindParent = kNoEntity;  // moves along with this entity
@@ -222,6 +224,7 @@ public:
     // The same for a script object, by scriptObject.type. Its activate() is what the script calls onTrigger; its
     // timers are set with afterScript. Also for a function that entities name in `call`: each of them has one of these,
     // whose called() is the function.
+    // "main" is for the level as a whole.
     // With `map`, "prison", only for that level, where it comes before one for all: scripts share names.
     void registerScript(const std::string& type, Factory factory, const std::string& map = {}) { scripts_[lowerName(map.empty() ? type : map + "/" + type)] = std::move(factory); }
 
@@ -266,6 +269,7 @@ public:
     // The things that can be struck and are there, within some distance.
     std::vector<EntityId> strikeablesNear(Vec3 at, float distance) const;
     void setInCombat(EntityId entity, bool inCombat);
+    void setEnemy(EntityId entity, EntityId enemy);  // kNoEntity: nobody
     void finishCinematic(EntityId camera);
     void setTransform(EntityId entity, Vec3 origin, const Axis& axis);  // carries bound entities along
 
@@ -273,6 +277,12 @@ public:
     void setPlayerDriving(bool driving) { driving_ = driving; }
     bool playerDriving() const { return driving_; }
     // Where the player looks, for those who want to be looked at. Without it: ahead, at the height of his eyes.
+    // Lifts and the like that take whoever stands within `radius` of one end to the other, for finding the way.
+    struct Passage {
+        Vec3 a, b;
+        float radius;
+    };
+    std::vector<Passage>& passages() { return passages_; }
     void setPlayerView(Vec3 eye, Vec3 direction) { view_ = {eye, direction}; }
     std::pair<Vec3, Vec3> playerView() const;
     // What the player has, for the classes that ask. Without it the player has nothing.
@@ -323,6 +333,7 @@ public:
     // Members of an encounter group, for the group manager.
     struct GroupCount {
         int alive = 0, dead = 0, inCombat = 0;
+        int withEnemy = 0, withPlayer = 0;  // those who fight without saying whom fight the player
     };
     GroupCount countGroup(std::string_view group) const;
     // Changes whenever countGroup could give a new answer.
@@ -365,6 +376,7 @@ private:
     JobLog& jobs_;
     std::unordered_map<std::string, Factory> factories_, scripts_;
     std::unordered_map<std::string, std::shared_ptr<const ClipVolume>> clipCache_;
+    std::vector<Passage> passages_;
     ClipSource clips_;
     WorldOptions options_;
     std::string map_;
@@ -399,8 +411,11 @@ void registerMissionClasses(World& world);  // entities.cpp
 void registerScriptObjects(World& world);   // entities_script.cpp
 void registerEffectClasses(World& world);   // entities_effects.cpp
 void registerSpawnClasses(World& world);    // entities_spawn.cpp
+void registerEncounterClasses(World& world);  // encounters.cpp
 void registerRegimeClasses(World& world);   // entities_regime.cpp
 void registerCommonClasses(World& world);   // entities_common2.cpp
+void registerSubwayTownClasses(World& world);  // entities_subwaytown.cpp
+void registerMutantCaveClasses(World& world);  // entities_mutantcave.cpp
 
 // Seconds to whole steps, rounded up; at least 1.
 uint64_t ticksFor(double seconds);

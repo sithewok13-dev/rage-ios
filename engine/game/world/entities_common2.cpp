@@ -52,7 +52,8 @@ class DamageTriggerLogic : public TriggerLogic {
         health_ -= s.amount;
         if (health_ > 0) return true;
         health_ = float(f.number("health"));
-        tryFire(world, self, f.boolean("passAttackerToActivatedTargets") ? s.by : world.player());
+        // Scripts ask whether it was this one that set them off.
+        tryFire(world, self, f.boolean("passAttackerToActivatedTargets") ? s.by : self.id);
         return true;
     }
     static bool wants(const Field& f, const std::string& damage) {

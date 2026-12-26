@@ -52,13 +52,13 @@ struct Rig {
           world(decls, jobs) {
         files["entitydef/none"] = "{ edit = { } }";
     }
-    bool load(const std::string& entities, WorldOptions o = {}) {
+    bool load(const std::string& entities, WorldOptions o = {}, const std::string& map = "game/test") {
         const auto clips = [](const std::string& name, ClipVolume& v) {
             if (name != "test/box") return false;
             v.pieces.push_back({{{-50, -50, 0}, {50, 50, 100}}, {}});
             return true;
         };
-        const bool ok = world.load("Version 3\n" + entity("start", "idPlayerStart", at(5000, 0, 0)) + entities, "game/test", clips, std::move(o), error);
+        const bool ok = world.load("Version 3\n" + entity("start", "idPlayerStart", at(5000, 0, 0)) + entities, map, clips, std::move(o), error);
         if (!ok) std::printf("%s\n", error.c_str());
         return ok;
     }
