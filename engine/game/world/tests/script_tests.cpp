@@ -208,7 +208,7 @@ TEST(small_targets_do_their_part) {
                               entity("on", "idTarget_EnableTarget", targets({"t"})) + entity("off", "idTarget_MakeActivatable", "makeActivatable = false; " + targets({"t"})) +
                               entity("place", "idTarget_GiveSpecialEvent_Area", "areaDecl = \"areas/x\";") + entity("nowhere", "idTarget_GiveSpecialEvent_Area", "") +
                               entity("fan", "idFuncRotate", "rotateSpeed = { pitch = 0; yaw = 90; }") +
-                              entity("blast", "idTarget_ApplyExplosionImpulse", at(1000, 0, 48) + "impulse = 0; radius = { value = 500; } damageDecl = \"damage/big\";") + entity("near", "idAI2", at(1100, 0, 0)) +
+                              entity("blast", "idTarget_ApplyExplosionImpulse", at(1000, 0, 48) + "impulse = 0; radius = { value = 500; } damageDecl = \"damage/big\";") + entity("near", "idAI2", at(1100, 0, 0)) + entity("board", "idProp_Breakable", at(1200, 0, 0) + kBox) +
                               entity("far", "idAI2", at(1600, 0, 0)) + entity("page", "idTarget_TutorialGui", "declTutorial = \"x\"; " + targets({"voice"})) +
                               entity("voice", "idTarget_StartSoundShader", "soundToPlay = \"NULL\"; voToPlay = \"somebody/line\";") + entity("hold", "idTarget_EquipItem", "itemToEquip = \"weapon/pistol\";");
     Rig r;
@@ -228,7 +228,7 @@ TEST(small_targets_do_their_part) {
     r.steps(30);
     r.take();
     CHECK(r.count(Type::ScriptCall, "t") == 0 && r.count(Type::Signal, "area") == 1 && r.count(Type::Signal, "voice") == 1 && r.count(Type::Signal, "equip") == 1);
-    CHECK(r.world.find("near")->actor->dead && !r.world.find("far")->actor->dead);
+    CHECK(r.world.find("near")->actor->dead && !r.world.find("far")->actor->dead && !r.world.find("board")->present());
     reload(r, level);  // it is still on
     r.world.setPlayerDriving(true);
     r.steps(5);
