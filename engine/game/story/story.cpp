@@ -638,6 +638,14 @@ Objective Story::objective(World& world) {
     // The newest note, but a job may leave one about another that nobody took. The main story comes first: what is only
     // done for its own sake, sometimes taken without a question, must not lead away from it.
     std::string newest, aside;
+    // Unless this is the level for it, and not for the other.
+    const auto here = [&](const std::string& note) {
+        const Field* d = decls_.find("jobnotes", note);
+        const Field* job = d ? decls_.find("job", d->text("edit.jobDeclReference")) : nullptr;
+        for (const std::string& m : job ? job->names("edit.relevantMaps") : std::vector<std::string>())
+            if (const std::string map = lowerName(m); map == "maps/" + lowerName(world.map()) + ".map" && jobs_.state(d->text("edit.jobDeclReference")) == JobState::Accepted) return true;
+        return false;
+    };
     for (const std::string& n : jobs_.notes()) {
         const Field* d = decls_.find("jobnotes", n);
         if (!d) continue;  // a level names one that is not there
@@ -670,6 +678,7 @@ Objective Story::objective(World& world) {
         }
         return false;
     };
+    if (!aside.empty() && here(aside) && !here(newest)) newest = aside;
     if (newest.empty()) {
         if (background(true) || quietly(true)) return o;
         // Else somebody may have a job that the rest of the story waits for.
@@ -803,6 +812,7 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
     const bool ready = jobs_.state(o.job) == JobState::ReadyToTurnIn;
     if (firstOf(*job, ready ? "edit.readyToTurnInMiniMapCompletionEnt" : "edit.acceptedMiniMapTravelEnt")) return o;
 
+    const std::set<std::string> maps = mapsOf(*job);  // it is about these
     // Ways out, by where they go.
     const auto wayOut = [&](const std::function<bool(const std::string&)>& is) { return there(this->wayOut(world, is)); };
     if (ready) {
@@ -818,7 +828,8 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
             const std::string who = job->text("edit.completeNPCName");
             for (const Entity& e : world.entities())
                 if (!who.empty() && isFriendly(e) && e.present() && e.fields.text("npcName") == who) return there(&e), o;
-            wayOut(isOpenCountry);
+            // A mission below a town leads back into the town: by what the job names, or else by any way there is.
+            if (!wayOut(isOpenCountry) && !wayOut([&](const std::string& map) { return map != map_ && maps.count(map) != 0; })) wayOut([&](const std::string& map) { return map != map_; });
         }
         return o;
     }
@@ -830,7 +841,6 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
         const Field* other = now == JobState::Accepted || now == JobState::ReadyToTurnIn ? decls_.find("job", part) : nullptr;
         if (other && ((now == JobState::ReadyToTurnIn && firstOf(*other, "edit.readyToTurnInMiniMapCompletionEnt")) || firstOf(*other, "edit.acceptedMiniMapTravelEnt"))) return o;
     }
-    const std::set<std::string> maps = mapsOf(*job);  // it is about these
     const bool here = maps.count(map_) != 0;
     // In the level that it is all about: where it goes on, if one note comes after the other there.
     if (here)
@@ -873,6 +883,15 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
                 }
         }
     }
+    // Where the note is given that takes the place of this one: whoever comes there has done what this one says.
+    if (maps.count(map_))
+        for (const Entity& giver : world.entities()) {
+            const Field* next = giver.className == "idTarget_GiveJobNote" && giver.active ? decls_.find("jobnotes", giver.fields.text("jobNote")) : nullptr;
+            if (!next || !sameName(next->text("edit.removeNote"), newest)) continue;
+            for (const Entity& e : world.entities())
+                if (e.present() && (e.clip || !e.fields.text("inventoryDecl").empty()) && std::any_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return sameName(t, giver.name); }) && there(&e)) return o;
+            return there(&giver), o;
+        }
     // Not out of a level that has not brought yet what it is there for, whoever sent the player.
     for (const auto& [name, state] : jobs_.states())
         if (const Field* under = state == JobState::Accepted ? decls_.find("job", name) : nullptr; under && mapsOf(*under).count(map_)) return o;

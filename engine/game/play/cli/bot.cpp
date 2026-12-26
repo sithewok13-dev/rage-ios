@@ -27,6 +27,62 @@ Bandit* Bot::nearest(bool seen) const {
     return best;
 }
 
+bool Bot::rearm(GameInput& in) {
+    change_ -= kStep;
+    const HudState hud = game_.hud();
+    if (hud.clip + hud.reserve > 0) return true;
+    // Another kind of round for the same one first.
+    if (hud.ammoKinds > 1) {
+        if (change_ <= 0) in.nextAmmo = true, change_ = 1.5f;
+        return true;
+    }
+    const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
+    for (size_t i = 0; i < all.size(); ++i) {
+        if (all[i].clip + (all[i].ammo.empty() ? 0 : game_.inventory().count(all[i].ammo)) <= 0) continue;
+        if (change_ <= 0) in.weapon = int(i), change_ = 1.5f;
+        return true;
+    }
+    return false;
+}
+
+bool Bot::find(float within, const std::vector<Vec3>& except, Vec3& at) const {
+    const Vec3 feet = game_.playerFeet();
+    float best = within;
+    const auto look = [&](Vec3 p) {
+        const float d = length(p - feet);
+        if (d >= best || std::fabs(p.z - feet.z) > 150) return;
+        for (const Vec3& e : except)
+            if (length(p - e) < 30) return;
+        best = d, at = p;
+    };
+    for (const Entity& e : game_.world().entities()) {
+        const std::string item = e.fields.text("inventoryDecl");
+        if (e.present() && (item.rfind("ammo/", 0) == 0 || item.rfind("weapon/", 0) == 0 || item.rfind("throwable/", 0) == 0 || item.rfind("inventory/health", 0) == 0)) look(e.origin);
+    }
+    for (const std::unique_ptr<Bandit>& b : game_.bandits())
+        if (const Entity* e = game_.world().get(b->entity()); e && e->present() && b->dead() && !b->searched) look(b->feet());
+    return best < within;
+}
+
+std::vector<Aabb> Bot::dangers() const {
+    std::vector<Aabb> out;
+    if (!thrifty) return out;
+    for (const Entity& e : game_.world().entities())
+        if (e.className == "idTrigger_Hurt" && e.present() && e.activatable && e.touchable && e.clip && e.clipBounds.valid() && (!e.logic || !e.logic->idle())) out.push_back(e.clipBounds);
+    return out;
+}
+
+void Bot::keepOut(GameInput& in, const std::vector<Aabb>& of) const {
+    const Vec3 feet = game_.playerFeet(), ahead{std::cos(game_.yaw()), std::sin(game_.yaw()), 0}, side{ahead.y, -ahead.x, 0};
+    const Vec3 way = ahead * in.forward + side * in.right;
+    if (flat(way) < 0.05f) return;
+    const auto within = [&](const Aabb& b, Vec3 p) {
+        return p.x > b.min.x - 20 && p.x < b.max.x + 20 && p.y > b.min.y - 20 && p.y < b.max.y + 20 && p.z < b.max.z && p.z + 88 > b.min.z;
+    };
+    for (const Aabb& b : of)
+        if (!within(b, feet) && (within(b, feet + normalize(way) * 25) || within(b, feet + normalize(way) * 50))) in.forward = in.right = 0;
+}
+
 void Bot::turn(GameInput& in, float yaw, float pitch, float rate) {
     in.yaw = clampf(std::remainder(yaw - game_.yaw(), 2 * kPi), -rate * kStep, rate * kStep);
     in.pitch = clampf(pitch - game_.pitch(), -rate * kStep, rate * kStep);
@@ -62,8 +118,9 @@ GameInput Bot::straight(Vec3 goal) {
     turn(in, std::atan2(d.y, d.x), 0, 6);
     const float off = std::remainder(std::atan2(d.y, d.x) - game_.yaw(), 2 * kPi);
     in.forward = std::cos(off), in.right = -std::sin(off), in.sprint = flat(d) > 300;
+    if (game_.climbing() && d.z < -20) in.forward = -in.forward, in.right = -in.right;  // down a ladder leads away from it
     watchProgress();
-    if (stuck_ > 0.1f && game_.hud().prompt == "Open") in.use = int(game_.seconds() * 6) % 2 == 0;
+    if (const std::string p = game_.hud().prompt; stuck_ > 0.1f && (p == "Open" || p == "Unlock")) in.use = int(game_.seconds() * 6) % 2 == 0;
     if (stuck_ > 0.4f) in.jump = int(game_.seconds() * 3) % 2 == 0;
     if (stuck_ > 1.2f) startAround();
     goAround(in);
@@ -74,7 +131,8 @@ GameInput Bot::straight(Vec3 goal) {
 // Trembling between two rocks is no progress either.
 void Bot::watchProgress() {
     const Vec3 feet = game_.playerFeet();
-    if (flat(feet - lastFeet_) > 10 || game_.climbing()) lastFeet_ = feet, stuck_ = 0;
+    // On a ladder one may hang without getting anywhere too; a jump lets go of it.
+    if (flat(feet - lastFeet_) > 10 || (game_.climbing() && std::fabs(feet.z - lastFeet_.z) > 10)) lastFeet_ = feet, stuck_ = 0;
     else stuck_ += kStep;
 }
 
@@ -143,14 +201,64 @@ GameInput Bot::fromStand() {
         }
         return in;
     }
+    // By what shows: the sight sways with the hand.
+    const GameView view = game_.view();
     const Vec3 d = at - game_.playerEye();
-    turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 3);
+    const float aside = std::remainder(std::atan2(d.y, d.x) - view.yaw, 2 * kPi), above = std::atan2(d.z, flat(d)) - view.pitch;
+    turn(in, game_.yaw() + aside, game_.pitch() + above, 3);
     in.aim = !hud.reloading;
     // As steady as a hand is: within the width of a chest.
-    const float off = std::max(std::fabs(std::remainder(std::atan2(d.y, d.x) - game_.yaw(), 2 * kPi)), std::fabs(std::atan2(d.z, flat(d)) - game_.pitch()));
+    const float off = std::max(std::fabs(aside), std::fabs(above));
     watching_ = off * distance < 14 ? watching_ + kStep : 0;
     if (watching_ > 0.25f && hud.aim > 0.95f && trigger_ <= 0 && hud.clip > 0 && !hud.reloading) in.fire = true, trigger_ = 0.5f;
     return in;
+}
+
+bool Bot::seenFrom(Vec3 feet) const {
+    for (const std::unique_ptr<Bandit>& b : game_.bandits()) {
+        const Entity* e = game_.world().get(b->entity());
+        if (!e || !e->present() || b->dead() || b->friendly() || length(b->feet() - feet) > 2500) continue;
+        for (const float up : {30.0f, 64.0f})
+            if (game_.solids().sees(b->eye(), feet + Vec3{0, 0, up})) return true;
+    }
+    return false;
+}
+
+bool Bot::hides(GameInput& in) {
+    const HudState hud = game_.hud();
+    const Vec3 feet = game_.playerFeet();
+    const NavMesh& nav = game_.assets().nav;
+    noHide_ -= kStep;
+    if (nav.empty()) return false;
+    if (!hiding_) {
+        if (noHide_ > 0 || hud.health > 55 || !seenFrom(feet)) return false;
+        NavOptions o;
+        o.maxDrop = 100, o.snapDistance = 60;
+        const std::vector<Aabb> shut = game_.solids().obstacles(Mover::Player);
+        o.obstacles = shut.data(), o.obstacleCount = shut.size();
+        float best = 900;
+        NavPath way;
+        for (const float r : {120.0f, 240.0f, 400.0f, 600.0f})
+            for (int k = 0; k < 12; ++k) {
+                const float a = float(k) * kPi / 6;
+                const NavHit spot = nav.nearest(feet + Vec3{std::cos(a), std::sin(a), 0} * r, 60);
+                if (!spot || length(spot.position - feet) >= best || seenFrom(spot.position)) continue;
+                if (!nav.findPath(feet, spot.position, o, scratch_, way) || !way.complete) continue;
+                float l = 0;
+                for (size_t i = 1; i < way.points.size(); ++i) l += length(way.points[i].position - way.points[i - 1].position);
+                if (l < best) best = l, hideAt_ = spot.position, path_ = way, hiding_ = true;
+            }
+        if (!hiding_) return noHide_ = 2, false;
+        next_ = 1, hideFor_ = 25, repath_ = 1e9f;
+    }
+    hideFor_ -= kStep;
+    const bool there = flat(hideAt_ - feet) < 30;
+    in.heal = hud.health < 70 && int(game_.seconds() * 4) % 2 == 0;
+    in.reload = hud.clip < 20 && hud.reserve > 0 && !hud.reloading;
+    // Until it is well again. Whoever has found it is dealt with first.
+    if (hideFor_ <= 0 || hud.health > 90 || (there && seenFrom(feet))) return hiding_ = false, noHide_ = 2, repath_ = 0, path_.points.clear(), false;
+    if (!there) follow(in, hideAt_), in.sprint = true;
+    return true;
 }
 
 GameInput Bot::toward(Vec3 goal, bool fight) {
@@ -165,6 +273,9 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
     const HudState hud = game_.hud();
     in.heal = hud.health < 45 && int(game_.seconds() * 4) % 2 == 0;
 
+    const std::vector<Aabb> hot = dangers();
+    if (thrifty) rearm(in);
+    if (able && fight && hides(in)) return keepOut(in, hot), in;
     // Without rounds it is better to keep going.
     Bandit* enemy = fight && hud.clip + hud.reserve > 0 ? nearest(true) : nullptr;
     if (enemy) {
@@ -177,7 +288,11 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
         const float off = std::fabs(std::remainder(std::atan2(d.y, d.x) - game_.yaw(), 2 * kPi));
         in.aim = length(d) > 300;
-        if (watching_ > 0.3f && off < 0.04f && trigger_ <= 0 && hud.clip > 0 && !hud.reloading) in.fire = true, trigger_ = 0.32f;
+        if (able && game_.gun().def().automatic) {
+            // Half a second at a time, so that the kick does not carry it away.
+            const float wide = std::max(0.04f, 14 / std::max(60.0f, length(d)));
+            in.fire = watching_ > 0.3f && off < wide && hud.clip > 0 && !hud.reloading && std::fmod(watching_, 0.75f) < 0.5f;
+        } else if (watching_ > 0.3f && off < 0.04f && trigger_ <= 0 && hud.clip > 0 && !hud.reloading) in.fire = true, trigger_ = 0.32f;
         if (strafeFor_ <= 0) strafe_ = -strafe_, strafeFor_ = 0.9f;
         in.right = strafe_ * 0.8f;
         if (length(d) < 220) in.forward = -1;
@@ -190,6 +305,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         }
         in.reload = hud.clip <= 0 && hud.reserve > 0 && !hud.reloading;
         path_.points.clear();
+        keepOut(in, hot);
         return in;
     }
     watching_ = 0;
@@ -197,9 +313,10 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
 
     if (repath_ <= 0 || lengthSq(goal - pathGoal_) > 100 * 100) {
         NavOptions o;
-        o.maxDrop = 250, o.moves |= navMoveBit(NavMove::Door);
+        o.maxDrop = 250, o.moves |= navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
         // Settlers do not step aside, except that one may be the goal.
-        std::vector<Aabb> obstacles = game_.solids().obstacles(Mover::Player);
+        std::vector<Aabb> obstacles = hot;
+        for (const Aabb& b : game_.solids().obstacles(Mover::Player)) obstacles.push_back(b);
         const size_t things = obstacles.size();
         for (const LevelSolids::Body& b : game_.solids().bodies)
             if (flat(b.feet - goal) > 70 && flat(b.feet - feet) > b.radius + 18) obstacles.push_back({b.feet - Vec3{b.radius, b.radius, 0}, b.feet + Vec3{b.radius, b.radius, b.height}});
@@ -212,9 +329,17 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         // Some shafts are to be jumped into.
         if (noWay_) o.maxDrop = 420, noWay_ = !nav.findPath(feet, goal, o, scratch_, path_);
         // Some things only go once one has walked up to them.
-        if (noWay_ && things) o.obstacleCount = 0, noWay_ = !nav.findPath(feet, goal, o, scratch_, path_);
+        if (noWay_ && things > hot.size()) o.obstacleCount = hot.size(), noWay_ = !nav.findPath(feet, goal, o, scratch_, path_);
         pathGoal_ = goal, next_ = 1, repath_ = 1;
     }
+    follow(in, goal);
+    keepOut(in, hot);
+    return in;
+}
+
+// The way that was found.
+void Bot::follow(GameInput& in, Vec3 goal) {
+    const Vec3 feet = game_.playerFeet();
     Vec3 to = goal;
     while (next_ < path_.points.size() && flat(path_.points[next_].position - feet) < 22) ++next_;
     if (next_ < path_.points.size()) {
@@ -222,18 +347,17 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         in.jump = path_.points[next_].move == NavMove::BarrierUp && flat(to - feet) < 70;
     }
     const Vec3 d = to - feet;
-    if (flat(d) < 6) return in;
+    if (flat(d) < 6) return;
     const float yaw = std::atan2(d.y, d.x), off = std::remainder(yaw - game_.yaw(), 2 * kPi);
     turn(in, yaw, 0, 6);
     in.forward = std::cos(off), in.right = -std::sin(off);
     in.sprint = flat(goal - feet) > 400;
     // Doors, and whatever else stops it.
     watchProgress();
-    if (stuck_ > 0.1f && game_.hud().prompt == "Open") in.use = int(game_.seconds() * 6) % 2 == 0;
+    if (const std::string p = game_.hud().prompt; stuck_ > 0.1f && (p == "Open" || p == "Unlock")) in.use = int(game_.seconds() * 6) % 2 == 0;
     if (stuck_ > 0.7f) in.jump = int(game_.seconds() * 3) % 2 == 0;
     if (stuck_ > 1.4f) startAround();
     goAround(in);
-    return in;
 }
 
 }  // namespace rage::game

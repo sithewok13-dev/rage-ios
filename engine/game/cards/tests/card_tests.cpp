@@ -1,6 +1,7 @@
 // The card game with made-up cards; the field names are those of the game's decls.
 #include <algorithm>
 #include <map>
+#include <set>
 
 #include "engine/game/cards/card_match.h"
 #include "tests/check.h"
@@ -125,6 +126,24 @@ TEST(a_deck_keeps_to_its_points_and_size) {
     DeckPlan none(0);
     none.fill({a, b});
     CHECK(none.cards().empty());
+}
+
+TEST(an_easy_opponent_goes_easy_on_a_beginner) {
+    std::vector<CardDef> theirs, few, many;
+    for (int i = 0; i < 8; ++i) theirs.push_back(make(card(5, 10, 3), "t" + std::to_string(i)));
+    for (int i = 0; i < 4; ++i) few.push_back(make(card(5, 10, 3), "m" + std::to_string(i)));
+    for (int i = 0; i < 8; ++i) many.push_back(make(card(5, 10, 3), "m" + std::to_string(i)));
+    std::set<std::string> seen;
+    for (uint32_t seed = 0; seed < 50; ++seed) {
+        const std::vector<CardDef> some = easedDeck(theirs, 0, few, 4, seed);
+        CHECK(some.size() == size_t(40 + kEasePoints) / 10);
+        for (const CardDef& c : some) seen.insert(c.name);
+        CHECK(easedDeck(theirs, 0, few, 7, seed).size() == 7);  // never fewer than the player lays out
+    }
+    CHECK(seen.size() == theirs.size());
+    // Whoever only leaves his good cards at home, and whoever plays for more, gets all of them.
+    CHECK(easedDeck(theirs, 0, many, 1, 1).size() == 8 && easedDeck(theirs, 1, few, 4, 1).size() == 8);
+    CHECK(easedDeck({}, 0, few, 4, 1).empty() && easedDeck(theirs, 0, {}, 0, 1).size() == 1);
 }
 
 TEST(clubs_hit_what_lies_opposite) {

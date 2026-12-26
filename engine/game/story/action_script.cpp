@@ -1,5 +1,7 @@
 #include "engine/game/story/action_script.h"
 
+#include "engine/game/world/entities_spawn.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -180,14 +182,23 @@ bool SceneLogic::has(const std::string& actor) const {
     return std::any_of(runs_.begin(), runs_.end(), [&](const Run& r) { return r.actor == actor; });
 }
 
+std::vector<std::string> SceneLogic::actors() const {
+    std::vector<std::string> names;
+    for (const Run& r : runs_) names.push_back(r.actor);
+    return names;
+}
+
 void SceneLogic::drop(const std::string& actor) {
     runs_.erase(std::remove_if(runs_.begin(), runs_.end(), [&](const Run& r) { return r.actor == actor; }), runs_.end());
 }
 
 void SceneLogic::activate(World& world, Entity& self, EntityId) {
     std::vector<Entity*> actors;
-    for (const std::string& t : self.targets)
-        if (Entity* e = world.find(t); e && e->actor && !e->actor->dead) actors.push_back(e);
+    for (const std::string& t : self.targets) {
+        Entity* e = world.find(t);
+        if (e && !e->actor) e = world.get(lastSpawned(world, e->id));  // meant is who came from there
+        if (e && e->actor && !e->actor->dead) actors.push_back(e);
+    }
     // Of several that stand for the same person, the one who is to be seen.
     if (std::any_of(actors.begin(), actors.end(), [](const Entity* e) { return e->present(); }))
         actors.erase(std::remove_if(actors.begin(), actors.end(), [](const Entity* e) { return !e->present(); }), actors.end());
@@ -256,6 +267,27 @@ void SceneLogic::resumed(World&, Entity&) {
     for (Run& r : runs_)
         // Nobody is on his way any more, and no line is being said: that step begins anew.
         if (r.step < steps_.size() && steps_[r.step].kind != Kind::Wait) r.ticks = 0;
+}
+
+bool isManner(const SceneStep& step) {
+    switch (step.kind) {
+    case Kind::Abort:
+    case Kind::Gait:
+    case Kind::Ready:
+    case Kind::Know:
+    case Kind::Harm:
+    case Kind::Focus: return true;
+    default: return false;
+    }
+}
+
+void SceneLogic::remind(World& world, SceneStage& stage) const {
+    for (const Run& r : runs_) {
+        const Entity* const e = world.find(r.actor);
+        if (!e || !e->actor || e->actor->dead || !stage.moves(e->id)) continue;
+        for (size_t i = 0; i < std::min<size_t>(r.step, steps_.size()); ++i)
+            if (isManner(steps_[i])) stage.act(world, e->id, steps_[i], 0);
+    }
 }
 
 SceneLogic* sceneOf(Entity* e) {

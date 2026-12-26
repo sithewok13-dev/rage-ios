@@ -29,7 +29,6 @@ struct WeaponDef {
     // Aiming.
     float zoomFov = 0;            // horizontal, radians; 0 when the weapon cannot zoom
     float zoomSeconds = 0.1f, zoomTurn = 1, zoomMove = 1;
-    bool scope = false;           // one looks through a glass then, and sees neither hands nor weapon
     // How characters use it, in seconds.
     float burstMin = 1, burstMax = 2, pauseMin = 0.25f, pauseMax = 0.5f;
     std::string shotSound, lastShotSound, meleeHitSound;
@@ -54,7 +53,9 @@ struct WeaponDef {
     std::string displayName;      // a string id
     std::string hands;            // the set of the hands' animations: "pistol/", "regimeshotgun/"
     std::string shootPostfix;     // on the names of shooting animations with this ammunition
-    std::vector<std::string> hiddenParts;  // of the hands model: upgrades and other ammunition
+    // Surfaces of the hands model, in lower case: those that are not there with this ammunition or without an upgrade, and
+    // those that are only there while something is loaded. All that any ammunition or upgrade changes are `changingParts`.
+    std::vector<std::string> hiddenParts, loadedParts, changingParts;
     int slot = 0;
     int shellsPerReload = 0;      // loaded a few at a time; 0: all at once
     struct Load {
@@ -62,6 +63,31 @@ struct WeaponDef {
         int clipSize = 0;
     };
     std::vector<Load> loads;      // every kind of ammunition it takes
+
+    // Looking through a scope, closer with every level. Empty: down the sights, as above.
+    struct Scope {
+        float fov = 0;            // horizontal, radians
+        float seconds = 0.2f, turn = 1, move = 1, spread = 1;
+        float settle = 0;         // seconds until the hand is steady
+    };
+    std::vector<Scope> scopes;
+    bool scoped = false;          // aiming shows a scope in place of the hands
+
+    bool silenced = false;
+    bool boltAction = false;      // one stays aimed while the next round goes in
+    bool pierces = false;         // goes through people, up to a wall
+    int burstShots = 1;           // that one pull and one round of ammunition fire,
+    float burstSeconds = 0;       // spread over this time
+    float chargeSeconds = 0;      // the trigger has to be held for so long
+    std::string chargeStopSound;
+    std::string reloadPostfix;    // on the names of reloading animations
+    // Barrels that turn, in radians per second and per second squared.
+    std::string barrel;           // the joint
+    float barrelTop = 0, barrelRate = 0;
+    // Finding a machine for the missile to follow.
+    bool locks = false;
+    float lockSeconds = 1, lockAngle = radians(30.0f), unlockAngle = radians(45.0f), lockRange = 8000;
+    enum class Shine : uint8_t { Powder, Plasma, None } shine = Shine::Powder;  // what its shots look like
 };
 
 // The share of the damage that is left after this distance.
@@ -83,6 +109,7 @@ public:
     struct Result {
         bool fired = false, dry = false, reloadStarted = false, reloadDone = false;
         bool reloadAgain = false;  // the next shells are on their way
+        bool chargeStarted = false, chargeStopped = false;
     };
     void equip(const WeaponDef& def, int clip, int reserve, float reloadSeconds) { equip(def, clip, reserve, ReloadTimes{reloadSeconds, 0.7f, 0}); }
     void equip(const WeaponDef& def, int clip, int reserve, const ReloadTimes& times);
@@ -97,17 +124,32 @@ public:
     void addAmmo(int n) { reserve_ += std::max(0, n); }
     void setReserve(int n) { reserve_ = std::max(0, n); }
     void busy(float seconds) { wait_ = std::max(wait_, seconds), queued_ = false; }  // nothing happens for so long
+    void ready() { wait_ = 0; }
+    bool bursting() const { return left_ > 0; }
+    bool firstShot() const { return def_.burstShots <= 1 || left_ == def_.burstShots - 1; }
     void stopReload() { reload_ = 0, loaded_ = false; }
     bool reloading() const { return reload_ > 0; }
     float zoom() const { return zoom_; }  // 0 from the hip to 1 aimed
+    float charge() const { return def_.chargeSeconds > 0 ? clampf(charge_ / def_.chargeSeconds, 0, 1) : 0; }
+    // The scope. Another level, going round.
+    void nextScope() { if (def_.scopes.size() > 1 && zoom_ > 0.5f) scope_ = (scope_ + 1) % def_.scopes.size(), steady_ = 0; }
+    size_t scope() const { return scope_; }
+    // Aimed all the way: horizontal, radians. 0 if it cannot zoom.
+    float zoomFov() const { return def_.scopes.empty() ? def_.zoomFov : fov_; }
+    float zoomTurn() const { return def_.scopes.empty() ? def_.zoomTurn : def_.scopes[scope_].turn; }
+    float zoomMove() const { return def_.scopes.empty() ? def_.zoomMove : def_.scopes[scope_].move; }
+    float unsteady() const;  // 1 just aimed .. 0 settled; for a scope that has to settle
     const WeaponDef& def() const { return def_; }
 
 private:
     WeaponDef def_;
     int clip_ = 0, reserve_ = 0;
     float wait_ = 0, reload_ = 0, zoom_ = 0, heat_ = 0;
+    float charge_ = 0, more_ = 0, fov_ = 0, steady_ = 0;
+    int left_ = 0;  // of a burst
+    size_t scope_ = 0;
     ReloadTimes times_;
-    bool held_ = false, queued_ = false, loaded_ = false;  // loaded_: only closing the gun is left
+    bool held_ = false, queued_ = false, loaded_ = false, waits_ = false;  // loaded_: only closing the gun is left
 };
 
 // A direction within `halfAngle` of `forward`, denser towards the middle.

@@ -295,8 +295,42 @@ TEST(nav_obstacles) {
     CHECK(!m.findPath({20, 100, 0}, {380, 100, 0}, o, s, p));
     CHECK(!m.walkStraight({20, 100, 0}, {380, 100, 0}, o).reached);
     CHECK(m.walkStraight({20, 100, 0}, {380, 100, 0}).reached);
+    o.throughObstacle = 30;  // it opens sooner or later
+    CHECK(m.findPath({20, 100, 0}, {380, 100, 0}, o, s, p) && p.seconds > 30 && p.seconds < 70);
+    o.throughObstacle = 0;
     door.min.z = 200, door.max.z = 300;  // overhead
     CHECK(m.findPath({20, 100, 0}, {380, 100, 0}, o, s, p));
+    // The same among many others, which are searched in another way.
+    std::vector<Aabb> many;
+    for (int i = 0; i < 60; ++i) many.push_back(Aabb{{float(i) * 150 - 3000, 900, 0}, {float(i) * 150 - 2900, 1000, 90}});
+    many.push_back(door);
+    o.obstacles = many.data(), o.obstacleCount = many.size();
+    CHECK(m.findPath({20, 100, 0}, {380, 100, 0}, o, s, p));
+    many.back().min.z = 0, many.back().max.z = 90;
+    CHECK(!m.findPath({20, 100, 0}, {380, 100, 0}, o, s, p));
+}
+
+TEST(nav_grid_finds_what_a_plain_search_finds) {
+    std::vector<Aabb> boxes;
+    uint32_t seed = 7;
+    const auto next = [&](float range) { return seed = seed * 1664525 + 1013904223, float(seed >> 12) / 1048576.0f * range; };
+    for (int i = 0; i < 300; ++i) {
+        const Vec3 at{next(5000) - 2500, next(900), next(300)};
+        boxes.push_back({at, at + Vec3{next(400), next(90), next(90)}});
+    }
+    boxes.push_back(Aabb());
+    NavGrid grid;
+    grid.build(boxes.data(), boxes.size());
+    for (int n = 0; n < 200; ++n) {
+        const Vec3 low{next(6000) - 3000, next(1400) - 200, 0}, high = low + Vec3{next(300), next(300), 300};
+        std::vector<bool> found(boxes.size());
+        grid.any(low, high, [&](size_t i) { return found[i] = true, false; });
+        for (size_t i = 0; i < boxes.size(); ++i)
+            if (boxes[i].min.x <= high.x && boxes[i].max.x >= low.x && boxes[i].min.y <= high.y && boxes[i].max.y >= low.y) CHECK(found[i]);
+    }
+    CHECK(!grid.any({9000, 9000, 0}, {9100, 9100, 10}, [](size_t) { return true; }));
+    grid.build(nullptr, 0);
+    CHECK(!grid.any({-9000, -9000, 0}, {9100, 9100, 10}, [](size_t) { return true; }));
 }
 
 TEST(nav_walk) {

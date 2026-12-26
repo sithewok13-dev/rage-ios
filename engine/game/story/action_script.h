@@ -1,5 +1,5 @@
 // Scenes that settlers act out step by step: walk there, say this, wait, open the gate. The level holds them as
-// idTarget_ActionScript entities, whose targets are the actors.
+// idTarget_ActionScript entities, whose targets are the actors, or the spawners that brought them.
 //
 // The World keeps where each scene is, so that it is saved with the level. Who moves the actors is the stage: People,
 // for settlers, which passes enemies on to play/order_part.cpp. Actors that nobody moves only wait and trigger, so
@@ -57,6 +57,9 @@ struct SceneStep {
 // The steps of an idTarget_ActionScript, from its fields. Those that are not known come as Skip.
 std::vector<SceneStep> readScene(const Field& fields);
 std::vector<SceneStep> readScene(const std::vector<const Field*>& events);
+// Whether a step says how somebody is to do things from now on, and not what.
+bool isManner(const SceneStep& step);
+
 // One step as a script gives it: its name, and the arguments with `|` between them.
 SceneStep readOrder(const std::string& name, const std::string& arguments);
 
@@ -82,9 +85,12 @@ public:
 
     // With a stage somebody has to call this every step; without one the entity does it.
     void perform(World& world, Entity& self, SceneStage* stage);
+    // After loading: tells them again how they are to do things, which the steps before the one they are at said.
+    void remind(World& world, SceneStage& stage) const;
     void setStaged() { staged_ = true; }
     bool running() const { return !runs_.empty(); }
     bool has(const std::string& actor) const;
+    std::vector<std::string> actors() const;  // who is in it now
     // Whether it does more than hold him where he is.
     bool busy(const std::string& actor) const;
     void drop(const std::string& actor);  // another scene takes him

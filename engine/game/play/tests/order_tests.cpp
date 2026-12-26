@@ -1,6 +1,7 @@
 // Enemies that do as the mission tells them.
 #include "engine/game/play/part.h"
 #include "engine/game/play/tests/rig.h"
+#include "engine/game/story/action_script.h"
 #include "engine/game/world/script_machine.h"
 
 using namespace rage;
@@ -86,6 +87,22 @@ TEST(a_scene_of_the_level_moves_enemies_too) {
     r.game->world().activateByName("scene", r.game->world().player());
     r.run(5);
     CHECK(b.feet().y > 400 && r.logged("gate_opens") == 1);
+}
+
+// The scene may name the spawner instead: meant is who came from there.
+TEST(a_scene_moves_whom_a_spawner_brought) {
+    Rig r;
+    r.files["maps/test/raider"] = "{ class = \"idAI2\"; expandInheritance = false; edit = { health = 50; " + carries("weapon/pistol") + " } }";
+    CHECK(r.start(entity("hole", "idTarget_Spawn", at(400, 0, 0) + target("raider") + "entityDefs = { num = 1; item[0] = { name = \"raider\"; text = \"generated/maps/test/raider.decl\"; } }") + kPost + kGate +
+                  entity("scene", "idTarget_ActionScript", target("hole") + list({kStubborn, {"SetWalkState", {number(2)}}, kGo, kOpen, kFree}))));
+    r.game->world().activateByName("hole", r.game->world().player());
+    r.run(0.2);
+    CHECK(r.game->bandits().size() == 1);
+    r.game->world().activateByName("scene", r.game->world().player());
+    r.run(0.5);
+    CHECK(r.game->bandits().size() == 1 && r.game->bandits()[0]->ordered());
+    r.run(5);
+    CHECK(r.logged("gate_opens") == 1 && r.game->bandits()[0]->feet().y > 400);
 }
 
 TEST(a_script_tells_an_enemy_one_thing_after_another) {
@@ -192,4 +209,25 @@ TEST(who_is_told_where_and_how_to_stand_stands_exactly_so) {
     CHECK(r.logged("gate_opens") == 1);
     CHECK(std::fabs(b.feet().x - 400) < 2 && std::fabs(b.feet().y - 300) < 2);
     CHECK(r.game->world().get(b.entity())->axis.x.x > 0.999f);
+}
+
+TEST(a_scene_that_forbids_a_fight_still_does_after_loading) {
+    const std::string level = guard({}) + entity("scene", "idTarget_ActionScript", target("guard") + list({kStubborn, {"LoopAnim", {text("web/body/set/work"), number(-1)}}}));
+    Rig r;
+    CHECK(r.start(level));
+    r.game->world().activateByName("scene", r.game->world().player());
+    r.run(2);
+    CHECK(r.bandit("guard").ordered() && !r.bandit("guard").fighting());
+    StateIo scene, orders;
+    sceneOf(r.game->world().find("scene"))->state(scene);
+    r.game->part("orders")->state(orders);
+    Rig s;
+    CHECK(s.start(level));
+    StateIo a(scene.bytes()), b(orders.bytes());
+    sceneOf(s.game->world().find("scene"))->state(a);
+    s.game->part("orders")->state(b);
+    CHECK(!a.failed() && !b.failed());
+    s.game->part("orders")->begin(*s.game);
+    s.run(4);
+    CHECK(s.bandit("guard").ordered() && !s.bandit("guard").fighting());
 }

@@ -7,7 +7,7 @@ namespace rage::game {
 namespace {
 
 // The way out has a button of its own on a controller.
-bool takesFocus(const Widget& w) { return (w.kind == Widget::Kind::Button && w.enabled && w.id != "close") || w.kind == Widget::Kind::Row; }
+bool takesFocus(const Widget& w) { return (w.kind == Widget::Kind::Button && w.enabled && w.id != "close") || (w.kind == Widget::Kind::Tile && w.enabled) || w.kind == Widget::Kind::Row; }
 
 }  // namespace
 

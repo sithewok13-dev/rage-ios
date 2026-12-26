@@ -25,6 +25,10 @@
 #include <climits>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <set>
 
 namespace rage {
 namespace {
@@ -1127,6 +1131,80 @@ bool VtFile::read(VtPageRef ref, VtPage& out) {
         for (uint32_t i = 0; i < 4; i++)  // absent children are remembered too
             known_[key(out.level - 1, out.x * 2 + (i & 1), out.y * 2 + (i >> 1))] = out.children[i];
     return true;
+}
+
+bool extractVtPages(const std::string& from, const std::string& to, const std::vector<std::pair<uint32_t, uint32_t>>& pages, std::string* error) {
+    const auto fail = [&](const std::string& why) {
+        if (error) *error = why;
+        return false;
+    };
+    std::error_code ec;
+    if (std::filesystem::equivalent(from, to, ec)) return fail(to + ": is the file to read from");
+    VtFile in;
+    if (!in.open(from, error)) return false;
+    if (in.empty()) return fail(from + ": has no pages");
+    // What to keep, the root first, so that each record is written after the one that names it.
+    std::vector<std::set<std::pair<uint32_t, uint32_t>>> keep(in.levels());
+    for (const auto& [x, y] : pages)
+        for (uint32_t level = 0; level < in.levels(); level++) keep[level].insert({x >> level, y >> level});
+    keep.back().insert({0, 0});
+    uint8_t header[kFileHeader];
+    {
+        std::ifstream head(from, std::ios::binary);
+        if (!head.read(reinterpret_cast<char*>(header), sizeof header)) return fail(from + ": too short");
+    }
+    const auto put32 = [](uint8_t* p, uint32_t v) {
+        for (int i = 0; i < 4; i++) p[i] = uint8_t(v >> (8 * i));
+    };
+    struct Kept {
+        uint64_t at;  // in the new file
+        std::vector<uint8_t> bytes;
+    };
+    std::map<std::pair<uint32_t, uint32_t>, Kept> above;  // the level written last, whose links are still open
+    std::ofstream out(to, std::ios::binary | std::ios::trunc);
+    if (!out) return fail(to + ": cannot be written");
+    out.write(reinterpret_cast<const char*>(header), sizeof header);
+    uint64_t end = sizeof header;
+    const auto flush = [&] {
+        for (const auto& [place, k] : above) {
+            out.seekp(std::streamoff(k.at));
+            out.write(reinterpret_cast<const char*>(k.bytes.data()), std::streamsize(k.bytes.size()));
+        }
+        above.clear();
+    };
+    for (uint32_t level = in.levels(); level-- > 0;) {
+        std::map<std::pair<uint32_t, uint32_t>, Kept> here;
+        for (const auto& [x, y] : keep[level]) {
+            VtPageRef ref;
+            VtPage page;
+            if (!in.find(level, x, y, ref)) continue;  // there is none, in the whole file either
+            if (!in.read(ref, page)) return fail(from + ": a page cannot be read");
+            const uint64_t at = (end + 15) / 16 * 16;
+            if (at / 2 > 0xffffffffu) return fail(to + ": too large");
+            for (int i = 0; i < 4; i++) put32(&page.bytes[size_t(8 + 4 * i)], 0), page.bytes[size_t(24 + 2 * i)] = page.bytes[size_t(25 + 2 * i)] = 0;
+            uint8_t *place, *size;
+            if (level + 1 == in.levels()) {
+                place = header + 0x28, size = header + 0x38;
+            } else {
+                const auto parent = above.find({x / 2, y / 2});
+                if (parent == above.end()) return fail(from + ": a page without one above it");
+                const size_t i = (x & 1) + 2 * (y & 1);
+                place = &parent->second.bytes[8 + 4 * i], size = &parent->second.bytes[24 + 2 * i];
+            }
+            put32(place, uint32_t(at / 2));
+            size[0] = uint8_t(ref.size / 2), size[1] = uint8_t(ref.size / 2 >> 8);
+            end = at + page.bytes.size();
+            here[{x, y}] = {at, std::move(page.bytes)};
+        }
+        flush();
+        above = std::move(here);
+    }
+    flush();
+    put32(header + 24, uint32_t(end)), put32(header + 28, uint32_t(end >> 32));
+    out.seekp(0);
+    out.write(reinterpret_cast<const char*>(header), sizeof header);
+    out.close();
+    return out ? true : fail(to + ": cannot be written");
 }
 
 bool VtFile::find(uint32_t level, uint32_t x, uint32_t y, VtPageRef& out) {

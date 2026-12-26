@@ -1,4 +1,6 @@
 // Tests of the playable level. The level, the decls and the script here are made up.
+#include <algorithm>
+
 #include "engine/game/play/game_sound.h"
 #include "engine/game/play/tests/rig.h"
 
@@ -77,6 +79,38 @@ TEST(ladders_lead_up_and_down) {
     // One that ends below a ceiling leads nowhere.
     Rig shut({{{200, -100, 0}, {500, 100, 200}}, {{194, -20, 0}, {199, 20, 200}, kContentsPlayerClip, kSurfaceLadder}, {{-900, -900, 210}, {900, 900, 400}}});
     CHECK(shut.assets.solids.ladders().empty());
+}
+
+TEST(a_shape_without_brushes_is_covered_by_what_it_takes_up) {
+    // A balcony on two posts: one box round it would close the way below.
+    BcmModel m = boxes({{{0, 0, 200}, {1200, 300, 220}}, {{0, 0, 0}, {20, 20, 200}}, {{1180, 0, 0}, {1200, 20, 200}}});
+    for (BcmChunk& c : m.chunks) c.brushes.clear();
+    const std::vector<Aabb> parts = makeShape(std::move(m))->parts[0];
+    CHECK(parts.size() > 1 && parts.size() < 100);
+    const auto covered = [&](Vec3 p) { return std::any_of(parts.begin(), parts.end(), [&](const Aabb& b) { return p.x >= b.min.x - 1 && p.y >= b.min.y - 1 && p.z >= b.min.z - 1 && p.x <= b.max.x + 1 && p.y <= b.max.y + 1 && p.z <= b.max.z + 1; }); };
+    CHECK(!covered({600, 150, 60}) && !covered({300, 10, 100}));
+    CHECK(covered({600, 150, 200}) && covered({10, 0, 100}) && covered({1190, 0, 30}) && covered({900, 300, 210}));
+    // A straight wall is one.
+    BcmModel wall = boxes({{{0, 0, 0}, {900, 10, 300}}});
+    for (BcmChunk& c : wall.chunks) c.brushes.clear();
+    CHECK(makeShape(std::move(wall))->parts[0].size() == 1);
+}
+
+TEST(a_ladder_put_into_the_level_can_be_climbed_while_it_is_there) {
+    Rig r({{{200, -100, 0}, {500, 100, 200}}});
+    CHECK(r.start(R"(entity { entityDef steps { class = "idDynamicEntity"; edit = { spawnPosition = { x = 196; y = 0; z = 100; }
+        clipModelInfo = { clipModelName = "test/ladder"; } } } })"));
+    CHECK(r.game->assets().solids.ladders().empty());
+    World& w = r.game->world();
+    w.setHidden(w.find("steps")->id, true);
+    r.run(2, forward());
+    CHECK(!r.game->climbing() && r.game->playerFeet().z < 5);
+    w.setHidden(w.find("steps")->id, false);
+    r.game->placePlayer({100, 0, 0}, 0);
+    r.run(1.2, forward());
+    CHECK(r.game->climbing());
+    for (int i = 0; i < 40 && !(r.game->playerGrounded() && r.game->playerFeet().z > 195); ++i) r.run(0.1, forward());
+    CHECK(!r.game->climbing() && r.game->playerGrounded() && r.game->playerFeet().x > 200 && r.game->playerFeet().z > 195);
 }
 
 TEST(doors_and_props_block_until_they_move) {

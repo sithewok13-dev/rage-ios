@@ -16,6 +16,8 @@ constexpr float kNear = 260;       // the end of the floor to the goal
 constexpr float kDoorStep = 60;    // from the middle of a door to where one stands before and behind it
 constexpr float kLadderSnap = 60, kStandOff = 36, kPlatform = 500, kFromLadder = 4000;
 constexpr float kBody = 14;        // half of somebody, a little less than it is
+constexpr float kDeep = 380;       // a longer fall hurts
+constexpr float kOpens = 40;       // seconds; so much of a detour is better than to wait for something to open
 constexpr float kLift = 5;         // of the marks over the ground
 constexpr float kOnTheWay = 60, kReached = 30;  // from the way last shown, and from a corner of it
 constexpr float kBesideIt = 80;                 // a parked vehicle
@@ -57,34 +59,43 @@ bool WayGuide::onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>&
     return onFootPast(nav, from, to, 0, out);
 }
 
-// Round the first so many of the locked doors; other closed doors are no matter: the way leads through them.
+// Round the first so many of the locked doors.
 bool WayGuide::onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked, std::vector<Vec3>& out) {
-    NavOptions options;
-    options.obstacles = locked_.data(), options.obstacleCount = locked;
-    options.snapDistance = kSnap, options.moves |= navMoveBit(NavMove::Door);
-    NavPath path;
     // Somebody behind a counter is reached well enough.
     const auto near = [&](const NavPath& p) { return !p.points.empty() && flat(p.points.back().position - to) < kNear && std::fabs(p.points.back().position.z - to.z) < 120; };
-    // Up onto what is waist-high, a railing for one, only where there are no stairs.
-    options.moves = (kNavDefaultMoves | navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs)) & ~navMoveBit(NavMove::BarrierUp);
-    bool there = nav.findPath(from, to, options, scratch_, path) && path.complete;
-    if (!there) {
-        NavPath over;
-        options.moves |= navMoveBit(NavMove::BarrierUp);
-        const bool found = nav.findPath(from, to, options, scratch_, over);
-        there = found && over.complete;
-        if (there || !near(path)) path = std::move(over);
-    }
-    if (there || near(path)) {
-        // Round what is closed now, if one can get there that way: a gate for vehicles often has a door beside it.
-        NavOptions round = options;
-        std::vector<Aabb> all = inTheWay_;
-        all.insert(all.end(), locked_.begin(), locked_.begin() + std::ptrdiff_t(locked));
-        round.obstacles = all.data(), round.obstacleCount = all.size();
-        NavPath other;
-        if (!inTheWay_.empty() && nav.findPath(from, to, round, scratch_, other) && (other.complete || (!there && near(other)))) path = std::move(other);
-        there = true;
-    }
+    // Round what is closed now, if one can get there that way: a gate for vehicles often has a door beside it. Doors are
+    // no matter, the way leads through them. And up onto what is waist-high, a railing for one, only where there are no stairs.
+    // What has to be opened first is passed as if it stood open, but no more of that than needed.
+    const auto with = [&](std::vector<Aabb> boxes) {
+        boxes.insert(boxes.end(), locked_.begin(), locked_.begin() + std::ptrdiff_t(locked));
+        return boxes;
+    };
+    const std::vector<Aabb> all = with(inTheWay_), walls = with(walls_), shut = with({});
+    std::vector<std::pair<const std::vector<Aabb>*, float>> rounds{{&all, 0.0f}};
+    if (walls_.size() < inTheWay_.size()) rounds.push_back({&walls, 0.0f});
+    if (locked && !inTheWay_.empty()) rounds.push_back({&shut, 0.0f});
+    if (!locked && !rounds.back().first->empty()) rounds.push_back({rounds.back().first, kOpens});
+    NavPath path;
+    bool there = false, close = false;
+    for (int over = 0; over < 2 && !there; ++over)
+        for (const auto& [closed, opens] : rounds) {
+            NavOptions options;
+            options.snapDistance = kSnap;
+            options.moves = (kNavDefaultMoves | navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs)) & ~(over ? 0 : navMoveBit(NavMove::BarrierUp));
+            options.obstacles = closed->data(), options.obstacleCount = closed->size(), options.throughObstacle = opens;
+            NavPath found;
+            there = nav.findPath(from, to, options, scratch_, found) && found.complete;
+            bool falls = false;
+            for (size_t i = 1; there && i < found.points.size(); ++i) falls |= found.points[i].move == NavMove::Drop && found.points[i - 1].position.z - found.points[i].position.z > kDeep;
+            if (falls) {
+                NavPath gentler;
+                options.maxDrop = kDeep;
+                if (nav.findPath(from, to, options, scratch_, gentler) && gentler.complete) found = std::move(gentler);
+            }
+            if (there || (!close && near(found)) || path.points.empty()) path = std::move(found), close = near(path);
+            if (there) break;
+        }
+    there |= close;
     for (const NavPoint& p : path.points) out.push_back(p.position);
     return there;
 }
@@ -159,9 +170,10 @@ float WayGuide::effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool drivin
     return !driving && straight < kWalkTo && std::fabs(to.z - from.z) < 0.3f * straight ? std::min(sum, straight * 1.3f) : sum;
 }
 
-bool WayGuide::climb(const NavMesh& nav, const std::vector<Ladder>& ladders, Vec3 from, Vec3 to, bool driving, Climb& out) {
+bool WayGuide::climb(const NavMesh& nav, const std::vector<Ladder>& ladders, Vec3 from, Vec3 to, bool driving, bool gently, Climb& out) {
     NavOptions options;
     options.snapDistance = kLadderSnap;
+    if (gently) options.maxDrop = kDeep;
     NavPath path;
     const auto walks = [&](Vec3 a, Vec3 b) {
         if (!nav.empty() && nav.findPath(a, b, options, scratch_, path) && path.complete) return true;
@@ -183,17 +195,20 @@ bool WayGuide::climb(const NavMesh& nav, const std::vector<Ladder>& ladders, Vec
 }
 
 void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving, const Floor& floor, const std::vector<Ladder>& ladders, const std::vector<Aabb>& inTheWay,
-                    const std::vector<Aabb>& parked) {
+                    const std::vector<Aabb>& parked, const std::vector<Aabb>& walls) {
     const std::vector<Vec3> before = std::move(line_);
     const bool same = !driving && !drove_ && before.size() > 1 && lengthSq(before.back() - to) < 1 && sameBoxes(around_, parked) && sameBoxes(closed_, inTheWay);
     const bool knew = known_;
     line_.clear();
     drove_ = driving, around_ = parked, closed_ = inTheWay;
-    inTheWay_ = inTheWay;
+    inTheWay_ = inTheWay, walls_ = walls;
     Climb way;
     std::vector<Vec3> walk;
     const bool level = !driving && flat(to - from) < kWalkTo && onFoot(nav, from, to, walk);
-    if (!level && climb(nav, ladders, from, to, driving, way)) {
+    // Rather down a ladder than to fall a long way.
+    bool falls = false;
+    for (size_t i = 1; level && i < walk.size(); ++i) falls |= walk[i - 1].z - walk[i].z > kDeep && flat(walk[i] - walk[i - 1]) < walk[i - 1].z - walk[i].z;
+    if ((!level || falls) && climb(nav, ladders, from, to, driving, falls, way)) {
         // Already on it, or beside it?
         const Vec3 on{way.from.x, way.from.y, from.z};
         const bool climbing = !driving && flat(on - from) < kStandOff + 30 && from.z > std::min(way.from.z, way.to.z) + 20 && from.z < std::max(way.from.z, way.to.z);
