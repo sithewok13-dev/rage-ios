@@ -175,6 +175,7 @@ private:
     // The way out of the level to a map for which `is` holds.
     const Entity* wayOut(World& world, const std::function<bool(const std::string& map)>& is) const;
     mutable EntityId wayOut_ = kNoEntity;  // the one last pointed at
+    std::optional<Vec3> metGuide_;  // where the player last caught up with who goes ahead
     void applyLayers(const std::vector<JobChange>& changes);
     void handOver(const std::string& job);
     void giveLocalJob(World& world);

@@ -123,7 +123,16 @@ jobs:
             cmp "$docs/Rage/$f" "stand-in/$f"
           done
           if grep -E "pit|part$|exe|bik" copied.txt; then exit 1; fi
-          apple/scripts/upright.sh screenshots/{folder-picker,folder-wrong,copy-offer,copied,touch-*,mission-controls,driving-controls,conversation,offer}.png
+          apple/scripts/upright.sh screenshots/{folder-picker,folder-wrong,copy-offer,copied,touch-*,mission-controls,driving-controls,conversation,offer,defibrillator,defibrillator-hold}.png
+      - name: The arrows of the defibrillator on an iPad
+        run: |
+          mkdir -p ipad
+          TEST_RUNNER_RAGE_SCREENSHOTS="$PWD/ipad" xcodebuild test -project build-sim/rage_ios.xcodeproj -scheme RageApp -configuration Release \
+            -destination "id=$(apple/scripts/pick_simulator.sh iPad)" -only-testing:RageUITests/RageUITests/testDefibrillator > ipad-tests.log 2>&1 ||
+            { grep -E "error:|status|Executed" ipad-tests.log | tail -40; tail -40 ipad-tests.log; exit 1; }
+          grep -E "^Test Case|Executed" ipad-tests.log
+          apple/scripts/upright.sh ipad/*.png
+          for f in ipad/*.png; do mv "$f" "screenshots/ipad-$(basename "$f")"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

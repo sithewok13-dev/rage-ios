@@ -98,7 +98,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), searchOut_ = 0;
-    blockers_.clear(), wayBlocked_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = kNoEntity, gates_.clear(), gatesKnown_ = false, staysShut_ = {};
+    blockers_.clear(), wayBlocked_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = kNoEntity, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {};
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed);
@@ -162,6 +162,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     motion_ = CharacterMotion();
     phase_ = Phase::Playing;
     ticks_ = 0, rest_ = 0, ahead_ = 1;
+    rising(false, 1);
     pitch_ = kick_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
     sinceHurt_ = sincePain_ = sinceBack_ = 1e9f;
     fallen_ = deadlyPlace_ = 0, stirred_ = false, earlier_.clear();
@@ -367,7 +368,7 @@ bool Game::cutsOff(const Entity& mover) const {
 
 void Game::update(float dt, const GameInput& input) {
     if (!world_) return;
-    if (dt > 0) rest_ += std::min(dt, 0.1f);
+    if (dt > 0) rest_ += std::min(dt, 0.1f) * pace_;
     // A display at the same rate as the game must not alternate between no step and two because of small errors.
     if (std::fabs(rest_ - kStep) < 0.002f) rest_ = kStep;
     GameInput in = input;
@@ -376,6 +377,7 @@ void Game::update(float dt, const GameInput& input) {
                                       &GameInput::nextThrowable, &GameInput::nextScope, &GameInput::gadget, &GameInput::melee, &GameInput::accept, &GameInput::decline, &GameInput::recover}) in.*b = tapped_.*b = tapped_.*b || in.*b;
     if (in.weapon < 0) in.weapon = tapped_.weapon;
     tapped_.weapon = in.weapon;
+    for (uint8_t GameInput::*w : {&GameInput::riseLeft, &GameInput::riseRight}) in.*w = tapped_.*w = in.*w ? in.*w : tapped_.*w;
     if (rest_ < kStep) {
         // Turning must not wait for the next step.
         if (driving()) {
@@ -460,7 +462,7 @@ void Game::step(const GameInput& input) {
             if (!handsDown()) useWeapons(now);
         }
     } else {
-        deadFor_ += kStep;
+        deadFor_ = rising_ ? std::min(deadFor_ + kStep, 1.0f) : deadFor_ + kStep;
         useTarget_ = kNoEntity, prompt_.clear();
         if (driving()) {
             // It rolls out.
@@ -959,14 +961,14 @@ void Game::unlockSafePlace() {
     // Fire and laser gates are nothing solid.
     std::vector<Aabb> live;
     for (const Entity& e : world_->entities())
-        if (e.className == "idTrigger_Hurt" && e.present() && e.activatable && e.touchable && e.clip && e.clipBounds.valid() && !(e.logic && e.logic->idle())) live.push_back(e.clipBounds);
-    const auto burns = [&](Vec3 at) {
+        if (burns(e)) live.push_back(e.clipBounds);
+    const auto inFire = [&](Vec3 at) {
         const Aabb who{at - Vec3{r, r, 0}, at + Vec3{r, r, kStandHeight}};  // a search lets him out on any side, too
         return std::any_of(live.begin(), live.end(), [&](const Aabb& b) { return b.overlaps(who); });
     };
     // Whoever fell in the fire itself was somewhere else before.
     size_t end = lately_.size();
-    while (end > 0 && burns(lately_[end - 1].feet)) --end;
+    while (end > 0 && inFire(lately_[end - 1].feet)) --end;
     if (end == 0) return;
     const size_t count = end--;
     const Vec3 last = lately_[end].feet;
@@ -983,7 +985,7 @@ void Game::unlockSafePlace() {
     NavPath path;
     const Capsule body{kRadius, kStandHeight};
     const auto leads = [&](Vec3 from, const NavOptions& how) {
-        if (&how == &now && burns(from)) return false;
+        if (&how == &now && inFire(from)) return false;
         if (!assets_.nav.findPath(from, last, how, scratch, path) || !path.complete) return false;
         // A search lets one out of the box that one is in, on any side. But who stands at a gate may not be through.
         for (size_t i = 0; i < how.obstacleCount; ++i) {
@@ -1016,7 +1018,7 @@ void Game::unlockSafePlace() {
     }
     for (; end < count; ++end) {
         const Step& s = lately_[end];
-        if (burns(s.feet)) continue;
+        if (inFire(s.feet)) continue;
         Contact c;
         if (LevelSolids::Query(*solids_, Mover::Player, world_->player()).deepest(body, s.feet, 3, c)) continue;
         safePlace_ = s.feet, safeYaw_ = s.yaw, safeOn_ = kNoEntity;
@@ -1040,6 +1042,19 @@ void Game::leaveDeadlyPlace() {
     for (const Entity& e : world_->entities())
         if (e.present() && e.className == "idPlayerStart" && lengthSq(e.origin - bad) > 50 * 50 && (!start || lengthSq(e.origin - bad) < lengthSq(start->origin - bad))) start = &e;
     if (start) safePlace_ = start->origin, safeYaw_ = std::atan2(start->axis.x.y, start->axis.x.x), safeOn_ = kNoEntity, log("nowhere to stand there");
+}
+
+// Where he fell, in the middle of it all.
+void Game::rise(float share, float peace) {
+    Entity* self = world_->get(world_->player());
+    if (playerAlive() || !self || !self->actor) return;
+    self->actor->dead = false;
+    self->actor->health = std::max(1.0f, self->actor->maxHealth * clampf(share, 0, 1));
+    rising(false, 1);
+    phase_ = complete_ ? Phase::Complete : Phase::Playing;
+    deadFor_ = 0, hurt_ = 0, sinceHurt_ = 0, healing_ = 0, fade_ = 0, deadlyPlace_ = 0;
+    sparedFor_ = std::max(sparedFor_, peace);
+    handsAlias_.clear();
 }
 
 void Game::respawn() {

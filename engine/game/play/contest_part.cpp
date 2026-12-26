@@ -56,7 +56,9 @@ public:
 
     void step(Game& g, const GameInput&) override {
         contest_.tick(kDt);
-        if (lost_ > 0 && (lost_ -= kDt) <= 0) {
+        // Not while he may still get up again, and not if he did.
+        if (lost_ > 0 && !g.rising() && g.playerAlive()) lost_ = 0;
+        if (lost_ > 0 && !g.rising() && (lost_ -= kDt) <= 0) {
             lost_ = 0;
             // He keeps what the rounds before brought him. That the job is lost takes him home, see Story::trip.
             g.world().applyJob(job_, JobState::Failed);

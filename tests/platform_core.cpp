@@ -207,6 +207,23 @@ TEST(bc1_encoder_round_trips) {
     CHECK(!std::memcmp(px, out, 64));
 }
 
+TEST(touch_swipes) {
+    TouchInput t;
+    t.setViewSize(800, 400);
+    t.began(1, {100, 300}), t.began(2, {700, 200});
+    CHECK(t.bothDown());
+    t.moved(1, {105, 280}), CHECK(t.takeSwipe(0) == 0);  // not far enough yet
+    t.moved(1, {105, 240}), t.moved(2, {640, 210});
+    CHECK(t.takeSwipe(0) == 1 && t.takeSwipe(1) == 4 && t.takeSwipe(1) == 0);
+    t.moved(1, {105, 340}), CHECK(t.takeSwipe(0) == 0);  // once for each touch
+    t.ended(1), CHECK(!t.bothDown());
+    t.began(3, {100, 100}), t.moved(3, {140, 140}), CHECK(t.takeSwipe(0) == 0);  // in between
+    t.moved(3, {150, 200}), CHECK(t.takeSwipe(0) == 3);
+    t.forgetSwipes();  // and from here on anew
+    t.moved(3, {210, 200}), CHECK(t.takeSwipe(0) == 2);
+    CHECK(fourWay({0.9f, 0.1f}, 0.6f) == 2 && fourWay({0.3f, 0.1f}, 0.6f) == 0);
+}
+
 TEST(touch_controls) {
     TouchInput t;
     t.setViewSize(800, 400);

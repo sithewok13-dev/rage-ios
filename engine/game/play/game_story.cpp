@@ -32,8 +32,14 @@ constexpr int kSearchLost = 5 * kSearch;  // as long as there is no arrow at all
 constexpr float kLineAbove = 350, kLineWide = 70;  // the floor below the end of a zipline; how near one has to be
 constexpr float kBlockedNear = 250;
 constexpr float kNearGoal = 1500;         // closer than that it points straight at it
+constexpr float kCoreSeen = 1200, kCoreWide = 40;  // from how far one is shot; half as wide as it is, and a bit
+constexpr uint64_t kViewAgain = 5 * uint64_t(kTicksPerSecond);
+constexpr int kViewTries = 24;
+constexpr float kBeforeField = 70;
 constexpr float kGateHere = 500;          // a closed gate that one stands before, about
 constexpr float kBesideRungs = 48;        // what hangs on a ladder
+constexpr float kBody = 16;               // half of somebody who climbs
+const Vec3 kBeforePanel{112, -69, -69}, kFallen{10, -35, -1176};  // from the panel of a lift to where one stands, and where it comes down
 constexpr float kPlatform = 220;  // half as wide as one that takes a vehicle
 constexpr float kShortDrop = 130;
 constexpr uint64_t kChecks = 15 * uint64_t(kTicksPerSecond);  // so long there is no way rather than one that goes round everything
@@ -444,7 +450,7 @@ void Game::findWay() {
     if (assets_.roads.empty())
         for (const Ladder& l : solids_->ladders())
             if (o.place.x > l.box.min.x - kBesideRungs && o.place.x < l.box.max.x + kBesideRungs && o.place.y > l.box.min.y - kBesideRungs && o.place.y < l.box.max.y + kBesideRungs && o.place.z > l.foot.z + 100 && o.place.z < l.box.max.z) rungs = &l;
-    const Vec3 onLadder = rungs ? Vec3{rungs->box.center().x, rungs->box.center().y, o.place.z} : Vec3{}, foot = rungs ? rungs->foot : Vec3{};
+    Vec3 onLadder = rungs ? Vec3{rungs->box.center().x, rungs->box.center().y, o.place.z} : Vec3{}, foot = rungs ? rungs->foot : Vec3{};
     if (rungs) wayTo_ = foot;
     const auto ground = [this](Vec3 p, float& z) {
         // Between two points of a road the ground may be well above or below the line.
@@ -534,13 +540,42 @@ void Game::findWay() {
         }
         wayOpener_ = opener ? opener->id : kNoEntity;
         if (opener) key = opener;
-        if (key) way_ = wayTo_ = opener && opener->clipBounds.valid() ? opener->clipBounds.center() : key->origin, plan();
+        if (key) way_ = wayTo_ = opener && opener->clipBounds.valid() ? opener->clipBounds.center() : key->origin;
+        // Or a trigger that one only gets into by climbing.
+        if (opener && opener->className == "idTrigger" && opener->clipBounds.valid())
+            for (const Ladder& l : solids_->ladders())
+                if (const Aabb& box = opener->clipBounds; box.min.z > l.foot.z + 20 && box.min.z < l.box.max.z && l.box.min.x - kBody < box.max.x && l.box.max.x + kBody > box.min.x && l.box.min.y - kBody < box.max.y && l.box.max.y + kBody > box.min.y) {
+                    rungs = &l, foot = l.foot, onLadder = {l.box.center().x, l.box.center().y, std::min(box.center().z, l.box.max.z)};
+                    way_ = wayTo_ = foot;
+                    break;
+                }
+        if (key) plan();
         // On the way there may be another gate, right here, which has to be opened before.
         for (int n = 0; n < 3 && opener; ++n) {
             const Entity* const first = openerOnTheWay();
             if (!first || first == opener) break;
             key = opener = first, wayOpener_ = first->id;
             way_ = wayTo_ = first->clipBounds.valid() ? first->clipBounds.center() : first->origin, plan();
+        }
+        // A core is shot, often from this side of the very field that it feeds: to where it can be seen from, and once
+        // it can, straight at it.
+        if (const Entity* rounds = opener && Openers::isTarget(*world_, *opener) ? world_->get(shotFor(*opener).lying) : nullptr) {
+            // First what it is shot with.
+            key = opener = rounds, wayOpener_ = rounds->id;
+            way_ = wayTo_ = rounds->origin, plan();
+        }
+        if (opener && Openers::isShot(*world_, *opener)) {
+            if (const std::optional<Vec3> at = coreInView(*opener, playerEye()); at && !driving()) {
+                guide_.follow({motion_.feet, opener->origin}, ground);
+                wayOnto_.reset(), wayLever_ = kNoEntity, way_ = wayTo_ = *at;
+                return;
+            }
+            const std::vector<Vec3>& line = guide_.line();
+            bool open = guide_.known() && !locks.on(line, false);
+            for (const Aabb& b : guide_.closed())
+                for (size_t i = 1; i < line.size() && open; ++i) open = !FloorWay::crosses(line[i - 1], line[i], b);
+            if (!open)
+                if (const std::optional<Vec3> from = viewOf(*opener)) way_ = wayTo_ = *from, plan();
         }
         // The floor of the characters may have gaps where a person just walks on, and its paths go through every door.
         const bool dead = !guide_.known() || locks.on(guide_.line(), true);
@@ -633,6 +668,31 @@ void Game::findWay() {
                 }
         }
     }
+    // What opens it is no use on the other side of it: then whoever sets that off.
+    if (const auto door = std::find(locks.doors.begin(), locks.doors.end(), wayDoor_); door != locks.doors.end() && wayOpener_ != kNoEntity && guide_.known() && (!floorWay_.seeking() || floorWay_.way(motion_.feet).size() > 1) && !Openers::isShot(*world_, *world_->get(wayOpener_))) {
+        const Aabb& box = locks.shut[size_t(door - locks.doors.begin())].box;
+        const std::vector<Vec3>& line = guide_.line();
+        for (size_t i = 1; i < line.size(); ++i)
+            if (FloorWay::crosses(line[i - 1], line[i], box)) {
+                behindIt_[wayDoor_].insert(wayOpener_);
+                break;
+            }
+    }
+    // Up to a field that nobody knows how to open, and not into it.
+    if (!locks.fields.empty() && guide_.known()) {
+        std::vector<Vec3> line = guide_.line();
+        for (size_t i = 1; i < line.size(); ++i) {
+            const Vec3 from = line[i - 1], d = line[i] - from;
+            const float far = length(d);
+            const auto into = [&](float t) { return std::any_of(locks.fields.begin(), locks.fields.end(), [&](const Aabb& b) { return FloorWay::crosses(from, from + d * t, b); }); };
+            if (far < 1 || !into(1)) continue;
+            float t = 0;
+            while (t < 1 && !into(t + 16 / far)) t += 16 / far;
+            line.resize(i), line.push_back(from + d * std::max(0.0f, t - kBeforeField / far));
+            guide_.follow(line, ground);
+            break;
+        }
+    }
     // Before a closed gate in the open: to what opens it. In a vehicle, too, as one has to get off there.
     if (!assets_.roads.empty()) {
         // Up on a platform the vehicle has to be brought down first; the roads are all below.
@@ -709,6 +769,47 @@ const Entity* Game::openerOnTheWay() const {
             if (opener && world_->promptOf(*opener)) return opener;
         }
     return nullptr;
+}
+
+std::optional<Vec3> Game::coreInView(const Entity& core, Vec3 eye) const {
+    const bool target = core.className == "idTrigger_TakeDamage";
+    for (const float high : {90.0f, 40.0f}) {
+        const Vec3 at = target ? core.clipBounds.center() : core.origin + Vec3{0, 0, high}, d = at - eye;
+        // Its own glow is no obstacle, and not just past an edge.
+        const Vec3 on = normalize(d, {1, 0, 0}), aside = Vec3{-on.y, on.x, 0} * 6.0f;
+        if (length(d) < kCoreSeen && solids_->sees(eye + aside, at - on * kCoreWide) && solids_->sees(eye - aside, at - on * kCoreWide)) return at;
+    }
+    return std::nullopt;
+}
+
+std::optional<Vec3> Game::viewOf(const Entity& core) {
+    if (viewFor_ == core.id && ticks_ - viewSince_ < kViewAgain) return viewFrom_;
+    viewFor_ = core.id, viewSince_ = ticks_, viewFrom_.reset();
+    const float eye = playerEye().z - motion_.feet.z;
+    std::vector<Vec3> from;
+    for (float away = 150; away < kCoreSeen; away += 100)
+        for (int i = 0; i < 24; ++i)
+            for (const float up : {0.0f, 150.0f}) {
+                const float a = float(i) * kPi / 12;
+                Vec3 p = core.origin + Vec3{std::cos(a) * away, std::sin(a) * away, up};
+                if (floorAt(p, p.z) && coreInView(core, p + Vec3{0, 0, eye})) from.push_back(p);
+            }
+    std::sort(from.begin(), from.end(), [&](Vec3 a, Vec3 b) { return lengthSq(a - motion_.feet) < lengthSq(b - motion_.feet); });
+    NavOptions o;
+    o.maxDrop = 250, o.snapDistance = 40;
+    const std::vector<Aabb>& closed = solids_->obstacles(Mover::Player);
+    o.obstacles = closed.data(), o.obstacleCount = closed.size();
+    float best = 1e30f;
+    int tries = 0;
+    for (const Vec3 p : from) {
+        if (length(p - motion_.feet) >= best || ++tries > kViewTries) break;
+        NavPath way;
+        if (!assets_.nav.findPath(motion_.feet, p, o, viewScratch_, way) || way.points.empty() || length(way.points.back().position - p) > 60) continue;
+        float far = 0;
+        for (size_t i = 1; i < way.points.size(); ++i) far += length(way.points[i].position - way.points[i - 1].position);
+        if (far < best) best = far, viewFrom_ = p;
+    }
+    return viewFrom_;
 }
 
 const Entity* Game::liftDown(bool& rides) const {
@@ -832,6 +933,14 @@ void Game::addPassages() {
         } else if (sameName(e.fields.text("scriptObject.type"), "hang_elevator")) {
             const Entity *low = world_->find(e.fields.text("scriptObject.e_basePos")), *high = world_->find(e.fields.text("scriptObject.e_topPos"));
             if (low && high) world_->passages().push_back({low->origin, high->origin, kLineWide, e.id});
+        } else if (sameName(e.fields.text("scriptObject.type"), "elevator") && e.fields.find("scriptObject.e_F1_Pos")) {
+            // It is called to one floor, and from there it goes up and then down for good. Its places are those of its body, which has its origin elsewhere.
+            const Entity *body = world_->find(e.fields.text("scriptObject.e_Body")), *floor = world_->find(e.fields.text("scriptObject.e_F3_Pos"));
+            const Field *from = body ? body->fields.find("spawnPosition") : nullptr, *panel = e.fields.find("spawnPosition");
+            if (!from || !panel || !floor) continue;
+            const auto place = [](const Field& f) { return Vec3{float(f.number("x")), float(f.number("y")), float(f.number("z"))}; };
+            const Vec3 on = place(*panel) + floor->origin - place(*from) + kBeforePanel;
+            world_->passages().push_back({on, on + kFallen, kLineWide, e.id, true});
         }
     }
     // What goes up and down by a height that only the script knows, and all the levers that set it off.
@@ -978,14 +1087,53 @@ void Game::lookForGates(const std::vector<Aabb>& closed) {
 
 EntityId Game::openerOf(const Entity& door) const {
     if (const EntityId lock = lockOn(door); lock != kNoEntity) return lock;
-    return openers_.find(*world_, door, motion_.feet);
+    const auto behind = behindIt_.find(door.id);
+    return openers_.find(*world_, door, motion_.feet, behind == behindIt_.end() ? std::set<EntityId>() : behind->second);
+}
+
+// Which of the player's guns, with which rounds, sets that switch off. No gun: none of them, or only with rounds that
+// lie about, which are `lying` then.
+Game::Shot Game::shotFor(const Entity& target) const {
+    if (!Openers::isTarget(*world_, target)) return {};
+    std::vector<std::string> wanted = target.fields.names("alternativeDamageDefs");
+    if (const std::string one = target.fields.text("damageDef"); !one.empty()) wanted.push_back(one);
+    Shot found;
+    const auto does = [&](const std::string& weapon, const std::string& ammo) {
+        WeaponDef def;
+        ProjectileDef flies;
+        if (!readArm(weapon, def, ammo) || def.melee) return false;
+        const std::string damage = !def.projectile.empty() && readProjectile(*assets_.decls, def.projectile, flies) ? flies.damageDecl : def.damageDecl;
+        return wanted.empty() || std::any_of(wanted.begin(), wanted.end(), [&](const std::string& w) { return sameName(w, damage); });
+    };
+    for (const Inventory::Weapon& w : inventory_.weapons()) {
+        WeaponDef gun;
+        if (!readArm(w.name, gun, w.ammo) || gun.melee) continue;
+        for (const WeaponDef::Load& l : gun.loads) {
+            const int count = inventory_.count(l.ammo) + (sameName(l.ammo, w.ammo) ? w.clip : 0);
+            if (l.clipSize <= 0 || (count <= 0 && found.lying != kNoEntity)) continue;
+            if (count > 0) {
+                if (does(w.name, l.ammo)) return {w.name, l.ammo, kNoEntity};
+                continue;
+            }
+            for (const Entity& e : world_->entities())
+                if (sameName(e.fields.text("scriptObject.s_InventoryItem"), l.ammo) && e.present() && world_->promptOf(e) && does(w.name, l.ammo)) {
+                    found.lying = e.id;
+                    break;
+                }
+        }
+    }
+    return found;
 }
 
 EntityId Game::lockOn(const Entity& door) const {
     return Openers::lockOn(*world_, door, [&](const std::string& item) { return inventory_.count(item) > 0; });
 }
 
-Game::Locks Game::locksOnTheWay() const {
+bool Game::burns(const Entity& e) {
+    return e.className == "idTrigger_Hurt" && e.present() && e.activatable && e.touchable && e.clip && e.clipBounds.valid() && !(e.logic && e.logic->idle());
+}
+
+Game::Locks Game::locksOnTheWay() {
     Locks out;
     const std::deque<Entity>& all = world_->entities();
     const auto lying = [&](const std::string& item) {
@@ -1007,6 +1155,24 @@ Game::Locks Game::locksOnTheWay() const {
                 if (const EntityId key = lying(e.fields.text("requiredKey")); key != kNoEntity) out.keys.push_back({box, key});
                 else out.shut.push_back({box, forGood(e, *d) && lockOn(e) == kNoEntity}), out.doors.push_back(e.id);
             }
+    // A force field may have nothing solid about it. Which of them something opens is found out one by one, and again
+    // from time to time; as long as there is such a one, the others stay.
+    std::vector<EntityId> fields;
+    for (const Entity& e : all)
+        if (burns(e) && lowerName(e.fields.text("damageDecl")).find("regimefield") != std::string::npos) fields.push_back(e.id);
+        else if (burns(e) && sameName(e.fields.text("damageDecl"), "damage/crossbow/electric_shock")) fields.push_back(e.id);  // a fence of the same kind
+    for (auto it = fields_.begin(); it != fields_.end();) it = std::find(fields.begin(), fields.end(), it->first) == fields.end() ? fields_.erase(it) : std::next(it);
+    if (!fields.empty()) {
+        const auto unknown = std::find_if(fields.begin(), fields.end(), [&](EntityId id) { return !fields_.count(id); });
+        const EntityId ask = unknown != fields.end() ? *unknown : fields[fieldsAsked_++ % fields.size()];
+        fields_[ask] = openerOf(*world_->get(ask)) != kNoEntity;
+    }
+    const bool some = std::any_of(fields_.begin(), fields_.end(), [](const auto& f) { return f.second; });
+    for (const EntityId id : fields) {
+        const auto known = fields_.find(id);
+        const Aabb& box = world_->get(id)->clipBounds;
+        out.shut.push_back({box, some && known != fields_.end() && !known->second}), out.doors.push_back(id), out.fields.push_back(box);
+    }
     return out;
 }
 
