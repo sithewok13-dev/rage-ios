@@ -1100,7 +1100,7 @@ int main(int argc, char** argv) {
         } else if (c == "round") {
             // Until a screen stops the game, dead or alive.
             const double end = s.game->seconds() + double(number(180));
-            while (!s.game->screen() && s.game->seconds() < end) {
+            while (!s.game->screen() && s.game->seconds() < end && !s.game->leaving()) {
                 const Bandit* b = s.bot->nearest(false);
                 s.step(b ? s.bot->toward(b->feet()) : s.bot->stay());
             }
