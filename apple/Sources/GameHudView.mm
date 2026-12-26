@@ -10,9 +10,11 @@ static NSString* text(const std::string& s) {
 }
 
 @implementation GameHudView {
+    CAShapeLayer* _tube;   // what a scope leaves dark, and its lines
+    CAShapeLayer* _lines;
+    CAShapeLayer* _gauge;  // round the crosshair: a charge, or the heat of a mounted gun
+    CAShapeLayer* _lock;
     UIView* _fade;
-    CAShapeLayer* _scope;
-    CAShapeLayer* _scopeCross;
     CAShapeLayer* _cross;
     CAShapeLayer* _hit;
     CAShapeLayer* _hurt;
@@ -41,15 +43,18 @@ static NSString* text(const std::string& s) {
         _fade.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         _fade.backgroundColor = UIColor.blackColor;
         _fade.alpha = 0;
+        _tube = [self line:0 color:UIColor.clearColor];
+        _tube.fillColor = UIColor.blackColor.CGColor;
+        _tube.fillRule = kCAFillRuleEvenOdd;
+        _lines = [self line:1 color:[UIColor colorWithWhite:0 alpha:0.9]];
+        _tube.opacity = _lines.opacity = 0;
         [self addSubview:_fade];
-        _scope = [self line:0 color:UIColor.clearColor];
-        _scope.fillColor = UIColor.blackColor.CGColor;
-        _scope.fillRule = kCAFillRuleEvenOdd;
-        _scopeCross = [self line:1 color:[UIColor colorWithWhite:0 alpha:0.9]];
-        _scope.opacity = _scopeCross.opacity = 0;
         _hurt = [self line:6 color:[UIColor colorWithRed:0.85 green:0.1 blue:0.05 alpha:1]];
         _cross = [self line:2 color:[UIColor colorWithWhite:1 alpha:0.85]];
         _hit = [self line:2.5 color:UIColor.whiteColor];
+        _gauge = [self line:3 color:UIColor.whiteColor];
+        _lock = [self line:2 color:UIColor.whiteColor];
+        _gauge.opacity = _lock.opacity = 0;
         _healthBack = [CALayer layer];
         _healthBack.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45].CGColor;
         _healthBar = [CALayer layer];
@@ -137,21 +142,7 @@ static NSString* text(const std::string& s) {
     _offer.frame = CGRectMake(middle - width / 2, top, width, std::max<CGFloat>(120, bottom - 112 - top));
     _offerTitle.frame = CGRectMake(18, 10, width - 36, 28);
     _offerText.frame = CGRectMake(18, 42, width - 36, _offer.bounds.size.height - 52);
-    for (CAShapeLayer* l in @[ _cross, _hit, _hurt ]) l.position = CGPointMake(middle, CGRectGetMidY(self.bounds));
-    // What a telescopic sight leaves free: a round picture with a cross that is open in the middle.
-    const CGFloat rim = CGRectGetHeight(self.bounds) * 0.46;
-    _scope.frame = _scopeCross.frame = self.bounds;
-    const CGPoint centre = CGPointMake(middle, CGRectGetMidY(self.bounds));
-    UIBezierPath* around = [UIBezierPath bezierPathWithRect:self.bounds];
-    [around appendPath:[UIBezierPath bezierPathWithArcCenter:centre radius:rim startAngle:0 endAngle:2 * M_PI clockwise:YES]];
-    _scope.path = around.CGPath;
-    UIBezierPath* lines = [UIBezierPath bezierPath];
-    for (int i = 0; i < 4; ++i) {
-        const CGFloat dx = i == 0 ? 1 : i == 1 ? -1 : 0, dy = i == 2 ? 1 : i == 3 ? -1 : 0;
-        [lines moveToPoint:CGPointMake(centre.x + dx * 6, centre.y + dy * 6)];
-        [lines addLineToPoint:CGPointMake(centre.x + dx * rim, centre.y + dy * rim)];
-    }
-    _scopeCross.path = lines.CGPath;
+    for (CAShapeLayer* l in @[ _cross, _hit, _hurt, _tube, _lines, _gauge ]) l.position = CGPointMake(middle, CGRectGetMidY(self.bounds));
     _shownGap = -1;
     CGMutablePathRef x = CGPathCreateMutable();
     for (int i = 0; i < 4; ++i) {
@@ -161,7 +152,36 @@ static NSString* text(const std::string& s) {
     }
     _hit.path = x;
     CGPathRelease(x);
+    [self layoutScope];
     _hurt.path = [UIBezierPath bezierPathWithArcCenter:CGPointZero radius:92 startAngle:-M_PI_2 - 0.4 endAngle:-M_PI_2 + 0.4 clockwise:YES].CGPath;
+}
+
+- (void)layoutScope {
+    const CGFloat w = self.bounds.size.width, h = self.bounds.size.height, r = std::round(h * 0.46);
+    UIBezierPath* tube = [UIBezierPath bezierPathWithRect:CGRectMake(-w / 2 - 2, -h / 2 - 2, w + 4, h + 4)];
+    [tube appendPath:[UIBezierPath bezierPathWithArcCenter:CGPointZero radius:r startAngle:0 endAngle:2 * M_PI clockwise:YES]];
+    _tube.path = tube.CGPath;
+    UIBezierPath* lines = [UIBezierPath bezierPath];
+    for (int i = 0; i < 4; ++i) {
+        const CGFloat x = i == 0 ? 1 : i == 1 ? -1 : 0, y = i == 2 ? 1 : i == 3 ? -1 : 0;
+        [lines moveToPoint:CGPointMake(x * 5, y * 5)];
+        [lines addLineToPoint:CGPointMake(x * r, y * r)];
+        for (int k = 1; k < 5; ++k) {
+            const CGFloat at = r * 0.18 * k, s = 4;
+            [lines moveToPoint:CGPointMake(x * at - y * s, y * at - x * s)];
+            [lines addLineToPoint:CGPointMake(x * at + y * s, y * at + x * s)];
+        }
+    }
+    _lines.path = lines.CGPath;
+    _gauge.path = [UIBezierPath bezierPathWithArcCenter:CGPointZero radius:30 startAngle:-M_PI_2 endAngle:1.5 * M_PI clockwise:YES].CGPath;
+    UIBezierPath* corners = [UIBezierPath bezierPath];
+    for (int i = 0; i < 4; ++i) {
+        const CGFloat x = i & 1 ? 1 : -1, y = i & 2 ? 1 : -1;
+        [corners moveToPoint:CGPointMake(x * 22, y * 12)];
+        [corners addLineToPoint:CGPointMake(x * 22, y * 22)];
+        [corners addLineToPoint:CGPointMake(x * 12, y * 22)];
+    }
+    _lock.path = corners.CGPath;
 }
 
 static void put(UILabel* label, NSString* s) {
@@ -187,8 +207,23 @@ static void put(UILabel* label, NSString* s) {
         CGPathRelease(p);
     }
     const bool out = hud.dead || hud.fade > 0.5f;
+    const bool scope = hud.scope && !hud.dead && !hud.film && !hud.offer;
+    _tube.opacity = _lines.opacity = scope ? 1 : 0;
+    const float gauge = out || hud.film || hud.offer ? 0 : std::max(hud.charge, hud.heat);
+    _gauge.opacity = gauge > 0.01f ? 0.9 : 0;
+    _gauge.strokeEnd = rage::clampf(gauge, 0, 1);
+    _gauge.strokeColor = (hud.heat >= hud.charge ? [UIColor colorWithRed:1 green:0.8 - 0.6 * rage::clampf(hud.heat, 0, 1) blue:0.2 alpha:1]
+                                                 : [UIColor colorWithRed:0.5 green:1 blue:0.8 alpha:1]).CGColor;
+    // Closing in on the machine that the missile will follow.
+    const bool lock = hud.lock > 0 && !out && !hud.film && !hud.offer && std::fabs(hud.lockYaw) < 1.2f && std::fabs(hud.lockPitch) < 1.2f;
+    _lock.opacity = lock ? 1 : 0;
+    if (lock) {
+        const CGFloat size = 1 + 0.8 * (1 - rage::clampf(hud.lock, 0, 1));
+        _lock.position = CGPointMake(CGRectGetMidX(self.bounds) - std::tan(hud.lockYaw) * perRadian, CGRectGetMidY(self.bounds) - std::tan(hud.lockPitch) * perRadian);
+        _lock.affineTransform = CGAffineTransformMakeScale(size, size);
+        _lock.strokeColor = (hud.lock >= 1 ? UIColor.systemRedColor : UIColor.whiteColor).CGColor;
+    }
     _cross.opacity = out || hud.driving || hud.offer || hud.film ? 0 : 1 - hud.aim;
-    _scope.opacity = _scopeCross.opacity = hud.scope && !out ? 1 : 0;
     _hit.opacity = out ? 0 : hud.hitMark;
     _hit.strokeColor = (hud.killMark ? UIColor.systemRedColor : UIColor.whiteColor).CGColor;
     _hurt.opacity = hud.hurt;
@@ -215,6 +250,8 @@ static void put(UILabel* label, NSString* s) {
     NSMutableArray<NSString*>* gear = [NSMutableArray array];
     if (hud.film) {
         // nothing: a cinematic has the picture to itself
+    } else if (hud.remote) {
+        [gear addObject:[NSString stringWithFormat:@"%d km/h   Signal %d%%", int(std::round(hud.speed)), int(std::round(hud.signal * 100))]];
     } else if (hud.driving) {
         [gear addObject:[NSString stringWithFormat:@"Boost %d%%", int(std::round(hud.boost * 100))]];
         if (hud.vehicleMaxHealth > 0) [gear addObject:[NSString stringWithFormat:@"Vehicle %d%%", int(std::ceil(hud.vehicleHealth / hud.vehicleMaxHealth * 100))]];
@@ -222,6 +259,8 @@ static void put(UILabel* label, NSString* s) {
     } else {
         if (!hud.weapon.empty()) [gear addObject:hud.ammoKinds > 1 ? [NSString stringWithFormat:@"%@, %@", text(hud.weapon), text(hud.ammo)] : text(hud.weapon)];
         if (hud.throwables > 0) [gear addObject:[NSString stringWithFormat:@"%@ %d", text(hud.throwable), hud.throwables]];
+        if (hud.gadgets > 0) [gear addObject:hud.gadgets > 1 ? [NSString stringWithFormat:@"%@ %d", text(hud.gadget), hud.gadgets] : text(hud.gadget)];
+        if (hud.stronger > 0) [gear addObject:[NSString stringWithFormat:@"Damage boost %d s", int(std::ceil(hud.stronger))]];
         if (hud.money > 0) [gear addObject:[NSString stringWithFormat:@"$%d", hud.money]];
     }
     put(_gear, [gear componentsJoinedByString:@"   "]);

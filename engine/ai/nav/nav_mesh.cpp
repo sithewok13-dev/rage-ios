@@ -334,18 +334,44 @@ NavHit NavMesh::nearest(Vec3 p, float maxDistance) const {
     return hit;
 }
 
+void NavGrid::build(const Aabb* boxes, size_t count) {
+    bounds_ = Aabb(), first_.clear(), items_.clear();
+    for (size_t i = 0; i < count; ++i)
+        if (boxes[i].valid()) bounds_.add(boxes[i]);
+    if (!bounds_.valid()) return;
+    for (int k = 0; k < 2; ++k) scale_[k] = float(kSide) / std::max(1.0f, bounds_.max[k] - bounds_.min[k]);
+    first_.assign(size_t(kSide * kSide) + 1, 0);
+    const auto each = [&](auto&& fn) {
+        for (size_t i = 0; i < count; ++i) {
+            const Aabb& b = boxes[i];
+            if (!b.valid()) continue;
+            const int x0 = cell(b.min.x, 0), x1 = cell(b.max.x, 0), y1 = cell(b.max.y, 1);
+            for (int y = cell(b.min.y, 1); y <= y1; ++y)
+                for (int x = x0; x <= x1; ++x) fn(size_t(y * kSide + x), uint32_t(i));
+        }
+    };
+    each([&](size_t c, uint32_t) { ++first_[c]; });
+    uint32_t sum = 0;
+    for (uint32_t& f : first_) sum += f, f = sum;
+    items_.resize(sum);
+    each([&](size_t c, uint32_t i) { items_[--first_[c]] = i; });
+}
+
 bool NavMesh::blocked(Vec3 a, Vec3 b, const NavOptions& options) const {
     // Nearly all of them are elsewhere in the level, and this is asked for every link that a search looks at.
     const Vec3 low = vmin(a, b) - Vec3{radius_, radius_, 0}, high = vmax(a, b) + Vec3{radius_, radius_, std::max(0.0f, settings_.bounds.max.z)};
-    for (size_t i = 0; i < options.obstacleCount; ++i) {
+    const auto hit = [&](size_t i) {
         Aabb box = options.obstacles[i];
-        if (box.min.x > high.x || box.max.x < low.x || box.min.y > high.y || box.max.y < low.y || box.min.z > high.z || box.max.z < low.z) continue;
-        if (!box.valid()) continue;
+        if (box.min.x > high.x || box.max.x < low.x || box.min.y > high.y || box.max.y < low.y || box.min.z > high.z || box.max.z < low.z) return false;
+        if (!box.valid()) return false;
         box.min = box.min - Vec3{radius_, radius_, std::max(0.0f, settings_.bounds.max.z)};
         // What is no higher than a step is no obstacle. That also lets stairs pass over a wall that stands below them.
         box.max = box.max + Vec3{radius_, radius_, -std::max(0.0f, settings_.maxStepHeight)};
-        if (!inside(box, a) && segmentHitsBox(a, b, box)) return true;
-    }
+        return !inside(box, a) && segmentHitsBox(a, b, box);
+    };
+    if (options.grid) return options.grid->any(low, high, hit);
+    for (size_t i = 0; i < options.obstacleCount; ++i)
+        if (hit(i)) return true;
     return false;
 }
 
@@ -486,8 +512,15 @@ void NavMesh::addWalkRun(const std::vector<uint32_t>& chain, size_t first, size_
     // an obstacle.
     bool bad = !funnel;
     Vec3 previous = from;
+    // Through as many as the way itself, if it leads through some.
+    int may = 0;
+    if (options.throughObstacle > 0 && options.obstacleCount) {
+        Vec3 at = from;
+        for (size_t i = first; i < last; ++i) may += blocked(at, links_[chain[i]].end, options), at = links_[chain[i]].end;
+        may += blocked(at, to, options);
+    }
     for (size_t i = before; i < out.points.size() && !bad; ++i) {
-        bad = blocked(previous, out.points[i].position, options);
+        bad = blocked(previous, out.points[i].position, options) && --may < 0;
         previous = out.points[i].position;
     }
     if (!bad) return;
@@ -496,10 +529,12 @@ void NavMesh::addWalkRun(const std::vector<uint32_t>& chain, size_t first, size_
     add(to, toArea);
 }
 
-bool NavMesh::findPath(Vec3 from, Vec3 to, const NavOptions& options, NavScratch& scratch, NavPath& out) const {
+bool NavMesh::findPath(Vec3 from, Vec3 to, const NavOptions& given, NavScratch& scratch, NavPath& out) const {
     out = NavPath{};
+    NavOptions options = given;
     const NavHit a = nearest(from, options.snapDistance), b = nearest(to, options.snapDistance);
     if (!a || !b) return false;
+    if (!options.grid && options.obstacleCount > 24) scratch.grid.build(options.obstacles, options.obstacleCount), options.grid = &scratch.grid;
     const float speed = settings_.groundSpeed > 1 ? settings_.groundSpeed : 260.0f;
 
     // A* over links: a node is "just went through link i". The goal is node links_.size().
@@ -518,18 +553,21 @@ bool NavMesh::findPath(Vec3 from, Vec3 to, const NavOptions& options, NavScratch
         heap.emplace_back(cost + length(b.position - at) / speed, node);
         std::push_heap(heap.begin(), heap.end(), later);
     };
+    // Seconds that obstacles between two points cost; below 0: there is no way through.
+    const auto held = [&](Vec3 p, Vec3 q) { return !options.obstacleCount || !blocked(p, q, options) ? 0 : options.throughObstacle > 0 ? options.throughObstacle : -1.0f; };
     auto expand = [&](uint32_t node, uint32_t area, Vec3 at, float cost) {
-        if (area == b.area && !blocked(at, b.position, options))
-            open(goal, node, cost + length(b.position - at) / speed, b.position);
+        if (const float wait = area == b.area ? held(at, b.position) : -1; wait >= 0)
+            open(goal, node, cost + wait + length(b.position - at) / speed, b.position);
         const Area& in = areas_[area];
         for (uint32_t i = in.firstLink; i < in.firstLink + in.linkCount; ++i) {
             const Link& l = links_[i];
             if (!(options.moves & navMoveBit(l.move))) continue;
             if (l.move == NavMove::Drop && l.start.z - l.end.z > options.maxDrop) continue;
             if (l.move == NavMove::Traversal && options.traversals && (l.traversal < 0 || size_t(l.traversal) >= options.traversals->size() || (*options.traversals)[size_t(l.traversal)] < 0)) continue;
-            if (options.obstacleCount && (blocked(at, l.start, options) || blocked(l.start, l.end, options))) continue;
+            const float before = held(at, l.start), within = before < 0 ? -1 : held(l.start, l.end);
+            if (within < 0) continue;
             const float move = std::max(l.seconds, length(l.end - l.start) / speed);
-            open(i, node, cost + length(l.start - at) / speed + move, l.end);
+            open(i, node, cost + before + within + length(l.start - at) / speed + move, l.end);
         }
     };
 

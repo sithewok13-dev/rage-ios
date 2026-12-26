@@ -4,7 +4,6 @@
 #include "engine/game/play/part.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/town/town_part.h"
-#include "engine/game/town/upgrades.h"
 #include "engine/game/world/entities.h"
 
 using namespace rage;
@@ -202,26 +201,6 @@ TEST(town_clothes_and_plates) {
     const Clothes c = clothesOf(d, {"playerarmor/fitter", "playerarmorupgrade/one", "playerarmorupgrade/two", "weapon/pistol"});
     CHECK_NEAR(c.protection, 1 - 0.95f * 0.9f, 1e-5f);
     CHECK(c.engineer && c.discount == 0);
-}
-
-TEST(town_upgrades) {
-    DeclLibrary d = library({
-        {"weapon/weapon/longgun",
-         "{ edit = { validAmmoClips = { num = 2; item[0] = { validAmmoDecl = \"ammo/x\"; clipSize = 2; upgradedClipSize = 8; ammoPerReload = 1; upgradedAmmoPerReload = 8; } item[1] = { validAmmoDecl = \"ammo/y\"; clipSize = 1;"
-         " upgradedClipSize = -1; } } kickReductionWithStabilizerUpgrade = 0.5; spreadReductionWithConcentratorUpgrade = 0.75; } }"},
-        {"weaponupgrade/weaponupgrades/mag", "{ edit = { weaponToUpgrade = \"long_gun\"; upgradeMagazine = true; } }"},
-        {"weaponupgrade/weaponupgrades/hold", "{ edit = { weaponToUpgrade = \"long_gun\"; upgradeStabilizer = true; upgradeConcentrator = true; } }"},
-        {"weaponupgrade/weaponupgrades/other", "{ edit = { weaponToUpgrade = \"short_gun\"; upgradeRateOfFire = true; } }"},
-    });
-    WeaponDef w;
-    w.name = "weapon/longgun", w.ammo = "ammo/x", w.clipSize = 2, w.shellsPerReload = 1, w.recoilPitch = 0.1f, w.spread = 0.04f, w.interval = 1;
-    w.loads = {{"ammo/x", 2}, {"ammo/y", 1}};
-    applyUpgrades(d, {"weapon/longgun", "weaponupgrades/other", "weaponupgrades/none"}, w);
-    CHECK(w.clipSize == 2 && w.interval == 1);
-    applyUpgrades(d, {"weaponupgrades/mag", "weaponupgrades/hold"}, w);
-    CHECK(w.clipSize == 8 && w.shellsPerReload == 8 && w.loads[0].clipSize == 8 && w.loads[1].clipSize == 1);
-    CHECK_NEAR(w.recoilPitch, 0.05f, 1e-5f);
-    CHECK_NEAR(w.spread, 0.03f, 1e-5f);
 }
 
 TEST(town_dice_odds) {
@@ -567,7 +546,7 @@ TEST(town_turret_guards_and_comes_back) {
     t.run(6);
     CHECK(t.game->bandits().size() == 1);
     if (!t.game->bandits().empty()) CHECK(t.game->bandits()[0]->dead());
-    CHECK(t.game->hud().prompt == "Take the turret");
+    CHECK(t.game->hud().prompt == "Take it back");
     t.use();
     t.run(0.1);
     CHECK(t.game->inventory().count("deployable/thing") == 1 && t.game->hud().prompt.empty());
@@ -612,7 +591,7 @@ TEST(town_workbench_stops_the_game) {
 TEST(town_upgrade_is_fitted_at_once) {
     Town t;
     t.files["weapon/weapon/pistol"] =
-        "{ edit = { initialAmmoDecl = \"ammo/a\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"ammo/a\"; clipSize = 6; upgradedClipSize = 15; } } firingInterval = 200; } }";
+        "{ edit = { initialAmmoDecl = \"ammo/a\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"ammo/a\"; clipSize = 6; upgradedClipSize = 15; } } firingInterval = 200; upgradeDeclList = { num = 1; item[0] = \"weaponupgrades/pistol_clip\"; } } }";
     CHECK(t.begin(""));
     t.game->give("weapon/pistol", 1, true);
     t.game->selectWeapon("weapon/pistol");

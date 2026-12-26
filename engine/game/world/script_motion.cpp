@@ -137,6 +137,14 @@ void ScriptMotion::turnTo(World& world, Entity& self, int axis, float angle, boo
     startTurn(world, self, Turn::Once, change);
 }
 
+void ScriptMotion::turnTo(World& world, Entity& self, Vec3 to) {
+    if (!isFinite(to)) return;
+    const Vec3 have = angles(world, self);
+    Vec3 change;
+    for (int i = 0; i < 3; ++i) change[i] = std::remainder(to[i] - have[i], 360.f);
+    startTurn(world, self, Turn::Once, change);
+}
+
 void ScriptMotion::spin(World& world, Entity& self, Vec3 perSecond) {
     if (decelerate > 0) return startTurn(world, self, Turn::Once, perSecond * std::max(0.f, time - (std::min(accelerate, time) + std::min(decelerate, time)) / 2));
     startTurn(world, self, Turn::Endless, perSecond);

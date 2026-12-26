@@ -1,7 +1,7 @@
 # A playable level: player, pistol, bandits and mission. See game.h.
 file(GLOB RAGE_GAME_SOURCES CONFIGURE_DEPENDS *.cpp *.h ../cinematic/*.cpp ../cinematic/*.h ../town/*.cpp ../town/*.h ../opening/*.cpp ../opening/*.h)
 add_library(rage_game STATIC ${RAGE_GAME_SOURCES})
-target_link_libraries(rage_game PUBLIC rage_story rage_vehicle rage_world rage_nav rage_anim rage_audio)
+target_link_libraries(rage_game PUBLIC rage_story rage_cards rage_vehicle rage_world rage_nav rage_anim rage_audio)
 rage_warnings(rage_game)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")

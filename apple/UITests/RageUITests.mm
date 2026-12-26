@@ -190,6 +190,9 @@
     [_app.buttons[@"Crouch"] tap];
     s = [self status];
     XCTAssertTrue([s[@"aiming"] boolValue] && [s[@"crouching"] boolValue]);
+    XCTAssertTrue(_app.buttons[@"Scope"].isHittable);
+    [self checkApart:@[ @"Scope", @"Aim", @"Fire", @"Next ammunition", @"Heal", @"Pause" ]];
+    [self screenshot:@"scope"];
     [_app.buttons[@"Jump"] tap];
     [_app.buttons[@"Aim"] tap];
     s = [self status];
@@ -210,6 +213,15 @@
     s = [self status];
     for (int i = 0; i < 3; ++i) XCTAssertEqual([s[@"more"][i] intValue], 1);
     XCTAssertFalse(_app.buttons[@"Boost"].exists || _app.buttons[@"Accept"].exists);
+    // All weapons at once; holding the button does not go on to the next one.
+    [_app.buttons[@"Next weapon"] pressForDuration:0.8];
+    XCTAssertTrue([_app.buttons[@"Second weapon"] waitForExistenceWithTimeout:5]);
+    XCTAssertTrue(_app.buttons[@"First weapon"].isHittable && _app.buttons[@"Other rounds"].isHittable && _app.buttons[@"Bolts"].isHittable);
+    [self screenshot:@"weapons"];
+    [_app.buttons[@"Bolts"] tap];
+    s = [self status];
+    XCTAssertEqual([s[@"more"][0] intValue], 1);
+    XCTAssertFalse(_app.buttons[@"Second weapon"].exists);
 }
 
 - (void)testDrivingControls {

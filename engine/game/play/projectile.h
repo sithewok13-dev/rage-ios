@@ -1,8 +1,9 @@
-// Things that fly: wingsticks, grenades, and the sticks and daggers that bandits and mutants throw.
+// Things that fly: wingsticks, grenades, bolts, rockets and plasma, and the sticks and daggers that bandits and mutants
+// throw.
 #pragma once
 #include <string>
 
-#include "engine/game/world/world.h"
+#include "engine/game/play/target.h"
 
 namespace rage {
 struct DynamicFrame;
@@ -22,7 +23,6 @@ struct ProjectileDef {
     };
     std::string name;
     Kind kind = Kind::Dart;
-    bool emp = false;  // its blast takes shields down
     float speed = 1000, gravity = 0;   // units per second, and per second squared
     float range = 2048;
     float damage = 0;                  // to what it touches
@@ -36,6 +36,26 @@ struct ProjectileDef {
     std::string flySound, breakSound, bounceSound, catchSound, fleshSound;
     std::string item;                  // what one gets for catching it
     Vec3 turn;                         // the model against its flight: pitch, yaw and roll in degrees
+
+    bool straight = false;             // keeps its point ahead; others turn over as they fly
+    bool sticks = false;               // stays in what it hits. With `delayed` it goes off there after `fuse`
+    bool delayed = false;
+    float breaks = 0;                  // the chance that a bolt cannot be pulled out again
+    bool controls = false;             // whoever it hits does what the player wants; see GamePart::control
+    Harm shock{0, 0};                  // to all who stand in the water that it falls into
+    // After a machine.
+    float turnRate = 0;                // radians per second
+    float proximity = 0;               // goes off this close to it
+    float thrustAfter = 0;             // flies straight for so long
+    float finds = 0;                   // a grenade that is drawn to machines this close
+    std::string findSound, stickSound;
+    int victims = 1;                   // a wingstick that goes on to others
+    std::string child;                 // what it falls apart into, a projectile decl
+    int children = 0;
+    enum class Trail : uint8_t { None, Smoke, Fuse, Spark, Plasma } trail = Trail::None;
+    float scale = 1;
+    Vec4 light{};                      // a glow at its tip, of this size
+    float lightSize = 0;
 };
 // `name` is a projectile decl. False if there is none or it is a ray.
 bool readProjectile(DeclLibrary& decls, const std::string& name, ProjectileDef& out);
@@ -59,19 +79,29 @@ public:
     Vec3 velocity() const { return velocity_; }
     EntityId thrower() const { return thrower_; }
     bool returning() const { return returning_; }
+    bool stuck() const { return stuck_; }  // in a wall or in somebody
+    Vec3 drawnAt(float ahead) const { return lerp(before_, at_, ahead); }
     uint64_t soundOwner() const { return sound_; }
 
 private:
     bool stepWingstick(Game& game, float dt);
     bool stepGrenade(Game& game, float dt);
     bool stepDart(Game& game, float dt);
+    bool stepStuck(Game& game, float dt);
+    void stick(Game& game, Vec3 at, EntityId in);
+    void trail(Game& game);
+    bool follow(Game& game, float dt);  // the machine that it is after. True: close enough to go off
     bool gone(Game& game);  // breaks here
 
     ProjectileDef def_;
     EntityId thrower_, target_, struck_ = kNoEntity;
     Vec3 at_, before_, velocity_;
     float flown_ = 0, age_ = 0, spin_ = 0;
-    bool returning_ = false, humming_ = false, resting_ = false;
+    bool returning_ = false, humming_ = false, resting_ = false, stuck_ = false;
+    EntityId in_ = kNoEntity;  // what it sticks in; it moves along
+    Vec3 inAt_, inWay_;        // in the space of that
+    float closest_ = 1e9f;
+    int steps_ = 0, victims_ = 0;
     uint64_t sound_ = 0;
 };
 

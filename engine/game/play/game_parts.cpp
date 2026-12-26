@@ -8,9 +8,9 @@ Mat4 viewMatrix(const GameView& v) { return Mat4::rotationZ(v.roll) * viewFromAn
 
 void Game::makeParts() {
     director_ = seat_ = nullptr;
-    targets_.clear();
+    targets_.clear(), hums_.clear();
     parts_.clear();
-    for (auto* make : {makeOpeningPart, makeFilmPart, makeTurretPart, makeLevelPart, makeScenePart, makeOrderPart, makeWingstickPart, makeCarCombatPart, makeTowerPart, makeTownPart, makeDropShipPart, makeDronePart, makeEnemyTurretPart, makeMountedGunPart, makeGadgetPart, makeRcBasePart})
+    for (auto* make : {makeOpeningPart, makeEndingPart, makeFilmPart, makeTurretPart, makeLevelPart, makeScenePart, makeOrderPart, makeWingstickPart, makeDropShipPart, makeDronePart, makeEnemyTurretPart, makeMountedGunPart, makeControlPart, makeCarCombatPart, makeTowerPart, makeTownPart, makeCardPart, makeGadgetPart, makeRcBasePart, makeFirePart})
         if (std::unique_ptr<GamePart> p = make()) parts_.push_back(std::move(p));
     if (options_.part) parts_.push_back(options_.part());
     registerSceneClasses(*world_);
@@ -82,6 +82,10 @@ bool Game::failed() const {
     return std::any_of(parts_.begin(), parts_.end(), [](const auto& p) { return p->failed(); });
 }
 
+bool Game::finished() const {
+    return std::any_of(parts_.begin(), parts_.end(), [](const auto& p) { return p->finished(); });
+}
+
 void Game::storeParts() {
     for (const auto& p : parts_) {
         StateIo io;
@@ -92,6 +96,7 @@ void Game::storeParts() {
 
 // True while one of them has the picture.
 bool Game::stepParts(const GameInput& in) {
+    hums_.clear();
     for (const auto& p : parts_) p->step(*this, in);
     targets_.clear();
     seat_ = nullptr;

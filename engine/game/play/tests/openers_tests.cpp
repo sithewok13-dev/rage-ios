@@ -45,3 +45,19 @@ TEST(the_way_to_a_door_leads_to_whoever_opens_it) {
     r.steps(2);
     CHECK(next("door") == "last");
 }
+
+TEST(the_way_to_a_gate_leads_to_the_lever_of_a_script) {
+    struct Lever : EntityLogic {
+        const char* prompt(World&, const Entity&) override { return "Use"; }
+    };
+    test::Rig r;
+    r.world.registerScript("gate_lever", [] { return std::make_unique<Lever>(); });
+    CHECK(r.load(entity("gate", "idMover", at(1000, 0, 0)) + entity("other", "idMover", at(1000, 500, 0)) +
+                 entity("lever", "idMover", at(300, 0, 0) + "scriptObject = { type = \"gate_lever\"; bDisabled = \"0\"; fm_gate = \"Gate\"; }") +
+                 // This one only gets the lever ready.
+                 entity("ready", "idTrigger", at(10, 0, 0) + kBox + targets({"lever"}))));
+    r.steps(2);
+    const Openers o;
+    CHECK(o.find(r.world, *r.world.find("gate"), {}) == r.world.find("lever")->id);
+    CHECK(o.find(r.world, *r.world.find("other"), {}) == kNoEntity);
+}

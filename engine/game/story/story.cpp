@@ -672,6 +672,8 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
     const bool ready = jobs_.state(o.job) == JobState::ReadyToTurnIn;
     if (firstOf(*job, ready ? "edit.readyToTurnInMiniMapCompletionEnt" : "edit.acceptedMiniMapTravelEnt")) return o;
 
+    std::set<std::string> maps;  // it is about these
+    for (const std::string& map : job->names("edit.relevantMaps")) maps.insert(levelOf(map));
     // Ways out, by where they go.
     const auto wayOut = [&](const std::function<bool(const std::string&)>& is) { return there(this->wayOut(world, is)); };
     if (ready) {
@@ -687,7 +689,8 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
             const std::string who = job->text("edit.completeNPCName");
             for (const Entity& e : world.entities())
                 if (!who.empty() && isFriendly(e) && e.present() && e.fields.text("npcName") == who) return there(&e), o;
-            wayOut(isOpenCountry);
+            // A mission below a town leads back into the town: by what the job names, or else by any way there is.
+            if (!wayOut(isOpenCountry) && !wayOut([&](const std::string& map) { return map != map_ && maps.count(map) != 0; })) wayOut([&](const std::string& map) { return map != map_; });
         }
         return o;
     }
@@ -699,8 +702,6 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
         const Field* other = now == JobState::Accepted || now == JobState::ReadyToTurnIn ? decls_.find("job", part) : nullptr;
         if (other && ((now == JobState::ReadyToTurnIn && firstOf(*other, "edit.readyToTurnInMiniMapCompletionEnt")) || firstOf(*other, "edit.acceptedMiniMapTravelEnt"))) return o;
     }
-    std::set<std::string> maps;  // it is about these
-    for (const std::string& map : job->names("edit.relevantMaps")) maps.insert(levelOf(map));
     const bool here = maps.count(map_) != 0;
     // In the level that it is all about: where it goes on, if one note comes after the other there.
     if (here)
@@ -714,6 +715,10 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
         if (item.empty() || player.itemCount(item) >= std::max(1, int(clampf(float(c->number("count", 1)), 0, 1e6f)))) continue;
         for (const Entity& e : world.entities())
             if (e.present() && sameName(e.fields.text("inventoryDecl"), item) && there(&e)) return o;
+        // Behind a lid it only shows once that is opened.
+        if (here)
+            for (const Entity& e : world.entities())
+                if (e.active && e.hidden && sameName(e.fields.text("inventoryDecl"), item) && there(&e)) return o;
     }
     if (const Entity* e = byTrigger ? world.find(placeOf(world, o.job)) : nullptr; e && e->present() && !(e->logic && e->logic->idle()) && there(e)) return o;
     // Something to blow up here.
