@@ -10,6 +10,7 @@
 // their place in time silently, and loops out of range do not even stay loaded.
 #pragma once
 #include <functional>
+#include <map>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -100,6 +101,18 @@ public:
 
     void update(float seconds);
 
+    // For the tools: what became of every sound that was asked for, by its name.
+    struct Fate {
+        SoundGroup group = SoundGroup::Effects;
+        int asked = 0;
+        int unknown = 0, broken = 0;  // there is no such sound; its recording is missing or cannot be read
+        int far = 0;                  // out of range, and therefore not begun
+        double seconds = 0;           // it was heard
+        double crowded = 0;           // seconds without a voice, because louder ones had them all
+        float loudest = -100;         // dB: of the recording at the ear, where 0 is a square wave as loud as can be
+    };
+    void setReport(std::map<std::string, Fate>* report) { report_ = report; }
+
     struct Stats {
         int active = 0, audible = 0, mixed = 0;
     };
@@ -156,6 +169,9 @@ private:
     SoundHandle lastHandle_ = 0;
     bool paused_ = false, suspended_ = false;
     Stats stats_;
+    std::map<std::string, Fate>* report_ = nullptr;
+    std::unordered_map<const AudioClip*, float> power_;  // of recordings, for it: the mean, dB
+    float powerOf(const AudioClip& clip);
 };
 
 }  // namespace rage

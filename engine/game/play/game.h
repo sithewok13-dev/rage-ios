@@ -733,6 +733,7 @@ private:
     std::string stepSound_, music_;
     bool rising_ = false;
     float slowed_ = 1;  // by that, besides pace_
+    float pace_ = 1;
     uint64_t musicUntil_ = 0;
     GameInput tapped_;  // buttons pressed since the last step
     // Movers under way on their splines.
@@ -829,7 +830,6 @@ private:
 
     std::vector<SoundCue> sounds_;
     std::vector<std::string> log_;
-    float pace_ = 1;
     friend class Means;
     std::string means_;                       // see deeds.h
     std::map<std::string, int> killsWith_;    // of one turret, bomb car or such

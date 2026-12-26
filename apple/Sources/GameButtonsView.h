@@ -15,6 +15,7 @@
 - (void)addTo:(rage::game::GameInput&)input;
 - (void)setSize:(float)size leftHanded:(BOOL)left;  // see engine/game/app/touch_layout.h
 - (void)releaseAll;
+@property(nonatomic, readonly) CGFloat textFrom, textTo;  // see TouchLayout
 - (void)toggleCrouch;
 @property(nonatomic) BOOL aiming;
 @property(nonatomic, readonly) BOOL crouching;
