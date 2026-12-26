@@ -83,6 +83,7 @@ public:
     // Where something of it is that has this tag in its model; false without one. In the world, as it is posed now.
     bool tag(std::string_view prop, std::string_view name, Mat4& out);
     const CharacterModel* model() const { return model_; }
+    void aimAnew() { aimTime_ = 0; }  // what it shoots at has become something else
     // One shot out of `barrel`.
     void fireFrom(Game& game, Vec3 barrel, Vec3 target, float spreadDegrees) { barrel_ = barrel, clip_ = 1000, volley(game, barrel, target, spreadDegrees); }
 

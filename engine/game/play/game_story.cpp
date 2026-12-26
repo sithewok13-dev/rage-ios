@@ -1350,6 +1350,8 @@ bool Game::leaveCar() {
     eyeHeight_ = eyeBefore_ = standEye_;
     equip(inventory_.heldName());
     checkpoint();
+    // Whoever had the vehicle in his sights does not have him yet.
+    for (const auto& b : bandits_) b->aimAnew();
     log("got out of the vehicle");
     return true;
 }
