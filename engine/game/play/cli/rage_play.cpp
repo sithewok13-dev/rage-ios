@@ -96,6 +96,7 @@ const char* kUsage =
     "  gun on|off                  the trigger, while driving\n"
     "  gunnext | repair            the vehicle's next weapon; mend it\n"
     "  shotcar VEHICLE|mine NAME [ANGLE DISTANCE]   a picture of a vehicle\n"
+    "  steer PEDAL WHEEL SECONDS   -1 to 1 each: the vehicle by hand\n"
     "  drive ENTITY|X,Y,Z [SECONDS]  along the roads, until it is there\n"
     "  deliver [SECONDS]           Stanley's mail, from box to box as the arrow leads; fires at whoever is in the sights\n"
     "  ride ENTITY|X,Y,Z SECONDS   the same, but only for so long\n"
@@ -1199,6 +1200,15 @@ int main(int argc, char** argv) {
                     Vec3 now = to;
                     return !part->goal(*s.game, now) || length(now - to) > 1;
                 });
+        } else if (c == "steer") {
+            // By hand: how far the pedal is down, where the wheel is, and for how long.
+            GameInput in;
+            in.throttle = number(0), in.right = number(0);
+            const Vec3 from = s.game->playerFeet();
+            run(number(1), in);
+            const Vec3 p = s.game->playerFeet();
+            std::printf("%8.2f  steered from (%.0f %.0f %.0f) to (%.0f %.0f %.0f), %.0f units, facing %.0f\n", s.game->seconds(), double(from.x), double(from.y), double(from.z), double(p.x), double(p.y),
+                        double(p.z), double(length(p - from)), s.game->car() ? double(s.game->car()->vehicle.yaw() * 180 / kPi) : 0);
         } else if (c == "drive" || c == "ride" || c == "walk") {
             const std::string name = word();
             const double begun = s.game->seconds(), end = begun + double(number(180));

@@ -446,6 +446,7 @@ private:
     void signal(const Event& e);
     void findCar();
     void arriveByCar();
+    void readyCar(bool turn);  // sees to it that one can drive off from where it is; `turn`: the way to go is ahead
     bool onFootHere() const;  // on a trip without vehicles
     void enterCar();
     bool leaveCar();
