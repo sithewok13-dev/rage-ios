@@ -48,12 +48,12 @@ GameInput press(bool GameInput::*button) {
 }
 
 // One flat area that covers the floor on this side of the wall.
-void floorPaths(Rig& r, const std::vector<AasCover>& cover) {
+void floorPaths(Rig& r, const std::vector<AasCover>& cover, float half = 1900) {
     AasFile f;
     f.settings.bounds.min = {-24, -24, 0}, f.settings.bounds.max = {24, 24, 96};
     f.settings.maxStepHeight = 18, f.settings.groundSpeed = 250, f.settings.gravity = 1066, f.settings.maxFallHeight = 900;
     f.planes.resize(1);
-    f.vertices = {{-1900, -1900, 0}, {-1900, 1900, 0}, {1900, 1900, 0}, {1900, -1900, 0}};
+    f.vertices = {{-1900, -half, 0}, {-1900, half, 0}, {1900, half, 0}, {1900, -half, 0}};
     f.edges.resize(1);
     f.edgeRefs.push_back(0);
     for (uint32_t i = 0; i < 4; ++i) {
@@ -399,4 +399,46 @@ TEST(combat_is_the_same_every_time) {
         logs[k] = r.log;
     }
     CHECK(logs[0].size() > 5 && logs[0] == logs[1]);
+}
+
+TEST(who_dies_in_a_fight_that_locks_him_in_comes_back_inside) {
+    for (const bool locked : {true, false}) {
+        Rig r;
+        r.files["damage/fire"] = "{ edit = { minDamage = 5; maxDamage = 5; } }";
+        CHECK(r.start(entity("fire", "idTrigger_Hurt", at(400, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }" + "damageDecl = \"fire\"; triggerOnce = false; wait = 0.1; hide = true;") + entity("burn", "idTarget_Show", target("fire"))));
+        floorPaths(r, {}, 45);
+        r.game->placePlayer({0, 0, 0}, 0);
+        r.run(8.3);  // just now it was a place to come back to
+        r.run(3, forward());
+        const float x = r.game->playerFeet().x;
+        CHECK(x > 500 && x < 1100);
+        if (locked) r.game->world().activateByName("burn", kNoEntity);
+        r.run(0.2);
+        r.game->world().damage(r.game->world().player(), 1e6f, kNoEntity);
+        r.run(0.1);
+        r.game->respawn();
+        CHECK(r.game->playerFeet().x < x - 20);
+        CHECK(locked ? r.game->playerFeet().x > 450 : std::fabs(r.game->playerFeet().x) < 5);
+        r.run(1);
+        CHECK(r.logged("Damaged player1 by fire") == 0);
+    }
+}
+
+TEST(who_was_sent_after_the_player_sets_out_again) {
+    for (const bool sent : {true, false}) {
+        Rig r({{{-800, -3000, 0}, {-780, 3000, 300}}});  // nobody sees anybody
+        CHECK(r.start(entity("raider", "idAI2", at(-1500, 0, 0) + facing(-1, 0) + "health = 50; hide = true; " + carries("weapon/pistol") +
+                                                    (sent ? "aiEditable = { spawnSettings = { initialState = \"AIOVERRIDE_FORCE_AWARENESS_OF_PLAYER\"; } }" : "")) +
+                      entity("wave", "idTarget_Show", target("raider"))));
+        r.game->world().activateByName("wave", kNoEntity);
+        r.run(0.5);
+        CHECK(r.bandit("raider").fighting() == sent);
+        r.game->world().damage(r.game->world().player(), 1e6f, kNoEntity);
+        r.run(0.1);
+        r.game->respawn();
+        r.run(4);
+        CHECK(!r.bandit("raider").fighting());  // time to look about
+        r.run(3);
+        CHECK(r.bandit("raider").fighting() == sent);
+    }
 }

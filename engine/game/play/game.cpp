@@ -33,6 +33,8 @@ constexpr float kNearDead = 400;
 constexpr float kParkedSeen = 6000;
 constexpr float kHandsDown = 24;   // how far the hands sink to be out of the picture
 constexpr float kInSurface = 70;
+constexpr float kTrailStep = 60;
+constexpr size_t kTrail = 64;
 constexpr float kCalm = 4;  // seconds without a fight until dying leads back to here
 
 bool isFighter(const Entity& e) { return e.className == "idAI2" || e.className == "idTurretGunner"; }
@@ -169,6 +171,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
         if (e.present() && joins(e)) {
             bandits_.push_back(std::make_unique<Bandit>(*this, e));
             banditOf_[e.id] = bandits_.back().get();
+            if (e.id > world_->player()) bandits_.back()->wasSent();  // it came in the game that was loaded
             if (e.actor->dead) bandits_.back()->lie(*this), bandits_.back()->searched = searched_.count(e.name) != 0;
         }
     mix();
@@ -208,6 +211,43 @@ void Game::checkpoint() {
     if (on) safeLocal_ = on->axis.toLocal(motion_.feet - on->origin);
     safeYaw_ = yaw_;
     calmFor_ = 0;
+    trail_.clear();
+}
+
+void Game::keepTrail() {
+    if (!motion_.grounded || !playerAlive() || driving() || !ride_.empty()) return;
+    if (lengthSq(motion_.feet - (trail_.empty() ? safePlace_ : trail_.back())) < kTrailStep * kTrailStep) return;
+    if (trail_.size() == kTrail) trail_.erase(trail_.begin());
+    trail_.push_back(motion_.feet);
+}
+
+// Some fights lock the player in, with fire or a gate that only goes when they are won. Whoever dies in one must not find
+// himself outside: then the first place on the way that still leads to where he died is the one to come back to.
+void Game::comeBackInside() {
+    const NavMesh& nav = assets_.nav;
+    if (nav.empty() || !solids_ || trail_.empty()) return;
+    std::vector<Aabb> closed = solids_->obstacles(Mover::Player);
+    std::vector<Aabb> live;
+    for (const Entity& e : world_->entities())
+        if (e.className == "idTrigger_Hurt" && e.present() && e.activatable && e.touchable && e.clip && e.clipBounds.valid() && !(e.logic && e.logic->idle())) live.push_back(e.clipBounds);
+    closed.insert(closed.end(), live.begin(), live.end());
+    NavScratch scratch;
+    NavPath path;
+    NavOptions open, now;
+    open.moves = now.moves = kNavDefaultMoves | navMoveBit(NavMove::Stairs);
+    open.maxDrop = now.maxDrop = 250;
+    now.obstacles = closed.data(), now.obstacleCount = closed.size();
+    const Vec3 died = motion_.feet;
+    if (nav.findPath(safePlace_, died, now, scratch, path) || !nav.findPath(safePlace_, died, open, scratch, path)) return;
+    for (const Vec3& p : trail_) {
+        const Aabb body{p - Vec3{30, 30, 0}, p + Vec3{30, 30, 88}};
+        if (std::any_of(live.begin(), live.end(), [&](const Aabb& b) { return b.overlaps(body); })) continue;
+        if (!nav.findPath(p, died, now, scratch, path)) continue;
+        safePlace_ = p, safeOn_ = kNoEntity;
+        safeYaw_ = std::atan2(died.y - p.y, died.x - p.x);
+        log("comes back inside");
+        return;
+    }
 }
 
 void Game::update(float dt, const GameInput& input) {
@@ -356,6 +396,7 @@ void Game::step(const GameInput& input) {
 
     if (ticks_ % 60 == 0) buryDead();
 
+    keepTrail();
     // A quiet moment is a good one to come back to.
     calmFor_ = fighting || !motion_.grounded || !playerAlive() || driving() ? 0 : calmFor_ + kStep;
     if (calmFor_ > kCalm) checkpoint();
@@ -717,6 +758,7 @@ void Game::respawn() {
         return;
     }
     if (const Entity* on = world_->get(safeOn_); on && on->present()) safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
+    comeBackInside();
     placePlayer(safePlace_, safeYaw_);
     // The place may have been reached crouching.
     Contact c;

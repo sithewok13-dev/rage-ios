@@ -40,6 +40,7 @@ public:
 
     void step(Game& game, float dt);  // only while the entity is present
     void show(Game& game);            // the mission brought it in
+    void wasSent() { sent_ = alertAtOnce_ && !friendly_ && !turret_; }  // it did so before the game was loaded
     static Vec3 standing(Game& game, Vec3 feet);
     // A shot from `from` hit it. The damage is counted by the World, which then calls die().
     void hurt(Game& game, const HitBox* where, Vec3 from);
@@ -247,6 +248,7 @@ private:
     std::vector<EntityId> patrol_;
     std::string group_;
     bool alertAtOnce_ = false, returns_ = true;
+    bool sent_ = false;  // after the player, by the mission; does not give up for good
     float eyeHeight_ = 90;
     bool guards_ = false;   // home_ is a place that it does not leave to go after the player
     float lookout_ = 0;     // looks out all around as far as this; 0: like most
