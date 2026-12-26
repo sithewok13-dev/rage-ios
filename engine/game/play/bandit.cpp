@@ -1152,13 +1152,15 @@ void Bandit::pose() {
 }
 
 bool Bandit::hitBy(Vec3 a, Vec3 b, BodyHit& hit) {
-    const Vec3 middle = motion_.feet + Vec3{0, 0, 45 + hop_}, d = b - a;
+    // A ball around all of it. The large ones are three times as tall as others.
+    const float size = std::max(1.0f, std::max(eyeHeight_, whole_.height) / 100);
+    const Vec3 middle = motion_.feet + Vec3{0, 0, 45 * size + hop_}, d = b - a;
     const float t = clampf(dot(middle - a, d) / std::max(1e-6f, lengthSq(d)), 0, 1);
-    if (lengthSq(a + d * t - middle) > 95 * 95) return false;
+    if (lengthSq(a + d * t - middle) > 95 * 95 * size * size) return false;
     if (!model_ || model_->hitBoxes.empty()) {
         // No model: a cylinder will do.
         const Vec3 p = a + d * t;
-        if (flat(p - middle) > tuning_.capsule.radius || std::fabs(p.z - middle.z) > 45) return false;
+        if (flat(p - middle) > tuning_.capsule.radius || std::fabs(p.z - middle.z) > 45 * size) return false;
         hit.fraction = t, hit.box = nullptr;
         return true;
     }

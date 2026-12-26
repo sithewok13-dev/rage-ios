@@ -12,10 +12,11 @@ namespace {
 
 using Kind = SceneStep::Kind;
 
-constexpr float kWalk = 88, kRun = 230, kSprint = 280;
+constexpr float kWalk = 88, kSprint = 280;
 constexpr float kThere = 28;      // close enough
 constexpr float kLongest = 20;    // guess, seconds: no clip that a step waits for is longer
 constexpr float kStep = 20;       // a clip that ends this much higher or lower goes over an edge
+constexpr float kCarries = 24;    // units a clip has to move somebody to count as a way over things
 
 // ai/bandits/body/rifle_relaxed/idle: "rifle/relaxed/idle" to the animations.
 std::string aliasOf(const std::string& node) {
@@ -48,7 +49,8 @@ void Bandit::release(Game& game) {
     home_ = motion_.feet, homeYaw_ = yaw_;
     alias_.clear();
     if (dead() || !knows) return;
-    lastKnown_ = game.playerFeet(), sinceSeen_ = 0;
+    lastKnown_ = foe_.isPlayer ? game.playerFeet() : foe_.feet, sinceSeen_ = 0;
+    if (state_ == State::Traverse) way_.after = State::Chase;
     if (state_ == State::Idle) enter(game, State::Chase);
 }
 
@@ -77,7 +79,14 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
         told_.ready = s.number != 0;
         return true;
     case Kind::Know:
-        if (s.entity.empty() || isPlayer(s.entity)) told_.knows = true;
+        if (s.entity.empty() || isPlayer(s.entity)) {
+            told_.knows = true;
+        } else if (const Entity* e = at(s.entity); e && game.hostile(entity_, e->id)) {
+            foe_.id = e->id, foe_.isPlayer = false, foe_.alive = true, foe_.feet = e->origin;
+            told_.knows = true;
+        }
+        // To look for somebody is all it is to do from now on.
+        if (s.flag && told_.knows) release(game);
         return true;
     case Kind::Harm:
         if (Entity* self = game.world().get(entity_); self && self->actor) self->actor->unhurt = !s.flag;
@@ -107,7 +116,9 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
     case Kind::Loop:
     case Kind::Play:
     case Kind::Pose: {
-        if (t <= 0) {
+        // An earlier step began it.
+        const bool begun = s.kind == Kind::Play && told_.begun == s.text && !s.text.empty();
+        if (t <= 0 && !begun) {
             // The animation web knows which clip a node is; most have an alias of the same name besides.
             const auto find = [&](const std::string& node) {
                 std::string alias = aliasOf(node);
@@ -122,7 +133,24 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
                 return s.kind != Kind::Loop || s.seconds == 0;
             }
             told_.clip = by ? via : alias, told_.then = by ? alias : "", told_.loop = !by && s.kind != Kind::Play, told_.played = false;
+            told_.begun = s.kind != Kind::Loop && !by && !s.flag ? s.text : "", told_.way = false;
+            // Over a rail, up to a roof, down into a hole: nothing is in the way of that.
+            // So does a pose that leads up or down, a ride on a rope; others that move are walks to go on with.
+            const std::shared_ptr<const AnimClip> c = s.kind != Kind::Loop && !by ? clip(game, alias) : nullptr;
+            const Vec3 far = c ? c->endRoot().translation : Vec3{};
+            if (!turret_ && (s.kind == Kind::Play ? length(far) > kCarries : std::fabs(far.z) > kStep) && startWay(game, State::Traverse, {alias}, motion_.feet, yaw_, nullptr)) {
+                way_.after = State::Idle;
+                told_.way = true, told_.clip.clear();
+                if (const Entity* self = game.world().get(entity_)) game.log("acts " + self->name + " " + s.text.substr(s.text.rfind('/') + 1));
+            }
         }
+        if (told_.way && s.kind != Kind::Loop) {
+            if (state_ == State::Traverse && s.flag) return t > kLongest;
+            if (state_ != State::Traverse) told_.way = false, told_.played = true, homeYaw_ = yaw_;
+            if (s.flag) told_.begun.clear();
+            return true;
+        }
+        if (begun && s.flag && (told_.played || t > kLongest)) return told_.begun.clear(), true;
         if (s.kind == Kind::Loop) return s.seconds >= 0 && t >= s.seconds;
         if (s.kind == Kind::Pose) return told_.then.empty() || t > kLongest;
         return !s.flag || told_.played || t > kLongest;
@@ -175,7 +203,7 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
 
 void Bandit::serve(Game& game, float dt) {
     if (told_.going) {
-        const float speed = std::min(maxSpeed_, told_.gait == 3 ? kSprint : told_.gait == 2 || (told_.gait == 0 && told_.knows) ? kRun : kWalk);
+        const float speed = std::min(maxSpeed_, told_.gait == 3 ? kSprint : told_.gait == 2 || (told_.gait == 0 && told_.knows) ? run_ : kWalk);
         told_.under += dt;
         const bool near = flat(told_.goal - motion_.feet) < 60;
         if (!near) follow(game, dt, told_.goal, speed);

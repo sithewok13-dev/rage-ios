@@ -121,6 +121,13 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         if (strafeFor_ <= 0) strafe_ = -strafe_, strafeFor_ = 0.9f;
         in.right = strafe_ * 0.8f;
         if (length(d) < 220) in.forward = -1;
+        // Not over an edge.
+        const Vec3 side{std::sin(game_.yaw()), -std::cos(game_.yaw()), 0}, ahead{std::cos(game_.yaw()), std::sin(game_.yaw()), 0};
+        const auto room = [&](Vec3 way) { return length(game_.assets().nav.walkStraight(feet, feet + way * 45).end - feet) > 30; };
+        if (game_.assets().nav.nearest(feet, 20)) {
+            if (!room(side * (in.right > 0 ? 1.0f : -1.0f))) in.right = 0;
+            if (in.forward < 0 && !room(ahead * -1)) in.forward = 0;
+        }
         in.reload = hud.clip <= 0 && hud.reserve > 0 && !hud.reloading;
         path_.points.clear();
         return in;
