@@ -590,6 +590,27 @@ TEST(nobody_falls_for_ever) {
     CHECK(back && r.logged("nowhere to stand") == 1);
 }
 
+// Who steps down himself, beside an abyss, is not sent far back for that at once.
+TEST(a_careless_step_does_not_cost_the_way) {
+    Rig r;
+    r.files["damage/doom"] = "{ edit = { maxDamage = 500; } }";
+    CHECK(r.start(entity("doom", "idTrigger_Hurt", at(1100, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } damageDecl = \"doom\"; triggerOnce = false; wait = 0.1;")));
+    r.run(1);
+    r.game->placePlayer({-600, 0, 1}, 0), r.run(8);
+    r.game->placePlayer({800, 0, 1}, 0), r.run(8);
+    int fell = 0;
+    const auto step = [&] {
+        GameInput in;
+        in.forward = 1;
+        for (int k = 0; k < 80 && r.game->phase() != Game::Phase::Dead; ++k) r.run(0.1, in);
+        if (r.game->phase() == Game::Phase::Dead) ++fell;
+        r.game->respawn();
+        return r.game->playerFeet().x;
+    };
+    CHECK(step() > 700 && step() > 700 && fell == 2);
+    CHECK(std::fabs(step() + 600) < 50);  // but not for ever: then to where he was before
+}
+
 // Nor one in the middle of something that kills at once; but a fight that goes on there is no reason to leave it.
 TEST(a_place_that_kills_is_left) {
     Rig r;
