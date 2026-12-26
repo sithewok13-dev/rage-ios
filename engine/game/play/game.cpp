@@ -343,21 +343,37 @@ void Game::step(const GameInput& input) {
     world_->setPlayerDriving(driving());
     if (const GameView v = view(); true) world_->setPlayerView(v.eye, forwardFromAngles(v.yaw, v.pitch));
     // Whoever stands on a lift goes with it, and turns with what turns.
-    const bool stands = motion_.grounded && !driving() && ride_.empty() && playerAlive();
-    const Entity* floor = stands ? world_->get(solids_->under(tuning_.capsule, motion_.feet)) : nullptr;
-    const Vec3 wasAt = floor ? floor->origin : Vec3{};
-    const Axis wasTurned = floor ? floor->axis : Axis();
+    struct Stand {
+        Bandit* who;  // nobody: the player
+        EntityId floor;
+        Vec3 at;
+        Axis turned;
+        Vec3 feet;
+    };
+    std::vector<Stand> stands;
+    const auto standsOn = [&](Bandit* who, const Capsule& c, Vec3 feet) {
+        if (const Entity* floor = world_->get(solids_->under(c, feet))) stands.push_back({who, floor->id, floor->origin, floor->axis, feet});
+    };
+    if (motion_.grounded && !driving() && ride_.empty() && playerAlive()) standsOn(nullptr, tuning_.capsule, motion_.feet);
+    for (const std::unique_ptr<Bandit>& b : bandits_)
+        if (const Entity* e = world_->get(b->entity()); e && e->present() && e->bindParent == kNoEntity && b->stands()) standsOn(b.get(), b->capsule(), b->feet());
     world_->step();
-    // Unless a script has just put him somewhere else.
-    const Entity* me = world_->get(world_->player());
-    if (floor && floor->present() && me && lengthSq(me->origin - motion_.feet) < 0.01f) {
-        const Vec3 to = floor->origin + floor->axis.toWorld(wasTurned.toLocal(motion_.feet - wasAt)), by = to - motion_.feet;
+    for (const Stand& s : stands) {
+        const EntityId id = s.who ? s.who->entity() : world_->player();
+        const Entity *floor = world_->get(s.floor), *e = world_->get(id);
+        // Unless a script has just put them somewhere else.
+        if (!floor || !floor->present() || !e || lengthSq(e->origin - s.feet) >= 0.01f) continue;
+        const Vec3 to = floor->origin + floor->axis.toWorld(s.turned.toLocal(s.feet - s.at)), by = to - s.feet;
         // Not when it was put somewhere else at once.
-        const Vec3 ahead = floor->axis.toWorld(wasTurned.toLocal({1, 0, 0}));
-        if (lengthSq(by) < 60 * 60 && (lengthSq(by) > 0 || ahead.y != 0)) {
+        const Vec3 ahead = floor->axis.toWorld(s.turned.toLocal({1, 0, 0}));
+        if (lengthSq(by) >= 60 * 60 || (lengthSq(by) == 0 && ahead.y == 0)) continue;
+        const float turn = std::atan2(ahead.y, ahead.x);
+        if (s.who) {
+            s.who->carry(*world_, by, turn);
+        } else {
             motion_.feet = to;
-            yaw_ += std::atan2(ahead.y, ahead.x);
-            world_->setTransform(world_->player(), motion_.feet, playerAxis());
+            yaw_ += turn;
+            world_->setTransform(id, to, playerAxis());
         }
     }
     digest();

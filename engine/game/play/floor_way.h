@@ -14,14 +14,23 @@ class FloorWay {
 public:
     using Links = std::vector<World::Passage>;  // ladders and lifts, both ways
 
+    // What is locked: it may open on the way there, or never as far as one can tell.
+    struct Shut {
+        Aabb box;
+        bool forGood = false;
+    };
+
     // Does nothing while the goal stays about where it was. Through what is `shut` it only goes when there is no
     // other way.
-    void seek(const SolidWorld& world, Vec3 goal, const Links& lifts, const std::vector<Aabb>& shut = {});
+    void seek(const SolidWorld& world, Vec3 goal, const Links& lifts, const std::vector<Shut>& shut = {});
     void clear();
     // Goes on looking until `from` is reached, but casts no more than about this many rays.
     void step(Vec3 from, int rays);
     // From there to the goal; empty if that is not known yet, or if there is no way.
     std::vector<Vec3> way(Vec3 from) const;
+
+    // Whether whoever walks along that line has to go through the box.
+    static bool crosses(Vec3 from, Vec3 to, const Aabb& box);
 
     bool seeking() const { return world_ && !queue_.empty(); }
     size_t size() const { return cells_.size(); }
@@ -33,11 +42,12 @@ private:
         int32_t next;  // towards the goal; -1 there
         bool closed;
     };
+    void begin(float around, bool seen);  // where the way may end: near the goal, or only what sees it
     float cast(Vec3 from, Vec3 to, float* up = nullptr) const;  // how far, 0 to 1
     bool clear(Vec3 from, Vec3 to) const { return cast(from, to) >= 1; }
     bool stands(Vec3 feet) const;
     bool passes(Vec3 from, Vec3 to) const;
-    bool barred(Vec3 from, Vec3 to) const;
+    float barred(Vec3 from, Vec3 to) const;  // what going there costs more
     bool straight(Vec3 from, Vec3 to) const;
     void offer(Vec3 at, float cost, int32_t next);
     int32_t cellAt(Vec3 from) const;
@@ -45,8 +55,9 @@ private:
 
     const SolidWorld* world_ = nullptr;
     Vec3 goal_, from_;
+    bool wide_ = false;
     Links links_;
-    std::vector<Aabb> shut_;
+    std::vector<Shut> shut_;
     std::vector<Cell> cells_;
     std::unordered_map<uint64_t, int32_t> index_;
     std::vector<std::pair<float, int32_t>> queue_;

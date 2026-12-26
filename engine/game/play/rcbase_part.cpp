@@ -18,6 +18,7 @@ namespace {
 
 constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr float kWatch = 3.5f;       // seconds
+constexpr float kLiftWide = 260;     // from its middle to its edge
 constexpr float kGoOff = 95;         // units from the player's feet
 constexpr float kGiveUp = 5;         // seconds that a car may get nowhere
 constexpr float kBeep = 1.2f;        // seconds between two warnings
@@ -102,6 +103,7 @@ public:
         for (const Entity& e : g.world().entities()) {
             if (e.className == "idDoor_Animated") addDoor(g, e);
             if (e.className == "idVehicleAI") addCar(g, e);
+            if (e.fields.text("scriptObject.type").compare(0, 19, "mover_roundElevator") == 0) addLift(g, e);
         }
         saved_.clear();
     }
@@ -171,6 +173,12 @@ public:
     }
 
 private:
+    // The script moves it from one place to the other; the way for the player leads over it.
+    static void addLift(Game& g, const Entity& lift) {
+        const Entity *low = g.world().find(lift.fields.text("scriptObject.downPos")), *high = g.world().find(lift.fields.text("scriptObject.upPos"));
+        if (low && high) g.world().passages().push_back({low->origin, high->origin, kLiftWide});
+    }
+
     struct Saved {
         EntityId entity = kNoEntity;
         BombCar::Mode mode = BombCar::Mode::Waiting;

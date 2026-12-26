@@ -990,6 +990,16 @@ void Bandit::squeeze(Game& game, float dt) {
     }
 }
 
+bool Bandit::stands() const { return motion_.grounded && state_ != State::Enter && state_ != State::Traverse; }
+
+void Bandit::carry(World& world, Vec3 by, float turn) {
+    // Home goes along if it is on the same floor.
+    if (std::fabs(home_.z - motion_.feet.z) < 40 && flat(home_ - motion_.feet) < 300) home_ += by;
+    motion_.feet += by;
+    yaw_ += turn;
+    world.setTransform(entity_, motion_.feet, Axis::fromAngles(0, yaw_ * 180 / kPi, 0));
+}
+
 // What one stands on can go away.
 void Bandit::checkFloor(Game& game) {
     if (!motion_.grounded || --floorWait_ > 0) return;

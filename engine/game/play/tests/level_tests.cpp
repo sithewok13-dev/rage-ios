@@ -130,6 +130,23 @@ TEST(a_lift_takes_the_player_along) {
     CHECK(std::fabs(r.game->playerFeet().z - before.z) < 3);
 }
 
+TEST(a_lift_takes_enemies_along) {
+    Rig r;
+    CHECK(r.start(entity("lift", "idMover", at(0, 0, -60) + "clipModelInfo = { clipModelName = \"test/crate\"; } ") + entity("rider", "idAI2", at(0, 0, 32) + facing(1, 0) + carries("weapon/pistol"))));
+    r.game->placePlayer({-900, 0, 32}, kPi);  // behind his back
+    r.run(0.5);
+    const Entity* rider = r.game->world().find("rider");
+    const float before = rider->origin.z;
+    Entity* e = r.game->world().find("lift");
+    MoverLogic* m = moverOf(e);
+    m->setTimes(2, 0.5f, 0.5f), m->moveTo(r.game->world(), *e, e->origin + Vec3{0, 0, 400});
+    r.run(2.5);
+    CHECK(std::fabs(rider->origin.z - before - 400) < 3);
+    m->moveTo(r.game->world(), *e, e->origin - Vec3{0, 0, 400});
+    r.run(2.5);
+    CHECK(std::fabs(rider->origin.z - before) < 3);
+}
+
 TEST(who_dies_on_a_lift_wakes_up_on_it) {
     Rig r;
     CHECK(r.start(entity("lift", "idMover", at(0, 0, -60) + "clipModelInfo = { clipModelName = \"test/crate\"; } ")));

@@ -382,19 +382,74 @@ void Game::findWay() {
         for (const Parked& p : parked_)
             if (p.there && (!car_ || p.entity != car_->entity)) keepOff(p.car->vehicle);
     }
-    guide_.plan(assets_.roads, assets_.nav, motion_.feet, wayTo_, driving(), ground, assets_.solids.ladders(), solids_->obstacles(Mover::Player), parked);
-    // The floor of the characters may have gaps where a person just walks on.
-    if (assets_.roads.empty() && !driving() && !guide_.known()) {
-        std::vector<Aabb> shut;
-        for (const Entity& e : world_->entities())
-            if (const DoorLogic* d = e.present() ? dynamic_cast<const DoorLogic*>(e.logic.get()) : nullptr; d && d->locked() && d->state() == DoorLogic::State::Closed && !d->hasKey(*world_, e))
-                if (const Aabb box = solids_->boxOf(e.id); box.valid()) shut.push_back(box);
-        floorWay_.seek(assets_.solids, wayTo_, world_->passages(), shut);
-        guide_.follow(floorWay_.way(motion_.feet), ground);
+    const Locks locks = locksOnTheWay();
+    std::vector<Aabb> shut;
+    for (const FloorWay::Shut& l : locks.shut)
+        if (l.forGood) shut.push_back(l.box);
+    const size_t firm = shut.size();
+    for (const auto& k : locks.keys) shut.push_back(k.first);
+    guide_.locked(std::move(shut), firm);
+    const auto plan = [&] { guide_.plan(assets_.roads, assets_.nav, motion_.feet, wayTo_, driving(), ground, assets_.solids.ladders(), solids_->obstacles(Mover::Player), parked); };
+    plan();
+    if (assets_.roads.empty() && !driving()) {
+        // A key that lies about comes before the door that it is for.
+        const Entity* key = world_->get(wayKey_);
+        if (wayKeyFor_ != o.entity || !key || !key->present()) wayKey_ = kNoEntity, key = nullptr;
+        if (!key && guide_.known() && (wayKey_ = locks.keyFor(guide_.line())) != kNoEntity) wayKeyFor_ = o.entity, key = world_->get(wayKey_);
+        if (key) way_ = wayTo_ = key->origin, plan();
+        // The floor of the characters may have gaps where a person just walks on, and its paths go through every door.
+        const bool dead = !guide_.known() || locks.on(guide_.line(), true);
+        if (dead || locks.on(guide_.line(), false)) {
+            std::vector<FloorWay::Shut> all = locks.shut;
+            if (key)
+                for (const auto& k : locks.keys) all.push_back({k.first, false});
+            floorWay_.seek(assets_.solids, wayTo_, world_->passages(), all);
+            const std::vector<Vec3> line = floorWay_.way(motion_.feet);
+            if (!key && (wayKey_ = locks.keyFor(line)) != kNoEntity) wayKeyFor_ = o.entity;
+            // Meanwhile, or if there is no other way: up to the door, which may open by then.
+            if (dead || (line.size() > 1 && !locks.on(line, false))) guide_.follow(line, ground);
+        }
     }
     // Indoors a straight line through the walls would only mislead.
     if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) return wayKnown_ = false, guide_.clear();
     if (length(wayTo_ - motion_.feet) > kNearGoal || (!driving() && guide_.known())) way_ = guide_.ahead(motion_.feet, driving() ? kRoadAhead : kWalkAhead) + Vec3{0, 0, 40};
+}
+
+Game::Locks Game::locksOnTheWay() const {
+    Locks out;
+    const std::deque<Entity>& all = world_->entities();
+    const auto lying = [&](const std::string& item) {
+        for (const Entity& e : all)
+            if (!item.empty() && e.present() && sameName(e.fields.text("inventoryDecl"), item)) return e.id;
+        return kNoEntity;
+    };
+    // One that says it is locked, and that nobody here has to do with, stays like that.
+    const auto forGood = [&](const Entity& door, const DoorLogic& d) {
+        return d.usable() && std::none_of(all.begin(), all.end(), [&](const Entity& e) {
+            return e.active && std::any_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return sameName(t, door.name); });
+        });
+    };
+    for (const Entity& e : all)
+        if (const DoorLogic* d = e.present() ? dynamic_cast<const DoorLogic*>(e.logic.get()) : nullptr; d && d->locked() && d->state() == DoorLogic::State::Closed && !d->hasKey(*world_, e))
+            if (const Aabb box = solids_->boxOf(e.id); box.valid()) {
+                if (const EntityId key = lying(e.fields.text("requiredKey")); key != kNoEntity) out.keys.push_back({box, key});
+                else out.shut.push_back({box, forGood(e, *d)});
+            }
+    return out;
+}
+
+EntityId Game::Locks::keyFor(const std::vector<Vec3>& line) const {
+    for (size_t i = 0; i + 1 < line.size(); ++i)
+        for (const auto& [box, key] : keys)
+            if (FloorWay::crosses(line[i], line[i + 1], box)) return key;
+    return kNoEntity;
+}
+
+bool Game::Locks::on(const std::vector<Vec3>& line, bool forGood) const {
+    for (size_t i = 0; i + 1 < line.size(); ++i)
+        for (const FloorWay::Shut& s : shut)
+            if ((s.forGood || !forGood) && FloorWay::crosses(line[i], line[i + 1], s.box)) return true;
+    return false;
 }
 
 // What one can stand on, near a point that is about on the ground.

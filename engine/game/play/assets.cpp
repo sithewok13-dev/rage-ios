@@ -25,6 +25,7 @@ constexpr float kDoorReach = 130;  // its origin is the hinge
 // Enemies' bomb cars; rcbase_part.cpp drives them, and car_combat.cpp all other vehicles.
 bool isBombCar(const std::string& vehicle) { return lowerName(vehicle).find("rcbombcar") != std::string::npos; }
 
+constexpr float kDeck = 200;  // how far the floor of the paths may be from the middle of a lift
 constexpr const char* kLargeNav = "aas_monster96";
 // What the player can come to hold early in the game, whatever the level itself has lying around.
 constexpr const char* kPlayerItems[] = {"weapon/pistol", "weapon/fists", "weapon/regimeshotgun", "weapon/settlermachinegun", "weapon/regimemachinegun", "throwable/wingstick", "throwable/grenade/highexplosive"};
@@ -251,6 +252,8 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     };
     EntityFile file;
     std::vector<Vec3> doors;
+    std::vector<std::pair<std::string, std::string>> lifts;  // the places between which scripts move them
+    std::map<std::string, Vec3> places;
     parseEntities(out.entities, file, ignored, [&](const LevelEntity& e, const DeclNode* edit) {
         if (e.className == "idVehicle_Car" && edit) {
             if (opening && onlyInOpening(e.layers)) {
@@ -269,6 +272,9 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 else out.car = std::move(car);
             }
         }
+        if (e.className == "idInfo") places[lowerName(e.name)] = {e.position[0], e.position[1], e.position[2]};
+        if (e.className == "idMover" && edit)
+            if (const Field f = fieldsFrom(edit); f.text("scriptObject.type").compare(0, 19, "mover_roundElevator") == 0) lifts.emplace_back(lowerName(f.text("scriptObject.downPos")), lowerName(f.text("scriptObject.upPos")));
         if (e.className == "idDoor_Parametric" && edit && !fieldsFrom(edit).boolean("locked")) doors.push_back({e.position[0], e.position[1], e.position[2]});
         // The cast of the cinematics, and what else just plays a clip. Who begins after the intro will not see its people
         // and machines.
@@ -351,6 +357,13 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         });
     // In a town, where the arrow leads to and fro all the time. It takes a moment, and elsewhere the floor will do.
     if (out.entities.find("idTownGarageCamera") != std::string::npos && out.roads.empty() && !out.nav.empty()) out.nav.join(findStairs(out.nav, out.solids));
+    std::vector<NavMesh::Join> rides;
+    for (const auto& [low, high] : lifts)
+        if (places.count(low) && places.count(high)) {
+            const NavHit a = out.nav.nearest(places[low], kDeck), b = out.nav.nearest(places[high], kDeck);
+            if (a && b) rides.push_back({a.area, b.area, a.position, b.position});
+        }
+    out.nav.join(rides);
     out.nav.joinDoors(doors, kDoorReach);  // after the stairs, which are looked for between floors that nothing joins
     for (const std::string& m : vehicleGear(*out.decls, out, upgrades))
         if (m.size() > 4 && m.compare(m.size() - 4, 4, ".lwo") == 0) out.props[m] = kNone;
