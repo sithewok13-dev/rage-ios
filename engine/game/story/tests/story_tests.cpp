@@ -119,6 +119,7 @@ struct Rig {
     // Saves and loads into another rig, as after a restart.
     std::unique_ptr<Rig> again() {
         auto r = std::make_unique<Rig>();
+        r->files = files;
         std::string error, problem;
         CHECK(r->story.load(story.save(*world, 5), error));
         CHECK(r->enter(&problem) && problem.empty());
@@ -207,6 +208,106 @@ TEST(ways_through_an_animation_web) {
     std::string web, name;
     CHECK(splitWebNode("ai/dan/body/hands/idle", web, name) && web == "ai/dan/body" && name == "hands/idle");
     CHECK(!splitWebNode("idle", web, name));
+}
+
+// Errands from Ann: each brings the player to the cave as it is for the errand alone.
+void addErrands(Files& f) {
+    for (const char* n : {"1", "2"})
+        f[std::string("job/jobs/errand_") + n] = std::string("{ edit = { jobNameId = \"#errand") + n + "\"; readyRewards = { num = 1; item[0] = { reward = \"JOBREWARD_JOBCOMPLETION\"; jobDecl = \"jobs/errand_" + n + "\"; } }"
+            " completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_GAMESTATEINT\"; gameStateIntDecl = \"state/box\"; } }"
+            " jobLayerInfo = { completeLayers = { num = 1; item[0] = \"lay/thanks\"; } }"
+            " jobAutoTransitionInfo = { acceptSpawnInfo = { spawnSpot = \"other\"; mapName = \"game/cave.map\"; layerList = { num = 1; item[0] = \"lay/errand\"; } delayTime = 500; }"
+            " completeSpawnInfo = { spawnSpot = \"spot_b\"; mapName = \"town\"; } } } }";
+    f["job/jobs/bus"] = "{ edit = { jobType = \"JOBTYPE_JUSTGUI\"; jobAutoTransitionInfo = { acceptSpawnInfo = { spawnSpot = \"other\"; mapName = \"game/cave\"; } } } }";
+    f["aiplayerinteraction/talk/ann"] = "{ edit = { interactList = { num = 1; item[0] = { interactName = \"Errands\"; messageVO = \"vo/tale\"; messageExpiresInteraction = false; finishedVO = \"vo/bye\";"
+                                        " stanleyExpressJobs = { num = 2; item[0] = \"jobs/errand_1\"; item[1] = \"jobs/errand_2\"; } } } } }";
+    f["map/game/cave"] += entity("parcel", "idProp2", at(200, 0), "lay/errand");
+}
+
+TEST(a_job_brings_the_player_there_and_back) {
+    Rig r;
+    addErrands(r.files);
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    // The cave as the campaign knows it.
+    r.story.goTo("game/cave", "mouth"), r.story.leave(*r.world);
+    CHECK(r.enter());
+    r.world->setHidden(r.world->find("other")->id, true);
+    r.story.extras()["part x game/cave"] = {1, 2}, r.story.extras()["player"] = {7};
+    r.story.goTo("town", "spot_a"), r.story.leave(*r.world);
+    CHECK(r.enter());
+    const std::set<std::string> layers = r.world->layers();
+    // One after the other is offered; the second is taken.
+    r.look({40, 0, 0}, 0);
+    r.steps(2);
+    r.people->use(*r.world);
+    r.steps(120);
+    CHECK(r.people->offer() && r.people->offer()->job == "jobs/errand_1");
+    r.people->answer(*r.world, false);
+    CHECK(r.people->offer() && r.people->offer()->job == "jobs/errand_2");
+    r.people->answer(*r.world, true);
+    r.steps(20);
+    CHECK(!r.story.leaving());
+    auto later = r.again();  // saved before it begins
+    for (Rig* x : {&r, later.get()}) {
+        x->steps(40);
+        CHECK(x->story.leaving());
+        x->story.leave(*x->world);
+        CHECK(x->story.trip() && x->story.map() == "game/cave" && !x->story.extras().count("part x game/cave") && x->story.extras().count("player"));
+        CHECK(x->enter());
+        CHECK(x->world->layerOn("lay/errand") && !x->world->layerOn("lay/new") && !x->world->find("other")->hidden);
+        CHECK_NEAR(x->world->get(x->world->player())->origin.x, 700, 0.1);
+        x->story.extras()["part x game/cave"] = {9};
+        auto half = x->again();
+        CHECK(half->story.trip() && half->world->layerOn("lay/errand"));
+        for (Rig* y : {x, half.get()}) {
+            y->story.setGameState("state/box", 1);
+            y->steps(60);
+            CHECK(y->story.jobs().state("jobs/errand_2") == JobState::Completed && !y->story.leaving());
+            y->steps(210);
+            CHECK(y->story.leaving());
+            y->story.leave(*y->world);
+            CHECK(!y->story.trip() && y->story.map() == "town" && (y->story.extras()["part x game/cave"] == std::vector<uint8_t>{1, 2}));
+            CHECK(y->enter());
+            std::set<std::string> now = y->world->layers();
+            CHECK(now.erase("lay/thanks") == 1 && now == layers);
+            // And the cave is as he left it.
+            y->story.goTo("game/cave", "mouth"), y->story.leave(*y->world);
+            CHECK(y->enter() && y->world->find("other")->hidden && !y->world->layerOn("lay/errand"));
+        }
+    }
+}
+
+TEST(a_trip_that_ends_otherwise_can_be_made_again) {
+    Rig r;
+    addErrands(r.files);
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/errand_1", JobState::Accepted);
+    r.steps(40);
+    CHECK(r.story.leaving());
+    r.story.leave(*r.world);
+    CHECK(r.enter() && r.story.trip());
+    r.story.goTo("town", "spot_a"), r.story.leave(*r.world);
+    CHECK(!r.story.trip() && r.story.jobs().state("jobs/errand_1") == JobState::Failed && r.story.jobs().available("jobs/errand_1", r.story.query()));
+    CHECK(r.enter() && r.world->layerOn("lay/new"));
+    // There may be no going there: whoever knows takes the event away.
+    r.world->applyJob("jobs/errand_1", JobState::Accepted);
+    for (int i = 0; i < 60; ++i) {
+        r.world->step();
+        std::vector<Event> events = r.world->takeEvents();
+        events.erase(std::remove_if(events.begin(), events.end(), [](const Event& e) { return e.type == Event::Type::LevelTransition; }), events.end());
+        r.story.handle(events), r.story.step(*r.world);
+    }
+    CHECK(!r.story.leaving() && r.story.jobs().state("jobs/errand_1") == JobState::Failed);
+    // A way to travel is no trip, and open again at once.
+    for (int i = 0; i < 2; ++i) {
+        r.world->applyJob("jobs/bus", JobState::Accepted);
+        r.steps(70);
+        CHECK(r.story.leaving());
+        r.story.leave(*r.world);
+        CHECK(!r.story.trip() && r.story.map() == "game/cave" && r.enter() && r.world->layerOn("lay/new"));
+    }
 }
 
 TEST(a_job_from_offer_to_reward) {

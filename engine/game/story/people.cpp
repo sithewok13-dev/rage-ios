@@ -293,6 +293,7 @@ void Person::lineOver(People& all, World& world) {
         if (i->messageOnce) all.story_.heard().insert(i->name);
         world.activateByName(i->trigger, world.player());
         showRace(all, *i);
+        showErrand(all, world, *i, {});
     } else if (why == Reason::Outfits) {
         outfit_ = 0;
         showOutfit(all, *i);
@@ -332,6 +333,18 @@ void Person::showRace(People& all, const Interaction& i) {
             return;
         }
     }
+}
+
+// The first after `after` that can be taken now.
+void Person::showErrand(People& all, World& world, const Interaction& i, const std::string& after) {
+    auto next = i.errands.begin();
+    if (!after.empty()) next = std::find(i.errands.begin(), i.errands.end(), after), next += next != i.errands.end();
+    next = std::find_if(next, i.errands.end(), [&](const std::string& job) { return world.jobs().available(job, all.story_.query()); });
+    if (next == i.errands.end()) return;
+    const auto text = [&](const std::string& key) { return all.sources_.text && !key.empty() ? all.sources_.text(key) : key; };
+    waiting_ = true;
+    all.offer_ = JobOffer{*next, text(world.jobs().jobName(*next)), text(world.jobs().jobSummary(*next)), name_, {}, {}};
+    all.offering_ = entity_;
 }
 
 void Person::showOutfit(People& all, const Interaction& i) {
@@ -670,7 +683,12 @@ void People::answer(World& world, bool accept) {
         board_ = board;
         return nextOnBoard(world, job);
     }
-    if (!accept) return;
+    if (!accept) {
+        if (p)
+            for (const Interaction& i : p->interactions_.list)
+                if (i.name == p->item_ && std::find(i.errands.begin(), i.errands.end(), job) != i.errands.end()) p->showErrand(*this, world, i, job);
+        return;
+    }
     world.applyJob(job, JobState::Accepted);
     if (!p) return;
     for (const Interaction& i : p->interactions_.list)

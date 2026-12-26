@@ -207,6 +207,8 @@ public:
     bool riding() const { return !ride_.empty(); }
     bool seated() const { return seat_ != nullptr; }
     bool driving() const { return car_ && car_->driven; }
+    // One of GameAssets::borrowed instead of his own, with him in it; the campaign has his own back afterwards.
+    bool lend(const std::string& vehicle, Vec3 at, float yaw);
     // The vehicle that the player has in this level, if any.
     struct Car {
         Car(GameAssets::Car& what, const BcmModel& level) : kind(&what), ground(level), vehicle(what.spec, ground) {}
@@ -435,6 +437,7 @@ private:
     void signal(const Event& e);
     void findCar();
     void arriveByCar();
+    bool onFootHere() const;  // on a trip without vehicles
     void enterCar();
     bool leaveCar();
     std::string itemName(const std::string& item) const;

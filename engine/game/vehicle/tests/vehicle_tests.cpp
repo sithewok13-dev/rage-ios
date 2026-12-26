@@ -135,6 +135,7 @@ TEST(spec_from_decls) {
     std::string error;
     CHECK(readVehicleSpec(decls, reader, "car", s, error));
     CHECK(s.model == "m.md6" && s.occupantModel == "man.md6" && s.wheels.size() == 4 && s.boostLevel == 2);
+    CHECK(std::fabs(s.boostSeconds - 2 * VehicleSpec().boostSeconds) < 1e-3f);
     CHECK_NEAR(s.maxSpeed, 1760, 0.1);
     CHECK_NEAR(s.brake, 500, 0.1);
     if (s.wheels.size() == 4) {
