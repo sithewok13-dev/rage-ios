@@ -1019,12 +1019,14 @@ int main(int argc, char** argv) {
             const bool driving = s.game->driving();
             const Inventory::State things = s.game->inventory().state();
             if (!s.save(error) || !s.campaign->resume(error) || !s.begin(error, true)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+            // Before the first step: somebody lying near may come within reach as he settles, and have something on him.
+            std::map<std::string, int> a = things.items, b = s.game->inventory().state().items;
+            const int money = s.game->hud().money;
             for (int n = 0; n < 40; ++n) s.step({});
             const HudState is = s.game->hud();
-            std::map<std::string, int> a = things.items, b = s.game->inventory().state().items;
             const float moved = length(s.game->playerFeet() - feet);
             std::printf("%8.2f  reloaded, %.0f units away\n", s.game->seconds(), double(moved));
-            if (moved > 60 || s.game->driving() != driving || is.weapon != was.weapon || is.clip != was.clip || std::fabs(is.health - was.health) > 12 || is.money != was.money || a != b)
+            if (moved > 60 || s.game->driving() != driving || is.weapon != was.weapon || is.clip != was.clip || std::fabs(is.health - was.health) > 12 || money != was.money || a != b)
                 fail("resume: something is different"), s.state();
         } else if (c == "layer") {
             s.game->world().changeLayers({}, {word()});
