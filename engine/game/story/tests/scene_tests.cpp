@@ -528,3 +528,31 @@ TEST(the_objective_knows_who_closes_a_job_in_passing) {
     const Objective o = r.story.objective(*r.world);
     CHECK(o.hasPlace && o.job == "jobs/long" && o.place.x == 500);
 }
+
+TEST(who_goes_on_when_the_player_comes_back_is_shown_when_nothing_else_is) {
+    Rig r(settler("ben", 500));
+    r.files["job/jobs/taken"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; } }";
+    r.files["job/jobs/on"] = "{ edit = { jobType = \"JOBTYPE_DATAMANAGEMENT\"; giveAndCompleteOnApproach = true; preconditions = { num = 1; item[0] = { precondition = \"JOBPRECONDITION_JOB\"; jobDecl = \"jobs/taken\"; } } } }";
+    r.files["aiplayerinteraction/talk/ben"] = "{ edit = { approachRadius = 150; departureRadius = 256; interactList = { num = 1; item[0] = { interactName = \"first\"; approachVO = \"hey\"; interactionJob = \"jobs/on\"; } } } }";
+    CHECK(r.enter());
+    CHECK(!r.story.objective(*r.world).hasPlace);
+    r.world->applyJob("jobs/taken", JobState::Accepted), r.world->applyJob("jobs/taken", JobState::Completed);
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.hasPlace && o.job == "jobs/on" && o.personKey == "#ben" && o.place.x == 500);
+    r.world->applyJob("jobs/on", JobState::Accepted), r.world->applyJob("jobs/on", JobState::Completed);
+    CHECK(!r.story.objective(*r.world).hasPlace);
+}
+
+TEST(who_waits_for_the_player_is_shown_when_nothing_else_is) {
+    Rig r(settler("ben", 900) + counter("end") + scene("play", "ben", {{"WaitForEntity", {text("$player1"), wide(150)}}, {"Trigger", {text("end")}}}));
+    CHECK(r.enter());
+    r.seconds(0.1);
+    CHECK(!r.story.objective(*r.world).hasPlace);
+    r.start("play");
+    r.seconds(0.5);
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.hasPlace && o.personKey == "#ben" && o.place.x == 900 && !r.set("end"));
+    r.look({850, 0, 0});
+    r.seconds(0.5);
+    CHECK(r.set("end") && !r.story.objective(*r.world).hasPlace);
+}

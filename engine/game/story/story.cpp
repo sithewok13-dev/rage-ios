@@ -1,4 +1,5 @@
 #include "engine/game/story/story.h"
+#include "engine/game/story/action_script.h"
 
 #include <algorithm>
 #include <cmath>
@@ -701,6 +702,22 @@ Objective Story::objective(World& world) {
         const Entity* e = nextJob(next, waiting);
         if (waiting <= 0 && background(false)) return o;
         if (e && !e->fields.text("npcName").empty()) return o.job = next, o.personKey = e->fields.text("npcName"), there(e), o;
+        // Or it goes on by itself with somebody the player has to come back to, after what is done or under way.
+        std::string then;
+        const Entity* on = person([&](const Interactions& all) {
+            const TalkChoice t = chooseTalk(all, jobs_, query(), heard_);
+            const Field* job = t.what == TalkChoice::What::Offer && byApproach(decls_, t.item->job) ? decls_.find("job", t.item->job) : nullptr;
+            const std::vector<const Field*> after = job ? job->list("edit.preconditions") : std::vector<const Field*>();
+            if (std::none_of(after.begin(), after.end(), [&](const Field* p) { return !p->text("jobDecl").empty(); })) return false;
+            return then = lowerName(t.item->job), true;
+        });
+        if (on && !on->fields.text("npcName").empty()) return o.job = then, o.personKey = on->fields.text("npcName"), there(on), o;
+        // Or somebody waits for him to come and listen.
+        for (const Entity& s : world.entities())
+            if (const SceneLogic* scene = isScene(s) ? sceneOf(world.get(s.id)) : nullptr)
+                for (const std::string& name : scene->waiting())
+                    if (const Entity* who = world.find(name); who && isFriendly(*who) && who->present() && !(who->actor && who->actor->dead) && !who->fields.text("npcName").empty())
+                        return o.personKey = who->fields.text("npcName"), there(who), o;
         if (aside.empty()) return o;
         newest = aside;
     }
