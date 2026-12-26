@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <memory>
 
 #include "engine/game/town/crafting.h"
@@ -47,6 +48,7 @@ const char* kUsage =
     "  --memory MB    to load the picture into, as on a phone (default: no limit)\n"
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
+    "  --sounds FILE  a table of all sounds that were asked for: how often, whether they exist, how long and how loud they were\n"
     "  --effects L    low, medium or high: the switch in the settings\n"
     "  --watch        cinematics to their end; otherwise they are skipped as soon as that is possible\n"
     "  --able, --careful   the bot fights as a careful person does: bursts at heads, out of sight when it is hurt, searches the\n"
@@ -233,7 +235,7 @@ const char* const kHideoutEnd[] = {"go", "-970,525,1984", "60", "face", "prop_zi
 
 class Session {
 public:
-    std::string gameDir, level, out = ".", wav;
+    std::string gameDir, level, out = ".", wav, table;
     uint32_t width = 960, height = 540;
     GameOptions options;
     float filmEvery = 0;
@@ -308,7 +310,11 @@ public:
         if (!game->start(options, error)) return false;
         bot = std::make_unique<Bot>(*game);
         bot->thrifty = thrifty, bot->able = able;
-        if (!wav.empty()) sound = std::make_unique<GameSound>(assets), sound->begin(*game);
+        if (!wav.empty() || !table.empty()) {
+            sound = std::make_unique<GameSound>(assets);
+            if (!table.empty()) sound->system().setReport(&fates[assets.map]);
+            sound->begin(*game);
+        }
         flush();
         return true;
     }
@@ -362,7 +368,7 @@ public:
             sound->update(1.0f / kTicksPerSecond, *game);
             float left[800], right[800];
             sound->mixer().render(left, right, 800);
-            for (int k = 0; k < 800; ++k) samples.push_back(left[k]), samples.push_back(right[k]);
+            for (int k = 0; k < 800 && !wav.empty(); ++k) samples.push_back(left[k]), samples.push_back(right[k]);
         } else {
             game->takeSounds();
         }
@@ -443,6 +449,14 @@ public:
 
     // Writes 16-bit stereo.
     void saveSound() {
+        if (!table.empty()) {
+            std::ofstream f(table);
+            const char* const groups[] = {"effects", "ambient", "music", "voice", "interface"};
+            f << "level\tsound\tgroup\tasked\tunknown\tbroken\tfar\tseconds\tcrowded\tloudest\n";
+            for (const auto& [level, all] : fates)
+                for (const auto& [name, t] : all)
+                    f << level << '\t' << name << '\t' << groups[size_t(t.group)] << '\t' << t.asked << '\t' << t.unknown << '\t' << t.broken << '\t' << t.far << '\t' << t.seconds << '\t' << t.crowded << '\t' << t.loudest << '\n';
+        }
         if (wav.empty()) return;
         std::ofstream f(wav, std::ios::binary);
         auto u32 = [&](uint32_t v) { f.write(reinterpret_cast<const char*>(&v), 4); };
@@ -472,6 +486,7 @@ private:
     std::unique_ptr<SoftwarePages> pages;
     std::unique_ptr<GameSound> sound;
     std::vector<float> samples;
+    std::map<std::string, std::map<std::string, SoundSystem::Fate>> fates;  // by level
     DynamicFrame frame;
     double nextFilm = 0;
     int filmed = 0;
@@ -581,6 +596,7 @@ int main(int argc, char** argv) {
             const std::string v = next();
             s.quality = RenderQuality::of(v == "low" ? EffectLevel::Low : v == "medium" ? EffectLevel::Medium : EffectLevel::High);
         } else if (o == "--wav") s.wav = next();
+        else if (o == "--sounds") s.table = next();
         else return std::fputs(kUsage, stderr), 2;
     }
     s.pictures = s.filmEvery > 0;

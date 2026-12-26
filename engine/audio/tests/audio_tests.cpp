@@ -726,4 +726,18 @@ TEST(emitters_of_a_level) {
     CHECK(w.sounds.stats().active == 0);
 }
 
+TEST(a_report_says_what_became_of_each_sound) {
+    World w;
+    std::map<std::string, SoundSystem::Fate> fates;
+    w.sounds.setReport(&fates);
+    w.sounds.setListener({0, 0, 0}, 0, 0);
+    w.sounds.play("nothing");
+    w.sounds.play("shot", at({5000, 0, 0}));
+    w.sounds.play("loop", at({50, 0, 0}));
+    w.run(0.5);
+    CHECK(fates["nothing"].asked == 1 && fates["nothing"].unknown == 1 && fates["nothing"].seconds == 0);
+    CHECK(fates["shot"].far == 1 && fates["shot"].unknown == 0 && fates["shot"].seconds == 0);
+    CHECK(fates["loop"].asked == 1 && fates["loop"].seconds > 0.3 && fates["loop"].loudest > -60 && fates["loop"].loudest <= 0);
+}
+
 int main() { return check::runAll(); }
