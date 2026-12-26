@@ -402,8 +402,10 @@ private:
         Vec3 feet, eye, velocity;
         bool alive = false, low = false, isPlayer = false;
         bool spot = false;  // nobody, only a place to fire at
+        Target* machine = nullptr;  // of the player's; good only while Game::targets() has it
     } foe_;
     float foeWait_ = 0;
+    Target* machineOf(Game& game) const;  // foe_.machine if it is still there
     bool friendly_ = false;
     std::unique_ptr<FighterKind> kind_;
     KindOrder order_;
