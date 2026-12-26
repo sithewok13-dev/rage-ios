@@ -40,6 +40,17 @@ class LevelPart : public GamePart {
         World& w = game.world();
         if (failing_) failedFor_ += kStep;
         shade_ = shade_ < black_ ? std::min(black_, shade_ + fadeStep_) : std::max(black_, shade_ - fadeStep_);
+        health_.clear();
+        for (const EntityId id : tells_) {
+            Entity* e = w.get(id);
+            const auto* t = e && e->active ? dynamic_cast<const TargetHealthLogic*>(e->logic.get()) : nullptr;
+            if (!t) continue;
+            for (const EntityId who : t->tracked(w, *e)) {
+                const Actor& a = *w.get(who)->actor;
+                const int percent = int(std::ceil(100 * clampf(a.health / std::max(1.f, a.maxHealth), 0, 1)));
+                health_ += (health_.empty() ? "" : "\n") + std::string("Health of the target: ") + std::to_string(percent) + " %";
+            }
+        }
         const Vec3 before = std::exchange(feet_, game.playerFeet());
         if (lengthSq(feet_ - before) > 0 && length(feet_ - before) < 60)
             for (const EntityId id : gates_) {
@@ -50,11 +61,7 @@ class LevelPart : public GamePart {
     }
 
     void event(Game& game, const Event& e) override {
-        if (e.type == Event::Type::Signal) {
-            if (e.text == "hold player") game.holdPlayer(e.value > 0);
-            if (e.text == "spare player") game.world().sparePlayer(e.value > 0);
-            if (e.text == "fade out" || e.text == "fade in") black_ = e.text == "fade out" ? 1 : 0, fadeStep_ = e.value > kStep ? kStep / std::min(e.value, 10.0f) : 1;
-        }
+        if (e.type == Event::Type::Signal && e.text == "hold player") game.holdPlayer(e.value > 0);
         if (e.type == Event::Type::Signal && e.text == "fade") {  // to black or back, by scripts
             black_ = clampf(e.value, 0, 1);
             const float seconds = float(std::atof(e.text2.c_str()));
@@ -65,27 +72,17 @@ class LevelPart : public GamePart {
         game.log("mission failed");
     }
 
-    bool failing() const override { return failing_; }
+    bool busy() override { return failing_; }
     bool failed() const override { return failing_ && failedFor_ > kFailSeconds; }
 
-    void hud(const Game& game, HudState& h) override {
+    void hud(const Game&, HudState& h) override {
         h.fade = std::max(h.fade, shade_);
         if (failing_) {
             h.title = "Mission failed", h.text = "Back to where it was saved last.";
             h.fade = std::max(h.fade, clampf((failedFor_ - 2) / 2.5f, 0, 0.85f));
             return;
         }
-        World& w = const_cast<Game&>(game).world();  // looking changes nothing
-        for (const EntityId id : tells_) {
-            Entity* e = w.get(id);
-            const auto* t = e && e->active ? dynamic_cast<const TargetHealthLogic*>(e->logic.get()) : nullptr;
-            if (!t) continue;
-            for (const EntityId who : t->tracked(w, *e)) {
-                const Actor& a = *w.get(who)->actor;
-                const int percent = int(std::ceil(100 * clampf(a.health / std::max(1.f, a.maxHealth), 0, 1)));
-                h.objective += (h.objective.empty() ? "" : "\n") + std::string("Health of the target: ") + std::to_string(percent) + " %";
-            }
-        }
+        if (!health_.empty()) h.objective += (h.objective.empty() ? "" : "\n") + health_;
     }
 
     void draw(Game& game, DynamicFrame& frame, float) override {
@@ -134,6 +131,7 @@ class LevelPart : public GamePart {
 
     std::vector<EntityId> gates_, bolts_, tells_;
     Vec3 feet_;
+    std::string health_;
     bool failing_ = false;
     float failedFor_ = 0;
     float shade_ = 0, black_ = 0, fadeStep_ = 1;

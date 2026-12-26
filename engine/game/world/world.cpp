@@ -137,7 +137,6 @@ World::World(DeclLibrary& decls, JobLog& jobs) : decls_(decls), jobs_(jobs) {
     registerRegimeClasses(*this);
     registerCommonClasses(*this);
     registerSubwayTownClasses(*this);
-    registerPowersurgeMachineClasses(*this);
     registerMutantCaveClasses(*this);
 }
 
@@ -420,7 +419,6 @@ bool World::begin(std::string_view text, const SavedState* saved, std::string& e
     byName_.clear();
     made_.clear();
     passages_.clear();
-    spared_ = false;
     scripted_.clear();
     thinkers_.clear();
     touchable_.clear();
@@ -530,7 +528,7 @@ void World::bringIn(const std::vector<EntityId>& ids) {
         const auto f = factories_.find(e.className);
         e.logic = f == factories_.end() ? nullptr : f->second();
         if (e.logic) e.logic->spawn(*this, e);
-        const std::string object = e.fields.text("scriptObject.type"), type = e.className == "idWorldspawn" ? "main" : object.empty() ? e.fields.text("call") : object;
+        const std::string object = e.fields.text("scriptObject.type"), type = object.empty() ? e.fields.text("call") : object;
         auto s = type.empty() ? scripts_.end() : scripts_.find(lowerName(map_.substr(map_.rfind('/') + 1) + "/" + type));
         if (s == scripts_.end() && !type.empty()) s = scripts_.find(lowerName(type));
         e.script = s == scripts_.end() ? nullptr : s->second();
@@ -862,7 +860,7 @@ void World::unbind(EntityId child) {
 
 void World::damage(EntityId id, float amount, EntityId attacker) {
     Entity* e = get(id);
-    if (!e || !e->present() || !e->actor || e->actor->dead || e->actor->unhurt || !(amount > 0) || (spared_ && id == player_)) return;
+    if (!e || !e->present() || !e->actor || e->actor->dead || e->actor->unhurt || !(amount > 0)) return;
     e->actor->health -= amount;
     emit(Event::Type::Damaged, id, attacker, {}, {}, amount);
     if (e->actor->health > 0) return;

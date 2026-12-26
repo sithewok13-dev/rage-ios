@@ -12,6 +12,7 @@
 #include "engine/game/play/turret.h"
 #include "engine/game/story/anim_web.h"
 #include "engine/game/town/town_part.h"
+#include "engine/game/world/script_machine.h"
 #include "engine/game/world/game_level.h"
 #include "engine/game/world/script_machine.h"
 
@@ -188,8 +189,9 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     std::vector<uint8_t> bytes;
     if (!game->readFile(entitiesPath(map), bytes, error)) return false;
     out.entities.assign(bytes.begin(), bytes.end());
-    if (!loadSolidWorld(*game, map, out.solids, error)) return false;
     std::string ignored;
+    if (runsLevelScript(map) && game->readFile("maps/" + map + ".script", bytes, ignored)) out.script.assign(bytes.begin(), bytes.end());
+    if (!loadSolidWorld(*game, map, out.solids, error)) return false;
     if (!loadNavMesh(*game, map, kCharacterNav, out.nav, ignored)) out.nav = NavMesh();
     out.decls = std::make_shared<DeclLibrary>(DeclLibrary::fromGame(*game));
     out.volumes = clipsFromGame(*game);
@@ -198,7 +200,6 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         out.strings.load({reinterpret_cast<const char*>(bytes.data()), bytes.size()});
     if (game->readFile("maps/" + map + ".script", bytes, ignored)) {
         const std::string script(bytes.begin(), bytes.end());
-        if (runsLevelScript(map)) out.script = script;
         out.flights = readFlights(script), out.music = readMusicCues(script);
         const char* const names[] = {"", "/level_one\"", "/level_two\"", "/level_three"};
         for (size_t i = 1; i < 4; ++i) {

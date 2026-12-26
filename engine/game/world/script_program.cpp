@@ -129,6 +129,7 @@ struct Failure {
 
 std::vector<Token> tokensOf(std::string_view s) {
     std::vector<Token> all;
+    std::map<std::string, std::vector<Token>> defined;
     int line = 1;
     size_t i = 0;
     const auto at = [&](size_t k) { return k < s.size() ? s[k] : '\0'; };
@@ -144,6 +145,19 @@ std::vector<Token> tokensOf(std::string_view s) {
             for (i += 2; i < s.size() && !(s[i] == '*' && at(i + 1) == '/'); ++i) line += s[i] == '\n';
             i = std::min(s.size(), i + 2);
         } else if (c == '#') {
+            // #define NAME VALUE: the value stands for the name from here on. The ones with parameters are left out.
+            if (s.compare(i, 7, "#define") == 0 && (at(i + 7) == ' ' || at(i + 7) == '\t')) {
+                size_t k = i + 7;
+                while (at(k) == ' ' || at(k) == '\t') ++k;
+                std::string n;
+                while (letter(at(k)) || digit(at(k))) n += s[k++];
+                const std::string_view line_ = s.substr(k, std::min(s.find('\n', k), s.size()) - k);
+                if (!n.empty() && at(k) != '(' && line_.find('\\') == std::string_view::npos && line_.find('#') == std::string_view::npos) {
+                    std::vector<Token> value = tokensOf(line_);
+                    value.pop_back();  // its end
+                    if (value.size() <= 32) defined[n] = std::move(value);
+                }
+            }
             // Other files hold only what every level may use; the machine brings that itself.
             while (i < s.size() && s[i] != '\n') {
                 if (s[i] == '\\' && at(i + 1) == '\n') ++i, ++line;
@@ -155,7 +169,11 @@ std::vector<Token> tokensOf(std::string_view s) {
             if (letter(c) || (c == '$' && (letter(at(i + 1)) || digit(at(i + 1))))) {
                 t.kind = c == '$' ? Token::Kind::Entity : Token::Kind::Name;
                 i += c == '$';
-                while (letter(at(i)) || digit(at(i))) t.text += s[i++];
+                while (letter(at(i)) || digit(at(i)) || (t.kind == Token::Kind::Entity && at(i) == '/' && letter(at(i + 1)))) t.text += s[i++];
+                if (const auto d = t.kind == Token::Kind::Name ? defined.find(t.text) : defined.end(); d != defined.end()) {
+                    for (Token v : d->second) v.line = line, all.push_back(std::move(v));
+                    continue;
+                }
             } else if (digit(c) || (c == '.' && digit(at(i + 1)))) {
                 t.kind = Token::Kind::Number;
                 while (digit(at(i)) || at(i) == '.') t.text += s[i++];
@@ -204,6 +222,8 @@ const std::map<std::string, double>& constantNames() {
     static const std::map<std::string, double> all = {
         {"true", 1}, {"false", 0}, {"TRUE", 1}, {"FALSE", 0}, {"NULL", 0}, {"null_entity", 0},
         {"DIR_UP", c::kUp}, {"DIR_DOWN", c::kDown}, {"DIR_LEFT", c::kLeft}, {"DIR_RIGHT", c::kRight}, {"DIR_FORWARD", c::kForward}, {"DIR_BACK", c::kBack},
+        {"DIR_REL_UP", c::kOwnUp}, {"DIR_REL_DOWN", c::kOwnDown}, {"DIR_REL_LEFT", c::kOwnLeft}, {"DIR_REL_RIGHT", c::kOwnRight}, {"DIR_REL_FORWARD", c::kOwnForward}, {"DIR_REL_BACK", c::kOwnBack},
+        {"AIACTION_FALSE", 0}, {"AIACTION_TRUE", 1}, {"TURN_NONE", 0}, {"TURN_LEFT", 1}, {"TURN_RIGHT", 2},
         {"X_AXIS", 0}, {"Y_AXIS", 1}, {"Z_AXIS", 2},
         {"ENTITYTYPE_LIVINGAI", c::kLivingAi}, {"ENTITYTYPE_DEADAI", c::kDeadAi},
         {"GAME_FPS", 60}, {"M_PI", 3.14159265358979323846}};
@@ -733,6 +753,9 @@ private:
         for (size_t i = scopes_.size(); i-- > 0;)
             if (const auto it = scopes_[i].find(n); it != scopes_[i].end())
                 return p.kind = Place::Kind::Local, p.slot = it->second, p.type = f().locals[size_t(it->second)].type, p;
+        // One of a block that is over is still there for the rest of the function.
+        for (size_t i = f().locals.size(); i-- > 0;)
+            if (f().locals[i].name == n) return p.kind = Place::Kind::Local, p.slot = int(i), p.type = f().locals[i].type, p;
         if (f().object >= 0) {
             const auto& members = p_.objects_[size_t(f().object)].members;
             for (size_t i = 0; i < members.size(); ++i)
@@ -783,6 +806,9 @@ private:
         // Channels of sounds go by their names here; the bits of what is solid to whom mean nothing.
         if (n.compare(0, 12, "SND_CHANNEL_") == 0) return emit(Op::Push, constant(ScriptValue::of(lowerName(n.substr(12))))), Place();
         if (n.compare(0, 9, "CONTENTS_") == 0) return emit(Op::Push, constant(ScriptValue::of(0.0))), Place();
+        // What only the host understands comes to it by name.
+        if (n.find('_') != std::string::npos && std::none_of(n.begin(), n.end(), [](char c) { return std::islower(uint8_t(c)); }))
+            return emit(Op::Push, constant(ScriptValue::of(n))), Place();
         stop("unknown name " + n);
     }
 

@@ -92,15 +92,3 @@ TEST(a_guard_warns_and_forgets) {
     CHECK(go(0, 30) == 0);
     CHECK(go(800, 30) == 1);
 }
-
-TEST(no_music_under_the_authority) {
-    const std::string map = entity("world", "idWorldspawn", "") + entity("speaker_13", "idSound", "soundShader = \"music\";") + entity("speaker_14", "idSound", "soundShader = \"hum\";");
-    for (const bool later : {false, true}) {
-        TownRig r;
-        WorldOptions o;
-        if (later) o.layers = std::vector<std::string>{"lay/job/subway/l4"};
-        CHECK(r.load(map, o, kMap));
-        r.steps(2);
-        CHECK((r.world.find("speaker_13") != nullptr) == !later && r.world.find("speaker_14"));
-    }
-}
