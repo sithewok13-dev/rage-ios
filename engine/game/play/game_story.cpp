@@ -660,9 +660,15 @@ void Game::findWay() {
         float now = reached ? guide_.length() / 1.5f : FLT_MAX;
         const Entity* call = there || down || driving() ? nullptr : liftTo(wayTo_, now);
         if (call) opener = call, wayOpener_ = call->id;
-        if (there || call) way_ = wayTo_ = opener->origin;
-        if (call && length(wayTo_ - motion_.feet) > kStraightTo) plan();
-        else if (there || call) guide_.follow({motion_.feet, wayTo_}, ground);
+        if (there || call) {
+            way_ = wayTo_ = opener->origin;
+            // Straight there, unless something is between.
+            const float left = length(wayTo_ - motion_.feet);
+            Vec3 before = left > kTakeReach ? lerp(wayTo_, motion_.feet, 0.8f * kTakeReach / left) : motion_.feet;
+            const bool straight = left <= kStraightTo && walksTo([this](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }, motion_.feet, before);
+            if (!straight) plan();
+            if (straight || !guide_.known()) guide_.follow({motion_.feet, wayTo_}, ground);
+        }
     }
     if (rungs && guide_.known() && lengthSq(wayTo_ - foot) < 1) {
         std::vector<Vec3> up = guide_.line();

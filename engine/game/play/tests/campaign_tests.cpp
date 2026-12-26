@@ -383,7 +383,7 @@ TEST(who_comes_out_finds_the_vehicle_ready_to_leave) {
 TEST(the_arrow_leads_to_the_switch_of_a_lift) {
     for (const bool lift : {true, false}) {
         Trip t;
-        t.rig.assets.solids.build(boxes({{{-5000, -5000, -50}, {5000, 5000, 0}}, {{1500, -1000, 0}, {4000, 1000, 1000}}}));
+        t.rig.assets.solids.build(boxes({{{-5000, -5000, -50}, {5000, 5000, 0}}, {{1500, -1000, 0}, {4000, 1000, 1000}}, {{800, -1000, 0}, {820, -300, 300}}}));
         t.rig.assets.roads.build({{"road", {{{0, 100, 0}}, {{700, 100, 0}}, {{1300, 100, 0}}}}});
         t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
         t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
@@ -397,6 +397,10 @@ TEST(the_arrow_leads_to_the_switch_of_a_lift) {
         CHECK(t.game().world().promptOf(*t.game().world().get(lever)));
         CHECK(t.game().wayOpener() == (lift ? lever : kNoEntity));
         CHECK(!lift || length(t.game().guide().line().back() - Vec3{1200, -400, 60}) < 100);
+        CHECK(!lift || t.game().guide().line().size() == 2);
+        t.game().placePlayer({400, -400, 0}, 0);  // a wall is between
+        t.rig.run(1.2);
+        CHECK(!lift || (t.game().wayOpener() == lever && t.game().guide().line().size() > 2));
         t.game().placePlayer({1700, 0, 1000}, 0);
         t.rig.run(1.2);
         CHECK(t.game().wayOpener() == kNoEntity);
