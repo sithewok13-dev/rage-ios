@@ -19,7 +19,7 @@ struct Trip {
     Rig rig;
     Campaign campaign;
     GameOptions options;
-    std::string error;
+    std::string error, more;  // `more`: what else is in the level
 
     Trip() {
         std::remove(file.c_str());
@@ -53,6 +53,7 @@ struct Trip {
             rig.assets.entities = "Version 3\n" + entity("mouth", "idPlayerStart", at(50, 0, 10)) + entity("mouth_vehicle", "idPlayerStart", at(50, 0, 10)) +
                                   entity("press", "idTarget_Spawn", at(140, 0, 50) + target("jug") + "spawnEditable = { maxCount = 3; } entityDefs = { num = 1; item[0] = { name = \"jug\"; text = \"generated/maps/test/jug.decl\"; } }");
         }
+        rig.assets.entities += more;
         rig.game = std::make_unique<Game>(rig.assets);
         options.trace = true;
         options.story = &campaign.story();
@@ -71,6 +72,24 @@ struct Trip {
 };
 
 }  // namespace
+
+// The level showed him in the middle of it, and he may have to fall before a gate opens.
+TEST(who_was_sent_after_the_player_still_is_when_the_game_goes_on) {
+    for (const bool sent : {true, false}) {
+        Trip t;
+        t.more = entity("raider", "idAI2", at(-1500, 0, 0) + facing(-1, 0) + "health = 50; flags = { hide = true; }\n" +
+                                               (sent ? "aiEditable = { spawnSettings = { initialState = \"AIOVERRIDE_FORCE_AWARENESS_OF_PLAYER\"; } }" : "")) +
+                 entity("wave", "idTarget_Show", target("raider"));
+        CHECK(t.enter());
+        t.game().world().activateByName("wave", kNoEntity);
+        t.rig.run(0.1);
+        CHECK(t.reload());
+        t.rig.run(0.5);
+        CHECK(!t.rig.bandit("raider").fighting());
+        t.rig.run(7);
+        CHECK(t.rig.bandit("raider").fighting() == sent);
+    }
+}
 
 TEST(a_campaign_starts_with_nothing_and_keeps_what_is_taken) {
     Trip t;
