@@ -1,6 +1,7 @@
 #include "engine/game/world/game_level.h"
 
 #include "engine/formats/bcm.h"
+#include "engine/formats/bmodel.h"
 #include "engine/formats/level.h"
 
 namespace rage::game {
@@ -11,7 +12,18 @@ ClipSource clipsFromGame(const GameData& game) {
         std::string error;
         BcmModel model;
         const GameData::Hit hit = game.find("cm", name);
-        if (!hit || !game.read(hit, bytes, error) || !parseBcm(bytes.data(), bytes.size(), model, error)) return false;
+        if (!hit) {
+            // Some things are only drawn: then it is the box around that.
+            const GameData::Hit drawn = game.find("model", name);
+            Model shown;
+            if (!drawn || !game.read(drawn, bytes, error) || !parseBModel(bytes.data(), bytes.size(), shown)) return false;
+            Aabb box;
+            for (const ModelSurface& s : shown.surfaces)
+                for (const ModelVertex& v : s.vertices) box.add(Vec3{v.position[0], v.position[1], v.position[2]});
+            if (box.valid()) out.pieces.push_back({box, {}});
+            return box.valid();
+        }
+        if (!game.read(hit, bytes, error) || !parseBcm(bytes.data(), bytes.size(), model, error)) return false;
         for (const BcmChunk& chunk : model.chunks)
             for (const BcmBrush& b : chunk.brushes) {
                 ClipVolume::Convex& c = out.pieces.emplace_back();
