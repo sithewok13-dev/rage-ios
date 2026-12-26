@@ -40,7 +40,7 @@ const char* kUsage =
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
     "  --watch        cinematics to their end; otherwise they are skipped as soon as that is possible\n"
-    "  --able         the bot fights as a person does: bursts, and out of sight when it is hurt\n"
+    "  --able, --careful   the bot fights as a careful person does: bursts, out of sight when it is hurt, searches the dead\n"
     "  --thrifty      the bot changes weapon when one is empty, picks up what is near after a hunt, and gets its time back\n"
     "                 when it dies\n"
     "commands\n"
@@ -409,7 +409,7 @@ int main(int argc, char** argv) {
         else if (o == "--stop") stop = true;
         else if (o == "--log") s.log = true;
         else if (o == "--thrifty") s.thrifty = true;
-        else if (o == "--able") s.able = true;
+        else if (o == "--able" || o == "--careful") s.able = true;
         else if (o == "--watch") s.watch = true;
         else if (o == "--memory") s.memory = size_t(std::atoi(next())) << 20;
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
@@ -467,6 +467,7 @@ int main(int argc, char** argv) {
     auto again = [&](double& end, float limit, int& lives) {
         const bool dead = !s.game->playerAlive();
         if (s.thrifty && wasDead && !dead && lives-- > 0) end = s.game->seconds() + double(limit);
+        else if (s.bot->busy() && end < s.game->seconds() + double(limit)) end += 0.8 / kTicksPerSecond;  // a careful fight takes its time, though not for ever
         wasDead = dead;
     };
     auto gather = [&](float within, float seconds) {
@@ -849,7 +850,7 @@ int main(int argc, char** argv) {
             const double end = s.game->seconds() + 240;
             for (float pause = 0; rounds > 0 && !s.waitingFor.empty() && (s.thrifty || s.game->playerAlive()) && s.game->seconds() < end; pause -= 1.0f / kTicksPerSecond) {
                 // First whoever shoots, and after dying the way back.
-                if (s.thrifty && (!s.game->playerAlive() || s.bot->nearest(true) || !s.bot->arrived(stand, 45))) {
+                if (s.thrifty && (!s.game->playerAlive() || s.bot->flees() || s.bot->nearest(true) || !s.bot->arrived(stand, 45))) {
                     s.step(s.bot->toward(stand));
                     continue;
                 }

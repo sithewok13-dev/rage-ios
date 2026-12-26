@@ -25,18 +25,28 @@ public:
     // The nearest bandit that is there, alive, and `seen` or not.
     Bandit* nearest(bool seen) const;
     bool noWay() const { return noWay_; }
+    // Fighting, hiding or searching, and so not on its way.
+    // For whoever moves it by other means: it has to get out of sight first, by toward(). Asked for in every step.
+    bool flees();
+    bool busy() const { return able && (hiding_ || watching_ > 0 || search_ > 0); }
     // Another weapon when this one has no rounds left; false if all are empty.
     bool rearm(GameInput& in);
     // The nearest thing worth picking up: rounds, bandages, and the dead that nobody has searched.
     bool find(float within, const std::vector<Vec3>& except, Vec3& at) const;
 
-    bool able = false;     // fights as a person does: keeps the trigger of an automatic down, hides when hurt and while it reloads
+    // Fights as a careful person does: keeps the trigger of an automatic down for a moment, goes out of sight when it is
+    // hit, hurt or has to reload, comes back when it is well, and searches the dead when it is quiet.
+    bool able = false;
     bool thrifty = false;  // changes weapon by itself, and keeps out of what would hurt it
 
 private:
     // Out of everybody's sight until it is well again; false: nothing to hide from, or nowhere.
     bool hides(GameInput& in);
-    bool seenFrom(Vec3 feet) const;
+    int seenFrom(Vec3 feet, int enough = 1) const;  // by how many; counts no further than `enough`
+    const Target* gun() const;  // the nearest hostile one in sight that nobody stands at
+    float gunFor_ = 0;          // shot at one for so long. Those that stand that are left alone for a while
+    void feel();  // what the last step did to it
+    bool gathers(Vec3& at);
     void follow(GameInput& in, Vec3 goal);
     void watchProgress();
     void startAround();
@@ -56,6 +66,11 @@ private:
     bool hiding_ = false;
     Vec3 hideAt_;
     float hideFor_ = 0, noHide_ = 0;
+    float health_ = 0, sore_ = 0;  // after the last step, and what was lost lately
+    float throw_ = 0;  // until it throws something again
+    float quiet_ = 0, search_ = 0;  // since anybody was seen, and for the thing it goes to
+    Vec3 thing_;
+    std::vector<Vec3> searched_;
     float around_ = 0, sideways_ = 0, side_ = 1, yaw_ = 0;
     float vain_ = 0, closer_ = 0;
     int tries_ = 0;
