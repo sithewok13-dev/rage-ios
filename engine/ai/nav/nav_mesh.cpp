@@ -178,6 +178,57 @@ bool NavMesh::build(const AasFile& file, std::string& error) {
     return true;
 }
 
+size_t NavMesh::joinDoors(const std::vector<Vec3>& doors, float reach) {
+    // Floors that belong together by whatever link, in whichever direction.
+    std::vector<uint32_t> group(areas_.size());
+    for (size_t i = 0; i < group.size(); ++i) group[i] = uint32_t(i);
+    const auto root = [&](uint32_t i) {
+        while (group[i] != i) i = group[i] = group[group[i]];
+        return i;
+    };
+    std::vector<std::pair<uint32_t, Link>> added;
+    for (size_t i = 0; i < areas_.size(); ++i)
+        for (uint32_t k = 0; k < areas_[i].linkCount; ++k) group[root(uint32_t(i))] = root(links_[areas_[i].firstLink + k].to);
+    const float step = std::max(settings_.maxStepHeight, 1.0f), speed = settings_.groundSpeed > 1 ? settings_.groundSpeed : 260.0f;
+    for (const Vec3 door : doors) {
+        if (!isFinite(door)) continue;
+        std::vector<uint32_t> near;
+        for (size_t i = 1; i < areas_.size(); ++i)
+            if (areas_[i].count && lengthSq(closestOnArea(areas_[i], door) - door) < reach * reach) near.push_back(uint32_t(i));
+        float best = reach;
+        uint32_t from = 0, to = 0;
+        Vec3 a, b;
+        for (const uint32_t i : near)
+            for (const uint32_t j : near) {
+                if (root(i) == root(j)) continue;
+                Vec3 p = closestOnArea(areas_[i], door), q = closestOnArea(areas_[j], p);
+                for (int n = 0; n < 4; ++n) p = closestOnArea(areas_[i], q), q = closestOnArea(areas_[j], p);
+                if (std::fabs(p.z - q.z) > step || length(p - q) >= best || lengthSq((p + q) * 0.5f - door) > reach * reach) continue;
+                best = length(p - q), from = i, to = j, a = p, b = q;
+            }
+        if (!from) continue;
+        group[root(from)] = root(to);
+        Link l;
+        l.start = a, l.end = b, l.left = l.right = (a + b) * 0.5f, l.to = to, l.move = NavMove::Door, l.seconds = best / speed;
+        added.emplace_back(from, l);
+        std::swap(l.start, l.end), l.to = from;
+        added.emplace_back(to, l);
+    }
+    if (added.empty()) return 0;
+    std::vector<Link> all;
+    all.reserve(links_.size() + added.size());
+    for (size_t i = 0; i < areas_.size(); ++i) {
+        Area& area = areas_[i];
+        const uint32_t first = uint32_t(all.size());
+        all.insert(all.end(), links_.begin() + area.firstLink, links_.begin() + area.firstLink + area.linkCount);
+        for (const auto& [from, link] : added)
+            if (from == i) all.push_back(link);
+        area.firstLink = first, area.linkCount = uint32_t(all.size()) - first;
+    }
+    links_ = std::move(all);
+    return added.size() / 2;
+}
+
 bool NavMesh::containsXY(const Area& a, float x, float y, float slack) const {
     if (x < a.box.min.x - slack || x > a.box.max.x + slack || y < a.box.min.y - slack || y > a.box.max.y + slack) return false;
     for (uint32_t i = 0; i < a.hullCount; ++i) {

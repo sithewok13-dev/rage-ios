@@ -13,6 +13,7 @@
 //   }
 #pragma once
 #include <deque>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -134,8 +135,11 @@ private:
     int waitingFor(World& world, const std::string& job);  // how many jobs of this level need that one before
     Objective objectiveOf(World& world, const std::string& note);
     const std::string& placeOf(World& world, const std::string& job);
+    // The way out of the level to a map for which `is` holds.
+    const Entity* wayOut(World& world, const std::function<bool(const std::string& map)>& is) const;
     void applyLayers(const std::vector<JobChange>& changes);
     void handOver(const std::string& job);
+    void giveLocalJob(World& world);
     void reward(const std::string& kind, const std::string& decl, int count, bool tell);
     void notice(Notice n);
 

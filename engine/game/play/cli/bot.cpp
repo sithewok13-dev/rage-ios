@@ -125,7 +125,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
 
     if (repath_ <= 0 || lengthSq(goal - pathGoal_) > 100 * 100) {
         NavOptions o;
-        o.maxDrop = 250;
+        o.maxDrop = 250, o.moves |= navMoveBit(NavMove::Door);
         // Settlers do not step aside, except that one may be the goal.
         std::vector<Aabb> obstacles = game_.solids().obstacles(Mover::Player);
         const size_t things = obstacles.size();

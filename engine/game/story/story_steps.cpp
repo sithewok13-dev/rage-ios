@@ -25,6 +25,8 @@ const std::vector<StoryStep>& storySteps() {
             {"gate", out, "player_start_wellspring", {{message, taken}}, {}},
             {"mayor", "game/wasteland1/wellspring", "player_start_from_wasteland_foot", {{spring + "hidden/entrance_guard", done}, {spring + "hidden/entrance_open", done}, {message, ready}}, {}},
             {"end", "game/wasteland1/wellspring", "player_start_from_wasteland_foot", {{message, done}}, {}},
+            {"guardtower", "game/wasteland1/wellspring", "player_start_from_wasteland_foot", {{hagar + "pickup_the_crossbow", done}, {spring + "resupplyhagar", done}, {spring + "talktomayor_afterresuply", done}, {spring + "cuprinoneeded", done}}, {{"inventory/keys/cuprino", 1}}},
+            {"rcbase", "game/wasteland1/rcbombbase", "game_rcbomb_fromwasteland", {{spring + "northernguardtower", done}, {spring + "destroyrcbombcaches", taken}}, {}},
         };
     }();
     return steps;
