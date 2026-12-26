@@ -155,9 +155,23 @@ class BlastLogic : public EntityLogic {
 
 // idDoor_Blocker: a sheet in front of a door that does not open. Some do something when they are used.
 class BlockerLogic : public EntityLogic {
-    const char* prompt(World&, const Entity& self) override { return self.fields.boolean("isActuallyUseable") ? "Use" : nullptr; }
+    // One that takes away what it is put around has done its work when that is gone.
+    static bool usable(World& world, const Entity& self) {
+        if (!self.fields.boolean("isActuallyUseable")) return false;
+        bool takes = false;
+        for (const std::string& target : self.targets) {
+            const Entity* const remover = world.find(target);
+            if (!remover || remover->className != "idTarget_Remove") continue;
+            for (const std::string& name : remover->targets) {
+                if (world.find(name)) return true;
+                takes = true;
+            }
+        }
+        return !takes;
+    }
+    const char* prompt(World& world, const Entity& self) override { return usable(world, self) ? "Use" : nullptr; }
     void use(World& world, Entity& self, EntityId user) override {
-        if (!self.fields.boolean("isActuallyUseable")) return;
+        if (!usable(world, self)) return;
         if (const std::string s = self.fields.text("useSound"); !s.empty()) world.emit(Type::DoorSound, self.id, user, s);
         world.activateTargets(self, user);
     }

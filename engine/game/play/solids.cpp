@@ -152,6 +152,7 @@ void SolidWorld::build(BcmModel model) {
     game::build(model_, kContentsSolid, 0, solid_);
     game::build(model_, kContentsPlayerClip, kContentsSolid, playerClip_);
     game::build(model_, kContentsMonsterClip, kContentsSolid, characterClip_);
+    game::build(model_, kContentsVehicleClip, kContentsSolid, vehicleClip_);
     ladders_.clear();
     for (const Aabb& b : ladderBoxes(model_))
         if (Ladder l{b, {}, {}}; findEnds(l)) ladders_.push_back(l);
@@ -280,6 +281,10 @@ ShapeSource shapesFromGame(const GameData& game) {
 void LevelSolids::place(Item& i, const Entity& e) {
     i.of = e.origin, i.ofAxis = e.axis;
     i.origin = e.origin + e.axis.toWorld(i.offset), i.axis = e.axis * i.turn;
+    lay(i);
+}
+
+void LevelSolids::lay(Item& i) {
     i.box = toWorld(i.shape->mesh.bounds(), i.origin, i.axis);
     i.ladders.clear(), i.seeksEnds = i.solid && !i.shape->ladders.empty();
     if (!i.blocksPaths) return;
@@ -333,6 +338,21 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
     follow(level);
 }
 
+size_t LevelSolids::addPiece(EntityId entity, std::shared_ptr<const SolidShape> shape, bool blocksPaths) {
+    Item i;
+    i.entity = entity, i.shape = std::move(shape), i.blocksPaths = blocksPaths, i.piece = true;
+    items_.push_back(std::move(i));
+    return items_.size() - 1;
+}
+
+void LevelSolids::movePiece(size_t piece, Vec3 origin, const Axis& axis) {
+    if (piece >= items_.size() || !items_[piece].piece) return;
+    Item& i = items_[piece];
+    if (i.box.valid() && lengthSq(i.origin - origin) == 0 && lengthSq(i.axis.x - axis.x) + lengthSq(i.axis.z - axis.z) == 0) return;
+    i.origin = origin, i.axis = axis, i.changed = true;
+    lay(i);
+}
+
 void LevelSolids::add(const World& level, EntityId entity, std::shared_ptr<const SolidShape> shape, Vec3 at, const Axis& turn) {
     if (!shape || shape->mesh.empty() || entity < 0 || size_t(entity) >= level.entities().size()) return;
     Item i;
@@ -351,7 +371,9 @@ void LevelSolids::follow(const World& level) {
         i.moved = false;
         i.present = here;
         if (!i.present) continue;
-        if (lengthSq(e.origin - i.of) > 0 || lengthSq(e.axis.x - i.ofAxis.x) + lengthSq(e.axis.z - i.ofAxis.z) > 0) {
+        if (i.piece) {
+            changed |= std::exchange(i.changed, false);  // movePiece() has been there
+        } else if (lengthSq(e.origin - i.of) > 0 || lengthSq(e.axis.x - i.ofAxis.x) + lengthSq(e.axis.z - i.ofAxis.z) > 0) {
             i.moved = true, i.oldOrigin = i.origin, i.oldAxis = i.axis;
             place(i, e);
             changed = true;
@@ -371,13 +393,6 @@ void LevelSolids::follow(const World& level) {
         if (!i.present) continue;
         ladders_.insert(ladders_.end(), i.ladders.begin(), i.ladders.end());
         if (!i.blocksPaths) continue;
-        if (!i.solid) {
-            // Only the characters go round it.
-            std::vector<Aabb>& out = obstacles_[size_t(Mover::Character)];
-            for (const Aabb& part : i.shape->avoid) out.push_back(toWorld(part, i.origin, i.axis));
-            if (i.shape->avoid.empty()) out.push_back(i.box);
-            continue;
-        }
         for (const Mover m : {Mover::Player, Mover::Character}) obstacles_[size_t(m)].insert(obstacles_[size_t(m)].end(), i.parts[size_t(m)].begin(), i.parts[size_t(m)].end());
         if (!i.moves) walls_.insert(walls_.end(), i.parts[size_t(Mover::Player)].begin(), i.parts[size_t(Mover::Player)].end());
     }

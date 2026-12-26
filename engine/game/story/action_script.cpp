@@ -34,6 +34,14 @@ struct Arguments {
 
 float secondsOf(double ms) { return ms < 0 ? -1.0f : float(std::min(ms, 3.6e6) / 1000); }
 
+void toPoint(const Arguments& a, SceneStep& s) {
+    s.kind = Kind::MoveTo, s.spot = true, s.at = a.point(0), s.distance = a.real(2);
+    // A direction, or angles.
+    const Vec3 v = a.point(4);
+    const float n = lengthSq(v);
+    s.face = std::fabs(n - 1) < 0.05f ? v : n > 1 ? Vec3{std::cos(v.y * kPi / 180), std::sin(v.y * kPi / 180), 0} : Vec3{};
+}
+
 struct Known {
     const char* name;
     void (*read)(const Arguments&, SceneStep&);
@@ -87,8 +95,10 @@ const Known kKnown[] = {
     {"ReleaseTriggerRight", [](const Arguments&, SceneStep& s) { s.kind = Kind::Fire; }},
     // The fourth argument says what to wait for; 2 is the end of it (its name in the scripts), 0 nothing.
     {"ForceAnimState", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Play, s.text = a.text(1), s.flag = a.number(3) == 2; }},
-    {"MoveToPoint", [](const Arguments& a, SceneStep& s) { s.kind = Kind::MoveTo, s.spot = true, s.at = a.point(0); }},
-    {"MoveToPointNoFail", [](const Arguments& a, SceneStep& s) { s.kind = Kind::MoveTo, s.spot = true, s.at = a.point(0), s.number = 2; }},
+    {"MoveToPoint", [](const Arguments& a, SceneStep& s) { toPoint(a, s); }},
+    {"MoveToPointNoFail", [](const Arguments& a, SceneStep& s) { toPoint(a, s), s.number = 2; }},
+    {"HideAttachment", [](const Arguments&, SceneStep& s) { s.kind = Kind::Arms; }},
+    {"ShowAttachment", [](const Arguments&, SceneStep& s) { s.kind = Kind::Arms, s.flag = true; }},
     {"SetScriptFlag", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
     {"ClearScriptFlag", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
     {"SetAccuracy", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
@@ -257,6 +267,27 @@ void SceneLogic::resumed(World&, Entity&) {
     for (Run& r : runs_)
         // Nobody is on his way any more, and no line is being said: that step begins anew.
         if (r.step < steps_.size() && steps_[r.step].kind != Kind::Wait) r.ticks = 0;
+}
+
+bool isManner(const SceneStep& step) {
+    switch (step.kind) {
+    case Kind::Abort:
+    case Kind::Gait:
+    case Kind::Ready:
+    case Kind::Know:
+    case Kind::Harm:
+    case Kind::Focus: return true;
+    default: return false;
+    }
+}
+
+void SceneLogic::remind(World& world, SceneStage& stage) const {
+    for (const Run& r : runs_) {
+        const Entity* const e = world.find(r.actor);
+        if (!e || !e->actor || e->actor->dead || !stage.moves(e->id)) continue;
+        for (size_t i = 0; i < std::min<size_t>(r.step, steps_.size()); ++i)
+            if (isManner(steps_[i])) stage.act(world, e->id, steps_[i], 0);
+    }
 }
 
 SceneLogic* sceneOf(Entity* e) {

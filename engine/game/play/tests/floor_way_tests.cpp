@@ -57,13 +57,62 @@ TEST(a_locked_door_is_walked_round) {
     Ground g({{{-600, -600, -50}, {600, 600, 0}}, {{-10, -600, 0}, {10, -340, 200}}, {{-10, -270, 0}, {10, 300, 200}}, {{-10, 370, 0}, {10, 600, 200}}});
     const Vec3 a{-300, -300, 0}, b{300, -300, 0};
     CHECK(lengthOf(g.find(a, b)) < 750);
-    const std::vector<Aabb> shut{{{-5, -340, 0}, {5, -270, 120}}};
+    const Aabb near{{-5, -340, 0}, {5, -270, 120}}, far{{-5, 300, 0}, {5, 370, 120}};
     const auto go = [&] {
         for (int i = 0; i < 2000 && g.way.seeking() && g.way.way(a).empty(); ++i) g.way.step(a, 600);
         return lengthOf(g.way.way(a));
     };
-    g.way.seek(g.world, b, {}, shut);
+    g.way.seek(g.world, b, {}, {{near}});
+    CHECK(go() > 1200);
+    // Both are, but the nearer one never opens.
+    g.way.seek(g.world, b, {}, {{near}, {far}});
+    CHECK(go() < 750);
+    g.way.seek(g.world, b, {}, {{near, true}, {far}});
     CHECK(go() > 1200);
     g.way.seek(g.world, b, {}, {});
     CHECK(go() < 750);
+    CHECK(FloorWay::crosses({-300, -300, 0}, {300, -300, 0}, near) && !FloorWay::crosses({-300, 0, 0}, {300, 0, 0}, near));
+}
+
+TEST(whoever_stands_on_a_lift_finds_the_way_off_it) {
+    // A shaft with nothing in it but the lift, and a floor beside each of its ends.
+    Ground g({{{-600, -600, -50}, {-150, 600, 0}}, {{150, -600, 350}, {600, 600, 400}}});
+    const FloorWay::Links lift{{{0, 0, 0}, {0, 0, 400}, 180}};
+    const std::vector<Vec3> up = g.find({40, 30, 24}, {400, 0, 400}, lift);
+    CHECK(!up.empty() && lengthOf(up) > 700);
+    CHECK(!g.find({40, 30, 424}, {400, 0, 400}, lift).empty());
+    CHECK(!g.find({-400, 0, 0}, {400, 0, 400}, lift).empty());
+    CHECK(g.find({40, 30, 200}, {400, 0, 400}, lift).empty());
+}
+
+TEST(the_bomb_car_goes_where_nobody_walks) {
+    // A wall across the room, with a gap under a part of it.
+    Ground g({{{-900, -600, -50}, {900, 600, 0}}, {{-10, -600, 0}, {10, 300, 200}}, {{-10, 300, 40}, {10, 400, 200}}, {{-10, 400, 0}, {10, 600, 200}}});
+    const Vec3 store{600, -200, 0}, player{-600, -200, 0};
+    CHECK(g.find(player, store).empty());
+    g.way.clear(), g.way.seek(g.world, store, {}, {}, FloorWay::To::ByCar);
+    for (int i = 0; i < 2000 && g.way.seeking() && g.way.way(player).empty(); ++i) g.way.step(player, 600);
+    const std::vector<Vec3> w = g.way.way(player);
+    CHECK(w.size() > 1 && w.back().x < 0 && w.back().x > -100 && w.back().y > 250 && w.back().y < 450);
+    // On this side it is the whole way.
+    CHECK(!g.way.way({500, 0, 0}).empty() && length(g.way.way({500, 0, 0}).back() - store) < 100);
+}
+
+TEST(what_is_fenced_in_is_reached_as_far_as_the_fence) {
+    // A cage, with walls too high to climb.
+    Ground g({{{-900, -900, -50}, {900, 900, 0}}, {{190, -110, 0}, {200, 110, 200}}, {{400, -110, 0}, {410, 110, 200}}, {{190, -110, 0}, {410, -100, 200}}, {{190, 100, 0}, {410, 110, 200}}});
+    CHECK(g.find({-600, 0, 0}, {300, 0, 0}).empty());
+    g.way.seek(g.world, {300, 0, 0}, {}, {}, FloorWay::To::Near);
+    for (int i = 0; i < 2000 && g.way.seeking(); ++i) g.way.step({-600, 0, 0}, 600);
+    CHECK(lengthOf(g.way.way({-600, 0, 0})) > 800);
+}
+
+TEST(a_long_drop_is_only_taken_downwards) {
+    Ground g({{{-600, -600, -50}, {0, 600, 0}}, {{0, -600, -50}, {600, 600, 500}}});
+    const Vec3 low{-300, 0, 0}, high{300, 0, 500};
+    CHECK(g.find(high, low).empty());
+    const FloorWay::Links drop{{{40, 200, 500}, {-60, 200, 0}, 40, kNoEntity, true}};
+    const std::vector<Vec3> w = g.find(high, low, drop);
+    CHECK(!w.empty() && lengthOf(w) > 900 && lengthOf(w) < 1700);
+    CHECK(g.find(low, high, drop).empty() && !g.way.seeking());
 }

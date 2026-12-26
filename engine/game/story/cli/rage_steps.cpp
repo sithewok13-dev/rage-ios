@@ -116,7 +116,9 @@ bool reached(Session& s, const std::string& job, JobState want) {
 // The jobs that the step has to bring to where the next one starts.
 std::vector<std::pair<std::string, JobState>> goals(size_t step) {
     const std::vector<StoryStep>& all = storySteps();
-    return step + 1 < all.size() ? all[step + 1].jobs : std::vector<std::pair<std::string, JobState>>();
+    size_t next = step + 1;
+    while (next < all.size() && all[next].beside) ++next;
+    return next < all.size() && !all[step].beside ? all[next].jobs : std::vector<std::pair<std::string, JobState>>();
 }
 
 void leaveBy(Session& s, const std::string& volume) {

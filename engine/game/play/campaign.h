@@ -69,6 +69,8 @@ public:
     static bool finished(const std::string& map);
     std::function<std::string(const std::string& map)> wayCheck() const;
     // For people.
+    // The file with a level's picture, from the game's folder and without its ending.
+    static std::string pagesOf(const std::string& map);
     static std::string missingText(const std::string& file);
 
 private:

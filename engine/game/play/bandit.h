@@ -41,7 +41,10 @@ public:
     Bandit(Game& game, const Entity& entity);
 
     void step(Game& game, float dt);  // only while the entity is present
+    bool stands() const;               // on a floor that may take it along
+    void carry(World& world, Vec3 by, float turn);
     void show(Game& game);            // the mission brought it in
+    void wasSent() { sent_ = alertAtOnce_ && !friendly_ && !turret_; }  // it did so before the game was loaded
     static Vec3 standing(Game& game, Vec3 feet);
     // A shot from `from` hit it. The damage is counted by the World, which then calls die().
     void hurt(Game& game, const HitBox* where, Vec3 from);
@@ -56,6 +59,8 @@ public:
     void rest() { told_.rests = true; }  // nothing more to come before somebody else tells it something
     void release(Game& game);
     bool ordered() const { return told_.on; }
+    bool unarmed() const { return unarmed_; }  // the weapon is not to be seen, by order
+    void setUnarmed(bool on) { unarmed_ = on; }
 
     // ---- For who sits at a mounted gun. From the first sit() on somebody else decides where it is and what it does.
     // `stands`: he is on his feet behind it, dies like anybody and can go again; see leave().
@@ -101,7 +106,6 @@ public:
     bool fighting() const { return state_ != State::Idle && state_ != State::Search && state_ != State::Dead; }
     bool threatens() const { return fighting() && foe_.isPlayer && sinceSeen_ < 3; }  // knows where the player is
     Vec3 feet() const { return motion_.feet; }
-    void carried(Game& game);  // by a lift or the like
     Vec3 eye() const { return motion_.feet + Vec3{0, 0, (sits_ && !stands_) || low() ? eyeHeight_ * 0.55f : eyeHeight_}; }
     Vec3 chest() const { return motion_.feet + Vec3{0, 0, eyeHeight_ * (sits_ && !stands_ ? 0.32f : low() ? 0.4f : middle_)}; }
     const Capsule& capsule() const { return tuning_.capsule; }
@@ -282,6 +286,7 @@ private:
     std::vector<EntityId> patrol_;
     std::string group_;
     bool alertAtOnce_ = false, returns_ = true;
+    bool sent_ = false;  // after the player, by the mission; does not give up for good
     float eyeHeight_ = 90;
     bool guards_ = false;   // home_ is a place that it does not leave to go after the player
     float lookout_ = 0;     // looks out all around as far as this; 0: like most
@@ -298,6 +303,8 @@ private:
         bool going = false, lost = false;
         Vec3 goal;
         float under = 0, expected = 0;  // seconds on the way
+        float settle = 0, turn = 0;     // seconds left to come to stand exactly where and how it was told; how far that is
+        Vec3 off;
         std::string clip, then;  // what it plays, and after that
         bool loop = false, played = false;
         bool way = false;        // a clip that carries it over things, see startWay
@@ -336,7 +343,7 @@ private:
     int clip_ = 1;
     float burst_ = 0, pause_ = 0, reload_ = 0, aimTime_ = 0, strafe_ = 0, strafeWait_ = 1, kick_ = 0;
     bool struck_ = false;
-    float strikeFor_ = 0, strikeDamage_ = 0, strikeScale_ = 1;
+    float strikeFor_ = 0, strikeDamage_ = 0, strikeScale_ = 1, lastBlow_ = -1;
     std::string strikeAlias_;
     bool strikeMoves_ = false;
     std::vector<Blow> blows_;
@@ -349,6 +356,7 @@ private:
     std::string react_;
     bool reactMoves_ = false;
     bool thrown_ = false, empty_ = false;  // empty_: nothing in the right hand for the moment
+    bool unarmed_ = false;
 
     // Cover. The sides are 1 left, -1 right and 0 over it.
     enum class Act : uint8_t { Run, Hide, Into, Fire, Out, Blind, Reload, Toss };

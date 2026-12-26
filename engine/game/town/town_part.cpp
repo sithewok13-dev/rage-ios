@@ -189,7 +189,7 @@ public:
             Entity* nearest = nullptr;
             float best = kLockReach;
             for (const Entity& d : w.entities()) {
-                const DoorLogic* door = d.className == "idDoor_Parametric" ? doorOf(w.get(d.id)) : nullptr;
+                const DoorLogic* door = d.present() ? doorOf(w.get(d.id)) : nullptr;
                 if (!door || !door->locked()) continue;
                 if (const float away = length(d.origin - self->origin); away < best) best = away, nearest = w.get(d.id);
             }

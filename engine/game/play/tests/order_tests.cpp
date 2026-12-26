@@ -1,6 +1,7 @@
 // Enemies that do as the mission tells them.
 #include "engine/game/play/part.h"
 #include "engine/game/play/tests/rig.h"
+#include "engine/game/story/action_script.h"
 #include "engine/game/world/script_machine.h"
 
 using namespace rage;
@@ -146,4 +147,75 @@ TEST(clips_that_are_not_there_hold_nobody_up) {
     CHECK(r.start(guard({kStubborn, {"StartAnim", {text("web/body/set/jump"), "", ""}}, {"WaitForTraversalAnim", {text("web/body/set/jump")}}, {"SetEnemy", {text("nobody")}}, {"SetAccuracy", {""}}, kOpen}) + kGate));
     r.run(1);
     CHECK(r.logged("gate_opens") == 1 && r.logged("left out") == 0);
+}
+
+TEST(a_script_leads_somebody_step_by_step) {
+    const std::string text = "object leader { void init(); void on(); };\n"
+                             "void leader::init() { action_SetScriptAbort( false, false ); action_HideAttachment( 0 ); action_Wait( -1 ); }\n"
+                             "void leader::on() { action_SetWalkState( 2 ); action_MoveToPointNoFail( '400 300 0', 0, 0, 0, '0 1 0' ); action_MoveToEntity( $post, 0, 0, false, '0 0 0' ); action_Trigger( $gate ); action_ShowAttachment( 0 ); action_Wait( -1 ); }\n"
+                             "void lead( entity a, entity b ) { sys.threadCall( $guard, \"on\" ); }\n";
+    const std::string level = entity("world", "idWorldspawn", "") + guard({}, "scriptObject = { type = \"leader\"; } hide = true; ") + kPost + kGate + entity("lead", "idTarget_Count", "call = \"lead\";") + entity("show", "idTarget_Show", target("guard"));
+    Rig r;
+    r.assets.script = text;
+    CHECK(r.start(level));
+    r.run(1);
+    // Nothing is done before he is there.
+    CHECK(r.game->bandits().empty() && r.game->world().find("guard")->actor->scripted);
+    r.game->world().activateByName("show", r.game->world().player());
+    r.run(1);
+    CHECK(r.bandit("guard").unarmed() && r.bandit("guard").ordered() && !r.bandit("guard").fighting());
+    r.game->world().activateByName("lead", r.game->world().player());
+    r.run(1);
+    CHECK(r.bandit("guard").feet().y > 20 && r.logged("gate_opens") == 0 && r.bandit("guard").unarmed());
+    r.run(6);
+    CHECK(r.bandit("guard").feet().y > 550 && r.logged("gate_opens") == 1);
+    CHECK(!r.bandit("guard").unarmed() && r.bandit("guard").ordered() && !r.bandit("guard").fighting());
+}
+
+TEST(who_has_no_weapon_in_his_hands_has_none_after_loading) {
+    Rig r;
+    CHECK(r.start(guard({kStubborn, {"HideAttachment", {number(0)}}, {"Wait", {number(-1)}}})));
+    r.run(1);
+    CHECK(r.bandit("guard").unarmed());
+    StateIo out;
+    r.game->part("orders")->state(out);
+    Rig s;
+    CHECK(s.start(guard({})));
+    StateIo in(out.bytes());
+    s.game->part("orders")->state(in);
+    CHECK(!in.failed());
+    s.game->part("orders")->begin(*s.game);
+    CHECK(s.bandit("guard").unarmed());
+}
+
+TEST(who_is_told_where_and_how_to_stand_stands_exactly_so) {
+    const auto spot = [](const char* x, const char* y) { return std::string("subType = 18; floatVal = { x = ") + x + "; y = " + y + "; z = 0; }"; };
+    Rig r;
+    CHECK(r.start(guard({kStubborn, {"MoveToPointNoFail", {spot("400", "300"), number(1), number(2), number(1), spot("1", "0")}}, kOpen, {"Wait", {number(-1)}}}) + kGate));
+    r.run(6);
+    const Bandit& b = r.bandit("guard");
+    CHECK(r.logged("gate_opens") == 1);
+    CHECK(std::fabs(b.feet().x - 400) < 2 && std::fabs(b.feet().y - 300) < 2);
+    CHECK(r.game->world().get(b.entity())->axis.x.x > 0.999f);
+}
+
+TEST(a_scene_that_forbids_a_fight_still_does_after_loading) {
+    const std::string level = guard({}) + entity("scene", "idTarget_ActionScript", target("guard") + list({kStubborn, {"LoopAnim", {text("web/body/set/work"), number(-1)}}}));
+    Rig r;
+    CHECK(r.start(level));
+    r.game->world().activateByName("scene", r.game->world().player());
+    r.run(2);
+    CHECK(r.bandit("guard").ordered() && !r.bandit("guard").fighting());
+    StateIo scene, orders;
+    sceneOf(r.game->world().find("scene"))->state(scene);
+    r.game->part("orders")->state(orders);
+    Rig s;
+    CHECK(s.start(level));
+    StateIo a(scene.bytes()), b(orders.bytes());
+    sceneOf(s.game->world().find("scene"))->state(a);
+    s.game->part("orders")->state(b);
+    CHECK(!a.failed() && !b.failed());
+    s.game->part("orders")->begin(*s.game);
+    s.run(4);
+    CHECK(s.bandit("guard").ordered() && !s.bandit("guard").fighting());
 }

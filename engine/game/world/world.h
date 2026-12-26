@@ -84,6 +84,10 @@ struct Actor {
     bool inCombat = false;  // set by the AI code; the encounter group manager counts it
     EntityId enemy = kNoEntity;  // whom it fights, set by the AI code; not saved
     bool unhurt = false;    // nothing takes health from him now, because a script says so
+    // A script of his own (sys.threadCall) goes on when what it told him is done. Not saved; the script says it again.
+    enum class Order : uint8_t { None, Given, Taken, BrokenOff };  // Taken, None and BrokenOff: by whoever moves him
+    Order order = Order::None;
+    bool scripted = false;  // has such a script, and is held by it between one order and the next
     std::string group;      // encounter group
 };
 
@@ -277,13 +281,15 @@ public:
     // Whether the player sits in his vehicle; some triggers only want that. To be told anew after load().
     void setPlayerDriving(bool driving) { driving_ = driving; }
     bool playerDriving() const { return driving_; }
-    // Where the player looks, for those who want to be looked at. Without it: ahead, at the height of his eyes.
     // Lifts and the like that take whoever stands within `radius` of one end to the other, for finding the way.
     struct Passage {
         Vec3 a, b;
         float radius;
+        EntityId lever = kNoEntity;  // on the lift, that sets it going
+        bool down = false;           // only from a to b: a drop that nobody gets up again
     };
     std::vector<Passage>& passages() { return passages_; }
+    // Where the player looks, for those who want to be looked at. Without it: ahead, at the height of his eyes.
     void setPlayerView(Vec3 eye, Vec3 direction) { view_ = {eye, direction}; }
     std::pair<Vec3, Vec3> playerView() const;
     // What the player has, for the classes that ask. Without it the player has nothing.
@@ -326,6 +332,8 @@ public:
     DeclLibrary& decls() { return decls_; }
     JobLog& jobs() { return jobs_; }
     const std::string& map() const { return map_; }
+    // During load(): whether a saved game goes on, rather than somebody entering the level.
+    bool resuming() const { return options_.resume; }
 
     // Layers the next load of a level should start from: this level's plus what jobs changed since.
     const std::set<std::string>& nextLayers() const { return nextLayers_; }
@@ -412,6 +420,8 @@ void registerMissionClasses(World& world);  // entities.cpp
 void registerScriptObjects(World& world);   // entities_script.cpp
 void registerEffectClasses(World& world);   // entities_effects.cpp
 void registerSpawnClasses(World& world);    // entities_spawn.cpp
+void registerInteractClasses(World& world); // entities_interact.cpp
+void registerRcBaseClasses(World& world);   // entities_rcbase.cpp
 void registerEncounterClasses(World& world);  // encounters.cpp
 void registerRegimeClasses(World& world);   // entities_regime.cpp
 void registerCommonClasses(World& world);   // entities_common2.cpp

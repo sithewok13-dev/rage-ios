@@ -7,6 +7,7 @@ namespace rage::game {
 namespace {
 
 // Nothing in the data gives these in a form that is understood; they are chosen by how it plays.
+constexpr float kSetOutAgain = 6;  // seconds
 constexpr float kPatience = 5;  // seconds at a post without a shot. Guess
 constexpr float kSightRange = 2000, kSightHalfAngle = 1.2f;  // before it is alarmed
 constexpr float kPostNear = 600;                              // a place to guard is no further away
@@ -215,7 +216,11 @@ void Bandit::enter(Game& game, State s) {
 Vec3 Bandit::standing(Game& game, Vec3 feet) {
     TraceHit hit;
     if (game.solids().trace(feet + Vec3{0, 0, 10}, feet - Vec3{0, 0, 300}, kShotContents, hit)) return feet;
-    if (!game.solids().trace(feet + Vec3{0, 0, 120}, feet, kShotContents, hit)) return feet;
+    if (!game.solids().trace(feet + Vec3{0, 0, 120}, feet, kShotContents, hit)) {
+        // In a hollow under the floor, from where nobody should fall out of the level.
+        const NavHit floor = game.assets().nav.empty() ? NavHit() : game.assets().nav.nearest(feet, 250);
+        return floor ? floor.position : feet;
+    }
     return hit.position + Vec3{0, 0, 1};
 }
 
@@ -261,6 +266,7 @@ void Bandit::show(Game& game) {
     if (e) motion_.feet = before_ = home_ = placeOf(game, *e), findPost(game, *e);
     if (e) findFloor(game);
     if (e && e->fields.boolean("aiEditable.startInDropState") && dropFrom(game, e->origin)) return;
+    wasSent();
     if (alertAtOnce_ && e && !friendly_) {
         lastKnown_ = foe_.feet = game.playerFeet();
         sinceSeen_ = 0;
@@ -295,10 +301,6 @@ void Bandit::calm(Game& game) {
     patrolAt_ = 0;
     tuning_.capsule = whole_, squeeze_ = 0, gate_ = kNoEntity;
     enter(game, State::Idle);
-}
-
-void Bandit::carried(Game& game) {
-    if (Vec3 to; motion_.grounded && !sits_ && game.solids().carried(Mover::Character, tuning_.capsule, motion_.feet, to)) motion_.feet = to;
 }
 
 void Bandit::sit(Game& game, Vec3 feet, float yaw, bool stands) {
@@ -501,7 +503,6 @@ void Bandit::volley(Game& game, Vec3 from, Vec3 target, float spread) {
         float along = 0;
         const HitBox* part = nullptr;
         const bool met = foe_.alive && meets(game, from, stop, 15, &along, &part);
-        if (met) box = part;
         // A sentry of the player's may stand in between.
         Game::TargetHit other;
         if (Target* t = friendly() ? nullptr : game.friendOn(from, stop, other); t && (!met || other.fraction * length(stop - from) < along)) {
@@ -510,6 +511,7 @@ void Bandit::volley(Game& game, Vec3 from, Vec3 target, float spread) {
             game.strikeTarget(*t, {weapon_.damage * damageAt(weapon_, length(there - from)), weapon_.harm}, there, dir, entity_);
             continue;
         }
+        if (met) box = part;
         if (n < 3) game.tracer(at, met ? from + dir * along : stop);
         game.strikeThings(from, met ? from + dir * along : stop, weapon_.damage * damageAt(weapon_, length(stop - from)), weapon_.damageDecl, entity_);
         if (met) hurts += weapon_.damage * damageAt(weapon_, along);
@@ -821,6 +823,11 @@ void Bandit::think(Game& game, float dt) {
     if (ownWay(game, dt)) return;
     switch (state_) {
     case State::Idle: {
+        // The next thing in the level may wait for the last of them, and gates may keep the player from going to him.
+        if (sent_ && inState_ > kSetOutAgain && game.playerAlive()) {
+            lastKnown_ = game.playerFeet(), sinceSeen_ = 0;
+            return enter(game, State::Chase);
+        }
         if (patrol_.empty()) {
             if (returns_ && flat(home_ - motion_.feet) > 40) return follow(game, dt, home_, guards_ ? std::min(kRun, maxSpeed_) : kWalk);
             turnTo(homeYaw_, dt * 0.4f);
@@ -1004,6 +1011,13 @@ void Bandit::events(Game& game) {
             jets_ = false;
         } else if (dropping_ && e->type == "ae_dropJetPack") {
             pack_ = false;
+        } else if (e->type == "ae_trigger" && !e->parameters.empty()) {
+            game.world().activateByName(e->parameters[0].second, game.world().player());
+        } else if (told_.on && e->type == "ae_holsterItem") {
+            unarmed_ = true;
+        } else if (told_.on && e->type == "ae_equipItem" && !e->parameters.empty()) {
+            // Tools hang at the hip; what they fight with, at the shoulder.
+            if (e->parameters[0].second == "holster_shoulder") unarmed_ = false;
         } else if (e->type == "ae_soundItem" && !e->parameters.empty()) {
             game.sound(e->parameters[0].second, chest(), uint64_t(entity_), "item");
         } else if (state_ == State::Own && (e->type == "ae_aIFireWeapon" || e->type == "ae_launchItem")) {
@@ -1088,6 +1102,16 @@ void Bandit::squeeze(Game& game, float dt) {
         const LevelSolids::Query solid(game.solids(), mover_, entity_);
         if (!solid.deepest(whole_, motion_.feet, 0.15f * whole_.radius, c)) tuning_.capsule = whole_;
     }
+}
+
+bool Bandit::stands() const { return motion_.grounded && state_ != State::Enter && state_ != State::Traverse; }
+
+void Bandit::carry(World& world, Vec3 by, float turn) {
+    // Home goes along if it is on the same floor.
+    if (std::fabs(home_.z - motion_.feet.z) < 40 && flat(home_ - motion_.feet) < 300) home_ += by;
+    motion_.feet += by;
+    yaw_ += turn;
+    world.setTransform(entity_, motion_.feet, Axis::fromAngles(0, yaw_ * 180 / kPi, 0));
 }
 
 // What one stands on can go away.
@@ -1250,7 +1274,7 @@ void Bandit::draw(DynamicFrame& frame, const Game& game, float ahead) {
     DynamicInstance& body = frame.add(model_->mesh, at);
     frame.pose(body, palette_.data(), palette_.size());
     body.hidden = bareParts();
-    if (gun_ && hand_ && gun_->mesh != kNone && !empty_) {
+    if (gun_ && hand_ && gun_->mesh != kNone && !empty_ && !unarmed_) {
         DynamicInstance& gun = frame.add(gun_->mesh, at * toMat4(toMatrix(tagTransform(*hand_, model_->model.skeleton, joints_))));
         frame.pose(gun, gunPalette_.data(), gunPalette_.size());
     }

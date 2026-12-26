@@ -42,6 +42,7 @@ struct SceneStep {
         Know,          // knows where the player is; entity: somebody else, empty for the player
         Harm,          // flag: can be hurt again; or not any more
         Fire,          // flag: pulls the trigger; or lets go
+        Arms,          // flag: has the weapon he carries again; or not any more
         Ignore,        // known, and of no use here
     };
     Kind kind = Kind::Skip;
@@ -51,11 +52,14 @@ struct SceneStep {
     int number = 0;
     bool flag = false;
     bool spot = false;  // MoveTo: to `at` instead of an entity
-    Vec3 at;
+    Vec3 at, face;     // face: which way he looks there; nothing: as he came
 };
 // The steps of an idTarget_ActionScript, from its fields. Those that are not known come as Skip.
 std::vector<SceneStep> readScene(const Field& fields);
 std::vector<SceneStep> readScene(const std::vector<const Field*>& events);
+// Whether a step says how somebody is to do things from now on, and not what.
+bool isManner(const SceneStep& step);
+
 // One step as a script gives it: its name, and the arguments with `|` between them.
 SceneStep readOrder(const std::string& name, const std::string& arguments);
 
@@ -81,6 +85,8 @@ public:
 
     // With a stage somebody has to call this every step; without one the entity does it.
     void perform(World& world, Entity& self, SceneStage* stage);
+    // After loading: tells them again how they are to do things, which the steps before the one they are at said.
+    void remind(World& world, SceneStage& stage) const;
     void setStaged() { staged_ = true; }
     bool running() const { return !runs_.empty(); }
     bool has(const std::string& actor) const;
