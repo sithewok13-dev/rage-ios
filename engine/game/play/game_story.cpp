@@ -4,6 +4,7 @@
 
 #include "engine/game/opening/opening_classes.h"
 #include "engine/game/play/part.h"
+#include "engine/game/play/way_out.h"
 #include "engine/game/town/goods.h"
 #include "engine/game/world/entities.h"
 
@@ -25,6 +26,8 @@ constexpr int kSearch = 800;                 // rays a step for the way over the
 constexpr float kLineAbove = 350, kLineWide = 70;  // the floor below the end of a zipline; how near one has to be
 constexpr float kBlockedNear = 250;
 constexpr float kNearGoal = 1500;         // closer than that it points straight at it
+constexpr float kShortDrop = 130;
+constexpr float kLongRound = 4000;       // indoors, a way that may have been taken round a gap in the paths
 constexpr float kLongWalk = 7000;         // to a goal further away than that one drives
 constexpr float kCarFar = 4000, kCarNear = 1500;  // from the player: the vehicle left behind, and one that waits here
 constexpr uint8_t kPlayerState = 1, kCarState = 2, kLevelState = 1;  // versions
@@ -410,8 +413,10 @@ void Game::findWay() {
     const size_t firm = shut.size();
     for (const auto& k : locks.keys) shut.push_back(k.first);
     guide_.locked(std::move(shut), firm);
-    const auto plan = [&] { guide_.plan(assets_.roads, assets_.nav, motion_.feet, wayTo_, driving(), ground, solids_->ladders(), narrow, parked, walls); };
+    const auto planFrom = [&](Vec3 from) { guide_.plan(assets_.roads, assets_.nav, from, wayTo_, driving(), ground, solids_->ladders(), narrow, parked, walls); };
+    const auto plan = [&] { planFrom(motion_.feet); };
     plan();
+    if (leaveShed()) planFrom(wayOut_.back()), guide_.begin(motion_.feet, wayOut_, ground);
     if (assets_.roads.empty() && !driving()) {
         // A key that lies about comes before the door that it is for.
         const Entity* key = world_->get(wayKey_);
@@ -441,7 +446,10 @@ void Game::findWay() {
         // To a store of bombs the bomb car goes, through where nobody walks.
         const Entity* goal = world_->get(o.entity);
         const bool store = !key && goal && goal->className == "idTrigger_RcBombcar_Damage", car = store && wayNoCar_ != o.entity;
-        if (dead || car || round || locks.on(guide_.line(), false)) {
+        // Or they lead a long way round, as they have a gap where the player just walks through.
+        const float known = dead ? 0 : guide_.length();
+        const bool detour = !dead && !car && !round && known > kLongRound && known > 4 * length(wayTo_ - motion_.feet);
+        if (dead || car || round || detour || locks.on(guide_.line(), false)) {
             std::vector<FloorWay::Shut> all = locks.shut;
             for (const Aabb& leaf : locks.open) all.push_back({leaf, false});
             if (key)
@@ -456,11 +464,20 @@ void Game::findWay() {
             std::vector<Vec3> line = floorWay_.way(motion_.feet);
             if (line.empty() && !car) line = floorWay_.meanwhile(motion_.feet);
             if (car && line.empty() && !floorWay_.seeking()) wayNoCar_ = o.entity;  // something has to open first
+            if (detour && !locks.on(guide_.line(), false)) {
+                float found = 0;
+                bool falls = false;  // that is for where nothing else leads
+                for (size_t i = 1; i < line.size(); ++i) {
+                    const Vec3 d = line[i] - line[i - 1];
+                    found += length(d), falls |= -d.z > std::max(kShortDrop, 1.2f * length(Vec3{d.x, d.y, 0}));
+                }
+                if (falls || found * 2 > known || locks.on(line, false)) line.clear();
+            }
             if (!key && (wayKey_ = locks.keyFor(line)) != kNoEntity) wayKeyFor_ = o.entity;
             // Meanwhile, or if there is no other way: up to the door, which may open by then.
             if (dead || (line.size() > 1 && (car || round || !locks.on(line, false)))) guide_.follow(line, ground);
             if (dead && line.size() > 1) wayBlocked_ = blockedBy(line);
-            if (!key && !car && !floorWay_.seeking() && line.empty()) wayDoor_ = locks.doorOn(guide_.line()), wayDoorFor_ = o.entity;
+            if (!key && !car && !detour && !floorWay_.seeking() && line.empty()) wayDoor_ = locks.doorOn(guide_.line()), wayDoorFor_ = o.entity;
             if (!key && line.size() > 1) wayDoor_ = locks.doorOn(line), wayDoorFor_ = o.entity, wayDoorBox_ = {};
             // Or a gate that a script moves. That the way leads through it means that there is none round it.
             if (!key && dead && wayDoor_ == kNoEntity)
@@ -593,6 +610,21 @@ bool Game::Locks::on(const std::vector<Vec3>& line, bool forGood) const {
         for (const FloorWay::Shut& s : shut)
             if ((s.forGood || !forGood) && FloorWay::crosses(line[i], line[i + 1], s.box)) return true;
     return false;
+}
+
+// Out of a trailer or the like first, see way_out.h. False if there is no need or no way.
+bool Game::leaveShed() {
+    const BcmModel& solid = assets_.solids.model();
+    const Vec3 feet = motion_.feet;
+    if (driving() || assets_.roads.empty() || assets_.nav.empty()) return wayOut_.clear(), false;
+    const auto away = [&](Vec3 p) { return std::hypot(p.x - feet.x, p.y - feet.y); };
+    // On to the next corner as soon as nothing is between him and it, or he would have to go back to one that he cut.
+    while (!wayOut_.empty() && (away(wayOut_.front()) < 30 || (wayOut_.size() > 1 && away(wayOut_[1]) < 130 && wayIsFree(solid, {feet, wayOut_[1]})))) wayOut_.erase(wayOut_.begin());
+    if (!wayOut_.empty() && away(wayOut_.front()) > 200) wayOut_.clear();
+    if (!wayOut_.empty()) return true;
+    if (ticks_ < searchOut_ || !hasRoof(solid, feet) || !isCutOff(solid, assets_.nav, feet) || wayIsFree(solid, guide_.line())) return false;
+    searchOut_ = ticks_ + 4 * uint64_t(kTicksPerSecond);  // it takes a moment
+    return findWayOut(solid, assets_.nav, feet, wayTo_, wayOut_);
 }
 
 // What one can stand on, near a point that is about on the ground.

@@ -140,6 +140,27 @@ TEST(doors_and_props_block_until_they_move) {
     CHECK(r.game->playerFeet().x < -220);
 }
 
+TEST(things_are_as_solid_as_they_are_large) {
+    Rig r;
+    // The crate is 60 wide and 90 high. Its model may also lie beside its origin.
+    r.assets.shapes = [](const std::string&) { return makeShape(boxes({{{170, -30, 0}, {230, 30, 90}}})); };
+    const std::string model = "renderModelInfo = { model = \"test/crate\"; scale = { x = 2; y = 2; } }";
+    CHECK(r.start(entity("crate", "idStaticEntity", at(0, 0, 0) + model)));
+    const Aabb box = r.game->solids().boxOf(r.game->world().find("crate")->id);
+    CHECK_NEAR(box.min.x, 340, 1);
+    CHECK_NEAR(box.max.x, 460, 1);
+    CHECK_NEAR(box.max.y, 60, 1);
+    CHECK_NEAR(box.max.z, 90, 1);
+    TraceHit hit;
+    CHECK(r.game->solids().trace({250, 0, 40}, {600, 0, 40}, kContentsSolid, hit) && std::fabs(hit.position.x - 340) < 1);
+    CHECK(!r.game->solids().trace({200, -200, 40}, {200, 200, 40}, kContentsSolid, hit));
+    CHECK(!scaledShape(*r.assets.shapes(""), {1, 0, 1}));
+    GameInput in;
+    in.forward = 1;
+    r.run(4, in);
+    CHECK(r.game->playerFeet().x > 300 && r.game->playerFeet().x < 340);
+}
+
 TEST(jumping_works_uphill_and_when_wedged) {
     struct Slope : SolidQuery {
         Vec3 n = normalize(Vec3{-0.4f, 0, 1});
@@ -291,6 +312,12 @@ TEST(gun_fires_reloads_and_runs_dry) {
     for (int i = 0; i < 600; ++i) fired += g.step(dt, i % 12 == 0, false, false).fired;
     CHECK(fired == 1 + 5 && g.clip() == 0 && g.reserve() == 0);
     CHECK(g.step(dt, true, false, false).dry);
+    // Pulling on and on does not keep a slow one from being reloaded.
+    d.interval = 0.9f;
+    g = Gun();
+    g.equip(d, 0, 6, 1.0f);
+    for (int i = 0; i < 240; ++i) g.step(dt, i % 19 == 0, false, false);
+    CHECK(g.clip() + g.reserve() < 6);
 
     std::mt19937 rng(3);
     float widest = 0;
@@ -450,8 +477,47 @@ TEST(who_dies_again_and_again_is_helped) {
     CHECK(die() > 7 && rounds() == 2 * clip);
     CHECK(die() == 7 && rounds() == 5 * clip);
     // Elsewhere it begins anew.
-    r.game->placePlayer({-2000, 0, 0}, 0);
+    r.game->placePlayer({-4000, 0, 0}, 0);
+    r.run(25);
     CHECK(die() > 7 && rounds() == 2 * clip);
+}
+
+TEST(who_is_back_has_some_peace_and_rounds) {
+    Rig r;
+    GameOptions o;
+    o.damageToPlayer = 10;
+    CHECK(r.start(entity("guy", "idAI2", at(500, 0, 0) + facing(-1, 0) + carries("weapon/rifle") + "health = 100000;"), o));
+    const auto lives = [&] {
+        double from = r.game->seconds();
+        for (int i = 0; i < 60 * 60 && r.game->playerAlive(); ++i) r.run(1 / 60.0);
+        CHECK(!r.game->playerAlive());
+        return r.game->seconds() - from;
+    };
+    const auto back = [&] {
+        r.game->respawn();
+        const Gun& g = r.game->gun();
+        CHECK(r.game->spared() && (g.def().melee || g.clip() + g.reserve() >= 2 * g.def().clipSize));
+    };
+    lives(), back();
+    CHECK(lives() > 6);
+    back();
+    CHECK(lives() > 12);  // the same fight again
+}
+
+TEST(a_bandage_goes_on_through_a_hit_and_is_not_doubled) {
+    Rig r;
+    CHECK(r.start(""));
+    r.game->give("inventory/health/bandage", 3, true);
+    r.game->hurtPlayer(80, {100, 0, 50}, kNoEntity);
+    r.run(0.1);
+    const int had = r.game->hud().bandages;
+    GameInput heal, none;
+    heal.heal = true;
+    r.run(0.05, heal), r.run(0.1, none), r.run(0.05, heal), r.run(0.1, none);
+    CHECK(had > 0 && r.game->hud().bandages == had - 1);
+    r.game->hurtPlayer(10, {100, 0, 50}, kNoEntity);
+    r.run(1.6);
+    CHECK(r.game->hud().health > 95);
 }
 
 TEST(mission_is_tracked_to_its_end) {
