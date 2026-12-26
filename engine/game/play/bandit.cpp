@@ -85,6 +85,7 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
         // Ways into the level are among the traversals.
         entrance_ = aliasOf(entrance);
         if (!clip(game, entrance_)) entrance_ = weapon_.animPrefix + "/traversal/" + entrance.substr(entrance.rfind('/') + 1);
+        if (!clip(game, entrance_)) entrance_ = entrance_.substr(entrance_.find("/traversal/") + 1);  // mutants have one set for all weapons
         if (!clip(game, entrance_)) entrance_.clear();
     }
     // Few have this: those who guard a road from above. Thousands of units further than anybody could aim.
@@ -225,6 +226,7 @@ void Bandit::show(Game& game) {
         lastKnown_ = game.playerFeet();
         sinceSeen_ = 0;
         enter(game, entrance_.empty() ? State::Chase : State::Enter);
+        if (state_ == State::Enter && e) motion_.feet = before_ = e->origin;  // from just there; it may be above the floor
         if (state_ == State::Enter) alias_ = entrance_, player_.speed = 1, player_.play(clip(game, entrance_), false, 0);
     }
 }
@@ -252,6 +254,10 @@ void Bandit::calm(Game& game) {
     patrolAt_ = 0;
     tuning_.capsule = whole_, squeeze_ = 0;
     enter(game, State::Idle);
+}
+
+void Bandit::carried(Game& game) {
+    if (Vec3 to; motion_.grounded && !sits_ && game.solids().carried(Mover::Character, tuning_.capsule, motion_.feet, to)) motion_.feet = to;
 }
 
 void Bandit::sit(Game& game, Vec3 feet, float yaw, bool stands) {

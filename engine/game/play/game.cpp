@@ -1,6 +1,7 @@
 #include "engine/game/play/part.h"
 
 #include "engine/game/world/entities.h"
+#include "engine/game/world/script_machine.h"
 
 namespace rage::game {
 namespace {
@@ -99,6 +100,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     }
     world_ = std::make_unique<World>(*assets_.decls, story ? story->jobs() : *jobs_);
     makeParts();
+    if (!assets_.script.empty()) useLevelScript(*world_, assets_.script);
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
     solids_->collect(*world_, assets_.shapes);
@@ -329,6 +331,8 @@ void Game::step(const GameInput& in) {
     digest();
     if (options_.story) options_.story->step(*world_);
     solids_->follow(*world_);
+    if (Vec3 to; motion_.grounded && playerAlive() && !driving() && !seat_ && ride_.empty() && solids_->carried(Mover::Player, tuning_.capsule, motion_.feet, to)) motion_.feet = to;
+    for (const std::unique_ptr<Bandit>& b : bandits_) b->carried(*this);
 
     if (ticks_ % 60 == 0) buryDead();
 

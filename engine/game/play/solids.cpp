@@ -252,9 +252,9 @@ void LevelSolids::follow(const World& level) {
     for (std::vector<Aabb>& o : obstacles_) o.clear();
     for (Item& i : items_) {
         const Entity& e = level.entities()[size_t(i.entity)];
-        i.present = e.present();
+        i.present = e.present(), i.moved = false;
         if (!i.present) continue;
-        if (lengthSq(e.origin - i.origin) > 0 || lengthSq(e.axis.x - i.axis.x) + lengthSq(e.axis.z - i.axis.z) > 0) place(i, e);
+        if (lengthSq(e.origin - i.origin) > 0 || lengthSq(e.axis.x - i.axis.x) + lengthSq(e.axis.z - i.axis.z) > 0) i.moved = true, i.oldOrigin = i.origin, i.oldAxis = i.axis, place(i, e);
         if (!i.blocksPaths) continue;
         if (!i.solid) {  // whatever it is made of
             obstacles_[size_t(Mover::Character)].push_back(i.box);
@@ -292,6 +292,22 @@ void nearPlaced(const TriangleBvh& mesh, Vec3 origin, const Axis& axis, const Ca
 }
 
 }  // namespace
+
+bool LevelSolids::carried(Mover mover, const Capsule& c, Vec3 feet, Vec3& to) const {
+    constexpr float kUnder = 3, kLeap = 60;  // what goes further than this in one step was put there
+    for (const Item& i : items_) {
+        if (!i.moved || !i.solid) continue;
+        const Vec3 local = i.oldAxis.toLocal(feet - i.oldOrigin);
+        const Vec3 there = i.origin + i.axis.toWorld(local);
+        if (lengthSq(there - feet) > kLeap * kLeap) continue;
+        Aabb was = toWorld(i.shape->mesh.bounds(), i.oldOrigin, i.oldAxis);
+        if (!was.overlaps(capsuleBox(c, feet, kUnder))) continue;
+        bool on = false;
+        nearPlaced(i.shape->stops(mover), i.oldOrigin, i.oldAxis, c, feet, kUnder, [&](const Contact& k) { on |= k.normal.z > 0.6f; });
+        if (on) return to = there, true;
+    }
+    return false;
+}
 
 bool LevelSolids::Query::deepest(const Capsule& c, Vec3 feet, float tolerance, Contact& out) const {
     bool found = deepestContact(s_.world_.solid(), c, feet, tolerance, out);

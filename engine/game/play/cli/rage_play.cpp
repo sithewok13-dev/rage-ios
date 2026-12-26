@@ -10,6 +10,7 @@
 #include <memory>
 
 #include "engine/game/play/campaign.h"
+#include "engine/game/world/script_machine.h"
 #include "engine/game/play/cli/bot.h"
 #include "engine/game/play/game_sound.h"
 #include "engine/game/vehicle/cli/thumb.h"
@@ -854,6 +855,8 @@ int main(int argc, char** argv) {
     s.state();
     s.saveSound();
     if (s.campaign) std::printf("%zu saves, slowest %.1f ms; %.0f s in the campaign\n", s.saves, s.slowestSave, s.campaign->story().playSeconds());
+    if (s.log && s.game)
+        for (const std::string& what : scriptComplaints(s.game->world())) std::printf("the level's script: %s\n", what.c_str());
     std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures);
     return failures ? 1 : 0;
 }
