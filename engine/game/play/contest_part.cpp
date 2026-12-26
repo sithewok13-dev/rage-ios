@@ -1,0 +1,148 @@
+// A contest in its own level, Mutant Bash TV: while it goes on there are its clock, its prizes and its cards between the rounds. What happens in the arenas is the level's own script.
+#include <algorithm>
+
+#include "engine/game/play/contest.h"
+#include "engine/game/play/part.h"
+#include "engine/game/world/contest.h"
+
+namespace rage::game {
+namespace {
+
+constexpr float kDt = 1.0f / kTicksPerSecond;
+constexpr const char* kDollars = "inventory/currency/currency_unit";
+constexpr const char* kRoundSound = "gui/hud/bashtv/phasecomplete";
+constexpr const char* kEndSound = "gui/hud/bashtv/areacomplete";
+constexpr float kLieDead = 2.5f;  // until he who lost is out again
+constexpr float kFastest = 900;   // that he is thrown; inches per second
+
+class ContestPart : public GamePart {
+public:
+    const char* name() const override { return "contest"; }
+
+    void begin(Game& g) override {
+        text_ = [&a = g.assets()](const std::string& key) { return key.empty() ? std::string() : a.strings.get(key); };
+        for (const Entity& e : g.world().entities()) {
+            if (e.active && e.className == "idBashTVEncounter") job_ = lowerName(e.fields.text("bashTvJob"));
+        }
+        if (const Field* d = job_.empty() ? nullptr : g.assets().decls->find("job", job_))
+            for (const Field* c : d->list("edit.completion"))
+                if (goal_.empty()) goal_ = text_(c->text("triggerMessage"));
+    }
+
+    void event(Game& g, const Event& e) override {
+        World& w = g.world();
+        const Entity* self = w.get(e.entity);
+        if (e.type == Event::Type::Died && e.entity == w.player()) {
+            shut();
+            if (g.story() && g.story()->trip() && !job_.empty()) lost_ = kLieDead;
+        } else if (e.type == Event::Type::Signal && self && e.text == "knock") {
+            knock(g, *self, e.text2);
+        } else if (e.type == Event::Type::Signal && self && e.text == "show gui") {
+            asked(g, *self, e.text2);
+        } else if (e.type == Event::Type::Signal && self && e.text.rfind("contest ", 0) == 0) {
+            const Field& f = self->fields;
+            if (e.text == "contest start") {
+                contest_.start(f.text("phaseName"), f.boolean("actuallyTime", true) ? float(f.number("parTime")) * 60 : 0, int(clampf(float(f.number("cashPerScore")), 0, 1000)), int(clampf(float(f.number("numPhases")), 0, 99)), f.text("continueTarget"));
+                g.log("contest: round " + std::to_string(contest_.rounds().size()) + " " + text_(f.text("phaseName")));
+            } else if (e.text == "contest stop") {
+                contest_.stop();
+            } else if (e.text == "contest score") {
+                contest_.scored();
+            } else if (e.text == "contest money") {
+                contest_.prize(int(clampf(e.value, 0, 10000)));
+            }
+        }
+    }
+
+    void step(Game& g, const GameInput&) override {
+        contest_.tick(kDt);
+        if (lost_ > 0 && (lost_ -= kDt) <= 0) {
+            lost_ = 0;
+            // He keeps what the rounds before brought him. That the job is lost takes him home, see Story::trip.
+            g.world().applyJob(job_, JobState::Failed);
+            g.respawn();
+            g.log("contest: lost");
+        }
+    }
+
+    bool holds(Game& g) override {
+        if (!screen_) return false;
+        for (const std::string& s : screen_->takeSounds()) g.sound(s, g.playerEye());
+        if (!screen_->closed()) return true;
+        screen_.reset();
+        g.log("screen closed");
+        std::function<void(Game&)> then = std::exchange(then_, nullptr);
+        if (then) then(g);
+        return screen_ != nullptr;
+    }
+    Screen* screen() override { return screen_ && !screen_->closed() ? screen_.get() : nullptr; }
+
+    void hud(const Game&, HudState& h) override {
+        if (job_.empty() || h.dead) return;
+        const std::string line = contest_.line(text_);
+        h.objective = line.empty() ? goal_ : line, h.way = false;
+    }
+    // Nothing is saved on the way there, nor in the middle of it: one starts over from the entrance.
+    bool busy() override { return lost_ > 0 || screen_ || !job_.empty(); }
+
+    bool wakes() override { return lost_ > 0; }
+
+private:
+    // Away from the middle of what hit him, or toward what it points at.
+    static void knock(Game& g, const Entity& by, const std::string& heard) {
+        const Field* d = g.assets().decls->find("damage", by.fields.text("damageDecl"));
+        if (!d) return;
+        const Entity* to = by.targets.empty() ? nullptr : g.world().find(by.targets[0]);
+        Vec3 away = to ? to->origin - by.origin : g.playerFeet() - by.origin;
+        away.z = 0;
+        if (lengthSq(away) < 1) away = Vec3{} - forwardFromAngles(g.yaw(), 0);
+        g.knock(normalize(away) * clampf(float(d->number("edit.knockBack")), 0, kFastest) + Vec3{0, 0, clampf(float(d->number("edit.knockUp")), 0, kFastest / 2)});
+        if (!heard.empty()) g.sound(heard, g.playerFeet());
+    }
+
+    void asked(Game& g, const Entity& self, const std::string& which) {
+        const EntityId id = self.id;
+        if (which == "SHOWGUI_BASHTV_INPROGRESS") {
+            if (!contest_.begun() || contest_.rounds().back().paid) return;
+            const std::string onwards = contest_.rounds().back().onwards;
+            open(g, roundCard(contest_, text_), kRoundSound, [this, onwards](Game& to) {
+                const int won = contest_.pay();
+                if (won > 0) to.give(kDollars, won, true);
+                to.log("contest: paid " + std::to_string(won));
+                to.world().activateByName(onwards, to.world().player());
+            });
+        } else if (which == "SHOWGUI_BASHTV_RESULTS") {
+            open(g, resultCard(contest_, text_), kEndSound, [id](Game& to) {
+                if (const Entity* e = to.world().get(id)) to.world().activateTargets(*e, to.world().player());
+            });
+        } else if (which == "SHOWGUI_BASHTV_BONUS") {
+            ContestCard c;
+            c.title = "Bonus round", c.button = "Start";
+            c.text = "Each hit on the target makes one wheel stand still. A prize is yours to keep. A mutant ends the game, and then they come. The wheels turn faster each time.";
+            const std::string onwards = self.fields.text("acceptTarget");
+            open(g, std::move(c), "", [onwards](Game& to) { to.world().activateByName(onwards, to.world().player()); });
+        }
+    }
+    void open(Game& g, ContestCard card, const char* sound, std::function<void(Game&)> then) {
+        if (!g.playerAlive()) return;
+        screen_ = std::make_unique<ContestScreen>(std::move(card));
+        then_ = std::move(then);
+        if (*sound) g.sound(sound, g.playerEye());
+        g.log("screen opened");
+    }
+    void shut() { screen_.reset(), then_ = nullptr; }
+
+    ContestText text_;
+    Contest contest_;
+    std::string job_;  // of the contest that this level is; empty: it is none now
+    std::string goal_;  // its text for the player
+    float lost_ = 0;
+    std::unique_ptr<ContestScreen> screen_;
+    std::function<void(Game&)> then_;
+};
+
+}  // namespace
+
+std::unique_ptr<GamePart> makeContestPart() { return std::make_unique<ContestPart>(); }
+
+}  // namespace rage::game

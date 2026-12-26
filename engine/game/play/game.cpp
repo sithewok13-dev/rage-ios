@@ -33,6 +33,7 @@ constexpr float kGunSees = 2000;  // no waking up so close before a hostile gun.
 constexpr size_t kLately = 60;
 constexpr float kDeadlyWithin = 10;  // seconds after coming back
 constexpr float kPeace = 6, kSoonAgain = 60;  // seconds that nobody harms somebody who is back; what counts as the same fight
+constexpr float kGreat = 600;  // health of those who keep their wounds when the player dies
 constexpr float kSettlerRadius = 14;
 constexpr float kPushFor = 0.6f;   // seconds of pushing until a settler lets the player by
 constexpr float kUnitsPerMeter = 39.37f;
@@ -79,12 +80,18 @@ const char* phaseName(Game::Phase p) {
 }
 
 Game::Game(const GameAssets& assets) : assets_(assets) {}
-Game::~Game() = default;
+Game::~Game() {
+    if (!belongings_) return;
+    const Inventory::State had = inventory_.state();
+    for (const auto& [item, n] : had.items) belongings_->last[lowerName(item)] = n;
+    for (const Inventory::Weapon& w : had.weapons) belongings_->last[lowerName(w.name)] = 1;
+    belongings_->game = nullptr;
+}
 
 bool Game::start(const GameOptions& options, std::string& error) {
     options_ = options;
     world_.reset();
-    bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
+    bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), searchOut_ = 0;
     blockers_.clear(), wayBlocked_ = kNoEntity, staysShut_ = {};
     climbing_ = false, stepOver_ = {};
@@ -98,9 +105,18 @@ bool Game::start(const GameOptions& options, std::string& error) {
     WorldOptions w;
     if (story) {
         if (lowerName(story->map()) != lowerName(assets_.map)) return error = assets_.map + ": the campaign is in " + story->map(), false;
-        // The answers go through this game, which only lives as long as its level.
-        story->setItemStore({[this](const std::string& item) { return inventory_.count(item); },
-                             [this](const std::string& item, int n) {
+        // The answers go through this game, which only lives as long as its level. Between two levels they are what it
+        // knew last.
+        if (belongings_) belongings_->game = nullptr;
+        belongings_ = std::make_shared<Belongings>();
+        belongings_->game = this;
+        story->setItemStore({[this, b = belongings_](const std::string& item) {
+                                 if (b->game) return inventory_.count(item);
+                                 const auto it = b->last.find(lowerName(item));
+                                 return it == b->last.end() ? 0 : it->second;
+                             },
+                             [this, b = belongings_](const std::string& item, int n) {
+                                 if (!b->game) return;
                                  if (n < 0) spend(item, std::min(-n, inventory_.count(item)));
                                  else if (give(item, n, true) > 0 && isWeapon(item) && ticks_ > 0) selectWeapon(item);
                              }});
@@ -337,6 +353,7 @@ void Game::step(const GameInput& input) {
     hurt_ = decay(hurt_, 0.8f), hitMark_ = decay(hitMark_, 0.25f), muzzleFlash_ = decay(muzzleFlash_, 0.06f);
     messageFor_ = std::max(0.0f, messageFor_ - kStep);
     if (messageFor_ <= 0) title_.clear(), text_.clear();
+    show_.update(kStep);
     for (Effect& e : effects_) e.age += kStep;
     effects_.erase(std::remove_if(effects_.begin(), effects_.end(), [](const Effect& e) { return e.age > e.life; }), effects_.end());
 
@@ -396,7 +413,8 @@ void Game::step(const GameInput& input) {
             motion_.step(kStep, {}, 0, tuning_, LevelSolids::Query(*solids_, Mover::Player, world_->player()));
         }
         fade_ = clampf((deadFor_ - 1.5f) / 1.5f, 0, 1);
-        if (deadFor_ > 4 || (deadFor_ > 1.5f && (in.fire || in.use) && !fireHeld_)) respawn();
+        const bool waits = std::any_of(parts_.begin(), parts_.end(), [](const auto& p) { return p->wakes(); });
+        if (!waits && (deadFor_ > 4 || (deadFor_ > 1.5f && (in.fire || in.use) && !fireHeld_))) respawn();
     }
     fireHeld_ = in.fire || in.use;
     animateHands(kStep);
@@ -631,6 +649,13 @@ void Game::movePlayer(const GameInput& in) {
     tendHealth(in);
 }
 
+void Game::knock(Vec3 velocity) {
+    if (!playerAlive() || driving() || !ride_.empty()) return;
+    motion_.velocity = velocity;
+    if (velocity.z > 0) motion_.grounded = false, motion_.touching = motion_.hanging = 0;
+    fallSpeed_ = 0;
+}
+
 // Toward a ladder leads up and away from it down, wherever one looks. A jump lets go.
 bool Game::climb(const GameInput& in, Vec3 wish) {
     letGo_ = std::max(0.0f, letGo_ - kStep);
@@ -652,7 +677,7 @@ bool Game::climb(const GameInput& in, Vec3 wish) {
         Vec3 on = l.center() - ladder.landing;
         on.z = 0, on = normalize(on);
         // From above, by keeping on toward it; at once where nothing holds one back at the edge.
-        if (motion_.grounded && length(feet - ladder.landing) < 40 && dot(wish, on) > 0.7f) {
+        if (ladder.floorAbove && motion_.grounded && length(feet - ladder.landing) < 40 && dot(wish, on) > 0.7f) {
             above = true, onEdge_ += kStep;
             if (onEdge_ < kOverEdge && dot(l.center() - feet, on) > 12) break;
             onEdge_ = 0;
@@ -674,7 +699,8 @@ bool Game::climb(const GameInput& in, Vec3 wish) {
             return false;
         }
         const LevelSolids::Query solid(*solids_, Mover::Player, world_->player(), false);
-        const float up = std::fabs(push) < 0.15f ? 0 : push * kClimbSpeed;
+        float up = std::fabs(push) < 0.15f ? 0 : push * kClimbSpeed;
+        if (!ladder.floorAbove && feet.z >= l.max.z - 4) up = std::min(up, 0.0f);
         motion_.feet = slideCapsule(solid, tuning_.capsule, feet, (wish - to * push) * (kClimbSpeed * 0.5f * kStep), false, tuning_.minGroundZ, nullptr);
         bool hit = false;
         motion_.feet = sweepVertical(solid, tuning_.capsule, motion_.feet, up * kStep, &hit);
@@ -688,7 +714,7 @@ bool Game::climb(const GameInput& in, Vec3 wish) {
         walked_ += std::fabs(motion_.feet.z - feet.z);
         if (walked_ > 34) walked_ = 0, sound(kRungSound, motion_.feet);
         // Up to the last rung, or to the edge overhead.
-        if (up > 0 && (motion_.feet.z >= l.max.z - 2 || (hit && motion_.feet.z > l.max.z - 90))) stepOver_ = ladder.landing;
+        if (ladder.floorAbove && up > 0 && (motion_.feet.z >= l.max.z - 2 || (hit && motion_.feet.z > l.max.z - 90))) stepOver_ = ladder.landing;
         return climbing_ = true;
     }
     if (!above) onEdge_ = 0;
@@ -814,6 +840,7 @@ bool Game::canReach(Vec3 eye, Vec3 thing, EntityId id, float slack, float barrie
 }
 
 void Game::hurtPlayer(float amount, Vec3 from, EntityId by) {
+    if (const Bandit* b = banditAt(by); b && b->friendly()) return;
     if (!playerAlive() || film_.running || (spared() && by != world_->player())) return;
     if (driving())
         for (const auto& p : parts_)
@@ -925,8 +952,10 @@ void Game::respawn() {
     for (const std::unique_ptr<Bandit>& b : bandits_) {
         Entity* e = world_->get(b->entity());
         if (!e || b->dead() || !e->present()) continue;
-        // The first time all begin anew. But who falls again in the same fight should not have done all of it for nothing.
-        if (sinceBack_ >= kSoonAgain) e->actor->health = float(e->fields.number("health", double(e->actor->maxHealth)));
+        // The first time all begin anew, except the great ones: whoever comes back with a last clip or two could never bring
+        // them down in one go. And who falls again in the same fight should not have done all of it for nothing.
+        const float whole = float(e->fields.number("health", double(e->actor->maxHealth)));
+        if (sinceBack_ >= kSoonAgain && whole < kGreat) e->actor->health = whole;
         b->calm(*this);
         if (e->bindParent == kNoEntity) world_->setTransform(b->entity(), b->feet(), Axis::fromAngles(0, 0, 0));
     }
@@ -1275,14 +1304,6 @@ void Game::music(const std::string& name, bool loop) {
     if (!name.empty()) sounds_.push_back({SoundCue::Kind::Play, name, {}, false, kMusic, {}, loop});
 }
 
-void Game::impact(const TraceHit& hit, bool quiet, bool mark) {
-    effects_.push_back({Effect::Kind::Dust, hit.position + hit.normal * 3, hit.normal * 30, 0, 0.5f, 14});
-    effects_.push_back({Effect::Kind::Spark, hit.position + hit.normal, hit.normal, 0, 0.07f, 6});
-    if (mark) marks_.push_back({Effect::Kind::Mark, hit.position + hit.normal * 0.3f, hit.normal, 0, 0, 3.2f});
-    if (marks_.size() > 48) marks_.pop_front();
-    if (!quiet) sound("projectile/impacts/bullet/stone_01", hit.position);
-}
-
 void Game::tracer(Vec3 from, Vec3 to, Vec4 tint, float width) {
     const float l = length(to - from);
     if (l > 60) effects_.push_back({Effect::Kind::Tracer, from, to, 0, l / 9000 + 0.02f, width, tint});
@@ -1291,15 +1312,6 @@ void Game::tracer(Vec3 from, Vec3 to, Vec4 tint, float width) {
 void Game::glow(Vec3 at, float size, Vec4 tint, float seconds) { effects_.push_back({Effect::Kind::Glow, at, {}, 0, seconds, size, tint}); }
 
 void Game::puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds) { effects_.push_back({Effect::Kind::Puff, at, drift, 0, seconds, size, tint}); }
-
-void Game::flash(Vec3 at, float size) { effects_.push_back({Effect::Kind::Flash, at, {}, 0, 0.05f, size}); }
-
-void Game::blood(Vec3 at, Vec3 away) {
-    for (int i = 0; i < 3; ++i) {
-        const Vec3 v = away * 40 + Vec3{random(-30, 30), random(-30, 30), random(0, 40)};
-        effects_.push_back({Effect::Kind::Blood, at, v, 0, random(0.25f, 0.4f), random(7, 12)});
-    }
-}
 
 void Game::log(const std::string& line) {
     if (!options_.trace) return;
@@ -1413,15 +1425,21 @@ void Game::draw(DynamicFrame& frame) {
             tint = {tint.x * (0.4f + 2.6f * glow), tint.y * (0.4f + 1.8f * glow), tint.z * (0.4f + 0.6f * glow), tint.w};
         }
     }
-    for (const std::unique_ptr<Bandit>& b : bandits_) {
-        const Entity* e = world_->get(b->entity());
-        if (e && e->present()) b->draw(frame, *this, ahead_);
+    // The dead come first: they lie anywhere, and have no shadow under where they stood.
+    size_t standing = 0;
+    for (const bool dead : {true, false}) {
+        standing = dead ? 0 : frame.world.size();
+        for (const std::unique_ptr<Bandit>& b : bandits_) {
+            const Entity* e = world_->get(b->entity());
+            if (b->dead() == dead && e && e->present()) b->draw(frame, *this, ahead_);
+        }
     }
 
     if (people_) people_->draw(frame, [this](const std::string& def) {
         const CharacterModel* m = assets_.model(def);
         return m ? m->mesh : kNone;
     });
+    const size_t people = frame.world.size();
     if (car_) {
         car_->kind->model.draw(car_->vehicle, ahead_, car_->driven, frame);
         if (assets_.effects.glow != kNone) car_->trail.draw(car_->kind->model, car_->vehicle, ahead_, view().eye, assets_.effects.glow, frame);
@@ -1433,6 +1451,8 @@ void Game::draw(DynamicFrame& frame) {
     if (wayKnown_ && !director_ && !film_.running && playerAlive() && !(people_ && people_->offer())) guide_.draw(frame, assets_.effects.glow, view().eye, float(seconds()));
     for (const Projectile& p : flying_) p.draw(frame, assets_, ahead_);
     for (const auto& p : parts_) p->draw(*this, frame, ahead_);
+    drawShadows(frame, standing, people);
+    show_.draw(frame);
 
     const GameView v = view();
     const EffectMeshes& m = assets_.effects;
@@ -1520,10 +1540,11 @@ void Game::draw(DynamicFrame& frame) {
             if (const float l = length(d); l > 1) frame.add(m.streak, matrix(tip, along(d), {l, 0.35f, 0.35f})).tint = {1, 0.12f, 0.08f, 0.35f};
             sprite(end, clampf(length(end - v.eye) * 0.004f, 1.2f, 8), {1, 0.15f, 0.1f, 1}, DynamicFrame::World);
         }
-    if (muzzleFlash_ > 0 && m.glow != kNone && gun.shine != WeaponDef::Shine::None)
+    if (muzzleFlash_ > 0 && gun.shine != WeaponDef::Shine::None)
         if (const JointTag* muzzle = held_->model.def.tag("_info", "muzzle")) {
             const Vec3 tip = transformPoint(held, tagTransform(*muzzle, held_->model.skeleton, joints_).translation);
-            sprite(tip, 9, gun.shine == WeaponDef::Shine::Plasma ? Vec4{0.35f, 0.7f, 1, 1} : Vec4{1, 0.7f, 0.3f, 1}, DynamicFrame::ViewModel);
+            if (gun.shine != WeaponDef::Shine::Plasma && drawOwnFlash(tip, look.x, frame)) return;
+            if (m.glow != kNone) sprite(tip, 9, gun.shine == WeaponDef::Shine::Plasma ? Vec4{0.35f, 0.7f, 1, 1} : Vec4{1, 0.7f, 0.3f, 1}, DynamicFrame::ViewModel);
             sprite(tip, 4.5f, {1, 1, 0.85f, 1}, DynamicFrame::ViewModel);
         }
 }

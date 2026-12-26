@@ -58,7 +58,8 @@ bool Bandit::startWay(Game& game, State as, std::vector<std::string> clips, Vec3
     // Nobody said where it ends: on the ground, if that is where the clip seems to go. Under some floors is another, but
     // the path data know which one is meant.
     else if (const NavHit floor = hangs ? NavHit() : nav(game).nearest(end, kLanding); floor.area && std::hypot(floor.position.x - end.x, floor.position.y - end.y) < kLandingAside) way.miss = {0, 0, floor.position.z - end.z};
-    else if (game.solids().trace({end.x, end.y, hangs ? std::max(from.z, end.z + 40) : end.z + 40}, end - Vec3{0, 0, 60}, kShotContents, ground)) way.miss = ground.position - end;
+    // One that drops from high up may go well through it.
+    else if (game.solids().trace({end.x, end.y, hangs ? std::max(from.z, end.z + 40) : end.z + (from.z - end.z > 150 ? 100 : 40)}, end - Vec3{0, 0, 60}, kShotContents, ground)) way.miss = ground.position - end;
     way.after = fighting() || as == State::Enter ? State::Chase : State::Idle;
     way.off = motion_.feet - from, way.turn = std::remainder(yaw_ - yaw, 2 * kPi);
     way.place = from, way.yaw = yaw;

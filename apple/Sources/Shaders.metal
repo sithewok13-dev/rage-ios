@@ -18,20 +18,42 @@ struct SkinData {
 
 struct Varyings {
     float4 position [[position]];
-    float3 normal;
     float2 uv;
-    half4 color;
+    half4 color;  // with the light
+    float depth;
 };
 
 constant bool alphaMask [[function_constant(ConstantMask)]];
 constant bool virtualTextured [[function_constant(ConstantVirtual)]];
 constant bool plainTextured = !virtualTextured;
 constant bool skinned [[function_constant(ConstantSkinned)]];
+constant bool blended [[function_constant(ConstantBlend)]];
+
+// The last steps for every pixel: exposure, fog, grading. The same as finishColor() in engine/render/look.cpp.
+static half3 finishColor(half3 c, float depth, half glow, float sky, constant FrameUniforms& frame) {
+    c *= half(frame.fogColor.w);
+    if (frame.fog.z > 0 && sky < 0.5f) {
+        half left = half(exp2(-clamp(depth - frame.fog.x, 0.0f, frame.fog.y) * frame.fog.z));
+        c = mix(half3(frame.fogColor.xyz) * (1 - glow), c, left);
+    }
+    if (frame.fog.w > 0.5f) {
+        c = saturate(c + half(frame.under.w) * glow);
+        c = mix(c, half3(dot(c, half3(0.33h, 0.59h, 0.11h))), half(frame.shadow.w));
+        half3 u = 1 - c;
+        c += c * u * (half3(frame.shadow.xyz) * u + half3(frame.midtone.xyz) + half3(frame.highlight.xyz) * c);
+        c = min(c * half3(frame.dodge.xyz), half3(1.0h));
+        c = max(c * half3(frame.burn.xyz) + half3(frame.burnOffset.xyz), half3(0.0h));
+        c = saturate(c * half3(frame.gain.xyz));
+        c = saturate(c - half3(frame.under.xyz) * glow);
+    }
+    return saturate(c);
+}
 
 vertex Varyings sceneVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
                             const device VertexData* vertices [[buffer(BufferVertices)]],
                             constant FrameUniforms& frame [[buffer(BufferFrame)]],
                             const device InstanceUniforms* instances [[buffer(BufferInstances)]],
+                            constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
                             const device SkinData* skin [[buffer(BufferSkin), function_constant(skinned)]],
                             const device float4* joints [[buffer(BufferJoints), function_constant(skinned)]]) {
     const device VertexData& v = vertices[vid];
@@ -52,10 +74,22 @@ vertex Varyings sceneVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
         n = float3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n));
     }
     Varyings out;
-    out.position = frame.viewProjection * (inst.model * p);
-    out.normal = normalize(inst.normal0.xyz * n.x + inst.normal1.xyz * n.y + inst.normal2.xyz * n.z);
+    float4 at = inst.model * p;
+    out.position = frame.viewProjection * at;
+    out.depth = out.position.w;
     out.uv = v.uv;
-    out.color = half4(uchar4(v.color)) / 255.0h * half4(inst.tint);
+    float4 color = float4(uchar4(v.color)) / 255.0f * inst.tint;
+    color.rgb *= mat.vertexScale;
+    if (mat.lit > 0.5f) {
+        // PlaceLight::on() in engine/scene/light_field.h.
+        n = normalize(inst.normal0.xyz * n.x + inst.normal1.xyz * n.y + inst.normal2.xyz * n.z);
+        if (mat.twoSided > 0.5f && dot(n, frame.eye.xyz - at.xyz) < 0) n = -n;
+        float3 light = inst.light[n.x < 0 ? 1 : 0].xyz * abs(n.x) + inst.light[n.y < 0 ? 3 : 2].xyz * abs(n.y) +
+                       inst.light[n.z < 0 ? 5 : 4].xyz * abs(n.z);
+        light += float3(inst.normal0.w, inst.normal1.w, inst.normal2.w) * max(0.0f, dot(n, frame.toSun.xyz) - 0.2f);
+        color.rgb *= light;
+    }
+    out.color = half4(color);
     return out;
 }
 
@@ -98,7 +132,7 @@ static half4 sampleVirtual(float2 uv, constant FrameUniforms& frame, constant Ma
 }
 
 // Keep in step with the software renderer (engine/render/preview): CI compares the two.
-fragment half4 sceneFragment(Varyings in [[stage_in]], bool front [[front_facing]],
+fragment half4 sceneFragment(Varyings in [[stage_in]],
                              constant FrameUniforms& frame [[buffer(BufferFrame)]],
                              constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
                              texture2d<half> albedo [[texture(TextureAlbedo), function_constant(plainTextured)]],
@@ -109,12 +143,10 @@ fragment half4 sceneFragment(Varyings in [[stage_in]], bool front [[front_facing
     if (virtualTextured) c *= sampleVirtual(in.uv, frame, mat, table, pool, pages);
     else c *= albedo.sample(repeating, in.uv);
     if (alphaMask && c.a < half(mat.alphaCutoff)) discard_fragment();
-    if (mat.unlit < 0.5f) {
-        float3 n = normalize(in.normal);
-        if (mat.twoSided > 0.5f && !front) n = -n;
-        float3 light = mix(frame.ambientDown.xyz, frame.ambientUp.xyz, n.z * 0.5f + 0.5f);
-        light += frame.sunColor.xyz * max(0.0f, dot(n, frame.toSun.xyz));
-        c.rgb *= half3(light);
+    c.rgb = finishColor(c.rgb, in.depth, half(mat.glow), mat.sky, frame);
+    if (blended) {
+        c.a = saturate(c.a) * half(saturate(in.depth * mat.nearFade));
+        return half4(c.rgb * c.a, c.a * (1 - half(mat.glow)));
     }
     return c;
 }
@@ -144,6 +176,7 @@ struct SpriteVaryings {
     float2 uv;
     float4 color;
     float glow;
+    float depth;
 };
 
 vertex SpriteVaryings spriteVertex(uint vid [[vertex_id]], const device SpriteData* corners [[buffer(BufferVertices)]],
@@ -155,14 +188,26 @@ vertex SpriteVaryings spriteVertex(uint vid [[vertex_id]], const device SpriteDa
     out.uv = float2(v.uv);
     out.color = float4(v.color);
     out.glow = v.glow;
+    out.depth = out.position.w;
     return out;
 }
 
 // The colour is already multiplied with alpha; what glows leaves more of what is behind it.
-fragment float4 spriteFragment(SpriteVaryings in [[stage_in]], texture2d<float> picture [[texture(TextureAlbedo)]],
+fragment float4 spriteFragment(SpriteVaryings in [[stage_in]], constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                               texture2d<float> picture [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
+    float4 c = picture.sample(repeating, in.uv) * in.color;
+    c.a = saturate(c.a);
+    c.rgb = float3(finishColor(half3(c.rgb), in.depth, half(in.glow), 0.0f, frame));
+    return float4(c.rgb * c.a, c.a * (1 - in.glow));
+}
+
+// For decals that multiply what is behind them (Material::filter): source times what is there, plus what is there
+// times one minus alpha.
+fragment float4 filterFragment(SpriteVaryings in [[stage_in]], texture2d<float> picture [[texture(TextureAlbedo)]],
                                sampler repeating [[sampler(SamplerRepeat)]]) {
     float4 c = picture.sample(repeating, in.uv) * in.color;
-    return float4(c.rgb * c.a, c.a * (1 - in.glow));
+    c.a = saturate(c.a);
+    return float4(c.rgb * c.a, c.a);
 }
 
 // ---- Water ----------------------------------------------------------------------------------------
@@ -170,6 +215,7 @@ fragment float4 spriteFragment(SpriteVaryings in [[stage_in]], texture2d<float> 
 struct WaterVaryings {
     float4 position [[position]];
     float3 world;
+    float depth;
 };
 
 vertex WaterVaryings waterVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
@@ -181,6 +227,7 @@ vertex WaterVaryings waterVertex(uint vid [[vertex_id]], uint iid [[instance_id]
     WaterVaryings out;
     out.position = frame.viewProjection * at;
     out.world = at.xyz;
+    out.depth = out.position.w;
     return out;
 }
 
@@ -204,7 +251,8 @@ fragment float4 waterFragment(WaterVaryings in [[stage_in]], constant FrameUnifo
     float mirror = 0.04f + 0.96f * pow(1 - saturate(abs(dot(n, v))), 5.0f);
     float glint = pow(saturate(dot(n, normalize(v + frame.toSun.xyz))), 300.0f) * calm;
     float up = saturate(2 * dot(n, v) * n.z - v.z);
-    float3 c = mix(mat.baseColor.xyz, mat.reflection.xyz * (0.55f + 1.5f * up), mirror) + frame.sunColor.xyz * glint;
+    float3 c = mix(mat.baseColor.xyz, mat.reflection.xyz * (0.75f + 0.5f * up), mirror) + frame.sunColor.xyz * glint;
     float a = saturate(mat.baseColor.w + (1 - mat.baseColor.w) * mirror + glint);
+    c = float3(finishColor(half3(c), in.depth, 0.0h, 0.0f, frame));
     return float4(c, a);
 }
