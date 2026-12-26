@@ -37,7 +37,7 @@ const Field* findItem(DeclLibrary& decls, const std::string& name) {
     const std::string first = n.substr(0, n.find('/'));
     if (isBandage(n) || n.find("/health/") != std::string::npos) kinds.push_back("health");
     if (first != "inventory" && first != "health") kinds.push_back(first);
-    for (const char* k : {"inventoryitem", "health", "collectorcard"}) kinds.push_back(k);
+    for (const char* k : {"inventoryitem", "health", "collectorcard", "authorityboost", "authorityboostupgrade"}) kinds.push_back(k);
     for (const std::string& k : kinds)
         if (const Field* d = decls.find(k, n))
             if (const Field* e = d->find("edit")) return e;

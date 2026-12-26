@@ -17,6 +17,8 @@
 #include "engine/game/play/enemy_turret.h"
 #include "engine/game/play/gadget.h"
 #include "engine/game/play/part.h"
+#include "engine/game/town/goods.h"
+#include "engine/game/town/town_part.h"
 #include "engine/game/vehicle/chase_camera.h"
 
 namespace rage::game {
@@ -362,8 +364,10 @@ private:
             g.log(looking_ ? "looks through the monocular" : "puts the monocular away");
             return true;
         case Kind::DamageBoost:
+            if (!def.needs.empty() && g.inventory().count(def.needs) == 0) return false;
             if (!g.spend(def.item, 1)) return false;
             boost_ = def.factor, boostLeft_ = def.seconds;
+            if (def.engineerSeconds > 0 && clothesOf(*g.assets().decls, purseOf(g).items()).engineer) boostLeft_ = def.engineerSeconds;
             g.setPlayerDamage(boost_);
             g.sound(def.useSound, g.playerEye());
             g.log("hits harder");
