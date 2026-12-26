@@ -155,10 +155,13 @@ void FloorWay::expand(int32_t c) {
         }
     if (car) return;
     for (const World::Passage& l : links_)
-        for (const auto& [here, there] : {std::pair{l.a, l.b}, std::pair{l.b, l.a}})
+        for (const auto& [here, there] : {std::pair{l.b, l.a}, std::pair{l.a, l.b}})
             if (std::fabs(here.z - at.z) < 40 && std::fabs(here.x - at.x) < l.radius + kSquare && std::fabs(here.y - at.y) < l.radius + kSquare) {
                 offer(there, cost + length(there - here) + kLinkCost, c);
+                if (l.down) break;
                 offer(here, cost + length(at - here), c);  // for whoever stands on it already
+            } else if (l.down) {
+                break;
             }
 }
 

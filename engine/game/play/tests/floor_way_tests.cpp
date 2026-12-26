@@ -106,3 +106,13 @@ TEST(what_is_fenced_in_is_reached_as_far_as_the_fence) {
     for (int i = 0; i < 2000 && g.way.seeking(); ++i) g.way.step({-600, 0, 0}, 600);
     CHECK(lengthOf(g.way.way({-600, 0, 0})) > 800);
 }
+
+TEST(a_long_drop_is_only_taken_downwards) {
+    Ground g({{{-600, -600, -50}, {0, 600, 0}}, {{0, -600, -50}, {600, 600, 500}}});
+    const Vec3 low{-300, 0, 0}, high{300, 0, 500};
+    CHECK(g.find(high, low).empty());
+    const FloorWay::Links drop{{{40, 200, 500}, {-60, 200, 0}, 40, kNoEntity, true}};
+    const std::vector<Vec3> w = g.find(high, low, drop);
+    CHECK(!w.empty() && lengthOf(w) > 900 && lengthOf(w) < 1700);
+    CHECK(g.find(low, high, drop).empty() && !g.way.seeking());
+}
