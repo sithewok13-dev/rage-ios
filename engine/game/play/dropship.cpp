@@ -26,26 +26,25 @@ constexpr float kLinger = 1.5f, kSettle = 0.7f;       // seconds after the last 
 constexpr float kPatience = 120;                      // seconds that it waits for the ones before to be dead
 constexpr float kFanSpeed = 26;                       // radians per second
 constexpr float kDustHeight = 1700, kDustSight = 5000;
-// Their clip of landing starts with 280 units to go and 517 units per second; the fall before it fits that.
+// For those without the clips of a jet pack; the others come down by Bandit::dropFrom.
 constexpr float kFallSpeed = 517, kFallGain = 1100, kLandSpeed = 90;
 constexpr float kDeepest = 6000;                      // that anybody is let fall
 constexpr float kPackStays = 25;                      // seconds
 constexpr const char* kFallClip = "rifle/combat/drop_cycle";
-constexpr const char* kLandClip = "rifle/combat/drop_toground";
-constexpr int kPackOff = 33, kJetsOff = 29;           // frames of kLandClip
 constexpr const char* kDoors[] = {"drop_left", "drop_right", "drop_back"};
 constexpr Vec3 kDoorPlaces[] = {{223, 131, -111}, {223, -131, -101}, {34, 0, -117}};
 constexpr const char* kFans[] = {"fan_left", "fan_right", "fan_back"};
 constexpr uint64_t kHumKey = 1 << 20;
 
 enum class Stage : uint8_t { Wait, Arrive, Drop, Leave, Down, Gone };
-enum class Fall : uint8_t { Free, Clip, Brake };
+enum class Fall : uint8_t { Free, Clip, Brake };  // not yet begun; by himself; let down
 
 struct Man {
     std::string name;
     Vec3 at, land;
-    float speed = 0, yaw = 0, clipAt = 0;
+    float speed = 0, yaw = 0;
     Fall how = Fall::Free;
+    bool off = false;  // the pack
     int waited = 0;
     EntityId id = kNoEntity;
 };
@@ -113,7 +112,6 @@ public:
         for (const auto& s : ships_) {
             const Entity* e = g.world().get(s->id);
             if (e && e->active && !e->hidden && s->begun && s->stage != Stage::Gone) show(g, *s, frame, ahead);
-            for (const Man& m : s->men) showPack(g, m, *s, frame);
         }
         for (const Pack& p : packs_)
             if (pack_ != kNone) frame.add(pack_, p.at);
@@ -171,9 +169,9 @@ private:
         s->power = s->stage == Stage::Wait && s->stageFor == 0 ? 0.0f : 1.0f;
         s->along = clampf(s->along, 0, 1e7f), s->speed = clampf(s->speed, 0, kMostSpeed);
         if (!isFinite(s->shift) || lengthSq(s->shift) > 1e10f) s->shift = {};
-        // Their clips start anew, so the rest of the way down goes without one.
+        // They start anew with the rest of the way down.
         for (Man& m : s->men) {
-            if (m.how == Fall::Clip) m.how = Fall::Brake;
+            m.how = Fall::Free;
             const Entity* who = g.world().find(m.name);
             m.id = who && who->actor ? who->id : kNoEntity;
             m.speed = clampf(m.speed, 0, kFallSpeed);
@@ -347,43 +345,26 @@ private:
         }
         if (who->dead()) {
             g.silence(uint64_t(m.id));
-            who->sit(g, m.at, m.yaw), who->stand(g);
+            if (m.how != Fall::Clip) who->sit(g, m.at, m.yaw), who->stand(g);
             return false;
         }
-        const CharacterModel* model = who->model();
-        const std::shared_ptr<const AnimClip> clip = model && g.assets().anims ? g.assets().anims(model->model.def, kLandClip, 0) : nullptr;
-        const float height = clip ? -clip->endRoot().translation.z : 0;  // that the clip itself comes down
-        const float above = m.at.z - m.land.z;
-        bool down = false;
-        if (m.how == Fall::Free && (height < 50 || height > 1000)) m.how = Fall::Brake;
-        if (m.how == Fall::Free && above <= height) {
-            m.how = Fall::Clip, m.clipAt = 0;
-            // From low doors there is only time for the end of it.
-            while (m.clipAt < clip->seconds() && clip->root(m.clipAt * float(clip->framesPerSecond())).translation.z + height > above + 4) m.clipAt += dt;
-            who->perform(g, kLandClip, false, 0.15f);
-        }
+        if (m.how == Fall::Free) m.how = who->dropFrom(g, m.at, &m.land) ? Fall::Clip : Fall::Brake;
         if (m.how == Fall::Clip) {
-            const float frame = std::min(m.clipAt * float(clip->framesPerSecond()), float(clip->lastFrame()));
-            const Vec3 left = clip->root(frame).translation - clip->endRoot().translation;
-            const bool on = m.clipAt * float(clip->framesPerSecond()) < kPackOff;
-            m.clipAt += dt;
-            m.at.z = m.land.z + std::max(0.0f, left.z);
-            const Vec3 aside{std::cos(m.yaw) * left.x - std::sin(m.yaw) * left.y, std::sin(m.yaw) * left.x + std::cos(m.yaw) * left.y, 0};
-            glide(m, m.land + aside, 0.1f);
-            if (on && m.clipAt * float(clip->framesPerSecond()) >= kPackOff) throwOff(g, m, *who);
-            down = m.clipAt >= clip->seconds();
+            // By himself, see Bandit::drop.
+            m.at = who->feet();
+            if (!m.off && !who->packed()) m.off = true, throwOff(g, m, *who);
+            if (who->dropping()) return true;
         } else {
             m.speed = std::min(kFallSpeed, m.speed + kFallGain * dt);
-            if (m.how == Fall::Brake) m.speed = std::min(m.speed, std::sqrt(kLandSpeed * kLandSpeed + 2 * 700 * std::max(0.0f, above)));
+            m.speed = std::min(m.speed, std::sqrt(kLandSpeed * kLandSpeed + 2 * 700 * std::max(0.0f, m.at.z - m.land.z)));
             m.at.z = std::max(m.land.z, m.at.z - m.speed * dt);
             glide(m, m.land, 0.02f);
             who->perform(g, kFallClip, true, 0.1f);
-            down = m.at.z <= m.land.z;
+            who->sit(g, m.at, m.yaw);
+            if (m.at.z > m.land.z) return true;
+            who->stand(g);
         }
-        who->sit(g, m.at, m.yaw);
-        if (!down) return true;
         g.silence(uint64_t(m.id));
-        who->stand(g);
         if (g.playerAlive() && length(g.playerFeet() - m.at) < 3500) who->hear(g, g.playerFeet());
         g.log(m.name + " has landed");
         return false;
@@ -449,27 +430,6 @@ private:
         skinningPalette(skeleton, joints_, palette_);
         frame.pose(frame.add(s.model->mesh, placed(s, ahead)), palette_.data(), palette_.size());
     }
-    void showPack(Game& g, const Man& m, const Ship& s, DynamicFrame& frame) const {
-        Bandit* who = g.banditAt(m.id);
-        if (!who || who->dead()) return;
-        const float rate = 30, frameNow = m.how == Fall::Clip ? m.clipAt * rate : 0;
-        Mat4 at;
-        if (frameNow < kPackOff && pack_ != kNone && who->tag(s.orders.pack, "torso", at)) frame.add(pack_, at);
-        // The jets, which only burn to brake.
-        const uint32_t light = g.assets().effects.glow;
-        if (light == kNone || m.how == Fall::Free || frameNow > kJetsOff) return;
-        const Vec3 eye = g.view().eye;
-        for (const char* side : {"fx_jetpack_left", "fx_jetpack_right"}) {
-            if (!who->tag("_info", side, at)) continue;
-            const Vec3 from = transformPoint(at, {}), to = eye - from;
-            const float yaw = std::atan2(to.y, to.x), up = std::atan2(to.z, std::sqrt(to.x * to.x + to.y * to.y));
-            for (int i = 0; i < 3; ++i) {
-                const float size = 26 - float(i) * 6;
-                frame.add(light, attitude(from - Vec3{0, 0, 8 + 13.0f * float(i)}, yaw, up, 0) * Mat4::scale({1, size, size})).tint = {0.6f, 0.75f, 1, 0.8f - 0.2f * float(i)};
-            }
-        }
-    }
-
     std::vector<std::unique_ptr<Ship>> ships_;  // none is ever taken out: its sounds are named by reference
     std::vector<Ship> saved_;
     std::vector<Pack> packs_;

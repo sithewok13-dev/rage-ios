@@ -123,8 +123,9 @@ public:
     EntityId foe() const { return foe_.id; }
     Vec3 velocity() const { return motion_.velocity; }
     // Comes down on a jet pack from there, and fights when it is on the ground. False if it cannot, or that is too low.
-    // For drop ships: show the soldier first (World::setHidden), then call this.
-    bool dropFrom(Game& game, Vec3 from);
+    // For drop ships: show the soldier first (World::setHidden), then call this. `land`: where, near to below it.
+    bool dropFrom(Game& game, Vec3 from, const Vec3* land = nullptr);
+    bool packed() const { return pack_; }  // with the jet pack on the back
     void shortOut(Game& game);  // an electric pulse
     void turnOn(Game& game, EntityId who);
     bool dropping() const { return dropping_; }
@@ -377,6 +378,7 @@ private:
 
     // On a jet pack. See bandit_drop.cpp.
     bool dropping_ = false, landing_ = false, pack_ = false, jets_ = false;
+    Vec3 dropAt_;
     float dropTo_ = 0, dropSpeed_ = 0, landScale_ = 1, landed_ = 0;
     std::string fallClip_, landClip_, packMesh_;
     // The one it fights.
