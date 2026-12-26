@@ -37,7 +37,53 @@ InstallationFile fileAt(const fs::path& root, const std::string& path) {
     return f;
 }
 
+bool hasGame(const fs::path& folder) {
+    std::error_code ec;
+    return fs::is_regular_file(folder / "base" / "gameresources.resources", ec) && !ec;
+}
+
+// "well" or "wasteland1/", for "game/wasteland1/well".
+bool isOf(const std::string& level, const std::string& only) {
+    const size_t slash = level.rfind('/');
+    if (only.empty() || only.back() != '/') return level.substr(slash + 1) == only;
+    if (slash == level.npos) return false;
+    const std::string folder = level.substr(0, slash + 1);
+    return folder == only || endsWith(folder, "/" + only);
+}
+
+bool complete(const std::string& outDir, const InstallationFile& f) {
+    std::error_code ec;
+    const uint64_t size = fs::file_size(fs::path(outDir) / f.path, ec);
+    return !ec && size == f.size;
+}
+
 }  // namespace
+
+std::string findInstallation(const std::string& folder) {
+    std::vector<fs::path> here{folder};
+    for (int depth = 0; depth < 3; ++depth) {
+        std::vector<fs::path> next;
+        for (const fs::path& p : here) {
+            if (hasGame(p)) return p.string();
+            std::error_code ec;
+            for (fs::directory_iterator it(p, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end && next.size() < 1000; it.increment(ec)) {
+                std::error_code none;
+                // Not in the other half of the game, which has a base of its own.
+                if (it->is_directory(none) && lowered(it->path().filename().string()) != "mp") next.push_back(it->path());
+            }
+        }
+        std::sort(next.begin(), next.end());
+        here = std::move(next);
+    }
+    return {};
+}
+
+uint64_t Installation::bytesLeft(const std::string& outDir) const {
+    uint64_t sum = 0;
+    for (const InstallationFile& f : files)
+        if (f.there && !complete(outDir, f)) sum += f.size;
+    return sum;
+}
 
 uint64_t Installation::bytes() const {
     uint64_t sum = 0;
@@ -80,8 +126,7 @@ bool readInstallation(const std::string& root, const InstallationChoice& choice,
     for (const ResourceEntry& e : game.archives()[0]->entries()) {
         if (e.file.size() <= folder.size() + ending.size() || e.file.substr(0, folder.size()) != folder || !endsWith(e.file, ending)) continue;
         const std::string level(e.file.substr(folder.size(), e.file.size() - folder.size() - ending.size()));
-        const std::string name = level.substr(level.rfind('/') + 1);
-        if (!choice.only.empty() && std::find(choice.only.begin(), choice.only.end(), name) == choice.only.end()) continue;
+        if (!choice.only.empty() && std::none_of(choice.only.begin(), choice.only.end(), [&](const std::string& o) { return isOf(level, o); })) continue;
         std::vector<uint8_t> bytes;
         MapResources list;
         if (!game.archives()[0]->read(e, bytes, error) || !list.parse(bytes.data(), bytes.size(), error)) return false;
@@ -94,7 +139,7 @@ bool readInstallation(const std::string& root, const InstallationChoice& choice,
         }
     }
     for (const std::string& name : choice.only)
-        if (std::none_of(out.levels.begin(), out.levels.end(), [&](const std::string& l) { return l.substr(l.rfind('/') + 1) == name; }))
+        if (std::none_of(out.levels.begin(), out.levels.end(), [&](const std::string& l) { return isOf(l, name); }))
             return error = "there is no level named " + name, false;
     std::sort(out.levels.begin(), out.levels.end());
     for (auto& [name, levels] : pages) {
@@ -109,20 +154,14 @@ bool copyInstallation(const std::string& root, const Installation& what, const s
     std::error_code ec;
     if (fs::weakly_canonical(root, ec) == fs::weakly_canonical(outDir, ec)) return error = "this is the folder of the game itself", false;
     fs::create_directories(outDir, ec);
-    const auto complete = [&](const InstallationFile& f) {
-        std::error_code none;
-        const uint64_t size = fs::file_size(fs::path(outDir) / f.path, none);
-        return !none && size == f.size;
-    };
-    uint64_t total = 0, needed = 0, done = 0;
-    for (const InstallationFile& f : what.files)
-        if (f.there) total += f.size, needed += complete(f) ? 0 : f.size;
+    const uint64_t total = what.bytes(), needed = what.bytesLeft(outDir);
+    uint64_t done = 0;
     const fs::space_info space = fs::space(outDir, ec);
     if (!ec && space.available < needed) return error = "there is not enough free space: " + std::to_string((needed - space.available) / 1000000 + 1) + " MB more are needed", false;
     std::vector<uint8_t> piece(1 << 20);
     for (const InstallationFile& f : what.files) {
         if (!f.there) continue;
-        if (complete(f)) {
+        if (complete(outDir, f)) {
             done += f.size;
             continue;
         }
