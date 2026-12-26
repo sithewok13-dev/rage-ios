@@ -157,16 +157,42 @@ TEST(the_arrow_leads_to_the_valve_of_a_flame) {
     }
 }
 
-TEST(a_pump_that_rises_is_a_way_up_from_where_it_began) {
+// How far it goes only its script knows, and one gets on from every side.
+TEST(a_pump_that_rises_is_a_way_up_with_the_levers_that_move_it) {
     Trip t;
-    t.more = entity("pump", "idMover", at(500, 0, 200) + "spawnPosition = { x = 500; y = 0; z = 200; } scriptObject = { type = \"well_pump\"; }") +
-             entity("switch", "idMover", at(560, 0, 240) + target("pump") + "scriptObject = { type = \"rotatingLever\"; }") + entity("other", "idMover", at(0, 500, 40) + "scriptObject = { type = \"rotatingLever\"; }");
+    t.rig.assets.script = "object pump { void onTrigger( entity a ); };\nvoid pump::onTrigger( entity a ) { if ( up ) { self.move( DIR_DOWN, 176 ); } else { self.move( DIR_UP, 176 ); } }\n";
+    t.more = entity("deck", "idMover", at(500, 0, 200) + "clipModelInfo = { clipModelName = \"test/deck\"; } scriptObject = { type = \"pump\"; }") + entity("switch", "idMover", at(560, 0, 240) + target("deck")) +
+             entity("other", "idMover", at(0, 500, 40));
     CHECK(t.enter());
     World& w = t.game().world();
-    const auto& all = w.passages();
-    const auto it = std::find_if(all.begin(), all.end(), [&](const World::Passage& p) { return p.floor == w.find("pump")->id; });
-    CHECK(it != all.end() && std::count_if(all.begin(), all.end(), [&](const World::Passage& p) { return p.floor == w.find("pump")->id; }) == 1);
-    if (it != all.end()) CHECK(it->lever == w.find("switch")->id && !it->down && it->b.z - it->a.z == 176 && it->a.z > 199 && it->a.z < 240);
+    size_t n = 0;
+    float left = 1e9f, right = -1e9f;
+    for (const World::Passage& p : w.passages()) {
+        if (p.floor != w.find("deck")->id) continue;
+        ++n, left = std::min(left, p.a.x), right = std::max(right, p.a.x);
+        CHECK(p.lever == w.find("switch")->id && !p.down && std::fabs(p.a.z - 200) < 2 && std::fabs(p.b.z - 376) < 2);
+    }
+    CHECK(n == 16 && left < 400 && right > 600);
+}
+
+TEST(who_stands_under_a_lift_that_comes_down_is_crushed) {
+    for (const bool crushes : {true, false}) {
+        Trip t;
+        t.rig.files["damage/flat"] = "{ edit = { minDamage = 9999; maxDamage = 9999; } }";
+        t.more = entity("deck", "idMover", at(500, 0, 300) + "clipModelInfo = { clipModelName = \"test/deck\"; }" + " noPush = false;" + (crushes ? " crushDamage = \"flat\";" : ""));
+        CHECK(t.enter());
+        World& w = t.game().world();
+        const EntityId deck = w.find("deck")->id;
+        t.game().placePlayer({500, 0, 1}, 0);
+        t.rig.run(0.5);
+        const auto send = [&](float from, float to) {
+            for (float z = from; std::fabs(z - to) > 0.1f; z += from < to ? 1.0f : -1.0f) w.setTransform(deck, {500, 0, z}, Axis()), t.rig.run(1 / 60.0);
+        };
+        send(300, 130);  // not as long as there is room
+        CHECK(t.game().playerAlive());
+        send(130, 60);
+        CHECK(t.game().playerAlive() == !crushes);
+    }
 }
 
 // The way out hangs in the middle of a ladder, where nothing is to stand on.

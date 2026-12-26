@@ -1190,7 +1190,7 @@ EntityId transitionAt(World& world, Vec3 feet, float yaw, std::string* promptKey
         if (const Entity* to = world.find(e.fields.text("facingTarget"))) {
             const Vec3 d{to->origin.x - feet.x, to->origin.y - feet.y, 0};
             // What is overhead, a hatch at the end of a ladder, has no such way.
-            const bool overhead = to->origin.z - (feet.z + 70) > length(d);
+            const bool overhead = to->origin.z > feet.z + 70 && length(d) < 48;
             if (length(d) > 1 && !overhead && dot(normalize(d), Vec3{std::cos(yaw), std::sin(yaw), 0}) < 0.5f) continue;
         }
         if (promptKey) *promptKey = e.fields.text("guiSpecifics.guiString2");

@@ -32,8 +32,6 @@ constexpr float kBlockedNear = 250;
 constexpr float kNearGoal = 1500;         // closer than that it points straight at it
 constexpr float kGateHere = 500;          // a closed gate that one stands before, about
 constexpr float kBesideRungs = 48;        // what hangs on a ladder
-constexpr float kPumpRise = 176, kPumpWide = 110;
-const Vec3 kOnPump{101, -59, 10};        // machines stand in its middle
 constexpr float kPlatform = 220;  // half as wide as one that takes a vehicle
 constexpr float kShortDrop = 130;
 constexpr uint64_t kChecks = 15 * uint64_t(kTicksPerSecond);  // so long there is no way rather than one that goes round everything
@@ -734,15 +732,40 @@ void Game::addPassages() {
         } else if (sameName(e.fields.text("scriptObject.type"), "hang_elevator")) {
             const Entity *low = world_->find(e.fields.text("scriptObject.e_basePos")), *high = world_->find(e.fields.text("scriptObject.e_topPos"));
             if (low && high) world_->passages().push_back({low->origin, high->origin, kLineWide, e.id});
-        } else if (sameName(e.fields.text("scriptObject.type"), "well_pump")) {
-            // Its script says how far it goes. Where it began, as it may be up by now.
-            const Field* const at = e.fields.find("spawnPosition");
-            if (!at) continue;
-            const Vec3 on = Vec3{float(at->number("x")), float(at->number("y")), float(at->number("z"))} + kOnPump;
-            for (const Entity& c : world_->entities())
-                if (sameName(c.fields.text("scriptObject.type"), "rotatingLever") && std::any_of(c.targets.begin(), c.targets.end(), [&](const std::string& t) { return sameName(t, e.name); }))
-                    world_->passages().push_back({on, on + Vec3{0, 0, kPumpRise}, kPumpWide, c.id, false, e.id});
         }
+    }
+    // What goes up and down by a height that only the script knows, and all the levers that set it off.
+    for (const Entity& e : world_->entities()) {
+        const auto lift = openers_.lifts().find(lowerName(e.fields.text("scriptObject.type")));
+        const Aabb box = lift == openers_.lifts().end() ? Aabb() : solids_->boxOf(e.id);
+        if (!box.valid()) continue;
+        const Vec3 start = e.fields.vector("spawnPosition"), up{0, 0, lift->second};
+        std::vector<EntityId> levers;
+        for (const Entity& c : world_->entities())
+            if (std::any_of(c.targets.begin(), c.targets.end(), [&](const std::string& t) { return sameName(t, e.name); })) levers.push_back(c.id);
+        // Machines may stand on it: where there is room for somebody, nearest to the middle of each side.
+        const Vec3 middle = box.center(), half = box.extent();
+        std::array<std::pair<float, Vec3>, 4> spots;
+        spots.fill({1e30f, {}});
+        for (float x = box.min.x + 20; !levers.empty() && x < box.max.x - 19; x += 16)
+            for (float y = box.min.y + 20; y < box.max.y - 19; y += 16) {
+                const Vec3 at{x, y, e.origin.z};
+                TraceHit hit;
+                EntityId id = kNoEntity;
+                if (!solids_->trace(at + Vec3{0, 0, 90}, at - Vec3{0, 0, 40}, kContentsSolid | kContentsPlayerClip, hit, &id) || id != e.id || hit.normal.z < 0.7f) continue;
+                const Vec3 feet = hit.position;
+                bool room = true;
+                for (const float h : {24.0f, 80.0f})
+                    for (const Vec3 d : {Vec3{20, 0, 0}, Vec3{0, 20, 0}}) room = room && !solids_->trace(feet + d + Vec3{0, 0, h}, feet - d + Vec3{0, 0, h}, kContentsSolid | kContentsPlayerClip, hit);
+                for (size_t i = 0; room && i < spots.size(); ++i) {
+                    const Vec3 side{i == 0 ? half.x : i == 1 ? -half.x : 0, i == 2 ? half.y : i == 3 ? -half.y : 0, 0};
+                    if (const float d = std::hypot(middle.x + side.x - x, middle.y + side.y - y); d < spots[i].first) spots[i] = {d, feet + (start - e.origin)};
+                }
+            }
+        for (const auto& [d, low] : spots)
+            for (const auto& [also, high] : spots)
+                for (const EntityId lever : levers)
+                    if (d < 1e30f) world_->passages().push_back({low, high + up, std::min(half.x, half.y), lever, false, e.id});
     }
     // Platforms of the level's script that go between two places, each with several consoles.
     for (const Entity& e : world_->entities()) {
@@ -777,7 +800,12 @@ EntityId Game::leverOnTheWay(std::optional<Vec3>& onto) const {
                             continue;
                         }
                     }
-                    if (const float up = std::fabs(gripOf(*lever).z - motion_.feet.z - 50); up < height) best = p.lever, height = up;
+                    // And whoever takes the one beside it, too. That is for calling it.
+                    const Vec3 grip = gripOf(*lever);
+                    const Aabb deck = solids_->boxOf(p.floor);
+                    const Entity* const lift = world_->get(p.floor);
+                    const bool beside = lift && std::fabs(lift->origin.z - here.z) < 30 && deck.valid() && (grip.x < deck.min.x || grip.x > deck.max.x || grip.y < deck.min.y || grip.y > deck.max.y);
+                    if (const float up = std::fabs(grip.z - motion_.feet.z - 50) + (beside ? 1000 : 0); up < height) best = p.lever, height = up;
                 }
     }
     if (best != kNoEntity) onto.reset();

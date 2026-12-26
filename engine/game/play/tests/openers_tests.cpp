@@ -22,6 +22,13 @@ TEST(the_functions_that_open_doors_are_found) {
     CHECK(o.functions().empty());
 }
 
+TEST(a_lift_that_only_a_script_knows_is_found_with_its_height) {
+    Openers o;
+    o.read("void pump::onTrigger( entity a ) { if( up ) { self.move( DIR_DOWN, 176 ); } else { self.move( DIR_UP, 176 ); } }\nvoid lid::onTrigger( entity a ) { self.move( DIR_UP, 40 ); }\n"
+           "void odd::onTrigger( entity a ) { self.move( DIR_UP, 40 ); self.move( DIR_DOWN, 20 ); self.move( DIR_UP }\n");
+    CHECK(o.lifts().size() == 1 && o.lifts().count("pump") && o.lifts().at("pump") == 176);
+}
+
 TEST(a_door_may_wait_until_enough_of_a_group_are_dead) {
     test::Rig r;
     const auto one = [](const char* name, int x) { return entity(name, "idAI2", at(x, 0, 0) + "health = 10; aiEditable = { groupName = \"Yard\"; }"); };

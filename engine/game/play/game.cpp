@@ -505,10 +505,14 @@ void Game::step(const GameInput& input) {
     digest();
     if (options_.story) options_.story->step(*world_);
     solids_->follow(*world_);
-    if (Vec3 to; playerAlive() && !driving() && !seat_ && ride_.empty() && solids_->pushed(Mover::Player, tuning_.capsule, motion_.feet, world_->player(), to)) {
+    EntityId pressed = kNoEntity;
+    if (Vec3 to; playerAlive() && !driving() && !seat_ && ride_.empty() && solids_->pushed(Mover::Player, tuning_.capsule, motion_.feet, world_->player(), to, &pressed)) {
         motion_.feet = to;
         world_->setTransform(world_->player(), to, playerAxis());
     }
+    // Under a gate or a lift that comes down.
+    if (const Entity* by = world_->get(pressed); by && ticks_ % 6 == 0)
+        if (const std::string how = by->fields.text("crushDamage"); !how.empty()) world_->damage(world_->player(), damageOf(*assets_.decls, how), by->id);
     if ((solids_->appeared() || taken) && playerAlive() && !driving() && !seat_ && ride_.empty()) makeRoom();
 
     if (ticks_ % 60 == 0) {
