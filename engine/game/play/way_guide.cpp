@@ -17,10 +17,17 @@ constexpr float kDoorStep = 60;    // from the middle of a door to where one sta
 constexpr float kLadderSnap = 60, kStandOff = 36, kPlatform = 500, kFromLadder = 4000;
 constexpr float kBody = 14;        // half of somebody, a little less than it is
 constexpr float kLift = 5;         // of the marks over the ground
+constexpr float kOnTheWay = 60, kReached = 30;  // from the way last shown, and from a corner of it
+constexpr float kBesideIt = 80;                 // a parked vehicle
+constexpr float kClearlyShorter = 0.7f;         // another way has to be, to be shown instead
 
 float flat(Vec3 v) { return length(Vec3{v.x, v.y, 0}); }
 
 bool crossesBox(const Aabb& box, Vec3 a, Vec3 b) { return RoadNetwork::crosses(box, a, b); }
+
+bool sameBoxes(const std::vector<Aabb>& a, const std::vector<Aabb>& b) {
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](const Aabb& x, const Aabb& y) { return lengthSq(x.min - y.min) < 4 && lengthSq(x.max - y.max) < 4; });
+}
 
 }  // namespace
 
@@ -148,6 +155,11 @@ bool WayGuide::climb(const NavMesh& nav, const std::vector<Ladder>& ladders, Vec
 
 void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving, const Floor& floor, const std::vector<Ladder>& ladders, const std::vector<Aabb>& inTheWay,
                     const std::vector<Aabb>& parked) {
+    const std::vector<Vec3> before = std::move(line_);
+    const bool same = !driving && !drove_ && before.size() > 1 && lengthSq(before.back() - to) < 1 && sameBoxes(around_, parked) && sameBoxes(closed_, inTheWay);
+    const bool knew = known_;
+    line_.clear();
+    drove_ = driving, around_ = parked, closed_ = inTheWay;
     inTheWay_ = inTheWay;
     Climb way;
     std::vector<Vec3> walk;
@@ -175,8 +187,34 @@ void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec
             inTheWay_.insert(inTheWay_.end(), parked.begin(), parked.end());
             planTo(roads, nav, from, to, driving);
         }
+        if (same && knew == known_ && std::any_of(parked.begin(), parked.end(), [&](const Aabb& box) {
+                return from.x > box.min.x - kBesideIt && from.y > box.min.y - kBesideIt && from.x < box.max.x + kBesideIt && from.y < box.max.y + kBesideIt && std::fabs(from.z - box.center().z) < kLevel;
+            })) keep(before, from);
     }
     mark(driving, floor);
+}
+
+// Two ways round a vehicle can be about as long, each the shorter one from its own side: whoever follows them would go
+// to and fro for ever. So the way already taken stays, until another one is clearly shorter.
+void WayGuide::keep(const std::vector<Vec3>& before, Vec3 from) {
+    size_t at = 0;
+    float best = 1e30f;
+    for (size_t i = 0; i + 1 < before.size() && i < 4; ++i) {
+        const Vec3 e = before[i + 1] - before[i];
+        const float l = lengthSq(e), t = l > 0 ? clampf(dot(from - before[i], e) / l, 0, 1) : 0;
+        if (const float d = lengthSq(before[i] + e * t - from); d < best) best = d, at = i;
+    }
+    if (best > kOnTheWay * kOnTheWay) return;
+    std::vector<Vec3> rest{from};
+    rest.insert(rest.end(), before.begin() + long(at) + 1, before.end());
+    // A corner that is reached is behind.
+    if (rest.size() > 2 && flat(rest[1] - from) < kReached && std::fabs(rest[1].z - from.z) < kLevel) rest.erase(rest.begin() + 1);
+    const Vec3 was = rest[1] - from, now = line_.size() > 1 ? line_[1] - from : was;
+    if (was.x * now.x + was.y * now.y >= 0) return;  // about the same direction: the new one knows more
+    std::swap(rest, line_);
+    const float kept = length();
+    std::swap(rest, line_);
+    if (length() >= kClearlyShorter * kept) line_ = std::move(rest);
 }
 
 // Leads the line round a vehicle that stands on it. The floor's own search only knows points far apart from each other.
