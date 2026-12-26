@@ -284,6 +284,10 @@ private:
 // seconds, starting after the first wait so that a level does not open with all of them at once (guess).
 // Activating it switches it on or off.
 class SoundLogic : public EntityLogic {
+public:
+    bool on() const { return on_; }
+
+private:
     void start(World& world, Entity& self) override {
         if (self.fields.boolean("waitForTrigger")) return;
         if (repeats(self)) {
@@ -755,6 +759,10 @@ void DoorLogic::timer(World& world, Entity& self, int, EntityId) {
 }
 
 MoverLogic* moverOf(Entity* e) { return e && e->active ? dynamic_cast<MoverLogic*>(e->logic.get()) : nullptr; }
+bool soundPlays(const Entity& e) {
+    const auto* s = e.active ? dynamic_cast<const SoundLogic*>(e.logic.get()) : nullptr;
+    return s && s->on();
+}
 DoorLogic* doorOf(Entity* e) { return e && e->active ? dynamic_cast<DoorLogic*>(e->logic.get()) : nullptr; }
 
 void registerMissionClasses(World& w) {
