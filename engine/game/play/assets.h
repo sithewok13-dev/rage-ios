@@ -89,6 +89,8 @@ struct GameAssets {
     std::map<std::string, std::shared_ptr<Car>> foes;
     // Those of the ride that opens the game, by name of the entity. Only when it was asked for; see opening_part.cpp.
     std::map<std::string, std::shared_ptr<Car>> openingCars;
+    // The same for those that drive about while a job has the player there for itself alone; see ride_part.cpp.
+    std::map<std::string, std::shared_ptr<Car>> rideCars;
     RoadNetwork roads;
 
     std::shared_ptr<const GameData> game;     // kept open for sounds and animations read later
@@ -117,6 +119,6 @@ bool isPlayable(const std::string& level);
 std::string mapOfLevel(const std::string& level);
 
 // `opening`: with the cast and vehicles of the way from the Ark to Hagar, about 25 MB; see Campaign::opening.
-bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error, bool opening = false);
+bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error, bool opening = false, const std::set<std::string>& tripLayers = {});  // of a JobTrip
 
 }  // namespace rage::game

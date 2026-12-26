@@ -237,7 +237,7 @@ public:
         frame = DynamicFrame(), scene = Scene();
         auto now = [] { return std::chrono::steady_clock::now(); };
         const auto t0 = now();
-        if (!loadGameAssets(gameDir, mapOfLevel(level), assets, error, campaign && campaign->opening())) return false;
+        if (!loadGameAssets(gameDir, mapOfLevel(level), assets, error, campaign && campaign->opening(), campaign ? campaign->tripLayers() : std::set<std::string>{})) return false;
         const auto t1 = now();
         if (pictures) {
             LevelRegistry registry;

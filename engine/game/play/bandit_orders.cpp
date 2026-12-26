@@ -6,6 +6,7 @@
 namespace rage::game {
 namespace {
 
+constexpr float kClimbs = 400;
 constexpr float kAskAgain = 0.5f;   // seconds
 constexpr float kLeash = 90;        // may be so much further out than its place reaches
 constexpr float kFallBackFor = 7;   // seconds in which it thinks of nothing but getting there
@@ -25,6 +26,9 @@ bool suits(CombatRole role, CombatHint::Kind kind) {
 void Bandit::takeOrders(Game& game, float dt) {
     falling_ = std::max(0.0f, falling_ - dt), firing_ = std::max(0.0f, firing_ - dt);
     if (bored_ < 0) bored_ = std::min(0.0f, bored_ + dt);
+    // Cover may drive on, and whoever has his place behind it goes along.
+    if (post_)
+        if (const Entity* h = post_->entity == kNoEntity ? nullptr : game.world().get(post_->entity); h && h->bindParent != kNoEntity) post_->at = h->origin;
     if ((ordersWait_ -= dt) > 0) return;
     ordersWait_ = kAskAgain;
     const Entity* self = game.world().get(entity_);
@@ -60,14 +64,18 @@ void Bandit::takeOrders(Game& game, float dt) {
     post_.reset();
     if (charging_ || !role || turret_ || guards_) return;
     // The nearest of the places for this role, and rather one that nobody has.
+    // A marksman stays up where he is rather than to run to the foot of another rock.
     float best = 1e9f;
+    const std::string kind = marksman() ? self->fields.text("aiEditable.behaviors.combatHintClass", self->fields.text("aiEditable.movement.combatHintClass")) : std::string();
     for (const CombatHint& h : o->hints) {
         if (!suits(*role, h.kind)) continue;
+        if (marksman() && (std::fabs(h.origin.z - motion_.feet.z) > kClimbs || (h.only && (kind.empty() || kind.back() != h.only)))) continue;
         float score = length(h.origin - motion_.feet);
         for (const std::unique_ptr<Bandit>& b : game.bandits())
             if (b.get() != this && !b->dead() && b->post_ && b->post_->entity == h.entity) score += 400;
         if (score < best) best = score, post_ = Post{h.entity, h.origin, std::max(64.0f, h.radius)};
     }
+    if (!post_ && marksman()) post_ = Post{kNoEntity, motion_.feet, 64};
     if (post_ && fresh && fighting() && !atPost() && (o->type == StageType::Fallback || o->type == StageType::Retreat)) {
         falling_ = kFallBackFor;
         coverWait_ = 0;

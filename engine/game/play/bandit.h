@@ -179,6 +179,10 @@ private:
     std::optional<Post> post_;     // where it is to fight
     bool charging_ = false;        // goes for the enemy, whatever else it likes
     bool stays_ = false;           // does not give up looking
+    bool strolls(Game& game, float dt);
+    Vec3 strollTo_;
+    float stroll_ = 0, strollWait_ = 4;
+    bool sniper_ = true;  // on a stand only those whom the level sends as one
     bool holds() const { return post_ && !charging_ && !weapon_.melee && bored_ >= 0; }
     float bored_ = 0;              // below 0: has had enough of waiting there
     float falling_ = 0;            // seconds in which it runs to its post first
@@ -241,6 +245,7 @@ private:
     void act(Game& game, int what);
     void toss(Game& game);
     bool ranged() const { return !weapon_.melee; }
+    bool marksman() const;
     float fireRange() const;
     bool low() const { return state_ == State::Cover && crouched_ && act_ != Act::Run && !(act_ == Act::Fire && side_ == 0); }
     void checkFloor(Game& game);
@@ -298,6 +303,9 @@ private:
     bool sent_ = false;  // after the player, by the mission; does not give up for good
     float eyeHeight_ = 90;
     bool guards_ = false;   // home_ is a place that it does not leave to go after the player
+    float lookout(Game& game) const;  // that, as things are where it stands
+    static float attention(Game& game, Vec3 at);  // the share of the usual distance at which one is noticed there
+    static constexpr float kSightRange = 2000;     // before it is alarmed
     float lookout_ = 0;     // looks out all around as far as this; 0: like most
     float maxSpeed_ = 260, turnRate_ = 6;
 
@@ -411,6 +419,7 @@ private:
         Target* machine = nullptr;  // of the player's; good only while Game::targets() has it
     } foe_;
     float foeWait_ = 0;
+    bool foeShows_ = false;  // see watchFoe
     std::vector<EntityId> named_;  // see goesFor
     const Entity* namedFoe(Game& game) const;  // the one it fights, if that is one of them and no fighter
     bool friendly_ = false, quarry_ = false;

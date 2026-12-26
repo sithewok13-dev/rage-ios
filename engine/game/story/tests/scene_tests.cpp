@@ -386,6 +386,8 @@ TEST(a_board_offers_one_job_after_the_other) {
     r.people->answer(*r.world, false);
     CHECK(r.people->offer() && r.people->offer()->job == "jobs/b");
     r.people->answer(*r.world, false);
+    CHECK(r.people->offer() && r.people->offer()->job == "jobs/shoot");
+    r.people->answer(*r.world, false);
     CHECK(!r.people->offer());  // that was all
     CHECK(read() == "jobs/a");
     r.people->answer(*r.world, true);
@@ -396,6 +398,8 @@ TEST(a_board_offers_one_job_after_the_other) {
     CHECK(!r.people->offer());  // walked off
     CHECK(read() == "jobs/b");
     r.look({0, 0, 0});
+    r.people->answer(*r.world, true);
+    CHECK(read() == "jobs/shoot");
     r.people->answer(*r.world, true);
     CHECK(r.world->promptOf(board) == nullptr);
 }

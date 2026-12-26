@@ -249,6 +249,7 @@ void World::entityState(StateIo& io, Entity& e) {
     if (e.script && !(io.reading() && !io.left())) e.script->state(io);
     if (!io.reading() || io.left()) io.io(e.activatable);
     if (!io.reading() || io.left()) io.io(e.touchable);
+    if (!io.reading() || io.left()) io.io(e.loose);
 }
 
 uint64_t World::levelHash() const {
@@ -532,12 +533,14 @@ void World::bringIn(const std::vector<EntityId>& ids) {
         e.hidden = e.fields.boolean("flags.hide") || e.fields.boolean("hide");
         e.activatable = e.fields.boolean("flags.isActivatable", true);
         e.touchable = true;
+        e.loose = false;
         e.targets = e.fields.names("targets");
         e.actor.reset();
         e.clip.reset();
         e.target.reset();
         const Axis unit;
-        if (size_t(id) < mapEntities_) e.origin = e.fields.vector("spawnPosition");
+        // A cut-out piece of the terrain is drawn and solid where it was modelled.
+        if (size_t(id) < mapEntities_) e.origin = e.fields.find("megaModelSpawnPosition") ? Vec3() : e.fields.vector("spawnPosition");
         if (size_t(id) < mapEntities_) {  // others are where they were made
             const Field* m = e.fields.find("spawnOrientation.mat");
             e.axis = m ? Axis{m->vector("mat[0]", unit.x), m->vector("mat[1]", unit.y), m->vector("mat[2]", unit.z)} : unit;
@@ -555,7 +558,7 @@ void World::bringIn(const std::vector<EntityId>& ids) {
     }
     // Any entity may have been waiting for a parent among the new ones.
     for (Entity& e : entities_) {
-        if (!e.active || e.bindParent != kNoEntity) continue;
+        if (!e.active || e.loose || e.bindParent != kNoEntity) continue;
         const std::string parent = e.fields.text("bindInfo.bindParent");
         if (parent.empty()) continue;
         const Entity* p = find(parent);
@@ -874,7 +877,7 @@ bool World::bind(EntityId child, EntityId parent) {
 }
 
 void World::unbind(EntityId child) {
-    if (Entity* c = get(child)) detach(*c);
+    if (Entity* c = get(child)) detach(*c), c->loose = true;
 }
 
 // ---- Actors.

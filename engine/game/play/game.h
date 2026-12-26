@@ -367,6 +367,7 @@ public:
     void lookThrough(float fovX, float turn, float share) { lens_ = {fovX, turn, share}; }
     void message(std::string title, std::string text, float seconds);
     void hurtPlayer(float amount, Vec3 from, EntityId by);
+    bool stand() const { return stand_; }    // the player shoots from one, and does nothing else
     bool spared() const { return sparedFor_ > 0; }  // back a moment ago: nobody sees or harms him yet
     void sound(const std::string& name, Vec3 at, uint64_t owner = 0, const std::string& channel = {});
     // A sound that goes on for as long as this is called in every step, such as that of an engine. `key` is one for each,
@@ -455,6 +456,9 @@ private:
     void fireGun();
     void seekLock();
     void turnBarrel();
+    float reach(const WeaponDef& gun) const;  // how far its shots go
+    bool stand_ = false;                      // the player shoots from one, see JobTrip
+    void stepStand();
     Vec2 sway() const;  // yaw and pitch that an unsteady hand adds
     const std::string& handsAlias(const std::string& alias) const;  // as this weapon calls it
     const Entity* container(Vec3 eye, Vec3 ahead) const;

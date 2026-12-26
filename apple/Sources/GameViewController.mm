@@ -862,7 +862,7 @@ UIImage* imageOf(const app::AreaMap& map) {
         return;
     }
     // Without it the vehicles of the opening are missing.
-    if (!same || (_campaign->opening() && !_level->play->opening())) return [self loadCampaignLevel];
+    if (!same || (_campaign->opening() && !_level->play->opening()) || _campaign->tripLayers() != _level->play->tripLayers()) return [self loadCampaignLevel];
     if (!_level->play->start(error, _campaign.get())) return [self campaignFailed:error];
     [self enterLevel:_level];
     [self hidePanel];
@@ -1002,6 +1002,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     const BOOL effects = _effects;
     BOOL builtIn = !entry;
     const bool opening = campaign && campaign->opening();
+    const std::set<std::string> tripLayers = campaign ? campaign->tripLayers() : std::set<std::string>{};
     LevelRegistry::Entry e = entry ? *entry : LevelRegistry::Entry{};
     std::string folder = _gameFolder ? _gameFolder.fileSystemRepresentation : "";
     MetalRenderer* renderer = _renderer.get();
@@ -1035,7 +1036,7 @@ UIImage* imageOf(const app::AreaMap& map) {
                 if (campaign || game::isPlayable(e.info.id)) {
                     tell(Part::Mission, 0);
                     level->play = std::make_unique<PlaySession>();
-                    ok = level->play->load(folder, e.info.id, opening, error);
+                    ok = level->play->load(folder, e.info.id, opening, tripLayers, error);
                     if (ok) level->play->addTo(options);
                 }
                 ok = ok && LevelRegistry::load(e, folder, options, scene, error);

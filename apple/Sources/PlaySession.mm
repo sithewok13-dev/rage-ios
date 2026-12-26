@@ -4,9 +4,9 @@
 
 using namespace rage;
 
-bool PlaySession::load(const std::string& gameFolder, const std::string& levelId, bool opening, std::string& error) {
-    opening_ = opening;
-    return game::loadGameAssets(gameFolder, game::mapOfLevel(levelId), assets_, error, opening);
+bool PlaySession::load(const std::string& gameFolder, const std::string& levelId, bool opening, const std::set<std::string>& tripLayers, std::string& error) {
+    opening_ = opening, tripLayers_ = tripLayers;
+    return game::loadGameAssets(gameFolder, game::mapOfLevel(levelId), assets_, error, opening, tripLayers);
 }
 
 bool PlaySession::bind(Scene& scene, std::string& error) {

@@ -312,3 +312,13 @@ TEST(a_script_switches_screens_and_fades_colours) {
     CHECK(load(o) && r.world.stateProblem().empty());
     CHECK(colour() == "0.125 0.25 1");  // told again to those who draw it
 }
+
+TEST(a_script_with_the_files_it_includes) {
+    std::map<std::string, std::string> files{{"script/a.script", "a\n#include \"script/B.script\"\n"}, {"script/b.script", "b\n#include \"script/a.script\"\n"}};
+    std::vector<std::string> asked;
+    const auto read = [&](const std::string& path) { return asked.push_back(path), files[path]; };
+    const std::string all = withIncludes("one\n  #include \"base/script/a.script\"\n#include \"script/a.script\"\n#include nothing\n#include \"script/gone.script\"\nlast", read);
+    CHECK((asked == std::vector<std::string>{"script/a.script", "script/b.script", "script/gone.script"}));
+    CHECK(all.find("one") < all.find("a\n") && all.find("a\n") < all.find("b\n") && all.find("b\n") < all.find("last") && all.find("#include") == std::string::npos);
+    CHECK(withIncludes("", read).empty());
+}

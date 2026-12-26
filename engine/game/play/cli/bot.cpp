@@ -168,8 +168,16 @@ GameInput Bot::fromStand() {
         if (!e || !e->present() || b->dead() || !b->quarry()) continue;
         const float d = length(b->chest() - game_.playerEye());
         if (d >= distance) continue;
-        const bool chest = game_.solids().sees(game_.playerEye(), b->chest());
-        if (chest || game_.solids().sees(game_.playerEye(), b->eye())) best = b.get(), distance = d, at = chest ? b->chest() : b->eye();
+        // Nor through a vehicle.
+        const auto clear = [&](Vec3 p) {
+            float part;
+            Vec3 normal;
+            for (const Target* t : game_.targets())
+                if (length(t->middle() - p) < 400 && t->hitBy(game_.playerEye(), p, part, normal)) return false;
+            return game_.solids().sees(game_.playerEye(), p);
+        };
+        const bool chest = clear(b->chest());
+        if (chest || clear(b->eye())) best = b.get(), distance = d, at = chest ? b->chest() : b->eye();
     }
     if (!best) {
         watching_ = 0, repath_ -= kStep;

@@ -167,6 +167,7 @@ void GameAssets::addTo(LoadOptions& options) {
     for (const auto& [name, c] : borrowed) c->model.addTo(options);
     for (const auto& [name, c] : foes) c->model.addTo(options);
     for (const auto& [name, c] : openingCars) c->model.addTo(options);
+    for (const auto& [name, c] : rideCars) c->model.addTo(options);
 }
 
 void GameAssets::bind(Scene& scene) {
@@ -188,6 +189,7 @@ void GameAssets::bind(Scene& scene) {
     for (const auto& [name, c] : borrowed) c->model.bind(scene);
     for (const auto& [name, c] : foes) c->model.bind(scene);
     for (const auto& [name, c] : openingCars) c->model.bind(scene);
+    for (const auto& [name, c] : rideCars) c->model.bind(scene);
     effects = addEffects(scene);
     unitsPerMeter = scene.unitsPerMeter;
 }
@@ -201,7 +203,7 @@ bool isPlayable(const std::string& level) {
     return level.compare(0, 3, "sp:") == 0 && mapOfLevel(level) == "game/wasteland1/ghost_hideout";
 }
 
-bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error, bool opening) {
+bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error, bool opening, const std::set<std::string>& tripLayers) {
     out = GameAssets();
     out.map = map;
     if (map == "game/wasteland1/ghost_hideout") out.playerStart = "player_start_1";
@@ -291,6 +293,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         if (def.empty() || out.bombCars.count(def)) return;
         if (readVehicleSpec(*out.decls, declReader(*game), def, car->spec, ignored) && car->model.load(*game, car->spec, ignored)) out.bombCars[def] = std::move(car);
     };
+    std::map<std::string, std::shared_ptr<GameAssets::Car>> rideKinds;  // several are of the same
     EntityFile file;
     std::vector<Vec3> doors;
     std::vector<std::pair<std::string, std::string>> lifts;  // the places between which scripts move them
@@ -301,6 +304,16 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 auto car = std::make_shared<GameAssets::Car>();
                 car->entity = e.name;
                 if (readVehicleSpec(*out.decls, declReader(*game), e.inherit, car->spec, ignored) && car->model.load(*game, car->spec, ignored)) out.openingCars[e.name] = std::move(car);
+                return;
+            }
+            if (!tripLayers.empty() && std::any_of(e.layers.begin(), e.layers.end(), [&](const std::string& l) { return tripLayers.count(lowerName(l)) != 0; })) {
+                const auto [kind, fresh] = rideKinds.try_emplace(lowerName(e.inherit));
+                if (std::shared_ptr<GameAssets::Car>& car = kind->second; fresh) {
+                    car = std::make_shared<GameAssets::Car>();
+                    car->entity = e.name;
+                    if (!readVehicleSpec(*out.decls, declReader(*game), e.inherit, car->spec, ignored) || !car->model.load(*game, car->spec, ignored)) car = nullptr;
+                }
+                if (kind->second) out.rideCars[e.name] = kind->second;
                 return;
             }
             // Those that wait for the player need a key. The same vehicle can stand in several places.

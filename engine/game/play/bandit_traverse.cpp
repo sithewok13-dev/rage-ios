@@ -9,7 +9,7 @@ namespace {
 
 constexpr float kSettleIn = 0.25f;     // seconds to get from where it stands onto the line of the clip
 constexpr float kFree = 0.7f;          // seconds until the next one may follow over the same thing
-constexpr float kSlope = 160, kNothingBelow = 400;  // how far up a move along the ground may lead; how deep holes are
+constexpr float kRough = 100, kSlope = 160, kNothingBelow = 400;  // how far up a move along the ground may lead; how deep holes are
 constexpr float kHangs = 0.12f;        // seconds a dead body may be off the ground before it falls
 constexpr float kLanding = 96, kLandingAside = 24;  // how far from the floor a way in may end
 constexpr float kGoneAfter = 25, kGoneFrom = 500;  // seconds and distance
@@ -57,7 +57,11 @@ bool Bandit::startWay(Game& game, State as, std::vector<std::string> clips, Vec3
     if (to) way.miss = *to - end;
     // Nobody said where it ends: on the ground, if that is where the clip seems to go. Under some floors is another, but
     // the path data know which one is meant.
-    else if (const NavHit floor = hangs ? NavHit() : nav(game).nearest(end, kLanding); floor.area && std::hypot(floor.position.x - end.x, floor.position.y - end.y) < kLandingAside) way.miss = {0, 0, floor.position.z - end.z};
+    else if (const NavHit floor = hangs ? NavHit() : nav(game).nearest(end, kLanding); floor.area && std::hypot(floor.position.x - end.x, floor.position.y - end.y) < kLandingAside) {
+        way.miss = {0, 0, floor.position.z - end.z};
+        // In open country the path data follow the ground only roughly.
+        if (!game.assets().roads.empty() && game.solids().trace({end.x, end.y, floor.position.z + kRough}, {end.x, end.y, floor.position.z - kRough}, kShotContents, ground)) way.miss = ground.position - end;
+    }
     else if (game.solids().trace({end.x, end.y, hangs ? std::max(from.z, end.z + 40) : end.z + 40}, end - Vec3{0, 0, 60}, kShotContents, ground)) way.miss = ground.position - end;
     // Up a slope it would end below the ground, with nothing to stand on.
     else if (!hangs && !game.solids().trace(end, end - Vec3{0, 0, kNothingBelow}, kShotContents, ground) && game.solids().trace({end.x, end.y, std::max(from.z, end.z) + kSlope}, end, kShotContents, ground)) way.miss = ground.position - end;

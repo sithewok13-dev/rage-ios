@@ -25,6 +25,7 @@ constexpr float kWalkAhead = 260;        // the same on foot, indoors
 constexpr int kSearch = 800;                 // rays a step for the way over the ground: about half a millisecond here
 constexpr float kNearGoal = 1500;         // closer than that it points straight at it
 constexpr float kLongRound = 4000;       // indoors, a way that may have been taken round a gap in the paths
+constexpr int kStandRounds = 10;           // guess
 constexpr float kLongWalk = 7000;         // to a goal further away than that one drives
 constexpr float kCarFar = 4000, kCarNear = 1500;  // from the player: the vehicle left behind, and one that waits here
 constexpr uint8_t kPlayerState = 1, kCarState = 2, kLevelState = 1;  // versions
@@ -322,6 +323,17 @@ void Game::passSpeech() {
         s.kind = SoundCue::Kind::Speech;
         s.sound = std::move(c.sample), s.position = c.mouth, s.positioned = true, s.owner = uint64_t(c.speaker);
         sounds_.push_back(std::move(s));
+    }
+}
+
+// Nobody can leave a stand to get more, and whoever has fired his last round there could neither win nor lose. Whether the
+// original hands out any is not known; this is only for those who have none at all.
+void Game::stepStand() {
+    if (!stand_ || !playerAlive() || gun_.clip() + gun_.reserve() > 0) return;
+    for (const Entity& e : world_->entities()) {
+        const std::string ammo = e.className == "idTarget_EquipItem" && e.active ? e.fields.text("ammoDecl") : "";
+        if (ammo.empty() || gun_.def().name != lowerName(e.fields.text("itemToEquip")) || inventory_.count(ammo) > 0) continue;
+        if (give(ammo, kStandRounds, true) > 0) return log("more rounds for the stand");
     }
 }
 

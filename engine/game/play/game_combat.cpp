@@ -6,6 +6,7 @@
 namespace rage::game {
 namespace {
 
+constexpr float kFromStand = 16384;
 constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr float kRunSpeed = 200;        // as in game.cpp; full spread by movement
 constexpr float kShotNoise = 1500, kBlowNoise = 250, kBlastNoise = 2600;
@@ -503,6 +504,9 @@ Vec3 Game::assisted(Vec3 eye, Vec3 dir, float share, float range) const {
     return bent;
 }
 
+// The levels put marksmen farther off than a rifle's own range where the player shoots from a stand, and count on their deaths.
+float Game::reach(const WeaponDef& gun) const { return stand_ && !gun.scopes.empty() ? std::max(gun.range, kFromStand) : gun.range; }
+
 Vec2 Game::sway() const {
     // How much is a guess; the data has only the time until it settles.
     if (!gun_.def().scoped || gun_.zoom() <= 0) return {};
@@ -551,7 +555,7 @@ void Game::fireGun() {
     const Vec2 drift = sway();
     const Vec3 eye = playerEye(), ahead = forwardFromAngles(yaw_ + drift.x, clampf(pitch_ + kick_ + drift.y, -1.5f, 1.5f));
     // Through a scope the help is as much smaller as things are larger.
-    const Vec3 dir = w.scopes.empty() ? assisted(eye, ahead) : assisted(eye, ahead, 1 + (gun_.zoomFov() / radians(kHipFov) - 1) * gun_.zoom(), gun_.zoom() > 0.5f ? w.range : 1088);
+    const Vec3 dir = w.scopes.empty() ? assisted(eye, ahead) : assisted(eye, ahead, 1 + (gun_.zoomFov() / radians(kHipFov) - 1) * gun_.zoom(), gun_.zoom() > 0.5f ? reach(w) : 1088);
     const float spread = gun_.spread(crouching_, length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed);
     kick_ += (w.recoilPitch + radians(w.pellets > 1 ? 4.0f : w.automatic ? 0.5f : 0.9f) * upgraded_.kick) * (w.scoped ? 1 - 0.7f * gun_.zoom() : 1);
     muzzleFlash_ = 1;
@@ -596,7 +600,7 @@ Vec3 Game::fireRays(const WeaponDef& w, Vec3 eye, Vec3 dir, float spread) {
     std::vector<Wound> wounds;
     Vec3 first = eye;
     for (int n = 0; n < w.pellets; ++n) {
-        const Vec3 way = spreadDirection(dir, spread, rng_), end = eye + way * w.range;
+        const Vec3 way = spreadDirection(dir, spread, rng_), end = eye + way * reach(w);
         TraceHit wall;
         const bool stopped = solids_->trace(eye, end, kShotContents, wall);
         const Vec3 stop = stopped ? wall.position : end;

@@ -102,6 +102,7 @@ std::unique_ptr<GamePart> makeTowerPart();      // tower.cpp
 std::unique_ptr<GamePart> makeCardPart();    // town/card_part.cpp
 std::unique_ptr<GamePart> makeGadgetPart();      // gadget_part.cpp
 std::unique_ptr<GamePart> makeFirePart();        // fire_part.cpp
+std::unique_ptr<GamePart> makeRidePart();        // ride_part.cpp
 std::unique_ptr<GamePart> makeStanleyPart();    // stanley_part.cpp
 
 }  // namespace rage::game
