@@ -252,6 +252,16 @@ fragment float4 spriteFragment(SpriteVaryings in [[stage_in]], constant FrameUni
     return float4(c.rgb * c.a, c.a * (1 - in.glow));
 }
 
+// The glow of a lamp, which fades in front of what is solid.
+fragment half4 glowFragment(SpriteVaryings in [[stage_in]], float behind [[color(1)]],
+                            constant FrameUniforms& frame [[buffer(BufferFrame)]], constant float& softDepth [[buffer(BufferMaterial)]],
+                            texture2d<float> picture [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
+    const float4 c = picture.sample(repeating, in.uv) * in.color;
+    const float a = saturate(c.a) * saturate((behind - in.depth) / softDepth);
+    const half3 rgb = finishColor(half3(c.rgb), in.depth, half(in.glow), 0.0f, frame);
+    return half4(rgb * half(a), half(a * (1 - in.glow)));
+}
+
 // For decals that multiply what is behind them (Material::filter): source times what is there, plus what is there
 // times one minus alpha.
 fragment float4 filterFragment(SpriteVaryings in [[stage_in]], texture2d<float> picture [[texture(TextureAlbedo)]],

@@ -169,6 +169,8 @@ bool validate(const Scene& s, std::string* error) {
         for (uint32_t x : m.indices)
             if (x >= m.vertices.size()) return fail(where + "index out of range");
         if (!m.skin.empty() && m.skin.size() != m.vertices.size()) return fail(where + "skin and vertex counts differ");
+        for (const Glow& g : m.glows)
+            if (g.material >= s.materials.size() || !isFinite(g.from) || !isFinite(g.to) || !std::isfinite(g.half)) return fail(where + "bad glow");
         for (const Submesh& u : m.submeshes) {
             if (u.indexCount % 3) return fail(where + "submesh index count is not a multiple of 3");
             if (size_t(u.firstIndex) + u.indexCount > m.indices.size()) return fail(where + "submesh range out of bounds");

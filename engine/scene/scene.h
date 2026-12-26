@@ -56,12 +56,22 @@ struct VertexSkin {
 static_assert(sizeof(VertexSkin) == 8, "VertexSkin is uploaded to the GPU as is");
 
 // Culling works per instance and submesh, so split large level geometry into chunks.
+// A flat picture that turns with the viewer: the glow around a lamp, a beam of light.
+struct Glow {
+    Vec3 from, to;        // the line in its middle; with both the same it faces the viewer and stands upright
+    float half = 0;       // from that line to an edge
+    Vec2 uv[4];           // left and right of `from` (of the upper edge without a line), then of `to`
+    Vec4 color;           // for the screen as it is
+    uint32_t material = 0;
+};
+
 struct Mesh {
     std::string name;
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
     std::vector<Submesh> submeshes;
     std::vector<VertexSkin> skin;   // empty, or one per vertex: then drawn with a joint palette
+    std::vector<Glow> glows;
 };
 uint32_t findMesh(const Scene& scene, const std::string& name);  // kNone if absent
 

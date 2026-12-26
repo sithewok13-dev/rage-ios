@@ -269,7 +269,10 @@ bool parseRenderProg(const std::string& name, const std::string& source, RenderP
             } else if (block == "parms") {
                 std::vector<Token> t = tokenize(lower(body));
                 for (size_t k = 0; k + 1 < t.size(); ++k)
-                    if (t[k].text == "stagesort") {
+                    if (t[k].text == "autospritetype") {
+                        const std::string& type = t[k + 1].text == "=" && k + 2 < t.size() ? t[k + 2].text : t[k + 1].text;
+                        out.spriteType = type[0] == '1' ? 1 : type[0] == '2' ? 2 : 0;
+                    } else if (t[k].text == "stagesort") {
                         out.stageSort = t[k + 1].text == "=" && k + 2 < t.size() ? t[k + 2].text : t[k + 1].text;
                         while (!out.stageSort.empty() && out.stageSort.back() == ';') out.stageSort.pop_back();
                     }
@@ -329,6 +332,7 @@ bool RenderProgSet::resolve(const std::string& name, RenderProg& out) const {
         if (!out.hasFragment && p.hasFragment) out.clips = p.clips, out.samplers = p.samplers, out.soft = p.soft, out.hasFragment = true;
         if (!out.hasVertex && p.hasVertex) out.nearFades = p.nearFades, out.hasVertex = true;
         if (out.stageSort.empty()) out.stageSort = p.stageSort;
+        if (!out.spriteType) out.spriteType = p.spriteType;
         parent = p.inherit;
     }
     return true;
@@ -493,6 +497,7 @@ SurfaceState surfaceState(const MaterialDecl& m, const RenderProgSet& progs) {
         if (prog.nearFades) r.nearFade = positive("particlefade", 0.009f);
         if (prog.soft) r.softDepth = positive("alphascale", 64) * kSoftUnit;
         r.edgeFade = contains(r.program, "edgefade");
+        r.spriteType = prog.spriteType;
     }
     r.blend = gui ? SurfaceBlend::Premultiplied : classifyBlend(r.state);
     if (m.twoSided) r.state.cull = CullMode::None;

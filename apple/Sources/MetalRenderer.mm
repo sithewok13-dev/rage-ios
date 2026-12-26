@@ -161,7 +161,8 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, std::
     r->waterPipeline_ = special(@"waterVertex", @"waterFragment", MTLBlendFactorSourceAlpha);
     r->filterPipeline_ = special(@"spriteVertex", @"filterFragment", MTLBlendFactorDestinationColor);
     r->fadePipeline_ = special(@"fadeVertex", @"fadeFragment", MTLBlendFactorOne);
-    built = built && r->spritePipeline_ && r->filterPipeline_ && r->waterPipeline_ && r->fadePipeline_;
+    r->glowPipeline_ = special(@"spriteVertex", @"glowFragment", MTLBlendFactorOne);
+    built = built && r->glowPipeline_ && r->spritePipeline_ && r->filterPipeline_ && r->waterPipeline_ && r->fadePipeline_;
     MTLRenderPipelineDescriptor* fd = [MTLRenderPipelineDescriptor new];
     fd.vertexFunction = function(@"sceneVertex", false, false, false, false);
     fd.fragmentFunction = function(@"pageFragment", false, false, false, false);
@@ -711,8 +712,9 @@ struct MetalRenderer::Pass {
         [enc setDepthStencilState:r.depthTest_];
         [enc setVertexBuffer:slot.sprites offset:0 atIndex:BufferVertices];
         for (const SpriteBatch& b : batches) {
-            id<MTLRenderPipelineState> wanted = b.filter ? r.filterPipeline_ : r.spritePipeline_;
+            id<MTLRenderPipelineState> wanted = b.filter ? r.filterPipeline_ : b.softDepth > 0 ? r.glowPipeline_ : r.spritePipeline_;
             if (wanted != pipeline) [enc setRenderPipelineState:pipeline = wanted];
+            if (b.softDepth > 0) [enc setFragmentBytes:&b.softDepth length:sizeof(float) atIndex:BufferMaterial];
             [enc setFragmentTexture:b.material == kNone ? r.effects_ : g.textures[g.materials[b.material].albedoTexture] atIndex:TextureAlbedo];
             [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:NSUInteger(b.first) * 6 vertexCount:NSUInteger(b.count) * 6];
         }
@@ -764,6 +766,7 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
 
     static const std::vector<Sprite> none;
     buildSprites(dynamic ? dynamic->sprites : none, g.materials, cam.view, viewProjection_, cam.eye, cam.nearPlane, sprites_, quality_, cam.fovY);
+    addGlows(g.draws.glows(), g.dynamic.glows, g.materials, cam.view, viewProjection_, cam.eye, sprites_);
     if (sprites_.quads()) {
         grow(slot.sprites, sprites_.vertices.size() * sizeof(SpriteVertex));
         if (slot.sprites) memcpy(slot.sprites.contents, sprites_.vertices.data(), sprites_.vertices.size() * sizeof(SpriteVertex));
@@ -918,6 +921,7 @@ void MetalRenderer::encodeScene(id<MTLRenderCommandEncoder> enc, const GpuScene&
         pass.draw(item.firstIndex, item.indexCount, next++, 1);
         count(item.indexCount, 1);
     }
+    drawSprites(sprites_.glows);
     drawSprites(sprites_.sprites);
     if (!viewModels) return;
     viewport(kViewModelDepth, 1);

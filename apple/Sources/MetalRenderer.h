@@ -152,7 +152,7 @@ private:
     id<MTLDevice> device_;
     id<MTLCommandQueue> queue_, uploadQueue_;
     id<MTLRenderPipelineState> pipelines_[3][2][2];  // by AlphaMode, virtual texture, skin
-    id<MTLRenderPipelineState> feedbackPipeline_, spritePipeline_, filterPipeline_, waterPipeline_, fadePipeline_;
+    id<MTLRenderPipelineState> feedbackPipeline_, spritePipeline_, filterPipeline_, waterPipeline_, fadePipeline_, glowPipeline_;
     id<MTLDepthStencilState> depthWrite_, depthTest_;
     id<MTLSamplerState> sampler_, pageSampler_;
     id<MTLTexture> white_, effects_, behind_;

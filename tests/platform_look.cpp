@@ -274,6 +274,36 @@ TEST(surfaces_can_fade_at_walls_and_towards_their_edges) {
     CHECK_NEAR(seen(0, true, {1, 0, 0}), 0, 1);  // from behind, though it is two-sided
 }
 
+TEST(glows_turn_with_the_viewer) {
+    // Round about 5 units away, and as a line; both are as wide from every side, and thin out in front of the wall.
+    for (const bool line : {false, true})
+        for (const float turn : {0.0f, 1.0f, 2.5f}) {
+            float seen[2];
+            for (const bool soft : {false, true}) {
+                Scene s = cards(true);
+                s.materials[0].baseColor = {0, 0, 0, 1};
+                s.textures.push_back(makeTextureRGBA8("gray", 1, 1, {128, 128, 128, 255}));
+                Material m;
+                m.name = "glow", m.unlit = true, m.alphaMode = AlphaMode::Blend, m.glow = 1, m.albedoTexture = 0, m.softDepth = soft ? 10.0f : 0.0f;
+                s.materials.push_back(m);
+                Glow g;
+                g.material = 1, g.half = 1, g.color = {1, 1, 1, 1};
+                g.from = {0, 0, line ? -1.0f : 0.0f}, g.to = {0, 0, line ? 1.0f : 0.0f};
+                s.meshes.push_back({});
+                s.meshes.back().glows.push_back(g);
+                s.instances.push_back({1, Mat4::translation({5, 0, 0}) * Mat4::rotationZ(turn)});
+                finalize(s);
+                CHECK(validate(s));
+                const Image i = renderSoftware(s, ahead());
+                seen[soft] = i.pixel(16, 16)[0];
+                const int half = int(16 / std::tan(radians(65) / 2) / 5);
+                CHECK(i.pixel(uint32_t(16 + half - 1), 16)[0] > 0 && i.pixel(uint32_t(16 - half + 1), 16)[0] > 0 && i.pixel(uint32_t(16 + half + 1), 16)[0] == 0);
+            }
+            CHECK_NEAR(seen[0], 128, 3);
+            CHECK_NEAR(seen[1], seen[0] / 2, 3);
+        }
+}
+
 TEST(sprites_can_multiply_and_shadows_can_be_turned_off) {
     Scene s = cards(true, {1, 1, 1, 1});
     s.textures.push_back(makeTextureRGBA8("filter", 1, 1, {128, 64, 0, 255}));

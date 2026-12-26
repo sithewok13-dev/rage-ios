@@ -175,6 +175,38 @@ TEST(constant_colours_and_fading_surfaces) {
     CHECK(found == 2);
 }
 
+TEST(lamps_have_a_glow_that_turns_with_the_viewer) {
+    const std::string at = "maps/game/toy/toy/";
+    std::vector<fake::Entry> e = levelEntries();
+    e[0].data = "mapProcFile005\ninterAreaPortals { 3 0 }\n";
+    e.push_back({"model", at + "_combo/_area1.bmodel", at + "_combo/_area1.bmodel", str(fake::glowModel("bulb", 10, 0, 32))});
+    e.push_back({"model", at + "_combo/_area2.bmodel", at + "_combo/_area2.bmodel", str(fake::glowModel("beam", 20, 100, 23))});
+    for (const char* name : {"bulb", "beam"}) {
+        const std::string n = name, type = n == "bulb" ? "1" : "2";
+        e.push_back({"material", n, n + ".decl", "{\nstageProgram sprite" + type + "\ntransMap constantColor( .6, .6, .6, 1)\nalphaScale 16\n}"});
+        e.push_back({"renderProg", "sprite" + type, "renderprogs/sprite" + type + ".decl",
+                     "{\nparms {\nstageSort sortTrans\nautoSpriteType " + type + "\n}\nstate {\nblend GL_SRC_ALPHA GL_ONE\ndepthmask\n}\nhlsl_fp {\nComputeSoftParticleScale( x );\n}\n}"});
+    }
+    Folder f("glow");
+    write(f.path / "base/gameresources.resources", str(fake::archive(e)));
+    Scene s;
+    std::string error;
+    CHECK(load(f, {}, s, error));
+    CHECK(validate(s, &error));
+    size_t found = 0;
+    for (const Mesh& m : s.meshes)
+        for (const Glow& g : m.glows) {
+            const bool beam = s.materials[g.material].name == "beam";
+            ++found;
+            CHECK_NEAR(g.half, beam ? 23 : 32, 1e-3);
+            CHECK_NEAR(length(g.to - g.from), beam ? 100 : 0, 1e-3);
+            CHECK_NEAR(g.color.y, 1, 1e-3);  // the beam's bytes are no colour
+            CHECK(g.uv[0].x == 0.25f && g.uv[1].x == 0.75f && g.uv[0].y == 1 && g.uv[2].y == 0.5f);
+            CHECK(s.materials[g.material].softDepth > 0 && s.materials[g.material].glow == 1);
+        }
+    CHECK(found == 2);
+}
+
 TEST(level_has_plants_and_water) {
     Folder f("plants");
     write(f.path / "base/gameresources.resources", str(fake::archive(overgrownEntries())));

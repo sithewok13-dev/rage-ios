@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "engine/render/draw_list.h"
 #include "engine/render/look.h"
 
 namespace rage {
@@ -328,7 +329,7 @@ void Effects::clear() { particles_.clear(), marks_.clear(), fires_.clear(); }
 
 void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material>& materials, const Mat4& view,
                   const Mat4& viewProjection, Vec3 eye, float nearPlane, SpriteQuads& out, const RenderQuality& quality, float fovY) {
-    out.vertices.clear(), out.decals.clear(), out.sprites.clear();
+    out.vertices.clear(), out.decals.clear(), out.glows.clear(), out.sprites.clear();
     if (sprites.empty()) return;
     const Vec3 right{view.at(0, 0), view.at(0, 1), view.at(0, 2)}, up{view.at(1, 0), view.at(1, 1), view.at(1, 2)};
     const Vec3 back{view.at(2, 0), view.at(2, 1), view.at(2, 2)};
@@ -396,6 +397,43 @@ void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material
                 const float u = k & 1 ? 1.0f : 0.0f, v = k & 2 ? 1.0f : 0.0f;
                 out.vertices.push_back({at + x * (u * 2 - 1) - y * (v * 2 - 1), {s.rect.x + s.rect.z * u, s.rect.y + s.rect.w * v}, color, clampf(s.glow, 0, 1)});
             }
+        }
+    }
+}
+
+void addGlows(const std::vector<Glow>& still, const std::vector<Glow>& moving, const std::vector<Material>& materials,
+              const Mat4& view, const Mat4& viewProjection, Vec3 eye, SpriteQuads& out) {
+    const Vec3 right{view.at(0, 0), view.at(0, 1), view.at(0, 2)}, up{view.at(1, 0), view.at(1, 1), view.at(1, 2)};
+    const Vec3 back{view.at(2, 0), view.at(2, 1), view.at(2, 2)};
+    const Frustum frustum = Frustum::fromViewProjection(viewProjection);
+    std::vector<std::pair<float, const Glow*>> order;
+    for (const std::vector<Glow>* list : {&still, &moving})
+        for (const Glow& g : *list) {
+            Aabb box;
+            for (Vec3 p : {g.from, g.to}) box.add(p - Vec3{1, 1, 1} * (g.half * 1.5f)), box.add(p + Vec3{1, 1, 1} * (g.half * 1.5f));
+            const float away = distanceTo(box, eye);
+            if (g.material >= materials.size() || materials[g.material].albedoTexture == kNone || !(g.half > away * kMinDrawSize) || !(g.color.w > 0) || !frustum.intersects(box)) continue;
+            order.push_back({length((g.from + g.to) * 0.5f - eye), &g});
+        }
+    std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (const auto& entry : order) {
+        const Glow& g = *entry.second;
+        const Material& m = materials[g.material];
+        const Vec3 along = g.to - g.from;
+        const bool line = lengthSq(along) > 0;
+        const Vec3 axis = normalize(along);
+        const uint32_t quad = uint32_t(out.quads());
+        if (out.glows.empty() || out.glows.back().material != g.material) out.glows.push_back({g.material, quad, 0, false, m.softDepth});
+        ++out.glows.back().count;
+        for (int k = 0; k < 4; ++k) {
+            const float side = k & 1 ? 1.0f : -1.0f;
+            const Vec3 end = k & 2 ? g.to : g.from;
+            // A beam gets thinner the more one looks along it.
+            const Vec3 at = line ? end + cross(axis, normalize(end - eye)) * (g.half * side)
+                                 : end + right * (g.half * side) + up * (k & 2 ? -g.half : g.half);
+            Vec4 color = g.color;
+            if (m.nearFade > 0) color.w *= clampf(std::fabs(dot(eye - at, back)) * m.nearFade, 0, 1);
+            out.vertices.push_back({at, g.uv[k], color, m.glow});
         }
     }
 }
