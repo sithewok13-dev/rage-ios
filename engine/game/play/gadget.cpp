@@ -73,8 +73,12 @@ bool readGadget(DeclLibrary& decls, const std::string& item, GadgetDef& out) {
         if (type == "idTurret") {
             g.kind = Kind::Turret;
             weapon = f.text("weapon.decl");
+            g.head = f.text("nameRotation", "head");
+            g.readySound = f.text("soundDoneInit"), g.foundSound = f.text("soundTargetAquired"), g.deathSound = f.text("soundDying");
         } else if (type == "idAI2") {
             g.kind = Kind::Bot;
+            g.speed = within(f, "aiConstants.movement.moveSpeed.maxRange", 260, 20, 2000);
+            g.deathSound = f.text("aiEditable.sounds.sndDeath");
             for (const Field* i : f.list("startingInventory"))
                 if (weapon.empty() && isWeapon(i->text("inventoryDecl"))) weapon = i->text("inventoryDecl");
         } else if (type.rfind("idVehicle", 0) == 0) {
@@ -96,6 +100,16 @@ bool readGadget(DeclLibrary& decls, const std::string& item, GadgetDef& out) {
     }
     out = std::move(g);
     return true;
+}
+
+std::vector<LootItem> takeApart(DeclLibrary& decls, const GadgetDef& g, float health, std::mt19937& rng) {
+    // The lists go from all of it to scrap. Where one ends and the next begins is a guess.
+    const Field f = entityFields(decls, g.entity);
+    const std::vector<const Field*> boxes = f.list("disassembleLoot.lootBoxes");
+    if (boxes.empty()) return {};
+    size_t which = 0;
+    if (health < 0.99f && boxes.size() > 1) which = 1 + std::min(boxes.size() - 2, size_t((1 - clampf(health, 0, 1)) * float(boxes.size() - 1)));
+    return rollLoot(boxes[which]->list("loot"), rng);
 }
 
 SentryTuning sentryTuning(DeclLibrary& decls, const GadgetDef& g) {
@@ -146,21 +160,23 @@ Sentry::Did Sentry::step(float dt, Vec3 eye, float feetYaw, const std::vector<Fo
     if (foe) last_ = foe->at, unseen_ = 0;
     else if (target_ != kNoEntity && (unseen_ += dt) > tuning_.forget) target_ = kNoEntity, did.lost = true, sweep_ = 0;
 
+    const bool around = tuning_.maxTurn >= kPi - 0.01f;
     float yaw = yaw_, pitch = 0;
     if (target_ != kNoEntity) {
         const Vec3 d = last_ - eye;
         yaw = clampf(turnTo(last_), -tuning_.maxTurn, tuning_.maxTurn);
         pitch = clampf(std::atan2(d.z, std::sqrt(d.x * d.x + d.y * d.y)), -tuning_.maxPitch, tuning_.maxPitch);
         // A head that turns all the way takes the short way around.
-        if (tuning_.maxTurn >= kPi - 0.01f) yaw = yaw_ + std::remainder(yaw - yaw_, 2 * kPi);
+        if (around) yaw = yaw_ + std::remainder(yaw - yaw_, 2 * kPi);
     } else {
         sweep_ += dt;
-        yaw = std::sin(sweep_ * kSweepSpeed) * std::min(kSweep, tuning_.maxTurn);
+        // One that can turn all the way goes round and round.
+        yaw = around ? yaw_ + std::min(kSweepSpeed, tuning_.turnRate) * dt : std::sin(sweep_ * kSweepSpeed) * std::min(kSweep, tuning_.maxTurn);
     }
     yaw_ = toward(yaw_, yaw, tuning_.turnRate * dt);
     pitch_ = toward(pitch_, pitch, tuning_.pitchRate * dt);
     const bool on = foe && std::fabs(yaw_ - yaw) <= tuning_.fireWithin && std::fabs(pitch_ - pitch) <= tuning_.fireWithin;
-    if (tuning_.maxTurn >= kPi - 0.01f) yaw_ = std::remainder(yaw_, 2 * kPi);
+    if (around) yaw_ = std::remainder(yaw_, 2 * kPi);
     if (!on) return did;
     aimed_ += dt;
     if (aimed_ < tuning_.windup) return did;

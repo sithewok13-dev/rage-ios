@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/game/play/loot.h"
 #include "engine/game/play/weapon.h"
 #include "engine/game/world/world.h"
 
@@ -23,10 +24,16 @@ struct GadgetDef {
     // BombCar: how far it may go, in units. The picture gets worse over the last part of it.
     float range = 0, noise = 0;
     std::string bomb;             // the projectile decl whose blast it has
+    std::string readySound, foundSound, deathSound;  // of a sentry
+    std::string head;             // the joint of a turret that turns
+    float speed = 260;            // of a Bot at a run
 };
 bool isGadget(const std::string& item);  // by its name
 // False if there is no such thing, or if it is something else.
 bool readGadget(DeclLibrary& decls, const std::string& item, GadgetDef& out);
+
+// What the player gets back for taking a sentry apart that has this share of its health left.
+std::vector<LootItem> takeApart(DeclLibrary& decls, const GadgetDef& gadget, float health, std::mt19937& rng);
 
 // How the head of a sentry turns, finds somebody and fires. Angles in radians, the pitch is positive upwards.
 struct SentryTuning {
@@ -61,6 +68,8 @@ public:
     EntityId target() const { return target_; }
     bool awake() const { return age_ >= tuning_.ready; }
     const SentryTuning& tuning() const { return tuning_; }
+    // Where it looks while it has nobody to look at, for one that walks.
+    void face(float yaw) { if (target_ == kNoEntity) yaw_ = yaw; }
     void wake() { age_ = tuning_.ready; }  // one that was there before
 
 private:

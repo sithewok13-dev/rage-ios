@@ -55,5 +55,6 @@ std::unique_ptr<GamePart> makeDropShipPart();    // dropship.cpp
 std::unique_ptr<GamePart> makeDronePart();       // drone.cpp
 std::unique_ptr<GamePart> makeEnemyTurretPart(); // enemy_turret.cpp
 std::unique_ptr<GamePart> makeMountedGunPart();  // weapon_mounted.cpp
+std::unique_ptr<GamePart> makeGadgetPart();      // gadget_part.cpp
 
 }  // namespace rage::game

@@ -431,6 +431,13 @@ bool Game::shootAtPlayer(const WeaponDef& w, Vec3 from, Vec3 dir, EntityId by) {
         const Vec3 stop = wall ? hit.position : end;
         float along = 0;
         const bool met = playerOn(from, stop, 15, &along);
+        TargetHit other;
+        if (Target* t = friendOn(from, stop, other); t && (!met || other.fraction * length(stop - from) < along)) {
+            const Vec3 at = lerp(from, stop, other.fraction);
+            if (n < 3) tracer(from, at);
+            strikeTarget(*t, {w.damage * damageAt(w, length(at - from)), w.harm}, at, way, by);
+            continue;
+        }
         if (n < 3) tracer(from, met ? from + way * along : stop);
         if (met) hurts += w.damage * damageAt(w, along);
         else if (wall) impact(hit, n > 0);
@@ -491,8 +498,19 @@ Target* Game::targetOn(Vec3 a, Vec3 b, TargetHit& hit, EntityId except) const {
     return what;
 }
 
-void Game::strikeTarget(Target& what, const Harm& harm, Vec3 at, Vec3 direction, EntityId by) {
+Target* Game::friendOn(Vec3 a, Vec3 b, TargetHit& hit) const {
+    Target* what = nullptr;
+    for (Target* t : targets_) {
+        TargetHit h;
+        if (!t->hostile() && t->hitBy(a, b, h.fraction, h.normal) && (!what || h.fraction < hit.fraction)) what = t, hit = h;
+    }
+    return what;
+}
+
+void Game::strikeTarget(Target& what, const Harm& full, Vec3 at, Vec3 direction, EntityId by) {
+    Harm harm = full;
     if (by == world_->player()) {
+        harm.damage *= playerDamage_;
         hitMark_ = 1;
         killMark_ = false;
         const Entity* e = world_->get(what.entity());
@@ -504,7 +522,7 @@ void Game::strikeTarget(Target& what, const Harm& harm, Vec3 at, Vec3 direction,
 void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by, uint32_t kinds) {
     harmKinds_ = kinds;
     blood(at, direction);
-    damage *= who.damageScale(where);
+    damage *= who.damageScale(where) * (by == world_->player() ? playerDamage_ : 1);
     if (by == world_->player()) {
         hitMark_ = 1;
         killMark_ = false;
@@ -541,7 +559,7 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
     // From here on nothing is left of `def` if it belonged to one that is gone.
     const std::vector<Target*> machines = by == world_->player() ? targets_ : std::vector<Target*>();
     for (Target* t : machines)
-        if (const float s = share(t->middle() + normalize(at - t->middle()) * (t->radius() * 0.5f)); s > 0) strikeTarget(*t, {def.blast * s, def.blastHarm}, t->middle(), normalize(t->middle() - at, {0, 0, 1}), by);
+        if (const float s = !t->hostile() ? 0 : share(t->middle() + normalize(at - t->middle()) * (t->radius() * 0.5f)); s > 0) strikeTarget(*t, {def.blast * s, def.blastHarm}, t->middle(), normalize(t->middle() - at, {0, 0, 1}), by);
     for (const auto& p : parts_) p->blast(*this, def, at, by);
     if (const float s = playerAlive() ? share(playerFeet() + Vec3{0, 0, 50}) : 0; s > 0 && (def.blastHarm & kHarmHealth)) hurtPlayer(def.blast * def.blastOnPlayer * s, at, by);
 }

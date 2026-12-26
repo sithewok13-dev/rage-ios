@@ -76,6 +76,7 @@ struct GameAssets {
     std::vector<std::shared_ptr<Car>> laterCars;  // the others, one for each key
     Car* carFor(const std::string& key) const;  // null if there is none
     bool isOwnCar(const std::string& entity) const;
+    std::map<std::string, std::shared_ptr<Car>> bombCars;  // that the player steers from afar, by entityDef
     RoadNetwork roads;
 
     std::shared_ptr<const GameData> game;     // kept open for sounds and animations read later
