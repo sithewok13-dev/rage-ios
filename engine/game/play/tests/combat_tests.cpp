@@ -590,6 +590,46 @@ TEST(nobody_falls_for_ever) {
     CHECK(back && r.logged("nowhere to stand") == 1);
 }
 
+// Nor one in the middle of something that kills at once; but a fight that goes on there is no reason to leave it.
+TEST(a_place_that_kills_is_left) {
+    Rig r;
+    r.files["damage/doom"] = "{ edit = { maxDamage = 500; } }";
+    CHECK(r.start(entity("doom", "idTrigger_Hurt", at(800, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } damageDecl = \"doom\"; triggerOnce = false; wait = 0.1; hide = true;") + entity("rise", "idTarget_Show", target("doom"))));
+    r.run(1);
+    r.game->placePlayer({800, 0, 1}, 0), r.run(5);
+    r.game->world().activateByName("rise", kNoEntity);
+    for (int i = 0; i < 3; ++i) {
+        for (int k = 0; k < 12 && r.game->phase() != Game::Phase::Dead; ++k) r.run(1);
+        if (r.game->phase() != Game::Phase::Dead) break;
+        r.game->respawn();
+    }
+    CHECK(r.game->phase() == Game::Phase::Playing && std::fabs(r.game->playerFeet().x - 800) > 100);
+}
+
+// Whoever falls once finds everybody well again. Who falls again soon after has not hurt them for nothing.
+TEST(wounds_last_when_one_falls_again_in_the_same_fight) {
+    Rig r;
+    CHECK(r.start(entity("tough", "idAI2", at(1500, 0, 0) + facing(1, 0) + "health = 200;")));
+    r.run(1);
+    const auto health = [&] { return r.game->world().find("tough")->actor->health; };
+    const auto fall = [&] {
+        r.game->world().damage(r.game->world().find("tough")->id, 60, r.game->world().player());
+        r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+        r.run(1);
+        r.game->respawn();
+        r.run(1);
+    };
+    fall();
+    CHECK(health() == 200);
+    fall();
+    CHECK(health() == 140);
+    fall();
+    CHECK(health() == 80);
+    r.run(70);
+    fall();
+    CHECK(health() == 200);
+}
+
 // Who was last at peace on a lift that has sides wakes up on it, wherever he was before.
 TEST(the_sides_of_a_lift_are_no_shut_gate) {
     Rig r;
