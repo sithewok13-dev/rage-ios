@@ -173,6 +173,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
         if (e.present() && joins(e)) {
             bandits_.push_back(std::make_unique<Bandit>(*this, e));
             banditOf_[e.id] = bandits_.back().get();
+            if (e.id > world_->player()) bandits_.back()->wasSent();  // it came in the game that was loaded
             if (e.actor->dead) bandits_.back()->lie(*this), bandits_.back()->searched = searched_.count(e.name) != 0;
         }
     mix();
@@ -748,11 +749,21 @@ void Game::unlockSafePlace() {
     const float r = assets_.nav.agentRadius() + 1;
     for (const Aabb& b : solids_->obstacles(Mover::Player))
         if (last.x < b.min.x - r || last.x > b.max.x + r || last.y < b.min.y - r || last.y > b.max.y + r || last.z < b.min.z - 100 || last.z > b.max.z + r) boxes.push_back(b);
+    // Fire and laser gates are nothing solid.
+    std::vector<Aabb> live;
+    for (const Entity& e : world_->entities())
+        if (e.className == "idTrigger_Hurt" && e.present() && e.activatable && e.touchable && e.clip && e.clipBounds.valid() && !(e.logic && e.logic->idle())) live.push_back(e.clipBounds);
+    const auto burns = [&](Vec3 at) {
+        const Aabb who{at - Vec3{r, r, 0}, at + Vec3{r, r, kStandHeight}};  // a search lets him out on any side, too
+        return std::any_of(live.begin(), live.end(), [&](const Aabb& b) { return b.overlaps(who); });
+    };
+    boxes.insert(boxes.end(), live.begin(), live.end());
     now.obstacles = boxes.data(), now.obstacleCount = boxes.size();
     NavScratch scratch;
     NavPath path;
     const Capsule body{kRadius, kStandHeight};
     const auto leads = [&](Vec3 from, const NavOptions& how) {
+        if (&how == &now && burns(from)) return false;
         if (!assets_.nav.findPath(from, last, how, scratch, path) || !path.complete) return false;
         // A search lets one out of the box that one is in, on any side. But who stands at a gate may not be through.
         for (size_t i = 0; i < how.obstacleCount; ++i) {

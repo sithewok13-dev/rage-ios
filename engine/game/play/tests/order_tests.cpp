@@ -1,6 +1,7 @@
 // Enemies that do as the mission tells them.
 #include "engine/game/play/part.h"
 #include "engine/game/play/tests/rig.h"
+#include "engine/game/story/action_script.h"
 #include "engine/game/world/script_machine.h"
 
 using namespace rage;
@@ -180,4 +181,25 @@ TEST(who_is_told_where_and_how_to_stand_stands_exactly_so) {
     CHECK(r.logged("gate_opens") == 1);
     CHECK(std::fabs(b.feet().x - 400) < 2 && std::fabs(b.feet().y - 300) < 2);
     CHECK(r.game->world().get(b.entity())->axis.x.x > 0.999f);
+}
+
+TEST(a_scene_that_forbids_a_fight_still_does_after_loading) {
+    const std::string level = guard({}) + entity("scene", "idTarget_ActionScript", target("guard") + list({kStubborn, {"LoopAnim", {text("web/body/set/work"), number(-1)}}}));
+    Rig r;
+    CHECK(r.start(level));
+    r.game->world().activateByName("scene", r.game->world().player());
+    r.run(2);
+    CHECK(r.bandit("guard").ordered() && !r.bandit("guard").fighting());
+    StateIo scene, orders;
+    sceneOf(r.game->world().find("scene"))->state(scene);
+    r.game->part("orders")->state(orders);
+    Rig s;
+    CHECK(s.start(level));
+    StateIo a(scene.bytes()), b(orders.bytes());
+    sceneOf(s.game->world().find("scene"))->state(a);
+    s.game->part("orders")->state(b);
+    CHECK(!a.failed() && !b.failed());
+    s.game->part("orders")->begin(*s.game);
+    s.run(4);
+    CHECK(s.bandit("guard").ordered() && !s.bandit("guard").fighting());
 }
