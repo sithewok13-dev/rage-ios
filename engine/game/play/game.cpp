@@ -122,6 +122,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     openers_.read(script);
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
+    floorWay_ = {};
     solids_->collect(*world_, assets_.shapes);
 
     // The player.
