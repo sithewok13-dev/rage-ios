@@ -199,9 +199,29 @@ void Vehicle::recover() {
         s.centre += rotate(s.rotation, {0, 0, 2});
         found = touching(s.centre, s.rotation) < 2 && !buried(s.centre);
     }
+    // Where it began may be the very place where it is wedged, as after loading: then the nearest free ground.
+    if (!found && (touching(start_.centre, start_.rotation) > 2 || buried(start_.centre) || length(start_.centre - centre_) < 60)) found = freeNear(s);
     if (!found) s = start_;
     settleAt(s);
     event(VehicleEvent::Type::Recovered, 0, centre_);
+}
+
+bool Vehicle::freeNear(Safe& out) const {
+    const Vec3 from = middle();
+    for (const bool open : {true, false})  // at best with nothing in between
+        for (const float away : {90.0f, 150.0f, 220.0f, 300.0f, 400.0f, 520.0f})
+            for (int i = 0; i < 16; ++i) {
+                const float a = yaw() + float(i % 2 ? -(i + 1) / 2 : i / 2) * kPi / 8;
+                const Vec3 at = from + Vec3{std::cos(a), std::sin(a), 0} * away;
+                TraceHit hit;
+                if (!standAt(at, yaw(), out) || std::fabs(out.centre.z - centre_.z) > 0.5f * away) continue;
+                // There has to be room to drive on, ahead or back.
+                Safe next;
+                const Vec3 f = rotate(out.rotation, {1, 0, 0}) * 110;
+                if (!standAt(out.centre + f, yaw(), next) && !standAt(out.centre - f, yaw(), next)) continue;
+                if (!open || !ground_.trace(from + Vec3{0, 0, 30}, out.centre + Vec3{0, 0, 30}, hit)) return true;
+            }
+    return false;
 }
 
 void Vehicle::goBack(float distance) {
