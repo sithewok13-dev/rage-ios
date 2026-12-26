@@ -46,6 +46,16 @@ public:
     // One shot out of `barrel`.
     void fireFrom(Game& game, Vec3 barrel, Vec3 target, float spreadDegrees) { barrel_ = barrel, clip_ = 1000, volley(game, barrel, target, spreadDegrees); }
 
+    // ---- Not its own master for a while; in weapon_control.cpp.
+    void shock(Game& game, float seconds);  // cramps, and can do nothing
+    bool shocked() const { return shock_ > 0; }
+    bool canBeControlled(const Game& game) const;
+    void control(Game& game, bool on);
+    bool controlled() const { return controlled_; }
+    void lead(Vec3 wish, float yaw) { lead_ = wish, leadYaw_ = yaw; }  // wanted in every step while controlled
+    uint32_t struckBy = 1;  // HarmKinds of what hit it last
+    bool blownUp = false;   // nothing is left to draw
+
     // A segment in world space against the body as it is posed now.
     bool hitBy(Vec3 a, Vec3 b, BodyHit& hit);
     float damageScale(const HitBox* where) const;
@@ -70,6 +80,11 @@ public:
     bool searched = false;  // the player took what the body had
 
 private:
+    bool held(Game& game, float dt);  // the step of one that is shocked or controlled. False: it is neither
+    const char* shockDeath(const Game& game) const;
+    float shock_ = 0, leadYaw_ = 0;
+    bool controlled_ = false;
+    Vec3 lead_;
     void enter(Game& game, State s);
     void findPost(Game& game, const Entity& self);
     void perceive(Game& game, float dt);

@@ -43,6 +43,7 @@ struct GameInput {
     int weapon = -1;               // take this one of Inventory::weapons()
     bool nextAmmo = false;         // load another kind
     bool throwItem = false, nextThrowable = false;
+    bool nextScope = false;        // look closer through a scope, or not so close again
     bool melee = false;            // hit with what is in the hands; fists do that with `fire` too
     // While HudState::offer is set.
     bool accept = false, decline = false;
@@ -99,6 +100,13 @@ struct HudState {
     int weapons = 0;             // how many there are to choose from
     std::string throwable;       // empty: nothing to throw
     int throwables = 0, money = 0;
+    // Weapons with more to them.
+    bool scope = false;          // the picture is seen through a scope; draw one over it
+    int scopeLevel = 0, scopeLevels = 0;
+    float charge = 0;            // 0..1 while the trigger is held
+    float lock = 0;              // 0..1; at 1 the missile follows the machine at these angles from the middle of the view
+    float lockYaw = 0, lockPitch = 0;  // radians; left and up are positive
+    float heat = 0;              // 0..1 of a mounted gun
     int ammoKinds = 0, throwableKinds = 0;  // there are of each to choose from, what is loaded included
     // Somebody talks.
     std::string speaker, subtitle;
@@ -219,6 +227,20 @@ public:
     int give(const std::string& item, int count = 1, bool quiet = false);
     bool spend(const std::string& item, int count);  // false if there are not enough
     bool selectWeapon(const std::string& name);      // puts the other one away first
+    bool selectAmmo(const std::string& ammo);        // for the weapon in hand; false if there is none or it does not fit
+    bool choose(const std::string& weapon, const std::string& ammo);  // both at once; no ammunition: what is in it
+    // Weapons with all they can be loaded with, for a chooser.
+    struct Choice {
+        struct Rounds {
+            std::string ammo, name;
+            int count = 0;       // what is in the clip included
+            bool loaded = false;
+        };
+        std::string weapon, name;
+        bool held = false;
+        std::vector<Rounds> rounds;
+    };
+    std::vector<Choice> choices() const;
     bool selectThrowable(const std::string& name) { return inventory_.chooseThrowable(name); }
     const std::vector<Projectile>& flying() const { return flying_; }
 
@@ -246,7 +268,10 @@ public:
     Vec3 fireRays(const WeaponDef& weapon, Vec3 from, Vec3 direction, float spread);
     // The same of an enemy that is no Bandit: hits the player or what is behind him. True if it hit.
     bool shootAtPlayer(const WeaponDef& weapon, Vec3 from, Vec3 direction, EntityId by);
-    Vec3 assisted(Vec3 from, Vec3 direction) const;  // bent towards somebody close to it, as far as GameOptions says
+    // Bent towards somebody close to it, as far as GameOptions says: `share` of that, up to this distance.
+    Vec3 assisted(Vec3 from, Vec3 direction, float share = 1, float range = 1088) const;
+    bool control(Bandit& who);  // see GamePart::control
+    void electrify(const ProjectileDef& def, Vec3 at, EntityId by);  // everybody in the water there, if that is water
     void explode(const ProjectileDef& def, Vec3 at, EntityId by);
     void caught(const ProjectileDef& def);  // the player has it back
     bool coverTaken(Vec3 spot, EntityId by) const;
@@ -261,7 +286,7 @@ public:
     void music(const std::string& name, bool loop);                  // instead of what is playing
     // A shot through the level from a to b that was already found to miss or hit the player.
     void impact(const TraceHit& hit, bool quiet = false, bool mark = true);  // mark: a hole stays there
-    void tracer(Vec3 from, Vec3 to);
+    void tracer(Vec3 from, Vec3 to, Vec4 tint = {1, 0.85f, 0.5f, 0.8f}, float width = 1.6f);
     void flash(Vec3 at, float size);
     void glow(Vec3 at, float size, Vec4 tint, float seconds);  // light that fades, in any colour
     void puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds);
@@ -308,6 +333,10 @@ private:
     void keepCount();  // what is in the gun, in the inventory
     void hit();
     void fireGun();
+    void seekLock();
+    void turnBarrel();
+    Vec2 sway() const;  // yaw and pitch that an unsteady hand adds
+    const std::string& handsAlias(const std::string& alias) const;  // as this weapon calls it
     const Entity* container(Vec3 eye, Vec3 ahead) const;
     void take(const std::vector<LootItem>& items);
     void handle(const Event& e);
@@ -372,6 +401,8 @@ private:
     std::vector<Projectile> flying_;
     uint64_t soundOwner_ = 0;
     std::string switchTo_, throwing_;
+    EntityId lockOn_ = kNoEntity;
+    float lock_ = 0, barrelAt_ = 0, barrelSpeed_ = 0;
     float switchFor_ = 0, blowFor_ = 0, blowAt_ = 0, throwFor_ = 0, throwAt_ = 0, grenadeWait_ = 8;
     bool combatHeld_ = false, thrown_ = false;
     std::vector<Vec3> ride_;  // the rest of the zipline

@@ -1,0 +1,301 @@
+// Tests of the weapons with more to them than a trigger: scopes, bolts, charges, missiles, other ammunition. All made up.
+#include "engine/game/play/part.h"
+#include "engine/game/play/projectile.h"
+#include "engine/game/play/tests/rig.h"
+
+using namespace rage;
+using namespace rage::game;
+using namespace rig;
+
+namespace {
+
+constexpr float kTick = 1 / 60.0f;
+
+void arms(Rig& r) {
+    r.files["weapon/weapon/sniper"] =
+        "{ edit = { initialAmmoDecl = \"ammo/a\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"ammo/a\"; clipSize = 1; } } firingInterval = 1000;"
+        " isBoltAction = true; hasScopeUpgrade = true; ironSightZoom = { zoomedFOV = 50; zoomTime = 200; }"
+        " scopeZoom = { num = 2; item[0] = { zoomedFOV = 20; zoomTime = 100; hideHandsOnZoom = true; sensitivity_scale = 0.3; }"
+        " item[1] = { zoomedFOV = 7; zoomTime = 100; hideHandsOnZoom = true; sensitivity_scale = 0.1; } } } }";
+    r.files["weapon/weapon/bow"] =
+        "{ edit = { initialAmmoDecl = \"ammo/steel\"; silenced = true; validAmmoClips = { num = 3; item[0] = { validAmmoDecl = \"ammo/steel\"; clipSize = 1; }"
+        " item[1] = { validAmmoDecl = \"ammo/fuse\"; clipSize = 1; } item[2] = { validAmmoDecl = \"ammo/led\"; clipSize = 1; } } firingInterval = 300; } }";
+    r.files["ammo/ammo/steel"] = "{ edit = { projectileDecl = \"steel\"; } }";
+    r.files["ammo/ammo/fuse"] = "{ edit = { projectileDecl = \"fuse\"; } }";
+    r.files["ammo/ammo/led"] = "{ edit = { projectileDecl = \"led\"; } }";
+    r.files["projectile/steel"] = "{ edit = { hitscan = false; maxRange = 4000; damageDecl = \"steel\"; notHitscanInfo = { speed = 3000; entityDef = \"steel\"; physicsProperties = { noGravity = true; } } } }";
+    r.files["projectile/fuse"] =
+        "{ edit = { hitscan = false; maxRange = 4000; damageDecl = \"a\"; splashDamageDecl = \"bang\"; notHitscanInfo = { speed = 3000; entityDef = \"fuse\"; grenadeInfo = { maxDetonationDelay = 1500; }"
+        " physicsProperties = { noGravity = true; } } } }";
+    r.files["entitydef/steel"] = "{ class = \"idProjectile_Arrow\"; edit = { inventoryItem = \"ammo/steel\"; breakChance = 0; } }";
+    r.files["entitydef/fuse"] = "{ class = \"idProjectile_Arrow\"; edit = { } }";
+    r.files["damage/steel"] = "{ edit = { maxDamage = 40; } }";
+    r.files["damage/bang"] = "{ edit = { maxDamage = 200; radius = 200; } }";
+
+    r.files["weapon/weapon/big"] =
+        "{ edit = { initialAmmoDecl = \"ammo/big\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"ammo/big\"; clipSize = 5; } } firingInterval = 500; } }";
+    r.files["ammo/ammo/big"] = "{ edit = { projectileDecl = \"big\"; chargeFire = true; chargeTime = 1000; } }";
+    r.files["projectile/big"] = "{ edit = { hitscan = false; damageDecl = \"a\"; splashDamageDecl = \"bang\"; fxDecl = \"weapon/plasma\"; notHitscanInfo = { speed = 1500; physicsProperties = { noGravity = true; } } } }";
+
+    r.files["weapon/weapon/tube"] =
+        "{ edit = { initialAmmoDecl = \"ammo/seeker\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"ammo/seeker\"; clipSize = 3; } } firingInterval = 500; lockTime = 1; lockAngle = 30; unlockYaw = 40; } }";
+    r.files["ammo/ammo/seeker"] = "{ edit = { projectileDecl = \"seeker\"; lockableTypes = { num = 1; item[0] = \"idThing\"; } } }";
+    r.files["projectile/seeker"] = "{ edit = { hitscan = false; maxRange = 6000; damageDecl = \"steel\"; notHitscanInfo = { speed = 800; useLocking = true; entityDef = \"seeker\"; physicsProperties = { noGravity = true; } } } }";
+    r.files["entitydef/seeker"] = "{ class = \"idProjectile_Rocket\"; edit = { maxTurnRadius = 180; } }";
+
+    r.files["weapon/weapon/three"] =
+        "{ edit = { initialAmmoDecl = \"ammo/three\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"ammo/three\"; clipSize = 4; } } firingInterval = 200; } }";
+    r.files["ammo/ammo/three"] = "{ edit = { projectileDecl = \"three\"; } }";
+    r.files["projectile/three"] = "{ edit = { damageDecl = \"r\"; spawnCount = 3; burstDuration = 300; } }";
+    r.files["projectile/through"] = "{ edit = { damageDecl = \"r\"; hitscan_till_solid = true; } }";
+    r.files["ammo/ammo/through"] = "{ edit = { projectileDecl = \"through\"; } }";
+    r.files["weapon/weapon/through"] =
+        "{ edit = { initialAmmoDecl = \"ammo/through\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"ammo/through\"; clipSize = 9; } } firingInterval = 200; } }";
+}
+
+std::string guy(const std::string& name, int x, int y, const std::string& more, int fx = 1, int fy = 0) {
+    return entity(name, "idAI2", at(x, y, 0) + facing(fx, fy) + more);
+}
+GameInput press(bool GameInput::*button) {
+    GameInput in;
+    in.*button = true;
+    return in;
+}
+
+// A ball in the air that counts what it is hit by.
+class Ball : public GamePart, public Target {
+public:
+    static Vec3 place;
+    static float taken;
+    static int hits;
+    const char* name() const override { return "ball"; }
+    void step(Game&, const GameInput&) override {}
+    void targets(Game&, std::vector<Target*>& out) override { out.push_back(this); }
+    EntityId entity() const override { return EntityId(1); }
+    Vec3 middle() const override { return place; }
+    float radius() const override { return 30; }
+    bool hitBy(Vec3 a, Vec3 b, float& fraction, Vec3& normal) const override {
+        const Vec3 d = b - a;
+        const float l = dot(d, d), t = l > 0 ? clampf(dot(place - a, d) / l, 0, 1) : 0;
+        normal = {-1, 0, 0};
+        fraction = t;
+        return length(a + d * t - place) < 30;
+    }
+    void struck(Game&, const Harm& h, Vec3, Vec3, EntityId) override { taken += h.damage, ++hits; }
+};
+Vec3 Ball::place;
+float Ball::taken = 0;
+int Ball::hits = 0;
+
+}  // namespace
+
+TEST(scopes_come_closer_in_steps) {
+    Rig r;
+    arms(r);
+    CHECK(r.start(""));
+    WeaponDef w;
+    CHECK(readWeapon(*r.assets.decls, "weapon/sniper", w));
+    CHECK(w.scopes.size() == 2 && w.scoped && w.boltAction);
+    CHECK_NEAR(w.scopes[1].fov, radians(7.0f), 1e-5);
+    Gun g;
+    g.equip(w, 1, 5, 0.5f);
+    g.nextScope();
+    CHECK(g.scope() == 0);  // not while it is at the hip
+    for (int i = 0; i < 60; ++i) g.step(kTick, false, false, true);
+    CHECK_NEAR(g.zoom(), 1, 1e-4);
+    CHECK_NEAR(g.zoomFov(), radians(20.0f), 1e-3);
+    g.nextScope();
+    for (int i = 0; i < 60; ++i) g.step(kTick, false, false, true);
+    CHECK(g.scope() == 1 && g.zoomTurn() < 0.2f);
+    CHECK_NEAR(g.zoomFov(), radians(7.0f), 1e-3);
+    // The bolt is worked without looking up.
+    CHECK(g.step(kTick, true, false, true).fired);
+    bool reloaded = false;
+    for (int i = 0; i < 120; ++i) reloaded |= g.reloading(), g.step(kTick, false, false, true), CHECK(g.zoom() > 0.99f);
+    CHECK(reloaded && g.clip() == 1 && g.reserve() == 4);
+    for (int i = 0; i < 60; ++i) g.step(kTick, false, false, false);
+    CHECK(g.zoom() == 0 && g.scope() == 0);
+    // No scope that shows less than the sights do.
+    r.files["weapon/weapon/wide"] =
+        "{ edit = { hasScopeUpgrade = true; ironSightZoom = { zoomedFOV = 50; } scopeZoom = { num = 1; item[0] = { zoomedFOV = 60; hideHandsOnZoom = true; } } } }";
+    CHECK(readWeapon(*r.assets.decls, "weapon/wide", w) && w.scopes.empty() && !w.scoped);
+}
+
+TEST(the_game_shows_a_scope) {
+    Rig r;
+    arms(r);
+    CHECK(r.start(""));
+    CHECK(r.game->give("weapon/sniper") == 1 && r.game->selectWeapon("weapon/sniper"));
+    r.run(2);
+    CHECK(!r.game->hud().scope);
+    GameInput aim = press(&GameInput::aim);
+    r.run(1, aim);
+    CHECK(r.game->hud().scope && r.game->hud().scopeLevels == 2 && r.game->hud().scopeLevel == 0);
+    aim.nextScope = true;
+    r.run(kTick, aim);
+    aim.nextScope = false;
+    r.run(1, aim);
+    CHECK(r.game->hud().scopeLevel == 1);
+    r.run(1);
+    CHECK(!r.game->hud().scope);
+}
+
+TEST(a_charge_needs_the_trigger_held) {
+    Rig r;
+    arms(r);
+    CHECK(r.start(""));
+    WeaponDef w;
+    CHECK(readWeapon(*r.assets.decls, "weapon/big", w));
+    CHECK_NEAR(w.chargeSeconds, 1, 1e-4);
+    CHECK(!w.hitscan && w.shine == WeaponDef::Shine::Plasma);
+    Gun g;
+    g.equip(w, 5, 0, 1);
+    int fired = 0, started = 0, stopped = 0;
+    const auto hold = [&](int n, bool down) {
+        for (int i = 0; i < n; ++i) {
+            const Gun::Result a = g.step(kTick, down, false, false);
+            fired += a.fired, started += a.chargeStarted, stopped += a.chargeStopped;
+        }
+    };
+    hold(30, true);
+    CHECK(started == 1 && g.charge() > 0.4f && g.charge() < 0.6f);
+    hold(10, false);
+    CHECK(fired == 0 && stopped == 1 && g.charge() == 0 && g.clip() == 5);
+    hold(70, true);
+    CHECK(fired == 1 && g.clip() == 4);
+    hold(60, true);
+    CHECK(fired == 1);  // one pull, one shot
+}
+
+TEST(a_burst_goes_on_by_itself) {
+    Rig r;
+    arms(r);
+    CHECK(r.start(""));
+    WeaponDef w;
+    CHECK(readWeapon(*r.assets.decls, "weapon/three", w));
+    CHECK(w.burstShots == 3 && w.pellets == 1);
+    Gun g;
+    g.equip(w, 4, 0, 1);
+    int fired = 0;
+    for (int i = 0; i < 60; ++i) fired += g.step(kTick, i == 0, false, false).fired;
+    CHECK(fired == 3 && g.clip() == 3 && !g.bursting());
+}
+
+TEST(some_rounds_go_through_people) {
+    for (const char* weapon : {"weapon/through", "weapon/rifle"}) {
+        Rig r;
+        arms(r);
+        CHECK(r.start(guy("one", 300, 0, "health = 90;") + guy("two", 420, 0, "health = 90;")));
+        CHECK(r.game->give(weapon) == 1 && r.game->selectWeapon(weapon));
+        r.run(1.5);
+        r.shoot(r.bandit("one").chest());
+        CHECK(r.logged("hit one") >= 1);
+        CHECK((r.logged("hit two") >= 1) == (std::string(weapon) == "weapon/through"));
+    }
+}
+
+TEST(bolts_stay_and_come_back) {
+    Rig r;
+    arms(r);
+    CHECK(r.start(""));
+    ProjectileDef d;
+    CHECK(readProjectile(*r.assets.decls, "steel", d));
+    CHECK(d.sticks && d.straight && !d.delayed && d.breaks == 0 && d.item == "ammo/steel");
+    CHECK(r.game->give("weapon/bow") == 1 && r.game->give("ammo/steel", 3) == 3 && r.game->selectWeapon("weapon/bow"));
+    r.run(1.5);
+    r.game->placePlayer({1700, 0, 0}, 0);
+    r.shoot({2000, 0, 60});
+    r.run(1.5);
+    CHECK(r.game->flying().size() == 1 && r.game->flying()[0].stuck());
+    CHECK_NEAR(r.game->flying()[0].position().x, 2000, 12);
+    const auto rounds = [&] { return r.game->inventory().count("ammo/steel") + r.game->gun().clip(); };
+    const int before = rounds();
+    r.game->placePlayer({1960, 0, 0}, 0);
+    r.run(1);
+    CHECK(r.game->flying().empty() && rounds() == before + 1);
+}
+
+TEST(a_fuse_burns_in_whom_it_hit) {
+    Rig r;
+    arms(r);
+    CHECK(r.start(guy("one", 700, 0, "health = 150;") + guy("two", 790, 0, "health = 150;")));
+    CHECK(r.game->give("weapon/bow") == 1 && r.game->give("ammo/fuse", 3) == 3 && r.game->selectWeapon("weapon/bow"));
+    r.run(1.5);
+    CHECK(r.game->selectAmmo("ammo/fuse") && !r.game->selectAmmo("ammo/led") && !r.game->selectAmmo("ammo/nothing"));
+    r.run(2.5);
+    r.shoot(r.bandit("one").chest());
+    r.run(0.4);
+    CHECK(r.logged("hit one") == 1 && !r.bandit("one").dead() && r.logged("explosion") == 0);
+    CHECK(r.game->flying().size() == 1 && r.game->flying()[0].stuck());
+    r.run(1.5);
+    CHECK(r.logged("explosion") == 1 && r.bandit("one").dead() && r.bandit("two").dead() && r.game->flying().empty());
+}
+
+TEST(there_is_a_choice_of_weapons_and_rounds) {
+    Rig r;
+    arms(r);
+    CHECK(r.start(""));
+    CHECK(r.game->give("weapon/bow") == 1 && r.game->give("ammo/fuse", 2) == 2 && r.game->give("ammo/steel", 4) == 4 && r.game->selectWeapon("weapon/bow"));
+    r.run(1.5);
+    const auto bow = [&] {
+        for (Game::Choice& c : r.game->choices())
+            if (c.weapon == "weapon/bow") return c;
+        return Game::Choice();
+    };
+    const auto total = [&](const char* ammo) {
+        for (const Game::Choice::Rounds& k : bow().rounds)
+            if (k.ammo == ammo) return k.count;
+        return -1;
+    };
+    CHECK(bow().held && bow().rounds.size() == 2 && bow().rounds[0].loaded && !bow().rounds[1].loaded);
+    const int steel = total("ammo/steel");
+    CHECK(total("ammo/fuse") == 2 && steel >= 4 && total("ammo/led") == -1);
+    CHECK(r.game->selectAmmo("ammo/fuse"));
+    r.run(2.5);
+    CHECK(total("ammo/fuse") == 2 && total("ammo/steel") == steel);  // nothing is lost by it
+    CHECK(!bow().rounds[0].loaded && bow().rounds[1].loaded && r.game->gun().clip() == 1);
+    // Another weapon, and back to this one with other rounds.
+    CHECK(r.game->choose("weapon/pistol", "") || r.game->give("weapon/pistol") == 1);
+    CHECK(r.game->choose("weapon/pistol", ""));
+    r.run(2.5);
+    CHECK(!bow().held && !r.game->choose("weapon/bow", "ammo/led") && !r.game->choose("weapon/none", ""));
+    CHECK(r.game->choose("weapon/bow", "ammo/steel"));
+    r.run(3);
+    CHECK(bow().held && bow().rounds[0].loaded && total("ammo/steel") == steel && total("ammo/fuse") == 2);
+}
+
+TEST(missiles_follow_what_they_locked_on) {
+    Ball::place = {1500, 500, 300}, Ball::taken = 0, Ball::hits = 0;
+    Rig r;
+    arms(r);
+    GameOptions o;
+    o.part = [] { return std::unique_ptr<GamePart>(std::make_unique<Ball>()); };
+    CHECK(r.start("", o));
+    CHECK(r.game->give("weapon/tube") == 1 && r.game->selectWeapon("weapon/tube"));
+    r.run(1.5);
+    CHECK(r.game->hud().lock >= 1);
+    CHECK(r.game->hud().lockYaw > 0.2f && r.game->hud().lockPitch > 0);
+    // Straight ahead, not at it.
+    r.shoot({2000, 0, 60});
+    r.run(3);
+    CHECK(Ball::hits == 1);
+    CHECK_NEAR(Ball::taken, 40, 1e-3);
+    // Looking away loses it.
+    r.game->placePlayer({0, 0, 0}, kPi);
+    r.run(1);
+    CHECK(r.game->hud().lock == 0);
+}
+
+TEST(current_makes_people_cramp) {
+    Rig r;
+    arms(r);
+    CHECK(r.start(guy("guy", 400, 0, carries("weapon/pistol") + "health = 200;", -1)));
+    r.bandit("guy").shock(*r.game, 1);
+    r.log.clear();
+    r.run(0.8);
+    CHECK(r.bandit("guy").shocked() && r.logged("Damaged player1") == 0);
+    r.run(0.5);
+    CHECK(!r.bandit("guy").shocked());
+    // Without a model there is nobody to lead, and nothing happens.
+    CHECK(!r.bandit("guy").canBeControlled(*r.game) && !r.game->control(r.bandit("guy")));
+}
