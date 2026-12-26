@@ -38,7 +38,7 @@ std::unique_ptr<FighterKind> makeSentrybot(DeclLibrary& decls, const Field& edit
         t.interval = std::clamp(weapon.interval, 0.05f, 0.5f);
         t.burstLeast = std::clamp(weapon.burstMin, 0.5f, 3.0f), t.burstMost = std::clamp(weapon.burstMax, t.burstLeast, 3.0f);
         t.restLeast = std::max(1.0f, weapon.pauseMin), t.restMost = std::max(t.restLeast, weapon.pauseMax);
-        t.wide = 6, t.narrow = 2.5f, t.walksFiring = t.circles = true;
+        t.wide = 16, t.narrow = 5, t.stray = 66, t.least = close, t.late = 0.3f, t.circles = true;
     }
     t.dodgeLeft = "combat/dodgeleft", t.dodgeRight = "combat/dodgeright";
     t.dodgeChance = 0.35f, t.dodgeLeastWait = std::max(1.5f, d.seconds("minAimDodgeInterval", 1.5f)), t.dodgeMostWait = t.dodgeLeastWait + 3;

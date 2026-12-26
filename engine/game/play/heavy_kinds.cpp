@@ -38,11 +38,12 @@ std::unique_ptr<FighterKind> makeHeavy(DeclLibrary& decls, const Field& edit, co
         // Minigun and plasma rifle: warms up, sweeps, cools down. The decls would have it fire for ever.
         t.into = at + "shootinto", t.cycle = at + "shootcycle", t.out = at + "shootout";
         t.interval = std::clamp(weapon.interval, 0.05f, 1.0f);
-        t.burstLeast = 2.5f, t.burstMost = 4, t.restLeast = 1.2f, t.restMost = 2.2f;
-        t.wide = weapon.hitscan ? 5 : 3, t.narrow = weapon.hitscan ? 1.8f : 0.8f;
+        t.burstLeast = 2, t.burstMost = 3.2f, t.restLeast = 1.2f, t.restMost = 2.2f;
+        // A third of it hits somebody who stands there, and little of it somebody who runs across.
+        t.wide = weapon.hitscan ? 16 : 4, t.narrow = weapon.hitscan ? 5 : 1.5f, t.stray = weapon.hitscan ? 66 : 20, t.late = weapon.hitscan ? 0.3f : 0.15f;
         t.far_ = std::min(t.far_, 800.0f), t.near_ = std::max(t.near_, 250.0f);
     } else {
-        t.shoot = at + "shoot", t.shootAt = 19 / 30.0f;
+        t.shoot = at + "shoot", t.shootAt = 19 / 30.0f, t.late = weapon.hitscan ? 0.2f : 0;
         t.restLeast = weapon.pauseMin, t.restMost = weapon.pauseMax;
         t.narrow = 0.5f;
         if (weapon.interval > 1.9f) t.restLeast = std::max(t.restLeast, weapon.interval - 1.9f), t.restMost = std::max(t.restMost, t.restLeast + 0.5f);

@@ -34,7 +34,8 @@ struct BruteTable {
     float burstLeast = 2, burstMost = 3;     // seconds
     float restLeast = 1, restMost = 2;       // after a shot or burst
     float wide = 4, narrow = 1.5f, settle = 1.5f;  // degrees of spread at first, and after so many seconds
-    bool walksFiring = false;
+    float late = 0;                          // see KindOrder
+    float stray = 0;                         // shots of a burst go at least so many units wide at the enemy
 
     // To walk about.
     bool backsOff = false;   // when closer than near_
