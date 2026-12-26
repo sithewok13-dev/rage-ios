@@ -114,3 +114,20 @@ TEST(a_dead_man_does_nothing_more) {
     r.run(3);
     CHECK(r.logged("gate_opens") == 0);
 }
+
+TEST(one_who_is_sent_to_look_for_the_player_leaves_its_scene) {
+    Rig r;
+    CHECK(r.start(guard({kStubborn, {"Wait", {number(-1)}}}) + kGate + entity("scene", "idTarget_ActionScript", target("guard") + list({{"SearchToTarget", {text("$player1")}}, kOpen}))));
+    r.run(1);
+    CHECK(r.bandit("guard").ordered() && !r.bandit("guard").fighting());
+    r.game->world().activateByName("scene", r.game->world().player());
+    r.run(0.5);
+    CHECK(!r.bandit("guard").ordered() && r.bandit("guard").fighting());
+}
+
+TEST(clips_that_are_not_there_hold_nobody_up) {
+    Rig r;
+    CHECK(r.start(guard({kStubborn, {"StartAnim", {text("web/body/set/jump"), "", ""}}, {"WaitForTraversalAnim", {text("web/body/set/jump")}}, {"SetEnemy", {text("nobody")}}, {"SetAccuracy", {""}}, kOpen}) + kGate));
+    r.run(1);
+    CHECK(r.logged("gate_opens") == 1 && r.logged("left out") == 0);
+}

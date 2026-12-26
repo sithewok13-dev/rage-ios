@@ -851,9 +851,6 @@ void Game::handle(const Event& e) {
     }
     sides_->event(*world_, e);
     if (e.type == Event::Type::Signal && e.text == "swapFaction") mix();
-    // Somebody comes for the player, wherever he is.
-    if (e.type == Event::Type::Signal && self && e.text == "let go")
-        if (Bandit* b = banditAt(e.entity)) b->hear(*this, motion_.feet);
     if (e.type == Event::Type::Signal && self && e.text == "aiEvent") {
         for (const std::unique_ptr<Bandit>& b : bandits_)
             if (const Entity* o = world_->get(b->entity()); o && o->present() && !b->dead() && length(b->feet() - self->origin) < e.value) b->hear(*this, self->origin);
