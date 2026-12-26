@@ -32,6 +32,13 @@ bool isOpenCountry(const std::string& map) {
     return map.substr(name + 1) == map.substr(folder == std::string::npos ? 0 : folder + 1, name - (folder == std::string::npos ? 0 : folder + 1));
 }
 
+// The same name for a level that a job writes as "maps/game/x/y.map".
+std::string levelOf(const std::string& written) {
+    std::string map = lowerName(written);
+    if (map.compare(0, 5, "maps/") == 0) map.erase(0, 5);
+    return map.substr(0, map.find('.'));
+}
+
 }  // namespace
 
 Story::Story(DeclLibrary& decls) : decls_(decls), jobs_(decls) {}
@@ -292,7 +299,7 @@ const std::string& Story::placeOf(World& world, const std::string& job) {
         for (const Entity& e : world.entities()) {
             if (!e.active || seen.count(lowerName(e.name))) continue;
             if (std::none_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return front.count(lowerName(t)) != 0; })) continue;
-            if (e.clip) return it->second = e.name;
+            if (e.clip || world.promptOf(e)) return it->second = e.name;
             before.insert(lowerName(e.name));
         }
         front = std::move(before);
@@ -343,6 +350,19 @@ Objective Story::objective(World& world) {
             return name && *name == found;
         });
     };
+    // Inside a place that an optional job is all about, without a note of its own, that comes first.
+    for (const auto& [name, state] : jobs_.states()) {
+        const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
+        if (!job || job->text("edit.jobType").compare(0, 16, "JOBTYPE_OPTIONAL") != 0 || !job->list("edit.jobNoteInfo.acceptJobNotes").empty()) continue;
+        const std::vector<std::string> about = job->names("edit.relevantMaps");
+        if (about.size() != 1 || levelOf(about[0]) != lowerName(world.map())) continue;
+        for (const Field* c : job->list("edit.completion"))
+            if (o.noteKey.empty() && c->text("completion") == "JOBCOMPLETE_TRIGGER") o.noteKey = c->text("triggerMessage");
+        if (o.noteKey.empty()) continue;
+        o.job = name;
+        if (const Entity* e = world.find(placeOf(world, name)); e && e->present() && !(e->logic && e->logic->idle())) there(e);
+        return o;
+    }
     // The newest note, but a job may leave one about another that nobody took.
     std::string newest;
     for (const std::string& n : jobs_.notes()) {
@@ -470,11 +490,7 @@ Objective Story::objectiveOf(World& world, const std::string& newest) {
     if (const Entity* e = byTrigger ? world.find(placeOf(world, o.job)) : nullptr; e && e->present() && !(e->logic && e->logic->idle()) && there(e)) return o;
     // The level it is about, unless this is the one.
     std::set<std::string> maps;
-    for (std::string map : job->names("edit.relevantMaps")) {
-        map = lowerName(map);
-        if (map.compare(0, 5, "maps/") == 0) map.erase(0, 5);
-        maps.insert(map.substr(0, map.find('.')));
-    }
+    for (const std::string& map : job->names("edit.relevantMaps")) maps.insert(levelOf(map));
     if (!maps.count(map_)) wayOut([&](const std::string& map) { return maps.count(map) != 0; });
     return o;
 }

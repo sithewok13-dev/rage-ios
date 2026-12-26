@@ -134,6 +134,8 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         noWay_ = !nav.empty() && !nav.findPath(feet, goal, o, scratch_, path_);
         // Somebody in a doorway may move on.
         if (noWay_ && obstacles.size() > things) o.obstacleCount = things, noWay_ = !nav.findPath(feet, goal, o, scratch_, path_);
+        // Some shafts are to be jumped into.
+        if (noWay_) o.maxDrop = 420, noWay_ = !nav.findPath(feet, goal, o, scratch_, path_);
         pathGoal_ = goal, next_ = 1, repath_ = 1;
     }
     Vec3 to = goal;

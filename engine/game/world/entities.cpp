@@ -100,6 +100,18 @@ class HurtTriggerLogic : public TriggerLogic {
     }
 };
 
+// idTrigger_Facing: only for a player who looks at the facingTarget. How far beside it is close enough is a guess: its
+// radius, or 25 degrees. Looking up and down is not known here.
+class FacingTriggerLogic : public TriggerLogic {
+    bool allowed(World& world, Entity& self) override {
+        const Entity *to = world.find(self.fields.text("facingTarget")), *who = world.get(world.player());
+        if (!to || !who) return true;
+        const Vec3 d{to->origin.x - who->origin.x, to->origin.y - who->origin.y, 0};
+        const float away = length(d), ahead = dot(d, who->axis.x), beside = std::fabs(dot(d, who->axis.y));
+        return away < 1 || (ahead > 0 && (beside < float(to->fields.number("radius.value")) || ahead > 0.906f * away));
+    }
+};
+
 // ---- Conditions on the player.
 
 const std::pair<const char*, JobState> kJobStatus[] = {{"JOBSTATUS_NONE", JobState::None},
@@ -117,8 +129,10 @@ JobState jobStatus(const Field& f, std::string_view key, JobState fallback) {
 
 // The required...List fields of the TestPlayerState classes. A job passes when it is accepted at least,
 // unless a minimum or maximum says otherwise: the maps write out NONE where it may be untouched. A game
-// state passes at 0 (both follow from which values are left out).
+// state passes at 0 (both follow from which values are left out). The package with the sewers belongs to every copy of the
+// PC game; if its files are missing that is said when the player wants to go there.
 bool playerPasses(World& world, const Field& f) {
+    if (!f.names("requiredDLCStateList").empty() && f.boolean("fireOnDLCStateFail")) return false;
     for (const Field* j : f.list("requiredJobsList")) {
         const JobState s = world.jobs().state(j->text("job"));
         const JobState lo = jobStatus(*j, "minStatus", JobState::Accepted), hi = jobStatus(*j, "maxStatus", JobState::Completed);
@@ -763,6 +777,7 @@ void registerMissionClasses(World& w) {
     w.registerClass("idPlayerStart", make<InertLogic>());
     w.registerClass("idTrigger", make<TriggerLogic>());
     w.registerClass("idTrigger_Hurt", make<HurtTriggerLogic>());
+    w.registerClass("idTrigger_Facing", make<FacingTriggerLogic>());
     w.registerClass("idTarget_Count", make<CountLogic>());
     w.registerClass("idTarget_Show", make<ShowHideLogic>(false));
     w.registerClass("idTarget_Hide", make<ShowHideLogic>(true));

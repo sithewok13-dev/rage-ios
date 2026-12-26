@@ -283,6 +283,11 @@ TEST(a_way_without_its_files_says_so) {
     CHECK(t.game().hud().text.find("virtualtextures/cave.pages") != std::string::npos);
 }
 
+TEST(the_picture_of_a_sewer_is_in_the_file_they_share) {
+    CHECK(Campaign::pagesOf("game/wasteland1/sewer_level_03") == "dlc/dlc2/virtualtextures/sewer_boneyard_export");
+    CHECK(Campaign::pagesOf("game/town") == "virtualtextures/town");
+}
+
 TEST(a_damaged_save_leaves_the_campaign_alone) {
     Trip t;
     CHECK(t.enter());
