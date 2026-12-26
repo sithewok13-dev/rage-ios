@@ -377,6 +377,8 @@ private:
     EntityId rideOn_ = kNoEntity;
     float rideSpeed_ = 0;
     Vec3 safePlace_;
+    EntityId safeOn_ = kNoEntity;  // a lift for one; then safeLocal_ is the place on it
+    Vec3 safeLocal_;
     float safeYaw_ = 0, deadFor_ = 0;
 
     // Mission.

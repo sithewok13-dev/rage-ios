@@ -195,6 +195,9 @@ void Game::placePlayer(Vec3 feet, float yaw) {
 
 void Game::checkpoint() {
     safePlace_ = motion_.feet;
+    const Entity* on = solids_ && !driving() ? world_->get(solids_->under(tuning_.capsule, motion_.feet)) : nullptr;
+    safeOn_ = on ? on->id : kNoEntity;
+    if (on) safeLocal_ = on->axis.toLocal(motion_.feet - on->origin);
     safeYaw_ = yaw_;
     calmFor_ = 0;
 }
@@ -324,7 +327,9 @@ void Game::step(const GameInput& input) {
     const Vec3 wasAt = floor ? floor->origin : Vec3{};
     const Axis wasTurned = floor ? floor->axis : Axis();
     world_->step();
-    if (floor && floor->present()) {
+    // Unless a script has just put him somewhere else.
+    const Entity* me = world_->get(world_->player());
+    if (floor && floor->present() && me && lengthSq(me->origin - motion_.feet) < 0.01f) {
         const Vec3 to = floor->origin + floor->axis.toWorld(wasTurned.toLocal(motion_.feet - wasAt)), by = to - motion_.feet;
         // Not when it was put somewhere else at once.
         const Vec3 ahead = floor->axis.toWorld(wasTurned.toLocal({1, 0, 0}));
@@ -694,6 +699,7 @@ void Game::respawn() {
         log("respawn");
         return;
     }
+    if (const Entity* on = world_->get(safeOn_); on && on->present()) safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
     placePlayer(safePlace_, safeYaw_);
     // The place may have been reached crouching.
     Contact c;

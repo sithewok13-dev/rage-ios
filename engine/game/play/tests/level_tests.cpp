@@ -129,6 +129,38 @@ TEST(a_lift_takes_the_player_along) {
     CHECK(std::fabs(r.game->playerFeet().z - before.z) < 3);
 }
 
+TEST(who_dies_on_a_lift_wakes_up_on_it) {
+    Rig r;
+    CHECK(r.start(entity("lift", "idMover", at(0, 0, -60) + "clipModelInfo = { clipModelName = \"test/crate\"; } ")));
+    r.game->placePlayer({0, 0, 32}, 0);
+    r.run(8);  // a quiet moment to come back to
+    const float before = r.game->playerFeet().z;
+    Entity* e = r.game->world().find("lift");
+    MoverLogic* m = moverOf(e);
+    m->setTimes(2, 0.5f, 0.5f), m->moveTo(r.game->world(), *e, e->origin + Vec3{0, 0, 600});
+    r.run(1.5);
+    r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+    for (int i = 0; i < 20 * 60 && (i < 60 || !r.game->playerAlive()); ++i) r.game->step({});
+    r.run(1);
+    CHECK(r.game->playerAlive() && std::fabs(r.game->playerFeet().z - before - 600) < 3);
+}
+
+TEST(a_lift_lets_go_of_whom_a_script_takes_away) {
+    Rig r;
+    CHECK(r.start(entity("lift", "idMover", at(0, 0, -60) + "clipModelInfo = { clipModelName = \"test/crate\"; } ") + entity("later", "idTarget_Count", "delay = 0.2; targets = { num = 1; item[0] = \"away\"; } ") +
+                  entity("away", "idTarget_Teleport", at(300, 0, 0) + "targetActivator = true; ")));
+    r.game->placePlayer({0, 0, 32}, 0);
+    r.run(0.5);
+    World& w = r.game->world();
+    Entity* e = w.find("lift");
+    MoverLogic* m = moverOf(e);
+    m->setTimes(2, 0, 0), m->moveTo(w, *e, e->origin + Vec3{0, 0, 200});
+    r.run(0.5);
+    w.activateByName("later", w.player());
+    r.run(0.5);
+    CHECK(std::fabs(r.game->playerFeet().x - 300) < 2 && r.game->playerFeet().z < 20);
+}
+
 TEST(a_script_holds_and_spares_the_player) {
     Rig r;
     CHECK(r.start(""));
