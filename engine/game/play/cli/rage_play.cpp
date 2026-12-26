@@ -139,6 +139,7 @@ const char* kUsage =
     "  who | things                print who can be talked to, and what the player has\n"
     "  follow [SECONDS [FIGHT]]    walk where the arrow leads, as a person would\n"
     "  arrow [SECONDS]             the same all the way, with the vehicle where the arrow leads to it\n"
+    "  errand [SECONDS]            all that is asked for here: fights, follows the arrow and takes or uses what it leads to\n"
     "  route                       print the way that the arrow follows\n"
     "  expect job NAME STATE | alive | dead | kills N | phase NAME | map NAME | item NAME N | driving yes|no |\n"
     "         way ENTITY|vehicle|no      where the arrow leads, within 5 m\n"
@@ -548,6 +549,7 @@ int main(int argc, char** argv) {
     std::vector<std::pair<size_t, size_t>> since;  // the commands from there on
     size_t begun = 0, triedUpTo = 0;
     int diedBefore = 0, attempts = 0;
+    double errandEnd = std::numeric_limits<double>::infinity();  // of the errand under way
     bool trying = false;
     auto fail = [&](const std::string& what) {
         if (trying) return void(std::printf("%8.2f  not yet: %s\n", s.game->seconds(), what.c_str()));
@@ -1822,6 +1824,25 @@ int main(int argc, char** argv) {
                 }
             }
             if (!s.game->leaving() && (!s.game->hud().way || s.game->driving() || (!atGoal() && !byCar))) fail("arrow: did not arrive"), s.state();
+        } else if (c == "errand") {
+            // All that a mission asks for in one place: whoever is near first, then what the arrow leads to, and the way there.
+            const double end = std::isfinite(errandEnd) ? errandEnd : s.game->seconds() + double(number(600));
+            errandEnd = std::numeric_limits<double>::infinity();
+            if (s.game->leaving() || !before(end)) continue;
+            const Objective o = s.campaign ? s.campaign->story().objective(s.game->world()) : Objective();
+            const Entity* const e = s.game->world().get(o.entity);
+            const bool use = e && e->present() && (s.game->world().promptOf(*e) || !e->fields.text("inventoryDecl").empty()) && length(e->origin - s.game->playerFeet()) < 400;
+            if (e && atGoal() && length(o.place - s.game->playerFeet()) < 300 && !s.bot->nearest(true) && e->className.find("ransition") != std::string::npos) continue;  // the way out
+            std::vector<std::string> next;
+            if (!s.game->playerAlive() || s.game->phase() != Game::Phase::Playing) next = {"wait", "1"};
+            else if (s.bot->nearest(true)) next = {"hunt", "30", "wait", "0.5"};
+            else if (use) next = {"try", "fetch", "8", "wait", "1"};
+            else if (atGoal() && !s.game->hud().prompt.empty()) next = {"use", "wait", "2"};
+            else if (atGoal() || !s.game->hud().way) next = {"wait", "1", "try", "hunt", "20"};
+            else next = {"try", "arrow", std::to_string(std::max(5, int(std::min(end - s.game->seconds(), 60.0))))};
+            next.push_back("errand");
+            todo.insert(todo.begin() + std::ptrdiff_t(at), next.begin(), next.end());
+            errandEnd = end;
         } else if (c == "fetch") {
             // What the arrow leads to, and what has to be opened for it.
             const double end = s.game->seconds() + double(number(20));

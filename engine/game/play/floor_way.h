@@ -77,6 +77,7 @@ private:
     bool passes(Vec3 from, Vec3 to, bool car = false) const;
     static bool meets(Vec3 from, Vec3 to, const Shut& s, bool car);
     float barred(Vec3 from, Vec3 to, bool car = false) const;  // what going there costs more
+    float toll(Vec3 from, Vec3 to, bool car = false) const;    // the same on the way, where something long is paid for once
     bool straight(Vec3 from, Vec3 to) const;
     void offer(Vec3 at, float cost, int32_t next, bool car = false);
     int32_t cellAt(Vec3 from) const;

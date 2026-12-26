@@ -78,7 +78,7 @@ void Openers::read(std::string_view script) {
             const size_t at = s.find_first_not_of(" \t", end);
             bool does = false;
             if (at != s.npos && s[at] == '.')
-                for (const std::string_view what : {".open", ".activate", ".move", ".moveto", ".hide", ".remove"})
+                for (const std::string_view what : {".open", ".activate", ".move", ".moveto", ".hide", ".remove", ".rotate", ".rotateonce", ".rotatedownto"})
                     does |= lowerName(s.substr(at, what.size())) == what && at + what.size() < s.size() && !letter(s[at + what.size()]);
             const size_t open = s.find_last_not_of(" \t", i - 1);
             does |= open != s.npos && s[open] == '(' && wordBefore(s, open) == "sys.trigger";

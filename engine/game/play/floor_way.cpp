@@ -9,7 +9,7 @@ namespace {
 
 constexpr float kSquare = 32;
 constexpr float kStepUp = 20, kHead = 70, kSide = 12;
-constexpr float kDrop = 230, kDropCost = 250, kLinkCost = 200, kShutCost = 8000, kForGoodCost = 100000;
+constexpr float kDrop = 230, kDropCost = 250, kLinkCost = 200, kShutCost = 8000, kForGoodCost = 100000, kWithinCost = 4;
 constexpr float kLeap = 165, kLeapUp = 28, kLeapDown = 200, kLeapHigh = 40, kLeapCost = 600;  // at a run
 constexpr float kFloor = 0.6f;      // how level the ground must be
 constexpr float kAround = 96;       // how near one has to come to the goal
@@ -227,6 +227,17 @@ float FloorWay::barred(Vec3 from, Vec3 to, bool car) const {
     return most;
 }
 
+float FloorWay::toll(Vec3 from, Vec3 to, bool car) const {
+    float most = 0;
+    for (const Shut& s : shut_)
+        if (meets(from, to, s, car)) {
+            // Whoever is in the fire already pays where it ends, and for each step in it only a little.
+            const bool within = !s.forGood && !s.thing.shape && crosses(to, to, s.box);
+            most = std::max(most, s.forGood ? kForGoodCost : within ? kWithinCost * length(to - from) : kShutCost);
+        }
+    return most;
+}
+
 void FloorWay::offer(Vec3 at, float cost, int32_t next, bool car) {
     const auto [it, fresh] = index_.try_emplace(keyOf(at, car), int32_t(cells_.size()));
     if (fresh) cells_.push_back({at, cost, next, false, car});
@@ -263,7 +274,7 @@ void FloorWay::expand(int32_t c) {
                     const float whole = cost + (car ? kCarCost : 1) * length(at - p) + (p.z - at.z > 2 * kStepUp ? kDropCost : 0);
                     // Whether one gets here from there takes the longest to find out, and is of no use for a longer way.
                     if (const auto it = index_.find(keyOf(p, car)); it != index_.end() && (cells_[size_t(it->second)].closed || cells_[size_t(it->second)].cost <= whole)) continue;
-                    if (joined(p, at, car)) offer(p, whole + barred(p, at, car), c, car);
+                    if (joined(p, at, car)) offer(p, whole + toll(p, at, car), c, car);
                 }
             }
         }
@@ -314,7 +325,7 @@ void FloorWay::leaps(int32_t c) {
                             const Vec3 o = side * s + Vec3{0, 0, h};
                             free = free && clear(p + o, high + o) && clear(high + o, at + o);
                         }
-                    if (free) offer(p, whole + barred(p, at), c);
+                    if (free) offer(p, whole + toll(p, at), c);
                 }
             }
         }
@@ -324,16 +335,26 @@ void FloorWay::leaps(int32_t c) {
 int32_t FloorWay::cellAt(Vec3 from) const {
     // Not what lies behind something that he stands right before.
     const auto apart = [&](Vec3 at) { return std::any_of(shut_.begin(), shut_.end(), [&](const Shut& s) { return s.forGood && s.thing.shape && meets(from, at, s, false); }); };
+    // To what lies lower: out first and then down, as the edge itself is in the way of a straight line.
+    const auto sees = [&](Vec3 at) {
+        const Vec3 eye = from + Vec3{0, 0, 40}, to = at + Vec3{0, 0, 40}, over{to.x, to.y, eye.z};
+        return clear(eye, to) || (at.z < from.z - 32 && clear(eye, over) && clear(over, to));
+    };
     int32_t best = -1;
     float least = 1e30f;
-    for (int x = -1; x <= 1; ++x)
-        for (int y = -1; y <= 1; ++y)
-            for (int z = -8; z <= 8; ++z) {
-                const auto it = index_.find(keyOf({middle(column(from.x) + x), middle(column(from.y) + y), from.z + float(z) * 4}));
-                if (it == index_.end()) continue;
-                const Cell& c = cells_[size_t(it->second)];
-                if (const float w = c.closed ? c.cost + 2 * length(c.at - from) + barred(from, c.at) : least; w < least && clear(from + Vec3{0, 0, 40}, c.at + Vec3{0, 0, 40}) && !apart(c.at)) least = w, best = it->second;
-            }
+    // On something with sides the nearest spots may all be out of reach.
+    for (const int wide : {1, 3}) {
+        if (best >= 0) break;
+        for (int x = -wide; x <= wide; ++x)
+            for (int y = -wide; y <= wide; ++y)
+                // Off a rim that is too narrow to count as ground, too.
+                for (int z = -16; z <= 8; ++z) {
+                    const auto it = index_.find(keyOf({middle(column(from.x) + x), middle(column(from.y) + y), from.z + float(z) * 4}));
+                    if (it == index_.end()) continue;
+                    const Cell& c = cells_[size_t(it->second)];
+                    if (const float w = c.closed ? c.cost + 2 * length(c.at - from) + barred(from, c.at) : least; w < least && sees(c.at) && !apart(c.at)) least = w, best = it->second;
+                }
+    }
     // On a lift, whose floor is not the level's.
     for (const World::Passage& l : links_)
         for (const Vec3 end : {l.a, l.b})

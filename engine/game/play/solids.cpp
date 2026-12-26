@@ -344,7 +344,9 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
     for (const Entity& e : level.entities()) {
         const bool door = e.className == "idDoor_Parametric", mover = e.className == "idMover";
         const bool obstacle = e.className == "idAASObstacle";  // only for path finding
-        const bool still = e.className == "idStaticEntity";    // those that are entities are not in the level's own shape
+        // Those that are entities are not in the level's own shape. So is a board that leans somewhere: one walks up it.
+        const bool ramp = e.className == "idDynamicEntity" && e.axis.z.z > 0.7f && e.axis.z.z < 0.97f;
+        const bool still = e.className == "idStaticEntity" || ramp;
         const bool breaks = e.className == "idProp_Breakable" || e.className == "idBreakable";
         if (breaks && e.active && e.target && e.fields.text("clipModelInfo.type") != "CLIPMODEL_NONE") {
             // Not what cannot be seen: the kind of model that falls to pieces is not read yet.

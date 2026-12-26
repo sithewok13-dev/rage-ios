@@ -486,6 +486,9 @@ private:
     void digest();  // passes on what the level reported
     void tellNews();
     void findWay();
+    void toWhatEndsIt(Objective& o);
+    std::string endsJob_;
+    Vec3 endsAt_;
     // The locked doors of the level: those whose key lies about, and all others.
     struct Locks {
         std::vector<Aabb> fields;  // of those that are shut, what hurts and is nothing solid
@@ -575,6 +578,7 @@ private:
     EntityId switchedOff(const std::vector<Aabb>& closed) const;
     bool aroundMovingLift(const Aabb& box) const;
     EntityId openerOfBar(EntityId bar) const;
+    std::vector<Aabb> openFromBehind(const std::vector<Aabb>& closed, EntityId goal);
     bool belowTheLevel() const;
     void makeRoom();  // around the player, if he is stuck in something
     bool cutsOff(const Entity& mover) const;
@@ -753,6 +757,14 @@ private:
     EntityId barAhead_ = kNoEntity;
     std::vector<Aabb> carShut_;  // on the way to wayNoCar_ or the store now looked for
     EntityId carShutFor_ = kNoEntity;
+    struct Behind {
+        Aabb box;
+        bool from = false;  // only from the other side
+        int again = 0;
+    };
+    std::map<EntityId, Behind> behind_;
+    EntityId behindFor_ = kNoEntity;
+    int behindTurn_ = 0;
     bool wayStill_ = true;  // the player stands on nothing that moves
     int barSeen_ = 0, barsWait_ = 0;  // so many looks in turn
     size_t barsLooked_ = 0;  // for so many closed things that has been asked
