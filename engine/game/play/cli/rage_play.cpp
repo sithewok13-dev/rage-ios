@@ -14,6 +14,7 @@
 #include "engine/game/play/cli/bot.h"
 #include "engine/game/play/game_sound.h"
 #include "engine/game/vehicle/cli/thumb.h"
+#include "engine/game/world/script_machine.h"
 #include "engine/game/world/entities.h"
 #include "engine/render/preview/software_renderer.h"
 
@@ -97,6 +98,7 @@ const char* kUsage =
     "  until TEXT [SECONDS]        do nothing until a line with it turns up in the log\n"
     "  state                       print health, ammunition, mission and bandits\n"
     "  about [DISTANCE [1]]        print what can be used, or everything\n"
+    "  complaints                  what the level's script asked for and nobody could do\n"
     "  who | things                print who can be talked to, and what the player has\n"
     "  follow [SECONDS [FIGHT]]    walk where the arrow leads, as a person would\n"
     "  arrow [SECONDS]             the same all the way, with the vehicle where the arrow leads to it\n"
@@ -577,6 +579,8 @@ int main(int argc, char** argv) {
             }
         } else if (c == "gadget") {
             press(&GameInput::gadget);
+        } else if (c == "complaints") {
+            for (const std::string& what : scriptComplaints(s.game->world())) std::printf("          script: %s\n", what.c_str());
         } else if (c == "nextgadget") {
             press(&GameInput::nextGadget);
         } else if (c == "ammo") {

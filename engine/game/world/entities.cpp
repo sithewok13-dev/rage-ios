@@ -696,11 +696,13 @@ void MoverLogic::tick(World& world, Entity& self) {
 
 void DoorLogic::state(StateIo& io) {
     io.enumeration(state_, State::Closing);
-    io.io(locked_), io.io(angle_), io.io(goal_), io.io(step_);
+    uint8_t is = uint8_t((locked_ ? 1 : 0) | (usable_ != usableFirst_ ? 2 : 0));  // the second was not there at first
+    io.io(is), io.io(angle_), io.io(goal_), io.io(step_);
+    if (io.reading()) locked_ = (is & 1) != 0, usable_ = usableFirst_ != ((is & 2) != 0);
 }
 
 void DoorLogic::spawn(World&, Entity& self) {
-    locked_ = self.fields.boolean("locked");
+    locked_ = self.fields.boolean("locked"), usable_ = usableFirst_ = self.fields.boolean("playerUsable", true);
     closed_ = self.axis;
 }
 
@@ -721,7 +723,7 @@ void DoorLogic::activate(World& world, Entity& self, EntityId) {
 }
 
 void DoorLogic::use(World& world, Entity& self, EntityId user) {
-    if (!self.fields.boolean("playerUsable", true)) return;
+    if (!usable_) return;
     if (state_ == State::Open || state_ == State::Opening) {
         if (!self.fields.boolean("forceUnusableWhenOpened")) close(world, self);
     } else if (locked_) {

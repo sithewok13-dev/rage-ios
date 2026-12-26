@@ -4,6 +4,7 @@
 #include <cmath>
 #include <list>
 
+#include "engine/game/world/entities.h"
 #include "engine/game/world/entities_spawn.h"
 #include "engine/game/world/script_motion.h"
 
@@ -587,6 +588,14 @@ private:
         if (name == "time") return motionOf(*e).time = clampf(float(number(a, 0)), 0, 3600), motionOf(*e).speed = 0, Value();
         if (name == "accelTime") return motionOf(*e).accelerate = clampf(float(number(a, 0)), 0, 3600), Value();
         if (name == "decelTime") return motionOf(*e).decelerate = clampf(float(number(a, 0)), 0, 3600), Value();
+        if (name == "setParmsForTime" || name == "setParmsForSpeed") {
+            ScriptMotion& m = motionOf(*e);
+            const bool bySpeed = name == "setParmsForSpeed";
+            m.accelerate = clampf(float(number(a, 1)), 0, 3600), m.decelerate = clampf(float(number(a, 2)), 0, 3600);
+            if (bySpeed) m.speed = clampf(float(number(a, 0)), 0, 1e6f);
+            else m.time = clampf(float(number(a, 0)), 0, 3600), m.speed = 0;
+            return {};
+        }
         if (name == "speed") return motionOf(*e).speed = clampf(float(number(a, 0)), 0, 1e6f), Value();
         if (name == "move") return motionOf(*e).moveTo(world, *e, e->origin + direction(*e, float(number(a, 0))) * float(number(a, 1))), Value();
         if (name == "moveTo" || name == "moveToPos") {
@@ -616,10 +625,19 @@ private:
             }
             return Value::of(v);
         }
-        if (name == "getOrigin") return Value::of(e->origin);
+        if (name == "getOrigin" || name == "getWorldOrigin") return Value::of(e->origin);
         if (name == "bind") return bind(world, *e, entity(a, 0), true), Value();
         if (name == "bindPosition") return bind(world, *e, entity(a, 0), false), Value();
         if (name == "unbind") return bind(world, *e, kNoEntity, true), Value();
+        if (name == "open" || name == "close" || name == "setLocked" || name == "setPlayerUsable") {
+            DoorLogic* const door = doorOf(e);
+            if (!door) return complain("." + name + " of " + e->name), Value();
+            if (name == "open") door->open(world, *e, entity(a, 0));
+            else if (name == "close") door->close(world, *e);
+            else if (name == "setLocked") door->setLocked(world, *e, number(a, 0) != 0);
+            else door->setUsable(number(a, 0) != 0);
+            return {};
+        }
         // Being there.
         if (name == "show" || name == "hide") return world.setHidden(on, name == "hide"), Value();
         if (name == "isHidden") return Value::of(e->hidden);
@@ -678,7 +696,7 @@ private:
         if (name == "setLooping" || name == "setNonLooping") return speakerOf(*e).loops = name == "setLooping", Value();
         // Nothing here asks what a thing is made of.
         if (name == "getContents") return Value::of(0.0);
-        if (name == "setContents" || name == "addContentsFlag" || name == "removeContentsFlag" || name == "setShaderParm") return {};
+        if (name == "setCanBecomeDormant" || name == "setContents" || name == "addContentsFlag" || name == "removeContentsFlag" || name == "setShaderParm") return {};
         complain("." + name);
         return {};
     }
