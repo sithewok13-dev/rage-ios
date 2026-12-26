@@ -31,9 +31,14 @@ public:
     bool find(float within, const std::vector<Vec3>& except, Vec3& at) const;
 
     bool careful = false;  // aims at heads, goes where nobody sees it when hurt, and looks for a view of those it cannot get to
+    bool able = false;     // fights as a person does: keeps the trigger of an automatic down, hides when hurt and while it reloads
     bool thrifty = false;  // changes weapon by itself, and keeps out of what would hurt it
 
 private:
+    // Out of everybody's sight until it is well again; false: nothing to hide from, or nowhere.
+    bool hides(GameInput& in);
+    bool seenFrom(Vec3 feet) const;
+    void follow(GameInput& in, Vec3 goal);
     void watchProgress();
     void startAround();
     void goAround(GameInput& in);
@@ -52,11 +57,14 @@ private:
     Vec3 pathGoal_, lastFeet_;
     float repath_ = 0, watching_ = 0, trigger_ = 0, stuck_ = 0, strafe_ = 1, strafeFor_ = 0;
     float change_ = 0;
+    bool hiding_ = false;
+    Vec3 hideAt_;
+    float hideFor_ = 0, noHide_ = 0;
     float around_ = 0, sideways_ = 0, side_ = 1, yaw_ = 0;
     float vain_ = 0, closer_ = 0;
     int tries_ = 0;
     bool noWay_ = false;
-    bool hiding_ = false, viewing_ = false;
+    bool away_ = false, viewing_ = false;
     Vec3 hide_, view_;
     float seek_ = 0, viewFor_ = 0;
 };

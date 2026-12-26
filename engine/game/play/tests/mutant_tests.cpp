@@ -277,6 +277,24 @@ TEST(a_mutant_without_the_move_stays_below) {
     CHECK(r.logged("traverse") == 0 && r.bandit("m").feet().z < 10);
 }
 
+// Some come out of their hole into another one, beside the floor they know.
+TEST(a_mutant_gets_out_of_a_hole_when_nobody_looks) {
+    for (const bool looks : {false, true}) {
+        std::vector<Box> level{{{-1290, -80, 0}, {-1280, 80, 300}}, {{-1130, -80, 0}, {-1120, 80, 300}}, {{-1290, -90, 0}, {-1120, -80, 300}}, {{-1290, 80, 0}, {-1120, 90, 300}}};
+        if (!looks) level.push_back({{-820, -400, 0}, {-800, 400, 300}});
+        MutantRig r(level);
+        twoFloors(r, "x");
+        CHECK(r.start(r.mutant("m", {-1200, 0, 0}, kAware, 1)));
+        r.game->placePlayer({-300, 0, 0}, kPi);
+        const Bandit& m = r.bandit("m");
+        r.run(3);
+        CHECK(m.feet().x < -1130);
+        r.run(5);
+        CHECK(looks ? m.feet().x < -1130 : m.feet().x > -1040);
+        CHECK(looks || m.fighting());
+    }
+}
+
 TEST(entrances_lead_through_walls_and_onto_the_floor) {
     MutantRig r({{{-600, -300, 0}, {-560, 300, 400}}});
     r.clip("over/through", 40, [](float t) { return Vec3{200 * t, 0, -92 * t}; });
@@ -545,4 +563,19 @@ TEST(a_heavy_comes_again_after_the_player_fell) {
     const int before = r.logged("does heavy/combat/");
     r.run(20);
     CHECK(r.logged("does heavy/combat/") > before + 1);
+}
+
+// The clip goes on for as long as the highest hook needs it; the floor below this one is nearer.
+TEST(who_is_let_down_from_a_hook_stands_on_the_first_floor) {
+    MutantRig r({{{300, -100, 80}, {500, 100, 100}}});
+    r.clip("club/override/letdown", 31, [](float t) { return Vec3{0, 0, -280 * t}; });
+    CHECK(r.start(r.mutant("hung", {400, 0, 300}, "spawnSettings = { actionScript = { num = 2;"
+                                                  " item[0] = { eventName = \"action_SetScriptAbort\"; parms = { num = 2; item[0] = { intVal = 0; } item[1] = { intVal = 0; } } }"
+                                                  " item[1] = { eventName = \"action_StartAnim\"; parms = { num = 3; item[0] = { strVal = \"ai/mutant_test/body/club_override/letdown\"; }"
+                                                  " item[1] = { intVal = 1; } item[2] = { intVal = 1; } } } } } } bindInfo = { bindParent = \"hook\";",
+                           -1) + entity("hook", "idMover", at(400, 0, 340))));
+    r.run(0.5);
+    CHECK(r.bandit("hung").feet().z > 110 && r.bandit("hung").feet().z < 290);
+    r.run(1.5);
+    CHECK(std::fabs(r.bandit("hung").feet().z - 100) < 2);
 }

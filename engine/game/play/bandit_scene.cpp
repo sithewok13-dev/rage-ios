@@ -29,7 +29,8 @@ std::string aliasOf(const std::string& node) {
     return set + node.substr(last);
 }
 float flat(Vec3 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
-bool isPlayer(const std::string& name) { return name.compare(0, 7, "$player") == 0; }
+// The lists write $player1, the scripts hand over the name of the entity.
+bool isPlayer(const std::string& name) { return name.compare(0, 7, "$player") == 0 || name == "player1"; }
 
 }  // namespace
 
@@ -86,8 +87,8 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
             foe_.id = e->id, foe_.isPlayer = false, foe_.alive = true, foe_.feet = e->origin;
             told_.knows = true;
         }
-        // To look for somebody is all it is to do from now on.
-        if (s.flag && told_.knows) release(game);
+        // To look for somebody is all it is to do from now on. So it is once a fight may end this.
+        if ((s.flag || told_.fights == Told::Fights::Yes) && told_.knows) release(game);
         return true;
     case Kind::Harm:
         if (Entity* self = game.world().get(entity_); self && self->actor) self->actor->unhurt = !s.flag;

@@ -279,3 +279,26 @@ TEST(who_is_shut_in_wakes_up_inside) {
     r.run(0.5);
     CHECK(dies() > 100);
 }
+
+// A gate that a script lets down: the leaf hangs on what moves, and neither is a door.
+TEST(who_is_shut_in_by_a_gate_wakes_up_inside) {
+    for (const bool across : {true, false}) {
+        Rig r;
+        const std::string leaf = "clipModelInfo = { clipModelName = \"test/crate\"; }";
+        const int y = across ? 0 : 400;
+        CHECK(r.start(entity("gate", "idMover", at(0, y, 700) + leaf) + entity("leaf", "idDynamicEntity", at(0, y, 300) + "solid = true; " + leaf + " bindInfo = { bindParent = \"gate\"; }")));
+        Entity* e = r.game->world().find("gate");
+        CHECK(e && r.game->world().find("leaf")->bindParent == e->id);
+        r.game->placePlayer({-150, 0, 0}, 0);
+        r.run(6);
+        r.game->placePlayer({150, 0, 0}, 0);
+        r.run(0.2);
+        MoverLogic* m = moverOf(e);
+        m->setTimes(1, 0.5f, 0.5f), m->moveTo(r.game->world(), *e, e->origin - Vec3{0, 0, 300});
+        r.run(1.5);
+        r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+        for (int i = 0; i < 20 * 60 && (i < 60 || !r.game->playerAlive()); ++i) r.game->step({});
+        // One that comes down somewhere else changes nothing.
+        CHECK(across ? r.game->playerFeet().x > 100 : r.game->playerFeet().x < -100);
+    }
+}
