@@ -369,6 +369,16 @@ TEST(the_objective_leads_there_and_back) {
     r.world->applyJob("jobs/get", JobState::Accepted);
     o = r.story.objective(*r.world);
     CHECK(o.noteKey == "#get" && o.personKey.empty() && o.entity == r.world->find("bell")->id);
+    // One that brings another goes before a mere challenge, whatever their names are, and one with a person before both.
+    const std::string shows = "completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JUSTDISPLAY\"; triggerMessage = \"#";
+    r.files["job/jobs/aaa"] = "{ edit = { acceptedMiniMapTravelEnt = { num = 1; item[0] = \"ann\"; } " + shows + "race\"; } } } }";
+    r.files["job/jobs/zzz"] = "{ edit = { acceptedMiniMapTravelEnt = { num = 1; item[0] = \"bell\"; } " + shows + "grab\"; } } rewards = { num = 1; item[0] = { reward = \"JOBREWARD_JOBACCEPT\"; jobDecl = \"jobs/meet\"; } } } }";
+    r.world->applyJob("jobs/get", JobState::Completed);
+    r.world->applyJob("jobs/aaa", JobState::Accepted);
+    CHECK(r.story.objective(*r.world).noteKey == "#race");
+    r.world->applyJob("jobs/zzz", JobState::Accepted);
+    CHECK(r.story.objective(*r.world).noteKey == "#grab");
+    r.world->applyJob("jobs/aaa", JobState::Completed), r.world->applyJob("jobs/zzz", JobState::Failed);
     r.world->applyJob("jobs/get", JobState::Completed);
     // To the level that the job is about.
     r.world->applyJob(kJob, JobState::Accepted);
