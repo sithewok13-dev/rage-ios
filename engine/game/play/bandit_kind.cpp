@@ -69,7 +69,8 @@ bool Bandit::ownWay(Game& game, float dt) {
         if (state_ == State::Own) enter(game, State::Chase);
         return false;
     }
-    if (state_ != State::Own) enter(game, State::Own);
+    // What it was at when something else came between begins anew: its clip is not running any more.
+    if (state_ != State::Own) enter(game, State::Own), performed_ = o.serial - 1;
     if (o.what == KindOrder::Do::Perform) {
         if (o.serial != performed_) {
             performed_ = o.serial, struck_ = false, strikeFor_ = 0;
