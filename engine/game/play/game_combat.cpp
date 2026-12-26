@@ -736,10 +736,23 @@ bool Game::control(Bandit& who) {
 }
 
 void Game::electrify(const ProjectileDef& def, Vec3 at, EntityId by) {
-    for (const Entity& e : world_->entities()) {
-        if (!e.present() || e.className.find("WaterEntity") == std::string::npos || !e.clipBounds.valid()) continue;
-        const Aabb& water = e.clipBounds;
-        const auto in = [&](Vec3 p, float up) { return p.x > water.min.x - 8 && p.x < water.max.x + 8 && p.y > water.min.y - 8 && p.y < water.max.y + 8 && p.z + up > water.min.z - 8 && p.z < water.max.z + 8; };
+    if (!watersKnown_) {
+        // Hardly any level has more than a few, and most players never do this.
+        watersKnown_ = true;
+        for (const Entity& e : world_->entities()) {
+            const std::string name = e.className.find("WaterEntity") == std::string::npos ? "" : lowerName(e.fields.text("clipModelInfo.clipModelName"));
+            ClipVolume v;
+            if (!name.empty() && assets_.volumes && assets_.volumes(name, v)) waters_.push_back({e.id, std::move(v)});
+        }
+    }
+    for (const auto& [id, volume] : waters_) {
+        const Entity* e = world_->get(id);
+        if (!e || !e->present()) continue;
+        const Aabb water = volume.bounds(e->origin, e->axis);
+        if (!water.valid()) continue;
+        // Often it is only the surface. The bolt may have come to rest on the ground below.
+        const float bottom = std::max(water.min.z - 160, std::min(water.min.z, at.z) - 40);
+        const auto in = [&](Vec3 p, float up) { return p.x > water.min.x - 8 && p.x < water.max.x + 8 && p.y > water.min.y - 8 && p.y < water.max.y + 8 && p.z + up > bottom && p.z < water.max.z + 8; };
         if (!in(at, 0)) continue;
         for (int i = 0; i < 12; ++i) glow({random(water.min.x, water.max.x), random(water.min.y, water.max.y), water.max.z + 4}, random(30, 70), {0.4f, 0.65f, 1, 0.8f}, random(0.3f, 0.9f));
         log("water is live");

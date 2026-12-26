@@ -399,6 +399,8 @@ private:
     LootTables loot_;
     std::set<EntityId> containers_;                       // that have not been opened
     std::vector<Projectile> flying_;
+    std::vector<std::pair<EntityId, ClipVolume>> waters_;  // that a current can go through; read when it first does
+    bool watersKnown_ = false;
     uint64_t soundOwner_ = 0;
     std::string switchTo_, throwing_;
     EntityId lockOn_ = kNoEntity;
