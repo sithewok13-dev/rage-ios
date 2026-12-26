@@ -608,6 +608,19 @@ TEST(a_hatch_overhead_is_no_matter_of_where_one_looks) {
     CHECK(transitionAt(*r.world, {-1500, 0, 0}, 0) == kNoEntity && transitionAt(*r.world, {-1500, 0, 0}, kPi) == r.world->find("door")->id);
 }
 
+TEST(what_lies_elsewhere_leads_out_even_if_only_into_a_town) {
+    Rig r;
+    r.files["job/jobs/home"] = "{ edit = { acceptedMiniMapTravelEnt = { num = 1; item[0] = \"far_mark\"; } jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/home\"; } } } }";
+    r.files["jobnotes/note/home"] = "{ edit = { jobDeclReference = \"jobs/home\"; hudInformation = \"#home\"; } }";
+    r.files["map/game/cave"] += entity("out", "idVolume_ShowGui_Leveltransition", at(-500, 0) + kBox + "targets = { num = 1; item[0] = \"to_town\"; }") +
+                                entity("to_town", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/town/town\";");
+    r.story.newGame("game/cave", "mouth");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/home", JobState::Accepted);
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.hasPlace && o.entity == r.world->find("out")->id);
+}
+
 TEST(a_mark_above_a_way_out_means_that) {
     Rig r;
     r.files["job/jobs/home"] = "{ edit = { acceptedMiniMapTravelEnt = { num = 1; item[0] = \"mark\"; } jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/home\"; } } } }";
