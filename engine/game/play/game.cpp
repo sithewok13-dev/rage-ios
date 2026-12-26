@@ -8,6 +8,7 @@
 namespace rage::game {
 namespace {
 
+constexpr float kFightNear = 1000;  // on foot, whoever fights the player from so near
 constexpr float kStep = 1.0f / kTicksPerSecond;
 
 // Chosen by feel: the data does not say how fast people run.
@@ -97,7 +98,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     options_ = options;
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
-    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), searchOut_ = 0;
+    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.clear(), searchOut_ = 0;
     blockers_.clear(), wayBlocked_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = kNoEntity, gates_.clear(), gatesKnown_ = false, staysShut_ = {};
     climbing_ = false, stepOver_ = {};
     complete_ = false;
@@ -1491,6 +1492,10 @@ HudState Game::hud() const {
         h.wayYaw = std::remainder(std::atan2(d.y, d.x) - v.yaw, 2 * kPi);
         h.wayMeters = length(wayTo_ - motion_.feet) / kUnitsPerMeter;
         if (wayToCar_) h.wayName = "Your vehicle";
+        h.wayWaits = !driving() && std::any_of(bandits_.begin(), bandits_.end(), [&](const auto& b) {
+            const Entity* e = b->dead() || !b->threatens() ? nullptr : world_->get(b->entity());
+            return e && e->present() && length(b->feet() - motion_.feet) < kFightNear;
+        });
     }
     if (h.driving = driving(); h.driving) {
         h.speed = std::fabs(car_->vehicle.speed()) / kUnitsPerMeter * 3.6f, h.boost = car_->vehicle.boostLeft();

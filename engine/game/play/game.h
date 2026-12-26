@@ -29,6 +29,7 @@
 #include "engine/game/play/target.h"
 #include "engine/game/play/floor_way.h"
 #include "engine/game/play/way_guide.h"
+#include "engine/game/play/way_out.h"
 #include "engine/game/play/weapon_upgrades.h"
 #include "engine/game/story/people.h"
 #include "engine/game/vehicle/chase_camera.h"
@@ -133,6 +134,7 @@ struct HudState {
     std::string offerTitle, offerText, offerGiver;
     // Where the objective is.
     bool way = false;
+    bool wayWaits = false;       // somebody near fights the player: that comes first, so it is to be shown faintly
     float wayYaw = 0;            // relative to the view; positive is to the left
     float wayMeters = 0;         // in a straight line
     std::string wayName;         // of what is there, if it is not the objective itself: the vehicle
@@ -263,6 +265,7 @@ public:
     People* people() { return people_.get(); }
     EntityId wayLever() const { return wayLever_; }    // of the lift that the player stands on
     const std::optional<Vec3>& wayOnto() const { return wayOnto_; }  // the middle of one that he stands beside
+    std::vector<Vec3> wayByCar() const { return floorWay_.carWay(motion_.feet); }  // of the bomb car, from where the arrow ends
     EntityId wayKey() const { return wayKey_; }  // lies about, and comes before the door that it is for
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
     const WayGuide& guide() const { return guide_; }
@@ -533,6 +536,7 @@ private:
     // The console that brings the vehicle down again from where a platform took it. `rides`: it is under way.
     const Entity* liftDown(bool& rides) const;
     const Entity* liftTo(Vec3 goal, float& least) const;
+    void shutForCar(const std::vector<Vec3>& line);  // what the player cannot go through there
     EntityId blockedBy(const std::vector<Vec3>& line);
     EntityId switchedOff(const std::vector<Aabb>& closed) const;
     EntityId openerOfBar(EntityId bar) const;
@@ -644,6 +648,7 @@ private:
     std::vector<Step> lately_;  // where the player was since that, second by second; the oldest first
     void unlockSafePlace();
     std::vector<Vec3> wayOut_;   // corners still ahead, out of a trailer or the like
+    WayOutSearch outSearch_;
     uint64_t searchOut_ = 0;     // not again before this tick
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
     int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred
@@ -709,6 +714,8 @@ private:
     std::vector<Bar> bars_;
     EntityId barsFor_ = kNoEntity;
     EntityId barAhead_ = kNoEntity;
+    std::vector<Aabb> carShut_;  // on the way to wayNoCar_ or the store now looked for
+    EntityId carShutFor_ = kNoEntity;
     bool wayStill_ = true;  // the player stands on nothing that moves
     int barSeen_ = 0, barsWait_ = 0;  // so many looks in turn
     size_t barsLooked_ = 0;  // for so many closed things that has been asked

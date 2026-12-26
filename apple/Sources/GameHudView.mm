@@ -235,7 +235,7 @@ static void put(UILabel* label, NSString* s) {
     _healthBack.opacity = _healthBar.opacity = hud.film ? 0 : 1;
     // Straight up is straight ahead.
     const bool way = hud.way && !hud.offer && !out;
-    _arrow.opacity = way ? 1 : 0;
+    _arrow.opacity = !way ? 0 : hud.wayWaits ? 0.25 : 1;
     _arrow.affineTransform = CGAffineTransformMakeRotation(-hud.wayYaw);
     [CATransaction commit];
 

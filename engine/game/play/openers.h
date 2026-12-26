@@ -5,6 +5,7 @@
 #pragma once
 #include <map>
 #include <string>
+#include <unordered_map>
 #include <string_view>
 #include <vector>
 
@@ -20,6 +21,9 @@ public:
     void read(std::string_view script);
     // Of those equally far from the door, the one nearest to `from`; kNoEntity if there is none.
     EntityId find(World& world, const Entity& door, Vec3 from) const;
+    // Who points at whom takes a while to list. Between these two calls, while nothing happens in the world, it is listed once.
+    void hold() { held_ = true, links_ = {}; }
+    void release() { held_ = false; }
     static bool shot(const Entity& e);  // breaking it sets something off
     static bool taken(const Entity& e);  // or to take it does
     // What bars the way until somebody turns this switch, a valve of a flame for one; null if there is no such thing.
@@ -37,6 +41,13 @@ public:
 private:
     std::map<std::string, std::vector<std::string>> functions_;  // all lower case
     std::map<std::string, float> lifts_;
+    struct Links {
+        std::unordered_map<std::string, std::vector<EntityId>> by, calls;
+        bool known = false;
+    };
+    static Links linksOf(World& world);
+    mutable Links links_;
+    bool held_ = false;
 };
 
 }  // namespace rage::game

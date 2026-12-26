@@ -117,9 +117,11 @@ bool Openers::shot(const Entity& e) {
 
 bool Openers::taken(const Entity& e) { return e.present() && !e.targets.empty() && !e.actor && !e.fields.text("inventoryDecl").empty(); }
 
-EntityId Openers::find(World& world, const Entity& door, Vec3 from) const {
-    // Who points at whom, the other way round.
-    std::unordered_map<std::string, std::vector<EntityId>> by, calls;
+// Who points at whom, the other way round.
+Openers::Links Openers::linksOf(World& world) {
+    Links out;
+    out.known = true;
+    auto& [by, calls, known] = out;
     for (const Entity& e : world.entities()) {
         if (!e.active) continue;
         for (const std::string& t : e.targets) by[lowerName(t)].push_back(e.id);
@@ -153,6 +155,12 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from) const {
                 }
         }
     }
+    return out;
+}
+
+EntityId Openers::find(World& world, const Entity& door, Vec3 from) const {
+    if (!held_ || !links_.known) links_ = linksOf(world);
+    const auto& [by, calls, listed] = links_;
     std::unordered_set<EntityId> seen{door.id};
     std::vector<EntityId> now{door.id};
     for (int step = 0; step < kSteps && !now.empty(); ++step) {

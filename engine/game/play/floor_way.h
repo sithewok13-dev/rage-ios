@@ -37,6 +37,8 @@ public:
     std::vector<Vec3> way(Vec3 from) const;
 
     // While it still looks: what is left of the way last found to the same goal, for whoever is still on it.
+    // With To::ByCar: where the bomb car goes on from the end of that. Empty if it is not known from here.
+    std::vector<Vec3> carWay(Vec3 from) const;
     std::vector<Vec3> meanwhile(Vec3 from) const;
 
     // Whether whoever walks along that line has to go through the box.
