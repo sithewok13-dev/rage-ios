@@ -740,6 +740,18 @@ Objective Story::objective(World& world) {
             for (const Entity& e : world.entities())
                 if (!o.hasPlace && !who.empty() && isFriendly(e) && e.present() && !(e.actor && e.actor->dead) && e.fields.text("npcName") == who) there(&e);
         }
+    // Or with one that is ready, and somebody closes that as soon as the player comes to him.
+    if (const Field* job = o.hasPlace ? nullptr : decls_.find("job", o.job))
+        for (const Field* c : job->list("edit.completion")) {
+            const std::string other = c->text("jobDecl");
+            if (o.hasPlace || other.empty() || jobs_.state(other) != JobState::ReadyToTurnIn) continue;
+            there(person([&](const Interactions& all) {
+                const TalkChoice t = chooseTalk(all, jobs_, query(), heard_);
+                const Field* closes = t.what == TalkChoice::What::Offer && byApproach(decls_, t.item->job) ? decls_.find("job", t.item->job) : nullptr;
+                const std::vector<const Field*> rewards = closes ? closes->list("edit.rewards") : std::vector<const Field*>();
+                return std::any_of(rewards.begin(), rewards.end(), [&](const Field* r) { return r->text("reward") == "JOBREWARD_JOBCOMPLETION" && sameName(r->text("jobDecl"), other); });
+            }));
+        }
     if (!o.hasPlace) o = objectiveOf(world, newest, true);
     // It may wait for another job that is under way: then the way is that one's.
     const std::vector<std::string>& notes = jobs_.notes();

@@ -30,8 +30,19 @@ public:
     void spawn(World& world, Entity& self) override {
         // The platform may not be there yet, so from what the map says about it.
         const std::string name = self.fields.text("scriptObject.elevator");
-        for (const Entity& e : world.entities())
-            if (const Vec3 low = e.fields.vector("spawnPosition"); !name.empty() && e.name == name) world.passages().push_back({low, low + Vec3{0, 0, kRise}, kWide});
+        for (const Entity& e : world.entities()) {
+            if (name.empty() || e.name != name) continue;
+            const Vec3 low = e.fields.vector("spawnPosition");
+            // Of its switches, the one that rides on it.
+            EntityId lever = kNoEntity;
+            float least = kWide;
+            for (const Entity& o : world.entities()) {
+                if (!sameName(o.fields.text("scriptObject.daLift"), self.name)) continue;
+                const Vec3 d = o.fields.vector("spawnPosition") - low;
+                if (const float far = length(Vec3{d.x, d.y, 0}); far <= least && std::fabs(d.z) < 100) least = far, lever = o.id;
+            }
+            world.passages().push_back({low, low + Vec3{0, 0, kRise}, kWide, lever, false, e.id});
+        }
     }
     Place place() const { return Place(place_); }
     bool ready() const { return ready_; }  // no switch is busy

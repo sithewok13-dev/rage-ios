@@ -1357,6 +1357,8 @@ int main(int argc, char** argv) {
                     const Vec3 d = lever->origin - s.game->playerFeet();
                     s.step(length(Vec3{d.x, d.y, 0}) > 80 ? s.bot->straight(lever->origin) : s.bot->reach(lever->origin));
                     if (s.game->wayLever() == kNoEntity) run(5, {});  // off it goes
+                } else if (s.game->wayOnto()) {
+                    s.step(s.bot->straight(*s.game->wayOnto()));
                 } else if (atGoal() && s.game->wayOpener() != kNoEntity) {
                     // Right into it, or it is to be used.
                     if (!h.prompt.empty()) press(&GameInput::use), run(1, {});

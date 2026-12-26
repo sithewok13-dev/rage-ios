@@ -18,7 +18,7 @@ std::string garage() {
     return entity("platform", "idMover", at(0, 0, -200)) + entity("plate1", "idMover", at(50, 0, 0)) + entity("plate2", "idMover", at(-50, 0, 0)) + entity("clip", "idDynamicEntity", "hide = true;") +
            entity("lift", "idInfo", "scriptObject = { type = \"garage_lift\"; updownState = \"-1\"; floorPlate_1 = \"plate1\"; floorPlate_2 = \"plate2\"; elevator = \"platform\"; pClip = \"clip\"; pTrigger = \"lift_trigger_upper\"; }") +
            entity("on_lift_trigger", "idTrigger", "triggerOnce = false; call = \"onLiftTrigger\";") + entity("lift_trigger_lower", "idTrigger", "triggerOnce = false; call = \"liftTrigger_lower\";") +
-           entity("lift_trigger_upper", "idTrigger", "triggerOnce = false; call = \"liftTrigger_upper\";") + lever("garage_switch_up") + lever("garage_switch_main");
+           entity("lift_trigger_upper", "idTrigger", "triggerOnce = false; call = \"liftTrigger_upper\";") + lever("garage_switch_main", "spawnPosition = { x = 60; z = -160; }") + lever("garage_switch_up", "spawnPosition = { x = 10; z = 60; }");
 }
 
 struct TownRig : Rig {
@@ -37,6 +37,7 @@ TEST(the_lift_comes_and_goes) {
     r.world.spawnPlayer();
     CHECK(!r.prompt("garage_switch_up"));  // not for strangers
     CHECK(r.world.passages().size() == 1 && r.world.passages()[0].a.z == -200 && r.world.passages()[0].b.z == 12);
+    CHECK(r.world.passages()[0].lever == r.world.find("garage_switch_main")->id);
     r.world.applyJob(kJob, JobState::Accepted), r.world.applyJob(kJob, JobState::Completed);
     CHECK(r.prompt("garage_switch_up"));
     r.world.use(r.world.find("garage_switch_up")->id, r.world.player());
