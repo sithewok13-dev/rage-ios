@@ -60,3 +60,13 @@ TEST(one_rocket_does_not_kill_a_healthy_player_on_foot) {
     hit();
     CHECK(!r.game->playerAlive());
 }
+
+TEST(a_giant_can_be_hit_all_the_way_up) {
+    Rig r;
+    CHECK(r.start(entity("giant", "idAI2", at(600, 0, 0) + "team = 1; health = 1000; clipModelInfo = { size = { x = 96; y = 96; z = 230; } } actorConstants = { perception = { eyeOffset = { z = 220; } } }\n") +
+                  entity("man", "idAI2", at(600, 600, 0) + "team = 1; health = 100;\n")));
+    BodyHit hit;
+    CHECK(r.bandit("giant").hitBy({0, 0, 190}, {900, 0, 190}, hit) && r.bandit("giant").hitBy({0, 0, 20}, {900, 0, 20}, hit));
+    CHECK(!r.bandit("giant").hitBy({0, 0, 260}, {900, 0, 260}, hit));
+    CHECK(r.bandit("man").hitBy({0, 600, 80}, {900, 600, 80}, hit) && !r.bandit("man").hitBy({0, 600, 190}, {900, 600, 190}, hit));
+}
