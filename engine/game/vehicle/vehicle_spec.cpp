@@ -66,6 +66,8 @@ bool readVehicleSpec(DeclLibrary& decls, const DeclLibrary::Reader& text, const 
     s.handbrakeGrip = clampf(positive(*v, "handbrakeFrictionScale", s.handbrakeGrip), 0.05f, 1);
     s.rollStabilization = clampf(float(v->number("rollStabilization", s.rollStabilization)), 0, 1);
     s.boostLevel = int(clampf(float(v->number("baseBoostUpgrade", 0)), 0, 9));
+    // A better one lasts longer, it is not faster: twice as long, and four times.
+    if (s.boostLevel > 1) s.boostSeconds *= s.boostLevel == 2 ? 2.0f : 4.0f;
     curve(*v, "motorTorque", s.torque);
     curve(*v, "steeringWheel.maxAngle", s.steerAngle);
     s.steerRate = positive(*v, "steeringWheel.speed", s.steerRate);

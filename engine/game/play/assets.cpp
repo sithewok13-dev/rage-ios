@@ -157,6 +157,7 @@ void GameAssets::addTo(LoadOptions& options) {
     if (car) car->model.addTo(options);
     for (const auto& [name, c] : bombCars) c->model.addTo(options);
     for (const auto& c : laterCars) c->model.addTo(options);
+    for (const auto& [name, c] : borrowed) c->model.addTo(options);
     for (const auto& [name, c] : foes) c->model.addTo(options);
     for (const auto& [name, c] : openingCars) c->model.addTo(options);
 }
@@ -174,6 +175,7 @@ void GameAssets::bind(Scene& scene) {
     if (car) car->model.bind(scene);
     for (const auto& [name, c] : bombCars) c->model.bind(scene);
     for (const auto& c : laterCars) c->model.bind(scene);
+    for (const auto& [name, c] : borrowed) c->model.bind(scene);
     for (const auto& [name, c] : foes) c->model.bind(scene);
     for (const auto& [name, c] : openingCars) c->model.bind(scene);
     effects = addEffects(scene);
@@ -279,6 +281,11 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 else out.car = std::move(car);
             }
         }
+        if (e.className == "idVehicleEncounter_StanleyExpress" && edit)
+            if (const std::string def = lowerName(fieldsFrom(edit).text("missionVehicle")); !def.empty() && !out.borrowed.count(def)) {
+                auto car = std::make_shared<GameAssets::Car>();
+                if (readVehicleSpec(*out.decls, declReader(*game), def, car->spec, ignored) && car->model.load(*game, car->spec, ignored)) out.borrowed[def] = std::move(car);
+            }
         if (e.className == "idInfo") places[lowerName(e.name)] = {e.position[0], e.position[1], e.position[2]};
         if (e.className == "idMover" && edit)
             if (const Field f = fieldsFrom(edit); f.text("scriptObject.type").compare(0, 19, "mover_roundElevator") == 0) lifts.emplace_back(lowerName(f.text("scriptObject.downPos")), lowerName(f.text("scriptObject.upPos")));
