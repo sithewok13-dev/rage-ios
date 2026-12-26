@@ -163,3 +163,14 @@ TEST(lever_and_heap_by_hand) {
     for (const Event& e : r.seen) n += e.type == Type::ItemGiven ? e.value : 0;
     CHECK(told(r, "on") == 1 && n == 3 && !r.world.find("heap") && !r.world.promptOf(*r.world.find("lever")));
 }
+
+TEST(map_script_asks_for_layers) {
+    const std::string script = "void main() { if ( sys.isLayerActive( \"lay/Made/up\" ) ) $on.remove(); if ( sys.isLayerActive( \"lay/other\" ) == true ) $off.remove(); $on.setNonLooping(); }";
+    Rig r;
+    WorldOptions o;
+    o.layers = {{"lay/made/up"}};
+    CHECK(loadWith(r, script, relay("on") + relay("off"), std::move(o)));
+    r.world.spawnPlayer();
+    r.steps(2);
+    CHECK(!r.world.find("on") && r.world.find("off"));
+}
