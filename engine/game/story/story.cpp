@@ -436,6 +436,14 @@ Objective Story::objective(World& world) {
     // The newest note, but a job may leave one about another that nobody took. The main story comes first: what is only
     // done for its own sake, sometimes taken without a question, must not lead away from it.
     std::string newest, aside;
+    // Unless this is the level for it, and not for the other.
+    const auto here = [&](const std::string& note) {
+        const Field* d = decls_.find("jobnotes", note);
+        const Field* job = d ? decls_.find("job", d->text("edit.jobDeclReference")) : nullptr;
+        for (const std::string& m : job ? job->names("edit.relevantMaps") : std::vector<std::string>())
+            if (const std::string map = lowerName(m); map == "maps/" + lowerName(world.map()) + ".map" && jobs_.state(d->text("edit.jobDeclReference")) == JobState::Accepted) return true;
+        return false;
+    };
     for (const std::string& n : jobs_.notes()) {
         const Field* d = decls_.find("jobnotes", n);
         if (!d) continue;  // a level names one that is not there
@@ -466,6 +474,7 @@ Objective Story::objective(World& world) {
         }
         return false;
     };
+    if (!aside.empty() && here(aside) && !here(newest)) newest = aside;
     if (newest.empty()) {
         if (background(true)) return o;
         // Else somebody may have a job that the rest of the story waits for.
@@ -639,6 +648,15 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
                 }
         }
     }
+    // Where the note is given that takes the place of this one: whoever comes there has done what this one says.
+    if (maps.count(map_))
+        for (const Entity& giver : world.entities()) {
+            const Field* next = giver.className == "idTarget_GiveJobNote" && giver.active ? decls_.find("jobnotes", giver.fields.text("jobNote")) : nullptr;
+            if (!next || !sameName(next->text("edit.removeNote"), newest)) continue;
+            for (const Entity& e : world.entities())
+                if (e.present() && (e.clip || !e.fields.text("inventoryDecl").empty()) && std::any_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return sameName(t, giver.name); }) && there(&e)) return o;
+            return there(&giver), o;
+        }
     // The level it is about, unless this is the one.
     if (!maps.count(map_)) wayOut([&](const std::string& map) { return maps.count(map) != 0; });
     // Or it names a place that is not here: then outside, unless something here is to come first.
