@@ -27,6 +27,7 @@ MoveTable::MoveTable(const AnimWeb& web, std::string_view webName) {
     std::vector<int> as(web.size(), -1);
     for (size_t i = 0; i < web.size(); ++i) {
         const AnimWeb::Node& n = web.node(int(i));
+        if (!n.clip.empty()) clips_[lowerName(n.name)] = n.clip;
         if (!isMove(n.name) || n.clip.empty()) continue;
         as[i] = int(moves_.size());
         byName_[n.name] = as[i];
@@ -36,6 +37,13 @@ MoveTable::MoveTable(const AnimWeb& web, std::string_view webName) {
         if (as[i] >= 0)
             for (int n : web.node(int(i)).next)
                 if (n >= 0 && size_t(n) < as.size() && as[size_t(n)] >= 0 && n != int(i)) moves_[size_t(as[i])].next.push_back(as[size_t(n)]);
+}
+
+std::string MoveTable::clipOf(std::string_view node) const {
+    std::string web, name;
+    if (!splitWebNode(node, web, name)) name = std::string(node);
+    const auto it = clips_.find(lowerName(name));
+    return it == clips_.end() ? std::string() : it->second;
 }
 
 int MoveTable::find(std::string_view asWritten, const std::string& prefix, bool anyWeapon) const {

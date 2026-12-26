@@ -78,6 +78,11 @@ Interactions readInteractions(const Field& decl) {
     return out;
 }
 
+bool byApproach(DeclLibrary& decls, const std::string& job) {
+    const Field* d = job.empty() ? nullptr : decls.find("job", job);
+    return d && d->boolean("edit.giveAndCompleteOnApproach");
+}
+
 void markElsewhere(Interactions& all, DeclLibrary& decls, const std::string& npcName) {
     for (Interaction& i : all.list) {
         const Field* job = i.job.empty() || !i.completeVo.empty() ? nullptr : decls.find("job", i.job);

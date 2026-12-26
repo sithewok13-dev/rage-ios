@@ -231,6 +231,8 @@ bool Person::act(People& all, World& world, const SceneStep& s, float t, const L
     }
     case Kind::MoveTo: {
         const Entity* e = named(world, s.entity);
+        Entity spot;
+        if (s.spot) spot.origin = s.at, e = &spot;
         if (!e) return true;
         const bool player = e->id == world.player();
         const Vec3 to = player ? who.feet : e->origin;
@@ -244,8 +246,8 @@ bool Person::act(People& all, World& world, const SceneStep& s, float t, const L
         route_.clear();
         if (!there && (s.number & 2) && !player) {
             feet_ = to;
-            world.setTransform(entity_, to, e->axis);
-            yaw_ = std::atan2(e->axis.x.y, e->axis.x.x);
+            if (!s.spot) yaw_ = std::atan2(e->axis.x.y, e->axis.x.x);
+            world.setTransform(entity_, to, Axis::fromAngles(0, yaw_ * 180 / kPi, 0));
         }
         home_ = s.number & 1 && !player ? std::atan2(e->axis.x.y, e->axis.x.x) : yaw_;
         return true;
@@ -294,11 +296,12 @@ bool Person::act(People& all, World& world, const SceneStep& s, float t, const L
 }
 
 bool People::moves(EntityId actor) const {
-    return std::any_of(people_.begin(), people_.end(), [&](const Person& p) { return p.entity_ == actor; });
+    return std::any_of(people_.begin(), people_.end(), [&](const Person& p) { return p.entity_ == actor; }) || (others_ && others_->moves(actor));
 }
 
 bool People::act(World& world, EntityId actor, const SceneStep& step, float seconds) {
     Person* p = find(actor);
+    if (!p && others_ && others_->moves(actor)) return others_->act(world, actor, step, seconds);
     if (!p || !p->present_) return false;  // on the point of coming in
     return p->act(*this, world, step, seconds, who_);
 }
@@ -319,6 +322,7 @@ void People::playScenes(World& world) {
             for (const SceneLogic* s : going)
                 if (s->has(name)) in = true, busy |= s->busy(name);
         }
+        if (const auto t = told_.find(p.entity_); t != told_.end() && p.present_) in = true, busy |= t->second;
         if (p.inScene_ && !in) p.sceneOver();
         p.inScene_ = in, p.acting_ = busy;
     }

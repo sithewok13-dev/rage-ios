@@ -378,8 +378,9 @@ TEST(only_enemies_fight_the_player) {
     CHECK(r.start(guy("friend", 300, 0, carries("weapon/pistol") + "faction = { myFaction = \"faction/town\"; }") +
                   guy("foe", 400, 0, carries("weapon/pistol") + "faction = { myFaction = \"faction/gang\"; }") +
                   guy("bandit", 500, 0, carries("weapon/pistol") + "factionType = \"FACTIONTYPE_BANDIT\"; faction = { myFaction = \"faction/town\"; }")));
-    CHECK(r.game->bandits().size() == 2);
-    CHECK(!r.game->banditAt(r.game->world().find("friend")->id) && r.game->banditAt(r.game->world().find("foe")->id));
+    CHECK(r.game->bandits().size() == 3);
+    CHECK(r.game->banditAt(r.game->world().find("friend")->id)->friendly() && r.game->banditAt(r.game->world().find("bandit")->id)->friendly());
+    CHECK(!r.game->banditAt(r.game->world().find("foe")->id)->friendly() && r.game->banditAt(r.game->world().find("foe")->id));
 }
 
 TEST(combat_is_the_same_every_time) {
@@ -408,8 +409,10 @@ TEST(the_dead_do_not_stand_up_behind_a_shut_gate) {
     r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> {
         return name == "test/gate" ? makeShape(boxes({{{-10, -2100, 0}, {10, 2100, 200}, 0x1}})) : was(name);
     };
-    for (const bool shut : {false, true}) {
-        CHECK(r.start(entity("gate", "idDynamicEntity", at(300, 0, 0) + "hide = true; clipModelInfo = { clipModelName = \"test/gate\"; }")));
+    // The quiet place is far from the gate, or right in front of it.
+    for (const int place : {300, 32}) for (const bool shut : {false, true}) {
+        CHECK(r.start(entity("gate", "idDynamicEntity", at(place, 0, 0) + "hide = true; clipModelInfo = { clipModelName = \"test/gate\"; }")));
+        const int before = r.logged("the way back is shut");
         r.run(5);  // a quiet place
         for (int i = 1; i <= 5; ++i) r.game->placePlayer({150.f * float(i), 0, 1}, 0), r.run(1);
         r.game->world().setHidden(r.game->world().find("gate")->id, !shut);
@@ -418,8 +421,8 @@ TEST(the_dead_do_not_stand_up_behind_a_shut_gate) {
         r.run(0.1);
         r.game->respawn();
         const float x = r.game->playerFeet().x;
-        CHECK(shut ? x > 320 && x < 500 : x < 100);
+        CHECK(shut ? x > float(place) + 20 && x < float(place) + 200 : x < 30);
         r.run(0.1);
-        CHECK(r.logged("the way back is shut") == int(shut));
+        CHECK(r.logged("the way back is shut") - before == int(shut));
     }
 }

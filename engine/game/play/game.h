@@ -20,11 +20,13 @@
 #include <vector>
 
 #include "engine/game/play/assets.h"
+#include "engine/game/play/allegiance.h"
 #include "engine/game/play/bandit.h"
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/loot.h"
 #include "engine/game/play/projectile.h"
 #include "engine/game/play/target.h"
+#include "engine/game/play/floor_way.h"
 #include "engine/game/play/way_guide.h"
 #include "engine/game/play/weapon_upgrades.h"
 #include "engine/game/story/people.h"
@@ -180,6 +182,11 @@ public:
     World& world() { return *world_; }
     LevelSolids& solids() { return *solids_; }
     std::vector<std::unique_ptr<Bandit>>& bandits() { return bandits_; }
+    // Sides. `mixed`: there are some here who fight each other.
+    bool hostile(EntityId a, EntityId b) { return sides_->hostile(*world_, a, b); }
+    bool mixed() const { return mixed_; }
+    Allegiance& sides() { return *sides_; }
+    const CombatOrders* orders(std::string_view group) { return board_.orders(*world_, group); }
     std::mt19937& rng() { return rng_; }
     float random(float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(rng_); }
     double seconds() const { return double(ticks_) / kTicksPerSecond; }
@@ -246,6 +253,7 @@ public:
     const Gun& gun() const { return gun_; }
     void placePlayer(Vec3 feet, float yaw);
     void face(float yaw, float pitch) { yaw_ = yaw, pitch_ = pitch; }
+    void holdPlayer(bool held) { bound_ = held; }  // he can look around, but no more
     // Entity that the use button would act on, or kNoEntity.
     EntityId useTarget() const { return useTarget_; }
     bool climbing() const { return climbing_; }
@@ -440,6 +448,11 @@ private:
     std::vector<Target*> targets_;
     std::vector<Hum> hums_;
     uint32_t harmKinds_ = kHarmHealth;
+    std::unique_ptr<Allegiance> sides_;
+    EncounterBoard board_;
+    bool mixed_ = false;
+    bool joins(const Entity& e);  // somebody who can fight, against the player or for them
+    void mix();
     std::vector<std::unique_ptr<Bandit>> bandits_;
     std::unordered_map<EntityId, Bandit*> banditOf_;
     std::mt19937 rng_;
@@ -482,6 +495,8 @@ private:
     EntityId rideOn_ = kNoEntity;
     float rideSpeed_ = 0;
     Vec3 safePlace_;
+    EntityId safeOn_ = kNoEntity;  // a lift for one; then safeLocal_ is the place on it
+    Vec3 safeLocal_;
     struct Step {
         Vec3 feet;
         float yaw;
@@ -536,6 +551,8 @@ private:
     bool wayKnown_ = false, wayToCar_ = false;
     Vec3 way_, wayTo_;  // where to head for now, and in the end
     WayGuide guide_;
+    FloorWay floorWay_;
+    bool bound_ = false;
     struct Cinematic {
         EntityId camera = kNoEntity;
         float seconds = 0, at = 0, linger = 0;

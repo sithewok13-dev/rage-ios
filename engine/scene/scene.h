@@ -44,6 +44,7 @@ struct Submesh {
     // Drawn when the bounds are at least nearDistance and less than drawDistance (0: any) from the eye. A
     // submesh with a nearDistance stands in for another one and adds nothing of its own; see simplify.h.
     float nearDistance = 0, drawDistance = 0;
+    uint8_t part = 0;         // 1 to 63: something that can come off, see DynamicInstance::hidden
 };
 
 // Up to four joints per vertex. Weights are 0..255 and add up to 255. Same bytes as anim's SkinWeights.
@@ -93,6 +94,7 @@ struct DynamicInstance {
     Mat4 transform;           // mesh to world; affine
     Vec4 tint{1, 1, 1, 1};    // linear, multiplies the colour; alpha fades only Blend materials
     uint32_t firstJoint = 0, jointCount = 0;  // in DynamicFrame::joints; 0 joints: bind pose
+    uint64_t hidden = 0;      // bit n: submeshes of part n are not drawn, armour that came off
 };
 
 // A flat picture: smoke, dust, blood, fire. With a normal it lies on a surface (a decal), otherwise it faces the

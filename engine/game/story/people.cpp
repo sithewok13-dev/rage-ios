@@ -219,7 +219,14 @@ void Person::silence(People& all) {
 // Starts what a press of the use button asks for.
 void Person::talk(People& all, World& world) {
     using What = TalkChoice::What;
-    const TalkChoice c = chooseTalk(interactions_, world.jobs(), all.story_.query(), all.story_.heard());
+    TalkChoice c = chooseTalk(interactions_, world.jobs(), all.story_.query(), all.story_.heard());
+    // From a little further off, what coming near would have done is done now.
+    for (size_t n = 0; n < interactions_.list.size() && c.what == What::Offer && byApproach(all.decls_, c.item->job); ++n) {
+        const std::string job = c.item->job;
+        world.applyJob(job, JobState::Accepted);
+        world.applyJob(job, JobState::Completed);
+        c = chooseTalk(interactions_, world.jobs(), all.story_.query(), all.story_.heard());
+    }
     // Work that is under way may be to buy something from him.
     if (serves_ && (c.what == What::Nothing || ((c.what == What::Message || c.what == What::Progress) && !c.item->noShop))) all.served_ = entity_;
     if (!c.item) return;
@@ -341,7 +348,8 @@ void Person::step(People& all, World& world, const Listener& who, float dt) {
     const float away = length(d) + std::fabs(who.feet.z - feet_.z);
     if (away > interactions_.departureRadius) {
         near_ = false;
-        if ((speaking_ && why_ != Reason::Scene) || waiting_) {
+        // Some let go of a listener sooner than one can speak to them.
+        if (away > kReach + 40 && ((speaking_ && why_ != Reason::Scene) || waiting_)) {
             silence(all);
             waiting_ = false;
             why_ = Reason::None;
@@ -351,7 +359,18 @@ void Person::step(People& all, World& world, const Listener& who, float dt) {
         near_ = true;
         const TalkChoice c = chooseTalk(interactions_, world.jobs(), all.story_.query(), all.story_.heard());
         const bool news = c.what == TalkChoice::What::Offer || c.what == TalkChoice::What::Message;
-        if (news && !acting_ && !all.kept(*e).ignores && !c.item->approachVo.empty() && greeted_ != c.item->name && !speaking_ && !waiting_) {
+        if (c.what == TalkChoice::What::Offer && byApproach(all.decls_, c.item->job) && !all.kept(*e).ignores) {
+            // To come near is all of it. When he is busy it has to wait.
+            if (acting_ || speaking_ || waiting_) {
+                near_ = false;
+            } else {
+                const std::string job = c.item->job;
+                greeted_ = item_ = c.item->name;
+                if (!c.item->approachVo.empty()) say(all, c.item->approachVo, Reason::Greeting);
+                world.applyJob(job, JobState::Accepted);
+                world.applyJob(job, JobState::Completed);
+            }
+        } else if (news && !acting_ && !all.kept(*e).ignores && !c.item->approachVo.empty() && greeted_ != c.item->name && !speaking_ && !waiting_) {
             greeted_ = item_ = c.item->name;
             say(all, c.item->approachVo, Reason::Greeting);
         }
