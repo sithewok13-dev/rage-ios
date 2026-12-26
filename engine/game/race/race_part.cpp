@@ -235,7 +235,7 @@ public:
         h.offer = false;
         raceTexts(h, clean(text_(race_.kind)) + (race_.track.empty() ? "" : ", " + clean(text_(race_.track))), state_ == State::Waiting ? clean(text_(race_.tip)) : "", state_ == State::Running ? clock_ : -1);
         // To the next gate.
-        const RaceCourse::Gate& next = course_.gates[goal(me)];
+        const RaceCourse::Gate& next = course_.gates[gateOf(me)];
         h.way = state_ == State::Running;
         // The point of a rally may be back where he comes from.
         const bool straight = rally() && (left(me) > 0.5f * course_.line.length() || length(next.at - v.position()) < 1100);
@@ -302,7 +302,7 @@ private:
 
     bool rally() const { return race_.type == RaceDef::Type::Rally; }
     static CarCombat* guns(Game& g) { return CarCombat::of(g); }
-    size_t goal(const Racer& r) const { return rally() ? active_ : size_t(r.passed) % course_.gates.size(); }
+    size_t gateOf(const Racer& r) const { return rally() ? active_ : size_t(r.passed) % course_.gates.size(); }
     void arm(Game& g) {
         CarCombat* c = race_.weapons ? guns(g) : nullptr;
         if (!c) return;
@@ -380,7 +380,7 @@ private:
 
     // Units to the next gate.
     float left(const Racer& r) const {
-        const RaceCourse::Gate& next = course_.gates[goal(r)];
+        const RaceCourse::Gate& next = course_.gates[gateOf(r)];
         float d = std::fmod(next.along - r.along, course_.line.length());
         if (d < 0) d += course_.line.length();
         // Just past it by the line, but not through it yet.
