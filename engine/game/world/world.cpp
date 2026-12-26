@@ -136,6 +136,7 @@ World::World(DeclLibrary& decls, JobLog& jobs) : decls_(decls), jobs_(jobs) {
     registerRegimeClasses(*this);
     registerCommonClasses(*this);
     registerSubwayTownClasses(*this);
+    registerPowersurgeMachineClasses(*this);
 }
 
 // What saveState() writes, taken apart.
@@ -406,6 +407,7 @@ bool World::begin(std::string_view text, const SavedState* saved, std::string& e
     byName_.clear();
     made_.clear();
     passages_.clear();
+    spared_ = false;
     scripted_.clear();
     thinkers_.clear();
     touchable_.clear();
@@ -845,7 +847,7 @@ void World::unbind(EntityId child) {
 
 void World::damage(EntityId id, float amount, EntityId attacker) {
     Entity* e = get(id);
-    if (!e || !e->present() || !e->actor || e->actor->dead || !(amount > 0)) return;
+    if (!e || !e->present() || !e->actor || e->actor->dead || !(amount > 0) || (spared_ && id == player_)) return;
     e->actor->health -= amount;
     emit(Event::Type::Damaged, id, attacker, {}, {}, amount);
     if (e->actor->health > 0) return;

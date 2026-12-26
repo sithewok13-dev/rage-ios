@@ -208,6 +208,7 @@ public:
     float pitch() const { return pitch_; }
     const Gun& gun() const { return gun_; }
     void placePlayer(Vec3 feet, float yaw);
+    void holdPlayer(bool held) { bound_ = held; }  // he can look around, but no more
     // Entity that the use button would act on, or kNoEntity.
     EntityId useTarget() const { return useTarget_; }
     bool climbing() const { return climbing_; }
@@ -425,6 +426,7 @@ private:
     Vec3 way_, wayTo_;  // where to head for now, and in the end
     WayGuide guide_;
     FloorWay floorWay_;
+    bool bound_ = false;
     struct Cinematic {
         EntityId camera = kNoEntity;
         float seconds = 0, at = 0, linger = 0;

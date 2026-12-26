@@ -128,3 +128,24 @@ TEST(a_lift_takes_the_player_along) {
     r.run(1.5);
     CHECK(std::fabs(r.game->playerFeet().z - before.z) < 3);
 }
+
+TEST(a_script_holds_and_spares_the_player) {
+    Rig r;
+    CHECK(r.start(""));
+    World& w = r.game->world();
+    const auto tell = [&](const char* what, float value) { w.emit(Event::Type::Signal, w.player(), kNoEntity, what, {}, value), r.run(0.1); };
+    GameInput go;
+    go.forward = 1;
+    tell("hold player", 1), tell("spare player", 1), tell("fade out", 0.5f);
+    const Vec3 at = r.game->playerFeet();
+    for (int i = 0; i < 60; ++i) r.game->step(go);
+    w.damage(w.player(), 1000, kNoEntity);
+    r.run(0.1);
+    CHECK(length(r.game->playerFeet() - at) < 1 && r.game->playerAlive() && r.game->hud().fade > 0.99f);
+    tell("hold player", 0), tell("spare player", 0), tell("fade in", 0.2f);
+    for (int i = 0; i < 60; ++i) r.game->step(go);
+    CHECK(length(r.game->playerFeet() - at) > 50 && r.game->hud().fade < 0.01f);
+    w.damage(w.player(), 1000, kNoEntity);
+    r.run(0.1);
+    CHECK(!r.game->playerAlive());
+}

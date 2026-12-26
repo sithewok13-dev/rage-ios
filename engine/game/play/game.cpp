@@ -230,8 +230,10 @@ void Game::update(float dt, const GameInput& input) {
     ahead_ = rest_ < 1e-5f ? 1 : rest_ / kStep;
 }
 
-void Game::step(const GameInput& in) {
+void Game::step(const GameInput& input) {
     if (!world_) return;
+    GameInput in = input;
+    if (bound_) in = {}, in.yaw = input.yaw, in.pitch = input.pitch;
     ahead_ = 1;
     if (options_.story && options_.story->leaving()) {
         // On the way out; nothing happens here any more.
