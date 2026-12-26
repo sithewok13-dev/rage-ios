@@ -390,7 +390,7 @@ bool Projectile::stepDart(Game& game, float dt) {
         game.sound(def_.fleshSound, end);
         // Rockets are made for vehicles. Of one that hits somebody on foot and bursts there a healthy player gets away.
         const float burst = def_.blast * def_.blastOnPlayer;
-        game.hurtPlayer(def_.blast > 0 && !game.driving() ? std::min(def_.damage, std::max(0.0f, kMostOnFoot - burst)) : def_.damage, at_ - dir * 200, thrower_);
+        game.hurtPlayer(def_.blast > 0 && !game.driving() ? std::min(def_.damage, std::max(0.0f, kMostOnFoot - burst)) : def_.damage, at_ - dir * 200, thrower_, def_.damageDecl);
         if (blasts && def_.delayed) return stick(game, end, game.world().player()), true;
         if (blasts) game.explode(def_, at_, thrower_);
         return gone(game);

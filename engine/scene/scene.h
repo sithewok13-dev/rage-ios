@@ -125,6 +125,66 @@ struct Sprite {
     bool encoded = false;     // the colour is meant for the screen as it is, like those of the game's particles
 };
 
+// ---- The finished picture ----------------------------------------------------------------------
+
+// Changes to the finished picture, as the game's "env" declarations describe them. Applied in this order, to colours
+// encoded for the screen; engine/render/look.h has the formulas. The defaults change nothing.
+struct Grading {
+    float desaturate = 0;                         // 0..1
+    Vec3 shadow, midtone, highlight;              // colour balance, -100..100
+    Vec3 dodge, burn{1, 1, 1}, multiply{1, 1, 1}, screen;
+    float brightness = 1;
+};
+struct Look {
+    float exposure = 1;
+    Vec3 fogColor{0.5f, 0.5f, 0.5f};  // screen space
+    float fogDensity = 0;             // what is behind it halves every 1 / fogDensity units
+    float fogStart = 0, fogEnd = 1e6f;
+    float blendTime = 2.2f;           // seconds, when coming in from another one
+    Grading grading;
+};
+
+// ---- In front of everything ----------------------------------------------------------------------
+//
+// What happens to the picture as a whole, or lies on the glass before the eye: blood, drops of water, the marks of a
+// hit. engine/render/screen.h has the formulas. It costs a renderer another pass, but only while there is something.
+
+struct ScreenPicture {
+    enum class Kind : uint8_t {
+        Plain,   // the texture times the colour
+        Border,  // a quarter of a frame, mirrored to all four corners; comes in from the edges with more `strength`
+        Ring,    // alpha of the texture, coloured by `other`
+        Spike,   // the same with its blue channel, turned a quarter, growing with `strength`
+        Edge,    // green channel of the texture shows a part of the border in `other`
+        Splat,   // a thick liquid: bends what is behind (red, green), lets it through where blue is high, shines by alpha
+        Water,   // only bends what is behind, as far as alpha says
+    } kind = Kind::Plain;
+    uint32_t texture = kNone, other = kNone;  // of Scene::textures; without them it is not drawn
+    Vec2 at{0.5f, 0.5f};     // of the middle: 0, 0 is the upper left corner, 1, 1 the lower right one
+    Vec2 half;               // from the middle to the edges, in heights of the screen; 0, 0: all of the screen
+    Vec2 shift;              // moves it before it is turned, in heights of the screen; y goes down
+    float turn = 0;          // radians, clockwise
+    Vec4 rect{0, 0, 1, 1};   // the part of the texture: x, y, width, height
+    Vec3 color{1, 1, 1};     // as it goes to the screen
+    float strength = 1;      // 0 to 1
+    float bend = 0;          // Splat and Water: how far at most, in widths of the screen
+};
+
+struct ScreenEffects {
+    std::vector<ScreenPicture> pictures;  // in this order
+    float blur = 0;              // mip level of the picture that is shown
+    float drained = 0;           // 0 to 1: how much of the colour is gone
+    Vec2 doubleVision;           // how far the two pictures are to each side, in widths and heights
+    float radialReach = 0;       // streaks towards radialAt: how much of the way they are long
+    float radialShare = 0;       // how much of them there is where it is bright
+    Vec2 radialAt{0.5f, 0.5f};
+    Look look;                   // instead of the level's
+    float lookShare = 0;         // as far as this says
+
+    bool active() const { return !pictures.empty() || blur > 0.01f || drained > 0.01f || doubleVision.x != 0 || doubleVision.y != 0 || (radialReach > 0 && radialShare > 0); }
+    void clear() { pictures.clear(), blur = drained = radialReach = radialShare = lookShare = 0, doubleVision = {}; }
+};
+
 struct DynamicFrame {
     enum Layer { World, ViewModel };
     std::vector<DynamicInstance> world, viewModel;
@@ -132,8 +192,9 @@ struct DynamicFrame {
     std::vector<PaletteMatrix> joints;
     float viewModelFovY = radians(55);
     float viewModelNear = 0;  // 0: a quarter of the camera's
+    ScreenEffects screen;
 
-    void clear() { world.clear(), viewModel.clear(), sprites.clear(), joints.clear(); }
+    void clear() { world.clear(), viewModel.clear(), sprites.clear(), joints.clear(), screen.clear(); }
     // The reference is valid until the next add.
     DynamicInstance& add(uint32_t mesh, const Mat4& transform, Layer layer = World) {
         std::vector<DynamicInstance>& list = layer == ViewModel ? viewModel : world;
@@ -255,22 +316,6 @@ struct Material {
 
 // ---- Scene ----------------------------------------------------------------------------------
 
-// Changes to the finished picture, as the game's "env" declarations describe them. Applied in this order, to colours
-// encoded for the screen; engine/render/look.h has the formulas. The defaults change nothing.
-struct Grading {
-    float desaturate = 0;                         // 0..1
-    Vec3 shadow, midtone, highlight;              // colour balance, -100..100
-    Vec3 dodge, burn{1, 1, 1}, multiply{1, 1, 1}, screen;
-    float brightness = 1;
-};
-struct Look {
-    float exposure = 1;
-    Vec3 fogColor{0.5f, 0.5f, 0.5f};  // screen space
-    float fogDensity = 0;             // what is behind it halves every 1 / fogDensity units
-    float fogStart = 0, fogEnd = 1e6f;
-    float blendTime = 2.2f;           // seconds, when coming in from another one
-    Grading grading;
-};
 // A box, turned any way, in which the picture looks different.
 struct LookArea {
     Vec3 center;

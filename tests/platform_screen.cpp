@@ -1,0 +1,156 @@
+// What happens to the finished picture: blur, seeing double, and what lies on the glass.
+#include <cmath>
+
+#include "engine/render/preview/software_renderer.h"
+#include "engine/render/screen.h"
+#include "tests/check.h"
+
+using namespace rage;
+
+namespace {
+
+// An empty scene: all of it is sky, whose colour is the same everywhere.
+Scene sky(float r, float g, float b) {
+    Scene s;
+    s.environment.skyColor = {r, g, b};
+    return s;
+}
+
+uint32_t plain(Scene& s, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+    s.textures.push_back(makeTextureRGBA8("plain", 1, 1, {r, g, b, a}, false));
+    return uint32_t(s.textures.size() - 1);
+}
+
+RenderParams look(const DynamicFrame& f, uint32_t width = 64, uint32_t height = 32) {
+    RenderParams p;
+    p.width = width, p.height = height, p.threads = 2;
+    p.view = viewFromAngles({0, 0, 0}, 0, 0);
+    p.dynamic = &f;
+    return p;
+}
+
+int red(const Image& i, uint32_t x, uint32_t y) { return i.pixel(x, y)[0]; }
+
+}  // namespace
+
+TEST(a_picture_lies_where_it_should_on_any_screen) {
+    Scene s = sky(0, 0, 0);
+    DynamicFrame f;
+    ScreenPicture p;
+    p.texture = plain(s, 255, 255, 255, 255);
+    p.at = {0.75f, 0.25f}, p.half = {0.125f, 0.125f};
+    f.screen.pictures.push_back(p);
+    CHECK(f.screen.active());
+    Image i = renderSoftware(s, look(f));
+    CHECK(red(i, 48, 8) == 255 && red(i, 45, 5) == 255 && red(i, 51, 11) == 255);
+    CHECK(red(i, 42, 8) == 0 && red(i, 48, 14) == 0 && red(i, 16, 8) == 0 && red(i, 48, 24) == 0);
+    // Moved, then turned by a quarter: what was above is to the right.
+    f.screen.pictures[0].at = {0.5f, 0.5f}, f.screen.pictures[0].shift = {0, -0.3f}, f.screen.pictures[0].turn = kPi / 2;
+    i = renderSoftware(s, look(f));
+    CHECK(red(i, 41, 16) == 255 && red(i, 32, 6) == 0 && red(i, 23, 16) == 0);
+    f.screen.pictures[0].strength = 0.5f;
+    CHECK_NEAR(red(renderSoftware(s, look(f)), 41, 16), 128, 2);
+    f.clear();
+    CHECK(!f.screen.active());
+}
+
+TEST(a_border_comes_in_from_the_edges) {
+    Scene s = sky(1, 1, 1);
+    std::vector<uint8_t> px;
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 16; ++x) {
+            const uint8_t a = uint8_t(255 - 8 * (x + y));
+            px.insert(px.end(), {0, 0, 0, a});
+        }
+    s.textures.push_back(makeTextureRGBA8("frame", 16, 16, px, false));
+    DynamicFrame f;
+    ScreenPicture p;
+    p.kind = ScreenPicture::Kind::Border, p.texture = 0, p.strength = 0.4f;
+    f.screen.pictures.push_back(p);
+    Image i = renderSoftware(s, look(f));
+    CHECK(red(i, 0, 0) < 40 && red(i, 63, 0) < 40 && red(i, 0, 31) < 40 && red(i, 63, 31) < 40);
+    CHECK(red(i, 32, 16) == 255);
+    const int before = red(i, 16, 8);
+    f.screen.pictures[0].strength = 0.8f;
+    i = renderSoftware(s, look(f));
+    CHECK(red(i, 16, 8) < before && red(i, 32, 16) > 200);
+}
+
+TEST(blur_and_seeing_double) {
+    // A white picture over the left half makes an edge to look at; blur works on the scene, so the scene needs one.
+    Scene s = sky(0, 0, 0);
+    Material m;
+    m.name = "card", m.unlit = true;
+    s.materials.push_back(m);
+    Mesh mesh;
+    for (int i = 0; i < 4; ++i) {
+        Vertex v;
+        v.position = {10, i & 1 ? 0.0f : 40.0f, i & 2 ? 40.0f : -40.0f}, v.normal = {-1, 0, 0}, v.tangent = {0, -1, 0, 1};
+        mesh.vertices.push_back(v);
+    }
+    mesh.indices = {0, 1, 2, 2, 1, 3};
+    Submesh u;
+    u.indexCount = 6;
+    mesh.submeshes.push_back(u);
+    s.meshes.push_back(mesh), s.instances.push_back({0, Mat4()});
+    finalize(s);
+    DynamicFrame f;
+    Image i = renderSoftware(s, look(f));
+    CHECK(red(i, 30, 16) == 255 && red(i, 33, 16) == 0);
+    f.screen.blur = 3;
+    i = renderSoftware(s, look(f));
+    CHECK(red(i, 30, 16) < 200 && red(i, 33, 16) > 60 && red(i, 4, 16) == 255 && red(i, 60, 16) == 0);
+    f.screen.blur = 0, f.screen.doubleVision = {0.1f, 0};
+    i = renderSoftware(s, look(f));
+    CHECK_NEAR(red(i, 34, 16), 128, 2);
+    CHECK_NEAR(red(i, 29, 16), 128, 2);
+    CHECK(red(i, 63, 16) == 0 && red(i, 0, 16) == 255);
+    f.screen.doubleVision = {}, f.screen.radialReach = 0.5f, f.screen.radialShare = 1, f.screen.radialAt = {0.5f, 0.5f};
+    i = renderSoftware(s, look(f));
+    CHECK(red(i, 4, 16) == 255 && red(i, 60, 16) == 0);  // nothing white between there and the middle
+}
+
+TEST(thick_and_thin_liquids_bend_what_is_behind) {
+    Scene s = sky(1, 1, 1);
+    DynamicFrame f;
+    ScreenPicture p;
+    p.kind = ScreenPicture::Kind::Splat, p.texture = plain(s, 128, 128, 0, 0), p.half = {0.2f, 0.2f}, p.color = {0.4f, 0, 0};
+    f.screen.pictures.push_back(p);
+    const Image i = renderSoftware(s, look(f));
+    CHECK_NEAR(red(i, 32, 16), 102, 2);
+    CHECK(i.pixel(32, 16)[1] == 0 && red(i, 5, 5) == 255);
+    f.screen.pictures[0].kind = ScreenPicture::Kind::Water, f.screen.pictures[0].color = {1, 1, 1}, f.screen.pictures[0].bend = 0.2f;
+    CHECK(red(renderSoftware(s, look(f)), 32, 16) == 255);
+}
+
+TEST(colour_can_go) {
+    Scene s = sky(1, 0, 0);
+    DynamicFrame f;
+    f.screen.drained = 1;
+    CHECK(f.screen.active());
+    const Image i = renderSoftware(s, look(f));
+    CHECK_NEAR(red(i, 5, 5), 84, 2);
+    CHECK(i.pixel(5, 5)[1] == i.pixel(5, 5)[0] && i.pixel(5, 5)[2] == i.pixel(5, 5)[0]);
+}
+
+TEST(what_cannot_be_drawn_is_left_out) {
+    Scene s = sky(1, 1, 1);
+    DynamicFrame f;
+    ScreenPicture p;
+    p.kind = ScreenPicture::Kind::Ring, p.texture = 77, p.other = 5;
+    f.screen.pictures.push_back(p);
+    p.texture = plain(s, 0, 0, 0, 255);
+    f.screen.pictures.push_back(p);
+    p.kind = ScreenPicture::Kind::Plain, p.at.x = std::nanf(""), p.half = {0.1f, 0.1f};
+    f.screen.pictures.push_back(p);
+    p.at.x = 0.5f, p.half = {0, 0.1f};  // flat
+    f.screen.pictures.push_back(p);
+    CHECK(red(renderSoftware(s, look(f)), 32, 16) == 255);
+    f.screen.clear();
+    f.screen.look.exposure = 0, f.screen.lookShare = 0.5f;
+    CHECK_NEAR(red(renderSoftware(s, look(f)), 32, 16), 128, 2);
+    showScreen(s, f.screen);
+    std::string error;
+    CHECK(validate(s, &error));
+    for (const ScreenPicture& q : f.screen.pictures) CHECK(drawable(q, s.textures.size()));
+}

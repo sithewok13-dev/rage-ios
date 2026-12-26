@@ -29,6 +29,7 @@ struct Settings {
     Picture picture = Picture::Automatic;
     Detail detail = Detail::High;  // of smoke, fire, shadows and colours: RenderQuality::of
     bool showFrameRate = true;
+    float senses = 1;        // 0..1: blood, blur and heartbeat of a player who is hurt; 0: only a mark for where a hit came from
     bool twoPasses = false;  // the careful way to draw what fades; the app takes it by itself where the other fails
     // Of the game's own four, from the easiest.
     int difficulty = 1;

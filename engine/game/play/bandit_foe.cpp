@@ -180,10 +180,10 @@ bool Bandit::meets(Game& game, Vec3 from, Vec3 to, float width, float* along, co
     return true;
 }
 
-void Bandit::wound(Game& game, float damage, Vec3 from, const HitBox* box) {
+void Bandit::wound(Game& game, float damage, Vec3 from, const HitBox* box, const std::string& how) {
     if (foe_.spot) return;
     if (foe_.isPlayer) {
-        game.hurtPlayer(damage, from, entity_);
+        game.hurtPlayer(damage, from, entity_, how);
         foe_.alive = game.playerAlive();
     } else if (foe_.machine) {
         if (Target* t = machineOf(game)) game.strikeTarget(*t, {damage, kHarmHealth}, t->middle(), normalize(t->middle() - from), entity_);

@@ -346,7 +346,7 @@ private:
         // The arm covers some ground; from there on it is less and less.
         const Vec3 d = g.playerFeet() - now_.at;
         const float far = std::max(0.0f, length(Vec3{d.x, d.y, 0.5f * d.z}) - kArm), share = 1 - far / std::max(1.0f, kFades * now_.radius);
-        if (share > 0) g.hurtPlayer(now_.least * 0.5f + (now_.most - now_.least * 0.5f) * share, now_.at, self_);
+        if (share > 0) g.hurtPlayer(now_.least * 0.5f + (now_.most - now_.least * 0.5f) * share, now_.at, self_, now_.how);
         g.log("the giant's " + now_.node + " lands, " + std::to_string(int(far)) + " away");
     }
 
@@ -448,6 +448,7 @@ std::vector<GiantBlow> readBlows(const Entity& self, const CharacterModel& model
                 modelMatrices(model.model.skeleton, pose, joints);
             }
             sum = sum + tagTransform(*t, model.model.skeleton, joints).translation, ++n;
+            b.how = *harm;
             b.seconds = float(e.frame) / float(clip->framesPerSecond());
             b.radius = std::max(b.radius, radius), b.least = std::max(b.least, clampf(float(decl->number("edit.minDamage")), 0, 1000)), b.most = std::max(b.most, clampf(float(decl->number("edit.maxDamage")), 0, 1000));
         }
