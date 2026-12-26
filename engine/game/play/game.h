@@ -505,7 +505,7 @@ private:
         Vec3 feet;
         float yaw;
     };
-    std::vector<Step> lately_;  // where the player was, second by second; the oldest first
+    std::vector<Step> lately_;  // where the player was since that, second by second; the oldest first
     void unlockSafePlace();
     float safeYaw_ = 0, deadFor_ = 0;
 
