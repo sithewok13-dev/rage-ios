@@ -64,6 +64,12 @@ class DynamicLogic : public EntityLogic {
     void activate(World& world, Entity& self, EntityId) override { world.setHidden(self.id, !self.hidden); }
 };
 
+class FlareLogic : public DynamicLogic {
+    void spawn(World& world, Entity& self) override {
+        if (self.fields.boolean("startOff")) world.setHidden(self.id, true);
+    }
+};
+
 // idFuncRotate turns for ever; activating stops it and lets it go on. All of them that turn about another axis say that
 // they do not pitch, so that is what one does by itself. How fast is a guess.
 class RotateLogic : public EntityLogic {
@@ -205,6 +211,7 @@ void registerEffectClasses(World& w) {
     w.registerClass("idEntityFx", make<EffectLogic>("fxEffect", "actionDelay", 1.0));
     w.registerClass("idTarget_PlayerWhiplash", make<WhiplashLogic>());
     w.registerClass("idVolume_PlayerViewEffect", make<ViewVolumeLogic>());
+    w.registerClass("idLensFlare", make<FlareLogic>());
     w.registerClass("idDynamicEntity", make<DynamicLogic>());
     w.registerClass("idFuncRotate", make<RotateLogic>());
     w.registerClass("idTarget_EnableTarget", make<ActivatableLogic>("enableFlag"));

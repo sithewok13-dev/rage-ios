@@ -371,7 +371,32 @@ const Look* EffectLibrary::look(const std::string& name) const {
     return it->second.get();
 }
 
-void findLevelEffects(const GameData& game, DeclLibrary& decls, const std::string& entities, const std::string& script, const EffectLibrary& effects, ParticleLibrary& particles, SenseAssets& senses) {
+ParticleTable EffectLibrary::table(const std::string& name) const {
+    const GameData::Hit hit = game_ ? game_->find("table", name) : GameData::Hit();
+    std::vector<uint8_t> bytes;
+    std::string error;
+    return hit && game_->read(hit, bytes, error) ? parseParticleTable({reinterpret_cast<const char*>(bytes.data()), bytes.size()}) : nullptr;
+}
+
+bool readFlare(const Field& decl, FlareDef& out) {
+    out = FlareDef();
+    for (const Field* f : decl.list("edit.subflares")) {
+        if (out.parts.size() >= 16) break;
+        FlareDef::Part p;
+        const auto number = [&](const char* key, float otherwise, float most) { return clampf(float(f->number(key, otherwise)), 0, most); };
+        p.material = lowerName(f->text("mtr"));
+        p.width = number("width", 0, 8), p.height = number("height", 0, 8), p.along = number("position", 0, 4);
+        p.leastX = number("minScaleX", 1, 1), p.leastY = number("minScaleY", 1, 1), p.viewX = number("viewScaleX", 1, 10), p.viewY = number("viewScaleY", 1, 10);
+        const Vec3 c = f->vector("color");
+        p.color = {clampf(c.x, 0, 4), clampf(c.y, 0, 4), clampf(c.z, 0, 4)};
+        if (!p.material.empty() && p.width > 0 && p.height > 0 && p.color.x + p.color.y + p.color.z > 0) out.parts.push_back(std::move(p));
+    }
+    out.brightness = clampf(float(decl.number("edit.brightness", 1)), 0, 4);
+    if (decl.find("edit.viewAngleFade")) out.facingTo = clampf(float(decl.number("edit.viewAngleFade")), -1, 1), out.facingFrom = clampf(float(decl.number("edit.invViewAngleFade")), -1, 1);
+    return !out.parts.empty();
+}
+
+void findLevelEffects(const GameData& game, DeclLibrary& decls, const std::string& entities, const std::string& script, EffectLibrary& effects, ParticleLibrary& particles, SenseAssets& senses) {
     std::set<std::string> kinds, own, things, parents;
     valuesOf(entities, "particleSystem", kinds), valuesOf(entities, "fxEffect", own), valuesOf(entities, "fxDecl", things), valuesOf(entities, "inherit", parents);
     for (const std::string& p : parents)
@@ -394,6 +419,16 @@ void findLevelEffects(const GameData& game, DeclLibrary& decls, const std::strin
     };
     for (const std::string& name : own) add(name, true);
     for (const std::string& name : things) add(name, false);
+    std::set<std::string> flares;
+    valuesOf(entities, "declFlare", flares);
+    for (const std::string& name : flares) {
+        FlareDef def;
+        const Field* d = decls.find("flare", name);
+        if (!d || !readFlare(*d, def)) continue;
+        for (const FlareDef::Part& p : def.parts) particles.addMark(p.material);
+        def.sun = name.find("sunflare") != std::string::npos;
+        effects.addFlare(name, std::move(def));
+    }
     size_t n = 0;
     for (const std::string& k : kinds)
         if (++n <= kMostKinds) particles.add(game, k);

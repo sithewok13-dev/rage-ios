@@ -123,6 +123,7 @@ struct Sprite {
     Vec4 rect{0, 0, 1, 1};    // the part of the picture: x, y, width, height
     bool shadow = false;      // a soft shadow under something; with a normal
     bool encoded = false;     // the colour is meant for the screen as it is, like those of the game's particles
+    bool onLens = false;      // right before the eyes: never too large or too near to be drawn
 };
 
 // ---- The finished picture ----------------------------------------------------------------------
