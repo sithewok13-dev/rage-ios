@@ -36,10 +36,9 @@ public:
     bool empty() const { return solid_.empty(); }
     // Those that lead somewhere.
     const std::vector<Ladder>& ladders() const { return ladders_; }
+    bool findEnds(Ladder& l) const;  // of the box; false when it leads nowhere
 
 private:
-    void findLadders();
-    bool findEnds(Ladder& l) const;
 
     BcmModel model_;
     TriangleBvh solid_, playerClip_, characterClip_;  // the clips without what is solid anyway
@@ -54,6 +53,7 @@ struct SolidShape {
     // By Mover, if that is less: some only keep the enemies out of a place, or only the player.
     std::unique_ptr<TriangleBvh> only[2];
     std::vector<Aabb> avoid;     // stops nobody, but characters go round it while its entity is on
+    std::vector<Aabb> ladders;
     std::vector<Aabb> parts[2];  // boxes that together cover it, for path finding; a frame is not one big block
     const TriangleBvh& stops(Mover m) const { return only[size_t(m)] ? *only[size_t(m)] : mesh; }
 };
@@ -95,6 +95,9 @@ public:
         bool clips_, bodies_;
     };
 
+    // Where somebody standing at `feet` is taken by what moved under it in the last follow(). False if nothing did.
+    bool carried(Mover mover, const Capsule& c, Vec3 feet, Vec3& to) const;
+
     // The first thing on the way from a to b, bodies not included. `entity` tells which door or prop it was.
     Aabb boxOf(EntityId entity) const;  // of what is solid about a thing, in the world; not valid if nothing is
     EntityId under(const Capsule& c, Vec3 feet) const;  // the thing, not the level, that somebody stands on
@@ -104,6 +107,10 @@ public:
     void add(const World& level, EntityId entity, std::shared_ptr<const SolidShape> shape, Vec3 at, const Axis& turn);
     // Boxes of the props present that stop one of them, as obstacles for path finding.
     const std::vector<Aabb>& obstacles(Mover mover = Mover::Character) const { return obstacles_[size_t(mover)]; }
+    // Only what stands still by nature. What a machine moves, as the blades of a fan, lets one pass sooner than a wall does.
+    const std::vector<Aabb>& walls() const { return walls_; }
+    // Those of the level itself and of the props present that stand still.
+    const std::vector<Ladder>& ladders() const { return ladders_; }
     size_t movingCount() const { return items_.size(); }
     // The solid things within some distance, for a vehicle to bump into.
     void near(Vec3 at, float distance, std::vector<VehicleGround::Placed>& out) const;
@@ -115,7 +122,12 @@ private:
         Vec3 origin;
         Axis axis;
         Aabb box;  // in the world
-        bool present = false, blocksPaths = false, solid = true;
+        bool present = false, blocksPaths = false, solid = true, moves = false, seeksEnds = false;
+        bool moved = false;  // in the last step, from here:
+        Vec3 oldOrigin;
+        Axis oldAxis;
+        std::vector<Ladder> ladders;
+        std::vector<Aabb> parts[2];  // in the world, by Mover
         Vec3 offset = {};  // from the entity
         Axis turn = {};
         Vec3 of = {};      // the entity's place then
@@ -125,7 +137,9 @@ private:
 
     const SolidWorld& world_;
     std::vector<Item> items_;
-    std::vector<Aabb> obstacles_[2];
+    bool listed_ = false;  // the lists below are up to date but for what changes
+    std::vector<Aabb> obstacles_[2], walls_;
+    std::vector<Ladder> ladders_;
 };
 
 }  // namespace rage::game

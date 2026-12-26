@@ -95,12 +95,12 @@ TEST(weapons_come_from_their_decls) {
 
 TEST(only_the_rifle_has_its_own_scope) {
     Rig r;
-    const std::string zoom = "{ edit = { ironSightZoom = { zoomedFOV = 60; zoomTime = 100; } scopeZoom = { num = 2; item[0] = { zoomedFOV = 20; zoomTime = 200; scopeGuiNum = \"SCOPE_";
-    r.files["weapon/weapon/long"] = zoom + "RIFLE\"; } item[1] = { zoomedFOV = 7; } } } }";
+    const std::string zoom = "{ edit = { ironSightZoom = { zoomedFOV = 60; zoomTime = 100; } scopeZoom = { num = 2; item[0] = { zoomedFOV = 20; zoomTime = 200; hideHandsOnZoom = true; scopeGuiNum = \"SCOPE_";
+    r.files["weapon/weapon/long"] = zoom + "RIFLE\"; } item[1] = { zoomedFOV = 7; } } hasScopeUpgrade = true; } }";
     r.files["weapon/weapon/short"] = zoom + "MONOCULAR\"; } } } }";
     WeaponDef w;
-    CHECK(readWeapon(*r.assets.decls, "weapon/long", w) && w.scope && std::fabs(w.zoomFov - radians(20.0f)) < 1e-4f && std::fabs(w.zoomSeconds - 0.2f) < 1e-4f);
-    CHECK(readWeapon(*r.assets.decls, "weapon/short", w) && !w.scope && std::fabs(w.zoomFov - radians(60.0f)) < 1e-4f);
+    CHECK(readWeapon(*r.assets.decls, "weapon/long", w) && w.scoped && w.scopes.size() == 1 && std::fabs(w.scopes[0].fov - radians(20.0f)) < 1e-4f && std::fabs(w.zoomSeconds - 0.2f) < 1e-4f);
+    CHECK(readWeapon(*r.assets.decls, "weapon/short", w) && !w.scoped && std::fabs(w.zoomFov - radians(60.0f)) < 1e-4f);
 }
 
 // Only the second kind of round is there: the gun comes up loaded with it.
@@ -441,4 +441,51 @@ TEST(who_was_sent_after_the_player_sets_out_again) {
         r.run(3);
         CHECK(r.bandit("raider").fighting() == sent);
     }
+}
+
+// A gate falls shut behind the player for good. Dying in the fight behind it must not lead to the outside.
+TEST(the_dead_do_not_stand_up_behind_a_shut_gate) {
+    Rig r;
+    floorPaths(r, {});
+    const auto was = r.assets.shapes;
+    r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> {
+        return name == "test/gate" ? makeShape(boxes({{{-10, -2100, 0}, {10, 2100, 200}, 0x1}})) : was(name);
+    };
+    // The quiet place is far from the gate, or right in front of it.
+    for (const int place : {300, 32}) for (const bool shut : {false, true}) {
+        CHECK(r.start(entity("gate", "idDynamicEntity", at(place, 0, 0) + "hide = true; clipModelInfo = { clipModelName = \"test/gate\"; }")));
+        const int before = r.logged("the way back is shut");
+        r.run(5);  // a quiet place
+        for (int i = 1; i <= 5; ++i) r.game->placePlayer({150.f * float(i), 0, 1}, 0), r.run(1);
+        r.game->world().setHidden(r.game->world().find("gate")->id, !shut);
+        r.run(0.1);
+        r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+        r.run(0.1);
+        r.game->respawn();
+        const float x = r.game->playerFeet().x;
+        CHECK(shut ? x > float(place) + 20 && x < float(place) + 200 : x < 30);
+        r.run(0.1);
+        CHECK(r.logged("the way back is shut") - before == int(shut));
+    }
+}
+
+// Who was last at peace on a lift that has sides wakes up on it, wherever he was before.
+TEST(the_sides_of_a_lift_are_no_shut_gate) {
+    Rig r;
+    floorPaths(r, {});
+    const auto was = r.assets.shapes;
+    r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> {
+        return name == "test/lift" ? makeShape(boxes({{{-60, -60, -10}, {60, 60, 0}, 0x1}, {{-60, -60, 0}, {-55, 60, 90}, 0x1}, {{-60, -60, 0}, {60, -55, 90}, 0x1}})) : was(name);
+    };
+    CHECK(r.start(entity("lift", "idMover", at(600, 0, 1) + "clipModelInfo = { clipModelName = \"test/lift\"; }")));
+    r.run(5);
+    r.game->placePlayer({300, 0, 1}, 0), r.run(2);
+    r.game->placePlayer({600, 0, 3}, 0), r.run(5);
+    r.game->placePlayer({900, 0, 1}, 0), r.run(2);
+    r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+    r.run(0.1);
+    r.game->respawn();
+    CHECK(std::fabs(r.game->playerFeet().x - 600) < 30);
+    r.run(0.1);
+    CHECK(!r.logged("the way back is shut"));
 }

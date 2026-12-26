@@ -106,7 +106,7 @@ TalkChoice chooseTalk(const Interactions& all, JobLog& jobs, const PlayerQuery& 
                 if (!i.progressVo.empty()) return {What::Progress, &i};
             } else if (s == JobState::ReadyToTurnIn) {
                 return {What::Complete, &i};
-            } else if (s != JobState::Completed && jobs.available(i.job, player)) {
+            } else if (jobs.available(i.job, player)) {
                 return {What::Offer, &i};
             }
         }

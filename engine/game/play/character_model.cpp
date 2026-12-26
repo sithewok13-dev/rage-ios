@@ -114,4 +114,31 @@ void findDeathClips(CharacterModel& m, const AnimSource& anims) {
         (top <= limit ? m.deaths : m.falls).push_back(std::move(clip));
 }
 
+void splitPieces(CharacterModel& m, const std::vector<std::string>& surfaces) {
+    AnimatedModel& a = m.model;
+    for (const std::string& surface : surfaces) {
+        CharacterModel::Piece piece;
+        piece.surface = surface, piece.meshName = m.meshName + " " + surface;
+        std::vector<uint32_t> moved(a.vertices.size(), kNone);
+        for (const AnimatedModel::Part& p : a.parts) {
+            if (lowerName(p.surface) != surface || size_t(p.firstIndex) + p.indexCount > a.indices.size()) continue;
+            AnimatedModel::Part own = p;
+            own.firstIndex = uint32_t(piece.shape.indices.size());
+            for (size_t i = p.firstIndex; i < size_t(p.firstIndex) + p.indexCount; ++i) {
+                const uint32_t v = a.indices[i];
+                if (v >= a.vertices.size() || v >= a.weights.size()) return;
+                if (moved[v] == kNone) {
+                    moved[v] = uint32_t(piece.shape.vertices.size());
+                    piece.shape.vertices.push_back(a.vertices[v]), piece.shape.weights.push_back(a.weights[v]);
+                }
+                piece.shape.indices.push_back(moved[v]);
+            }
+            piece.shape.parts.push_back(std::move(own));
+        }
+        if (piece.shape.parts.empty()) continue;
+        a.parts.erase(std::remove_if(a.parts.begin(), a.parts.end(), [&](const auto& p) { return lowerName(p.surface) == surface; }), a.parts.end());
+        m.pieces.push_back(std::move(piece));
+    }
+}
+
 }  // namespace rage::game

@@ -15,14 +15,18 @@ constexpr float kJets = 280;       // so far above the ground they set in: as fa
 
 }  // namespace
 
-bool Bandit::dropFrom(Game& game, Vec3 from) {
+bool Bandit::dropFrom(Game& game, Vec3 from, const Vec3* land) {
     fallClip_ = named(game, "combat/drop_cycle"), landClip_ = named(game, "combat/drop_toground");
     TraceHit ground;
-    if (landClip_.empty() || dead() || !game.solids().trace(from, from - Vec3{0, 0, kHighest}, kShotContents, ground) || from.z - ground.position.z < 120) return false;
+    if (landClip_.empty() || dead()) return false;
+    if (land) ground.position = *land - Vec3{0, 0, 1};
+    else if (!game.solids().trace(from, from - Vec3{0, 0, kHighest}, kShotContents, ground)) return false;
+    if (from.z - ground.position.z < 120) return false;
+    dropAt_ = land ? *land : from;
     dropTo_ = ground.position.z + 1, dropSpeed_ = 0, landing_ = false;
     motion_ = CharacterMotion();
     motion_.feet = before_ = from, motion_.grounded = false;
-    home_ = {from.x, from.y, dropTo_};
+    home_ = {dropAt_.x, dropAt_.y, dropTo_};
     enter(game, State::Enter);
     dropping_ = pack_ = true;
     alias_ = fallClip_, player_.speed = 1, player_.play(clip(game, fallClip_), true, 0);
@@ -36,6 +40,9 @@ void Bandit::drop(Game& game, float dt) {
     const float height = motion_.feet.z - dropTo_;
     if (!landing_) {
         dropSpeed_ = std::min(kFastest, dropSpeed_ + 1066 * dt);
+        // To the side as much as is left of the way down.
+        const float share = clampf(dropSpeed_ * dt / std::max(1.0f, height - 0.5f * kJets), 0, 1);
+        motion_.feet.x += (dropAt_.x - motion_.feet.x) * share, motion_.feet.y += (dropAt_.y - motion_.feet.y) * share;
         motion_.feet.z = std::max(dropTo_, motion_.feet.z - dropSpeed_ * dt);
         player_.update(dt);
         if (height > kJets) return;

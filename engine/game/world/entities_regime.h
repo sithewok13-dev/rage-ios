@@ -60,8 +60,8 @@ public:
     void spawn(World& world, Entity& self) override;
     void activate(World& world, Entity& self, EntityId activator) override;
     void state(StateIo& io) override { io.io(on_), io.io(supplied_); }
-    void supply(World& world, Entity& self, bool on, EntityId activator);  // from the net
-    bool powered() const { return on_ && supplied_; }
+    virtual void supply(World& world, Entity& self, bool on, EntityId activator);  // from the net
+    virtual bool powered() const { return on_ && supplied_; }
 
 protected:
     virtual void switched(World&, Entity&, EntityId /*activator*/) {}  // powered() is another now

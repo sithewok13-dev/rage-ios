@@ -33,7 +33,7 @@ bool same(const Widget& a, const Widget& b) {
     return a.kind == b.kind && a.tone == b.tone && a.at.x == b.at.x && a.at.y == b.at.y && a.at.w == b.at.w && a.at.h == b.at.h && a.scrolls == b.scrolls && a.text == b.text && a.detail == b.detail && a.side == b.side &&
            a.picture == b.picture && a.size == b.size && a.weight == b.weight && a.align == b.align && a.lines == b.lines && a.enabled == b.enabled && a.chosen == b.chosen && a.value == b.value && a.hint == b.hint;
 }
-bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind == Widget::Kind::Row || w.kind == Widget::Kind::Tab; }
+bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind == Widget::Kind::Row || w.kind == Widget::Kind::Tab || w.kind == Widget::Kind::Tile; }
 
 }  // namespace
 
@@ -96,6 +96,12 @@ bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind
         }
     } else if (w.kind == Kind::Picture || w.kind == Kind::Symbol) {
         [self pictureIn:self.bounds image:image tone:w.tone];
+    } else if (w.kind == Kind::Tile) {
+        // The corners of the pictures are round.
+        [self pictureIn:self.bounds image:image tone:Widget::Tone::Plain];
+        self.layer.cornerRadius = std::max(4.0, width * 0.07);
+        if (!image) self.backgroundColor = [UIColor colorWithWhite:1 alpha:0.12];
+        self.alpha = w.tone == Widget::Tone::Dim ? 0.45 : 1;
     } else if (w.kind == Kind::Row) {
         self.layer.cornerRadius = 10;
         self.backgroundColor = w.chosen ? [accent() colorWithAlphaComponent:0.4] : [UIColor colorWithWhite:1 alpha:0.05];
@@ -159,6 +165,10 @@ bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind
     _focus = on;
     self.layer.borderWidth = on ? 2.5 : 0;
     self.layer.borderColor = UIColor.whiteColor.CGColor;
+    if (_shown.kind == Widget::Kind::Tile && !on && (_shown.chosen || (_shown.tone != Widget::Tone::Plain && _shown.tone != Widget::Tone::Dim))) {
+        self.layer.borderWidth = 2.5;
+        self.layer.borderColor = colour(_shown.chosen ? Widget::Tone::Good : _shown.tone).CGColor;
+    }
     const bool named = pad && !_shown.hint.empty();
     if (!named) {
         _hint.hidden = YES;
