@@ -4,8 +4,9 @@
 
 using namespace rage;
 
-bool PlaySession::load(const std::string& gameFolder, const std::string& levelId, std::string& error) {
-    return game::loadGameAssets(gameFolder, game::mapOfLevel(levelId), assets_, error);
+bool PlaySession::load(const std::string& gameFolder, const std::string& levelId, bool opening, std::string& error) {
+    opening_ = opening;
+    return game::loadGameAssets(gameFolder, game::mapOfLevel(levelId), assets_, error, opening);
 }
 
 bool PlaySession::bind(Scene& scene, std::string& error) {
@@ -25,8 +26,8 @@ bool PlaySession::start(std::string& error, game::Campaign* campaign) {
     if (!game_) game_ = std::make_unique<game::Game>(assets_);
     game::GameOptions options;
     options.seed = arc4random();
-    options.damageToPlayer = 0.6f;  // aiming with a thumb is harder than with a mouse
-    options.aimAssist = radians(2.5f);
+    options.damageToPlayer = settings_.damageToPlayer(), options.skill = settings_.difficulty;
+    options.aimAssist = settings_.assistAngle();
     if (campaign) options.story = &campaign->story(), options.noWayTo = campaign->wayCheck();
     if (!game_->start(options, error)) return false;
     if (!sound_) {
@@ -44,7 +45,16 @@ bool PlaySession::start(std::string& error, game::Campaign* campaign) {
 
 void PlaySession::applyVolume() {
     sound_->system().setSuspended(paused_ || !output_.running);
-    sound_->system().setGroupVolume(SoundGroup::Music, output_.otherAudioPlaying ? 0 : 1);
+    SoundSystem& s = sound_->system();
+    s.setGroupVolume(SoundGroup::Music, output_.otherAudioPlaying ? 0 : settings_.music);
+    for (const SoundGroup g : {SoundGroup::Effects, SoundGroup::Ambient, SoundGroup::Interface}) s.setGroupVolume(g, settings_.effects);
+    s.setGroupVolume(SoundGroup::Voice, settings_.voices);
+}
+
+void PlaySession::apply(const app::Settings& settings) {
+    settings_ = settings;
+    if (game_) game_->tune(settings_.damageToPlayer(), settings_.assistAngle(), settings_.difficulty);
+    if (sound_) applyVolume();
 }
 
 void PlaySession::setPaused(bool paused) {

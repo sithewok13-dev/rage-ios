@@ -1,8 +1,10 @@
 #include "engine/game/play/campaign.h"
 
+#include <algorithm>
 #include <ctime>
 #include <filesystem>
 
+#include "engine/game/opening/opening_classes.h"
 #include "engine/game/story/story_steps.h"
 
 namespace rage::game {
@@ -26,6 +28,16 @@ void Campaign::open(std::shared_ptr<DeclLibrary> decls, const std::string& saveF
     newGame();
 }
 
+std::string Campaign::text(const std::string& key) {
+    if (!stringsRead_ && game_) {
+        std::vector<uint8_t> bytes;
+        std::string ignored;
+        if (game_->readFile("strings/english.lang", bytes, ignored)) strings_.load({reinterpret_cast<const char*>(bytes.data()), bytes.size()});
+        stringsRead_ = true;
+    }
+    return key.empty() ? key : strings_.get(key);
+}
+
 bool Campaign::saved(SaveInfo& info, std::string& error) const {
     error.clear();
     std::error_code ec;
@@ -34,20 +46,23 @@ bool Campaign::saved(SaveInfo& info, std::string& error) const {
     return readSaveFile(saveFile_, bytes, error) && Story::readInfo(bytes, info, error);
 }
 
-void Campaign::newGame() {
-    story_ = std::make_unique<Story>(*decls_);
-    story_->newGame();
+void Campaign::newGame(Beginning from) {
+    story_ = makeStory();
+    if (from == Beginning::Ark) story_->newGameInArk();
+    else story_->newGame();
 }
 
+bool Campaign::opening() const { return openingUnderWay(story_->jobs(), story_->map()); }
+
 bool Campaign::startAt(const std::string& step) {
-    newGame();
-    return startAtStep(*story_, *decls_, step);
+    newGame(step == "ark" ? Beginning::Ark : Beginning::Hagar);
+    return step == "ark" || startAtStep(*story_, *decls_, step);
 }
 
 bool Campaign::resume(std::string& error) {
     std::vector<uint8_t> bytes;
     if (!readSaveFile(saveFile_, bytes, error)) return false;
-    auto story = std::make_unique<Story>(*decls_);
+    auto story = makeStory();
     if (!story->load(bytes, error)) return false;
     story_ = std::move(story);
     return true;
@@ -106,8 +121,22 @@ std::string Campaign::missingText(const std::string& file) {
     return "The file " + file + " is missing. Copy it from the game's folder to the same place in the Rage folder here.";
 }
 
+std::unique_ptr<Story> Campaign::makeStory() const {
+    auto story = std::make_unique<Story>(*decls_);
+    // They need races that count, the show with the mutants or a level that is not finished.
+    const std::string town = "jobs/wasteland1/wellspring/";
+    story->jobs().close({town + "cuprinoneeded", town + "starkys_challenge", town + "stanley_express_1", town + "stanley_express_2", town + "stanley_express_3", "jobs/wasteland1/hagar/durars_time_trial"});
+    return story;
+}
+
+bool Campaign::finished(const std::string& map) {
+    static const char* const all[] = {"wasteland1", "ghost_hideout", "dam_facility", "wellspring", "scientist"};
+    return std::any_of(std::begin(all), std::end(all), [&](const char* m) { return map == std::string("game/wasteland1/") + m; });
+}
+
 std::function<std::string(const std::string& map)> Campaign::wayCheck() const {
     return [this](const std::string& map) {
+        if (!finished(map)) return std::string("This place is not finished yet. The way there opens in a later version of the app.");
         const std::string file = missingFor(map);
         return file.empty() ? std::string() : missingText(file);
     };

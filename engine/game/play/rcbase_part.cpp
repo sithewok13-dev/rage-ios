@@ -2,7 +2,6 @@
 //
 //   doors    models with joints, such as a blast door on its hinge; what one runs into hangs on the joints
 //   stores   only the player's bomb car blows them up, and he gets to see it
-//   padlock  uses up a lock grinder
 //   cars     enemies' bomb cars: they wait, drive at the player and go off
 //
 // Guesses: how close a car wants to be, how long it warns, and how long one watches a store burn.
@@ -46,7 +45,7 @@ struct Door {
         int joint;
     };
     EntityId entity = kNoEntity;
-    AnimatedDoorLogic* logic = nullptr;
+    JointDoorLogic* logic = nullptr;
     const CharacterModel* model = nullptr;
     std::shared_ptr<const AnimClip> open, close;
     std::vector<Piece> pieces;
@@ -116,15 +115,16 @@ public:
 
     void event(Game& g, const Event& e) override {
         if (e.type != Event::Type::Signal) return;
-        if (e.text == "spend") g.spend(e.text2, std::max(1, int(e.value)));
         if (e.text == "watch")
             if (const Entity* from = g.world().find(e.text2); from && g.playerAlive()) {
                 eye_.eye = from->origin, eye_.yaw = std::atan2(from->axis.x.y, from->axis.x.x);
                 eye_.pitch = std::asin(clampf(from->axis.x.z, -1, 1)), watch_ = kWatch;
             }
-        if (e.text == "vehicle")
+        // By itself, or by orders for several.
+        const Entity* self = g.world().get(e.entity);
+        if (self && (e.text == "vehicle ai" || e.text == "vehicle orders"))
             for (const auto& c : cars_)
-                if (c->id_ == e.entity) wake(g, *c);
+                if (const Entity* car = g.world().get(c->id_); c->id_ == e.entity || (car && std::any_of(self->targets.begin(), self->targets.end(), [&](const std::string& t) { return sameName(t, car->name); }))) wake(g, *c);
     }
 
     const GameView* view(float) override { return watch_ > 0 ? &eye_ : nullptr; }
@@ -190,7 +190,7 @@ private:
     // ---- Doors.
     void addDoor(Game& g, const Entity& e) {
         Door d;
-        d.entity = e.id, d.logic = dynamic_cast<AnimatedDoorLogic*>(e.logic.get());
+        d.entity = e.id, d.logic = dynamic_cast<JointDoorLogic*>(e.logic.get());
         d.model = g.assets().model(e.fields.text("renderModelInfo.model"));
         if (!d.logic || !d.model) return;
         if (g.assets().anims) d.open = g.assets().anims(d.model->model.def, "open", 0), d.close = g.assets().anims(d.model->model.def, "close", 0);

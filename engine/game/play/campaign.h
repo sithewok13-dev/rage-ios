@@ -27,11 +27,20 @@ public:
     // The same without the game's files, for tests.
     void open(std::shared_ptr<DeclLibrary> decls, const std::string& saveFile);
 
+    // From now on another file; what is under way stays as it is. Not while a write() runs.
+    void setSaveFile(const std::string& file) { saveFile_ = file; }
+    const std::string& saveFile() const { return saveFile_; }
+    // The game's word for a key, "#str_...", in English; empty if there is none.
+    std::string text(const std::string& key);
+
     // What the save file holds. False without a file, or with one that is no good; `error` is empty when there
     // simply is none.
     bool saved(SaveInfo& info, std::string& error) const;
 
-    void newGame();
+    enum class Beginning { Hagar, Ark };  // at the first talk, or with the drive that leads there
+    void newGame(Beginning from = Beginning::Hagar);
+    // Whether the level to load is still in that opening: loadGameAssets has to know.
+    bool opening() const;
     bool startAt(const std::string& step);  // see story_steps.h; for tools
     // Goes on from the save file. False with a reason, and nothing changes, if that is not possible.
     bool resume(std::string& error);
@@ -55,6 +64,9 @@ public:
 
     // The file without which there is nothing to see of a level, as "virtualtextures/wasteland1.pages", or empty.
     std::string missingFor(const std::string& map) const;
+    // Levels that can be played from one end to the other. The way into any other is closed in the campaign; looking at
+    // it from the list of levels is still possible, and a game that was saved there goes on.
+    static bool finished(const std::string& map);
     std::function<std::string(const std::string& map)> wayCheck() const;
     // For people.
     // The file with a level's picture, from the game's folder and without its ending.
@@ -65,7 +77,11 @@ private:
     std::string gameDir_, saveFile_;
     std::shared_ptr<GameData> game_;  // its own, so that a level can load meanwhile
     std::shared_ptr<DeclLibrary> decls_;
+    std::unique_ptr<Story> makeStory() const;  // without the jobs that lead nowhere yet
+
     std::unique_ptr<Story> story_;
+    StringTable strings_;  // read when first asked for
+    bool stringsRead_ = false;
 };
 
 }  // namespace rage::game

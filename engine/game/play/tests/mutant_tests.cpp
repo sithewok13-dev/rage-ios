@@ -1,0 +1,507 @@
+// Tests of mutants: how they get over things, into a level and at the player, and of bodies that fall. All made up:
+// a skeleton with the names of the game's own, clips that only move its root, and decls with the fields that count.
+#include <cstring>
+
+#include "engine/game/play/bandit_moves.h"
+#include "engine/game/play/ragdoll.h"
+#include "engine/game/play/tests/rig.h"
+#include "engine/game/story/anim_web.h"
+
+using namespace rage;
+using namespace rage::game;
+using namespace rig;
+
+namespace {
+
+struct Bytes {
+    std::vector<uint8_t> b;
+    void u8(uint32_t v) { b.push_back(uint8_t(v)); }
+    void be16(uint32_t v) { u8(v >> 8), u8(v); }
+    void be32(uint32_t v) { be16(v >> 16), be16(v & 0xffff); }
+    void f32(float v) {
+        uint32_t u;
+        std::memcpy(&u, &v, 4);
+        be32(u);
+    }
+    void align() {
+        while (b.size() % 16) u8(0);
+    }
+    void put16(size_t at, uint32_t v) { b[at] = uint8_t(v >> 8), b[at + 1] = uint8_t(v); }
+};
+
+// A clip of up to 60 frames whose root is at `path(0..1)`; everything else stays as it is bound.
+std::shared_ptr<const AnimClip> clipOf(const std::string& name, int frames, const std::function<Vec3(float)>& path) {
+    Bytes d;
+    d.b.resize(144);
+    d.put16(8, uint32_t(frames)), d.put16(10, 30), d.put16(12, 1);
+    const size_t masks = d.b.size();
+    for (uint32_t m : {0u, 0u, 0u, 0u, 0u, 1u}) d.u8(m);  // constant and animated rotation, scale and translation
+    for (size_t i = 0; i < 3; ++i) d.put16(18 + 2 * i, uint32_t(masks + i)), d.put16(34 + 2 * i, uint32_t(masks + 3 + i));
+    d.put16(24, uint32_t(masks + 3)), d.put16(40, uint32_t(masks + 6));
+    d.align();
+    for (size_t f : {26u, 28u, 30u, 32u}) d.put16(f, uint32_t(d.b.size()));
+    Bytes ends;
+    const Vec3 end = path(1);
+    for (float f : {0.f, 0.f, 0.f, 1.f, 1.f, 1.f, 1.f, 1.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 1.f, 1.f, 1.f, 1.f, 1.f, end.x, end.y, end.z, 0.f}) ends.f32(f);
+    std::copy(ends.b.begin(), ends.b.end(), d.b.begin() + 48);
+    d.put16(14, uint32_t(d.b.size()));
+    for (int f = 0; f < frames; ++f) d.u8(0);
+    if (d.b.size() % 2) d.u8(0);
+    const size_t table = d.b.size();
+    d.put16(16, uint32_t(table));
+    d.be16(0), d.be16(0);
+    d.align();
+    const size_t base = d.b.size();
+    d.put16(table, uint32_t(base / 16)), d.put16(4, uint32_t(base));
+    for (int i = 0; i < 17; ++i) d.be16(0);
+    d.be16(0), d.be16(uint32_t(frames));
+    for (char c : std::string("_FRAMESET_")) d.u8(uint8_t(c));
+    const auto offset = [&](size_t field) { d.put16(base + field, uint32_t(d.b.size() - base)); };
+    const auto vec = [&](Vec3 v) { d.f32(v.x), d.f32(v.y), d.f32(v.z); };
+    offset(0), offset(2), offset(4);
+    vec(path(0));
+    d.align();
+    offset(6), offset(8), offset(10), offset(12);
+    for (int f = 1; f < frames; ++f) vec(path(float(f) / float(frames - 1)));
+    d.align();
+    offset(14), offset(16), offset(18), offset(20);
+    for (int i = 0; i < (frames + 7) / 8; ++i) {
+        uint32_t bits = 0;
+        for (int k = 0; k < 8; ++k)
+            if (i * 8 + k > 0 && i * 8 + k < frames) bits |= 0x80u >> k;
+        d.u8(bits);
+    }
+    d.align();
+    d.put16(base + 32, uint32_t(d.b.size() - base));
+    d.put16(table + 2, uint32_t(d.b.size() / 16));
+    d.put16(2, uint32_t(d.b.size()));
+    Bytes f;
+    f.be32(0x1636414d), f.be32(0), f.be32(0xffffffff);
+    f.u8(uint32_t(name.size())), f.u8(0), f.u8(0), f.u8(0);
+    for (char c : name) f.u8(uint8_t(c));
+    for (int i = 0; i < 12; ++i) f.be16(0);
+    f.be32(uint32_t(d.b.size()));
+    f.b.insert(f.b.end(), d.b.begin(), d.b.end());
+    f.be16(0);
+    auto clip = std::make_shared<AnimClip>();
+    std::string error;
+    CHECK(clip->parse(f.b, error));
+    if (!error.empty()) std::printf("%s\n", error.c_str());
+    return clip;
+}
+
+// Stands upright, looks along +x, arms down.
+Skeleton person() {
+    Skeleton s;
+    const auto joint = [&](const char* name, int parent, Vec3 at) {
+        s.names.push_back(name), s.parents.push_back(parent);
+        s.bind.push_back({{}, at, {1, 1, 1}});
+        return int(s.names.size()) - 1;
+    };
+    const int hips = joint("hips", joint("origin", -1, {}), {0, 0, 45});
+    const int chest = joint("spine2", joint("spine", hips, {0, 0, 7}), {0, 0, 7}), neck = joint("neck", chest, {0, 0, 9});
+    joint("head", neck, {1, 0, 5});
+    for (int side : {1, -1}) {
+        const std::string n = side > 0 ? "left" : "right";
+        const auto hang = [&](const std::string& what, int parent, Vec3 at) { return joint((n + what).c_str(), parent, at); };
+        hang("hand", hang("forearm", hang("arm", chest, {0, 8.f * float(side), 7}), {0, 2.f * float(side), -11}), {2, 0, -10});
+        hang("foot", hang("leg", hang("upleg", hips, {0, 5.f * float(side), -1}), {1, 0, -21}), {-1, 0, -20});
+    }
+    std::vector<JointMatrix> m;
+    modelMatrices(s, s.bind, m);
+    for (const JointMatrix& j : m) s.inverseBind.push_back(toMatrix(RigidTransform{{}, transformPoint(j, {}) * -1.0f}));
+    return s;
+}
+
+std::string node(const std::string& name, const std::string& clip, const std::string& edges = "") {
+    return "node \"" + name + "\" { blendTrees { tree { anims { alias {\nname \"" + clip + "\"\nwrap WRAP_CLAMP\n} } } } edges { " + edges + " } }\n";
+}
+std::string edge(const std::string& state, const std::string& web) { return "edge {\ntoState \"" + state + "\"\ntoSubWeb \"" + web + "\"\n} "; }
+
+constexpr const char* kWeb =
+    "ai/mutant_test/club/combined";
+std::string webText() {
+    return "{ subWebs { subWeb \"club_override\" {\n" + node("climbrail128", "over/up") + node("jumpdown", "over/down", edge("land_a", "club_override") + edge("land_b", "club_override") + edge("run", "club_combat")) +
+           node("land_a", "over/land") + node("land_b", "over/land") + node("crawlpipe64", "over/through") + node("round", "over/up", edge("round", "club_override")) + "} subWeb \"club_combat\" { " + node("run", "club/combat/runforward") + "} } }";
+}
+
+struct MutantRig : Rig {
+    std::map<std::string, std::shared_ptr<const AnimClip>> clips;
+    std::shared_ptr<CharacterModel> body = std::make_shared<CharacterModel>();
+
+    explicit MutantRig(std::vector<Box> level = {}) : Rig(std::move(level)) {
+        files["weapon/weapon/club"] = "{ edit = { initialAmmoDecl = \"ammo/c\"; animPrefix = \"club\"; } }";
+        files["aibehavior/mutant"] =
+            "{ edit = { rolePreferenceOrder = { num = 1; item[0] = \"ROLE_CHARGE\"; } closeMeleeDist = 90; leapAttackChance = 100; minLeapAttackDistance = 200; maxLeapAttackDistance = 320;"
+            " minLeapAttackInterval = 100; maxLeapAttackInterval = 100; leapAttackTargetExtrapolate = 0.5; minCloseMeleeInterval = 500; maxCloseMeleeInterval = 500;"
+            " rageBehaviors = { tauntRageAfterHitEnemyChance = 100; } dodging = { gunfireForwardDiveChance = 100; } } }";
+        files["damage/damage/weaker"] = "{ edit = { maxDamage = 3; } }";
+        body->def = "mutants/test.md6";
+        body->model.def.name = body->def;
+        body->model.skeleton = person();
+        assets.models[body->def] = body;
+        assets.anims = [this](const Md6Def&, const std::string& alias, size_t) {
+            const auto it = clips.find(alias);
+            return it == clips.end() ? nullptr : it->second;
+        };
+        const auto still = [](float) { return Vec3{}; };
+        clip("club/combat/idle", 30, still), clip("club/relaxed/idle", 30, still);
+        clip("club/combat/runforward", 21, [](float t) { return Vec3{360 * t, 0, 0}; });
+        DeclLibrary& d = *assets.decls;
+        files[std::string("animweb/") + kWeb] = webText();
+        assets.moves[kWeb] = std::make_shared<MoveTable>(AnimWeb(*d.find("animweb", kWeb)), kWeb);
+    }
+    void clip(const std::string& alias, int frames, const std::function<Vec3(float)>& path) { clips[alias] = clipOf("test/" + alias, frames, path); }
+    void events(const std::string& alias, std::vector<AnimEvent> list) { body->model.def.events.push_back({"test/" + alias, std::move(list)}); }
+    // As if the mission sent them.
+    void send(const std::string& name) {
+        const EntityId id = game->world().find(name)->id;
+        game->world().setHidden(id, true);
+        run(1 / 60.0);
+        game->world().setHidden(id, false);
+        run(1 / 60.0);
+    }
+    std::string mutant(const std::string& name, Vec3 p, const std::string& more, int fx = -1) const {
+        return entity(name, "idAI2",
+                      at(int(p.x), int(p.y), int(p.z)) + facing(fx, 0) + carries("weapon/club") + "health = 50; factionType = \"FACTIONTYPE_MUTANT\";\n" +
+                          "renderModelInfo = { model = \"mutants/test.md6\"; }\naiConstants = { animation = { animWebs = { animWebs[0] = \"" + kWeb + "\"; } } movement = { moveSpeed = { maxRange = 260; } } }\n" +
+                          "aiEditable = { behaviors = { decl = \"mutant\"; } " + more + " }\n");
+    }
+};
+
+const std::string kAware = "spawnSettings = { initialState = \"AIOVERRIDE_FORCE_AWARENESS_OF_PLAYER\"; }";
+
+// Two floors, x < 0 and x > 0, the second 128 higher. Only an animated move leads up.
+void twoFloors(Rig& r, const std::string& move) {
+    AasFile f;
+    f.settings.bounds.min = {-24, -24, 0}, f.settings.bounds.max = {24, 24, 96};
+    f.settings.maxStepHeight = 18, f.settings.groundSpeed = 250, f.settings.gravity = 1066, f.settings.maxFallHeight = 900;
+    f.planes = {{}, {1, 0, 0, 0}};
+    f.vertices = {{-1000, -500, 0}, {-1000, 500, 0}, {-24, 500, 0}, {-24, -500, 0}, {24, -500, 128}, {24, 500, 128}, {1000, 500, 128}, {1000, -500, 128}};
+    f.edges.resize(1);
+    f.edgeRefs.push_back(0);
+    for (uint32_t i = 0; i < 8; ++i) {
+        AasEdge e;
+        e.v[0] = i, e.v[1] = i % 4 == 3 ? i - 3 : i + 1, e.flags = 1;
+        f.edges.push_back(e), f.edgeRefs.push_back(int32_t(i + 1));
+    }
+    f.areas.resize(3);
+    for (uint32_t a = 1; a < 3; ++a) f.areas[a].contents = 8, f.areas[a].flags = 2, f.areas[a].firstEdge = a * 4 - 3, f.areas[a].numEdges = 4;
+    f.nodes.resize(2);
+    f.nodes[1].plane = 1, f.nodes[1].child[0] = -2, f.nodes[1].child[1] = -1;
+    f.traversals.resize(2);  // the first one of a file does not count
+    f.traversals[1].start = {-40, 100, 0}, f.traversals[1].end = {60, 100, 128};
+    f.traversals[1].animation = move, f.traversals[1].from = 1, f.traversals[1].to = 2;
+    AasReach up;
+    up.type = 0x2020000, up.time = 30, up.from = 1, up.to = 2, up.start = f.traversals[1].start, up.end = f.traversals[1].end;
+    f.reaches.push_back(up);
+    std::string error;
+    CHECK(r.assets.nav.build(f, error));
+    if (!error.empty()) std::printf("%s\n", error.c_str());
+}
+
+float flat(Vec3 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
+
+}  // namespace
+
+TEST(moves_come_from_the_web_and_belong_to_a_weapon) {
+    MutantRig r;
+    const MoveTable& t = *r.assets.moves[kWeb];
+    CHECK(t.size() == 6);
+    const int rail = t.find("ai/mutant_test/body/$weaponoverride/climbrail128", "club");
+    CHECK(rail >= 0 && t.move(rail).clip == "over/up");
+    CHECK(t.find("ai/mutant_test/body/club_override/ClimbRail128", "Club") == rail);
+    CHECK(t.find("ANIMOVERRIDE_ENTRANCE_CLIMB_RAIL_128", "club") == rail);
+    CHECK(t.find("ANIMOVERRIDE_ENTRANCE_CRAWL_PIPE_64", "club") >= 0);
+    // Moves of others.
+    CHECK(t.find("ai/mutant_test/body/dual_override/climbrail128", "club") == -1);
+    CHECK(t.find("ai/mutant_test/body/dual_override/climbrail128", "club", true) == rail);
+    CHECK(t.find("ai/sentrybot/body/$weaponoverride/climbrail128", "club") == -1);
+    CHECK(t.find("ai/mutant_test/body/$weaponoverride/climbrail128", "dual") == -1 && t.find("ai/mutant_test/body/$weaponoverride/climbrail128", "") == -1);
+    CHECK(t.find("", "club") == -1 && t.find("climbrail128", "club") == -1 && t.find("/", "club") == -1);
+    // One of the landings follows, but not what is no move; and one that leads to itself comes to an end.
+    std::mt19937 rng(1);
+    CHECK((t.chain(t.find("ai/mutant_test/body/$weaponoverride/jumpdown", "club"), rng) == std::vector<std::string>{"over/down", "over/land"}));
+    CHECK(t.chain(t.find("ai/mutant_test/body/$weaponoverride/round", "club"), rng).size() == 1);
+    CHECK(t.chain(-1, rng).empty() && t.chain(100, rng).empty());
+}
+
+TEST(paths_use_only_the_moves_one_has) {
+    Rig r;
+    twoFloors(r, "x");
+    const NavMesh& nav = r.assets.nav;
+    NavScratch scratch;
+    NavPath path;
+    NavOptions o;
+    const Vec3 from{-500, 0, 0}, to{500, 0, 128};
+    CHECK(!nav.findPath(from, to, o, scratch, path));
+    o.moves = kNavAllMoves;
+    CHECK(nav.findPath(from, to, o, scratch, path));
+    std::vector<int> mine(nav.traversals().size(), 0);
+    o.traversals = &mine;
+    CHECK(nav.findPath(from, to, o, scratch, path));
+    mine[1] = -1;
+    CHECK(!nav.findPath(from, to, o, scratch, path));
+    mine.clear();
+    CHECK(!nav.findPath(from, to, o, scratch, path));
+}
+
+TEST(a_mutant_climbs_to_the_player) {
+    MutantRig r({{{0, -600, 0}, {1200, 600, 128}}});
+    twoFloors(r, "ai/mutant_test/body/$weaponoverride/climbrail128");
+    // The clip goes a little less far than the way does here, and is bent to fit.
+    r.clip("over/up", 40, [](float t) { return Vec3{t < 0.5f ? 0 : 160 * (t - 0.5f), 0, 124 * std::min(1.0f, 2 * t)}; });
+    CHECK(r.start(r.mutant("m", {-400, 0, 0}, kAware, 1)));
+    r.game->placePlayer({600, 0, 130}, kPi);
+    Bandit& m = r.bandit("m");
+    bool climbed = false;
+    float highest = 0;
+    for (int i = 0; i < 60 * 8 && length(m.feet() - r.game->playerFeet()) > 110; ++i) {
+        r.run(1 / 60.0);
+        climbed |= m.state() == Bandit::State::Traverse;
+        highest = std::max(highest, m.feet().z);
+        if (m.state() == Bandit::State::Traverse) CHECK(m.feet().x > -80 && m.feet().x < 80 && std::fabs(m.feet().y - 100) < 40);
+    }
+    CHECK(climbed && r.logged("traverse m climbrail128") == 1);
+    CHECK(length(m.feet() - r.game->playerFeet()) < 111);
+    CHECK_NEAR(highest, 128, 4);
+}
+
+TEST(a_mutant_without_the_move_stays_below) {
+    MutantRig r({{{0, -600, 0}, {1200, 600, 128}}});
+    twoFloors(r, "ai/mutant_test/body/dual_override/climbrail128");
+    r.clip("over/up", 40, [](float t) { return Vec3{80 * t, 0, 124 * t}; });
+    CHECK(r.start(r.mutant("m", {-400, 0, 0}, kAware, 1)));
+    r.game->placePlayer({600, 0, 130}, kPi);
+    r.run(5);
+    CHECK(r.logged("traverse") == 0 && r.bandit("m").feet().z < 10);
+}
+
+TEST(entrances_lead_through_walls_and_onto_the_floor) {
+    MutantRig r({{{-600, -300, 0}, {-560, 300, 400}}});
+    r.clip("over/through", 40, [](float t) { return Vec3{200 * t, 0, -92 * t}; });
+    CHECK(r.start(r.mutant("m", {-700, 0, 100}, "spawnSettings = { initialState = \"AIOVERRIDE_PLAY_ENTRANCE_ANIMATION\"; entranceAnim = \"ANIMOVERRIDE_ENTRANCE_CRAWL_PIPE_64\"; }", 1) +
+                  r.mutant("odd", {-700, 200, 0}, "spawnSettings = { initialState = \"AIOVERRIDE_PLAY_ENTRANCE_ANIMATION\"; entranceAnim = \"ANIMOVERRIDE_ENTRANCE_NOBODY_HAS\"; }", 1)));
+    r.send("m"), r.send("odd");
+    Bandit& m = r.bandit("m");
+    CHECK(m.state() == Bandit::State::Enter);
+    CHECK(r.bandit("odd").state() == Bandit::State::Chase);
+    r.run(0.6);
+    CHECK(m.state() == Bandit::State::Enter && m.feet().z > 20 && m.feet().z < 90 && m.feet().x > -660);
+    r.run(0.9);
+    CHECK(m.state() != Bandit::State::Enter && m.feet().x > -560);
+    CHECK_NEAR(m.feet().z, 0, 2);
+}
+
+TEST(an_entrance_ends_on_the_floor_of_the_paths_and_not_below_it) {
+    MutantRig r({{{0, -600, 120}, {1200, 600, 128}}});  // a walkway above the ground
+    twoFloors(r, "none");
+    r.clip("over/through", 40, [](float t) { return Vec3{200 * t, 0, -100 * t}; });
+    CHECK(r.start(r.mutant("m", {200, 0, 160}, "spawnSettings = { initialState = \"AIOVERRIDE_PLAY_ENTRANCE_ANIMATION\"; entranceAnim = \"ANIMOVERRIDE_ENTRANCE_CRAWL_PIPE_64\"; }", 1)));
+    r.game->placePlayer({900, 0, 130}, kPi);
+    r.send("m");
+    CHECK(r.bandit("m").state() == Bandit::State::Enter);
+    r.run(1.6);
+    CHECK(r.bandit("m").state() != Bandit::State::Enter);
+    CHECK_NEAR(r.bandit("m").feet().z, 128, 3);
+}
+
+TEST(a_mutant_comes_in_by_the_traversal_it_is_told) {
+    MutantRig r({{{-300, -600, 0}, {-260, 600, 60}}});
+    r.clip("over/up", 40, [](float t) { return Vec3{120 * t, 0, 80 * std::sin(kPi * t)}; });
+    const std::string way = at(-340, 0, 0) + "traversalAnim = \"ai/mutant_test/body/$weaponoverride/climbrail128\"; classB = true;\n" + target("end");
+    CHECK(r.start(entity("way", "idInfoTraversal", way) + entity("end", "idInfo", at(-200, 0, 0)) + entity("other", "idInfoTraversal", at(-700, 0, 0) + "traversalAnim = \"ai/mutant_test/body/$weaponoverride/climbrail128\"; classA = true;\n") +
+                  r.mutant("m", {-600, 100, 0}, "movement = { useTraversalClassB = true; } spawnSettings = { initialState = \"AIOVERRIDE_FORCE_MOVE_TO_TRAVERSAL\"; }", 1)));
+    r.send("m");
+    r.run(3.5);
+    CHECK(r.logged("traverse m climbrail128 of way") == 1);
+    CHECK(r.bandit("m").feet().x > -210);
+}
+
+TEST(blows_hurt_while_the_swing_does) {
+    MutantRig r;
+    r.clip("club/combat/meleeforward", 31, [](float) { return Vec3{}; });
+    // The hand is at the side of the body, so the blow is between it and a joint far in front.
+    r.body->model.skeleton.names.push_back("reach"), r.body->model.skeleton.parents.push_back(0), r.body->model.skeleton.bind.push_back({{}, {70, 0, 60}, {1, 1, 1}}), r.body->model.skeleton.inverseBind.push_back({});
+    r.events("club/combat/meleeforward", {{"ae_startMeleeTrace2", 10, {{"joint", "reach"}, {"joint", "hips"}, {"string", ""}}},
+                                          {"ae_endMeleeTrace", 14, {}},
+                                          {"ae_startMeleeTrace2", 20, {{"joint", "reach"}, {"joint", "hips"}, {"damage", "damage/weaker"}}},
+                                          {"ae_endMeleeTrace", 24, {}}});
+    GameOptions o;
+    o.story = nullptr;
+    CHECK(r.start(r.mutant("m", {80, 0, 0}, kAware), o));
+    std::vector<std::pair<float, float>> hits;  // seconds into the blow, damage
+    float began = -1;
+    for (int i = 0; i < 60 * 2; ++i) {
+        const float had = r.game->world().get(r.game->world().player())->actor->health;
+        r.run(1 / 60.0);
+        if (began < 0 && r.bandit("m").state() == Bandit::State::Strike) began = float(r.game->seconds());
+        const float has = r.game->world().get(r.game->world().player())->actor->health;
+        if (has < had && began >= 0) hits.push_back({float(r.game->seconds()) - began, had - has});
+        if (hits.size() == 2) break;
+    }
+    CHECK(hits.size() == 2);
+    if (hits.size() == 2) {
+        CHECK_NEAR(hits[0].first, 10 / 30.0, 0.06);
+        CHECK_NEAR(hits[0].second, 20, 0.5);
+        CHECK_NEAR(hits[1].first, 20 / 30.0, 0.06);
+        CHECK_NEAR(hits[1].second, 3, 0.5);
+    }
+    // Whoever is out of reach by then is not hit.
+    MutantRig s;
+    s.body->model.skeleton = r.body->model.skeleton, s.body->model.def.events = r.body->model.def.events;
+    s.clip("club/combat/meleeforward", 31, [](float) { return Vec3{}; });
+    CHECK(s.start(s.mutant("m", {80, 0, 0}, kAware)));
+    for (int i = 0; i < 60 && s.bandit("m").state() != Bandit::State::Strike; ++i) s.run(1 / 60.0);
+    s.game->placePlayer({-200, 0, 5}, 0);
+    s.run(0.8);
+    CHECK(s.logged("Damaged player") == 0);
+}
+
+TEST(leaps_are_stretched_to_where_the_player_is) {
+    for (const float distance : {230.f, 300.f}) {
+        MutantRig r;
+        r.clip("club/combat/charge", 45, [](float t) { return Vec3{220 * t, 0, t > 0.25f && t < 0.75f ? 40 * std::sin((t - 0.25f) * 2 * kPi) : 0}; });
+        r.events("club/combat/charge", {{"ae_deltaScaleToTarget", 11, {{"float", "0.5"}, {"float", "2"}, {"string", "origin"}, {"float", "-32"}}}, {"ae_deltaScaleStrikeFrame", 33, {{"string", "origin"}}}});
+        CHECK(r.start(r.mutant("m", {distance, 0, 0}, kAware)));
+        Bandit& m = r.bandit("m");
+        for (int i = 0; i < 300 && m.state() != Bandit::State::Strike; ++i) r.run(1 / 60.0);
+        CHECK(m.state() == Bandit::State::Strike);
+        r.run(33 / 30.0 + 0.05);
+        CHECK(m.state() == Bandit::State::Strike);
+        CHECK(flat(m.feet() - r.game->playerFeet()) < 56 && flat(m.feet() - r.game->playerFeet()) > 30);
+    }
+}
+
+TEST(a_mutant_has_a_show_of_its_own) {
+    MutantRig r;
+    r.clip("club/combat/ragetaunt", 40, [](float) { return Vec3{}; });
+    r.clip("club/combat/diveforward", 30, [](float t) { return Vec3{200 * t, 0, 0}; });
+    r.clip("club/combat/meleeforward", 20, [](float) { return Vec3{}; });
+    CHECK(r.start(r.mutant("near", {80, 0, 0}, kAware)));
+    r.run(1.2);
+    CHECK(r.logged("react near club/combat/ragetaunt") >= 1);
+
+    MutantRig s;
+    s.clip("club/combat/diveforward", 30, [](float t) { return Vec3{200 * t, 0, 0}; });
+    CHECK(s.start(s.mutant("far", {1200, 0, 0}, kAware)));
+    s.send("far");
+    s.run(0.2);
+    s.shoot(s.bandit("far").chest());
+    CHECK(s.logged("react far club/combat/diveforward") == 1);
+    const float x = s.bandit("far").feet().x;
+    s.run(0.5);
+    CHECK(s.bandit("far").feet().x < x - 60);
+}
+
+namespace {
+
+// Lets a body fall from where it stands and says whether all is well with it.
+Ragdoll drop(Rig& r, Vec3 feet, Vec3 speed, float yaw = 0) {
+    const Skeleton s = person();
+    std::vector<JointMatrix> joints;
+    modelMatrices(s, s.bind, joints);
+    const JointMatrix place = toMatrix(RigidTransform{axisAngle({0, 0, 1}, yaw), feet});
+    for (JointMatrix& j : joints) j = place * j;
+    Ragdoll d;
+    // The head leads, or it might stay in balance.
+    CHECK(d.start(s, joints, [&](int j) { return speed * (transformPoint(joints[size_t(j)], {}).z - feet.z) * (1 / 60.0f); }, feet + Vec3{0, 0, 40}, r.game->solids()));
+    for (int i = 0; i < 60 * 8 && !d.resting(); ++i) d.step(1 / 60.0f, r.game->solids());
+    CHECK(d.resting());
+    d.pose(joints);
+    for (const JointMatrix& j : joints)
+        for (float v : j.m) CHECK(std::isfinite(v));
+    return d;
+}
+
+float height(const Ragdoll& d) {
+    float z = -1e9f;
+    for (const Ragdoll::Ball& b : d.balls()) z = std::max(z, b.at.z);
+    return z;
+}
+
+}  // namespace
+
+TEST(bodies_come_to_rest_on_the_floor) {
+    Rig r({{{-1000, -200, 0}, {-990, 200, 200}}, {{-2000, 400, 0}, {-1500, 900, 150}}});
+    CHECK(r.start(""));
+    for (const Vec3 push : {Vec3{120, 0, 0}, Vec3{-120, 0, 0}, Vec3{0, 150, 0}, Vec3{60, -90, 0}}) {
+        const Ragdoll d = drop(r, {-500, 0, 1}, push);
+        CHECK(height(d) < 26);
+        CHECK(d.lowest() > -1.5f && d.lowest() < 3);
+        CHECK(d.supported(r.game->solids()));
+        // It is still of one piece: the bones are as long as they were.
+        const auto far = [&](size_t a, size_t b) { return length(d.balls()[a].at - d.balls()[b].at); };
+        CHECK_NEAR(far(10, 12), std::sqrt(21 * 21 + 1.0), 2.5);
+        CHECK_NEAR(far(0, 1), 14, 2);
+    }
+    // From up in the air, and over the edge of something.
+    CHECK(height(drop(r, {-500, 0, 300}, {50, 0, 0})) < 26);
+    const Ragdoll over = drop(r, {-1505, 650, 151}, {250, 0, 0});
+    CHECK(over.lowest() < 3);
+}
+
+TEST(bodies_do_not_stick_in_walls) {
+    Rig r({{{-1000, -200, 0}, {-990, 200, 200}}});
+    CHECK(r.start(""));
+    for (const float y : {-60.f, 0.f, 60.f}) {
+        // Thrown at it, turned so that an arm reaches through it at the start.
+        const Ragdoll d = drop(r, {-984, y, 1}, {-200, 20, 0}, kPi / 2);
+        for (const Ragdoll::Ball& b : d.balls()) CHECK(b.at.x > -990 + 0.5f * b.radius);
+    }
+}
+
+TEST(bodies_fall_when_the_floor_goes_and_rubbish_is_refused) {
+    Rig r;
+    CHECK(r.start(""));
+    Ragdoll d = drop(r, {-500, 0, 1}, {120, 0, 0});
+    Rig none;
+    none.assets.solids.build(boxes({{{-5000, -5000, -300}, {5000, 5000, -250}}}));
+    CHECK(none.start(""));
+    CHECK(!d.supported(none.game->solids()));
+    d.wake();
+    for (int i = 0; i < 400 && !d.resting(); ++i) d.step(1 / 60.0f, none.game->solids());
+    CHECK(d.lowest() < -245);
+
+    Ragdoll e;
+    Skeleton s = person();
+    std::vector<JointMatrix> joints;
+    modelMatrices(s, s.bind, joints);
+    joints[3].m[3] = std::nanf("");
+    CHECK(!e.start(s, joints, nullptr, {}, r.game->solids()) && !e.active());
+    joints.resize(3);
+    CHECK(!e.start(s, joints, nullptr, {}, r.game->solids()));
+    s.names[1] = "tail";
+    CHECK(!Ragdoll::fits(s) && !e.start(s, joints, nullptr, {}, r.game->solids()));
+    e.step(1 / 60.0f, r.game->solids());
+    e.pose(joints);
+    CHECK(joints.empty() && !e.resting() && e.supported(r.game->solids()));
+}
+
+TEST(the_dead_fall_down_even_if_their_clip_leaves_them_standing) {
+    MutantRig r({{{300, -200, 0}, {500, 200, 200}}});
+    r.clip("death/light/front/head", 10, [](float) { return Vec3{}; });
+    r.body->deaths.clear();
+    r.body->falls = {{"death/light/front/head", "front", "head"}, {"death/light/back/head", "back", "head"}};
+    r.clips["death/light/back/head"] = r.clips["death/light/front/head"];
+    r.events("death/light/front/head", {{"ae_startRagdoll", 4, {}}});
+    CHECK(r.start(r.mutant("m", {400, 0, 200}, "death = { fadeOutTime = 1; }")));
+    Bandit& m = r.bandit("m");
+    r.run(0.1);
+    r.game->world().damage(m.entity(), 1000, r.game->world().player());
+    r.run(0.1);
+    CHECK(m.dead() && !m.ragdoll().active());
+    r.run(0.2);
+    CHECK(m.ragdoll().active());
+    r.run(7);
+    CHECK(m.ragdoll().resting());
+    CHECK(height(m.ragdoll()) < 226);
+    // Nobody looks for it here, so it goes away after a while.
+    r.game->placePlayer({-1000, 0, 5}, 0);
+    CHECK(!m.gone());
+    r.run(20);
+    CHECK(m.gone());
+    DynamicFrame frame;
+    m.draw(frame, 0.5f);
+    CHECK(frame.world.empty());
+}

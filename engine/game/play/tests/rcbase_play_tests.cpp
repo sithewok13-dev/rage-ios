@@ -9,7 +9,7 @@ using namespace rig;
 namespace {
 
 struct Base : Rig {
-    explicit Base(std::vector<Box> level = {}) : Rig(std::move(level)) {
+    explicit Base(std::vector<rig::Box> level = {}) : Rig(std::move(level)) {
         const auto edit = [](const std::string& f) { return "{ edit = { " + f + " } }"; };
         files["inventoryitem/vehicle/rcbombcontroller"] = edit("maxCount = 9; entityDef = \"vehicle/car\";");
         files["entitydef/vehicle/car"] = "{ class = \"idVehicle_Car\"; edit = { health = 12; remoteRange = 1000; remoteStaticRange = 300; startingWeapons = { num = 1; item[0] = \"weapon/bomb\"; } } }";

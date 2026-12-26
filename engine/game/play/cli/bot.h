@@ -18,6 +18,7 @@ public:
     GameInput reach(Vec3 thing);
     // Walks up to somebody and looks at them.
     GameInput meet(Vec3 head);
+    GameInput look(Vec3 at);  // only turns
     // Only defends itself.
     GameInput stay() { return toward(game_.playerFeet()); }
     bool arrived(Vec3 goal, float within = 40) const;

@@ -64,6 +64,7 @@ public:
     }
 
     void event(Game& g, const Event& e) override {
+        if (e.type == Event::Type::Signal && e.text == "film on" && e.entity == film_.camera) film_.held = false;
         if (e.type != Event::Type::ScriptCall || e.text.compare(0, 12, "music_level_") == 0) return;
         const auto it = g.assets().music.find(lowerName(e.text));
         if (it == g.assets().music.end()) return;
@@ -108,6 +109,7 @@ public:
         if (!e->fields.boolean("startCamAnimImmediately", true)) f.start += int64_t(f.blendIn * kTicksPerSecond);
         f.shown = int64_t(world.tick());
         f.running = true;
+        f.held = !f.flight && e->fields.boolean("shouldPauseOnStart");
         film_ = std::move(f);
         holdFor_ = 0;
         released_ = false;
@@ -161,6 +163,7 @@ public:
 private:
     struct Film {
         bool running = false, fast = false;
+        bool held = false;  // stands still at its first picture until the camera is set off again
         EntityId camera = kNoEntity, hands = kNoEntity;
         Vec3 origin;
         Axis axis;
@@ -198,6 +201,7 @@ private:
             if (holdFor_ > 0) --holdFor_;
             return;
         }
+        if (film_.held) film_.start = int64_t(world.tick());
         const double t = double(int64_t(world.tick()) - film_.start) / kTicksPerSecond;
         // The button that jumps is where people look for it on a controller.
         const bool pressed = in.use || in.jump;

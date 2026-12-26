@@ -13,10 +13,11 @@ constexpr float kLookout = 4000;                              // the most a look
 constexpr float kShoutRange = 700;                            // companions within this come too
 constexpr float kPistolRange = 850, kRifleRange = 1200;       // opens fire within these
 constexpr float kTooClose = 130;
-constexpr float kStrikeReach = 105, kStopShort = 40;          // of blows; where a leap or lunge comes to an end
 constexpr float kCoverNear = 650;                             // goes no further than this to hide
-constexpr float kLoseAfter = 9;                               // seconds without seeing the player
+constexpr float kGateReach = 32, kGateWait = 25;             // of a traversal to come in by; seconds until it takes another way
+constexpr float kLoseAfter = 9, kTrail = 12;                  // seconds without seeing the player
 constexpr float kWalk = 88, kRun = 230;
+constexpr float kMutantRun = 340;                             // a little faster than the player can
 constexpr float kBestSpread = 3.0f, kFirstSpread = 7.0f;      // degrees, after and before taking aim
 
 // Entities name a clip by its place, ".../pipe_relaxed/idle", the models by alias, "pipe/relaxed/idle".
@@ -36,7 +37,7 @@ float flat(Vec3 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
 }  // namespace
 
 const char* stateName(Bandit::State s) {
-    static const char* names[] = {"idle", "enter", "notice", "chase", "shoot", "strike", "throw", "cover", "search", "dead"};
+    static const char* names[] = {"idle", "enter", "notice", "chase", "shoot", "strike", "throw", "cover", "search", "traverse", "react", "dead"};
     return names[size_t(s)];
 }
 
@@ -59,7 +60,7 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
         }
     }
     hasMissile_ = readProjectile(*assets.decls, away.empty() ? weapon_.projectile : away, missile_);
-    traits_ = readTraits(*assets.decls, e.fields, weapon_.animPrefix);
+    traits_ = readTraits(*assets.decls, e.fields, weapon_.animPrefix, game.skill());
     if (weapon_.melee && !away.empty()) traits_.throws = hasMissile_;
     throwWait_ = game.random(0.3f, 1) * traits_.throwMin;
     leapWait_ = game.random(0, traits_.leapWaitMin);
@@ -80,17 +81,21 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     }
     // The order that starts it off says what the mission wants of it.
     alertAtOnce_ = !e.fields.text("aiEditable.spawnSettings.initialState").empty();
-    const std::string entrance = e.fields.text("aiEditable.spawnSettings.entranceAnimPath");
+    if (const auto web = assets.moves.find(lowerName(e.fields.text("aiConstants.animation.animWebs.animWebs[0]"))); web != assets.moves.end()) moves_ = web->second;
+    std::string entrance = e.fields.text("aiEditable.spawnSettings.entranceAnimPath");
+    if (entrance.empty()) entrance = e.fields.text("aiEditable.spawnSettings.entranceAnim");
     if (!entrance.empty()) {
         // Ways into the level are among the traversals.
-        entrance_ = aliasOf(entrance);
-        if (!clip(game, entrance_)) entrance_ = weapon_.animPrefix + "/traversal/" + entrance.substr(entrance.rfind('/') + 1);
-        // Those of mutants are made only for the ones with two weapons, and go by the name of the file: "ai/<body>/...".
-        if (const size_t body = entrance.find('/'), end = entrance.find('/', body + 1); end != std::string::npos)
-            for (const char* pose : {"", "stand"})
-                if (!clip(game, entrance_)) entrance_ = "md6/characters/" + entrance.substr(body + 1, end - body - 1) + "/shared/dual/traversal/" + entrance.substr(entrance.rfind('/') + 1) + pose + ".md6anim";
-        if (!clip(game, entrance_)) entrance_.clear();
+        if (const int move = moves_ ? moves_->find(entrance, weapon_.animPrefix, true) : -1; move >= 0) entrance_ = moves_->chain(move, game.rng());
+        if (entrance_.empty() || !clip(game, entrance_[0])) entrance_ = {aliasOf(entrance)};
+        if (!clip(game, entrance_[0])) entrance_ = {weapon_.animPrefix + "/traversal/" + entrance.substr(entrance.rfind('/') + 1)};
+        if (!clip(game, entrance_[0])) entrance_.clear();
     }
+    // The large ones name no faction.
+    mutant_ = e.fields.text("factionType") == "FACTIONTYPE_MUTANT" || lowerName(e.fields.text("renderModelInfo.model")).compare(0, 8, "mutants/") == 0;
+    if (mutant_ && weapon_.name.empty()) weapon_.melee = true;  // nothing but their arms
+    fades_ = mutant_ ? float(e.fields.number("aiEditable.death.fadeOutTime")) : 0;
+    large_ = sameName(e.fields.text("aiConstants.movement.aasName"), "aas_monster96");
     // Few have this: those who guard a road from above. Thousands of units further than anybody could aim.
     lookout_ = clampf(float(e.fields.number("aiEditable.perception.actorPerceptionRadius")), 0, kLookout);
     turret_ = e.fields.boolean("aiEditable.movement.turretMode");
@@ -107,6 +112,18 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     eyeHeight_ = e.fields.vector("actorConstants.perception.eyeOffset", {0, 0, 90}).z;
     maxSpeed_ = float(e.fields.number("aiConstants.movement.moveSpeed.maxRange", 260));
     turnRate_ = radians(float(e.fields.number("aiConstants.movement.bodyTurnRate.maxRange", 360)));
+    run_ = std::min(kRun, maxSpeed_);
+    if (mutant_) {
+        // They run as their animations do, each in its own way.
+        std::vector<std::string> ways;
+        for (const char* w : {"combat/runforward", "combat/runforward_a1", "combat/runforward_a2", "combat/runforward_b1", "combat/runforward_b2", "combat/runforward_b3"})
+            if (!named(game, w).empty()) ways.push_back(w);
+        if (!ways.empty()) running_ = ways[size_t(e.id) % ways.size()];
+        const std::shared_ptr<const AnimClip> c = clip(game, named(game, ways.empty() ? "combat/walkforward" : running_));
+        if (c && c->seconds() > 0.1f) run_ = clampf(flat(c->endRoot().translation) / c->seconds(), 60, kMutantRun);
+    }
+    if (moves_)
+        for (const AasTraversal& t : nav(game).traversals()) moveOf_.push_back(moves_->find(t.animation, weapon_.animPrefix));
     home_ = motion_.feet = before_ = placeOf(game, e);
     homeYaw_ = yaw_ = yawBefore_ = std::atan2(e.axis.x.y, e.axis.x.x);
     health_ = e.actor ? e.actor->maxHealth : 100;
@@ -182,7 +199,7 @@ void Bandit::enter(Game& game, State s) {
     if (s == State::Cover || s == State::Throw || s == State::Strike)
         if (const Entity* e = game.world().get(entity_)) game.log(std::string(stateName(s)) + " " + e->name);
     if (s != State::Dead) empty_ = false;
-    leaned_ = {};
+    leaned_ = {}, hop_ = 0;
 }
 
 // Some are placed a little under the open ground, where they would fall forever.
@@ -228,12 +245,14 @@ Vec3 Bandit::placeOf(Game& game, const Entity& self) const {
 void Bandit::show(Game& game) {
     // Those the mission sends in the middle of a fight come for the player.
     const Entity* e = game.world().get(entity_);
-    if (e) motion_.feet = before_ = home_ = entrance_.empty() ? placeOf(game, *e) : e->origin, findPost(game, *e);
-    if (alertAtOnce_) {
+    if (e) motion_.feet = before_ = home_ = placeOf(game, *e), findPost(game, *e);
+    if (alertAtOnce_ && e) {
         lastKnown_ = game.playerFeet();
         sinceSeen_ = 0;
-        enter(game, entrance_.empty() ? State::Chase : State::Enter);
-        if (state_ == State::Enter) alias_ = entrance_, player_.speed = 1, player_.play(clip(game, entrance_), false, 0);
+        if (entrance_.empty()) return findGate(game, *e), enter(game, State::Chase);
+        // They wait inside pipes and behind walls, where there need not be a floor.
+        motion_.feet = before_ = e->origin;
+        startWay(game, State::Enter, entrance_, e->origin, yaw_, nullptr);
     }
 }
 
@@ -258,7 +277,7 @@ void Bandit::calm(Game& game) {
     motion_.feet = before_ = e && e->bindParent != kNoEntity ? e->origin : roomNear(game, home_);
     yaw_ = yawBefore_ = homeYaw_;
     patrolAt_ = 0;
-    tuning_.capsule = whole_, squeeze_ = 0;
+    tuning_.capsule = whole_, squeeze_ = 0, gate_ = kNoEntity;
     enter(game, State::Idle);
 }
 
@@ -325,13 +344,14 @@ void Bandit::turnTo(float yaw, float dt) {
 }
 
 void Bandit::follow(Game& game, float dt, Vec3 goal, float speed) {
-    const NavMesh& nav = game.assets().nav;
+    const NavMesh& nav = this->nav(game);
     const Vec3 feet = motion_.feet;
     repath_ -= dt;
     if (!nav.empty() && (path_.points.empty() ? repath_ <= 0 : (repath_ <= 0 && lengthSq(goal - pathGoal_) > 40 * 40) || repath_ < -3)) {
         thread_local NavScratch scratch;
         NavOptions options;
         options.maxDrop = 320;  // the mission has them jump down into halls
+        if (!moveOf_.empty()) options.moves = kNavAllMoves, options.traversals = &moveOf_;
         options.obstacles = game.solids().obstacles().data();
         options.obstacleCount = game.solids().obstacles().size();
         nav.findPath(feet, goal, options, scratch, path_);
@@ -341,13 +361,21 @@ void Bandit::follow(Game& game, float dt, Vec3 goal, float speed) {
     }
     Vec3 to = goal;
     if (!path_.points.empty()) {
-        while (next_ < path_.points.size()) {
+        const auto climbs = [&] { return next_ > 0 && next_ < path_.points.size() && path_.points[next_].move == NavMove::Traversal; };
+        while (next_ < path_.points.size() && !climbs()) {
             const Vec3 d = path_.points[next_].position - feet;
             if (flat(d) > (next_ + 1 == path_.points.size() ? 8.0f : 20.0f) || std::fabs(d.z) > 90) break;
             ++next_;
         }
         if (next_ >= path_.points.size()) return;
         to = path_.points[next_].position;
+        if (climbs()) {
+            to = path_.points[next_ - 1].position;
+            if (motion_.grounded && flat(to - feet) < 26) {
+                if (!traverse(game, size_t(std::max(0, path_.points[next_].traversal)), to)) path_.points.clear(), repath_ = 0;
+                return;
+            }
+        }
         if (path_.points[next_].move == NavMove::BarrierUp && motion_.grounded && to.z > feet.z + tuning_.stepHeight && flat(to - feet) < 60)
             motion_.velocity.z = std::sqrt(2 * tuning_.gravity * (to.z - feet.z + 14)), motion_.grounded = false;
     } else if (!nav.empty()) {
@@ -464,7 +492,7 @@ void Bandit::shoot(Game& game, float dt) {
         strafe_ = game.random(-1, 1) < 0 ? -1.0f : 1.0f;
         strafeWait_ = game.random(0.5f, 1.1f);
         const Vec3 side = Vec3{-std::sin(yaw_), std::cos(yaw_), 0} * strafe_;
-        if (!game.assets().nav.empty() && !game.assets().nav.walkStraight(motion_.feet, motion_.feet + side * 90).reached) strafe_ = 0;
+        if (!nav(game).empty() && !nav(game).walkStraight(motion_.feet, motion_.feet + side * 90).reached) strafe_ = 0;
     } else if (strafeWait_ <= 0) {
         strafe_ = 0;
         strafeWait_ = game.random(1.2f, 3.5f);
@@ -473,11 +501,11 @@ void Bandit::shoot(Game& game, float dt) {
     if (weapon_.optimalMax > 0 && distance > weapon_.optimalMax && sees_ && strafe_ == 0) {
         // Its weapon does better from closer.
         wish_ = Vec3{std::cos(yaw_), std::sin(yaw_), 0} * kWalk;
-        if (!game.assets().nav.empty() && !game.assets().nav.walkStraight(motion_.feet, motion_.feet + wish_ * 0.5f).reached) wish_ = {};
+        if (!nav(game).empty() && !nav(game).walkStraight(motion_.feet, motion_.feet + wish_ * 0.5f).reached) wish_ = {};
     }
     if (distance < kTooClose) {
         const Vec3 back = Vec3{std::cos(yaw_), std::sin(yaw_), 0} * -1.0f;
-        if (game.assets().nav.empty() || game.assets().nav.walkStraight(motion_.feet, motion_.feet + back * 60).reached) wish_ = back * kWalk;
+        if (nav(game).empty() || nav(game).walkStraight(motion_.feet, motion_.feet + back * 60).reached) wish_ = back * kWalk;
     }
 
     if (reload_ > 0) return;
@@ -489,97 +517,14 @@ void Bandit::shoot(Game& game, float dt) {
     }
 }
 
-// Picks a blow for this distance. False if there is none to reach the player with.
-bool Bandit::startStrike(Game& game, float distance) {
-    std::vector<std::string> can;
-    const auto offer = [&](const char* what) {
-        if (const std::string& a = named(game, what); !a.empty()) can.push_back(a);
-    };
-    float damage = weapon_.damage;
-    bool moves = false;
-    if (distance <= traits_.closeMelee) {
-        if (ranged()) {
-            // With the butt of the gun, a fist or a foot.
-            if (traits_.kick > 0) offer("combat/meleekick");
-            if (traits_.punch > 0) offer("combat/meleepunch");
-            if (can.empty()) offer("combat/meleeforward");
-            if (can.empty()) return false;
-            damage = std::max(traits_.punch, traits_.kick) > 0 ? std::max(traits_.punch, traits_.kick) : 15;
-        } else {
-            for (const char* a : {"combat/meleeforward", "combat/meleeforward2", "combat/meleeforward3"}) offer(a);
-        }
-    } else if (!ranged() && leapWait_ <= 0 && distance >= traits_.leapMin && distance <= traits_.leapMax) {
-        leapWait_ = game.random(traits_.leapWaitMin, traits_.leapWaitMax);
-        if (game.random(0, 1) > traits_.leapChance) return false;
-        for (const char* a : {"combat/meleeforward_jump_slice", "combat/charge"})
-            if (can.empty()) offer(a);
-        moves = true;
-    } else if (!ranged() && distance <= traits_.movingMelee && distance > 110) {
-        for (const char* a : {"combat/meleeforward_medium", "combat/melee_moving"}) offer(a);
-        moves = true;
-    } else {
-        return false;
-    }
-    if (can.empty() && (moves || distance > traits_.closeMelee)) return false;
-    enter(game, State::Strike);
-    strikeAlias_ = can.empty() ? "" : can[game.rng()() % can.size()];
-    strikeDamage_ = damage;
-    strikeMoves_ = moves;
-    strikeScale_ = 1;
-    if (moves)
-        if (const std::shared_ptr<const AnimClip> c = clip(game, strikeAlias_)) {
-            const float whole = flat(c->endRoot().translation);
-            strikeScale_ = whole > 1 ? clampf((distance - kStopShort) / whole, 0, 1.5f) : 0;
-        }
-    return true;
-}
-
-void Bandit::strike(Game& game, float dt) {
-    turnTo(yawTo(motion_.feet, game.playerFeet()), dt * 0.6f);
-    if (strikeFor_ == 0) {
-        play(game, strikeAlias_, false, 0.1f);
-        say(game, "individualActions.charging", 0.3f);
-    }
-    strikeFor_ += dt;
-    // The weapon is dangerous for part of the swing.
-    bool swings = false, marked = false;
-    if (player_.clip()) {
-        if (const AnimEvents* list = model_->model.def.eventsOf(player_.clip()->name())) {
-            const float now = player_.frame();
-            for (const AnimEvent& e : list->events) {
-                if (e.type.compare(0, 18, "ae_startMeleeTrace") == 0 || e.type == "ae_meleePunch" || e.type == "ae_meleeKick") {
-                    marked = true;
-                    if (float(e.frame) > now) continue;
-                    // Until the end that belongs to it, or for a moment.
-                    float until = float(e.frame) + 4;
-                    for (const AnimEvent& end : list->events)
-                        if (end.type == "ae_endMeleeTrace" && end.frame > e.frame) {
-                            until = float(end.frame);
-                            break;
-                        }
-                    swings |= now <= until;
-                }
-            }
-        }
-        if (!marked) swings = strikeFor_ > 0.4f * player_.clip()->seconds();
-    } else {
-        swings = strikeFor_ > 0.3f;
-    }
-    if (swings && !struck_) {
-        const Vec3 d = game.playerFeet() - motion_.feet;
-        const bool ahead = std::cos(std::remainder(yawTo({}, d) - yaw_, 2 * kPi)) > 0.5f;
-        if (flat(d) < kStrikeReach && std::fabs(d.z) < 70 && ahead && game.playerAlive()) {
-            struck_ = true;
-            game.hurtPlayer(strikeDamage_, eye(), entity_);
-            if (!game.playerAlive()) say(game, "misc.enemyKilled");
-        }
-    }
-    if (player_.clip() ? player_.finished() : strikeFor_ > 1) enter(game, State::Chase);
-}
-
 void Bandit::hurl(Game& game, float dt) {
     turnTo(yawTo(motion_.feet, game.playerFeet()), dt);
-    if (strikeFor_ == 0) play(game, named(game, "combat/throw"), false, 0.1f);
+    if (strikeFor_ == 0) {
+        std::vector<std::string> can;
+        for (const char* w : {"combat/throw", "combat/throwright", "combat/throwleft", "combat/shoot", "combat/shoot2"})
+            if (const std::string& a = named(game, w); !a.empty() && (can.empty() || mutant_)) can.push_back(a);
+        play(game, can.empty() ? named(game, "combat/throw") : can[can.size() < 2 ? 0 : game.rng()() % can.size()], false, 0.1f);
+    }
     strikeFor_ += dt;
     bool now = false;
     if (player_.clip()) {
@@ -587,7 +532,7 @@ void Bandit::hurl(Game& game, float dt) {
         bool marked = false;
         if (list)
             for (const AnimEvent& e : list->events) {
-                const bool launch = e.type == "ae_launchItem", right = !e.parameters.empty() && e.parameters[0].second == "right_hand";
+                const bool launch = e.type == "ae_launchItem" || e.type == "ae_launchItemFromWeapon", right = !e.parameters.empty() && e.parameters[0].second == "right_hand";
                 marked |= launch;
                 now |= launch && player_.frame() >= float(e.frame);
                 if (e.type == "ae_hideAttachment" && right && player_.frame() >= float(e.frame)) empty_ = true;
@@ -835,8 +780,25 @@ void Bandit::think(Game& game, float dt) {
         if (inState_ > (weapon_.melee ? 0.25f : 0.45f)) enter(game, State::Chase);
         break;
     case State::Chase:
+        if (gate_ != kNoEntity) {
+            // It was told how to come in.
+            const Entity* gate = game.world().get(gate_);
+            gateFor_ += dt;
+            if (!gate || gateFor_ > kGateWait || distance < traits_.closeMelee) {
+                gate_ = kNoEntity;
+            } else if (flat(gate->origin - motion_.feet) < kGateReach && std::fabs(gate->origin.z - motion_.feet.z) < 60) {
+                gate_ = kNoEntity;
+                if (traverseTo(game, *gate)) return;
+            } else {
+                follow(game, dt, gate->origin, run_);
+                if (lengthSq(wish_) < 1 && flat(gate->origin - motion_.feet) < 150) wish_ = normalize(Vec3{gate->origin.x - motion_.feet.x, gate->origin.y - motion_.feet.y, 0}) * run_;
+                return;
+            }
+        }
         if (weapon_.melee) {
             if (sees_ && level && startStrike(game, distance)) return;
+            // Close enough, but the next blow takes a moment.
+            if (mutant_ && sees_ && level && distance < 70) return turnTo(yawTo(motion_.feet, player), dt);
             if (hasMissile_ && traits_.throws && sees_ && throwWait_ <= 0 && distance > std::max(170.0f, weapon_.minRange) && distance < std::min(900.0f, missile_.range)) {
                 throwWait_ = game.random(traits_.throwMin, traits_.throwMax);
                 return enter(game, State::Throw);
@@ -845,9 +807,10 @@ void Bandit::think(Game& game, float dt) {
             return enter(game, State::Shoot);
         }
         // For a moment after losing sight it still guesses right where the player went.
-        if (sinceSeen_ < 2) lastKnown_ = player;
-        if (sinceSeen_ > kLoseAfter || (sinceSeen_ > 3 && flat(lastKnown_ - motion_.feet) < 60)) return enter(game, State::Search);
-        if (!guards_ || flat(home_ - motion_.feet) > 40) follow(game, dt, guards_ ? home_ : lastKnown_, std::min(kRun, maxSpeed_));
+        // Mutants stay on the trail for longer.
+        if (sinceSeen_ < (mutant_ ? kTrail : 2)) lastKnown_ = player;
+        if (sinceSeen_ > (mutant_ ? 2 * kTrail : kLoseAfter) || (sinceSeen_ > 3 && flat(lastKnown_ - motion_.feet) < 60)) return enter(game, State::Search);
+        if (!guards_ || flat(home_ - motion_.feet) > 40) follow(game, dt, guards_ ? home_ : lastKnown_, run_);
         if (voiceWait_ <= 0) {
             say(game, sinceSeen_ > 3 ? "squadEnemyTracking.enemyHiding" : "chatter.tauntChatter", 0.5f);
             voiceWait_ = game.random(6, 14);
@@ -872,13 +835,17 @@ void Bandit::think(Game& game, float dt) {
             notice_ = 0.5f;
         }
         break;
+    case State::React:
+        if (player_.finished()) enter(game, State::Chase);
+        break;
     case State::Enter:
+    case State::Traverse:
     case State::Dead: break;
     }
 }
 
 void Bandit::animate(Game& game, float dt) {
-    const bool busy = state_ == State::Dead || state_ == State::Strike || state_ == State::Throw || state_ == State::Enter || (state_ == State::Cover && act_ != Act::Run);
+    const bool busy = state_ == State::Dead || state_ == State::Strike || state_ == State::Throw || state_ == State::Enter || state_ == State::Traverse || state_ == State::React || (state_ == State::Cover && act_ != Act::Run);
     const Vec3 v{motion_.velocity.x, motion_.velocity.y, 0};
     const float speed = length(v);
     if (!busy && reload_ <= 0) {
@@ -886,7 +853,8 @@ void Bandit::animate(Game& game, float dt) {
             const float a = std::remainder(std::atan2(v.y, v.x) - yaw_, 2 * kPi);
             const char* way = std::fabs(a) < 0.8f ? "forward" : std::fabs(a) > 2.35f ? "back" : a > 0 ? "left" : "right";
             const bool relaxed = state_ == State::Idle && speed < 130;
-            play(game, named(game, std::string(relaxed ? "relaxed/walk" : speed < 130 ? "combat/walk" : "combat/run") + way), true);
+            const bool runs = mutant_ && !relaxed && speed >= 130 && way[0] == 'f';
+            play(game, runs ? named(game, running_) : named(game, std::string(relaxed ? "relaxed/walk" : speed < 130 ? "combat/walk" : "combat/run") + way), true);
             // Keep the feet in step with the ground.
             if (const AnimClip* c = player_.clip(); c && c->seconds() > 0) {
                 const float natural = flat(c->endRoot().translation) / c->seconds();
@@ -899,15 +867,19 @@ void Bandit::animate(Game& game, float dt) {
         }
     }
     const RigidTransform moved = player_.update(dt);
-    if (state_ == State::Enter) {
-        // On a line or a ledge, where nothing is in the way.
-        motion_.feet += transformVector(Mat4::rotationZ(yaw_), moved.translation);
-    } else if ((state_ == State::Strike && strikeMoves_) || (state_ == State::Cover && (act_ == Act::Into || act_ == Act::Out))) {
+    if (state_ == State::Enter || state_ == State::Traverse) {
+        moveOn(game, moved);
+    } else if ((state_ == State::Strike && strikeMoves_) || (state_ == State::React && reactMoves_) || (state_ == State::Cover && (act_ == Act::Into || act_ == Act::Out))) {
         // Leaping or leaning. Not through anything, the player included.
-        const float c = std::cos(yaw_), s = std::sin(yaw_), k = state_ == State::Strike ? strikeScale_ : 1;
+        const float c = std::cos(yaw_), s = std::sin(yaw_), k = state_ == State::Strike ? strikeScale(game) : 1;
         const Vec3 m = moved.translation * k, d{m.x * c - m.y * s, m.x * s + m.y * c, 0};
         const LevelSolids::Query solid(game.solids(), Mover::Character, entity_);
         motion_.feet = slideCapsule(solid, tuning_.capsule, motion_.feet, d, true, tuning_.minGroundZ, nullptr);
+        if (const AnimClip* c = player_.clip(); c && state_ == State::Strike && leaps_ && stretchFrom_ >= 0) {
+            // Off the ground on the way. Some leaps end lower than they begin, as if from a step; here they do not.
+            const float along = clampf((player_.frame() - stretchFrom_) / (stretchTo_ - stretchFrom_), 0, 1);
+            hop_ = std::max(0.0f, c->root(player_.frame()).translation.z - c->endRoot().translation.z * along);
+        }
     } else if (state_ == State::Dead && player_.clip()) {
         // The body goes where the animation throws it.
         const float c = std::cos(yaw_), s = std::sin(yaw_);
@@ -962,25 +934,19 @@ void Bandit::step(Game& game, float dt) {
     yawBefore_ = yaw_;
     if (dead()) {
         inState_ += dt;
-        checkFloor(game);
-        const bool resting = player_.finished() && motion_.grounded && inState_ > 1;
-        if (resting) return;
-        tuning_.capsule.height = 2 * tuning_.capsule.radius;
-        motion_.step(dt, {}, 0, tuning_, LevelSolids::Query(game.solids(), Mover::Character, entity_));
-        if (motion_.feet.z < home_.z - 2000) motion_.feet = home_, motion_.velocity = {};  // no ground there at all
-        animate(game, dt);
+        fall(game, dt);
+        if (before_.x != motion_.feet.x || before_.y != motion_.feet.y || before_.z != motion_.feet.z) game.world().setTransform(entity_, motion_.feet, Axis::fromAngles(0, yaw_ * 180 / kPi, 0));
         return;
     }
     inState_ += dt;
     voiceWait_ -= dt;
-    throwWait_ -= dt, leapWait_ -= dt, coverWait_ -= dt;
+    throwWait_ -= dt, leapWait_ -= dt, coverWait_ -= dt, strikeWait_ -= dt, reactWait_ -= dt, diveWait_ -= dt;
     wish_ = {};
     const Entity* self = game.world().get(entity_);
     const bool carried = self && self->bindParent != kNoEntity;
     if (carried) motion_.feet = self->origin, motion_.velocity = {}, motion_.grounded = true;
-    if (state_ == State::Enter) {
-        animate(game, dt);
-        if (player_.finished()) motion_.velocity = {}, motion_.grounded = false, enter(game, State::Chase);
+    if (state_ == State::Enter || state_ == State::Traverse) {
+        stepWay(game, dt);
         game.world().setTransform(entity_, motion_.feet, Axis::fromAngles(0, yaw_ * 180 / kPi, 0));
         return;
     }
@@ -1040,6 +1006,7 @@ void Bandit::hurt(Game& game, const HitBox* where, Vec3 from) {
     say(game, "painAndDeath.pain", 0.7f);
     if (sits_) return;
     // Under fire a place to hide is wanted at once, and leaning out ends.
+    if (mutant_ && (stagger(game, front) || dive(game) || (state_ == State::Chase && reactWait_ <= 0 && length(from - motion_.feet) > 350 && game.random(0, 1) < 0.5f * traits_.ragesHurt && (reactWait_ = 6, react(game, {"combat/rageangry", "combat/rage"}))))) return;
     if (state_ == State::Shoot) coverWait_ = std::min(coverWait_, 0.3f);
     if (state_ == State::Cover && act_ == Act::Fire && game.random(0, 1) < 0.5f) actFor_ = 0;
     if (!fighting()) {
@@ -1058,10 +1025,17 @@ void Bandit::die(Game& game, Vec3 from) {
     say(game, "painAndDeath.death");
     if (!model_) return;
     if (sits_) return pain_ = nullptr, play(game, death_, false, 0.12f);
-    // Any that fits the side; if there is none, any at all.
-    std::vector<const DeathClip*> fits;
-    for (const DeathClip& d : model_->deaths)
-        if (d.side == side) fits.push_back(&d);
+    // Any that fits the side; if there is none, any at all. Running, one for that.
+    const bool moves = flat(motion_.velocity) > 120, falls = !stiff_ && Ragdoll::fits(model_->model.skeleton);
+    std::vector<const DeathClip*> fits, running;
+    for (const std::vector<DeathClip>* list : {&model_->deaths, &model_->falls})
+        for (const DeathClip& d : *list) {
+            const bool forRunning = d.alias.compare(0, 12, "death/moving") == 0;
+            if (d.side != side || (list == &model_->falls && !falls)) continue;
+            if (moves && forRunning) running.push_back(&d);
+            else if (!forRunning || list == &model_->deaths) fits.push_back(&d);
+        }
+    if (!running.empty()) fits = std::move(running);
     if (fits.empty())
         for (const DeathClip& d : model_->deaths) fits.push_back(&d);
     pain_ = nullptr;
@@ -1082,13 +1056,20 @@ float Bandit::damageScale(const HitBox* where) const {
 
 Mat4 Bandit::placement(float ahead) const {
     const float yaw = yawBefore_ + std::remainder(yaw_ - yawBefore_, 2 * kPi) * ahead;
-    return Mat4::translation(lerp(before_, motion_.feet, ahead) + Vec3{0, 0, motion_.stepOffset}) * Mat4::rotationZ(yaw);
+    return Mat4::translation(lerp(before_, motion_.feet, ahead) + Vec3{0, 0, motion_.stepOffset + hop_}) * Mat4::rotationZ(yaw);
 }
 
 void Bandit::pose() {
     if (posed_ || !model_) return;
     posed_ = true;
     const Skeleton& skeleton = model_->model.skeleton;
+    if (doll_.active()) {
+        doll_.pose(joints_);
+        const JointMatrix own = toMatrix(inverse(RigidTransform{axisAngle({0, 0, 1}, yaw_), motion_.feet}));
+        for (JointMatrix& j : joints_) j = own * j;
+        skinningPalette(skeleton, joints_, palette_);
+        return;
+    }
     player_.pose(skeleton, pose_);
     if (pain_) {
         Pose twitch;
@@ -1114,7 +1095,7 @@ void Bandit::pose() {
 }
 
 bool Bandit::hitBy(Vec3 a, Vec3 b, BodyHit& hit) {
-    const Vec3 middle = motion_.feet + Vec3{0, 0, 45}, d = b - a;
+    const Vec3 middle = motion_.feet + Vec3{0, 0, 45 + hop_}, d = b - a;
     const float t = clampf(dot(middle - a, d) / std::max(1e-6f, lengthSq(d)), 0, 1);
     if (lengthSq(a + d * t - middle) > 95 * 95) return false;
     if (!model_ || model_->hitBoxes.empty()) {
@@ -1127,7 +1108,7 @@ bool Bandit::hitBy(Vec3 a, Vec3 b, BodyHit& hit) {
     pose();
     const float c = std::cos(yaw_), s = std::sin(yaw_);
     auto local = [&](Vec3 p) {
-        p -= motion_.feet;
+        p -= motion_.feet + Vec3{0, 0, hop_};
         return Vec3{p.x * c + p.y * s, -p.x * s + p.y * c, p.z};
     };
     return hitBody(model_->hitBoxes, joints_, local(a), local(b), hit);
@@ -1152,7 +1133,7 @@ Vec3 Bandit::muzzle() {
 }
 
 void Bandit::draw(DynamicFrame& frame, float ahead) {
-    if (!model_ || model_->mesh == kNone) return;
+    if (gone_ || !model_ || model_->mesh == kNone) return;
     pose();
     const Mat4 at = placement(ahead);
     DynamicInstance& body = frame.add(model_->mesh, at);
