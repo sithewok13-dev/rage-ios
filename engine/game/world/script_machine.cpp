@@ -4,6 +4,7 @@
 #include <cmath>
 #include <list>
 
+#include "engine/game/world/entities_regime.h"
 #include "engine/game/world/entities_spawn.h"
 #include "engine/game/world/script_motion.h"
 
@@ -16,7 +17,7 @@ using Value = ScriptValue;
 
 // The maps whose scripts run. The ones that are not here have their missions written by hand in entities_script.cpp and
 // other files; both at once would do everything twice.
-const char* const kMaps[] = {"game/wasteland1/bash_tv", "game/wasteland1/well"};
+const char* const kMaps[] = {"game/wasteland1/bash_tv", "game/wasteland1/well", "game/wasteland2/authority_base"};
 
 constexpr int kMostSteps = 50000;     // of one thread before it has to wait for the next step of the world
 constexpr size_t kMostThreads = 1000;
@@ -181,13 +182,14 @@ public:
             if (Entity* e = world.get(id)) e->targets = targets;
         for (const auto& [id, s] : speakers_)
             if (s.on && s.loops) tell(world, id, "speaker on", s.sound, 1);
+        for (const auto& [id, c] : colors_) tellColor(world, id, c);
     }
 
     void state(StateIo& io) override {
-        uint8_t version = 1;
+        uint8_t version = 2;  // 1 had no colours
         uint64_t hash = p_.hash();
         io.io(version), io.io(hash);
-        if (version != 1 || hash != p_.hash()) return io.fail();
+        if (version < 1 || version > 2 || hash != p_.hash()) return io.fail();
         io.io(ran_), io.io(lastThread_);
         std::vector<Value> globals = globals_;
         valuesState(io, globals);
@@ -200,6 +202,7 @@ public:
         mapState(io, speakers_, 6, [&](Speaker& s) { io.io(s.sound), io.io(s.loops), io.io(s.on); });
         mapState(io, targets_, 4, [&](std::vector<std::string>& t) { io.io(t); });
         mapState(io, harm_, 2, [&](Harm& h) { io.io(h.takes), io.io(h.loses); });
+        if (version > 1) mapState(io, colors_, 12, [&](Vec3& c) { io.io(c); });
         size_t n = 0;
         for (const Thread& t : threads_) n += !t.dead;
         n = io.count(n, 20);
@@ -658,10 +661,21 @@ private:
         if (name == "fadeSound") return tell(world, on, "script fade " + text(a, 0), "", float(number(a, 1))), Value();
         if (name == "playVoiceOver") return tell(world, on, "script say " + text(a, 2), text(a, 0)), Value();
         if (name == "setColor") {
-            char s[96];
-            std::snprintf(s, sizeof s, "%.3g %.3g %.3g", number(a, 0), number(a, 1), number(a, 2));
-            return tell(world, on, "script color", s), Value();
+            Vec3 c;
+            for (int i = 0; i < 3; ++i) c[i] = clampf(float(number(a, size_t(i))), -16, 16);
+            return tellColor(world, on, colors_[on] = c), Value();
         }
+        if (name == "getColor") return Value::of(colorOf(*e));
+        // Screens that can be used.
+        if (name == "moveToState" || name == "enableInteract") {
+            ScreenLogic* const s = screenOf(e);
+            const double to = number(a, 0);
+            if (!s) complain(e->name + " is no screen");
+            else if (name == "enableInteract") s->enableInteract(world, *e, to != 0);
+            else if (to >= 0 && to <= double(ScreenLogic::State::Offline)) s->moveToState(world, *e, ScreenLogic::State(int(to)));
+            return {};
+        }
+        if (name == "hideHudForBaloon") return tell(world, on, "script hide hud", ""), Value();
         if (name == "fadeOutLight" || name == "fadeInLight") return tell(world, on, "script light", "", name == "fadeInLight"), Value();
         if (name == "on" || name == "off") {
             if (e->className != "idSound") return tell(world, on, "script light", "", name == "on"), Value();
@@ -676,6 +690,17 @@ private:
         if (name == "setContents" || name == "addContentsFlag" || name == "removeContentsFlag" || name == "setShaderParm") return {};
         complain("." + name);
         return {};
+    }
+
+    static void tellColor(World& world, EntityId on, const Vec3& c) {
+        char s[96];
+        std::snprintf(s, sizeof s, "%.3g %.3g %.3g", double(c.x), double(c.y), double(c.z));
+        tell(world, on, "script color", s);
+    }
+    Vec3 colorOf(const Entity& e) const {
+        if (const auto it = colors_.find(e.id); it != colors_.end()) return it->second;
+        const Field* f = e.fields.find("renderModelInfo.color");
+        return f ? Vec3{float(f->number("r", 1)), float(f->number("g", 1)), float(f->number("b", 1))} : Vec3{1, 1, 1};
     }
 
     Speaker& speakerOf(const Entity& e) {
@@ -695,6 +720,7 @@ private:
     std::map<EntityId, Speaker> speakers_;
     std::map<EntityId, std::vector<std::string>> targets_;
     std::map<EntityId, Harm> harm_;
+    std::map<EntityId, Vec3> colors_;  // that a script gave
     std::list<Thread> threads_;  // a list: they start others while they run
 };
 

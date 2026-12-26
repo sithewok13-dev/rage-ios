@@ -16,6 +16,7 @@
 //   "script fade CHANNEL"   value = decibels
 //   "script color"          text2 = red, green, blue
 //   "script light"          value 1: on
+//   "script hide hud"       of the player: nothing is written over the picture from here on
 #pragma once
 #include <memory>
 #include <string>
