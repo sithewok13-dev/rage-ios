@@ -626,6 +626,12 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
         const Field* other = now == JobState::Accepted || now == JobState::ReadyToTurnIn ? decls_.find("job", part) : nullptr;
         if (other && ((now == JobState::ReadyToTurnIn && firstOf(*other, "edit.readyToTurnInMiniMapCompletionEnt")) || firstOf(*other, "edit.acceptedMiniMapTravelEnt"))) return o;
     }
+    std::set<std::string> maps;  // it is about these
+    for (std::string map : job->names("edit.relevantMaps")) {
+        map = lowerName(map);
+        if (map.compare(0, 5, "maps/") == 0) map.erase(0, 5);
+        maps.insert(map.substr(0, map.find('.')));
+    }
     // What it asks for, where that lies in this level.
     const PlayerQuery player = query();
     bool byTrigger = false;
@@ -637,6 +643,9 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
             if (e.present() && sameName(e.fields.text("inventoryDecl"), item) && there(&e)) return o;
     }
     if (const Entity* e = byTrigger ? world.find(placeOf(world, o.job)) : nullptr; e && e->present() && !(e->logic && e->logic->idle()) && there(e)) return o;
+    // Something to blow up here.
+    const bool here = maps.count(map_) != 0;
+    if (const Entity* p = world.get(world.player()); byTrigger && here && p && there(nextForCharges(world, p->origin))) return o;
     // Somebody lets the player choose something for it.
     if (there(person([&](const Interactions& all) {
             return std::any_of(all.list.begin(), all.list.end(), [&](const Interaction& i) { return i.outfitJob == o.job; });
@@ -663,15 +672,9 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
         }
     }
     // The level it is about, unless this is the one.
-    std::set<std::string> maps;
-    for (std::string map : job->names("edit.relevantMaps")) {
-        map = lowerName(map);
-        if (map.compare(0, 5, "maps/") == 0) map.erase(0, 5);
-        maps.insert(map.substr(0, map.find('.')));
-    }
-    if (!maps.count(map_)) wayOut([&](const std::string& map) { return maps.count(map) != 0; });
-    // Or it names a place that is not here: then outside, unless something here is to come first.
-    if (const std::vector<std::string> to = job->names("edit.acceptedMiniMapTravelEnt"); outside && !o.hasPlace && !isOpenCountry(map_) && !to.empty() && std::none_of(to.begin(), to.end(), [&](const std::string& n) { return world.find(n); })) wayOut(isOpenCountry);
+    if (!here) wayOut([&](const std::string& map) { return maps.count(map) != 0; });
+    // Or it names a place that is not here: then outside, unless something here is to come first. A level that it is about says itself what to do.
+    if (const std::vector<std::string> to = job->names("edit.acceptedMiniMapTravelEnt"); outside && !here && !o.hasPlace && !isOpenCountry(map_) && !to.empty() && std::none_of(to.begin(), to.end(), [&](const std::string& n) { return world.find(n); })) wayOut(isOpenCountry);
     return o;
 }
 

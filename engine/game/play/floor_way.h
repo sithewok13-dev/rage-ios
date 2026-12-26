@@ -15,8 +15,8 @@ public:
     using Links = std::vector<World::Passage>;  // ladders and lifts, both ways
 
     // Does nothing while the goal stays about where it was. Through what is `shut` it only goes when there is no
-    // other way.
-    void seek(const SolidWorld& world, Vec3 goal, const Links& lifts, const std::vector<Aabb>& shut = {});
+    // other way, or none that is less than `detour` longer.
+    void seek(const SolidWorld& world, Vec3 goal, const Links& lifts, const std::vector<Aabb>& shut = {}, float detour = 8000);
     void clear();
     // Goes on looking until `from` is reached, but casts no more than about this many rays.
     void step(Vec3 from, int rays);
@@ -45,6 +45,7 @@ private:
 
     const SolidWorld* world_ = nullptr;
     Vec3 goal_, from_;
+    float detour_ = 0;
     Links links_;
     std::vector<Aabb> shut_;
     std::vector<Cell> cells_;

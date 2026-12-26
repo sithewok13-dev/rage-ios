@@ -152,6 +152,47 @@ public:
 
 }  // namespace
 
+const Entity* nextForCharges(World& world, Vec3 from) {
+    const Entity *plunger = nullptr, *place = nullptr, *more = nullptr;
+    std::string needs;
+    int open = 0;
+    const auto nearer = [&](const Entity& e, const Entity*& best) {
+        if (!best || lengthSq(e.origin - from) < lengthSq(best->origin - from)) best = &e;
+    };
+    for (const Entity& e : world.entities()) {
+        if (!e.active || !e.present()) continue;
+        if (e.className == "idProp_ExplosivePlunger") plunger = &e;
+        if (e.className != "idProp_Explosive" || !e.logic || e.logic->idle()) continue;
+        // From afar always the same one, so that the way there need not be looked for again and again.
+        ++open;
+        if (!place || lengthSq(e.origin - from) < 1000 * 1000) nearer(e, place);
+        needs = e.fields.text("requiredInvDecl");
+    }
+    if (!plunger || !place) return plunger;
+    if (needs.empty() || world.playerQuery().itemCount(needs) >= open) {
+        // Nobody gets there before the fuse box has opened the gate.
+        const Entity *gate = world.find("game_burrito_gate"), *up = world.find("game_burrito_open_node");
+        if (gate && up && gate->active && gate->origin.z < up->origin.z - 60)
+            for (const Entity& e : world.entities())
+                if (e.active && e.fields.text("scriptObject.type") == "electric_box")
+                    if (const Entity* lid = world.find(e.fields.text("scriptObject.trigger_take_damage"))) return lid;
+        // Later the way on is blocked until the hall before it is fought out: that goes on in its middle, and ends with
+        // the giant.
+        const auto there = [&](const char* name) {
+            const Entity* e = world.find(name);
+            return e && e->active && e->present() ? e : nullptr;
+        };
+        if (const Entity* door = there("game_func_mover_doorblock"); door && from.z > door->origin.z - 220) {
+            if (const Entity* giant = there("game_ai_mutants_large_ranged_1"); giant && !giant->hidden && giant->actor && giant->actor->health > 0) return giant;
+            if (const Entity* middle = there("enc3_finale_trigger_facing")) return middle;
+        }
+        return place;
+    }
+    for (const Entity& e : world.entities())
+        if (e.present() && sameName(e.fields.text("inventoryDecl"), needs)) nearer(e, more);
+    return more ? more : place;
+}
+
 void registerMutantCaveClasses(World& world) {
     world.registerClass("idProp_Explosive", [] { return std::make_unique<ChargeLogic>(); });
     world.registerClass("idProp_ExplosivePlunger", [] { return std::make_unique<PlungerLogic>(); });

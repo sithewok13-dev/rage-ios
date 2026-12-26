@@ -63,13 +63,17 @@ TEST(charges_and_the_plunger) {
 
     r.bombs = 2;
     CHECK(r.prompt("c1"));
+    CHECK(nextForCharges(r.world, {}) && nextForCharges(r.world, {})->className == "idProp_Explosive");
     r.use("c1");
     r.steps(2);
     r.take();
     CHECK(!r.prompt("c1") && r.prompt("c2") && r.count(Type::JobReward, "JOBREWARD_ITEM_REMOVE") == 1 && r.count(Type::DoorSound, "laid") == 1);
     CHECK(r.world.find("c1")->logic->idle() && !r.world.find("c2")->logic->idle());
+    CHECK(nextForCharges(r.world, {}) == r.world.find("c2"));
     r.use("c2");
     r.steps(3);
+    const Entity* last = nextForCharges(r.world, {});
+    CHECK(last && last->className == "idProp_ExplosivePlunger");
 
     // In between the game is left and begun again.
     const std::vector<uint8_t> saved = r.world.saveState();
@@ -87,6 +91,18 @@ TEST(charges_and_the_plunger) {
     s.steps(30);
     s.take();
     CHECK(s.count(Type::DoorSound, "boom") == 2 && s.world.find("c1")->hidden && s.world.find("c2")->hidden);
+}
+
+TEST(the_way_to_the_charges_is_through_the_gate_of_the_fuse_box) {
+    CaveRig r;
+    CHECK(r.load(plunger() + entity("box", "idTrigger_Hurt", "scriptObject = { type = \"electric_box\"; trigger_take_damage = \"feels\"; }") + entity("feels", "idTrigger_TakeDamage", at(50, 0, 50)) +
+                 entity("game_burrito_gate", "idMover", at(0, 0, 10)) + entity("game_burrito_open_node", "idInfo", at(0, 0, 144))));
+    r.world.spawnPlayer();
+    r.steps(3);
+    r.bombs = 2;
+    CHECK(nextForCharges(r.world, {}) == r.world.find("feels"));
+    r.world.find("game_burrito_gate")->origin.z = 140;
+    CHECK(nextForCharges(r.world, {})->className == "idProp_Explosive");
 }
 
 TEST(the_fuse_box_does_no_harm_before_it_blows) {

@@ -21,6 +21,7 @@ Bandit* Bot::nearest(bool seen) const {
         // Those flying past on a balloon are not worth the rounds.
         if (!e || !e->present() || b->dead() || b->friendly() || e->bindParent != kNoEntity) continue;
         const float d = length(b->feet() - game_.playerFeet());
+        if (seen && d > 1000 && b->entity() == letGo_ && game_.seconds() < letGoUntil_) continue;
         if (d >= distance || (seen && (d > 2200 || (!game_.solids().sees(game_.playerEye(), b->chest()) && !game_.solids().sees(game_.playerEye(), b->eye()))))) continue;
         best = b.get(), distance = d;
     }
@@ -112,6 +113,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
     Bandit* enemy = fight && hud.clip + hud.reserve > 0 ? nearest(true) : nullptr;
     if (enemy) {
         watching_ += kStep;
+        if (watching_ > 6 && length(enemy->feet() - feet) > 1000) letGo_ = enemy->entity(), letGoUntil_ = game_.seconds() + 20, watching_ = 0;
         const Vec3 at = game_.solids().sees(game_.playerEye(), enemy->chest()) ? enemy->chest() : enemy->feet() + (enemy->eye() - enemy->feet()) * 0.88f;
         const Vec3 d = at - game_.playerEye();
         turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);

@@ -9,7 +9,7 @@ namespace {
 
 constexpr float kSquare = 32;
 constexpr float kStepUp = 20, kHead = 70, kSide = 12;
-constexpr float kDrop = 130, kDropCost = 250, kLinkCost = 200, kShutCost = 8000;
+constexpr float kDrop = 130, kDropCost = 250, kLinkCost = 200;
 constexpr float kFloor = 0.6f;      // how level the ground must be
 constexpr float kAround = 96;       // how near one has to come to the goal
 constexpr float kMoved = 120;       // a goal that moved less is still the same
@@ -29,12 +29,12 @@ void FloorWay::clear() {
     cells_.clear(), index_.clear(), queue_.clear(), links_.clear(), shut_.clear();
 }
 
-void FloorWay::seek(const SolidWorld& world, Vec3 goal, const Links& lifts, const std::vector<Aabb>& shut) {
+void FloorWay::seek(const SolidWorld& world, Vec3 goal, const Links& lifts, const std::vector<Aabb>& shut, float detour) {
     const auto same = [](const Aabb& a, const Aabb& b) { return lengthSq(a.min - b.min) + lengthSq(a.max - b.max) < 1; };
-    if (world_ == &world && lengthSq(goal - goal_) < kMoved * kMoved && std::equal(shut.begin(), shut.end(), shut_.begin(), shut_.end(), same)) return;
+    if (world_ == &world && detour_ == detour && lengthSq(goal - goal_) < kMoved * kMoved && std::equal(shut.begin(), shut.end(), shut_.begin(), shut_.end(), same)) return;
     clear();
     if (!std::isfinite(goal.x + goal.y + goal.z) || length(goal) > 1e6f) return;
-    world_ = &world, goal_ = goal, links_ = lifts, shut_ = shut;
+    world_ = &world, goal_ = goal, links_ = lifts, shut_ = shut, detour_ = detour;
     for (const Ladder& l : world.ladders()) links_.push_back({l.foot, l.landing, 48});
     // Whoever stands behind a counter or on a box is reached from in front of it.
     const int n = int(kAround / kSquare);
@@ -131,7 +131,7 @@ void FloorWay::expand(int32_t c) {
                 z = p.z - 1;
                 if (up < kFloor) continue;
                 if (const auto it = index_.find(keyOf(p)); it != index_.end() && cells_[size_t(it->second)].closed) continue;
-                if (stands(p) && passes(p, at)) offer(p, cost + length(at - p) + (p.z - at.z > 2 * kStepUp ? kDropCost : 0) + (barred(p, at) ? kShutCost : 0), c);
+                if (stands(p) && passes(p, at)) offer(p, cost + length(at - p) + (p.z - at.z > 2 * kStepUp ? kDropCost : 0) + (barred(p, at) ? detour_ : 0), c);
             }
         }
     for (const World::Passage& l : links_)
