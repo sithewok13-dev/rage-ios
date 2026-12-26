@@ -1114,7 +1114,7 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
     // The level it is about, unless this is the one.
     if (!here) wayOut([&](const std::string& map) { return maps.count(map) != 0; });
     // Or it names a place that is not here: then outside, unless something here is to come first. A level that it is about says itself what to do.
-    if (const std::vector<std::string> to = job->names("edit.acceptedMiniMapTravelEnt"); outside && !here && !o.hasPlace && !isOpenCountry(map_) && !to.empty() && std::none_of(to.begin(), to.end(), [&](const std::string& n) { return world.find(n); })) wayOut(isOpenCountry);
+    if (const std::vector<std::string> to = job->names("edit.acceptedMiniMapTravelEnt"); outside && !here && !o.hasPlace && !isOpenCountry(map_) && !to.empty() && std::none_of(to.begin(), to.end(), [&](const std::string& n) { return world.find(n); }) && !wayOut(isOpenCountry)) wayOut([&](const std::string& map) { return map != map_; });  // some only lead back into a town
     return o;
 }
 

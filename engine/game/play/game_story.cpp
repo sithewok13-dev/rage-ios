@@ -440,11 +440,17 @@ void Game::stepStory(const GameInput& in) {
     tellNews();
 }
 
-// A job that is all about this place, with nothing that says where in it: not back out, but to what sets off its end, or
+// A job that is all about this place, with nothing that says where in it, or only the way out: not there, but to what sets off its end, or
 // to what that waits for.
 void Game::toWhatEndsIt(Objective& o) {
     const Entity* const out = world_->get(o.entity);
-    if (o.job.empty() || !out || out->className != "idVolume_ShowGui_Leveltransition" || world_->jobs().state(o.job) != JobState::Accepted) return;
+    // Who gives the next note may lie anywhere: what the player has to shoot for it does not.
+    if (out && out->className == "idTarget_GiveJobNote") {
+        if (std::exchange(endsJob_, o.job) != o.job) endsAt_ = motion_.feet;
+        if (const Entity* const core = world_->get(openers_.find(*world_, *out, endsAt_)); core && Openers::isShot(*world_, *core)) o.entity = core->id, o.place = endsAt_ = core->origin;
+        return;
+    }
+    if (o.job.empty() || (o.hasPlace && (!out || out->className != "idVolume_ShowGui_Leveltransition")) || world_->jobs().state(o.job) != JobState::Accepted) return;
     if (!options_.story->onlyHere(*world_, o.job)) return;
     // What was chosen before stays, or he would run to and fro between two of them.
     if (std::exchange(endsJob_, o.job) != o.job) endsAt_ = motion_.feet;
@@ -452,7 +458,7 @@ void Game::toWhatEndsIt(Objective& o) {
         if (e.className != "idTarget_Job" || !e.active || !sameName(e.fields.text("jobDecl"), o.job) || e.fields.text("action") != "TARGETJOB_READYTOTURNIN") continue;
         if (const Entity* const next = world_->get(openers_.find(*world_, e, endsAt_)); next && next->id != world_->player()) {
             endsAt_ = next->origin;
-            o.entity = next->id, o.place = next->actor ? next->origin : next->clipBounds.valid() ? next->clipBounds.center() : next->origin;
+            o.hasPlace = true, o.entity = next->id, o.place = next->actor ? next->origin : next->clipBounds.valid() ? next->clipBounds.center() : next->origin;
             return;
         }
     }
@@ -576,7 +582,8 @@ void Game::findWay() {
         // As does whoever opens a door that only the mission opens, once it is known that nothing leads round it.
         const auto stays = [&](EntityId id) {
             const Aabb box = solids_->boxOf(id);
-            return wayDoorBox_.valid() && box.valid() && lengthSq(box.min - wayDoorBox_.min) + lengthSq(box.max - wayDoorBox_.max) < 1;
+            const Entity* const there = world_->get(id);
+            return there && there->present() && wayDoorBox_.valid() && box.valid() && lengthSq(box.min - wayDoorBox_.min) + lengthSq(box.max - wayDoorBox_.max) < 1;
         };
         if ((std::find(locks.doors.begin(), locks.doors.end(), wayDoor_) == locks.doors.end() && !stays(wayDoor_)) || wayDoorFor_ != o.entity) wayDoor_ = kNoEntity;
         const Entity* opener = key || wayDoor_ == kNoEntity ? nullptr : world_->get(openerOf(*world_->get(wayDoor_)));
@@ -597,6 +604,8 @@ void Game::findWay() {
             if (by == kNoEntity) bars_.resize(i);
             else opener = world_->get(by), key = nullptr;
         }
+        // What has to be shot is not walked up to, whatever it is for.
+        if (const Entity* const shot = key || opener ? nullptr : world_->get(o.entity); shot && Openers::isShot(*world_, *shot)) opener = shot;
         wayOpener_ = opener ? opener->id : kNoEntity;
         if (opener) key = opener;
         if (key) way_ = wayTo_ = opener && opener->clipBounds.valid() ? opener->clipBounds.center() : key->origin;
