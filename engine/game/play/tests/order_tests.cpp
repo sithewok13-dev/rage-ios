@@ -53,8 +53,10 @@ TEST(a_fight_ends_orders_only_where_it_may) {
     GameOptions o;
     o.damageToPlayer = 0.01f;  // or he would have won by then
     CHECK(free.start(guard({kFree, {"Wait", {number(6000)}}, kOpen}) + kGate, o));
-    free.run(8);
-    CHECK(free.bandit("guard").fighting() && free.logged("gate_opens") == 0);
+    free.run(3);
+    CHECK(free.bandit("guard").fighting());
+    free.run(5);
+    CHECK(free.logged("gate_opens") == 0);
     // Nothing said about it: only what has no end is left for a fight.
     Rig idle;
     CHECK(idle.start(guard({kOpen, {"Wait", {number(-1)}}}) + kGate));

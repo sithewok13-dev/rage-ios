@@ -270,16 +270,17 @@ Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
     }
     // One who keeps the trigger down reloads as soon as there is nothing left.
     if (def_.automatic && clip_ == 0 && reserve_ > 0 && !pulled) queued_ = false;
+    // And whoever keeps pulling does not put it off with that.
+    if (!def_.automatic && queued_ && wait_ <= 0 && clip_ == 0 && reserve_ > 0) queued_ = waits_ = false, charge_ = 0;
     if (queued_ && wait_ <= 0) {
         queued_ = waits_ = false, charge_ = 0;
-        // An empty one with rounds left reloads below. A pull must not put that off, or whoever keeps pulling never could.
-        if (clip_ > 0 || reserve_ <= 0) wait_ = def_.interval;
+        wait_ = def_.interval;
         if (clip_ > 0) {
             --clip_;
             heat_ = std::min(def_.spreadMax, heat_ + def_.spreadPerShot);
             r.fired = true;
             if (def_.burstShots > 1) left_ = def_.burstShots - 1, more_ = def_.burstSeconds / float(def_.burstShots), wait_ = std::max(wait_, def_.burstSeconds);
-        } else if (reserve_ <= 0 && (pulled || !def_.automatic)) {
+        } else if (pulled || !def_.automatic) {
             r.dry = true;
         }
     }

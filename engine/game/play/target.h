@@ -31,7 +31,7 @@ public:
     // For a blast the damage is what is left of it at middle(). Kinds without kHarmHealth are for it to judge.
     virtual void struck(Game& game, const Harm& harm, Vec3 at, Vec3 direction, EntityId by) = 0;
     virtual bool hostile() const { return true; }  // worth helping the player's aim
-    virtual bool ofPlayer() const { return false; }  // fights for the player, so that enemies turn on it
+    virtual bool ofPlayer() const { return false; }  // fights for the player by itself, so that enemies turn on it
 };
 
 }  // namespace rage::game

@@ -169,7 +169,7 @@ const char* const kStory[] = {
     "arrow", "200", "walk", "25720,-24750,1130", "20", "face", "ai_settlers_wellspring_guard1_1", "wait", "0.5", "talk", "60", "state", "wait", "25", "state",
     "wait", "1", "arrow", "30", "travel", "game/wasteland1/wellspring", "resume", "wait", "1", "state",
     // Out again and back: the gate has to open more than once.
-    "travel", "game/wasteland1/wasteland1", "resume", "wait", "1", "state", "walk", "volume_showgui_wellspring_foot", "20", "travel", "game/wasteland1/wellspring", "resume", "wait", "1",
+    "travel", "game/wasteland1/wasteland1", "resume", "wait", "1", "state", "arrow", "30", "travel", "game/wasteland1/wellspring", "resume", "wait", "1",
     "arrow", "200", "state", "talk", "60", "state", "expect", "job", "jobs/wasteland1/hagar/dans_message", "COMPLETED", "resume", "state",
 };
 // On from the mayor: the town and its shops, the guns for the vehicle, the crater and the doctor over the chasm, up to where
