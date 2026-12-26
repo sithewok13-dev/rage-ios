@@ -74,7 +74,7 @@ bool Bandit::held(Game& game, float dt) {
     if (pain_ && (painFrame_ += dt * float(std::max(1, pain_->framesPerSecond()))) > pain_->lastFrame()) pain_ = nullptr;
     events(game);
     posed_ = false;
-    if (shock_ > 0 && game.random(0, 1) < 8 * dt) game.glow(chest() + Vec3{game.random(-12, 12), game.random(-12, 12), game.random(-30, 30)}, 16, {0.4f, 0.65f, 1, 0.8f}, 0.12f);
+    if (shock_ > 0 && game.looks(0, 1) < 8 * dt) game.glow(chest() + Vec3{game.looks(-12, 12), game.looks(-12, 12), game.looks(-30, 30)}, 16, {0.4f, 0.65f, 1, 0.8f}, 0.12f);
     game.world().setTransform(entity_, motion_.feet, Axis::fromAngles(0, yaw_ * 180 / kPi, 0));
     return true;
 }
@@ -167,7 +167,7 @@ private:
         blast.breakSound = "weapon/regime_rocketlauncher/st_rocket_explosion_pitched_up";
         const Vec3 at = who.chest();
         const EntityId player = game.world().player();
-        for (int i = 0; i < 6; ++i) game.blood(at + Vec3{game.random(-16, 16), game.random(-16, 16), game.random(-30, 24)}, normalize(Vec3{game.random(-1, 1), game.random(-1, 1), game.random(0, 1)}));
+        for (int i = 0; i < 6; ++i) game.blood(at + Vec3{game.looks(-16, 16), game.looks(-16, 16), game.looks(-30, 24)}, normalize(Vec3{game.looks(-1, 1), game.looks(-1, 1), game.looks(0, 1)}));
         who.control(game, false);
         who_ = kNoEntity;
         who.blownUp = true;

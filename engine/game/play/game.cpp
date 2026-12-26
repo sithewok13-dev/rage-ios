@@ -96,7 +96,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     blockers_.clear(), wayBlocked_ = kNoEntity, staysShut_ = {};
     climbing_ = false, stepOver_ = {};
     complete_ = false;
-    rng_.seed(options.seed);
+    rng_.seed(options.seed), looksRng_.seed(options.seed);
     people_.reset(), car_.reset();
     news_.clear(), opened_.clear(), searched_.clear();
     saveWish_ = acceptHeld_ = recoverHeld_ = wayKnown_ = wayToCar_ = false;
