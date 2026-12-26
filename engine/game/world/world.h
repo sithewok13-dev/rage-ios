@@ -66,6 +66,7 @@ struct ClipVolume {
     // Whether a world-space box meets this volume placed at origin/axis. Exact for a volume made of boxes
     // that is not turned; otherwise it may say yes slightly outside sharp corners.
     bool touches(Vec3 origin, const Axis& axis, const Aabb& box) const;
+    bool crosses(Vec3 origin, const Axis& axis, Vec3 a, Vec3 b) const;  // whether the line from a to b meets it
     Aabb bounds(Vec3 origin, const Axis& axis) const;  // in world space
 };
 // Finds a volume by clipModelInfo.clipModelName. False if there is none.
@@ -86,6 +87,13 @@ struct Actor {
 class World;
 struct Entity;
 
+// Harm to something: a shot, a blow or a blast.
+struct Strike {
+    float amount = 0;
+    std::string damage = {};  // the damage decl, as the weapon names it; may be empty
+    EntityId by = kNoEntity;
+};
+
 // Behaviour of one entity, by its class or by its script object; an entity can have both. Subclasses are in the
 // entities....cpp files; World::registerClass and registerScript add more.
 class EntityLogic {
@@ -100,6 +108,8 @@ public:
     // What the use button would do to it now, "Open"; null when it is not for using.
     virtual const char* prompt(World&, const Entity&) { return nullptr; }
     virtual void killed(World&, Entity&, EntityId /*attacker*/) {}
+    // For things that are no characters, see World::useStrikes. True if it did something to it.
+    virtual bool struck(World&, Entity&, const Strike&) { return false; }
     virtual void cinematicDone(World&, Entity&) {}
     virtual void tick(World&, Entity&) {}  // every step while thinking; script objects always
     virtual void touch(World&, Entity&, EntityId /*actor*/) {}  // every step an actor is in the clip volume
@@ -137,6 +147,7 @@ struct Entity {
     std::optional<Actor> actor;
     std::shared_ptr<const ClipVolume> clip;  // only for classes that can be touched
     Aabb clipBounds;                         // of clip, in world space
+    std::shared_ptr<const ClipVolume> target;  // where shots hit it; see World::useStrikes
     std::unique_ptr<EntityLogic> logic;      // null: a class without behaviour
     std::unique_ptr<EntityLogic> script;     // of its scriptObject; mostly null
     uint32_t life = 0;                       // changes when the entity goes away; stops its timers
@@ -204,7 +215,8 @@ public:
     // The same for a script object, by scriptObject.type. Its activate() is what the script calls onTrigger; its
     // timers are set with afterScript. Also for a function that entities name in `call`: each of them has one of these,
     // whose called() is the function.
-    void registerScript(const std::string& type, Factory factory) { scripts_[lowerName(type)] = std::move(factory); }
+    // With `map`, "prison", only for that level, where it comes before one for all: scripts share names.
+    void registerScript(const std::string& type, Factory factory, const std::string& map = {}) { scripts_[lowerName(map.empty() ? type : map + "/" + type)] = std::move(factory); }
 
     // Starts a level from the text of its .entities file. `map` is as in "game/wasteland1/wellspring".
     bool load(std::string_view entities, const std::string& map, const ClipSource& clips, WorldOptions options,
@@ -240,6 +252,12 @@ public:
     const char* promptOf(const Entity& entity);  // see EntityLogic::prompt
     // Ignored for hidden, dead and non-actor entities. Does not scale by difficulty or hit location.
     void damage(EntityId entity, float amount, EntityId attacker);
+    // The same for things: they decide themselves what it does to them. True if it did something.
+    bool strike(EntityId entity, const Strike& strike);
+    // Everything that a shot from a to b meets; what is solid must have ended the shot before. True if one minded.
+    bool strikeAlong(Vec3 a, Vec3 b, const Strike& strike);
+    // The things that can be struck and are there, within some distance.
+    std::vector<EntityId> strikeablesNear(Vec3 at, float distance) const;
     void setInCombat(EntityId entity, bool inCombat);
     void finishCinematic(EntityId camera);
     void setTransform(EntityId entity, Vec3 origin, const Axis& axis);  // carries bound entities along
@@ -247,6 +265,9 @@ public:
     // Whether the player sits in his vehicle; some triggers only want that. To be told anew after load().
     void setPlayerDriving(bool driving) { driving_ = driving; }
     bool playerDriving() const { return driving_; }
+    // Where the player looks, for those who want to be looked at. Without it: ahead, at the height of his eyes.
+    void setPlayerView(Vec3 eye, Vec3 direction) { view_ = {eye, direction}; }
+    std::pair<Vec3, Vec3> playerView() const;
     // What the player has, for the classes that ask. Without it the player has nothing.
     void setPlayerQuery(PlayerQuery query) { query_ = std::move(query); }
     const PlayerQuery& playerQuery() const { return query_; }
@@ -262,6 +283,9 @@ public:
     void setHidden(EntityId entity, bool hidden);
     void think(Entity& entity, bool on);
     void useClip(Entity& entity);  // loads the volume named in its fields and starts touch() calls
+    // From now on struck() is called. The shape comes from clipModelInfo: its size, or the model named there or drawn;
+    // `fallback` when nothing is known of either.
+    void useStrikes(Entity& entity, const Aabb& fallback = {{-16, -16, 0}, {16, 16, 32}});
     void remove(EntityId entity);
     // Brings somebody or something new into the level; it is there, and shown, at once. `def` is an entityDef or a file
     // that the map has for this, "generated/maps/....decl"; `over` is laid over its fields. The name gets a number when
@@ -328,6 +352,7 @@ private:
     void deliver();
     void moveChildren(Entity& e, int depth);
     void touchTriggers();
+    std::shared_ptr<const ClipVolume> volume(const std::string& name);
 
     DeclLibrary& decls_;
     JobLog& jobs_;
@@ -340,7 +365,7 @@ private:
     std::unordered_map<std::string, EntityId> byName_;  // lower case
     std::vector<Made> made_;
     std::vector<EntityId> thinkers_;
-    std::set<EntityId> touchable_, actors_, scripted_;  // may hold entities that are gone
+    std::set<EntityId> touchable_, actors_, scripted_, strikeable_;  // may hold entities that are gone
     std::vector<std::string> dangling_;
     std::set<std::string> layers_, nextLayers_;  // lower case
     std::priority_queue<Timer, std::vector<Timer>, std::greater<Timer>> timers_;
@@ -355,6 +380,7 @@ private:
     std::string stateProblem_;
     PlayerQuery query_;
     bool driving_ = false;
+    std::optional<std::pair<Vec3, Vec3>> view_;
     uint64_t tick_ = 0, order_ = 0;
     uint32_t groupVersion_ = 0;
     EntityId player_ = kNoEntity;
@@ -365,6 +391,8 @@ void registerMissionClasses(World& world);  // entities.cpp
 void registerScriptObjects(World& world);   // entities_script.cpp
 void registerEffectClasses(World& world);   // entities_effects.cpp
 void registerSpawnClasses(World& world);    // entities_spawn.cpp
+void registerRegimeClasses(World& world);   // entities_regime.cpp
+void registerCommonClasses(World& world);   // entities_common2.cpp
 
 // Seconds to whole steps, rounded up; at least 1.
 uint64_t ticksFor(double seconds);

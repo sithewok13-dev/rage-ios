@@ -57,6 +57,7 @@ bool readProjectile(DeclLibrary& decls, const std::string& name, ProjectileDef& 
         out.speed = std::max(50.0f, float(g->number("maxSpeed", 1500)));
         out.bounceSound = g->text("bounceSound");
     }
+    out.damageDecl = p->text("damageDecl"), out.blastDecl = p->text("splashDamageDecl");
     if (edit(decls, "damage", p->text("damageDecl"))) {
         const Harm h = readHarm(decls, p->text("damageDecl"));
         out.damage = h.damage, out.harm = h.kinds;
@@ -130,7 +131,7 @@ bool Projectile::stepWingstick(Game& game, float dt) {
         else target_ = kNoEntity;
     }
     velocity_ = dir * speed;
-    const Vec3 to = at_ + velocity_ * dt;
+    const Vec3 from = at_, to = at_ + velocity_ * dt;
     TraceHit wall;
     const bool stopped = game.solids().trace(at_, to, kShotContents, wall);
     const Vec3 end = stopped ? wall.position : to;
@@ -148,6 +149,7 @@ bool Projectile::stepWingstick(Game& game, float dt) {
         returning_ = true, target_ = kNoEntity;
     } else if (stopped) {
         at_ = end;
+        game.strikeThings(from, end, def_.damage, def_.damageDecl, thrower_);
         game.impact(wall);
         game.sound(def_.breakSound, at_);
         return gone(game);
@@ -212,6 +214,7 @@ bool Projectile::stepDart(Game& game, float dt) {
             return gone(game);
         }
     }
+    game.strikeThings(at_, end, def_.damage, def_.damageDecl, thrower_);
     flown_ += length(end - at_);
     at_ = end;
     if (stopped && def_.blast > 0) game.explode(def_, end + wall.normal * 6, thrower_);

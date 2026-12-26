@@ -41,7 +41,9 @@ public:
     // The player is at something of this part, such as a mounted gun: he looks from there, does not walk and holds nothing,
     // while enemies and all else go on. step() gets what he does; getting off is up to the part.
     virtual const GameView* seat(float /*ahead*/) { return nullptr; }
-    virtual void hud(HudState&) {}  // changes what the player is told
+    virtual void hud(Game&, HudState&) {}  // may add to what is shown, last of all
+    virtual bool failing() const { return false; }  // the mission is lost: nothing may be saved any more
+    virtual bool failed() const { return false; }   // see Game::failed
 
     virtual void draw(Game&, DynamicFrame&, float /*ahead*/) {}  // ahead: where the picture is between two steps, 0 to 1
     virtual void state(StateIo&) {}  // for saving, and when the level is left; reading what is no good must do no harm
@@ -56,5 +58,6 @@ std::unique_ptr<GamePart> makeDronePart();       // drone.cpp
 std::unique_ptr<GamePart> makeEnemyTurretPart(); // enemy_turret.cpp
 std::unique_ptr<GamePart> makeMountedGunPart();  // weapon_mounted.cpp
 std::unique_ptr<GamePart> makeGadgetPart();      // gadget_part.cpp
+std::unique_ptr<GamePart> makeLevelPart();   // level_part.cpp
 
 }  // namespace rage::game

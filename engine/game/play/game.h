@@ -146,6 +146,8 @@ public:
     void update(float dt, const GameInput& input);
     void step(const GameInput& input);  // exactly 1/60 s
     // After dying: stand up at the last safe place. Also happens by itself after a moment or on fire.
+    // The mission failed, and the player had time to see it: go back to the last save, or start over.
+    bool failed() const;
     void respawn();
 
     Phase phase() const { return phase_; }
@@ -244,6 +246,8 @@ public:
     uint64_t nextSoundOwner() { return ++soundOwner_; }
     Bandit* banditAt(EntityId id);
     // The first living body on a segment, apart from one.
+    // Things of the level that mind being shot, on the way of something from a to b, where it was stopped.
+    bool strikeThings(Vec3 a, Vec3 b, float damage, const std::string& decl, EntityId by);
     Bandit* bodyOn(Vec3 a, Vec3 b, BodyHit& hit, EntityId except);
     bool playerOn(Vec3 a, Vec3 b, float width, float* along = nullptr) const;
     // `damage` before what the place it hit makes of it.
@@ -352,7 +356,6 @@ private:
     void stepParked();
     bool settled() const;
     void buryDead();
-    void message(std::string title, std::string text, float seconds);
     void checkpoint();
     void animateHands(float dt);
     void playHands(const std::string& alias, bool loop, float fade = 0.05f);
