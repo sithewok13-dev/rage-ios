@@ -41,6 +41,12 @@ bool brings(const Field& decl, const std::string& item) {
     return false;
 }
 
+// As it is called elsewhere: a few levels write "game/wasteland1/wasteland1.map".
+std::string mapIn(const std::string& text) {
+    const std::string map = lowerName(text);
+    return map.substr(0, map.find('.'));
+}
+
 // "game/wasteland1/wasteland1", from which the other levels of its folder are entered.
 bool isOpenCountry(const std::string& map) {
     const size_t name = map.rfind('/');
@@ -565,6 +571,32 @@ Objective Story::objective(World& world) {
             for (const Entity& e : world.entities())
                 if (!o.hasPlace && !who.empty() && isFriendly(e) && e.present() && !(e.actor && e.actor->dead) && e.fields.text("npcName") == who) there(&e);
         }
+    const auto raceFor = [&](const std::string& circuit, const std::string& job) {
+        const Field* c = decls_.find("racecircuit", circuit);
+        for (const std::string& race : c ? c->names("edit.circuitRaces") : std::vector<std::string>())
+            if (const Field* d = decls_.find("race", race))
+                for (const Field* r : d->list("edit.raceRewards"))
+                    if (r->text("prizeType") == "RACE_PRIZE_READYTOTURNIN_JOB" && sameName(r->text("jobDecl"), job)) return true;
+        return false;
+    };
+    // Or part of it is done, and somebody here waits to hear of that. What it takes are the jobs that it names, and those
+    // under way that such a job comes from.
+    std::vector<std::string> needed(1, o.job);
+    for (size_t i = 0; i < needed.size() && needed.size() < 32 && !o.hasPlace; ++i) {
+        const std::string job = needed[i];
+        const auto need = [&](const std::string& name) {
+            if (!name.empty() && std::none_of(needed.begin(), needed.end(), [&](const std::string& n) { return sameName(n, name); })) needed.push_back(name);
+        };
+        if (i > 0 && jobs_.state(job) == JobState::ReadyToTurnIn)
+            there(person([&](const Interactions& all) { return std::any_of(all.list.begin(), all.list.end(), [&](const Interaction& t) { return sameName(t.job, job) && !t.elsewhere; }); }));
+        // A race does it, and somebody here has that one.
+        if (i > 0 && !o.hasPlace && jobs_.state(job) == JobState::Accepted)
+            there(person([&](const Interactions& all) { return std::any_of(all.list.begin(), all.list.end(), [&](const Interaction& t) { return std::any_of(t.circuits.begin(), t.circuits.end(), [&](const std::string& c) { return raceFor(c, job); }); }); }));
+        if (const Field* d = decls_.find("job", job))
+            for (const Field* c : d->list("edit.completion")) need(c->text("jobDecl"));
+        for (const auto& [name, state] : jobs_.states())
+            if ((state == JobState::Accepted || state == JobState::ReadyToTurnIn) && leadsTo(name, job)) need(name);
+    }
     if (!o.hasPlace) o = objectiveOf(world, newest, true);
     // It may wait for another job that is under way: then the way is that one's.
     const std::vector<std::string>& notes = jobs_.notes();
@@ -576,12 +608,6 @@ Objective Story::objective(World& world) {
         if (o.hasPlace || (state != JobState::Accepted && state != JobState::ReadyToTurnIn)) continue;
         const Field* job = decls_.find("job", name);
         if (job && job->text("edit.jobType") == "JOBTYPE_DATAMANAGEMENT" && !job->text("edit.completeNPCName").empty()) firstOf(*job, "edit.acceptedMiniMapTravelEnt");
-    }
-    // Or something is done, and somebody here waits to hear of it.
-    for (const auto& [name, state] : jobs_.states()) {
-        if (o.hasPlace || state != JobState::ReadyToTurnIn) continue;
-        const std::string& job = name;  // for the lambda
-        there(person([&](const Interactions& all) { return std::any_of(all.list.begin(), all.list.end(), [&](const Interaction& i) { return sameName(i.job, job) && !i.elsewhere; }); }));
     }
     // Or it takes another job first, and somebody here has that.
     std::string next;
@@ -624,7 +650,7 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
         for (const Entity& e : world.entities())
             if (transitionAvailable(world, e))
                 for (const std::string& t : e.targets)
-                    if (const Entity* to = world.find(t); to && to->className == "idTownGarageCamera" && is(lowerName(to->fields.text("wastelandExitMap")))) return there(&e);
+                    if (const Entity* to = world.find(t); to && to->className == "idTownGarageCamera" && is(mapIn(to->fields.text("wastelandExitMap")))) return there(&e);
         for (int between = 0; between < 4; ++between)
             for (const Entity& e : world.entities()) {
                 if (!transitionAvailable(world, e)) continue;
@@ -636,7 +662,7 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
                     next = std::move(further);
                 }
                 for (const std::string& t : next)
-                    if (const Entity* to = world.find(t); to && to->className == "idTarget_LevelTransition" && is(lowerName(to->fields.text("mapName")))) return there(&e);
+                    if (const Entity* to = world.find(t); to && to->className == "idTarget_LevelTransition" && is(mapIn(to->fields.text("mapName")))) return there(&e);
             }
         return false;
     };
