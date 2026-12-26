@@ -945,6 +945,7 @@ void Bandit::step(Game& game, float dt) {
         animate(game, dt);
         return;
     }
+    if (held(game, dt)) return;
     inState_ += dt;
     voiceWait_ -= dt;
     throwWait_ -= dt, leapWait_ -= dt, coverWait_ -= dt;
@@ -1035,6 +1036,7 @@ void Bandit::die(Game& game, Vec3 from) {
     say(game, "painAndDeath.death");
     if (!model_) return;
     if (sits_) return pain_ = nullptr, play(game, death_, false, 0.12f);
+    if (const char* cramp = shockDeath(game)) return pain_ = nullptr, play(game, cramp, false, 0.08f);
     // Any that fits the side; if there is none, any at all.
     std::vector<const DeathClip*> fits;
     for (const DeathClip& d : model_->deaths)
@@ -1129,7 +1131,7 @@ Vec3 Bandit::muzzle() {
 }
 
 void Bandit::draw(DynamicFrame& frame, float ahead) {
-    if (!model_ || model_->mesh == kNone) return;
+    if (!model_ || model_->mesh == kNone || blownUp) return;
     pose();
     const Mat4 at = placement(ahead);
     DynamicInstance& body = frame.add(model_->mesh, at);

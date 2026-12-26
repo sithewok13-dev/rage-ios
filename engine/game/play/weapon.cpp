@@ -15,6 +15,22 @@ const Field* edit(DeclLibrary& decls, std::string_view type, const std::string& 
     return d ? d->find("edit") : nullptr;
 }
 
+void addParts(std::vector<std::string>& out, const std::vector<std::string>& names) {
+    for (const std::string& n : names)
+        if (std::string low = lowerName(n); !low.empty() && std::find(out.begin(), out.end(), low) == out.end()) out.push_back(std::move(low));
+}
+
+WeaponDef::Scope readScope(const Field& f) {
+    WeaponDef::Scope s;
+    s.fov = clampf(radians(float(f.number("zoomedFOV"))), 0, 2);
+    s.seconds = std::max(0.02f, seconds(f, "zoomTime", s.seconds));
+    s.turn = float(f.number("sensitivity_scale", 1));
+    s.move = float(f.number("movement_scale", 1));
+    s.spread = float(f.number("spreadReductionWithZoom", 1));
+    s.settle = std::max(0.0f, seconds(f, "settleTime", 0));
+    return s;
+}
+
 }  // namespace
 
 Harm readHarm(DeclLibrary& decls, const std::string& name) {
@@ -66,6 +82,26 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
     out.zoomTurn = float(w->number("ironSightZoom.sensitivity_scale", 1));
     out.zoomMove = float(w->number("ironSightZoom.movement_scale", 1));
     out.zoomSpread = float(w->number("ironSightZoom.spreadReductionWithZoom", 1));
+    out.scoped = w->boolean("ironSightZoom.hideHandsOnZoom");
+    if (w->boolean("hasScopeUpgrade"))
+        for (const Field* f : w->list("scopeZoom"))
+            if (const WeaponDef::Scope s = readScope(*f); s.fov > 0 && f->boolean("hideHandsOnZoom") && out.scopes.size() < 8) out.scopes.push_back(s);
+    // Only a scope that brings things closer than the sights do is one.
+    if (!out.scopes.empty() && out.zoomFov > 0 && out.scopes[0].fov >= 0.99f * out.zoomFov) out.scopes.clear();
+    if (!out.scopes.empty()) out.scoped = true, out.zoomSeconds = out.scopes[0].seconds;
+    if (!w->boolean("canZoom", true)) out.scopes.clear(), out.scoped = false, out.zoomFov = 0;
+    out.silenced = w->boolean("silenced");
+    out.boltAction = w->boolean("isBoltAction");
+    out.chargeStopSound = w->text("bfgCancleFire");
+    if (w->boolean("barrelSpin")) {
+        out.barrel = w->text("nameRotation");
+        out.barrelTop = radians(clampf(float(w->number("maxSpin", 700)), 0, 5000));
+        out.barrelRate = radians(clampf(float(w->number("spinupRate", 1000)), 1, 50000));
+    }
+    out.lockSeconds = clampf(float(w->number("lockTime", 1)), 0, 10);
+    out.lockAngle = radians(clampf(float(w->number("lockAngle", 30)), 0, 90));
+    out.unlockAngle = std::max(out.lockAngle, radians(clampf(float(w->number("unlockYaw", 45)), 0, 90)));
+    out.lockRange = float(w->number("unlockRange", 8000));
     out.crouchSpread = float(w->number("spreadReductionWithCrouch", 1));
     out.moveSpread = float(w->number("spreadIncreasedByMovement", 0));
     out.automatic = w->text("initialBurstMode") == "BURSTMODE_FULLAUTO";
@@ -81,11 +117,11 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
     // The hands' animations go by the name of the model they hold.
     out.hands = lowerName(out.handsModel.substr(out.handsModel.rfind('/') + 1));
     out.hands = out.hands.substr(0, out.hands.find('.'));
-    if (out.hands == "doublebarrelshotgun") out.hands = "double_barreledshotgun";
+    if (out.hands == "doublebarrelshotgun" || out.hands == "double_barrel_shotgun") out.hands = "double_barreledshotgun";
     out.hands = out.hands.empty() ? "hands/" : out.hands + "/";
     for (const Field& f : w->children)
         if (f.block && f.key.find("MD6Info") != std::string::npos)
-            for (const std::string& part : f.names("meshesShownWithUpgrade")) out.hiddenParts.push_back(part);
+            addParts(out.hiddenParts, f.names("meshesShownWithUpgrade"));
     if (const Field* p = edit(decls, "projectile", w->text("pistolWhipProjectile"))) {
         out.blow.reach = float(p->number("maxRange", 112));
         const Field* d = edit(decls, "damage", p->text("damageDecl"));
@@ -100,12 +136,26 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
     const Field* ammo = edit(decls, "ammo", out.ammo);
     if (ammo) {
         out.shootPostfix = ammo->text("shootAnimPostfix");
-        for (const std::string& part : ammo->names("meshesHiddenOnWeapon")) out.hiddenParts.push_back(part);
+        out.reloadPostfix = ammo->text("reloadAnimPostfix");
+        addParts(out.hiddenParts, ammo->names("meshesHiddenOnWeapon"));
+        addParts(out.loadedParts, ammo->names("meshesHiddenWhenEmpty"));
+        if (ammo->boolean("chargeFire")) out.chargeSeconds = clampf(seconds(*ammo, "chargeTime", 1), 0, 20);
+        out.locks = !ammo->list("lockableTypes").empty();
     }
+    out.changingParts = out.hiddenParts;
+    addParts(out.changingParts, out.loadedParts);
+    for (const WeaponDef::Load& l : out.loads)
+        if (const Field* other = out.handsModel.empty() ? nullptr : edit(decls, "ammo", l.ammo))
+            for (const char* list : {"meshesHiddenOnWeapon", "meshesShownOnWeapon", "meshesHiddenWhenEmpty"}) addParts(out.changingParts, other->names(list));
     out.projectile = ammo ? ammo->text("projectileDecl") : "";
     if (const Field* p = edit(decls, "projectile", out.projectile)) {
         out.hitscan = p->boolean("hitscan", true);
         out.pellets = std::clamp(int(p->number("spawnCount", 1)), 1, 32);
+        // Several one after the other.
+        if (const float over = clampf(seconds(*p, "burstDuration", 0), 0, 5); over > 0 && out.pellets > 1) out.burstShots = std::exchange(out.pellets, 1), out.burstSeconds = over;
+        out.pierces = p->boolean("hitscan_till_solid");
+        if (p->find("notHitscanInfo") && p->text("fxDecl").find("plasma") != std::string::npos) out.shine = WeaponDef::Shine::Plasma;
+        if (lowerName(p->text("clientType")).find("rocket") != std::string::npos && out.silenced) out.shine = WeaponDef::Shine::None;
         if (const Field* falloff = p->find("damageFalloff"); falloff && !falloff->block) {
             // Read as the share left at the greatest distance; the weapon's best range is where it starts.
             out.farDamage = clampf(float(p->number("damageFalloff", 1)), 0, 1);
@@ -141,6 +191,7 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
 void Gun::equip(const WeaponDef& def, int clip, int reserve, const ReloadTimes& times) {
     *this = Gun();
     def_ = def;
+    fov_ = def.scopes.empty() ? def.zoomFov : def.scopes[0].fov;
     clip_ = std::clamp(clip, 0, def.clipSize);
     reserve_ = std::max(0, reserve);
     times_ = {std::max(0.1f, times.load), std::max(0.1f, times.again), std::max(0.0f, times.after)};
@@ -150,12 +201,27 @@ Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
     Result r;
     wait_ = std::max(0.0f, wait_ - dt);
     heat_ = std::max(0.0f, heat_ - def_.spreadMax * 2 * dt);
-    const float zoom = aim && !reloading() && def_.zoomFov > 0 ? 1.0f : 0.0f;
+    const float zoom = aim && (!reloading() || (def_.boltAction && zoom_ > 0)) && def_.zoomFov > 0 ? 1.0f : 0.0f;
+    if (!aim) scope_ = 0;
+    if (!def_.scopes.empty()) {
+        const WeaponDef::Scope& s = def_.scopes[scope_];
+        if (zoom_ <= 0) fov_ = s.fov, steady_ = 0;
+        fov_ += (s.fov - fov_) * std::min(1.0f, 3 * dt / s.seconds);
+        steady_ += dt;
+    }
     const float step = dt / def_.zoomSeconds;
     zoom_ += clampf(zoom - zoom_, -step, step);
 
     // A pull during the pause after a shot counts, one during a reload does not.
     const bool pulled = trigger && !held_;
+    // What is left of a burst comes whatever the finger does.
+    if (left_ > 0 && (more_ -= dt) <= 0) {
+        --left_, more_ += def_.burstSeconds / float(def_.burstShots);
+        heat_ = std::min(def_.spreadMax, heat_ + def_.spreadPerShot);
+        r.fired = true;
+        held_ = trigger;
+        return r;
+    }
     if (trigger && (!held_ || def_.automatic) && !reloading()) queued_ = true;
     if (!trigger && def_.automatic) queued_ = false;
     held_ = trigger;
@@ -184,13 +250,28 @@ Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
         loaded_ = false;
         return r;
     }
-    if (queued_ && wait_ <= 0) {
+    if (def_.chargeSeconds > 0 && clip_ > 0) {
+        // Let go too early and nothing comes of it.
         queued_ = false;
+        if (wait_ > 0) return r;
+        if (!trigger || (charge_ <= 0 && !pulled && !waits_)) {
+            if (charge_ > 0) r.chargeStopped = true;
+            charge_ = 0, waits_ = false;
+        } else {
+            waits_ = true;
+            r.chargeStarted = charge_ <= 0;
+            charge_ += dt;
+            queued_ = charge_ >= def_.chargeSeconds;
+        }
+    }
+    if (queued_ && wait_ <= 0) {
+        queued_ = waits_ = false, charge_ = 0;
         wait_ = def_.interval;
         if (clip_ > 0) {
             --clip_;
             heat_ = std::min(def_.spreadMax, heat_ + def_.spreadPerShot);
             r.fired = true;
+            if (def_.burstShots > 1) left_ = def_.burstShots - 1, more_ = def_.burstSeconds / float(def_.burstShots), wait_ = std::max(wait_, def_.burstSeconds);
         } else if (pulled || !def_.automatic) {
             r.dry = true;
         }
@@ -206,7 +287,13 @@ Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
 float Gun::spread(bool crouching, float moving) const {
     float s = (def_.spread + heat_) * (1 + def_.moveSpread * clampf(moving, 0, 1));
     if (crouching) s *= def_.crouchSpread;
-    return s * (1 + (def_.zoomSpread - 1) * zoom_);
+    const float aimed = def_.scopes.empty() ? def_.zoomSpread : def_.scopes[scope_].spread;
+    return s * (1 + (aimed - 1) * zoom_);
+}
+
+float Gun::unsteady() const {
+    if (def_.scopes.empty() || zoom_ <= 0 || def_.scopes[scope_].settle <= 0) return 0;
+    return 1 - clampf(steady_ / def_.scopes[scope_].settle, 0, 1);
 }
 
 Vec3 spreadDirection(Vec3 forward, float halfAngle, std::mt19937& rng) {
