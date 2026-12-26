@@ -42,3 +42,12 @@ TEST(damage_with_a_radius_is_a_blast) {
     d = {};
     CHECK(readProjectile(*r.assets.decls, "thin", d) && d.blast == 0 && d.damage == 9);
 }
+
+TEST(a_wingstick_is_known_by_its_body) {
+    Rig r;
+    r.files["projectile/stick"] = "{ edit = { hitscan = false; notHitscanInfo = { speed = 750; entityDef = \"stick\"; } } }";
+    r.files["entitydef/stick"] = "{ class = \"idProjectile_Wingstick_Multitarget\"; edit = { maxNumTargets = 3; } }";
+    CHECK(r.start(""));
+    ProjectileDef d;
+    CHECK(readProjectile(*r.assets.decls, "stick", d) && d.kind == ProjectileDef::Kind::Wingstick && d.victims == 3);
+}

@@ -54,10 +54,10 @@ bool readProjectile(DeclLibrary& decls, const std::string& name, ProjectileDef& 
     out.flySound = info->text("flySound");
     out.breakSound = info->text("explodeSound");
     out.model = p->text("clientModelName");
-    if (info->find("wingstickInfo")) out.kind = ProjectileDef::Kind::Wingstick;
     const Field* const thing = edit(decls, "entitydef", info->text("entityDef"));
     const std::string body = thing ? lowerName(decls.find("entitydef", info->text("entityDef"))->text("class")) : "";
     const std::string client = lowerName(p->text("clientType")), fx = lowerName(p->text("fxDecl"));
+    if (info->find("wingstickInfo") || body.find("projectile_wingstick") != std::string::npos) out.kind = ProjectileDef::Kind::Wingstick;
     out.sticks = body.find("projectile_arrow") != std::string::npos;
     out.controls = body.find("arrowcontrol") != std::string::npos;
     const bool rocket = body.find("projectile_rocket") != std::string::npos || body.find("projectile_homing") != std::string::npos;
