@@ -18,6 +18,7 @@ public:
     struct Shut {
         Aabb box;
         bool forGood = false;
+        LevelSolids::Standing thing = {};  // if that fills only a part of the box
     };
 
     enum class To {
@@ -35,6 +36,9 @@ public:
     void step(Vec3 from, int work);
     // From there to the goal; empty if that is not known yet, or if there is no way.
     std::vector<Vec3> way(Vec3 from) const;
+
+    // Where only the bomb car gets on: from there to the goal, square by square.
+    std::vector<Vec3> beyond(Vec3 from) const;
 
     // While it still looks: what is left of the way last found to the same goal, for whoever is still on it.
     std::vector<Vec3> meanwhile(Vec3 from) const;
@@ -71,7 +75,8 @@ private:
     bool clear(Vec3 from, Vec3 to, bool car = false) const { return cast(from, to, nullptr, car) >= 1; }
     bool stands(Vec3 feet, bool car = false) const;
     bool passes(Vec3 from, Vec3 to, bool car = false) const;
-    float barred(Vec3 from, Vec3 to) const;  // what going there costs more
+    static bool meets(Vec3 from, Vec3 to, const Shut& s, bool car);
+    float barred(Vec3 from, Vec3 to, bool car = false) const;  // what going there costs more
     bool straight(Vec3 from, Vec3 to) const;
     void offer(Vec3 at, float cost, int32_t next, bool car = false);
     int32_t cellAt(Vec3 from) const;

@@ -565,7 +565,7 @@ void Game::findWay() {
         // Or the way leads through what else is closed, perhaps for good, and the player may climb over rubble instead.
         std::vector<Aabb> now = guide_.known() ? guide_.closed() : std::vector<Aabb>();
         // The ground search knows nothing of what stands on the ground: what its way ran into just now.
-        if (dead && wayBlocked_ != kNoEntity) now.push_back(solids_->boxOf(wayBlocked_));
+        if (wayBlocked_ != kNoEntity) now.push_back(solids_->boxOf(wayBlocked_));
         std::vector<Aabb> still = narrow;
         for (const EntityId id : blockers_) still.push_back(solids_->boxOf(id));
         const std::vector<Aabb>& closed = staysShut_.look(now, still, wayTo_, motion_.feet, 0.5f);
@@ -584,7 +584,7 @@ void Game::findWay() {
             for (const Aabb& leaf : locks.open) all.push_back({leaf, false});
             if (key)
                 for (const auto& k : locks.keys) all.push_back({k.first, false});
-            for (const Aabb& b : closed) all.push_back({b, true});
+            for (const Aabb& b : closed) all.push_back({b, true, solids_->askew(solids_->ownerOf(b))});
             // Nobody goes through steam and fire who can go round it. Some of it comes and goes, but the way need not.
             for (const Entity& e : world_->entities())
                 if (e.active && e.className == "idTrigger_Hurt" && e.clipBounds.valid()) all.push_back({e.clipBounds, false});
@@ -616,7 +616,7 @@ void Game::findWay() {
             if (!key && (wayKey_ = locks.keyFor(line)) != kNoEntity) wayKeyFor_ = o.entity;
             // Meanwhile, or if there is no other way: up to the door, which may open by then.
             if (dead || (line.size() > 1 && (car || round || !locks.on(line, false)))) guide_.follow(line, ground);
-            if (dead && line.size() > 1) wayBlocked_ = blockedBy(line);
+            if ((dead || car) && line.size() > 1) wayBlocked_ = blockedBy(line);
             if (!key && !car && !detour && !floorWay_.seeking() && line.empty()) wayDoor_ = locks.doorOn(guide_.line()), wayDoorFor_ = o.entity;
             if (!key && line.size() > 1) wayDoor_ = locks.doorOn(line), wayDoorFor_ = o.entity, wayDoorBox_ = {};
             // The way over the ground leads through a gate only where none leads round it.

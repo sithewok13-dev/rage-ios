@@ -100,6 +100,18 @@ void twoRooms(NavMesh& nav) {
 }  // namespace
 
 // Both gates are shut. The near one only opens from its other side; the far one does when somebody here is dead.
+TEST(a_parked_bomb_car_can_be_taken) {
+    // It is a thing that breaks, and has something in it for the bag.
+    Trip t;
+    t.more = entity("parked", "idProp_Breakable", at(30, 0, 40) + "inventoryDecl = \"inventory/jug\";") + entity("barrel", "idProp_Breakable", at(-30, 0, 40));
+    CHECK(t.enter());
+    t.rig.run(1);
+    CHECK(t.campaign.story().count("inventory/jug") == 1);
+    const Entity* parked = t.game().world().find("parked");
+    const Entity* barrel = t.game().world().find("barrel");
+    CHECK((!parked || !parked->present()) && barrel && barrel->present());
+}
+
 TEST(the_arrow_leads_to_the_gate_that_opens_from_here) {
     for (const bool guarded : {true, false}) {
         Trip t;
