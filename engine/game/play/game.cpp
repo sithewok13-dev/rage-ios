@@ -800,7 +800,7 @@ void Game::useThings(const GameInput& in) {
         if (!door && !line && !other) continue;
         const Vec3 there = gripOf(e);
         Vec3 d = there - eye;
-        const float reach = door ? kReach : 160;
+        const float reach = door ? kReach : kTalkReach;
         if (d.x * d.x + d.y * d.y > reach * reach || std::fabs(d.z) > 140) continue;
         d.z *= 0.3f;  // looking slightly up or down should not matter
         const float facing = dot(normalize(d), normalize(Vec3{ahead.x, ahead.y, ahead.z * 0.3f}));

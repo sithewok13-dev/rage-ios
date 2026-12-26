@@ -27,6 +27,8 @@
 
 namespace rage::game {
 
+constexpr float kTalkReach = 160;  // from how far one can talk to somebody, over a counter for example (guess)
+
 // Where models, clips and lines come from. Any of them may be missing: a person without a model is not drawn
 // but still talks; a line without a recording is skipped.
 struct PeopleSources {
