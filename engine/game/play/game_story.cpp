@@ -39,7 +39,6 @@ constexpr float kBeforeField = 70;
 constexpr float kGateHere = 500;          // a closed gate that one stands before, about
 constexpr float kBesideRungs = 48;        // what hangs on a ladder
 constexpr float kBody = 16;               // half of somebody who climbs
-const Vec3 kOnPump{101, -59, 10};        // machines stand in its middle
 const Vec3 kBeforePanel{112, -69, -69}, kFallen{10, -35, -1176};  // from the panel of a lift to where one stands, and where it comes down
 constexpr float kPlatform = 220;  // half as wide as one that takes a vehicle
 constexpr float kShortDrop = 130;
