@@ -27,7 +27,8 @@ around. That does not touch the saved game.
 
 While playing, the right thumb has buttons to fire (drag on it to look at the same time), aim, reload, jump, crouch
 and strike and, when they do something, to use, bandage, throw, and change the weapon, the ammunition and what is
-thrown. The stick pushed all the way forward sprints. Aiming and crouching stay on until the next press. The bag at
+thrown. Holding the button for the next weapon shows all of them with their ammunition, to tap the one wanted. A
+rifle with a scope has another button while aiming that looks closer. The stick pushed all the way forward sprints. Aiming and crouching stay on until the next press. The bag at
 the top lists what is carried and the jobs under way; tap something to take it in hand. In a vehicle the stick points
 where to go, with buttons for boost, handbrake and getting out, and one that puts it back on its wheels when it is
 stuck. The offer of a job has buttons to accept and decline. The arrow at the top points to the objective.
@@ -39,7 +40,7 @@ stuck. The offer of a job has buttons to accept and decline. The arrow at the to
 | A, B, X, Y | jump, crouch, reload, use | boost, handbrake, handbrake, get out |
 | right shoulder, left shoulder | next weapon, throw | |
 | D-pad up, down | bandage, previous weapon | back on the wheels (up) |
-| D-pad left, right | next ammunition, next throwable | |
+| D-pad left, right | next ammunition (closer, while looking through a scope), next throwable | |
 | Options, Menu | inventory, level list; the same button or B closes them | |
 
 A accepts a job that is offered, B declines it.

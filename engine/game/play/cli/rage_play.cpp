@@ -46,6 +46,8 @@ const char* kUsage =
     "  look YAW PITCH              the same, absolute\n"
     "  face ENTITY                 look at it\n"
     "  fire N | jump | reload | use | heal | melee | throw | ammo\n"
+    "  load AMMO                   this kind, for the weapon in hand\n"
+    "  scope                       look closer through it, or not so close again\n"
     "  burst SECONDS               keeps the trigger down\n"
     "  give ITEM [N]               \"weapon/regimeshotgun\", \"throwable/wingstick\"\n"
     "  weapon NAME|next            and waits until it is in the hands\n"
@@ -472,7 +474,9 @@ int main(int argc, char** argv) {
                 yaw = radians(number(0)) - (c == "look" ? s.game->yaw() : 0), pitch = radians(number(0)) - (c == "look" ? s.game->pitch() : 0);
             }
             GameInput in;
-            in.yaw = std::remainder(yaw, 2 * kPi), in.pitch = pitch;
+            const Gun& gun = s.game->gun();
+            const float slow = std::max(0.01f, 1 + (gun.zoomTurn() - 1) * gun.zoom());  // as aiming makes turning
+            in.yaw = std::remainder(yaw, 2 * kPi) / slow, in.pitch = pitch / slow;
             s.step(in);
         } else if (c == "fire") {
             for (int n = int(number(1)); n > 0; --n) press(&GameInput::fire), run(0.12f, {});
@@ -490,6 +494,12 @@ int main(int argc, char** argv) {
             press(&GameInput::throwItem);
         } else if (c == "ammo") {
             press(&GameInput::nextAmmo), run(0.8f, {});
+        } else if (c == "load") {
+            const std::string name = word();
+            if (!s.game->selectAmmo(name)) fail("load " + name);
+            run(3.0f, {});
+        } else if (c == "scope") {
+            press(&GameInput::nextScope), run(0.4f, {});
         } else if (c == "burst") {
             GameInput in;
             in.fire = true;
@@ -510,15 +520,21 @@ int main(int argc, char** argv) {
                 fail("near " + name);
                 continue;
             }
-            const Vec3 front = e->axis.x;
-            Vec3 at = e->origin + front * distance;
-            TraceHit up, down;
-            Vec3 top = e->origin + Vec3{0, 0, 60};
-            if (s.game->solids().trace(top, top + Vec3{0, 0, 400}, kShotContents, up)) top = up.position - Vec3{0, 0, 10};
-            else top.z += 400;
-            top.x = at.x, top.y = at.y;
-            if (s.game->solids().trace(top, top - Vec3{0, 0, 2000}, kShotContents, down)) at = down.position + Vec3{0, 0, 4};
-            s.game->placePlayer(at, std::atan2(-front.y, -front.x));
+            // In front of it, or as close to that as it can be seen from.
+            const Vec3 middle = e->origin + Vec3{0, 0, 60};
+            for (int i = 0; i < 48; ++i) {
+                const float turn = radians(15.0f) * float((i % 24 + 1) / 2) * (i % 2 ? 1.0f : -1.0f), away = i < 24 ? distance : distance * 0.6f;
+                const Vec3 front = Axis::fromAngles(0, turn * 180 / kPi, 0).toWorld(e->axis.x);
+                Vec3 at = e->origin + front * away, top = middle;
+                TraceHit up, down;
+                if (s.game->solids().trace(top, top + Vec3{0, 0, 400}, kShotContents, up)) top = up.position - Vec3{0, 0, 10};
+                else top.z += 400;
+                top.x = at.x, top.y = at.y;
+                if (s.game->solids().trace(top, top - Vec3{0, 0, 2000}, kShotContents, down)) at = down.position + Vec3{0, 0, 4};
+                if (i < 47 && !s.game->solids().sees(at + Vec3{0, 0, 72}, middle)) continue;
+                s.game->placePlayer(at, std::atan2(-front.y, -front.x));
+                break;
+            }
         } else if (c == "trigger") {
             const std::string name = word();
             if (!s.game->world().find(name)) fail("trigger " + name + ": not there");

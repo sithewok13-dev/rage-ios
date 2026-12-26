@@ -37,7 +37,18 @@ struct CharacterModel {
     std::vector<HitBox> hitBoxes;
     std::vector<JointShare> aim;  // joints that turn towards the target
     std::vector<DeathClip> deaths;
+
+    // Surfaces that come and go, such as the magazines of a gun, are meshes of their own on the same joints.
+    struct Piece {
+        std::string surface;   // lower case
+        std::string meshName;
+        uint32_t mesh = kNone;
+        AnimatedModel shape;   // only its geometry
+    };
+    std::vector<Piece> pieces;
 };
+// Takes these surfaces out of the model and makes pieces of them. Names are in lower case.
+void splitPieces(CharacterModel& model, const std::vector<std::string>& surfaces);
 
 using AnimSource = std::function<std::shared_ptr<const AnimClip>(const Md6Def& def, const std::string& alias, size_t variation)>;
 void findDeathClips(CharacterModel& model, const AnimSource& anims);
