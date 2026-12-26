@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <queue>
 
 namespace rage::game {
 namespace {
@@ -476,43 +478,39 @@ bool WayGuide::wideRound(const Aabb& box, Vec3 a, Vec3 b, bool last, std::vector
     }
     for (const float far : {60.0f, 130.0f, 220.0f})
         for (int k = 0; k < 8; ++k) places.push_back(a + Vec3{std::cos(float(k) * kPi / 4), std::sin(float(k) * kPi / 4), 0} * far);
-    const Vec3 on = flat(b - a) > 0 ? b : a;
-    std::vector<float> cost(places.size(), 1e30f);
+    // The shortest first, and only what is on it gets walked: that is what takes time.
+    struct Leg {
+        float whole, sofar;  // whole: with what is left as the crow flies
+        size_t from, to;     // to: behind the last place comes `b`
+        bool operator>(const Leg& o) const { return whole > o.whole; }
+    };
+    std::priority_queue<Leg, std::vector<Leg>, std::greater<>> open;
     std::vector<size_t> before(places.size(), 0);
     std::vector<char> done(places.size(), 0);
-    cost[0] = 0;
-    float least = 1e30f;
-    size_t end = 0;
-    for (;;) {
-        size_t at = places.size();
-        for (size_t i = 0; i < places.size(); ++i)
-            if (!done[i] && cost[i] < 1e29f && (at == places.size() || cost[i] < cost[at])) at = i;
-        if (at == places.size() || cost[at] + flat(on - places[at]) >= least) {
-            if (at == places.size()) break;
-            done[at] = 1;
-            continue;
-        }
+    const auto leave = [&](size_t at, float sofar) {
         done[at] = 1;
-        if (at && passes(places[at], b)) {
-            Vec3 to = flat(b - places[at]) > kBeginning ? lerp(places[at], b, kBeginning / flat(b - places[at])) : b;
-            if (last || leg_(places[at], to)) {
-                least = cost[at] + flat(b - places[at]), end = at;
-                continue;
-            }
+        if (at && passes(places[at], b)) open.push({sofar + flat(b - places[at]), sofar, at, places.size()});
+        for (size_t i = 1; i < places.size(); ++i)
+            if (const float far = sofar + flat(places[i] - places[at]); !done[i] && passes(places[at], places[i])) open.push({far + flat(b - places[i]), far, at, i});
+    };
+    leave(0, 0);
+    while (!open.empty()) {
+        const Leg leg = open.top();
+        open.pop();
+        const Vec3 from = places[leg.from];
+        if (leg.to == places.size()) {
+            Vec3 to = flat(b - from) > kBeginning ? lerp(from, b, kBeginning / flat(b - from)) : b;
+            if (!last && !leg_(from, to)) continue;
+            for (size_t i = leg.from; i != 0; i = before[i]) out.push_back(places[i]);
+            std::reverse(out.begin(), out.end());
+            return true;
         }
-        for (size_t i = 1; i < places.size(); ++i) {
-            const float whole = cost[at] + flat(places[i] - places[at]);
-            if (done[i] || whole >= cost[i] || !passes(places[at], places[i])) continue;
-            Vec3 to = places[i];
-            if (!leg_(places[at], to)) continue;
-            cost[i] = whole, before[i] = at;
-            if (at == 0 || places[i].z == a.z) places[i].z = to.z;
-        }
+        Vec3 to = places[leg.to];
+        if (done[leg.to] || !leg_(from, to)) continue;
+        places[leg.to].z = to.z, before[leg.to] = leg.from;
+        leave(leg.to, leg.sofar);
     }
-    if (!end) return false;
-    for (size_t i = end; i != 0; i = before[i]) out.push_back(places[i]);
-    std::reverse(out.begin(), out.end());
-    return true;
+    return false;
 }
 
 bool WayGuide::goRound(const NavMesh& nav, const Aabb& box) {
