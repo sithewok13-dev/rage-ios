@@ -571,6 +571,8 @@ private:
                 if (o.get() != &r && o->solid() && length(o->car.vehicle.position() - r.home) < 180) return r.wait = 10, void();
             const float d = length(r.home - player_);
             if (d > r.brain.orders().dormancy || (ticks_ > 120 && d < 1500) || (r.fell && (d < kBackFrom || seen(g, r.home)))) return r.wait = 1, void();
+            // Some are only kept there, inside of a mountain, until a group fetches them to places of its own.
+            if (TraceHit hit; g.solids().trace(r.home + Vec3{0, 0, 80}, r.home + Vec3{0, 0, 4000}, kContentsSolid, hit) && hit.normal.z > 0.3f) return r.asked = false, g.log("vehicle " + r.name + " stays inside of the ground");
             return appear(g, r, r.home, r.homeYaw);
         }
         const float distance = length(v.position() - player_);
@@ -738,8 +740,18 @@ private:
 
     // Several of them together must leave him time as well.
     void hurtWalker(Game& g, float amount, Vec3 from, EntityId by) {
+        if (footPeace_ > 0) return;  // what was on its way already
         g.hurtPlayer(amount, from, by);
         if ((footHurt_ += amount) > kFootHurt) footHurt_ = 0, footPeace_ = kFootPeace;
+    }
+
+    // What bursts near him counts like what hits him.
+    void burstNear(Game& g, ProjectileDef blast, Vec3 at, EntityId by) {
+        const bool walks = by != g.world().player() && !g.driving() && g.playerAlive();
+        if (walks) blast.blastOnPlayer = footPeace_ > 0 ? 0 : kOnFoot;
+        const float before = g.hud().health;
+        g.explode(blast, at, by);
+        if (walks && (footHurt_ += std::max(0.0f, before - g.hud().health)) > kFootHurt) footHurt_ = 0, footPeace_ = kFootPeace;
     }
 
     void launch(Game& g, const VehicleWeaponDef& w, Vec3 from, Vec3 way, EntityId by, EntityId target, float scale, Vec3 carried) {
@@ -794,11 +806,11 @@ private:
             } else if (p && (!who || along < body.fraction)) {
                 m.at = lerp(m.at, end, along);
                 p->struck(g, m.at, dir, m.def.damage, m.by);
-                return g.explode(blast, m.at - dir * 8, m.by), false;
+                return burstNear(g, blast, m.at - dir * 8, m.by), false;
             } else {
                 m.at = lerp(m.at, end, body.fraction);
                 g.strikeBody(*who, body.box, m.def.damage, m.at, dir, m.by);
-                return g.explode(blast, m.at - dir * 8, m.by), false;
+                return burstNear(g, blast, m.at - dir * 8, m.by), false;
             }
         } else {
             const Game::Car* car = g.driving() ? g.car() : nullptr;
@@ -806,12 +818,12 @@ private:
                 const Vec3 from = m.at - dir * 200;
                 m.at = lerp(m.at, end, car ? along : 0.5f);
                 car ? g.hurtPlayer(m.def.damage * m.scale, from, m.by) : hurtWalker(g, m.def.damage * m.scale * kOnFoot, from, m.by);
-                return g.explode(blast, m.at - dir * 8, m.by), false;
+                return burstNear(g, blast, m.at - dir * 8, m.by), false;
             }
             m.at = end;
         }
-        if (stopped) return g.explode(blast, end + wall.normal * 8, m.by), false;
-        if (m.flown > std::min(m.def.range, 14000.0f)) return g.explode(blast, end, m.by), false;
+        if (stopped) return burstNear(g, blast, end + wall.normal * 8, m.by), false;
+        if (m.flown > std::min(m.def.range, 14000.0f)) return burstNear(g, blast, end, m.by), false;
         return true;
     }
 
