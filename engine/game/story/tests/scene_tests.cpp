@@ -133,6 +133,17 @@ TEST(a_scene_goes_through_its_steps) {
     CHECK(r.set("end") && !r.ann().acting() && r.cues.back() == "vo/b");
 }
 
+TEST(nobody_starts_a_game_of_cards_by_himself) {
+    for (const bool ends : {true, false}) {
+        Rig r(counter("table") + scene("bye", "ann", {{"NoticePlayerApproach", {}}, {"ForcePlayerInteraction", {""}}}));
+        r.files["aiplayerinteraction/talk/ann"] = std::string("{ edit = { interactList = { num = 1; item[0] = { interactName = \"play\"; messageVO = \"vo/a\"; messageTriggerEnt = \"table\"; messageExpiresInteraction = ") + (ends ? "true" : "false") + "; } } } }";
+        CHECK(r.enter());
+        r.start("bye");
+        r.seconds(3);
+        CHECK(r.set("table") == ends && !r.ann().acting());
+    }
+}
+
 TEST(a_scene_goes_on_from_a_save) {
     Rig r(counter("end") + scene("play", "ann", {{"IgnorePlayerApproach", {}}, {"Wait", {number(2000)}}, {"PlayVoiceOver", {line("vo/a"), number(1)}}, {"Trigger", {text("end")}}, {"Wait", {number(-1)}}}));
     CHECK(r.enter());

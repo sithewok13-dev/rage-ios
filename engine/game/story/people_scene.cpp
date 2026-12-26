@@ -287,7 +287,11 @@ bool Person::act(People& all, World& world, const SceneStep& s, float t, const L
         mayLook_ = s.flag;
         return true;
     case Kind::Talk:
-        if (!speaking_ && !waiting_) talk(all, world);
+        if (speaking_ || waiting_) return true;
+        // What never ends and only opens a screen, such as a game of cards, is for the player to begin. The script that
+        // follows on it ends with this step, and he could not get away.
+        if (const TalkChoice c = chooseTalk(interactions_, world.jobs(), all.story_.query(), all.story_.heard()); c.what == TalkChoice::What::Message && !c.item->messageOnce && !c.item->trigger.empty()) return true;
+        talk(all, world);
         return true;
     default: return true;
     }

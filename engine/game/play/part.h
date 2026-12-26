@@ -82,7 +82,8 @@ std::unique_ptr<GamePart> makeEnemyTurretPart(); // enemy_turret.cpp
 std::unique_ptr<GamePart> makeMountedGunPart();  // weapon_mounted.cpp
 std::unique_ptr<GamePart> makeGadgetPart();      // gadget_part.cpp
 std::unique_ptr<GamePart> makeLevelPart();   // level_part.cpp
-std::unique_ptr<GamePart> makeTownPart();    // town/town_part.cpp
+std::unique_ptr<GamePart> makeTownPart();  // town/town_part.cpp
+std::unique_ptr<GamePart> makeCardPart();  // town/card_part.cpp
 std::unique_ptr<GamePart> makeCarCombatPart();  // car_combat.cpp
 std::unique_ptr<GamePart> makeTowerPart();      // tower.cpp
 
