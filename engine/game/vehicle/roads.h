@@ -37,12 +37,13 @@ public:
         float distance = 1e30f;  // from the point asked about
         explicit operator bool() const { return road != SIZE_MAX; }
     };
-    Place nearest(Vec3 p, bool onFoot = false) const;
+    static bool crosses(const Aabb& box, Vec3 a, Vec3 b);  // the line from a to b
+    Place nearest(Vec3 p, bool onFoot = false, const std::vector<Aabb>& closed = {}) const;
     // The shortest way along roads, from the place nearest to `from` to the one nearest to `to`, with points at most
     // `spacing` apart. Empty when they are not connected. Ways that only people can take are left out by a driver; one
-    // who gets off in the end uses them where no road goes.
+    // who gets off in the end uses them where no road goes. No way leads through the boxes of `closed`.
     enum class Use { Drive, Walk, DriveThenWalk };
-    std::vector<RoadPoint> route(Vec3 from, Vec3 to, Use use = Use::Drive, float spacing = 200) const;
+    std::vector<RoadPoint> route(Vec3 from, Vec3 to, Use use = Use::Drive, float spacing = 200, const std::vector<Aabb>& closed = {}) const;
 
 private:
     struct Link {

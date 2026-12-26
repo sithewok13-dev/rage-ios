@@ -1,5 +1,7 @@
 #include "engine/game/vehicle/roads.h"
 
+#include <algorithm>
+#include <cmath>
 #include <queue>
 
 #include "engine/formats/level.h"
@@ -60,7 +62,30 @@ void RoadNetwork::build(std::vector<Road> roads) {
     }
 }
 
-RoadNetwork::Place RoadNetwork::nearest(Vec3 p, bool onFoot) const {
+bool RoadNetwork::crosses(const Aabb& box, Vec3 a, Vec3 b) {
+    float t0 = 0, t1 = 1;
+    const float from[] = {a.x, a.y, a.z}, to[] = {b.x, b.y, b.z}, lo[] = {box.min.x, box.min.y, box.min.z}, hi[] = {box.max.x, box.max.y, box.max.z};
+    for (int i = 0; i < 3; ++i) {
+        const float d = to[i] - from[i];
+        if (std::fabs(d) < 1e-4f) {
+            if (from[i] < lo[i] || from[i] > hi[i]) return false;
+            continue;
+        }
+        const float x = (lo[i] - from[i]) / d, y = (hi[i] - from[i]) / d;
+        t0 = std::max(t0, std::min(x, y)), t1 = std::min(t1, std::max(x, y));
+    }
+    return t0 <= t1;
+}
+
+namespace {
+bool crossesAny(const std::vector<Aabb>& boxes, Vec3 a, Vec3 b) {
+    // Roads lie on the ground, which may be a little under a gate.
+    a.z += 30, b.z += 30;
+    return std::any_of(boxes.begin(), boxes.end(), [&](const Aabb& box) { return RoadNetwork::crosses(box, a, b); });
+}
+}  // namespace
+
+RoadNetwork::Place RoadNetwork::nearest(Vec3 p, bool onFoot, const std::vector<Aabb>& closed) const {
     Place out;
     for (size_t i = 0; i < roads_.size(); ++i) {
         if (roads_[i].onFoot && !onFoot) continue;
@@ -69,15 +94,15 @@ RoadNetwork::Place RoadNetwork::nearest(Vec3 p, bool onFoot) const {
             const Vec3 e = b.position - a.position;
             const float l = lengthSq(e), t = l > 0 ? clampf(dot(p - a.position, e) / l, 0, 1) : 0;
             const Vec3 q = a.position + e * t;
-            if (const float d = length(p - q); d < out.distance) out = {i, float(k) + t, q, a.width + (b.width - a.width) * t, d};
+            if (const float d = length(p - q); d < out.distance && (closed.empty() || !crossesAny(closed, p, q))) out = {i, float(k) + t, q, a.width + (b.width - a.width) * t, d};
         }
     }
     return out;
 }
 
-std::vector<RoadPoint> RoadNetwork::route(Vec3 from, Vec3 to, Use use, float spacing) const {
+std::vector<RoadPoint> RoadNetwork::route(Vec3 from, Vec3 to, Use use, float spacing, const std::vector<Aabb>& closed) const {
     std::vector<RoadPoint> way;
-    const Place a = nearest(from, use == Use::Walk), b = nearest(to, use != Use::Drive);
+    const Place a = nearest(from, use == Use::Walk, closed), b = nearest(to, use != Use::Drive);
     if (!a || !b) return way;
     if (a.road == b.road) {
         const std::vector<RoadPoint>& p = roads_[a.road].points;
@@ -87,7 +112,13 @@ std::vector<RoadPoint> RoadNetwork::route(Vec3 from, Vec3 to, Use use, float spa
         else
             for (size_t k = size_t(std::ceil(a.along)); k-- > 0 && float(k) > b.along;) way.push_back({p[k].position, p[k].width, roads_[a.road].onFoot});
         way.push_back({b.position, b.width, roads_[b.road].onFoot});
-    } else {
+        for (size_t i = 1; i < way.size(); ++i)
+            if (!closed.empty() && crossesAny(closed, way[i - 1].position, way[i].position)) {
+                way.clear();
+                break;
+            }
+    }
+    if (way.empty()) {
         // From b's two neighbours back to a's, so that following the links leads the right way.
         std::vector<float> cost(links_.size(), FLT_MAX);
         std::vector<uint32_t> next(links_.size(), UINT32_MAX);
@@ -97,13 +128,20 @@ std::vector<RoadPoint> RoadNetwork::route(Vec3 from, Vec3 to, Use use, float spa
             const size_t k = std::min(size_t(p.along), roads_[p.road].points.size() - 2);
             for (size_t i : {k, k + 1}) fn(first_[p.road] + uint32_t(i), length(roads_[p.road].points[i].position - p.position));
         };
-        ends(b, [&](uint32_t n, float d) { cost[n] = d, open.push({d, n}); });
+        const auto point = [&](uint32_t n) {
+            const size_t road = size_t(std::upper_bound(first_.begin(), first_.end(), n) - first_.begin()) - 1;
+            return roads_[road].points[n - first_[road]].position;
+        };
+        ends(b, [&](uint32_t n, float d) {
+            if (closed.empty() || !crossesAny(closed, point(n), b.position)) cost[n] = d, open.push({d, n});
+        });
         while (!open.empty()) {
             const auto [c, n] = open.top();
             open.pop();
             if (c > cost[n]) continue;
             for (const Link& l : links_[n]) {
                 if (use == Use::Drive && walkers_[l.to]) continue;
+                if (!closed.empty() && crossesAny(closed, point(n), point(l.to))) continue;
                 const float d = c + l.cost * (use == Use::DriveThenWalk && (walkers_[n] || walkers_[l.to]) ? kWalkCost : 1);
                 if (d < cost[l.to]) cost[l.to] = d, next[l.to] = n, open.push({d, l.to});
             }
@@ -111,6 +149,7 @@ std::vector<RoadPoint> RoadNetwork::route(Vec3 from, Vec3 to, Use use, float spa
         uint32_t at = UINT32_MAX;
         float best = FLT_MAX;
         ends(a, [&](uint32_t n, float d) {
+            if (!closed.empty() && crossesAny(closed, a.position, point(n))) return;
             if (cost[n] < FLT_MAX && cost[n] + d < best) best = cost[n] + d, at = n;
         });
         if (at == UINT32_MAX) return way;
