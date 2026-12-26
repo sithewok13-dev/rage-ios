@@ -354,6 +354,20 @@ TEST(who_falls_out_of_the_level_is_dead) {
     CHECK(r.bandit("m").dead() && !r.bandit("here").dead());
 }
 
+TEST(nobody_strikes_through_bars) {
+    for (const bool bars : {true, false}) {
+        MutantRig r(bars ? std::vector<Box>{{{-4, -300, 0}, {4, 300, 200}, kContentsShotClip | kContentsPlayerClip}} : std::vector<Box>{});
+        CHECK(r.start(r.mutant("m", {-300, 0, 0}, kAware, 1)));
+        r.game->placePlayer({24, 0, 0}, kPi);
+        for (int i = 0; i < 60 * 8; ++i) {
+            r.run(1 / 60.0);
+            // It may walk through these, as only the player is kept from it.
+            if (r.bandit("m").feet().x > -12) break;
+        }
+        CHECK((r.logged("Damaged player1") > 0) == !bars);
+    }
+}
+
 TEST(blows_hurt_while_the_swing_does) {
     MutantRig r;
     r.clip("club/combat/meleeforward", 31, [](float) { return Vec3{}; });

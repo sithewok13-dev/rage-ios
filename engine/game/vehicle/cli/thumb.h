@@ -62,12 +62,14 @@ public:
             float wish = (1 - 0.45f * clampf(bend - 0.25f, 0, 1) - 0.35f * clampf(std::fabs(turn) - 0.3f, 0, 1)) * narrow;
             if (length(end) < 700) wish = std::min(wish, 0.45f);
             // Between houses, at walking pace round the corners.
-            if (way[k].width < 170 || way[at_].width < 170) wish = std::min(wish, (std::fabs(turn) > 0.4f || bend > 0.4f ? 260 : 420) / v.spec().maxSpeed);
+            const bool straight = std::fabs(turn) < 0.2f && bend < 0.3f;
+            if (racing && straight) wish = 1;
+            else if (way[k].width < 170 || way[at_].width < 170) wish = std::min(wish, (std::fabs(turn) > 0.4f || bend > 0.4f ? 260 : 420) / v.spec().maxSpeed);
             const float share = v.speed() / v.spec().maxSpeed;
             stick_.x = clampf(side, -1, 1);
             stick_.y = share > wish + 0.25f ? -0.7f : share > wish + 0.05f ? 0.0f : clampf(0.5f + (wish - share) * 2, 0, 1);
             if (std::fabs(turn) > 2.2f && v.speed() < 200) stick_ = {turn > 0 ? 0.9f : -0.9f, -0.7f};  // back out
-            boost_ = boost && std::fabs(turn) < 0.12f && bend < 0.2f && v.boostLeft() > (boost_ ? 0.02f : 0.6f) && length(end) > 2500;
+            boost_ = boost && std::fabs(turn) < (racing ? 0.16f : 0.12f) && bend < 0.2f && v.boostLeft() > (boost_ ? 0.02f : racing ? 0.2f : 0.6f) && length(end) > (racing ? 1200 : 2500);
         }
         in = driveFromStick(stick_);
         in.engine = true, in.boost = boost_;
@@ -77,6 +79,7 @@ public:
     Vec2 stick() const { return stick_; }  // what drive() came to
     bool boosting() const { return boost_; }
     float off = 0;
+    bool racing = false;  // keeps its foot down where others slow down
 
 private:
     float clumsy_, due_ = 0;

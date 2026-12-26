@@ -391,7 +391,7 @@ void Bandit::perceive(Game& game, float dt) {
     }
     const bool news = !fighting();
     sees_ = true;
-    hits_ = weapon_.melee || distance < 100 || game.solids().shootsPast(from, target) || game.solids().shootsPast(from, middle);
+    hits_ = game.solids().shootsPast(from, target) || game.solids().shootsPast(from, middle);
     barred_ = hits_ ? 0 : barred_ + 0.15f;
     sinceSeen_ = 0;
     lastKnown_ = foe_.feet;
@@ -914,7 +914,7 @@ void Bandit::think(Game& game, float dt) {
             }
         }
         if (weapon_.melee) {
-            if (sees_ && level && startStrike(game, distance)) return;
+            if (sees_ && hits_ && level && startStrike(game, distance)) return;
             // Close enough, but the next blow takes a moment.
             if (mutant_ && sees_ && level && distance < 70) return turnTo(yawTo(motion_.feet, player), dt);
             if (hasMissile_ && traits_.throws && sees_ && throwWait_ <= 0 && distance > std::max(170.0f, weapon_.minRange) && distance < std::min(900.0f, missile_.range)) {
@@ -948,7 +948,7 @@ void Bandit::think(Game& game, float dt) {
     case State::Shoot:
         if (!sees_ && sinceSeen_ > 0.8f && reload_ <= 0) return enter(game, State::Chase);
         if ((distance > range * 1.2f || barred_ > 1.2f) && reload_ <= 0) return enter(game, State::Chase);
-        if (sees_ && level && reload_ <= 0 && distance < traits_.closeMelee && startStrike(game, distance)) return;
+        if (sees_ && hits_ && level && reload_ <= 0 && distance < traits_.closeMelee && startStrike(game, distance)) return;
         if (holds() && !atPost(120) && inState_ > 2 && reload_ <= 0) return falling_ = 4, enter(game, State::Chase);
         if (reload_ <= 0 && inState_ > 0.3f && findCover(game)) return;
         shoot(game, dt);

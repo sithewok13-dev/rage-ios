@@ -250,6 +250,11 @@ public:
         return false;
     }
 
+    void renew() override {
+        hull_.repair(), missiles_.clear();
+        for (const std::unique_ptr<Rider>& r : riders_) r->brain.calm();
+    }
+
     void draw(Game& g, DynamicFrame& frame, float ahead) override {
         const uint32_t glow = g.assets().effects.glow;
         const Vec3 eye = g.view().eye;
@@ -1159,6 +1164,7 @@ std::set<std::string> vehicleGear(DeclLibrary& decls, const GameAssets& assets, 
     };
     if (assets.car) own(*assets.car);
     for (const auto& c : assets.laterCars) own(*c);
+    for (const auto& [name, c] : assets.borrowed) vehicle(*c);
     for (const auto& [name, c] : assets.foes) vehicle(*c);
     for (const std::string& u : all)
         for (const std::string& w : weaponsOfUpgrade(decls, u)) weapon(w);
