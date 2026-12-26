@@ -153,7 +153,7 @@ const char* const kTown[] = {
     "arrow", "100", "talk", "60", "answer", "yes", "talk", "60", "state", "resume", "arrow", "100", "talk", "60", "state", "close", "resume", "arrow", "60", "talk",
     "120", "answer", "yes", "talk", "40", "state", "resume",
     "arrow", "100", "talk", "40", "press", "inventory/vehicleupgrades/class2/dunebuster/weapons_machine_guns", "press", "do buy", "close", "state", "resume", "arrow",
-    "100", "talk", "150", "answer", "yes", "talk", "60", "state", "resume",
+    "100", "talk", "90", "expect", "job", "jobs/wasteland1/wellspring/resupplyhagar", "READYTOTURNIN", "state", "resume",
     "arrow", "100", "state", "go", "volume_showgui_leveltransition_garage", "15", "travel", "game/wasteland1/wasteland1", "wait", "1", "state", "resume", "arrow", "600",
     "talk", "60", "take", "prop_weapon_crossbow_1", "wait", "3", "state", "resume",
     "arrow", "600", "state", "travel", "game/wasteland1/wellspring", "wait", "1", "resume", "arrow", "200", "talk", "60", "answer", "yes", "talk", "60", "state",
