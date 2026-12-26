@@ -55,6 +55,15 @@
                                           thenHoldForDuration:hold];
 }
 
+// adjustToNormalizedSliderPosition goes by what the slider says of itself: percent of the normal speed, not of its way.
+- (void)slide:(NSString*)name from:(CGFloat)a to:(CGFloat)b {
+    XCUIElement* slider = _app.sliders[name];
+    XCTAssertTrue(slider.isHittable);
+    const CGFloat w = slider.frame.size.width, knob = 28;
+    const auto at = [&](CGFloat f) { return [slider coordinateWithNormalizedOffset:CGVectorMake((knob / 2 + f * (w - knob)) / w, 0.5)]; };
+    [at(a) pressForDuration:0.3 thenDragToCoordinate:at(b) withVelocity:XCUIGestureVelocitySlow thenHoldForDuration:0.2];
+}
+
 - (void)testPlayingWithTouches {
     [self launch:@[]];
     XCUIElement* start = _app.buttons[@"Explore the test level"];
@@ -126,7 +135,7 @@
         [self screenshot:[@"menu-" stringByAppendingString:tab.lowercaseString]];
     }
     [_app.buttons[@"Controls"] tap];
-    [_app.sliders[@"Look speed"] adjustToNormalizedSliderPosition:1];
+    [self slide:@"Look speed" from:0.32 to:1];
     XCUIElement* left = _app.buttons[@"Left-handed"];
     for (int i = 0; i < 3 && !left.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
     [left tap];
@@ -144,7 +153,7 @@
     [pause tap];
     [_app.buttons[@"Settings"] tap];
     [_app.buttons[@"Controls"] tap];
-    [_app.sliders[@"Look speed"] adjustToNormalizedSliderPosition:0.32];
+    [self slide:@"Look speed" from:1 to:0.32];
     for (int i = 0; i < 3 && !left.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
     [left tap];
     XCTAssertTrue([[self status][@"settings"] containsString:@"left_handed 0"]);

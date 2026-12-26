@@ -10,8 +10,14 @@ using Type = Event::Type;
 
 // ---- Triggers.
 
-// idTrigger_Hurt. The damage decl's playerDamageScale applies to the player.
+// idTrigger_Hurt. The damage decl's playerDamageScale applies to the player. Who sets it off from afar, by a switch,
+// is not hurt.
 class HurtTriggerLogic : public TriggerLogic {
+    void activate(World& world, Entity& self, EntityId activator) override {
+        const Entity* who = world.get(activator);
+        const bool away = self.clip && who && who->actor && !self.clip->touches(self.origin, self.axis, {who->actor->box.min + who->origin, who->actor->box.max + who->origin});
+        if (idle() || !away) TriggerLogic::activate(world, self, activator);
+    }
     void go(World& world, Entity& self, EntityId activator) override {
         const Field* decl = world.decls().find("damage", self.fields.text("damageDecl"));
         if (decl) {
