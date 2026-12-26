@@ -284,6 +284,24 @@ TEST(a_level_without_its_race_sends_the_player_home) {
     CHECK(t.logged("no race") == 1 && t.story->leaving() && t.leave() && t.story->map() == "game/home");
 }
 
+// The ticket of the last race stays in the save. A visit to somewhere else is none of its business.
+TEST(a_visit_after_a_race_is_not_taken_for_one) {
+    Track t;
+    CHECK(t.go("races/ring/trial"));
+    CHECK(raceTicket(*t.assets.decls, *t.story).has_value());
+    Race::of(*t.game)->leave(*t.game);
+    CHECK(t.leave() && t.story->map() == "game/home" && !raceTicket(*t.assets.decls, *t.story));
+    t.story->visit("game/show", "", {}, "game/home", "gate");
+    CHECK(t.leave() && t.story->map() == "game/show" && t.story->visiting());
+    CHECK(!raceTicket(*t.assets.decls, *t.story) && carWishes(*t.assets.decls, *t.story).rivals.empty());
+    t.assets.map = "game/show";
+    GameOptions o;
+    o.story = t.story.get();
+    CHECK(t.start("", o));
+    t.run(0.5);
+    CHECK(t.logged("no race") == 0 && !t.story->leaving());
+}
+
 TEST(parts_are_fitted_and_kept) {
     Track t;
     DeclLibrary& d = *t.assets.decls;
@@ -313,7 +331,7 @@ TEST(parts_are_fitted_and_kept) {
     CHECK(spec.boostLevel >= 2 && spec.boostSeconds > tank);
     // Rubbish in a save is no reason to stop.
     t.story->extras()["garage"] = {1, 2, 3}, t.story->extras()["race"] = {9};
-    CHECK(carFit(d, *t.story, kBuggy).boost == 3 && !raceTicket(*t.story));
+    CHECK(carFit(d, *t.story, kBuggy).boost == 3 && !raceTicket(d, *t.story));
 }
 
 TEST(the_result_fits_the_smallest_phone) {

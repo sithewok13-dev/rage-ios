@@ -743,14 +743,20 @@ Objective Story::objective(World& world) {
                 if (const Field* other = in(first, n) || in(last, n) ? nullptr : decls_.find("jobnotes", n); other && sameName(other->text("edit.jobDeclReference"), name)) newest = n;
     }
     o = objectiveOf(world, newest);
-    // It may be over with another job that somebody has yet to give.
+    // It may be over with another job that somebody has yet to give. Or he gives one that has it for its reward: a sponsor
+    // first, then his race.
+    const auto leadsTo = [&](const std::string& job, const std::string& other) {
+        const Field* first = decls_.find("job", job);
+        const std::vector<const Field*> rewards = first ? first->list("edit.rewards") : std::vector<const Field*>();
+        return std::any_of(rewards.begin(), rewards.end(), [&](const Field* r) { return r->text("reward") == "JOBREWARD_JOBACCEPT" && sameName(r->text("jobDecl"), other); });
+    };
     if (const Field* job = o.hasPlace ? nullptr : decls_.find("job", o.job))
         for (const Field* c : job->list("edit.completion")) {
             const std::string other = c->text("jobDecl");
             if (o.hasPlace || other.empty() || jobs_.state(other) != JobState::None) continue;
             there(person([&](const Interactions& all) {
                 const TalkChoice t = chooseTalk(all, jobs_, query(), heard_);
-                return t.what == TalkChoice::What::Offer && sameName(t.item->job, other);
+                return t.what == TalkChoice::What::Offer && (sameName(t.item->job, other) || leadsTo(t.item->job, other));
             }));
             // Or will give it, once he has seen what the player brings.
             const Field* next = o.hasPlace ? nullptr : decls_.find("job", other);
@@ -758,6 +764,32 @@ Objective Story::objective(World& world) {
             for (const Entity& e : world.entities())
                 if (!o.hasPlace && !who.empty() && isFriendly(e) && e.present() && !(e.actor && e.actor->dead) && e.fields.text("npcName") == who) there(&e);
         }
+    const auto raceFor = [&](const std::string& circuit, const std::string& job) {
+        const Field* c = decls_.find("racecircuit", circuit);
+        for (const std::string& race : c ? c->names("edit.circuitRaces") : std::vector<std::string>())
+            if (const Field* d = decls_.find("race", race))
+                for (const Field* r : d->list("edit.raceRewards"))
+                    if (r->text("prizeType") == "RACE_PRIZE_READYTOTURNIN_JOB" && sameName(r->text("jobDecl"), job)) return true;
+        return false;
+    };
+    // Or part of it is done, and somebody here waits to hear of that. What it takes are the jobs that it names, and those
+    // under way that such a job comes from.
+    std::vector<std::string> needed(1, o.job);
+    for (size_t i = 0; i < needed.size() && needed.size() < 32 && !o.hasPlace; ++i) {
+        const std::string job = needed[i];
+        const auto need = [&](const std::string& name) {
+            if (!name.empty() && std::none_of(needed.begin(), needed.end(), [&](const std::string& n) { return sameName(n, name); })) needed.push_back(name);
+        };
+        if (i > 0 && jobs_.state(job) == JobState::ReadyToTurnIn)
+            there(person([&](const Interactions& all) { return std::any_of(all.list.begin(), all.list.end(), [&](const Interaction& t) { return sameName(t.job, job) && !t.elsewhere; }); }));
+        // A race does it, and somebody here has that one.
+        if (i > 0 && !o.hasPlace && jobs_.state(job) == JobState::Accepted)
+            there(person([&](const Interactions& all) { return std::any_of(all.list.begin(), all.list.end(), [&](const Interaction& t) { return std::any_of(t.circuits.begin(), t.circuits.end(), [&](const std::string& c) { return raceFor(c, job); }); }); }));
+        if (const Field* d = decls_.find("job", job))
+            for (const Field* c : d->list("edit.completion")) need(c->text("jobDecl"));
+        for (const auto& [name, state] : jobs_.states())
+            if ((state == JobState::Accepted || state == JobState::ReadyToTurnIn) && leadsTo(name, job)) need(name);
+    }
     if (!o.hasPlace) o = objectiveOf(world, newest, true);
     // It may wait for another job that is under way: then the way is that one's.
     const std::vector<std::string>& notes = jobs_.notes();
@@ -788,7 +820,7 @@ const Entity* Story::wayOut(World& world, const std::function<bool(const std::st
     for (const Entity& e : world.entities())
         if (transitionAvailable(world, e))
             for (const std::string& t : e.targets)
-                if (const Entity* to = world.find(t); to && to->className == "idTownGarageCamera" && is(lowerName(to->fields.text("wastelandExitMap")))) return &e;
+                if (const Entity* to = world.find(t); to && to->className == "idTownGarageCamera" && is(levelOf(to->fields.text("wastelandExitMap")))) return &e;
     // Between the sign and the way there may be a test or two, such as whether the player has his vehicle here.
     // Of several, the nearest; but whoever is on the way to one is not sent back for another that is not much nearer.
     const Entity* player = world.get(world.player());
@@ -806,7 +838,7 @@ const Entity* Story::wayOut(World& world, const std::function<bool(const std::st
             }
             if (std::none_of(next.begin(), next.end(), [&](const std::string& t) {
                     const Entity* to = world.find(t);
-                    return to && to->className == "idTarget_LevelTransition" && is(lowerName(to->fields.text("mapName")));
+                    return to && to->className == "idTarget_LevelTransition" && is(levelOf(to->fields.text("mapName")));
                 }))
                 continue;
             const float far = player ? length(e.origin - player->origin) * (e.id == wayOut_ ? 0.5f : 1) : 0;

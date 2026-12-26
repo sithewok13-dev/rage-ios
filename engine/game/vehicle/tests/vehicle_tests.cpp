@@ -462,6 +462,53 @@ TEST(recovers_when_wedged_or_lost) {
     CHECK(std::fabs(e.v.position().x) < 1500);
 }
 
+// It moves, but only to and fro, and a game that goes on from there knows no better place.
+TEST(gets_out_of_a_pocket) {
+    Ground g;
+    g.floor();
+    for (const float x : {-115.0f, 115.0f}) g.box({x - 8, -300, 0}, {x + 8, 300, 200});
+    Drive d(g);
+    CHECK(d.placed);
+    for (int i = 0; i < 14 && d.v.recoveries() == 0; ++i) d.run(1, go(i % 2 ? -1 : 1));
+    CHECK(d.v.recoveries() == 1 && length(d.v.position()) > 130);
+    d.run(1, go(0));
+    CHECK(d.v.freeAhead());
+    d.run(2, go(1));
+    CHECK(d.v.recoveries() == 1 && length(d.v.position()) > 400);
+}
+
+// Each time further away, never to and fro between two bad places.
+TEST(does_not_go_back_to_where_it_got_caught) {
+    Ground g;
+    g.floor().box({-12, -12, 0}, {12, 12, 200});
+    Drive d(g);
+    std::vector<Vec3> caught;
+    for (int i = 0; i < 6; ++i) {
+        for (const Vec3 c : caught) CHECK(length(d.v.position() - c) > 100);
+        caught.push_back(d.v.position());
+        DriveInput in = go(0);
+        in.recover = true;
+        d.run(0.1f, in);
+        d.run(0.2f, go(0));
+        CHECK(d.v.recoveries() == i + 1);
+    }
+    CHECK(d.v.caught());
+}
+
+TEST(stands_only_where_there_is_room) {
+    Ground g;
+    g.floor(3000).box({-600, 500, 0}, {600, 520, 200});
+    Drive d(g);
+    CHECK(d.v.freeAhead() && !d.v.makeRoom());
+    CHECK(!d.v.moveTo({0, 420, 0}, kPi / 2));  // before the wall
+    CHECK(!d.v.moveTo({2950, 0, 0}, kPi));     // beside the end of the world
+    CHECK(length(d.v.position()) < 5);
+    CHECK(d.v.moveTo({0, 380, 0}, 0) && d.v.freeAhead());
+    CHECK(d.v.face(kPi) && std::cos(d.v.yaw()) < -0.9f);
+    d.v.place({0, 380, 0}, kPi / 2);
+    CHECK(!d.v.freeAhead());
+}
+
 TEST(no_ground) {
     Ground g;
     Drive d(g.box({0, 0, 0}, {10, 10, 10}), {500, 500, 500});
