@@ -13,6 +13,7 @@
 #include <cmath>
 #include <map>
 
+#include "engine/game/play/bomb_car.h"
 #include "engine/game/play/enemy_turret.h"
 #include "engine/game/play/gadget.h"
 #include "engine/game/play/part.h"
@@ -139,28 +140,15 @@ public:
 // The car while the player steers it.
 class Remote : public Target {
 public:
-    Remote(const GadgetDef& d, GameAssets::Car& what, const BcmModel& level) : def(d), kind(what), floor(floorOf(what.spec)), spec(raised(what.spec, floor)), ground(level), vehicle(spec, ground) {
+    Remote(const GadgetDef& d, GameAssets::Car& what, const BcmModel& level) : def(d), kind(what), floor(bomb_car::floorOf(what.spec)), spec(raised(what.spec, floor)), ground(level), vehicle(spec, ground) {
         camera.contents = kContentsSolid | kContentsMoveableClip;  // see room()
         camera.nearClearance = 6;
     }
     // The data has the camera so low that every stone hides the car. All of this is chosen by feel.
     static VehicleSpec raised(VehicleSpec s, float floor) {
-        if (floor != 0) {
-            // This small one is modelled with its middle at zero, while a vehicle is to stand on z = 0.
-            float middle = 0, radius = 0;
-            for (WheelSpec& w : s.wheels) w.hub.z -= floor, middle += w.hub.x / float(s.wheels.size()), radius += w.radius / float(s.wheels.size());
-            s.box.min.z -= floor, s.box.max.z -= floor;
-            s.centreOfMass = {middle, 0, 1.25f * radius};
-        }
+        s = bomb_car::raised(std::move(s), floor);
         s.camera.height = std::max(s.camera.height, 40.0f), s.camera.pitch = std::max(s.camera.pitch, 14.0f);
-        s.acceleration *= 2.5f;  // light as it is, it gets up slopes
         return s;
-    }
-    // How far below the zero of the model its wheels end; 0 if they about stand on it.
-    static float floorOf(const VehicleSpec& s) {
-        float z = 0;
-        for (const WheelSpec& w : s.wheels) z += (w.hub.z - w.radius) / float(s.wheels.size());
-        return std::fabs(z) > 1 ? z : 0;
     }
     void draw(DynamicFrame& frame, float ahead) {
         const size_t first = frame.world.size();

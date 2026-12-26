@@ -14,6 +14,7 @@
 #include "engine/game/town/goods.h"
 #include "engine/game/play/campaign.h"
 #include "engine/game/play/car_combat.h"
+#include "engine/game/play/car_gadgets.h"
 #include "engine/game/race/race_part.h"
 #include "engine/game/play/cli/bot.h"
 #include "engine/game/play/game_sound.h"
@@ -101,6 +102,7 @@ const char* kUsage =
     "  chase VEHICLE SECONDS       drive after it and shoot, until it is a wreck\n"
     "  gun on|off                  the trigger, while driving\n"
     "  gunnext | repair            the vehicle's next weapon; mend it\n"
+    "  carry NAME                  chooses what the vehicle has to use by the end of its name, and uses it\n"
     "  shotcar VEHICLE|mine NAME [ANGLE DISTANCE]   a picture of a vehicle\n"
     "  steer PEDAL WHEEL SECONDS   -1 to 1 each: the vehicle by hand\n"
     "  drive ENTITY|X,Y,Z [SECONDS]  along the roads, until it is there\n"
@@ -1227,6 +1229,16 @@ int main(int argc, char** argv) {
             if (!v.place(p, yaw)) v.put({axisAngle({0, 0, 1}, yaw), p + Vec3{0, 0, 40}});
         } else if (c == "gun") {
             s.gun = word() == "on";
+        } else if (c == "carry") {
+            const std::string item = "vehicle/quickuse/" + word();
+            const int had = s.game->inventory().count(item);
+            for (int n = 0; n < 6 && s.game->driving() && had > 0 && s.game->inventory().count(item) == had; ++n) {
+                CarGadgetDef d;
+                if (readCarGadget(*s.game->assets().decls, item, d) && s.game->hud().throwable == s.game->assets().strings.get(d.name)) press(&GameInput::throwItem);
+                else press(&GameInput::nextThrowable);
+                run(0.8f, {});
+            }
+            if (s.game->inventory().count(item) != had - 1) fail(c + " " + item);
         } else if (c == "gunnext" || c == "repair") {
             press(c == "repair" ? &GameInput::heal : &GameInput::nextWeapon);
         } else if (c == "foes" || c == "send" || c == "chase" || c == "shotcar") {
@@ -1252,7 +1264,7 @@ int main(int argc, char** argv) {
                     if (const float d = length(o.at - s.game->playerFeet()); d < most)
                         std::printf("          %s %s, %s %s, health %.0f at (%.0f %.0f %.0f), %.0f away\n", o.name.c_str(), states[int(o.state)], minds[int(o.mind)], o.attack.c_str(), double(o.health), double(o.at.x),
                                     double(o.at.y), double(o.at.z), double(d));
-            } else if (c == "visitmap") {
+            } else if (c == "send") {
                 if (const std::string name = word(); !cars->start(*s.game, name)) fail("send " + name);
             } else if (c == "chase") {
                 const std::string name = word();

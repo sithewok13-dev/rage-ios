@@ -326,3 +326,124 @@ TEST(the_vehicle_has_music_that_grows_wild_in_a_fight) {
     r.run(2);
     CHECK(!r.game->driving() && r.game->music().empty());
 }
+
+namespace {
+
+// With one of everything that one can use on the way.
+struct Loaded : Road {
+    Loaded() {
+        const auto item = [&](const char* name, const std::string& more) {
+            files[std::string("vehiclequickuseitem/vehicle/quickuse/") + name] = std::string("{ edit = { displayName = \"") + name + "\"; useSound = \"use_" + name + "\"; " + more + " } }";
+        };
+        item("shield", "thirdPersonMD6 = \"dome.md6\";");
+        item("stickybomb", "weaponDecl = \"weapon/vehicle/drop\";");
+        item("roverbomb", "entityDef = \"ai/rover\";");
+        item("hoverturret", "entityDef = \"prop/hover\";");
+        item("aftershocker", "damageDecl = \"ring\";");
+        files["vehicleweapon/weapon/vehicle/drop"] = weapon(10, "ammo/vehicle/drop", "");
+        files["ammo/ammo/vehicle/drop"] = "{ edit = { projectileDecl = \"drop\"; } }";
+        files["projectile/drop"] = "{ edit = { hitscan = false; damageDecl = \"m\"; splashDamageDecl = \"s\"; } }";
+        files["projectile/projectile/vehicle/rcbomb"] = files["projectile/drop"];
+        files["entitydef/prop/hover"] = "{ edit = { declWeapon = \"weapon/vehicle/gun\"; sound_death = \"gun_ends\"; } }";
+        files["damage/ring"] = "{ edit = { radius = 1000; } }";
+        auto toy = std::make_shared<GameAssets::Car>();
+        toy->spec = onWheels("vehicle/special/rcbombcar");
+        assets.bombCars["vehicle/special/rcbombcar"] = toy;
+    }
+    void go(const std::string& enemies, const char* item, int count = 1) {
+        CHECK(begin(enemies));
+        board();
+        story->give(std::string("vehicle/quickuse/") + item, count);
+        run(0.2);
+    }
+    void use() {
+        GameInput in;
+        in.throwItem = true;
+        run(0.05, in);
+        run(0.05);
+    }
+};
+
+}  // namespace
+
+TEST(a_shield_keeps_everything_off_the_vehicle_for_a_while) {
+    Loaded r;
+    r.go("", "shield", 2);
+    CHECK(r.game->hud().throwable == "shield" && r.game->hud().throwables == 2 && r.game->hud().throwableKinds == 1);
+    const float whole = r.cars().hull().health;
+    r.use();
+    CHECK(r.game->hud().throwables == 1 && r.logged("used vehicle/quickuse/shield") == 1);
+    r.game->hurtPlayer(300, {500, 0, 50}, kNoEntity);
+    CHECK(r.cars().hull().health == whole && r.game->hud().health == 100);
+    r.run(11);
+    CHECK(r.logged("the shield is gone") == 1);
+    r.game->hurtPlayer(300, {500, 0, 50}, kNoEntity);
+    CHECK(r.cars().hull().health < whole);
+}
+
+TEST(a_shock_throws_those_who_are_near) {
+    Loaded r;
+    r.go(Road::enemy("near", 700, 0, "", "startActive = false;") + Road::enemy("far", 6000, 0, "", "startActive = false;"), "aftershocker");
+    CHECK(r.cars().start(*r.game, "near") && r.cars().start(*r.game, "far"));
+    r.run(0.2);
+    const float far = r.foeOf("far").health, near = r.foeOf("near").health, up = r.foeOf("near").at.z;
+    r.use();
+    r.run(0.2);
+    CHECK(r.foeOf("near").health < near - 150 && r.foeOf("near").at.z > up + 25 && r.foeOf("far").health == far);
+    CHECK(r.game->hud().throwable.empty() && r.game->hud().throwables == 0);
+}
+
+TEST(a_mine_waits_for_the_next_who_comes) {
+    Loaded r;
+    r.go(Road::enemy("near", -900, 0, "", "startActive = false;"), "stickybomb");
+    r.use();
+    r.run(3);
+    CHECK(r.logged("explosion of drop") == 0);  // he himself is right there
+    // Between him and the one who comes after him.
+    r.game->car()->vehicle.place(r.game->car()->vehicle.position() + Vec3{2500, 0, 0}, 0);
+    const float whole = r.cars().hull().health;
+    CHECK(r.cars().start(*r.game, "near"));
+    const float before = r.foeOf("near").health;
+    for (int i = 0; i < 16 && r.logged("explosion of drop") == 0; ++i) r.run(0.25);
+    CHECK(r.logged("explosion of drop") == 1);
+    CHECK(r.foeOf("near").health < before - 20);
+    CHECK(r.cars().hull().health > whole * 0.7f);  // but for what the other shoots
+}
+
+TEST(a_bomb_rolls_to_the_nearest_enemy) {
+    Loaded r;
+    r.go(Road::enemy("near", 2600, 1500, "", "startActive = false;"), "roverbomb");
+    CHECK(r.cars().start(*r.game, "near"));
+    r.use();
+    for (int i = 0; i < 24 && r.logged("explosion of projectile/vehicle/rcbomb") == 0; ++i) r.run(0.5);
+    CHECK(r.logged("explosion of projectile/vehicle/rcbomb") >= 1);
+    CHECK(r.foeOf("near").health <= 0 && r.game->hud().health == 100);
+}
+
+TEST(a_gun_flies_along_and_shoots) {
+    Loaded r;
+    r.go(Road::enemy("near", 1800, 0, "", "startActive = false;"), "hoverturret");
+    CHECK(r.cars().start(*r.game, "near"));
+    const float before = r.foeOf("near").health;
+    r.use();
+    r.run(4);
+    CHECK(r.foeOf("near").health < before - 60);
+    CHECK(r.logged("used vehicle/quickuse/hoverturret") == 1);
+}
+
+TEST(what_a_vehicle_carries_can_be_chosen) {
+    Loaded r;
+    r.go("", "shield");
+    r.story->give("vehicle/quickuse/stickybomb", 3);
+    r.story->give("vehicle/quickuse/monsterbasher", 1);  // which nobody can use
+    r.run(0.1);
+    CHECK(r.game->hud().throwable == "shield" && r.game->hud().throwableKinds == 2);
+    GameInput next;
+    next.nextThrowable = true;
+    r.run(0.05, next);
+    r.run(0.05);
+    CHECK(r.game->hud().throwable == "stickybomb" && r.game->hud().throwables == 3);
+    r.run(0.05, next);
+    r.run(0.05);
+    CHECK(r.game->hud().throwable == "shield");
+}

@@ -102,6 +102,7 @@ std::unique_ptr<GamePart> makeScriptPart();  // script_part.cpp
 std::unique_ptr<GamePart> makeLevelPart();   // level_part.cpp
 std::unique_ptr<GamePart> makeEndingPart();      // ending.cpp
 std::unique_ptr<GamePart> makeTownPart();    // town/town_part.cpp
+std::unique_ptr<GamePart> makeCarGadgetPart();  // car_gadgets.cpp; before the next, whose vehicle its shield covers
 std::unique_ptr<GamePart> makeCarCombatPart();  // car_combat.cpp
 std::unique_ptr<GamePart> makeTowerPart();      // tower.cpp
 std::unique_ptr<GamePart> makeCardPart();    // town/card_part.cpp

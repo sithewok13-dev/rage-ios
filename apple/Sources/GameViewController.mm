@@ -1375,6 +1375,8 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
             in.recover |= pad.dpad.up.isPressed;
             in.fire |= pad.rightShoulder.isPressed;
             in.nextWeapon |= pad.leftShoulder.isPressed;
+            in.throwItem |= pad.dpad.left.isPressed || pad.rightThumbstickButton.isPressed;
+            in.nextThrowable |= pad.dpad.right.isPressed;
             in.heal |= pad.dpad.down.isPressed;
         } else {
             in.fire |= pad.rightTrigger.value > 0.4f;
