@@ -16,7 +16,7 @@ using Value = ScriptValue;
 
 // The maps whose scripts run. The ones that are not here have their missions written by hand in entities_script.cpp and
 // other files; both at once would do everything twice.
-const char* const kMaps[] = {"game/wasteland1/bash_tv", "game/wasteland1/well"};
+const char* const kMaps[] = {"game/wasteland1/bash_tv", "game/wasteland1/well", "game/wasteland2/mutantcave"};
 
 constexpr int kMostSteps = 50000;     // of one thread before it has to wait for the next step of the world
 constexpr size_t kMostThreads = 1000;
