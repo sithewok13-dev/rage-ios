@@ -26,6 +26,7 @@ constexpr const char* kHandsModel = "player/fp_hands.md6";
 // Something solid closer to it than this belongs to the thing itself or to what it is fixed to.
 constexpr int kHardAfter = 3;  // deaths at the same place
 constexpr float kElsewhere = 400;
+constexpr float kEdge = 60, kDeep = 300;  // no waking up so close to such a fall
 constexpr float kFarOff = 24;
 constexpr float kGrip = 30;  // so far below a zipline hangs what one takes hold of
 constexpr float kShutNear = 1500;
@@ -230,6 +231,16 @@ void Game::checkpoint() {
     safeYaw_ = yaw_;
     calmFor_ = 0, shutBehind_ = false;
     lately_.clear();
+}
+
+// One step from a deep fall: no place to wake up and run from.
+bool Game::atAnEdge() const {
+    for (const Vec3 d : {Vec3{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0.7f, 0.7f, 0}, {0.7f, -0.7f, 0}, {-0.7f, 0.7f, 0}, {-0.7f, -0.7f, 0}}) {
+        TraceHit hit;
+        const Vec3 from = motion_.feet + Vec3{0, 0, 40}, to = from + d * kEdge;
+        if (!solids_->trace(from, to, kContentsSolid | kContentsPlayerClip, hit) && !solids_->trace(to, to - Vec3{0, 0, 40 + kDeep}, kContentsSolid | kContentsPlayerClip, hit)) return true;
+    }
+    return false;
 }
 
 // Whoever wakes up before a gun that waits there falls again and again.
@@ -458,9 +469,9 @@ void Game::step(const GameInput& input) {
 
     // A quiet moment is a good one to come back to.
     calmFor_ = fighting || spared() || !motion_.grounded || !playerAlive() || driving() ? 0 : calmFor_ + kStep;
-    if ((calmFor_ > kCalm && !underGuns()) || (shutBehind_ && motion_.grounded && playerAlive() && !driving())) checkpoint();
+    if ((calmFor_ > kCalm && !underGuns() && !atAnEdge()) || (shutBehind_ && motion_.grounded && playerAlive() && !driving())) checkpoint();
     // Someone who runs past a fight should not have to come all the way again.
-    if (motion_.grounded && playerAlive() && !driving() && !spared() && sinceHurt_ > 3 && lengthSq(motion_.feet - safePlace_) > kFarOn * kFarOn && !underGuns()) checkpoint();
+    if (motion_.grounded && playerAlive() && !driving() && !spared() && sinceHurt_ > 3 && lengthSq(motion_.feet - safePlace_) > kFarOn * kFarOn && !underGuns() && !atAnEdge()) checkpoint();
     if (!driving() && motion_.feet.z < assets_.solids.solid().bounds().min.z - 400) world_->damage(world_->player(), 1e6f, kNoEntity);
 }
 
@@ -930,7 +941,7 @@ void Game::respawn() {
     keepCount();
     clearFlying();
     handsAlias_.clear();
-    log("respawn");
+    log("respawn at " + std::to_string(int(safePlace_.x)) + " " + std::to_string(int(safePlace_.y)) + " " + std::to_string(int(safePlace_.z)));
 }
 
 // ---- Sides.
