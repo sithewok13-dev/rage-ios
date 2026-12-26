@@ -1,9 +1,14 @@
 #import "PanelView.h"
 
+#include <algorithm>
+
 @implementation PanelView {
     UILabel* _title;
     UILabel* _body;
     UIStackView* _buttons;
+    UIScrollView* _scroll;
+    NSMutableArray<void (^)(void)>* _actions;
+    NSInteger _focus;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -34,6 +39,8 @@
         scroll.translatesAutoresizingMaskIntoConstraints = NO;
         scroll.alwaysBounceVertical = NO;
         [scroll addSubview:text];
+        _scroll = scroll;
+        _actions = [NSMutableArray array];
 
         _buttons = [UIStackView new];
         _buttons.axis = UILayoutConstraintAxisHorizontal;
@@ -83,6 +90,8 @@
 
 - (void)removeButtons {
     for (UIView* v in _buttons.arrangedSubviews.copy) [v removeFromSuperview];
+    [_actions removeAllObjects];
+    _focus = 0;
 }
 
 - (void)addButton:(NSString*)title primary:(BOOL)primary action:(void (^)(void))action {
@@ -95,7 +104,40 @@
     UIButton* b = [UIButton buttonWithConfiguration:c
                                       primaryAction:[UIAction actionWithHandler:^(UIAction*) { action(); }]];
     b.titleLabel.adjustsFontSizeToFitWidth = YES;
+    b.layer.cornerRadius = 12;
+    b.layer.borderColor = UIColor.whiteColor.CGColor;
     [_buttons addArrangedSubview:b];
+    [_actions addObject:[action copy]];
+    if (primary) _focus = NSInteger(_actions.count) - 1;
+    [self paintFocus];
+}
+
+- (void)setShowsFocus:(BOOL)on {
+    _showsFocus = on;
+    [self paintFocus];
+}
+
+- (void)paintFocus {
+    NSArray<UIView*>* all = _buttons.arrangedSubviews;
+    for (NSUInteger i = 0; i < all.count; ++i) all[i].layer.borderWidth = _showsFocus && NSInteger(i) == _focus ? 3 : 0;
+}
+
+- (void)key:(rage::app::MenuKey)key {
+    using rage::app::MenuKey;
+    const NSInteger n = NSInteger(_actions.count);
+    if (n == 0) return;
+    if (key == MenuKey::Left || key == MenuKey::Up) _focus = std::max<NSInteger>(0, _focus - 1);
+    if (key == MenuKey::Right || key == MenuKey::Down) _focus = std::min(n - 1, _focus + 1);
+    [self paintFocus];
+    if (key == MenuKey::Accept) {
+        void (^action)(void) = _actions[NSUInteger(_focus)];  // may take the buttons away
+        action();
+    }
+}
+
+- (void)push:(CGPoint)stick dt:(float)dt {
+    const CGFloat most = std::max<CGFloat>(0, _scroll.contentSize.height - _scroll.bounds.size.height);
+    [_scroll setContentOffset:CGPointMake(0, std::clamp<CGFloat>(_scroll.contentOffset.y - stick.y * 700 * dt, 0, most)) animated:NO];
 }
 
 @end

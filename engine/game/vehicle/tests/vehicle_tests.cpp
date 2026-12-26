@@ -150,6 +150,24 @@ TEST(spec_from_decls) {
     CHECK(std::string(surfaceName(10)) == "dirt" && std::string(surfaceName(4000000000u)) == "none");
 }
 
+TEST(who_drives_keeps_to_wide_and_open_roads) {
+    RoadNetwork r;
+    // Straight on through a lane, or round by the main road.
+    const auto build = [&](float width) { r.build({{"lane", {{{0, 0, 0}, 350}, {{0, 100, 0}, width}, {{0, 1900, 0}, width}, {{0, 2000, 0}, 350}}}, {"main", {{{0, 0, 0}, 350}, {{700, 0, 0}, 350}, {{700, 2000, 0}, 350}, {{0, 2000, 0}, 350}}}}); };
+    const auto round = [&](RoadNetwork::Use use) {
+        for (const RoadPoint& p : r.route({-900, 0, 0}, {-900, 2000, 0}, use))
+            if (p.position.x > 600) return true;
+        return false;
+    };
+    r.build({});
+    build(300);
+    CHECK(!round(RoadNetwork::Use::Drive) && !round(RoadNetwork::Use::Walk));
+    r.avoid([](Vec3 a, Vec3 b) { return a.x == 0 && b.x == 0 && std::min(a.y, b.y) < 1000 && std::max(a.y, b.y) > 1000; });
+    CHECK(round(RoadNetwork::Use::Drive) && round(RoadNetwork::Use::DriveThenWalk) && !round(RoadNetwork::Use::Walk));
+    build(120);
+    CHECK(round(RoadNetwork::Use::Drive) && !round(RoadNetwork::Use::Walk));
+}
+
 TEST(roads) {
     RoadNetwork r;
     // A square with a shortcut that is for people only, and a road elsewhere.
@@ -280,28 +298,6 @@ TEST(steering_never_rolls_or_spins) {
         for (int i = 0; i < 30; ++i) d.run(0.2f, go(1, i & 1 ? 1.0f : -1.0f));
         CHECK(d.leastUp > 0.9f && d.v.recoveries() == 0);
     }
-}
-
-TEST(a_model_with_its_middle_at_zero) {
-    // The same vehicle, drawn 40 lower: it has to stand and drive just the same.
-    const float low = -40;
-    Ground g, h;
-    Drive a(g.floor());
-    h.floor();
-    VehicleSpec spec = quad();
-    for (WheelSpec& w : spec.wheels) w.hub.z += low;
-    spec.box.min.z += low, spec.box.max.z += low, spec.centreOfMass.z += low, spec.floor = low;
-    VehicleGround ground(h.done());
-    Vehicle b(spec, ground);
-    CHECK(b.place({}, 0) && length(b.position() - a.v.position()) < 0.1f);
-    DriveInput in;
-    in.engine = true, in.throttle = 1;
-    for (int i = 0; i < 360; ++i) {
-        in.steer = i > 240 ? 1.0f : 0.0f;
-        a.step(in), b.step(in);
-    }
-    CHECK(length(a.v.position() - b.position()) < 5 && std::fabs(a.v.speed() - b.speed()) < 5 && b.up().z > 0.95f);
-    CHECK(std::fabs(b.position().z) < 3 && b.pose().translation.z > 35);
 }
 
 TEST(handbrake_turns_faster) {

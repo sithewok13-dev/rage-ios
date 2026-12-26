@@ -1,14 +1,13 @@
-// Classes that came with the base of the bomb cars: doors that are models with an animation of their own, stores that
-// only a bomb car blows up, padlocks for a lock grinder, and orders for vehicles. What of it is seen and heard is in
-// play/rcbase_part.cpp.
+// Classes that came with the base of the bomb cars: doors that are models with an animation of their own, and stores that
+// only a bomb car blows up. What of it is seen and heard is in play/rcbase_part.cpp.
 #pragma once
 #include "engine/game/world/entities.h"
 
 namespace rage::game {
 
-// idDoor_Animated. The model's clips "open" and "close" move its joints, and pieces of its collision hang on those; the
+// idDoor_Animated, but for those of the opening; see opening/opening_classes.h. The model's clips "open" and "close" move its joints, and pieces of its collision hang on those; the
 // entity itself stays where it is. angle() is how far it is open, from 0 to 1. It never closes by itself.
-class AnimatedDoorLogic : public DoorLogic {
+class JointDoorLogic : public DoorLogic {
 public:
     void use(World& world, Entity& self, EntityId user) override;
     const char* prompt(World& world, const Entity& self) override;

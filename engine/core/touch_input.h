@@ -21,6 +21,7 @@ public:
     Vec2 move() const;                       // x right, y forward; length <= 1
     Vec2 takeLook();                         // radians since the last call: x yaw (+left), y pitch (+up)
 
+    bool mirrored = false;  // the stick on the right, looking on the left
     float stickRadius = 60;
     float deadZone = 0.12f;
     float lookSensitivity = 0.0055f;  // radians per point

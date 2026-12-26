@@ -1,0 +1,141 @@
+#include "engine/game/play/stairs.h"
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+
+#include "engine/core/character_motion.h"
+#include "engine/game/play/solids.h"
+
+namespace rage::game {
+namespace {
+
+constexpr float kApart = 40;      // between two points of an edge
+constexpr float kOutside = 26;    // so far beyond the edge there is no more floor
+constexpr float kLow = 24, kHigh = 170, kFar = 260;
+constexpr float kDetour = 700;    // what the floor offers already may be so much longer
+constexpr int kLooks = 60, kTries = 3;  // for the same two areas
+constexpr float kFailed = 70;     // so close to where it did not work it will not either
+constexpr float kSame = 160;      // two ways up so close to each other are one
+constexpr float kPace = 400, kDt = 1.0f / 60;
+
+float flat(Vec3 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
+
+struct Edge {
+    uint32_t area;
+    Vec3 at;
+};
+
+}  // namespace
+
+std::vector<NavMesh::Join> findStairs(const NavMesh& nav, const SolidWorld& world) {
+    std::vector<Edge> edges;
+    for (uint32_t a = 0; a < nav.areaCount(); ++a) {
+        const size_t n = nav.cornerCount(a);
+        for (size_t i = 0; i < n; ++i) {
+            const Vec3 from = nav.corner(a, i), to = nav.corner(a, (i + 1) % n), d = to - from;
+            const float l = flat(d);
+            if (l < 8) continue;
+            const Vec3 out = Vec3{d.y, -d.x, 0} * (1 / l), in = out * -2.0f;
+            const int parts = std::max(1, int(l / kApart));
+            for (int k = 0; k < parts; ++k) {
+                const Vec3 p = from + d * ((float(k) + 0.5f) / float(parts));
+                const NavHit there = nav.nearest(p + out * kOutside, kOutside);
+                if (there && flat(there.position - p) > kOutside * 0.6f) continue;
+                edges.push_back({a, p + in});
+            }
+        }
+    }
+    // By squares, so that only neighbours are looked at.
+    std::map<std::pair<int, int>, std::vector<uint32_t>> squares;
+    const auto square = [](Vec3 p) { return std::pair<int, int>(int(std::floor(p.x / kFar)), int(std::floor(p.y / kFar))); };
+    for (uint32_t i = 0; i < edges.size(); ++i) squares[square(edges[i].at)].push_back(i);
+
+    struct Pair {
+        float far;
+        uint32_t low, high;
+    };
+    std::map<std::pair<uint32_t, uint32_t>, std::vector<Pair>> pairs;
+    for (uint32_t i = 0; i < edges.size(); ++i) {
+        const auto [x, y] = square(edges[i].at);
+        for (int sx = x - 1; sx <= x + 1; ++sx)
+            for (int sy = y - 1; sy <= y + 1; ++sy) {
+                const auto near = squares.find({sx, sy});
+                if (near == squares.end()) continue;
+                for (const uint32_t k : near->second) {
+                    const Vec3 d = edges[k].at - edges[i].at;
+                    const float far = flat(d);
+                    if (edges[k].area != edges[i].area && d.z > kLow && d.z < kHigh && far < kFar && far > d.z) pairs[{edges[i].area, edges[k].area}].push_back({far, i, k});
+                }
+            }
+    }
+
+    const LevelSolids solids(world);
+    const LevelSolids::Query query(solids, Mover::Player, kNoEntity);
+    MotionTuning tuning;
+    tuning.capsule.radius = 16, tuning.capsule.height = 88, tuning.stepHeight = 20, tuning.gravity = 1066, tuning.walkSpeed = kPace;
+    // Quickly tells most of what is none: the ground between the two rises about evenly.
+    const auto rises = [&](Vec3 from, Vec3 to) {
+        for (const float t : {0.5f, 0.25f, 0.75f}) {
+            const Vec3 p = from + (to - from) * t;
+            TraceHit hit;
+            if (!solids.trace(p + Vec3{0, 0, 45}, p - Vec3{0, 0, 45}, kContentsSolid | kContentsPlayerClip, hit) || hit.normal.z < 0.5f) return false;
+        }
+        return true;
+    };
+    const auto walks = [&](Vec3 from, Vec3 to) {
+        CharacterMotion who;
+        who.feet = from + Vec3{0, 0, 4}, who.grounded = true;
+        float nearest = flat(to - from);
+        int idle = 0;
+        for (int i = 0; i < 120 && idle < 8; ++i) {
+            const Vec3 d = to - who.feet;
+            const float left = flat(d);
+            if (left < 10) return std::fabs(d.z) < kLow;
+            who.step(kDt, Vec3{d.x, d.y, 0} * (kPace / left), 0, tuning, query);
+            idle = left < nearest - 0.5f ? 0 : idle + 1;
+            nearest = std::min(nearest, left);
+            if (who.feet.z < from.z - kLow) return false;
+        }
+        return false;
+    };
+
+    std::vector<NavMesh::Join> out;
+    NavScratch scratch;
+    NavPath path;
+    std::vector<std::pair<Vec3, Vec3>> failed;
+    NavOptions options;
+    options.moves = kNavWalkOnly;
+    std::vector<std::pair<std::pair<uint32_t, uint32_t>, std::vector<Pair>*>> order;
+    for (auto& [areas, list] : pairs) {
+        const size_t n = std::min(list.size(), size_t(kLooks));
+        std::partial_sort(list.begin(), list.begin() + std::ptrdiff_t(n), list.end(), [](const Pair& a, const Pair& b) { return a.far < b.far; });
+        list.resize(n);
+        order.push_back({areas, &list});
+    }
+    std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.second->front().far < b.second->front().far; });
+    for (const auto& [areas, list] : order) {
+        const Pair& best = list->front();
+        const Vec3 a = edges[best.low].at, b = edges[best.high].at;
+        if (std::any_of(out.begin(), out.end(), [&](const NavMesh::Join& j) { return length(j.start - a) < kSame && length(j.end - b) < kSame; })) continue;
+        float l = 0;
+        if (nav.findPath(a, b, options, scratch, path) && path.complete)
+            for (size_t k = 1; k < path.points.size(); ++k) l += length(path.points[k].position - path.points[k - 1].position);
+        if (l > 0 && l < best.far + kDetour) continue;
+        int tries = 0;
+        for (const Pair& p : *list) {
+            const Vec3 low = edges[p.low].at, high = edges[p.high].at;
+            if (tries >= kTries || std::any_of(failed.begin(), failed.end(), [&](const auto& f) { return length(f.first - low) < kFailed && length(f.second - high) < kFailed; }) || !rises(low, high)) continue;
+            ++tries;
+            if (!walks(low, high)) {
+                failed.push_back({low, high});
+                continue;
+            }
+            out.push_back({areas.first, areas.second, low, high});
+            break;
+        }
+    }
+    return out;
+}
+
+}  // namespace rage::game

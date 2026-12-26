@@ -18,9 +18,14 @@ struct BanditTraits {
     } low, high;
     float hideMin = 1.5f, hideMax = 3;            // seconds behind cover at a time
     float closeMelee = 80, movingMelee = 0;       // blows from a stand, and on the run, from this far
+    float mediumMelee = 0, longMelee = 0;         // of those with something long to hit with; 0: none
+    float meleeWaitMin = 0, meleeWaitMax = 0;     // seconds between blows
+    float leapLead = 0;                           // how much a leap allows for where the player is going, 0 to 1
     float leapChance = 0, leapMin = 0, leapMax = 0, leapWaitMin = 3, leapWaitMax = 6;
     float throwMin = 3, throwMax = 12;            // seconds between throws
     float throwError = 128;                       // units, at the most
+    // Chances from 0 to 1: to dive forward when shot at, and to stop for a show of rage or triumph.
+    float dives = 0, tauntsHit = 0, tauntsKill = 0, ragesHurt = 0;
     float punch = 0, kick = 0;                    // damage of blows without a weapon; 0: unknown
 
     struct Line {
@@ -32,7 +37,10 @@ struct BanditTraits {
 };
 
 // `edit` are the fields of an idAI2 entity, `prefix` says which gun it holds ("pistol", "rifle").
-BanditTraits readTraits(DeclLibrary& decls, const Field& edit, const std::string& prefix);
+BanditTraits readTraits(DeclLibrary& decls, const Field& edit, const std::string& prefix, int skill = 1);
+
+// Damage of a blow by the name of its decl; 0 if there is none.
+float damageOf(DeclLibrary& decls, const std::string& name);
 
 // Whether it fights the player on sight. Characters that belong to nobody do.
 bool hostileToPlayer(DeclLibrary& decls, const Field& edit);

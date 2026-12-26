@@ -29,11 +29,13 @@ private:
     std::unique_ptr<SoundEmitters> emitters_;
     std::unique_ptr<VehicleSound> car_;
     const void* carKind_ = nullptr;
+    std::vector<std::pair<const void*, std::unique_ptr<VehicleSound>>> others_;  // of the nearest other vehicles
     bool driving_ = false;
     Decl entities_;
     std::unordered_map<uint64_t, SoundHandle> voices_;  // people say one thing at a time
     std::unordered_map<std::string, std::vector<std::string>> lines_;
     uint32_t turn_ = 0;
+    std::vector<std::pair<SoundHandle, EntityId>> riding_;  // sounds that go along with a vehicle
 };
 
 }  // namespace rage::game

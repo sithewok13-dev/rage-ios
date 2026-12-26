@@ -85,8 +85,8 @@ public:
     // For CharacterMotion. `self` does not collide with its own body.
     class Query : public SolidQuery {
     public:
-        // Without `clips` only what is really there counts.
-        Query(const LevelSolids& s, Mover mover, EntityId self, bool clips = true) : s_(s), mover_(mover), self_(self), clips_(clips) {}
+        // Without `clips` only what is really there counts, and without `bodies` nobody is in the way.
+        Query(const LevelSolids& s, Mover mover, EntityId self, bool clips = true, bool bodies = true) : s_(s), mover_(mover), self_(self), clips_(clips), bodies_(bodies) {}
         bool deepest(const Capsule& c, Vec3 feet, float tolerance, Contact& out) const override;
         bool support(const Capsule& c, Vec3 feet, float reach, float minZ) const override;
 
@@ -94,12 +94,14 @@ public:
         const LevelSolids& s_;
         Mover mover_;
         EntityId self_;
-        bool clips_;
+        bool clips_, bodies_;
     };
 
     // The first thing on the way from a to b, bodies not included. `entity` tells which door or prop it was.
     bool trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, EntityId* entity = nullptr) const;
     bool sees(Vec3 a, Vec3 b) const;
+    // One more thing, at a fixed place relative to its entity: a part of an animated door.
+    void add(const World& level, EntityId entity, std::shared_ptr<const SolidShape> shape, Vec3 at, const Axis& turn);
     // Boxes of the props present that stop one of them, as obstacles for path finding.
     const std::vector<Aabb>& obstacles(Mover mover = Mover::Character) const { return obstacles_[size_t(mover)]; }
     size_t movingCount() const { return items_.size(); }
@@ -114,6 +116,10 @@ private:
         Axis axis;
         Aabb box;  // in the world
         bool present = false, blocksPaths = false, solid = true, piece = false;
+        Vec3 offset = {};  // from the entity
+        Axis turn = {};
+        Vec3 of = {};      // the entity's place then
+        Axis ofAxis = {};
     };
     void place(Item& i, const Entity& e);
 

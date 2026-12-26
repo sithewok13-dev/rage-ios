@@ -64,12 +64,15 @@ public:
     Story(const Story&) = delete;
     Story& operator=(const Story&) = delete;
 
-    // Where the campaign starts when the drive that opens the game is left out: next to Dan Hagar.
+    // Where the campaign starts when the drive that opens the game is left out: next to Dan Hagar. See newGameInArk.
     static constexpr const char* kFirstMap = "game/wasteland1/wasteland1";
     static constexpr const char* kFirstSpot = "player_start_dan_1";
 
     // Starts over in a level of choice. The layers come from the job that the game begins with.
     void newGame(const std::string& map = kFirstMap, const std::string& spot = kFirstSpot);
+    // From the very beginning: in the Ark, before the drive to Hagar.
+    static constexpr const char* kArkSpot = "player_start_ark";
+    void newGameInArk();
     // The same further on, for tests; see story_steps.h: these jobs come this far, one after the other, and then these
     // layers are on. No layers: those that the jobs lead to.
     void startAt(const std::string& map, const std::string& spot, const std::vector<std::pair<std::string, JobState>>& jobs, const std::set<std::string>& layers);
@@ -103,11 +106,17 @@ public:
     bool canTake(const World& world, EntityId item) const;
     int count(const std::string& item) const;
     void give(const std::string& item, int count);
+    // The same for something that comes from outside, with what belongs to it: guns for the vehicle bring their rounds.
+    // `tell` makes notices of it.
+    void receive(const std::string& item, int count, bool tell = true);
     int gameState(const std::string& name) const;
     void setGameState(const std::string& name, int value);
     // Messages that have been heard and are not said again.
     std::set<std::string>& heard() { return heard_; }
     const std::set<std::string>& factions() const { return factions_; }  // that accepted the player
+    // A race ("races/dusty8/forward/timetrial") was run: what the player gets for that place; 0: he did not finish. Without
+    // a level there is no world.
+    void raceOver(const std::string& race, int place, World* world = nullptr);
     std::vector<Notice> takeNotices() { return std::exchange(notices_, {}); }
     Objective objective(World& world);
     double playSeconds() const { return playSeconds_; }
@@ -131,9 +140,9 @@ private:
     };
     void state(StateIo& io);
     SaveInfo info(int64_t now);
-    const Interactions& interactions(const std::string& decl);
+    const Interactions& interactions(const std::string& decl, const std::string& npcName);
     int waitingFor(World& world, const std::string& job);  // how many jobs of this level need that one before
-    Objective objectiveOf(World& world, const std::string& note);
+    Objective objectiveOf(World& world, const std::string& note, bool outside = false);
     const std::string& placeOf(World& world, const std::string& job);
     const std::string& placeAfter(World& world, const std::string& note);
     static std::string behind(World& world, std::set<std::string> front);
