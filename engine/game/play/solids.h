@@ -63,6 +63,7 @@ using ShapeSource = std::function<std::shared_ptr<const SolidShape>(const std::s
 ShapeSource shapesFromGame(const GameData& game);
 std::shared_ptr<const SolidShape> makeShape(BcmModel model);
 std::shared_ptr<const SolidShape> boxShape(const Aabb& box);
+std::shared_ptr<const SolidShape> scaledShape(const SolidShape& shape, Vec3 scale);  // null if that is no scale
 
 class LevelSolids {
 public:
@@ -107,6 +108,7 @@ public:
     Aabb boxOf(EntityId entity) const;  // of what is solid about a thing, in the world; not valid if nothing is
     EntityId under(const Capsule& c, Vec3 feet) const;  // the thing, not the level, that somebody stands on
     bool trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, EntityId* entity = nullptr) const;
+    bool shootsPast(Vec3 a, Vec3 b) const;  // whether a bullet gets there
     bool sees(Vec3 a, Vec3 b) const;
     // One more thing, at a fixed place relative to its entity: a part of an animated door.
     void add(const World& level, EntityId entity, std::shared_ptr<const SolidShape> shape, Vec3 at, const Axis& turn);

@@ -16,12 +16,13 @@ bool Bot::arrived(Vec3 goal, float within) const {
 Bandit* Bot::nearest(bool seen) const {
     Bandit* best = nullptr;
     float distance = 1e9f;
+    const auto open = [&](Vec3 p) { return game_.solids().sees(game_.playerEye(), p) && game_.solids().shootsPast(game_.playerEye(), p); };
     for (const std::unique_ptr<Bandit>& b : game_.bandits()) {
         const Entity* e = game_.world().get(b->entity());
         // Those flying past on a balloon are not worth the rounds.
         if (!e || !e->present() || b->dead() || b->friendly() || e->bindParent != kNoEntity) continue;
         const float d = length(b->feet() - game_.playerFeet());
-        if (d >= distance || (seen && (d > (closer_ > 0 ? 900 : 2200) || (!game_.solids().sees(game_.playerEye(), b->chest()) && !game_.solids().sees(game_.playerEye(), b->eye()))))) continue;
+        if (d >= distance || (seen && (d > (closer_ > 0 ? 900 : 2200) || (!open(b->chest()) && !open(b->eye()))))) continue;
         best = b.get(), distance = d;
     }
     return best;
@@ -294,7 +295,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         // Shots that do nothing for a while: he is too far away.
         vain_ = hud.hitMark > 0 ? 0 : vain_ + kStep;
         if (vain_ > 6) vain_ = 0, closer_ = 8;
-        Vec3 at = game_.solids().sees(game_.playerEye(), enemy->chest()) ? enemy->chest() : enemy->feet() + (enemy->eye() - enemy->feet()) * 0.88f;
+        Vec3 at = game_.solids().sees(game_.playerEye(), enemy->chest()) && game_.solids().shootsPast(game_.playerEye(), enemy->chest()) ? enemy->chest() : enemy->feet() + (enemy->eye() - enemy->feet()) * 0.88f;
         if (careful) headOf(*enemy, at);
         const Vec3 d = at - game_.playerEye();
         turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
@@ -307,6 +308,13 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
             const float wide = std::max(0.04f, 14 / std::max(60.0f, length(d)));
             in.fire = watching_ > 0.3f && off < wide && hud.clip > 0 && !hud.reloading && std::fmod(watching_, 0.75f) < 0.5f;
         } else if (watching_ > 0.3f && off < 0.04f && trigger_ <= 0 && hud.clip > 0 && !hud.reloading) in.fire = true, trigger_ = 0.32f;
+        // What bursts is not for somebody close by.
+        const WeaponDef& gun = game_.gun().def();
+        if (ProjectileDef what; !gun.hitscan && readProjectile(*game_.assets().decls, gun.projectile, what) && what.blast > 0 && length(d) < 1.3f * what.blastRadius) {
+            in.fire = false;
+            if (change_ <= 0 && hud.ammoKinds > 1) in.nextAmmo = true, change_ = 1.5f;
+            else if (change_ <= 0) in.nextWeapon = true, change_ = 1.5f;
+        }
         if (strafeFor_ <= 0) strafe_ = -strafe_, strafeFor_ = 0.9f;
         in.right = strafe_ * 0.8f;
         if (length(d) < 220) in.forward = -1;
@@ -316,6 +324,14 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         if (game_.assets().nav.nearest(feet, 20)) {
             if (!room(side * (in.right > 0 ? 1.0f : -1.0f))) in.right = 0;
             if (in.forward < 0 && !room(ahead * -1)) in.forward = 0;
+        } else {
+            const auto floor = [&](Vec3 way) {
+                TraceHit hit;
+                const Vec3 to = feet + way * 45 + Vec3{0, 0, 30};
+                return game_.solids().trace(to, to - Vec3{0, 0, 130}, kContentsSolid | kContentsPlayerClip, hit);
+            };
+            if (!floor(side * (in.right > 0 ? 1.0f : -1.0f))) in.right = 0;
+            if (in.forward < 0 && !floor(ahead * -1)) in.forward = 0;
         }
         in.reload = hud.clip <= 0 && hud.reserve > 0 && !hud.reloading;
         path_.points.clear();

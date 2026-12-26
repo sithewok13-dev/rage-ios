@@ -105,6 +105,21 @@ TEST(the_bomb_car_goes_where_nobody_walks) {
     CHECK(!g.way.way({500, 0, 0}).empty() && length(g.way.way({500, 0, 0}).back() - store) < 100);
 }
 
+TEST(what_lies_in_a_niche_is_reached_from_before_it) {
+    // A hole in a wall, behind a lip that is too high to step over.
+    Ground g({{{-900, -900, -50}, {900, 900, 0}}, {{100, -900, 0}, {200, -40, 200}}, {{100, 40, 0}, {200, 900, 200}}, {{100, -40, 0}, {110, 40, 45}}, {{190, -40, 0}, {200, 40, 200}}});
+    const std::vector<Vec3> w = g.find({-600, 300, 0}, {150, 0, 0});
+    CHECK(lengthOf(w) > 750 && lengthOf(w) < 1000);
+}
+
+TEST(one_drops_down_from_a_ledge_but_not_from_a_roof) {
+    for (const float high : {200.f, 300.f}) {
+        Ground g({{{-900, -300, -50}, {900, 300, 0}}, {{-900, -300, 0}, {0, 300, high}}});
+        CHECK(g.find({-600, 0, high}, {500, 0, 0}).empty() == (high > 250));
+        CHECK(g.find({500, 0, 0}, {-600, 0, high}).empty());
+    }
+}
+
 TEST(what_is_fenced_in_is_reached_as_far_as_the_fence) {
     // A cage, with walls too high to climb.
     Ground g({{{-900, -900, -50}, {900, 900, 0}}, {{190, -110, 0}, {200, 110, 200}}, {{400, -110, 0}, {410, 110, 200}}, {{190, -110, 0}, {410, -100, 200}}, {{190, 100, 0}, {410, 110, 200}}});

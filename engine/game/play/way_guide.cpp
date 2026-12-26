@@ -96,7 +96,14 @@ bool WayGuide::onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked,
             if (there) break;
         }
     there |= close;
-    for (const NavPoint& p : path.points) out.push_back(p.position);
+    size_t first = 0;
+    // Where there is a hole in the floor they know, it begins beside it: not behind whoever stands there already.
+    for (size_t i = 1; i < path.points.size() && i < 4; ++i) {
+        const Vec3 a = path.points[i - 1].position, way = path.points[i].position - a, off = from - a;
+        const float l = flat(way), on = l > 0 ? (off.x * way.x + off.y * way.y) / l : 0;
+        if (on > 1 && on < l && std::fabs(off.x * way.y - off.y * way.x) / l < 2 * kBody && std::fabs(off.z) < kLevel) first = i;
+    }
+    for (size_t i = first; i < path.points.size(); ++i) out.push_back(path.points[i].position);
     return there;
 }
 

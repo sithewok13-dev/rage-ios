@@ -140,6 +140,27 @@ TEST(doors_and_props_block_until_they_move) {
     CHECK(r.game->playerFeet().x < -220);
 }
 
+TEST(things_are_as_solid_as_they_are_large) {
+    Rig r;
+    // The crate is 60 wide and 90 high. Its model may also lie beside its origin.
+    r.assets.shapes = [](const std::string&) { return makeShape(boxes({{{170, -30, 0}, {230, 30, 90}}})); };
+    const std::string model = "renderModelInfo = { model = \"test/crate\"; scale = { x = 2; y = 2; } }";
+    CHECK(r.start(entity("crate", "idStaticEntity", at(0, 0, 0) + model)));
+    const Aabb box = r.game->solids().boxOf(r.game->world().find("crate")->id);
+    CHECK_NEAR(box.min.x, 340, 1);
+    CHECK_NEAR(box.max.x, 460, 1);
+    CHECK_NEAR(box.max.y, 60, 1);
+    CHECK_NEAR(box.max.z, 90, 1);
+    TraceHit hit;
+    CHECK(r.game->solids().trace({250, 0, 40}, {600, 0, 40}, kContentsSolid, hit) && std::fabs(hit.position.x - 340) < 1);
+    CHECK(!r.game->solids().trace({200, -200, 40}, {200, 200, 40}, kContentsSolid, hit));
+    CHECK(!scaledShape(*r.assets.shapes(""), {1, 0, 1}));
+    GameInput in;
+    in.forward = 1;
+    r.run(4, in);
+    CHECK(r.game->playerFeet().x > 300 && r.game->playerFeet().x < 340);
+}
+
 TEST(jumping_works_uphill_and_when_wedged) {
     struct Slope : SolidQuery {
         Vec3 n = normalize(Vec3{-0.4f, 0, 1});
@@ -404,6 +425,16 @@ TEST(a_shot_calls_bandits_and_clubs_need_reach) {
     CHECK(r.game->hud().health < 100);
 }
 
+TEST(a_bandit_goes_round_what_only_stops_bullets) {
+    Rig r({{{200, -200, 0}, {240, 200, 200}, kContentsShotClip}});
+    GameOptions o;
+    o.damageToPlayer = 0.1f;
+    CHECK(r.start(entity("guy", "idAI2", at(700, 0, 0) + facing(-1, 0) + carries("weapon/rifle")), o));
+    CHECK(r.game->solids().sees({700, 0, 60}, {0, 0, 60}) && !r.game->solids().shootsPast({700, 0, 60}, {0, 0, 60}) && r.game->solids().shootsPast({700, 0, 60}, {300, 0, 60}));
+    r.run(12);
+    CHECK(r.bandit("guy").fighting() && r.bandit("guy").feet().x < 260 && r.logged("Damaged player1") > 0);
+}
+
 TEST(player_dies_and_comes_back) {
     Rig r;
     GameOptions o;
@@ -419,6 +450,36 @@ TEST(player_dies_and_comes_back) {
     r.game->placePlayer({20000, 0, 0}, 0);
     r.run(9);
     CHECK(r.logged("respawn") >= 2 && std::fabs(r.game->playerFeet().x) < 5000);
+}
+
+TEST(who_dies_again_and_again_is_helped) {
+    Rig r;
+    CHECK(r.start(entity("guy", "idAI2", at(500, 0, 0) + facing(-1, 0) + carries("weapon/rifle"))));
+    const EntityId guy = r.bandit("guy").entity();
+    // With an empty gun, shot into the air; the other one hurt.
+    const auto die = [&] {
+        r.game->placePlayer(r.game->playerFeet(), kPi);
+        for (int i = 0; i < 2000 && r.game->hud().clip + r.game->hud().reserve > 0; ++i) {
+            GameInput in;
+            in.fire = r.game->hud().clip > 0 && i % 2 == 0, in.reload = r.game->hud().clip == 0 && i % 40 == 0;
+            r.run(0.1, in);
+            r.game->world().get(r.game->world().player())->actor->health = 100;
+        }
+        CHECK(r.game->hud().clip + r.game->hud().reserve == 0);
+        r.game->world().damage(r.game->world().player(), 1e6f, kNoEntity);
+        r.game->world().get(guy)->actor->health = 7;
+        r.game->respawn();
+        return r.game->world().get(guy)->actor->health;
+    };
+    const auto rounds = [&] { return r.game->hud().clip + r.game->hud().reserve; };
+    const int clip = r.game->gun().def().clipSize;
+    CHECK(die() > 7 && rounds() == 2 * clip);
+    CHECK(die() > 7 && rounds() == 2 * clip);
+    CHECK(die() == 7 && rounds() == 5 * clip);
+    // Elsewhere it begins anew.
+    r.game->placePlayer({-4000, 0, 0}, 0);
+    r.run(25);
+    CHECK(die() > 7 && rounds() == 2 * clip);
 }
 
 TEST(who_is_back_has_some_peace_and_rounds) {

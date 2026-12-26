@@ -9,12 +9,14 @@ namespace {
 
 constexpr float kSquare = 32;
 constexpr float kStepUp = 20, kHead = 70, kSide = 12;
-constexpr float kDrop = 130, kDropCost = 250, kLinkCost = 200, kShutCost = 8000, kForGoodCost = 100000;
+constexpr float kDrop = 230, kDropCost = 250, kLinkCost = 200, kShutCost = 8000, kForGoodCost = 100000;
 constexpr float kFloor = 0.6f;      // how level the ground must be
 constexpr float kAround = 96;       // how near one has to come to the goal
 constexpr float kNear = 320;        // to look whether that was it; more than any lift is wide
 constexpr float kMoved = 120;       // a goal that moved less is still the same
 constexpr float kRoundFence = 400;  // as far as this from the goal, if the fence has to do
+constexpr size_t kNiche = 12;         // squares that lead nowhere else
+constexpr float kBeforeNiche = 130, kNicheHigh = 100;
 constexpr float kOffTheWay = 150;  // further from the last way it is no use any more
 constexpr float kCarCost = 4;       // so the player walks as far as there is a way
 constexpr float kCarHead = 26;      // the bomb car goes under what is higher than this
@@ -90,7 +92,7 @@ void FloorWay::seek(const SolidWorld& world, Vec3 goal, const Links& lifts, cons
 void FloorWay::begin(float around, bool seen) {
     // Whoever stands behind a counter or on a box is reached from in front of it.
     const bool car = to_ == To::ByCar;
-    const float eye = car ? 20 : 50, above = seen ? eye : 200;
+    const float eye = car ? 20 : 50, above = seen || to_ != To::Near ? eye : 200;
     const int n = int(around / kSquare);
     for (int x = -n; x <= n; ++x)
         for (int y = -n; y <= n; ++y) {
@@ -244,10 +246,12 @@ void FloorWay::step(Vec3 from, int work) {
         std::pop_heap(queue_.begin(), queue_.end(), std::greater<>());
         const int32_t c = queue_.back().second;
         queue_.pop_back();
-        if (std::exchange(cells_[size_t(c)].closed, true)) continue;
+        const bool known = std::exchange(cells_[size_t(c)].closed, true);
         if (cells_.size() > kMostCells) return queue_.clear();
-        expand(c);
+        if (!known) expand(c);
         if (queue_.empty() && to_ == To::Near && !std::exchange(wide_, true)) begin(kRoundFence, false);
+        // It lies in a niche or behind a lid: from before that. Whoever could only fall into it from above does not count.
+        if (queue_.empty() && to_ != To::Near && !wide_ && size_t(std::count_if(cells_.begin(), cells_.end(), [&](const Cell& o) { return o.at.z < cells_.front().at.z + kNicheHigh; })) < kNiche) wide_ = true, begin(kBeforeNiche, false);
         if (lengthSq(cells_[size_t(c)].at - from) < kNear * kNear && cellAt(from) >= 0) return;
     }
 }

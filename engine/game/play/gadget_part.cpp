@@ -467,7 +467,7 @@ private:
         for (const auto& b : g.bandits()) {
             const Entity* e = g.world().get(b->entity());
             if (!e || !e->present() || b->dead() || length(b->chest() - p.eye()) > range) continue;
-            p.foes.push_back({b->entity(), b->chest(), g.solids().sees(p.eye(), b->chest())});
+            p.foes.push_back({b->entity(), b->chest(), g.solids().sees(p.eye(), b->chest()) && g.solids().shootsPast(p.eye(), b->chest())});
         }
         for (const Target* t : g.targets())
             if (t->hostile() && t->entity() != kNoEntity && length(t->middle() - p.eye()) < range) p.foes.push_back({t->entity(), t->middle(), g.solids().sees(p.eye(), t->middle())});

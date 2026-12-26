@@ -76,3 +76,19 @@ TEST(a_script_sends_a_lift_by_speed_and_by_time) {
     CHECK_NEAR(scriptMember(r.world, lever, "state").number, 200, 0.5);
     CHECK(scriptComplaints(r.world).empty());
 }
+
+TEST(a_script_turns_a_lift_to_where_it_stops) {
+    Rig r;
+    useLevelScript(r.world, "void down( entity activatedEntity, entity activator ) { $lift.setParmsForTime( 2, 0, 0 ); $lift.moveTo( $below ); sys.wait( 0.5 ); $lift.setParmsForTime( 1, 0, 0 ); $lift.rotateTo( $below.getAngles() ); }\n");
+    // The shorter way there is over 180 degrees.
+    CHECK(r.load(entity("world", "idWorldspawn", "") + relay("go", "down") + entity("lift", "idMover", at(0, 0, 500) + "spawnOrientation = { mat = { mat[0] = { x = -0.9848; y = 0.1736; } mat[1] = { x = -0.1736; y = -0.9848; } mat[2] = { z = 1; } } }") +
+                 entity("below", "idInfo", at(0, 0, 0) + "spawnOrientation = { mat = { mat[0] = { x = -0.9848; y = -0.1736; } mat[1] = { x = 0.1736; y = -0.9848; } mat[2] = { z = 1; } } }")));
+    r.steps(2);
+    r.world.activateByName("go", kNoEntity);
+    r.steps(60);
+    const Entity& lift = *r.world.find("lift");
+    CHECK(lift.axis.x.x < -0.99f && lift.origin.z > 100);  // on the way
+    r.steps(90);
+    CHECK(length(lift.axis.x - Vec3{-0.9848f, -0.1736f, 0}) < 0.01f && std::fabs(lift.origin.z) < 1);
+    CHECK(scriptComplaints(r.world).empty());
+}
