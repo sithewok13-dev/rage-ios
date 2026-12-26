@@ -325,27 +325,3 @@ TEST(a_boost_and_the_monocular) {
     r.run(0.5);
     CHECK_NEAR(r.game->view().fovY, wide, 0.01);
 }
-
-TEST(who_is_badly_hurt_hears_his_heart_and_sees_red) {
-    Yard r;
-    r.files["playerprops/player/default"] = "{ edit = { sounds = { sndHeartBeatLub = \"lub\"; sndHeartBeatDub = \"dub\"; sndBreatheHeavy = \"gasp\"; sndBreatheSprinting = \"pant\"; sndAlmostDead = \"drone\"; } } }";
-    CHECK(r.start(""));
-    const auto heard = [&] {
-        std::map<std::string, int> all;
-        for (const SoundCue& c : r.game->takeSounds()) ++all[c.kind == SoundCue::Kind::Play ? c.sound : "stop"];
-        return all;
-    };
-    r.run(2);
-    CHECK(r.hud().wounds == 0 && heard().count("lub") == 0);
-    Actor& self = *r.game->world().get(r.game->world().player())->actor;
-    const float whole = self.health;
-    self.health = whole * 0.1f;  // some of it comes back within the three seconds
-    r.run(3);
-    auto s = heard();
-    CHECK(s["lub"] >= 3 && std::abs(s["lub"] - s["dub"]) <= 1 && s["gasp"] == 1 && s["drone"] == 1 && s["pant"] == 0);
-    CHECK(r.hud().wounds > 0.3f && r.hud().wounds <= 1);
-    self.health = whole;
-    r.run(3);
-    s = heard();
-    CHECK(s["stop"] >= 1 && s["lub"] <= 1 && r.hud().wounds == 0);
-}

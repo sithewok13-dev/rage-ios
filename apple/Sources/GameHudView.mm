@@ -18,7 +18,6 @@ static NSString* text(const std::string& s) {
     CAShapeLayer* _cross;
     CAShapeLayer* _hit;
     CAShapeLayer* _hurt;
-    CAGradientLayer* _wounds;
     CALayer* _healthBack;
     CALayer* _healthBar;
     UILabel* _health;
@@ -44,14 +43,6 @@ static NSString* text(const std::string& s) {
         _fade.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         _fade.backgroundColor = UIColor.blackColor;
         _fade.alpha = 0;
-        // Red from the corners inwards, over the picture and under everything else.
-        _wounds = [CAGradientLayer layer];
-        _wounds.type = kCAGradientLayerRadial;
-        _wounds.colors = @[ (id)[UIColor colorWithRed:0.35 green:0 blue:0 alpha:0].CGColor, (id)[UIColor colorWithRed:0.4 green:0 blue:0 alpha:0.25].CGColor, (id)[UIColor colorWithRed:0.3 green:0 blue:0 alpha:0.85].CGColor ];
-        _wounds.locations = @[ @0.45, @0.7, @1 ];
-        _wounds.startPoint = CGPointMake(0.5, 0.5), _wounds.endPoint = CGPointMake(1.15, 1.15);
-        _wounds.opacity = 0;
-        [self.layer addSublayer:_wounds];
         _tube = [self line:0 color:UIColor.clearColor];
         _tube.fillColor = UIColor.blackColor.CGColor;
         _tube.fillRule = kCAFillRuleEvenOdd;
@@ -152,7 +143,6 @@ static NSString* text(const std::string& s) {
     _offerTitle.frame = CGRectMake(18, 10, width - 36, 28);
     _offerText.frame = CGRectMake(18, 42, width - 36, _offer.bounds.size.height - 52);
     for (CAShapeLayer* l in @[ _cross, _hit, _hurt, _tube, _lines, _gauge ]) l.position = CGPointMake(middle, CGRectGetMidY(self.bounds));
-    _wounds.frame = self.bounds;
     _shownGap = -1;
     CGMutablePathRef x = CGPathCreateMutable();
     for (int i = 0; i < 4; ++i) {
@@ -237,7 +227,6 @@ static void put(UILabel* label, NSString* s) {
     _hit.opacity = out ? 0 : hud.hitMark;
     _hit.strokeColor = (hud.killMark ? UIColor.systemRedColor : UIColor.whiteColor).CGColor;
     _hurt.opacity = hud.hurt;
-    _wounds.opacity = rage::clampf(hud.wounds, 0, 1);
     _hurt.affineTransform = CGAffineTransformMakeRotation(-hud.hurtYaw);
     const CGFloat part = hud.maxHealth > 0 ? rage::clampf(hud.health / hud.maxHealth, 0, 1) : 0;
     const CGRect back = _healthBack.frame;

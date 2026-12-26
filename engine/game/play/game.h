@@ -89,7 +89,6 @@ struct SoundCue {
 
 struct HudState {
     float health = 100, maxHealth = 100;
-    float wounds = 0;            // 0..1: how red the edge of the picture is
     int clip = 0, reserve = 0, bandages = 0;
     float spread = 0;            // radians; for the crosshair
     float aim = 0;               // 0 hip .. 1 down the sights
@@ -409,7 +408,6 @@ public:
     void hum(uint64_t key, const std::string& sound, Vec3 at, float volume, float pitch) { hums_.push_back({key, &sound, at, volume, pitch}); }
     const std::vector<Hum>& hums() const { return hums_; }
     void sound(SoundCue cue) { sounds_.push_back(std::move(cue)); }
-    bool watching() const { return film_.running; }  // a cinematic of the level
     void silence(uint64_t owner);  // stops what goes on and on of its sounds
     void voice(const std::string& name, Vec3 at, uint64_t owner);
     void speak(const std::string& sample, Vec3 at, uint64_t owner);  // one recording; empty: be quiet
