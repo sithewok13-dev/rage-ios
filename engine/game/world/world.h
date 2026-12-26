@@ -140,6 +140,7 @@ struct Entity {
     bool removed = false;  // for good, whatever the layers do
     bool hidden = false;
     bool thinking = false;  // gets tick(); see World::think
+    bool passable = false; // a script made it so that one can walk and reach through it
     bool activatable = true;  // otherwise nothing sets it off, nor does it notice who touches it
     Vec3 origin;
     Axis axis;

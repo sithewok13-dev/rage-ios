@@ -329,7 +329,7 @@ void LevelSolids::follow(const World& level) {
     bool changed = false;
     for (Item& i : items_) {
         const Entity& e = level.entities()[size_t(i.entity)];
-        const bool here = e.present() && !(e.logic && e.logic->passable());
+        const bool here = e.present() && !e.passable && !(e.logic && e.logic->passable());
         changed |= i.present != here;
         i.present = here;
         if (!i.present) continue;

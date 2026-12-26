@@ -17,7 +17,7 @@ using Value = ScriptValue;
 
 // The maps whose scripts run. The ones that are not here have their missions written by hand in entities_script.cpp and
 // other files; both at once would do everything twice.
-const char* const kMaps[] = {"game/wasteland1/bash_tv", "game/wasteland1/well", "game/wasteland2/plaza"};
+const char* const kMaps[] = {"game/wasteland1/bash_tv", "game/wasteland1/well", "game/wasteland2/plaza", "game/wasteland2/distillery"};
 
 constexpr int kMostSteps = 50000;     // of one thread before it has to wait for the next step of the world
 constexpr size_t kMostThreads = 1000;
@@ -152,6 +152,10 @@ public:
         run(world, t);
         return t.dead ? t.result : Value();
     }
+    bool solid(EntityId id) const {
+        const auto h = harm_.find(id);
+        return h == harm_.end() || h->second.solid;
+    }
     bool has(EntityId on, const char* method) const {
         const auto o = objects_.find(on);
         return o != objects_.end() && p_.method(o->second.type, method) >= 0;
@@ -202,10 +206,10 @@ public:
 
     void state(StateIo& io) override {
         if (io.reading() && io.left() <= 1) return;  // saved when nobody ran the script yet
-        uint8_t version = 2;
+        uint8_t version = 3;
         uint64_t hash = p_.hash();
         io.io(version), io.io(hash);
-        if (version != 2 || hash != p_.hash()) return io.fail();
+        if (version < 2 || version > 3 || hash != p_.hash()) return io.fail();
         io.io(ran_), io.io(lastThread_), io.io(held_), io.io(shade_);
         std::vector<Value> globals = globals_;
         valuesState(io, globals);
@@ -217,7 +221,10 @@ public:
         mapState(io, motions_, 100, [&](ScriptMotion& m) { m.state(io); });
         mapState(io, speakers_, 6, [&](Speaker& s) { io.io(s.sound), io.io(s.loops), io.io(s.on); });
         mapState(io, targets_, 4, [&](std::vector<std::string>& t) { io.io(t); });
-        mapState(io, harm_, 2, [&](Harm& h) { io.io(h.takes), io.io(h.loses); });
+        mapState(io, harm_, 2, [&](Harm& h) {
+            io.io(h.takes), io.io(h.loses);
+            if (version > 2) io.io(h.solid);
+        });
         size_t n = 0;
         for (const Thread& t : threads_) n += !t.dead;
         n = io.count(n, 20);
@@ -256,6 +263,7 @@ public:
 private:
     struct Harm {
         bool takes = true, loses = true;
+        bool solid = true;  // what is not is out of the way of a hand that reaches for something behind it
     };
 
     template <class V, class F>
@@ -590,6 +598,7 @@ private:
 
     void harm(Entity& e, Harm h) {
         harm_[e.id] = h;
+        e.passable = !h.solid;
         if (e.actor) e.actor->unhurt = !h.takes || !h.loses;
     }
     Harm harmOf(const Entity& e) const {
@@ -659,6 +668,7 @@ private:
         }
         if (name == "rotate") return motionOf(*e).spin(world, *e, vector(a, 0)), Value();
         if (name == "rotateOnce") return motionOf(*e).turnBy(world, *e, vector(a, 0)), Value();
+        if (name == "sway") return motionOf(*e).sway(world, *e, float(number(a, 0)), float(number(a, 1)), vector(a, 2)), Value();
         if (name == "rotateUpTo" || name == "rotateDownTo") return motionOf(*e).turnTo(world, *e, int(number(a, 0)), float(number(a, 1)), name == "rotateUpTo"), Value();
         if (name == "stopMoving" || name == "stopSpline") return motionOf(*e).stopMoving(), Value();
         if (name == "stopRotating") return motionOf(*e).stopTurning(), Value();
@@ -755,6 +765,11 @@ private:
             return Value::of(e->origin + Vec3{0, 0, e->actor ? e->actor->box.max.z * part : 0});
         }
         if (name.rfind("action_", 0) == 0) return act(world, t, *e, name, a), Value();
+        if (name == "removeInventoryItem") {
+            const double n = std::min(number(a, 1, 1), double(on == world.player() ? world.playerQuery().itemCount(text(a, 0)) : 0));
+            if (n >= 1) world.emit(Event::Type::JobReward, on, kNoEntity, "JOBREWARD_ITEM_REMOVE", text(a, 0), float(n));
+            return {};
+        }
         if (name == "getHealth") return Value::of(e->actor ? double(e->actor->health) : 0.0);
         // What is seen and heard.
         if (name == "startSoundShader") return tell(world, on, "script sound " + text(a, 1), text(a, 0)), Value::of(double(kSound));
@@ -799,6 +814,10 @@ private:
         if (name == "setAngularVelocity") return {};  // what is thrown tumbles by itself
         // Nothing here asks what a thing is made of.
         if (name == "getContents") return Value::of(0.0);
+        if ((name == "addContentsFlag" || name == "removeContentsFlag") && (int64_t(number(a, 0)) & script_constant::kSolid)) {
+            Harm h = harmOf(*e);
+            return h.solid = name == "addContentsFlag", harm(*e, h), Value();
+        }
         if (name == "setContents" || name == "addContentsFlag" || name == "removeContentsFlag" || name == "setShaderParm") return {};
         complain("." + name);
         return {};
@@ -845,7 +864,7 @@ private:
         if (link_->machine) link_->machine->callFunction(world, function_.empty() ? self.fields.text("call") : function_, self.id, activator);
     }
     const char* prompt(World& world, const Entity& self) override {
-        if (!link_->machine || !link_->machine->has(self.id, "use")) return nullptr;
+        if (!link_->machine || !link_->machine->has(self.id, "use") || !link_->machine->solid(self.id)) return nullptr;
         return link_->machine->ask(world, self.id, "isCrosshairDisabled", {Value::ofEntity(world.player()), Value::of(1.0)}).truth() ? nullptr : "Use";
     }
     void use(World& world, Entity& self, EntityId user) override {
