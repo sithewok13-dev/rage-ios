@@ -181,7 +181,7 @@ public:
     Vec3 middle() const override { return vehicle.middle(); }
     float radius() const override { return 30; }
     bool hostile() const override { return false; }
-    bool ofPlayer() const override { return !off; }
+    // Not ofPlayer(): with all of them aiming at it, it never got to anybody.
     bool hitBy(Vec3 a, Vec3 b, float& fraction, Vec3& normal) const override { return meets(a, b, vehicle.position(), 14, 22, fraction, normal); }
     void struck(Game& g, const Harm& harm, Vec3, Vec3, EntityId by) override {
         if (by != g.world().player() && (health -= harm.damage) <= 0) off = true;
