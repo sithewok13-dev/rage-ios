@@ -13,6 +13,8 @@ namespace {
 
 // Guesses, for a phone.
 constexpr size_t kMostParticles = 420;     // made in one picture for what the level has
+constexpr float kMostCovered = 1.6f;       // of the picture by them, each pixel counted as often as it is drawn
+constexpr float kFills = 0.45f;            // of the picture by one of them: from half of this on it is thinner
 constexpr size_t kMostKinds = 160;         // of particle effects in a level
 constexpr float kNearest = 900, kFarthest = 7000;  // how far they are seen, by how large they are
 constexpr float kFarPerReach = 22;
@@ -238,6 +240,29 @@ class EffectsPart : public GamePart {
 
     static float farOf(const Emitter& m) { return clampf(m.reach * kFarPerReach, kNearest, kFarthest); }
 
+    // Smoke right before the eyes covers everything, costs the most, and is hardly seen. Returns how much is covered.
+    static float thin(DynamicFrame& frame, size_t from, Vec3 eye, Vec3 forward, float fovY) {
+        const float high = 2 * std::tan(fovY * 0.5f);
+        const Vec3 right = normalize(cross(forward, {0, 0, 1}), {0, 1, 0});
+        float all = 0;
+        size_t kept = from;
+        for (size_t i = from; i < frame.sprites.size(); ++i) {
+            Sprite o = frame.sprites[i];
+            const float away = dot(o.position - eye, forward);
+            if (away < 1) continue;
+            const float part = o.size / (away * high), covers = part * part * o.aspect / 1.8f;
+            o.color.w *= clampf(2 - 2 * covers / kFills, 0, 1);
+            if (!(o.color.w > 0.004f)) continue;
+            // Of it, what is in the picture.
+            const Vec3 d = o.position - eye;
+            const auto inside = [](float at, float half, float edge) { return std::max(0.0f, std::min(at + half, edge) - std::max(at - half, -edge)); };
+            all += inside(dot(d, right) / (away * high), part * 0.5f, 0.9f) * inside(dot(d, cross(right, forward)) / (away * high), part * 0.5f * o.aspect, 0.5f) / 1.8f;
+            frame.sprites[kept++] = o;
+        }
+        frame.sprites.resize(kept);
+        return all;
+    }
+
     void draw(Game& g, DynamicFrame& frame, float ahead) override {
         const GameView v = g.view();
         const Vec3 forward = forwardFromAngles(v.yaw, v.pitch);
@@ -279,15 +304,19 @@ class EffectsPart : public GamePart {
             if (body) p.at = body->chest();
             made += drawParticles(*r.particle, p, frame);
         }
+        float covered = 0;
         for (const auto& [d, i] : near) {
-            if (made > kMostParticles) break;
+            if (made > kMostParticles || covered > kMostCovered) break;
             const Emitter& m = emitters_[i];
             const Entity& e = *g.world().get(m.id);
             p.at = e.origin, axesOf(e.axis, p.axis);
             p.age = m.age + late, p.ended = m.ended, p.seed = uint32_t(m.id) * 7919, p.spread = m.spread, p.color = m.color;
             // They come up with distance, not at once.
             p.color.w *= clampf((1 - std::sqrt(d) / farOf(m)) * 5, 0, 1);
-            made += drawParticles(*m.def, p, frame);
+            const size_t from = frame.sprites.size();
+            drawParticles(*m.def, p, frame);
+            covered += thin(frame, from, v.eye, forward, v.fovY);
+            made += frame.sprites.size() - from;
         }
     }
 

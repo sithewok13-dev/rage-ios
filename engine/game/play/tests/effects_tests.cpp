@@ -42,15 +42,15 @@ TEST(emitters_of_a_level_go_on_and_off) {
     puffs(r, "test/puffs");
     CHECK(r.start(entity("on", "idParticleEmitter", at(300, 0, 60) + kEmitter) + entity("off", "idParticleEmitter", at(300, 50, 60) + "startOff = true; " + kEmitter) +
                   entity("behind", "idParticleEmitter", at(-900, 0, 60) + kEmitter) + entity("unknown", "idParticleEmitter", at(300, 0, 60) + "particleSystem = \"nothing\";\n")));
-    r.run(0.5);
-    CHECK(drawn(r) == 10);
+    r.run(0.5);  // particles that can hardly be seen any more may be left out
+    CHECK_NEAR(double(drawn(r)), 10, 1);
     const auto toggle = [&](const char* name) { r.game->world().activateByName(name, r.game->world().player()); };
     toggle("off"), r.run(2);
-    CHECK(drawn(r) == 20);
+    CHECK_NEAR(double(drawn(r)), 20, 2);
     StateIo out;
     r.game->part("effects")->state(out);
     toggle("off"), r.run(2);
-    CHECK(drawn(r) == 10);
+    CHECK_NEAR(double(drawn(r)), 10, 1);
 
     // Damaged saves are refused, not believed.
     std::vector<uint8_t> bytes = out.bytes();
