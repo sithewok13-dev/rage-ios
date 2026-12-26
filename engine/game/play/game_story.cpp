@@ -2,7 +2,9 @@
 // from one visit of a level to the next.
 #include <sstream>
 
+#include "engine/game/opening/opening_classes.h"
 #include "engine/game/play/part.h"
+#include "engine/game/town/goods.h"
 #include "engine/game/world/entities.h"
 
 namespace rage::game {
@@ -10,6 +12,7 @@ namespace {
 
 constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr float kTakeReach = 120;         // of the use button, for things on tables
+constexpr float kDoorReach = 110;
 constexpr float kClutter = 50;            // what stands around on a counter does not matter
 constexpr float kCounter = 100;           // nor does what keeps the player from climbing onto it
 constexpr float kSaveEvery = 60;          // seconds
@@ -66,9 +69,8 @@ void inventoryState(StateIo& io, Inventory::State& s) {
 std::string Game::itemName(const std::string& item) const {
     const Field* d = findItem(*assets_.decls, item);
     if (d) return assets_.strings.get(d->text("displayName"));
-    const std::string n = lowerName(item);
-    d = n.compare(0, 12, "playerarmor/") == 0 ? assets_.decls->find("playerarmor", n) : nullptr;
-    return d ? assets_.strings.get(d->text("edit.displayName")) : std::string();
+    d = findGoods(*assets_.decls, item);
+    return d ? assets_.strings.get(d->text("displayName")) : std::string();
 }
 
 std::vector<Game::Thing> Game::things() const {
@@ -247,11 +249,15 @@ void Game::store() {
 bool Game::settled() const {
     if (!world_ || !playerAlive() || film_.running || director_ || phase_ != Phase::Playing || !ride_.empty() || !switchTo_.empty() || throwFor_ > 0 || !flying_.empty()) return false;
     if (options_.story && options_.story->leaving()) return false;
+    for (const auto& p : parts_)
+        if (p->busy()) return false;
     return driving() ? car_->vehicle.groundedWheels() >= 3 && !car_->vehicle.stuck() : motion_.grounded;
 }
 
 bool Game::calm() const {
     if (!settled()) return false;
+    for (const auto& p : parts_)
+        if (p->fighting()) return false;
     for (const std::unique_ptr<Bandit>& b : bandits_)
         if (!b->dead() && b->threatens() && world_->entities()[size_t(b->entity())].present()) return false;
     return true;
@@ -332,6 +338,8 @@ void Game::stepStory(const GameInput& in) {
 }
 
 void Game::findWay() {
+    // On the way to the first talk somebody else drives, and the only door leads there.
+    if (openingUnderWay(world_->jobs(), assets_.map)) return objective_.clear(), wayKnown_ = false, guide_.clear();
     const Objective o = options_.story->objective(*world_);
     objective_ = o.noteKey.empty() ? "" : assets_.strings.get(o.noteKey);
     if (const std::string who = o.personKey.empty() ? "" : assets_.strings.get(o.personKey); !who.empty()) objective_ = "Talk to " + who;
@@ -350,6 +358,12 @@ void Game::findWay() {
             const float ride = WayGuide::effort(assets_.roads, motion_.feet, car, false) + WayGuide::effort(assets_.roads, car, o.place, true);
             if (ride < walk * (wantedCar ? 1.1f : 0.9f)) way_ = wayTo_ = car, wayToCar_ = true;
         }
+    }
+    if (assets_.roads.empty()) {
+        std::vector<Vec3> doors;
+        for (const Entity& e : world_->entities())
+            if (const DoorLogic* door = e.present() ? doorOf(world_->get(e.id)) : nullptr; door && !door->locked()) doors.push_back(e.clipBounds.valid() ? e.clipBounds.center() : e.origin), doors.back().z = e.origin.z;
+        guide_.doors(std::move(doors));
     }
     // On foot, round what is closed and round vehicles, which may well have been left before a door.
     std::vector<Aabb> parked;
@@ -459,7 +473,22 @@ bool Game::useStory(const GameInput&, bool pressed) {
         if (pressed) take(best);
         return true;
     }
-    if (const bool over = car_ && car_->vehicle.canTurnOver(motion_.feet); over || (car_ && car_->vehicle.canEnter(motion_.feet))) {
+    // A lever or a door beside the vehicle, when that is what the player looks at.
+    const auto looksAtThing = [&] {
+        const float vehicle = facingTo(car_->vehicle.middle(), 0.3f);
+        for (const Entity& e : world_->entities()) {
+            if (!e.present() || lengthSq(e.origin - eye) > 200 * 200) continue;
+            const bool door = e.className == "idDoor_Parametric";
+            if (!door && !world_->promptOf(e)) continue;
+            Vec3 at = e.origin;
+            if (const auto middle = doorMiddles_.find(e.id); middle != doorMiddles_.end()) at += e.axis.toWorld(middle->second);
+            const Vec3 d = at - eye;
+            if (d.x * d.x + d.y * d.y > (door ? kDoorReach * kDoorReach : 160.0f * 160) || std::fabs(d.z) > 140) continue;
+            if (const float f = facingTo(at, 0.3f); f > 0.9f && f > vehicle && canReach(eye, at, e.id, door ? 30 : 70)) return true;
+        }
+        return false;
+    };
+    if (const bool over = car_ && car_->vehicle.canTurnOver(motion_.feet); (over || (car_ && car_->vehicle.canEnter(motion_.feet))) && !looksAtThing()) {
         const std::string& need = car_->kind->key;
         if (!need.empty() && inventory_.count(need) == 0) {
             prompt_ = "The key is missing";
@@ -537,6 +566,23 @@ void Game::findCar() {
         world_->setHidden(taken, true);
         return;
     }
+}
+
+// Out of a town's garage one comes driving, to a place that is named for it.
+void Game::arriveByCar() {
+    const Entity* spot = options_.story ? world_->find(options_.story->spot()) : nullptr;
+    if (!spot || spot->className != "idPlayerStart" || spot->name.find("_vehicle") == std::string::npos) return;
+    if (std::hypot(spot->origin.x - motion_.feet.x, spot->origin.y - motion_.feet.y) > 60) return;  // the campaign goes on somewhere else
+    if (!car_) {
+        GameAssets::Car* kind = assets_.carFor("inventory/keys/dunebuster");
+        if (!kind) return;
+        car_ = std::make_unique<Car>(*kind, assets_.solids.model());
+        const Entity* own = world_->find(kind->entity);
+        car_->entity = own ? own->id : kNoEntity;
+    }
+    if (!car_->kind->key.empty() && inventory_.count(car_->kind->key) == 0) return;
+    car_->vehicle.place(spot->origin, std::atan2(spot->axis.x.y, spot->axis.x.x));
+    car_->driven = car_->started = true;
 }
 
 void Game::enterCar() {

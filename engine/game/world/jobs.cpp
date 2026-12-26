@@ -163,6 +163,7 @@ void JobLog::change(const std::string& job, JobState state, std::string_view map
 
 bool JobLog::available(std::string_view job, const PlayerQuery& player) {
     if (const JobState s = state(job); s != JobState::None && s != JobState::Failed) return false;
+    if (closed_.count(lowerName(job))) return false;
     const Field* decl = decls_.find("job", job);
     const Field* edit = decl ? decl->child("edit") : nullptr;
     if (!edit) return false;

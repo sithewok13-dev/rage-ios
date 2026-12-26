@@ -1,7 +1,7 @@
 // Plays a level without a screen: a script says what the player does, and pictures can be taken on the way.
 //
 //   rage_play GAMEDIR LEVEL [options] COMMAND...
-//   rage_play GAMEDIR new --save FILE loop story
+//   rage_play GAMEDIR new --save FILE loop story town
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -10,6 +10,7 @@
 #include <memory>
 
 #include "engine/game/play/campaign.h"
+#include "engine/game/play/car_combat.h"
 #include "engine/game/play/cli/bot.h"
 #include "engine/game/play/game_sound.h"
 #include "engine/game/vehicle/cli/thumb.h"
@@ -24,7 +25,7 @@ namespace {
 const char* kUsage =
     "usage: rage_play GAMEDIR LEVEL [options] COMMAND...\n"
     "  LEVEL is an id such as sp:game/wasteland1/ghost_hideout, or for the campaign \"new\", \"continue\"\n"
-    "  or \"step:NAME\", a point of the story as listed by rage_steps\n"
+    "  or \"step:NAME\", a point of the story as listed by rage_steps; \"step:ark\" is the very beginning\n"
     "options\n"
     "  --save FILE    of the campaign (default: nothing is saved)\n"
     "  --out DIR      where pictures go (default .)\n"
@@ -47,7 +48,11 @@ const char* kUsage =
     "  face ENTITY                 look at it\n"
     "  fire N | jump | reload | use | heal | melee | throw | ammo\n"
     "  burst SECONDS               keeps the trigger down\n"
+    "  pull NAME                   use a lever or a button, until it does not offer itself any more\n"
     "  give ITEM [N]               \"weapon/regimeshotgun\", \"throwable/wingstick\"\n"
+    "  useitem ITEM                a turret is put up, an infusion is taken\n"
+    "  page | press ID             what an open shop shows, and its buttons\n"
+    "  close                       leave the shop, if one is open\n"
     "  weapon NAME|next            and waits until it is in the hands\n"
     "  place X Y Z YAW             put the player somewhere\n"
     "  go ENTITY|X,Y,Z [SECONDS]   the bot walks there and fights on the way\n"
@@ -65,6 +70,13 @@ const char* kUsage =
     "  walk ENTITY|X,Y,Z [SECONDS] on foot along the roads and paths of an open level\n"
     "  board | leave               the vehicle\n"
     "  tip                         turn the vehicle on its back\n"
+    "  park X Y Z YAW              put the vehicle somewhere\n"
+    "  foes [DISTANCE]             the other vehicles, and how the own one is\n"
+    "  send VEHICLE                it comes now\n"
+    "  chase VEHICLE SECONDS       drive after it and shoot, until it is a wreck\n"
+    "  gun on|off                  the trigger, while driving\n"
+    "  gunnext | repair            the vehicle's next weapon; mend it\n"
+    "  shotcar VEHICLE|mine NAME [ANGLE DISTANCE]   a picture of a vehicle\n"
     "  drive ENTITY|X,Y,Z [SECONDS]  along the roads, until it is there\n"
     "  ride ENTITY|X,Y,Z SECONDS   the same, but only for so long\n"
     "  thumb CLUMSY BOOST          how the bot drives: 0 to 1, and 0 or 1\n"
@@ -72,13 +84,16 @@ const char* kUsage =
     "  resume                      save, go on from the file, and compare\n"
     "  away                        the same at once, as when the app is left in the middle of a fight\n"
     "  things                      what is carried, and the jobs under way\n"
+    "  ark                         from \"step:ark\" to the first settlement\n"
     "  loop                        the job of the first settlement from start to end\n"
     "  story                       after that: the jobs up to the mayor of Wellspring\n"
+    "  town                        after that: the town, its shops, the crater and the doctor, to where this version ends\n"
     "  layer NAME                  put a layer on\n"
     "  show ENTITY                 as if the level showed it\n"
     "  trigger ENTITY              as if the level set it off\n"
     "  until TEXT [SECONDS]        do nothing until a line with it turns up in the log\n"
     "  state                       print health, ammunition, mission and bandits\n"
+    "  about [DISTANCE [1]]        print what can be used, or everything\n"
     "  who | things                print who can be talked to, and what the player has\n"
     "  follow [SECONDS [FIGHT]]    walk where the arrow leads, as a person would\n"
     "  arrow [SECONDS]             the same all the way, with the vehicle where the arrow leads to it\n"
@@ -87,6 +102,10 @@ const char* kUsage =
     "         way ENTITY|vehicle|no      where the arrow leads, within 5 m\n"
     "                              fail unless it is so\n";
 
+// Out of the Ark, past the ambush and into the vehicle that takes the player to the first settlement; films are skipped.
+const char* const kArk[] = {
+    "wait", "40", "go", "-23230,13450,-330", "10", "use", "wait", "4", "resume", "touch", "triggers_trigger_ghost_ambush", "20", "wait", "3", "resume", "wait", "6", "go", "-21930,12080,-660", "25", "wait", "0.5", "use", "wait", "12", "state",
+};
 // The first job, as a player would go about it: listen, take what lies ready, drive there, fight, drive back.
 const char* const kLoop[] = {
     "wait", "1", "expect", "way", "ai_settlers_wasteland1_dan_hagar_1", "wait", "1", "visit", "pcinteractions/hagar/dan", "20", "resume", "talk", "60", "answer", "no",
@@ -124,6 +143,31 @@ const char* const kStory[] = {
     // Out again and back: the gate has to open more than once.
     "travel", "game/wasteland1/wasteland1", "resume", "wait", "1", "state", "walk", "volume_showgui_wellspring_foot", "20", "travel", "game/wasteland1/wellspring", "resume", "wait", "1",
     "arrow", "200", "state", "talk", "60", "state", "expect", "job", "jobs/wasteland1/hagar/dans_message", "COMPLETED", "resume", "state",
+};
+// On from the mayor: the town and its shops, the guns for the vehicle, the crater and the doctor over the chasm, up to where
+// this version ends.
+const char* const kTown[] = {
+    "wait", "1", "arrow", "120", "talk", "60", "wait", "1", "answer", "yes", "talk", "20", "arrow", "120", "talk", "40", "answer", "no", "wait", "1", "answer", "yes",
+    "wait", "1", "close", "talk", "20", "close", "state", "arrow", "120", "talk", "60", "answer", "yes", "talk", "60", "arrow", "120", "talk", "60", "close", "state",
+    "resume",
+    "arrow", "100", "talk", "60", "answer", "yes", "talk", "60", "state", "resume", "arrow", "100", "talk", "60", "state", "close", "resume", "arrow", "60", "talk",
+    "120", "answer", "yes", "talk", "40", "state", "resume",
+    "arrow", "100", "talk", "40", "press", "inventory/vehicleupgrades/class2/dunebuster/weapons_machine_guns", "press", "do buy", "close", "state", "resume", "arrow",
+    "100", "talk", "90", "expect", "job", "jobs/wasteland1/wellspring/resupplyhagar", "READYTOTURNIN", "state", "resume",
+    "arrow", "100", "state", "go", "volume_showgui_leveltransition_garage", "15", "travel", "game/wasteland1/wasteland1", "wait", "1", "state", "resume", "arrow", "600",
+    "talk", "60", "take", "prop_weapon_crossbow_1", "wait", "3", "state", "resume",
+    "arrow", "600", "state", "travel", "game/wasteland1/wellspring", "wait", "1", "resume", "arrow", "200", "talk", "60", "answer", "yes", "talk", "60", "state",
+    "resume",
+    "arrow", "100", "go", "volume_showgui_leveltransition_garage", "15", "travel", "game/wasteland1/wasteland1", "wait", "1", "state", "resume", "arrow", "600", "state",
+    "wait", "1", "pull", "msf_func_mover_panel_1", "wait", "20", "take", "prop_pickup_jobitems_feltrite_sample_2", "wait", "1", "state",
+    "arrow", "600", "state", "travel", "game/wasteland1/wellspring", "wait", "1", "state", "resume", "arrow", "100", "talk", "60", "answer", "yes", "talk", "60",
+    "state", "resume",
+    "arrow", "100", "go", "volume_showgui_leveltransition_garage", "15", "travel", "game/wasteland1/wasteland1", "wait", "1", "state", "resume", "arrow", "900", "state",
+    "resume", "pull", "func_mover_kvasir_intercomm_brush", "wait", "40", "state", "arrow", "100", "travel", "game/wasteland1/scientist", "wait", "1", "state", "resume",
+    "go", "triggers_trigger_approached_kvasir", "40", "wait", "25", "pull", "func_mover_placeforfeltrite", "wait", "95", "talk", "60", "talk", "60", "answer", "yes",
+    "talk", "60", "state", "resume",
+    "expect", "job", "jobs/wasteland1/wellspring/upgradedefib", "ACCEPTED", "arrow", "30", "travel", "game/wasteland1/wasteland1", "wait", "1", "state", "resume",
+    "arrow", "900", "state",
 };
 // The middle of the first one, by the order of the triggers.
 const char* const kHideout[] = {
@@ -171,7 +215,7 @@ public:
         frame = DynamicFrame(), scene = Scene();
         auto now = [] { return std::chrono::steady_clock::now(); };
         const auto t0 = now();
-        if (!loadGameAssets(gameDir, mapOfLevel(level), assets, error)) return false;
+        if (!loadGameAssets(gameDir, mapOfLevel(level), assets, error, campaign && campaign->opening())) return false;
         const auto t1 = now();
         if (pictures) {
             LevelRegistry registry;
@@ -209,6 +253,7 @@ public:
     }
 
     void step(GameInput in) {
+        if (gun && game->driving()) in.fire = true;
         in.sprint |= sprint, in.crouch |= crouch, in.aim |= aim;
         if (!watch && game->phase() == Game::Phase::Cinematic && steps % 8 == 0) in.use |= game->hud().prompt == "Skip";
         const auto t = std::chrono::steady_clock::now();
@@ -296,7 +341,7 @@ public:
     GameAssets assets;
     std::unique_ptr<Game> game;
     std::unique_ptr<Bot> bot;
-    bool sprint = false, crouch = false, aim = false, pictures = true, log = false, watch = false;
+    bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false;
     std::string waitingFor;  // cleared when it was logged
     double total = 0, worst = 0;
     size_t steps = 0;
@@ -350,7 +395,7 @@ int main(int argc, char** argv) {
     }
     s.pictures = s.filmEvery > 0;
     std::vector<std::string> todo(argv + i, argv + argc);
-    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "shotof";
+    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "shotof" || c == "shotcar";
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     std::string error;
     if (const bool step = s.level.compare(0, 5, "step:") == 0; step || s.level == "new" || s.level == "continue") {
@@ -446,6 +491,7 @@ int main(int argc, char** argv) {
     };
     // Walks along the marks on the ground; toward somebody to fight, that comes first.
     // The marks do not know what small things lie about: like anybody, it jumps and steps aside when it gets nowhere.
+    bool fromArk = false;
     Vec3 stoodAt;
     double stoodSince = 0, asideUntil = 0;
     float aside = 1;
@@ -519,6 +565,24 @@ int main(int argc, char** argv) {
         } else if (c == "give") {
             const std::string item = word();
             if (s.game->give(item, int(number(1))) <= 0) fail("give " + item);
+        } else if (c == "useitem") {
+            const std::string item = word();
+            if (!s.game->useItem(item)) fail("useitem " + item);
+        } else if (c == "press") {
+            // A button of the shop, table or workbench that is open; "page" lists them.
+            const std::string id = word();
+            if (Screen* screen = s.game->screen()) screen->page({874, 402}), screen->press(id);
+            else fail("press " + id + ": nothing is open");
+        } else if (c == "close") {
+            if (Screen* screen = s.game->screen()) screen->page({874, 402}), screen->press("close");
+            run(0.3f, {});
+        } else if (c == "page") {
+            if (Screen* screen = s.game->screen()) {
+                for (const Widget& w : screen->page({874, 402}).widgets)
+                    if (!w.text.empty() || !w.id.empty()) std::printf("  [%s] %s %s %s%s\n", w.id.c_str(), w.text.c_str(), w.detail.c_str(), w.side.c_str(), w.enabled ? "" : " (off)");
+            } else {
+                std::printf("  nothing is open\n");
+            }
         } else if (c == "weapon") {
             const std::string name = word();
             if (name == "next") press(&GameInput::nextWeapon);
@@ -596,7 +660,7 @@ int main(int argc, char** argv) {
             v.eye = e->origin + Vec3{std::cos(yaw) * distance, std::sin(yaw) * distance, 75};
             v.yaw = yaw + kPi, v.pitch = -0.12f;
             s.shot(name, &v);
-        } else if (c == "loop" || c == "story" || c == "hideout") {
+        } else if (c == "ark" || c == "loop" || c == "story" || c == "town" || c == "hideout") {
             std::vector<std::string> more;
             const auto add = [&](const auto& list) { more.insert(more.end(), std::begin(list), std::end(list)); };
             if (c != "hideout") {
@@ -604,8 +668,10 @@ int main(int argc, char** argv) {
                     fail(c + ": only in the campaign");
                     continue;
                 }
-                if (c == "loop") add(kLoop);
-                else add(kStory);
+                if (c == "ark") add(kArk), fromArk = true;
+                else if (c == "loop") more.assign(std::begin(kLoop) + (fromArk ? 5 : 0), std::end(kLoop));  // who brought the player there also has the job
+                else if (c == "story") add(kStory);
+                else add(kTown);
             } else {
                 add(kHideout);
                 for (const char* t : kHideoutFights)
@@ -619,22 +685,29 @@ int main(int argc, char** argv) {
         } else if (c == "talk") {
             const double end = s.game->seconds() + double(number(60));
             People* people = s.game->people();
-            // It may have come to a stop beside them, or looking elsewhere.
+            // Turn to whoever the arrow led to; with something between them, a few more steps along it.
             run(0.5f, {});
-            const Person* who = nullptr;
-            for (const Entity& e : s.game->world().entities())
-                if (const Person* p = people && e.present() ? people->find(e.id) : nullptr; p && length(p->head() - s.game->playerEye()) < (who ? length(who->head() - s.game->playerEye()) : 250.0f)) who = p;
-            for (const double tired = s.game->seconds() + 4; who && people->usable() == kNoEntity && people->subtitle().text.empty() && s.game->seconds() < tired;) s.step(s.bot->meet(who->head()));
+            for (int n = 0; n < 240 && people && people->usable() == kNoEntity && !people->offer() && people->subtitle().text.empty() && s.game->hud().way && !s.game->driving(); ++n) along(false);
+            if (people && people->usable() == kNoEntity && !people->offer() && people->subtitle().text.empty()) {
+                EntityId who = kNoEntity;
+                float best = 500;
+                for (const Entity& e : s.game->world().entities())
+                    if (const Person* p = e.present() ? people->find(e.id) : nullptr)
+                        if (const float d = length(p->head() - s.game->playerEye()); d < best) best = d, who = e.id;
+                for (int n = 0; who != kNoEntity && n < 300 && people->usable() == kNoEntity && people->find(who); ++n) s.step(best > 260 ? s.bot->look(people->find(who)->head()) : s.bot->meet(people->find(who)->head()));
+            }
+            // And look at him, not past him.
+            for (int n = 0; n < 40 && people && people->usable() != kNoEntity && people->find(people->usable()); ++n) s.step(s.bot->look(people->find(people->usable())->head()));
             // The first thing said may only be a greeting.
             int quiet = 0;
             bool spoke = false;
-            while (people && !people->offer() && s.game->seconds() < end && quiet < 3) {
+            while (people && !people->offer() && s.game->seconds() < end && quiet < (spoke ? 3 : 6)) {
                 const bool talking = !people->subtitle().text.empty();
                 spoke |= talking, quiet = talking ? 0 : quiet + 1;
-                if (quiet == 2) press(&GameInput::use);
+                if (quiet == 2 || quiet == 5) press(&GameInput::use);
                 run(0.55f, {});
             }
-            if (!spoke) fail("talk: nobody says anything"), s.state();
+            if (!spoke && !(people && people->offer())) fail("talk: nobody says anything"), s.state();
         } else if (c == "visit") {
             const std::string talks = word();
             const double end = s.game->seconds() + double(number(60));
@@ -659,6 +732,20 @@ int main(int argc, char** argv) {
             while (there() && s.game->seconds() < end) s.step(s.bot->reach(p));
             run(0.1f, {});
             if (there()) fail("take " + name), s.state();
+        } else if (c == "pull") {
+            const std::string name = word();
+            const auto offers = [&] {
+                const Entity* e = s.game->world().find(name);
+                return e && e->present() && s.game->world().promptOf(*e);
+            };
+            Vec3 p;
+            if (!offers() || !place(name, p)) {
+                fail("pull " + name + ": it is not for using");
+                continue;
+            }
+            const double end = s.game->seconds() + 15;
+            while (offers() && s.game->seconds() < end) s.step(length(Vec3{p.x - s.game->playerFeet().x, p.y - s.game->playerFeet().y, 0}) > 80 ? s.bot->straight(p) : s.bot->reach(p));
+            if (offers()) fail("pull " + name), s.state();
         } else if (c == "board" || c == "leave") {
             const double end = s.game->seconds() + 10;
             const bool in = c == "board";
@@ -673,6 +760,80 @@ int main(int argc, char** argv) {
             v.put({axisAngle({1, 0, 0}, kPi * 0.95f), v.position() + Vec3{0, 0, 90}});
             run(3, {});
             if (v.up().z > 0.3f) fail("tip");
+        } else if (c == "park" && s.game->car()) {
+            Vec3 p;
+            p.x = number(0), p.y = number(0), p.z = number(0);
+            const float yaw = radians(number(0));
+            Vehicle& v = s.game->car()->vehicle;
+            if (!v.place(p, yaw)) v.put({axisAngle({0, 0, 1}, yaw), p + Vec3{0, 0, 40}});
+        } else if (c == "gun") {
+            s.gun = word() == "on";
+        } else if (c == "gunnext" || c == "repair") {
+            press(c == "repair" ? &GameInput::heal : &GameInput::nextWeapon);
+        } else if (c == "foes" || c == "send" || c == "chase" || c == "shotcar") {
+            CarCombat* cars = CarCombat::of(*s.game);
+            if (!cars) {
+                fail(c);
+                continue;
+            }
+            const auto foe = [&](const std::string& name, CarCombat::Foe& out) {
+                for (CarCombat::Foe& f : cars->foes())
+                    if (sameName(f.name, name)) return out = f, true;
+                return false;
+            };
+            CarCombat::Foe f;
+            if (c == "foes") {
+                const float most = number(1e9f);
+                static const char* const states[] = {"waits", "drives", "is a wreck", "is gone"};
+                static const char* const minds[] = {"looks about", "on its round", "attacks"};
+                const HudState h = s.game->hud();
+                std::printf("%8.2f  own %.0f of %.0f, %d kinds of weapons, \"%s\" %d, lock %.1f, repairs %d\n", s.game->seconds(), double(h.vehicleHealth), double(h.vehicleMaxHealth), h.vehicleWeapons,
+                            h.vehicleWeapon.c_str(), h.vehicleAmmo, double(h.vehicleLock), h.repairs);
+                for (const CarCombat::Foe& o : cars->foes())
+                    if (const float d = length(o.at - s.game->playerFeet()); d < most)
+                        std::printf("          %s %s, %s %s, health %.0f at (%.0f %.0f %.0f), %.0f away\n", o.name.c_str(), states[int(o.state)], minds[int(o.mind)], o.attack.c_str(), double(o.health), double(o.at.x),
+                                    double(o.at.y), double(o.at.z), double(d));
+            } else if (c == "send") {
+                if (const std::string name = word(); !cars->start(*s.game, name)) fail("send " + name);
+            } else if (c == "chase") {
+                const std::string name = word();
+                const double begun = s.game->seconds(), end = begun + double(number(30));
+                if (!s.game->driving() || !foe(name, f)) {
+                    fail("chase " + name);
+                    continue;
+                }
+                Thumb thumb(clumsy, s.options.seed);
+                DriveInput d;
+                double stuck = 0;
+                while (s.game->seconds() < end && s.game->driving() && foe(name, f) && f.state == CarCombat::Foe::State::Driving) {
+                    Vehicle& v = s.game->car()->vehicle;
+                    std::vector<RoadPoint> way(1);
+                    way[0].position = f.at;
+                    thumb.drive(v, way, false, d);
+                    GameInput in;
+                    in.right = thumb.stick().x, in.forward = thumb.stick().y, in.fire = true;
+                    stuck = v.stuck() ? stuck + 1.0 / kTicksPerSecond : 0;
+                    if (stuck > 3) in.recover = true, stuck = 0;
+                    s.step(in);
+                }
+                std::printf("%8.2f  after %.1f s %s has %.0f left, the own vehicle %.0f\n", s.game->seconds(), s.game->seconds() - begun, name.c_str(), double(f.health), double(s.game->hud().vehicleHealth));
+            } else {
+                const std::string who = word(), name = word();
+                const float angle = radians(number(30)), distance = number(330);
+                std::vector<Game::Car*> all = s.game->otherCars();
+                const Vehicle* v = who == "mine" && s.game->car() ? &s.game->car()->vehicle : nullptr;
+                for (Game::Car* o : all)
+                    if (const Entity* e = s.game->world().get(o->entity); e && sameName(e->name, who)) v = &o->vehicle;
+                if (!v) {
+                    fail("shotcar " + who);
+                    continue;
+                }
+                GameView from = s.game->view();
+                const float yaw = v->yaw() + angle;
+                from.eye = v->middle() + Vec3{std::cos(yaw) * distance, std::sin(yaw) * distance, distance * 0.3f};
+                from.yaw = yaw + kPi, from.pitch = -0.27f, from.roll = 0;
+                s.shot(name, &from);
+            }
         } else if (c == "thumb") {
             clumsy = number(0.5f), boost = number(0) > 0;
         } else if (c == "drive" || c == "ride" || c == "walk") {
@@ -773,6 +934,15 @@ int main(int argc, char** argv) {
             s.waitingFor.clear();
         } else if (c == "state") {
             s.state();
+        } else if (c == "about") {
+            const float most = number(500);
+            const bool all = number(0) > 0;
+            for (const Entity& e : s.game->world().entities()) {
+                const char* const offer = e.present() ? s.game->world().promptOf(e) : nullptr;
+                Vec3 at = e.origin;
+                place(e.name, at);
+                if (const float d = length(at - s.game->playerFeet()); (offer || all) && e.present() && d < most) std::printf("          %s: %s at (%.0f %.0f %.0f), %.0f away\n", e.name.c_str(), offer ? offer : e.className.c_str(), double(at.x), double(at.y), double(at.z), double(d));
+            }
         } else if (c == "who") {
             for (const Entity& e : s.game->world().entities())
                 if (const std::string talks = e.fields.text("aiEditable.interactions.playerInteraction"); e.present() && !talks.empty() && s.game->people() && s.game->people()->find(e.id)) {
@@ -782,14 +952,14 @@ int main(int argc, char** argv) {
         } else if (c == "follow") {
             const double end = s.game->seconds() + double(number(120));
             const bool fight = number(1) > 0;
-            while (!atGoal() && s.game->seconds() < end) along(fight);
+            while (!atGoal() && s.game->seconds() < end && !s.game->leaving()) along(fight);
             s.step({});
             if (!atGoal()) fail("follow: did not arrive"), s.state();
         } else if (c == "arrow") {
             // The whole way: to the vehicle if the arrow leads there first, along the road, and the rest on foot.
             const double end = s.game->seconds() + double(number(300));
             run(0.6f, {});
-            while (s.game->seconds() < end) {
+            while (s.game->seconds() < end && !s.game->leaving()) {
                 const HudState h = s.game->hud();
                 if (!h.way) break;
                 if (s.game->driving()) {
@@ -808,6 +978,12 @@ int main(int argc, char** argv) {
             }
             if (!s.game->hud().way || s.game->driving() || !atGoal()) fail("arrow: did not arrive"), s.state();
         } else if (c == "route") {
+            if (s.campaign) {
+                for (const std::string& n : s.campaign->story().jobs().notes()) std::printf("          note %s\n", n.c_str());
+                const Objective o = s.campaign->story().objective(s.game->world());
+                const Entity* e = s.game->world().get(o.entity);
+                std::printf("          to %s at (%.0f %.0f %.0f), job %s\n", o.hasPlace ? e ? e->name.c_str() : "a place" : "nowhere", double(o.place.x), double(o.place.y), double(o.place.z), o.job.c_str());
+            }
             for (const Vec3& p : s.game->guide().line()) std::printf("          by (%.0f %.0f %.0f)\n", double(p.x), double(p.y), double(p.z));
         } else if (c == "things") {
             for (const Game::Thing& t : s.game->things()) std::printf("          %3d %s%s (%s)\n", t.count, t.name.c_str(), t.held ? ", in hand" : "", t.item.c_str());

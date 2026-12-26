@@ -60,7 +60,7 @@ public:
 
     // Model space to world.
     RigidTransform pose(float alpha = 1) const;
-    Vec3 position() const { return toWorld({0, 0, spec_.floor}); }  // where the wheels touch flat ground
+    Vec3 position() const { return pose().translation; }  // where the wheels touch flat ground
     Vec3 middle() const;                                  // of the body
     Vec3 forward() const { return rotate(rotation_, {1, 0, 0}); }
     Vec3 up() const { return rotate(rotation_, {0, 0, 1}); }
@@ -100,6 +100,17 @@ public:
     // Back to a place where it drove a while ago, at least so far from here if there is one.
     void goBack(float distance);
 
+    // ---- For collisions with other vehicles, explosions and the like.
+    struct Ball {
+        Vec3 at;  // of its middle
+        float radius;
+    };
+    std::vector<Ball> body() const;  // balls that fill it, in the world
+    Vec3 velocityAt(Vec3 at) const { return pointVelocity(at - centre_); }
+    float massAt(Vec3 at, Vec3 direction) const { return massAlong(at - centre_, direction); }  // 1 is all of it
+    void shove(Vec3 at, Vec3 impulse);  // for a mass of 1: it changes the velocity by that
+    void nudge(Vec3 by) { centre_ += by; }  // out of something
+
     // Near enough and slow enough to get in, for someone standing at `feet`.
     bool canEnter(Vec3 feet) const;
     // The same, but it lies on its side or back: recover() first.
@@ -125,10 +136,6 @@ private:
     Vec3 applyInverseInertia(Vec3 v) const;
     float massAlong(Vec3 arm, Vec3 direction) const;  // what an impulse there has to move
     Vec3 toWorld(Vec3 model) const { return centre_ + rotate(rotation_, model - spec_.centreOfMass); }
-    struct Ball {
-        Vec3 at;  // in model space
-        float radius;
-    };
     float touching(Vec3 centre, Quat rotation) const;  // how deep the body is in something
     void bodyContacts(Vec3 middle, const Ball& b, Vec3 centre, float margin, std::vector<SphereContact>& out) const;
     bool buried(Vec3 middle) const;
@@ -140,7 +147,7 @@ private:
 
     const VehicleSpec& spec_;
     const VehicleGround& ground_;
-    std::vector<Ball> balls_;  // the body, for collisions
+    std::vector<Ball> balls_;  // the body, for collisions; in model space
     Vec3 inverseInertia_;      // about the body's axes; the mass is 1
     float wheelbase_ = 70, frontGrip_ = 1;
 

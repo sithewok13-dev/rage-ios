@@ -36,6 +36,9 @@ Mat4 spriteAt(Vec3 at, Vec3 eye, float size) {
 }
 
 void addMesh(LoadOptions& options, AnimatedModel& m, const std::string& name) {
+    // Several vehicles have the same body or driver.
+    for (const LoadOptions::ExtraMesh& e : options.extraMeshes)
+        if (e.mesh.name == name) return m.vertices = {}, m.weights = {}, m.indices = {}, void();
     LoadOptions::ExtraMesh x;
     x.mesh.name = name;
     x.mesh.vertices = std::move(m.vertices);
@@ -125,13 +128,6 @@ bool VehicleModel::use(AnimatedModel body, VehicleSpec& spec, std::string& error
         }
         wheels_.push_back(std::move(j));
     }
-    // Large vehicles are modelled standing on z = 0, a small one with its middle there.
-    float floor = 0, middle = 0, radius = 0;
-    for (const WheelSpec& w : spec.wheels) {
-        const float share = 1 / float(spec.wheels.size());
-        floor += (w.hub.z - w.radius) * share, middle += w.hub.x * share, radius += w.radius * share;
-    }
-    if (std::fabs(floor) > 4) spec.floor = floor, spec.centreOfMass = {middle, 0, floor + 1.25f * radius};
     return true;
 }
 
@@ -214,12 +210,14 @@ bool VehicleModel::tag(const Vehicle& v, float alpha, std::string_view name, Rig
     return false;
 }
 
-void VehicleModel::draw(const Vehicle& v, float alpha, bool driver, DynamicFrame& frame) {
+void VehicleModel::draw(const Vehicle& v, float alpha, bool driver, DynamicFrame& frame, Vec4 tint) {
     if (bodyId_ == kNone) return;
     animate(v, alpha, joints_);
     skinningPalette(body_.skeleton, joints_, palette_);
     const RigidTransform at = v.pose(alpha);
-    frame.pose(frame.add(bodyId_, toMat4(toMatrix(at))), palette_.data(), palette_.size());
+    DynamicInstance& body = frame.add(bodyId_, toMat4(toMatrix(at)));
+    body.tint = tint;
+    frame.pose(body, palette_.data(), palette_.size());
     if (!driver || driverId_ == kNone) return;
     RigidTransform seat = at;
     for (const JointTag& t : body_.def.tags)

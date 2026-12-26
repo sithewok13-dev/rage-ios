@@ -24,7 +24,7 @@ public:
     void addTo(LoadOptions& options);
     void bind(const Scene& scene);
 
-    void draw(const Vehicle& v, float alpha, bool driver, DynamicFrame& frame);
+    void draw(const Vehicle& v, float alpha, bool driver, DynamicFrame& frame, Vec4 tint = {1, 1, 1, 1});
     // Joint matrices in model space for the vehicle's present state.
     void animate(const Vehicle& v, float alpha, std::vector<JointMatrix>& joints) const;
     // A tag such as "exhaustflame_left" in the world. False if the model has none.

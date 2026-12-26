@@ -1,0 +1,152 @@
+// The menu of the app: the pause menu, and before that the one it starts with. This is what it holds and how one moves
+// through it, by touch or by controller; how it looks is up to the platform. See menu_layout.h for where things are.
+//
+//   menu.open(facts, settings);
+//   command = menu.press(row) or menu.key(key);    // the rest of the menu has already followed
+//   facts change: menu.update(facts);
+#pragma once
+#include <array>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "engine/game/app/journal.h"
+#include "engine/game/app/pad_keys.h"
+#include "engine/game/app/save_slots.h"
+#include "engine/game/app/settings.h"
+
+namespace rage::app {
+
+enum class MenuPage : uint8_t {
+    Game, Jobs, Map, Things, Settings,           // these have a tab
+    Controls, Sound, Picture, Difficulty,        // of the settings
+    Slots, Slot, NewGame, NewDifficulty, Levels, Help, Confirm,
+};
+
+// What is asked of the app. The menu stays open unless it says so.
+struct MenuCommand {
+    enum class Kind : uint8_t {
+        None,
+        Resume,       // the menu is closed
+        Settings,     // some of them have changed
+        // These are to close the menu, or to replace it:
+        Continue,     // the game in `slot`
+        NewGame,      // in `slot`; the difficulty, and whether with the opening, is in the settings
+        SaveNow,      // in the slot that is played
+        SaveTo,       // `slot`, which is the one that is played from now on
+        Delete,       // what is in `slot`
+        LastSave, Restart,
+        Level,        // `number` in MenuFacts::levels
+        TestLevel,
+        UseThing,     // `item`
+        Workbench,    // to make things
+        ShareLog, Measurements,
+        CheckFiles,   // look again for the game's files
+    };
+    Kind kind = Kind::None;
+    int slot = 0, number = 0;
+    std::string item;
+};
+
+// What the menu is told.
+struct MenuFacts {
+    bool playing = false;    // something can be resumed
+    bool mission = false;    // and it is a level that is played, not looked at
+    bool campaign = false;   // as part of the story
+    bool canSave = false;    // no fight, no fall
+    bool justSaved = false;  // says so where one saves
+    int slot = 0;            // of the campaign
+    bool story = false;      // the files for the campaign are there
+    std::string storyProblem;  // and why it cannot be played from the start
+    std::string place;       // the level's name
+    SaveSlots slots;
+    std::array<std::string, kSaveSlots> slotTitle;   // where, and since when: put together by the app
+    std::array<std::string, kSaveSlots> slotDetail;
+    std::array<std::string, Settings::kDifficulties> difficulties{"Easy", "Normal", "Hard", "Nightmare"};
+    std::vector<std::string> levels;
+    Journal journal;
+    struct Thing {
+        std::string item, title, detail, group;
+        bool held = false, usable = false;
+        std::string use = {};  // what using it does, if it is not to take it in hand
+    };
+    std::vector<Thing> things;
+    bool workbench = false;  // things can be made now
+    bool map = false;        // there is one of this place
+    bool measurements = false;
+    int displayRate = 60;    // what the display can do
+    bool controller = false; // one is connected
+    std::string notice;      // on the first page: how the app ended last time
+    std::string help;        // a few lines about files and the log
+};
+
+struct MenuRow {
+    enum class Kind : uint8_t { Heading, Text, Action, Open, Toggle, Slider, Choice, Map };
+    Kind kind = Kind::Action;
+    std::string title, detail, value;
+    float fraction = 0;    // of a slider
+    bool on = false;       // a toggle; a tick for others
+    bool enabled = true;
+    bool danger = false, primary = false;
+
+    // What it does, for the menu.
+    MenuCommand command;
+    MenuPage page = MenuPage::Game;
+    int number = 0;
+    std::string ask, answer;  // first a question; `answer` is what the button says
+    std::function<void(Settings&, int step)> change;      // -1, 1, or 0 for the next one, around
+    std::function<void(Settings&, float fraction)> slide;
+
+    bool focusable() const { return kind != Kind::Heading; }
+};
+
+class Menu {
+public:
+    // Opens at the first page, or at another one with a way back to that.
+    void open(MenuFacts facts, const Settings& settings, MenuPage at = MenuPage::Game);
+    void close() { open_ = false; }
+    bool isOpen() const { return open_; }
+    void update(MenuFacts facts);
+
+    const std::string& title() const { return title_; }
+    MenuPage page() const { return stack_.empty() ? MenuPage::Game : stack_.back().page; }
+    const std::vector<MenuRow>& rows() const { return rows_; }
+    int focus() const { return stack_.empty() ? -1 : stack_.back().focus; }
+    bool canGoBack() const { return stack_.size() > 1; }
+    const std::vector<MenuPage>& tabs() const { return tabs_; }
+    int tab() const;  // that is open
+    static const char* tabTitle(MenuPage page);
+    static const char* tabSymbol(MenuPage page);  // names of system symbols
+    const Settings& settings() const { return settings_; }
+    const MenuFacts& facts() const { return facts_; }
+
+    MenuCommand press(int row);                // a tap, or the button for "yes"
+    MenuCommand slide(int row, float fraction);
+    MenuCommand step(int row, int by);         // one to the left or right
+    void pickTab(int tab);
+    MenuCommand back();                        // leaves the menu from its first page, if there is something to resume
+    MenuCommand key(MenuKey key);
+
+private:
+    struct Place {
+        MenuPage page;
+        int number = 0;
+        int focus = 0;
+    };
+    void go(MenuPage page, int number = 0);
+    void build();
+    MenuCommand changed();
+    MenuCommand resume();
+    void moveFocus(int by);
+
+    bool open_ = false;
+    MenuFacts facts_;
+    Settings settings_;
+    std::vector<MenuPage> tabs_;
+    std::vector<Place> stack_;
+    std::string title_;
+    std::vector<MenuRow> rows_;
+    MenuRow asked_;  // what the question is about
+};
+
+}  // namespace rage::app

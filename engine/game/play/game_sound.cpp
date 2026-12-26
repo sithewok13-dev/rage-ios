@@ -1,9 +1,12 @@
 #include "engine/game/play/game_sound.h"
 
+#include <algorithm>
+
 namespace rage::game {
 namespace {
 
 constexpr uint64_t kVehicleOwner = 1ull << 42;
+constexpr size_t kOthers = 3;
 
 // For levels without data to take sounds from.
 class NoSounds : public SoundSource {
@@ -21,12 +24,12 @@ GameSound::GameSound(const GameAssets& assets, uint32_t sampleRate) : assets_(as
 }
 
 GameSound::~GameSound() {
-    car_.reset();
+    car_.reset(), others_.clear();
     emitters_.reset();
 }
 
 void GameSound::begin(Game& game) {
-    car_.reset();
+    car_.reset(), others_.clear();
     driving_ = false;
     system_->stopAll();
     voices_.clear();
@@ -45,9 +48,15 @@ void GameSound::begin(Game& game) {
 void GameSound::play(const SoundCue& c) {
     PlayOptions o;
     o.position = c.position, o.positioned = c.positioned;
-    o.owner = c.owner, o.channel = c.channel;
+    o.owner = c.owner, o.channel = c.channel, o.volumeDb = c.volumeDb;
     switch (c.kind) {
-    case SoundCue::Kind::Play: system_->play(c.sound, o); break;
+    case SoundCue::Kind::Play: {
+        const SoundHandle playing = system_->play(c.sound, o);
+        if (c.follows == kNoEntity) break;
+        if (riding_.size() >= 32) riding_.erase(riding_.begin());
+        riding_.emplace_back(playing, c.follows);
+        break;
+    }
     case SoundCue::Kind::Stop: system_->stopOwner(c.owner, c.channel, 0.4f); break;
     case SoundCue::Kind::StopLoops: system_->stopLoops(c.owner, 0.3f); break;
     case SoundCue::Kind::Voice: {
@@ -87,6 +96,25 @@ void GameSound::update(float dt, Game& game) {
         if (car->driven != driving_) (driving_ = car->driven) ? car_->enter(car->vehicle) : car_->leave(car->vehicle);
         car_->update(car->vehicle, car->events, dt);
         car->events.clear();
+    }
+    // The nearest few of the others.
+    std::vector<Game::Car*> cars = game.otherCars();
+    for (const auto& [sound, entity] : riding_)
+        for (const Game::Car* c : cars)
+            if (c->entity == entity) system_->setPosition(sound, c->vehicle.middle());
+    const auto far = [&](const Game::Car* c) { return lengthSq(c->vehicle.position() - v.eye); };
+    cars.erase(std::remove_if(cars.begin(), cars.end(), [&](const Game::Car* c) { return !c->driven || far(c) > 5000.0f * 5000; }), cars.end());
+    std::sort(cars.begin(), cars.end(), [&](const Game::Car* a, const Game::Car* b) { return far(a) < far(b); });
+    if (cars.size() > kOthers) cars.resize(kOthers);
+    others_.erase(std::remove_if(others_.begin(), others_.end(), [&](const auto& o) { return std::find(cars.begin(), cars.end(), o.first) == cars.end(); }), others_.end());
+    for (Game::Car* c : cars) {
+        auto it = std::find_if(others_.begin(), others_.end(), [&](const auto& o) { return o.first == c; });
+        if (it == others_.end()) {
+            it = others_.emplace(others_.end(), c, std::make_unique<VehicleSound>(*system_, c->vehicle.spec(), (1ull << 44) + uint64_t(c->entity)));
+            it->second->enter(c->vehicle);
+        }
+        it->second->update(c->vehicle, c->events, dt);
+        c->events.clear();
     }
     emitters_->update(dt);
     system_->update(dt);
