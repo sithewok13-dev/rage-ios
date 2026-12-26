@@ -355,6 +355,7 @@ private:
     void signal(const Event& e);
     void findCar();
     void arriveByCar();
+    void readyCar(bool turn);  // sees to it that one can drive off from where it is; `turn`: the way to go is ahead
     void enterCar();
     bool leaveCar();
     std::string itemName(const std::string& item) const;
