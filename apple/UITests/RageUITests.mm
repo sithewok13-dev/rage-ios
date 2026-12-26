@@ -282,4 +282,39 @@
     XCTAssertTrue(_app.buttons[@"Fire"].exists);
 }
 
+// The system's folder picker opens, and what is needed of a stand-in for the game is copied. The last test, by its name:
+// afterwards the app has a game folder. The workflow looks at the files.
+- (void)testTheFolderOfTheGame {
+    [self launch:@[]];
+    XCUIElement* choose = _app.buttons[@"Choose the game's folder"];
+    XCTAssertTrue([choose waitForExistenceWithTimeout:60]);
+    [choose tap];
+    XCUIElement* cancel = _app.buttons[@"Cancel"];
+    XCTAssertTrue([cancel waitForExistenceWithTimeout:60]);
+    [self screenshot:@"folder-picker"];
+    [cancel tap];
+    XCTAssertTrue([choose waitForExistenceWithTimeout:20]);
+
+    NSString* game = NSProcessInfo.processInfo.environment[@"RAGE_STAND_IN"];
+    if (!game) return;
+    // Not a game.
+    [self launch:@[ @"-RageTestFolder", [game stringByAppendingPathComponent:@"virtualtextures"] ]];
+    XCTAssertTrue([choose waitForExistenceWithTimeout:60]);
+    [choose tap];
+    XCTAssertTrue([_app.buttons[@"Choose another folder"] waitForExistenceWithTimeout:20]);
+    [self screenshot:@"folder-wrong"];
+
+    [self launch:@[ @"-RageTestFolder", game ]];
+    XCTAssertTrue([choose waitForExistenceWithTimeout:60]);
+    [choose tap];
+    XCUIElement* first = _app.buttons[@"Only the first part"];
+    XCTAssertTrue([first waitForExistenceWithTimeout:20]);
+    XCTAssertTrue(_app.buttons[@"Copy everything"].isHittable && first.isHittable && _app.buttons[@"Not now"].isHittable);
+    [self screenshot:@"copy-offer"];
+    [first tap];
+    XCTAssertTrue([first waitForNonExistenceWithTimeout:20]);
+    [NSThread sleepForTimeInterval:3];
+    [self screenshot:@"copied"];
+}
+
 @end

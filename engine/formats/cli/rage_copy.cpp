@@ -1,5 +1,5 @@
 // What this engine needs from an installation of the game, and a copy of just that, to be put on a device:
-//   rage_copy ROOT [OUT] [--language NAME] [--only LEVEL,LEVEL...]
+//   rage_copy ROOT [OUT] [--language NAME] [--only LEVEL,FOLDER/...]
 // ROOT is the folder of the game, the one that holds base/. Without OUT it only lists the files. OUT becomes the folder
 // "Rage" of the app. ROOT is only read. Nothing of the result may be passed on.
 #include <cstdio>
@@ -25,7 +25,7 @@ int main(int argc, char** argv) {
             folders.push_back(argv[i]);
         }
     }
-    if (folders.empty() || folders.size() > 2) return std::fputs("rage_copy ROOT [OUT] [--language NAME] [--only LEVEL,LEVEL...]\n", stderr), 2;
+    if (folders.empty() || folders.size() > 2) return std::fputs("rage_copy ROOT [OUT] [--language NAME] [--only LEVEL,FOLDER/...]\n", stderr), 2;
     Installation all;
     std::string error;
     if (!readInstallation(folders[0], choice, all, error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;

@@ -22,13 +22,18 @@ struct Installation {
     std::vector<std::string> languages;  // whose voices are there: "english"
 
     uint64_t bytes() const;
+    uint64_t bytesLeft(const std::string& outDir) const;  // of them, what a copy there does not have yet
     std::vector<std::string> missing() const;
 };
 
 struct InstallationChoice {
     std::string language = "english";
-    std::vector<std::string> only;  // the last parts of the names of levels; empty for all
+    // The last parts of the names of levels, or the folder of several: "well", "wasteland1/". Empty for all.
+    std::vector<std::string> only;
 };
+
+// Where in a folder that somebody chose the game is: there, or one or two folders further in. Empty if it is not.
+std::string findInstallation(const std::string& folder);
 
 // `root` is the folder that holds base/. False if that is no installation that can be used; files that are only missing
 // are in the result.

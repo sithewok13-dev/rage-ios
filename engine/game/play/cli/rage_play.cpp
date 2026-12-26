@@ -655,9 +655,11 @@ int main(int argc, char** argv) {
         const Vec3 feet = s.game->playerFeet(), to = way.line().empty() ? feet : way.ahead(feet, 90);
         const double now = s.game->seconds();
         if (now < stoodSince) stoodSince = asideUntil = now, upSince = -9;  // another level
-        // Without rounds there is nothing to stop for.
+        // Without any rounds there is nothing to stop for.
         const HudState hud = s.game->hud();
-        if (fight && hud.clip + hud.reserve > 0 && s.bot->nearest(true)) {
+        GameInput other;
+        if (fight && hud.clip + hud.reserve <= 0 && s.bot->rearm(other) && (other.nextAmmo || other.weapon >= 0)) return s.step(other);
+        if (fight && hud.clip + hud.reserve > 0 && (s.bot->nearest(true) || (s.able && s.bot->gun()))) {
             stoodAt = feet, stoodSince = now;
             return s.step(s.bot->toward(to));
         }
