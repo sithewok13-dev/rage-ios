@@ -706,9 +706,25 @@ int main(int argc, char** argv) {
     // The bomb car that is steered: along the points, or after somebody, and off it goes at the last of them.
     auto steer = [&](std::vector<Vec3> way, double end, const std::function<const Entity*()>& chased) {
         Vec3 stood = s.game->view().eye, was = stood;
-        double since = s.game->seconds();
+        double since = s.game->seconds(), gained = since;
+        size_t furthest = 0;
+        // The squares of the way go close to walls and pillars; where there is room, keep off.
+        for (size_t i = 1; i + 1 < way.size(); ++i)
+            for (int n = 0; n < 4; ++n) {
+                Vec3 off;
+                for (int k = 0; k < 16; ++k) {
+                    const Vec3 d{std::cos(float(k) * kPi / 8), std::sin(float(k) * kPi / 8), 0}, at = way[i] + Vec3{0, 0, 24};
+                    TraceHit hit;
+                    if (s.game->solids().trace(at, at + d * 70.0f, kContentsSolid | kContentsVehicleClip, hit)) off += d * -(1 - hit.fraction);
+                }
+                const Vec3 to = way[i] + off * 8.0f;
+                TraceHit hit;
+                if (length(off) > 0.1f && s.game->solids().trace(to + Vec3{0, 0, 24}, to - Vec3{0, 0, 24}, kContentsSolid | kContentsVehicleClip, hit)) way[i] = to;
+            }
         for (size_t k = 0; k < way.size() && s.game->hud().remote && before(end);) {
-            if (const Entity* e = chased()) way[k] = e->origin;
+            if (const Entity* e = chased()) way[k] = e->origin, gained = s.game->seconds();
+            if (k > furthest) furthest = k, gained = s.game->seconds();
+            if (s.game->seconds() - gained > 12) break;  // rather another one
             const GameView v = s.game->view();
             const Vec3 car = v.eye + forwardFromAngles(v.yaw, 0) * 60;
             const auto to = [&](size_t i) { return length(Vec3{way[i].x - car.x, way[i].y - car.y, 0}); };
@@ -727,6 +743,7 @@ int main(int argc, char** argv) {
             const float a = std::remainder(std::atan2(d.y, d.x) - v.yaw, 2 * kPi);
             GameInput in;
             in.throttle = std::fabs(a) > 0.6f ? 0.3f : 0.5f, in.right = clampf(-2.5f * a, -1, 1);
+            if (s.game->seconds() - since > 0.5) in.throttle = 1;  // over a step
             if (length(v.eye - stood) > 30) stood = v.eye, since = s.game->seconds();
             if (s.game->seconds() - since < 1.2) {
                 s.step(in);
