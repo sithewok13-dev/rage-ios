@@ -69,7 +69,8 @@ int CardTable::chance(size_t which) {
     int won = 0;
     for (int i = 0; i < kTrials; ++i) {
         // The same games every time: the number must not jump about by itself.
-        CardMatch m(mine, theirs_[which], uint32_t(i) * 7919 + 1);
+        const uint32_t seed = uint32_t(i) * 7919 + 1;
+        CardMatch m(mine, easedDeck(theirs_[which], hard, owned_, mine.size(), seed), seed);
         while (m.result() == Result::Running) m.play(m.advise(m.side() == kMe ? 2 : hard));
         won += m.result() == Result::Won;
     }
@@ -108,13 +109,15 @@ bool CardTable::deal() {
     stake_ = opponent().cost, won_ = 0;
     if (stake_ > 0 && purse_.give) purse_.give(-stake_);
     known_.clear();
-    for (const std::vector<CardDef>* cards : {&deck().cards(), &std::as_const(theirs_[chosen_])})
+    const uint32_t cut = uint32_t(rng_());
+    const std::vector<CardDef> theirs = easedDeck(theirs_[chosen_], difficulty(), owned_, deck().cards().size(), cut);
+    for (const std::vector<CardDef>* cards : {&deck().cards(), &theirs})
         for (const CardDef& c : *cards) known_[c.name] = c;
     shown_ = {};
-    waiting_ = {int(deck().cards().size()), int(theirs_[chosen_].size())};
+    waiting_ = {int(deck().cards().size()), int(theirs.size())};
     coming_.clear(), begun_.clear(), now_.reset();
     round_ = 0;
-    match_.emplace(deck().cards(), theirs_[chosen_], uint32_t(rng_()));
+    match_.emplace(deck().cards(), theirs, uint32_t(rng_()));
     stage_ = Stage::Match;
     collect();
     return true;
