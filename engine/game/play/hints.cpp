@@ -66,7 +66,7 @@ const struct {
     {"new/minimap", "The arrow at the top shows the way to where you have to go.", "The arrow at the top shows the way to where you have to go."},
     {"new/fps/weap_switch", "Press the weapon button for the next weapon, or hold it to choose one.", "Press the right shoulder button for the next weapon."},
     {"new/fps/sprint", "Push the stick all the way forward to run.", "Press the left stick to run."},
-    {"new/fps/sneak", "Enemies notice you later while you crouch. The crouch button gets you down.", "Enemies notice you later while you crouch. B gets you down."},
+    {"new/fps/sneak", "Behind low walls enemies do not see you while you crouch. The crouch button gets you down.", "Behind low walls enemies do not see you while you crouch. B gets you down."},
     {"new/fps/zoom", "Press the aim button to aim. Press it again to stop.", ""},
     {"new/fps/bandage", "Press the bandage button to use a bandage.", "Press D-pad up to use a bandage."},
     {"new/fps/grenade", "Press the throw button to throw a grenade. The small button beside it takes something else to throw.", "Press the left shoulder button to throw a grenade. D-pad right takes something else to throw."},
