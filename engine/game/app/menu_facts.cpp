@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "engine/game/app/area_map.h"
+#include "engine/game/race/race_part.h"
 
 namespace rage::app {
 
@@ -15,6 +16,7 @@ void tellOfGame(MenuFacts& f, game::Game& game) {
     static constexpr const char* kGroups[] = {"Weapons", "To throw", "Everything else"};
     const bool hands = !game.driving() && game.playerAlive();
     f.workbench = hands && !game.screen();
+    f.race = game::Race::of(game) != nullptr;
     f.things.clear();
     for (const char* const group : kGroups)
         for (const game::Game::Thing& t : game.things()) {

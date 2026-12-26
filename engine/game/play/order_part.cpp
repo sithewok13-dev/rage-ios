@@ -3,6 +3,8 @@
 //   scenes of the level that have them as actors (idTarget_ActionScript; People goes through those),
 //   the level's script, one step at a time (signals "script action_...").
 // Whoever comes last has them. How one does a step is in bandit_scene.cpp.
+#include <algorithm>
+
 #include "engine/game/play/bandit.h"
 #include "engine/game/play/part.h"
 #include "engine/game/story/action_script.h"
@@ -33,8 +35,14 @@ public:
 
     void event(Game& game, const Event& e) override {
         Entity* const self = game.world().get(e.entity);
-        if (!self || !self->actor || self->actor->dead) return;
-        if (e.type == Event::Type::Spawned || e.type == Event::Type::Shown) return start(game, *self, false);
+        if (!self || !self->actor) return;
+        if (e.type == Event::Type::Died) return hasten(game, *self);
+        if (self->actor->dead) return;
+        if (e.type == Event::Type::Spawned || e.type == Event::Type::Shown) {
+            // One whose model is a corpse is only there to fall.
+            if (self->present() && lowerName(self->fields.text("renderModelInfo.model")).compare(0, 16, "settlers/corpse/") == 0) return game.world().damage(self->id, 1e6f, kNoEntity);
+            return start(game, *self, false);
+        }
         if (e.type != Event::Type::Signal) return;
         if (e.text == "script drops orders") {
             if (const auto r = runs_.find(self->name); r != runs_.end() && r->second.script) r->second.steps.clear(), r->second.step = 0;
@@ -180,6 +188,20 @@ private:
     static void endScenes(Game& game, const Entity& actor) {
         for (const Entity& s : game.world().entities())
             if (SceneLogic* const scene = s.className == "idTarget_ActionScript" ? sceneOf(game.world().get(s.id)) : nullptr) scene->drop(lowerName(actor.name));
+    }
+
+    // Mutants break a gate or a wall as they come, and the way on may hang on it. What one had yet to set off by his own
+    // list happens when he dies at the latest, each once. Others would only have called for help.
+    void hasten(Game& game, const Entity& e) {
+        if (const Bandit* b = find(game, e.id); !b || !b->mutant()) return;
+        const auto r = runs_.find(e.name);
+        if (r == runs_.end() || r->second.script || r->second.step >= r->second.steps.size()) return;
+        std::vector<std::string> what;
+        for (size_t i = r->second.step; i < r->second.steps.size(); ++i)
+            if (const SceneStep& s = r->second.steps[i]; s.kind == SceneStep::Kind::Trigger && std::find(what.begin(), what.end(), s.text) == what.end()) what.push_back(s.text);
+        r->second.over = true, r->second.step = uint32_t(r->second.steps.size());
+        const EntityId id = e.id;
+        for (const std::string& name : what) game.log("set off in dying: " + name), game.world().activateByName(name, id);
     }
 
     // Reads what somebody has to do, and lets him begin or go on with it.

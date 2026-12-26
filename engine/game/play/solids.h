@@ -2,6 +2,7 @@
 // and the bodies of characters. Movement, bullets and sight all ask here.
 #pragma once
 #include <memory>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -24,6 +25,7 @@ enum class Mover : uint8_t { Player, Character };  // whose clip surfaces count 
 struct Ladder {
     Aabb box;
     Vec3 foot, landing;
+    bool floorAbove = true;  // without one it leads to a way out of the level, and `landing` is only the last rung
 };
 
 // The static part, shared by several playthroughs.
@@ -38,6 +40,7 @@ public:
     // Those that lead somewhere.
     const std::vector<Ladder>& ladders() const { return ladders_; }
     bool findEnds(Ladder& l) const;  // of the box; false when it leads nowhere
+    std::set<std::string> within;    // entities whose shape is part of this one, see static_solids.h
 
 private:
 
@@ -45,7 +48,8 @@ private:
     TriangleBvh solid_, playerClip_, characterClip_, vehicleClip_;  // the clips without what is solid anyway
     std::vector<Ladder> ladders_;
 };
-bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& out, std::string& error);
+// `entities`: the text of the level's entities, for those that never move.
+bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& out, std::string& error, const std::string& entities = {});
 
 // The shape of something that can move, in its own space.
 struct SolidShape {

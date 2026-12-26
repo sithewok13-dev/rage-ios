@@ -129,6 +129,10 @@ size_t VehicleGround::contacts(Vec3 centre, float radius, std::vector<SphereCont
             }
             const BcmTreeNode& t = w.tree[size_t(n)];
             if (top > 126) continue;
+            if (t.axis == BcmTreeNode::kBoth) {
+                stack[top++] = t.child[0], stack[top++] = t.child[1];
+                continue;
+            }
             if (centre[int(t.axis)] + radius + kPad > t.dist) stack[top++] = t.child[0];
             if (centre[int(t.axis)] - radius - kPad <= t.dist) stack[top++] = t.child[1];
         }

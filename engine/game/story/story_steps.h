@@ -16,6 +16,7 @@ struct StoryStep {
     std::vector<std::pair<std::string, JobState>> jobs;
     std::vector<std::pair<std::string, int>> items;
     bool beside = false;  // nothing of it holds for the steps after it
+    bool later = false;   // jobs lie before it that nobody can do yet
 };
 // In the order of the story, from the first talk to Subway Town after the bridge.
 const std::vector<StoryStep>& storySteps();

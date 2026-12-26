@@ -244,6 +244,7 @@ void Person::talk(People& all, World& world) {
     }
     // Work that is under way may be to buy something from him.
     if (serves_ && (c.what == What::Nothing || ((c.what == What::Message || c.what == What::Progress) && !c.item->noShop))) all.served_ = entity_;
+    if (c.what == What::Nothing && !all.circuitsOf(world, entity_).empty()) all.raceCall_ = entity_;
     if (!c.item) return;
     item_ = greeted_ = c.item->name;
     switch (c.what) {
@@ -288,11 +289,11 @@ void Person::lineOver(People& all, World& world) {
         if (x.name == item_) i = &x;
     if (!i) return;
     if (why == Reason::Message || why == Reason::Offer) heardOut(all, world);
+    if ((why == Reason::Message || why == Reason::Progress) && !all.circuitsOf(world, entity_).empty()) all.raceCall_ = entity_;
     if (why == Reason::Message) {
         if (!i->gameState.empty()) all.story_.setGameState(i->gameState, 1);
         if (i->messageOnce) all.story_.heard().insert(i->name);
         world.activateByName(i->trigger, world.player());
-        showRace(all, *i);
         showErrand(all, world, *i, {});
     } else if (why == Reason::Outfits) {
         outfit_ = 0;
@@ -309,29 +310,8 @@ void Person::lineOver(People& all, World& world) {
         }
         waiting_ = true;
         const auto text = [&](const std::string& key) { return all.sources_.text ? all.sources_.text(key) : key; };
-        all.offer_ = JobOffer{i->job, text(world.jobs().jobName(i->job)), text(world.jobs().jobSummary(i->job)), name_, {}, {}};
+        all.offer_ = JobOffer{i->job, text(world.jobs().jobName(i->job)), text(world.jobs().jobSummary(i->job)), name_, {}};
         all.offering_ = entity_;
-    }
-}
-
-// Nobody can race yet, but Rusty takes nothing but what races bring. So the first time trial is won by asking for it,
-// once. Whoever makes races starts them in answer() instead.
-void Person::showRace(People& all, const Interaction& i) {
-    const auto text = [&](const std::string& key) { return all.sources_.text && !key.empty() ? all.sources_.text(key) : key; };
-    for (const std::string& c : i.circuits) {
-        const Field* circuit = all.decls_.find("racecircuit", c);
-        if (!circuit) continue;
-        for (const std::string& name : circuit->names("edit.circuitRaces")) {
-            const Field* race = all.decls_.find("race", name);
-            const Field* about = race ? all.decls_.find("racedescription", race->text("edit.raceDescription")) : nullptr;
-            if (!about || about->text("edit.raceType") != "RACETYPE_TIMETRIAL") continue;
-            if (all.story_.count(race->text("edit.raceCertificateRewards.tokenType")) > 0) return;
-            waiting_ = true;
-            const std::string kind = text(about->text("edit.raceTypeName")), track = text(about->text("edit.raceName"));
-            all.offer_ = JobOffer{{}, track.empty() ? kind : kind + ": " + track, "The race track is not open yet. Take the certificates of a win without driving.", name_, {}, name};
-            all.offering_ = entity_;
-            return;
-        }
     }
 }
 
@@ -343,7 +323,7 @@ void Person::showErrand(People& all, World& world, const Interaction& i, const s
     if (next == i.errands.end()) return;
     const auto text = [&](const std::string& key) { return all.sources_.text && !key.empty() ? all.sources_.text(key) : key; };
     waiting_ = true;
-    all.offer_ = JobOffer{*next, text(world.jobs().jobName(*next)), text(world.jobs().jobSummary(*next)), name_, {}, {}};
+    all.offer_ = JobOffer{*next, text(world.jobs().jobName(*next)), text(world.jobs().jobSummary(*next)), name_, {}};
     all.offering_ = entity_;
 }
 
@@ -356,7 +336,7 @@ void Person::showOutfit(People& all, const Interaction& i) {
         return all.sources_.text && !name.empty() ? all.sources_.text(name) : name;
     };
     waiting_ = true;
-    all.offer_ = JobOffer{i.outfitJob, text("edit.displayName"), text("edit.description"), name_, o.item, {}};
+    all.offer_ = JobOffer{i.outfitJob, text("edit.displayName"), text("edit.description"), name_, o.item};
     all.offering_ = entity_;
 }
 
@@ -376,7 +356,8 @@ void Person::step(People& all, World& world, const Listener& who, float dt) {
 
     const Vec3 d{who.feet.x - feet_.x, who.feet.y - feet_.y, 0};
     const float away = length(d) + std::fabs(who.feet.z - feet_.z);
-    if (away > interactions_.departureRadius) {
+    // Never somebody who can still be talked to: he would be silenced at once, however often he is asked.
+    if (away > interactions_.departureRadius && (length(d) > kReach + 16 || std::fabs(who.feet.z - feet_.z) > 116)) {
         near_ = false;
         // Some let go of a listener sooner than one can speak to them.
         if (away > kReach + 40 && ((speaking_ && why_ != Reason::Scene) || waiting_)) {
@@ -624,7 +605,7 @@ void People::step(World& world, const Listener& player) {
         if (length(d) > (p.interactions_.approachRadius > kWholeRoom ? kReachInRoom : kReach) || std::fabs(p.feet_.z - player.feet.z) > 100) continue;
         const float facing = dot(normalize(d), ahead);
         if (facing <= best) continue;
-        if (!p.speaking_ && !p.serves_ && chooseTalk(p.interactions_, world.jobs(), story_.query(), story_.heard()).what == TalkChoice::What::Nothing) continue;
+        if (!p.speaking_ && !p.serves_ && chooseTalk(p.interactions_, world.jobs(), story_.query(), story_.heard()).what == TalkChoice::What::Nothing && circuitsOf(world, p.entity_).empty()) continue;
         if (player.sees && !player.sees(player.eye, p.head())) continue;
         best = facing;
         usable_ = p.entity_;
@@ -647,6 +628,13 @@ void People::use(World& world) {
 void People::serve(EntityId entity) {
     if (Person* p = find(entity)) p->serves_ = true;
 }
+std::vector<std::string> People::circuitsOf(World& world, EntityId entity) {
+    std::vector<std::string> all;
+    if (const Person* p = find(entity))
+        for (const Interaction& i : p->interactions_.list)
+            if (!i.circuits.empty() && isOpen(i, world.jobs(), story_.query())) all.insert(all.end(), i.circuits.begin(), i.circuits.end());
+    return all;
+}
 void People::cutShort(World& world, EntityId entity) {
     if (Person* p = find(entity); p && p->speaking_ && (p->why_ == Person::Reason::Message || p->why_ == Person::Reason::Progress)) p->lineOver(*this, world);
 }
@@ -655,13 +643,6 @@ void People::answer(World& world, bool accept) {
     if (!offer_) return;
     const std::string job = offer_->job, item = offer_->item;
     Person* p = find(offering_);
-    if (const std::string race = offer_->race; !race.empty()) {
-        offer_.reset();
-        offering_ = kNoEntity;
-        if (p) p->waiting_ = false;
-        if (accept) story_.raceOver(race, 1, &world);
-        return;
-    }
     if (!item.empty()) {
         const Interaction* from = nullptr;
         if (p)
@@ -714,7 +695,7 @@ void People::nextOnBoard(World& world, const std::string& after) {
     }
     if (next == jobs.end()) return void(board_ = kNoEntity);
     const auto text = [&](const std::string& key) { return sources_.text && !key.empty() ? sources_.text(key) : key; };
-    offer_ = JobOffer{*next, text(world.jobs().jobName(*next)), text(world.jobs().jobSummary(*next)), text(b->fields.text("displayName")), {}, {}};
+    offer_ = JobOffer{*next, text(world.jobs().jobName(*next)), text(world.jobs().jobSummary(*next)), text(b->fields.text("displayName")), {}};
 }
 
 Subtitle People::subtitle() const {

@@ -64,6 +64,13 @@ bool Campaign::resume(std::string& error) {
     if (!readSaveFile(saveFile_, bytes, error)) return false;
     auto story = makeStory();
     if (!story->load(bytes, error)) return false;
+    // Until a level has started, which knows better; the garage asks before that.
+    if (std::map<std::string, int> had = Game::belongingsIn(*story); !had.empty())
+        story->setItemStore({[had = std::move(had)](const std::string& item) {
+                                 const auto it = had.find(lowerName(item));
+                                 return it == had.end() ? 0 : it->second;
+                             },
+                             {}});
     story_ = std::move(story);
     return true;
 }
@@ -123,15 +130,15 @@ std::string Campaign::missingText(const std::string& file) {
 
 std::unique_ptr<Story> Campaign::makeStory() const {
     auto story = std::make_unique<Story>(*decls_);
-    // They need races that count, the show with the mutants or a level that is not finished.
+    // They need races with weapons and races against time.
     const std::string town = "jobs/wasteland1/wellspring/";
-    story->jobs().close({town + "cuprinoneeded", town + "starkys_challenge", "jobs/wasteland1/hagar/durars_time_trial"});
+    story->jobs().close({town + "starkys_challenge", "jobs/wasteland1/hagar/durars_time_trial"});
     return story;
 }
 
 bool Campaign::finished(const std::string& map) {
-    static const char* const all[] = {"wasteland1", "ghost_hideout", "dam_facility", "wellspring", "scientist"};
-    return std::any_of(std::begin(all), std::end(all), [&](const char* m) { return map == std::string("game/wasteland1/") + m; });
+    static const char* const all[] = {"wasteland1", "ghost_hideout", "dam_facility", "wellspring", "scientist", "deadcity1", "deadcity2", "bash_tv_entrance", "bash_tv", "well"};
+    return map == "game/tracks/dusty8" || std::any_of(std::begin(all), std::end(all), [&](const char* m) { return map == std::string("game/wasteland1/") + m; });
 }
 
 std::function<std::string(const std::string& map)> Campaign::wayCheck() const {

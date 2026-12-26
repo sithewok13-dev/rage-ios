@@ -104,6 +104,10 @@ struct HudState {
     bool dead = false, complete = false;
     bool film = false;           // a cinematic has the picture
     int kills = 0;
+    std::string foe;             // a great enemy whose health is shown; empty: none
+    float foeHealth = 0;         // 0..1
+    bool foeOpen = false;        // it has a weak spot now,
+    Vec3 foeAt;                  // here
     std::string weapon, ammo;    // names to show
     bool fists = false;          // nothing to load
     int weapons = 0;             // how many there are to choose from
@@ -142,6 +146,13 @@ struct HudState {
     bool vehicleReloading = false;
     float vehicleLock = 0;       // 1: the next rocket follows its target
     int repairs = 0;             // GameInput::heal uses one
+    // In a race.
+    struct Race {
+        bool on = false, over = false, wrongWay = false;
+        int lap = 1, laps = 0, place = 1, racers = 1;
+        int countdown = 0;       // 3, 2, 1; 0: under way
+        float seconds = 0, par = 0;  // since the start; the time to beat, 0 for none
+    } race;
 };
 
 struct GameView {
@@ -200,6 +211,7 @@ public:
 
     Vec3 playerFeet() const { return motion_.feet; }
     Vec3 playerVelocity() const { return motion_.velocity; }
+    void knock(Vec3 velocity);  // off his feet
     Vec3 playerEye() const { return motion_.feet + Vec3{0, 0, eyeHeight_ + motion_.stepOffset}; }
     bool playerAlive() const;
     bool playerCrouching() const { return crouching_; }
@@ -222,6 +234,8 @@ public:
         std::vector<VehicleEvent> events;  // for the sound
     };
     Car* car() { return car_.get(); }
+    // Puts the player into a vehicle at a place, whatever he had before.
+    void seat(GameAssets::Car& kind, Vec3 at, float yaw);
     std::vector<Car*> otherCars();  // of the parts
     struct Mark {
         EntityId entity = kNoEntity;
@@ -252,6 +266,10 @@ public:
     // ---- The campaign. The player took a way out and the picture is black: store(), Story::leave(), and on to
     // the next level.
     bool leaving() const { return options_.story && options_.story->leaving() && fade_ >= 1; }
+    // Why he cannot go to that level, for people; empty if he can.
+    std::string noWayTo(const std::string& map) const { return options_.noWayTo ? options_.noWayTo(lowerName(map)) : std::string(); }
+    // Between levels: what the player has according to a story whose game is not running, for Story::count.
+    static std::map<std::string, int> belongingsIn(Story& story);
     // Puts what this class knows into Story::extras, before saving or leaving.
     void store();
     // Whether this is a good moment for saving: alive, on the ground, no fight, no cinematic.
@@ -261,6 +279,7 @@ public:
     bool canLeave() const;
     // True once after something worth saving, as soon as it is calm, and otherwise now and then.
     bool takeSaveWish();
+    void wishSave() { saveWish_ = true; }
     float yaw() const { return yaw_; }
     float pitch() const { return pitch_; }
     const Gun& gun() const { return gun_; }
@@ -392,7 +411,8 @@ public:
     // A shot through the level from a to b that was already found to miss or hit the player.
     void impact(const TraceHit& hit, bool quiet = false, bool mark = true);  // mark: a hole stays there
     void tracer(Vec3 from, Vec3 to, Vec4 tint = {1, 0.85f, 0.5f, 0.8f}, float width = 1.6f);
-    void flash(Vec3 at, float size);
+    void flash(Vec3 at, float size, Vec3 direction = {});  // with a direction: a shot from a gun
+    bool burst(Vec3 at, bool big);  // something goes up; false if there are no pictures for it
     void glow(Vec3 at, float size, Vec4 tint, float seconds);  // light that fades, in any colour
     void puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds);
     void blood(Vec3 at, Vec3 away);
@@ -411,6 +431,10 @@ private:
         std::string item;
         int count;
     };
+
+    // game_effects.cpp
+    bool drawOwnFlash(Vec3 tip, Vec3 forward, DynamicFrame& frame) const;
+    void drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerson) const;  // people: frame.world[first..last)
 
     void movePlayer(const GameInput& in);
     void tendHealth(const GameInput& in);
@@ -548,6 +572,11 @@ private:
     int kills_ = 0;
     Gun gun_;
     Inventory inventory_;
+    struct Belongings {
+        const Game* game = nullptr;  // null: it is gone
+        std::map<std::string, int> last;
+    };
+    std::shared_ptr<Belongings> belongings_;  // with the story, which outlives this
     LootTables loot_;
     std::set<EntityId> containers_;                       // that have not been opened
     std::vector<Projectile> flying_, launched_;
@@ -661,7 +690,9 @@ private:
 
     std::vector<SoundCue> sounds_;
     std::vector<std::string> log_;
-    std::deque<Effect> effects_, marks_;
+    std::deque<Effect> effects_, marks_;  // where `show_` has nothing
+    ParticleShow show_;
+    uint64_t shots_ = 0;
 
     // First-person model.
     const CharacterModel* hands_ = nullptr;

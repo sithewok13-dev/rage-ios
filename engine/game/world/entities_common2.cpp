@@ -62,7 +62,10 @@ class DamageTriggerLogic : public TriggerLogic {
         if (one.empty() && others.empty()) return true;
         return sameName(one, damage) || std::any_of(others.begin(), others.end(), [&](const std::string& o) { return sameName(o, damage); });
     }
-    void state(StateIo& io) override { TriggerLogic::state(io), io.io(health_); }
+    void state(StateIo& io) override {
+        TriggerLogic::state(io);
+        if (!io.reading() || io.left() > 2) io.io(health_);  // older saves have none
+    }
     float health_ = 0;
 };
 

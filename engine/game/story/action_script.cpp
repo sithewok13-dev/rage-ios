@@ -14,6 +14,7 @@ using Kind = SceneStep::Kind;
 constexpr uint32_t kMostRuns = 16, kMostSteps = 4096;
 constexpr float kLineAlone = 2;  // seconds for a line that nobody can say
 constexpr float kNearAlone = 30;
+constexpr uint32_t kComing = 6;
 
 // The arguments of one event. The maps leave out a value that is 0, but not the argument.
 struct Arguments {
@@ -251,6 +252,11 @@ void SceneLogic::perform(World& world, Entity& self, SceneStage* stage) {
     for (size_t i = 0; i < runs_.size();) {
         Run& r = runs_[i];
         const Entity* e = world.find(r.actor);
+        // Who is shown together with the order is not known to the stage yet.
+        if (e && stage && e->actor && !e->actor->dead && r.step == 0 && r.ticks < kComing && !(e->present() && stage->moves(e->id))) {
+            ++r.ticks, ++i;
+            continue;
+        }
         if (!e || (e->actor && e->actor->dead) || playScene(world, steps_, r.step, r.ticks, *e, stage)) runs_.erase(runs_.begin() + std::ptrdiff_t(i));
         else ++i;
     }

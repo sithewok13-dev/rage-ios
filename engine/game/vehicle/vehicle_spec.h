@@ -40,6 +40,7 @@ const char* surfaceName(uint32_t type);
 struct VehicleSpec {
     std::string entityDef, decl;  // "vehicle/class1/jetter", "car/class1/jetter"
     std::string model;            // md6 def
+    std::string skin;             // its paint; may be empty
     std::string occupantModel;    // md6 def of the driver as others see him; may be empty
     std::string seatTag = "player_seat_driver";
     std::string clipModel;        // collision model of the body

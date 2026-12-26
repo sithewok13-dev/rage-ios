@@ -374,7 +374,8 @@ bool Projectile::stepStuck(Game& game, float dt) {
 }
 
 bool Projectile::stepDart(Game& game, float dt) {
-    const bool mine = thrower_ == game.world().player(), blasts = def_.blastRadius > 0 && (def_.blast > 0 || (def_.blastHarm & kHarmStuns)) && !def_.controls;
+    const Bandit* by = game.banditAt(thrower_);
+    const bool mine = thrower_ == game.world().player() || (by && by->friendly()), blasts = def_.blastRadius > 0 && (def_.blast > 0 || (def_.blastHarm & kHarmStuns)) && !def_.controls;
     spin_ += 14 * dt;
     velocity_.z -= def_.gravity * dt;
     if (follow(game, dt)) return game.explode(def_, at_, thrower_), gone(game);
@@ -397,7 +398,7 @@ bool Projectile::stepDart(Game& game, float dt) {
     if (mine) {
         BodyHit body;
         Game::TargetHit met;
-        Bandit* who = game.bodyOn(at_, end, body, kNoEntity);
+        Bandit* who = game.bodyOn(at_, end, body, thrower_);
         Target* what = game.targetOn(at_, end, met);
         if (who && what && body.fraction < met.fraction) what = nullptr;
         else if (what) who = nullptr;

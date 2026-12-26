@@ -265,10 +265,32 @@ TEST(other_rounds_and_other_weapons) {
     CHECK(r.game->selectWeapon("weapon/pump"));
     r.run(1);
     CHECK(r.game->gun().def().ammo == "ammo/slug" && r.game->gun().clip() == 2);
+    // None left of that kind, but of the other.
+    for (int i = 0; i < 2; ++i) r.run(kTick, press(&GameInput::fire)), r.run(1.5);
+    r.run(kTick, first), r.run(1);
+    CHECK(r.game->selectWeapon("weapon/pump"));
+    r.run(3);
+    CHECK(r.game->gun().def().ammo == "ammo/shot" && r.game->gun().clip() + r.game->gun().reserve() > 0 && r.game->inventory().count("ammo/slug") == 0);
     // When there is nothing left for it, the next one that has rounds comes by itself.
     r.game->spend("ammo/shot", r.game->inventory().count("ammo/shot"));
     for (int i = 0; i < 12 && r.game->inventory().heldName() == "weapon/pump"; ++i) r.run(kTick, press(&GameInput::fire)), r.run(1);
     CHECK(r.game->inventory().heldName() == before && r.game->gun().clip() > 0);
+}
+
+TEST(a_gas_bottle_breaks_from_blows_too) {
+    Rig r;
+    stock(r);
+    const std::string bottle = "health = 50; explodes = true; breakFromTrigger = true; clipModelInfo = { size = { x = 60; y = 60; z = 90; } } renderModelInfo = { model = \"test/crate\"; }";
+    CHECK(r.start(entity("near", "idProp_Breakable", at(90, 0, 0) + bottle) + entity("far", "idProp_Breakable", at(-300, 0, 0) + bottle)));
+    r.game->give("weapon/fists", 1);
+    CHECK(r.game->selectWeapon("weapon/fists"));
+    r.run(1);
+    r.shoot({90, 0, 45});
+    r.run(1);
+    CHECK(r.game->world().find("near")->present());
+    r.shoot({90, 0, 45});
+    r.run(1);
+    CHECK(!r.game->world().find("near")->present() && r.game->world().find("far")->present() && r.logged("Signal near by player1 break") == 1);
 }
 
 TEST(fists_need_somebody_in_reach) {

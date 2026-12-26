@@ -79,5 +79,7 @@ inline bool underWay(World& world, const char* job) { return world.jobs().state(
 
 // entities_errands.cpp
 void registerErrandScripts(World& world);
+// entities_deadcity.cpp
+void registerDeadCityScripts(World& world);
 
 }  // namespace rage::game

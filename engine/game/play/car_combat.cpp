@@ -933,7 +933,7 @@ private:
         Game::Mark found;
         std::vector<Game::Mark> all = g.marks();
         for (const std::unique_ptr<Bandit>& b : g.bandits())
-            if (const Entity* e = g.world().get(b->entity()); e && e->present() && !b->dead()) all.push_back({b->entity(), b->chest(), {}});
+            if (const Entity* e = g.world().get(b->entity()); e && e->present() && !b->dead() && !b->friendly()) all.push_back({b->entity(), b->chest(), {}});
         for (const Game::Mark& m : all) {
             const Vec3 d = m.at - eye;
             const float far = length(d);

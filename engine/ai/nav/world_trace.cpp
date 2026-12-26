@@ -122,7 +122,8 @@ bool trace(const BcmModel& world, Vec3 a, Vec3 b, uint32_t contents, bool any, T
                 continue;
             }
             const BcmTreeNode& node = world.tree[size_t(n)];
-            split(s, int(node.axis), node.dist, [&](int side) { nodes.push_back(node.child[side]); });
+            if (node.axis == BcmTreeNode::kBoth) nodes.push_back(node.child[0]), nodes.push_back(node.child[1]);
+            else split(s, int(node.axis), node.dist, [&](int side) { nodes.push_back(node.child[side]); });
         }
     }
     if (s.found) hit.position = a + s.d * hit.fraction;

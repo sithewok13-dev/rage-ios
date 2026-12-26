@@ -324,6 +324,20 @@ TEST(an_entrance_ends_on_the_floor_of_the_paths_and_not_below_it) {
     CHECK_NEAR(r.bandit("m").feet().z, 128, 3);
 }
 
+TEST(the_script_he_comes_with_can_begin_with_the_way_in) {
+    MutantRig r({{{-600, -300, 0}, {-560, 300, 400}}});
+    r.clip("over/through", 40, [](float t) { return Vec3{200 * t, 0, -92 * t}; });
+    const auto orders = [](const char* first) {
+        return std::string("spawnSettings = { actionScript = { item[0] = { eventName = \"action_SetAlertCycle\"; parms = { item[0] = { intVal = 3; } } } item[1] = { eventName = \"") + first +
+               "\"; parms = { item[0] = { strVal = \"ANIMOVERRIDE_ENTRANCE_CRAWL_PIPE_64\"; } } } } }";
+    };
+    CHECK(r.start(r.mutant("m", {-700, 0, 100}, orders("action_WaitForAnim"), 1) + r.mutant("odd", {-700, 200, 0}, orders("action_Trigger"), 1)));
+    r.send("m"), r.send("odd");
+    CHECK(r.bandit("m").state() == Bandit::State::Enter && r.bandit("odd").state() != Bandit::State::Enter);
+    r.run(1.5);
+    CHECK(r.bandit("m").state() == Bandit::State::Chase && r.bandit("m").feet().x > -560);
+}
+
 TEST(a_mutant_comes_in_by_the_traversal_it_is_told) {
     MutantRig r({{{-300, -600, 0}, {-260, 600, 60}}});
     r.clip("over/up", 40, [](float t) { return Vec3{120 * t, 0, 80 * std::sin(kPi * t)}; });

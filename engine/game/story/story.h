@@ -97,6 +97,15 @@ public:
     void goTo(const std::string& map, const std::string& spot);
     // The job that the player is here for and nothing else, see job_trip.h; null: the level is as the campaign has it.
     const JobTrip* trip() const { return trip_ ? &*trip_ : nullptr; }
+    // A stay in a level for something that happens nowhere else, such as a race: `layers` are on besides those of the
+    // game, it is always as if nobody had been there, and nothing is kept of it. The next leave() goes there, the one after
+    // that back to `home`; whatever goTo says in between.
+    void visit(const std::string& map, const std::string& spot, const std::set<std::string>& layers, const std::string& home, const std::string& homeSpot);
+    bool visiting() const { return visit_.has_value(); }
+    void endVisit(const std::string& spot = {});  // the next leave() goes home, to that place there if one is given
+    // What it was for is over and paid: a save from now on goes on at home. Until then it starts over.
+    void settleVisit(bool done) { settled_ = done && visit_.has_value(); }
+    bool settled() const { return visit_ && settled_; }
     // Keeps how the level is and moves on to the next one.
     void leave(World& world);
 
@@ -149,6 +158,12 @@ private:
     void dropLost();
     void keepTrip();
     void readTrip();
+    // Kept among the extras, as "visit".
+    struct Visit {
+        Destination home;
+        std::set<std::string> layers;  // that were put on for it
+    };
+    void keepVisit();
     void state(StateIo& io);
     SaveInfo info(int64_t now);
     const Interactions& interactions(const std::string& decl, const std::string& npcName);
@@ -173,6 +188,8 @@ private:
     std::optional<Destination> next_;
     std::optional<JobTrip> trip_;
     std::optional<TripAhead> ahead_;
+    std::optional<Visit> visit_, visitNext_;
+    bool settled_ = false;
     std::map<std::string, int> items_, gameState_;
     std::set<std::string> layers_;  // of the whole game, for the next level that is loaded
     std::set<std::string> heard_, factions_;

@@ -342,14 +342,32 @@ void People::keep(const Entity& e, const std::function<void(Kept&)>& change) {
     story_.extras()[keptAs_] = std::move(io.bytes());
 }
 
+std::string People::clipOfNode(std::string name, const std::string& usual) {
+    std::replace(name.begin(), name.end(), ':', '/');
+    std::string webName, node;
+    std::shared_ptr<const AnimWeb> w;
+    if (splitWebNode(name, webName, node)) w = web(webName);
+    else node = name;
+    int n = w ? w->find(node) : -1;
+    if (n < 0 && (w = web(usual))) n = w->find(node);
+    return n < 0 ? std::string() : w->node(n).clip;
+}
+
+bool People::announcing(EntityId speaker) const {
+    return std::any_of(voices_.begin(), voices_.end(), [&](const Voice& v) { return v.entity == speaker; });
+}
+
 void People::announce(World& world, EntityId speaker) {
+    if (const Entity* e = world.get(speaker)) announce(world, speaker, e->fields.text("voiceOver"), e->fields.text("voiceOverTalkerName"));
+}
+
+void People::announce(World& world, EntityId speaker, const std::string& voiceOver, const std::string& key) {
     const Entity* e = world.get(speaker);
     if (!e || voices_.size() >= kMostVoices || !sources_.line) return;
     Voice v;
     v.entity = speaker, v.at = e->origin;
-    const std::string key = e->fields.text("voiceOverTalkerName");
     v.name = sources_.text && !key.empty() ? sources_.text(key) : key;
-    if (!sources_.line(e->fields.text("voiceOver"), rng_(), v.line)) return;
+    if (!sources_.line(voiceOver, rng_(), v.line)) return;
     if (!v.line.sample.empty()) cues_.push_back({speaker, v.line.sample, v.at});
     voices_.push_back(std::move(v));
 }

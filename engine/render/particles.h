@@ -1,0 +1,96 @@
+// Particle effects as the game's "particle" declarations describe them: a few stages, each a number of flat pictures
+// that fly, grow, turn and fade. engine/formats/particle_decl.h reads them. What a particle does is worked out from its
+// age alone, so that nothing has to be kept for it.
+#pragma once
+#include <cstdint>
+#include <deque>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "engine/scene/scene.h"
+
+namespace rage {
+
+// A number that depends on a particle's age (0 to 1) and on chance.
+struct ParticleParm {
+    enum class Kind : uint8_t { Fixed, Range, Ramp, Table } kind = Kind::Fixed;
+    float a = 0, b = 0;    // Fixed: a, plus up to b. Range: between them. Ramp: from a to b. Table: value * a + b
+    float variance = 0;    // share of it that chance adds or takes
+    std::shared_ptr<const std::vector<Vec2>> table;  // ascending x from 0 to 1
+    float at(float age, float chance) const;
+    float sum(float age, float chance) const;  // the integral from 0 to `age`
+};
+
+struct ParticleStage {
+    enum class Shape : uint8_t { Box, Cylinder, Sphere } shape = Shape::Box;
+    enum class Aim : uint8_t { Cone, Outward, Speed } aim = Aim::Cone;
+    enum class Facing : uint8_t { Viewer, Trail, Along, Flat } facing = Facing::Viewer;
+    enum class Frames : uint8_t { Spread, Once, Loop } play = Frames::Spread;
+    std::string name, material;
+    uint32_t sceneMaterial = kNone;  // stages without one are not drawn
+    bool additive = false;           // of that material
+    uint32_t count = 0;
+    float bunching = 1;              // 0: all at once, 1: spread over their life
+    float delay = 0;                 // seconds
+    ParticleParm life{ParticleParm::Kind::Fixed, 1.5f, 0, 0, nullptr};
+    ParticleParm offset[3], spread[3], speed[3], push[3], friction[3];
+    bool pushInWorld = false;
+    ParticleParm gravity;
+    bool gravityInWorld = false;
+    float cone = 90;                 // degrees around the effect's z axis
+    float outward = 0;               // added to z of the direction away from the middle
+    ParticleParm size{ParticleParm::Kind::Fixed, 4, 0, 0, nullptr}, aspect{ParticleParm::Kind::Fixed, 1, 0, 0, nullptr};  // half the width; height by width
+    ParticleParm angle, turning;     // degrees, degrees per second; an angle of 0 means any
+    float trail = 0;                 // seconds of its way that a trail covers
+    float pivot = 0;                 // how far it is moved along its way, in halves of its height
+    uint32_t frames = 1, rows = 1;
+    bool anyRow = false, flipS = false, flipT = false;
+    float rate = 0;                  // frames per second
+    int firstFrame = 0;              // -1: any
+    float fadeIn = 0.1f, fadeOut = 0.25f;  // shares of its life
+    bool hasFadeColor = false;
+    Vec4 fadeColor{0, 0, 0, 0};
+    ParticleParm color[4] = {{ParticleParm::Kind::Fixed, 1, 0, 0, nullptr}, {ParticleParm::Kind::Fixed, 1, 0, 0, nullptr}, {ParticleParm::Kind::Fixed, 1, 0, 0, nullptr}, {ParticleParm::Kind::Fixed, 1, 0, 0, nullptr}};
+    ParticleParm brightness{ParticleParm::Kind::Fixed, 1, 0, 0, nullptr};
+};
+
+struct ParticleDef {
+    std::string name;
+    std::vector<ParticleStage> stages;
+    float seconds() const;  // until the last is gone
+};
+
+// What is going on right now. Everything is played once.
+class ParticleShow {
+public:
+    explicit ParticleShow(uint32_t seed = 1) : seed_(seed) {}
+    // The z axis of `axis` is where things fly by default: away from a wall, for example.
+    void start(std::shared_ptr<const ParticleDef> def, Vec3 at, const Vec3 (&axis)[3], float scale = 1);
+    void start(std::shared_ptr<const ParticleDef> def, Vec3 at, Vec3 up, float scale = 1);
+    // A picture left on a surface. It fades away in the last fifth of its time.
+    void mark(uint32_t material, Vec3 at, Vec3 normal, float size, float seconds, float turn);
+    void update(float dt);
+    void draw(DynamicFrame& frame) const;
+    void clear() { running_.clear(), marks_.clear(); }
+    size_t running() const { return running_.size(); }
+    size_t marks() const { return marks_.size(); }
+    static constexpr size_t kMostRunning = 64, kMostMarks = 96;
+
+private:
+    struct Running {
+        std::shared_ptr<const ParticleDef> def;
+        Vec3 at, axis[3];
+        float scale, age, seconds;
+        uint32_t seed;
+    };
+    struct Mark {
+        Sprite sprite;
+        float age, seconds;
+    };
+    std::deque<Running> running_;
+    std::deque<Mark> marks_;
+    uint32_t seed_;
+};
+
+}  // namespace rage

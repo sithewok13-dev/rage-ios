@@ -26,6 +26,7 @@ void each(S& s, F&& f) {
     f("subtitles", s.subtitles, 0, 1);
     f("frames_per_second", s.framesPerSecond, 30, 120);
     f("picture", s.picture, 0, float(int(Picture::Count) - 1));
+    f("picture_detail", s.detail, 0, float(int(Detail::Count) - 1));
     f("show_frame_rate", s.showFrameRate, 0, 1);
     f("difficulty", s.difficulty, 0, float(Settings::kDifficulties - 1));
     f("opening", s.opening, 0, 1);

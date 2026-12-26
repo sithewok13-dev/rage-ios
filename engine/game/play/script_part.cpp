@@ -1,5 +1,9 @@
-// What the scripts of the levels want to be heard; see world/script_machine.h for what they say. Lights, colours and
-// effects that they ask for are not shown yet.
+// What the scripts of a level want to be heard and seen; see world/script_machine.h.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <map>
+
 #include "engine/game/play/part.h"
 
 namespace rage::game {
@@ -16,6 +20,7 @@ bool after(const std::string& text, const char* begin, std::string& rest) {
 }
 
 class ScriptPart : public GamePart {
+public:
     const char* name() const override { return "script"; }
 
     void event(Game& game, const Event& e) override {
@@ -32,6 +37,8 @@ class ScriptPart : public GamePart {
             if (flags.find("SSF_GLOBAL") != std::string::npos) c.positioned = false;
             c.channel = "speaker", c.loop = e.value > 0;
             e.text == "speaker on" ? start(game, c) : stop(game, c);
+            // One that plays from the start has something else to end.
+            if (!self->fields.boolean("waitForTrigger")) game.sound(SoundCue{SoundCue::Kind::EmitterStop, self->name, self->origin, true, 0, {}, false});
         } else if (after(e.text, "script sound ", channel)) {
             // What was on that channel makes way by itself.
             c.channel = channel == "SND_CHANNEL_ANY" ? "" : channel;
@@ -40,9 +47,47 @@ class ScriptPart : public GamePart {
             c.channel = channel == "SND_CHANNEL_ANY" ? "" : channel;
             if (e.value <= kSilent) stop(game, c);
         } else if (after(e.text, "script say", channel)) {
-            if (!e.text2.empty()) game.voice(e.text2, c.position, c.owner);
+            if (e.text2.empty()) return;
+            if (game.people()) game.people()->announce(game.world(), self->id, e.text2, channel.empty() ? channel : channel.substr(1));
+            else game.voice(e.text2, c.position, c.owner);
+        } else if ((e.text == "script color" || e.text == "script light") && self->className == "idLight") {
+            Lamp& l = lamps_[self->id];
+            if (e.text == "script light") l.on = e.value > 0;
+            else if (std::sscanf(e.text2.c_str(), "%f %f %f", &l.colour.x, &l.colour.y, &l.colour.z) == 3) l.on = true;
         }
     }
+
+    // The light of the level cannot change; lamps that scripts switch glow instead, and what they shine on.
+    void draw(Game& g, DynamicFrame& frame, float) override {
+        const uint32_t glow = g.assets().effects.glow;
+        if (glow == kNone) return;
+        const Vec3 eye = g.view().eye;
+        for (const auto& [id, l] : lamps_) {
+            const Entity* e = g.world().get(id);
+            const float strength = std::max({l.colour.x, l.colour.y, l.colour.z});
+            if (!l.on || !e || !e->active || !(strength > 0.01f) || lengthSq(e->origin - eye) > 4000.0f * 4000) continue;
+            const Vec3 c = l.colour * (1 / std::max(1.0f, strength));
+            const float radius = float(e->fields.number("lightRadius.x", 64));
+            const bool flat = e->fields.number("lightRadius.z", 64) < 16;  // painted on the floor
+            const Vec3 ahead = flat ? Vec3{0, 0, 1} : normalize(eye - e->origin);
+            const Vec3 side = flat ? Vec3{0, 1, 0} : normalize(cross({0, 0, 1}, ahead)), up = cross(ahead, side);
+            if (!(lengthSq(side) > 0.5f)) continue;
+            const float size = clampf(flat ? radius * 2.6f : radius * 1.6f, 8, 400);
+            const Vec3 at = e->origin + Vec3{0, 0, flat ? 4.0f : 0.0f};
+            Mat4 m;
+            for (int i = 0; i < 3; ++i) {
+                const float *a = &ahead.x, *s = &side.x, *u = &up.x, *p = &at.x;
+                m.m[i] = a[i], m.m[4 + i] = s[i] * size, m.m[8 + i] = u[i] * size, m.m[12 + i] = p[i];
+            }
+            frame.add(glow, m).tint = {c.x, c.y, c.z, flat ? 0.55f : 0.9f};
+        }
+    }
+
+private:
+    struct Lamp {
+        Vec3 colour{1, 1, 1};
+        bool on = false;
+    };
     static void start(Game& game, const SoundCue& c) {
         if (!c.sound.empty()) game.sound(c);
     }
@@ -50,6 +95,8 @@ class ScriptPart : public GamePart {
         c.kind = SoundCue::Kind::Stop, c.sound.clear();
         game.sound(std::move(c));
     }
+
+    std::map<EntityId, Lamp> lamps_;
 };
 
 }  // namespace

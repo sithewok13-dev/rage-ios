@@ -1,4 +1,5 @@
 #include "engine/game/world/entities.h"
+#include "engine/game/world/script_motion.h"
 
 #include <algorithm>
 #include <cmath>
@@ -24,20 +25,10 @@ class HurtTriggerLogic : public TriggerLogic {
             const float lo = float(decl->number("edit.minDamage")), hi = float(decl->number("edit.maxDamage", lo));
             const float scale = activator == world.player() ? float(decl->number("edit.playerDamageScale", 1)) : 1;
             world.damage(activator, world.random(lo, std::max(lo, hi)) * scale, self.id);
+            // What is struck by it flies; see play/contest_part.cpp.
+            if (activator == world.player() && decl->number("edit.knockBack") > 0) world.emit(Event::Type::Signal, self.id, activator, "knock", lowerName(decl->text("edit.damageSound")));
         }
         fire(world, self, activator);
-    }
-};
-
-// idTrigger_Facing: only for a player who looks at the facingTarget. How far beside it is close enough is a guess: its
-// radius, or 25 degrees. Looking up and down is not known here.
-class FacingTriggerLogic : public TriggerLogic {
-    bool allowed(World& world, Entity& self) override {
-        const Entity *to = world.find(self.fields.text("facingTarget")), *who = world.get(world.player());
-        if (!to || !who) return true;
-        const Vec3 d{to->origin.x - who->origin.x, to->origin.y - who->origin.y, 0};
-        const float away = length(d), ahead = dot(d, who->axis.x), beside = std::fabs(dot(d, who->axis.y));
-        return away < 1 || (ahead > 0 && (beside < float(to->fields.number("radius.value")) || ahead > 0.906f * away));
     }
 };
 
@@ -237,6 +228,9 @@ class JobLogic : public EntityLogic {
             {"TARGETJOB_COMPLETED", JobState::Completed},
             {"TARGETJOB_FAILED", JobState::Failed}};
         const std::string action = self.fields.text("action", "TARGETJOB_COMPLETED");
+        // Some are only about a job that the player has.
+        const JobState now = world.jobs().state(self.fields.text("jobDecl"));
+        if (!self.fields.boolean("giveJob", true) && (now == JobState::None || now == JobState::Failed)) return;
         for (const auto& [name, state] : actions)
             if (action == name) world.applyJob(self.fields.text("jobDecl"), state);
     }
@@ -270,7 +264,9 @@ class TeleportLogic : public EntityLogic {
 
 class LevelTransitionLogic : public EntityLogic {
     void activate(World& world, Entity& self, EntityId activator) override {
-        world.emit(Type::LevelTransition, self.id, activator, self.fields.text("mapName"), self.fields.text("spawnSpot"));
+        std::string map = self.fields.text("mapName");
+        if (map.size() > 4 && sameName(map.substr(map.size() - 4), ".map")) map.resize(map.size() - 4);  // some have it
+        world.emit(Type::LevelTransition, self.id, activator, map, self.fields.text("spawnSpot"));
     }
 };
 
@@ -576,7 +572,9 @@ void MoverLogic::tick(World& world, Entity& self) {
     if (turnTicks_) {
         const uint64_t t = world.tick() - turnStart_;
         const Vec3 a = turn_ * fraction(t, turnTicks_);
-        axis = Axis::fromAngles(a.x, a.y, a.z) * turnFrom_;
+        // Added to the angles that it has: a roll is one about its own axis. About the vertical that is a plain turn.
+        const Vec3 to = anglesOf(turnFrom_) + a;
+        axis = a.x == 0 && a.z == 0 ? Axis::fromAngles(0, a.y, 0) * turnFrom_ : Axis::fromAngles(to.x, to.y, to.z);
         if (t >= turnTicks_) turnTicks_ = 0;
     }
     place(world, self, origin, axis);
@@ -711,7 +709,6 @@ void registerMissionClasses(World& w) {
     w.registerClass("idPlayerStart", make<InertLogic>());
     w.registerClass("idTrigger", make<TriggerLogic>());
     w.registerClass("idTrigger_Hurt", make<HurtTriggerLogic>());
-    w.registerClass("idTrigger_Facing", make<FacingTriggerLogic>());
     w.registerClass("idTarget_Count", make<CountLogic>());
     w.registerClass("idTarget_Show", make<ShowHideLogic>(false));
     w.registerClass("idTarget_Hide", make<ShowHideLogic>(true));

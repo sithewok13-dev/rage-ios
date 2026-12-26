@@ -480,6 +480,13 @@ void Game::hit() {
     }
     TraceHit wall;
     const bool stopped = solids_->trace(eye, eye + look * 80, kShotContents, wall);
+    const Vec3 end = stopped ? wall.position + look * 2 : eye + look * 80;
+    float along = 1;
+    if (GamePart* p = partOn(eye, end, along)) {
+        sound("weapons/fist/impact_default", lerp(eye, end, along));
+        p->struck(*this, lerp(eye, end, along), look, w.blow.damage, world_->player());
+        return;
+    }
     strikeThings(eye, stopped ? wall.position : eye + look * 80, w.blow.damage, w.blow.damageDecl, world_->player());
     if (stopped) sound("weapons/fist/impact_default", wall.position);
 }
@@ -554,7 +561,7 @@ void Game::fireGun() {
     const Vec3 dir = w.scopes.empty() ? assisted(eye, ahead) : assisted(eye, ahead, 1 + (gun_.zoomFov() / radians(kHipFov) - 1) * gun_.zoom(), gun_.zoom() > 0.5f ? w.range : 1088);
     const float spread = gun_.spread(crouching_, length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed);
     kick_ += (w.recoilPitch + radians(w.pellets > 1 ? 4.0f : w.automatic ? 0.5f : 0.9f) * upgraded_.kick) * (w.scoped ? 1 - 0.7f * gun_.zoom() : 1);
-    muzzleFlash_ = 1;
+    muzzleFlash_ = 1, ++shots_;
     sound(gun_.clip() == 0 && !w.lastShotSound.empty() ? w.lastShotSound : w.shotSound, eye, uint64_t(world_->player()));
     if (gun_.firstShot()) {
         const std::string alias = gun_.zoom() > 0.5f && handsHave("zoomshoot") ? "zoomshoot" : "shoot";
@@ -765,8 +772,8 @@ void Game::strikeTarget(Target& what, const Harm& full, Vec3 at, Vec3 direction,
 }
 
 void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by, uint32_t kinds) {
-    // Nothing that the player does hurts a friend.
-    if (by == world_->player() && who.friendly()) return;
+    // Nobody hurts those on his own side.
+    if (const Bandit* other = banditAt(by); who.friendly() && (by == world_->player() || (other && other->friendly()))) return;
     harmKinds_ = who.struckBy = kinds;
     if (kinds & kHarmEmp) who.shortOut(*this);
     if (kinds & kHarmElectric) glow(at, 46, {0.4f, 0.65f, 1, 0.9f}, 0.25f);
@@ -796,11 +803,12 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
         glow(at, size, tint, 0.35f), glow(at, size * 0.45f, {1, 1, 1, 0.9f}, 0.2f);
         for (int i = 0; i < 10; ++i) glow(at + normalize(Vec3{random(-1, 1), random(-1, 1), random(-0.3f, 1)}) * (size * random(0.15f, 0.5f)), random(12, 30), tint, random(0.2f, 0.6f));
     } else {
-        for (int i = 0; i < 7; ++i) {
+        const bool shown = burst(at, false);
+        for (int i = 0; i < 7 && !shown; ++i) {
             const Vec3 way{random(-1, 1), random(-1, 1), random(0.2f, 1)};
             effects_.push_back({Effect::Kind::Dust, at + way * 24, way * 90, 0, random(0.7f, 1.3f), random(70, 130)});
         }
-        effects_.push_back({Effect::Kind::Flash, at + Vec3{0, 0, 14}, {}, 0, 0.14f, 260});
+        if (!shown) effects_.push_back({Effect::Kind::Flash, at + Vec3{0, 0, 14}, {}, 0, 0.14f, 260});
     }
     noise(at, cold ? kShotNoise : kBlastNoise, nullptr);
     if (ProjectileDef child; def.children > 0 && !def.child.empty() && readProjectile(*assets_.decls, def.child, child) && child.children == 0)
@@ -824,7 +832,8 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
         const float d = length(near - at) / def.blastRadius;
         if (solids_->sees(at + Vec3{0, 0, 8}, lerp(b.center(), at, 0.3f))) world_->strike(id, {def.blast * (d < 0.25f ? 1 : 1 - 0.85f * (d - 0.25f) / 0.75f), def.blastDecl, by});
     }
-    const bool all = by == world_->player() || !def.sparesFriends;
+    const Bandit* thrower = banditAt(by);
+    const bool all = by == world_->player() || !def.sparesFriends || (thrower && thrower->friendly());
     for (size_t i = 0; all && i < bandits_.size(); ++i) {
         Bandit& b = *bandits_[i];
         const Entity* e = world_->get(b.entity());

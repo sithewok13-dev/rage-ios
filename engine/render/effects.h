@@ -11,6 +11,7 @@
 #include <deque>
 #include <vector>
 
+#include "engine/render/look.h"
 #include "engine/scene/scene.h"
 
 namespace rage {
@@ -91,6 +92,7 @@ static_assert(sizeof(SpriteVertex) == 40, "must match SpriteData in Shaders.meta
 struct SpriteBatch {
     uint32_t material;  // or kNone
     uint32_t first, count;  // quads
+    bool filter;            // Material::filter
 };
 
 struct SpriteQuads {
@@ -99,9 +101,12 @@ struct SpriteQuads {
     size_t quads() const { return vertices.size() / 4; }
 };
 // Turns what is in view into quads. Sprites very near the eye fade out, so that nobody walks into a flat picture.
-// Materials that are out of range or have no texture are skipped.
+// Materials that are out of range or have no texture are skipped, and what `quality` does not allow. The soft shadows
+// of DynamicFrame come before the marks and do not count as such.
+constexpr size_t kShadowRoom = 64;
 void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material>& materials, const Mat4& view,
-                  const Mat4& viewProjection, Vec3 eye, float nearPlane, SpriteQuads& out);
+                  const Mat4& viewProjection, Vec3 eye, float nearPlane, SpriteQuads& out,
+                  const RenderQuality& quality = {}, float fovY = radians(65));
 
 // ---- Water --------------------------------------------------------------------------------------
 

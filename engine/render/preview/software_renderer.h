@@ -1,10 +1,11 @@
 // CPU renderer for checking scenes without a GPU. Follows the same shading rules as the app:
-// linear-light, reversed depth, back-face culling, trilinear repeat sampling, sRGB output.
+// shading in screen space (engine/render/look.h), reversed depth, back-face culling, trilinear repeat sampling.
 #pragma once
 #include <memory>
 #include <vector>
 
 #include "engine/render/draw_list.h"
+#include "engine/render/look.h"
 #include "engine/render/page_streamer.h"
 
 namespace rage {
@@ -30,6 +31,8 @@ struct RenderParams {
     const DynamicFrame* dynamic = nullptr;
     float minSize = kMinDrawSize;
     float time = 0;  // seconds, for water
+    const Look* look = nullptr;  // null: the one of the place where the eye is
+    RenderQuality quality;
 };
 
 // The scene's virtual textures as a renderer has them: only as many pages as the pool holds.
@@ -56,6 +59,7 @@ struct RenderStats {
     size_t drawsVisible = 0, drawsTotal = 0, trianglesDrawn = 0;
     size_t drawCalls = 0, trianglesSubmitted = 0;  // as the app counts them, with instancing
     size_t sprites = 0;
+    float covered = 0, blended = 0;  // pixels shaded that hide or that blend with what is behind, in pictures full
 };
 
 // The scene must validate(). Without `pages` the virtual textures are read for this picture alone.

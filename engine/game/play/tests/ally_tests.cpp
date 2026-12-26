@@ -1,0 +1,172 @@
+// Those who fight beside the player, what a scene or their group tells them, and contests: bandit_foe.cpp,
+// ally_part.cpp, contest_part.cpp.
+#include "engine/game/play/bandit.h"
+#include "engine/game/play/contest.h"
+#include "engine/game/play/tests/rig.h"
+#include "engine/game/story/story.h"
+
+using namespace rage;
+using namespace rage::game;
+using namespace rig;
+
+namespace {
+
+const std::string kSettler = "faction = { myFaction = \"faction/settlers\"; } factionType = \"FACTIONTYPE_BANDIT\";\n";
+
+struct AllyRig : Rig {
+    AllyRig() : Rig() {
+        files["faction/faction/settlers"] =
+            "{ edit = { relationships = { relationships = { num = 2; item[0] = { otherFaction = \"faction/bandits\"; attitude = \"ATTITUDE_HATE\"; }"
+            " item[1] = { otherFaction = \"faction/player\"; attitude = \"ATTITUDE_LIKE\"; } } } } }";
+        files["faction/faction/bandits"] = "{ edit = { relationships = { relationships = { num = 2; item[0] = { otherFaction = \"faction/settlers\"; attitude = \"ATTITUDE_HATE\"; } item[1] = { otherFaction = \"faction/player\"; attitude = \"ATTITUDE_HATE\"; } } } } }";
+    }
+    // With a campaign around it, which brings the people and with them the scenes.
+    bool begin(const std::string& entities) {
+        files["job/jobs/support/support_game_start"] = "{ edit = { } }";
+        story = std::make_unique<Story>(*assets.decls);
+        story->newGame("game/test", "start");
+        GameOptions o;
+        o.story = story.get();
+        return start(entities, o);
+    }
+    float health(const std::string& name) { return float(game->world().find(name)->actor->health); }
+    bool dead(const std::string& name) { return game->world().find(name)->actor->dead; }
+    void activate(const char* name) { game->world().activateByName(name, game->world().player()); }
+    std::unique_ptr<Story> story;
+};
+
+std::string order(const std::string& name, const std::string& parms) { return " { eventName = \"action_" + name + "\"; parms = { " + parms + " } }"; }
+std::string scene(const std::string& name, const std::string& actor, const std::vector<std::string>& orders) {
+    std::string s = target(actor) + "actionScript = { num = " + std::to_string(orders.size()) + ";";
+    for (size_t i = 0; i < orders.size(); ++i) s += " item[" + std::to_string(i) + "] =" + orders[i];
+    return entity(name, "idTarget_ActionScript", s + " }");
+}
+
+}  // namespace
+
+TEST(a_settler_with_a_gun_is_no_enemy) {
+    AllyRig r;
+    CHECK(r.start(entity("pal", "idAI2", at(400, 0, 0) + facing(-1, 0) + kSettler + "health = 40;" + carries("weapon/rifle")) +
+                  entity("guy", "idAI2", at(400, 600, 0) + facing(0, -1) + "health = 40;" + carries("weapon/rifle"))));
+    CHECK(r.bandit("pal").friendly() && !r.bandit("guy").friendly());
+    // The player cannot hurt him.
+    r.game->world().damage(r.game->world().find("guy")->id, 1000, kNoEntity);
+    r.run(4);
+    const float before = r.game->world().get(r.game->world().player())->actor->health;
+    for (int i = 0; i < 4; ++i) r.shoot(r.bandit("pal").feet() + Vec3{0, 0, 45});
+    r.run(1);
+    CHECK(r.health("pal") == 40 && r.game->world().get(r.game->world().player())->actor->health == before);
+    CHECK(!r.logged("Damaged player1") && !r.logged("Damaged pal"));
+    CHECK(!r.bandit("pal").threatens());
+}
+
+TEST(friend_and_enemy_fight_each_other) {
+    // Behind a wall, so that the player has no part in it.
+    AllyRig r;
+    r.assets.solids.build(boxes({{{-5000, -5000, -50}, {5000, 5000, 0}}, {{1000, -5000, 0}, {1050, 5000, 500}}}));
+    CHECK(r.start(entity("pal", "idAI2", at(1500, 0, 0) + facing(1, 0) + kSettler + "health = 1000;" + carries("weapon/rifle")) +
+                  entity("guy", "idAI2", at(2100, 0, 0) + facing(-1, 0) + "faction = { myFaction = \"faction/bandits\"; } health = 120;" + carries("weapon/rifle"))));
+    r.run(60);
+    CHECK(r.dead("guy") && !r.dead("pal") && r.health("pal") < 1000);
+    CHECK(r.logged("Died guy by pal") == 1 && r.logged("Damaged pal by guy") > 0 && !r.logged("Damaged player1"));
+    CHECK(r.game->hud().kills == 0);
+}
+
+TEST(a_scene_moves_an_armed_one) {
+    AllyRig r;
+    CHECK(r.begin(entity("pal", "idAI2", at(900, 0, 0) + facing(-1, 0) + kSettler + carries("weapon/rifle")) +
+                  scene("walk", "pal", {order("SetScriptAbort", "num = 2; item[0] = { type = 1; subType = 1; } item[1] = { type = 1; subType = 1; }"),
+                                        order("MoveToPoint", "num = 2; item[0] = { type = 2; subType = 18; floatVal = { x = 900; y = 700; z = 0; } } item[1] = { type = 1; subType = 2; intVal = 1; }")})));
+    r.run(1);
+    const Vec3 start = r.bandit("pal").feet();
+    r.activate("walk");
+    r.run(1);
+    CHECK(length(r.bandit("pal").feet() - start) > 30);
+    r.run(14);
+    CHECK(length(r.bandit("pal").feet() - Vec3{900, 700, 0}) < 60);
+    // Afterwards he stays there.
+    r.run(10);
+    CHECK(length(r.bandit("pal").feet() - Vec3{900, 700, 0}) < 60);
+}
+
+TEST(a_group_takes_its_posts) {
+    AllyRig r;
+    const auto pal = [](const char* name, int y) { return entity(name, "idAI2", at(600, y, 0) + facing(1, 0) + kSettler + "aiEditable = { groupName = \"pals\"; }" + carries("weapon/rifle")); };
+    CHECK(r.start(pal("one", -300) + pal("two", 300) + entity("left", "idAICombatHint", at(1200, 400, 0)) + entity("right", "idAICombatHint", at(1200, -400, 0)) +
+                  entity("places", "idAIHintGroup", "targets = { num = 2; item[0] = \"left\"; item[1] = \"right\"; }") +
+                  entity("manager", "idEncounterGroupMgr", "groups = { num = 1; item[0] = { groupName = \"pals\"; combatStages = { num = 1; item[0] = { name = \"first\"; hintGroup = \"places\"; } } } }") +
+                  entity("go", "idTarget_SetGroupCombatStage", "groupName = \"pals\"; combatStage = \"first\";")));
+    r.run(1);
+    r.activate("go");
+    r.run(12);
+    CHECK(length(r.bandit("one").feet() - Vec3{1200, -400, 0}) < 80 && length(r.bandit("two").feet() - Vec3{1200, 400, 0}) < 80);
+}
+
+TEST(a_ladder_can_end_at_a_way_out) {
+    // Nothing to stand on above: one climbs to its last rung and hangs there, and down again.
+    Rig r({{{200, -100, 0}, {500, 100, 600}}, {{194, -20, 0}, {199, 20, 200}, kContentsPlayerClip, kSurfaceLadder}});
+    CHECK(r.start(""));
+    CHECK(r.game->assets().solids.ladders().size() == 1 && !r.game->assets().solids.ladders()[0].floorAbove);
+    r.run(4, forward());
+    CHECK(r.game->climbing() && r.game->playerFeet().z > 185 && r.game->playerFeet().z <= 200);
+    r.run(2, forward());
+    CHECK(r.game->climbing() && r.game->playerFeet().z <= 200);
+    GameInput back;
+    back.forward = -1;
+    r.run(5, back);
+    CHECK(!r.game->climbing() && r.game->playerFeet().z < 5);
+}
+
+TEST(rounds_of_a_contest_are_counted_and_paid_once) {
+    Contest c;
+    CHECK(!c.begun() && c.pay() == 0);
+    c.scored(), c.prize(5);  // before it begins nothing counts
+    c.start("one", 60, 3, 2, "door");
+    c.tick(20);
+    c.scored(), c.scored(), c.prize(10);
+    CHECK(c.running() && c.rounds()[0].forScore() == 6 && c.rounds()[0].forTime() == 0);
+    c.stop();
+    c.tick(100);
+    CHECK(!c.running() && c.rounds()[0].forTime() == 40 && c.rounds()[0].total() == 56 && c.pay() == 56 && c.pay() == 0);
+    c.start("two", 0, 3, 2, "");
+    c.tick(5);
+    // The same round again: a new clock, and what was won stays.
+    c.prize(7), c.start("two", 30, 3, 2, "exit");
+    CHECK(c.rounds().size() == 2 && c.rounds()[1].seconds == 0 && c.rounds()[1].prizes == 7 && c.rounds()[1].onwards == "exit");
+    c.tick(40), c.stop();
+    CHECK(c.pay() == 7 && c.total() == 63);
+    const ContestText same = [](const std::string& k) { return k; };
+    const ScreenSize size{};
+    ContestScreen s(roundCard(c, same));
+    CHECK(s.pauses() && !s.closed() && !s.page(size).widgets.empty() && !resultCard(c, same).button.empty());
+}
+
+TEST(a_contest_shows_its_clock_and_a_card_after_each_round) {
+    AllyRig r;
+    r.files["job/jobs/test/show"] = "{ edit = { completion = { num = 1; item[0] = { triggerMessage = \"Win\"; } } } }";
+    CHECK(r.begin(entity("show", "idBashTVEncounter", "bashTvJob = \"jobs/test/show\";") +
+                  entity("first", "idTarget_JobTimerStart", "phaseName = \"One\"; cashPerScore = 3; parTime = 1; continueTarget = \"next\"; numPhases = 2;") + entity("one_more", "idTarget_JobTimerIncrementScore", "") +
+                  entity("prize", "idTarget_JobTimerGiveMoney", "cashAmount = 25;") + entity("over", "idTarget_JobTimerStop", "") + entity("card", "idTarget_ShowGui", "specialCase = \"SHOWGUI_BASHTV_INPROGRESS\";") +
+                  entity("next", "idTarget_Hide", target("lamp")) + entity("lamp", "idStaticEntity", "")));
+    r.run(1);
+    CHECK(r.game->hud().objective == "Win");
+    r.activate("first");
+    r.run(5);
+    CHECK(r.game->hud().objective != "Win" && !r.game->hud().objective.empty());
+    r.activate("one_more"), r.activate("one_more"), r.activate("prize"), r.activate("over"), r.activate("card");
+    r.run(0.5);
+    CHECK(r.game->screen() && r.game->screen()->pauses());
+    if (!r.game->screen()) return;
+    const Page page = r.game->screen()->page({800, 400});
+    std::string button;
+    for (const Widget& w : page.widgets)
+        if (w.kind == Widget::Kind::Button) button = w.id;
+    r.game->screen()->press(button);
+    r.run(0.5);
+    CHECK(!r.game->screen() && r.game->world().find("lamp")->hidden);
+    const int won = r.game->inventory().count("inventory/currency/currency_unit");
+    CHECK(won >= 31 + 54 && won <= 31 + 56);  // two hits, the prize, and what was left of a minute
+    r.activate("card");  // it is paid
+    r.run(0.5);
+    CHECK(!r.game->screen());
+}

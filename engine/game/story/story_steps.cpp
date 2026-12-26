@@ -11,11 +11,13 @@ const std::vector<StoryStep>& storySteps() {
                           parts = rigger + "retrieve_the_buggy_parts", radio = hagar + "hidden/pickup_towtruckradio", barricade = hagar + "destroy_the_barricade", message = hagar + "dans_message";
         const std::string town = "game/wasteland1/wellspring", foot = "player_start_from_wasteland_foot";
         const std::string clothes = spring + "getsomeclothes", garage = spring + "rentagarage", mick = spring + "hidden/talktomick", arming = spring + "armingdunebuster", resupply = spring + "resupplyhagar",
-                          crossbow = hagar + "pickup_the_crossbow", back = spring + "return_to_wellspring", crater = spring + "feltritecrater", sample = spring + "feltritesample", defib = spring + "upgradedefib";
+                          crossbow = hagar + "pickup_the_crossbow", back = spring + "return_to_wellspring", crater = spring + "feltritecrater", sample = spring + "feltritesample", defib = spring + "upgradedefib", cuprino = spring + "cuprinoneeded", sponsor = spring + "getsponsored", contest = spring + "mutantcontest1", race = spring + "winsponsoredrace",
+                          tower = spring + "northernguardtower", caches = spring + "destroyrcbombcaches", well = spring + "hijackedwell";
+        const std::string entrance = "game/wasteland1/bash_tv_entrance";
         const std::string rescue = spring + "rescuetheresistanceleader", drive = spring + "recoverlostidentificationdrive", data = spring + "retrieveresearchdata";
-        const std::vector<std::pair<std::string, JobState>> tower{{hagar + "pickup_the_crossbow", done}, {spring + "resupplyhagar", done}, {spring + "talktomayor_afterresuply", done}, {spring + "cuprinoneeded", done}};
-        std::vector<std::pair<std::string, JobState>> base = tower;
-        base.insert(base.end(), {{spring + "northernguardtower", done}, {spring + "destroyrcbombcaches", taken}});
+        const std::vector<std::pair<std::string, JobState>> before{{hagar + "pickup_the_crossbow", done}, {spring + "resupplyhagar", done}, {spring + "talktomayor_afterresuply", done}, {cuprino, done}};
+        std::vector<std::pair<std::string, JobState>> base = before;
+        base.insert(base.end(), {{tower, done}, {caches, taken}});
         return std::vector<StoryStep>{
             {"start", out, Story::kFirstSpot, {}, {}},
             {"hideout", "game/wasteland1/ghost_hideout", "player_start_from_wasteland", {{quell, taken}},
@@ -53,6 +55,23 @@ const std::vector<StoryStep>& storySteps() {
             {"home", out, "player_start_scientist", {{defib, done}, {sample, ready}}, {{"defibupgrade/doublecharge", 1}, {"inventory/jobitems/feltritesample", 1}}},
             {"report", town, foot, {}, {{"inventory/jobitems/feltritesample", 1}}},
             {"last", town, foot, {{sample, done}}, {}},
+            // Jobs beside the story, each with what it needs.
+            {"guardtower", town, foot, before, {{"inventory/keys/cuprino", 1}}, true},
+            {"rcbase", "game/wasteland1/rcbombbase", "game_rcbomb_fromwasteland", base, {{"inventory/keys/cuprino", 1}}, true},
+            // The Sheriff's side of the story, up to the race.
+            {"sponsor", town, foot, {{cuprino, taken}}, {}},
+            {"tv", out, "player_start_wellspring_vehicle", {{sponsor, taken}}, {}},
+            {"stiles", entrance, "player_start_fromwasteland", {}, {}},
+            {"contest", "game/wasteland1/bash_tv", "player_start_bashtv_ep1", {{contest, taken}}, {{"weapon/settlermachinegun", 1}, {"weapon/regimeshotgun", 1}, {"ammo/pistol/standard", 200}}},
+            {"winner", entrance, "player_start_bashtv_complete", {{contest, ready}}, {}},
+            {"letter", town, foot, {{contest, done}, {sponsor, ready}}, {{"inventory/jobitems/letters/sponsorship", 1}}},
+            {"race", town, foot, {{sponsor, done}, {race, taken}}, {{"inventory/jobitems/letters/sponsorship", 1}}},
+            // Both sides meet again at the well.
+            {"hatch", town, foot, {{race, done}, {cuprino, done}, {tower, done}, {caches, done}, {well, taken}},
+             {{"inventory/keys/cuprino", 1}, {"ammo/settlermachinegun/standard", 300}, {"ammo/shotgun/buckshot_standard", 40}, {"ammo/crossbow/electric", 12}, {"inventory/health/bandages", 4}},
+             false, true},
+            {"well", "game/wasteland1/well", "player_start_fromwellspring", {}, {}},
+            {"well_back", town, "player_start_well", {{well, ready}}, {{"inventory/jobitems/well_toxin", 1}}},
             // The resistance: the captain is free, his drive from the Ark, the data from the Dead City, and away in the airship.
             {"captain", town, foot, {{rescue, ready}}, {}},
             {"drive", out, "player_start_wellspring_vehicle", {{rescue, done}, {drive, taken}}, {}},
@@ -60,9 +79,6 @@ const std::vector<StoryStep>& storySteps() {
             {"data", out, "player_start_wellspring_vehicle", {{drive, done}, {data, taken}}, {}},
             {"data_back", town, foot, {{data, ready}}, {{"inventory/jobitems/research_data", 1}}},
             {"airship", "game/wasteland2/wasteland2", "qst_player_start_airship", {{data, done}, {spring + "traveltosubwaytown", taken}}, {}},
-            // Jobs beside the story, each with what it needs.
-            {"guardtower", town, foot, tower, {{"inventory/keys/cuprino", 1}}, true},
-            {"rcbase", "game/wasteland1/rcbombbase", "game_rcbomb_fromwasteland", base, {{"inventory/keys/cuprino", 1}}, true},
             // The second wasteland. What was found on the way there is left out.
             {"town", under, "player_start_initial_sequence",
              {}, {}},

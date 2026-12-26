@@ -1,0 +1,77 @@
+// How a contest goes: its rounds, what each brings, and what is shown about it. Without a level or a picture; who tells
+// it what happens is contest_part.cpp.
+#pragma once
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "engine/game/town/screen.h"
+
+namespace rage::game {
+
+class Contest {
+public:
+    struct Round {
+        std::string name;       // a string key
+        std::string onwards;    // the entity to set off when the player goes on
+        float seconds = 0, par = 0;  // par 0: no clock
+        int score = 0, perScore = 0;
+        int prizes = 0;         // dollars won besides
+        bool over = false, paid = false;
+        int forScore() const { return score * perScore; }
+        // How many dollars there are for being faster than par is a guess: one for each second.
+        int forTime() const { return over && par > 0 && seconds < par ? int(par - seconds) : 0; }
+        int total() const { return forScore() + forTime() + prizes; }
+    };
+
+    // A round begins. One of the same name as the last goes on with a clock from zero: first only prizes, then enemies.
+    void start(const std::string& name, float par, int perScore, int rounds, const std::string& onwards);
+    void stop();                 // the clock and the round
+    void scored() { if (Round* r = now()) ++r->score; }
+    void prize(int dollars) { if (Round* r = now()) r->prizes += dollars; }
+    void tick(float seconds) { if (!rounds_.empty() && !rounds_.back().over) rounds_.back().seconds += seconds; }
+    // The dollars to hand out for the last round; 0 the second time.
+    int pay();
+
+    bool begun() const { return !rounds_.empty(); }
+    bool running() const { return begun() && !rounds_.back().over; }
+    const std::vector<Round>& rounds() const { return rounds_; }
+    int planned() const { return planned_; }  // rounds in all; 0: unknown
+    int total() const;
+    // One line for the display while it is running, empty when not.
+    std::string line(const std::function<std::string(const std::string&)>& text) const;
+
+private:
+    Round* now() { return begun() ? &rounds_.back() : nullptr; }
+    std::vector<Round> rounds_;
+    int planned_ = 0;
+};
+
+// Something to read and one button.
+struct ContestCard {
+    std::string title, subtitle, text, button;
+    struct Fact {
+        std::string name, value;
+        Widget::Tone tone = Widget::Tone::Plain;
+    };
+    std::vector<Fact> facts;
+};
+using ContestText = std::function<std::string(const std::string& key)>;
+ContestCard roundCard(const Contest& c, const ContestText& text);   // after a round
+ContestCard resultCard(const Contest& c, const ContestText& text);  // at the end
+
+class ContestScreen : public Screen {
+public:
+    explicit ContestScreen(ContestCard card) : card_(std::move(card)) {}
+    Page page(const ScreenSize& size) override;
+    bool pauses() const override { return true; }
+
+protected:
+    void pressed(const std::string& id) override;
+
+private:
+    ContestCard card_;
+};
+
+}  // namespace rage::game

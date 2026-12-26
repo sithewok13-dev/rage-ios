@@ -12,7 +12,9 @@
 #include "engine/formats/bcm.h"
 #include "engine/formats/bimage.h"
 #include "engine/formats/bmodel.h"
+#include "engine/formats/environment.h"
 #include "engine/formats/foliage.h"
+#include "engine/formats/particle_decl.h"
 #include "engine/formats/level.h"
 #include "engine/formats/material.h"
 #include "engine/formats/page_atlas.h"
@@ -41,7 +43,7 @@ bool endsWith(const std::string& s, const char* p) {
 Vec3 vec(const float* f) { return {f[0], f[1], f[2]}; }
 
 // How a surface's material is drawn.
-struct Look {
+struct SurfaceLook {
     enum class Kind { Hidden, Plain, ByPart, SkyBox } kind = Kind::Hidden;
     uint32_t material = kNone;        // Plain: index into Scene::materials
     bool mapped = false;              // Plain: texture coordinates repeat within `mapping`
@@ -71,6 +73,7 @@ public:
     }
 
     size_t maxImageSize = 16384;
+    bool forSprites = false;  // for now; see kSpriteMeshes
 
     // One texture with the pictures of the plants and their places in it, by foliage decl. An empty rectangle
     // stands for a picture that is missing. Returns the material, or kNone without any picture.
@@ -152,8 +155,8 @@ public:
         return addMaterial(m);
     }
 
-    const Look& look(const std::string& name) {
-        auto [it, fresh] = looks_.try_emplace(name);
+    const SurfaceLook& look(const std::string& name) {
+        auto [it, fresh] = looks_.try_emplace(forSprites ? kSpriteMeshes + name : name);
         if (fresh) it->second = make(name);
         return it->second;
     }
@@ -164,8 +167,8 @@ private:
         return uint32_t(scene_.materials.size()) - 1;
     }
 
-    Look make(const std::string& name) {
-        Look look;
+    SurfaceLook make(const std::string& name) {
+        SurfaceLook look;
         MaterialDecl decl;
         std::vector<uint8_t> bytes;
         std::string error;
@@ -175,7 +178,7 @@ private:
         if (!hit || !game_.read(hit, bytes, error) || !parseMaterial(name, std::string(text(bytes)), decl)) {
             ++report_.missingTextures;
             m.baseColor = {0.3f, 0.3f, 0.3f, 1};
-            look.kind = Look::Kind::Plain;
+            look.kind = SurfaceLook::Kind::Plain;
             look.material = addMaterial(m);
             return look;
         }
@@ -183,9 +186,9 @@ private:
         m.twoSided = state.state.cull == CullMode::None;
         switch (decl.kind) {
             case MaterialKind::Nothing: break;
-            case MaterialKind::VmtrByPart: look.kind = Look::Kind::ByPart; break;
+            case MaterialKind::VmtrByPart: look.kind = SurfaceLook::Kind::ByPart; break;
             case MaterialKind::Unique: {
-                look.kind = Look::Kind::Plain;
+                look.kind = SurfaceLook::Kind::Plain;
                 look.material = pageMaterial(decl.pageFile, true, state.alphaTest, state.alphaTest);
                 if (look.material != kNone) break;
                 ++report_.missingTextures;
@@ -194,7 +197,7 @@ private:
                 break;
             }
             case MaterialKind::Vmtr:
-                look.kind = Look::Kind::Plain;
+                look.kind = SurfaceLook::Kind::Plain;
                 look.mapped = true;
                 look.mapping = decl.mapping;
                 look.material = pageMaterial(decl.pageFile, false, state.alphaTest, m.twoSided);
@@ -208,8 +211,8 @@ private:
                 break;
             case MaterialKind::Images: {
                 const std::string* stage = decl.program("stageprogram");
-                if (stage && startsWith(*stage, "watersurface")) {
-                    look.kind = Look::Kind::Plain;
+                if (stage && (startsWith(*stage, "watersurface") || startsWith(*stage, "flowingwater"))) {
+                    look.kind = SurfaceLook::Kind::Plain;
                     look.material = waterMaterial(decl);
                     break;
                 }
@@ -219,18 +222,22 @@ private:
                     state.blend = classifyBlend(prog.state);  // reflections are not drawn, only the tint
                 const bool sky = stage && startsWith(*stage, "sky");
                 if (stage && startsWith(*stage, "skybox") && decl.image("envmap")) {
-                    look.kind = Look::Kind::SkyBox;  // the cloud layers are not drawn
+                    look.kind = SurfaceLook::Kind::SkyBox;  // the cloud layers are not drawn
                     for (uint32_t f = 0; f < 6; ++f) {
                         look.faces[f] = imageMaterial(name, *decl.image("envmap"), SurfaceBlend::Opaque, false, true, true, f);
-                        if (look.faces[f] == kNone) look.kind = Look::Kind::Hidden;
+                        if (look.faces[f] == kNone) look.kind = SurfaceLook::Kind::Hidden;
                     }
                     break;
                 }
                 const std::string* image = sky && decl.image("spare1map") ? decl.image("spare1map") : decl.mainImage();
+                if (!image && forSprites) image = decl.image("transsortmap");
                 if (!image || state.blend == SurfaceBlend::Other) break;
-                look.material = imageMaterial(name, *image, state.blend, state.alphaTest, m.twoSided, sky);
+                look.material = imageMaterial(name, *image, state.blend, state.alphaTest, m.twoSided, sky, 0, stage && stage->find("noalpha") != std::string::npos);
                 if (look.material == kNone) break;
-                look.kind = Look::Kind::Plain;
+                float fade[4] = {};
+                if (stage && startsWith(*stage, "basicsoft") && decl.constant("particlefade", fade) && fade[0] > 0 && fade[0] < 1e3f)
+                    scene_.materials[look.material].nearFade = fade[0];
+                look.kind = SurfaceLook::Kind::Plain;
                 look.vertexColor = !sky;
                 look.blended = !sky && state.blend != SurfaceBlend::Opaque;
                 look.redIsBrightness = stage && endsWith(*stage, "softadditiveblend");
@@ -277,13 +284,17 @@ private:
 
     // An unlit material showing one image, or kNone.
     uint32_t imageMaterial(const std::string& name, const std::string& image, SurfaceBlend blend, bool alphaTest,
-                           bool twoSided, bool sky, uint32_t face = 0) {
+                           bool twoSided, bool sky, uint32_t face = 0, bool ignoresAlpha = false) {
         Material m;
         m.name = name;
-        m.unlit = true;
+        m.unlit = true, m.sky = sky;
         m.twoSided = twoSided;
+        // Decals: sprites can multiply, which other blended surfaces only imitate.
+        m.filter = forSprites && blend == SurfaceBlend::MultiplyAlpha;
+        if (m.filter) blend = ignoresAlpha ? SurfaceBlend::Add : SurfaceBlend::Alpha;
+        else if (blend == SurfaceBlend::Add || blend == SurfaceBlend::AddAlpha) m.glow = 1;
         m.alphaMode = blend != SurfaceBlend::Opaque ? AlphaMode::Blend : alphaTest ? AlphaMode::Mask : AlphaMode::Opaque;
-        const auto key = std::make_pair(image, int(blend) + 16 * int(face));
+        const auto key = std::make_pair(image, int(blend) + 16 * int(face) + (forSprites ? 1024 : 0));
         auto it = textures_.find(key);
         if (it == textures_.end()) it = textures_.emplace(key, loadImage(image, blend, alphaTest, sky, face)).first;
         if (it->second == kNone) {
@@ -352,6 +363,20 @@ private:
         if (count > 0) out = sum * (1 / count);
     }
 
+    // The four numbers of "constantColor( r, g, b, a )", or nothing.
+    static std::vector<float> constantColor(const std::string& name) {
+        std::vector<float> v;
+        const size_t open = name.find('(');
+        for (const char* p = open == name.npos ? "" : name.c_str() + open + 1; *p && *p != ')' && v.size() < 4;) {
+            char* end = nullptr;
+            const float f = std::strtof(p, &end);
+            if (end == p) ++p;
+            else v.push_back(f), p = end;
+        }
+        if (v.size() != 4 || std::any_of(v.begin(), v.end(), [](float f) { return !std::isfinite(f); })) v.clear();
+        return v;
+    }
+
     uint32_t loadImage(const std::string& name, SurfaceBlend blend, bool alphaTest, bool sky, uint32_t face) {
         const std::string wanted = normalizeImageName(name);
         Texture t;
@@ -361,16 +386,18 @@ private:
         uint32_t w = 4, h = 4;
         if (startsWith(wanted, "_white") || startsWith(wanted, "constantcolor")) {
             px.assign(64, 255);
+            const std::vector<float> color = constantColor(wanted);
+            for (size_t i = 0; i < px.size() && !color.empty(); ++i) px[i] = uint8_t(clampf(color[i % 4], 0, 1) * 255 + 0.5f);
         } else {
             const GameData::Hit hit = findImage(name);
             if (!hit || !game_.read(hit, bytes, error) || !parseBImage(std::move(bytes), image)) return kNone;
-            const uint32_t limit = uint32_t(sky ? std::max<size_t>(maxImageSize, 2048) : maxImageSize);
+            const uint32_t limit = uint32_t(sky || forSprites ? std::max<size_t>(maxImageSize, 2048) : maxImageSize);
             uint32_t skip = 0;
             while (skip + 1 < image.levelCount && std::max(image.width, image.height) >> skip > limit) ++skip;
             const BImageLevel* base = image.find(skip, face);
             if (!base) return kNone;
             w = base->width, h = base->height;
-            const bool plain = blend == SurfaceBlend::Opaque || blend == SurfaceBlend::Alpha;
+            const bool plain = blend == SurfaceBlend::Opaque || blend == SurfaceBlend::Alpha || blend == SurfaceBlend::AddAlpha;
             if (plain && image.blockCompressed() && image.encoding() == BImageEncoding::Color && w % 4 == 0 && h % 4 == 0) {
                 t.format = image.format == BImageFormat::BC1 ? TextureFormat::BC1 : TextureFormat::BC3;
                 t.width = w, t.height = h;
@@ -388,19 +415,13 @@ private:
             if (!decodeBImage(image, *base, px)) return kNone;
             image = BImage();
         }
-        // Renderers only know alpha blending, so express the other modes with it.
+        // Renderers know alpha blending and adding light, so express the other modes with them.
         for (size_t i = 0; i + 3 < px.size(); i += 4) {
             uint8_t* p = &px[i];
-            const int top = std::max({p[0], p[1], p[2]});
             const int luma = (p[0] * 54 + p[1] * 183 + p[2] * 19) >> 8;
             auto black = [&](int alpha) { p[0] = p[1] = p[2] = 0, p[3] = uint8_t(std::clamp(alpha, 0, 255)); };
-            auto light = [&](int alpha) {  // adds p: full colour, with the brightness moved to alpha
-                for (int c = 0; c < 3; ++c) p[c] = uint8_t(top ? p[c] * 255 / top : 0);
-                p[3] = uint8_t(top * alpha / 255);
-            };
             switch (blend) {
-                case SurfaceBlend::Add: light(255); break;
-                case SurfaceBlend::AddAlpha: light(p[3]); break;
+                case SurfaceBlend::Add: p[3] = 255; break;  // Material::glow does the rest
                 case SurfaceBlend::Premultiplied:
                     for (int c = 0; c < 3; ++c) p[c] = uint8_t(p[3] ? std::min(255, p[c] * 255 / p[3]) : 0);
                     break;
@@ -428,7 +449,7 @@ private:
     RenderProgSet programs_;
     std::map<std::tuple<std::string, bool, bool>, uint32_t> sources_;     // to Scene::virtualTextures
     std::map<std::pair<uint32_t, bool>, uint32_t> pageMaterials_;
-    std::map<std::string, Look> looks_;
+    std::map<std::string, SurfaceLook> looks_;
     std::map<std::pair<std::string, int>, uint32_t> textures_;
 };
 
@@ -440,7 +461,7 @@ Vertex convert(const ModelVertex& v, bool useColor) {
     o.tangent = {t.x, t.y, t.z, v.tangent[3] ? 1.0f : -1.0f};
     o.uv = {std::isfinite(v.st[0]) ? v.st[0] : 0, std::isfinite(v.st[1]) ? v.st[1] : 0};
     if (useColor) {
-        for (int i = 0; i < 3; ++i) o.color[i] = uint8_t(srgbToLinear(float(v.color[i]) / 255) * 255 + 0.5f);
+        for (int i = 0; i < 3; ++i) o.color[i] = v.color[i];
         o.color[3] = v.color[3];
     }
     return o;
@@ -481,20 +502,20 @@ public:
         const size_t first = mesh_.vertices.size();
         for (size_t i = 0; i < model.surfaces.size(); ++i) {
             ModelSurface& s = model.surfaces[i];
-            const Look& look = materials_.look(s.material);
-            if (look.kind == Look::Kind::Hidden) continue;
-            if (look.kind == Look::Kind::SkyBox) {
+            const SurfaceLook& look = materials_.look(s.material);
+            if (look.kind == SurfaceLook::Kind::Hidden) continue;
+            if (look.kind == SurfaceLook::Kind::SkyBox) {
                 addSkyBox(look, s);
                 continue;
             }
             addNormals(s);
-            if (look.kind == Look::Kind::Plain) {
+            if (look.kind == SurfaceLook::Kind::Plain) {
                 addSurface(s, look, 0, uint32_t(s.vertices.size()) - 1);
             } else {
                 for (const ModelSourceMaterial& part : model.sources) {
                     if (part.surface != i || part.firstVertex > part.lastVertex || part.lastVertex == kNone) continue;
-                    const Look& partLook = materials_.look(part.material);
-                    if (partLook.kind == Look::Kind::Plain) addSurface(s, partLook, part.firstVertex, part.lastVertex);
+                    const SurfaceLook& partLook = materials_.look(part.material);
+                    if (partLook.kind == SurfaceLook::Kind::Plain) addSurface(s, partLook, part.firstVertex, part.lastVertex);
                 }
             }
         }
@@ -513,8 +534,8 @@ public:
     void add(const Mesh& mesh, const std::vector<std::string>& names) {
         for (const Submesh& u : mesh.submeshes) {
             if (u.material >= names.size() || size_t(u.firstIndex) + u.indexCount > mesh.indices.size()) continue;
-            const Look& look = materials_.look(names[u.material]);
-            if (look.kind != Look::Kind::Plain) continue;
+            const SurfaceLook& look = materials_.look(names[u.material]);
+            if (look.kind != SurfaceLook::Kind::Plain) continue;
             part_ = u.part;
             for (int layer = 0; layer < (look.glow == kNone ? 1 : 2); ++layer) {
                 Emitter e(*this, look, layer, mesh.vertices.size());
@@ -555,14 +576,14 @@ private:
     // Adds triangles of one surface, with texture coordinates moved to where the material's picture is.
     struct Emitter {
         MeshBuilder& to;
-        const Look& look;
+        const SurfaceLook& look;
         const bool glow;
         const VertexSkin* skin = nullptr;
         std::vector<uint32_t>& list;
         std::unordered_map<uint64_t, uint32_t> moved;  // vertex and repeat to new vertex
         std::vector<uint32_t> known;                   // for repeat (0, 0)
 
-        Emitter(MeshBuilder& b, const Look& l, int layer, size_t vertices)
+        Emitter(MeshBuilder& b, const SurfaceLook& l, int layer, size_t vertices)
             : to(b), look(l), glow(layer != 0), list(b.lists_[{layer ? l.glow : l.material, b.part_}]), known(vertices, kNone) {}
 
         void triangle(const uint32_t v[3], const std::array<Vertex, 3>& t) {
@@ -634,7 +655,7 @@ private:
         }
     };
 
-    void addSurface(const ModelSurface& s, const Look& look, uint32_t first, uint32_t last) {
+    void addSurface(const ModelSurface& s, const SurfaceLook& look, uint32_t first, uint32_t last) {
         for (int layer = 0; layer < (look.glow == kNone ? 1 : 2); ++layer) {
             Emitter e(*this, look, layer, s.vertices.size());
             for (size_t i = 0; i + 2 < s.indices.size(); i += 3) {
@@ -647,7 +668,7 @@ private:
     }
 
     // Six sides in place of the model, which the game textures by view direction.
-    void addSkyBox(const Look& look, const ModelSurface& s) {
+    void addSkyBox(const SurfaceLook& look, const ModelSurface& s) {
         float r = 1e5f;
         for (int c = 0; c < 3; ++c) r = std::max({r, std::fabs(s.boundsMin[c]), std::fabs(s.boundsMax[c])});
         r = std::min(r, 1e7f);
@@ -809,7 +830,7 @@ size_t addPlants(const FoliageFile& file, const std::vector<Vec4>& rects, uint32
                     v.position = at + side * (c & 1 ? 1.0f : -1.0f) + up * (c & 2 ? 0.0f : height);
                     v.normal = up, v.tangent = {1, 0, 0, 1};
                     v.uv = {rect.x + rect.z * ((c & 1) != flip ? 1.0f : 0.0f), rect.y + rect.w * (c & 2 ? 1.0f : 0.0f)};
-                    for (int j = 0; j < 3; ++j) v.color[j] = uint8_t(srgbToLinear(std::min(1.0f, float(p.color[j]) / 127.5f)) * 255 + 0.5f);
+                    for (int j = 0; j < 3; ++j) v.color[j] = uint8_t(std::min(255, int(p.color[j]) * 2));
                     m.vertices.push_back(v);
                 }
                 for (uint32_t c : {0u, 2u, 1u, 1u, 2u, 3u}) m.indices.push_back(base + c);
@@ -866,7 +887,9 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     }
     EntityFile entities;
     std::string why;
-    if (game.readFile(entitiesPath(map), bytes, why)) parseEntities(text(bytes), entities, why);
+    LevelMood mood;
+    if (game.readFile(entitiesPath(map), bytes, why))
+        parseEntities(text(bytes), entities, why, [&](const LevelEntity& e, const DeclNode* edit) { mood.collect(e, edit); });
     std::vector<uint8_t>().swap(bytes);
     if (!step(0.01f, "Collision")) return false;
 
@@ -947,7 +970,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     auto prepare = [&](const Model& m) {
         for (const ModelSurface& s : m.surfaces) {
             vertices += s.vertices.size(), indices += s.indices.size();
-            if (materials.look(s.material).kind == Look::Kind::ByPart)
+            if (materials.look(s.material).kind == SurfaceLook::Kind::ByPart)
                 for (const ModelSourceMaterial& part : m.sources) materials.look(part.material);
         }
     };
@@ -991,7 +1014,9 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
             meshOf(extra[i]);
         } else if (!e.mesh.vertices.empty()) {
             builder.begin(e.mesh.name);
+            materials.forSprites = e.mesh.name.rfind(kSpriteMeshes, 0) == 0;
             builder.add(e.mesh, e.materials);
+            materials.forSprites = false;
             builder.finish();
         }
     }
@@ -1040,6 +1065,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         const uint32_t material = materials.plantMaterial(plants.names, rects);
         if (material != kNone) report.plants = addPlants(plants, rects, material, out);
     }
+    applyMood(game, map, mood, entities, playable, out);
 
     // What is left of the budget goes to the pages near the player.
     size_t used = out.collision.vertices.size() * sizeof(Vec3) + out.collision.indices.size() * 4;
