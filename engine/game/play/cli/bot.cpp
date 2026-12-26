@@ -169,9 +169,10 @@ void Bot::turn(GameInput& in, float yaw, float pitch, float rate) {
 
 GameInput Bot::reach(Vec3 thing) {
     const Vec3 d = thing - game_.playerEye();
-    // Some things can be used from further away than one gets to them: from where nothing gets it closer.
-    const Entity* there = game_.world().get(game_.useTarget());
-    if (flat(d) > 85 && (flat(d) > 150 || stuck_ < 0.3f || !there || lengthSq(game_.gripOf(*there) - thing) > 4)) return toward(thing, false);
+    // Some things can be used from further away than one gets to them: from where nothing gets it closer. Somebody beside it who wants to talk is something else.
+    const Entity* offered = flat(d) > 85 && flat(d) < 150 && !game_.hud().prompt.empty() ? game_.world().get(game_.useTarget()) : nullptr;
+    const bool at = offered && length((game_.world().promptOf(*offered) ? game_.gripOf(*offered) : offered->origin) - thing) < 5;
+    if (flat(d) > 85 && (stuck_ < 0.3f || !at)) return toward(thing, false);
     GameInput in;
     turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
     if (std::fabs(in.yaw) < 0.03f && std::fabs(in.pitch) < 0.03f) in.use = int(game_.seconds() * 5) % 2 == 0;

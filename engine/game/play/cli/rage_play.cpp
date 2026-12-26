@@ -50,6 +50,7 @@ const char* kUsage =
     "  --thrifty      the bot changes weapon when one is empty, picks up what is near after a hunt, and gets its time back\n"
     "                 when it dies\n"
     "commands\n"
+    "  try COMMAND                 any of these, but it is no failure when it does not get there in its time\n"
     "  wait SECONDS                do nothing\n"
     "  move FORWARD RIGHT SECONDS  the stick, -1 to 1\n"
     "  sprint|crouch|aim on|off    held from here on\n"
@@ -523,7 +524,9 @@ int main(int argc, char** argv) {
     std::vector<std::pair<size_t, size_t>> since;  // the commands from there on
     size_t begun = 0, triedUpTo = 0;
     int diedBefore = 0, attempts = 0;
+    bool trying = false;
     auto fail = [&](const std::string& what) {
+        if (trying) return void(std::printf("%8.2f  not yet: %s\n", s.game->seconds(), what.c_str()));
         if (s.campaign && !s.thrifty && !since.empty() && s.deaths > diedBefore && (at > triedUpTo || attempts < 2)) {
             std::printf("%8.2f  %s, but died on the way: once more\n", s.game->seconds(), what.c_str());
             ++oncemore;
@@ -658,7 +661,8 @@ int main(int argc, char** argv) {
     while (at < todo.size() && !(stop && failures)) {
         if (!since.empty()) since.back().second = at;
         begun = at;
-        const std::string c = word();
+        std::string c = word();
+        if (trying = c == "try"; trying) c = word();
         if (c == "arrow") since.clear(), diedBefore = s.deaths;
         if (c == "travel" || c == "visitmap") since.clear();
         if (c == "arrow" || !since.empty()) since.push_back({begun, 0});
@@ -1575,7 +1579,7 @@ int main(int argc, char** argv) {
                     for (const double till = s.game->seconds() + 3; before(till) && still();) s.step(s.bot->straight(waits->origin));
                     if (still()) break;
                     run(1, {});
-                } else if (atGoal()) {
+                } else if (atGoal() || (!h.wayName.empty() && s.game->car() && s.game->car()->vehicle.canEnter(s.game->playerFeet()))) {  // on a platform the marks may lie below it
                     // It may stand before a door: it is the one that is looked at.
                     for (int n = 0; n < 40 && s.game->car() && !s.game->driving(); ++n) s.step(s.bot->meet(s.game->car()->vehicle.middle()));
                     press(&GameInput::use);
@@ -1604,6 +1608,8 @@ int main(int argc, char** argv) {
                 std::printf("          to %s at (%.0f %.0f %.0f), job %s\n", o.hasPlace ? e ? e->name.c_str() : "a place" : "nowhere", double(o.place.x), double(o.place.y), double(o.place.z), o.job.c_str());
             }
             if (const Entity* opener = s.game->world().get(s.game->wayOpener())) std::printf("          first to %s\n", opener->name.c_str());
+            if (const Entity* lever = s.game->world().get(s.game->wayLever())) std::printf("          by using %s\n", lever->name.c_str());
+            if (const auto on = s.game->wayOnto()) std::printf("          onto what stands at (%.0f %.0f %.0f)\n", double(on->x), double(on->y), double(on->z));
             for (const Vec3& p : s.game->guide().line()) std::printf("          by (%.0f %.0f %.0f)\n", double(p.x), double(p.y), double(p.z));
         } else if (c == "things") {
             for (const Game::Thing& t : s.game->things()) std::printf("          %3d %s%s (%s)\n", t.count, t.name.c_str(), t.held ? ", in hand" : "", t.item.c_str());
