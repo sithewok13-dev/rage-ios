@@ -59,7 +59,7 @@ const char* kUsage =
     "  load AMMO                   this kind, for the weapon in hand\n"
     "  scope                       look closer through it, or not so close again\n"
     "  gadget                      puts to use again what was used last, such as a turret\n"
-    "  bombcar X,Y,Z... [SECONDS]  sends one along these points and sets it off\n"
+    "  bombcar X,Y,Z...|ENTITY [SECONDS]  sends one along these points, or after somebody, and sets it off\n"
     "  burst SECONDS               keeps the trigger down\n"
     "  wingsticks [SECONDS]        throw at the targets of the training as they come up\n"
     "  pull NAME                   use a lever or a button, until it does not offer itself any more\n"
@@ -643,6 +643,10 @@ int main(int argc, char** argv) {
             std::vector<Vec3> way;
             Vec3 p;
             while (at < todo.size() && std::sscanf(todo[at].c_str(), "%f,%f,%f", &p.x, &p.y, &p.z) == 3) way.push_back(p), ++at;
+            // Or after somebody, wherever he runs to.
+            const std::string after = way.empty() ? word() : std::string();
+            const auto chased = [&]() -> const Entity* { return after.empty() ? nullptr : s.game->world().find(after); };
+            if (const Entity* e = chased()) way.push_back(e->origin);
             const double end = s.game->seconds() + double(number(20));
             press(&GameInput::gadget);
             run(0.3f, {});
@@ -653,6 +657,7 @@ int main(int argc, char** argv) {
             Vec3 stood = s.game->view().eye;
             double since = s.game->seconds();
             for (size_t k = 0; k < way.size() && s.game->hud().remote && before(end);) {
+                if (const Entity* e = chased()) way[k] = e->origin;
                 const GameView v = s.game->view();
                 const Vec3 d = way[k] - (v.eye + forwardFromAngles(v.yaw, 0) * 60);
                 if (length(Vec3{d.x, d.y, 0}) < 50) {
@@ -673,6 +678,7 @@ int main(int argc, char** argv) {
                 since = s.game->seconds();
             }
             const GameView v = s.game->view();
+            if (!s.game->hud().remote) std::printf("%8.2f  the bomb car was shot\n", s.game->seconds());
             std::printf("%8.2f  the bomb car is at (%.0f %.0f %.0f)\n", s.game->seconds(), double(v.eye.x), double(v.eye.y), double(v.eye.z));
             press(&GameInput::fire);
             run(1, {});
