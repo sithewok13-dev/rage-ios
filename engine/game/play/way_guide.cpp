@@ -256,6 +256,12 @@ std::vector<Aabb> WayGuide::closed() const {
     return out;
 }
 
+void WayGuide::begin(Vec3 from, const std::vector<Vec3>& through, const Floor& floor) {
+    line_.insert(line_.begin(), through.begin(), through.end());
+    line_.insert(line_.begin(), from);
+    mark(false, floor);
+}
+
 // Two ways round a vehicle can be about as long, each the shorter one from its own side: whoever follows them would go
 // to and fro for ever. So the way already taken stays, until another one is clearly shorter.
 void WayGuide::keep(const std::vector<Vec3>& before, Vec3 from) {

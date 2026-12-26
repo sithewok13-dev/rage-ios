@@ -52,6 +52,7 @@ public:
 private:
     Offer offer(const Goods& g) const;
     Offer bid(const Goods& g) const;
+    int worth(const Goods& g, int count) const;
     DeclLibrary& decls_;
     const JobLog& jobs_;
     Merchant merchant_;

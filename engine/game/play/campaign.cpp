@@ -125,7 +125,7 @@ std::unique_ptr<Story> Campaign::makeStory() const {
     auto story = std::make_unique<Story>(*decls_);
     // They need races that count, the show with the mutants or a level that is not finished.
     const std::string town = "jobs/wasteland1/wellspring/";
-    story->jobs().close({town + "cuprinoneeded", town + "starkys_challenge", town + "stanley_express_1", town + "stanley_express_2", town + "stanley_express_3", "jobs/wasteland1/hagar/durars_time_trial"});
+    story->jobs().close({town + "cuprinoneeded", town + "starkys_challenge", "jobs/wasteland1/hagar/durars_time_trial"});
     return story;
 }
 

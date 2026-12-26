@@ -21,6 +21,7 @@
 namespace rage::game {
 namespace {
 
+constexpr float kApart = 45;  // between two turrets
 constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr size_t kMostSentries = 16;
 constexpr float kPutAt = 75, kPickUpFrom = 90;  // units in front of the player
@@ -89,6 +90,7 @@ public:
     Vec3 middle() const override { return motion.feet + Vec3{0, 0, height() * 0.6f}; }
     float radius() const override { return height() * 0.7f; }
     bool hostile() const override { return false; }
+    bool ofPlayer() const override { return dead < 0; }
     bool hitBy(Vec3 a, Vec3 b, float& fraction, Vec3& normal) const override { return meets(a, b, motion.feet, half(), height(), fraction, normal); }
     void struck(Game& g, const Harm& harm, Vec3 at, Vec3, EntityId by) override {
         if (dead >= 0 || by == g.world().player() || !(harm.is(kHarmHealth) || harm.is(kHarmEmp))) return;
@@ -179,6 +181,7 @@ public:
     Vec3 middle() const override { return vehicle.middle(); }
     float radius() const override { return 30; }
     bool hostile() const override { return false; }
+    bool ofPlayer() const override { return !off; }
     bool hitBy(Vec3 a, Vec3 b, float& fraction, Vec3& normal) const override { return meets(a, b, vehicle.position(), 14, 22, fraction, normal); }
     void struck(Game& g, const Harm& harm, Vec3, Vec3, EntityId by) override {
         if (by != g.world().player() && (health -= harm.damage) <= 0) off = true;
@@ -381,6 +384,9 @@ private:
         case Kind::Bot: {
             Vec3 spot;
             if (placed_.size() >= kMostSentries || !room(g, def.kind == Kind::Bot ? kContentsMonsterClip : kContentsMoveableClip, spot)) return noRoom(g);
+            // Not into another one.
+            for (const auto& other : placed_)
+                if (def.kind == Kind::Turret && !other->bot() && length(other->motion.feet - spot) < kApart) return noRoom(g);
             if (!g.spend(def.item, 1)) return false;
             Placed& p = put(g, def, spot, g.yaw());
             if (boostLeft_ > 0) p.power = boost_;

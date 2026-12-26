@@ -10,6 +10,7 @@ namespace {
 constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr float kSeen = 6000;      // farther beams are not drawn
 constexpr float kFailSeconds = 5;  // for reading what happened
+constexpr float kLostSeconds = 20;  // so long after a job failed the level may still start over
 
 // A strip from a to b; the mesh reaches from 0 to 1 along x.
 Mat4 strip(Vec3 a, Vec3 b, float width) {
@@ -32,6 +33,7 @@ class LevelPart : public GamePart {
             if (e.className == "idLaserGate") gates_.push_back(e.id);
             if (e.className == "idElectricBoltEmitter") bolts_.push_back(e.id);
             if (e.className == "idTarget_ShowTargetHealth") tells_.push_back(e.id);
+            if (e.className == "idTarget_RestartMapForMissionFailure") restarts_ = true;
         }
         feet_ = game.playerFeet();
     }
@@ -39,6 +41,7 @@ class LevelPart : public GamePart {
     void step(Game& game, const GameInput&) override {
         World& w = game.world();
         if (failing_) failedFor_ += kStep;
+        lostFor_ = std::max(0.f, lostFor_ - kStep);
         shade_ = shade_ < black_ ? std::min(black_, shade_ + fadeStep_) : std::max(black_, shade_ - fadeStep_);
         health_.clear();
         for (const EntityId id : tells_) {
@@ -67,12 +70,15 @@ class LevelPart : public GamePart {
             const float seconds = float(std::atof(e.text2.c_str()));
             fadeStep_ = seconds > kStep ? kStep / std::min(seconds, 10.0f) : 1;
         }
+        // A job fails first, and the level starts over some seconds later. What is saved in between would be lost for good.
+        if (e.type == Event::Type::JobChanged && restarts_ && e.text2 == jobStateName(JobState::Failed)) lostFor_ = kLostSeconds;
         if (e.type != Event::Type::Signal || e.text != "mission failed" || failing_) return;
         failing_ = true, failedFor_ = 0;
         game.log("mission failed");
     }
 
     bool busy() override { return failing_; }
+    bool failing() const override { return failing_ || lostFor_ > 0; }
     bool failed() const override { return failing_ && failedFor_ > kFailSeconds; }
 
     void hud(const Game&, HudState& h) override {
@@ -132,8 +138,8 @@ class LevelPart : public GamePart {
     std::vector<EntityId> gates_, bolts_, tells_;
     Vec3 feet_;
     std::string health_;
-    bool failing_ = false;
-    float failedFor_ = 0;
+    bool failing_ = false, restarts_ = false;
+    float failedFor_ = 0, lostFor_ = 0;
     float shade_ = 0, black_ = 0, fadeStep_ = 1;
 };
 
