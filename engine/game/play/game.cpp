@@ -670,6 +670,8 @@ void Game::movePlayer(const GameInput& in) {
 
 void Game::knock(Vec3 velocity) {
     if (!playerAlive() || driving() || !ride_.empty()) return;
+    // What strikes several times a second would lift him over the walls.
+    if (!motion_.grounded) velocity.z = std::min(velocity.z, motion_.velocity.z);
     motion_.velocity = velocity;
     if (velocity.z > 0) motion_.grounded = false, motion_.touching = motion_.hanging = 0;
     fallSpeed_ = 0;
