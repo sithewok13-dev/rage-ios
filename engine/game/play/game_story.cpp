@@ -145,6 +145,7 @@ void Game::beginStory() {
             }
         }))
         opened_ = std::move(opened), searched_ = std::move(searched), travels_ = std::move(travels);
+    if (part("sides " + assets_.map, [&](StateIo& io) { sides_->state(io); })) mix();
     if (!music_.empty()) sounds_.push_back({SoundCue::Kind::Play, music_, {}, false, 1ull << 41, {}, true});
 
     if (assets_.game && assets_.clips) {
@@ -234,6 +235,11 @@ void Game::store() {
             io.io(name), io.io(t.script), io.io(t.time), io.io(t.offset), io.io(t.axis.x), io.io(t.axis.y), io.io(t.axis.z), io.io(t.yaw);
         }
         extras["level " + assets_.map] = std::move(io.bytes());
+    }
+    {
+        StateIo io;
+        sides_->state(io);
+        extras["sides " + assets_.map] = std::move(io.bytes());
     }
     storeParts();
     if (car_) {
@@ -382,6 +388,14 @@ void Game::findWay() {
         for (const Parked& p : parked_)
             if (p.there && (!car_ || p.entity != car_->entity)) keepOff(p.car->vehicle);
     }
+    // The paths are for characters, who are wider: the player also gets through gaps that are too narrow for them.
+    const float spare = std::max(0.f, assets_.nav.agentRadius() - tuning_.capsule.radius);
+    std::vector<Aabb> narrow = solids_->obstacles(Mover::Player);
+    for (Aabb& b : narrow)
+        for (const int k : {0, 1}) {
+            const float by = std::min(spare, (b.max[k] - b.min[k]) / 2);
+            b.min[k] += by, b.max[k] -= by;
+        }
     const Locks locks = locksOnTheWay();
     std::vector<Aabb> shut;
     for (const FloorWay::Shut& l : locks.shut)
@@ -389,7 +403,7 @@ void Game::findWay() {
     const size_t firm = shut.size();
     for (const auto& k : locks.keys) shut.push_back(k.first);
     guide_.locked(std::move(shut), firm);
-    const auto plan = [&] { guide_.plan(assets_.roads, assets_.nav, motion_.feet, wayTo_, driving(), ground, assets_.solids.ladders(), solids_->obstacles(Mover::Player), parked); };
+    const auto plan = [&] { guide_.plan(assets_.roads, assets_.nav, motion_.feet, wayTo_, driving(), ground, assets_.solids.ladders(), narrow, parked); };
     plan();
     if (assets_.roads.empty() && !driving()) {
         // A key that lies about comes before the door that it is for.
@@ -438,7 +452,7 @@ EntityId Game::leverOnTheWay() const {
         if (!lever || !lever->present() || !world_->promptOf(*lever)) continue;
         for (const auto& [here, there] : {std::pair{p.a, p.b}, std::pair{p.b, p.a}})
             for (size_t i = 0; i + 1 < line.size() && near(motion_.feet, here, p.radius); ++i)
-                if (near(line[i], here, p.radius) && near(line[i + 1], there, p.radius)) return p.lever;
+                if (near(line[i], here, p.radius) && near(line[i + 1], there, 2 * p.radius)) return p.lever;  // the line leaves out what one need not walk to
     }
     return kNoEntity;
 }

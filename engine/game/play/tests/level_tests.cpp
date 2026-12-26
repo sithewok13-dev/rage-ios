@@ -219,3 +219,37 @@ TEST(a_script_holds_and_spares_the_player) {
     r.run(0.1);
     CHECK(!r.game->playerAlive());
 }
+
+// The player's own turrets are of the same class as those of the levels.
+TEST(a_turret_of_the_level_hears_about_its_power) {
+    Rig r;
+    CHECK(r.start(entity("turret", "idTurret", at(300, 0, 0))));
+    const auto* l = dynamic_cast<const PoweredLogic*>(r.game->world().find("turret")->logic.get());
+    CHECK(l && l->powered());
+    r.game->world().activateByName("turret", kNoEntity);
+    r.run(0.2);
+    CHECK(l && !l->powered());
+}
+
+TEST(who_is_shut_in_wakes_up_inside) {
+    Rig r;
+    CHECK(r.start(entity("door", "idDoor_Animated", at(0, 0, 0) + "playerUsable = false; clipModelInfo = { clipModelName = \"test/crate\"; }")));
+    Entity* e = r.game->world().find("door");
+    DoorLogic* d = dynamic_cast<DoorLogic*>(e->logic.get());
+    d->open(r.game->world(), *e, kNoEntity);
+    r.game->placePlayer({-150, 0, 0}, 0);
+    r.run(6);  // the quiet moment is before it, the next one well after
+    r.game->placePlayer({150, 0, 0}, 0);
+    r.run(0.5);
+    const auto dies = [&] {
+        r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+        for (int i = 0; i < 20 * 60 && (i < 60 || !r.game->playerAlive()); ++i) r.game->step({});
+        return r.game->playerFeet().x;
+    };
+    CHECK(dies() < -100);
+    r.game->placePlayer({150, 0, 0}, 0);
+    r.run(0.5);
+    d->close(r.game->world(), *e);
+    r.run(0.5);
+    CHECK(dies() > 100);
+}

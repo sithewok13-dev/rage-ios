@@ -107,11 +107,18 @@ void DynamicDraws::cull(const DynamicFrame& f, const Mat4& vp, Vec3 eye) {
         ++instances;
         const bool mirrored = normalMatrix(i.transform).determinant < 0, skinned = posed(f, i);
         const float distance = length(box.center() - eye);
+        const size_t firsts[2] = {(view ? viewSolid : solid).size(), (view ? viewBlended : blended).size()};
         for (const Submesh& u : shapes_[i.mesh].submeshes) {
+            if (i.hidden >> (u.part & 63) & 1) continue;
             if (!u.indexCount || u.nearDistance > 0) continue;
             const bool blend = modes_[u.material] == AlphaMode::Blend;
-            (view ? (blend ? viewBlended : viewSolid) : (blend ? blended : solid))
-                .push_back({i.mesh, u.material, n, u.firstIndex, u.indexCount, mirrored, skinned, distance});
+            std::vector<DynamicDraw>& list = view ? (blend ? viewBlended : viewSolid) : (blend ? blended : solid);
+            // Pieces that can come off are drawn along with the rest as long as they are on.
+            if (list.size() > firsts[blend] && list.back().material == u.material && list.back().firstIndex + list.back().indexCount == u.firstIndex) {
+                list.back().indexCount += u.indexCount;
+                continue;
+            }
+            list.push_back({i.mesh, u.material, n, u.firstIndex, u.indexCount, mirrored, skinned, distance});
         }
     }
     std::stable_sort(solid.begin(), solid.end(), [](const DynamicDraw& a, const DynamicDraw& b) { return a.material < b.material; });

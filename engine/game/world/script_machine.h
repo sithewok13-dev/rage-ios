@@ -20,6 +20,7 @@
 //   "script action_NAME"    somebody is told to do something; text2 = the arguments, with | between them
 //   "script spin"           text2 = what it turns by, as "x y z"; with "throw", which has its speed
 //   "hold player", "fade"   as play/level_part.cpp takes them
+//   "script highlight"      value 1: it is to be seen that something can be done with it
 #pragma once
 #include <memory>
 #include <string>
