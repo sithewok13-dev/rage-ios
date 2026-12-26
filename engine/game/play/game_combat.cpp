@@ -63,18 +63,26 @@ void Game::arm() {
     equip(first);
 }
 
+bool Game::readArm(const std::string& weapon, WeaponDef& out, const std::string& ammo, Upgraded* upgraded) const {
+    DeclLibrary& decls = *assets_.decls;
+    if (!readWeapon(decls, weapon, out, ammo)) return false;
+    const Upgraded u = applyUpgrades(decls, out, [&](const std::string& item) { return inventory_.count(item) > 0; });
+    for (std::string& part : out.hiddenParts) part = lowerName(part);
+    if (upgraded) *upgraded = u;
+    return true;
+}
 void Game::equip(const std::string& name) {
+    upgraded_ = {};
     inventory_.hold(name);
     Inventory::Weapon* w = inventory_.held();
     WeaponDef def;
-    DeclLibrary& decls = *assets_.decls;
-    if (!w || !readWeapon(decls, w->name, def, w->ammo)) def = WeaponDef(), def.name = name, def.clipSize = 12;
+    if (!w || !readArm(w->name, def, w->ammo, &upgraded_)) def = WeaponDef(), def.name = name, def.clipSize = 12;
     // Other rounds, if there are none of the kind it was loaded with.
     if (w && !def.melee && w->clip <= 0 && inventory_.count(def.ammo) == 0)
         for (const WeaponDef::Load& l : def.loads)
             if (l.clipSize > 0 && inventory_.count(l.ammo) > 0) {
                 w->ammo = l.ammo;
-                readWeapon(decls, w->name, def, l.ammo);
+                readArm(w->name, def, l.ammo, &upgraded_);
                 break;
             }
     if (def.shotSound.empty() && sameName(name, kPistol)) def.shotSound = "weapon/pistol/normal/shot_01", def.lastShotSound = "weapon/pistol/normal/shot_last_01";
@@ -183,6 +191,14 @@ int Game::give(const std::string& item, int count, bool quiet) {
     const int before = inventory_.count(gun_.def().ammo);
     const int taken = inventory_.give(*assets_.decls, item, count);
     if (inventory_.count(gun_.def().ammo) != before && !gun_.def().melee) gun_.setReserve(inventory_.count(gun_.def().ammo));
+    // It is on the gun at once.
+    if (taken > 0 && isWeaponUpgrade(item) && inventory_.held() && switchTo_.empty())
+        for (const WeaponUpgrade& u : upgradesOf(*assets_.decls, inventory_.heldName()))
+            if (sameName(u.item, item)) {
+                keepCount();
+                equip(std::string(inventory_.heldName()));
+                break;
+            }
     if (taken > 0 && !quiet) {
         const std::string name = itemName(item);
         if (!name.empty()) message({}, name + (taken > 1 ? " x" + std::to_string(taken) : ""), 2);
@@ -378,7 +394,7 @@ void Game::useWeapons(const GameInput& in) {
     turnBarrel();
     if (r.dry) playHands("dryfire", false);
     if (r.dry && noisy) sound("pistol_dryfire", playerEye(), uint64_t(world_->player()));
-    if (r.reloadStarted) playHands(shells ? "reloadshellinto" : gun_.zoom() > 0.5f && handsHave("zoomreload_single") ? "zoomreload" : "reload", false);
+    if (r.reloadStarted) playHands(shells ? "reloadshellinto" : gun_.zoom() > 0.5f && def.clipSize == 1 && handsHave("zoomreload_single") ? "zoomreload" : "reload", false);
     if (r.reloadStarted && noisy) sound("pistol_reload", playerEye(), uint64_t(world_->player()));
     if (r.reloadAgain) playHands("reloadshellcycle", false);
     if (r.reloadDone && shells) playHands("reloadshellout", false);
@@ -494,7 +510,7 @@ void Game::fireGun() {
     // Through a scope the help is as much smaller as things are larger.
     const Vec3 dir = w.scopes.empty() ? assisted(eye, ahead) : assisted(eye, ahead, 1 + (gun_.zoomFov() / radians(kHipFov) - 1) * gun_.zoom(), gun_.zoom() > 0.5f ? w.range : 1088);
     const float spread = gun_.spread(crouching_, length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed);
-    kick_ += (w.recoilPitch + radians(w.pellets > 1 ? 4.0f : w.automatic ? 0.5f : 0.9f)) * (w.scoped ? 1 - 0.7f * gun_.zoom() : 1);
+    kick_ += (w.recoilPitch + radians(w.pellets > 1 ? 4.0f : w.automatic ? 0.5f : 0.9f) * upgraded_.kick) * (w.scoped ? 1 - 0.7f * gun_.zoom() : 1);
     muzzleFlash_ = 1;
     sound(gun_.clip() == 0 && !w.lastShotSound.empty() ? w.lastShotSound : w.shotSound, eye, uint64_t(world_->player()));
     if (gun_.firstShot()) {
