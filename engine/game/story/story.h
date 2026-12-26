@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "engine/game/story/interactions.h"
+#include "engine/game/story/job_trip.h"
 #include "engine/game/world/world.h"
 
 namespace rage::game {
@@ -94,6 +95,8 @@ public:
     // A level transition was set off; the next leave() goes there.
     bool leaving() const { return next_.has_value(); }
     void goTo(const std::string& map, const std::string& spot);
+    // The job that the player is here for and nothing else, see job_trip.h; null: the level is as the campaign has it.
+    const JobTrip* trip() const { return trip_ ? &*trip_ : nullptr; }
     // Keeps how the level is and moves on to the next one.
     void leave(World& world);
 
@@ -137,7 +140,15 @@ public:
 private:
     struct Destination {
         std::string map, spot;
+        std::optional<JobTrip> trip = {};
     };
+    void planTrip(const std::string& job);
+    void stepTrip(World& world);
+    void beginTrip(JobTrip trip);
+    void endTrip(const World& world);
+    void dropLost();
+    void keepTrip();
+    void readTrip();
     void state(StateIo& io);
     SaveInfo info(int64_t now);
     const Interactions& interactions(const std::string& decl, const std::string& npcName);
@@ -160,6 +171,8 @@ private:
     ItemStore store_;
     std::string map_, spot_;
     std::optional<Destination> next_;
+    std::optional<JobTrip> trip_;
+    std::optional<TripAhead> ahead_;
     std::map<std::string, int> items_, gameState_;
     std::set<std::string> layers_;  // of the whole game, for the next level that is loaded
     std::set<std::string> heard_, factions_;

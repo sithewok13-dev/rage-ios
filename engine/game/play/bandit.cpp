@@ -373,7 +373,7 @@ void Bandit::perceive(Game& game, float dt) {
     if (senseWait_ > 0) return;
     senseWait_ += 0.15f;
     sees_ = false;
-    if (!foe_.alive || (foe_.isPlayer && game.phase() == Game::Phase::Cinematic)) return;
+    if (!foe_.alive || (foe_.isPlayer && (game.spared() || game.phase() == Game::Phase::Cinematic))) return;
     const Vec3 target = foe_.eye, from = eye(), d = target - from;
     const float distance = length(d), range = std::max(kSightRange, lookout_) * (foe_.low && !fighting() ? 0.55f : 1);
     if (distance > range && !fighting()) return;
@@ -571,7 +571,7 @@ bool Bandit::burst(Game& game, float dt) {
     pause_ -= dt;
     burst_ -= dt;
     if (pause_ > 0 || !sees_ || std::fabs(std::remainder(yaw - yaw_, 2 * kPi)) > 0.25f) return true;
-    if (burst_ <= 0 && !mayShoot(game)) return pause_ = 0.3f, true;
+    if ((burst_ <= 0 || firing_ <= 0) && !mayShoot(game)) return pause_ = 0.3f, true;
     if (burst_ <= -weapon_.pauseMax) burst_ = game.random(weapon_.burstMin, weapon_.burstMax);  // the next burst
     fire(game);
     firing_ = 0.6f;

@@ -1,4 +1,6 @@
 // Tests of fights in the game: sides that fight each other, armour, shields and arrivals. Everything here is made up.
+#include <set>
+
 #include "engine/game/play/tests/rig.h"
 
 using namespace rage;
@@ -136,6 +138,28 @@ TEST(an_order_holds_a_group_at_its_place) {
     r.game->world().activate(r.game->world().find("fall_back")->id, r.game->world().player());
     r.run(4);
     CHECK(r.bandit("bob").feet().x > 850 && r.bandit("cid").feet().x > 850);
+}
+
+TEST(no_more_than_three_fire_at_the_player_unless_the_level_wants_it) {
+    for (const bool all : {false, true}) {
+        Rig r;
+        factions(r);
+        std::string crowd;
+        for (int i = 0; i < 8; ++i) crowd += guy("g" + std::to_string(i), 500, 90 * i - 315, carries("weapon/rifle") + kGang + "aiEditable = { groupName = \"gate\"; } health = 900; ");
+        if (all) crowd += entity("orders", "idEncounterGroupMgr", "groups = { num = 1; item[0] = { groupName = \"gate\"; combatStages = { num = 1; item[0] = { name = \"front\"; stageType = \"COMBAT_STAGE_NO_GOODWILL\"; } } } }");
+        CHECK(r.start(crowd, unhurt()));
+        int most = 0;
+        std::set<EntityId> who;
+        for (int i = 0; i < 1200; ++i) {
+            r.run(1 / 60.0);
+            int n = 0;
+            for (const auto& b : r.game->bandits())
+                if (b->firing()) ++n, who.insert(b->entity());
+            most = std::max(most, n);
+        }
+        CHECK(all ? most > 3 : most == 3);
+        CHECK(who.size() > 5);  // they take turns
+    }
 }
 
 TEST(a_spot_to_fire_at) {

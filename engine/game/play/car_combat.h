@@ -34,6 +34,7 @@ public:
     virtual std::vector<Foe> foes() const = 0;
     virtual const VehicleHull& hull() const = 0;  // of the player's vehicle
     virtual bool start(Game& game, const std::string& foe) = 0;  // now, wherever it is; false if there is no such vehicle
+    virtual void renew() = 0;  // the player's vehicle is whole again, and nobody is after him
 };
 
 }  // namespace rage::game

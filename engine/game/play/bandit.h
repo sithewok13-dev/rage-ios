@@ -126,6 +126,7 @@ public:
     // On the side of the player, or on none that minds them.
     bool friendly() const { return friendly_; }
     EntityId foe() const { return foe_.id; }
+    bool firing() const { return firing_ > 0; }
     Vec3 velocity() const { return motion_.velocity; }
     // Comes down on a jet pack from there, and fights when it is on the ground. False if it cannot, or that is too low.
     // For drop ships: show the soldier first (World::setHidden), then call this. `land`: where, near to below it.
@@ -163,7 +164,8 @@ private:
     std::optional<Vec3> fakeEnemy(Game& game);
     bool mayShoot(Game& game) const;
     float firing_ = 0;             // above 0: counts as one who fires
-    int most_ = -1;                // of the group may fire at the same time; -1: all
+    int most_ = -1;                // of the group may fire at the same time; -1: the level does not say
+    bool fair_ = true;             // the level does not want an all-out fight
     bool atPost(float more = 0) const;
     bool allowed(Vec3 spot) const;
     struct Post {
@@ -403,8 +405,10 @@ private:
         Vec3 feet, eye, velocity;
         bool alive = false, low = false, isPlayer = false;
         bool spot = false;  // nobody, only a place to fire at
+        Target* machine = nullptr;  // of the player's; good only while Game::targets() has it
     } foe_;
     float foeWait_ = 0;
+    Target* machineOf(Game& game) const;  // foe_.machine if it is still there
     bool friendly_ = false;
     uint32_t sidesSeen_ = 0;  // Allegiance::version() when that was so
     std::unique_ptr<FighterKind> kind_;

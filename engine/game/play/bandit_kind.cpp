@@ -70,7 +70,8 @@ bool Bandit::ownWay(Game& game, float dt) {
         if (state_ == State::Own) enter(game, State::Chase);
         return false;
     }
-    if (state_ != State::Own) enter(game, State::Own);
+    // What it was at when something else came between begins anew: its clip is not running any more.
+    if (state_ != State::Own) enter(game, State::Own), performed_ = o.serial - 1;
     if (o.what == KindOrder::Do::Perform) {
         if (o.serial != performed_) {
             performed_ = o.serial, struck_ = false, strikeFor_ = 0;
@@ -104,8 +105,8 @@ bool Bandit::ownWay(Game& game, float dt) {
     aimAt_ = o.late <= 0 || lengthSq(chest - aimAt_) > 400 * 400 ? chest : lerp(aimAt_, chest, 1 - std::exp(-dt / o.late));
     if (o.fire) {
         if (hasMissile_ && missile_.kind == ProjectileDef::Kind::Grenade) lob(game, o.spread);
-        else if (o.plain) fire(game, o.spread);
-        else volley(game, eye(), aimAt_, o.spread);
+        else if (o.plain) fire(game, o.spread), firing_ = 0.6f;
+        else volley(game, eye(), aimAt_, o.spread), firing_ = 0.6f;
         clip_ = std::max(clip_, 1);  // these never have to load
     }
     return true;

@@ -17,6 +17,7 @@ class StaysShut {
 public:
     // `closed`: what the way leads through now; `all`: what there is still. Every `seconds`.
     const std::vector<Aabb>& look(const std::vector<Aabb>& closed, const std::vector<Aabb>& all, Vec3 goal, Vec3 feet, float seconds);
+    void forget() { shut_.clear(), before_ = 0; }  // the player is somewhere else, and what he waited for may yet come
 
 private:
     std::vector<Aabb> shut_;
@@ -40,6 +41,8 @@ public:
     void doors(std::vector<Vec3> at) { doors_ = std::move(at); }
     // The boxes of locked doors: where possible it goes round all of them, or else round the first `firm`, which never open.
     void locked(std::vector<Aabb> doors, size_t firm) { locked_ = std::move(doors), firm_ = std::min(firm, locked_.size()); }
+    // Goes through these first, from where the player is; the way planned last begins behind them.
+    void begin(Vec3 from, const std::vector<Vec3>& through, const Floor& floor);
     // How long that takes, about, as the distance one could walk meanwhile.
     static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving);
     void clear() { line_.clear(), marks_.clear(), known_ = false; }

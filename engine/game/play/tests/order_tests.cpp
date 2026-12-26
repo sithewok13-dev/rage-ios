@@ -50,7 +50,9 @@ TEST(an_enemy_goes_where_he_is_told_before_he_fights) {
 TEST(a_fight_ends_orders_only_where_it_may) {
     // Allowed outright: he sees the player and leaves it at that.
     Rig free;
-    CHECK(free.start(guard({kFree, {"Wait", {number(6000)}}, kOpen}) + kGate));
+    GameOptions o;
+    o.damageToPlayer = 0.01f;  // or he would have won by then
+    CHECK(free.start(guard({kFree, {"Wait", {number(6000)}}, kOpen}) + kGate, o));
     free.run(8);
     CHECK(free.bandit("guard").fighting() && free.logged("gate_opens") == 0);
     // Nothing said about it: only what has no end is left for a fight.
