@@ -1,6 +1,8 @@
 // Plays a level through the same input as a person: finds its way, opens doors, aims, shoots and reloads.
 // It turns at a limited rate and takes a moment to react.
 #pragma once
+#include <optional>
+
 #include "engine/game/play/game.h"
 
 namespace rage::game {
@@ -19,6 +21,11 @@ public:
     // Walks up to somebody and looks at them.
     GameInput meet(Vec3 head);
     GameInput look(Vec3 at);  // only turns
+    // Against HudState::foe: runs about where it stands, and shoots while there is a weak spot.
+    GameInput foe(const HudState& hud);
+    // A place to walk to from where `thing` can be hit, somewhat away from it. Moves `thing` up to what is seen of it.
+    bool sightOf(Vec3& thing, Vec3& from);
+    GameInput shootAt(Vec3 thing, Vec3 from);
     // Only defends itself.
     GameInput stay() { return toward(game_.playerFeet()); }
     bool arrived(Vec3 goal, float within = 40) const;
@@ -41,6 +48,7 @@ private:
     float around_ = 0, sideways_ = 0, side_ = 1, yaw_ = 0;
     int tries_ = 0;
     bool noWay_ = false;
+    std::optional<Vec3> foeHome_;
 };
 
 }  // namespace rage::game

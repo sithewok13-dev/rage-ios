@@ -63,6 +63,7 @@ public:
     // Works out the pose so many seconds before now. `extra` may change it.
     void pose(World& world, float ago, const std::function<void(const Skeleton&, Pose&)>& extra = {});
     void draw(DynamicFrame& frame, const Entity& self) const;
+    const std::vector<JointMatrix>& joints() const { return joints_; }  // in the space of the model, as last posed
     Vec3 joint(const Entity& self, const std::string& name) const;  // in the world, as last posed
     bool tag(const Entity& self, const std::string& name, Mat4& out) const;  // the same for a tag of any prop
 

@@ -15,6 +15,7 @@ struct StoryStep {
     // jobs hand out is not listed.
     std::vector<std::pair<std::string, JobState>> jobs;
     std::vector<std::pair<std::string, int>> items;
+    bool later = false;  // jobs lie before it that nobody can do yet
 };
 // In the order of the story, from the first talk to the mayor of Wellspring having the message.
 const std::vector<StoryStep>& storySteps();

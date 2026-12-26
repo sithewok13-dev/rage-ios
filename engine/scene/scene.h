@@ -8,7 +8,8 @@
 //   * Triangles wind counter-clockwise seen from the front. Mirroring instance transforms are
 //     fine; renderers flip the winding themselves.
 //   * UV origin is the top-left texel, v grows downwards. Addressing repeats.
-//   * Colour textures are sRGB encoded (Texture::srgb); vertex and material colours are linear.
+//   * Colour textures (Texture::srgb) and vertex colours are encoded for the screen, material colours and
+//     tints are linear. Renderers shade in screen space, as the game does; see engine/render/look.h.
 // Call validate() after filling a scene: renderers index without further checks.
 #pragma once
 #include <cstdint>
@@ -32,7 +33,7 @@ struct Vertex {
     Vec3 normal;                          // unit length
     Vec4 tangent;                         // xyz unit length, w = +-1 handedness: B = cross(N, T) * w
     Vec2 uv;
-    uint8_t color[4] = {255, 255, 255, 255};  // linear RGBA, multiplies the albedo
+    uint8_t color[4] = {255, 255, 255, 255};  // sRGB encoded with linear alpha, multiplies the albedo
 };
 static_assert(sizeof(Vertex) == 52, "Vertex is uploaded to the GPU as is");
 
@@ -96,17 +97,20 @@ struct DynamicInstance {
 };
 
 // A flat picture: smoke, dust, blood, fire. With a normal it lies on a surface (a decal), otherwise it faces the
-// viewer. Never lit. engine/render/effects.h makes these for the usual cases.
+// viewer. Never lit. engine/render/effects.h and engine/render/particles.h make these.
 struct Sprite {
     Vec3 position;            // of the middle
     Vec3 normal;              // zero, or unit length
-    Vec3 stretch;             // sprites without a normal: drawn out along this vector, for sparks and drops
+    Vec3 stretch;             // drawn out along this vector, for sparks and drops, and shadows on the ground
     float size = 1;           // from edge to edge
+    float aspect = 1;         // height by width
     float turn = 0;           // radians
     Vec4 color{1, 1, 1, 1};   // linear, times the picture; may be above 1
     float glow = 0;           // 0 covers what is behind, 1 only adds light to it
     uint32_t material = kNone;  // whose albedoTexture to show, or kNone for the pictures that renderers bring
     Vec4 rect{0, 0, 1, 1};    // the part of the picture: x, y, width, height
+    bool shadow = false;      // a soft shadow under something; with a normal
+    bool encoded = false;     // the colour is meant for the screen as it is, like those of the game's particles
 };
 
 struct DynamicFrame {
@@ -220,6 +224,11 @@ struct Material {
     float alphaCutoff = 0.5f;        // Mask only
     bool twoSided = false;
     bool unlit = false;              // lighting is already baked into the albedo or vertex colours
+    bool litByVertex = false;        // with unlit: the vertex colour is the light, times kBakedScale (light_field.h)
+    float glow = 0;                  // Blend only: 0 covers what is behind, 1 only adds light to it
+    float nearFade = 0;              // Blend only: thinner the nearer it is, all of it from 1 / nearFade units on; 0: never
+    bool filter = false;             // sprites only: multiplies what is behind with its colour, as far as its alpha says
+    bool sky = false;                // neither fog nor the light around it changes it
 
     uint32_t virtualTexture = kNone;  // index into Scene::virtualTextures; replaces albedoTexture
     Vec4 virtualRect{0, 0, 1, 1};     // mesh uv * zw + xy = position in the whole texture, clamped to 0..1
@@ -232,13 +241,48 @@ struct Material {
 
 // ---- Scene ----------------------------------------------------------------------------------
 
+// Changes to the finished picture, as the game's "env" declarations describe them. Applied in this order, to colours
+// encoded for the screen; engine/render/look.h has the formulas. The defaults change nothing.
+struct Grading {
+    float desaturate = 0;                         // 0..1
+    Vec3 shadow, midtone, highlight;              // colour balance, -100..100
+    Vec3 dodge, burn{1, 1, 1}, multiply{1, 1, 1}, screen;
+    float brightness = 1;
+};
+struct Look {
+    float exposure = 1;
+    Vec3 fogColor{0.5f, 0.5f, 0.5f};  // screen space
+    float fogDensity = 0;             // what is behind it halves every 1 / fogDensity units
+    float fogStart = 0, fogEnd = 1e6f;
+    float blendTime = 2.2f;           // seconds, when coming in from another one
+    Grading grading;
+};
+// A box, turned any way, in which the picture looks different.
+struct LookArea {
+    Vec3 center;
+    Vec3 axis[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};  // unit length, at right angles
+    Vec3 extent;                                       // half of each side
+    Look look;
+    bool contains(Vec3 p) const {
+        const Vec3 d = p - center;
+        for (int i = 0; i < 3; ++i)
+            if (!(std::fabs(dot(d, axis[i])) <= extent[i])) return false;
+        return true;
+    }
+};
+
 struct Environment {
     Vec3 skyColor{0.35f, 0.50f, 0.70f};      // linear, background
+    // Light on what is not `unlit`, unless Scene::light says more. Factors on screen colours.
     Vec3 sunDirection{-0.4f, -0.3f, -0.85f};  // the way the light travels
-    Vec3 sunColor{0.9f, 0.85f, 0.75f};
-    Vec3 ambientUp{0.35f, 0.40f, 0.48f};     // light on surfaces facing up
-    Vec3 ambientDown{0.18f, 0.16f, 0.14f};   // light on surfaces facing down
+    Vec3 sunColor{0.55f, 0.52f, 0.45f};
+    Vec3 ambientUp{0.62f, 0.66f, 0.70f};     // light on surfaces facing up
+    Vec3 ambientDown{0.46f, 0.44f, 0.41f};   // light on surfaces facing down
+    Look look;                               // outside of all areas
+    std::vector<LookArea> areas;             // the smallest one around the eye counts
 };
+
+class LightField;  // engine/scene/light_field.h
 
 struct SpawnPoint {
     Vec3 position;             // feet; may float slightly above the floor
@@ -264,6 +308,7 @@ struct Scene {
     std::vector<Instance> instances;    // never move
     std::vector<SceneObject> objects;   // may move; not drawn by themselves
     Environment environment;
+    std::shared_ptr<const LightField> light;  // the light at any place, for what moves; may be null
     SpawnPoint spawn;
     CollisionMesh collision;  // empty: the camera flies instead of walking
 };

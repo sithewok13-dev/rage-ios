@@ -81,6 +81,7 @@ struct BcmChunk {
 };
 
 struct BcmTreeNode {
+    static constexpr uint32_t kBoth = 3;  // as axis: everything is on both sides; not in files, see game/play/static_solids.h
     uint32_t axis = 0;
     float dist = 0;
     int32_t child[2] = {0, 0};  // [0] is the side > dist; negative c means chunk -1 - c

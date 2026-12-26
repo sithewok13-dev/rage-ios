@@ -11,6 +11,7 @@ namespace rage::app {
 
 enum class Assist : int { Off, Slight, Normal, Strong, Count };
 enum class Picture : int { Automatic, Full, High, Medium, Low, Count };
+enum class Detail : int { Low, Medium, High, Count };
 
 struct Settings {
     // Controls. Speeds are times the usual one.
@@ -26,6 +27,7 @@ struct Settings {
     // Picture.
     int framesPerSecond = 60;  // 30, 60 or 120
     Picture picture = Picture::Automatic;
+    Detail detail = Detail::High;  // of smoke, fire, shadows and colours: RenderQuality::of
     bool showFrameRate = true;
     // Of the game's own four, from the easiest.
     int difficulty = 1;

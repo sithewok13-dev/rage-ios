@@ -237,7 +237,10 @@ TEST(a_trip_is_saved_before_the_next_level_loads) {
     t.campaign.leave(t.game());
     CHECK(t.campaign.write(t.campaign.pack(), t.error));
     // The app ends here and starts again.
-    CHECK(t.campaign.resume(t.error) && t.campaign.map() == "game/cave" && t.enter());
+    CHECK(t.campaign.resume(t.error) && t.campaign.map() == "game/cave");
+    // Known before the level runs: it is loaded with what the garage has put on the vehicle.
+    CHECK(t.campaign.story().count(kKey) == 1 && t.campaign.story().count("inventory/keys/none") == 0);
+    CHECK(t.enter());
     CHECK(std::fabs(t.game().playerFeet().x - 50) < 1 && t.game().inventory().count(kKey) == 1);
 }
 

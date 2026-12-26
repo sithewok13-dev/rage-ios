@@ -1,4 +1,5 @@
 #include "engine/game/world/entities.h"
+#include "engine/game/world/script_motion.h"
 
 #include <algorithm>
 #include <cmath>
@@ -100,6 +101,8 @@ class HurtTriggerLogic : public TriggerLogic {
             const float lo = float(decl->number("edit.minDamage")), hi = float(decl->number("edit.maxDamage", lo));
             const float scale = activator == world.player() ? float(decl->number("edit.playerDamageScale", 1)) : 1;
             world.damage(activator, world.random(lo, std::max(lo, hi)) * scale, self.id);
+            // What is struck by it flies; see play/contest_part.cpp.
+            if (activator == world.player() && decl->number("edit.knockBack") > 0) world.emit(Event::Type::Signal, self.id, activator, "knock", lowerName(decl->text("edit.damageSound")));
         }
         fire(world, self, activator);
     }
@@ -149,6 +152,20 @@ void giveGameState(World& world, const Entity& self) {
     if (const std::string g = lowerName(self.fields.text("givenGameStateInt")); !g.empty())
         world.emit(Type::GameStateSet, self.id, kNoEntity, g, {}, 1);
 }
+
+// idTrigger_Facing: also waits until the player looks at a certain place. The level knows which way he is turned but not
+// how high he looks; how near the middle of the view it has to be is a guess.
+class FacingTriggerLogic : public TriggerLogic {
+    bool allowed(World& world, Entity& self) override {
+        const Entity *place = world.find(self.fields.text("facingTarget")), *who = world.get(world.player());
+        if (!place || !who) return who != nullptr;
+        const Vec3 to = place->origin - who->origin;
+        const float far = std::sqrt(to.x * to.x + to.y * to.y), radius = float(place->fields.number("radius.value", 32));
+        if (far <= std::max(radius, 24.0f)) return true;
+        const float off = std::acos(clampf((to.x * who->axis.x.x + to.y * who->axis.x.y) / far, -1, 1));
+        return off <= std::max(std::atan2(radius, far), 25 * kPi / 180);
+    }
+};
 
 // idTrigger_TestPlayerState
 class TestPlayerTriggerLogic : public TriggerLogic {
@@ -299,6 +316,9 @@ class JobLogic : public EntityLogic {
             {"TARGETJOB_COMPLETED", JobState::Completed},
             {"TARGETJOB_FAILED", JobState::Failed}};
         const std::string action = self.fields.text("action", "TARGETJOB_COMPLETED");
+        // Some are only about a job that the player has.
+        const JobState now = world.jobs().state(self.fields.text("jobDecl"));
+        if (!self.fields.boolean("giveJob", true) && (now == JobState::None || now == JobState::Failed)) return;
         for (const auto& [name, state] : actions)
             if (action == name) world.applyJob(self.fields.text("jobDecl"), state);
     }
@@ -332,7 +352,9 @@ class TeleportLogic : public EntityLogic {
 
 class LevelTransitionLogic : public EntityLogic {
     void activate(World& world, Entity& self, EntityId activator) override {
-        world.emit(Type::LevelTransition, self.id, activator, self.fields.text("mapName"), self.fields.text("spawnSpot"));
+        std::string map = self.fields.text("mapName");
+        if (map.size() > 4 && sameName(map.substr(map.size() - 4), ".map")) map.resize(map.size() - 4);  // some have it
+        world.emit(Type::LevelTransition, self.id, activator, map, self.fields.text("spawnSpot"));
     }
 };
 
@@ -522,6 +544,7 @@ class SetCombatStageLogic : public EntityLogic {
         const std::string group = self.fields.text("groupName"), stage = self.fields.text("combatStage");
         for (const Entity& e : world.entities())
             if (auto* m = e.active ? dynamic_cast<GroupManagerLogic*>(e.logic.get()) : nullptr) m->setStage(group, stage);
+        world.emit(Type::Signal, self.id, kNoEntity, "combat stage", stage);
     }
 };
 
@@ -669,7 +692,9 @@ void MoverLogic::tick(World& world, Entity& self) {
     if (turnTicks_) {
         const uint64_t t = world.tick() - turnStart_;
         const Vec3 a = turn_ * fraction(t, turnTicks_);
-        axis = Axis::fromAngles(a.x, a.y, a.z) * turnFrom_;
+        // Added to the angles that it has: a roll is one about its own axis. About the vertical that is a plain turn.
+        const Vec3 to = anglesOf(turnFrom_) + a;
+        axis = a.x == 0 && a.z == 0 ? Axis::fromAngles(0, a.y, 0) * turnFrom_ : Axis::fromAngles(to.x, to.y, to.z);
         if (t >= turnTicks_) turnTicks_ = 0;
     }
     place(world, self, origin, axis);
@@ -784,6 +809,7 @@ void registerMissionClasses(World& w) {
     w.registerClass("idPlayerStart", make<InertLogic>());
     w.registerClass("idTrigger", make<TriggerLogic>());
     w.registerClass("idTrigger_Hurt", make<HurtTriggerLogic>());
+    w.registerClass("idTrigger_Facing", make<FacingTriggerLogic>());
     w.registerClass("idTarget_Count", make<CountLogic>());
     w.registerClass("idTarget_Show", make<ShowHideLogic>(false));
     w.registerClass("idTarget_Hide", make<ShowHideLogic>(true));

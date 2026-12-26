@@ -10,6 +10,7 @@ using Kind = SceneStep::Kind;
 constexpr uint32_t kMostRuns = 16, kMostSteps = 4096;
 constexpr float kLineAlone = 2;  // seconds for a line that nobody can say
 constexpr float kNearAlone = 30;
+constexpr uint32_t kComing = 6;
 
 // The arguments of one event. The maps leave out a value that is 0, but not the argument.
 struct Arguments {
@@ -24,6 +25,7 @@ struct Arguments {
         const std::string s = list[i]->text("strVal");
         return s.empty() ? list[i]->text("declVal") : s;
     }
+    Vec3 vector(size_t i) const { return i < list.size() ? list[i]->vector("floatVal") : Vec3{}; }
     bool on(size_t i) const { return number(i) != 0; }
 };
 
@@ -63,6 +65,11 @@ const Known kKnown[] = {
     {"IgnorePlayerApproach", [](const Arguments&, SceneStep& s) { s.kind = Kind::Heed; }},
     {"NoticePlayerApproach", [](const Arguments&, SceneStep& s) { s.kind = Kind::Heed, s.flag = true; }},
     {"EnableHeadTracking", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Look, s.flag = a.on(0); }},
+    {"MoveToPoint", [](const Arguments& a, SceneStep& s) { s.kind = Kind::GoTo, s.at = a.vector(0), s.face = a.vector(4), s.number = 1; }},
+    {"MoveToPointNoFail", [](const Arguments& a, SceneStep& s) { s.kind = Kind::GoTo, s.at = a.vector(0), s.face = a.vector(4), s.number = 3; }},
+    {"SetScriptAbort", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Abort, s.flag = a.on(0); }},
+    {"SetEnemy", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Enemy, s.entity = a.text(0); }},
+    {"SetPlayerEnemy", [](const Arguments&, SceneStep& s) { s.kind = Kind::Enemy, s.entity = "$player1"; }},
     {"ForcePlayerInteraction", [](const Arguments&, SceneStep& s) { s.kind = Kind::Talk; }},
 };
 
@@ -132,6 +139,11 @@ void SceneLogic::perform(World& world, Entity& self, SceneStage* stage) {
         bool over = !e || (e->actor && e->actor->dead);
         // One who is hidden cannot do anything, but what he sets off must not be missing.
         SceneStage* const on = !over && stage && e->present() && stage->moves(e->id) ? stage : nullptr;
+        // Who is shown together with the order is not known to the stage yet.
+        if (!over && stage && !on && e->actor && r.step == 0 && r.ticks < kComing) {
+            ++r.ticks, ++i;
+            continue;
+        }
         for (size_t n = 0; !over && n < steps_.size() + 1; ++n) {
             if (r.step >= steps_.size()) {
                 over = true;

@@ -43,6 +43,7 @@ bool readVehicleSpec(DeclLibrary& decls, const DeclLibrary::Reader& text, const 
     if (!def) return error = entityDef + ": no such vehicle", false;
     s.decl = def->text("edit.vehicleProps");
     s.model = def->text("edit.renderModelInfo.model");
+    s.skin = def->text("edit.normalSkin");
     const std::vector<const Field*> seats = def->list("edit.seatInfo");
     if (!seats.empty()) s.seatTag = seats[0]->text("tagName", s.seatTag);
     if (const Field* occupant = decls.find("entityDef", def->text("edit.occupantDef"))) s.occupantModel = occupant->text("edit.renderModelInfo.model");

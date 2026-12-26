@@ -13,6 +13,7 @@
 #include "engine/formats/rage_level.h"
 #include "engine/game/world/entities.h"
 #include "engine/game/world/game_level.h"
+#include "engine/game/world/script_machine.h"
 
 using namespace rage;
 using namespace rage::game;
@@ -32,6 +33,8 @@ int usage() {
         "  touch NAME      stand in the middle of a trigger for a tenth of a second, then step out\n"
         "  at X Y Z        move the player\n"
         "  kill NAME       hurt a character until it dies; complains if it cannot be hurt\n"
+        "  fight SECONDS   wait, and kill every enemy 2.5 seconds after it has come\n"
+        "  bring NAME VOLUME  put somebody into a trigger volume\n"
         "  use NAME        press use on an entity\n"
         "  trigger NAME    activate an entity, as an animation event would\n"
         "  done NAME       report the end of a camera's cinematic\n"
@@ -75,7 +78,7 @@ void run(World& w, double seconds) {
 int commands(World& w, int argc, char** argv) {
     for (int i = 0; i < argc;) {
         const std::string cmd = argv[i++];
-        const int needs = cmd == "at" ? 3 : cmd == "job" ? 2 : 1;
+        const int needs = cmd == "at" ? 3 : cmd == "job" || cmd == "bring" ? 2 : 1;
         if (argc - i < needs) return usage();
         const std::string arg = argv[i];
         std::printf("> %s %s%s%s\n", cmd.c_str(), arg.c_str(), needs > 1 ? " " : "", needs > 1 ? argv[i + 1] : "");
@@ -86,6 +89,16 @@ int commands(World& w, int argc, char** argv) {
             run(w, 0.1);
         } else if (cmd == "wait") {
             run(w, std::strtod(arg.c_str(), nullptr));
+        } else if (cmd == "fight") {
+            std::map<EntityId, uint64_t> since;
+            for (uint64_t n = ticksFor(std::strtod(arg.c_str(), nullptr)); n; --n) {
+                std::vector<EntityId> due;
+                for (const Entity& a : w.entities())
+                    if (a.present() && a.actor && a.actor->kind == ActorKind::Ai && !a.actor->dead && !a.actor->unhurt && w.tick() - since.try_emplace(a.id, w.tick()).first->second > 150) due.push_back(a.id);
+                for (EntityId id : due) w.damage(id, 1e6f, w.player());
+                w.step();
+                print(w);
+            }
         } else if (cmd == "job") {
             const std::string now = jobStateName(w.jobs().state(arg));
             if (now != argv[i + 1]) return fail("the job is " + now);
@@ -110,6 +123,11 @@ int commands(World& w, int argc, char** argv) {
             }
             // Unless the trigger sent the player elsewhere, go back so that only this trigger is touched.
             if (length(player->origin + player->actor->box.center() - e->clipBounds.center()) < 1) w.setTransform(player->id, back, player->axis);
+        } else if (cmd == "bring") {
+            Entity* to = w.find(argv[i + 1]);
+            if (!to || !to->clip || !e->actor) return fail("cannot bring that there");
+            w.setTransform(e->id, to->clipBounds.center() - e->actor->box.center(), e->axis);
+            run(w, 0.1);
         } else if (cmd == "kill") {
             if (!e->actor) return fail("not a character");
             for (int n = 0; n < 1000 && !e->actor->dead; ++n) {
@@ -198,7 +216,7 @@ int survey(const GameData& game) {
         std::printf("%-40s %5zu entities %5zu active  %4zu changed by inheriting  %4zu dangling  load %4.0f ms  step %.3f ms%s%s\n",
                     map.c_str(), loaded, active, differ, w.danglingTargets().size(), Ms(t1 - t0).count(), Ms(t2 - t1).count() / 600,
                     sample.empty() ? "" : "  e.g. ", sample.c_str());
-        for (const std::string& p : decls.problems()) std::printf("    %s\n", p.c_str());
+    for (const std::string& p : decls.problems()) std::printf("    %s\n", p.c_str());
         entities += loaded;
         changed += differ;
     }
@@ -235,6 +253,11 @@ int main(int argc, char** argv) {
     JobLog jobs(decls);
     World world(decls, jobs);
     if (!loadLevel(world, game, argv[2], options, error)) return fail(error);
+    if (std::vector<uint8_t> script; runsLevelScript(argv[2]) && game.readFile("maps/" + std::string(argv[2]) + ".script", script, error)) {
+        ScriptProgram program;
+        program.read({reinterpret_cast<const char*>(script.data()), script.size()});
+        for (const std::string& p : program.problems()) std::printf("script: %s\n", p.c_str());
+    }
     size_t active = 0;
     for (const Entity& e : world.entities()) active += e.active;
     std::printf("%s: %zu entities, %zu active\n", argv[2], world.entities().size(), active);
@@ -243,6 +266,7 @@ int main(int argc, char** argv) {
     std::printf("notes:");
     for (const std::string& n : jobs.notes()) std::printf(" %s [%s]", n.c_str(), jobs.noteText(n).c_str());
     std::putchar('\n');
+    for (const std::string& c : scriptComplaints(world)) std::printf("script: %s\n", c.c_str());
     for (const std::string& p : decls.problems()) std::printf("problem: %s\n", p.c_str());
     return result;
 }

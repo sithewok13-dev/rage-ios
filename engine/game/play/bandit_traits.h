@@ -44,5 +44,7 @@ float damageOf(DeclLibrary& decls, const std::string& name);
 
 // Whether it fights the player on sight. Characters that belong to nobody do.
 bool hostileToPlayer(DeclLibrary& decls, const Field& edit);
+// Settlers with a combat behaviour: their faction is at odds with the bandits and not with the player.
+bool fightsBesidePlayer(DeclLibrary& decls, const Field& edit);
 
 }  // namespace rage::game

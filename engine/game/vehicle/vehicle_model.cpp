@@ -62,7 +62,10 @@ void addMesh(LoadOptions& options, AnimatedModel& m, const std::string& name) {
 
 bool VehicleModel::load(const GameData& game, VehicleSpec& spec, std::string& error) {
     AnimatedModel body;
-    if (!loadAnimatedModel(game, spec.model, "", body, error)) return false;
+    if (std::string none; spec.skin.empty() || !loadAnimatedModel(game, spec.model, spec.skin, body, none)) {
+        spec.skin.clear();
+        if (!loadAnimatedModel(game, spec.model, "", body, error)) return false;
+    }
     std::vector<uint8_t> bytes;
     std::string ignored;
     BcmModel shape;
@@ -97,6 +100,7 @@ bool VehicleModel::use(AnimatedModel body, VehicleSpec& spec, std::string& error
     for (const JointTag& t : body_.def.tags)
         if (sameName(t.name, "driver_model_tag")) seat_ = t.name;
     bodyMesh_ = body_.def.mesh.empty() ? spec.model : body_.def.mesh;
+    if (!spec.skin.empty()) bodyMesh_ += " " + lowerName(spec.skin);  // the same body in another paint is a mesh of its own
     steering_ = spec.steeringJoint.empty() ? -1 : s.find(spec.steeringJoint);
 
     for (WheelSpec& w : spec.wheels) {

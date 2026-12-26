@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "engine/formats/level.h"
+#include "engine/game/world/contest.h"
 
 namespace rage::game {
 namespace {
@@ -107,6 +108,8 @@ World::World(DeclLibrary& decls, JobLog& jobs) : decls_(decls), jobs_(jobs) {
     registerScriptObjects(*this);
     registerEffectClasses(*this);
     registerSpawnClasses(*this);
+    registerContestClasses(*this);
+    registerWellClasses(*this);
 }
 
 // What saveState() writes, taken apart.
@@ -206,6 +209,7 @@ void World::entityState(StateIo& io, Entity& e) {
     if (e.logic && !(io.reading() && !io.left())) e.logic->state(io);
     if (e.script && !(io.reading() && !io.left())) e.script->state(io);
     if (!io.reading() || io.left()) io.io(e.activatable);
+    if (e.actor && (!io.reading() || io.left())) io.io(e.actor->unhurt);
 }
 
 uint64_t World::levelHash() const {

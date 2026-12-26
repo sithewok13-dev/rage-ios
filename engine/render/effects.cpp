@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "engine/render/look.h"
+
 namespace rage {
 namespace {
 
@@ -325,55 +327,71 @@ void Effects::clear() { particles_.clear(), marks_.clear(), fires_.clear(); }
 // ---- For renderers ------------------------------------------------------------------------------
 
 void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material>& materials, const Mat4& view,
-                  const Mat4& viewProjection, Vec3 eye, float nearPlane, SpriteQuads& out) {
+                  const Mat4& viewProjection, Vec3 eye, float nearPlane, SpriteQuads& out, const RenderQuality& quality, float fovY) {
     out.vertices.clear(), out.decals.clear(), out.sprites.clear();
     if (sprites.empty()) return;
     const Vec3 right{view.at(0, 0), view.at(0, 1), view.at(0, 2)}, up{view.at(1, 0), view.at(1, 1), view.at(1, 2)};
     const Vec3 back{view.at(2, 0), view.at(2, 1), view.at(2, 2)};
     const Frustum frustum = Frustum::fromViewProjection(viewProjection);
+    const float wide = std::tan(fovY * 0.5f);
     std::vector<std::pair<float, uint32_t>> order;  // distance along the view, number
     for (int pass = 0; pass < 2; ++pass) {
         order.clear();
+        size_t shadows = 0;
         for (uint32_t i = 0; i < sprites.size(); ++i) {
             const Sprite& s = sprites[i];
             if ((lengthSq(s.normal) > 0) != (pass == 0)) continue;
             if (s.material != kNone && (s.material >= materials.size() || materials[s.material].albedoTexture == kNone)) continue;
-            const float reach = s.size * 0.71f + length(s.stretch) * 0.5f;
-            if (!isFinite(s.position) || !std::isfinite(reach) || !(s.size > 0) || !(s.color.w > 0)) continue;
+            if (s.shadow && (pass || !quality.shadows || shadows >= kShadowRoom)) continue;
+            const float reach = s.size * 0.71f * std::max(1.0f, s.aspect) + length(s.stretch) * 0.5f;
+            if (!isFinite(s.position) || !std::isfinite(reach) || !(s.size > 0) || !(s.aspect > 0) || !(s.color.w > 0)) continue;
             Aabb box;
             box.add(s.position - Vec3{reach, reach, reach}), box.add(s.position + Vec3{reach, reach, reach});
             if (!frustum.intersects(box)) continue;
-            order.push_back({dot(eye - s.position, back), i});
+            const float away = dot(eye - s.position, back);
+            // What fills the picture is what costs, and up close it only blinds.
+            if (pass && s.size * std::max(1.0f, s.aspect) > quality.particleSize * wide * std::max(away, 0.0f) * 2) continue;
+            shadows += s.shadow;
+            order.push_back({away, i});
         }
+        // Shadows first: marks are on the ground, too.
+        if (shadows) std::stable_partition(order.begin(), order.end(), [&](const auto& o) { return sprites[o.second].shadow; });
+        // The farthest and the oldest have to go first.
+        const size_t most = pass ? quality.particles : quality.marks;
         if (pass) std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        if (order.size() - shadows > most) order.erase(order.begin() + long(shadows), order.end() - long(most));
         std::vector<SpriteBatch>& batches = pass ? out.sprites : out.decals;
         for (const auto& [distance, i] : order) {
             const Sprite& s = sprites[i];
             Vec3 x, y, at = s.position;  // half of the sides, to the right and up
             float alpha = s.color.w;
-            const float half = s.size * 0.5f, c = std::cos(s.turn), n = std::sin(s.turn);
+            const float half = s.size * 0.5f, high = half * s.aspect, c = std::cos(s.turn), n = std::sin(s.turn);
             if (pass == 0) {
                 const Vec3 a = normalize(cross(std::fabs(s.normal.z) < 0.9f ? Vec3{0, 0, 1} : Vec3{0, 1, 0}, s.normal), {1, 0, 0});
                 const Vec3 b = cross(s.normal, a);
-                x = (a * c + b * n) * half, y = (b * c - a * n) * half;
+                x = (a * c + b * n) * half, y = (b * c - a * n) * high;
+                const Vec3 along = s.stretch - s.normal * dot(s.stretch, s.normal);
+                const float l = length(along);
+                if (l > 1e-6f) y = along * (0.5f + high / l), x = cross(y, s.normal) * (half / length(y));
                 // In front of its surface, also where depth is coarse.
                 const float far = length(eye - at);
                 at += s.normal * (nearPlane * 0.1f) + (eye - at) * std::min(0.5f, 0.002f + nearPlane * 0.1f / std::max(far, nearPlane));
             } else {
-                x = (right * c + up * n) * half, y = (up * c - right * n) * half;
+                x = (right * c + up * n) * half, y = (up * c - right * n) * high;
                 const Vec3 along = s.stretch - back * dot(s.stretch, back);
                 const float l = length(along);
                 if (l > 1e-6f) {
-                    y = along * (0.5f + half / l), x = cross(y, back) * (half / std::max(1e-9f, length(y)));
+                    y = along * (0.5f + high / l), x = cross(y, back) * (half / std::max(1e-9f, length(y)));
                 }
                 // Fades between one size and a quarter of it.
                 alpha *= clampf((distance - nearPlane - half * 0.5f) / (half * 1.5f), 0, 1);
                 if (alpha <= 0) continue;
             }
             const uint32_t quad = uint32_t(out.quads());
-            if (batches.empty() || batches.back().material != s.material) batches.push_back({s.material, quad, 0});
+            if (batches.empty() || batches.back().material != s.material) batches.push_back({s.material, quad, 0, s.material != kNone && materials[s.material].filter});
             ++batches.back().count;
-            const Vec4 color{s.color.x, s.color.y, s.color.z, std::min(alpha, 1.0f)};
+            Vec4 color = s.encoded ? s.color : screenColor(s.color);
+            color.w = std::min(alpha, 1.0f);
             for (int k = 0; k < 4; ++k) {
                 const float u = k & 1 ? 1.0f : 0.0f, v = k & 2 ? 1.0f : 0.0f;
                 out.vertices.push_back({at + x * (u * 2 - 1) - y * (v * 2 - 1), {s.rect.x + s.rect.z * u, s.rect.y + s.rect.w * v}, color, clampf(s.glow, 0, 1)});
@@ -404,7 +422,8 @@ Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, fl
     const float glint = std::pow(clampf(dot(n, half), 0, 1), 300.0f) * calm;
     // Higher up the sky is brighter than what stands around the water.
     const float up = clampf(2 * dot(n, v) * n.z - v.z, 0, 1);
-    Vec3 c = lerp({m.baseColor.x, m.baseColor.y, m.baseColor.z}, m.reflection * (0.55f + 1.5f * up), mirror) + env.sunColor * glint;
+    const Vec4 below = screenColor(m.baseColor);
+    Vec3 c = lerp({below.x, below.y, below.z}, screenColor(m.reflection) * (0.75f + 0.5f * up), mirror) + env.sunColor * glint;
     return {c.x, c.y, c.z, clampf(m.baseColor.w + (1 - m.baseColor.w) * mirror + glint, 0, 1)};
 }
 

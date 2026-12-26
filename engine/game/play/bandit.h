@@ -23,6 +23,7 @@
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/projectile.h"
 #include "engine/game/play/ragdoll.h"
+#include "engine/game/story/action_script.h"
 
 namespace rage::game {
 
@@ -36,6 +37,7 @@ public:
 
     void step(Game& game, float dt);  // only while the entity is present
     void show(Game& game);            // the mission brought it in
+    void goOn(Game& game);            // it had been brought in when the game was saved
     static Vec3 standing(Game& game, Vec3 feet);
     // A shot from `from` hit it. The damage is counted by the World, which then calls die().
     void hurt(Game& game, const HitBox* where, Vec3 from);
@@ -53,16 +55,27 @@ public:
     // One shot out of `barrel`.
     void fireFrom(Game& game, Vec3 barrel, Vec3 target, float spreadDegrees) { barrel_ = barrel, clip_ = 1000, volley(game, barrel, target, spreadDegrees); }
 
+    // ---- For those whom a scene or their group sends somewhere; bandit_foe.cpp. act() is as SceneStage has it. After
+    // the scene letGo() is wanted, unless it left him at something endless.
+    bool act(Game& game, const SceneStep& step, float seconds);
+    bool seated() const { return sits_; }
+    bool directed() const { return order_.what != Order::What::None; }
+    bool endless() const { return order_.endless; }
+    void letGo();
+    void post(Game& game, Vec3 at, float yaw);  // goes there at once, whatever he sees, and defends it
+
     // A segment in world space against the body as it is posed now.
     bool hitBy(Vec3 a, Vec3 b, BodyHit& hit);
     float damageScale(const HitBox* where) const;
     void draw(DynamicFrame& frame, float ahead);
 
+    void carry(Game& game);  // along with what it stands on; after the solids have moved
     EntityId entity() const { return entity_; }
     State state() const { return state_; }
     bool dead() const { return state_ == State::Dead; }
     bool fighting() const { return state_ != State::Idle && state_ != State::Search && state_ != State::Dead; }
-    bool threatens() const { return fighting() && sinceSeen_ < 3; }  // knows where the player is
+    bool threatens(const Game& game) const;  // knows where the player is, or fights close to him
+    bool friendly() const { return friendly_; }  // a settler who fights beside the player
     Vec3 feet() const { return motion_.feet; }
     Vec3 eye() const { return motion_.feet + Vec3{0, 0, sits_ || low() ? eyeHeight_ * 0.55f : eyeHeight_}; }
     Vec3 chest() const { return motion_.feet + Vec3{0, 0, eyeHeight_ * (sits_ ? 0.32f : low() ? 0.4f : 0.7f)}; }
@@ -92,6 +105,16 @@ private:
         Vec3 last[2];                          // where the end was a step ago
     };
     void enter(Game& game, State s);
+    // The one he is after: the player, unless foe_ says another.
+    Bandit* foe(Game& game) const;
+    Vec3 foeFeet(Game& game) const;
+    Vec3 foeEye(Game& game) const;
+    Vec3 foeVelocity(Game& game) const;
+    bool foeAlive(Game& game) const;
+    bool foeOn(Game& game, Vec3 a, Vec3 b, float width, float* along = nullptr) const;
+    void hurtFoe(Game& game, float amount, Vec3 from);
+    void pickFoe(Game& game);
+    bool obey(Game& game, float dt);
     void findPost(Game& game, const Entity& self);
     Vec3 roomNear(Game& game, Vec3 at) const;
     Vec3 placeOf(Game& game, const Entity& self) const;
@@ -195,6 +218,19 @@ private:
     float yaw_ = 0, yawBefore_ = 0, homeYaw_ = 0;
     Vec3 home_, wish_;
     float health_ = 100;
+
+    bool friendly_ = false;
+    EntityId foe_ = kNoEntity;
+    struct Order {
+        enum class What : uint8_t { None, Stay, Go } what = What::None;
+        Vec3 to;
+        float yaw = 0, late = 0;
+        EntityId focus = kNoEntity;
+        bool turn = false;                   // yaw counts
+        bool abort = false;                  // an enemy ends it
+        bool once = false;                   // over when he is there
+        bool clip = false, endless = false;  // plays one; goes on with it when the scene is over
+    } order_;
 
     // What it knows of the player.
     bool sees_ = false;

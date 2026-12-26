@@ -5,23 +5,28 @@
 enum { BufferVertices = 0, BufferFrame = 1, BufferInstances = 2, BufferMaterial = 3, BufferSkin = 4, BufferJoints = 5 };
 enum { TextureAlbedo = 0, TexturePageTable = 1, TexturePagePool = 2 };
 enum { SamplerRepeat = 0, SamplerPages = 1 };
-enum { ConstantMask = 0, ConstantVirtual = 1, ConstantSkinned = 2 };
+enum { ConstantMask = 0, ConstantVirtual = 1, ConstantSkinned = 2, ConstantBlend = 3 };
 
+// Colours are encoded for the screen, not linear; see engine/render/look.h.
 struct FrameUniforms {
     simd_float4x4 viewProjection;
     simd_float4 toSun;  // xyz unit direction towards the sun
-    simd_float4 sunColor;
-    simd_float4 ambientUp;
-    simd_float4 ambientDown;
+    simd_float4 sunColor;  // for the glint on water
     simd_float4 eye;  // and the time in seconds
+    // rage::FinishTerms
+    simd_float4 fogColor;                    // w: exposure
+    simd_float4 fog;                         // start, end, density (0: no fog), 1 with grading
+    simd_float4 shadow, midtone, highlight;  // w of the first: desaturate
+    simd_float4 dodge, burn, burnOffset, gain, under;
     float derivativeScale;  // 1, or less in the small picture that finds out which pages are in use
     float pad[3];
 };
 
 struct InstanceUniforms {
     simd_float4x4 model;
-    simd_float4 normal0, normal1, normal2;  // columns of the normal matrix, w unused
+    simd_float4 normal0, normal1, normal2;  // columns of the normal matrix; w: the sun's light here
     simd_float4 tint;
+    simd_float4 light[6];     // rage::PlaceLight::cube
     unsigned int firstJoint;  // skinned only
     unsigned int pad[3];
 };
@@ -31,13 +36,17 @@ struct MaterialUniforms {
     simd_float4 virtualRect;
     simd_float4 reflection;  // of water, and the length of its ripples; 0 for all else
     float alphaCutoff;
-    float unlit;     // 0 or 1
+    float lit;       // 1: by InstanceUniforms, 0: not at all
     float twoSided;  // 0 or 1
     unsigned int virtualTexture;  // number + 1; 0 for none
-    // The rest is for virtual textures only.
+    // These five are for virtual textures only.
     unsigned int pagesWide;  // at level 0
     float lastLevel;
     float pageSize, pageBorder;  // texels
     float poolSize;              // texels along a side of the pool
+    float vertexScale;           // of the vertex colours
+    float glow;                  // Material::glow
+    float sky;                   // 1: no fog
+    float nearFade;              // Material::nearFade, or so much that it changes nothing
     float pad[3];
 };

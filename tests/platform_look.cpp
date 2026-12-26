@@ -1,0 +1,348 @@
+// Fog, grading, the light around a place, and particles.
+#include <algorithm>
+#include <cmath>
+
+#include "engine/render/effects.h"
+#include "engine/render/look.h"
+#include "engine/render/particles.h"
+#include "engine/render/preview/software_renderer.h"
+#include "engine/scene/light_field.h"
+#include "tests/check.h"
+
+using namespace rage;
+
+namespace {
+
+bool near(Vec3 a, Vec3 b, float e = 1e-4f) { return length(a - b) < e; }
+
+void card(Scene& s, Vec3 at, float half, uint32_t material) {  // faces the origin, at +x of it
+    Mesh m;
+    m.name = "card";
+    for (int i = 0; i < 4; ++i) {
+        Vertex v;
+        v.position = at + Vec3{0, i & 1 ? -half : half, i & 2 ? half : -half};
+        v.normal = {-1, 0, 0}, v.tangent = {0, -1, 0, 1}, v.uv = {float(i & 1), 1 - float(i >> 1)};
+        m.vertices.push_back(v);
+    }
+    m.indices = {0, 1, 2, 2, 1, 3};
+    Submesh u;
+    u.indexCount = 6, u.material = material;
+    m.submeshes.push_back(u);
+    s.meshes.push_back(m);
+    s.instances.push_back({uint32_t(s.meshes.size() - 1), Mat4()});
+}
+
+Scene cards(bool unlit, Vec4 color = {1, 1, 1, 1}) {
+    Scene s;
+    Material m;
+    m.name = "card", m.unlit = unlit, m.baseColor = color;
+    s.materials.push_back(m);
+    card(s, {10, 0, 0}, 20, 0);
+    std::string error;
+    finalize(s);
+    CHECK(validate(s, &error));
+    return s;
+}
+
+RenderParams ahead() {
+    RenderParams p;
+    p.width = p.height = 32, p.threads = 1;
+    p.view = viewFromAngles({0, 0, 0}, 0, 0);
+    return p;
+}
+
+}  // namespace
+
+TEST(grading_without_settings_changes_nothing) {
+    const GradingTerms g = gradingTerms(Grading());
+    for (float v : {0.0f, 0.2f, 0.5f, 0.9f, 1.0f}) CHECK(near(applyGrading({v, v * 0.5f, 1 - v}, g), {v, v * 0.5f, 1 - v}));
+}
+
+TEST(grading_steps) {
+    Grading g;
+    g.desaturate = 1;
+    const Vec3 gray = applyGrading({1, 0, 0}, gradingTerms(g));
+    CHECK_NEAR(gray.x, gray.y, 1e-5f);
+    CHECK_NEAR(gray.x, 0.33f, 1e-3f);
+    g = Grading(), g.dodge = {0.5f, 0, 0};
+    CHECK(near(applyGrading({0.25f, 0.25f, 0.25f}, gradingTerms(g)), {0.5f, 0.25f, 0.25f}));
+    g = Grading(), g.burn = {0.5f, 1, 1};
+    CHECK(near(applyGrading({0.75f, 0.75f, 0.75f}, gradingTerms(g)), {0.5f, 0.75f, 0.75f}));
+    CHECK(applyGrading({0.3f, 0, 0}, gradingTerms(g)).x == 0);
+    g = Grading(), g.screen = {0.5f, 0, 0}, g.multiply = {1, 0.5f, 1}, g.brightness = 0.5f;
+    CHECK(near(applyGrading({0.5f, 0.5f, 0.5f}, gradingTerms(g)), {0.375f, 0.125f, 0.25f}));
+    // Levels screen by what they do not burn: together that is nothing, and above all no flat shadows.
+    g = Grading(), g.burn = {0.6f, 0.7f, 1}, g.screen = {0.4f, 0.3f, 0};
+    for (float v : {0.0f, 0.1f, 0.3f, 1.0f}) CHECK(near(applyGrading({v, v, v}, gradingTerms(g)), {v, v, v}));
+    g = Grading(), g.midtone = {100, 0, -100};
+    const Vec3 c = applyGrading({0.5f, 0.5f, 0.5f}, gradingTerms(g));
+    CHECK(c.x > 0.55f && c.y == 0.5f && c.z < 0.45f);
+    CHECK(near(applyGrading({0, 1, 0}, gradingTerms(g)), {0, 1, 0}));  // black and white stay
+    // Nothing leaves the range.
+    g.shadow = g.midtone = g.highlight = {100, -100, 100}, g.dodge = {1, 1, 1}, g.burn = {}, g.brightness = 3;
+    const Vec3 wild = applyGrading({7, -3, 0.5f}, gradingTerms(g));
+    for (int i = 0; i < 3; ++i) CHECK(wild[i] >= 0 && wild[i] <= 1);
+}
+
+TEST(what_only_adds_light_brings_neither_fog_nor_grey) {
+    Look l;
+    l.fogDensity = 0.01f, l.fogColor = {0.5f, 0.6f, 0.7f}, l.grading.screen = {0.3f, 0.3f, 0.3f};
+    const FinishTerms f = finishTerms(l, RenderQuality());
+    CHECK(near(finishColor({}, 500, 1, false, f), {}, 1e-3f));
+    CHECK(finishColor({}, 500, 0, false, f).x > 0.3f);
+    CHECK_NEAR(fogLeft(l, 100), 0.5f, 1e-4f);
+    CHECK(fogLeft(l, -5) == 1);
+}
+
+TEST(fog_colours_the_distance_but_not_the_sky) {
+    Scene s = cards(true, {0, 0, 0, 1});
+    s.environment.look.fogDensity = 0.1f, s.environment.look.fogColor = {1, 0.5f, 0};
+    const Image fog = renderSoftware(s, ahead());
+    CHECK_NEAR(fog.pixel(16, 16)[0], 128, 2);
+    CHECK_NEAR(fog.pixel(16, 16)[1], 64, 2);
+    s.materials[0].sky = true;
+    CHECK(renderSoftware(s, ahead()).pixel(16, 16)[0] == 0);
+    s.materials[0].sky = false;
+    RenderParams p = ahead();
+    p.quality.fog = false;
+    CHECK(renderSoftware(s, p).pixel(16, 16)[0] == 0);
+}
+
+TEST(the_smallest_area_decides_and_changes_take_time) {
+    Environment env;
+    LookArea a;
+    a.extent = {100, 100, 100}, a.look.exposure = 2, a.look.blendTime = 1;
+    env.areas.push_back(a);
+    a.extent = {10, 10, 10}, a.look.exposure = 3;
+    const float turn = radians(45);
+    a.axis[0] = {std::cos(turn), std::sin(turn), 0}, a.axis[1] = {-std::sin(turn), std::cos(turn), 0};
+    env.areas.push_back(a);
+    CHECK(areaAt(env, {200, 0, 0}) == nullptr);
+    CHECK(areaAt(env, {50, 0, 0}) == &env.areas[0]);
+    CHECK(areaAt(env, {13, 0, 0}) == &env.areas[1]);  // a corner of the turned box
+    LookBlend b;
+    CHECK(b.update(env, {200, 0, 0}, 5).exposure == 1);
+    float last = 1;
+    for (int i = 1; i <= 30; ++i) {
+        const float e = b.update(env, {50, 0, 0}, 5 + float(i) / 30).exposure;
+        CHECK(e >= last && e - last < 0.1f);
+        last = e;
+    }
+    CHECK_NEAR(last, 2, 1e-3f);
+    CHECK(b.update(env, {0, 0, 0}, 100).exposure == 3);  // after a pause it does not blend
+    CHECK(b.update(env, {200, 0, 0}, 0).exposure == 1);
+}
+
+TEST(light_comes_from_samples_lamps_and_sun) {
+    LightField f;
+    f.smooth = 0;
+    std::array<uint16_t, 8> root;
+    for (size_t i = 0; i < 8; ++i) root[i] = uint16_t(LightField::kLeaf | i);
+    f.nodes.push_back(root);
+    for (int i = 0; i < 8; ++i) {
+        std::array<Vec3, 6> c;
+        c.fill({float(i) * 0.1f, 0, 0});
+        f.samples.push_back(c);
+    }
+    CHECK_NEAR(f.at({5, -5, -5}).cube[0].x, 0.2f, 1e-5f);   // bit 0 is x; everything is doubled
+    CHECK_NEAR(f.at({-5, 5, 5}).on({0, 0, 1}).x, 1.2f, 1e-5f);
+    // The black of the inside of a wall does not count among what is around, unless one is in there.
+    f.smooth = 20;
+    CHECK_NEAR(f.at({5, -5, -5}).cube[0].x, 2 * (0.1f * (1 + 2 + 3 + 4 + 5 + 6 + 7) + 0.1f * 2) / 9, 1e-5f);
+    f.smooth = 0;
+    LightField::Lamp lamp;
+    lamp.center = {5, -5, -5}, lamp.source = {5, -5, 95}, lamp.radius = {50, 50, 50}, lamp.color = {0, 1, 0};
+    f.lamps.push_back(lamp);
+    const PlaceLight l = f.at({5, -5, -5});
+    CHECK_NEAR(l.on({0, 0, 1}).y, 2, 1e-4f);
+    CHECK_NEAR(l.on({0, 0, -1}).y, 0, 1e-4f);
+    CHECK(f.at({500, -5, -5}).cube[4].y == 0);
+    // Damaged data: a loop, and a sample that is not there.
+    f.nodes[0].fill(0);
+    CHECK(f.at({1, 1, 1}).cube[0].x == 0);
+    f.nodes[0].fill(0x8fff);
+    CHECK(f.at({1, 1, 1}).cube[0].x == 0);
+    f.at({NAN, 0, INFINITY});
+}
+
+TEST(sun_stops_at_what_is_in_its_way) {
+    Aabb area;
+    area.add(Vec3{-100, -100, 0}), area.add(Vec3{100, 100, 50});
+    SunMap m(Vec3{0, 0, 1}, area, 256);
+    m.add({-20, -20, 40}, {20, -20, 40}, {20, 20, 40});
+    m.add({-20, -20, 40}, {20, 20, 40}, {-20, 20, 40});
+    m.add({60, 60, 5000}, {90, 60, 5000}, {60, 90, 5000});  // far above
+    CHECK(m.visible({0, 0, 10}, 1) == 0);
+    CHECK(m.visible({0, 0, 41}, 1) == 1);
+    CHECK(m.visible({50, 0, 10}, 1) == 1);
+    CHECK(m.visible({66, 66, 10}, 1) == 0);
+    const float edge = m.visible({20, 0, 10}, 4);
+    CHECK(edge > 0 && edge < 1);
+    m.add({NAN, 0, 0}, {1, 0, 0}, {0, 1, 0});
+    m.add({1e30f, 0, 0}, {-1e30f, 1e30f, 0}, {0, 1, 0});
+    CHECK(SunMap(Vec3{}, area, 64).empty());
+    CHECK(SunMap().visible({0, 0, 0}, 1) == 1);
+}
+
+TEST(things_have_the_light_of_their_place) {
+    Scene s = cards(false);
+    auto f = std::make_shared<LightField>();
+    f->smooth = 0;
+    std::array<uint16_t, 8> root;
+    root.fill(LightField::kLeaf);
+    f->nodes.push_back(root);
+    std::array<Vec3, 6> c{};
+    c[1] = {0.25f, 0.125f, 0};  // on what faces -x, as the card does
+    c[0] = {0, 0, 1};
+    f->samples.push_back(c);
+    s.light = f;
+    const Image moving = renderSoftware(s, ahead());
+    CHECK_NEAR(moving.pixel(16, 16)[0], 128, 2);
+    CHECK_NEAR(moving.pixel(16, 16)[1], 64, 2);
+    CHECK(moving.pixel(16, 16)[2] == 0);
+    // The same baked into the vertices.
+    bakePlaceLight(s, *f);
+    CHECK(s.materials.size() == 2 && s.materials[1].unlit && !s.materials[0].unlit);
+    s.light = nullptr;
+    const Image baked = renderSoftware(s, ahead());
+    for (int i = 0; i < 3; ++i) CHECK_NEAR(baked.pixel(16, 16)[i], moving.pixel(16, 16)[i], 2);
+}
+
+TEST(what_moves_is_never_quite_dark) {
+    LightField f;
+    f.smooth = 0;
+    std::array<uint16_t, 8> root;
+    root.fill(LightField::kLeaf);
+    f.nodes.push_back(root);
+    f.samples.push_back({});
+    f.sun = SunMap();
+    const Environment env;
+    auto mean = [](const PlaceLight& l) {
+        float s = 0;
+        for (const Vec3& c : l.cube) s += (c.x * 0.3f + c.y * 0.59f + c.z * 0.11f) / 6;
+        return s;
+    };
+    CHECK(mean(lightAt(&f, env, {})) == 0);
+    const PlaceLight thing = lightOnMoving(&f, env, {}, false), held = lightOnMoving(&f, env, {}, true);
+    CHECK_NEAR(mean(thing), kLeastLight, 1e-3);
+    CHECK_NEAR(mean(held), kLeastLightHeld, 1e-3);
+    CHECK(thing.cube[4].x > thing.cube[5].x);
+    // Where there is light enough, nothing is added.
+    f.samples[0].fill({0.4f, 0.4f, 0.3f});
+    const PlaceLight bright = lightAt(&f, env, {}), same = lightOnMoving(&f, env, {}, true);
+    for (int i = 0; i < 6; ++i) CHECK(near(bright.cube[i], same.cube[i], 1e-6f));
+    f.samples[0].fill({2, 2, 2});
+    CHECK(lightOnMoving(&f, env, {}, true).cube[4].x < 1 && lightOnMoving(&f, env, {}, false).cube[4].x == 4);
+}
+
+TEST(surfaces_can_thin_out_up_close) {
+    // What covers a doorway in black from afar must not do so for whoever stands in front of it.
+    for (const float fade : {0.0f, 0.05f, 0.4f}) {
+        Scene s = cards(true);
+        const Image without = renderSoftware(s, ahead());
+        Material dark;
+        dark.name = "dark", dark.unlit = true, dark.twoSided = true, dark.alphaMode = AlphaMode::Blend;
+        dark.baseColor = {0, 0, 0, 1}, dark.nearFade = fade;
+        s.materials.push_back(dark);
+        card(s, {5, 0, 0}, 4, uint32_t(s.materials.size()) - 1);
+        finalize(s);
+        const float left = 1 - (fade > 0 ? std::min(1.0f, 5 * fade) : 1.0f);
+        CHECK_NEAR(renderSoftware(s, ahead()).pixel(16, 16)[0], without.pixel(16, 16)[0] * left, 3);
+    }
+}
+
+TEST(sprites_can_multiply_and_shadows_can_be_turned_off) {
+    Scene s = cards(true, {1, 1, 1, 1});
+    s.textures.push_back(makeTextureRGBA8("filter", 1, 1, {128, 64, 0, 255}));
+    Material m;
+    m.name = "filter", m.unlit = true, m.alphaMode = AlphaMode::Blend, m.albedoTexture = 0, m.filter = true;
+    s.materials.push_back(m);
+    DynamicFrame f;
+    Sprite q;
+    q.position = {9.9f, 0, 0}, q.normal = {-1, 0, 0}, q.size = 6, q.material = 1;
+    f.sprites.push_back(q);
+    RenderParams p = ahead();
+    p.dynamic = &f;
+    const Image i = renderSoftware(s, p);
+    CHECK_NEAR(i.pixel(16, 16)[0], 128, 2);
+    CHECK_NEAR(i.pixel(16, 16)[1], 64, 2);
+    f.sprites[0] = Sprite(), q = Sprite();
+    q.position = {9.9f, 0, 0}, q.normal = {-1, 0, 0}, q.size = 12, q.shadow = true, q.color = {0, 0, 0, 1};
+    q.rect = effectRect(EffectPicture::Soft);
+    f.sprites[0] = q;
+    CHECK(renderSoftware(s, p).pixel(16, 16)[0] < 100);
+    p.quality.shadows = false;
+    CHECK(renderSoftware(s, p).pixel(16, 16)[0] == 255);
+}
+
+TEST(sprites_are_limited_by_quality) {
+    DynamicFrame f;
+    for (int i = 0; i < 50; ++i) {
+        Sprite q;
+        q.position = {10 + float(i), 0, 0}, q.size = 1;
+        f.sprites.push_back(q);
+        q.normal = {0, 0, 1};
+        f.sprites.push_back(q);
+    }
+    Sprite big;
+    big.position = {5, 0, 0}, big.size = 40;
+    f.sprites.push_back(big);
+    const Mat4 view = viewFromAngles({0, 0, 0}, 0, 0), vp = perspectiveReversedInfinite(1, 1, 0.1f) * view;
+    SpriteQuads q;
+    RenderQuality low;
+    low.particles = 10, low.marks = 5, low.particleSize = 1;
+    buildSprites(f.sprites, {}, view, vp, {0, 0, 0}, 0.1f, q, low, 1);
+    CHECK(q.decals.size() == 1 && q.decals[0].count == 5);
+    CHECK(q.sprites.size() == 1 && q.sprites[0].count == 10);
+    float far = 0;
+    for (uint32_t i = q.sprites[0].first * 4; i < q.vertices.size(); ++i) far = std::max(far, q.vertices[i].position.x);
+    CHECK(far < 21);  // the near ones stay, and what would cover everything does not
+}
+
+TEST(particles_fly_fade_and_end) {
+    auto def = std::make_shared<ParticleDef>();
+    ParticleStage s;
+    s.sceneMaterial = 0, s.count = 20, s.bunching = 0;
+    s.life = {ParticleParm::Kind::Range, 0.5f, 1, 0, nullptr};
+    s.speed[2] = {ParticleParm::Kind::Ramp, 100, 0, 0, nullptr};
+    s.speed[0] = s.speed[1] = {ParticleParm::Kind::Fixed, 10, 0, 0, nullptr};
+    s.gravity = {ParticleParm::Kind::Fixed, 20, 0, 0, nullptr};
+    s.fadeIn = 0, s.fadeOut = 0.5f;
+    s.frames = 4, s.additive = true;
+    def->stages.push_back(s);
+    ParticleShow show;
+    show.start(def, {5, 0, 0}, Vec3{1, 0, 0});
+    DynamicFrame a, b, c;
+    show.draw(a);
+    CHECK(a.sprites.size() == 20);
+    for (const Sprite& q : a.sprites) CHECK(near(q.position, {5, 0, 0}) && q.glow == 1 && q.rect.x == 0 && q.rect.z == 0.25f);
+    show.update(0.4f);
+    show.draw(b), show.draw(c);
+    CHECK(b.sprites.size() == 20);
+    for (size_t i = 0; i < b.sprites.size(); ++i) {
+        CHECK(b.sprites[i].position.x > 3 && b.sprites[i].position.x < 60);  // the cone opens along +x
+        CHECK(near(b.sprites[i].position, c.sprites[i].position));           // drawing does not change anything
+        CHECK(b.sprites[i].color.w <= 1);
+    }
+    show.update(0.7f);
+    CHECK(show.running() == 0);
+    // Marks stay for their time, and the oldest make room.
+    for (int i = 0; i < 200; ++i) show.mark(0, {0, 0, 0}, {0, 0, 1}, 5, 10, 0);
+    CHECK(show.marks() == ParticleShow::kMostMarks);
+    show.update(11);
+    CHECK(show.marks() == 0);
+    show.start(nullptr, {0, 0, 0}, Vec3{0, 0, 1});
+    show.mark(kNone, {0, 0, 0}, {0, 0, 1}, 5, 10, 0);
+    CHECK(show.running() == 0 && show.marks() == 0);
+}
+
+TEST(particle_numbers) {
+    const auto table = std::make_shared<std::vector<Vec2>>(std::vector<Vec2>{{0, 0}, {0.5f, 1}, {1, 0}});
+    ParticleParm p{ParticleParm::Kind::Table, 4, 1, 0, table};
+    CHECK_NEAR(p.at(0.25f, 0), 3, 1e-5f);
+    CHECK_NEAR(p.sum(1, 0), 3, 0.05f);
+    p = {ParticleParm::Kind::Ramp, 10, 20, 0.5f, nullptr};
+    CHECK_NEAR(p.at(1, 0.5f), 20, 1e-5f);
+    CHECK_NEAR(p.at(0, 1), 15, 1e-5f);
+    CHECK_NEAR(p.sum(1, 0.5f), 15, 1e-5f);
+}

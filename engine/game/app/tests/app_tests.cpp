@@ -63,7 +63,7 @@ struct Folder {
 
 TEST(settings_come_back_as_they_were) {
     Settings s;
-    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.difficulty = 3, s.subtitles = false;
+    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.detail = Detail::Low, s.difficulty = 3, s.subtitles = false;
     const Settings t = Settings::parse(s.text());
     CHECK(t == s && t != Settings());
     CHECK_NEAR(t.touchSpeed, 1.35, 1e-5);
@@ -219,6 +219,18 @@ TEST(menu_resumes_and_goes_back) {
     CHECK(m.key(MenuKey::Accept).kind == Do::Resume && !m.isOpen());
 }
 
+TEST(a_race_can_be_left_from_the_menu) {
+    Menu m;
+    MenuFacts f = playing();
+    m.open(f, {});
+    for (const MenuRow& r : m.rows()) CHECK(r.title.find("race") == std::string::npos);
+    f.race = true;
+    m.update(f);
+    CHECK(press(m, "Start the race over").kind == Do::RaceAgain);
+    CHECK(press(m, "Leave the race").kind == Do::None && m.page() == MenuPage::Confirm);
+    CHECK(press(m, "Leave").kind == Do::LeaveRace);
+}
+
 TEST(start_menu_goes_on_with_the_latest_game) {
     MenuFacts f = playing();
     f.playing = f.mission = f.campaign = f.map = false;
@@ -313,6 +325,7 @@ TEST(settings_change_by_touch_and_by_controller) {
     m.back();
     press(m, "Picture");
     CHECK(press(m, "Frames per second").kind == Do::Settings && m.settings().framesPerSecond == 30);
+    CHECK(press(m, "Effects").kind == Do::Settings && m.settings().detail == Detail::Low);  // from High, around
     m.back();
     press(m, "Difficulty");
     CHECK(press(m, "Easy").kind == Do::Settings && m.settings().difficulty == 0);

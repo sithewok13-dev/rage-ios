@@ -6,6 +6,7 @@
 #include "engine/game/cinematic/actors.h"
 #include "engine/game/opening/opening_classes.h"
 #include "engine/game/play/car_combat.h"
+#include "engine/game/play/huge_mutant.h"
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/projectile.h"
 #include "engine/game/play/stairs.h"
@@ -13,6 +14,7 @@
 #include "engine/game/story/anim_web.h"
 #include "engine/game/town/town_part.h"
 #include "engine/game/world/game_level.h"
+#include "engine/game/world/script_machine.h"
 
 namespace rage::game {
 namespace {
@@ -24,7 +26,7 @@ constexpr const char* kLargeNav = "aas_monster96";
 constexpr const char* kPlayerItems[] = {"weapon/pistol", "weapon/fists", "weapon/regimeshotgun", "weapon/settlermachinegun", "weapon/regimemachinegun", "weapon/rifle", "weapon/crossbow", "throwable/wingstick", "throwable/grenade/highexplosive"};
 
 bool movable(const std::string&, const std::string& className) {
-    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate"};
+    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate", "idProp_Boost", "idProp_Breakable"};
     return kinds.count(className) != 0;
 }
 
@@ -140,6 +142,7 @@ void GameAssets::addTo(LoadOptions& options) {
         options.extraMeshes.push_back(std::move(x));
     }
     options.movable = movable;
+    particles.addTo(options);
     if (car) car->model.addTo(options);
     for (const auto& c : laterCars) c->model.addTo(options);
     for (const auto& [name, c] : foes) c->model.addTo(options);
@@ -161,6 +164,7 @@ void GameAssets::bind(Scene& scene) {
     for (const auto& [name, c] : foes) c->model.bind(scene);
     for (const auto& [name, c] : openingCars) c->model.bind(scene);
     effects = addEffects(scene);
+    particles.bind(scene);
     unitsPerMeter = scene.unitsPerMeter;
 }
 
@@ -173,8 +177,9 @@ bool isPlayable(const std::string& level) {
     return level.compare(0, 3, "sp:") == 0 && mapOfLevel(level) == "game/wasteland1/ghost_hideout";
 }
 
-bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error, bool opening) {
+bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error, const CarWishes& wishes, bool opening) {
     out = GameAssets();
+    out.wishes = wishes, out.race = !wishes.raceVehicle.empty();
     out.map = map;
     if (map == "game/wasteland1/ghost_hideout") out.playerStart = "player_start_1";
     auto game = std::make_shared<GameData>();
@@ -183,15 +188,16 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     std::vector<uint8_t> bytes;
     if (!game->readFile(entitiesPath(map), bytes, error)) return false;
     out.entities.assign(bytes.begin(), bytes.end());
-    if (!loadSolidWorld(*game, map, out.solids, error)) return false;
+    if (!loadSolidWorld(*game, map, out.solids, error, out.entities)) return false;
     std::string ignored;
     if (!loadNavMesh(*game, map, kCharacterNav, out.nav, ignored)) out.nav = NavMesh();
     out.decls = std::make_shared<DeclLibrary>(DeclLibrary::fromGame(*game));
+    addParticles(*game, out.particles);
     out.volumes = clipsFromGame(*game);
     out.shapes = shapesFromGame(*game);
     if (game->readFile("strings/english.lang", bytes, ignored))
         out.strings.load({reinterpret_cast<const char*>(bytes.data()), bytes.size()});
-    if (game->readFile("maps/" + map + ".script", bytes, ignored)) {
+    if (!runsLevelScript(map) && game->readFile("maps/" + map + ".script", bytes, ignored)) {
         const std::string script(bytes.begin(), bytes.end());
         out.flights = readFlights(script), out.music = readMusicCues(script);
         const char* const names[] = {"", "/level_one\"", "/level_two\"", "/level_three"};
@@ -199,10 +205,12 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             const size_t at = script.find(names[i]);
             const size_t from = at == std::string::npos ? at : script.rfind('"', at), to = at == std::string::npos ? at : script.find('"', at);
             if (from == std::string::npos || to == std::string::npos) continue;
-            const std::string name = script.substr(from + 1, to - from - 1);
+            std::string name = script.substr(from + 1, to - from - 1);
             // The third one's first mention may be how it ends.
             const bool ends = name.size() > 6 && name.compare(name.size() - 6, 6, "_outro") == 0;
-            out.levelMusic[i] = ends ? name.substr(0, name.size() - 6) + "_loop" : name;
+            if (ends) name.resize(name.size() - 6);
+            // Some levels have a piece without that ending.
+            out.levelMusic[i] = ends && script.find(name + "\"") == std::string::npos ? name + "_loop" : name;
         }
     }
     out.clips = std::make_shared<ClipLibrary>(*game);
@@ -233,8 +241,24 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         large |= sameName(fields.text(at + "movement.aasName"), kLargeNav);
     };
     EntityFile file;
+    const auto readCar = [&](const std::string& def, const std::string& key) {
+        auto car = std::make_shared<GameAssets::Car>();
+        if (!readVehicleSpec(*out.decls, declReader(*game), def, car->spec, ignored)) return std::shared_ptr<GameAssets::Car>();
+        if (const auto fit = wishes.fits.find(key); fit != wishes.fits.end()) applyFit(*out.decls, declReader(*game), fit->second, car->spec);
+        return car->model.load(*game, car->spec, ignored) ? car : nullptr;
+    };
+    if (out.race) {
+        out.car = readCar(wishes.raceVehicle, wishes.raceKey);
+        // Without it the race sends the player home. To fail here would leave him with a save that never loads.
+        for (const std::string& r : wishes.rivals)
+            if (!out.foes.count(r))
+                if (std::shared_ptr<GameAssets::Car> foe = readCar(r, "")) out.foes[r] = std::move(foe);
+        // There are crates with fuel for it on the tracks, so everybody has one.
+        if (out.car) out.car->spec.boostLevel = std::max(out.car->spec.boostLevel, 1);
+        for (auto& [name, foe] : out.foes) foe->spec.boostLevel = std::max(foe->spec.boostLevel, 1);
+    }
     parseEntities(out.entities, file, ignored, [&](const LevelEntity& e, const DeclNode* edit) {
-        if (e.className == "idVehicle_Car" && edit) {
+        if (e.className == "idVehicle_Car" && edit && !out.race) {
             if (opening && onlyInOpening(e.layers)) {
                 auto car = std::make_shared<GameAssets::Car>();
                 car->entity = e.name;
@@ -244,9 +268,8 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             // Those that wait for the player need a key. The same vehicle can stand in several places.
             const std::string key = lowerName(fieldsFrom(edit).text("keys"));
             if (key.compare(0, 15, "inventory/keys/") != 0 || out.carFor(key)) return;
-            auto car = std::make_shared<GameAssets::Car>();
-            car->entity = e.name, car->key = key;
-            if (readVehicleSpec(*out.decls, declReader(*game), e.inherit, car->spec, ignored) && car->model.load(*game, car->spec, ignored)) {
+            if (std::shared_ptr<GameAssets::Car> car = readCar(e.inherit, key)) {
+                car->entity = e.name, car->key = key;
                 if (out.car) out.laterCars.push_back(std::move(car));
                 else out.car = std::move(car);
             }
@@ -265,7 +288,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             for (const std::string& part : needs.hidden) hidden.insert(lowerName(needs.models[0] + " " + part));
         }
         // Whoever drives about to fight, and the gunners on the towers.
-        if (e.className == "idVehicleAI" && edit && !onlyInOpening(e.layers)) {
+        if (e.className == "idVehicleAI" && edit && !out.race && !onlyInOpening(e.layers)) {
             VehicleOrders orders;
             if (readVehicleOrders(*out.decls, fieldsFrom(edit), orders) && !out.foes.count(orders.vehicleDef)) {
                 auto foe = std::make_shared<GameAssets::Car>();
@@ -278,6 +301,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         // The doors of other levels are not opened by hand; without a model they stay out of the way.
         if (e.className == "idDoor_Animated" && sameName(map, Story::kFirstMap)) wanted.insert(lowerName(e.renderModel));
         if (e.className == "idAnimCamera") wanted.insert(lowerName(e.renderModel));
+        if (e.className == "idHugeMutant") wanted.insert(lowerName(e.renderModel)), out.props[kGiantRock] = kNone;
         if (e.className == "idProp_Moveable" && edit) {
             const std::string item = lowerName(fieldsFrom(edit).text("inventoryDecl"));
             if (isWeapon(item) || isThrowable(item)) playerItems.insert(item);
@@ -299,6 +323,15 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         }
         if (e.className == "idAI2") someone(e.renderModel, fieldsFrom(edit), "startingInventory");
     });
+    // The open levels are named for what they are; the others are not left by car.
+    if (!out.race && map.compare(map.rfind('/') + 1, 9, "wasteland") == 0)
+        for (const auto& [key, def] : wishes.owned)
+            if (!out.carFor(key))
+                if (std::shared_ptr<GameAssets::Car> car = readCar(def, key)) {
+                    car->key = key;
+                    if (out.car) out.laterCars.push_back(std::move(car));
+                    else out.car = std::move(car);
+                }
     if (large && !loadNavMesh(*game, map, kLargeNav, out.largeNav, ignored)) out.largeNav = NavMesh();
     // Only a small part of each web is wanted, so that the decls go away again at once.
     for (const std::string& name : webs) {

@@ -62,6 +62,10 @@ public:
     // most memory, so it may be the last thing the program does.
     std::vector<uint8_t> pack();
 
+    // For loadGameAssets: what map() has to be loaded with besides its own things.
+    CarWishes carWishes() const { return game::carWishes(*decls_, *story_); }
+    // Whether what is loaded will do for map(), so that a saved game needs no loading.
+    bool fits(const GameAssets& loaded) const { return loaded.map == map() && loaded.wishes == carWishes(); }
     // The file without which there is nothing to see of a level, as "virtualtextures/wasteland1.pages", or empty.
     std::string missingFor(const std::string& map) const;
     // Levels that can be played from one end to the other. The way into any other is closed in the campaign; looking at

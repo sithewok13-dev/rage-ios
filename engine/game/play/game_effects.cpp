@@ -1,0 +1,150 @@
+// What a fight leaves in the air and on the walls: the game's own particles where they could be loaded (see
+// GameAssets::particles), plain discs otherwise. And the soft shadows under what stands on the ground.
+#include <algorithm>
+#include <cmath>
+
+#include "engine/game/play/part.h"
+#include "engine/render/effects.h"
+
+namespace rage::game {
+namespace {
+
+constexpr const char* kBulletHole = "textures/sfx/bullethole_stone";
+constexpr const char* kScorch = "textures/particles/decals/explosion_scorch_stone";
+constexpr const char* kWallHit = "weapons/impacts/concrete_impact_base";
+constexpr const char* kBodyHit = "weapons/impacts/flesh_impact_base";
+constexpr const char* kForeignShot = "weapons/muzzleflash/ai_muzzleflash_base";
+constexpr const char* kBlast = "weapons/grenades/default_base";
+constexpr const char* kBlastLight = "weapons/grenades/default_flash";
+constexpr const char* kBigBlast = "weapons/rocket/explode_base";
+
+// The player's own shots, by words in the name of the weapon. `scale` is the size its effects give.
+struct Muzzle {
+    const char* weapon;
+    const char* flash;
+    float scale;
+};
+constexpr Muzzle kMuzzles[] = {
+    {"shotgun", "weapons/muzzleflash/shotgun_base", 0.4f},
+    {"machinegun", "weapons/muzzleflash/machinegun_settler", 0.4f},
+    {"rifle", "weapons/muzzleflash/rifle_base", 0.4f},
+    {"pistol", "weapons/muzzleflash/pistol_base", 0.4f},
+    {"", "weapons/muzzleflash/pistol_base", 0.4f},
+};
+
+constexpr size_t kMostShadows = 24;
+constexpr float kShadowsWithin = 2600;
+
+void axesAlong(Vec3 x, Vec3 (&a)[3]) {
+    a[0] = normalize(x, {1, 0, 0});
+    a[1] = normalize(cross(std::fabs(a[0].z) < 0.99f ? Vec3{0, 0, 1} : Vec3{0, 1, 0}, a[0]));
+    a[2] = cross(a[0], a[1]);
+}
+
+}  // namespace
+
+void addParticles(const GameData& game, ParticleLibrary& out) {
+    for (const char* name : {kWallHit, kBodyHit, kForeignShot, kBlast, kBlastLight, kBigBlast}) out.add(game, name);
+    for (const Muzzle& m : kMuzzles) out.add(game, m.flash);
+    out.addMark(kBulletHole), out.addMark(kScorch);
+}
+
+void Game::impact(const TraceHit& hit, bool quiet) {
+    if (!quiet) sound("projectile/impacts/bullet/stone_01", hit.position);
+    const auto def = assets_.particles.find(kWallHit);
+    const uint32_t hole = assets_.particles.mark(kBulletHole);
+    if (def) {
+        // Of a load of shot only some raise dust: one cloud hides the next.
+        if (!quiet || random(0, 1) < 0.25f) show_.start(def, hit.position + hit.normal, hit.normal, 0.6f);
+    } else {
+        effects_.push_back({Effect::Kind::Dust, hit.position + hit.normal * 3, hit.normal * 30, 0, 0.5f, 14});
+        effects_.push_back({Effect::Kind::Spark, hit.position + hit.normal, hit.normal, 0, 0.07f, 6});
+    }
+    if (hole != kNone) return show_.mark(hole, hit.position, hit.normal, random(7, 10), 60, random(0, 6.28f));
+    marks_.push_back({Effect::Kind::Mark, hit.position + hit.normal * 0.3f, hit.normal, 0, 0, 3.2f});
+    if (marks_.size() > 48) marks_.pop_front();
+}
+
+void Game::flash(Vec3 at, float size, Vec3 direction) {
+    const auto def = lengthSq(direction) > 0 ? assets_.particles.find(kForeignShot) : nullptr;
+    if (!def) return effects_.push_back({Effect::Kind::Flash, at, {}, 0, 0.05f, size});
+    Vec3 axis[3];
+    axesAlong(direction, axis);
+    show_.start(def, at, axis, 0.4f);
+}
+
+void Game::blood(Vec3 at, Vec3 away) {
+    if (const auto def = assets_.particles.find(kBodyHit)) return show_.start(def, at, -away);
+    for (int i = 0; i < 3; ++i) {
+        const Vec3 v = away * 40 + Vec3{random(-30, 30), random(-30, 30), random(0, 40)};
+        effects_.push_back({Effect::Kind::Blood, at, v, 0, random(0.25f, 0.4f), random(7, 12)});
+    }
+}
+
+bool Game::burst(Vec3 at, bool big) {
+    const auto def = assets_.particles.find(big ? kBigBlast : kBlast);
+    if (!def) return false;
+    TraceHit ground;
+    const bool stands = solids_ && solids_->trace(at + Vec3{0, 0, 12}, at - Vec3{0, 0, 60}, 1, ground);
+    show_.start(def, stands ? ground.position + ground.normal : at, stands ? ground.normal : Vec3{0, 0, 1}, big ? 1.5f : 1.0f);
+    if (const auto light = assets_.particles.find(kBlastLight)) show_.start(light, at, Vec3{0, 0, 1});
+    if (stands) show_.mark(assets_.particles.mark(kScorch), ground.position, ground.normal, big ? 340.0f : 230.0f, 60, random(0, 6.28f));
+    return true;
+}
+
+bool Game::drawOwnFlash(Vec3 tip, Vec3 forward, DynamicFrame& frame) const {
+    const std::string name = lowerName(gun_.def().name);
+    std::shared_ptr<const ParticleDef> def;
+    float scale = 1;
+    for (const Muzzle& m : kMuzzles)
+        if (name.find(m.weapon) != std::string::npos && (def = assets_.particles.find(m.flash))) {
+            scale = m.scale;
+            break;
+        }
+    if (!def) return false;
+    // The gun is seen through a lens of its own. This is where the world's lens shows the same spot.
+    const GameView v = view();
+    const Vec3 ahead = forwardFromAngles(v.yaw, v.pitch), off = tip - v.eye;
+    const float depth = dot(off, ahead), wider = std::tan(v.fovY * 0.5f) / std::tan(frame.viewModelFovY * 0.5f);
+    const Vec3 at = v.eye + ahead * depth + (off - ahead * depth) * wider;
+    Vec3 axis[3];
+    axesAlong(forward, axis);
+    // It stays with the gun, so it is started anew for each picture, as old as it is by now.
+    ParticleShow one{uint32_t(shots_ * 977)};
+    one.start(def, at, axis, scale * wider * 1.6f);
+    one.update((1 - muzzleFlash_) * 0.05f);
+    one.draw(frame);
+    return true;
+}
+
+void Game::drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerson) const {
+    if (!solids_) return;
+    const Vec3 eye = view().eye;
+    size_t count = 0;
+    auto shadow = [&](Vec3 feet, Vec3 along, float wide, float dark) {
+        if (count >= kMostShadows || lengthSq(feet - eye) > kShadowsWithin * kShadowsWithin) return;
+        TraceHit ground;
+        if (!solids_->trace(feet + Vec3{0, 0, 24}, feet - Vec3{0, 0, 60}, 1, ground)) return;
+        Sprite s;
+        s.position = ground.position, s.normal = ground.normal;
+        s.size = wide, s.stretch = along, s.shadow = true, s.encoded = true;
+        const float height = clampf((feet.z - ground.position.z) / 60, 0, 1);  // jumping
+        s.color = {0, 0, 0, dark * (1 - height)};
+        s.rect = effectRect(EffectPicture::Soft);
+        frame.sprites.push_back(s);
+        ++count;
+    };
+    for (size_t i = firstPerson; i < lastPerson && i < frame.world.size(); ++i) {
+        const DynamicInstance& d = frame.world[i];
+        if (d.jointCount >= 40) shadow({d.transform.m[12], d.transform.m[13], d.transform.m[14]}, {}, 48, 0.85f);
+    }
+    std::vector<Car*> cars;
+    if (car_) cars.push_back(car_.get());
+    for (const auto& p : parts_) p->vehicles(cars);
+    for (Car* c : cars) {
+        const Vec3 forward = forwardFromAngles(c->vehicle.yaw(), 0);
+        shadow(c->vehicle.middle() - Vec3{0, 0, 24}, forward * 110, 110, 0.75f);
+    }
+}
+
+}  // namespace rage::game

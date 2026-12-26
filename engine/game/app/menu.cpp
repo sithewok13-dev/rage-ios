@@ -120,6 +120,11 @@ void Menu::build() {
             add(action("Continue", Do::Continue, slotName(latest) + ": " + facts_.slotTitle[size_t(latest)] + ", " + facts_.slotDetail[size_t(latest)]));
             rows_.back().primary = true, rows_.back().command.slot = latest;
         }
+        if (facts_.race) {
+            add(action("Start the race over", Do::RaceAgain));
+            add(action("Leave the race", Do::LeaveRace));
+            rows_.back().ask = "Leave the race?\nYou go back to where you took the entry.", rows_.back().answer = "Leave";
+        }
         if (facts_.campaign) {
             add(action("Save now", Do::SaveNow, facts_.canSave ? "In " + slotName(facts_.slot) + ". The game also saves by itself." : "Not in a fight, in the air or in the middle of something."));
             rows_.back().enabled = facts_.canSave;
@@ -222,6 +227,8 @@ void Menu::build() {
         add(choice("Frames per second", rates, at, [each](Settings& s, int i) { s.framesPerSecond = each[size_t(i)]; }, "30 keeps the phone cooler and lasts longer"));
         add(choice("Resolution", {"Automatic", "Full", "High", "Medium", "Low"}, int(settings_.picture), [](Settings& s, int i) { s.picture = Picture(i); },
                    "Automatic: as fine as the frame rate allows"));
+        add(choice("Effects", {"Low", "Medium", "High"}, int(settings_.detail), [](Settings& s, int i) { s.detail = Detail(i); },
+                   "Smoke, fire, marks, shadows and the colours of each place. Low helps a phone that gets hot"));
         add(toggle("Show the frame rate", settings_.showFrameRate, [](Settings& s, bool on) { s.showFrameRate = on; }));
         break;
     }

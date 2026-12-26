@@ -39,7 +39,7 @@ bool Bandit::startStrike(Game& game, float distance) {
             damage = std::max(traits_.punch, traits_.kick) > 0 ? std::max(traits_.punch, traits_.kick) : 15;
         } else {
             // To where the player is, for those who have a blow for each side.
-            const float a = std::remainder(yawTo(motion_.feet, game.playerFeet()) - yaw_, 2 * kPi);
+            const float a = std::remainder(yawTo(motion_.feet, foeFeet(game)) - yaw_, 2 * kPi);
             if (mutant_ && std::fabs(a) > 0.8f) offer(std::fabs(a) > 2.35f ? "combat/meleeback" : a > 0 ? "combat/meleeleft" : "combat/meleeright");
             if (can.empty())
                 for (const char* w : {"combat/meleeforward", "combat/meleeforward2", "combat/meleeforward3"}) offer(w);
@@ -155,7 +155,7 @@ bool Bandit::blowPlace(const Blow& blow, bool left, Vec3& from, Vec3& to) {
 // Whether it meets the player in this step. Counts once for each blow.
 bool Bandit::lands(Game& game, Blow& blow) {
     bool met = false;
-    const Vec3 d = game.playerFeet() - motion_.feet;
+    const Vec3 d = foeFeet(game) - motion_.feet;
     const float width = kBlowWidth * clampf(eyeHeight_ / 80, 1, 2.5f);  // the large ones hit as wide as they are
     for (int hand = 0; hand < 2; ++hand) {
         Vec3 from, to;
@@ -163,13 +163,13 @@ bool Bandit::lands(Game& game, Blow& blow) {
         const Vec3 last = blow.swung ? blow.last[hand] : to;
         blow.last[hand] = to;
         // Along itself, and along the way it came.
-        met |= game.playerOn(length(to - from) > 1 ? from : from - Vec3{0, 0, 1}, to, width);
-        met |= length(to - last) > 1 && game.playerOn(last, to, width);
+        met |= foeOn(game, length(to - from) > 1 ? from : from - Vec3{0, 0, 1}, to, width);
+        met |= length(to - last) > 1 && foeOn(game, last, to, width);
         if (blow.blunt) met |= flat(d) < std::max(kStrikeReach, flat(to - motion_.feet) + kBlowWidth) && std::fabs(d.z) < 70 && std::cos(std::remainder(yawTo({}, d) - yaw_, 2 * kPi)) > 0.5f;
     }
     blow.swung = true;
-    const Vec3 chest = game.playerFeet() + (game.playerEye() - game.playerFeet()) * 0.7f;
-    return met && (game.solids().sees(eye(), chest) || game.solids().sees(eye(), game.playerEye()));
+    const Vec3 chest = foeFeet(game) + (foeEye(game) - foeFeet(game)) * 0.7f;
+    return met && (game.solids().sees(eye(), chest) || game.solids().sees(eye(), foeEye(game)));
 }
 
 void Bandit::strike(Game& game, float dt) {
@@ -178,21 +178,21 @@ void Bandit::strike(Game& game, float dt) {
         readBlows(game);
         say(game, "individualActions.charging", 0.3f);
     }
-    const Vec3 d = game.playerFeet() - motion_.feet;
+    const Vec3 d = foeFeet(game) - motion_.feet;
     const float now = player_.frame();
     // Whoever has jumped off cannot change his mind.
     if (stretchFrom_ < 0 || now < stretchFrom_) turnTo(yawTo({}, d), dt * (mutant_ ? 1.0f : 0.6f));
     strikeFor_ += dt;
     const auto hit = [&](float damage) {
         struck_ = true;
-        game.hurtPlayer(damage, eye(), entity_);
-        if (!game.playerAlive()) say(game, "misc.enemyKilled");
+        hurtFoe(game, damage, eye());
+        if (!foeAlive(game)) say(game, "misc.enemyKilled");
     };
     if (!blows_.empty()) {
         float last = 0;
         for (Blow& b : blows_) {
             last = std::max(last, b.until);
-            if (b.landed || now < b.from || now > b.until || !game.playerAlive()) continue;
+            if (b.landed || now < b.from || now > b.until || !foeAlive(game)) continue;
             if (!lands(game, b)) continue;
             b.landed = true;
             hit(b.damage > 0 ? b.damage : strikeDamage_);
@@ -200,11 +200,11 @@ void Bandit::strike(Game& game, float dt) {
         if (mutant_ && !strikeMoves_ && now < last && flat(d) > kStepIn && std::fabs(d.z) < 60 && traits_.closeMelee > flat(d)) wish_ = Vec3{d.x, d.y, 0} * (kStepInSpeed / flat(d));
     } else if (!struck_ && strikeFor_ > (player_.clip() ? 0.4f * player_.clip()->seconds() : 0.3f)) {
         const bool ahead = std::cos(std::remainder(yawTo({}, d) - yaw_, 2 * kPi)) > 0.5f;
-        if (flat(d) < kStrikeReach && std::fabs(d.z) < 70 && ahead && game.playerAlive()) hit(strikeDamage_);
+        if (flat(d) < kStrikeReach && std::fabs(d.z) < 70 && ahead && foeAlive(game)) hit(strikeDamage_);
     }
     if (player_.clip() ? !player_.finished() : strikeFor_ <= 1) return;
     strikeWait_ = game.random(traits_.meleeWaitMin, traits_.meleeWaitMax);
-    const float chance = !struck_ ? 0 : game.playerAlive() ? traits_.tauntsHit : traits_.tauntsKill;
+    const float chance = !struck_ ? 0 : foeAlive(game) ? traits_.tauntsHit : traits_.tauntsKill;
     if (mutant_ && game.random(0, 1) < chance && react(game, {"combat/ragetaunt", "combat/ragetaunt2", "combat/rage", "combat/rage2", "combat/rage3", "combat/rage4"})) return say(game, "chatter.tauntChatter");
     enter(game, State::Chase);
 }
@@ -217,7 +217,7 @@ float Bandit::strikeScale(Game& game) {
     if (!stretching_) {
         stretching_ = true;
         const float seconds = (stretchTo_ - now) / float(std::max(1, player_.clip()->framesPerSecond()));
-        const Vec3 there = game.playerFeet() + game.playerVelocity() * (leaps_ ? traits_.leapLead * seconds : 0);
+        const Vec3 there = foeFeet(game) + foeVelocity(game) * (leaps_ ? traits_.leapLead * seconds : 0);
         const float whole = flat(player_.clip()->root(stretchTo_).translation - player_.clip()->root(now).translation);
         strikeScale_ = whole > 1 ? clampf((flat(there - motion_.feet) - kStopShort) / whole, stretchLeast_, stretchMost_) : 1;
     }
@@ -243,7 +243,7 @@ bool Bandit::react(Game& game, std::initializer_list<const char*> what) {
 bool Bandit::dive(Game& game) {
     if (!mutant_ || state_ != State::Chase || diveWait_ > 0 || !motion_.grounded || gate_ != kNoEntity) return false;
     diveWait_ = game.random(1.5f, 3);
-    const float distance = flat(game.playerFeet() - motion_.feet);
+    const float distance = flat(foeFeet(game) - motion_.feet);
     if (distance < 420 || game.random(0, 1) >= traits_.dives) return false;
     const Vec3 ahead = Vec3{std::cos(yaw_), std::sin(yaw_), 0} * 300.0f;
     if (!nav(game).empty() && !nav(game).walkStraight(motion_.feet, motion_.feet + ahead).reached) return false;

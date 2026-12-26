@@ -31,6 +31,10 @@ struct SceneStep {
         Heed,          // flag: greets the player again; or not any more
         Look,          // flag: may turn the head
         Talk,          // as if the player had spoken to him
+        // Of those who fight.
+        GoTo,          // place `at`, facing `face`; number as for MoveTo
+        Abort,         // flag: a fight may interrupt the scene from now on; or not any more
+        Enemy,         // goes for entity
     };
     Kind kind = Kind::Skip;
     std::string name;  // of the game's event, for the log
@@ -38,6 +42,7 @@ struct SceneStep {
     float seconds = 0, distance = 0;
     int number = 0;
     bool flag = false;
+    Vec3 at, face;
 };
 // The steps of an idTarget_ActionScript, from its fields. Those that are not known come as Skip.
 std::vector<SceneStep> readScene(const Field& fields);

@@ -9,7 +9,7 @@ Mat4 viewMatrix(const GameView& v) { return Mat4::rotationZ(v.roll) * viewFromAn
 void Game::makeParts() {
     director_ = nullptr;
     parts_.clear();
-    for (auto* make : {makeOpeningPart, makeFilmPart, makeTurretPart, makeScenePart, makeCarCombatPart, makeTowerPart, makeTownPart})
+    for (auto* make : {makeOpeningPart, makeFilmPart, makeTurretPart, makeScenePart, makeCarCombatPart, makeTowerPart, makeTownPart, makeRacePart, makePaddockPart, makeScriptPart, makeContestPart, makeAllyPart, makeGiantPart, makeBreakablesPart, makeErrandPart})
         if (std::unique_ptr<GamePart> p = make()) parts_.push_back(std::move(p));
     if (options_.part) parts_.push_back(options_.part());
     registerSceneClasses(*world_);
@@ -68,7 +68,7 @@ void Game::markHit(bool killed) { hitMark_ = 1, killMark_ = killed; }
 
 void Game::beginParts() {
     for (const auto& p : parts_) {
-        if (options_.story)
+        if (options_.story && !options_.story->visiting())
             if (const auto it = options_.story->extras().find(partKey(*p)); it != options_.story->extras().end()) {
                 StateIo io(it->second);
                 p->state(io);
@@ -81,7 +81,7 @@ void Game::storeParts() {
     for (const auto& p : parts_) {
         StateIo io;
         p->state(io);
-        options_.story->extras()[partKey(*p)] = std::move(io.bytes());
+        if (!options_.story->visiting()) options_.story->extras()[partKey(*p)] = std::move(io.bytes());
     }
 }
 

@@ -21,7 +21,12 @@ Bandit* Bot::nearest(bool seen) const {
         // Those flying past on a balloon are not worth the rounds.
         if (!e || !e->present() || b->dead() || e->bindParent != kNoEntity) continue;
         const float d = length(b->feet() - game_.playerFeet());
-        if (d >= distance || (seen && (d > 2200 || (!game_.solids().sees(game_.playerEye(), b->chest()) && !game_.solids().sees(game_.playerEye(), b->eye()))))) continue;
+        // Glass and railings: one sees through them and hits nothing.
+        const auto open = [&](Vec3 to) {
+            TraceHit hit;
+            return game_.solids().sees(game_.playerEye(), to) && !game_.solids().trace(game_.playerEye(), to, kShotContents, hit);
+        };
+        if (d >= distance || (seen && (d > 2200 || (!open(b->chest()) && !open(b->eye()))))) continue;
         best = b.get(), distance = d;
     }
     return best;
@@ -38,6 +43,65 @@ GameInput Bot::reach(Vec3 thing) {
     GameInput in;
     turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
     if (std::fabs(in.yaw) < 0.03f && std::fabs(in.pitch) < 0.03f) in.use = int(game_.seconds() * 5) % 2 == 0;
+    return in;
+}
+
+GameInput Bot::foe(const HudState& hud) {
+    if (!hud.foeOpen || hud.clip == 0) {
+        if (!foeHome_) foeHome_ = game_.playerFeet();
+        const bool left = int(game_.seconds() / 2.5) % 2 == 0;
+        const Vec3 away = hud.foeAt - *foeHome_, side = normalize(Vec3{-away.y, away.x, 0}, {0, 1, 0});
+        GameInput in = toward(*foeHome_ + side * (left ? 260.0f : -260.0f), false);
+        in.reload |= hud.clip == 0 && int(game_.seconds() * 4) % 2 == 0;
+        return in;
+    }
+    GameInput in;
+    const Vec3 d = hud.foeAt - game_.playerEye();
+    turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
+    trigger_ -= kStep;
+    if (std::fabs(in.yaw) < 0.02f && std::fabs(in.pitch) < 0.02f && trigger_ <= 0) in.fire = true, trigger_ = 0.25f;
+    in.heal = hud.health < 45 && int(game_.seconds() * 4) % 2 == 0;
+    return in;
+}
+
+bool Bot::sightOf(Vec3& thing, Vec3& from) {
+    const Vec3 feet = game_.playerFeet();
+    const float eye = game_.playerEye().z - feet.z;
+    float best = 1e9f;
+    Vec3 seen;
+    NavOptions o;
+    o.maxDrop = 250, o.snapDistance = 40;
+    o.obstacles = game_.solids().obstacles(Mover::Player).data(), o.obstacleCount = game_.solids().obstacles(Mover::Player).size();
+    for (float distance = 150; distance < 900; distance += 50)
+        for (int i = 0; i < 32; ++i)
+            for (float up : {0.0f, 60.0f, -60.0f}) {
+                const float a = float(i) * kPi / 16;
+                NavPath way;
+                if (!game_.assets().nav.findPath(feet, thing + Vec3{std::cos(a) * distance, std::sin(a) * distance, up}, o, scratch_, way) || way.points.empty()) continue;
+                const Vec3 p = way.points.back().position;
+                float length = 0;
+                for (size_t k = 1; k < way.points.size(); ++k) length += rage::length(way.points[k].position - way.points[k - 1].position);
+                if (length >= best || rage::length(p - thing) < 120) continue;
+                // From somewhat beside it as well, or it is luck to stand right.
+                for (float high : {12.0f, 26.0f, 40.0f}) {
+                    const Vec3 to = thing + Vec3{0, 0, high}, d = normalize(to - p - Vec3{0, 0, eye}, {1, 0, 0}), aside = Vec3{-d.y, d.x, 0} * 6.0f;
+                    bool open = true;
+                    for (float side : {0.0f, 1.0f, -1.0f}) open = open && game_.solids().sees(p + Vec3{0, 0, eye} + aside * side, to - d * 14.0f);
+                    if (open) best = length, from = p, seen = to;
+                }
+            }
+    if (best < 1e9f) thing = seen;
+    return best < 1e9f;
+}
+
+GameInput Bot::shootAt(Vec3 thing, Vec3 from) {
+    if (!arrived(from, 12)) return toward(from);
+    GameInput in;
+    const Vec3 d = thing - game_.playerEye();
+    turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
+    trigger_ -= kStep;
+    in.aim = true;
+    if (std::fabs(in.yaw) < 0.005f && std::fabs(in.pitch) < 0.005f && trigger_ <= 0) in.fire = true, trigger_ = 0.4f;
     return in;
 }
 

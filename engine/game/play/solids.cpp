@@ -1,9 +1,13 @@
 #include "engine/game/play/solids.h"
 
+#include <array>
+#include <cmath>
 #include <map>
+#include <utility>
 
 #include "engine/formats/level.h"
 #include "engine/formats/resources.h"
+#include "engine/game/play/static_solids.h"
 #include "engine/game/world/entities.h"
 
 namespace rage::game {
@@ -120,10 +124,12 @@ bool SolidWorld::findEnds(Ladder& l) const {
     if (!nearest(l.box.min.z, {}, 18, 60, l.foot)) return false;
     Vec3 on = l.box.center() - l.foot;
     on.z = 0;
-    return nearest(l.box.max.z, normalize(on), 18, 220, l.landing);
+    l.floorAbove = nearest(l.box.max.z, normalize(on), 18, 220, l.landing);
+    if (!l.floorAbove) l.landing = {l.foot.x, l.foot.y, l.box.max.z};
+    return true;
 }
 
-bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& out, std::string& error) {
+bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& out, std::string& error, const std::string& entities) {
     std::vector<uint8_t> bytes, stream;
     BcmModel model;
     if (!game.readFile(worldCollisionPath(map), bytes, error) || !parseBcm(bytes.data(), bytes.size(), model, error)) return false;
@@ -137,9 +143,54 @@ bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& ou
                 model.chunks[i] = BcmChunk();
         }
     }
+    if (!entities.empty())
+        addStatics(model, entities, [&](const std::string& name, BcmModel& m) {
+            const GameData::Hit hit = game.find("cm", name);
+            std::string ignored;
+            return hit && game.read(hit, bytes, ignored) && parseBcm(bytes.data(), bytes.size(), m, ignored);
+        });
     out.build(std::move(model));
     if (out.empty()) error = map + ": the level has nothing to stand on";
     return !out.empty();
+}
+
+// Boxes for a shape that does not say what it is made of. One is good enough for a block and for small things; a window front has its
+// openings. What is as big as a building is not in the way but all around, and lies where the level itself has walls.
+static void splitUp(const BcmModel& model, uint32_t stops, const TriangleBvh& mesh, std::vector<Aabb>& parts) {
+    constexpr float kWide = 250;
+    constexpr size_t kMost = 128;
+    const Aabb all = mesh.bounds();
+    parts.assign(1, all);
+    const Vec3 size = all.max - all.min;
+    if (std::max(size.x, size.y) <= kWide || mesh.triangleCount() <= 12) return;
+    std::map<std::array<int, 3>, Aabb> cells;
+    for (const float cell : {64.0f, 128.0f}) {
+        cells.clear();
+        for (const BcmChunk& c : model.chunks) {
+            std::vector<BcmVertex> vertices;
+            std::vector<uint32_t> indices;
+            appendTriangles(c, stops, vertices, indices);
+            for (size_t i = 0; i + 2 < indices.size() && cells.size() <= kMost; i += 3) {
+                Aabb t;
+                for (size_t k = 0; k < 3; ++k) t.add(Vec3{vertices[indices[i + k]].x, vertices[indices[i + k]].y, vertices[indices[i + k]].z});
+                int from[3], to[3];
+                for (int k = 0; k < 3; ++k) from[k] = int(clampf((t.min[k] - all.min[k]) / cell, 0, 255)), to[k] = int(clampf((t.max[k] - all.min[k]) / cell, 0, 255));
+                for (int x = from[0]; x <= to[0]; ++x)
+                    for (int y = from[1]; y <= to[1]; ++y)
+                        for (int z = from[2]; z <= to[2] && cells.size() <= kMost; ++z) {
+                            const Vec3 low = all.min + Vec3{float(x), float(y), float(z)} * cell;
+                            cells[{x, y, z}].add(Aabb{vmax(t.min, low), vmin(t.max, low + Vec3{cell, cell, cell})});
+                        }
+            }
+        }
+        if (cells.size() <= kMost) break;
+    }
+    if (cells.size() <= kMost) {
+        parts.clear();
+        for (const auto& [at, box] : cells) parts.push_back(box);
+    } else if (std::min(size.x, size.y) > 1000) {
+        parts.clear();
+    }
 }
 
 std::shared_ptr<const SolidShape> makeShape(BcmModel model) {
@@ -157,7 +208,7 @@ std::shared_ptr<const SolidShape> makeShape(BcmModel model) {
                 if (b.material < c.materials.size() && c.materials[b.material].contents & stops)
                     parts.push_back({{float(b.min[0]), float(b.min[1]), float(b.min[2])}, {float(b.max[0]), float(b.max[1]), float(b.max[2])}});
         if (own->empty()) parts.clear();
-        else if (parts.empty() || parts.size() > 32) parts.assign(1, own->bounds());
+        else if (parts.empty() || parts.size() > 32) splitUp(shape->model, stops, *own, parts);
         if (own->triangleCount() != shape->mesh.triangleCount()) shape->only[size_t(m)] = std::move(own);
     }
     return shape;
@@ -177,7 +228,26 @@ ShapeSource shapesFromGame(const GameData& game) {
 void LevelSolids::place(Item& i, const Entity& e) {
     i.of = e.origin, i.ofAxis = e.axis;
     i.origin = e.origin + e.axis.toWorld(i.offset), i.axis = e.axis * i.turn;
-    i.box = toWorld(i.shape->mesh.bounds(), i.origin, i.axis);
+    i.box = i.close = toWorld(i.shape->mesh.bounds(), i.origin, i.axis);
+    if (!i.blocksPaths) return;
+    // The box around a turned box is a lot too wide for something long and thin, as the slats of a folding gate.
+    if (std::fabs(i.axis.x.z) >= 0.02f || std::fabs(i.axis.y.z) >= 0.02f) {
+        Aabb close;
+        size_t points = 0;
+        for (const BcmChunk& c : i.shape->model.chunks)
+            if ((points += c.vertices.size()) < 500)
+                for (const BcmVertex& v : c.vertices) close.add(i.origin + i.axis.toWorld(Vec3{v.x, v.y, v.z}));
+        if (points && points < 500) i.close = close;
+    }
+    for (int m = 0; m < 2; ++m) {
+        i.inWay[m].clear();
+        for (const Aabb& part : i.shape->parts[m]) {
+            Aabb b = toWorld(part, i.origin, i.axis);
+            for (int k = 0; k < 3; ++k) b.min[k] = std::max(b.min[k], i.close.min[k]), b.max[k] = std::min(b.max[k], i.close.max[k]);
+            // One walks over what lies flat, like a door off its hinges.
+            if (b.valid() && b.max.z - b.min.z > 22) i.inWay[m].push_back(b);
+        }
+    }
 }
 
 void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
@@ -186,13 +256,21 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
     for (const Entity& e : level.entities()) {
         const bool door = e.className == "idDoor_Parametric", mover = e.className == "idMover";
         const bool obstacle = e.className == "idAASObstacle";  // only for path finding
-        if (!door && !mover && !obstacle && e.className != "idDynamicEntity" && e.className != "idTowerTurret") continue;
+        if (!door && !mover && !obstacle && e.className != "idDynamicEntity" && e.className != "idTowerTurret" && e.className != "idProp_Breakable") continue;
         if (!e.fields.boolean("solid", true) || e.fields.text("clipModelInfo.type") == "CLIPMODEL_NONE") continue;
         std::string name = e.fields.text("clipModelInfo.clipModelName");
         if (name.empty()) name = e.fields.text("renderModelInfo.model");
         if (name.empty()) continue;
-        auto [it, fresh] = known.try_emplace(name);
+        // It is as large as what one sees of it.
+        const Vec3 size = e.fields.vector("renderModelInfo.scale", {1, 1, 1});
+        const bool resized = std::fabs(size.x - 1) + std::fabs(size.y - 1) + std::fabs(size.z - 1) > 0.02f;
+        auto [it, fresh] = known.try_emplace(resized ? name + " " + std::to_string(size.x) + " " + std::to_string(size.y) + " " + std::to_string(size.z) : name);
         if (fresh) it->second = shapes(name);
+        if (fresh && resized && it->second) {
+            BcmModel own = it->second->model;
+            scaleModel(own, {size.x, size.y, size.z});
+            it->second = makeShape(std::move(own));
+        }
         if (!it->second) continue;
         Item i;
         i.entity = e.id;
@@ -218,16 +296,21 @@ void LevelSolids::follow(const World& level) {
     for (std::vector<Aabb>& o : obstacles_) o.clear();
     for (Item& i : items_) {
         const Entity& e = level.entities()[size_t(i.entity)];
-        i.present = e.present() && !(e.logic && e.logic->passable());
+        const bool was = std::exchange(i.present, e.present() && !(e.logic && e.logic->passable()));
+        i.moved = false;
         if (!i.present) continue;
-        if (lengthSq(e.origin - i.of) > 0 || lengthSq(e.axis.x - i.ofAxis.x) + lengthSq(e.axis.z - i.ofAxis.z) > 0) place(i, e);
+        if (lengthSq(e.origin - i.of) > 0 || lengthSq(e.axis.x - i.ofAxis.x) + lengthSq(e.axis.z - i.ofAxis.z) > 0) {
+            // Farther than that in one step it was not a movement.
+            i.moved = was && i.solid && lengthSq(e.origin - i.of) < 32 * 32;
+            i.wasOrigin = i.origin, i.wasAxis = i.axis;
+            place(i, e);
+        }
         if (!i.blocksPaths) continue;
         if (!i.solid) {  // whatever it is made of
             obstacles_[size_t(Mover::Character)].push_back(i.box);
             continue;
         }
-        for (const Mover m : {Mover::Player, Mover::Character})
-            for (const Aabb& part : i.shape->parts[size_t(m)]) obstacles_[size_t(m)].push_back(toWorld(part, i.origin, i.axis));
+        for (int m = 0; m < 2; ++m) obstacles_[m].insert(obstacles_[m].end(), i.inWay[m].begin(), i.inWay[m].end());
     }
 }
 
@@ -291,6 +374,22 @@ bool LevelSolids::Query::support(const Capsule& c, Vec3 feet, float reach, float
             nearPlaced(i.shape->stops(mover_), i.origin, i.axis, c, feet, reach,
                        [&](const Contact& k) { found |= k.faceNormal.z >= minZ && k.normal.z > 0.1f; });
     return found;
+}
+
+bool LevelSolids::carried(const Capsule& c, Vec3 feet, Mover mover, Vec3& by, float& turn) const {
+    constexpr float kReach = 3;
+    const Aabb box = capsuleBox(c, feet, kReach + 32);
+    for (const Item& i : items_) {
+        if (!i.present || !i.moved || !i.box.overlaps(box)) continue;
+        bool on = false;
+        nearPlaced(i.shape->stops(mover), i.wasOrigin, i.wasAxis, c, feet, kReach, [&](const Contact& k) { on |= k.faceNormal.z >= 0.7f && k.normal.z > 0.5f; });
+        if (!on) continue;
+        by = i.origin + i.axis.toWorld(i.wasAxis.toLocal(feet - i.wasOrigin)) - feet;
+        const Vec3 x = i.axis.toWorld(i.wasAxis.toLocal({1, 0, 0}));
+        turn = std::atan2(x.y, x.x);
+        return true;
+    }
+    return false;
 }
 
 bool LevelSolids::trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, EntityId* entity) const {

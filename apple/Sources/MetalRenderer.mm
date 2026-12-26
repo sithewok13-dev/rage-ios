@@ -44,25 +44,29 @@ simd_float4x4 toSimd(const Mat4& m) {
     memcpy(&r, m.m, sizeof(r));
     return r;
 }
-InstanceUniforms instanceUniforms(const Mat4& m, Vec4 tint, uint32_t firstJoint) {
+// `tint` is encoded for the screen.
+InstanceUniforms instanceUniforms(const Mat4& m, Vec4 tint, uint32_t firstJoint, const PlaceLight* light) {
     const NormalMatrix n = normalMatrix(m);
     InstanceUniforms u{};
-    u.model = toSimd(m), u.normal0 = v4(n.c0), u.normal1 = v4(n.c1), u.normal2 = v4(n.c2);
+    const Vec3 sun = light ? light->sun : Vec3{};
+    u.model = toSimd(m), u.normal0 = v4(n.c0, sun.x), u.normal1 = v4(n.c1, sun.y), u.normal2 = v4(n.c2, sun.z);
     u.tint = v4(tint), u.firstJoint = firstJoint;
+    for (int i = 0; light && i < 6; ++i) u.light[i] = v4(light->cube[i]);
     return u;
 }
 
-MTLPixelFormat pixelFormat(TextureFormat f, bool srgb) {
-    if (f == TextureFormat::RGBA8) return srgb ? MTLPixelFormatRGBA8Unorm_sRGB : MTLPixelFormatRGBA8Unorm;
-    if (f == TextureFormat::ETC2) return srgb ? MTLPixelFormatETC2_RGB8_sRGB : MTLPixelFormatETC2_RGB8;
-    if (f == TextureFormat::ETC2A) return srgb ? MTLPixelFormatEAC_RGBA8_sRGB : MTLPixelFormatEAC_RGBA8;
+// Never the sRGB variants: shaders want colours as they are stored.
+MTLPixelFormat pixelFormat(TextureFormat f) {
+    if (f == TextureFormat::RGBA8) return MTLPixelFormatRGBA8Unorm;
+    if (f == TextureFormat::ETC2) return MTLPixelFormatETC2_RGB8;
+    if (f == TextureFormat::ETC2A) return MTLPixelFormatEAC_RGBA8;
     if (@available(iOS 16.4, *)) switch (f) {
         case TextureFormat::RGBA8:
         case TextureFormat::ETC2:
         case TextureFormat::ETC2A: break;
-        case TextureFormat::BC1: return srgb ? MTLPixelFormatBC1_RGBA_sRGB : MTLPixelFormatBC1_RGBA;
-        case TextureFormat::BC2: return srgb ? MTLPixelFormatBC2_RGBA_sRGB : MTLPixelFormatBC2_RGBA;
-        case TextureFormat::BC3: return srgb ? MTLPixelFormatBC3_RGBA_sRGB : MTLPixelFormatBC3_RGBA;
+        case TextureFormat::BC1: return MTLPixelFormatBC1_RGBA;
+        case TextureFormat::BC2: return MTLPixelFormatBC2_RGBA;
+        case TextureFormat::BC3: return MTLPixelFormatBC3_RGBA;
         case TextureFormat::BC4: return MTLPixelFormatBC4_RUnorm;
         case TextureFormat::BC5: return MTLPixelFormatBC5_RGUnorm;
     }
@@ -100,24 +104,25 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, std::
         error = "The app's shaders are missing.";
         return nullptr;
     }
-    auto function = [&](NSString* name, bool mask, bool isVirtual, bool skinned) -> id<MTLFunction> {
+    auto function = [&](NSString* name, bool mask, bool isVirtual, bool skinned, bool blend) -> id<MTLFunction> {
         MTLFunctionConstantValues* values = [MTLFunctionConstantValues new];
         [values setConstantValue:&mask type:MTLDataTypeBool atIndex:ConstantMask];
         [values setConstantValue:&isVirtual type:MTLDataTypeBool atIndex:ConstantVirtual];
         [values setConstantValue:&skinned type:MTLDataTypeBool atIndex:ConstantSkinned];
+        [values setConstantValue:&blend type:MTLDataTypeBool atIndex:ConstantBlend];
         return [lib newFunctionWithName:name constantValues:values error:&e];
     };
     auto pipeline = [&](AlphaMode mode, bool isVirtual, bool skinned) -> id<MTLRenderPipelineState> {
         MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
-        d.vertexFunction = function(@"sceneVertex", false, false, skinned);
-        d.fragmentFunction = function(@"sceneFragment", mode == AlphaMode::Mask, isVirtual, false);
+        d.vertexFunction = function(@"sceneVertex", false, false, skinned, false);
+        d.fragmentFunction = function(@"sceneFragment", mode == AlphaMode::Mask, isVirtual, false, mode == AlphaMode::Blend);
         if (!d.vertexFunction || !d.fragmentFunction) return nil;
         d.rasterSampleCount = kSamples;
         d.depthAttachmentPixelFormat = kDepthFormat;
         d.colorAttachments[0].pixelFormat = kColorFormat;
         if (mode == AlphaMode::Blend) {
             d.colorAttachments[0].blendingEnabled = YES;
-            d.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
+            d.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorOne;  // the shader multiplies
             d.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
             d.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorZero;
             d.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOne;
@@ -150,10 +155,11 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, std::
     };
     r->spritePipeline_ = special(@"spriteVertex", @"spriteFragment", MTLBlendFactorOne);
     r->waterPipeline_ = special(@"waterVertex", @"waterFragment", MTLBlendFactorSourceAlpha);
-    built = built && r->spritePipeline_ && r->waterPipeline_;
+    r->filterPipeline_ = special(@"spriteVertex", @"filterFragment", MTLBlendFactorDestinationColor);
+    built = built && r->spritePipeline_ && r->filterPipeline_ && r->waterPipeline_;
     MTLRenderPipelineDescriptor* fd = [MTLRenderPipelineDescriptor new];
-    fd.vertexFunction = function(@"sceneVertex", false, false, false);
-    fd.fragmentFunction = function(@"pageFragment", false, false, false);
+    fd.vertexFunction = function(@"sceneVertex", false, false, false, false);
+    fd.fragmentFunction = function(@"pageFragment", false, false, false, false);
     fd.depthAttachmentPixelFormat = kDepthFormat;
     fd.colorAttachments[0].pixelFormat = MTLPixelFormatRG32Uint;
     if (built && fd.vertexFunction && fd.fragmentFunction) r->feedbackPipeline_ = [device newRenderPipelineStateWithDescriptor:fd error:&e];
@@ -207,9 +213,8 @@ NSUInteger MetalRenderer::stagingSize(const Texture& t) const {
 id<MTLTexture> MetalRenderer::uploadTexture(const Texture& t, id<MTLBlitCommandEncoder> blit,
                                             id<MTLBuffer> staging, NSUInteger& offset) {
     bool native = uploadsNatively(t.format);
-    bool srgb = t.srgb && t.format != TextureFormat::BC4 && t.format != TextureFormat::BC5;
     TextureFormat f = native ? t.format : TextureFormat::RGBA8;
-    MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:pixelFormat(f, srgb)
+    MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:pixelFormat(f)
                                                                                  width:t.width
                                                                                 height:t.height
                                                                              mipmapped:NO];
@@ -257,9 +262,12 @@ std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, Scene* release, 
     g->draws.build(s);
     g->dynamic.build(s);
     g->materials = s.materials;
-    g->environment = s.environment;
-    for (const DrawItem& item : g->draws.items())
-        g->instances.push_back(instanceUniforms(s.instances[item.instance].transform, {1, 1, 1, 1}, 0));
+    g->environment = s.environment, g->light = s.light;
+    for (const DrawItem& item : g->draws.items()) {
+        const bool lit = !s.materials[item.material].unlit;
+        const PlaceLight light = lit ? lightAt(s.light.get(), s.environment, item.bounds.center()) : PlaceLight();
+        g->instances.push_back(instanceUniforms(s.instances[item.instance].transform, {1, 1, 1, 1}, 0, lit ? &light : nullptr));
+    }
     // Needs the vertices, and wants its memory before the rest is taken.
     if (!s.virtualTextures.empty() && !createPages(s, *g, error)) return nullptr;
 
@@ -382,7 +390,7 @@ NSError* MetalRenderer::runUpload(const std::function<void(id<MTLBlitCommandEnco
 id<MTLTexture> MetalRenderer::makePool(const PagePool& p) {
     MTLTextureDescriptor* d = [MTLTextureDescriptor new];
     d.textureType = MTLTextureType2DArray;
-    d.pixelFormat = pixelFormat(p.format, p.srgb);
+    d.pixelFormat = pixelFormat(p.format);
     d.width = d.height = p.tilesPerSide * p.pageSize;
     d.arrayLength = p.layers;
     d.mipmapLevelCount = p.mips;
@@ -643,9 +651,10 @@ struct MetalRenderer::Pass {
         if (index != material) {
             material = index;
             MaterialUniforms u{};
-            u.baseColor = v4(m.baseColor), u.virtualRect = v4(m.virtualRect);
-            u.reflection = v4(m.reflection, m.water);
-            u.alphaCutoff = m.alphaCutoff, u.unlit = m.unlit ? 1 : 0, u.twoSided = m.twoSided ? 1 : 0;
+            u.baseColor = v4(screenColor(m.baseColor)), u.virtualRect = v4(m.virtualRect);
+            u.reflection = v4(screenColor(m.reflection), m.water);
+            u.alphaCutoff = m.alphaCutoff, u.lit = m.unlit ? 0 : 1, u.twoSided = m.twoSided ? 1 : 0;
+            u.vertexScale = m.litByVertex ? kBakedScale : 1, u.glow = m.glow, u.sky = m.sky ? 1 : 0, u.nearFade = m.nearFade > 0 ? m.nearFade : 1e9f;
             if (isVirtual) {
                 const VirtualTextureInfo& v = g.streamer->info(m.virtualTexture);
                 const uint32_t pool = g.streamer->poolOf(m.virtualTexture);
@@ -661,6 +670,7 @@ struct MetalRenderer::Pass {
                 [enc setFragmentTexture:m.albedoTexture == kNone ? r.white_ : g.textures[m.albedoTexture] atIndex:TextureAlbedo];
             }
             [enc setFragmentBytes:&u length:sizeof(u) atIndex:BufferMaterial];
+            [enc setVertexBytes:&u length:sizeof(u) atIndex:BufferMaterial];
             [enc setCullMode:m.twoSided ? MTLCullModeNone : MTLCullModeBack];
             // For feedback, what is behind a fence should not vanish because of the fence.
             const bool writes = feedback ? m.alphaMode == AlphaMode::Opaque : m.alphaMode != AlphaMode::Blend;
@@ -690,11 +700,12 @@ struct MetalRenderer::Pass {
     // Quads that prepare() wrote into slot.sprites.
     void sprites(const std::vector<SpriteBatch>& batches) {
         if (batches.empty()) return;
-        [enc setRenderPipelineState:pipeline = r.spritePipeline_];
         [enc setCullMode:MTLCullModeNone];
         [enc setDepthStencilState:r.depthTest_];
         [enc setVertexBuffer:slot.sprites offset:0 atIndex:BufferVertices];
         for (const SpriteBatch& b : batches) {
+            id<MTLRenderPipelineState> wanted = b.filter ? r.filterPipeline_ : r.spritePipeline_;
+            if (wanted != pipeline) [enc setRenderPipelineState:pipeline = wanted];
             [enc setFragmentTexture:b.material == kNone ? r.effects_ : g.textures[g.materials[b.material].albedoTexture] atIndex:TextureAlbedo];
             [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:NSUInteger(b.first) * 6 vertexCount:NSUInteger(b.count) * 6];
         }
@@ -735,14 +746,17 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
         for (uint32_t i : visible_.blended) *out++ = g.instances[i];
         for (uint32_t i = 0; i < moving; ++i) {
             const DynamicInstance& d = DynamicDraws::instance(*dynamic, i);
-            *out++ = instanceUniforms(d.transform, d.tint, d.firstJoint);
+            // What is held in the hands has the light of the eye, which does not jump when it moves.
+            const bool world = i < dynamic->world.size(), seen = !world || lengthSq(g.dynamic.middles[i]) > 0;
+            const PlaceLight light = seen ? lightOnMoving(g.light.get(), g.environment, world ? g.dynamic.middles[i] : cam.eye, !world) : PlaceLight();
+            *out++ = instanceUniforms(d.transform, screenColor(d.tint), d.firstJoint, &light);
         }
     }
     if (slot.joints && dynamic && !dynamic->joints.empty())
         memcpy(slot.joints.contents, dynamic->joints.data(), dynamic->joints.size() * sizeof(PaletteMatrix));
 
     static const std::vector<Sprite> none;
-    buildSprites(dynamic ? dynamic->sprites : none, g.materials, cam.view, viewProjection_, cam.eye, cam.nearPlane, sprites_);
+    buildSprites(dynamic ? dynamic->sprites : none, g.materials, cam.view, viewProjection_, cam.eye, cam.nearPlane, sprites_, quality_, cam.fovY);
     if (sprites_.quads()) {
         grow(slot.sprites, sprites_.vertices.size() * sizeof(SpriteVertex));
         if (slot.sprites) memcpy(slot.sprites.contents, sprites_.vertices.data(), sprites_.vertices.size() * sizeof(SpriteVertex));
@@ -754,7 +768,14 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
     u.eye = v4(cam.eye, cam.time);
     u.viewProjection = toSimd(viewProjection_);
     u.toSun = v4(normalize(-env.sunDirection)), u.sunColor = v4(env.sunColor);
-    u.ambientUp = v4(env.ambientUp), u.ambientDown = v4(env.ambientDown);
+    const FinishTerms f = finishTerms(g.look.update(env, cam.eye, cam.time), quality_);
+    u.fogColor = v4(f.look.fogColor, f.look.exposure);
+    u.fog = simd_make_float4(f.look.fogStart, std::max(0.0f, f.look.fogEnd), f.fog ? f.look.fogDensity : 0, f.graded ? 1 : 0);
+    const GradingTerms& t = f.grading;
+    u.shadow = v4(t.shadow, t.desaturate), u.midtone = v4(t.midtone), u.highlight = v4(t.highlight);
+    u.dodge = v4(t.dodge), u.burn = v4(t.burn), u.burnOffset = v4(t.burnOffset);
+    u.gain = v4(t.gain), u.under = v4(f.under, kUnderGlow);
+    clear_ = finishColor(screenColor(env.skyColor), 0, 0, true, f);
     u.derivativeScale = 1;
     uint8_t* uniforms = static_cast<uint8_t*>(slot.uniforms.contents);
     memcpy(uniforms + UniformsWorld * kUniformStride, &u, sizeof(u));
@@ -922,15 +943,9 @@ std::string MetalRenderer::lastGpuError() {
     return shared_->error;
 }
 
-static MTLClearColor clearColor(const std::shared_ptr<GpuScene>& s) {
-    Vec3 c = s ? s->environment.skyColor : Vec3{0.02f, 0.02f, 0.025f};
-    return MTLClearColorMake(c.x, c.y, c.z, 1);
-}
-
 void MetalRenderer::draw(MTKView* view, const std::shared_ptr<GpuScene>& scene, const FrameCamera& camera,
                          const DynamicFrame* dynamic) {
     dispatch_semaphore_wait(inFlight_, DISPATCH_TIME_FOREVER);
-    view.clearColor = clearColor(scene);
     view.clearDepth = 0;
     MTLRenderPassDescriptor* pass = view.currentRenderPassDescriptor;
     id<CAMetalDrawable> drawable = view.currentDrawable;
@@ -946,6 +961,8 @@ void MetalRenderer::draw(MTKView* view, const std::shared_ptr<GpuScene>& scene, 
         streamPages(cmd, *scene, dynamic, height, camera.fovY, slot);
         encodeFeedback(cmd, *scene, width, height, slot);
     }
+    const Vec3 clear = scene ? clear_ : Vec3{0.15f, 0.15f, 0.17f};
+    pass.colorAttachments[0].clearColor = MTLClearColorMake(clear.x, clear.y, clear.z, 1);
     id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:pass];
     if (scene) encodeScene(enc, *scene, dynamic, width, height, slot);
     [enc endEncoding];
@@ -969,7 +986,6 @@ std::vector<uint8_t> MetalRenderer::capture(const std::shared_ptr<GpuScene>& sce
     pass.colorAttachments[0].resolveTexture = resolved;
     pass.colorAttachments[0].loadAction = MTLLoadActionClear;
     pass.colorAttachments[0].storeAction = MTLStoreActionMultisampleResolve;
-    pass.colorAttachments[0].clearColor = clearColor(scene);
     pass.depthAttachment.texture = target(kDepthFormat, true);
     pass.depthAttachment.loadAction = MTLLoadActionClear;
     pass.depthAttachment.storeAction = MTLStoreActionDontCare;
@@ -981,6 +997,7 @@ std::vector<uint8_t> MetalRenderer::capture(const std::shared_ptr<GpuScene>& sce
     FrameSlot& slot = slots_[slot_ = (slot_ + 1) % kFramesInFlight];
     id<MTLCommandBuffer> cmd = [queue_ commandBuffer];
     prepare(*scene, camera, dynamic, width, height, slot);
+    pass.colorAttachments[0].clearColor = MTLClearColorMake(clear_.x, clear_.y, clear_.z, 1);
     streamPages(cmd, *scene, dynamic, height, camera.fovY, slot);
     id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:pass];
     encodeScene(enc, *scene, dynamic, width, height, slot);
