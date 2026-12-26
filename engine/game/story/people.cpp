@@ -371,6 +371,8 @@ void Person::step(People& all, World& world, const Listener& who, float dt) {
     if (!present_ || life_ != e->life) begin(all, world);
     age_ += dt;
     feet_ = e->origin;
+    carried_.reset();
+    if (world.get(e->bindParent)) carried_ = e->axis, yaw_ = home_ = std::atan2(e->axis.x.y, e->axis.x.x);
 
     const Vec3 d{who.feet.x - feet_.x, who.feet.y - feet_.y, 0};
     const float away = length(d) + std::fabs(who.feet.z - feet_.z);
@@ -734,7 +736,11 @@ void People::draw(DynamicFrame& frame, const std::function<uint32_t(const std::s
         const uint32_t mesh = meshOf(p.modelName_);
         const std::vector<JointMatrix>* palette = p.palette();
         if (mesh == kNone || !palette) continue;
-        const Mat4 at = Mat4::translation(p.feet_) * Mat4::rotationZ(p.yaw_);
+        Mat4 at = Mat4::translation(p.feet_) * Mat4::rotationZ(p.yaw_);
+        if (p.carried_) {
+            const Vec3 rows[3] = {p.carried_->x, p.carried_->y, p.carried_->z};
+            for (int i = 0; i < 3; ++i) at.m[i * 4] = rows[i].x, at.m[i * 4 + 1] = rows[i].y, at.m[i * 4 + 2] = rows[i].z;
+        }
         frame.pose(frame.add(mesh, at), palette->data(), palette->size());
         if (!p.held_ || !p.hand_) continue;
         const uint32_t held = meshOf(p.heldName_);

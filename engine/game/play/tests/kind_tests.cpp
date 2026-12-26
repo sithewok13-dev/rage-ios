@@ -240,6 +240,30 @@ TEST(shield_bearer) {
     CHECK(b.kind->shielded && b.kind->renews == 0.5f && b.count("activateshield") == 1);
 }
 
+// As when the player dies: nobody plays that blow to its end.
+TEST(a_blow_that_is_broken_off_is_not_waited_for) {
+    Body b;
+    for (const char* k : {"walkforward", "meleeforward", "meleekick", "activateshield", "sheildgoesaway"}) b.clips[std::string("shield/combat/") + k] = {1, 0};
+    WeaponDef gun;
+    gun.range = 512, gun.optimalMin = 175, gun.optimalMax = 350;
+    b.kind = makeKind(b.decls, fields("shieldPoints = 200; maxShieldPoints = 200; aiEditable = { attachment = { name = \"shield.lwo\"; } }"), gun, b.seconds());
+    CHECK(b.kind);
+    if (!b.kind) return;
+    b.enemy = {60, 0, 0};
+    b.run(0.2f);
+    KindSight far = b.sight;
+    far.sees = far.done = false, far.distance = 900;
+    CHECK(b.count("melee") == 1 && b.kind->decide(far, b.rng).what == KindOrder::Do::Perform);
+    b.kind->calm();
+    CHECK(b.kind->decide(far, b.rng).what == KindOrder::Do::Approach);
+    // The same while he puts up his shield again: then he has it.
+    b.kind->shieldBroke();
+    for (int i = 0; i < 60 * 12 && !b.count("activateshield"); ++i) b.run(1.01f / 60);
+    CHECK(b.count("activateshield") == 1 && !b.kind->shielded);
+    b.kind->calm();
+    CHECK(b.kind->decide(far, b.rng).what == KindOrder::Do::Approach && b.kind->shielded);
+}
+
 // Whoever walks round him sees his side in the end; running does it soon.
 TEST(shield_bearer_can_be_got_round) {
     for (const float pace : {190.0f, 320.0f}) {
