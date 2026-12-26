@@ -14,7 +14,8 @@ constexpr size_t kMaxDeliveries = 20000;
 constexpr size_t kMaxQueue = 60000;
 constexpr int kMaxBindDepth = 32;
 // Limits on a saved state, far above what play reaches.
-constexpr uint16_t kStateVersion = 2;  // 1 had no entities made during play
+constexpr int32_t kMaxBuried = 1 << 20;
+constexpr uint16_t kStateVersion = 3;  // 1 had no entities made during play, 2 did not know of the dead that are gone
 constexpr size_t kMaxMade = 4096;
 constexpr size_t kMaxEntities = 1u << 20;
 constexpr uint64_t kMaxTick = 1ull << 40;
@@ -165,6 +166,7 @@ struct World::SavedState {
     };
     std::vector<SavedTimer> timers;
     std::vector<std::pair<EntityId, EntityId>> queue;
+    std::vector<std::pair<std::string, int32_t>> buried;
 
     bool state(StateIo& io, size_t entities);
     bool wasThere(const Entity& e) const {
@@ -219,6 +221,13 @@ bool World::SavedState::state(StateIo& io, size_t entities) {
     for (SavedTimer& t : timers) io.io(t.tick), io.io(t.order), someId(t.entity), io.io(t.token), anyId(t.activator);
     queue.resize(io.count(queue.size(), 8));
     for (auto& [target, activator] : queue) anyId(target), anyId(activator);
+    if (version >= 3) {
+        buried.resize(io.count(buried.size(), 5));
+        for (auto& [group, n] : buried) {
+            io.io(group), io.io(n);
+            if (n < 0 || n > kMaxBuried) io.fail();
+        }
+    }
     if (queue.size() > kMaxQueue || (io.reading() && io.left())) io.fail();
     return !io.failed();
 }
@@ -285,6 +294,7 @@ std::vector<uint8_t> World::saveState() const {
         if (e.active && e.life == t.life) s.timers.push_back({t.tick, t.order, t.entity, t.token, t.activator});
     }
     for (const Activation& a : queue_) s.queue.emplace_back(a.target, a.activator);
+    s.buried.assign(buried_.begin(), buried_.end());
     StateIo io;
     s.state(io, mapEntities_);
     return std::move(io.bytes());
@@ -362,6 +372,8 @@ bool World::restore(const SavedState& saved, std::string& problem) {
         if (e.clip) e.clipBounds = e.clip->bounds(e.origin, e.axis);
     }
 
+    buried_.clear();
+    for (const auto& [group, n] : saved.buried) buried_[group] = n;
     rng_.seed(saved.seed);
     rng_.discard(saved.draws);
     options_.seed = saved.seed;
@@ -428,6 +440,7 @@ bool World::begin(std::string_view text, const SavedState* saved, std::string& e
     strikeable_.clear();
     view_.reset();
     actors_.clear();
+    buried_.clear();
     dangling_.clear();
     layers_.clear();
     timers_ = {};
@@ -725,6 +738,10 @@ void World::setHidden(EntityId id, bool hidden) {
 void World::remove(EntityId id) {
     Entity* e = get(id);
     if (!e || !e->active || id == player_) return;
+    if (e->actor && e->actor->dead && !e->actor->group.empty()) {
+        int32_t& n = buried_[lowerName(e->actor->group)];
+        n = std::min(n + 1, kMaxBuried);
+    }
     e->removed = true;
     takeOut(*e);
 }
@@ -932,6 +949,7 @@ void World::setEnemy(EntityId id, EntityId enemy) {
 
 World::GroupCount World::countGroup(std::string_view group) const {
     GroupCount n;
+    if (const auto gone = buried_.find(lowerName(group)); gone != buried_.end()) n.dead = gone->second;
     for (EntityId id : actors_) {
         const Entity& e = entities_[size_t(id)];
         if (!e.active || !e.actor || !sameName(e.actor->group, group)) continue;

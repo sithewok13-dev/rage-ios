@@ -223,6 +223,7 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
     for (const Entity& e : level.entities()) {
         const bool door = e.className == "idDoor_Parametric", mover = e.className == "idMover";
         const bool obstacle = e.className == "idAASObstacle";  // only for path finding
+        const bool still = e.className == "idStaticEntity";    // those that are entities are not in the level's own shape
         const bool breaks = e.className == "idProp_Breakable" || e.className == "idBreakable";
         if (breaks && e.active && e.target && e.fields.text("clipModelInfo.type") != "CLIPMODEL_NONE") {
             // Not what cannot be seen: the kind of model that falls to pieces is not read yet.
@@ -234,7 +235,7 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
             if (i.shape) place(i, e), items_.push_back(std::move(i));
             continue;
         }
-        if (!door && !mover && !obstacle && e.className != "idDynamicEntity" && e.className != "idTowerTurret") continue;
+        if (!door && !mover && !obstacle && !still && e.className != "idDynamicEntity" && e.className != "idTowerTurret") continue;
         if (!e.fields.boolean("solid", true) || e.fields.text("clipModelInfo.type") == "CLIPMODEL_NONE") continue;
         std::string name = e.fields.text("clipModelInfo.clipModelName");
         if (name.empty()) name = e.fields.text("renderModelInfo.model");
@@ -245,7 +246,7 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
         Item i;
         i.entity = e.id;
         i.shape = it->second;
-        i.blocksPaths = !door;  // characters open doors
+        i.blocksPaths = !door && !still;  // characters open doors, and the ways go around what always stands there
         i.solid = !obstacle;
         place(i, e);
         items_.push_back(std::move(i));

@@ -41,6 +41,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
 // One row; it is used again for whatever comes to its place.
 @interface MenuRowView : UIControl
 @property(nonatomic) UISlider* slider;
+@property(nonatomic) BOOL sliding;  // a finger has the slider; isTracking is not always set then
 - (void)show:(const MenuRow&)row at:(const MenuLayout::Row&)at focus:(BOOL)focus;
 @end
 
@@ -112,7 +113,8 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     _slider.hidden = r.kind != Kind::Slider;
     if (!_slider.hidden) {
         _slider.frame = inside(at.bar);
-        if (!_slider.isTracking) _slider.value = r.fraction;  // under the finger it moves smoothly
+        // Under the finger it moves smoothly: put onto its step each time, a slow finger would never get it to the next.
+        if (!_sliding && !_slider.isTracking) _slider.value = r.fraction;
         _slider.accessibilityLabel = str(r.title);
         _slider.accessibilityValue = str(r.value);
     }
@@ -129,6 +131,12 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
     self.accessibilityHint = r.title.empty() ? nil : str(r.detail);
     self.accessibilityValue = r.value.empty() && r.on ? @"chosen" : str(r.value);
     self.accessibilityTraits = heading ? UIAccessibilityTraitHeader : words ? UIAccessibilityTraitStaticText : r.enabled ? UIAccessibilityTraitButton : UIAccessibilityTraitButton | UIAccessibilityTraitNotEnabled;
+}
+
+// The row of a slider is no button, and whether a control that is off lets touches through to what is in it is up to UIKit.
+- (UIView*)hitTest:(CGPoint)point withEvent:(UIEvent*)event {
+    if (_slider.hidden || self.hidden) return [super hitTest:point withEvent:event];
+    return [_slider hitTest:[self convertPoint:point toView:_slider] withEvent:event];
 }
 
 - (void)setHighlighted:(BOOL)on {
@@ -385,6 +393,7 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
         MenuRowView* row = [[MenuRowView alloc] initWithFrame:CGRectZero];
         row.tag = row.slider.tag = NSInteger(_rows.count);
         [row addTarget:self action:@selector(tapRow:) forControlEvents:UIControlEventTouchUpInside];
+        [row.slider addTarget:self action:@selector(slideBegins:) forControlEvents:UIControlEventTouchDown];
         [row.slider addTarget:self action:@selector(slide:) forControlEvents:UIControlEventValueChanged];
         [row.slider addTarget:self action:@selector(slid:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
         [_list addSubview:row];
@@ -452,8 +461,12 @@ UILabel* label(UIView* in, UIFont* f, UIColor* color) {
 }
 - (void)tapBack { [self done:_menu.back()]; }
 - (void)tapClose { [self done:_menu.key(MenuKey::Close)]; }
+- (void)slideBegins:(UISlider*)s { _rows[NSUInteger(s.tag)].sliding = YES; }
 - (void)slide:(UISlider*)s { [self done:_menu.slide(int(s.tag), s.value)]; }
-- (void)slid:(UISlider*)s { dispatch_async(dispatch_get_main_queue(), ^{ [self setNeedsLayout]; }); }  // onto the step it stands for
+- (void)slid:(UISlider*)s {
+    _rows[NSUInteger(s.tag)].sliding = NO;
+    dispatch_async(dispatch_get_main_queue(), ^{ [self setNeedsLayout]; });  // onto the step it stands for
+}
 
 - (void)key:(MenuKey)key {
     if (!_pane.hidden) {

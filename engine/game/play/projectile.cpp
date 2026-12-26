@@ -6,6 +6,7 @@
 namespace rage::game {
 namespace {
 
+constexpr float kMostOnFoot = 65;  // health, for a missile and its blast together; chosen, the data say 100 and more
 constexpr float kGravity = 1066;       // as for people
 constexpr float kPlayerWidth = 18;     // thrown things hit the player within this
 constexpr float kSteer = 3.2f;         // radians per second that a wingstick turns; more the longer it flies
@@ -225,7 +226,9 @@ bool Projectile::stepDart(Game& game, float dt) {
     const Vec3 dir = normalize(velocity_, {1, 0, 0});
     if (thrower_ != game.world().player() && game.playerOn(at_, end, kPlayerWidth)) {
         game.sound(def_.fleshSound, end);
-        game.hurtPlayer(def_.damage, at_ - dir * 200, thrower_);
+        // Rockets are made for vehicles. Of one that hits somebody on foot and bursts there a healthy player gets away.
+        const float blast = def_.blast * def_.blastOnPlayer;
+        game.hurtPlayer(def_.blast > 0 && !game.driving() ? std::min(def_.damage, std::max(0.0f, kMostOnFoot - blast)) : def_.damage, at_ - dir * 200, thrower_);
         if (def_.blast > 0) game.explode(def_, at_, thrower_);
         return gone(game);
     }

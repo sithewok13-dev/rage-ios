@@ -33,6 +33,7 @@ constexpr float kBackOnRoad = 2500;  // from where somebody died in the vehicle
 constexpr size_t kMostDead = 12;   // of those made during play who stay lying about
 constexpr float kNearDead = 400;
 constexpr float kParkedSeen = 6000;
+constexpr float kHandsDown = 24;   // how far the hands sink to be out of the picture
 constexpr float kInSurface = 70;
 constexpr float kCalm = 4;  // seconds without a fight until dying leads back to here
 
@@ -300,6 +301,7 @@ void Game::step(const GameInput& input) {
             movePlayer(now);
             if (held) useTarget_ = kNoEntity, prompt_.clear(), useHeld_ = true;
             else useThings(now);
+            lowerHands(now);
             if (!handsDown()) useWeapons(now);
         }
     } else {
@@ -807,9 +809,6 @@ void Game::handle(const Event& e) {
     }
     sides_->event(*world_, e);
     if (e.type == Event::Type::Signal && e.text == "swapFaction") mix();
-    // Somebody comes for the player, wherever he is.
-    if (e.type == Event::Type::Signal && self && e.text == "let go")
-        if (Bandit* b = banditAt(e.entity)) b->hear(*this, motion_.feet);
     if (e.type == Event::Type::Signal && self && e.text == "aiEvent") {
         for (const std::unique_ptr<Bandit>& b : bandits_)
             if (const Entity* o = world_->get(b->entity()); o && o->present() && !b->dead() && length(b->feet() - self->origin) < e.value) b->hear(*this, self->origin);
@@ -1232,12 +1231,13 @@ void Game::draw(DynamicFrame& frame) {
     }
 
     // The player's own hands and gun, held in front of the eye.
-    if (!hands_ || hands_->mesh == kNone || film_.running || director_ || seat_ || lens_.share > 0.4f || driving() || !playerAlive() || !ride_.empty() || handsDown() || throughScope()) return;
+    if (!hands_ || hands_->mesh == kNone || film_.running || director_ || seat_ || lens_.share > 0.4f || driving() || !playerAlive() || !ride_.empty() || handsDown() || lowered_ >= 1 || throughScope()) return;
     Axis look;
     look.x = forwardFromAngles(v.yaw, v.pitch), look.y = -rightFromYaw(v.yaw), look.z = cross(look.x, look.y);
     const float moving = handsMove_ * (1 - 0.8f * gun_.zoom()), phase = stride_ * kPi;
     const Vec3 sway{0, std::sin(phase) * 0.3f * moving, (std::cos(2 * phase) - 1) * 0.1f * moving};
-    const Mat4 at = matrix(v.eye + look.toWorld(hands_->model.def.offset + sway), look);
+    const Vec3 down{0, 0, -kHandsDown * lowered_ * lowered_ * (3 - 2 * lowered_)};
+    const Mat4 at = matrix(v.eye + look.toWorld(hands_->model.def.offset + sway + down), look);
     const Skeleton& s = hands_->model.skeleton;
     handsPlayer_.pose(s, pose_);
     modelMatrices(s, pose_, joints_);

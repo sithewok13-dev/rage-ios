@@ -962,6 +962,13 @@ void Bandit::events(Game& game) {
             jets_ = false;
         } else if (dropping_ && e->type == "ae_dropJetPack") {
             pack_ = false;
+        } else if (e->type == "ae_trigger" && !e->parameters.empty()) {
+            game.world().activateByName(e->parameters[0].second, game.world().player());
+        } else if (told_.on && e->type == "ae_holsterItem") {
+            unarmed_ = true;
+        } else if (told_.on && e->type == "ae_equipItem" && !e->parameters.empty()) {
+            // Tools hang at the hip; what they fight with, at the shoulder.
+            if (e->parameters[0].second == "holster_shoulder") unarmed_ = false;
         } else if (e->type == "ae_soundItem" && !e->parameters.empty()) {
             game.sound(e->parameters[0].second, chest(), uint64_t(entity_), "item");
         } else if (state_ == State::Own && (e->type == "ae_aIFireWeapon" || e->type == "ae_launchItem")) {
@@ -1167,13 +1174,15 @@ void Bandit::pose() {
 }
 
 bool Bandit::hitBy(Vec3 a, Vec3 b, BodyHit& hit) {
-    const Vec3 middle = motion_.feet + Vec3{0, 0, 45 + hop_}, d = b - a;
+    // A ball around all of it. The large ones are three times as tall as others.
+    const float size = std::max(1.0f, std::max(eyeHeight_, whole_.height) / 100);
+    const Vec3 middle = motion_.feet + Vec3{0, 0, 45 * size + hop_}, d = b - a;
     const float t = clampf(dot(middle - a, d) / std::max(1e-6f, lengthSq(d)), 0, 1);
-    if (lengthSq(a + d * t - middle) > 95 * 95) return false;
+    if (lengthSq(a + d * t - middle) > 95 * 95 * size * size) return false;
     if (!model_ || model_->hitBoxes.empty()) {
         // No model: a cylinder will do.
         const Vec3 p = a + d * t;
-        if (flat(p - middle) > tuning_.capsule.radius || std::fabs(p.z - middle.z) > 45) return false;
+        if (flat(p - middle) > tuning_.capsule.radius || std::fabs(p.z - middle.z) > 45 * size) return false;
         hit.fraction = t, hit.box = nullptr;
         return true;
     }
@@ -1211,7 +1220,7 @@ void Bandit::draw(DynamicFrame& frame, const Game& game, float ahead) {
     DynamicInstance& body = frame.add(model_->mesh, at);
     frame.pose(body, palette_.data(), palette_.size());
     body.hidden = bareParts();
-    if (gun_ && hand_ && gun_->mesh != kNone && !empty_) {
+    if (gun_ && hand_ && gun_->mesh != kNone && !empty_ && !unarmed_) {
         DynamicInstance& gun = frame.add(gun_->mesh, at * toMat4(toMatrix(tagTransform(*hand_, model_->model.skeleton, joints_))));
         frame.pose(gun, gunPalette_.data(), gunPalette_.size());
     }

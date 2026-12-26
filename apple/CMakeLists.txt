@@ -44,7 +44,7 @@ option(RAGE_UI_TESTS "Add the UI test bundle" OFF)
 if(RAGE_UI_TESTS)
   add_library(RageUITests MODULE ${CMAKE_CURRENT_SOURCE_DIR}/UITests/RageUITests.mm)
   add_dependencies(RageUITests RageApp)
-  target_link_libraries(RageUITests PRIVATE "-framework CoreGraphics")
+  target_link_libraries(RageUITests PRIVATE "-framework CoreGraphics" "-framework UIKit")
   target_compile_options(RageUITests PRIVATE -fobjc-arc)
   set_target_properties(RageUITests PROPERTIES
     BUNDLE ON
