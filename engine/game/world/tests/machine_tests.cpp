@@ -122,6 +122,31 @@ TEST(scripts_hold_the_player_also_after_loading) {
     CHECK(the(r, "player1").actor->health < the(r, "player1").actor->maxHealth);
 }
 
+TEST(what_a_script_disables_can_still_be_set_off_by_others) {
+    const std::string level = entity("world", "idWorldspawn", "") + entity("pad", "idTrigger", "spawnPosition = { x = 0; y = 0; z = 0; } clipModelInfo = { type = \"CLIPMODEL_BOX\"; size = { x = 400; y = 400; z = 200; } } triggerOnce = false; "
+                             "targets = { num = 1; item[0] = \"m\"; }") + entity("m", "idTarget_Count", "count = 1; call = \"heard\";");
+    const std::string text = "void main() { $pad.disable(); sys.wait( 1 ); }";
+    Rig r;
+    useLevelScript(r.world, text);
+    CHECK(r.load(level));
+    CHECK(the(r, "pad").activatable);
+    r.steps(2);
+    CHECK(the(r, "pad").activatable && !the(r, "pad").touchable);
+    r.world.spawnPlayer();
+    r.take();
+    r.steps(30);
+    r.take();
+    CHECK(std::none_of(r.seen.begin(), r.seen.end(), [](const Event& e) { return e.type == Event::Type::ScriptCall; }));
+    const std::vector<uint8_t> state = r.world.saveState();
+    WorldOptions o;
+    o.state = &state, o.resume = true;
+    CHECK(r.load(level, o) && !the(r, "pad").touchable);
+    r.world.activateByName("pad", r.world.player());
+    r.steps(2);
+    r.take();
+    CHECK(std::any_of(r.seen.begin(), r.seen.end(), [](const Event& e) { return e.type == Event::Type::ScriptCall && e.text == "heard"; }));
+}
+
 TEST(what_is_written_by_hand_stays_out_of_the_script) {
     struct Hand : EntityLogic {
         void activate(World& w, Entity& self, EntityId) override { w.setHidden(self.id, true); }
