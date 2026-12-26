@@ -26,9 +26,10 @@ constexpr int kPlace = 3;            // as much work as so many rays: what a pla
 constexpr int kLooks = 4;            // looks whether there is a place, as much work as a ray
 constexpr float kSlab = 256, kSlabFrom = 7.3f;  // floors tend to lie at even heights: none is on the edge of a piece
 
+constexpr float kSeam = 0.64f;
+
 int column(float v) { return int(std::floor(v / kSquare)); }
-// Not quite: levels are built on the same grid, and a ray down the seam of two floors finds neither.
-float middle(int c) { return (float(c) + 0.52f) * kSquare; }
+float middle(int c) { return (float(c) + 0.5f) * kSquare; }
 uint64_t keyOf(Vec3 p, bool car = false) {
     const auto part = [](int v) { return uint64_t(uint32_t(v + (1 << 20)) & 0x1fffff); };
     return part(column(p.x)) << 42 | part(column(p.y)) << 21 | part(int(std::lround(p.z / 4)) + (car ? 1 << 19 : 0));
@@ -69,8 +70,10 @@ FloorWay::Piece FloorWay::floors(int x, int y, int slab, bool car) {
     p.first = uint32_t(spots_.size());
     const float low = float(slab) * kSlab + kSlabFrom, px = middle(x), py = middle(y);
     for (float z = low + kSlab; z > low;) {
-        float up = 0;
-        const float t = cast({px, py, z}, {px, py, low}, &up, car);
+        float up = 0, beside = 0;
+        float t = cast({px, py, z}, {px, py, low}, &up, car);
+        // Levels are built on the same grid, and a ray down the seam of two floors finds neither.
+        if (const float other = cast({px + kSeam, py + kSeam, z}, {px + kSeam, py + kSeam, low}, &beside, car); other < t && beside >= kFloor) t = other, up = beside;
         if (t >= 1) break;
         const float at = z + (low - z) * t;
         z = at - 1;

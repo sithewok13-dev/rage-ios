@@ -12,6 +12,7 @@
 // belongings and settlers, a vehicle, and ways out that lead to other levels. See campaign.h for how to go on there.
 #pragma once
 #include <deque>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -53,6 +54,9 @@ struct GameInput {
     bool melee = false;            // hit with what is in the hands; fists do that with `fire` too
     // While HudState::offer is set.
     bool accept = false, decline = false;
+    // While HudState::rise is on: which way each thumb or stick went, 1 up, 2 right, 3 down, 4 left, and that both hold on.
+    uint8_t riseLeft = 0, riseRight = 0;
+    bool riseHold = false;
     // Driving goes by `forward` and `right` as one stick, and by `throttle` for whoever has triggers.
     float throttle = 0;            // 1 ahead, -1 brakes and backwards
     bool boost = false, handbrake = false, recover = false;
@@ -101,6 +105,16 @@ struct HudState {
     std::string objective;       // the mission's current note
     std::string prompt;          // what the use button does here, empty for nothing
     std::string title, text;     // a message over the picture
+    // The defibrillator: how full it is, 0..1, and how often it helps; below 0: he has none.
+    float defib = -1;
+    int defibs = 0;
+    struct Rise {                // he has fallen and can get up again, see GameInput::riseLeft; `text` says how
+        bool on = false, arrows = false, holding = false;
+        uint8_t left = 0, right = 0;  // as in GameInput
+        bool leftDone = false, rightDone = false, wrong = false;
+        int pair = 0, pairs = 0;
+        float time = 0, hold = 0;     // 0..1: what is left of it, and how long both have held on
+    } rise;
     float fade = 0;              // 1: black
     bool dead = false, complete = false;
     bool film = false;           // a cinematic has the picture
@@ -219,6 +233,10 @@ public:
     void knock(Vec3 velocity);  // off his feet
     Vec3 playerEye() const { return motion_.feet + Vec3{0, 0, eyeHeight_ + motion_.stepOffset}; }
     bool playerAlive() const;
+    // The player has fallen and may get up again; all goes on that slowly. Then with so much of his health, and spared for a moment.
+    void rising(bool on, float speed) { rising_ = on, pace_ = on ? speed : 1; }
+    bool rising() const { return rising_; }
+    void rise(float share, float peace);
     bool playerCrouching() const { return crouching_; }
     bool playerGrounded() const { return motion_.grounded; }
     bool riding() const { return !ride_.empty(); }
@@ -264,6 +282,12 @@ public:
     const std::vector<Parked>& parked() const { return parked_; }
     People* people() { return people_.get(); }
     EntityId wayLever() const { return wayLever_; }    // of the lift that the player stands on
+    struct Shot {
+        std::string weapon, ammo;
+        EntityId lying = kNoEntity;
+    };
+    Shot shotFor(const Entity& target) const;
+    std::optional<Vec3> coreInView(const Entity& core, Vec3 eye) const;  // where on an energy core one can hit it from there, if one can
     const std::optional<Vec3>& wayOnto() const { return wayOnto_; }  // the middle of one that he stands beside
     std::vector<Vec3> wayByCar() const { return floorWay_.carWay(motion_.feet); }  // of the bomb car, from where the arrow ends
     EntityId wayKey() const { return wayKey_; }  // lies about, and comes before the door that it is for
@@ -460,6 +484,7 @@ private:
     void findWay();
     // The locked doors of the level: those whose key lies about, and all others.
     struct Locks {
+        std::vector<Aabb> fields;  // of those that are shut, what hurts and is nothing solid
         std::vector<FloorWay::Shut> shut;
         std::vector<std::pair<Aabb, EntityId>> keys;
         std::vector<EntityId> doors;  // of `shut`
@@ -468,7 +493,11 @@ private:
         EntityId keyFor(const std::vector<Vec3>& line) const;  // the first one that whoever goes along there needs
         bool on(const std::vector<Vec3>& line, bool forGood) const;  // whether it leads through another one; or one that never opens
     };
-    Locks locksOnTheWay() const;
+    static bool burns(const Entity& e);  // a fire or a field that hurts now
+    Locks locksOnTheWay();
+    std::map<EntityId, std::set<EntityId>> behindIt_;  // what opens a door but is on its other side
+    std::map<EntityId, bool> fields_;  // the force fields there are now, and whether something opens them
+    size_t fieldsAsked_ = 0;
     EntityId openerOf(const Entity& door) const;  // whom or what to go to for a door that only the mission opens
     EntityId lockOn(const Entity& door) const;    // what hangs on it and can be ground open with what is in the bag
     // The arrow rather leads through a gate that may open by itself than through one that only a switch opens which the
@@ -532,15 +561,16 @@ private:
     void leaveDeadlyPlace();
     void addPassages();
     const Entity* gateAhead();
+    const Entity* liftTo(Vec3 goal, float& least) const;
+    std::optional<Vec3> viewOf(const Entity& core);  // the nearest place to go to where coreInView holds
     const Entity* openerOnTheWay() const;  // of a closed gate close by, on the way that is planned now
     // The console that brings the vehicle down again from where a platform took it. `rides`: it is under way.
     const Entity* liftDown(bool& rides) const;
-    const Entity* liftTo(Vec3 goal, float& least) const;
     void shutForCar(const std::vector<Vec3>& line);  // what the player cannot go through there
     EntityId blockedBy(const std::vector<Vec3>& line);
     EntityId switchedOff(const std::vector<Aabb>& closed) const;
+    bool aroundMovingLift(const Aabb& box) const;
     EntityId openerOfBar(EntityId bar) const;
-    void openOneOf(const std::vector<Aabb>& closed, EntityId goal);
     bool belowTheLevel() const;
     void makeRoom();  // around the player, if he is stuck in something
     bool cutsOff(const Entity& mover) const;
@@ -670,6 +700,8 @@ private:
     float onEdge_ = 0;  // pushing toward one from above
     Vec3 stepOver_;     // where to, over the upper end of one; zero for not
     std::string stepSound_, painSound_, music_;
+    bool rising_ = false;
+    float pace_ = 1;
     GameInput tapped_;  // buttons pressed since the last step
     // Movers under way on their splines.
     struct Travel {
@@ -731,6 +763,10 @@ private:
     EntityId wayKey_ = kNoEntity, wayKeyFor_ = kNoEntity;  // to be fetched first, and what for
     EntityId leverOnTheWay(std::optional<Vec3>& onto) const;
     std::optional<Vec3> wayOnto_;
+    EntityId viewFor_ = kNoEntity;  // see viewOf
+    uint64_t viewSince_ = 0;
+    std::optional<Vec3> viewFrom_;
+    NavScratch viewScratch_;
     EntityId wayLever_ = kNoEntity, wayOpener_ = kNoEntity, wayNoCar_ = kNoEntity;
     Vec3 wayNoCarFrom_;
     Vec3 wayShortTo_, wayCheckedTo_;  // where a way over the ground is much shorter, and where it was asked last whether one is

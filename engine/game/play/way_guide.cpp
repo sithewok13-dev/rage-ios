@@ -91,13 +91,24 @@ bool WayGuide::onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked,
     if (walls_.size() < inTheWay_.size()) rounds.push_back({&walls, 0.0f});
     if (locked && !inTheWay_.empty()) rounds.push_back({&shut, 0.0f});
     if (!locked && !rounds.back().first->empty()) rounds.push_back({rounds.back().first, kOpens});
+    const uint32_t moves = kNavDefaultMoves | navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
     NavPath path;
+    if (locked) {
+        // With no more in the way than these doors, and over anything: where that does not lead, nothing below does, and
+        // to find that out takes longest.
+        NavOptions options;
+        options.snapDistance = kSnap;
+        options.moves = moves;
+        options.obstacles = shut.data(), options.obstacleCount = shut.size();
+        if (!nav.findPath(from, to, options, scratch_, path) && !nearGoal(path, to)) return false;
+        path = {};
+    }
     bool there = false, close = false;
     for (int over = 0; over < (once ? 1 : 2) && !there; ++over)
         for (const auto& [closed, opens] : rounds) {
             NavOptions options;
             options.snapDistance = kSnap;
-            options.moves = (kNavDefaultMoves | navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs)) & ~(over ? 0 : navMoveBit(NavMove::BarrierUp));
+            options.moves = moves & ~(over ? 0 : navMoveBit(NavMove::BarrierUp));
             options.obstacles = closed->data(), options.obstacleCount = closed->size(), options.throughObstacle = opens;
             NavPath found;
             there = nav.findPath(from, to, options, scratch_, found) && found.complete;
@@ -246,7 +257,7 @@ void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec
     asked_.clear();
     Climb way;
     std::vector<Vec3> walk;
-    const bool level = !driving && flat(to - from) < kWalkTo && onFoot(nav, from, to, walk);
+    const bool asked = !driving && flat(to - from) < kWalkTo, level = asked && onFoot(nav, from, to, walk);
     // Rather down a ladder than to fall a long way.
     bool falls = false;
     for (size_t i = 1; level && i < walk.size(); ++i) falls |= walk[i - 1].z - walk[i].z > kDeep && flat(walk[i] - walk[i - 1]) < walk[i - 1].z - walk[i].z;
@@ -266,7 +277,7 @@ void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec
         if (onFoot(nav, way.after, to, rest)) line_.insert(line_.end(), rest.begin(), rest.end());
         if (flat(line_.back() - to) > 1) line_.push_back(to);
     } else {
-        planTo(roads, nav, from, to, driving);
+        planTo(roads, nav, from, to, driving, asked ? &walk : nullptr, level);
         if (!driving && !roads.empty()) byLadders(nav, ladders);
         bool past = true;
         for (const Aabb& box : parked) past &= goRound(nav, box);
@@ -537,13 +548,14 @@ bool WayGuide::goRound(const NavMesh& nav, const Aabb& box) {
     return true;
 }
 
-void WayGuide::planTo(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving) {
+void WayGuide::planTo(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving, const std::vector<Vec3>* walked, bool arrived) {
     line_.clear();
     known_ = false;
     roadEnd_ = to;
     if (!driving && (roads.empty() || flat(to - from) < kWalkTo)) {
         std::vector<Vec3> walk;
-        known_ = onFoot(nav, from, to, walk);
+        if (walked) walk = *walked, known_ = arrived;
+        else known_ = onFoot(nav, from, to, walk);
         if (!known_ && byDoor(nav, from, to, walk)) known_ = true;
         if (known_ || roads.empty()) line_ = std::move(walk);
     }

@@ -168,6 +168,17 @@ TEST(doors_and_props_block_until_they_move) {
     CHECK(r.game->playerFeet().x < -220);
 }
 
+// The nearest room is on the other side of a thin wall, and that is none.
+TEST(what_appears_around_somebody_does_not_put_him_through_a_wall) {
+    Rig r({{{-500, 18, 0}, {500, 20, 200}}, {{-500, -200, 0}, {500, -18, 200}}});
+    CHECK(r.start(entity("board", "idDynamicEntity", at(-30, -6, 0) + "clipModelInfo = { clipModelName = \"test/leaf\"; } renderModelInfo = { model = \"test/leaf\"; } solid = true; hide = true;\n")));
+    r.game->placePlayer({0, 0, 0}, 0);
+    r.run(0.5);
+    r.game->world().setHidden(r.game->world().find("board")->id, false);
+    r.run(0.5);
+    CHECK(std::fabs(r.game->playerFeet().y) < 18);
+}
+
 TEST(things_are_as_solid_as_they_are_large) {
     Rig r;
     // The crate is 60 wide and 90 high. Its model may also lie beside its origin.

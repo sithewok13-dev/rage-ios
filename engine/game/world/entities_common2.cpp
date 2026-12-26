@@ -201,6 +201,16 @@ std::vector<std::string> hiddenMeshes(const World& world, const Entity& figure) 
     return {hidden.begin(), hidden.end()};
 }
 
+std::vector<std::string> orderedTriggers(const Entity& e) {
+    std::vector<std::string> out;
+    if (e.className != "idTarget_ActionScript") return out;
+    for (const Field* step : e.fields.list("actionScript")) {
+        const std::vector<const Field*> parms = step->text("eventName") == "action_Trigger" ? step->list("parms") : std::vector<const Field*>();
+        if (std::string to = parms.empty() ? "" : parms[0]->text("strVal"); !to.empty()) out.push_back(to[0] == '$' ? to.substr(1) : to);
+    }
+    return out;
+}
+
 std::vector<EntityId> actorsIn(World& world, const Entity& volume) {
     std::vector<EntityId> in;
     if (!volume.active || !volume.clip) return in;

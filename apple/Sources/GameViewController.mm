@@ -1243,6 +1243,23 @@ static NSString* onePassVersion() {
     Vec2 move = touch.move(), look = touch.takeLook();
     [_gameButtons addTo:in];
     look = look * _settings.lookScale(false, _aimingNow);
+    const game::HudState::Rise rise = _hudPreview ? _preview.rise : _level->play->game().rising() ? _level->play->game().hud().rise : game::HudState::Rise();
+    if (rise.on) {
+        // Fallen, with the defibrillator to get up again: nothing else counts.
+        in.riseLeft = touch.takeSwipe(0), in.riseRight = touch.takeSwipe(1), in.riseHold = touch.bothDown();
+        if (GCExtendedGamepad* pad = [self gamepad]) {
+            const uint8_t l = fourWay({pad.leftThumbstick.xAxis.value, pad.leftThumbstick.yAxis.value}, 0.6f), r = fourWay({pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value}, 0.6f);
+            if (l) in.riseLeft = l;
+            if (r) in.riseRight = r;
+            in.riseHold |= pad.leftTrigger.value > 0.4f && pad.rightTrigger.value > 0.4f;
+            if (l || r || pad.leftTrigger.value > 0.4f || pad.rightTrigger.value > 0.4f) [self setUsingPad:YES];
+            const BOOL menu = pad.buttonMenu.isPressed;
+            if (menu && !_padMenuWasDown) [self openMenu];
+            _padMenuWasDown = menu, _padHeld = _padCrouchWasDown = _padThingsWasDown = YES;
+        }
+        return in;
+    }
+    touch.forgetSwipes();
     if (GCExtendedGamepad* pad = [self gamepad]) {
         const Vec2 l = applyDeadZone({pad.leftThumbstick.xAxis.value, pad.leftThumbstick.yAxis.value}, 0.12f);
         const Vec2 r = applyDeadZone({pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value}, 0.10f);

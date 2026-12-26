@@ -14,6 +14,9 @@ std::vector<EntityId> actorsIn(World& world, const Entity& volume);
 // Takes characters in it out of the level, as scripts do with those the player has left behind. The number of them.
 int removeAiIn(World& world, const Entity& volume);
 
+// What somebody triggers in the course of the orders that an idTarget_ActionScript holds; nothing for any other class.
+std::vector<std::string> orderedTriggers(const Entity& e);
+
 // idProp_Breakable, idDamageableEntity, idBreakable: breaks when it has taken enough, or when it is activated.
 class BreakableLogic : public EntityLogic {
 public:
