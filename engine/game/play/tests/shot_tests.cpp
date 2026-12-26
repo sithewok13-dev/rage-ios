@@ -42,3 +42,21 @@ TEST(damage_with_a_radius_is_a_blast) {
     d = {};
     CHECK(readProjectile(*r.assets.decls, "thin", d) && d.blast == 0 && d.damage == 9);
 }
+
+TEST(one_rocket_does_not_kill_a_healthy_player_on_foot) {
+    Rig r;
+    CHECK(r.start(entity("foe", "idAI2", at(1500, 0, 0) + "team = 1; health = 100;\n")));
+    ProjectileDef rocket;
+    rocket.name = "rocket", rocket.kind = ProjectileDef::Kind::Dart, rocket.speed = 2500;
+    rocket.damage = 100, rocket.blast = 150, rocket.blastOnPlayer = 0.25f, rocket.blastRadius = 250;
+    const auto hit = [&] {
+        const Vec3 to = r.game->playerFeet() + Vec3{0, 0, 50}, from = to + Vec3{600, 0, 0};
+        r.game->launch(rocket, r.bandit("foe").entity(), from, normalize(to - from) * rocket.speed);
+        r.run(0.4);
+    };
+    hit();
+    const float left = r.game->hud().health;
+    CHECK(r.game->playerAlive() && left < 50 && left > 20);
+    hit();
+    CHECK(!r.game->playerAlive());
+}
