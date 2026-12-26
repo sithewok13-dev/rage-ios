@@ -214,6 +214,29 @@ void Game::checkpoint() {
     calmFor_ = 0, shutBehind_ = false;
 }
 
+// Whether that, or what hangs on it, now stands across the way from here to where the player would wake up.
+bool Game::cutsOff(const Entity& mover) const {
+    std::vector<Vec3> line{safePlace_, motion_.feet};
+    NavScratch scratch;
+    NavPath path;
+    if (NavOptions options; !assets_.nav.empty() && assets_.nav.findPath(safePlace_, motion_.feet, options, scratch, path) && path.complete) {
+        line.clear();
+        for (const auto& p : path.points) line.push_back(p.position);
+    }
+    const auto across = [&](EntityId id) {
+        const Aabb box = solids_->boxOf(id);
+        // Neither what one stands on nor a step.
+        if (!box.valid() || box.max.z < std::min(safePlace_.z, motion_.feet.z) + 30) return false;
+        for (size_t i = 1; i < line.size(); ++i)
+            if (FloorWay::crosses(line[i - 1], line[i], box)) return true;
+        return false;
+    };
+    if (across(mover.id)) return true;
+    for (const Entity& e : world_->entities())
+        if (e.present() && e.bindParent == mover.id && across(e.id)) return true;
+    return false;
+}
+
 void Game::update(float dt, const GameInput& input) {
     if (!world_) return;
     if (dt > 0) rest_ += std::min(dt, 0.1f);
@@ -916,6 +939,9 @@ void Game::handle(const Event& e) {
     case Event::Type::MoveStarted:
         // The level shuts a door that the player cannot open again: whoever is behind it by now must not wake up before it.
         if (const DoorLogic* d = self ? dynamic_cast<const DoorLogic*>(self->logic.get()) : nullptr; d && d->state() == DoorLogic::State::Closing && !d->usable() && playerAlive() && lengthSq(self->origin - motion_.feet) < kShutNear * kShutNear) shutBehind_ = true;
+        break;
+    case Event::Type::MoveDone:
+        if (self && !dynamic_cast<const DoorLogic*>(self->logic.get()) && playerAlive() && lengthSq(self->origin - motion_.feet) < kShutNear * kShutNear && cutsOff(*self)) shutBehind_ = true;
         break;
     case Event::Type::DoorSound:
         if (self) sound(e.text, self->origin, uint64_t(e.entity));

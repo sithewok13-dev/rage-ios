@@ -21,6 +21,7 @@ constexpr float kGetOffSpeed = 150;       // units per second
 constexpr float kRunOverSpeed = 260;
 constexpr float kRoadAhead = 1100;        // how far along the road the arrow points
 constexpr float kWalkAhead = 260;        // the same on foot, indoors
+constexpr int kSearch = 800;                 // rays a step for the way over the ground: about half a millisecond here
 constexpr float kNearGoal = 1500;         // closer than that it points straight at it
 constexpr float kLongWalk = 7000;         // to a goal further away than that one drives
 constexpr float kCarFar = 4000, kCarNear = 1500;  // from the player: the vehicle left behind, and one that waits here
@@ -340,7 +341,7 @@ void Game::stepStory(const GameInput& in) {
         for (const VehicleEvent& e : car_->vehicle.takeEvents()) car_->events.push_back(e);
     }
     if (ticks_ % 30 == 1) findCar(), findWay(), stepParked();
-    floorWay_.step(motion_.feet, 3000);
+    floorWay_.step(motion_.feet, kSearch);
     tellNews();
 }
 
@@ -420,20 +421,30 @@ void Game::findWay() {
         if (key) way_ = wayTo_ = opener && opener->clipBounds.valid() ? opener->clipBounds.center() : key->origin, plan();
         // The floor of the characters may have gaps where a person just walks on, and its paths go through every door.
         const bool dead = !guide_.known() || locks.on(guide_.line(), true);
+        // Or the way leads through what else is closed, perhaps for good, and the player may climb over rubble instead.
+        const std::vector<Aabb>& closed = staysShut_.look(guide_.known() ? guide_.closed() : std::vector<Aabb>(), narrow, wayTo_, motion_.feet, 0.5f);
+        const bool round = !closed.empty();
         // To a store of bombs the bomb car goes, through where nobody walks.
         const Entity* goal = world_->get(o.entity);
         const bool store = !key && goal && goal->className == "idTrigger_RcBombcar_Damage", car = store && wayNoCar_ != o.entity;
-        if (dead || car || locks.on(guide_.line(), false)) {
+        if (dead || car || round || locks.on(guide_.line(), false)) {
             std::vector<FloorWay::Shut> all = locks.shut;
             for (const Aabb& leaf : locks.open) all.push_back({leaf, false});
             if (key)
                 for (const auto& k : locks.keys) all.push_back({k.first, false});
-            floorWay_.seek(assets_.solids, wayTo_, world_->passages(), all, car ? FloorWay::To::ByCar : store ? FloorWay::To::Near : FloorWay::To::There);
-            const std::vector<Vec3> line = floorWay_.way(motion_.feet);
+            for (const Aabb& b : closed) all.push_back({b, true});
+            // Nobody goes through steam and fire who can go round it. Some of it comes and goes, but the way need not.
+            for (const Entity& e : world_->entities())
+                if (e.active && e.className == "idTrigger_Hurt" && e.clipBounds.valid()) all.push_back({e.clipBounds, false});
+            // What hangs on a pillar is reached from the floor beside it.
+            const NavHit beside = !round ? NavHit() : assets_.nav.nearest(wayTo_, 200);
+            floorWay_.seek(assets_.solids, beside ? beside.position : wayTo_, world_->passages(), all, car ? FloorWay::To::ByCar : store ? FloorWay::To::Near : FloorWay::To::There);
+            std::vector<Vec3> line = floorWay_.way(motion_.feet);
+            if (line.empty() && !car) line = floorWay_.meanwhile(motion_.feet);
             if (car && line.empty() && !floorWay_.seeking()) wayNoCar_ = o.entity;  // something has to open first
             if (!key && (wayKey_ = locks.keyFor(line)) != kNoEntity) wayKeyFor_ = o.entity;
             // Meanwhile, or if there is no other way: up to the door, which may open by then.
-            if (dead || (line.size() > 1 && (car || !locks.on(line, false)))) guide_.follow(line, ground);
+            if (dead || (line.size() > 1 && (car || round || !locks.on(line, false)))) guide_.follow(line, ground);
             if (!key && !car && !floorWay_.seeking() && line.empty()) wayDoor_ = locks.doorOn(guide_.line()), wayDoorFor_ = o.entity;
             if (!key && line.size() > 1) wayDoor_ = locks.doorOn(line), wayDoorFor_ = o.entity;
         }

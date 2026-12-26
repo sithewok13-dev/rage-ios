@@ -810,9 +810,11 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
         const Field* other = now == JobState::Accepted || now == JobState::ReadyToTurnIn ? decls_.find("job", part) : nullptr;
         if (other && ((now == JobState::ReadyToTurnIn && firstOf(*other, "edit.readyToTurnInMiniMapCompletionEnt")) || firstOf(*other, "edit.acceptedMiniMapTravelEnt"))) return o;
     }
+    std::set<std::string> maps;  // it is about these
+    for (const std::string& map : job->names("edit.relevantMaps")) maps.insert(levelOf(map));
+    const bool here = maps.count(map_) != 0;
     // In the level that it is all about: where it goes on, if one note comes after the other there.
-    const std::vector<std::string> about = job->names("edit.relevantMaps");
-    if (std::any_of(about.begin(), about.end(), [&](const std::string& m) { return levelOf(m) == map_; }))
+    if (here)
         if (const Entity* e = world.find(placeAfter(world, newest)); e && e->present() && there(e)) return o;
     // What it asks for, where that lies in this level.
     const PlayerQuery player = query();
@@ -825,6 +827,8 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
             if (e.present() && sameName(e.fields.text("inventoryDecl"), item) && there(&e)) return o;
     }
     if (const Entity* e = byTrigger ? world.find(placeOf(world, o.job)) : nullptr; e && e->present() && !(e->logic && e->logic->idle()) && there(e)) return o;
+    // Something to blow up here.
+    if (const Entity* p = world.get(world.player()); byTrigger && here && p && there(nextForCharges(world, p->origin))) return o;
     // Somebody lets the player choose something for it.
     if (there(person([&](const Interactions& all) {
             return std::any_of(all.list.begin(), all.list.end(), [&](const Interaction& i) { return i.outfitJob == o.job; });
@@ -851,11 +855,9 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
         }
     }
     // The level it is about, unless this is the one.
-    std::set<std::string> maps;
-    for (const std::string& map : job->names("edit.relevantMaps")) maps.insert(levelOf(map));
-    if (!maps.count(map_)) wayOut([&](const std::string& map) { return maps.count(map) != 0; });
-    // Or it names a place that is not here: then outside, unless something here is to come first.
-    if (const std::vector<std::string> to = job->names("edit.acceptedMiniMapTravelEnt"); outside && !o.hasPlace && !isOpenCountry(map_) && !to.empty() && std::none_of(to.begin(), to.end(), [&](const std::string& n) { return world.find(n); })) wayOut(isOpenCountry);
+    if (!here) wayOut([&](const std::string& map) { return maps.count(map) != 0; });
+    // Or it names a place that is not here: then outside, unless something here is to come first. A level that it is about says itself what to do.
+    if (const std::vector<std::string> to = job->names("edit.acceptedMiniMapTravelEnt"); outside && !here && !o.hasPlace && !isOpenCountry(map_) && !to.empty() && std::none_of(to.begin(), to.end(), [&](const std::string& n) { return world.find(n); })) wayOut(isOpenCountry);
     return o;
 }
 
