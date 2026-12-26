@@ -27,17 +27,28 @@ bool WayGuide::onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>&
     if (nav.empty()) return false;
     NavOptions options;  // closed doors are no matter: the way leads through them
     options.snapDistance = kSnap;
-    NavPath path;
+    // Round what is closed now, if one can get there that way: a gate for vehicles often has a door beside it.
+    NavOptions round[2] = {options, options};
+    round[0].obstacles = inTheWay_.data(), round[0].obstacleCount = inTheWay_.size();
+    round[1].obstacles = walls_.data(), round[1].obstacleCount = walls_.size();
+    NavPath path, other[2];
     // Somebody behind a counter is reached well enough.
     const auto near = [&](const NavPath& p) { return !p.points.empty() && flat(p.points.back().position - to) < kNear && std::fabs(p.points.back().position.z - to.z) < 120; };
-    bool there = nav.findPath(from, to, options, scratch_, path) && path.complete;
-    if (there || near(path)) {
-        // Round what is closed now, if one can get there that way: a gate for vehicles often has a door beside it.
-        NavOptions round = options;
-        round.obstacles = inTheWay_.data(), round.obstacleCount = inTheWay_.size();
-        NavPath other;
-        if (!inTheWay_.empty() && nav.findPath(from, to, round, scratch_, other) && (other.complete || (!there && near(other)))) path = std::move(other);
-        there = true;
+    bool there = false;
+    for (int i = 0; i < 2 && !there; ++i)
+        if (round[i].obstacleCount) there = nav.findPath(from, to, round[i], scratch_, other[i]) && other[i].complete;
+    if (there) {
+        path = std::move(other[other[0].complete ? 0 : 1]);
+    } else {
+        const bool open = nav.findPath(from, to, options, scratch_, path) && path.complete;
+        there = open || near(path);
+        // Only near it, and round what is closed no less so?
+        if (there && !open)
+            for (NavPath& o : other)
+                if (near(o)) {
+                    path = std::move(o);
+                    break;
+                }
     }
     for (const NavPoint& p : path.points) out.push_back(p.position);
     return there;
@@ -114,8 +125,8 @@ bool WayGuide::climb(const NavMesh& nav, const std::vector<Ladder>& ladders, Vec
 }
 
 void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving, const Floor& floor, const std::vector<Ladder>& ladders, const std::vector<Aabb>& inTheWay,
-                    const std::vector<Aabb>& parked) {
-    inTheWay_ = inTheWay;
+                    const std::vector<Aabb>& parked, const std::vector<Aabb>& walls) {
+    inTheWay_ = inTheWay, walls_ = walls;
     Climb way;
     std::vector<Vec3> walk;
     const bool level = !driving && flat(to - from) < kWalkTo && onFoot(nav, from, to, walk);

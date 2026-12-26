@@ -367,7 +367,7 @@ void Game::findWay() {
     guide_.plan(assets_.roads, assets_.nav, motion_.feet, wayTo_, driving(), [this](Vec3 p, float& z) {
         // Between two points of a road the ground may be well above or below the line.
         return floorAt(p, z) || floorAt(p + Vec3{0, 0, 200}, z) || floorAt(p - Vec3{0, 0, 200}, z);
-    }, assets_.solids.ladders(), solids_->obstacles(Mover::Player), parked);
+    }, solids_->ladders(), solids_->obstacles(Mover::Player), parked, solids_->walls());
     // Indoors a straight line through the walls would only mislead.
     if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) return wayKnown_ = false, guide_.clear();
     if (length(wayTo_ - motion_.feet) > kNearGoal || (!driving() && guide_.known())) way_ = guide_.ahead(motion_.feet, driving() ? kRoadAhead : kWalkAhead) + Vec3{0, 0, 40};

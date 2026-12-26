@@ -242,18 +242,44 @@ NavHit NavMesh::nearest(Vec3 p, float maxDistance) const {
     return hit;
 }
 
+void NavGrid::build(const Aabb* boxes, size_t count) {
+    bounds_ = Aabb(), first_.clear(), items_.clear();
+    for (size_t i = 0; i < count; ++i)
+        if (boxes[i].valid()) bounds_.add(boxes[i]);
+    if (!bounds_.valid()) return;
+    for (int k = 0; k < 2; ++k) scale_[k] = float(kSide) / std::max(1.0f, bounds_.max[k] - bounds_.min[k]);
+    first_.assign(size_t(kSide * kSide) + 1, 0);
+    const auto each = [&](auto&& fn) {
+        for (size_t i = 0; i < count; ++i) {
+            const Aabb& b = boxes[i];
+            if (!b.valid()) continue;
+            const int x0 = cell(b.min.x, 0), x1 = cell(b.max.x, 0), y1 = cell(b.max.y, 1);
+            for (int y = cell(b.min.y, 1); y <= y1; ++y)
+                for (int x = x0; x <= x1; ++x) fn(size_t(y * kSide + x), uint32_t(i));
+        }
+    };
+    each([&](size_t c, uint32_t) { ++first_[c]; });
+    uint32_t sum = 0;
+    for (uint32_t& f : first_) sum += f, f = sum;
+    items_.resize(sum);
+    each([&](size_t c, uint32_t i) { items_[--first_[c]] = i; });
+}
+
 bool NavMesh::blocked(Vec3 a, Vec3 b, const NavOptions& options) const {
     // Nearly all of them are elsewhere in the level, and this is asked for every link that a search looks at.
     const Vec3 low = vmin(a, b) - Vec3{radius_, radius_, 0}, high = vmax(a, b) + Vec3{radius_, radius_, std::max(0.0f, settings_.bounds.max.z)};
-    for (size_t i = 0; i < options.obstacleCount; ++i) {
+    const auto hit = [&](size_t i) {
         Aabb box = options.obstacles[i];
-        if (box.min.x > high.x || box.max.x < low.x || box.min.y > high.y || box.max.y < low.y || box.min.z > high.z || box.max.z < low.z) continue;
-        if (!box.valid()) continue;
+        if (box.min.x > high.x || box.max.x < low.x || box.min.y > high.y || box.max.y < low.y || box.min.z > high.z || box.max.z < low.z) return false;
+        if (!box.valid()) return false;
         box.min = box.min - Vec3{radius_, radius_, std::max(0.0f, settings_.bounds.max.z)};
         // What is no higher than a step is no obstacle. That also lets stairs pass over a wall that stands below them.
         box.max = box.max + Vec3{radius_, radius_, -std::max(0.0f, settings_.maxStepHeight)};
-        if (!inside(box, a) && segmentHitsBox(a, b, box)) return true;
-    }
+        return !inside(box, a) && segmentHitsBox(a, b, box);
+    };
+    if (options.grid) return options.grid->any(low, high, hit);
+    for (size_t i = 0; i < options.obstacleCount; ++i)
+        if (hit(i)) return true;
     return false;
 }
 
@@ -404,10 +430,12 @@ void NavMesh::addWalkRun(const std::vector<uint32_t>& chain, size_t first, size_
     add(to, toArea);
 }
 
-bool NavMesh::findPath(Vec3 from, Vec3 to, const NavOptions& options, NavScratch& scratch, NavPath& out) const {
+bool NavMesh::findPath(Vec3 from, Vec3 to, const NavOptions& given, NavScratch& scratch, NavPath& out) const {
     out = NavPath{};
+    NavOptions options = given;
     const NavHit a = nearest(from, options.snapDistance), b = nearest(to, options.snapDistance);
     if (!a || !b) return false;
+    if (!options.grid && options.obstacleCount > 24) scratch.grid.build(options.obstacles, options.obstacleCount), options.grid = &scratch.grid;
     const float speed = settings_.groundSpeed > 1 ? settings_.groundSpeed : 260.0f;
 
     // A* over links: a node is "just went through link i". The goal is node links_.size().

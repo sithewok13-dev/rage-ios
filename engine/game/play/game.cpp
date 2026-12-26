@@ -486,7 +486,7 @@ bool Game::climb(const GameInput& in, Vec3 wish) {
     }
     if (letGo_ > 0) return false;
     bool above = false;
-    for (const Ladder& ladder : assets_.solids.ladders()) {
+    for (const Ladder& ladder : solids_->ladders()) {
         const Aabb& l = ladder.box;
         const Vec3 feet = motion_.feet;
         Vec3 on = l.center() - ladder.landing;
