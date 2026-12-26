@@ -53,6 +53,7 @@ public:
     void hear(Game& game, Vec3 where);  // a shot, or a companion's shout
     bool behindShield() const { return kind_ && kind_->shielded; }
     void calm(Game& game);              // back to its post, as at the start: after the player died
+    void moveHome(Game& game);          // if a gate has shut between it and its post: to this side of it
 
     // ---- Orders of the mission, see order_part.cpp. From the first obey() until release() it does only that, unless a
     // fight may end it: then ordered() is false of its own accord.
