@@ -13,6 +13,7 @@
 #include "engine/game/play/turret.h"
 #include "engine/game/story/anim_web.h"
 #include "engine/game/town/town_part.h"
+#include "engine/game/world/script_machine.h"
 #include "engine/game/world/game_level.h"
 #include "engine/game/world/script_machine.h"
 
@@ -23,13 +24,16 @@ constexpr const char* kHands = "player/fp_hands.md6";
 constexpr const char* kCharacterNav = "aas_monster48";
 constexpr const char* kLargeNav = "aas_monster96";
 // What the player can come to hold early in the game, whatever the level itself has lying around.
-constexpr const char* kPlayerItems[] = {"weapon/pistol", "weapon/fists", "weapon/regimeshotgun", "weapon/settlermachinegun", "weapon/regimemachinegun", "throwable/wingstick", "throwable/grenade/highexplosive"};
+// All that the campaign gives the player, sooner or later; also what one may bring along from another level.
+constexpr const char* kPlayerItems[] = {"weapon/pistol", "weapon/fists", "weapon/regimeshotgun", "weapon/settlermachinegun", "weapon/regimemachinegun", "weapon/doublebarrelshotgun",
+                                        "weapon/crossbow", "weapon/rifle", "weapon/regimerocketlauncher", "weapon/plasmarifle", "throwable/wingstick", "throwable/wingstick_multitarget",
+                                        "throwable/grenade/highexplosive", "throwable/grenade/emp", "throwable/grenade/cluster"};
 
 // He can build these anywhere.
 constexpr const char* kGadgets[] = {"deployable/turret", "deployable/turretfull", "deployable/sentrybot", "deployable/sentrybotupgrade", "vehicle/rcbombcontroller", "vehicle/rcbombcontroller_upgrade"};
 
 bool movable(const std::string&, const std::string& className) {
-    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate", "idRegimeTile", "idProp_Breakable", "idBreakable"};
+    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate", "idRegimeTile", "idProp_Breakable", "idBreakable", "idProp_Explosive"};
     return kinds.count(className) != 0;
 }
 
@@ -119,11 +123,10 @@ bool GameAssets::isOwnCar(const std::string& entity) const {
 
 void GameAssets::addTo(LoadOptions& options) {
     std::set<std::string> done;
-    for (auto& [name, m] : models) {
-        AnimatedModel& a = m->model;
-        if (a.vertices.empty() || !done.insert(m->meshName).second) continue;
+    const auto add = [&](const std::string& meshName, AnimatedModel& a) {
+        if (a.vertices.empty() || !done.insert(meshName).second) return;
         LoadOptions::ExtraMesh x;
-        x.mesh.name = m->meshName;
+        x.mesh.name = meshName;
         x.mesh.vertices = std::move(a.vertices);
         x.mesh.indices = std::move(a.indices);
         x.mesh.skin.resize(a.weights.size());
@@ -131,10 +134,18 @@ void GameAssets::addTo(LoadOptions& options) {
         for (const AnimatedModel::Part& p : a.parts) {
             Submesh s;
             s.firstIndex = p.firstIndex, s.indexCount = p.indexCount, s.material = uint32_t(x.materials.size());
+            // Armour can come off. Everything of the kind has a name like armor_head or plateShinLeft.
+            const size_t part = size_t(&p - a.parts.data()) + 1;
+            const std::string surface = lowerName(p.surface);
+            if (part < 64 && (surface.find("armor") != std::string::npos || surface.find("plate") != std::string::npos)) s.part = uint8_t(part);
             x.mesh.submeshes.push_back(s);
             x.materials.push_back(p.material);
         }
         options.extraMeshes.push_back(std::move(x));
+    };
+    for (auto& [name, m] : models) {
+        add(m->meshName, m->model);
+        for (CharacterModel::Piece& p : m->pieces) add(p.meshName, p.shape), p.shape = {};
     }
     for (auto& [name, m] : models) {
         m->model.vertices = {}, m->model.weights = {}, m->model.indices = {};
@@ -153,7 +164,10 @@ void GameAssets::addTo(LoadOptions& options) {
 }
 
 void GameAssets::bind(Scene& scene) {
-    for (auto& [name, m] : models) m->mesh = findMesh(scene, m->meshName);
+    for (auto& [name, m] : models) {
+        m->mesh = findMesh(scene, m->meshName);
+        for (CharacterModel::Piece& p : m->pieces) p.mesh = findMesh(scene, p.meshName);
+    }
     // The level may have placed the same model under a name in other letters.
     for (size_t i = 0; i < scene.meshes.size() && !props.empty(); ++i)
         if (const auto it = props.find(lowerName(scene.meshes[i].name)); it != props.end()) it->second = uint32_t(i);
@@ -190,8 +204,8 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     std::vector<uint8_t> bytes;
     if (!game->readFile(entitiesPath(map), bytes, error)) return false;
     out.entities.assign(bytes.begin(), bytes.end());
-    if (!loadSolidWorld(*game, map, out.solids, error)) return false;
     std::string ignored;
+    if (!loadSolidWorld(*game, map, out.solids, error)) return false;
     if (!loadNavMesh(*game, map, kCharacterNav, out.nav, ignored)) out.nav = NavMesh();
     out.decls = std::make_shared<DeclLibrary>(DeclLibrary::fromGame(*game));
     out.volumes = clipsFromGame(*game);
@@ -200,8 +214,9 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         out.strings.load({reinterpret_cast<const char*>(bytes.data()), bytes.size()});
     if (game->readFile("maps/" + map + ".script", bytes, ignored)) {
         const std::string script(bytes.begin(), bytes.end());
+        out.music = readMusicCues(script);
         if (runsLevelScript(map)) out.script = script;
-        out.flights = readFlights(script), out.music = readMusicCues(script);
+        else out.flights = readFlights(script);
         const char* const names[] = {"", "/level_one\"", "/level_two\"", "/level_three"};
         for (size_t i = 1; i < 4; ++i) {
             const size_t at = script.find(names[i]);
@@ -210,7 +225,8 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             const std::string name = script.substr(from + 1, to - from - 1);
             // The third one's first mention may be how it ends.
             const bool ends = name.size() > 6 && name.compare(name.size() - 6, 6, "_outro") == 0;
-            out.levelMusic[i] = ends ? name.substr(0, name.size() - 6) + "_loop" : name;
+            const std::string plain = name.substr(0, ends ? name.size() - 6 : name.size());
+            out.levelMusic[i] = !ends ? name : script.find('"' + plain + '"') != std::string::npos ? plain : plain + "_loop";
         }
     }
     out.clips = std::make_shared<ClipLibrary>(*game);
@@ -233,14 +249,22 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     // everything those may hold.
     std::set<std::string> wanted = {kHands}, webs, hidden, items, playerItems(std::begin(kPlayerItems), std::end(kPlayerItems)), upgrades;
     bool large = false;
+    bool soldiers = false;
     const auto someone = [&](const std::string& model, const Field& fields, const char* carries) {
         wanted.insert(lowerName(model));
+        soldiers |= lowerName(model).compare(0, 7, "regime/") == 0;
         for (const Field* item : fields.list(carries)) items.insert(lowerName(item->text("inventoryDecl")));
         const std::string at = fields.find("edit") ? "edit.aiConstants." : "aiConstants.";
         if (const std::string web = fields.text(at + "animation.animWebs.animWebs[0]"); !web.empty()) webs.insert(lowerName(web));
         large |= sameName(fields.text(at + "movement.aasName"), kLargeNav);
     };
     std::vector<std::string> handedOver;  // keys of the vehicles that the level can bring the player
+    const auto machine = [&](const std::string& className, const Field& fields) {
+        AssetWishes wishes;
+        for (auto* wish : {wishDropShip, wishDrone, wishEnemyTurret, wishMountedGun}) wish(className, fields, *out.decls, wishes);
+        wanted.insert(wishes.models.begin(), wishes.models.end());
+        for (const std::string& p : wishes.props) out.props[p] = kNone;
+    };
     EntityFile file;
     parseEntities(out.entities, file, ignored, [&](const LevelEntity& e, const DeclNode* edit) {
         if (e.className == "idVehicle_Car" && edit) {
@@ -274,13 +298,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             }
             for (const std::string& part : needs.hidden) hidden.insert(lowerName(needs.models[0] + " " + part));
         }
-        if (edit && (e.className == "idDropShip" || e.className == "idDrone" || e.className == "idTurret" || e.className == "idProp_WeaponStatic")) {
-            const Field fields = fieldsFrom(edit);
-            AssetWishes wishes;
-            for (auto* wish : {wishDropShip, wishDrone, wishEnemyTurret, wishMountedGun}) wish(e.className, fields, *out.decls, wishes);
-            wanted.insert(wishes.models.begin(), wishes.models.end());
-            for (const std::string& p : wishes.props) out.props[p] = kNone;
-        }
+        if (edit && (e.className == "idDropShip" || e.className == "idDrone" || e.className == "idTurret" || e.className == "idProp_WeaponStatic")) machine(e.className, fieldsFrom(edit));
         // Whoever drives about to fight, and the gunners on the towers.
         if (e.className == "idVehicleAI" && edit && !onlyInOpening(e.layers)) {
             VehicleOrders orders;
@@ -306,9 +324,12 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 if (const Field* def = out.decls->entityDef(d->text("text"))) {
                     const std::string model = def->text("edit.renderModelInfo.model");
                     if (def->text("class") == "idAI2") someone(model, *def, "edit.startingInventory");
+                    else if (def->text("class") == "idDropShip" && def->child("edit")) machine("idDropShip", *def->child("edit"));
                     else if (model.size() > 4 && lowerName(model).compare(model.size() - 4, 4, ".lwo") == 0) out.props[lowerName(model)] = kNone;
                 }
         }
+        if (e.className == "idAI2")
+            if (const std::string shield = lowerName(fieldsFrom(edit).text("aiEditable.attachment.name")); !shield.empty()) out.props[shield] = kNone;
         if (e.className == "idAI2" && edit) {
             std::vector<std::string> sold;
             addTownNeeds(*out.decls, fieldsFrom(edit), sold);
@@ -343,6 +364,8 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         DeclLibrary once = DeclLibrary::fromGame(*game);
         if (const Field* web = once.find("animweb", name)) out.moves[name] = std::make_shared<MoveTable>(AnimWeb(*web), name);
     }
+    if (const Field* pack = soldiers ? out.decls->find("inventoryitem", "inventory/ai/regime/jetpack") : nullptr)
+        if (const std::string mesh = lowerName(pack->text("edit.thirdPersonStatic")); !mesh.empty()) out.props[mesh] = kNone;
     if (out.car && out.roads.load(out.entities, ignored))
         out.roads.avoid([&](Vec3 a, Vec3 b) {
             const auto wall = [&](Vec3 from, Vec3 to, float height) {
@@ -369,14 +392,21 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         flies(def.projectile);
         if (!def.worldModel.empty()) wanted.insert(lowerName(def.worldModel));
     }
+    std::map<std::string, std::vector<std::string>> changes;
     for (const std::string& i : playerItems) {
         WeaponDef def;
         if (isThrowable(i)) {
             flies(projectileOf(*out.decls, i));
+            if (ProjectileDef def; readProjectile(*out.decls, projectileOf(*out.decls, i), def) && !def.child.empty()) flies(def.child);
             if (const Field* t = findItem(*out.decls, i)) wanted.insert(lowerName(t->text("handsModelMD6")));
         }
         if (!isWeapon(i) || !readWeapon(*out.decls, i, def) || def.handsModel.empty()) continue;
         wanted.insert(lowerName(def.handsModel));
+        std::vector<std::string>& changing = changes[lowerName(def.handsModel)];
+        changing.insert(changing.end(), def.changingParts.begin(), def.changingParts.end());
+        // Every kind of ammunition flies in its own way.
+        for (const WeaponDef::Load& l : def.loads)
+            if (const Field* ammo = findItem(*out.decls, l.ammo)) flies(ammo->text("projectileDecl"));
         // The model has parts for every kind of ammunition and for upgrades.
         for (const std::string& part : def.hiddenParts) hidden.insert(lowerName(def.handsModel + " " + part));
     }
@@ -391,6 +421,11 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             if (hidden.count(lowerName(name + " " + p.surface))) hiddenOfMesh.insert(lowerName(m->meshName + " " + p.surface));
         m->hitBoxes = makeHitBoxes(m->model);
         if (const JointGroup* g = m->model.def.group("headTrackingGroup", "aim")) m->aim = jointShares(*g, m->model.skeleton);
+        if (const auto it = changes.find(name); it != changes.end() && !it->second.empty()) {
+            // Not the mesh that others hold.
+            m->meshName += " in hand";
+            splitPieces(*m, it->second);
+        }
         if (!m->aim.empty()) findDeathClips(*m, out.anims);
         out.models[name] = std::move(m);
     }

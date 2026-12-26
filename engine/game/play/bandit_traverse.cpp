@@ -144,6 +144,7 @@ void Bandit::stepWay(Game& game, float dt) {
         }
     }
     motion_.velocity = {}, motion_.grounded = false;
+    if (state_ == State::Enter) home_ = motion_.feet, homeYaw_ = yaw_;  // there may be no way out of where it came from; see calm()
     enter(game, way_.after);
 }
 
@@ -203,7 +204,7 @@ void Bandit::fall(Game& game, float dt) {
     checkFloor(game);
     if (stiff_ && player_.finished() && motion_.grounded && inState_ > 1) return;
     tuning_.capsule.height = 2 * tuning_.capsule.radius;
-    motion_.step(dt, {}, 0, tuning_, LevelSolids::Query(game.solids(), Mover::Character, entity_));
+    motion_.step(dt, {}, 0, tuning_, LevelSolids::Query(game.solids(), mover_, entity_));
     if (motion_.feet.z < home_.z - 2000) motion_.feet = home_, motion_.velocity = {};
     animate(game, dt);
     hop_ *= std::exp(-10 * dt);

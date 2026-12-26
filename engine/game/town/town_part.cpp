@@ -5,6 +5,7 @@
 
 #include "engine/game/play/gadget.h"
 #include "engine/game/play/part.h"
+#include "engine/game/play/weapon_upgrades.h"
 #include "engine/game/world/entities.h"
 
 namespace rage::game {
@@ -298,9 +299,14 @@ bool hasUse(DeclLibrary& decls, const std::string& item) {
     if (starts("deployable/") || starts("inventory/authorityboost/")) return false;
     // What the vehicle can take so far; see play/car_combat.cpp.
     if (starts("vehicle/quickuse/")) return n == "vehicle/quickuse/repairbot" || n == "vehicle/quickuse/health";
-    // What applyUpgrades knows.
-    if (starts("weaponupgrades/"))
-        if (const Field* u = findGoods(decls, n); u && (u->boolean("upgradeScope") || u->boolean("upgradeBoltAction"))) return false;
+    // Three of them are for weapons that do not know them.
+    if (starts("weaponupgrades/")) {
+        const Field* u = findGoods(decls, n);
+        std::string weapon = u ? lowerName(u->text("weaponToUpgrade")) : std::string();
+        weapon.erase(std::remove(weapon.begin(), weapon.end(), '_'), weapon.end());
+        const std::vector<WeaponUpgrade> known = upgradesOf(decls, "weapon/" + weapon);
+        return std::any_of(known.begin(), known.end(), [&](const WeaponUpgrade& k) { return k.item == n; });
+    }
     if (Recipe r; starts("inventory/recipes/") && readRecipe(decls, n, r)) return hasUse(decls, r.makes);
     return true;
 }

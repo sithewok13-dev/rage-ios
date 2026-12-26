@@ -10,8 +10,14 @@ using Type = Event::Type;
 
 // ---- Triggers.
 
-// idTrigger_Hurt. The damage decl's playerDamageScale applies to the player.
+// idTrigger_Hurt. The damage decl's playerDamageScale applies to the player. Who sets it off from afar, by a switch,
+// is not hurt.
 class HurtTriggerLogic : public TriggerLogic {
+    void activate(World& world, Entity& self, EntityId activator) override {
+        const Entity* who = world.get(activator);
+        const bool away = self.clip && who && who->actor && !self.clip->touches(self.origin, self.axis, {who->actor->box.min + who->origin, who->actor->box.max + who->origin});
+        if (idle() || !away) TriggerLogic::activate(world, self, activator);
+    }
     void go(World& world, Entity& self, EntityId activator) override {
         const Field* decl = world.decls().find("damage", self.fields.text("damageDecl"));
         if (decl) {
@@ -353,100 +359,6 @@ class AiLogic : public EntityLogic {
     }
 };
 
-// idEncounterGroupMgr: fires targets when an encounter group reaches a condition. Combat stages only
-// matter here for the triggers they carry.
-class GroupManagerLogic : public EntityLogic {
-public:
-    void setStage(std::string_view group, std::string_view stage) {
-        for (Group& g : groups_) {
-            if (!sameName(g.name, group)) continue;
-            for (size_t i = 0; i < g.stages.size(); ++i)
-                if (sameName(g.stages[i].name, stage)) g.stage = i;
-        }
-        seen_ = ~0u;
-    }
-
-private:
-    struct Condition {
-        std::string type, op, target;
-        int value = 0;
-        bool once = true, met = false;
-    };
-    struct Stage {
-        std::string name;
-        std::vector<Condition> conditions;
-    };
-    struct Group {
-        std::string name;
-        std::vector<Condition> conditions;
-        std::vector<Stage> stages;
-        size_t stage = 0;
-    };
-
-    static std::vector<Condition> read(const Field& f, std::string_view path) {
-        std::vector<Condition> out;
-        for (const Field* c : f.list(path))
-            out.push_back({c->text("type"), c->text("op", "TRIGGEROP_EQUAL"), c->text("target"), int(c->number("value")),
-                           c->boolean("triggerOnce", true), false});
-        return out;
-    }
-    void spawn(World& world, Entity& self) override {
-        for (const Field* g : self.fields.list("groups")) {
-            Group& out = groups_.emplace_back();
-            out.name = g->text("groupName");
-            out.conditions = read(*g, "triggers");
-            for (const Field* s : g->list("combatStages"))
-                out.stages.push_back({s->text("name"), read(*s, "stageTriggers")});
-        }
-        world.think(self, true);
-    }
-    void tick(World& world, Entity&) override {
-        if (seen_ == world.groupVersion()) return;
-        seen_ = world.groupVersion();
-        for (Group& g : groups_) {
-            const World::GroupCount n = world.countGroup(g.name);
-            check(world, g.conditions, n);
-            if (g.stage < g.stages.size()) check(world, g.stages[g.stage].conditions, n);
-        }
-    }
-    void state(StateIo& io) override {
-        for (Group& g : groups_) {
-            uint32_t stage = uint32_t(g.stage);
-            io.io(stage);
-            if (stage > g.stages.size()) return io.fail();
-            g.stage = stage;
-            for (Condition& c : g.conditions) io.io(c.met);
-            for (Stage& s : g.stages)
-                for (Condition& c : s.conditions) io.io(c.met);
-        }
-    }
-    static void check(World& world, std::vector<Condition>& conditions, const World::GroupCount& n) {
-        for (Condition& c : conditions) {
-            // The types about enemies are taken to mean the same as being in combat.
-            const int have = c.type == "GROUP_MEMBERS_DEAD" ? n.dead : c.type == "GROUP_MEMBERS_ALIVE" ? n.alive : n.inCombat;
-            const bool met = c.op == "TRIGGEROP_GREATER_THAN_EQUAL" ? have >= c.value
-                             : c.op == "TRIGGEROP_GREATER_THAN"     ? have > c.value
-                             : c.op == "TRIGGEROP_LESS_THAN_EQUAL"  ? have <= c.value
-                             : c.op == "TRIGGEROP_LESS_THAN"        ? have < c.value
-                                                                    : have == c.value;
-            if (met && !c.met) world.activateByName(c.target, world.player());
-            c.met = met || (c.met && c.once);
-        }
-    }
-
-    std::vector<Group> groups_;
-    uint32_t seen_ = ~0u;
-};
-
-// idTarget_SetGroupCombatStage
-class SetCombatStageLogic : public EntityLogic {
-    void activate(World& world, Entity& self, EntityId) override {
-        const std::string group = self.fields.text("groupName"), stage = self.fields.text("combatStage");
-        for (const Entity& e : world.entities())
-            if (auto* m = e.active ? dynamic_cast<GroupManagerLogic*>(e.logic.get()) : nullptr) m->setStage(group, stage);
-    }
-};
-
 // ---- Props that need the host.
 
 // idAnimCamera: the host plays the cinematic and reports its end.
@@ -687,10 +599,18 @@ void DoorLogic::activate(World& world, Entity& self, EntityId) {
         setLocked(world, self, true);
 }
 
+bool DoorLogic::hasKey(const World& world, const Entity& self) const {
+    const std::string key = self.fields.text("requiredKey");
+    return !key.empty() && world.playerQuery().itemCount(key) > 0;
+}
+
 void DoorLogic::use(World& world, Entity& self, EntityId user) {
     if (!self.fields.boolean("playerUsable", true)) return;
     if (state_ == State::Open || state_ == State::Opening) {
         if (!self.fields.boolean("forceUnusableWhenOpened")) close(world, self);
+    } else if (locked_ && user == world.player() && hasKey(world, self)) {
+        setLocked(world, self, false);
+        open(world, self, user);
     } else if (locked_) {
         if (const std::string s = self.fields.text("locked_sound"); !s.empty()) world.emit(Type::DoorSound, self.id, user, s);
     } else {
@@ -780,7 +700,6 @@ void registerMissionClasses(World& w) {
     w.registerClass("idTarget_LayerChange", make<LayerChangeLogic>());
     w.registerClass("idTarget_LockDoor", make<LockDoorLogic>(true));
     w.registerClass("idTarget_UnlockDoor", make<LockDoorLogic>(false));
-    w.registerClass("idTarget_SetGroupCombatStage", make<SetCombatStageLogic>());
     w.registerClass("idTarget_JobTriggered", make<JobTriggeredLogic>());
     w.registerClass("idTarget_TestPlayerState", make<TestPlayerLogic>());
     w.registerClass("idTrigger_TestPlayerState", make<TestPlayerTriggerLogic>());
@@ -794,7 +713,6 @@ void registerMissionClasses(World& w) {
     w.registerClass("idSound", make<SoundLogic>());
     w.registerClass("idAI2", make<AiLogic>());
     w.registerClass("idTurretGunner", make<AiLogic>());
-    w.registerClass("idEncounterGroupMgr", make<GroupManagerLogic>());
     w.registerClass("idAnimCamera", make<CameraLogic>());
     w.registerClass("idProp_Zipline", make<ZiplineLogic>());
 }

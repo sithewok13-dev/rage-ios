@@ -53,10 +53,11 @@ struct SolidShape {
     // By Mover, if that is less: some only keep the enemies out of a place, or only the player.
     std::unique_ptr<TriangleBvh> only[2];
     std::vector<Aabb> ladders;
+    std::vector<Aabb> avoid;     // stops nobody, but characters go round it while its entity is on
     std::vector<Aabb> parts[2];  // boxes that together cover it, for path finding; a frame is not one big block
     const TriangleBvh& stops(Mover m) const { return only[size_t(m)] ? *only[size_t(m)] : mesh; }
 };
-// By clip model name; null when there is none or nothing in it is solid.
+// By clip model name; null when there is none or nothing in it is solid or to be avoided.
 using ShapeSource = std::function<std::shared_ptr<const SolidShape>(const std::string& name)>;
 ShapeSource shapesFromGame(const GameData& game);
 std::shared_ptr<const SolidShape> makeShape(BcmModel model);
@@ -94,6 +95,9 @@ public:
         bool clips_, bodies_;
     };
 
+    // Where somebody standing at `feet` is taken by what moved under it in the last follow(). False if nothing did.
+    bool carried(Mover mover, const Capsule& c, Vec3 feet, Vec3& to) const;
+
     // The first thing on the way from a to b, bodies not included. `entity` tells which door or prop it was.
     Aabb boxOf(EntityId entity) const;  // of what is solid about a thing, in the world; not valid if nothing is
     EntityId under(const Capsule& c, Vec3 feet) const;  // the thing, not the level, that somebody stands on
@@ -121,6 +125,9 @@ private:
         bool present = false, blocksPaths = false, solid = true, moves = false, seeksEnds = false;
         std::vector<Ladder> ladders;
         std::vector<Aabb> parts[2];  // in the world, by Mover
+        bool moved = false;  // in the last step, from here:
+        Vec3 oldOrigin;
+        Axis oldAxis;
         Vec3 offset = {};  // from the entity
         Axis turn = {};
         Vec3 of = {};      // the entity's place then

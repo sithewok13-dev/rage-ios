@@ -69,6 +69,22 @@ TEST(circles_and_several_ways_switch_a_gate_once) {
     CHECK(r.count(Type::Signal, "lasers off") == 1 && r.count(Type::Signal, "lasers on") == 0);
 }
 
+TEST(what_the_net_took_away_does_not_come_back_alone) {
+    NetRig r;
+    CHECK(r.load(core("core", {"glow"}, "shouldFadeOnActivate = false; fadeTime = 100; ") + tile("glow", {}, "powerDownTime = 500; ") + tile("alone", {}, "powerDownTime = 500; ")));
+    r.world.spawnPlayer();
+    r.shoot("core", 1000);
+    r.world.activateByName("alone", kNoEntity);
+    r.steps(10);
+    CHECK(!r.powered("glow") && !r.powered("alone"));
+    r.steps(110);
+    CHECK(!r.powered("glow") && r.powered("alone"));
+    CHECK(!r.world.find("core")->hidden && r.world.find("glow")->hidden);  // the core itself stays to be seen
+    r.world.activateByName("core", kNoEntity);
+    r.steps(20);
+    CHECK(r.powered("core") && r.powered("glow") && !r.world.find("glow")->hidden);
+}
+
 TEST(only_emp_hurts_some_and_they_come_back) {
     NetRig r;
     CHECK(r.load(core("core", {"next"}, "nonEMPDamageScale = 0; maxHealth = 70; powerDownTime = 2000; ") + tile("next", {}) + tile("deaf", {})));

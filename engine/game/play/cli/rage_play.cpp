@@ -11,6 +11,7 @@
 
 #include "engine/game/play/campaign.h"
 #include "engine/game/play/car_combat.h"
+#include "engine/game/world/script_machine.h"
 #include "engine/game/play/cli/bot.h"
 #include "engine/game/play/game_sound.h"
 #include "engine/game/vehicle/cli/thumb.h"
@@ -48,6 +49,8 @@ const char* kUsage =
     "  face ENTITY                 look at it\n"
     "  fire N | jump | reload | use | heal | melee | throw | ammo\n"
     "  gadget                      puts to use again what was used last, such as a turret\n"
+    "  load AMMO                   this kind, for the weapon in hand\n"
+    "  scope                       look closer through it, or not so close again\n"
     "  burst SECONDS               keeps the trigger down\n"
     "  pull NAME                   use a lever or a button, until it does not offer itself any more\n"
     "  give ITEM [N]               \"weapon/regimeshotgun\", \"throwable/wingstick\"\n"
@@ -82,6 +85,7 @@ const char* kUsage =
     "  drive ENTITY|X,Y,Z [SECONDS]  along the roads, until it is there\n"
     "  ride ENTITY|X,Y,Z SECONDS   the same, but only for so long\n"
     "  thumb CLUMSY BOOST          how the bot drives: 0 to 1, and 0 or 1\n"
+    "  visitmap MAP                into that level, whatever the story says of it\n"
     "  travel [MAP]                use the way out in front; the next level loads\n"
     "  resume                      save, go on from the file, and compare\n"
     "  away                        the same at once, as when the app is left in the middle of a fight\n"
@@ -551,7 +555,9 @@ int main(int argc, char** argv) {
                 yaw = radians(number(0)) - (c == "look" ? s.game->yaw() : 0), pitch = radians(number(0)) - (c == "look" ? s.game->pitch() : 0);
             }
             GameInput in;
-            in.yaw = std::remainder(yaw, 2 * kPi), in.pitch = pitch;
+            const Gun& gun = s.game->gun();
+            const float slow = std::max(0.01f, 1 + (gun.zoomTurn() - 1) * gun.zoom());  // as aiming makes turning
+            in.yaw = std::remainder(yaw, 2 * kPi) / slow, in.pitch = pitch / slow;
             s.step(in);
         } else if (c == "fire") {
             for (int n = int(number(1)); n > 0; --n) press(&GameInput::fire), run(0.12f, {});
@@ -571,6 +577,12 @@ int main(int argc, char** argv) {
             press(&GameInput::gadget);
         } else if (c == "ammo") {
             press(&GameInput::nextAmmo), run(0.8f, {});
+        } else if (c == "load") {
+            const std::string name = word();
+            if (!s.game->selectAmmo(name)) fail("load " + name);
+            run(3.0f, {});
+        } else if (c == "scope") {
+            press(&GameInput::nextScope), run(0.4f, {});
         } else if (c == "burst") {
             GameInput in;
             in.fire = true;
@@ -615,15 +627,67 @@ int main(int argc, char** argv) {
                 fail("near " + name);
                 continue;
             }
-            const Vec3 front = e->axis.x;
-            Vec3 at = e->origin + front * distance;
-            TraceHit up, down;
-            Vec3 top = e->origin + Vec3{0, 0, 60};
-            if (s.game->solids().trace(top, top + Vec3{0, 0, 400}, kShotContents, up)) top = up.position - Vec3{0, 0, 10};
-            else top.z += 400;
-            top.x = at.x, top.y = at.y;
-            if (s.game->solids().trace(top, top - Vec3{0, 0, 2000}, kShotContents, down)) at = down.position + Vec3{0, 0, 4};
-            s.game->placePlayer(at, std::atan2(-front.y, -front.x));
+            // In front of it, or as close to that as it can be seen from.
+            const Vec3 middle = e->origin + Vec3{0, 0, 60};
+            for (int i = 0; i < 48; ++i) {
+                const float turn = radians(15.0f) * float((i % 24 + 1) / 2) * (i % 2 ? 1.0f : -1.0f), away = i < 24 ? distance : distance * 0.6f;
+                const Vec3 front = Axis::fromAngles(0, turn * 180 / kPi, 0).toWorld(e->axis.x);
+                Vec3 at = e->origin + front * away, top = middle;
+                TraceHit up, down;
+                if (s.game->solids().trace(top, top + Vec3{0, 0, 400}, kShotContents, up)) top = up.position - Vec3{0, 0, 10};
+                else top.z += 400;
+                top.x = at.x, top.y = at.y;
+                if (s.game->solids().trace(top, top - Vec3{0, 0, 2000}, kShotContents, down)) at = down.position + Vec3{0, 0, 4};
+                if (i < 47 && !s.game->solids().sees(at + Vec3{0, 0, 72}, middle)) continue;
+                s.game->placePlayer(at, std::atan2(-front.y, -front.x));
+                break;
+            }
+        } else if (c == "bring") {
+            // Somebody to where the player is, at some distance on the same floor.
+            const std::string name = word();
+            const float distance = number(400);
+            const Entity* e = s.game->world().find(name);
+            const Vec3 from = s.game->playerFeet();
+            Vec3 best;
+            float far = 0;
+            for (int i = 0; e && i < 16; ++i) {
+                const float a = s.game->yaw() + float(i % 2 ? i + 1 : -i) / 2 * kPi / 8;
+                const Vec3 to = s.game->assets().nav.walkStraight(from, from + Vec3{std::cos(a), std::sin(a), 0} * distance).end;
+                if (const float d = length(to - from); d > far + 20) far = d, best = to;
+            }
+            if (far < 100) {
+                fail("bring " + name);
+                continue;
+            }
+            const EntityId id = e->id;
+            const float yaw = std::atan2(from.y - best.y, from.x - best.x);
+            s.game->world().setTransform(id, best + Vec3{0, 0, 6}, Axis::fromAngles(0, yaw * 180 / kPi, 0));
+            if (Entity* self = s.game->world().get(id)) self->bindParent = kNoEntity;
+            s.game->world().setHidden(id, true), s.game->world().setHidden(id, false);
+            run(0.1f, {});
+            s.game->placePlayer(from + Vec3{0, 0, 4}, yaw + kPi);
+            if (Bandit* b = s.game->banditAt(id)) b->hear(*s.game, from);
+            std::printf("%8.2f  met from %.0f\n", s.game->seconds(), double(far));
+        } else if (c == "meet") {
+            // On its own floor, with a free way between, wherever that is.
+            const std::string name = word();
+            const float distance = number(400);
+            const Entity* e = s.game->world().find(name);
+            const NavMesh& nav = s.game->assets().nav;
+            Vec3 best;
+            float far = 0;
+            for (int i = 0; e && i < 16; ++i) {
+                const float a = std::atan2(e->axis.x.y, e->axis.x.x) + float(i % 2 ? i + 1 : -i) / 2 * kPi / 8;
+                const Vec3 to = nav.walkStraight(e->origin, e->origin + Vec3{std::cos(a), std::sin(a), 0} * distance).end;
+                if (const float d = length(to - e->origin); d > far + 20) far = d, best = to;
+            }
+            if (far < 100) {
+                fail("meet " + name);
+                continue;
+            }
+            s.game->placePlayer(best + Vec3{0, 0, 6}, std::atan2(e->origin.y - best.y, e->origin.x - best.x));
+            if (Bandit* b = s.game->banditAt(e->id)) b->hear(*s.game, best);
+            std::printf("%8.2f  met from %.0f\n", s.game->seconds(), double(far));
         } else if (c == "trigger") {
             const std::string name = word();
             if (!s.game->world().find(name)) fail("trigger " + name + ": not there");
@@ -812,7 +876,7 @@ int main(int argc, char** argv) {
                     if (const float d = length(o.at - s.game->playerFeet()); d < most)
                         std::printf("          %s %s, %s %s, health %.0f at (%.0f %.0f %.0f), %.0f away\n", o.name.c_str(), states[int(o.state)], minds[int(o.mind)], o.attack.c_str(), double(o.health), double(o.at.x),
                                     double(o.at.y), double(o.at.z), double(d));
-            } else if (c == "send") {
+            } else if (c == "visitmap") {
                 if (const std::string name = word(); !cars->start(*s.game, name)) fail("send " + name);
             } else if (c == "chase") {
                 const std::string name = word();
@@ -877,8 +941,15 @@ int main(int argc, char** argv) {
                 s.step({});
                 if (!s.bot->arrived(p, 60)) fail("walk " + name + ": did not arrive"), s.state();
             }
-        } else if (c == "travel") {
+        } else if (c == "travel" || c == "visitmap") {
             const std::string map = word();
+            if (c == "visitmap") {
+                if (!s.campaign) {
+                    fail("visitmap: only in the campaign");
+                    continue;
+                }
+                s.campaign->story().goTo(map, "");
+            } else {
             double end = s.game->seconds() + 10;
             // Look about for the sign that has the button.
             while (s.campaign && !s.game->leaving() && s.game->seconds() < end) {
@@ -903,6 +974,7 @@ int main(int argc, char** argv) {
             if (!s.campaign || !s.game->leaving()) {
                 fail("travel"), s.state();
                 continue;
+            }
             }
             s.campaign->leave(*s.game);
             // As if the program ended on the way.
@@ -1051,6 +1123,8 @@ int main(int argc, char** argv) {
     s.state();
     s.saveSound();
     if (s.campaign) std::printf("%zu saves, slowest %.1f ms; %.0f s in the campaign\n", s.saves, s.slowestSave, s.campaign->story().playSeconds());
+    if (s.log && s.game)
+        for (const std::string& what : scriptComplaints(s.game->world())) std::printf("the level's script: %s\n", what.c_str());
     std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures);
     return failures ? 1 : 0;
 }

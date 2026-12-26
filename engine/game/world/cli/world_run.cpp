@@ -14,6 +14,7 @@
 #include "engine/game/world/entities.h"
 #include "engine/game/world/entities_regime.h"
 #include "engine/game/world/game_level.h"
+#include "engine/game/world/script_machine.h"
 
 using namespace rage;
 using namespace rage::game;
@@ -25,6 +26,7 @@ int usage() {
         "rage_world_run ROOT MAP [options] [commands]   run a level, MAP as in game/wasteland1/wellspring\n"
         "rage_world_run ROOT --survey                   load every map and check inheritance\n"
         "rage_world_run ROOT MAP --cores                destroy each energy core in a fresh level and say what it switches\n"
+        "rage_world_run ROOT MAP --scripts              set off all that the level's script has, and list what nobody could do\n"
         "options:\n"
         "  --trace         print each activation\n"
         "  --layers-now    let jobs change layers at once\n"
@@ -198,6 +200,39 @@ int cores(const GameData& game, const std::string& map) {
     return 0;
 }
 
+int scripts(const GameData& game, const std::string& map) {
+    std::string error;
+    DeclLibrary decls = DeclLibrary::fromGame(game);
+    JobLog jobs(decls);
+    World w(decls, jobs);
+    if (!loadLevel(w, game, map, {}, error)) return fail(error);
+    w.spawnPlayer();
+    const auto wait = [&](int ticks) {
+        for (int i = 0; i < ticks; ++i) w.step(), w.takeEvents();
+    };
+    wait(300);
+    size_t said = 0;
+    const auto news = [&](const std::string& after) {
+        const std::vector<std::string> all = scriptComplaints(w);
+        for (; said < all.size(); ++said) std::printf("%s: %s\n", after.c_str(), all[said].c_str());
+    };
+    news("the start");
+    int n = 0;
+    for (EntityId id = 0; size_t(id) < w.entities().size(); ++id) {
+        const Entity& e = *w.get(id);
+        if (!e.active || !e.script || id == w.player()) continue;
+        const std::string name = e.name;
+        w.get(w.player())->actor->unhurt = true;
+        w.activate(id, w.player()), wait(90);
+        if (w.get(id)->active) w.use(id, w.player()), wait(90);
+        news(name), ++n;
+    }
+    wait(3600);
+    news("a minute later");
+    std::printf("%s: %d things with a script set off, %zu complaints\n", map.c_str(), n, said);
+    return 0;
+}
+
 int survey(const GameData& game) {
     size_t entities = 0, changed = 0, volumes = 0, noVolume = 0, boxOnly = 0;
     std::map<std::string, size_t> unhandled;
@@ -267,6 +302,7 @@ int main(int argc, char** argv) {
     std::string error;
     if (!game.open(argv[1], GameData::Mode::SinglePlayer, error)) return fail(error);
     if (!std::strcmp(argv[2], "--survey")) return survey(game);
+    if (argc == 4 && !std::strcmp(argv[3], "--scripts")) return scripts(game, argv[2]);
     if (argc == 4 && !std::strcmp(argv[3], "--cores")) return cores(game, argv[2]);
 
     WorldOptions options;
@@ -295,6 +331,7 @@ int main(int argc, char** argv) {
     std::printf("notes:");
     for (const std::string& n : jobs.notes()) std::printf(" %s [%s]", n.c_str(), jobs.noteText(n).c_str());
     std::putchar('\n');
+    for (const std::string& c : scriptComplaints(world)) std::printf("script: %s\n", c.c_str());
     for (const std::string& p : decls.problems()) std::printf("problem: %s\n", p.c_str());
     return result;
 }

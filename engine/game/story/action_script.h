@@ -2,7 +2,11 @@
 // idTarget_ActionScript entities, whose targets are the actors, or the spawners that brought them.
 //
 // The World keeps where each scene is, so that it is saved with the level. Who moves the actors is the stage: People,
-// for settlers. Actors that nobody moves only wait and trigger, so that the level goes on.
+// for settlers, which passes enemies on to play/order_part.cpp. Actors that nobody moves only wait and trigger, so
+// that the level goes on.
+//
+// Enemies also come with a list of the same steps of their own (aiEditable.spawnSettings.actionScript), and the scripts
+// of the levels give single ones.
 #pragma once
 #include <string>
 #include <vector>
@@ -31,6 +35,14 @@ struct SceneStep {
         Heed,          // flag: greets the player again; or not any more
         Look,          // flag: may turn the head
         Talk,          // as if the player had spoken to him
+        // For enemies.
+        Abort,         // flag: a fight may end the scene
+        Gait,          // number: 1 walks, 2 runs, 3 sprints
+        Ready,         // number: 0 at ease, otherwise with the weapon up
+        Know,          // knows where the player is; entity: somebody else, empty for the player
+        Harm,          // flag: can be hurt again; or not any more
+        Fire,          // flag: pulls the trigger; or lets go
+        Ignore,        // known, and of no use here
     };
     Kind kind = Kind::Skip;
     std::string name;  // of the game's event, for the log
@@ -38,9 +50,14 @@ struct SceneStep {
     float seconds = 0, distance = 0;
     int number = 0;
     bool flag = false;
+    bool spot = false;  // MoveTo: to `at` instead of an entity
+    Vec3 at;
 };
 // The steps of an idTarget_ActionScript, from its fields. Those that are not known come as Skip.
 std::vector<SceneStep> readScene(const Field& fields);
+std::vector<SceneStep> readScene(const std::vector<const Field*>& events);
+// One step as a script gives it: its name, and the arguments with `|` between them.
+SceneStep readOrder(const std::string& name, const std::string& arguments);
 
 class SceneStage {
 public:
@@ -48,7 +65,11 @@ public:
     virtual bool moves(EntityId actor) const = 0;  // whether he is one of his
     // Called every step until it is true: then the scene goes on. `seconds`: since it began; 0 the first time.
     virtual bool act(World& world, EntityId actor, const SceneStep& step, float seconds) = 0;
+    virtual void waits(World&, EntityId, const SceneStep&) {}  // every step of a Wait
 };
+
+// Goes on in a list of steps as far as possible for now. True at its end. Without a stage he only waits and triggers.
+bool playScene(World& world, const std::vector<SceneStep>& steps, uint32_t& step, uint32_t& ticks, const Entity& actor, SceneStage* stage);
 
 class SceneLogic : public EntityLogic {
 public:

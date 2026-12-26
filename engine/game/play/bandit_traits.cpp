@@ -1,5 +1,7 @@
 #include "engine/game/play/bandit_traits.h"
 
+#include "engine/game/play/factions.h"
+
 #include <algorithm>
 
 namespace rage::game {
@@ -90,13 +92,8 @@ BanditTraits readTraits(DeclLibrary& decls, const Field& edit, const std::string
 }
 
 bool hostileToPlayer(DeclLibrary& decls, const Field& edit) {
-    const std::string type = edit.text("factionType"), own = edit.text("faction.myFaction");
-    if (type == "FACTIONTYPE_BANDIT" || type == "FACTIONTYPE_MUTANT" || type == "FACTIONTYPE_AUTHORITY") return true;
-    if (own.empty()) return true;
-    if (const Field* f = decls.find("faction", own))
-        for (const Field* r : f->list("edit.relationships.relationships"))
-            if (sameName(r->text("otherFaction"), "faction/player")) return r->text("attitude") == "ATTITUDE_HATE";
-    return false;
+    Factions f(decls);
+    return f.hostile(Factions::sideOf(edit), Factions::player());
 }
 
 }  // namespace rage::game

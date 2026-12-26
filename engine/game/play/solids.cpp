@@ -80,6 +80,8 @@ void coverPieces(const std::vector<Piece>& pieces, float cell, std::vector<Aabb>
 }
 
 std::vector<Aabb> cover(const TriangleBvh& mesh) {
+    // Nobody passes through what is that small, unless it is flat: the frame of a door.
+    if (const Vec3 half = mesh.bounds().extent(); std::max(half.x, half.y) <= 80 && std::min(half.x, half.y) > 24) return {mesh.bounds()};
     std::vector<Piece> pieces;
     for (uint32_t i = 0; i < mesh.triangleCount(); ++i) {
         Vec3 v[3];
@@ -202,7 +204,11 @@ std::shared_ptr<const SolidShape> makeShape(BcmModel model) {
     auto shape = std::make_shared<SolidShape>();
     shape->model = std::move(model);
     build(shape->model, kStopsPlayer | kStopsCharacter | kContentsShotClip, 0, shape->mesh);
-    if (shape->mesh.empty()) return nullptr;
+    for (const BcmChunk& c : shape->model.chunks)
+        for (const BcmBrush& b : c.brushes)
+            if (b.material < c.materials.size() && c.materials[b.material].contents & kContentsPathObstacle)
+                shape->avoid.push_back({{float(b.min[0]), float(b.min[1]), float(b.min[2])}, {float(b.max[0]), float(b.max[1]), float(b.max[2])}});
+    if (shape->mesh.empty()) return shape->avoid.empty() ? nullptr : shape;
     shape->ladders = ladderBoxes(shape->model);
     for (const Mover m : {Mover::Player, Mover::Character}) {
         const uint32_t stops = m == Mover::Player ? kStopsPlayer : kStopsCharacter;
@@ -285,6 +291,7 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
     for (const Entity& e : level.entities()) {
         const bool door = e.className == "idDoor_Parametric", mover = e.className == "idMover";
         const bool obstacle = e.className == "idAASObstacle";  // only for path finding
+        const bool still = e.className == "idStaticEntity";    // those that are entities are not in the level's own shape
         const bool breaks = e.className == "idProp_Breakable" || e.className == "idBreakable";
         if (breaks && e.active && e.target && e.fields.text("clipModelInfo.type") != "CLIPMODEL_NONE") {
             // Not what cannot be seen: the kind of model that falls to pieces is not read yet.
@@ -296,18 +303,18 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
             if (i.shape) place(i, e), items_.push_back(std::move(i));
             continue;
         }
-        if (!door && !mover && !obstacle && e.className != "idDynamicEntity" && e.className != "idTowerTurret") continue;
+        if (!door && !mover && !obstacle && !still && e.className != "idDynamicEntity" && e.className != "idTowerTurret") continue;
         if (!e.fields.boolean("solid", true) || e.fields.text("clipModelInfo.type") == "CLIPMODEL_NONE") continue;
         std::string name = e.fields.text("clipModelInfo.clipModelName");
         if (name.empty()) name = e.fields.text("renderModelInfo.model");
         if (name.empty()) continue;
         auto [it, fresh] = known.try_emplace(name);
         if (fresh) it->second = shapes(name);
-        if (!it->second) continue;
+        if (!it->second || (it->second->mesh.empty() && !(obstacle && !it->second->avoid.empty()))) continue;
         Item i;
         i.entity = e.id;
         i.shape = it->second;
-        i.blocksPaths = !door;  // characters open doors
+        i.blocksPaths = !door && !still;  // characters open doors, and the ways go around what always stands there
         i.solid = !obstacle;
         i.moves = mover;
         place(i, e);
@@ -317,7 +324,7 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
 }
 
 void LevelSolids::add(const World& level, EntityId entity, std::shared_ptr<const SolidShape> shape, Vec3 at, const Axis& turn) {
-    if (!shape || entity < 0 || size_t(entity) >= level.entities().size()) return;
+    if (!shape || shape->mesh.empty() || entity < 0 || size_t(entity) >= level.entities().size()) return;
     Item i;
     i.entity = entity, i.shape = std::move(shape), i.offset = at, i.turn = turn;
     place(i, level.entities()[size_t(entity)]);
@@ -331,9 +338,11 @@ void LevelSolids::follow(const World& level) {
         const Entity& e = level.entities()[size_t(i.entity)];
         const bool here = e.present() && !e.passable && !(e.logic && e.logic->passable());
         changed |= i.present != here;
+        i.moved = false;
         i.present = here;
         if (!i.present) continue;
         if (lengthSq(e.origin - i.of) > 0 || lengthSq(e.axis.x - i.ofAxis.x) + lengthSq(e.axis.z - i.ofAxis.z) > 0) {
+            i.moved = true, i.oldOrigin = i.origin, i.oldAxis = i.axis;
             place(i, e);
             changed = true;
         } else if (i.seeksEnds) {
@@ -352,6 +361,13 @@ void LevelSolids::follow(const World& level) {
         if (!i.present) continue;
         ladders_.insert(ladders_.end(), i.ladders.begin(), i.ladders.end());
         if (!i.blocksPaths) continue;
+        if (!i.solid) {
+            // Only the characters go round it.
+            std::vector<Aabb>& out = obstacles_[size_t(Mover::Character)];
+            for (const Aabb& part : i.shape->avoid) out.push_back(toWorld(part, i.origin, i.axis));
+            if (i.shape->avoid.empty()) out.push_back(i.box);
+            continue;
+        }
         for (const Mover m : {Mover::Player, Mover::Character}) obstacles_[size_t(m)].insert(obstacles_[size_t(m)].end(), i.parts[size_t(m)].begin(), i.parts[size_t(m)].end());
         if (!i.moves) walls_.insert(walls_.end(), i.parts[size_t(Mover::Player)].begin(), i.parts[size_t(Mover::Player)].end());
     }
@@ -384,6 +400,22 @@ void nearPlaced(const TriangleBvh& mesh, Vec3 origin, const Axis& axis, const Ca
 }
 
 }  // namespace
+
+bool LevelSolids::carried(Mover mover, const Capsule& c, Vec3 feet, Vec3& to) const {
+    constexpr float kUnder = 3, kLeap = 60;  // what goes further than this in one step was put there
+    for (const Item& i : items_) {
+        if (!i.moved || !i.solid) continue;
+        const Vec3 local = i.oldAxis.toLocal(feet - i.oldOrigin);
+        const Vec3 there = i.origin + i.axis.toWorld(local);
+        if (lengthSq(there - feet) > kLeap * kLeap) continue;
+        Aabb was = toWorld(i.shape->mesh.bounds(), i.oldOrigin, i.oldAxis);
+        if (!was.overlaps(capsuleBox(c, feet, kUnder))) continue;
+        bool on = false;
+        nearPlaced(i.shape->stops(mover), i.oldOrigin, i.oldAxis, c, feet, kUnder, [&](const Contact& k) { on |= k.normal.z > 0.6f; });
+        if (on) return to = there, true;
+    }
+    return false;
+}
 
 bool LevelSolids::Query::deepest(const Capsule& c, Vec3 feet, float tolerance, Contact& out) const {
     bool found = deepestContact(s_.world_.solid(), c, feet, tolerance, out);
