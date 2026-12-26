@@ -525,6 +525,9 @@ private:
     void leaveDeadlyPlace();
     void addPassages();
     const Entity* gateAhead();
+    const Entity* openerOnTheWay() const;  // of a closed gate close by, on the way that is planned now
+    // The console that brings the vehicle down again from where a platform took it. `rides`: it is under way.
+    const Entity* liftDown(bool& rides) const;
     EntityId blockedBy(const std::vector<Vec3>& line);
     bool belowTheLevel() const;
     void makeRoom();  // around the player, if he is stuck in something
@@ -679,6 +682,9 @@ private:
     Vec3 wayFloorAt_;  // where what the player stands on was when that was last looked for
     Aabb wayDoorBox_;  // of wayDoor_, where that is a gate and no door
     EntityId wayBlocked_ = kNoEntity;  // by this
+    EntityId wayFor_ = kNoEntity;  // what the way was planned for, and where that was
+    Vec3 wayForPlace_;
+    EntityId wayFlame_ = kNoEntity, wayValve_ = kNoEntity;  // the valve of a flame or a gate on the way, and what turns it
     EntityId wayGate_ = kNoEntity, wayGateKey_ = kNoEntity;  // the last closed gate in the open, and what opens it
     std::vector<EntityId> gates_;  // those that a script opens for vehicles
     bool gatesKnown_ = false;
