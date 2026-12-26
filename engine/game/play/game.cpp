@@ -898,7 +898,7 @@ void Game::respawn() {
     Entity* self = world_->get(world_->player());
     self->actor->dead = false;
     self->actor->health = self->actor->maxHealth;
-    // Whoever does not get on here is helped: what he has done to the others stays, and there is more to shoot with.
+    // Whoever does not get on here is helped: what he has done to the others stays.
     const bool hard = ++diedHere_ >= kHardAfter;
     for (const std::unique_ptr<Bandit>& b : bandits_) {
         Entity* e = world_->get(b->entity());
@@ -937,7 +937,6 @@ void Game::respawn() {
     phase_ = complete_ ? Phase::Complete : Phase::Playing;
     deadFor_ = 0, hurt_ = 0, sinceHurt_ = 1e9f, healing_ = 0, fade_ = 1;
     restock();
-    if (const int least = 5 * gun_.def().clipSize; hard && !gun_.def().melee && gun_.clip() + gun_.reserve() < least) gun_.addAmmo(least - gun_.clip() - gun_.reserve());
     keepCount();
     clearFlying();
     handsAlias_.clear();

@@ -562,6 +562,11 @@ void Vehicle::step(const DriveInput& in) {
         }
 }
 
+void Vehicle::shift(Vec3 by) {
+    centre_ += by, stuckAt_ += by;
+    for (Wheel& w : wheels_) w.contact += by;
+}
+
 bool Vehicle::canEnter(Vec3 feet) const { return up().z >= 0.3f && near(feet); }
 bool Vehicle::canTurnOver(Vec3 feet) const { return up().z < 0.3f && near(feet); }
 

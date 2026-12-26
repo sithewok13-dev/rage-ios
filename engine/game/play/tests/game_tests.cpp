@@ -487,7 +487,8 @@ TEST(who_dies_again_and_again_is_helped) {
     const int clip = r.game->gun().def().clipSize;
     CHECK(die() > 7 && rounds() == 2 * clip);
     CHECK(die() > 7 && rounds() == 2 * clip);
-    CHECK(die() == 7 && rounds() == 5 * clip);
+    CHECK(die() == 7 && rounds() == 2 * clip);
+    CHECK(die() == 7 && rounds() == 2 * clip);  // and it does not add up
     // Elsewhere it begins anew.
     r.game->placePlayer({-4000, 0, 0}, 0);
     r.run(25);

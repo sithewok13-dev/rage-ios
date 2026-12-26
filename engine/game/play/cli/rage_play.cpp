@@ -439,7 +439,7 @@ int main(int argc, char** argv) {
         if (step && !s.campaign->startAt(s.level.substr(5))) return std::fprintf(stderr, "no such step\n"), 1;
     }
     if (!s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
-    int failures = 0;
+    int failures = 0, oncemore = 0;
 
     size_t at = 0;
     auto word = [&] { return at < todo.size() ? todo[at++] : std::string(); };
@@ -477,6 +477,7 @@ int main(int argc, char** argv) {
     auto fail = [&](const std::string& what) {
         if (s.campaign && !s.thrifty && !since.empty() && s.deaths > diedBefore && (at > triedUpTo || attempts < 2)) {
             std::printf("%8.2f  %s, but died on the way: once more\n", s.game->seconds(), what.c_str());
+            ++oncemore;
             std::vector<std::string> more;
             const size_t failed = begun;
             for (const auto& [from, to] : since)
@@ -1443,6 +1444,6 @@ int main(int argc, char** argv) {
     if (s.campaign) std::printf("%zu saves, slowest %.1f ms; %.0f s in the campaign\n", s.saves, s.slowestSave, s.campaign->story().playSeconds());
     if (s.log && s.game)
         for (const std::string& what : scriptComplaints(s.game->world())) std::printf("the level's script: %s\n", what.c_str());
-    std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures);
+    std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures%s\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures, oncemore ? (", " + std::to_string(oncemore) + " times once more after a death").c_str() : "");
     return failures ? 1 : 0;
 }

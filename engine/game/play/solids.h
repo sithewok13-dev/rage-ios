@@ -119,6 +119,8 @@ public:
     // Those of the level itself and of the props present that stand still.
     const std::vector<Ladder>& ladders() const { return ladders_; }
     size_t movingCount() const { return items_.size(); }
+    // What carries a vehicle whose middle that is: by how much its lift has moved in the last step. False: nothing does.
+    bool lifts(Vec3 middle, Vec3& by) const;
     // The solid things within some distance, for a vehicle to bump into.
     void near(Vec3 at, float distance, std::vector<VehicleGround::Placed>& out) const;
 

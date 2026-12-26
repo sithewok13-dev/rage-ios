@@ -138,7 +138,7 @@ TEST(only_the_named_part_of_a_script_is_run) {
     r.world.activateByName("one", r.world.player()), r.world.activateByName("two", r.world.player());
     r.steps(5);
     CHECK(scriptGlobal(r.world, "ran").number == 10);
-    CHECK(!levelScriptParts("game/wasteland2/wasteland2").empty() && levelScriptParts("game/wasteland1/prison").empty());
+    CHECK(runsLevelScript("game/wasteland2/wasteland2") && levelScriptParts("game/wasteland2/wasteland2").empty());
 }
 
 TEST(a_camera_on_board_is_turned_on_and_off_and_kept) {

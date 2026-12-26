@@ -29,6 +29,7 @@ constexpr int kSearch = 800;                 // rays a step for the way over the
 constexpr float kLineAbove = 350, kLineWide = 70;  // the floor below the end of a zipline; how near one has to be
 constexpr float kBlockedNear = 250;
 constexpr float kNearGoal = 1500;         // closer than that it points straight at it
+constexpr float kPlatform = 220;  // half as wide as one that takes a vehicle
 constexpr float kShortDrop = 130;
 constexpr float kLongRound = 4000;       // indoors, a way that may have been taken round a gap in the paths
 constexpr float kLongWalk = 7000;         // to a goal further away than that one drives
@@ -350,6 +351,8 @@ void Game::stepStory(const GameInput& in) {
         car_->trail.step(car_->vehicle);
         for (const VehicleEvent& e : car_->vehicle.takeEvents()) car_->events.push_back(e);
     }
+    // A lift takes it along.
+    if (Vec3 by; car_ && solids_->lifts(car_->vehicle.middle(), by)) car_->vehicle.shift(by);
     if (ticks_ % 30 == 1) findCar(), findWay(), stepParked();
     floorWay_.step(motion_.feet, kSearch);
     tellNews();
@@ -555,6 +558,15 @@ void Game::addPassages() {
             const Entity *low = world_->find(e.fields.text("scriptObject.e_basePos")), *high = world_->find(e.fields.text("scriptObject.e_topPos"));
             if (low && high) world_->passages().push_back({low->origin, high->origin, kLineWide, e.id});
         }
+    }
+    // Platforms of the level's script that go between two places, each with several consoles.
+    for (const Entity& e : world_->entities()) {
+        const std::string bottom = e.fields.text("scriptObject.e_bot_pos");
+        const Entity* const low = bottom.empty() ? nullptr : world_->find(bottom);
+        const Entity* const high = low ? world_->find(e.fields.text("scriptObject.e_top_pos")) : nullptr;
+        if (!high) continue;
+        for (const Entity& c : world_->entities())
+            if (sameName(c.fields.text("scriptObject.plat_ref"), e.name)) world_->passages().push_back({low->origin, high->origin, kPlatform, c.id});
     }
 }
 
