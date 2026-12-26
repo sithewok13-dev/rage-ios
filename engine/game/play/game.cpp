@@ -93,6 +93,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     }
     world_ = std::make_unique<World>(*assets_.decls, story ? story->jobs() : *jobs_);
     makeParts();
+    if (assets_.script) installMapScript(*world_, assets_.script);
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
     solids_->collect(*world_, assets_.shapes);
@@ -142,7 +143,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
         if (e.className == "idDoor_Parametric" && assets_.shapes)
             if (const std::shared_ptr<const SolidShape> shape = assets_.shapes(e.fields.text("renderModelInfo.model")))
                 doorMiddles_[e.id] = shape->mesh.bounds().center();
-        if (e.className == "idProp_Moveable" && !e.fields.text("inventoryDecl").empty())
+        if ((e.className == "idProp_Moveable" || e.className == "idProp_Flower") && !e.fields.text("inventoryDecl").empty())
             pickups_.push_back({e.id, e.fields.text("inventoryDecl"), std::max(1, int(e.fields.number("inventoryCount", 1)))});
     }
     if (story ? !story->entered(*world_) : world_->spawnPlayer(assets_.playerStart) == kNoEntity && world_->spawnPlayer() == kNoEntity)

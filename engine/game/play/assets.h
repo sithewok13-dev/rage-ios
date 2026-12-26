@@ -17,6 +17,7 @@
 #include "engine/game/play/weapon.h"
 #include "engine/game/vehicle/roads.h"
 #include "engine/game/vehicle/vehicle_model.h"
+#include "engine/game/world/map_script.h"
 #include "engine/game/world/world.h"
 #include "engine/scene/level_provider.h"
 
@@ -41,6 +42,7 @@ struct GameAssets {
     SolidWorld solids;
     NavMesh nav;               // may be empty: characters then walk straight at things
     StringTable strings;
+    std::shared_ptr<const MapScript> script;  // null for maps that do not run theirs
     std::map<std::string, Flight> flights;  // of movers, by script object
     std::array<std::string, 4> levelMusic;  // for calm to fierce, 1 to 3; those the level's script names
     std::map<std::string, std::vector<MusicCue>> music;  // of the script's functions for cinematics

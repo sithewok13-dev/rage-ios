@@ -284,6 +284,8 @@ public:
     DeclLibrary& decls() { return decls_; }
     JobLog& jobs() { return jobs_; }
     const std::string& map() const { return map_; }
+    // During load(): whether a saved game goes on, rather than somebody entering the level.
+    bool resuming() const { return options_.resume; }
 
     // Layers the next load of a level should start from: this level's plus what jobs changed since.
     const std::set<std::string>& nextLayers() const { return nextLayers_; }
@@ -365,6 +367,7 @@ void registerMissionClasses(World& world);  // entities.cpp
 void registerScriptObjects(World& world);   // entities_script.cpp
 void registerEffectClasses(World& world);   // entities_effects.cpp
 void registerSpawnClasses(World& world);    // entities_spawn.cpp
+void registerInteractClasses(World& world); // entities_interact.cpp
 
 // Seconds to whole steps, rounded up; at least 1.
 uint64_t ticksFor(double seconds);

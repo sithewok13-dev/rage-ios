@@ -90,10 +90,16 @@ std::vector<uint8_t> Campaign::pack() { return story_->save(int64_t(std::time(nu
 
 std::string Campaign::missingFor(const std::string& map) const {
     if (!game_ || map.empty()) return {};
-    const std::string name = map.substr(map.rfind('/') + 1);
+    const std::string file = pagesOf(map);
     std::error_code ec;
-    if (std::filesystem::is_regular_file(game_->virtualTexturePath(name, ".pages"), ec)) return {};
-    return "virtualtextures/" + name + ".pages";
+    if (std::filesystem::is_regular_file(game_->virtualTexturePath(file.substr(file.rfind('/') + 1), ".pages"), ec)) return {};
+    return file + ".pages";
+}
+
+// The sewers came as an addition and share one file; those with their own names are empty.
+std::string Campaign::pagesOf(const std::string& map) {
+    const std::string name = map.substr(map.rfind('/') + 1);
+    return name.compare(0, 12, "sewer_level_") == 0 ? "dlc/dlc2/virtualtextures/sewer_boneyard_export" : "virtualtextures/" + name;
 }
 
 std::string Campaign::missingText(const std::string& file) {
