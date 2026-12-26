@@ -267,9 +267,9 @@ public:
             const Vec3 at = course_.gates[(active_ + size_t(k)) % course_.gates.size()].at;
             const Vec3 way = eye - at, x = normalize(Vec3{way.x, way.y, 0}, {1, 0, 0}), y{-x.y, x.x, 0};
             Mat4 m;
-            const float wide = (k ? 60.0f : 130.0f) + 0.012f * std::sqrt(way.x * way.x + way.y * way.y), high = k ? 420.0f : 900.0f;
-            for (int r = 0; r < 3; ++r) m.at(r, 0) = x[r], m.at(r, 1) = y[r] * wide, m.at(r, 2) = r == 2 ? high : 0, m.at(r, 3) = at[r] + (r == 2 ? high * 0.6f : 0);
-            frame.add(glow, m).tint = k ? Vec4{0.3f, 0.45f, 0.7f, 0.35f} : Vec4{1, 0.65f, 0.15f, 0.8f};
+            const float wide = (k ? 90.0f : 240.0f) + 0.014f * std::sqrt(way.x * way.x + way.y * way.y), high = k ? 900.0f : 2400.0f;
+            for (int r = 0; r < 3; ++r) m.at(r, 0) = x[r], m.at(r, 1) = y[r] * wide, m.at(r, 2) = r == 2 ? high : 0, m.at(r, 3) = at[r] + (r == 2 ? high * 0.42f : 0);
+            frame.add(glow, m).tint = k ? Vec4{0.2f, 0.45f, 1, 0.6f} : Vec4{1.6f, 0.5f, 0.05f, 1};
         }
     }
 
