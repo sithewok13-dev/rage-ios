@@ -238,6 +238,25 @@ void Bandit::sit(Game& game, Vec3 feet, float yaw) {
     }
 }
 
+void Bandit::stand(Game& game) {
+    if (!sits_) return;
+    sits_ = false;
+    motion_.velocity = {}, motion_.grounded = false;
+    before_ = motion_.feet, yawBefore_ = yaw_;
+    home_ = standing(game, motion_.feet), homeYaw_ = yaw_;
+    pathGoal_ = home_;
+    if (dead()) return;
+    alias_.clear();
+    if (alertAtOnce_) lastKnown_ = game.playerFeet(), sinceSeen_ = 0, enter(game, State::Chase);
+    else if (const Entity* e = game.world().get(entity_)) findPost(game, *e);
+}
+bool Bandit::tag(std::string_view prop, std::string_view name, Mat4& out) {
+    const JointTag* t = model_ ? model_->model.def.tag(prop, name) : nullptr;
+    if (!t) return false;
+    pose();
+    out = placement(1) * toMat4(toMatrix(tagTransform(*t, model_->model.skeleton, joints_)));
+    return true;
+}
 void Bandit::perform(Game& game, const std::string& alias, bool loop, float fade) {
     if (!dead()) play(game, alias, loop, fade);
 }
@@ -1013,7 +1032,7 @@ void Bandit::die(Game& game, Vec3 from) {
     enter(game, State::Dead);
     say(game, "painAndDeath.death");
     if (!model_) return;
-    if (sits_) return pain_ = nullptr, play(game, death_, false, 0.12f);
+    if (sits_ && !death_.empty()) return pain_ = nullptr, play(game, death_, false, 0.12f);
     // Any that fits the side; if there is none, any at all.
     std::vector<const DeathClip*> fits;
     for (const DeathClip& d : model_->deaths)
