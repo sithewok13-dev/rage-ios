@@ -263,6 +263,8 @@ private:
         bool going = false, lost = false;
         Vec3 goal;
         float under = 0, expected = 0;  // seconds on the way
+        float settle = 0, turn = 0;     // seconds left to come to stand exactly where and how it was told; how far that is
+        Vec3 off;
         std::string clip, then;  // what it plays, and after that
         bool loop = false, played = false;
         bool way = false;        // a clip that carries it over things, see startWay
