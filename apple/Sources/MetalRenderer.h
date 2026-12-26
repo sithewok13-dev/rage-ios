@@ -76,6 +76,11 @@ class MetalRenderer {
 public:
     static constexpr MTLPixelFormat kColorFormat = MTLPixelFormatBGRA8Unorm;  // colours are encoded already: look.h
     static constexpr MTLPixelFormat kDepthFormat = MTLPixelFormatDepth32Float;
+#if TARGET_OS_SIMULATOR
+    static constexpr bool kTwoPasses = true;  // it cannot read an attachment while it draws
+#else
+    static constexpr bool kTwoPasses = false;
+#endif
     static constexpr MTLPixelFormat kBehindFormat = MTLPixelFormatR16Float;  // see ScenePixel in Shaders.metal
     static constexpr NSUInteger kSamples = 4;
 
@@ -134,7 +139,8 @@ private:
     void streamPages(id<MTLCommandBuffer> cmd, GpuScene& scene, const rage::DynamicFrame* dynamic, NSUInteger height,
                      float fovY, FrameSlot& slot);
     void encodeFeedback(id<MTLCommandBuffer> cmd, GpuScene& scene, NSUInteger width, NSUInteger height, FrameSlot& slot);
-    void encodeScene(id<MTLRenderCommandEncoder> enc, const GpuScene& scene, const rage::DynamicFrame* dynamic,
+    // Everything that is to be seen, in one pass, or in two where kTwoPasses says so.
+    void encodeScene(id<MTLCommandBuffer> cmd, MTLRenderPassDescriptor* target, const GpuScene& scene, const rage::DynamicFrame* dynamic,
                      NSUInteger width, NSUInteger height, FrameSlot& slot);
     void copyPages(id<MTLBlitCommandEncoder> blit, GpuScene& scene, const std::vector<rage::PageStreamer::Upload>& uploads,
                    id<MTLBuffer> staging);
@@ -155,7 +161,7 @@ private:
     id<MTLRenderPipelineState> feedbackPipeline_, spritePipeline_, filterPipeline_, waterPipeline_, fadePipeline_, glowPipeline_, tintPipelines_[2];  // the last by skin
     id<MTLDepthStencilState> depthWrite_, depthTest_;
     id<MTLSamplerState> sampler_, pageSampler_;
-    id<MTLTexture> white_, effects_, behind_;
+    id<MTLTexture> white_, effects_, behind_, spare_;  // the last only for a second pass
     dispatch_semaphore_t inFlight_;
     FrameSlot slots_[kFramesInFlight];
     int slot_ = 0;

@@ -190,16 +190,30 @@ vertex FadeVaryings fadeVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
     return out;
 }
 
-fragment half4 fadeFragment(FadeVaryings in [[stage_in]], float behind [[color(1)]],
-                            constant FrameUniforms& frame [[buffer(BufferFrame)]],
-                            constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
-                            texture2d<float> albedo [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
+// What needs the second attachment comes twice: the simulator cannot read an attachment while it draws, so there the
+// frame is drawn in two passes and the second one reads what the first one left in a texture.
+static half4 fade(FadeVaryings in, float behind, constant FrameUniforms& frame, constant MaterialUniforms& mat, texture2d<float> albedo, sampler repeating) {
     const float4 c = mat.baseColor * in.color * albedo.sample(repeating, in.uv);
     const half3 rgb = finishColor(half3(c.rgb), in.depth, half(mat.glow), mat.sky, frame);
     float a = saturate(c.a) * saturate(in.depth * mat.nearFade);
     if (mat.softDepth > 0) a *= saturate((behind - in.depth) / mat.softDepth);
     if (mat.edgeFade > 0.5f) a *= saturate(dot(normalize(in.normal), normalize(in.toEye)));
     return half4(rgb * half(a), half(a) * (1 - half(mat.glow)));
+}
+
+fragment half4 fadeFragment(FadeVaryings in [[stage_in]], float behind [[color(1)]],
+                            constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                            constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                            texture2d<float> albedo [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
+    return fade(in, behind, frame, mat, albedo, repeating);
+}
+
+fragment half4 fadeFragmentTwoPasses(FadeVaryings in [[stage_in]], uint sample [[sample_id]],
+                                     texture2d_ms<float, access::read> behind [[texture(TextureBehind)]],
+                                     constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                                     constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                                     texture2d<float> albedo [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
+    return fade(in, behind.read(uint2(in.position.xy), sample).r, frame, mat, albedo, repeating);
 }
 
 // Which page each pixel wants; read back by the CPU. See PageStreamer::Seen.
@@ -253,13 +267,24 @@ fragment float4 spriteFragment(SpriteVaryings in [[stage_in]], constant FrameUni
 }
 
 // The glow of a lamp, which fades in front of what is solid.
-fragment half4 glowFragment(SpriteVaryings in [[stage_in]], float behind [[color(1)]],
-                            constant FrameUniforms& frame [[buffer(BufferFrame)]], constant float& softDepth [[buffer(BufferMaterial)]],
-                            texture2d<float> picture [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
+static half4 glow(SpriteVaryings in, float behind, constant FrameUniforms& frame, float softDepth, texture2d<float> picture, sampler repeating) {
     const float4 c = picture.sample(repeating, in.uv) * in.color;
     const float a = saturate(c.a) * saturate((behind - in.depth) / softDepth);
     const half3 rgb = finishColor(half3(c.rgb), in.depth, half(in.glow), 0.0f, frame);
     return half4(rgb * half(a), half(a * (1 - in.glow)));
+}
+
+fragment half4 glowFragment(SpriteVaryings in [[stage_in]], float behind [[color(1)]],
+                            constant FrameUniforms& frame [[buffer(BufferFrame)]], constant float& softDepth [[buffer(BufferMaterial)]],
+                            texture2d<float> picture [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
+    return glow(in, behind, frame, softDepth, picture, repeating);
+}
+
+fragment half4 glowFragmentTwoPasses(SpriteVaryings in [[stage_in]], uint sample [[sample_id]],
+                                     texture2d_ms<float, access::read> behind [[texture(TextureBehind)]],
+                                     constant FrameUniforms& frame [[buffer(BufferFrame)]], constant float& softDepth [[buffer(BufferMaterial)]],
+                                     texture2d<float> picture [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
+    return glow(in, behind.read(uint2(in.position.xy), sample).r, frame, softDepth, picture, repeating);
 }
 
 // For decals that multiply what is behind them (Material::filter): source times what is there, plus what is there

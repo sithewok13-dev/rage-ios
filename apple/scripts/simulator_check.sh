@@ -23,6 +23,9 @@ launch() {
 wait_for() {  # wait_for FILE SECONDS
   for _ in $(seq "$2"); do [ -s "$1" ] && return 0; sleep 1; done
   echo "timed out waiting for $1"
+  echo "-- what the app says itself:"
+  cat "$docs/Rage log.txt" || true
+  screenshot timed-out || true
   xcrun simctl spawn "$udid" log show --last 3m --style compact --predicate 'process == "Rage"' | tail -60 || true
   find ~/Library/Logs/DiagnosticReports -name 'Rage*' -exec head -c 6000 {} \; || true
   exit 1
