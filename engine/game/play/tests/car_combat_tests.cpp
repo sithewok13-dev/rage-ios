@@ -108,6 +108,21 @@ TEST(vehicles_of_the_level_come_and_attack) {
     CHECK(r.game->hud().health < 100);
 }
 
+// It may circle there for good, so waiting for it to go away would mean never to save again.
+TEST(a_vehicle_outside_does_not_keep_one_indoors_from_saving) {
+    Road r;
+    r.assets.solids.build(boxes({{{-20000, -20000, -50}, {20000, 20000, 0}}, {{-150, 2850, 0}, {150, 2870, 200}}, {{-150, 3130, 0}, {150, 3150, 200}}, {{-150, 2850, 0}, {-130, 3150, 200}}, {{130, 2850, 0}, {150, 3150, 200}}, {{-150, 2850, 200}, {150, 3150, 220}}}));
+    CHECK(r.begin(Road::enemy("near", 3000, 0)));
+    r.run(2);
+    CHECK(r.foeOf("near").mind == VehicleBrain::State::Attack);
+    CHECK(!r.game->calm() && r.game->canLeave());
+    r.game->placePlayer({0, 3000, 0}, 0);
+    r.run(2);
+    CHECK(!r.game->calm());
+    r.run(12);
+    CHECK(r.foeOf("near").mind == VehicleBrain::State::Attack && r.game->calm());
+}
+
 TEST(the_vehicle_takes_the_damage_for_its_driver_and_mends) {
     Road r;
     CHECK(r.begin(""));
