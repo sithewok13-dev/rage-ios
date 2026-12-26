@@ -7,4 +7,7 @@ namespace rage::game {
 // Who the idTarget_Spawn `spawner` brought in last; kNoEntity if nobody.
 EntityId lastSpawned(World& world, EntityId spawner);
 
+// How many it has brought in.
+int spawnedBy(World& world, EntityId spawner);
+
 }  // namespace rage::game
