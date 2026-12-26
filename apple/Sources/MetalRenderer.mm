@@ -140,9 +140,9 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, std::
                 built = built && p;
             }
     // Sprites, water and what fades.
-    auto special = [&](NSString* vertexName, NSString* fragmentName, MTLBlendFactor source) -> id<MTLRenderPipelineState> {
+    auto special = [&](id<MTLFunction> vertex, NSString* fragmentName, MTLBlendFactor source) -> id<MTLRenderPipelineState> {
         MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
-        d.vertexFunction = [lib newFunctionWithName:vertexName];
+        d.vertexFunction = vertex;
         d.fragmentFunction = [lib newFunctionWithName:fragmentName];
         if (!d.vertexFunction || !d.fragmentFunction) return nil;
         d.rasterSampleCount = kSamples;
@@ -157,11 +157,16 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, std::
         d.colorAttachments[1].writeMask = MTLColorWriteMaskNone;
         return [device newRenderPipelineStateWithDescriptor:d error:&e];
     };
-    r->spritePipeline_ = special(@"spriteVertex", @"spriteFragment", MTLBlendFactorOne);
-    r->waterPipeline_ = special(@"waterVertex", @"waterFragment", MTLBlendFactorSourceAlpha);
-    r->filterPipeline_ = special(@"spriteVertex", @"filterFragment", MTLBlendFactorDestinationColor);
-    r->fadePipeline_ = special(@"fadeVertex", @"fadeFragment", MTLBlendFactorOne);
-    r->glowPipeline_ = special(@"spriteVertex", @"glowFragment", MTLBlendFactorOne);
+    id<MTLFunction> spriteVertex = [lib newFunctionWithName:@"spriteVertex"];
+    r->spritePipeline_ = special(spriteVertex, @"spriteFragment", MTLBlendFactorOne);
+    r->waterPipeline_ = special([lib newFunctionWithName:@"waterVertex"], @"waterFragment", MTLBlendFactorSourceAlpha);
+    r->filterPipeline_ = special(spriteVertex, @"filterFragment", MTLBlendFactorDestinationColor);
+    r->fadePipeline_ = special([lib newFunctionWithName:@"fadeVertex"], @"fadeFragment", MTLBlendFactorOne);
+    r->glowPipeline_ = special(spriteVertex, @"glowFragment", MTLBlendFactorOne);
+    for (int skinned = 0; skinned < 2; ++skinned) {
+        r->tintPipelines_[skinned] = special(function(@"sceneVertex", false, false, skinned, false), @"tintFragment", MTLBlendFactorDestinationColor);
+        built = built && r->tintPipelines_[skinned];
+    }
     built = built && r->glowPipeline_ && r->spritePipeline_ && r->filterPipeline_ && r->waterPipeline_ && r->fadePipeline_;
     MTLRenderPipelineDescriptor* fd = [MTLRenderPipelineDescriptor new];
     fd.vertexFunction = function(@"sceneVertex", false, false, false, false);
@@ -653,7 +658,7 @@ struct MetalRenderer::Pass {
         const Material& m = g.materials[index];
         const bool isVirtual = m.virtualTexture != kNone;
         const bool fades = m.alphaMode == AlphaMode::Blend && (m.softDepth > 0 || m.edgeFade) && !isVirtual && !skinned;
-        id<MTLRenderPipelineState> wanted = feedback ? r.feedbackPipeline_ : m.water > 0 ? r.waterPipeline_ : fades ? r.fadePipeline_ : r.pipelines_[int(m.alphaMode)][isVirtual][skinned];
+        id<MTLRenderPipelineState> wanted = feedback ? r.feedbackPipeline_ : m.water > 0 ? r.waterPipeline_ : m.filter && m.alphaMode == AlphaMode::Blend && !isVirtual ? r.tintPipelines_[skinned] : fades ? r.fadePipeline_ : r.pipelines_[int(m.alphaMode)][isVirtual][skinned];
         if (wanted != pipeline) [enc setRenderPipelineState:pipeline = wanted];
         if (index != material) {
             material = index;

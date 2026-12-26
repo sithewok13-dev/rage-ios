@@ -536,7 +536,8 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                             const Vec3 ray = right * (float(px / W) * 2 - 1) + up * (1 - float(py / H) * 2) - back;
                             alpha *= clampf(-dot(normalize(Vec3{a[6], a[7], a[8]}), normalize(ray)), 0, 1);
                         }
-                        color[at] = vmin(color[at] * (1 - alpha * (1 - mat.glow)) + rgb * alpha, {1, 1, 1});
+                        if (mat.filter) color[at] = vmin(color[at] * (Vec3{c.x, c.y, c.z} * alpha + Vec3{1, 1, 1} * (1 - alpha)), {1, 1, 1});
+                        else color[at] = vmin(color[at] * (1 - alpha * (1 - mat.glow)) + rgb * alpha, {1, 1, 1});
                     } else {
                         color[at] = rgb;
                         depth[at] = z;

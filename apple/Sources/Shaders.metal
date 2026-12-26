@@ -271,6 +271,14 @@ fragment float4 filterFragment(SpriteVaryings in [[stage_in]], texture2d<float> 
     return float4(c.rgb * c.a, c.a);
 }
 
+// The same for surfaces: glass.
+fragment half4 tintFragment(Varyings in [[stage_in]], constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                            texture2d<half> picture [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
+    half4 c = half4(mat.baseColor) * in.color * picture.sample(repeating, in.uv);
+    c.a = saturate(c.a) * half(saturate(in.depth * mat.nearFade));
+    return half4(c.rgb * c.a, c.a);
+}
+
 // ---- Water ----------------------------------------------------------------------------------------
 
 struct WaterVaryings {
