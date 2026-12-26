@@ -235,6 +235,38 @@ std::shared_ptr<const SolidShape> makeShape(BcmModel model) {
     return shape;
 }
 
+std::shared_ptr<const SolidShape> scaledShape(const SolidShape& shape, Vec3 scale) {
+    for (int i = 0; i < 3; ++i)
+        if (!(scale[i] > 0.001f) || !(scale[i] < 1000)) return nullptr;
+    BcmModel m = shape.model;
+    const auto bounds = [&](BcmBounds& b) {
+        for (int i = 0; i < 3; ++i) b.min[i] *= scale[i], b.max[i] *= scale[i];
+    };
+    const auto small = [&](int16_t* min, int16_t* max) {
+        for (int i = 0; i < 3; ++i) {
+            min[i] = int16_t(clampf(std::floor(float(min[i]) * scale[i]), -32768, 32767));
+            max[i] = int16_t(clampf(std::ceil(float(max[i]) * scale[i]), -32768, 32767));
+        }
+    };
+    bounds(m.bounds);
+    for (BcmTreeNode& n : m.tree) n.dist *= scale[int(n.axis % 3)];
+    for (BcmChunkInfo& c : m.chunkInfo) bounds(c.bounds);
+    for (BcmChunk& c : m.chunks) {
+        bounds(c.bounds);
+        for (BcmNode& n : c.nodes)
+            if (n.axis >= 0 && n.axis < 3) n.dist *= scale[n.axis];
+        for (BcmVertex& v : c.vertices) v.x *= scale.x, v.y *= scale.y, v.z *= scale.z;
+        for (BcmPolygon& p : c.polygons) small(p.min, p.max);
+        for (BcmBrush& b : c.brushes) small(b.min, b.max);
+        for (BcmPlane& p : c.planes) {
+            const Vec3 n{p.n[0] / scale.x, p.n[1] / scale.y, p.n[2] / scale.z};
+            const float l = length(n);
+            if (l > 0) p.n[0] = n.x / l, p.n[1] = n.y / l, p.n[2] = n.z / l, p.d /= l;
+        }
+    }
+    return makeShape(std::move(m));
+}
+
 std::shared_ptr<const SolidShape> boxShape(const Aabb& box) {
     for (int i = 0; i < 3; ++i)
         if (!(box.max[i] > box.min[i]) || !(std::fabs(box.min[i]) < 32000) || !(std::fabs(box.max[i]) < 32000)) return nullptr;
@@ -323,8 +355,16 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
         std::string name = e.fields.text("clipModelInfo.clipModelName");
         if (name.empty()) name = e.fields.text("renderModelInfo.model");
         if (name.empty()) continue;
+        // As large as it is drawn. Where the model lies far from its own origin that also is another place.
+        const Vec3 scale = e.fields.vector("renderModelInfo.scale", {1, 1, 1});
+        const bool scaled = lengthSq(scale - Vec3{1, 1, 1}) > 1e-6f;
         auto [it, fresh] = known.try_emplace(name);
         if (fresh) it->second = shapes(name);
+        if (scaled && it->second) {
+            const std::shared_ptr<const SolidShape> whole = it->second;
+            std::tie(it, fresh) = known.try_emplace(name + " " + std::to_string(scale.x) + " " + std::to_string(scale.y) + " " + std::to_string(scale.z));
+            if (fresh && !(it->second = scaledShape(*whole, scale))) it->second = whole;
+        }
         if (!it->second || (it->second->mesh.empty() && !(obstacle && !it->second->avoid.empty()))) continue;
         Item i;
         i.entity = e.id;
