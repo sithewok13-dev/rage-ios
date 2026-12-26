@@ -5,6 +5,7 @@
 
 #include "engine/formats/level.h"
 #include "engine/formats/resources.h"
+#include "engine/game/play/static_solids.h"
 #include "engine/game/world/entities.h"
 
 namespace rage::game {
@@ -187,10 +188,12 @@ bool SolidWorld::findEnds(Ladder& l) const {
     if (!nearest(l.box.min.z, {}, 18, 60, l.foot)) return false;
     Vec3 on = l.box.center() - l.foot;
     on.z = 0;
-    return nearest(l.box.max.z, normalize(on), 18, 220, l.landing);
+    l.floorAbove = nearest(l.box.max.z, normalize(on), 18, 220, l.landing);
+    if (!l.floorAbove) l.landing = {l.foot.x, l.foot.y, l.box.max.z};
+    return true;
 }
 
-bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& out, std::string& error) {
+bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& out, std::string& error, const std::string& entities) {
     std::vector<uint8_t> bytes, stream;
     BcmModel model;
     if (!game.readFile(worldCollisionPath(map), bytes, error) || !parseBcm(bytes.data(), bytes.size(), model, error)) return false;
@@ -203,6 +206,15 @@ bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& ou
                 !parseBcmChunk(stream.data() + info.offset, info.size, true, model.chunks[i], error))
                 model.chunks[i] = BcmChunk();
         }
+    }
+    if (!entities.empty()) {
+        // What a script hides, or something else of the level, has to stay a thing of its own.
+        std::string script, ignored;
+        if (game.readFile("maps/" + map + ".script", bytes, ignored)) script.assign(bytes.begin(), bytes.end());
+        out.within = addStatics(model, entities, [&](const std::string& name, BcmModel& m) {
+            const GameData::Hit hit = game.find("cm", name);
+            return hit && game.read(hit, bytes, ignored) && parseBcm(bytes.data(), bytes.size(), m, ignored);
+        }, script);
     }
     out.build(std::move(model));
     if (out.empty()) error = map + ": the level has nothing to stand on";
@@ -233,6 +245,14 @@ std::shared_ptr<const SolidShape> makeShape(BcmModel model) {
         if (own->triangleCount() != shape->mesh.triangleCount()) shape->only[size_t(m)] = std::move(own);
     }
     return shape;
+}
+
+std::shared_ptr<const SolidShape> scaledShape(const SolidShape& shape, Vec3 scale) {
+    for (int i = 0; i < 3; ++i)
+        if (!(scale[i] > 0.001f) || !(scale[i] < 1000)) return nullptr;
+    BcmModel m = shape.model;
+    scaleModel(m, {scale.x, scale.y, scale.z});
+    return makeShape(std::move(m));
 }
 
 std::shared_ptr<const SolidShape> boxShape(const Aabb& box) {
@@ -318,13 +338,22 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
             if (i.shape) place(i, e), items_.push_back(std::move(i));
             continue;
         }
+        if (still && world_.within.count(e.name)) continue;
         if (!door && !mover && !obstacle && !still && e.className != "idDynamicEntity" && e.className != "idTowerTurret") continue;
         if (!e.fields.boolean("solid", true) || e.fields.text("clipModelInfo.type") == "CLIPMODEL_NONE") continue;
         std::string name = e.fields.text("clipModelInfo.clipModelName");
         if (name.empty()) name = e.fields.text("renderModelInfo.model");
         if (name.empty()) continue;
+        // As large as it is drawn. Where the model lies far from its own origin that also is another place.
+        const Vec3 scale = e.fields.vector("renderModelInfo.scale", {1, 1, 1});
+        const bool scaled = lengthSq(scale - Vec3{1, 1, 1}) > 1e-6f;
         auto [it, fresh] = known.try_emplace(name);
         if (fresh) it->second = shapes(name);
+        if (scaled && it->second) {
+            const std::shared_ptr<const SolidShape> whole = it->second;
+            std::tie(it, fresh) = known.try_emplace(name + " " + std::to_string(scale.x) + " " + std::to_string(scale.y) + " " + std::to_string(scale.z));
+            if (fresh && !(it->second = scaledShape(*whole, scale))) it->second = whole;
+        }
         if (!it->second || (it->second->mesh.empty() && !(obstacle && !it->second->avoid.empty()))) continue;
         Item i;
         i.entity = e.id;
@@ -563,6 +592,11 @@ void LevelSolids::near(Vec3 at, float distance, std::vector<VehicleGround::Place
     out.clear();
     for (const Item& i : items_)
         if (i.present && i.solid && i.box.overlaps(around)) out.push_back({&i.shape->mesh, i.origin, i.axis, i.box});
+}
+
+bool LevelSolids::shootsPast(Vec3 a, Vec3 b) const {
+    TraceHit hit;
+    return !trace(a, b, kShotContents, hit);
 }
 
 bool LevelSolids::sees(Vec3 a, Vec3 b) const {

@@ -10,6 +10,7 @@ namespace {
 constexpr float kSettleIn = 0.25f;     // seconds to get from where it stands onto the line of the clip
 constexpr float kFree = 0.7f;          // seconds until the next one may follow over the same thing
 constexpr float kHangs = 0.12f;        // seconds a dead body may be off the ground before it falls
+constexpr float kSunk = 90;            // below the floor at the end of a clip
 constexpr float kLanding = 96, kLandingAside = 24;  // how far from the floor a way in may end
 constexpr float kGoneAfter = 25, kGoneFrom = 500;  // seconds and distance
 
@@ -57,7 +58,8 @@ bool Bandit::startWay(Game& game, State as, std::vector<std::string> clips, Vec3
     // Nobody said where it ends: on the ground, if that is where the clip seems to go. Under some floors is another, but
     // the path data know which one is meant.
     else if (const NavHit floor = hangs ? NavHit() : nav(game).nearest(end, kLanding); floor.area && std::hypot(floor.position.x - end.x, floor.position.y - end.y) < kLandingAside) way.miss = {0, 0, floor.position.z - end.z};
-    else if (game.solids().trace({end.x, end.y, hangs ? std::max(from.z, end.z + 40) : end.z + 40}, end - Vec3{0, 0, 60}, kShotContents, ground)) way.miss = ground.position - end;
+    // One that drops from high up may go well through it.
+    else if (game.solids().trace({end.x, end.y, hangs ? std::max(from.z, end.z + 40) : end.z + (from.z - end.z > 150 ? 100 : 40)}, end - Vec3{0, 0, 60}, kShotContents, ground)) way.miss = ground.position - end;
     way.after = fighting() || as == State::Enter ? State::Chase : State::Idle;
     way.off = motion_.feet - from, way.turn = std::remainder(yaw_ - yaw, 2 * kPi);
     way.place = from, way.yaw = yaw;
@@ -150,6 +152,9 @@ void Bandit::stepWay(Game& game, float dt) {
         }
     }
     motion_.velocity = {}, motion_.grounded = false;
+    // The clip may go further down than the floor here is.
+    TraceHit floor;
+    if (const Vec3 up{0, 0, kSunk}; game.solids().trace(motion_.feet + up, motion_.feet, kContentsSolid | kContentsMonsterClip, floor) && floor.normal.z > 0.6f) motion_.feet.z = floor.position.z + 0.5f;
     if (state_ == State::Enter) home_ = motion_.feet, homeYaw_ = yaw_;  // there may be no way out of where it came from; see calm()
     enter(game, way_.after);
 }

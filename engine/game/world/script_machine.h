@@ -20,7 +20,7 @@
 //   "script fx"             text2 = condition, FX_...; value 1: it begins, 0: it is over
 //   "script action_NAME"    somebody is told to do something; text2 = the arguments, with | between them
 //   "script drops orders"   what is left of the orders before is not to be done any more: something else comes up
-//   "script spin"           text2 = what it turns by, as "x y z"; with "throw", which has its speed
+//   "script spin"           text2 = what it turns by, as "x y z"; with "throw", whose text2 is its speed
 //   "hold player", "fade"   as play/level_part.cpp takes them
 //   "script highlight"      value 1: it is to be seen that something can be done with it
 //
@@ -31,6 +31,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "engine/game/world/script_program.h"
 #include "engine/game/world/world.h"
@@ -39,9 +40,12 @@ namespace rage::game {
 
 // Whether the script of this map is to be run; `map` as in "game/wasteland1/wellspring".
 bool runsLevelScript(std::string_view map);
+// Of a map whose missions were written by hand: the functions of its script that are run all the same. Empty: none.
+std::vector<std::string> levelScriptParts(std::string_view map);
 
 // Has the world run this script in the level it loads next. Problems with reading it are in the result.
-std::shared_ptr<const ScriptProgram> useLevelScript(World& world, std::string_view text);
+// With `parts` only these functions, when the level calls them: neither main() nor any object.
+std::shared_ptr<const ScriptProgram> useLevelScript(World& world, std::string_view text, const std::vector<std::string>& parts = {});
 
 // For tests and tools: what the script asked for and nobody could do, one line each.
 std::vector<std::string> scriptComplaints(World& world);

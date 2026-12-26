@@ -53,8 +53,10 @@ TEST(a_fight_ends_orders_only_where_it_may) {
     GameOptions o;
     o.damageToPlayer = 0.01f;  // or he would have won by then
     CHECK(free.start(guard({kFree, {"Wait", {number(6000)}}, kOpen}) + kGate, o));
-    free.run(8);
-    CHECK(free.bandit("guard").fighting() && free.logged("gate_opens") == 0);
+    free.run(3);
+    CHECK(free.bandit("guard").fighting());
+    free.run(5);
+    CHECK(free.logged("gate_opens") == 0);
     // Nothing said about it: only what has no end is left for a fight.
     Rig idle;
     CHECK(idle.start(guard({kOpen, {"Wait", {number(-1)}}}) + kGate));
@@ -152,6 +154,18 @@ TEST(one_who_is_sent_to_look_for_the_player_leaves_its_scene) {
     r.game->world().activateByName("scene", r.game->world().player());
     r.run(0.5);
     CHECK(!r.bandit("guard").ordered() && r.bandit("guard").fighting());
+}
+
+TEST(who_was_set_upon_somebody_does_not_stay_at_its_post) {
+    for (const bool told : {true, false}) {
+        Rig r({{{200, -3000, 0}, {220, 3000, 600}}});  // never in sight
+        const Step wait{"Wait", {number(100)}};
+        CHECK(r.start(guard({kFree, told ? Step{"SetPlayerEnemy", {}} : wait, wait})));
+        r.run(30);
+        bool out = false;
+        for (int i = 0; i < 40; ++i) r.run(1), out |= r.bandit("guard").fighting();
+        CHECK(out == told);
+    }
 }
 
 TEST(clips_that_are_not_there_hold_nobody_up) {

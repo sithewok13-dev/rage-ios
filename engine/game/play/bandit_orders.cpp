@@ -58,16 +58,20 @@ void Bandit::takeOrders(Game& game, float dt) {
     const bool fresh = o->version != stage_;
     stage_ = o->version;
     post_.reset();
-    if (charging_ || !role || turret_ || guards_) return;
+    // Those who fight beside the player take the places of a stage also when it has none for them by name.
+    const bool any = friendly_ && !role && !guards_;
+    if (charging_ || (!role && !any) || turret_ || (guards_ && !friendly_)) return;
     // The nearest of the places for this role, and rather one that nobody has.
     float best = 1e9f;
     for (const CombatHint& h : o->hints) {
-        if (!suits(*role, h.kind)) continue;
+        if (!any && !suits(*role, h.kind)) continue;
         float score = length(h.origin - motion_.feet);
         for (const std::unique_ptr<Bandit>& b : game.bandits())
             if (b.get() != this && !b->dead() && b->post_ && b->post_->entity == h.entity) score += 400;
         if (score < best) best = score, post_ = Post{h.entity, h.origin, std::max(64.0f, h.radius)};
     }
+    // And they go there before anybody comes.
+    if (post_ && friendly_) home_ = post_->at, returns_ = true;
     if (post_ && fresh && fighting() && !atPost() && (o->type == StageType::Fallback || o->type == StageType::Retreat)) {
         falling_ = kFallBackFor;
         coverWait_ = 0;

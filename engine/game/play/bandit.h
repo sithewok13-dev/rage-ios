@@ -51,6 +51,7 @@ public:
     void die(Game& game, Vec3 from);
     void lie(Game& game);  // died on an earlier visit
     void hear(Game& game, Vec3 where);  // a shot, or a companion's shout
+    bool behindShield() const { return kind_ && kind_->shielded; }
     void calm(Game& game);              // back to its post, as at the start: after the player died
 
     // ---- Orders of the mission, see order_part.cpp. From the first obey() until release() it does only that, unless a
@@ -104,6 +105,7 @@ public:
     State state() const { return state_; }
     bool dead() const { return state_ == State::Dead; }
     bool fighting() const { return state_ != State::Idle && state_ != State::Search && state_ != State::Dead; }
+    bool mutant() const { return mutant_; }
     bool threatens() const { return fighting() && foe_.isPlayer && sinceSeen_ < 3; }  // knows where the player is
     Vec3 feet() const { return motion_.feet; }
     Vec3 eye() const { return motion_.feet + Vec3{0, 0, (sits_ && !stands_) || low() ? eyeHeight_ * 0.55f : eyeHeight_}; }
@@ -291,6 +293,7 @@ private:
     std::vector<EntityId> patrol_;
     std::string group_;
     bool alertAtOnce_ = false, returns_ = true;
+    std::string cameBy_;  // the way in that his own list names
     bool sent_ = false;  // after the player, by the mission; does not give up for good
     float eyeHeight_ = 90;
     bool guards_ = false;   // home_ is a place that it does not leave to go after the player
@@ -330,6 +333,8 @@ private:
 
     // What it knows of the player.
     bool sees_ = false;
+    bool hits_ = false;        // no more than air between it and what it sees; some things stop bullets only
+    float barred_ = 0;         // seconds in which that was not so
     float notice_ = 0, sinceSeen_ = 1e9f, senseWait_ = 0;
     Vec3 lastKnown_;
 
@@ -339,6 +344,7 @@ private:
     float repath_ = 0, stuck_ = 0;
     Vec3 around_;          // it has not got away from here for so many seconds, though it wants to
     float nowhere_ = 0;
+    float plunge_ = 0;     // seconds in a deep fall
     float actual_ = 0;     // speed over the ground in the last step
     float squeeze_ = 0;    // seconds left of being thin
     Capsule whole_;        // the capsule when not
@@ -409,6 +415,7 @@ private:
     float foeWait_ = 0;
     Target* machineOf(Game& game) const;  // foe_.machine if it is still there
     bool friendly_ = false;
+    uint32_t sidesSeen_ = 0;  // Allegiance::version() when that was so
     std::unique_ptr<FighterKind> kind_;
     KindOrder order_;
     Vec3 aimAt_;

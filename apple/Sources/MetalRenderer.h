@@ -13,14 +13,16 @@
 #include "ShaderTypes.h"
 #include "engine/render/draw_list.h"
 #include "engine/render/effects.h"
+#include "engine/render/look.h"
 #include "engine/render/page_streamer.h"
+#include "engine/scene/light_field.h"
 
 struct FrameCamera {
     rage::Mat4 view;
     rage::Vec3 eye;
     float fovY = rage::radians(65);
     float nearPlane = 0.05f;
-    float time = 0;  // seconds, for water
+    float time = 0;  // seconds, for water and changes of light
 };
 
 // The small picture that tells which pages of the virtual textures are in view.
@@ -45,7 +47,9 @@ struct GpuScene {
     std::vector<id<MTLBuffer>> buffers;
     std::vector<id<MTLTexture>> textures;
     rage::Environment environment;
+    std::shared_ptr<const rage::LightField> light;
     rage::DynamicDraws dynamic;
+    rage::LookBlend look;
 
     // Virtual textures. Null without any. Used on the main thread once upload() is done.
     std::unique_ptr<rage::PageStreamer> streamer;
@@ -70,7 +74,7 @@ struct FrameStats {
 
 class MetalRenderer {
 public:
-    static constexpr MTLPixelFormat kColorFormat = MTLPixelFormatBGRA8Unorm_sRGB;
+    static constexpr MTLPixelFormat kColorFormat = MTLPixelFormatBGRA8Unorm;  // colours are encoded already: look.h
     static constexpr MTLPixelFormat kDepthFormat = MTLPixelFormatDepth32Float;
     static constexpr NSUInteger kSamples = 4;
 
@@ -98,6 +102,8 @@ public:
 
     // Main thread. iOS refuses GPU work of apps in the background, so uploads wait until this is over.
     void setInBackground(bool background);
+
+    void setQuality(const rage::RenderQuality& q) { quality_ = q; }  // main thread; from the next frame on
 
     const FrameStats& stats() const { return stats_; }
     std::string lastGpuError();
@@ -144,7 +150,7 @@ private:
     id<MTLDevice> device_;
     id<MTLCommandQueue> queue_, uploadQueue_;
     id<MTLRenderPipelineState> pipelines_[3][2][2];  // by AlphaMode, virtual texture, skin
-    id<MTLRenderPipelineState> feedbackPipeline_, spritePipeline_, waterPipeline_;
+    id<MTLRenderPipelineState> feedbackPipeline_, spritePipeline_, filterPipeline_, waterPipeline_;
     id<MTLDepthStencilState> depthWrite_, depthTest_;
     id<MTLSamplerState> sampler_, pageSampler_;
     id<MTLTexture> white_, effects_;
@@ -157,7 +163,8 @@ private:
     std::vector<rage::BlendedDraw> blended_;
     rage::SpriteQuads sprites_;
     rage::Mat4 viewProjection_;
-    rage::Vec3 eye_;
+    rage::Vec3 eye_, clear_;
+    rage::RenderQuality quality_;
     std::vector<rage::PageStreamer::Upload> uploads_;
     std::vector<rage::PageStreamer::TableChange> tableChanges_;
     FrameStats stats_;

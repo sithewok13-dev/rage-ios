@@ -2,6 +2,7 @@
 // and the bodies of characters. Movement, bullets and sight all ask here.
 #pragma once
 #include <memory>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -24,6 +25,7 @@ enum class Mover : uint8_t { Player, Character };  // whose clip surfaces count 
 struct Ladder {
     Aabb box;
     Vec3 foot, landing;
+    bool floorAbove = true;  // without one it leads to a way out of the level, and `landing` is only the last rung
 };
 
 // The static part, shared by several playthroughs.
@@ -38,6 +40,7 @@ public:
     // Those that lead somewhere.
     const std::vector<Ladder>& ladders() const { return ladders_; }
     bool findEnds(Ladder& l) const;  // of the box; false when it leads nowhere
+    std::set<std::string> within;    // entities whose shape is part of this one, see static_solids.h
 
 private:
 
@@ -45,7 +48,8 @@ private:
     TriangleBvh solid_, playerClip_, characterClip_, vehicleClip_;  // the clips without what is solid anyway
     std::vector<Ladder> ladders_;
 };
-bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& out, std::string& error);
+// `entities`: the text of the level's entities, for those that never move.
+bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& out, std::string& error, const std::string& entities = {});
 
 // The shape of something that can move, in its own space.
 struct SolidShape {
@@ -63,6 +67,7 @@ using ShapeSource = std::function<std::shared_ptr<const SolidShape>(const std::s
 ShapeSource shapesFromGame(const GameData& game);
 std::shared_ptr<const SolidShape> makeShape(BcmModel model);
 std::shared_ptr<const SolidShape> boxShape(const Aabb& box);
+std::shared_ptr<const SolidShape> scaledShape(const SolidShape& shape, Vec3 scale);  // null if that is no scale
 
 class LevelSolids {
 public:
@@ -117,6 +122,7 @@ public:
     Aabb boxOf(EntityId entity) const;  // of what is solid about a thing, in the world; not valid if nothing is
     EntityId under(const Capsule& c, Vec3 feet) const;  // the thing, not the level, that somebody stands on
     bool trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, EntityId* entity = nullptr) const;
+    bool shootsPast(Vec3 a, Vec3 b) const;  // whether a bullet gets there
     bool sees(Vec3 a, Vec3 b) const;
     // One more thing, at a fixed place relative to its entity: a part of an animated door.
     void add(const World& level, EntityId entity, std::shared_ptr<const SolidShape> shape, Vec3 at, const Axis& turn);

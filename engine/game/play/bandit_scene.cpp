@@ -69,6 +69,8 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
     }
     const auto at = [&](const std::string& name) -> const Entity* { return isPlayer(name) ? game.world().get(game.world().player()) : name.empty() ? nullptr : game.world().find(name); };
     told_.rests = (s.kind == Kind::Loop && s.seconds < 0);
+    // The way in that he has just come by is a step of his list as well.
+    if (s.kind == Kind::Play && !cameBy_.empty() && sameName(s.text, cameBy_)) return cameBy_.clear(), true;
     switch (s.kind) {
     case Kind::Abort:
         told_.fights = s.flag ? Told::Fights::Yes : Told::Fights::No;
@@ -87,6 +89,8 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
             foe_.id = e->id, foe_.machine = nullptr, foe_.isPlayer = false, foe_.alive = true, foe_.feet = e->origin;
             told_.knows = true;
         }
+        // When that one is dead the player is next. Back at its post it would keep a level that waits for its end.
+        if (told_.knows && !friendly_ && !turret_) sent_ = true;
         // To look for somebody is all it is to do from now on. So it is once a fight may end this.
         if ((s.flag || told_.fights == Told::Fights::Yes) && told_.knows) release(game);
         return true;

@@ -1,6 +1,7 @@
 #include "engine/game/play/bandit.h"
 
 #include "engine/game/play/game.h"
+#include "engine/game/play/large_way.h"
 #include "engine/game/world/entities.h"
 
 namespace rage::game {
@@ -8,6 +9,8 @@ namespace {
 
 // Nothing in the data gives these in a form that is understood; they are chosen by how it plays.
 constexpr float kSetOutAgain = 6;  // seconds
+constexpr float kFallsForGood = 2;  // seconds, and faster than this in units per second
+constexpr float kFallsFast = 1000;
 constexpr float kPatience = 5;  // seconds at a post without a shot. Guess
 constexpr float kSightRange = 2000, kSightHalfAngle = 1.2f;  // before it is alarmed
 constexpr float kPostNear = 600;                              // a place to guard is no further away
@@ -86,6 +89,15 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     if (const auto web = assets.moves.find(lowerName(e.fields.text("aiConstants.animation.animWebs.animWebs[0]"))); web != assets.moves.end()) moves_ = web->second;
     std::string entrance = e.fields.text("aiEditable.spawnSettings.entranceAnimPath");
     if (entrance.empty()) entrance = e.fields.text("aiEditable.spawnSettings.entranceAnim");
+    // Or his script begins with it.
+    if (entrance.empty() && moves_)
+        for (const Field* step : e.fields.list("aiEditable.spawnSettings.actionScript")) {
+            const std::string what = lowerName(step->text("eventName"));
+            if (what.compare(0, 13, "action_moveto") == 0 || what == "action_trigger" || !entrance.empty()) break;
+            if (what != "action_waitforanim") continue;
+            for (const Field* q : step->list("parms"))
+                if (const std::string way = q->text("strVal"); moves_->find(way, weapon_.animPrefix, true) >= 0) entrance = cameBy_ = way, alertAtOnce_ = true;
+        }
     if (!entrance.empty()) {
         // Ways into the level are among the traversals.
         if (const int move = moves_ ? moves_->find(entrance, weapon_.animPrefix, true) : -1; move >= 0) entrance_ = moves_->chain(move, game.rng());
@@ -94,7 +106,7 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
         // Some have one set for all weapons, and some of those say how they end.
         if (!clip(game, entrance_[0])) entrance_ = {entrance_[0].substr(entrance_[0].find("/traversal/") + 1)};
         if (!clip(game, entrance_[0])) entrance_[0] += "stand";
-        if (!clip(game, entrance_[0])) entrance_.clear();
+        if (!clip(game, entrance_[0])) entrance_.clear(), cameBy_.clear();
     }
     // The large ones name no faction.
     mutant_ = e.fields.text("factionType") == "FACTIONTYPE_MUTANT" || lowerName(e.fields.text("renderModelInfo.model")).compare(0, 8, "mutants/") == 0;
@@ -300,7 +312,8 @@ void Bandit::calm(Game& game) {
     yaw_ = yawBefore_ = homeYaw_;
     patrolAt_ = 0;
     tuning_.capsule = whole_, squeeze_ = 0, gate_ = kNoEntity;
-    if (kind_) kind_->calm();
+    path_.points.clear(), repath_ = 0;
+    if (kind_) kind_->calm();  // or it would wait for the end of a blow that nobody plays any more
     enter(game, State::Idle);
 }
 
@@ -390,6 +403,8 @@ void Bandit::perceive(Game& game, float dt) {
     }
     const bool news = !fighting();
     sees_ = true;
+    hits_ = game.solids().shootsPast(from, target) || game.solids().shootsPast(from, middle);
+    barred_ = hits_ ? 0 : barred_ + 0.15f;
     sinceSeen_ = 0;
     lastKnown_ = foe_.feet;
     if (news) {
@@ -455,7 +470,13 @@ void Bandit::follow(Game& game, float dt, Vec3 goal, float speed) {
     repath_ -= dt;
     if (!nav.empty() && (path_.points.empty() ? repath_ <= 0 : (repath_ <= 0 && lengthSq(goal - pathGoal_) > 40 * 40) || repath_ < -3)) {
         thread_local NavScratch scratch;
-        nav.findPath(feet, goal, ways(game), scratch, path_);
+        const NavOptions options = ways(game);
+        if (!nav.findPath(feet, goal, options, scratch, path_) && fighting()) {
+            // No way at all, as from behind a window: as near as it goes, to be seen there.
+            const auto open = [&](Vec3 p) { return game.solids().sees(p + Vec3{0, 0, eyeHeight_}, foe_.eye) && game.solids().sees(p + Vec3{0, 0, 0.7f * eyeHeight_}, foe_.eye); };
+            if (large_) wayTowards(nav, game.assets().nav, feet, goal, options, scratch, path_);
+            else if (moves_ && path_.points.size() == 1) path_.points.push_back({nearestOpen(nav, feet, goal, options, open), NavMove::Walk});
+        }
         pathGoal_ = goal;
         next_ = 1;
         repath_ = game.random(0.35f, 0.55f);
@@ -525,7 +546,7 @@ void Bandit::volley(Game& game, Vec3 from, Vec3 target, float spread) {
     const Vec3 at = muzzle();
     --clip_;
     kick_ = 1;
-    game.flash(at, weapon_.automatic || weapon_.pellets > 1 ? 26.0f : 20.0f);
+    game.flash(at, weapon_.automatic || weapon_.pellets > 1 ? 26.0f : 20.0f, target - from);
     game.sound(clip_ == 0 && !weapon_.lastShotSound.empty() ? weapon_.lastShotSound : weapon_.shotSound, at, uint64_t(entity_));
     const Vec3 aim = spreadDirection(normalize(target - from), radians(spread), game.rng());
     if (hasMissile_ && !weapon_.hitscan) {
@@ -911,14 +932,14 @@ void Bandit::think(Game& game, float dt) {
             }
         }
         if (weapon_.melee) {
-            if (sees_ && level && startStrike(game, distance)) return;
+            if (sees_ && hits_ && level && startStrike(game, distance)) return;
             // Close enough, but the next blow takes a moment.
             if (mutant_ && sees_ && level && distance < 70) return turnTo(yawTo(motion_.feet, player), dt);
             if (hasMissile_ && traits_.throws && sees_ && throwWait_ <= 0 && distance > std::max(170.0f, weapon_.minRange) && distance < std::min(900.0f, missile_.range)) {
                 throwWait_ = game.random(traits_.throwMin, traits_.throwMax);
                 return enter(game, State::Throw);
             }
-        } else if (sees_ && distance < range && (falling_ <= 0 || atPost()) && !(charging_ && distance > 0.4f * range)) {
+        } else if (sees_ && hits_ && distance < range && (falling_ <= 0 || atPost()) && !(charging_ && distance > 0.4f * range)) {
             return enter(game, State::Shoot);
         }
         // For a moment after losing sight it still guesses right where the player went.
@@ -944,8 +965,8 @@ void Bandit::think(Game& game, float dt) {
         break;
     case State::Shoot:
         if (!sees_ && sinceSeen_ > 0.8f && reload_ <= 0) return enter(game, State::Chase);
-        if (distance > range * 1.2f && reload_ <= 0) return enter(game, State::Chase);
-        if (sees_ && level && reload_ <= 0 && distance < traits_.closeMelee && startStrike(game, distance)) return;
+        if ((distance > range * 1.2f || barred_ > 1.2f) && reload_ <= 0) return enter(game, State::Chase);
+        if (sees_ && hits_ && level && reload_ <= 0 && distance < traits_.closeMelee && startStrike(game, distance)) return;
         if (holds() && !atPost(120) && inState_ > 2 && reload_ <= 0) return falling_ = 4, enter(game, State::Chase);
         if (reload_ <= 0 && inState_ > 0.3f && findCover(game)) return;
         shoot(game, dt);
@@ -1133,6 +1154,9 @@ void Bandit::step(Game& game, float dt) {
     if (!carried && (lengthSq(wish_) > 0 || !motion_.grounded || lengthSq(motion_.velocity) > 1))
         motion_.step(dt, wish_, 0, tuning_, LevelSolids::Query(game.solids(), mover_, entity_));
     motion_.settle(dt);
+    // Whoever falls for so long does not come back, and nobody should have to look for him.
+    plunge_ = motion_.grounded || carried || motion_.velocity.z > -kFallsFast ? 0 : plunge_ + dt;
+    if (plunge_ > kFallsForGood) return plunge_ = 0, game.world().damage(entity_, 1e6f, kNoEntity);
     actual_ = flat(motion_.feet - before_) / dt;
     animate(game, dt);
     game.world().setTransform(entity_, motion_.feet, Axis::fromAngles(0, yaw_ * 180 / kPi, 0));

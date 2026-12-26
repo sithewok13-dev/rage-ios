@@ -346,8 +346,8 @@ TEST(software_depth_blend_and_near_clip) {
     s.materials[1].alphaMode = AlphaMode::Blend;
     s.materials[1].baseColor.w = 0.5f;
     i = renderSoftware(s, p);
-    CHECK_NEAR(i.pixel(32, 32)[2], 188, 2);
-    CHECK_NEAR(i.pixel(32, 32)[0], 188, 2);
+    CHECK_NEAR(i.pixel(32, 32)[2], 128, 2);  // blending is done on colours as the screen gets them
+    CHECK_NEAR(i.pixel(32, 32)[0], 128, 2);
     // Lie on the floor with geometry passing behind the eye: must fill the lower half cleanly.
     Scene f = quadScene();
     f.materials[0].albedoTexture = kNone;
