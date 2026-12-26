@@ -119,6 +119,7 @@ WorldOptions Story::worldOptions() const {
 
 bool Story::entered(World& world, std::string* problem) {
     if (problem) *problem = world.stateProblem();
+    places_.clear();  // other layers may be on this time
     world.setPlayerQuery(query());
     // A save whose level has changed since brings the player to where that level is entered.
     const bool there = !resume_.empty() && world.stateProblem().empty() && world.player() != kNoEntity;
@@ -393,12 +394,13 @@ Objective Story::objective(World& world) {
     };
     // Who has the next job of the main story. When there are several, the one that most of the others wait for: the
     // rest is off the main path.
-    const auto nextJob = [&](std::string& found) -> const Entity* {
-        int most = -1;
+    const auto nextJob = [&](std::string& found, int& most) -> const Entity* {
+        most = -1;
         const auto offered = [&](const Interactions& all) -> const std::string* {
             const TalkChoice c = chooseTalk(all, jobs_, query(), heard_);
             return c.what == TalkChoice::What::Offer ? &c.item->job : nullptr;
         };
+        const Entity* giver = nullptr;
         person([&, this](const Interactions& all) {
             const std::string* name = offered(all);
             const Field* job = name ? decls_.find("job", *name) : nullptr;
@@ -406,36 +408,66 @@ Objective Story::objective(World& world) {
             if (const int n = waitingFor(world, *name); n > most) most = n, found = *name;
             return false;
         });
-        if (most < 0) return nullptr;
-        return person([&](const Interactions& all) {
-            const std::string* name = offered(all);
-            return name && *name == found;
-        });
+        if (most >= 0)
+            giver = person([&](const Interactions& all) {
+                const std::string* name = offered(all);
+                return name && *name == found;
+            });
+        // A small one that others wait for may come without an offer, in what somebody goes on to say after the job before
+        // it. He says it to whoever stays, or comes back.
+        waitingFor(world, {});  // knows them all from then on
+        std::set<std::string> silent;
+        for (const auto& [name, first] : needs_)
+            for (const std::string& f : first)
+                if (!needs_.count(f) && jobs_.state(f) == JobState::None && jobs_.available(f, query())) silent.insert(f);
+        for (const std::string& name : silent) {
+            const Field* job = decls_.find("job", name);
+            const int n = job && job->text("edit.jobType") == "JOBTYPE_SIMPLE" ? waitingFor(world, name) : -1;
+            if (n <= most) continue;
+            for (const Field* p : job->list("edit.preconditions")) {
+                const Field* before = decls_.find("job", p->text("jobDecl"));
+                const std::string who = before ? before->text("edit.completeNPCName") : "";
+                for (const Entity& e : world.entities())
+                    if (!who.empty() && isFriendly(e) && e.present() && !(e.actor && e.actor->dead) && e.fields.text("npcName") == who) giver = &e, most = n, found = name;
+            }
+        }
+        return giver;
     };
-    // The newest note, but a job may leave one about another that nobody took.
-    std::string newest;
+    // The newest note, but a job may leave one about another that nobody took. The main story comes first: what is only
+    // done for its own sake, sometimes taken without a question, must not lead away from it.
+    std::string newest, aside;
     for (const std::string& n : jobs_.notes()) {
         const Field* d = decls_.find("jobnotes", n);
         if (!d) continue;  // a level names one that is not there
         const std::string job = d->text("edit.jobDeclReference");
         const JobState s = jobs_.state(job);
-        if (job.empty() || s == JobState::Accepted || s == JobState::ReadyToTurnIn) newest = n;
+        if (!job.empty() && s != JobState::Accepted && s != JobState::ReadyToTurnIn) continue;
+        const Field* about = job.empty() ? nullptr : decls_.find("job", job);
+        (about && about->text("edit.jobType") == "JOBTYPE_OPTIONAL" ? aside : newest) = n;
     }
-    if (newest.empty()) {
-        // A job in the background may know with whom it goes on, or what to fetch.
+    // A job in the background may know with whom it goes on, or what to fetch.
+    const auto background = [&](bool wanted) {
         for (const auto& [name, state] : jobs_.states()) {
             const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
-            if (!job || !firstOf(*job, "edit.acceptedMiniMapTravelEnt")) continue;
+            if (!job || (wanted && waitingFor(world, name) == 0) || !firstOf(*job, "edit.acceptedMiniMapTravelEnt")) continue;
             o.job = name, o.personKey = job->text("edit.completeNPCName");
             if (o.personKey.empty())
                 for (const Field* c : job->list("edit.completion"))
                     if (o.noteKey.empty() && c->text("completion") == "JOBCOMPLETE_JUSTDISPLAY") o.noteKey = c->text("triggerMessage");
-            return o;
+            return true;
         }
-        // Else somebody has the next job of the main story.
-        const Entity* e = nextJob(o.job);
-        if (e && !e->fields.text("npcName").empty()) o.personKey = e->fields.text("npcName"), there(e);
-        return o;
+        return false;
+    };
+    if (newest.empty()) {
+        if (background(true)) return o;
+        // Else somebody may have a job that the rest of the story waits for.
+        std::string next;
+        int waiting = -1;
+        const Entity* e = nextJob(next, waiting);
+        if (waiting <= 0 && background(false)) return o;
+        if (e && !e->fields.text("npcName").empty()) return o.job = next, o.personKey = e->fields.text("npcName"), there(e), o;
+        if (aside.empty()) return o;
+        newest = aside;
     }
     // Who does things out of order may be told last what is no longer needed: a job that is done says where to go with it.
     if (const Field* note = decls_.find("jobnotes", newest)) {
@@ -476,7 +508,8 @@ Objective Story::objective(World& world) {
     }
     // Or it takes another job first, and somebody here has that.
     std::string next;
-    if (!o.hasPlace) there(nextJob(next));
+    int waiting = -1;
+    if (!o.hasPlace) there(nextJob(next, waiting));
     return o;
 }
 

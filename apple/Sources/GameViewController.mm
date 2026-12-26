@@ -432,7 +432,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     _lastFrame = 0;
     if (!active && _level && _level->play) {
         _level->play->setPaused(true);  // drawing goes on with playing
-        if (_level->campaign && _level->play->game().calm()) [self save], [self finishSaving];
+        if (_level->campaign && _level->play->game().canLeave()) [self save], [self finishSaving];
         if (!_loading && !_hudPreview && [self uncovered]) [self openMenu];  // nobody is ready the moment the app comes back
     }
     [_gameButtons releaseAll];
@@ -961,7 +961,7 @@ UIImage* imageOf(const app::AreaMap& map) {
 - (void)loadLevel:(const LevelRegistry::Entry*)entry campaign:(std::shared_ptr<game::Campaign>)campaign then:(void (^)(void))done {
     if (_loading) return;
     _loading = YES;
-    if (_level && _level->campaign && _level->play->game().calm()) [self save];
+    if (_level && _level->campaign && _level->play->game().canLeave()) [self save];
     [_loadingView beginTitle:entry ? str(entry->info.title) : @"Test level"];
     [self showLoading];
     const std::string title = entry ? entry->info.title : "Test level";

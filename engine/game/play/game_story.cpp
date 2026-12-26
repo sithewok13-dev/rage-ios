@@ -14,7 +14,9 @@ constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr float kTakeReach = 120;         // of the use button, for things on tables
 constexpr float kDoorReach = 110;
 constexpr float kClutter = 50;            // what stands around on a counter does not matter
+constexpr float kCounter = 100;           // nor does what keeps the player from climbing onto it
 constexpr float kSaveEvery = 60;          // seconds
+constexpr float kFitToGoOn = 0.4f;         // of the health
 constexpr float kGetOffSpeed = 150;       // units per second
 constexpr float kRunOverSpeed = 260;
 constexpr float kRoadAhead = 1100;        // how far along the road the arrow points
@@ -185,7 +187,27 @@ void Game::beginStory() {
             car_->driven = c.driven, car_->started = c.started;
         }
     }
+    parked_.clear();
+    for (const Entity& e : world_->entities()) {
+        const std::string key = e.className == "idVehicle_Car" && !assets_.isOwnCar(e.name) ? lowerName(e.fields.text("keys")) : "";
+        if (GameAssets::Car* kind = key.empty() ? nullptr : assets_.carFor(key)) parked_.push_back({e.id, std::make_unique<Car>(*kind, assets_.solids.model())});
+    }
     saveWish_ = true;
+}
+
+void Game::stepParked() {
+    for (Parked& p : parked_) {
+        const Entity* e = world_->get(p.entity);
+        const bool there = e && e->present();
+        if (there && !p.there) {
+            Vehicle& v = p.car->vehicle;
+            solids_->near(e->origin, 500, p.car->ground.placed);
+            v.place(e->origin, std::atan2(e->axis.x.y, e->axis.x.x));
+            for (int i = 0; i < 60; ++i) v.step({});
+            v.takeEvents();
+        }
+        p.there = there;
+    }
 }
 
 void Game::store() {
@@ -224,15 +246,25 @@ void Game::store() {
     }
 }
 
-bool Game::calm() const {
+bool Game::settled() const {
     if (!world_ || !playerAlive() || film_.running || director_ || phase_ != Phase::Playing || !ride_.empty() || !switchTo_.empty() || throwFor_ > 0 || !flying_.empty()) return false;
     if (options_.story && options_.story->leaving()) return false;
-    if (driving() ? car_->vehicle.groundedWheels() < 3 || car_->vehicle.stuck() : !motion_.grounded) return false;
     for (const auto& p : parts_)
         if (p->busy()) return false;
+    return driving() ? car_->vehicle.groundedWheels() >= 3 && !car_->vehicle.stuck() : motion_.grounded;
+}
+
+bool Game::calm() const {
+    if (!settled()) return false;
     for (const std::unique_ptr<Bandit>& b : bandits_)
         if (!b->dead() && b->threatens() && world_->entities()[size_t(b->entity())].present()) return false;
     return true;
+}
+
+bool Game::canLeave() const {
+    if (!settled()) return false;
+    const Actor& self = *world_->get(world_->player())->actor;
+    return calm() || self.health >= kFitToGoOn * self.maxHealth;
 }
 
 bool Game::takeSaveWish() {
@@ -299,7 +331,7 @@ void Game::stepStory(const GameInput& in) {
         car_->trail.step(car_->vehicle);
         for (const VehicleEvent& e : car_->vehicle.takeEvents()) car_->events.push_back(e);
     }
-    if (ticks_ % 30 == 1) findCar(), findWay();
+    if (ticks_ % 30 == 1) findCar(), findWay(), stepParked();
     tellNews();
 }
 
@@ -331,10 +363,22 @@ void Game::findWay() {
             if (const DoorLogic* door = e.present() ? doorOf(world_->get(e.id)) : nullptr; door && !door->locked()) doors.push_back(e.clipBounds.valid() ? e.clipBounds.center() : e.origin), doors.back().z = e.origin.z;
         guide_.doors(std::move(doors));
     }
+    // On foot, round what is closed and round vehicles, which may well have been left before a door.
+    std::vector<Aabb> parked;
+    if (!driving()) {
+        const auto keepOff = [&](const Vehicle& v) {
+            if (length(v.position() - wayTo_) < 1) return;
+            const Vec3 at = v.position(), f = v.forward(), half{std::fabs(f.x) * 28 + 30, std::fabs(f.y) * 28 + 30, 46};
+            parked.push_back({at - half, at + half});
+        };
+        if (car_) keepOff(car_->vehicle);
+        for (const Parked& p : parked_)
+            if (p.there && (!car_ || p.entity != car_->entity)) keepOff(p.car->vehicle);
+    }
     guide_.plan(assets_.roads, assets_.nav, motion_.feet, wayTo_, driving(), [this](Vec3 p, float& z) {
         // Between two points of a road the ground may be well above or below the line.
         return floorAt(p, z) || floorAt(p + Vec3{0, 0, 200}, z) || floorAt(p - Vec3{0, 0, 200}, z);
-    }, assets_.solids.ladders());
+    }, assets_.solids.ladders(), solids_->obstacles(Mover::Player), parked);
     // Indoors a straight line through the walls would only mislead.
     if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) return wayKnown_ = false, guide_.clear();
     if (length(wayTo_ - motion_.feet) > kNearGoal || (!driving() && guide_.known())) way_ = guide_.ahead(motion_.feet, driving() ? kRoadAhead : kWalkAhead) + Vec3{0, 0, 40};
@@ -401,7 +445,7 @@ bool Game::useStory(const GameInput&, bool pressed) {
         const Vec3 d = e->origin - eye;
         if (d.x * d.x + d.y * d.y > kTakeReach * kTakeReach || std::fabs(d.z) > 100) continue;
         const float f = facingTo(e->origin, 1);
-        if (f <= facing || facingTo(e->origin, 0.4f) < 0.85f || !canReach(eye, e->origin + Vec3{0, 0, 4}, e->id, kClutter)) continue;
+        if (f <= facing || facingTo(e->origin, 0.4f) < 0.85f || !canReach(eye, e->origin + Vec3{0, 0, 4}, e->id, kClutter, kCounter)) continue;
         facing = f, best = i;
     }
     // Somebody behind the counter must not keep the player from what lies on it.
@@ -438,7 +482,7 @@ bool Game::useStory(const GameInput&, bool pressed) {
             if (const auto middle = doorMiddles_.find(e.id); middle != doorMiddles_.end()) at += e.axis.toWorld(middle->second);
             const Vec3 d = at - eye;
             if (d.x * d.x + d.y * d.y > (door ? kDoorReach * kDoorReach : 160.0f * 160) || std::fabs(d.z) > 140) continue;
-            if (const float f = facingTo(at, 0.3f); f > 0.9f && f > vehicle && canReach(eye, at, e.id)) return true;
+            if (const float f = facingTo(at, 0.3f); f > 0.9f && f > vehicle && canReach(eye, at, e.id, door ? 30 : 70)) return true;
         }
         return false;
     };

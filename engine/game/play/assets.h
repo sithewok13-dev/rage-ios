@@ -61,6 +61,7 @@ struct GameAssets {
         uint32_t mesh = kNone;
         Vec3 scale{1, 1, 1};
         Vec4 tint{1, 1, 1, 1};
+        bool blinks = false;  // only marks where something can be put
     };
     std::map<std::string, uint32_t> props;      // static models of things that fly, by lower case name; kNone if absent
     std::map<std::string, ObjectMesh> objects;  // level objects that may move, by lower case name of the entity

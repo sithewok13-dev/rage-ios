@@ -93,6 +93,8 @@ private:
     };
     void enter(Game& game, State s);
     void findPost(Game& game, const Entity& self);
+    Vec3 roomNear(Game& game, Vec3 at) const;
+    Vec3 placeOf(Game& game, const Entity& self) const;
     void perceive(Game& game, float dt);
     void think(Game& game, float dt);
     void follow(Game& game, float dt, Vec3 goal, float speed);

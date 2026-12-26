@@ -444,6 +444,21 @@ TEST(jobs_pass_through_the_states_they_skip) {
     CHECK(r.jobs.state("j/main") == JobState::None);
 }
 
+// Some doors to other levels ask about the player first and do not say how often they work. Nobody may be shut out.
+TEST(doors_that_ask_first_open_again) {
+    Rig r;
+    CHECK(r.load(entity("door", "idVolume_ShowGui_Leveltransition", at(0, 0, 0) + kBox + targets({"ask", "once"})) + entity("ask", "idTarget_TestPlayerState", "call = \"asked\"; " + targets({"leave"})) +
+                 entity("once", "idTarget_TestPlayerState", "call = \"once\"; " + targets({"thing"})) + entity("thing", "idTarget_Count", "") +
+                 entity("leave", "idTarget_LevelTransition", "mapName = \"game/b\"; spawnSpot = \"in\";")));
+    r.world.spawnPlayer();
+    for (int i = 0; i < 3; ++i) {
+        r.world.use(r.world.find("door")->id, r.world.player());
+        r.steps(1);
+        r.take();
+        CHECK(r.count(Type::LevelTransition, "game/b") == 1 && r.count(Type::ScriptCall, "once") == (i == 0));
+    }
+}
+
 TEST(conditions_on_the_player) {
     Rig r;
     r.files["job/j/a"] = r.files["job/j/b"] = "{ edit = { } }";

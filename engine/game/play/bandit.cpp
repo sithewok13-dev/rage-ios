@@ -124,7 +124,7 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     }
     if (moves_)
         for (const AasTraversal& t : nav(game).traversals()) moveOf_.push_back(moves_->find(t.animation, weapon_.animPrefix));
-    home_ = motion_.feet = before_ = standing(game, e.origin);
+    home_ = motion_.feet = before_ = placeOf(game, e);
     homeYaw_ = yaw_ = yawBefore_ = std::atan2(e.axis.x.y, e.axis.x.x);
     health_ = e.actor ? e.actor->maxHealth : 100;
     senseWait_ = game.random(0, 0.15f);
@@ -210,10 +210,38 @@ Vec3 Bandit::standing(Game& game, Vec3 feet) {
     return hit.position + Vec3{0, 0, 1};
 }
 
+// Everybody whom one spawner made calls the same place home. They must not stand in each other there.
+Vec3 Bandit::roomNear(Game& game, Vec3 at) const {
+    const auto taken = [&](Vec3 p) {
+        for (const std::unique_ptr<Bandit>& b : game.bandits()) {
+            const Entity* e = b.get() == this || b->dead() ? nullptr : game.world().get(b->entity());
+            if (e && e->present() && flat(b->feet() - p) < b->capsule().radius + whole_.radius + 8 && std::fabs(b->feet().z - p.z) < whole_.height) return true;
+        }
+        return false;
+    };
+    if (!taken(at)) return at;
+    const NavMesh& nav = game.assets().nav;
+    for (const float far : {60.0f, 110.0f, 160.0f})
+        for (int i = 0; i < 8; ++i) {
+            const Vec3 to = at + Vec3{std::cos(float(i) * kPi / 4), std::sin(float(i) * kPi / 4), 0} * far;
+            if (nav.empty()) {
+                if (!taken(to) && game.solids().sees(at + Vec3{0, 0, 40}, to + Vec3{0, 0, 40})) return to;
+            } else if (const NavWalk w = nav.walkStraight(at, to); w.reached && !taken(w.end)) {
+                return w.end;
+            }
+        }
+    return at;
+}
+
+Vec3 Bandit::placeOf(Game& game, const Entity& self) const {
+    const Vec3 at = standing(game, self.origin);
+    return self.id > game.world().player() && self.bindParent == kNoEntity ? roomNear(game, at) : at;
+}
+
 void Bandit::show(Game& game) {
     // Those the mission sends in the middle of a fight come for the player.
     const Entity* e = game.world().get(entity_);
-    if (e) motion_.feet = before_ = home_ = standing(game, e->origin), findPost(game, *e);
+    if (e) motion_.feet = before_ = home_ = placeOf(game, *e), findPost(game, *e);
     if (alertAtOnce_ && e) {
         lastKnown_ = game.playerFeet();
         sinceSeen_ = 0;
@@ -242,7 +270,7 @@ void Bandit::calm(Game& game) {
     notice_ = 0, sees_ = false, sinceSeen_ = 1e9f, clip_ = weapon_.clipSize, reload_ = 0, burst_ = 0;
     const Entity* e = game.world().get(entity_);
     motion_ = CharacterMotion();
-    motion_.feet = before_ = e && e->bindParent != kNoEntity ? e->origin : home_;
+    motion_.feet = before_ = e && e->bindParent != kNoEntity ? e->origin : roomNear(game, home_);
     yaw_ = yawBefore_ = homeYaw_;
     patrolAt_ = 0;
     tuning_.capsule = whole_, squeeze_ = 0, gate_ = kNoEntity;

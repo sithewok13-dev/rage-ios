@@ -82,6 +82,7 @@ const char* kUsage =
     "  thumb CLUMSY BOOST          how the bot drives: 0 to 1, and 0 or 1\n"
     "  travel [MAP]                use the way out in front; the next level loads\n"
     "  resume                      save, go on from the file, and compare\n"
+    "  away                        the same at once, as when the app is left in the middle of a fight\n"
     "  things                      what is carried, and the jobs under way\n"
     "  loop                        the job of the first settlement from start to end\n"
     "  story                       after that: the jobs up to the mayor of Wellspring\n"
@@ -115,28 +116,28 @@ const char* const kLoop[] = {
     "visit", "pcinteractions/hagar/dan", "60", "talk", "20",
     "expect", "job", "jobs/wasteland1/hagar/quell_bandit_threat", "COMPLETED", "expect", "item", "playerarmor/arkarmor", "1", "resume", "state",
 };
-// The jobs of the main story after it, up to the mayor of Wellspring, for the most part just along the arrow. The bot
-// does not search the dead, so it is given rounds.
+// The jobs of the main story after it, up to the mayor of Wellspring, just along the arrow.
 const char* const kStory[] = {
     "talk", "60", "answer", "yes", "wait", "1", "talk", "30", "arrow", "200", "talk", "60", "wait", "26", "state", "arrow", "100", "talk", "60", "answer", "yes", "talk", "10", "state", "resume",
     "arrow", "300", "take", "prop_inventory_jobitems_juno_remains_1", "wait", "2", "state", "resume", "arrow", "300", "talk", "60", "state", "resume",
     "arrow", "200", "talk", "90", "state", "resume", "wait", "1", "arrow", "100", "talk", "60", "answer", "yes", "talk", "20", "state", "resume",
     "wait", "1", "state", "arrow", "300", "talk", "60", "answer", "yes", "talk", "30", "state", "resume", "wait", "1", "arrow", "300", "state",
-    "arrow", "60", "travel", "game/wasteland1/dam_facility", "resume", "give", "ammo/pistol/standard", "150", "give", "inventory/health/bandages", "5", "state",
-    "go", "prop_pickup_wasted_garage_wg_alternator_1", "120", "resume", "state", "go", "prop_inventory_jobitems_wg_distributor_1", "150", "resume", "state",
-    "touch", "triggers_trigger_38", "120", "go", "1856,580,-95", "40", "hold", "45", "give", "ammo/pistol/standard", "100", "state", "go", "prop_pickup_wasted_garage_wg_piston_1", "180", "wait", "1",
-    "state", "expect", "job", "jobs/wasteland1/outrigger/retrieve_the_buggy_parts", "READYTOTURNIN", "give", "ammo/pistol/standard", "40", "go", "volume_showgui_1",
-    "120", "state", "travel", "game/wasteland1/wasteland1", "wait", "1", "state", "resume",
+    "arrow", "60", "travel", "game/wasteland1/dam_facility", "resume", "state",
+    "arrow", "400", "state", "take", "prop_pickup_wasted_garage_wg_alternator_1", "wait", "1", "resume",
+    "arrow", "500", "state", "take", "prop_inventory_jobitems_wg_distributor_1", "wait", "1", "resume",
+    "arrow", "500", "state", "take", "prop_pickup_wasted_garage_wg_piston_1", "wait", "1", "resume",
+    "expect", "job", "jobs/wasteland1/outrigger/retrieve_the_buggy_parts", "READYTOTURNIN", "arrow", "300", "move", "1", "0", "0.4",
+    "travel", "game/wasteland1/wasteland1", "wait", "1", "state", "resume",
     "arrow", "300", "talk", "120", "state", "arrow", "20", "take", "prop_inventory_jobitems_towtruckradio_1", "wait", "1", "wait", "15", "state", "resume",
-    "wait", "1", "arrow", "200", "talk", "90", "answer", "yes", "talk", "30", "state", "weapon", "weapon/pistol", "resume", "give", "ammo/pistol/standard", "150",
-    "follow", "90", "board", "drive", "triggers_jobs_testplayer_for_activate_barricade", "240", "drive", "triggers_trigger_45", "60", "drive", "-9600,-15300,150",
-    "200", "state", "leave", "hold", "20", "state", "hunt", "90", "state", "go", "func_mover_4_c4_use_volume_bb", "60", "state", "take",
-    "func_mover_4_c4_use_volume_bb", "state", "wait", "1", "go", "-9900,-15000,150", "20", "hold", "25", "state", "expect", "job",
+    "wait", "1", "arrow", "200", "talk", "90", "answer", "yes", "talk", "30", "state", "weapon", "weapon/pistol", "resume",
+    "follow", "90", "board", "arrow", "400", "state", "take", "func_mover_4_c4_use_volume_bb", "wait", "25", "state", "expect", "job",
     "jobs/wasteland1/hagar/destroy_the_barricade", "READYTOTURNIN", "resume", "state",
     "arrow", "300", "talk", "90", "answer", "yes", "talk", "60", "state", "resume", "wait", "1", "arrow", "600", "state",
     "arrow", "200", "walk", "25720,-24750,1130", "20", "face", "ai_settlers_wellspring_guard1_1", "wait", "0.5", "talk", "60", "state", "wait", "25", "state",
-    "wait", "1", "arrow", "30", "travel", "game/wasteland1/wellspring", "resume", "wait", "1", "state", "arrow", "200", "state", "talk", "60", "state", "expect",
-    "job", "jobs/wasteland1/hagar/dans_message", "COMPLETED", "resume", "state",
+    "wait", "1", "arrow", "30", "travel", "game/wasteland1/wellspring", "resume", "wait", "1", "state",
+    // Out again and back: the gate has to open more than once.
+    "travel", "game/wasteland1/wasteland1", "resume", "wait", "1", "state", "walk", "volume_showgui_wellspring_foot", "20", "travel", "game/wasteland1/wellspring", "resume", "wait", "1",
+    "arrow", "200", "state", "talk", "60", "state", "expect", "job", "jobs/wasteland1/hagar/dans_message", "COMPLETED", "resume", "state",
 };
 // On from the mayor: the town and its shops, the guns for the vehicle, the crater and the doctor over the chasm, up to where
 // this version ends.
@@ -477,10 +478,24 @@ int main(int argc, char** argv) {
         std::printf("%8.2f  drove to %.0f %.0f for %.0f s, up to %.0f km/h, put back %d times\n", s.game->seconds(), double(p.x), double(p.y), s.game->seconds() - begun, double(top), helped);
     };
     // Walks along the marks on the ground; toward somebody to fight, that comes first.
+    // The marks do not know what small things lie about: like anybody, it jumps and steps aside when it gets nowhere.
+    Vec3 stoodAt;
+    double stoodSince = 0, asideUntil = 0;
+    float aside = 1;
     auto along = [&](bool fight) {
         const WayGuide& way = s.game->guide();
-        const Vec3 to = way.line().empty() ? s.game->playerFeet() : way.ahead(s.game->playerFeet(), 90);
-        s.step(fight && s.bot->nearest(true) ? s.bot->toward(to) : s.bot->straight(to));
+        const Vec3 feet = s.game->playerFeet(), to = way.line().empty() ? feet : way.ahead(feet, 90);
+        const double now = s.game->seconds();
+        if (now < stoodSince) stoodSince = asideUntil = now;  // another level
+        if (fight && s.bot->nearest(true)) {
+            stoodAt = feet, stoodSince = now;
+            return s.step(s.bot->toward(to));
+        }
+        GameInput in = s.bot->straight(to);
+        if (length(feet - stoodAt) > 40) stoodAt = feet, stoodSince = now;
+        else if (now - stoodSince > 2) aside = -aside, asideUntil = now + 0.9, stoodSince = now, in.jump = true;
+        if (now < asideUntil) in.right = aside, in.forward = std::min(in.forward, 0.3f);
+        s.step(in);
     };
     // Or in front of somebody behind a desk.
     auto atGoal = [&] {
@@ -828,11 +843,21 @@ int main(int argc, char** argv) {
             }
         } else if (c == "travel") {
             const std::string map = word();
-            const double end = s.game->seconds() + 10;
+            double end = s.game->seconds() + 10;
             // Look about for the sign that has the button.
             while (s.campaign && !s.game->leaving() && s.game->seconds() < end) {
+                if (!s.game->playerAlive()) {
+                    // Shot before the door: that leads back a bit, and the arrow here again.
+                    std::printf("%8.2f  died at the door\n", s.game->seconds());
+                    while (!s.game->playerAlive()) s.step({});
+                    run(0.6f, {});
+                    for (const double tired = s.game->seconds() + 120; !atGoal() && s.game->playerAlive() && s.game->seconds() < tired;) along(true);
+                    end = s.game->seconds() + 10;
+                    continue;
+                }
                 if (s.campaign->story().leaving()) run(0.1f, {});
                 else if (transitionAt(s.game->world(), s.game->playerFeet(), s.game->yaw()) != kNoEntity) press(&GameInput::use);
+                else if (s.game->seconds() > end - 7 && s.game->hud().way && !s.game->driving()) along(false);  // to the very end of the marks
                 else {
                     GameInput in;
                     in.yaw = 0.05f;
@@ -848,14 +873,22 @@ int main(int argc, char** argv) {
             if (!saveFile.empty() && (!s.campaign->write(s.campaign->pack(), error) || !s.campaign->resume(error))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
             if (!s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
             if (s.campaign->map() != map) fail("travel: this is " + s.campaign->map());
-        } else if (c == "resume") {
+        } else if (c == "resume" || c == "away") {
             if (!s.campaign) {
                 fail("resume: only in the campaign");
                 continue;
             }
-            const double end = s.game->seconds() + 45;
+            const double end = s.game->seconds() + (c == "away" ? 0 : 45);
             while ((!s.game->calm() || s.game->hud().reloading) && s.game->seconds() < end) s.step(s.game->driving() ? GameInput() : s.bot->stay());
-            if (!s.game->calm()) fail("resume: no peace for saving");
+            if (c == "away" && !s.game->canLeave()) {
+                fail("away: nothing would be saved");
+                continue;
+            }
+            if (c == "resume" && !s.game->calm()) {
+                // Out of rounds, perhaps. Then it leaves like somebody who puts the phone away.
+                if (s.game->canLeave()) std::printf("%8.2f  left in the middle of a fight\n", s.game->seconds());
+                else fail("resume: no peace for saving");
+            }
             const HudState was = s.game->hud();
             const Vec3 feet = s.game->playerFeet();
             const bool driving = s.game->driving();
