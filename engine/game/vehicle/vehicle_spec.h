@@ -60,6 +60,7 @@ struct VehicleSpec {
 
     // Ours.
     Vec3 centreOfMass{2, 0, 24};
+    float floor = 0;  // z of flat ground under the wheels; only the models of small cars have it elsewhere
     float acceleration = 640;             // from standing, on the flat; gravity is 1066
     float reverseSpeed = 0.35f;           // of the top speed
     float boostAcceleration = 1.7f, boostSpeed = 1.35f;  // factors
