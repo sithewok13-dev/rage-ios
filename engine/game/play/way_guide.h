@@ -63,6 +63,9 @@ private:
     std::vector<Mark> marks_;
     bool known_ = false;
     bool goRound(const NavMesh& nav, const Aabb& box);
+    void keep(const std::vector<Vec3>& before, Vec3 from);
+    std::vector<Aabb> around_, closed_;  // what the last way had to go round
+    bool drove_ = false;
     std::vector<Aabb> inTheWay_;  // closed gates and the like
     NavScratch scratch_;
 };
