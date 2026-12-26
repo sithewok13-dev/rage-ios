@@ -16,6 +16,7 @@ constexpr float kNear = 260;       // the end of the floor to the goal
 constexpr float kDoorStep = 60;    // from the middle of a door to where one stands before and behind it
 constexpr float kLadderSnap = 60, kStandOff = 36, kPlatform = 500, kFromLadder = 4000;
 constexpr float kBody = 14;        // half of somebody, a little less than it is
+constexpr float kDeep = 380;       // a longer fall hurts
 constexpr float kOpens = 40;       // seconds; so much of a detour is better than to wait for something to open
 constexpr float kLift = 5;         // of the marks over the ground
 constexpr float kOnTheWay = 60, kReached = 30;  // from the way last shown, and from a corner of it
@@ -69,6 +70,13 @@ bool WayGuide::onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked,
             options.obstacles = closed->data(), options.obstacleCount = closed->size(), options.throughObstacle = opens;
             NavPath found;
             there = nav.findPath(from, to, options, scratch_, found) && found.complete;
+            bool falls = false;
+            for (size_t i = 1; there && i < found.points.size(); ++i) falls |= found.points[i].move == NavMove::Drop && found.points[i - 1].position.z - found.points[i].position.z > kDeep;
+            if (falls) {
+                NavPath gentler;
+                options.maxDrop = kDeep;
+                if (nav.findPath(from, to, options, scratch_, gentler) && gentler.complete) found = std::move(gentler);
+            }
             if (there || (!close && near(found)) || path.points.empty()) path = std::move(found), close = near(path);
             if (there) break;
         }
@@ -147,9 +155,10 @@ float WayGuide::effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool drivin
     return !driving && straight < kWalkTo && std::fabs(to.z - from.z) < 0.3f * straight ? std::min(sum, straight * 1.3f) : sum;
 }
 
-bool WayGuide::climb(const NavMesh& nav, const std::vector<Ladder>& ladders, Vec3 from, Vec3 to, bool driving, Climb& out) {
+bool WayGuide::climb(const NavMesh& nav, const std::vector<Ladder>& ladders, Vec3 from, Vec3 to, bool driving, bool gently, Climb& out) {
     NavOptions options;
     options.snapDistance = kLadderSnap;
+    if (gently) options.maxDrop = kDeep;
     NavPath path;
     const auto walks = [&](Vec3 a, Vec3 b) {
         if (!nav.empty() && nav.findPath(a, b, options, scratch_, path) && path.complete) return true;
@@ -181,7 +190,10 @@ void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec
     Climb way;
     std::vector<Vec3> walk;
     const bool level = !driving && flat(to - from) < kWalkTo && onFoot(nav, from, to, walk);
-    if (!level && climb(nav, ladders, from, to, driving, way)) {
+    // Rather down a ladder than to fall a long way.
+    bool falls = false;
+    for (size_t i = 1; level && i < walk.size(); ++i) falls |= walk[i - 1].z - walk[i].z > kDeep && flat(walk[i] - walk[i - 1]) < walk[i - 1].z - walk[i].z;
+    if ((!level || falls) && climb(nav, ladders, from, to, driving, falls, way)) {
         // Already on it, or beside it?
         const Vec3 on{way.from.x, way.from.y, from.z};
         const bool climbing = !driving && flat(on - from) < kStandOff + 30 && from.z > std::min(way.from.z, way.to.z) + 20 && from.z < std::max(way.from.z, way.to.z);

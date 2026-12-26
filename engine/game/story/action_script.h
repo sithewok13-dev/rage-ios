@@ -1,5 +1,5 @@
 // Scenes that settlers act out step by step: walk there, say this, wait, open the gate. The level holds them as
-// idTarget_ActionScript entities, whose targets are the actors.
+// idTarget_ActionScript entities, whose targets are the actors, or the spawners that brought them.
 //
 // The World keeps where each scene is, so that it is saved with the level. Who moves the actors is the stage: People,
 // for settlers, which passes enemies on to play/order_part.cpp. Actors that nobody moves only wait and trigger, so

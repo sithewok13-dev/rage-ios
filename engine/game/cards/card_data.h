@@ -64,6 +64,13 @@ std::vector<DeckDef> decksOf(DeclLibrary& decls, const Field& owner);
 // What the player may spend on a deck. The game says so in words only, so the numbers are written down here.
 int deckPoints(int difficulty);
 
+// An easy opponent goes easy on a beginner: whoever cannot fill a deck yet, because all the cards he owns come to fewer
+// points than one may hold, meets only a part of the other's, drawn anew for each game. It is worth up to kEasePoints
+// more than his cards and has no fewer of them than his deck. The data knows nothing of this: with all of the cards of
+// even the weakest deck against him, the set that one starts with would never win.
+constexpr int kEasePoints = 15;
+std::vector<CardDef> easedDeck(std::vector<CardDef> theirs, int difficulty, const std::vector<CardDef>& owned, size_t mine, uint32_t seed);
+
 // The player's deck while it is built. There is one of each card.
 class DeckPlan {
 public:
