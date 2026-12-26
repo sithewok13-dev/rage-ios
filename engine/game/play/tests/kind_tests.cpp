@@ -134,12 +134,12 @@ TEST(heavy_minigun_bursts) {
     h.run(2.2f);
     CHECK(h.count("shootinto") == 1 && h.count("shootcycle") == 1);
     const int early = h.shots;
-    CHECK(early > 0 && h.lastSpread > 3);
+    CHECK(early > 0 && h.lastSpread > 10);
     h.run(1.6f);
-    CHECK(h.lastSpread < 2.5f);
+    CHECK(h.lastSpread < 8.5f);
     h.run(20);
     // Between bursts he rests: at 20 a second he would have fired more than 400.
-    CHECK(h.shots > 100 && h.shots < 330 && h.count("shootout") >= 2);
+    CHECK(h.shots > 90 && h.shots < 330 && h.count("shootout") >= 2);
     // He gives up on whoever hides.
     h.wall = true;
     h.run(2);

@@ -51,6 +51,7 @@ struct KindOrder {
     int side = 0;           // 1 left, -1 right
     bool fire = false;      // one shot now
     float spread = 0;       // degrees, on top of what the weapon has
+    float late = 0;         // the aim trails the enemy by about so many seconds: whoever runs across is missed
     float blow = 0;         // damage of what the clip hits with
     float reach = 0;        // and how far around it, when the clip does not say; 0: only what its events say
     bool low = false;       // crouched

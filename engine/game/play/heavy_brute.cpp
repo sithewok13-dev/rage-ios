@@ -15,7 +15,7 @@ Brute::Brute(const char* name, BruteTable table, ClipSeconds clips) : name_(name
     auto& r = table_.rages;
     r.erase(std::remove_if(r.begin(), r.end(), [&](const std::string& x) { return clips_(x) <= 0; }), r.end());
     for (std::string* s : {&table_.shoot, &table_.into, &table_.cycle, &table_.out, &table_.dodgeLeft, &table_.dodgeRight}) drop(*s);
-    turnRate = table_.turnRate;
+    turnRate = table_.turnRate, order_.late = table_.late;
 }
 
 void Brute::calm() {
@@ -123,6 +123,8 @@ const KindOrder& Brute::decide(const KindSight& s, std::mt19937& rng) {
 // The first shots of a burst go wide: time to get out of the way.
 void Brute::burst(const KindSight& s) {
     order_.spread = table_.wide + (table_.narrow - table_.wide) * std::min(1.0f, in_ / std::max(0.01f, table_.settle));
+    // Twenty rounds a second that all hit would be the end within one: from close by it sprays.
+    if (table_.stray > 0) order_.spread = std::max(order_.spread, std::atan2(table_.stray, std::max(1.0f, s.distance)) * 180 / kPi);
     sinceShot_ += s.dt;
     if (sinceShot_ + 1e-4f < table_.interval) return;
     sinceShot_ = std::min(sinceShot_ - table_.interval, table_.interval);
