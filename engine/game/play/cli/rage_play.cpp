@@ -278,15 +278,31 @@ public:
         return true;
     }
 
+    // Where the player fell, what was left, and who was near.
+    void fell() {
+        const Vec3 at = game->playerFeet();
+        int near = 0;
+        for (const auto& b : game->bandits()) {
+            const Entity* e = b->dead() || !b->fighting() ? nullptr : game->world().get(b->entity());
+            near += e && length(e->origin - at) < 1500;
+        }
+        std::string left;
+        for (const Inventory::Weapon& w : game->inventory().weapons())
+            if (const int n = w.clip + (w.ammo.empty() ? 0 : game->inventory().count(w.ammo)); n > 0) left += ", " + w.name + " " + std::to_string(n);
+        std::printf("%8.2f  fell at (%.0f %.0f %.0f), %d fighting near; left: %d bandages%s\n", game->seconds(), double(at.x), double(at.y), double(at.z), near, game->inventory().bandages(), left.c_str());
+    }
+
     void step(GameInput in) {
         if (gun && game->driving()) in.fire = true;
         in.sprint |= sprint, in.crouch |= crouch, in.aim |= aim;
         if (!watch && game->phase() == Game::Phase::Cinematic && steps % 8 == 0) in.use |= game->hud().prompt == "Skip";
         const auto t = std::chrono::steady_clock::now();
+        const bool alive = game->playerAlive();
         game->step(in);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         total += ms, ++steps, worst = std::max(worst, ms);
         flush();
+        if (alive && !game->playerAlive()) fell();
         std::string error;
         if (campaign && game->takeSaveWish() && !save(error)) std::printf("FAILED to save: %s\n", error.c_str());
         if (sound) {
