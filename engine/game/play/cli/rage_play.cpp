@@ -612,6 +612,12 @@ int main(int argc, char** argv) {
         } else if (c == "talk") {
             const double end = s.game->seconds() + double(number(60));
             People* people = s.game->people();
+            // It may have come to a stop beside them, or looking elsewhere.
+            run(0.5f, {});
+            const Person* who = nullptr;
+            for (const Entity& e : s.game->world().entities())
+                if (const Person* p = people && e.present() ? people->find(e.id) : nullptr; p && length(p->head() - s.game->playerEye()) < (who ? length(who->head() - s.game->playerEye()) : 250.0f)) who = p;
+            for (const double tired = s.game->seconds() + 4; who && people->usable() == kNoEntity && people->subtitle().text.empty() && s.game->seconds() < tired;) s.step(s.bot->meet(who->head()));
             // The first thing said may only be a greeting.
             int quiet = 0;
             bool spoke = false;
