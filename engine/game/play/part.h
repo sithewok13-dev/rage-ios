@@ -35,9 +35,7 @@ public:
     virtual const char* prompt() { return nullptr; }
     virtual std::string subtitle() { return {}; }
 
-    virtual bool failing() const { return false; }  // the mission is lost: nothing may be saved any more
-    virtual bool failed() const { return false; }   // see Game::failed
-
+    virtual bool failed() const { return false; }  // see Game::failed
     // For things from the bag; see Game::usable, useItem and openWorkbench. Only the town does that; town/town_part.cpp.
     virtual std::string usable(Game&, const std::string& /*item*/) { return {}; }
     virtual bool useItem(Game&, const std::string& /*item*/) { return false; }

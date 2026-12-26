@@ -278,15 +278,6 @@ class GuardLogic : public EntityLogic {
     double quiet_ = 0;
 };
 
-// main: after the Authority has moved in, the radios and the music are off.
-class TownLogic : public EntityLogic {
-    void start(World& world, Entity&) override {
-        if (!world.layerOn("lay/job/subway/l4")) return;
-        for (const char* name : {"speaker_116", "speaker_115", "speaker_117", "speaker_13", "speaker_82"})
-            if (const Entity* e = world.find(name)) world.remove(e->id);
-    }
-};
-
 template <class T, class... Args>
 World::Factory make(Args... args) {
     return [=] { return std::make_unique<T>(args...); };
@@ -295,7 +286,6 @@ World::Factory make(Args... args) {
 }  // namespace
 
 void registerSubwayTownClasses(World& w) {
-    w.registerScript("main", make<TownLogic>(), kTown);
     w.registerScript("garage_lift", make<LiftLogic>(), kTown);
     w.registerScript("garage_switch", make<LiftSwitchLogic>(), kTown);
     w.registerScript("onLiftTrigger", make<LiftTriggerLogic>(LiftTriggerLogic::On), kTown);
