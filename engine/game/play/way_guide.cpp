@@ -34,21 +34,38 @@ bool sameBoxes(const std::vector<Aabb>& a, const std::vector<Aabb>& b) {
 
 bool WayGuide::onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& out) {
     if (nav.empty()) return false;
+    for (const size_t n : {locked_.size(), firm_}) {
+        std::vector<Vec3> way;
+        if (!n || !onFootPast(nav, from, to, n, way)) continue;
+        out.insert(out.end(), way.begin(), way.end());
+        return true;
+    }
+    return onFootPast(nav, from, to, 0, out);
+}
+
+// Round the first so many of the locked doors.
+bool WayGuide::onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked, std::vector<Vec3>& out) {
     // Somebody behind a counter is reached well enough.
     const auto near = [&](const NavPath& p) { return !p.points.empty() && flat(p.points.back().position - to) < kNear && std::fabs(p.points.back().position.z - to.z) < 120; };
     // Round what is closed now, if one can get there that way: a gate for vehicles often has a door beside it. Doors are
     // no matter, the way leads through them. And up onto what is waist-high, a railing for one, only where there are no stairs.
     // What has to be opened first is passed as if it stood open, but no more of that than needed.
-    std::vector<std::pair<const std::vector<Aabb>*, float>> rounds{{&inTheWay_, 0.0f}};
-    if (walls_.size() < inTheWay_.size()) rounds.push_back({&walls_, 0.0f});
-    if (!rounds.back().first->empty()) rounds.push_back({rounds.back().first, kOpens});
+    const auto with = [&](std::vector<Aabb> boxes) {
+        boxes.insert(boxes.end(), locked_.begin(), locked_.begin() + std::ptrdiff_t(locked));
+        return boxes;
+    };
+    const std::vector<Aabb> all = with(inTheWay_), walls = with(walls_), shut = with({});
+    std::vector<std::pair<const std::vector<Aabb>*, float>> rounds{{&all, 0.0f}};
+    if (walls_.size() < inTheWay_.size()) rounds.push_back({&walls, 0.0f});
+    if (locked && !inTheWay_.empty()) rounds.push_back({&shut, 0.0f});
+    if (!locked && !rounds.back().first->empty()) rounds.push_back({rounds.back().first, kOpens});
     NavPath path;
     bool there = false, close = false;
     for (int over = 0; over < 2 && !there; ++over)
         for (const auto& [closed, opens] : rounds) {
             NavOptions options;
             options.snapDistance = kSnap;
-            options.moves = (kNavDefaultMoves | navMoveBit(NavMove::Stairs)) & ~(over ? 0 : navMoveBit(NavMove::BarrierUp));
+            options.moves = (kNavDefaultMoves | navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs)) & ~(over ? 0 : navMoveBit(NavMove::BarrierUp));
             options.obstacles = closed->data(), options.obstacleCount = closed->size(), options.throughObstacle = opens;
             NavPath found;
             there = nav.findPath(from, to, options, scratch_, found) && found.complete;

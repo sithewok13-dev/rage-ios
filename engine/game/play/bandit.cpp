@@ -216,7 +216,11 @@ void Bandit::enter(Game& game, State s) {
 Vec3 Bandit::standing(Game& game, Vec3 feet) {
     TraceHit hit;
     if (game.solids().trace(feet + Vec3{0, 0, 10}, feet - Vec3{0, 0, 300}, kShotContents, hit)) return feet;
-    if (!game.solids().trace(feet + Vec3{0, 0, 120}, feet, kShotContents, hit)) return feet;
+    if (!game.solids().trace(feet + Vec3{0, 0, 120}, feet, kShotContents, hit)) {
+        // In a hollow under the floor, from where nobody should fall out of the level.
+        const NavHit floor = game.assets().nav.empty() ? NavHit() : game.assets().nav.nearest(feet, 250);
+        return floor ? floor.position : feet;
+    }
     return hit.position + Vec3{0, 0, 1};
 }
 
@@ -297,10 +301,6 @@ void Bandit::calm(Game& game) {
     patrolAt_ = 0;
     tuning_.capsule = whole_, squeeze_ = 0, gate_ = kNoEntity;
     enter(game, State::Idle);
-}
-
-void Bandit::carried(Game& game) {
-    if (Vec3 to; motion_.grounded && !sits_ && game.solids().carried(Mover::Character, tuning_.capsule, motion_.feet, to)) motion_.feet = to;
 }
 
 void Bandit::sit(Game& game, Vec3 feet, float yaw, bool stands) {
@@ -503,7 +503,6 @@ void Bandit::volley(Game& game, Vec3 from, Vec3 target, float spread) {
         float along = 0;
         const HitBox* part = nullptr;
         const bool met = foe_.alive && meets(game, from, stop, 15, &along, &part);
-        if (met) box = part;
         // A sentry of the player's may stand in between.
         Game::TargetHit other;
         if (Target* t = game.friendOn(from, stop, other); t && (!met || other.fraction * length(stop - from) < along)) {
@@ -512,6 +511,7 @@ void Bandit::volley(Game& game, Vec3 from, Vec3 target, float spread) {
             game.strikeTarget(*t, {weapon_.damage * damageAt(weapon_, length(there - from)), weapon_.harm}, there, dir, entity_);
             continue;
         }
+        if (met) box = part;
         if (n < 3) game.tracer(at, met ? from + dir * along : stop);
         game.strikeThings(from, met ? from + dir * along : stop, weapon_.damage * damageAt(weapon_, length(stop - from)), weapon_.damageDecl, entity_);
         if (met) hurts += weapon_.damage * damageAt(weapon_, along);
@@ -1102,6 +1102,16 @@ void Bandit::squeeze(Game& game, float dt) {
         const LevelSolids::Query solid(game.solids(), mover_, entity_);
         if (!solid.deepest(whole_, motion_.feet, 0.15f * whole_.radius, c)) tuning_.capsule = whole_;
     }
+}
+
+bool Bandit::stands() const { return motion_.grounded && state_ != State::Enter && state_ != State::Traverse; }
+
+void Bandit::carry(World& world, Vec3 by, float turn) {
+    // Home goes along if it is on the same floor.
+    if (std::fabs(home_.z - motion_.feet.z) < 40 && flat(home_ - motion_.feet) < 300) home_ += by;
+    motion_.feet += by;
+    yaw_ += turn;
+    world.setTransform(entity_, motion_.feet, Axis::fromAngles(0, yaw_ * 180 / kPi, 0));
 }
 
 // What one stands on can go away.

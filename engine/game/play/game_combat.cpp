@@ -363,6 +363,8 @@ void Game::useWeapons(const GameInput& in) {
                         if (!e || !e->present() || b->dead() || b->friendly() || c < best || length(d) > def.range || !solids_->sees(eye, b->chest())) continue;
                         best = c, target = b->entity();
                     }
+                    for (const Dummy& d : dummies)
+                        if (const float c = dot(normalize(d.at - eye), look); c >= best && length(d.at - eye) <= def.range) best = c, target = d.entity;
                     if (Bandit* b = banditAt(target)) b->comment(*this, "avoidance.avoidWingstick", 0.6f);
                     // In a curve.
                     dir = normalize(look - rightFromYaw(yaw_) * 0.18f + Vec3{0, 0, 0.03f});
@@ -594,20 +596,21 @@ Vec3 Game::fireRays(const WeaponDef& w, Vec3 eye, Vec3 dir, float spread) {
         } else {
             who = bodyOn(eye, stop, body, kNoEntity);
         }
+        float along = 1;
+        GamePart* part = partOn(eye, stop, along);
         Target* what = targetOn(eye, stop, met);
-        if (what && who && body.fraction < met.fraction) what = nullptr;
-        const Vec3 at = lerp(eye, stop, what ? met.fraction : who ? body.fraction : 1);
+        if (part && ((who && body.fraction <= along) || (what && met.fraction <= along))) part = nullptr;
+        if (what && (part || (who && body.fraction < met.fraction))) what = nullptr;
+        const Vec3 at = lerp(eye, stop, part ? along : what ? met.fraction : who ? body.fraction : 1);
         if (n == 0) first = at;
+        if (part) {
+            part->struck(*this, at, way, w.damage * damageAt(w, length(at - eye)), world_->player());
+            continue;
+        }
         if (what) {
             wall.position = at, wall.normal = met.normal;
             impact(wall, n > 0, false);
             strikeTarget(*what, {w.damage * damageAt(w, length(at - eye)), w.harm}, at, way, world_->player());
-            continue;
-        }
-        float along = 1;
-        if (GamePart* p = partOn(eye, stop, along); p && (!who || along < body.fraction)) {
-            const Vec3 to = lerp(eye, stop, along);
-            p->struck(*this, to, way, w.damage * damageAt(w, length(to - eye)), world_->player());
             continue;
         }
         if (!who) {
@@ -849,7 +852,14 @@ void Game::electrify(const ProjectileDef& def, Vec3 at, EntityId by) {
     }
 }
 
+const Game::Dummy* Game::dummyOf(EntityId id) const {
+    for (const Dummy& d : dummies)
+        if (d.entity == id) return &d;
+    return nullptr;
+}
+
 void Game::caught(const ProjectileDef& def) {
+    if (def.item.empty()) return;
     give(def.item, 1, true);
     sound(def.catchSound.empty() ? "ui/pickup/item" : def.catchSound, playerEye(), uint64_t(world_->player()));
     log("caught " + def.item);

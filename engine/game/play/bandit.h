@@ -41,6 +41,8 @@ public:
     Bandit(Game& game, const Entity& entity);
 
     void step(Game& game, float dt);  // only while the entity is present
+    bool stands() const;               // on a floor that may take it along
+    void carry(World& world, Vec3 by, float turn);
     void show(Game& game);            // the mission brought it in
     void wasSent() { sent_ = alertAtOnce_ && !friendly_ && !turret_; }  // it did so before the game was loaded
     static Vec3 standing(Game& game, Vec3 feet);
@@ -104,7 +106,6 @@ public:
     bool fighting() const { return state_ != State::Idle && state_ != State::Search && state_ != State::Dead; }
     bool threatens() const { return fighting() && foe_.isPlayer && sinceSeen_ < 3; }  // knows where the player is
     Vec3 feet() const { return motion_.feet; }
-    void carried(Game& game);  // by a lift or the like
     Vec3 eye() const { return motion_.feet + Vec3{0, 0, (sits_ && !stands_) || low() ? eyeHeight_ * 0.55f : eyeHeight_}; }
     Vec3 chest() const { return motion_.feet + Vec3{0, 0, eyeHeight_ * (sits_ && !stands_ ? 0.32f : low() ? 0.4f : middle_)}; }
     const Capsule& capsule() const { return tuning_.capsule; }
@@ -342,7 +343,7 @@ private:
     int clip_ = 1;
     float burst_ = 0, pause_ = 0, reload_ = 0, aimTime_ = 0, strafe_ = 0, strafeWait_ = 1, kick_ = 0;
     bool struck_ = false;
-    float strikeFor_ = 0, strikeDamage_ = 0, strikeScale_ = 1;
+    float strikeFor_ = 0, strikeDamage_ = 0, strikeScale_ = 1, lastBlow_ = -1;
     std::string strikeAlias_;
     bool strikeMoves_ = false;
     std::vector<Blow> blows_;
