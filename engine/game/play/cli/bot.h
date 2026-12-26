@@ -30,6 +30,7 @@ public:
     // The nearest thing worth picking up: rounds, bandages, and the dead that nobody has searched.
     bool find(float within, const std::vector<Vec3>& except, Vec3& at) const;
 
+    bool careful = false;  // aims at heads, goes where nobody sees it when hurt, and looks for a view of those it cannot get to
     bool able = false;     // fights as a person does: keeps the trigger of an automatic down, hides when hurt and while it reloads
     bool thrifty = false;  // changes weapon by itself, and keeps out of what would hurt it
 
@@ -44,6 +45,9 @@ private:
     // Live barriers, fire and the like.
     std::vector<Aabb> dangers() const;
     void keepOut(GameInput& in, const std::vector<Aabb>& of) const;
+    // The nearest place it can walk to that no enemy sees (`hidden`), or from which one is to be seen.
+    bool spot(bool hidden, Vec3& at);
+    bool headOf(Bandit& b, Vec3& at) const;
     void turn(GameInput& in, float yaw, float pitch, float rate);
 
     Game& game_;
@@ -60,6 +64,9 @@ private:
     float vain_ = 0, closer_ = 0;
     int tries_ = 0;
     bool noWay_ = false;
+    bool away_ = false, viewing_ = false;
+    Vec3 hide_, view_;
+    float seek_ = 0, viewFor_ = 0;
 };
 
 }  // namespace rage::game

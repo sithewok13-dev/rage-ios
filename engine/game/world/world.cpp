@@ -244,9 +244,16 @@ void World::entityState(StateIo& io, Entity& e) {
         io.enumeration(a.kind, ActorKind::OtherVehicle);
         io.io(a.box.min), io.io(a.box.max), io.io(a.health), io.io(a.maxHealth), io.io(a.dead), io.io(a.inCombat), io.io(a.group);
     }
-    // One that was saved when its class or script had no behaviour yet starts with that as it is.
-    if (e.logic && !(io.reading() && !io.left())) e.logic->state(io);
-    if (e.script && !(io.reading() && !io.left())) e.script->state(io);
+    // One that was saved when its class or script had no behaviour yet starts with that as it is. Then nothing is left but
+    // the flags below, less than the behaviour itself would have written.
+    const auto had = [&](auto& behaviour) {
+        if (!io.reading() || io.left() > 2) return true;
+        StateIo own;
+        behaviour.state(own);
+        return own.bytes().size() < io.left();
+    };
+    if (e.logic && had(*e.logic)) e.logic->state(io);
+    if (e.script && had(*e.script)) e.script->state(io);
     if (!io.reading() || io.left()) io.io(e.activatable);
     if (!io.reading() || io.left()) io.io(e.touchable);
 }

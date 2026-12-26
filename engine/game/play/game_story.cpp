@@ -407,9 +407,16 @@ void Game::findWay() {
         if (l.forGood) shut.push_back(l.box);
     const size_t firm = shut.size();
     for (const auto& k : locks.keys) shut.push_back(k.first);
-    guide_.locked(std::move(shut), firm);
-    const auto plan = [&] { guide_.plan(assets_.roads, assets_.nav, motion_.feet, wayTo_, driving(), ground, solids_->ladders(), narrow, parked, walls); };
-    plan();
+    const auto planPast = [&](const std::vector<Aabb>& beyond) {
+        std::vector<Aabb> all = beyond;
+        all.insert(all.end(), shut.begin(), shut.end());
+        guide_.locked(std::move(all), beyond.size() + firm);
+        guide_.plan(assets_.roads, assets_.nav, motion_.feet, wayTo_, driving(), ground, solids_->ladders(), narrow, parked, walls);
+    };
+    const auto plan = [&] { planPast({}); };
+    if (assets_.roads.empty() && !driving()) planPast(gatesToAvoid());
+    else plan();
+    if (assets_.roads.empty() && !driving()) lookForGates(narrow);
     if (assets_.roads.empty() && !driving()) {
         // A key that lies about comes before the door that it is for.
         const Entity* key = world_->get(wayKey_);
@@ -470,6 +477,54 @@ EntityId Game::leverOnTheWay() const {
                 if (near(line[i], here, p.radius) && near(line[i + 1], there, 2 * p.radius)) return p.lever;  // the line leaves out what one need not walk to
     }
     return kNoEntity;
+}
+
+std::vector<Aabb> Game::gatesToAvoid() {
+    if (!switchesKnown_) {
+        switchesKnown_ = true;
+        for (const Entity& e : world_->entities())
+            if (e.fields.find("scriptObject.playerClip")) switches_.push_back(e.id);
+    }
+    std::vector<EntityId> closed;
+    for (const EntityId id : switches_)
+        if (const Entity* e = world_->get(id); e && Openers::gateOf(*world_, *e)) closed.push_back(id);
+    // Whatever was found out holds until a gate opens or closes, and that there is no other way only around here.
+    if (closed != beyond_.closed || lengthSq(wayTo_ - beyond_.goal) > 1 || (beyond_.noOther && length(motion_.feet - beyond_.from) > 800)) beyond_ = {std::move(closed), {}, wayTo_, motion_.feet, false, 0};
+    std::vector<Aabb> out;
+    for (const EntityId id : beyond_.avoided) out.push_back(solids_->boxOf(Openers::gateOf(*world_, *world_->get(id))->id));
+    return out;
+}
+
+void Game::lookForGates(const std::vector<Aabb>& closed) {
+    if (beyond_.closed.empty() || beyond_.noOther || !guide_.known() || --beyond_.wait > 0) return;
+    beyond_.wait = 6;
+    const auto walks = [&](Vec3 to, const std::vector<Aabb>& round) {
+        NavOptions options;
+        options.snapDistance = 200;
+        options.moves = kNavDefaultMoves | navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
+        options.obstacles = round.data(), options.obstacleCount = round.size();
+        NavPath path;
+        return assets_.nav.findPath(motion_.feet, to, options, wayScratch_, path) && path.complete;
+    };
+    // One at a time, as each takes a while.
+    for (size_t i = 0; i < beyond_.avoided.size(); ++i)
+        if (walks(world_->get(beyond_.avoided[i])->origin, closed)) {
+            beyond_.avoided.erase(beyond_.avoided.begin() + std::ptrdiff_t(i)), beyond_.wait = 0;
+            return;
+        }
+    const std::vector<Aabb> onTheWay = guide_.closed();
+    for (const EntityId id : beyond_.closed) {
+        const Entity& e = *world_->get(id);
+        const Aabb box = solids_->boxOf(Openers::gateOf(*world_, e)->id);
+        if (!box.valid() || std::none_of(onTheWay.begin(), onTheWay.end(), [&](const Aabb& b) { return b.overlaps(box); })) continue;
+        if (std::find(beyond_.avoided.begin(), beyond_.avoided.end(), id) != beyond_.avoided.end()) continue;
+        if (openers_.find(*world_, e, motion_.feet) != kNoEntity || walks(e.origin, closed)) continue;
+        std::vector<Aabb> round{box};
+        for (const EntityId other : beyond_.avoided) round.push_back(solids_->boxOf(Openers::gateOf(*world_, *world_->get(other))->id));
+        beyond_.avoided.push_back(id), beyond_.wait = 0;
+        if (!walks(wayTo_, round)) beyond_.noOther = true, beyond_.avoided.clear(), beyond_.from = motion_.feet;
+        return;
+    }
 }
 
 Game::Locks Game::locksOnTheWay() const {

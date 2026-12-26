@@ -544,6 +544,27 @@ TEST(the_dead_fall_down_even_if_their_clip_leaves_them_standing) {
     CHECK(frame.world.empty());
 }
 
+// Struck down in the middle of his swing, which must not keep him from anything afterwards.
+TEST(a_heavy_comes_again_after_the_player_fell) {
+    MutantRig r({{{-800, -3000, 0}, {-780, 3000, 300}}});
+    r.files["weapon/weapon/club"] = "{ edit = { initialAmmoDecl = \"ammo/c\"; animPrefix = \"heavy\"; } }";
+    const auto still = [](float) { return Vec3{}; };
+    for (const char* c : {"idle", "meleeforward", "ragetaunt_007"}) r.clip(std::string("heavy/combat/") + c, 30, still);
+    r.clip("heavy/relaxed/idle", 30, still);
+    r.clip("heavy/combat/walkforward", 30, [](float t) { return Vec3{117 * t, 0, 0}; });
+    CHECK(r.start(r.mutant("big", {90, 0, 0}, kAware)));
+    r.send("big");
+    const auto swings = [&] { return r.logged("does heavy/combat/meleeforward big"); };
+    for (int i = 0; i < 100 && !swings(); ++i) r.run(0.1);
+    CHECK(swings() > 0);
+    r.game->world().damage(r.game->world().player(), 1e6f, kNoEntity);
+    r.run(0.1);
+    r.game->respawn();
+    const int before = r.logged("does heavy/combat/");
+    r.run(20);
+    CHECK(r.logged("does heavy/combat/") > before + 1);
+}
+
 // The clip goes on for as long as the highest hook needs it; the floor below this one is nearer.
 TEST(who_is_let_down_from_a_hook_stands_on_the_first_floor) {
     MutantRig r({{{300, -100, 80}, {500, 100, 100}}});
