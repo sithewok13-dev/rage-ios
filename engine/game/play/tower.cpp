@@ -105,7 +105,7 @@ public:
         for (const Tower& t : towers_)
             if (!t.fallen && t.there && t.gunner > 0) out.push_back({t.entity, t.seat + Vec3{0, 0, 40}, {}});
     }
-    bool busy() override {
+    bool fighting() override {
         return std::any_of(towers_.begin(), towers_.end(), [](const Tower& t) { return !t.fallen && t.gunner > 0 && t.phase == Tower::Phase::Fire; });
     }
 
