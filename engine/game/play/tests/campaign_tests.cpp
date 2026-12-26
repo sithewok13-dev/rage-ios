@@ -467,6 +467,26 @@ TEST(up_on_a_platform_the_arrow_leads_to_what_brings_the_vehicle_down) {
     CHECK(t.game().hud().way && t.game().wayOpener() == kNoEntity);
 }
 
+TEST(the_arrow_waits_while_somebody_near_fights_the_player) {
+    for (const float far : {500.f, 1600.f}) {
+        Trip t;
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(0, -2000, 0)) + entity("raider", "idAI2", at(far, -200, 0) + facing(-1, 0) + "health = 50;\n" + carries("weapon/pistol"));
+        CHECK(t.enter());
+        t.game().placePlayer({0, -200, 0}, 0);
+        t.game().world().applyJob("m", JobState::Accepted);
+        bool waits = false;
+        for (int i = 0; i < 40; ++i) t.rig.run(0.1), waits |= t.game().hud().wayWaits;
+        CHECK(t.game().hud().way && waits == (far < 1000));
+        // Whoever lies there no longer hinders him.
+        for (const auto& b : t.game().bandits())
+            if (const Entity* e = t.game().world().get(b->entity())) t.game().world().damage(e->id, 500, t.game().world().player());
+        t.rig.run(0.5);
+        CHECK(t.game().hud().way && !t.game().hud().wayWaits);
+    }
+}
+
 // A rail that is there only while the lift moves is not shut for good, so nobody has to go and open it.
 TEST(the_arrow_waits_for_a_lift_that_moves) {
     for (const bool moves : {true, false}) {
@@ -484,6 +504,25 @@ TEST(the_arrow_waits_for_a_lift_that_moves) {
         t.game().world().applyJob("m", JobState::Accepted);
         t.rig.run(12);
         CHECK((t.game().wayOpener() == t.game().world().find("plate")->id) == !moves);
+    }
+}
+
+// Nobody is to walk on over the edge that it hangs above, not even before the arrow knows that he is there.
+TEST(the_way_along_a_zipline_ends_where_one_gets_hold_of_it) {
+    Trip t;
+    t.rig.assets.solids.build(boxes({{{-1000, -600, -50}, {500, 1200, 0}}, {{1500, -600, -350}, {3000, 1200, -300}}}));
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.more = entity("goal", "idInfo", at(2500, 300, -300)) + entity("line", "idProp_Zipline", at(470, 300, 90) + "ziplinePathParams = { travelPath = \"path\"; }") +
+             entity("path", "idInfo", at(470, 300, 90) + "controlPoints = { num = 2; item[0] = { x = 470; y = 300; z = 90; } item[1] = { x = 1600; y = 300; z = -210; } }");
+    CHECK(t.enter());
+    t.game().world().applyJob("m", JobState::Accepted);
+    CHECK(t.game().world().passages().size() == 1);
+    for (const float x : {200.0f, 420.0f, 460.0f}) {
+        t.game().placePlayer({x, 300, 1}, 0);
+        t.rig.run(4);
+        CHECK(t.game().guide().known() && t.game().guide().line().back().x > 2300);
+        CHECK(t.game().wayAhead(90).x < 480 && t.game().wayAhead(300).x < 480);
     }
 }
 

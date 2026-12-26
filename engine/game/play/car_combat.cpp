@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cfloat>
 
+#include "engine/game/play/car_gadgets.h"
 #include "engine/game/play/projectile.h"
 #include "engine/game/world/script_acts.h"
 
@@ -200,6 +201,18 @@ public:
     void marks(Game&, std::vector<Game::Mark>& out) override {
         for (const std::unique_ptr<Rider>& r : riders_)
             if (r->state == Foe::State::Driving) out.push_back({r->entity, r->car.vehicle.middle(), r->car.vehicle.velocity()});
+    }
+    void fire(Game& g, const VehicleWeaponDef& gun, Vec3 from, Vec3 way) override { bullet(g, gun, from, way, g.world().player(), 1, true); }
+    void fling(Game& g, Vec3 at, float radius, float speed, float damage) override {
+        for (const std::unique_ptr<Rider>& r : riders_) {
+            const float d = r->solid() ? distanceTo(r->car.vehicle, at) / std::max(1.0f, radius) : 1;
+            if (d >= 1) continue;
+            Vehicle& v = r->car.vehicle;
+            const Vec3 away = normalize(Vec3{v.middle().x - at.x, v.middle().y - at.y, 0}, {1, 0, 0});
+            // Below its middle and to one side, so that it turns over.
+            v.shove(v.middle() + v.forward() * 20 - Vec3{0, 0, 10}, (away * 0.7f + Vec3{0, 0, 1}) * (speed * (1 - 0.5f * d)));
+            hurt(g, *r, v.middle(), damage * (1 - 0.5f * d), g.world().player(), true);
+        }
     }
     bool shield(Game& g, float amount, Vec3 from, EntityId by) override {
         const Game::Car* car = g.car();
@@ -1199,6 +1212,8 @@ std::set<std::string> vehicleGear(DeclLibrary& decls, const GameAssets& assets, 
     for (const auto& [name, c] : assets.foes) vehicle(*c);
     for (const std::string& u : all)
         for (const std::string& w : weaponsOfUpgrade(decls, u)) weapon(w);
+    if (assets.car)
+        for (const std::string& m : carGadgetModels(decls)) out.insert(m);
     return out;
 }
 

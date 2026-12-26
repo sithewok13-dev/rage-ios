@@ -78,6 +78,28 @@ TEST(a_turret_fights_for_the_player_and_can_be_taken_back) {
     CHECK(r.hud().gadgets == 2 && r.hud().prompt.empty());
 }
 
+TEST(a_booster_does_what_its_upgrades_say) {
+    Yard r;
+    const auto edit = [](const std::string& s) { return "{ edit = { " + s + " } }"; };
+    r.files["authorityboost/inventory/authorityboost/force"] =
+        edit("displayName = \"force\"; duration = 3; boostedDuration = 5; itemEffects = { num = 2; item[0] = { upgradeItem = \"inventory/authorityboostupgrade/hits\"; damageBoostMultiplier = 4; } item[1] = { upgradeItem = \"inventory/authorityboostupgrade/slow\"; bulletTimeScale = 0.35; } }");
+    r.files["authorityboostupgrade/inventory/authorityboostupgrade/hits"] = edit("");
+    r.files["playerarmor/playerarmor/fitter"] = edit("engineerBoost = true;");
+    CHECK(r.start(""));
+    r.game->give("inventory/authorityboost/force", 2);
+    CHECK(!r.game->useItem("inventory/authorityboost/force") && r.game->inventory().count("inventory/authorityboost/force") == 2);
+    r.game->give("inventory/authorityboostupgrade/hits", 1);
+    CHECK(r.game->useItem("inventory/authorityboost/force"));
+    r.run(0.1);
+    CHECK(r.hud().stronger > 2.5f && r.hud().stronger < 3.1f);
+    r.run(4);
+    CHECK(r.hud().stronger == 0 && r.logged("the boost is over") == 1);
+    r.game->give("playerarmor/fitter", 1);  // who makes more of everything
+    CHECK(r.game->useItem("inventory/authorityboost/force"));
+    r.run(0.1);
+    CHECK(r.hud().stronger > 4.5f);
+}
+
 TEST(things_from_the_bag_and_the_button_for_the_last_one) {
     Yard r;
     CHECK(r.start(""));

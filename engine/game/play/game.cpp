@@ -8,10 +8,12 @@
 namespace rage::game {
 namespace {
 
+constexpr float kFightNear = 1000;  // on foot, whoever fights the player from so near
 constexpr float kStep = 1.0f / kTicksPerSecond;
 
 // Chosen by feel: the data does not say how fast people run.
 constexpr float kClimbSpeed = 130, kOverEdge = 0.4f;
+constexpr float kPlayedOnce = 120;  // seconds that a piece of music may take, at a guess
 constexpr const char* kRungSound = "footsteps/boots/ladder_metal";
 constexpr float kRunSpeed = 200, kSprintSpeed = 300, kCrouchSpeed = 95, kGravity = 1066, kJumpHeight = 48;  // a desk in the door of the distillery wants 44
 constexpr float kRadius = 16, kStepHeight = 20;
@@ -98,7 +100,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     options_ = options;
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
-    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), searchOut_ = 0;
+    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.clear(), searchOut_ = 0;
     blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = kNoEntity, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {};
     climbing_ = false, stepOver_ = {};
     complete_ = false;
@@ -176,6 +178,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     useTarget_ = kNoEntity;
     travels_.clear();
     tapped_ = {};
+    musicUntil_ = 0;
     mission_.clear(), music_.clear(), prompt_.clear(), objective_.clear(), title_.clear(), text_.clear(), area_.clear();
 
     // What the level gives a player who starts right here.
@@ -1418,6 +1421,8 @@ void Game::hush(uint64_t owner) { sounds_.push_back({SoundCue::Kind::Stop, {}, {
 
 void Game::music(const std::string& name, bool loop) {
     music_ = loop ? name : "";  // what goes on when the player comes back
+    musicUntil_ = 0;
+    if (!loop && !name.empty()) hasMusic(kPlayedOnce);
     hush(kMusic);
     if (!name.empty()) sounds_.push_back({SoundCue::Kind::Play, name, {}, false, kMusic, {}, loop});
 }
@@ -1519,6 +1524,10 @@ HudState Game::hud() const {
         h.wayYaw = std::remainder(std::atan2(d.y, d.x) - v.yaw, 2 * kPi);
         h.wayMeters = length(wayTo_ - motion_.feet) / kUnitsPerMeter;
         if (wayToCar_) h.wayName = "Your vehicle";
+        h.wayWaits = !driving() && std::any_of(bandits_.begin(), bandits_.end(), [&](const auto& b) {
+            const Entity* e = b->dead() || !b->threatens() ? nullptr : world_->get(b->entity());
+            return e && e->present() && length(b->feet() - motion_.feet) < kFightNear;
+        });
     }
     if (h.driving = driving(); h.driving) {
         h.speed = std::fabs(car_->vehicle.speed()) / kUnitsPerMeter * 3.6f, h.boost = car_->vehicle.boostLeft();

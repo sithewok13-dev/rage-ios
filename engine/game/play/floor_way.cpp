@@ -21,10 +21,11 @@ constexpr size_t kNiche = 12;         // squares that lead nowhere else
 constexpr float kBeforeNiche = 130, kNicheHigh = 100;
 constexpr float kOffTheWay = 150;  // further from the last way it is no use any more
 constexpr float kCarCost = 4;       // so the player walks as far as there is a way
-constexpr float kCarSide = 22;      // half as wide as the bomb car, and a little more
+constexpr float kCarSide = 26;      // half as wide as the bomb car, and a little more
 constexpr float kCarHead = 26;      // the bomb car goes under what is higher than this
 constexpr size_t kMostKnown = 600000;  // pieces, and ways between two places
 constexpr int kPlace = 3;            // as much work as so many rays: what a place costs whose surroundings are known
+constexpr int kLooks = 4;            // looks whether there is a place, as much work as a ray
 constexpr float kSlab = 256, kSlabFrom = 7.3f;  // floors tend to lie at even heights: none is on the edge of a piece
 
 constexpr float kSeam = 0.64f;
@@ -288,7 +289,9 @@ void FloorWay::leaps(int32_t c) {
     const Vec3 at = cells_[size_t(c)].at;
     const float cost = cells_[size_t(c)].cost;
     if (cells_[size_t(c)].car) return;
+    int asked = 0;
     const auto known = [&](int cx, int cy) {
+        ++asked;
         for (int z = -10; z <= 10; ++z)
             if (index_.count(keyOf({middle(cx), middle(cy), at.z + float(z) * 4}))) return true;
         return false;
@@ -320,6 +323,7 @@ void FloorWay::leaps(int32_t c) {
                 }
             }
         }
+    rays_ += asked / kLooks;
 }
 
 int32_t FloorWay::cellAt(Vec3 from) const {
@@ -334,7 +338,7 @@ int32_t FloorWay::cellAt(Vec3 from) const {
                     const auto it = index_.find(keyOf({middle(column(from.x) + x), middle(column(from.y) + y), from.z + float(z) * 4}));
                     if (it == index_.end()) continue;
                     const Cell& c = cells_[size_t(it->second)];
-                    if (const float w = c.cost + 2 * length(c.at - from); c.closed && w < least && goes(from, c.at) && !apart(c.at)) least = w, best = it->second;
+                    if (const float w = c.closed ? c.cost + 2 * length(c.at - from) + barred(from, c.at) : least; w < least && goes(from, c.at) && !apart(c.at)) least = w, best = it->second;
                 }
     };
     look(1, 8, [&](Vec3 a, Vec3 b) { return clear(a + Vec3{0, 0, 40}, b + Vec3{0, 0, 40}); });
@@ -351,7 +355,12 @@ int32_t FloorWay::cellAt(Vec3 from) const {
 void FloorWay::step(Vec3 from, int work) {
     if (!seeking()) return;
     rays_ = 0;
-    if (cellAt(from) >= 0) return;
+    // Whoever stands close to a gate is not behind it.
+    const auto here = [&] {
+        const int32_t c = cellAt(from);
+        return c >= 0 && barred(from, cells_[size_t(c)].at) <= 0;
+    };
+    if (here()) return;
     // Before anybody goes through what never opens, he jumps.
     const auto stuck = [&] { return queue_.empty() || cells_[size_t(queue_.front().second)].cost >= kForGoodCost; };
     while (to_ != To::ByCar && stuck() && leapt_ < cells_.size() && rays_ < work) leaps(int32_t(leapt_++));
@@ -371,7 +380,7 @@ void FloorWay::step(Vec3 from, int work) {
         // It lies in a niche or behind a lid: from before that. Whoever could only fall into it from above does not count.
         if (queue_.empty() && to_ != To::Near && !wide_ && size_t(std::count_if(cells_.begin(), cells_.end(), [&](const Cell& o) { return o.car == (to_ == To::ByCar) && o.at.z < cells_.front().at.z + kNicheHigh; })) < kNiche) wide_ = true, begin(kBeforeNiche, false);
         while (to_ != To::ByCar && stuck() && leapt_ < cells_.size() && rays_ < work) leaps(int32_t(leapt_++));
-        if (!known && lengthSq(cells_[size_t(c)].at - from) < kNear * kNear && cellAt(from) >= 0) return;
+        if (!known && lengthSq(cells_[size_t(c)].at - from) < kNear * kNear && here()) return;
     }
 }
 

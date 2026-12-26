@@ -231,7 +231,7 @@ bool Bot::sightOf(Vec3& thing, Vec3& from) {
                 for (float high : {12.0f, 26.0f, 40.0f}) {
                     const Vec3 to = thing + Vec3{0, 0, high}, d = normalize(to - p - Vec3{0, 0, eye}, {1, 0, 0}), aside = Vec3{-d.y, d.x, 0} * 6.0f;
                     bool open = true;
-                    for (float side : {0.0f, 1.0f, -1.0f}) open = open && game_.solids().sees(p + Vec3{0, 0, eye} + aside * side, to - d * 14.0f);
+                    for (float side : {0.0f, 1.0f, -1.0f}) open = open && game_.solids().sees(p + Vec3{0, 0, eye} + aside * side, to - d * 14.0f) && game_.solids().shootsPast(p + Vec3{0, 0, eye} + aside * side, to - d * 14.0f);
                     if (open) best = length, from = p, seen = to;
                 }
             }
@@ -239,9 +239,46 @@ bool Bot::sightOf(Vec3& thing, Vec3& from) {
     return best < 1e9f;
 }
 
+bool Bot::armed() const {
+    const HudState hud = game_.hud();
+    if (hud.clip + hud.reserve > 0) return true;
+    const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
+    return std::any_of(all.begin(), all.end(), [&](const Inventory::Weapon& w) { return w.clip + (w.ammo.empty() ? 0 : game_.inventory().count(w.ammo)) > 0; });
+}
+
+bool Bot::lies(Vec3 at) const {
+    return std::any_of(game_.world().entities().begin(), game_.world().entities().end(), [&](const Entity& e) { return e.present() && !e.fields.text("inventoryDecl").empty() && length(e.origin - at) < 1; });
+}
+
+bool Bot::rounds(const std::vector<Vec3>& except, Vec3& at) {
+    std::vector<std::string> fit;
+    for (const Inventory::Weapon& w : game_.inventory().weapons()) {
+        WeaponDef def;
+        if (readWeapon(*game_.assets().decls, w.name, def, w.ammo))
+            for (const WeaponDef::Load& l : def.loads) fit.push_back(l.ammo);
+    }
+    const Vec3 feet = game_.playerFeet();
+    NavOptions o;
+    o.snapDistance = 90;
+    o.obstacles = game_.solids().obstacles(Mover::Player).data(), o.obstacleCount = game_.solids().obstacles(Mover::Player).size();
+    float best = 2500;
+    for (const Entity& e : game_.world().entities()) {
+        const std::string item = e.fields.text("inventoryDecl");
+        if (!e.present() || length(e.origin - feet) > best || std::none_of(fit.begin(), fit.end(), [&](const std::string& f) { return sameName(f, item); })) continue;
+        if (std::any_of(except.begin(), except.end(), [&](Vec3 p) { return length(p - e.origin) < 1; })) continue;
+        NavPath way;
+        if (!game_.assets().nav.findPath(feet, e.origin, o, scratch_, way) || way.points.empty() || length(way.points.back().position - e.origin) > 110) continue;
+        float length = 0;
+        for (size_t k = 1; k < way.points.size(); ++k) length += rage::length(way.points[k].position - way.points[k - 1].position);
+        if (length < best) best = length, at = e.origin;
+    }
+    return best < 2500;
+}
+
 GameInput Bot::shootAt(Vec3 thing, Vec3 from) {
     if (!arrived(from, 12)) return toward(from);
     GameInput in;
+    if (const HudState hud = game_.hud(); hud.clip + hud.reserve == 0) return rearm(in), in;
     const Vec3 d = thing - game_.playerEye();
     turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
     trigger_ -= kStep;
