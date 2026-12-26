@@ -469,6 +469,12 @@ Objective Story::objectiveOf(World& world, const std::string& newest) {
         }
         return false;
     };
+    std::set<std::string> maps;
+    for (std::string map : job->names("edit.relevantMaps")) {
+        map = lowerName(map);
+        if (map.compare(0, 5, "maps/") == 0) map.erase(0, 5);
+        maps.insert(map.substr(0, map.find('.')));
+    }
     if (ready) {
         // Whoever takes it, here or outside.
         if (!there(person([&](const Interactions& all) {
@@ -478,7 +484,8 @@ Objective Story::objectiveOf(World& world, const std::string& newest) {
             const std::string who = job->text("edit.completeNPCName");
             for (const Entity& e : world.entities())
                 if (!who.empty() && isFriendly(e) && e.present() && e.fields.text("npcName") == who) return there(&e), o;
-            wayOut(isOpenCountry);
+            // A mission below a town leads back into the town: by what the job names, or else by any way there is.
+            if (!wayOut(isOpenCountry) && !wayOut([&](const std::string& map) { return map != map_ && maps.count(map) != 0; })) wayOut([&](const std::string& map) { return map != map_; });
         }
         return o;
     }
@@ -502,12 +509,6 @@ Objective Story::objectiveOf(World& world, const std::string& newest) {
     }
     if (const Entity* e = byTrigger ? world.find(placeOf(world, o.job)) : nullptr; e && e->present() && !(e->logic && e->logic->idle()) && there(e)) return o;
     // The level it is about, unless this is the one.
-    std::set<std::string> maps;
-    for (std::string map : job->names("edit.relevantMaps")) {
-        map = lowerName(map);
-        if (map.compare(0, 5, "maps/") == 0) map.erase(0, 5);
-        maps.insert(map.substr(0, map.find('.')));
-    }
     if (!maps.count(map_)) wayOut([&](const std::string& map) { return maps.count(map) != 0; });
     return o;
 }
