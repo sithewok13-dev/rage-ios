@@ -25,6 +25,9 @@ const std::vector<StoryStep>& storySteps() {
             {"gate", out, "player_start_wellspring", {{message, taken}}, {}},
             {"mayor", "game/wasteland1/wellspring", "player_start_from_wasteland_foot", {{spring + "hidden/entrance_guard", done}, {spring + "hidden/entrance_open", done}, {message, ready}}, {}},
             {"end", "game/wasteland1/wellspring", "player_start_from_wasteland_foot", {{message, done}}, {}},
+            // Not all that comes before is told here: a start for this one mission.
+            {"vault", "game/wasteland2/plaza", "player_start_from_subway", {{"jobs/wasteland2/subwaytown/raidthegearheadvault", taken}},
+             {{"weapon/regimeshotgun", 1}, {"weapon/regimemachinegun", 1}, {"ammo/shotgun/buckshot_standard", 50}, {"ammo/regimemachinegun/standard", 300}, {"inventory/health/bandages", 10}}},
         };
     }();
     return steps;
