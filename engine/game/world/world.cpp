@@ -135,6 +135,7 @@ World::World(DeclLibrary& decls, JobLog& jobs) : decls_(decls), jobs_(jobs) {
     registerSpawnClasses(*this);
     registerRegimeClasses(*this);
     registerCommonClasses(*this);
+    registerPowersurgeMachineClasses(*this);
 }
 
 // What saveState() writes, taken apart.

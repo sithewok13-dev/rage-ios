@@ -393,6 +393,7 @@ void registerEffectClasses(World& world);   // entities_effects.cpp
 void registerSpawnClasses(World& world);    // entities_spawn.cpp
 void registerRegimeClasses(World& world);   // entities_regime.cpp
 void registerCommonClasses(World& world);   // entities_common2.cpp
+void registerPowersurgeMachineClasses(World& world);  // entities_powersurge_machines.cpp
 
 // Seconds to whole steps, rounded up; at least 1.
 uint64_t ticksFor(double seconds);
