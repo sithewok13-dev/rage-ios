@@ -24,6 +24,7 @@ constexpr const char* kHandsModel = "player/fp_hands.md6";
 
 // Something solid closer to it than this belongs to the thing itself or to what it is fixed to.
 constexpr float kFarOn = 1200;
+constexpr size_t kLately = 60;
 constexpr float kSettlerRadius = 14;
 constexpr float kPushFor = 0.6f;   // seconds of pushing until a settler lets the player by
 constexpr float kUnitsPerMeter = 39.37f;
@@ -75,7 +76,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     options_ = options;
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), silenced_.clear(), objects_.clear();
-    ride_.clear(), doorMiddles_.clear();
+    ride_.clear(), doorMiddles_.clear(), lately_.clear();
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed);
@@ -338,7 +339,13 @@ void Game::step(const GameInput& in) {
     if (Vec3 to; motion_.grounded && playerAlive() && !driving() && !seat_ && ride_.empty() && solids_->carried(Mover::Player, tuning_.capsule, motion_.feet, to)) motion_.feet = to;
     for (const std::unique_ptr<Bandit>& b : bandits_) b->carried(*this);
 
-    if (ticks_ % 60 == 0) buryDead();
+    if (ticks_ % 60 == 0) {
+        buryDead();
+        if (motion_.grounded && playerAlive() && !driving()) {
+            if (lately_.size() >= kLately) lately_.erase(lately_.begin());
+            lately_.push_back({motion_.feet, yaw_});
+        }
+    }
 
     // A quiet moment is a good one to come back to.
     calmFor_ = fighting || !motion_.grounded || !playerAlive() || driving() ? 0 : calmFor_ + kStep;
@@ -675,6 +682,30 @@ void Game::noise(Vec3 at, float radius, const Bandit* by) {
     }
 }
 
+// Levels shut gates behind the player for good. If he falls in the fight that follows, the last quiet place is on the
+// wrong side of one. Then the first place he was at since then that is not shut off takes its part.
+void Game::unlockSafePlace() {
+    if (assets_.nav.empty() || lately_.empty()) return;
+    const Vec3 last = lately_.back().feet;
+    NavOptions open;
+    open.maxDrop = 320;
+    NavOptions now = open;
+    now.obstacles = solids_->obstacles(Mover::Player).data(), now.obstacleCount = solids_->obstacles(Mover::Player).size();
+    NavScratch scratch;
+    NavPath path;
+    const auto leads = [&](Vec3 from, const NavOptions& how) { return assets_.nav.findPath(from, last, how, scratch, path) && path.complete; };
+    // Where the path data know of no way at all they cannot tell.
+    if (!leads(safePlace_, open) || leads(safePlace_, now)) return;
+    const Capsule body{kRadius, kStandHeight};
+    for (const Step& s : lately_) {
+        Contact c;
+        if (!leads(s.feet, now) || LevelSolids::Query(*solids_, Mover::Player, world_->player()).deepest(body, s.feet, 3, c)) continue;
+        safePlace_ = s.feet, safeYaw_ = s.yaw;
+        log("the way back is shut");
+        return;
+    }
+}
+
 void Game::respawn() {
     Entity* self = world_->get(world_->player());
     self->actor->dead = false;
@@ -700,6 +731,8 @@ void Game::respawn() {
         log("respawn");
         return;
     }
+    unlockSafePlace();
+    lately_.clear();
     placePlayer(safePlace_, safeYaw_);
     // The place may have been reached crouching.
     Contact c;
