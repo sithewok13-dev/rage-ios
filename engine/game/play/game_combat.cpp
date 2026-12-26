@@ -29,7 +29,7 @@ void Game::arm() {
     held_ = spare_ = nullptr;
     handsPlayer_ = heldPlayer_ = ClipPlayer();
     gun_ = Gun();
-    flying_.clear();
+    flying_.clear(), launched_.clear();
     switchTo_.clear(), throwing_.clear();
     switchFor_ = blowFor_ = blowAt_ = throwFor_ = throwAt_ = 0, grenadeWait_ = 8;
     combatHeld_ = thrown_ = false;
@@ -659,6 +659,10 @@ bool Game::shootAtPlayer(const WeaponDef& w, Vec3 from, Vec3 dir, EntityId by) {
 // ---- What flies.
 
 void Game::launch(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target) {
+    if (fliesNow_) {
+        if (launched_.size() < 64) launched_.emplace_back(def, thrower, from, velocity, target);
+        return;
+    }
     if (flying_.size() >= 48)
         // Old bolts in the walls make room.
         if (const auto old = std::find_if(flying_.begin(), flying_.end(), [](const Projectile& p) { return p.stuck() && !p.def().delayed; }); old != flying_.end()) flying_.erase(old);

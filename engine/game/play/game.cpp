@@ -360,10 +360,14 @@ void Game::step(const GameInput& input) {
         b->step(*this, kStep);
         fighting += b->threatens();
     }
+    fliesNow_ = true;
     for (size_t i = 0; i < flying_.size();) {
         if (flying_[i].step(*this, kStep)) ++i;
         else flying_.erase(flying_.begin() + std::ptrdiff_t(i));
     }
+    fliesNow_ = false;
+    for (const Projectile& p : std::exchange(launched_, {}))
+        if (flying_.size() < 64) flying_.push_back(p);
     for (Travel& t : travels_) {
         const Entity* e = world_->get(t.entity);
         if (!e) continue;
