@@ -63,10 +63,13 @@ bool readProjectile(DeclLibrary& decls, const std::string& name, ProjectileDef& 
     const bool rocket = body.find("projectile_rocket") != std::string::npos || body.find("projectile_homing") != std::string::npos;
     const bool plasma = body.find("projectile_bfg") != std::string::npos || fx.find("plasma") != std::string::npos || fx.find("pulse") != std::string::npos;
     out.straight = out.sticks || rocket || plasma || client.find("rocket") != std::string::npos;
-    if (const Field* g = info->find("grenadeInfo"); g && out.sticks) {
+    // Every bullet inherits one of these; only with a delay does it mean something.
+    const Field* const g = info->find("grenadeInfo");
+    const bool waits = g && g->number("maxDetonationDelay", 3000) > 0;
+    if (waits && out.sticks) {
         out.delayed = true;
         out.fuse = std::max(0.2f, float(g->number("maxDetonationDelay", 3000)) / 1000);
-    } else if (g) {
+    } else if (waits) {
         out.kind = ProjectileDef::Kind::Grenade;
         out.fuse = std::max(0.2f, float(g->number("maxDetonationDelay", 3000)) / 1000);
         out.speed = std::max(50.0f, float(g->number("maxSpeed", 1500)));
