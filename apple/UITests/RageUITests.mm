@@ -136,6 +136,8 @@
     }
     [_app.buttons[@"Controls"] tap];
     [self slide:@"Look speed" from:0.32 to:1];
+    [self screenshot:@"menu-slider"];
+    NSLog(@"slider status: %@ says %@", NSStringFromCGRect(_app.sliders[@"Look speed"].frame), _app.sliders[@"Look speed"].value);
     XCUIElement* left = _app.buttons[@"Left-handed"];
     for (int i = 0; i < 3 && !left.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
     [left tap];
@@ -189,7 +191,7 @@
     s = [self status];
     XCTAssertTrue([s[@"aiming"] boolValue] && [s[@"crouching"] boolValue]);
     XCTAssertTrue(_app.buttons[@"Scope"].isHittable);
-    [self checkApart:@[ @"Scope", @"Aim", @"Fire", @"Next ammunition", @"Heal", @"Levels" ]];
+    [self checkApart:@[ @"Scope", @"Aim", @"Fire", @"Next ammunition", @"Heal", @"Pause" ]];
     [self screenshot:@"scope"];
     [_app.buttons[@"Jump"] tap];
     [_app.buttons[@"Aim"] tap];
