@@ -11,6 +11,7 @@ constexpr float kStep = 1.0f / kTicksPerSecond;
 
 // Chosen by feel: the data does not say how fast people run.
 constexpr float kClimbSpeed = 130, kOverEdge = 0.4f;
+constexpr float kPlayedOnce = 120;  // seconds that a piece of music may take, at a guess
 constexpr const char* kRungSound = "footsteps/boots/ladder_metal";
 constexpr float kRunSpeed = 200, kSprintSpeed = 300, kCrouchSpeed = 95, kGravity = 1066, kJumpHeight = 48;  // a desk in the door of the distillery wants 44
 constexpr float kRadius = 16, kStepHeight = 20;
@@ -169,6 +170,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     useTarget_ = kNoEntity;
     travels_.clear();
     tapped_ = {};
+    musicUntil_ = 0;
     mission_.clear(), music_.clear(), prompt_.clear(), objective_.clear(), title_.clear(), text_.clear(), area_.clear();
 
     // What the level gives a player who starts right here.
@@ -1338,6 +1340,8 @@ void Game::hush(uint64_t owner) { sounds_.push_back({SoundCue::Kind::Stop, {}, {
 
 void Game::music(const std::string& name, bool loop) {
     music_ = loop ? name : "";  // what goes on when the player comes back
+    musicUntil_ = 0;
+    if (!loop && !name.empty()) hasMusic(kPlayedOnce);
     hush(kMusic);
     if (!name.empty()) sounds_.push_back({SoundCue::Kind::Play, name, {}, false, kMusic, {}, loop});
 }

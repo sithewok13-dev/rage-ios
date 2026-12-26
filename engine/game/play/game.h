@@ -414,6 +414,9 @@ public:
     void hush(uint64_t owner);                                       // stops all of its sounds
     void music(const std::string& name, bool loop);                  // instead of what is playing; empty: none
     const std::string& music() const { return music_; }              // what goes on and on
+    // A piece that is played once, or music of a part's own, is on or may be: the vehicle's has to wait.
+    bool otherMusic() const { return world_->tick() < musicUntil_ || film_.running; }
+    void hasMusic(float seconds) { musicUntil_ = std::max(musicUntil_, world_->tick() + uint64_t(seconds * kTicksPerSecond)); }
     // A shot through the level from a to b that was already found to miss or hit the player.
     void impact(const TraceHit& hit, bool quiet = false, bool mark = true);  // mark: a hole stays there
     void tracer(Vec3 from, Vec3 to, Vec4 tint = {1, 0.85f, 0.5f, 0.8f}, float width = 1.6f);
@@ -645,6 +648,7 @@ private:
     float onEdge_ = 0;  // pushing toward one from above
     Vec3 stepOver_;     // where to, over the upper end of one; zero for not
     std::string stepSound_, painSound_, music_;
+    uint64_t musicUntil_ = 0;
     GameInput tapped_;  // buttons pressed since the last step
     // Movers under way on their splines.
     struct Travel {

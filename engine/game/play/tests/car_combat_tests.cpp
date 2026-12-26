@@ -291,3 +291,38 @@ TEST(what_happened_to_the_vehicles_is_kept) {
     fresh->begin(*again.game);
     CHECK(dynamic_cast<CarCombat&>(*fresh).foes()[0].state == State::Gone);
 }
+
+TEST(the_vehicle_has_music_that_grows_wild_in_a_fight) {
+    Road r;
+    r.assets.car->spec.sounds.music = "calm", r.assets.car->spec.sounds.fightMusic = "wild";
+    CHECK(r.begin(Road::enemy("near", 9000, 0)));
+    r.run(1);
+    CHECK(r.game->music().empty());
+    r.board();
+    r.run(1);
+    CHECK(r.game->music() == "calm");
+    // A piece from elsewhere is not cut off, and it goes on after that.
+    r.game->music("fanfare", false);
+    r.run(20);
+    CHECK(r.game->music().empty());
+    r.game->music("", true);
+    r.run(2);
+    CHECK(r.game->music() == "calm");
+    // What another part lets play on and on stays.
+    r.game->music("drums", true);
+    r.run(3);
+    CHECK(r.game->music() == "drums");
+    r.game->music("", true);
+    r.run(3);
+    CHECK(r.game->music() == "calm");
+    r.game->car()->vehicle.place(r.game->world().find("near")->origin + Vec3{-2500, 0, 0}, 0);
+    for (int i = 0; i < 20 && r.game->music() != "wild"; ++i) r.run(1);
+    CHECK(r.game->music() == "wild");
+    // On foot it is quiet.
+    GameInput out;
+    out.use = true;
+    r.game->car()->vehicle.place(r.game->car()->vehicle.position(), 0);
+    r.run(0.1, out);
+    r.run(2);
+    CHECK(!r.game->driving() && r.game->music().empty());
+}
