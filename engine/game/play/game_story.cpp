@@ -425,6 +425,22 @@ void Game::findWay() {
     // Indoors a straight line through the walls would only mislead.
     if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) return wayKnown_ = false, guide_.clear();
     if (length(wayTo_ - motion_.feet) > kNearGoal || (!driving() && guide_.known())) way_ = guide_.ahead(motion_.feet, driving() ? kRoadAhead : kWalkAhead) + Vec3{0, 0, 40};
+    wayLever_ = driving() ? kNoEntity : leverOnTheWay();
+    if (wayLever_ != kNoEntity) way_ = world_->get(wayLever_)->origin;
+}
+
+// Whoever stands on a lift that is on the way has to set it going.
+EntityId Game::leverOnTheWay() const {
+    const auto near = [](Vec3 p, Vec3 end, float radius) { return std::fabs(p.z - end.z) < 60 && lengthSq(Vec3{p.x - end.x, p.y - end.y, 0}) < radius * radius; };
+    const std::vector<Vec3>& line = guide_.line();
+    for (const World::Passage& p : world_->passages()) {
+        const Entity* lever = world_->get(p.lever);
+        if (!lever || !lever->present() || !world_->promptOf(*lever)) continue;
+        for (const auto& [here, there] : {std::pair{p.a, p.b}, std::pair{p.b, p.a}})
+            for (size_t i = 0; i + 1 < line.size() && near(motion_.feet, here, p.radius); ++i)
+                if (near(line[i], here, p.radius) && near(line[i + 1], there, p.radius)) return p.lever;
+    }
+    return kNoEntity;
 }
 
 Game::Locks Game::locksOnTheWay() const {

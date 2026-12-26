@@ -273,13 +273,14 @@ public:
     // Whether the player sits in his vehicle; some triggers only want that. To be told anew after load().
     void setPlayerDriving(bool driving) { driving_ = driving; }
     bool playerDriving() const { return driving_; }
-    // Where the player looks, for those who want to be looked at. Without it: ahead, at the height of his eyes.
     // Lifts and the like that take whoever stands within `radius` of one end to the other, for finding the way.
     struct Passage {
         Vec3 a, b;
         float radius;
+        EntityId lever = kNoEntity;  // on the lift, that sets it going
     };
     std::vector<Passage>& passages() { return passages_; }
+    // Where the player looks, for those who want to be looked at. Without it: ahead, at the height of his eyes.
     void setPlayerView(Vec3 eye, Vec3 direction) { view_ = {eye, direction}; }
     std::pair<Vec3, Vec3> playerView() const;
     // What the player has, for the classes that ask. Without it the player has nothing.

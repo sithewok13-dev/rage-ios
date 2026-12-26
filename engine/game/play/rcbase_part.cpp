@@ -176,7 +176,7 @@ private:
     // The script moves it from one place to the other; the way for the player leads over it.
     static void addLift(Game& g, const Entity& lift) {
         const Entity *low = g.world().find(lift.fields.text("scriptObject.downPos")), *high = g.world().find(lift.fields.text("scriptObject.upPos"));
-        if (low && high) g.world().passages().push_back({low->origin, high->origin, kLiftWide});
+        if (low && high) g.world().passages().push_back({low->origin, high->origin, kLiftWide, lift.id});
     }
 
     struct Saved {
