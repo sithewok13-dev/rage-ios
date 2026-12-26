@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 #include "engine/game/world/entities.h"
 
@@ -172,6 +173,31 @@ void blast(World& world, Vec3 at, const std::string& damage, EntityId by, float 
     }
 }
 
+void MeshSwitchLogic::activate(World& world, Entity&, EntityId) {
+    int32_t last = 0;
+    for (const Entity& e : world.entities())
+        if (const auto* s = e.className == "idTarget_HideShowMesh" ? dynamic_cast<const MeshSwitchLogic*>(e.logic.get()) : nullptr) last = std::max(last, s->turn_);
+    if (last < 1 << 30) turn_ = last + 1;
+}
+
+std::vector<std::string> hiddenMeshes(const World& world, const Entity& figure) {
+    std::set<std::string> hidden;
+    for (const std::string& m : figure.fields.names("hideMeshes")) hidden.insert(lowerName(m));
+    std::vector<std::pair<int32_t, const Entity*>> switched;
+    for (const Entity& e : world.entities()) {
+        const auto* s = e.className == "idTarget_HideShowMesh" ? dynamic_cast<const MeshSwitchLogic*>(e.logic.get()) : nullptr;
+        if (s && s->turn() > 0 && std::any_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return sameName(t, figure.name); })) switched.emplace_back(s->turn(), &e);
+    }
+    std::sort(switched.begin(), switched.end());  // what came last is how it is
+    for (const auto& [turn, e] : switched) {
+        const std::string mesh = lowerName(e->fields.text("meshName"));
+        if (e->fields.boolean("hide", true)) hidden.insert(mesh);
+        else hidden.erase(mesh);
+    }
+    hidden.erase("");
+    return {hidden.begin(), hidden.end()};
+}
+
 std::vector<EntityId> actorsIn(World& world, const Entity& volume) {
     std::vector<EntityId> in;
     if (!volume.active || !volume.clip) return in;
@@ -270,6 +296,7 @@ void registerCommonClasses(World& w) {
     w.registerClass("idTarget_GiveItem", make<GiveItemLogic>());
     w.registerClass("idElectricBoltEmitter", make<BoltLogic>());
     w.registerClass("idTarget_ShowTargetHealth", make<TargetHealthLogic>());
+    w.registerClass("idTarget_HideShowMesh", make<MeshSwitchLogic>());
     w.registerClass("idTarget_PlayVoiceOver", make<VoiceLogic>());
     w.registerClass("idTarget_RestartMapForMissionFailure", make<SignalLogic>("mission failed"));
     w.registerClass("idTarget_CompleteGame", make<SignalLogic>("game complete"));

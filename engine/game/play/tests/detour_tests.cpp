@@ -43,7 +43,7 @@ NavMesh halls() {
     return out;
 }
 
-float wayOf(Rig& r) {
+float wayOf(Rig& r, bool walled = false) {
     r.assets.nav = halls();
     Story story(*r.assets.decls);
     story.newGame("game/test", "start");
@@ -52,6 +52,8 @@ float wayOf(Rig& r) {
     o.part = [] { return std::make_unique<Goal>(); };
     CHECK(r.start("", o));
     r.run(4);
+    CHECK(r.game->guide().known() != walled);  // it says nothing until it knows better
+    r.run(5);
     CHECK(r.game->guide().known());
     return r.game->guide().length();
 }
@@ -63,5 +65,5 @@ TEST(a_gap_in_the_paths_is_no_reason_for_a_long_way_round) {
     CHECK(wayOf(open) < 500);
     // Behind a wall it is the way.
     Rig walled({{{140, -5000, 0}, {160, 4700, 300}}});
-    CHECK(wayOf(walled) > 9000);
+    CHECK(wayOf(walled, true) > 9000);
 }

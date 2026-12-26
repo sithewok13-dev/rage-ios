@@ -633,6 +633,20 @@ Objective Story::objective(World& world) {
                     if (!item.empty() && e.present() && sameName(e.fields.text("inventoryDecl"), item)) return o.job = name, o.noteKey = c->text("triggerMessage"), there(&e);
             }
         }
+        // One of the main story may go on with somebody who gives the job that ends it, or lead out of here.
+        for (const auto& [name, state] : jobs_.states()) {
+            const bool ready = state == JobState::ReadyToTurnIn;
+            const Field* job = ready || state == JobState::Accepted ? decls_.find("job", name) : nullptr;
+            if (!job || job->text("edit.jobType") != "JOBTYPE_REQUIRED" || !job->list("edit.jobNoteInfo.acceptJobNotes").empty()) continue;
+            std::string who = ready ? job->text("edit.completeNPCName") : "";
+            for (const Field* c : job->list("edit.completion"))
+                if (const Field* last = !ready && who.empty() && jobs_.state(c->text("jobDecl")) == JobState::None ? decls_.find("job", c->text("jobDecl")) : nullptr) who = last->text("edit.completeNPCName");
+            if (who.empty()) continue;
+            for (const Entity& e : world.entities())
+                if (isFriendly(e) && e.present() && !(e.actor && e.actor->dead) && e.fields.text("npcName") == who) return o.job = name, o.personKey = who, there(&e);
+            const char* const marks = ready ? "edit.readyToTurnInMiniMapCompletionEnt" : "edit.acceptedMiniMapTravelEnt";
+            if (firstOf(*job, marks) || (!isOpenCountry(map_) && !job->names(marks).empty() && there(wayOut(world, isOpenCountry)))) return o.job = name, o.personKey = who, true;
+        }
         return false;
     };
     // The newest note, but a job may leave one about another that nobody took. The main story comes first: what is only

@@ -185,6 +185,18 @@ TEST(stairs_are_better_than_a_railing) {
     CHECK(g.known() && g.length() < 1200);
 }
 
+TEST(who_is_on_the_stairs_does_not_go_back_to_their_foot) {
+    AasReach stairs;
+    stairs.type = AasReach::kBarrierUp, stairs.from = 1, stairs.to = 2, stairs.start = {-30, 400, 0}, stairs.end = {30, 400, 0};
+    WayGuide g;
+    const auto back = [&](Vec3 from) {
+        g.plan(RoadNetwork(), twoRooms({stairs}), from, {600, -300, 0}, false, flat);
+        return std::any_of(g.line().begin() + 1, g.line().end(), [&](Vec3 p) { return p.x < from.x; });
+    };
+    CHECK(!back({-10, 405, 5}) && !back({0, 395, 20}));
+    CHECK(back({-10, 300, 0}));  // beside them, he has to
+}
+
 // Two floors 500 apart: off the edge right here, or down the stairs at the other end.
 TEST(it_does_not_send_anyone_down_a_deep_fall) {
     AasFile f;

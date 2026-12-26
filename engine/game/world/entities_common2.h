@@ -30,6 +30,19 @@ private:
     bool going_ = false, broken_ = false;
 };
 
+// idTarget_HideShowMesh: a part of a figure comes or goes, such as the thing in its hand.
+class MeshSwitchLogic : public EntityLogic {
+public:
+    void activate(World& world, Entity& self, EntityId activator) override;
+    void state(StateIo& io) override { io.io(turn_); }
+    int32_t turn() const { return turn_; }  // of those that switch something, which one this was; 0: not yet
+
+private:
+    int32_t turn_ = 0;
+};
+// The parts of a figure that are not to be seen now, in lower case.
+std::vector<std::string> hiddenMeshes(const World& world, const Entity& figure);
+
 // idElectricBoltEmitter: lightning from it to its targets, or along the path that controlPath names.
 class BoltLogic : public EntityLogic {
 public:
