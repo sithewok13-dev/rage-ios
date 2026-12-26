@@ -456,9 +456,11 @@ void Game::findWay() {
             // Nobody goes through steam and fire who can go round it. Some of it comes and goes, but the way need not.
             for (const Entity& e : world_->entities())
                 if (e.active && e.className == "idTrigger_Hurt" && e.clipBounds.valid()) all.push_back({e.clipBounds, false});
+            // One can talk to somebody over a counter or a fence.
+            const bool behind = !key && goal && isFriendly(*goal);
             // What hangs on a pillar is reached from the floor beside it.
             const NavHit beside = !round ? NavHit() : assets_.nav.nearest(wayTo_, 200);
-            floorWay_.seek(assets_.solids, beside ? beside.position : wayTo_, world_->passages(), all, car ? FloorWay::To::ByCar : store ? FloorWay::To::Near : FloorWay::To::There);
+            floorWay_.seek(assets_.solids, beside ? beside.position : wayTo_, world_->passages(), all, car ? FloorWay::To::ByCar : store || behind ? FloorWay::To::Near : FloorWay::To::There);
             std::vector<Vec3> line = floorWay_.way(motion_.feet);
             if (line.empty() && !car) line = floorWay_.meanwhile(motion_.feet);
             if (car && line.empty() && !floorWay_.seeking()) wayNoCar_ = o.entity;  // something has to open first
@@ -481,12 +483,14 @@ void Game::findWay() {
     // Indoors a straight line through the walls would only mislead.
     if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) return wayKnown_ = false, guide_.clear();
     if (length(wayTo_ - motion_.feet) > kNearGoal || (!driving() && guide_.known())) way_ = guide_.ahead(motion_.feet, driving() ? kRoadAhead : kWalkAhead) + Vec3{0, 0, 40};
-    wayLever_ = driving() ? kNoEntity : leverOnTheWay();
+    wayOnto_.reset();
+    wayLever_ = driving() ? kNoEntity : leverOnTheWay(wayOnto_);
     if (wayLever_ != kNoEntity) way_ = world_->get(wayLever_)->origin;
+    else if (wayOnto_) way_ = *wayOnto_ + Vec3{0, 0, 40};
 }
 
 // Whoever stands on a lift that is on the way has to set it going.
-EntityId Game::leverOnTheWay() const {
+EntityId Game::leverOnTheWay(std::optional<Vec3>& onto) const {
     const auto near = [](Vec3 p, Vec3 end, float radius) { return std::fabs(p.z - end.z) < 60 && lengthSq(Vec3{p.x - end.x, p.y - end.y, 0}) < radius * radius; };
     const std::vector<Vec3>& line = guide_.line();
     for (const World::Passage& p : world_->passages()) {
@@ -494,7 +498,15 @@ EntityId Game::leverOnTheWay() const {
         if (!lever || !lever->present() || !world_->promptOf(*lever)) continue;
         for (const auto& [here, there] : {std::pair{p.a, p.b}, std::pair{p.b, p.a}})
             for (size_t i = 0; i + 1 < line.size() && near(motion_.feet, here, p.radius); ++i)
-                if (near(line[i], here, p.radius) && near(line[i + 1], there, 2 * p.radius)) return p.lever;  // the line leaves out what one need not walk to
+                if (near(line[i], here, p.radius) && near(line[i + 1], there, 2 * p.radius)) {  // the line leaves out what one need not walk to
+                    // On the edge beside it one can reach the switch, too, and is left behind.
+                    EntityId on = p.floor == kNoEntity ? kNoEntity : solids_->under(tuning_.capsule, motion_.feet);
+                    for (int n = 0; n < 8 && on != p.floor && on != kNoEntity; ++n) on = world_->get(on) ? world_->get(on)->bindParent : kNoEntity;
+                    if (on == p.floor) return p.lever;
+                    // Only while it is there to get on.
+                    if (const Entity* lift = world_->get(p.floor); lift && std::fabs(lift->origin.z - here.z) < 30) onto = here;
+                    return kNoEntity;
+                }
     }
     return kNoEntity;
 }

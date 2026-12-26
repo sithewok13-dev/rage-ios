@@ -497,3 +497,20 @@ TEST(parts_of_a_figure_come_and_go) {
     r.start("give");
     CHECK((hidden() == std::vector<std::string>{"cup"}));
 }
+
+TEST(the_objective_knows_who_closes_a_job_in_passing) {
+    Rig r(settler("bob", 200) + settler("ben", 500));
+    r.files["jobnotes/note/back"] = "{ edit = { jobDeclReference = \"jobs/long\"; } }";
+    r.files["job/jobs/long"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JOB\"; jobDecl = \"jobs/part\"; } } acceptedMiniMapTravelEnt = { num = 1; item[0] = \"far_away\"; } } }";
+    r.files["job/jobs/part"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; } }";
+    r.files["job/jobs/close"] = "{ edit = { jobType = \"JOBTYPE_DATAMANAGEMENT\"; giveAndCompleteOnApproach = true; preconditions = { num = 1; item[0] = { precondition = \"JOBPRECONDITION_JOB\"; jobDecl = \"jobs/part\"; jobStatus = \"JOBPRECONDITIONSTATUS_READYTOTURNIN\"; } }"
+        " rewards = { num = 1; item[0] = { reward = \"JOBREWARD_JOBCOMPLETION\"; jobDecl = \"jobs/part\"; } } } }";
+    r.files["aiplayerinteraction/talk/ben"] = "{ edit = { approachRadius = 150; departureRadius = 256; interactList = { num = 1; item[0] = { interactName = \"first\"; approachVO = \"hey\"; interactionJob = \"jobs/close\"; } } } }";
+    CHECK(r.enter());
+    r.world->applyJob("jobs/long", JobState::Accepted), r.world->applyJob("jobs/part", JobState::Accepted);
+    r.world->jobs().giveNote("note/back");
+    CHECK(!r.story.objective(*r.world).hasPlace);
+    r.world->applyJob("jobs/part", JobState::ReadyToTurnIn);
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.hasPlace && o.job == "jobs/long" && o.place.x == 500);
+}
