@@ -375,6 +375,8 @@ void Game::step(const GameInput& input) {
             motion_.feet = to;
             yaw_ += turn;
             world_->setTransform(id, to, playerAxis());
+            // It may not come down again for whoever would wake up where it was.
+            if (lengthSq(by) > 0) safePlace_ = to, safeYaw_ = yaw_, safeOn_ = s.floor, safeLocal_ = floor->axis.toLocal(to - floor->origin);
         }
     }
     digest();

@@ -163,6 +163,24 @@ TEST(who_dies_on_a_lift_wakes_up_on_it) {
     CHECK(r.game->playerAlive() && std::fabs(r.game->playerFeet().z - before - 600) < 3);
 }
 
+TEST(who_got_on_a_lift_does_not_wake_up_where_it_was) {
+    Rig r;
+    CHECK(r.start(entity("lift", "idMover", at(0, 0, -60) + "clipModelInfo = { clipModelName = \"test/crate\"; } ")));
+    r.game->placePlayer({-600, 0, 0}, 0);
+    r.run(8);  // the quiet moment is before that
+    r.game->placePlayer({0, 0, 32}, 0);
+    r.run(0.5);
+    const float before = r.game->playerFeet().z;
+    Entity* e = r.game->world().find("lift");
+    MoverLogic* m = moverOf(e);
+    m->setTimes(2, 0.5f, 0.5f), m->moveTo(r.game->world(), *e, e->origin + Vec3{0, 0, 600});
+    r.run(1);
+    r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+    for (int i = 0; i < 20 * 60 && (i < 60 || !r.game->playerAlive()); ++i) r.game->step({});
+    r.run(1);
+    CHECK(r.game->playerAlive() && std::fabs(r.game->playerFeet().z - before - 600) < 3);
+}
+
 TEST(a_lift_lets_go_of_whom_a_script_takes_away) {
     Rig r;
     CHECK(r.start(entity("lift", "idMover", at(0, 0, -60) + "clipModelInfo = { clipModelName = \"test/crate\"; } ") + entity("later", "idTarget_Count", "delay = 0.2; targets = { num = 1; item[0] = \"away\"; } ") +

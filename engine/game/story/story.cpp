@@ -618,7 +618,11 @@ const Entity* Story::wayOut(World& world, const std::function<bool(const std::st
             for (const std::string& t : e.targets)
                 if (const Entity* to = world.find(t); to && to->className == "idTownGarageCamera" && is(lowerName(to->fields.text("wastelandExitMap")))) return &e;
     // Between the sign and the way there may be a test or two, such as whether the player has his vehicle here.
-    for (int between = 0; between < 4; ++between)
+    // Of several, the nearest; but whoever is on the way to one is not sent back for another that is not much nearer.
+    const Entity* player = world.get(world.player());
+    for (int between = 0; between < 4; ++between) {
+        const Entity* best = nullptr;
+        float least = 1e30f;
         for (const Entity& e : world.entities()) {
             if (!transitionAvailable(world, e)) continue;
             std::set<std::string> next(e.targets.begin(), e.targets.end());
@@ -628,9 +632,16 @@ const Entity* Story::wayOut(World& world, const std::function<bool(const std::st
                     if (const Entity* to = world.find(t)) further.insert(to->targets.begin(), to->targets.end());
                 next = std::move(further);
             }
-            for (const std::string& t : next)
-                if (const Entity* to = world.find(t); to && to->className == "idTarget_LevelTransition" && is(lowerName(to->fields.text("mapName")))) return &e;
+            if (std::none_of(next.begin(), next.end(), [&](const std::string& t) {
+                    const Entity* to = world.find(t);
+                    return to && to->className == "idTarget_LevelTransition" && is(lowerName(to->fields.text("mapName")));
+                }))
+                continue;
+            const float far = player ? length(e.origin - player->origin) * (e.id == wayOut_ ? 0.5f : 1) : 0;
+            if (far < least) least = far, best = &e;
         }
+        if (best) return wayOut_ = best->id, best;
+    }
     return nullptr;
 }
 

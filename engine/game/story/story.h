@@ -148,6 +148,7 @@ private:
     static std::string behind(World& world, std::set<std::string> front);
     // The way out of the level to a map for which `is` holds.
     const Entity* wayOut(World& world, const std::function<bool(const std::string& map)>& is) const;
+    mutable EntityId wayOut_ = kNoEntity;  // the one last pointed at
     void applyLayers(const std::vector<JobChange>& changes);
     void handOver(const std::string& job);
     void giveLocalJob(World& world);

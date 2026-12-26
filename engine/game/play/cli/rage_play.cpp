@@ -1045,6 +1045,10 @@ int main(int argc, char** argv) {
                     driveTo(s.game->guide().roadEnd(), end, 8);
                     for (int n = 0; n < 20 && s.game->driving(); ++n) press(&GameInput::use), run(0.3f, {});
                     run(0.6f, {});
+                } else if (const Entity* lever = s.game->world().get(s.game->wayLever())) {
+                    const Vec3 d = lever->origin - s.game->playerFeet();
+                    s.step(length(Vec3{d.x, d.y, 0}) > 80 ? s.bot->straight(lever->origin) : s.bot->reach(lever->origin));
+                    if (s.game->wayLever() == kNoEntity) run(5, {});  // off it goes
                 } else if (atGoal() && s.game->wayOpener() != kNoEntity) {
                     // Right into it, or it is to be used.
                     if (!h.prompt.empty()) press(&GameInput::use), run(1, {});

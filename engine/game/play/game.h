@@ -224,6 +224,7 @@ public:
     };
     const std::vector<Parked>& parked() const { return parked_; }
     People* people() { return people_.get(); }
+    EntityId wayLever() const { return wayLever_; }    // of the lift that the player stands on
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
     const WayGuide& guide() const { return guide_; }
     Story* story() { return options_.story; }
@@ -528,7 +529,8 @@ private:
     WayGuide guide_;
     FloorWay floorWay_;
     EntityId wayKey_ = kNoEntity, wayKeyFor_ = kNoEntity;  // to be fetched first, and what for
-    EntityId wayOpener_ = kNoEntity, wayNoCar_ = kNoEntity;
+    EntityId leverOnTheWay() const;
+    EntityId wayLever_ = kNoEntity, wayOpener_ = kNoEntity, wayNoCar_ = kNoEntity;
     EntityId wayDoor_ = kNoEntity, wayDoorFor_ = kNoEntity;  // one on the way that somebody has to open
     Openers openers_;
     bool bound_ = false;
