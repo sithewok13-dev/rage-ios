@@ -179,6 +179,24 @@ void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec
     mark(driving, floor);
 }
 
+std::vector<Aabb> WayGuide::closed() const {
+    std::vector<Aabb> out;
+    for (const Aabb& box : inTheWay_) {
+        // Neither a step nor what hangs above the head.
+        const Aabb body{{box.min.x, box.min.y, box.min.z - 70}, {box.max.x, box.max.y, box.max.z - 24}};
+        if (!box.valid() || !body.valid() || line_.empty()) continue;
+        // Nor what one stands within, here or there: pieces that lie about are one large box.
+        const auto within = [&](Vec3 p) { return p.x > box.min.x && p.x < box.max.x && p.y > box.min.y && p.y < box.max.y; };
+        if (within(line_.front()) || within(line_.back())) continue;
+        for (size_t i = 1; i < line_.size(); ++i)
+            if (crossesBox(body, line_[i - 1], line_[i])) {
+                out.push_back(box);
+                break;
+            }
+    }
+    return out;
+}
+
 // Leads the line round a vehicle that stands on it. The floor's own search only knows points far apart from each other.
 bool WayGuide::goRound(const NavMesh& nav, const Aabb& box) {
     const auto grown = [&](float by) { return Aabb{{box.min.x - by, box.min.y - by, box.min.z - 100}, {box.max.x + by, box.max.y + by, box.max.z + 60}}; };

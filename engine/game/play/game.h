@@ -475,6 +475,8 @@ private:
     Vec3 way_, wayTo_;  // where to head for now, and in the end
     WayGuide guide_;
     FloorWay floorWay_;
+    std::vector<Aabb> closedWays_;  // where the floor of the characters leads to closedFor_ and is closed now
+    Vec3 closedFor_;
     bool bound_ = false;
     struct Cinematic {
         EntityId camera = kNoEntity;

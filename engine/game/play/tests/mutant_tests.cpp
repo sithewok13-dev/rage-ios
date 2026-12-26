@@ -277,6 +277,24 @@ TEST(a_mutant_without_the_move_stays_below) {
     CHECK(r.logged("traverse") == 0 && r.bandit("m").feet().z < 10);
 }
 
+// Some come out of their hole into another one, beside the floor they know.
+TEST(a_mutant_gets_out_of_a_hole_when_nobody_looks) {
+    for (const bool looks : {false, true}) {
+        std::vector<Box> level{{{-1290, -80, 0}, {-1280, 80, 300}}, {{-1130, -80, 0}, {-1120, 80, 300}}, {{-1290, -90, 0}, {-1120, -80, 300}}, {{-1290, 80, 0}, {-1120, 90, 300}}};
+        if (!looks) level.push_back({{-820, -400, 0}, {-800, 400, 300}});
+        MutantRig r(level);
+        twoFloors(r, "x");
+        CHECK(r.start(r.mutant("m", {-1200, 0, 0}, kAware, 1)));
+        r.game->placePlayer({-300, 0, 0}, kPi);
+        const Bandit& m = r.bandit("m");
+        r.run(3);
+        CHECK(m.feet().x < -1130);
+        r.run(5);
+        CHECK(looks ? m.feet().x < -1130 : m.feet().x > -1040);
+        CHECK(looks || m.fighting());
+    }
+}
+
 TEST(entrances_lead_through_walls_and_onto_the_floor) {
     MutantRig r({{{-600, -300, 0}, {-560, 300, 400}}});
     r.clip("over/through", 40, [](float t) { return Vec3{200 * t, 0, -92 * t}; });

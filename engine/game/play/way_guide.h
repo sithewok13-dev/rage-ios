@@ -30,6 +30,8 @@ public:
 
     // Whether the line follows roads or floor all the way; otherwise its ends are straight.
     bool known() const { return known_; }
+    // What was `inTheWay` and the line still leads through, as the floor knows no way round it.
+    std::vector<Aabb> closed() const;
     const std::vector<Vec3>& line() const { return line_; }  // from the player to the goal
     float length() const;
     // Where a driver gets off, since only a path goes on from there; else the goal itself.

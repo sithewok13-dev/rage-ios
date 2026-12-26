@@ -64,6 +64,9 @@ TEST(a_locked_door_is_walked_round) {
     };
     g.way.seek(g.world, b, {}, shut);
     CHECK(go() > 1200);
+    // Not if the way round is longer than it is worth.
+    g.way.seek(g.world, b, {}, shut, 100);
+    CHECK(go() < 750);
     g.way.seek(g.world, b, {}, {});
     CHECK(go() < 750);
 }
