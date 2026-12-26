@@ -163,6 +163,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     }
     if (story ? !story->entered(*world_) : world_->spawnPlayer(assets_.playerStart) == kNoEntity && world_->spawnPlayer() == kNoEntity)
         return error = assets_.map + ": no place to start", false;
+    if (!world_->stateProblem().empty()) log("the level starts anew: " + world_->stateProblem());
     {
         Entity& self = *world_->get(world_->player());
         placePlayer(self.origin, std::atan2(self.axis.x.y, self.axis.x.x));
