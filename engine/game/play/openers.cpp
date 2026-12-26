@@ -1,0 +1,117 @@
+#include "engine/game/play/openers.h"
+
+#include <algorithm>
+#include <cctype>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace rage::game {
+namespace {
+
+constexpr int kSteps = 12;  // from the door to whoever starts it all
+
+bool letter(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+
+std::string withoutComments(std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size();) {
+        const std::string_view two = s.substr(i, 2);
+        if (two == "//") {
+            i = std::min(s.find('\n', i), s.size());
+        } else if (two == "/*") {
+            const size_t end = s.find("*/", i + 2);
+            i = end == s.npos ? s.size() : end + 2;
+            out += ' ';
+        } else {
+            out += s[i++];
+        }
+    }
+    return out;
+}
+
+// The word that ends before `at`, over any space.
+std::string wordBefore(const std::string& s, size_t at) {
+    while (at > 0 && std::isspace(static_cast<unsigned char>(s[at - 1]))) --at;
+    size_t from = at;
+    while (from > 0 && (letter(s[from - 1]) || s[from - 1] == ':' || s[from - 1] == '.')) --from;
+    return s.substr(from, at - from);
+}
+
+}  // namespace
+
+void Openers::read(std::string_view script) {
+    functions_.clear();
+    const std::string s = withoutComments(script);
+    std::string function;
+    int depth = 0;
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '{') {
+            if (depth++) continue;
+            const size_t close = s.find_last_of(')', i), open = close == s.npos ? s.npos : s.find_last_of('(', close);
+            const size_t before = s.find_last_of(";}", i);
+            function = open == s.npos || (before != s.npos && before > open) ? "" : lowerName(wordBefore(s, open));
+            if (function.find(':') != function.npos) function.clear();  // of an object, which nobody calls by name
+        } else if (s[i] == '}') {
+            depth = std::max(0, depth - 1);
+        } else if (s[i] == '$' && depth && !function.empty()) {
+            size_t end = i + 1;
+            while (end < s.size() && letter(s[end])) ++end;
+            const std::string name = lowerName(s.substr(i + 1, end - i - 1));
+            const size_t at = s.find_first_not_of(" \t", end);
+            bool does = false;
+            if (at != s.npos && s[at] == '.')
+                for (const std::string_view what : {".open", ".activate"})
+                    does |= s.compare(at, what.size(), what) == 0 && at + what.size() < s.size() && !letter(s[at + what.size()]);
+            const size_t open = s.find_last_not_of(" \t", i - 1);
+            does |= open != s.npos && s[open] == '(' && wordBefore(s, open) == "sys.trigger";
+            std::vector<std::string>& all = functions_[name];
+            if (does && std::find(all.begin(), all.end(), function) == all.end()) all.push_back(function);
+            i = end - 1;
+        }
+    }
+    for (auto it = functions_.begin(); it != functions_.end();) it = it->second.empty() ? functions_.erase(it) : std::next(it);
+}
+
+EntityId Openers::find(World& world, const Entity& door, Vec3 from) const {
+    // Who points at whom, the other way round.
+    std::unordered_map<std::string, std::vector<EntityId>> by, calls;
+    for (const Entity& e : world.entities()) {
+        if (!e.active) continue;
+        for (const std::string& t : e.targets) by[lowerName(t)].push_back(e.id);
+        if (const std::string f = e.fields.text("call"); !f.empty()) calls[lowerName(f)].push_back(e.id);
+        for (const char* death : {"aiEditable.death.trigger", "spawnEditable.deathTrigger", "deathTrigger"})
+            if (const std::string t = e.fields.text(death); !t.empty()) by[lowerName(t)].push_back(e.id);
+    }
+    std::unordered_set<EntityId> seen{door.id};
+    std::vector<EntityId> now{door.id};
+    for (int step = 0; step < kSteps && !now.empty(); ++step) {
+        std::vector<EntityId> next;
+        const auto add = [&](const std::unordered_map<std::string, std::vector<EntityId>>& who, const std::string& name) {
+            if (const auto it = who.find(name); it != who.end())
+                for (const EntityId id : it->second)
+                    if (seen.insert(id).second) next.push_back(id);
+        };
+        for (const EntityId id : now) {
+            const std::string name = lowerName(world.get(id)->name);
+            add(by, name);
+            if (const auto f = functions_.find(name); f != functions_.end())
+                for (const std::string& function : f->second) add(calls, function);
+        }
+        EntityId best = kNoEntity;
+        float least = 1e30f;
+        for (const EntityId id : next) {
+            const Entity& e = *world.get(id);
+            if (!e.present()) continue;
+            const bool waits = e.className == "idTrigger" && e.activatable && e.logic && !e.logic->idle();
+            const bool lives = e.actor && e.actor->kind == ActorKind::Ai && !e.actor->dead;
+            if (!waits && !lives && !(e.logic && e.logic->prompt(world, e))) continue;
+            if (const float d = length(e.origin - from); d < least) least = d, best = id;
+        }
+        if (best != kNoEntity) return best;
+        now = std::move(next);
+    }
+    return kNoEntity;
+}
+
+}  // namespace rage::game

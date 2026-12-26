@@ -21,8 +21,8 @@ public:
     };
 
     // Does nothing while the goal stays about where it was. Through what is `shut` it only goes when there is no
-    // other way.
-    void seek(const SolidWorld& world, Vec3 goal, const Links& lifts, const std::vector<Shut>& shut = {});
+    // other way. `fromAfar`: one need not get there, only to the fence round it.
+    void seek(const SolidWorld& world, Vec3 goal, const Links& lifts, const std::vector<Shut>& shut = {}, bool fromAfar = false);
     void clear();
     // Goes on looking until `from` is reached, but casts no more than about this many rays.
     void step(Vec3 from, int rays);
@@ -55,7 +55,7 @@ private:
 
     const SolidWorld* world_ = nullptr;
     Vec3 goal_, from_;
-    bool wide_ = false;
+    bool fromAfar_ = false;
     Links links_;
     std::vector<Shut> shut_;
     std::vector<Cell> cells_;

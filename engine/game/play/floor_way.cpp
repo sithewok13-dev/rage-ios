@@ -14,8 +14,7 @@ constexpr float kFloor = 0.6f;      // how level the ground must be
 constexpr float kAround = 96;       // how near one has to come to the goal
 constexpr float kNear = 320;        // to look whether that was it; more than any lift is wide
 constexpr float kMoved = 120;       // a goal that moved less is still the same
-constexpr float kRoundFence = 400;
-constexpr size_t kFenced = 300;     // a goal with less ground than this around it is fenced in
+constexpr float kRoundFence = 400;  // as far as this from the goal, if the fence has to do
 constexpr size_t kMostCells = 150000;
 
 int column(float v) { return int(std::floor(v / kSquare)); }
@@ -32,14 +31,13 @@ void FloorWay::clear() {
     cells_.clear(), index_.clear(), queue_.clear(), links_.clear(), shut_.clear();
 }
 
-void FloorWay::seek(const SolidWorld& world, Vec3 goal, const Links& lifts, const std::vector<Shut>& shut) {
+void FloorWay::seek(const SolidWorld& world, Vec3 goal, const Links& lifts, const std::vector<Shut>& shut, bool fromAfar) {
     const auto same = [](const Shut& a, const Shut& b) { return a.forGood == b.forGood && lengthSq(a.box.min - b.box.min) + lengthSq(a.box.max - b.box.max) < 1; };
     if (world_ == &world && lengthSq(goal - goal_) < kMoved * kMoved && std::equal(shut.begin(), shut.end(), shut_.begin(), shut_.end(), same)) return;
     clear();
     if (!std::isfinite(goal.x + goal.y + goal.z) || length(goal) > 1e6f) return;
-    world_ = &world, goal_ = goal, links_ = lifts, shut_ = shut;
+    world_ = &world, goal_ = goal, links_ = lifts, shut_ = shut, fromAfar_ = fromAfar;
     for (const Ladder& l : world.ladders()) links_.push_back({l.foot, l.landing, 48});
-    wide_ = false;
     begin(kAround, true);
 }
 
@@ -48,11 +46,11 @@ void FloorWay::begin(float around, bool seen) {
     const int n = int(around / kSquare);
     for (int x = -n; x <= n; ++x)
         for (int y = -n; y <= n; ++y) {
-            Vec3 p{middle(column(goal_.x) + x), middle(column(goal_.y) + y), goal_.z + 50};
+            Vec3 p{middle(column(goal_.x) + x), middle(column(goal_.y) + y), goal_.z + (seen ? 50.0f : 200.0f)};
             const float d = length(Vec3{p.x - goal_.x, p.y - goal_.y, 0});
             if (d > around || (seen && !clear(goal_ + Vec3{0, 0, 50}, p))) continue;
             float up = 0;
-            const Vec3 below = p - Vec3{0, 0, 170};
+            const Vec3 below{p.x, p.y, goal_.z - 120};
             const float t = cast(p, below, &up);
             if (t >= 1 || up < kFloor) continue;
             p.z += (below.z - p.z) * t;
@@ -191,8 +189,7 @@ void FloorWay::step(Vec3 from, int rays) {
         if (std::exchange(cells_[size_t(c)].closed, true)) continue;
         if (cells_.size() > kMostCells) return queue_.clear();
         expand(c);
-        // What is fenced in is reached as far as the fence.
-        if (queue_.empty() && !wide_ && cells_.size() < kFenced) wide_ = true, begin(kRoundFence, false);
+        if (queue_.empty() && std::exchange(fromAfar_, false)) begin(kRoundFence, false);
         if (lengthSq(cells_[size_t(c)].at - from) < kNear * kNear && cellAt(from) >= 0) return;
     }
 }
