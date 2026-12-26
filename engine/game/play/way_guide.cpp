@@ -46,7 +46,7 @@ const std::vector<Aabb>& StaysShut::look(const std::vector<Aabb>& closed, const 
     // Opened, moved or gone.
     shut_.erase(std::remove_if(shut_.begin(), shut_.end(), [&](const Aabb& b) { return !among(all, b); }), shut_.end());
     const Aabb body{feet - Vec3{kBeforeIt, kBeforeIt, 0}, feet + Vec3{kBeforeIt, kBeforeIt, 70}};
-    before_ = std::any_of(closed.begin(), closed.end(), [&](const Aabb& b) { return b.overlaps(body); }) ? before_ + seconds : 0;
+    before_ = std::any_of(closed.begin(), closed.end(), [&](const Aabb& b) { return b.overlaps(body); }) ? before_ + seconds : std::max(0.0f, before_ - seconds / 2);  // whoever rattles at it hops about
     if (before_ >= kWaitsForIt)
         for (const Aabb& b : closed)
             if (!among(shut_, b)) shut_.push_back(b);

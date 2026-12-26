@@ -12,7 +12,7 @@
 namespace rage::game {
 
 // What the way to a goal leads through and stays closed. Much of what is closed opens when somebody comes, so it only
-// counts once the player has stood before it for a while.
+// counts once the player has stood before it for a while, if need be with short breaks.
 class StaysShut {
 public:
     // `closed`: what the way leads through now; `all`: what there is still. Every `seconds`.

@@ -398,6 +398,13 @@ std::vector<Vec3> FloorWay::way(Vec3 from) const {
     std::vector<Vec3> all;
     for (int32_t c = cellAt(from); c >= 0 && !cells_[size_t(c)].car && all.size() <= cells_.size(); c = cells_[size_t(c)].next) all.push_back(cells_[size_t(c)].at);
     if (all.empty()) return out;
+    // Whoever is on a lift that has arrived walks off it, and not back to its middle first.
+    bool off = false;
+    if (all.size() > 1)
+        for (const World::Passage& l : links_)
+            for (const auto& [here, there] : {std::pair{l.a, l.b}, std::pair{l.b, l.a}})
+                off |= lengthSq(all[0] - here) < 1 && lengthSq(all[1] - there) > 1 && clear(from + Vec3{0, 0, 40}, all[1] + Vec3{0, 0, 40});
+    if (off) all.erase(all.begin());
     out.push_back(from);
     // Corners where there are none are taken out, as far as one can see from here.
     size_t i = 0;

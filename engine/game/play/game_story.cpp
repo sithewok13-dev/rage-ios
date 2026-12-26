@@ -455,7 +455,7 @@ void Game::findWay() {
     if (assets_.roads.empty()) {
         std::vector<Vec3> doors;
         for (const Entity& e : world_->entities())
-            if (const DoorLogic* door = e.present() ? doorOf(world_->get(e.id)) : nullptr; door && !door->locked()) doors.push_back(e.clipBounds.valid() ? e.clipBounds.center() : e.origin), doors.back().z = e.origin.z;
+            if (const DoorLogic* door = e.present() ? doorOf(world_->get(e.id)) : nullptr; door && !door->locked() && (door->usable() || door->state() != DoorLogic::State::Closed)) doors.push_back(e.clipBounds.valid() ? e.clipBounds.center() : e.origin), doors.back().z = e.origin.z;
         guide_.doors(std::move(doors));
     }
     guide_.legs([this](Vec3 from, Vec3& to) {
@@ -805,7 +805,7 @@ EntityId Game::blockedBy(const std::vector<Vec3>& line) {
         TraceHit hit;
         EntityId id = kNoEntity;
         if (!solids_->trace(line[i - 1] + Vec3{0, 0, 45}, line[i] + Vec3{0, 0, 45}, kContentsSolid | kContentsPlayerClip, hit, &id) || id == kNoEntity) continue;
-        if (const DoorLogic* door = doorOf(world_->get(id)); door && !door->locked()) continue;  // it is opened by hand
+        if (const DoorLogic* door = doorOf(world_->get(id)); door && !door->locked() && door->usable()) continue;  // it is opened by hand
         if (std::find(blockers_.begin(), blockers_.end(), id) == blockers_.end()) {
             if (blockers_.size() > 30) blockers_.erase(blockers_.begin());
             blockers_.push_back(id);
@@ -999,6 +999,12 @@ bool Game::burns(const Entity& e) {
     return e.className == "idTrigger_Hurt" && e.present() && e.activatable && e.touchable && e.clip && e.clipBounds.valid() && !(e.logic && e.logic->idle());
 }
 
+// Of those with a key, some take it at a button beside them. And a script may leave one shut, but not locked.
+static bool opensByHand(const World& world, const Entity& self, const DoorLogic& door) {
+    if (door.locked() && !door.hasKey(world, self)) return false;
+    return door.usable();
+}
+
 Game::Locks Game::locksOnTheWay() {
     Locks out;
     const std::deque<Entity>& all = world_->entities();
@@ -1016,7 +1022,7 @@ Game::Locks Game::locksOnTheWay() {
     for (const Entity& e : all)
         if (const DoorLogic* d = e.present() ? dynamic_cast<const DoorLogic*>(e.logic.get()) : nullptr; d && d->state() == DoorLogic::State::Open) {
             if (const Aabb box = solids_->boxOf(e.id); box.valid()) out.open.push_back(box);
-        } else if (d && d->locked() && d->state() == DoorLogic::State::Closed && !(d->hasKey(*world_, e) && (d->usable() || e.fields.text("requiredKey").empty())))  // the key may be for a button beside it
+        } else if (d && d->state() == DoorLogic::State::Closed && !opensByHand(*world_, e, *d))
             if (const Aabb box = solids_->boxOf(e.id); box.valid()) {
                 if (const EntityId key = lying(e.fields.text("requiredKey")); key != kNoEntity) out.keys.push_back({box, key});
                 else out.shut.push_back({box, forGood(e, *d) && lockOn(e) == kNoEntity}), out.doors.push_back(e.id);
