@@ -21,6 +21,7 @@ constexpr float kRadius = 16, kStepHeight = 20;
 constexpr float kReach = 110;             // of the use button
 constexpr float kSheet = 48;              // half of what a sheet to use covers
 constexpr float kTakeRadius = 58;         // walking over things picks them up
+constexpr int kPitTraces = 500;                               // a step: all at once it took up to 90 ms
 constexpr float kDeepFall = 150, kPitWide = 500;              // further down than one gets up again; no pit is wider
 constexpr float kTriesAfterFall = 5, kTriesAtAll = 20;       // seconds of walking about there before it is looked at. Guess
 constexpr float kSafeFall = 900;          // units per second
@@ -288,14 +289,13 @@ void Game::checkpoint() {
 }
 
 // Neither the ground nor anything on it leads out of here.
-bool Game::caught() const {
+bool Game::caught(Aabb pit) const {
     if (world_->get(solids_->under(tuning_.capsule, motion_.feet))) return false;  // a lift may go on
-    Aabb pit;
-    if (!isPit([&](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }, motion_.feet, pit)) return false;
     pit.min -= Vec3{90, 90, 60}, pit.max += Vec3{90, 90, 160};
     const auto in = [&](const Aabb& b) {
         return b.valid() && b.max.x > pit.min.x && b.min.x < pit.max.x && b.max.y > pit.min.y && b.min.y < pit.max.y && b.max.z > pit.min.z && b.min.z < pit.max.z;
     };
+    if (!in({motion_.feet, motion_.feet})) return false;  // he got out in the meantime
     for (const Ladder& l : solids_->ladders())
         if (in({l.foot, l.foot}) || in({l.landing, l.landing})) return false;
     for (const World::Passage& p : world_->passages())
@@ -308,12 +308,20 @@ bool Game::caught() const {
 
 void Game::stepFall(float wish) {
     // A game may have been saved down there.
-    if (std::exchange(begins_, false)) fall_ = {}, fall_.at = motion_.feet, fall_.top = motion_.feet.z, fall_.asks = true;
+    if (std::exchange(begins_, false)) fall_ = {}, fall_.at = motion_.feet, fall_.top = motion_.feet.z, fall_.asks = true, pitSearch_.stop();
+    if (pitSearch_.searching()) {
+        if (length(motion_.feet - fall_.at) > kPitWide || !playerAlive()) return pitSearch_.stop();
+        if (pitSearch_.step([&](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }, kPitTraces) == PitSearch::Found::Pit && caught(pitSearch_.reached())) outOfPit();
+        return;
+    }
     if (!fall_.asks) return;
     if (length(motion_.feet - fall_.at) > kPitWide) return void(fall_.asks = false);
     if (wish < 0.5f || !motion_.grounded || (fall_.tried += kStep) < (fall_.known ? kTriesAfterFall : kTriesAtAll)) return;
     fall_.asks = false;
-    if (!caught()) return;
+    if (!world_->get(solids_->under(tuning_.capsule, motion_.feet))) pitSearch_.begin(motion_.feet);
+}
+
+void Game::outOfPit() {
     const Vec3 here = motion_.feet;
     const auto inside = [&](Vec3 p) { return length(p - here) < kPitWide && std::fabs(p.z - here.z) < 100; };
     earlier_.erase(std::remove_if(earlier_.begin(), earlier_.end(), [&](const SafePlace& p) { return inside(p.at); }), earlier_.end());
@@ -722,7 +730,7 @@ void Game::movePlayer(const GameInput& in) {
         fallSpeed_ = 0;
         if (wasInAir && fall_.top - motion_.feet.z > kDeepFall) {
             if (!fall_.asks || !fall_.known) fall_.from = {safePlace_, safeLocal_, safeOn_, safeYaw_};
-            fall_.known = fall_.asks = true, fall_.tried = 0, fall_.at = motion_.feet;
+            fall_.known = fall_.asks = true, fall_.tried = 0, fall_.at = motion_.feet, pitSearch_.stop();
         }
         const Vec3 v{motion_.velocity.x, motion_.velocity.y, 0};
         walked_ += length(v) * kStep;

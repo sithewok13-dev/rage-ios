@@ -698,7 +698,9 @@ private:
     } fall_;
     bool begins_ = false;
     void stepFall(float wish);
-    bool caught() const;
+    bool caught(Aabb pit) const;
+    void outOfPit();  // back up to where he came from
+    PitSearch pitSearch_;
     std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {
         Vec3 feet;
