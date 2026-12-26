@@ -284,6 +284,23 @@ TEST(the_objective_looks_for_who_gives_the_job_before) {
     CHECK(o.job == "jobs/car" && o.hasPlace && o.place.x == 300);
 }
 
+// While something waits to be told, there is somewhere to go, though the newest note knows of no place.
+TEST(the_objective_leads_to_who_takes_what_is_done) {
+    Rig r(settler("bob", 200) + settler("cat", 300));
+    r.files["aiplayerinteraction/talk/cat"] = offer("jobs/show");
+    r.files["job/jobs/show"] = after("");
+    r.files["job/jobs/sponsor"] = "{ edit = { } }";
+    r.files["jobnotes/note/sponsor"] = "{ edit = { jobDeclReference = \"jobs/sponsor\"; } }";
+    CHECK(r.enter());
+    r.world->applyJob("jobs/sponsor", JobState::Accepted);
+    r.world->jobs().giveNote("note/sponsor");
+    r.world->applyJob("jobs/show", JobState::Accepted);
+    CHECK(!r.story.objective(*r.world).hasPlace);  // he is at it
+    r.world->applyJob("jobs/show", JobState::ReadyToTurnIn);
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/sponsor" && o.hasPlace && o.place.x == 300);
+}
+
 TEST(the_objective_finds_what_a_job_asks_for) {
     const std::string box = "clipModelInfo = { clipModelName = \"test/box\"; }\n";
     Rig r(entity("wheel", "idProp2", at(700, 0) + "inventoryDecl = \"item/wheel\";") + entity("gate", "idTrigger", at(900, 0) + box + "triggerFirst = true; targets = { num = 1; item[0] = \"relay\"; }") +

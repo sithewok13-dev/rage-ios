@@ -577,6 +577,12 @@ Objective Story::objective(World& world) {
         const Field* job = decls_.find("job", name);
         if (job && job->text("edit.jobType") == "JOBTYPE_DATAMANAGEMENT" && !job->text("edit.completeNPCName").empty()) firstOf(*job, "edit.acceptedMiniMapTravelEnt");
     }
+    // Or something is done, and somebody here waits to hear of it.
+    for (const auto& [name, state] : jobs_.states()) {
+        if (o.hasPlace || state != JobState::ReadyToTurnIn) continue;
+        const std::string& job = name;  // for the lambda
+        there(person([&](const Interactions& all) { return std::any_of(all.list.begin(), all.list.end(), [&](const Interaction& i) { return sameName(i.job, job) && !i.elsewhere; }); }));
+    }
     // Or it takes another job first, and somebody here has that.
     std::string next;
     int waiting = -1;
