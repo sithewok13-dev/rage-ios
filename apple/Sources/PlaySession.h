@@ -3,6 +3,7 @@
 #import "AudioOutput.h"
 
 #include <memory>
+#include <set>
 #include <string>
 
 #include "engine/game/app/settings.h"
@@ -12,7 +13,7 @@
 class PlaySession {
 public:
     // First three on a background thread, in this order, around loading the level.
-    bool load(const std::string& gameFolder, const std::string& levelId, const rage::game::CarWishes& wishes, bool opening, std::string& error);  // opening: see Campaign::opening()
+    bool load(const std::string& gameFolder, const std::string& levelId, const rage::game::CarWishes& wishes, bool opening, const std::set<std::string>& tripLayers, std::string& error);  // opening: see Campaign::opening()
     void addTo(rage::LoadOptions& options) { assets_.addTo(options); }
     bool bind(rage::Scene& scene, std::string& error);
 
@@ -29,6 +30,7 @@ public:
 
     rage::game::Game& game() { return *game_; }
     const std::string& map() const { return assets_.map; }
+    const std::set<std::string>& tripLayers() const { return tripLayers_; }  // see Campaign::tripLayers()
     bool opening() const { return opening_; }  // whether it has what only the start of the game needs
     const rage::game::GameAssets& assets() const { return assets_; }
     const rage::DynamicFrame& frame() const { return frame_; }
@@ -43,4 +45,5 @@ private:
     rage::DynamicFrame frame_;
     rage::app::Settings settings_;
     bool paused_ = true, opening_ = false;
+    std::set<std::string> tripLayers_;
 };

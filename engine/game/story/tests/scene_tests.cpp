@@ -318,6 +318,83 @@ TEST(the_objective_leads_back_to_who_had_more_to_say) {
     CHECK(o.job == "jobs/radio" && o.personKey == "#bob" && o.hasPlace && o.place.x == 200);
 }
 
+// A job may be over with another one that nobody offers, because it comes as the reward of a third.
+TEST(the_objective_looks_for_who_gives_the_job_before) {
+    Rig r(settler("bob", 200) + settler("cat", 300));
+    r.files["aiplayerinteraction/talk/bob"] = offer("jobs/side"), r.files["aiplayerinteraction/talk/cat"] = offer("jobs/sponsor");
+    r.files["job/jobs/side"] = after("");
+    r.files["job/jobs/sponsor"] = "{ edit = { rewards = { num = 1; item[0] = { reward = \"JOBREWARD_JOBACCEPT\"; jobDecl = \"jobs/race\"; } } } }";
+    r.files["job/jobs/race"] = "{ edit = { } }";
+    r.files["job/jobs/car"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JOB\"; jobDecl = \"jobs/race\"; } } } }";
+    r.files["jobnotes/note/car"] = "{ edit = { jobDeclReference = \"jobs/car\"; } }";
+    CHECK(r.enter());
+    r.world->applyJob("jobs/car", JobState::Accepted);
+    r.world->jobs().giveNote("note/car");
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/car" && o.hasPlace && o.place.x == 300);
+}
+
+// A race wins a car, a sponsor gives the race, and he wants a show to be won first. Its host comes before the way out, and
+// after him the way out, whose level is written in full. Other people's errands do not count.
+TEST(the_objective_leads_to_who_takes_part_of_it) {
+    Rig r(settler("bob", 200) + settler("cat", 300) + entity("door", "idVolume_ShowGui_Leveltransition", at(900, 0) + "targets = { num = 1; item[0] = \"to_town\"; }") +
+          entity("to_town", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/town/town.map\";"));
+    r.files["aiplayerinteraction/talk/bob"] = offer("jobs/errand"), r.files["aiplayerinteraction/talk/cat"] = offer("jobs/show");
+    const auto over = [](const std::string& job) { return "completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JOB\"; jobDecl = \"" + job + "\"; } }"; };
+    r.files["job/jobs/errand"] = r.files["job/jobs/show"] = after("");
+    r.files["job/jobs/race"] = "{ edit = { } }";
+    r.files["job/jobs/sponsor"] = "{ edit = { " + over("jobs/show") + " rewards = { num = 1; item[0] = { reward = \"JOBREWARD_JOBACCEPT\"; jobDecl = \"jobs/race\"; } } } }";
+    r.files["job/jobs/car"] = "{ edit = { " + over("jobs/race") + " acceptedMiniMapTravelEnt = { num = 1; item[0] = \"gate_outside\"; } } }";
+    r.files["jobnotes/note/car"] = "{ edit = { jobDeclReference = \"jobs/car\"; } }";
+    CHECK(r.enter());
+    for (const char* job : {"jobs/errand", "jobs/car", "jobs/sponsor", "jobs/show"}) r.world->applyJob(job, JobState::Accepted);
+    r.world->jobs().giveNote("note/car");
+    r.world->applyJob("jobs/errand", JobState::ReadyToTurnIn), r.world->applyJob("jobs/show", JobState::ReadyToTurnIn);
+    Objective o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/car" && o.hasPlace && o.place.x == 300);
+    r.world->applyJob("jobs/show", JobState::Completed);
+    o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/car" && o.hasPlace && o.place.x == 900);
+    // Where the sponsor's agent is, it is his turn.
+    r.files["aiplayerinteraction/talk/dot"] = offer("jobs/sponsor");
+    Rig there(settler("dot", 400));
+    there.files.insert(r.files.begin(), r.files.end());
+    CHECK(there.enter());
+    for (const char* job : {"jobs/car", "jobs/sponsor"}) there.world->applyJob(job, JobState::Accepted);
+    there.world->jobs().giveNote("note/car");
+    there.world->applyJob("jobs/sponsor", JobState::ReadyToTurnIn);
+    o = there.story.objective(*there.world);
+    CHECK(o.hasPlace && o.place.x == 400);
+    // The race itself is on somebody's list.
+    Rig track(settler("bob", 200) + settler("eve", 500));
+    track.files.insert(r.files.begin(), r.files.end());
+    track.files["aiplayerinteraction/talk/eve"] = "{ edit = { interactList = { num = 1; item[0] = { interactName = \"races\"; raceCircuits = { num = 1; item[0] = \"circuits/a\"; } } } } }";
+    track.files["racecircuit/circuits/a"] = "{ edit = { circuitRaces = { num = 2; item[0] = \"races/one\"; item[1] = \"races/two\"; } } }";
+    track.files["race/races/one"] = "{ edit = { } }";
+    track.files["race/races/two"] = "{ edit = { raceRewards = { num = 1; item[0] = { conditionType = \"REWARD_CONDITION_WIN\"; prizeType = \"RACE_PRIZE_READYTOTURNIN_JOB\"; jobDecl = \"jobs/race\"; } } } }";
+    CHECK(track.enter());
+    for (const char* job : {"jobs/car", "jobs/race"}) track.world->applyJob(job, JobState::Accepted);
+    track.world->jobs().giveNote("note/car");
+    o = track.story.objective(*track.world);
+    CHECK(o.hasPlace && o.place.x == 500);
+}
+
+// Of a place of two levels a job may name only the first, though what it wants lies in the second.
+TEST(what_a_job_asks_for_may_lie_one_level_further_on) {
+    const std::string box = "clipModelInfo = { clipModelName = \"test/box\"; }\n";
+    const auto way = [&](const std::string& name, float x, const std::string& map) {
+        return entity(name, "idVolume_ShowGui_Leveltransition", at(x, 0) + box + "targets = { num = 1; item[0] = \"to_" + name + "\"; }") + entity("to_" + name, "idTarget_LevelTransition", at(0, 0) + "mapName = \"" + map + "\";");
+    };
+    Rig r(way("back", 400, "game/hall") + way("on", 900, "game/town2"));
+    r.files["job/jobs/fetch"] = "{ edit = { relevantMaps = { num = 1; item[0] = \"maps/game/town.map\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"item/wheel\"; } } } }";
+    r.files["jobnotes/note/fetch"] = "{ edit = { jobDeclReference = \"jobs/fetch\"; } }";
+    CHECK(r.enter());
+    r.world->applyJob("jobs/fetch", JobState::Accepted);
+    r.world->jobs().giveNote("note/fetch");
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/fetch" && o.hasPlace && o.place.x == 900);
+}
+
 TEST(the_objective_finds_what_a_job_asks_for) {
     const std::string box = "clipModelInfo = { clipModelName = \"test/box\"; }\n";
     Rig r(entity("wheel", "idProp2", at(700, 0) + "inventoryDecl = \"item/wheel\";") + entity("gate", "idTrigger", at(900, 0) + box + "triggerFirst = true; targets = { num = 1; item[0] = \"relay\"; }") +
@@ -401,6 +478,8 @@ TEST(a_board_offers_one_job_after_the_other) {
     r.people->answer(*r.world, false);
     CHECK(r.people->offer() && r.people->offer()->job == "jobs/b");
     r.people->answer(*r.world, false);
+    CHECK(r.people->offer() && r.people->offer()->job == "jobs/shoot");
+    r.people->answer(*r.world, false);
     CHECK(!r.people->offer());  // that was all
     CHECK(read() == "jobs/a");
     r.people->answer(*r.world, true);
@@ -411,6 +490,8 @@ TEST(a_board_offers_one_job_after_the_other) {
     CHECK(!r.people->offer());  // walked off
     CHECK(read() == "jobs/b");
     r.look({0, 0, 0});
+    r.people->answer(*r.world, true);
+    CHECK(read() == "jobs/shoot");
     r.people->answer(*r.world, true);
     CHECK(r.world->promptOf(board) == nullptr);
 }

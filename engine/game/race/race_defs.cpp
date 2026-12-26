@@ -134,7 +134,7 @@ bool enterRace(DeclLibrary& decls, Story& story, const RaceDef& race, uint32_t s
     return true;
 }
 
-std::optional<RaceTicket> raceTicket(Story& story) {
+std::optional<RaceTicket> raceTicket(DeclLibrary& decls, Story& story) {
     if (!story.visiting()) return std::nullopt;
     const auto& extras = story.extras();
     const auto it = extras.find(kTicket);
@@ -143,6 +143,7 @@ std::optional<RaceTicket> raceTicket(Story& story) {
     RaceTicket t;
     t.state(io);
     if (io.failed() || t.race.empty()) return std::nullopt;
+    if (RaceDef race; readRace(decls, t.race, race) && lowerName(race.map) != story.map()) return std::nullopt;
     return t;
 }
 

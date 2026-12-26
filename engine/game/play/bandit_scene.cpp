@@ -85,7 +85,7 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
     case Kind::Know:
         if (s.entity.empty() || isPlayer(s.entity)) {
             told_.knows = true;
-        } else if (const Entity* e = at(s.entity); e && game.hostile(entity_, e->id)) {
+        } else if (const Entity* e = at(s.entity); e && (goesFor(e->id), game.hostile(entity_, e->id))) {  // the level may make them enemies later
             foe_.id = e->id, foe_.machine = nullptr, foe_.isPlayer = false, foe_.alive = true, foe_.feet = e->origin;
             told_.knows = true;
         }

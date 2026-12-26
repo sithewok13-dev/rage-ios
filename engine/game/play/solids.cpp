@@ -337,7 +337,7 @@ void LevelSolids::lay(Item& i) {
 }
 
 void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
-    items_.clear();
+    items_.clear(), stands_.clear(), standing_.clear();
     listed_ = false;
     std::map<std::string, std::shared_ptr<const SolidShape>> known;
     for (const Entity& e : level.entities()) {
@@ -377,7 +377,7 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
         i.shape = it->second;
         i.blocksPaths = !door && !still;  // characters open doors, and the ways go around what always stands there
         i.solid = !obstacle;
-        i.moves = mover;
+        i.moves = mover, i.still = still;
         i.pushes = mover && !e.fields.boolean("noPush", true);
         place(i, e);
         items_.push_back(std::move(i));
@@ -438,6 +438,15 @@ void LevelSolids::follow(const World& level) {
     for (std::vector<Aabb>& o : obstacles_) o.clear();
     walls_.clear();
     ladders_ = world_.ladders();
+    std::vector<EntityId> stands;
+    for (const Item& i : items_)
+        if (i.present && i.still && i.solid) stands.push_back(i.entity);
+    if (stands != stands_) {
+        stands_ = std::move(stands), ++standingChanges_;
+        standing_.clear();
+        for (const Item& i : items_)
+            if (i.present && i.still && i.solid) standing_.push_back({i.shape, i.origin, i.axis, i.box});
+    }
     for (const Item& i : items_) {
         if (!i.present) continue;
         ladders_.insert(ladders_.end(), i.ladders.begin(), i.ladders.end());

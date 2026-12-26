@@ -20,7 +20,10 @@ const std::vector<StoryStep>& storySteps() {
         std::vector<std::pair<std::string, JobState>> base = before;
         base.insert(base.end(), {{tower, done}, {caches, taken}});
         std::vector<std::pair<std::string, JobState>> worked = before;
-        worked.insert(worked.end(), {{sponsor, done}, {race, done}, {spring + "talktosheriff_afterresupply", done}, {spring + "hidden/delivertoguardtower", done}, {tower, done}, {caches, done}});
+        for (const auto& [job, state] : std::vector<std::pair<std::string, JobState>>{{spring + "talktosheriff_afterresupply", done}, {spring + "hidden/delivertoguardtower", done}, {tower, done}, {caches, done}, {race, done}}) {
+            worked.erase(std::remove_if(worked.begin(), worked.end(), [name = job](const auto& w) { return w.first == name; }), worked.end());
+            worked.emplace_back(job, state);
+        }
         return std::vector<StoryStep>{
             {"start", out, Story::kFirstSpot, {}, {}},
             {"hideout", "game/wasteland1/ghost_hideout", "player_start_from_wasteland", {{quell, taken}},
@@ -69,20 +72,20 @@ const std::vector<StoryStep>& storySteps() {
             {"winner", entrance, "player_start_bashtv_complete", {{contest, ready}}, {}},
             {"letter", town, foot, {{contest, done}, {sponsor, ready}}, {{"inventory/jobitems/letters/sponsorship", 1}}},
             {"race", town, foot, {{sponsor, done}, {race, taken}}, {{"inventory/jobitems/letters/sponsorship", 1}}},
-            // Both sides meet again at the well.
-            {"well_master", town, foot, worked, {}, true},
+            // Both sides meet again at the well: its master asks for help, then the poison goes to the doctor, and his darts to the bar.
+            {"well_master", town, foot, worked, {}},
+            {"well_way", town, foot, {{well, taken}}, {{"ammo/crossbow/electric", 12}}},
             {"hatch", town, foot, {{race, done}, {cuprino, done}, {tower, done}, {caches, done}, {well, taken}},
              {{"inventory/keys/cuprino", 1}, {"ammo/settlermachinegun/standard", 300}, {"ammo/shotgun/buckshot_standard", 40}, {"ammo/crossbow/electric", 12}, {"inventory/health/bandages", 4}},
              false, true},
             {"well", "game/wasteland1/well", "player_start_fromwellspring", {}, {}},
             {"well_back", town, "player_start_well", {{well, ready}}, {{"inventory/jobitems/well_toxin", 1}}},
-            // Its poison goes to the doctor, and his darts to the bar.
-            {"toxin", out, "player_start_wellspring_vehicle", {{spring + "hijackedwell", done}, {spring + "deadlydelivery", ready}}, {{"inventory/jobitems/well_toxin", 1}}},
+            {"toxin", out, "player_start_wellspring_vehicle", {{well, done}, {spring + "deadlydelivery", ready}}, {{"inventory/jobitems/well_toxin", 1}}},
             {"doctor_toxin", "game/wasteland1/scientist", "player_start_from_wasteland", {}, {{"inventory/jobitems/well_toxin", 1}}},
             {"darts", town, foot, {{spring + "deadlydelivery", done}, {spring + "secretdelivery", taken}}, {{"inventory/jobitems/mindcontroldarts", 1}, {"ammo/crossbow/controller", 6}}},
             {"rescue", out, "player_start_wellspring_vehicle", {{spring + "secretdelivery", done}, {rescue, taken}}, {{"inventory/jobitems/keys/authority_access_card", 1}}},
             // The resistance: the captain is free, his drive from the Ark, the data from the Dead City, and away in the airship.
-            {"captain", town, foot, {{rescue, ready}}, {}},
+            {"captain", town, foot, {{well, done}, {rescue, ready}}, {}},
             {"drive", out, "player_start_wellspring_vehicle", {{rescue, done}, {drive, taken}}, {}},
             {"drive_back", town, foot, {{drive, ready}}, {{"inventory/jobitems/id_drive", 1}}},
             {"data", out, "player_start_wellspring_vehicle", {{drive, done}, {data, taken}}, {}},

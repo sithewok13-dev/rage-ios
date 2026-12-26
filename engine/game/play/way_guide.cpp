@@ -20,9 +20,12 @@ constexpr float kBody = 14;        // half of somebody, a little less than it is
 constexpr float kDeep = 380;       // a longer fall hurts
 constexpr float kOpens = 40;       // seconds; so much of a detour is better than to wait for something to open
 constexpr float kLift = 5;         // of the marks over the ground
+constexpr int kAgain = 3;             // times that a way found is taken again before it is looked for anew
 constexpr float kOnTheWay = 60, kReached = 30;  // from the way last shown, and from a corner of it
 constexpr float kOnStretch = 40, kStretchHigh = 48;  // beside, and above or below, the line between the ends of some stairs. Guess
 constexpr float kBesideIt = 80;                 // a parked vehicle
+constexpr float kWalking = 300, kAtCorner = 25; // nobody drives by an arrow this short; and so near he is at a corner
+constexpr float kBeginning = 250;
 constexpr float kClearlyShorter = 0.7f;         // another way has to be, to be shown instead
 
 constexpr float kBeforeIt = 120, kWaitsForIt = 4;  // how near, and for how many seconds, until something counts as closed for good
@@ -205,7 +208,11 @@ bool WayGuide::climb(const NavMesh& nav, const std::vector<Ladder>& ladders, Vec
 
 void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving, const Floor& floor, const std::vector<Ladder>& ladders, const std::vector<Aabb>& inTheWay,
                     const std::vector<Aabb>& parked, const std::vector<Aabb>& walls) {
+    std::vector<Vec3> places = doors_;
+    for (const Ladder& l : ladders) places.push_back(l.foot), places.push_back(l.landing);
+    if (found_.nav == &nav && stillOnIt(from, to, driving, inTheWay, parked, walls, places)) return mark(driving, floor);
     const std::vector<Vec3> before = std::move(line_);
+    bool ladder = false;
     const bool same = !driving && !drove_ && before.size() > 1 && lengthSq(before.back() - to) < 1 && sameBoxes(around_, parked) && sameBoxes(closed_, inTheWay);
     const bool knew = known_;
     line_.clear();
@@ -220,6 +227,7 @@ void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec
     if ((!level || falls) && climb(nav, ladders, from, to, driving, falls, way)) {
         // Already on it, or beside it?
         const Vec3 on{way.from.x, way.from.y, from.z};
+        ladder = true;
         const bool climbing = !driving && flat(on - from) < kStandOff + 30 && from.z > std::min(way.from.z, way.to.z) + 20 && from.z < std::max(way.from.z, way.to.z);
         if (climbing) {
             line_ = {from, on}, known_ = true, roadEnd_ = to;
@@ -245,7 +253,36 @@ void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec
                 return from.x > box.min.x - kBesideIt && from.y > box.min.y - kBesideIt && from.x < box.max.x + kBesideIt && from.y < box.max.y + kBesideIt && std::fabs(from.z - box.center().z) < kLevel;
             })) keep(before, from);
     }
+    found_ = {line_, inTheWay, parked, walls, locked_, std::move(places), &nav, firm_, from, to, roadEnd_, known_, driving, ladder ? 0 : kAgain};
     mark(driving, floor);
+}
+
+bool WayGuide::stillOnIt(Vec3 from, Vec3 to, bool driving, const std::vector<Aabb>& inTheWay, const std::vector<Aabb>& parked, const std::vector<Aabb>& walls, const std::vector<Vec3>& places) {
+    const auto same = [](Vec3 a, Vec3 b) { return lengthSq(a - b) < 1; };
+    if (!std::equal(places.begin(), places.end(), found_.places.begin(), found_.places.end(), same)) return false;
+    if (found_.again <= 0 || found_.driving != driving || found_.line.size() < 2 || lengthSq(found_.to - to) > 1 || found_.forGood != firm_) return false;
+    if (!sameBoxes(found_.locked, locked_) || !sameBoxes(found_.inTheWay, inTheWay) || !sameBoxes(found_.parked, parked) || !sameBoxes(found_.walls, walls)) return false;
+    std::vector<Vec3> line = found_.line;
+    if (!found_.known) {
+        if (lengthSq(from - found_.from) > 100 * 100) return false;
+        line.front() = from;
+    } else {
+        const float wide = driving ? 120.0f : kReached;
+        size_t at = line.size();
+        float best = wide * wide;
+        for (size_t i = 0; i + 1 < line.size() && i < 4; ++i) {
+            const Vec3 e = line[i + 1] - line[i];
+            const float l = e.x * e.x + e.y * e.y, t = l > 0 ? clampf(((from.x - line[i].x) * e.x + (from.y - line[i].y) * e.y) / l, 0, 1) : 0;
+            const Vec3 off = line[i] + e * t - from;
+            if (const float d = off.x * off.x + off.y * off.y; std::fabs(off.z) < kLevel && d < best) best = d, at = i;
+        }
+        if (at + 1 >= line.size()) return false;
+        line.erase(line.begin(), line.begin() + long(at));
+        line.front() = from;
+    }
+    --found_.again;
+    line_ = found_.line = std::move(line), known_ = found_.known, roadEnd_ = found_.roadEnd;
+    return true;
 }
 
 void WayGuide::byLadders(const NavMesh& nav, const std::vector<Ladder>& ladders) {
@@ -366,6 +403,60 @@ void WayGuide::keep(const std::vector<Vec3>& before, Vec3 from) {
 }
 
 // Leads the line round a vehicle that stands on it. The floor's own search only knows points far apart from each other.
+bool WayGuide::wideRound(const Aabb& box, Vec3 a, Vec3 b, bool last, std::vector<Vec3>& out) const {
+    const auto grown = [&](float by) { return Aabb{{box.min.x - by, box.min.y - by, box.min.z - 100}, {box.max.x + by, box.max.y + by, box.max.z + 60}}; };
+    // Whoever leans against it may only go away from it.
+    const auto passes = [&](Vec3 from, Vec3 to) {
+        for (const float by : {kBody, kBody / 2, 0.0f})
+            if (const Aabb g = grown(by); by == 0 || !(from.x > g.min.x && from.x < g.max.x && from.y > g.min.y && from.y < g.max.y)) return !crossesBox(g, from, to);
+        return true;
+    };
+    std::vector<Vec3> places{a};
+    for (const float by : {kBody + 20, kBody + 80, kBody + 160}) {
+        const Aabb g = grown(by);
+        for (const Vec3 p : {Vec3{g.min.x, g.min.y, a.z}, {g.max.x, g.min.y, a.z}, {g.max.x, g.max.y, a.z}, {g.min.x, g.max.y, a.z}}) places.push_back(p);
+    }
+    for (const float far : {60.0f, 130.0f, 220.0f})
+        for (int k = 0; k < 8; ++k) places.push_back(a + Vec3{std::cos(float(k) * kPi / 4), std::sin(float(k) * kPi / 4), 0} * far);
+    const Vec3 on = flat(b - a) > 0 ? b : a;
+    std::vector<float> cost(places.size(), 1e30f);
+    std::vector<size_t> before(places.size(), 0);
+    std::vector<char> done(places.size(), 0);
+    cost[0] = 0;
+    float least = 1e30f;
+    size_t end = 0;
+    for (;;) {
+        size_t at = places.size();
+        for (size_t i = 0; i < places.size(); ++i)
+            if (!done[i] && cost[i] < 1e29f && (at == places.size() || cost[i] < cost[at])) at = i;
+        if (at == places.size() || cost[at] + flat(on - places[at]) >= least) {
+            if (at == places.size()) break;
+            done[at] = 1;
+            continue;
+        }
+        done[at] = 1;
+        if (at && passes(places[at], b)) {
+            Vec3 to = flat(b - places[at]) > kBeginning ? lerp(places[at], b, kBeginning / flat(b - places[at])) : b;
+            if (last || leg_(places[at], to)) {
+                least = cost[at] + flat(b - places[at]), end = at;
+                continue;
+            }
+        }
+        for (size_t i = 1; i < places.size(); ++i) {
+            const float whole = cost[at] + flat(places[i] - places[at]);
+            if (done[i] || whole >= cost[i] || !passes(places[at], places[i])) continue;
+            Vec3 to = places[i];
+            if (!leg_(places[at], to)) continue;
+            cost[i] = whole, before[i] = at;
+            if (at == 0 || places[i].z == a.z) places[i].z = to.z;
+        }
+    }
+    if (!end) return false;
+    for (size_t i = end; i != 0; i = before[i]) out.push_back(places[i]);
+    std::reverse(out.begin(), out.end());
+    return true;
+}
+
 bool WayGuide::goRound(const NavMesh& nav, const Aabb& box) {
     const auto grown = [&](float by) { return Aabb{{box.min.x - by, box.min.y - by, box.min.z - 100}, {box.max.x + by, box.max.y + by, box.max.z + 60}}; };
     const Aabb touch = grown(kBody), round = grown(kBody + 20);
@@ -379,11 +470,19 @@ bool WayGuide::goRound(const NavMesh& nav, const Aabb& box) {
     if (last == 0 || inside(line_[last])) return true;
     const Vec3 a = line_[first], b = line_[last];
     if (inside(a) && flat(a - b) < 60) return true;
-    const Vec3 corners[] = {{round.min.x, round.min.y, a.z}, {round.max.x, round.min.y, a.z}, {round.max.x, round.max.y, a.z}, {round.min.x, round.max.y, a.z}};
+    Vec3 corners[] = {{round.min.x, round.min.y, a.z}, {round.max.x, round.min.y, a.z}, {round.max.x, round.max.y, a.z}, {round.min.x, round.max.y, a.z}};
     NavOptions options;
     options.snapDistance = kLadderSnap;
     options.obstacles = inTheWay_.data(), options.obstacleCount = inTheWay_.size();
-    const auto walks = [&](Vec3 from, Vec3 to) { return nav.empty() || !nav.nearest(from, kLadderSnap) || nav.walkStraight(from, to, options).reached; };
+    const auto walks = [&](Vec3 from, Vec3& to) {
+        if (leg_) return leg_(from, to);
+        return nav.empty() || !nav.nearest(from, kLadderSnap) || nav.walkStraight(from, to, options).reached;
+    };
+    // Of the way on from there only the beginning counts.
+    const auto goesOn = [&](Vec3 from) {
+        Vec3 to = flat(b - from) > kBeginning ? lerp(from, b, kBeginning / flat(b - from)) : b;
+        return last + 1 == line_.size() || walks(from, to);
+    };
     std::vector<Vec3> best;
     float least = 1e30f;
     for (int start = 0; start < 4; ++start) {
@@ -396,7 +495,7 @@ bool WayGuide::goRound(const NavMesh& nav, const Aabb& box) {
             for (int n = 0, at = start; n < 3; ++n) {
                 if (!crossesBox(touch, way.back(), b)) {
                     // What is behind may be out of sight of the floor, as somebody at a counter.
-                    if (far + flat(b - way.back()) < least && (last + 1 == line_.size() || walks(way.back(), b))) least = far + flat(b - way.back()), best = way;
+                    if (far + flat(b - way.back()) < least && goesOn(way.back())) least = far + flat(b - way.back()), best = way;
                     break;
                 }
                 const int next = (at + turn) % 4;
@@ -405,7 +504,7 @@ bool WayGuide::goRound(const NavMesh& nav, const Aabb& box) {
             }
         }
     }
-    if (best.empty()) return false;
+    if (best.empty() && !(leg_ && wideRound(box, a, b, last + 1 == line_.size(), best))) return false;
     line_.erase(line_.begin() + long(first) + 1, line_.begin() + long(last));
     line_.insert(line_.begin() + long(first) + 1, best.begin(), best.end());
     return true;
@@ -473,6 +572,11 @@ Vec3 WayGuide::ahead(Vec3 from, float distance) const {
     for (size_t i = at + 1; i < line_.size(); ++i) {
         const float l = rage::length(line_[i] - p);
         if (l >= distance) return p + (line_[i] - p) * (distance / l);
+        // Whoever walks goes up to a corner first where the way turns back, or what is ahead of him would be beside him.
+        if (distance < kWalking && i + 1 < line_.size() && l > kAtCorner) {
+            const Vec3 in = line_[i] - p, on = line_[i + 1] - line_[i];
+            if (in.x * on.x + in.y * on.y < -0.5f * flat(in) * flat(on)) return line_[i];
+        }
         distance -= l, p = line_[i];
     }
     return line_.back();

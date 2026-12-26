@@ -139,6 +139,7 @@ std::vector<NavMesh::Join> findStairs(const NavMesh& nav, const SolidWorld& worl
                 const Vec3 low = edges[p.low].at, high = edges[p.high].at;
                 if (tries >= kTries || std::any_of(failed.begin(), failed.end(), [&](const auto& f) { return length(f.first - low) < kFailed && length(f.second - high) < kFailed; }) || !rises(low, high)) continue;
                 ++tries;
+                // Up somebody may slide along a railing to where it ends, and down stand behind it.
                 if (!walks(low, high) || !walks(high, low)) {
                     failed.push_back({low, high});
                     continue;

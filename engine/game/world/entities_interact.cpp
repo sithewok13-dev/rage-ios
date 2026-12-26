@@ -59,14 +59,23 @@ class BoardLogic : public EntityLogic {
 
 class NothingLogic : public EntityLogic {};
 
+// How far those in it see and hear. Some count only once they were made activatable.
+class PerceptionLogic : public EntityLogic {
+    void spawn(World& world, Entity& self) override {
+        world.useClip(self);
+        if (!self.fields.boolean("startEnabled", true)) self.activatable = false;
+    }
+};
+
 }  // namespace
 
 void registerInteractClasses(World& w) {
     w.registerClass("idAnimatedInteractable", [] { return std::make_unique<LeverLogic>(); });
     w.registerClass("idProp_BreakableLoot", [] { return std::make_unique<HeapLogic>(); });
     w.registerClass("idProp_JobPosting", [] { return std::make_unique<BoardLogic>(); });
-    // What those inside hear, what is on the player's glasses, and what others look at.
-    for (const char* name : {"idPerceptionVolume", "idVolume_PlayerViewEffect", "idInfo_Trigger_Facing_Target"})
+    w.registerClass("idPerceptionVolume", [] { return std::make_unique<PerceptionLogic>(); });
+    // What is on the player's glasses, and what others look at.
+    for (const char* name : {"idVolume_PlayerViewEffect", "idInfo_Trigger_Facing_Target"})
         w.registerClass(name, [] { return std::make_unique<NothingLogic>(); });
 }
 
