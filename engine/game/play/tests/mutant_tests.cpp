@@ -293,6 +293,19 @@ TEST(entrances_lead_through_walls_and_onto_the_floor) {
     CHECK_NEAR(m.feet().z, 0, 2);
 }
 
+TEST(an_entrance_ends_on_the_floor_of_the_paths_and_not_below_it) {
+    MutantRig r({{{0, -600, 120}, {1200, 600, 128}}});  // a walkway above the ground
+    twoFloors(r, "none");
+    r.clip("over/through", 40, [](float t) { return Vec3{200 * t, 0, -100 * t}; });
+    CHECK(r.start(r.mutant("m", {200, 0, 160}, "spawnSettings = { initialState = \"AIOVERRIDE_PLAY_ENTRANCE_ANIMATION\"; entranceAnim = \"ANIMOVERRIDE_ENTRANCE_CRAWL_PIPE_64\"; }", 1)));
+    r.game->placePlayer({900, 0, 130}, kPi);
+    r.send("m");
+    CHECK(r.bandit("m").state() == Bandit::State::Enter);
+    r.run(1.6);
+    CHECK(r.bandit("m").state() != Bandit::State::Enter);
+    CHECK_NEAR(r.bandit("m").feet().z, 128, 3);
+}
+
 TEST(a_mutant_comes_in_by_the_traversal_it_is_told) {
     MutantRig r({{{-300, -600, 0}, {-260, 600, 60}}});
     r.clip("over/up", 40, [](float t) { return Vec3{120 * t, 0, 80 * std::sin(kPi * t)}; });
@@ -343,6 +356,26 @@ TEST(blows_hurt_while_the_swing_does) {
     s.game->placePlayer({-200, 0, 5}, 0);
     s.run(0.8);
     CHECK(s.logged("Damaged player") == 0);
+}
+
+TEST(the_arms_of_a_giant_do_not_all_hit_at_once) {
+    // Three arms swing within a few frames.
+    for (const int eye : {80, 200}) {
+        MutantRig r;
+        r.clip("club/combat/meleeforward", 31, [](float) { return Vec3{}; });
+        r.body->model.skeleton.names.push_back("reach"), r.body->model.skeleton.parents.push_back(0), r.body->model.skeleton.bind.push_back({{}, {70, 0, 60}, {1, 1, 1}}), r.body->model.skeleton.inverseBind.push_back({});
+        r.events("club/combat/meleeforward", {{"ae_startMeleeTrace2", 10, {{"joint", "reach"}, {"joint", "hips"}, {"damage", "damage/weaker"}}},
+                                              {"ae_startMeleeTrace2", 11, {{"joint", "reach"}, {"joint", "hips"}, {"damage", "damage/weaker"}}},
+                                              {"ae_startMeleeTrace2", 12, {{"joint", "reach"}, {"joint", "hips"}, {"damage", "damage/weaker"}}},
+                                              {"ae_endMeleeTrace", 15, {}}});
+        const std::string height = "actorConstants = { perception = { eyeOffset = { z = " + std::to_string(eye) + "; } } }\n";
+        std::string who = r.mutant("m", {80, 0, 0}, kAware);
+        who.insert(who.find("health = 50;"), height);
+        CHECK(r.start(who));
+        for (int i = 0; i < 60 && r.bandit("m").state() != Bandit::State::Strike; ++i) r.run(1 / 60.0);
+        r.run(0.9);
+        CHECK(r.logged("Damaged player") == (eye > 100 ? 1 : 3));
+    }
 }
 
 TEST(leaps_are_stretched_to_where_the_player_is) {

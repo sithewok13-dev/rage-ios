@@ -144,6 +144,20 @@ TEST(gates_and_doors_of_scripts_move) {
     CHECK(length(r.world.find("box")->axis.x - x) < 1e-6f);
 }
 
+TEST(a_sheet_gives_what_it_covers_only_once) {
+    const std::string level = entity("sheet", "idDoor_Blocker", "isActuallyUseable = true; " + targets({"take", "n"})) + entity("take", "idTarget_Remove", targets({"case"})) +
+                              entity("case", "idMover", "") + entity("n", "idTarget_Count", "repeat = true; call = \"n\";");
+    Rig r;
+    CHECK(r.load(level));
+    r.world.spawnPlayer();
+    CHECK(offers(r, "sheet"));
+    use(r, "sheet");
+    r.steps(5);
+    CHECK(!r.world.find("case") && !offers(r, "sheet"));
+    reload(r, level);
+    CHECK(!offers(r, "sheet"));
+}
+
 TEST(a_bottle_travels_along_its_rail) {
     const auto spawner = [](const char* name, const char* what) {
         return entity(name, "idTarget_Spawn", targets({what}) + "spawnEditable = { maxCount = 0; }\nentityDefs = { num = 1; item[0] = { name = \"" + what + "\"; text = \"generated/maps/game/test/" + what + ".decl\"; } }\n");

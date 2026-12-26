@@ -249,13 +249,12 @@ private:
     }
 
     void addDoor(Game& g, const Entity& e) {
+        AnimatedDoorLogic* const logic = animatedDoorOf(g.world().get(e.id));
+        if (!logic) return;  // the other kind, see rcbase_part.cpp
         const GameAssets& a = g.assets();
         Door d{e.id, a.model(e.fields.text("renderModelInfo.model")), nullptr};
         d.clip = d.model && a.anims ? a.anims(d.model->model.def, kDoorClip, 0) : nullptr;
-        if (!d.clip) {
-            if (AnimatedDoorLogic* logic = animatedDoorOf(g.world().get(e.id))) logic->missing();
-            return;
-        }
+        if (!d.clip) return logic->missing();
         const Skeleton& s = d.model->model.skeleton;
         d.clip->sample(0, s, pose_);
         modelMatrices(s, pose_, joints_);

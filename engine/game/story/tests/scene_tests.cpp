@@ -347,6 +347,59 @@ TEST(the_objective_finds_what_a_job_asks_for) {
     CHECK(o.job == "jobs/enter" && o.hasPlace && o.place.x == 900);
 }
 
+TEST(the_objective_of_the_place_one_is_in_comes_first) {
+    Rig r(entity("heap", "idProp_BreakableLoot", at(900, 0) + "targets = { num = 1; item[0] = \"done\"; }") + entity("done", "idTarget_Job", "jobDecl = \"jobs/cellar\"; action = \"TARGETJOB_COMPLETED\";"));
+    const auto job = [](const std::string& map) {
+        return "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; relevantMaps = { num = 1; item[0] = \"maps/game/" + map + ".map\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; triggerMessage = \"#" + map + "\"; } } } }";
+    };
+    r.files["job/jobs/cellar"] = job("town");
+    r.files["job/jobs/attic"] = job("attic");
+    r.files["job/jobs/main"] = "{ edit = { } }";
+    r.files["jobnotes/note/main"] = "{ edit = { jobDeclReference = \"jobs/main\"; noteText = \"#main\"; } }";
+    CHECK(r.enter());
+    r.world->applyJob("jobs/main", JobState::Accepted);
+    r.world->jobs().giveNote("note/main");
+    r.world->applyJob("jobs/attic", JobState::Accepted);
+    CHECK(r.story.objective(*r.world).job == "jobs/main");  // that other place is elsewhere
+    r.world->applyJob("jobs/cellar", JobState::Accepted);
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/cellar" && o.noteKey == "#town" && o.hasPlace && o.place.x == 900);
+    r.world->applyJob("jobs/cellar", JobState::Completed);
+    CHECK(r.story.objective(*r.world).job == "jobs/main");
+}
+
+TEST(a_board_offers_one_job_after_the_other) {
+    Rig r(entity("board", "idProp_JobPosting", at(100, 0) + "displayName = \"#board\"; jobDeclList = { num = 5; item[0] = \"jobs/a\"; item[1] = \"jobs/later\"; item[2] = \"jobs/B\"; item[3] = \"jobs/shoot\"; item[4] = \"jobs/gone\"; }"));
+    r.files["job/jobs/a"] = "{ edit = { jobNameId = \"#a\"; } }";
+    r.files["job/jobs/b"] = "{ edit = { jobNameId = \"#b\"; } }";
+    r.files["job/jobs/later"] = "{ edit = { preconditions = { num = 1; item[0] = { precondition = \"JOBPRECONDITION_JOB\"; jobDecl = \"jobs/a\"; } } } }";
+    r.files["job/jobs/shoot"] = "{ edit = { sniperMission = true; } }";
+    CHECK(r.enter());
+    const Entity& board = *r.world->find("board");
+    const auto read = [&] {
+        r.world->use(board.id, r.world->player());
+        r.people->readBoard(*r.world, board.id);
+        return r.people->offer() ? r.people->offer()->job : "";
+    };
+    CHECK(r.world->promptOf(board) != nullptr);
+    CHECK(read() == "jobs/a" && r.people->offer()->giver == "#board");
+    r.people->answer(*r.world, false);
+    CHECK(r.people->offer() && r.people->offer()->job == "jobs/b");
+    r.people->answer(*r.world, false);
+    CHECK(!r.people->offer());  // that was all
+    CHECK(read() == "jobs/a");
+    r.people->answer(*r.world, true);
+    CHECK(!r.people->offer() && r.story.jobs().state("jobs/a") == JobState::Accepted);
+    CHECK(read() == "jobs/b");
+    r.look({900, 0, 0});
+    r.seconds(0.1);
+    CHECK(!r.people->offer());  // walked off
+    CHECK(read() == "jobs/b");
+    r.look({0, 0, 0});
+    r.people->answer(*r.world, true);
+    CHECK(r.world->promptOf(board) == nullptr);
+}
+
 TEST(the_objective_knows_who_takes_it) {
     Rig r(settler("bob", 200));
     r.files["job/jobs/letter"] = "{ edit = { completeNPCName = \"#bob\"; } }";

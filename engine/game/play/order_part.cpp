@@ -23,16 +23,30 @@ public:
         const bool late = !restored_ && game.story() && game.story()->extras().count("part scenes " + game.world().map());
         for (const Entity& e : game.world().entities())
             if (e.present()) start(game, e, late);
+        if (restored_)
+            for (const Entity& e : game.world().entities())
+                if (const SceneLogic* const s = e.className == "idTarget_ActionScript" ? sceneOf(game.world().get(e.id)) : nullptr) s->remind(game.world(), *this);
+        for (const auto& b : game.bandits())
+            if (const Entity* e = game.world().get(b->entity()); e && unarmed_.count(e->name)) b->setUnarmed(true);
         for (auto it = runs_.begin(); it != runs_.end();) it = it->second.steps.empty() && !it->second.over && game.world().find(it->first) == nullptr ? runs_.erase(it) : std::next(it);
     }
 
     void event(Game& game, const Event& e) override {
-        const Entity* self = game.world().get(e.entity);
+        Entity* const self = game.world().get(e.entity);
         if (!self || !self->actor || self->actor->dead) return;
         if (e.type == Event::Type::Spawned || e.type == Event::Type::Shown) return start(game, *self, false);
-        if (e.type != Event::Type::Signal || e.text.compare(0, 14, "script action_") != 0) return;
+        if (e.type != Event::Type::Signal) return;
+        if (e.text == "script drops orders") {
+            if (const auto r = runs_.find(self->name); r != runs_.end() && r->second.script) r->second.steps.clear(), r->second.step = 0;
+            return;
+        }
+        if (e.text.compare(0, 14, "script action_") != 0) return;
         const SceneStep step = readOrder(e.text.substr(7), e.text2);
-        if (step.kind == SceneStep::Kind::Skip) return game.log("order left out: " + step.name);
+        if (step.kind == SceneStep::Kind::Skip) {
+            if (self->actor->order == Actor::Order::Given) self->actor->order = Actor::Order::None;
+            return game.log("order left out: " + step.name);
+        }
+        if (self->actor->order == Actor::Order::Given) self->actor->order = Actor::Order::Taken;
         Run& r = runs_[self->name];
         if (!r.script) {
             endScenes(game, *self);
@@ -58,6 +72,7 @@ public:
                 continue;
             }
             if (e) {
+                if (e->actor && e->actor->scripted) world.get(*it)->actor->order = Actor::Order::BrokenOff;
                 endScenes(game, *e);
                 if (const auto r = runs_.find(e->name); r != runs_.end()) r->second.over = true;
             }
@@ -87,7 +102,17 @@ public:
             SceneStage* stage = this;
             if (!moves(e->id) && game.people() && game.people()->moves(e->id)) stage = game.people();
             const EntityId id = e->id;
+            const bool held = r.script && e->actor->scripted;
+            if (held && !e->present()) continue;  // does it once he is there
             r.over = playScene(world, r.steps, r.step, r.ticks, *e, stage);
+            if (r.over && held) {
+                // Stays as he is until his script goes on.
+                r.over = false, r.steps.clear(), r.step = 0;
+                if (Entity* now = world.get(id); now && now->actor && now->actor->order == Actor::Order::Taken) now->actor->order = Actor::Order::None;
+                SceneStep still;
+                still.kind = SceneStep::Kind::Wait;
+                stage->waits(world, id, still);
+            }
             if (r.over) continue;
             acting.insert(id);
             if (stage != this) told[id] = r.step < r.steps.size() && r.steps[r.step].seconds >= 0;
@@ -121,17 +146,23 @@ public:
     }
 
     void state(StateIo& io) override {
-        uint8_t version = 1;
+        uint8_t version = 2;  // 1: without who has no weapon in his hands
         io.io(version);
-        if (version != 1) return io.fail();
+        if (version != 1 && version != 2) return io.fail();
         std::map<std::string, Run> runs;
         // Of what a script said only the script knows the rest.
         for (const auto& [name, r] : runs_)
             if (!r.script) runs[name].step = r.step, runs[name].ticks = r.ticks, runs[name].over = r.over;
         io.map(runs, [&](Run& r) { io.io(r.step), io.io(r.ticks), io.io(r.over); });
+        std::vector<std::string> unarmed;
+        if (!io.reading() && game_)
+            for (const auto& b : game_->bandits())
+                if (const Entity* e = b->unarmed() && !b->dead() ? game_->world().get(b->entity()) : nullptr) unarmed.push_back(e->name);
+        if (version > 1) io.io(unarmed);
         if (!io.reading()) return;
-        if (io.failed() || io.left() || runs.size() > kMostRuns) return;
-        runs_ = std::move(runs), restored_ = true;
+        if (io.left()) return io.fail();
+        if (io.failed() || runs.size() > kMostRuns) return;
+        runs_ = std::move(runs), restored_ = true, unarmed_ = {unarmed.begin(), unarmed.end()};
     }
 
 private:
@@ -164,17 +195,8 @@ private:
         if (r.over || r.step == 0) return;
         // In the middle of it. How he was to do things came before; where he stood is not known, so that he walks anew.
         for (size_t i = 0; i < std::min<size_t>(r.step, r.steps.size()); ++i)
-            switch (r.steps[i].kind) {
-            case SceneStep::Kind::Abort:
-            case SceneStep::Kind::Gait:
-            case SceneStep::Kind::Ready:
-            case SceneStep::Kind::Know:
-            case SceneStep::Kind::Harm:
-            case SceneStep::Kind::Focus:
+            if (isManner(r.steps[i]))
                 if (Bandit* const b = find(game, e.id)) b->obey(game, r.steps[i], 0), had_.insert(e.id);
-                break;
-            default: break;
-            }
         if (r.step < r.steps.size() && r.steps[r.step].kind != SceneStep::Kind::Wait) r.ticks = 0;
     }
 
@@ -182,6 +204,7 @@ private:
     std::map<std::string, Run> runs_;  // by the name of the entity
     std::set<EntityId> had_;           // enemies that do as they are told
     bool restored_ = false;
+    std::set<std::string> unarmed_;    // when it was saved
 };
 
 }  // namespace
