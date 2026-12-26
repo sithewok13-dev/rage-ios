@@ -435,6 +435,8 @@ private:
         bool on(const std::vector<Vec3>& line, bool forGood) const;  // whether it leads through another one; or one that never opens
     };
     Locks locksOnTheWay() const;
+    EntityId openerOf(const Entity& door) const;  // whom or what to go to for a door that only the mission opens
+    EntityId lockOn(const Entity& door) const;    // what hangs on it and can be ground open with what is in the bag
     // The arrow rather leads through a gate that may open by itself than through one that only a switch opens which the
     // player cannot get to. Which ones those are is found out bit by bit.
     std::vector<Aabb> gatesToAvoid();
@@ -489,6 +491,8 @@ private:
     void checkpoint();
     void addPassages();
     EntityId blockedBy(const std::vector<Vec3>& line);
+    bool belowTheLevel() const;
+    void makeRoom();  // around the player, if he is stuck in something
     bool cutsOff(const Entity& mover) const;
     void animateHands(float dt);
     void playHands(const std::string& alias, bool loop, float fade = 0.05f);
@@ -559,7 +563,6 @@ private:
     EntityId rideOn_ = kNoEntity;
     float rideSpeed_ = 0;
     Vec3 safePlace_;
-    int diedHere_ = 0;         // times since the last place to wake up at
     bool shutBehind_ = false;  // a door, for good; time to remember the place
     EntityId safeOn_ = kNoEntity;  // a lift for one; then safeLocal_ is the place on it
     Vec3 safeLocal_;
@@ -572,6 +575,7 @@ private:
     std::vector<Vec3> wayOut_;   // corners still ahead, out of a trailer or the like
     uint64_t searchOut_ = 0;     // not again before this tick
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
+    bool deadlyPlace_ = false;  // he died there as soon as he was back
     int fallen_ = 0;                          // times in the same fight
     float safeYaw_ = 0, deadFor_ = 0;
 

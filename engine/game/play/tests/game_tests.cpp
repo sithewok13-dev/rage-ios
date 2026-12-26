@@ -452,36 +452,6 @@ TEST(player_dies_and_comes_back) {
     CHECK(r.logged("respawn") >= 2 && std::fabs(r.game->playerFeet().x) < 5000);
 }
 
-TEST(who_dies_again_and_again_is_helped) {
-    Rig r;
-    CHECK(r.start(entity("guy", "idAI2", at(500, 0, 0) + facing(-1, 0) + carries("weapon/rifle"))));
-    const EntityId guy = r.bandit("guy").entity();
-    // With an empty gun, shot into the air; the other one hurt.
-    const auto die = [&] {
-        r.game->placePlayer(r.game->playerFeet(), kPi);
-        for (int i = 0; i < 2000 && r.game->hud().clip + r.game->hud().reserve > 0; ++i) {
-            GameInput in;
-            in.fire = r.game->hud().clip > 0 && i % 2 == 0, in.reload = r.game->hud().clip == 0 && i % 40 == 0;
-            r.run(0.1, in);
-            r.game->world().get(r.game->world().player())->actor->health = 100;
-        }
-        CHECK(r.game->hud().clip + r.game->hud().reserve == 0);
-        r.game->world().damage(r.game->world().player(), 1e6f, kNoEntity);
-        r.game->world().get(guy)->actor->health = 7;
-        r.game->respawn();
-        return r.game->world().get(guy)->actor->health;
-    };
-    const auto rounds = [&] { return r.game->hud().clip + r.game->hud().reserve; };
-    const int clip = r.game->gun().def().clipSize;
-    CHECK(die() > 7 && rounds() == 2 * clip);
-    CHECK(die() > 7 && rounds() == 2 * clip);
-    CHECK(die() == 7 && rounds() == 5 * clip);
-    // Elsewhere it begins anew.
-    r.game->placePlayer({-4000, 0, 0}, 0);
-    r.run(25);
-    CHECK(die() > 7 && rounds() == 2 * clip);
-}
-
 TEST(who_is_back_has_some_peace_and_rounds) {
     Rig r;
     GameOptions o;
