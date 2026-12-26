@@ -12,7 +12,9 @@
 #include "engine/formats/level.h"
 #include "engine/formats/rage_level.h"
 #include "engine/game/world/entities.h"
+#include "engine/game/world/entities_regime.h"
 #include "engine/game/world/game_level.h"
+#include "engine/game/world/script_machine.h"
 
 using namespace rage;
 using namespace rage::game;
@@ -23,6 +25,8 @@ int usage() {
     std::fputs(
         "rage_world_run ROOT MAP [options] [commands]   run a level, MAP as in game/wasteland1/wellspring\n"
         "rage_world_run ROOT --survey                   load every map and check inheritance\n"
+        "rage_world_run ROOT MAP --cores                destroy each energy core in a fresh level and say what it switches\n"
+        "rage_world_run ROOT MAP --scripts              set off all that the level's script has, and list what nobody could do\n"
         "options:\n"
         "  --trace         print each activation\n"
         "  --layers-now    let jobs change layers at once\n"
@@ -32,6 +36,7 @@ int usage() {
         "  touch NAME      stand in the middle of a trigger for a tenth of a second, then step out\n"
         "  at X Y Z        move the player\n"
         "  kill NAME       hurt a character until it dies; complains if it cannot be hurt\n"
+        "  shoot NAME      do 1000 damage to a thing that is no character\n"
         "  use NAME        press use on an entity\n"
         "  trigger NAME    activate an entity, as an animation event would\n"
         "  done NAME       report the end of a camera's cinematic\n"
@@ -117,6 +122,9 @@ int commands(World& w, int argc, char** argv) {
                 run(w, 0.25);
             }
             if (!e->actor->dead) return fail(arg + " cannot be hurt" + (e->hidden ? ": it is hidden" : ""));
+        } else if (cmd == "shoot") {
+            if (!w.strike(e->id, {1000, {}, player->id})) return fail(arg + " does not mind");
+            run(w, 0.1);
         } else if (cmd == "use") {
             w.use(e->id, player->id);
             run(w, 0.1);
@@ -145,6 +153,84 @@ void flatten(const Field& f, const std::string& path, std::set<std::string>& out
         else
             out.insert(p + "=" + c.value);
     }
+}
+
+// Every core that shots can destroy, each in a level of its own with all layers on.
+int cores(const GameData& game, const std::string& map) {
+    DeclLibrary decls = DeclLibrary::fromGame(game);
+    std::vector<std::string> names;
+    std::set<std::string> layers;
+    int silent = 0;
+    for (size_t k = 0; k == 0 || k <= names.size(); ++k) {
+        JobLog jobs(decls);
+        World w(decls, jobs);
+        WorldOptions o;
+        std::string error;
+        if (k) o.layers = std::vector<std::string>(layers.begin(), layers.end());
+        if (!loadLevel(w, game, map, o, error)) return fail(error);
+        if (k == 0) {
+            for (const Entity& e : w.entities()) {
+                layers.insert(e.layers.begin(), e.layers.end());
+                if (e.className == "idRegimeTile" && e.fields.boolean("damageable") && e.fields.number("nonEMPDamageScale", 1) > 0) names.push_back(e.name);
+            }
+            continue;
+        }
+        w.spawnPlayer();
+        for (int i = 0; i < 60; ++i) w.step();
+        w.takeEvents();
+        const Entity* core = w.find(names[k - 1]);
+        if (!core || !core->target) return fail(names[k - 1] + " cannot be hit");
+        const Vec3 middle = core->target->bounds(core->origin, core->axis).center();
+        const bool hit = w.strikeAlong(middle + Vec3{200, 0, 0}, middle, {1000, {}, w.player()});
+        std::string line = names[k - 1] + (hit ? ":" : ": NOT HIT");
+        size_t tiles = 0, switched = 0;
+        for (int i = 0; i < 30 * kTicksPerSecond; ++i) {
+            w.step();
+            for (const Event& e : w.takeEvents()) {
+                if (e.type != Event::Type::Signal) continue;
+                Entity* s = w.get(e.entity);
+                if (tileOf(s)) ++tiles;
+                else if (laserGateOf(s) || poweredOf(s)) line += " " + s->name + " " + e.text.substr(e.text.find(' ') + 1), ++switched;
+            }
+        }
+        silent += !switched;
+        std::printf("%s (%zu tiles)\n", line.c_str(), tiles);
+    }
+    std::printf("%s: %zu cores, %d switch nothing\n", map.c_str(), names.size(), silent);
+    return 0;
+}
+
+int scripts(const GameData& game, const std::string& map) {
+    std::string error;
+    DeclLibrary decls = DeclLibrary::fromGame(game);
+    JobLog jobs(decls);
+    World w(decls, jobs);
+    if (!loadLevel(w, game, map, {}, error)) return fail(error);
+    w.spawnPlayer();
+    const auto wait = [&](int ticks) {
+        for (int i = 0; i < ticks; ++i) w.step(), w.takeEvents();
+    };
+    wait(300);
+    size_t said = 0;
+    const auto news = [&](const std::string& after) {
+        const std::vector<std::string> all = scriptComplaints(w);
+        for (; said < all.size(); ++said) std::printf("%s: %s\n", after.c_str(), all[said].c_str());
+    };
+    news("the start");
+    int n = 0;
+    for (EntityId id = 0; size_t(id) < w.entities().size(); ++id) {
+        const Entity& e = *w.get(id);
+        if (!e.active || !e.script || id == w.player()) continue;
+        const std::string name = e.name;
+        w.get(w.player())->actor->unhurt = true;
+        w.activate(id, w.player()), wait(90);
+        if (w.get(id)->active) w.use(id, w.player()), wait(90);
+        news(name), ++n;
+    }
+    wait(3600);
+    news("a minute later");
+    std::printf("%s: %d things with a script set off, %zu complaints\n", map.c_str(), n, said);
+    return 0;
 }
 
 int survey(const GameData& game) {
@@ -216,6 +302,8 @@ int main(int argc, char** argv) {
     std::string error;
     if (!game.open(argv[1], GameData::Mode::SinglePlayer, error)) return fail(error);
     if (!std::strcmp(argv[2], "--survey")) return survey(game);
+    if (argc == 4 && !std::strcmp(argv[3], "--scripts")) return scripts(game, argv[2]);
+    if (argc == 4 && !std::strcmp(argv[3], "--cores")) return cores(game, argv[2]);
 
     WorldOptions options;
     int i = 3;
@@ -243,6 +331,7 @@ int main(int argc, char** argv) {
     std::printf("notes:");
     for (const std::string& n : jobs.notes()) std::printf(" %s [%s]", n.c_str(), jobs.noteText(n).c_str());
     std::putchar('\n');
+    for (const std::string& c : scriptComplaints(world)) std::printf("script: %s\n", c.c_str());
     for (const std::string& p : decls.problems()) std::printf("problem: %s\n", p.c_str());
     return result;
 }

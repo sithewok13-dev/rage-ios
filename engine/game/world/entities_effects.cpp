@@ -214,7 +214,7 @@ void registerEffectClasses(World& w) {
     // Pages about the buttons of the original.
     w.registerClass("idTarget_TutorialGui", make<PassLogic>());
     // Upgrades of vehicles, records, debugging; and things that only have to be there for others to find.
-    for (const char* name : {"idTarget_UpdateVehicleKey", "idTarget_Achievement", "idTarget_Cvar", "idTarget_CollisionDamage", "idTarget_DemoMapLoad", "idInfo", "idInfoGarageBay", "idBreakable"})
+    for (const char* name : {"idTarget_UpdateVehicleKey", "idTarget_Achievement", "idTarget_Cvar", "idTarget_CollisionDamage", "idTarget_DemoMapLoad", "idInfo", "idInfoGarageBay"})
         w.registerClass(name, make<NothingLogic>());
 }
 

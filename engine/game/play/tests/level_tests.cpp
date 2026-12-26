@@ -1,0 +1,186 @@
+// The machinery of a level in the hands of the player: shots at cores and barrels, screens, failure.
+#include "engine/game/world/entities.h"
+#include "engine/game/play/part.h"
+#include "engine/game/play/tests/rig.h"
+#include "engine/game/world/entities_common2.h"
+#include "engine/game/world/entities_regime.h"
+
+using namespace rage;
+using namespace rage::game;
+using namespace rig;
+
+namespace {
+
+const std::string kSize = "clipModelInfo = { type = \"CLIPMODEL_CYLINDER\"; size = { x = 64; y = 64; z = 128; } }\n";
+
+std::string core(int x, int y, const std::string& to) {
+    return entity("core", "idRegimeTile", at(x, y, 0) + kSize + "maxHealth = 20; damageable = true; nonEMPDamageScale = 1; powerDownTime = -1; propogationDelay = 10;\n" + target(to));
+}
+const std::string kGate = entity("gate", "idLaserGate", at(200, 0, 0) + "laserEndPoints = { num = 1; item[0] = { point1 = { x = -60; z = 40; } point2 = { x = 60; z = 40; } } }");
+
+}  // namespace
+
+TEST(shots_at_a_core_open_its_gate) {
+    Rig r;
+    CHECK(r.start(core(300, 100, "gate") + kGate));
+    r.run(0.5);
+    World& w = r.game->world();
+    CHECK(laserGateOf(w.find("gate"))->powered());
+    r.shoot({300, -100, 60});
+    CHECK(tileOf(w.find("core"))->powered() && r.game->hud().hitMark == 0);
+    r.shoot({300, 100, 60});
+    r.shoot({300, 100, 60});
+    r.run(0.5);
+    CHECK(!tileOf(w.find("core"))->powered());
+    CHECK(!laserGateOf(w.find("gate"))->powered());
+}
+
+TEST(a_barrel_is_solid_until_it_goes_off) {
+    Rig r;
+    r.files["damage/boom"] = "{ edit = { maxDamage = 60; radius = 200; } }";
+    CHECK(r.start(entity("barrel", "idProp_Breakable", at(150, 0, 0) + kSize + "renderModelInfo = { model = \"barrel\"; } health = 20; explodes = true; explodeDamage = \"boom\";")));
+    r.run(0.5);
+    r.run(2, forward());
+    CHECK(r.game->playerFeet().x < 120);
+    r.game->placePlayer({-250, 0, 1}, 0);
+    r.run(0.3);
+    r.shoot({150, 0, 60});
+    r.shoot({150, 0, 60});
+    r.run(0.3);
+    CHECK(r.game->world().find("barrel")->hidden);
+    CHECK(r.game->hud().health > 99);
+    r.game->placePlayer({0, 0, 1}, 0);
+    r.run(2.5, forward());
+    CHECK(r.game->playerFeet().x > 200);
+}
+
+TEST(the_player_uses_a_screen) {
+    Rig r;
+    CHECK(r.start(entity("screen", "idGuiEntity", at(80, 0, 60) + "usable = true; initialState = \"INIT_STATE_READY\"; target = \"gate\";") + kGate));
+    r.run(0.3);
+    CHECK(r.game->hud().prompt == "Use");
+    GameInput in;
+    in.use = true;
+    r.run(1 / 60.0, in);
+    r.run(0.2);
+    CHECK(!laserGateOf(r.game->world().find("gate"))->powered());
+    CHECK(r.game->hud().prompt.empty());
+}
+
+TEST(a_facing_trigger_follows_the_players_eyes) {
+    Rig r;
+    CHECK(r.start(entity("t", "idTrigger_Facing", "clipModelInfo = { clipModelName = \"test/box\"; } facingTarget = \"spot\";\n" + target("mark")) +
+                  entity("spot", "idInfo_Trigger_Facing_Target", at(0, 800, 90) + "radius = { value = 80; }") + entity("mark", "idTarget_Count", "call = \"seen\";")));
+    r.run(0.5);
+    CHECK(r.logged("seen") == 0);
+    GameInput in;
+    in.yaw = kPi / 2;
+    r.run(1 / 60.0, in);
+    r.run(0.1);
+    CHECK(r.logged("seen") > 0);
+}
+
+TEST(a_failed_mission_is_told_and_not_saved) {
+    Rig r;
+    CHECK(r.start(entity("fail", "idTarget_RestartMapForMissionFailure", "")));
+    r.run(1);
+    CHECK(r.game->calm() && !r.game->failed());
+    r.game->world().activateByName("fail", kNoEntity);
+    r.run(1);
+    CHECK(!r.game->calm() && !r.game->failed() && r.game->hud().title == "Mission failed");
+    r.run(5);
+    CHECK(r.game->failed());
+    std::string error;
+    CHECK(r.game->start({}, error) && !r.game->failed() && r.game->hud().title.empty());
+}
+
+TEST(the_health_of_a_target_is_shown) {
+    Rig r;
+    CHECK(r.start(entity("tell", "idTarget_ShowTargetHealth", "trackedTargets = { num = 1; item[0] = \"friend\"; }") + entity("friend", "idAI2", at(900, 0, 0) + "health = 100; maxHealth = 100;")));
+    r.run(0.2);
+    CHECK(r.game->hud().objective.find('%') == std::string::npos);
+    World& w = r.game->world();
+    w.activateByName("tell", kNoEntity);
+    r.run(0.1);
+    w.damage(w.find("friend")->id, 25, kNoEntity);
+    r.run(0.05);
+    CHECK(r.game->hud().objective.find("75 %") != std::string::npos);
+}
+
+TEST(a_lift_takes_the_player_along) {
+    Rig r;
+    CHECK(r.start(entity("lift", "idMover", at(0, 0, -60) + "clipModelInfo = { clipModelName = \"test/crate\"; } ")));
+    r.game->placePlayer({0, 0, 32}, 0);
+    r.run(0.5);
+    CHECK(std::fabs(r.game->playerFeet().z - 30) < 2);
+    Entity* e = r.game->world().find("lift");
+    MoverLogic* m = moverOf(e);
+    m->setTimes(2, 0.5f, 0.5f), m->moveTo(r.game->world(), *e, e->origin + Vec3{40, 0, 200});
+    const Vec3 before = r.game->playerFeet();
+    r.run(2.5);
+    CHECK(std::fabs(r.game->playerFeet().z - before.z - 200) < 3 && std::fabs(r.game->playerFeet().x - before.x - 40) < 2);
+    m->rotateBy(r.game->world(), *e, 0, 90, 0);
+    const float yaw = r.game->yaw();
+    r.run(2.5);
+    CHECK(std::fabs(std::remainder(r.game->yaw() - yaw - kPi / 2, 2 * kPi)) < 0.02f);
+    m->moveTo(r.game->world(), *e, e->origin - Vec3{0, 0, 200});
+    r.run(1);
+    CHECK(r.game->playerFeet().z < before.z + 150);
+    r.run(1.5);
+    CHECK(std::fabs(r.game->playerFeet().z - before.z) < 3);
+}
+
+TEST(who_dies_on_a_lift_wakes_up_on_it) {
+    Rig r;
+    CHECK(r.start(entity("lift", "idMover", at(0, 0, -60) + "clipModelInfo = { clipModelName = \"test/crate\"; } ")));
+    r.game->placePlayer({0, 0, 32}, 0);
+    r.run(8);  // a quiet moment to come back to
+    const float before = r.game->playerFeet().z;
+    Entity* e = r.game->world().find("lift");
+    MoverLogic* m = moverOf(e);
+    m->setTimes(2, 0.5f, 0.5f), m->moveTo(r.game->world(), *e, e->origin + Vec3{0, 0, 600});
+    r.run(1.5);
+    r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+    for (int i = 0; i < 20 * 60 && (i < 60 || !r.game->playerAlive()); ++i) r.game->step({});
+    r.run(1);
+    CHECK(r.game->playerAlive() && std::fabs(r.game->playerFeet().z - before - 600) < 3);
+}
+
+TEST(a_lift_lets_go_of_whom_a_script_takes_away) {
+    Rig r;
+    CHECK(r.start(entity("lift", "idMover", at(0, 0, -60) + "clipModelInfo = { clipModelName = \"test/crate\"; } ") + entity("later", "idTarget_Count", "delay = 0.2; targets = { num = 1; item[0] = \"away\"; } ") +
+                  entity("away", "idTarget_Teleport", at(300, 0, 0) + "targetActivator = true; ")));
+    r.game->placePlayer({0, 0, 32}, 0);
+    r.run(0.5);
+    World& w = r.game->world();
+    Entity* e = w.find("lift");
+    MoverLogic* m = moverOf(e);
+    m->setTimes(2, 0, 0), m->moveTo(w, *e, e->origin + Vec3{0, 0, 200});
+    r.run(0.5);
+    w.activateByName("later", w.player());
+    r.run(0.5);
+    CHECK(std::fabs(r.game->playerFeet().x - 300) < 2 && r.game->playerFeet().z < 20);
+}
+
+TEST(a_script_holds_and_spares_the_player) {
+    Rig r;
+    CHECK(r.start(""));
+    World& w = r.game->world();
+    const auto tell = [&](const char* what, float value, const char* more = "") { w.emit(Event::Type::Signal, w.player(), kNoEntity, what, more, value), r.run(0.1); };
+    GameInput go;
+    go.forward = 1;
+    w.get(w.player())->actor->unhurt = true;
+    tell("hold player", 1), tell("fade", 1, "0.5");
+    const Vec3 at = r.game->playerFeet();
+    for (int i = 0; i < 60; ++i) r.game->step(go);
+    w.damage(w.player(), 1000, kNoEntity);
+    r.run(0.1);
+    CHECK(length(r.game->playerFeet() - at) < 1 && r.game->playerAlive() && r.game->hud().fade > 0.99f);
+    w.get(w.player())->actor->unhurt = false;
+    tell("hold player", 0), tell("fade", 0, "0.2");
+    for (int i = 0; i < 60; ++i) r.game->step(go);
+    CHECK(length(r.game->playerFeet() - at) > 50 && r.game->hud().fade < 0.01f);
+    w.damage(w.player(), 1000, kNoEntity);
+    r.run(0.1);
+    CHECK(!r.game->playerAlive());
+}

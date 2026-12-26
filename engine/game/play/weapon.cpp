@@ -100,6 +100,7 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
         out.blow.reach = float(p->number("maxRange", 112));
         const Field* d = edit(decls, "damage", p->text("damageDecl"));
         out.blow.damage = d ? float(d->number("maxDamage", 10)) : 10;
+        out.blow.damageDecl = p->text("damageDecl");
     }
     if (const Field* s = w->find("skillSettings.skillSettings[1]")) {
         out.pauseMax = seconds(*s, "maxRepullTriggerInterval", out.pauseMax);
@@ -129,13 +130,14 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
         out.lastShotSound = p->text("lastShotSound");
         if (const Field* d = edit(decls, "damage", p->text("damageDecl"))) {
             out.damage = float(d->number("maxDamage", out.damage));
+            out.damageDecl = p->text("damageDecl");
             out.melee = d->boolean("isMelee");
             out.harm = readHarm(decls, p->text("damageDecl")).kinds;
         }
     }
     if (lowerName(out.projectile).find("melee") != std::string::npos) {
         out.melee = true;
-        out.blow = {out.damage, float(edit(decls, "projectile", out.projectile) ? edit(decls, "projectile", out.projectile)->number("maxRange", 112) : 112), {}};
+        out.blow = {out.damage, float(edit(decls, "projectile", out.projectile) ? edit(decls, "projectile", out.projectile)->number("maxRange", 112) : 112), {}, out.damageDecl};
     }
     if (out.blow.damage > 0) {
         // Found by name: what a fist sounds like on a body.

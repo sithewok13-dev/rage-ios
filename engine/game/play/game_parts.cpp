@@ -10,7 +10,7 @@ void Game::makeParts() {
     director_ = seat_ = nullptr;
     targets_.clear();
     parts_.clear();
-    for (auto* make : {makeOpeningPart, makeFilmPart, makeTurretPart, makeScenePart, makeWingstickPart, makeCarCombatPart, makeTowerPart, makeTownPart, makeDropShipPart, makeDronePart, makeEnemyTurretPart, makeMountedGunPart, makeGadgetPart, makeRcBasePart})
+    for (auto* make : {makeOpeningPart, makeFilmPart, makeTurretPart, makeLevelPart, makeScenePart, makeOrderPart, makeWingstickPart, makeCarCombatPart, makeTowerPart, makeTownPart, makeDropShipPart, makeDronePart, makeEnemyTurretPart, makeMountedGunPart, makeGadgetPart, makeRcBasePart})
         if (std::unique_ptr<GamePart> p = make()) parts_.push_back(std::move(p));
     if (options_.part) parts_.push_back(options_.part());
     registerSceneClasses(*world_);
@@ -76,6 +76,10 @@ void Game::beginParts() {
             }
         p->begin(*this);
     }
+}
+
+bool Game::failed() const {
+    return std::any_of(parts_.begin(), parts_.end(), [](const auto& p) { return p->failed(); });
 }
 
 void Game::storeParts() {
