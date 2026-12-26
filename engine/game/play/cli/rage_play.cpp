@@ -1541,7 +1541,7 @@ int main(int argc, char** argv) {
                     for (const double till = s.game->seconds() + 3; before(till) && still();) s.step(s.bot->straight(waits->origin));
                     if (still()) break;
                     run(1, {});
-                } else if (atGoal()) {
+                } else if (atGoal() || (!h.wayName.empty() && s.game->car() && s.game->car()->vehicle.canEnter(s.game->playerFeet()))) {  // on a platform the marks may lie below it
                     press(&GameInput::use);
                     if (!s.game->driving()) along(false);
                 } else {
@@ -1568,6 +1568,8 @@ int main(int argc, char** argv) {
                 std::printf("          to %s at (%.0f %.0f %.0f), job %s\n", o.hasPlace ? e ? e->name.c_str() : "a place" : "nowhere", double(o.place.x), double(o.place.y), double(o.place.z), o.job.c_str());
             }
             if (const Entity* opener = s.game->world().get(s.game->wayOpener())) std::printf("          first to %s\n", opener->name.c_str());
+            if (const Entity* lever = s.game->world().get(s.game->wayLever())) std::printf("          by using %s\n", lever->name.c_str());
+            if (const auto on = s.game->wayOnto()) std::printf("          onto what stands at (%.0f %.0f %.0f)\n", double(on->x), double(on->y), double(on->z));
             for (const Vec3& p : s.game->guide().line()) std::printf("          by (%.0f %.0f %.0f)\n", double(p.x), double(p.y), double(p.z));
         } else if (c == "things") {
             for (const Game::Thing& t : s.game->things()) std::printf("          %3d %s%s (%s)\n", t.count, t.name.c_str(), t.held ? ", in hand" : "", t.item.c_str());
