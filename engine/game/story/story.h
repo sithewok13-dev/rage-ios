@@ -141,7 +141,7 @@ private:
     SaveInfo info(int64_t now);
     const Interactions& interactions(const std::string& decl, const std::string& npcName);
     int waitingFor(World& world, const std::string& job);  // how many jobs of this level need that one before
-    Objective objectiveOf(World& world, const std::string& note);
+    Objective objectiveOf(World& world, const std::string& note, bool outside = false);
     const std::string& placeOf(World& world, const std::string& job);
     void applyLayers(const std::vector<JobChange>& changes);
     void handOver(const std::string& job);

@@ -10,6 +10,7 @@ namespace {
 
 constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr float kReach = 160;        // from how far one can talk to somebody, over a counter for example (guess)
+constexpr float kWholeRoom = 1000, kReachInRoom = 600;
 constexpr float kFade = 0.33f;       // the 10 frames that nearly all edges of the webs ask for
 const float kMostLookYaw = radians(50), kMostLookPitch = radians(35);
 const float kTurnRate = radians(170);
@@ -569,7 +570,8 @@ void People::step(World& world, const Listener& player) {
         p.step(*this, world, player, kStep);
         if (!p.present_ || p.waiting_ || offer_ || (p.acting_ && !p.speaking_)) continue;
         const Vec3 d{p.feet_.x - player.feet.x, p.feet_.y - player.feet.y, 0};
-        if (length(d) > kReach || std::fabs(p.feet_.z - player.feet.z) > 100) continue;
+        // Whoever listens to the whole room stands behind glass or machines.
+        if (length(d) > (p.interactions_.approachRadius > kWholeRoom ? kReachInRoom : kReach) || std::fabs(p.feet_.z - player.feet.z) > 100) continue;
         const float facing = dot(normalize(d), ahead);
         if (facing <= best) continue;
         if (!p.speaking_ && !p.serves_ && chooseTalk(p.interactions_, world.jobs(), story_.query(), story_.heard()).what == TalkChoice::What::Nothing) continue;

@@ -47,7 +47,7 @@ bool Campaign::saved(SaveInfo& info, std::string& error) const {
 }
 
 void Campaign::newGame(Beginning from) {
-    story_ = std::make_unique<Story>(*decls_);
+    story_ = makeStory();
     if (from == Beginning::Ark) story_->newGameInArk();
     else story_->newGame();
 }
@@ -62,7 +62,7 @@ bool Campaign::startAt(const std::string& step) {
 bool Campaign::resume(std::string& error) {
     std::vector<uint8_t> bytes;
     if (!readSaveFile(saveFile_, bytes, error)) return false;
-    auto story = std::make_unique<Story>(*decls_);
+    auto story = makeStory();
     if (!story->load(bytes, error)) return false;
     story_ = std::move(story);
     return true;
@@ -113,6 +113,14 @@ std::string Campaign::missingFor(const std::string& map) const {
 
 std::string Campaign::missingText(const std::string& file) {
     return "The file " + file + " is missing. Copy it from the game's folder to the same place in the Rage folder here.";
+}
+
+std::unique_ptr<Story> Campaign::makeStory() const {
+    auto story = std::make_unique<Story>(*decls_);
+    // They need races that count, the show with the mutants or a level that is not finished.
+    const std::string town = "jobs/wasteland1/wellspring/";
+    story->jobs().close({town + "cuprinoneeded", town + "starkys_challenge", town + "stanley_express_1", town + "stanley_express_2", town + "stanley_express_3", "jobs/wasteland1/hagar/durars_time_trial"});
+    return story;
 }
 
 bool Campaign::finished(const std::string& map) {
