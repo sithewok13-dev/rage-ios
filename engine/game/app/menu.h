@@ -40,6 +40,7 @@ struct MenuCommand {
         TestLevel,
         UseThing,     // `item`
         Workbench,    // to make things
+        RaceAgain, LeaveRace,
         ShareLog, Measurements,
         CheckFiles,   // look again for the game's files
     };
@@ -72,6 +73,7 @@ struct MenuFacts {
     };
     std::vector<Thing> things;
     bool workbench = false;  // things can be made now
+    bool race = false;       // one is being run
     bool map = false;        // there is one of this place
     bool measurements = false;
     int displayRate = 60;    // what the display can do

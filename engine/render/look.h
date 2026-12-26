@@ -1,0 +1,89 @@
+// How the finished picture of a level is coloured: exposure, fog, colour grading, and what it costs.
+//
+// The game computes with colours as they go to the screen (sRGB encoded), not with linear light: textures are used as
+// they are, lights and fog are factors on them, and blending is done on them too. Both renderers do the same, so that
+// its numbers (fog, grading, lights) mean here what they mean there. Material colours, tints and sprite colours of
+// scene.h are linear; screenColor() turns them into this space once, on the CPU.
+//
+// Order for one pixel: texture * colours * light, exposure, fog, grading.
+#pragma once
+#include <cstdint>
+#include <vector>
+
+#include "engine/scene/scene.h"
+
+namespace rage {
+
+// linearToSrgb for any brightness; above 1 it goes on with the same curve.
+float screenValue(float linear);
+Vec3 screenColor(Vec3 linear);
+inline Vec4 screenColor(Vec4 c) {
+    const Vec3 v = screenColor(Vec3{c.x, c.y, c.z});
+    return {v.x, v.y, v.z, c.w};
+}
+
+// ---- Quality ------------------------------------------------------------------------------------
+
+// What a player or the app can turn down when a device is slow or hot. The settings menu keeps the level; the numbers
+// are the renderer's business.
+enum class EffectLevel : uint8_t { Low, Medium, High };
+struct RenderQuality {
+    bool grading = true;          // colour settings of the level; some twenty instructions for every pixel
+    bool fog = true;
+    bool shadows = true;          // the soft ones under what moves
+    uint32_t particles = 500;     // most sprites in a frame
+    float particleSize = 1;       // sprites covering more than this share of the screen's height are left out
+    uint32_t marks = 96;          // bullet holes, blood on walls
+    static RenderQuality of(EffectLevel level);
+};
+
+// ---- Steps ----------------------------------------------------------------------------------------
+
+// A Grading, made ready for each pixel: what the shaders get.
+struct GradingTerms {
+    Vec3 shadow, midtone, highlight;          // of the colour balance
+    Vec3 dodge{1, 1, 1};                      // factor
+    Vec3 burn{1, 1, 1}, burnOffset;           // of screen and burn together: factor and what is added
+    Vec3 gain{1, 1, 1};                       // multiply and brightness together
+    float desaturate = 0;
+};
+GradingTerms gradingTerms(const Grading& g);
+
+// Steps shared with Shaders.metal.
+Vec3 applyGrading(Vec3 c, const GradingTerms& g);  // in 0 to 1 and out of it
+float fogLeft(const Look& look, float depth);  // 1: nothing of the fog, 0: only fog. `depth` along the view
+// All of it, for a colour that is not multiplied by its alpha yet. `glow` is the share that is only added to what is
+// behind: that must not bring fog with it. How it is graded depends on what is behind, which is not known here; a dark
+// grey, kUnderGlow, stands for that.
+constexpr float kUnderGlow = 0.3f;
+struct FinishTerms {
+    Look look;
+    GradingTerms grading;
+    Vec3 under;  // what the grading makes of kUnderGlow
+    bool fog = true, graded = true;
+};
+FinishTerms finishTerms(const Look& look, const RenderQuality& quality);
+Vec3 finishColor(Vec3 c, float depth, float glow, bool sky, const FinishTerms& f);
+
+Look mix(const Look& a, const Look& b, float t);
+
+// The look at the eye. Moves over to another one within its blendTime.
+class LookBlend {
+public:
+    // `time` in seconds, from any start; a step back or of more than a second (another level, a pause) jumps.
+    const Look& update(const Environment& env, Vec3 eye, float time);
+    const Look& now() const { return now_; }
+    void reset() { known_ = false; }
+    uint32_t version() const { return version_; }  // changes whenever now() does
+
+private:
+    Look now_, from_;
+    const LookArea* area_ = nullptr;
+    const Environment* env_ = nullptr;
+    float start_ = 0, last_ = 0;
+    bool known_ = false, blending_ = false;
+    uint32_t version_ = 0;
+};
+const LookArea* areaAt(const Environment& env, Vec3 p);
+
+}  // namespace rage

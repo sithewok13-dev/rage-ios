@@ -105,6 +105,7 @@ public:
     State state() const { return state_; }
     bool dead() const { return state_ == State::Dead; }
     bool fighting() const { return state_ != State::Idle && state_ != State::Search && state_ != State::Dead; }
+    bool mutant() const { return mutant_; }
     bool threatens() const { return fighting() && foe_.isPlayer && sinceSeen_ < 3; }  // knows where the player is
     Vec3 feet() const { return motion_.feet; }
     Vec3 eye() const { return motion_.feet + Vec3{0, 0, (sits_ && !stands_) || low() ? eyeHeight_ * 0.55f : eyeHeight_}; }
@@ -292,6 +293,7 @@ private:
     std::vector<EntityId> patrol_;
     std::string group_;
     bool alertAtOnce_ = false, returns_ = true;
+    std::string cameBy_;  // the way in that his own list names
     bool sent_ = false;  // after the player, by the mission; does not give up for good
     float eyeHeight_ = 90;
     bool guards_ = false;   // home_ is a place that it does not leave to go after the player

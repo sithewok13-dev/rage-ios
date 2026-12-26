@@ -16,6 +16,28 @@ JointMatrix inverseRigid(const JointMatrix& a) {
     return r;
 }
 
+// Plates that are worn on one side of a joint only: the spheres that the model gives for hits say on which. Splits `box`
+// there; false if they do not say.
+bool splitPlates(const AnimatedModel& m, const std::string& joint, Aabb& box, Aabb& plates) {
+    std::vector<Vec3> at;
+    for (const JointGroup& g : m.def.groups)
+        if (sameName(g.kind, "hitTestGroup"))
+            for (const JointGroup::Member& j : g.members)
+                if (sameName(j.joint, joint)) at.push_back(j.offset);
+    if (at.empty()) return false;
+    for (int i = 0; i < 3; ++i) {
+        float least = at[0][i], most = least, sum = 0;
+        for (const Vec3& p : at) least = std::min(least, p[i]), most = std::max(most, p[i]), sum += p[i];
+        const float middle = sum / float(at.size());
+        if (least * most <= 0 || middle <= box.min[i] || middle >= box.max[i]) continue;
+        plates = box;
+        if (middle < 0) plates.max[i] = box.min[i] = middle;
+        else plates.min[i] = box.max[i] = middle;
+        return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 std::vector<HitBox> makeHitBoxes(const AnimatedModel& m) {
@@ -47,6 +69,12 @@ std::vector<HitBox> makeHitBoxes(const AnimatedModel& m) {
     std::vector<HitBox> out;
     for (size_t j = 0; j < n; ++j) {
         if (count[j] < 4) continue;
+        const int parent = m.skeleton.parents[j];
+        if (Aabb plates; parent >= 0 && damage[j].find("armor") != std::string::npos && splitPlates(m, m.skeleton.names[j], boxes[j], plates)) {
+            out.push_back({int(j), plates, damage[j], pain[j], death[j]});
+            out.push_back({int(j), boxes[j], damage[size_t(parent)], pain[j], death[j]});
+            continue;
+        }
         out.push_back({int(j), boxes[j], damage[j], pain[j], death[j]});
     }
     return out;

@@ -52,6 +52,8 @@ public:
     // while enemies and all else go on. step() gets what he does; getting off is up to the part.
     virtual const GameView* seat(float /*ahead*/) { return nullptr; }
 
+    // The player drives: this part may change what his vehicle is told. True: he cannot get off, nor stop driving.
+    virtual bool drives(Game&, DriveInput&) { return false; }
     virtual void hud(const Game&, HudState&) {}  // may add to what is shown, last of all
     virtual bool failing() const { return false; }  // the mission is lost, or the game over: nothing may be saved any more
     virtual bool failed() const { return false; }   // see Game::failed
@@ -76,6 +78,7 @@ public:
     virtual bool shield(Game&, float /*amount*/, Vec3 /*from*/, EntityId /*by*/) { return false; }
     virtual bool busy() { return false; }      // not a moment for saving
     virtual bool fighting() { return false; }  // the same, unless the player has to leave
+    virtual bool wakes() { return false; }  // the player is dead, and this part will bring him back
     virtual void vehicles(std::vector<Game::Car*>&) {}  // that can be heard, besides the player's
 
     virtual void state(StateIo&) {}  // for saving, and when the level is left; reading what is no good must do no harm
@@ -105,5 +108,9 @@ std::unique_ptr<GamePart> makeCardPart();    // town/card_part.cpp
 std::unique_ptr<GamePart> makeGadgetPart();      // gadget_part.cpp
 std::unique_ptr<GamePart> makeFirePart();        // fire_part.cpp
 std::unique_ptr<GamePart> makeStanleyPart();    // stanley_part.cpp
+std::unique_ptr<GamePart> makeRacePart();       // race/race_part.cpp
+std::unique_ptr<GamePart> makePaddockPart();    // race/paddock_part.cpp
+std::unique_ptr<GamePart> makeContestPart();    // contest_part.cpp
+std::unique_ptr<GamePart> makeGiantPart();      // huge_mutant.cpp
 
 }  // namespace rage::game
