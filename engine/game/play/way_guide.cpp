@@ -21,6 +21,8 @@ constexpr float kOnTheWay = 60, kReached = 30;  // from the way last shown, and 
 constexpr float kBesideIt = 80;                 // a parked vehicle
 constexpr float kClearlyShorter = 0.7f;         // another way has to be, to be shown instead
 
+constexpr float kBeforeIt = 120, kWaitsForIt = 4;  // how near, and for how many seconds, until something counts as closed for good
+
 float flat(Vec3 v) { return length(Vec3{v.x, v.y, 0}); }
 
 bool crossesBox(const Aabb& box, Vec3 a, Vec3 b) { return RoadNetwork::crosses(box, a, b); }
@@ -30,6 +32,19 @@ bool sameBoxes(const std::vector<Aabb>& a, const std::vector<Aabb>& b) {
 }
 
 }  // namespace
+
+const std::vector<Aabb>& StaysShut::look(const std::vector<Aabb>& closed, const std::vector<Aabb>& all, Vec3 goal, Vec3 feet, float seconds) {
+    const auto among = [](const std::vector<Aabb>& list, const Aabb& box) { return std::any_of(list.begin(), list.end(), [&](const Aabb& b) { return rage::lengthSq(b.min - box.min) + rage::lengthSq(b.max - box.max) < 1; }); };
+    if (rage::lengthSq(goal - goal_) > 1) shut_.clear(), goal_ = goal, before_ = 0;
+    // Opened, moved or gone.
+    shut_.erase(std::remove_if(shut_.begin(), shut_.end(), [&](const Aabb& b) { return !among(all, b); }), shut_.end());
+    const Aabb body{feet - Vec3{kBeforeIt, kBeforeIt, 0}, feet + Vec3{kBeforeIt, kBeforeIt, 70}};
+    before_ = std::any_of(closed.begin(), closed.end(), [&](const Aabb& b) { return b.overlaps(body); }) ? before_ + seconds : 0;
+    if (before_ >= kWaitsForIt)
+        for (const Aabb& b : closed)
+            if (!among(shut_, b)) shut_.push_back(b);
+    return shut_;
+}
 
 bool WayGuide::onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& out) {
     if (nav.empty()) return false;
@@ -206,6 +221,24 @@ void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec
             })) keep(before, from);
     }
     mark(driving, floor);
+}
+
+std::vector<Aabb> WayGuide::closed() const {
+    std::vector<Aabb> out;
+    for (const Aabb& box : inTheWay_) {
+        // Neither a step nor what hangs above the head.
+        const Aabb body{{box.min.x, box.min.y, box.min.z - 70}, {box.max.x, box.max.y, box.max.z - 24}};
+        if (!box.valid() || !body.valid() || line_.empty()) continue;
+        // Nor what one stands within, here or there: pieces that lie about are one large box.
+        const auto within = [&](Vec3 p) { return p.x > box.min.x && p.x < box.max.x && p.y > box.min.y && p.y < box.max.y; };
+        if (within(line_.front()) || within(line_.back())) continue;
+        for (size_t i = 1; i < line_.size(); ++i)
+            if (crossesBox(body, line_[i - 1], line_[i])) {
+                out.push_back(box);
+                break;
+            }
+    }
+    return out;
 }
 
 // Two ways round a vehicle can be about as long, each the shorter one from its own side: whoever follows them would go

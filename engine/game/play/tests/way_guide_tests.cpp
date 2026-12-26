@@ -198,3 +198,44 @@ TEST(the_way_leads_through_a_door_that_the_floor_does_not_cross) {
     g.plan(RoadNetwork(), nav, {500, 300, 0}, {600, -300, 0}, false, flat);
     CHECK(g.known() && g.length() < 700);
 }
+
+TEST(the_way_tells_what_it_is_closed_by) {
+    AasReach r;
+    r.type = AasReach::kWalk, r.from = 1, r.to = 2, r.start = {-30, 0, 0}, r.end = {30, 0, 0};
+    const NavMesh rooms = twoRooms({r});
+    const Aabb gate{{-10, -500, 0}, {10, 500, 128}}, step{{-10, -500, 0}, {10, 500, 16}}, lintel{{-10, -500, 100}, {10, 500, 200}}, around{{200, -500, 0}, {900, 500, 300}};
+    WayGuide g;
+    const auto closed = [&](const std::vector<Aabb>& boxes) {
+        g.plan(RoadNetwork(), rooms, {-600, 0, 0}, {600, 0, 0}, false, flat, {}, boxes);
+        CHECK(g.known());
+        return g.closed();
+    };
+    CHECK(closed({}).empty());
+    // Neither a step, nor what hangs high, nor the pieces among which the goal lies.
+    CHECK(closed({step, lintel, around}).empty());
+    const std::vector<Aabb> c = closed({step, gate, around});
+    CHECK(c.size() == 1 && c[0].max.z == 128);
+    g.clear();
+    CHECK(g.closed().empty());
+}
+
+TEST(what_is_closed_counts_only_once_it_stays_so) {
+    StaysShut stays;
+    const Aabb gate{{0, -50, 0}, {10, 50, 200}}, other{{500, -50, 0}, {510, 50, 200}};
+    const std::vector<Aabb> way{gate}, all{gate, other};
+    const Vec3 goal{1000, 0, 0};
+    // From afar, or passing by, one cannot tell: it may open for whoever comes.
+    for (int i = 0; i < 40; ++i) CHECK(stays.look(way, all, goal, {-600, 0, 0}, 0.5f).empty());
+    for (int i = 0; i < 6; ++i) CHECK(stays.look(way, all, goal, {-60, 0, 0}, 0.5f).empty());
+    CHECK(stays.look(way, all, goal, {-600, 0, 0}, 0.5f).empty());
+    CHECK(stays.look(way, all, goal, {-60, 0, 0}, 0.5f).empty());
+    // Nor on another floor.
+    for (int i = 0; i < 40; ++i) CHECK(stays.look(way, all, goal, {-60, 0, 400}, 0.5f).empty());
+    for (int i = 0; i < 10; ++i) stays.look(way, all, goal, {-60, 0, 0}, 0.5f);
+    CHECK(stays.look(way, all, goal, {-60, 0, 0}, 0.5f).size() == 1);
+    // It is remembered on the way round, until it opens or the goal is another.
+    CHECK(stays.look({}, all, goal, {-600, 300, 0}, 0.5f).size() == 1);
+    CHECK(stays.look({}, all, {2000, 0, 0}, {-600, 300, 0}, 0.5f).empty());
+    for (int i = 0; i < 10; ++i) stays.look(way, all, goal, {-60, 0, 0}, 0.5f);
+    CHECK(stays.look({}, {other}, goal, {-600, 300, 0}, 0.5f).empty());
+}

@@ -1068,9 +1068,12 @@ int main(int argc, char** argv) {
             const HudState is = s.game->hud();
             std::map<std::string, int> a = things.items, b = s.game->inventory().state().items;
             const float moved = length(s.game->playerFeet() - feet);
+            // What somebody has just dropped before the player's feet is picked up at once.
+            const bool lost = std::any_of(a.begin(), a.end(), [&](const auto& i) { const auto n = b.find(i.first); return i.second > 0 && (n == b.end() || n->second < i.second); });
             std::printf("%8.2f  reloaded, %.0f units away\n", s.game->seconds(), double(moved));
-            if (moved > 60 || s.game->driving() != driving || is.weapon != was.weapon || is.clip != was.clip || std::fabs(is.health - was.health) > 12 || is.money != was.money || a != b)
-                fail("resume: something is different"), s.state();
+            if (moved > 60 || s.game->driving() != driving || is.weapon != was.weapon || is.clip != was.clip || std::fabs(is.health - was.health) > 12 || is.money < was.money || lost)
+                std::printf("          %.0f away; health %d, %d; rounds %d, %d; money %d, %d; %s\n", double(moved), int(was.health), int(is.health), was.clip, is.clip, int(was.money), int(is.money), lost ? "something is missing" : "nothing is missing"),
+                    fail("resume: something is different"), s.state();
         } else if (c == "job") {
             const std::string name = word(), to = word();
             const JobState state = to == "ACCEPTED" ? JobState::Accepted : to == "READYTOTURNIN" ? JobState::ReadyToTurnIn : to == "COMPLETED" ? JobState::Completed : JobState::None;

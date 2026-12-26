@@ -431,6 +431,7 @@ private:
     void buryDead();
     float turnScale() const;
     void checkpoint();
+    bool cutsOff(const Entity& mover) const;
     void animateHands(float dt);
     void playHands(const std::string& alias, bool loop, float fade = 0.05f);
     bool handsHave(const std::string& alias) const;
@@ -547,6 +548,7 @@ private:
     Vec3 way_, wayTo_;  // where to head for now, and in the end
     WayGuide guide_;
     FloorWay floorWay_;
+    StaysShut staysShut_;
     EntityId wayKey_ = kNoEntity, wayKeyFor_ = kNoEntity;  // to be fetched first, and what for
     EntityId leverOnTheWay() const;
     EntityId wayLever_ = kNoEntity, wayOpener_ = kNoEntity, wayNoCar_ = kNoEntity;
