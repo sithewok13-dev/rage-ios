@@ -129,6 +129,7 @@ const char* kUsage =
     "  restart                     after a mission that failed: from where it was saved last\n"
     "  until TEXT [SECONDS]        do nothing until a line with it turns up in the log\n"
     "  state                       print health, ammunition, mission and bandits\n"
+    "  posts                       whether all enemies of the level have a floor, room and a way to the player\n"
     "  about [DISTANCE [1]]        print what can be used, or everything\n"
     "  car                         print where the vehicle is\n"
         "  box ENTITY                  print the space it takes up\n"
@@ -1025,7 +1026,14 @@ int main(int argc, char** argv) {
             double reachable = s.game->seconds();
             int lives = 9;
             while ((b = s.bot->nearest(false)) && before(end) && s.game->seconds() - reachable < 6) {
+                const double was = s.game->seconds();
                 s.step(s.bot->toward(b->feet()));
+                if (s.game->seconds() <= was) {
+                    // Something has stopped the game, and nobody here goes on with it.
+                    fail(std::string("hunt: the game waits") + (s.game->screen() ? ", a screen is open" : ""));
+                    s.state();
+                    break;
+                }
                 again(end, limit, lives);
                 if (!s.bot->noWay()) reachable = s.game->seconds();
             }
@@ -1549,6 +1557,32 @@ int main(int argc, char** argv) {
             }
             for (const LevelSolids::Body& b : s.game->solids().bodies)
                 if (length(b.feet - at) < far) std::printf("          body at (%.0f %.0f %.0f), %.0f wide, %.0f high\n", double(b.feet.x), double(b.feet.y), double(b.feet.z), double(2 * b.radius), double(b.height));
+        } else if (c == "posts") {
+            // Everybody whom the level has, also those who come later: whether there is a floor and room where they stand, and a way from there to the player.
+            const NavMesh& nav = s.game->assets().nav;
+            NavScratch scratch;
+            NavPath path;
+            NavOptions free;
+            free.maxDrop = 320;
+            int all = 0;
+            std::vector<std::string> odd;
+            for (const Entity& e : s.game->world().entities()) {
+                if (e.className != "idAI2") continue;
+                ++all;
+                const Vec3 at = Bandit::standing(*s.game, e.origin);
+                TraceHit hit;
+                Contact wall;
+                std::string what;
+                if (!s.game->solids().trace(at + Vec3{0, 0, 20}, at - Vec3{0, 0, 300}, kShotContents, hit)) what += ", no floor";
+                if (LevelSolids::Query(s.game->solids(), Mover::Character, e.id).deepest(Capsule(), at + Vec3{0, 0, 26}, 10, wall)) what += ", in a wall";
+                if (!nav.empty() && !nav.nearest(at, 200)) what += ", away from all paths";
+                else if (!nav.empty() && (!nav.findPath(at, s.game->playerFeet(), free, scratch, path) || !path.complete)) what += ", no way to the player";
+                char place[64];
+                std::snprintf(place, sizeof place, " at (%.0f %.0f %.0f)", double(at.x), double(at.y), double(at.z));
+                if (!what.empty()) odd.push_back(e.name + place + (e.active ? "" : ", not there yet") + what);
+            }
+            std::printf("          %d in the level, %zu odd\n", all, odd.size());
+            for (const std::string& o : odd) std::printf("          %s\n", o.c_str());
         } else if (c == "about") {
             const float most = number(500);
             const bool all = number(0) > 0;
@@ -1638,7 +1672,10 @@ int main(int argc, char** argv) {
                     for (const double till = s.game->seconds() + 25; before(std::min(end, till)) && live() && s.game->playerAlive() && !s.bot->nearest(true);) {
                         GameInput in = s.bot->shootAt(at, from);
                         const HudState hud = s.game->hud();
-                        if (!s.bot->rearm(in)) break;
+                        if (!s.bot->rearm(in)) {
+                            run(1, {});  // no rounds for anything: time goes on all the same
+                            break;
+                        }
                         in.reload = hud.clip <= 0 && hud.reserve > 0 && !hud.reloading;
                         s.step(in);
                     }
