@@ -104,6 +104,7 @@ public:
     // Whether it does more than hold him where he is.
     bool busy(const std::string& actor) const;
     void drop(const std::string& actor);  // another scene takes him
+    std::vector<std::string> waiting() const;  // those who go on once the player comes near
 
 private:
     struct Run {

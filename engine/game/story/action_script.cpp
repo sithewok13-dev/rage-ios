@@ -218,6 +218,13 @@ std::vector<std::string> SceneLogic::actors() const {
     return names;
 }
 
+std::vector<std::string> SceneLogic::waiting() const {
+    std::vector<std::string> names;
+    for (const Run& r : runs_)
+        if (const std::vector<SceneStep>& steps = stepsOf(r); r.step < steps.size() && steps[r.step].kind == Kind::Near && sameName(steps[r.step].entity, "$player1")) names.push_back(r.actor);
+    return names;
+}
+
 void SceneLogic::drop(const std::string& actor) {
     runs_.erase(std::remove_if(runs_.begin(), runs_.end(), [&](const Run& r) { return r.actor == actor; }), runs_.end());
 }
