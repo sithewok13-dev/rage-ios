@@ -718,8 +718,12 @@ int main(int argc, char** argv) {
                     if (s.game->solids().trace(at, at + d * 70.0f, kContentsSolid | kContentsVehicleClip, hit)) off += d * -(1 - hit.fraction);
                 }
                 const Vec3 to = way[i] + off * 8.0f;
-                TraceHit hit;
-                if (length(off) > 0.1f && s.game->solids().trace(to + Vec3{0, 0, 24}, to - Vec3{0, 0, 24}, kContentsSolid | kContentsVehicleClip, hit)) way[i] = to;
+                const Vec3 up{0, 0, 24};
+                const auto stopped = [&](const Vec3& from, const Vec3& till) {
+                    TraceHit hit;
+                    return s.game->solids().trace(from, till, kContentsSolid | kContentsVehicleClip, hit);
+                };
+                if (length(off) > 0.1f && stopped(to + up, to - up) && !stopped(way[i - 1] + up, to + up) && !stopped(to + up, way[i + 1] + up)) way[i] = to;
             }
         for (size_t k = 0; k < way.size() && s.game->hud().remote && before(end);) {
             if (const Entity* e = chased()) way[k] = e->origin, gained = s.game->seconds();
@@ -730,7 +734,7 @@ int main(int argc, char** argv) {
             const auto to = [&](size_t i) { return length(Vec3{way[i].x - car.x, way[i].y - car.y, 0}); };
             // It may have been put back.
             if (length(car - was) > 100)
-                for (size_t i = 0; i < k; ++i)
+                for (size_t i = 0, till = k; i < till; ++i)
                     if (to(i) < to(k)) k = i;
             was = car;
             if (k + 1 < way.size() && to(k + 1) < to(k)) ++k;
@@ -771,6 +775,16 @@ int main(int argc, char** argv) {
             return n;
         };
         if (!s.game->playerAlive()) return run(0.5f, {});
+        // From the parts in the bag, at the workbench, which opens anywhere.
+        if (cars() == 0 && s.campaign && s.campaign->story().count("inventory/recipes/rcbomb") > 0 && !s.game->driving() && !s.bot->nearest(true)) {
+            s.game->openWorkbench();
+            if (Screen* const bench = s.game->screen()) {
+                const auto press = [&](const char* id) { bench->page({874, 402}), bench->press(id); };
+                press("make"), press("inventory/recipes/rcbomb"), press("do make"), press("close");
+                run(0.3f, {});
+            }
+            if (cars() > 0) std::printf("%8.2f  makes a bomb car\n", s.game->seconds());
+        }
         if (cars() == 0) {
             const Entity* near = nullptr;
             for (const Entity& e : s.game->world().entities())
