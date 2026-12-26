@@ -90,6 +90,8 @@ bool coverPieces(const Pieces& pieces, float cell, std::vector<Aabb>& out) {
 }
 
 std::vector<Aabb> cover(const TriangleBvh& mesh) {
+    // Nobody passes through what is that small, unless it is flat: the frame of a door.
+    if (const Vec3 half = mesh.bounds().extent(); std::max(half.x, half.y) <= 80 && std::min(half.x, half.y) > 24) return {mesh.bounds()};
     Pieces pieces;
     for (uint32_t i = 0; i < mesh.triangleCount(); ++i) {
         Vec3 v[3];
@@ -364,9 +366,10 @@ void LevelSolids::follow(const World& level) {
     bool changed = false;
     for (Item& i : items_) {
         const Entity& e = level.entities()[size_t(i.entity)];
-        const bool here = e.present() && !(e.logic && e.logic->passable());
+        const bool here = e.present() && !e.passable && !(e.logic && e.logic->passable());
         changed |= i.present != here;
-        i.present = here, i.moved = false;
+        i.moved = false;
+        i.present = here;
         if (!i.present) continue;
         if (i.piece) {
             changed |= std::exchange(i.changed, false);  // movePiece() has been there
@@ -390,6 +393,13 @@ void LevelSolids::follow(const World& level) {
         if (!i.present) continue;
         ladders_.insert(ladders_.end(), i.ladders.begin(), i.ladders.end());
         if (!i.blocksPaths) continue;
+        if (!i.solid) {
+            // Only the characters go round it.
+            std::vector<Aabb>& out = obstacles_[size_t(Mover::Character)];
+            for (const Aabb& part : i.shape->avoid) out.push_back(toWorld(part, i.origin, i.axis));
+            if (i.shape->avoid.empty()) out.push_back(i.box);
+            continue;
+        }
         for (const Mover m : {Mover::Player, Mover::Character}) obstacles_[size_t(m)].insert(obstacles_[size_t(m)].end(), i.parts[size_t(m)].begin(), i.parts[size_t(m)].end());
         if (!i.moves) walls_.insert(walls_.end(), i.parts[size_t(Mover::Player)].begin(), i.parts[size_t(Mover::Player)].end());
     }

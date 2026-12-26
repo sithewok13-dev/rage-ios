@@ -185,6 +185,41 @@ TEST(stairs_are_better_than_a_railing) {
     CHECK(g.known() && g.length() < 1200);
 }
 
+// Two floors 500 apart: off the edge right here, or down the stairs at the other end.
+TEST(it_does_not_send_anyone_down_a_deep_fall) {
+    AasFile f;
+    f.settings.bounds.min = {-24, -24, 0}, f.settings.bounds.max = {24, 24, 96};
+    f.settings.maxStepHeight = 18, f.settings.groundSpeed = 250;
+    f.planes = {{}, {1, 0, 0, 0}};
+    f.vertices = {{-1000, -500, 500}, {-1000, 500, 500}, {-30, 500, 500}, {-30, -500, 500}, {30, -500, 0}, {30, 500, 0}, {1000, 500, 0}, {1000, -500, 0}};
+    f.edges.resize(1), f.edgeRefs.push_back(0);
+    for (uint32_t i = 0; i < 8; ++i) {
+        AasEdge e;
+        e.v[0] = i, e.v[1] = i % 4 == 3 ? i - 3 : i + 1, e.flags = 1;
+        f.edges.push_back(e), f.edgeRefs.push_back(int32_t(i + 1));
+    }
+    f.areas.resize(3);
+    for (uint32_t a = 1; a < 3; ++a) f.areas[a].contents = 8, f.areas[a].flags = 2, f.areas[a].firstEdge = a * 4 - 3, f.areas[a].numEdges = 4;
+    f.nodes.resize(2);
+    f.nodes[1].plane = 1, f.nodes[1].child[0] = -2, f.nodes[1].child[1] = -1;
+    AasReach fall, stairs;
+    fall.type = AasReach::kDrop, fall.from = 1, fall.to = 2, fall.start = {-30, -300, 500}, fall.end = {30, -300, 0};
+    stairs.type = AasReach::kWalk, stairs.from = 1, stairs.to = 2, stairs.start = {-30, 400, 500}, stairs.end = {30, 400, 0};
+    std::string error;
+    WayGuide g;
+    for (const bool both : {true, false}) {
+        f.reaches = both ? std::vector<AasReach>{fall, stairs} : std::vector<AasReach>{fall};
+        NavMesh nav;
+        CHECK(nav.build(f, error));
+        g.plan(RoadNetwork(), nav, {-300, -300, 500}, {300, -300, 0}, false, [](Vec3 p, float& z) { return z = p.x < 0 ? 500.f : 0.f, true; });
+        CHECK(g.known() && std::any_of(g.line().begin(), g.line().end(), [](Vec3 p) { return p.y > 300; }) == both);
+        if (both) continue;
+        const Ladder ladder{{{-10, 380, 0}, {10, 420, 500}}, {40, 400, 0}, {-60, 400, 500}};
+        g.plan(RoadNetwork(), nav, {-300, -300, 500}, {300, -300, 0}, false, [](Vec3 p, float& z) { return z = p.x < 0 ? 500.f : 0.f, true; }, {ladder});
+        CHECK(std::any_of(g.line().begin(), g.line().end(), [](Vec3 p) { return p.y > 390; }));
+    }
+}
+
 TEST(of_closed_gates_it_goes_through_no_more_than_it_has_to) {
     AasReach near, far;
     near.type = far.type = AasReach::kWalk, near.from = far.from = 1, near.to = far.to = 2;
