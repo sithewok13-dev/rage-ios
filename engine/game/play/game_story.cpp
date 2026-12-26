@@ -4,6 +4,7 @@
 
 #include "engine/game/opening/opening_classes.h"
 #include "engine/game/play/part.h"
+#include "engine/game/play/way_out.h"
 #include "engine/game/town/goods.h"
 #include "engine/game/world/entities.h"
 
@@ -377,13 +378,31 @@ void Game::findWay() {
         for (const Parked& p : parked_)
             if (p.there && (!car_ || p.entity != car_->entity)) keepOff(p.car->vehicle);
     }
-    guide_.plan(assets_.roads, assets_.nav, motion_.feet, wayTo_, driving(), [this](Vec3 p, float& z) {
+    const auto floor = [this](Vec3 p, float& z) {
         // Between two points of a road the ground may be well above or below the line.
         return floorAt(p, z) || floorAt(p + Vec3{0, 0, 200}, z) || floorAt(p - Vec3{0, 0, 200}, z);
-    }, assets_.solids.ladders(), solids_->obstacles(Mover::Player), parked);
+    };
+    const auto plan = [&](Vec3 from) { guide_.plan(assets_.roads, assets_.nav, from, wayTo_, driving(), floor, assets_.solids.ladders(), solids_->obstacles(Mover::Player), parked); };
+    plan(motion_.feet);
+    if (leaveShed()) plan(wayOut_.back()), guide_.begin(motion_.feet, wayOut_, floor);
     // Indoors a straight line through the walls would only mislead.
     if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) return wayKnown_ = false, guide_.clear();
     if (length(wayTo_ - motion_.feet) > kNearGoal || (!driving() && guide_.known())) way_ = guide_.ahead(motion_.feet, driving() ? kRoadAhead : kWalkAhead) + Vec3{0, 0, 40};
+}
+
+// Out of a trailer or the like first, see way_out.h. False if there is no need or no way.
+bool Game::leaveShed() {
+    const BcmModel& solid = assets_.solids.model();
+    const Vec3 feet = motion_.feet;
+    if (driving() || assets_.roads.empty() || assets_.nav.empty()) return wayOut_.clear(), false;
+    const auto away = [&](Vec3 p) { return std::hypot(p.x - feet.x, p.y - feet.y); };
+    // On to the next corner as soon as nothing is between him and it, or he would have to go back to one that he cut.
+    while (!wayOut_.empty() && (away(wayOut_.front()) < 30 || (wayOut_.size() > 1 && away(wayOut_[1]) < 130 && wayIsFree(solid, {feet, wayOut_[1]})))) wayOut_.erase(wayOut_.begin());
+    if (!wayOut_.empty() && away(wayOut_.front()) > 200) wayOut_.clear();
+    if (!wayOut_.empty()) return true;
+    if (ticks_ < searchOut_ || !hasRoof(solid, feet) || !isCutOff(solid, assets_.nav, feet) || wayIsFree(solid, guide_.line())) return false;
+    searchOut_ = ticks_ + 4 * uint64_t(kTicksPerSecond);  // it takes a moment
+    return findWayOut(solid, assets_.nav, feet, wayTo_, wayOut_);
 }
 
 // What one can stand on, near a point that is about on the ground.

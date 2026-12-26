@@ -22,6 +22,8 @@ public:
     // On foot it goes round `inTheWay`, closed gates for one, if there is another way, and past what is `parked`.
     // The middles of the doors of a level, for rooms whose floor is not joined to the one outside.
     void doors(std::vector<Vec3> at) { doors_ = std::move(at); }
+    // Goes through these first, from where the player is; the way planned last begins behind them.
+    void begin(Vec3 from, const std::vector<Vec3>& through, const Floor& floor);
     // How long that takes, about, as the distance one could walk meanwhile.
     static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving);
     void clear() { line_.clear(), marks_.clear(), known_ = false; }

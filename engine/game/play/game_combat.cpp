@@ -110,6 +110,17 @@ void Game::keepCount() {
     if (!gun_.def().ammo.empty()) inventory_.set(gun_.def().ammo, gun_.reserve());
 }
 
+void Game::restock() {
+    const Gun& g = gun_;
+    if (!g.def().melee && g.clip() + g.reserve() < 2 * g.def().clipSize) gun_.addAmmo(2 * g.def().clipSize - g.clip() - g.reserve());
+    keepCount();
+    const Inventory::Weapon* pistol = inventory_.weapon(kPistol);
+    WeaponDef def;
+    if (!pistol || sameName(inventory_.heldName(), kPistol) || !readWeapon(*assets_.decls, kPistol, def) || def.ammo.empty()) return;
+    const int missing = 2 * def.clipSize - pistol->clip - inventory_.count(def.ammo);
+    if (missing > 0) inventory_.give(*assets_.decls, def.ammo, missing);
+}
+
 int Game::give(const std::string& item, int count, bool quiet) {
     const int before = inventory_.count(gun_.def().ammo);
     const int taken = inventory_.give(*assets_.decls, item, count);
@@ -328,12 +339,20 @@ void Game::useWeapons(const GameInput& in) {
     if (r.reloadDone && shells) playHands("reloadshellout", false);
     keepCount();
     // Nothing left of this kind: another, or the fists.
-    if (r.dry && gun_.clip() + gun_.reserve() == 0)
+    if (r.dry && gun_.clip() + gun_.reserve() == 0) {
         for (const WeaponDef::Load& l : def.loads)
-            if (l.clipSize > 0 && inventory_.count(l.ammo) > 0) {
-                equip(def.name);
-                break;
+            if (l.clipSize > 0 && inventory_.count(l.ammo) > 0) return equip(def.name);
+        // Nor of any: the next weapon that has some. In a fight there is no time to look for it.
+        for (int i = 1; i < int(inventory_.weapons().size()); ++i) {
+            const Inventory::Weapon* other = inventory_.weapon(inventory_.next(i));
+            WeaponDef o;
+            if (!other || !readWeapon(*assets_.decls, other->name, o, other->ammo) || o.melee) continue;
+            if (other->clip > 0 || std::any_of(o.loads.begin(), o.loads.end(), [&](const WeaponDef::Load& l) { return l.clipSize > 0 && inventory_.count(l.ammo) > 0; })) {
+                selectWeapon(std::string(other->name));
+                return;
             }
+        }
+    }
 }
 
 void Game::hit() {

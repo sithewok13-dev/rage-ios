@@ -307,7 +307,7 @@ void Bandit::perceive(Game& game, float dt) {
     if (senseWait_ > 0) return;
     senseWait_ += 0.15f;
     sees_ = false;
-    if (!game.playerAlive() || game.phase() == Game::Phase::Cinematic) return;
+    if (!game.playerAlive() || game.spared() || game.phase() == Game::Phase::Cinematic) return;
     const Vec3 target = game.playerEye(), from = eye(), d = target - from;
     const float distance = length(d), range = std::max(kSightRange, lookout_) * (game.playerCrouching() && !fighting() ? 0.55f : 1);
     if (distance > range && !fighting()) return;

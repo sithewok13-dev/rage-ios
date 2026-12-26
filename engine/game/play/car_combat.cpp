@@ -4,6 +4,7 @@
 #include <cfloat>
 
 #include "engine/game/play/projectile.h"
+#include "engine/game/world/script_acts.h"
 
 namespace rage::game {
 namespace {
@@ -18,7 +19,11 @@ constexpr float kMissileTurn = 2.6f;                       // radians per second
 constexpr float kMendAfter = 9, kMendRate = 0.035f;        // it recovers by itself: seconds without a hit; share per second
 constexpr float kBumpFrom = 170, kBumpDamage = 0.32f;      // speed that does not hurt yet; damage for what is above
 constexpr float kOnFoot = 0.25f;                           // factor on what guns of vehicles do to someone on foot
+constexpr float kRunOver = 40;                             // the most that one does who drives into somebody on foot
+constexpr float kFootHurt = 30, kFootPeace = 8;            // so much from vehicles at a time, on foot, and then seconds without
+constexpr float kPeaceOnFoot = 12, kPeaceAfterBlast = 20;  // seconds after coming back, and after the player's charge went off
 constexpr float kWreckFor = 25, kFarOff = 3500;
+constexpr float kBackAfter = 40, kBackFrom = 3000;         // another one in the place of a wreck: seconds, and how near he may be
 constexpr float kBombMass = 0.06f;
 constexpr int kSpoils = 60;                                // rounds from the wreck of one that was armed
 constexpr const char* kBlastSound = "weapon/vehicle/rocket/explode_01";
@@ -121,7 +126,10 @@ public:
         if (e.type != Event::Type::Signal) return;
         const Entity* self = g.world().get(e.entity);
         if (!self) return;
-        if (e.text == "vehicle ai") {
+        if (e.text == kChargeLaid) {
+            // Whoever has just blown up a barricade may look at it.
+            spared_ = std::max(spared_, e.value + kPeaceAfterBlast);
+        } else if (e.text == "vehicle ai") {
             if (Rider* r = riderOf(e.entity); r && r->state == Foe::State::Waiting) r->wait = std::min(r->wait, 0.0f), r->asked = true;
         } else if (e.text == "vehicle orders") {
             const bool come = self->fields.text("state") != "DYNJOB_ENEMY_GONE";
@@ -349,6 +357,7 @@ private:
         bool asked = false;    // something wants it here
         bool led = false;      // by a controller
         int again = 0;         // how often it still comes back
+        bool fell = false;     // it was a wreck before
         float since = 0;       // it became a wreck
         bool clear = false;
         float pause = 1, burst = 0, smoke = 0, sinceBump = 9, alert = 0;
@@ -556,7 +565,7 @@ private:
             for (const std::unique_ptr<Rider>& o : riders_)
                 if (o.get() != &r && o->solid() && length(o->car.vehicle.position() - r.home) < 180) return r.wait = 10, void();
             const float d = length(r.home - player_);
-            if (d > r.brain.orders().dormancy || (ticks_ > 120 && d < 1500)) return r.wait = 1, void();
+            if (d > r.brain.orders().dormancy || (ticks_ > 120 && d < 1500) || (r.fell && (d < kBackFrom || seen(g, r.home)))) return r.wait = 1, void();
             return appear(g, r, r.home, r.homeYaw);
         }
         const float distance = length(v.position() - player_);
@@ -566,7 +575,7 @@ private:
             if ((r.smoke += kDt) > 0.12f && distance < 6000) r.smoke = 0, puff(v.middle() + Vec3{g.random(-20, 20), g.random(-20, 20), 20}, {0, 0, 90}, 70, 1.6f, {0.05f, 0.045f, 0.04f}), flame(g, v.middle());
             if (r.since > kWreckFor || (r.since > 6 && distance > kFarOff)) {
                 vanish(g, r);
-                r.wait = g.random(r.brain.orders().respawnMin, r.brain.orders().respawnMax);
+                r.wait = std::max(kBackAfter, g.random(r.brain.orders().respawnMin, r.brain.orders().respawnMax)), r.fell = true;
             }
             return;
         }
@@ -586,6 +595,7 @@ private:
             const float d = length(p.at - s.at);
             s.guarded |= d < p.engage, s.lost &= d > p.disengage;
         }
+        s.onFoot = !mine;
         s.reach = r.guns.main() ? std::min(r.guns.main()->range, r.guns.main()->missile ? 5000.0f : 3400.0f) : 0;
         const bool fought = r.fights();
         VehicleBrain::Wish wish;
@@ -611,7 +621,7 @@ private:
             puff(v.middle() - v.forward() * 60 + Vec3{0, 0, 15}, v.velocity() * 0.3f + Vec3{0, 0, 60}, 40, 1.1f, left < 0.25f ? Vec3{0.05f, 0.05f, 0.05f} : Vec3{0.3f, 0.3f, 0.3f});
             if (left < 0.25f) flame(g, v.middle() - v.forward() * 60);
         }
-        shoot(g, r, s, wish.fire && !mercy(g));
+        shoot(g, r, s, wish.fire && !mercy(g) && (mine || footPeace_ <= 0));
     }
     // Nobody shoots at someone who has only just come back.
     bool mercy(const Game&) const { return spared_ > 0; }
@@ -713,12 +723,18 @@ private:
                 g.hurtPlayer(w.damage * scale, from, by);
             } else if (!car && g.playerOn(from, stop, 17, &along)) {
                 stop = from + dir * along;
-                g.hurtPlayer(w.damage * scale * kOnFoot, from, by);
+                hurtWalker(g, w.damage * scale * kOnFoot, from, by);
             } else if (stopped && length(stop - player_) < 3000) {
                 g.impact(wall, g.random(0, 1) < 0.7f);
             }
         }
         if (shown) g.tracer(from, stop);
+    }
+
+    // Several of them together must leave him time as well.
+    void hurtWalker(Game& g, float amount, Vec3 from, EntityId by) {
+        g.hurtPlayer(amount, from, by);
+        if ((footHurt_ += amount) > kFootHurt) footHurt_ = 0, footPeace_ = kFootPeace;
     }
 
     void launch(Game& g, const VehicleWeaponDef& w, Vec3 from, Vec3 way, EntityId by, EntityId target, float scale, Vec3 carried) {
@@ -784,7 +800,7 @@ private:
             if (car ? segmentHits(car->vehicle, m.at, end, along, 6) : g.playerOn(m.at, end, 20)) {
                 const Vec3 from = m.at - dir * 200;
                 m.at = lerp(m.at, end, car ? along : 0.5f);
-                g.hurtPlayer(m.def.damage * m.scale * (car ? 1 : kOnFoot), from, m.by);
+                car ? g.hurtPlayer(m.def.damage * m.scale, from, m.by) : hurtWalker(g, m.def.damage * m.scale * kOnFoot, from, m.by);
                 return g.explode(blast, m.at - dir * 8, m.by), false;
             }
             m.at = end;
@@ -800,10 +816,13 @@ private:
         const bool alive = g.playerAlive();
         player_ = g.playerFeet();
         sinceHurt_ += kDt, spared_ = std::max(0.0f, spared_ - kDt);
+        footHurt_ = std::max(0.0f, footHurt_ - 2 * kDt), footPeace_ = std::max(0.0f, footPeace_ - kDt);
         if (alive && !wasAlive_) {
             // Back on the road, with a whole vehicle and some peace.
-            hull_.repair(), spared_ = 4;
+            hull_.repair(), spared_ = g.driving() ? 4 : kPeaceOnFoot;
+            footHurt_ = footPeace_ = 0;
             for (const std::unique_ptr<Rider>& r : riders_) r->brain.calm();
+            for (const Missile& m : missiles_) g.silence(m.sound);
             missiles_.clear();
         }
         wasAlive_ = alive;
@@ -1029,9 +1048,9 @@ private:
                 g.log("vehicles collide at " + std::to_string(int(c.speed)));
                 g.hurtPlayer(damage * (1 - share) * std::min(2.0f, ram(r.hull, v)), v.middle(), r.entity);
                 hurt(g, r, c.at, damage * share * std::min(3.0f, ram(hull_, mine->vehicle)), g.world().player());
-            } else if (!g.driving() && g.playerAlive() && r.state == Foe::State::Driving && r.sinceBump > 0.6f && length(v.velocity()) > 220) {
+            } else if (!g.driving() && g.playerAlive() && r.state == Foe::State::Driving && r.sinceBump > 3 && spared_ <= 0 && footPeace_ <= 0 && length(v.velocity()) > 220) {
                 const float d = distanceTo(v, g.playerFeet() + Vec3{0, 0, 30});
-                if (d < 22 && dot(v.velocity(), g.playerFeet() - v.position()) > 0) r.sinceBump = 0, g.hurtPlayer(std::min(70.0f, length(v.velocity()) * 0.06f), v.middle(), r.entity);
+                if (d < 22 && dot(v.velocity(), g.playerFeet() - v.position()) > 0) r.sinceBump = 0, hurtWalker(g, std::min(kRunOver, length(v.velocity()) * 0.06f), v.middle(), r.entity);
             }
         }
     }
@@ -1129,7 +1148,7 @@ private:
     VehicleHull hull_;
     Mounted guns_;
     std::string armed_, savedKind_;
-    float savedHealth_ = 0, toughness_ = 1, sinceHurt_ = 1e9f, spared_ = 0, smoke_ = 0, lock_ = 0;
+    float savedHealth_ = 0, toughness_ = 1, sinceHurt_ = 1e9f, spared_ = 0, footHurt_ = 0, footPeace_ = 0, smoke_ = 0, lock_ = 0;
     EntityId target_ = kNoEntity;
     Vec3 targetAt_, targetVelocity_;
     bool wasAlive_ = true, healHeld_ = false, nextHeld_ = false;
