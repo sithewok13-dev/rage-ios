@@ -150,6 +150,24 @@ TEST(spec_from_decls) {
     CHECK(std::string(surfaceName(10)) == "dirt" && std::string(surfaceName(4000000000u)) == "none");
 }
 
+TEST(who_drives_keeps_to_wide_and_open_roads) {
+    RoadNetwork r;
+    // Straight on through a lane, or round by the main road.
+    const auto build = [&](float width) { r.build({{"lane", {{{0, 0, 0}, 350}, {{0, 100, 0}, width}, {{0, 1900, 0}, width}, {{0, 2000, 0}, 350}}}, {"main", {{{0, 0, 0}, 350}, {{700, 0, 0}, 350}, {{700, 2000, 0}, 350}, {{0, 2000, 0}, 350}}}}); };
+    const auto round = [&](RoadNetwork::Use use) {
+        for (const RoadPoint& p : r.route({-900, 0, 0}, {-900, 2000, 0}, use))
+            if (p.position.x > 600) return true;
+        return false;
+    };
+    r.build({});
+    build(300);
+    CHECK(!round(RoadNetwork::Use::Drive) && !round(RoadNetwork::Use::Walk));
+    r.avoid([](Vec3 a, Vec3 b) { return a.x == 0 && b.x == 0 && std::min(a.y, b.y) < 1000 && std::max(a.y, b.y) > 1000; });
+    CHECK(round(RoadNetwork::Use::Drive) && round(RoadNetwork::Use::DriveThenWalk) && !round(RoadNetwork::Use::Walk));
+    build(120);
+    CHECK(round(RoadNetwork::Use::Drive) && !round(RoadNetwork::Use::Walk));
+}
+
 TEST(roads) {
     RoadNetwork r;
     // A square with a shortcut that is for people only, and a road elsewhere.
