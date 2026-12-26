@@ -50,7 +50,8 @@ struct Trip {
                                   entity("way", "idVolume_ShowGui_Leveltransition", at(0, 1000, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\n" + target("to_cave")) +
                                   entity("to_cave", "idTarget_LevelTransition", at(0, 0, 0) + "mapName = \"game/cave\"; spawnSpot = \"mouth\";");
         } else {
-            rig.assets.entities = "Version 3\n" + entity("mouth", "idPlayerStart", at(50, 0, 10)) + entity("mouth_vehicle", "idPlayerStart", at(50, 0, 10));
+            rig.assets.entities = "Version 3\n" + entity("mouth", "idPlayerStart", at(50, 0, 10)) + entity("mouth_vehicle", "idPlayerStart", at(50, 0, 10)) +
+                                  entity("press", "idTarget_Spawn", at(140, 0, 50) + target("jug") + "spawnEditable = { maxCount = 3; } entityDefs = { num = 1; item[0] = { name = \"jug\"; text = \"generated/maps/test/jug.decl\"; } }");
         }
         rig.game = std::make_unique<Game>(rig.assets);
         options.trace = true;
@@ -321,4 +322,19 @@ TEST(one_arrives_in_the_best_vehicle_one_has_the_key_of) {
     };
     CHECK(arrive({}) == 0 && arrive({"inventory/keys/dunebuster"}) == 1);
     CHECK(arrive({"inventory/keys/dunebuster", "inventory/keys/cuprino"}) == 2);
+}
+
+TEST(what_appears_later_can_be_taken_too) {
+    Trip t;
+    t.rig.files["maps/test/jug"] = "{ class = \"idProp_Moveable\"; expandInheritance = false; edit = { inventoryDecl = \"inventory/jug\"; } }";
+    t.rig.files["inventoryitem/inventory/jug"] = "{ edit = { } }";
+    t.campaign.story().newGame("game/cave", "mouth");
+    CHECK(t.enter());
+    t.rig.run(0.2);
+    CHECK(t.game().hud().prompt.empty());
+    t.game().world().activateByName("press", kNoEntity);
+    t.rig.run(0.2);
+    CHECK(t.game().hud().prompt.compare(0, 4, "Take") == 0);
+    t.press(&GameInput::use);
+    CHECK(t.game().inventory().count("inventory/jug") == 1 && t.game().hud().prompt.empty());
 }

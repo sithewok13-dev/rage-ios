@@ -49,7 +49,7 @@ private:
     struct Climb {
         Vec3 before, from, to, after;
     };
-    bool climb(const NavMesh& nav, const std::vector<Ladder>& ladders, Vec3 from, Vec3 to, bool driving, Climb& out);
+    bool climb(const NavMesh& nav, const std::vector<Ladder>& ladders, Vec3 from, Vec3 to, bool driving, bool gently, Climb& out);  // `gently`: without deep falls
     void planTo(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving);
     bool onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& out);
     // From one piece of floor to another through a door between them.
