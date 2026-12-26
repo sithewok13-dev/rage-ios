@@ -4,6 +4,7 @@
 
 #include "engine/game/opening/opening_classes.h"
 #include "engine/game/play/part.h"
+#include "engine/game/play/way_out.h"
 #include "engine/game/town/goods.h"
 #include "engine/game/world/entities.h"
 
@@ -407,8 +408,10 @@ void Game::findWay() {
     const size_t firm = shut.size();
     for (const auto& k : locks.keys) shut.push_back(k.first);
     guide_.locked(std::move(shut), firm);
-    const auto plan = [&] { guide_.plan(assets_.roads, assets_.nav, motion_.feet, wayTo_, driving(), ground, assets_.solids.ladders(), narrow, parked); };
+    const auto planFrom = [&](Vec3 from) { guide_.plan(assets_.roads, assets_.nav, from, wayTo_, driving(), ground, assets_.solids.ladders(), narrow, parked); };
+    const auto plan = [&] { planFrom(motion_.feet); };
     plan();
+    if (leaveShed()) planFrom(wayOut_.back()), guide_.begin(motion_.feet, wayOut_, ground);
     if (assets_.roads.empty() && !driving()) {
         // A key that lies about comes before the door that it is for.
         const Entity* key = world_->get(wayKey_);
@@ -523,6 +526,21 @@ bool Game::Locks::on(const std::vector<Vec3>& line, bool forGood) const {
         for (const FloorWay::Shut& s : shut)
             if ((s.forGood || !forGood) && FloorWay::crosses(line[i], line[i + 1], s.box)) return true;
     return false;
+}
+
+// Out of a trailer or the like first, see way_out.h. False if there is no need or no way.
+bool Game::leaveShed() {
+    const BcmModel& solid = assets_.solids.model();
+    const Vec3 feet = motion_.feet;
+    if (driving() || assets_.roads.empty() || assets_.nav.empty()) return wayOut_.clear(), false;
+    const auto away = [&](Vec3 p) { return std::hypot(p.x - feet.x, p.y - feet.y); };
+    // On to the next corner as soon as nothing is between him and it, or he would have to go back to one that he cut.
+    while (!wayOut_.empty() && (away(wayOut_.front()) < 30 || (wayOut_.size() > 1 && away(wayOut_[1]) < 130 && wayIsFree(solid, {feet, wayOut_[1]})))) wayOut_.erase(wayOut_.begin());
+    if (!wayOut_.empty() && away(wayOut_.front()) > 200) wayOut_.clear();
+    if (!wayOut_.empty()) return true;
+    if (ticks_ < searchOut_ || !hasRoof(solid, feet) || !isCutOff(solid, assets_.nav, feet) || wayIsFree(solid, guide_.line())) return false;
+    searchOut_ = ticks_ + 4 * uint64_t(kTicksPerSecond);  // it takes a moment
+    return findWayOut(solid, assets_.nav, feet, wayTo_, wayOut_);
 }
 
 // What one can stand on, near a point that is about on the ground.

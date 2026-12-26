@@ -198,12 +198,13 @@ Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
     }
     if (queued_ && wait_ <= 0) {
         queued_ = false;
-        wait_ = def_.interval;
+        // An empty one with rounds left reloads below. A pull must not put that off, or whoever keeps pulling never could.
+        if (clip_ > 0 || reserve_ <= 0) wait_ = def_.interval;
         if (clip_ > 0) {
             --clip_;
             heat_ = std::min(def_.spreadMax, heat_ + def_.spreadPerShot);
             r.fired = true;
-        } else if (pulled || !def_.automatic) {
+        } else if (reserve_ <= 0 && (pulled || !def_.automatic)) {
             r.dry = true;
         }
     }

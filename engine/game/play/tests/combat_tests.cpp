@@ -245,6 +245,7 @@ TEST(other_rounds_and_other_weapons) {
     CHECK(r.start(""));
     r.game->give("weapon/pump"), r.game->give("ammo/shot", 7), r.game->give("ammo/slug", 5);
     CHECK(r.game->hud().weapons == 3);
+    const std::string before = r.game->inventory().heldName();
     r.run(kTick, press(&GameInput::nextWeapon));
     r.run(1);
     CHECK(r.game->inventory().heldName() == "weapon/pump");
@@ -263,6 +264,10 @@ TEST(other_rounds_and_other_weapons) {
     CHECK(r.game->selectWeapon("weapon/pump"));
     r.run(1);
     CHECK(r.game->gun().def().ammo == "ammo/slug" && r.game->gun().clip() == 2);
+    // When there is nothing left for it, the next one that has rounds comes by itself.
+    r.game->spend("ammo/shot", r.game->inventory().count("ammo/shot"));
+    for (int i = 0; i < 12 && r.game->inventory().heldName() == "weapon/pump"; ++i) r.run(kTick, press(&GameInput::fire)), r.run(1);
+    CHECK(r.game->inventory().heldName() == before && r.game->gun().clip() > 0);
 }
 
 TEST(fists_need_somebody_in_reach) {
