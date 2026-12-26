@@ -183,8 +183,10 @@ const char* const kTown[] = {
     "wait", "1", "arrow", "120", "talk", "60", "wait", "1", "answer", "yes", "talk", "20", "arrow", "120", "talk", "40", "answer", "no", "wait", "1", "answer", "yes",
     "wait", "1", "close", "talk", "20", "close", "state", "arrow", "120", "talk", "60", "answer", "yes", "talk", "60", "arrow", "120", "talk", "60", "close", "state",
     "resume",
-    "arrow", "100", "talk", "60", "answer", "yes", "talk", "60", "state", "resume", "arrow", "100", "talk", "60", "state", "close", "resume", "arrow", "60", "talk",
-    "120", "answer", "yes", "talk", "40", "state", "resume",
+    "arrow", "100", "talk", "60", "answer", "yes", "talk", "60", "state", "resume", "arrow", "100", "talk", "60", "state", "close", "resume",
+    // The first race with Slim, against the clock, pays just what the guns cost.
+    "arrow", "60", "talk", "60", "wait", "1", "press", "races/dusty8/forward/timetrial", "press", "do race", "wait", "0.5", "travel", "game/tracks/dusty8", "race", "1", "400",
+    "wait", "5", "close", "wait", "1", "travel", "game/wasteland1/wellspring", "wait", "1", "state", "resume",
     "arrow", "100", "talk", "40", "press", "inventory/vehicleupgrades/class2/dunebuster/weapons_machine_guns", "press", "do buy", "close", "state", "resume", "arrow",
     "100", "talk", "90", "expect", "job", "jobs/wasteland1/wellspring/resupplyhagar", "READYTOTURNIN", "state", "resume",
     "arrow", "100", "state", "go", "volume_showgui_leveltransition_garage", "15", "travel", "game/wasteland1/wasteland1", "wait", "1", "state", "resume", "arrow", "600",

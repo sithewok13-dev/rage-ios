@@ -96,7 +96,7 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
             if (what.compare(0, 13, "action_moveto") == 0 || what == "action_trigger" || !entrance.empty()) break;
             if (what != "action_waitforanim") continue;
             for (const Field* q : step->list("parms"))
-                if (const std::string way = q->text("strVal"); moves_->find(way, weapon_.animPrefix, true) >= 0) entrance = way, alertAtOnce_ = true;
+                if (const std::string way = q->text("strVal"); moves_->find(way, weapon_.animPrefix, true) >= 0) entrance = cameBy_ = way, alertAtOnce_ = true;
         }
     if (!entrance.empty()) {
         // Ways into the level are among the traversals.
@@ -106,7 +106,7 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
         // Some have one set for all weapons, and some of those say how they end.
         if (!clip(game, entrance_[0])) entrance_ = {entrance_[0].substr(entrance_[0].find("/traversal/") + 1)};
         if (!clip(game, entrance_[0])) entrance_[0] += "stand";
-        if (!clip(game, entrance_[0])) entrance_.clear();
+        if (!clip(game, entrance_[0])) entrance_.clear(), cameBy_.clear();
     }
     // The large ones name no faction.
     mutant_ = e.fields.text("factionType") == "FACTIONTYPE_MUTANT" || lowerName(e.fields.text("renderModelInfo.model")).compare(0, 8, "mutants/") == 0;
