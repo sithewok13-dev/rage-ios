@@ -1,6 +1,8 @@
 #include "engine/game/cards/card_data.h"
 
 #include <algorithm>
+#include <numeric>
+#include <random>
 
 namespace rage::game {
 namespace {
@@ -127,6 +129,21 @@ std::vector<DeckDef> decksOf(DeclLibrary& decls, const Field& owner) {
 }
 
 int deckPoints(int difficulty) { return difficulty <= 0 ? 75 : difficulty == 1 ? 125 : 250; }
+
+std::vector<CardDef> easedDeck(std::vector<CardDef> theirs, int difficulty, const std::vector<CardDef>& owned, size_t mine, uint32_t seed) {
+    const auto worth = [](const std::vector<CardDef>& cards) {
+        return std::accumulate(cards.begin(), cards.end(), 0, [](int sum, const CardDef& c) { return sum + c.points; });
+    };
+    const int most = worth(owned) + kEasePoints;
+    if (difficulty > 0 || worth(owned) >= deckPoints(0)) return theirs;
+    std::mt19937 rng(seed);
+    for (int points = worth(theirs); points > most && theirs.size() > std::max<size_t>(1, mine);) {
+        const auto out = theirs.begin() + std::ptrdiff_t(rng() % theirs.size());
+        points -= out->points;
+        theirs.erase(out);
+    }
+    return theirs;
+}
 
 DeckPlan::Refusal DeckPlan::check(const CardDef& card) const {
     if (has(card.name)) return Refusal::Twice;

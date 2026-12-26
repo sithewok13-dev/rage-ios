@@ -424,6 +424,31 @@ TEST(who_dies_in_a_fight_that_locks_him_in_comes_back_inside) {
     }
 }
 
+TEST(who_dies_in_the_fire_does_not_wake_up_in_it) {
+    for (const bool past : {true, false}) {
+        Rig r;
+        r.files["damage/fire"] = "{ edit = { minDamage = 1; maxDamage = 1; } }";
+        CHECK(r.start(entity("fire", "idTrigger_Hurt", at(400, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }" + "damageDecl = \"fire\"; triggerOnce = false; wait = 0.1; hide = true;") + entity("burn", "idTarget_Show", target("fire"))));
+        floorPaths(r, {}, 45);
+        r.game->placePlayer({0, 0, 0}, 0);
+        r.run(8.3);
+        if (past) r.run(3, forward());
+        r.game->world().activateByName("burn", kNoEntity);
+        r.run(1.2);
+        // Into the fire, and he stays there.
+        r.game->placePlayer({400, 0, 0}, 0);
+        r.run(2.5);
+        CHECK(r.logged("Damaged player1 by fire") > 0);
+        r.game->world().damage(r.game->world().player(), 1e6f, kNoEntity);
+        r.run(0.1);
+        r.game->respawn();
+        CHECK(past ? r.game->playerFeet().x > 450 : std::fabs(r.game->playerFeet().x) < 5);
+        const auto burns = r.logged("Damaged player1 by fire");
+        r.run(1);
+        CHECK(r.logged("Damaged player1 by fire") == burns);
+    }
+}
+
 TEST(who_was_sent_after_the_player_sets_out_again) {
     for (const bool sent : {true, false}) {
         Rig r({{{-800, -3000, 0}, {-780, 3000, 300}}});  // nobody sees anybody

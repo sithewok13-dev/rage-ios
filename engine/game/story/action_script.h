@@ -1,5 +1,5 @@
 // Scenes that settlers act out step by step: walk there, say this, wait, open the gate. The level holds them as
-// idTarget_ActionScript entities, whose targets are the actors.
+// idTarget_ActionScript entities, whose targets are the actors, or the spawners that brought them.
 //
 // The World keeps where each scene is, so that it is saved with the level. Who moves the actors is the stage: People,
 // for settlers, which passes enemies on to play/order_part.cpp. Actors that nobody moves only wait and trigger, so
@@ -90,6 +90,7 @@ public:
     void setStaged() { staged_ = true; }
     bool running() const { return !runs_.empty(); }
     bool has(const std::string& actor) const;
+    std::vector<std::string> actors() const;  // who is in it now
     // Whether it does more than hold him where he is.
     bool busy(const std::string& actor) const;
     void drop(const std::string& actor);  // another scene takes him

@@ -44,7 +44,7 @@ int main(int argc, char** argv) {
                 int results[4] = {};
                 double rounds = 0;
                 for (int g = 0; g < games; ++g) {
-                    CardMatch m(plan.cards(), theirs, uint32_t(g + 1));
+                    CardMatch m(plan.cards(), easedDeck(theirs, d.difficulty, *owned, plan.cards().size(), uint32_t(g + 1)), uint32_t(g + 1));
                     while (m.result() == CardMatch::Result::Running) m.play(m.advise(m.side() == kMe ? 2 : d.difficulty));
                     ++results[int(m.result())];
                     rounds += m.round();

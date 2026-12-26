@@ -13,6 +13,7 @@ namespace {
 constexpr float kApart = 40;      // between two points of an edge
 constexpr float kOutside = 26;    // so far beyond the edge there is no more floor
 constexpr float kLow = 24, kHigh = 170, kFar = 260;
+constexpr float kTall = 400, kLong = 600;  // the same for a flight between storeys that nothing else joins
 constexpr float kDetour = 700;    // what the floor offers already may be so much longer
 constexpr int kLooks = 60, kTries = 3;  // for the same two areas
 constexpr float kFailed = 70;     // so close to where it did not work it will not either
@@ -25,6 +26,36 @@ struct Edge {
     uint32_t area;
     Vec3 at;
 };
+struct Pair {
+    float far;
+    uint32_t low, high;
+};
+using Pairs = std::map<std::pair<uint32_t, uint32_t>, std::vector<Pair>>;
+
+// Places at the edges of two areas, one so much higher than the other and not too far from it. `apart` tells which areas
+// are of interest.
+template <class Apart>
+Pairs pairsOf(const std::vector<Edge>& edges, float low, float high, float reach, const Apart& apart) {
+    // By squares, so that only neighbours are looked at.
+    std::map<std::pair<int, int>, std::vector<uint32_t>> squares;
+    const auto square = [&](Vec3 p) { return std::pair<int, int>(int(std::floor(p.x / reach)), int(std::floor(p.y / reach))); };
+    for (uint32_t i = 0; i < edges.size(); ++i) squares[square(edges[i].at)].push_back(i);
+    Pairs pairs;
+    for (uint32_t i = 0; i < edges.size(); ++i) {
+        const auto [x, y] = square(edges[i].at);
+        for (int sx = x - 1; sx <= x + 1; ++sx)
+            for (int sy = y - 1; sy <= y + 1; ++sy) {
+                const auto near = squares.find({sx, sy});
+                if (near == squares.end()) continue;
+                for (const uint32_t k : near->second) {
+                    const Vec3 d = edges[k].at - edges[i].at;
+                    if (d.z <= low || d.z >= high || edges[k].area == edges[i].area || !apart(edges[i].area, edges[k].area)) continue;
+                    if (const float far = flat(d); far < reach && far > d.z) pairs[{edges[i].area, edges[k].area}].push_back({far, i, k});
+                }
+            }
+    }
+    return pairs;
+}
 
 }  // namespace
 
@@ -46,30 +77,6 @@ std::vector<NavMesh::Join> findStairs(const NavMesh& nav, const SolidWorld& worl
             }
         }
     }
-    // By squares, so that only neighbours are looked at.
-    std::map<std::pair<int, int>, std::vector<uint32_t>> squares;
-    const auto square = [](Vec3 p) { return std::pair<int, int>(int(std::floor(p.x / kFar)), int(std::floor(p.y / kFar))); };
-    for (uint32_t i = 0; i < edges.size(); ++i) squares[square(edges[i].at)].push_back(i);
-
-    struct Pair {
-        float far;
-        uint32_t low, high;
-    };
-    std::map<std::pair<uint32_t, uint32_t>, std::vector<Pair>> pairs;
-    for (uint32_t i = 0; i < edges.size(); ++i) {
-        const auto [x, y] = square(edges[i].at);
-        for (int sx = x - 1; sx <= x + 1; ++sx)
-            for (int sy = y - 1; sy <= y + 1; ++sy) {
-                const auto near = squares.find({sx, sy});
-                if (near == squares.end()) continue;
-                for (const uint32_t k : near->second) {
-                    const Vec3 d = edges[k].at - edges[i].at;
-                    const float far = flat(d);
-                    if (edges[k].area != edges[i].area && d.z > kLow && d.z < kHigh && far < kFar && far > d.z) pairs[{edges[i].area, edges[k].area}].push_back({far, i, k});
-                }
-            }
-    }
-
     const LevelSolids solids(world);
     const LevelSolids::Query query(solids, Mover::Player, kNoEntity);
     MotionTuning tuning;
@@ -106,35 +113,51 @@ std::vector<NavMesh::Join> findStairs(const NavMesh& nav, const SolidWorld& worl
     std::vector<std::pair<Vec3, Vec3>> failed;
     NavOptions options;
     options.moves = kNavWalkOnly;
-    std::vector<std::pair<std::pair<uint32_t, uint32_t>, std::vector<Pair>*>> order;
-    for (auto& [areas, list] : pairs) {
-        const size_t n = std::min(list.size(), size_t(kLooks));
-        std::partial_sort(list.begin(), list.begin() + std::ptrdiff_t(n), list.end(), [](const Pair& a, const Pair& b) { return a.far < b.far; });
-        list.resize(n);
-        order.push_back({areas, &list});
-    }
-    std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.second->front().far < b.second->front().far; });
-    for (const auto& [areas, list] : order) {
-        const Pair& best = list->front();
-        const Vec3 a = edges[best.low].at, b = edges[best.high].at;
-        if (std::any_of(out.begin(), out.end(), [&](const NavMesh::Join& j) { return length(j.start - a) < kSame && length(j.end - b) < kSame; })) continue;
-        float l = 0;
-        if (nav.findPath(a, b, options, scratch, path) && path.complete)
-            for (size_t k = 1; k < path.points.size(); ++k) l += length(path.points[k].position - path.points[k - 1].position);
-        if (l > 0 && l < best.far + kDetour) continue;
-        int tries = 0;
-        for (const Pair& p : *list) {
-            const Vec3 low = edges[p.low].at, high = edges[p.high].at;
-            if (tries >= kTries || std::any_of(failed.begin(), failed.end(), [&](const auto& f) { return length(f.first - low) < kFailed && length(f.second - high) < kFailed; }) || !rises(low, high)) continue;
-            ++tries;
-            if (!walks(low, high)) {
-                failed.push_back({low, high});
-                continue;
-            }
-            out.push_back({areas.first, areas.second, low, high});
-            break;
+    const auto look = [&](Pairs pairs) {
+        std::vector<std::pair<std::pair<uint32_t, uint32_t>, std::vector<Pair>*>> order;
+        for (auto& [areas, list] : pairs) {
+            const size_t n = std::min(list.size(), size_t(kLooks));
+            std::partial_sort(list.begin(), list.begin() + std::ptrdiff_t(n), list.end(), [](const Pair& a, const Pair& b) { return a.far < b.far; });
+            list.resize(n);
+            order.push_back({areas, &list});
         }
-    }
+        std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.second->front().far < b.second->front().far; });
+        for (const auto& [areas, list] : order) {
+            const Pair& best = list->front();
+            const Vec3 a = edges[best.low].at, b = edges[best.high].at;
+            if (std::any_of(out.begin(), out.end(), [&](const NavMesh::Join& j) { return length(j.start - a) < kSame && length(j.end - b) < kSame; })) continue;
+            float l = 0;
+            if (nav.findPath(a, b, options, scratch, path) && path.complete)
+                for (size_t k = 1; k < path.points.size(); ++k) l += length(path.points[k].position - path.points[k - 1].position);
+            if (l > 0 && l < best.far + kDetour) continue;
+            int tries = 0;
+            for (const Pair& p : *list) {
+                const Vec3 low = edges[p.low].at, high = edges[p.high].at;
+                if (tries >= kTries || std::any_of(failed.begin(), failed.end(), [&](const auto& f) { return length(f.first - low) < kFailed && length(f.second - high) < kFailed; }) || !rises(low, high)) continue;
+                ++tries;
+                if (!walks(low, high)) {
+                    failed.push_back({low, high});
+                    continue;
+                }
+                out.push_back({areas.first, areas.second, low, high});
+                break;
+            }
+        }
+    };
+    look(pairsOf(edges, kLow, kHigh, kFar, [](uint32_t, uint32_t) { return true; }));
+
+    // What is still apart may have a long flight between, from one storey to the next.
+    std::vector<uint32_t> part(nav.areaCount());
+    for (uint32_t a = 0; a < part.size(); ++a) part[a] = nav.island(a);
+    std::map<uint32_t, uint32_t> joined;
+    const auto root = [&](uint32_t p) {
+        for (auto it = joined.find(p); it != joined.end(); it = joined.find(p)) p = it->second;
+        return p;
+    };
+    for (const NavMesh::Join& j : out)
+        if (const uint32_t a = root(part[j.from]), b = root(part[j.to]); a != b) joined[a] = b;
+    for (uint32_t& p : part) p = root(p);
+    look(pairsOf(edges, kHigh, kTall, kLong, [&](uint32_t a, uint32_t b) { return part[a] != part[b]; }));
     return out;
 }
 
