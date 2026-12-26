@@ -50,6 +50,8 @@ const std::vector<StoryStep>& storySteps() {
             // Not all that comes before is told here: a start for this one mission.
             {"vault", "game/wasteland2/plaza", "player_start_from_subway", {{"jobs/wasteland2/subwaytown/raidthegearheadvault", taken}},
              {{"weapon/regimeshotgun", 1}, {"weapon/regimemachinegun", 1}, {"ammo/shotgun/buckshot_standard", 50}, {"ammo/regimemachinegun/standard", 300}, {"inventory/health/bandages", 10}}},
+            // One for the second wasteland, on the errand that wants proof of beaten cars.
+            {"roads", "game/wasteland2/wasteland2", "player_start_subwaytown_vehicle", {{"jobs/wasteland1/wellspring/traveltosubwaytown", done}, {"jobs/wasteland2/subwaytown/bar", taken}}, {}},
             // And one for the second town, with the cards from the first.
             {"subway", "game/wasteland2/subway_town", "player_start_return_from_vault", {}, {{"inventory/cardsets/basic_cardset", 1}, {"inventory/collectorcard/settler_mayor_clayton", 1}, {"inventory/collectorcard/settler_sheriff_black", 1}}},
         };

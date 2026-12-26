@@ -240,6 +240,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         if (const std::string web = fields.text(at + "animation.animWebs.animWebs[0]"); !web.empty()) webs.insert(lowerName(web));
         large |= sameName(fields.text(at + "movement.aasName"), kLargeNav);
     };
+    std::vector<std::string> handedOver;  // keys of the vehicles that the level can bring the player
     EntityFile file;
     parseEntities(out.entities, file, ignored, [&](const LevelEntity& e, const DeclNode* edit) {
         if (e.className == "idVehicle_Car" && edit) {
@@ -259,6 +260,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 else out.car = std::move(car);
             }
         }
+        if (e.className == "idTarget_AssignVehicle" && edit) handedOver.push_back(lowerName(fieldsFrom(edit).text("keyDecl")));
         // The cast of the cinematics, and what else just plays a clip. Who begins after the intro will not see its people
         // and machines.
         if (e.className == "idAnimated_AnimWeb" && edit && (opening || !onlyInOpening(e.layers))) {
@@ -314,6 +316,17 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         }
         if (e.className == "idAI2") someone(e.renderModel, fieldsFrom(edit), "startingInventory");
     });
+    // Where no vehicle stands waiting, the player's own comes along: its key tells which one that is.
+    if (!out.car)
+        for (const std::string& key : handedOver) {
+            const Field* own = out.carFor(key) ? nullptr : out.decls->find("key", key);
+            if (!own) continue;
+            auto car = std::make_shared<GameAssets::Car>();
+            car->key = key;
+            if (!readVehicleSpec(*out.decls, declReader(*game), own->text("edit.vehicleDef"), car->spec, ignored) || !car->model.load(*game, car->spec, ignored)) continue;
+            if (out.car) out.laterCars.push_back(std::move(car));
+            else out.car = std::move(car);
+        }
     for (const char* item : kGadgets) {
         GadgetDef g;
         if (!readGadget(*out.decls, item, g)) continue;
