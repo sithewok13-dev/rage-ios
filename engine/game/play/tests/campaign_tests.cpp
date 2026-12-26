@@ -71,7 +71,66 @@ struct Trip {
     }
 };
 
+// Two rooms beside each other, joined at y = -300 and y = 400.
+void twoRooms(NavMesh& nav) {
+    AasFile f;
+    f.settings.bounds.min = {-24, -24, 0}, f.settings.bounds.max = {24, 24, 96};
+    f.settings.maxStepHeight = 18, f.settings.groundSpeed = 250;
+    f.planes = {{}, {1, 0, 0, 0}};
+    f.vertices = {{-1000, -500, 0}, {-1000, 500, 0}, {-30, 500, 0}, {-30, -500, 0}, {30, -500, 0}, {30, 500, 0}, {1000, 500, 0}, {1000, -500, 0}};
+    f.edges.resize(1), f.edgeRefs.push_back(0);
+    for (uint32_t i = 0; i < 8; ++i) {
+        AasEdge e;
+        e.v[0] = i, e.v[1] = i % 4 == 3 ? i - 3 : i + 1, e.flags = 1;
+        f.edges.push_back(e), f.edgeRefs.push_back(int32_t(i + 1));
+    }
+    f.areas.resize(3);
+    for (uint32_t a = 1; a < 3; ++a) f.areas[a].contents = 8, f.areas[a].flags = 2, f.areas[a].firstEdge = a * 4 - 3, f.areas[a].numEdges = 4;
+    f.nodes.resize(2);
+    f.nodes[1].plane = 1, f.nodes[1].child[0] = -2, f.nodes[1].child[1] = -1;
+    for (const float y : {-300.f, 400.f}) {
+        AasReach r;
+        r.type = AasReach::kWalk, r.from = 1, r.to = 2, r.start = {-30, y, 0}, r.end = {30, y, 0};
+        f.reaches.push_back(r);
+    }
+    std::string error;
+    CHECK(nav.build(f, error));
+}
+
 }  // namespace
+
+// Both gates are shut. The near one only opens from its other side; the far one does when somebody here is dead.
+TEST(the_arrow_leads_to_the_gate_that_opens_from_here) {
+    for (const bool guarded : {true, false}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.assets.script = "object valve { entity playerClip; void onTrigger( entity by ); boolean use( entity actor, float state ); };\n"
+                              "void valve::onTrigger( entity by ) { playerClip.hide(); }\nboolean valve::use( entity actor, float state ) { onTrigger( actor ); return true; }\n";
+        const auto gate = [](const std::string& name, int y) { return entity(name, "idDynamicEntity", at(0, y, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }"); };
+        const auto valve = [](const std::string& name, int x, int y, const std::string& of) { return entity(name, "idMover", at(x, y, 50) + "scriptObject = { type = \"valve\"; playerClip = \"" + of + "\"; }"); };
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + gate("near", -300) + gate("far", 400) + valve("near_valve", 400, -300, "near") + valve("far_valve", 400, 400, "far") +
+                 entity("guard", "idAI2", at(-800, 450, 0) + facing(-1, 0) + "health = 10; aiEditable = { groupName = \"yard\"; }") +
+                 entity("orders", "idEncounterGroupMgr", "groups = { num = 1; item[0] = { groupName = \"yard\"; triggers = { num = 1; item[0] = { value = 1; op = \"TRIGGEROP_GREATER_THAN_EQUAL\"; type = \"GROUP_MEMBERS_DEAD\"; target = \"" +
+                                                             std::string(guarded ? "far_valve" : "nothing") + "\"; } } } }");
+        CHECK(t.enter());
+        t.game().placePlayer({-500, -300, 1}, 0);
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.rig.run(4);
+        const auto goesFar = [&] {
+            const std::vector<Vec3>& line = t.game().guide().line();
+            return t.game().guide().known() && std::any_of(line.begin(), line.end(), [](Vec3 p) { return p.y > 300; });
+        };
+        CHECK(t.game().guide().known() && goesFar() == guarded);
+        // From the other side one can turn it, so nothing speaks against that way.
+        t.game().placePlayer({500, -300, 1}, 0);
+        t.game().world().use(t.game().world().find("near_valve")->id, t.game().world().player());
+        t.game().placePlayer({-500, -300, 1}, 0);
+        t.rig.run(4);
+        CHECK(t.game().guide().known() && !goesFar());
+    }
+}
 
 // The level showed him in the middle of it, and he may have to fall before a gate opens.
 TEST(who_was_sent_after_the_player_still_is_when_the_game_goes_on) {

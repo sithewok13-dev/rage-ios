@@ -83,6 +83,24 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from) const {
         for (const char* death : {"aiEditable.death.trigger", "spawnEditable.deathTrigger", "deathTrigger"})
             if (const std::string t = e.fields.text(death); !t.empty()) by[lowerName(t)].push_back(e.id);
     }
+    // And what comes once so many of a group are dead.
+    std::unordered_map<std::string, std::vector<EntityId>> members;
+    for (const Entity& e : world.entities())
+        if (const std::string group = e.active && e.actor && e.actor->kind == ActorKind::Ai ? e.fields.text("aiEditable.groupName") : std::string(); !group.empty()) members[lowerName(group)].push_back(e.id);
+    for (const Entity& e : world.entities()) {
+        if (!e.active || e.className != "idEncounterGroupMgr" || members.empty()) continue;
+        for (const Field* g : e.fields.list("groups")) {
+            const std::string group = g->text("groupName");
+            const auto m = members.find(lowerName(group));
+            if (m == members.end()) continue;
+            const int dead = world.countGroup(group).dead;
+            for (const Field* t : g->list("triggers"))
+                if (const std::string to = t->text("target"); !to.empty() && t->text("type") == "GROUP_MEMBERS_DEAD" && dead < t->number("value")) {
+                    std::vector<EntityId>& all = by[lowerName(to)];
+                    all.insert(all.end(), m->second.begin(), m->second.end());
+                }
+        }
+    }
     std::unordered_set<EntityId> seen{door.id};
     std::vector<EntityId> now{door.id};
     for (int step = 0; step < kSteps && !now.empty(); ++step) {
@@ -112,6 +130,12 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from) const {
         now = std::move(next);
     }
     return kNoEntity;
+}
+
+const Entity* Openers::gateOf(World& world, const Entity& turned) {
+    if (!turned.fields.find("scriptObject.playerClip") || !world.promptOf(turned)) return nullptr;
+    const Entity* gate = world.find(turned.fields.text("scriptObject.playerClip"));
+    return gate && gate->present() ? gate : nullptr;
 }
 
 }  // namespace rage::game

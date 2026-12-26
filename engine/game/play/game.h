@@ -429,6 +429,10 @@ private:
         bool on(const std::vector<Vec3>& line, bool forGood) const;  // whether it leads through another one; or one that never opens
     };
     Locks locksOnTheWay() const;
+    // The arrow rather leads through a gate that may open by itself than through one that only a switch opens which the
+    // player cannot get to. Which ones those are is found out bit by bit.
+    std::vector<Aabb> gatesToAvoid();
+    void lookForGates(const std::vector<Aabb>& closed);
     bool floorAt(Vec3 at, float& height) const;
     bool drive(const GameInput& in);  // false when the player got out
     void bringCar(const Event& e);    // another vehicle for the player, or the same at another place
@@ -606,6 +610,16 @@ private:
     EntityId wayLever_ = kNoEntity, wayOpener_ = kNoEntity, wayNoCar_ = kNoEntity;
     EntityId wayDoor_ = kNoEntity, wayDoorFor_ = kNoEntity;  // one on the way that somebody has to open
     Openers openers_;
+    NavScratch wayScratch_;
+    bool switchesKnown_ = false;
+    std::vector<EntityId> switches_;
+    struct Beyond {
+        std::vector<EntityId> closed, avoided;  // by their switches
+        Vec3 goal, from;
+        bool noOther = false;
+        int wait = 0;  // so many times more until it looks again
+    };
+    Beyond beyond_;
     bool bound_ = false;
     struct Cinematic {
         EntityId camera = kNoEntity;
