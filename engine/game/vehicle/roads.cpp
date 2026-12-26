@@ -57,7 +57,7 @@ void RoadNetwork::build(std::vector<Road> roads) {
         for (uint32_t k = 0; k + 1 < p.size(); ++k) join(first_[i] + k, first_[i] + k + 1, length(p[k + 1].position - p[k].position), (p[k].width + p[k + 1].width) / 2);
         for (const size_t end : {size_t(0), p.size() - 1})
             for (size_t j = 0; j < roads_.size(); ++j) {
-                if (j == i) continue;
+                if (j == i || (roads_[i].whole && roads_[i].whole == roads_[j].whole && !roads_[i].onFoot && !roads_[j].onFoot)) continue;
                 size_t best = 0;
                 float distance = FLT_MAX;
                 for (size_t k = 0; k < roads_[j].points.size(); ++k)
@@ -71,6 +71,116 @@ void RoadNetwork::avoid(const std::function<bool(Vec3, Vec3)>& walled) {
     for (uint32_t n = 0; n < links_.size(); ++n)
         for (Link& l : links_[n])
             if (walled(pointOf(n), pointOf(l.to))) l.drive *= kWalledCost;
+}
+
+namespace {
+// From a to b, by the ends of short pieces across a strip `side` wide to either hand; empty if that does not do.
+std::vector<Vec3> roundabout(Vec3 a, Vec3 b, float side, const std::function<bool(Vec3, Vec3)>& free, const std::function<bool(Vec3&)>& ground) {
+    constexpr float kAlong = 150, kAcross = 100;
+    const Vec3 d = b - a, flat = normalize(Vec3{d.x, d.y, 0}), left{-flat.y, flat.x, 0};
+    const int rows = std::clamp(int(length(d) / kAlong), 2, 60), half = int(side / kAcross), across = 2 * half + 1;
+    struct Spot {
+        Vec3 at;
+        float cost = FLT_MAX;
+        int from = -1;
+        bool there = false;
+    };
+    std::vector<Spot> spots(size_t(rows + 1) * size_t(across));
+    const auto spot = [&](int row, int k) -> Spot& { return spots[size_t(row) * size_t(across) + size_t(k)]; };
+    spot(0, half) = {a, 0, -1, true}, spot(rows, half) = {b, FLT_MAX, -1, true};
+    for (int row = 1; row < rows; ++row)
+        for (int k = 0; k < across; ++k) {
+            Spot& s = spot(row, k);
+            s.at = a + d * (float(row) / float(rows)) + left * (float(k - half) * kAcross);
+            s.there = ground(s.at);
+        }
+    for (int row = 1; row <= rows; ++row)
+        for (int k = 0; k < across; ++k) {
+            Spot& s = spot(row, k);
+            if (!s.there) continue;
+            for (const int by : {0, 1, -1, 2, -2}) {
+                if (k + by < 0 || k + by >= across) continue;
+                const Spot& p = spot(row - 1, k + by);
+                if (!p.there || p.cost == FLT_MAX) continue;
+                if (const float c = p.cost + length(s.at - p.at); c < s.cost && free(p.at, s.at)) s.cost = c, s.from = k + by;
+            }
+        }
+    std::vector<Vec3> way;
+    if (spot(rows, half).cost == FLT_MAX) return way;
+    for (int row = rows, k = half; row > 0; k = spot(row, k).from, --row)
+        if (row < rows) way.push_back(spot(row, k).at);
+    std::reverse(way.begin(), way.end());
+    // Without needless corners.
+    std::vector<Vec3> out;
+    Vec3 at = a;
+    for (size_t i = 0; i < way.size(); ++i) {
+        const Vec3 next = i + 1 < way.size() ? way[i + 1] : b;
+        if (length(next - at) < 600 && free(at, next)) continue;
+        out.push_back(way[i]), at = way[i];
+    }
+    return out;
+}
+}  // namespace
+
+int RoadNetwork::bend(const std::function<bool(Vec3, Vec3)>& free, const std::function<bool(Vec3&)>& ground) {
+    int bent = 0;
+    std::vector<Road> roads = roads_;
+    for (Road& r : roads) {
+        if (r.onFoot) continue;
+        std::vector<RoadPoint> points{r.points.front()};
+        for (size_t k = 1; k < r.points.size(); ++k) {
+            const RoadPoint a = r.points[k - 1], b = r.points[k];
+            Vec3 from = a.position, to = b.position;
+            if (length(to - from) > 300 && ground(from) && ground(to) && !free(from, to)) {
+                const float width = std::min(a.width, b.width);
+                std::vector<Vec3> way;
+                for (const float side : {300.0f, 700.0f, 1300.0f}) {
+                    if (way.empty() && (side == 300 || width > side / 2)) way = roundabout(from, to, std::min(side, width), free, ground);
+                }
+                bent += !way.empty();
+                for (const Vec3& p : way) points.push_back({p, std::min(width, 300.0f), false});
+            }
+            points.push_back(b);
+        }
+        r.points = std::move(points);
+    }
+    if (bent) build(std::move(roads));
+    return bent;
+}
+
+int RoadNetwork::part(const std::function<bool(const RoadPoint&, const RoadPoint&, Vec3&)>& shut) {
+    constexpr float kBefore = 120;  // of the wall, for the middle of the vehicle
+    int parted = 0;
+    std::vector<Road> roads;
+    for (const Road& r : roads_) {
+        Road piece = r;
+        if (r.onFoot) {
+            roads.push_back(std::move(piece));
+            continue;
+        }
+        piece.points = {r.points.front()};
+        for (size_t k = 1; k < r.points.size(); ++k) {
+            const RoadPoint &a = r.points[k - 1], &b = r.points[k];
+            if (Vec3 at; shut(a, b, at)) {
+                if (piece.whole == 0) piece.whole = int(roads.size()) + 1;
+                const Vec3 d = normalize(b.position - a.position);
+                // At least a little of the road is left on either side, or it would be none.
+                const float far = length(at - a.position), all = length(b.position - a.position);
+                RoadPoint before = a, behind = b;
+                before.position = a.position + d * std::max(1.0f, far - kBefore), behind.position = a.position + d * std::min(all - 1, far + kBefore);
+                piece.points.push_back(before);
+                Road gap{r.name, {before, behind}, true, piece.whole};
+                for (RoadPoint& p : gap.points) p.onFoot = true;
+                roads.push_back(piece), roads.push_back(std::move(gap));
+                piece.points = {behind};
+                ++parted;
+            }
+            piece.points.push_back(b);
+        }
+        roads.push_back(std::move(piece));
+    }
+    if (parted) build(std::move(roads));
+    return parted;
 }
 
 Vec3 RoadNetwork::pointOf(uint32_t node) const {

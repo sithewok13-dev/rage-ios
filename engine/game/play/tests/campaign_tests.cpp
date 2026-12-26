@@ -221,6 +221,25 @@ TEST(a_vehicle_needs_its_key_and_stays_where_it_was_left) {
     CHECK(t.enter() && t.game().car() && length(t.game().car()->vehicle.position() - parked) < 5);
 }
 
+TEST(a_lift_takes_the_parked_vehicle_along) {
+    Trip t;
+    t.more = entity("deck", "idMover", at(-300, 0, 1) + "clipModelInfo = { clipModelName = \"test/deck\"; }");
+    CHECK(t.enter());
+    t.rig.run(2);
+    const Vec3 before = t.game().car()->vehicle.position();
+    const EntityId deck = t.game().world().find("deck")->id;
+    const auto send = [&](float z) {
+        for (float at = t.game().world().get(deck)->origin.z; at != z; t.rig.run(1 / 60.0)) t.game().world().setTransform(deck, {-300, 0, at = at < z ? std::min(z, at + 5) : std::max(z, at - 5)}, Axis());
+        t.rig.run(1);
+        return t.game().car()->vehicle.position() - before;
+    };
+    CHECK(length(send(601) - Vec3{0, 0, 600}) < 5);
+    CHECK(length(send(1)) < 5);
+    // From below it is not taken.
+    t.game().car()->vehicle.shift({500, 0, 0});
+    CHECK(length(send(401) - Vec3{500, 0, 0}) < 5);
+}
+
 // Whatever moment before a cliff is saved: whoever goes on from there without doing anything is not lost.
 TEST(a_vehicle_saved_at_a_cliff_does_not_go_over_it) {
     int saved = 0;

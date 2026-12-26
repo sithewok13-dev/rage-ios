@@ -380,6 +380,18 @@ public:
                         double(g.length() / 39.37f), g.known() ? "by road or floor" : "with a straight part");
         }
         std::printf("          %s%s%s, %d of %s, money %d\n", h.weapon.c_str(), h.ammo.empty() ? "" : " with ", h.ammo.c_str(), h.throwables, h.throwable.empty() ? "nothing to throw" : h.throwable.c_str(), h.money);
+        // What there is to shoot with all in all, and what only fits a gun that is not there.
+        std::string rounds;
+        int idle = 0;
+        for (const auto& [item, n] : game->inventory().state().items)
+            if (isAmmo(item) && item.rfind("ammo/vehicle", 0) != 0 && !game->hasGunFor(item)) idle += n;
+        for (const Inventory::Weapon& w : game->inventory().weapons()) {
+            WeaponDef gun;
+            if (!readWeapon(*game->assets().decls, w.name, gun) || gun.melee) continue;
+            const bool held = w.name == game->inventory().heldName();
+            rounds += " " + w.name.substr(w.name.find('/') + 1) + " " + std::to_string((held ? h.clip : w.clip) + roundsFor(gun, [&](const std::string& a) { return game->inventory().count(a); }));
+        }
+        std::printf("          rounds:%s, for no gun %d\n", rounds.c_str(), idle);
         if (h.gadgets > 0 || h.remote || h.stronger > 0)
             std::printf("          gadget %s (%d)%s, stronger for %.0f s\n", h.gadget.c_str(), h.gadgets, h.remote ? ", steering from afar" : "", double(h.stronger));
         if (h.remote) std::printf("          the machine goes %.0f km/h, signal %.2f, eye at (%.0f %.0f %.0f)\n", double(h.speed), double(h.signal), double(game->view().eye.x), double(game->view().eye.y), double(game->view().eye.z));
@@ -473,7 +485,7 @@ int main(int argc, char** argv) {
         if (step && !s.campaign->startAt(s.level.substr(5))) return std::fprintf(stderr, "no such step\n"), 1;
     }
     if (!s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
-    int failures = 0;
+    int failures = 0, oncemore = 0;
 
     size_t at = 0;
     auto word = [&] { return at < todo.size() ? todo[at++] : std::string(); };
@@ -511,6 +523,7 @@ int main(int argc, char** argv) {
     auto fail = [&](const std::string& what) {
         if (s.campaign && !s.thrifty && !since.empty() && s.deaths > diedBefore && (at > triedUpTo || attempts < 2)) {
             std::printf("%8.2f  %s, but died on the way: once more\n", s.game->seconds(), what.c_str());
+            ++oncemore;
             std::vector<std::string> more;
             const size_t failed = begun;
             for (const auto& [from, to] : since)
@@ -1501,6 +1514,8 @@ int main(int argc, char** argv) {
                     const Vec3 grip = s.game->gripOf(*lever), d = grip - s.game->playerFeet();
                     s.step(length(Vec3{d.x, d.y, 0}) > 80 ? s.bot->straight(grip) : s.bot->reach(grip));
                     if (s.game->wayLever() == kNoEntity) run(5, {});  // off it goes
+                } else if (s.game->wayOnto()) {
+                    s.step(s.bot->straight(*s.game->wayOnto()));
                 } else if (atGoal() && s.game->wayOpener() != kNoEntity) {
                     // Right into it, or it is to be used.
                     if (!h.prompt.empty()) press(&GameInput::use), run(1, {});
@@ -1578,6 +1593,6 @@ int main(int argc, char** argv) {
     if (s.campaign) std::printf("%zu saves, slowest %.1f ms; %.0f s in the campaign\n", s.saves, s.slowestSave, s.campaign->story().playSeconds());
     if (s.log && s.game)
         for (const std::string& what : scriptComplaints(s.game->world())) std::printf("the level's script: %s\n", what.c_str());
-    std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures);
+    std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures%s\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures, oncemore ? (", " + std::to_string(oncemore) + " times once more after a death").c_str() : "");
     return failures ? 1 : 0;
 }

@@ -378,6 +378,28 @@ TEST(town_shop_screen) {
     CHECK(s->closed());
 }
 
+// Whoever has rounds for a gun but not the gun reads that first.
+TEST(town_shop_tells_of_the_rounds_for_a_gun) {
+    Files f = goods();
+    f["weapon/weapon/rifle"] = "{ edit = { displayName = \"#rifle\"; price = 90; initialAmmoDecl = \"ammo/fine\"; validAmmoClips = { num = 2; item[0] = { validAmmoDecl = \"ammo/fine\"; clipSize = 20; }"
+                               " item[1] = { validAmmoDecl = \"ammo/plain\"; clipSize = 20; } } } }";
+    DeclLibrary d = library(std::move(f));
+    JobLog jobs(d);
+    Bag bag;
+    bag.things[kDollars] = 200;
+    Merchant m = merchant();
+    m.lists[0].items.push_back("weapon/rifle");
+    const auto s = makeShopScreen(d, jobs, m, bag.purse(), show, "Somebody");
+    CHECK(s->page(kPhone).focus == "weapon/pistol");
+    bag.things["ammo/fine"] = 100, bag.things["ammo/plain"] = 20;
+    const auto again = makeShopScreen(d, jobs, m, bag.purse(), show, "Somebody");
+    CHECK(again->page(kPhone).focus == "weapon/rifle");
+    checkPage(again->page(kPhone), kPhone);
+    Shop shop(d, jobs, m, bag.purse());
+    CHECK(offerOf(shop.buying(), "weapon/rifle")->rounds == 120 && offerOf(shop.buying(), "weapon/pistol")->rounds == 0);
+    CHECK(shop.buy("weapon/rifle") && offerOf(shop.buying(), "weapon/rifle")->rounds == 0);
+}
+
 // What he has already can still be read about, and does not leave the button on something else.
 TEST(town_shop_tells_about_what_one_has) {
     DeclLibrary d = library(goods());

@@ -54,6 +54,13 @@ float damageAt(const WeaponDef& w, float distance) {
     return 1 + (w.farDamage - 1) * clampf((distance - w.optimalRange) / (w.range - w.optimalRange), 0, 1);
 }
 
+int roundsFor(const WeaponDef& gun, const std::function<int(const std::string& ammo)>& count) {
+    int n = 0;
+    for (const WeaponDef::Load& l : gun.loads)
+        if (l.clipSize > 0) n += count(l.ammo);
+    return n;
+}
+
 bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, const std::string& wantedAmmo) {
     out = WeaponDef();
     out.name = name;

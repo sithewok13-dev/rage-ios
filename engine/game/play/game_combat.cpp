@@ -230,12 +230,59 @@ bool Game::spend(const std::string& item, int count) {
     return true;
 }
 
+bool Game::hasGunFor(const std::string& ammo) const {
+    return std::any_of(inventory_.weapons().begin(), inventory_.weapons().end(), [&](const Inventory::Weapon& w) {
+        WeaponDef gun;
+        return readWeapon(*assets_.decls, w.name, gun) && std::any_of(gun.loads.begin(), gun.loads.end(), [&](const WeaponDef::Load& l) { return sameName(l.ammo, ammo); });
+    });
+}
+
+// This is our rule, not the data's. There the dead have rounds for the gun they carried, and most carry one that is only
+// sold; whoever has not bought it ends with hundreds of its rounds and nothing to shoot. So half of what fits none of the
+// player's guns, but at least a magazine, is for the one in his hands, as long as he has less than two magazines for it.
+void Game::shareRounds(std::vector<LootItem>& items) {
+    keepCount();
+    WeaponDef gun;
+    const auto bullets = [&](const Inventory::Weapon* w) { return w && readWeapon(*assets_.decls, w->name, gun) && !gun.melee && gun.hitscan && gun.clipSize > 0 && !gun.ammo.empty(); };
+    // What flies and explodes is not found just like that: then it is for the pistol.
+    const Inventory::Weapon* w = inventory_.held();
+    if (!bullets(w) && !bullets(w = inventory_.weapon(kPistol))) return;
+    int left = w->clip + roundsFor(gun, [&](const std::string& a) { return inventory_.count(a); });
+    for (const LootItem& i : items)
+        if (isAmmo(i.item) && hasGunFor(i.item)) left += i.count;
+    for (size_t i = 0, n = items.size(); i < n && left < 2 * gun.clipSize; ++i) {
+        if (!isAmmo(items[i].item) || items[i].item.rfind("ammo/vehicle", 0) == 0 || hasGunFor(items[i].item)) continue;
+        const int share = items[i].count / 2, given = std::max(share, gun.clipSize);
+        items[i].count -= share, left += given;
+        items.push_back({lowerName(gun.ammo), given});
+    }
+}
+
+// Who sells which gun is in the towns' levels, which are not at hand elsewhere: this is what they say.
+std::string Game::whereToBuyFor(const std::string& ammo) const {
+    static constexpr std::pair<const char*, const char*> kSold[] = {{"weapon/settlermachinegun", "Wellspring and Subway Town"},
+                                                                    {"weapon/regimemachinegun", "Wellspring and Subway Town"},
+                                                                    {"weapon/crossbow", "Subway Town"},
+                                                                    {"weapon/regimerocketlauncher", "Subway Town"}};
+    if (!isAmmo(ammo) || hasGunFor(ammo)) return {};
+    for (const auto& [name, where] : kSold) {
+        WeaponDef gun;
+        if (!readWeapon(*assets_.decls, name, gun) || std::none_of(gun.loads.begin(), gun.loads.end(), [&](const WeaponDef::Load& l) { return sameName(l.ammo, ammo); })) continue;
+        const std::string title = itemName(name);
+        if (title.empty() || roundsFor(gun, [&](const std::string& a) { return inventory_.count(a); }) > 0) return {};
+        return "You have no gun for these rounds yet. " + title + ": sold in " + where + ".";
+    }
+    return {};
+}
+
 void Game::take(const std::vector<LootItem>& items) {
-    std::string text;
+    std::string text, hint;
     bool bandage = false;
     for (const LootItem& i : items) {
+        const std::string where = ticks_ > 0 ? whereToBuyFor(i.item) : "";
         const int n = give(i.item, i.count, true);
         if (n <= 0) continue;
+        if (!where.empty()) hint = where;
         bandage |= isBandage(i.item);
         const std::string name = itemName(i.item);
         if (!name.empty()) text += (text.empty() ? "" : ", ") + name + (n > 1 ? " x" + std::to_string(n) : "");
@@ -245,7 +292,7 @@ void Game::take(const std::vector<LootItem>& items) {
     }
     // News of the mission stay.
     if (ticks_ == 0 || text.empty()) return;
-    if (title_.empty() || messageFor_ <= 0) message({}, text, 2.5f);
+    if (title_.empty() || messageFor_ <= 0) message({}, hint.empty() ? text : text + ". " + hint, hint.empty() ? 2.5f : 7.0f);
     sound(bandage ? "items/health/healthtape_pickup" : "ui/pickup/item", motion_.feet);
 }
 
