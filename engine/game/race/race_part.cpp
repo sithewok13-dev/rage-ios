@@ -295,7 +295,7 @@ private:
         EntityId entity;
         Vec3 at;
         float wait = 0;
-        std::string ammo;  // empty: fuel for the boost
+        std::string ammo{};  // empty: fuel for the boost
         int rounds = 0;
         float least = kCrateBack, most = kCrateBack;  // seconds until there is another
     };
