@@ -142,6 +142,60 @@ bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& ou
     return !out.empty();
 }
 
+namespace {
+
+constexpr float kCell = 48;
+
+// How high the mesh reaches within the column over `box`, and how deep. Invalid if it is not there.
+Aabb heights(const TriangleBvh& mesh, const Aabb& box) {
+    Aabb out;
+    std::vector<Vec3> a, b;
+    mesh.query(box, [&](uint32_t t) {
+        Vec3 v[3];
+        mesh.triangle(t, v);
+        a.assign(v, v + 3);
+        for (int side = 0; side < 4 && !a.empty(); ++side) {
+            const int axis = side / 2;
+            const float sign = side % 2 ? -1.0f : 1.0f, limit = side % 2 ? -box.max[axis] : box.min[axis];
+            b.clear();
+            for (size_t i = 0; i < a.size(); ++i) {
+                const Vec3 p = a[i], q = a[(i + 1) % a.size()];
+                const float dp = sign * p[axis] - limit, dq = sign * q[axis] - limit;
+                if (dp >= 0) b.push_back(p);
+                if ((dp >= 0) != (dq >= 0)) b.push_back(p + (q - p) * (dp / (dp - dq)));
+            }
+            a.swap(b);
+        }
+        for (const Vec3& p : a) out.add(Aabb{p, p});
+    });
+    if (out.valid()) out.min.x = box.min.x, out.min.y = box.min.y, out.max.x = box.max.x, out.max.y = box.max.y;
+    return out;
+}
+
+// Something as large as a room that people stand on, a platform for example, is not one big block: its floor is no
+// obstacle, only what rises from it. Cells of the same height next to each other become one.
+std::vector<Aabb> cellsOf(const TriangleBvh& mesh) {
+    std::vector<Aabb> out;
+    const Aabb all = mesh.bounds();
+    const float size = std::max({kCell, (all.max.x - all.min.x) / 24, (all.max.y - all.min.y) / 24});
+    for (float y = all.min.y; y < all.max.y; y += size) {
+        bool open = false;
+        for (float x = all.min.x; x < all.max.x; x += size) {
+            const Aabb cell = heights(mesh, {{x, y, all.min.z}, {std::min(x + size, all.max.x), std::min(y + size, all.max.y), all.max.z}});
+            if (!cell.valid()) {
+                open = false;
+                continue;
+            }
+            if (open && std::fabs(out.back().max.z - cell.max.z) < 2 && std::fabs(out.back().min.z - cell.min.z) < 16) out.back().add(cell);
+            else out.push_back(cell);
+            open = true;
+        }
+    }
+    return out;
+}
+
+}  // namespace
+
 std::shared_ptr<const SolidShape> makeShape(BcmModel model) {
     auto shape = std::make_shared<SolidShape>();
     shape->model = std::move(model);
@@ -157,7 +211,11 @@ std::shared_ptr<const SolidShape> makeShape(BcmModel model) {
                 if (b.material < c.materials.size() && c.materials[b.material].contents & stops)
                     parts.push_back({{float(b.min[0]), float(b.min[1]), float(b.min[2])}, {float(b.max[0]), float(b.max[1]), float(b.max[2])}});
         if (own->empty()) parts.clear();
-        else if (parts.empty() || parts.size() > 32) parts.assign(1, own->bounds());
+        else if (parts.empty() || parts.size() > 32) {
+            parts.assign(1, own->bounds());
+            const Vec3 half = parts[0].extent();
+            if (std::min(half.x, half.y) > 3 * kCell) parts = cellsOf(*own);
+        }
         if (own->triangleCount() != shape->mesh.triangleCount()) shape->only[size_t(m)] = std::move(own);
     }
     return shape;
