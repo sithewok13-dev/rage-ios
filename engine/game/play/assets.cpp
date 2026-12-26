@@ -424,11 +424,26 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             return !traceSegment(out.solids.model(), a + Vec3{0, 0, 60}, b + Vec3{0, 0, 60}, kContentsSolid | kContentsVehicleClip, hit) || hit.normal.z > 0.6f;
         };
         out.roads.bend(free, [&](Vec3& p) { return ground(p, 300); });
+        const auto wall = [&](Vec3 from, Vec3 to, float height, Vec3* at = nullptr) {
+            TraceHit hit;
+            if (!traceSegment(out.solids.model(), from + Vec3{0, 0, height}, to + Vec3{0, 0, height}, kContentsVehicleClip, hit) || std::fabs(hit.normal.z) >= 0.3f) return false;
+            if (at) *at = hit.position - Vec3{0, 0, height};
+            return true;
+        };
+        out.roads.part([&](const RoadPoint& a, const RoadPoint& b, Vec3& at) {
+            const auto across = [&](Vec3 from, Vec3 to) { return wall(from, to, 45, &at) && wall(from, to, 90); };
+            if (!across(a.position, b.position) && !across(b.position, a.position)) return false;
+            const Vec3 middle = at, d = normalize(Vec3{b.position.x - a.position.x, b.position.y - a.position.y, 0}), left{-d.y, d.x, 0};
+            // The wall may be askew.
+            const float width = std::min(std::min(a.width, b.width), 350.0f);
+            for (float side = 80; side < width + 80; side += 80)
+                for (const float s : {-std::min(side, width), std::min(side, width)}) {
+                    const Vec3 from = middle + left * s - d * 300, to = middle + left * s + d * 300;
+                    if (!wall(from, to, 45) && !wall(to, from, 45)) return false;
+                }
+            return at = middle, true;
+        });
         out.roads.avoid([&](Vec3 a, Vec3 b) {
-            const auto wall = [&](Vec3 from, Vec3 to, float height) {
-                TraceHit hit;
-                return traceSegment(out.solids.model(), from + Vec3{0, 0, height}, to + Vec3{0, 0, height}, kContentsVehicleClip, hit) && std::fabs(hit.normal.z) < 0.3f;
-            };
             return (wall(a, b, 45) && wall(a, b, 90)) || (wall(b, a, 45) && wall(b, a, 90));
         });
     }

@@ -22,6 +22,7 @@ public:
         std::string name;
         std::vector<RoadPoint> points;
         bool onFoot = false;  // through doors and up stairs, not for vehicles
+        int whole = 0;        // the pieces of what was one road have the same number here, all others 0
     };
     // Text of the level's .entities file. False if it has no roads.
     bool load(std::string_view entities, std::string& error);
@@ -33,6 +34,10 @@ public:
     // them, as far to the side as the road is wide. `ground` moves a point onto the ground near it, or says that there is
     // none. Roads for people stay as they are. Returns how many places; call it before avoid().
     int bend(const std::function<bool(Vec3 a, Vec3 b)>& free, const std::function<bool(Vec3& p)>& ground);
+
+    // Some places end for a vehicle at a wall that only it cannot pass, though the road goes on. There one gets off: a
+    // short way for people joins the two pieces. `shut` says whether all of the road is, and where. Returns how many.
+    int part(const std::function<bool(const RoadPoint& a, const RoadPoint& b, Vec3& at)>& shut);
 
     bool empty() const { return roads_.empty(); }
     const std::vector<Road>& roads() const { return roads_; }
