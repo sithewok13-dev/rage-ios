@@ -24,7 +24,8 @@ public:
     // An energy core that has power and that shots can take it from.
     static bool isLiveCore(World& world, const Entity& e);
     static bool isTarget(World& world, const Entity& e);
-    static bool isShot(World& world, const Entity& e) { return isLiveCore(world, e) || isTarget(world, e); }
+    static bool isBomb(World& world, const Entity& e);  // a gas cylinder, say, that is still whole
+    static bool isShot(World& world, const Entity& e) { return isLiveCore(world, e) || isTarget(world, e) || isBomb(world, e); }
     // What bars the way until somebody turns this switch, a valve of a flame for one; null if there is no such thing.
     static const Entity* gateOf(World& world, const Entity& turned);
 

@@ -472,6 +472,7 @@ private:
     };
     static bool burns(const Entity& e);  // a fire or a field that hurts now
     Locks locksOnTheWay();
+    EntityId wayBomb_ = kNoEntity, wayBombGate_ = kNoEntity;  // what has to be blown up, and for the sake of what
     std::map<EntityId, std::set<EntityId>> behindIt_;  // what opens a door but is on its other side
     std::map<EntityId, bool> fields_;  // the force fields there are now, and whether something opens them
     size_t fieldsAsked_ = 0;
@@ -539,7 +540,8 @@ private:
     void addPassages();
     const Entity* gateAhead();
     std::optional<Vec3> viewOf(const Entity& core);  // the nearest place to go to where coreInView holds
-    const Entity* openerOnTheWay() const;  // of a closed gate close by, on the way that is planned now
+    const Entity* openerOnTheWay(const Entity** which = nullptr, bool any = false) const;  // of a closed gate close by, on the way that is planned now; also a trigger, or somebody who has to die
+    void wholeGates(std::vector<Aabb>& closed, const std::vector<Aabb>& all) const;
     // The console that brings the vehicle down again from where a platform took it. `rides`: it is under way.
     const Entity* liftDown(bool& rides) const;
     const Entity* toUseAt(const Objective& o);

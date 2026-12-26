@@ -1607,6 +1607,15 @@ int main(int argc, char** argv) {
                 // The way may still be looked for.
                 for (int n = 0; n < 40 && !s.game->hud().way && s.game->playerAlive(); ++n) run(0.5f, {});
                 const HudState h = s.game->hud();
+                if (!h.foe.empty() && s.game->playerAlive() && !s.game->driving()) {
+                    // Nobody gets past that one. New rounds come from a machine, if there is one.
+                    const Entity* full = nullptr;
+                    if (h.clip + h.reserve == 0)
+                        for (const Entity& e : s.game->world().entities())
+                            if (sameName(e.fields.text("scriptObject.type"), "rocket_dispenser") && e.present() && s.game->world().promptOf(e)) full = &e;
+                    s.step(full ? s.bot->reach(s.game->gripOf(*full)) : s.bot->foe(h));
+                    continue;
+                }
                 if (!h.way) break;
                 if (s.game->driving()) {
                     run(0.6f, {});
@@ -1628,7 +1637,11 @@ int main(int argc, char** argv) {
                     for (const double till = s.game->seconds() + 25; before(std::min(end, till)) && live() && s.game->playerAlive() && !s.bot->nearest(true);) {
                         GameInput in = s.bot->shootAt(at, from);
                         const HudState hud = s.game->hud();
-                        if (!s.bot->rearm(in)) break;
+                        if (!s.bot->rearm(in)) {
+                            // Without a round left: whatever lies about.
+                            gather(1200, 30), run(0.5f, {});
+                            break;
+                        }
                         in.reload = hud.clip <= 0 && hud.reserve > 0 && !hud.reloading;
                         s.step(in);
                     }

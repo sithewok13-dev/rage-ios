@@ -225,6 +225,18 @@ TEST(the_arrow_leads_to_where_a_core_can_be_shot_from) {
     }
 }
 
+TEST(gas_is_shot_through_a_grille_but_not_from_beside_it) {
+    for (const uint32_t bars : {uint32_t(kContentsPlayerClip), 0x1u}) {  // what only stops the player, and what stops everything
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{190, -300, 0}, {210, 300, 300}, bars}}));
+        t.more = entity("world", "idWorldspawn", "") + entity("gas", "idProp_Breakable", at(400, 0, 0) + "explodes = true; health = 20; clipModelInfo = { type = \"CLIPMODEL_BOX\"; size = { x = 30; y = 30; z = 60; } }");
+        CHECK(t.enter());
+        World& w = t.game().world();
+        CHECK(t.game().coreInView(*w.find("gas"), {-100, 0, 60}).has_value() == (bars != 1));
+        CHECK(!t.game().coreInView(*w.find("gas"), {300, 0, 60}));
+    }
+}
+
 TEST(a_core_half_behind_a_pillar_can_still_be_shot) {
     for (const float side : {10.0f, 60.0f}) {
         Trip t;

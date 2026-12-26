@@ -106,6 +106,12 @@ bool Openers::isTarget(World& world, const Entity& e) {
     return e.className == "idTrigger_TakeDamage" && e.present() && e.activatable && e.logic && !e.logic->idle() && world.get(e.id)->clipBounds.valid();
 }
 
+bool Openers::isBomb(World& world, const Entity& e) {
+    if (e.className != "idProp_Breakable" || !e.present() || !e.fields.boolean("explodes")) return false;
+    const auto* const logic = dynamic_cast<const BreakableLogic*>(world.get(e.id)->logic.get());
+    return logic && !logic->broken();
+}
+
 // Who points at whom, the other way round. That only changes when something new comes into the level.
 void Openers::know(const World& world) const {
     if (known_ == &world && count_ == world.entities().size()) return;
@@ -184,7 +190,9 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from, const std::s
             const std::string who = e.className == "idTrigger" ? e.fields.text("entityCanActivate") : "";
             const bool waits = e.className == "idTrigger" && e.activatable && e.logic && !e.logic->idle() && (who.empty() || world.find(who) == world.get(world.player()));
             const bool lives = e.actor && e.actor->kind == ActorKind::Ai && !e.actor->dead;
-            if (!waits && !lives && !world.promptOf(e) && !isShot(world, e)) continue;
+            // A weapon that somebody is waiting for the player to pick up.
+            const bool lies = e.className == "idProp_Moveable" && !e.targets.empty() && !e.fields.text("inventoryDecl").empty();
+            if (!waits && !lives && !lies && !world.promptOf(e) && !isShot(world, e)) continue;
             if (const float d = length(e.origin - from); d < least) least = d, best = id;
         }
         if (found = best; found != kNoEntity) break;
