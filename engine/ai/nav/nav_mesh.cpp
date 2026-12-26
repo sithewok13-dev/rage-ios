@@ -10,6 +10,7 @@ namespace {
 
 constexpr uint32_t kNoNode = 0xffffffffu;
 constexpr float kEdgeSlack = 1.5f;  // stored positions are rounded to whole units
+constexpr float kOnStairs = 35;  // from the line between the ends of stairs to somebody on them
 constexpr float kWalkSlack = 1.0f;  // straight walks may touch corners and run along walls
 
 float cross2(Vec3 a, Vec3 b) { return a.x * b.y - a.y * b.x; }
@@ -202,6 +203,9 @@ void NavMesh::join(const std::vector<Join>& joins) {
         a.firstLink = at, a.linkCount = uint32_t(links.size()) - at;
     }
     links_ = std::move(links);
+    stairs_.clear();
+    for (uint32_t i = 0; i < links_.size(); ++i)
+        if (links_[i].move == NavMove::Stairs) stairs_.push_back(i);
     findIslands();
 }
 
@@ -480,7 +484,18 @@ void NavMesh::addWalkRun(const std::vector<uint32_t>& chain, size_t first, size_
 bool NavMesh::findPath(Vec3 from, Vec3 to, const NavOptions& given, NavScratch& scratch, NavPath& out) const {
     out = NavPath{};
     NavOptions options = given;
-    const NavHit a = nearest(from, options.snapDistance), b = nearest(to, options.snapDistance);
+    NavHit a = nearest(from, options.snapDistance);
+    const NavHit b = nearest(to, options.snapDistance);
+    // Halfway on stairs there is no floor, or only that below them: on from there to either end.
+    std::vector<uint32_t> on;
+    if (options.moves & navMoveBit(NavMove::Stairs))
+        for (const uint32_t i : stairs_) {
+            const Vec3 d = links_[i].end - links_[i].start;
+            const float t = ((from.x - links_[i].start.x) * d.x + (from.y - links_[i].start.y) * d.y) / std::max(1.0f, d.x * d.x + d.y * d.y);
+            const Vec3 off = links_[i].start + d * t - from;
+            if (t > 0 && t < 1 && std::fabs(off.z) < kOnStairs && distanceXY(off, {}) < 2 * kOnStairs && (!a || length(off) < a.distance)) on.push_back(i);
+        }
+    if (!on.empty()) a = {links_[on[0]].to, from, 0};
     if (!a || !b) return false;
     if (!options.grid && options.obstacleCount > 24) scratch.grid.build(options.obstacles, options.obstacleCount), options.grid = &scratch.grid;
     const float speed = settings_.groundSpeed > 1 ? settings_.groundSpeed : 260.0f;
@@ -521,7 +536,8 @@ bool NavMesh::findPath(Vec3 from, Vec3 to, const NavOptions& given, NavScratch& 
 
     uint32_t closest = kNoNode;
     float closestDistance = length(b.position - a.position);
-    expand(kNoNode, a.area, a.position, 0);
+    if (on.empty()) expand(kNoNode, a.area, a.position, 0);
+    for (const uint32_t i : on) open(i, kNoNode, length(links_[i].end - from) / speed, links_[i].end);
     while (!heap.empty()) {
         const uint32_t node = heap.front().second;
         std::pop_heap(heap.begin(), heap.end(), later);
@@ -557,7 +573,7 @@ bool NavMesh::findPath(Vec3 from, Vec3 to, const NavOptions& given, NavScratch& 
             area = l.to;
             continue;
         }
-        addWalkRun(chain, first, i, out.points.back().position, l.start, area, options, out);
+        if (i > 0 || on.empty()) addWalkRun(chain, first, i, out.points.back().position, l.start, area, options, out);
         point.position = l.end, point.area = l.to, point.move = l.move, point.traversal = l.traversal;
         out.points.push_back(point);
         area = l.to;

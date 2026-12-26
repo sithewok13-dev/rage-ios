@@ -64,7 +64,7 @@ GameInput Bot::straight(Vec3 goal) {
     in.forward = std::cos(off), in.right = -std::sin(off), in.sprint = flat(d) > 300;
     if (game_.climbing() && d.z < -20) in.forward = -in.forward, in.right = -in.right;  // down a ladder leads away from it
     watchProgress();
-    if (stuck_ > 0.1f && game_.hud().prompt == "Open") in.use = int(game_.seconds() * 6) % 2 == 0;
+    if (const std::string p = game_.hud().prompt; stuck_ > 0.1f && (p == "Open" || p == "Unlock")) in.use = int(game_.seconds() * 6) % 2 == 0;
     if (stuck_ > 0.4f) in.jump = int(game_.seconds() * 3) % 2 == 0;
     if (stuck_ > 1.2f) startAround();
     goAround(in);
@@ -132,6 +132,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
     if (repath_ <= 0 || lengthSq(goal - pathGoal_) > 100 * 100) {
         NavOptions o;
         o.maxDrop = 250;
+        o.moves |= navMoveBit(NavMove::Stairs);
         // Settlers do not step aside, except that one may be the goal.
         std::vector<Aabb> obstacles = game_.solids().obstacles(Mover::Player);
         const size_t things = obstacles.size();
@@ -161,7 +162,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
     in.sprint = flat(goal - feet) > 400;
     // Doors, and whatever else stops it.
     watchProgress();
-    if (stuck_ > 0.1f && game_.hud().prompt == "Open") in.use = int(game_.seconds() * 6) % 2 == 0;
+    if (const std::string p = game_.hud().prompt; stuck_ > 0.1f && (p == "Open" || p == "Unlock")) in.use = int(game_.seconds() * 6) % 2 == 0;
     if (stuck_ > 0.7f) in.jump = int(game_.seconds() * 3) % 2 == 0;
     if (stuck_ > 1.4f) startAround();
     goAround(in);

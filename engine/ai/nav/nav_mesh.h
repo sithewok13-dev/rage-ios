@@ -186,6 +186,7 @@ private:
     std::vector<Vec2> hull_;     // convex outline without superfluous corners, for tests from above
     std::vector<Link> links_;
     std::vector<uint32_t> islands_;  // by area
+    std::vector<uint32_t> stairs_;   // links
     std::vector<AasCover> cover_;
     std::vector<AasTraversal> traversals_;
 };
