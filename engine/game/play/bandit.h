@@ -54,6 +54,11 @@ public:
     void perform(Game& game, const std::string& alias, bool loop, float fade = 0.2f);
     bool performed() const { return player_.finished(); }
     void attend(Game& game, bool on) { if (on != fighting()) enter(game, on ? State::Shoot : State::Idle); }
+    // On its own feet again, or falling if there is no floor; a dead one falls down. Here is its post from now on.
+    void stand(Game& game);
+    // Where something of it is that has this tag in its model; false without one. In the world, as it is posed now.
+    bool tag(std::string_view prop, std::string_view name, Mat4& out);
+    const CharacterModel* model() const { return model_; }
     // One shot out of `barrel`.
     void fireFrom(Game& game, Vec3 barrel, Vec3 target, float spreadDegrees) { barrel_ = barrel, clip_ = 1000, volley(game, barrel, target, spreadDegrees); }
 

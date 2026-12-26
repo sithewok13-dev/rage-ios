@@ -316,3 +316,28 @@ TEST(water_carries_the_current) {
     r.run(0.5);
     CHECK(r.bandit("wet").dead() && !r.bandit("dry").dead() && r.game->playerAlive());
 }
+
+TEST(upgrades_are_on_the_gun_at_once) {
+    Rig r;
+    arms(r);
+    r.files["weapon/weapon/pistol"] =
+        "{ edit = { initialAmmoDecl = \"ammo/a\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"ammo/a\"; clipSize = 6; upgradedClipSize = 9; } } firingInterval = 200;"
+        " spreadReductionWithConcentratorUpgrade = 0.5; upgradeDeclList = { num = 2; item[0] = \"weaponupgrades/long\"; item[1] = \"weaponupgrades/dot\"; } } }";
+    r.files["weaponupgrade/weaponupgrades/long"] = "{ edit = { upgradeMagazine = true; } }";
+    r.files["weaponupgrade/weaponupgrades/dot"] = "{ edit = { upgradeLaserPointer = true; } }";
+    CHECK(r.start(""));
+    CHECK(r.game->give("weapon/pistol") == 1 || r.game->inventory().count("weapon/pistol") == 1);
+    CHECK(r.game->selectWeapon("weapon/pistol"));
+    r.game->give("ammo/a", 30);
+    r.run(1.5);
+    CHECK(r.game->gun().def().clipSize == 6);
+    const int all = r.game->gun().clip() + r.game->gun().reserve();
+    CHECK(r.game->give("weaponupgrades/long") == 1);
+    CHECK(r.game->gun().def().clipSize == 9 && r.game->gun().clip() + r.game->gun().reserve() == all);
+    r.run(0.5);  // it is raised again first
+    GameInput in;
+    in.reload = true;
+    r.run(kTick, in);
+    r.run(2.5);
+    CHECK(r.game->gun().clip() == 9 && r.game->gun().clip() + r.game->gun().reserve() == all);
+}

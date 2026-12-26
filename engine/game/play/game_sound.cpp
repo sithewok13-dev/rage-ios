@@ -3,7 +3,7 @@
 namespace rage::game {
 namespace {
 
-constexpr uint64_t kVehicleOwner = 1ull << 42;
+constexpr uint64_t kVehicleOwner = 1ull << 42, kHumOwner = 1ull << 43;
 
 // For levels without data to take sounds from.
 class NoSounds : public SoundSource {
@@ -29,7 +29,7 @@ void GameSound::begin(Game& game) {
     car_.reset();
     driving_ = false;
     system_->stopAll();
-    voices_.clear();
+    voices_.clear(), hums_.clear();
     emitters_->clear();
     std::string error;
     if (entities_.root().children.empty()) entities_.parse(assets_.entities, error);
@@ -79,6 +79,27 @@ void GameSound::update(float dt, Game& game) {
     for (const std::unique_ptr<Bandit>& b : game.bandits()) {
         const auto it = voices_.find(uint64_t(b->entity()));
         if (it != voices_.end()) system_->setPosition(it->second, b->eye());
+    }
+    for (auto& [key, h] : hums_) h.wanted = false;
+    for (const Game::Hum& want : game.hums()) {
+        Hum& h = hums_[want.key];
+        h.wanted = true;
+        const float volume = clampf(want.volume, -60, 6);
+        if (h.sound != *want.sound || (h.handle && !system_->playing(h.handle))) {  // one that does not exist is not asked for again
+            system_->stop(h.handle, 0.2f);
+            PlayOptions o = rage::at(want.at);
+            o.owner = kHumOwner + want.key;
+            o.fadeIn = 0.3f;
+            h.sound = *want.sound, h.volume = 0;
+            h.handle = system_->play(h.sound, o);
+        }
+        system_->setPosition(h.handle, want.at);
+        system_->setSpeed(h.handle, semitonesToRatio(clampf(want.pitch, -36, 36)));
+        if (std::fabs(volume - h.volume) > 0.2f) system_->fade(h.handle, volume, 0.1f), h.volume = volume;
+    }
+    for (auto it = hums_.begin(); it != hums_.end();) {
+        if (!it->second.wanted) system_->stop(it->second.handle, 0.4f);
+        it = it->second.wanted ? std::next(it) : hums_.erase(it);
     }
     if (Game::Car* car = game.car()) {
         if (carKind_ != car->kind) car_.reset(), driving_ = false;  // the player got another one
