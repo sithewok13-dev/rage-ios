@@ -17,7 +17,7 @@ RoadNetwork bend() {
     return n;
 }
 // Two rooms side by side with a wall between them, which their floors do not cross.
-NavMesh twoRooms() {
+NavMesh twoRooms(const std::vector<AasReach>& reaches = {}) {
     AasFile f;
     f.settings.bounds.min = {-24, -24, 0}, f.settings.bounds.max = {24, 24, 96};
     f.settings.maxStepHeight = 18, f.settings.groundSpeed = 250;
@@ -33,6 +33,7 @@ NavMesh twoRooms() {
     for (uint32_t a = 1; a < 3; ++a) f.areas[a].contents = 8, f.areas[a].flags = 2, f.areas[a].firstEdge = a * 4 - 3, f.areas[a].numEdges = 4;
     f.nodes.resize(2);
     f.nodes[1].plane = 1, f.nodes[1].child[0] = -2, f.nodes[1].child[1] = -1;
+    f.reaches = reaches;
     NavMesh out;
     std::string error;
     CHECK(out.build(f, error));
@@ -149,6 +150,18 @@ TEST(no_way_is_said_to_be_none) {
     CHECK(length(g.ahead({200, 300, 0}, 200) - Vec3{400, 300, 0}) < 1);
     g.clear();
     CHECK(g.line().empty() && length(g.ahead({1, 2, 3}, 5) - Vec3{1, 2, 3}) < 1e-3f);
+}
+
+TEST(stairs_are_better_than_a_railing) {
+    AasReach over, stairs;
+    over.type = AasReach::kBarrierUp, over.from = 1, over.to = 2, over.start = {-30, -300, 0}, over.end = {30, -300, 0};
+    stairs.type = AasReach::kWalk, stairs.from = 1, stairs.to = 2, stairs.start = {-30, 400, 0}, stairs.end = {30, 400, 0};
+    const Vec3 from{-500, -300, 0}, to{600, -300, 0};
+    WayGuide g;
+    g.plan(RoadNetwork(), twoRooms({over, stairs}), from, to, false, flat);
+    CHECK(g.known() && g.length() > 1500);
+    g.plan(RoadNetwork(), twoRooms({over}), from, to, false, flat);
+    CHECK(g.known() && g.length() < 1200);
 }
 
 TEST(the_way_leads_through_a_door_that_the_floor_does_not_cross) {

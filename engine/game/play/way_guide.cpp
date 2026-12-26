@@ -31,7 +31,16 @@ bool WayGuide::onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>&
     NavPath path;
     // Somebody behind a counter is reached well enough.
     const auto near = [&](const NavPath& p) { return !p.points.empty() && flat(p.points.back().position - to) < kNear && std::fabs(p.points.back().position.z - to.z) < 120; };
+    // Up onto what is waist-high, a railing for one, only where there are no stairs.
+    options.moves = (kNavDefaultMoves | navMoveBit(NavMove::Stairs)) & ~navMoveBit(NavMove::BarrierUp);
     bool there = nav.findPath(from, to, options, scratch_, path) && path.complete;
+    if (!there) {
+        NavPath over;
+        options.moves |= navMoveBit(NavMove::BarrierUp);
+        const bool found = nav.findPath(from, to, options, scratch_, over);
+        there = found && over.complete;
+        if (there || !near(path)) path = std::move(over);
+    }
     if (there || near(path)) {
         // Round what is closed now, if one can get there that way: a gate for vehicles often has a door beside it.
         NavOptions round = options;

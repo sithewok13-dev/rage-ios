@@ -1,7 +1,7 @@
 // Plays a level without a screen: a script says what the player does, and pictures can be taken on the way.
 //
 //   rage_play GAMEDIR LEVEL [options] COMMAND...
-//   rage_play GAMEDIR new --save FILE loop story
+//   rage_play GAMEDIR new --save FILE loop story town
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -84,6 +84,7 @@ const char* kUsage =
     "  resume                      save, go on from the file, and compare\n"
     "  away                        the same at once, as when the app is left in the middle of a fight\n"
     "  things                      what is carried, and the jobs under way\n"
+    "  ark                         from \"step:ark\" to the first settlement\n"
     "  loop                        the job of the first settlement from start to end\n"
     "  story                       after that: the jobs up to the mayor of Wellspring\n"
     "  town                        after that: the town, its shops, the crater and the doctor, to where this version ends\n"
@@ -101,6 +102,10 @@ const char* kUsage =
     "         way ENTITY|vehicle|no      where the arrow leads, within 5 m\n"
     "                              fail unless it is so\n";
 
+// Out of the Ark, past the ambush and into the vehicle that takes the player to the first settlement; films are skipped.
+const char* const kArk[] = {
+    "wait", "40", "go", "-23230,13450,-330", "10", "use", "wait", "4", "resume", "touch", "triggers_trigger_ghost_ambush", "20", "wait", "3", "resume", "wait", "6", "go", "-21930,12080,-660", "25", "wait", "0.5", "use", "wait", "12", "state",
+};
 // The first job, as a player would go about it: listen, take what lies ready, drive there, fight, drive back.
 const char* const kLoop[] = {
     "wait", "1", "expect", "way", "ai_settlers_wasteland1_dan_hagar_1", "wait", "1", "visit", "pcinteractions/hagar/dan", "20", "resume", "talk", "60", "answer", "no",
@@ -479,6 +484,7 @@ int main(int argc, char** argv) {
     };
     // Walks along the marks on the ground; toward somebody to fight, that comes first.
     // The marks do not know what small things lie about: like anybody, it jumps and steps aside when it gets nowhere.
+    bool fromArk = false;
     Vec3 stoodAt;
     double stoodSince = 0, asideUntil = 0;
     float aside = 1;
@@ -647,7 +653,7 @@ int main(int argc, char** argv) {
             v.eye = e->origin + Vec3{std::cos(yaw) * distance, std::sin(yaw) * distance, 75};
             v.yaw = yaw + kPi, v.pitch = -0.12f;
             s.shot(name, &v);
-        } else if (c == "loop" || c == "story" || c == "town" || c == "hideout") {
+        } else if (c == "ark" || c == "loop" || c == "story" || c == "town" || c == "hideout") {
             std::vector<std::string> more;
             const auto add = [&](const auto& list) { more.insert(more.end(), std::begin(list), std::end(list)); };
             if (c != "hideout") {
@@ -655,7 +661,8 @@ int main(int argc, char** argv) {
                     fail(c + ": only in the campaign");
                     continue;
                 }
-                if (c == "loop") add(kLoop);
+                if (c == "ark") add(kArk), fromArk = true;
+                else if (c == "loop") more.assign(std::begin(kLoop) + (fromArk ? 5 : 0), std::end(kLoop));  // who brought the player there also has the job
                 else if (c == "story") add(kStory);
                 else add(kTown);
             } else {
@@ -671,8 +678,9 @@ int main(int argc, char** argv) {
         } else if (c == "talk") {
             const double end = s.game->seconds() + double(number(60));
             People* people = s.game->people();
-            // Turn to whoever the arrow led to.
+            // Turn to whoever the arrow led to; with something between them, a few more steps along it.
             run(0.1f, {});
+            for (int n = 0; n < 240 && people && people->usable() == kNoEntity && !people->offer() && people->subtitle().text.empty() && s.game->hud().way && !s.game->driving(); ++n) along(false);
             if (people && people->usable() == kNoEntity && !people->offer() && people->subtitle().text.empty()) {
                 EntityId who = kNoEntity;
                 float best = 500;
@@ -681,6 +689,8 @@ int main(int argc, char** argv) {
                         if (const float d = length(p->head() - s.game->playerEye()); d < best) best = d, who = e.id;
                 for (int n = 0; who != kNoEntity && n < 300 && people->usable() == kNoEntity && people->find(who); ++n) s.step(best > 260 ? s.bot->look(people->find(who)->head()) : s.bot->meet(people->find(who)->head()));
             }
+            // And look at him, not past him.
+            for (int n = 0; n < 40 && people && people->usable() != kNoEntity && people->find(people->usable()); ++n) s.step(s.bot->look(people->find(people->usable())->head()));
             // The first thing said may only be a greeting.
             int quiet = 0;
             bool spoke = false;

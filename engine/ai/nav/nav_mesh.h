@@ -28,6 +28,7 @@ enum class NavMove : uint8_t {
     BarrierDown,  // down from something waist-high
     BarrierUp,    // jump up onto something waist-high
     Traversal,    // plays an animation; see NavPoint::traversal
+    Stairs,       // not in the file; see NavMesh::join
 };
 constexpr uint32_t navMoveBit(NavMove m) { return 1u << uint32_t(m); }
 constexpr uint32_t kNavWalkOnly = navMoveBit(NavMove::Walk);
@@ -116,7 +117,16 @@ public:
     // Can a character walk in a straight line, without jumping or dropping?
     NavWalk walkStraight(Vec3 from, Vec3 to, const NavOptions& options = {}) const;
 
+    // Places between which the player can walk although the file does not say so. Only searches that ask for
+    // NavMove::Stairs use them.
+    struct Join {
+        uint32_t from = 0, to = 0;  // areas
+        Vec3 start, end;
+    };
+    void join(const std::vector<Join>& joins);
+
 private:
+    void findIslands();
     struct Area {
         uint32_t first = 0, count = 0;            // corners_
         uint32_t firstHull = 0, hullCount = 0;    // hull_
