@@ -6,7 +6,7 @@
 //
 // Whatever of the script map entities name, as scriptObject or as `call`, is run from then on, and the same goes for
 // main(). The state of all threads is saved with the level. Only the maps in runsLevelScript() work like this so far; the
-// others have what they need written by hand.
+// others have what they need written by hand. Objects and functions that somebody registered for one map stay his.
 //
 // What needs the host comes as Event::Type::Signal of the entity it is about, with these texts:
 //   "script sound CHANNEL"  text2 = sound; replaces what the entity has on that channel
@@ -18,6 +18,10 @@
 //   "script light"          value 1: on
 //   "script highlight"      value 1: it is to be seen that something can be done with it
 //   "throw"                 text2 = its speed: x, y, z
+//   "script fx"             text2 = condition, FX_...; value 1: it begins, 0: it is over
+//   "script action_NAME"    somebody is told to do something; text2 = the arguments, with | between them
+//   "script spin"           text2 = what it turns by, as "x y z"; with "throw", which has its speed
+//   "hold player", "fade"   as play/level_part.cpp takes them
 #pragma once
 #include <memory>
 #include <string>
