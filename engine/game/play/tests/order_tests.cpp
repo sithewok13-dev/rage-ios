@@ -124,6 +124,8 @@ TEST(orders_survive_nonsense) {
     CHECK(r.logged("gate_opens") == 1 && r.logged("scene step left out: action_NoSuchThing") == 1);
     const SceneStep far = readOrder("action_MoveToPoint", "1 nan 1e400|inf|"), none = readOrder("action_", "|||");
     CHECK(far.kind == SceneStep::Kind::MoveTo && far.spot && std::isfinite(far.at.y) && std::isfinite(far.at.z) && none.kind == SceneStep::Kind::Skip);
+    const SceneStep round = readOrder("action_TurnToEntityWithOffset", "player1|60"), point = readOrder("action_TurnToPoint", "10 20 30");
+    CHECK(round.kind == SceneStep::Kind::TurnTo && round.entity == "player1" && round.number == 60 && point.kind == SceneStep::Kind::TurnTo && point.spot && point.at.y == 20);
     GamePart* p = r.game->part("orders");
     CHECK(p);
     StateIo out;

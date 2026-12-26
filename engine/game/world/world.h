@@ -89,6 +89,7 @@ struct Actor {
     Order order = Order::None;
     bool scripted = false;  // has such a script, and is held by it between one order and the next
     std::string group;      // encounter group
+    std::optional<float> yaw;  // where he looks, in radians, when that is not where the entity does; set by who moves him, not saved
 };
 
 class World;
