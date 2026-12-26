@@ -654,6 +654,32 @@ TEST(a_saved_world_goes_on_as_it_would_have) {
     }
 }
 
+// A class that nothing knew when the game was saved.
+TEST(a_save_from_before_a_class_had_a_behaviour_loads) {
+    struct Six : EntityLogic {
+        uint32_t n = 5;
+        bool a = true, b = true;
+        void state(StateIo& io) override { io.io(n), io.io(a), io.io(b); }
+    };
+    const std::string level = entity("thing", "idLater", "") + entity("start", "idPlayerStart", "");
+    Rig a;
+    CHECK(a.load(level));
+    a.world.spawnPlayer();
+    a.world.find("thing")->hidden = true;
+    a.world.find("thing")->activatable = false;
+    const std::vector<uint8_t> state = a.world.saveState();
+    for (const bool again : {false, true}) {
+        Rig b;
+        b.world.registerClass("idLater", [] { return std::make_unique<Six>(); });
+        WorldOptions o;
+        const std::vector<uint8_t> from = again ? b.load(level, [&] { WorldOptions first; first.state = &state, first.resume = true; return first; }()) ? b.world.saveState() : std::vector<uint8_t>() : state;
+        o.state = &from, o.resume = true;
+        CHECK(b.load(level, o) && b.world.stateProblem().empty());
+        const Entity* thing = b.world.find("thing");
+        CHECK(thing->hidden && !thing->activatable && static_cast<Six*>(thing->logic.get())->n == 5);
+    }
+}
+
 TEST(coming_back_to_a_level) {
     Rig r;
     CHECK(r.load(busyLevel()));

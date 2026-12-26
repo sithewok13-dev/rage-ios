@@ -28,6 +28,7 @@ constexpr float kShutNear = 1500;
 constexpr float kFarOn = 1200;
 constexpr float kGunSees = 2000;  // no waking up so close before a hostile gun. Guess
 constexpr size_t kLately = 60;
+constexpr float kPeace = 6, kSoonAgain = 60;  // seconds that nobody harms somebody who is back; what counts as the same fight
 constexpr float kSettlerRadius = 14;
 constexpr float kPushFor = 0.6f;   // seconds of pushing until a settler lets the player by
 constexpr float kUnitsPerMeter = 39.37f;
@@ -80,7 +81,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     options_ = options;
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
-    ride_.clear(), doorMiddles_.clear(), lately_.clear();
+    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), searchOut_ = 0;
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed);
@@ -128,8 +129,9 @@ bool Game::start(const GameOptions& options, std::string& error) {
     motion_ = CharacterMotion();
     phase_ = Phase::Playing;
     ticks_ = 0, rest_ = 0, ahead_ = 1;
-    pitch_ = kick_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = 0;
-    sinceHurt_ = sincePain_ = 1e9f;
+    pitch_ = kick_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
+    sinceHurt_ = sincePain_ = sinceBack_ = 1e9f;
+    fallen_ = 0;
     eyeHeight_ = eyeBefore_ = standEye_;
     crouching_ = jumpHeld_ = useHeld_ = healHeld_ = fireHeld_ = killMark_ = false;
     kills_ = 0;
@@ -164,6 +166,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     }
     if (story ? !story->entered(*world_) : world_->spawnPlayer(assets_.playerStart) == kNoEntity && world_->spawnPlayer() == kNoEntity)
         return error = assets_.map + ": no place to start", false;
+    if (!world_->stateProblem().empty()) log("the level starts anew: " + world_->stateProblem());
     {
         Entity& self = *world_->get(world_->player());
         placePlayer(self.origin, std::atan2(self.axis.x.y, self.axis.x.x));
@@ -174,7 +177,8 @@ bool Game::start(const GameOptions& options, std::string& error) {
         if (e.present() && joins(e)) {
             bandits_.push_back(std::make_unique<Bandit>(*this, e));
             banditOf_[e.id] = bandits_.back().get();
-            if (e.id > world_->player()) bandits_.back()->wasSent();  // it came in the game that was loaded
+            // It came in the game that was loaded: made then, or shown.
+            if (e.id > world_->player() || e.fields.boolean("flags.hide") || e.fields.boolean("hide")) bandits_.back()->wasSent();
             if (e.actor->dead) bandits_.back()->lie(*this), bandits_.back()->searched = searched_.count(e.name) != 0;
         }
     mix();
@@ -297,6 +301,7 @@ void Game::step(const GameInput& input) {
     for (const auto& p : parts_)
         if (p->holds(*this)) return;
     ++ticks_;
+    sparedFor_ = std::max(0.0f, sparedFor_ - kStep), sinceBack_ += kStep;
     hurt_ = decay(hurt_, 0.8f), hitMark_ = decay(hitMark_, 0.25f), muzzleFlash_ = decay(muzzleFlash_, 0.06f);
     messageFor_ = std::max(0.0f, messageFor_ - kStep);
     if (messageFor_ <= 0) title_.clear(), text_.clear();
@@ -437,10 +442,10 @@ void Game::step(const GameInput& input) {
     }
 
     // A quiet moment is a good one to come back to.
-    calmFor_ = fighting || !motion_.grounded || !playerAlive() || driving() ? 0 : calmFor_ + kStep;
+    calmFor_ = fighting || spared() || !motion_.grounded || !playerAlive() || driving() ? 0 : calmFor_ + kStep;
     if ((calmFor_ > kCalm && !underGuns()) || (shutBehind_ && motion_.grounded && playerAlive() && !driving())) checkpoint();
     // Someone who runs past a fight should not have to come all the way again.
-    if (motion_.grounded && playerAlive() && !driving() && sinceHurt_ > 3 && lengthSq(motion_.feet - safePlace_) > kFarOn * kFarOn && !underGuns()) checkpoint();
+    if (motion_.grounded && playerAlive() && !driving() && !spared() && sinceHurt_ > 3 && lengthSq(motion_.feet - safePlace_) > kFarOn * kFarOn && !underGuns()) checkpoint();
     if (!driving() && motion_.feet.z < assets_.solids.solid().bounds().min.z - 400) world_->damage(world_->player(), 1e6f, kNoEntity);
 }
 
@@ -451,6 +456,12 @@ void Game::buryDead() {
         const Entity* e = world_->get(b.entity());
         return b.dead() && e && e->present() && e->id > world_->player();  // those of the level itself are few
     };
+    // Those who went a second ago are really gone now.
+    bandits_.erase(std::remove_if(bandits_.begin(), bandits_.end(), [&](const std::unique_ptr<Bandit>& b) {
+        if (!b->dead() || world_->get(b->entity())) return false;
+        silence(uint64_t(b->entity())), banditOf_.erase(b->entity());
+        return true;
+    }), bandits_.end());
     size_t n = size_t(std::count_if(bandits_.begin(), bandits_.end(), [&](const auto& b) { return lies(*b); }));
     const Vec3 eye = playerEye(), ahead = forwardFromAngles(yaw_, 0);
     for (const bool any : {false, true})
@@ -645,7 +656,7 @@ bool Game::climb(const GameInput& in, Vec3 wish) {
 void Game::tendHealth(const GameInput& in) {
     sinceHurt_ += kStep, sincePain_ += kStep;
     Actor& self = *world_->get(world_->player())->actor;
-    if (in.heal && !healHeld_ && self.health < self.maxHealth && inventory_.useBandage()) {
+    if (in.heal && !healHeld_ && healing_ <= 0 && self.health < self.maxHealth && inventory_.useBandage()) {
         healing_ = self.maxHealth;
         sound("items/health/use", playerEye(), uint64_t(world_->player()));
     }
@@ -653,6 +664,7 @@ void Game::tendHealth(const GameInput& in) {
     float more = sinceHurt_ > kRegenDelay ? kRegenPerSecond * kStep : 0;
     if (healing_ > 0) more += 60 * kStep, healing_ -= 60 * kStep;
     self.health = std::min(self.maxHealth, self.health + more);
+    if (self.health >= self.maxHealth) healing_ = 0;
 }
 
 void Game::take(size_t i) {
@@ -747,7 +759,7 @@ bool Game::canReach(Vec3 eye, Vec3 thing, EntityId id, float slack, float barrie
 }
 
 void Game::hurtPlayer(float amount, Vec3 from, EntityId by) {
-    if (!playerAlive() || film_.running) return;
+    if (!playerAlive() || film_.running || (spared() && by != world_->player())) return;
     if (driving())
         for (const auto& p : parts_)
             if (p->shield(*this, amount * options_.damageToPlayer, from, by)) {
@@ -846,6 +858,11 @@ void Game::unlockSafePlace() {
     }
 }
 
+void Game::clearFlying() {
+    for (const Projectile& p : flying_) silence(p.soundOwner());
+    flying_.clear();
+}
+
 void Game::respawn() {
     Entity* self = world_->get(world_->player());
     self->actor->dead = false;
@@ -867,14 +884,17 @@ void Game::respawn() {
         motion_ = CharacterMotion();
         motion_.feet = before_ = car_->vehicle.position(), motion_.grounded = true;
         yaw_ = car_->camera.view().yaw;
-        flying_.clear();
+        clearFlying();
         log("respawn");
         return;
     }
     if (const Entity* on = world_->get(safeOn_); on && on->present()) safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
     unlockSafePlace();
-    lately_.clear();
+    lately_.clear(), staysShut_.forget();
     placePlayer(safePlace_, safeYaw_);
+    // Whoever comes back into the same fight can first get away or take cover, the longer the more often it went wrong.
+    fallen_ = sinceBack_ < kSoonAgain ? std::min(fallen_ + 1, 3) : 1;
+    sparedFor_ = kPeace * float(fallen_), sinceBack_ = 0;
     // The place may have been reached crouching.
     Contact c;
     tuning_.capsule.height = kStandHeight;
@@ -883,9 +903,8 @@ void Game::respawn() {
     eyeHeight_ = eyeBefore_ = crouching_ ? crouchEye_ : standEye_;
     phase_ = complete_ ? Phase::Complete : Phase::Playing;
     deadFor_ = 0, hurt_ = 0, sinceHurt_ = 1e9f, healing_ = 0, fade_ = 1;
-    if (gun_.clip() + gun_.reserve() < 2 * gun_.def().clipSize) gun_.addAmmo(2 * gun_.def().clipSize - gun_.clip() - gun_.reserve());
-    keepCount();
-    flying_.clear();
+    restock();
+    clearFlying();
     handsAlias_.clear();
     log("respawn");
 }
@@ -972,7 +991,6 @@ void Game::handle(const Event& e) {
         if (e.entity == world_->player()) {
             hurt_ = 1;
             sinceHurt_ = 0;
-            healing_ = 0;
             if (sincePain_ > 0.5f) sincePain_ = 0, sound(painSound_, playerEye(), e.entity >= 0 ? uint64_t(e.entity) : 0);
         }
         break;

@@ -83,6 +83,7 @@ public:
         bool clear = false;      // nothing solid between them
         bool guarded = false;    // the prey is where it must not be, see VehicleOrders::guards
         bool lost = false;       // it is far away from there
+        bool onFoot = false;     // the prey walks: nobody can get away from guns that stay on him, so it only makes passes
         float reach = 3000;      // of its weapons
     };
     struct Wish {
@@ -110,6 +111,7 @@ private:
     // Steers to a point, or by the roads if it is far or something is in the way.
     void head(const Vehicle& v, Vec3 to, float speed, bool direct, DriveInput& in);
     void steer(const Vehicle& v, Vec3 to, float speed, DriveInput& in);
+    void pass(const Sees& s, float distance, Wish& out);
 
     VehicleOrders orders_;
     const RoadNetwork& roads_;
@@ -121,6 +123,7 @@ private:
     int tries_ = 0;
     float side_ = 1, wander_ = 0, backOff_ = 0;
     bool past_ = false;
+    float fired_ = 0, rest_ = 0;  // seconds, in a pass at somebody on foot; until the next one
     std::vector<RoadPoint> way_;
     size_t at_ = 0;
     Vec3 wayTo_;
