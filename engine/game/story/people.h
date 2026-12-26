@@ -145,6 +145,8 @@ private:
     const AnimatedModel* held_ = nullptr;
     const JointTag* hand_ = nullptr;
     std::string modelName_, heldName_;
+    void hideParts(World& world);
+    uint64_t hidden_ = 0;  // parts of the model that are not to be seen; bit n + 1 for the part n
     Vec3 feet_;
     float yaw_ = 0, home_ = 0;
     std::optional<Axis> carried_;  // sits on something that turns him
@@ -286,6 +288,8 @@ private:
     std::map<std::string, Kept> kept_;  // by entity
     std::string keptAs_;
     std::vector<EntityId> scenes_;
+    std::vector<EntityId> switches_;  // that hide or show parts of them
+    int switched_ = -1;
     std::vector<Voice> voices_;
     std::vector<SpeechCue> cues_;
     std::optional<JobOffer> offer_;

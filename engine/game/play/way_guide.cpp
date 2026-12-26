@@ -20,6 +20,7 @@ constexpr float kDeep = 380;       // a longer fall hurts
 constexpr float kOpens = 40;       // seconds; so much of a detour is better than to wait for something to open
 constexpr float kLift = 5;         // of the marks over the ground
 constexpr float kOnTheWay = 60, kReached = 30;  // from the way last shown, and from a corner of it
+constexpr float kOnStretch = 40, kStretchHigh = 48;  // beside, and above or below, the line between the ends of some stairs. Guess
 constexpr float kBesideIt = 80;                 // a parked vehicle
 constexpr float kClearlyShorter = 0.7f;         // another way has to be, to be shown instead
 
@@ -353,6 +354,15 @@ void WayGuide::planTo(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, V
     if (line_.empty()) line_.push_back(from);
     if (flat(line_.back() - to) > 1) line_.push_back(to);
     if (flat(line_.front() - from) > 1) line_.insert(line_.begin(), from);
+    // Who is on stairs already does not go back to their foot: the floor's data has only their two ends.
+    for (size_t i = 1; !driving && i < 4 && i + 1 < line_.size(); ++i) {
+        const Vec3 e = line_[i + 1] - line_[i], d = from - line_[i];
+        const float l = e.x * e.x + e.y * e.y, t = l > 1 ? (d.x * e.x + d.y * e.y) / l : 0;
+        const Vec3 off = d - e * t;
+        if (t <= 0 || t >= 1 || flat(off) >= kOnStretch || std::fabs(off.z) >= kStretchHigh) continue;
+        line_.erase(line_.begin() + 1, line_.begin() + std::ptrdiff_t(i) + 1);
+        break;
+    }
 }
 
 void WayGuide::follow(std::vector<Vec3> line, const Floor& floor) {

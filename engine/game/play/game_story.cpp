@@ -28,6 +28,7 @@ constexpr float kWalkAhead = 260;        // the same on foot, indoors
 constexpr int kSearch = 800;                 // rays a step for the way over the ground: about half a millisecond here
 constexpr float kNearGoal = 1500;         // closer than that it points straight at it
 constexpr float kLongRound = 4000;       // indoors, a way that may have been taken round a gap in the paths
+constexpr float kUnsure = 8;               // seconds that it shows no way until that is known. Guess
 constexpr float kLongWalk = 7000;         // to a goal further away than that one drives
 constexpr float kCarFar = 4000, kCarNear = 1500;  // from the player: the vehicle left behind, and one that waits here
 constexpr uint8_t kPlayerState = 1, kCarState = 2, kLevelState = 1;  // versions
@@ -461,6 +462,9 @@ void Game::findWay() {
             std::vector<Vec3> line = floorWay_.way(motion_.feet);
             if (line.empty() && !car) line = floorWay_.meanwhile(motion_.feet);
             if (car && line.empty() && !floorWay_.seeking()) wayNoCar_ = o.entity;  // something has to open first
+            // What is shut right now may be about to open, so for a while it shows nothing rather than back through the level.
+            if (roundFor_ != o.entity) roundFor_ = o.entity, roundSince_ = ticks_;
+            const bool unsure = detour && line.empty() && floorWay_.seeking() && ticks_ - roundSince_ < uint64_t(kUnsure * kTicksPerSecond);
             if (detour && !locks.on(guide_.line(), false)) {
                 float found = 0;
                 for (size_t i = 1; i < line.size(); ++i) found += length(line[i] - line[i - 1]);
@@ -471,6 +475,7 @@ void Game::findWay() {
             if (dead || (line.size() > 1 && (car || round || !locks.on(line, false)))) guide_.follow(line, ground);
             if (!key && !car && !detour && !floorWay_.seeking() && line.empty()) wayDoor_ = locks.doorOn(guide_.line()), wayDoorFor_ = o.entity;
             if (!key && line.size() > 1) wayDoor_ = locks.doorOn(line), wayDoorFor_ = o.entity;
+            if (unsure) return wayKnown_ = false, guide_.clear();
         }
     }
     // Indoors a straight line through the walls would only mislead.

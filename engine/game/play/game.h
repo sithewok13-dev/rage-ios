@@ -621,6 +621,8 @@ private:
     EntityId wayKey_ = kNoEntity, wayKeyFor_ = kNoEntity;  // to be fetched first, and what for
     EntityId leverOnTheWay() const;
     EntityId wayLever_ = kNoEntity, wayOpener_ = kNoEntity, wayNoCar_ = kNoEntity;
+    EntityId roundFor_ = kNoEntity;  // where the way leads far round, and since when
+    uint64_t roundSince_ = 0;
     EntityId wayDoor_ = kNoEntity, wayDoorFor_ = kNoEntity;  // one on the way that somebody has to open
     Openers openers_;
     NavScratch wayScratch_;

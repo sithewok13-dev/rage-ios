@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "engine/game/world/entities_common2.h"
 #include "engine/formats/resources.h"
 #include "engine/game/world/job_board.h"
 
@@ -107,6 +108,14 @@ void Person::play(std::shared_ptr<const AnimClip> c, bool loop, float fade) {
     player_.play(std::move(c), loop, fade);
 }
 
+void Person::hideParts(World& world) {
+    hidden_ = 0;
+    const Entity* e = world.get(entity_);
+    const std::vector<std::string> hidden = e && model_ ? hiddenMeshes(world, *e) : std::vector<std::string>();
+    for (size_t i = 0; !hidden.empty() && i + 1 < 64 && i < model_->parts.size(); ++i)
+        if (std::find(hidden.begin(), hidden.end(), lowerName(model_->parts[i].surface)) != hidden.end()) hidden_ |= uint64_t(2) << i;
+}
+
 // The entity came into the level, or came back.
 void Person::begin(People& all, World& world) {
     const Entity& e = *world.get(entity_);
@@ -158,6 +167,7 @@ void Person::begin(People& all, World& world) {
     model_ = all.sources_.model ? all.sources_.model(modelName_) : nullptr;
     held_ = all.sources_.model && !heldName_.empty() ? all.sources_.model(heldName_) : nullptr;
     if (!model_) return;
+    hideParts(world);
     if (held_) {
         hand_ = model_->def.tag(heldName_, left ? "left_hand" : "right_hand");
         if (!hand_) hand_ = model_->def.tag(heldName_, "");
@@ -590,8 +600,10 @@ void People::enter(World& world) {
     offer_.reset();
     offering_ = usable_ = board_ = kNoEntity;
     voices_.clear(), scenes_.clear(), kept_.clear();
+    switches_.clear(), switched_ = -1;
     for (const Entity& e : world.entities())
-        if (e.className == "idTarget_ActionScript") scenes_.push_back(e.id);
+        if (isScene(e)) scenes_.push_back(e.id);
+        else if (e.className == "idTarget_HideShowMesh") switches_.push_back(e.id);
     keptAs_ = "people " + world.map();
     if (const auto it = story_.extras().find(keptAs_); it != story_.extras().end()) {
         StateIo io(it->second);
@@ -614,6 +626,12 @@ Person* People::find(EntityId entity) {
 void People::step(World& world, const Listener& player) {
     who_ = player;
     usable_ = kNoEntity;
+    int turn = 0;
+    for (const EntityId id : switches_)
+        if (const Entity* e = world.get(id))
+            if (const auto* s = dynamic_cast<const MeshSwitchLogic*>(e->logic.get())) turn = std::max(turn, int(s->turn()));
+    if (turn != std::exchange(switched_, turn))
+        for (Person& p : people_) p.hideParts(world);
     float best = 0.7f;
     const Vec3 ahead{std::cos(player.yaw), std::sin(player.yaw), 0};
     for (Person& p : people_) {
@@ -741,7 +759,9 @@ void People::draw(DynamicFrame& frame, const std::function<uint32_t(const std::s
             const Vec3 rows[3] = {p.carried_->x, p.carried_->y, p.carried_->z};
             for (int i = 0; i < 3; ++i) at.m[i * 4] = rows[i].x, at.m[i * 4 + 1] = rows[i].y, at.m[i * 4 + 2] = rows[i].z;
         }
-        frame.pose(frame.add(mesh, at), palette->data(), palette->size());
+        DynamicInstance& body = frame.add(mesh, at);
+        frame.pose(body, palette->data(), palette->size());
+        body.hidden = p.hidden_;
         if (!p.held_ || !p.hand_) continue;
         const uint32_t held = meshOf(p.heldName_);
         if (held == kNone) continue;

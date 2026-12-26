@@ -109,6 +109,7 @@ const Known kKnown[] = {
     {"DrawWeapon", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
     {"EnablePain", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
     {"EnableAutoFocus", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
+    {"EnableBodyRotation", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
     {"EnableWalkIK", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
     {"SetAlertCycle", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
     {"SetMoveMode", [](const Arguments&, SceneStep& s) { s.kind = Kind::Ignore; }},
@@ -133,6 +134,24 @@ std::vector<SceneStep> readScene(const std::vector<const Field*>& events) {
         steps.push_back(std::move(s));
     }
     return steps;
+}
+
+std::vector<TalkPart> readTalk(const Field& decl) {
+    std::vector<TalkPart> parts;
+    for (const Field* f : decl.list("edit.events")) {
+        if (parts.size() >= kMostRuns) break;
+        if (f->text("type") != "IEV_ACTIONSCRIPT") continue;
+        TalkPart p;
+        p.actor = int(clampf(float(f->number("actorIndex")), 0, float(kMostRuns)));
+        p.steps = readScene(f->list("actionScript"));
+        if (const double ms = f->number("timeMS"); ms > 0) {
+            SceneStep first;
+            first.kind = Kind::Wait, first.name = "Wait", first.seconds = secondsOf(ms);
+            p.steps.insert(p.steps.begin(), first);
+        }
+        parts.push_back(std::move(p));
+    }
+    return parts;
 }
 
 SceneStep readOrder(const std::string& name, const std::string& arguments) {
@@ -168,13 +187,24 @@ SceneStep readOrder(const std::string& name, const std::string& arguments) {
 }
 
 void SceneLogic::spawn(World& world, Entity& self) {
-    steps_ = readScene(self.fields);
+    parts_.clear();
+    if (!together_) parts_.push_back({0, readScene(self.fields)});
+    else if (const Field* d = world.decls().find("aiinteraction", self.fields.text("interactionDecl"))) parts_ = readTalk(*d);
+    else world.emit(Event::Type::Signal, self.id, kNoEntity, "scene step left out", "no conversation " + self.fields.text("interactionDecl"));
     world.think(self, true);
+}
+
+const std::vector<SceneStep>& SceneLogic::stepsOf(const Run& r) const {
+    static const std::vector<SceneStep> kNone;
+    return r.part < parts_.size() ? parts_[r.part].steps : kNone;
 }
 
 bool SceneLogic::busy(const std::string& actor) const {
     for (const Run& r : runs_)
-        if (r.actor == actor) return r.step >= steps_.size() || steps_[r.step].kind != Kind::Wait || steps_[r.step].seconds >= 0;
+        if (r.actor == actor) {
+            const std::vector<SceneStep>& steps = stepsOf(r);
+            return r.step >= steps.size() || steps[r.step].kind != Kind::Wait || steps[r.step].seconds >= 0;
+        }
     return false;
 }
 
@@ -193,22 +223,32 @@ void SceneLogic::drop(const std::string& actor) {
 }
 
 void SceneLogic::activate(World& world, Entity& self, EntityId) {
-    std::vector<Entity*> actors;
-    for (const std::string& t : self.targets) {
-        Entity* e = world.find(t);
+    struct Who {
+        const Entity* e;
+        uint32_t part;
+    };
+    std::vector<Who> actors;
+    for (size_t i = 0; i < self.targets.size(); ++i) {
+        const Entity* e = world.find(self.targets[i]);
         if (e && !e->actor) e = world.get(lastSpawned(world, e->id));  // meant is who came from there
-        if (e && e->actor && !e->actor->dead) actors.push_back(e);
+        if (!e || !e->actor || e->actor->dead) continue;
+        uint32_t part = 0;
+        if (together_) {
+            while (part < parts_.size() && parts_[part].actor != int(i)) ++part;
+            if (part >= parts_.size()) continue;  // he only listens
+        }
+        actors.push_back({e, part});
     }
     // Of several that stand for the same person, the one who is to be seen.
-    if (std::any_of(actors.begin(), actors.end(), [](const Entity* e) { return e->present(); }))
-        actors.erase(std::remove_if(actors.begin(), actors.end(), [](const Entity* e) { return !e->present(); }), actors.end());
-    for (const Entity* e : actors) {
-        const std::string who = lowerName(e->name);
+    if (std::any_of(actors.begin(), actors.end(), [](const Who& w) { return w.e->present(); }))
+        actors.erase(std::remove_if(actors.begin(), actors.end(), [](const Who& w) { return !w.e->present(); }), actors.end());
+    for (const Who& w : actors) {
+        const std::string who = lowerName(w.e->name);
         // Asked for again while he is at it.
         if (busy(who) && self.fields.boolean("flags.noFlood")) continue;
         for (const Entity& other : world.entities())
             if (SceneLogic* s = sceneOf(world.get(other.id))) s->drop(who);
-        if (runs_.size() < kMostRuns) runs_.push_back({who});
+        if (runs_.size() < kMostRuns) runs_.push_back({who, 0, 0, w.part});
     }
 }
 
@@ -251,7 +291,7 @@ void SceneLogic::perform(World& world, Entity& self, SceneStage* stage) {
     for (size_t i = 0; i < runs_.size();) {
         Run& r = runs_[i];
         const Entity* e = world.find(r.actor);
-        if (!e || (e->actor && e->actor->dead) || playScene(world, steps_, r.step, r.ticks, *e, stage)) runs_.erase(runs_.begin() + std::ptrdiff_t(i));
+        if (!e || (e->actor && e->actor->dead) || playScene(world, stepsOf(r), r.step, r.ticks, *e, stage)) runs_.erase(runs_.begin() + std::ptrdiff_t(i));
         else ++i;
     }
 }
@@ -260,13 +300,16 @@ void SceneLogic::state(StateIo& io) {
     const size_t n = io.count(runs_.size(), 12);
     if (n > kMostRuns) return io.fail();
     if (io.reading()) runs_.assign(n, {});
-    for (Run& r : runs_) io.io(r.actor), io.io(r.step), io.io(r.ticks);
+    for (Run& r : runs_) {
+        io.io(r.actor), io.io(r.step), io.io(r.ticks);
+        if (together_) io.io(r.part);
+    }
 }
 
 void SceneLogic::resumed(World&, Entity&) {
     for (Run& r : runs_)
         // Nobody is on his way any more, and no line is being said: that step begins anew.
-        if (r.step < steps_.size() && steps_[r.step].kind != Kind::Wait) r.ticks = 0;
+        if (const std::vector<SceneStep>& steps = stepsOf(r); r.step < steps.size() && steps[r.step].kind != Kind::Wait) r.ticks = 0;
 }
 
 bool isManner(const SceneStep& step) {
@@ -285,17 +328,21 @@ void SceneLogic::remind(World& world, SceneStage& stage) const {
     for (const Run& r : runs_) {
         const Entity* const e = world.find(r.actor);
         if (!e || !e->actor || e->actor->dead || !stage.moves(e->id)) continue;
-        for (size_t i = 0; i < std::min<size_t>(r.step, steps_.size()); ++i)
-            if (isManner(steps_[i])) stage.act(world, e->id, steps_[i], 0);
+        const std::vector<SceneStep>& steps = stepsOf(r);
+        for (size_t i = 0; i < std::min<size_t>(r.step, steps.size()); ++i)
+            if (isManner(steps[i])) stage.act(world, e->id, steps[i], 0);
     }
 }
 
+bool isScene(const Entity& e) { return e.className == "idTarget_ActionScript" || e.className == "idAIInteraction"; }
+
 SceneLogic* sceneOf(Entity* e) {
-    return e && e->active && e->className == "idTarget_ActionScript" ? dynamic_cast<SceneLogic*>(e->logic.get()) : nullptr;
+    return e && e->active && isScene(*e) ? dynamic_cast<SceneLogic*>(e->logic.get()) : nullptr;
 }
 
 void registerSceneClasses(World& world) {
     world.registerClass("idTarget_ActionScript", [] { return std::make_unique<SceneLogic>(); });
+    world.registerClass("idAIInteraction", [] { return std::make_unique<SceneLogic>(true); });
 }
 
 }  // namespace rage::game

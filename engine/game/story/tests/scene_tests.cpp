@@ -8,6 +8,7 @@
 #include <string>
 
 #include "engine/game/story/people.h"
+#include "engine/game/world/entities_common2.h"
 
 using namespace rage;
 using namespace rage::game;
@@ -442,4 +443,57 @@ TEST(some_jobs_are_over_on_the_way_there) {
     q.seconds(1.5);
     CHECK(q.story.jobs().state("jobs/near") == JobState::Completed);
     CHECK(q.people->offer() && q.people->offer()->job == "jobs/real");
+}
+
+TEST(a_job_of_the_story_without_a_note_leads_on) {
+    const std::string ben = settler("ben", 500);
+    Rig r(ben);
+    // It is ready, and the one who takes it is here; or it is over with another that he has yet to give.
+    r.files["job/jobs/bring"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JOB\"; jobDecl = \"jobs/after\"; } } } }";
+    r.files["job/jobs/after"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completeNPCName = \"#ben\"; } }";
+    CHECK(r.enter());
+    CHECK(!r.story.objective(*r.world).hasPlace);
+    r.world->applyJob("jobs/bring", JobState::Accepted);
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.hasPlace && o.job == "jobs/bring" && o.personKey == "#ben" && o.place.x > 400);
+}
+
+// Two who talk to each other, each with steps of his own; the second begins half a second later.
+TEST(a_talk_in_passing_has_steps_for_each) {
+    const std::string bob = settler("bob", 150);
+    Rig r(counter("end") + bob + entity("chat", "idAIInteraction", at(0, 0) + "targets = { num = 3; item[0] = \"ann\"; item[1] = \"bob\"; item[2] = \"nobody\"; }\ninteractionDecl = \"town/chat\";") + entity("lost", "idAIInteraction", at(0, 0) + "targets = { num = 1; item[0] = \"ann\"; }\ninteractionDecl = \"town/none\";"));
+    const auto says = [](const std::string& vo) { return "item[0] = { eventName = \"action_PlayVoiceOver\"; parms = { num = 2; item[0] = { type = 4; declVal = \"" + vo + "\"; } item[1] = { type = 1; intVal = 1; } } }"; };
+    r.files["aiinteraction/town/chat"] = "{ edit = { events = { num = 3;\n"
+        "item[0] = { type = \"IEV_ACTIONSCRIPT\"; actorIndex = 0; actionScript = { num = 1; " + says("vo/a") + " } }\n"
+        "item[1] = { type = \"IEV_ACTIONSCRIPT\"; timeMS = 500; actorIndex = 1; actionScript = { num = 2; " + says("vo/b") + " item[1] = { eventName = \"action_Trigger\"; parms = { num = 1; item[0] = { type = 3; strVal = \"end\"; } } } } }\n"
+        "item[2] = { type = \"IEV_ACTIONSCRIPT\"; actorIndex = 7; actionScript = { num = 1; " + says("vo/c") + " } } } } }";
+    CHECK(r.enter());
+    r.start("chat"), r.start("lost");
+    r.seconds(0.3);
+    CHECK(r.cues == std::vector<std::string>{"vo/a"});
+    const std::vector<uint8_t> save = r.story.save(*r.world, 1);
+    std::string error;
+    CHECK(r.story.load(save, error) && r.enter());
+    r.seconds(0.4);  // hers begins anew
+    CHECK(r.cues.size() == 3 && r.cues.back() == "vo/b" && !r.set("end"));
+    r.seconds(1.2);
+    CHECK(r.set("end") && !r.ann().acting());
+}
+
+TEST(parts_of_a_figure_come_and_go) {
+    const auto shows = [](const std::string& name, const char* mesh, const char* hide) { return entity(name, "idTarget_HideShowMesh", at(0, 0) + "targets = { num = 1; item[0] = \"arm\"; } meshName = \"" + mesh + "\";" + hide); };
+    Rig r(entity("arm", "idAnimated_AnimWeb", at(300, 0) + "hideMeshes = { num = 2; item[0] = \"Dart\"; item[1] = \"cup\"; }") + shows("take", "dart", "") + shows("give", "Dart", " hide = false;") + shows("odd", "", ""));
+    CHECK(r.enter());
+    const auto hidden = [&] { return r.seconds(0.1), hiddenMeshes(*r.world, *r.world->find("arm")); };
+    CHECK((hidden() == std::vector<std::string>{"cup", "dart"}));
+    r.start("give"), r.start("odd");
+    CHECK((hidden() == std::vector<std::string>{"cup"}));
+    const std::vector<uint8_t> save = r.story.save(*r.world, 1);
+    std::string error;
+    CHECK(r.story.load(save, error) && r.enter());
+    CHECK((hidden() == std::vector<std::string>{"cup"}));
+    r.start("take");
+    CHECK((hidden() == std::vector<std::string>{"cup", "dart"}));
+    r.start("give");
+    CHECK((hidden() == std::vector<std::string>{"cup"}));
 }

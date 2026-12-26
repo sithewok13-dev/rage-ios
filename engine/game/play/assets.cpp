@@ -144,7 +144,7 @@ void GameAssets::addTo(LoadOptions& options) {
             // Armour can come off. Everything of the kind has a name like armor_head or plateShinLeft.
             const size_t part = size_t(&p - a.parts.data()) + 1;
             const std::string surface = lowerName(p.surface);
-            if (part < 64 && (surface.find("armor") != std::string::npos || surface.find("plate") != std::string::npos)) s.part = uint8_t(part);
+            if (part < 64 && (surface.find("armor") != std::string::npos || surface.find("plate") != std::string::npos || switched.count(surface))) s.part = uint8_t(part);
             x.mesh.submeshes.push_back(s);
             x.materials.push_back(p.material);
         }
@@ -285,6 +285,11 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     std::vector<std::pair<std::string, std::string>> lifts;  // the places between which scripts move them
     std::map<std::string, Vec3> places;
     parseEntities(out.entities, file, ignored, [&](const LevelEntity& e, const DeclNode* edit) {
+        if (edit && (e.className == "idTarget_HideShowMesh" || e.className == "idAnimated_AnimWeb")) {
+            const Field f = fieldsFrom(edit);
+            for (const std::string& m : f.names("hideMeshes")) out.switched.insert(lowerName(m));
+            if (const std::string m = lowerName(f.text("meshName")); !m.empty()) out.switched.insert(m);
+        }
         if (e.className == "idVehicle_Car" && edit) {
             if (opening && onlyInOpening(e.layers)) {
                 auto car = std::make_shared<GameAssets::Car>();
