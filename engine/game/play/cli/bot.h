@@ -25,11 +25,20 @@ public:
     // The nearest bandit that is there, alive, and `seen` or not.
     Bandit* nearest(bool seen) const;
     bool noWay() const { return noWay_; }
+    // Another weapon when this one has no rounds left; false if all are empty.
+    bool rearm(GameInput& in);
+    // The nearest thing worth picking up: rounds, bandages, and the dead that nobody has searched.
+    bool find(float within, const std::vector<Vec3>& except, Vec3& at) const;
+
+    bool thrifty = false;  // changes weapon by itself, and keeps out of what would hurt it
 
 private:
     void watchProgress();
     void startAround();
     void goAround(GameInput& in);
+    // Live barriers, fire and the like.
+    std::vector<Aabb> dangers() const;
+    void keepOut(GameInput& in, const std::vector<Aabb>& of) const;
     void turn(GameInput& in, float yaw, float pitch, float rate);
 
     Game& game_;
@@ -38,6 +47,7 @@ private:
     size_t next_ = 0;
     Vec3 pathGoal_, lastFeet_;
     float repath_ = 0, watching_ = 0, trigger_ = 0, stuck_ = 0, strafe_ = 1, strafeFor_ = 0;
+    float change_ = 0;
     float around_ = 0, sideways_ = 0, side_ = 1, yaw_ = 0;
     float vain_ = 0, closer_ = 0;
     int tries_ = 0;
