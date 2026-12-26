@@ -1,0 +1,194 @@
+#include "engine/render/particles.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace rage {
+namespace {
+
+float lookUp(const std::vector<Vec2>& t, float x) {
+    if (t.empty()) return 0;
+    if (x <= t.front().x) return t.front().y;
+    for (size_t i = 1; i < t.size(); ++i)
+        if (x <= t[i].x) {
+            const float w = t[i].x - t[i - 1].x;
+            return w > 0 ? t[i - 1].y + (t[i].y - t[i - 1].y) * (x - t[i - 1].x) / w : t[i].y;
+        }
+    return t.back().y;
+}
+
+// The same numbers for the same particle in every frame.
+struct Chance {
+    uint32_t s;
+    float next() {
+        s += 0x9e3779b9u;
+        uint32_t z = s;
+        z = (z ^ (z >> 16)) * 0x85ebca6bu, z = (z ^ (z >> 13)) * 0xc2b2ae35u, z ^= z >> 16;
+        return float(z >> 8) / 16777216.0f;
+    }
+    float side() { return next() * 2 - 1; }
+};
+
+}  // namespace
+
+float ParticleParm::at(float age, float chance) const {
+    const float vary = 1 + variance * (chance * 2 - 1);
+    switch (kind) {
+    case Kind::Fixed: return a + b * chance;
+    case Kind::Range: return a + (b - a) * chance;
+    case Kind::Ramp: return (a + (b - a) * age) * vary;
+    case Kind::Table: return ((table ? lookUp(*table, age) : 0) * a + b) * vary;
+    }
+    return 0;
+}
+
+float ParticleParm::sum(float age, float chance) const {
+    if (kind == Kind::Ramp) return (a + (b - a) * age * 0.5f) * age * (1 + variance * (chance * 2 - 1));
+    if (kind != Kind::Table) return at(age, chance) * age;
+    float s = 0;
+    constexpr int kSteps = 8;
+    for (int i = 0; i < kSteps; ++i) s += at(age * (float(i) + 0.5f) / kSteps, chance);
+    return s * age / kSteps;
+}
+
+float ParticleDef::seconds() const {
+    float most = 0;
+    for (const ParticleStage& s : stages) {
+        if (s.sceneMaterial == kNone) continue;
+        const float life = std::max(s.life.at(0, 0), s.life.at(0, 1));
+        most = std::max(most, std::max(0.0f, s.delay) + life * (1 + s.bunching));
+    }
+    return clampf(most, 0, 30);
+}
+
+void ParticleShow::start(std::shared_ptr<const ParticleDef> def, Vec3 at, const Vec3 (&axis)[3], float scale) {
+    if (!def || !isFinite(at) || !(scale > 0)) return;
+    if (running_.size() >= kMostRunning) running_.pop_front();
+    const float seconds = def->seconds();
+    running_.push_back({std::move(def), at, {axis[0], axis[1], axis[2]}, scale, 0, seconds, seed_ += 7919});
+}
+
+void ParticleShow::start(std::shared_ptr<const ParticleDef> def, Vec3 at, Vec3 up, float scale) {
+    Vec3 a[3];
+    a[2] = normalize(up, {0, 0, 1});
+    a[0] = normalize(cross(std::fabs(a[2].z) < 0.9f ? Vec3{0, 0, 1} : Vec3{0, 1, 0}, a[2]));
+    a[1] = cross(a[2], a[0]);
+    start(std::move(def), at, a, scale);
+}
+
+void ParticleShow::mark(uint32_t material, Vec3 at, Vec3 normal, float size, float seconds, float turn) {
+    if (material == kNone) return;
+    if (marks_.size() >= kMostMarks) marks_.pop_front();
+    Mark m{{}, 0, seconds};
+    m.sprite.position = at, m.sprite.normal = normalize(normal, {0, 0, 1});
+    m.sprite.size = size, m.sprite.turn = turn, m.sprite.material = material, m.sprite.encoded = true;
+    marks_.push_back(m);
+}
+
+void ParticleShow::update(float dt) {
+    for (Running& r : running_) r.age += dt;
+    for (Mark& m : marks_) m.age += dt;
+    running_.erase(std::remove_if(running_.begin(), running_.end(), [](const Running& r) { return r.age > r.seconds; }), running_.end());
+    marks_.erase(std::remove_if(marks_.begin(), marks_.end(), [](const Mark& m) { return m.age > m.seconds; }), marks_.end());
+}
+
+void ParticleShow::draw(DynamicFrame& frame) const {
+    for (const Mark& m : marks_) {
+        frame.sprites.push_back(m.sprite);
+        frame.sprites.back().color.w *= clampf((1 - m.age / m.seconds) * 5, 0, 1);
+    }
+    for (const Running& r : running_) {
+        const Vec3* axis = r.axis;
+        auto world = [&](Vec3 v) { return axis[0] * v.x + axis[1] * v.y + axis[2] * v.z; };
+        uint32_t number = 0;
+        for (const ParticleStage& s : r.def->stages) {
+            ++number;
+            if (s.sceneMaterial == kNone) continue;
+            for (uint32_t i = 0; i < s.count; ++i) {
+                Chance chance{r.seed * 31 + number * 65537 + i * 257};
+                const float life = std::max(0.01f, s.life.at(0, chance.next()));
+                const float t = r.age - s.delay - s.bunching * life * float(i) / float(s.count);
+                if (t < 0 || t > life) continue;
+                const float u = t / life;
+
+                Vec3 p, from;
+                if (s.shape == ParticleStage::Shape::Box) {
+                    from = {chance.side(), chance.side(), chance.side()};
+                } else {
+                    const float turn = chance.next() * 2 * kPi, up = chance.side(), far = chance.next();
+                    const bool ball = s.shape == ParticleStage::Shape::Sphere;
+                    const float flat = ball ? std::sqrt(std::max(0.0f, 1 - up * up)) * std::cbrt(far) : std::sqrt(far);
+                    from = {std::cos(turn) * flat, std::sin(turn) * flat, ball ? up * std::cbrt(far) : up};
+                }
+                for (int k = 0; k < 3; ++k) from[k] *= s.spread[k].at(0, 0.5f), p[k] = from[k] + s.offset[k].at(u, chance.next());
+
+                Vec3 way{1, 1, 1};
+                if (s.aim == ParticleStage::Aim::Cone) {
+                    const float low = std::cos(radians(clampf(s.cone, 0, 180))), z = 1 - chance.next() * (1 - low), turn = chance.next() * 2 * kPi;
+                    const float flat = std::sqrt(std::max(0.0f, 1 - z * z));
+                    way = {std::cos(turn) * flat, std::sin(turn) * flat, z};
+                } else if (s.aim == ParticleStage::Aim::Outward) {
+                    way = normalize(normalize(from) + Vec3{0, 0, s.outward}, {0, 0, 1});
+                }
+                Vec3 moved, speed;
+                for (int k = 0; k < 3; ++k) {
+                    const float c = chance.next(), brake = s.friction[k].at(0, 0.5f);
+                    float d = s.speed[k].sum(u, c) * life, v = s.speed[k].at(u, c);
+                    if (brake > 0) {
+                        const float full = std::fabs(s.speed[k].at(0, c)), until = std::min(t, full / brake), sign = d < 0 ? -1.0f : 1.0f;
+                        d = sign * std::max(0.0f, std::fabs(d) - brake * until * until * 0.5f), v = sign * std::max(0.0f, std::fabs(v) - brake * t);
+                    }
+                    moved[k] = way[k] * d, speed[k] = way[k] * v;
+                }
+                Vec3 pushed, gained;
+                for (int k = 0; k < 3; ++k) {
+                    const float c = chance.next();
+                    const float mean = (s.push[k].at(0, c) * 2 + s.push[k].at(u, c)) / 3;
+                    pushed[k] = mean * t * t * 0.5f, gained[k] = mean * t;
+                }
+                if (!s.pushInWorld) pushed = world(pushed), gained = world(gained);
+                const float g = s.gravity.at(0, chance.next());
+                const Vec3 down = s.gravityInWorld ? Vec3{0, 0, -1} : -axis[2];
+                Sprite o;
+                o.position = r.at + (world(p + moved) + pushed + down * (g * t * t * 0.5f)) * r.scale;
+                const Vec3 velocity = (world(speed) + gained + down * (g * t)) * r.scale;
+
+                o.size = 2 * s.size.at(u, chance.next()) * r.scale, o.aspect = s.aspect.at(u, chance.next());
+                const float angle = s.angle.at(0, chance.next()), any = chance.next() * 360;
+                o.turn = radians((angle == 0 ? any : angle) + s.turning.sum(u, chance.next()) * life);
+                if (s.facing == ParticleStage::Facing::Flat) {
+                    o.normal = axis[2];
+                } else if (s.facing == ParticleStage::Facing::Trail) {
+                    o.stretch = velocity * s.trail, o.position -= o.stretch * 0.5f;
+                } else if (s.facing == ParticleStage::Facing::Along) {
+                    const Vec3 along = normalize(velocity, axis[2]);
+                    o.stretch = along * (o.size * 0.001f), o.position += along * (s.pivot * o.size * 0.5f * o.aspect);
+                }
+
+                const float first = s.firstFrame < 0 ? std::floor(chance.next() * float(s.frames)) : float(s.firstFrame);
+                float at = first + (s.play == ParticleStage::Frames::Spread ? u * float(s.frames) : t * s.rate);
+                at = s.play == ParticleStage::Frames::Once && s.firstFrame >= 0 ? std::min(at, float(s.frames) - 1) : std::fmod(at, float(s.frames));
+                const float row = s.anyRow ? std::min(std::floor(chance.next() * float(s.rows)), float(s.rows) - 1) : 0;
+                const float w = 1 / float(s.frames), h = 1 / float(s.rows);
+                o.rect = {std::floor(std::max(at, 0.0f)) * w, row * h, w, h};
+                if (s.flipS && chance.next() < 0.5f) o.rect.x += w, o.rect.z = -w;
+                if (s.flipT && chance.next() < 0.5f) o.rect.y += h, o.rect.w = -h;
+
+                float shown = 1;
+                if (s.fadeIn > 0) shown = std::min(shown, u / s.fadeIn);
+                if (s.fadeOut > 0) shown = std::min(shown, (1 - u) / s.fadeOut);
+                shown = clampf(shown, 0, 1);
+                const float bright = std::max(0.0f, s.brightness.at(u, chance.next()));
+                Vec4 c{s.color[0].at(u, chance.next()), s.color[1].at(u, chance.next()), s.color[2].at(u, chance.next()), s.color[3].at(u, chance.next())};
+                if (s.hasFadeColor) c = s.fadeColor * (1 - shown) + c * shown;
+                else c.w *= shown;
+                o.color = {std::max(0.0f, c.x) * bright, std::max(0.0f, c.y) * bright, std::max(0.0f, c.z) * bright, clampf(c.w, 0, 1)};
+                o.encoded = true, o.glow = s.additive ? 1.0f : 0.0f;
+                o.material = s.sceneMaterial;
+                frame.sprites.push_back(o);
+            }
+        }
+    }
+}
+
+}  // namespace rage

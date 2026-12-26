@@ -10,7 +10,9 @@ const std::vector<StoryStep>& storySteps() {
                           parts = rigger + "retrieve_the_buggy_parts", radio = hagar + "hidden/pickup_towtruckradio", barricade = hagar + "destroy_the_barricade", message = hagar + "dans_message";
         const std::string town = "game/wasteland1/wellspring", foot = "player_start_from_wasteland_foot";
         const std::string clothes = spring + "getsomeclothes", garage = spring + "rentagarage", mick = spring + "hidden/talktomick", arming = spring + "armingdunebuster", resupply = spring + "resupplyhagar",
-                          crossbow = hagar + "pickup_the_crossbow", back = spring + "return_to_wellspring", crater = spring + "feltritecrater", sample = spring + "feltritesample", defib = spring + "upgradedefib";
+                          crossbow = hagar + "pickup_the_crossbow", back = spring + "return_to_wellspring", crater = spring + "feltritecrater", sample = spring + "feltritesample", defib = spring + "upgradedefib", cuprino = spring + "cuprinoneeded", sponsor = spring + "getsponsored", contest = spring + "mutantcontest1", race = spring + "winsponsoredrace",
+                          tower = spring + "northernguardtower", caches = spring + "destroyrcbombcaches", well = spring + "hijackedwell";
+        const std::string entrance = "game/wasteland1/bash_tv_entrance";
         return std::vector<StoryStep>{
             {"start", out, Story::kFirstSpot, {}, {}},
             {"hideout", "game/wasteland1/ghost_hideout", "player_start_from_wasteland", {{quell, taken}},
@@ -47,6 +49,20 @@ const std::vector<StoryStep>& storySteps() {
             {"home", out, "player_start_scientist", {{defib, done}, {sample, ready}}, {{"defibupgrade/doublecharge", 1}, {"inventory/jobitems/feltritesample", 1}}},
             {"report", town, foot, {}, {{"inventory/jobitems/feltritesample", 1}}},
             {"last", town, foot, {{sample, done}}, {}},
+            // The Sheriff's side of the story, up to the race.
+            {"sponsor", town, foot, {{cuprino, taken}}, {}},
+            {"tv", out, "player_start_wellspring_vehicle", {{sponsor, taken}}, {}},
+            {"stiles", entrance, "player_start_fromwasteland", {}, {}},
+            {"contest", "game/wasteland1/bash_tv", "player_start_bashtv_ep1", {{contest, taken}}, {{"weapon/settlermachinegun", 1}, {"weapon/regimeshotgun", 1}, {"ammo/pistol/standard", 200}}},
+            {"winner", entrance, "player_start_bashtv_complete", {{contest, ready}}, {}},
+            {"letter", town, foot, {{contest, done}, {sponsor, ready}}, {{"inventory/jobitems/letters/sponsorship", 1}}},
+            {"race", town, foot, {{sponsor, done}, {race, taken}}, {{"inventory/jobitems/letters/sponsorship", 1}}},
+            // Both sides meet again at the well.
+            {"hatch", town, foot, {{race, done}, {cuprino, done}, {tower, done}, {caches, done}, {well, taken}},
+             {{"inventory/keys/cuprino", 1}, {"ammo/settlermachinegun/standard", 300}, {"ammo/shotgun/buckshot_standard", 40}, {"ammo/crossbow/electric", 12}, {"inventory/health/bandages", 4}},
+             true},
+            {"well", "game/wasteland1/well", "player_start_fromwellspring", {}, {}},
+            {"well_back", town, "player_start_well", {{well, ready}}, {{"inventory/jobitems/well_toxin", 1}}},
         };
     }();
     return steps;

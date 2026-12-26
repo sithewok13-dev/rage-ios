@@ -1,0 +1,194 @@
+#include "engine/formats/environment.h"
+
+#include <algorithm>
+#include <cctype>
+
+namespace rage {
+namespace {
+
+std::string lower(std::string_view s) {
+    std::string r(s);
+    for (char& c : r) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return r;
+}
+
+// All numbers of a statement and its block, in order.
+void numbers(const DeclNode& n, std::vector<float>& out, bool first = true) {
+    for (const DeclToken& t : n.tokens) {
+        double v;
+        if (!(first && &t == &n.tokens[0]) && t.kind != DeclToken::Kind::Symbol && parseDeclNumber(t.text, v) && std::fabs(v) < 1e30) out.push_back(float(v));
+    }
+    for (const DeclNode& c : n.children) numbers(c, out, false);
+}
+
+Vec3 readVec(const DeclNode* n, Vec3 v, const char* names = "xyz") {
+    for (int i = 0; i < 3; ++i) {
+        double d;
+        if (parseDeclNumber(entityValue(n, {names + i, 1}), d) && std::fabs(d) < 1e30) v[i] = float(d);
+    }
+    return v;
+}
+
+}  // namespace
+
+bool parseLook(std::string_view text, Look& look, std::vector<std::string>& parents, std::string& error) {
+    Decl decl;
+    parents.clear();
+    if (!decl.parse(std::string(text), error)) return false;
+    if (const DeclNode* inherit = decl.body().child("inherit"))
+        for (const DeclNode& c : inherit->children)
+            for (const DeclToken& t : c.tokens)
+                if (t.kind != DeclToken::Kind::Symbol) parents.emplace_back(t.text);
+    const DeclNode* parms = decl.body().child("renderParms");
+    if (!parms) return true;
+    for (const DeclNode& p : parms->children) {
+        const std::string key = lower(p.key());
+        std::vector<float> v;
+        numbers(p, v);
+        if (v.empty()) continue;
+        // A single number stands for all three.
+        const Vec3 all = v.size() >= 3 ? Vec3{v[0], v[1], v[2]} : Vec3{v[0], v[0], v[0]};
+        Grading& g = look.grading;
+        if (key == "exposure") look.exposure = clampf(v[0], 0, 8);
+        else if (key == "envblendtime") look.blendTime = clampf(v[0], 0, 60);
+        else if (key == "fogcolor") look.fogColor = all;
+        else if (key == "fogscale") look.fogDensity = std::max(0.0f, v[0]);
+        else if (key == "fogstart") look.fogStart = v[0];
+        else if (key == "fogend") look.fogEnd = std::max(0.0f, v[0]);
+        else if (key == "cbshadow") g.shadow = all;
+        else if (key == "cbmidtone") g.midtone = all;
+        else if (key == "cbhighlight") g.highlight = all;
+        else if (key == "cbdesaturate") g.desaturate = clampf(v[0], 0, 1);
+        else if (key == "cbbrightness") g.brightness = clampf(v[0], 0, 8);
+        else if (key == "cbcolordodge") g.dodge = all;
+        else if (key == "cbcolorburn") g.burn = all;
+        else if (key == "cbcolormultiply") g.multiply = all;
+        else if (key == "cbcolorscreen") g.screen = all;
+    }
+    return true;
+}
+
+namespace {
+bool loadLook(const GameData& game, const std::string& name, Look& look, int depth) {
+    std::vector<uint8_t> bytes;
+    std::string error;
+    const GameData::Hit hit = depth < 8 ? game.find("env", name) : GameData::Hit();
+    if (!hit || !game.read(hit, bytes, error)) return false;
+    const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    std::vector<std::string> parents;
+    Look own;
+    if (!parseLook(text, own, parents, error)) return false;
+    for (const std::string& p : parents)
+        if (lower(p) != lower(name)) loadLook(game, p, look, depth + 1);
+    return parseLook(text, look, parents, error);
+}
+}  // namespace
+
+bool loadLook(const GameData& game, const std::string& name, Look& look) { return loadLook(game, name, look, 0); }
+
+void LevelMood::collect(const LevelEntity& e, const DeclNode* edit) {
+    if (e.className == "idWorldspawn") {
+        look = std::string(entityValue(edit, "envSettings"));
+        return;
+    }
+    const Vec3 at{e.position[0], e.position[1], e.position[2]};
+    auto axis = [&](Vec3 out[3]) {
+        for (size_t i = 0; i < 3; ++i) out[i] = normalize({e.axis[i][0], e.axis[i][1], e.axis[i][2]}, {i == 0 ? 1.0f : 0.0f, i == 1 ? 1.0f : 0.0f, i == 2 ? 1.0f : 0.0f});
+    };
+    if (e.className == "idEnvArea") {
+        Area a;
+        a.look = std::string(entityValue(edit, "envEffectsDecl"));
+        a.box.center = at, axis(a.box.axis);
+        a.box.extent = readVec(entityField(edit, "lightRadius"), {128, 128, 128});
+        if (!a.look.empty()) areas.push_back(std::move(a));
+        return;
+    }
+    if (e.className != "idLight") return;
+    const Vec3 color = readVec(entityField(edit, "lightColor"), {1, 1, 1}, "rgb");
+    const Vec3 center = readVec(entityField(edit, "lightCenter"), {0, 0, 0});
+    LightField::Lamp lamp;
+    axis(lamp.axis);
+    const Vec3 to = lamp.axis[0] * center.x + lamp.axis[1] * center.y + lamp.axis[2] * center.z;
+    if (entityValue(edit, "lightType") == "LIGHT_PARALLEL") {
+        if (hasSun || lengthSq(to) < 1e-6f || to.z <= 0) return;
+        hasSun = true, toSun = normalize(to), sunColor = color;
+        return;
+    }
+    // Others are for one object alone, or throw a picture on the world.
+    const std::string_view kind = entityValue(edit, "lightClass");
+    if (!kind.empty() && kind != "LIGHT_DYNAMIC_ONLY") return;
+    lamp.center = at, lamp.source = at + to, lamp.color = color;
+    lamp.radius = readVec(entityField(edit, "lightRadius"), {128, 128, 128});
+    lamps.push_back(lamp);
+    lampLayers.push_back(e.layers);
+}
+
+void applyMood(const GameData& game, const std::string& map, const LevelMood& mood, const EntityFile& entities, const Aabb& playable, Scene& s) {
+    Environment& env = s.environment;
+    auto look = [&](const std::string& name) {
+        Look l;
+        if (name.empty() || !loadLook(game, name, l)) loadLook(game, "default", l);
+        return l;
+    };
+    env.look = look(mood.look);
+    env.areas.clear();
+    for (const LevelMood::Area& a : mood.areas) {
+        env.areas.push_back(a.box);
+        env.areas.back().look = look(a.look);
+    }
+
+    auto field = std::make_shared<LightField>();
+    std::vector<uint8_t> bytes;
+    std::string error;
+    AmbientGrid grid;
+    if (game.readFile(ambientPath(map), bytes, error) && parseAmbient(bytes.data(), bytes.size(), grid, error)) {
+        field->nodes = std::move(grid.nodes);
+        for (const auto& b : grid.samples) {
+            std::array<Vec3, 6> cube;
+            Vec3 sides;
+            for (size_t c = 0; c < 6; ++c) {
+                cube[c] = Vec3{float(b[c * 3]), float(b[c * 3 + 1]), float(b[c * 3 + 2])} * (1 / 255.0f);
+                if (c < 4) sides += cube[c] * 0.25f;
+            }
+            // Nothing is ever stored for light from below. Quite black undersides look wrong without the
+            // reflections that the game has there.
+            if (lengthSq(cube[5]) == 0) cube[5] = sides * 0.35f;
+            field->samples.push_back(cube);
+        }
+    } else {
+        std::array<Vec3, 6> dim;
+        dim.fill({0.17f, 0.16f, 0.15f});
+        field->samples.push_back(dim);
+        std::array<uint16_t, 8> root;
+        root.fill(LightField::kLeaf);
+        field->nodes.push_back(root);
+    }
+    for (size_t i = 0; i < mood.lamps.size(); ++i) {
+        LevelEntity e;
+        e.layers = mood.lampLayers[i];
+        if (entities.initiallyActive(e)) field->lamps.push_back(mood.lamps[i]);
+    }
+    if (mood.hasSun) {
+        env.sunDirection = -mood.toSun;
+        env.sunColor = vmin(mood.sunColor, {1, 1, 1});
+        field->sunColor = env.sunColor;
+        const Vec3 size = playable.valid() ? playable.extent() * 2 : Vec3{};
+        field->sun = SunMap(mood.toSun, playable, std::max(size.x, size.y) > 20000 ? 2048 : 1024);
+        for (const Instance& i : s.instances) {
+            const Mesh& m = s.meshes[i.mesh];
+            for (const Submesh& u : m.submeshes) {
+                const Material& mat = s.materials[u.material];
+                if (u.nearDistance > 0 || mat.sky || mat.alphaMode != AlphaMode::Opaque) continue;
+                for (uint32_t k = 0; k + 2 < u.indexCount; k += 3) {
+                    const uint32_t* t = &m.indices[u.firstIndex + k];
+                    field->sun.add(transformPoint(i.transform, m.vertices[t[0]].position), transformPoint(i.transform, m.vertices[t[1]].position),
+                                   transformPoint(i.transform, m.vertices[t[2]].position));
+                }
+            }
+        }
+    }
+    bakePlaceLight(s, *field);
+    s.light = std::move(field);
+}
+
+}  // namespace rage

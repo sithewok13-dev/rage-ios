@@ -89,6 +89,21 @@ BanditTraits readTraits(DeclLibrary& decls, const Field& edit, const std::string
     return t;
 }
 
+namespace {
+std::string attitudeTo(DeclLibrary& decls, const std::string& own, const char* other) {
+    if (const Field* f = own.empty() ? nullptr : decls.find("faction", own))
+        for (const Field* r : f->list("edit.relationships.relationships"))
+            if (sameName(r->text("otherFaction"), other)) return r->text("attitude");
+    return {};
+}
+}  // namespace
+
+bool fightsBesidePlayer(DeclLibrary& decls, const Field& edit) {
+    // Their factionType says bandit, as if they fought on that side.
+    const std::string own = edit.text("faction.myFaction");
+    return edit.text("factionType") == "FACTIONTYPE_BANDIT" && attitudeTo(decls, own, "faction/bandits") == "ATTITUDE_HATE" && attitudeTo(decls, own, "faction/player") != "ATTITUDE_HATE";
+}
+
 bool hostileToPlayer(DeclLibrary& decls, const Field& edit) {
     const std::string type = edit.text("factionType"), own = edit.text("faction.myFaction");
     if (type == "FACTIONTYPE_BANDIT" || type == "FACTIONTYPE_MUTANT" || type == "FACTIONTYPE_AUTHORITY") return true;

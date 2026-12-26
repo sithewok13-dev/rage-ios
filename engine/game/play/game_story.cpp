@@ -128,7 +128,7 @@ void Game::beginStory() {
     // How the level was left, as far as the World does not know it.
     std::set<std::string> opened, searched;
     std::vector<Travel> travels;
-    if (part("level " + assets_.map, [&](StateIo& io) {
+    if (!story.visiting() && part("level " + assets_.map, [&](StateIo& io) {
             uint8_t version = kLevelState;
             io.io(version);
             if (version != kLevelState) io.fail();
@@ -215,6 +215,24 @@ void Game::stepParked() {
     }
 }
 
+std::map<std::string, int> Game::belongingsIn(Story& story) {
+    std::map<std::string, int> all;
+    const auto it = story.extras().find(kPlayerPart);
+    if (it == story.extras().end()) return all;
+    StateIo io(it->second);
+    uint8_t version = kPlayerState;
+    float health = 0;
+    Inventory::State things;
+    io.io(version);
+    if (version != kPlayerState) return all;
+    io.io(health);
+    inventoryState(io, things);
+    if (io.failed()) return all;
+    for (const auto& [item, n] : things.items) all[lowerName(item)] = n;
+    for (const Inventory::Weapon& w : things.weapons) all[lowerName(w.name)] = 1;
+    return all;
+}
+
 void Game::store() {
     if (!options_.story || !world_) return;
     keepCount();
@@ -228,6 +246,8 @@ void Game::store() {
         inventoryState(io, things);
         extras[kPlayerPart] = std::move(io.bytes());
     }
+    // Nothing of a level that is only visited is kept, and what stands there is not where he left his vehicle.
+    if (options_.story->visiting()) return storeParts();
     {
         StateIo io;
         uint8_t version = kLevelState;
@@ -252,6 +272,8 @@ void Game::store() {
 }
 
 bool Game::settled() const {
+    // Then nothing of this level goes into the save.
+    if (world_ && options_.story && options_.story->settled()) return !options_.story->leaving();
     if (!world_ || !playerAlive() || film_.running || director_ || phase_ != Phase::Playing || !ride_.empty() || !switchTo_.empty() || throwFor_ > 0 || !flying_.empty()) return false;
     if (options_.story && options_.story->leaving()) return false;
     for (const auto& p : parts_)
@@ -261,10 +283,11 @@ bool Game::settled() const {
 
 bool Game::calm() const {
     if (!settled()) return false;
+    if (options_.story && options_.story->settled()) return true;
     for (const auto& p : parts_)
         if (p->fighting()) return false;
     for (const std::unique_ptr<Bandit>& b : bandits_)
-        if (!b->dead() && b->threatens() && world_->entities()[size_t(b->entity())].present()) return false;
+        if (!b->dead() && b->threatens(*this) && world_->entities()[size_t(b->entity())].present()) return false;
     return true;
 }
 
@@ -550,7 +573,7 @@ void Game::signal(const Event& e) {
             for (const std::string& s : soundsOfFx(*assets_.game, name)) sound(s, self->origin, uint64_t(self->id));
         const bool blast = std::any_of(std::begin(kBlasts), std::end(kBlasts), [&](const char* b) { return name.find(b) != std::string::npos; });
         if (!blast || lengthSq(self->origin - playerEye()) > 6000.0f * 6000) return;
-        // The game's particles are not read; this stands for them.
+        if (burst(self->origin, true)) return;
         for (int i = 0; i < 9; ++i) {
             const Vec3 way{random(-1, 1), random(-1, 1), random(0.1f, 1)};
             effects_.push_back({Effect::Kind::Dust, self->origin + way * 60, way * 220, 0, random(1.2f, 2.4f), random(150, 280)});
@@ -598,8 +621,9 @@ void Game::arriveByCar() {
     const Entity* spot = options_.story ? world_->find(options_.story->spot()) : nullptr;
     if (!spot || spot->className != "idPlayerStart" || spot->name.find("_vehicle") == std::string::npos) return;
     if (std::hypot(spot->origin.x - motion_.feet.x, spot->origin.y - motion_.feet.y) > 60) return;  // the campaign goes on somewhere else
-    if (!car_) {
-        GameAssets::Car* kind = assets_.carFor("inventory/keys/dunebuster");
+    GameAssets::Car* kind = assets_.carFor(Garage(*options_.story).car());
+    if (!kind) kind = assets_.carFor("inventory/keys/dunebuster");
+    if (!car_ || (kind && car_->kind != kind && inventory_.count(kind->key) > 0)) {
         if (!kind) return;
         car_ = std::make_unique<Car>(*kind, assets_.solids.model());
         const Entity* own = world_->find(kind->entity);
@@ -608,6 +632,18 @@ void Game::arriveByCar() {
     if (!car_->kind->key.empty() && inventory_.count(car_->kind->key) == 0) return;
     car_->vehicle.place(spot->origin, std::atan2(spot->axis.x.y, spot->axis.x.x));
     car_->driven = car_->started = true;
+}
+
+void Game::seat(GameAssets::Car& kind, Vec3 at, float yaw) {
+    if (!car_ || car_->kind != &kind) car_ = std::make_unique<Car>(kind, assets_.solids.model());
+    solids_->near(at, 500, car_->ground.placed);
+    if (!car_->vehicle.place(at, yaw)) car_->vehicle.put({axisAngle({0, 0, 1}, yaw), at});
+    car_->vehicle.setBoost(1);
+    car_->trail.clear(), car_->started = true;
+    enterCar();
+    motion_ = CharacterMotion();
+    motion_.feet = before_ = car_->vehicle.position(), motion_.grounded = true;
+    world_->setTransform(world_->player(), motion_.feet, playerAxis());
 }
 
 void Game::enterCar() {
@@ -655,6 +691,8 @@ bool Game::drive(const GameInput& in) {
     d.engine = true, d.boost = in.boost, d.handbrake = in.handbrake;
     d.recover = in.recover && !recoverHeld_;
     recoverHeld_ = in.recover;
+    bool held = false;
+    for (const auto& p : parts_) held |= p->drives(*this, d);
     c.vehicle.step(d);
     bool jumped = false;
     for (const VehicleEvent& e : c.vehicle.takeEvents()) {
@@ -675,7 +713,7 @@ bool Game::drive(const GameInput& in) {
     if (speed > kRunOverSpeed)
         for (const std::unique_ptr<Bandit>& b : bandits_) {
             const Entity* e = world_->get(b->entity());
-            if (!e || !e->present() || b->dead()) continue;
+            if (!e || !e->present() || b->dead() || b->friendly()) continue;
             const Vec3 to = b->feet() - c.vehicle.position();
             if (lengthSq(Vec3{to.x, to.y, 0}) > 70 * 70 || std::fabs(to.z) > 80 || dot(to, c.vehicle.velocity()) < 0) continue;
             strikeBody(*b, nullptr, speed * 0.4f, b->chest(), normalize(c.vehicle.velocity()), world_->player());
@@ -683,7 +721,7 @@ bool Game::drive(const GameInput& in) {
 
     const bool pressed = in.use && !useHeld_;
     useHeld_ = in.use;
-    if (speed > kGetOffSpeed) return true;
+    if (held || speed > kGetOffSpeed) return true;
     prompt_ = "Get off";
     return !(pressed && leaveCar());
 }

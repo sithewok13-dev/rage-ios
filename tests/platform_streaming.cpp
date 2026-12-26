@@ -398,10 +398,10 @@ TEST(software_shows_the_right_page) {
     p.view = viewFromAngles(p.eye, 0, radians(-90));
     const Image i = renderSoftware(s, p);
     const uint8_t* c = i.pixel(45, 30);
-    const int level0 = int(std::lround(linearToSrgb(250 / 255.0f) * 255));
+    const int level0 = 250;
     CHECK_NEAR(c[0], level0, 3);
-    CHECK_NEAR(c[1], std::lround(linearToSrgb(4 * 7 / 255.0f) * 255), 3);
-    CHECK_NEAR(c[2], std::lround(linearToSrgb(4 * 7 / 255.0f) * 255), 3);
+    CHECK_NEAR(c[1], 4 * 7, 3);
+    CHECK_NEAR(c[2], 4 * 7, 3);
 }
 
 TEST(culling_by_distance_and_size) {
@@ -572,7 +572,7 @@ TEST(blended_draws_are_ordered_together) {
     CHECK(out.size() == 3);
     if (out.size() == 3) CHECK(!out[0].dynamic && out[1].dynamic && !out[2].dynamic && out[0].distance > out[2].distance);
     // Red over blue over red over black: 0.5 + 0.125 and 0.25.
-    CHECK(isColor(renderSoftware(s, p), 30, 30, int(std::lround(linearToSrgb(0.625f) * 255)), 0, int(std::lround(linearToSrgb(0.25f) * 255))));
+    CHECK(isColor(renderSoftware(s, p), 30, 30, 159, 0, 64));
 }
 
 TEST(validate_checks_the_new_parts) {

@@ -356,6 +356,7 @@ World::Factory make(Args... args) {
 
 void registerScriptObjects(World& w) {
     registerErrandScripts(w);
+    registerDeadCityScripts(w);
     // ---- The wasteland.
     w.registerScript("c4", make<ChargeLogic>());
     w.registerScript("removeContentsBB", make<ClearGateLogic>());

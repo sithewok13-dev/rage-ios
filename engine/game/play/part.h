@@ -54,9 +54,12 @@ public:
     virtual void marks(Game&, std::vector<Game::Mark>&) {}
     // Something would hurt the player in his vehicle. True: the vehicle has taken it.
     virtual bool shield(Game&, float /*amount*/, Vec3 /*from*/, EntityId /*by*/) { return false; }
+    // The player drives: this part may change what his vehicle is told. True: he cannot get off, nor stop driving.
+    virtual bool drives(Game&, DriveInput&) { return false; }
     virtual void hud(const Game&, HudState&) {}
     virtual bool busy() { return false; }      // not a moment for saving
     virtual bool fighting() { return false; }  // the same, unless the player has to leave
+    virtual bool wakes() { return false; }  // the player is dead, and this part will bring him back
     virtual void vehicles(std::vector<Game::Car*>&) {}  // that can be heard, besides the player's
 
     virtual void state(StateIo&) {}  // for saving, and when the level is left; reading what is no good must do no harm
@@ -70,5 +73,13 @@ std::unique_ptr<GamePart> makeScenePart();   // scene_part.cpp
 std::unique_ptr<GamePart> makeTownPart();    // town/town_part.cpp
 std::unique_ptr<GamePart> makeCarCombatPart();  // car_combat.cpp
 std::unique_ptr<GamePart> makeTowerPart();      // tower.cpp
+std::unique_ptr<GamePart> makeRacePart();       // race/race_part.cpp
+std::unique_ptr<GamePart> makePaddockPart();    // race/paddock_part.cpp
+std::unique_ptr<GamePart> makeScriptPart();     // script_part.cpp
+std::unique_ptr<GamePart> makeContestPart();    // contest_part.cpp
+std::unique_ptr<GamePart> makeAllyPart();       // ally_part.cpp
+std::unique_ptr<GamePart> makeGiantPart();      // huge_mutant.cpp
+std::unique_ptr<GamePart> makeBreakablesPart();  // breakables.cpp
+std::unique_ptr<GamePart> makeErrandPart();     // errands.cpp
 
 }  // namespace rage::game

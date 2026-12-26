@@ -86,14 +86,16 @@ void markElsewhere(Interactions& all, DeclLibrary& decls, const std::string& npc
     }
 }
 
+bool isOpen(const Interaction& i, JobLog& jobs, const PlayerQuery& player) {
+    const auto holds = [&](const Interaction::Condition& c) { return c.holds(jobs, player); };
+    if (!std::all_of(i.available.begin(), i.available.end(), holds)) return false;
+    return i.expired.empty() || !(i.expiredOnAny ? std::any_of(i.expired.begin(), i.expired.end(), holds) : std::all_of(i.expired.begin(), i.expired.end(), holds));
+}
+
 TalkChoice chooseTalk(const Interactions& all, JobLog& jobs, const PlayerQuery& player, const std::set<std::string>& heard) {
     using What = TalkChoice::What;
     for (const Interaction& i : all.list) {
-        const auto holds = [&](const Interaction::Condition& c) { return c.holds(jobs, player); };
-        if (!std::all_of(i.available.begin(), i.available.end(), holds)) continue;
-        if (!i.expired.empty() && (i.expiredOnAny ? std::any_of(i.expired.begin(), i.expired.end(), holds)
-                                                  : std::all_of(i.expired.begin(), i.expired.end(), holds)))
-            continue;
+        if (!isOpen(i, jobs, player)) continue;
         if (!i.outfits.empty() && jobs.state(i.outfitJob) == JobState::Accepted) return {What::Outfits, &i};
         if (!i.job.empty()) {
             const JobState s = jobs.state(i.job);

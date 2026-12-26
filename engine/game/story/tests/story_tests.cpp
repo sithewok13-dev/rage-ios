@@ -277,6 +277,23 @@ TEST(a_job_from_offer_to_reward) {
     CHECK(r.people->usable() == kNoEntity);
 }
 
+TEST(whoever_can_be_talked_to_is_not_out_of_earshot) {
+    Rig r;
+    for (auto& [name, text] : r.files)
+        if (const size_t at = text.find("departureRadius = 300"); at != std::string::npos) text.replace(at, 21, "departureRadius = 150");
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    const Vec3 her = r.world->get(r.ann().entity())->origin;
+    r.look(her - Vec3{157, 0, 0}, 0);
+    r.steps(2);
+    CHECK(r.people->usable() == r.ann().entity());
+    r.people->use(*r.world);
+    r.steps(30);
+    CHECK(!r.subtitles.empty() && r.subtitles.back() == "#vo/offer");
+    r.steps(125);
+    CHECK(r.people->offer() != nullptr);
+}
+
 TEST(jobs_that_follow_jobs_and_keep_what_they_asked_for) {
     Rig r;
     r.files["job/jobs/parent"] = "{ edit = { jobNameId = \"#parent\"; completion = { num = 1; item[0] = { jobDecl = \"jobs/fetch\"; } } } }";  // no kind given
@@ -662,26 +679,64 @@ TEST(a_race_pays_for_the_place) {
     CHECK(r.story.count("money/race") == 25);
 }
 
-TEST(the_first_time_trial_is_won_by_asking) {
+TEST(who_has_races_calls_for_them) {
     Rig r;
-    r.files["racecircuit/circuit_a"] = "{ edit = { circuitRaces = { num = 2; item[0] = \"races/others\"; item[1] = \"races/alone\"; } } }";
-    r.files["race/races/others"] = "{ edit = { raceDescription = \"about/others\"; } }";
-    r.files["race/races/alone"] = "{ edit = { raceDescription = \"about/alone\"; raceCertificateRewards = { certificateType = \"money/race\"; tokenType = \"money/ever\"; firstPlaceCount = 15; } } }";
-    r.files["racedescription/about/others"] = "{ edit = { raceType = \"RACETYPE_RACE\"; } }";
-    r.files["racedescription/about/alone"] = "{ edit = { raceType = \"RACETYPE_TIMETRIAL\"; raceName = \"#oval\"; } }";
-    r.files["aiplayerinteraction/talk/ann"] = "{ edit = { interactList = { num = 1; item[0] = { interactName = \"Races\"; messageVO = \"vo/races\"; messageExpiresInteraction = false;"
-                                              " raceCircuits = { num = 2; item[0] = \"circuit_none\"; item[1] = \"circuit_a\"; } } } } }";
+    r.files["aiplayerinteraction/talk/ann"] = "{ edit = { interactList = { num = 2; item[0] = { interactName = \"Races\"; raceCircuits = { num = 2; item[0] = \"circuit_a\"; item[1] = \"circuit_b\"; } }"
+                                              " item[1] = { interactName = \"Later\"; raceCircuits = { num = 1; item[0] = \"circuit_c\"; } isAvailableCondition = { num = 1;"
+                                              " item[0] = { condition = \"INTERACTIONCONDITION_JOB\"; jobDecl = \"jobs/fetch\"; } } } } } }";
     r.story.newGame("town", "spot_a");
     CHECK(r.enter());
-    const auto asked = [&] {
-        for (int n = 0; n < 6 && !r.people->offer(); ++n) r.people->use(*r.world), r.steps(20);
-        return r.people->offer() ? r.people->offer()->race : std::string();
+    const EntityId ann = r.world->find("ann")->id;
+    r.steps(5);
+    CHECK(r.people->circuitsOf(*r.world, ann) == (std::vector<std::string>{"circuit_a", "circuit_b"}));
+    // She has nothing to say, but can be talked to.
+    CHECK(r.people->usable() == ann && r.people->takeRaceCall() == kNoEntity);
+    r.people->use(*r.world);
+    CHECK(r.people->takeRaceCall() == ann && r.people->takeRaceCall() == kNoEntity && !r.people->offer());
+}
+
+TEST(a_visit_leaves_nothing_behind) {
+    Rig r;
+    const auto cup = [](Rig& rig) {
+        const Entity* e = rig.world->find("cup");
+        return e && e->present();
     };
-    CHECK(asked() == "races/alone");
-    r.people->answer(*r.world, false);
-    CHECK(r.story.count("money/race") == 0 && asked() == "races/alone");
-    r.people->answer(*r.world, true);
-    CHECK(r.story.count("money/race") == 15 && asked().empty());
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    r.story.visit("Game/Cave", "", {"lay/cup"}, "town", "spot_b");
+    CHECK(r.story.leaving() && !r.story.visiting());
+    r.story.leave(*r.world);
+    CHECK(r.enter() && r.story.visiting() && r.story.map() == "game/cave" && cup(r));
+    CHECK(r.story.take(*r.world, r.world->find("cup")->id));
+    // Once what it was for is over, a save goes on at home, with what was won; for him nothing changes.
+    {
+        r.story.settleVisit(true);
+        std::string error;
+        Rig later;
+        CHECK(later.story.load(r.story.save(*r.world, 5), error) && !later.story.visiting() && later.story.map() == "town" && later.story.spot() == "spot_b");
+        CHECK(later.enter() && later.story.count("inventory/cup") == r.story.count("inventory/cup"));
+        CHECK(length(later.world->get(later.world->player())->origin - Vec3{900, 0, 0}) < 1);
+        CHECK(r.story.visiting() && r.story.settled() && r.story.map() == "game/cave");
+        later.story.goTo("game/cave", "mouth");
+        later.story.leave(*later.world);
+        CHECK(later.enter() && !cup(later));
+        r.story.settleVisit(false);
+        CHECK(!r.story.settled());
+    }
+    // It goes on after a restart of the game.
+    std::string error;
+    Rig again;
+    const std::vector<uint8_t> before = r.story.save(5), during = r.story.save(*r.world, 5);
+    CHECK(again.story.load(during, error) && again.story.visiting() && again.enter() && !cup(again));
+    CHECK(again.story.load(before, error) && again.story.visiting() && again.enter() && cup(again));
+    // Wherever something there wants him to go, it is home.
+    again.story.goTo("elsewhere", "x");
+    again.story.leave(*again.world);
+    CHECK(again.story.map() == "town" && again.story.spot() == "spot_b" && !again.story.visiting() && again.enter());
+    CHECK(length(again.world->get(again.world->player())->origin - Vec3{900, 0, 0}) < 1);
+    again.story.goTo("game/cave", "mouth");
+    again.story.leave(*again.world);
+    CHECK(again.enter() && !cup(again));
 }
 
 TEST(one_suit_of_several_is_free) {

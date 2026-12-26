@@ -399,7 +399,7 @@ private:
             int watched = 0;
             for (const auto& b : g.bandits()) {
                 const Entity* other = w.get(b->entity());
-                if (!other || !other->present() || b->dead()) continue;
+                if (!other || !other->present() || b->dead() || b->friendly()) continue;
                 const float away = length(b->chest() - from);
                 if (away > kGunRange || !g.solids().sees(from, b->chest())) continue;
                 watched += b->fighting() && away < 900;

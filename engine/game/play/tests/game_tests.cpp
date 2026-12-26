@@ -1,5 +1,6 @@
 // Tests of the playable level. The level, the decls and the script here are made up.
 #include "engine/game/play/game_sound.h"
+#include "engine/game/play/tests/floor.h"
 #include "engine/game/play/tests/rig.h"
 
 using namespace rage;
@@ -74,9 +75,9 @@ TEST(ladders_lead_up_and_down) {
     CHECK(!r.game->climbing());
     r.run(1.5);
     CHECK(r.game->playerGrounded() && r.game->playerFeet().z < 5);
-    // One that ends below a ceiling leads nowhere.
+    // One that ends below a ceiling can still be climbed, but has no floor above.
     Rig shut({{{200, -100, 0}, {500, 100, 200}}, {{194, -20, 0}, {199, 20, 200}, kContentsPlayerClip, kSurfaceLadder}, {{-900, -900, 210}, {900, 900, 400}}});
-    CHECK(shut.assets.solids.ladders().empty());
+    CHECK(shut.assets.solids.ladders().size() == 1 && !shut.assets.solids.ladders()[0].floorAbove);
 }
 
 TEST(doors_and_props_block_until_they_move) {
@@ -423,6 +424,42 @@ TEST(a_bandage_goes_on_through_a_hit_and_is_not_doubled) {
     r.game->hurtPlayer(10, {100, 0, 50}, kNoEntity);
     r.run(1.6);
     CHECK(r.game->hud().health > 95);
+}
+
+TEST(the_great_ones_keep_their_wounds_when_the_player_dies) {
+    for (const int whole : {1000, 100}) {
+        Rig r;
+        CHECK(r.start(entity("guy", "idAI2", at(500, 0, 0) + facing(1, 0) + "health = " + std::to_string(whole) + ";" + carries("weapon/club"))));
+        r.run(0.5);
+        Entity* e = r.game->world().get(r.bandit("guy").entity());
+        r.shoot(r.bandit("guy").chest());
+        const float left = e->actor->health;
+        CHECK(left < float(whole) && left > 0);
+        r.game->hurtPlayer(1e6f, {}, kNoEntity);
+        for (int i = 0; i < 60 * 6 && r.logged("respawn") < 1; ++i) r.run(1 / 60.0);
+        CHECK(r.logged("respawn") == 1 && e->actor->health == (whole > 500 ? left : float(whole)));
+    }
+}
+
+TEST(nobody_comes_back_outside_of_a_gate_that_closed_behind_him) {
+    const std::string crate = "clipModelInfo = { clipModelName = \"test/crate\"; } renderModelInfo = { model = \"test/crate\"; } solid = true;\n";
+    for (const bool shut : {true, false}) {
+        // A wall with an opening that is as wide as the crate.
+        Rig r({{{270, -500, 0}, {330, -30, 200}}, {{270, 30, 0}, {330, 500, 200}}});
+        r.assets.nav = floorTo(1000);
+        CHECK(r.start(entity("gate", "idDynamicEntity", at(300, 0, -500) + crate)));
+        r.run(5);
+        for (int i = 0; i < 60 * 12 && r.game->playerFeet().x < 500; ++i) r.run(1 / 60.0, forward());
+        CHECK(r.game->playerFeet().x >= 500);
+        World& w = r.game->world();
+        if (shut) w.setTransform(w.find("gate")->id, {300, 0, 0}, Axis());
+        r.run(0.1);
+        r.game->hurtPlayer(1e6f, {}, kNoEntity);
+        for (int i = 0; i < 60 * 6 && r.logged("respawn") < 1; ++i) r.run(1 / 60.0);
+        CHECK(r.game->playerAlive());
+        if (shut) CHECK(r.game->playerFeet().x > 340 && r.game->playerFeet().x < 520);
+        else CHECK(r.game->playerFeet().x < 200);
+    }
 }
 
 TEST(mission_is_tracked_to_its_end) {

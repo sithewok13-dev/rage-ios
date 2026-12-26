@@ -196,7 +196,9 @@ bool Projectile::stepDart(Game& game, float dt) {
     const bool stopped = game.solids().trace(at_, to, kShotContents, wall);
     const Vec3 end = stopped ? wall.position : to;
     const Vec3 dir = normalize(velocity_, {1, 0, 0});
-    if (thrower_ != game.world().player() && game.playerOn(at_, end, kPlayerWidth)) {
+    const Bandit* by = game.banditAt(thrower_);
+    const bool ours = thrower_ == game.world().player() || (by && by->friendly());
+    if (!ours && game.playerOn(at_, end, kPlayerWidth)) {
         game.sound(def_.fleshSound, end);
         // Rockets are made for vehicles. Of one that hits somebody on foot and bursts there a healthy player gets away.
         const float blast = def_.blast * def_.blastOnPlayer;
@@ -204,9 +206,9 @@ bool Projectile::stepDart(Game& game, float dt) {
         if (def_.blast > 0) game.explode(def_, at_, thrower_);
         return gone(game);
     }
-    if (thrower_ == game.world().player()) {
+    if (ours) {
         BodyHit body;
-        if (Bandit* who = game.bodyOn(at_, end, body, kNoEntity)) {
+        if (Bandit* who = game.bodyOn(at_, end, body, thrower_)) {
             game.strikeBody(*who, body.box, def_.damage, lerp(at_, end, body.fraction), dir, thrower_);
             if (def_.blast > 0) game.explode(def_, at_, thrower_);
             return gone(game);

@@ -21,6 +21,7 @@
 
 #include "engine/core/camera.h"
 #include "engine/game/app/menu_facts.h"
+#include "engine/game/race/race_part.h"
 #include "engine/render/effects.h"
 #include "engine/render/resolution_scaler.h"
 #include "engine/render/run_log.h"
@@ -412,6 +413,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     [NSLayoutConstraint deactivateConstraints:_settings.leftHanded ? _actionsRight : _actionsLeft];
     [NSLayoutConstraint activateConstraints:_settings.leftHanded ? _actionsLeft : _actionsRight];
     if (_level && _level->play) _level->play->apply(_settings);
+    if (_renderer) _renderer->setQuality(RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))));
     [self updateFrameRate];
     [self updateResolution];
     [self updateHud];
@@ -712,6 +714,12 @@ UIImage* imageOf(const app::AreaMap& map) {
         [self hidePanel];
         if ([self mission]) _level->play->game().openWorkbench();
         return;
+    case Do::RaceAgain:
+    case Do::LeaveRace:
+        [self hidePanel];
+        if (![self mission]) return;
+        if (game::Race* race = game::Race::of(_level->play->game())) c.kind == Do::RaceAgain ? race->restart(_level->play->game()) : race->leave(_level->play->game());
+        return;
     case Do::ShareLog: return [self shareLog];
     case Do::Measurements:
         Diagnostics.overlay = !Diagnostics.overlay;
@@ -853,8 +861,11 @@ UIImage* imageOf(const app::AreaMap& map) {
         [_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
         return;
     }
-    // Without it the vehicles of the opening are missing.
-    if (!same || (_campaign->opening() && !_level->play->opening())) return [self loadCampaignLevel];
+    // Without them the vehicles of the opening are missing, or are not those of the garage.
+    if (!same || !_campaign->fits(_level->play->assets()) || (_campaign->opening() && !_level->play->opening())) {
+        [self endCampaignLevel:NO];
+        return [self loadCampaignLevel];
+    }
     if (!_level->play->start(error, _campaign.get())) return [self campaignFailed:error];
     [self enterLevel:_level];
     [self hidePanel];
@@ -978,6 +989,7 @@ UIImage* imageOf(const app::AreaMap& map) {
         _level.reset();
     }
     const BOOL effects = _effects;
+    const game::CarWishes wishes = campaign ? campaign->carWishes() : game::CarWishes();
     BOOL builtIn = !entry;
     const bool opening = campaign && campaign->opening();
     LevelRegistry::Entry e = entry ? *entry : LevelRegistry::Entry{};
@@ -1013,7 +1025,7 @@ UIImage* imageOf(const app::AreaMap& map) {
                 if (campaign || game::isPlayable(e.info.id)) {
                     tell(Part::Mission, 0);
                     level->play = std::make_unique<PlaySession>();
-                    ok = level->play->load(folder, e.info.id, opening, error);
+                    ok = level->play->load(folder, e.info.id, wishes, opening, error);
                     if (ok) level->play->addTo(options);
                 }
                 ok = ok && LevelRegistry::load(e, folder, options, scene, error);

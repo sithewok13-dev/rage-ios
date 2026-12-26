@@ -45,6 +45,9 @@ Interactions readInteractions(const Field& decl);
 // he has no line for it.
 void markElsewhere(Interactions& all, DeclLibrary& decls, const std::string& npcName);
 
+// Whether the time for it has come and is not over.
+bool isOpen(const Interaction& i, JobLog& jobs, const PlayerQuery& player);
+
 // What talking to somebody would come to now.
 struct TalkChoice {
     enum class What : uint8_t { Nothing, Message, Offer, Progress, Complete, Outfits } what = What::Nothing;

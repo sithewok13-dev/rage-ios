@@ -11,6 +11,7 @@
 
 #include "engine/game/play/campaign.h"
 #include "engine/game/play/car_combat.h"
+#include "engine/game/race/race_part.h"
 #include "engine/game/play/cli/bot.h"
 #include "engine/game/play/game_sound.h"
 #include "engine/game/vehicle/cli/thumb.h"
@@ -38,6 +39,7 @@ const char* kUsage =
     "  --memory MB    to load the picture into, as on a phone (default: no limit)\n"
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
+    "  --effects L    low, medium or high: the switch in the settings\n"
     "  --watch        cinematics to their end; otherwise they are skipped as soon as that is possible\n"
     "commands\n"
     "  wait SECONDS                do nothing\n"
@@ -59,8 +61,11 @@ const char* kUsage =
     "  touch ENTITY [SECONDS]      the bot walks into a trigger\n"
     "  run ENTITY|X,Y,Z [SECONDS]  the same without fighting\n"
     "  hunt [SECONDS]              the bot goes after everyone who is there\n"
+    "  round [SECONDS]             the same until a screen opens, as between the rounds of a contest\n"
     "  near ENTITY DISTANCE        put the player in front of it, looking at it\n"
     "  hold SECONDS                the bot defends itself\n"
+    "  break ENTITY [SECONDS]      the bot looks for a place from where it can shoot a gas bottle, and does\n"
+    "  foe [SECONDS]               the bot fights the great enemy whose health is shown\n"
     "  shot NAME                   save NAME.png\n"
     "  shotof ENTITY NAME [ANGLE DISTANCE]   the same, of somebody; degrees from its front\n"
     "  answer yes|no               to the offer of a job\n"
@@ -80,6 +85,8 @@ const char* kUsage =
     "  drive ENTITY|X,Y,Z [SECONDS]  along the roads, until it is there\n"
     "  ride ENTITY|X,Y,Z SECONDS   the same, but only for so long\n"
     "  thumb CLUMSY BOOST          how the bot drives: 0 to 1, and 0 or 1\n"
+    "  enter RACE                  as if somebody had taken the entry for it; then travel\n"
+    "  race [SKILL SECONDS]        another one drives the race, that well\n"
     "  travel [MAP]                use the way out in front; the next level loads\n"
     "  resume                      save, go on from the file, and compare\n"
     "  away                        the same at once, as when the app is left in the middle of a fight\n"
@@ -183,6 +190,7 @@ public:
     uint32_t width = 960, height = 540;
     GameOptions options;
     float filmEvery = 0;
+    RenderQuality quality;
     size_t memory = 0;  // see LoadOptions::memoryBudget
 
     // The campaign: the level is the one it is in.
@@ -215,7 +223,7 @@ public:
         frame = DynamicFrame(), scene = Scene();
         auto now = [] { return std::chrono::steady_clock::now(); };
         const auto t0 = now();
-        if (!loadGameAssets(gameDir, mapOfLevel(level), assets, error, campaign && campaign->opening())) return false;
+        if (!loadGameAssets(gameDir, mapOfLevel(level), assets, error, campaign ? campaign->carWishes() : CarWishes(), campaign && campaign->opening())) return false;
         const auto t1 = now();
         if (pictures) {
             LevelRegistry registry;
@@ -299,7 +307,10 @@ public:
         draws.cull(frame, perspectiveReversedInfinite(p.fovY, float(width) / float(height), p.nearPlane) * p.view, p.eye);
         const std::vector<PagePlan::Dynamic> moving = streamedMeshes(frame, draws, p.eye);
         for (int i = 0; i < 4; ++i) pages->update(view, moving);
-        Image image = renderSoftware(scene, p, nullptr, pages.get());
+        p.quality = quality;
+        RenderStats r;
+        Image image = renderSoftware(scene, p, &r, pages.get());
+        if (log) std::printf("%8.2f  %s: %zu draws, %zu triangles, %zu sprites, shaded %.2f pictures full and %.2f blended\n", game->seconds(), name.c_str(), r.drawCalls, r.trianglesSubmitted, r.sprites, double(r.covered), double(r.blended));
         const float fade = game->hud().fade;
         if (fade > 0)
             for (size_t i = 0; i < image.rgba.size(); ++i)
@@ -390,7 +401,10 @@ int main(int argc, char** argv) {
         else if (o == "--watch") s.watch = true;
         else if (o == "--memory") s.memory = size_t(std::atoi(next())) << 20;
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
-        else if (o == "--wav") s.wav = next();
+        else if (o == "--effects") {
+            const std::string v = next();
+            s.quality = RenderQuality::of(v == "low" ? EffectLevel::Low : v == "medium" ? EffectLevel::Medium : EffectLevel::High);
+        } else if (o == "--wav") s.wav = next();
         else return std::fputs(kUsage, stderr), 2;
     }
     s.pictures = s.filmEvery > 0;
@@ -644,6 +658,29 @@ int main(int argc, char** argv) {
                 if (!s.bot->noWay()) reachable = s.game->seconds();
             }
             if (s.bot->nearest(false)) std::printf("%8.2f  hunt: someone is left\n", s.game->seconds());
+        } else if (c == "round") {
+            // Until a screen stops the game, dead or alive.
+            const double end = s.game->seconds() + double(number(180));
+            while (!s.game->screen() && s.game->seconds() < end) {
+                const Bandit* b = s.bot->nearest(false);
+                s.step(b ? s.bot->toward(b->feet()) : s.bot->stay());
+            }
+            if (!s.game->screen()) fail("round: not over");
+        } else if (c == "foe") {
+            const double end = s.game->seconds() + double(number(60));
+            for (HudState h = s.game->hud(); !h.foe.empty() && s.game->seconds() < end; h = s.game->hud()) s.step(s.bot->foe(h));
+        } else if (c == "break") {
+            const std::string name = word();
+            const double end = s.game->seconds() + double(number(40));
+            const auto there = [&] { const Entity* e = s.game->world().find(name); return e && e->present(); };
+            Vec3 at, from;
+            if (!place(name, at) || !there() || !s.bot->sightOf(at, from)) {
+                fail("break " + name + ": it is not to be seen from anywhere");
+                continue;
+            }
+            std::printf("%8.2f  %s is seen from %.0f %.0f %.0f\n", s.game->seconds(), name.c_str(), double(from.x), double(from.y), double(from.z));
+            while (there() && s.game->seconds() < end) s.step(s.bot->shootAt(at, from));
+            if (there()) fail("break " + name), s.state();
         } else if (c == "hold") {
             const double end = s.game->seconds() + double(number(5));
             while (s.game->seconds() < end) s.step(s.bot->stay());
@@ -835,6 +872,39 @@ int main(int argc, char** argv) {
                 from.eye = v->middle() + Vec3{std::cos(yaw) * distance, std::sin(yaw) * distance, distance * 0.3f};
                 from.yaw = yaw + kPi, from.pitch = -0.27f, from.roll = 0;
                 s.shot(name, &from);
+            }
+        } else if (c == "enter") {
+            // Off to a race without anybody who would take the entry; "travel MAP" is next.
+            RaceDef def;
+            const std::string name = word();
+            if (!s.campaign || !readRace(*s.assets.decls, name, def) || !enterRace(*s.assets.decls, s.campaign->story(), def, 1, s.game->world().map(), "")) fail("enter " + name);
+        } else if (c == "race" || c == "racers") {
+            // Another one drives, that well (1 is as good as the others), for so many seconds or until the end.
+            Race* race = Race::of(*s.game);
+            if (!race || race->racers().empty()) {
+                fail(c + ": there is none");
+                continue;
+            }
+            if (c == "race") {
+                const float skill = number(1);
+                const double end = s.game->seconds() + double(number(600));
+                if (skill <= 0) {  // only tells of the line
+                    const RaceLine& l = race->course().line;
+                    for (float at = 0; at < l.length(); at += 200) {
+                        const RaceLine::Place p = l.at(at);
+                        std::printf("          %.0f: (%.0f %.0f %.0f) width %.0f, radius %.0f, %.0f mph\n", double(at), double(p.at.x), double(p.at.y), double(p.at.z), double(p.width), double(std::fabs(p.bend) > 1e-5f ? 1 / p.bend : 0), double(std::min(200.0f, l.speedAt(at, 900, 700) / 17.6f)));
+                    }
+                    continue;
+                }
+                race->selfDriving(true, skill);
+                while (race->phase() != Race::State::Over && race->phase() != Race::State::Left && s.game->seconds() < end) s.step({});
+                race->selfDriving(false);
+            }
+            std::printf("%8.2f  %.2f s since the start\n", s.game->seconds(), double(race->seconds()));
+            for (const Race::Racer& r : race->racers()) {
+                const Vec3 p = r.vehicle->position();
+                std::printf("          %d. %s: %d gates, at %.0f (%.0f %.0f %.0f), %.0f mph, best lap %.2f, finished %.2f\n", r.place, r.name.empty() ? "the player" : r.name.c_str(), r.passed,
+                            double(r.along), double(p.x), double(p.y), double(p.z), double(r.vehicle->speed() / 17.6f), double(r.bestLap), double(r.finished));
             }
         } else if (c == "thumb") {
             clumsy = number(0.5f), boost = number(0) > 0;

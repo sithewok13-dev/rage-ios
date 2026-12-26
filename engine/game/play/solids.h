@@ -24,6 +24,7 @@ enum class Mover : uint8_t { Player, Character };  // whose clip surfaces count 
 struct Ladder {
     Aabb box;
     Vec3 foot, landing;
+    bool floorAbove = true;  // without one it leads to a way out of the level, and `landing` is only the last rung
 };
 
 // The static part, shared by several playthroughs.
@@ -45,7 +46,8 @@ private:
     TriangleBvh solid_, playerClip_, characterClip_;  // the clips without what is solid anyway
     std::vector<Ladder> ladders_;
 };
-bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& out, std::string& error);
+// `entities`: the text of the level's entities, for those that never move.
+bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& out, std::string& error, const std::string& entities = {});
 
 // The shape of something that can move, in its own space.
 struct SolidShape {
@@ -69,6 +71,8 @@ public:
     void collect(const World& level, const ShapeSource& shapes);
     // Follows them; call after each World::step.
     void follow(const World& level);
+    // How far the last follow() took someone who stood on one of them, and how much it turned (yaw). False: not at all.
+    bool carried(const Capsule& c, Vec3 feet, Mover mover, Vec3& by, float& turn) const;
 
     // Bodies that others cannot walk through: upright cylinders standing on `feet`.
     struct Body {
@@ -110,12 +114,16 @@ private:
         std::shared_ptr<const SolidShape> shape;
         Vec3 origin;
         Axis axis;
+        Aabb close;  // as box, closer around a thing that leans; for path finding
         Aabb box;  // in the world
-        bool present = false, blocksPaths = false, solid = true;
+        bool present = false, blocksPaths = false, solid = true, moved = false;
         Vec3 offset = {};  // from the entity
         Axis turn = {};
         Vec3 of = {};      // the entity's place then
         Axis ofAxis = {};
+        Vec3 wasOrigin = {};  // before the last follow(), if it moved
+        Axis wasAxis = {};
+        std::vector<Aabb> inWay[2] = {};  // what obstacles() has of it, by Mover, as long as it is there
     };
     void place(Item& i, const Entity& e);
 
