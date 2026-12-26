@@ -106,6 +106,27 @@ TEST(doors_and_props_block_until_they_move) {
     CHECK(r.game->playerFeet().x < -220);
 }
 
+TEST(things_are_as_solid_as_they_are_large) {
+    Rig r;
+    // The crate is 60 wide and 90 high. Its model may also lie beside its origin.
+    r.assets.shapes = [](const std::string&) { return makeShape(boxes({{{170, -30, 0}, {230, 30, 90}}})); };
+    const std::string model = "renderModelInfo = { model = \"test/crate\"; scale = { x = 2; y = 2; } }";
+    CHECK(r.start(entity("crate", "idStaticEntity", at(0, 0, 0) + model)));
+    const Aabb box = r.game->solids().boxOf(r.game->world().find("crate")->id);
+    CHECK_NEAR(box.min.x, 340, 1);
+    CHECK_NEAR(box.max.x, 460, 1);
+    CHECK_NEAR(box.max.y, 60, 1);
+    CHECK_NEAR(box.max.z, 90, 1);
+    TraceHit hit;
+    CHECK(r.game->solids().trace({250, 0, 40}, {600, 0, 40}, kContentsSolid, hit) && std::fabs(hit.position.x - 340) < 1);
+    CHECK(!r.game->solids().trace({200, -200, 40}, {200, 200, 40}, kContentsSolid, hit));
+    CHECK(!scaledShape(*r.assets.shapes(""), {1, 0, 1}));
+    GameInput in;
+    in.forward = 1;
+    r.run(4, in);
+    CHECK(r.game->playerFeet().x > 300 && r.game->playerFeet().x < 340);
+}
+
 TEST(jumping_works_uphill_and_when_wedged) {
     struct Slope : SolidQuery {
         Vec3 n = normalize(Vec3{-0.4f, 0, 1});
