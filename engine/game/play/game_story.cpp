@@ -32,6 +32,7 @@ constexpr float kNearGoal = 1500;         // closer than that it points straight
 constexpr float kShortDrop = 130;
 constexpr uint64_t kChecks = 15 * uint64_t(kTicksPerSecond);  // so long there is no way rather than one that goes round everything
 constexpr float kLongRound = 4000;       // indoors, a way that may have been taken round a gap in the paths
+constexpr float kRoundAll = 12000;       // so long a one is not even shown before a shorter one has been looked for
 constexpr int kStandRounds = 10;           // guess
 constexpr float kLongWalk = 7000;         // to a goal further away than that one drives
 constexpr float kCarFar = 4000, kCarNear = 1500;  // from the player: the vehicle left behind, and one that waits here
@@ -506,7 +507,7 @@ void Game::findWay() {
             }
             // Whoever follows the long one meanwhile only has to come back.
             if (long_ && lengthSq(wayCheckedTo_ - wayTo_) > 1) wayCheckedTo_ = wayTo_, wayChecks_ = ticks_ + kChecks;
-            if (long_ && line.empty() && floorWay_.seeking() && ticks_ < wayChecks_) return wayKnown_ = false, guide_.clear();
+            if (known > kRoundAll && long_ && line.empty() && floorWay_.seeking() && ticks_ < wayChecks_) return wayKnown_ = false, guide_.clear();
             if (!key && (wayKey_ = locks.keyFor(line)) != kNoEntity) wayKeyFor_ = o.entity;
             // Meanwhile, or if there is no other way: up to the door, which may open by then.
             if (dead || (line.size() > 1 && (car || round || !locks.on(line, false)))) guide_.follow(line, ground);

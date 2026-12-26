@@ -146,12 +146,13 @@ TEST(past_a_vehicle_that_was_left_by_a_wall) {
 // Looking for a way takes long, so one that still holds is taken again: but not for long, nor off it, nor once something is shut.
 TEST(the_way_is_not_looked_for_every_time) {
     int looks = 0;
+    const NavMesh none;
     WayGuide g;
     g.legs([&](Vec3, Vec3&) { return ++looks, true; });
     std::vector<Aabb> car{{{400, -60, -10}, {500, 40, 80}}};
     const auto plan = [&](Vec3 from) {
         const int before = looks;
-        g.plan(RoadNetwork(), NavMesh(), from, {900, 0, 0}, false, flat, {}, {}, car);
+        g.plan(RoadNetwork(), none, from, {900, 0, 0}, false, flat, {}, {}, car);
         CHECK(length(g.line().front() - from) < 1 && g.line().back().x == 900);
         return looks > before;
     };
