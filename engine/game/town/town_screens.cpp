@@ -576,6 +576,111 @@ private:
     float hurt_ = 0, good_ = 0;
 };
 
+class StrumScreen : public Table {
+public:
+    StrumScreen(const Purse& purse, TableRules rules, StrumSounds sounds, uint32_t seed) : Table(purse, rules, seed), sounds_(std::move(sounds)) {}
+    Page page(const ScreenSize& size) override {
+        using Phase = Strum::Phase;
+        Box body;
+        Page p = beginPage(size, "Strum", dollars(purse_.count(kDollars)), body);
+        const Phase phase = game_.phase();
+        const Box table{body.x, body.y, body.w, body.h - 52 - 12};
+        p.widgets.push_back(card("table", table));
+        const float third = (table.w - 28) / 3, x = table.x + 14;
+        if (phase != Phase::Betting) {
+            p.widgets.push_back(textAt("round", {x, table.y + 8, third, 24}, "Round " + std::to_string(game_.round()) + " of " + std::to_string(Strum::kRounds), 15, 1, Tone::Dim));
+            p.widgets.push_back(textAt("notes", {x + third, table.y + 8, third, 24}, std::to_string(game_.done()) + " of " + std::to_string(game_.length()) + " notes", 15, 1, Tone::Dim, 0));
+            p.widgets.push_back(textAt("pot", {x + 2 * third, table.y + 8, third, 24}, phase == Phase::Lost ? "Lost" : "Now " + dollars(game_.pot(bet_)), 15, 1, Tone::Accent, 1));
+        }
+        // The four strings: they light up as he plays them, and are there to be played.
+        static constexpr const char* kKeys[] = {"X", "Y", "A", "B"};
+        const float top = table.y + 40, bottom = table.bottom() - 44, wide = (table.w - 28 - 3 * 12) / Strum::kNotes;
+        const int lit = phase == Phase::Listening ? game_.sounding() : struck_ > 0 ? last_ : -1;
+        for (int i = 0; i < Strum::kNotes; ++i) {
+            const bool on = lit == i;
+            Widget n = buttonAt("note " + std::to_string(i), {x + (wide + 12) * float(i), top, wide, bottom - top}, std::to_string(i + 1), kKeys[i], phase == Phase::Playing || on, on ? Tone::Accent : Tone::Dim);
+            n.size = 24, n.weight = 2, n.quick = true;
+            if (on) n.picture = "music.note";
+            p.widgets.push_back(std::move(n));
+        }
+        std::string say;
+        Tone tone = Tone::Plain;
+        if (phase == Phase::Betting) say = "Listen, then play the same. One wrong note and your bet is gone.";
+        else if (phase == Phase::Listening) say = "Listen...";
+        else if (phase == Phase::Playing) say = game_.left() < 0.4f ? "Go on, play!" : "Now you", tone = game_.left() < 0.4f ? Tone::Bad : Tone::Accent;
+        else if (phase == Phase::Choice) say = "Round won. The next tune is longer and makes it " + dollars(game_.next(bet_)) + ".", tone = Tone::Good;
+        else if (phase == Phase::Won) say = "You walk away with " + dollars(won_) + ".", tone = Tone::Good;
+        else say = slow_ ? "Too slow. Your bet is gone." : "That was number " + std::to_string(right_ + 1) + ". Your bet is gone.", tone = Tone::Bad;
+        p.widgets.push_back(textAt("say", {x, table.bottom() - 34, table.w - 28, 26}, say, 15, 1, tone, 0));
+        const Box low{body.x, body.bottom() - 52, body.w, 52};
+        std::string start;
+        if (phase == Phase::Choice) {
+            p.widgets.push_back(buttonAt("ride", {low.x, low.y, low.w * 0.5f - 7, 52}, "Let it ride", "A"));
+            p.widgets.push_back(buttonAt("take", {low.x + low.w * 0.5f + 7, low.y, low.w * 0.5f - 7, 52}, "Take " + dollars(game_.pot(bet_)), "X", true, Tone::Dim));
+            start = "ride";
+        } else if (onBets()) {
+            betting(p, low, phase == Phase::Betting ? "Play" : "Play again");
+            start = "begin";
+        }
+        return finish(std::move(p), start);
+    }
+    void step(float dt) override {
+        struck_ = std::max(0.0f, struck_ - dt);
+        const bool played = game_.phase() == Strum::Phase::Playing;
+        if (const int n = game_.step(dt); n >= 0) sound(sounds_.notes[size_t(n)]);
+        if (played && game_.phase() == Strum::Phase::Lost) slow_ = true, sound("games/dicegame/lose");
+    }
+    bool moving() const override { return game_.phase() == Strum::Phase::Listening || game_.phase() == Strum::Phase::Playing || struck_ > 0; }
+    bool closable() const override { return onBets(); }
+
+protected:
+    bool onBets() const override {
+        const Strum::Phase f = game_.phase();
+        return f == Strum::Phase::Betting || f == Strum::Phase::Won || f == Strum::Phase::Lost;
+    }
+    bool shortcut(PadKey k) override {
+        if (game_.phase() == Strum::Phase::Playing || game_.phase() == Strum::Phase::Listening) {
+            if (const int n = k == PadKey::X ? 0 : k == PadKey::Y ? 1 : k == PadKey::A ? 2 : k == PadKey::B ? 3 : -1; n >= 0) return play(n), true;
+        }
+        if (k == PadKey::X && game_.phase() == Strum::Phase::Choice) return take(), true;
+        return Table::shortcut(k);
+    }
+    void take() {
+        won_ = game_.pot(bet_);
+        game_.take();
+        pay(won_), focus_.clear();
+        sound("games/dicegame/win");
+    }
+    void play(int n) {
+        using Hit = Strum::Hit;
+        const int right = game_.next();
+        const Hit h = game_.play(n);
+        if (h == Hit::None) return;
+        last_ = n, struck_ = 0.2f;
+        if (h == Hit::Wrong) return right_ = right, focus_.clear(), sound(sounds_.miss), sound("games/dicegame/lose");
+        sound(sounds_.notes[size_t(n)]);
+        if (h != Hit::RoundOver) return;
+        focus_.clear(), sound(sounds_.round);
+        if (game_.phase() == Strum::Phase::Won) won_ = game_.pot(bet_), pay(won_);
+    }
+    void pressed(const std::string& id) override {
+        if (id == "less") change(-1);
+        else if (id == "more") change(1);
+        else if (id == "begin" && onBets() && placeBet()) game_.start(rng_), slow_ = false, focus_.clear();
+        else if (id.size() == 6 && id.compare(0, 5, "note ") == 0) play(id[5] - '0');
+        else if (id == "ride") game_.ride(rng_), focus_.clear(), sound(kSelectSound);
+        else if (id == "take") take();
+    }
+
+private:
+    Strum game_;
+    StrumSounds sounds_;
+    int64_t won_ = 0;
+    int last_ = -1, right_ = 0;
+    float struck_ = 0;  // seconds that the note just played is still to be seen
+    bool slow_ = false;
+};
+
 }  // namespace
 
 std::unique_ptr<Screen> makeShopScreen(DeclLibrary& decls, const JobLog& jobs, const Merchant& m, const Purse& purse, TextSource text, const std::string& name) {
@@ -593,5 +698,13 @@ TableRules readTable(const Field& f) {
 }
 std::unique_ptr<Screen> makeDiceScreen(const Purse& purse, TableRules rules, uint32_t seed) { return std::make_unique<DiceScreen>(purse, rules, seed); }
 std::unique_ptr<Screen> makeFilletScreen(const Purse& purse, TableRules rules, uint32_t seed) { return std::make_unique<FilletScreen>(purse, rules, seed); }
+StrumSounds readStrum(const Field& f) {
+    StrumSounds s;
+    const std::vector<std::string> notes = f.names("notes");
+    for (size_t i = 0; i < s.notes.size(); ++i) s.notes[i] = i < notes.size() ? notes[i] : "gui/menu/shared/menu_item_scroll";
+    s.miss = f.text("miss"), s.round = f.text("roundCompleteSound");
+    return s;
+}
+std::unique_ptr<Screen> makeStrumScreen(const Purse& purse, TableRules rules, StrumSounds sounds, uint32_t seed) { return std::make_unique<StrumScreen>(purse, rules, std::move(sounds), seed); }
 
 }  // namespace rage::game

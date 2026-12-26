@@ -19,7 +19,7 @@ struct Trip {
     Rig rig;
     Campaign campaign;
     GameOptions options;
-    std::string error;
+    std::string error, more;  // `more`: what else is in the level
 
     Trip() {
         std::remove(file.c_str());
@@ -53,6 +53,7 @@ struct Trip {
             rig.assets.entities = "Version 3\n" + entity("mouth", "idPlayerStart", at(50, 0, 10)) + entity("mouth_vehicle", "idPlayerStart", at(50, 0, 10)) +
                                   entity("press", "idTarget_Spawn", at(140, 0, 50) + target("jug") + "spawnEditable = { maxCount = 3; } entityDefs = { num = 1; item[0] = { name = \"jug\"; text = \"generated/maps/test/jug.decl\"; } }");
         }
+        rig.assets.entities += more;
         rig.game = std::make_unique<Game>(rig.assets);
         options.trace = true;
         options.story = &campaign.story();
@@ -70,7 +71,84 @@ struct Trip {
     }
 };
 
+// Two rooms beside each other, joined at y = -300 and y = 400.
+void twoRooms(NavMesh& nav) {
+    AasFile f;
+    f.settings.bounds.min = {-24, -24, 0}, f.settings.bounds.max = {24, 24, 96};
+    f.settings.maxStepHeight = 18, f.settings.groundSpeed = 250;
+    f.planes = {{}, {1, 0, 0, 0}};
+    f.vertices = {{-1000, -500, 0}, {-1000, 500, 0}, {-30, 500, 0}, {-30, -500, 0}, {30, -500, 0}, {30, 500, 0}, {1000, 500, 0}, {1000, -500, 0}};
+    f.edges.resize(1), f.edgeRefs.push_back(0);
+    for (uint32_t i = 0; i < 8; ++i) {
+        AasEdge e;
+        e.v[0] = i, e.v[1] = i % 4 == 3 ? i - 3 : i + 1, e.flags = 1;
+        f.edges.push_back(e), f.edgeRefs.push_back(int32_t(i + 1));
+    }
+    f.areas.resize(3);
+    for (uint32_t a = 1; a < 3; ++a) f.areas[a].contents = 8, f.areas[a].flags = 2, f.areas[a].firstEdge = a * 4 - 3, f.areas[a].numEdges = 4;
+    f.nodes.resize(2);
+    f.nodes[1].plane = 1, f.nodes[1].child[0] = -2, f.nodes[1].child[1] = -1;
+    for (const float y : {-300.f, 400.f}) {
+        AasReach r;
+        r.type = AasReach::kWalk, r.from = 1, r.to = 2, r.start = {-30, y, 0}, r.end = {30, y, 0};
+        f.reaches.push_back(r);
+    }
+    std::string error;
+    CHECK(nav.build(f, error));
+}
+
 }  // namespace
+
+// Both gates are shut. The near one only opens from its other side; the far one does when somebody here is dead.
+TEST(the_arrow_leads_to_the_gate_that_opens_from_here) {
+    for (const bool guarded : {true, false}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.assets.script = "object valve { entity playerClip; void onTrigger( entity by ); boolean use( entity actor, float state ); };\n"
+                              "void valve::onTrigger( entity by ) { playerClip.hide(); }\nboolean valve::use( entity actor, float state ) { onTrigger( actor ); return true; }\n";
+        const auto gate = [](const std::string& name, int y) { return entity(name, "idDynamicEntity", at(0, y, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }"); };
+        const auto valve = [](const std::string& name, int x, int y, const std::string& of) { return entity(name, "idMover", at(x, y, 50) + "scriptObject = { type = \"valve\"; playerClip = \"" + of + "\"; }"); };
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + gate("near", -300) + gate("far", 400) + valve("near_valve", 400, -300, "near") + valve("far_valve", 400, 400, "far") +
+                 entity("guard", "idAI2", at(-800, 450, 0) + facing(-1, 0) + "health = 10; aiEditable = { groupName = \"yard\"; }") +
+                 entity("orders", "idEncounterGroupMgr", "groups = { num = 1; item[0] = { groupName = \"yard\"; triggers = { num = 1; item[0] = { value = 1; op = \"TRIGGEROP_GREATER_THAN_EQUAL\"; type = \"GROUP_MEMBERS_DEAD\"; target = \"" +
+                                                             std::string(guarded ? "far_valve" : "nothing") + "\"; } } } }");
+        CHECK(t.enter());
+        t.game().placePlayer({-500, -300, 1}, 0);
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.rig.run(4);
+        const auto goesFar = [&] {
+            const std::vector<Vec3>& line = t.game().guide().line();
+            return t.game().guide().known() && std::any_of(line.begin(), line.end(), [](Vec3 p) { return p.y > 300; });
+        };
+        CHECK(t.game().guide().known() && goesFar() == guarded);
+        // From the other side one can turn it, so nothing speaks against that way.
+        t.game().placePlayer({500, -300, 1}, 0);
+        t.game().world().use(t.game().world().find("near_valve")->id, t.game().world().player());
+        t.game().placePlayer({-500, -300, 1}, 0);
+        t.rig.run(4);
+        CHECK(t.game().guide().known() && !goesFar());
+    }
+}
+
+// The level showed him in the middle of it, and he may have to fall before a gate opens.
+TEST(who_was_sent_after_the_player_still_is_when_the_game_goes_on) {
+    for (const bool sent : {true, false}) {
+        Trip t;
+        t.more = entity("raider", "idAI2", at(-1500, 0, 0) + facing(-1, 0) + "health = 50; flags = { hide = true; }\n" +
+                                               (sent ? "aiEditable = { spawnSettings = { initialState = \"AIOVERRIDE_FORCE_AWARENESS_OF_PLAYER\"; } }" : "")) +
+                 entity("wave", "idTarget_Show", target("raider"));
+        CHECK(t.enter());
+        t.game().world().activateByName("wave", kNoEntity);
+        t.rig.run(0.1);
+        CHECK(t.reload());
+        t.rig.run(0.5);
+        CHECK(!t.rig.bandit("raider").fighting());
+        t.rig.run(7);
+        CHECK(t.rig.bandit("raider").fighting() == sent);
+    }
+}
 
 TEST(a_campaign_starts_with_nothing_and_keeps_what_is_taken) {
     Trip t;
@@ -240,6 +318,20 @@ TEST(a_trip_is_saved_before_the_next_level_loads) {
     // The app ends here and starts again.
     CHECK(t.campaign.resume(t.error) && t.campaign.map() == "game/cave" && t.enter());
     CHECK(std::fabs(t.game().playerFeet().x - 50) < 1 && t.game().inventory().count(kKey) == 1);
+}
+
+TEST(who_goes_on_with_a_save_can_look_about_first) {
+    Trip t;
+    CHECK(t.enter() && !t.game().spared());
+    t.rig.run(5);
+    CHECK(t.reload() && t.game().spared());
+    const float had = t.game().hud().health;
+    t.game().hurtPlayer(50, {100, 0, 50}, kNoEntity);
+    CHECK(t.game().hud().health == had);
+    t.rig.run(4);
+    CHECK(!t.game().spared());
+    t.game().hurtPlayer(20, {100, 0, 50}, kNoEntity);
+    CHECK(t.game().hud().health < had);
 }
 
 TEST(a_save_that_cannot_be_read_is_kept) {

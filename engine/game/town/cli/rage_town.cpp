@@ -3,7 +3,7 @@
 //
 //   rage_town <game folder> stock <map> [job=state ...] [item=count ...]
 //   rage_town <game folder> recipes
-//   rage_town <game folder> page <shop|make|use|dice|fillet|cards> <width> <height> <left> <right> <bottom> <map> <merchant> [presses, "job:x=3", "item=count"]...
+//   rage_town <game folder> page <shop|make|use|dice|fillet|strum|cards> <width> <height> <left> <right> <bottom> <map> <merchant> [presses, "job:x=3", "item=count"]...
 //   rage_town <game folder> icon <material> <out.rgba>
 #include <cstdio>
 #include <cstdlib>
@@ -165,6 +165,8 @@ int main(int argc, char** argv) {
         if (kind == "use") screen->press("use");
     } else if (kind == "dice" || kind == "fillet") {
         screen = kind == "dice" ? makeDiceScreen(bag.purse(), readTable(table), 4) : makeFilletScreen(bag.purse(), readTable(table), 4);
+    } else if (kind == "strum") {
+        screen = makeStrumScreen(bag.purse(), {}, {}, 4);
     }
     if (kind == "cards")
         for (const auto& [name, d] : players)
