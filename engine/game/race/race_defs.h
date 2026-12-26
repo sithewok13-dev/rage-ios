@@ -12,8 +12,17 @@ namespace rage::game {
 struct RaceDef {
     std::string name;  // "races/dusty8/forward/timetrial"
     std::string track, kind, description, tip;  // string ids
-    enum class Type : uint8_t { TimeTrial, Opponents, Other } type = Type::Other;
-    bool weapons = false;     // one shoots, or gathers points; nobody does here yet
+    enum class Type : uint8_t { TimeTrial, Opponents, Rally, Other } type = Type::Other;
+    bool weapons = false;     // one shoots
+    // With what: all have the same for the race, and what the player owns stays out of it.
+    struct Arms {
+        std::vector<std::string> weapons;
+        std::string ammo;
+        int rounds = 0;
+    } arms, rivalArms;
+    std::string armsUpgrade;  // the player's own vehicle has to have this one
+    int repairs = 0;          // how often one can repair it on the way
+    int points = 50;          // that win a rally
     int vehicleClass = 2;     // that one needs
     std::string map;
     std::vector<std::string> layers;
@@ -56,7 +65,7 @@ struct RaceEntry {
     std::string circuit;  // a string id
     std::string why;      // it cannot be run now, for people; empty: it can
 };
-// Those of some circuits that the player knows of. Races of a kind that this engine cannot run yet are left out, and
+// Those of some circuits that the player knows of. Races of a kind that this engine does not know are left out, and
 // circuits where nothing is left.
 std::vector<RaceEntry> raceList(DeclLibrary& decls, Story& story, const std::vector<std::string>& circuits);
 

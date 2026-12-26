@@ -1326,11 +1326,11 @@ int main(int argc, char** argv) {
                 from.yaw = yaw + kPi, from.pitch = -0.27f, from.roll = 0;
                 s.shot(name, &from);
             }
-        } else if (c == "enter") {
+        } else if (c == "signup") {
             // Off to a race without anybody who would take the entry; "travel MAP" is next.
             RaceDef def;
             const std::string name = word();
-            if (!s.campaign || !readRace(*s.assets.decls, name, def) || !enterRace(*s.assets.decls, s.campaign->story(), def, 1, s.game->world().map(), "")) fail("enter " + name);
+            if (!s.campaign || !readRace(*s.assets.decls, name, def) || !enterRace(*s.assets.decls, s.campaign->story(), def, 1, s.game->world().map(), "")) fail("signup " + name);
         } else if (c == "race" || c == "racers") {
             // Another one drives, that well (1 is as good as the others), for so many seconds or until the end.
             Race* race = Race::of(*s.game);
@@ -1350,14 +1350,20 @@ int main(int argc, char** argv) {
                     continue;
                 }
                 race->selfDriving(true, skill);
-                while (race->phase() != Race::State::Over && race->phase() != Race::State::Left && s.game->seconds() < end) s.step({});
+                while (race->phase() != Race::State::Over && race->phase() != Race::State::Left && s.game->seconds() < end) {
+                    GameInput in;
+                    const HudState hud = s.game->hud();
+                    in.fire = race->race().weapons && (hud.vehicleLock >= 1 || (hud.vehicleWeapon != "" && hud.vehicleLock == 0 && s.game->seconds() - std::floor(s.game->seconds()) < 0.5));
+                    in.heal = hud.repairs > 0 && hud.vehicleHealth < 0.4f * hud.vehicleMaxHealth;
+                    s.step(in);
+                }
                 race->selfDriving(false);
             }
             std::printf("%8.2f  %.2f s since the start\n", s.game->seconds(), double(race->seconds()));
             for (const Race::Racer& r : race->racers()) {
                 const Vec3 p = r.vehicle->position();
-                std::printf("          %d. %s: %d gates, at %.0f (%.0f %.0f %.0f), %.0f mph, best lap %.2f, finished %.2f\n", r.place, r.name.empty() ? "the player" : r.name.c_str(), r.passed,
-                            double(r.along), double(p.x), double(p.y), double(p.z), double(r.vehicle->speed() / 17.6f), double(r.bestLap), double(r.finished));
+                std::printf("          %d. %s: %d gates, at %.0f (%.0f %.0f %.0f), %.0f mph, best lap %.2f, finished %.2f, %d points, shot %d\n", r.place, r.name.empty() ? "the player" : r.name.c_str(), r.passed,
+                            double(r.along), double(p.x), double(p.y), double(p.z), double(r.vehicle->speed() / 17.6f), double(r.bestLap), double(r.finished), r.points, r.wrecks);
             }
         } else if (c == "thumb") {
             clumsy = number(0.5f), boost = number(0) > 0;

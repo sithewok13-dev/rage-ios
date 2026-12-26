@@ -524,7 +524,8 @@ void Game::step(const GameInput& input) {
     const auto standsOn = [&](Bandit* who, const Capsule& c, Vec3 feet) {
         if (const Entity* floor = world_->get(solids_->under(c, feet))) stands.push_back({who, floor->id, floor->origin, floor->axis, feet});
     };
-    if (motion_.grounded && !driving() && !seat_ && ride_.empty() && playerAlive()) standsOn(nullptr, tuning_.capsule, motion_.feet);
+    // Also who has fallen: back on his feet he would be below, and the lift gone.
+    if (motion_.grounded && !driving() && !seat_ && ride_.empty()) standsOn(nullptr, tuning_.capsule, motion_.feet);
     for (const std::unique_ptr<Bandit>& b : bandits_)
         if (const Entity* e = world_->get(b->entity()); e && e->present() && e->bindParent == kNoEntity && b->stands()) standsOn(b.get(), b->capsule(), b->feet());
     world_->step();
@@ -553,7 +554,7 @@ void Game::step(const GameInput& input) {
     if (options_.story) options_.story->step(*world_);
     solids_->follow(*world_);
     EntityId pressed = kNoEntity;
-    if (Vec3 to; playerAlive() && !driving() && !seat_ && ride_.empty() && solids_->pushed(Mover::Player, tuning_.capsule, motion_.feet, world_->player(), to, &pressed)) {
+    if (Vec3 to; !driving() && !seat_ && ride_.empty() && solids_->pushed(Mover::Player, tuning_.capsule, motion_.feet, world_->player(), to, &pressed)) {
         motion_.feet = to;
         world_->setTransform(world_->player(), to, playerAxis());
     }
@@ -1089,7 +1090,13 @@ void Game::respawn() {
     }
     // Whoever came back only to die there again, and by nobody's hand, would do so for ever. A careless step beside an abyss is no reason yet.
     if (deadlyPlace_ >= kDeadly) leaveDeadlyPlace();
-    if (const Entity* on = world_->get(safeOn_); on && on->present()) safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
+    if (const Entity* on = world_->get(safeOn_); on && on->present()) {
+        safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
+        // Not below its floor, from where it may be the only way up.
+        TraceHit floor;
+        EntityId what = kNoEntity;
+        if (solids_->trace(safePlace_ + Vec3{0, 0, 120}, safePlace_ + Vec3{0, 0, 2}, kContentsSolid, floor, &what) && what == on->id && floor.normal.z > 0.7f) safePlace_.z = floor.position.z + 1;
+    }
     unlockSafePlace();
     lately_.clear(), staysShut_.forget();
     placePlayer(safePlace_, safeYaw_);

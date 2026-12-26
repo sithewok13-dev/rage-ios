@@ -514,7 +514,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         }
     out.nav.join(rides);
     out.nav.joinDoors(doors, kDoorReach);  // after the stairs, which are looked for between floors that nothing joins
-    for (const std::string& m : vehicleGear(*out.decls, out, upgrades))
+    for (const std::string& m : vehicleGear(*out.decls, out, upgrades, wishes.raceWeapons))
         if (m.size() > 4 && m.compare(m.size() - 4, 4, ".lwo") == 0) out.props[m] = kNone;
         else wanted.insert(m);
     const auto flies = [&](const std::string& projectile) {

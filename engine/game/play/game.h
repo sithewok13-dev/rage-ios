@@ -165,6 +165,7 @@ struct HudState {
         bool on = false, over = false, wrongWay = false;
         int lap = 1, laps = 0, place = 1, racers = 1;
         int countdown = 0;       // 3, 2, 1; 0: under way
+        int points = 0, most = 0, needed = 0;  // of a rally: his, those of the best of the others, and those that win; 0: it is none
         float seconds = 0, par = 0;  // since the start; the time to beat, 0 for none
     } race;
 };
