@@ -54,6 +54,8 @@ public:
     void rest() { told_.rests = true; }  // nothing more to come before somebody else tells it something
     void release(Game& game);
     bool ordered() const { return told_.on; }
+    bool unarmed() const { return unarmed_; }  // the weapon is not to be seen, by order
+    void setUnarmed(bool on) { unarmed_ = on; }
 
     // ---- For who sits at a mounted gun. From the first sit() on somebody else decides where it is and what it does.
     void sit(Game& game, Vec3 feet, float yaw);
@@ -310,6 +312,7 @@ private:
     std::string react_;
     bool reactMoves_ = false;
     bool thrown_ = false, empty_ = false;  // empty_: nothing in the right hand for the moment
+    bool unarmed_ = false;
 
     // Cover. The sides are 1 left, -1 right and 0 over it.
     enum class Act : uint8_t { Run, Hide, Into, Fire, Out, Blind, Reload, Toss };

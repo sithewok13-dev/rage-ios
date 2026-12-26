@@ -950,6 +950,13 @@ void Bandit::events(Game& game) {
             jets_ = false;
         } else if (dropping_ && e->type == "ae_dropJetPack") {
             pack_ = false;
+        } else if (e->type == "ae_trigger" && !e->parameters.empty()) {
+            game.world().activateByName(e->parameters[0].second, game.world().player());
+        } else if (told_.on && e->type == "ae_holsterItem") {
+            unarmed_ = true;
+        } else if (told_.on && e->type == "ae_equipItem" && !e->parameters.empty()) {
+            // Tools hang at the hip; what they fight with, at the shoulder.
+            if (e->parameters[0].second == "holster_shoulder") unarmed_ = false;
         } else if (e->type == "ae_soundItem" && !e->parameters.empty()) {
             game.sound(e->parameters[0].second, chest(), uint64_t(entity_), "item");
         } else if (state_ == State::Own && (e->type == "ae_aIFireWeapon" || e->type == "ae_launchItem")) {
@@ -1189,7 +1196,7 @@ void Bandit::draw(DynamicFrame& frame, const Game& game, float ahead) {
     DynamicInstance& body = frame.add(model_->mesh, at);
     frame.pose(body, palette_.data(), palette_.size());
     body.hidden = bareParts();
-    if (gun_ && hand_ && gun_->mesh != kNone && !empty_) {
+    if (gun_ && hand_ && gun_->mesh != kNone && !empty_ && !unarmed_) {
         DynamicInstance& gun = frame.add(gun_->mesh, at * toMat4(toMatrix(tagTransform(*hand_, model_->model.skeleton, joints_))));
         frame.pose(gun, gunPalette_.data(), gunPalette_.size());
     }

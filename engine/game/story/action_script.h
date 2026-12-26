@@ -42,6 +42,7 @@ struct SceneStep {
         Know,          // knows where the player is; entity: somebody else, empty for the player
         Harm,          // flag: can be hurt again; or not any more
         Fire,          // flag: pulls the trigger; or lets go
+        Arms,          // flag: has the weapon he carries again; or not any more
         Ignore,        // known, and of no use here
     };
     Kind kind = Kind::Skip;
@@ -51,7 +52,7 @@ struct SceneStep {
     int number = 0;
     bool flag = false;
     bool spot = false;  // MoveTo: to `at` instead of an entity
-    Vec3 at;
+    Vec3 at, face;     // face: which way he looks there; nothing: as he came
 };
 // The steps of an idTarget_ActionScript, from its fields. Those that are not known come as Skip.
 std::vector<SceneStep> readScene(const Field& fields);
