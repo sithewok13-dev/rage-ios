@@ -526,7 +526,6 @@ private:
     void addPassages();
     const Entity* gateAhead();
     EntityId blockedBy(const std::vector<Vec3>& line);
-    void openOneOf(const std::vector<Aabb>& closed, EntityId goal);
     bool belowTheLevel() const;
     void makeRoom();  // around the player, if he is stuck in something
     bool cutsOff(const Entity& mover) const;
