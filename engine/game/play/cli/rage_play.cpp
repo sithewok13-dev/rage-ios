@@ -1562,6 +1562,7 @@ int main(int argc, char** argv) {
         } else if (c == "arrow") {
             // The whole way: to the vehicle if the arrow leads there first, along the road, and the rest on foot.
             int inVain = 0, sent = 0;
+            std::vector<Vec3> noRounds;
             // From some place only the bomb car goes on: that is as far as the arrow leads on foot.
             Vec3 stood = s.game->playerFeet();
             double stoodFrom = s.game->seconds();
@@ -1594,7 +1595,15 @@ int main(int argc, char** argv) {
                     continue;
                 }
                 if (!h.way) break;
-                if (!s.game->driving() && s.bot->carried()) {
+                if (Vec3 lies; !s.game->driving() && !s.bot->armed() && !s.bot->nearest(true) && s.bot->rounds(noRounds, lies)) {
+                    // Without a round left one looks about for some first.
+                    for (const double until = std::min(end, s.game->seconds() + 25); before(until) && s.game->playerAlive() && !s.bot->armed() && length(lies - s.game->playerFeet()) > 1;) {
+                        const Vec3 d = lies - s.game->playerFeet();
+                        s.step(length(Vec3{d.x, d.y, 0}) > 80 ? s.bot->toward(lies, false) : s.bot->reach(lies));
+                        if (!s.bot->lies(lies)) break;
+                    }
+                    noRounds.push_back(lies);
+                } else if (!s.game->driving() && s.bot->carried()) {
                     run(0.1f, {});
                 } else if (s.game->driving()) {
                     run(0.6f, {});
