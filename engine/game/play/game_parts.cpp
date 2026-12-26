@@ -9,9 +9,9 @@ Mat4 viewMatrix(const GameView& v) { return Mat4::rotationZ(v.roll) * viewFromAn
 void Game::makeParts() {
     director_ = seat_ = nullptr;
     targets_.clear(), hums_.clear();
-    pace_ = 1;
+    pace_ = 1, means_.clear(), killsWith_.clear();
     parts_.clear();
-    for (auto* make : {makeOpeningPart, makeEndingPart, makeFilmPart, makeTurretPart, makeLevelPart, makeRidePart, makeDrivenPart, makeScriptPart, makeScenePart, makeOrderPart, makeWingstickPart, makeDropShipPart, makeDronePart, makeEnemyTurretPart, makeMountedGunPart, makeControlPart, makeCarGadgetPart, makeCarCombatPart, makeTowerPart, makeTownPart, makeCardPart, makeGadgetPart, makeRcBasePart, makeStanleyPart, makeRacePart, makePaddockPart, makeContestPart, makeGiantPart, makeFirePart, makeJumpPart, makeHintPart, makeDriveMusicPart})
+    for (auto* make : {makeOpeningPart, makeEndingPart, makeFilmPart, makeTurretPart, makeLevelPart, makeRidePart, makeDrivenPart, makeScriptPart, makeScenePart, makeOrderPart, makeWingstickPart, makeDropShipPart, makeDronePart, makeEnemyTurretPart, makeMountedGunPart, makeControlPart, makeCarGadgetPart, makeCarCombatPart, makeTowerPart, makeTownPart, makeCardPart, makeGadgetPart, makeRcBasePart, makeStanleyPart, makeRacePart, makePaddockPart, makeContestPart, makeGiantPart, makeFirePart, makeJumpPart, makeDeedsPart, makeHintPart, makeDriveMusicPart})
         if (std::unique_ptr<GamePart> p = make()) parts_.push_back(std::move(p));
     if (options_.part) parts_.push_back(options_.part());
     registerSceneClasses(*world_);

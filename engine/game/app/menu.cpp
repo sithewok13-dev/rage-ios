@@ -143,6 +143,12 @@ void Menu::build() {
         }
         if (!facts_.levels.empty()) add(opens("Choose a level", MenuPage::Levels));
         else add(action("Add your game files", Do::CheckFiles, "How to get them onto this device"));
+        if (!facts_.feats.empty()) {
+            const auto done = std::count_if(facts_.feats.begin(), facts_.feats.end(), [](const MenuFacts::Feat& f) { return f.done; });
+            MenuRow r = opens("Achievements", MenuPage::Achievements);
+            r.value = std::to_string(done) + " of " + std::to_string(facts_.feats.size());
+            add(std::move(r));
+        }
         add(opens("Help and log", MenuPage::Help));
         if (!facts_.notice.empty()) {
             add(text(facts_.notice));
@@ -296,6 +302,24 @@ void Menu::build() {
             rows_.back().command.number = int(i);
         }
         add(action("Test level (built in)", Do::TestLevel));
+        break;
+    }
+    case MenuPage::Achievements: {
+        title_ = "Achievements";
+        const auto row = [&](const MenuFacts::Feat& f) {
+            MenuRow r = text(f.title, f.text);
+            r.on = f.done;
+            if (!f.done && f.need > 1) r.value = std::to_string(f.have) + " of " + std::to_string(f.need);
+            add(std::move(r));
+        };
+        for (const bool done : {true, false}) {
+            bool any = false;
+            for (const MenuFacts::Feat& f : facts_.feats) {
+                if (f.done != done) continue;
+                if (!any) add(heading(done ? "Reached" : "Still to do")), any = true;
+                row(f);
+            }
+        }
         break;
     }
     case MenuPage::Credits:

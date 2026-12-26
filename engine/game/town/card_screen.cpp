@@ -191,6 +191,11 @@ private:
         const Result r = table_.result();
         if (r == Result::Tied) return;
         sound(r == Result::Won ? talk_.win : talk_.lose);
+        if (r == Result::Won) {
+            deed("table/cards");
+            // Teague's deck of the hardest kind; the name is all that tells whose it is.
+            if (const DeckDef& his = table_.opponent(); his.difficulty >= 2 && his.name.find("teague") != std::string::npos) deed("RAGE_STAT_MINIGAME_BEAT_TEAGUES_HARDEST_DECK");
+        }
         if (talk_.over) talk_.over(r == Result::Won);
     }
     void tell(const Event& e) {

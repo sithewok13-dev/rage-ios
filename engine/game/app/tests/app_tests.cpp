@@ -354,9 +354,10 @@ TEST(a_display_that_can_do_more_offers_more) {
 TEST(everything_can_be_reached_with_a_controller) {
     // From every page, by the direction keys alone, each row gets the focus.
     for (const MenuPage page : {MenuPage::Game, MenuPage::Jobs, MenuPage::Map, MenuPage::Things, MenuPage::Settings, MenuPage::Controls, MenuPage::Sound, MenuPage::Picture, MenuPage::Difficulty,
-                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::Help, MenuPage::Credits}) {
+                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::Help, MenuPage::Credits, MenuPage::Achievements}) {
         Menu m;
         MenuFacts f = playing();
+        f.feats = {{"First", "Do it", 1, 1, true}, {"Second", "Do it ten times", 4, 10, false}};
         f.credits = {{"Made by", ""}, {"Work", "Somebody\nAnother"}, {"Thanks", "All"}};
         m.open(f, {}, page);
         CHECK(m.page() == page && !m.title().empty());

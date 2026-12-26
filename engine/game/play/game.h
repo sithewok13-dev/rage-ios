@@ -67,6 +67,7 @@ struct GameOptions {
     float aimAssist = 0;       // radians; shots this close to a bandit bend towards it. For touch and sticks
     bool trace = false;        // keep a log of events; see Game::log
     std::optional<Inventory::State> inventory;  // what the player brings along; otherwise what the level gives
+    class Deeds* deeds = nullptr;  // where to count for the achievements, in the campaign; see deeds.h
     Story* story = nullptr;    // the campaign this level is a part of; its map() must be that of the assets
     // Why the player cannot go to a level, for people; empty if he can. Null: anywhere.
     std::function<std::string(const std::string& map)> noWayTo;
@@ -268,6 +269,9 @@ public:
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
     const WayGuide& guide() const { return guide_; }
     Story* story() { return options_.story; }
+    Deeds* deeds() { return options_.deeds; }
+    void deed(std::string_view name, int n = 1);  // counts it
+    void news(std::string title, std::string text, float seconds) { news_.push_back({std::move(title), std::move(text), seconds}); }  // a message when there is room
 
     // ---- The campaign. The player took a way out and the picture is black: store(), Story::leave(), and on to
     // the next level.
@@ -450,6 +454,7 @@ private:
     bool drawOwnFlash(Vec3 tip, Vec3 forward, DynamicFrame& frame) const;
     void drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerson) const;  // people: frame.world[first..last)
 
+    void slain(Bandit& who, const HitBox* where, EntityId by, bool unaware);  // deeds.cpp
     void movePlayer(const GameInput& in);
     void tendHealth(const GameInput& in);
     void useThings(const GameInput& in);
@@ -728,6 +733,9 @@ private:
     std::vector<SoundCue> sounds_;
     std::vector<std::string> log_;
     float pace_ = 1;
+    friend class Means;
+    std::string means_;                       // see deeds.h
+    std::map<std::string, int> killsWith_;    // of one turret, bomb car or such
     std::deque<Effect> effects_, marks_;  // where `show_` has nothing
     ParticleShow show_;
     uint64_t shots_ = 0;

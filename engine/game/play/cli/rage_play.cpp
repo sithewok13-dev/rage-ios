@@ -15,6 +15,7 @@
 #include "engine/game/play/campaign.h"
 #include "engine/game/play/car_combat.h"
 #include "engine/game/play/car_gadgets.h"
+#include "engine/game/play/deeds.h"
 #include "engine/game/play/hints.h"
 #include "engine/game/race/race_part.h"
 #include "engine/game/play/cli/bot.h"
@@ -105,6 +106,7 @@ const char* kUsage =
     "  chase VEHICLE SECONDS       drive after it and shoot, until it is a wreck\n"
     "  gun on|off                  the trigger, while driving\n"
     "  gunnext | repair            the vehicle's next weapon; mend it\n"
+    "  deeds                       the achievements, and what was counted for them in this run\n"
     "  hint NAME                   how that hint of the data reads here\n"
     "  carry NAME                  chooses what the vehicle has to use by the end of its name, and uses it\n"
     "  shotcar VEHICLE|mine NAME [ANGLE DISTANCE]   a picture of a vehicle\n"
@@ -250,6 +252,8 @@ public:
             if (pictures && !missing.empty()) return error = Campaign::missingText(missing), false;
             level = campaign->level();
             options.story = &campaign->story();
+            static Deeds deeds;  // of this run
+            options.deeds = &deeds;
         }
         nextFilm = filmEvery / 4;  // the clock starts again
         return again ? startGame(error) : open(error);
@@ -1320,6 +1324,12 @@ int main(int argc, char** argv) {
             if (!hit) std::printf("          nearest: %.0f (%.0f above it, at most %.0f fast of %.0f), from %.0f away, heading %.0f\n", double(best), double(bestAt.z), double(bestFast), double(s.game->car()->vehicle.spec().maxSpeed), double(bestFar), double(bestYaw * 180 / kPi)), fail("leap " + name);
         } else if (c == "gun") {
             s.gun = word() == "on";
+        } else if (c == "deeds") {
+            if (!s.game->deeds()) continue;
+            std::vector<Achievement> all = readAchievements(*s.game->assets().decls);
+            judge(all, *s.game->deeds(), *s.game);
+            for (const Achievement& a : all) std::printf("          %s %d of %d%s  %s\n", a.id.c_str(), a.have, a.need, a.done ? " done" : "", s.game->assets().strings.get(a.title).c_str());
+            std::printf("%s", s.game->deeds()->text().c_str());
         } else if (c == "hint") {
             const std::string name = word();
             Hint h;

@@ -3,6 +3,7 @@
 #include <sstream>
 
 #include "engine/game/opening/opening_classes.h"
+#include "engine/game/play/deeds.h"
 #include "engine/game/play/part.h"
 #include "engine/game/play/way_out.h"
 #include "engine/game/town/goods.h"
@@ -1139,6 +1140,7 @@ bool Game::drive(const GameInput& in) {
             if (!e || !e->present() || b->dead() || b->friendly()) continue;
             const Vec3 to = b->feet() - c.vehicle.position();
             if (lengthSq(Vec3{to.x, to.y, 0}) > 70 * 70 || std::fabs(to.z) > 80 || dot(to, c.vehicle.velocity()) < 0) continue;
+            const Means means(*this, "wheels");
             strikeBody(*b, nullptr, speed * 0.4f, b->chest(), normalize(c.vehicle.velocity()), world_->player());
         }
 

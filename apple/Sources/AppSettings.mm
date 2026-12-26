@@ -1,6 +1,7 @@
 #import "AppSettings.h"
 
 static NSString* const kKey = @"RageSettings";
+static NSString* const kDeedsKey = @"RageDeeds";
 
 rage::app::Settings loadAppSettings() {
     NSString* text = [NSUserDefaults.standardUserDefaults stringForKey:kKey];
@@ -9,4 +10,16 @@ rage::app::Settings loadAppSettings() {
 
 void saveAppSettings(const rage::app::Settings& settings) {
     [NSUserDefaults.standardUserDefaults setObject:@(settings.text().c_str()) forKey:kKey];
+}
+
+rage::game::Deeds& appDeeds() {
+    static rage::game::Deeds deeds = [] {
+        NSString* text = [NSUserDefaults.standardUserDefaults stringForKey:kDeedsKey];
+        return rage::game::Deeds::parse(text ? text.UTF8String : "");
+    }();
+    return deeds;
+}
+
+void saveAppDeeds() {
+    if (appDeeds().takeChanged()) [NSUserDefaults.standardUserDefaults setObject:@(appDeeds().text().c_str()) forKey:kDeedsKey];
 }

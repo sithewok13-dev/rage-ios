@@ -364,6 +364,8 @@ void Game::step(const GameInput& input) {
         before_ = motion_.feet, eyeBefore_ = eyeHeight_;
         return;
     }
+    if (Screen* const s = screen())
+        for (const std::string& what : s->takeDeeds()) deed(what);
     for (const auto& p : parts_)
         if (p->holds(*this)) return;
     ++ticks_;
