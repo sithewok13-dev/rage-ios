@@ -61,6 +61,7 @@ void SolidWorld::build(BcmModel model) {
     game::build(model_, kContentsSolid, 0, solid_);
     game::build(model_, kContentsPlayerClip, kContentsSolid, playerClip_);
     game::build(model_, kContentsMonsterClip, kContentsSolid, characterClip_);
+    game::build(model_, kContentsVehicleClip, kContentsSolid, vehicleClip_);
     findLadders();
 }
 

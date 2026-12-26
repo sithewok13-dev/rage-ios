@@ -592,6 +592,8 @@ int main(int argc, char** argv) {
                 fail("bombcar: there is none to steer");
                 continue;
             }
+            Vec3 stood = s.game->view().eye;
+            double since = s.game->seconds();
             for (size_t k = 0; k < way.size() && s.game->hud().remote && s.game->seconds() < end;) {
                 const GameView v = s.game->view();
                 const Vec3 d = way[k] - (v.eye + forwardFromAngles(v.yaw, 0) * 60);
@@ -601,8 +603,16 @@ int main(int argc, char** argv) {
                 }
                 const float a = std::remainder(std::atan2(d.y, d.x) - v.yaw, 2 * kPi);
                 GameInput in;
-                in.throttle = std::fabs(a) > 0.6f ? 0.35f : 0.8f, in.right = clampf(-2.5f * a, -1, 1);
-                s.step(in);
+                in.throttle = std::fabs(a) > 0.6f ? 0.3f : 0.5f, in.right = clampf(-2.5f * a, -1, 1);
+                if (length(v.eye - stood) > 30) stood = v.eye, since = s.game->seconds();
+                if (s.game->seconds() - since < 1.2) {
+                    s.step(in);
+                    continue;
+                }
+                // Back, and round the other way.
+                in.throttle = -0.5f, in.right = -in.right;
+                run(0.8f, in);
+                since = s.game->seconds();
             }
             const GameView v = s.game->view();
             std::printf("%8.2f  the bomb car is at (%.0f %.0f %.0f)\n", s.game->seconds(), double(v.eye.x), double(v.eye.y), double(v.eye.z));

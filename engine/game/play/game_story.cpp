@@ -404,19 +404,21 @@ void Game::findWay() {
         if (key) way_ = wayTo_ = opener && opener->clipBounds.valid() ? opener->clipBounds.center() : key->origin, plan();
         // The floor of the characters may have gaps where a person just walks on, and its paths go through every door.
         const bool dead = !guide_.known() || locks.on(guide_.line(), true);
-        if (dead || locks.on(guide_.line(), false)) {
+        // To a store of bombs the bomb car goes, through where nobody walks.
+        const Entity* goal = world_->get(o.entity);
+        const bool store = !key && goal && goal->className == "idTrigger_RcBombcar_Damage", car = store && wayNoCar_ != o.entity;
+        if (dead || car || locks.on(guide_.line(), false)) {
             std::vector<FloorWay::Shut> all = locks.shut;
             for (const Aabb& leaf : locks.open) all.push_back({leaf, false});
             if (key)
                 for (const auto& k : locks.keys) all.push_back({k.first, false});
-            // To what only the bomb car gets at, it is enough to come near.
-            const Entity* goal = world_->get(o.entity);
-            floorWay_.seek(assets_.solids, wayTo_, world_->passages(), all, !key && goal && goal->className == "idTrigger_RcBombcar_Damage");
+            floorWay_.seek(assets_.solids, wayTo_, world_->passages(), all, car ? FloorWay::To::ByCar : store ? FloorWay::To::Near : FloorWay::To::There);
             const std::vector<Vec3> line = floorWay_.way(motion_.feet);
+            if (car && line.empty() && !floorWay_.seeking()) wayNoCar_ = o.entity;  // something has to open first
             if (!key && (wayKey_ = locks.keyFor(line)) != kNoEntity) wayKeyFor_ = o.entity;
             // Meanwhile, or if there is no other way: up to the door, which may open by then.
-            if (dead || (line.size() > 1 && !locks.on(line, false))) guide_.follow(line, ground);
-            if (!key && !floorWay_.seeking() && line.empty()) wayDoor_ = locks.doorOn(guide_.line()), wayDoorFor_ = o.entity;
+            if (dead || (line.size() > 1 && (car || !locks.on(line, false)))) guide_.follow(line, ground);
+            if (!key && !car && !floorWay_.seeking() && line.empty()) wayDoor_ = locks.doorOn(guide_.line()), wayDoorFor_ = o.entity;
             if (!key && line.size() > 1) wayDoor_ = locks.doorOn(line), wayDoorFor_ = o.entity;
         }
     }

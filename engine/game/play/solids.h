@@ -33,6 +33,7 @@ public:
     const BcmModel& model() const { return model_; }
     const TriangleBvh& solid() const { return solid_; }
     const TriangleBvh& clip(Mover m) const { return m == Mover::Player ? playerClip_ : characterClip_; }
+    const TriangleBvh& vehicleClip() const { return vehicleClip_; }
     bool empty() const { return solid_.empty(); }
     // Those that lead somewhere.
     const std::vector<Ladder>& ladders() const { return ladders_; }
@@ -42,7 +43,7 @@ private:
     bool findEnds(Ladder& l) const;
 
     BcmModel model_;
-    TriangleBvh solid_, playerClip_, characterClip_;  // the clips without what is solid anyway
+    TriangleBvh solid_, playerClip_, characterClip_, vehicleClip_;  // the clips without what is solid anyway
     std::vector<Ladder> ladders_;
 };
 bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& out, std::string& error);

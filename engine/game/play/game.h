@@ -528,7 +528,7 @@ private:
     WayGuide guide_;
     FloorWay floorWay_;
     EntityId wayKey_ = kNoEntity, wayKeyFor_ = kNoEntity;  // to be fetched first, and what for
-    EntityId wayOpener_ = kNoEntity;
+    EntityId wayOpener_ = kNoEntity, wayNoCar_ = kNoEntity;
     EntityId wayDoor_ = kNoEntity, wayDoorFor_ = kNoEntity;  // one on the way that somebody has to open
     Openers openers_;
     bool bound_ = false;
