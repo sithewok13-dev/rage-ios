@@ -15,6 +15,7 @@ namespace {
 constexpr const char* kHands = "player/fp_hands.md6";
 constexpr const char* kIntroLayer = "lay/job/wl1/intro";
 constexpr const char* kCharacterNav = "aas_monster48";
+constexpr float kDoorReach = 130;  // its origin is the hinge
 // What the player can come to hold early in the game, whatever the level itself has lying around.
 constexpr const char* kPlayerItems[] = {"weapon/pistol", "weapon/fists", "weapon/regimeshotgun", "weapon/settlermachinegun", "throwable/wingstick", "throwable/grenade/highexplosive"};
 
@@ -221,6 +222,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         for (const Field* item : fields.list(carries)) items.insert(lowerName(item->text("inventoryDecl")));
     };
     EntityFile file;
+    std::vector<Vec3> doors;
     parseEntities(out.entities, file, ignored, [&](const LevelEntity& e, const DeclNode* edit) {
         if (e.className == "idVehicle_Car" && edit) {
             // Those that wait for the player need a key. The same vehicle can stand in several places.
@@ -233,6 +235,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 else out.car = std::move(car);
             }
         }
+        if (e.className == "idDoor_Parametric" && edit && !fieldsFrom(edit).boolean("locked")) doors.push_back({e.position[0], e.position[1], e.position[2]});
         // The cast of the cinematics, and what else just plays a clip. The campaign begins after the intro, whose people
         // and machines nobody will see.
         if (e.className == "idAnimated_AnimWeb" && edit && !(e.layers.size() == 1 && sameName(e.layers[0], kIntroLayer))) {
@@ -263,6 +266,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         }
         if (e.className == "idAI2") someone(e.renderModel, fieldsFrom(edit), "startingInventory");
     });
+    out.nav.joinDoors(doors, kDoorReach);
     if (out.car) out.roads.load(out.entities, ignored);
     const auto flies = [&](const std::string& projectile) {
         ProjectileDef def;

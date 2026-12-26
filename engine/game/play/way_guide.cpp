@@ -26,11 +26,15 @@ bool crossesBox(const Aabb& box, Vec3 a, Vec3 b) { return RoadNetwork::crosses(b
 bool WayGuide::onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& out) {
     if (nav.empty()) return false;
     NavOptions options;  // closed doors are no matter: the way leads through them
-    options.snapDistance = kSnap;
+    options.snapDistance = kSnap, options.moves |= navMoveBit(NavMove::Door);
     NavPath path;
     // Somebody behind a counter is reached well enough.
     const auto near = [&](const NavPath& p) { return !p.points.empty() && flat(p.points.back().position - to) < kNear && std::fabs(p.points.back().position.z - to.z) < 120; };
+    // Nobody guesses that the way leads up a crate, so only if there is no other.
+    const uint32_t moves = options.moves;
+    options.moves &= ~navMoveBit(NavMove::BarrierUp);
     bool there = nav.findPath(from, to, options, scratch_, path) && path.complete;
+    if (!there) options.moves = moves, there = nav.findPath(from, to, options, scratch_, path) && path.complete;
     if (there || near(path)) {
         // Round what is closed now, if one can get there that way: a gate for vehicles often has a door beside it.
         NavOptions round = options;

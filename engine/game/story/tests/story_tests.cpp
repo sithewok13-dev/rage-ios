@@ -387,6 +387,33 @@ TEST(the_objective_leads_there_and_back) {
     CHECK(o.noteKey == "#back" && o.hasPlace && o.entity == r.world->find("ann")->id);
 }
 
+TEST(the_way_to_what_lies_outside) {
+    Rig r;
+    r.files["job/jobs/tower"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/tower\"; } } acceptedMiniMapTravelEnt = { num = 1; item[0] = \"far_guard\"; } } }";
+    r.files["jobnotes/note/tower"] = "{ edit = { jobDeclReference = \"jobs/tower\"; hudInformation = \"#tower\"; } }";
+    r.files["map/game/cave"] += entity("out", "idVolume_ShowGui_Leveltransition", at(-500, 0) + kBox + "targets = { num = 1; item[0] = \"on_foot\"; }") +
+                                entity("on_foot", "idTarget_Count", at(0, 0) + "targets = { num = 2; item[0] = \"on_foot\"; item[1] = \"to_town\"; }") +
+                                entity("to_town", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/town/town\";");
+    r.story.newGame("game/cave", "mouth");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/tower", JobState::Accepted);
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.noteKey == "#tower" && o.hasPlace && o.entity == r.world->find("out")->id);
+}
+
+TEST(a_place_gives_the_job_it_is_about) {
+    Rig r;
+    const std::string about = "relevantMaps = { num = 1; item[0] = \"maps/game/cave.map\"; }";
+    r.files["job/jobs/loot"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; " + about + " } }";
+    r.files["job/jobs/main"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; " + about + " } }";
+    for (const char* job : {"loot", "main"})
+        r.files["map/game/cave"] += entity(std::string("give_") + job, "idTarget_Job", at(0, 0) + "action = \"TARGETJOB_ACCEPTED\"; jobDecl = \"jobs/" + job + "\";");
+    r.story.newGame("game/cave", "mouth");
+    CHECK(r.enter());
+    for (int i = 0; i < 3 * kTicksPerSecond; ++i) r.world->step(), r.story.step(*r.world);
+    CHECK(r.story.jobs().state("jobs/loot") == JobState::Accepted && r.story.jobs().state("jobs/main") == JobState::None);
+}
+
 TEST(a_save_between_two_levels) {
     Rig r;
     r.story.newGame("town", "spot_a");
