@@ -42,57 +42,65 @@ void build(const BcmModel& model, uint32_t wanted, uint32_t unwanted, TriangleBv
 }
 
 // Boxes that cover what a mesh really takes up: one round a balcony would fill the hall below it as well.
-using Piece = std::vector<Vec3>;
-void coverPieces(const std::vector<Piece>& pieces, float cell, std::vector<Aabb>& out) {
+constexpr size_t kMostBoxes = 256;
+struct Pieces {
+    std::vector<Vec3> points;
+    std::vector<uint32_t> ends;  // of each piece, in `points`
+};
+// False as soon as there are too many.
+bool coverPieces(const Pieces& pieces, float cell, std::vector<Aabb>& out) {
     Aabb box;
-    for (const Piece& p : pieces)
-        for (const Vec3& v : p) box.add(v);
-    if (!box.valid()) return;
+    for (const Vec3& v : pieces.points) box.add(v);
+    if (!box.valid()) return true;
     const Vec3 size = box.max - box.min;
     const int axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
-    if (!(size[axis] > cell)) return out.push_back(box);
+    if (!(size[axis] > cell)) return out.push_back(box), out.size() <= kMostBoxes;
     const float middle = (box.min[axis] + box.max[axis]) / 2;
-    std::vector<Piece> half[2];
-    for (const Piece& p : pieces)
-        for (int side = 0; side < 2; ++side) {
-            Piece cut;
-            for (size_t i = 0; i < p.size(); ++i) {
-                const Vec3 a = p[i], b = p[(i + 1) % p.size()];
+    const size_t first = out.size();
+    size_t second = first;
+    for (int side = 0; side < 2; ++side) {
+        Pieces half;
+        half.points.reserve(pieces.points.size()), half.ends.reserve(pieces.ends.size());
+        uint32_t from = 0;
+        for (const uint32_t end : pieces.ends) {
+            const size_t start = half.points.size();
+            for (uint32_t i = from; i < end; ++i) {
+                const Vec3 a = pieces.points[i], b = pieces.points[i + 1 < end ? i + 1 : from];
                 const float da = side ? a[axis] - middle : middle - a[axis], db = side ? b[axis] - middle : middle - b[axis];
-                if (da >= 0) cut.push_back(a);
+                if (da >= 0) half.points.push_back(a);
                 if ((da > 0 && db < 0) || (da < 0 && db > 0)) {
                     Vec3 c = a + (b - a) * (da / (da - db));
                     c[axis] = middle;
-                    cut.push_back(c);
+                    half.points.push_back(c);
                 }
             }
-            if (cut.size() >= 3) half[side].push_back(std::move(cut));
+            if (half.points.size() - start >= 3) half.ends.push_back(uint32_t(half.points.size()));
+            else half.points.resize(start);
+            from = end;
         }
-    const size_t first = out.size();
-    coverPieces(half[0], cell, out);
-    const size_t second = out.size();
-    coverPieces(half[1], cell, out);
+        if (side) second = out.size();
+        if (!coverPieces(half, cell, out)) return false;
+    }
     // A straight wall needs no more than one.
-    if (second != first + 1 || out.size() != second + 1) return;
+    if (second != first + 1 || out.size() != second + 1) return true;
     const auto room = [](const Aabb& b) { return (b.max.x - b.min.x + 1) * (b.max.y - b.min.y + 1) * (b.max.z - b.min.z + 1); };
-    if (room(box) > 1.1f * (room(out[first]) + room(out[second]))) return;
+    if (room(box) > 1.1f * (room(out[first]) + room(out[second]))) return true;
     out.resize(first), out.push_back(box);
+    return true;
 }
 
 std::vector<Aabb> cover(const TriangleBvh& mesh) {
     // Nobody passes through what is that small, unless it is flat: the frame of a door.
     if (const Vec3 half = mesh.bounds().extent(); std::max(half.x, half.y) <= 80 && std::min(half.x, half.y) > 24) return {mesh.bounds()};
-    std::vector<Piece> pieces;
+    Pieces pieces;
     for (uint32_t i = 0; i < mesh.triangleCount(); ++i) {
         Vec3 v[3];
         mesh.triangle(i, v);
-        pieces.push_back({v[0], v[1], v[2]});
+        pieces.points.insert(pieces.points.end(), v, v + 3), pieces.ends.push_back(uint32_t(pieces.points.size()));
     }
     std::vector<Aabb> out;
-    for (float cell = 64; cell < 4000; cell *= 1.5f) {
-        out.clear(), coverPieces(pieces, cell, out);
-        if (out.size() <= 256) return out;
-    }
+    for (float cell = 64; cell < 4000; cell *= 1.5f)
+        if (out.clear(), coverPieces(pieces, cell, out)) return out;
     return {mesh.bounds()};
 }
 
@@ -280,7 +288,9 @@ void LevelSolids::place(Item& i, const Entity& e) {
         parts.clear();
         if (i.solid)
             for (const Aabb& part : i.shape->parts[size_t(m)]) parts.push_back(toWorld(part, i.origin, i.axis));
-        else if (m == Mover::Character) parts.push_back(i.box);  // whatever it is made of
+        else if (m == Mover::Character && i.shape->avoid.empty()) parts.push_back(i.box);  // whatever it is made of
+        else if (m == Mover::Character)
+            for (const Aabb& part : i.shape->avoid) parts.push_back(toWorld(part, i.origin, i.axis));
     }
 }
 

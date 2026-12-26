@@ -258,13 +258,13 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         if (const std::string web = fields.text(at + "animation.animWebs.animWebs[0]"); !web.empty()) webs.insert(lowerName(web));
         large |= sameName(fields.text(at + "movement.aasName"), kLargeNav);
     };
-    std::vector<std::string> handedOver;  // keys of the vehicles that the level can bring the player
     const auto machine = [&](const std::string& className, const Field& fields) {
         AssetWishes wishes;
         for (auto* wish : {wishDropShip, wishDrone, wishEnemyTurret, wishMountedGun}) wish(className, fields, *out.decls, wishes);
         wanted.insert(wishes.models.begin(), wishes.models.end());
         for (const std::string& p : wishes.props) out.props[p] = kNone;
     };
+    std::vector<std::string> handedOver;  // keys of the vehicles that the level can bring the player
     EntityFile file;
     parseEntities(out.entities, file, ignored, [&](const LevelEntity& e, const DeclNode* edit) {
         if (e.className == "idVehicle_Car" && edit) {

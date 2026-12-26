@@ -212,6 +212,24 @@ TEST(a_car_is_steered_from_afar_and_set_off) {
     CHECK(r.logged("lost the car") == 1 && !r.hud().remote && r.hud().gadgets == 0);
 }
 
+// The real one is modelled with its middle at zero, not its wheels.
+TEST(a_car_drawn_lower_drives_too) {
+    Yard r;
+    VehicleSpec& s = r.assets.bombCars["vehicle/car"]->spec;
+    for (WheelSpec& w : s.wheels) w.hub.z -= 8;
+    s.box.min.z -= 8, s.box.max.z -= 8, s.centreOfMass.z -= 8;
+    CHECK(r.start(""));
+    r.game->give("vehicle/rcbombcontroller", 1);
+    r.run(0.2);
+    r.press(&GameInput::gadget);
+    CHECK(r.hud().remote && r.game->targets().size() == 1);
+    const Vec3 from = r.game->targets()[0]->middle();
+    GameInput ahead;
+    ahead.forward = 1;
+    r.run(1.5, ahead);
+    CHECK(length(r.game->targets()[0]->middle() - from) > 100 && r.game->targets()[0]->middle().z > 2);
+}
+
 TEST(a_boost_and_the_monocular) {
     Yard r;
     CHECK(r.start(Yard::guy("guy", 700, 0)));

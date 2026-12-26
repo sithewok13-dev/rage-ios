@@ -220,7 +220,7 @@ void Game::update(float dt, const GameInput& input) {
     GameInput in = input;
     // A button that is let go again before the next step still counts.
     for (bool GameInput::*b : {&GameInput::jump, &GameInput::fire, &GameInput::reload, &GameInput::use, &GameInput::heal, &GameInput::nextWeapon, &GameInput::previousWeapon, &GameInput::nextAmmo, &GameInput::throwItem,
-                                      &GameInput::nextThrowable, &GameInput::gadget, &GameInput::nextScope, &GameInput::melee, &GameInput::accept, &GameInput::decline, &GameInput::recover}) in.*b = tapped_.*b = tapped_.*b || in.*b;
+                                      &GameInput::nextThrowable, &GameInput::nextScope, &GameInput::gadget, &GameInput::melee, &GameInput::accept, &GameInput::decline, &GameInput::recover}) in.*b = tapped_.*b = tapped_.*b || in.*b;
     if (in.weapon < 0) in.weapon = tapped_.weapon;
     tapped_.weapon = in.weapon;
     if (rest_ < kStep) {
@@ -856,9 +856,6 @@ void Game::handle(const Event& e) {
     }
     sides_->event(*world_, e);
     if (e.type == Event::Type::Signal && e.text == "swapFaction") mix();
-    // Somebody comes for the player, wherever he is.
-    if (e.type == Event::Type::Signal && self && e.text == "let go")
-        if (Bandit* b = banditAt(e.entity)) b->hear(*this, motion_.feet);
     if (e.type == Event::Type::Signal && self && e.text == "aiEvent") {
         for (const std::unique_ptr<Bandit>& b : bandits_)
             if (const Entity* o = world_->get(b->entity()); o && o->present() && !b->dead() && length(b->feet() - self->origin) < e.value) b->hear(*this, self->origin);
@@ -1171,7 +1168,7 @@ HudState Game::hud() const {
     h.clip = gun_.clip(), h.reserve = gun_.reserve(), h.bandages = inventory_.bandages();
     h.spread = gun_.spread(crouching_, length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed);
     h.aim = gun_.zoom();
-    h.scope = gun_.def().scoped && gun_.zoom() > 0.6f && !seat_ && !driving() && !director_ && !film_.running && playerAlive();
+    h.scope = throughScope() && !seat_ && !driving() && !director_ && !film_.running && playerAlive();
     h.scopeLevel = int(gun_.scope()), h.scopeLevels = int(gun_.def().scopes.size());
     h.charge = gun_.charge();
     if (lockOn_ != kNoEntity && lock_ > 0)
@@ -1288,8 +1285,7 @@ void Game::draw(DynamicFrame& frame) {
     }
 
     // The player's own hands and gun, held in front of the eye.
-    if (!hands_ || hands_->mesh == kNone || film_.running || director_ || seat_ || lens_.share > 0.4f || driving() || !playerAlive() || !ride_.empty() || handsDown() || lowered_ >= 1) return;
-    if (gun_.def().scoped && gun_.zoom() > 0.6f) return;  // the eye is at the scope
+    if (!hands_ || hands_->mesh == kNone || film_.running || director_ || seat_ || lens_.share > 0.4f || driving() || !playerAlive() || !ride_.empty() || handsDown() || lowered_ >= 1 || throughScope()) return;
     Axis look;
     look.x = forwardFromAngles(v.yaw, v.pitch), look.y = -rightFromYaw(v.yaw), look.z = cross(look.x, look.y);
     const float moving = handsMove_ * (1 - 0.8f * gun_.zoom()), phase = stride_ * kPi;

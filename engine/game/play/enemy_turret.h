@@ -27,10 +27,6 @@ public:
     void activate(World&, Entity&, EntityId) override { on = startsOff || !on; }
     void supply(World&, Entity&, bool to, EntityId) override { power = to; }  // from the net of the panels
     bool powered() const override { return on && power; }
-    const char* prompt(World&, const Entity&) override { return ours ? "Take the turret" : nullptr; }
-    void use(World& w, Entity& self, EntityId user) override {
-        if (ours) w.emit(Event::Type::Signal, self.id, user, "take turret");
-    }
     // The rest is saved by the part that runs it.
     void state(StateIo& io) override {
         // Before there was more to a turret than its power, a save held only that.
@@ -39,8 +35,8 @@ public:
     }
 
     bool on = true, power = true, broken = false, startsOff = false;
-    float health = 100;  // of one that the player put up
-    bool ours = false;   // put there by the player, in a save of an earlier version; see gadget_part.cpp
+    float health = 100;  // of one that the player put up in an earlier version; gadget_part.cpp takes those over
+    bool ours = false;   // such a one
 };
 
 bool setTurretPower(World& world, EntityId turret, bool on);

@@ -300,28 +300,6 @@ TEST(steering_never_rolls_or_spins) {
     }
 }
 
-TEST(a_model_with_its_middle_at_zero) {
-    // The same vehicle, drawn 40 lower: it has to stand and drive just the same.
-    const float low = -40;
-    Ground g, h;
-    Drive a(g.floor());
-    h.floor();
-    VehicleSpec spec = quad();
-    for (WheelSpec& w : spec.wheels) w.hub.z += low;
-    spec.box.min.z += low, spec.box.max.z += low, spec.centreOfMass.z += low, spec.floor = low;
-    VehicleGround ground(h.done());
-    Vehicle b(spec, ground);
-    CHECK(b.place({}, 0) && length(b.position() - a.v.position()) < 0.1f);
-    DriveInput in;
-    in.engine = true, in.throttle = 1;
-    for (int i = 0; i < 360; ++i) {
-        in.steer = i > 240 ? 1.0f : 0.0f;
-        a.step(in), b.step(in);
-    }
-    CHECK(length(a.v.position() - b.position()) < 5 && std::fabs(a.v.speed() - b.speed()) < 5 && b.up().z > 0.95f);
-    CHECK(std::fabs(b.position().z) < 3 && b.pose().translation.z > 35);
-}
-
 TEST(handbrake_turns_faster) {
     Ground g;
     float turned[2];

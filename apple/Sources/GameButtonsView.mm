@@ -25,7 +25,7 @@ using rage::game::HudState;
 
 namespace {
 // In the order of TouchButton.
-enum Kind { Fire, Aim, Reload, Jump, Crouch, Use, Heal, Weapon, Throw, NextThrow, Ammo, Melee, Gadget, Scope, Boost, Handbrake, Recover, Accept, Decline, kCount };
+enum Kind { Fire, Aim, Reload, Jump, Crouch, Use, Heal, Weapon, Throw, NextThrow, Ammo, Melee, Scope, Gadget, Boost, Handbrake, Recover, Accept, Decline, kCount };
 static_assert(kCount == rage::app::kTouchButtons && Boost == int(rage::app::TouchButton::Boost) && Decline == int(rage::app::TouchButton::Decline), "the same buttons");
 struct Look {
     const char* symbol;
@@ -44,8 +44,8 @@ const Look kLooks[kCount] = {
     {"arrow.triangle.2.circlepath", "Next throwable"},
     {"square.stack.3d.up.fill", "Next ammunition"},
     {"hand.point.right.fill", "Strike"},
-    {"wrench.and.screwdriver.fill", "Use the machine"},
     {"plus.forwardslash.minus", "Scope"},
+    {"wrench.and.screwdriver.fill", "Use the machine"},
     {"bolt.fill", "Boost"},
     {"exclamationmark.octagon", "Handbrake"},
     {"arrow.counterclockwise.circle", "Back on the wheels"},
@@ -188,8 +188,8 @@ const Look kLooks[kCount] = {
     in.nextThrowable |= _held[NextThrow] || _pressed[NextThrow];
     in.nextAmmo |= _held[Ammo] || _pressed[Ammo];
     in.melee |= _held[Melee] || _pressed[Melee];
-    in.gadget |= _held[Gadget] || _pressed[Gadget];
     in.nextScope |= _held[Scope] || _pressed[Scope];
+    in.gadget |= _held[Gadget] || _pressed[Gadget];
     in.boost |= _held[Boost] || _pressed[Boost];
     in.handbrake |= _held[Handbrake] || _pressed[Handbrake];
     in.recover |= _held[Recover] || _pressed[Recover];
@@ -226,8 +226,8 @@ const Look kLooks[kCount] = {
     shown[Throw] = foot && hud.throwables > 0;
     shown[NextThrow] = foot && hud.throwableKinds > 1;
     shown[Ammo] = gun && hud.ammoKinds > 1;
-    shown[Gadget] = foot && hud.gadgets > 0;
     shown[Scope] = gun && hud.scope && hud.scopeLevels > 1;
+    shown[Gadget] = foot && hud.gadgets > 0;
     shown[Boost] = shown[Handbrake] = drives;
     shown[Recover] = hud.driving && hud.stuck && !hud.film;
     shown[Accept] = shown[Decline] = hud.offer;
