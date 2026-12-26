@@ -31,6 +31,7 @@ void Bandit::takeOrders(Game& game, float dt) {
     const std::string group = self && self->actor ? self->actor->group : std::string();
     const CombatOrders* o = group.empty() ? nullptr : game.orders(group);
     most_ = o ? o->maxFirers : -1;
+    fair_ = !o || o->type != StageType::NoGoodwill;
     if (!o) {
         post_.reset(), charging_ = stays_ = false, stage_ = 0;
         return;
@@ -80,9 +81,17 @@ std::optional<Vec3> Bandit::fakeEnemy(Game& game) {
     return o ? game.sides().fakeEnemy(game.world(), entity_, o) : std::nullopt;
 }
 
+// How many may fire at the player at once where the level says nothing. A guess: the largest number that a level gives.
+constexpr int kFairFirers = 3;
+
 // Some groups take turns.
 bool Bandit::mayShoot(Game& game) const {
-    if (most_ < 0) return true;
+    if (most_ < 0) {
+        if (!fair_ || !foe_.isPlayer) return true;
+        int n = 0;
+        for (const std::unique_ptr<Bandit>& b : game.bandits()) n += b.get() != this && !b->dead() && b->firing_ > 0 && b->foe_.isPlayer;
+        return n < kFairFirers;
+    }
     const Entity* self = game.world().get(entity_);
     if (!self || !self->actor) return true;
     int n = 0;

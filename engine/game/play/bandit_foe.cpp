@@ -1,6 +1,8 @@
 // The part of Bandit that picks whom to fight: the player, or somebody of another side. See allegiance.h.
 #include "engine/game/play/bandit.h"
 
+#include <algorithm>
+
 #include "engine/game/play/game.h"
 
 namespace rage::game {
@@ -17,20 +19,28 @@ constexpr float kOnOthers = 0.35f;   // of the damage, between two of the level'
 
 }  // namespace
 
+Target* Bandit::machineOf(Game& game) const {
+    if (!foe_.machine) return nullptr;
+    const std::vector<Target*>& all = game.targets();
+    return std::find(all.begin(), all.end(), foe_.machine) != all.end() && foe_.machine->ofPlayer() ? foe_.machine : nullptr;
+}
+
 // Where the one it fights is now. Costs nothing for those who only know the player.
 void Bandit::watchFoe(Game& game, float dt) {
     World& world = game.world();
+    if (foe_.machine && !(foe_.machine = machineOf(game))) foeWait_ = 0;  // broken, or taken back
     if ((foeWait_ -= dt) <= 0) {
         foeWait_ = kLookAgain;
         const Entity* now = world.get(foe_.id);
         const bool usable = now && now->present() && now->actor && !now->actor->dead && game.hostile(entity_, foe_.id);
         const Vec3 from = eye();
-        float best = usable ? length(now->origin - motion_.feet) * kStay : 1e9f;
+        float best = foe_.machine ? length(foe_.machine->middle() - motion_.feet) * kStay : usable ? length(now->origin - motion_.feet) * kStay : 1e9f;
         EntityId pick = usable ? foe_.id : kNoEntity;
+        Target* machine = foe_.machine;
         const auto offer = [&](EntityId id, Vec3 feet, Vec3 at) {
             const float d = length(feet - motion_.feet);
             if (id == foe_.id || d >= best || d > kOtherRange || !game.solids().sees(from, at)) return;
-            best = d, pick = id;
+            best = d, pick = id, machine = nullptr;
         };
         if (!friendly_ && game.playerAlive() && foe_.id != world.player()) offer(world.player(), game.playerFeet(), game.playerEye());
         if (game.mixed())
@@ -38,14 +48,20 @@ void Bandit::watchFoe(Game& game, float dt) {
                 const Entity* e = b.get() == this || b->dead() ? nullptr : world.get(b->entity());
                 if (e && e->present() && game.hostile(entity_, b->entity())) offer(b->entity(), b->feet(), b->eye());
             }
+        // The player's machines, which is what they are for: they draw the fire.
+        if (!friendly_)
+            for (Target* t : game.targets()) {
+                const float d = t == machine || !t->ofPlayer() ? 1e9f : length(t->middle() - motion_.feet);
+                if (d < best && d < kOtherRange && game.solids().sees(from, t->middle())) best = d, machine = t, pick = kNoEntity;
+            }
         // The player is who everybody else waits for.
-        if (pick == kNoEntity && !friendly_) pick = world.player();
-        if (pick != foe_.id) {
-            foe_.id = pick, sees_ = false;
+        if (pick == kNoEntity && !machine && !friendly_) pick = world.player();
+        if (pick != foe_.id || machine != foe_.machine) {
+            foe_.id = pick, foe_.machine = machine, sees_ = false;
             if (fighting()) sinceSeen_ = 0;
         }
     }
-    foe_.isPlayer = foe_.id == world.player();
+    foe_.isPlayer = !foe_.machine && foe_.id == world.player();
     // Its orders name a spot to fire at. Whoever comes near or has been seen is more important.
     const bool real = fighting() && !foe_.spot && (sees_ || sinceSeen_ < 3);
     const float near = foe_.isPlayer && game.playerAlive() ? length(game.playerFeet() - motion_.feet) : 1e9f;
@@ -66,6 +82,11 @@ void Bandit::watchFoe(Game& game, float dt) {
     if (foe_.isPlayer) {
         foe_.feet = game.playerFeet(), foe_.eye = game.playerEye(), foe_.velocity = game.playerVelocity();
         foe_.alive = game.playerAlive(), foe_.low = game.playerCrouching();
+    } else if (foe_.machine) {
+        const Vec3 middle = foe_.machine->middle(), feet = middle - Vec3{0, 0, 0.8f * foe_.machine->radius()};
+        foe_.velocity = foe_.alive && lengthSq(feet - foe_.feet) < 40 * 40 ? (feet - foe_.feet) * (1 / std::max(dt, 1e-3f)) : Vec3{};
+        foe_.feet = feet, foe_.eye = middle + Vec3{0, 0, 0.3f * foe_.machine->radius()};
+        foe_.alive = true, foe_.low = false;
     } else if (Bandit* b = game.banditAt(foe_.id)) {
         foe_.feet = b->feet(), foe_.eye = b->eye(), foe_.velocity = b->velocity();
         foe_.alive = !b->dead(), foe_.low = false;
@@ -74,7 +95,7 @@ void Bandit::watchFoe(Game& game, float dt) {
     }
     world.setEnemy(entity_, fighting() ? foe_.id : kNoEntity);
     // The player's fights are heard anyway, see Game::noise.
-    if (foe_.isPlayer || !foe_.alive || !fighting()) {
+    if (foe_.isPlayer || foe_.machine || !foe_.alive || !fighting()) {
         callWait_ = 0;
     } else if ((callWait_ -= dt) <= 0) {
         callWait_ = kCallAgain;
@@ -89,7 +110,7 @@ void Bandit::turnOn(Game& game, EntityId who) {
     const Entity* other = game.world().get(who);
     if (dead() || fighting() || sits_ || dropping_ || state_ == State::Enter || who == game.world().player()) return;
     if (!self || !self->present() || !other || !other->present() || !game.hostile(entity_, who)) return;
-    foe_.id = who, foeWait_ = kLookAgain;
+    foe_.id = who, foe_.machine = nullptr, foeWait_ = kLookAgain;
     lastKnown_ = other->origin, sinceSeen_ = 0;
     enter(game, State::Notice);
 }
@@ -98,6 +119,14 @@ void Bandit::turnOn(Game& game, EntityId who) {
 bool Bandit::meets(Game& game, Vec3 from, Vec3 to, float width, float* along, const HitBox** box) {
     if (foe_.spot) return false;
     if (foe_.isPlayer) return game.playerOn(from, to, width, along);
+    if (foe_.machine) {
+        const Target* t = machineOf(game);
+        float fraction = 1;
+        Vec3 normal;
+        if (!t || !t->hitBy(from, to, fraction, normal)) return false;
+        if (along) *along = fraction * length(to - from);
+        return true;
+    }
     Bandit* b = game.banditAt(foe_.id);
     BodyHit hit;
     if (!b || b->dead() || !b->hitBy(from, to, hit)) return false;
@@ -111,6 +140,9 @@ void Bandit::wound(Game& game, float damage, Vec3 from, const HitBox* box) {
     if (foe_.isPlayer) {
         game.hurtPlayer(damage, from, entity_);
         foe_.alive = game.playerAlive();
+    } else if (foe_.machine) {
+        if (Target* t = machineOf(game)) game.strikeTarget(*t, {damage, kHarmHealth}, t->middle(), normalize(t->middle() - from), entity_);
+        foe_.alive = machineOf(game) != nullptr;
     } else if (Bandit* b = game.banditAt(foe_.id); b && !b->dead()) {
         game.strikeBody(*b, box, damage * kOnOthers, b->chest(), normalize(b->chest() - from), entity_);
         foe_.alive = !b->dead();

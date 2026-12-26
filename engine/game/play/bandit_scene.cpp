@@ -84,7 +84,7 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
         if (s.entity.empty() || isPlayer(s.entity)) {
             told_.knows = true;
         } else if (const Entity* e = at(s.entity); e && game.hostile(entity_, e->id)) {
-            foe_.id = e->id, foe_.isPlayer = false, foe_.alive = true, foe_.feet = e->origin;
+            foe_.id = e->id, foe_.machine = nullptr, foe_.isPlayer = false, foe_.alive = true, foe_.feet = e->origin;
             told_.knows = true;
         }
         // To look for somebody is all it is to do from now on. So it is once a fight may end this.
