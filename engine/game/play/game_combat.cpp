@@ -277,6 +277,20 @@ const Entity* Game::container(Vec3 eye, Vec3 ahead) const {
 
 // ---- Using it.
 
+void Game::lowerHands(const GameInput& in) {
+    const Entity* e = people_ && people_->usable() != kNoEntity ? world_->get(people_->usable()) : nullptr;
+    const bool fight = std::any_of(parts_.begin(), parts_.end(), [](const auto& p) { return p->fighting(); }) ||
+                       std::any_of(bandits_.begin(), bandits_.end(), [&](const auto& b) {
+                           const Entity* foe = b->dead() || !b->threatens() ? nullptr : world_->get(b->entity());
+                           return foe && foe->present();
+                       });
+    // A moment longer, so that they do not go up and down between two people.
+    friendFor_ = e && e->present() ? 1.2f : std::max(0.0f, friendFor_ - kStep);
+    readyFor_ = in.fire || in.aim || in.reload || in.melee || in.throwItem || in.nextWeapon || in.previousWeapon || in.weapon >= 0 || fight ? 2 : std::max(0.0f, readyFor_ - kStep);
+    const bool low = friendFor_ > 0 && readyFor_ <= 0;
+    lowered_ = clampf(lowered_ + (low ? kStep / 0.35f : -kStep / 0.2f), 0, 1);
+}
+
 void Game::useWeapons(const GameInput& in) {
     grenadeWait_ -= kStep;
     const bool free = ride_.empty();
