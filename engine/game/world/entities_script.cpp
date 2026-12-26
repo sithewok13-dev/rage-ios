@@ -57,6 +57,7 @@ public:
     void use(World& world, Entity& self, EntityId) override {
         if (laid_) return;
         laid_ = true;
+        world.emit(Type::Signal, self.id, world.player(), kChargeLaid, {}, float(acts_.back().at));
         play(world, self);
     }
     void state(StateIo& io) override { io.io(laid_); }

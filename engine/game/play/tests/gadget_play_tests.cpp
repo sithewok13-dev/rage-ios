@@ -62,6 +62,7 @@ TEST(a_turret_fights_for_the_player_and_can_be_taken_back) {
     CHECK(r.hud().gadgets == 2);
     r.press(&GameInput::gadget);
     CHECK(r.logged("put down deployable/turret") == 1 && r.hud().gadgets == 1);
+    CHECK(!r.game->useItem("deployable/turret") && r.hud().gadgets == 1);  // not into the first one
     CHECK(!r.bandit("guy").dead());
     r.run(8);
     CHECK(r.bandit("guy").dead() && r.logged("hit guy") == 0);  // the player did not do it

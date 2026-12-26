@@ -78,6 +78,13 @@ Offer Shop::offer(const Goods& g) const {
     return o;
 }
 
+// Never more than they cost him, or his discount would be a way to make money out of nothing.
+int Shop::worth(const Goods& g, int count) const {
+    double each = double(g.sellPrice) / g.sellBundle;
+    if (g.price > 0) each = std::min(each, double(g.price) * (1 - double(clothesOf(decls_, purse_.items()).discount)) / g.bundle);
+    return int(std::min(each * count + 1e-6, 1e9));
+}
+
 Offer Shop::bid(const Goods& g) const {
     Offer o;
     o.goods = g;
@@ -85,7 +92,7 @@ Offer Shop::bid(const Goods& g) const {
     o.count = std::min(g.sellBundle, o.have);
     o.money = kDollars;
     // Less than a bundle brings its share.
-    o.cost = int(int64_t(g.sellPrice) * o.count / g.sellBundle);
+    o.cost = worth(g, o.count);
     return o;
 }
 
@@ -93,7 +100,12 @@ std::vector<Offer> Shop::buying() const {
     std::vector<Offer> out;
     Goods g;
     for (const std::string& i : stockOf(merchant_, jobs_, purse_))
-        if (readGoods(decls_, i, g) && g.price > 0 && !g.name.empty()) out.push_back(offer(g));
+        if (readGoods(decls_, i, g) && g.price > 0 && !g.name.empty()) {
+            Offer o = offer(g);
+            // Nobody can win enough for it as long as the races are closed; see Campaign::makeStory.
+            if (o.state == Offer::State::TooDear && o.money == kCertificates && i.find("/weapons_rocket_launchers") != std::string::npos) continue;
+            out.push_back(std::move(o));
+        }
     return out;
 }
 
@@ -123,7 +135,7 @@ bool Shop::sell(const std::string& item, bool all) {
     Goods g;
     if (!readGoods(decls_, item, g) || g.sellPrice <= 0) return false;
     Offer o = bid(g);
-    if (all) o.count = o.have, o.cost = int(std::min<int64_t>(int64_t(g.sellPrice) * o.have / g.sellBundle, 1000000000));
+    if (all) o.count = o.have, o.cost = worth(g, o.have);
     if (o.count <= 0 || o.cost <= 0 || !purse_.take(g.item, o.count)) return false;
     purse_.give(kDollars, o.cost);
     return true;

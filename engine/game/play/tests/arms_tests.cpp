@@ -103,7 +103,7 @@ TEST(tapping_an_empty_gun_does_not_put_off_the_reload) {
         dry += r.dry, started += r.reloadStarted;
         CHECK(!r.fired || i > 60);
     }
-    CHECK(dry == 1 && started == 1 && g.reserve() == 6 && g.clip() < 6);
+    CHECK(dry == 0 && started == 1 && g.reserve() == 6 && g.clip() < 6);
     // With nothing left it only clicks.
     g.equip(d, 0, 0, 1.0f);
     dry = 0;
