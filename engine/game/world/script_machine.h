@@ -17,6 +17,8 @@
 //   "script color"          text2 = red, green, blue
 //   "script light"          value 1: on
 //   "script hide hud"       of the player: nothing is written over the picture from here on
+//   "script highlight"      value 1: it is to be seen that something can be done with it
+//   "throw"                 text2 = its speed: x, y, z
 #pragma once
 #include <memory>
 #include <string>
