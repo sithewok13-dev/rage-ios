@@ -1,5 +1,6 @@
 #include "engine/game/play/campaign.h"
 
+#include <algorithm>
 #include <ctime>
 #include <filesystem>
 
@@ -114,8 +115,14 @@ std::string Campaign::missingText(const std::string& file) {
     return "The file " + file + " is missing. Copy it from the game's folder to the same place in the Rage folder here.";
 }
 
+bool Campaign::finished(const std::string& map) {
+    static const char* const all[] = {"wasteland1", "ghost_hideout", "dam_facility", "wellspring", "scientist"};
+    return std::any_of(std::begin(all), std::end(all), [&](const char* m) { return map == std::string("game/wasteland1/") + m; });
+}
+
 std::function<std::string(const std::string& map)> Campaign::wayCheck() const {
     return [this](const std::string& map) {
+        if (!finished(map)) return std::string("This place is not finished yet. The way there opens in a later version of the app.");
         const std::string file = missingFor(map);
         return file.empty() ? std::string() : missingText(file);
     };

@@ -175,6 +175,17 @@ bool NavMesh::build(const AasFile& file, std::string& error) {
             }
         }
     }
+
+    islands_.resize(areas_.size());
+    for (uint32_t i = 0; i < islands_.size(); ++i) islands_[i] = i;
+    const auto root = [&](uint32_t i) {
+        while (islands_[i] != i) i = islands_[i] = islands_[islands_[i]];
+        return i;
+    };
+    for (uint32_t i = 0; i < areas_.size(); ++i)
+        for (uint32_t k = 0; k < areas_[i].linkCount; ++k)
+            if (const Link& l = links_[areas_[i].firstLink + k]; l.move != NavMove::Traversal) islands_[root(i)] = root(l.to);
+    for (uint32_t i = 0; i < islands_.size(); ++i) islands_[i] = root(i);
     return true;
 }
 

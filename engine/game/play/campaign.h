@@ -64,6 +64,9 @@ public:
 
     // The file without which there is nothing to see of a level, as "virtualtextures/wasteland1.pages", or empty.
     std::string missingFor(const std::string& map) const;
+    // Levels that can be played from one end to the other. The way into any other is closed in the campaign; looking at
+    // it from the list of levels is still possible, and a game that was saved there goes on.
+    static bool finished(const std::string& map);
     std::function<std::string(const std::string& map)> wayCheck() const;
     // For people.
     static std::string missingText(const std::string& file);

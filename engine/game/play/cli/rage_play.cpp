@@ -51,6 +51,7 @@ const char* kUsage =
     "  give ITEM [N]               \"weapon/regimeshotgun\", \"throwable/wingstick\"\n"
     "  useitem ITEM                a turret is put up, an infusion is taken\n"
     "  page | press ID             what an open shop shows, and its buttons\n"
+    "  close                       leave the shop, if one is open\n"
     "  weapon NAME|next            and waits until it is in the hands\n"
     "  place X Y Z YAW             put the player somewhere\n"
     "  go ENTITY|X,Y,Z [SECONDS]   the bot walks there and fights on the way\n"
@@ -88,6 +89,7 @@ const char* kUsage =
     "  trigger ENTITY              as if the level set it off\n"
     "  until TEXT [SECONDS]        do nothing until a line with it turns up in the log\n"
     "  state                       print health, ammunition, mission and bandits\n"
+    "  about [DISTANCE [1]]        print what can be used, or everything\n"
     "  who | things                print who can be talked to, and what the player has\n"
     "  follow [SECONDS [FIGHT]]    walk where the arrow leads, as a person would\n"
     "  arrow [SECONDS]             the same all the way, with the vehicle where the arrow leads to it\n"
@@ -516,6 +518,9 @@ int main(int argc, char** argv) {
             const std::string id = word();
             if (Screen* screen = s.game->screen()) screen->page({874, 402}), screen->press(id);
             else fail("press " + id + ": nothing is open");
+        } else if (c == "close") {
+            if (Screen* screen = s.game->screen()) screen->page({874, 402}), screen->press("close");
+            run(0.3f, {});
         } else if (c == "page") {
             if (Screen* screen = s.game->screen()) {
                 for (const Widget& w : screen->page({874, 402}).widgets)
@@ -623,13 +628,23 @@ int main(int argc, char** argv) {
         } else if (c == "talk") {
             const double end = s.game->seconds() + double(number(60));
             People* people = s.game->people();
+            // Turn to whoever the arrow led to.
+            run(0.1f, {});
+            if (people && people->usable() == kNoEntity && !people->offer() && people->subtitle().text.empty()) {
+                EntityId who = kNoEntity;
+                float best = 260;
+                for (const Entity& e : s.game->world().entities())
+                    if (const Person* p = e.present() ? people->find(e.id) : nullptr)
+                        if (const float d = length(p->head() - s.game->playerEye()); d < best) best = d, who = e.id;
+                for (int n = 0; who != kNoEntity && n < 300 && people->usable() == kNoEntity && people->find(who); ++n) s.step(s.bot->meet(people->find(who)->head()));
+            }
             // The first thing said may only be a greeting.
             int quiet = 0;
             bool spoke = false;
-            while (people && !people->offer() && s.game->seconds() < end && quiet < 3) {
+            while (people && !people->offer() && s.game->seconds() < end && quiet < (spoke ? 3 : 6)) {
                 const bool talking = !people->subtitle().text.empty();
                 spoke |= talking, quiet = talking ? 0 : quiet + 1;
-                if (quiet == 2) press(&GameInput::use);
+                if (quiet == 2 || quiet == 5) press(&GameInput::use);
                 run(0.55f, {});
             }
             if (!spoke) fail("talk: nobody says anything"), s.state();
@@ -827,6 +842,15 @@ int main(int argc, char** argv) {
             s.waitingFor.clear();
         } else if (c == "state") {
             s.state();
+        } else if (c == "about") {
+            const float most = number(500);
+            const bool all = number(0) > 0;
+            for (const Entity& e : s.game->world().entities()) {
+                const char* const offer = e.present() ? s.game->world().promptOf(e) : nullptr;
+                Vec3 at = e.origin;
+                place(e.name, at);
+                if (const float d = length(at - s.game->playerFeet()); (offer || all) && e.present() && d < most) std::printf("          %s: %s at (%.0f %.0f %.0f), %.0f away\n", e.name.c_str(), offer ? offer : e.className.c_str(), double(at.x), double(at.y), double(at.z), double(d));
+            }
         } else if (c == "who") {
             for (const Entity& e : s.game->world().entities())
                 if (const std::string talks = e.fields.text("aiEditable.interactions.playerInteraction"); e.present() && !talks.empty() && s.game->people() && s.game->people()->find(e.id)) {
@@ -836,14 +860,14 @@ int main(int argc, char** argv) {
         } else if (c == "follow") {
             const double end = s.game->seconds() + double(number(120));
             const bool fight = number(1) > 0;
-            while (!atGoal() && s.game->seconds() < end) along(fight);
+            while (!atGoal() && s.game->seconds() < end && !s.game->leaving()) along(fight);
             s.step({});
             if (!atGoal()) fail("follow: did not arrive"), s.state();
         } else if (c == "arrow") {
             // The whole way: to the vehicle if the arrow leads there first, along the road, and the rest on foot.
             const double end = s.game->seconds() + double(number(300));
             run(0.6f, {});
-            while (s.game->seconds() < end) {
+            while (s.game->seconds() < end && !s.game->leaving()) {
                 const HudState h = s.game->hud();
                 if (!h.way) break;
                 if (s.game->driving()) {
@@ -862,6 +886,11 @@ int main(int argc, char** argv) {
             }
             if (!s.game->hud().way || s.game->driving() || !atGoal()) fail("arrow: did not arrive"), s.state();
         } else if (c == "route") {
+            if (s.campaign) {
+                const Objective o = s.campaign->story().objective(s.game->world());
+                const Entity* e = s.game->world().get(o.entity);
+                std::printf("          to %s at (%.0f %.0f %.0f), job %s\n", o.hasPlace ? e ? e->name.c_str() : "a place" : "nowhere", double(o.place.x), double(o.place.y), double(o.place.z), o.job.c_str());
+            }
             for (const Vec3& p : s.game->guide().line()) std::printf("          by (%.0f %.0f %.0f)\n", double(p.x), double(p.y), double(p.z));
         } else if (c == "things") {
             for (const Game::Thing& t : s.game->things()) std::printf("          %3d %s%s (%s)\n", t.count, t.name.c_str(), t.held ? ", in hand" : "", t.item.c_str());

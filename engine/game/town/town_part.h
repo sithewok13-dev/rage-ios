@@ -21,7 +21,7 @@ Purse purseOf(Game& game);
 void addTownNeeds(DeclLibrary& decls, const Field& entity, std::vector<std::string>& items);
 std::string deployedModel(DeclLibrary& decls, const std::string& item);  // empty if it is not a gun to put up
 
-// Whether the game knows yet what to do with it. What it does not know can be had all the same.
+// Whether the game knows yet what to do with it. What it does not know is neither for sale nor on the workbench.
 bool hasUse(DeclLibrary& decls, const std::string& item);
 
 }  // namespace rage::game

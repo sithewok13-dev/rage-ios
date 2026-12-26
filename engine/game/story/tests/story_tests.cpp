@@ -388,6 +388,50 @@ TEST(the_objective_leads_there_and_back) {
     CHECK(o.noteKey == "#back" && o.hasPlace && o.entity == r.world->find("ann")->id);
 }
 
+TEST(the_objective_leads_to_who_helps_with_a_job) {
+    Rig r;
+    const auto noted = [&](const std::string& job, const std::string& more) {
+        r.files["job/jobs/" + job] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/" + job + "\"; } readyJobNotes = { num = 1; item[0] = \"note/done\"; }"
+                                     " readyJobNotesRemove = { num = 2; item[0] = \"note/" + job + "\"; item[1] = \"note/late\"; } } " + more + " } }";
+        for (const char* n : {job.c_str(), "done", "late"})
+            r.files["jobnotes/note/" + std::string(n)] = "{ edit = { jobDeclReference = \"jobs/" + job + "\"; hudInformation = \"#" + n + "\"; } }";
+    };
+    const auto person = [&](const std::string& name, const std::string& does, const std::string& sells = "") {
+        r.files["aiplayerinteraction/talk/" + name] = "{ edit = { interactList = { num = 1; item[0] = { interactName = \"Talk\"; messageVO = \"vo/talk\"; " + does + " } } } }";
+        r.files["map/town"] += entity(name, "idAI2", at(300, 300) + "npcName = \"#" + name + "\"; aiEditable = { interactions = { playerInteraction = \"talk/" + name + "\"; " + sells + "} }");
+    };
+    // Whoever has suits to choose from.
+    noted("dress", "completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; } }");
+    person("tailor", "oneOffClothesInteraction = { jobToSetReady = \"jobs/dress\"; clothingData = { num = 1; item[0] = { clothing = \"suit/red\"; } } }");
+    // Whoever sells what brings the thing, or has the races that pay for it.
+    person("smith", "", "conditionalMerchantInventory = { num = 1; item[0] = { merchantInventoryList = { num = 1; item[0] = \"inventory/vehicleupgrades/gun\"; } } } ");
+    person("racer", "raceCircuits = { num = 1; item[0] = \"circuit_a\"; }");
+    person("elder", "");
+    r.files["vehicleupgrade/inventory/vehicleupgrades/gun"] =
+        "{ edit = { price = 10; giveItemsOnRecieveWithCount = { num = 1; item[0] = { item = \"inventory/proof\"; count = 1; } } } }";
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/dress", JobState::Accepted);
+    Objective o = r.story.objective(*r.world);
+    CHECK(o.noteKey == "#dress" && o.hasPlace && o.entity == r.world->find("tailor")->id);
+    r.world->applyJob("jobs/dress", JobState::Completed);
+
+    noted("arm", "completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; inventoryDecl = \"inventory/proof\"; count = 1; } }"
+                 " doesFakeJob = true; fakeJobCompleteNPC = \"#elder\"; completeNPCName = \"#ann\";");
+    r.world->applyJob("jobs/arm", JobState::Accepted);
+    CHECK(r.story.objective(*r.world).entity == r.world->find("smith")->id);
+    r.world->jobs().giveNote("note/late");
+    CHECK(r.story.objective(*r.world).entity == r.world->find("racer")->id);
+    r.story.give("inventory/currency/race_certificates", 10);
+    CHECK(r.story.objective(*r.world).entity == r.world->find("smith")->id);
+    // Then to the one it sends on to. A note about what is over by then does not count, however late it comes.
+    r.world->applyJob("jobs/arm", JobState::ReadyToTurnIn);
+    r.world->jobs().giveNote("note/arm");
+    r.world->jobs().giveNote("note/late");
+    o = r.story.objective(*r.world);
+    CHECK(o.noteKey == "#done" && o.entity == r.world->find("elder")->id);
+}
+
 TEST(a_save_between_two_levels) {
     Rig r;
     r.story.newGame("town", "spot_a");

@@ -16,6 +16,28 @@ RoadNetwork bend() {
     n.build({{"up", {{{0, 0, 0}}, {{0, 5000, 0}}, {{0, 10000, 0}}}}, {"over", {{{0, 10000, 0}}, {{10000, 10000, 0}}}}, {"down", {{{10000, 10000, 0}}, {{10000, 0, 0}}}}});
     return n;
 }
+// Two rooms side by side with a wall between them, which their floors do not cross.
+NavMesh twoRooms() {
+    AasFile f;
+    f.settings.bounds.min = {-24, -24, 0}, f.settings.bounds.max = {24, 24, 96};
+    f.settings.maxStepHeight = 18, f.settings.groundSpeed = 250;
+    f.planes = {{}, {1, 0, 0, 0}};
+    f.vertices = {{-1000, -500, 0}, {-1000, 500, 0}, {-30, 500, 0}, {-30, -500, 0}, {30, -500, 0}, {30, 500, 0}, {1000, 500, 0}, {1000, -500, 0}};
+    f.edges.resize(1), f.edgeRefs.push_back(0);
+    for (uint32_t i = 0; i < 8; ++i) {
+        AasEdge e;
+        e.v[0] = i, e.v[1] = i % 4 == 3 ? i - 3 : i + 1, e.flags = 1;
+        f.edges.push_back(e), f.edgeRefs.push_back(int32_t(i + 1));
+    }
+    f.areas.resize(3);
+    for (uint32_t a = 1; a < 3; ++a) f.areas[a].contents = 8, f.areas[a].flags = 2, f.areas[a].firstEdge = a * 4 - 3, f.areas[a].numEdges = 4;
+    f.nodes.resize(2);
+    f.nodes[1].plane = 1, f.nodes[1].child[0] = -2, f.nodes[1].child[1] = -1;
+    NavMesh out;
+    std::string error;
+    CHECK(out.build(f, error));
+    return out;
+}
 bool flat(Vec3, float& z) { return z = 3, true; }
 }  // namespace
 
@@ -85,4 +107,18 @@ TEST(no_way_is_said_to_be_none) {
     CHECK(length(g.ahead({200, 300, 0}, 200) - Vec3{400, 300, 0}) < 1);
     g.clear();
     CHECK(g.line().empty() && length(g.ahead({1, 2, 3}, 5) - Vec3{1, 2, 3}) < 1e-3f);
+}
+
+TEST(the_way_leads_through_a_door_that_the_floor_does_not_cross) {
+    const NavMesh nav = twoRooms();
+    WayGuide g;
+    g.plan(RoadNetwork(), nav, {-500, -300, 0}, {600, -300, 0}, false, flat);
+    CHECK(!g.known());
+    g.doors({{0, 5000, 0}, {0, 400, 0}, {0, 100, 0}});  // the first is somewhere else, the second a detour
+    g.plan(RoadNetwork(), nav, {-500, -300, 0}, {600, -300, 0}, false, flat);
+    CHECK(g.known() && std::any_of(g.line().begin(), g.line().end(), [](Vec3 p) { return length(p - Vec3{0, 100, 0}) < 1; }) && g.length() < 1500);
+    CHECK(length(g.line().back() - Vec3{600, -300, 0}) < 1);
+    // In the same room no door is needed.
+    g.plan(RoadNetwork(), nav, {500, 300, 0}, {600, -300, 0}, false, flat);
+    CHECK(g.known() && g.length() < 700);
 }

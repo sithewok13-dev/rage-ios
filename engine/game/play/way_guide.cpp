@@ -13,6 +13,7 @@ constexpr float kLevel = 110;
 constexpr float kOffRoad = 6000;   // from the road to the goal, or to the road
 constexpr float kSnap = 200;       // the goal may be a thing on a table
 constexpr float kNear = 260;       // the end of the floor to the goal
+constexpr float kDoorStep = 60;    // from the middle of a door to where one stands before and behind it
 constexpr float kLadderSnap = 60, kStandOff = 36, kPlatform = 500, kFromLadder = 4000;
 constexpr float kLift = 5;         // of the marks over the ground
 
@@ -30,6 +31,29 @@ bool WayGuide::onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>&
     if (!path.points.empty() && flat(path.points.back().position - to) < kNear && std::fabs(path.points.back().position.z - to.z) < 120) there = true;
     for (const NavPoint& p : path.points) out.push_back(p.position);
     return there;
+}
+
+bool WayGuide::byDoor(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& out) {
+    if (nav.empty() || doors_.empty()) return false;
+    const NavHit a = nav.nearest(from, kSnap);
+    if (!a) return false;
+    std::vector<Vec3> best, here, there;
+    float shortest = 1e30f;
+    for (const Vec3& door : doors_)
+        for (int side = 0; side < 4; ++side) {
+            const Vec3 d = side < 2 ? Vec3{side ? -kDoorStep : kDoorStep, 0, 0} : Vec3{0, side > 2 ? -kDoorStep : kDoorStep, 0};
+            const NavHit before = nav.nearest(door - d, kDoorStep), behind = nav.nearest(door + d, kDoorStep);
+            if (!before || !behind || nav.island(before.area) != nav.island(a.area) || nav.island(behind.area) == nav.island(a.area)) continue;
+            here.clear(), there.clear();
+            if (!onFoot(nav, from, before.position, here) || !onFoot(nav, behind.position, to, there)) continue;
+            here.push_back(door), here.insert(here.end(), there.begin(), there.end());
+            float l = 0;
+            for (size_t i = 1; i < here.size(); ++i) l += rage::length(here[i] - here[i - 1]);
+            if (l < shortest) shortest = l, best = here;
+        }
+    if (best.empty()) return false;
+    out = std::move(best);
+    return true;
 }
 
 bool WayGuide::byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving) {
@@ -129,6 +153,7 @@ void WayGuide::planTo(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, V
     if (!driving && (roads.empty() || flat(to - from) < kWalkTo)) {
         std::vector<Vec3> walk;
         known_ = onFoot(nav, from, to, walk);
+        if (!known_ && byDoor(nav, from, to, walk)) known_ = true;
         if (known_ || roads.empty()) line_ = std::move(walk);
     }
     const bool close = flat(to - from) < kDirect && std::fabs(to.z - from.z) < kLevel;  // not on the floor above
