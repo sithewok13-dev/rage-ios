@@ -114,6 +114,23 @@ TEST(a_dead_lever_leads_to_the_breaker_that_powers_it) {
     CHECK(o.find(r.world, *r.world.find("gate"), {}) == r.world.find("breaker_1")->id);
 }
 
+// What has to be shot, or taken, or looked at from the right place, opens things as well as a switch does.
+TEST(not_only_switches_open_things) {
+    test::Rig r;
+    CHECK(r.load(entity("wall", "idDynamicEntity", at(500, 0, 0)) + entity("gone", "idTarget_Hide", targets({"wall"})) + entity("tank", "idProp_Breakable", at(100, 0, 0) + "health = 5;" + targets({"gone"})) +
+                 entity("rubble", "idDynamicEntity", at(500, 500, 0)) + entity("away", "idTarget_Hide", targets({"rubble"})) + entity("launcher", "idProp_Moveable", at(200, 0, 0) + "inventoryDecl = \"weapon/a\";" + targets({"away"})) +
+                 entity("gate", "idDynamicEntity", at(900, 0, 0)) + entity("falls", "idTarget_Hide", targets({"gate"})) + entity("spot", "idTrigger_Facing", at(300, 0, 0) + kBox + "facingTarget = \"gate\";" + targets({"falls"}))));
+    r.steps(2);
+    const Openers o;
+    const auto by = [&](const char* name) {
+        const Entity* e = r.world.get(o.find(r.world, *r.world.find(name), {}));
+        return e ? e->name : std::string();
+    };
+    CHECK(by("wall") == "tank" && by("rubble") == "launcher" && by("gate") == "spot");
+    r.world.setHidden(r.world.find("tank")->id, true);
+    CHECK(by("wall").empty());
+}
+
 TEST(a_gate_in_the_open_is_opened_at_its_console) {
     test::Rig r;
     r.world.registerScript("big_gate", [] { return std::make_unique<EntityLogic>(); });

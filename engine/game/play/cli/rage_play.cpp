@@ -1536,12 +1536,38 @@ int main(int argc, char** argv) {
             if (!atGoal()) fail("follow: did not arrive"), s.state();
         } else if (c == "arrow") {
             // The whole way: to the vehicle if the arrow leads there first, along the road, and the rest on foot.
+            int inVain = 0;
+            // From some place only the bomb car goes on: that is as far as the arrow leads on foot.
+            Vec3 stood = s.game->playerFeet();
+            double stoodFrom = s.game->seconds();
+            bool byCar = false;
             const double end = s.game->seconds() + double(number(300));
             run(0.6f, {});
             while (before(end) && !s.game->leaving()) {
-                // The way may still be looked for.
-                for (int n = 0; n < 40 && !s.game->hud().way && s.game->playerAlive(); ++n) run(0.5f, {});
+                // Whoever falls gets up again further back.
+                if (!s.game->playerAlive() || s.game->phase() != Game::Phase::Playing) {
+                    run(0.5f, {});
+                    continue;
+                }
+                // The way may still be looked for, or somebody has to die first.
+                for (int n = 0; n < 40 * 60 && !s.game->hud().way && s.game->hud().foe.empty() && s.game->playerAlive(); ++n) {
+                    const Bandit* b = s.game->driving() ? nullptr : s.bot->nearest(true);
+                    if (b && n % 240 == 60 && s.game->hud().clip == 0 && s.game->hud().reserve == 0) s.game->selectWeapon("weapon/fists");
+                    GameInput in;
+                    if (b) in = s.bot->toward(b->feet());
+                    else if (n > 5 * 60 && n % 300 < 30) in.forward = -1, in.jump = n % 300 == 0;  // off what one has climbed
+                    s.bot->rearm(in);  // it may have found rounds since
+                    s.step(in);
+                }
                 const HudState h = s.game->hud();
+                if (!h.foe.empty()) {
+                    // Whoever has fired everything gets the next rocket from the dispenser.
+                    const Entity* rockets = nullptr;
+                    for (const Entity& e : s.game->world().entities())
+                        if (e.present() && e.fields.text("scriptObject.type") == "rocket_dispenser") rockets = &e;
+                    s.step(rockets && h.clip == 0 && h.reserve == 0 ? s.bot->reach(s.game->gripOf(*rockets)) : s.bot->foe(h));
+                    continue;
+                }
                 if (!h.way) break;
                 if (!s.game->driving() && s.bot->carried()) {
                     run(0.1f, {});
@@ -1554,12 +1580,25 @@ int main(int argc, char** argv) {
                     const Vec3 grip = s.game->gripOf(*lever), d = grip - s.game->playerFeet();
                     s.step(length(Vec3{d.x, d.y, 0}) > 80 ? s.bot->straight(grip) : s.bot->reach(grip));
                     if (s.game->wayLever() == kNoEntity) run(5, {});  // off it goes
+                } else if (const Entity* e = s.game->world().get(s.game->wayOpener()); e && Openers::shot(*e) && length(e->origin - s.game->playerFeet()) < 900) {
+                    // From somewhere not too near, or else a little further along. Of several that do the same, the next one
+                    // if that was in vain.
+                    std::vector<EntityId> same{e->id};
+                    for (const Entity& o : s.game->world().entities())
+                        if (o.id != e->id && Openers::shot(o) && o.targets == e->targets) same.push_back(o.id);
+                    const EntityId id = same[size_t(inVain++) % same.size()], opener = e->id;
+                    Vec3 thing = s.game->world().get(id)->origin, from;
+                    const double until = std::min(end, s.game->seconds() + 12);
+                    if (!s.bot->sightOf(thing, from)) along(true);
+                    else while (s.game->wayOpener() == opener && before(until) && s.game->playerAlive()) s.step(s.bot->shootAt(thing, from));
                 } else if (s.game->wayOnto()) {
                     s.step(s.bot->straight(*s.game->wayOnto()));
                 } else if (const Entity* opener = s.game->world().get(s.game->wayOpener()); opener && s.game->world().promptOf(*opener) && length(opener->origin - s.game->playerFeet()) < 160) {
                     // It has to be looked at.
                     if (h.prompt.empty()) s.step(s.bot->reach(s.game->gripOf(*opener)));
                     else press(&GameInput::use), run(5, {});
+                } else if (const Entity* key = s.game->world().get(s.game->wayKey()); key && s.game->wayOpener() == kNoEntity && length(key->origin - s.game->playerFeet()) < 160) {
+                    s.step(s.bot->reach(s.game->gripOf(*key)));
                 } else if (atGoal() && s.game->wayOpener() != kNoEntity) {
                     // Right into it, or it is to be used.
                     if (!h.prompt.empty()) press(&GameInput::use), run(1, {});
@@ -1582,10 +1621,16 @@ int main(int argc, char** argv) {
                     press(&GameInput::use);
                     if (!s.game->driving()) along(false);
                 } else {
+                    if (length(s.game->playerFeet() - stood) > 60) stood = s.game->playerFeet(), stoodFrom = s.game->seconds();
+                    const Objective o = s.campaign ? s.campaign->story().objective(s.game->world()) : Objective();
+                    const Entity* waits = s.game->world().get(o.entity);
+                    byCar = waits && waits->className == "idTrigger_RcBombcar_Damage" && s.game->wayKey() == kNoEntity && s.game->wayOpener() == kNoEntity && length(o.place - stood) < 2500 &&
+                            s.game->seconds() - stoodFrom > 5;
+                    if (byCar) break;
                     along(true);
                 }
             }
-            if (!s.game->leaving() && (!s.game->hud().way || s.game->driving() || !atGoal())) fail("arrow: did not arrive"), s.state();
+            if (!s.game->leaving() && (!s.game->hud().way || s.game->driving() || (!atGoal() && !byCar))) fail("arrow: did not arrive"), s.state();
         } else if (c == "fetch") {
             // What the arrow leads to, and what has to be opened for it.
             const double end = s.game->seconds() + double(number(20));
@@ -1604,6 +1649,7 @@ int main(int argc, char** argv) {
                 const Entity* e = s.game->world().get(o.entity);
                 std::printf("          to %s at (%.0f %.0f %.0f), job %s\n", o.hasPlace ? e ? e->name.c_str() : "a place" : "nowhere", double(o.place.x), double(o.place.y), double(o.place.z), o.job.c_str());
             }
+            if (const Entity* key = s.game->world().get(s.game->wayKey())) std::printf("          first to %s\n", key->name.c_str());
             if (const Entity* opener = s.game->world().get(s.game->wayOpener())) std::printf("          first to %s\n", opener->name.c_str());
             if (const Entity* lever = s.game->world().get(s.game->wayLever())) std::printf("          by using %s\n", lever->name.c_str());
             if (const auto on = s.game->wayOnto()) std::printf("          onto what stands at (%.0f %.0f %.0f)\n", double(on->x), double(on->y), double(on->z));

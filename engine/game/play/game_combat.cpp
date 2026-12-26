@@ -823,10 +823,10 @@ void Game::strikeTarget(Target& what, const Harm& full, Vec3 at, Vec3 direction,
 }
 
 void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by, uint32_t kinds) {
-    // Nothing that the player does hurts a friend, but whoever is only at peace with him is another matter. Nor do friends
-    // hurt each other.
-    const Bandit* other = banditAt(by);
-    if (by == world_->player() ? !who.quarry() : who.friendly() && other && other->friendly()) return;
+    // Nothing that the player does hurts a friend, but whoever is only at peace with him is another matter; nor do those on
+    // one side hurt each other.
+    if (by == world_->player() && !who.quarry()) return;
+    if (const Bandit* other = banditAt(by); other && who.friendly() && other->friendly() && who.quarry() == other->quarry()) return;
     harmKinds_ = who.struckBy = kinds;
     if (kinds & kHarmEmp) who.shortOut(*this);
     if (kinds & kHarmElectric) glow(at, 46, {0.4f, 0.65f, 1, 0.9f}, 0.25f);

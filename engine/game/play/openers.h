@@ -1,6 +1,7 @@
 // Doors that only the mission opens: who has to do with that, and so where the player has to go first. The search goes
 // from the door backwards, over the level's script, over targets, and over what sets off something when it dies, or
-// when enough of its group have, up to a trigger that waits for the player, a switch to use, or somebody who has to die.
+// when enough of its group have, up to a trigger that waits for the player, a switch to use, something that has to
+// be shot to pieces or taken, or somebody who has to die.
 #pragma once
 #include <map>
 #include <string>
@@ -19,6 +20,8 @@ public:
     void read(std::string_view script);
     // Of those equally far from the door, the one nearest to `from`; kNoEntity if there is none.
     EntityId find(World& world, const Entity& door, Vec3 from) const;
+    static bool shot(const Entity& e);  // breaking it sets something off
+    static bool taken(const Entity& e);  // or to take it does
     // What bars the way until somebody turns this switch, a valve of a flame for one; null if there is no such thing.
     static const Entity* gateOf(World& world, const Entity& turned);
 

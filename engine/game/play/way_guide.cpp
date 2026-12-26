@@ -21,6 +21,7 @@ constexpr float kDeep = 380;       // a longer fall hurts
 constexpr float kOpens = 40;       // seconds; so much of a detour is better than to wait for something to open
 constexpr float kLift = 5;         // of the marks over the ground
 constexpr int kAgain = 3;             // times that a way found is taken again before it is looked for anew
+constexpr int kNoneAgain = 9;         // and that there is none, which takes longest to find out
 constexpr float kOnTheWay = 60, kReached = 30;  // from the way last shown, and from a corner of it
 constexpr float kOnStretch = 40, kStretchHigh = 48;  // beside, and above or below, the line between the ends of some stairs. Guess
 constexpr float kBesideIt = 80;                 // a parked vehicle
@@ -210,7 +211,11 @@ void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec
                     const std::vector<Aabb>& parked, const std::vector<Aabb>& walls) {
     std::vector<Vec3> places = doors_;
     for (const Ladder& l : ladders) places.push_back(l.foot), places.push_back(l.landing);
-    if (found_.nav == &nav && stillOnIt(from, to, driving, inTheWay, parked, walls, places)) return mark(driving, floor);
+    for (int i = 0; i < 2; ++i) {
+        if (found_.nav == &nav && stillOnIt(from, to, driving, inTheWay, parked, walls, places)) return mark(driving, floor);
+        std::swap(found_, other_);
+    }
+    if (lengthSq(found_.to - to) > 1) other_ = std::move(found_);
     const std::vector<Vec3> before = std::move(line_);
     bool ladder = false;
     const bool same = !driving && !drove_ && before.size() > 1 && lengthSq(before.back() - to) < 1 && sameBoxes(around_, parked) && sameBoxes(closed_, inTheWay);
@@ -253,7 +258,7 @@ void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec
                 return from.x > box.min.x - kBesideIt && from.y > box.min.y - kBesideIt && from.x < box.max.x + kBesideIt && from.y < box.max.y + kBesideIt && std::fabs(from.z - box.center().z) < kLevel;
             })) keep(before, from);
     }
-    found_ = {line_, inTheWay, parked, walls, locked_, std::move(places), &nav, firm_, from, to, roadEnd_, known_, driving, ladder ? 0 : kAgain};
+    found_ = {line_, inTheWay, parked, walls, locked_, std::move(places), &nav, firm_, from, to, roadEnd_, known_, driving, ladder ? 0 : known_ || nav.empty() ? kAgain : kNoneAgain};
     mark(driving, floor);
 }
 
