@@ -171,7 +171,7 @@ GameInput Bot::reach(Vec3 thing) {
     const Vec3 d = thing - game_.playerEye();
     // Some things can be used from further away than one gets to them.
     const Entity* there = game_.world().get(game_.useTarget());
-    if (flat(d) > 85 && (flat(d) > 150 || !there || lengthSq(there->origin - thing) > 50 * 50)) return toward(thing, false);
+    if (flat(d) > 85 && (flat(d) > 150 || !there || lengthSq(game_.gripOf(*there) - thing) > 4)) return toward(thing, false);
     GameInput in;
     turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
     if (std::fabs(in.yaw) < 0.03f && std::fabs(in.pitch) < 0.03f) in.use = int(game_.seconds() * 5) % 2 == 0;
