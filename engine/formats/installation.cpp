@@ -1,0 +1,155 @@
+#include "engine/formats/installation.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <system_error>
+
+#include "engine/formats/resources.h"
+
+namespace rage {
+namespace {
+
+namespace fs = std::filesystem;
+
+struct Close {
+    void operator()(std::FILE* f) const { std::fclose(f); }
+};
+using File = std::unique_ptr<std::FILE, Close>;
+
+bool endsWith(std::string_view s, std::string_view end) { return s.size() > end.size() && s.substr(s.size() - end.size()) == end; }
+
+std::string lowered(std::string s) {
+    for (char& c : s)
+        if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+    return s;
+}
+
+InstallationFile fileAt(const fs::path& root, const std::string& path) {
+    InstallationFile f;
+    f.path = path;
+    std::error_code ec;
+    f.there = fs::is_regular_file(root / path, ec) && !ec;
+    if (f.there) f.size = fs::file_size(root / path, ec);
+    if (ec) f.there = false, f.size = 0;
+    return f;
+}
+
+}  // namespace
+
+uint64_t Installation::bytes() const {
+    uint64_t sum = 0;
+    for (const InstallationFile& f : files) sum += f.size;
+    return sum;
+}
+
+std::vector<std::string> Installation::missing() const {
+    std::vector<std::string> out;
+    for (const InstallationFile& f : files)
+        if (!f.there) out.push_back(f.path);
+    return out;
+}
+
+bool readInstallation(const std::string& root, const InstallationChoice& choice, Installation& out, std::string& error) {
+    out = Installation();
+    GameData game;
+    if (!game.open(root, GameData::Mode::SinglePlayer, error)) return false;
+
+    const std::string language = lowered(choice.language);
+    std::vector<std::string> base{"base/gameresources.resources", "base/streamed.resources", "base/" + language + ".streamed"};
+    std::error_code ec;
+    for (fs::directory_iterator it(fs::path(root) / "base", ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string name = it->path().filename().string(), lower = lowered(name);
+        if (lower.rfind("gameresources_", 0) == 0 && endsWith(lower, ".patch")) base.push_back("base/" + name);
+        if (endsWith(lower, ".streamed")) out.languages.push_back(lower.substr(0, lower.size() - 9));
+    }
+    std::sort(base.begin() + 1, base.end());
+    std::sort(out.languages.begin(), out.languages.end());
+    for (const std::string& path : base) out.files.push_back(fileAt(root, path));
+    // The pictures of people, things and menus. An extract has another name.
+    const auto page = [&](const std::string& name) {
+        const std::string found = game.virtualTexturePath(name, ".pages");
+        return found.size() > root.size() + 1 ? found.substr(root.size() + 1) : "virtualtextures/" + name + ".pages";
+    };
+    out.files.push_back(fileAt(root, page("_vmtr")));
+
+    std::map<std::string, std::vector<std::string>> pages;
+    const std::string folder = "generated/buildgame/", ending = ".mapresources";
+    for (const ResourceEntry& e : game.archives()[0]->entries()) {
+        if (e.file.size() <= folder.size() + ending.size() || e.file.substr(0, folder.size()) != folder || !endsWith(e.file, ending)) continue;
+        const std::string level(e.file.substr(folder.size(), e.file.size() - folder.size() - ending.size()));
+        const std::string name = level.substr(level.rfind('/') + 1);
+        if (!choice.only.empty() && std::find(choice.only.begin(), choice.only.end(), name) == choice.only.end()) continue;
+        std::vector<uint8_t> bytes;
+        MapResources list;
+        if (!game.archives()[0]->read(e, bytes, error) || !list.parse(bytes.data(), bytes.size(), error)) return false;
+        if (level.find('/') != std::string::npos) out.levels.push_back(level);
+        for (const std::string& t : list.virtualTextures) {
+            // It ends up in a path.
+            if (t.empty() || t.find_first_of("/\\") != std::string::npos || t.find("..") != std::string::npos || t.find('\0') != std::string::npos) continue;
+            std::vector<std::string>& of = pages[lowered(t)];
+            if (std::find(of.begin(), of.end(), level) == of.end()) of.push_back(level);
+        }
+    }
+    for (const std::string& name : choice.only)
+        if (std::none_of(out.levels.begin(), out.levels.end(), [&](const std::string& l) { return l.substr(l.rfind('/') + 1) == name; }))
+            return error = "there is no level named " + name, false;
+    std::sort(out.levels.begin(), out.levels.end());
+    for (auto& [name, levels] : pages) {
+        InstallationFile f = fileAt(root, page(name));
+        f.levels = std::move(levels);
+        out.files.push_back(std::move(f));
+    }
+    return true;
+}
+
+bool copyInstallation(const std::string& root, const Installation& what, const std::string& outDir, std::string& error, const std::function<bool(float)>& progress) {
+    std::error_code ec;
+    if (fs::weakly_canonical(root, ec) == fs::weakly_canonical(outDir, ec)) return error = "this is the folder of the game itself", false;
+    fs::create_directories(outDir, ec);
+    const auto complete = [&](const InstallationFile& f) {
+        std::error_code none;
+        const uint64_t size = fs::file_size(fs::path(outDir) / f.path, none);
+        return !none && size == f.size;
+    };
+    uint64_t total = 0, needed = 0, done = 0;
+    for (const InstallationFile& f : what.files)
+        if (f.there) total += f.size, needed += complete(f) ? 0 : f.size;
+    const fs::space_info space = fs::space(outDir, ec);
+    if (!ec && space.available < needed) return error = "there is not enough free space: " + std::to_string((needed - space.available) / 1000000 + 1) + " MB more are needed", false;
+    std::vector<uint8_t> piece(1 << 20);
+    for (const InstallationFile& f : what.files) {
+        if (!f.there) continue;
+        if (complete(f)) {
+            done += f.size;
+            continue;
+        }
+        const fs::path target = fs::path(outDir) / f.path;
+        fs::path partial = target;
+        partial += ".part";
+        fs::create_directories(target.parent_path(), ec);
+        File in(std::fopen((fs::path(root) / f.path).string().c_str(), "rb")), copy(std::fopen(partial.string().c_str(), "wb"));
+        std::string problem = !in ? "cannot be read" : !copy ? "cannot be written" : "";
+        for (uint64_t left = f.size; left && problem.empty();) {
+            const size_t n = size_t(std::min<uint64_t>(left, piece.size()));
+            if (std::fread(piece.data(), 1, n, in.get()) != n) problem = "cannot be read to its end";
+            else if (std::fwrite(piece.data(), 1, n, copy.get()) != n) problem = "cannot be written; is the disk full?";
+            left -= n, done += n;
+            if (problem.empty() && progress && !progress(float(double(done) / double(total)))) problem = "was not copied, as asked";
+        }
+        if (copy && std::fclose(copy.release()) != 0 && problem.empty()) problem = "cannot be written; is the disk full?";
+        if (problem.empty()) {
+            fs::rename(partial, target, ec);
+            if (ec) problem = "cannot be written: " + ec.message();
+        }
+        if (!problem.empty()) {
+            fs::remove(partial, ec);
+            return error = f.path + " " + problem, false;
+        }
+    }
+    return true;
+}
+
+}  // namespace rage
