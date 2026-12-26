@@ -25,6 +25,7 @@
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/loot.h"
 #include "engine/game/play/projectile.h"
+#include "engine/game/play/floor_way.h"
 #include "engine/game/play/way_guide.h"
 #include "engine/game/story/people.h"
 #include "engine/game/vehicle/chase_camera.h"
@@ -140,6 +141,8 @@ public:
     void update(float dt, const GameInput& input);
     void step(const GameInput& input);  // exactly 1/60 s
     // After dying: stand up at the last safe place. Also happens by itself after a moment or on fire.
+    // The mission failed, and the player had time to see it: go back to the last save, or start over.
+    bool failed() const;
     void respawn();
 
     Phase phase() const { return phase_; }
@@ -211,6 +214,7 @@ public:
     float pitch() const { return pitch_; }
     const Gun& gun() const { return gun_; }
     void placePlayer(Vec3 feet, float yaw);
+    void holdPlayer(bool held) { bound_ = held; }  // he can look around, but no more
     // Entity that the use button would act on, or kNoEntity.
     EntityId useTarget() const { return useTarget_; }
     bool climbing() const { return climbing_; }
@@ -242,6 +246,8 @@ public:
     uint64_t nextSoundOwner() { return ++soundOwner_; }
     Bandit* banditAt(EntityId id);
     // The first living body on a segment, apart from one.
+    // Things of the level that mind being shot, on the way of something from a to b, where it was stopped.
+    bool strikeThings(Vec3 a, Vec3 b, float damage, const std::string& decl, EntityId by);
     Bandit* bodyOn(Vec3 a, Vec3 b, BodyHit& hit, EntityId except);
     bool playerOn(Vec3 a, Vec3 b, float width, float* along = nullptr) const;
     // `damage` before what the place it hit makes of it.
@@ -382,6 +388,8 @@ private:
     EntityId rideOn_ = kNoEntity;
     float rideSpeed_ = 0;
     Vec3 safePlace_;
+    EntityId safeOn_ = kNoEntity;  // a lift for one; then safeLocal_ is the place on it
+    Vec3 safeLocal_;
     float safeYaw_ = 0, deadFor_ = 0;
 
     // Mission.
@@ -430,6 +438,8 @@ private:
     bool wayKnown_ = false, wayToCar_ = false;
     Vec3 way_, wayTo_;  // where to head for now, and in the end
     WayGuide guide_;
+    FloorWay floorWay_;
+    bool bound_ = false;
     struct Cinematic {
         EntityId camera = kNoEntity;
         float seconds = 0, at = 0, linger = 0;

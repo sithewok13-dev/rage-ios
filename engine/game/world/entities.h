@@ -7,6 +7,36 @@
 
 namespace rage::game {
 
+// Activates the targets and calls the script function, as triggers and relays do.
+void fire(World& world, const Entity& self, EntityId activator);
+
+// idTrigger. Fires when an actor touches it or when it is activated.
+class TriggerLogic : public EntityLogic {
+public:
+    void spawn(World& world, Entity& self) override;
+    // The first activation of a triggerFirst trigger only makes it respond to touch.
+    void activate(World& world, Entity& self, EntityId activator) override;
+    void touch(World& world, Entity& self, EntityId actor) override;
+    void timer(World& world, Entity& self, int, EntityId activator) override { go(world, self, activator); }
+    void state(StateIo& io) override { io.io(armed_), io.io(spent_), io.io(next_); }
+    bool idle() const override { return !armed_ || spent_; }
+
+protected:
+    // Asked before the trigger counts as used.
+    virtual bool allowed(World&, Entity&) { return true; }
+    virtual void go(World& world, Entity& self, EntityId activator);
+    void tryFire(World& world, Entity& self, EntityId activator);
+
+private:
+    bool accepts(const World& world, const Entity& who) const;
+
+    bool armed_ = true, once_ = true, spent_ = false;
+    bool byPlayer_ = true, byAi_ = false, byAnyVehicle_ = false, byPlayerVehicle_ = false;
+    std::string byName_;
+    double wait_ = 0, delay_ = 0;
+    uint64_t next_ = 0;
+};
+
 // idMover: moves and turns when told to, by a script or the host. Its own fields hold no path.
 class MoverLogic : public EntityLogic {
 public:
@@ -49,6 +79,7 @@ public:
     void close(World& world, Entity& self);
     void setLocked(World& world, Entity& self, bool locked);
     bool locked() const { return locked_; }
+    bool hasKey(const World& world, const Entity& self) const;  // the player, of one that needs it
     State state() const { return state_; }
     float angle() const { return angle_; }
 

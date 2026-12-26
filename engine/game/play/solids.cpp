@@ -163,6 +163,38 @@ std::shared_ptr<const SolidShape> makeShape(BcmModel model) {
     return shape;
 }
 
+std::shared_ptr<const SolidShape> boxShape(const Aabb& box) {
+    for (int i = 0; i < 3; ++i)
+        if (!(box.max[i] > box.min[i]) || !(std::fabs(box.min[i]) < 32000) || !(std::fabs(box.max[i]) < 32000)) return nullptr;
+    static const uint16_t faces[6][4] = {{0, 4, 6, 2}, {1, 3, 7, 5}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 2, 3, 1}, {4, 5, 7, 6}};
+    BcmModel m;
+    BcmChunk& c = m.chunks.emplace_back();
+    BcmMaterial solid;
+    solid.contents = kContentsSolid;
+    c.materials.push_back(solid);
+    for (int i = 0; i < 8; ++i) c.vertices.push_back({i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z});
+    BcmPolygon p{};
+    p.numEdges = 4;
+    BcmBrush b{};
+    for (int i = 0; i < 3; ++i) {
+        p.min[i] = b.min[i] = int16_t(std::floor(box.min[i])), p.max[i] = b.max[i] = int16_t(std::ceil(box.max[i]));
+        c.bounds.min[i] = box.min[i], c.bounds.max[i] = box.max[i];
+    }
+    BcmNode leaf;
+    for (const auto& f : faces) {
+        p.firstEdge = uint16_t(c.edgeRefs.size());
+        for (int k = 0; k < 4; ++k) c.edgeRefs.push_back(uint16_t(c.edges.size())), c.edges.push_back({{f[k], f[(k + 1) % 4]}});
+        c.refs.push_back(uint16_t(c.polygons.size()));
+        c.polygons.push_back(p);
+    }
+    leaf.numPolygons = uint16_t(c.polygons.size());
+    c.nodes.push_back(leaf);
+    c.brushes.push_back(b);
+    m.bounds = c.bounds;
+    m.chunkInfo.push_back({c.bounds, 0, 0});
+    return makeShape(std::move(m));
+}
+
 ShapeSource shapesFromGame(const GameData& game) {
     return [&game](const std::string& name) -> std::shared_ptr<const SolidShape> {
         std::vector<uint8_t> bytes;
@@ -185,6 +217,17 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
     for (const Entity& e : level.entities()) {
         const bool door = e.className == "idDoor_Parametric", mover = e.className == "idMover";
         const bool obstacle = e.className == "idAASObstacle";  // only for path finding
+        const bool breaks = e.className == "idProp_Breakable" || e.className == "idBreakable";
+        if (breaks && e.active && e.target && e.fields.text("clipModelInfo.type") != "CLIPMODEL_NONE") {
+            // Not what cannot be seen: the kind of model that falls to pieces is not read yet.
+            const std::string model = lowerName(e.fields.text("renderModelInfo.model"));
+            if (model.empty() || (model.size() > 6 && model.compare(model.size() - 6, 6, ".break") == 0)) continue;
+            Item i;
+            i.entity = e.id, i.blocksPaths = true;
+            i.shape = boxShape(e.target->bounds({}, Axis()));
+            if (i.shape) place(i, e), items_.push_back(std::move(i));
+            continue;
+        }
         if (!door && !mover && !obstacle && e.className != "idDynamicEntity") continue;
         if (!e.fields.boolean("solid", true) || e.fields.text("clipModelInfo.type") == "CLIPMODEL_NONE") continue;
         std::string name = e.fields.text("clipModelInfo.clipModelName");
@@ -281,6 +324,23 @@ bool LevelSolids::Query::support(const Capsule& c, Vec3 feet, float reach, float
             nearPlaced(i.shape->stops(mover_), i.origin, i.axis, c, feet, reach,
                        [&](const Contact& k) { found |= k.faceNormal.z >= minZ && k.normal.z > 0.1f; });
     return found;
+}
+
+Aabb LevelSolids::boxOf(EntityId entity) const {
+    for (const Item& i : items_)
+        if (i.entity == entity && i.solid) return i.box;
+    return {};
+}
+
+EntityId LevelSolids::under(const Capsule& c, Vec3 feet) const {
+    const Aabb box = capsuleBox(c, feet, 4);
+    for (const Item& i : items_) {
+        if (!i.present || !i.solid || !i.box.overlaps(box)) continue;
+        bool found = false;
+        nearPlaced(i.shape->stops(Mover::Player), i.origin, i.axis, c, feet, 4, [&](const Contact& k) { found |= k.faceNormal.z >= 0.6f && k.normal.z > 0.6f; });
+        if (found) return i.entity;
+    }
+    return kNoEntity;
 }
 
 bool LevelSolids::trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, EntityId* entity) const {
