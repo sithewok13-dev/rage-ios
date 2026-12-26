@@ -460,8 +460,15 @@ void NavMesh::addWalkRun(const std::vector<uint32_t>& chain, size_t first, size_
     // an obstacle.
     bool bad = !funnel;
     Vec3 previous = from;
+    // Through as many as the way itself, if it leads through some.
+    int may = 0;
+    if (options.throughObstacle > 0 && options.obstacleCount) {
+        Vec3 at = from;
+        for (size_t i = first; i < last; ++i) may += blocked(at, links_[chain[i]].end, options), at = links_[chain[i]].end;
+        may += blocked(at, to, options);
+    }
     for (size_t i = before; i < out.points.size() && !bad; ++i) {
-        bad = blocked(previous, out.points[i].position, options);
+        bad = blocked(previous, out.points[i].position, options) && --may < 0;
         previous = out.points[i].position;
     }
     if (!bad) return;
@@ -494,18 +501,21 @@ bool NavMesh::findPath(Vec3 from, Vec3 to, const NavOptions& given, NavScratch& 
         heap.emplace_back(cost + length(b.position - at) / speed, node);
         std::push_heap(heap.begin(), heap.end(), later);
     };
+    // Seconds that obstacles between two points cost; below 0: there is no way through.
+    const auto held = [&](Vec3 p, Vec3 q) { return !options.obstacleCount || !blocked(p, q, options) ? 0 : options.throughObstacle > 0 ? options.throughObstacle : -1.0f; };
     auto expand = [&](uint32_t node, uint32_t area, Vec3 at, float cost) {
-        if (area == b.area && !blocked(at, b.position, options))
-            open(goal, node, cost + length(b.position - at) / speed, b.position);
+        if (const float wait = area == b.area ? held(at, b.position) : -1; wait >= 0)
+            open(goal, node, cost + wait + length(b.position - at) / speed, b.position);
         const Area& in = areas_[area];
         for (uint32_t i = in.firstLink; i < in.firstLink + in.linkCount; ++i) {
             const Link& l = links_[i];
             if (!(options.moves & navMoveBit(l.move))) continue;
             if (l.move == NavMove::Drop && l.start.z - l.end.z > options.maxDrop) continue;
             if (l.move == NavMove::Traversal && options.traversals && (l.traversal < 0 || size_t(l.traversal) >= options.traversals->size() || (*options.traversals)[size_t(l.traversal)] < 0)) continue;
-            if (options.obstacleCount && (blocked(at, l.start, options) || blocked(l.start, l.end, options))) continue;
+            const float before = held(at, l.start), within = before < 0 ? -1 : held(l.start, l.end);
+            if (within < 0) continue;
             const float move = std::max(l.seconds, length(l.end - l.start) / speed);
-            open(i, node, cost + length(l.start - at) / speed + move, l.end);
+            open(i, node, cost + before + within + length(l.start - at) / speed + move, l.end);
         }
     };
 
