@@ -1,0 +1,59 @@
+// Where the parts of the menu are on a screen of a given size. In points, from the top left; rows from the top of the
+// list, which scrolls.
+#pragma once
+#include <functional>
+#include <vector>
+
+#include "engine/game/app/menu.h"
+#include "engine/game/app/touch_layout.h"
+
+namespace rage::app {
+
+struct MenuBox {
+    float x = 0, y = 0, w = 0, h = 0;
+    float right() const { return x + w; }
+    float bottom() const { return y + h; }
+};
+
+struct MenuLayout {
+    static constexpr float kTitleSize = 17, kDetailSize = 13, kHeadingSize = 13, kHeadSize = 22;
+
+    MenuBox card;
+    std::vector<MenuBox> tabs;
+    MenuBox back, title, close;  // back has no width on a page without one
+    MenuBox list;                // what the rows show through
+    float listHeight = 0;        // of all rows
+    struct Row {
+        MenuBox box;             // all of it, which can be touched
+        MenuBox title, detail, value, bar;
+    };
+    std::vector<Row> rows;
+    // Where to scroll so that the row with the focus shows, with a little of its neighbours; `now` if it does.
+    float scrollTo(int row, float now) const;
+};
+
+// How high a text gets in a width, in a size of letters.
+using TextHeight = std::function<float(const std::string& text, float size, bool bold, float width)>;
+MenuLayout layMenu(const Menu& menu, const TouchArea& area, const TextHeight& height);
+
+// The part of the map that is seen, moved and enlarged by fingers or a controller. The map is a picture of
+// `size` pixels across, the window is in points.
+class MapView {
+public:
+    void show(Vec2 mapSize, Vec2 window, Vec2 middle);  // from the start, around a place
+    void resize(Vec2 window);
+    void move(Vec2 byPoints);                 // the picture goes along with the finger
+    void zoom(float times, Vec2 aroundPoint);
+    void nextZoom();                          // all of it, closer, and close
+    float scale() const { return scale_; }    // points per pixel
+    Vec2 toWindow(Vec2 pixel) const;
+    MenuBox picture() const;                  // where all of it is, in the window
+
+private:
+    void clamp();
+    float least() const;
+    Vec2 map_{1, 1}, window_{1, 1}, middle_;
+    float scale_ = 1;
+};
+
+}  // namespace rage::app

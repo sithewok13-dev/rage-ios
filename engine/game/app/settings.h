@@ -1,0 +1,56 @@
+// What the player can choose about the app: controls, sound, picture and difficulty. Kept as a small text of
+// `name value` lines, so that an older or newer version of the app can read it: what it does not know it leaves out,
+// and what is missing keeps its usual value.
+#pragma once
+#include <string>
+#include <string_view>
+
+#include "engine/core/math.h"
+
+namespace rage::app {
+
+enum class Assist : int { Off, Slight, Normal, Strong, Count };
+enum class Picture : int { Automatic, Full, High, Medium, Low, Count };
+
+struct Settings {
+    // Controls. Speeds are times the usual one.
+    float touchSpeed = 1, stickSpeed = 1, aimSpeed = 1;
+    bool invertLook = false;
+    bool leftHanded = false;  // the stick on the right, the buttons on the left
+    float buttonSize = 1;
+    bool vibration = true;
+    Assist assist = Assist::Normal;
+    // Sound, 0..1.
+    float music = 1, effects = 1, voices = 1;
+    bool subtitles = true;
+    // Picture.
+    int framesPerSecond = 60;  // 30, 60 or 120
+    Picture picture = Picture::Automatic;
+    bool showFrameRate = true;
+    // Of the game's own four, from the easiest.
+    int difficulty = 1;
+    // Whether a new game starts with waking up and the ride to the first settlement, or there.
+    bool opening = true;
+
+    static constexpr int kDifficulties = 4;
+    static constexpr float kSlowest = 0.3f, kFastest = 2.5f, kSmallest = 0.8f, kLargest = 1.4f;
+
+    std::string text() const;
+    // Never fails; anything that makes no sense is left as usual or brought into range.
+    static Settings parse(std::string_view text);
+
+    // ---- What they mean.
+    float lookScale(bool stick, bool aiming) const { return (stick ? stickSpeed : touchSpeed) * (aiming ? aimSpeed : 1); }
+    float pitchSign() const { return invertLook ? -1.0f : 1.0f; }
+    float assistAngle() const;      // radians, for GameOptions::aimAssist
+    float damageToPlayer() const;   // for GameOptions::damageToPlayer
+    // Of the sides of the picture; 0: whatever the device manages.
+    float pictureScale() const;
+    // The rate to ask of a display that can do so many.
+    int frameRate(int most) const;
+};
+
+bool operator==(const Settings& a, const Settings& b);
+inline bool operator!=(const Settings& a, const Settings& b) { return !(a == b); }
+
+}  // namespace rage::app

@@ -1,5 +1,8 @@
 // The part of Game that deals with weapons: what the player holds, throws, hits and picks up, and what flies
 // through the level.
+#include "engine/game/play/game.h"
+#include "engine/game/town/town_part.h"
+#include "engine/game/town/upgrades.h"
 #include "engine/game/play/part.h"
 
 namespace rage::game {
@@ -72,9 +75,10 @@ void Game::equip(const std::string& name) {
         for (const WeaponDef::Load& l : def.loads)
             if (l.clipSize > 0 && inventory_.count(l.ammo) > 0) {
                 w->ammo = l.ammo;
-                readWeapon(decls, w->name, def, l.ammo);
+                readWeapon(decls, w->name, def, w->ammo);  // not l.ammo, which goes with the old list
                 break;
             }
+    applyUpgrades(decls, purseOf(*this).items(), def);
     if (def.shotSound.empty() && sameName(name, kPistol)) def.shotSound = "weapon/pistol/normal/shot_01", def.lastShotSound = "weapon/pistol/normal/shot_last_01";
     held_ = assets_.model(def.handsModel);
     const auto seconds = [&](const char* alias, float fallback) {
@@ -92,6 +96,11 @@ void Game::equip(const std::string& name) {
     handsAlias_.clear();
     playHands("bringup", false);
     if (ticks_ > 0) gun_.busy(0.8f * seconds("bringup", 0.3f));
+}
+
+void Game::refit() {
+    keepCount();
+    equip(inventory_.heldName());
 }
 
 void Game::keepCount() {
@@ -406,6 +415,12 @@ Vec3 Game::fireRays(const WeaponDef& w, Vec3 eye, Vec3 dir, float spread) {
             strikeTarget(*what, {w.damage * damageAt(w, length(at - eye)), w.harm}, at, way, world_->player());
             continue;
         }
+        float along = 1;
+        if (GamePart* p = partOn(eye, stop, along); p && (!who || along < body.fraction)) {
+            const Vec3 there = lerp(eye, stop, along);
+            p->struck(*this, there, way, w.damage * damageAt(w, length(there - eye)), world_->player());
+            continue;
+        }
         if (!who) {
             strikeThings(eye, stop, w.damage * damageAt(w, length(stop - eye)), w.damageDecl, world_->player());
             if (stopped) impact(wall, n > 0);
@@ -554,6 +569,7 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
     effects_.push_back({Effect::Kind::Flash, at + Vec3{0, 0, 14}, {}, 0, 0.14f, 260});
     noise(at, kBlastNoise, nullptr);
     if (def.blast <= 0 || def.blastRadius <= 0) return;
+    for (const auto& p : parts_) p->blast(*this, def, at, by);
     // All of it close by, and less and less further out.
     const auto share = [&](Vec3 body) {
         const float d = length(body - at) / def.blastRadius;
@@ -578,7 +594,6 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
     const std::vector<Target*> machines = by == world_->player() ? targets_ : std::vector<Target*>();
     for (Target* t : machines)
         if (const float s = !t->hostile() ? 0 : share(t->middle() + normalize(at - t->middle()) * (t->radius() * 0.5f)); s > 0) strikeTarget(*t, {def.blast * s, def.blastHarm}, t->middle(), normalize(t->middle() - at, {0, 0, 1}), by);
-    for (const auto& p : parts_) p->blast(*this, def, at, by);
     if (const float s = playerAlive() ? share(playerFeet() + Vec3{0, 0, 50}) : 0; s > 0 && (def.blastHarm & kHarmHealth)) hurtPlayer(def.blast * def.blastOnPlayer * s, at, by);
 }
 

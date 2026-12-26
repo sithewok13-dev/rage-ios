@@ -81,6 +81,7 @@ struct Actor {
     float health = 100, maxHealth = 100;
     bool dead = false;
     bool inCombat = false;  // set by the AI code; the encounter group manager counts it
+    bool unhurt = false;    // nothing takes health from him now, because a script says so
     std::string group;      // encounter group
 };
 
@@ -107,6 +108,8 @@ public:
     virtual void use(World&, Entity&, EntityId /*user*/) {}
     // What the use button would do to it now, "Open"; null when it is not for using.
     virtual const char* prompt(World&, const Entity&) { return nullptr; }
+    virtual void lock(World&, Entity&, bool /*on*/) {}
+    virtual bool passable() const { return false; }  // a door that nothing bumps into now
     virtual void killed(World&, Entity&, EntityId /*attacker*/) {}
     // For things that are no characters, see World::useStrikes. True if it did something to it.
     virtual bool struck(World&, Entity&, const Strike&) { return false; }
@@ -121,6 +124,9 @@ public:
     // Its state was put back: time to repeat events that the host must know about, such as a sound that
     // is running. The events and timers of start() have been taken back by then.
     virtual void resumed(World&, Entity&) {}
+    // The player is back in a level left before. `newTargets`: something that this one sets off has come there since,
+    // with a layer.
+    virtual void cameBack(World&, Entity&, bool /*newTargets*/) {}
 };
 
 struct Entity {
