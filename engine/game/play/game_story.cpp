@@ -575,7 +575,9 @@ void Game::arriveByCar() {
     if (!spot || spot->className != "idPlayerStart" || spot->name.find("_vehicle") == std::string::npos) return;
     if (std::hypot(spot->origin.x - motion_.feet.x, spot->origin.y - motion_.feet.y) > 60) return;  // the campaign goes on somewhere else
     if (!car_) {
-        GameAssets::Car* kind = assets_.carFor("inventory/keys/dunebuster");
+        GameAssets::Car* kind = nullptr;  // the best that one has
+        for (const char* key : {"inventory/keys/monarch", "inventory/keys/cuprino", "inventory/keys/dunebuster"})
+            if (!kind && inventory_.count(key) > 0) kind = assets_.carFor(key);
         if (!kind) return;
         car_ = std::make_unique<Car>(*kind, assets_.solids.model());
         const Entity* own = world_->find(kind->entity);
