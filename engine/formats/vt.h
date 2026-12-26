@@ -81,6 +81,10 @@ private:
     static uint64_t key(uint32_t level, uint32_t x, uint32_t y) { return uint64_t(level) << 48 | uint64_t(y) << 24 | x; }
 };
 
+// A part of a page file as a page file of its own: the wanted pages of level 0 with all that are above them, everything
+// else left out as if it did not exist. For devices that have no room for the whole; readers need not know.
+bool extractVtPages(const std::string& from, const std::string& to, const std::vector<std::pair<uint32_t, uint32_t>>& pages, std::string* error = nullptr);
+
 // Decodes a headerless JPEG XR plane (spatial mode, one tile, scaled arithmetic, no flexbits, 8 bit).
 // Writes `channels` planes of width*height samples centred on zero in 1/8 units. Pages use overlap 1; the
 // filter then amplifies by 1.207 per direction, which the decodeVt functions undo. Exposed for tests.

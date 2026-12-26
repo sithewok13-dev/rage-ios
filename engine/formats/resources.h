@@ -148,7 +148,7 @@ public:
                     std::string& error) const;
 
     // Path of <name><extension> (".pages", ".pageLines") in virtualtextures/, or in the same folder
-    // of a dlc package when it is not there. The file may not exist at all.
+    // of a dlc package when it is not there; else that of <name>_small, an extract, if there is one. The file may not exist at all.
     std::string virtualTexturePath(std::string_view name, std::string_view extension) const;
 
 private:
