@@ -21,7 +21,8 @@ void Screen::press(const std::string& id) {
     if (closed_) return;
     if (id == "close") return close();
     const Widget* w = last_.find(id);
-    if (!w || !w->enabled) return;
+    // A dim line can still be read about.
+    if (!w || (!w->enabled && w->kind != Widget::Kind::Row)) return;
     if (takesFocus(*w)) focus_ = id;
     pressed(id);
 }

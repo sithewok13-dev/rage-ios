@@ -55,7 +55,8 @@ std::unique_ptr<FighterKind> makeHeavy(DeclLibrary& decls, const Field& edit, co
     t.rageLeast = d.seconds("rageBehaviors.minRageInterval", 10), t.rageMost = d.seconds("rageBehaviors.maxRageInterval", 20);
     t.staggerShare = d.number("staggerThresholdStanding", 0.12f), t.staggerWait = d.seconds("minStaggerPainInterval", 4);
     t.staggerFront = "heavy/pain/stagger/front/", t.staggerBack = "heavy/pain/stagger/back/";
-    t.turnRate = 2.4f;  // guess: slow enough to run around
+    // The decl gives a range; at the slow end one can still run around him.
+    t.turnRate = radians(std::clamp(float(edit.number("aiConstants.movement.bodyTurnRate.minRange", 180)), 60.0f, 360.0f));
     return std::make_unique<Brute>("heavy", std::move(t), clips);
 }
 

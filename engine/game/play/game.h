@@ -539,7 +539,8 @@ private:
     Inventory inventory_;
     LootTables loot_;
     std::set<EntityId> containers_;                       // that have not been opened
-    std::vector<Projectile> flying_;
+    std::vector<Projectile> flying_, launched_;
+    bool fliesNow_ = false;  // each has its turn: what it launches joins them only afterwards
     std::vector<std::pair<EntityId, ClipVolume>> waters_;  // that a current can go through; read when it first does
     bool watersKnown_ = false;
     uint64_t soundOwner_ = 0;

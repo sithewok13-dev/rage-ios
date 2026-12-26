@@ -171,6 +171,11 @@ ActorNeeds actorNeeds(const Field& fields, DeclLibrary& decls) {
 CastMember::CastMember(EntityId id, const Entity& e, DeclLibrary& decls, const Sources& sources) : id_(id) {
     model_ = sources.model ? sources.model(e.fields.text("renderModelInfo.model")) : nullptr;
     moves_ = e.fields.boolean("applyAnimDelta");
+    // The figures on the board of a game are small, the airship of the beginning is large.
+    if (const Field* s = e.fields.find("renderModelInfo.scale")) {
+        const auto of = [s](const char* axis) { return clampf(float(s->number(axis, 1)), 0.01f, 20); };
+        scale_ = {of("x"), of("y"), of("z")};
+    }
     if (!model_) return;
     for (const Field* a : e.fields.list("startingAttachments")) {
         Held h;
@@ -354,9 +359,9 @@ void CastMember::pose(World& world, float ago, const std::function<void(const Sk
 }
 
 namespace {
-Mat4 placeOf(const Entity& e) {
+Mat4 placeOf(const Entity& e, Vec3 scale) {
     Mat4 m;
-    const Vec3 rows[4] = {e.axis.x, e.axis.y, e.axis.z, e.origin};
+    const Vec3 rows[4] = {e.axis.x * scale.x, e.axis.y * scale.y, e.axis.z * scale.z, e.origin};
     for (int i = 0; i < 4; ++i) m.m[i * 4] = rows[i].x, m.m[i * 4 + 1] = rows[i].y, m.m[i * 4 + 2] = rows[i].z;
     return m;
 }
@@ -364,7 +369,7 @@ Mat4 placeOf(const Entity& e) {
 
 void CastMember::draw(DynamicFrame& frame, const Entity& self) const {
     if (!model_ || model_->mesh == kNone || palette_.empty()) return;
-    const Mat4 at = placeOf(self);
+    const Mat4 at = placeOf(self, scale_);
     frame.pose(frame.add(model_->mesh, at), palette_.data(), palette_.size());
     for (const Held& h : held_) {
         const uint32_t mesh = h.model ? h.model->mesh : h.mesh;
@@ -377,14 +382,14 @@ void CastMember::draw(DynamicFrame& frame, const Entity& self) const {
 bool CastMember::tag(const Entity& self, const std::string& name, Mat4& out) const {
     if (!model_ || joints_.empty()) return false;
     for (const JointTag& t : model_->model.def.tags)
-        if (sameName(t.name, name)) return out = placeOf(self) * toMat4(toMatrix(tagTransform(t, model_->model.skeleton, joints_))), true;
+        if (sameName(t.name, name)) return out = placeOf(self, scale_) * toMat4(toMatrix(tagTransform(t, model_->model.skeleton, joints_))), true;
     return false;
 }
 
 Vec3 CastMember::joint(const Entity& self, const std::string& name) const {
     const int j = model_ ? model_->model.skeleton.find(name) : -1;
     if (j < 0 || size_t(j) >= joints_.size()) return self.origin;
-    return transformPoint(placeOf(self), transformPoint(joints_[size_t(j)], {}));
+    return transformPoint(placeOf(self, scale_), transformPoint(joints_[size_t(j)], {}));
 }
 
 }  // namespace rage::game
