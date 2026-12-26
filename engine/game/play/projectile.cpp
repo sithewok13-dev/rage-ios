@@ -51,7 +51,8 @@ bool readProjectile(DeclLibrary& decls, const std::string& name, ProjectileDef& 
     out.breakSound = info->text("explodeSound");
     out.model = p->text("clientModelName");
     if (info->find("wingstickInfo")) out.kind = ProjectileDef::Kind::Wingstick;
-    if (const Field* g = info->find("grenadeInfo")) {
+    // Many inherit an empty one: without a fuse it is no grenade.
+    if (const Field* g = info->find("grenadeInfo"); g && g->number("maxDetonationDelay", 3000) > 0) {
         out.kind = ProjectileDef::Kind::Grenade;
         out.fuse = std::max(0.2f, float(g->number("maxDetonationDelay", 3000)) / 1000);
         out.speed = std::max(50.0f, float(g->number("maxSpeed", 1500)));
@@ -62,6 +63,11 @@ bool readProjectile(DeclLibrary& decls, const std::string& name, ProjectileDef& 
         out.blast = float(d->number("maxDamage")), out.blastRadius = clampf(float(d->number("radius")), 0, 4000);
         out.blastOnPlayer = float(d->number("playerDamageScale", 1));
         out.sparesFriends = d->boolean("ignoreFriendlyFire");
+    }
+    // Some have one damage for whom they hit and all around: the fire of the jet pack.
+    if (const Field* d = edit(decls, "damage", p->text("damageDecl")); d && out.blast <= 0 && d->number("radius") >= 100) {
+        out.blast = out.damage, out.damage = 0, out.blastRadius = clampf(float(d->number("radius")), 0, 4000);
+        out.blastOnPlayer = float(d->number("playerDamageScale", 1));
     }
     if (const Field* e = edit(decls, "entitydef", info->text("entityDef"))) {
         out.model = e->text("renderModelInfo.model", out.model);
