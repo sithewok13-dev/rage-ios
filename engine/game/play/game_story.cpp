@@ -253,6 +253,7 @@ void Game::store() {
 bool Game::settled() const {
     if (!world_ || !playerAlive() || film_.running || director_ || phase_ != Phase::Playing || !ride_.empty() || !switchTo_.empty() || throwFor_ > 0 || !flying_.empty()) return false;
     if (options_.story && options_.story->leaving()) return false;
+    if (std::any_of(parts_.begin(), parts_.end(), [](const auto& p) { return p->failing(); })) return false;
     return driving() ? car_->vehicle.groundedWheels() >= 3 && !car_->vehicle.stuck() : motion_.grounded;
 }
 
@@ -334,6 +335,7 @@ void Game::stepStory(const GameInput& in) {
         for (const VehicleEvent& e : car_->vehicle.takeEvents()) car_->events.push_back(e);
     }
     if (ticks_ % 30 == 1) findCar(), findWay(), stepParked();
+    floorWay_.step(motion_.feet, 3000);
     tellNews();
 }
 
@@ -343,7 +345,7 @@ void Game::findWay() {
     if (const std::string who = o.personKey.empty() ? "" : assets_.strings.get(o.personKey); !who.empty()) objective_ = "Talk to " + who;
     const bool wantedCar = std::exchange(wayToCar_, false);
     wayKnown_ = o.hasPlace;
-    if (!o.hasPlace) return guide_.clear();
+    if (!o.hasPlace) return floorWay_.clear(), guide_.clear();
     way_ = wayTo_ = o.place;
     if (car_) {
         const Vec3 car = car_->vehicle.position();
@@ -357,6 +359,10 @@ void Game::findWay() {
             if (ride < walk * (wantedCar ? 1.1f : 0.9f)) way_ = wayTo_ = car, wayToCar_ = true;
         }
     }
+    const auto ground = [this](Vec3 p, float& z) {
+        // Between two points of a road the ground may be well above or below the line.
+        return floorAt(p, z) || floorAt(p + Vec3{0, 0, 200}, z) || floorAt(p - Vec3{0, 0, 200}, z);
+    };
     // On foot, round what is closed and round vehicles, which may well have been left before a door.
     std::vector<Aabb> parked;
     if (!driving()) {
@@ -369,10 +375,16 @@ void Game::findWay() {
         for (const Parked& p : parked_)
             if (p.there && (!car_ || p.entity != car_->entity)) keepOff(p.car->vehicle);
     }
-    guide_.plan(assets_.roads, assets_.nav, motion_.feet, wayTo_, driving(), [this](Vec3 p, float& z) {
-        // Between two points of a road the ground may be well above or below the line.
-        return floorAt(p, z) || floorAt(p + Vec3{0, 0, 200}, z) || floorAt(p - Vec3{0, 0, 200}, z);
-    }, assets_.solids.ladders(), solids_->obstacles(Mover::Player), parked);
+    guide_.plan(assets_.roads, assets_.nav, motion_.feet, wayTo_, driving(), ground, assets_.solids.ladders(), solids_->obstacles(Mover::Player), parked);
+    // The floor of the characters may have gaps where a person just walks on.
+    if (assets_.roads.empty() && !driving() && !guide_.known()) {
+        std::vector<Aabb> shut;
+        for (const Entity& e : world_->entities())
+            if (const DoorLogic* d = e.present() ? dynamic_cast<const DoorLogic*>(e.logic.get()) : nullptr; d && d->locked() && d->state() == DoorLogic::State::Closed && !d->hasKey(*world_, e))
+                if (const Aabb box = solids_->boxOf(e.id); box.valid()) shut.push_back(box);
+        floorWay_.seek(assets_.solids, wayTo_, world_->passages(), shut);
+        guide_.follow(floorWay_.way(motion_.feet), ground);
+    }
     // Indoors a straight line through the walls would only mislead.
     if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) return wayKnown_ = false, guide_.clear();
     if (length(wayTo_ - motion_.feet) > kNearGoal || (!driving() && guide_.known())) way_ = guide_.ahead(motion_.feet, driving() ? kRoadAhead : kWalkAhead) + Vec3{0, 0, 40};

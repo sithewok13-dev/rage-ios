@@ -34,6 +34,8 @@ constexpr float kCalm = 4;  // seconds without a fight until dying leads back to
 
 bool isFighter(const Entity& e) { return e.className == "idAI2" || e.className == "idTurretGunner"; }
 
+constexpr float kPanelsSeen = 3000;
+
 float decay(float v, float seconds) { return std::max(0.0f, v - kStep / seconds); }
 
 // Vertical field of view of a 16:9 picture that is this wide.
@@ -196,6 +198,9 @@ void Game::placePlayer(Vec3 feet, float yaw) {
 
 void Game::checkpoint() {
     safePlace_ = motion_.feet;
+    const Entity* on = solids_ && !driving() ? world_->get(solids_->under(tuning_.capsule, motion_.feet)) : nullptr;
+    safeOn_ = on ? on->id : kNoEntity;
+    if (on) safeLocal_ = on->axis.toLocal(motion_.feet - on->origin);
     safeYaw_ = yaw_;
     calmFor_ = 0;
 }
@@ -231,8 +236,10 @@ void Game::update(float dt, const GameInput& input) {
     ahead_ = rest_ < 1e-5f ? 1 : rest_ / kStep;
 }
 
-void Game::step(const GameInput& in) {
+void Game::step(const GameInput& input) {
     if (!world_) return;
+    GameInput in = input;
+    if (bound_) in = {}, in.yaw = input.yaw, in.pitch = input.pitch;
     ahead_ = 1;
     if (options_.story && options_.story->leaving()) {
         // On the way out; nothing happens here any more.
@@ -316,7 +323,25 @@ void Game::step(const GameInput& in) {
     world_->setTransform(world_->player(), motion_.feet, playerAxis());
     if (options_.story) stepStory(in);
     world_->setPlayerDriving(driving());
+    if (const GameView v = view(); true) world_->setPlayerView(v.eye, forwardFromAngles(v.yaw, v.pitch));
+    // Whoever stands on a lift goes with it, and turns with what turns.
+    const bool stands = motion_.grounded && !driving() && ride_.empty() && playerAlive();
+    const Entity* floor = stands ? world_->get(solids_->under(tuning_.capsule, motion_.feet)) : nullptr;
+    const Vec3 wasAt = floor ? floor->origin : Vec3{};
+    const Axis wasTurned = floor ? floor->axis : Axis();
     world_->step();
+    // Unless a script has just put him somewhere else.
+    const Entity* me = world_->get(world_->player());
+    if (floor && floor->present() && me && lengthSq(me->origin - motion_.feet) < 0.01f) {
+        const Vec3 to = floor->origin + floor->axis.toWorld(wasTurned.toLocal(motion_.feet - wasAt)), by = to - motion_.feet;
+        // Not when it was put somewhere else at once.
+        const Vec3 ahead = floor->axis.toWorld(wasTurned.toLocal({1, 0, 0}));
+        if (lengthSq(by) < 60 * 60 && (lengthSq(by) > 0 || ahead.y != 0)) {
+            motion_.feet = to;
+            yaw_ += std::atan2(ahead.y, ahead.x);
+            world_->setTransform(world_->player(), motion_.feet, playerAxis());
+        }
+    }
     digest();
     if (options_.story) options_.story->step(*world_);
     solids_->follow(*world_);
@@ -600,7 +625,7 @@ void Game::useThings(const GameInput& in) {
         if (door) {
             DoorLogic* logic = doorOf(world_->get(e.id));
             if (!logic || (logic->state() != DoorLogic::State::Closed && e.fields.boolean("forceUnusableWhenOpened"))) continue;
-            prompt_ = logic->locked() ? "Locked" : logic->state() == DoorLogic::State::Closed ? "Open" : "Close";
+            prompt_ = logic->locked() ? (logic->hasKey(*world_, e) ? "Unlock" : "Locked") : logic->state() == DoorLogic::State::Closed ? "Open" : "Close";
         } else {
             prompt_ = other ? other : "Ride the zipline";
         }
@@ -677,6 +702,7 @@ void Game::respawn() {
         log("respawn");
         return;
     }
+    if (const Entity* on = world_->get(safeOn_); on && on->present()) safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
     placePlayer(safePlace_, safeYaw_);
     // The place may have been reached crouching.
     Contact c;
@@ -1071,6 +1097,7 @@ HudState Game::hud() const {
         h.stuck = car_->vehicle.stuck();
         h.aim = 1;
     }
+    for (const auto& p : parts_) p->hud(const_cast<Game&>(*this), h);
     return h;
 }
 
@@ -1079,6 +1106,8 @@ void Game::draw(DynamicFrame& frame) {
     if (!world_) return;
     for (const auto& [id, object] : objects_) {
         const Entity& e = world_->entities()[size_t(id)];
+        // There are hundreds of those panels.
+        if (e.className == "idRegimeTile" && !e.fields.boolean("damageable") && lengthSq(e.origin - motion_.feet) > kPanelsSeen * kPanelsSeen) continue;
         if (!e.present()) continue;
         Vec4& tint = frame.add(object.mesh, matrix(e.origin, e.axis, object.scale)).tint;
         tint = object.tint;

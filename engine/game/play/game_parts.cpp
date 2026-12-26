@@ -9,7 +9,7 @@ Mat4 viewMatrix(const GameView& v) { return Mat4::rotationZ(v.roll) * viewFromAn
 void Game::makeParts() {
     director_ = nullptr;
     parts_.clear();
-    for (auto* make : {makeFilmPart, makeTurretPart, makeScenePart})
+    for (auto* make : {makeFilmPart, makeTurretPart, makeScenePart, makeLevelPart})
         if (std::unique_ptr<GamePart> p = make()) parts_.push_back(std::move(p));
     if (options_.part) parts_.push_back(options_.part());
     registerSceneClasses(*world_);
@@ -27,6 +27,10 @@ void Game::beginParts() {
             }
         p->begin(*this);
     }
+}
+
+bool Game::failed() const {
+    return std::any_of(parts_.begin(), parts_.end(), [](const auto& p) { return p->failed(); });
 }
 
 void Game::storeParts() {
