@@ -22,6 +22,7 @@ constexpr float kOpens = 40;       // seconds; so much of a detour is better tha
 constexpr float kLift = 5;         // of the marks over the ground
 constexpr int kAgain = 3;             // times that a way found is taken again before it is looked for anew
 constexpr int kNoneAgain = 9;         // and that there is none, which takes longest to find out
+constexpr size_t kReaches = 300;      // places from where it is remembered what one gets to
 constexpr float kOnTheWay = 60, kReached = 30;  // from the way last shown, and from a corner of it
 constexpr float kOnStretch = 40, kStretchHigh = 48;  // beside, and above or below, the line between the ends of some stairs. Guess
 constexpr float kBesideIt = 80;                 // a parked vehicle
@@ -56,19 +57,28 @@ const std::vector<Aabb>& StaysShut::look(const std::vector<Aabb>& closed, const 
 
 bool WayGuide::onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& out) {
     if (nav.empty()) return false;
-    for (const size_t n : {locked_.size(), firm_}) {
-        std::vector<Vec3> way;
-        if (!n || !onFootPast(nav, from, to, n, way)) continue;
-        out.insert(out.end(), way.begin(), way.end());
-        return true;
-    }
-    return onFootPast(nav, from, to, 0, out);
+    // A plan asks for some of them more than once.
+    for (const Asked& a : asked_)
+        if (lengthSq(a.from - from) == 0 && lengthSq(a.to - to) == 0) return out.insert(out.end(), a.way.begin(), a.way.end()), a.there;
+    Asked now{from, to, {}, false};
+    // Where no floor leads, even if everything stood open, there is no use in trying what to go round.
+    NavOptions free;
+    free.snapDistance = kSnap, free.moves = kNavDefaultMoves | navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
+    bool leads = reaches(nav, from, to, free);
+    if (NavPath path; !leads) leads = nav.findPath(from, to, free, scratch_, path) || nearGoal(path, to);
+    for (const size_t n : {locked_.size(), firm_})
+        if (std::vector<Vec3> way; leads && n && !now.there && onFootPast(nav, from, to, n, false, way)) now.way = std::move(way), now.there = true;
+    if (!now.there) now.there = onFootPast(nav, from, to, 0, !leads, now.way);
+    out.insert(out.end(), now.way.begin(), now.way.end());
+    asked_.push_back(std::move(now));
+    return asked_.back().there;
 }
 
+// Somebody behind a counter is reached well enough.
+bool WayGuide::nearGoal(const NavPath& p, Vec3 to) { return !p.points.empty() && flat(p.points.back().position - to) < kNear && std::fabs(p.points.back().position.z - to.z) < 120; }
+
 // Round the first so many of the locked doors.
-bool WayGuide::onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked, std::vector<Vec3>& out) {
-    // Somebody behind a counter is reached well enough.
-    const auto near = [&](const NavPath& p) { return !p.points.empty() && flat(p.points.back().position - to) < kNear && std::fabs(p.points.back().position.z - to.z) < 120; };
+bool WayGuide::onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked, bool once, std::vector<Vec3>& out) {
     // Round what is closed now, if one can get there that way: a gate for vehicles often has a door beside it. Doors are
     // no matter, the way leads through them. And up onto what is waist-high, a railing for one, only where there are no stairs.
     // What has to be opened first is passed as if it stood open, but no more of that than needed.
@@ -83,7 +93,7 @@ bool WayGuide::onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked,
     if (!locked && !rounds.back().first->empty()) rounds.push_back({rounds.back().first, kOpens});
     NavPath path;
     bool there = false, close = false;
-    for (int over = 0; over < 2 && !there; ++over)
+    for (int over = 0; over < (once ? 1 : 2) && !there; ++over)
         for (const auto& [closed, opens] : rounds) {
             NavOptions options;
             options.snapDistance = kSnap;
@@ -98,8 +108,8 @@ bool WayGuide::onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked,
                 options.maxDrop = kDeep;
                 if (nav.findPath(from, to, options, scratch_, gentler) && gentler.complete) found = std::move(gentler);
             }
-            if (there || (!close && near(found)) || path.points.empty()) path = std::move(found), close = near(path);
-            if (there) break;
+            if (there || (!close && nearGoal(found, to)) || path.points.empty()) path = std::move(found), close = nearGoal(path, to);
+            if (there || once) break;
         }
     there |= close;
     size_t first = 0;
@@ -183,13 +193,23 @@ float WayGuide::effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool drivin
     return !driving && straight < kWalkTo && std::fabs(to.z - from.z) < 0.3f * straight ? std::min(sum, straight * 1.3f) : sum;
 }
 
+// From a ladder it is always the same, and there may be many of them.
+bool WayGuide::reaches(const NavMesh& nav, Vec3 a, Vec3 b, const NavOptions& options) {
+    if (nav.empty()) return false;
+    const NavHit from = nav.nearest(a, options.snapDistance), to = from ? nav.nearest(b, options.snapDistance) : NavHit();
+    if (!to) return false;
+    if (reachNav_ != &nav || reach_.size() > kReaches) reach_.clear(), reachNav_ = &nav;
+    const auto [it, fresh] = reach_.try_emplace({from.area, options.moves, options.maxDrop});
+    if (fresh) it->second = nav.reach(from.area, options);
+    return it->second[to.area];
+}
+
 bool WayGuide::climb(const NavMesh& nav, const std::vector<Ladder>& ladders, Vec3 from, Vec3 to, bool driving, bool gently, Climb& out) {
     NavOptions options;
     options.snapDistance = kLadderSnap;
     if (gently) options.maxDrop = kDeep;
-    NavPath path;
     const auto walks = [&](Vec3 a, Vec3 b) {
-        if (!nav.empty() && nav.findPath(a, b, options, scratch_, path) && path.complete) return true;
+        if (reaches(nav, a, b, options)) return true;
         // A platform at the end of a ladder may be too small for a floor of its own.
         return flat(a - b) < kPlatform && std::fabs(a.z - b.z) < kLevel;
     };
@@ -223,6 +243,7 @@ void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec
     line_.clear();
     drove_ = driving, around_ = parked, closed_ = inTheWay;
     inTheWay_ = inTheWay, walls_ = walls;
+    asked_.clear();
     Climb way;
     std::vector<Vec3> walk;
     const bool level = !driving && flat(to - from) < kWalkTo && onFoot(nav, from, to, walk);
@@ -252,6 +273,7 @@ void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec
         if (!past) {
             // No room beside it: perhaps another way.
             inTheWay_.insert(inTheWay_.end(), parked.begin(), parked.end());
+            asked_.clear();
             planTo(roads, nav, from, to, driving);
         }
         if (same && knew == known_ && std::any_of(parked.begin(), parked.end(), [&](const Aabb& box) {
