@@ -38,6 +38,9 @@ public:
     // Something went off in the level. Its targets in reach have been struck already; this is for whatever else minds.
     virtual void blast(Game&, const ProjectileDef&, Vec3 /*at*/, EntityId /*by*/) {}
 
+    // The player's bolt makes this one do what he wants from now on. False: not by this part.
+    virtual bool control(Game&, Bandit&) { return false; }
+
     // The player is at something of this part, such as a mounted gun: he looks from there, does not walk and holds nothing,
     // while enemies and all else go on. step() gets what he does; getting off is up to the part.
     virtual const GameView* seat(float /*ahead*/) { return nullptr; }
@@ -55,5 +58,6 @@ std::unique_ptr<GamePart> makeDropShipPart();    // dropship.cpp
 std::unique_ptr<GamePart> makeDronePart();       // drone.cpp
 std::unique_ptr<GamePart> makeEnemyTurretPart(); // enemy_turret.cpp
 std::unique_ptr<GamePart> makeMountedGunPart();  // weapon_mounted.cpp
+std::unique_ptr<GamePart> makeControlPart();     // weapon_control.cpp
 
 }  // namespace rage::game
