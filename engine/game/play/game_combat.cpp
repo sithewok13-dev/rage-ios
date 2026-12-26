@@ -421,6 +421,7 @@ bool Game::strikeThings(Vec3 a, Vec3 b, float damage, const std::string& decl, E
     const Vec3 way = normalize(b - a);
     if (!world_->strikeAlong(a, b + way * 10, {damage, decl, by})) return false;
     if (by == world_->player()) hitMark_ = 1, killMark_ = false;
+    if (options_.trace) log("struck something for " + std::to_string(int(damage)));
     return true;
 }
 
