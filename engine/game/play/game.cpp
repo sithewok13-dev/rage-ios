@@ -764,12 +764,15 @@ void Game::useThings(const GameInput& in) {
     const Vec3 middle = motion_.feet + Vec3{0, 0, 40};
     for (size_t i = 0; i < pickups_.size(); ++i) {
         const Entity* e = world_->get(pickups_[i].entity);
+        if (!e || !e->present()) continue;
+        // Most of them are elsewhere.
+        const Vec3 d = e->origin - middle;
+        if (d.x * d.x + d.y * d.y >= kTakeRadius * kTakeRadius || std::fabs(d.z) >= 75) continue;
         // Not what one cannot carry more of.
         const Field* decl = findItem(*assets_.decls, pickups_[i].item);
-        if (!e || !e->present() || inventory_.count(pickups_[i].item) >= (decl ? int(decl->number("maxCount", 999999)) : 999999)) continue;
+        if (inventory_.count(pickups_[i].item) >= (decl ? int(decl->number("maxCount", 999999)) : 999999)) continue;
         if (options_.story && !options_.story->canTake(*world_, e->id)) continue;
-        const Vec3 d = e->origin - middle;
-        if (d.x * d.x + d.y * d.y < kTakeRadius * kTakeRadius && std::fabs(d.z) < 75) return take(i);
+        return take(i);
     }
     // The dead have something on them.
     for (const std::unique_ptr<Bandit>& b : bandits_) {

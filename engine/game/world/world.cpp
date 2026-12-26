@@ -688,15 +688,21 @@ void World::after(const Entity& e, double seconds, int token, EntityId activator
 
 void World::touchTriggers() {
     for (EntityId a : actors_) {
-        for (EntityId t : touchable_) {
+        Aabb box;
+        const auto there = [&] {
             const Entity& actor = *get(a);
+            if (!actor.present() || !actor.actor || actor.actor->dead) return false;
+            box = moved(actor.actor->box, actor.origin);
+            return true;
+        };
+        if (!there()) continue;
+        for (EntityId t : touchable_) {
             Entity& e = *get(t);
-            if (!actor.present() || !actor.actor || actor.actor->dead) break;
-            if (!e.present() || !e.activatable || !e.touchable || !e.clip || (!e.logic && !e.script)) continue;
-            const Aabb box = moved(actor.actor->box, actor.origin);
-            if (!e.clipBounds.overlaps(box) || !e.clip->touches(e.origin, e.axis, box)) continue;
+            if (!e.clipBounds.overlaps(box) || !e.present() || !e.activatable || !e.touchable || !e.clip || (!e.logic && !e.script)) continue;
+            if (!e.clip->touches(e.origin, e.axis, box)) continue;
             if (e.logic) e.logic->touch(*this, e, a);
             if (e.script) e.script->touch(*this, e, a);
+            if (!there()) break;  // whatever that did to it
         }
     }
 }

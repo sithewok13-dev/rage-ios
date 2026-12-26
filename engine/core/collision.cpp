@@ -52,9 +52,13 @@ void forEachNear(const TriangleBvh& world, const Capsule& c, Vec3 feet, float re
     world.query(box, [&](uint32_t i) {
         Vec3 v[3], s, t;
         world.triangle(i, v);
+        // Both ends well beyond the same side of the triangle's plane: most of what is in the box.
+        const Vec3 n = cross(v[1] - v[0], v[2] - v[0]);
+        const float below = dot(n, p - v[0]), above = dot(n, q - v[0]);
+        if ((below > 0) == (above > 0) && std::min(below * below, above * above) > 1.02f * r * r * lengthSq(n)) return;
         float d2 = closestSegmentTriangle(p, q, v[0], v[1], v[2], s, t);
         if (d2 >= r * r) return;
-        Vec3 face = normalize(cross(v[1] - v[0], v[2] - v[0]));
+        Vec3 face = normalize(n);
         if (dot(face, (p + q) * 0.5f - v[0]) < 0) face = -face;
         float d = std::sqrt(d2);
         Contact k;
