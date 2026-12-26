@@ -21,7 +21,7 @@ constexpr const char* kHands = "player/fp_hands.md6";
 constexpr const char* kCharacterNav = "aas_monster48";
 constexpr const char* kLargeNav = "aas_monster96";
 // What the player can come to hold early in the game, whatever the level itself has lying around.
-constexpr const char* kPlayerItems[] = {"weapon/pistol", "weapon/fists", "weapon/regimeshotgun", "weapon/settlermachinegun", "weapon/regimemachinegun", "throwable/wingstick", "throwable/grenade/highexplosive"};
+constexpr const char* kPlayerItems[] = {"weapon/pistol", "weapon/fists", "weapon/regimeshotgun", "weapon/settlermachinegun", "weapon/regimemachinegun", "weapon/rifle", "weapon/crossbow", "throwable/wingstick", "throwable/grenade/highexplosive"};
 
 bool movable(const std::string&, const std::string& className) {
     static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate"};
@@ -340,6 +340,10 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         }
         if (!isWeapon(i) || !readWeapon(*out.decls, i, def) || def.handsModel.empty()) continue;
         wanted.insert(lowerName(def.handsModel));
+        // Bolts and the like, of whatever kind he may load.
+        flies(def.projectile);
+        for (const WeaponDef::Load& l : def.loads)
+            if (WeaponDef with; readWeapon(*out.decls, i, with, l.ammo)) flies(with.projectile);
         // The model has parts for every kind of ammunition and for upgrades.
         for (const std::string& part : def.hiddenParts) hidden.insert(lowerName(def.handsModel + " " + part));
     }

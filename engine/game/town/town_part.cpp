@@ -24,6 +24,7 @@ constexpr float kGunSpread = 1.6f;    // degrees
 constexpr float kGunHurt = 3;         // health a second that each one who can see it takes off
 constexpr float kRegen = 20;          // health a second for a regenAmount of 1
 constexpr size_t kMostGuns = 8;
+constexpr float kGunRoom = 45;
 
 // ---- What stands in the level. These only say that they were used; the part below does the rest.
 
@@ -107,6 +108,7 @@ public:
                 Body b;
                 b.state(io);
                 if (!io.failed()) body_ = b;
+                else body_.extra = b.extra;  // earlier versions cut the rest off when a cure had just run out
             }
         if (Entity* self = w.get(w.player()); self && self->actor) {
             base_ = self->actor->maxHealth;
@@ -185,7 +187,7 @@ public:
         Entity* self = w.get(w.player());
         if (self && self->actor && !self->actor->dead) {
             body_.rush = std::max(0.0f, body_.rush - kDt);
-            if (body_.heal > 0) body_.heal -= kDt, self->actor->health += body_.healBy * kRegen * kDt;
+            if (body_.heal > 0) body_.heal = std::max(0.0f, body_.heal - kDt), self->actor->health += body_.healBy * kRegen * kDt;
             self->actor->maxHealth = most();
             self->actor->health = std::min(self->actor->health, most());
             body_.health = self->actor->health;
@@ -275,8 +277,11 @@ private:
             io.io(version);
             if (version != 1) return io.fail();
             for (float* f : {&extra, &rush, &rushBy, &heal, &healBy, &health}) {
+                if (!io.reading()) *f = std::isfinite(*f) ? clampf(*f, 0, 10000) : 0;
                 io.io(*f);
-                if (!(*f >= 0 && *f <= 10000)) return io.fail();
+                if (!io.failed() && *f >= 0 && *f <= 10000) continue;
+                *f = 0;
+                return io.fail();
             }
         }
     };
@@ -346,6 +351,9 @@ private:
         Vec3 at = eye + ahead * kPutAhead;
         if (g.solids().trace(eye, eye + ahead * (kPutAhead + 24), solid, wall)) at = wall.position - ahead * 30;
         if (length(Vec3{at.x - eye.x, at.y - eye.y, 0}) < 30 || !g.solids().trace(at, at - Vec3{0, 0, 170}, solid, floor) || floor.normal.z < 0.8f) return false;
+        // Not into another one.
+        for (const Gun& other : guns_)
+            if (const Entity* e = w.get(other.entity); e && length(e->origin - floor.position) < kGunRoom) return false;
         const EntityId id = w.spawn(def, floor.position, Axis::fromAngles(0, g.yaw() * 180 / kPi, 0));
         Entity* e = w.get(id);
         auto* logic = e ? dynamic_cast<GunLogic*>(e->logic.get()) : nullptr;
