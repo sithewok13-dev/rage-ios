@@ -849,7 +849,7 @@ void World::unbind(EntityId child) {
 
 void World::damage(EntityId id, float amount, EntityId attacker) {
     Entity* e = get(id);
-    if (!e || !e->present() || !e->actor || e->actor->dead || !(amount > 0) || (spared_ && id == player_)) return;
+    if (!e || !e->present() || !e->actor || e->actor->dead || e->actor->unhurt || !(amount > 0) || (spared_ && id == player_)) return;
     e->actor->health -= amount;
     emit(Event::Type::Damaged, id, attacker, {}, {}, amount);
     if (e->actor->health > 0) return;
