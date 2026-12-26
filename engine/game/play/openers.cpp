@@ -79,6 +79,10 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from) const {
     for (const Entity& e : world.entities()) {
         if (!e.active) continue;
         for (const std::string& t : e.targets) by[lowerName(t)].push_back(e.id);
+        // A lever that a script moves something with.
+        if (const Field* script = e.fields.find("scriptObject"))
+            for (const Field& f : script->children)
+                if (!f.block && !f.value.empty() && f.key != "type") by[lowerName(f.value)].push_back(e.id);
         if (const std::string f = e.fields.text("call"); !f.empty()) calls[lowerName(f)].push_back(e.id);
         for (const char* death : {"aiEditable.death.trigger", "spawnEditable.deathTrigger", "deathTrigger"})
             if (const std::string t = e.fields.text(death); !t.empty()) by[lowerName(t)].push_back(e.id);
@@ -123,7 +127,7 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from) const {
             if (!e.present()) continue;
             const bool waits = e.className == "idTrigger" && e.activatable && e.logic && !e.logic->idle();
             const bool lives = e.actor && e.actor->kind == ActorKind::Ai && !e.actor->dead;
-            if (!waits && !lives && !(e.logic && e.logic->prompt(world, e))) continue;
+            if (!waits && !lives && !world.promptOf(e)) continue;
             if (const float d = length(e.origin - from); d < least) least = d, best = id;
         }
         if (best != kNoEntity) return best;

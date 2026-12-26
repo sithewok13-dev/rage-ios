@@ -24,7 +24,7 @@ const char* const kMaps[] = {
     "game/wasteland1/sewer_level_04", "game/wasteland1/sewer_level_05", "game/wasteland1/sewer_level_06",
     "game/wasteland1/sewer_level_07", "game/wasteland1/sewer_level_08", "game/wasteland1/sewer_level_09",
     "game/wasteland1/prison", "game/wasteland2/subway_town", "game/wasteland2/plaza", "game/wasteland2/power_surge",
-    "game/wasteland2/mutantcave", "game/wasteland2/authority_base", "game/wasteland2/distillery",
+    "game/wasteland2/mutantcave", "game/wasteland2/jackalcanyon", "game/wasteland2/authority_base", "game/wasteland2/distillery",
 };
 
 constexpr int kMostSteps = 50000;     // of one thread before it has to wait for the next step of the world
@@ -770,6 +770,7 @@ private:
         }
         if (name == "rotate") return motionOf(*e).spin(world, *e, vector(a, 0)), Value();
         if (name == "rotateOnce") return motionOf(*e).turnBy(world, *e, vector(a, 0)), Value();
+        if (name == "rotateTo") return motionOf(*e).turnTo(world, *e, vector(a, 0)), Value();
         if (name == "sway") return motionOf(*e).sway(world, *e, float(number(a, 0)), float(number(a, 1)), vector(a, 2)), Value();
         if (name == "rotateUpTo" || name == "rotateDownTo") return motionOf(*e).turnTo(world, *e, int(number(a, 0)), float(number(a, 1)), name == "rotateUpTo"), Value();
         if (name == "stopMoving" || name == "stopSpline") return motionOf(*e).stopMoving(), Value();

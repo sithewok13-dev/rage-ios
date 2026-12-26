@@ -8,6 +8,8 @@ namespace {
 
 // Nothing in the data gives these in a form that is understood; they are chosen by how it plays.
 constexpr float kSetOutAgain = 6;  // seconds
+constexpr float kFallsForGood = 2;  // seconds, and faster than this in units per second
+constexpr float kFallsFast = 1000;
 constexpr float kPatience = 5;  // seconds at a post without a shot. Guess
 constexpr float kSightRange = 2000, kSightHalfAngle = 1.2f;  // before it is alarmed
 constexpr float kPostNear = 600;                              // a place to guard is no further away
@@ -390,6 +392,8 @@ void Bandit::perceive(Game& game, float dt) {
     }
     const bool news = !fighting();
     sees_ = true;
+    hits_ = game.solids().shootsPast(from, target) || game.solids().shootsPast(from, middle);
+    barred_ = hits_ ? 0 : barred_ + 0.15f;
     sinceSeen_ = 0;
     lastKnown_ = foe_.feet;
     if (news) {
@@ -911,14 +915,14 @@ void Bandit::think(Game& game, float dt) {
             }
         }
         if (weapon_.melee) {
-            if (sees_ && level && startStrike(game, distance)) return;
+            if (sees_ && hits_ && level && startStrike(game, distance)) return;
             // Close enough, but the next blow takes a moment.
             if (mutant_ && sees_ && level && distance < 70) return turnTo(yawTo(motion_.feet, player), dt);
             if (hasMissile_ && traits_.throws && sees_ && throwWait_ <= 0 && distance > std::max(170.0f, weapon_.minRange) && distance < std::min(900.0f, missile_.range)) {
                 throwWait_ = game.random(traits_.throwMin, traits_.throwMax);
                 return enter(game, State::Throw);
             }
-        } else if (sees_ && distance < range && (falling_ <= 0 || atPost()) && !(charging_ && distance > 0.4f * range)) {
+        } else if (sees_ && hits_ && distance < range && (falling_ <= 0 || atPost()) && !(charging_ && distance > 0.4f * range)) {
             return enter(game, State::Shoot);
         }
         // For a moment after losing sight it still guesses right where the player went.
@@ -944,8 +948,8 @@ void Bandit::think(Game& game, float dt) {
         break;
     case State::Shoot:
         if (!sees_ && sinceSeen_ > 0.8f && reload_ <= 0) return enter(game, State::Chase);
-        if (distance > range * 1.2f && reload_ <= 0) return enter(game, State::Chase);
-        if (sees_ && level && reload_ <= 0 && distance < traits_.closeMelee && startStrike(game, distance)) return;
+        if ((distance > range * 1.2f || barred_ > 1.2f) && reload_ <= 0) return enter(game, State::Chase);
+        if (sees_ && hits_ && level && reload_ <= 0 && distance < traits_.closeMelee && startStrike(game, distance)) return;
         if (holds() && !atPost(120) && inState_ > 2 && reload_ <= 0) return falling_ = 4, enter(game, State::Chase);
         if (reload_ <= 0 && inState_ > 0.3f && findCover(game)) return;
         shoot(game, dt);
@@ -1133,6 +1137,9 @@ void Bandit::step(Game& game, float dt) {
     if (!carried && (lengthSq(wish_) > 0 || !motion_.grounded || lengthSq(motion_.velocity) > 1))
         motion_.step(dt, wish_, 0, tuning_, LevelSolids::Query(game.solids(), mover_, entity_));
     motion_.settle(dt);
+    // Whoever falls for so long does not come back, and nobody should have to look for him.
+    plunge_ = motion_.grounded || carried || motion_.velocity.z > -kFallsFast ? 0 : plunge_ + dt;
+    if (plunge_ > kFallsForGood) return plunge_ = 0, game.world().damage(entity_, 1e6f, kNoEntity);
     actual_ = flat(motion_.feet - before_) / dt;
     animate(game, dt);
     game.world().setTransform(entity_, motion_.feet, Axis::fromAngles(0, yaw_ * 180 / kPi, 0));
