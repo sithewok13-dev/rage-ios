@@ -512,6 +512,7 @@ public:
             if (u.material >= names.size() || size_t(u.firstIndex) + u.indexCount > mesh.indices.size()) continue;
             const Look& look = materials_.look(names[u.material]);
             if (look.kind != Look::Kind::Plain) continue;
+            part_ = u.part;
             for (int layer = 0; layer < (look.glow == kNone ? 1 : 2); ++layer) {
                 Emitter e(*this, look, layer, mesh.vertices.size());
                 if (mesh.skin.size() == mesh.vertices.size()) e.skin = mesh.skin.data();
@@ -522,6 +523,7 @@ public:
                 }
             }
         }
+        part_ = 0;
     }
 
     // Returns the mesh's index, or kNone if nothing is visible.
@@ -532,7 +534,8 @@ public:
         mesh_.indices.reserve(total);
         for (const auto& l : lists_) {
             if (l.second.empty()) continue;
-            mesh_.submeshes.push_back({uint32_t(mesh_.indices.size()), uint32_t(l.second.size()), l.first, {}});
+            mesh_.submeshes.push_back({uint32_t(mesh_.indices.size()), uint32_t(l.second.size()), l.first.first, {}});
+            mesh_.submeshes.back().part = l.first.second;
             mesh_.indices.insert(mesh_.indices.end(), l.second.begin(), l.second.end());
         }
         mesh_.vertices.shrink_to_fit();
@@ -557,7 +560,7 @@ private:
         std::vector<uint32_t> known;                   // for repeat (0, 0)
 
         Emitter(MeshBuilder& b, const Look& l, int layer, size_t vertices)
-            : to(b), look(l), glow(layer != 0), list(b.lists_[layer ? l.glow : l.material]), known(vertices, kNone) {}
+            : to(b), look(l), glow(layer != 0), list(b.lists_[{layer ? l.glow : l.material, b.part_}]), known(vertices, kNone) {}
 
         void triangle(const uint32_t v[3], const std::array<Vertex, 3>& t) {
             if (!look.mapped || glow) {
@@ -661,7 +664,7 @@ private:
                 o.uv = {0.5f + 0.499f * u, 0.5f + 0.499f * v};
                 mesh_.vertices.push_back(o);
             }
-            std::vector<uint32_t>& list = lists_[look.faces[f]];
+            std::vector<uint32_t>& list = lists_[{look.faces[f], part_}];
             for (uint32_t i : {0u, 1u, 2u, 2u, 1u, 3u}) list.push_back(base + i);
         }
     }
@@ -669,7 +672,8 @@ private:
     Scene& scene_;
     Materials& materials_;
     Mesh mesh_;
-    std::map<uint32_t, std::vector<uint32_t>> lists_;  // indices by material
+    uint8_t part_ = 0;  // see Submesh::part
+    std::map<std::pair<uint32_t, uint8_t>, std::vector<uint32_t>> lists_;  // indices by material
 };
 
 // A model being loaded: a piece of the world or an object.

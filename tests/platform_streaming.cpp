@@ -516,6 +516,32 @@ TEST(dynamic_instances_are_skinned) {
     CHECK(!validate(s, &e));
 }
 
+// Armour that comes off: a part of the mesh that one instance no longer shows. While it is on it costs no draw.
+TEST(parts_of_an_instance_can_be_hidden) {
+    Scene s;
+    s.materials = {flat({1, 0, 0, 1})};
+    Mesh body = card(1, 0);
+    const uint32_t half = body.submeshes[0].indexCount / 2;
+    CHECK(half == 3);
+    Submesh plate = body.submeshes[0];
+    body.submeshes[0].indexCount = half;
+    plate.firstIndex = half, plate.indexCount = half, plate.part = 63;
+    body.submeshes.push_back(plate);
+    s.meshes = {body};
+    finalize(s);
+    DynamicFrame f;
+    f.add(0, Mat4::translation({4, 0, 0}));
+    f.add(0, Mat4::translation({5, 0, 0})).hidden = uint64_t(1) << 63;
+    f.add(0, Mat4::translation({6, 0, 0})).hidden = 2;  // a part it does not have
+    DynamicDraws d;
+    d.build(s);
+    const Mat4 vp = perspectiveReversedInfinite(radians(65), 1, 0.05f) * viewFromAngles({0, 0, 0}, 0, 0);
+    d.cull(f, vp, {0, 0, 0});
+    CHECK(d.instances == 3 && d.solid.size() == 3);
+    if (d.solid.size() != 3) return;
+    CHECK(d.solid[0].indexCount == 6 && d.solid[1].indexCount == 3 && d.solid[1].firstIndex == 0 && d.solid[2].indexCount == 6);
+}
+
 TEST(view_models_are_never_inside_walls) {
     Scene s;
     s.materials = {flat({1, 0, 0, 1}), flat({0, 1, 0, 1}), flat({0, 0, 1, 1})};
