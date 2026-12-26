@@ -54,7 +54,8 @@ bool Bot::rearm(GameInput& in) {
             WeaponDef d;
             const int rounds = all[i].clip + (all[i].ammo.empty() ? 0 : game_.inventory().count(all[i].ammo));
             if (rounds < 25 || !readWeapon(*game_.assets().decls, all[i].name, d) || d.melee) continue;
-            if (const float does = d.damage * float(d.pellets) / std::max(0.05f, d.interval); d.hitscan && does > most) most = does, best = int(i);
+            // Most of a shotgun's pellets miss from where one mostly shoots.
+            if (const float does = d.damage * float(std::min(d.pellets, 3)) / std::max(0.05f, d.interval); d.hitscan && does > most) most = does, best = int(i);
         }
         if (best >= 0) return in.weapon = best, change_ = 1.5f, true;
     }
