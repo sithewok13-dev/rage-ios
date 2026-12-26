@@ -81,6 +81,7 @@ struct Actor {
     float health = 100, maxHealth = 100;
     bool dead = false;
     bool inCombat = false;  // set by the AI code; the encounter group manager counts it
+    bool unhurt = false;    // nothing takes health from him now, because a script says so
     std::string group;      // encounter group
 };
 

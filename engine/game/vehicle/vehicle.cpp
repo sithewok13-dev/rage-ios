@@ -139,7 +139,7 @@ bool Vehicle::standAt(Vec3 near, float yaw, Safe& out) const {
         out.rotation = upright(yaw, up);
         const Vec3 base = {middle.x, middle.y, std::max(middle.z, ground.z)};
         for (const float raise : {1.0f, 6.0f, 14.0f}) {
-            out.centre = base + rotate(out.rotation, spec_.centreOfMass + Vec3{0, 0, raise - spec_.floor});
+            out.centre = base + rotate(out.rotation, spec_.centreOfMass + Vec3{0, 0, raise});
             if (touching(out.centre, out.rotation) < 1 && !buried(out.centre + rotate(out.rotation, spec_.box.center() - spec_.centreOfMass))) return true;
         }
     }
@@ -160,7 +160,7 @@ void Vehicle::settleAt(const Safe& s) {
 bool Vehicle::place(Vec3 position, float yaw) {
     Safe s;
     const bool ok = standAt(position, yaw, s);
-    if (!ok) s.rotation = upright(yaw, {0, 0, 1}), s.centre = position + rotate(s.rotation, spec_.centreOfMass - Vec3{0, 0, spec_.floor});
+    if (!ok) s.rotation = upright(yaw, {0, 0, 1}), s.centre = position + rotate(s.rotation, spec_.centreOfMass);
     settleAt(s);
     start_ = s;
     safe_.clear();
