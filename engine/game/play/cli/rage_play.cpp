@@ -1454,6 +1454,8 @@ int main(int argc, char** argv) {
                     if (still()) break;
                     run(1, {});
                 } else if (atGoal()) {
+                    // It may stand before a door: it is the one that is looked at.
+                    for (int n = 0; n < 40 && s.game->car() && !s.game->driving(); ++n) s.step(s.bot->meet(s.game->car()->vehicle.middle()));
                     press(&GameInput::use);
                     if (!s.game->driving()) along(false);
                 } else {

@@ -859,7 +859,14 @@ bool Game::useStory(const GameInput&, bool pressed) {
         return true;
     }
     std::string key;
-    if (const EntityId way = transitionAt(*world_, motion_.feet, yaw_, &key); way != kNoEntity) {
+    // The vehicle may stand right before a way out: then it is the one of the two that the player looks at.
+    const auto looksAtCar = [&](EntityId way) {
+        if (!car_ || !(car_->vehicle.canEnter(motion_.feet) || car_->vehicle.canTurnOver(motion_.feet))) return false;
+        const Entity& e = *world_->get(way);
+        const float car = facingTo(car_->vehicle.middle(), 0.3f);
+        return car > 0.8f && car > facingTo(e.clipBounds.valid() ? e.clipBounds.center() : e.origin, 0.3f);
+    };
+    if (const EntityId way = transitionAt(*world_, motion_.feet, yaw_, &key); way != kNoEntity && !looksAtCar(way)) {
         prompt_ = key.empty() ? "" : assets_.strings.get(key);
         if (prompt_.empty()) prompt_ = "Go on";
         useTarget_ = way;

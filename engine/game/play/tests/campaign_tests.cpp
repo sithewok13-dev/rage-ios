@@ -357,6 +357,24 @@ TEST(a_vehicle_on_its_back_can_be_used_again) {
     CHECK(t.game().hud().speed > 10);
 }
 
+TEST(of_a_vehicle_and_a_way_out_the_player_uses_the_one_in_view) {
+    for (const bool car : {true, false}) {
+        Trip t;
+        CHECK(t.enter());
+        t.campaign.story().give(kKey, 1);
+        const Vec3 door = t.game().world().find("way")->clipBounds.center();
+        const Vec3 feet{door.x, door.y - 20, 1};
+        t.game().car()->vehicle.place({door.x, door.y - 110, 30}, 0);
+        t.rig.run(1);
+        t.game().placePlayer(feet, car ? -kPi / 2 : kPi / 2);
+        CHECK(t.game().car()->vehicle.canEnter(feet));
+        t.rig.run(0.1);
+        t.press(&GameInput::use);
+        t.rig.run(0.2);
+        CHECK(t.game().driving() == car && t.campaign.story().leaving() != car);
+    }
+}
+
 TEST(dying_in_the_vehicle_leads_back_along_the_road) {
     Trip t;
     CHECK(t.enter());
