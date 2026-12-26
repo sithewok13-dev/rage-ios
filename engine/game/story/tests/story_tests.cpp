@@ -350,7 +350,9 @@ TEST(the_objective_leads_there_and_back) {
     r.files["jobnotes/note/go"] = "{ edit = { jobDeclReference = \"jobs/fetch\"; hudInformation = \"#go\"; } }";
     r.files["jobnotes/note/back"] = "{ edit = { jobDeclReference = \"jobs/fetch\"; hudInformation = \"#back\"; } }";
     r.files["map/game/cave"] += entity("out", "idVolume_ShowGui_Leveltransition", at(-500, 0) + kBox + "targets = { num = 1; item[0] = \"to_town\"; }") +
-                                entity("to_town", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/town/town\";");
+                                entity("to_town", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/town/town\";") +
+                                entity("side", "idVolume_ShowGui_Leveltransition", at(-900, 0) + kBox + "targets = { num = 1; item[0] = \"to_hall\"; }") +
+                                entity("to_hall", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/town/hall\";");
     r.story.newGame("town", "spot_a");
     CHECK(r.enter());
     // Nobody asked for anything yet: somebody will.
@@ -380,6 +382,11 @@ TEST(the_objective_leads_there_and_back) {
     r.world->applyJob(kJob, JobState::ReadyToTurnIn);
     o = r.story.objective(*r.world);
     CHECK(o.noteKey == "#back" && o.hasPlace && o.entity == r.world->find("out")->id);
+    // With no way into the open from here, by the one there is.
+    r.world->setHidden(r.world->find("out")->id, true);
+    o = r.story.objective(*r.world);
+    CHECK(o.hasPlace && o.entity == r.world->find("side")->id);
+    r.world->setHidden(r.world->find("out")->id, false);
     r.story.goTo("town", "spot_b");
     r.story.leave(*r.world);
     CHECK(r.enter());
