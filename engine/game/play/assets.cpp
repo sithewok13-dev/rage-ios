@@ -7,6 +7,7 @@
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/projectile.h"
 #include "engine/game/play/turret.h"
+#include "engine/game/world/script_machine.h"
 #include "engine/game/world/game_level.h"
 
 namespace rage::game {
@@ -174,8 +175,9 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     std::vector<uint8_t> bytes;
     if (!game->readFile(entitiesPath(map), bytes, error)) return false;
     out.entities.assign(bytes.begin(), bytes.end());
-    if (!loadSolidWorld(*game, map, out.solids, error)) return false;
     std::string ignored;
+    if (runsLevelScript(map) && game->readFile("maps/" + map + ".script", bytes, ignored)) out.script.assign(bytes.begin(), bytes.end());
+    if (!loadSolidWorld(*game, map, out.solids, error)) return false;
     if (!loadNavMesh(*game, map, kCharacterNav, out.nav, ignored)) out.nav = NavMesh();
     out.decls = std::make_shared<DeclLibrary>(DeclLibrary::fromGame(*game));
     out.volumes = clipsFromGame(*game);

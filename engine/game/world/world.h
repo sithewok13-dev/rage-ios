@@ -274,8 +274,6 @@ public:
         float radius;
     };
     std::vector<Passage>& passages() { return passages_; }
-    // While a script has him in its hands nothing hurts the player. Not saved: the script says it again.
-    void sparePlayer(bool spared) { spared_ = spared; }
     void setPlayerView(Vec3 eye, Vec3 direction) { view_ = {eye, direction}; }
     std::pair<Vec3, Vec3> playerView() const;
     // What the player has, for the classes that ask. Without it the player has nothing.
@@ -369,7 +367,6 @@ private:
     std::unordered_map<std::string, Factory> factories_, scripts_;
     std::unordered_map<std::string, std::shared_ptr<const ClipVolume>> clipCache_;
     std::vector<Passage> passages_;
-    bool spared_ = false;
     ClipSource clips_;
     WorldOptions options_;
     std::string map_;
@@ -406,7 +403,6 @@ void registerSpawnClasses(World& world);    // entities_spawn.cpp
 void registerRegimeClasses(World& world);   // entities_regime.cpp
 void registerCommonClasses(World& world);   // entities_common2.cpp
 void registerSubwayTownClasses(World& world);  // entities_subwaytown.cpp
-void registerPowersurgeMachineClasses(World& world);  // entities_powersurge_machines.cpp
 
 // Seconds to whole steps, rounded up; at least 1.
 uint64_t ticksFor(double seconds);

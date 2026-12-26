@@ -50,11 +50,7 @@ class LevelPart : public GamePart {
     }
 
     void event(Game& game, const Event& e) override {
-        if (e.type == Event::Type::Signal) {
-            if (e.text == "hold player") game.holdPlayer(e.value > 0);
-            if (e.text == "spare player") game.world().sparePlayer(e.value > 0);
-            if (e.text == "fade out" || e.text == "fade in") black_ = e.text == "fade out" ? 1 : 0, fadeStep_ = e.value > kStep ? kStep / std::min(e.value, 10.0f) : 1;
-        }
+        if (e.type == Event::Type::Signal && e.text == "hold player") game.holdPlayer(e.value > 0);
         if (e.type == Event::Type::Signal && e.text == "fade") {  // to black or back, by scripts
             black_ = clampf(e.value, 0, 1);
             const float seconds = float(std::atof(e.text2.c_str()));
