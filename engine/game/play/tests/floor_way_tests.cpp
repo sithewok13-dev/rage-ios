@@ -90,6 +90,9 @@ TEST(whoever_stands_on_a_lift_finds_the_way_off_it) {
     CHECK(!g.find({40, 30, 424}, {400, 0, 400}, lift).empty());
     CHECK(!g.find({-400, 0, 0}, {400, 0, 400}, lift).empty());
     CHECK(g.find({40, 30, 200}, {400, 0, 400}, lift).empty());
+    // Straight off it, from wherever he stands, and not to its middle first.
+    const std::vector<Vec3> off = g.find({100, 30, 424}, {400, 0, 400}, lift);
+    CHECK(off.size() > 1 && off[1].x > 100);
 }
 
 TEST(the_bomb_car_goes_where_nobody_walks) {

@@ -89,6 +89,7 @@ const char* kUsage =
     "  shot NAME                   save NAME.png\n"
     "  shotof ENTITY NAME [ANGLE DISTANCE]   the same, of somebody; degrees from its front\n"
     "  answer yes|no               to the offer of a job\n"
+    "  agree                       yes, if there is an offer\n"
     "  visit INTERACTION [SECONDS] the bot walks up to whoever has it, until it can talk to them\n"
     "  talk [SECONDS]              use whoever is in front until there is an offer or nothing more to say\n"
     "  take ENTITY                 the bot walks up to a thing and uses it\n"
@@ -1173,6 +1174,8 @@ int main(int argc, char** argv) {
         } else if (c == "answer") {
             if (!s.game->people() || !s.game->people()->offer()) fail("answer: nobody asks");
             press(word() == "yes" ? &GameInput::accept : &GameInput::decline);
+        } else if (c == "agree") {
+            if (s.game->people() && s.game->people()->offer()) press(&GameInput::accept);
         } else if (c == "talk") {
             const double end = s.game->seconds() + double(number(60));
             People* people = s.game->people();

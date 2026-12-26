@@ -417,3 +417,26 @@ TEST(what_is_closed_counts_only_once_it_stays_so) {
     stays.forget();
     CHECK(stays.look({}, all, goal, {-600, 300, 0}, 0.5f).empty());
 }
+
+TEST(what_is_closed_is_so_also_for_whoever_hops_before_it) {
+    StaysShut stays;
+    const Aabb gate{{0, -50, 0}, {10, 50, 200}};
+    const Vec3 goal{1000, 0, 0};
+    size_t found = 0;
+    // Each third time he is in the air, or has turned away.
+    for (int i = 0; i < 24; ++i) found = stays.look(i % 3 == 2 ? std::vector<Aabb>() : std::vector<Aabb>{gate}, {gate}, goal, {-60, 0, 0}, 0.5f).size();
+    CHECK(found == 1);
+}
+
+TEST(the_corners_of_the_way_keep_off_an_edge) {
+    AasReach stairs;
+    stairs.type = AasReach::kWalk, stairs.from = 1, stairs.to = 2, stairs.start = {-30, 400, 0}, stairs.end = {30, 400, 0};
+    // Beyond y = 410 it goes down.
+    const auto ledge = [](Vec3 p, float& z) { return z = p.y > 410 ? -100.0f : 0.0f, true; };
+    for (const bool edge : {true, false}) {
+        WayGuide g;
+        g.plan(RoadNetwork(), twoRooms({stairs}), {-500, -300, 0}, {600, -300, 0}, false, edge ? WayGuide::Floor(ledge) : WayGuide::Floor(flat));
+        CHECK(g.known() && g.line().size() > 2);
+        for (size_t i = 1; i + 1 < g.line().size(); ++i) CHECK((g.line()[i].y < 385) == edge);
+    }
+}

@@ -99,7 +99,6 @@ void twoRooms(NavMesh& nav) {
 
 }  // namespace
 
-// Both gates are shut. The near one only opens from its other side; the far one does when somebody here is dead.
 TEST(a_parked_bomb_car_can_be_taken) {
     // It is a thing that breaks, and has something in it for the bag.
     Trip t;
@@ -112,6 +111,7 @@ TEST(a_parked_bomb_car_can_be_taken) {
     CHECK((!parked || !parked->present()) && barrel && barrel->present());
 }
 
+// Both gates are shut. The near one only opens from its other side; the far one does when somebody here is dead.
 TEST(the_arrow_leads_to_the_gate_that_opens_from_here) {
     for (const bool guarded : {true, false}) {
         Trip t;
@@ -141,6 +141,29 @@ TEST(the_arrow_leads_to_the_gate_that_opens_from_here) {
         t.game().placePlayer({-500, -300, 1}, 0);
         t.rig.run(4);
         CHECK(t.game().guide().known() && !goesFar());
+    }
+}
+
+// Nobody opens that door by hand, key or not. Locked, a button beside it does; shut and not locked, nothing.
+TEST(the_arrow_leads_to_the_button_beside_a_door) {
+    for (const bool locked : {true, false}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.assets.script = "object button { boolean use( entity actor, float state ); };\nboolean button::use( entity actor, float state ) { $door.activate( actor ); return true; }\n";
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -2000, 0}, {20, -330, 300}}, {{-20, -270, 0}, {20, 370, 300}}, {{-20, 430, 0}, {20, 2000, 300}}}));
+        const auto door = [](const std::string& name, int y, const std::string& more) { return entity(name, "idDoor_Parametric", at(0, y, 0) + "playerUsable = false; requiredKey = \"" + kKey + "\"; clipModelInfo = { clipModelName = \"test/crate\"; }" + more); };
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + door("door", -300, locked ? "locked = true; opensWhenUnlocked = true;" : "") +
+                 (locked ? door("other", 400, "locked = true;") + entity("push", "idMover", at(-500, 100, 50) + "scriptObject = { type = \"button\"; }") : "");
+        t.campaign.story().give(kKey, 1);
+        CHECK(t.enter());
+        t.game().placePlayer({-500, -300, 1}, 0);
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.rig.run(9);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        if (locked) CHECK(t.game().wayOpener() == t.game().world().find("push")->id);
+        else CHECK(t.game().guide().known() && std::any_of(line.begin(), line.end(), [](Vec3 p) { return p.y > 300; }));
     }
 }
 

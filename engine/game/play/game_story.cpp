@@ -1024,7 +1024,7 @@ Game::Locks Game::locksOnTheWay() {
             if (const Aabb box = solids_->boxOf(e.id); box.valid()) out.open.push_back(box);
         } else if (d && d->state() == DoorLogic::State::Closed && !opensByHand(*world_, e, *d))
             if (const Aabb box = solids_->boxOf(e.id); box.valid()) {
-                if (const EntityId key = lying(e.fields.text("requiredKey")); key != kNoEntity) out.keys.push_back({box, key});
+                if (const EntityId key = !d->locked() || d->hasKey(*world_, e) ? kNoEntity : lying(e.fields.text("requiredKey")); key != kNoEntity) out.keys.push_back({box, key});
                 else out.shut.push_back({box, forGood(e, *d) && lockOn(e) == kNoEntity}), out.doors.push_back(e.id);
             }
     // A force field may have nothing solid about it. Which of them something opens is found out one by one, and again
