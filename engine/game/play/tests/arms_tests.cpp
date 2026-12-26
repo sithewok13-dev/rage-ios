@@ -299,3 +299,20 @@ TEST(current_makes_people_cramp) {
     // Without a model there is nobody to lead, and nothing happens.
     CHECK(!r.bandit("guy").canBeControlled(*r.game) && !r.game->control(r.bandit("guy")));
 }
+
+TEST(water_carries_the_current) {
+    Rig r;
+    arms(r);
+    r.files["ammo/ammo/shock"] = "{ edit = { projectileDecl = \"shock\"; } }";
+    r.files["weapon/weapon/shock"] = "{ edit = { initialAmmoDecl = \"ammo/shock\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"ammo/shock\"; clipSize = 1; } } } }";
+    r.files["projectile/shock"] =
+        "{ edit = { hitscan = false; maxRange = 4000; damageDecl = \"steel\"; electricDamageDecl = \"shock\"; notHitscanInfo = { speed = 3000; entityDef = \"fuse\"; physicsProperties = { noGravity = true; } } } }";
+    r.files["damage/shock"] = "{ edit = { maxDamage = 500; damageTypes = \"DAMAGETYPE_ELECTRIC\"; } }";
+    const std::string water = entity("pool", "idStaticWaterEntity", at(400, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\n");
+    CHECK(r.start(water + guy("wet", 430, 30, "health = 100;") + guy("dry", 600, 0, "health = 100;")));
+    CHECK(r.game->give("weapon/shock") == 1 && r.game->selectWeapon("weapon/shock"));
+    r.run(1.5);
+    r.shoot({380, -30, 0});
+    r.run(0.5);
+    CHECK(r.bandit("wet").dead() && !r.bandit("dry").dead() && r.game->playerAlive());
+}
