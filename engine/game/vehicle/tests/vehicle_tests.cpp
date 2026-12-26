@@ -423,6 +423,22 @@ TEST(goes_back_along_its_way) {
     CHECK_NEAR(d.v.position().x, -9000, 5);
 }
 
+// As after loading a game that was saved there: nothing else is known than the place where it is stuck.
+TEST(gets_free_where_nothing_better_is_known) {
+    Ground g;
+    g.floor().box({-12, -12, 0}, {12, 12, 200});  // a post right through it
+    Drive d(g, {0, 0, 0}, 0);
+    d.run(1, go(1));
+    DriveInput in = go(0);
+    in.recover = true;
+    d.run(0.1f, in);
+    const Vec3 freed = d.v.position();
+    CHECK(d.v.recoveries() == 1 && length(freed) > 80 && length(freed) < 600);
+    CHECK(d.v.up().z > 0.9f);
+    d.run(3, go(1));
+    CHECK(d.v.recoveries() <= 2 && length(d.v.position() - freed) > 500);  // it may point at the post
+}
+
 TEST(recovers_when_wedged_or_lost) {
     // Walls all around: neither ahead nor back.
     Ground g;
