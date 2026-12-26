@@ -138,6 +138,7 @@ World::World(DeclLibrary& decls, JobLog& jobs) : decls_(decls), jobs_(jobs) {
     registerCommonClasses(*this);
     registerSubwayTownClasses(*this);
     registerPowersurgeMachineClasses(*this);
+    registerMutantCaveClasses(*this);
 }
 
 // What saveState() writes, taken apart.

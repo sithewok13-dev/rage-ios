@@ -19,7 +19,7 @@ constexpr const char* kCharacterNav = "aas_monster48";
 constexpr const char* kPlayerItems[] = {"weapon/pistol", "weapon/fists", "weapon/regimeshotgun", "weapon/settlermachinegun", "throwable/wingstick", "throwable/grenade/highexplosive"};
 
 bool movable(const std::string&, const std::string& className) {
-    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idFuncRotate", "idRegimeTile", "idProp_Breakable", "idBreakable"};
+    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idFuncRotate", "idRegimeTile", "idProp_Breakable", "idBreakable", "idProp_Explosive"};
     return kinds.count(className) != 0;
 }
 
@@ -197,7 +197,8 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             const std::string name = script.substr(from + 1, to - from - 1);
             // The third one's first mention may be how it ends.
             const bool ends = name.size() > 6 && name.compare(name.size() - 6, 6, "_outro") == 0;
-            out.levelMusic[i] = ends ? name.substr(0, name.size() - 6) + "_loop" : name;
+            const std::string plain = name.substr(0, ends ? name.size() - 6 : name.size());
+            out.levelMusic[i] = !ends ? name : script.find('"' + plain + '"') != std::string::npos ? plain : plain + "_loop";
         }
     }
     out.clips = std::make_shared<ClipLibrary>(*game);
