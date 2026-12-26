@@ -259,10 +259,45 @@ TEST(a_lift_takes_the_parked_vehicle_along) {
         return t.game().car()->vehicle.position() - before;
     };
     CHECK(length(send(601) - Vec3{0, 0, 600}) < 5);
+    // It still stands there after a while, and in a saved game.
+    t.rig.run(6);
+    CHECK(length(t.game().car()->vehicle.position() - before - Vec3{0, 0, 600}) < 5);
+    CHECK(t.reload());
+    t.rig.run(6);
+    CHECK(t.game().car() && length(t.game().car()->vehicle.position() - before - Vec3{0, 0, 600}) < 5);
     CHECK(length(send(1)) < 5);
     // From below it is not taken.
     t.game().car()->vehicle.shift({500, 0, 0});
     CHECK(length(send(401) - Vec3{500, 0, 0}) < 5);
+}
+
+TEST(up_on_a_platform_the_arrow_leads_to_what_brings_the_vehicle_down) {
+    Trip t;
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.rig.assets.script = "object console { entity plat_ref; boolean use( entity actor, float state ); };\nboolean console::use( entity actor, float state ) { return true; }\n"
+                          "object platform { entity e_bot_pos; entity e_top_pos; void init(); };\nvoid platform::init() { }\n";
+    t.rig.assets.roads.build({{"road", {{{0, 0, 0}}, {{10000, 0, 0}}, {{20000, 0, 0}}}}});
+    t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(20000, 0, 0)) + entity("low", "idInfo", at(-300, 0, 1)) + entity("high", "idInfo", at(-300, 0, 601)) +
+             entity("deck", "idMover", at(-300, 0, 1) + "clipModelInfo = { clipModelName = \"test/deck\"; } scriptObject = { type = \"platform\"; e_bot_pos = \"low\"; e_top_pos = \"high\"; }") +
+             entity("console", "idMover", at(-250, 60, 640) + "scriptObject = { type = \"console\"; plat_ref = \"deck\"; }");
+    t.campaign.story().give(kKey, 1);
+    CHECK(t.enter());
+    t.game().world().applyJob("m", JobState::Accepted);
+    t.rig.run(2);
+    CHECK(t.game().hud().way && t.game().wayOpener() == kNoEntity);
+    const EntityId deck = t.game().world().find("deck")->id, console = t.game().world().find("console")->id;
+    const auto send = [&](float z) {
+        for (float at = t.game().world().get(deck)->origin.z; at != z; t.rig.run(1 / 60.0)) t.game().world().setTransform(deck, {-300, 0, at = at < z ? std::min(z, at + 5) : std::max(z, at - 5)}, Axis());
+        t.rig.run(1);
+    };
+    // On the way nobody should get in and drive over the edge.
+    send(301);
+    CHECK(!t.game().hud().way);
+    send(601);
+    CHECK(t.game().hud().way && t.game().wayOpener() == console);
+    send(1);
+    CHECK(t.game().hud().way && t.game().wayOpener() == kNoEntity);
 }
 
 // Whatever moment before a cliff is saved: whoever goes on from there without doing anything is not lost.

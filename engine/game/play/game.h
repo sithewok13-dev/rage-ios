@@ -496,6 +496,8 @@ private:
     void leaveDeadlyPlace();
     void addPassages();
     const Entity* gateAhead();
+    // The console that brings the vehicle down again from where a platform took it. `rides`: it is under way.
+    const Entity* liftDown(bool& rides) const;
     EntityId blockedBy(const std::vector<Vec3>& line);
     bool belowTheLevel() const;
     void makeRoom();  // around the player, if he is stuck in something

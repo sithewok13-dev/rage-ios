@@ -196,6 +196,7 @@ void Game::beginStory() {
             car_ = std::make_unique<Car>(*kind, assets_.solids.model());
             if (!known) c.at = e->origin, c.yaw = std::atan2(e->axis.x.y, e->axis.x.x);
             car_->entity = e ? e->id : kNoEntity;
+            solids_->near(c.at, 500, car_->ground.placed);
             car_->vehicle.place(c.at, c.yaw);
             car_->vehicle.setBoost(c.boost);
             car_->driven = c.driven, car_->started = c.started;
@@ -350,6 +351,7 @@ void Game::stepStory(const GameInput& in) {
     }
     // Whatever pushed it rolls out.
     if (car_ && !car_->driven && lengthSq(car_->vehicle.position() - motion_.feet) < 2500.0f * 2500) {
+        solids_->near(car_->vehicle.position(), 500, car_->ground.placed);  // it may stand on a lift
         car_->vehicle.step({});
         car_->trail.step(car_->vehicle);
         for (const VehicleEvent& e : car_->vehicle.takeEvents()) car_->events.push_back(e);
@@ -535,10 +537,15 @@ void Game::findWay() {
     }
     // Before a closed gate in the open: to what opens it. In a vehicle, too, as one has to get off there.
     if (!assets_.roads.empty()) {
-        const Entity *gate = wayToCar_ ? nullptr : gateAhead(), *opener = nullptr;
+        // Up on a platform the vehicle has to be brought down first; the roads are all below.
+        bool rides = false;
+        const Entity* const down = driving() || wayToCar_ ? liftDown(rides) : nullptr;
+        if (rides) return wayToCar_ = wayKnown_ = false, wayOpener_ = kNoEntity, guide_.clear();
+        const Entity *gate = wayToCar_ || down ? nullptr : gateAhead(), *opener = nullptr;
         // To look for that takes a while, so only once for each.
         if (gate && gate->id != wayGate_) wayGate_ = gate->id, wayGateKey_ = openers_.find(*world_, *gate, motion_.feet);
         if (gate) opener = world_->get(wayGateKey_);
+        if (down) opener = down, wayToCar_ = false;
         const bool there = opener && opener->present() && world_->promptOf(*opener);
         wayOpener_ = there ? opener->id : kNoEntity;
         if (there) way_ = wayTo_ = opener->origin, guide_.follow({motion_.feet, opener->origin}, ground);
@@ -550,6 +557,26 @@ void Game::findWay() {
     wayLever_ = driving() ? kNoEntity : leverOnTheWay(wayOnto_);
     if (wayLever_ != kNoEntity) way_ = gripOf(*world_->get(wayLever_));
     else if (wayOnto_) way_ = *wayOnto_ + Vec3{0, 0, 40};
+}
+
+const Entity* Game::liftDown(bool& rides) const {
+    if (!car_) return nullptr;
+    const Vec3 car = car_->vehicle.position();
+    const Entity* best = nullptr;
+    float near = 1e9f;
+    for (const World::Passage& p : world_->passages()) {
+        const Entity* const console = world_->get(p.lever);
+        const Entity* const deck = console ? world_->find(console->fields.text("scriptObject.plat_ref")) : nullptr;
+        if (!deck || !deck->present()) continue;
+        const Aabb box = solids_->boxOf(deck->id);
+        const Vec3 low = p.a.z < p.b.z ? p.a : p.b, high = p.a.z < p.b.z ? p.b : p.a;
+        if (!box.valid() || car.x < box.min.x || car.x > box.max.x || car.y < box.min.y || car.y > box.max.y || car.z < box.min.z || car.z > box.max.z + 100) continue;
+        if (deck->origin.z < low.z + 10) continue;
+        if (deck->origin.z < high.z - 10) return rides = true, nullptr;
+        const float far = length(console->origin - motion_.feet);
+        if (console->present() && world_->promptOf(*console) && far < near) near = far, best = console;
+    }
+    return best;
 }
 
 // The way leads through it, not far from here, and it is closed.

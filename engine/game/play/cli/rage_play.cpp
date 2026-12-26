@@ -118,7 +118,8 @@ const char* kUsage =
     "  until TEXT [SECONDS]        do nothing until a line with it turns up in the log\n"
     "  state                       print health, ammunition, mission and bandits\n"
     "  about [DISTANCE [1]]        print what can be used, or everything\n"
-    "  box ENTITY                  print the space it takes up\n"
+    "  car                         print where the vehicle is\n"
+        "  box ENTITY                  print the space it takes up\n"
         "  blocks [DISTANCE]           print what is solid around the player, apart from the level itself\n"
     "  complaints                  what the level's script asked for and nobody could do\n"
     "  who | things                print who can be talked to, and what the player has\n"
@@ -627,6 +628,9 @@ int main(int argc, char** argv) {
     };
     // Or in front of somebody behind a desk.
     auto atGoal = [&] {
+        // A vehicle may stand on a lift, over the ground that the line ends on.
+        const HudState h = s.game->hud();
+        if (h.way && !h.wayName.empty() && s.game->car() && s.game->car()->vehicle.canEnter(s.game->playerFeet())) return true;
         const std::vector<Vec3>& line = s.game->guide().line();
         return !line.empty() && s.bot->arrived(line.back(), s.game->hud().prompt.compare(0, 8, "Talk to ") == 0 ? 170 : 90);
     };
@@ -1371,6 +1375,11 @@ int main(int argc, char** argv) {
             const Entity* e = s.game->world().find(name);
             if (!e) fail("box " + name);
             else std::printf("          %s: (%.0f %.0f %.0f) to (%.0f %.0f %.0f)%s\n", name.c_str(), double(e->clipBounds.min.x), double(e->clipBounds.min.y), double(e->clipBounds.min.z), double(e->clipBounds.max.x), double(e->clipBounds.max.y), double(e->clipBounds.max.z), e->present() ? "" : ", not there");
+        } else if (c == "car") {
+            if (const Game::Car* v = s.game->car()) {
+                const Vec3 p = v->vehicle.position(), up = v->vehicle.up();
+                std::printf("          the vehicle is at (%.0f %.0f %.0f), its roof towards %.2f %.2f %.2f, %s\n", double(p.x), double(p.y), double(p.z), double(up.x), double(up.y), double(up.z), v->vehicle.canEnter(s.game->playerFeet()) ? "in reach" : "out of reach");
+            } else std::printf("          no vehicle here\n");
         } else if (c == "blocks") {
             // What stands in the player's way here, apart from the level itself.
             const Vec3 at = s.game->playerFeet();
