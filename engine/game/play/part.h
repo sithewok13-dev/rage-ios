@@ -45,6 +45,7 @@ public:
     // while enemies and all else go on. step() gets what he does; getting off is up to the part.
     virtual const GameView* seat(float /*ahead*/) { return nullptr; }
 
+    virtual bool failed() const { return false; }  // see Game::failed
     // For things from the bag; see Game::usable, useItem and openWorkbench. Only the town does that; town/town_part.cpp.
     virtual std::string usable(Game&, const std::string& /*item*/) { return {}; }
     virtual bool useItem(Game&, const std::string& /*item*/) { return false; }
@@ -84,6 +85,8 @@ std::unique_ptr<GamePart> makeEnemyTurretPart(); // enemy_turret.cpp
 std::unique_ptr<GamePart> makeMountedGunPart();  // weapon_mounted.cpp
 std::unique_ptr<GamePart> makeGadgetPart();      // gadget_part.cpp
 std::unique_ptr<GamePart> makeRcBasePart();      // rcbase_part.cpp
+std::unique_ptr<GamePart> makeOrderPart();   // order_part.cpp; after the turrets, whose gunners have no orders
+std::unique_ptr<GamePart> makeLevelPart();   // level_part.cpp
 std::unique_ptr<GamePart> makeTownPart();    // town/town_part.cpp
 std::unique_ptr<GamePart> makeCarCombatPart();  // car_combat.cpp
 std::unique_ptr<GamePart> makeTowerPart();      // tower.cpp

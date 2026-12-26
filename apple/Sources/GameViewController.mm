@@ -1349,6 +1349,7 @@ UIImage* imageOf(const app::AreaMap& map) {
             if (play.game().leaving()) dispatch_async(dispatch_get_main_queue(), ^{ [self travel]; });
             else if (play.game().takeSaveWish()) [self save];
         }
+        if (playing && play.game().failed() && !_loading) dispatch_async(dispatch_get_main_queue(), ^{ [self restart]; });
         if (hud.complete && !_level->campaign && !_endShown && playing && (_completeFor += dt) > 7) [self showEnd];
     } else if (_level) {
         MoveInput in;

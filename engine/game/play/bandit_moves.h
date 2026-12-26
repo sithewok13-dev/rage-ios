@@ -19,7 +19,7 @@ public:
         std::string name, clip;  // "club_override/climbrail64" and an alias of the model
         std::vector<int> next;   // moves that can continue it; none: it ends on its feet
     };
-    // Keeps only this part of the web, which is small. `webName` is that of its decl, "ai/mutant_skinny/club/combined".
+    // Keeps only this part of the web, which is small, and the clips of its other nodes. `webName` is that of its decl, "ai/mutant_skinny/club/combined".
     MoveTable(const AnimWeb& web, std::string_view webName);
 
     // Who holds a weapon with this animation prefix ("club"; empty for none) knows the move `name` as path data write
@@ -32,10 +32,14 @@ public:
     // The clips to play one after another. Where several can follow the dice decide.
     std::vector<std::string> chain(int first, std::mt19937& rng) const;
 
+    // The clip of any node, as scenes write it: ".../body/rifle_transition/runforward_to_idle". Empty if there is none.
+    std::string clipOf(std::string_view node) const;
+
 private:
     std::string family_;  // "ai/mutant_skinny/"
     std::vector<Move> moves_;
     std::map<std::string, int> byName_;
+    std::map<std::string, std::string> clips_;
 };
 
 }  // namespace rage::game

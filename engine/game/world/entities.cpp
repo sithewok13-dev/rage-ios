@@ -8,89 +8,7 @@ namespace {
 
 using Type = Event::Type;
 
-// Activates the targets and calls the script function, as triggers and relays do.
-void fire(World& world, const Entity& self, EntityId activator) {
-    world.activateTargets(self, activator);
-    const std::string call = self.fields.text("call");
-    if (call.empty()) return;
-    world.emit(Type::ScriptCall, self.id, activator, call);
-    if (Entity* e = world.get(self.id); e && e->script) e->script->called(world, *e, activator);
-}
-
 // ---- Triggers.
-
-// idTrigger. Fires when an actor touches it or when it is activated.
-class TriggerLogic : public EntityLogic {
-public:
-    void spawn(World& world, Entity& self) override {
-        const Field& f = self.fields;
-        armed_ = !f.boolean("triggerFirst");
-        once_ = f.boolean("triggerOnce", true);
-        wait_ = f.number("wait", 0.5);  // guess, but not 0: some triggers ask for that
-        delay_ = f.number("delay");
-        byPlayer_ = f.boolean("playerCanActivate", true);
-        byAi_ = f.boolean("aiCanActivate");
-        byAnyVehicle_ = f.boolean("anyVehicleCanActivate");
-        byPlayerVehicle_ = byAnyVehicle_ || f.boolean("playerVehicleCanActivate");
-        byName_ = f.text("entityCanActivate");
-        world.useClip(self);
-    }
-
-    // The first activation of a triggerFirst trigger only makes it respond to touch.
-    void activate(World& world, Entity& self, EntityId activator) override {
-        if (!armed_)
-            armed_ = true;
-        else
-            tryFire(world, self, activator);
-    }
-
-    void touch(World& world, Entity& self, EntityId actor) override {
-        const Entity& who = *world.get(actor);
-        if (armed_ && !spent_ && accepts(world, who)) tryFire(world, self, actor);
-    }
-
-    void timer(World& world, Entity& self, int, EntityId activator) override { go(world, self, activator); }
-    void state(StateIo& io) override { io.io(armed_), io.io(spent_), io.io(next_); }
-    bool idle() const override { return !armed_ || spent_; }
-    // Doctor Kvasir has one trigger for each of his visitor's errands, and their scenes are in layers. That it works
-    // again only then is a guess.
-    void cameBack(World&, Entity&, bool newTargets) override {
-        if (newTargets) spent_ = false;
-    }
-
-protected:
-    // Asked before the trigger counts as used.
-    virtual bool allowed(World&, Entity&) { return true; }
-    virtual void go(World& world, Entity& self, EntityId activator) { fire(world, self, activator); }
-
-private:
-    bool accepts(const World& world, const Entity& who) const {
-        if (!byName_.empty() && sameName(who.name, byName_)) return true;
-        switch (who.actor->kind) {
-            case ActorKind::Player: return byPlayer_ || (byPlayerVehicle_ && world.playerDriving());
-            case ActorKind::Ai: return byAi_;
-            case ActorKind::PlayerVehicle: return byPlayerVehicle_;
-            case ActorKind::OtherVehicle: return byAnyVehicle_;
-        }
-        return false;
-    }
-
-    void tryFire(World& world, Entity& self, EntityId activator) {
-        if (spent_ || world.tick() < next_ || !allowed(world, self)) return;
-        spent_ = once_;
-        next_ = world.tick() + (wait_ > 0 ? ticksFor(wait_) : 1);
-        if (delay_ > 0)
-            world.after(self, delay_, 0, activator);
-        else
-            go(world, self, activator);
-    }
-
-    bool armed_ = true, once_ = true, spent_ = false;
-    bool byPlayer_ = true, byAi_ = false, byAnyVehicle_ = false, byPlayerVehicle_ = false;
-    std::string byName_;
-    double wait_ = 0, delay_ = 0;
-    uint64_t next_ = 0;
-};
 
 // idTrigger_Hurt. The damage decl's playerDamageScale applies to the player.
 class HurtTriggerLogic : public TriggerLogic {
@@ -380,6 +298,10 @@ private:
 // seconds, starting after the first wait so that a level does not open with all of them at once (guess).
 // Activating it switches it on or off.
 class SoundLogic : public EntityLogic {
+public:
+    bool on() const { return on_; }
+
+private:
     void start(World& world, Entity& self) override {
         if (self.fields.boolean("waitForTrigger")) return;
         if (repeats(self)) {
@@ -587,6 +509,15 @@ World::Factory make(Args... args) {
 
 }  // namespace
 
+// Activates the targets and calls the script function, as triggers and relays do.
+void fire(World& world, const Entity& self, EntityId activator) {
+    world.activateTargets(self, activator);
+    const std::string call = self.fields.text("call");
+    if (call.empty()) return;
+    world.emit(Type::ScriptCall, self.id, activator, call);
+    if (Entity* e = world.get(self.id); e && e->script) e->script->called(world, *e, activator);
+}
+
 bool transitionAvailable(World& world, const Entity& e) {
     if (e.className != "idVolume_ShowGui_Leveltransition" || !e.present()) return false;
     const Field& f = e.fields;
@@ -600,6 +531,56 @@ bool transitionAvailable(World& world, const Entity& e) {
         if (have != JobState::Failed && have >= jobStatus(f, "unAvailableJobStatus", JobState::Completed)) return false;
     }
     return true;
+}
+
+// ---- Trigger.
+
+void TriggerLogic::spawn(World& world, Entity& self) {
+    const Field& f = self.fields;
+    armed_ = !f.boolean("triggerFirst");
+    once_ = f.boolean("triggerOnce", true);
+    wait_ = f.number("wait", 0.5);  // guess, but not 0: some triggers ask for that
+    delay_ = f.number("delay");
+    byPlayer_ = f.boolean("playerCanActivate", true);
+    byAi_ = f.boolean("aiCanActivate");
+    byAnyVehicle_ = f.boolean("anyVehicleCanActivate");
+    byPlayerVehicle_ = byAnyVehicle_ || f.boolean("playerVehicleCanActivate");
+    byName_ = f.text("entityCanActivate");
+    world.useClip(self);
+}
+
+void TriggerLogic::activate(World& world, Entity& self, EntityId activator) {
+    if (!armed_)
+        armed_ = true;
+    else
+        tryFire(world, self, activator);
+}
+
+void TriggerLogic::touch(World& world, Entity& self, EntityId actor) {
+    if (armed_ && !spent_ && accepts(world, *world.get(actor))) tryFire(world, self, actor);
+}
+
+void TriggerLogic::go(World& world, Entity& self, EntityId activator) { fire(world, self, activator); }
+
+bool TriggerLogic::accepts(const World& world, const Entity& who) const {
+    if (!byName_.empty() && sameName(who.name, byName_)) return true;
+    switch (who.actor->kind) {
+        case ActorKind::Player: return byPlayer_ || (byPlayerVehicle_ && world.playerDriving());
+        case ActorKind::Ai: return byAi_;
+        case ActorKind::PlayerVehicle: return byPlayerVehicle_;
+        case ActorKind::OtherVehicle: return byAnyVehicle_;
+    }
+    return false;
+}
+
+void TriggerLogic::tryFire(World& world, Entity& self, EntityId activator) {
+    if (spent_ || world.tick() < next_ || !allowed(world, self)) return;
+    spent_ = once_;
+    next_ = world.tick() + (wait_ > 0 ? ticksFor(wait_) : 1);
+    if (delay_ > 0)
+        world.after(self, delay_, 0, activator);
+    else
+        go(world, self, activator);
 }
 
 // ---- Mover.
@@ -722,10 +703,18 @@ void DoorLogic::activate(World& world, Entity& self, EntityId) {
         setLocked(world, self, true);
 }
 
+bool DoorLogic::hasKey(const World& world, const Entity& self) const {
+    const std::string key = self.fields.text("requiredKey");
+    return !key.empty() && world.playerQuery().itemCount(key) > 0;
+}
+
 void DoorLogic::use(World& world, Entity& self, EntityId user) {
     if (!usable_) return;
     if (state_ == State::Open || state_ == State::Opening) {
         if (!self.fields.boolean("forceUnusableWhenOpened")) close(world, self);
+    } else if (locked_ && user == world.player() && hasKey(world, self)) {
+        setLocked(world, self, false);
+        open(world, self, user);
     } else if (locked_) {
         if (const std::string s = self.fields.text("locked_sound"); !s.empty()) world.emit(Type::DoorSound, self.id, user, s);
     } else {
@@ -800,6 +789,10 @@ void DoorLogic::timer(World& world, Entity& self, int, EntityId) {
 }
 
 MoverLogic* moverOf(Entity* e) { return e && e->active ? dynamic_cast<MoverLogic*>(e->logic.get()) : nullptr; }
+bool soundPlays(const Entity& e) {
+    const auto* s = e.active ? dynamic_cast<const SoundLogic*>(e.logic.get()) : nullptr;
+    return s && s->on();
+}
 DoorLogic* doorOf(Entity* e) { return e && e->active ? dynamic_cast<DoorLogic*>(e->logic.get()) : nullptr; }
 
 void registerMissionClasses(World& w) {

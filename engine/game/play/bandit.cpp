@@ -185,7 +185,7 @@ void Bandit::say(Game& game, const char* event, float chance) {
 }
 
 void Bandit::enter(Game& game, State s) {
-    if (state_ == State::Dead) return;
+    if (state_ == State::Dead || (told_.on && !heeds(game, s))) return;
     if (state_ == State::Enter && s != State::Enter) game.silence(uint64_t(entity_));  // the zipline's hum
     state_ = s;
     inState_ = 0;
@@ -270,7 +270,7 @@ void Bandit::findPost(Game& game, const Entity& self) {
 }
 
 void Bandit::calm(Game& game) {
-    if (dead() || sits_) return;
+    if (dead() || sits_ || told_.on) return;
     notice_ = 0, sees_ = false, sinceSeen_ = 1e9f, clip_ = weapon_.clipSize, reload_ = 0, burst_ = 0;
     const Entity* e = game.world().get(entity_);
     motion_ = CharacterMotion();
@@ -450,6 +450,7 @@ void Bandit::volley(Game& game, Vec3 from, Vec3 target, float spread) {
             continue;
         }
         if (n < 3) game.tracer(at, met ? from + dir * along : stop);
+        game.strikeThings(from, met ? from + dir * along : stop, weapon_.damage * damageAt(weapon_, length(stop - from)), weapon_.damageDecl, entity_);
         if (met) hurts += weapon_.damage * damageAt(weapon_, along);
         else if (wall) game.impact(hit, n > 0);
     }
@@ -849,10 +850,11 @@ void Bandit::animate(Game& game, float dt) {
     const Vec3 v{motion_.velocity.x, motion_.velocity.y, 0};
     const float speed = length(v);
     if (!busy && reload_ <= 0) {
-        if (speed > 25 && motion_.grounded) {
+        if (told_.on && orderedClip(game, speed > 25)) {
+        } else if (speed > 25 && motion_.grounded) {
             const float a = std::remainder(std::atan2(v.y, v.x) - yaw_, 2 * kPi);
             const char* way = std::fabs(a) < 0.8f ? "forward" : std::fabs(a) > 2.35f ? "back" : a > 0 ? "left" : "right";
-            const bool relaxed = state_ == State::Idle && speed < 130;
+            const bool relaxed = state_ == State::Idle && speed < 130 && !told_.ready;
             const bool runs = mutant_ && !relaxed && speed >= 130 && way[0] == 'f';
             play(game, runs ? named(game, running_) : named(game, std::string(relaxed ? "relaxed/walk" : speed < 130 ? "combat/walk" : "combat/run") + way), true);
             // Keep the feet in step with the ground.
@@ -869,6 +871,8 @@ void Bandit::animate(Game& game, float dt) {
     const RigidTransform moved = player_.update(dt);
     if (state_ == State::Enter || state_ == State::Traverse) {
         moveOn(game, moved);
+    } else if (told_.on && state_ == State::Idle) {
+        orderedMotion(moved, game);
     } else if ((state_ == State::Strike && strikeMoves_) || (state_ == State::React && reactMoves_) || (state_ == State::Cover && (act_ == Act::Into || act_ == Act::Out))) {
         // Leaping or leaning. Not through anything, the player included.
         const float c = std::cos(yaw_), s = std::sin(yaw_), k = state_ == State::Strike ? strikeScale(game) : 1;
@@ -950,12 +954,13 @@ void Bandit::step(Game& game, float dt) {
         game.world().setTransform(entity_, motion_.feet, Axis::fromAngles(0, yaw_ * 180 / kPi, 0));
         return;
     }
-    perceive(game, dt);
+    if (!told_.on || heeds(game, State::Notice)) perceive(game, dt);
     if (reload_ > 0) {
         reload_ -= dt;
         if (reload_ <= 0) reload_ = 0, clip_ = weapon_.clipSize, alias_.clear();
     }
-    think(game, dt);
+    if (told_.on) serve(game, dt);
+    else think(game, dt);
     if (state_ == State::Chase || (state_ == State::Cover && act_ == Act::Run) || (state_ == State::Idle && lengthSq(wish_) > 1)) {
         if (lengthSq(wish_) > 1) turnTo(std::atan2(wish_.y, wish_.x), dt);
         else turnTo(yawTo(motion_.feet, lastKnown_), dt);

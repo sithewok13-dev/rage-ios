@@ -37,6 +37,7 @@ struct GameAssets {
     std::string map;           // "game/wasteland1/ghost_hideout"
     std::string playerStart;   // empty: the level's default
     std::string entities;      // text of the .entities file
+    std::string script;        // of the level, if its own script is to be run
     std::shared_ptr<DeclLibrary> decls;
     ClipSource volumes;
     ShapeSource shapes;

@@ -7,6 +7,41 @@
 
 namespace rage::game {
 
+// Activates the targets and calls the script function, as triggers and relays do.
+void fire(World& world, const Entity& self, EntityId activator);
+
+// idTrigger. Fires when an actor touches it or when it is activated.
+class TriggerLogic : public EntityLogic {
+public:
+    void spawn(World& world, Entity& self) override;
+    // The first activation of a triggerFirst trigger only makes it respond to touch.
+    void activate(World& world, Entity& self, EntityId activator) override;
+    void touch(World& world, Entity& self, EntityId actor) override;
+    void timer(World& world, Entity& self, int, EntityId activator) override { go(world, self, activator); }
+    void state(StateIo& io) override { io.io(armed_), io.io(spent_), io.io(next_); }
+    bool idle() const override { return !armed_ || spent_; }
+    // Doctor Kvasir has one trigger for each of his visitor's errands, and their scenes are in layers. That it works
+    // again only then is a guess.
+    void cameBack(World&, Entity&, bool newTargets) override {
+        if (newTargets) spent_ = false;
+    }
+
+protected:
+    // Asked before the trigger counts as used.
+    virtual bool allowed(World&, Entity&) { return true; }
+    virtual void go(World& world, Entity& self, EntityId activator);
+    void tryFire(World& world, Entity& self, EntityId activator);
+
+private:
+    bool accepts(const World& world, const Entity& who) const;
+
+    bool armed_ = true, once_ = true, spent_ = false;
+    bool byPlayer_ = true, byAi_ = false, byAnyVehicle_ = false, byPlayerVehicle_ = false;
+    std::string byName_;
+    double wait_ = 0, delay_ = 0;
+    uint64_t next_ = 0;
+};
+
 // idMover: moves and turns when told to, by a script or the host. Its own fields hold no path.
 class MoverLogic : public EntityLogic {
 public:
@@ -51,6 +86,7 @@ public:
     bool locked() const { return locked_; }
     void setUsable(bool on) { usable_ = on; }  // by the player's hand; at first what the field playerUsable says
     bool usable() const { return usable_; }
+    bool hasKey(const World& world, const Entity& self) const;  // the player, of one that needs it
     State state() const { return state_; }
     float angle() const { return angle_; }
 
@@ -71,6 +107,8 @@ private:
 // These return null if the entity has another class or is not active.
 MoverLogic* moverOf(Entity* e);
 DoorLogic* doorOf(Entity* e);
+// Whether an idSound goes on by itself.
+bool soundPlays(const Entity& e);
 
 // Whether an idVolume_ShowGui_Leveltransition can be used now, as far as jobs decide.
 bool transitionAvailable(World& world, const Entity& e);

@@ -13,6 +13,7 @@
 #include "engine/game/play/turret.h"
 #include "engine/game/story/anim_web.h"
 #include "engine/game/town/town_part.h"
+#include "engine/game/world/script_machine.h"
 #include "engine/game/world/game_level.h"
 
 namespace rage::game {
@@ -32,7 +33,7 @@ constexpr const char* kPlayerItems[] = {"weapon/pistol", "weapon/fists", "weapon
 constexpr const char* kGadgets[] = {"deployable/turret", "deployable/turretfull", "deployable/sentrybot", "deployable/sentrybotupgrade", "vehicle/rcbombcontroller", "vehicle/rcbombcontroller_upgrade"};
 
 bool movable(const std::string&, const std::string& className) {
-    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idFuncRotate", "idWingStickGameTarget", "idProp_LockGrinder"};
+    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idRegimeTile", "idProp_Breakable", "idBreakable"};
     return kinds.count(className) != 0;
 }
 
@@ -193,8 +194,9 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     std::vector<uint8_t> bytes;
     if (!game->readFile(entitiesPath(map), bytes, error)) return false;
     out.entities.assign(bytes.begin(), bytes.end());
-    if (!loadSolidWorld(*game, map, out.solids, error)) return false;
     std::string ignored;
+    if (runsLevelScript(map) && game->readFile("maps/" + map + ".script", bytes, ignored)) out.script.assign(bytes.begin(), bytes.end());
+    if (!loadSolidWorld(*game, map, out.solids, error)) return false;
     if (!loadNavMesh(*game, map, kCharacterNav, out.nav, ignored)) out.nav = NavMesh();
     out.decls = std::make_shared<DeclLibrary>(DeclLibrary::fromGame(*game));
     out.volumes = clipsFromGame(*game);
