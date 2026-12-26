@@ -56,7 +56,8 @@ void Bandit::watchFoe(Game& game, float dt) {
         foe_.isPlayer = false, foe_.alive = true, foe_.low = false, foe_.velocity = {};
         foe_.eye = *spot, foe_.feet = *spot - Vec3{0, 0, eyeHeight_};
         world.setEnemy(entity_, kNoEntity);
-        if (!fighting() && !sits_ && !dropping_ && state_ != State::Enter && game.solids().sees(eye(), *spot)) {
+        // Those who are to stay in the fight are told where it is; others have to see the spot.
+        if (!fighting() && !sits_ && !dropping_ && state_ != State::Enter && !(told_.on && !heeds(game, State::Notice)) && (stays_ || game.solids().sees(eye(), *spot))) {
             lastKnown_ = foe_.feet, sinceSeen_ = 0;
             enter(game, State::Notice);
         }
