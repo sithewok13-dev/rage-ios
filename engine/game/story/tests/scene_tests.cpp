@@ -305,6 +305,72 @@ TEST(the_objective_goes_from_note_to_note_where_a_job_belongs) {
     CHECK(r.story.objective(*r.world).job == "jobs/main");
 }
 
+// A screen that does nothing yet still is where it goes on.
+TEST(the_objective_leads_to_a_screen_that_gives_the_next_note) {
+    Rig r(entity("panel", "idGuiEntity", at(700, 0) + "usable = true; initialState = \"INIT_STATE_STANDBY\"; target = \"relay\";") + entity("relay", "idTarget_Count", at(800, 0) + "targets = { num = 1; item[0] = \"second\"; }") +
+          entity("second", "idTarget_GiveJobNote", at(900, 0) + "jobNote = \"note/second\";"));
+    r.files["jobnotes/note/first"] = "{ edit = { jobDeclReference = \"jobs/extra\"; } }";
+    r.files["jobnotes/note/second"] = "{ edit = { jobDeclReference = \"jobs/extra\"; removeNote = \"note/first\"; } }";
+    CHECK(r.enter());
+    r.files["job/jobs/extra"] = "{ edit = { relevantMaps = { num = 1; item[0] = \"maps/" + r.world->map() + ".map\"; } } }";
+    r.world->applyJob("jobs/extra", JobState::Accepted);
+    r.world->jobs().giveNote("note/first");
+    CHECK(r.story.objective(*r.world).entity == r.world->find("panel")->id);
+}
+
+// Or it goes on once somebody has fallen, who may not be there yet.
+TEST(the_objective_leads_to_whose_death_gives_the_next_note) {
+    for (const bool hidden : {false, true}) {
+        Rig r(entity("chief", "idAI2", at(700, 0) + "health = 10; aiEditable = { death = { trigger = \"second\"; } }" + (hidden ? " hide = true;" : "")) + entity("gate", "idTrigger", at(400, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\ntargets = { num = 1; item[0] = \"chief\"; }") +
+              entity("second", "idTarget_GiveJobNote", at(900, 0) + "jobNote = \"note/second\";"));
+        r.files["jobnotes/note/first"] = "{ edit = { jobDeclReference = \"jobs/extra\"; } }";
+        r.files["jobnotes/note/second"] = "{ edit = { jobDeclReference = \"jobs/extra\"; removeNote = \"note/first\"; } }";
+        CHECK(r.enter());
+        r.files["job/jobs/extra"] = "{ edit = { relevantMaps = { num = 1; item[0] = \"maps/" + r.world->map() + ".map\"; } } }";
+        r.world->applyJob("jobs/extra", JobState::Accepted);
+        r.world->jobs().giveNote("note/first");
+        const Entity* to = r.world->get(r.story.objective(*r.world).entity);
+        CHECK(to && to->name == (r.world->find("chief")->present() ? "chief" : "gate"));
+        CHECK(r.world->find("chief")->present() == !hidden);
+    }
+}
+
+TEST(a_switch_that_a_note_asks_for_comes_first) {
+    const std::string note = "jobnote/wl2/power/3_switch";
+    Rig r(entity("game_func_mover_3", "idGuiEntity", at(2700, 0) + "usable = true; initialState = \"INIT_STATE_READY\";") + entity("sign", "idTrigger", at(700, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\ntargets = { num = 1; item[0] = \"second\"; }") +
+          entity("second", "idTarget_GiveJobNote", at(800, 0) + "jobNote = \"note/second\";"));
+    r.files["jobnotes/" + note] = "{ edit = { jobDeclReference = \"jobs/extra\"; } }";
+    r.files["jobnotes/note/second"] = "{ edit = { jobDeclReference = \"jobs/extra\"; removeNote = \"" + note + "\"; } }";
+    CHECK(r.enter());
+    r.files["job/jobs/extra"] = "{ edit = { relevantMaps = { num = 1; item[0] = \"maps/" + r.world->map() + ".map\"; } } }";
+    r.world->applyJob("jobs/extra", JobState::Accepted);
+    r.world->jobs().giveNote(note);
+    CHECK(r.story.objective(*r.world).entity == r.world->find("game_func_mover_3")->id);
+    r.world->find("game_func_mover_3")->hidden = true;
+    CHECK(r.story.objective(*r.world).entity == r.world->find("sign")->id);
+}
+
+TEST(who_goes_ahead_is_followed_and_then_what_comes_next) {
+    const std::string note = "jobnote/wl1/wspr/prison/3_help", guide = "ai_settlers_wellspring_marshall";
+    Rig r(settler(guide, 800) + entity("next", "idEntity", at(5000, 0)));
+    r.files["jobnotes/" + note] = "{ edit = { jobDeclReference = \"jobs/extra\"; waypointEntOverride = \"next\"; } }";
+    r.files["job/jobs/extra"] = "{ edit = { } }";
+    CHECK(r.enter());
+    r.world->applyJob("jobs/extra", JobState::Accepted);
+    r.world->jobs().giveNote(note);
+    Entity &who = *r.world->find(guide), &player = *r.world->get(r.world->player());
+    if (!who.actor) return;
+    const auto goal = [&] { return r.story.objective(*r.world).entity; };
+    CHECK(goal() == who.id);
+    player.origin = who.origin + Vec3{80, 0, 0};
+    CHECK(goal() == r.world->find("next")->id);
+    // Having been with him is enough, until he goes on.
+    player.origin = who.origin + Vec3{700, 0, 0};
+    CHECK(goal() == r.world->find("next")->id);
+    who.origin.y += 300;
+    CHECK(goal() == who.id);
+}
+
 // What somebody would have gone on to say after a job, had the player stayed.
 TEST(the_objective_leads_back_to_who_had_more_to_say) {
     Rig r(settler("bob", 200) + settler("cat", 300));

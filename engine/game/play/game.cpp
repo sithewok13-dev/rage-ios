@@ -95,7 +95,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), searchOut_ = 0;
-    blockers_.clear(), wayBlocked_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = kNoEntity, gates_.clear(), gatesKnown_ = false, staysShut_ = {};
+    blockers_.clear(), wayBlocked_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = kNoEntity, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {};
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed);
@@ -900,14 +900,14 @@ void Game::unlockSafePlace() {
     // Fire and laser gates are nothing solid.
     std::vector<Aabb> live;
     for (const Entity& e : world_->entities())
-        if (e.className == "idTrigger_Hurt" && e.present() && e.activatable && e.touchable && e.clip && e.clipBounds.valid() && !(e.logic && e.logic->idle())) live.push_back(e.clipBounds);
-    const auto burns = [&](Vec3 at) {
+        if (burns(e)) live.push_back(e.clipBounds);
+    const auto inFire = [&](Vec3 at) {
         const Aabb who{at - Vec3{r, r, 0}, at + Vec3{r, r, kStandHeight}};  // a search lets him out on any side, too
         return std::any_of(live.begin(), live.end(), [&](const Aabb& b) { return b.overlaps(who); });
     };
     // Whoever fell in the fire itself was somewhere else before.
     size_t end = lately_.size();
-    while (end > 0 && burns(lately_[end - 1].feet)) --end;
+    while (end > 0 && inFire(lately_[end - 1].feet)) --end;
     if (end == 0) return;
     const size_t count = end--;
     const Vec3 last = lately_[end].feet;
@@ -924,7 +924,7 @@ void Game::unlockSafePlace() {
     NavPath path;
     const Capsule body{kRadius, kStandHeight};
     const auto leads = [&](Vec3 from, const NavOptions& how) {
-        if (&how == &now && burns(from)) return false;
+        if (&how == &now && inFire(from)) return false;
         if (!assets_.nav.findPath(from, last, how, scratch, path) || !path.complete) return false;
         // A search lets one out of the box that one is in, on any side. But who stands at a gate may not be through.
         for (size_t i = 0; i < how.obstacleCount; ++i) {
@@ -957,7 +957,7 @@ void Game::unlockSafePlace() {
     }
     for (; end < count; ++end) {
         const Step& s = lately_[end];
-        if (burns(s.feet)) continue;
+        if (inFire(s.feet)) continue;
         Contact c;
         if (LevelSolids::Query(*solids_, Mover::Player, world_->player()).deepest(body, s.feet, 3, c)) continue;
         safePlace_ = s.feet, safeYaw_ = s.yaw, safeOn_ = kNoEntity;
