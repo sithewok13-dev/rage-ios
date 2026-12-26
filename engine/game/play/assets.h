@@ -14,6 +14,7 @@
 #include "engine/game/cinematic/music_cues.h"
 #include "engine/game/play/bandit_moves.h"
 #include "engine/game/play/character_model.h"
+#include "engine/game/play/level_effects.h"
 #include "engine/game/play/script_flights.h"
 #include "engine/game/play/senses.h"
 #include "engine/game/play/solids.h"
@@ -78,6 +79,7 @@ struct GameAssets {
     EffectMeshes effects;
     ParticleLibrary particles;  // may be empty
     SenseAssets senses;         // may be empty
+    EffectLibrary effectDecls;  // may be empty
     float unitsPerMeter = 39.37f;
 
     // A vehicle of an open level that the player can come to own.

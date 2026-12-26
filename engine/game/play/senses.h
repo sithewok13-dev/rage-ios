@@ -20,9 +20,17 @@ namespace rage::game {
 // What a level needs for it. Filled by loadGameAssets, or empty.
 struct SenseAssets {
     PlainImages images;
+    std::map<std::string, std::shared_ptr<const ParticleDef>> lens;  // effects on the lens; their materials are numbers in
+    struct LensMaterial {
+        std::string image;
+        bool water = false;  // bends what is behind it; else it covers that
+        float bend = 0;
+    };
+    std::vector<LensMaterial> lensMaterials;
     ParticleTable worldFade, redness;  // how far each has got, by how badly he is hurt; all from 0 to 1
 };
 void loadSenses(const GameData& game, DeclLibrary& decls, SenseAssets& out);
+void loadLensEffect(const GameData& game, const std::string& particle, SenseAssets& out);
 
 class Senses {
 public:
@@ -37,6 +45,20 @@ public:
     enum class Splash : uint8_t { Small, Medium, Large, Gib };
     void splash(const std::string& decl, Splash size, float distance);
 
+    // The picture as such. All of it also goes by itself.
+    void shake(float period, Vec3 move, Vec3 turn, float seconds);  // inches; what `turn` counts is a guess
+    void jolt(float strength, float side = 0);                      // 1: as by a heavy blow; side: -1 to 1, to the left
+    void streak(float amount, Vec3 from, float seconds, float fade);  // away from a blast
+    void tint(const Look& look, float share, float in, float seconds, float out);  // other colours
+    void wet(const std::string& particle);                          // on the lens, for as long as this is said
+    std::string lensEffect(const char* key) const;                  // of the player's declaration, "waterDripsMedium"
+    struct Shaken {
+        Vec3 move;  // ahead, to the right, up
+        float yaw = 0, pitch = 0, roll = 0;
+    };
+    Shaken shaken() const;
+    void setShaking(bool on) { shaking_ = on; }
+
     struct State {
         float health = 1;       // 0 to 1
         bool alive = true, down = false;  // down: he may get up again
@@ -48,7 +70,7 @@ public:
     };
     void step(float dt, const State& state, const Out& out);
 
-    void draw(ScreenEffects& out) const;
+    void draw(ScreenEffects& out, Vec3 eye = {}, float yaw = 0, float pitch = 0, float fovY = 1) const;
     // How much quieter all is that does not come from himself, in decibels.
     float worldDb() const { return worldDb_; }
     // Whether draw() shows where the last hit came from.
@@ -62,7 +84,7 @@ public:
 private:
     enum class Force : uint8_t { None, Light, Medium, Heavy };
     struct Feel {
-        float blur = 0, blurTime = 0, twice = 0, twiceTime = 0;
+        float blur = 0, blurTime = 0, twice = 0, twiceTime = 0, kick = 0;
         Force force = Force::Light;
         bool known = false;
     };
@@ -98,6 +120,32 @@ private:
     float worldEnd_ = 0;  // decibels
     std::map<std::string, Feel> feels_;
     std::map<std::pair<std::string, Splash>, Spatter> spatters_;
+
+    struct Shake {
+        float period, seconds, age;
+        Vec3 move, turn;
+        float phase;
+    };
+    struct Streak {
+        float amount, seconds, fade, age;
+        Vec3 from;
+    };
+    struct Tint {
+        const Look* look = nullptr;
+        float share = 0, in = 0, seconds = 0, out = 0, age = 0;
+        float now() const;
+    };
+    struct Wet {
+        std::shared_ptr<const ParticleDef> def;
+        float age = 0, asked = 0;  // age at which somebody last wanted it
+    };
+    std::vector<Shake> shakes_;
+    std::vector<Streak> streaks_;
+    Tint tint_;
+    std::map<std::string, Wet> wet_;
+    float joltAge_ = 1e9f, jolt_ = 0, joltSide_ = 0;
+    bool shaking_ = true;
+    const Field* props_ = nullptr;
 
     std::mt19937 chance_{11};
     float amount_ = 1;

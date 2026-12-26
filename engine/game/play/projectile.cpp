@@ -59,6 +59,7 @@ bool readProjectile(DeclLibrary& decls, const std::string& name, ProjectileDef& 
     const Field* const thing = edit(decls, "entitydef", info->text("entityDef"));
     const std::string body = thing ? lowerName(decls.find("entitydef", info->text("entityDef"))->text("class")) : "";
     const std::string client = lowerName(p->text("clientType")), fx = lowerName(p->text("fxDecl"));
+    out.fxDecl = fx;
     if (info->find("wingstickInfo") || body.find("projectile_wingstick") != std::string::npos) out.kind = ProjectileDef::Kind::Wingstick;
     out.sticks = body.find("projectile_arrow") != std::string::npos;
     out.controls = body.find("arrowcontrol") != std::string::npos;

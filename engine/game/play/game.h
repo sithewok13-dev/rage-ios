@@ -205,6 +205,7 @@ public:
 
     Phase phase() const { return phase_; }
     GameView view() const;
+    GameView picture() const;  // the same with all that shakes it; for the camera only, since nothing may depend on it
     HudState hud() const;
     void draw(DynamicFrame& frame);
     std::vector<SoundCue> takeSounds() { return std::exchange(sounds_, {}); }
@@ -449,6 +450,8 @@ public:
     bool burst(Vec3 at, bool big);  // something goes up; false if there are no pictures for it
     void glow(Vec3 at, float size, Vec4 tint, float seconds);  // light that fades, in any colour
     void puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds);
+    void leaveMark(const std::string& material, Vec3 at, float size);  // on the ground there, if there is some
+    uint64_t ticks() const { return ticks_; }
     void blood(Vec3 at, Vec3 away);
     void noise(Vec3 at, float radius, const Bandit* by);
     void log(const std::string& line);

@@ -366,7 +366,7 @@ public:
     void shot(const std::string& name) { shot(name, nullptr); }
     void shot(const std::string& name, const GameView* from) {
         if (!pictures) return;
-        const GameView v = from ? *from : game->view();
+        const GameView v = from ? *from : game->picture();
         game->draw(frame);
         if (from) frame.viewModel.clear();
         RenderParams p;

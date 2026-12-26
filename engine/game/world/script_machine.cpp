@@ -32,6 +32,7 @@ const char* const kMaps[] = {
 const std::vector<std::pair<const char*, const char*>> kParts = {
     {"game/wasteland1/wasteland1", "large_regime_door"},  // the gate before the prison, and its console
     {"game/wasteland1/wasteland1", "usePrisonGateGui"},
+    {"game/wasteland1/dam_facility", "setGuysOnFire"},
 };
 
 constexpr int kMostSteps = 50000;     // of one thread before it has to wait for the next step of the world

@@ -262,6 +262,12 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             out.levelMusic[i] = !ends ? name : script.find('"' + plain + '"') != std::string::npos ? plain : plain + "_loop";
         }
     }
+    out.effectDecls.open(game);
+    {
+        std::string script = out.script + out.jobScript;
+        if (game->readFile("maps/" + map + ".script", bytes, ignored)) script.append(bytes.begin(), bytes.end());
+        findLevelEffects(*game, *out.decls, out.entities, script, out.effectDecls, out.particles, out.senses);
+    }
     out.clips = std::make_shared<ClipLibrary>(*game);
     out.anims = [clips = out.clips](const Md6Def& def, const std::string& alias, size_t variation) { return clips->find(def, alias, variation); };
     out.films = [game, clips = out.clips](const std::string& model, const std::string& animation, GameAssets::Film& film) {

@@ -1,0 +1,113 @@
+// What a level's emitters and fx declarations show, and how the picture shakes.
+#include "engine/game/play/level_effects.h"
+#include "engine/game/play/part.h"
+#include "engine/game/play/tests/rig.h"
+
+using namespace rig;
+
+namespace {
+
+FxDef fx(const std::string& text) {
+    FxDef out;
+    std::string error;
+    CHECK(!parseFx("{ { looping 1\n looping 1\n } }", out, error));  // brackets where none are expected
+    CHECK(parseFx(text, out, error));
+    return out;
+}
+
+// Loads what a stage needs without a game folder.
+void puffs(Rig& r, const std::string& name) {
+    ParticleDef d;
+    std::string error;
+    CHECK(!parseParticle("{ \"stage\" {\n count 10\n } }", {}, d, error));  // brackets where none are expected
+    CHECK(parseParticle("{\n \"stage\" {\n count 10\n material m\n time constant \"1.0\"\n sizeX constant \"5.0\"\n }\n}", {}, d, error));
+    for (ParticleStage& s : d.stages) s.sceneMaterial = 0;
+    r.assets.particles.put(name, std::move(d));
+}
+
+const std::string kEmitter = "particleSystem = \"test/puffs\";\n";
+
+size_t drawn(Rig& r) {
+    DynamicFrame frame;
+    r.game->draw(frame);
+    size_t n = 0;
+    for (const Sprite& s : frame.sprites) n += s.size > 9.9f && s.size < 10.1f;
+    return n;
+}
+
+}  // namespace
+
+TEST(emitters_of_a_level_go_on_and_off) {
+    Rig r;
+    puffs(r, "test/puffs");
+    CHECK(r.start(entity("on", "idParticleEmitter", at(300, 0, 60) + kEmitter) + entity("off", "idParticleEmitter", at(300, 50, 60) + "startOff = true; " + kEmitter) +
+                  entity("behind", "idParticleEmitter", at(-900, 0, 60) + kEmitter) + entity("unknown", "idParticleEmitter", at(300, 0, 60) + "particleSystem = \"nothing\";\n")));
+    r.run(0.5);
+    CHECK(drawn(r) == 10);
+    const auto toggle = [&](const char* name) { r.game->world().activateByName(name, r.game->world().player()); };
+    toggle("off"), r.run(2);
+    CHECK(drawn(r) == 20);
+    StateIo out;
+    r.game->part("effects")->state(out);
+    toggle("off"), r.run(2);
+    CHECK(drawn(r) == 10);
+
+    // Damaged saves are refused, not believed.
+    std::vector<uint8_t> bytes = out.bytes();
+    bytes.pop_back();
+    StateIo broken(bytes);
+    r.game->part("effects")->state(broken);
+    CHECK(broken.failed());
+}
+
+TEST(a_script_starts_and_ends_an_fx) {
+    Rig r;
+    puffs(r, "test/puffs");
+    r.assets.effectDecls.add("test/burn", fx("{\n FXVersion 1\n {\n startCondition FX_START_ON_FIRE\n stopCondition FX_STOP_ON_FIRE\n looping 1\n particle \"test/puffs\"\n }\n"
+                                          " {\n startCondition FX_PROP_BREAK\n particle \"test/puffs\"\n duration 0.1\n }\n}"));
+    CHECK(r.start(entity("thing", "idTarget", at(300, 0, 60) + "fxDecl = \"test/burn\";\n")));
+    const EntityId id = r.game->world().find("thing")->id;
+    GamePart* part = r.game->part("effects");
+    const auto tell = [&](const char* text, const char* what, float value) {
+        Event e;
+        e.type = Event::Type::Signal, e.entity = id, e.text = text, e.text2 = what, e.value = value;
+        part->event(*r.game, e);
+    };
+    r.run(0.2);
+    CHECK(drawn(r) == 0);
+    tell("script fx", "FX_START_ON_FIRE", 1), r.run(3);
+    CHECK(drawn(r) == 10);
+    tell("script fx", "FX_START_ON_FIRE", 1), r.run(3);  // again: not twice
+    CHECK(drawn(r) == 10);
+    tell("script fx", "FX_STOP_ON_FIRE", 1), r.run(2);
+    CHECK(drawn(r) == 0);
+    tell("break", "", 0), r.run(0.05);
+    CHECK(drawn(r) > 0);
+    r.run(2);
+    CHECK(drawn(r) == 0);
+}
+
+TEST(only_the_picture_shakes) {
+    Rig r;
+    CHECK(r.start(entity("hit", "idTarget_PlayerWhiplash", at(100, 0, 0) + "radius = 512; magnitude = 1;\n") + entity("away", "idTarget_PlayerWhiplash", at(1500, 0, 0) + "radius = 512; magnitude = 1;\n")));
+    const auto off = [&] {
+        const GameView a = r.game->view(), b = r.game->picture();
+        return std::fabs(a.pitch - b.pitch) + std::fabs(a.yaw - b.yaw) + std::fabs(a.roll - b.roll) + length(a.eye - b.eye);
+    };
+    r.run(0.5);
+    CHECK(off() == 0);
+    r.game->world().activateByName("away", r.game->world().player()), r.run(0.1);
+    CHECK(off() == 0);
+    const float pitch = r.game->view().pitch;
+    r.game->world().activateByName("hit", r.game->world().player()), r.run(0.1);
+    CHECK(off() > 0.005f && r.game->view().pitch == pitch);
+    r.game->senses().setShaking(false);
+    CHECK(off() == 0);
+    r.game->senses().setShaking(true), r.run(1);
+    CHECK(off() == 0);
+    r.game->senses().shake(0.1f, {2, 2, 2}, {1, 1, 1}, 0.5f), r.run(0.1);
+    CHECK(off() > 0.01f);
+    r.game->senses().shake(NAN, {NAN, 0, 0}, {}, 1), r.game->senses().shake(0, {1e30f, 0, 0}, {1e30f, 0, 0}, 1e30f), r.run(0.1);
+    const float most = off();
+    CHECK(std::isfinite(most) && most < 8);
+}

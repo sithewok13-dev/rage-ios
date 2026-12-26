@@ -72,18 +72,6 @@ struct CarState {
     }
 };
 
-// An fx decl lists what happens, as `sound "name"` among others.
-std::vector<std::string> soundsOfFx(const GameData& game, const std::string& fx) {
-    std::vector<uint8_t> bytes;
-    std::string ignored;
-    std::vector<std::string> found;
-    if (!game.readFile("generated/decls/fx/" + fx + ".decl", bytes, ignored)) return found;
-    std::istringstream text(std::string(bytes.begin(), bytes.end()));
-    for (std::string word; text >> word;)
-        if (word == "sound" && text >> word && word.size() > 2 && word.front() == '"' && word.back() == '"') found.push_back(word.substr(1, word.size() - 2));
-    return found;
-}
-
 void inventoryState(StateIo& io, Inventory::State& s) {
     const size_t n = io.count(s.weapons.size(), 12);
     if (io.reading()) s.weapons.assign(n, {});
@@ -1356,8 +1344,10 @@ void Game::signal(const Event& e) {
         silence(uint64_t(self->id));
     } else if (e.text == "effect" || e.text == "effect on") {
         const std::string name = lowerName(e.text2);
-        if (self->className == "idEntityFx" && assets_.game)
-            for (const std::string& s : soundsOfFx(*assets_.game, name)) sound(s, self->origin, uint64_t(self->id));
+        // What is known of it is shown as it is; see level_effects.cpp.
+        if (assets_.particles.find(name)) return;
+        if (const auto fx = self->className == "idEntityFx" ? assets_.effectDecls.fx(name) : nullptr)
+            if (std::any_of(fx->parts.begin(), fx->parts.end(), [&](const FxPart& p) { return !p.particle.empty() && assets_.particles.find(p.particle); })) return;
         const bool blast = std::any_of(std::begin(kBlasts), std::end(kBlasts), [&](const char* b) { return name.find(b) != std::string::npos; });
         if (!blast || lengthSq(self->origin - playerEye()) > 6000.0f * 6000) return;
         if (burst(self->origin, true)) return;

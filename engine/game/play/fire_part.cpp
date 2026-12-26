@@ -1,5 +1,5 @@
-// Fires that are lit while one plays, such as gates of burning gas: the game's particles are not read, and a fire that
-// bars the way and hurts must be seen. This stands for them until they are. What burns from the start is left alone.
+// Fires that are lit while one plays, such as gates of burning gas, where the game's particles for them could not be
+// loaded (see level_effects.h): a fire that bars the way and hurts must be seen.
 #include <algorithm>
 #include <random>
 #include <set>
@@ -16,8 +16,8 @@ constexpr float kPerSecond = 34;  // puffs of each
 class FirePart : public GamePart {
     const char* name() const override { return "fires"; }
 
-    void event(Game&, const Event& e) override {
-        if (e.type != Event::Type::Signal || lowerName(e.text2).rfind("fire/", 0) != 0) return;
+    void event(Game& g, const Event& e) override {
+        if (e.type != Event::Type::Signal || lowerName(e.text2).rfind("fire/", 0) != 0 || g.assets().particles.find(lowerName(e.text2))) return;
         if (e.text == "effect on") burn_.insert(e.entity);
         else if (e.text == "effect off") burn_.erase(e.entity);
     }

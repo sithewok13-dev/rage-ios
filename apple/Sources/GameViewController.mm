@@ -1589,7 +1589,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
             [self updateControlsVisibility];
         }
         [_townView show:screen pad:[self gamepad] dt:dt];
-        const game::GameView v = play.game().view();
+        const game::GameView v = play.game().picture();
         game::HudState hud = play.game().hud();
         _aimingNow = hud.aim > 0.5f;
         if (playing && _settings.vibration) {

@@ -2,6 +2,7 @@
 // to use on walls, and what a level tells or takes from the player. What needs the host comes as Event::Type::Signal:
 //   "effect on", "effect off"   an emitter begins or ends; text2 = particle system
 //   "effect"                    it goes off once; text2 = particle system or fx
+//   "whiplash"                  a jolt for the player, if he is near enough; see its fields
 //   "area"                      the player comes to a place; text2 = the string that names it
 //   "voice"                     somebody says a line that is heard everywhere; text2 = voiceover decl
 //   "equip"                     the player takes a weapon in his hands; text2 = weapon
@@ -177,6 +178,15 @@ class BlockerLogic : public EntityLogic {
     }
 };
 
+class WhiplashLogic : public EntityLogic {
+    void activate(World& world, Entity& self, EntityId activator) override { signal(world, self, "whiplash", "hit", activator); }
+};
+
+// What is on the player's glasses while he is in there. The host asks where that is.
+class ViewVolumeLogic : public EntityLogic {
+    void spawn(World& world, Entity& self) override { world.useClip(self); }
+};
+
 // Known, but nothing comes of it here. Some pass on what set them off, as if whatever they show were over.
 class PassLogic : public EntityLogic {
     void activate(World& world, Entity& self, EntityId activator) override { world.activateTargets(self, activator); }
@@ -193,6 +203,8 @@ World::Factory make(Args... args) {
 void registerEffectClasses(World& w) {
     w.registerClass("idParticleEmitter", make<EffectLogic>("particleSystem", "startDelay", 0.001));
     w.registerClass("idEntityFx", make<EffectLogic>("fxEffect", "actionDelay", 1.0));
+    w.registerClass("idTarget_PlayerWhiplash", make<WhiplashLogic>());
+    w.registerClass("idVolume_PlayerViewEffect", make<ViewVolumeLogic>());
     w.registerClass("idDynamicEntity", make<DynamicLogic>());
     w.registerClass("idFuncRotate", make<RotateLogic>());
     w.registerClass("idTarget_EnableTarget", make<ActivatableLogic>("enableFlag"));
