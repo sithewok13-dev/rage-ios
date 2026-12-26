@@ -56,15 +56,15 @@ class LevelPart : public GamePart {
     bool failing() const override { return failing_; }
     bool failed() const override { return failing_ && failedFor_ > kFailSeconds; }
 
-    void hud(Game& game, HudState& h) override {
+    void hud(const Game& game, HudState& h) override {
         if (failing_) {
             h.title = "Mission failed", h.text = "Back to where it was saved last.";
             h.fade = std::max(h.fade, clampf((failedFor_ - 2) / 2.5f, 0, 0.85f));
             return;
         }
-        World& w = game.world();
+        World& w = const_cast<Game&>(game).world();  // only to look things up
         for (const EntityId id : tells_) {
-            Entity* e = w.get(id);
+            const Entity* e = w.get(id);
             const auto* t = e && e->active ? dynamic_cast<const TargetHealthLogic*>(e->logic.get()) : nullptr;
             if (!t) continue;
             for (const EntityId who : t->tracked(w, *e)) {

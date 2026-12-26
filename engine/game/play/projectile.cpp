@@ -1,6 +1,7 @@
 #include "engine/game/play/projectile.h"
 
 #include "engine/game/play/game.h"
+#include "engine/game/play/part.h"
 
 namespace rage::game {
 namespace {
@@ -396,6 +397,13 @@ bool Projectile::stepDart(Game& game, float dt) {
             else game.strikeTarget(*what, {def_.damage, def_.harm}, at, dir, thrower_);
             if (blasts && def_.delayed) return stick(game, at, in), true;
             if (blasts) game.explode(def_, at - dir * 8, thrower_);
+            return gone(game);
+        }
+        float along = 1;
+        if (GamePart* p = game.partOn(at_, end, along)) {
+            const Vec3 at = lerp(at_, end, along);
+            p->struck(game, at, dir, def_.damage, thrower_);
+            if (def_.blast > 0) game.explode(def_, at - dir * 6, thrower_);
             return gone(game);
         }
     }

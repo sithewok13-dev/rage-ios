@@ -1,5 +1,6 @@
 // The part of Game that deals with weapons: what the player holds, throws, hits and picks up, and what flies
 // through the level.
+#include "engine/game/town/town_part.h"
 #include "engine/game/play/part.h"
 
 namespace rage::game {
@@ -82,7 +83,7 @@ void Game::equip(const std::string& name) {
         for (const WeaponDef::Load& l : def.loads)
             if (l.clipSize > 0 && inventory_.count(l.ammo) > 0) {
                 w->ammo = l.ammo;
-                readArm(w->name, def, l.ammo, &upgraded_);
+                readArm(w->name, def, w->ammo, &upgraded_);  // not l.ammo, which goes with the old list
                 break;
             }
     if (def.shotSound.empty() && sameName(name, kPistol)) def.shotSound = "weapon/pistol/normal/shot_01", def.lastShotSound = "weapon/pistol/normal/shot_last_01";
@@ -178,6 +179,11 @@ std::vector<Game::Choice> Game::choices() const {
         all.push_back(std::move(c));
     }
     return all;
+}
+
+void Game::refit() {
+    keepCount();
+    equip(inventory_.heldName());
 }
 
 void Game::keepCount() {
@@ -584,6 +590,12 @@ Vec3 Game::fireRays(const WeaponDef& w, Vec3 eye, Vec3 dir, float spread) {
             strikeTarget(*what, {w.damage * damageAt(w, length(at - eye)), w.harm}, at, way, world_->player());
             continue;
         }
+        float along = 1;
+        if (GamePart* p = partOn(eye, stop, along); p && (!who || along < body.fraction)) {
+            const Vec3 to = lerp(eye, stop, along);
+            p->struck(*this, to, way, w.damage * damageAt(w, length(to - eye)), world_->player());
+            continue;
+        }
         if (!who) {
             strikeThings(eye, stop, w.damage * damageAt(w, length(stop - eye)), w.damageDecl, world_->player());
             if (stopped) impact(wall, n > 0);
@@ -734,6 +746,8 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
             one.fuse = random(0.35f, 1) * child.fuse;
             launch(one, by, at + Vec3{0, 0, 8}, Vec3{std::cos(turn), std::sin(turn), 0} * random(0.3f, 0.6f) * child.speed + Vec3{0, 0, 0.5f * child.speed});
         }
+    if (def.blastRadius > 0 && def.blast > 0)
+        for (const auto& p : parts_) p->blast(*this, def, at, by);
     if (def.blastRadius <= 0 || (def.blast <= 0 && !(def.blastHarm & kHarmStuns))) return;
     // All of it close by, and less and less further out.
     const auto share = [&](Vec3 body) {

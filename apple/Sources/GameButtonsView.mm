@@ -1,5 +1,7 @@
 #import "GameButtonsView.h"
 
+#include "engine/game/app/touch_layout.h"
+
 using rage::game::GameInput;
 using rage::game::HudState;
 
@@ -22,33 +24,32 @@ using rage::game::HudState;
 @end
 
 namespace {
-enum Kind { Fire, Aim, Reload, Jump, Crouch, Use, Heal, Weapon, Throw, NextThrow, Ammo, Melee, Boost, Handbrake, Recover, Accept, Decline, Scope, kCount };
+// In the order of TouchButton.
+enum Kind { Fire, Aim, Reload, Jump, Crouch, Use, Heal, Weapon, Throw, NextThrow, Ammo, Melee, Scope, Boost, Handbrake, Recover, Accept, Decline, kCount };
+static_assert(kCount == rage::app::kTouchButtons && Boost == int(rage::app::TouchButton::Boost) && Decline == int(rage::app::TouchButton::Decline), "the same buttons");
 struct Look {
     const char* symbol;
     const char* label;
-    CGFloat size;
-    CGPoint place;
 };
-// Middles, from the corner under the right thumb. Those that are never shown together may share a place.
 const Look kLooks[kCount] = {
-    {"scope", "Fire", 80, {58, 108}},
-    {"plus.magnifyingglass", "Aim", 58, {52, 194}},
-    {"arrow.clockwise", "Reload", 50, {146, 104}},
-    {"arrow.up", "Jump", 56, {36, 30}},
-    {"arrow.down.to.line", "Crouch", 50, {114, 30}},
-    {"hand.raised.fill", "Use", 62, {196, 58}},
-    {"cross.case.fill", "Heal", 50, {136, 172}},
-    {"arrow.left.arrow.right", "Next weapon", 50, {208, 128}},
-    {"arrow.up.forward", "Throw", 50, {196, 188}},
-    {"arrow.triangle.2.circlepath", "Next throwable", 42, {262, 150}},
-    {"square.stack.3d.up.fill", "Next ammunition", 42, {128, 230}},
-    {"hand.point.right.fill", "Strike", 46, {262, 94}},
-    {"bolt.fill", "Boost", 80, {58, 108}},
-    {"exclamationmark.octagon", "Handbrake", 62, {126, 36}},
-    {"arrow.counterclockwise.circle", "Back on the wheels", 58, {52, 194}},
-    {"checkmark", "Accept", 66, {58, 66}},
-    {"xmark", "Decline", 66, {150, 66}},
-    {"plus.forwardslash.minus", "Scope", 46, {52, 254}},
+    {"scope", "Fire"},
+    {"plus.magnifyingglass", "Aim"},
+    {"arrow.clockwise", "Reload"},
+    {"arrow.up", "Jump"},
+    {"arrow.down.to.line", "Crouch"},
+    {"hand.raised.fill", "Use"},
+    {"cross.case.fill", "Heal"},
+    {"arrow.left.arrow.right", "Next weapon"},
+    {"arrow.up.forward", "Throw"},
+    {"arrow.triangle.2.circlepath", "Next throwable"},
+    {"square.stack.3d.up.fill", "Next ammunition"},
+    {"hand.point.right.fill", "Strike"},
+    {"plus.forwardslash.minus", "Scope"},
+    {"bolt.fill", "Boost"},
+    {"exclamationmark.octagon", "Handbrake"},
+    {"arrow.counterclockwise.circle", "Back on the wheels"},
+    {"checkmark", "Accept"},
+    {"xmark", "Decline"},
 };
 }  // namespace
 
@@ -57,11 +58,16 @@ const Look kLooks[kCount] = {
     BOOL _held[kCount], _pressed[kCount];
     NSUInteger _holds;  // the presses of the weapon button so far
     BOOL _waiting;      // a finger is on it, and it is not yet known what for
+    float _size;
+    BOOL _left;
+    float _shownScale;
+    BOOL _boostInFront;  // where the trigger is otherwise: a vehicle without weapons
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
         self.multipleTouchEnabled = YES;
+        _size = 1;
         __weak GameButtonsView* weak = self;
         for (int i = 0; i < kCount; ++i) {
             DragButton* b = [DragButton buttonWithType:UIButtonTypeCustom];
@@ -69,12 +75,9 @@ const Look kLooks[kCount] = {
             b.tag = i;
             b.tintColor = UIColor.whiteColor;
             b.backgroundColor = [UIColor colorWithWhite:0.1 alpha:0.4];
-            b.layer.cornerRadius = look.size / 2;
             b.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.35].CGColor;
             b.layer.borderWidth = 1;
             b.exclusiveTouch = NO;
-            UIImageSymbolConfiguration* size = [UIImageSymbolConfiguration configurationWithPointSize:look.size * 0.36 weight:UIImageSymbolWeightSemibold];
-            [b setImage:[UIImage systemImageNamed:@(look.symbol) withConfiguration:size] forState:UIControlStateNormal];
             b.accessibilityLabel = @(look.label);
             b.onDrag = ^(CGPoint d) {
                 GameButtonsView* me = weak;
@@ -91,15 +94,28 @@ const Look kLooks[kCount] = {
     return self;
 }
 
+- (void)setSize:(float)size leftHanded:(BOOL)left {
+    if (size == _size && left == _left) return;
+    _size = size, _left = left;
+    [self setNeedsLayout];
+}
+
 - (void)layoutSubviews {
     [super layoutSubviews];
-    const CGRect b = UIEdgeInsetsInsetRect(self.bounds, self.safeAreaInsets);
-    const CGFloat right = CGRectGetMaxX(b) - 14, bottom = CGRectGetMaxY(b) - 14;
+    const CGSize all = self.bounds.size;
+    const UIEdgeInsets safe = self.safeAreaInsets;
+    const rage::app::TouchLayout l = rage::app::layTouch({float(all.width), float(all.height), float(safe.left), float(safe.top), float(safe.right), float(safe.bottom)}, _size, _left, 60);
     for (int i = 0; i < kCount; ++i) {
-        const CGFloat s = kLooks[i].size;
+        const rage::app::TouchLayout::Spot& spot = l.button[i == Boost && _boostInFront ? Fire : i];
+        const CGFloat s = l.button[i].size;
         _buttons[i].bounds = CGRectMake(0, 0, s, s);
-        _buttons[i].center = CGPointMake(right - kLooks[i].place.x, bottom - kLooks[i].place.y);
+        _buttons[i].center = CGPointMake(spot.middle.x, spot.middle.y);
+        if (l.scale == _shownScale) continue;
+        _buttons[i].layer.cornerRadius = s / 2;
+        UIImageSymbolConfiguration* size = [UIImageSymbolConfiguration configurationWithPointSize:s * 0.36 weight:UIImageSymbolWeightSemibold];
+        [_buttons[i] setImage:[UIImage systemImageNamed:@(kLooks[i].symbol) withConfiguration:size] forState:UIControlStateNormal];
     }
+    _shownScale = l.scale;
 }
 
 - (UIView*)hitTest:(CGPoint)point withEvent:(UIEvent*)event {
@@ -113,7 +129,7 @@ const Look kLooks[kCount] = {
     _held[i] = _pressed[i] = YES;
     if (i == Aim) self.aiming = !_aiming;
     if (i == Crouch) [self toggleCrouch];
-    if (i == Weapon) {
+    if (i == Weapon && _buttons[Boost].hidden) {  // not at the wheel
         // It is the next one when the finger leaves it soon.
         _held[i] = _pressed[i] = NO;
         b.backgroundColor = [UIColor colorWithRed:0.78 green:0.36 blue:0.16 alpha:0.75];
@@ -192,17 +208,20 @@ const Look kLooks[kCount] = {
 
 - (void)show:(const HudState&)hud {
     const bool foot = !hud.driving && !hud.offer && !hud.film, gun = foot && !hud.fists;
+    const bool drives = hud.driving && !hud.offer && !hud.film, armed = drives && hud.vehicleWeapons > 0;
+    if (drives && _boostInFront != !armed) _boostInFront = !armed, [self setNeedsLayout];
     bool shown[kCount];
-    shown[Fire] = shown[Jump] = shown[Crouch] = foot;
+    shown[Fire] = foot || armed;
+    shown[Jump] = shown[Crouch] = foot;
     shown[Aim] = shown[Reload] = shown[Melee] = gun;
     shown[Use] = !hud.offer && !hud.prompt.empty();
-    shown[Heal] = foot && hud.bandages > 0 && hud.health < hud.maxHealth;
-    shown[Weapon] = foot && hud.weapons > 1;
+    shown[Heal] = drives ? hud.repairs > 0 && hud.vehicleHealth < hud.vehicleMaxHealth : foot && hud.bandages > 0 && hud.health < hud.maxHealth;
+    shown[Weapon] = drives ? hud.vehicleWeapons > 1 : foot && hud.weapons > 1;
     shown[Throw] = foot && hud.throwables > 0;
     shown[NextThrow] = foot && hud.throwableKinds > 1;
     shown[Ammo] = gun && hud.ammoKinds > 1;
     shown[Scope] = gun && hud.scope && hud.scopeLevels > 1;
-    shown[Boost] = shown[Handbrake] = hud.driving && !hud.offer && !hud.film;
+    shown[Boost] = shown[Handbrake] = drives;
     shown[Recover] = hud.driving && hud.stuck && !hud.film;
     shown[Accept] = shown[Decline] = hud.offer;
     for (int i = 0; i < kCount; ++i) {

@@ -111,7 +111,7 @@ void findDeathClips(CharacterModel& m, const AnimSource& anims) {
     std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     const float limit = found.empty() ? 0 : std::max(30.0f, found.front().first + 4);
     for (auto& [top, clip] : found)
-        if (top <= limit) m.deaths.push_back(std::move(clip));
+        (top <= limit ? m.deaths : m.falls).push_back(std::move(clip));
 }
 
 void splitPieces(CharacterModel& m, const std::vector<std::string>& surfaces) {

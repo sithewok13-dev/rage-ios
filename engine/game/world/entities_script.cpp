@@ -5,6 +5,7 @@
 
 #include "engine/game/world/entities.h"
 #include "engine/game/world/entities_spawn.h"
+#include "engine/game/world/script_acts.h"
 
 namespace rage::game {
 namespace {
@@ -14,60 +15,6 @@ using Type = Event::Type;
 const char* const kNeverMind = nullptr;
 constexpr double kSettle = 1.5 / kTicksPerSecond;  // after which a mover has arrived
 
-// One thing that a script does, some time after it was called.
-struct Act {
-    enum What : uint8_t { Show, Hide, Remove, Fire, Targets, Sound, Open, Turn, Give };
-    float at = 0;
-    What what = Fire;
-    std::string on = {};    // an entity; ".x": the one that scriptObject.x names; empty: the one with the script
-    std::string text = {};  // the sound; for Give the item is `on`
-    float seconds = 0;   // for Turn, as are the rest: degrees
-    float pitch = 0, yaw = 0, roll = 0;
-    float accelerate = 0;
-};
-using Acts = std::vector<Act>;
-
-void perform(World& world, Entity& self, const Act& a) {
-    if (a.what == Act::Give) return world.emit(Type::ItemGiven, self.id, world.player(), a.on, {}, 1);
-    Entity* e = a.on.empty() ? &self : world.find(a.on[0] == '.' ? self.fields.text("scriptObject" + a.on) : a.on);
-    if (!e) return;
-    switch (a.what) {
-        case Act::Show: world.setHidden(e->id, false); break;
-        case Act::Hide: world.setHidden(e->id, true); break;
-        case Act::Remove: world.remove(e->id); break;
-        case Act::Fire: world.activate(e->id, world.player()); break;
-        case Act::Targets: world.activateTargets(*e, world.player()); break;
-        case Act::Sound: world.emit(Type::DoorSound, e->id, world.player(), a.text); break;
-        case Act::Open:
-            if (DoorLogic* d = doorOf(e)) d->setLocked(world, *e, false), d->open(world, *e, world.player());
-            break;
-        case Act::Turn:
-            if (MoverLogic* m = moverOf(e)) m->setTimes(a.seconds, a.accelerate, 0), m->rotateBy(world, *e, a.pitch, a.yaw, a.roll);
-            break;
-        case Act::Give: break;
-    }
-}
-
-// A list of acts, played from its start when the function is called. Timers carry it, so that it goes on after loading.
-class SequenceLogic : public EntityLogic {
-public:
-    SequenceLogic() = default;
-    explicit SequenceLogic(Acts acts) : acts_(std::move(acts)) {}
-    void called(World& world, Entity& self, EntityId) override { play(world, self); }
-    void timer(World& world, Entity& self, int n, EntityId) override {
-        if (n >= 0 && size_t(n) < acts_.size()) perform(world, self, acts_[size_t(n)]);
-    }
-
-protected:
-    void play(World& world, Entity& self) {
-        for (size_t i = 0; i < acts_.size() && self.active; ++i) {
-            if (acts_[i].at > 0) world.afterScript(self, acts_[i].at, int(i), world.player());
-            else perform(world, self, acts_[i]);
-        }
-    }
-    Acts acts_;
-};
-
 // The bridge that is let down later must not be seen before.
 class BridgeLogic : public SequenceLogic {
 public:
@@ -76,8 +23,6 @@ public:
         if (const Entity* e = world.find("func_dynamic_osbridge_downposition")) world.setHidden(e->id, true);
     }
 };
-
-bool underWay(World& world, const char* job) { return world.jobs().state(job) == JobState::Accepted; }
 
 // Something to use once, while a job is to be done.
 class JobSwitchLogic : public SequenceLogic {
@@ -409,6 +354,7 @@ World::Factory make(Args... args) {
 }  // namespace
 
 void registerScriptObjects(World& w) {
+    registerErrandScripts(w);
     // ---- The wasteland.
     w.registerScript("c4", make<ChargeLogic>());
     w.registerScript("removeContentsBB", make<ClearGateLogic>());

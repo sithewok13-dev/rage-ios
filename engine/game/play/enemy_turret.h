@@ -10,9 +10,33 @@
 #pragma once
 #include <string>
 
+#include "engine/game/world/entities_regime.h"
 #include "engine/game/world/world.h"
 
 namespace rage::game {
+
+// What every idTurret of a level is.
+class TurretLogic : public PoweredLogic {
+public:
+    void spawn(World&, Entity& self) override {
+        startsOff = self.fields.boolean("startOff");
+        on = !startsOff;
+        health = clampf(float(self.fields.number("health", 100)), 1, 10000);
+    }
+    // One that waits is woken, by a trigger that may go off again and again; the others change between on and off.
+    void activate(World&, Entity&, EntityId) override { on = startsOff || !on; }
+    void supply(World&, Entity&, bool to, EntityId) override { power = to; }  // from the net of the panels
+    const char* prompt(World&, const Entity&) override { return ours ? "Take the turret" : nullptr; }
+    void use(World& w, Entity& self, EntityId user) override {
+        if (ours) w.emit(Event::Type::Signal, self.id, user, "take turret");
+    }
+    // The rest is saved by the part that runs it.
+    void state(StateIo& io) override { io.io(health), io.io(ours); }
+
+    bool on = true, power = true, broken = false, startsOff = false;
+    float health = 100;  // of one that the player put up
+    bool ours = false;   // put there by the player; see town/town_part.cpp
+};
 
 bool setTurretPower(World& world, EntityId turret, bool on);
 bool turretHasPower(World& world, EntityId turret);

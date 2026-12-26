@@ -34,21 +34,15 @@ constexpr size_t kMost = 256;
 constexpr float kSmokeFor = 45;                       // seconds a wreck smokes
 
 // What the level and others tell it. The part below does the rest.
-class TurretLogic : public PoweredLogic {
-public:
-    void spawn(World&, Entity& self) override {
-        startsOff = self.fields.boolean("startOff");
-        on = !startsOff;
-    }
-    // One that waits is woken, by a trigger that may go off again and again; the others change between on and off.
-    void activate(World&, Entity&, EntityId) override { on = startsOff || !on; }
-    void supply(World&, Entity&, bool to, EntityId) override { power = to; }  // from the net of the panels
-
-    bool on = true, power = true, broken = false, startsOff = false;
-};
 TurretLogic* logicOf(World& w, EntityId id) {
     Entity* e = w.get(id);
     return e ? dynamic_cast<TurretLogic*>(e->logic.get()) : nullptr;
+}
+
+// Those that the player put up belong to the town part, which has the things from his bag.
+bool isOurs(const Entity& e) {
+    const auto* l = dynamic_cast<const TurretLogic*>(e.logic.get());
+    return l && l->ours;
 }
 
 class Turret : public Target {
@@ -441,7 +435,7 @@ public:
     void begin(Game& g) override {
         world_ = &g.world();
         for (const Entity& e : g.world().entities())
-            if (e.className == "idTurret") add(g, e);
+            if (e.className == "idTurret" && !isOurs(e)) add(g, e);
     }
     void step(Game& g, const GameInput&) override {
         ++tick_;
@@ -450,7 +444,7 @@ public:
     void event(Game& g, const Event& e) override {
         if (e.type != Event::Type::Spawned) return;
         const Entity* self = g.world().get(e.entity);
-        if (self && self->className == "idTurret") add(g, *self);
+        if (self && self->className == "idTurret" && !isOurs(*self)) add(g, *self);
     }
     void targets(Game& g, std::vector<Target*>& out) override {
         for (const auto& t : all_)

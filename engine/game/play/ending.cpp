@@ -39,7 +39,7 @@ class EndingPart : public GamePart {
     const GameView* view(float) override { return over_ ? &black_ : nullptr; }
     const char* prompt() override { return since_ > kRead ? "Back to the menu" : nullptr; }
 
-    void hud(Game&, HudState& h) override {
+    void hud(const Game&, HudState& h) override {
         if (over_) h.title = "The End", h.text = "You have finished the game.", h.subtitle.clear(), h.speaker.clear();
     }
 

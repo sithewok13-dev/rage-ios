@@ -1,0 +1,604 @@
+// Shops, workbench, upgrades and the games of the towns, with made-up goods.
+#include <algorithm>
+
+#include "engine/game/play/part.h"
+#include "engine/game/play/tests/rig.h"
+#include "engine/game/town/town_part.h"
+#include "engine/game/world/entities.h"
+
+using namespace rage;
+using namespace rage::game;
+
+namespace {
+
+struct Bag {
+    std::map<std::string, int> things;
+    int room = 1000000;
+    Purse purse() {
+        Purse p;
+        p.count = [this](const std::string& i) { return things.count(i) ? things[i] : 0; };
+        p.give = [this](const std::string& i, int n) {
+            n = std::clamp(room - things[i], 0, n);
+            things[i] += n;
+            return n;
+        };
+        p.take = [this](const std::string& i, int n) {
+            if (n < 0 || things[i] < n) return false;
+            things[i] -= n;
+            return true;
+        };
+        p.items = [this] {
+            std::vector<std::string> v;
+            for (const auto& [i, n] : things)
+                if (n > 0) v.push_back(i);
+            return v;
+        };
+        return p;
+    }
+};
+
+using Files = std::map<std::string, std::string>;
+
+Files goods() {
+    Files f;
+    f["ammo/ammo/plain"] = "{ edit = { displayName = \"#plain\"; buyCount = 12; sellPrice = 3; maxCount = 100; } }";
+    f["ammo/ammo/fine"] = "{ edit = { displayName = \"#fine\"; buyCount = 10; price = 25; sellPrice = 11; } }";
+    f["inventoryitem/inventory/ingredients/rag"] = "{ edit = { displayName = \"#rag\"; price = 4; } }";
+    f["inventoryitem/inventory/ingredients/wire"] = "{ edit = { displayName = \"#wire\"; price = 5; sellPrice = 4; } }";
+    f["inventoryitem/inventory/ingredients/pliers"] = "{ edit = { displayName = \"#pliers\"; price = 5; sellPrice = 4; } }";
+    f["inventoryitem/inventory/recipes/thing"] =
+        "{ edit = { displayName = \"#plan\"; price = 50; sellPrice = 40; singular = true; playerCanSell = false; recipe = \"thing\"; giveItemsOnReceive = { num = 2; item[0] = \"inventory/ingredients/rag\"; "
+        "item[1] = \"inventory/ingredients/wire\"; } } }";
+    f["recipe/thing"] =
+        "{ edit = { produces = \"deployable/thing\"; boostMinCount = 2; boostMaxCount = 2; ingredients = { num = 3; item[0] = { inventoryDecl = \"inventory/ingredients/rag\"; count = 2; } item[1] = { inventoryDecl = "
+        "\"inventory/ingredients/wire\"; } item[2] = { inventoryDecl = \"inventory/ingredients/pliers\"; remove = false; } } } }";
+    f["inventoryitem/deployable/thing"] = "{ edit = { displayName = \"#thing\"; maxCount = 3; price = 60; entityDef = \"gun\"; } }";
+    f["entitydef/gun"] =
+        "{ class = \"idTurret\"; edit = { health = 100; maxTurnAngle = 90; initTime = 500; weapon = { decl = \"weapon/deployable/gun\"; } } }";
+    f["weapon/weapon/deployable/gun"] = "{ edit = { initialAmmoDecl = \"ammo/gun\"; firingInterval = 100; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"ammo/gun\"; clipSize = 1000; } } } }";
+    f["ammo/ammo/gun"] = "{ edit = { projectileDecl = \"a\"; } }";
+    f["weapon/weapon/pistol"] = "{ edit = { displayName = \"#pistol\"; price = 100; sellPrice = 25; } }";
+    f["weaponupgrade/weaponupgrades/pistol_clip"] = "{ edit = { displayName = \"#clip\"; price = 200; weaponToUpgrade = \"pi_stol\"; upgradeMagazine = true; } }";
+    f["playerarmor/playerarmor/fitter"] = "{ edit = { displayName = \"#fitter\"; protectionPercent = 5; engineerBoost = true; } }";
+    f["playerarmor/playerarmor/local"] = "{ edit = { displayName = \"#local\"; charmValue = 10; } }";
+    f["playerarmorupgrade/playerarmorupgrade/one"] = "{ edit = { price = 250; itemUse = \"INVENTORY_USE_BUYABLE\"; protectionPercent = 5; } }";
+    f["playerarmorupgrade/playerarmorupgrade/two"] = "{ edit = { price = 500; itemUse = \"INVENTORY_USE_BUYABLE\"; protectionPercent = 10; } }";
+    f["vehicleupgrade/inventory/vehicleupgrades/gun"] =
+        "{ edit = { displayName = \"#cargun\"; price = 10; giveItemsOnRecieveWithCount = { num = 1; item[0] = { item = \"ammo/plain\"; count = 40; } } } }";
+    f["inventoryitem/inventory/jobitems/letter"] = "{ edit = { displayName = \"#letter\"; sellPrice = 9; itemUse = \"INVENTORY_USE_JOB\"; } }";
+    f["job/jobs/errand"] = "{ edit = { jobNameId = \"#errand\"; } }";
+    return f;
+}
+DeclLibrary library(Files files) {
+    return DeclLibrary([files = std::move(files)](const std::string& type, const std::string& name, std::string& text) {
+        const auto it = files.find(type + "/" + name);
+        if (it == files.end()) return false;
+        text = it->second;
+        return true;
+    });
+}
+
+const char* const kMerchant =
+    "aiEditable = { interactions = { conditionalMerchantInventory = { num = 4;"
+    " item[0] = { description = \"base\"; merchantInventoryList = { num = 4; item[0] = \"ammo/plain\"; item[1] = \"weapon/pistol\"; item[2] = \"inventory/ingredients/wire\"; item[3] = \"inventory/recipes/thing\"; } }"
+    " item[1] = { merchantTestCondition = { condition = \"MERCHANTCONDITION_PLAYERINVENTORY\"; testInventory = \"weapon/pistol\"; } additionalMerchantConditions = { num = 1; item[0] = { condition = "
+    "\"MERCHANTCONDITION_JOB_READY\"; jobDecl = \"jobs/errand\"; } } merchantInventoryList = { num = 2; item[0] = \"ammo/fine\"; item[1] = \"ammo/plain\"; } }"
+    " item[2] = { merchantTestCondition = { condition = \"MERCHANTCONDITION_NOTININVENTORY\"; testInventory = \"weapon/pistol\"; } merchantInventoryList = { num = 1; item[0] = \"inventory/vehicleupgrades/gun\"; } }"
+    " item[3] = { merchantTestCondition = { condition = \"MERCHANTCONDITION_SOMETHING_ELSE\"; } merchantInventoryList = { num = 1; item[0] = \"playerarmorupgrade/one\"; } } } } }\n";
+
+Merchant merchant() {
+    DeclLibrary d = library({{"entitydef/m", std::string("{ edit = { ") + kMerchant + " } }"}});
+    const Field* def = d.entityDef("m");
+    CHECK(def != nullptr);
+    return readMerchant(*def->find("edit"));
+}
+const Offer* offerOf(const std::vector<Offer>& all, const std::string& item) {
+    for (const Offer& o : all)
+        if (o.goods.item == item) return &o;
+    return nullptr;
+}
+
+std::string show(const std::string& key) { return key.empty() ? key : key.substr(1); }
+const ScreenSize kPhone{874, 402, 62, 0, 62, 21};
+
+}  // namespace
+
+TEST(town_goods_have_prices) {
+    DeclLibrary d = library(goods());
+    Goods g;
+    CHECK(readGoods(d, "AMMO/Plain", g));
+    CHECK(g.price == 6 && g.bundle == 12 && g.sellPrice == 3 && g.sellBundle == 12 && g.most == 100 && !g.once);
+    CHECK(readGoods(d, "ammo/fine", g) && g.price == 25);
+    CHECK(readGoods(d, "weapon/pistol", g) && g.once && g.sellPrice == 0);
+    CHECK(readGoods(d, "inventory/recipes/thing", g) && g.once && g.sellPrice == 0 && g.kind == Goods::Kind::Recipe);
+    CHECK(readGoods(d, "inventory/jobitems/letter", g) && g.sellPrice == 0);
+    CHECK(readGoods(d, "inventory/ingredients/rag", g) && g.sellPrice == 0);
+    CHECK(!readGoods(d, "inventory/none", g) && !readGoods(d, "", g) && !readGoods(d, "rubbish", g));
+}
+
+TEST(town_shop_stock_follows_jobs_and_things) {
+    DeclLibrary d = library(goods());
+    JobLog jobs(d);
+    Bag bag;
+    const Merchant m = merchant();
+    CHECK(m.lists.size() == 4 && !m.vehicles);
+    const auto stock = [&] { return stockOf(m, jobs, bag.purse()); };
+    CHECK(stock().size() == 5 && stock().back() == "inventory/vehicleupgrades/gun");
+    bag.things["weapon/pistol"] = 1;
+    CHECK(stock().size() == 4);
+    jobs.restore({{"jobs/errand", JobState::Accepted}}, {});
+    CHECK(stock().size() == 4);
+    jobs.restore({{"jobs/errand", JobState::Completed}}, {});
+    CHECK(stock().size() == 5 && stock().back() == "ammo/fine");
+}
+
+TEST(town_shop_buys_and_sells) {
+    DeclLibrary d = library(goods());
+    JobLog jobs(d);
+    Bag bag;
+    bag.things[kDollars] = 100;
+    Shop shop(d, jobs, merchant(), bag.purse());
+    CHECK(shop.buy("ammo/plain") && bag.things["ammo/plain"] == 12 && bag.things[kDollars] == 94);
+    // The last ones by the piece.
+    bag.things["ammo/plain"] = 95;
+    CHECK(offerOf(shop.buying(), "ammo/plain")->count == 5 && offerOf(shop.buying(), "ammo/plain")->cost == 3);
+    CHECK(shop.buy("ammo/plain") && bag.things["ammo/plain"] == 100 && bag.things[kDollars] == 91);
+    CHECK(offerOf(shop.buying(), "ammo/plain")->state == Offer::State::Full && !shop.buy("ammo/plain"));
+    CHECK(offerOf(shop.buying(), "weapon/pistol")->state == Offer::State::TooDear && !shop.buy("weapon/pistol"));
+    CHECK(!shop.buy("ammo/fine") && !shop.buy("inventory/jobitems/letter"));  // not his
+    // A plan comes with parts, once.
+    CHECK(shop.buy("inventory/recipes/thing") && bag.things["inventory/ingredients/rag"] == 1 && bag.things["inventory/ingredients/wire"] == 1 && bag.things[kDollars] == 41);
+    CHECK(!shop.buy("inventory/recipes/thing"));
+    // Parts for vehicles cost certificates.
+    CHECK(offerOf(shop.buying(), "inventory/vehicleupgrades/gun")->money == kCertificates && !shop.buy("inventory/vehicleupgrades/gun"));
+    bag.things[kCertificates] = 12;
+    bag.things["ammo/plain"] = 0;
+    CHECK(shop.buy("inventory/vehicleupgrades/gun") && bag.things[kCertificates] == 2 && bag.things["ammo/plain"] == 40 && bag.things[kDollars] == 41);
+
+    CHECK(shop.sell("ammo/plain") && bag.things["ammo/plain"] == 28 && bag.things[kDollars] == 44);
+    CHECK(shop.sell("ammo/plain", true) && bag.things["ammo/plain"] == 0 && bag.things[kDollars] == 51);
+    CHECK(!shop.sell("ammo/plain") && !shop.sell("inventory/recipes/thing") && !shop.sell(kDollars) && !shop.sell("inventory/ingredients/rag"));
+    bag.things["ammo/plain"] = 1;
+    CHECK(!offerOf(shop.selling(), "ammo/plain") && !shop.sell("ammo/plain"));  // worth nothing alone
+    // What is charming saves.
+    bag.things["playerarmor/local"] = 1, bag.things[kDollars] = 90;
+    CHECK(offerOf(shop.buying(), "weapon/pistol")->cost == 90 && shop.buy("weapon/pistol") && bag.things[kDollars] == 0);
+}
+
+TEST(town_shop_gives_money_back_without_room) {
+    DeclLibrary d = library(goods());
+    JobLog jobs(d);
+    Bag bag;
+    bag.things[kDollars] = 100;
+    Purse p = bag.purse();
+    const auto give = p.give;
+    p.give = [give](const std::string& i, int n) { return i == kDollars ? give(i, n) : 0; };
+    Shop shop(d, jobs, merchant(), p);
+    CHECK(!shop.buy("ammo/plain") && bag.things[kDollars] == 100);
+}
+
+TEST(town_workbench) {
+    DeclLibrary d = library(goods());
+    Bag bag;
+    Workbench bench(d, bag.purse());
+    CHECK(bench.recipes().empty());
+    bag.things["inventory/recipes/thing"] = 1;
+    CHECK(bench.recipes().size() == 1);
+    const Recipe r = bench.recipes()[0];
+    CHECK(r.makes == "deployable/thing" && r.parts.size() == 3 && r.yields == 1 && r.yieldsMore == 2);
+    CHECK(bench.times(r) == 0 && !bench.make(r));
+    bag.things["inventory/ingredients/rag"] = 5, bag.things["inventory/ingredients/wire"] = 9;
+    CHECK(bench.times(r) == 0);
+    bag.things["inventory/ingredients/pliers"] = 1;
+    CHECK(bench.times(r) == 2 && bench.make(r));
+    CHECK(bag.things["deployable/thing"] == 1 && bag.things["inventory/ingredients/rag"] == 3 && bag.things["inventory/ingredients/pliers"] == 1);
+    bag.things["playerarmor/fitter"] = 1;
+    CHECK(bench.yields(r) == 2 && bench.make(r) && bag.things["deployable/thing"] == 3 && bench.full(r) && !bench.make(r));
+}
+
+TEST(town_clothes_and_plates) {
+    DeclLibrary d = library(goods());
+    const Clothes c = clothesOf(d, {"playerarmor/fitter", "playerarmorupgrade/one", "playerarmorupgrade/two", "weapon/pistol"});
+    CHECK_NEAR(c.protection, 1 - 0.95f * 0.9f, 1e-5f);
+    CHECK(c.engineer && c.discount == 0);
+}
+
+TEST(town_dice_odds) {
+    std::mt19937 rng(7);
+    int64_t in = 0, out = 0;
+    int won = 0;
+    for (int i = 0; i < 40000; ++i) {
+        Tombstones t;
+        t.start();
+        int before = 4;
+        while (t.phase() == Tombstones::Phase::Playing) {
+            t.roll(rng);
+            CHECK(t.standing() <= before && t.rolls() <= 3);
+            before = t.standing();
+        }
+        in += 5, out += t.payout(5), won += t.payout(5) > 0;
+        CHECK((t.payout(5) > 0) == (t.standing() == 0));
+    }
+    CHECK_NEAR(double(won) / 40000, 0.245, 0.02);
+    CHECK_NEAR(double(out) / double(in), 0.85, 0.06);  // the house wins
+    Tombstones idle;
+    idle.roll(rng);
+    CHECK(idle.rolls() == 0 && idle.payout(5) == 0);
+}
+
+TEST(town_fillet_by_a_perfect_player) {
+    std::mt19937 rng(3);
+    Fillet f;
+    f.start(rng);
+    CHECK(f.pot(10) == 10);
+    int64_t before = 10;
+    for (int i = 0; i < 60 * 600 && f.phase() != Fillet::Phase::Won; ++i) {
+        CHECK(f.step(1 / 60.0f, rng) == Fillet::Hit::None);  // never too slow
+        CHECK(f.knife() >= 0 && f.knife() <= Fillet::kSpaces - 1);
+        if (f.phase() == Fillet::Phase::Playing && std::fabs(f.knife() - float(f.marked())) < 0.2f) CHECK(f.stab(rng) != Fillet::Hit::Finger);
+        if (f.phase() == Fillet::Phase::Choice) CHECK(f.next(10) > f.pot(10) && f.pot(10) > before), before = f.pot(10), f.ride(rng);
+    }
+    CHECK(f.phase() == Fillet::Phase::Won && f.round() == Fillet::kRounds && f.pot(10) == 70);
+}
+
+TEST(town_fillet_strikes_and_waiting) {
+    std::mt19937 rng(3);
+    Fillet f;
+    f.start(rng);
+    CHECK(f.stab(rng) == Fillet::Hit::None);  // not yet
+    int strikes = 0;
+    for (int i = 0; i < 60 * 60 && f.phase() != Fillet::Phase::Lost; ++i) strikes += f.step(1 / 60.0f, rng) == Fillet::Hit::Finger;
+    CHECK(strikes == 3 && f.phase() == Fillet::Phase::Lost && f.pot(10) == 0);
+}
+
+// ---- Screens.
+
+namespace {
+
+// Nothing off the screen, on top of each other, or too small for a thumb.
+void checkPage(const Page& p, const ScreenSize& s) {
+    using Kind = Widget::Kind;
+    for (const Widget& w : p.widgets) {
+        if (w.scrolls) {
+            CHECK(w.at.x >= 0 && w.at.right() <= p.list.w + 0.1f && w.at.bottom() <= p.listHeight + 0.1f);
+        } else {
+            CHECK(w.at.x >= s.left - 0.1f && w.at.right() <= s.width - s.right + 0.1f && w.at.y >= s.top - 0.1f && w.at.bottom() <= s.height - s.bottom + 0.1f);
+        }
+        CHECK(w.at.w > 0 && w.at.h > 0);
+        const bool touch = w.kind == Kind::Button || w.kind == Kind::Row || w.kind == Kind::Tab;
+        if (touch) CHECK(w.at.w >= 44 && w.at.h >= 44);
+        for (const Widget& o : p.widgets) {
+            const bool same = &o == &w || o.scrolls != w.scrolls || o.kind == Kind::Card || w.kind == Kind::Card;
+            if (same) continue;
+            CHECK(!(touch && w.at.x < o.at.right() - 0.1f && o.at.x < w.at.right() - 0.1f && w.at.y < o.at.bottom() - 0.1f && o.at.y < w.at.bottom() - 0.1f));
+            CHECK(o.id != w.id);
+        }
+    }
+    if (!p.focus.empty()) CHECK(p.find(p.focus) != nullptr);
+}
+
+const ScreenSize kSizes[] = {kPhone, {667, 375, 0, 0, 0, 0}, {568, 320, 0, 0, 0, 0}, {956, 440, 62, 0, 62, 21}, {1024, 768, 0, 24, 0, 20}};
+
+}  // namespace
+
+TEST(town_shop_screen) {
+    DeclLibrary d = library(goods());
+    JobLog jobs(d);
+    Bag bag;
+    bag.things[kDollars] = 100, bag.things["inventory/ingredients/wire"] = 3;
+    const auto s = makeShopScreen(d, jobs, merchant(), bag.purse(), show, "Somebody");
+    for (const ScreenSize& size : kSizes) checkPage(s->page(size), size);
+    Page p = s->page(kPhone);
+    CHECK(p.find("title")->text == "Somebody" && p.find("money")->text == "$100" && p.find("buy")->chosen);
+    CHECK(p.focus == "weapon/pistol" && p.find("weapon/pistol")->chosen && p.find("do buy")->enabled);
+    // By touch: choose, then buy.
+    s->press("ammo/plain");
+    p = s->page(kPhone);
+    CHECK(p.find("ammo/plain")->chosen && p.find("do buy")->text == "Buy 12 for $6" && bag.things["ammo/plain"] == 0);
+    s->press("do buy");
+    CHECK(bag.things["ammo/plain"] == 12 && !s->takeSounds().empty());
+    // By controller: up and down go along the list and choose, A buys, right leads to the button and left back.
+    p = s->page(kPhone);
+    s->key(PadKey::Left);
+    p = s->page(kPhone);
+    CHECK(p.focus == "ammo/plain");
+    s->key(PadKey::A);
+    CHECK(bag.things["ammo/plain"] == 24);
+    p = s->page(kPhone);
+    s->key(PadKey::Up);
+    p = s->page(kPhone);
+    CHECK(p.focus == "weapon/pistol" && p.find("weapon/pistol")->chosen);
+    s->key(PadKey::Right);
+    CHECK(s->focus() == "weapon/pistol");  // the button is off: too dear
+    s->key(PadKey::A);
+    CHECK(bag.things.count("weapon/pistol") == 0 || bag.things["weapon/pistol"] == 0);
+    s->key(PadKey::R);
+    p = s->page(kPhone);
+    CHECK(p.find("sell")->chosen && p.find("ammo/plain"));
+    checkPage(p, kPhone);
+    s->press("inventory/ingredients/wire");
+    p = s->page(kPhone);
+    CHECK(p.find("do all"));
+    s->key(PadKey::X);
+    CHECK(bag.things["inventory/ingredients/wire"] == 0 && bag.things[kDollars] == 100);
+    p = s->page(kPhone);
+    CHECK(!p.find("inventory/ingredients/wire") && p.focus == "ammo/plain");
+    s->press("no such thing");
+    CHECK(!s->closed());
+    s->key(PadKey::B);
+    CHECK(s->closed());
+}
+
+TEST(town_empty_shop_screen) {
+    DeclLibrary d = library(goods());
+    JobLog jobs(d);
+    Bag bag;
+    const auto s = makeShopScreen(d, jobs, Merchant(), bag.purse(), show, "");
+    for (const ScreenSize& size : kSizes) checkPage(s->page(size), size);
+    for (int k = 0; k <= int(PadKey::R); ++k)
+        if (PadKey(k) != PadKey::B) s->key(PadKey(k)), s->page(kPhone);
+    CHECK(!s->closed());
+}
+
+TEST(town_work_screen) {
+    DeclLibrary d = library(goods());
+    Bag bag;
+    bag.things["inventory/recipes/thing"] = 1, bag.things["inventory/ingredients/rag"] = 2, bag.things["inventory/ingredients/wire"] = 1, bag.things["inventory/ingredients/pliers"] = 1;
+    Uses u;
+    u.usable = [](const std::string& i) { return i == "deployable/thing" ? "Put it up" : ""; };
+    std::string used;
+    u.use = [&](const std::string& i) { return used = i, true; };
+    const auto s = makeWorkScreen(d, bag.purse(), show, u);
+    CHECK(s->pauses());
+    for (const ScreenSize& size : kSizes) checkPage(s->page(size), size);
+    s->key(PadKey::A);
+    CHECK(bag.things["deployable/thing"] == 1);
+    CHECK(!s->page(kPhone).find("do make")->enabled);
+    s->press("use");
+    checkPage(s->page(kPhone), kPhone);
+    s->key(PadKey::A);
+    CHECK(used == "deployable/thing" && s->closed());
+}
+
+TEST(town_dice_screen) {
+    Bag bag;
+    bag.things[kDollars] = 12;
+    const auto s = makeDiceScreen(bag.purse(), {50, 5}, 5);
+    for (const ScreenSize& size : kSizes) checkPage(s->page(size), size);
+    Page p = s->page(kPhone);
+    CHECK(p.find("bet")->text == "$5" && !p.find("less")->enabled && p.focus == "begin");
+    s->key(PadKey::Right), s->key(PadKey::Right), s->key(PadKey::Right);
+    CHECK(s->page(kPhone).find("bet")->text == "$10");
+    s->key(PadKey::A);
+    CHECK(bag.things[kDollars] == 2 && !s->closable());
+    p = s->page(kPhone);
+    CHECK(p.focus == "roll");
+    s->key(PadKey::B);
+    CHECK(!s->closed());  // the bet is on the table
+    int rolls = 0;
+    while (!s->closable() && rolls < 4) {
+        s->key(PadKey::A), ++rolls;
+        s->key(PadKey::A);  // while they roll
+        CHECK(s->moving());
+        checkPage(s->page(kPhone), kPhone);
+        for (int i = 0; i < 90; ++i) s->step(1 / 60.0f);
+        for (const ScreenSize& size : kSizes) checkPage(s->page(size), size);
+    }
+    CHECK(rolls >= 1 && rolls <= 3 && s->closable());
+    CHECK(bag.things[kDollars] == 2 || bag.things[kDollars] == 22 || bag.things[kDollars] == 52 || bag.things[kDollars] == 112);
+    // Whoever is broke cannot play.
+    bag.things[kDollars] = 3;
+    p = s->page(kPhone);
+    CHECK(!p.find("begin")->enabled);
+    s->press("begin");
+    CHECK(s->closable() && bag.things[kDollars] == 3);
+}
+
+TEST(town_fillet_screen) {
+    Bag bag;
+    bag.things[kDollars] = 100;
+    const auto s = makeFilletScreen(bag.purse(), {50, 5}, 5);
+    for (const ScreenSize& size : kSizes) checkPage(s->page(size), size);
+    s->press("begin");
+    CHECK(bag.things[kDollars] == 95);
+    // A player who watches the picture wins the first round and takes the money.
+    for (int i = 0; i < 60 * 120; ++i) {
+        s->step(1 / 60.0f);
+        const Page p = s->page(kPhone);
+        if (i % 50 == 0) checkPage(p, kPhone);
+        if (p.find("take")) break;
+        const Widget* knife = p.find("knife");
+        if (!knife || !p.find("stab")->enabled) continue;
+        for (const Widget& w : p.widgets)
+            if (w.picture == "target" && std::fabs(w.at.x + w.at.w / 2 - knife->at.x - knife->at.w / 2) < 12) {
+                s->key(PadKey::A);
+                break;
+            }
+    }
+    const Page p = s->page(kPhone);
+    CHECK(p.find("take") && p.find("ride") && !s->closable());
+    for (const ScreenSize& size : kSizes) checkPage(s->page(size), size);
+    s->key(PadKey::X);
+    CHECK(bag.things[kDollars] == 102 && s->closable());
+}
+
+// ---- In a level.
+
+namespace {
+
+struct Town : rig::Rig {
+    std::unique_ptr<Story> story;
+    explicit Town(std::vector<rig::Box> level = {}) : Rig(std::move(level)) {
+        for (auto& [k, v] : goods()) files.emplace(k, v);
+        story = std::make_unique<Story>(*assets.decls);
+        story->newGame("game/test", "start");
+    }
+    bool begin(const std::string& entities) {
+        GameOptions o;
+        o.story = story.get();
+        return start(entities, o);
+    }
+    void use() {
+        GameInput in;
+        in.use = true;
+        run(1 / 60.0, in);
+        run(1 / 60.0);
+    }
+};
+std::string settler(const std::string& name, int x, int y, const std::string& more) {
+    return rig::entity(name, "idAI2", rig::at(x, y, 0) + "npcName = \"#keeper\"; faction = { myFaction = \"faction/friendly\"; }\n" + more);
+}
+
+// Somebody who talks and sells.
+std::string keeps(const std::string& talk) {
+    std::string m = kMerchant;
+    const std::string at = "interactions = { ";
+    return m.insert(m.find(at) + at.size(), "playerInteraction = \"" + talk + "\"; ");
+}
+
+}  // namespace
+
+TEST(town_merchant_opens_his_shop) {
+    Town t;
+    t.files["aiplayerinteraction/talk"] = "{ edit = { interactList = { num = 1; item[0] = { interactName = \"hello\"; messageVO = \"vo/hello\"; messageExpiresInteraction = false; interactionGameStateIntDecl = \"gamestateint/seen\"; } } } }";
+    CHECK(t.begin(settler("keeper", 100, 0, keeps("talk"))));
+    t.run(0.5);
+    if (!t.game->people() || t.game->people()->all().empty()) return CHECK(!"no settler");
+    CHECK(t.game->people()->usable() != kNoEntity);
+    CHECK(!t.game->screen());
+    t.use();
+    CHECK(t.game->screen() != nullptr);
+    if (!t.game->screen()) return;
+    t.game->give(kDollars, 50, true);
+    t.game->screen()->page(kPhone);
+    t.game->screen()->press("ammo/plain");
+    t.game->screen()->page(kPhone);
+    t.game->screen()->press("do buy");
+    CHECK(t.game->inventory().count("ammo/plain") == 12 && t.game->inventory().count(kDollars) == 44);
+    t.game->screen()->close();
+    t.run(0.1);
+    CHECK(!t.game->screen() && t.story->gameState("gamestateint/seen") == 1);
+    t.use();
+    CHECK(t.game->screen() != nullptr);
+}
+
+// Whoever has work under way for the player still sells: the work may be to buy something. And he may only come later.
+TEST(town_merchant_with_work_under_way) {
+    Town t;
+    t.files["job/errand"] = "{ edit = { jobName = \"#errand\"; } }";
+    t.files["aiplayerinteraction/talk"] = "{ edit = { interactList = { num = 1; item[0] = { interactName = \"work\"; interactionJob = \"errand\"; interactionJobVO = { jobInProgressVO = \"vo/well\"; } } } } }";
+    CHECK(t.begin(settler("keeper", 100, 0, keeps("talk"))));
+    t.game->world().applyJob("errand", JobState::Accepted);
+    Entity* keeper = t.game->world().get(t.game->world().find("keeper")->id);
+    ++keeper->life;  // as when his layer goes off and on
+    t.run(0.5);
+    t.use();
+    CHECK(t.game->screen() != nullptr);
+}
+
+TEST(town_table_opens_a_game) {
+    Town t;
+    CHECK(t.begin(rig::entity("dice", "idMiniGameVolume_Dice", rig::at(90, 0, 60) + "tableLimit = 20; betIncrement = 10;") +
+                  rig::entity("knife", "idMiniGameVolume_TripleF", rig::at(-90, 0, 60) + "playerUsable = false;")));
+    t.run(0.2);
+    CHECK(t.game->hud().prompt == "Play Tombstones");
+    t.use();
+    CHECK(t.game->screen() && t.game->screen()->page(kPhone).find("title")->text == "Tombstones");
+    if (!t.game->screen()) return;
+    t.game->screen()->close();
+    t.run(0.1);
+    t.game->world().activateByName("knife", t.game->world().player());
+    t.run(0.1);
+    CHECK(t.game->screen() && t.game->screen()->page(kPhone).find("title")->text == "Five Finger Fillet");
+}
+
+TEST(town_lock_grinder) {
+    Town t;
+    CHECK(t.begin(rig::entity("lock", "idProp_LockGrinder", rig::at(70, 0, 60) + "requiredInvDecl = \"inventory/lockgrinder\";" + rig::target("bell")) +
+                  rig::entity("door", "idDoor_Parametric", rig::at(120, 0, 0) + "locked = true; renderModelInfo = { model = \"test/leaf\"; }") + rig::entity("bell", "idTarget_Relay", rig::at(0, 900, 0))));
+    t.run(0.2);
+    CHECK(t.game->hud().prompt == "Grind the lock open");
+    t.use();
+    CHECK(!t.game->hud().text.empty());
+    t.run(3);
+    CHECK(doorOf(t.game->world().find("door"))->locked());
+    t.game->give("inventory/lockgrinder", 1, true);
+    t.use();
+    CHECK(t.game->inventory().count("inventory/lockgrinder") == 0);
+    t.run(1);
+    CHECK(doorOf(t.game->world().find("door"))->locked());
+    t.run(1.5);
+    CHECK(!doorOf(t.game->world().find("door"))->locked() && doorOf(t.game->world().find("door"))->state() != DoorLogic::State::Closed);
+    const Entity* lock = t.game->world().find("lock");
+    CHECK(!lock || !lock->present());
+    CHECK(t.logged("bell") > 0);
+}
+
+TEST(town_turret_guards_and_comes_back) {
+    Town t;
+    t.files["projectile/a"] = "{ edit = { damageDecl = \"a\"; } }";
+    CHECK(t.begin(rig::entity("bandit", "idAI2", rig::at(700, 60, 0) + "health = 60;\n" + rig::carries("weapon/club"))));
+    t.run(0.3);
+    CHECK(!t.game->useItem("deployable/thing"));
+    t.game->give("deployable/thing", 1, true);
+    CHECK(t.game->usable("deployable/thing") == "Put it up" && t.game->useItem("deployable/thing"));
+    CHECK(t.game->inventory().count("deployable/thing") == 0);
+    t.run(6);
+    CHECK(t.game->bandits().size() == 1);
+    if (!t.game->bandits().empty()) CHECK(t.game->bandits()[0]->dead());
+    CHECK(t.game->hud().prompt == "Take the turret");
+    t.use();
+    t.run(0.1);
+    CHECK(t.game->inventory().count("deployable/thing") == 1 && t.game->hud().prompt.empty());
+}
+
+TEST(town_infusions) {
+    Town t;
+    t.files["health/inventory/health/rush"] = "{ edit = { adrenalineBoost = 1; adrenalineDuration = 2; } }";
+    t.files["health/inventory/health/builder"] = "{ edit = { maxHealthBoost = 10; } }";
+    t.files["health/inventory/health/drip"] = "{ edit = { regenAmount = 0.5; regenDuration = 5; } }";
+    CHECK(t.begin(""));
+    for (const char* i : {"rush", "builder", "drip"}) t.game->give(std::string("inventory/health/") + i, 1, true);
+    CHECK(t.game->useItem("inventory/health/builder") && t.game->hud().maxHealth == 110);
+    CHECK(t.game->useItem("inventory/health/rush") && t.game->hud().maxHealth == 220 && t.game->hud().health == 220);
+    t.run(2.1);
+    CHECK(t.game->hud().maxHealth == 110 && t.game->hud().health == 110);
+    t.game->hurtPlayer(80, {100, 0, 50}, kNoEntity);
+    t.run(1 / 60.0);
+    const float low = t.game->hud().health;
+    CHECK(t.game->useItem("inventory/health/drip") && !t.game->useItem("inventory/health/drip"));
+    t.run(1);
+    CHECK_NEAR(t.game->hud().health, low + 10, 0.5f);
+    // It lasts in the next level.
+    t.game->store();
+    CHECK(t.begin(""));
+    CHECK(t.game->hud().maxHealth == 110);
+}
+
+TEST(town_workbench_stops_the_game) {
+    Town t;
+    CHECK(t.begin(""));
+    t.game->openWorkbench();
+    CHECK(t.game->screen() != nullptr);
+    const double before = t.game->seconds();
+    t.run(1);
+    CHECK(t.game->seconds() == before);
+    t.game->screen()->close();
+    t.run(1);
+    CHECK(!t.game->screen() && t.game->seconds() > before);
+}
+
+TEST(town_upgrade_is_fitted_at_once) {
+    Town t;
+    t.files["weapon/weapon/pistol"] =
+        "{ edit = { initialAmmoDecl = \"ammo/a\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"ammo/a\"; clipSize = 6; upgradedClipSize = 15; } } firingInterval = 200; upgradeDeclList = { num = 1; item[0] = \"weaponupgrades/pistol_clip\"; } } }";
+    CHECK(t.begin(""));
+    t.game->give("weapon/pistol", 1, true);
+    t.game->selectWeapon("weapon/pistol");
+    t.run(1.5);
+    t.game->refit();
+    CHECK(t.game->gun().def().clipSize == 6);
+    t.game->give("weaponupgrades/pistol_clip", 1, true);
+    t.game->refit();
+    CHECK(t.game->gun().def().clipSize == 15);
+}
