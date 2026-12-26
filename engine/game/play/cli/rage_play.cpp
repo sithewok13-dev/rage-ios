@@ -50,6 +50,7 @@ const char* kUsage =
     "  --thrifty      the bot changes weapon when one is empty, picks up what is near after a hunt, and gets its time back\n"
     "                 when it dies\n"
     "commands\n"
+    "  try COMMAND                 any of these, but it is no failure when it does not get there in its time\n"
     "  wait SECONDS                do nothing\n"
     "  move FORWARD RIGHT SECONDS  the stick, -1 to 1\n"
     "  sprint|crouch|aim on|off    held from here on\n"
@@ -519,7 +520,9 @@ int main(int argc, char** argv) {
     std::vector<std::pair<size_t, size_t>> since;  // the commands from there on
     size_t begun = 0, triedUpTo = 0;
     int diedBefore = 0, attempts = 0;
+    bool trying = false;
     auto fail = [&](const std::string& what) {
+        if (trying) return void(std::printf("%8.2f  not yet: %s\n", s.game->seconds(), what.c_str()));
         if (s.campaign && !s.thrifty && !since.empty() && s.deaths > diedBefore && (at > triedUpTo || attempts < 2)) {
             std::printf("%8.2f  %s, but died on the way: once more\n", s.game->seconds(), what.c_str());
             ++oncemore;
@@ -650,7 +653,8 @@ int main(int argc, char** argv) {
     while (at < todo.size() && !(stop && failures)) {
         if (!since.empty()) since.back().second = at;
         begun = at;
-        const std::string c = word();
+        std::string c = word();
+        if (trying = c == "try"; trying) c = word();
         if (c == "arrow") since.clear(), diedBefore = s.deaths;
         if (c == "travel" || c == "visitmap") since.clear();
         if (c == "arrow" || !since.empty()) since.push_back({begun, 0});

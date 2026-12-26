@@ -258,43 +258,57 @@ std::vector<RoadPoint> RoadNetwork::route(Vec3 from, Vec3 to, Use use, float spa
             }
     }
     if (way.empty()) {
-        // From b's two neighbours back to a's, so that following the links leads the right way.
-        std::vector<float> cost(links_.size(), FLT_MAX);
-        std::vector<uint32_t> next(links_.size(), UINT32_MAX);
+        // From b's two neighbours back to a's, so that following the links leads the right way. Every node counts twice:
+        // for somebody in a vehicle, and behind that once more for one on foot. Who has got off walks all the rest.
+        const uint32_t count = uint32_t(links_.size());
+        std::vector<float> cost(2 * size_t(count), FLT_MAX);
+        std::vector<uint32_t> next(cost.size(), UINT32_MAX);
+        const float step = use == Use::Walk ? 1 : kWalkCost;
         using Entry = std::pair<float, uint32_t>;
         std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> open;
+        const auto reach = [&](uint32_t n, float c, uint32_t by) {
+            if (c < cost[n]) cost[n] = c, next[n] = by, open.push({c, n});
+        };
         auto ends = [&](const Place& p, auto&& fn) {
             const size_t k = std::min(size_t(p.along), roads_[p.road].points.size() - 2);
             for (size_t i : {k, k + 1}) fn(first_[p.road] + uint32_t(i), length(roads_[p.road].points[i].position - p.position));
         };
         ends(b, [&](uint32_t n, float d) {
-            if (closed.empty() || !crossesAny(closed, pointOf(n), b.position)) cost[n] = d, open.push({d, n});
+            if (!closed.empty() && crossesAny(closed, pointOf(n), b.position)) return;
+            if (use != Use::Drive) reach(n + count, d * step, UINT32_MAX);
+            if (use != Use::Walk && !walkers_[n]) reach(n, d, UINT32_MAX);
         });
         while (!open.empty()) {
             const auto [c, n] = open.top();
             open.pop();
             if (c > cost[n]) continue;
-            for (const Link& l : links_[n]) {
-                if (use == Use::Drive && walkers_[l.to]) continue;
-                const bool walks = use == Use::Walk || walkers_[n] || walkers_[l.to];
-                const float d = c + l.cost * (use == Use::Walk ? 1 : walks ? kWalkCost : l.drive);
-                if (d < cost[l.to] && (closed.empty() || !crossesAny(closed, pointOf(n), pointOf(l.to)))) cost[l.to] = d, next[l.to] = n, open.push({d, l.to});
+            const bool walks = n >= count;
+            const uint32_t here = walks ? n - count : n;
+            if (walks && use != Use::Walk && !walkers_[here]) reach(here, c, n);  // one gets off there
+            for (const Link& l : links_[here]) {
+                if (!walks && walkers_[l.to]) continue;
+                const float d = c + l.cost * (walks ? step : l.drive);
+                const uint32_t to = walks ? l.to + count : l.to;
+                if (d < cost[to] && (closed.empty() || !crossesAny(closed, pointOf(here), pointOf(l.to)))) reach(to, d, n);
             }
         }
         uint32_t at = UINT32_MAX;
         float best = FLT_MAX;
         ends(a, [&](uint32_t n, float d) {
             if (!closed.empty() && crossesAny(closed, a.position, pointOf(n))) return;
-            if (cost[n] < FLT_MAX && cost[n] + d < best) best = cost[n] + d, at = n;
+            const uint32_t k = use == Use::Walk || walkers_[n] ? n + count : n;
+            if (cost[k] < FLT_MAX && cost[k] + d < best) best = cost[k] + d, at = k;
         });
         if (at == UINT32_MAX) return way;
         way.push_back({a.position, a.width, roads_[a.road].onFoot});
-        for (; at != UINT32_MAX; at = next[at]) {
-            const size_t road = size_t(std::upper_bound(first_.begin(), first_.end(), at) - first_.begin()) - 1;
-            way.push_back(roads_[road].points[at - first_[road]]);
-            way.back().onFoot = roads_[road].onFoot;
+        for (uint32_t last = UINT32_MAX; at != UINT32_MAX; last = at, at = next[at]) {
+            const uint32_t n = at % count;
+            if (last == n && at != n) continue;  // the same place, now on foot
+            const size_t road = size_t(std::upper_bound(first_.begin(), first_.end(), n) - first_.begin()) - 1;
+            way.push_back(roads_[road].points[n - first_[road]]);
+            way.back().onFoot = at >= count && (use != Use::Walk || roads_[road].onFoot);
         }
-        way.push_back({b.position, b.width, roads_[b.road].onFoot});
+        way.push_back({b.position, b.width, roads_[b.road].onFoot || (use == Use::DriveThenWalk && way.back().onFoot)});
     }
     std::vector<RoadPoint> fine;
     for (const RoadPoint& p : way) {
