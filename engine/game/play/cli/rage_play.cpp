@@ -101,6 +101,7 @@ const char* kUsage =
     "  until TEXT [SECONDS]        do nothing until a line with it turns up in the log\n"
     "  state                       print health, ammunition, mission and bandits\n"
     "  about [DISTANCE [1]]        print what can be used, or everything\n"
+    "  blocks [DISTANCE]           print what is solid around the player, apart from the level itself\n"
     "  complaints                  what the level's script asked for and nobody could do\n"
     "  who | things                print who can be talked to, and what the player has\n"
     "  follow [SECONDS [FIGHT]]    walk where the arrow leads, as a person would\n"
@@ -1095,6 +1096,27 @@ int main(int argc, char** argv) {
             s.waitingFor.clear();
         } else if (c == "state") {
             s.state();
+        } else if (c == "blocks") {
+            // What stands in the player's way here, apart from the level itself.
+            const Vec3 at = s.game->playerFeet();
+            const float far = number(150);
+            for (const Aabb& b : s.game->solids().obstacles(Mover::Player))
+                if (at.x > b.min.x - far && at.x < b.max.x + far && at.y > b.min.y - far && at.y < b.max.y + far && at.z > b.min.z - far && at.z < b.max.z + far) std::printf("          solid (%.0f %.0f %.0f) to (%.0f %.0f %.0f)\n", double(b.min.x), double(b.min.y), double(b.min.z), double(b.max.x), double(b.max.y), double(b.max.z));
+            for (const Entity& e : s.game->world().entities()) {
+                const Aabb b = e.present() ? s.game->solids().boxOf(e.id) : Aabb();
+                if (b.valid() && at.x > b.min.x - far && at.x < b.max.x + far && at.y > b.min.y - far && at.y < b.max.y + far && at.z > b.min.z - far && at.z < b.max.z + far)
+                    std::printf("          %s, %s: (%.0f %.0f %.0f) to (%.0f %.0f %.0f)\n", e.name.c_str(), e.className.c_str(), double(b.min.x), double(b.min.y), double(b.min.z), double(b.max.x), double(b.max.y), double(b.max.z));
+            }
+            // Which ways the player gets on, a step of 24 at a time.
+            const LevelSolids::Query query(s.game->solids(), Mover::Player, s.game->world().player());
+            for (int i = 0; i < 8; ++i) {
+                const Vec3 way = {std::cos(float(i) * kPi / 4), std::sin(float(i) * kPi / 4), 0};
+                Contact hit;
+                if (query.deepest(Capsule(), at + way * 24 + Vec3{0, 0, 20}, 1, hit))
+                    std::printf("          towards %.0f %.0f: something with the side %.2f %.2f %.2f\n", double(way.x), double(way.y), double(hit.normal.x), double(hit.normal.y), double(hit.normal.z));
+            }
+            for (const LevelSolids::Body& b : s.game->solids().bodies)
+                if (length(b.feet - at) < far) std::printf("          body at (%.0f %.0f %.0f), %.0f wide, %.0f high\n", double(b.feet.x), double(b.feet.y), double(b.feet.z), double(2 * b.radius), double(b.height));
         } else if (c == "about") {
             const float most = number(500);
             const bool all = number(0) > 0;
