@@ -200,7 +200,11 @@ std::shared_ptr<const SolidShape> makeShape(BcmModel model) {
     auto shape = std::make_shared<SolidShape>();
     shape->model = std::move(model);
     build(shape->model, kStopsPlayer | kStopsCharacter | kContentsShotClip, 0, shape->mesh);
-    if (shape->mesh.empty()) return nullptr;
+    for (const BcmChunk& c : shape->model.chunks)
+        for (const BcmBrush& b : c.brushes)
+            if (b.material < c.materials.size() && c.materials[b.material].contents & kContentsPathObstacle)
+                shape->avoid.push_back({{float(b.min[0]), float(b.min[1]), float(b.min[2])}, {float(b.max[0]), float(b.max[1]), float(b.max[2])}});
+    if (shape->mesh.empty()) return shape->avoid.empty() ? nullptr : shape;
     for (const Mover m : {Mover::Player, Mover::Character}) {
         const uint32_t stops = m == Mover::Player ? kStopsPlayer : kStopsCharacter;
         auto own = std::make_unique<TriangleBvh>();
@@ -295,7 +299,7 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
         if (name.empty()) continue;
         auto [it, fresh] = known.try_emplace(name);
         if (fresh) it->second = shapes(name);
-        if (!it->second) continue;
+        if (!it->second || (it->second->mesh.empty() && !(obstacle && !it->second->avoid.empty()))) continue;
         Item i;
         i.entity = e.id;
         i.shape = it->second;
@@ -308,7 +312,7 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
 }
 
 void LevelSolids::add(const World& level, EntityId entity, std::shared_ptr<const SolidShape> shape, Vec3 at, const Axis& turn) {
-    if (!shape || entity < 0 || size_t(entity) >= level.entities().size()) return;
+    if (!shape || shape->mesh.empty() || entity < 0 || size_t(entity) >= level.entities().size()) return;
     Item i;
     i.entity = entity, i.shape = std::move(shape), i.offset = at, i.turn = turn;
     place(i, level.entities()[size_t(entity)]);
@@ -324,8 +328,10 @@ void LevelSolids::follow(const World& level) {
         if (!i.present) continue;
         if (lengthSq(e.origin - i.of) > 0 || lengthSq(e.axis.x - i.ofAxis.x) + lengthSq(e.axis.z - i.ofAxis.z) > 0) i.moved = true, i.oldOrigin = i.origin, i.oldAxis = i.axis, place(i, e);
         if (!i.blocksPaths) continue;
-        if (!i.solid) {  // whatever it is made of
-            obstacles_[size_t(Mover::Character)].push_back(i.box);
+        if (!i.solid) {
+            std::vector<Aabb>& out = obstacles_[size_t(Mover::Character)];
+            for (const Aabb& part : i.shape->avoid) out.push_back(toWorld(part, i.origin, i.axis));
+            if (i.shape->avoid.empty()) out.push_back(i.box);
             continue;
         }
         for (const Mover m : {Mover::Player, Mover::Character})

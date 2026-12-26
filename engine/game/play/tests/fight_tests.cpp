@@ -94,6 +94,29 @@ TEST(a_gunner_fires_in_bursts_until_he_dies_and_opens_the_way) {
     CHECK(r.alive() == 0 && r.logged("by gunner") == 0);
 }
 
+TEST(characters_go_round_what_stops_nobody) {
+    Rig r;
+    const auto was = r.assets.shapes;
+    BcmModel round = boxes({{{-20, -50, 0}, {20, 50, 9}, 0x8000000}});
+    BcmBrush brush{};
+    brush.min[0] = -20, brush.min[1] = -50, brush.max[0] = 20, brush.max[1] = 50, brush.max[2] = 9;
+    round.chunks[0].brushes.push_back(brush);
+    const std::shared_ptr<const SolidShape> made = makeShape(round);
+    r.assets.shapes = [was, made](const std::string& name) { return name == "test/round" ? made : was(name); };
+    const std::string shape = "clipModelInfo = { clipModelName = \"test/round\"; }";
+    CHECK(r.start(entity("on", "idAASObstacle", at(300, 0, 0) + "startOn = true; " + shape) + entity("off", "idAASObstacle", at(-300, 0, 0) + shape) +
+                  entity("other", "idDynamicEntity", at(0, 300, 0) + shape)));
+    const LevelSolids& s = r.game->solids();
+    CHECK(s.obstacles(Mover::Player).empty() && s.obstacles().size() == 1 && s.obstacles()[0].min.x == 280 && s.obstacles()[0].max.y == 50);
+    for (const char* name : {"on", "off"}) r.game->world().activateByName(name, r.game->world().player());
+    r.run(0.1f);
+    CHECK(s.obstacles().size() == 1 && s.obstacles()[0].max.x == -280);
+    GameInput in;
+    in.yaw = -r.game->yaw(), in.forward = 1;
+    r.run(4, in);
+    CHECK(r.game->playerFeet().x > 400);
+}
+
 TEST(clips_stop_only_those_they_are_for) {
     Rig r;
     const auto was = r.assets.shapes;

@@ -152,7 +152,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
         showSpawned(e);
         // A door is held by its hinge; one aims for the middle of the leaf, wherever that is.
         if (e.className == "idDoor_Parametric" && assets_.shapes)
-            if (const std::shared_ptr<const SolidShape> shape = assets_.shapes(e.fields.text("renderModelInfo.model")))
+            if (const std::shared_ptr<const SolidShape> shape = assets_.shapes(e.fields.text("renderModelInfo.model")); shape && !shape->mesh.empty())
                 doorMiddles_[e.id] = shape->mesh.bounds().center();
         if (e.className == "idProp_Moveable" && !e.fields.text("inventoryDecl").empty())
             pickups_.push_back({e.id, e.fields.text("inventoryDecl"), std::max(1, int(e.fields.number("inventoryCount", 1)))});

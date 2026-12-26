@@ -389,10 +389,18 @@ void Game::findWay() {
         for (const Parked& p : parked_)
             if (p.there && (!car_ || p.entity != car_->entity)) keepOff(p.car->vehicle);
     }
-    guide_.plan(assets_.roads, assets_.nav, motion_.feet, wayTo_, driving(), ground, assets_.solids.ladders(), solids_->obstacles(Mover::Player), parked);
+    // The paths are for characters, who are wider: the player also gets through gaps that are too narrow for them.
+    const float spare = std::max(0.f, assets_.nav.agentRadius() - tuning_.capsule.radius);
+    std::vector<Aabb> shut = solids_->obstacles(Mover::Player);
+    for (Aabb& b : shut)
+        for (const int k : {0, 1}) {
+            const float by = std::min(spare, (b.max[k] - b.min[k]) / 2);
+            b.min[k] += by, b.max[k] -= by;
+        }
+    guide_.plan(assets_.roads, assets_.nav, motion_.feet, wayTo_, driving(), ground, assets_.solids.ladders(), shut, parked);
     // The floor of the characters may have gaps where a person just walks on.
     if (assets_.roads.empty() && !driving() && !guide_.known()) {
-        std::vector<Aabb> shut;
+        shut.clear();
         for (const Entity& e : world_->entities())
             if (const DoorLogic* d = e.present() ? dynamic_cast<const DoorLogic*>(e.logic.get()) : nullptr; d && d->locked() && d->state() == DoorLogic::State::Closed && !d->hasKey(*world_, e))
                 if (const Aabb box = solids_->boxOf(e.id); box.valid()) shut.push_back(box);
