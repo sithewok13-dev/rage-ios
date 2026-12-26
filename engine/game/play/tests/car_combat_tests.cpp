@@ -125,6 +125,17 @@ TEST(vehicles_leave_somebody_on_foot_time_to_recover) {
     CHECK(q.logged("vehicle a attacks") > 0);
 }
 
+// A shell hurts twice, by hitting and by bursting, and several are on their way at once.
+TEST(shells_of_a_vehicle_leave_somebody_on_foot_time_as_well) {
+    Road r;
+    r.files["entitydef/vehicle/class2/foe"] = "{ edit = { health = 600; startingWeapons = { num = 1; item[0] = \"weapon/vehicle/tube\"; } } }";
+    r.files["damage/m"] = "{ edit = { maxDamage = 60; } }", r.files["damage/s"] = "{ edit = { maxDamage = 300; radius = 300; } }";
+    CHECK(r.begin(Road::enemy("a", 3000, 0)));
+    r.run(60);
+    CHECK(r.logged("explosion of weapon/vehicle/tube") > 3 && r.logged("Damaged player1") > 0);
+    CHECK(r.logged("Died player1") == 0);
+}
+
 // It may circle there for good, so waiting for it to go away would mean never to save again.
 TEST(a_vehicle_outside_does_not_keep_one_indoors_from_saving) {
     Road r;
