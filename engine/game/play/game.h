@@ -531,7 +531,6 @@ private:
     // The console that brings the vehicle down again from where a platform took it. `rides`: it is under way.
     const Entity* liftDown(bool& rides) const;
     EntityId blockedBy(const std::vector<Vec3>& line);
-    void openOneOf(const std::vector<Aabb>& closed, EntityId goal);
     EntityId switchedOff(const std::vector<Aabb>& closed) const;
     EntityId openerOfBar(EntityId bar) const;
     bool belowTheLevel() const;

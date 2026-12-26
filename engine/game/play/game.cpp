@@ -550,10 +550,14 @@ void Game::step(const GameInput& input) {
     digest();
     if (options_.story) options_.story->step(*world_);
     solids_->follow(*world_);
-    if (Vec3 to; playerAlive() && !driving() && !seat_ && ride_.empty() && solids_->pushed(Mover::Player, tuning_.capsule, motion_.feet, world_->player(), to)) {
+    EntityId pressed = kNoEntity;
+    if (Vec3 to; playerAlive() && !driving() && !seat_ && ride_.empty() && solids_->pushed(Mover::Player, tuning_.capsule, motion_.feet, world_->player(), to, &pressed)) {
         motion_.feet = to;
         world_->setTransform(world_->player(), to, playerAxis());
     }
+    // Under a gate or a lift that comes down.
+    if (const Entity* by = world_->get(pressed); by && ticks_ % 6 == 0)
+        if (const std::string how = by->fields.text("crushDamage"); !how.empty()) world_->damage(world_->player(), damageOf(*assets_.decls, how), by->id);
     if ((solids_->appeared() || taken) && playerAlive() && !driving() && !seat_ && ride_.empty()) makeRoom();
 
     if (ticks_ % 60 == 0) {
@@ -867,7 +871,7 @@ void Game::useThings(const GameInput& in) {
         if (!door && !line && !other) continue;
         const Vec3 there = gripOf(e);
         Vec3 d = there - eye;
-        const float reach = door ? kReach : 160;
+        const float reach = door ? kReach : kTalkReach;
         if (d.x * d.x + d.y * d.y > reach * reach || std::fabs(d.z) > 140) continue;
         d.z *= 0.3f;  // looking slightly up or down should not matter
         const float facing = dot(normalize(d), normalize(Vec3{ahead.x, ahead.y, ahead.z * 0.3f}));

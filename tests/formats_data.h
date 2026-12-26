@@ -48,6 +48,23 @@ inline Bytes squareModel(const std::string& material, float size, float z) {
     return m;
 }
 
+// A picture that turns with the viewer: with `length` around that line upwards, otherwise towards the viewer.
+inline Bytes glowModel(const std::string& material, float x, float length, uint8_t half) {
+    Bytes m;
+    m.be32(0x184c4d42).be32(0).be32(1).string(material).be32(0).be32(4).be32(6).be32(0x1f);
+    for (float f : {1.f, 1.f, 1.f, 0.f, 0.f, 0.f, 1.f, 1.f, 0.f, 0.f}) m.f32(f);
+    for (int i = 0; i < 4; ++i) {
+        const bool right = i & 1, second = i >> 1;
+        m.f32(x).f32(0).f32(second ? length : 0).f32(right ? 0.75f : 0.25f).f32(second ? 0.5f : 1);
+        m.u8(128).u8(128).u8(255).u8(right ? 255 : 0);
+        if (length > 0) m.zeros(4).u8(half).zeros(3);
+        else m.u8(half).u8(right ? 0 : 255).u8(second ? 0 : 255).u8(0).raw("\xff\xff\xff\xff", 4);
+    }
+    for (int i : {0, 2, 1, 1, 2, 3}) m.be16(uint32_t(i));
+    m.f32(x).f32(0).f32(0).f32(x).f32(0).f32(length).be32(0).be32(0x184c4d42).be32(0);
+    return m;
+}
+
 // A collision model with one square floor.
 inline Bytes floorCollision(float size, uint32_t contents) {
     Bytes body[9];

@@ -48,5 +48,7 @@ struct MaterialUniforms {
     float glow;                  // Material::glow
     float sky;                   // 1: no fog
     float nearFade;              // Material::nearFade, or so much that it changes nothing
-    float pad[3];
+    float softDepth;             // Material::softDepth
+    float edgeFade;              // 0 or 1
+    float pad;
 };

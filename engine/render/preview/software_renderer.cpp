@@ -91,6 +91,7 @@ struct RasterTriangle {
     Vec4 tint;
     float nearPlane, depthBase, depthScale;
     const DecodedTexture* sprite;  // null for ordinary surfaces
+    float softDepth;
 };
 
 DecodedTexture decode(const Texture& src) {
@@ -258,7 +259,8 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
 
     SpriteQuads quads;
     if (p.dynamic) buildSprites(p.dynamic->sprites, s.materials, p.view, vp, p.eye, p.nearPlane, quads, p.quality, p.fovY);
-    calls += quads.decals.size() + quads.sprites.size(), submitted += quads.quads() * 2;
+    addGlows(list.glows(), moving.glows, s.materials, p.view, vp, p.eye, quads);
+    calls += quads.decals.size() + quads.glows.size() + quads.sprites.size(), submitted += quads.quads() * 2;
 
     // Decode only what is on screen.
     std::vector<std::unique_ptr<DecodedTexture>> textures(s.textures.size());
@@ -291,7 +293,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
     std::vector<RasterTriangle> tris;
     std::vector<ClipVertex> cv;
     auto addTriangle = [&](const ClipVertex in[3], float nearPlane, bool view, bool mirrored, bool twoSided, uint32_t material, Vec4 tint,
-                           const DecodedTexture* sprite) {
+                           const DecodedTexture* sprite, float softDepth) {
         ClipVertex poly[4];
         // Clip against the near plane only (w >= near); the rest is handled by the bounds.
         int n = 0;
@@ -352,7 +354,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
             t.nearPlane = nearPlane;
             t.depthBase = view ? kViewModelDepth : 0;
             t.depthScale = view ? 1 - kViewModelDepth : split ? kViewModelDepth : 1;
-                t.sprite = sprite;
+            t.sprite = sprite, t.softDepth = softDepth;
             tris.push_back(t);
         }
     };
@@ -368,14 +370,14 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         const float a[kAttribs] = {v.uv.x, v.uv.y, v.color.x, v.color.y, v.color.z, v.color.w, b.filter ? -1 : v.glow, 0, 0};
                         std::copy(a, a + kAttribs, in[k].a);
                     }
-                    addTriangle(in, p.nearPlane, false, false, true, 0, {1, 1, 1, 1}, texture);
+                    addTriangle(in, p.nearPlane, false, false, true, 0, {1, 1, 1, 1}, texture, b.softDepth);
                 }
         }
     };
     for (size_t number = 0; number < parts.size(); ++number) {
         const Part& item = parts[number];
         if (number == solidParts) addSprites(quads.decals);
-        if (number == worldParts) addSprites(quads.sprites);
+        if (number == worldParts) addSprites(quads.glows), addSprites(quads.sprites);
         const Mesh& mesh = s.meshes[item.mesh];
         const Material& mat = s.materials[item.material];
         const Mat4& model = item.model;
@@ -417,11 +419,11 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
         for (uint32_t i = 0; i < item.indexCount; i += 3) {
             ClipVertex in[3];
             for (int k = 0; k < 3; ++k) in[k] = shadeVertex(mesh.indices[item.firstIndex + i + uint32_t(k)]);
-            addTriangle(in, nearPlane, item.view, item.mirrored, mat.twoSided, item.material, item.tint, nullptr);
+            addTriangle(in, nearPlane, item.view, item.mirrored, mat.twoSided, item.material, item.tint, nullptr, mat.softDepth);
         }
     }
     if (parts.size() == solidParts) addSprites(quads.decals);
-    if (parts.size() == worldParts) addSprites(quads.sprites);
+    if (parts.size() == worldParts) addSprites(quads.glows), addSprites(quads.sprites);
     if (stats) *stats = {parts.size(), list.items().size(), tris.size(), calls, submitted, quads.quads(), 0, 0};
     std::atomic<size_t> pixelsCovered{0}, pixelsBlended{0};
 
@@ -439,6 +441,16 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
     auto finish = [&](Vec3 c, float depth, float glow, bool sky) { return finishColor(c, depth, glow, sky, terms); };
     std::vector<Vec3> color(size_t(W) * H, shaded ? finish(screenColor(env.skyColor), 0, 0, true) : env.skyColor);
     std::vector<float> depth(size_t(W) * H, 0.0f);
+
+    // What Material::softDepth leaves of a surface. Where nothing was drawn, nothing is near.
+    auto left = [](const RasterTriangle& t, float behind, float w) {
+        if (!(t.softDepth > 0) || !(behind > t.depthBase)) return 1.0f;
+        return clampf((t.depthScale * t.nearPlane / (behind - t.depthBase) - w) / t.softDepth, 0, 1);
+    };
+    // From the eye through a pixel, for a depth of 1.
+    const float high = std::tan(p.fovY * 0.5f), wide = high * float(p.width) / float(p.height);
+    const Vec3 right = Vec3{p.view.at(0, 0), p.view.at(0, 1), p.view.at(0, 2)} * wide, up = Vec3{p.view.at(1, 0), p.view.at(1, 1), p.view.at(1, 2)} * high;
+    const Vec3 back{p.view.at(2, 0), p.view.at(2, 1), p.view.at(2, 2)};
 
     auto rasterBand = [&](int band) {
         int by0 = band * bandH, by1 = std::min(H, by0 + bandH);
@@ -486,7 +498,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         c = {c.x * q.x, c.y * q.y, c.z * q.z, c.w * q.w};
                     }
                     if (t.sprite) {
-                        const float alpha = clampf(c.w * a[5], 0, 1);
+                        const float alpha = clampf(c.w * a[5], 0, 1) * left(t, depth[at], float(w));
                         // Below 0: a filter, see filterFragment() in Shaders.metal.
                         const Vec3 one{1, 1, 1}, light = finish(Vec3{c.x * a[2], c.y * a[3], c.z * a[4]}, float(w), std::max(a[6], 0.0f), false);
                         color[at] = a[6] < -0.5f ? vmin(color[at] * (Vec3{c.x * a[2], c.y * a[3], c.z * a[4]} * alpha + one * (1 - alpha)), one)
@@ -517,7 +529,13 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         }
                     }
                     if (mat.alphaMode == AlphaMode::Blend && shaded) {
-                        const float alpha = clampf(c.w, 0, 1) * (mat.nearFade > 0 ? std::min(1.0f, float(w) * mat.nearFade) : 1.0f);
+                        float alpha = clampf(c.w, 0, 1) * (mat.nearFade > 0 ? std::min(1.0f, float(w) * mat.nearFade) : 1.0f);
+                        alpha *= left(t, depth[at], float(w));
+                        if (mat.edgeFade) {
+                            // The back of a surface counts as its back even if it is two-sided.
+                            const Vec3 ray = right * (float(px / W) * 2 - 1) + up * (1 - float(py / H) * 2) - back;
+                            alpha *= clampf(-dot(normalize(Vec3{a[6], a[7], a[8]}), normalize(ray)), 0, 1);
+                        }
                         color[at] = vmin(color[at] * (1 - alpha * (1 - mat.glow)) + rgb * alpha, {1, 1, 1});
                     } else {
                         color[at] = rgb;

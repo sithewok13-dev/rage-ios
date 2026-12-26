@@ -112,6 +112,7 @@ private:
         const std::string item = lowerName(self.fields.text("singlePurchaseItem"));
         Goods goods;
         if (!readGoods(*g.assets().decls, item, goods)) return g.log("no such thing to buy: " + item);
+        if (g.inventory().count(item) > 0) return;  // somebody still finishing his sentence about it
         const TextSource text = texts(g);
         SaleOffer s;
         s.title = text(self.fields.text("guiString1")), s.text = text(self.fields.text("guiString2")), s.picture = goods.icon, s.price = goods.price;

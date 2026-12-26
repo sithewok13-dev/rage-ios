@@ -501,18 +501,22 @@ bool LevelSolids::carried(Mover mover, const Capsule& c, Vec3 feet, Vec3& to) co
     return false;
 }
 
-bool LevelSolids::pushed(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to) const {
+bool LevelSolids::pushed(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to, EntityId* pressed) const {
     constexpr float kLeap = 60;  // as above
     const float slack = 0.02f * c.radius;
     for (const Item& i : items_) {
         if (!i.moved || !i.pushes || !i.present || !i.solid || !i.box.overlaps(capsuleBox(c, feet, 0))) continue;
-        float in = 0, was = 0;
-        nearPlaced(i.shape->stops(mover), i.origin, i.axis, c, feet, 0, [&](const Contact& k) { in = std::max(in, k.depth); });
+        float in = 0, was = 0, down = 0;
+        nearPlaced(i.shape->stops(mover), i.origin, i.axis, c, feet, 0, [&](const Contact& k) {
+            if (k.depth > in) in = k.depth, down = -k.normal.z;
+        });
         if (in <= slack) continue;
         nearPlaced(i.shape->stops(mover), i.oldOrigin, i.oldAxis, c, feet, 0, [&](const Contact& k) { was = std::max(was, k.depth); });
         if (in <= was) continue;  // it goes away from him
         const Vec3 there = i.origin + i.axis.toWorld(i.oldAxis.toLocal(feet - i.oldOrigin));
         if (lengthSq(there - feet) > kLeap * kLeap) continue;
+        // Whoever had room below would have gone there by now.
+        if (pressed && down > 0.7f && there.z < feet.z && in > 0.5f * c.radius) *pressed = i.entity;
         // Not into a wall, or through the floor. Where he is in something already it may stay so, but not get worse.
         Contact k;
         const Query q(*this, mover, self);

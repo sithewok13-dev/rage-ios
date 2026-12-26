@@ -1,7 +1,7 @@
+#include <algorithm>
+
 #include "engine/game/play/openers.h"
 #include "engine/game/world/tests/world_rig.h"
-
-#include <algorithm>
 
 using namespace rage;
 using namespace rage::game;
@@ -32,6 +32,13 @@ TEST(what_an_object_does_by_its_own_functions_counts_for_who_uses_it) {
     std::vector<std::string> by = o.functions().at("gate");
     std::sort(by.begin(), by.end());
     CHECK((by == std::vector<std::string>{"wheel::ontrigger", "wheel::use"}));
+}
+
+TEST(a_lift_that_only_a_script_knows_is_found_with_its_height) {
+    Openers o;
+    o.read("void pump::onTrigger( entity a ) { if( up ) { self.move( DIR_DOWN, 176 ); } else { self.move( DIR_UP, 176 ); } }\nvoid lid::onTrigger( entity a ) { self.move( DIR_UP, 40 ); }\n"
+           "void odd::onTrigger( entity a ) { self.move( DIR_UP, 40 ); self.move( DIR_DOWN, 20 ); self.move( DIR_UP }\n");
+    CHECK(o.lifts().size() == 1 && o.lifts().count("pump") && o.lifts().at("pump") == 176);
 }
 
 TEST(a_door_may_wait_until_enough_of_a_group_are_dead) {
