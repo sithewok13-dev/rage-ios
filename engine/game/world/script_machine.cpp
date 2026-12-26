@@ -25,12 +25,10 @@ const char* const kMaps[] = {
     "game/wasteland1/sewer_level_07", "game/wasteland1/sewer_level_08", "game/wasteland1/sewer_level_09",
     "game/wasteland1/prison", "game/wasteland2/subway_town", "game/wasteland2/plaza", "game/wasteland2/power_surge",
     "game/wasteland2/mutantcave", "game/wasteland2/jackalcanyon", "game/wasteland2/authority_base", "game/wasteland2/distillery",
+    "game/wasteland2/wasteland2",
 };
 
-const std::pair<const char*, const char*> kParts[] = {
-    {"game/wasteland2/wasteland2", "startAirship"},
-    {"game/wasteland2/wasteland2", "hideHud"},
-};
+const std::vector<std::pair<const char*, const char*>> kParts;  // map and function; none at the moment
 
 constexpr int kMostSteps = 50000;     // of one thread before it has to wait for the next step of the world
 constexpr size_t kMostThreads = 1000;
@@ -260,11 +258,14 @@ public:
         uint8_t version = 4;  // 2 had no colours, 3 did not know what is no longer solid
         uint64_t hash = p_.hash();
         io.io(version), io.io(hash);
-        if (version < 2 || version > 4 || hash != p_.hash()) return io.fail();
+        // Of another text, as when only a part of the script used to be run. As long as nothing of it was going on, it
+        // begins as in a level that nobody ran it in yet.
+        const bool other = hash != p_.hash();
+        if (version < 2 || version > 4) return io.fail();
         io.io(ran_), io.io(lastThread_), io.io(held_), io.io(shade_);
         std::vector<Value> globals = globals_;
         valuesState(io, globals);
-        if (io.reading() && globals.size() != globals_.size()) return io.fail();
+        if (io.reading() && !other && globals.size() != globals_.size()) return io.fail();
         mapState(io, objects_, 9, [&](Object& o) {
             io.io(o.type), valuesState(io, o.members);
             if (o.type < 0 || size_t(o.type) >= p_.objects().size() || o.members.size() != p_.objects()[size_t(o.type)].members.size()) io.fail();
@@ -281,6 +282,12 @@ public:
         for (const Thread& t : threads_) n += !t.dead;
         n = io.count(n, 20);
         if (n > kMostThreads) return io.fail();
+        if (io.reading() && other) {
+            if (n || !objects_.empty() || io.failed()) return io.fail();
+            held_ = restored_ = false, lastThread_ = 0, shade_ = 0;
+            for (uint8_t skipped = 0; io.left() > 2 && !io.failed();) io.io(skipped);
+            return;
+        }
         std::list<Thread> threads;
         if (io.reading()) threads.resize(n);
         else for (const Thread& t : threads_) if (!t.dead) threads.push_back(t);

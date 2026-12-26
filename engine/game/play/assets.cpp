@@ -224,7 +224,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     if (game->readFile("maps/" + map + ".script", bytes, ignored)) {
         const std::string script(bytes.begin(), bytes.end());
         out.music = readMusicCues(script);
-        if (runsLevelScript(map)) out.script = script;
+        if (runsLevelScript(map)) out.script = levelScript(*game, map);
         else out.flights = readFlights(script);
         if (!levelScriptParts(map).empty()) out.script = script;
         const char* const names[] = {"", "/level_one\"", "/level_two\"", "/level_three"};

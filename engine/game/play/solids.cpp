@@ -551,6 +551,23 @@ bool LevelSolids::trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, Entity
     return found;
 }
 
+bool LevelSolids::lifts(Vec3 middle, Vec3& by) const {
+    constexpr float kBelow = 90, kLeap = 60;
+    constexpr uint32_t kHolds = kContentsSolid | kContentsVehicleClip;
+    TraceHit hit;
+    for (const Item& i : items_) {
+        if (!i.moved || !i.present || !i.solid) continue;
+        const Vec3 local = i.oldAxis.toLocal(middle - i.oldOrigin), moved = i.origin + i.axis.toWorld(local) - middle;
+        if (lengthSq(moved) > kLeap * kLeap || !toWorld(i.shape->mesh.bounds(), i.oldOrigin, i.oldAxis).overlaps({middle - Vec3{1, 1, kBelow}, middle + Vec3{1, 1, 1}})) continue;
+        if (!traceSegment(i.shape->model, local, i.oldAxis.toLocal(middle - Vec3{0, 0, kBelow} - i.oldOrigin), kHolds, hit)) continue;
+        const Vec3 at = i.oldOrigin + i.oldAxis.toWorld(hit.position), n = i.oldAxis.toWorld(hit.normal);
+        // Unless it stands on the ground above that.
+        if (n.z < 0.6f || traceSegment(world_.model(), middle, at + Vec3{0, 0, 2}, kHolds, hit)) continue;
+        return by = moved, true;
+    }
+    return false;
+}
+
 void LevelSolids::near(Vec3 at, float distance, std::vector<VehicleGround::Placed>& out) const {
     const Aabb around{at - Vec3{distance, distance, distance}, at + Vec3{distance, distance, distance}};
     out.clear();

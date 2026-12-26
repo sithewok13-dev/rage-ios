@@ -559,6 +559,39 @@ TEST(a_note_leads_to_what_gives_the_next_one) {
     CHECK(o.noteKey == "#two" && o.hasPlace && o.entity == r.world->find("exit")->id);
 }
 
+TEST(a_mark_leads_to_what_is_to_be_used_beside_it) {
+    Rig r;
+    r.files["job/jobs/blast"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; } } acceptedMiniMapTravelEnt = { num = 1; item[0] = \"mark\"; } jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/one\"; } } } }";
+    r.files["jobnotes/note/one"] = "{ edit = { jobDeclReference = \"jobs/blast\"; hudInformation = \"#one\"; } }";
+    r.files["jobnotes/note/two"] = "{ edit = { jobDeclReference = \"jobs/blast\"; hudInformation = \"#two\"; removeNote = \"note/one\"; waypointEntOverride = \"mark\"; } }";
+    const std::string gives = "targets = { num = 1; item[0] = \"give\"; }";
+    r.files["map/game/cave"] += entity("mark", "idEntity", at(-500, 0)) + entity("give", "idTarget_GiveJobNote", at(0, 0) + "jobNote = \"note/two\";") +
+                                entity("trigger", "idTrigger", at(-510, 0) + kBox + gives) +  // nothing to use
+                                entity("lever", "idAnimatedInteractable", at(-400, 0) + kBox + gives) + entity("other", "idAnimatedInteractable", at(-480, 0) + kBox) +
+                                entity("far", "idAnimatedInteractable", at(-1500, 0) + kBox + gives);
+    r.story.newGame("game/cave", "mouth");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/blast", JobState::Accepted);
+    CHECK(r.story.objective(*r.world).entity == r.world->find("lever")->id);
+    // Nothing gives this one's successor.
+    r.world->jobs().removeNote("note/one"), r.world->jobs().giveNote("note/two");
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.noteKey == "#two" && o.entity == r.world->find("mark")->id);
+}
+
+TEST(a_mark_above_a_way_out_means_that) {
+    Rig r;
+    r.files["job/jobs/home"] = "{ edit = { acceptedMiniMapTravelEnt = { num = 1; item[0] = \"mark\"; } jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/home\"; } } } }";
+    r.files["jobnotes/note/home"] = "{ edit = { jobDeclReference = \"jobs/home\"; hudInformation = \"#home\"; } }";
+    for (const char* out : {"out", "other"})
+        r.files["map/game/cave"] += entity(out, "idVolume_ShowGui_Leveltransition", at(out[1] == 'u' ? -500 : -1500, 0) + kBox + "targets = { num = 1; item[0] = \"to_town\"; }");
+    r.files["map/game/cave"] += entity("mark", "idEntity", "spawnPosition = { x = -450; y = 0; z = 150; }\n") + entity("to_town", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/town/town\";");
+    r.story.newGame("game/cave", "mouth");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/home", JobState::Accepted);
+    CHECK(r.story.objective(*r.world).entity == r.world->find("out")->id);
+}
+
 TEST(a_place_gives_the_job_it_is_about) {
     Rig r;
     const std::string about = "relevantMaps = { num = 1; item[0] = \"maps/game/cave.map\"; }";
