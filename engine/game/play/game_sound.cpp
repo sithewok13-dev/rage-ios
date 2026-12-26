@@ -80,6 +80,11 @@ void GameSound::play(const SoundCue& c) {
         speaking = c.sound.empty() ? 0 : system_->play(c.sound, o);
         break;
     }
+    case SoundCue::Kind::Announce: {
+        const std::vector<std::string> recordings = library_->find(c.sound) ? std::vector<std::string>{c.sound} : library_->voiceOverSamples(c.sound);
+        if (!recordings.empty()) emitters_->say(c.channel, recordings[++turn_ % recordings.size()]);
+        break;
+    }
     case SoundCue::Kind::EmitterStart: emitters_->trigger(c.sound); break;
     case SoundCue::Kind::EmitterStop: emitters_->stop(c.sound, 0.5f); break;
     }

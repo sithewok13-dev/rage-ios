@@ -25,7 +25,7 @@ struct SoundEmitterDef {
 };
 
 // Reads one "entity { layers { } entityDef name { } }" block. False if it is not an idSound that plays
-// anything.
+// anything or, as a loudspeaker, waits for others to do so.
 bool readSoundEmitter(const DeclNode& entity, SoundEmitterDef& out);
 
 class SoundEmitters {
@@ -35,7 +35,7 @@ public:
     SoundEmitters(const SoundEmitters&) = delete;
     SoundEmitters& operator=(const SoundEmitters&) = delete;
 
-    // Reads all idSound entities of a parsed .entities file. Returns how many of them can play.
+    // Reads all idSound entities of a parsed .entities file. Returns how many of them can play or be spoken through.
     int load(const Decl& entities);
     void clear();
 
@@ -44,6 +44,9 @@ public:
 
     // By entity name, for triggers and scripts. False if there is no such emitter.
     bool trigger(std::string_view entity);
+    // Another sound or recording out of the same place, with the emitter's own reach and volume. Also for those that have
+    // nothing to play by themselves. 0 if there is no such emitter now, or if it cannot be heard from here.
+    SoundHandle say(std::string_view entity, const std::string& sound);
     bool stop(std::string_view entity, float fade = 0.05f);
     bool setPosition(std::string_view entity, Vec3 position);  // for emitters bound to something that moves
     SoundHandle handle(std::string_view entity) const;

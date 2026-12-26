@@ -23,7 +23,7 @@ bool readSoundEmitter(const DeclNode& entity, SoundEmitterDef& out) {
     out.random = float(std::clamp(edit->number("random"), 0.0, 1e6));
     out.waitForTrigger = edit->boolean("waitForTrigger");
     if (const DeclNode* p = edit->child("parms")) out.overrides.push_back(*p);
-    return !(out.sound.empty() && out.voiceOver.empty()) && isFinite(out.position);
+    return (!out.sound.empty() || !out.voiceOver.empty() || out.waitForTrigger) && isFinite(out.position);
 }
 
 int SoundEmitters::load(const Decl& entities) {
@@ -39,7 +39,7 @@ int SoundEmitters::load(const Decl& entities) {
             e.recordings = sounds_.library().voiceOverSamples(def.voiceOver);
             if (!decl) e.parms.group = SoundGroup::Voice;
         }
-        if (!decl && e.recordings.empty()) continue;  // its recordings are not in the data
+        if (!decl && e.recordings.empty() && !def.waitForTrigger) continue;  // its recordings are not in the data
         for (const DeclNode& p : def.overrides) e.parms.apply(p);
         sounds_.library().resolve(e.parms);
         e.entity = def.entity;
@@ -99,10 +99,19 @@ SoundEmitters::Emitter* SoundEmitters::find(std::string_view entity) {
 
 bool SoundEmitters::trigger(std::string_view entity) {
     Emitter* e = find(entity);
-    if (!e || !e->active) return false;
+    if (!e || !e->active || (e->recordings.empty() && !sounds_.library().find(e->sound))) return false;
     e->running = true;
     e->countdown = 0;
     return true;
+}
+
+SoundHandle SoundEmitters::say(std::string_view entity, const std::string& sound) {
+    Emitter* e = find(entity);
+    if (!e || !e->active) return 0;
+    PlayOptions o = at(e->position);
+    o.parms = &e->parms;
+    sounds_.stop(e->handle);
+    return e->handle = sounds_.play(sound, o);
 }
 
 bool SoundEmitters::stop(std::string_view entity, float fade) {

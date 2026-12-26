@@ -726,6 +726,30 @@ TEST(emitters_of_a_level) {
     CHECK(w.sounds.stats().active == 0);
 }
 
+TEST(loudspeakers_say_what_they_are_told) {
+    World w;
+    Decl d;
+    std::string error;
+    CHECK(d.parse("entity { layers { \"day\" } entityDef horn { class = \"idSound\"; edit = { waitForTrigger = true; spawnPosition = { x = 300; y = 0; z = 0; }"
+                  " parms = { minDistance = 100; maxDistance = 400; volume = { min = -6; max = -6; } } } } }\n",
+                  error));
+    SoundEmitters e(w.sounds);
+    CHECK(e.load(d) == 1);
+    CHECK(!e.trigger("horn"));  // it has nothing of its own
+    const SoundHandle h = e.say("horn", "long.wav");
+    CHECK(h != 0 && e.handle("horn") == h && e.say("nobody", "long.wav") == 0);
+    w.run(0.2);
+    CHECK(w.sounds.playing(h));
+    const SoundHandle again = e.say("horn", "long.wav");  // one thing at a time
+    w.run(0.2);
+    CHECK(!w.sounds.playing(h) && w.sounds.playing(again));
+    w.sounds.setListener({-500, 0, 0}, 0, 0);
+    CHECK(e.say("horn", "long.wav") == 0);  // too far to be heard
+    w.sounds.setListener({0, 0, 0}, 0, 0);
+    e.setActiveLayers([](std::string_view) { return false; });
+    CHECK(e.say("horn", "long.wav") == 0);
+}
+
 TEST(what_echoes_and_what_does_not) {
     World w;
     EchoParams room;
