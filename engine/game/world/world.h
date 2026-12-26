@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <queue>
@@ -384,6 +385,7 @@ private:
     std::optional<std::pair<Vec3, Vec3>> view_;
     uint64_t tick_ = 0, order_ = 0;
     uint32_t groupVersion_ = 0;
+    std::map<std::string, int32_t> buried_;  // dead that were removed, by group: they still count as dead
     EntityId player_ = kNoEntity;
 };
 
