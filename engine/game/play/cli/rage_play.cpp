@@ -345,6 +345,18 @@ public:
                         double(g.length() / 39.37f), g.known() ? "by road or floor" : "with a straight part");
         }
         std::printf("          %s%s%s, %d of %s, money %d\n", h.weapon.c_str(), h.ammo.empty() ? "" : " with ", h.ammo.c_str(), h.throwables, h.throwable.empty() ? "nothing to throw" : h.throwable.c_str(), h.money);
+        // What there is to shoot with all in all, and what only fits a gun that is not there.
+        std::string rounds;
+        int idle = 0;
+        for (const auto& [item, n] : game->inventory().state().items)
+            if (isAmmo(item) && item.rfind("ammo/vehicle", 0) != 0 && !game->hasGunFor(item)) idle += n;
+        for (const Inventory::Weapon& w : game->inventory().weapons()) {
+            WeaponDef gun;
+            if (!readWeapon(*game->assets().decls, w.name, gun) || gun.melee) continue;
+            const bool held = w.name == game->inventory().heldName();
+            rounds += " " + w.name.substr(w.name.find('/') + 1) + " " + std::to_string((held ? h.clip : w.clip) + roundsFor(gun, [&](const std::string& a) { return game->inventory().count(a); }));
+        }
+        std::printf("          rounds:%s, for no gun %d\n", rounds.c_str(), idle);
         if (h.gadgets > 0 || h.remote || h.stronger > 0)
             std::printf("          gadget %s (%d)%s, stronger for %.0f s\n", h.gadget.c_str(), h.gadgets, h.remote ? ", steering from afar" : "", double(h.stronger));
         if (h.remote) std::printf("          the machine goes %.0f km/h, signal %.2f, eye at (%.0f %.0f %.0f)\n", double(h.speed), double(h.signal), double(game->view().eye.x), double(game->view().eye.y), double(game->view().eye.z));
