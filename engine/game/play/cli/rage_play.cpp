@@ -101,6 +101,8 @@ const char* kUsage =
     "  layer NAME                  put a layer on\n"
     "  show ENTITY                 as if the level showed it\n"
     "  trigger ENTITY              as if the level set it off\n"
+    "  hurt ENTITY AMOUNT          hurts somebody, nobody knows who did it\n"
+    "  restart                     after a mission that failed: from where it was saved last\n"
     "  until TEXT [SECONDS]        do nothing until a line with it turns up in the log\n"
     "  state                       print health, ammunition, mission and bandits\n"
     "  about [DISTANCE [1]]        print what can be used, or everything\n"
@@ -725,6 +727,12 @@ int main(int argc, char** argv) {
             const std::string name = word();
             if (!s.game->world().find(name)) fail("trigger " + name + ": not there");
             s.game->world().activateByName(name, s.game->world().player());
+        } else if (c == "hurt") {
+            const std::string name = word();
+            const Entity* const e = s.game->world().find(name);
+            const float amount = number(0);
+            if (!e || !e->actor) fail("hurt " + name + ": not there");
+            else s.game->world().damage(e->id, amount, kNoEntity);
         } else if (c == "place") {
             const float x = number(0), y = number(0), z = number(0);
             s.game->placePlayer({x, y, z}, radians(number(0)));
@@ -1048,6 +1056,9 @@ int main(int argc, char** argv) {
             if (!saveFile.empty() && (!s.campaign->write(s.campaign->pack(), error) || !s.campaign->resume(error))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
             if (!s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
             if (s.campaign->map() != map) fail("travel: this is " + s.campaign->map());
+        } else if (c == "restart") {
+            if (!s.game->failed()) fail("restart: nothing failed");
+            else if (!s.campaign || !s.campaign->resume(error) || !s.begin(error, true)) return std::fprintf(stderr, "restart: %s\n", error.c_str()), 1;
         } else if (c == "resume" || c == "away") {
             if (!s.campaign) {
                 fail("resume: only in the campaign");
