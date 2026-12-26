@@ -330,6 +330,22 @@ void Bandit::calm(Game& game) {
     enter(game, State::Idle);
 }
 
+// Levels let a great one in and shut the gate behind it. Back at its post it would stand behind that for good, and a
+// fight that has to be won would never end.
+void Bandit::moveHome(Game& game) {
+    const NavMesh& nav = game.assets().nav;
+    if (dead() || sits_ || told_.on || nav.empty() || flat(home_ - motion_.feet) < 150) return;
+    NavOptions options;
+    NavScratch scratch;
+    NavPath path;
+    if (!nav.findPath(motion_.feet, home_, options, scratch, path) || !path.complete) return;  // it leapt, or came by a rope
+    options.obstacles = game.solids().obstacles().data();
+    options.obstacleCount = game.solids().obstacles().size();
+    const bool any = nav.findPath(motion_.feet, home_, options, scratch, path);
+    if (any && path.complete) return;
+    home_ = any && !path.points.empty() ? path.points.back().position : motion_.feet, homeYaw_ = yaw_;
+}
+
 void Bandit::sit(Game& game, Vec3 feet, float yaw, bool stands) {
     if (!sits_) before_ = feet, yawBefore_ = yaw;
     sits_ = true, stands_ = stands;
