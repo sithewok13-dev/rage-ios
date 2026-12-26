@@ -84,6 +84,7 @@ public:
         for (const Entity& e : g.world().entities())
             if (e.active && e.className == "idDropShip") take(g, e);
         started_ = true;
+        saved_.clear();  // of what is no longer there
     }
     void event(Game& g, const Event& e) override {
         if (!started_ || e.type != Event::Type::Spawned) return;
@@ -122,11 +123,15 @@ public:
         uint8_t layout = 1;
         io.io(layout);
         if (layout != 1) return io.fail();
+        // Those that are gone are left out: another of the same name can have come since.
         std::vector<Ship> read;
-        const size_t n = io.count(ships_.size(), 40);
+        std::vector<Ship*> all;
+        for (const auto& o : ships_)
+            if (o->stage != Stage::Gone) all.push_back(o.get());
+        const size_t n = io.count(all.size(), 40);
         if (n > 256) return io.fail();
         if (io.reading()) read.resize(n);
-        for (size_t i = 0; i < n && !io.failed(); ++i) one(io, io.reading() ? read[i] : *ships_[i]);
+        for (size_t i = 0; i < n && !io.failed(); ++i) one(io, io.reading() ? read[i] : *all[i]);
         if (io.reading() && !io.failed()) saved_ = std::move(read);
     }
 
