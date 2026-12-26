@@ -79,7 +79,7 @@ void Menu::open(MenuFacts facts, const Settings& settings, MenuPage at) {
     facts_ = std::move(facts);
     settings_ = settings;
     open_ = true;
-    tabs_ = {MenuPage::Game};
+    tabs_.assign(1, MenuPage::Game);
     if (facts_.mission) tabs_.insert(tabs_.end(), {MenuPage::Jobs, MenuPage::Map, MenuPage::Things});
     tabs_.push_back(MenuPage::Settings);
     const bool tab = std::find(tabs_.begin(), tabs_.end(), at) != tabs_.end();

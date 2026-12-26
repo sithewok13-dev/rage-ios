@@ -918,6 +918,11 @@ int main(int argc, char** argv) {
                 fail("resume: only in the campaign");
                 continue;
             }
+            // The clock stands still while the next level is on its way.
+            if (s.game->leaving()) {
+                fail("resume: on the way to another level");
+                continue;
+            }
             const double end = s.game->seconds() + (c == "away" ? 0 : 45);
             while ((!s.game->calm() || s.game->hud().reloading) && s.game->seconds() < end) s.step(s.game->driving() ? GameInput() : s.bot->stay());
             if (c == "away" && !s.game->canLeave()) {
