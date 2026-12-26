@@ -201,7 +201,7 @@ void Game::update(float dt, const GameInput& input) {
     GameInput in = input;
     // A button that is let go again before the next step still counts.
     for (bool GameInput::*b : {&GameInput::jump, &GameInput::fire, &GameInput::reload, &GameInput::use, &GameInput::heal, &GameInput::nextWeapon, &GameInput::previousWeapon, &GameInput::nextAmmo, &GameInput::throwItem,
-                                      &GameInput::nextThrowable, &GameInput::melee, &GameInput::accept, &GameInput::decline, &GameInput::recover}) in.*b = tapped_.*b = tapped_.*b || in.*b;
+                                      &GameInput::nextThrowable, &GameInput::nextScope, &GameInput::melee, &GameInput::accept, &GameInput::decline, &GameInput::recover}) in.*b = tapped_.*b = tapped_.*b || in.*b;
     if (in.weapon < 0) in.weapon = tapped_.weapon;
     tapped_.weapon = in.weapon;
     if (rest_ < kStep) {
@@ -209,7 +209,7 @@ void Game::update(float dt, const GameInput& input) {
         if (driving()) {
             carLook_ = carLook_ + Vec2{in.yaw, in.pitch};
         } else if (phase_ != Phase::Cinematic && playerAlive()) {
-            const float turn = 1 + (gun_.def().zoomTurn - 1) * gun_.zoom();
+            const float turn = 1 + (gun_.zoomTurn() - 1) * gun_.zoom();
             yaw_ = std::remainder(yaw_ + in.yaw * turn, 2 * kPi);
             pitch_ = clampf(pitch_ + in.pitch * turn, -1.5f, 1.5f);
         }
@@ -258,7 +258,7 @@ void Game::step(const GameInput& in) {
         placeBodies();
         drive(in);
     } else if (playerAlive()) {
-        const float turn = 1 + (gun_.def().zoomTurn - 1) * gun_.zoom();
+        const float turn = 1 + (gun_.zoomTurn() - 1) * gun_.zoom();
         yaw_ = std::remainder(yaw_ + in.yaw * turn, 2 * kPi);
         pitch_ = clampf(pitch_ + in.pitch * turn, -1.5f, 1.5f);
         placeBodies();
@@ -409,7 +409,7 @@ void Game::movePlayer(const GameInput& in) {
     if (l > 1) wish = wish * (1 / l);
     const bool sprint = in.sprint && in.forward > 0.5f && !crouching_ && gun_.zoom() <= 0 && !gun_.reloading();
     float speed = crouching_ ? kCrouchSpeed : sprint ? kSprintSpeed : kRunSpeed;
-    speed *= 1 + (gun_.def().zoomMove - 1) * gun_.zoom();
+    speed *= 1 + (gun_.zoomMove() - 1) * gun_.zoom();
     wish_ = wish;
 
     if (climb(in, wish)) return tendHealth(in);
@@ -928,16 +928,16 @@ void Game::impact(const TraceHit& hit, bool quiet, bool mark) {
     if (!quiet) sound("projectile/impacts/bullet/stone_01", hit.position);
 }
 
-void Game::tracer(Vec3 from, Vec3 to) {
+void Game::tracer(Vec3 from, Vec3 to, Vec4 tint, float width) {
     const float l = length(to - from);
-    if (l > 60) effects_.push_back({Effect::Kind::Tracer, from, to, 0, l / 9000 + 0.02f, 1.6f});
+    if (l > 60) effects_.push_back({Effect::Kind::Tracer, from, to, 0, l / 9000 + 0.02f, width, tint});
 }
 
 void Game::glow(Vec3 at, float size, Vec4 tint, float seconds) { effects_.push_back({Effect::Kind::Glow, at, {}, 0, seconds, size, tint}); }
 
 void Game::puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds) { effects_.push_back({Effect::Kind::Puff, at, drift, 0, seconds, size, tint}); }
 
-void Game::flash(Vec3 at, float size) { effects_.push_back({Effect::Kind::Flash, at, {}, 0, 0.05f, size, {}}); }
+void Game::flash(Vec3 at, float size) { effects_.push_back({Effect::Kind::Flash, at, {}, 0, 0.05f, size}); }
 
 void Game::blood(Vec3 at, Vec3 away) {
     for (int i = 0; i < 3; ++i) {
@@ -972,7 +972,9 @@ GameView Game::view() const {
     v.eye = lerp(before_, motion_.feet, ahead_) + Vec3{0, 0, eyeBefore_ + (eyeHeight_ - eyeBefore_) * ahead_ + motion_.stepOffset};
     v.yaw = yaw_;
     v.pitch = clampf(pitch_ + kick_, -1.5f, 1.5f);
-    const float hip = verticalFov(radians(kHipFov)), zoomed = gun_.def().zoomFov > 0 ? verticalFov(gun_.def().zoomFov) : hip;
+    const Vec2 drift = sway();
+    v.yaw += drift.x, v.pitch += drift.y;
+    const float hip = verticalFov(radians(kHipFov)), zoomed = gun_.zoomFov() > 0 ? verticalFov(gun_.zoomFov()) : hip;
     v.fovY = hip + (zoomed - hip) * gun_.zoom();
     return v;
 }
@@ -985,6 +987,18 @@ HudState Game::hud() const {
     h.clip = gun_.clip(), h.reserve = gun_.reserve(), h.bandages = inventory_.bandages();
     h.spread = gun_.spread(crouching_, length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed);
     h.aim = gun_.zoom();
+    h.scope = gun_.def().scoped && gun_.zoom() > 0.6f && !seat_ && !driving() && !director_ && playerAlive();
+    h.scopeLevel = int(gun_.scope()), h.scopeLevels = int(gun_.def().scopes.size());
+    h.charge = gun_.charge();
+    if (lockOn_ != kNoEntity && lock_ > 0)
+        for (const Target* t : targets_)
+            if (t->entity() == lockOn_) {
+                const GameView v = view();
+                const Vec3 d = t->middle() - v.eye;
+                h.lock = std::min(1.0f, lock_);
+                h.lockYaw = std::remainder(std::atan2(d.y, d.x) - v.yaw, 2 * kPi);
+                h.lockPitch = std::atan2(d.z, length(Vec3{d.x, d.y, 0})) - v.pitch;
+            }
     h.reloading = gun_.reloading(), h.crouching = crouching_;
     h.hitMark = hitMark_, h.killMark = killMark_;
     h.hurt = hurt_, h.hurtYaw = hurtYaw_;
@@ -1056,6 +1070,8 @@ void Game::draw(DynamicFrame& frame) {
         frame.add(m.glow, matrix(at, a, {1, size, size}), layer).tint = tint;
     };
     if (m.glow != kNone) {
+        for (const Projectile& p : flying_)
+            if (p.def().lightSize > 0) sprite(p.drawnAt(ahead_), p.def().lightSize, p.def().light), sprite(p.drawnAt(ahead_), p.def().lightSize * 0.45f, {1, 1, 1, p.def().light.w});
         for (const Effect& e : marks_) frame.add(m.mark, matrix(e.at, along(e.to), {1, e.size, e.size}));
         for (const Effect& e : effects_) {
             const float t = clampf(e.age / std::max(0.01f, e.life), 0, 1);
@@ -1067,7 +1083,7 @@ void Game::draw(DynamicFrame& frame) {
             case Effect::Kind::Tracer: {
                 const Vec3 d = e.to - e.at;
                 const float l = length(d), at = std::min(l, e.age * 9000), tail = std::max(0.0f, at - 260);
-                frame.add(m.streak, matrix(e.at + d * (tail / l), along(d), {at - tail, e.size, e.size})).tint = {1, 0.85f, 0.5f, 0.8f};
+                frame.add(m.streak, matrix(e.at + d * (tail / l), along(d), {at - tail, e.size, e.size})).tint = e.tint;
                 break;
             }
             case Effect::Kind::Glow: sprite(e.at, e.size * (0.8f + 0.4f * t), {e.tint.x, e.tint.y, e.tint.z, e.tint.w * (1 - t)}); break;
@@ -1079,6 +1095,7 @@ void Game::draw(DynamicFrame& frame) {
 
     // The player's own hands and gun, held in front of the eye.
     if (!hands_ || hands_->mesh == kNone || film_.running || director_ || seat_ || driving() || !playerAlive() || !ride_.empty()) return;
+    if (gun_.def().scoped && gun_.zoom() > 0.6f) return;  // the eye is at the scope
     Axis look;
     look.x = forwardFromAngles(v.yaw, v.pitch), look.y = -rightFromYaw(v.yaw), look.z = cross(look.x, look.y);
     const float moving = handsMove_ * (1 - 0.8f * gun_.zoom()), phase = stride_ * kPi;
@@ -1101,13 +1118,26 @@ void Game::draw(DynamicFrame& frame) {
     if (!grip || held_->mesh == kNone) return;
     const Mat4 held = at * toMat4(toMatrix(tagTransform(*grip, s, joints_)));
     heldPlayer_.pose(held_->model.skeleton, pose_);
+    if (const int barrel = gun_.def().barrel.empty() ? -1 : held_->model.skeleton.find(gun_.def().barrel); barrel >= 0 && size_t(barrel) < pose_.size())
+        pose_[size_t(barrel)].rotation = pose_[size_t(barrel)].rotation * axisAngle({1, 0, 0}, barrelAt_);
     modelMatrices(held_->model.skeleton, pose_, joints_);
     skinningPalette(held_->model.skeleton, joints_, palette_);
     frame.pose(frame.add(held_->mesh, held, DynamicFrame::ViewModel), palette_.data(), palette_.size());
-    if (muzzleFlash_ > 0 && m.glow != kNone)
+    const WeaponDef& gun = gun_.def();
+    const auto listed = [](const std::vector<std::string>& names, const std::string& n) { return std::find(names.begin(), names.end(), n) != names.end(); };
+    const bool loaded = gun_.clip() > 0 || (gun_.reloading() && gun_.reserve() > 0);
+    for (const CharacterModel::Piece& p : held_->pieces)
+        if (p.mesh != kNone && !listed(gun.hiddenParts, p.surface) && (loaded || !listed(gun.loadedParts, p.surface)))
+            frame.pose(frame.add(p.mesh, held, DynamicFrame::ViewModel), palette_.data(), palette_.size());
+    if (gun.chargeSeconds > 0 && gun_.charge() > 0 && m.glow != kNone)
         if (const JointTag* muzzle = held_->model.def.tag("_info", "muzzle")) {
             const Vec3 tip = transformPoint(held, tagTransform(*muzzle, held_->model.skeleton, joints_).translation);
-            sprite(tip, 9, {1, 0.7f, 0.3f, 1}, DynamicFrame::ViewModel);
+            sprite(tip, 3 + 9 * gun_.charge(), {0.45f, 1, 0.75f, 0.9f}, DynamicFrame::ViewModel), sprite(tip, 2 + 4 * gun_.charge(), {1, 1, 1, 1}, DynamicFrame::ViewModel);
+        }
+    if (muzzleFlash_ > 0 && m.glow != kNone && gun.shine != WeaponDef::Shine::None)
+        if (const JointTag* muzzle = held_->model.def.tag("_info", "muzzle")) {
+            const Vec3 tip = transformPoint(held, tagTransform(*muzzle, held_->model.skeleton, joints_).translation);
+            sprite(tip, 9, gun.shine == WeaponDef::Shine::Plasma ? Vec4{0.35f, 0.7f, 1, 1} : Vec4{1, 0.7f, 0.3f, 1}, DynamicFrame::ViewModel);
             sprite(tip, 4.5f, {1, 1, 0.85f, 1}, DynamicFrame::ViewModel);
         }
 }

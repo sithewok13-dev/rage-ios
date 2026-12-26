@@ -10,7 +10,7 @@ void Game::makeParts() {
     director_ = seat_ = nullptr;
     targets_.clear();
     parts_.clear();
-    for (auto* make : {makeFilmPart, makeTurretPart, makeScenePart, makeDropShipPart, makeDronePart, makeEnemyTurretPart, makeMountedGunPart})
+    for (auto* make : {makeFilmPart, makeTurretPart, makeScenePart, makeDropShipPart, makeDronePart, makeEnemyTurretPart, makeMountedGunPart, makeControlPart})
         if (std::unique_ptr<GamePart> p = make()) parts_.push_back(std::move(p));
     if (options_.part) parts_.push_back(options_.part());
     registerSceneClasses(*world_);

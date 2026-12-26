@@ -24,6 +24,7 @@ constexpr Vec3 kEye{-46, 0, 10.5f};                   // of the player, from whe
 constexpr float kBehind = 40, kFurthest = 76;      // where one stands
 constexpr float kLeftBehind = 200;                 // further away than this nobody is at the gun any more
 constexpr float kFar = 8000;                       // where the crosshair points if there is nothing
+constexpr float kAssistTo = 3000;
 constexpr float kFov = 74;                         // degrees across a 16:9 picture
 constexpr float kHireEvery = 0.5f, kLookEvery = 0.2f;  // seconds
 constexpr float kLongestWay = 14;                  // seconds he may take to get there
@@ -166,7 +167,8 @@ public:
     void hud(HudState& h) const {
         if (!byPlayer_) return;
         h.prompt = "Let go";
-        h.weapon = heat_.over ? "Too hot" : heat_.most > 0 ? "Heat " + std::to_string(int(heat_.share() * 100 + 0.5f)) + " %" : "Mounted gun";
+        h.weapon = heat_.over ? "Too hot" : "Mounted gun", h.heat = heat_.share();
+        h.charge = h.lock = 0, h.scope = false, h.scopeLevels = 0;
         h.fists = true, h.weapons = 0, h.ammo.clear(), h.ammoKinds = 0, h.clip = h.reserve = 0;
         h.throwable.clear(), h.throwables = h.throwableKinds = 0;
         h.reloading = h.crouching = false, h.aim = 0, h.spread = weapon_.spread;
@@ -335,7 +337,7 @@ private:
         g.log("lets go of " + name_);
     }
     Vec3 localDirection(Vec3 d) const { return localTo(place_, d + Vec3{place_.m[12], place_.m[13], place_.m[14]}); }
-    static float lookScale(const Game& g) { return 1 + (g.gun().def().zoomTurn - 1) * g.gun().zoom(); }
+    static float lookScale(const Game& g) { return 1 + (g.gun().zoomTurn() - 1) * g.gun().zoom(); }
     // Game adds what is in `in` after this.
     void face(Game& g, const GameInput& in) {
         const Bearing look = bearingOf(direction(at_));
@@ -374,7 +376,7 @@ private:
         if (g.targetOn(start, stop, thing)) f = std::min(f, thing.fraction);
         const Vec3 at = lerp(start, stop, f);
         Vec3 dir = dot(at - from, ahead) > 40 ? normalize(at - from) : ahead;
-        dir = g.assisted(from, dir);
+        dir = g.assisted(from, dir, 1, kAssistTo);
         const Vec3 met = g.fireRays(weapon_, from, dir, weapon_.spread);
         if (++shots_ % 2 == 0 || weapon_.interval > 0.05f) g.tracer(from, met);
         g.flash(from, g.random(18, 30));
@@ -433,7 +435,7 @@ private:
         using S = Bandit::State;
         const S s = b.state();
         if (s != S::Chase && s != S::Shoot && s != S::Cover && s != S::Notice) return false;
-        if (b.sitting() || b.busy() || b.weapon().melee || e.bindParent != kNoEntity) return false;
+        if (b.sitting() || b.busy() || b.shocked() || b.controlled() || b.weapon().melee || e.bindParent != kNoEntity) return false;
         const std::string how = e.fields.text("aiEditable.behaviors.decl");
         const Field* behaviour = how.empty() ? nullptr : g.assets().decls->find("aibehavior", how);
         return !behaviour || behaviour->boolean("edit.usesTurrets", true);
@@ -454,7 +456,8 @@ private:
         Bandit* who = g.banditAt(man_);
         const Entity* e = g.world().get(man_);
         phase_ += kStep;
-        if (!who || !e || !e->present() || who->dead()) {
+        // Dead, or somebody else has him: a shock, a bolt that leads him.
+        if (!who || !e || !e->present() || who->dead() || who->shocked() || who->controlled() || (seated_ && !who->sitting())) {
             g.log("gun free " + name_);
             return dismiss(g);
         }
