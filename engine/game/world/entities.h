@@ -96,6 +96,8 @@ private:
 // These return null if the entity has another class or is not active.
 MoverLogic* moverOf(Entity* e);
 DoorLogic* doorOf(Entity* e);
+// Whether an idSound goes on by itself.
+bool soundPlays(const Entity& e);
 
 // Whether an idVolume_ShowGui_Leveltransition can be used now, as far as jobs decide.
 bool transitionAvailable(World& world, const Entity& e);
