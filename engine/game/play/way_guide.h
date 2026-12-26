@@ -18,6 +18,8 @@ public:
 
     // Finds the way anew; call it now and then, about twice a second. Either of roads and nav may be empty.
     void plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving, const Floor& floor, const std::vector<Ladder>& ladders = {});
+    // The middles of the doors of a level, for rooms whose floor is not joined to the one outside.
+    void doors(std::vector<Vec3> at) { doors_ = std::move(at); }
     // How long that takes, about, as the distance one could walk meanwhile.
     static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving);
     void clear() { line_.clear(), marks_.clear(), known_ = false; }
@@ -47,8 +49,11 @@ private:
     bool climb(const NavMesh& nav, const std::vector<Ladder>& ladders, Vec3 from, Vec3 to, bool driving, Climb& out);
     void planTo(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving);
     bool onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& out);
+    // From one piece of floor to another through a door between them.
+    bool byDoor(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& out);
     void mark(bool driving, const Floor& floor);
 
+    std::vector<Vec3> doors_;
     std::vector<Vec3> line_;
     Vec3 roadEnd_;
     std::vector<Mark> marks_;

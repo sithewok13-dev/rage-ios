@@ -109,6 +109,10 @@ public:
     // is none; points is empty if `from` or `to` is nowhere near the floor.
     bool findPath(Vec3 from, Vec3 to, const NavOptions& options, NavScratch& scratch, NavPath& out) const;
 
+    // Which piece of floor an area belongs to: from one to another there is no way but an animated move. Rooms behind
+    // some doors are pieces of their own.
+    uint32_t island(uint32_t area) const { return islands_[area]; }
+
     // Can a character walk in a straight line, without jumping or dropping?
     NavWalk walkStraight(Vec3 from, Vec3 to, const NavOptions& options = {}) const;
 
@@ -143,6 +147,7 @@ private:
     std::vector<Vec3> corners_;  // as in the file: carries the heights, and may be concave by a hair
     std::vector<Vec2> hull_;     // convex outline without superfluous corners, for tests from above
     std::vector<Link> links_;
+    std::vector<uint32_t> islands_;  // by area
     std::vector<AasCover> cover_;
     std::vector<AasTraversal> traversals_;
 };

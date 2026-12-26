@@ -202,6 +202,8 @@ protected:
         std::stable_sort(offers_.begin(), offers_.end(), [](const Offer& a, const Offer& b) { return orderOf(a.goods.kind) < orderOf(b.goods.kind); });
         std::vector<Line> out;
         for (const Offer& o : offers_) {
+            // Nobody should pay for what does nothing in this version.
+            if (buy && !hasUse(decls_, o.goods.item)) continue;
             Line l;
             l.id = o.goods.item, l.group = groupOf(o.goods.kind), l.picture = o.goods.icon;
             l.title = clean(text_(o.goods.name)) + times(o.count);
@@ -232,7 +234,6 @@ protected:
             if (o->state == State::Owned) a.note = "You have it already";
             else if (o->state == State::Full) a.note = "You cannot carry more";
             else if (o->state == State::TooDear) a.note = o->money == kCertificates ? "Win more certificates in races" : "Not enough money";
-            else if (!hasUse(decls_, line)) a.note = "Does nothing in this version yet";
             a.actions.push_back({"buy", "Buy " + for_, "A", o->state == State::Ok});
         } else {
             a.actions.push_back({"sell", "Sell " + for_, "A", true});
@@ -281,6 +282,7 @@ protected:
         }
         recipes_ = bench_.recipes();
         for (const Recipe& r : recipes_) {
+            if (!hasUse(decls_, r.makes)) continue;
             readGoods(decls_, r.makes, g);
             const int n = bench_.times(r);
             const bool full = bench_.full(r);
@@ -311,7 +313,6 @@ protected:
                 a.facts.push_back({clean(text_(p.name)), std::to_string(have) + " / " + std::to_string(part.count), have >= part.count ? Tone::Good : Tone::Bad, p.icon});
             }
             if (bench_.full(r)) a.note = "You cannot carry more";
-            else if (!hasUse(decls_, r.makes)) a.note = "Does nothing in this version yet";
             const int n = bench_.yields(r);
             a.actions.push_back({"make", n > 1 ? "Make " + std::to_string(n) : "Make", "A", bench_.times(r) > 0});
         }

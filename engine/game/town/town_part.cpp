@@ -484,6 +484,9 @@ bool hasUse(DeclLibrary& decls, const std::string& item) {
     if (starts("vehicle/rcbomb") || starts("inventory/monocular") || starts("inventory/collectorcard/") || starts("inventory/cardsets/") || starts("damageboost/") || starts("inventory/authorityboost/")) return false;
     // What the vehicle can take so far; see play/car_combat.cpp.
     if (starts("vehicle/quickuse/")) return n == "vehicle/quickuse/repairbot" || n == "vehicle/quickuse/health";
+    // What applyUpgrades knows.
+    if (starts("weaponupgrades/"))
+        if (const Field* u = findGoods(decls, n); u && (u->boolean("upgradeScope") || u->boolean("upgradeBoltAction"))) return false;
     if (Recipe r; starts("inventory/recipes/") && readRecipe(decls, n, r)) return hasUse(decls, r.makes);
     return true;
 }
