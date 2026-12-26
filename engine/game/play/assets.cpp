@@ -318,7 +318,14 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     }
     if (const Field* pack = soldiers ? out.decls->find("inventoryitem", "inventory/ai/regime/jetpack") : nullptr)
         if (const std::string mesh = lowerName(pack->text("edit.thirdPersonStatic")); !mesh.empty()) out.props[mesh] = kNone;
-    if (out.car) out.roads.load(out.entities, ignored);
+    if (out.car && out.roads.load(out.entities, ignored))
+        out.roads.avoid([&](Vec3 a, Vec3 b) {
+            const auto wall = [&](Vec3 from, Vec3 to, float height) {
+                TraceHit hit;
+                return traceSegment(out.solids.model(), from + Vec3{0, 0, height}, to + Vec3{0, 0, height}, kContentsVehicleClip, hit) && std::fabs(hit.normal.z) < 0.3f;
+            };
+            return (wall(a, b, 45) && wall(a, b, 90)) || (wall(b, a, 45) && wall(b, a, 90));
+        });
     // In a town, where the arrow leads to and fro all the time. It takes a moment, and elsewhere the floor will do.
     if (out.entities.find("idTownGarageCamera") != std::string::npos && out.roads.empty() && !out.nav.empty()) out.nav.join(findStairs(out.nav, out.solids));
     for (const std::string& m : vehicleGear(*out.decls, out, upgrades))
