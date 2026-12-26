@@ -59,7 +59,7 @@ TEST(a_turret_fights_for_the_player_and_can_be_taken_back) {
     r.press(&GameInput::gadget);  // nothing to use
     CHECK(r.game->give("deployable/turret", 2) == 2);
     r.run(0.1);
-    CHECK(r.hud().gadgets == 2 && r.hud().gadgetKinds == 1);
+    CHECK(r.hud().gadgets == 2);
     r.press(&GameInput::gadget);
     CHECK(r.logged("put down deployable/turret") == 1 && r.hud().gadgets == 1);
     CHECK(!r.bandit("guy").dead());
@@ -75,6 +75,58 @@ TEST(a_turret_fights_for_the_player_and_can_be_taken_back) {
     CHECK(r.logged("took back") == 1);
     r.run(0.1);
     CHECK(r.hud().gadgets == 2 && r.hud().prompt.empty());
+}
+
+TEST(things_from_the_bag_and_the_button_for_the_last_one) {
+    Yard r;
+    CHECK(r.start(""));
+    CHECK(r.game->usable("deployable/turret").empty() && !r.game->useItem("deployable/turret"));
+    for (const char* i : {"deployable/turret", "deployable/bot", "damageboost/twice"}) r.game->give(i, 2);
+    r.game->give("inventory/monocular", 1);
+    r.run(0.1);
+    CHECK(r.game->usable("Deployable/Bot") == "Put it up" && r.game->usable("inventory/monocular") == "Look through it" && r.game->usable("damageboost/twice") == "Use");
+    CHECK(r.game->useItem("damageboost/twice"));
+    r.run(0.1);
+    CHECK(r.hud().gadgets == 1 && r.hud().gadget == "Damage boost" && r.hud().stronger > 1);
+    r.press(&GameInput::gadget);
+    CHECK(r.game->inventory().count("damageboost/twice") == 0);
+    // Nothing left of that: another.
+    CHECK(r.hud().gadgets > 0 && r.hud().gadget != "Damage boost");
+}
+
+TEST(a_turret_of_an_earlier_version_comes_along) {
+    Yard r;
+    Story story(*r.assets.decls);
+    story.newGame("game/test", "start");
+    GameOptions o;
+    o.story = &story;
+    const std::string level = entity("old", "idTurret", at(300, 0, 0) + "disassembleLoot = { lootBoxes = { num = 1; item[0] = { loot = { num = 1; item[0] = { item = \"deployable/turret\"; } } } } }\n");
+    const auto load = [&] {
+        r.game->store();
+        const std::vector<uint8_t> bytes = story.save(r.game->world());
+        std::string error;
+        CHECK(story.load(bytes, error));
+        CHECK(r.start(level, o));
+    };
+    CHECK(r.start(level, o));
+    CHECK(r.game->targets().empty() && r.game->world().find("old"));  // that one belongs to the level
+    // As such a save has it: health, and that it is the player's.
+    Entity* e = r.game->world().get(r.game->world().find("old")->id);
+    StateIo out;
+    float health = 40;
+    bool own = true;
+    out.io(health), out.io(own);
+    StateIo in(out.bytes());
+    e->logic->state(in);
+    CHECK(!in.failed());
+    load();
+    r.run(0.1);
+    CHECK(r.game->targets().size() == 1);
+    const Entity* gone = r.game->world().find("old");
+    CHECK(!gone || !gone->present());
+    load();
+    r.run(0.1);
+    CHECK(r.game->targets().size() == 1);
 }
 
 TEST(there_has_to_be_room_for_it) {

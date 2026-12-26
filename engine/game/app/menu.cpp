@@ -302,7 +302,7 @@ void Menu::build() {
         add(text("Right trigger, left trigger", "Fire, aim"));
         add(text("A, B, X, Y", "Jump, crouch, reload, use"));
         add(text("Right shoulder, left shoulder", "Next weapon, throw"));
-        add(text("D-pad", "Up: bandage. Down: previous weapon. Left: ammunition. Right: what to throw."));
+        add(text("D-pad", "Up: bandage. Down: previous weapon. Left: ammunition. Right: what to throw. Right while aiming: the turret or other machine used last."));
         add(heading("Controller, in a vehicle"));
         add(text("Right trigger, left trigger", "Accelerate; brake and go back"));
         add(text("A, B or X, Y", "Boost, handbrake, get out. D-pad up: back on the wheels."));

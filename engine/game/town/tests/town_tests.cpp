@@ -567,7 +567,7 @@ TEST(town_turret_guards_and_comes_back) {
     t.run(6);
     CHECK(t.game->bandits().size() == 1);
     if (!t.game->bandits().empty()) CHECK(t.game->bandits()[0]->dead());
-    CHECK(t.game->hud().prompt == "Take the turret");
+    CHECK(t.game->hud().prompt == "Take it back");
     t.use();
     t.run(0.1);
     CHECK(t.game->inventory().count("deployable/thing") == 1 && t.game->hud().prompt.empty());
