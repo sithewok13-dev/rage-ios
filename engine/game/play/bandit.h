@@ -310,7 +310,7 @@ private:
     int clip_ = 1;
     float burst_ = 0, pause_ = 0, reload_ = 0, aimTime_ = 0, strafe_ = 0, strafeWait_ = 1, kick_ = 0;
     bool struck_ = false;
-    float strikeFor_ = 0, strikeDamage_ = 0, strikeScale_ = 1;
+    float strikeFor_ = 0, strikeDamage_ = 0, strikeScale_ = 1, lastBlow_ = -1;
     std::string strikeAlias_;
     bool strikeMoves_ = false;
     std::vector<Blow> blows_;
