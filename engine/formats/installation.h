@@ -1,0 +1,47 @@
+// Which files of a plain installation of the game are needed here, and a copy of just those. The game's files are read
+// as they are, so nothing is converted: what the archives say about each level decides. The multiplayer half, the
+// videos and the programs stay behind.
+#pragma once
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace rage {
+
+struct InstallationFile {
+    std::string path;   // below the root: "virtualtextures/well.pages"
+    uint64_t size = 0;  // 0 when it is not there
+    bool there = false;
+    std::vector<std::string> levels;  // that need it; none: all of them do
+};
+
+struct Installation {
+    std::vector<InstallationFile> files;
+    std::vector<std::string> levels;     // "game/wasteland1/well", as far as `only` lets them through
+    std::vector<std::string> languages;  // whose voices are there: "english"
+
+    uint64_t bytes() const;
+    uint64_t bytesLeft(const std::string& outDir) const;  // of them, what a copy there does not have yet
+    std::vector<std::string> missing() const;
+};
+
+struct InstallationChoice {
+    std::string language = "english";
+    // The last parts of the names of levels, or the folder of several: "well", "wasteland1/". Empty for all.
+    std::vector<std::string> only;
+};
+
+// Where in a folder that somebody chose the game is: there, or one or two folders further in. Empty if it is not.
+std::string findInstallation(const std::string& folder);
+
+// `root` is the folder that holds base/. False if that is no installation that can be used; files that are only missing
+// are in the result.
+bool readInstallation(const std::string& root, const InstallationChoice& choice, Installation& out, std::string& error);
+
+// Copies them below `outDir`. A file appears under its name once it is complete, and one that is there with the right
+// size is left alone, so an interrupted run can be repeated. `progress` gets the share done, and stops it by false.
+bool copyInstallation(const std::string& root, const Installation& what, const std::string& outDir, std::string& error,
+                      const std::function<bool(float)>& progress = {});
+
+}  // namespace rage

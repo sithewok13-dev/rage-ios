@@ -303,13 +303,13 @@ void Projectile::trail(Game& game) {
     const Vec3 dir = normalize(velocity_, {1, 0, 0});
     switch (def_.trail) {
     case ProjectileDef::Trail::Smoke:
-        if (steps_ % 2 == 0) game.puff(at_ - dir * 14, Vec3{game.random(-6, 6), game.random(-6, 6), game.random(4, 16)}, 22, {0.75f, 0.73f, 0.7f, 0.35f}, 0.7f);
+        if (steps_ % 2 == 0) game.puff(at_ - dir * 14, Vec3{game.looks(-6, 6), game.looks(-6, 6), game.looks(4, 16)}, 22, {0.75f, 0.73f, 0.7f, 0.35f}, 0.7f);
         break;
     case ProjectileDef::Trail::Fuse:
-        if (steps_ % 3 == 0) game.glow(at_ - dir * 8 + Vec3{game.random(-2, 2), game.random(-2, 2), game.random(-1, 3)}, 4, {1, 0.7f, 0.3f, 0.9f}, 0.12f);
+        if (steps_ % 3 == 0) game.glow(at_ - dir * 8 + Vec3{game.looks(-2, 2), game.looks(-2, 2), game.looks(-1, 3)}, 4, {1, 0.7f, 0.3f, 0.9f}, 0.12f);
         break;
     case ProjectileDef::Trail::Spark:
-        if (steps_ % 3 == 0) game.glow(at_ - dir * game.random(0, 30), 7, {0.4f, 0.65f, 1, 0.6f}, 0.15f);
+        if (steps_ % 3 == 0) game.glow(at_ - dir * game.looks(0, 30), 7, {0.4f, 0.65f, 1, 0.6f}, 0.15f);
         break;
     case ProjectileDef::Trail::Plasma:
         if (steps_ % 3 == 0) game.glow(at_ - dir * 6, def_.lightSize * 0.7f, {def_.light.x, def_.light.y, def_.light.z, 0.4f}, 0.22f);

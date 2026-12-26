@@ -10,11 +10,41 @@ constexpr float kPad = 1.0f;  // stored bounds are rounded and sometimes a littl
 
 struct Segment {
     Vec3 a, d;
+    Vec3 per;         // 1 / d
+    bool flat[3];     // no way along this axis
     uint32_t contents;
     bool any;  // the first hit will do
     TraceHit* hit;
     bool found = false;
     bool done() const { return found && any; }
+
+    Segment(Vec3 from, Vec3 way, uint32_t c, bool first, TraceHit* h) : a(from), d(way), contents(c), any(first), hit(h) {
+        for (int i = 0; i < 3; ++i) flat[i] = std::fabs(d[i]) < 1e-9f, per[i] = flat[i] ? 0 : 1 / d[i];
+    }
+};
+
+// Nodes still to be looked at. On the stack of the thread, as rays are cast by the thousand.
+template <class T>
+class Pending {
+public:
+    bool empty() const { return !count_; }
+    void push(T v) {
+        if (count_ < kRoom) near_[count_] = v;
+        else far_.push_back(v);
+        ++count_;
+    }
+    T pop() {
+        if (--count_ < kRoom) return near_[count_];
+        const T v = far_.back();
+        far_.pop_back();
+        return v;
+    }
+
+private:
+    static constexpr size_t kRoom = 96;
+    T near_[kRoom];
+    std::vector<T> far_;
+    size_t count_ = 0;
 };
 
 // Narrows [t0, t1] to the part of the segment inside the box.
@@ -23,11 +53,11 @@ bool clip(const Segment& s, const Bounds& box, float t1) {
     float t0 = 0;
     for (int i = 0; i < 3; ++i) {
         const float lo = float(box.min[i]) - kPad, hi = float(box.max[i]) + kPad;
-        if (std::fabs(s.d[i]) < 1e-9f) {
+        if (s.flat[i]) {
             if (s.a[i] < lo || s.a[i] > hi) return false;
             continue;
         }
-        float u = (lo - s.a[i]) / s.d[i], v = (hi - s.a[i]) / s.d[i];
+        float u = (lo - s.a[i]) * s.per[i], v = (hi - s.a[i]) * s.per[i];
         if (u > v) std::swap(u, v);
         t0 = std::max(t0, u), t1 = std::min(t1, v);
         if (t0 > t1) return false;
@@ -79,51 +109,45 @@ void tracePolygon(const BcmChunk& c, const BcmPolygon& p, Segment& s) {
     s.hit->surfaceType = m.surfaceType;
 }
 
-void traceChunk(const BcmChunk& c, Segment& s, std::vector<uint32_t>& stack) {
+void traceChunk(const BcmChunk& c, Segment& s) {
     bool relevant = false;
     for (const BcmMaterial& m : c.materials) relevant |= (m.contents & s.contents) != 0;
     if (!relevant || c.nodes.empty()) return;
-    const size_t base = stack.size();
-    stack.push_back(0);
+    Pending<uint16_t> stack;
+    stack.push(0);
     // A sound tree has each node once; the limit stops loops in a damaged one.
-    for (size_t visits = 0; stack.size() > base && visits < c.nodes.size() && !s.done(); ++visits) {
-        const BcmNode& n = c.nodes[stack.back()];
-        stack.pop_back();
+    for (size_t visits = 0; !stack.empty() && visits < c.nodes.size() && !s.done(); ++visits) {
+        const BcmNode& n = c.nodes[stack.pop()];
         for (unsigned i = 0; i < n.numPolygons && !s.done(); ++i) {
             const BcmPolygon& p = c.polygons[c.refs[size_t(n.firstRef) + i]];
             if (c.materials[p.material].contents & s.contents) tracePolygon(c, p, s);
         }
-        if (n.axis >= 0) split(s, n.axis, n.dist, [&](int side) { stack.push_back(n.child[side]); });
+        if (n.axis >= 0) split(s, n.axis, n.dist, [&](int side) { stack.push(n.child[side]); });
     }
-    stack.resize(base);
 }
 
 bool trace(const BcmModel& world, Vec3 a, Vec3 b, uint32_t contents, bool any, TraceHit& hit) {
     hit = TraceHit{};
     hit.position = b;
     if (!isFinite(a) || !isFinite(b)) return false;
-    Segment s{a, b - a, contents, any, &hit};
-    std::vector<uint32_t> stack;
-    stack.reserve(64);
+    Segment s(a, b - a, contents, any, &hit);
     auto chunk = [&](size_t i) {
-        if (i < world.chunks.size() && clip(s, world.chunks[i].bounds, hit.fraction)) traceChunk(world.chunks[i], s, stack);
+        if (i < world.chunks.size() && clip(s, world.chunks[i].bounds, hit.fraction)) traceChunk(world.chunks[i], s);
     };
     if (world.tree.empty()) {
         for (size_t i = 0; i < world.chunks.size() && !s.done(); ++i) chunk(i);
     } else {
-        std::vector<int32_t> nodes;
-        nodes.reserve(64);
-        nodes.push_back(0);
+        Pending<int32_t> nodes;
+        nodes.push(0);
         for (size_t visits = 0; !nodes.empty() && visits <= 2 * world.tree.size() && !s.done(); ++visits) {
-            const int32_t n = nodes.back();
-            nodes.pop_back();
+            const int32_t n = nodes.pop();
             if (n < 0) {
                 chunk(size_t(-1 - int64_t(n)));
                 continue;
             }
             const BcmTreeNode& node = world.tree[size_t(n)];
-            if (node.axis == BcmTreeNode::kBoth) nodes.push_back(node.child[0]), nodes.push_back(node.child[1]);
-            else split(s, int(node.axis), node.dist, [&](int side) { nodes.push_back(node.child[side]); });
+            if (node.axis == BcmTreeNode::kBoth) nodes.push(node.child[0]), nodes.push(node.child[1]);
+            else split(s, int(node.axis), node.dist, [&](int side) { nodes.push(node.child[side]); });
         }
     }
     if (s.found) hit.position = a + s.d * hit.fraction;

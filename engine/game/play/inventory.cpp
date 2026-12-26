@@ -1,26 +1,33 @@
 #include "engine/game/play/inventory.h"
 
 #include <algorithm>
+#include <string_view>
 
 #include "engine/game/play/weapon.h"
 
 namespace rage::game {
 namespace {
 
-bool startsWith(const std::string& s, const char* with) { return s.rfind(with, 0) == 0; }
+// Both without regard to capitals in `s`, and without a copy: the display asks for all that is carried in every step.
+bool sameLetter(char a, char b) { return (a >= 'A' && a <= 'Z' ? char(a - 'A' + 'a') : a) == b; }
+bool startsWith(const std::string& s, std::string_view with) {
+    return s.size() >= with.size() && std::equal(with.begin(), with.end(), s.begin(), [](char b, char a) { return sameLetter(a, b); });
+}
+bool contains(const std::string& s, std::string_view what) {
+    return std::search(s.begin(), s.end(), what.begin(), what.end(), sameLetter) != s.end();
+}
 
 }  // namespace
 
-bool isWeapon(const std::string& name) { return startsWith(lowerName(name), "weapon/"); }
-bool isAmmo(const std::string& name) { return startsWith(lowerName(name), "ammo/"); }
-bool isThrowable(const std::string& name) { return startsWith(lowerName(name), "throwable/"); }
+bool isWeapon(const std::string& name) { return startsWith(name, "weapon/"); }
+bool isAmmo(const std::string& name) { return startsWith(name, "ammo/"); }
+bool isThrowable(const std::string& name) { return startsWith(name, "throwable/"); }
 bool isItem(const std::string& name) {
-    const std::string n = lowerName(name);
     for (const char* kind : {"weapon/", "ammo/", "throwable/", "inventory/", "health/", "collectorcard/"})
-        if (startsWith(n, kind)) return true;
+        if (startsWith(name, kind)) return true;
     return false;
 }
-bool isBandage(const std::string& name) { return lowerName(name).find("bandage") != std::string::npos && lowerName(name).find("recipe") == std::string::npos; }
+bool isBandage(const std::string& name) { return contains(name, "bandage") && !contains(name, "recipe"); }
 
 const Field* findItem(DeclLibrary& decls, const std::string& name) {
     const std::string n = lowerName(name);

@@ -9,6 +9,14 @@ using namespace rage;
 
 namespace {
 
+// For what is written and read within one pass only: it never leaves the tiles of the GPU.
+#if TARGET_OS_SIMULATOR
+constexpr MTLStorageMode kOnlyInTiles = MTLStorageModePrivate;
+#else
+constexpr MTLStorageMode kOnlyInTiles = MTLStorageModeMemoryless;
+#endif
+
+
 constexpr size_t kPagesPerFrame = 24;
 constexpr size_t kFirstPages = 1536;       // read before the level is shown
 constexpr uint32_t kFeedbackEvery = 6;     // frames
@@ -83,7 +91,7 @@ std::string describe(NSError* e, const char* fallback) {
 
 }  // namespace
 
-std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, std::string& error) {
+std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passes passes, std::string& error) {
     if (!device) {
         error = "Metal is not available on this device.";
         return nullptr;
@@ -140,9 +148,9 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, std::
                 built = built && p;
             }
     // Sprites, water and what fades.
-    auto special = [&](NSString* vertexName, NSString* fragmentName, MTLBlendFactor source) -> id<MTLRenderPipelineState> {
+    auto special = [&](id<MTLFunction> vertex, NSString* fragmentName, MTLBlendFactor source) -> id<MTLRenderPipelineState> {
         MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
-        d.vertexFunction = [lib newFunctionWithName:vertexName];
+        d.vertexFunction = vertex;
         d.fragmentFunction = [lib newFunctionWithName:fragmentName];
         if (!d.vertexFunction || !d.fragmentFunction) return nil;
         d.rasterSampleCount = kSamples;
@@ -157,12 +165,18 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, std::
         d.colorAttachments[1].writeMask = MTLColorWriteMaskNone;
         return [device newRenderPipelineStateWithDescriptor:d error:&e];
     };
-    r->spritePipeline_ = special(@"spriteVertex", @"spriteFragment", MTLBlendFactorOne);
-    r->waterPipeline_ = special(@"waterVertex", @"waterFragment", MTLBlendFactorSourceAlpha);
-    r->filterPipeline_ = special(@"spriteVertex", @"filterFragment", MTLBlendFactorDestinationColor);
-    r->fadePipeline_ = special(@"fadeVertex", @"fadeFragment", MTLBlendFactorOne);
-    r->glowPipeline_ = special(@"spriteVertex", @"glowFragment", MTLBlendFactorOne);
-    built = built && r->glowPipeline_ && r->spritePipeline_ && r->filterPipeline_ && r->waterPipeline_ && r->fadePipeline_;
+    id<MTLFunction> spriteVertex = [lib newFunctionWithName:@"spriteVertex"];
+    r->spritePipeline_ = special(spriteVertex, @"spriteFragment", MTLBlendFactorOne);
+    r->waterPipeline_ = special([lib newFunctionWithName:@"waterVertex"], @"waterFragment", MTLBlendFactorSourceAlpha);
+    r->filterPipeline_ = special(spriteVertex, @"filterFragment", MTLBlendFactorDestinationColor);
+    id<MTLFunction> fadeVertex = [lib newFunctionWithName:@"fadeVertex"];
+    r->fadePipelines_[1] = special(fadeVertex, @"fadeFragmentTwoPasses", MTLBlendFactorOne);
+    r->glowPipelines_[1] = special(spriteVertex, @"glowFragmentTwoPasses", MTLBlendFactorOne);
+    for (int skinned = 0; skinned < 2; ++skinned) {
+        r->tintPipelines_[skinned] = special(function(@"sceneVertex", false, false, skinned, false), @"tintFragment", MTLBlendFactorDestinationColor);
+        built = built && r->tintPipelines_[skinned];
+    }
+    built = built && r->glowPipelines_[1] && r->spritePipeline_ && r->filterPipeline_ && r->waterPipeline_ && r->fadePipelines_[1];
     MTLRenderPipelineDescriptor* fd = [MTLRenderPipelineDescriptor new];
     fd.vertexFunction = function(@"sceneVertex", false, false, false, false);
     fd.fragmentFunction = function(@"pageFragment", false, false, false, false);
@@ -173,6 +187,22 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, std::
         error = describe(e, "Could not build the render pipelines.");
         return nullptr;
     }
+    if (passes == Passes::Try) {
+        r->onePassFailure_ = r->tryOnePass(lib);
+        if (r->onePassFailure_.empty()) {
+            e = nil;
+            r->fadePipelines_[0] = special(fadeVertex, @"fadeFragment", MTLBlendFactorOne);
+            r->glowPipelines_[0] = special(spriteVertex, @"glowFragment", MTLBlendFactorOne);
+            if (!r->fadePipelines_[0] || !r->glowPipelines_[0]) r->onePassFailure_ = describe(e, "the pipelines cannot be made");
+        }
+    } else if (passes == Passes::TestFail) {
+        // Something that can be drawn in one pass anywhere.
+        r->testFail_ = true;
+        r->fadePipelines_[0] = r->pipelines_[int(AlphaMode::Blend)][0][0], r->glowPipelines_[0] = r->spritePipeline_;
+    } else {
+        r->onePassFailure_ = "not tried";
+    }
+    r->useTwoPasses(false);
 
     MTLDepthStencilDescriptor* ds = [MTLDepthStencilDescriptor new];
     ds.depthCompareFunction = MTLCompareFunctionGreater;  // reversed depth
@@ -653,7 +683,7 @@ struct MetalRenderer::Pass {
         const Material& m = g.materials[index];
         const bool isVirtual = m.virtualTexture != kNone;
         const bool fades = m.alphaMode == AlphaMode::Blend && (m.softDepth > 0 || m.edgeFade) && !isVirtual && !skinned;
-        id<MTLRenderPipelineState> wanted = feedback ? r.feedbackPipeline_ : m.water > 0 ? r.waterPipeline_ : fades ? r.fadePipeline_ : r.pipelines_[int(m.alphaMode)][isVirtual][skinned];
+        id<MTLRenderPipelineState> wanted = feedback ? r.feedbackPipeline_ : m.water > 0 ? r.waterPipeline_ : m.filter && m.alphaMode == AlphaMode::Blend && !isVirtual ? r.tintPipelines_[skinned] : fades ? r.fadePipelines_[r.twoPasses_] : r.pipelines_[int(m.alphaMode)][isVirtual][skinned];
         if (wanted != pipeline) [enc setRenderPipelineState:pipeline = wanted];
         if (index != material) {
             material = index;
@@ -712,7 +742,7 @@ struct MetalRenderer::Pass {
         [enc setDepthStencilState:r.depthTest_];
         [enc setVertexBuffer:slot.sprites offset:0 atIndex:BufferVertices];
         for (const SpriteBatch& b : batches) {
-            id<MTLRenderPipelineState> wanted = b.filter ? r.filterPipeline_ : b.softDepth > 0 ? r.glowPipeline_ : r.spritePipeline_;
+            id<MTLRenderPipelineState> wanted = b.filter ? r.filterPipeline_ : b.softDepth > 0 ? r.glowPipelines_[r.twoPasses_] : r.spritePipeline_;
             if (wanted != pipeline) [enc setRenderPipelineState:pipeline = wanted];
             if (b.softDepth > 0) [enc setFragmentBytes:&b.softDepth length:sizeof(float) atIndex:BufferMaterial];
             [enc setFragmentTexture:b.material == kNone ? r.effects_ : g.textures[g.materials[b.material].albedoTexture] atIndex:TextureAlbedo];
@@ -865,7 +895,7 @@ void MetalRenderer::encodeFeedback(id<MTLCommandBuffer> cmd, GpuScene& g, NSUInt
     }];
 }
 
-void MetalRenderer::encodeScene(id<MTLRenderCommandEncoder> enc, const GpuScene& g, const DynamicFrame* dynamic,
+void MetalRenderer::encodeScene(id<MTLCommandBuffer> cmd, MTLRenderPassDescriptor* target, const GpuScene& g, const DynamicFrame* dynamic,
                                 NSUInteger width, NSUInteger height, FrameSlot& slot) {
     const auto& items = g.draws.items();
     const DynamicDraws& moving = g.dynamic;
@@ -879,16 +909,33 @@ void MetalRenderer::encodeScene(id<MTLRenderCommandEncoder> enc, const GpuScene&
         const PageStreamer::Stats s = g.streamer->stats();
         stats_.pagesLoaded = s.loaded, stats_.pagesWaiting = s.waiting;
     }
-    if (!slot.instances || !slot.joints) return;
+    if (!slot.instances || !slot.joints) return [[cmd renderCommandEncoderWithDescriptor:target] endEncoding];
 
-    Pass pass{*this, g, enc, slot};
+    const MTLStoreAction lastStore = target.colorAttachments[0].storeAction;
+    if (twoPasses_) {
+        // Those of a view may be of a kind that cannot be kept from one pass to the next.
+        const auto own = [&](id<MTLTexture> __strong& t, MTLPixelFormat format) {
+            if (!t || t.width != width || t.height != height) {
+                MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:width height:height mipmapped:NO];
+                d.usage = MTLTextureUsageRenderTarget, d.storageMode = MTLStorageModePrivate;
+                d.textureType = MTLTextureType2DMultisample, d.sampleCount = kSamples;
+                t = [device_ newTextureWithDescriptor:d];
+            }
+            return t;
+        };
+        if (id<MTLTexture> color = own(color_, kColorFormat), depth = own(depth_, kDepthFormat); color && depth)
+            target.colorAttachments[0].texture = color, target.depthAttachment.texture = depth;
+        target.colorAttachments[0].storeAction = target.colorAttachments[1].storeAction = MTLStoreActionStore;
+        target.depthAttachment.storeAction = MTLStoreActionStore;
+    }
+    Pass pass{*this, g, [cmd renderCommandEncoderWithDescriptor:target], slot};
     auto count = [&](uint32_t indices, size_t n) { ++stats_.drawCalls, stats_.triangles += indices / 3 * n; };
     auto drawDynamic = [&](const DynamicDraw& d) {
         pass.bind(d.material, d.mesh, d.mirrored, d.skinned);
         pass.draw(d.firstIndex, d.indexCount, still + d.instance, 1);
         count(d.indexCount, 1);
     };
-    auto viewport = [&](double from, double to) { [enc setViewport:{0, 0, double(width), double(height), from, to}]; };
+    auto viewport = [&](double from, double to) { [pass.enc setViewport:{0, 0, double(width), double(height), from, to}]; };
     const bool viewModels = !moving.viewSolid.empty() || !moving.viewBlended.empty();
     if (viewModels) viewport(0, kViewModelDepth);
 
@@ -909,6 +956,19 @@ void MetalRenderer::encodeScene(id<MTLRenderCommandEncoder> enc, const GpuScene&
         for (const SpriteBatch& b : batches) count(b.count * 6, 1);
     };
     drawSprites(sprites_.decals);
+    if (twoPasses_) {
+        [pass.enc endEncoding];
+        target.colorAttachments[0].loadAction = target.colorAttachments[1].loadAction = target.depthAttachment.loadAction = MTLLoadActionLoad;
+        target.colorAttachments[0].storeAction = lastStore;
+        target.colorAttachments[1].storeAction = target.depthAttachment.storeAction = MTLStoreActionDontCare;
+        // The pipelines still want something to write to; what is there does not matter.
+        target.colorAttachments[1].texture = spare_, target.colorAttachments[1].loadAction = MTLLoadActionDontCare;
+        pass.enc = [cmd renderCommandEncoderWithDescriptor:target];
+        pass.pipeline = nil, pass.material = pass.mesh = kNone, pass.mirrored = -1;
+        [pass.enc setFragmentTexture:behind_ atIndex:TextureBehind];
+        if (viewModels) viewport(0, kViewModelDepth);
+        pass.frame(UniformsWorld);
+    }
     // Static blended draws appear in blended_ in the same order as in visible_.
     size_t next = solid.size();
     for (const BlendedDraw& b : blended_) {
@@ -923,21 +983,33 @@ void MetalRenderer::encodeScene(id<MTLRenderCommandEncoder> enc, const GpuScene&
     }
     drawSprites(sprites_.glows);
     drawSprites(sprites_.sprites);
-    if (!viewModels) return;
+    if (!viewModels) return [pass.enc endEncoding];
     viewport(kViewModelDepth, 1);
     pass.frame(UniformsViewModel);
     for (const DynamicDraw& d : moving.viewSolid) drawDynamic(d);
     for (const DynamicDraw& d : moving.viewBlended) drawDynamic(d);
+    [pass.enc endEncoding];
 }
 
 void MetalRenderer::finish(id<MTLCommandBuffer> cmd, const std::shared_ptr<GpuScene>& scene) {
     dispatch_semaphore_t sem = inFlight_;
     auto shared = shared_;
     auto keep = scene;  // the GPU may still be reading it when the app switches levels
+    const bool first = scene && !twoPasses_ && !shared->onePassWorked, pretend = testFail_;
     [cmd addCompletedHandler:^(id<MTLCommandBuffer> c) {
         shared->gpuMs = (c.GPUEndTime - c.GPUStartTime) * 1000;
+        if (first && pretend) {
+            std::lock_guard<std::mutex> l(shared->lock);
+            shared->onePassError = "as asked for a test", shared->onePassFailed = true;
+        } else if (first && c.status == MTLCommandBufferStatusCompleted) {
+            shared->onePassWorked = true;
+        }
         if (c.status == MTLCommandBufferStatusError) {
             if (keep) keep->pagesLost = true;  // if it had any to copy
+            if (first && !shared->onePassWorked && c.error.code != MTLCommandBufferErrorNotPermitted) {
+                std::lock_guard<std::mutex> l(shared->lock);
+                shared->onePassError = describe(c.error, "GPU error"), shared->onePassFailed = true;
+            } else
             // One that came too late, on the way to the background, is nothing to tell.
             if (c.error.code != MTLCommandBufferErrorNotPermitted) {
                 std::lock_guard<std::mutex> l(shared->lock);
@@ -954,18 +1026,89 @@ std::string MetalRenderer::lastGpuError() {
     return shared_->error;
 }
 
+void MetalRenderer::checkFirstFrame() {
+    if (twoPasses_ || !shared_->onePassFailed) return;
+    std::lock_guard<std::mutex> l(shared_->lock);
+    onePassFailure_ = "the first frame failed: " + shared_->onePassError;
+    twoPasses_ = true;
+}
+
+// Draws a few pixels the way the game does and looks at the result: a GPU or driver could also do it wrongly without
+// saying so.
+std::string MetalRenderer::tryOnePass(id<MTLLibrary> lib) {
+    constexpr NSUInteger size = 4;
+    NSError* e = nil;
+    auto pipeline = [&](NSString* fragment) {
+        MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
+        d.vertexFunction = [lib newFunctionWithName:@"tryVertex"];
+        d.fragmentFunction = [lib newFunctionWithName:fragment];
+        d.rasterSampleCount = kSamples;
+        d.colorAttachments[0].pixelFormat = kColorFormat;
+        d.colorAttachments[1].pixelFormat = kBehindFormat;
+        return d.vertexFunction && d.fragmentFunction ? [device_ newRenderPipelineStateWithDescriptor:d error:&e] : nil;
+    };
+    id<MTLRenderPipelineState> write = pipeline(@"tryWrite"), read = pipeline(@"tryRead");
+    if (!write || !read) return describe(e, "the pipelines cannot be made");
+    auto texture = [&](MTLPixelFormat format, bool many, MTLStorageMode mode) {
+        MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:size height:size mipmapped:NO];
+        d.usage = MTLTextureUsageRenderTarget, d.storageMode = mode;
+        if (many) d.textureType = MTLTextureType2DMultisample, d.sampleCount = kSamples;
+        return [device_ newTextureWithDescriptor:d];
+    };
+    id<MTLTexture> result = texture(kColorFormat, false, MTLStorageModePrivate);
+    MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
+    pass.colorAttachments[0].texture = texture(kColorFormat, true, MTLStorageModePrivate);
+    pass.colorAttachments[0].resolveTexture = result;
+    pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+    pass.colorAttachments[0].storeAction = MTLStoreActionMultisampleResolve;
+    pass.colorAttachments[1].texture = texture(kBehindFormat, true, kOnlyInTiles);
+    pass.colorAttachments[1].loadAction = MTLLoadActionClear;
+    pass.colorAttachments[1].storeAction = MTLStoreActionDontCare;
+    const NSUInteger row = 256;
+    id<MTLBuffer> back = [device_ newBufferWithLength:row * size options:MTLResourceStorageModeShared];
+    id<MTLCommandBuffer> cmd = [queue_ commandBuffer];
+    if (!result || !pass.colorAttachments[0].texture || !pass.colorAttachments[1].texture || !back || !cmd) return "no memory for the trial";
+    id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:pass];
+    if (!enc) return "the pass cannot be made";
+    for (id<MTLRenderPipelineState> p : {write, read}) {
+        [enc setRenderPipelineState:p];
+        [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    }
+    [enc endEncoding];
+    id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
+    [blit copyFromTexture:result
+                     sourceSlice:0
+                     sourceLevel:0
+                    sourceOrigin:MTLOriginMake(0, 0, 0)
+                      sourceSize:MTLSizeMake(size, size, 1)
+                        toBuffer:back
+               destinationOffset:0
+          destinationBytesPerRow:row
+        destinationBytesPerImage:row * size];
+    [blit endEncoding];
+    [cmd commit];
+    [cmd waitUntilCompleted];
+    if (cmd.status != MTLCommandBufferStatusCompleted) return describe(cmd.error, "the trial failed");
+    const uint8_t* bgra = static_cast<const uint8_t*>(back.contents);
+    for (NSUInteger y = 0; y < size; ++y)
+        for (NSUInteger x = 0; x < size; ++x)
+            if (const uint8_t* p = bgra + y * row + x * 4; std::abs(int(p[2]) - 191) > 2 || p[1] != 255)
+                return "the trial shows " + std::to_string(int(p[2])) + " and " + std::to_string(int(p[1])) + " for 191 and 255";
+    return {};
+}
+
 // Where nothing is drawn, nothing is near.
 void MetalRenderer::attachBehind(MTLRenderPassDescriptor* pass, NSUInteger width, NSUInteger height) {
-    if (!behind_ || behind_.width != width || behind_.height != height) {
+    const bool kept = behind_ && (behind_.usage & MTLTextureUsageShaderRead);
+    if (!behind_ || behind_.width != width || behind_.height != height || kept != twoPasses_) {
+        color_ = depth_ = spare_ = nil;
         MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:kBehindFormat width:width height:height mipmapped:NO];
-        d.usage = MTLTextureUsageRenderTarget;
-#if TARGET_OS_SIMULATOR
-        d.storageMode = MTLStorageModePrivate;
-#else
-        d.storageMode = MTLStorageModeMemoryless;
-#endif
+        d.usage = twoPasses_ ? MTLTextureUsage(MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead) : MTLTextureUsageRenderTarget;
+        d.storageMode = twoPasses_ ? MTLStorageModePrivate : kOnlyInTiles;
         d.textureType = MTLTextureType2DMultisample, d.sampleCount = kSamples;
         behind_ = [device_ newTextureWithDescriptor:d];
+        d.usage = MTLTextureUsageRenderTarget, d.storageMode = kOnlyInTiles;
+        if (twoPasses_) spare_ = [device_ newTextureWithDescriptor:d];
     }
     pass.colorAttachments[1].texture = behind_;
     pass.colorAttachments[1].loadAction = MTLLoadActionClear;
@@ -975,6 +1118,7 @@ void MetalRenderer::attachBehind(MTLRenderPassDescriptor* pass, NSUInteger width
 
 void MetalRenderer::draw(MTKView* view, const std::shared_ptr<GpuScene>& scene, const FrameCamera& camera,
                          const DynamicFrame* dynamic) {
+    checkFirstFrame();
     dispatch_semaphore_wait(inFlight_, DISPATCH_TIME_FOREVER);
     view.clearDepth = 0;
     MTLRenderPassDescriptor* pass = view.currentRenderPassDescriptor;
@@ -994,9 +1138,8 @@ void MetalRenderer::draw(MTKView* view, const std::shared_ptr<GpuScene>& scene, 
     const Vec3 clear = scene ? clear_ : Vec3{0.15f, 0.15f, 0.17f};
     pass.colorAttachments[0].clearColor = MTLClearColorMake(clear.x, clear.y, clear.z, 1);
     attachBehind(pass, width, height);
-    id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:pass];
-    if (scene) encodeScene(enc, *scene, dynamic, width, height, slot);
-    [enc endEncoding];
+    if (scene) encodeScene(cmd, pass, *scene, dynamic, width, height, slot);
+    else [[cmd renderCommandEncoderWithDescriptor:pass] endEncoding];
     [cmd presentDrawable:drawable];
     finish(cmd, scene);
 }
@@ -1004,6 +1147,7 @@ void MetalRenderer::draw(MTKView* view, const std::shared_ptr<GpuScene>& scene, 
 std::vector<uint8_t> MetalRenderer::capture(const std::shared_ptr<GpuScene>& scene, const FrameCamera& camera,
                                             NSUInteger width, NSUInteger height, const DynamicFrame* dynamic) {
     if (!scene) return {};
+    checkFirstFrame();
     auto target = [&](MTLPixelFormat f, bool msaa) {
         MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:f width:width height:height mipmapped:NO];
         d.usage = MTLTextureUsageRenderTarget;
@@ -1031,9 +1175,7 @@ std::vector<uint8_t> MetalRenderer::capture(const std::shared_ptr<GpuScene>& sce
     pass.colorAttachments[0].clearColor = MTLClearColorMake(clear_.x, clear_.y, clear_.z, 1);
     attachBehind(pass, width, height);
     streamPages(cmd, *scene, dynamic, height, camera.fovY, slot);
-    id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:pass];
-    encodeScene(enc, *scene, dynamic, width, height, slot);
-    [enc endEncoding];
+    encodeScene(cmd, pass, *scene, dynamic, width, height, slot);
     id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
     [blit copyFromTexture:resolved
                      sourceSlice:0
@@ -1047,7 +1189,11 @@ std::vector<uint8_t> MetalRenderer::capture(const std::shared_ptr<GpuScene>& sce
     [blit endEncoding];
     finish(cmd, scene);
     [cmd waitUntilCompleted];
-    if (cmd.status != MTLCommandBufferStatusCompleted) return {};
+    if (cmd.status != MTLCommandBufferStatusCompleted || (testFail_ && !twoPasses_)) {
+        const bool two = twoPasses_;
+        checkFirstFrame();
+        return two == twoPasses_ ? std::vector<uint8_t>() : capture(scene, camera, width, height, dynamic);
+    }
     std::vector<uint8_t> out(width * height * 4);
     for (NSUInteger y = 0; y < height; ++y)
         memcpy(&out[y * width * 4], static_cast<const uint8_t*>(readback.contents) + y * row, width * 4);

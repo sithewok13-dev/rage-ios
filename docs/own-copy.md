@@ -1,0 +1,66 @@
+# Playing with your own copy: getting the files onto a device
+
+State of things and a plan. Sizes are those of the PC version from Steam, English voices.
+
+## What is needed
+
+The engine reads the game's files as they are. Nothing is converted, so there is no "data set" to build: it is a choice of
+files, in the same folders as in the installation.
+
+| | files | size |
+| --- | --- | --- |
+| the whole installation | 360 | 22.8 GB |
+| `mp/`, a second game for several players | 69 | 7.3 GB |
+| programs, DirectX, videos, `.pageLines`, settings | | 0.5 GB |
+| **needed for all levels of the single player game** | 54 | **15.0 GB** |
+
+Of the 15.0 GB, 2.4 GB are the archives and sounds in `base/`, 1.8 GB are `_vmtr.pages` (people, things and menus) and
+10.8 GB are the page files of the levels. Each level's list in the archive names its page files, so the choice needs no table
+in this repository, and it can be made for a few levels only: the first wasteland with its town takes 6.9 GB.
+
+## What there is: `rage_copy`
+
+    cmake -B build && cmake --build build --target rage_copy
+    build/engine/formats/rage_copy "…/steamapps/common/RAGE"            lists what is needed, and names what is missing
+    build/engine/formats/rage_copy "…/steamapps/common/RAGE" Rage       makes the folder for the device
+    … --only wasteland1/      … --only wasteland1,wellspring      … --language french
+
+It only reads the installation. A copy that was interrupted goes on where it stopped, and it checks the free space before it
+starts. The choice takes less than 0.1 seconds and about 40 MB of memory on a PC; copying needs 1 MB.
+
+The folder `Rage` then goes into the app's folder, with Finder or iTunes over a cable or with the Files app from a drive or
+a shared folder. There is no need for zip files on this way.
+
+For Windows it builds with MinGW, without CMake (not tried on a real Windows yet):
+
+    g++ -std=c++17 -O2 -DNOMINMAX -D_FILE_OFFSET_BITS=64 -static -I. engine/formats/cli/rage_copy.cpp ^
+        engine/formats/installation.cpp engine/formats/resources.cpp engine/formats/inflate.cpp -o rage_copy.exe
+
+## Can the phone do it itself?
+
+Yes, as there is nothing to compute. What the choice costs is far below what loading a level costs. What counts is
+
+- **room**: 15.0 GB, or 13.2 GB with the small extract of `_vmtr.pages` (`rage_pages`), where most people and things then have
+  no pictures. Zip files need room twice for the one that is being unpacked; a plain folder does not.
+- **time**: at 35 MB/s, about what a cable with USB 2 gives, 15 GB take 7 minutes; at 10 MB/s over a slow network 25
+  minutes. These speeds are assumed, not measured.
+- **being left alone**: iOS stops an app in the background, so it has to go on after an interruption. `copyInstallation`
+  does.
+
+The phone cannot fetch the game from Steam: that takes the owner's sign-in and Steam's own program. The files have to come
+from a computer or a drive.
+
+## Steps from here
+
+1. `rage_copy` for whoever has a computer. Done, apart from a trial on Windows and with a second installation.
+2. In the app, "Choose the game's folder" on the first panel (`GameImport.mm`): the system's folder picker, which reaches
+   drives at the USB-C socket and shared folders, then the sizes, a question, and the copy with what is done and how long it
+   still takes. It can be stopped, and goes on later from the file it was at, also after the app ended. Written; the check in
+   the simulator opens the picker and copies a made-up game of a few bytes. Not tried yet: a real drive, a shared folder,
+   gigabytes, and leaving the app in the middle of it.
+3. On the same panel, only the first part of the world to begin with (9.6 GB), the rest later: where a level's file is
+   missing, the app names it and offers to choose the folder again.
+4. Say which edition it is. Other editions may have other patches or languages; the tool lists what it finds, but only the
+   one above has been looked at.
+
+The files stay with their owner: neither the tool nor the app sends anything anywhere, and the result must not be passed on.

@@ -79,8 +79,23 @@ public:
     static constexpr MTLPixelFormat kBehindFormat = MTLPixelFormatR16Float;  // see ScenePixel in Shaders.metal
     static constexpr NSUInteger kSamples = 4;
 
+    // What fades in front of something needs its distance. A GPU of a phone reads that while it draws, in one pass.
+    // Where that does not work, the frame is drawn in two passes, which needs more memory and time.
+    enum class Passes {
+        Try,       // one, if a small trial and then the first frame go well
+        Two,
+        TestFail,  // for the simulator check: pretends that the first frame in one pass failed
+    };
+
     // Returns null and sets `error` if the device or shaders are unusable.
-    static std::unique_ptr<MetalRenderer> create(id<MTLDevice> device, std::string& error);
+    static std::unique_ptr<MetalRenderer> create(id<MTLDevice> device, Passes passes, std::string& error);
+
+    // Main thread; from the next frame on. Without `two` it is one pass again, unless that has failed.
+    void useTwoPasses(bool two) { twoPasses_ = two || !onePassFailure_.empty(); }
+    bool twoPasses() const { return twoPasses_; }
+    // Why one pass does not work here; empty as long as it does or nobody has tried.
+    const std::string& onePassFailure() const { return onePassFailure_; }
+    bool onePassProven() const { return shared_->onePassWorked; }
 
     // Safe to call on a background thread while frames are being drawn. The scene must validate().
     std::shared_ptr<GpuScene> upload(const rage::Scene& scene, std::string& error);
@@ -134,7 +149,10 @@ private:
     void streamPages(id<MTLCommandBuffer> cmd, GpuScene& scene, const rage::DynamicFrame* dynamic, NSUInteger height,
                      float fovY, FrameSlot& slot);
     void encodeFeedback(id<MTLCommandBuffer> cmd, GpuScene& scene, NSUInteger width, NSUInteger height, FrameSlot& slot);
-    void encodeScene(id<MTLRenderCommandEncoder> enc, const GpuScene& scene, const rage::DynamicFrame* dynamic,
+    std::string tryOnePass(id<MTLLibrary> lib);  // what is wrong with it, if anything
+    void checkFirstFrame();
+    // Everything that is to be seen, in one pass or in two.
+    void encodeScene(id<MTLCommandBuffer> cmd, MTLRenderPassDescriptor* target, const GpuScene& scene, const rage::DynamicFrame* dynamic,
                      NSUInteger width, NSUInteger height, FrameSlot& slot);
     void copyPages(id<MTLBlitCommandEncoder> blit, GpuScene& scene, const std::vector<rage::PageStreamer::Upload>& uploads,
                    id<MTLBuffer> staging);
@@ -152,10 +170,14 @@ private:
     id<MTLDevice> device_;
     id<MTLCommandQueue> queue_, uploadQueue_;
     id<MTLRenderPipelineState> pipelines_[3][2][2];  // by AlphaMode, virtual texture, skin
-    id<MTLRenderPipelineState> feedbackPipeline_, spritePipeline_, filterPipeline_, waterPipeline_, fadePipeline_, glowPipeline_;
+    id<MTLRenderPipelineState> feedbackPipeline_, spritePipeline_, filterPipeline_, waterPipeline_, tintPipelines_[2];  // the last by skin
+    id<MTLRenderPipelineState> fadePipelines_[2], glowPipelines_[2];  // for one pass, for two
     id<MTLDepthStencilState> depthWrite_, depthTest_;
     id<MTLSamplerState> sampler_, pageSampler_;
     id<MTLTexture> white_, effects_, behind_;
+    id<MTLTexture> spare_, color_, depth_;  // only for two passes
+    bool twoPasses_ = false, testFail_ = false;
+    std::string onePassFailure_;
     dispatch_semaphore_t inFlight_;
     FrameSlot slots_[kFramesInFlight];
     int slot_ = 0;
@@ -178,6 +200,8 @@ private:
         std::atomic<double> gpuMs{0};
         std::mutex lock;
         std::string error;
+        std::atomic<bool> onePassWorked{false}, onePassFailed{false};
+        std::string onePassError;
     };
     std::shared_ptr<Shared> shared_ = std::make_shared<Shared>();
 };

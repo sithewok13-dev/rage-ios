@@ -575,13 +575,21 @@ bool NavMesh::findPath(Vec3 from, Vec3 to, const NavOptions& given, NavScratch& 
             open(goal, node, cost + wait + length(b.position - at) / speed, b.position);
         const Area& in = areas_[area];
         for (uint32_t i = in.firstLink; i < in.firstLink + in.linkCount; ++i) {
+            NavScratch::Node& n = scratch.nodes[i];
+            const bool seen = n.stamp == scratch.stamp;
+            if (seen && n.closed) continue;
             const Link& l = links_[i];
             if (!(options.moves & navMoveBit(l.move))) continue;
             if (l.move == NavMove::Drop && l.start.z - l.end.z > options.maxDrop) continue;
             if (l.move == NavMove::Traversal && options.traversals && (l.traversal < 0 || size_t(l.traversal) >= options.traversals->size() || (*options.traversals)[size_t(l.traversal)] < 0)) continue;
-            const float before = held(at, l.start), within = before < 0 ? -1 : held(l.start, l.end);
-            if (within < 0) continue;
             const float move = std::max(l.seconds, length(l.end - l.start) / speed);
+            // Obstacles only add to it, and to look for them takes longest.
+            if (seen && n.cost <= cost + length(l.start - at) / speed + move) continue;
+            const float before = held(at, l.start);
+            if (before < 0) continue;
+            if (n.heldStamp != scratch.stamp) n.heldStamp = scratch.stamp, n.held = held(l.start, l.end);
+            const float within = n.held;
+            if (within < 0) continue;
             open(i, node, cost + before + within + length(l.start - at) / speed + move, l.end);
         }
     };

@@ -304,6 +304,20 @@ TEST(glows_turn_with_the_viewer) {
         }
 }
 
+TEST(glass_keeps_its_colour) {
+    Scene s = cards(true);
+    s.materials[0].baseColor = {0.2f, 0.2f, 0.2f, 1};
+    const float wall = renderSoftware(s, ahead()).pixel(16, 16)[0];
+    s.textures.push_back(makeTextureRGBA8("glass", 1, 1, {204, 102, 51, 255}));
+    Material m;
+    m.name = "glass", m.unlit = m.twoSided = true, m.alphaMode = AlphaMode::Blend, m.albedoTexture = 0, m.filter = true;
+    s.materials.push_back(m);
+    card(s, {5, 0, 0}, 4, 1);
+    finalize(s);
+    const Image i = renderSoftware(s, ahead());
+    for (int c = 0; c < 3; ++c) CHECK_NEAR(i.pixel(16, 16)[c], wall * (c == 0 ? 0.8f : c == 1 ? 0.4f : 0.2f), 2);
+}
+
 TEST(sprites_can_multiply_and_shadows_can_be_turned_off) {
     Scene s = cards(true, {1, 1, 1, 1});
     s.textures.push_back(makeTextureRGBA8("filter", 1, 1, {128, 64, 0, 255}));

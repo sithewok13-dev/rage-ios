@@ -207,6 +207,9 @@ public:
     const CombatOrders* orders(std::string_view group) { return board_.orders(*world_, group); }
     std::mt19937& rng() { return rng_; }
     float random(float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(rng_); }
+    // For what is only seen. How much of that there is depends on what could be loaded for pictures, and it must not
+    // change how the game goes on.
+    float looks(float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(looksRng_); }
     double seconds() const { return double(ticks_) / kTicksPerSecond; }
 
     Vec3 playerFeet() const { return motion_.feet; }
@@ -566,7 +569,7 @@ private:
     } lens_;
     std::vector<std::unique_ptr<Bandit>> bandits_;
     std::unordered_map<EntityId, Bandit*> banditOf_;
-    std::mt19937 rng_;
+    std::mt19937 rng_, looksRng_;
     Phase phase_ = Phase::Playing;
     uint64_t ticks_ = 0;
     float rest_ = 0;    // time not simulated yet

@@ -307,7 +307,7 @@ private:
         hum(g, d);
         if (d.health < d.orders.health * 0.5f && (d.smoke -= dt) <= 0 && lengthSq(g.playerFeet() - d.at) < kSmokeSight * kSmokeSight) {
             d.smoke = 0.12f;
-            g.puff(d.at, {g.random(-10, 10), g.random(-10, 10), 45}, 34, {0.08f, 0.08f, 0.08f, 0.5f}, 1.1f);
+            g.puff(d.at, {g.looks(-10, 10), g.looks(-10, 10), 45}, 34, {0.08f, 0.08f, 0.08f, 0.5f}, 1.1f);
         }
     }
     void begin(Game& g, Drone& d, size_t i) {
@@ -355,8 +355,8 @@ private:
         g.flash(d.at, 280);
         g.glow(d.at, 320, {1, 0.5f, 0.15f, 0.9f}, 0.45f);
         for (int i = 0; i < 9; ++i) {
-            const Vec3 way{g.random(-1, 1), g.random(-1, 1), g.random(0.1f, 1)};
-            g.puff(d.at + way * 15, way * (i < 4 ? 160.0f : 70.0f), i < 4 ? 50 : 110, {0.1f, 0.09f, 0.08f, 0.75f}, g.random(0.7f, 1.6f));
+            const Vec3 way{g.looks(-1, 1), g.looks(-1, 1), g.looks(0.1f, 1)};
+            g.puff(d.at + way * 15, way * (i < 4 ? 160.0f : 70.0f), i < 4 ? 50 : 110, {0.1f, 0.09f, 0.08f, 0.75f}, g.looks(0.7f, 1.6f));
         }
         g.noise(d.at, 1500, nullptr);
         d.gone = true;

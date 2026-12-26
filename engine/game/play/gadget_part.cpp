@@ -99,7 +99,7 @@ public:
         if (health > 0) return;
         dead = 0;
         g.sound(def.deathSound, middle(), sound);
-        for (int i = 0; i < 4; ++i) g.puff(middle(), {g.random(-25, 25), g.random(-25, 25), g.random(20, 60)}, 50, {0.2f, 0.2f, 0.2f, 0.7f}, g.random(0.8f, 1.6f));
+        for (int i = 0; i < 4; ++i) g.puff(middle(), {g.looks(-25, 25), g.looks(-25, 25), g.looks(20, 60)}, 50, {0.2f, 0.2f, 0.2f, 0.7f}, g.looks(0.8f, 1.6f));
         g.log("lost " + def.item);
     }
 

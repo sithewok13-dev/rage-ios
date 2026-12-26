@@ -2,6 +2,7 @@
 
 #import <GameController/GameController.h>
 #import <MetalKit/MetalKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #import "ArmsView.h"
 #import "AppSettings.h"
@@ -10,6 +11,7 @@
 #import "GameButtonsView.h"
 #import "GameFolder.h"
 #import "GameHudView.h"
+#import "GameImport.h"
 #import "LoadingView.h"
 #import "MenuView.h"
 #import "MetalRenderer.h"
@@ -19,6 +21,7 @@
 #import "TownView.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
 
 #include "engine/core/camera.h"
 #include "engine/game/app/menu_facts.h"
@@ -69,7 +72,7 @@ UIImage* imageOf(const app::AreaMap& map) {
 
 }  // namespace
 
-@interface GameViewController () <MTKViewDelegate>
+@interface GameViewController () <MTKViewDelegate, UIDocumentPickerDelegate>
 @end
 
 @implementation GameViewController {
@@ -137,6 +140,8 @@ UIImage* imageOf(const app::AreaMap& map) {
     CFTimeInterval _poolTime, _logTime;
     double _logWorst, _logFrames;
     std::string _gpuErrorTold;
+    BOOL _onePassTrial, _onePassSettled;
+    BOOL _copying, _copyLater;  // files of the game
     BOOL _inBackground, _giveUpLater;  // later: a memory warning came in the background
     DynamicFrame _show;  // see RageEffects
 
@@ -163,7 +168,8 @@ UIImage* imageOf(const app::AreaMap& map) {
 
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     std::string error;
-    _renderer = MetalRenderer::create(device, error);
+    _settings = loadAppSettings();
+    [self createRenderer:device error:error];
 
     _view = [[MTKView alloc] initWithFrame:self.view.bounds device:device];
     _view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -221,7 +227,6 @@ UIImage* imageOf(const app::AreaMap& map) {
     _menuView.onCommand = ^(const app::MenuCommand& c) { [weak obey:c]; };
     _menuView.onPage = ^{ [weak menuTurned]; };
     _phoneHaptics = [PhoneHaptics new];
-    _settings = loadAppSettings();
     [self applySettings];
 
     if (!_renderer) {
@@ -415,12 +420,82 @@ UIImage* imageOf(const app::AreaMap& map) {
 
 // ---- Settings -------------------------------------------------------------------------------
 
+// One pass is only tried where it has not failed before. While it is on trial a note is kept, so that even a crash
+// happens once at most. Another version of the app or of iOS may do better and starts afresh.
+static NSString* const kOnePassFailed = @"RageOnePassFailed";
+static NSString* const kOnePassTrial = @"RageOnePassTrial";
+
+static NSString* onePassVersion() {
+    // The version's number is always the same; the date of the program is not.
+    NSDate* built = [NSFileManager.defaultManager attributesOfItemAtPath:NSBundle.mainBundle.executablePath error:nil].fileModificationDate;
+    return [NSString stringWithFormat:@"%.0f, %@", built.timeIntervalSince1970, NSProcessInfo.processInfo.operatingSystemVersionString];
+}
+
+- (void)onePassTrial:(BOOL)on {
+    NSUserDefaults* kept = NSUserDefaults.standardUserDefaults;
+    _onePassTrial = on;
+    if (on) [kept setObject:onePassVersion() forKey:kOnePassTrial];
+    else [kept removeObjectForKey:kOnePassTrial];
+    [kept synchronize];  // before anything can go wrong
+}
+
+- (void)onePassFailed:(const std::string&)why {
+    _onePassSettled = YES;
+    runlog::line("Drawing: one pass does not work here (%s); two passes from now on", why.c_str());
+    [NSUserDefaults.standardUserDefaults setObject:onePassVersion() forKey:kOnePassFailed];
+    [self onePassTrial:NO];
+}
+
+- (void)createRenderer:(id<MTLDevice>)device error:(std::string&)error {
+    NSUserDefaults* kept = NSUserDefaults.standardUserDefaults;
+    auto passes = MetalRenderer::Passes::Try;
+    NSString* const test = [kept stringForKey:@"RageTestDrawing"];
+    if (test) [kept removeObjectForKey:kOnePassFailed];
+    if ([test isEqualToString:@"fail"]) {
+        passes = MetalRenderer::Passes::TestFail;
+    } else if (_settings.twoPasses) {
+        runlog::line("Drawing: two passes, as set");
+        passes = MetalRenderer::Passes::Two;
+    } else if ([[kept stringForKey:kOnePassFailed] isEqualToString:onePassVersion()]) {
+        runlog::line("Drawing: two passes, as one did not work before");
+        passes = MetalRenderer::Passes::Two;
+    } else if ([[kept stringForKey:kOnePassTrial] isEqualToString:onePassVersion()]) {
+        [self onePassFailed:"the app ended while it was tried"];
+        passes = MetalRenderer::Passes::Two;
+    }
+    _onePassSettled = passes == MetalRenderer::Passes::Two;
+    if (_onePassSettled) {
+        _renderer = MetalRenderer::create(device, passes, error);
+        return;
+    }
+    runlog::line("Drawing: trying one pass");
+    [self onePassTrial:YES];
+    if ([test isEqualToString:@"die"]) _exit(1);
+    _renderer = MetalRenderer::create(device, passes, error);
+    if (_renderer && _renderer->twoPasses()) [self onePassFailed:_renderer->onePassFailure()];
+    else [self onePassTrial:NO];
+}
+
+// Before and after each frame until the first one with a level is known to be good or bad.
+- (void)watchOnePass:(BOOL)drawing {
+    if (_onePassSettled) return;
+    if (!_renderer->onePassFailure().empty()) return [self onePassFailed:_renderer->onePassFailure()];
+    if (_renderer->onePassProven()) {
+        _onePassSettled = YES;
+        runlog::line("Drawing: one pass works");
+        [self onePassTrial:NO];
+    } else if (drawing && !_renderer->twoPasses() && !_onePassTrial) {
+        [self onePassTrial:YES];
+    }
+}
+
 - (void)applySettings {
     _controls.leftHanded = _settings.leftHanded;
     [_gameButtons setSize:_settings.buttonSize leftHanded:_settings.leftHanded];
     [NSLayoutConstraint deactivateConstraints:_settings.leftHanded ? _actionsRight : _actionsLeft];
     [NSLayoutConstraint activateConstraints:_settings.leftHanded ? _actionsLeft : _actionsRight];
     if (_level && _level->play) _level->play->apply(_settings);
+    if (_renderer) _renderer->useTwoPasses(_settings.twoPasses);
     if (_renderer) _renderer->setQuality(RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))));
     [self updateFrameRate];
     [self updateResolution];
@@ -451,7 +526,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     _upHeld = _downHeld = NO;
     UIApplication.sharedApplication.idleTimerDisabled = active;
     // Coming back from Files: the folder may have appeared.
-    if (active && _panelBlocksPlay && !_loading && _renderer) [self checkFolder];
+    if (active && _panelBlocksPlay && !_loading && !_copying && _renderer && !self.presentedViewController) [self checkFolder];
 }
 
 // ---- Levels ---------------------------------------------------------------------------------
@@ -535,7 +610,7 @@ UIImage* imageOf(const app::AreaMap& map) {
             self->_campaign = campaign;  // a level that is still there keeps its own
             self->_storyProblem = storyProblem;
             self->_difficultyNames = names;
-            if (self->_loading || !self->_panelBlocksPlay) return;
+            if (self->_loading || self->_copying || !self->_panelBlocksPlay) return;
             [self showFolderPanel:str(note)];
         });
     });
@@ -564,9 +639,113 @@ UIImage* imageOf(const app::AreaMap& map) {
     return nil;
 }
 
+// ---- Copying the game from a folder that the player chooses
+
+- (void)chooseGameFolder {
+    // For the check in the simulator, as if it had been chosen.
+    if (NSString* path = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestFolder"])
+        return [self offerCopy:[[GameImport alloc] initWithFolder:[NSURL fileURLWithPath:path isDirectory:YES]]];
+    UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[ UTTypeFolder ]];
+    picker.delegate = self;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController*)picker didPickDocumentsAtURLs:(NSArray<NSURL*>*)urls {
+    if (urls.count) [self offerCopy:[[GameImport alloc] initWithFolder:urls.firstObject]];
+}
+
+- (void)copyLater {
+    _copyLater = YES;
+    [self checkFolder];
+}
+
+static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@"%.1f GB", double(bytes) / 1e9]; }
+
+// How much it is, and whether to.
+- (void)offerCopy:(GameImport*)copy {
+    _panelBlocksPlay = _copying = YES;
+    __weak GameViewController* weak = self;
+    [self showPanel:@"Looking at the folder" body:@"One moment."];
+    dispatch_async(_loader, ^{
+        NSString* problem = [copy look];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            GameViewController* me = weak;
+            if (!me) return;
+            me->_copying = NO;
+            if (problem) {
+                runlog::line("Copying the game: %s", problem.UTF8String);
+                [me showPanel:@"This folder cannot be used" body:problem];
+                [me->_panel addButton:@"Choose another folder" primary:YES action:^{ [weak chooseGameFolder]; }];
+                [me->_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
+                return;
+            }
+            runlog::line("Copying the game: %.1f MB for all, %.1f MB for the first part, %.0f MB free", double(copy.all) / 1e6, double(copy.first) / 1e6, double(copy.room) / 1e6);
+            [me showPanel:@"Copy your game?"
+                     body:[NSString stringWithFormat:@"All levels take %@. The first part of the story takes %@; the rest can follow later. "
+                                                     @"%@ are free on this device.\n\nKeep the app open meanwhile. If it is interrupted, it goes on "
+                                                     @"where it stopped. Nothing is changed in the folder you chose.",
+                                                     gigabytes(copy.all), gigabytes(copy.first), gigabytes(copy.room)]];
+            if (copy.missing) [me->_panel appendBody:[@"\n\nThese files are missing in the folder, and their levels cannot be played:\n" stringByAppendingString:copy.missing]];
+            [me->_panel addButton:@"Copy everything" primary:YES action:^{ [weak startCopy:copy first:NO]; }];
+            [me->_panel addButton:@"Only the first part" primary:NO action:^{ [weak startCopy:copy first:YES]; }];
+            [me->_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
+        });
+    });
+}
+
+- (void)startCopy:(GameImport*)copy first:(BOOL)first {
+    copy.onlyFirst = first;
+    _copying = YES, _copyLater = NO;
+    const auto stop = std::make_shared<std::atomic<bool>>(false);
+    __weak GameViewController* weak = self;
+    NSString* const title = @"Copying your game";
+    [self showPanel:title body:@"Keep the app open."];
+    [_panel addButton:@"Stop" primary:NO action:^{ *stop = true; }];
+    dispatch_async(_loader, ^{
+        const CFTimeInterval begun = CACurrentMediaTime();
+        __block CFTimeInterval told = begun;
+        NSString* problem = [copy bring:^BOOL(uint64_t done, uint64_t of) {
+            const CFTimeInterval now = CACurrentMediaTime();
+            if (now - told < 0.5) return !*stop;
+            told = now;
+            NSMutableString* body = [NSMutableString stringWithFormat:@"%.0f %%, %@ of %@.", 100 * double(done) / double(std::max<uint64_t>(of, 1)), gigabytes(done), gigabytes(of)];
+            // As fast as so far. At the start that says nothing yet.
+            if (now - begun > 10 && done) [body appendFormat:@" About %.0f minutes more.", std::ceil(double(of - done) / double(done) * (now - begun) / 60)];
+            [body appendString:@"\n\nKeep the app open."];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                GameViewController* me = weak;
+                if (me && me->_copying) [me->_panel setTitle:title body:body];
+            });
+            return !*stop;
+        }];
+        const bool stopped = *stop;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            GameViewController* me = weak;
+            if (!me) return;
+            me->_copying = NO;
+            runlog::line("Copying the game: %s after %.0f s", problem ? problem.UTF8String : "complete", CACurrentMediaTime() - begun);
+            if (!problem || stopped) return [me checkFolder];
+            [me showPanel:@"The game could not be copied" body:problem];
+            [me->_panel addButton:@"Try again" primary:YES action:^{ [weak offerCopy:copy]; }];
+            [me->_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
+        });
+    });
+}
+
 - (void)showFolderPanel:(NSString*)note {
     __weak GameViewController* weak = self;
     BOOL readable = !_levels.empty();
+    if (!_copyLater)
+        if (GameImport* copy = [GameImport unfinished]) {
+            [self showPanel:@"Go on copying your game?" body:@"The copy from the folder that you chose is not complete yet. What is there already stays."];
+            [_panel addButton:@"Go on" primary:YES action:^{ [weak offerCopy:copy]; }];
+            [_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
+            [_panel addButton:@"Do not ask again" primary:NO action:^{
+                [GameImport forget];
+                [weak checkFolder];
+            }];
+            return;
+        }
     if (readable) {
         // Coming back from Files, the menu stays where it was.
         if (!_menuView.hidden && !_menuView.menu.facts().playing) {
@@ -580,12 +759,12 @@ UIImage* imageOf(const app::AreaMap& map) {
     if (!_gameFolder) {
         [self showPanel:@"Add your game files"
                    body:@"This app shows levels from your own copy of RAGE. It does not come with any.\n\n"
-                        @"1.  Get the game's install folder from your computer onto this device, for example by "
-                        @"cable, AirDrop or a USB drive.\n"
-                        @"2.  In the Files app, open On My iPhone, then Rage.\n"
-                        @"3.  Put the folder there and name it “Rage”. It should contain a folder called “base”. "
-                        @"Zips named “rage-…” can go there as they are.\n\n"
-                        @"Then come back here. Until then you can walk around a built-in test level."];
+                        @"If the game's install folder is on a drive or in a shared folder that the Files app shows, choose it "
+                        @"here. Only what is needed is copied.\n\n"
+                        @"Or put it on this device by hand, for example by cable or AirDrop: in the Files app, open "
+                        @"On My iPhone, then Rage, and put the folder there with the name “Rage”. It should contain a folder called "
+                        @"“base”. Zips named “rage-…” can go there as they are. Then come back here.\n\n"
+                        @"Until then you can walk around a built-in test level."];
     } else {
         NSString* why = note.length ? note
                         : _registry->hasReaders()
@@ -593,7 +772,8 @@ UIImage* imageOf(const app::AreaMap& map) {
                             : @"This version of the app cannot read the game's levels yet, so only the test level is available.";
         [self showPanel:@"Found your Rage folder" body:why];
     }
-    [_panel addButton:@"Explore the test level" primary:YES action:^{ [weak playTestLevel]; }];
+    [_panel addButton:@"Choose the game's folder" primary:YES action:^{ [weak chooseGameFolder]; }];
+    [_panel addButton:@"Explore the test level" primary:NO action:^{ [weak playTestLevel]; }];
     [_panel addButton:@"Check again" primary:NO action:^{ [weak checkFolder]; }];
     if ([Diagnostics endedBadly]) {
         [_panel appendBody:[NSString stringWithFormat:@"\n\nThe app ended unexpectedly last time. %@", [Diagnostics lastEnd]]];
@@ -893,6 +1073,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     if (!missing.empty()) {
         runlog::line("Missing for \"%s\": %s", _campaign->map().c_str(), missing.c_str());
         [self showPanel:@"A file is missing" body:str(game::Campaign::missingText(missing))];
+        [_panel addButton:@"Choose the game's folder" primary:NO action:^{ [weak chooseGameFolder]; }];
         [_panel addButton:@"Choose a level" primary:NO action:^{ [weak openMenuAt:app::MenuPage::Levels]; }];
         [_panel addButton:@"Check again" primary:YES action:^{ [weak checkFolder]; }];
         return;
@@ -1424,6 +1605,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     _time += dt;
     std::shared_ptr<GpuScene> gpu = _level ? _level->gpu : nullptr;
     if (gpu && playing && !_loading && _settings.pictureScale() == 0 && _resolution.add(float(_renderer->stats().gpuMs), dt)) [self updateResolution];
+    [self watchOnePass:gpu != nullptr];
     _renderer->draw(view, gpu, cam, moving);
     double cpu = (CACurrentMediaTime() - now) * 1000;
     _cpuMs += (cpu - _cpuMs) * 0.05;
@@ -1495,6 +1677,7 @@ UIImage* imageOf(const app::AreaMap& map) {
         @"drawsVisible" : @(s.drawsVisible), @"drawsTotal" : @(s.drawsTotal), @"drawCalls" : @(s.drawCalls),
         @"triangles" : @(s.triangles), @"level" : _level ? str(_level->name) : @"", @"gpuError" : str(error),
         @"feet" : @[ @(f.x), @(f.y), @(f.z) ], @"grounded" : @(_camera.grounded()),
+        @"twoPasses" : @(_renderer->twoPasses()), @"onePassFailure" : str(_renderer->onePassFailure()),
         @"device" : _view.device.name, @"nativeBC" : @(_renderer->nativeBC()), @"panel" : @(![self uncovered]), @"menu" : _menuView.hidden ? @"" : str(_menuView.menu.title()), @"settings" : str(_settings.text()),
         @"yaw" : @(_camera.yaw()), @"pitch" : @(_camera.pitch()), @"flying" : @(_camera.mode() == CameraController::Mode::Fly),
         @"controller" : [self gamepad].controller.vendorName ?: @"",
