@@ -432,6 +432,8 @@ private:
         bool on(const std::vector<Vec3>& line, bool forGood) const;  // whether it leads through another one; or one that never opens
     };
     Locks locksOnTheWay() const;
+    EntityId openerOf(const Entity& door) const;  // whom or what to go to for a door that only the mission opens
+    EntityId lockOn(const Entity& door) const;    // what hangs on it and can be ground open with what is in the bag
     // The arrow rather leads through a gate that may open by itself than through one that only a switch opens which the
     // player cannot get to. Which ones those are is found out bit by bit.
     std::vector<Aabb> gatesToAvoid();
