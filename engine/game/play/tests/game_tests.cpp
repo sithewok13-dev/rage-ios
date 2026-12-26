@@ -41,6 +41,24 @@ TEST(player_walks_sprints_crouches_and_jumps) {
     CHECK(r.game->playerFeet().x < 2000);
 }
 
+TEST(who_is_struck_again_in_the_air_does_not_fly_higher) {
+    const auto top = [](int strikes) {
+        Rig r;
+        CHECK(r.start(""));
+        r.run(0.5);
+        float z = 0;
+        for (int i = 0; i < 120; ++i) {
+            if (i % 6 == 0 && i / 6 < strikes) r.game->knock({200, 0, 250});
+            r.run(1 / 60.0), z = std::max(z, r.game->playerFeet().z);
+        }
+        CHECK(r.game->playerGrounded() && r.game->playerFeet().x > 10);
+        return z;
+    };
+    const float once = top(1);
+    CHECK(once > 15);
+    CHECK_NEAR(top(5), once, 2);
+}
+
 TEST(ladders_lead_up_and_down) {
     // A platform with a ladder at its edge, and an unseen fence all round the upper end.
     Rig r({{{200, -100, 0}, {500, 100, 200}}, {{194, -20, 0}, {199, 20, 200}, kContentsPlayerClip, kSurfaceLadder}, {{170, -100, 190}, {240, 100, 400}, kContentsPlayerClip | kContentsMonsterClip}});
