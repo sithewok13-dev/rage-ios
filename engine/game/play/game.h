@@ -281,6 +281,16 @@ public:
 
     void hurtPlayer(float amount, Vec3 from, EntityId by);
     void sound(const std::string& name, Vec3 at, uint64_t owner = 0, const std::string& channel = {});
+    // A sound that goes on for as long as this is called in every step, such as that of an engine. `key` is one for each,
+    // `sound` has to last until the next step.
+    struct Hum {
+        uint64_t key;
+        const std::string* sound;
+        Vec3 at;
+        float volume, pitch;  // decibels and semitones on top of its own
+    };
+    void hum(uint64_t key, const std::string& sound, Vec3 at, float volume, float pitch) { hums_.push_back({key, &sound, at, volume, pitch}); }
+    const std::vector<Hum>& hums() const { return hums_; }
     void silence(uint64_t owner);  // stops what goes on and on of its sounds
     void voice(const std::string& name, Vec3 at, uint64_t owner);
     void speak(const std::string& sample, Vec3 at, uint64_t owner);  // one recording; empty: be quiet
@@ -371,6 +381,7 @@ private:
     GamePart* director_ = nullptr;  // whose view it is; null: the player's
     GamePart* seat_ = nullptr;      // where the player sits; null: nowhere
     std::vector<Target*> targets_;
+    std::vector<Hum> hums_;
     uint32_t harmKinds_ = kHarmHealth;
     std::vector<std::unique_ptr<Bandit>> bandits_;
     std::unordered_map<EntityId, Bandit*> banditOf_;

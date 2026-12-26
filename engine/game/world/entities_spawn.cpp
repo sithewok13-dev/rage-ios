@@ -53,6 +53,21 @@ class SpawnLogic : public EntityLogic {
 public:
     EntityId last = kNoEntity;
 
+    EntityId bring(World& world, Entity& self, Vec3 origin, const Axis& axis) {
+        const std::vector<std::string> names = self.fields.names("targets");
+        const std::vector<const Field*> defs = self.fields.list("entityDefs");
+        if (defs.empty()) return kNoEntity;
+        // Several names: one of them, by chance.
+        const size_t n = names.empty() ? defs.size() : names.size();
+        const size_t pick = n > 1 ? std::min(n - 1, size_t(world.random(0, float(n)))) : 0;
+        const Field* def = names.empty() ? defs[pick] : nullptr;
+        for (const Field* d : defs)
+            if (!names.empty() && sameName(d->text("name"), names[pick])) def = d;
+        const EntityId made = def ? world.spawn(def->text("text"), origin, axis, def->text("name"), changes(world, self, def->text("text"))) : kNoEntity;
+        if (made != kNoEntity) last = made, ++made_;
+        return made;
+    }
+
 private:
     void spawn(World&, Entity& self) override {
         const Field& f = self.fields;
@@ -79,21 +94,12 @@ private:
         const Entity* at = &self;
         if (const std::string spot = self.fields.text("spawnEditable.spawnAt"); !spot.empty())
             if (const Entity* e = world.find(spot)) at = e;
-        const std::vector<std::string> names = self.fields.names("targets");
-        const std::vector<const Field*> defs = self.fields.list("entityDefs");
-        if (defs.empty()) return waiting_ = 0, void();
+        if (self.fields.list("entityDefs").empty()) return waiting_ = 0, void();
         if (!early && !roomAt(world, self, at->origin)) ++looks_;
         else if (!early) {
-            // Several names: one of them, by chance.
-            const size_t n = names.empty() ? defs.size() : names.size();
-            const size_t pick = n > 1 ? std::min(n - 1, size_t(world.random(0, float(n)))) : 0;
-            const Field* def = names.empty() ? defs[pick] : nullptr;
-            for (const Field* d : defs)
-                if (!names.empty() && sameName(d->text("name"), names[pick])) def = d;
-            const EntityId made = def ? world.spawn(def->text("text"), at->origin, at->axis, def->text("name"), changes(world, self, def->text("text"))) : kNoEntity;
+            const EntityId made = bring(world, self, at->origin, at->axis);
             --waiting_, looks_ = 0;
             if (made == kNoEntity) return waiting_ = 0, void();
-            last = made, ++made_;
             next_ = world.tick() + (longest_ > 0 ? ticksFor(world.random(float(shortest_), float(longest_))) : 0);
         }
         if (waiting_ > 0) world.after(self, kLook, 0, kNoEntity);
@@ -160,6 +166,12 @@ EntityId lastSpawned(World& world, EntityId spawner) {
     const Entity* e = world.get(spawner);
     const SpawnLogic* s = e && e->active ? dynamic_cast<const SpawnLogic*>(e->logic.get()) : nullptr;
     return s && world.get(s->last) && world.get(s->last)->active ? s->last : kNoEntity;
+}
+
+EntityId spawnFrom(World& world, EntityId spawner, Vec3 origin, const Axis& axis) {
+    Entity* e = world.get(spawner);
+    SpawnLogic* s = e && e->active ? dynamic_cast<SpawnLogic*>(e->logic.get()) : nullptr;
+    return s ? s->bring(world, *e, origin, axis) : kNoEntity;
 }
 
 void registerSpawnClasses(World& w) {
