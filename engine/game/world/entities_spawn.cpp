@@ -52,6 +52,7 @@ void put(Field& root, std::string_view block, const std::string& key, const std:
 class SpawnLogic : public EntityLogic {
 public:
     EntityId last = kNoEntity;
+    int made() const { return made_; }
 
 private:
     void spawn(World&, Entity& self) override {
@@ -160,6 +161,12 @@ EntityId lastSpawned(World& world, EntityId spawner) {
     const Entity* e = world.get(spawner);
     const SpawnLogic* s = e && e->active ? dynamic_cast<const SpawnLogic*>(e->logic.get()) : nullptr;
     return s && world.get(s->last) && world.get(s->last)->active ? s->last : kNoEntity;
+}
+
+int spawnedBy(World& world, EntityId spawner) {
+    const Entity* e = world.get(spawner);
+    const SpawnLogic* s = e && e->active ? dynamic_cast<const SpawnLogic*>(e->logic.get()) : nullptr;
+    return s ? s->made() : 0;
 }
 
 void registerSpawnClasses(World& w) {
