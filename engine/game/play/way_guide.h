@@ -30,6 +30,11 @@ public:
     // The floor under a point, for the marks; false if there is none near.
     using Floor = std::function<bool(Vec3 at, float& height)>;
 
+    // Whether somebody gets straight from one point to the other on foot; sets the height of the second one to the ground there.
+    using Leg = std::function<bool(Vec3 from, Vec3& to)>;
+    // The paths of a level say little about the narrow places between a parked vehicle and a wall.
+    void legs(Leg leg) { leg_ = std::move(leg); }
+
     // Finds the way anew; call it now and then, about twice a second. Either of roads and nav may be empty.
     void plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving, const Floor& floor, const std::vector<Ladder>& ladders = {}, const std::vector<Aabb>& inTheWay = {},
               const std::vector<Aabb>& parked = {}, const std::vector<Aabb>& walls = {});
@@ -45,7 +50,7 @@ public:
     void begin(Vec3 from, const std::vector<Vec3>& through, const Floor& floor);
     // How long that takes, about, as the distance one could walk meanwhile.
     static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving);
-    void clear() { line_.clear(), marks_.clear(), known_ = false; }
+    void clear() { line_.clear(), marks_.clear(), known_ = false, found_ = {}; }
 
     // Whether the line follows roads or floor all the way; otherwise its ends are straight.
     bool known() const { return known_; }
@@ -89,7 +94,21 @@ private:
     Vec3 roadEnd_;
     std::vector<Mark> marks_;
     bool known_ = false;
+    // The way last found, as long as all is as it was then and one is still on it: to look for it anew takes long.
+    bool stillOnIt(Vec3 from, Vec3 to, bool driving, const std::vector<Aabb>& inTheWay, const std::vector<Aabb>& parked, const std::vector<Aabb>& walls, const std::vector<Vec3>& places);
+    struct Found {
+        std::vector<Vec3> line;
+        std::vector<Aabb> inTheWay, parked, walls, locked;
+        std::vector<Vec3> places;  // doors and ladders
+        const NavMesh* nav = nullptr;
+        size_t forGood = 0;
+        Vec3 from, to, roadEnd;
+        bool known = false, driving = false;
+        int again = 0;  // so often it may still be taken
+    } found_;
     bool goRound(const NavMesh& nav, const Aabb& box);
+    bool wideRound(const Aabb& box, Vec3 a, Vec3 b, bool last, std::vector<Vec3>& out) const;  // by any places that are free
+    Leg leg_;
     void keep(const std::vector<Vec3>& before, Vec3 from);
     std::vector<Aabb> around_, closed_;  // what the last way had to go round
     bool drove_ = false;

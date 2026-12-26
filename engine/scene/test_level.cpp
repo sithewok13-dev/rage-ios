@@ -161,6 +161,8 @@ struct Light {
     Vec3 position, color;
 };
 
+constexpr Vec3 kSunlight{0.9f, 0.85f, 0.75f};
+
 void bake(Scene& s, const TriangleBvh& world, const std::vector<Light>& lights) {
     Vec3 toSun = normalize(-s.environment.sunDirection);
     const Vec3 sky[5] = {{0, 0, 1}, {0.7f, 0, 0.7f}, {-0.7f, 0, 0.7f}, {0, 0.7f, 0.7f}, {0, -0.7f, 0.7f}};
@@ -193,7 +195,7 @@ void bake(Scene& s, const TriangleBvh& world, const std::vector<Light>& lights) 
                 if (!world.raycast(p, d, 200)) sum += Vec3{0.42f, 0.50f, 0.62f} * (w * 0.2f);
             }
             float sun = dot(toSun, v.normal);
-            if (sun > 0 && !world.raycast(p, toSun, 200)) sum += s.environment.sunColor * (0.75f * sun);
+            if (sun > 0 && !world.raycast(p, toSun, 200)) sum += kSunlight * (0.75f * sun);
             for (const Light& l : lights) {
                 Vec3 to = l.position - p;
                 float d = length(to);
@@ -202,7 +204,7 @@ void bake(Scene& s, const TriangleBvh& world, const std::vector<Light>& lights) 
                 if (c <= 0 || d > 14 || world.raycast(p, dir, d - 0.05f)) continue;
                 sum += l.color * (c / (1 + 0.12f * d * d));
             }
-            for (int k = 0; k < 3; ++k) v.color[k] = uint8_t(clampf(sum[k], 0, 1) * 255 + 0.5f);
+            for (int k = 0; k < 3; ++k) v.color[k] = uint8_t(linearToSrgb(sum[k]) * 255 + 0.5f);
         }
     }
 }

@@ -151,3 +151,20 @@ TEST(nobody_drops_through_a_floor) {
     const std::vector<Vec3> w = g.find({-300, -300, 136}, {-300, -300, 0});
     CHECK(w.size() > 2 && std::any_of(w.begin(), w.end(), [](Vec3 p) { return p.x > 380 && p.y > 380; }));
 }
+
+TEST(one_jumps_over_a_gap_only_if_nothing_else_leads_there) {
+    const Box left{{-900, -300, -50}, {-60, 300, 0}}, right{{60, -300, -50}, {900, 300, 0}};
+    const Vec3 a{-600, 0, 0}, b{600, 0, 0};
+    Ground gap({left, right});
+    CHECK(!gap.find(a, b).empty() && lengthOf(gap.way.way(a)) < 1500);
+    Ground bridge({left, right, {{-60, 200, -50}, {60, 300, 0}}});
+    const std::vector<Vec3> w = bridge.find(a, b);
+    CHECK(std::any_of(w.begin(), w.end(), [](Vec3 p) { return p.y > 150; }));
+    // Too wide, too high, and through a wall.
+    Ground wide({{{-900, -300, -50}, {-150, 300, 0}}, right});
+    CHECK(wide.find(a, b).empty() && !wide.way.seeking());
+    Ground high({left, {{60, -300, -50}, {900, 300, 60}}});
+    CHECK(high.find(a, {600, 0, 60}).empty());
+    Ground wall({left, right, {{-5, -300, -50}, {5, 300, 200}}});
+    CHECK(wall.find(a, b).empty());
+}

@@ -6,6 +6,7 @@
 namespace rage::game {
 namespace {
 
+constexpr float kFromStand = 16384;
 constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr float kRunSpeed = 200;        // as in game.cpp; full spread by movement
 constexpr float kShotNoise = 1500, kBlowNoise = 250, kBlastNoise = 2600;
@@ -418,7 +419,7 @@ void Game::useWeapons(const GameInput& in) {
                         const Entity* e = world_->get(b->entity());
                         const Vec3 d = b->chest() - eye;
                         const float c = dot(normalize(d), look);
-                        if (!e || !e->present() || b->dead() || b->friendly() || c < best || length(d) > def.range || !solids_->sees(eye, b->chest())) continue;
+                        if (!e || !e->present() || b->dead() || !b->quarry() || c < best || length(d) > def.range || !solids_->sees(eye, b->chest())) continue;
                         best = c, target = b->entity();
                     }
                     for (const Dummy& d : dummies)
@@ -504,7 +505,7 @@ void Game::hit() {
     float best = std::cos(kBlowAngle);
     for (const std::unique_ptr<Bandit>& b : bandits_) {
         const Entity* e = world_->get(b->entity());
-        if (!e || !e->present() || b->dead() || b->friendly()) continue;
+        if (!e || !e->present() || b->dead() || !b->quarry()) continue;
         const Vec3 d = b->chest() - eye;
         const float reach = w.blow.reach + b->capsule().radius * 0.5f, c = dot(normalize(Vec3{d.x, d.y, 0.5f * d.z}), normalize(Vec3{look.x, look.y, 0.5f * look.z}));
         if (length(Vec3{d.x, d.y, 0}) > reach || std::fabs(d.z) > reach || c < best || !solids_->sees(eye, b->chest())) continue;
@@ -527,6 +528,13 @@ void Game::hit() {
     }
     TraceHit wall;
     const bool stopped = solids_->trace(eye, eye + look * 80, kShotContents, wall);
+    const Vec3 end = stopped ? wall.position + look * 2 : eye + look * 80;
+    float along = 1;
+    if (GamePart* p = partOn(eye, end, along)) {
+        sound("weapons/fist/impact_default", lerp(eye, end, along));
+        p->struck(*this, lerp(eye, end, along), look, w.blow.damage, world_->player());
+        return;
+    }
     strikeThings(eye, stopped ? wall.position : eye + look * 80, w.blow.damage, w.blow.damageDecl, world_->player());
     if (stopped) sound("weapons/fist/impact_default", wall.position);
 }
@@ -542,13 +550,16 @@ Vec3 Game::assisted(Vec3 eye, Vec3 dir, float share, float range) const {
     };
     for (const std::unique_ptr<Bandit>& b : bandits_) {
         const Entity* e = world_->get(b->entity());
-        if (!e || !e->present() || b->dead() || b->friendly()) continue;
+        if (!e || !e->present() || b->dead() || !b->quarry()) continue;
         look(b->chest()), look(b->feet() + (b->eye() - b->feet()) * 0.88f);
     }
     for (const Target* t : targets_)
         if (t->hostile()) look(t->middle());
     return bent;
 }
+
+// The levels put marksmen farther off than a rifle's own range where the player shoots from a stand, and count on their deaths.
+float Game::reach(const WeaponDef& gun) const { return stand_ && !gun.scopes.empty() ? std::max(gun.range, kFromStand) : gun.range; }
 
 Vec2 Game::sway() const {
     // How much is a guess; the data has only the time until it settles.
@@ -598,10 +609,10 @@ void Game::fireGun() {
     const Vec2 drift = sway();
     const Vec3 eye = playerEye(), ahead = forwardFromAngles(yaw_ + drift.x, clampf(pitch_ + kick_ + drift.y, -1.5f, 1.5f));
     // Through a scope the help is as much smaller as things are larger.
-    const Vec3 dir = w.scopes.empty() ? assisted(eye, ahead) : assisted(eye, ahead, 1 + (gun_.zoomFov() / radians(kHipFov) - 1) * gun_.zoom(), gun_.zoom() > 0.5f ? w.range : 1088);
+    const Vec3 dir = w.scopes.empty() ? assisted(eye, ahead) : assisted(eye, ahead, 1 + (gun_.zoomFov() / radians(kHipFov) - 1) * gun_.zoom(), gun_.zoom() > 0.5f ? reach(w) : 1088);
     const float spread = gun_.spread(crouching_, length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed);
     kick_ += (w.recoilPitch + radians(w.pellets > 1 ? 4.0f : w.automatic ? 0.5f : 0.9f) * upgraded_.kick) * (w.scoped ? 1 - 0.7f * gun_.zoom() : 1);
-    muzzleFlash_ = 1;
+    muzzleFlash_ = 1, ++shots_;
     sound(gun_.clip() == 0 && !w.lastShotSound.empty() ? w.lastShotSound : w.shotSound, eye, uint64_t(world_->player()));
     if (gun_.firstShot()) {
         const std::string alias = gun_.zoom() > 0.5f && handsHave("zoomshoot") ? "zoomshoot" : "shoot";
@@ -643,7 +654,7 @@ Vec3 Game::fireRays(const WeaponDef& w, Vec3 eye, Vec3 dir, float spread) {
     std::vector<Wound> wounds;
     Vec3 first = eye;
     for (int n = 0; n < w.pellets; ++n) {
-        const Vec3 way = spreadDirection(dir, spread, rng_), end = eye + way * w.range;
+        const Vec3 way = spreadDirection(dir, spread, rng_), end = eye + way * reach(w);
         TraceHit wall;
         const bool stopped = solids_->trace(eye, end, kShotContents, wall);
         const Vec3 stop = stopped ? wall.position : end;
@@ -812,8 +823,10 @@ void Game::strikeTarget(Target& what, const Harm& full, Vec3 at, Vec3 direction,
 }
 
 void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by, uint32_t kinds) {
-    // Nothing that the player does hurts a friend.
-    if (by == world_->player() && who.friendly()) return;
+    // Nothing that the player does hurts a friend, but whoever is only at peace with him is another matter. Nor do friends
+    // hurt each other.
+    const Bandit* other = banditAt(by);
+    if (by == world_->player() ? !who.quarry() : who.friendly() && other && other->friendly()) return;
     harmKinds_ = who.struckBy = kinds;
     if (kinds & kHarmEmp) who.shortOut(*this);
     if (kinds & kHarmElectric) glow(at, 46, {0.4f, 0.65f, 1, 0.9f}, 0.25f);
@@ -843,11 +856,12 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
         glow(at, size, tint, 0.35f), glow(at, size * 0.45f, {1, 1, 1, 0.9f}, 0.2f);
         for (int i = 0; i < 10; ++i) glow(at + normalize(Vec3{random(-1, 1), random(-1, 1), random(-0.3f, 1)}) * (size * random(0.15f, 0.5f)), random(12, 30), tint, random(0.2f, 0.6f));
     } else {
-        for (int i = 0; i < 7; ++i) {
+        const bool shown = burst(at, false);
+        for (int i = 0; i < 7 && !shown; ++i) {
             const Vec3 way{random(-1, 1), random(-1, 1), random(0.2f, 1)};
             effects_.push_back({Effect::Kind::Dust, at + way * 24, way * 90, 0, random(0.7f, 1.3f), random(70, 130)});
         }
-        effects_.push_back({Effect::Kind::Flash, at + Vec3{0, 0, 14}, {}, 0, 0.14f, 260});
+        if (!shown) effects_.push_back({Effect::Kind::Flash, at + Vec3{0, 0, 14}, {}, 0, 0.14f, 260});
     }
     noise(at, cold ? kShotNoise : kBlastNoise, nullptr);
     if (ProjectileDef child; def.children > 0 && !def.child.empty() && readProjectile(*assets_.decls, def.child, child) && child.children == 0)
@@ -871,7 +885,8 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
         const float d = length(near - at) / def.blastRadius;
         if (solids_->sees(at + Vec3{0, 0, 8}, lerp(b.center(), at, 0.3f))) world_->strike(id, {def.blast * (d < 0.25f ? 1 : 1 - 0.85f * (d - 0.25f) / 0.75f), def.blastDecl, by});
     }
-    const bool all = by == world_->player() || !def.sparesFriends;
+    const Bandit* thrower = banditAt(by);
+    const bool all = by == world_->player() || !def.sparesFriends || (thrower && thrower->friendly());
     for (size_t i = 0; all && i < bandits_.size(); ++i) {
         Bandit& b = *bandits_[i];
         const Entity* e = world_->get(b.entity());

@@ -35,12 +35,16 @@ bool readRideOrders(const Field& f, RideOrders& out) {
         else if (type == "CMD_TO_TRIGGER") o.kind = Kind::Fire, o.name = c->text("toTrigger.toTriggerEntity");
         else if (type == "CMD_UNLOCK_OCCUPANTS") o.kind = Kind::LetOut;
         else if (type == "CMD_WAIT_FOR_TRIGGER") o.kind = Kind::WaitForTrigger;
+        else if (type == "CMD_TRIGGER_ACTION" && c->text("triggerAction") == "TA_TOGGLE_ACTIVE_STATE") o.kind = Kind::Toggle;
         else if (type == "CMD_EXIT_VEHICLE") o.kind = Kind::Leave, o.name = c->text("exitVehicle.triggerEntityExit"), o.removes = c->boolean("exitVehicle.removeVehicleWhenEmpty");
         else if (type == "CMD_OCCUPANTS") {
             const auto who = c->list("occupants");
             if (who.empty() || !who[0]->boolean("waitForPlayer")) continue;
             o.kind = Kind::TakeAlong, o.name = who[0]->text("voiceOver"), o.seconds = seconds(*who[0], "delayTime", 10), o.again = seconds(*who[0], "repeatDelayTime");
         } else continue;
+        // A round is driven several times.
+        const int times = o.kind == Kind::Drive ? int(clampf(float(c->number("travel.iterations", 1)), 1, 20)) : 1;
+        for (int i = 1; i < times; ++i) out.orders.push_back(o);
         out.orders.push_back(std::move(o));
     }
     return !out.orders.empty() && !out.vehicle.empty();
@@ -120,13 +124,29 @@ float RideWay::nearest(Vec3 p, float from, float reach) const {
 
 void Ride::trigger() {
     if (!active_) active_ = true;
+    else if (toggles_) paused_ = !paused_;
     else triggered_ = true;
+}
+
+void Ride::state(StateIo& io) {
+    uint32_t at = uint32_t(at_), stop = uint32_t(stop_);
+    io.io(at), io.io(stop), io.io(active_), io.io(begun_), io.io(triggered_), io.io(aboard_), io.io(out_), io.io(toggles_), io.io(paused_);
+    io.io(time_), io.io(until_), io.io(from_), io.io(along_), io.io(wait_);
+    if (!io.reading() || io.failed()) return;
+    const auto fine = [](float f) { return std::isfinite(f) && std::fabs(f) < 1e31f; };
+    if (at > orders_.orders.size() || !isFinite(from_) || !fine(time_) || !fine(until_) || !fine(along_) || !fine(wait_)) return io.fail();
+    at_ = at, stop_ = 0, stops_.clear(), way_ = {}, stalled_ = 0, stalledAt_ = along_;
+    if (!begun_ || !is(RideOrder::Kind::Drive)) return;
+    stops_ = rideStops(*world_, orders_.orders[at_].name);
+    way_ = RideWay(from_, stops_, *roads_);
+    stop_ = std::min<size_t>(stop, stops_.size());
+    along_ = stalledAt_ = clampf(along_, 0, way_.length());
 }
 
 void Ride::step(Vehicle& v, const RideHooks& hooks, bool fast) {
     using Kind = RideOrder::Kind;
     DriveInput parked;
-    if (!active()) return v.step(parked);
+    if (!active() || paused_) return v.step(parked);
     // Several of them may take no time.
     for (int guard = 0; guard < 8 && !over(); ++guard) {
         const RideOrder& o = orders_.orders[at_];
@@ -147,6 +167,7 @@ void Ride::step(Vehicle& v, const RideHooks& hooks, bool fast) {
             break;
         case Kind::Fire: hooks.fire ? hooks.fire(o.name) : void(), done = true; break;
         case Kind::LetOut: out_ = done = true; break;
+        case Kind::Toggle: toggles_ = done = true; break;
         case Kind::WaitForTrigger:
             done = triggered_;
             if (done) triggered_ = false;
@@ -159,7 +180,7 @@ void Ride::step(Vehicle& v, const RideHooks& hooks, bool fast) {
         case Kind::Drive:
             if (first) {
                 stops_ = rideStops(*world_, o.name);
-                way_ = RideWay(v.position(), stops_, *roads_);
+                way_ = RideWay(from_ = v.position(), stops_, *roads_);
                 stop_ = 0, along_ = wait_ = stalled_ = stalledAt_ = 0;
             }
             if (!drive(o, v, hooks, fast)) return void(time_ += Vehicle::kStep);  // which has moved it

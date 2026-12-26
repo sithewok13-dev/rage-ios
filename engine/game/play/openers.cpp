@@ -52,7 +52,9 @@ void Openers::read(std::string_view script) {
             const size_t close = s.find_last_of(')', i), open = close == s.npos ? s.npos : s.find_last_of('(', close);
             const size_t before = s.find_last_of(";}", i);
             function = open == s.npos || (before != s.npos && before > open) ? "" : lowerName(wordBefore(s, open));
-            if (function.find(':') != function.npos) function.clear();  // of an object, which nobody calls by name
+            // Of an object, only what happens to it from outside: somebody uses it, or something sets it off.
+            const auto ends = [&](std::string_view with) { return function.size() > with.size() && function.compare(function.size() - with.size(), with.size(), with) == 0; };
+            if (function.find(':') != function.npos && !ends("::use") && !ends("::ontrigger")) function.clear();
         } else if (s[i] == '}') {
             depth = std::max(0, depth - 1);
         } else if (s[i] == '$' && depth && !function.empty()) {
@@ -62,8 +64,8 @@ void Openers::read(std::string_view script) {
             const size_t at = s.find_first_not_of(" \t", end);
             bool does = false;
             if (at != s.npos && s[at] == '.')
-                for (const std::string_view what : {".open", ".activate"})
-                    does |= s.compare(at, what.size(), what) == 0 && at + what.size() < s.size() && !letter(s[at + what.size()]);
+                for (const std::string_view what : {".open", ".activate", ".move", ".moveto", ".hide", ".remove"})
+                    does |= lowerName(s.substr(at, what.size())) == what && at + what.size() < s.size() && !letter(s[at + what.size()]);
             const size_t open = s.find_last_not_of(" \t", i - 1);
             does |= open != s.npos && s[open] == '(' && wordBefore(s, open) == "sys.trigger";
             std::vector<std::string>& all = functions_[name];
@@ -84,7 +86,10 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from) const {
         // A lever that a script moves something with.
         if (const Field* script = e.fields.find("scriptObject"))
             for (const Field& f : script->children)
-                if (!f.block && !f.value.empty() && f.key != "type") by[lowerName(f.value)].push_back(e.id);
+                if (!f.block && !f.value.empty()) {
+                    if (f.key != "type") by[lowerName(f.value)].push_back(e.id);
+                    else calls[lowerName(f.value) + "::use"].push_back(e.id), calls[lowerName(f.value) + "::ontrigger"].push_back(e.id);
+                }
         if (const std::string f = e.fields.text("call"); !f.empty()) calls[lowerName(f)].push_back(e.id);
         for (const char* death : {"aiEditable.death.trigger", "spawnEditable.deathTrigger", "deathTrigger"})
             if (const std::string t = e.fields.text(death); !t.empty()) by[lowerName(t)].push_back(e.id);

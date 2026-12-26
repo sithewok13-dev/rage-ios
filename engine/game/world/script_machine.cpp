@@ -5,6 +5,7 @@
 #include <list>
 
 #include "engine/game/world/entities.h"
+#include "engine/game/world/entities_common2.h"
 #include "engine/game/world/entities_regime.h"
 #include "engine/game/world/entities_spawn.h"
 #include "engine/game/world/script_motion.h"
@@ -646,6 +647,11 @@ private:
             for (Thread& o : threads_)
                 if (!who.empty() && o.name == who) o.dead = true;
             return {};
+        }
+        if (name == "radiusDamage") {
+            // The first of the two entities is what it is for; the last number may be the radius.
+            if (world.get(entity(a, 1))) tell(world, entity(a, 1), "script blast", text(a, 4));
+            return blast(world, vector(a, 0), text(a, 4), entity(a, 2), 0, entity(a, 3)), Value();
         }
         if (name == "killByType") return killByType(world, entity(a, 0), int(number(a, 1))), Value();
         if (name == "sin") return Value::of(std::sin(number(a, 0) / double(kDegrees)));

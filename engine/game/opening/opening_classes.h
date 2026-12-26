@@ -41,6 +41,8 @@ AnimatedDoorLogic* animatedDoorOf(Entity* e);
 bool openingUnderWay(const JobLog& jobs, const std::string& map);
 // Only in the opening: in no layer but that of the intro.
 bool onlyInOpening(const std::vector<std::string>& layers);
+bool onlyPosted(const std::vector<std::string>& layers);  // with a posted job (story/job_trip.h), and at no other time
+Actor vehicleActor();  // for a vehicle that the level's triggers are to notice; its health is kept elsewhere
 
 void registerOpeningClasses(World& world);
 

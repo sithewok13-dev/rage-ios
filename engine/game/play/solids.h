@@ -2,6 +2,7 @@
 // and the bodies of characters. Movement, bullets and sight all ask here.
 #pragma once
 #include <memory>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -24,6 +25,7 @@ enum class Mover : uint8_t { Player, Character };  // whose clip surfaces count 
 struct Ladder {
     Aabb box;
     Vec3 foot, landing;
+    bool floorAbove = true;  // without one it leads to a way out of the level, and `landing` is only the last rung
 };
 
 // The static part, shared by several playthroughs.
@@ -38,6 +40,7 @@ public:
     // Those that lead somewhere.
     const std::vector<Ladder>& ladders() const { return ladders_; }
     bool findEnds(Ladder& l) const;  // of the box; false when it leads nowhere
+    std::set<std::string> within;    // entities whose shape is part of this one, see static_solids.h
 
 private:
 
@@ -45,7 +48,8 @@ private:
     TriangleBvh solid_, playerClip_, characterClip_, vehicleClip_;  // the clips without what is solid anyway
     std::vector<Ladder> ladders_;
 };
-bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& out, std::string& error);
+// `entities`: the text of the level's entities, for those that never move.
+bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& out, std::string& error, const std::string& entities = {});
 
 // The shape of something that can move, in its own space.
 struct SolidShape {
@@ -126,6 +130,15 @@ public:
     const std::vector<Aabb>& obstacles(Mover mover = Mover::Character) const { return obstacles_[size_t(mover)]; }
     // Only what stands still by nature. What a machine moves, as the blades of a fan, lets one pass sooner than a wall does.
     const std::vector<Aabb>& walls() const { return walls_; }
+    // What is part of the level as much as its own ground, though a script may take it away: rubble, stairs, walls.
+    struct Standing {
+        std::shared_ptr<const SolidShape> shape;
+        Vec3 origin;
+        Axis axis;
+        Aabb box;  // in the world
+    };
+    const std::vector<Standing>& standing() const { return standing_; }
+    uint32_t standingChanges() const { return standingChanges_; }
     // Those of the level itself and of the props present that stand still.
     const std::vector<Ladder>& ladders() const { return ladders_; }
     size_t movingCount() const { return items_.size(); }
@@ -141,7 +154,7 @@ private:
         Vec3 origin;
         Axis axis;
         Aabb box;  // in the world
-        bool present = false, blocksPaths = false, solid = true, moves = false, seeksEnds = false, piece = false, changed = false;
+        bool present = false, blocksPaths = false, solid = true, moves = false, still = false, seeksEnds = false, piece = false, changed = false;
         bool pushes = false;  // takes along who is in its way; others go through him
         bool moved = false;  // in the last step, from here:
         Vec3 oldOrigin;
@@ -162,6 +175,9 @@ private:
     bool listed_ = false;  // the lists below are up to date but for what changes
     std::vector<Aabb> obstacles_[2], walls_;
     std::vector<Ladder> ladders_;
+    std::vector<Standing> standing_;
+    std::vector<EntityId> stands_;  // whose they are
+    uint32_t standingChanges_ = 0;
 };
 
 }  // namespace rage::game

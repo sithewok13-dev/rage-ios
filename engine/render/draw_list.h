@@ -59,6 +59,7 @@ public:
     std::vector<DynamicDraw> solid, blended;          // blended: far to near
     std::vector<DynamicDraw> viewSolid, viewBlended;  // view models, not culled
     size_t instances = 0;                             // visible ones, view models included
+    std::vector<Vec3> middles;                        // by DynamicDraw::instance; only set for visible ones
 
     static const DynamicInstance& instance(const DynamicFrame& f, uint32_t i) {
         return i < f.world.size() ? f.world[i] : f.viewModel[i - f.world.size()];

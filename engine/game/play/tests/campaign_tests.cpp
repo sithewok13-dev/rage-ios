@@ -277,7 +277,7 @@ TEST(up_on_a_platform_the_arrow_leads_to_what_brings_the_vehicle_down) {
     t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
     t.rig.assets.script = "object console { entity plat_ref; boolean use( entity actor, float state ); };\nboolean console::use( entity actor, float state ) { return true; }\n"
                           "object platform { entity e_bot_pos; entity e_top_pos; void init(); };\nvoid platform::init() { }\n";
-    t.rig.assets.roads.build({{"road", {{{0, 0, 0}}, {{10000, 0, 0}}, {{20000, 0, 0}}}}});
+    t.rig.assets.roads.build({{"road", {{{0, -2500, 0}}, {{10000, 0, 0}}, {{20000, 0, 0}}}}});
     t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(20000, 0, 0)) + entity("low", "idInfo", at(-300, 0, 1)) + entity("high", "idInfo", at(-300, 0, 601)) +
              entity("deck", "idMover", at(-300, 0, 1) + "clipModelInfo = { clipModelName = \"test/deck\"; } scriptObject = { type = \"platform\"; e_bot_pos = \"low\"; e_top_pos = \"high\"; }") +
              entity("console", "idMover", at(-250, 60, 640) + "scriptObject = { type = \"console\"; plat_ref = \"deck\"; }");
@@ -321,6 +321,30 @@ TEST(a_vehicle_saved_at_a_cliff_does_not_go_over_it) {
         if (t.game().playerFeet().z <= -40) std::printf("moment %d: %f %f\n", moment, t.game().playerFeet().x, t.game().playerFeet().z);
     }
     CHECK(saved > 5);
+}
+
+// Its nose stands against a wall, and the way leads back.
+TEST(who_comes_out_finds_the_vehicle_ready_to_leave) {
+    for (const bool there : {true, false}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-5000, -5000, -50}, {5000, 5000, 0}}, {{-220, -500, 0}, {-200, -100, 300}}, {{-220, 60, 0}, {-200, 500, 300}}, {{-220, -100, 0}, {-200, 60, 300}}}));
+        t.rig.assets.roads.build({{"road", {{{-350, 250, 0}}, {{-2000, 250, 0}}, {{-4000, 250, 0}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(-4000, 250, 0));
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        if (!there) t.game().placePlayer({700, 0, 0}, 0);
+        t.rig.run(1);
+        CHECK(t.reload());
+        const Vehicle& v = t.game().car()->vehicle;
+        CHECK(std::cos(v.yaw()) < -0.9f && v.freeAhead() && length(v.position() - Vec3{-300, 0, 0}) < 900);  // a wall before it is reason enough anywhere
+        t.campaign.story().give(kKey, 1);
+        t.game().placePlayer(v.position() + Vec3{0, 85, 0}, -kPi / 2);
+        t.press(&GameInput::use);
+        t.rig.run(2, forward());
+        CHECK(t.game().driving() && t.game().playerFeet().x < -900);
+    }
 }
 
 TEST(another_vehicle_takes_the_place_of_the_first) {
@@ -436,7 +460,10 @@ TEST(a_trip_is_saved_before_the_next_level_loads) {
     t.campaign.leave(t.game());
     CHECK(t.campaign.write(t.campaign.pack(), t.error));
     // The app ends here and starts again.
-    CHECK(t.campaign.resume(t.error) && t.campaign.map() == "game/cave" && t.enter());
+    CHECK(t.campaign.resume(t.error) && t.campaign.map() == "game/cave");
+    // Known before the level runs: it is loaded with what the garage has put on the vehicle.
+    CHECK(t.campaign.story().count(kKey) == 1 && t.campaign.story().count("inventory/keys/none") == 0);
+    CHECK(t.enter());
     CHECK(std::fabs(t.game().playerFeet().x - 50) < 1 && t.game().inventory().count(kKey) == 1);
 }
 

@@ -151,7 +151,7 @@ bool Vehicle::standAt(Vec3 near, float yaw, Safe& out) const {
         const Vec3 ground = (corner[0] + corner[1] + corner[2] + corner[3]) * 0.25f;
         out.rotation = upright(yaw, up);
         const Vec3 base = {middle.x, middle.y, std::max(middle.z, ground.z)};
-        for (const float raise : {1.0f, 6.0f, 14.0f}) {
+        for (const float raise : {1.0f, 6.0f, 14.0f, 24.0f, 34.0f}) {
             out.centre = base + rotate(out.rotation, spec_.centreOfMass + Vec3{0, 0, raise});
             if (touching(out.centre, out.rotation) < 1 && !buried(out.centre + rotate(out.rotation, spec_.box.center() - spec_.centreOfMass))) return true;
         }
@@ -164,7 +164,8 @@ void Vehicle::settleAt(const Safe& s) {
     rotation_ = previousRotation_ = s.rotation;
     velocity_ = spin_ = {};
     for (Wheel& w : wheels_) w = Wheel();
-    airborne_ = fall_ = stuckFor_ = overFor_ = goneFor_ = sinceSafe_ = scraping_ = 0;
+    airborne_ = fall_ = stuckFor_ = overFor_ = goneFor_ = sinceSafe_ = scraping_ = pocketFor_ = 0;
+    turns_ = 0, pocketAt_ = s.centre;
     steer_ = previousSteer_ = 0;
     boosting_ = false;
     stuckAt_ = centre_;
@@ -176,63 +177,137 @@ bool Vehicle::place(Vec3 position, float yaw) {
     if (!ok) s.rotation = upright(yaw, {0, 0, 1}), s.centre = position + rotate(s.rotation, spec_.centreOfMass);
     settleAt(s);
     start_ = s;
-    safe_.clear();
+    safe_.clear(), bad_.clear(), again_ = 0;
     return ok;
 }
 
 void Vehicle::put(const RigidTransform& pose) { settleAt({pose.translation + rotate(pose.rotation, spec_.centreOfMass), pose.rotation}); }
 
+bool Vehicle::fits(const Safe& s) const { return touching(s.centre, s.rotation) < 2 && !buried(s.centre + rotate(s.rotation, spec_.box.center() - spec_.centreOfMass)); }
+
+bool Vehicle::runs(const Safe& s, float way) const {
+    const Vec3 f = rotate(s.rotation, {1, 0, 0});
+    const float yaw = std::atan2(f.y, f.x), step = way < 0 ? -110.0f : 110.0f;
+    Vec3 at = s.centre;
+    for (float d = 110; d <= std::fabs(way) + 1; d += 110) {
+        Safe next;
+        const Vec3 along{std::cos(yaw), std::sin(yaw), 0}, side{-along.y, along.x, 0};
+        if (!standAt(at + along * step, yaw, next) || std::fabs(next.centre.z - at.z) > 70) return false;
+        // Something thin may stand between two places.
+        const float half = 0.45f * (spec_.box.max.y - spec_.box.min.y);
+        for (int i = -2; i <= 2; ++i) {
+            const Vec3 beside = side * (half * float(i) / 2) + Vec3{0, 0, 12};
+            if (TraceHit hit; ground_.trace(at + beside, next.centre + beside, hit) && std::fabs(hit.normal.z) < 0.6f) return false;
+        }
+        at = next.centre;
+    }
+    return true;
+}
+
+Vehicle::Room Vehicle::room(const Safe& s) const {
+    if (!fits(s)) return Room::None;
+    if (!runs(s, 330)) return runs(s, 110) || runs(s, -110) ? Room::Some : Room::None;
+    for (int i = 0; i < 8; ++i) {
+        const float a = float(i) * kPi / 4;
+        const Vec3 at = s.centre + Vec3{std::cos(a), std::sin(a), 0} * 170;
+        TraceHit hit;
+        if (!ground_.trace(at + Vec3{0, 0, 90}, at - Vec3{0, 0, 160}, hit)) return Room::Some;
+    }
+    return Room::Plenty;
+}
+
+bool Vehicle::isBad(Vec3 at) const {
+    return std::any_of(bad_.begin(), bad_.end(), [&](Vec3 b) { return length(at - b) < 150; });
+}
+
+bool Vehicle::takeSafe(Safe& out, float least) {
+    for (const Room wish : {Room::Plenty, Room::None})
+        for (size_t i = safe_.size(); i-- > 0;) {
+            Safe s = safe_[i];
+            if (length(s.centre - centre_) < least) continue;
+            s.centre += rotate(s.rotation, {0, 0, 2});
+            if (isBad(s.centre) || !fits(s) || room(s) < wish) continue;
+            safe_.resize(i);
+            return out = s, true;
+        }
+    return false;
+}
+
 void Vehicle::recover() {
     ++recoveries_;
-    // Where it is, if it only fell over. Being wedged needs to get away from here.
-    const bool wedged = overFor_ <= 0 && up().z > 0.5f;
+    again_ = int(std::count_if(bad_.begin(), bad_.end(), [&](Vec3 b) { return length(centre_ - b) < 400; }));
+    // Where it is, if it only fell over. Being wedged needs to get away from here, and further each time.
+    const bool wedged = (overFor_ <= 0 && up().z > 0.5f) || again_ > 1;
+    if (wedged) {
+        bad_.push_back(centre_);
+        if (bad_.size() > 8) bad_.pop_front();
+    }
+    const float least = wedged ? std::min(150.0f * float(1 + again_), 900.0f) : 0;
     Safe s;
     bool found = false;
     if (!wedged && !buried(middle())) {
         TraceHit hit;
         found = standAt(middle(), yaw(), s) && !ground_.trace(middle(), s.centre + Vec3{0, 0, 20}, hit);
     }
-    while (!found && !safe_.empty()) {
-        s = safe_.back();
-        safe_.pop_back();
-        if (wedged && length(s.centre - centre_) < 150 && !safe_.empty()) continue;
-        s.centre += rotate(s.rotation, {0, 0, 2});
-        found = touching(s.centre, s.rotation) < 2 && !buried(s.centre);
-    }
+    if (!found) found = takeSafe(s, least);
     // Where it began may be the very place where it is wedged, as after loading: then the nearest free ground.
-    if (!found && (touching(start_.centre, start_.rotation) > 2 || buried(start_.centre) || length(start_.centre - centre_) < 60)) found = freeNear(s);
+    if (!found && (!fits(start_) || isBad(start_.centre) || length(start_.centre - centre_) < std::max(least, 60.0f))) found = freeNear(s, least) || (least > 0 && freeNear(s));
     if (!found) s = start_;
     settleAt(s);
     event(VehicleEvent::Type::Recovered, 0, centre_);
 }
 
-bool Vehicle::freeNear(Safe& out) const {
+bool Vehicle::freeNear(Safe& out, float least) const {
     const Vec3 from = middle();
-    for (const bool open : {true, false})  // at best with nothing in between
-        for (const float away : {90.0f, 150.0f, 220.0f, 300.0f, 400.0f, 520.0f})
-            for (int i = 0; i < 16; ++i) {
-                const float a = yaw() + float(i % 2 ? -(i + 1) / 2 : i / 2) * kPi / 8;
-                const Vec3 at = from + Vec3{std::cos(a), std::sin(a), 0} * away;
-                TraceHit hit;
-                if (!standAt(at, yaw(), out) || std::fabs(out.centre.z - centre_.z) > 0.5f * away) continue;
-                // There has to be room to drive on, ahead or back.
-                Safe next;
-                const Vec3 f = rotate(out.rotation, {1, 0, 0}) * 110;
-                if (!standAt(out.centre + f, yaw(), next) && !standAt(out.centre - f, yaw(), next)) continue;
-                if (!open || !ground_.trace(from + Vec3{0, 0, 30}, out.centre + Vec3{0, 0, 30}, hit)) return true;
-            }
+    for (const Room wish : {Room::Plenty, Room::Some})
+        for (const bool open : {true, false})  // at best with nothing in between
+            for (const float away : {90.0f, 150.0f, 220.0f, 300.0f, 400.0f, 520.0f, 700.0f, 900.0f})
+                for (int i = 0; i < 16 && away >= least; ++i) {
+                    const float a = yaw() + float(i % 2 ? -(i + 1) / 2 : i / 2) * kPi / 8;
+                    const Vec3 at = from + Vec3{std::cos(a), std::sin(a), 0} * away;
+                    TraceHit hit;
+                    // There has to be room to drive on; turned round if there is none ahead.
+                    for (const float turn : {0.0f, kPi}) {
+                        if (!standAt(at, yaw() + turn, out) || std::fabs(out.centre.z - centre_.z) > 0.5f * away || isBad(out.centre)) break;
+                        if (open && ground_.trace(from + Vec3{0, 0, 30}, out.centre + Vec3{0, 0, 30}, hit)) break;
+                        if (room(out) >= wish) return true;
+                    }
+                }
     return false;
 }
 
-void Vehicle::goBack(float distance) {
-    Safe s = start_;
-    while (!safe_.empty()) {
-        s = safe_.back();
-        if (length(s.centre - centre_) >= distance) break;
-        safe_.pop_back();
-        s = start_;
+bool Vehicle::makeRoom(bool plenty) {
+    const Safe here{centre_, rotation_};
+    if (room(here) >= (plenty ? Room::Plenty : Room::Some)) return false;
+    Safe s;
+    if (!freeNear(s) || (plenty && room(s) != Room::Plenty)) return false;
+    settleAt(s);
+    start_ = s;
+    safe_.clear();
+    return true;
+}
+
+bool Vehicle::face(float yaw) {
+    for (int i = 0; i < 9; ++i) {
+        Safe s;
+        const float a = yaw + float(i % 2 ? -(i + 1) / 2 : i / 2) * kPi / 12;
+        if (!standAt(middle(), a, s) || std::fabs(s.centre.z - centre_.z) > 40 || !runs(s, 330)) continue;
+        return settleAt(s), true;
     }
-    s.centre += rotate(s.rotation, {0, 0, 2});
+    return false;
+}
+
+bool Vehicle::moveTo(Vec3 at, float yaw) {
+    Safe s;
+    if (!standAt(at, yaw, s) || room(s) != Room::Plenty) return false;
+    settleAt(s);
+    return true;
+}
+
+void Vehicle::goBack(float distance) {
+    Safe s;
+    // One can die at the start as well.
+    if (!takeSafe(s, distance) && (safe_.clear(), room(start_) == Room::Plenty || !freeNear(s))) s = start_;
     settleAt(s);
     event(VehicleEvent::Type::Recovered, 0, centre_);
 }
@@ -500,13 +575,19 @@ void Vehicle::watch(const DriveInput& in) {
     } else if (!in.engine) {
         stuckFor_ = 0;
     }
+    // Between a post and a wall it may well move, and yet never get out.
+    if (length(centre_ - pocketAt_) > 150) pocketAt_ = centre_, pocketFor_ = 0, turns_ = 0;
+    else if (in.engine && std::fabs(in.throttle) > 0.4f) {
+        pocketFor_ += kStep;
+        if (const bool back = in.throttle < 0; back != wasBack_) wasBack_ = back, ++turns_;
+    }
     const bool asked = in.recover && !recoverHeld_ && in.engine;
     recoverHeld_ = in.recover;
     // Inside of something, or over an edge with nothing to land on.
     TraceHit hit;
     const bool gone = buried(middle()) || (grounded == 0 && !ground_.trace(middle(), middle() - Vec3{0, 0, 1500}, hit));
     goneFor_ = gone ? goneFor_ + kStep : 0;
-    if (asked || goneFor_ > 0.6f || (in.engine && overFor_ > 1.4f) || (stuckFor_ > 4 && triedAhead_ && triedBack_)) {
+    if (asked || goneFor_ > 0.6f || (in.engine && overFor_ > 1.4f) || (stuckFor_ > 4 && triedAhead_ && triedBack_) || (pocketFor_ > 10 && turns_ >= 4)) {
         recover();
         return;
     }

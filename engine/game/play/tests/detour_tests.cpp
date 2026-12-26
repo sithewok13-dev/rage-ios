@@ -22,12 +22,12 @@ private:
 };
 
 // Two long halls side by side; characters only get from one to the other at the far end.
-NavMesh halls() {
+NavMesh halls(float far) {
     AasFile f;
     f.settings.bounds.min = {-24, -24, 0}, f.settings.bounds.max = {24, 24, 96};
     f.settings.maxStepHeight = 18, f.settings.groundSpeed = 250;
     f.planes = {{}, {1, 0, 0, -150}};
-    f.vertices = {{-1000, -500, 0}, {-1000, 4900, 0}, {120, 4900, 0}, {120, -500, 0}, {180, -500, 0}, {180, 4900, 0}, {1000, 4900, 0}, {1000, -500, 0}};
+    f.vertices = {{-1000, -500, 0}, {-1000, far, 0}, {120, far, 0}, {120, -500, 0}, {180, -500, 0}, {180, far, 0}, {1000, far, 0}, {1000, -500, 0}};
     f.edges.resize(1), f.edgeRefs.push_back(0);
     for (uint32_t i = 0; i < 8; ++i) {
         AasEdge e;
@@ -39,7 +39,7 @@ NavMesh halls() {
     f.nodes.resize(2);
     f.nodes[1].plane = 1, f.nodes[1].child[0] = -2, f.nodes[1].child[1] = -1;
     AasReach r;
-    r.type = AasReach::kWalk, r.from = 1, r.to = 2, r.start = {120, 4800, 0}, r.end = {180, 4800, 0};
+    r.type = AasReach::kWalk, r.from = 1, r.to = 2, r.start = {120, far - 100, 0}, r.end = {180, far - 100, 0};
     f.reaches.push_back(r);
     NavMesh out;
     std::string error;
@@ -47,17 +47,19 @@ NavMesh halls() {
     return out;
 }
 
-float wayOf(Rig& r, bool walled = false) {
-    r.assets.nav = halls();
+float wayOf(Rig& r, float far, bool* wrong = nullptr, bool* atOnce = nullptr) {
+    r.assets.nav = halls(far);
     Story story(*r.assets.decls);
     story.newGame("game/test", "start");
     GameOptions o;
     o.story = &story;
     o.part = [] { return std::make_unique<Goal>(); };
     CHECK(r.start("", o));
-    r.run(4);
-    CHECK(r.game->guide().known() != walled);  // it says nothing until it knows better
-    r.run(5);
+    for (int i = 0; i < 400; ++i) {
+        r.run(0.05f);
+        if (wrong && r.game->guide().known()) *wrong |= r.game->guide().length() > 2000;
+        if (atOnce && i < 20) *atOnce |= r.game->guide().known();
+    }
     CHECK(r.game->guide().known());
     return r.game->guide().length();
 }
@@ -66,10 +68,14 @@ float wayOf(Rig& r, bool walled = false) {
 
 TEST(a_gap_in_the_paths_is_no_reason_for_a_long_way_round) {
     Rig open;
-    CHECK(wayOf(open) < 500);
+    bool wrong = false;
+    CHECK(wayOf(open, 9900, &wrong) < 500);
+    CHECK(!wrong);  // not even until the short one is found
     // Behind a wall it is the way.
     Rig walled({{{140, -5000, 0}, {160, 4700, 300}}});
-    CHECK(wayOf(walled, true) > 9000);
+    bool atOnce = false;
+    CHECK(wayOf(walled, 4900, nullptr, &atOnce) > 9000);
+    CHECK(atOnce);  // and nobody waits for it, unless it goes round everything
 }
 
 class Handle : public EntityLogic {

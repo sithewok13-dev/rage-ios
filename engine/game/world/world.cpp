@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "engine/formats/level.h"
+#include "engine/game/world/contest.h"
 #include "engine/game/world/script_machine.h"
 
 namespace rage::game {
@@ -135,6 +136,8 @@ World::World(DeclLibrary& decls, JobLog& jobs) : decls_(decls), jobs_(jobs) {
     registerScriptObjects(*this);
     registerEffectClasses(*this);
     registerSpawnClasses(*this);
+    registerContestClasses(*this);
+    registerWellClasses(*this);
     registerInteractClasses(*this);
     registerRcBaseClasses(*this);
     registerEncounterClasses(*this);
@@ -249,7 +252,7 @@ void World::entityState(StateIo& io, Entity& e) {
     // One that was saved when its class or script had no behaviour yet starts with that as it is. Then nothing is left but
     // the flags below, less than the behaviour itself would have written.
     const auto had = [&](auto& behaviour) {
-        if (!io.reading() || io.left() > 2) return true;
+        if (!io.reading() || io.left() > (e.actor ? 3 : 2)) return true;
         StateIo own;
         behaviour.state(own);
         return own.bytes().size() < io.left();
@@ -257,7 +260,11 @@ void World::entityState(StateIo& io, Entity& e) {
     if (e.logic && had(*e.logic)) e.logic->state(io);
     if (e.script && had(*e.script)) e.script->state(io);
     if (!io.reading() || io.left()) io.io(e.activatable);
-    if (!io.reading() || io.left()) io.io(e.touchable);
+    // Of an actor in an older save only the second is there.
+    if (!io.reading() || io.left() > (e.actor ? 1 : 0)) io.io(e.touchable);
+    if (e.actor && (!io.reading() || io.left())) io.io(e.actor->unhurt);
+    if (io.reading()) e.loose = false;
+    if (io.reading() ? io.left() > 0 : e.loose) io.io(e.loose);  // seldom, so that the others are as they were
 }
 
 uint64_t World::levelHash() const {
@@ -541,12 +548,14 @@ void World::bringIn(const std::vector<EntityId>& ids) {
         e.hidden = e.fields.boolean("flags.hide") || e.fields.boolean("hide");
         e.activatable = e.fields.boolean("flags.isActivatable", true);
         e.touchable = true;
+        e.loose = false;
         e.targets = e.fields.names("targets");
         e.actor.reset();
         e.clip.reset();
         e.target.reset();
         const Axis unit;
-        if (size_t(id) < mapEntities_) e.origin = e.fields.vector("spawnPosition");
+        // A cut-out piece of the terrain is drawn and solid where it was modelled.
+        if (size_t(id) < mapEntities_) e.origin = e.fields.find("megaModelSpawnPosition") ? Vec3() : e.fields.vector("spawnPosition");
         if (size_t(id) < mapEntities_) {  // others are where they were made
             const Field* m = e.fields.find("spawnOrientation.mat");
             e.axis = m ? Axis{m->vector("mat[0]", unit.x), m->vector("mat[1]", unit.y), m->vector("mat[2]", unit.z)} : unit;
@@ -564,7 +573,7 @@ void World::bringIn(const std::vector<EntityId>& ids) {
     }
     // Any entity may have been waiting for a parent among the new ones.
     for (Entity& e : entities_) {
-        if (!e.active || e.bindParent != kNoEntity) continue;
+        if (!e.active || e.loose || e.bindParent != kNoEntity) continue;
         const std::string parent = e.fields.text("bindInfo.bindParent");
         if (parent.empty()) continue;
         const Entity* p = find(parent);
@@ -892,7 +901,7 @@ bool World::bind(EntityId child, EntityId parent) {
 }
 
 void World::unbind(EntityId child) {
-    if (Entity* c = get(child)) detach(*c);
+    if (Entity* c = get(child)) detach(*c), c->loose = true;
 }
 
 // ---- Actors.
