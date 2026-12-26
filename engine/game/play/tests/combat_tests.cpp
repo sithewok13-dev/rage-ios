@@ -545,6 +545,31 @@ TEST(who_was_sent_after_the_player_sets_out_again) {
     }
 }
 
+// A level lets an enemy in and shuts the gate behind it: once the player is back it must be on his side of it.
+TEST(who_came_in_by_a_gate_that_shut_does_not_go_back_behind_it) {
+    for (const bool shut : {false, true}) {
+        Rig r;
+        const auto was = r.assets.shapes;
+        r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> {
+            return name == "test/gate" ? makeShape(boxes({{{-10, -2100, 0}, {10, 2100, 200}, 0x1}})) : was(name);
+        };
+        CHECK(r.start(guy("raider", 1000, 0, "health = 50; " + carries("weapon/pistol")) + entity("gate", "idDynamicEntity", at(800, 0, 0) + "hide = true; clipModelInfo = { clipModelName = \"test/gate\"; }")));
+        floorPaths(r, {});
+        r.game->placePlayer({-600, 0, 0}, 0);
+        const Vec3 in{500, 0, 0};
+        r.bandit("raider").errand(*r.game, &in);
+        for (int i = 0; i < 100 && r.bandit("raider").feet().x > 600; ++i) r.run(0.1f);
+        CHECK(r.bandit("raider").feet().x <= 600);
+        r.game->world().setHidden(r.game->world().find("gate")->id, !shut);
+        r.run(0.1f);
+        r.game->world().damage(r.game->world().player(), 1e6f, kNoEntity);
+        r.run(0.1f);
+        r.game->respawn();
+        const float x = r.bandit("raider").feet().x;
+        CHECK(shut ? x > 500 && x < 790 : std::fabs(x - 1000) < 5);
+    }
+}
+
 // A gate falls shut behind the player for good. Dying in the fight behind it must not lead to the outside.
 TEST(the_dead_do_not_stand_up_behind_a_shut_gate) {
     Rig r;

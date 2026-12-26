@@ -998,6 +998,7 @@ void Game::respawn() {
         // them down in one go. And who falls again in the same fight should not have done all of it for nothing.
         const float whole = float(e->fields.number("health", double(e->actor->maxHealth)));
         if (sinceBack_ >= kSoonAgain && whole < kGreat) e->actor->health = whole;
+        if (e->bindParent == kNoEntity) b->moveHome(*this);
         b->calm(*this);
         if (e->bindParent == kNoEntity) world_->setTransform(b->entity(), b->feet(), Axis::fromAngles(0, 0, 0));
     }
