@@ -41,6 +41,7 @@ const char* kUsage =
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
     "  --watch        cinematics to their end; otherwise they are skipped as soon as that is possible\n"
+    "  --careful      the bot aims at heads, hides until it is well again, and looks for a view of whom it cannot get to\n"
     "  --thrifty      the bot changes weapon when one is empty, picks up what is near after a hunt, and gets its time back\n"
     "                 when it dies\n"
     "commands\n"
@@ -262,7 +263,7 @@ public:
         options.trace = true;
         if (!game->start(options, error)) return false;
         bot = std::make_unique<Bot>(*game);
-        bot->thrifty = thrifty;
+        bot->thrifty = thrifty, bot->careful = careful;
         if (!wav.empty()) sound = std::make_unique<GameSound>(assets), sound->begin(*game);
         flush();
         return true;
@@ -360,7 +361,7 @@ public:
     GameAssets assets;
     std::unique_ptr<Game> game;
     std::unique_ptr<Bot> bot;
-    bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false;
+    bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false, careful = false;
     std::string waitingFor;  // cleared when it was logged
     double total = 0, worst = 0;
     size_t steps = 0;
@@ -407,6 +408,7 @@ int main(int argc, char** argv) {
         else if (o == "--stop") stop = true;
         else if (o == "--log") s.log = true;
         else if (o == "--thrifty") s.thrifty = true;
+        else if (o == "--careful") s.careful = true;
         else if (o == "--watch") s.watch = true;
         else if (o == "--memory") s.memory = size_t(std::atoi(next())) << 20;
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
