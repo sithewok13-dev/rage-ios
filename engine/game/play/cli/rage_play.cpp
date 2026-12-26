@@ -1026,6 +1026,8 @@ int main(int argc, char** argv) {
             const double end = s.game->seconds() + double(number(300));
             run(0.6f, {});
             while (s.game->seconds() < end && !s.game->leaving()) {
+                // The way may still be looked for.
+                for (int n = 0; n < 40 && !s.game->hud().way && s.game->playerAlive(); ++n) run(0.5f, {});
                 const HudState h = s.game->hud();
                 if (!h.way) break;
                 if (s.game->driving()) {
@@ -1033,6 +1035,10 @@ int main(int argc, char** argv) {
                     driveTo(s.game->guide().roadEnd(), end, 8);
                     for (int n = 0; n < 20 && s.game->driving(); ++n) press(&GameInput::use), run(0.3f, {});
                     run(0.6f, {});
+                } else if (atGoal() && s.game->wayOpener() != kNoEntity) {
+                    // Right into it, or it is to be used.
+                    if (!h.prompt.empty()) press(&GameInput::use), run(1, {});
+                    else along(true);
                 } else if (atGoal() && h.wayName.empty()) {
                     break;
                 } else if (atGoal()) {

@@ -23,6 +23,7 @@
 #include "engine/game/play/bandit.h"
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/loot.h"
+#include "engine/game/play/openers.h"
 #include "engine/game/play/projectile.h"
 #include "engine/game/play/floor_way.h"
 #include "engine/game/play/target.h"
@@ -223,6 +224,7 @@ public:
     };
     const std::vector<Parked>& parked() const { return parked_; }
     People* people() { return people_.get(); }
+    EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
     const WayGuide& guide() const { return guide_; }
     Story* story() { return options_.story; }
 
@@ -372,6 +374,9 @@ private:
     struct Locks {
         std::vector<FloorWay::Shut> shut;
         std::vector<std::pair<Aabb, EntityId>> keys;
+        std::vector<EntityId> doors;  // of `shut`
+        EntityId doorOn(const std::vector<Vec3>& line) const;  // the first of those that may open
+        std::vector<Aabb> open;  // where the leaves of open ones stand
         EntityId keyFor(const std::vector<Vec3>& line) const;  // the first one that whoever goes along there needs
         bool on(const std::vector<Vec3>& line, bool forGood) const;  // whether it leads through another one; or one that never opens
     };
@@ -523,6 +528,9 @@ private:
     WayGuide guide_;
     FloorWay floorWay_;
     EntityId wayKey_ = kNoEntity, wayKeyFor_ = kNoEntity;  // to be fetched first, and what for
+    EntityId wayOpener_ = kNoEntity;
+    EntityId wayDoor_ = kNoEntity, wayDoorFor_ = kNoEntity;  // one on the way that somebody has to open
+    Openers openers_;
     bool bound_ = false;
     struct Cinematic {
         EntityId camera = kNoEntity;

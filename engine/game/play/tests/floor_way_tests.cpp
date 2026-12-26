@@ -88,6 +88,8 @@ TEST(whoever_stands_on_a_lift_finds_the_way_off_it) {
 TEST(what_is_fenced_in_is_reached_as_far_as_the_fence) {
     // A cage, with walls too high to climb.
     Ground g({{{-900, -900, -50}, {900, 900, 0}}, {{190, -110, 0}, {200, 110, 200}}, {{400, -110, 0}, {410, 110, 200}}, {{190, -110, 0}, {410, -100, 200}}, {{190, 100, 0}, {410, 110, 200}}});
-    const std::vector<Vec3> w = g.find({-600, 0, 0}, {300, 0, 0});
-    CHECK(w.size() > 1 && lengthOf(w) > 800);
+    CHECK(g.find({-600, 0, 0}, {300, 0, 0}).empty());
+    g.way.clear(), g.way.seek(g.world, {300, 0, 0}, {}, {}, true);
+    for (int i = 0; i < 2000 && g.way.seeking(); ++i) g.way.step({-600, 0, 0}, 600);
+    CHECK(lengthOf(g.way.way({-600, 0, 0})) > 800);
 }

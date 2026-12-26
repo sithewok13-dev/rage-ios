@@ -103,6 +103,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     world_ = std::make_unique<World>(*assets_.decls, story ? story->jobs() : *jobs_);
     makeParts();
     if (!assets_.script.empty()) useLevelScript(*world_, assets_.script);
+    openers_.read(assets_.script);
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
     solids_->collect(*world_, assets_.shapes);
