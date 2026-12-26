@@ -993,8 +993,14 @@ int main(int argc, char** argv) {
             std::map<std::string, int> a = things.items, b = s.game->inventory().state().items;
             const float moved = length(s.game->playerFeet() - feet);
             std::printf("%8.2f  reloaded, %.0f units away\n", s.game->seconds(), double(moved));
-            if (moved > 60 || s.game->driving() != driving || is.weapon != was.weapon || is.clip != was.clip || std::fabs(is.health - was.health) > 12 || is.money != was.money || a != b)
-                fail("resume: something is different"), s.state();
+            if (moved > 60 || s.game->driving() != driving || is.weapon != was.weapon || is.clip != was.clip || std::fabs(is.health - was.health) > 12 || is.money != was.money || a != b) {
+                fail("resume: something is different");
+                std::printf("          was %s with %d in it, health %d, money %d%s; is %s with %d, health %d, money %d%s\n", was.weapon.c_str(), was.clip, int(was.health), was.money, driving ? ", driving" : "", is.weapon.c_str(), is.clip, int(is.health),
+                            is.money, s.game->driving() ? ", driving" : "");
+                for (const auto& [name, count] : a)
+                    if (b[name] != count) std::printf("          %s: was %d, is %d\n", name.c_str(), count, b[name]);
+                s.state();
+            }
         } else if (c == "layer") {
             s.game->world().changeLayers({}, {word()});
             s.step({});
