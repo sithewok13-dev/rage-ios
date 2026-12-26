@@ -34,6 +34,19 @@ std::string heldModel(DeclLibrary& decls, const Entity& e, bool* rifle = nullptr
     return {};
 }
 
+// Neither asked about nor worked on: it is over as soon as he is met.
+bool onApproach(DeclLibrary& decls, const std::string& job) {
+    const Field* d = job.empty() ? nullptr : decls.find("job", job);
+    return d && d->boolean("edit.giveAndCompleteOnApproach");
+}
+
+// Only keeps track of who to see next. Nothing in the data ends some of these, so talking to him does (a guess).
+bool onlyToMeet(const Field& job) {
+    const auto parts = job.list("edit.completion");
+    return job.text("edit.jobType") == "JOBTYPE_SIMPLE" && !parts.empty() &&
+           std::all_of(parts.begin(), parts.end(), [](const Field* c) { return c->text("completion") == "JOBCOMPLETE_JUSTDISPLAY"; });
+}
+
 }  // namespace
 
 PeopleSources peopleFromGame(std::shared_ptr<const GameData> game, std::shared_ptr<ClipLibrary> clips, DeclLibrary& decls,
@@ -242,8 +255,8 @@ void Person::heardOut(People& all, World& world) {
     if (who.empty()) return;
     std::vector<std::string> over;
     for (const auto& [job, state] : world.jobs().states()) {
-        const Field* d = state == JobState::ReadyToTurnIn ? all.decls_.find("job", job) : nullptr;
-        if (!d || d->text("edit.completeNPCName") != who) continue;
+        const Field* d = state == JobState::ReadyToTurnIn || state == JobState::Accepted ? all.decls_.find("job", job) : nullptr;
+        if (!d || (state == JobState::Accepted && !onlyToMeet(*d)) || d->text("edit.completeNPCName") != who) continue;
         const auto about = [&, name = job](const Interaction& i) { return i.job == name; };
         if (std::none_of(interactions_.list.begin(), interactions_.list.end(), about)) over.push_back(job);
     }
@@ -269,7 +282,7 @@ void Person::lineOver(People& all, World& world) {
         const Field* job = all.decls_.find("job", i->job);
         // Spelled like that. And there is nothing to ask about what only keeps track.
         if (job && (job->boolean("edit.aiAcceptImmediatly") || job->text("edit.jobType") == "JOBTYPE_DATAMANAGEMENT")) {
-            world.applyJob(i->job, JobState::Accepted);
+            world.applyJob(i->job, onApproach(all.decls_, i->job) ? JobState::Completed : JobState::Accepted);
             say(all, i->byeVo, Reason::Bye);
             return;
         }
@@ -309,6 +322,7 @@ void Person::step(People& all, World& world, const Listener& who, float dt) {
         if (news && !acting_ && !all.kept(*e).ignores && !c.item->approachVo.empty() && greeted_ != c.item->name && !speaking_ && !waiting_) {
             greeted_ = item_ = c.item->name;
             say(all, c.item->approachVo, Reason::Greeting);
+            if (c.what == TalkChoice::What::Offer && onApproach(all.decls_, c.item->job)) world.applyJob(c.item->job, JobState::Completed);
         }
     }
     if (speaking_) {
