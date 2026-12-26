@@ -914,7 +914,7 @@ void MetalRenderer::encodeScene(id<MTLCommandBuffer> cmd, MTLRenderPassDescripto
     const MTLStoreAction lastStore = target.colorAttachments[0].storeAction;
     if (twoPasses_) {
         // Those of a view may be of a kind that cannot be kept from one pass to the next.
-        const auto own = [&](id<MTLTexture>& t, MTLPixelFormat format) {
+        const auto own = [&](id<MTLTexture> __strong& t, MTLPixelFormat format) {
             if (!t || t.width != width || t.height != height) {
                 MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:width height:height mipmapped:NO];
                 d.usage = MTLTextureUsageRenderTarget, d.storageMode = MTLStorageModePrivate;
