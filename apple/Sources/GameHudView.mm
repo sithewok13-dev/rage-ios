@@ -217,6 +217,8 @@ static void put(UILabel* label, NSString* s) {
         // nothing: a cinematic has the picture to itself
     } else if (hud.driving) {
         [gear addObject:[NSString stringWithFormat:@"Boost %d%%", int(std::round(hud.boost * 100))]];
+        if (hud.vehicleMaxHealth > 0) [gear addObject:[NSString stringWithFormat:@"Vehicle %d%%", int(std::ceil(hud.vehicleHealth / hud.vehicleMaxHealth * 100))]];
+        if (hud.vehicleWeapons > 0) [gear addObject:[NSString stringWithFormat:@"%@ %@%@", text(hud.vehicleWeapon), hud.vehicleReloading ? @"-" : [NSString stringWithFormat:@"%d", hud.vehicleAmmo], hud.vehicleLock >= 1 ? @" LOCKED" : @""]];
     } else {
         if (!hud.weapon.empty()) [gear addObject:hud.ammoKinds > 1 ? [NSString stringWithFormat:@"%@, %@", text(hud.weapon), text(hud.ammo)] : text(hud.weapon)];
         if (hud.throwables > 0) [gear addObject:[NSString stringWithFormat:@"%@ %d", text(hud.throwable), hud.throwables]];

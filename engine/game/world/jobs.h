@@ -3,6 +3,7 @@
 #pragma once
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -55,6 +56,10 @@ public:
     // Whether the job can be given to the player: not taken yet, or failed, and all its preconditions hold.
     bool available(std::string_view job, const PlayerQuery& player);
 
+    // Jobs that nobody gives, by their names in lower case: those that this version of the game cannot bring to an end.
+    // Whoever has taken one keeps it.
+    void close(std::set<std::string> jobs) { closed_ = std::move(jobs); }
+
     // Adds a note and removes the one it follows. False if it was there already or its job is over.
     // `replaced` gets the removed note, or becomes empty.
     bool giveNote(std::string_view note, std::string* replaced = nullptr);
@@ -88,6 +93,7 @@ private:
     DeclLibrary& decls_;
     std::map<std::string, JobState> states_;  // by lower case name
     std::vector<std::string> notes_;
+    std::set<std::string> closed_;
 };
 
 }  // namespace rage::game

@@ -1,0 +1,455 @@
+#include "engine/game/app/menu.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace rage::app {
+namespace {
+
+using Kind = MenuRow::Kind;
+using Do = MenuCommand::Kind;
+
+MenuRow row(Kind kind, std::string title, std::string detail = {}) {
+    MenuRow r;
+    r.kind = kind, r.title = std::move(title), r.detail = std::move(detail);
+    return r;
+}
+MenuRow heading(std::string title) { return row(Kind::Heading, std::move(title)); }
+MenuRow text(std::string title, std::string detail = {}) { return row(Kind::Text, std::move(title), std::move(detail)); }
+MenuRow action(std::string title, Do what, std::string detail = {}) {
+    MenuRow r = row(Kind::Action, std::move(title), std::move(detail));
+    r.command.kind = what;
+    return r;
+}
+MenuRow opens(std::string title, MenuPage page, std::string value = {}, int number = 0) {
+    MenuRow r = row(Kind::Open, std::move(title));
+    r.page = page, r.number = number, r.value = std::move(value);
+    return r;
+}
+MenuRow toggle(std::string title, bool on, std::function<void(Settings&, bool)> set, std::string detail = {}) {
+    MenuRow r = row(Kind::Toggle, std::move(title), std::move(detail));
+    r.on = on, r.value = on ? "On" : "Off";
+    r.change = [on, set](Settings& s, int step) { set(s, step == 0 ? !on : step > 0); };
+    return r;
+}
+// In steps of `by` from low to high, shown as a percentage.
+MenuRow slider(std::string title, float value, float low, float high, float by, std::function<void(Settings&, float)> set, std::string detail = {}) {
+    MenuRow r = row(Kind::Slider, std::move(title), std::move(detail));
+    r.fraction = clampf((value - low) / (high - low), 0, 1);
+    r.value = std::to_string(int(std::lround(value * 100))) + " %";
+    r.change = [=](Settings& s, int step) { set(s, clampf(std::round(value / by + float(step)) * by, low, high)); };
+    r.slide = [=](Settings& s, float f) { set(s, clampf(std::round((low + (high - low) * clampf(f, 0, 1)) / by) * by, low, high)); };
+    return r;
+}
+MenuRow choice(std::string title, const std::vector<std::string>& names, int at, std::function<void(Settings&, int)> set, std::string detail = {}) {
+    MenuRow r = row(Kind::Choice, std::move(title), std::move(detail));
+    const int n = int(names.size());
+    at = std::clamp(at, 0, n - 1);
+    r.value = names[size_t(at)];
+    // A touch goes round; a direction stops at the end.
+    r.change = [=](Settings& s, int step) { set(s, step == 0 ? (at + 1) % n : std::clamp(at + step, 0, n - 1)); };
+    return r;
+}
+
+std::string slotName(int slot) { return "Slot " + std::to_string(slot + 1); }
+
+}  // namespace
+
+const char* Menu::tabTitle(MenuPage page) {
+    switch (page) {
+    case MenuPage::Jobs: return "Jobs";
+    case MenuPage::Map: return "Map";
+    case MenuPage::Things: return "Inventory";
+    case MenuPage::Settings: return "Settings";
+    default: return "Game";
+    }
+}
+
+const char* Menu::tabSymbol(MenuPage page) {
+    switch (page) {
+    case MenuPage::Jobs: return "list.bullet.rectangle";
+    case MenuPage::Map: return "map.fill";
+    case MenuPage::Things: return "bag.fill";
+    case MenuPage::Settings: return "slider.horizontal.3";
+    default: return "gamecontroller.fill";
+    }
+}
+
+void Menu::open(MenuFacts facts, const Settings& settings, MenuPage at) {
+    facts_ = std::move(facts);
+    settings_ = settings;
+    open_ = true;
+    tabs_ = {MenuPage::Game};
+    if (facts_.mission) tabs_.insert(tabs_.end(), {MenuPage::Jobs, MenuPage::Map, MenuPage::Things});
+    tabs_.push_back(MenuPage::Settings);
+    const bool tab = std::find(tabs_.begin(), tabs_.end(), at) != tabs_.end();
+    stack_.clear();
+    go(tab ? at : MenuPage::Game);
+    if (!tab && at > MenuPage::Settings) go(at);
+}
+
+void Menu::update(MenuFacts facts) {
+    facts_ = std::move(facts);
+    if (open_) build();
+}
+
+int Menu::tab() const {
+    if (stack_.empty()) return 0;
+    const auto it = std::find(tabs_.begin(), tabs_.end(), stack_.front().page);
+    return it == tabs_.end() ? 0 : int(it - tabs_.begin());
+}
+
+void Menu::go(MenuPage page, int number) {
+    stack_.push_back({page, number, -1});
+    build();
+}
+
+// The rows of the page on top, with the focus on one that can have it.
+void Menu::build() {
+    rows_.clear();
+    const Place place = stack_.back();
+    const auto add = [this](MenuRow r) { rows_.push_back(std::move(r)); };
+    switch (place.page) {
+    case MenuPage::Game: {
+        title_ = facts_.playing ? (facts_.place.empty() ? "Paused" : facts_.place) : "Rage";
+        const int latest = latestSlot(facts_.slots);
+        if (facts_.playing) {
+            add(action("Resume", Do::Resume));
+            rows_.back().primary = true;
+        } else if (latest >= 0 && facts_.story) {
+            add(action("Continue", Do::Continue, slotName(latest) + ": " + facts_.slotTitle[size_t(latest)] + ", " + facts_.slotDetail[size_t(latest)]));
+            rows_.back().primary = true, rows_.back().command.slot = latest;
+        }
+        if (facts_.campaign) {
+            add(action("Save now", Do::SaveNow, facts_.canSave ? "In " + slotName(facts_.slot) + ". The game also saves by itself." : "Not in a fight, in the air or in the middle of something."));
+            rows_.back().enabled = facts_.canSave;
+            if (facts_.justSaved) rows_.back().value = "Saved";
+            add(action("Go back to the last save", Do::LastSave));
+            rows_.back().enabled = facts_.slots[size_t(facts_.slot)].good;
+            rows_.back().ask = "Go back to the last save?", rows_.back().answer = "Go back";
+        } else if (facts_.mission) {
+            add(action("Start the mission over", Do::Restart));
+            rows_.back().ask = "Start the mission over?", rows_.back().answer = "Start over";
+        }
+        if (facts_.story) {
+            add(opens("New game", MenuPage::NewGame));
+            rows_.back().primary = !facts_.playing && latest < 0;
+            add(opens("Saved games", MenuPage::Slots));
+        }
+        if (!facts_.levels.empty()) add(opens("Choose a level", MenuPage::Levels));
+        else add(action("Add your game files", Do::CheckFiles, "How to get them onto this device"));
+        add(opens("Help and log", MenuPage::Help));
+        if (!facts_.notice.empty()) {
+            add(text(facts_.notice));
+            add(action("Share the log", Do::ShareLog));
+        }
+        if (!facts_.storyProblem.empty()) add(text("Files", facts_.storyProblem));
+        break;
+    }
+    case MenuPage::Jobs: {
+        title_ = "Jobs";
+        using State = JournalJob::State;
+        if (!facts_.journal.next.empty()) add(heading("Next")), add(text(facts_.journal.next));
+        bool open = false, done = false;
+        for (const JournalJob& j : facts_.journal.jobs) {
+            if (j.state != State::Done && !open) open = true, add(heading("Under way"));
+            if (j.state == State::Done && !done) done = true, add(heading("Done"));
+            add(text(j.title, j.state == State::Done ? "" : j.text));  // what is over is only a list
+            if (j.state == State::HandIn) rows_.back().value = "Hand it in";
+            rows_.back().on = j.state == State::Done;
+        }
+        if (rows_.empty()) add(text("No jobs yet", "People who need something done will offer you some."));
+        break;
+    }
+    case MenuPage::Map:
+        title_ = "Map";
+        if (facts_.map) add(row(Kind::Map, facts_.place));
+        else add(text("There is no map of this place", facts_.journal.next));
+        break;
+    case MenuPage::Things: {
+        title_ = "Inventory";
+        if (facts_.workbench) add(action("Workbench", Do::Workbench, "Make things from what you have found"));
+        std::string group;
+        for (const MenuFacts::Thing& t : facts_.things) {
+            if (t.group != group) add(heading(group = t.group));
+            MenuRow r = t.usable ? action(t.title, Do::UseThing, t.use) : text(t.title);
+            r.value = t.detail, r.on = t.held, r.command.item = t.item;
+            add(std::move(r));
+        }
+        if (rows_.empty()) add(text("Nothing yet"));
+        break;
+    }
+    case MenuPage::Settings:
+        title_ = "Settings";
+        add(opens("Controls", MenuPage::Controls));
+        add(opens("Sound and subtitles", MenuPage::Sound));
+        add(opens("Picture", MenuPage::Picture));
+        add(opens("Difficulty", MenuPage::Difficulty, facts_.difficulties[size_t(std::clamp(settings_.difficulty, 0, 3))]));
+        break;
+    case MenuPage::Controls: {
+        title_ = "Controls";
+        const auto speed = [&](const char* name, float Settings::*what, const char* detail) {
+            add(slider(name, settings_.*what, Settings::kSlowest, Settings::kFastest, 0.05f, [what](Settings& s, float v) { s.*what = v; }, detail));
+        };
+        speed("Look speed", &Settings::touchSpeed, "By touch");
+        speed("Controller look speed", &Settings::stickSpeed, "With the right stick");
+        speed("Speed while aiming", &Settings::aimSpeed, "Times the look speed");
+        add(toggle("Invert up and down", settings_.invertLook, [](Settings& s, bool on) { s.invertLook = on; }));
+        add(choice("Aim assist", {"Off", "Slight", "Normal", "Strong"}, int(settings_.assist), [](Settings& s, int i) { s.assist = Assist(i); }, "Bends shots that nearly hit"));
+        add(toggle("Left-handed", settings_.leftHanded, [](Settings& s, bool on) { s.leftHanded = on; }, "The stick on the right, the buttons on the left"));
+        add(slider("Size of the buttons", settings_.buttonSize, Settings::kSmallest, Settings::kLargest, 0.05f, [](Settings& s, float v) { s.buttonSize = v; }));
+        add(toggle("Vibration", settings_.vibration, [](Settings& s, bool on) { s.vibration = on; }, "Of the phone, or of the controller"));
+        break;
+    }
+    case MenuPage::Sound: {
+        title_ = "Sound and subtitles";
+        const auto volume = [&](const char* name, float Settings::*what) {
+            add(slider(name, settings_.*what, 0, 1, 0.05f, [what](Settings& s, float v) { s.*what = v; }));
+        };
+        volume("Music", &Settings::music);
+        volume("Effects", &Settings::effects);
+        volume("Voices", &Settings::voices);
+        add(toggle("Subtitles", settings_.subtitles, [](Settings& s, bool on) { s.subtitles = on; }));
+        break;
+    }
+    case MenuPage::Picture: {
+        title_ = "Picture";
+        std::vector<std::string> rates{"30", "60"};
+        std::vector<int> each{30, 60};
+        if (facts_.displayRate > 60) rates.push_back("120"), each.push_back(120);
+        int at = 0;
+        while (at + 1 < int(each.size()) && each[size_t(at)] < settings_.framesPerSecond) ++at;
+        add(choice("Frames per second", rates, at, [each](Settings& s, int i) { s.framesPerSecond = each[size_t(i)]; }, "30 keeps the phone cooler and lasts longer"));
+        add(choice("Resolution", {"Automatic", "Full", "High", "Medium", "Low"}, int(settings_.picture), [](Settings& s, int i) { s.picture = Picture(i); },
+                   "Automatic: as fine as the frame rate allows"));
+        add(toggle("Show the frame rate", settings_.showFrameRate, [](Settings& s, bool on) { s.showFrameRate = on; }));
+        break;
+    }
+    case MenuPage::Difficulty:
+    case MenuPage::NewDifficulty: {
+        const bool fresh = place.page == MenuPage::NewDifficulty;
+        title_ = "Difficulty";
+        for (int i = 0; i < Settings::kDifficulties; ++i) {
+            MenuRow r = action(facts_.difficulties[size_t(i)], fresh ? Do::NewGame : Do::Settings);
+            r.on = i == settings_.difficulty;
+            r.change = [i](Settings& s, int step) { if (step == 0) s.difficulty = i; };
+            r.command.slot = place.number;
+            if (fresh && facts_.slots[size_t(place.number)].there) r.ask = "Start a new game in " + slotName(place.number) + "?\nWhat is saved there is lost.", r.answer = "New game";
+            add(std::move(r));
+        }
+        if (fresh) add(toggle("With the opening", settings_.opening, [](Settings& s, bool on) { s.opening = on; }, "Wake up in the Ark and ride along, about five minutes. Without it the game starts at the first talk."));
+        add(text("", fresh ? "It can be changed at any time in the settings." : "How hard you are hit changes at once, the habits of enemies when they next appear."));
+        break;
+    }
+    case MenuPage::Slots:
+    case MenuPage::NewGame: {
+        const bool fresh = place.page == MenuPage::NewGame;
+        title_ = fresh ? "New game: where to save it" : "Saved games";
+        for (int i = 0; i < kSaveSlots; ++i) {
+            const SaveSlot& s = facts_.slots[size_t(i)];
+            MenuRow r = opens(slotName(i), fresh ? MenuPage::NewDifficulty : MenuPage::Slot, {}, i);
+            r.detail = !s.there ? "Empty" : s.good ? facts_.slotTitle[size_t(i)] + ", " + facts_.slotDetail[size_t(i)] : "It cannot be read: " + s.problem;
+            if (facts_.campaign && i == facts_.slot) r.value = "Playing";
+            if (!fresh && !s.there && !facts_.campaign) r.enabled = false;
+            add(std::move(r));
+        }
+        break;
+    }
+    case MenuPage::Slot: {
+        const SaveSlot& s = facts_.slots[size_t(place.number)];
+        const bool playing = facts_.campaign && place.number == facts_.slot;
+        title_ = slotName(place.number);
+        if (s.good) add(text(facts_.slotTitle[size_t(place.number)], facts_.slotDetail[size_t(place.number)]));
+        else if (s.there) add(text("It cannot be read", s.problem));
+        else add(text("Empty"));
+        MenuRow go = action("Play this one", playing ? Do::LastSave : Do::Continue);
+        go.command.slot = place.number, go.enabled = s.good && facts_.story;
+        if (facts_.playing) go.ask = playing ? "Go back to the last save?" : "Leave this game and play the one in " + title_ + "?", go.answer = playing ? "Go back" : "Play it";
+        add(std::move(go));
+        if (facts_.campaign) {
+            MenuRow save = action("Save the game here", playing ? Do::SaveNow : Do::SaveTo, facts_.canSave ? "" : "Not in a fight, in the air or in the middle of something.");
+            save.command.slot = place.number, save.enabled = facts_.canSave;
+            if (facts_.justSaved && playing) save.value = "Saved";
+            if (s.there && !playing) save.ask = "Save over what is in " + title_ + "?", save.answer = "Save";
+            add(std::move(save));
+        }
+        MenuRow erase = action("Delete", Do::Delete, playing ? "Not while it is played." : "");
+        erase.command.slot = place.number, erase.enabled = s.there && !playing, erase.danger = true;
+        erase.ask = "Delete the game in " + title_ + "?", erase.answer = "Delete";
+        add(std::move(erase));
+        break;
+    }
+    case MenuPage::Levels: {
+        title_ = "Levels";
+        for (size_t i = 0; i < facts_.levels.size(); ++i) {
+            add(action(facts_.levels[i], Do::Level));
+            rows_.back().command.number = int(i);
+        }
+        add(action("Test level (built in)", Do::TestLevel));
+        break;
+    }
+    case MenuPage::Help: {
+        title_ = "Help and log";
+        MenuRow m = action("Show measurements", Do::Measurements, "Frame times, memory and draws, over the picture");
+        m.on = facts_.measurements;
+        add(std::move(m));
+        add(action("Share the log", Do::ShareLog, "A small text file about how the app ran. Nothing personal."));
+        add(action("Check the files again", Do::CheckFiles));
+        rows_.back().enabled = !facts_.playing;
+        if (!facts_.help.empty()) add(text("Files", facts_.help));
+        add(heading("Controller, on foot"));
+        add(text("Left stick, right stick", "Move, look. Press the left one to run, the right one to strike."));
+        add(text("Right trigger, left trigger", "Fire, aim"));
+        add(text("A, B, X, Y", "Jump, crouch, reload, use"));
+        add(text("Right shoulder, left shoulder", "Next weapon, throw"));
+        add(text("D-pad", "Up: bandage. Down: previous weapon. Left: ammunition. Right: what to throw."));
+        add(heading("Controller, in a vehicle"));
+        add(text("Right trigger, left trigger", "Accelerate; brake and go back"));
+        add(text("A, B or X, Y", "Boost, handbrake, get out. D-pad up: back on the wheels."));
+        add(heading("Controller, anywhere"));
+        add(text("Menu, Options", "This menu, the inventory. The shoulder buttons change the page."));
+        break;
+    }
+    case MenuPage::Confirm: {
+        title_ = "Are you sure?";
+        add(text(asked_.ask));
+        MenuRow yes = asked_;
+        yes.kind = Kind::Action, yes.title = asked_.answer, yes.detail.clear(), yes.value.clear(), yes.ask.clear(), yes.on = false, yes.danger = true, yes.primary = false;
+        add(std::move(yes));
+        add(action("Cancel", Do::None));
+        break;
+    }
+    }
+    // Where it was, or the first that does something.
+    int& focus = stack_.back().focus;
+    focus = std::min(focus, int(rows_.size()) - 1);
+    if (focus >= 0 && rows_[size_t(focus)].focusable()) return;
+    if (place.page == MenuPage::Confirm) {
+        focus = int(rows_.size()) - 1;
+        return;
+    }
+    int first = -1;
+    for (int i = 0; i < int(rows_.size()) && focus < 0; ++i) {
+        const MenuRow& r = rows_[size_t(i)];
+        if (!r.focusable()) continue;
+        if (first < 0) first = i;
+        // The one that is chosen, where one is.
+        if ((place.page == MenuPage::Difficulty || place.page == MenuPage::NewDifficulty) ? r.on && r.kind == Kind::Action : r.enabled && r.kind != Kind::Text) focus = i;
+    }
+    if (focus < 0 || !rows_[size_t(focus)].focusable()) focus = first;
+    // Lists to read start at the top.
+    if (place.page == MenuPage::Jobs || place.page == MenuPage::Things) focus = first;
+}
+
+MenuCommand Menu::changed() {
+    build();
+    MenuCommand c;
+    c.kind = Do::Settings;
+    return c;
+}
+
+MenuCommand Menu::resume() {
+    MenuCommand c;
+    if (!facts_.playing) return c;
+    open_ = false;
+    c.kind = Do::Resume;
+    return c;
+}
+
+MenuCommand Menu::press(int i) {
+    if (!open_ || i < 0 || i >= int(rows_.size())) return {};
+    const MenuRow r = rows_[size_t(i)];
+    if (!r.focusable()) return {};
+    stack_.back().focus = i;
+    if (!r.enabled) return {};
+    if (page() == MenuPage::Confirm && r.command.kind == Do::None) {
+        stack_.pop_back();
+        build();
+        return {};
+    }
+    switch (r.kind) {
+    case Kind::Open: go(r.page, r.number); return {};
+    case Kind::Toggle:
+    case Kind::Choice:
+        if (!r.change) return {};
+        r.change(settings_, 0);
+        return changed();
+    case Kind::Action: break;
+    default: return {};
+    }
+    if (!r.ask.empty()) {
+        asked_ = r;
+        go(MenuPage::Confirm);
+        return {};
+    }
+    if (r.change) r.change(settings_, 0);
+    if (r.command.kind == Do::Resume) return resume();
+    // The question is answered: what it was about is one page down.
+    if (page() == MenuPage::Confirm) stack_.pop_back();
+    build();
+    return r.command;
+}
+
+MenuCommand Menu::slide(int i, float fraction) {
+    if (!open_ || i < 0 || i >= int(rows_.size()) || !rows_[size_t(i)].slide) return {};
+    stack_.back().focus = i;
+    const Settings before = settings_;
+    const auto set = rows_[size_t(i)].slide;
+    set(settings_, fraction);
+    return settings_ == before ? MenuCommand() : changed();
+}
+
+MenuCommand Menu::step(int i, int by) {
+    if (!open_ || i < 0 || i >= int(rows_.size())) return {};
+    const MenuRow& r = rows_[size_t(i)];
+    if (!r.enabled || !r.change || r.kind == Kind::Action) return {};
+    const Settings before = settings_;
+    const auto change = r.change;
+    change(settings_, by);
+    return settings_ == before ? MenuCommand() : changed();
+}
+
+void Menu::pickTab(int tab) {
+    if (!open_ || tab < 0 || tab >= int(tabs_.size())) return;
+    if (tab == this->tab() && stack_.size() == 1) return;
+    stack_.clear();
+    go(tabs_[size_t(tab)]);
+}
+
+MenuCommand Menu::back() {
+    if (!open_) return {};
+    if (stack_.size() > 1) {
+        stack_.pop_back();
+        build();
+        return {};
+    }
+    return resume();
+}
+
+void Menu::moveFocus(int by) {
+    const int n = int(rows_.size());
+    for (int i = focus() + by; i >= 0 && i < n; i += by)
+        if (rows_[size_t(i)].focusable()) {
+            stack_.back().focus = i;
+            return;
+        }
+}
+
+MenuCommand Menu::key(MenuKey key) {
+    if (!open_) return {};
+    const int tabs = int(tabs_.size());
+    switch (key) {
+    case MenuKey::Up: moveFocus(-1); return {};
+    case MenuKey::Down: moveFocus(1); return {};
+    case MenuKey::Left: return step(focus(), -1);
+    case MenuKey::Right: return step(focus(), 1);
+    case MenuKey::Accept: return press(focus());
+    case MenuKey::Back: return back();
+    case MenuKey::NextTab: pickTab((tab() + 1) % tabs); return {};
+    case MenuKey::PreviousTab: pickTab((tab() + tabs - 1) % tabs); return {};
+    case MenuKey::Close: return resume();
+    }
+    return {};
+}
+
+}  // namespace rage::app

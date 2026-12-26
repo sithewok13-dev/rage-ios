@@ -2,9 +2,16 @@
 #pragma once
 #import <UIKit/UIKit.h>
 
+#include "engine/game/app/pad_keys.h"
+
 @interface PanelView : UIView
 - (void)setTitle:(NSString*)title body:(NSString*)body;
 - (void)appendBody:(NSString*)text;
 - (void)removeButtons;
 - (void)addButton:(NSString*)title primary:(BOOL)primary action:(void (^)(void))action;
+
+// With a controller: which button it is on, and what it does.
+@property(nonatomic) BOOL showsFocus;
+- (void)key:(rage::app::MenuKey)key;
+- (void)push:(CGPoint)stick dt:(float)dt;  // through the text
 @end

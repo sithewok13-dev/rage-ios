@@ -20,6 +20,11 @@ public:
     void timer(World& world, Entity& self, int, EntityId activator) override { go(world, self, activator); }
     void state(StateIo& io) override { io.io(armed_), io.io(spent_), io.io(next_); }
     bool idle() const override { return !armed_ || spent_; }
+    // Doctor Kvasir has one trigger for each of his visitor's errands, and their scenes are in layers. That it works
+    // again only then is a guess.
+    void cameBack(World&, Entity&, bool newTargets) override {
+        if (newTargets) spent_ = false;
+    }
 
 protected:
     // Asked before the trigger counts as used.

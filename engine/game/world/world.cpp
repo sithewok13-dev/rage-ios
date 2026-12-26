@@ -368,6 +368,16 @@ bool World::restore(const SavedState& saved, std::string& problem) {
             if (e.logic) e.logic->resumed(*this, e);
             if (e.script) e.script->resumed(*this, e);
         }
+    if (resume) return true;
+    for (size_t i = 0; i < mapEntities_; ++i) {
+        Entity& e = entities_[i];
+        if (!kept[i] || !e.logic) continue;
+        const bool came = std::any_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) {
+            const Entity* to = find(t);
+            return to && to->active && !kept[size_t(to->id)];
+        });
+        e.logic->cameBack(*this, e, came);
+    }
     return true;
 }
 
@@ -583,6 +593,8 @@ EntityId World::spawnPlayer(std::string_view start) {
     const Entity* at = nullptr;
     if (!start.empty()) {
         at = find(start);
+        // Some transitions name a place without the number at its end.
+        if (!at) at = find(std::string(start) + "_1");
         if (at && at->className != "idPlayerStart") at = nullptr;
     } else {
         // The one for arriving on foot if there is one, as defaultPlayerStart() chooses.
@@ -976,6 +988,7 @@ void World::itemTaken(EntityId id) {
     const Entity* item = get(id);
     if (!item || !item->active) return;
     const Vec3 at = item->origin;
+    if (item->script) get(id)->script->use(*this, *get(id), player_);
     if (item->fields.boolean("triggerTargets")) activateTargets(*item, player_);
     remove(id);
     for (EntityId t : touchable_) {

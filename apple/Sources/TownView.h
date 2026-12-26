@@ -1,0 +1,17 @@
+// Shows a shop, the workbench or a game for money: every widget of its page is a native control at its place. See
+// engine/game/town/screen.h.
+#pragma once
+#import <GameController/GameController.h>
+#import <UIKit/UIKit.h>
+
+#include "engine/game/town/screen.h"
+
+@interface TownView : UIView
+// Where the pictures of things come from: the folder with the game's files.
+- (void)setGameFolder:(NSString*)folder;
+// Every frame, with null while there is no screen; the view comes and goes by itself. `pad` may be null.
+- (void)show:(rage::game::Screen*)screen pad:(GCExtendedGamepad*)pad dt:(float)dt;
+@property(nonatomic, readonly) BOOL showing;
+@property(nonatomic) BOOL usingPad;  // marks what the controller is on
+@property(nonatomic, copy) void (^onTouch)(void);
+@end

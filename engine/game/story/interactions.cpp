@@ -64,6 +64,12 @@ Interactions readInteractions(const Field& decl) {
         i.progressVo = f->text("interactionJobVO.jobInProgressVO");
         i.completeVo = f->text("interactionJobVO.jobCompleteVO");
         i.trigger = f->text("messageTriggerEnt");
+        i.gameState = lowerName(f->text("interactionGameStateIntDecl"));
+        i.noShop = f->boolean("forceNoMerchant");
+        for (const Field* o : f->list("oneOffClothesInteraction.clothingData"))
+            if (const std::string item = lowerName(o->text("clothing")); !item.empty()) i.outfits.push_back({item, o->text("responseVO")});
+        for (const std::string& c : f->names("raceCircuits")) i.circuits.push_back(lowerName(c));
+        i.outfitJob = lowerName(f->text("oneOffClothesInteraction.jobToSetReady"));
         i.available = readConditions(*f, "isAvailableCondition");
         i.expired = readConditions(*f, "hasExpiredCondition");
         i.expiredOnAny = f->boolean("expiredOnAny");
@@ -77,6 +83,14 @@ bool byApproach(DeclLibrary& decls, const std::string& job) {
     return d && d->boolean("edit.giveAndCompleteOnApproach");
 }
 
+void markElsewhere(Interactions& all, DeclLibrary& decls, const std::string& npcName) {
+    for (Interaction& i : all.list) {
+        const Field* job = i.job.empty() || !i.completeVo.empty() ? nullptr : decls.find("job", i.job);
+        const std::string who = job ? job->text("edit.completeNPCName") : "";
+        i.elsewhere = !who.empty() && who != npcName;
+    }
+}
+
 TalkChoice chooseTalk(const Interactions& all, JobLog& jobs, const PlayerQuery& player, const std::set<std::string>& heard) {
     using What = TalkChoice::What;
     for (const Interaction& i : all.list) {
@@ -85,9 +99,10 @@ TalkChoice chooseTalk(const Interactions& all, JobLog& jobs, const PlayerQuery& 
         if (!i.expired.empty() && (i.expiredOnAny ? std::any_of(i.expired.begin(), i.expired.end(), holds)
                                                   : std::all_of(i.expired.begin(), i.expired.end(), holds)))
             continue;
+        if (!i.outfits.empty() && jobs.state(i.outfitJob) == JobState::Accepted) return {What::Outfits, &i};
         if (!i.job.empty()) {
             const JobState s = jobs.state(i.job);
-            if (s == JobState::Accepted) {
+            if (s == JobState::Accepted || (s == JobState::ReadyToTurnIn && i.elsewhere)) {
                 if (!i.progressVo.empty()) return {What::Progress, &i};
             } else if (s == JobState::ReadyToTurnIn) {
                 return {What::Complete, &i};
@@ -95,7 +110,7 @@ TalkChoice chooseTalk(const Interactions& all, JobLog& jobs, const PlayerQuery& 
                 return {What::Offer, &i};
             }
         }
-        if (!i.messageVo.empty() && !(i.messageOnce && heard.count(i.name))) return {What::Message, &i};
+        if ((!i.messageVo.empty() || !i.trigger.empty()) && !(i.messageOnce && heard.count(i.name))) return {What::Message, &i};
     }
     return {};
 }
