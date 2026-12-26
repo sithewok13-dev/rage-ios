@@ -24,6 +24,7 @@
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/loot.h"
 #include "engine/game/play/projectile.h"
+#include "engine/game/play/target.h"
 #include "engine/game/play/way_guide.h"
 #include "engine/game/story/people.h"
 #include "engine/game/vehicle/chase_camera.h"
@@ -163,6 +164,7 @@ public:
     bool playerCrouching() const { return crouching_; }
     bool playerGrounded() const { return motion_.grounded; }
     bool riding() const { return !ride_.empty(); }
+    bool seated() const { return seat_ != nullptr; }
     bool driving() const { return car_ && car_->driven; }
     // The vehicle that the player has in this level, if any.
     struct Car {
@@ -228,7 +230,23 @@ public:
     Bandit* bodyOn(Vec3 a, Vec3 b, BodyHit& hit, EntityId except);
     bool playerOn(Vec3 a, Vec3 b, float width, float* along = nullptr) const;
     // `damage` before what the place it hit makes of it.
-    void strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by);
+    void strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by, uint32_t kinds = kHarmHealth);
+    // The HarmKinds of what is striking somebody just now, for whoever is told of it.
+    uint32_t harmKinds() const { return harmKinds_; }
+    // The machines that can be hit; see part.h.
+    const std::vector<Target*>& targets() const { return targets_; }
+    struct TargetHit {
+        float fraction = 1;
+        Vec3 normal;
+    };
+    Target* targetOn(Vec3 a, Vec3 b, TargetHit& hit, EntityId except = kNoEntity) const;
+    void strikeTarget(Target& what, const Harm& harm, Vec3 at, Vec3 direction, EntityId by);
+    // The player's shot of a weapon that hits at once, from any place: people, machines and walls, with all that shows.
+    // `spread` is the half angle of its cone. Gives where the first pellet ended.
+    Vec3 fireRays(const WeaponDef& weapon, Vec3 from, Vec3 direction, float spread);
+    // The same of an enemy that is no Bandit: hits the player or what is behind him. True if it hit.
+    bool shootAtPlayer(const WeaponDef& weapon, Vec3 from, Vec3 direction, EntityId by);
+    Vec3 assisted(Vec3 from, Vec3 direction) const;  // bent towards somebody close to it, as far as GameOptions says
     void explode(const ProjectileDef& def, Vec3 at, EntityId by);
     void caught(const ProjectileDef& def);  // the player has it back
     bool coverTaken(Vec3 spot, EntityId by) const;
@@ -242,18 +260,21 @@ public:
     void hush(uint64_t owner);                                       // stops all of its sounds
     void music(const std::string& name, bool loop);                  // instead of what is playing
     // A shot through the level from a to b that was already found to miss or hit the player.
-    void impact(const TraceHit& hit, bool quiet = false);
+    void impact(const TraceHit& hit, bool quiet = false, bool mark = true);  // mark: a hole stays there
     void tracer(Vec3 from, Vec3 to);
     void flash(Vec3 at, float size);
+    void glow(Vec3 at, float size, Vec4 tint, float seconds);  // light that fades, in any colour
+    void puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds);
     void blood(Vec3 at, Vec3 away);
     void noise(Vec3 at, float radius, const Bandit* by);
     void log(const std::string& line);
 
 private:
     struct Effect {
-        enum class Kind : uint8_t { Flash, Tracer, Dust, Spark, Blood, Mark } kind;
+        enum class Kind : uint8_t { Flash, Tracer, Dust, Spark, Blood, Mark, Glow, Puff } kind;
         Vec3 at, to;  // `to` is the end of a tracer, and a velocity or normal for others
         float age = 0, life = 1, size = 1;
+        Vec4 tint{};  // of Glow and Puff
     };
     struct Pickup {
         EntityId entity;
@@ -317,6 +338,9 @@ private:
     std::unique_ptr<LevelSolids> solids_;
     std::vector<std::unique_ptr<GamePart>> parts_;
     GamePart* director_ = nullptr;  // whose view it is; null: the player's
+    GamePart* seat_ = nullptr;      // where the player sits; null: nowhere
+    std::vector<Target*> targets_;
+    uint32_t harmKinds_ = kHarmHealth;
     std::vector<std::unique_ptr<Bandit>> bandits_;
     std::unordered_map<EntityId, Bandit*> banditOf_;
     std::mt19937 rng_;

@@ -57,10 +57,14 @@ bool readProjectile(DeclLibrary& decls, const std::string& name, ProjectileDef& 
         out.speed = std::max(50.0f, float(g->number("maxSpeed", 1500)));
         out.bounceSound = g->text("bounceSound");
     }
-    if (const Field* d = edit(decls, "damage", p->text("damageDecl"))) out.damage = float(d->number("maxDamage"));
+    if (edit(decls, "damage", p->text("damageDecl"))) {
+        const Harm h = readHarm(decls, p->text("damageDecl"));
+        out.damage = h.damage, out.harm = h.kinds;
+    }
     if (const Field* d = edit(decls, "damage", p->text("splashDamageDecl"))) {
         out.blast = float(d->number("maxDamage")), out.blastRadius = clampf(float(d->number("radius")), 0, 4000);
         out.blastOnPlayer = float(d->number("playerDamageScale", 1));
+        out.blastHarm = readHarm(decls, p->text("splashDamageDecl")).kinds;
         out.sparesFriends = d->boolean("ignoreFriendlyFire");
     }
     if (const Field* e = edit(decls, "entitydef", info->text("entityDef"))) {

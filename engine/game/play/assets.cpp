@@ -245,6 +245,13 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             }
             for (const std::string& part : needs.hidden) hidden.insert(lowerName(needs.models[0] + " " + part));
         }
+        if (edit && (e.className == "idDropShip" || e.className == "idDrone" || e.className == "idTurret" || e.className == "idProp_WeaponStatic")) {
+            const Field fields = fieldsFrom(edit);
+            AssetWishes wishes;
+            for (auto* wish : {wishDropShip, wishDrone, wishEnemyTurret, wishMountedGun}) wish(e.className, fields, *out.decls, wishes);
+            wanted.insert(wishes.models.begin(), wishes.models.end());
+            for (const std::string& p : wishes.props) out.props[p] = kNone;
+        }
         if (e.className == "idAnimCamera") wanted.insert(lowerName(e.renderModel));
         if (e.className == "idProp_Moveable" && edit) {
             const std::string item = lowerName(fieldsFrom(edit).text("inventoryDecl"));

@@ -27,6 +27,7 @@ struct ProjectileDef {
     float damage = 0;                  // to what it touches
     float blast = 0, blastRadius = 0;  // to everyone around when it goes off
     float blastOnPlayer = 1;           // factor on it
+    uint32_t harm = 1, blastHarm = 1;  // HarmKinds of each; see target.h
     bool sparesFriends = false;        // bandits' own do not hurt bandits
     float fuse = 3, bounce = 0.3f;
     std::string model;                 // a static model of the game
