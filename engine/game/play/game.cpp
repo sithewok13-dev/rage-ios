@@ -163,6 +163,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     }
     if (story ? !story->entered(*world_) : world_->spawnPlayer(assets_.playerStart) == kNoEntity && world_->spawnPlayer() == kNoEntity)
         return error = assets_.map + ": no place to start", false;
+    if (!world_->stateProblem().empty()) log("the level starts anew: " + world_->stateProblem());
     {
         Entity& self = *world_->get(world_->player());
         placePlayer(self.origin, std::atan2(self.axis.x.y, self.axis.x.x));
@@ -173,7 +174,8 @@ bool Game::start(const GameOptions& options, std::string& error) {
         if (e.present() && joins(e)) {
             bandits_.push_back(std::make_unique<Bandit>(*this, e));
             banditOf_[e.id] = bandits_.back().get();
-            if (e.id > world_->player()) bandits_.back()->wasSent();  // it came in the game that was loaded
+            // It came in the game that was loaded: made then, or shown.
+            if (e.id > world_->player() || e.fields.boolean("flags.hide") || e.fields.boolean("hide")) bandits_.back()->wasSent();
             if (e.actor->dead) bandits_.back()->lie(*this), bandits_.back()->searched = searched_.count(e.name) != 0;
         }
     mix();
