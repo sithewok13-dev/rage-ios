@@ -758,6 +758,7 @@ void Game::useThings(const GameInput& in) {
         if (loot_.search(*world_, e->def, *e, rng_, items)) {
             // In a level that does not say, a few rounds.
             if (items.empty() && loot_.empty()) items.push_back({gun_.def().ammo, b->weapon().melee ? 4 : 8});
+            shareRounds(items);
             take(items);
         }
     }

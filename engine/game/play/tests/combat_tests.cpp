@@ -183,6 +183,40 @@ TEST(the_inventory_counts_and_comes_back) {
     CHECK(r.game->gun().def().name == "weapon/pump" && r.game->gun().clip() == 4 && r.game->hud().throwables == 3);
 }
 
+// Of rounds that fit none of the player's guns half are for the one in his hands, but only when he is low there.
+TEST(the_dead_have_rounds_for_the_gun_that_is_there) {
+    const auto search = [](int had, const std::string& carried, int count, bool owns, std::string* said = nullptr) {
+        Rig r;
+        stock(r);
+        r.files["weapon/weapon/settlermachinegun"] =
+            "{ edit = { displayName = \"Chatter\"; initialAmmoDecl = \"ammo/m\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"ammo/m\"; clipSize = 30; } } } }";
+        r.files["ammo/ammo/m"] = "{ edit = { displayName = \"Belts\"; projectileDecl = \"r\"; } }";
+        Inventory bag;
+        bag.give(*r.assets.decls, "weapon/pistol");
+        if (owns) bag.give(*r.assets.decls, "weapon/settlermachinegun");
+        bag.set("ammo/a", had);
+        GameOptions o;
+        o.inventory = bag.state();
+        CHECK(r.start(entity("guy", "idAI2", at(600, 0, 0) + facing(1, 0) +
+                                                 "startingInventory = { num = 2; item[0] = { inventoryDecl = \"weapon/club\"; } item[1] = { inventoryDecl = \"" + carried + "\"; lootable = true; count = " +
+                                                 std::to_string(count) + "; } }"), o));
+        r.game->world().damage(r.bandit("guy").entity(), 1e6f, r.game->world().player());
+        r.run(1.5);
+        r.game->placePlayer({570, 0, 0}, 0);
+        r.run(0.3);
+        if (said) *said = r.game->hud().text;
+        return std::pair(r.game->inventory().count("ammo/a") - had, r.game->inventory().count("ammo/m"));
+    };
+    std::string said;
+    CHECK(search(0, "ammo/m", 20, false, &said) == std::pair(10, 10));
+    CHECK(said.find("Chatter") != std::string::npos && said.find("Wellspring") != std::string::npos);
+    CHECK(search(0, "ammo/m", 5, false) == std::pair(6, 3));       // a magazine at least
+    CHECK(search(6, "ammo/m", 20, false, &said) == std::pair(0, 20));  // six in it and six more: enough
+    CHECK(search(0, "ammo/m", 20, true, &said) == std::pair(0, 20));   // it fits
+    CHECK(said.find("Wellspring") == std::string::npos);
+    CHECK(search(0, "ammo/a", 4, false) == std::pair(4, 0));
+}
+
 TEST(loot_goes_by_kind_and_chance) {
     Rig r;
     stock(r);
