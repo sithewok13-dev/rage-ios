@@ -403,6 +403,26 @@ TEST(up_on_a_platform_the_arrow_leads_to_what_brings_the_vehicle_down) {
     CHECK(t.game().hud().way && t.game().wayOpener() == kNoEntity);
 }
 
+TEST(the_arrow_waits_while_somebody_near_fights_the_player) {
+    for (const float far : {500.f, 1600.f}) {
+        Trip t;
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(0, -2000, 0)) + entity("raider", "idAI2", at(far, -200, 0) + facing(-1, 0) + "health = 50;\n" + carries("weapon/pistol"));
+        CHECK(t.enter());
+        t.game().placePlayer({0, -200, 0}, 0);
+        t.game().world().applyJob("m", JobState::Accepted);
+        bool waits = false;
+        for (int i = 0; i < 40; ++i) t.rig.run(0.1), waits |= t.game().hud().wayWaits;
+        CHECK(t.game().hud().way && waits == (far < 1000));
+        // Whoever lies there no longer hinders him.
+        for (const auto& b : t.game().bandits())
+            if (const Entity* e = t.game().world().get(b->entity())) t.game().world().damage(e->id, 500, t.game().world().player());
+        t.rig.run(0.5);
+        CHECK(t.game().hud().way && !t.game().hud().wayWaits);
+    }
+}
+
 // A rail that is there only while the lift moves is not shut for good, so nobody has to go and open it.
 TEST(the_arrow_waits_for_a_lift_that_moves) {
     for (const bool moves : {true, false}) {

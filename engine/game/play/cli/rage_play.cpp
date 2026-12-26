@@ -1724,6 +1724,12 @@ int main(int argc, char** argv) {
                     const Entity* rockets = nullptr;
                     for (const Entity& e : s.game->world().entities())
                         if (e.present() && e.fields.text("scriptObject.type") == "rocket_dispenser") rockets = &e;
+                    // With his fists up he may still have some.
+                    if (rockets && h.clip == 0 && h.reserve == 0 && s.bot->armed()) {
+                        GameInput in;
+                        s.bot->rearm(in), s.step(in);
+                        continue;
+                    }
                     s.step(rockets && h.clip == 0 && h.reserve == 0 ? s.bot->reach(s.game->gripOf(*rockets)) : s.bot->foe(h));
                     continue;
                 }
