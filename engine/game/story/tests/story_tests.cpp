@@ -596,6 +596,18 @@ TEST(a_mark_leads_to_what_is_to_be_used_beside_it) {
     CHECK(o.noteKey == "#two" && o.entity == r.world->find("mark")->id);
 }
 
+TEST(a_hatch_overhead_is_no_matter_of_where_one_looks) {
+    Rig r;
+    r.files["map/game/cave"] += entity("hatch", "idVolume_ShowGui_Leveltransition", at(-500, 0) + kBox + "facingTarget = \"lid\"; targets = { num = 1; item[0] = \"to_town\"; }") +
+                                entity("door", "idVolume_ShowGui_Leveltransition", at(-1500, 0) + kBox + "facingTarget = \"handle\"; targets = { num = 1; item[0] = \"to_town\"; }") +
+                                entity("lid", "idInfo_Trigger_Facing_Target", "spawnPosition = { x = -508; y = 0; z = 110; }\n") + entity("handle", "idInfo_Trigger_Facing_Target", "spawnPosition = { x = -1530; y = 0; z = 60; }\n") +
+                                entity("to_town", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/town/town\";");
+    r.story.newGame("game/cave", "mouth");
+    CHECK(r.enter());
+    for (const float yaw : {0.0f, kPi}) CHECK(transitionAt(*r.world, {-500, 0, 0}, yaw) == r.world->find("hatch")->id);
+    CHECK(transitionAt(*r.world, {-1500, 0, 0}, 0) == kNoEntity && transitionAt(*r.world, {-1500, 0, 0}, kPi) == r.world->find("door")->id);
+}
+
 TEST(a_mark_above_a_way_out_means_that) {
     Rig r;
     r.files["job/jobs/home"] = "{ edit = { acceptedMiniMapTravelEnt = { num = 1; item[0] = \"mark\"; } jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/home\"; } } } }";
