@@ -329,6 +329,23 @@ TEST(town_shop_screen) {
     CHECK(s->closed());
 }
 
+// What he has already can still be read about, and does not leave the button on something else.
+TEST(town_shop_tells_about_what_one_has) {
+    DeclLibrary d = library(goods());
+    JobLog jobs(d);
+    Bag bag;
+    bag.things[kDollars] = 1000, bag.things["weapon/pistol"] = 1;
+    const auto s = makeShopScreen(d, jobs, merchant(), bag.purse(), show, "");
+    s->page(kPhone);
+    s->press("ammo/plain");
+    CHECK(s->page(kPhone).find("do buy")->enabled);
+    s->press("weapon/pistol");
+    const Page p = s->page(kPhone);
+    CHECK(p.find("weapon/pistol")->chosen && !p.find("weapon/pistol")->enabled && p.find("note") && !p.find("do buy")->enabled);
+    s->press("do buy");
+    CHECK(bag.things[kDollars] == 1000 && bag.things["ammo/plain"] == 0);
+}
+
 TEST(town_empty_shop_screen) {
     DeclLibrary d = library(goods());
     JobLog jobs(d);
