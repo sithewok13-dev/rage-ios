@@ -57,7 +57,7 @@ void RoadNetwork::build(std::vector<Road> roads) {
         for (uint32_t k = 0; k + 1 < p.size(); ++k) join(first_[i] + k, first_[i] + k + 1, length(p[k + 1].position - p[k].position), (p[k].width + p[k + 1].width) / 2);
         for (const size_t end : {size_t(0), p.size() - 1})
             for (size_t j = 0; j < roads_.size(); ++j) {
-                if (j == i) continue;
+                if (j == i || (roads_[i].whole && roads_[i].whole == roads_[j].whole && !roads_[i].onFoot && !roads_[j].onFoot)) continue;
                 size_t best = 0;
                 float distance = FLT_MAX;
                 for (size_t k = 0; k < roads_[j].points.size(); ++k)
@@ -146,6 +146,41 @@ int RoadNetwork::bend(const std::function<bool(Vec3, Vec3)>& free, const std::fu
     }
     if (bent) build(std::move(roads));
     return bent;
+}
+
+int RoadNetwork::part(const std::function<bool(const RoadPoint&, const RoadPoint&, Vec3&)>& shut) {
+    constexpr float kBefore = 120;  // of the wall, for the middle of the vehicle
+    int parted = 0;
+    std::vector<Road> roads;
+    for (const Road& r : roads_) {
+        Road piece = r;
+        if (r.onFoot) {
+            roads.push_back(std::move(piece));
+            continue;
+        }
+        piece.points = {r.points.front()};
+        for (size_t k = 1; k < r.points.size(); ++k) {
+            const RoadPoint &a = r.points[k - 1], &b = r.points[k];
+            if (Vec3 at; shut(a, b, at)) {
+                if (piece.whole == 0) piece.whole = int(roads.size()) + 1;
+                const Vec3 d = normalize(b.position - a.position);
+                // At least a little of the road is left on either side, or it would be none.
+                const float far = length(at - a.position), all = length(b.position - a.position);
+                RoadPoint before = a, behind = b;
+                before.position = a.position + d * std::max(1.0f, far - kBefore), behind.position = a.position + d * std::min(all - 1, far + kBefore);
+                piece.points.push_back(before);
+                Road gap{r.name, {before, behind}, true, piece.whole};
+                for (RoadPoint& p : gap.points) p.onFoot = true;
+                roads.push_back(piece), roads.push_back(std::move(gap));
+                piece.points = {behind};
+                ++parted;
+            }
+            piece.points.push_back(b);
+        }
+        roads.push_back(std::move(piece));
+    }
+    if (parted) build(std::move(roads));
+    return parted;
 }
 
 Vec3 RoadNetwork::pointOf(uint32_t node) const {
