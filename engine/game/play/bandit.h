@@ -92,6 +92,7 @@ private:
     void findFloor(Game& game);
     Mover mover_ = Mover::Character;
     void takeOrders(Game& game, float dt);
+    std::optional<Vec3> fakeEnemy(Game& game);
     bool mayShoot(Game& game) const;
     float firing_ = 0;             // above 0: counts as one who fires
     int most_ = -1;                // of the group may fire at the same time; -1: all
@@ -243,6 +244,7 @@ private:
         EntityId id = kNoEntity;
         Vec3 feet, eye, velocity;
         bool alive = false, low = false, isPlayer = false;
+        bool spot = false;  // nobody, only a place to fire at
     } foe_;
     float foeWait_ = 0;
     bool friendly_ = false;

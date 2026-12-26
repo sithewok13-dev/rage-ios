@@ -117,3 +117,28 @@ TEST(an_order_holds_a_group_at_its_place) {
     r.run(4);
     CHECK(r.bandit("bob").feet().x > 850 && r.bandit("cid").feet().x > 850);
 }
+
+TEST(a_spot_to_fire_at) {
+    Rig r({{{-600, -900, 0}, {-560, 900, 300}}});  // the player is behind a wall
+    factions(r);
+    const auto crew = [](int stages) {
+        return entity("orders", "idEncounterGroupMgr",
+                      "groups = { num = 1; item[0] = { groupName = \"gate\"; combatStages = { num = " + std::to_string(stages) +
+                          "; item[0] = { name = \"front\"; fakeEnemy = \"dummy\"; } item[1] = { name = \"back\"; } } } }");
+    };
+    CHECK(r.start(guy("bob", -1500, 0, carries("weapon/pistol") + kGang + "aiEditable = { groupName = \"gate\"; }", 1) + crew(2) +
+                  entity("dummy", "idTarget_FakeEnemy", at(-1100, 0, 60)) + entity("enough", "idTarget_SetGroupCombatStage", "groupName = \"gate\"; combatStage = \"back\";")));
+    r.run(6);
+    Bandit& bob = r.bandit("bob");
+    CHECK(bob.fighting());
+    int bangs = 0;
+    for (const SoundCue& s : r.game->takeSounds()) bangs += s.sound == "bang";
+    CHECK(bangs >= 3);
+    CHECK(r.game->world().find("bob")->actor->enemy == kNoEntity && r.logged("Damaged") == 0);
+    r.game->world().activate(r.game->world().find("enough")->id, r.game->world().player());
+    r.run(25);
+    CHECK(!bob.fighting());
+    r.game->takeSounds();
+    r.run(5);
+    for (const SoundCue& s : r.game->takeSounds()) CHECK(s.sound != "bang");
+}
