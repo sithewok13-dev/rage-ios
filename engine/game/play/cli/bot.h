@@ -21,6 +21,8 @@ public:
     GameInput look(Vec3 at);  // only turns
     // Only defends itself.
     GameInput stay() { return toward(game_.playerFeet()); }
+    // Stays where it is and shoots at the enemies that can be seen, however far, through the sights of the weapon.
+    GameInput fromStand();
     bool arrived(Vec3 goal, float within = 40) const;
     // The nearest bandit that is there, alive, and `seen` or not.
     Bandit* nearest(bool seen) const;

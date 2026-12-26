@@ -212,6 +212,20 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     if (game->readFile("maps/" + map + ".script", bytes, ignored)) {
         const std::string script(bytes.begin(), bytes.end());
         if (runsLevelScript(map)) out.script = script;
+        else {
+            const auto read = [&](const std::string& path) {
+                std::vector<uint8_t> file;
+                return game->readFile(path, file, ignored) ? std::string(file.begin(), file.end()) : std::string();
+            };
+            // How somebody walks is a number for whoever does it, and has a name in the script.
+            const std::string names = read("script/script_events.script");
+            for (size_t at = 0; at < names.size();) {
+                const size_t end = std::min(names.find('\n', at), names.size() - 1) + 1;
+                if (names.compare(at, 7, "#define") == 0 && std::string_view(names).substr(at, end - at).find("WALKSTATE_") != std::string_view::npos) out.jobScript.append(names, at, end - at);
+                at = end;
+            }
+            out.jobScript += withIncludes(script, read);
+        }
         out.flights = readFlights(script), out.music = readMusicCues(script);
         const char* const names[] = {"", "/level_one\"", "/level_two\"", "/level_three"};
         for (size_t i = 1; i < 4; ++i) {

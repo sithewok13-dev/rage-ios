@@ -96,7 +96,11 @@ public:
     // See bandit_kind.cpp.
     float takes(Game& game, const HitBox* where, float damage, Vec3 from, bool blast, bool& stopped);
     // On the side of the player, or on none that minds them.
-    bool friendly() const { return friendly_; }
+    bool friendly() const { return friendly_; }  // does nothing to the player
+    // Somebody it is after by name, who may be no fighter: a workman for one, whom it leaves alone otherwise.
+    void goesFor(EntityId who);
+    // Whether the player's shots are meant for him. Some mutants leave the player alone and go for others.
+    bool quarry() const { return !friendly_ || quarry_; }
     EntityId foe() const { return foe_.id; }
     Vec3 velocity() const { return motion_.velocity; }
     // Comes down on a jet pack from there, and fights when it is on the ground. False if it cannot, or that is too low.
@@ -365,7 +369,9 @@ private:
         bool spot = false;  // nobody, only a place to fire at
     } foe_;
     float foeWait_ = 0;
-    bool friendly_ = false;
+    std::vector<EntityId> named_;  // see goesFor
+    const Entity* namedFoe(Game& game) const;  // the one it fights, if that is one of them and no fighter
+    bool friendly_ = false, quarry_ = false;
     std::unique_ptr<FighterKind> kind_;
     KindOrder order_;
     Vec3 aimAt_;

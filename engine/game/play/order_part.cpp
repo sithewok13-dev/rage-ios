@@ -188,6 +188,10 @@ private:
         if (r.script || !r.steps.empty()) return;  // shown again
         r.steps = std::move(steps);
         if (fresh) r.over = late;
+        if (r.over)
+            for (const SceneStep& s : r.steps)
+                if (const Entity* foe = s.kind == SceneStep::Kind::Know && !s.entity.empty() ? game.world().find(s.entity) : nullptr)
+                    if (Bandit* const b = find(game, e.id)) b->goesFor(foe->id);
         if (r.over || r.step == 0) return;
         // In the middle of it. How he was to do things came before; where he stood is not known, so that he walks anew.
         for (size_t i = 0; i < std::min<size_t>(r.step, r.steps.size()); ++i)

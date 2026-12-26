@@ -283,7 +283,7 @@ void Game::useWeapons(const GameInput& in) {
                         const Entity* e = world_->get(b->entity());
                         const Vec3 d = b->chest() - eye;
                         const float c = dot(normalize(d), look);
-                        if (!e || !e->present() || b->dead() || b->friendly() || c < best || length(d) > def.range || !solids_->sees(eye, b->chest())) continue;
+                        if (!e || !e->present() || b->dead() || !b->quarry() || c < best || length(d) > def.range || !solids_->sees(eye, b->chest())) continue;
                         best = c, target = b->entity();
                     }
                     for (const Dummy& d : dummies)
@@ -365,7 +365,7 @@ void Game::hit() {
     float best = std::cos(kBlowAngle);
     for (const std::unique_ptr<Bandit>& b : bandits_) {
         const Entity* e = world_->get(b->entity());
-        if (!e || !e->present() || b->dead() || b->friendly()) continue;
+        if (!e || !e->present() || b->dead() || !b->quarry()) continue;
         const Vec3 d = b->chest() - eye;
         const float reach = w.blow.reach + b->capsule().radius * 0.5f, c = dot(normalize(Vec3{d.x, d.y, 0.5f * d.z}), normalize(Vec3{look.x, look.y, 0.5f * look.z}));
         if (length(Vec3{d.x, d.y, 0}) > reach || std::fabs(d.z) > reach || c < best || !solids_->sees(eye, b->chest())) continue;
@@ -397,7 +397,7 @@ Vec3 Game::assisted(Vec3 eye, Vec3 dir) const {
     };
     for (const std::unique_ptr<Bandit>& b : bandits_) {
         const Entity* e = world_->get(b->entity());
-        if (!e || !e->present() || b->dead() || b->friendly()) continue;
+        if (!e || !e->present() || b->dead() || !b->quarry()) continue;
         look(b->chest()), look(b->feet() + (b->eye() - b->feet()) * 0.88f);
     }
     for (const Target* t : targets_)
@@ -583,8 +583,8 @@ void Game::strikeTarget(Target& what, const Harm& full, Vec3 at, Vec3 direction,
 }
 
 void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by, uint32_t kinds) {
-    // Nothing that the player does hurts a friend.
-    if (by == world_->player() && who.friendly()) return;
+    // Nothing that the player does hurts a friend, but whoever is only at peace with him is another matter.
+    if (by == world_->player() && !who.quarry()) return;
     harmKinds_ = kinds;
     bool stopped = false;
     damage = who.takes(*this, where, damage * (by == world_->player() ? playerDamage_ : 1), by == world_->player() ? playerEye() : at - direction * 100, !where, stopped);

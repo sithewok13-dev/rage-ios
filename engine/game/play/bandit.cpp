@@ -143,6 +143,7 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     }
     becomeKind(game, e);
     friendly_ = !game.hostile(e.id, game.world().player());
+    quarry_ = game.hostile(game.world().player(), e.id) || lowerName(e.fields.text("factionType")) == "factiontype_mutant";
     foe_.id = friendly_ ? kNoEntity : game.world().player();
     foe_.isPlayer = !friendly_, foe_.feet = game.playerFeet(), foe_.eye = game.playerEye(), foe_.alive = !friendly_;
     enter(game, State::Idle);
@@ -211,7 +212,13 @@ void Bandit::enter(Game& game, State s) {
 // Some are placed a little under the open ground, where they would fall forever.
 Vec3 Bandit::standing(Game& game, Vec3 feet) {
     TraceHit hit;
-    if (game.solids().trace(feet + Vec3{0, 0, 10}, feet - Vec3{0, 0, 300}, kShotContents, hit)) return feet;
+    if (game.solids().trace(feet + Vec3{0, 0, 10}, feet - Vec3{0, 0, 300}, kShotContents, hit)) {
+        // At the edge of a rock, within it: on top, if one can walk there and not below.
+        const NavMesh& paths = game.assets().nav;
+        if (feet.z - hit.position.z < 100 || paths.empty() || paths.nearest(hit.position, 60)) return feet;
+        const NavHit top = paths.nearest(feet, 150);
+        return top && top.position.z > feet.z && flat(top.position - feet) < 40 ? top.position : feet;
+    }
     if (!game.solids().trace(feet + Vec3{0, 0, 120}, feet, kShotContents, hit)) {
         // In a hollow under the floor, from where nobody should fall out of the level.
         const NavHit floor = game.assets().nav.empty() ? NavHit() : game.assets().nav.nearest(feet, 250);

@@ -107,8 +107,12 @@ bool Game::start(const GameOptions& options, std::string& error) {
     makeParts();
     sides_ = std::make_unique<Allegiance>(*assets_.decls);
     Allegiance::classes(*world_);
-    if (!assets_.script.empty()) useLevelScript(*world_, assets_.script);
-    openers_.read(assets_.script);
+    // A job with a stand for a shooter is all in the script; the rest of such a map is done by hand and stays that way.
+    const JobTrip* trip = story ? story->trip() : nullptr;
+    const Field* job = trip ? assets_.decls->find("job", trip->job) : nullptr;
+    const std::string& script = job && job->boolean("edit.sniperMission") ? assets_.jobScript : assets_.script;
+    if (!script.empty()) useLevelScript(*world_, script);
+    openers_.read(script);
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
     solids_->collect(*world_, assets_.shapes);

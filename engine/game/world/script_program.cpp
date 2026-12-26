@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <set>
 
 #include "engine/game/world/fields.h"
 #include "engine/game/world/state_io.h"
@@ -845,6 +846,37 @@ int ScriptProgram::method(int object, const std::string& name) const {
     const auto& methods = objects_[size_t(object)].methods;
     const auto it = methods.find(name);
     return it == methods.end() || functions_[size_t(it->second)].code.empty() ? -1 : it->second;
+}
+
+namespace {
+constexpr size_t kMostIncludes = 32, kMostText = 4 << 20;
+
+void include(std::string_view text, const std::function<std::string(const std::string&)>& read, std::set<std::string>& had, std::string& out) {
+    for (size_t at = 0; at < text.size() && out.size() < kMostText;) {
+        const size_t end = std::min(text.find('\n', at), text.size() - 1) + 1;
+        const std::string_view line = text.substr(at, end - at);
+        at = end;
+        const size_t first = line.find_first_not_of(" \t");
+        if (first == std::string_view::npos || line.compare(first, 8, "#include") != 0) {
+            out += line;
+            continue;
+        }
+        const size_t from = line.find('"'), to = from == std::string_view::npos ? from : line.find('"', from + 1);
+        if (to != std::string_view::npos) {
+            std::string path = lowerName(std::string(line.substr(from + 1, to - from - 1)));
+            if (const size_t below = path.rfind("script/"); below != std::string::npos) path.erase(0, below);
+            if (had.size() < kMostIncludes && had.insert(path).second) include(read(path), read, had, out);
+        }
+        out += '\n';
+    }
+}
+}  // namespace
+
+std::string withIncludes(std::string_view text, const std::function<std::string(const std::string& path)>& read) {
+    std::string out;
+    std::set<std::string> had;
+    include(text, read, had, out);
+    return out;
 }
 
 }  // namespace rage::game

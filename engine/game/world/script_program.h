@@ -35,6 +35,10 @@ struct ScriptValue {
 // `op` is a character: + - * / % & | = (same) < > and the ones for "or the same", l and g.
 ScriptValue scriptOperation(char op, const ScriptValue& a, const ScriptValue& b);
 
+// The text of a script with the files that it includes in their places; `read` gives the text of one, empty if there is
+// none. The paths are taken as below script/, wherever they start from. Every file comes once.
+std::string withIncludes(std::string_view text, const std::function<std::string(const std::string& path)>& read);
+
 class ScriptProgram {
 public:
     enum class Type : uint8_t { Void, Float, Int, Bool, Vector, Text, Entity };
