@@ -160,6 +160,18 @@ TEST(marks_stay_where_they_are) {
     CHECK(apart < 1 || std::fabs(apart - 260) < 1);
 }
 
+TEST(the_arrow_waits_at_the_end_of_a_railing) {
+    WayGuide guide;
+    guide.follow({{0, 0, 0}, {100, 0, 0}, {-200, 40, 0}}, nullptr);
+    // Not across the railing between the two stretches.
+    const Vec3 before = guide.ahead({40, 0, 0}, 90), at = guide.ahead({90, 0, 0}, 90);
+    CHECK(before.x > 99 && before.y < 1);
+    CHECK(at.x < 40 && at.y > 5);
+    // An ordinary corner is cut as ever.
+    guide.follow({{0, 0, 0}, {100, 0, 0}, {100, 200, 0}}, nullptr);
+    CHECK(guide.ahead({40, 0, 0}, 90).y > 25);
+}
+
 TEST(no_way_is_said_to_be_none) {
     WayGuide g;
     g.plan(RoadNetwork(), NavMesh(), {0, 0, 0}, {5000, 0, 0}, false, flat);

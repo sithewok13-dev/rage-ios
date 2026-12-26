@@ -21,6 +21,7 @@ constexpr float kOpens = 40;       // seconds; so much of a detour is better tha
 constexpr float kLift = 5;         // of the marks over the ground
 constexpr float kOnTheWay = 60, kReached = 30;  // from the way last shown, and from a corner of it
 constexpr float kBesideIt = 80;                 // a parked vehicle
+constexpr float kWalking = 300, kAtCorner = 25; // nobody drives by an arrow this short; and so near he is at a corner
 constexpr float kClearlyShorter = 0.7f;         // another way has to be, to be shown instead
 
 constexpr float kBeforeIt = 120, kWaitsForIt = 4;  // how near, and for how many seconds, until something counts as closed for good
@@ -391,6 +392,11 @@ Vec3 WayGuide::ahead(Vec3 from, float distance) const {
     for (size_t i = at + 1; i < line_.size(); ++i) {
         const float l = rage::length(line_[i] - p);
         if (l >= distance) return p + (line_[i] - p) * (distance / l);
+        // Whoever walks goes up to a corner first where the way turns back, or what is ahead of him would be beside him.
+        if (distance < kWalking && i + 1 < line_.size() && l > kAtCorner) {
+            const Vec3 in = line_[i] - p, on = line_[i + 1] - line_[i];
+            if (in.x * on.x + in.y * on.y < -0.5f * flat(in) * flat(on)) return line_[i];
+        }
         distance -= l, p = line_[i];
     }
     return line_.back();
