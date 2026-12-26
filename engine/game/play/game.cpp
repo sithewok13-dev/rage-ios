@@ -1525,6 +1525,16 @@ GameView Game::view() const {
     return v;
 }
 
+GameView Game::picture() const {
+    GameView v = view();
+    if (director_ || film_.running) return v;
+    const Senses::Shaken s = senses_.shaken();
+    const Vec3 ahead = forwardFromAngles(v.yaw, v.pitch), right = rightFromYaw(v.yaw);
+    v.eye += ahead * s.move.x + right * s.move.y + cross(right, ahead) * s.move.z;
+    v.yaw += s.yaw, v.pitch = clampf(v.pitch + s.pitch, -1.55f, 1.55f), v.roll += s.roll;
+    return v;
+}
+
 HudState Game::hud() const {
     HudState h;
     if (!world_) return h;
@@ -1634,9 +1644,9 @@ void Game::draw(DynamicFrame& frame) {
     drawShadows(frame, standing, people);
     show_.draw(frame);
 
-    senses_.draw(frame.screen);
+    const GameView v = picture();
+    senses_.draw(frame.screen, v.eye, v.yaw, v.pitch, v.fovY);
 
-    const GameView v = view();
     const EffectMeshes& m = assets_.effects;
     auto sprite = [&](Vec3 at, float size, Vec4 tint, DynamicFrame::Layer layer = DynamicFrame::World) {
         const Axis a = along(v.eye - at);

@@ -109,6 +109,7 @@ std::unique_ptr<GamePart> makeCarCombatPart();  // car_combat.cpp
 std::unique_ptr<GamePart> makeTowerPart();      // tower.cpp
 std::unique_ptr<GamePart> makeCardPart();    // town/card_part.cpp
 std::unique_ptr<GamePart> makeGadgetPart();      // gadget_part.cpp
+std::unique_ptr<GamePart> makeEffectsPart();     // level_effects.cpp
 std::unique_ptr<GamePart> makeFirePart();        // fire_part.cpp
 std::unique_ptr<GamePart> makeDrivenPart();      // driven_part.cpp
 std::unique_ptr<GamePart> makeJumpPart();        // jump_part.cpp
@@ -121,5 +122,6 @@ std::unique_ptr<GamePart> makePaddockPart();    // race/paddock_part.cpp
 std::unique_ptr<GamePart> makeContestPart();    // contest_part.cpp
 std::unique_ptr<GamePart> makeDefibPart();      // defib_part.cpp
 std::unique_ptr<GamePart> makeGiantPart();      // huge_mutant.cpp
+std::unique_ptr<GamePart> makeAnnouncementPart();  // announcement_part.cpp
 
 }  // namespace rage::game

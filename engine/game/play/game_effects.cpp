@@ -66,6 +66,11 @@ void Game::impact(const TraceHit& hit, bool quiet, bool mark) {
     if (marks_.size() > 48) marks_.pop_front();
 }
 
+void Game::leaveMark(const std::string& material, Vec3 at, float size) {
+    TraceHit ground;
+    if (solids_ && size > 0 && solids_->trace(at + Vec3{0, 0, 20}, at - Vec3{0, 0, 120}, 1, ground)) show_.mark(assets_.particles.mark(material), ground.position, ground.normal, size, 60, looks(0, 6.28f));
+}
+
 void Game::flash(Vec3 at, float size, Vec3 direction) {
     const auto def = lengthSq(direction) > 0 ? assets_.particles.find(kForeignShot) : nullptr;
     if (!def) return effects_.push_back({Effect::Kind::Flash, at, {}, 0, 0.05f, size});

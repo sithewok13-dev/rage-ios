@@ -80,14 +80,14 @@ struct GameOptions {
 };
 
 struct SoundCue {
-    enum class Kind : uint8_t { Play, Stop, StopLoops, Voice, Speech, EmitterStart, EmitterStop };
+    enum class Kind : uint8_t { Play, Stop, StopLoops, Voice, Speech, EmitterStart, EmitterStop, Announce };
     Kind kind = Kind::Play;
     std::string sound;        // a sound decl; for Voice a voiceover decl; for Speech a recording, or empty to be
-                              // quiet; for emitters the entity's name
+                              // quiet; for emitters the entity's name; for Announce a sound, recording or voiceover
     Vec3 position;
     bool positioned = false;  // false: heard at the listener
     uint64_t owner = 0;       // stopping goes by owner and channel
-    std::string channel;
+    std::string channel;      // for Announce the entity of the loudspeaker
     bool loop = false;
     float volumeDb = 0;
     EntityId follows = kNoEntity;  // one of otherCars() that it goes along with
@@ -210,6 +210,7 @@ public:
 
     Phase phase() const { return phase_; }
     GameView view() const;
+    GameView picture() const;  // the same with all that shakes it; for the camera only, since nothing may depend on it
     HudState hud() const;
     void draw(DynamicFrame& frame);
     std::vector<SoundCue> takeSounds() { return std::exchange(sounds_, {}); }
@@ -467,6 +468,8 @@ public:
     bool burst(Vec3 at, bool big);  // something goes up; false if there are no pictures for it
     void glow(Vec3 at, float size, Vec4 tint, float seconds);  // light that fades, in any colour
     void puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds);
+    void leaveMark(const std::string& material, Vec3 at, float size);  // on the ground there, if there is some
+    uint64_t ticks() const { return ticks_; }
     void blood(Vec3 at, Vec3 away);
     void noise(Vec3 at, float radius, const Bandit* by);
     void log(const std::string& line);
