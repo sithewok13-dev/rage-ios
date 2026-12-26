@@ -60,7 +60,7 @@ public:
 
     // Model space to world.
     RigidTransform pose(float alpha = 1) const;
-    Vec3 position() const { return pose().translation; }  // where the wheels touch flat ground
+    Vec3 position() const { return toWorld({0, 0, spec_.floor}); }  // where the wheels touch flat ground
     Vec3 middle() const;                                  // of the body
     Vec3 forward() const { return rotate(rotation_, {1, 0, 0}); }
     Vec3 up() const { return rotate(rotation_, {0, 0, 1}); }
