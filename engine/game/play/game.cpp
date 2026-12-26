@@ -690,16 +690,29 @@ void Game::unlockSafePlace() {
     NavOptions open;
     open.maxDrop = 320;
     NavOptions now = open;
-    now.obstacles = solids_->obstacles(Mover::Player).data(), now.obstacleCount = solids_->obstacles(Mover::Player).size();
+    // Not what he leaned against as he fell: a search does not end inside of anything.
+    std::vector<Aabb> boxes;
+    const float r = assets_.nav.agentRadius() + 1;
+    for (const Aabb& b : solids_->obstacles(Mover::Player))
+        if (last.x < b.min.x - r || last.x > b.max.x + r || last.y < b.min.y - r || last.y > b.max.y + r || last.z < b.min.z - 100 || last.z > b.max.z + r) boxes.push_back(b);
+    now.obstacles = boxes.data(), now.obstacleCount = boxes.size();
     NavScratch scratch;
     NavPath path;
     const auto leads = [&](Vec3 from, const NavOptions& how) { return assets_.nav.findPath(from, last, how, scratch, path) && path.complete; };
     // Where the path data know of no way at all they cannot tell.
     if (!leads(safePlace_, open) || leads(safePlace_, now)) return;
     const Capsule body{kRadius, kStandHeight};
-    for (const Step& s : lately_) {
+    // Once past the gate he stayed there: few searches find the first place, which counts in a large level.
+    size_t shut = 0, end = lately_.size() - 1;
+    while (shut < end) {
+        const size_t middle = (shut + end) / 2;
+        if (leads(lately_[middle].feet, now)) end = middle;
+        else shut = middle + 1;
+    }
+    for (; end < lately_.size(); ++end) {
+        const Step& s = lately_[end];
         Contact c;
-        if (!leads(s.feet, now) || LevelSolids::Query(*solids_, Mover::Player, world_->player()).deepest(body, s.feet, 3, c)) continue;
+        if (LevelSolids::Query(*solids_, Mover::Player, world_->player()).deepest(body, s.feet, 3, c)) continue;
         safePlace_ = s.feet, safeYaw_ = s.yaw;
         log("the way back is shut");
         return;
