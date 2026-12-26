@@ -171,7 +171,7 @@ GameInput Bot::reach(Vec3 thing) {
     const Vec3 d = thing - game_.playerEye();
     // From a little further, too, if it is on offer already. Somebody beside it who wants to talk is something else.
     const Entity* offered = flat(d) > 85 && flat(d) < 150 && !game_.hud().prompt.empty() ? game_.world().get(game_.useTarget()) : nullptr;
-    const bool at = offered && length((game_.world().promptOf(*offered) ? game_.gripOf(*offered) : offered->origin) - thing) < 60;
+    const bool at = offered && length((game_.world().promptOf(*offered) ? game_.gripOf(*offered) : offered->origin) - thing) < 5;
     if (flat(d) > 85 && !at) return toward(thing, false);
     GameInput in;
     turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
