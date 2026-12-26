@@ -203,6 +203,8 @@ public:
     // The part that has something between a and b; see GamePart::onWay.
     GamePart* partOn(Vec3 a, Vec3 b, float& along);
     bool handsDown() const;     // some part says so
+    // From 0, raised, to 1, out of sight: nobody holds his fists or a gun in the face of somebody friendly.
+    float handsLowered() const { return lowered_; }
     void markHit(bool killed);  // the player's shot hit something that is not a bandit
     // Others that only stand there, as on the lift of a garage.
     struct Parked {
@@ -330,6 +332,7 @@ private:
     std::string itemName(const std::string& item) const;
     void collectThings();
     void arm();
+    void lowerHands(const GameInput& in);
     void useWeapons(const GameInput& in);
     void equip(const std::string& weapon);
     void keepCount();  // what is in the gun, in the inventory
@@ -390,6 +393,7 @@ private:
     float pushing_ = 0;                // against a settler, seconds
     EntityId letBy_ = kNoEntity;       // the one who lets the player through
     float stride_ = 0, handsMove_ = 0;  // where in two steps the hands swing, and how much
+    float lowered_ = 0, friendFor_ = 0, readyFor_ = 0;  // the hands; how long yet after he looked away; how long yet after they were used
     float walked_ = 0, sinceHurt_ = 1e9f, healing_ = 0, sincePain_ = 1e9f, fallSpeed_ = 0;
     float hurtYaw_ = 0, hurt_ = 0, hitMark_ = 0, calmFor_ = 0;
     bool killMark_ = false;
