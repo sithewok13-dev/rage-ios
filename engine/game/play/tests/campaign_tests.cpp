@@ -320,6 +320,20 @@ TEST(a_trip_is_saved_before_the_next_level_loads) {
     CHECK(std::fabs(t.game().playerFeet().x - 50) < 1 && t.game().inventory().count(kKey) == 1);
 }
 
+TEST(who_goes_on_with_a_save_can_look_about_first) {
+    Trip t;
+    CHECK(t.enter() && !t.game().spared());
+    t.rig.run(5);
+    CHECK(t.reload() && t.game().spared());
+    const float had = t.game().hud().health;
+    t.game().hurtPlayer(50, {100, 0, 50}, kNoEntity);
+    CHECK(t.game().hud().health == had);
+    t.rig.run(4);
+    CHECK(!t.game().spared());
+    t.game().hurtPlayer(20, {100, 0, 50}, kNoEntity);
+    CHECK(t.game().hud().health < had);
+}
+
 TEST(a_save_that_cannot_be_read_is_kept) {
     Trip t;
     CHECK(t.enter());

@@ -10,6 +10,8 @@
 #include <fstream>
 #include <memory>
 
+#include "engine/game/town/crafting.h"
+#include "engine/game/town/goods.h"
 #include "engine/game/play/campaign.h"
 #include "engine/game/play/car_combat.h"
 #include "engine/game/play/cli/bot.h"
@@ -63,6 +65,8 @@ const char* kUsage =
     "  give ITEM [N]               \"weapon/regimeshotgun\", \"throwable/wingstick\"\n"
     "  useitem ITEM                a turret is put up, an infusion is taken\n"
     "  page | press ID             what an open shop shows, and its buttons\n"
+    "  trade                       buy one of everything in the shop that is open, sell what can be sold, and check it\n"
+    "  bench                       open the workbench and make one of everything\n"
     "  close                       leave the shop, if one is open\n"
     "  enter [SECONDS]             presses what a controller is on, over and over, until the screen can be left\n"
     "  weapon NAME|next            and waits until it is in the hands\n"
@@ -705,6 +709,73 @@ int main(int argc, char** argv) {
         } else if (c == "close") {
             if (Screen* screen = s.game->screen()) screen->page({874, 402}), screen->press("close");
             run(0.3f, {});
+        } else if (c == "trade") {
+            // By the buttons, as a person: one of everything, and then all that can be sold.
+            Screen* const shop = s.game->screen();
+            if (!shop) {
+                fail("trade: no shop is open");
+                continue;
+            }
+            const auto page = [&] { return shop->page({874, 402}); };
+            const auto isOn = [&](const char* id) {
+                const Page p = page();
+                return std::any_of(p.widgets.begin(), p.widgets.end(), [&](const Widget& w) { return w.id == id && w.enabled; });
+            };
+            const auto rows = [&](const char* tab) {
+                page(), shop->press(tab);
+                std::vector<Widget> out;
+                for (Widget& w : page().widgets)
+                    if (w.kind == Widget::Kind::Row) out.push_back(std::move(w));
+                return out;
+            };
+            const auto have = [&](const std::string& item) { return s.game->inventory().count(item); };
+            // Paid in both kinds of money; a lot of the one is not the other.
+            const auto funds = [&] { return std::pair(have(kDollars), have(kCertificates)); };
+            std::map<std::string, double> cost;  // of one
+            for (const Widget& row : rows("buy")) {
+                const auto before = funds();
+                const int had = have(row.id);
+                page(), shop->press(row.id);
+                const bool can = isOn("do buy");
+                if (can) page(), shop->press("do buy");
+                const auto now = funds();
+                const int got = have(row.id) - had, dollars = before.first - now.first, certificates = before.second - now.second;
+                std::printf("  buys %-60s %4d for %d and %d, %s%s\n", row.id.c_str(), got, dollars, certificates, row.side.c_str(), can ? "" : " (off)");
+                if (row.text.empty() || row.picture.empty()) fail("trade " + row.id + ": no name or picture");
+                if (can && (got <= 0 || (dollars > 0) == (certificates > 0))) fail("trade " + row.id + ": bought for nothing, or got nothing");
+                if (can && got > 0 && certificates == 0) cost[row.id] = double(dollars) / got;
+            }
+            for (const Widget& row : rows("sell")) {
+                const auto before = funds();
+                const int had = have(row.id);
+                page(), shop->press(row.id), page(), shop->press("do sell");
+                const int gone = had - have(row.id), dollars = funds().first - before.first;
+                std::printf("  sells %-59s %4d for %d\n", row.id.c_str(), gone, dollars);
+                if (gone <= 0 || dollars <= 0) fail("trade " + row.id + ": nothing for it, or it is still there");
+                if (const auto it = cost.find(row.id); it != cost.end() && dollars > it->second * gone + 0.01) fail("trade " + row.id + ": sells for more than it costs");
+            }
+        } else if (c == "bench") {
+            // Everything that there is a schematic for, once, at the workbench.
+            s.game->openWorkbench();
+            Screen* const bench = s.game->screen();
+            if (!bench) {
+                fail("bench: it does not open");
+                continue;
+            }
+            const auto page = [&] { return bench->page({874, 402}); };
+            page(), bench->press("make");
+            const Page all = page();
+            for (const Widget& row : all.widgets) {
+                if (row.kind != Widget::Kind::Row) continue;
+                Recipe r;
+                if (!readRecipe(*s.assets.decls, row.id, r)) continue;
+                const int had = s.game->inventory().count(r.makes);
+                page(), bench->press(row.id), page(), bench->press("do make");
+                const int got = s.game->inventory().count(r.makes) - had;
+                std::printf("  makes %-50s %3d of \"%s\", %s\n", r.makes.c_str(), got, row.text.c_str(), row.side.c_str());
+                if (row.text.empty() || row.picture.empty()) fail("bench " + row.id + ": no name or picture");
+                if (got <= 0) fail("bench " + row.id + ": made nothing");
+            }
         } else if (c == "page") {
             if (Screen* screen = s.game->screen()) {
                 for (const Widget& w : screen->page({874, 402}).widgets)
