@@ -10,6 +10,7 @@ namespace {
 
 constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr float kReach = 160;        // from how far one can talk to somebody, over a counter for example (guess)
+constexpr float kWholeRoom = 1000, kReachInRoom = 600;
 constexpr float kFade = 0.33f;       // the 10 frames that nearly all edges of the webs ask for
 const float kMostLookYaw = radians(50), kMostLookPitch = radians(35);
 const float kTurnRate = radians(170);
@@ -98,6 +99,7 @@ void Person::begin(People& all, World& world) {
     fresh.entity_ = entity_;
     fresh.life_ = e.life;
     fresh.present_ = true;
+    fresh.serves_ = serves_;
     fresh.name_ = all.sources_.text ? all.sources_.text(e.fields.text("npcName")) : e.fields.text("npcName");
     fresh.talks_ = lowerName(e.fields.text("aiEditable.interactions.playerInteraction"));
     fresh.modelName_ = lowerName(e.fields.text("renderModelInfo.model"));
@@ -108,6 +110,7 @@ void Person::begin(People& all, World& world) {
     if (const Field* d = talks_.empty() ? nullptr : all.decls_.find("aiplayerinteraction", talks_)) {
         interactions_ = readInteractions(*d);
         for (Interaction& i : interactions_.list) i.name = talks_ + "#" + i.name;  // unique in the whole game
+        markElsewhere(interactions_, all.decls_, e.fields.text("npcName"));
     }
 
     bool rifle = false, left = false;
@@ -217,12 +220,15 @@ void Person::silence(People& all) {
 void Person::talk(People& all, World& world) {
     using What = TalkChoice::What;
     const TalkChoice c = chooseTalk(interactions_, world.jobs(), all.story_.query(), all.story_.heard());
+    // Work that is under way may be to buy something from him.
+    if (serves_ && (c.what == What::Nothing || ((c.what == What::Message || c.what == What::Progress) && !c.item->noShop))) all.served_ = entity_;
     if (!c.item) return;
     item_ = greeted_ = c.item->name;
     switch (c.what) {
         case What::Nothing: break;
         case What::Message: say(all, c.item->messageVo, Reason::Message); break;
         case What::Offer: say(all, c.item->offerVo, Reason::Offer); break;
+        case What::Outfits: say(all, c.item->messageVo, Reason::Outfits); break;
         case What::Progress: say(all, c.item->progressVo, Reason::Progress); break;
         case What::Complete: {
             // Paid at once, so that walking off in the middle loses nothing. The change may take this very
@@ -261,8 +267,13 @@ void Person::lineOver(People& all, World& world) {
     if (!i) return;
     if (why == Reason::Message || why == Reason::Offer) heardOut(all, world);
     if (why == Reason::Message) {
+        if (!i->gameState.empty()) all.story_.setGameState(i->gameState, 1);
         if (i->messageOnce) all.story_.heard().insert(i->name);
         world.activateByName(i->trigger, world.player());
+        showRace(all, *i);
+    } else if (why == Reason::Outfits) {
+        outfit_ = 0;
+        showOutfit(all, *i);
     } else if (why == Reason::Offer && !i->endVo.empty()) {
         say(all, i->endVo, Reason::End);
     } else if (why == Reason::Offer || why == Reason::End) {
@@ -275,9 +286,43 @@ void Person::lineOver(People& all, World& world) {
         }
         waiting_ = true;
         const auto text = [&](const std::string& key) { return all.sources_.text ? all.sources_.text(key) : key; };
-        all.offer_ = JobOffer{i->job, text(world.jobs().jobName(i->job)), text(world.jobs().jobSummary(i->job)), name_};
+        all.offer_ = JobOffer{i->job, text(world.jobs().jobName(i->job)), text(world.jobs().jobSummary(i->job)), name_, {}, {}};
         all.offering_ = entity_;
     }
+}
+
+// Nobody can race yet, but Rusty takes nothing but what races bring. So the first time trial is won by asking for it,
+// once. Whoever makes races starts them in answer() instead.
+void Person::showRace(People& all, const Interaction& i) {
+    const auto text = [&](const std::string& key) { return all.sources_.text && !key.empty() ? all.sources_.text(key) : key; };
+    for (const std::string& c : i.circuits) {
+        const Field* circuit = all.decls_.find("racecircuit", c);
+        if (!circuit) continue;
+        for (const std::string& name : circuit->names("edit.circuitRaces")) {
+            const Field* race = all.decls_.find("race", name);
+            const Field* about = race ? all.decls_.find("racedescription", race->text("edit.raceDescription")) : nullptr;
+            if (!about || about->text("edit.raceType") != "RACETYPE_TIMETRIAL") continue;
+            if (all.story_.count(race->text("edit.raceCertificateRewards.tokenType")) > 0) return;
+            waiting_ = true;
+            const std::string kind = text(about->text("edit.raceTypeName")), track = text(about->text("edit.raceName"));
+            all.offer_ = JobOffer{{}, track.empty() ? kind : kind + ": " + track, "The race track is not open yet. Take the certificates of a win without driving.", name_, {}, name};
+            all.offering_ = entity_;
+            return;
+        }
+    }
+}
+
+void Person::showOutfit(People& all, const Interaction& i) {
+    if (i.outfits.empty()) return;
+    const Interaction::Outfit& o = i.outfits[outfit_ % i.outfits.size()];
+    const Field* d = all.decls_.find("playerarmor", o.item);
+    const auto text = [&](const char* key) {
+        const std::string name = d ? d->text(key) : std::string();
+        return all.sources_.text && !name.empty() ? all.sources_.text(name) : name;
+    };
+    waiting_ = true;
+    all.offer_ = JobOffer{i.outfitJob, text("edit.displayName"), text("edit.description"), name_, o.item, {}};
+    all.offering_ = entity_;
 }
 
 void Person::step(People& all, World& world, const Listener& who, float dt) {
@@ -525,10 +570,11 @@ void People::step(World& world, const Listener& player) {
         p.step(*this, world, player, kStep);
         if (!p.present_ || p.waiting_ || offer_ || (p.acting_ && !p.speaking_)) continue;
         const Vec3 d{p.feet_.x - player.feet.x, p.feet_.y - player.feet.y, 0};
-        if (length(d) > kReach || std::fabs(p.feet_.z - player.feet.z) > 100) continue;
+        // Whoever listens to the whole room stands behind glass or machines.
+        if (length(d) > (p.interactions_.approachRadius > kWholeRoom ? kReachInRoom : kReach) || std::fabs(p.feet_.z - player.feet.z) > 100) continue;
         const float facing = dot(normalize(d), ahead);
         if (facing <= best) continue;
-        if (!p.speaking_ && chooseTalk(p.interactions_, world.jobs(), story_.query(), story_.heard()).what == TalkChoice::What::Nothing) continue;
+        if (!p.speaking_ && !p.serves_ && chooseTalk(p.interactions_, world.jobs(), story_.query(), story_.heard()).what == TalkChoice::What::Nothing) continue;
         if (player.sees && !player.sees(player.eye, p.head())) continue;
         best = facing;
         usable_ = p.entity_;
@@ -545,10 +591,40 @@ void People::use(World& world) {
         p->talk(*this, world);
 }
 
+void People::serve(EntityId entity) {
+    if (Person* p = find(entity)) p->serves_ = true;
+}
+void People::cutShort(World& world, EntityId entity) {
+    if (Person* p = find(entity); p && p->speaking_ && (p->why_ == Person::Reason::Message || p->why_ == Person::Reason::Progress)) p->lineOver(*this, world);
+}
+
 void People::answer(World& world, bool accept) {
     if (!offer_) return;
-    const std::string job = offer_->job;
+    const std::string job = offer_->job, item = offer_->item;
     Person* p = find(offering_);
+    if (const std::string race = offer_->race; !race.empty()) {
+        offer_.reset();
+        offering_ = kNoEntity;
+        if (p) p->waiting_ = false;
+        if (accept) story_.raceOver(race, 1, &world);
+        return;
+    }
+    if (!item.empty()) {
+        const Interaction* from = nullptr;
+        if (p)
+            for (const Interaction& i : p->interactions_.list)
+                if (i.name == p->item_) from = &i;
+        if (from && !accept) return ++p->outfit_, p->showOutfit(*this, *from);
+        offer_.reset();
+        offering_ = kNoEntity;
+        if (!from) return;
+        p->waiting_ = false;
+        story_.receive(item, 1);
+        world.applyJob(job, JobState::ReadyToTurnIn);
+        for (const Interaction::Outfit& o : from->outfits)
+            if (o.item == item) p->say(*this, o.responseVo, Person::Reason::Bye);
+        return;
+    }
     offer_.reset();
     offering_ = kNoEntity;
     if (p) p->waiting_ = false;

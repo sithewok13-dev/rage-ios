@@ -36,6 +36,9 @@ Mat4 spriteAt(Vec3 at, Vec3 eye, float size) {
 }
 
 void addMesh(LoadOptions& options, AnimatedModel& m, const std::string& name) {
+    // Several vehicles have the same body or driver.
+    for (const LoadOptions::ExtraMesh& e : options.extraMeshes)
+        if (e.mesh.name == name) return m.vertices = {}, m.weights = {}, m.indices = {}, void();
     LoadOptions::ExtraMesh x;
     x.mesh.name = name;
     x.mesh.vertices = std::move(m.vertices);
@@ -207,12 +210,14 @@ bool VehicleModel::tag(const Vehicle& v, float alpha, std::string_view name, Rig
     return false;
 }
 
-void VehicleModel::draw(const Vehicle& v, float alpha, bool driver, DynamicFrame& frame) {
+void VehicleModel::draw(const Vehicle& v, float alpha, bool driver, DynamicFrame& frame, Vec4 tint) {
     if (bodyId_ == kNone) return;
     animate(v, alpha, joints_);
     skinningPalette(body_.skeleton, joints_, palette_);
     const RigidTransform at = v.pose(alpha);
-    frame.pose(frame.add(bodyId_, toMat4(toMatrix(at))), palette_.data(), palette_.size());
+    DynamicInstance& body = frame.add(bodyId_, toMat4(toMatrix(at)));
+    body.tint = tint;
+    frame.pose(body, palette_.data(), palette_.size());
     if (!driver || driverId_ == kNone) return;
     RigidTransform seat = at;
     for (const JointTag& t : body_.def.tags)

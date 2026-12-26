@@ -605,7 +605,7 @@ public:
             if (const GameView* v = m->seat(ahead)) return v;
         return nullptr;
     }
-    void hud(Game&, HudState& h) override {
+    void hud(const Game&, HudState& h) override {
         if (!h.film && !h.dead)
             for (const auto& m : all_) m->hud(h);
     }

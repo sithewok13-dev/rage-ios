@@ -24,7 +24,7 @@ struct BodyHit {
 // The first box on the segment a..b, given in model space. `model` holds the posed joint matrices.
 bool hitBody(const std::vector<HitBox>& boxes, const std::vector<JointMatrix>& model, Vec3 a, Vec3 b, BodyHit& hit);
 
-// A death animation that leaves the body lying down. Many end standing, for a simulated body to take over.
+// A death animation. Some leave the body lying down; many end in mid-fall, for a simulated body to take over.
 struct DeathClip {
     std::string alias, side, group;  // "death/light/front/head2", "front", "head"
 };
@@ -46,6 +46,7 @@ struct CharacterModel {
         AnimatedModel shape;   // only its geometry
     };
     std::vector<Piece> pieces;
+    std::vector<DeathClip> falls;  // those that end before the body lies, for a Ragdoll to go on from
 };
 // Takes these surfaces out of the model and makes pieces of them. Names are in lower case.
 void splitPieces(CharacterModel& model, const std::vector<std::string>& surfaces);

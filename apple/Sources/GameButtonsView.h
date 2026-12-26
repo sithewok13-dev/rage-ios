@@ -13,6 +13,7 @@
 // Buttons as they are held now, and those pressed since the last call. Aiming and crouching stay on until the next
 // press.
 - (void)addTo:(rage::game::GameInput&)input;
+- (void)setSize:(float)size leftHanded:(BOOL)left;  // see engine/game/app/touch_layout.h
 - (void)releaseAll;
 - (void)toggleCrouch;
 @property(nonatomic) BOOL aiming;

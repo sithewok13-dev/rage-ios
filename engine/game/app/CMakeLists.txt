@@ -1,0 +1,16 @@
+# What surrounds the game in the app, without a word about UIKit: settings, menu, saved games, map. See menu.h.
+file(GLOB RAGE_APP_SOURCES CONFIGURE_DEPENDS *.cpp *.h)
+add_library(rage_app STATIC ${RAGE_APP_SOURCES})
+target_link_libraries(rage_app PUBLIC rage_game rage_formats)
+rage_warnings(rage_app)
+
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  file(GLOB RAGE_APP_TESTS CONFIGURE_DEPENDS tests/*.cpp)
+  add_executable(rage_app_tests ${RAGE_APP_TESTS})
+  target_link_libraries(rage_app_tests PRIVATE rage_app)
+  rage_warnings(rage_app_tests)
+  add_test(NAME app COMMAND rage_app_tests)
+  add_executable(rage_app_look cli/rage_app_look.cpp)
+  target_link_libraries(rage_app_look PRIVATE rage_app)
+  rage_warnings(rage_app_look)
+endif()

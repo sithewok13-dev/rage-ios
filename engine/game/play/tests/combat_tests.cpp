@@ -103,6 +103,26 @@ TEST(only_the_rifle_has_its_own_scope) {
     CHECK(readWeapon(*r.assets.decls, "weapon/short", w) && !w.scoped && std::fabs(w.zoomFov - radians(60.0f)) < 1e-4f);
 }
 
+// Only the second kind of round is there: the gun comes up loaded with it.
+TEST(a_gun_takes_what_rounds_there_are) {
+    Rig r;
+    r.files["weapon/weapon/pump"] =
+        "{ edit = { initialAmmoDecl = \"ammo/first_kind_of_shell\"; validAmmoClips = { num = 2; item[0] = { validAmmoDecl = \"ammo/first_kind_of_shell\"; clipSize = 4; }"
+        " item[1] = { validAmmoDecl = \"ammo/second_kind_of_shell\"; clipSize = 2; } } } }";
+    r.files["ammo/ammo/first_kind_of_shell"] = r.files["ammo/ammo/second_kind_of_shell"] = "{ edit = { projectileDecl = \"a\"; maxCount = 20; } }";
+    GameOptions o;
+    Inventory::State carried;
+    carried.weapons = {{"weapon/pump", "ammo/first_kind_of_shell", 0}};
+    carried.items["ammo/second_kind_of_shell"] = 6;
+    carried.held = "weapon/pump";
+    o.inventory = carried;
+    CHECK(r.start("", o));
+    CHECK(r.game->inventory().weapons().size() >= 1);
+    for (const Inventory::Weapon& w : r.game->inventory().weapons())
+        if (w.name == "weapon/pump") CHECK(w.ammo == "ammo/second_kind_of_shell");
+    CHECK(r.game->inventory().heldName() == "weapon/pump");
+}
+
 TEST(guns_fire_on_and_shells_go_in_one_by_one) {
     WeaponDef rifle;
     rifle.automatic = true, rifle.clipSize = 30, rifle.interval = 0.1f;

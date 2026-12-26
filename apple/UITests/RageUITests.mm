@@ -22,7 +22,7 @@
 
 - (NSDictionary*)status {
     [NSThread sleepForTimeInterval:1.2];  // the app refreshes it twice a second
-    XCUIElement* hud = _app.staticTexts[@"hud"];
+    XCUIElement* hud = _app.staticTexts[@"menu"].exists ? _app.staticTexts[@"menu"] : _app.staticTexts[@"hud"];
     XCTAssertTrue([hud waitForExistenceWithTimeout:10]);
     NSData* json = [(NSString*)hud.value dataUsingEncoding:NSUTF8StringEncoding];
     NSDictionary* s = json ? [NSJSONSerialization JSONObjectWithData:json options:0 error:nil] : nil;
@@ -98,11 +98,56 @@
     XCTAssertTrue([s[@"grounded"] boolValue]);
 
     // The menu leads back to the instructions while there is no game folder.
-    [_app.buttons[@"Levels"] tap];
+    [_app.buttons[@"Pause"] tap];
+    XCTAssertTrue([_app.buttons[@"Resume"] waitForExistenceWithTimeout:10]);
+    XCTAssertTrue([[self status][@"panel"] boolValue]);
+    [self screenshot:@"menu"];
+    [_app.buttons[@"Resume"] tap];
+    XCTAssertFalse([[self status][@"panel"] boolValue]);
+    [_app.buttons[@"Pause"] tap];
+    [_app.buttons[@"Add your game files"] tap];
     XCTAssertTrue([_app.buttons[@"Check again"] waitForExistenceWithTimeout:10]);
     XCTAssertTrue(_app.staticTexts[@"Add your game files"].exists);
     [_app.buttons[@"Explore the test level"] tap];
-    XCTAssertTrue([_app.buttons[@"Levels"] waitForExistenceWithTimeout:10]);
+    XCTAssertTrue([_app.buttons[@"Pause"] waitForExistenceWithTimeout:10]);
+}
+
+// Through the pages of the menu, and settings that take effect.
+- (void)testMenuAndSettings {
+    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES" ]];
+    XCUIElement* pause = _app.buttons[@"Pause"];
+    XCTAssertTrue([pause waitForExistenceWithTimeout:60]);
+    const CGFloat right = CGRectGetMidX(_app.buttons[@"Fire"].frame), all = _app.frame.size.width;
+    XCTAssertGreaterThan(right, all / 2);
+    [pause tap];
+    for (NSString* tab in @[ @"Jobs", @"Map", @"Inventory", @"Settings" ]) {
+        [_app.buttons[tab] tap];
+        XCTAssertEqualObjects([self status][@"menu"], tab);
+        [self screenshot:[@"menu-" stringByAppendingString:tab.lowercaseString]];
+    }
+    [_app.buttons[@"Controls"] tap];
+    [_app.sliders[@"Look speed"] adjustToNormalizedSliderPosition:1];
+    XCUIElement* left = _app.buttons[@"Left-handed"];
+    for (int i = 0; i < 3 && !left.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    [left tap];
+    NSString* settings = [self status][@"settings"];
+    XCTAssertTrue([settings containsString:@"left_handed 100"], @"%@", settings);
+    XCTAssertFalse([settings containsString:@"touch_speed 100\n"], @"%@", settings);
+    [self screenshot:@"menu-controls"];
+    [_app.buttons[@"Back"] tap];
+    XCTAssertEqualObjects([self status][@"menu"], @"Settings");
+    [_app.buttons[@"Resume the game"] tap];
+    XCTAssertFalse([[self status][@"panel"] boolValue]);
+    XCTAssertLessThan(CGRectGetMidX(_app.buttons[@"Fire"].frame), all / 2);
+    [self screenshot:@"left-handed"];
+    // They are kept: put them back for the other tests.
+    [pause tap];
+    [_app.buttons[@"Settings"] tap];
+    [_app.buttons[@"Controls"] tap];
+    [_app.sliders[@"Look speed"] adjustToNormalizedSliderPosition:0.32];
+    for (int i = 0; i < 3 && !left.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    [left tap];
+    XCTAssertTrue([[self status][@"settings"] containsString:@"left_handed 0"]);
 }
 
 // The controls of a mission, shown over the test level.
@@ -112,7 +157,7 @@
     XCTAssertTrue([fire waitForExistenceWithTimeout:60]);
     XCTAssertTrue(_app.staticTexts[@"What the mission asks for"].exists);
     XCTAssertFalse(_app.buttons[@"Fly"].exists);
-    for (NSString* name in @[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Levels", @"Next weapon", @"Throw", @"Next throwable", @"Next ammunition", @"Strike" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
+    for (NSString* name in @[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Pause", @"Next weapon", @"Throw", @"Next throwable", @"Next ammunition", @"Strike" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
     [self screenshot:@"mission-controls"];
     [self checkApart:@[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Next weapon", @"Throw", @"Next throwable", @"Next ammunition", @"Strike" ]];
 
@@ -171,11 +216,11 @@
 - (void)testDrivingControls {
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"drive" ]];
     XCTAssertTrue([_app.buttons[@"Boost"] waitForExistenceWithTimeout:60]);
-    for (NSString* name in @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
-    XCTAssertFalse(_app.buttons[@"Fire"].exists || _app.buttons[@"Reload"].exists);
+    for (NSString* name in @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Heal" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
+    XCTAssertFalse(_app.buttons[@"Aim"].exists || _app.buttons[@"Reload"].exists);
     XCTAssertTrue(_app.staticTexts[@"64 km/h"].exists && _app.staticTexts[@"340 m"].exists);
     [self screenshot:@"driving-controls"];
-    [self checkApart:@[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use" ]];
+    [self checkApart:@[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Heal" ]];
     [_app.buttons[@"Boost"] pressForDuration:0.4];
     [_app.buttons[@"Handbrake"] tap];
     NSDictionary* s = [self status];

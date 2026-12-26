@@ -10,14 +10,62 @@ void Game::makeParts() {
     director_ = seat_ = nullptr;
     targets_.clear(), hums_.clear();
     parts_.clear();
-    for (auto* make : {makeEndingPart, makeFilmPart, makeTurretPart, makeScenePart, makeLevelPart, makeDropShipPart, makeDronePart, makeEnemyTurretPart, makeMountedGunPart, makeControlPart})
+    for (auto* make : {makeOpeningPart, makeEndingPart, makeFilmPart, makeTurretPart, makeScenePart, makeLevelPart, makeDropShipPart, makeDronePart, makeEnemyTurretPart, makeMountedGunPart, makeControlPart, makeCarCombatPart, makeTowerPart, makeTownPart})
         if (std::unique_ptr<GamePart> p = make()) parts_.push_back(std::move(p));
     if (options_.part) parts_.push_back(options_.part());
     registerSceneClasses(*world_);
     for (const auto& p : parts_) p->classes(*world_);
 }
 
+std::string Game::usable(const std::string& item) {
+    for (const auto& p : parts_)
+        if (std::string what = p->usable(*this, item); !what.empty()) return what;
+    return {};
+}
+bool Game::useItem(const std::string& item) {
+    return std::any_of(parts_.begin(), parts_.end(), [&](const auto& p) { return p->useItem(*this, item); });
+}
+void Game::openWorkbench() {
+    for (const auto& p : parts_) p->openWorkbench(*this);
+}
+Screen* Game::screen() {
+    for (const auto& p : parts_)
+        if (Screen* s = p->screen()) return s;
+    return nullptr;
+}
+
 std::string Game::partKey(const GamePart& p) const { return std::string("part ") + p.name() + " " + assets_.map; }
+
+GamePart* Game::part(const std::string& name) {
+    for (const auto& p : parts_)
+        if (name == p->name()) return p.get();
+    return nullptr;
+}
+
+GamePart* Game::partOn(Vec3 a, Vec3 b, float& along) {
+    GamePart* first = nullptr;
+    for (const auto& p : parts_)
+        if (const float f = p->onWay(a, b); f <= 1 && (!first || f < along)) first = p.get(), along = f;
+    return first;
+}
+
+bool Game::handsDown() const {
+    return std::any_of(parts_.begin(), parts_.end(), [](const auto& p) { return p->handsDown(); });
+}
+
+std::vector<Game::Car*> Game::otherCars() {
+    std::vector<Car*> out;
+    for (const auto& p : parts_) p->vehicles(out);
+    return out;
+}
+
+std::vector<Game::Mark> Game::marks() {
+    std::vector<Mark> out;
+    for (const auto& p : parts_) p->marks(*this, out);
+    return out;
+}
+
+void Game::markHit(bool killed) { hitMark_ = 1, killMark_ = killed; }
 
 void Game::beginParts() {
     for (const auto& p : parts_) {

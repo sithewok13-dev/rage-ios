@@ -81,6 +81,7 @@ public:
         fraction = t;
         return length(a + d * t - place) < 30;
     }
+    using GamePart::struck;
     void struck(Game&, const Harm& h, Vec3, Vec3, EntityId) override { taken += h.damage, ++hits; }
 };
 Vec3 Ball::place;

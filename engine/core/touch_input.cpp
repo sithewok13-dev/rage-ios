@@ -9,7 +9,7 @@ Vec2 applyDeadZone(Vec2 v, float dead) {
 }
 
 void TouchInput::began(uintptr_t id, Vec2 p) {
-    if (p.x < width_ * 0.5f) {
+    if ((p.x < width_ * 0.5f) != mirrored) {
         if (stickId_) return;
         stickId_ = id;
         origin_ = stick_ = p;

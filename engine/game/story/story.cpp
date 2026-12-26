@@ -18,10 +18,24 @@ constexpr int kMostItems = 1000000000;
 // several types.
 const Field* itemDecl(DeclLibrary& decls, const std::string& name) {
     const std::string type = name.substr(0, name.find('/'));
+    if (type == "vehicle") return decls.find("vehiclequickuseitem", name);
     if (type != "inventory") return decls.find(type, name);
+    if (name.compare(0, 26, "inventory/vehicleupgrades/") == 0) return decls.find("vehicleupgrade", name);
+    if (name.compare(0, 24, "inventory/collectorcard/") == 0) return decls.find("collectorcard", name);
     for (const char* t : {"inventoryitem", "health", "key"})
         if (const Field* d = decls.find(t, name)) return d;
     return nullptr;
+}
+
+int countOf(const Field& f) { return int(clampf(float(f.number("count", 1)), 0, 1e6f)); }
+
+// Whether something comes along with this one.
+bool brings(const Field& decl, const std::string& item) {
+    for (const std::string& more : decl.names("edit.giveItemsOnReceive"))
+        if (sameName(more, item)) return true;
+    for (const Field* more : decl.list("edit.giveItemsOnRecieveWithCount"))
+        if (sameName(more->text("item"), item)) return true;
+    return false;
 }
 
 // "game/wasteland1/wasteland1", from which the other levels of its folder are entered.
@@ -49,6 +63,14 @@ void Story::newGame(const std::string& map, const std::string& spot) {
     playSeconds_ = 0;
     for (const auto& [job, state] : {std::pair(kStartJob, JobState::Completed), std::pair(kFirstTalk, JobState::Accepted)})
         applyLayers(jobs_.setState(job, state, map));
+}
+
+void Story::newGameInArk() {
+    newGame(kFirstMap, kArkSpot);
+    // The level itself has this one accepted on arrival; nothing else has happened yet.
+    jobs_.restore({}, {});
+    layers_.clear(), items_.clear();
+    applyLayers(jobs_.setState(kStartJob, JobState::Completed, map_));
 }
 
 void Story::startAt(const std::string& map, const std::string& spot, const std::vector<std::pair<std::string, JobState>>& jobs, const std::set<std::string>& layers) {
@@ -154,11 +176,8 @@ void Story::notice(Notice n) {
 void Story::reward(const std::string& kind, const std::string& decl, int n, bool tell) {
     const bool item = kind == "JOBREWARD_ITEM";
     if (item || kind == "JOBREWARD_ITEM_REMOVE") {
-        give(decl, item ? n : -n);
-        if (!item || !tell) return;
-        const std::string name = lowerName(decl);
-        const Field* d = itemDecl(decls_, name);
-        notice({Notice::Kind::Item, d ? d->text("edit.displayName") : std::string(), name, n});
+        if (item) receive(decl, n, tell);
+        else give(decl, -n);
     } else if (kind == "JOBREWARD_GAMESTATEINT") {
         setGameState(decl, n);
     } else if (kind == "JOBREWARD_FACTION") {
@@ -166,10 +185,27 @@ void Story::reward(const std::string& kind, const std::string& decl, int n, bool
     }
 }
 
+void Story::receive(const std::string& item, int n, bool tell) {
+    // What comes along may bring more, but none of it twice.
+    std::vector<std::pair<std::string, int>> all{{lowerName(item), n}};
+    std::set<std::string> seen;
+    for (size_t i = 0; i < all.size() && i < 64; ++i) {
+        const auto [name, count] = all[i];
+        if (name.empty() || count <= 0 || !seen.insert(name).second) continue;
+        give(name, count);
+        const Field* d = itemDecl(decls_, name);
+        if (tell) notice({Notice::Kind::Item, d ? d->text("edit.displayName") : std::string(), name, count});
+        if (!d) continue;
+        for (const std::string& more : d->names("edit.giveItemsOnReceive")) all.emplace_back(lowerName(more), 1);
+        for (const Field* more : d->list("edit.giveItemsOnRecieveWithCount")) all.emplace_back(lowerName(more->text("item")), countOf(*more));  // spelled like that
+    }
+}
+
 bool Story::canTake(const World& world, EntityId id) const {
     if (id < 0 || size_t(id) >= world.entities().size()) return false;
     const Entity& e = world.entities()[size_t(id)];
     if (!e.present() || e.fields.text("inventoryDecl").empty()) return false;
+    if (e.script && e.script->idle()) return false;
     const std::string job = e.fields.text("requiredJobDecl");
     const JobState s = jobs_.state(job);
     return job.empty() || (s != JobState::None && s != JobState::Failed);
@@ -183,6 +219,28 @@ bool Story::take(World& world, EntityId id) {
     reward("JOBREWARD_ITEM", item, n, true);
     world.itemTaken(id);
     return true;
+}
+
+void Story::raceOver(const std::string& race, int place, World* world) {
+    const Field* d = decls_.find("race", race);
+    if (!d) return;
+    const char* const counts[] = {"firstPlaceCount", "secondPlaceCount", "thirdPlaceCount"};
+    const int certificates = place >= 1 && place <= 3 ? int(clampf(float(d->number(std::string("edit.raceCertificateRewards.") + counts[place - 1])), 0, 1e6f)) : 0;
+    if (certificates > 0) {
+        // One to pay with, one that counts all there ever were.
+        reward("JOBREWARD_ITEM", d->text("edit.raceCertificateRewards.certificateType"), certificates, true);
+        reward("JOBREWARD_ITEM", d->text("edit.raceCertificateRewards.tokenType"), certificates, false);
+    }
+    for (const Field* r : d->list("edit.raceRewards")) {
+        if (r->text("conditionType") != (place == 1 ? "REWARD_CONDITION_WIN" : "REWARD_CONDITION_FAILED")) continue;
+        const std::string kind = r->text("prizeType");
+        const JobState to = kind == "RACE_PRIZE_GIVE_JOB" ? JobState::Accepted : kind == "RACE_PRIZE_READYTOTURNIN_JOB" ? JobState::ReadyToTurnIn : kind == "RACE_PRIZE_FAIL_JOB" ? JobState::Failed : JobState::None;
+        if (to == JobState::None) continue;
+        if (world)
+            world->applyJob(r->text("jobDecl"), to);
+        else
+            applyLayers(jobs_.setState(r->text("jobDecl"), to, map_));
+    }
 }
 
 // ---- Events.
@@ -241,14 +299,15 @@ void Story::step(World& world) {
     for (const std::string& job : ready) world.applyJob(job, JobState::ReadyToTurnIn);
 }
 
-const Interactions& Story::interactions(const std::string& decl) {
-    const std::string name = lowerName(decl);
-    const auto it = interactions_.find(name);
+const Interactions& Story::interactions(const std::string& decl, const std::string& npcName) {
+    const std::string name = lowerName(decl), key = name + "|" + npcName;
+    const auto it = interactions_.find(key);
     if (it != interactions_.end()) return it->second;
     const Field* d = decls_.find("aiplayerinteraction", name);
     Interactions read = d ? readInteractions(*d) : Interactions();
     for (Interaction& i : read.list) i.name = name + "#" + i.name;  // as People does it
-    return interactions_[name] = std::move(read);
+    markElsewhere(read, decls_, npcName);
+    return interactions_[key] = std::move(read);
 }
 
 int Story::waitingFor(World& world, const std::string& job) {
@@ -257,7 +316,7 @@ int Story::waitingFor(World& world, const std::string& job) {
         for (const Entity& e : world.entities()) {
             const std::string talks = e.fields.text("aiEditable.interactions.playerInteraction");
             if (talks.empty()) continue;
-            for (const Interaction& i : interactions(talks).list) {
+            for (const Interaction& i : interactions(talks, e.fields.text("npcName")).list) {
                 const Field* d = i.job.empty() ? nullptr : decls_.find("job", i.job);
                 if (!d || d->text("edit.jobType") == "JOBTYPE_OPTIONAL") continue;
                 std::set<std::string>& first = needs_[lowerName(i.job)];
@@ -301,14 +360,24 @@ const std::string& Story::placeOf(World& world, const std::string& job) {
     return it->second;
 }
 
+namespace {
+bool placeIs(const World& world, const Entity* e, Objective& o) {
+    if (!e) return false;
+    o.hasPlace = true, o.place = e->origin, o.entity = e->id;
+    if (!e->clip || !e->clipBounds.valid()) return true;
+    const Aabb& box = e->clipBounds;
+    o.place = {box.center().x, box.center().y, box.min.z};
+    // The space at a way out may reach down to a floor below; whoever comes in there stands on the right one.
+    if (e->className != "idVolume_ShowGui_Leveltransition") return true;
+    for (const Entity& s : world.entities())
+        if (s.className == "idPlayerStart" && s.origin.z > box.min.z && s.origin.z < box.max.z && std::fabs(s.origin.x - o.place.x) < 80 && std::fabs(s.origin.y - o.place.y) < 80) return o.place.z = s.origin.z, true;
+    return true;
+}
+}  // namespace
+
 Objective Story::objective(World& world) {
     Objective o;
-    const auto there = [&](const Entity* e) {
-        if (!e) return false;
-        o.hasPlace = true, o.place = e->origin, o.entity = e->id;
-        if (e->clip && e->clipBounds.valid()) o.place = {e->clipBounds.center().x, e->clipBounds.center().y, e->clipBounds.min.z};
-        return true;
-    };
+    const auto there = [&](const Entity* e) { return placeIs(world, e, o); };
     const auto firstOf = [&](const Field& job, const char* key) {
         for (const std::string& name : job.names(key))
             if (const Entity* e = world.find(name); e && e->present() && there(e)) return true;
@@ -319,7 +388,7 @@ Objective Story::objective(World& world) {
         for (const Entity& e : world.entities()) {
             if ((e.className != "idAI2" && e.className != "idAnimated_AnimWeb") || !e.present() || (e.actor && e.actor->dead)) continue;
             const std::string talks = e.fields.text("aiEditable.interactions.playerInteraction");
-            if (!talks.empty() && is(interactions(talks))) return &e;
+            if (!talks.empty() && is(interactions(talks, e.fields.text("npcName")))) return &e;
         }
         return nullptr;
     };
@@ -369,7 +438,8 @@ Objective Story::objective(World& world) {
     std::string newest, aside;
     for (const std::string& n : jobs_.notes()) {
         const Field* d = decls_.find("jobnotes", n);
-        const std::string job = d ? d->text("edit.jobDeclReference") : "";
+        if (!d) continue;  // a level names one that is not there
+        const std::string job = d->text("edit.jobDeclReference");
         const JobState s = jobs_.state(job);
         if (!job.empty() && s != JobState::Accepted && s != JobState::ReadyToTurnIn) continue;
         const Field* about = job.empty() ? nullptr : decls_.find("job", job);
@@ -377,9 +447,17 @@ Objective Story::objective(World& world) {
     }
     // A job in the background may know with whom it goes on, or what to fetch.
     const auto background = [&](bool wanted) {
-        for (const auto& [name, state] : jobs_.states()) {
+        // First those that go on with somebody, then those that bring another job. The rest only shows something and may
+        // be a challenge that nobody has to take.
+        const auto rank = [](const Field& job) {
+            if (!job.text("edit.completeNPCName").empty()) return 0;
+            for (const Field* r : job.list("edit.rewards"))
+                if (!r->text("jobDecl").empty()) return 1;
+            return 2;
+        };
+        for (int n = 0; n < 3; ++n) for (const auto& [name, state] : jobs_.states()) {
             const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
-            if (!job || (wanted && waitingFor(world, name) == 0) || !firstOf(*job, "edit.acceptedMiniMapTravelEnt")) continue;
+            if (!job || rank(*job) != n || (wanted && waitingFor(world, name) == 0) || !firstOf(*job, "edit.acceptedMiniMapTravelEnt")) continue;
             o.job = name, o.personKey = job->text("edit.completeNPCName");
             if (o.personKey.empty())
                 for (const Field* c : job->list("edit.completion"))
@@ -399,6 +477,15 @@ Objective Story::objective(World& world) {
         if (aside.empty()) return o;
         newest = aside;
     }
+    // Who does things out of order may be told last what is no longer needed: a job that is done says where to go with it.
+    if (const Field* note = decls_.find("jobnotes", newest)) {
+        const std::string name = lowerName(note->text("edit.jobDeclReference"));
+        const Field* job = jobs_.state(name) == JobState::ReadyToTurnIn ? decls_.find("job", name) : nullptr;
+        const std::vector<std::string> past = job ? job->names("edit.jobNoteInfo.readyJobNotesRemove") : std::vector<std::string>();
+        const bool late = std::any_of(past.begin(), past.end(), [&](const std::string& n) { return sameName(n, newest); });
+        for (const std::string& n : late ? job->names("edit.jobNoteInfo.readyJobNotes") : std::vector<std::string>())
+            if (const auto is = std::find_if(jobs_.notes().begin(), jobs_.notes().end(), [&](const std::string& have) { return sameName(have, n); }); is != jobs_.notes().end()) newest = *is;
+    }
     o = objectiveOf(world, newest);
     // It may be over with another job that somebody has yet to give.
     if (const Field* job = o.hasPlace ? nullptr : decls_.find("job", o.job))
@@ -409,7 +496,13 @@ Objective Story::objective(World& world) {
                 const TalkChoice t = chooseTalk(all, jobs_, query(), heard_);
                 return t.what == TalkChoice::What::Offer && sameName(t.item->job, other);
             }));
+            // Or will give it, once he has seen what the player brings.
+            const Field* next = o.hasPlace ? nullptr : decls_.find("job", other);
+            const std::string who = next ? next->text("edit.completeNPCName") : "";
+            for (const Entity& e : world.entities())
+                if (!o.hasPlace && !who.empty() && isFriendly(e) && e.present() && !(e.actor && e.actor->dead) && e.fields.text("npcName") == who) there(&e);
         }
+    if (!o.hasPlace) o = objectiveOf(world, newest, true);
     // It may wait for another job that is under way: then the way is that one's.
     const std::vector<std::string>& notes = jobs_.notes();
     for (auto n = notes.rbegin(); n != notes.rend() && !o.hasPlace; ++n)
@@ -428,14 +521,9 @@ Objective Story::objective(World& world) {
     return o;
 }
 
-Objective Story::objectiveOf(World& world, const std::string& newest) {
+Objective Story::objectiveOf(World& world, const std::string& newest, bool outside) {
     Objective o;
-    const auto there = [&](const Entity* e) {
-        if (!e) return false;
-        o.hasPlace = true, o.place = e->origin, o.entity = e->id;
-        if (e->clip && e->clipBounds.valid()) o.place = {e->clipBounds.center().x, e->clipBounds.center().y, e->clipBounds.min.z};
-        return true;
-    };
+    const auto there = [&](const Entity* e) { return placeIs(world, e, o); };
     const auto firstOf = [&](const Field& job, const char* key) {
         for (const std::string& name : job.names(key))
             if (const Entity* e = world.find(name); e && e->present() && there(e)) return true;
@@ -446,7 +534,7 @@ Objective Story::objectiveOf(World& world, const std::string& newest) {
         for (const Entity& e : world.entities()) {
             if ((e.className != "idAI2" && e.className != "idAnimated_AnimWeb") || !e.present() || (e.actor && e.actor->dead)) continue;
             const std::string talks = e.fields.text("aiEditable.interactions.playerInteraction");
-            if (!talks.empty() && is(interactions(talks))) return &e;
+            if (!talks.empty() && is(interactions(talks, e.fields.text("npcName")))) return &e;
         }
         return nullptr;
     };
@@ -460,19 +548,37 @@ Objective Story::objectiveOf(World& world, const std::string& newest) {
     const bool ready = jobs_.state(o.job) == JobState::ReadyToTurnIn;
     if (firstOf(*job, ready ? "edit.readyToTurnInMiniMapCompletionEnt" : "edit.acceptedMiniMapTravelEnt")) return o;
 
-    // Ways out, by where they go.
+    // Ways out, by where they go. Between the sign and the way there may be a test or two, such as whether the player has
+    // his vehicle here.
     const auto wayOut = [&](const auto& is) {
-        for (const Entity& e : world.entities()) {
-            if (!transitionAvailable(world, e)) continue;
-            for (const std::string& t : e.targets)
-                if (const Entity* to = world.find(t); to && to->className == "idTarget_LevelTransition" && is(lowerName(to->fields.text("mapName")))) return there(&e);
-        }
+        // Whoever has a garage in town goes there, and leaves with his vehicle.
+        for (const Entity& e : world.entities())
+            if (transitionAvailable(world, e))
+                for (const std::string& t : e.targets)
+                    if (const Entity* to = world.find(t); to && to->className == "idTownGarageCamera" && is(lowerName(to->fields.text("wastelandExitMap")))) return there(&e);
+        for (int between = 0; between < 4; ++between)
+            for (const Entity& e : world.entities()) {
+                if (!transitionAvailable(world, e)) continue;
+                std::set<std::string> next(e.targets.begin(), e.targets.end());
+                for (int i = 0; i < between; ++i) {
+                    std::set<std::string> further;
+                    for (const std::string& t : next)
+                        if (const Entity* to = world.find(t)) further.insert(to->targets.begin(), to->targets.end());
+                    next = std::move(further);
+                }
+                for (const std::string& t : next)
+                    if (const Entity* to = world.find(t); to && to->className == "idTarget_LevelTransition" && is(lowerName(to->fields.text("mapName")))) return there(&e);
+            }
         return false;
     };
     if (ready) {
+        // Some jobs send the player on to somebody else before they are over.
+        if (const std::string next = job->boolean("edit.doesFakeJob") ? job->text("edit.fakeJobCompleteNPC") : ""; !next.empty())
+            for (const Entity& e : world.entities())
+                if (isFriendly(e) && e.present() && e.fields.text("npcName") == next && there(&e)) return o;
         // Whoever takes it, here or outside.
         if (!there(person([&](const Interactions& all) {
-                return std::any_of(all.list.begin(), all.list.end(), [&](const Interaction& i) { return i.job == o.job; });
+                return std::any_of(all.list.begin(), all.list.end(), [&](const Interaction& i) { return i.job == o.job && !i.elsewhere; });
             }))) {
             // Or the one it names, though he has no lines of his own for it.
             const std::string who = job->text("edit.completeNPCName");
@@ -501,6 +607,31 @@ Objective Story::objectiveOf(World& world, const std::string& newest) {
             if (e.present() && sameName(e.fields.text("inventoryDecl"), item) && there(&e)) return o;
     }
     if (const Entity* e = byTrigger ? world.find(placeOf(world, o.job)) : nullptr; e && e->present() && !(e->logic && e->logic->idle()) && there(e)) return o;
+    // Somebody lets the player choose something for it.
+    if (there(person([&](const Interactions& all) {
+            return std::any_of(all.list.begin(), all.list.end(), [&](const Interaction& i) { return i.outfitJob == o.job; });
+        }))) return o;
+    // Or sells what it takes, and if that is for certificates that the player has not won, somebody has races. The first
+    // note still sends the player to the seller, who tells about them.
+    const std::vector<std::string> first = job->names("edit.jobNoteInfo.acceptJobNotes");
+    const bool fresh = std::any_of(first.begin(), first.end(), [&](const std::string& n) { return sameName(n, newest); });
+    for (const Field* c : job->list("edit.completion")) {
+        const std::string item = c->text("completion") == "JOBCOMPLETE_ITEM" ? c->text("inventoryDecl") : "";
+        if (item.empty() || player.itemCount(item) > 0) continue;
+        for (const Entity& e : world.entities()) {
+            if (!e.present() || !isFriendly(e)) continue;
+            for (const Field* list : e.fields.list("aiEditable.interactions.conditionalMerchantInventory"))
+                for (const std::string& ware : list->names("merchantInventoryList")) {
+                    const Field* w = decls_.find("vehicleupgrade", ware);
+                    if (!w || !brings(*w, item)) continue;
+                    if (!fresh && player.itemCount("inventory/currency/race_certificates") < int(clampf(float(w->number("edit.price")), 0, 1e6f)) && there(person([](const Interactions& all) {
+                            return std::any_of(all.list.begin(), all.list.end(), [](const Interaction& i) { return !i.circuits.empty(); });
+                        }))) return o;
+                    there(&e);
+                    return o;
+                }
+        }
+    }
     // The level it is about, unless this is the one.
     std::set<std::string> maps;
     for (std::string map : job->names("edit.relevantMaps")) {
@@ -509,6 +640,8 @@ Objective Story::objectiveOf(World& world, const std::string& newest) {
         maps.insert(map.substr(0, map.find('.')));
     }
     if (!maps.count(map_)) wayOut([&](const std::string& map) { return maps.count(map) != 0; });
+    // Or it names a place that is not here: then outside, unless something here is to come first.
+    if (const std::vector<std::string> to = job->names("edit.acceptedMiniMapTravelEnt"); outside && !o.hasPlace && !isOpenCountry(map_) && !to.empty() && std::none_of(to.begin(), to.end(), [&](const std::string& n) { return world.find(n); })) wayOut(isOpenCountry);
     return o;
 }
 
