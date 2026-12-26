@@ -138,7 +138,7 @@ public:
         const GameView v = g.view();
         for (CastMember& a : actors_) {
             const Entity& e = *world.get(a.entity());
-            if (!e.present() || !a.model()) continue;
+            if (!e.present() || !a.model() || (g.people() && g.people()->carries(e.id))) continue;
             if (!film_.running && lengthSq(e.origin - v.eye) > kDrawWithin * kDrawWithin) continue;
             const bool speaks = speaker_ == &a;
             a.pose(world, (1 - ahead) * kStep, speaks ? [&](const Skeleton& s, Pose& p) { talk(g, a, s, p, world.seconds() - double((1 - ahead) * kStep)); } : std::function<void(const Skeleton&, Pose&)>());
