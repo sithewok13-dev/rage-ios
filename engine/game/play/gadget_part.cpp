@@ -25,6 +25,7 @@ namespace rage::game {
 namespace {
 
 constexpr float kApart = 45;  // between two turrets
+constexpr float kEnding = 3;  // seconds before the end of a boost, when one hears that it wears off
 constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr size_t kMostSentries = 16;
 constexpr float kPutAt = 75, kPickUpFrom = 90;  // units in front of the player
@@ -213,6 +214,8 @@ public:
         choose(g);
         if (use && !remote) useItem(g, chosen_);
 
+        if (boostLeft_ > kEnding && boostLeft_ - kStep <= kEnding)
+            if (const Field* p = g.assets().decls->find("playerprops", "player/default")) g.sound(p->text("edit.sounds.sndEndQuadDamage"), g.playerEye());
         if (boostLeft_ > 0 && (boostLeft_ -= kStep) <= 0) boostLeft_ = 0, g.setPlayerDamage(1), g.log("the boost is over");
 
         if (looking_ && (!free || in.fire || in.throwItem || in.melee || g.seated())) looking_ = false;
