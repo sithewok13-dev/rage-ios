@@ -447,9 +447,17 @@ Objective Story::objective(World& world) {
     }
     // A job in the background may know with whom it goes on, or what to fetch.
     const auto background = [&](bool wanted) {
-        for (const auto& [name, state] : jobs_.states()) {
+        // First those that go on with somebody, then those that bring another job. The rest only shows something and may
+        // be a challenge that nobody has to take.
+        const auto rank = [](const Field& job) {
+            if (!job.text("edit.completeNPCName").empty()) return 0;
+            for (const Field* r : job.list("edit.rewards"))
+                if (!r->text("jobDecl").empty()) return 1;
+            return 2;
+        };
+        for (int n = 0; n < 3; ++n) for (const auto& [name, state] : jobs_.states()) {
             const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
-            if (!job || (wanted && waitingFor(world, name) == 0) || !firstOf(*job, "edit.acceptedMiniMapTravelEnt")) continue;
+            if (!job || rank(*job) != n || (wanted && waitingFor(world, name) == 0) || !firstOf(*job, "edit.acceptedMiniMapTravelEnt")) continue;
             o.job = name, o.personKey = job->text("edit.completeNPCName");
             if (o.personKey.empty())
                 for (const Field* c : job->list("edit.completion"))
