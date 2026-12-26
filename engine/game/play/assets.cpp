@@ -247,7 +247,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             }
             out.jobScript += withIncludes(script, read);
         }
-        if (!levelScriptParts(map).empty()) out.script = script;
+        if (out.scriptParts = levelScriptParts(map); !out.scriptParts.empty()) out.script = script;
         const char* const names[] = {"", "/level_one\"", "/level_two\"", "/level_three"};
         for (size_t i = 1; i < 4; ++i) {
             const size_t at = script.find(names[i]);

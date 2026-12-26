@@ -52,6 +52,7 @@ struct GameAssets {
     std::map<std::string, Flight> flights;  // of movers, by script object
     std::string script;  // of the level, if the world is to run it
     std::string jobScript;  // of the level, with the files it includes: run instead while the player shoots from a stand there for a job
+    std::vector<std::string> scriptParts;  // only these of it; none: all
     std::array<std::string, 4> levelMusic;  // for calm to fierce, 1 to 3; those the level's script names
     std::map<std::string, std::vector<MusicCue>> music;  // of the script's functions for cinematics
     AnimSource anims;          // may be null; nothing is animated then

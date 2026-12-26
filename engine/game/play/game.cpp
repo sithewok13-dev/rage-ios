@@ -95,7 +95,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), searchOut_ = 0;
-    blockers_.clear(), wayBlocked_ = kNoEntity, staysShut_ = {};
+    blockers_.clear(), wayBlocked_ = wayGate_ = wayOpener_ = kNoEntity, gates_.clear(), gatesKnown_ = false, staysShut_ = {};
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed);
@@ -137,7 +137,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     const Field* job = trip ? assets_.decls->find("job", trip->job) : nullptr;
     stand_ = job && job->boolean("edit.sniperMission");
     const std::string& script = stand_ ? assets_.jobScript : assets_.script;
-    if (!script.empty()) useLevelScript(*world_, script, stand_ ? std::vector<std::string>() : levelScriptParts(assets_.map));
+    if (!script.empty()) useLevelScript(*world_, script, stand_ ? std::vector<std::string>() : assets_.scriptParts);
     openers_.read(script);
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     solids_ = std::make_unique<LevelSolids>(assets_.solids);

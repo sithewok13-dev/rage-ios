@@ -524,6 +524,7 @@ private:
     void checkpoint();
     void leaveDeadlyPlace();
     void addPassages();
+    const Entity* gateAhead();
     EntityId blockedBy(const std::vector<Vec3>& line);
     bool belowTheLevel() const;
     void makeRoom();  // around the player, if he is stuck in something
@@ -678,6 +679,9 @@ private:
     Vec3 wayFloorAt_;  // where what the player stands on was when that was last looked for
     Aabb wayDoorBox_;  // of wayDoor_, where that is a gate and no door
     EntityId wayBlocked_ = kNoEntity;  // by this
+    EntityId wayGate_ = kNoEntity, wayGateKey_ = kNoEntity;  // the last closed gate in the open, and what opens it
+    std::vector<EntityId> gates_;  // those that a script opens for vehicles
+    bool gatesKnown_ = false;
     std::vector<EntityId> blockers_;   // and by these before
     EntityId wayKey_ = kNoEntity, wayKeyFor_ = kNoEntity;  // to be fetched first, and what for
     EntityId leverOnTheWay(std::optional<Vec3>& onto) const;
