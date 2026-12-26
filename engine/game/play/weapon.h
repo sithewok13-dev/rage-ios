@@ -22,6 +22,7 @@ struct WeaponDef {
     float range = 8192;
     float recoilPitch = 0;        // radians that a shot lifts the view
     float damage = 10;
+    std::string damageDecl;
     // Half angles in radians, and factors on them.
     float spread = 0, spreadPerShot = 0, spreadMax = 0;
     float zoomSpread = 1, crouchSpread = 1, moveSpread = 0;
@@ -45,6 +46,7 @@ struct WeaponDef {
     struct Blow {
         float damage = 0, reach = 0;  // no damage: cannot
         std::string hitSound;
+        std::string damageDecl;
     } blow;
     std::string projectile;       // what flies when it is not a ray; also how a melee weapon is thrown
     bool hitscan = true;

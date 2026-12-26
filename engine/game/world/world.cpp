@@ -92,6 +92,32 @@ bool ClipVolume::touches(Vec3 origin, const Axis& axis, const Aabb& box) const {
     return false;
 }
 
+bool ClipVolume::crosses(Vec3 origin, const Axis& axis, Vec3 a, Vec3 b) const {
+    const Vec3 from = axis.toLocal(a - origin), way = axis.toLocal(b - a);
+    for (const Convex& c : pieces) {
+        if (!c.bounds.valid()) continue;
+        float in = 0, out = 1;
+        const auto cut = [&](Vec3 n, float d) {  // keeps what is behind the plane
+            const float at = dot(n, from) + d, speed = dot(n, way);
+            if (std::fabs(speed) < 1e-9f) {
+                if (at > 0) out = -1;
+            } else if (speed > 0) {
+                out = std::min(out, -at / speed);
+            } else {
+                in = std::max(in, -at / speed);
+            }
+        };
+        for (int i = 0; i < 3; ++i) {
+            Vec3 n;
+            n[i] = 1;
+            cut(n, -c.bounds.max[i]), cut(-n, c.bounds.min[i]);
+        }
+        for (const Plane& p : c.planes) cut(p.n, p.d);
+        if (in <= out) return true;
+    }
+    return false;
+}
+
 const char* eventName(Event::Type t) {
     static const char* const names[] = {
         "Activated", "Unhandled", "Shown", "Hidden", "Removed", "Spawned", "Teleported", "Damaged", "Died",
@@ -107,6 +133,8 @@ World::World(DeclLibrary& decls, JobLog& jobs) : decls_(decls), jobs_(jobs) {
     registerScriptObjects(*this);
     registerEffectClasses(*this);
     registerSpawnClasses(*this);
+    registerRegimeClasses(*this);
+    registerCommonClasses(*this);
 }
 
 // What saveState() writes, taken apart.
@@ -379,6 +407,8 @@ bool World::begin(std::string_view text, const SavedState* saved, std::string& e
     scripted_.clear();
     thinkers_.clear();
     touchable_.clear();
+    strikeable_.clear();
+    view_.reset();
     actors_.clear();
     dangling_.clear();
     layers_.clear();
@@ -473,6 +503,7 @@ void World::bringIn(const std::vector<EntityId>& ids) {
         e.targets = e.fields.names("targets");
         e.actor.reset();
         e.clip.reset();
+        e.target.reset();
         const Axis unit;
         if (size_t(id) < mapEntities_) e.origin = e.fields.vector("spawnPosition");
         if (size_t(id) < mapEntities_) {  // others are where they were made
@@ -483,7 +514,8 @@ void World::bringIn(const std::vector<EntityId>& ids) {
         e.logic = f == factories_.end() ? nullptr : f->second();
         if (e.logic) e.logic->spawn(*this, e);
         const std::string object = e.fields.text("scriptObject.type"), type = object.empty() ? e.fields.text("call") : object;
-        const auto s = type.empty() ? scripts_.end() : scripts_.find(lowerName(type));
+        auto s = type.empty() ? scripts_.end() : scripts_.find(lowerName(map_.substr(map_.rfind('/') + 1) + "/" + type));
+        if (s == scripts_.end() && !type.empty()) s = scripts_.find(lowerName(type));
         e.script = s == scripts_.end() ? nullptr : s->second();
         if (e.script) e.script->spawn(*this, e), scripted_.insert(id);
         if (e.actor) actors_.insert(id);
@@ -730,18 +762,41 @@ void World::changeLayers(const std::vector<std::string>& off, const std::vector<
     bringIn(in);
 }
 
-void World::useClip(Entity& e) {
-    const std::string name = lowerName(e.fields.text("clipModelInfo.clipModelName"));
-    if (name.empty()) return;
+std::shared_ptr<const ClipVolume> World::volume(const std::string& name) {
+    if (name.empty()) return nullptr;
     const auto [it, fresh] = clipCache_.try_emplace(name);
     if (fresh && clips_) {
         auto volume = std::make_shared<ClipVolume>();
         if (clips_(name, *volume)) it->second = std::move(volume);
     }
-    if (!it->second) return;
-    e.clip = it->second;
+    return it->second;
+}
+
+void World::useClip(Entity& e) {
+    std::shared_ptr<const ClipVolume> v = volume(lowerName(e.fields.text("clipModelInfo.clipModelName")));
+    if (!v) return;
+    e.clip = std::move(v);
     e.clipBounds = e.clip->bounds(e.origin, e.axis);
     touchable_.insert(e.id);
+}
+
+void World::useStrikes(Entity& e, const Aabb& fallback) {
+    const Field& f = e.fields;
+    e.target.reset();
+    const Vec3 size = f.vector("clipModelInfo.size");
+    if (size.x > 0 && size.y > 0 && size.z > 0) {
+        auto v = std::make_shared<ClipVolume>();
+        v->pieces.push_back({{{-size.x / 2, -size.y / 2, 0}, {size.x / 2, size.y / 2, size.z}}, {}});
+        e.target = std::move(v);
+    }
+    for (const char* name : {"clipModelInfo.clipModelName", "renderModelInfo.model"})
+        if (!e.target) e.target = volume(lowerName(f.text(name)));
+    if (!e.target) {
+        auto v = std::make_shared<ClipVolume>();
+        v->pieces.push_back({fallback, {}});
+        e.target = std::move(v);
+    }
+    strikeable_.insert(e.id);
 }
 
 void World::setTransform(EntityId id, Vec3 origin, const Axis& axis) {
@@ -797,6 +852,47 @@ void World::damage(EntityId id, float amount, EntityId attacker) {
     emit(Event::Type::Died, id, attacker);
     if (e->logic) e->logic->killed(*this, *e, attacker);
     if (e->script) e->script->killed(*this, *e, attacker);
+}
+
+bool World::strike(EntityId id, const Strike& strike) {
+    Entity* e = get(id);
+    if (!e || !e->present() || !e->target || !(strike.amount > 0)) return false;
+    bool minded = e->logic && e->logic->struck(*this, *e, strike);
+    if (e->active && e->script) minded |= e->script->struck(*this, *e, strike);
+    return minded;
+}
+
+bool World::strikeAlong(Vec3 a, Vec3 b, const Strike& s) {
+    if (!isFinite(a) || !isFinite(b)) return false;
+    // Everything is found before anything happens: one that breaks may bring in others.
+    std::vector<EntityId> met;
+    for (EntityId id : strikeable_) {
+        const Entity& e = entities_[size_t(id)];
+        if (e.present() && e.target && e.target->crosses(e.origin, e.axis, a, b)) met.push_back(id);
+    }
+    bool minded = false;
+    for (EntityId id : met) minded |= strike(id, s);
+    return minded;
+}
+
+std::vector<EntityId> World::strikeablesNear(Vec3 at, float distance) const {
+    std::vector<EntityId> out;
+    for (EntityId id : strikeable_) {
+        const Entity& e = entities_[size_t(id)];
+        if (!e.present() || !e.target) continue;
+        const Aabb b = e.target->bounds(e.origin, e.axis);
+        if (!b.valid()) continue;
+        const Vec3 nearest{clampf(at.x, b.min.x, b.max.x), clampf(at.y, b.min.y, b.max.y), clampf(at.z, b.min.z, b.max.z)};
+        if (length(nearest - at) < distance) out.push_back(id);
+    }
+    return out;
+}
+
+std::pair<Vec3, Vec3> World::playerView() const {
+    if (view_) return *view_;
+    if (player_ == kNoEntity) return {{}, {1, 0, 0}};
+    const Entity& p = entities_[size_t(player_)];
+    return {p.origin + Vec3{0, 0, 84}, p.axis.x};
 }
 
 void World::setInCombat(EntityId id, bool inCombat) {

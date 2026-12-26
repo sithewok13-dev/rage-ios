@@ -12,6 +12,7 @@
 
 #include "engine/game/play/gun_fitting.h"
 #include "engine/game/play/part.h"
+#include "engine/game/world/entities_regime.h"
 
 namespace rage::game {
 namespace {
@@ -33,7 +34,7 @@ constexpr size_t kMost = 256;
 constexpr float kSmokeFor = 45;                       // seconds a wreck smokes
 
 // What the level and others tell it. The part below does the rest.
-class TurretLogic : public EntityLogic {
+class TurretLogic : public PoweredLogic {
 public:
     void spawn(World&, Entity& self) override {
         startsOff = self.fields.boolean("startOff");
@@ -41,6 +42,7 @@ public:
     }
     // One that waits is woken, by a trigger that may go off again and again; the others change between on and off.
     void activate(World&, Entity&, EntityId) override { on = startsOff || !on; }
+    void supply(World&, Entity&, bool to, EntityId) override { power = to; }  // from the net of the panels
 
     bool on = true, power = true, broken = false, startsOff = false;
 };

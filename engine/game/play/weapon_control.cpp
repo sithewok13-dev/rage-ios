@@ -132,7 +132,7 @@ public:
         return &shown_;
     }
 
-    void hud(HudState& h) override {
+    void hud(Game&, HudState& h) override {
         if (who_ == kNoEntity) return;
         h.prompt = "Blow him up";
         h.scope = false, h.fists = true, h.aim = 1;
