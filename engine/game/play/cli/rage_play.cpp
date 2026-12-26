@@ -15,6 +15,7 @@
 #include "engine/game/play/cli/bot.h"
 #include "engine/game/play/game_sound.h"
 #include "engine/game/vehicle/cli/thumb.h"
+#include "engine/game/world/script_machine.h"
 #include "engine/game/world/entities.h"
 #include "engine/render/preview/software_renderer.h"
 
@@ -51,7 +52,9 @@ const char* kUsage =
     "  load AMMO                   this kind, for the weapon in hand\n"
     "  scope                       look closer through it, or not so close again\n"
     "  gadget                      puts to use again what was used last, such as a turret\n"
+    "  bombcar X,Y,Z... [SECONDS]  sends one along these points and sets it off\n"
     "  burst SECONDS               keeps the trigger down\n"
+    "  wingsticks [SECONDS]        throw at the targets of the training as they come up\n"
     "  pull NAME                   use a lever or a button, until it does not offer itself any more\n"
     "  give ITEM [N]               \"weapon/regimeshotgun\", \"throwable/wingstick\"\n"
     "  useitem ITEM                a turret is put up, an infusion is taken\n"
@@ -93,6 +96,7 @@ const char* kUsage =
     "  ark                         from \"step:ark\" to the first settlement\n"
     "  loop                        the job of the first settlement from start to end\n"
     "  story                       after that: the jobs up to the mayor of Wellspring\n"
+    "  job NAME STATE              as if it had come to that: ACCEPTED, READYTOTURNIN or COMPLETED\n"
     "  town                        after that: the town, its shops, the crater and the doctor, to where this version ends\n"
     "  layer NAME                  put a layer on\n"
     "  show ENTITY                 as if the level showed it\n"
@@ -100,6 +104,7 @@ const char* kUsage =
     "  until TEXT [SECONDS]        do nothing until a line with it turns up in the log\n"
     "  state                       print health, ammunition, mission and bandits\n"
     "  about [DISTANCE [1]]        print what can be used, or everything\n"
+    "  complaints                  what the level's script asked for and nobody could do\n"
     "  who | things                print who can be talked to, and what the player has\n"
     "  follow [SECONDS [FIGHT]]    walk where the arrow leads, as a person would\n"
     "  arrow [SECONDS]             the same all the way, with the vehicle where the arrow leads to it\n"
@@ -567,8 +572,61 @@ int main(int argc, char** argv) {
             press(&GameInput::melee);
         } else if (c == "throw") {
             press(&GameInput::throwItem);
+        } else if (c == "wingsticks") {
+            // Looks at the target that is up, no faster than a person would, and throws.
+            const double end = s.game->seconds() + double(number(30));
+            while (s.game->seconds() < end) {
+                GameInput in;
+                if (!s.game->dummies.empty()) {
+                    const Vec3 d = s.game->dummies[0].at - s.game->playerEye();
+                    const float yaw = std::remainder(std::atan2(d.y, d.x) - s.game->yaw(), 2 * kPi), pitch = std::atan2(d.z, length(Vec3{d.x, d.y, 0})) - s.game->pitch();
+                    in.yaw = clampf(yaw, -0.04f, 0.04f), in.pitch = clampf(pitch, -0.04f, 0.04f);
+                    in.throwItem = std::fabs(yaw) + std::fabs(pitch) < 0.05f && int(s.game->seconds() * 10) % 2 == 0;
+                }
+                s.step(in);
+            }
         } else if (c == "gadget") {
             press(&GameInput::gadget);
+        } else if (c == "bombcar") {
+            // Along the points, and off it goes at the last of them.
+            std::vector<Vec3> way;
+            Vec3 p;
+            while (at < todo.size() && std::sscanf(todo[at].c_str(), "%f,%f,%f", &p.x, &p.y, &p.z) == 3) way.push_back(p), ++at;
+            const double end = s.game->seconds() + double(number(20));
+            press(&GameInput::gadget);
+            run(0.3f, {});
+            if (way.empty() || !s.game->hud().remote) {
+                fail("bombcar: there is none to steer");
+                continue;
+            }
+            Vec3 stood = s.game->view().eye;
+            double since = s.game->seconds();
+            for (size_t k = 0; k < way.size() && s.game->hud().remote && s.game->seconds() < end;) {
+                const GameView v = s.game->view();
+                const Vec3 d = way[k] - (v.eye + forwardFromAngles(v.yaw, 0) * 60);
+                if (length(Vec3{d.x, d.y, 0}) < 50) {
+                    ++k;
+                    continue;
+                }
+                const float a = std::remainder(std::atan2(d.y, d.x) - v.yaw, 2 * kPi);
+                GameInput in;
+                in.throttle = std::fabs(a) > 0.6f ? 0.3f : 0.5f, in.right = clampf(-2.5f * a, -1, 1);
+                if (length(v.eye - stood) > 30) stood = v.eye, since = s.game->seconds();
+                if (s.game->seconds() - since < 1.2) {
+                    s.step(in);
+                    continue;
+                }
+                // Back, and round the other way.
+                in.throttle = -0.5f, in.right = -in.right;
+                run(0.8f, in);
+                since = s.game->seconds();
+            }
+            const GameView v = s.game->view();
+            std::printf("%8.2f  the bomb car is at (%.0f %.0f %.0f)\n", s.game->seconds(), double(v.eye.x), double(v.eye.y), double(v.eye.z));
+            press(&GameInput::fire);
+            run(1, {});
+        } else if (c == "complaints") {
+            for (const std::string& what : scriptComplaints(s.game->world())) std::printf("          script: %s\n", what.c_str());
         } else if (c == "ammo") {
             press(&GameInput::nextAmmo), run(0.8f, {});
         } else if (c == "load") {
@@ -784,6 +842,15 @@ int main(int argc, char** argv) {
                     if (const Person* p = e.present() ? people->find(e.id) : nullptr)
                         if (const float d = length(p->head() - s.game->playerEye()); d < best) best = d, who = e.id;
                 for (int n = 0; who != kNoEntity && n < 300 && people->usable() == kNoEntity && people->find(who); ++n) s.step(best > 260 ? s.bot->look(people->find(who)->head()) : s.bot->meet(people->find(who)->head()));
+            }
+            // Who greets from the side has to be faced as well.
+            if (people && people->usable() == kNoEntity && !people->offer()) {
+                const Person* who = nullptr;
+                float best = 260;
+                for (const Entity& e : s.game->world().entities())
+                    if (const Person* p = e.present() ? people->find(e.id) : nullptr)
+                        if (const float d = length(p->head() - s.game->playerEye()); d < best) best = d, who = p;
+                for (int n = 0; who && n < 60 && people->usable() == kNoEntity; ++n) s.step(s.bot->look(who->head()));
             }
             // And look at him, not past him.
             for (int n = 0; n < 40 && people && people->usable() != kNoEntity && people->find(people->usable()); ++n) s.step(s.bot->look(people->find(people->usable())->head()));
@@ -1022,6 +1089,11 @@ int main(int argc, char** argv) {
             std::printf("%8.2f  reloaded, %.0f units away\n", s.game->seconds(), double(moved));
             if (moved > 60 || s.game->driving() != driving || is.weapon != was.weapon || is.clip != was.clip || std::fabs(is.health - was.health) > 12 || is.money < was.money || lost)
                 fail("resume: something is different"), s.state();
+        } else if (c == "job") {
+            const std::string name = word(), to = word();
+            const JobState state = to == "ACCEPTED" ? JobState::Accepted : to == "READYTOTURNIN" ? JobState::ReadyToTurnIn : to == "COMPLETED" ? JobState::Completed : JobState::None;
+            if (state == JobState::None) fail("job " + name + ": no state " + to);
+            else s.game->world().applyJob(name, state);
         } else if (c == "layer") {
             s.game->world().changeLayers({}, {word()});
             s.step({});
@@ -1064,6 +1136,8 @@ int main(int argc, char** argv) {
             const double end = s.game->seconds() + double(number(300));
             run(0.6f, {});
             while (s.game->seconds() < end && !s.game->leaving()) {
+                // The way may still be looked for.
+                for (int n = 0; n < 40 && !s.game->hud().way && s.game->playerAlive(); ++n) run(0.5f, {});
                 const HudState h = s.game->hud();
                 if (!h.way) break;
                 if (s.game->driving()) {
@@ -1071,6 +1145,14 @@ int main(int argc, char** argv) {
                     driveTo(s.game->guide().roadEnd(), end, 8);
                     for (int n = 0; n < 20 && s.game->driving(); ++n) press(&GameInput::use), run(0.3f, {});
                     run(0.6f, {});
+                } else if (const Entity* lever = s.game->world().get(s.game->wayLever())) {
+                    const Vec3 d = lever->origin - s.game->playerFeet();
+                    s.step(length(Vec3{d.x, d.y, 0}) > 80 ? s.bot->straight(lever->origin) : s.bot->reach(lever->origin));
+                    if (s.game->wayLever() == kNoEntity) run(5, {});  // off it goes
+                } else if (atGoal() && s.game->wayOpener() != kNoEntity) {
+                    // Right into it, or it is to be used.
+                    if (!h.prompt.empty()) press(&GameInput::use), run(1, {});
+                    else along(true);
                 } else if (atGoal() && h.wayName.empty()) {
                     break;
                 } else if (atGoal()) {

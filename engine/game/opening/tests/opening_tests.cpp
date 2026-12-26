@@ -21,6 +21,7 @@ constexpr const char* kTalk = "jobs/wasteland1/hagar/hidden/talk_to_dan_1";
 struct Opening : Rig {
     Opening() {
         registerOpeningClasses(world);
+        world.registerClass("idDoor_Animated", [] { return std::make_unique<AnimatedDoorLogic>(); });  // as on the map of the opening
         files["damage/much"] = "{ edit = { minDamage = 200; maxDamage = 400; } }";
     }
     const Entity& e(const char* name) { return *world.find(name); }

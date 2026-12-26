@@ -270,6 +270,20 @@ TEST(nav_moves) {
     CHECK(p.points.empty());
 }
 
+TEST(nav_doors) {
+    NavMesh m = makeMesh();
+    NavScratch s;
+    NavPath p;
+    NavOptions o;
+    o.moves |= navMoveBit(NavMove::Door);
+    CHECK(m.joinDoors({{100, 100, 0}, {NAN, 0, 0}}, 90) == 0);  // it is all one floor there
+    CHECK(!m.findPath({20, 20, 0}, {1050, 1050, 0}, o, s, p));
+    CHECK(m.joinDoors({{700, 700, 0}, {700, 700, 0}}, 1000) == 1);
+    CHECK(m.findPath({20, 20, 0}, {1050, 1050, 0}, o, s, p) && m.findPath({1050, 1050, 0}, {20, 20, 0}, o, s, p));
+    CHECK(!m.findPath({20, 20, 0}, {1050, 1050, 0}, {}, s, p));  // only for those who can open it
+    CHECK(m.findPath({20, 20, 0}, {380, 60, 0}, {}, s, p) && p.points.size() == 2);
+}
+
 TEST(nav_obstacles) {
     const NavMesh m = makeMesh();
     NavScratch s;

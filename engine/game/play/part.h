@@ -19,6 +19,9 @@ public:
     // Every 1/60 s before the level's own step, whatever the player does: also while he is dead and during cinematics,
     // which may run faster than time.
     virtual void step(Game&, const GameInput&) {}
+    // Before the player does what the buttons say. True: he is held where he is and can use nothing; `in` may be changed.
+    virtual bool steer(Game&, GameInput&) { return false; }
+    virtual std::string note() { return {}; }  // instead of the objective, if there is something
     virtual void event(Game&, const Event&) {}  // after Game has dealt with it
 
     // A cinematic is to start. True: this part shows it, has a view() from now on, and calls World::finishCinematic at
@@ -82,11 +85,13 @@ std::unique_ptr<GamePart> makeFilmPart();    // cinematic/film_part.cpp
 std::unique_ptr<GamePart> makeTurretPart();  // turret.cpp
 std::unique_ptr<GamePart> makeScenePart();   // scene_part.cpp
 std::unique_ptr<GamePart> makeOrderPart();   // order_part.cpp; after the turrets, whose gunners have no orders
+std::unique_ptr<GamePart> makeWingstickPart();  // wingstick_game.cpp
 std::unique_ptr<GamePart> makeDropShipPart();    // dropship.cpp
 std::unique_ptr<GamePart> makeDronePart();       // drone.cpp
 std::unique_ptr<GamePart> makeEnemyTurretPart(); // enemy_turret.cpp
 std::unique_ptr<GamePart> makeMountedGunPart();  // weapon_mounted.cpp
 std::unique_ptr<GamePart> makeControlPart();     // weapon_control.cpp
+std::unique_ptr<GamePart> makeRcBasePart();      // rcbase_part.cpp
 std::unique_ptr<GamePart> makeLevelPart();   // level_part.cpp
 std::unique_ptr<GamePart> makeEndingPart();      // ending.cpp
 std::unique_ptr<GamePart> makeTownPart();    // town/town_part.cpp

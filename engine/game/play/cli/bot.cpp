@@ -21,7 +21,7 @@ Bandit* Bot::nearest(bool seen) const {
         // Those flying past on a balloon are not worth the rounds.
         if (!e || !e->present() || b->dead() || b->friendly() || e->bindParent != kNoEntity) continue;
         const float d = length(b->feet() - game_.playerFeet());
-        if (d >= distance || (seen && (d > 2200 || (!game_.solids().sees(game_.playerEye(), b->chest()) && !game_.solids().sees(game_.playerEye(), b->eye()))))) continue;
+        if (d >= distance || (seen && (d > (closer_ > 0 ? 900 : 2200) || (!game_.solids().sees(game_.playerEye(), b->chest()) && !game_.solids().sees(game_.playerEye(), b->eye()))))) continue;
         best = b.get(), distance = d;
     }
     return best;
@@ -99,7 +99,7 @@ void Bot::goAround(GameInput& in) {
 GameInput Bot::toward(Vec3 goal, bool fight) {
     GameInput in;
     const Vec3 feet = game_.playerFeet();
-    trigger_ -= kStep, repath_ -= kStep, strafeFor_ -= kStep;
+    closer_ -= kStep, trigger_ -= kStep, repath_ -= kStep, strafeFor_ -= kStep;
     if (game_.phase() == Game::Phase::Cinematic || game_.riding()) {
         path_.points.clear();
         return in;
@@ -112,6 +112,9 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
     Bandit* enemy = fight && hud.clip + hud.reserve > 0 ? nearest(true) : nullptr;
     if (enemy) {
         watching_ += kStep;
+        // Shots that do nothing for a while: he is too far away.
+        vain_ = hud.hitMark > 0 ? 0 : vain_ + kStep;
+        if (vain_ > 6) vain_ = 0, closer_ = 8;
         const Vec3 at = game_.solids().sees(game_.playerEye(), enemy->chest()) ? enemy->chest() : enemy->feet() + (enemy->eye() - enemy->feet()) * 0.88f;
         const Vec3 d = at - game_.playerEye();
         turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
@@ -137,7 +140,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
 
     if (repath_ <= 0 || lengthSq(goal - pathGoal_) > 100 * 100) {
         NavOptions o;
-        o.maxDrop = 250;
+        o.maxDrop = 250, o.moves |= navMoveBit(NavMove::Door);
         // Settlers do not step aside, except that one may be the goal.
         std::vector<Aabb> obstacles = game_.solids().obstacles(Mover::Player);
         const size_t things = obstacles.size();
@@ -149,6 +152,8 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         noWay_ = !nav.empty() && !nav.findPath(feet, goal, o, scratch_, path_);
         // Somebody in a doorway may move on.
         if (noWay_ && obstacles.size() > things) o.obstacleCount = things, noWay_ = !nav.findPath(feet, goal, o, scratch_, path_);
+        // Some shafts are to be jumped into.
+        if (noWay_) o.maxDrop = 420, noWay_ = !nav.findPath(feet, goal, o, scratch_, path_);
         // Some things only go once one has walked up to them.
         if (noWay_ && things) o.obstacleCount = 0, noWay_ = !nav.findPath(feet, goal, o, scratch_, path_);
         pathGoal_ = goal, next_ = 1, repath_ = 1;

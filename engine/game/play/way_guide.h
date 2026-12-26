@@ -25,6 +25,8 @@ public:
     void follow(std::vector<Vec3> line, const Floor& floor);
     // The middles of the doors of a level, for rooms whose floor is not joined to the one outside.
     void doors(std::vector<Vec3> at) { doors_ = std::move(at); }
+    // The boxes of locked doors: where possible it goes round all of them, or else round the first `firm`, which never open.
+    void locked(std::vector<Aabb> doors, size_t firm) { locked_ = std::move(doors), firm_ = std::min(firm, locked_.size()); }
     // How long that takes, about, as the distance one could walk meanwhile.
     static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving);
     void clear() { line_.clear(), marks_.clear(), known_ = false; }
@@ -58,12 +60,19 @@ private:
     bool byDoor(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& out);
     void mark(bool driving, const Floor& floor);
 
+    bool onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked, std::vector<Vec3>& out);
+
     std::vector<Vec3> doors_;
+    std::vector<Aabb> locked_;
+    size_t firm_ = 0;
     std::vector<Vec3> line_;
     Vec3 roadEnd_;
     std::vector<Mark> marks_;
     bool known_ = false;
     bool goRound(const NavMesh& nav, const Aabb& box);
+    void keep(const std::vector<Vec3>& before, Vec3 from);
+    std::vector<Aabb> around_, closed_;  // what the last way had to go round
+    bool drove_ = false;
     std::vector<Aabb> inTheWay_, walls_;  // closed gates and the like
     NavScratch scratch_;
 };

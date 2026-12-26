@@ -1,6 +1,7 @@
 #include "engine/game/opening/opening_classes.h"
 
 #include "engine/game/story/story.h"
+#include "engine/game/world/entities_rcbase.h"
 #include "engine/game/world/script_acts.h"
 
 namespace rage::game {
@@ -93,7 +94,11 @@ void registerOpeningClasses(World& world) {
         using Logic = std::remove_pointer_t<decltype(kind)>;
         world.registerClass(name, [] { return std::make_unique<Logic>(); });
     };
-    add("idDoor_Animated", static_cast<AnimatedDoorLogic*>(nullptr));
+    // Other maps have doors that shut again, turn on joints and are run by scripts.
+    world.registerClass("idDoor_Animated", [&world]() -> std::unique_ptr<EntityLogic> {
+        if (sameName(world.map(), Story::kFirstMap)) return std::make_unique<AnimatedDoorLogic>();
+        return std::make_unique<JointDoorLogic>();
+    });
     add("idTarget_ShowGui", static_cast<ScreenLogic*>(nullptr));
     add("idTarget_HideShowHands", static_cast<HandsLogic*>(nullptr));
     add("idTarget_Damage", static_cast<DamageLogic*>(nullptr));

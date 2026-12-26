@@ -15,6 +15,7 @@ constexpr const char* kRungSound = "footsteps/boots/ladder_metal";
 constexpr float kRunSpeed = 200, kSprintSpeed = 300, kCrouchSpeed = 95, kGravity = 1066, kJumpHeight = 42;
 constexpr float kRadius = 16, kStepHeight = 20;
 constexpr float kReach = 110;             // of the use button
+constexpr float kSheet = 48;              // half of what a sheet to use covers
 constexpr float kTakeRadius = 58;         // walking over things picks them up
 constexpr float kSafeFall = 900;          // units per second
 constexpr float kRegenDelay = 6, kRegenPerSecond = 6;
@@ -23,6 +24,7 @@ constexpr uint64_t kMusic = 1ull << 41, kLineSound = 1ull << 40;  // owners of s
 constexpr const char* kHandsModel = "player/fp_hands.md6";
 
 // Something solid closer to it than this belongs to the thing itself or to what it is fixed to.
+constexpr float kShutNear = 1500;
 constexpr float kFarOn = 1200;
 constexpr size_t kLately = 60;
 constexpr float kSettlerRadius = 14;
@@ -76,7 +78,7 @@ Game::~Game() = default;
 bool Game::start(const GameOptions& options, std::string& error) {
     options_ = options;
     world_.reset();
-    bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), silenced_.clear(), objects_.clear();
+    bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear();
     climbing_ = false, stepOver_ = {};
     complete_ = false;
@@ -106,6 +108,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     sides_ = std::make_unique<Allegiance>(*assets_.decls);
     Allegiance::classes(*world_);
     if (!assets_.script.empty()) useLevelScript(*world_, assets_.script);
+    openers_.read(assets_.script);
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
     solids_->collect(*world_, assets_.shapes);
@@ -156,7 +159,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
         if (e.className == "idDoor_Parametric" && assets_.shapes)
             if (const std::shared_ptr<const SolidShape> shape = assets_.shapes(e.fields.text("renderModelInfo.model")); shape && !shape->mesh.empty())
                 doorMiddles_[e.id] = shape->mesh.bounds().center();
-        if (e.className == "idProp_Moveable" && !e.fields.text("inventoryDecl").empty())
+        if ((e.className == "idProp_Moveable" || e.className == "idProp_Flower") && !e.fields.text("inventoryDecl").empty())
             pickups_.push_back({e.id, e.fields.text("inventoryDecl"), std::max(1, int(e.fields.number("inventoryCount", 1)))});
     }
     if (story ? !story->entered(*world_) : world_->spawnPlayer(assets_.playerStart) == kNoEntity && world_->spawnPlayer() == kNoEntity)
@@ -209,7 +212,7 @@ void Game::checkpoint() {
     safeOn_ = on ? on->id : kNoEntity;
     if (on) safeLocal_ = on->axis.toLocal(motion_.feet - on->origin);
     safeYaw_ = yaw_;
-    calmFor_ = 0;
+    calmFor_ = 0, shutBehind_ = false;
     lately_.clear();
 }
 
@@ -282,9 +285,13 @@ void Game::step(const GameInput& input) {
         placeBodies();
         drive(in);
     } else if (playerAlive()) {
-        const float turn = turnScale();
-        yaw_ = std::remainder(yaw_ + in.yaw * turn, 2 * kPi);
-        pitch_ = clampf(pitch_ + in.pitch * turn, -1.5f, 1.5f);
+        GameInput now = in;
+        bool held = false;
+        if (!seat_)
+            for (const auto& p : parts_) held = p->steer(*this, now) || held;
+        const float turn = held ? 1 : turnScale();
+        yaw_ = std::remainder(yaw_ + now.yaw * turn, 2 * kPi);
+        pitch_ = clampf(pitch_ + now.pitch * turn, -1.5f, 1.5f);
         placeBodies();
         if (seat_) {
             // The part has the input.
@@ -294,10 +301,11 @@ void Game::step(const GameInput& input) {
             motion_.step(kStep, {}, 0, tuning_, LevelSolids::Query(*solids_, Mover::Player, world_->player()));
             tendHealth(in);
         } else {
-            movePlayer(in);
-            useThings(in);
-            lowerHands(in);
-            if (!handsDown()) useWeapons(in);
+            movePlayer(now);
+            if (held) useTarget_ = kNoEntity, prompt_.clear(), useHeld_ = true;
+            else useThings(now);
+            lowerHands(now);
+            if (!handsDown()) useWeapons(now);
         }
     } else {
         deadFor_ += kStep;
@@ -345,27 +353,44 @@ void Game::step(const GameInput& input) {
     world_->setPlayerDriving(driving());
     if (const GameView v = view(); true) world_->setPlayerView(v.eye, forwardFromAngles(v.yaw, v.pitch));
     // Whoever stands on a lift goes with it, and turns with what turns.
-    const bool stands = motion_.grounded && !driving() && !seat_ && ride_.empty() && playerAlive();
-    const Entity* floor = stands ? world_->get(solids_->under(tuning_.capsule, motion_.feet)) : nullptr;
-    const Vec3 wasAt = floor ? floor->origin : Vec3{};
-    const Axis wasTurned = floor ? floor->axis : Axis();
+    struct Stand {
+        Bandit* who;  // nobody: the player
+        EntityId floor;
+        Vec3 at;
+        Axis turned;
+        Vec3 feet;
+    };
+    std::vector<Stand> stands;
+    const auto standsOn = [&](Bandit* who, const Capsule& c, Vec3 feet) {
+        if (const Entity* floor = world_->get(solids_->under(c, feet))) stands.push_back({who, floor->id, floor->origin, floor->axis, feet});
+    };
+    if (motion_.grounded && !driving() && !seat_ && ride_.empty() && playerAlive()) standsOn(nullptr, tuning_.capsule, motion_.feet);
+    for (const std::unique_ptr<Bandit>& b : bandits_)
+        if (const Entity* e = world_->get(b->entity()); e && e->present() && e->bindParent == kNoEntity && b->stands()) standsOn(b.get(), b->capsule(), b->feet());
     world_->step();
-    // Unless a script has just put him somewhere else.
-    const Entity* me = world_->get(world_->player());
-    if (floor && floor->present() && me && lengthSq(me->origin - motion_.feet) < 0.01f) {
-        const Vec3 to = floor->origin + floor->axis.toWorld(wasTurned.toLocal(motion_.feet - wasAt)), by = to - motion_.feet;
+    for (const Stand& s : stands) {
+        const EntityId id = s.who ? s.who->entity() : world_->player();
+        const Entity *floor = world_->get(s.floor), *e = world_->get(id);
+        // Unless a script has just put them somewhere else.
+        if (!floor || !floor->present() || !e || lengthSq(e->origin - s.feet) >= 0.01f) continue;
+        const Vec3 to = floor->origin + floor->axis.toWorld(s.turned.toLocal(s.feet - s.at)), by = to - s.feet;
         // Not when it was put somewhere else at once.
-        const Vec3 ahead = floor->axis.toWorld(wasTurned.toLocal({1, 0, 0}));
-        if (lengthSq(by) < 60 * 60 && (lengthSq(by) > 0 || ahead.y != 0)) {
+        const Vec3 ahead = floor->axis.toWorld(s.turned.toLocal({1, 0, 0}));
+        if (lengthSq(by) >= 60 * 60 || (lengthSq(by) == 0 && ahead.y == 0)) continue;
+        const float turn = std::atan2(ahead.y, ahead.x);
+        if (s.who) {
+            s.who->carry(*world_, by, turn);
+        } else {
             motion_.feet = to;
-            yaw_ += std::atan2(ahead.y, ahead.x);
-            world_->setTransform(world_->player(), motion_.feet, playerAxis());
+            yaw_ += turn;
+            world_->setTransform(id, to, playerAxis());
+            // It may not come down again for whoever would wake up where it was.
+            if (lengthSq(by) > 0) safePlace_ = to, safeYaw_ = yaw_, safeOn_ = s.floor, safeLocal_ = floor->axis.toLocal(to - floor->origin);
         }
     }
     digest();
     if (options_.story) options_.story->step(*world_);
     solids_->follow(*world_);
-    for (const std::unique_ptr<Bandit>& b : bandits_) b->carried(*this);
 
     if (ticks_ % 60 == 0) {
         buryDead();
@@ -377,7 +402,7 @@ void Game::step(const GameInput& input) {
 
     // A quiet moment is a good one to come back to.
     calmFor_ = fighting || !motion_.grounded || !playerAlive() || driving() ? 0 : calmFor_ + kStep;
-    if (calmFor_ > kCalm) checkpoint();
+    if (calmFor_ > kCalm || (shutBehind_ && motion_.grounded && playerAlive() && !driving())) checkpoint();
     // Someone who runs past a fight should not have to come all the way again.
     if (motion_.grounded && playerAlive() && !driving() && sinceHurt_ > 3 && lengthSq(motion_.feet - safePlace_) > kFarOn * kFarOn) checkpoint();
     if (!driving() && motion_.feet.z < assets_.solids.solid().bounds().min.z - 400) world_->damage(world_->player(), 1e6f, kNoEntity);
@@ -650,8 +675,9 @@ void Game::useThings(const GameInput& in) {
         if (d.x * d.x + d.y * d.y > reach * reach || std::fabs(d.z) > 140) continue;
         d.z *= 0.3f;  // looking slightly up or down should not matter
         const float facing = dot(normalize(d), normalize(Vec3{ahead.x, ahead.y, ahead.z * 0.3f}));
-        // The place for a charge is in the surface of what it is to blow up.
-        if (facing < best || !canReach(eye, there, e.id, other ? kInSurface : 30)) continue;
+        // The place for a charge is in the surface of what it is to blow up. A sheet hangs around what it is for, and is
+        // wider than its middle.
+        if (facing < best || !canReach(eye, there, e.id, other ? kInSurface : e.className == "idDoor_Blocker" ? kSheet : 30)) continue;
         if (door) {
             DoorLogic* logic = doorOf(world_->get(e.id));
             if (!logic || (logic->state() != DoorLogic::State::Closed && e.fields.boolean("forceUnusableWhenOpened"))) continue;
@@ -956,6 +982,10 @@ void Game::handle(const Event& e) {
             sounds_.push_back({SoundCue::Kind::EmitterStop, self->name, self->origin, true, 0, {}, false});
         }
         break;
+    case Event::Type::MoveStarted:
+        // The level shuts a door that the player cannot open again: whoever is behind it by now must not wake up before it.
+        if (const DoorLogic* d = self ? dynamic_cast<const DoorLogic*>(self->logic.get()) : nullptr; d && d->state() == DoorLogic::State::Closing && !d->usable() && playerAlive() && lengthSq(self->origin - motion_.feet) < kShutNear * kShutNear) shutBehind_ = true;
+        break;
     case Event::Type::DoorSound:
         if (self) sound(e.text, self->origin, uint64_t(e.entity));
         break;
@@ -1091,7 +1121,7 @@ void Game::hush(uint64_t owner) { sounds_.push_back({SoundCue::Kind::Stop, {}, {
 void Game::music(const std::string& name, bool loop) {
     music_ = loop ? name : "";  // what goes on when the player comes back
     hush(kMusic);
-    sounds_.push_back({SoundCue::Kind::Play, name, {}, false, kMusic, {}, loop});
+    if (!name.empty()) sounds_.push_back({SoundCue::Kind::Play, name, {}, false, kMusic, {}, loop});
 }
 
 void Game::impact(const TraceHit& hit, bool quiet, bool mark) {
@@ -1179,7 +1209,10 @@ HudState Game::hud() const {
     h.reloading = gun_.reloading(), h.crouching = crouching_;
     h.hitMark = hitMark_, h.killMark = killMark_;
     h.hurt = hurt_, h.hurtYaw = hurtYaw_;
-    h.objective = objective_, h.prompt = prompt_, h.title = title_, h.text = text_;
+    h.objective = objective_;
+    for (const auto& p : parts_)
+        if (std::string note = p->note(); !note.empty()) h.objective = std::move(note);
+    h.prompt = prompt_, h.title = title_, h.text = text_;
     h.fade = director_ ? view().fade : fade_;
     h.dead = !playerAlive();
     h.complete = phase_ == Phase::Complete;

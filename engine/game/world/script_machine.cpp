@@ -18,7 +18,14 @@ using Value = ScriptValue;
 
 // The maps whose scripts run. The ones that are not here have their missions written by hand in entities_script.cpp and
 // other files; both at once would do everything twice.
-const char* const kMaps[] = {"game/wasteland1/bash_tv", "game/wasteland1/well", "game/wasteland1/prison", "game/wasteland2/subway_town", "game/wasteland2/plaza", "game/wasteland2/power_surge", "game/wasteland2/mutantcave", "game/wasteland2/authority_base"};
+const char* const kMaps[] = {
+    "game/wasteland1/bash_tv", "game/wasteland1/well", "game/wasteland1/rcbombbase",
+    "game/wasteland1/sewer_level_01", "game/wasteland1/sewer_level_02", "game/wasteland1/sewer_level_03",
+    "game/wasteland1/sewer_level_04", "game/wasteland1/sewer_level_05", "game/wasteland1/sewer_level_06",
+    "game/wasteland1/sewer_level_07", "game/wasteland1/sewer_level_08", "game/wasteland1/sewer_level_09",
+    "game/wasteland1/prison", "game/wasteland2/subway_town", "game/wasteland2/plaza", "game/wasteland2/power_surge",
+    "game/wasteland2/mutantcave", "game/wasteland2/authority_base",
+};
 
 constexpr int kMostSteps = 50000;     // of one thread before it has to wait for the next step of the world
 constexpr size_t kMostThreads = 1000;
@@ -731,12 +738,15 @@ private:
         if (name == "time") return motionOf(*e).time = clampf(float(number(a, 0)), 0, 3600), motionOf(*e).speed = 0, Value();
         if (name == "accelTime") return motionOf(*e).accelerate = clampf(float(number(a, 0)), 0, 3600), Value();
         if (name == "decelTime") return motionOf(*e).decelerate = clampf(float(number(a, 0)), 0, 3600), Value();
-        if (name == "speed") return motionOf(*e).speed = clampf(float(number(a, 0)), 0, 1e6f), Value();
-        if (name == "setParmsForTime") {
+        if (name == "setParmsForTime" || name == "setParmsForSpeed") {
             ScriptMotion& m = motionOf(*e);
-            const auto seconds = [&](size_t i) { return clampf(float(number(a, i)), 0, 3600); };
-            return m.time = seconds(0), m.accelerate = seconds(1), m.decelerate = seconds(2), m.speed = 0, Value();
+            const bool bySpeed = name == "setParmsForSpeed";
+            m.accelerate = clampf(float(number(a, 1)), 0, 3600), m.decelerate = clampf(float(number(a, 2)), 0, 3600);
+            if (bySpeed) m.speed = clampf(float(number(a, 0)), 0, 1e6f);
+            else m.time = clampf(float(number(a, 0)), 0, 3600), m.speed = 0;
+            return {};
         }
+        if (name == "speed") return motionOf(*e).speed = clampf(float(number(a, 0)), 0, 1e6f), Value();
         if (name == "move") return motionOf(*e).moveTo(world, *e, e->origin + direction(*e, float(number(a, 0))) * float(number(a, 1))), Value();
         if (name == "moveTo" || name == "moveToPos") {
             const Entity* to = world.get(entity(a, 0));
@@ -765,7 +775,7 @@ private:
             }
             return Value::of(v);
         }
-        if (name == "getOrigin") return Value::of(e->origin);
+        if (name == "getOrigin" || name == "getWorldOrigin") return Value::of(e->origin);
         if (name == "bind") return bind(world, *e, entity(a, 0), true), Value();
         if (name == "bindPosition") return bind(world, *e, entity(a, 0), false), Value();
         if (name == "unbind") return bind(world, *e, kNoEntity, true), Value();
@@ -783,10 +793,11 @@ private:
         if (name == "touches") return Value::of(touch(world, *e, world.get(entity(a, 0))));
         if (name == "getModelForward") return Value::of(e->axis.x);
         // Doors.
-        if (name == "open" || name == "close" || name == "kickOpen" || name == "setLocked") {
+        if (name == "open" || name == "close" || name == "kickOpen" || name == "setLocked" || name == "setPlayerUsable") {
             DoorLogic* d = doorOf(e);
             if (!d) return complain("." + name + " of " + e->className), Value();
             if (name == "setLocked") d->setLocked(world, *e, number(a, 0) != 0);
+            else if (name == "setPlayerUsable") d->setUsable(number(a, 0) != 0);
             else if (name == "close") d->close(world, *e);
             else d->open(world, *e, entity(a, 0));
             return {};
@@ -895,7 +906,7 @@ private:
         if (name == "setHighlight") return tell(world, on, "script highlight", "", number(a, 0) != 0), Value();
         // Nothing here asks what a thing is made of.
         if (name == "getContents") return Value::of(0.0);
-        if (name == "setContents" || name == "addContentsFlag" || name == "removeContentsFlag" || name == "setShaderParm") return {};
+        if (name == "setCanBecomeDormant" || name == "setContents" || name == "addContentsFlag" || name == "removeContentsFlag" || name == "setShaderParm") return {};
         complain("." + name);
         return {};
     }

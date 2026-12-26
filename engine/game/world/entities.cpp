@@ -29,6 +29,18 @@ class HurtTriggerLogic : public TriggerLogic {
     }
 };
 
+// idTrigger_Facing: only for a player who looks at the facingTarget. How far beside it is close enough is a guess: its
+// radius, or 25 degrees. Looking up and down is not known here.
+class FacingTriggerLogic : public TriggerLogic {
+    bool allowed(World& world, Entity& self) override {
+        const Entity *to = world.find(self.fields.text("facingTarget")), *who = world.get(world.player());
+        if (!to || !who) return true;
+        const Vec3 d{to->origin.x - who->origin.x, to->origin.y - who->origin.y, 0};
+        const float away = length(d), ahead = dot(d, who->axis.x), beside = std::fabs(dot(d, who->axis.y));
+        return away < 1 || (ahead > 0 && (beside < float(to->fields.number("radius.value")) || ahead > 0.906f * away));
+    }
+};
+
 // ---- Conditions on the player.
 
 const std::pair<const char*, JobState> kJobStatus[] = {{"JOBSTATUS_NONE", JobState::None},
@@ -46,8 +58,10 @@ JobState jobStatus(const Field& f, std::string_view key, JobState fallback) {
 
 // The required...List fields of the TestPlayerState classes. A job passes when it is accepted at least,
 // unless a minimum or maximum says otherwise: the maps write out NONE where it may be untouched. A game
-// state passes at 0 (both follow from which values are left out).
+// state passes at 0 (both follow from which values are left out). The package with the sewers belongs to every copy of the
+// PC game; if its files are missing that is said when the player wants to go there.
 bool playerPasses(World& world, const Field& f) {
+    if (!f.names("requiredDLCStateList").empty() && f.boolean("fireOnDLCStateFail")) return false;
     for (const Field* j : f.list("requiredJobsList")) {
         const JobState s = world.jobs().state(j->text("job"));
         const JobState lo = jobStatus(*j, "minStatus", JobState::Accepted), hi = jobStatus(*j, "maxStatus", JobState::Completed);
@@ -575,11 +589,13 @@ void MoverLogic::tick(World& world, Entity& self) {
 
 void DoorLogic::state(StateIo& io) {
     io.enumeration(state_, State::Closing);
-    io.io(locked_), io.io(angle_), io.io(goal_), io.io(step_);
+    uint8_t is = uint8_t((locked_ ? 1 : 0) | (usable_ != usableFirst_ ? 2 : 0));  // the second was not there at first
+    io.io(is), io.io(angle_), io.io(goal_), io.io(step_);
+    if (io.reading()) locked_ = (is & 1) != 0, usable_ = usableFirst_ != ((is & 2) != 0);
 }
 
 void DoorLogic::spawn(World&, Entity& self) {
-    locked_ = self.fields.boolean("locked");
+    locked_ = self.fields.boolean("locked"), usable_ = usableFirst_ = self.fields.boolean("playerUsable", true);
     closed_ = self.axis;
 }
 
@@ -605,7 +621,7 @@ bool DoorLogic::hasKey(const World& world, const Entity& self) const {
 }
 
 void DoorLogic::use(World& world, Entity& self, EntityId user) {
-    if (!self.fields.boolean("playerUsable", true)) return;
+    if (!usable_) return;
     if (state_ == State::Open || state_ == State::Opening) {
         if (!self.fields.boolean("forceUnusableWhenOpened")) close(world, self);
     } else if (locked_ && user == world.player() && hasKey(world, self)) {
@@ -620,18 +636,24 @@ void DoorLogic::use(World& world, Entity& self, EntityId user) {
 
 void DoorLogic::open(World& world, Entity& self, EntityId by) {
     if (locked_ || state_ == State::Open || state_ == State::Opening) return;
-    // Guesses: the leaf reaches along +x, opens 90 degrees at 180 per second, and swings away from the user.
-    const float most = float(self.fields.number("max_angle", 90)), speed = float(self.fields.number("angularspeed", 180));
-    float side = self.fields.boolean("invertRotationDir") ? -1.f : 1.f;
-    if (const Entity* e = world.get(by)) side *= dot(e->origin - self.origin, closed_.y) > 0 ? -1.f : 1.f;
-    goal_ = most * side;
-    step_ = std::max(speed, 1.f) / kTicksPerSecond;
+    swing(world, self, by);
     state_ = State::Opening;
     world.think(self, true);
     world.emit(Type::MoveStarted, self.id, by);
     if (const std::string s = self.fields.text("start_sound"); !s.empty()) world.emit(Type::DoorSound, self.id, by, s);
     world.activateTargets(self, by);
 }
+
+void DoorLogic::swing(World& world, Entity& self, EntityId by) {
+    // Guesses: the leaf reaches along +x, opens 90 degrees at 180 per second, and swings away from the user.
+    const float most = float(self.fields.number("max_angle", 90)), speed = float(self.fields.number("angularspeed", 180));
+    float side = self.fields.boolean("invertRotationDir") ? -1.f : 1.f;
+    if (const Entity* e = world.get(by)) side *= dot(e->origin - self.origin, closed_.y) > 0 ? -1.f : 1.f;
+    goal_ = most * side;
+    step_ = std::max(speed, 1.f) / kTicksPerSecond;
+}
+
+void DoorLogic::place(World& world, Entity& self) { world.setTransform(self.id, self.origin, closed_ * Axis::fromAngles(0, angle_, 0)); }
 
 void DoorLogic::close(World& world, Entity& self) {
     if (state_ == State::Closed || state_ == State::Closing) return;
@@ -643,7 +665,7 @@ void DoorLogic::close(World& world, Entity& self) {
 
 void DoorLogic::tick(World& world, Entity& self) {
     angle_ = std::fabs(goal_ - angle_) <= step_ ? goal_ : angle_ + (goal_ > angle_ ? step_ : -step_);
-    world.setTransform(self.id, self.origin, closed_ * Axis::fromAngles(0, angle_, 0));
+    place(world, self);
     if (angle_ != goal_) return;
     world.think(self, false);
     world.emit(Type::MoveDone, self.id);
@@ -689,6 +711,7 @@ void registerMissionClasses(World& w) {
     w.registerClass("idPlayerStart", make<InertLogic>());
     w.registerClass("idTrigger", make<TriggerLogic>());
     w.registerClass("idTrigger_Hurt", make<HurtTriggerLogic>());
+    w.registerClass("idTrigger_Facing", make<FacingTriggerLogic>());
     w.registerClass("idTarget_Count", make<CountLogic>());
     w.registerClass("idTarget_Show", make<ShowHideLogic>(false));
     w.registerClass("idTarget_Hide", make<ShowHideLogic>(true));
