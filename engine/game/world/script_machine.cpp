@@ -201,7 +201,7 @@ public:
     }
 
     void state(StateIo& io) override {
-        if (io.reading() && io.left() <= 1) return;  // saved when nobody ran the script yet
+        if (io.reading() && io.left() <= 2) return;  // saved when nobody ran the script yet
         uint8_t version = 2;
         uint64_t hash = p_.hash();
         io.io(version), io.io(hash);
@@ -681,7 +681,7 @@ private:
         if (name == "show" || name == "hide") return world.setHidden(on, name == "hide"), Value();
         if (name == "isHidden") return Value::of(e->hidden);
         if (name == "remove") return world.remove(on), Value();
-        if (name == "enable" || name == "disable") return e->activatable = name == "enable", Value();
+        if (name == "enable" || name == "disable") return e->touchable = name == "enable", Value();
         if (name == "makeActivatable") return e->activatable = number(a, 0) != 0, Value();
         if (name == "setOrigin") return world.setTransform(on, vector(a, 0), e->axis), Value();
         if (name == "distanceTo") {
