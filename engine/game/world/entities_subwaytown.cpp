@@ -37,7 +37,7 @@ public:
         const Vec3 low = platform->fields.vector("spawnPosition"), high = low + Vec3{0, 0, kRise};
         const size_t before = world.passages().size();
         for (const Entity& e : world.entities())
-            if (sameName(e.fields.text("scriptObject.type"), "garage_switch") && sameName(e.fields.text("scriptObject.daLift"), self.name)) world.passages().push_back({low, high, kWide, e.id});
+            if (sameName(e.fields.text("scriptObject.type"), "garage_switch") && sameName(e.fields.text("scriptObject.daLift"), self.name)) world.passages().push_back({low, high, kWide, e.id, false, platform->id});
         if (world.passages().size() == before) world.passages().push_back({low, high, kWide});
     }
     Place place() const { return Place(place_); }

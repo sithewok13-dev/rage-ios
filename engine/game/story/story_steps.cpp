@@ -1,5 +1,6 @@
 #include "engine/game/story/story_steps.h"
 
+#include <algorithm>
 namespace rage::game {
 
 const std::vector<StoryStep>& storySteps() {
@@ -16,6 +17,11 @@ const std::vector<StoryStep>& storySteps() {
         const std::vector<std::pair<std::string, JobState>> tower{{hagar + "pickup_the_crossbow", done}, {spring + "resupplyhagar", done}, {spring + "talktomayor_afterresuply", done}, {spring + "cuprinoneeded", done}};
         std::vector<std::pair<std::string, JobState>> base = tower;
         base.insert(base.end(), {{spring + "northernguardtower", done}, {spring + "destroyrcbombcaches", taken}});
+        std::vector<std::pair<std::string, JobState>> worked = tower;
+        for (const auto& [job, state] : std::vector<std::pair<std::string, JobState>>{{spring + "talktosheriff_afterresupply", done}, {spring + "hidden/delivertoguardtower", done}, {spring + "northernguardtower", done}, {spring + "destroyrcbombcaches", done}}) {
+            worked.erase(std::remove_if(worked.begin(), worked.end(), [name = job](const auto& w) { return w.first == name; }), worked.end());
+            worked.emplace_back(job, state);
+        }
         return std::vector<StoryStep>{
             {"start", out, Story::kFirstSpot, {}, {}},
             {"hideout", "game/wasteland1/ghost_hideout", "player_start_from_wasteland", {{quell, taken}},
@@ -53,6 +59,17 @@ const std::vector<StoryStep>& storySteps() {
             {"home", out, "player_start_scientist", {{defib, done}, {sample, ready}}, {{"defibupgrade/doublecharge", 1}, {"inventory/jobitems/feltritesample", 1}}},
             {"report", town, foot, {}, {{"inventory/jobitems/feltritesample", 1}}},
             {"last", town, foot, {{sample, done}}, {}},
+            // Jobs beside the story, each with what it needs.
+            {"guardtower", town, foot, tower, {{"inventory/keys/cuprino", 1}}, true},
+            {"rcbase", "game/wasteland1/rcbombbase", "game_rcbomb_fromwasteland", base, {{"inventory/keys/cuprino", 1}}, true},
+            // The well: its master asks for help, then the poison goes to the doctor, and his darts to the bar.
+            {"well_master", town, foot, worked, {}},
+            {"well_way", town, foot, {{spring + "hijackedwell", taken}}, {{"ammo/crossbow/electric", 12}}},
+            {"well_back", town, foot, {{spring + "hijackedwell", ready}}, {{"inventory/jobitems/well_toxin", 1}}},
+            {"toxin", out, "player_start_wellspring_vehicle", {{spring + "hijackedwell", done}, {spring + "deadlydelivery", ready}}, {{"inventory/jobitems/well_toxin", 1}}},
+            {"doctor_toxin", "game/wasteland1/scientist", "player_start_from_wasteland", {}, {{"inventory/jobitems/well_toxin", 1}}},
+            {"darts", town, foot, {{spring + "deadlydelivery", done}, {spring + "secretdelivery", taken}}, {{"inventory/jobitems/mindcontroldarts", 1}, {"ammo/crossbow/controller", 6}}},
+            {"rescue", out, "player_start_wellspring_vehicle", {{spring + "secretdelivery", done}, {rescue, taken}}, {{"inventory/jobitems/keys/authority_access_card", 1}}},
             // The resistance: the captain is free, his drive from the Ark, the data from the Dead City, and away in the airship.
             {"captain", town, foot, {{rescue, ready}}, {}},
             {"drive", out, "player_start_wellspring_vehicle", {{rescue, done}, {drive, taken}}, {}},
@@ -60,9 +77,6 @@ const std::vector<StoryStep>& storySteps() {
             {"data", out, "player_start_wellspring_vehicle", {{drive, done}, {data, taken}}, {}},
             {"data_back", town, foot, {{data, ready}}, {{"inventory/jobitems/research_data", 1}}},
             {"airship", "game/wasteland2/wasteland2", "qst_player_start_airship", {{data, done}, {spring + "traveltosubwaytown", taken}}, {}},
-            // Jobs beside the story, each with what it needs.
-            {"guardtower", town, foot, tower, {{"inventory/keys/cuprino", 1}}, true},
-            {"rcbase", "game/wasteland1/rcbombbase", "game_rcbomb_fromwasteland", base, {{"inventory/keys/cuprino", 1}}, true},
             // The second wasteland. What was found on the way there is left out.
             {"town", under, "player_start_initial_sequence",
              {}, {}},

@@ -32,6 +32,7 @@ constexpr float kNearGoal = 1500;         // closer than that it points straight
 constexpr float kPlatform = 220;  // half as wide as one that takes a vehicle
 constexpr float kShortDrop = 130;
 constexpr float kLongRound = 4000;       // indoors, a way that may have been taken round a gap in the paths
+constexpr float kUnsure = 8;               // seconds that it shows no way until that is known. Guess
 constexpr float kLongWalk = 7000;         // to a goal further away than that one drives
 constexpr float kCarFar = 4000, kCarNear = 1500;  // from the player: the vehicle left behind, and one that waits here
 constexpr uint8_t kPlayerState = 1, kCarState = 2, kLevelState = 1;  // versions
@@ -471,12 +472,17 @@ void Game::findWay() {
             // Nobody goes through steam and fire who can go round it. Some of it comes and goes, but the way need not.
             for (const Entity& e : world_->entities())
                 if (e.active && e.className == "idTrigger_Hurt" && e.clipBounds.valid()) all.push_back({e.clipBounds, false});
+            // One can talk to somebody over a counter or a fence.
+            const bool behind = !key && goal && isFriendly(*goal);
             // What hangs on a pillar is reached from the floor beside it.
             const NavHit beside = !round ? NavHit() : assets_.nav.nearest(wayTo_, 200);
-            floorWay_.seek(assets_.solids, beside ? beside.position : wayTo_, world_->passages(), all, car ? FloorWay::To::ByCar : store ? FloorWay::To::Near : FloorWay::To::There);
+            floorWay_.seek(assets_.solids, beside ? beside.position : wayTo_, world_->passages(), all, car ? FloorWay::To::ByCar : store || behind ? FloorWay::To::Near : FloorWay::To::There);
             std::vector<Vec3> line = floorWay_.way(motion_.feet);
             if (line.empty() && !car) line = floorWay_.meanwhile(motion_.feet);
             if (car && line.empty() && !floorWay_.seeking()) wayNoCar_ = o.entity;  // something has to open first
+            // What is shut right now may be about to open, so for a while it shows nothing rather than back through the level.
+            if (roundFor_ != o.entity) roundFor_ = o.entity, roundSince_ = ticks_;
+            const bool unsure = detour && line.empty() && floorWay_.seeking() && ticks_ - roundSince_ < uint64_t(kUnsure * kTicksPerSecond);
             if (detour && !locks.on(guide_.line(), false)) {
                 float found = 0;
                 bool falls = false;  // that is for where nothing else leads
@@ -501,13 +507,16 @@ void Game::findWay() {
                     for (size_t i = 1; i < line.size() && wayDoor_ == kNoEntity; ++i)
                         if (FloorWay::crosses(line[i - 1], line[i], box)) wayDoor_ = id, wayDoorBox_ = box;
                 }
+            if (unsure) return wayKnown_ = false, guide_.clear();
         }
     }
     // Indoors a straight line through the walls would only mislead.
     if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) return wayKnown_ = false, guide_.clear();
     if (length(wayTo_ - motion_.feet) > kNearGoal || (!driving() && guide_.known())) way_ = guide_.ahead(motion_.feet, driving() ? kRoadAhead : kWalkAhead) + Vec3{0, 0, 40};
-    wayLever_ = driving() ? kNoEntity : leverOnTheWay();
+    wayOnto_.reset();
+    wayLever_ = driving() ? kNoEntity : leverOnTheWay(wayOnto_);
     if (wayLever_ != kNoEntity) way_ = gripOf(*world_->get(wayLever_));
+    else if (wayOnto_) way_ = *wayOnto_ + Vec3{0, 0, 40};
 }
 
 // What stands across the first steps of that way, no matter whether it may go some time.
@@ -571,7 +580,7 @@ void Game::addPassages() {
 }
 
 // Whoever stands on a lift that is on the way has to set it going.
-EntityId Game::leverOnTheWay() const {
+EntityId Game::leverOnTheWay(std::optional<Vec3>& onto) const {
     const auto near = [](Vec3 p, Vec3 end, float radius) { return std::fabs(p.z - end.z) < 60 && lengthSq(Vec3{p.x - end.x, p.y - end.y, 0}) < radius * radius; };
     const std::vector<Vec3>& line = guide_.line();
     // Some have one below, one above and one on them: the one at this height.
@@ -582,9 +591,20 @@ EntityId Game::leverOnTheWay() const {
         if (!lever || !lever->present() || (lever->className != "idProp_Zipline" && !world_->promptOf(*lever))) continue;
         for (const auto& [here, there] : {std::pair{p.a, p.b}, std::pair{p.b, p.a}})
             for (size_t i = 0; i + 1 < line.size() && near(motion_.feet, here, p.radius); ++i)
-                if (near(line[i], here, p.radius) && near(line[i + 1], there, 2 * p.radius))  // the line leaves out what one need not walk to
+                if (near(line[i], here, p.radius) && near(line[i + 1], there, 2 * p.radius)) {  // the line leaves out what one need not walk to
+                    // On the edge beside it one can reach the switch, too, and is left behind.
+                    if (const Entity* lift = world_->get(p.floor); lift && std::fabs(lift->origin.z - here.z) < 30) {
+                        EntityId on = solids_->under(tuning_.capsule, motion_.feet);
+                        for (int n = 0; n < 8 && on != p.floor && on != kNoEntity; ++n) on = world_->get(on) ? world_->get(on)->bindParent : kNoEntity;
+                        if (on != p.floor) {
+                            onto = here;
+                            continue;
+                        }
+                    }
                     if (const float up = std::fabs(gripOf(*lever).z - motion_.feet.z - 50); up < height) best = p.lever, height = up;
+                }
     }
+    if (best != kNoEntity) onto.reset();
     return best;
 }
 

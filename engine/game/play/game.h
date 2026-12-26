@@ -245,6 +245,7 @@ public:
     const std::vector<Parked>& parked() const { return parked_; }
     People* people() { return people_.get(); }
     EntityId wayLever() const { return wayLever_; }    // of the lift that the player stands on
+    const std::optional<Vec3>& wayOnto() const { return wayOnto_; }  // the middle of one that he stands beside
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
     const WayGuide& guide() const { return guide_; }
     Story* story() { return options_.story; }
@@ -642,8 +643,11 @@ private:
     EntityId wayBlocked_ = kNoEntity;  // by this
     std::vector<EntityId> blockers_;   // and by these before
     EntityId wayKey_ = kNoEntity, wayKeyFor_ = kNoEntity;  // to be fetched first, and what for
-    EntityId leverOnTheWay() const;
+    EntityId leverOnTheWay(std::optional<Vec3>& onto) const;
+    std::optional<Vec3> wayOnto_;
     EntityId wayLever_ = kNoEntity, wayOpener_ = kNoEntity, wayNoCar_ = kNoEntity;
+    EntityId roundFor_ = kNoEntity;  // where the way leads far round, and since when
+    uint64_t roundSince_ = 0;
     EntityId wayDoor_ = kNoEntity, wayDoorFor_ = kNoEntity;  // one on the way that somebody has to open
     Openers openers_;
     NavScratch wayScratch_;

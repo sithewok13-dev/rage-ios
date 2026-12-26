@@ -235,6 +235,7 @@ TEST(a_car_is_steered_from_afar_and_set_off) {
     const Vec3 stood = r.game->playerFeet();
     r.press(&GameInput::gadget);
     CHECK(r.logged("sent") == 1 && r.hud().remote && r.game->seated());
+    CHECK(r.game->targets().size() == 1 && !r.game->targets()[0]->ofPlayer());  // enemies leave it alone, or it would never arrive
     GameInput ahead;
     ahead.forward = 1, ahead.yaw = 0.3f;
     for (int i = 0; i < 600 && r.game->targets().size() == 1 && length(r.game->targets()[0]->middle() - r.bandit("guy").chest()) > 130; ++i) r.run(1 / 60.0, ahead);

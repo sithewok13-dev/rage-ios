@@ -127,6 +127,11 @@ TEST(what_is_fenced_in_is_reached_as_far_as_the_fence) {
     g.way.seek(g.world, {300, 0, 0}, {}, {}, FloorWay::To::Near);
     for (int i = 0; i < 2000 && g.way.seeking(); ++i) g.way.step({-600, 0, 0}, 600);
     CHECK(lengthOf(g.way.way({-600, 0, 0})) > 800);
+    // Also under a roof.
+    Ground in({{{-900, -900, -50}, {900, 900, 0}}, {{190, -110, 0}, {200, 110, 160}}, {{400, -110, 0}, {410, 110, 160}}, {{190, -110, 0}, {410, -100, 160}}, {{190, 100, 0}, {410, 110, 160}}, {{-900, -900, 160}, {900, 900, 180}}});
+    in.way.seek(in.world, {300, 0, 0}, {}, {}, FloorWay::To::Near);
+    for (int i = 0; i < 2000 && in.way.seeking(); ++i) in.way.step({-600, 0, 0}, 600);
+    CHECK(lengthOf(in.way.way({-600, 0, 0})) > 800);
 }
 
 TEST(a_long_drop_is_only_taken_downwards) {
