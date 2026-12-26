@@ -256,6 +256,8 @@ bool Game::settled() const {
 
 bool Game::calm() const {
     if (!settled()) return false;
+    for (const auto& p : parts_)
+        if (p->fighting()) return false;
     for (const std::unique_ptr<Bandit>& b : bandits_)
         if (!b->dead() && b->threatens() && world_->entities()[size_t(b->entity())].present()) return false;
     return true;

@@ -1,6 +1,7 @@
 // The roads of an open level, as the game's own route finder has them: the map places idQuestNavSplinePath
 // entities along every road, with a width at each point. Here they become a graph.
 #pragma once
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,8 @@ public:
     // Text of the level's .entities file. False if it has no roads.
     bool load(std::string_view entities, std::string& error);
     void build(std::vector<Road> roads);  // the same from a list
+    // Some roads run through the corner of an invisible wall. Who drives takes another one, unless that is far longer.
+    void avoid(const std::function<bool(Vec3 a, Vec3 b)>& walled);
 
     bool empty() const { return roads_.empty(); }
     const std::vector<Road>& roads() const { return roads_; }
@@ -39,7 +42,7 @@ public:
     };
     static bool crosses(const Aabb& box, Vec3 a, Vec3 b);  // the line from a to b
     Place nearest(Vec3 p, bool onFoot = false, const std::vector<Aabb>& closed = {}) const;
-    // The shortest way along roads, from the place nearest to `from` to the one nearest to `to`, with points at most
+    // The quickest way along roads, from the place nearest to `from` to the one nearest to `to`, with points at most
     // `spacing` apart. Empty when they are not connected. Ways that only people can take are left out by a driver; one
     // who gets off in the end uses them where no road goes. No way leads through the boxes of `closed`.
     enum class Use { Drive, Walk, DriveThenWalk };
@@ -49,7 +52,10 @@ private:
     struct Link {
         uint32_t to;
         float cost;
+        float drive = 1;  // times that for somebody in a vehicle
     };
+    Vec3 pointOf(uint32_t node) const;
+
     std::vector<Road> roads_;
     std::vector<uint32_t> first_;           // node of a road's first point
     std::vector<std::vector<Link>> links_;  // by node

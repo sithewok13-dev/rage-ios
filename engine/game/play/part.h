@@ -56,7 +56,8 @@ public:
     // Something would hurt the player in his vehicle. True: the vehicle has taken it.
     virtual bool shield(Game&, float /*amount*/, Vec3 /*from*/, EntityId /*by*/) { return false; }
     virtual void hud(const Game&, HudState&) {}
-    virtual bool busy() { return false; }  // not a moment for saving
+    virtual bool busy() { return false; }      // not a moment for saving
+    virtual bool fighting() { return false; }  // the same, unless the player has to leave
     virtual void vehicles(std::vector<Game::Car*>&) {}  // that can be heard, besides the player's
 
     virtual void state(StateIo&) {}  // for saving, and when the level is left; reading what is no good must do no harm
