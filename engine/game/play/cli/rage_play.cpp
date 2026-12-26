@@ -58,7 +58,7 @@ const char* kUsage =
     "  load AMMO                   this kind, for the weapon in hand\n"
     "  scope                       look closer through it, or not so close again\n"
     "  gadget                      puts to use again what was used last, such as a turret\n"
-    "  bombcar X,Y,Z... [SECONDS]  sends one along these points and sets it off\n"
+    "  bombcar X,Y,Z...|ENTITY [SECONDS]  sends one along these points, or after somebody, and sets it off\n"
     "  burst SECONDS               keeps the trigger down\n"
     "  wingsticks [SECONDS]        throw at the targets of the training as they come up\n"
     "  pull NAME                   use a lever or a button, until it does not offer itself any more\n"
@@ -684,6 +684,10 @@ int main(int argc, char** argv) {
             std::vector<Vec3> way;
             Vec3 p;
             while (at < todo.size() && std::sscanf(todo[at].c_str(), "%f,%f,%f", &p.x, &p.y, &p.z) == 3) way.push_back(p), ++at;
+            // Or after somebody, wherever he runs to.
+            const std::string after = way.empty() ? word() : std::string();
+            const auto chased = [&]() -> const Entity* { return after.empty() ? nullptr : s.game->world().find(after); };
+            if (const Entity* e = chased()) way.push_back(e->origin);
             const double end = s.game->seconds() + double(number(20));
             press(&GameInput::gadget);
             run(0.3f, {});
@@ -694,6 +698,7 @@ int main(int argc, char** argv) {
             Vec3 stood = s.game->view().eye;
             double since = s.game->seconds();
             for (size_t k = 0; k < way.size() && s.game->hud().remote && before(end);) {
+                if (const Entity* e = chased()) way[k] = e->origin;
                 const GameView v = s.game->view();
                 const Vec3 d = way[k] - (v.eye + forwardFromAngles(v.yaw, 0) * 60);
                 if (length(Vec3{d.x, d.y, 0}) < 50) {
@@ -714,6 +719,7 @@ int main(int argc, char** argv) {
                 since = s.game->seconds();
             }
             const GameView v = s.game->view();
+            if (!s.game->hud().remote) std::printf("%8.2f  the bomb car was shot\n", s.game->seconds());
             std::printf("%8.2f  the bomb car is at (%.0f %.0f %.0f)\n", s.game->seconds(), double(v.eye.x), double(v.eye.y), double(v.eye.z));
             press(&GameInput::fire);
             run(1, {});
@@ -1068,7 +1074,31 @@ int main(int argc, char** argv) {
             for (const Entity& e : s.game->world().entities())
                 if (e.present() && sameName(e.fields.text("aiEditable.interactions.playerInteraction"), talks)) who = e.id;
             People* people = s.game->people();
-            while (who != kNoEntity && people && people->usable() != who && before(end)) s.step(s.bot->meet(people->find(who)->head()));
+            // Who has nothing to say cannot be talked to, however one stands.
+            const auto silent = [&] {
+                const Field* d = s.assets.decls->find("aiplayerinteraction", talks);
+                Story* const story = s.game->story();
+                return !d || !story || chooseTalk(readInteractions(*d), s.game->world().jobs(), story->query(), story->heard()).what == TalkChoice::What::Nothing;
+            };
+            // Up to him, and where he does not answer, for he may have a wall at his back, around him.
+            double since = -1, begun = s.game->seconds();
+            float turn = 0;
+            while (who != kNoEntity && people && people->usable() != who && before(end)) {
+                const Vec3 head = people->find(who)->head(), d = head - s.game->playerEye();
+                const double now = s.game->seconds();
+                if (since < 0 && length(Vec3{d.x, d.y, 0}) > 95 && now - begun < 40) {
+                    s.step(s.bot->meet(head));
+                    continue;
+                }
+                if (since < 0) since = now;
+                if (now - since > 5) since = now, turn += kPi / 4;
+                const Vec3 beside = head + Vec3{110 * std::cos(turn), 110 * std::sin(turn), -70};
+                s.step(now - since < 3.5 && !s.bot->arrived(beside, 25) ? s.bot->toward(beside, false) : s.bot->look(head));
+            }
+            if (who != kNoEntity && people && people->usable() != who && silent()) {
+                std::printf("  %s has nothing to say now\n", talks.c_str());
+                continue;
+            }
             if (who == kNoEntity || !people || people->usable() != who) fail("visit " + talks), s.state();
         } else if (c == "take") {
             const std::string name = word();
