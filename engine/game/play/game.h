@@ -531,6 +531,7 @@ private:
     EntityId blockedBy(const std::vector<Vec3>& line);
     EntityId switchedOff(const std::vector<Aabb>& closed) const;
     EntityId openerOfBar(EntityId bar) const;
+    void openOneOf(const std::vector<Aabb>& closed, EntityId goal);
     bool belowTheLevel() const;
     void makeRoom();  // around the player, if he is stuck in something
     bool cutsOff(const Entity& mover) const;

@@ -1,6 +1,8 @@
 #include "engine/game/play/openers.h"
 #include "engine/game/world/tests/world_rig.h"
 
+#include <algorithm>
+
 using namespace rage;
 using namespace rage::game;
 
@@ -20,6 +22,23 @@ TEST(the_functions_that_open_doors_are_found) {
     CHECK(o.functions().size() == 2 && o.functions().at("door") == std::vector<std::string>{"let_in"} && o.functions().count("lamp"));
     o.read("{ } } $x.open( void {");  // nonsense
     CHECK(o.functions().empty());
+}
+
+TEST(what_an_object_does_by_its_own_functions_counts_for_who_uses_it) {
+    Openers o;
+    o.read("boolean Wheel::use( entity a, float b ) { work(); }\nvoid wheel::onTrigger( entity a ) { self.work(); }\nvoid wheel::work() { thread lift(); }\n"
+           "void wheel::lift() { $gate.moveTo( $up ); work(); }\nvoid wheel::init() { reset(); }\nvoid wheel::reset() { $lid.hide(); }\nvoid lamp::use() { lift(); }\n");
+    CHECK(o.functions().size() == 1 && o.functions().count("gate"));
+    std::vector<std::string> by = o.functions().at("gate");
+    std::sort(by.begin(), by.end());
+    CHECK((by == std::vector<std::string>{"wheel::ontrigger", "wheel::use"}));
+}
+
+TEST(a_lift_that_only_a_script_knows_is_found_with_its_height) {
+    Openers o;
+    o.read("void pump::onTrigger( entity a ) { if( up ) { self.move( DIR_DOWN, 176 ); } else { self.move( DIR_UP, 176 ); } }\nvoid lid::onTrigger( entity a ) { self.move( DIR_UP, 40 ); }\n"
+           "void odd::onTrigger( entity a ) { self.move( DIR_UP, 40 ); self.move( DIR_DOWN, 20 ); self.move( DIR_UP }\n");
+    CHECK(o.lifts().size() == 1 && o.lifts().count("pump") && o.lifts().at("pump") == 176);
 }
 
 TEST(a_door_may_wait_until_enough_of_a_group_are_dead) {
