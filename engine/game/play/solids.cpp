@@ -543,7 +543,7 @@ bool LevelSolids::freePlace(Mover mover, const Capsule& c, Vec3 feet, EntityId s
             if (q.deepest(c, at, 0.05f * c.radius, k) || !q.support(thin, at, 0.3f * c.radius, 0.7f)) continue;
             // Not on the other side of a wall, from where he may fall out of the level.
             TraceHit hit;
-            const auto wall = [&](float h) { return traceSegment(world_.model(), feet + Vec3{0, 0, h}, at + Vec3{0, 0, h}, kContentsSolid | (mover == Mover::Player ? kContentsPlayerClip : 0), hit); };
+            const auto wall = [&](float h) { return traceSegment(world_.model(), feet + Vec3{0, 0, h}, at + Vec3{0, 0, h}, uint32_t(kContentsSolid) | (mover == Mover::Player ? uint32_t(kContentsPlayerClip) : 0u), hit); };
             if (wall(0.5f * c.height) || wall(0.85f * c.height)) continue;
             const bool same = under(c, at) == on;
             if (!same && found) continue;
