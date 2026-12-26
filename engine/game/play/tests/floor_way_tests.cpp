@@ -57,13 +57,37 @@ TEST(a_locked_door_is_walked_round) {
     Ground g({{{-600, -600, -50}, {600, 600, 0}}, {{-10, -600, 0}, {10, -340, 200}}, {{-10, -270, 0}, {10, 300, 200}}, {{-10, 370, 0}, {10, 600, 200}}});
     const Vec3 a{-300, -300, 0}, b{300, -300, 0};
     CHECK(lengthOf(g.find(a, b)) < 750);
-    const std::vector<Aabb> shut{{{-5, -340, 0}, {5, -270, 120}}};
+    const Aabb near{{-5, -340, 0}, {5, -270, 120}}, far{{-5, 300, 0}, {5, 370, 120}};
     const auto go = [&] {
         for (int i = 0; i < 2000 && g.way.seeking() && g.way.way(a).empty(); ++i) g.way.step(a, 600);
         return lengthOf(g.way.way(a));
     };
-    g.way.seek(g.world, b, {}, shut);
+    g.way.seek(g.world, b, {}, {{near}});
+    CHECK(go() > 1200);
+    // Both are, but the nearer one never opens.
+    g.way.seek(g.world, b, {}, {{near}, {far}});
+    CHECK(go() < 750);
+    g.way.seek(g.world, b, {}, {{near, true}, {far}});
     CHECK(go() > 1200);
     g.way.seek(g.world, b, {}, {});
     CHECK(go() < 750);
+    CHECK(FloorWay::crosses({-300, -300, 0}, {300, -300, 0}, near) && !FloorWay::crosses({-300, 0, 0}, {300, 0, 0}, near));
+}
+
+TEST(whoever_stands_on_a_lift_finds_the_way_off_it) {
+    // A shaft with nothing in it but the lift, and a floor beside each of its ends.
+    Ground g({{{-600, -600, -50}, {-150, 600, 0}}, {{150, -600, 350}, {600, 600, 400}}});
+    const FloorWay::Links lift{{{0, 0, 0}, {0, 0, 400}, 180}};
+    const std::vector<Vec3> up = g.find({40, 30, 24}, {400, 0, 400}, lift);
+    CHECK(!up.empty() && lengthOf(up) > 700);
+    CHECK(!g.find({40, 30, 424}, {400, 0, 400}, lift).empty());
+    CHECK(!g.find({-400, 0, 0}, {400, 0, 400}, lift).empty());
+    CHECK(g.find({40, 30, 200}, {400, 0, 400}, lift).empty());
+}
+
+TEST(what_is_fenced_in_is_reached_as_far_as_the_fence) {
+    // A cage, with walls too high to climb.
+    Ground g({{{-900, -900, -50}, {900, 900, 0}}, {{190, -110, 0}, {200, 110, 200}}, {{400, -110, 0}, {410, 110, 200}}, {{190, -110, 0}, {410, -100, 200}}, {{190, 100, 0}, {410, 110, 200}}});
+    const std::vector<Vec3> w = g.find({-600, 0, 0}, {300, 0, 0});
+    CHECK(w.size() > 1 && lengthOf(w) > 800);
 }

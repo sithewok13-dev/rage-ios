@@ -26,7 +26,19 @@ bool crossesBox(const Aabb& box, Vec3 a, Vec3 b) { return RoadNetwork::crosses(b
 
 bool WayGuide::onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& out) {
     if (nav.empty()) return false;
-    NavOptions options;  // closed doors are no matter: the way leads through them
+    for (const size_t n : {locked_.size(), firm_}) {
+        std::vector<Vec3> way;
+        if (!n || !onFootPast(nav, from, to, n, way)) continue;
+        out.insert(out.end(), way.begin(), way.end());
+        return true;
+    }
+    return onFootPast(nav, from, to, 0, out);
+}
+
+// Round the first so many of the locked doors; other closed doors are no matter: the way leads through them.
+bool WayGuide::onFootPast(const NavMesh& nav, Vec3 from, Vec3 to, size_t locked, std::vector<Vec3>& out) {
+    NavOptions options;
+    options.obstacles = locked_.data(), options.obstacleCount = locked;
     options.snapDistance = kSnap, options.moves |= navMoveBit(NavMove::Door);
     NavPath path;
     // Somebody behind a counter is reached well enough.
@@ -44,7 +56,9 @@ bool WayGuide::onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>&
     if (there || near(path)) {
         // Round what is closed now, if one can get there that way: a gate for vehicles often has a door beside it.
         NavOptions round = options;
-        round.obstacles = inTheWay_.data(), round.obstacleCount = inTheWay_.size();
+        std::vector<Aabb> all = inTheWay_;
+        all.insert(all.end(), locked_.begin(), locked_.begin() + std::ptrdiff_t(locked));
+        round.obstacles = all.data(), round.obstacleCount = all.size();
         NavPath other;
         if (!inTheWay_.empty() && nav.findPath(from, to, round, scratch_, other) && (other.complete || (!there && near(other)))) path = std::move(other);
         there = true;

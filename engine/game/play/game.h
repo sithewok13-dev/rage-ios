@@ -368,6 +368,14 @@ private:
     void digest();  // passes on what the level reported
     void tellNews();
     void findWay();
+    // The locked doors of the level: those whose key lies about, and all others.
+    struct Locks {
+        std::vector<FloorWay::Shut> shut;
+        std::vector<std::pair<Aabb, EntityId>> keys;
+        EntityId keyFor(const std::vector<Vec3>& line) const;  // the first one that whoever goes along there needs
+        bool on(const std::vector<Vec3>& line, bool forGood) const;  // whether it leads through another one; or one that never opens
+    };
+    Locks locksOnTheWay() const;
     bool floorAt(Vec3 at, float& height) const;
     bool drive(const GameInput& in);  // false when the player got out
     void bringCar(const Event& e);    // another vehicle for the player, or the same at another place
@@ -514,6 +522,7 @@ private:
     Vec3 way_, wayTo_;  // where to head for now, and in the end
     WayGuide guide_;
     FloorWay floorWay_;
+    EntityId wayKey_ = kNoEntity, wayKeyFor_ = kNoEntity;  // to be fetched first, and what for
     bool bound_ = false;
     struct Cinematic {
         EntityId camera = kNoEntity;
