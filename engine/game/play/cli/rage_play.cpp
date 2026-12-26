@@ -426,6 +426,7 @@ int main(int argc, char** argv) {
         double since = begun, hereSince = begun;
         Vec3 here = v.position();
         int helped = 0;
+        std::vector<Vec3> strayed;  // where it went since it was last on the road
         while (s.game->driving() && s.game->seconds() < end && thumb.drive(v, way, boost, d)) {
             GameInput in;
             in.right = thumb.stick().x, in.forward = thumb.stick().y, in.boost = thumb.boosting();
@@ -434,6 +435,22 @@ int main(int argc, char** argv) {
             if (length(v.position() - here) > 350) here = v.position(), hereSince = s.game->seconds();
             if (stuck > 4 || s.game->seconds() - hereSince > 15) in.recover = true, stuck = 0, ++helped, hereSince = s.game->seconds();
             s.step(in);
+            // Off the road and behind a wall, one goes back as one came.
+            if (thumb.off < 150) strayed.clear();
+            if (strayed.empty() || length(strayed.back() - v.position()) > 60) strayed.push_back(v.position());
+            if (in.recover) {
+                const auto closest = [&](const auto& list, Vec3 to, const auto& at) {
+                    size_t best = 0;
+                    for (size_t i = 1; i < list.size(); ++i)
+                        if (length(at(list[i]) - to) < length(at(list[best]) - to)) best = i;
+                    return best;
+                };
+                const size_t from = closest(strayed, v.position(), [](Vec3 q) { return q; }), on = closest(way, strayed[0], [](const RoadPoint& q) { return q.position; });
+                way.erase(way.begin(), way.begin() + std::ptrdiff_t(on));
+                for (size_t i = 0; i <= from; ++i) way.insert(way.begin(), {strayed[i], 150});
+                strayed.resize(from + 1);
+                thumb.restart();
+            }
             top = std::max(top, s.game->hud().speed);
             // Near enough to walk, when something is in the way.
             if (const float away = length(v.position() - p); away < nearest - 40) nearest = away, since = s.game->seconds();
