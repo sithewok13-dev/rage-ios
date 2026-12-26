@@ -357,6 +357,17 @@ TEST(the_objective_leads_to_whose_death_gives_the_next_note) {
     }
 }
 
+TEST(a_note_without_a_place_may_be_about_one_that_is_known) {
+    const std::string note = "jobnote/wl2/distil/5_fill2";
+    Rig r(entity("gate", "idTrigger", at(300, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }") + entity("game_target_jobs_givenote_usestil_2", "idTarget_GiveJobNote", at(900, 0) + "jobNote = \"" + note + "\";"));
+    r.files["jobnotes/" + note] = "{ edit = { jobDeclReference = \"jobs/extra\"; } }";
+    CHECK(r.enter());
+    r.files["job/jobs/extra"] = "{ edit = { relevantMaps = { num = 1; item[0] = \"maps/" + r.world->map() + ".map\"; } } }";
+    r.world->applyJob("jobs/extra", JobState::Accepted);
+    r.world->jobs().giveNote(note);
+    CHECK(r.story.objective(*r.world).entity == r.world->find("game_target_jobs_givenote_usestil_2")->id);
+}
+
 TEST(a_switch_that_a_note_asks_for_comes_first) {
     const std::string note = "jobnote/wl2/power/3_switch";
     Rig r(entity("game_func_mover_3", "idGuiEntity", at(2700, 0) + "usable = true; initialState = \"INIT_STATE_READY\";") + entity("sign", "idTrigger", at(700, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\ntargets = { num = 1; item[0] = \"second\"; }") +

@@ -583,6 +583,7 @@ private:
     // The console that brings the vehicle down again from where a platform took it. `rides`: it is under way.
     const Entity* liftDown(bool& rides) const;
     void shutForCar(const std::vector<Vec3>& line);  // what the player cannot go through there
+    const Entity* toUseAt(const Objective& o);
     EntityId blockedBy(const std::vector<Vec3>& line);
     EntityId switchedOff(const std::vector<Aabb>& closed) const;
     bool aroundMovingLift(const Aabb& box) const;

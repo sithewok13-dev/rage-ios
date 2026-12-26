@@ -47,6 +47,7 @@ public:
 
     // Whether whoever walks along that line has to go through the box.
     static bool crosses(Vec3 from, Vec3 to, const Aabb& box);
+    static bool meets(Vec3 from, Vec3 to, const Shut& s, bool car);
 
     bool seeking() const { return world_ && (!queue_.empty() || (to_ != To::ByCar && (leapt_ < cells_.size() || crawled_ < cells_.size()) && cells_.size() <= kMostCells)); }
     size_t size() const { return cells_.size(); }
@@ -79,7 +80,6 @@ private:
     bool clear(Vec3 from, Vec3 to, bool car = false) const { return cast(from, to, nullptr, car) >= 1; }
     bool stands(Vec3 feet, bool car = false) const;
     bool passes(Vec3 from, Vec3 to, bool car = false, How how = How::Upright) const;
-    static bool meets(Vec3 from, Vec3 to, const Shut& s, bool car);
     float barred(Vec3 from, Vec3 to, bool car = false) const;  // what going there costs more
     bool straight(Vec3 from, Vec3 to) const;
     void offer(Vec3 at, float cost, int32_t next, bool car = false, bool low = false);

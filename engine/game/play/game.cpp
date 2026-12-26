@@ -30,6 +30,7 @@ constexpr const char* kHandsModel = "player/fp_hands.md6";
 
 // Something solid closer to it than this belongs to the thing itself or to what it is fixed to.
 constexpr float kFarOff = 24;
+constexpr float kBeforeRungs = 6;
 constexpr float kEdge = 60, kDeep = 300;  // no waking up so close to such a fall
 constexpr float kGrip = 30;  // so far below a zipline hangs what one takes hold of
 constexpr float kShutNear = 1500;
@@ -775,6 +776,13 @@ bool Game::climb(const GameInput& in, Vec3 wish) {
         else to = normalize(Vec3{l.center().x - feet.x, l.center().y - feet.y, 0});
         const float push = dot(wish, to);
         if (motion_.grounded && push < 0.5f) continue;
+        // Nor whoever comes along beside it and can still walk to its foot: he would hang there at the wrong side.
+        if (const Vec3 across{-on.y, on.x, 0}; !held && std::fabs(feet.z - ladder.foot.z) < 60 && std::max(std::fabs(on.x), std::fabs(on.y)) > 0.95f &&
+            std::fabs(dot(feet - l.center(), across)) > std::fabs(dot((l.max - l.min) * 0.5f, across)) + kBeforeRungs) {
+            TraceHit wall;
+            const Vec3 chest{0, 0, 40};
+            if (!solids_->trace(feet + chest, Vec3{ladder.foot.x, ladder.foot.y, feet.z} + chest, kContentsSolid | kContentsPlayerClip, wall)) continue;
+        }
         // Whoever jumps past does not mean to climb; whoever falls along it does.
         if (!held && !motion_.grounded && push < 0.3f && motion_.velocity.z > -60) continue;
         if (in.jump && !jumpHeld_ && held) {

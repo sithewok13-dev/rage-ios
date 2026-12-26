@@ -94,6 +94,7 @@ const char* kUsage =
     "  shot NAME                   save NAME.png\n"
     "  shotof ENTITY NAME [ANGLE DISTANCE]   the same, of somebody; degrees from its front\n"
     "  answer yes|no               to the offer of a job\n"
+    "  agree                       yes, if there is an offer\n"
     "  visit INTERACTION [SECONDS] the bot walks up to whoever has it, until it can talk to them\n"
     "  talk [SECONDS]              use whoever is in front until there is an offer or nothing more to say\n"
     "  take ENTITY                 the bot walks up to a thing and uses it\n"
@@ -1276,6 +1277,8 @@ int main(int argc, char** argv) {
         } else if (c == "answer") {
             if (!s.game->people() || !s.game->people()->offer()) fail("answer: nobody asks");
             press(word() == "yes" ? &GameInput::accept : &GameInput::decline);
+        } else if (c == "agree") {
+            if (s.game->people() && s.game->people()->offer()) press(&GameInput::accept);
         } else if (c == "talk") {
             const double end = s.game->seconds() + double(number(60));
             People* people = s.game->people();
@@ -1783,7 +1786,7 @@ int main(int argc, char** argv) {
             }
             for (const Ladder& l : s.game->solids().ladders())
                 if (at.x > l.box.min.x - far && at.x < l.box.max.x + far && at.y > l.box.min.y - far && at.y < l.box.max.y + far && at.z > l.box.min.z - far && at.z < l.box.max.z + far)
-                    std::printf("          ladder from (%.0f %.0f %.0f) to (%.0f %.0f %.0f)\n", double(l.foot.x), double(l.foot.y), double(l.foot.z), double(l.landing.x), double(l.landing.y), double(l.landing.z));
+                    std::printf("          ladder (%.0f %.0f %.0f) to (%.0f %.0f %.0f), from (%.0f %.0f %.0f) to (%.0f %.0f %.0f)\n", double(l.box.min.x), double(l.box.min.y), double(l.box.min.z), double(l.box.max.x), double(l.box.max.y), double(l.box.max.z), double(l.foot.x), double(l.foot.y), double(l.foot.z), double(l.landing.x), double(l.landing.y), double(l.landing.z));
             // Which ways the player gets on, a step of 24 at a time.
             const LevelSolids::Query query(s.game->solids(), Mover::Player, s.game->world().player());
             for (int i = 0; i < 8; ++i) {
@@ -1950,6 +1953,13 @@ int main(int argc, char** argv) {
                     // Into what waits for the player, not only up to it.
                     const Objective o = s.campaign ? s.campaign->story().objective(s.game->world()) : Objective();
                     const Entity* waits = s.game->world().get(o.entity);
+                    if (waits && waits->className == "idVolume_ShowGui_Leveltransition" && h.prompt.empty()) {
+                        const Vec3 in = waits->clipBounds.valid() ? waits->clipBounds.center() : waits->origin;
+                        for (const double till = s.game->seconds() + 3; before(till) && s.game->hud().prompt.empty();) s.step(s.bot->straight(in));
+                        if (s.game->hud().prompt.empty()) break;
+                        press(&GameInput::use), run(1, {});
+                        continue;
+                    }
                     if (!waits || waits->className.compare(0, 9, "idTrigger") != 0) break;
                     const auto still = [&] {
                         const Entity* e = s.game->world().get(o.entity);
