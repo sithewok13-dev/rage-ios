@@ -30,6 +30,7 @@ constexpr float kLineAbove = 350, kLineWide = 70;  // the floor below the end of
 constexpr float kBlockedNear = 250;
 constexpr float kNearGoal = 1500;         // closer than that it points straight at it
 constexpr float kShortDrop = 130;
+constexpr uint64_t kChecks = 15 * uint64_t(kTicksPerSecond);  // so long there is no way rather than one that goes round everything
 constexpr float kLongRound = 4000;       // indoors, a way that may have been taken round a gap in the paths
 constexpr int kStandRounds = 10;           // guess
 constexpr float kLongWalk = 7000;         // to a goal further away than that one drives
@@ -470,7 +471,9 @@ void Game::findWay() {
         const bool store = !key && goal && goal->className == "idTrigger_RcBombcar_Damage", car = store && wayNoCar_ != o.entity;
         // Or they lead a long way round, as they have a gap where the player just walks through.
         const float known = dead ? 0 : guide_.length();
-        const bool detour = !dead && !car && !round && known > kLongRound && known > 4 * length(wayTo_ - motion_.feet);
+        const bool long_ = !dead && !car && known > kLongRound && known > 4 * length(wayTo_ - motion_.feet);
+        // Once a much shorter one is found it stays, although from elsewhere the other may look less long.
+        const bool shorter = wayShort_ && lengthSq(wayShortTo_ - wayTo_) < 1, detour = !round && (long_ || (shorter && !dead && !car));
         if (dead || car || round || detour || locks.on(guide_.line(), false)) {
             std::vector<FloorWay::Shut> all = locks.shut;
             for (const Aabb& leaf : locks.open) all.push_back({leaf, false});
@@ -493,8 +496,12 @@ void Game::findWay() {
                     const Vec3 d = line[i] - line[i - 1];
                     found += length(d), falls |= -d.z > std::max(kShortDrop, 1.2f * length(Vec3{d.x, d.y, 0}));
                 }
-                if (falls || found * 2 > known || locks.on(line, false)) line.clear();
+                if (falls || found * (shorter ? 1.1f : 2.0f) > known || locks.on(line, false)) line.clear();
+                else if (!line.empty()) wayShort_ = true, wayShortTo_ = wayTo_;
             }
+            // Whoever follows the long one meanwhile only has to come back.
+            if (long_ && lengthSq(wayCheckedTo_ - wayTo_) > 1) wayCheckedTo_ = wayTo_, wayChecks_ = ticks_ + kChecks;
+            if (long_ && line.empty() && floorWay_.seeking() && ticks_ < wayChecks_) return wayKnown_ = false, guide_.clear();
             if (!key && (wayKey_ = locks.keyFor(line)) != kNoEntity) wayKeyFor_ = o.entity;
             // Meanwhile, or if there is no other way: up to the door, which may open by then.
             if (dead || (line.size() > 1 && (car || round || !locks.on(line, false)))) guide_.follow(line, ground);

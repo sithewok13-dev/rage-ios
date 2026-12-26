@@ -43,7 +43,7 @@ NavMesh halls() {
     return out;
 }
 
-float wayOf(Rig& r) {
+float wayOf(Rig& r, bool* wrong = nullptr) {
     r.assets.nav = halls();
     Story story(*r.assets.decls);
     story.newGame("game/test", "start");
@@ -51,7 +51,10 @@ float wayOf(Rig& r) {
     o.story = &story;
     o.part = [] { return std::make_unique<Goal>(); };
     CHECK(r.start("", o));
-    r.run(4);
+    for (int i = 0; i < 400; ++i) {
+        r.run(0.05f);
+        if (wrong && r.game->guide().known()) *wrong |= r.game->guide().length() > 2000;
+    }
     CHECK(r.game->guide().known());
     return r.game->guide().length();
 }
@@ -60,7 +63,9 @@ float wayOf(Rig& r) {
 
 TEST(a_gap_in_the_paths_is_no_reason_for_a_long_way_round) {
     Rig open;
-    CHECK(wayOf(open) < 500);
+    bool wrong = false;
+    CHECK(wayOf(open, &wrong) < 500);
+    CHECK(!wrong);  // not even until the short one is found
     // Behind a wall it is the way.
     Rig walled({{{140, -5000, 0}, {160, 4700, 300}}});
     CHECK(wayOf(walled) > 9000);
