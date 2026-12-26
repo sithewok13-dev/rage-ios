@@ -1016,9 +1016,11 @@ int main(int argc, char** argv) {
             for (int n = 0; n < 40; ++n) s.step({});
             const HudState is = s.game->hud();
             std::map<std::string, int> a = things.items, b = s.game->inventory().state().items;
+            // More than before is what lay beside the player.
+            const bool lost = std::any_of(a.begin(), a.end(), [&](const auto& had) { return b[had.first] < had.second; });
             const float moved = length(s.game->playerFeet() - feet);
             std::printf("%8.2f  reloaded, %.0f units away\n", s.game->seconds(), double(moved));
-            if (moved > 60 || s.game->driving() != driving || is.weapon != was.weapon || is.clip != was.clip || std::fabs(is.health - was.health) > 12 || is.money != was.money || a != b)
+            if (moved > 60 || s.game->driving() != driving || is.weapon != was.weapon || is.clip != was.clip || std::fabs(is.health - was.health) > 12 || is.money < was.money || lost)
                 fail("resume: something is different"), s.state();
         } else if (c == "layer") {
             s.game->world().changeLayers({}, {word()});
