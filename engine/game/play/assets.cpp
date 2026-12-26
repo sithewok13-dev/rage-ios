@@ -219,6 +219,12 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         wanted.insert(lowerName(model));
         for (const Field* item : fields.list(carries)) items.insert(lowerName(item->text("inventoryDecl")));
     };
+    const auto machine = [&](const std::string& className, const Field& fields) {
+        AssetWishes wishes;
+        for (auto* wish : {wishDropShip, wishDrone, wishEnemyTurret, wishMountedGun}) wish(className, fields, *out.decls, wishes);
+        wanted.insert(wishes.models.begin(), wishes.models.end());
+        for (const std::string& p : wishes.props) out.props[p] = kNone;
+    };
     EntityFile file;
     parseEntities(out.entities, file, ignored, [&](const LevelEntity& e, const DeclNode* edit) {
         if (e.className == "idVehicle_Car" && edit) {
@@ -245,13 +251,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             }
             for (const std::string& part : needs.hidden) hidden.insert(lowerName(needs.models[0] + " " + part));
         }
-        if (edit && (e.className == "idDropShip" || e.className == "idDrone" || e.className == "idTurret" || e.className == "idProp_WeaponStatic")) {
-            const Field fields = fieldsFrom(edit);
-            AssetWishes wishes;
-            for (auto* wish : {wishDropShip, wishDrone, wishEnemyTurret, wishMountedGun}) wish(e.className, fields, *out.decls, wishes);
-            wanted.insert(wishes.models.begin(), wishes.models.end());
-            for (const std::string& p : wishes.props) out.props[p] = kNone;
-        }
+        if (edit && (e.className == "idDropShip" || e.className == "idDrone" || e.className == "idTurret" || e.className == "idProp_WeaponStatic")) machine(e.className, fieldsFrom(edit));
         if (e.className == "idAnimCamera") wanted.insert(lowerName(e.renderModel));
         if (e.className == "idProp_Moveable" && edit) {
             const std::string item = lowerName(fieldsFrom(edit).text("inventoryDecl"));
@@ -264,6 +264,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 if (const Field* def = out.decls->entityDef(d->text("text"))) {
                     const std::string model = def->text("edit.renderModelInfo.model");
                     if (def->text("class") == "idAI2") someone(model, *def, "edit.startingInventory");
+                    else if (def->text("class") == "idDropShip" && def->child("edit")) machine("idDropShip", *def->child("edit"));
                     else if (model.size() > 4 && lowerName(model).compare(model.size() - 4, 4, ".lwo") == 0) out.props[lowerName(model)] = kNone;
                 }
         }

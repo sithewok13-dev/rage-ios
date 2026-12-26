@@ -33,6 +33,13 @@ private:
     Decl entities_;
     std::unordered_map<uint64_t, SoundHandle> voices_;  // people say one thing at a time
     std::unordered_map<std::string, std::vector<std::string>> lines_;
+    struct Hum {
+        SoundHandle handle = 0;
+        std::string sound;
+        float volume = 0;
+        bool wanted = false;
+    };
+    std::unordered_map<uint64_t, Hum> hums_;  // see Game::hum
     uint32_t turn_ = 0;
 };
 
