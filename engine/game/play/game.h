@@ -43,7 +43,7 @@ struct GameInput {
     int weapon = -1;               // take this one of Inventory::weapons()
     bool nextAmmo = false;         // load another kind
     bool throwItem = false, nextThrowable = false;
-    bool gadget = false, nextGadget = false;  // put to use what HudState::gadget says; choose another
+    bool gadget = false;  // puts to use what HudState::gadget says
     bool melee = false;            // hit with what is in the hands; fists do that with `fire` too
     // While HudState::offer is set.
     bool accept = false, decline = false;
@@ -105,8 +105,8 @@ struct HudState {
     int weapons = 0;             // how many there are to choose from
     std::string throwable;       // empty: nothing to throw
     int throwables = 0, money = 0;
-    std::string gadget;          // turrets, bomb cars and such; empty: none
-    int gadgets = 0, gadgetKinds = 0;
+    std::string gadget;          // the turret, bomb car or such that was used last; empty: there is none
+    int gadgets = 0;
     float stronger = 0;          // seconds that the player still hits harder
     bool remote = false;         // he steers something from afar: `fire` sets it off, `speed` is its own
     float signal = 1;            // of the picture from there; 0: lost
