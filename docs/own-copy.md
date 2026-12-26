@@ -23,7 +23,7 @@ in this repository, and it can be made for a few levels only: the first wastelan
     cmake -B build && cmake --build build --target rage_copy
     build/engine/formats/rage_copy "…/steamapps/common/RAGE"            lists what is needed, and names what is missing
     build/engine/formats/rage_copy "…/steamapps/common/RAGE" Rage       makes the folder for the device
-    … --only wasteland1,wellspring      … --language french
+    … --only wasteland1/      … --only wasteland1,wellspring      … --language french
 
 It only reads the installation. A copy that was interrupted goes on where it stopped, and it checks the free space before it
 starts. The choice takes less than 0.1 seconds and about 40 MB of memory on a PC; copying needs 1 MB.
@@ -53,11 +53,13 @@ from a computer or a drive.
 ## Steps from here
 
 1. `rage_copy` for whoever has a computer. Done, apart from a trial on Windows and with a second installation.
-2. In the app, "Choose the game's folder": the system's folder picker reaches drives at the USB-C socket and shared folders.
-   Then `readInstallation`, the size, a question, and `copyInstallation` with a bar. About 150 lines of Objective-C++ in
-   `GameFolder.mm` and the first panel; needs a trial on a phone.
-3. In the same panel, "only the first wasteland" to begin with, the rest later. The app already names the missing file when
-   a way leads to a level that is not there.
+2. In the app, "Choose the game's folder" on the first panel (`GameImport.mm`): the system's folder picker, which reaches
+   drives at the USB-C socket and shared folders, then the sizes, a question, and the copy with what is done and how long it
+   still takes. It can be stopped, and goes on later from the file it was at, also after the app ended. Written; the check in
+   the simulator opens the picker and copies a made-up game of a few bytes. Not tried yet: a real drive, a shared folder,
+   gigabytes, and leaving the app in the middle of it.
+3. On the same panel, only the first part of the world to begin with (9.6 GB), the rest later: where a level's file is
+   missing, the app names it and offers to choose the folder again.
 4. Say which edition it is. Other editions may have other patches or languages; the tool lists what it finds, but only the
    one above has been looked at.
 
