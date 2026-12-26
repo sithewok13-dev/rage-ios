@@ -91,6 +91,7 @@ private:
     EntityId id_;
     const CharacterModel* model_ = nullptr;
     bool moves_ = false;  // applyAnimDelta: a clip begins where the last one took it
+    Vec3 scale_{1, 1, 1};
     std::vector<Held> held_;
     std::vector<Leg> legs_;
     uint32_t version_ = ~0u;

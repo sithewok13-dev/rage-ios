@@ -328,6 +328,21 @@ TEST(grenades_bounce_and_go_off) {
     CHECK(r.bandit("near").dead() && !r.bandit("behind").dead());  // the wall is in between
 }
 
+// It launches its parts in the middle of its own step, which must not move it away from under itself.
+TEST(a_grenade_may_fall_apart_into_others) {
+    Rig r;
+    stock(r);
+    CHECK(r.start(""));
+    ProjectileDef bomb;
+    CHECK(readProjectile(*r.assets.decls, projectileOf(*r.assets.decls, "throwable/bomb"), bomb));
+    bomb.child = bomb.name, bomb.children = 6, bomb.name = "a name that is too long to be kept in the string itself";
+    for (int i = 0; i < 3; ++i) r.game->launch(bomb, r.game->world().player(), {700.f + 100 * float(i), 0, 60}, {0, 0, 0});
+    r.run(2.1);
+    CHECK(r.logged("explosion of a name") == 3 && r.game->flying().size() > 6);
+    r.run(3);
+    CHECK(r.logged("explosion") == 21 && r.game->flying().empty());
+}
+
 TEST(clubs_can_be_thrown) {
     Rig r;
     stock(r);
