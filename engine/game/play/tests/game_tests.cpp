@@ -96,6 +96,15 @@ TEST(a_shape_without_brushes_is_covered_by_what_it_takes_up) {
     CHECK(makeShape(std::move(wall))->parts[0].size() == 1);
 }
 
+TEST(a_flat_ladder_is_climbed_from_in_front) {
+    // Something stands so close before it that nobody fits right at its foot, only beside it or a step away.
+    Rig r({{{200, -100, 0}, {500, 100, 200}}, {{194, -20, 0}, {199, 20, 200}, kContentsPlayerClip, kSurfaceLadder}, {{170, -12, 60}, {180, 12, 74}}});
+    CHECK(r.start(""));
+    CHECK(r.game->assets().solids.ladders().size() == 1);
+    const Ladder& l = r.game->assets().solids.ladders()[0];
+    CHECK(l.foot.x < 170 && std::fabs(l.foot.y) < 1 && l.landing.x > 200 && std::fabs(l.landing.y) < 1);
+}
+
 TEST(a_ladder_put_into_the_level_can_be_climbed_while_it_is_there) {
     Rig r({{{200, -100, 0}, {500, 100, 200}}});
     CHECK(r.start(R"(entity { entityDef steps { class = "idDynamicEntity"; edit = { spawnPosition = { x = 196; y = 0; z = 100; }

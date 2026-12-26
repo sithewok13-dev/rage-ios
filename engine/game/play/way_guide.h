@@ -72,6 +72,8 @@ private:
         Vec3 before, from, to, after;
     };
     bool climb(const NavMesh& nav, const std::vector<Ladder>& ladders, Vec3 from, Vec3 to, bool driving, bool gently, Climb& out);  // `gently`: without deep falls
+    // Where a road goes up or down a cliff there is a ladder for those on foot.
+    void byLadders(const NavMesh& nav, const std::vector<Ladder>& ladders);
     void planTo(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving);
     bool onFoot(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& out);
     // From one piece of floor to another through a door between them.

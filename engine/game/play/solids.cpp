@@ -184,6 +184,23 @@ bool SolidWorld::findEnds(Ladder& l) const {
             }
         return false;
     };
+    // A flat one is climbed from in front or from behind, and not from beside it: from where the floor above is across from.
+    const Vec3 half = l.box.extent();
+    const int thin = half.x < half.y ? 0 : 1;
+    if (half[thin] * 2 < half[1 - thin]) {
+        float least = 1e30f;
+        Vec3 foot, landing;
+        for (const float side : {1.0f, -1.0f}) {
+            Vec3 d, f, t;
+            d[thin] = side;
+            bool below = false;
+            for (float far = 18; far <= 60 && !below; far += 8) below = stands({l.box.center().x + d.x * (half.x + far), l.box.center().y + d.y * (half.y + far), l.box.min.z}, f);
+            if (!below || !nearest(l.box.max.z, d * -1.0f, 18, 220, t)) continue;
+            const Vec3 across = t - l.box.center();
+            if (const float far = std::hypot(across.x, across.y); far < least) least = far, foot = f, landing = t;
+        }
+        if (least < 1e30f) return l.foot = foot, l.landing = landing, true;
+    }
     if (!nearest(l.box.min.z, {}, 18, 60, l.foot)) return false;
     Vec3 on = l.box.center() - l.foot;
     on.z = 0;

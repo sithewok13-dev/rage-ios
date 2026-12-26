@@ -85,6 +85,30 @@ TEST(a_ladder_is_part_of_the_way) {
     CHECK(!passes({995, 0, 300}));
 }
 
+TEST(where_a_road_climbs_a_cliff_the_ladder_beside_it_is_taken) {
+    RoadNetwork n;
+    n.build({{"road", {{{0, 0, 0}}, {{5000, 0, 0}}, {{5200, 0, 200}}, {{9000, 0, 200}}}}});
+    const std::vector<Ladder> ladders = {{{{5095, 80, 0}, {5105, 120, 200}}, {5070, 100, 0}, {5130, 100, 200}}, {{{7000, 0, 0}, {7010, 40, 200}}, {6970, 20, 0}, {7040, 20, 200}}};
+    WayGuide g;
+    const auto at = [&](Vec3 p) {
+        const auto i = std::find_if(g.line().begin(), g.line().end(), [&](Vec3 q) { return length(p - q) < 1; });
+        return i == g.line().end() ? -1 : int(i - g.line().begin());
+    };
+    g.plan(n, NavMesh(), {100, 0, 0}, {8900, 0, 200}, false, flat, ladders);
+    CHECK(at({5070, 100, 0}) > 0 && at({5130, 100, 200}) == at({5070, 100, 0}) + 3 && at({7040, 20, 200}) < 0);
+    CHECK(length(g.line().back() - Vec3{8900, 0, 200}) < 1);
+    g.plan(n, NavMesh(), {8900, 0, 200}, {100, 0, 0}, false, flat, ladders);
+    CHECK(at({5130, 100, 200}) > 0 && at({5070, 100, 0}) == at({5130, 100, 200}) + 3);
+    // On it already: on to the end that the way leads to.
+    g.plan(n, NavMesh(), {5080, 100, 90}, {8900, 0, 200}, false, flat, ladders);
+    CHECK(at({5100, 100, 200}) == 1 && at({5130, 100, 200}) == 2);
+    g.plan(n, NavMesh(), {5080, 100, 90}, {100, 0, 0}, false, flat, ladders);
+    CHECK(at({5100, 100, 0}) == 1);
+    // A vehicle climbs none.
+    g.plan(n, NavMesh(), {100, 0, 0}, {8900, 0, 200}, true, flat, ladders);
+    CHECK(at({5070, 100, 0}) < 0);
+}
+
 TEST(past_a_parked_vehicle) {
     WayGuide g;
     const Aabb car{{400, -60, -10}, {500, 40, 80}};

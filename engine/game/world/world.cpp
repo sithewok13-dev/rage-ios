@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "engine/formats/level.h"
+#include "engine/game/world/script_machine.h"
 
 namespace rage::game {
 namespace {
@@ -639,7 +640,16 @@ EntityId World::spawnPlayer(std::string_view start) {
     addPlayer();
     setTransform(player_, get(startId)->origin, get(startId)->axis);
     emit(Event::Type::Teleported, player_, startId);
-    activateTargets(*get(startId), player_);
+    // A gate that arriving opens would close if it still stood open from the way there.
+    const auto open = [&](const Entity* gate) {
+        const ScriptValue closed = gate ? scriptMember(*this, gate->id, "doorIsClosed") : ScriptValue();
+        return closed.kind != ScriptValue::Kind::None && !closed.truth();
+    };
+    for (const std::string& name : std::vector<std::string>(get(startId)->targets)) {
+        const Entity* t = find(name);
+        if (t && (open(t) || std::any_of(t->targets.begin(), t->targets.end(), [&](const std::string& n) { return open(find(n)); }))) continue;
+        activateByName(name, player_);
+    }
     return player_;
 }
 
