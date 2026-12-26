@@ -238,6 +238,7 @@ public:
         std::vector<VehicleEvent> events;  // for the sound
     };
     Car* car() { return car_.get(); }
+    const Car* car() const { return car_.get(); }
     // Puts the player into a vehicle at a place, whatever he had before.
     void seat(GameAssets::Car& kind, Vec3 at, float yaw);
     std::vector<Car*> otherCars();  // of the parts
@@ -423,6 +424,8 @@ public:
     void impact(const TraceHit& hit, bool quiet = false, bool mark = true);  // mark: a hole stays there
     void tracer(Vec3 from, Vec3 to, Vec4 tint = {1, 0.85f, 0.5f, 0.8f}, float width = 1.6f);
     void flash(Vec3 at, float size, Vec3 direction = {});  // with a direction: a shot from a gun
+    void pace(float share) { pace_ = clampf(share, 0.05f, 1); }  // how fast time goes, of what is usual
+    bool burst(const std::string& effect, Vec3 at);  // one of those of addParticles; false if there are no pictures for it
     bool burst(Vec3 at, bool big);  // something goes up; false if there are no pictures for it
     void glow(Vec3 at, float size, Vec4 tint, float seconds);  // light that fades, in any colour
     void puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds);
@@ -724,6 +727,7 @@ private:
 
     std::vector<SoundCue> sounds_;
     std::vector<std::string> log_;
+    float pace_ = 1;
     std::deque<Effect> effects_, marks_;  // where `show_` has nothing
     ParticleShow show_;
     uint64_t shots_ = 0;

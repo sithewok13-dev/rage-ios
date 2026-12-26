@@ -54,6 +54,8 @@ public:
 
     // The player drives: this part may change what his vehicle is told. True: he cannot get off, nor stop driving.
     virtual bool drives(Game&, DriveInput&) { return false; }
+    // The player drives: this part may look at it from somewhere else.
+    virtual void camera(const Game&, GameView&, float /*ahead*/) const {}
     virtual void hud(const Game&, HudState&) {}  // may add to what is shown, last of all
     virtual bool failing() const { return false; }  // the mission is lost, or the game over: nothing may be saved any more
     virtual bool failed() const { return false; }   // see Game::failed
@@ -109,6 +111,7 @@ std::unique_ptr<GamePart> makeCardPart();    // town/card_part.cpp
 std::unique_ptr<GamePart> makeGadgetPart();      // gadget_part.cpp
 std::unique_ptr<GamePart> makeFirePart();        // fire_part.cpp
 std::unique_ptr<GamePart> makeDrivenPart();      // driven_part.cpp
+std::unique_ptr<GamePart> makeJumpPart();        // jump_part.cpp
 std::unique_ptr<GamePart> makeHintPart();        // hints.cpp
 std::unique_ptr<GamePart> makeDriveMusicPart();  // drive_music.cpp; after all that may have music
 std::unique_ptr<GamePart> makeStanleyPart();    // stanley_part.cpp

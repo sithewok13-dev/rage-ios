@@ -447,3 +447,37 @@ TEST(what_a_vehicle_carries_can_be_chosen) {
     r.run(0.05);
     CHECK(r.game->hud().throwable == "shield");
 }
+
+TEST(driving_into_a_drone_pays_once_and_slows_time) {
+    Road r;
+    r.files["specialevent/jumps/one"] = "{ edit = { eventHudText = \"#str_one\"; rewards = { num = 2; item[0] = { inventoryDecl = \"inventory/wire\"; } item[1] = { inventoryDecl = \"vehicle/vehiclejump\"; } } "
+                                        "cameras = { num = 1; item[0] = \"slow\"; } cameraIndex = 0; } }";
+    r.files["cameratrigger/slow"] = "{ edit = { triggers = { num = 3; item[0] = { movement = { entityOffset = { x = -400; z = 200; } timing = { duration = 1; } frameLerp = { duration = 0.5; } } timeScale = { scale = 0.5; } } "
+                                    "item[1] = { movement = { timing = { duration = 1; } frameLerp = { duration = 0.5; } } } item[2] = { timeScale = { timing = { duration = 1; } } } } } }";
+    for (const char* item : {"inventory/wire", "vehicle/vehiclejump"}) r.files[std::string("inventoryitem/") + item] = "{ edit = { maxCount = 18; stackable = true; } }";
+    CHECK(r.assets.strings.load("{ \"#str_one\" \"The First\" }") == 1);
+    const std::string drone = entity("drone", "idProp_VehicleJump", at(900, 0, 90) + "specialEvent = \"jumps/one\"; clipModelInfo = { size = { x = 100; y = 100; z = 150; } } yScale = 20; zScale = 39; zLength = 8;\n");
+    CHECK(r.begin(drone));
+    r.board();
+    Vehicle& car = r.game->car()->vehicle;
+    CHECK(car.place({500, 0, 0}, 0));
+    CHECK(r.game->inventory().count("inventory/wire") == 0);
+    GameInput in;
+    in.forward = 1;
+    for (int i = 0; i < 300 && r.game->world().find("drone")->present(); ++i) r.run(1 / 60.0, in);
+    CHECK(!r.game->world().find("drone")->present());
+    CHECK(r.game->inventory().count("inventory/wire") == 1 && r.game->inventory().count("vehicle/vehiclejump") == 1);
+    CHECK(r.game->hud().title == "The First");
+    // Half as fast for two seconds, then slowly as usual again.
+    const auto steps = [&](float seconds) {
+        const auto before = r.game->world().tick();
+        for (int i = 0; i < int(seconds * 60 + 0.5f); ++i) r.game->update(1 / 60.0f, {});
+        return int(r.game->world().tick() - before);
+    };
+    CHECK(std::abs(steps(1) - 30) <= 2);
+    const Vec3 away = r.game->view().eye - car.position();
+    CHECK(std::fabs(away.z - 200) < 60 && length(Vec3{away.x, away.y, 0}) > 300);
+    CHECK(std::abs(steps(1) - 30) <= 2);
+    steps(1.2f);
+    CHECK(std::abs(steps(1) - 60) <= 2);
+}
