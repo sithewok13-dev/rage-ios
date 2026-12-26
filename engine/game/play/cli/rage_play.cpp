@@ -42,6 +42,7 @@ const char* kUsage =
     "  --wav FILE     what it sounds like\n"
     "  --watch        cinematics to their end; otherwise they are skipped as soon as that is possible\n"
     "  --careful      the bot aims at heads, hides until it is well again, and looks for a view of whom it cannot get to\n"
+    "  --able         the bot fights as a person does: bursts, and out of sight when it is hurt\n"
     "  --thrifty      the bot changes weapon when one is empty, picks up what is near after a hunt, and gets its time back\n"
     "                 when it dies\n"
     "commands\n"
@@ -263,7 +264,7 @@ public:
         options.trace = true;
         if (!game->start(options, error)) return false;
         bot = std::make_unique<Bot>(*game);
-        bot->thrifty = thrifty, bot->careful = careful;
+        bot->thrifty = thrifty, bot->careful = careful, bot->able = able;
         if (!wav.empty()) sound = std::make_unique<GameSound>(assets), sound->begin(*game);
         flush();
         return true;
@@ -361,7 +362,7 @@ public:
     GameAssets assets;
     std::unique_ptr<Game> game;
     std::unique_ptr<Bot> bot;
-    bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false, careful = false;
+    bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false, careful = false, able = false;
     std::string waitingFor;  // cleared when it was logged
     double total = 0, worst = 0;
     size_t steps = 0;
@@ -409,6 +410,7 @@ int main(int argc, char** argv) {
         else if (o == "--log") s.log = true;
         else if (o == "--thrifty") s.thrifty = true;
         else if (o == "--careful") s.careful = true;
+        else if (o == "--able") s.able = true;
         else if (o == "--watch") s.watch = true;
         else if (o == "--memory") s.memory = size_t(std::atoi(next())) << 20;
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
@@ -1157,7 +1159,8 @@ int main(int argc, char** argv) {
             const float moved = length(s.game->playerFeet() - feet);
             std::printf("%8.2f  reloaded, %.0f units away\n", s.game->seconds(), double(moved));
             if (moved > 60 || s.game->driving() != driving || is.weapon != was.weapon || is.clip != was.clip || std::fabs(is.health - was.health) > 12 || money != was.money || a != b)
-                fail("resume: something is different"), s.state();
+                std::printf("          %.0f away; health %d, %d; rounds %d, %d; money %d, %d; %s\n", double(moved), int(was.health), int(is.health), was.clip, is.clip, int(was.money), money, a != b ? "other things" : "the same things"),
+                    fail("resume: something is different"), s.state();
         } else if (c == "job") {
             const std::string name = word(), to = word();
             const JobState state = to == "ACCEPTED" ? JobState::Accepted : to == "READYTOTURNIN" ? JobState::ReadyToTurnIn : to == "COMPLETED" ? JobState::Completed : JobState::None;

@@ -15,9 +15,13 @@ constexpr float kAround = 96;       // how near one has to come to the goal
 constexpr float kNear = 320;        // to look whether that was it; more than any lift is wide
 constexpr float kMoved = 120;       // a goal that moved less is still the same
 constexpr float kRoundFence = 400;  // as far as this from the goal, if the fence has to do
+constexpr float kOffTheWay = 150;  // further from the last way it is no use any more
 constexpr float kCarCost = 4;       // so the player walks as far as there is a way
 constexpr float kCarHead = 26;      // the bomb car goes under what is higher than this
 constexpr size_t kMostCells = 150000;
+constexpr size_t kMostKnown = 600000;  // pieces, and ways between two places
+constexpr int kPlace = 3;            // as much work as so many rays: what a place costs whose surroundings are known
+constexpr float kSlab = 256, kSlabFrom = 7.3f;  // floors tend to lie at even heights: none is on the edge of a piece
 
 int column(float v) { return int(std::floor(v / kSquare)); }
 float middle(int c) { return (float(c) + 0.5f) * kSquare; }
@@ -26,19 +30,58 @@ uint64_t keyOf(Vec3 p, bool car = false) {
     return part(column(p.x)) << 42 | part(column(p.y)) << 21 | part(int(std::lround(p.z / 4)) + (car ? 1 << 19 : 0));
 }
 
+uint64_t mixed(uint64_t a, uint64_t b) {
+    uint64_t h = a * 0x9e3779b97f4a7c15ull ^ (b + 0x7f4a7c159e3779b9ull);
+    h = (h ^ (h >> 30)) * 0xbf58476d1ce4e5b9ull;
+    h = (h ^ (h >> 27)) * 0x94d049bb133111ebull;
+    return h ^ (h >> 31);
+}
+
 }  // namespace
+
+void FloorWay::forget() { pieces_.clear(), spots_.clear(), joins_.clear(); }
+
+FloorWay::Piece FloorWay::floors(int x, int y, int slab, bool car) {
+    const auto part = [](int v) { return uint64_t(uint32_t(v + (1 << 20)) & 0x1fffff); };
+    const auto [it, fresh] = pieces_.try_emplace(part(x) << 42 | part(y) << 21 | part(slab + (car ? 1 << 19 : 0)));
+    if (!fresh) return it->second;
+    Piece& p = it->second;
+    p.first = uint32_t(spots_.size());
+    const float low = float(slab) * kSlab + kSlabFrom, px = middle(x), py = middle(y);
+    for (float z = low + kSlab; z > low;) {
+        float up = 0;
+        const float t = cast({px, py, z}, {px, py, low}, &up, car);
+        if (t >= 1) break;
+        const float at = z + (low - z) * t;
+        z = at - 1;
+        if (up >= kFloor) spots_.push_back({at, stands({px, py, at}, car)}), ++p.count;
+    }
+    return p;
+}
+
+bool FloorWay::joined(Vec3 from, Vec3 to, bool car) {
+    const auto [it, fresh] = joins_.try_emplace(mixed(keyOf(from, car), keyOf(to, car)));
+    if (fresh) it->second = passes(from, to, car);
+    return it->second;
+}
 
 void FloorWay::clear() {
     world_ = nullptr;
     wide_ = false;
-    cells_.clear(), index_.clear(), queue_.clear(), links_.clear(), shut_.clear();
+    last_.clear();
+    cells_.clear(), index_.clear(), queue_.clear(), links_.clear(), shut_.clear(), lines_.clear();
 }
 
 void FloorWay::seek(const SolidWorld& world, Vec3 goal, const Links& lifts, const std::vector<Shut>& shut, To to) {
     const auto same = [](const Shut& a, const Shut& b) { return a.forGood == b.forGood && lengthSq(a.box.min - b.box.min) + lengthSq(a.box.max - b.box.max) < 1; };
     if (world_ == &world && to_ == to && lengthSq(goal - goal_) < kMoved * kMoved && std::equal(shut.begin(), shut.end(), shut_.begin(), shut_.end(), same)) return;
+    std::vector<Vec3> last = lengthSq(goal - goal_) < kMoved * kMoved ? std::move(last_) : std::vector<Vec3>();
     clear();
+    last_ = std::move(last);
     if (!std::isfinite(goal.x + goal.y + goal.z) || length(goal) > 1e6f) return;
+    if (ground_ != &world || pieces_.size() > kMostKnown || joins_.size() > kMostKnown) forget();
+    // Tables that grow later on hold up a picture.
+    if (std::exchange(ground_, &world) != &world) pieces_.reserve(150000), joins_.reserve(300000), index_.reserve(80000), cells_.reserve(80000);
     world_ = &world, goal_ = goal, links_ = lifts, shut_ = shut, to_ = to;
     for (const Ladder& l : world.ladders()) links_.push_back({l.foot, l.landing, 48});
     begin(kAround, true);
@@ -100,6 +143,7 @@ bool FloorWay::passes(Vec3 from, Vec3 to, bool car) const {
 }
 
 bool FloorWay::crosses(Vec3 from, Vec3 to, const Aabb& b) {
+    if (std::max(from.x, to.x) <= b.min.x - 8 || std::min(from.x, to.x) >= b.max.x + 8 || std::max(from.y, to.y) <= b.min.y - 8 || std::min(from.y, to.y) >= b.max.y + 8) return false;
     // In steps shorter than any door is wide.
     const int n = std::clamp(int(length(to - from) / 8), 8, 2000);
     for (int i = 0; i <= n; ++i) {
@@ -128,6 +172,7 @@ void FloorWay::offer(Vec3 at, float cost, int32_t next, bool car) {
 
 // Everywhere one can come from.
 void FloorWay::expand(int32_t c) {
+    rays_ += kPlace;
     const Vec3 at = cells_[size_t(c)].at;
     const float cost = cells_[size_t(c)].cost;
     const bool car = cells_[size_t(c)].car;
@@ -139,18 +184,20 @@ void FloorWay::expand(int32_t c) {
     for (int x = -reach; x <= reach; ++x)
         for (int y = -reach; y <= reach; ++y) {
             if (!x && !y) continue;
-            const float px = middle(column(at.x) + x), py = middle(column(at.y) + y);
             // Several floors may lie above each other. From the higher ones one drops down.
-            const float low = at.z - 2 * kStepUp;
-            for (float z = at.z + (car ? 2 * kStepUp : kDrop); z > low;) {
-                float up = 0;
-                const float t = cast({px, py, z}, {px, py, low}, &up, car);
-                if (t >= 1) break;
-                const Vec3 p{px, py, z + (low - z) * t};
-                z = p.z - 1;
-                if (up < kFloor) continue;
-                if (const auto it = index_.find(keyOf(p, car)); it != index_.end() && cells_[size_t(it->second)].closed) continue;
-                if (stands(p, car) && passes(p, at, car)) offer(p, cost + (car ? kCarCost : 1) * length(at - p) + (p.z - at.z > 2 * kStepUp ? kDropCost : 0) + barred(p, at), c, car);
+            const int cx = column(at.x) + x, cy = column(at.y) + y;
+            const float low = at.z - 2 * kStepUp, top = at.z + (car ? 2 * kStepUp : kDrop);
+            for (int slab = int(std::floor((top - kSlabFrom) / kSlab)); slab >= int(std::floor((low - kSlabFrom) / kSlab)); --slab) {
+                const Piece piece = floors(cx, cy, slab, car);
+                for (uint32_t i = 0; i < piece.count; ++i) {
+                    const Spot spot = spots_[piece.first + i];
+                    if (!spot.stands || spot.z > top || spot.z <= low) continue;
+                    const Vec3 p{middle(cx), middle(cy), spot.z};
+                    const float whole = cost + (car ? kCarCost : 1) * length(at - p) + (p.z - at.z > 2 * kStepUp ? kDropCost : 0);
+                    // Whether one gets here from there takes the longest to find out, and is of no use for a longer way.
+                    if (const auto it = index_.find(keyOf(p, car)); it != index_.end() && (cells_[size_t(it->second)].closed || cells_[size_t(it->second)].cost <= whole)) continue;
+                    if (joined(p, at, car)) offer(p, whole + barred(p, at), c, car);
+                }
             }
         }
     if (car) return;
@@ -184,7 +231,7 @@ int32_t FloorWay::cellAt(Vec3 from) const {
     return best;
 }
 
-void FloorWay::step(Vec3 from, int rays) {
+void FloorWay::step(Vec3 from, int work) {
     if (!seeking()) return;
     rays_ = 0;
     if (cellAt(from) >= 0) return;
@@ -193,7 +240,7 @@ void FloorWay::step(Vec3 from, int rays) {
         for (auto& [order, c] : queue_) order = cells_[size_t(c)].cost + length(cells_[size_t(c)].at - from_);
         std::make_heap(queue_.begin(), queue_.end(), std::greater<>());
     }
-    while (!queue_.empty() && rays_ < rays) {
+    while (!queue_.empty() && rays_ < work) {
         std::pop_heap(queue_.begin(), queue_.end(), std::greater<>());
         const int32_t c = queue_.back().second;
         queue_.pop_back();
@@ -232,12 +279,48 @@ std::vector<Vec3> FloorWay::way(Vec3 from) const {
     size_t i = 0;
     for (float seen = 0; i < all.size();) {
         size_t far = i;
-        for (size_t k = i + 1; seen < 1200 && k < all.size() && k < i + 12 && straight(out.back(), all[k]); ++k) far = k;
+        if (seen < 1200) {
+            // Further each time, and once that fails, halfway back. From place to place the answer stays the same.
+            const auto goes = [&](size_t k) {
+                if (i == 0) return straight(out.back(), all[k]);
+                const auto [it, fresh] = lines_.try_emplace(mixed(keyOf(out.back()), ~keyOf(all[k])));
+                if (fresh) it->second = straight(out.back(), all[k]);
+                return it->second;
+            };
+            size_t bad = std::min(all.size(), i + 12);
+            for (size_t by = 1; far + by < bad; by *= 2) {
+                if (!goes(far + by)) {
+                    bad = far + by;
+                    break;
+                }
+                far += by;
+            }
+            while (far + 1 < bad) {
+                const size_t k = (far + bad) / 2;
+                (goes(k) ? far : bad) = k;
+            }
+        }
         seen += length(all[far] - out.back());
         out.push_back(all[far]);
         i = far + 1;
     }
     if (to_ != To::ByCar && length(Vec3{goal_.x - out.back().x, goal_.y - out.back().y, 0}) > 1) out.push_back(goal_);
+    last_ = out;
+    return out;
+}
+
+std::vector<Vec3> FloorWay::meanwhile(Vec3 from) const {
+    size_t at = 0;
+    float best = kOffTheWay * kOffTheWay;
+    for (size_t i = 0; i + 1 < last_.size(); ++i) {
+        const Vec3 e = last_[i + 1] - last_[i];
+        const float l = lengthSq(e), t = l > 0 ? std::clamp(dot(from - last_[i], e) / l, 0.0f, 1.0f) : 0;
+        if (const float d = lengthSq(last_[i] + e * t - from); d < best) best = d, at = i + 1;
+    }
+    std::vector<Vec3> out;
+    if (at == 0 || !seeking()) return out;
+    out.push_back(from);
+    out.insert(out.end(), last_.begin() + std::ptrdiff_t(at), last_.end());
     return out;
 }
 

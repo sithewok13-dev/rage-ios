@@ -139,6 +139,8 @@ private:
     float touching(Vec3 centre, Quat rotation) const;  // how deep the body is in something
     void bodyContacts(Vec3 middle, const Ball& b, Vec3 centre, float margin, std::vector<SphereContact>& out) const;
     bool buried(Vec3 middle) const;
+    // The nearest place around where it fits and can drive off.
+    bool freeNear(Safe& out) const;
     bool standAt(Vec3 near, float yaw, Safe& out) const;
     void settleAt(const Safe& s);
     bool near(Vec3 feet) const;
