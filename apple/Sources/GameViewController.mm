@@ -1612,6 +1612,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         cam.view = game::viewMatrix(v);
         cam.eye = v.eye, cam.fovY = v.fovY, cam.nearPlane = _level->tuning.nearPlane;
         moving = &play.frame();
+        [_gameHud keepBetween:_gameButtons.hidden ? 0 : _gameButtons.textFrom and:_gameButtons.hidden ? 0 : _gameButtons.textTo];
         [_gameHud show:hud fovY:v.fovY];
         [_gameButtons show:hud];
         _scoped = hud.scope;
@@ -1630,6 +1631,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         _camera.update(dt, in, &_level->collision);
         cam.nearPlane = _level->tuning.nearPlane;
         if (_hudPreview) {
+            [_gameHud keepBetween:_gameButtons.hidden ? 0 : _gameButtons.textFrom and:_gameButtons.hidden ? 0 : _gameButtons.textTo];
             [_gameHud show:_preview fovY:cam.fovY];
             [_gameButtons show:_preview];
         }

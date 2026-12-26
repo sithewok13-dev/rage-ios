@@ -31,6 +31,7 @@ static NSString* text(const std::string& s) {
     UILabel* _title;
     UILabel* _message;
     UILabel* _gear;
+    CGFloat _from, _to;
     UILabel* _speech;
     UILabel* _distance;
     CAShapeLayer* _arrow;
@@ -79,6 +80,7 @@ static NSString* text(const std::string& s) {
         _message.numberOfLines = 4;
         _ammo.textAlignment = NSTextAlignmentRight;
         _gear = [self label:12 weight:UIFontWeightSemibold name:@"gear"];
+        _gear.numberOfLines = 2;
         _speech = [self label:15 weight:UIFontWeightMedium name:@"speech"];
         _hint = [UIView new];
         _hint.backgroundColor = [UIColor colorWithWhite:0 alpha:0.6];
@@ -165,18 +167,27 @@ static NSString* text(const std::string& s) {
     UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, _hintText.text);
 }
 
+- (void)keepBetween:(CGFloat)from and:(CGFloat)to {
+    if (from == _from && to == _to) return;
+    _from = from, _to = to;
+    [self setNeedsLayout];
+}
+
 - (void)layoutSubviews {
     [super layoutSubviews];
     const CGRect b = UIEdgeInsetsInsetRect(self.bounds, self.safeAreaInsets);
     const CGFloat middle = CGRectGetMidX(self.bounds), bottom = CGRectGetMaxY(b) - 14;
-    _health.frame = CGRectMake(middle - 100, bottom - 34, 80, 20);
-    _healthBack.frame = CGRectMake(middle - 100, bottom - 10, 120, 6);
-    _ammo.frame = CGRectMake(middle, bottom - 38, 110, 32);
+    // In the middle, or as near to it as the buttons allow.
+    const CGFloat gear = _to > _from ? std::min<CGFloat>(320, _to - _from) : 320;
+    const CGFloat low = _to > _from ? std::min(std::max(middle, _from + gear / 2), _to - gear / 2) : middle;
+    _health.frame = CGRectMake(low - 100, bottom - 34, 80, 20);
+    _healthBack.frame = CGRectMake(low - 100, bottom - 10, 120, 6);
+    _ammo.frame = CGRectMake(low, bottom - 38, 110, 32);
     _objective.frame = CGRectMake(middle - 190, CGRectGetMinY(b) + 10, 380, 40);
     _title.frame = CGRectMake(middle - 280, CGRectGetHeight(self.bounds) * 0.2, 560, 34);
     _message.frame = CGRectMake(middle - 200, CGRectGetMaxY(_title.frame) + 4, 400, 76);
     _prompt.frame = CGRectMake(middle - 160, CGRectGetHeight(self.bounds) * 0.62, 320, 22);
-    _gear.frame = CGRectMake(middle - 160, bottom - 58, 320, 16);
+    _gear.frame = CGRectMake(low - gear / 2, bottom - 74, gear, 32);
     _arrow.position = CGPointMake(middle, CGRectGetMinY(b) + 62);
     _distance.frame = CGRectMake(middle - 120, CGRectGetMinY(b) + 71, 240, 15);
     // The buttons for the answer are below it, to the right.

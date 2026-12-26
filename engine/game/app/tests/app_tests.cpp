@@ -499,6 +499,10 @@ TEST(touch_buttons_fit_for_both_hands) {
                         if (shownTogether(TouchButton(i), TouchButton(k))) CHECK(length(s.middle - l.button[k].middle) > (s.size + l.button[k].size) / 2);
                 }
                 CHECK((l.stick.x < a.width / 2) != left);
+                // What is written at the lower edge has room, and nothing lies over it.
+                CHECK(l.textTo - l.textFrom > (a.width < 600 ? 100 : 150));
+                for (const TouchLayout::Spot& s : l.button)
+                    CHECK(s.middle.y + s.size / 2 <= a.height - a.bottom - 80 || s.middle.x + s.size / 2 <= l.textFrom || s.middle.x - s.size / 2 >= l.textTo);
             }
     // On the phone that is played on, the usual size is as it always was.
     const TouchLayout l = layTouch({956, 440, 62, 0, 62, 21}, 1, false, 60);
