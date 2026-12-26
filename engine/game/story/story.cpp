@@ -553,7 +553,8 @@ std::string Story::behind(World& world, std::set<std::string> front) {
             const auto leads = [&](const std::string& t) { return front.count(lowerName(t)) != 0; };
             if (!screen && std::none_of(e.targets.begin(), e.targets.end(), leads) && std::none_of(ordered.begin(), ordered.end(), leads)) continue;
             if (e.className == "idAnimatedInteractable") continue;  // the makers' own way out, inside the walls
-            if (screen || e.clip || world.promptOf(e)) return e.name;
+            // A thing sets that off when it is taken.
+            if (screen || e.clip || (e.present() && !e.fields.text("inventoryDecl").empty()) || world.promptOf(e)) return e.name;
             before.insert(lowerName(e.name));
         }
         front = std::move(before);
@@ -926,7 +927,11 @@ const std::vector<std::pair<const char*, const char*>> kGuides = {{"jobnote/wl1/
 // What a note says is to be used, without a place that names it.
 const std::vector<std::pair<const char*, const char*>> kToUse = {{"jobnote/wl2/power/3_switch", "game_func_mover_3"}};
 // And what stands where the thing is to be done that a note without a place of its own is about.
-const std::vector<std::pair<const char*, const char*>> kWhere = {{"jobnote/wl2/distil/5_fill2", "game_target_jobs_givenote_usestil_2"}};
+const std::vector<std::pair<const char*, const char*>> kWhere = {
+    {"jobnote/wl2/distil/5_fill2", "game_target_jobs_givenote_usestil_2"},
+    // The stairs that one came by have fallen in: out over the streets.
+    {"jobnote/wl1/wspr/rdata/r_return", "volume_showgui_leveltransition_dc_streets"},
+};
 constexpr float kWithGuide = 110, kGuideWent = 150;
 constexpr float kBesideMark = 600, kChargesBeside = 500, kAboveWayOut = 350;
 
@@ -986,7 +991,7 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
     if (!job) return o;
     const bool ready = jobs_.state(o.job) == JobState::ReadyToTurnIn;
     for (const auto& [of, where] : kWhere)
-        if (!ready && sameName(of, newest) && there(world.find(where))) return o;
+        if (const Entity* e = sameName(of, newest) ? world.find(where) : nullptr; e && e->present() && there(e)) return o;
     if (firstOf(*job, ready ? "edit.readyToTurnInMiniMapCompletionEnt" : "edit.acceptedMiniMapTravelEnt")) return beside(), o;
 
     const std::set<std::string> maps = mapsOf(*job);  // it is about these

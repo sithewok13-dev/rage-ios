@@ -2051,6 +2051,13 @@ int main(int argc, char** argv) {
                     // Into what waits for the player, not only up to it.
                     const Objective o = s.campaign ? s.campaign->story().objective(s.game->world()) : Objective();
                     const Entity* waits = s.game->world().get(o.entity);
+                    // A switch, say, is used.
+                    if (waits && waits->className.compare(0, 9, "idTrigger") != 0 && !h.prompt.empty() && s.game->useTarget() == waits->id) {
+                        press(&GameInput::use), run(1, {});
+                        const Entity* e = s.game->world().get(o.entity);
+                        if (e && s.game->hud().way && s.game->useTarget() == e->id) break;  // that did nothing
+                        continue;
+                    }
                     if (waits && waits->className == "idVolume_ShowGui_Leveltransition" && h.prompt.empty()) {
                         const Vec3 in = waits->clipBounds.valid() ? waits->clipBounds.center() : waits->origin;
                         for (const double till = s.game->seconds() + 3; before(till) && s.game->hud().prompt.empty();) s.step(s.bot->straight(in));
