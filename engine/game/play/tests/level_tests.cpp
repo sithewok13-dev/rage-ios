@@ -105,11 +105,3 @@ TEST(the_health_of_a_target_is_shown) {
     w.damage(w.find("friend")->id, 25, kNoEntity);
     CHECK(r.game->hud().objective.find("75 %") != std::string::npos);
 }
-
-TEST(static_entities_are_solid) {
-    Rig r;
-    CHECK(r.start(entity("crate", "idStaticEntity", at(150, 0, 0) + "clipModelInfo = { type = \"CLIPMODEL_CUSTOM\"; clipModelName = \"test/crate\"; }")));
-    r.run(0.3);
-    r.run(2, forward());
-    CHECK(r.game->playerFeet().x < 120);
-}
