@@ -73,7 +73,7 @@ const std::vector<StoryStep>& storySteps() {
             {"well", "game/wasteland1/well", "player_start_fromwellspring", {}, {}},
             {"well_back", town, "player_start_well", {{well, ready}}, {{"inventory/jobitems/well_toxin", 1}}},
             // The resistance: the captain is free, his drive from the Ark, the data from the Dead City, and away in the airship.
-            {"captain", town, foot, {{rescue, ready}}, {}},
+            {"captain", town, foot, {{well, done}, {rescue, ready}}, {}},
             {"drive", out, "player_start_wellspring_vehicle", {{rescue, done}, {drive, taken}}, {}},
             {"drive_back", town, foot, {{drive, ready}}, {{"inventory/jobitems/id_drive", 1}}},
             {"data", out, "player_start_wellspring_vehicle", {{drive, done}, {data, taken}}, {}},
