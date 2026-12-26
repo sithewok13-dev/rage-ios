@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cstdlib>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -47,8 +46,7 @@ void Openers::read(std::string_view script) {
     functions_.clear();
     const std::string s = withoutComments(script);
     std::string function;
-    std::map<std::string, std::set<std::string>> callers;
-    std::map<std::string, float> rises, falls;
+    std::unordered_map<std::string, std::set<std::string>> callers;  // of the methods of an object, among each other
     int depth = 0;
     for (size_t i = 0; i < s.size(); ++i) {
         if (s[i] == '{') {
@@ -56,20 +54,12 @@ void Openers::read(std::string_view script) {
             const size_t close = s.find_last_of(')', i), open = close == s.npos ? s.npos : s.find_last_of('(', close);
             const size_t before = s.find_last_of(";}", i);
             function = open == s.npos || (before != s.npos && before > open) ? "" : lowerName(wordBefore(s, open));
-        } else if (s[i] == '(' && depth && function.find("::") != function.npos) {
-            // An object that does it by way of another function of its own.
-            std::string called = lowerName(wordBefore(s, i));
-            if (called.compare(0, 5, "self.") == 0) called.erase(0, 5);
-            // One that goes up by so much, and down again.
-            const size_t object = function.find("::");
-            if (called == "move" && function.compare(object, function.npos, "::ontrigger") == 0) {
-                const std::string how = lowerName(s.substr(i + 1, 40));
-                const size_t up = how.find("dir_up"), down = how.find("dir_down"), comma = how.find(','), end = how.find(')');
-                if (comma < end && end != how.npos && std::min(up, down) < comma) (up < down ? rises : falls)[function.substr(0, object)] = std::strtof(how.c_str() + comma + 1, nullptr);
-            }
-            if (!called.empty() && called.find_first_of(":.") == called.npos) callers[function.substr(0, function.find("::") + 2) + called].insert(function);
         } else if (s[i] == '}') {
             depth = std::max(0, depth - 1);
+        } else if (s[i] == '(' && depth && function.find(':') != function.npos) {
+            std::string called = lowerName(wordBefore(s, i));
+            if (called.compare(0, 5, "self.") == 0) called.erase(0, 5);
+            if (!called.empty()) callers[function.substr(0, function.find(':')) + "::" + called].insert(function);
         } else if (s[i] == '$' && depth && !function.empty()) {
             size_t end = i + 1;
             while (end < s.size() && letter(s[end])) ++end;
@@ -86,27 +76,21 @@ void Openers::read(std::string_view script) {
             i = end - 1;
         }
     }
-    lifts_.clear();
-    for (const auto& [object, height] : rises)
-        if (const auto f = falls.find(object); f != falls.end() && f->second == height && height > 0) lifts_[object] = height;
-    // Of an object, only what happens to it from outside: somebody uses it, or something sets it off.
+    // Of an object, only what happens to it from outside: somebody uses it, or something sets it off. The rest is what
+    // these two do.
     const auto outside = [](const std::string& f) {
         const size_t at = f.find("::");
-        return at == f.npos || f.compare(at, f.npos, "::use") == 0 || f.compare(at, f.npos, "::ontrigger") == 0;
+        return at == f.npos || f.substr(at) == "::use" || f.substr(at) == "::ontrigger";
     };
-    for (auto& [name, all] : functions_) {
-        std::vector<std::string> from;
-        for (size_t i = 0; i < all.size(); ++i) {
-            const std::string f = all[i];
-            if (outside(f)) {
-                from.push_back(f);
-                continue;
-            }
-            if (const auto c = callers.find(f); c != callers.end())
-                for (const std::string& caller : c->second)
-                    if (std::find(all.begin(), all.end(), caller) == all.end()) all.push_back(caller);
-        }
-        all = std::move(from);
+    for (auto& entry : functions_) {
+        std::vector<std::string> all = entry.second;
+        std::set<std::string> seen(all.begin(), all.end());
+        for (size_t i = 0; i < all.size(); ++i)
+            if (const auto c = outside(all[i]) ? callers.end() : callers.find(all[i]); c != callers.end())
+                for (const std::string& by : c->second)
+                    if (seen.insert(by).second) all.push_back(by);
+        all.erase(std::remove_if(all.begin(), all.end(), [&](const std::string& f) { return !outside(f); }), all.end());
+        entry.second = std::move(all);
     }
     for (auto it = functions_.begin(); it != functions_.end();) it = it->second.empty() ? functions_.erase(it) : std::next(it);
 }
@@ -167,7 +151,9 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from) const {
         for (const EntityId id : next) {
             const Entity& e = *world.get(id);
             if (!e.present()) continue;
-            const bool waits = e.className == "idTrigger" && e.activatable && e.logic && !e.logic->idle();
+            // Some wait for somebody else.
+            const std::string who = e.className == "idTrigger" ? e.fields.text("entityCanActivate") : "";
+            const bool waits = e.className == "idTrigger" && e.activatable && e.logic && !e.logic->idle() && (who.empty() || world.find(who) == world.get(world.player()));
             const bool lives = e.actor && e.actor->kind == ActorKind::Ai && !e.actor->dead;
             if (!waits && !lives && !world.promptOf(e)) continue;
             if (const float d = length(e.origin - from); d < least) least = d, best = id;

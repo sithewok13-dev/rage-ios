@@ -182,7 +182,8 @@ GameInput Bot::reach(Vec3 thing) {
     const Entity* offered = flat(d) > 85 && flat(d) < 150 && !game_.hud().prompt.empty() ? game_.world().get(game_.useTarget()) : nullptr;
     const bool at = offered && length((game_.world().promptOf(*offered) ? game_.gripOf(*offered) : offered->origin) - thing) < 5;
     // And what can be used from where nothing gets it closer is close enough.
-    const bool held = flat(d) < 150 && stuck_ >= 0.3f && !game_.hud().prompt.empty();
+    const Entity* there = game_.world().get(game_.useTarget());
+    const bool held = flat(d) < 150 && stuck_ >= 0.3f && there && length(game_.gripOf(*there) - thing) < 5;
     if (flat(d) > 85 && !at && !held) return toward(thing, false);
     GameInput in;
     turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);

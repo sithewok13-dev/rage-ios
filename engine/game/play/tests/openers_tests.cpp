@@ -34,13 +34,6 @@ TEST(what_an_object_does_by_its_own_functions_counts_for_who_uses_it) {
     CHECK((by == std::vector<std::string>{"wheel::ontrigger", "wheel::use"}));
 }
 
-TEST(a_lift_that_only_a_script_knows_is_found_with_its_height) {
-    Openers o;
-    o.read("void pump::onTrigger( entity a ) { if( up ) { self.move( DIR_DOWN, 176 ); } else { self.move( DIR_UP, 176 ); } }\nvoid lid::onTrigger( entity a ) { self.move( DIR_UP, 40 ); }\n"
-           "void odd::onTrigger( entity a ) { self.move( DIR_UP, 40 ); self.move( DIR_DOWN, 20 ); self.move( DIR_UP }\n");
-    CHECK(o.lifts().size() == 1 && o.lifts().count("pump") && o.lifts().at("pump") == 176);
-}
-
 TEST(a_door_may_wait_until_enough_of_a_group_are_dead) {
     test::Rig r;
     const auto one = [](const char* name, int x) { return entity(name, "idAI2", at(x, 0, 0) + "health = 10; aiEditable = { groupName = \"Yard\"; }"); };
@@ -129,4 +122,31 @@ TEST(a_gate_in_the_open_is_opened_at_its_console) {
     r.steps(2);
     const Entity* e = r.world.get(Openers().find(r.world, *r.world.find("clip"), {}));
     CHECK(e && e->name == "console");
+}
+
+TEST(what_an_object_does_when_it_is_used_may_take_several_steps) {
+    struct Lever : EntityLogic {
+        const char* prompt(World&, const Entity&) override { return "Use"; }
+    };
+    test::Rig r;
+    r.world.registerScript("valve_wheel", [] { return std::make_unique<Lever>(); });
+    CHECK(r.load(entity("upper", "idMover", at(1000, 0, 0)) + entity("shown", "idMover", at(1000, 300, 0)) + entity("wheel", "idMover", at(300, 0, 0) + "scriptObject = { type = \"valve_wheel\"; }")));
+    r.steps(2);
+    Openers o;
+    o.read("void valve_wheel::raise() { $upper.moveTo( $there ); lift(); }\nvoid valve_wheel::lift() { raise(); }\nvoid valve_wheel::init() { $shown.moveTo( $there ); }\n"
+           "boolean valve_wheel::use( entity a, float b ) { if ( ready ) { thread lift(); } return true; }\n");
+    CHECK(o.functions().at("upper") == std::vector<std::string>{"valve_wheel::use"} && !o.functions().count("shown"));
+    CHECK(o.find(r.world, *r.world.find("upper"), {}) == r.world.find("wheel")->id);
+}
+
+TEST(a_trigger_for_somebody_else_opens_nothing_for_the_player) {
+    for (const bool other : {true, false}) {
+        test::Rig r;
+        CHECK(r.load(entity("door", "idDoor_Animated", at(1000, 0, 0) + "locked = true; playerUsable = false;") +
+                     entity("touch", "idTrigger", at(900, 0, 0) + kBox + (other ? "entityCanActivate = \"friend\"; " : "") + "call = \"let_in\";") + entity("friend", "idAI2", at(500, 0, 0) + "health = 10;")));
+        r.steps(2);
+        Openers o;
+        o.read("void let_in( entity a, entity b ) { $door.open( $player1 ); }");
+        CHECK(o.find(r.world, *r.world.find("door"), {}) == (other ? kNoEntity : r.world.find("touch")->id));
+    }
 }

@@ -98,7 +98,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), searchOut_ = 0;
-    blockers_.clear(), wayBlocked_ = wayGate_ = wayOpener_ = kNoEntity, gates_.clear(), gatesKnown_ = false, staysShut_ = {};
+    blockers_.clear(), wayBlocked_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = kNoEntity, gates_.clear(), gatesKnown_ = false, staysShut_ = {};
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed);
@@ -720,6 +720,8 @@ void Game::movePlayer(const GameInput& in) {
 
 void Game::knock(Vec3 velocity) {
     if (!playerAlive() || driving() || !ride_.empty()) return;
+    // What strikes several times a second would lift him over the walls.
+    if (!motion_.grounded) velocity.z = std::min(velocity.z, motion_.velocity.z);
     motion_.velocity = velocity;
     if (velocity.z > 0) motion_.grounded = false, motion_.touching = motion_.hanging = 0;
     fallSpeed_ = 0;

@@ -23,8 +23,6 @@ public:
     static const Entity* gateOf(World& world, const Entity& turned);
 
     const std::map<std::string, std::vector<std::string>>& functions() const { return functions_; }  // by what they open
-    // The objects of the script, in lower case, that go up when they are set off and down the next time, and how far.
-    const std::map<std::string, float>& lifts() const { return lifts_; }
 
     // The locked doors that a lock hangs on which one grinds open: as a rule one.
     static std::vector<EntityId> heldBy(World& world, const Entity& lock);
@@ -33,7 +31,6 @@ public:
 
 private:
     std::map<std::string, std::vector<std::string>> functions_;  // all lower case
-    std::map<std::string, float> lifts_;
 };
 
 }  // namespace rage::game
