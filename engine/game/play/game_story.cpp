@@ -26,7 +26,10 @@ constexpr float kRunOverSpeed = 260;
 constexpr float kRoadAhead = 1100;        // how far along the road the arrow points
 constexpr float kWalkAhead = 260;        // the same on foot, indoors
 constexpr int kSearch = 800;                 // rays a step for the way over the ground: about half a millisecond here
+constexpr float kLineAbove = 350, kLineWide = 70;  // the floor below the end of a zipline; how near one has to be
+constexpr float kBlockedNear = 250;
 constexpr float kNearGoal = 1500;         // closer than that it points straight at it
+constexpr float kShortDrop = 130;
 constexpr float kLongRound = 4000;       // indoors, a way that may have been taken round a gap in the paths
 constexpr float kUnsure = 8;               // seconds that it shows no way until that is known. Guess
 constexpr float kLongWalk = 7000;         // to a goal further away than that one drives
@@ -431,7 +434,11 @@ void Game::findWay() {
         if (wayKeyFor_ != o.entity || !key || !key->present()) wayKey_ = kNoEntity, key = nullptr;
         if (!key && guide_.known() && (wayKey_ = locks.keyFor(guide_.line())) != kNoEntity) wayKeyFor_ = o.entity, key = world_->get(wayKey_);
         // As does whoever opens a door that only the mission opens, once it is known that nothing leads round it.
-        if (std::find(locks.doors.begin(), locks.doors.end(), wayDoor_) == locks.doors.end() || wayDoorFor_ != o.entity) wayDoor_ = kNoEntity;
+        const auto stays = [&](EntityId id) {
+            const Aabb box = solids_->boxOf(id);
+            return wayDoorBox_.valid() && box.valid() && lengthSq(box.min - wayDoorBox_.min) + lengthSq(box.max - wayDoorBox_.max) < 1;
+        };
+        if ((std::find(locks.doors.begin(), locks.doors.end(), wayDoor_) == locks.doors.end() && !stays(wayDoor_)) || wayDoorFor_ != o.entity) wayDoor_ = kNoEntity;
         const Entity* opener = key || wayDoor_ == kNoEntity ? nullptr : world_->get(openers_.find(*world_, *world_->get(wayDoor_), motion_.feet));
         wayOpener_ = opener ? opener->id : kNoEntity;
         if (opener) key = opener;
@@ -439,7 +446,13 @@ void Game::findWay() {
         // The floor of the characters may have gaps where a person just walks on, and its paths go through every door.
         const bool dead = !guide_.known() || locks.on(guide_.line(), true);
         // Or the way leads through what else is closed, perhaps for good, and the player may climb over rubble instead.
-        const std::vector<Aabb>& closed = staysShut_.look(guide_.known() ? guide_.closed() : std::vector<Aabb>(), narrow, wayTo_, motion_.feet, 0.5f);
+        std::vector<Aabb> now = guide_.known() ? guide_.closed() : std::vector<Aabb>();
+        // The ground search knows nothing of what stands on the ground: what its way ran into just now.
+        if (dead && wayBlocked_ != kNoEntity) now.push_back(solids_->boxOf(wayBlocked_));
+        std::vector<Aabb> still = narrow;
+        for (const EntityId id : blockers_) still.push_back(solids_->boxOf(id));
+        const std::vector<Aabb>& closed = staysShut_.look(now, still, wayTo_, motion_.feet, 0.5f);
+        wayBlocked_ = kNoEntity;
         const bool round = !closed.empty();
         // To a store of bombs the bomb car goes, through where nobody walks.
         const Entity* goal = world_->get(o.entity);
@@ -469,14 +482,28 @@ void Game::findWay() {
             const bool unsure = detour && line.empty() && floorWay_.seeking() && ticks_ - roundSince_ < uint64_t(kUnsure * kTicksPerSecond);
             if (detour && !locks.on(guide_.line(), false)) {
                 float found = 0;
-                for (size_t i = 1; i < line.size(); ++i) found += length(line[i] - line[i - 1]);
-                if (found * 2 > known || locks.on(line, false)) line.clear();
+                bool falls = false;  // that is for where nothing else leads
+                for (size_t i = 1; i < line.size(); ++i) {
+                    const Vec3 d = line[i] - line[i - 1];
+                    found += length(d), falls |= -d.z > std::max(kShortDrop, 1.2f * length(Vec3{d.x, d.y, 0}));
+                }
+                if (falls || found * 2 > known || locks.on(line, false)) line.clear();
             }
             if (!key && (wayKey_ = locks.keyFor(line)) != kNoEntity) wayKeyFor_ = o.entity;
             // Meanwhile, or if there is no other way: up to the door, which may open by then.
             if (dead || (line.size() > 1 && (car || round || !locks.on(line, false)))) guide_.follow(line, ground);
+            if (dead && line.size() > 1) wayBlocked_ = blockedBy(line);
             if (!key && !car && !detour && !floorWay_.seeking() && line.empty()) wayDoor_ = locks.doorOn(guide_.line()), wayDoorFor_ = o.entity;
-            if (!key && line.size() > 1) wayDoor_ = locks.doorOn(line), wayDoorFor_ = o.entity;
+            if (!key && line.size() > 1) wayDoor_ = locks.doorOn(line), wayDoorFor_ = o.entity, wayDoorBox_ = {};
+            // Or a gate that a script moves. That the way leads through it means that there is none round it.
+            if (!key && dead && wayDoor_ == kNoEntity)
+                for (const EntityId id : blockers_) {
+                    const Aabb box = solids_->boxOf(id);
+                    const auto same = [&](const Aabb& b) { return lengthSq(b.min - box.min) + lengthSq(b.max - box.max) < 1; };
+                    if (std::none_of(closed.begin(), closed.end(), same)) continue;
+                    for (size_t i = 1; i < line.size() && wayDoor_ == kNoEntity; ++i)
+                        if (FloorWay::crosses(line[i - 1], line[i], box)) wayDoor_ = id, wayDoorBox_ = box;
+                }
             if (unsure) return wayKnown_ = false, guide_.clear();
         }
     }
@@ -485,30 +512,88 @@ void Game::findWay() {
     if (length(wayTo_ - motion_.feet) > kNearGoal || (!driving() && guide_.known())) way_ = guide_.ahead(motion_.feet, driving() ? kRoadAhead : kWalkAhead) + Vec3{0, 0, 40};
     wayOnto_.reset();
     wayLever_ = driving() ? kNoEntity : leverOnTheWay(wayOnto_);
-    if (wayLever_ != kNoEntity) way_ = world_->get(wayLever_)->origin;
+    if (wayLever_ != kNoEntity) way_ = gripOf(*world_->get(wayLever_));
     else if (wayOnto_) way_ = *wayOnto_ + Vec3{0, 0, 40};
+}
+
+// What stands across the first steps of that way, no matter whether it may go some time.
+EntityId Game::blockedBy(const std::vector<Vec3>& line) {
+    float far = 0;
+    // On a lift under way nothing can be told yet.
+    const Entity* floor = world_->get(solids_->under(tuning_.capsule, motion_.feet));
+    const bool still = !floor || lengthSq(floor->origin - wayFloorAt_) < 1;
+    wayFloorAt_ = floor ? floor->origin : Vec3{};
+    if (!still) return kNoEntity;
+    for (size_t i = 1; i < line.size() && far < kBlockedNear; far += length(line[i] - line[i - 1]), ++i) {
+        TraceHit hit;
+        EntityId id = kNoEntity;
+        if (!solids_->trace(line[i - 1] + Vec3{0, 0, 45}, line[i] + Vec3{0, 0, 45}, kContentsSolid | kContentsPlayerClip, hit, &id) || id == kNoEntity) continue;
+        if (const DoorLogic* door = doorOf(world_->get(id)); door && !door->locked()) continue;  // it is opened by hand
+        if (std::find(blockers_.begin(), blockers_.end(), id) == blockers_.end()) {
+            if (blockers_.size() > 30) blockers_.erase(blockers_.begin());
+            blockers_.push_back(id);
+        }
+        return id;
+    }
+    return kNoEntity;
+}
+
+// What carries the player on: ziplines, one way, and the lift that hangs on a chain.
+void Game::addRide(EntityId lever, Vec3 from, Vec3 to) {
+    const auto floorBy = [&](Vec3& p) {
+        // The end of a line may hang just beyond the edge.
+        for (const float r : {0.f, 40.f, 80.f, 120.f})
+            for (int i = 0; i < (r > 0 ? 8 : 1); ++i) {
+                const Vec3 at = p + Vec3{std::cos(float(i) * kPi / 4), std::sin(float(i) * kPi / 4), 0} * r;
+                TraceHit hit;
+                if (solids_->trace(at, at - Vec3{0, 0, kLineAbove}, kContentsSolid | kContentsPlayerClip, hit) && hit.normal.z > 0.6f) return p = hit.position, true;
+            }
+        return false;
+    };
+    if (floorBy(from) && floorBy(to)) world_->passages().push_back({from, to, kLineWide, lever, true});
+}
+
+void Game::addPassages() {
+    for (const Entity& e : world_->entities()) {
+        if (e.className == "idProp_Zipline") {
+            const Entity* path = world_->find(e.fields.text("ziplinePathParams.travelPath"));
+            const std::vector<const Field*> points = path ? path->fields.list("controlPoints") : std::vector<const Field*>();
+            const auto point = [](const Field* p) { return Vec3{float(p->number("x")), float(p->number("y")), float(p->number("z"))}; };
+            if (points.size() > 1) addRide(e.id, point(points.front()), point(points.back()));
+        } else if (sameName(e.fields.text("scriptObject.type"), "hang_elevator")) {
+            const Entity *low = world_->find(e.fields.text("scriptObject.e_basePos")), *high = world_->find(e.fields.text("scriptObject.e_topPos"));
+            if (low && high) world_->passages().push_back({low->origin, high->origin, kLineWide, e.id});
+        }
+    }
 }
 
 // Whoever stands on a lift that is on the way has to set it going.
 EntityId Game::leverOnTheWay(std::optional<Vec3>& onto) const {
     const auto near = [](Vec3 p, Vec3 end, float radius) { return std::fabs(p.z - end.z) < 60 && lengthSq(Vec3{p.x - end.x, p.y - end.y, 0}) < radius * radius; };
     const std::vector<Vec3>& line = guide_.line();
+    // Some have one below, one above and one on them: the one at this height.
+    EntityId best = kNoEntity;
+    float height = 1e9f;
     for (const World::Passage& p : world_->passages()) {
         const Entity* lever = world_->get(p.lever);
-        if (!lever || !lever->present() || !world_->promptOf(*lever)) continue;
+        if (!lever || !lever->present() || (lever->className != "idProp_Zipline" && !world_->promptOf(*lever))) continue;
         for (const auto& [here, there] : {std::pair{p.a, p.b}, std::pair{p.b, p.a}})
             for (size_t i = 0; i + 1 < line.size() && near(motion_.feet, here, p.radius); ++i)
                 if (near(line[i], here, p.radius) && near(line[i + 1], there, 2 * p.radius)) {  // the line leaves out what one need not walk to
                     // On the edge beside it one can reach the switch, too, and is left behind.
-                    EntityId on = p.floor == kNoEntity ? kNoEntity : solids_->under(tuning_.capsule, motion_.feet);
-                    for (int n = 0; n < 8 && on != p.floor && on != kNoEntity; ++n) on = world_->get(on) ? world_->get(on)->bindParent : kNoEntity;
-                    if (on == p.floor) return p.lever;
-                    // Only while it is there to get on.
-                    if (const Entity* lift = world_->get(p.floor); lift && std::fabs(lift->origin.z - here.z) < 30) onto = here;
-                    return kNoEntity;
+                    if (const Entity* lift = world_->get(p.floor); lift && std::fabs(lift->origin.z - here.z) < 30) {
+                        EntityId on = solids_->under(tuning_.capsule, motion_.feet);
+                        for (int n = 0; n < 8 && on != p.floor && on != kNoEntity; ++n) on = world_->get(on) ? world_->get(on)->bindParent : kNoEntity;
+                        if (on != p.floor) {
+                            onto = here;
+                            continue;
+                        }
+                    }
+                    if (const float up = std::fabs(gripOf(*lever).z - motion_.feet.z - 50); up < height) best = p.lever, height = up;
                 }
     }
-    return kNoEntity;
+    if (best != kNoEntity) onto.reset();
+    return best;
 }
 
 std::vector<Aabb> Game::gatesToAvoid() {
@@ -716,9 +801,7 @@ bool Game::useStory(const GameInput&, bool pressed) {
             if (!e.present() || lengthSq(e.origin - eye) > 200 * 200) continue;
             const bool door = e.className == "idDoor_Parametric";
             if (!door && !world_->promptOf(e)) continue;
-            Vec3 at = e.origin;
-            if (const auto middle = doorMiddles_.find(e.id); middle != doorMiddles_.end()) at += e.axis.toWorld(middle->second);
-            const Vec3 d = at - eye;
+            const Vec3 at = gripOf(e), d = at - eye;
             if (d.x * d.x + d.y * d.y > (door ? kDoorReach * kDoorReach : 160.0f * 160) || std::fabs(d.z) > 140) continue;
             if (const float f = facingTo(at, 0.3f); f > 0.9f && f > vehicle && canReach(eye, at, e.id, door ? 30 : 70)) return true;
         }

@@ -13,6 +13,7 @@ constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr int kHold = 6;               // steps the last picture stays for another film to follow
 constexpr float kSkipAfter = 0.4f;     // seconds; whoever still holds the button did not mean it
 constexpr float kDrawWithin = 8000;    // units; a body further away is a dot
+constexpr float kGripNear = 40, kRide = 300;  // units; from the camera to what one takes hold of, and what counts as far away
 constexpr float kGameFov = 80;         // what the films go back to at their end: the player's own
 constexpr uint64_t kFilmSound = 1ull << 43;  // owner of sounds of the camera
 constexpr const char* kFaceShapes = "slowdrawl";
@@ -40,6 +41,7 @@ public:
                 actors_.emplace_back(e.id, e, *a.decls, sources_);
                 actors_.back().follow(g.world(), *a.decls, sources_);
             }
+        addRides(g);
     }
 
     void step(Game& g, const GameInput& in) override {
@@ -87,20 +89,13 @@ public:
             };
             if (!f.flight->read(*e, find)) return false;
             f.seconds = f.flight->seconds();
-        } else {
-            f.model = sources_.model ? sources_.model(e->fields.text("renderModelInfo.model")) : nullptr;
-            f.clip = f.model && sources_.anims ? sources_.anims(f.model->model.def, animation, 0) : nullptr;
-            f.joint = f.model ? f.model->model.skeleton.find("camera") : -1;
-            if (!f.clip || f.joint < 0 || f.clip->framesPerSecond() <= 0) return false;
-            f.seconds = f.clip->seconds();
-            if (const AnimEvents* list = f.model->model.def.eventsOf(f.clip->name()))
-                for (const AnimEvent& event : list->events) f.events.push_back({double(event.frame) / f.clip->framesPerSecond(), &event});
-            sortByTime(f.events);
+        } else if (!read(*e, animation, f)) {
+            return false;
         }
         const bool follows = film_.running || holdFor_ > 0;
         if (!follows) before_ = g.view(), fade_.set(0);
         fov_.set(fov(float(e->fields.number("initialFov", kGameFov))));
-        f.camera = id, f.origin = e->origin, f.axis = e->axis;
+        f.camera = id;
         f.hands = world.find(e->fields.text("cinematicHands")) ? world.find(e->fields.text("cinematicHands"))->id : kNoEntity;
         f.blendIn = follows ? 0 : clampf(float(e->fields.number("initialBlendTime")) / 1000, 0, 10);
         f.blendOut = clampf(float(e->fields.number("exitBlendTime")) / 1000, 0, 10);
@@ -185,14 +180,43 @@ private:
 
     static float fov(float degrees) { return fovFromDegrees(std::fabs(degrees - kGameFov) < 0.01f ? Game::kHipFov : degrees); }
 
-    GameView cameraAt(float t) {
-        if (film_.flight) return film_.flight->view(clampf(t, 0, film_.seconds), fov(kGameFov));
-        const Skeleton& s = film_.model->model.skeleton;
-        film_.clip->sample(std::max(0.0f, t) * float(film_.clip->framesPerSecond()), s, pose_);
+    bool read(const Entity& e, const std::string& animation, Film& f) const {
+        f.model = sources_.model ? sources_.model(e.fields.text("renderModelInfo.model")) : nullptr;
+        f.clip = f.model && sources_.anims ? sources_.anims(f.model->model.def, animation, 0) : nullptr;
+        f.joint = f.model ? f.model->model.skeleton.find("camera") : -1;
+        f.origin = e.origin, f.axis = e.axis;
+        if (!f.clip || f.joint < 0 || f.clip->framesPerSecond() <= 0) return false;
+        f.seconds = f.clip->seconds();
+        if (const AnimEvents* list = f.model->model.def.eventsOf(f.clip->name()))
+            for (const AnimEvent& event : list->events) f.events.push_back({double(event.frame) / f.clip->framesPerSecond(), &event});
+        sortByTime(f.events);
+        return true;
+    }
+
+    // A film that begins at something to take hold of and leaves the player far away is a ride, for finding the way.
+    void addRides(Game& g) {
+        for (const Entity& e : g.world().entities()) {
+            if (e.className != "idAnimCamera") continue;
+            const Entity* grip = nullptr;
+            for (const Entity& o : g.world().entities())
+                if (o.className == "idMover" && !o.fields.text("scriptObject.type").empty() && lengthSq(o.origin - e.origin) < kGripNear * kGripNear) grip = &o;
+            Film f;
+            if (!grip || !read(e, e.fields.text("animationName"), f)) continue;
+            for (const FilmEvent& m : f.events)
+                if (m.event->type == "ae_cameraTeleportClientToViewPos")
+                    if (const Vec3 to = cameraAt(f, float(m.at)).eye; lengthSq(to - e.origin) > kRide * kRide) g.addRide(grip->id, e.origin, to);
+        }
+    }
+
+    GameView cameraAt(float t) { return cameraAt(film_, t); }
+    GameView cameraAt(const Film& film, float t) {
+        if (film.flight) return film.flight->view(clampf(t, 0, film.seconds), fov(kGameFov));
+        const Skeleton& s = film.model->model.skeleton;
+        film.clip->sample(std::max(0.0f, t) * float(film.clip->framesPerSecond()), s, pose_);
         modelMatrices(s, pose_, joints_);
-        const float* m = joints_[size_t(film_.joint)].m;
-        const Axis& a = film_.axis;
-        return viewAlong(film_.origin + a.toWorld({m[3], m[7], m[11]}), a.toWorld({m[0], m[4], m[8]}), a.toWorld({m[2], m[6], m[10]}));
+        const float* m = joints_[size_t(film.joint)].m;
+        const Axis& a = film.axis;
+        return viewAlong(film.origin + a.toWorld({m[3], m[7], m[11]}), a.toWorld({m[0], m[4], m[8]}), a.toWorld({m[2], m[6], m[10]}));
     }
 
     void stepFilm(Game& g, const GameInput& in) {

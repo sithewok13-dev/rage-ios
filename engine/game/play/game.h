@@ -266,6 +266,9 @@ public:
     float pitch() const { return pitch_; }
     const Gun& gun() const { return gun_; }
     void placePlayer(Vec3 feet, float yaw);
+    Vec3 gripOf(const Entity& e) const;  // where one takes hold of it, or looks to use it
+    // What takes the player from the floor below `from` to that below `to` once he uses the lever, for finding the way.
+    void addRide(EntityId lever, Vec3 from, Vec3 to);
     void face(float yaw, float pitch) { yaw_ = yaw, pitch_ = pitch; }
     void holdPlayer(bool held) { bound_ = held; }  // he can look around, but no more
     // Entity that the use button would act on, or kNoEntity.
@@ -485,6 +488,8 @@ private:
     bool settled() const;
     void buryDead();
     void checkpoint();
+    void addPassages();
+    EntityId blockedBy(const std::vector<Vec3>& line);
     bool cutsOff(const Entity& mover) const;
     bool underGuns() const;
     void animateHands(float dt);
@@ -556,6 +561,7 @@ private:
     EntityId rideOn_ = kNoEntity;
     float rideSpeed_ = 0;
     Vec3 safePlace_;
+    int diedHere_ = 0;         // times since the last place to wake up at
     bool shutBehind_ = false;  // a door, for good; time to remember the place
     EntityId safeOn_ = kNoEntity;  // a lift for one; then safeLocal_ is the place on it
     Vec3 safeLocal_;
@@ -619,6 +625,10 @@ private:
     WayGuide guide_;
     FloorWay floorWay_;
     StaysShut staysShut_;
+    Vec3 wayFloorAt_;  // where what the player stands on was when that was last looked for
+    Aabb wayDoorBox_;  // of wayDoor_, where that is a gate and no door
+    EntityId wayBlocked_ = kNoEntity;  // by this
+    std::vector<EntityId> blockers_;   // and by these before
     EntityId wayKey_ = kNoEntity, wayKeyFor_ = kNoEntity;  // to be fetched first, and what for
     EntityId leverOnTheWay(std::optional<Vec3>& onto) const;
     std::optional<Vec3> wayOnto_;

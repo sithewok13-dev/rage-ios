@@ -881,6 +881,10 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
         if (item.empty() || player.itemCount(item) >= std::max(1, int(clampf(float(c->number("count", 1)), 0, 1e6f)))) continue;
         for (const Entity& e : world.entities())
             if (e.present() && sameName(e.fields.text("inventoryDecl"), item) && there(&e)) return o;
+        // Behind a lid it only shows once that is opened.
+        if (here)
+            for (const Entity& e : world.entities())
+                if (e.active && e.hidden && sameName(e.fields.text("inventoryDecl"), item) && there(&e)) return o;
     }
     if (const Entity* e = byTrigger ? world.find(placeOf(world, o.job)) : nullptr; e && e->present() && !(e->logic && e->logic->idle()) && there(e)) return o;
     // Something to blow up here.
@@ -919,7 +923,6 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
                 if (e.present() && (e.clip || !e.fields.text("inventoryDecl").empty()) && std::any_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return sameName(t, giver.name); }) && there(&e)) return o;
             return there(&giver), o;
         }
-    // The level it is about, unless this is the one.
     // Not out of a level that has not brought yet what it is there for, whoever sent the player.
     for (const auto& [name, state] : jobs_.states())
         if (const Field* under = state == JobState::Accepted ? decls_.find("job", name) : nullptr; under && mapsOf(*under).count(map_)) return o;
