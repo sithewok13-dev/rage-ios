@@ -8,6 +8,7 @@
 #include "engine/game/play/car_combat.h"
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/projectile.h"
+#include "engine/game/play/stairs.h"
 #include "engine/game/play/turret.h"
 #include "engine/game/story/anim_web.h"
 #include "engine/game/town/town_part.h"
@@ -305,6 +306,8 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         if (const Field* web = once.find("animweb", name)) out.moves[name] = std::make_shared<MoveTable>(AnimWeb(*web), name);
     }
     if (out.car) out.roads.load(out.entities, ignored);
+    // In a town, where the arrow leads to and fro all the time. It takes a moment, and elsewhere the floor will do.
+    if (out.entities.find("idTownGarageCamera") != std::string::npos && out.roads.empty() && !out.nav.empty()) out.nav.join(findStairs(out.nav, out.solids));
     for (const std::string& m : vehicleGear(*out.decls, out, upgrades))
         if (m.size() > 4 && m.compare(m.size() - 4, 4, ".lwo") == 0) out.props[m] = kNone;
         else wanted.insert(m);

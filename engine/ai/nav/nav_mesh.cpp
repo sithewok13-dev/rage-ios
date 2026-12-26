@@ -176,6 +176,36 @@ bool NavMesh::build(const AasFile& file, std::string& error) {
         }
     }
 
+    findIslands();
+    return true;
+}
+
+void NavMesh::join(const std::vector<Join>& joins) {
+    std::vector<std::vector<Link>> more(areas_.size());
+    for (const Join& j : joins) {
+        if (j.from >= areas_.size() || j.to >= areas_.size() || !areas_[j.from].count || !areas_[j.to].count) continue;
+        for (const bool back : {false, true}) {
+            Link l;
+            l.start = back ? j.end : j.start, l.end = back ? j.start : j.end, l.to = back ? j.from : j.to;
+            l.left = l.right = (l.start + l.end) * 0.5f;
+            l.move = NavMove::Stairs;
+            more[back ? j.to : j.from].push_back(l);
+        }
+    }
+    std::vector<Link> links;
+    for (uint32_t i = 0; i < areas_.size(); ++i) {
+        Area& a = areas_[i];
+        const auto first = links_.begin() + std::ptrdiff_t(a.firstLink);
+        const uint32_t at = uint32_t(links.size());
+        links.insert(links.end(), first, first + std::ptrdiff_t(a.linkCount));
+        links.insert(links.end(), more[i].begin(), more[i].end());
+        a.firstLink = at, a.linkCount = uint32_t(links.size()) - at;
+    }
+    links_ = std::move(links);
+    findIslands();
+}
+
+void NavMesh::findIslands() {
     islands_.resize(areas_.size());
     for (uint32_t i = 0; i < islands_.size(); ++i) islands_[i] = i;
     const auto root = [&](uint32_t i) {
@@ -186,7 +216,6 @@ bool NavMesh::build(const AasFile& file, std::string& error) {
         for (uint32_t k = 0; k < areas_[i].linkCount; ++k)
             if (const Link& l = links_[areas_[i].firstLink + k]; l.move != NavMove::Traversal) islands_[root(i)] = root(l.to);
     for (uint32_t i = 0; i < islands_.size(); ++i) islands_[i] = root(i);
-    return true;
 }
 
 bool NavMesh::containsXY(const Area& a, float x, float y, float slack) const {
