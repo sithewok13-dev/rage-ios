@@ -293,6 +293,7 @@ private:
     std::vector<EntityId> patrol_;
     std::string group_;
     bool alertAtOnce_ = false, returns_ = true;
+    std::string cameBy_;  // the way in that his own list names
     bool sent_ = false;  // after the player, by the mission; does not give up for good
     float eyeHeight_ = 90;
     bool guards_ = false;   // home_ is a place that it does not leave to go after the player

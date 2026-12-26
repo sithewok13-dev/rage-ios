@@ -69,6 +69,8 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
     }
     const auto at = [&](const std::string& name) -> const Entity* { return isPlayer(name) ? game.world().get(game.world().player()) : name.empty() ? nullptr : game.world().find(name); };
     told_.rests = (s.kind == Kind::Loop && s.seconds < 0);
+    // The way in that he has just come by is a step of his list as well.
+    if (s.kind == Kind::Play && !cameBy_.empty() && sameName(s.text, cameBy_)) return cameBy_.clear(), true;
     switch (s.kind) {
     case Kind::Abort:
         told_.fights = s.flag ? Told::Fights::Yes : Told::Fights::No;
