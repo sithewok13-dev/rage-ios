@@ -49,9 +49,12 @@ bool Bandit::startWay(Game& game, State as, std::vector<std::string> clips, Vec3
     }
     if (!first) return false;
     TraceHit ground;
+    // Let down from a hook it stands on the first floor there is, however much further the clip goes.
+    const Entity* const self = game.world().get(entity_);
+    const bool hangs = self && self->bindParent != kNoEntity && end.z < from.z;
     if (to) way.miss = *to - end;
     // Nobody said where it ends: on the ground, if that is where the clip seems to go.
-    else if (game.solids().trace(end + Vec3{0, 0, 40}, end - Vec3{0, 0, 60}, kShotContents, ground)) way.miss = ground.position - end;
+    else if (game.solids().trace({end.x, end.y, hangs ? std::max(from.z, end.z + 40) : end.z + 40}, end - Vec3{0, 0, 60}, kShotContents, ground)) way.miss = ground.position - end;
     way.after = fighting() || as == State::Enter ? State::Chase : State::Idle;
     way.off = motion_.feet - from, way.turn = std::remainder(yaw_ - yaw, 2 * kPi);
     way.place = from, way.yaw = yaw;
