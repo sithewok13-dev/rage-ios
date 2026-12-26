@@ -92,3 +92,47 @@ TEST(a_script_turns_a_lift_to_where_it_stops) {
     CHECK(length(lift.axis.x - Vec3{-0.9848f, -0.1736f, 0}) < 0.01f && std::fabs(lift.origin.z) < 1);
     CHECK(scriptComplaints(r.world).empty());
 }
+
+TEST(a_script_waits_for_the_player_and_knows_where_they_are) {
+    Rig r;
+    useLevelScript(r.world,
+                   "float seen; float angle; float way; float came;\n"
+                   "object watch { void init(); void onTrigger( entity activator ); entity who; };\n"
+                   "void watch::init() { while( 1 ) { sys.waitForFlags( AIEVENT_PLAYER_INTERACTION ); who = getLastAIEventOriginator(); came = came + 1; } }\n"
+                   "void watch::onTrigger( entity activator ) { seen = self.isEntityVisible( $player1 ); angle = angleTo( $player1 ); way = self.shouldTurnTo( $player1, 0.5, 0.5, 60 ); }\n");
+    CHECK(r.load(entity("world", "idWorldspawn", "") + entity("guard", "idAI2", at(1000, 0, 0) + "health = 100; scriptObject = { type = \"watch\"; }")));
+    r.world.spawnPlayer();
+    const auto stand = [&](Vec3 p) { r.world.setTransform(r.world.player(), p, Axis()), r.steps(3); };
+    const auto value = [&](const char* n) { return scriptGlobal(r.world, n).asNumber(); };
+    stand({0, 0, 0});
+    CHECK(value("came") == 0);
+    stand({1000, 300, 0});
+    const double before = value("came");
+    CHECK(before > 0 && before < 5);  // once a step at most
+    const auto look = [&] { r.world.activateByName("guard", kNoEntity), r.steps(2); };
+    look();
+    CHECK(std::fabs(value("angle") - 90) < 0.01 && value("way") == 1);
+    stand({1300, 0, 0}), look();
+    CHECK(value("angle") == 0 && value("seen") == 1);
+    stand({1000, -300, 0}), look();
+    CHECK(std::fabs(value("angle") - 270) < 0.01 && value("way") == 0);
+    stand({700, -10, 0}), look();
+    CHECK(value("seen") == 0 && value("way") == 2);
+    r.world.get(r.world.find("guard")->id)->actor->yaw = kPi;  // he has turned round on the spot
+    look();
+    CHECK(value("seen") == 1);
+    CHECK(scriptComplaints(r.world).empty());
+}
+
+TEST(of_some_levels_only_parts_of_the_script_are_run) {
+    Rig r;
+    useLevelScript(r.world,
+                   "float n;\nobject gate { entity clip; void onTrigger( entity activator ); };\nobject other { void onTrigger( entity activator ); };\n"
+                   "void gate::onTrigger( entity activator ) { clip.hide(); n = n + 1; }\nvoid other::onTrigger( entity activator ) { n = n + 100; }\nvoid main() { n = 1000; }\n",
+                   {"gate"});
+    CHECK(r.load(entity("world", "idWorldspawn", "") + entity("clip", "idDynamicEntity", "") + entity("a", "idMover", "scriptObject = { type = \"gate\"; clip = \"clip\"; }") + entity("b", "idMover", "scriptObject = { type = \"other\"; }")));
+    r.steps(2);
+    r.world.activateByName("a", kNoEntity), r.world.activateByName("b", kNoEntity);
+    r.steps(3);
+    CHECK(scriptGlobal(r.world, "n").asNumber() == 1 && !r.world.find("clip")->present());
+}

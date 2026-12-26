@@ -27,7 +27,8 @@ struct SceneStep {
         Loop,          // text: node of the web; seconds > 0: goes on that long
         Play,          // text: node, once; flag: to its end
         Pose,          // goes to node text, by way of `via` if there is one, and stays; flag: arrived
-        TurnTo, MoveTo,  // entity; distance: how close; number: 1 to look where it looks, 2 to be put there if need be
+        TurnTo,        // entity, or `at` if spot; number: degrees further round to the left than that
+        MoveTo,        // entity; distance: how close; number: 1 to look where it looks, 2 to be put there if need be
         Near,          // until entity is within distance, or in that volume
         Idle,          // back to what he does by himself
         Stand, Sit,    // number: which idle pose that is from now on
@@ -51,7 +52,7 @@ struct SceneStep {
     float seconds = 0, distance = 0;
     int number = 0;
     bool flag = false;
-    bool spot = false;  // MoveTo: to `at` instead of an entity
+    bool spot = false;  // MoveTo, TurnTo: to `at` instead of an entity
     Vec3 at, face;     // face: which way he looks there; nothing: as he came
 };
 // The steps of an idTarget_ActionScript, from its fields. Those that are not known come as Skip.

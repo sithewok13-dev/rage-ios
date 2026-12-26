@@ -224,6 +224,8 @@ const std::map<std::string, double>& constantNames() {
         {"DIR_UP", c::kUp}, {"DIR_DOWN", c::kDown}, {"DIR_LEFT", c::kLeft}, {"DIR_RIGHT", c::kRight}, {"DIR_FORWARD", c::kForward}, {"DIR_BACK", c::kBack},
         {"DIR_REL_UP", c::kOwnUp}, {"DIR_REL_DOWN", c::kOwnDown}, {"DIR_REL_LEFT", c::kOwnLeft}, {"DIR_REL_RIGHT", c::kOwnRight}, {"DIR_REL_FORWARD", c::kOwnForward}, {"DIR_REL_BACK", c::kOwnBack},
         {"AIACTION_FALSE", 0}, {"AIACTION_TRUE", 1}, {"TURN_NONE", 0}, {"TURN_LEFT", 1}, {"TURN_RIGHT", 2},
+        {"AISUBWEB_COMBAT", 1}, {"AIMPOINT_ORIGIN", 0}, {"AIMPOINT_HEAD", 1}, {"AIEVENT_PLAYER_INTERACTION", c::kPlayerComes},
+        {"AIANIMWAIT_DONT_WAIT", 0}, {"AIANIMWAIT_WAIT_FOR_DEST_TO_START_BLEND", 1}, {"AIANIMWAIT_WAIT_FOR_DEST_TO_FINISH_BLEND", 2},
         {"CONTENTS_SOLID", c::kSolid},
         {"X_AXIS", 0}, {"Y_AXIS", 1}, {"Z_AXIS", 2},
         {"ENTITYTYPE_LIVINGAI", c::kLivingAi}, {"ENTITYTYPE_DEADAI", c::kDeadAi},

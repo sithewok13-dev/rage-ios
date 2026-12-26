@@ -79,6 +79,7 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from) const {
     for (const Entity& e : world.entities()) {
         if (!e.active) continue;
         for (const std::string& t : e.targets) by[lowerName(t)].push_back(e.id);
+        if (const std::string t = e.className == "idGuiEntity" ? e.fields.text("target") : ""; !t.empty()) by[lowerName(t)].push_back(e.id);  // a console
         // A lever that a script moves something with.
         if (const Field* script = e.fields.find("scriptObject"))
             for (const Field& f : script->children)

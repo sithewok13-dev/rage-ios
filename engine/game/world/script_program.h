@@ -115,6 +115,7 @@ namespace script_constant {
 constexpr int kUp = -1, kDown = -2, kLeft = -3, kRight = -4, kForward = -5, kBack = -6;  // for move()
 constexpr int kOwnUp = -7, kOwnDown = -8, kOwnLeft = -9, kOwnRight = -10, kOwnForward = -11, kOwnBack = -12;  // the same, along its own axes
 constexpr int kSolid = 1;  // of what something is made of
+constexpr int kPlayerComes = 2097152;  // for waitForFlags(): somebody comes near
 constexpr int kLivingAi = 1, kDeadAi = 2;                                                // for killByType()
 }  // namespace script_constant
 

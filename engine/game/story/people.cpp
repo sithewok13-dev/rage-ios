@@ -383,6 +383,7 @@ void Person::step(People& all, World& world, const Listener& who, float dt) {
     feet_ = e->origin;
     carried_.reset();
     if (world.get(e->bindParent)) carried_ = e->axis, yaw_ = home_ = std::atan2(e->axis.x.y, e->axis.x.x);
+    if (Entity* self = world.get(entity_); self->actor) self->actor->yaw = yaw_;
 
     const Vec3 d{who.feet.x - feet_.x, who.feet.y - feet_.y, 0};
     const float away = length(d) + std::fabs(who.feet.z - feet_.z);

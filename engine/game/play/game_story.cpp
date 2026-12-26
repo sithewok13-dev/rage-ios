@@ -32,6 +32,7 @@ constexpr float kNearGoal = 1500;         // closer than that it points straight
 constexpr float kShortDrop = 130;
 constexpr float kLongRound = 4000;       // indoors, a way that may have been taken round a gap in the paths
 constexpr float kUnsure = 8;               // seconds that it shows no way until that is known. Guess
+constexpr float kGateFar = 900;           // how far from a gate in the open that which opens it may be. Guess
 constexpr float kLongWalk = 7000;         // to a goal further away than that one drives
 constexpr float kCarFar = 4000, kCarNear = 1500;  // from the player: the vehicle left behind, and one that waits here
 constexpr uint8_t kPlayerState = 1, kCarState = 2, kLevelState = 1;  // versions
@@ -507,6 +508,16 @@ void Game::findWay() {
             if (unsure) return wayKnown_ = false, guide_.clear();
         }
     }
+    // Before a closed gate in the open: to what opens it. In a vehicle, too, as one has to get off there.
+    if (!assets_.roads.empty()) {
+        const Entity *gate = wayToCar_ ? nullptr : gateAhead(), *opener = nullptr;
+        // To look for that takes a while, so only once for each.
+        if (gate && gate->id != wayGate_) wayGate_ = gate->id, wayGateKey_ = openers_.find(*world_, *gate, motion_.feet);
+        if (gate) opener = world_->get(wayGateKey_);
+        const bool there = opener && opener->present() && world_->promptOf(*opener);
+        wayOpener_ = there ? opener->id : kNoEntity;
+        if (there) way_ = wayTo_ = opener->origin, guide_.follow({motion_.feet, opener->origin}, ground);
+    }
     // Indoors a straight line through the walls would only mislead.
     if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) return wayKnown_ = false, guide_.clear();
     if (length(wayTo_ - motion_.feet) > kNearGoal || (!driving() && guide_.known())) way_ = guide_.ahead(motion_.feet, driving() ? kRoadAhead : kWalkAhead) + Vec3{0, 0, 40};
@@ -514,6 +525,26 @@ void Game::findWay() {
     wayLever_ = driving() ? kNoEntity : leverOnTheWay(wayOnto_);
     if (wayLever_ != kNoEntity) way_ = gripOf(*world_->get(wayLever_));
     else if (wayOnto_) way_ = *wayOnto_ + Vec3{0, 0, 40};
+}
+
+// The way leads through it, not far from here, and it is closed.
+const Entity* Game::gateAhead() {
+    if (!gatesKnown_) {
+        gatesKnown_ = true;
+        for (const Entity& e : world_->entities())
+            if (const std::string clip = e.fields.text("scriptObject.pclip"); !clip.empty())
+                if (const Entity* gate = world_->find(clip)) gates_.push_back(gate->id);
+    }
+    const std::vector<Vec3>& line = guide_.line();
+    for (const EntityId id : gates_) {
+        const Entity* gate = world_->get(id);
+        const Aabb box = gate && gate->present() ? solids_->boxOf(id) : Aabb();
+        if (!box.valid() || length(box.center() - motion_.feet) > kGateFar) continue;
+        float far = 0;
+        for (size_t i = 1; i < line.size() && far < 2 * kGateFar; far += length(line[i] - line[i - 1]), ++i)
+            if (FloorWay::crosses(line[i - 1], line[i], box)) return gate;
+    }
+    return nullptr;
 }
 
 // What stands across the first steps of that way, no matter whether it may go some time.
