@@ -518,6 +518,11 @@ void LevelSolids::near(Vec3 at, float distance, std::vector<VehicleGround::Place
         if (i.present && i.solid && i.box.overlaps(around)) out.push_back({&i.shape->mesh, i.origin, i.axis, i.box});
 }
 
+bool LevelSolids::shootsPast(Vec3 a, Vec3 b) const {
+    TraceHit hit;
+    return !trace(a, b, kShotContents, hit);
+}
+
 bool LevelSolids::sees(Vec3 a, Vec3 b) const {
     if (!lineOfSight(world_.model(), a, b)) return false;
     TraceHit hit;

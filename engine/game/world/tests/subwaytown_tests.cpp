@@ -36,7 +36,8 @@ TEST(the_lift_comes_and_goes) {
     CHECK(r.load(garage(), {}, kMap));
     r.world.spawnPlayer();
     CHECK(!r.prompt("garage_switch_up"));  // not for strangers
-    CHECK(r.world.passages().size() == 1 && r.world.passages()[0].a.z == -200 && r.world.passages()[0].b.z == 12);
+    CHECK(r.world.passages().size() == 2 && r.world.passages()[0].a.z == -200 && r.world.passages()[0].b.z == 12);  // one for each switch
+    CHECK(r.world.passages()[0].lever == r.world.find("garage_switch_up")->id && r.world.passages()[1].lever == r.world.find("garage_switch_main")->id);
     r.world.applyJob(kJob, JobState::Accepted), r.world.applyJob(kJob, JobState::Completed);
     CHECK(r.prompt("garage_switch_up"));
     r.world.use(r.world.find("garage_switch_up")->id, r.world.player());

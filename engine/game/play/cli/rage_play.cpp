@@ -80,6 +80,7 @@ const char* kUsage =
     "  visit INTERACTION [SECONDS] the bot walks up to whoever has it, until it can talk to them\n"
     "  talk [SECONDS]              use whoever is in front until there is an offer or nothing more to say\n"
     "  take ENTITY                 the bot walks up to a thing and uses it\n"
+    "  fetch S                     the bot walks up to what the arrow leads to, opens what is over it and takes it\n"
     "  walk ENTITY|X,Y,Z [SECONDS] on foot along the roads and paths of an open level\n"
     "  board | leave               the vehicle\n"
     "  tip                         turn the vehicle on its back\n"
@@ -1227,8 +1228,8 @@ int main(int argc, char** argv) {
                     for (int n = 0; n < 20 && s.game->driving(); ++n) press(&GameInput::use), run(0.3f, {});
                     run(0.6f, {});
                 } else if (const Entity* lever = s.game->world().get(s.game->wayLever())) {
-                    const Vec3 d = lever->origin - s.game->playerFeet();
-                    s.step(length(Vec3{d.x, d.y, 0}) > 80 ? s.bot->straight(lever->origin) : s.bot->reach(lever->origin));
+                    const Vec3 grip = s.game->gripOf(*lever), d = grip - s.game->playerFeet();
+                    s.step(length(Vec3{d.x, d.y, 0}) > 80 ? s.bot->straight(grip) : s.bot->reach(grip));
                     if (s.game->wayLever() == kNoEntity) run(5, {});  // off it goes
                 } else if (atGoal() && s.game->wayOpener() != kNoEntity) {
                     // Right into it, or it is to be used.
@@ -1244,6 +1245,17 @@ int main(int argc, char** argv) {
                 }
             }
             if (!s.game->hud().way || s.game->driving() || !atGoal()) fail("arrow: did not arrive"), s.state();
+        } else if (c == "fetch") {
+            // What the arrow leads to, and what has to be opened for it.
+            const double end = s.game->seconds() + double(number(20));
+            const Objective o = s.campaign ? s.campaign->story().objective(s.game->world()) : Objective();
+            const auto there = [&] {
+                const Entity* e = s.game->world().get(o.entity);
+                return e && s.campaign->story().objective(s.game->world()).entity == o.entity ? e : nullptr;
+            };
+            if (!there()) fail("fetch: nothing to fetch");
+            while (const Entity* e = s.game->seconds() < end ? there() : nullptr) s.step(s.bot->reach(s.game->gripOf(*e)));
+            if (there()) fail("fetch: it is still there"), s.state();
         } else if (c == "route") {
             if (s.campaign) {
                 for (const std::string& n : s.campaign->story().jobs().notes()) std::printf("          note %s\n", n.c_str());

@@ -328,6 +328,8 @@ private:
 
     // What it knows of the player.
     bool sees_ = false;
+    bool hits_ = false;        // no more than air between it and what it sees; some things stop bullets only
+    float barred_ = 0;         // seconds in which that was not so
     float notice_ = 0, sinceSeen_ = 1e9f, senseWait_ = 0;
     Vec3 lastKnown_;
 
@@ -337,6 +339,7 @@ private:
     float repath_ = 0, stuck_ = 0;
     Vec3 around_;          // it has not got away from here for so many seconds, though it wants to
     float nowhere_ = 0;
+    float plunge_ = 0;     // seconds in a deep fall
     float actual_ = 0;     // speed over the ground in the last step
     float squeeze_ = 0;    // seconds left of being thin
     Capsule whole_;        // the capsule when not

@@ -475,7 +475,7 @@ void Game::findWay() {
     if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) return wayKnown_ = false, guide_.clear();
     if (length(wayTo_ - motion_.feet) > kNearGoal || (!driving() && guide_.known())) way_ = guide_.ahead(motion_.feet, driving() ? kRoadAhead : kWalkAhead) + Vec3{0, 0, 40};
     wayLever_ = driving() ? kNoEntity : leverOnTheWay();
-    if (wayLever_ != kNoEntity) way_ = world_->get(wayLever_)->origin;
+    if (wayLever_ != kNoEntity) way_ = gripOf(*world_->get(wayLever_));
 }
 
 // What stands across the first steps of that way, no matter whether it may go some time.
@@ -501,24 +501,27 @@ EntityId Game::blockedBy(const std::vector<Vec3>& line) {
 }
 
 // What carries the player on: ziplines, one way, and the lift that hangs on a chain.
-void Game::addPassages() {
-    const auto floorBy = [&](Vec3 p, Vec3& out) {
+void Game::addRide(EntityId lever, Vec3 from, Vec3 to) {
+    const auto floorBy = [&](Vec3& p) {
         // The end of a line may hang just beyond the edge.
         for (const float r : {0.f, 40.f, 80.f, 120.f})
             for (int i = 0; i < (r > 0 ? 8 : 1); ++i) {
                 const Vec3 at = p + Vec3{std::cos(float(i) * kPi / 4), std::sin(float(i) * kPi / 4), 0} * r;
                 TraceHit hit;
-                if (solids_->trace(at, at - Vec3{0, 0, kLineAbove}, kContentsSolid | kContentsPlayerClip, hit) && hit.normal.z > 0.6f) return out = hit.position, true;
+                if (solids_->trace(at, at - Vec3{0, 0, kLineAbove}, kContentsSolid | kContentsPlayerClip, hit) && hit.normal.z > 0.6f) return p = hit.position, true;
             }
         return false;
     };
+    if (floorBy(from) && floorBy(to)) world_->passages().push_back({from, to, kLineWide, lever, true});
+}
+
+void Game::addPassages() {
     for (const Entity& e : world_->entities()) {
         if (e.className == "idProp_Zipline") {
             const Entity* path = world_->find(e.fields.text("ziplinePathParams.travelPath"));
             const std::vector<const Field*> points = path ? path->fields.list("controlPoints") : std::vector<const Field*>();
             const auto point = [](const Field* p) { return Vec3{float(p->number("x")), float(p->number("y")), float(p->number("z"))}; };
-            Vec3 a, b;
-            if (points.size() > 1 && floorBy(point(points.front()), a) && floorBy(point(points.back()), b)) world_->passages().push_back({a, b, kLineWide, e.id, true});
+            if (points.size() > 1) addRide(e.id, point(points.front()), point(points.back()));
         } else if (sameName(e.fields.text("scriptObject.type"), "hang_elevator")) {
             const Entity *low = world_->find(e.fields.text("scriptObject.e_basePos")), *high = world_->find(e.fields.text("scriptObject.e_topPos"));
             if (low && high) world_->passages().push_back({low->origin, high->origin, kLineWide, e.id});
@@ -530,14 +533,18 @@ void Game::addPassages() {
 EntityId Game::leverOnTheWay() const {
     const auto near = [](Vec3 p, Vec3 end, float radius) { return std::fabs(p.z - end.z) < 60 && lengthSq(Vec3{p.x - end.x, p.y - end.y, 0}) < radius * radius; };
     const std::vector<Vec3>& line = guide_.line();
+    // Some have one below, one above and one on them: the one at this height.
+    EntityId best = kNoEntity;
+    float height = 1e9f;
     for (const World::Passage& p : world_->passages()) {
         const Entity* lever = world_->get(p.lever);
         if (!lever || !lever->present() || (lever->className != "idProp_Zipline" && !world_->promptOf(*lever))) continue;
         for (const auto& [here, there] : {std::pair{p.a, p.b}, std::pair{p.b, p.a}})
             for (size_t i = 0; i + 1 < line.size() && near(motion_.feet, here, p.radius); ++i)
-                if (near(line[i], here, p.radius) && near(line[i + 1], there, 2 * p.radius)) return p.lever;  // the line leaves out what one need not walk to
+                if (near(line[i], here, p.radius) && near(line[i + 1], there, 2 * p.radius))  // the line leaves out what one need not walk to
+                    if (const float up = std::fabs(gripOf(*lever).z - motion_.feet.z - 50); up < height) best = p.lever, height = up;
     }
-    return kNoEntity;
+    return best;
 }
 
 Game::Locks Game::locksOnTheWay() const {
@@ -680,9 +687,7 @@ bool Game::useStory(const GameInput&, bool pressed) {
             if (!e.present() || lengthSq(e.origin - eye) > 200 * 200) continue;
             const bool door = e.className == "idDoor_Parametric";
             if (!door && !world_->promptOf(e)) continue;
-            Vec3 at = e.origin;
-            if (const auto middle = doorMiddles_.find(e.id); middle != doorMiddles_.end()) at += e.axis.toWorld(middle->second);
-            const Vec3 d = at - eye;
+            const Vec3 at = gripOf(e), d = at - eye;
             if (d.x * d.x + d.y * d.y > (door ? kDoorReach * kDoorReach : 160.0f * 160) || std::fabs(d.z) > 140) continue;
             if (const float f = facingTo(at, 0.3f); f > 0.9f && f > vehicle && canReach(eye, at, e.id, door ? 30 : 70)) return true;
         }
