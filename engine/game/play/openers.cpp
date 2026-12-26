@@ -107,6 +107,12 @@ void Openers::read(std::string_view script) {
     for (auto it = functions_.begin(); it != functions_.end();) it = it->second.empty() ? functions_.erase(it) : std::next(it);
 }
 
+bool Openers::shot(const Entity& e) {
+    return (e.className == "idProp_Breakable" || e.className == "idBreakable") && e.present() && !e.targets.empty();
+}
+
+bool Openers::taken(const Entity& e) { return e.present() && !e.targets.empty() && !e.actor && !e.fields.text("inventoryDecl").empty(); }
+
 EntityId Openers::find(World& world, const Entity& door, Vec3 from) const {
     // Who points at whom, the other way round.
     std::unordered_map<std::string, std::vector<EntityId>> by, calls;
@@ -165,9 +171,9 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from) const {
             if (!e.present()) continue;
             // Some wait for somebody else.
             const std::string who = e.className == "idTrigger" ? e.fields.text("entityCanActivate") : "";
-            const bool waits = e.className == "idTrigger" && e.activatable && e.logic && !e.logic->idle() && (who.empty() || world.find(who) == world.get(world.player()));
+            const bool waits = (e.className == "idTrigger" || e.className == "idTrigger_Facing") && e.activatable && e.logic && !e.logic->idle() && (who.empty() || world.find(who) == world.get(world.player()));
             const bool lives = e.actor && e.actor->kind == ActorKind::Ai && !e.actor->dead;
-            if (!waits && !lives && !world.promptOf(e)) continue;
+            if (!waits && !lives && !shot(e) && !taken(e) && !world.promptOf(e)) continue;
             if (const float d = length(e.origin - from); d < least) least = d, best = id;
         }
         if (best != kNoEntity) return best;

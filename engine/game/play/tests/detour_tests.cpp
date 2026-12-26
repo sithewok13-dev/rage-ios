@@ -2,6 +2,7 @@
 #include "engine/game/play/part.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/story/story.h"
+#include "engine/game/world/entities.h"
 
 using namespace rage;
 using namespace rage::game;
@@ -76,6 +77,37 @@ TEST(a_gap_in_the_paths_is_no_reason_for_a_long_way_round) {
     bool atOnce = false;
     CHECK(wayOf(walled, 4900, nullptr, &atOnce) > 9000);
     CHECK(atOnce);  // and nobody waits for it, unless it goes round everything
+}
+
+// A barrier that stays shut, with nothing round it: the arrow leads to what clears it away, and then on.
+TEST(what_clears_the_way_comes_before_the_way) {
+    for (const bool shot : {true, false}) {
+        Rig r({{{140, 40, 0}, {160, 5000, 300}}, {{140, -5000, 0}, {160, -40, 300}}});
+        r.assets.nav = halls(9900);
+        Story story(*r.assets.decls);
+        story.newGame("game/test", "start");
+        GameOptions o;
+        o.story = &story;
+        o.part = [] { return std::make_unique<Goal>(); };
+        const std::string size = "clipModelInfo = { type = \"CLIPMODEL_BOX\"; size = { x = 30; y = 30; z = 60; } }\n";
+        const std::string bar = "\"bool\" solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }\n";
+        CHECK(r.start(entity("bar", "idDynamicEntity", at(150, 0, 0) + bar) + entity("gone", "idTarget_Hide", target("bar")) +
+                          (shot ? entity("tank", "idProp_Breakable", at(-200, 200, 0) + size + "health = 5;" + target("gone"))
+                                : entity("tank", "idProp_Moveable", at(-200, 200, 0) + size + "inventoryDecl = \"weapon/rifle\"; triggerTargets = true;" + target("gone"))),
+                      o));
+        const auto first = [&] {
+            const Entity* e = r.game->world().get(r.game->wayOpener());
+            return e ? e->name : std::string();
+        };
+        r.run(1);
+        CHECK(first().empty());  // it may open yet
+        for (int i = 0; i < 40 && first().empty(); ++i) r.run(0.5, forward());
+        CHECK(first() == "tank");
+        Entity* tank = r.game->world().find("tank");
+        fire(r.game->world(), *tank, tank->id);
+        r.run(2);
+        CHECK(first().empty());
+    }
 }
 
 class Handle : public EntityLogic {

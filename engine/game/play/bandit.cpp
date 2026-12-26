@@ -165,7 +165,7 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     }
     becomeKind(game, e);
     friendly_ = !game.hostile(e.id, game.world().player());
-    quarry_ = game.hostile(game.world().player(), e.id) || lowerName(e.fields.text("factionType")) == "factiontype_mutant";
+    quarry_ = quarryOf(game);
     foe_.id = friendly_ ? kNoEntity : game.world().player();
     foe_.isPlayer = !friendly_, foe_.feet = game.playerFeet(), foe_.eye = game.playerEye(), foe_.alive = !friendly_;
     enter(game, State::Idle);

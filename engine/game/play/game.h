@@ -280,6 +280,7 @@ public:
     People* people() { return people_.get(); }
     EntityId wayLever() const { return wayLever_; }    // of the lift that the player stands on
     const std::optional<Vec3>& wayOnto() const { return wayOnto_; }  // the middle of one that he stands beside
+    EntityId wayKey() const { return wayKey_; }  // lies about, and comes before the door that it is for
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
     const WayGuide& guide() const { return guide_; }
     Story* story() { return options_.story; }
@@ -545,10 +546,14 @@ private:
     void leaveDeadlyPlace();
     void addPassages();
     const Entity* gateAhead();
+    const Entity* liftTo(Vec3 goal, float& least) const;
     const Entity* openerOnTheWay() const;  // of a closed gate close by, on the way that is planned now
     // The console that brings the vehicle down again from where a platform took it. `rides`: it is under way.
     const Entity* liftDown(bool& rides) const;
     EntityId blockedBy(const std::vector<Vec3>& line);
+    EntityId switchedOff(const std::vector<Aabb>& closed) const;
+    bool aroundMovingLift(const Aabb& box) const;
+    EntityId openerOfBar(EntityId bar) const;
     bool belowTheLevel() const;
     void makeRoom();  // around the player, if he is stuck in something
     bool cutsOff(const Entity& mover) const;
@@ -636,6 +641,18 @@ private:
         EntityId on;
         float yaw;
     };
+    // Whoever fell somewhere that nothing leads out of is put back up.
+    struct Fall {
+        SafePlace from;
+        Vec3 at;             // where it ended
+        float top = 0;       // of the way down
+        float tried = 0;     // seconds of wanting to get away
+        bool known = false;  // `from`: after loading nobody knows
+        bool asks = false;
+    } fall_;
+    bool begins_ = false;
+    void stepFall(float wish);
+    bool caught() const;
     std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {
         Vec3 feet;
@@ -702,6 +719,18 @@ private:
     FloorWay floorWay_;
     StaysShut staysShut_;
     Vec3 wayFloorAt_;  // where what the player stands on was when that was last looked for
+    // What closed the way where the player stood, and opens by a switch or the like; and what closed the way to that. The
+    // last of them comes first.
+    struct Bar {
+        EntityId id;
+        Aabb box;
+    };
+    std::vector<Bar> bars_;
+    EntityId barsFor_ = kNoEntity;
+    EntityId barAhead_ = kNoEntity;
+    bool wayStill_ = true;  // the player stands on nothing that moves
+    int barSeen_ = 0, barsWait_ = 0;  // so many looks in turn
+    size_t barsLooked_ = 0;  // for so many closed things that has been asked
     Aabb wayDoorBox_;  // of wayDoor_, where that is a gate and no door
     EntityId wayBlocked_ = kNoEntity;  // by this
     EntityId wayFor_ = kNoEntity;  // what the way was planned for, and where that was
@@ -715,6 +744,7 @@ private:
     EntityId leverOnTheWay(std::optional<Vec3>& onto) const;
     std::optional<Vec3> wayOnto_;
     EntityId wayLever_ = kNoEntity, wayOpener_ = kNoEntity, wayNoCar_ = kNoEntity;
+    Vec3 wayNoCarFrom_;
     Vec3 wayShortTo_, wayCheckedTo_;  // where a way over the ground is much shorter, and where it was asked last whether one is
     bool wayShort_ = false;
     uint64_t wayChecks_ = 0;  // until then

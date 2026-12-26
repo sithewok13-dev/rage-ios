@@ -328,7 +328,15 @@ TEST(parts_are_fitted_and_kept) {
     VehicleSpec spec = onWheels("x");
     const float tank = spec.boostSeconds;
     applyFit(d, nullptr, carFit(d, *t.story, kBuggy), spec);
-    CHECK(spec.boostLevel >= 2 && spec.boostSeconds > tank);
+    CHECK(spec.boostLevel == 2 && std::fabs(spec.boostSeconds - 2 * tank) < 1e-3f);
+    // They count from what it came with, and that one alone is no better.
+    for (const int bought : {1, 2}) {
+        VehicleSpec good = onWheels("x");
+        good.setBoost(2);
+        CarFit f;
+        f.boost = bought, applyFit(d, nullptr, f, good);
+        CHECK(good.boostLevel == bought + 1 && std::fabs(good.boostSeconds - float(bought + 1) * tank) < 1e-3f);
+    }
     // Rubbish in a save is no reason to stop.
     t.story->extras()["garage"] = {1, 2, 3}, t.story->extras()["race"] = {9};
     CHECK(carFit(d, *t.story, kBuggy).boost == 3 && !raceTicket(d, *t.story));

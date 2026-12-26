@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #include "engine/game/play/openers.h"
 #include "engine/game/world/tests/world_rig.h"
 
@@ -20,6 +22,16 @@ TEST(the_functions_that_open_doors_are_found) {
     CHECK(o.functions().size() == 2 && o.functions().at("door") == std::vector<std::string>{"let_in"} && o.functions().count("lamp"));
     o.read("{ } } $x.open( void {");  // nonsense
     CHECK(o.functions().empty());
+}
+
+TEST(what_an_object_does_by_its_own_functions_counts_for_who_uses_it) {
+    Openers o;
+    o.read("boolean Wheel::use( entity a, float b ) { work(); }\nvoid wheel::onTrigger( entity a ) { self.work(); }\nvoid wheel::work() { thread lift(); }\n"
+           "void wheel::lift() { $gate.moveTo( $up ); work(); }\nvoid wheel::init() { reset(); }\nvoid wheel::reset() { $lid.hide(); }\nvoid lamp::use() { lift(); }\n");
+    CHECK(o.functions().size() == 1 && o.functions().count("gate"));
+    std::vector<std::string> by = o.functions().at("gate");
+    std::sort(by.begin(), by.end());
+    CHECK((by == std::vector<std::string>{"wheel::ontrigger", "wheel::use"}));
 }
 
 TEST(a_lift_that_only_a_script_knows_is_found_with_its_height) {
@@ -107,6 +119,23 @@ TEST(a_dead_lever_leads_to_the_breaker_that_powers_it) {
     o.read("void open_gate( entity a, entity b ) { $gate.moveTo( $there ); }\nboolean Gate_Switch::use( entity a, float b ) { sys.trigger ( $gate_goes, self ); }\n"
            "boolean breaker::use ( entity a, float b ) { sys.trigger ( $power, a ); }\nvoid breaker::init() { $gate.hide(); }");
     CHECK(o.find(r.world, *r.world.find("gate"), {}) == r.world.find("breaker_1")->id);
+}
+
+// What has to be shot, or taken, or looked at from the right place, opens things as well as a switch does.
+TEST(not_only_switches_open_things) {
+    test::Rig r;
+    CHECK(r.load(entity("wall", "idDynamicEntity", at(500, 0, 0)) + entity("gone", "idTarget_Hide", targets({"wall"})) + entity("tank", "idProp_Breakable", at(100, 0, 0) + "health = 5;" + targets({"gone"})) +
+                 entity("rubble", "idDynamicEntity", at(500, 500, 0)) + entity("away", "idTarget_Hide", targets({"rubble"})) + entity("launcher", "idProp_Moveable", at(200, 0, 0) + "inventoryDecl = \"weapon/a\";" + targets({"away"})) +
+                 entity("gate", "idDynamicEntity", at(900, 0, 0)) + entity("falls", "idTarget_Hide", targets({"gate"})) + entity("spot", "idTrigger_Facing", at(300, 0, 0) + kBox + "facingTarget = \"gate\";" + targets({"falls"}))));
+    r.steps(2);
+    const Openers o;
+    const auto by = [&](const char* name) {
+        const Entity* e = r.world.get(o.find(r.world, *r.world.find(name), {}));
+        return e ? e->name : std::string();
+    };
+    CHECK(by("wall") == "tank" && by("rubble") == "launcher" && by("gate") == "spot");
+    r.world.setHidden(r.world.find("tank")->id, true);
+    CHECK(by("wall").empty());
 }
 
 TEST(a_gate_in_the_open_is_opened_at_its_console) {
