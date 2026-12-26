@@ -82,6 +82,9 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
     case Kind::Harm:
         if (Entity* self = game.world().get(entity_); self && self->actor) self->actor->unhurt = !s.flag;
         return true;
+    case Kind::Arms:
+        unarmed_ = !s.flag;
+        return true;
     case Kind::Fire:
         told_.trigger = s.flag;
         if (s.flag) pause_ = 0;
@@ -150,10 +153,10 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
         told_.going = false, wish_ = {};
         if (!there) {
             game.log("scene: no way to " + (e ? e->name : std::string("a point")) + (s.number & 2 ? "; put there" : ""));
-            if ((s.number & 2) && e && !isPlayer(s.entity)) motion_.feet = before_ = standing(game, to), motion_.velocity = {};
+            if ((s.number & 2) && (s.spot || !isPlayer(s.entity))) motion_.feet = before_ = standing(game, to), motion_.velocity = {};
         }
         if (s.number & 1 && e) homeYaw_ = std::atan2(e->axis.x.y, e->axis.x.x);
-        else homeYaw_ = yaw_;
+        else homeYaw_ = lengthSq(s.face) > 0 ? std::atan2(s.face.y, s.face.x) : yaw_;
         return true;
     }
     case Kind::Near: {

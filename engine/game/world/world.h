@@ -83,6 +83,10 @@ struct Actor {
     bool inCombat = false;  // set by the AI code; the encounter group manager counts it
     EntityId enemy = kNoEntity;  // whom it fights, set by the AI code; not saved
     bool unhurt = false;    // nothing takes health from him now, because a script says so
+    // A script of his own (sys.threadCall) goes on when what it told him is done. Not saved; the script says it again.
+    enum class Order : uint8_t { None, Given, Taken, BrokenOff };  // Taken, None and BrokenOff: by whoever moves him
+    Order order = Order::None;
+    bool scripted = false;  // has such a script, and is held by it between one order and the next
     std::string group;      // encounter group
 };
 

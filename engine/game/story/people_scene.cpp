@@ -249,7 +249,7 @@ bool Person::act(People& all, World& world, const SceneStep& s, float t, const L
             if (!s.spot) yaw_ = std::atan2(e->axis.x.y, e->axis.x.x);
             world.setTransform(entity_, to, Axis::fromAngles(0, yaw_ * 180 / kPi, 0));
         }
-        home_ = s.number & 1 && !player ? std::atan2(e->axis.x.y, e->axis.x.x) : yaw_;
+        home_ = s.number & 1 && !player ? std::atan2(e->axis.x.y, e->axis.x.x) : lengthSq(s.face) > 0 ? std::atan2(s.face.y, s.face.x) : yaw_;
         return true;
     }
     case Kind::Near: {
