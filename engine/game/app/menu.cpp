@@ -204,6 +204,7 @@ void Menu::build() {
         add(toggle("Left-handed", settings_.leftHanded, [](Settings& s, bool on) { s.leftHanded = on; }, "The stick on the right, the buttons on the left"));
         add(slider("Size of the buttons", settings_.buttonSize, Settings::kSmallest, Settings::kLargest, 0.05f, [](Settings& s, float v) { s.buttonSize = v; }));
         add(toggle("Vibration", settings_.vibration, [](Settings& s, bool on) { s.vibration = on; }, "Of the phone, or of the controller"));
+        add(toggle("Hints", settings_.hints, [](Settings& s, bool on) { s.hints = on; }, "Which button does what, when it is first of use"));
         break;
     }
     case MenuPage::Sound: {

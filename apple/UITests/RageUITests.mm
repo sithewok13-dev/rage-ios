@@ -230,6 +230,7 @@
     for (NSString* name in @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Heal" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
     XCTAssertFalse(_app.buttons[@"Aim"].exists || _app.buttons[@"Reload"].exists);
     XCTAssertTrue(_app.staticTexts[@"64 km/h"].exists && _app.staticTexts[@"340 m"].exists);
+    XCTAssertEqualObjects(_app.staticTexts[@"hint"].label, @"Press the boost button to boost.");
     [self screenshot:@"driving-controls"];
     [self checkApart:@[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Heal" ]];
     [_app.buttons[@"Boost"] pressForDuration:0.4];

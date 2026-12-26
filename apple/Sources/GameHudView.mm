@@ -18,6 +18,10 @@ static NSString* text(const std::string& s) {
     CAShapeLayer* _cross;
     CAShapeLayer* _hit;
     CAShapeLayer* _hurt;
+    UIView* _hint;
+    UILabel *_hintTitle, *_hintText;
+    std::string _saidHint;
+    CGSize _hintFor;
     CALayer* _healthBack;
     CALayer* _healthBar;
     UILabel* _health;
@@ -73,6 +77,15 @@ static NSString* text(const std::string& s) {
         _ammo.textAlignment = NSTextAlignmentRight;
         _gear = [self label:12 weight:UIFontWeightSemibold name:@"gear"];
         _speech = [self label:15 weight:UIFontWeightMedium name:@"speech"];
+        _hint = [UIView new];
+        _hint.backgroundColor = [UIColor colorWithWhite:0 alpha:0.6];
+        _hint.layer.cornerRadius = 8;
+        _hint.hidden = YES;
+        [self addSubview:_hint];
+        _hintTitle = [self label:15 weight:UIFontWeightBold name:@"hint title"];
+        _hintText = [self label:14 weight:UIFontWeightMedium name:@"hint"];
+        _hintText.numberOfLines = 0;
+        [_hint addSubview:_hintTitle], [_hint addSubview:_hintText];
         _speech.numberOfLines = 3;
         _distance = [self label:12 weight:UIFontWeightSemibold name:@"distance"];
         _arrow = [self line:1 color:[UIColor colorWithWhite:0 alpha:0.6]];
@@ -121,6 +134,24 @@ static NSString* text(const std::string& s) {
     l.lineCap = kCALineCapRound;
     [self.layer addSublayer:l];
     return l;
+}
+
+// What a new player should know, on the left under the top, where neither the message nor a thumb is.
+- (void)showHint:(const HudState&)hud {
+    const std::string& said = _usingPad ? hud.hintPad : hud.hintTouch;
+    _hint.hidden = said.empty() || hud.offer || hud.film || hud.dead;
+    if (_hint.hidden || (said == _saidHint && CGSizeEqualToSize(_hintFor, self.bounds.size))) return;
+    _saidHint = said, _hintFor = self.bounds.size;
+    _hintTitle.text = text(hud.hintTitle);
+    _hintText.text = text(said);
+    const CGRect b = UIEdgeInsetsInsetRect(self.bounds, self.safeAreaInsets);
+    const CGFloat width = std::min<CGFloat>(300, CGRectGetWidth(b) * 0.36), top = hud.hintTitle.empty() ? 8 : 30;
+    const CGFloat high = std::ceil([_hintText sizeThatFits:CGSizeMake(width - 24, CGFLOAT_MAX)].height);
+    _hintTitle.frame = CGRectMake(12, 8, width - 24, 20);
+    _hintText.frame = CGRectMake(12, top, width - 24, high);
+    _hint.frame = CGRectMake(CGRectGetMinX(b) + 14, CGRectGetMinY(b) + 58, width, top + high + 9);
+    // Heard as well by who has the screen read out.
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, _hintText.text);
 }
 
 - (void)layoutSubviews {
@@ -279,6 +310,7 @@ static void put(UILabel* label, NSString* s) {
     }
     put(_objective, hud.film ? @"" : text(hud.objective));
     put(_prompt, hud.offer ? @"" : text(hud.prompt));
+    [self showHint:hud];
     put(_title, hud.dead ? @"You died" : hud.offer ? @"" : text(hud.title));
     put(_message, hud.dead || hud.offer ? @"" : text(hud.text));
     put(_speech, hud.subtitle.empty() || hud.offer ? @"" : hud.speaker.empty() ? text(hud.subtitle) : [NSString stringWithFormat:@"%@: %@", text(hud.speaker), text(hud.subtitle)]);

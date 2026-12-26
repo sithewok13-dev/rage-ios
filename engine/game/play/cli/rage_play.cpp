@@ -15,6 +15,7 @@
 #include "engine/game/play/campaign.h"
 #include "engine/game/play/car_combat.h"
 #include "engine/game/play/car_gadgets.h"
+#include "engine/game/play/hints.h"
 #include "engine/game/race/race_part.h"
 #include "engine/game/play/cli/bot.h"
 #include "engine/game/play/game_sound.h"
@@ -102,6 +103,7 @@ const char* kUsage =
     "  chase VEHICLE SECONDS       drive after it and shoot, until it is a wreck\n"
     "  gun on|off                  the trigger, while driving\n"
     "  gunnext | repair            the vehicle's next weapon; mend it\n"
+    "  hint NAME                   how that hint of the data reads here\n"
     "  carry NAME                  chooses what the vehicle has to use by the end of its name, and uses it\n"
     "  shotcar VEHICLE|mine NAME [ANGLE DISTANCE]   a picture of a vehicle\n"
     "  steer PEDAL WHEEL SECONDS   -1 to 1 each: the vehicle by hand\n"
@@ -376,6 +378,7 @@ public:
         const Vec3 p = game->playerFeet();
         std::printf("%8.2f  state %s health %.0f ammo %d/%d kills %d at (%.0f %.0f %.0f) yaw %.0f objective \"%s\"%s\n", game->seconds(), phaseName(game->phase()), double(h.health),
                     h.clip, h.reserve, h.kills, double(p.x), double(p.y), double(p.z), double(game->yaw() * 180 / kPi), h.objective.c_str(), h.prompt.empty() ? "" : (" prompt " + h.prompt).c_str());
+        if (!h.hintTouch.empty()) std::printf("          hint \"%s\" %s / %s\n", h.hintTitle.c_str(), h.hintTouch.c_str(), h.hintPad.c_str());
         if (h.way) {
             const WayGuide& g = game->guide();
             std::printf("          the way: %.0f m, turn %.0f degrees%s; %.0f m %s\n", double(h.wayMeters), double(h.wayYaw * 180 / kPi), h.wayName.empty() ? "" : (", " + h.wayName).c_str(),
@@ -1229,6 +1232,11 @@ int main(int argc, char** argv) {
             if (!v.place(p, yaw)) v.put({axisAngle({0, 0, 1}, yaw), p + Vec3{0, 0, 40}});
         } else if (c == "gun") {
             s.gun = word() == "on";
+        } else if (c == "hint") {
+            const std::string name = word();
+            Hint h;
+            if (readHint(s.game->assets(), name, h)) std::printf("          %s, %.0f s: %s / %s\n", name.c_str(), double(h.seconds), h.touch.c_str(), h.pad.c_str());
+            else std::printf("          %s: left out\n", name.c_str());
         } else if (c == "carry") {
             const std::string item = "vehicle/quickuse/" + word();
             const int had = s.game->inventory().count(item);

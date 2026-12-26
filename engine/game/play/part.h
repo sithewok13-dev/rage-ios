@@ -109,6 +109,7 @@ std::unique_ptr<GamePart> makeCardPart();    // town/card_part.cpp
 std::unique_ptr<GamePart> makeGadgetPart();      // gadget_part.cpp
 std::unique_ptr<GamePart> makeFirePart();        // fire_part.cpp
 std::unique_ptr<GamePart> makeDrivenPart();      // driven_part.cpp
+std::unique_ptr<GamePart> makeHintPart();        // hints.cpp
 std::unique_ptr<GamePart> makeDriveMusicPart();  // drive_music.cpp; after all that may have music
 std::unique_ptr<GamePart> makeStanleyPart();    // stanley_part.cpp
 std::unique_ptr<GamePart> makeRacePart();       // race/race_part.cpp

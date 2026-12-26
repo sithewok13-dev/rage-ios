@@ -100,6 +100,7 @@ struct HudState {
     std::string objective;       // the mission's current note
     std::string prompt;          // what the use button does here, empty for nothing
     std::string title, text;     // a message over the picture
+    std::string hintTitle, hintTouch, hintPad;  // for new players, as said to who has the glass or a controller; hints.h
     float fade = 0;              // 1: black
     bool dead = false, complete = false;
     bool film = false;           // a cinematic has the picture
@@ -408,6 +409,7 @@ public:
     void hum(uint64_t key, const std::string& sound, Vec3 at, float volume, float pitch) { hums_.push_back({key, &sound, at, volume, pitch}); }
     const std::vector<Hum>& hums() const { return hums_; }
     void sound(SoundCue cue) { sounds_.push_back(std::move(cue)); }
+    bool watching() const { return film_.running; }  // a cinematic of the level
     void silence(uint64_t owner);  // stops what goes on and on of its sounds
     void voice(const std::string& name, Vec3 at, uint64_t owner);
     void speak(const std::string& sample, Vec3 at, uint64_t owner);  // one recording; empty: be quiet

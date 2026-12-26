@@ -19,7 +19,7 @@ trigger runs, Menu pauses.
 
 The pause button opens the menu: go on, save, start or change games, the jobs, a map of the wasteland (drag, pinch, tap
 twice), what is carried, and the settings: look speed for touch, controller and aiming, invert, aim assist, left-handed
-layout, size of the buttons, vibration, volume of music, effects and voices, subtitles, frames per second (120 where the
+layout, size of the buttons, vibration, hints, volume of music, effects and voices, subtitles, frames per second (120 where the
 display can), resolution, and difficulty. All of it, and the panels with instructions, can be used with a controller:
 D-pad or left stick to move and to change a setting, A to choose, B to go back, the shoulder buttons for the next page,
 the right stick to scroll or move the map, Menu to go on playing. What is in the menu and how one moves through it is in
