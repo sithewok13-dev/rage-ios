@@ -1,0 +1,104 @@
+// The part of Bandit that does what the level orders its encounter group to do. See world/encounters.h.
+#include "engine/game/play/bandit.h"
+
+#include "engine/game/play/game.h"
+
+namespace rage::game {
+namespace {
+
+constexpr float kAskAgain = 0.5f;   // seconds
+constexpr float kLeash = 90;        // may be so much further out than its place reaches
+constexpr float kFallBackFor = 7;   // seconds in which it thinks of nothing but getting there
+
+bool suits(CombatRole role, CombatHint::Kind kind) {
+    switch (role) {
+    case CombatRole::Defend: return kind == CombatHint::Kind::Defend;
+    case CombatRole::Assault: return kind == CombatHint::Kind::Assault;
+    case CombatRole::Flank: return kind == CombatHint::Kind::Flank;
+    case CombatRole::Charge: return false;
+    }
+    return false;
+}
+
+}  // namespace
+
+void Bandit::takeOrders(Game& game, float dt) {
+    falling_ = std::max(0.0f, falling_ - dt), firing_ = std::max(0.0f, firing_ - dt);
+    if (bored_ < 0) bored_ = std::min(0.0f, bored_ + dt);
+    if ((ordersWait_ -= dt) > 0) return;
+    ordersWait_ = kAskAgain;
+    const Entity* self = game.world().get(entity_);
+    const std::string group = self && self->actor ? self->actor->group : std::string();
+    const CombatOrders* o = group.empty() ? nullptr : game.orders(group);
+    most_ = o ? o->maxFirers : -1;
+    if (!o) {
+        post_.reset(), charging_ = stays_ = false, stage_ = 0;
+        return;
+    }
+    stays_ = o->stayInCombat;
+    // Its place in the group, and how many are left.
+    size_t place = 0, alive = 0;
+    bool fight = false;
+    for (const std::unique_ptr<Bandit>& b : game.bandits()) {
+        const Entity* e = b->dead() ? nullptr : game.world().get(b->entity());
+        if (!e || !e->present() || !e->actor || e->actor->group != group) continue;
+        ++alive;
+        if (b->entity() < entity_) ++place;
+        fight |= b.get() != this && b->fighting();
+    }
+    if (fight && o->together == CombatOrders::Alert::Combat && !fighting() && !sits_ && state_ != State::Enter && !dropping_ && foe_.alive) {
+        lastKnown_ = foe_.feet, sinceSeen_ = 0;
+        enter(game, State::Notice);
+    }
+    fought_ = fighting() ? fought_ + kAskAgain : 0;
+    const std::optional<CombatRole> role = o->role(place);
+    charging_ = o->breached || role == CombatRole::Charge || (o->rushUnits >= 0 && int(alive) <= o->rushUnits) || (o->rushTime >= 0 && fought_ > o->rushTime);
+    if (o->version == stage_ && (post_ || !role)) return;
+    const bool fresh = o->version != stage_;
+    stage_ = o->version;
+    post_.reset();
+    if (charging_ || !role || turret_ || guards_) return;
+    // The nearest of the places for this role, and rather one that nobody has.
+    float best = 1e9f;
+    for (const CombatHint& h : o->hints) {
+        if (!suits(*role, h.kind)) continue;
+        float score = length(h.origin - motion_.feet);
+        for (const std::unique_ptr<Bandit>& b : game.bandits())
+            if (b.get() != this && !b->dead() && b->post_ && b->post_->entity == h.entity) score += 400;
+        if (score < best) best = score, post_ = Post{h.entity, h.origin, std::max(64.0f, h.radius)};
+    }
+    if (post_ && fresh && fighting() && !atPost() && (o->type == StageType::Fallback || o->type == StageType::Retreat)) {
+        falling_ = kFallBackFor;
+        coverWait_ = 0;
+        if (state_ == State::Shoot || state_ == State::Cover) enter(game, State::Chase);
+    }
+}
+
+std::optional<Vec3> Bandit::fakeEnemy(Game& game) {
+    const Entity* self = game.world().get(entity_);
+    const CombatOrders* o = self && self->actor && !self->actor->group.empty() ? game.orders(self->actor->group) : nullptr;
+    return o ? game.sides().fakeEnemy(game.world(), entity_, o) : std::nullopt;
+}
+
+// Some groups take turns.
+bool Bandit::mayShoot(Game& game) const {
+    if (most_ < 0) return true;
+    const Entity* self = game.world().get(entity_);
+    if (!self || !self->actor) return true;
+    int n = 0;
+    for (const std::unique_ptr<Bandit>& b : game.bandits()) {
+        const Entity* e = b.get() == this || b->dead() || b->firing_ <= 0 ? nullptr : game.world().get(b->entity());
+        n += e && e->actor && e->actor->group == self->actor->group;
+    }
+    return n < std::max(1, most_);
+}
+
+bool Bandit::atPost(float more) const { return !post_ || length(Vec3{post_->at.x - motion_.feet.x, post_->at.y - motion_.feet.y, 0}) < post_->radius + more; }
+
+// Whether its orders let it stand there.
+bool Bandit::allowed(Vec3 spot) const {
+    if (charging_) return false;
+    return !post_ || length(Vec3{post_->at.x - spot.x, post_->at.y - spot.y, 0}) < post_->radius + kLeash;
+}
+
+}  // namespace rage::game

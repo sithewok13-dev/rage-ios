@@ -145,6 +145,7 @@ void Game::beginStory() {
             }
         }))
         opened_ = std::move(opened), searched_ = std::move(searched), travels_ = std::move(travels);
+    if (part("sides " + assets_.map, [&](StateIo& io) { sides_->state(io); })) mix();
     if (!music_.empty()) sounds_.push_back({SoundCue::Kind::Play, music_, {}, false, 1ull << 41, {}, true});
 
     if (assets_.game && assets_.clips) {
@@ -234,6 +235,11 @@ void Game::store() {
             io.io(name), io.io(t.script), io.io(t.time), io.io(t.offset), io.io(t.axis.x), io.io(t.axis.y), io.io(t.axis.z), io.io(t.yaw);
         }
         extras["level " + assets_.map] = std::move(io.bytes());
+    }
+    {
+        StateIo io;
+        sides_->state(io);
+        extras["sides " + assets_.map] = std::move(io.bytes());
     }
     storeParts();
     if (car_) {

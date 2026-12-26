@@ -133,9 +133,11 @@ World::World(DeclLibrary& decls, JobLog& jobs) : decls_(decls), jobs_(jobs) {
     registerScriptObjects(*this);
     registerEffectClasses(*this);
     registerSpawnClasses(*this);
+    registerEncounterClasses(*this);
     registerRegimeClasses(*this);
     registerCommonClasses(*this);
     registerSubwayTownClasses(*this);
+    registerMutantCaveClasses(*this);
 }
 
 // What saveState() writes, taken apart.
@@ -311,7 +313,8 @@ bool World::restore(const SavedState& saved, std::string& problem) {
     for (EntityId id : saved.thinkers)
         if (kept[size_t(id)]) thinkers.push_back(id);
     for (EntityId id : thinkers_)
-        if (!kept[size_t(id)]) thinkers.push_back(id);
+        // The level itself goes on too if it had nothing to run yet when this was saved.
+        if (!kept[size_t(id)] || (entities_[size_t(id)].className == "idWorldspawn" && std::find(thinkers.begin(), thinkers.end(), id) == thinkers.end())) thinkers.push_back(id);
     for (EntityId id : thinkers_) entities_[size_t(id)].thinking = false;
     for (EntityId id : thinkers) entities_[size_t(id)].thinking = true;
     thinkers_ = std::move(thinkers);
@@ -918,6 +921,13 @@ void World::setInCombat(EntityId id, bool inCombat) {
     ++groupVersion_;
 }
 
+void World::setEnemy(EntityId id, EntityId enemy) {
+    Entity* e = get(id);
+    if (!e || !e->actor || e->actor->enemy == enemy) return;
+    e->actor->enemy = enemy;
+    ++groupVersion_;
+}
+
 World::GroupCount World::countGroup(std::string_view group) const {
     GroupCount n;
     for (EntityId id : actors_) {
@@ -927,7 +937,11 @@ World::GroupCount World::countGroup(std::string_view group) const {
             ++n.dead;
         } else {
             ++n.alive;
-            n.inCombat += e.actor->inCombat && !e.hidden;
+            if (e.hidden) continue;
+            const bool fights = e.actor->inCombat, knows = e.actor->enemy != kNoEntity;
+            n.inCombat += fights;
+            n.withEnemy += fights || knows;
+            n.withPlayer += knows ? e.actor->enemy == player_ : fights;
         }
     }
     return n;
