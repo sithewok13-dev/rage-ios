@@ -22,6 +22,28 @@ TEST(the_functions_that_open_doors_are_found) {
     CHECK(o.functions().empty());
 }
 
+TEST(a_door_may_wait_until_enough_of_a_group_are_dead) {
+    test::Rig r;
+    const auto one = [](const char* name, int x) { return entity(name, "idAI2", at(x, 0, 0) + "health = 10; aiEditable = { groupName = \"Yard\"; }"); };
+    CHECK(r.load(entity("door", "idDoor_Animated", at(1000, 0, 0) + "locked = true; playerUsable = false;") + one("a", 100) + one("b", 200) + one("c", 300) +
+                 entity("orders", "idEncounterGroupMgr", "groups = { num = 1; item[0] = { groupName = \"yard\"; triggers = { num = 2;"
+                        " item[0] = { value = 2; op = \"TRIGGEROP_GREATER_THAN_EQUAL\"; type = \"GROUP_MEMBERS_DEAD\"; target = \"door\"; }"
+                        " item[1] = { value = 1; op = \"TRIGGEROP_GREATER_THAN_EQUAL\"; type = \"NUM_IN_COMBAT\"; target = \"door\"; } } } }")));
+    r.steps(2);
+    const Openers o;
+    const auto next = [&] {
+        const Entity* e = r.world.get(o.find(r.world, *r.world.find("door"), {}));
+        return e ? e->name : std::string();
+    };
+    CHECK(next() == "a");
+    r.world.damage(r.world.find("a")->id, 100, kNoEntity);
+    r.steps(2);
+    CHECK(next() == "b");
+    r.world.damage(r.world.find("b")->id, 100, kNoEntity);
+    r.steps(2);
+    CHECK(next().empty());
+}
+
 TEST(the_way_to_a_door_leads_to_whoever_opens_it) {
     // The door opens by a trigger that waits until a guard is dead, who only comes when another trigger is touched.
     test::Rig r;
