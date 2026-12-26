@@ -790,7 +790,7 @@ UIImage* imageOf(const app::AreaMap& map) {
 
 // Another file from now on. What is played now is saved to its own before, if this is a moment for it.
 - (void)useSlot:(int)slot {
-    if (_level && _level->campaign && _level->play->game().calm()) [self save];
+    if (_level && _level->campaign && _level->play->game().canLeave()) [self save];
     [self finishSaving];
     _slot = slot;
     _campaign->setSaveFile(app::slotFile([self saveFolder], slot));
