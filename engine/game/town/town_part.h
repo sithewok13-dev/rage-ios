@@ -19,7 +19,6 @@ Purse purseOf(Game& game);
 
 // Weapons and thrown things that somebody sells or teaches to make: the hands need their models.
 void addTownNeeds(DeclLibrary& decls, const Field& entity, std::vector<std::string>& items);
-std::string deployedModel(DeclLibrary& decls, const std::string& item);  // empty if it is not a gun to put up
 
 // Whether the game knows yet what to do with it. What it does not know is neither for sale nor on the workbench.
 bool hasUse(DeclLibrary& decls, const std::string& item);

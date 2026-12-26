@@ -4,6 +4,7 @@
 
 #include "engine/formats/level.h"
 #include "engine/game/cinematic/actors.h"
+#include "engine/game/play/gadget.h"
 #include "engine/game/opening/opening_classes.h"
 #include "engine/game/play/car_combat.h"
 #include "engine/game/play/inventory.h"
@@ -27,6 +28,9 @@ constexpr const char* kLargeNav = "aas_monster96";
 constexpr const char* kPlayerItems[] = {"weapon/pistol", "weapon/fists", "weapon/regimeshotgun", "weapon/settlermachinegun", "weapon/regimemachinegun", "weapon/doublebarrelshotgun",
                                         "weapon/crossbow", "weapon/rifle", "weapon/regimerocketlauncher", "weapon/plasmarifle", "throwable/wingstick", "throwable/wingstick_multitarget",
                                         "throwable/grenade/highexplosive", "throwable/grenade/emp", "throwable/grenade/cluster"};
+
+// He can build these anywhere.
+constexpr const char* kGadgets[] = {"deployable/turret", "deployable/turretfull", "deployable/sentrybot", "deployable/sentrybotupgrade", "vehicle/rcbombcontroller", "vehicle/rcbombcontroller_upgrade"};
 
 bool movable(const std::string&, const std::string& className) {
     static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate", "idRegimeTile", "idProp_Breakable", "idBreakable", "idProp_Explosive"};
@@ -153,6 +157,7 @@ void GameAssets::addTo(LoadOptions& options) {
     }
     options.movable = movable;
     if (car) car->model.addTo(options);
+    for (const auto& [name, c] : bombCars) c->model.addTo(options);
     for (const auto& c : laterCars) c->model.addTo(options);
     for (const auto& [name, c] : foes) c->model.addTo(options);
     for (const auto& [name, c] : openingCars) c->model.addTo(options);
@@ -172,6 +177,7 @@ void GameAssets::bind(Scene& scene) {
         objects[lowerName(o.name)] = {o.mesh, {length(Vec3{t[0], t[1], t[2]}), length(Vec3{t[4], t[5], t[6]}), length(Vec3{t[8], t[9], t[10]})}, o.tint, false};
     }
     if (car) car->model.bind(scene);
+    for (const auto& [name, c] : bombCars) c->model.bind(scene);
     for (const auto& c : laterCars) c->model.bind(scene);
     for (const auto& [name, c] : foes) c->model.bind(scene);
     for (const auto& [name, c] : openingCars) c->model.bind(scene);
@@ -258,6 +264,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         wanted.insert(wishes.models.begin(), wishes.models.end());
         for (const std::string& p : wishes.props) out.props[p] = kNone;
     };
+    std::vector<std::string> handedOver;  // keys of the vehicles that the level can bring the player
     EntityFile file;
     parseEntities(out.entities, file, ignored, [&](const LevelEntity& e, const DeclNode* edit) {
         if (e.className == "idVehicle_Car" && edit) {
@@ -277,6 +284,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 else out.car = std::move(car);
             }
         }
+        if (e.className == "idTarget_AssignVehicle" && edit) handedOver.push_back(lowerName(fieldsFrom(edit).text("keyDecl")));
         // The cast of the cinematics, and what else just plays a clip. Who begins after the intro will not see its people
         // and machines.
         if (e.className == "idAnimated_AnimWeb" && edit && (opening || !onlyInOpening(e.layers))) {
@@ -329,6 +337,27 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         }
         if (e.className == "idAI2") someone(e.renderModel, fieldsFrom(edit), "startingInventory");
     });
+    // Where no vehicle stands waiting, the player's own comes along: its key tells which one that is.
+    if (!out.car)
+        for (const std::string& key : handedOver) {
+            const Field* own = out.carFor(key) ? nullptr : out.decls->find("key", key);
+            if (!own) continue;
+            auto car = std::make_shared<GameAssets::Car>();
+            car->key = key;
+            if (!readVehicleSpec(*out.decls, declReader(*game), own->text("edit.vehicleDef"), car->spec, ignored) || !car->model.load(*game, car->spec, ignored)) continue;
+            if (out.car) out.laterCars.push_back(std::move(car));
+            else out.car = std::move(car);
+        }
+    for (const char* item : kGadgets) {
+        GadgetDef g;
+        if (!readGadget(*out.decls, item, g)) continue;
+        if (g.kind != GadgetDef::Kind::BombCar) {
+            wanted.insert(lowerName(g.model));
+            continue;
+        }
+        auto car = std::make_shared<GameAssets::Car>();
+        if (readVehicleSpec(*out.decls, declReader(*game), g.entity, car->spec, ignored) && car->model.load(*game, car->spec, ignored)) out.bombCars[g.entity] = std::move(car);
+    }
     if (large && !loadNavMesh(*game, map, kLargeNav, out.largeNav, ignored)) out.largeNav = NavMesh();
     // Only a small part of each web is wanted, so that the decls go away again at once.
     for (const std::string& name : webs) {
@@ -350,7 +379,6 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     for (const std::string& m : vehicleGear(*out.decls, out, upgrades))
         if (m.size() > 4 && m.compare(m.size() - 4, 4, ".lwo") == 0) out.props[m] = kNone;
         else wanted.insert(m);
-    wanted.insert(lowerName(deployedModel(*out.decls, "deployable/turret")));  // the player may have one with him
     const auto flies = [&](const std::string& projectile) {
         ProjectileDef def;
         if (readProjectile(*out.decls, projectile, def) && !def.model.empty()) out.props[lowerName(def.model)] = kNone;

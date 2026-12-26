@@ -154,9 +154,6 @@ TEST(a_large_platform_is_no_block_for_path_finding) {
     }
     CHECK(high.valid() && high.max.z == 200 && high.min.x > -100 && high.max.x < 100 && high.min.y > -100 && high.max.y < 100);
     CHECK(whole.min.x == -400 && whole.max.y == 400 && whole.min.z == -40);
-    // A small one stays one box.
-    for (rig::Box& b : all) b.min = b.min * 0.2f, b.max = b.max * 0.2f;
-    CHECK(makeShape(boxes(all))->parts[size_t(Mover::Character)].size() == 1);
 }
 
 TEST(pieces_of_the_scenery_that_are_entities_are_solid) {

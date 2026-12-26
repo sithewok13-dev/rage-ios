@@ -51,7 +51,7 @@ public:
     virtual bool failing() const { return false; }  // the mission is lost, or the game over: nothing may be saved any more
     virtual bool failed() const { return false; }   // see Game::failed
     virtual bool finished() const { return false; } // see Game::finished
-    // For things from the bag; see Game::usable, useItem and openWorkbench. Only the town does that; town/town_part.cpp.
+    // For things from the bag; see Game::usable, useItem and openWorkbench. town/town_part.cpp and gadget_part.cpp do that.
     virtual std::string usable(Game&, const std::string& /*item*/) { return {}; }
     virtual bool useItem(Game&, const std::string& /*item*/) { return false; }
     virtual void openWorkbench(Game&) {}
@@ -92,5 +92,8 @@ std::unique_ptr<GamePart> makeEndingPart();      // ending.cpp
 std::unique_ptr<GamePart> makeTownPart();    // town/town_part.cpp
 std::unique_ptr<GamePart> makeCarCombatPart();  // car_combat.cpp
 std::unique_ptr<GamePart> makeTowerPart();      // tower.cpp
+std::unique_ptr<GamePart> makeCardPart();    // town/card_part.cpp
+std::unique_ptr<GamePart> makeGadgetPart();      // gadget_part.cpp
+std::unique_ptr<GamePart> makeFirePart();        // fire_part.cpp
 
 }  // namespace rage::game

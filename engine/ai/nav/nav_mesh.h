@@ -36,6 +36,31 @@ constexpr uint32_t kNavDefaultMoves = kNavWalkOnly | navMoveBit(NavMove::Drop) |
                                       navMoveBit(NavMove::BarrierDown) | navMoveBit(NavMove::BarrierUp);
 constexpr uint32_t kNavAllMoves = kNavDefaultMoves | navMoveBit(NavMove::Traversal);
 
+// Finds the few of many boxes that are near some place, seen from above.
+class NavGrid {
+public:
+    void build(const Aabb* boxes, size_t count);
+    // Calls fn(index), which says whether to stop; some may come more than once.
+    template <class Fn>
+    bool any(Vec3 low, Vec3 high, Fn&& fn) const {
+        if (first_.empty() || !(low.x <= bounds_.max.x && low.y <= bounds_.max.y && high.x >= bounds_.min.x && high.y >= bounds_.min.y)) return false;
+        const int x1 = cell(high.x, 0), y1 = cell(high.y, 1);
+        for (int y = cell(low.y, 1); y <= y1; ++y)
+            for (int x = cell(low.x, 0); x <= x1; ++x)
+                for (uint32_t i = first_[size_t(y * kSide + x)]; i < first_[size_t(y * kSide + x) + 1]; ++i)
+                    if (fn(items_[i])) return true;
+        return false;
+    }
+
+private:
+    static constexpr int kSide = 48;
+    int cell(float at, int axis) const { return int(clampf((at - bounds_.min[axis]) * scale_[axis], 0, float(kSide - 1))); }
+
+    Aabb bounds_;
+    Vec3 scale_;
+    std::vector<uint32_t> first_, items_;  // items_[first_[c]..first_[c + 1]) are those in cell c
+};
+
 // Things that are in the way right now, such as closed doors. Boxes are the obstacles themselves;
 // queries grow them by the character's half width. A box the character is already in is ignored.
 struct NavOptions {
@@ -43,6 +68,8 @@ struct NavOptions {
     float maxDrop = 1e9f;               // the files hold drops up to 900 units
     const Aabb* obstacles = nullptr;
     size_t obstacleCount = 0;
+    float throughObstacle = 0;          // above 0: findPath may lead through one, as if it took so many seconds
+    const NavGrid* grid = nullptr;      // of the obstacles; a search through many makes its own
     float snapDistance = 96;            // how far start and goal may be from the floor
     // One number for each of NavMesh::traversals(): those with a negative one are not for this character. Null: all are.
     const std::vector<int>* traversals = nullptr;
@@ -85,6 +112,7 @@ struct NavScratch {
     std::vector<Node> nodes;
     std::vector<std::pair<float, uint32_t>> heap;
     uint32_t stamp = 0;
+    NavGrid grid;
 };
 
 class NavMesh {

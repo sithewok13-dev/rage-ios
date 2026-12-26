@@ -81,6 +81,7 @@ struct GameAssets {
     std::vector<std::shared_ptr<Car>> laterCars;  // the others, one for each key
     Car* carFor(const std::string& key) const;  // null if there is none
     bool isOwnCar(const std::string& entity) const;
+    std::map<std::string, std::shared_ptr<Car>> bombCars;  // that the player steers from afar, by entityDef
     // Those of others, by the lower case name of the vehicle's entityDef; see car_combat.h.
     std::map<std::string, std::shared_ptr<Car>> foes;
     // Those of the ride that opens the game, by name of the entity. Only when it was asked for; see opening_part.cpp.

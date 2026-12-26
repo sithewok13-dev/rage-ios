@@ -253,7 +253,7 @@ void Game::store() {
 }
 
 bool Game::settled() const {
-    if (!world_ || !playerAlive() || film_.running || director_ || phase_ != Phase::Playing || !ride_.empty() || !switchTo_.empty() || throwFor_ > 0 || !flying_.empty()) return false;
+    if (!world_ || !playerAlive() || film_.running || director_ || seat_ || phase_ != Phase::Playing || !ride_.empty() || !switchTo_.empty() || throwFor_ > 0 || !flying_.empty()) return false;
     if (options_.story && options_.story->leaving()) return false;
     if (std::any_of(parts_.begin(), parts_.end(), [](const auto& p) { return p->failing(); })) return false;
     for (const auto& p : parts_)
@@ -391,13 +391,14 @@ void Game::findWay() {
     }
     // The paths are for characters, who are wider: the player also gets through gaps that are too narrow for them.
     const float spare = std::max(0.f, assets_.nav.agentRadius() - tuning_.capsule.radius);
-    std::vector<Aabb> shut = solids_->obstacles(Mover::Player);
-    for (Aabb& b : shut)
-        for (const int k : {0, 1}) {
-            const float by = std::min(spare, (b.max[k] - b.min[k]) / 2);
-            b.min[k] += by, b.max[k] -= by;
-        }
-    guide_.plan(assets_.roads, assets_.nav, motion_.feet, wayTo_, driving(), ground, assets_.solids.ladders(), shut, parked);
+    std::vector<Aabb> shut = solids_->obstacles(Mover::Player), walls = solids_->walls();
+    for (std::vector<Aabb>* all : {&shut, &walls})
+        for (Aabb& b : *all)
+            for (const int k : {0, 1}) {
+                const float by = std::min(spare, (b.max[k] - b.min[k]) / 2);
+                b.min[k] += by, b.max[k] -= by;
+            }
+    guide_.plan(assets_.roads, assets_.nav, motion_.feet, wayTo_, driving(), ground, solids_->ladders(), shut, parked, walls);
     // The floor of the characters may have gaps where a person just walks on.
     if (assets_.roads.empty() && !driving() && !guide_.known()) {
         shut.clear();
@@ -600,7 +601,9 @@ void Game::arriveByCar() {
     if (!spot || spot->className != "idPlayerStart" || spot->name.find("_vehicle") == std::string::npos) return;
     if (std::hypot(spot->origin.x - motion_.feet.x, spot->origin.y - motion_.feet.y) > 60) return;  // the campaign goes on somewhere else
     if (!car_) {
-        GameAssets::Car* kind = assets_.carFor("inventory/keys/dunebuster");
+        GameAssets::Car* kind = nullptr;  // the best that one has
+        for (const char* key : {"inventory/keys/monarch", "inventory/keys/cuprino", "inventory/keys/dunebuster"})
+            if (!kind && inventory_.count(key) > 0) kind = assets_.carFor(key);
         if (!kind) return;
         car_ = std::make_unique<Car>(*kind, assets_.solids.model());
         const Entity* own = world_->find(kind->entity);
