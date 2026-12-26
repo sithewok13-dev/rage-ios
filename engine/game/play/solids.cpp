@@ -393,13 +393,6 @@ void LevelSolids::follow(const World& level) {
         if (!i.present) continue;
         ladders_.insert(ladders_.end(), i.ladders.begin(), i.ladders.end());
         if (!i.blocksPaths) continue;
-        if (!i.solid) {
-            // Only the characters go round it.
-            std::vector<Aabb>& out = obstacles_[size_t(Mover::Character)];
-            for (const Aabb& part : i.shape->avoid) out.push_back(toWorld(part, i.origin, i.axis));
-            if (i.shape->avoid.empty()) out.push_back(i.box);
-            continue;
-        }
         for (const Mover m : {Mover::Player, Mover::Character}) obstacles_[size_t(m)].insert(obstacles_[size_t(m)].end(), i.parts[size_t(m)].begin(), i.parts[size_t(m)].end());
         if (!i.moves) walls_.insert(walls_.end(), i.parts[size_t(Mover::Player)].begin(), i.parts[size_t(Mover::Player)].end());
     }
