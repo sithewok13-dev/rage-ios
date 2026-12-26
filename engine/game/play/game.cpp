@@ -1,6 +1,7 @@
 #include "engine/game/play/part.h"
 
 #include "engine/game/world/entities.h"
+#include "engine/game/world/script_machine.h"
 
 namespace rage::game {
 namespace {
@@ -101,6 +102,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     makeParts();
     sides_ = std::make_unique<Allegiance>(*assets_.decls);
     Allegiance::classes(*world_);
+    if (!assets_.script.empty()) useLevelScript(*world_, assets_.script);
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
     solids_->collect(*world_, assets_.shapes);
