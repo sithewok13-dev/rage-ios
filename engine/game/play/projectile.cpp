@@ -86,6 +86,12 @@ bool readProjectile(DeclLibrary& decls, const std::string& name, ProjectileDef& 
         out.blastHarm = readHarm(decls, p->text("splashDamageDecl")).kinds;
         out.sparesFriends = d->boolean("ignoreFriendlyFire");
     }
+    // Some have one damage for whom they hit and all around: the fire of the jet pack.
+    if (const Field* d = edit(decls, "damage", p->text("damageDecl")); d && p->text("splashDamageDecl").empty() && d->number("radius") >= 100) {
+        out.blast = out.damage, out.damage = 0, out.blastRadius = clampf(float(d->number("radius")), 0, 4000);
+        out.blastOnPlayer = float(d->number("playerDamageScale", 1));
+        out.blastHarm = out.harm, out.blastDecl = out.damageDecl;
+    }
     if (const std::string shock = p->text("electricDamageDecl"); !shock.empty()) out.shock = readHarm(decls, shock);
     if (plasma) out.trail = ProjectileDef::Trail::Plasma, out.light = out.blastRadius > 0 ? Vec4{0.45f, 1, 0.75f, 0.9f} : Vec4{0.35f, 0.75f, 1, 0.9f}, out.lightSize = out.blastRadius > 0 ? 34 : 12;
     else if (rocket) out.trail = ProjectileDef::Trail::Smoke, out.light = {1, 0.7f, 0.3f, 0.9f}, out.lightSize = 16;
