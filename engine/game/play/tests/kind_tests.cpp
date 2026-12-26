@@ -228,11 +228,36 @@ TEST(shield_bearer) {
     b.kind->hurt(0.5f, true, "gut", true), b.run(0.5f);
     CHECK(b.count("explosion") == 1 && !b.kind->shielded);  // knocked down
     b.run(2);
-    CHECK(b.kind->shielded);
+    CHECK(!b.kind->shielded);  // a while without it
+    b.run(6);
+    CHECK(b.kind->shielded && b.kind->renews == 0.5f);
+    b.kind->renews = 0, b.played.clear();
     b.kind->shieldBroke(), b.run(2);
     CHECK(b.count("goesaway") == 1 && !b.kind->shielded && b.did.count(KindOrder::Do::AsUsual));
     b.run(6);
     CHECK(!b.kind->shielded && b.kind->renews == 0);
     b.run(3);
     CHECK(b.kind->shielded && b.kind->renews == 0.5f && b.count("activateshield") == 1);
+}
+
+// Whoever walks round him sees his side in the end; running does it soon.
+TEST(shield_bearer_can_be_got_round) {
+    for (const float pace : {190.0f, 320.0f}) {
+        Body b;
+        for (const char* k : {"walkforward", "crouch/idle", "activateshield", "sheildgoesaway"}) b.clips[std::string("shield/combat/") + k] = {1, 0};
+        WeaponDef gun;
+        gun.range = 1500, gun.optimalMin = 200, gun.optimalMax = 500;
+        b.kind = makeKind(b.decls, fields("shieldPoints = 200; maxShieldPoints = 200; aiEditable = { attachment = { name = \"shield.lwo\"; } }"), gun, b.seconds());
+        CHECK(b.kind && b.kind->shielded);
+        if (!b.kind) return;
+        float open = 0, round = 0;
+        for (int i = 0; i < 60 * 20; ++i) {
+            round += pace / 280 / 60;
+            b.enemy = b.at + Vec3{std::cos(round), std::sin(round), 0} * 280.0f;
+            b.run(1.01f / 60);
+            const Vec3 d = b.enemy - b.at;
+            open += std::fabs(std::remainder(std::atan2(d.y, d.x) - b.facing, 2 * kPi)) > 0.95f ? 1 / 60.0f : 0;
+        }
+        CHECK(open > (pace > 300 ? 8 : 2));
+    }
 }
