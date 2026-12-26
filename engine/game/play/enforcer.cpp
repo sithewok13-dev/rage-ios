@@ -10,10 +10,14 @@
 namespace rage::game {
 namespace {
 
+constexpr float kTurns = 0.8f, kTurnsFree = 2.6f;  // radians a second, behind the shield and without it
+constexpr float kDazed = 5;                        // seconds without it after a blast. Guess
+
 class ShieldBearer : public FighterKind {
 public:
     ShieldBearer(const KindData& d, const WeaponDef& weapon, const ClipSeconds& clips) : clips_(clips) {
-        shielded = true, turnRate = 2.6f;
+        // Slow enough to be got round: running does it at once, walking when he kneels. Guess.
+        shielded = true, turnRate = kTurns;
         range_ = std::min(weapon.range, 1024.0f);
         near_ = std::clamp(weapon.optimalMin, 120.0f, 400.0f), far_ = std::clamp(weapon.optimalMax, near_ + 60, 600.0f);
         restLeast_ = std::max(1.0f, weapon.pauseMin), restMost_ = std::max(restLeast_, weapon.pauseMax);
@@ -31,7 +35,7 @@ public:
     void shieldBroke() override {
         if (!shielded) return;
         next_ = low_ && has("shield/combat/crouch/shieldgoesaway") ? "shield/combat/crouch/shieldgoesaway" : "shield/combat/sheildgoesaway";
-        shielded = false, gone_ = back_;
+        shielded = false, gone_ = back_, turnRate = kTurnsFree;
     }
     void hurt(float damage, bool front, const std::string& part, bool blast) override {
         if (doing_ == Doing::Down) return;
@@ -67,8 +71,11 @@ public:
         if (doing_ != Doing::Nothing) {
             if (raises_ && s.done) raise();
             if (!s.done) return order_;
-            // Whoever was knocked down has the shield up again when he is on his feet, if it had held.
-            if (doing_ == Doing::Down) shielded = gone_ <= 0;
+            // Whoever was knocked down fights without it for a while.
+            if (doing_ == Doing::Down) {
+                turnRate = kTurnsFree;
+                if (gone_ < kDazed) gone_ = kDazed;
+            }
             doing_ = Doing::Nothing, order_.blow = order_.reach = 0, order_.travels = false;
         }
         order_.turn = 1;
@@ -92,6 +99,7 @@ public:
         const bool in = s.sees && s.distance <= far_;
         order_.what = !in ? KindOrder::Do::Approach : s.distance < 0.6f * near_ ? KindOrder::Do::BackOff : KindOrder::Do::Stand;
         order_.low = low_ = in && kneels_ && has("shield/combat/crouch/idle");
+        order_.turn = low_ ? 0.5f : 1;
         order_.gait = low_ ? "shield/combat/crouch" : "shield/combat";
         order_.speed = !in && s.distance > 1.6f * far_ ? 0 : 95;  // walks when near
         if (s.sees && s.mayFire && s.distance <= range_ && std::fabs(s.angle) < 0.25f && fireWait_ <= 0) {
@@ -105,7 +113,7 @@ private:
     enum class Doing : uint8_t { Nothing, Other, Down };
     bool has(const std::string& clip) const { return clips_(clip) > 0; }
     void raise() {
-        raises_ = false, shielded = true, renews = comesBack_;
+        raises_ = false, turnRate = kTurns, shielded = true, renews = comesBack_;
     }
     void perform(Doing what, const std::string& clip, float turn, bool travels) {
         doing_ = what, ++order_.serial;
