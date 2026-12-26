@@ -24,6 +24,7 @@
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/loot.h"
 #include "engine/game/play/projectile.h"
+#include "engine/game/play/floor_way.h"
 #include "engine/game/play/way_guide.h"
 #include "engine/game/story/people.h"
 #include "engine/game/vehicle/chase_camera.h"
@@ -405,6 +406,7 @@ private:
     bool wayKnown_ = false, wayToCar_ = false;
     Vec3 way_, wayTo_;  // where to head for now, and in the end
     WayGuide guide_;
+    FloorWay floorWay_;
     struct Cinematic {
         EntityId camera = kNoEntity;
         float seconds = 0, at = 0, linger = 0;

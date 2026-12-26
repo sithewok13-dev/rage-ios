@@ -1,4 +1,5 @@
 // The machinery of a level in the hands of the player: shots at cores and barrels, screens, failure.
+#include "engine/game/world/entities.h"
 #include "engine/game/play/part.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/world/entities_common2.h"
@@ -68,9 +69,8 @@ TEST(the_player_uses_a_screen) {
 
 TEST(a_facing_trigger_follows_the_players_eyes) {
     Rig r;
-    CHECK(r.start(entity("t", "idTrigger_Facing", "clipModelInfo = { clipModelName = \"box\"; } facingTarget = \"spot\";\n" + target("mark")) +
+    CHECK(r.start(entity("t", "idTrigger_Facing", "clipModelInfo = { clipModelName = \"test/box\"; } facingTarget = \"spot\";\n" + target("mark")) +
                   entity("spot", "idInfo_Trigger_Facing_Target", at(0, 800, 90) + "radius = { value = 80; }") + entity("mark", "idTarget_Count", "call = \"seen\";")));
-    if (!r.game->world().find("t")->clip) return;  // no such volume in this rig
     r.run(0.5);
     CHECK(r.logged("seen") == 0);
     GameInput in;
@@ -104,4 +104,27 @@ TEST(the_health_of_a_target_is_shown) {
     r.run(0.1);
     w.damage(w.find("friend")->id, 25, kNoEntity);
     CHECK(r.game->hud().objective.find("75 %") != std::string::npos);
+}
+
+TEST(a_lift_takes_the_player_along) {
+    Rig r;
+    CHECK(r.start(entity("lift", "idMover", at(0, 0, -60) + "clipModelInfo = { clipModelName = \"test/crate\"; } ")));
+    r.game->placePlayer({0, 0, 32}, 0);
+    r.run(0.5);
+    CHECK(std::fabs(r.game->playerFeet().z - 30) < 2);
+    Entity* e = r.game->world().find("lift");
+    MoverLogic* m = moverOf(e);
+    m->setTimes(2, 0.5f, 0.5f), m->moveTo(r.game->world(), *e, e->origin + Vec3{40, 0, 200});
+    const Vec3 before = r.game->playerFeet();
+    r.run(2.5);
+    CHECK(std::fabs(r.game->playerFeet().z - before.z - 200) < 3 && std::fabs(r.game->playerFeet().x - before.x - 40) < 2);
+    m->rotateBy(r.game->world(), *e, 0, 90, 0);
+    const float yaw = r.game->yaw();
+    r.run(2.5);
+    CHECK(std::fabs(std::remainder(r.game->yaw() - yaw - kPi / 2, 2 * kPi)) < 0.02f);
+    m->moveTo(r.game->world(), *e, e->origin - Vec3{0, 0, 200});
+    r.run(1);
+    CHECK(r.game->playerFeet().z < before.z + 150);
+    r.run(1.5);
+    CHECK(std::fabs(r.game->playerFeet().z - before.z) < 3);
 }

@@ -38,6 +38,8 @@ struct TalkChoice {
     const Interaction* item = nullptr;
 };
 // The first item that has something. `heard` holds the names of messages that are over.
+// A job that is given and over as soon as the player comes near whoever has it.
+bool byApproach(DeclLibrary& decls, const std::string& job);
 TalkChoice chooseTalk(const Interactions& all, JobLog& jobs, const PlayerQuery& player, const std::set<std::string>& heard);
 
 }  // namespace rage::game

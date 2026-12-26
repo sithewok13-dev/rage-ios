@@ -5,7 +5,8 @@ namespace rage::game {
 const std::vector<StoryStep>& storySteps() {
     static const std::vector<StoryStep> steps = [] {
         constexpr JobState taken = JobState::Accepted, ready = JobState::ReadyToTurnIn, done = JobState::Completed;
-        const std::string out = Story::kFirstMap, hagar = "jobs/wasteland1/hagar/", rigger = "jobs/wasteland1/outrigger/", spring = "jobs/wasteland1/wellspring/";
+        const std::string out = Story::kFirstMap, hagar = "jobs/wasteland1/hagar/", rigger = "jobs/wasteland1/outrigger/", spring = "jobs/wasteland1/wellspring/",
+                          town = "game/wasteland2/subway_town", subway = "jobs/wasteland2/subwaytown/";
         const std::string quell = hagar + "quell_bandit_threat", supplies = hagar + "retrieve_medical_supplies", juno = rigger + "juno_remains", buggy = hagar + "getting_the_buggy_fixed",
                           parts = rigger + "retrieve_the_buggy_parts", radio = hagar + "hidden/pickup_towtruckradio", barricade = hagar + "destroy_the_barricade", message = hagar + "dans_message";
         return std::vector<StoryStep>{
@@ -25,6 +26,16 @@ const std::vector<StoryStep>& storySteps() {
             {"gate", out, "player_start_wellspring", {{message, taken}}, {}},
             {"mayor", "game/wasteland1/wellspring", "player_start_from_wasteland_foot", {{spring + "hidden/entrance_guard", done}, {spring + "hidden/entrance_open", done}, {message, ready}}, {}},
             {"end", "game/wasteland1/wellspring", "player_start_from_wasteland_foot", {{message, done}}, {}},
+            // The second wasteland. What was found on the way there is left out.
+            {"town", town, "player_start_initial_sequence",
+             {{spring + "rescuetheresistanceleader", done}, {spring + "recoverlostidentificationdrive", done}, {spring + "retrieveresearchdata", done}, {spring + "traveltosubwaytown", taken}}, {}},
+            {"redstone", town, "player_start_return", {{spring + "traveltosubwaytown", done}, {subway + "winninginfluencewithredstone", taken}}, {}},
+            {"jones", town, "player_start_redstone_debug", {{subway + "findforemanjones", taken}}, {}},
+            {"vault", town, "player_start_return", {{subway + "stopthemutantexpansion", done}, {subway + "findforemanjones", done}}, {}},
+            {"power", town, "player_start_return_from_vault", {{subway + "raidthegearheadvault", ready}}, {{"inventory/jobitems/plutonium_feltrite", 1}, {"inventory/jobitems/keys/management_office", 1}}},
+            {"power_done", town, "player_start_return", {{subway + "raidthegearheadvault", done}, {subway + "infiltratethepowerplant", ready}}, {}},
+            {"war", town, "player_start_return", {{subway + "infiltratethepowerplant", done}, {subway + "winninginfluencewithredstone", done}, {subway + "retrieve_ark_equipment", ready}}, {{"inventory/jobitems/ark_equipment", 1}}},
+            {"bridge_done", town, "player_start_return", {{subway + "retrieve_ark_equipment", done}, {subway + "hidden/delay_assault_bridge", done}, {subway + "assault_the_bridge", ready}}, {}},
         };
     }();
     return steps;

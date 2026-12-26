@@ -38,6 +38,7 @@ class LevelPart : public GamePart {
     void step(Game& game, const GameInput&) override {
         World& w = game.world();
         if (failing_) failedFor_ += kStep;
+        shade_ = shade_ < black_ ? std::min(black_, shade_ + fadeStep_) : std::max(black_, shade_ - fadeStep_);
         const Vec3 before = std::exchange(feet_, game.playerFeet());
         if (lengthSq(feet_ - before) > 0 && length(feet_ - before) < 60)
             for (const EntityId id : gates_) {
@@ -48,6 +49,11 @@ class LevelPart : public GamePart {
     }
 
     void event(Game& game, const Event& e) override {
+        if (e.type == Event::Type::Signal && e.text == "fade") {  // to black or back, by scripts
+            black_ = clampf(e.value, 0, 1);
+            const float seconds = float(std::atof(e.text2.c_str()));
+            fadeStep_ = seconds > kStep ? kStep / std::min(seconds, 10.0f) : 1;
+        }
         if (e.type != Event::Type::Signal || e.text != "mission failed" || failing_) return;
         failing_ = true, failedFor_ = 0;
         game.log("mission failed");
@@ -57,6 +63,7 @@ class LevelPart : public GamePart {
     bool failed() const override { return failing_ && failedFor_ > kFailSeconds; }
 
     void hud(Game& game, HudState& h) override {
+        h.fade = std::max(h.fade, shade_);
         if (failing_) {
             h.title = "Mission failed", h.text = "Back to where it was saved last.";
             h.fade = std::max(h.fade, clampf((failedFor_ - 2) / 2.5f, 0, 0.85f));
@@ -123,6 +130,7 @@ class LevelPart : public GamePart {
     Vec3 feet_;
     bool failing_ = false;
     float failedFor_ = 0;
+    float shade_ = 0, black_ = 0, fadeStep_ = 1;
 };
 
 }  // namespace

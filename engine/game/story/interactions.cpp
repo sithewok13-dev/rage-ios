@@ -72,6 +72,11 @@ Interactions readInteractions(const Field& decl) {
     return out;
 }
 
+bool byApproach(DeclLibrary& decls, const std::string& job) {
+    const Field* d = job.empty() ? nullptr : decls.find("job", job);
+    return d && d->boolean("edit.giveAndCompleteOnApproach");
+}
+
 TalkChoice chooseTalk(const Interactions& all, JobLog& jobs, const PlayerQuery& player, const std::set<std::string>& heard) {
     using What = TalkChoice::What;
     for (const Interaction& i : all.list) {

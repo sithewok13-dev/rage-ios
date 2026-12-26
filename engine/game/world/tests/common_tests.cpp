@@ -179,3 +179,22 @@ TEST(what_a_level_tells_the_game) {
     r.world.damage(r.world.find("guard")->id, 1e6f, kNoEntity);
     CHECK(health->tracked(r.world, *r.world.find("health")).empty());
 }
+
+TEST(a_key_opens_its_door) {
+    Rig r;
+    CHECK(r.load(entity("office", "idDoor_Parametric", at(100, 0, 0) + "locked = true; requiredKey = \"inventory/keys/office\"; locked_sound = \"no\"; unlock_sound = \"click\";")));
+    r.world.spawnPlayer();
+    int keys = 0;
+    PlayerQuery q;
+    q.items = [&](const std::string& item) { return item == "inventory/keys/office" ? keys : 0; };
+    r.world.setPlayerQuery(q);
+    const EntityId door = r.world.find("office")->id;
+    r.world.use(door, r.world.player());
+    r.steps(60), r.take();
+    CHECK(doorOf(r.world.get(door))->locked() && r.count(Type::DoorSound, "no") == 1);
+    keys = 1;
+    r.world.use(door, r.world.player());
+    r.steps(60), r.take();
+    CHECK(!doorOf(r.world.get(door))->locked() && doorOf(r.world.get(door))->state() == DoorLogic::State::Open);
+    CHECK(r.count(Type::DoorSound, "click") == 1);
+}
