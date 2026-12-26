@@ -10,6 +10,8 @@
 //   Search   lost the player; looks around, then goes back
 //   Dead
 #pragma once
+#include <optional>
+
 #include "engine/anim/character.h"
 #include "engine/core/character_motion.h"
 #include "engine/game/play/assets.h"
@@ -38,8 +40,17 @@ public:
     void calm(Game& game);              // back to its post, as at the start: after the player died
 
     // ---- For who sits at a mounted gun. From the first sit() on somebody else decides where it is and what it does.
-    void sit(Game& game, Vec3 feet, float yaw);
-    void arm(const WeaponDef& gun, const std::string& death) { weapon_ = gun, gun_ = second_ = nullptr, death_ = death; }
+    // `stands`: he is on his feet behind it, dies like anybody and can go again; see leave().
+    void sit(Game& game, Vec3 feet, float yaw, bool stands = false);
+    void arm(const WeaponDef& gun, const std::string& death) {
+        if (!sits_) own_ = weapon_, ownGun_ = gun_, ownSecond_ = second_;
+        weapon_ = gun, gun_ = second_ = nullptr, death_ = death;
+    }
+    void leave(Game& game);  // back to his own weapon and his own mind
+    // Runs there whatever else he had in mind; null: no longer.
+    void errand(Game& game, const Vec3* goal);
+    bool sitting() const { return sits_; }
+    bool busy() const { return turret_ || errand_; }
     void perform(Game& game, const std::string& alias, bool loop, float fade = 0.2f);
     bool performed() const { return player_.finished(); }
     void attend(Game& game, bool on) { if (on != fighting()) enter(game, on ? State::Shoot : State::Idle); }
@@ -57,8 +68,8 @@ public:
     bool fighting() const { return state_ != State::Idle && state_ != State::Search && state_ != State::Dead; }
     bool threatens() const { return fighting() && sinceSeen_ < 3; }  // knows where the player is
     Vec3 feet() const { return motion_.feet; }
-    Vec3 eye() const { return motion_.feet + Vec3{0, 0, sits_ || low() ? eyeHeight_ * 0.55f : eyeHeight_}; }
-    Vec3 chest() const { return motion_.feet + Vec3{0, 0, eyeHeight_ * (sits_ ? 0.32f : low() ? 0.4f : 0.7f)}; }
+    Vec3 eye() const { return motion_.feet + Vec3{0, 0, (sits_ && !stands_) || low() ? eyeHeight_ * 0.55f : eyeHeight_}; }
+    Vec3 chest() const { return motion_.feet + Vec3{0, 0, eyeHeight_ * (sits_ && !stands_ ? 0.32f : low() ? 0.4f : 0.7f)}; }
     const Capsule& capsule() const { return tuning_.capsule; }
     const WeaponDef& weapon() const { return weapon_; }
     const BanditTraits& traits() const { return traits_; }
@@ -126,7 +137,11 @@ private:
     std::string routine_;   // clip to loop while idle
     std::string entrance_;  // clip that brings it into the level
     bool turret_ = false;   // stays where it is
-    bool sits_ = false;     // see sit()
+    bool sits_ = false, stands_ = false;  // see sit()
+    WeaponDef own_;         // what he had before arm()
+    const CharacterModel* ownGun_ = nullptr;
+    const CharacterModel* ownSecond_ = nullptr;
+    std::optional<Vec3> errand_;
     std::string death_;     // clip of its end there
     Vec3 barrel_;
     std::vector<EntityId> patrol_;

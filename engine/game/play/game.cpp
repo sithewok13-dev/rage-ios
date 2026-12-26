@@ -267,6 +267,7 @@ void Game::step(const GameInput& in) {
             motion_.velocity = {}, wish_ = {};
             useTarget_ = kNoEntity, prompt_.clear();
             useHeld_ = in.use, jumpHeld_ = in.jump;
+            motion_.step(kStep, {}, 0, tuning_, LevelSolids::Query(*solids_, Mover::Player, world_->player()));
             tendHealth(in);
         } else {
             movePlayer(in);

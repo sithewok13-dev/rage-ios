@@ -196,6 +196,7 @@ public:
     float pitch() const { return pitch_; }
     const Gun& gun() const { return gun_; }
     void placePlayer(Vec3 feet, float yaw);
+    void face(float yaw, float pitch) { yaw_ = yaw, pitch_ = pitch; }
     // Entity that the use button would act on, or kNoEntity.
     EntityId useTarget() const { return useTarget_; }
     bool climbing() const { return climbing_; }
