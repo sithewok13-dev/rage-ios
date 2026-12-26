@@ -498,9 +498,10 @@ NavOptions Bandit::ways(Game& game) const {
 }
 
 void Bandit::leaveHole(Game& game, float dt) {
-    constexpr float kSame = 160, kLong = 8, kAtOnce = 5, kFar = 300;
+    constexpr float kSame = 160, kLong = 8, kAtOnce = 5, kFar = 300, kOften = 0.2f;
+    constexpr int kTries = 4;
     const Vec3 feet = motion_.feet, goal = foe_.feet;
-    if (flat(feet - around_) > kSame) around_ = feet, nowhere_ = 0;
+    if (flat(feet - around_) > kSame) around_ = feet, nowhere_ = 0, holeTries_ = 0;
     // Whoever waits or fights where it is does not want to go anywhere.
     if (flat(motion_.velocity) < 1 && lengthSq(wish_) < 1 && state_ != State::Idle && state_ != State::Search && state_ != State::Chase) nowhere_ = 0;
     nowhere_ += dt;
@@ -508,7 +509,9 @@ void Bandit::leaveHole(Game& game, float dt) {
     const NavMesh& nav = this->nav(game);
     const bool outside = !nav.nearest(feet, 40);
     if (!outside && nowhere_ < kLong) return;
-    nowhere_ -= 1;  // else once a second
+    // Where no way leads, finding that out takes some milliseconds: one place at a time, and then a second of rest.
+    const int tried = std::exchange(holeTries_, 0);
+    nowhere_ -= 1;
     if (!outside && state_ == State::Idle) return;
     const Vec3 up{0, 0, whole_.height * 0.9f}, from = game.playerEye();
     if (length(from - feet) < kFar || game.solids().sees(from, feet + up)) return;
@@ -524,8 +527,11 @@ void Bandit::leaveHole(Game& game, float dt) {
     int tries = 0;
     for (const NavHit& s : spots) {
         if (length(from - s.position) < kFar || game.solids().sees(from, s.position + up)) continue;
-        if (++tries > 4) return;
-        if (NavPath path; !nav.findPath(s.position, goal, ways(game), scratch, path) || !path.complete) continue;
+        if (tries++ < tried) continue;
+        if (NavPath path; !nav.findPath(s.position, goal, ways(game), scratch, path) || !path.complete) {
+            if (tries < kTries) holeTries_ = tries, nowhere_ += 1 - kOften;
+            return;
+        }
         motion_.feet = before_ = around_ = s.position, motion_.velocity = {};
         nowhere_ = stuck_ = repath_ = 0, path_.points.clear();
         if (alertAtOnce_ && !fighting()) lastKnown_ = goal, sinceSeen_ = 0, enter(game, State::Chase);

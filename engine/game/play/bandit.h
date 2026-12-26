@@ -368,6 +368,7 @@ private:
     float repath_ = 0, stuck_ = 0;
     Vec3 around_;          // it has not got away from here for so many seconds, though it wants to
     float nowhere_ = 0;
+    int holeTries_ = 0;    // places near it from which no way led to the foe either
     float plunge_ = 0;     // seconds in a deep fall
     float actual_ = 0;     // speed over the ground in the last step
     float squeeze_ = 0;    // seconds left of being thin
