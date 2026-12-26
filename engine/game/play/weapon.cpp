@@ -66,6 +66,16 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
     out.zoomTurn = float(w->number("ironSightZoom.sensitivity_scale", 1));
     out.zoomMove = float(w->number("ironSightZoom.movement_scale", 1));
     out.zoomSpread = float(w->number("ironSightZoom.spreadReductionWithZoom", 1));
+    // The first step of a scope that is part of the weapon. Others only have one with the monocular on them.
+    if (const std::vector<const Field*> scope = w->list("scopeZoom"); !scope.empty() && scope[0]->text("scopeGuiNum") == "SCOPE_RIFLE" && scope[0]->number("zoomedFOV") > 0) {
+        const Field& f = *scope[0];
+        out.scope = true;
+        out.zoomFov = radians(float(f.number("zoomedFOV")));
+        out.zoomSeconds = std::max(0.02f, seconds(f, "zoomTime", out.zoomSeconds));
+        out.zoomTurn = float(f.number("sensitivity_scale", double(out.zoomTurn)));
+        out.zoomMove = float(f.number("movement_scale", double(out.zoomMove)));
+        out.zoomSpread = float(f.number("spreadReductionWithZoom", double(out.zoomSpread)));
+    }
     out.crouchSpread = float(w->number("spreadReductionWithCrouch", 1));
     out.moveSpread = float(w->number("spreadIncreasedByMovement", 0));
     out.automatic = w->text("initialBurstMode") == "BURSTMODE_FULLAUTO";

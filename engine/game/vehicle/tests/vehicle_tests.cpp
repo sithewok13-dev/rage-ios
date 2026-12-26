@@ -174,6 +174,12 @@ TEST(roads) {
     CHECK(both.size() > 3 && !both.front().onFoot && both.back().onFoot && std::fabs(both.back().position.y - 500) < 1);
     CHECK(far(r.route({10, -50, 0}, {40, 1000, 0}, RoadNetwork::Use::DriveThenWalk)) > 2500);
     CHECK(r.route({0, 0, 0}, {9000, 500, 0}).empty());
+    // Something closed on the shortcut: round it, also from close by.
+    const std::vector<Aabb> gate{{{-60, 480, 0}, {60, 520, 200}}};
+    CHECK(far(r.route({10, -50, 0}, {-20, 980, 0}, RoadNetwork::Use::Walk, 200, gate)) > 2500);
+    CHECK(far(r.route({10, -50, 0}, {-20, 300, 0}, RoadNetwork::Use::Walk, 200, gate)) < 400);
+    CHECK(r.route({9000, 10, 0}, {9000, 890, 0}, RoadNetwork::Use::Walk, 200, {{{8900, 480, 0}, {9100, 520, 200}}}).empty());
+    CHECK(r.nearest({20, 470, 0}, true, gate).position.y < 480);
     const auto back = r.route({900, 10, 0}, {200, -10, 0});
     CHECK(back.size() >= 2 && back.front().position.x > back.back().position.x);
     CHECK_NEAR(far(back), 700, 1);

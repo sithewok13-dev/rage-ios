@@ -20,6 +20,7 @@ namespace {
 constexpr float kSpread = 2.6f, kFirstSpread = 7;    // degrees
 constexpr float kFindRange = 3;                      // seconds of a burst until it is as good as it gets
 constexpr float kBetweenCompanions = 4;              // seconds
+constexpr int kMostCompanions = 24;                  // guess: the levels set no end to them
 constexpr float kFollow = 2.4f;                      // of the gun after the player, per second
 constexpr float kMostPitch = 0.6f;
 constexpr double kFallen = 12;                       // seconds after which a wreck without a model lies still
@@ -280,13 +281,14 @@ private:
         for (const Orders& each : orders_) {
             const Entity* group = g.world().get(each.entity);
             if (each.orders.health <= 0 || !group || !group->active) continue;
-            int alive = 0;
+            int alive = 0, all = 0;
             for (const std::string& t : group->targets)
                 if (const Entity* spawner = g.world().find(t)) {
                     const Entity* last = g.world().get(lastSpawned(g.world(), spawner->id));
                     alive += last && last->actor && !last->actor->dead;
+                    all += spawnedBy(g.world(), spawner->id);
                 }
-            if (alive >= each.orders.companions || group->targets.empty()) continue;
+            if (alive >= each.orders.companions || all >= kMostCompanions || group->targets.empty()) continue;
             const std::string next = group->targets[g.rng()() % group->targets.size()];
             g.world().activateByName(next, g.world().player());
             m.company = kBetweenCompanions;
