@@ -174,6 +174,8 @@ bool FloorWay::passes(Vec3 from, Vec3 to, bool car) const {
         const float t = cast(top, bottom, nullptr, car), z = top.z + (bottom.z - top.z) * t;
         if (t >= 1 || z - from.z > kStepUp || to.z - z > kStepUp) return false;
     }
+    // Down there may be the storey below, with a floor between.
+    if (from.z - to.z > kStepUp && !clear(b + Vec3{0, 0, kStepUp + 4}, to + Vec3{0, 0, 1}, car)) return false;
     const Vec3 side = Vec3{-d.y, d.x, 0} * (kSide / l);
     for (const float h : {kStepUp + 4, car ? kCarHead : kHead - 6})
         for (const float s : {0.0f, 1.0f, -1.0f})

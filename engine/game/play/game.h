@@ -519,6 +519,8 @@ private:
     void checkpoint();
     void addPassages();
     EntityId blockedBy(const std::vector<Vec3>& line);
+    EntityId switchedOff(const std::vector<Aabb>& closed) const;
+    EntityId openerOfBar(EntityId bar) const;
     bool belowTheLevel() const;
     void makeRoom();  // around the player, if he is stuck in something
     bool cutsOff(const Entity& mover) const;
@@ -663,6 +665,18 @@ private:
     FloorWay floorWay_;
     StaysShut staysShut_;
     Vec3 wayFloorAt_;  // where what the player stands on was when that was last looked for
+    // What closed the way where the player stood, and opens by a switch or the like; and what closed the way to that. The
+    // last of them comes first.
+    struct Bar {
+        EntityId id;
+        Aabb box;
+    };
+    std::vector<Bar> bars_;
+    EntityId barsFor_ = kNoEntity;
+    EntityId barAhead_ = kNoEntity;
+    bool wayStill_ = true;  // the player stands on nothing that moves
+    int barSeen_ = 0, barsWait_ = 0;  // so many looks in turn
+    size_t barsLooked_ = 0;  // for so many closed things that has been asked
     Aabb wayDoorBox_;  // of wayDoor_, where that is a gate and no door
     EntityId wayBlocked_ = kNoEntity;  // by this
     std::vector<EntityId> blockers_;   // and by these before

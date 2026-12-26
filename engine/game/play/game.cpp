@@ -136,7 +136,8 @@ bool Game::start(const GameOptions& options, std::string& error) {
     stand_ = job && job->boolean("edit.sniperMission");
     const std::string& script = stand_ ? assets_.jobScript : assets_.script;
     if (!script.empty()) useLevelScript(*world_, script, stand_ ? std::vector<std::string>() : levelScriptParts(assets_.map));
-    openers_.read(script);
+    // What opens what it says also where all that is done by hand.
+    openers_.read(script.empty() ? assets_.jobScript : script);
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
     floorWay_ = {};

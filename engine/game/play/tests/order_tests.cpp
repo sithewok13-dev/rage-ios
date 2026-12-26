@@ -245,3 +245,15 @@ TEST(a_scene_that_forbids_a_fight_still_does_after_loading) {
     s.run(4);
     CHECK(s.bandit("guard").ordered() && !s.bandit("guard").fighting());
 }
+
+// A corpse that comes into view only falls; somebody whose death matters is alive, whatever he looks like.
+TEST(who_looks_like_a_corpse_may_be_alive) {
+    const std::string looks = "health = 100; renderModelInfo = { model = \"settlers/corpse/corpse.md6\"; } flags = { hide = true; }\n";
+    Rig r;
+    CHECK(r.start(entity("fallen", "idAI2", at(400, 0, 0) + looks) + entity("welder", "idAI2", at(400, 200, 0) + looks + "aiEditable = { death = { trigger = \"lost\"; } }") +
+                  entity("lost", "idTarget_Count", "call = \"is_lost\";")));
+    r.run(0.2);
+    for (const char* name : {"fallen", "welder"}) r.game->world().setHidden(r.game->world().find(name)->id, false);
+    r.run(0.5);
+    CHECK(r.game->world().find("fallen")->actor->dead && !r.game->world().find("welder")->actor->dead && r.logged("is_lost") == 0);
+}

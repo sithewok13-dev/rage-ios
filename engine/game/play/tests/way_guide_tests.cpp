@@ -166,6 +166,11 @@ TEST(the_way_is_not_looked_for_every_time) {
     CHECK(found > 2 && found < 10);
     car[0].max.y = 90;
     CHECK(plan({0, 0, 0}));
+    // Nor each time if two goals take turns, but for each one.
+    const auto turns = [&](float y) { g.plan(RoadNetwork(), none, {}, {900, y, 0}, false, flat, {}, {}, car); };
+    turns(-30), turns(30), looks = 0;
+    turns(-30), turns(30), turns(-30), turns(30);
+    CHECK(looks == 0 && g.line().back().y == 30);
 }
 
 // Beside a vehicle each way round is the shorter one from its own side: the arrow must not change with every step.
