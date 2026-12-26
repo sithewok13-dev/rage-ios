@@ -10,6 +10,7 @@ namespace {
 constexpr float kSettleIn = 0.25f;     // seconds to get from where it stands onto the line of the clip
 constexpr float kFree = 0.7f;          // seconds until the next one may follow over the same thing
 constexpr float kHangs = 0.12f;        // seconds a dead body may be off the ground before it falls
+constexpr float kLanding = 96, kLandingAside = 24;  // how far from the floor a way in may end
 constexpr float kGoneAfter = 25, kGoneFrom = 500;  // seconds and distance
 
 Vec3 turned(Vec3 v, float yaw) {
@@ -50,7 +51,9 @@ bool Bandit::startWay(Game& game, State as, std::vector<std::string> clips, Vec3
     if (!first) return false;
     TraceHit ground;
     if (to) way.miss = *to - end;
-    // Nobody said where it ends: on the ground, if that is where the clip seems to go.
+    // Nobody said where it ends: on the ground, if that is where the clip seems to go. Under some floors is another, but
+    // the path data know which one is meant.
+    else if (const NavHit floor = nav(game).nearest(end, kLanding); floor.area && std::hypot(floor.position.x - end.x, floor.position.y - end.y) < kLandingAside) way.miss = {0, 0, floor.position.z - end.z};
     else if (game.solids().trace(end + Vec3{0, 0, 40}, end - Vec3{0, 0, 60}, kShotContents, ground)) way.miss = ground.position - end;
     way.after = fighting() || as == State::Enter ? State::Chase : State::Idle;
     way.off = motion_.feet - from, way.turn = std::remainder(yaw_ - yaw, 2 * kPi);

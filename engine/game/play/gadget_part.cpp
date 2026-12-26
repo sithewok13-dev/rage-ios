@@ -215,7 +215,7 @@ public:
         held_ = in.gadget, useHeld_ = in.use;
         const bool free = this->free(g);
         const bool remote = remote_ != nullptr;
-        if (remote_) steer(g, in, use || pressed || (in.fire && !fireHeld_) || !g.playerAlive());
+        if (remote_) steerCar(g, in, use || pressed || (in.fire && !fireHeld_) || !g.playerAlive());
         fireHeld_ = in.fire;
         choose(g);
         if (use && !remote) useItem(g, chosen_);
@@ -545,7 +545,7 @@ private:
         }
     }
 
-    void steer(Game& g, const GameInput& in, bool off) {
+    void steerCar(Game& g, const GameInput& in, bool off) {
         Remote& r = *remote_;
         g.solids().near(r.vehicle.position(), 500, r.ground.placed);
         DriveInput d = driveFromStick({clampf(in.right, -1, 1), clampf(in.forward, -1, 1)});

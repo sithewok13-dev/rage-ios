@@ -24,6 +24,7 @@
 #include "engine/game/play/bandit.h"
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/loot.h"
+#include "engine/game/play/openers.h"
 #include "engine/game/play/projectile.h"
 #include "engine/game/play/target.h"
 #include "engine/game/play/floor_way.h"
@@ -241,6 +242,8 @@ public:
     };
     const std::vector<Parked>& parked() const { return parked_; }
     People* people() { return people_.get(); }
+    EntityId wayLever() const { return wayLever_; }    // of the lift that the player stands on
+    EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
     const WayGuide& guide() const { return guide_; }
     Story* story() { return options_.story; }
 
@@ -312,6 +315,15 @@ public:
     const std::vector<Projectile>& flying() const { return flying_; }
 
     // ---- Combat, for bandits and projectiles.
+    // Things that wingsticks turn to and break on, apart from bandits. Who puts them here hears of a hit by the
+    // signal "dummy hit" of the entity.
+    struct Dummy {
+        EntityId entity;
+        Vec3 at;
+        float radius;
+    };
+    std::vector<Dummy> dummies;
+    const Dummy* dummyOf(EntityId id) const;
     void launch(const ProjectileDef& def, EntityId thrower, Vec3 from, Vec3 velocity, EntityId target = kNoEntity);
     uint64_t nextSoundOwner() { return ++soundOwner_; }
     Bandit* banditAt(EntityId id);
@@ -369,7 +381,8 @@ public:
     void voice(const std::string& name, Vec3 at, uint64_t owner);
     void speak(const std::string& sample, Vec3 at, uint64_t owner);  // one recording; empty: be quiet
     void hush(uint64_t owner);                                       // stops all of its sounds
-    void music(const std::string& name, bool loop);                  // instead of what is playing
+    void music(const std::string& name, bool loop);                  // instead of what is playing; empty: none
+    const std::string& music() const { return music_; }              // what goes on and on
     // A shot through the level from a to b that was already found to miss or hit the player.
     void impact(const TraceHit& hit, bool quiet = false, bool mark = true);  // mark: a hole stays there
     void tracer(Vec3 from, Vec3 to, Vec4 tint = {1, 0.85f, 0.5f, 0.8f}, float width = 1.6f);
@@ -405,6 +418,17 @@ private:
     void digest();  // passes on what the level reported
     void tellNews();
     void findWay();
+    // The locked doors of the level: those whose key lies about, and all others.
+    struct Locks {
+        std::vector<FloorWay::Shut> shut;
+        std::vector<std::pair<Aabb, EntityId>> keys;
+        std::vector<EntityId> doors;  // of `shut`
+        EntityId doorOn(const std::vector<Vec3>& line) const;  // the first of those that may open
+        std::vector<Aabb> open;  // where the leaves of open ones stand
+        EntityId keyFor(const std::vector<Vec3>& line) const;  // the first one that whoever goes along there needs
+        bool on(const std::vector<Vec3>& line, bool forGood) const;  // whether it leads through another one; or one that never opens
+    };
+    Locks locksOnTheWay() const;
     bool floorAt(Vec3 at, float& height) const;
     bool drive(const GameInput& in);  // false when the player got out
     void bringCar(const Event& e);    // another vehicle for the player, or the same at another place
@@ -516,6 +540,7 @@ private:
     EntityId rideOn_ = kNoEntity;
     float rideSpeed_ = 0;
     Vec3 safePlace_;
+    bool shutBehind_ = false;  // a door, for good; time to remember the place
     EntityId safeOn_ = kNoEntity;  // a lift for one; then safeLocal_ is the place on it
     Vec3 safeLocal_;
     struct Step {
@@ -573,6 +598,11 @@ private:
     Vec3 way_, wayTo_;  // where to head for now, and in the end
     WayGuide guide_;
     FloorWay floorWay_;
+    EntityId wayKey_ = kNoEntity, wayKeyFor_ = kNoEntity;  // to be fetched first, and what for
+    EntityId leverOnTheWay() const;
+    EntityId wayLever_ = kNoEntity, wayOpener_ = kNoEntity, wayNoCar_ = kNoEntity;
+    EntityId wayDoor_ = kNoEntity, wayDoorFor_ = kNoEntity;  // one on the way that somebody has to open
+    Openers openers_;
     bool bound_ = false;
     struct Cinematic {
         EntityId camera = kNoEntity;

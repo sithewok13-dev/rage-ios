@@ -49,6 +49,7 @@ private:
     float repath_ = 0, watching_ = 0, trigger_ = 0, stuck_ = 0, strafe_ = 1, strafeFor_ = 0;
     float change_ = 0;
     float around_ = 0, sideways_ = 0, side_ = 1, yaw_ = 0;
+    float vain_ = 0, closer_ = 0;
     int tries_ = 0;
     bool noWay_ = false;
 };
