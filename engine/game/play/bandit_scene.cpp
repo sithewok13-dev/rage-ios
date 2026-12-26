@@ -190,6 +190,7 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
         // The clip that comes next may lead from exactly there to something else.
         if ((s.number & 1 && e) || (s.spot && lengthSq(s.face) > 0)) {
             told_.settle = kSettle, told_.turn = std::remainder(homeYaw_ - yaw_, 2 * kPi);
+            motion_.velocity.x = motion_.velocity.y = 0;
             told_.off = there && close <= kThere ? Vec3{to.x - motion_.feet.x, to.y - motion_.feet.y, 0} : Vec3{};
         }
         return true;
