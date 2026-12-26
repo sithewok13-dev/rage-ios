@@ -107,6 +107,7 @@ World::World(DeclLibrary& decls, JobLog& jobs) : decls_(decls), jobs_(jobs) {
     registerScriptObjects(*this);
     registerEffectClasses(*this);
     registerSpawnClasses(*this);
+    registerEncounterClasses(*this);
 }
 
 // What saveState() writes, taken apart.
@@ -806,6 +807,13 @@ void World::setInCombat(EntityId id, bool inCombat) {
     ++groupVersion_;
 }
 
+void World::setEnemy(EntityId id, EntityId enemy) {
+    Entity* e = get(id);
+    if (!e || !e->actor || e->actor->enemy == enemy) return;
+    e->actor->enemy = enemy;
+    ++groupVersion_;
+}
+
 World::GroupCount World::countGroup(std::string_view group) const {
     GroupCount n;
     for (EntityId id : actors_) {
@@ -815,7 +823,11 @@ World::GroupCount World::countGroup(std::string_view group) const {
             ++n.dead;
         } else {
             ++n.alive;
-            n.inCombat += e.actor->inCombat && !e.hidden;
+            if (e.hidden) continue;
+            const bool fights = e.actor->inCombat, knows = e.actor->enemy != kNoEntity;
+            n.inCombat += fights;
+            n.withEnemy += fights || knows;
+            n.withPlayer += knows ? e.actor->enemy == player_ : fights;
         }
     }
     return n;
