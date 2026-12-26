@@ -133,9 +133,14 @@ public:
         for (const Entity& e : world.entities()) byName_.try_emplace(lowerName(e.name), e.id);
         for (const Program::Variable& g : p_.globals()) globals_.push_back(scriptConvert({}, g.type));
         if (p_.beginning() >= 0) spawnThread(world, p_.beginning(), kNoEntity, {});
+        createAll(world);
+    }
+
+    // Those that are not there yet.
+    void createAll(World& world) {
         std::vector<EntityId> all;
         for (const Entity& e : world.entities())
-            if (e.active && !e.fields.text("scriptObject.type").empty() && (link_->whole || (e.script && !byHand(e)))) all.push_back(e.id);
+            if (e.active && !objects_.count(e.id) && !e.fields.text("scriptObject.type").empty() && (link_->whole || (e.script && !byHand(e)))) all.push_back(e.id);
         for (EntityId id : all) create(world, id, false);
         for (EntityId id : all) init(world, id);
     }
@@ -260,6 +265,7 @@ public:
         }
         if (held_) tell(world, world.player(), "hold player", "", 1);
         if (shade_ > 0) tell(world, world.player(), "fade", "0", shade_);
+        createAll(world);  // jobs may have brought some while nobody was here
     }
 
     void state(StateIo& io) override {
