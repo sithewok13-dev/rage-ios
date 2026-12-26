@@ -295,6 +295,7 @@ public:
     bool readArm(const std::string& weapon, WeaponDef& out, const std::string& ammo, Upgraded* upgraded = nullptr) const;  // with the player's upgrades of it
     bool spend(const std::string& item, int count);  // false if there are not enough
     bool selectWeapon(const std::string& name);      // puts the other one away first
+    bool hasGunFor(const std::string& ammo) const;  // whether one of the player's takes it
     bool selectAmmo(const std::string& ammo);        // for the weapon in hand; false if there is none or it does not fit
     bool choose(const std::string& weapon, const std::string& ammo);  // both at once; no ammunition: what is in it
     // Weapons with all they can be loaded with, for a chooser.
@@ -469,6 +470,8 @@ private:
     const std::string& handsAlias(const std::string& alias) const;  // as this weapon calls it
     const Entity* container(Vec3 eye, Vec3 ahead) const;
     void take(const std::vector<LootItem>& items);
+    void shareRounds(std::vector<LootItem>& items);
+    std::string whereToBuyFor(const std::string& ammo) const;  // a hint, if these are the first rounds for a gun that is not there yet
     void handle(const Event& e);
     void showSpawned(const Entity& e);
     void listPickup(const Entity& e);  // if it is something to take

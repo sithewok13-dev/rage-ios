@@ -2,6 +2,7 @@
 // player holds.
 #pragma once
 #include <random>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -96,6 +97,8 @@ float damageAt(const WeaponDef& w, float distance);
 // False if there is no such weapon. Everything the decls do not say keeps its default.
 // `ammo` chooses among the kinds it takes; otherwise it is the one the weapon comes with.
 bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, const std::string& ammo = {});
+// How many rounds there are for it, of all the kinds it takes.
+int roundsFor(const WeaponDef& gun, const std::function<int(const std::string& ammo)>& count);
 
 // Seconds that the parts of a reload take. `shells` weapons load at the end of `load` and of every `again`,
 // and are ready `after` that; others once, at the end of `load`.
