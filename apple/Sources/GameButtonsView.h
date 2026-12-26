@@ -8,6 +8,7 @@
 @interface GameButtonsView : UIView
 @property(nonatomic, copy) void (^onTouch)(void);           // a finger came down on a button
 @property(nonatomic, copy) void (^onDrag)(CGPoint delta);  // the finger on the fire button moved: look around
+@property(nonatomic, copy) void (^onChoose)(void);         // the button for the next weapon was held: show all of them
 
 // Buttons as they are held now, and those pressed since the last call. Aiming and crouching stay on until the next
 // press.
