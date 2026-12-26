@@ -140,6 +140,7 @@ World::World(DeclLibrary& decls, JobLog& jobs) : decls_(decls), jobs_(jobs) {
     registerRegimeClasses(*this);
     registerCommonClasses(*this);
     registerSubwayTownClasses(*this);
+    registerResistanceClasses(*this);
     registerMutantCaveClasses(*this);
 }
 
