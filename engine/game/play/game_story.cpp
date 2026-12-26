@@ -35,6 +35,7 @@ constexpr uint64_t kChecks = 15 * uint64_t(kTicksPerSecond);  // so long there i
 constexpr float kLongRound = 4000;       // indoors, a way that may have been taken round a gap in the paths
 constexpr float kRoundAll = 12000;       // so long a one is not even shown before a shorter one has been looked for
 constexpr int kStandRounds = 10;           // guess
+constexpr float kStraightTo = 1500;       // so near a lift one just goes to its switch
 constexpr float kGateFar = 900;           // how far from a gate in the open that which opens it may be. Guess
 constexpr float kLongWalk = 7000;         // to a goal further away than that one drives
 constexpr float kCarFar = 4000, kCarNear = 1500;  // from the player: the vehicle left behind, and one that waits here
@@ -416,7 +417,8 @@ void Game::findWay() {
         // First to the vehicle, if that is worth the way.
         else if (!driving() && far > kLongWalk && (car_->kind->key.empty() || inventory_.count(car_->kind->key) > 0)) {
             // By time, as a road may end far below the goal. Not to and fro when both take about as long.
-            const float walk = WayGuide::effort(assets_.roads, motion_.feet, o.place, false);
+            float walk = WayGuide::effort(assets_.roads, motion_.feet, o.place, false);
+            if (!assets_.roads.empty()) liftTo(o.place, walk);
             const float ride = WayGuide::effort(assets_.roads, motion_.feet, car, false) + WayGuide::effort(assets_.roads, car, o.place, true);
             if (ride < walk * (wantedCar ? 1.1f : 0.9f)) way_ = wayTo_ = car, wayToCar_ = true;
         }
@@ -563,7 +565,16 @@ void Game::findWay() {
         if (gate) opener = world_->get(wayGateKey_);
         const bool there = opener && opener->present() && world_->promptOf(*opener);
         wayOpener_ = there ? opener->id : kNoEntity;
-        if (there) way_ = wayTo_ = opener->origin, guide_.follow({motion_.feet, opener->origin}, ground);
+        // Or a lift that left without him, perhaps with his vehicle on it.
+        const std::vector<Vec3>& line = guide_.line();
+        // A road below or above the goal does not lead there.
+        const bool reached = guide_.known() && !line.empty() && std::fabs(line.back().z - wayTo_.z) < 300 && std::fabs(guide_.roadEnd().z - wayTo_.z) < 300;
+        float now = reached ? guide_.length() / 1.5f : FLT_MAX;
+        const Entity* call = there || driving() ? nullptr : liftTo(wayTo_, now);
+        if (call) opener = call, wayOpener_ = call->id;
+        if (there || call) way_ = wayTo_ = opener->origin;
+        if (call && length(wayTo_ - motion_.feet) > kStraightTo) plan();
+        else if (there || call) guide_.follow({motion_.feet, wayTo_}, ground);
     }
     // Indoors a straight line through the walls would only mislead.
     if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) return wayKnown_ = false, guide_.clear();
@@ -572,6 +583,27 @@ void Game::findWay() {
     wayLever_ = driving() ? kNoEntity : leverOnTheWay(wayOnto_);
     if (wayLever_ != kNoEntity) way_ = gripOf(*world_->get(wayLever_));
     else if (wayOnto_) way_ = *wayOnto_ + Vec3{0, 0, 40};
+}
+
+// The switch of a lift near here that brings one there, whether it has to be called first or not, if that takes less than
+// `least`, which it then sets.
+const Entity* Game::liftTo(Vec3 goal, float& least) const {
+    const Entity* best = nullptr;
+    for (const World::Passage& p : world_->passages()) {
+        const Entity* lever = p.down ? nullptr : world_->get(p.lever);
+        if (!lever || !lever->present() || lever->className == "idProp_Zipline" || !world_->promptOf(*lever)) continue;
+        const float far = length(lever->origin - motion_.feet), away = far < kStraightTo ? far : WayGuide::effort(assets_.roads, motion_.feet, lever->origin, false);
+        if (away >= least) continue;
+        for (const auto& [here, there] : {std::pair{p.a, p.b}, std::pair{p.b, p.a}}) {
+            const float up = gripOf(*lever).z - here.z;
+            if (up < -60 || up > 140 || std::fabs(there.z - here.z) < 200) continue;
+            // Close by, at his own height; further away, at least at the end that lies more like where he is.
+            if (const float off = std::fabs(here.z - motion_.feet.z); far < kStraightTo ? off > 150 : off > std::fabs(there.z - motion_.feet.z)) continue;
+            const float d = length(there - goal), by = away + (d < kLongWalk ? d : WayGuide::effort(assets_.roads, there, goal, false));
+            if (by < least) least = by, best = lever;
+        }
+    }
+    return best;
 }
 
 // The way leads through it, not far from here, and it is closed.

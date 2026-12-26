@@ -525,6 +525,7 @@ private:
     void leaveDeadlyPlace();
     void addPassages();
     const Entity* gateAhead();
+    const Entity* liftTo(Vec3 goal, float& least) const;
     EntityId blockedBy(const std::vector<Vec3>& line);
     bool belowTheLevel() const;
     void makeRoom();  // around the player, if he is stuck in something
@@ -613,6 +614,18 @@ private:
         EntityId on;
         float yaw;
     };
+    // Whoever fell somewhere that nothing leads out of is put back up.
+    struct Fall {
+        SafePlace from;
+        Vec3 at;             // where it ended
+        float top = 0;       // of the way down
+        float tried = 0;     // seconds of wanting to get away
+        bool known = false;  // `from`: after loading nobody knows
+        bool asks = false;
+    } fall_;
+    bool begins_ = false;
+    void stepFall(float wish);
+    bool caught() const;
     std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {
         Vec3 feet;

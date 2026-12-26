@@ -1525,7 +1525,9 @@ int main(int argc, char** argv) {
                 for (int n = 0; n < 40 && !s.game->hud().way && s.game->playerAlive(); ++n) run(0.5f, {});
                 const HudState h = s.game->hud();
                 if (!h.way) break;
-                if (s.game->driving()) {
+                if (!s.game->driving() && s.bot->carried()) {
+                    run(0.1f, {});
+                } else if (s.game->driving()) {
                     run(0.6f, {});
                     driveTo(s.game->guide().roadEnd(), end, 8);
                     for (int n = 0; n < 20 && s.game->driving(); ++n) press(&GameInput::use), run(0.3f, {});

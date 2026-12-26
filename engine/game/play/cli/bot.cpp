@@ -162,6 +162,15 @@ bool Bot::headOf(Bandit& b, Vec3& at) const {
     return game_.solids().sees(eye, at);
 }
 
+bool Bot::carried() {
+    const Entity* floor = game_.world().get(game_.solids().under(MotionTuning().capsule, game_.playerFeet()));
+    for (int n = 0; n < 8 && floor && floor->bindParent != kNoEntity; ++n) floor = game_.world().get(floor->bindParent);
+    const bool same = floor && floor->id == floor_;
+    const float by = same ? std::fabs(floor->origin.z - floorAt_) : 0;
+    floor_ = floor ? floor->id : kNoEntity, floorAt_ = floor ? floor->origin.z : 0;
+    return by > 0.2f;
+}
+
 void Bot::turn(GameInput& in, float yaw, float pitch, float rate) {
     in.yaw = clampf(std::remainder(yaw - game_.yaw(), 2 * kPi), -rate * kStep, rate * kStep);
     in.pitch = clampf(pitch - game_.pitch(), -rate * kStep, rate * kStep);
@@ -536,8 +545,8 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
     }
     watching_ = 0, quiet_ = nearest(true) ? 0 : quiet_ + kStep;
     if (able && fight && gathers(goal)) fight = false;
-    // Behind a fire or bars, but perhaps to be seen from somewhere.
-    if (able && fight && (noWay_ || stuck_ > 1) && seek_ <= 0) {
+    // Behind a fire or bars, but perhaps to be seen from somewhere. First as near as one gets, as some doors open only then.
+    if (able && fight && ((noWay_ && next_ >= path_.points.size()) || stuck_ > 1) && seek_ <= 0) {
         seek_ = 2, viewing_ = viewpoint(view_);
         // A shot brings those round who have not noticed anybody.
         if (const Bandit* b = nearest(false); !viewing_ && hud.clip > 0 && b && length(b->feet() - feet) < 1400) in.fire = true;

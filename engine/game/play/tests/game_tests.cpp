@@ -715,3 +715,19 @@ TEST(the_same_seed_plays_the_same) {
 }
 
 int main() { return check::runAll(); }
+
+// A deep hole beside the way, without anything in it.
+TEST(who_falls_where_nothing_leads_out_is_put_back_up) {
+    for (const bool thing : {false, true}) {
+        Rig r;
+        r.assets.solids.build(boxes({{{-2000, -2000, -20}, {500, 2000, 0}}, {{800, -2000, -20}, {3000, 2000, 0}}, {{500, 150, -20}, {800, 2000, 0}}, {{500, -2000, -20}, {800, -150, 0}},
+                                     {{400, -300, -420}, {900, 300, -400}}, {{480, -170, -400}, {500, 170, -20}}, {{800, -170, -400}, {820, 170, -20}}, {{480, 150, -400}, {820, 170, -20}}, {{480, -170, -400}, {820, -150, -20}}}));
+        CHECK(r.start(thing ? entity("lever", "idProp_Zipline", at(650, 0, -380)) + entity("box", "idMover", at(650, 100, -390) + "clipModelInfo = { clipModelName = \"test/crate\"; }") : std::string()));
+        r.run(3);
+        r.game->placePlayer({460, 0, 1}, 0);
+        r.run(2, forward());
+        CHECK(r.game->playerFeet().z < -390);
+        for (int i = 0; i < 120 && !r.logged("nothing leads out of there"); ++i) r.run(0.1, forward());
+        CHECK((r.game->playerFeet().z > -10) == !thing && (thing || r.logged("nothing leads out of there") == 1));
+    }
+}

@@ -70,3 +70,20 @@ TEST(no_way_out_of_a_closed_shed) {
     CHECK(!findWayOut(shed(true), field(), {13, 7, 0}, {800, 0, 0}, out) && out.empty());
     CHECK(!findWayOut(shed(false), NavMesh(), {13, 7, 0}, {800, 0, 0}, out));
 }
+
+TEST(a_pit_is_what_nobody_gets_out_of) {
+    const auto pit = [](std::vector<Box> all, Vec3 at) {
+        const BcmModel m = boxes(all);
+        Aabb reached;
+        return isPit([&](Vec3 a, Vec3 b, TraceHit& hit) { return traceSegment(m, a, b, kContentsSolid, hit); }, at, reached);
+    };
+    const auto walls = [](float high, float gap) {
+        return std::vector<Box>{{{-2000, -2000, -20}, {2000, 2000, 0}}, {{-150, -150, 0}, {-130, 150, high}}, {{130, -150, 0}, {150, 150, high}}, {{-150, -150, 0}, {150, -130, high}}, {{-150 + gap, 130, 0}, {150, 150, high}}};
+    };
+    CHECK(pit(walls(300, 0), {0, 0, 0}));
+    CHECK(!pit(walls(300, 60), {-60, 0, 0}));  // a gap that one gets through
+    CHECK(!pit(walls(60, 0), {0, 0, 0}));      // over the wall
+    CHECK(!pit({{{-2000, -2000, -20}, {2000, 2000, 0}}}, {0, 0, 0}));
+    // A ledge that one can drop from is none, though what is below may be.
+    CHECK(!pit({{{-100, -100, -20}, {100, 100, 0}}, {{-2000, -2000, -900}, {2000, 2000, -880}}}, {0, 0, 0}));
+}

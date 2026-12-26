@@ -34,6 +34,8 @@ public:
     // The nearest bandit that is there, alive, and `seen` or not.
     Bandit* nearest(bool seen) const;
     bool noWay() const { return noWay_; }
+    // On a lift that goes up or down since the last time this was asked: nobody walks about there.
+    bool carried();
     // Fighting, hiding or searching, and so not on its way.
     // For whoever moves it by other means: it has to get out of sight first, by toward(). Asked for in every step.
     bool flees();
@@ -88,6 +90,8 @@ private:
     float vain_ = 0, closer_ = 0;
     int tries_ = 0;
     bool noWay_ = false;
+    EntityId floor_ = kNoEntity;
+    float floorAt_ = 0;
     bool viewing_ = false;
     Vec3 view_;
     float seek_ = 0, viewFor_ = 0;
