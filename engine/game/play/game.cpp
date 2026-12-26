@@ -740,15 +740,7 @@ void Game::noise(Vec3 at, float radius, const Bandit* by) {
 // wrong side of one. Then the first place he was at since then that is not shut off takes its part.
 void Game::unlockSafePlace() {
     if (assets_.nav.empty() || lately_.empty()) return;
-    const Vec3 last = lately_.back().feet;
-    NavOptions open;
-    open.maxDrop = 320;
-    NavOptions now = open;
-    // Not what he leaned against as he fell: a search does not end inside of anything.
-    std::vector<Aabb> boxes;
     const float r = assets_.nav.agentRadius() + 1;
-    for (const Aabb& b : solids_->obstacles(Mover::Player))
-        if (last.x < b.min.x - r || last.x > b.max.x + r || last.y < b.min.y - r || last.y > b.max.y + r || last.z < b.min.z - 100 || last.z > b.max.z + r) boxes.push_back(b);
     // Fire and laser gates are nothing solid.
     std::vector<Aabb> live;
     for (const Entity& e : world_->entities())
@@ -757,6 +749,19 @@ void Game::unlockSafePlace() {
         const Aabb who{at - Vec3{r, r, 0}, at + Vec3{r, r, kStandHeight}};  // a search lets him out on any side, too
         return std::any_of(live.begin(), live.end(), [&](const Aabb& b) { return b.overlaps(who); });
     };
+    // Whoever fell in the fire itself was somewhere else before.
+    size_t end = lately_.size();
+    while (end > 0 && burns(lately_[end - 1].feet)) --end;
+    if (end == 0) return;
+    const size_t count = end--;
+    const Vec3 last = lately_[end].feet;
+    NavOptions open;
+    open.maxDrop = 320;
+    NavOptions now = open;
+    // Not what he leaned against as he fell: a search does not end inside of anything.
+    std::vector<Aabb> boxes;
+    for (const Aabb& b : solids_->obstacles(Mover::Player))
+        if (last.x < b.min.x - r || last.x > b.max.x + r || last.y < b.min.y - r || last.y > b.max.y + r || last.z < b.min.z - 100 || last.z > b.max.z + r) boxes.push_back(b);
     boxes.insert(boxes.end(), live.begin(), live.end());
     now.obstacles = boxes.data(), now.obstacleCount = boxes.size();
     NavScratch scratch;
@@ -788,14 +793,15 @@ void Game::unlockSafePlace() {
     // Where the path data know of no way at all they cannot tell.
     if (!leads(safePlace_, open) || leads(safePlace_, now)) return;
     // Once past the gate he stayed there: few searches find the first place, which counts in a large level.
-    size_t shut = 0, end = lately_.size() - 1;
+    size_t shut = 0;
     while (shut < end) {
         const size_t middle = (shut + end) / 2;
         if (leads(lately_[middle].feet, now)) end = middle;
         else shut = middle + 1;
     }
-    for (; end < lately_.size(); ++end) {
+    for (; end < count; ++end) {
         const Step& s = lately_[end];
+        if (burns(s.feet)) continue;
         Contact c;
         if (LevelSolids::Query(*solids_, Mover::Player, world_->player()).deepest(body, s.feet, 3, c)) continue;
         safePlace_ = s.feet, safeYaw_ = s.yaw, safeOn_ = kNoEntity;
