@@ -265,6 +265,8 @@ private:
         float under = 0, expected = 0;  // seconds on the way
         std::string clip, then;  // what it plays, and after that
         bool loop = false, played = false;
+        bool way = false;        // a clip that carries it over things, see startWay
+        std::string begun;       // the clip of a step that did not wait for its end
         std::string focus;
         bool trigger = false;
     } told_;
