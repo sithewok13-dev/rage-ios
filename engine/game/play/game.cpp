@@ -1133,6 +1133,21 @@ void Game::draw(DynamicFrame& frame) {
             const Vec3 tip = transformPoint(held, tagTransform(*muzzle, held_->model.skeleton, joints_).translation);
             sprite(tip, 3 + 9 * gun_.charge(), {0.45f, 1, 0.75f, 0.9f}, DynamicFrame::ViewModel), sprite(tip, 2 + 4 * gun_.charge(), {1, 1, 1, 1}, DynamicFrame::ViewModel);
         }
+    if (upgraded_.laser && m.glow != kNone && !gun_.reloading())
+        if (const JointTag* muzzle = held_->model.def.tag("_info", "muzzle")) {
+            const Vec3 tip = transformPoint(held, tagTransform(*muzzle, held_->model.skeleton, joints_).translation), way = forwardFromAngles(v.yaw, v.pitch);
+            TraceHit wall;
+            Vec3 end = v.eye + way * gun.range;
+            if (solids_->trace(v.eye, end, kShotContents, wall)) end = wall.position - way * 2;
+            for (const std::unique_ptr<Bandit>& b : bandits_) {
+                // On somebody it is closer; near enough is good enough for a dot.
+                const float along = dot(b->chest() - v.eye, way);
+                if (along > 0 && along < length(end - v.eye) && !b->dead() && length(v.eye + way * along - b->chest()) < 20) end = v.eye + way * (along - 12);
+            }
+            const Vec3 d = end - tip;
+            if (const float l = length(d); l > 1) frame.add(m.streak, matrix(tip, along(d), {l, 0.35f, 0.35f})).tint = {1, 0.12f, 0.08f, 0.35f};
+            sprite(end, clampf(length(end - v.eye) * 0.004f, 1.2f, 8), {1, 0.15f, 0.1f, 1}, DynamicFrame::World);
+        }
     if (muzzleFlash_ > 0 && m.glow != kNone && gun.shine != WeaponDef::Shine::None)
         if (const JointTag* muzzle = held_->model.def.tag("_info", "muzzle")) {
             const Vec3 tip = transformPoint(held, tagTransform(*muzzle, held_->model.skeleton, joints_).translation);
