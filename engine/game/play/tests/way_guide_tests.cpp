@@ -297,4 +297,8 @@ TEST(what_is_closed_counts_only_once_it_stays_so) {
     CHECK(stays.look({}, all, {2000, 0, 0}, {-600, 300, 0}, 0.5f).empty());
     for (int i = 0; i < 10; ++i) stays.look(way, all, goal, {-60, 0, 0}, 0.5f);
     CHECK(stays.look({}, {other}, goal, {-600, 300, 0}, 0.5f).empty());
+    // Whoever fell before it and wakes up elsewhere is led there again.
+    for (int i = 0; i < 10; ++i) stays.look(way, all, goal, {-60, 0, 0}, 0.5f);
+    stays.forget();
+    CHECK(stays.look({}, all, goal, {-600, 300, 0}, 0.5f).empty());
 }

@@ -16,6 +16,9 @@ constexpr float kTakeReach = 120;         // of the use button, for things on ta
 constexpr float kDoorReach = 110;
 constexpr float kClutter = 50;            // what stands around on a counter does not matter
 constexpr float kCounter = 100;           // nor does what keeps the player from climbing onto it
+constexpr float kInSight = 400;          // so near the goal nobody has to be led out of anything
+constexpr float kInTheThing = 60;         // what the goal is in may reach that far
+constexpr float kLookAbout = 3;           // seconds that somebody has who goes on with a saved game
 constexpr float kSaveEvery = 60;          // seconds
 constexpr float kFitToGoOn = 0.4f;         // of the health
 constexpr float kGetOffSpeed = 150;       // units per second
@@ -200,6 +203,7 @@ void Game::beginStory() {
         if (GameAssets::Car* kind = key.empty() ? nullptr : assets_.carFor(key)) parked_.push_back({e.id, std::make_unique<Car>(*kind, assets_.solids.model())});
     }
     saveWish_ = true;
+    if (health_ > 0) sparedFor_ = kLookAbout;
 }
 
 void Game::stepParked() {
@@ -412,11 +416,17 @@ void Game::findWay() {
         if (l.forGood) shut.push_back(l.box);
     const size_t firm = shut.size();
     for (const auto& k : locks.keys) shut.push_back(k.first);
-    guide_.locked(std::move(shut), firm);
-    const auto planFrom = [&](Vec3 from) { guide_.plan(assets_.roads, assets_.nav, from, wayTo_, driving(), ground, solids_->ladders(), narrow, parked, walls); };
-    const auto plan = [&] { planFrom(motion_.feet); };
-    plan();
-    if (leaveShed()) planFrom(wayOut_.back()), guide_.begin(motion_.feet, wayOut_, ground);
+    const auto planPast = [&](const std::vector<Aabb>& beyond, const Vec3* from = nullptr) {
+        std::vector<Aabb> all = beyond;
+        all.insert(all.end(), shut.begin(), shut.end());
+        guide_.locked(std::move(all), beyond.size() + firm);
+        guide_.plan(assets_.roads, assets_.nav, from ? *from : motion_.feet, wayTo_, driving(), ground, solids_->ladders(), narrow, parked, walls);
+    };
+    const auto plan = [&] { planPast({}); };
+    if (assets_.roads.empty() && !driving()) planPast(gatesToAvoid());
+    else plan();
+    if (leaveShed()) planPast({}, &wayOut_.back()), guide_.begin(motion_.feet, wayOut_, ground);
+    if (assets_.roads.empty() && !driving()) lookForGates(narrow);
     if (assets_.roads.empty() && !driving()) {
         // A key that lies about comes before the door that it is for.
         const Entity* key = world_->get(wayKey_);
@@ -566,6 +576,54 @@ EntityId Game::leverOnTheWay() const {
     return best;
 }
 
+std::vector<Aabb> Game::gatesToAvoid() {
+    if (!switchesKnown_) {
+        switchesKnown_ = true;
+        for (const Entity& e : world_->entities())
+            if (e.fields.find("scriptObject.playerClip")) switches_.push_back(e.id);
+    }
+    std::vector<EntityId> closed;
+    for (const EntityId id : switches_)
+        if (const Entity* e = world_->get(id); e && Openers::gateOf(*world_, *e)) closed.push_back(id);
+    // Whatever was found out holds until a gate opens or closes, and that there is no other way only around here.
+    if (closed != beyond_.closed || lengthSq(wayTo_ - beyond_.goal) > 1 || (beyond_.noOther && length(motion_.feet - beyond_.from) > 800)) beyond_ = {std::move(closed), {}, wayTo_, motion_.feet, false, 0};
+    std::vector<Aabb> out;
+    for (const EntityId id : beyond_.avoided) out.push_back(solids_->boxOf(Openers::gateOf(*world_, *world_->get(id))->id));
+    return out;
+}
+
+void Game::lookForGates(const std::vector<Aabb>& closed) {
+    if (beyond_.closed.empty() || beyond_.noOther || !guide_.known() || --beyond_.wait > 0) return;
+    beyond_.wait = 6;
+    const auto walks = [&](Vec3 to, const std::vector<Aabb>& round) {
+        NavOptions options;
+        options.snapDistance = 200;
+        options.moves = kNavDefaultMoves | navMoveBit(NavMove::Door) | navMoveBit(NavMove::Stairs);
+        options.obstacles = round.data(), options.obstacleCount = round.size();
+        NavPath path;
+        return assets_.nav.findPath(motion_.feet, to, options, wayScratch_, path) && path.complete;
+    };
+    // One at a time, as each takes a while.
+    for (size_t i = 0; i < beyond_.avoided.size(); ++i)
+        if (walks(world_->get(beyond_.avoided[i])->origin, closed)) {
+            beyond_.avoided.erase(beyond_.avoided.begin() + std::ptrdiff_t(i)), beyond_.wait = 0;
+            return;
+        }
+    const std::vector<Aabb> onTheWay = guide_.closed();
+    for (const EntityId id : beyond_.closed) {
+        const Entity& e = *world_->get(id);
+        const Aabb box = solids_->boxOf(Openers::gateOf(*world_, e)->id);
+        if (!box.valid() || std::none_of(onTheWay.begin(), onTheWay.end(), [&](const Aabb& b) { return b.overlaps(box); })) continue;
+        if (std::find(beyond_.avoided.begin(), beyond_.avoided.end(), id) != beyond_.avoided.end()) continue;
+        if (openers_.find(*world_, e, motion_.feet) != kNoEntity || walks(e.origin, closed)) continue;
+        std::vector<Aabb> round{box};
+        for (const EntityId other : beyond_.avoided) round.push_back(solids_->boxOf(Openers::gateOf(*world_, *world_->get(other))->id));
+        beyond_.avoided.push_back(id), beyond_.wait = 0;
+        if (!walks(wayTo_, round)) beyond_.noOther = true, beyond_.avoided.clear(), beyond_.from = motion_.feet;
+        return;
+    }
+}
+
 Game::Locks Game::locksOnTheWay() const {
     Locks out;
     const std::deque<Entity>& all = world_->entities();
@@ -618,6 +676,8 @@ bool Game::leaveShed() {
     const Vec3 feet = motion_.feet;
     if (driving() || assets_.roads.empty() || assets_.nav.empty()) return wayOut_.clear(), false;
     const auto away = [&](Vec3 p) { return std::hypot(p.x - feet.x, p.y - feet.y); };
+    // The goal is before him already. It may be inside of a gate or a chest, so the last bit does not count.
+    if (const float left = length(wayTo_ - feet); left < kInSight && (left < kInTheThing || wayIsFree(solid, {feet, lerp(wayTo_, feet, kInTheThing / left)}, kInSight))) return wayOut_.clear(), false;
     // On to the next corner as soon as nothing is between him and it, or he would have to go back to one that he cut.
     while (!wayOut_.empty() && (away(wayOut_.front()) < 30 || (wayOut_.size() > 1 && away(wayOut_[1]) < 130 && wayIsFree(solid, {feet, wayOut_[1]})))) wayOut_.erase(wayOut_.begin());
     if (!wayOut_.empty() && away(wayOut_.front()) > 200) wayOut_.clear();

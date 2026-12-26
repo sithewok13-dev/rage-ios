@@ -435,6 +435,10 @@ private:
         bool on(const std::vector<Vec3>& line, bool forGood) const;  // whether it leads through another one; or one that never opens
     };
     Locks locksOnTheWay() const;
+    // The arrow rather leads through a gate that may open by itself than through one that only a switch opens which the
+    // player cannot get to. Which ones those are is found out bit by bit.
+    std::vector<Aabb> gatesToAvoid();
+    void lookForGates(const std::vector<Aabb>& closed);
     bool floorAt(Vec3 at, float& height) const;
     bool leaveShed();
     bool drive(const GameInput& in);  // false when the player got out
@@ -540,7 +544,8 @@ private:
     Inventory inventory_;
     LootTables loot_;
     std::set<EntityId> containers_;                       // that have not been opened
-    std::vector<Projectile> flying_;
+    std::vector<Projectile> flying_, launched_;
+    bool fliesNow_ = false;  // each has its turn: what it launches joins them only afterwards
     std::vector<std::pair<EntityId, ClipVolume>> waters_;  // that a current can go through; read when it first does
     bool watersKnown_ = false;
     uint64_t soundOwner_ = 0;
@@ -627,6 +632,16 @@ private:
     EntityId wayLever_ = kNoEntity, wayOpener_ = kNoEntity, wayNoCar_ = kNoEntity;
     EntityId wayDoor_ = kNoEntity, wayDoorFor_ = kNoEntity;  // one on the way that somebody has to open
     Openers openers_;
+    NavScratch wayScratch_;
+    bool switchesKnown_ = false;
+    std::vector<EntityId> switches_;
+    struct Beyond {
+        std::vector<EntityId> closed, avoided;  // by their switches
+        Vec3 goal, from;
+        bool noOther = false;
+        int wait = 0;  // so many times more until it looks again
+    };
+    Beyond beyond_;
     bool bound_ = false;
     struct Cinematic {
         EntityId camera = kNoEntity;

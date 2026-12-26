@@ -21,10 +21,10 @@
 namespace rage::game {
 namespace {
 
+constexpr float kApart = 45;  // between two turrets
 constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr size_t kMostSentries = 16;
 constexpr float kPutAt = 75, kPickUpFrom = 90;  // units in front of the player
-constexpr float kBetween = 45;
 constexpr float kGoneAfter = 12;                // seconds that a wreck lies there
 constexpr float kStray = 0.012f;                // radians
 constexpr float kLoud = 900;                    // how far off a sentry is heard
@@ -384,9 +384,9 @@ private:
         case Kind::Bot: {
             Vec3 spot;
             if (placed_.size() >= kMostSentries || !room(g, def.kind == Kind::Bot ? kContentsMonsterClip : kContentsMoveableClip, spot)) return noRoom(g);
-            // Nor into another one.
-            for (const std::unique_ptr<Placed>& p : placed_)
-                if (length(p->motion.feet - spot) < kBetween) return noRoom(g);
+            // Not into another one.
+            for (const auto& other : placed_)
+                if (def.kind == Kind::Turret && !other->bot() && length(other->motion.feet - spot) < kApart) return noRoom(g);
             if (!g.spend(def.item, 1)) return false;
             Placed& p = put(g, def, spot, g.yaw());
             if (boostLeft_ > 0) p.power = boost_;

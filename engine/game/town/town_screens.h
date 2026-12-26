@@ -1,5 +1,6 @@
 // The screens a town has: see screen.h for how they are shown.
 #pragma once
+#include <array>
 #include <functional>
 #include <memory>
 #include <random>
@@ -10,6 +11,7 @@
 #include "engine/game/town/fillet.h"
 #include "engine/game/town/screen.h"
 #include "engine/game/town/shop.h"
+#include "engine/game/town/strum.h"
 
 namespace rage::game {
 
@@ -80,5 +82,11 @@ struct TableRules {
 TableRules readTable(const Field& entity);
 std::unique_ptr<Screen> makeDiceScreen(const Purse& purse, TableRules rules, uint32_t seed);
 std::unique_ptr<Screen> makeFilletScreen(const Purse& purse, TableRules rules, uint32_t seed);
+struct StrumSounds {
+    std::array<std::string, Strum::kNotes> notes;
+    std::string miss, round;
+};
+StrumSounds readStrum(const Field& entity);
+std::unique_ptr<Screen> makeStrumScreen(const Purse& purse, TableRules rules, StrumSounds sounds, uint32_t seed);
 
 }  // namespace rage::game

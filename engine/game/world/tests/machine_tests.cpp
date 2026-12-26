@@ -182,6 +182,26 @@ TEST(a_save_from_before_the_script_is_taken_up) {
     CHECK(number(r, "ran") == 11);
 }
 
+// What the script writes last came later than the rest; after it only the entity's two flags follow.
+TEST(a_save_from_before_the_script_led_people_loads) {
+    const std::string level = entity("world", "idWorldspawn", ""), text = "float ran; void main() { ran = 7; }";
+    Rig a;
+    useLevelScript(a.world, text);
+    CHECK(a.load(level));
+    a.steps(5);
+    StateIo out;
+    the(a, "world").logic->state(out);
+    std::vector<uint8_t> bytes = out.bytes();
+    bytes.resize(bytes.size() - 4);  // nobody was told anything: only their number
+    bytes.push_back(1), bytes.push_back(1);
+    Rig b;
+    useLevelScript(b.world, text);
+    CHECK(b.load(level));
+    StateIo in(bytes);
+    the(b, "world").logic->state(in);
+    CHECK(!in.failed() && in.left() == 2 && number(b, "ran") == 7);
+}
+
 TEST(people_get_their_orders_by_name) {
     Rig r;
     useLevelScript(r.world, "float done; void go( entity a, entity b ) { $guard.action_StartAnim( \"wave\", true, true ); done = 1; $guard.action_MoveToEntity( $spot, 0 ); $guard.action_LoopAnim( \"idle\", 2000 ); done = 2; }");
