@@ -26,6 +26,7 @@
 #include "engine/game/play/projectile.h"
 #include "engine/game/play/target.h"
 #include "engine/game/play/way_guide.h"
+#include "engine/game/play/weapon_upgrades.h"
 #include "engine/game/story/people.h"
 #include "engine/game/vehicle/chase_camera.h"
 #include "engine/game/vehicle/vehicle_model.h"
@@ -225,6 +226,7 @@ public:
     std::vector<OpenJob> openJobs() const;
     // Returns how many were taken. `quiet`: without a message and a sound.
     int give(const std::string& item, int count = 1, bool quiet = false);
+    bool readArm(const std::string& weapon, WeaponDef& out, const std::string& ammo, Upgraded* upgraded = nullptr) const;  // with the player's upgrades of it
     bool spend(const std::string& item, int count);  // false if there are not enough
     bool selectWeapon(const std::string& name);      // puts the other one away first
     bool selectAmmo(const std::string& ammo);        // for the weapon in hand; false if there is none or it does not fit
@@ -402,6 +404,7 @@ private:
     std::vector<std::pair<EntityId, ClipVolume>> waters_;  // that a current can go through; read when it first does
     bool watersKnown_ = false;
     uint64_t soundOwner_ = 0;
+    Upgraded upgraded_;  // the gun in the hand
     std::string switchTo_, throwing_;
     EntityId lockOn_ = kNoEntity;
     float lock_ = 0, barrelAt_ = 0, barrelSpeed_ = 0;

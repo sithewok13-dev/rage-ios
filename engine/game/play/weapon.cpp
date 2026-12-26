@@ -143,6 +143,8 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
         out.locks = !ammo->list("lockableTypes").empty();
     }
     out.changingParts = out.hiddenParts;
+    for (const Field& f : w->children)
+        if (f.block && f.key.find("MD6Info") != std::string::npos) addParts(out.changingParts, f.names("meshesHiddenWithUpgrade"));
     addParts(out.changingParts, out.loadedParts);
     for (const WeaponDef::Load& l : out.loads)
         if (const Field* other = out.handsModel.empty() ? nullptr : edit(decls, "ammo", l.ammo))
@@ -201,7 +203,7 @@ Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
     Result r;
     wait_ = std::max(0.0f, wait_ - dt);
     heat_ = std::max(0.0f, heat_ - def_.spreadMax * 2 * dt);
-    const float zoom = aim && (!reloading() || (def_.boltAction && zoom_ > 0)) && def_.zoomFov > 0 ? 1.0f : 0.0f;
+    const float zoom = aim && (!reloading() || (def_.boltAction && def_.clipSize == 1 && zoom_ > 0)) && def_.zoomFov > 0 ? 1.0f : 0.0f;
     if (!aim) scope_ = 0;
     if (!def_.scopes.empty()) {
         const WeaponDef::Scope& s = def_.scopes[scope_];
