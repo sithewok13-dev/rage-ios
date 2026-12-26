@@ -25,8 +25,8 @@ struct Operator {
 };
 constexpr Operator kOperators[kKinds] = {{"||", 1}, {"&&", 2}, {"==", 3}, {"!=", 3}, {"<", 4}, {"<=", 4}, {">", 4}, {">=", 4}, {"+", 5}, {"-", 5}, {"*", 6}, {"/", 6}};
 
-const char* const kSystem[] = {"trigger", "wait", "waitframe", "random", "print", "println"};
-const char* const kMethods[] = {"remove", "hide", "show", "time", "acceltime", "deceltime", "rotateonce", "on", "off", "setsoundshader", "setlooping"};
+const char* const kSystem[] = {"trigger", "wait", "waitframe", "random", "print", "println", "islayeractive"};
+const char* const kMethods[] = {"remove", "hide", "show", "time", "acceltime", "deceltime", "rotateonce", "on", "off", "setsoundshader", "setlooping", "setnonlooping"};
 
 template <size_t N>
 bool known(const char* const (&list)[N], const std::string& name) {
@@ -481,6 +481,8 @@ private:
                         else if (Entity* e = world.get(on.thing); e && e->active) method(world, *e, what, with);
                     } else if (what == "random") {
                         push(numberOf(world.random(0, float(with[0].number))));
+                    } else if (what == "islayeractive") {
+                        push(numberOf(world.layerOn(with[0].text) ? 1 : 0));
                     } else {
                         push(numberOf(0));
                         if (what == "trigger") world.activate(with[0].thing, with[1].thing);
