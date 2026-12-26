@@ -637,9 +637,12 @@ int main(int argc, char** argv) {
         const HudState hud = s.game->hud();
         if (fight && hud.clip + hud.reserve > 0 && s.bot->nearest(true)) {
             stoodAt = feet, stoodSince = now;
-            return s.step(s.bot->toward(to));
+            GameInput in = s.bot->toward(to);
+            in.crouch |= s.game->wayLow();
+            return s.step(in);
         }
         GameInput in = s.bot->straight(to);
+        in.crouch = s.game->wayLow();
         if (length(feet - stoodAt) > 40) stoodAt = feet, stoodSince = now, tries = 0;
         else if (now - stoodSince > 2 && ++tries % 3 == 0) upSince = stoodSince = now;
         else if (now - stoodSince > 2) aside = -aside, asideUntil = now + 0.9, stoodSince = now, in.jump = true;

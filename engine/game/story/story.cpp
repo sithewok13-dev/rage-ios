@@ -540,9 +540,10 @@ std::string Story::behind(World& world, std::set<std::string> front) {
         seen.insert(front.begin(), front.end());
         for (const Entity& e : world.entities()) {
             if (!e.active || seen.count(lowerName(e.name))) continue;
-            if (std::none_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return front.count(lowerName(t)) != 0; })) continue;
+            const bool screen = e.className == "idGuiEntity" && e.fields.boolean("usable") && front.count(lowerName(e.fields.text("target"))) != 0;  // perhaps not yet
+            if (!screen && std::none_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return front.count(lowerName(t)) != 0; })) continue;
             if (e.className == "idAnimatedInteractable") continue;  // the makers' own way out, inside the walls
-            if (e.clip || world.promptOf(e)) return e.name;
+            if (screen || e.clip || world.promptOf(e)) return e.name;
             before.insert(lowerName(e.name));
         }
         front = std::move(before);
