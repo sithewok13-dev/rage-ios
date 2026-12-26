@@ -78,6 +78,7 @@ public:
         Type type;
         int side = 0, place = 0;  // of the card that this is about
         int target = -1, value = 0;
+        std::string card = {};    // Laid: its name
     };
 
     // `first`: the side that begins; anything else: a toss.
@@ -101,7 +102,7 @@ public:
 
 private:
     using Side = std::array<std::optional<Card>, kCardPlaces>;
-    void tell(Event::Type type, int side, int place, int target = -1, int value = 0) { events_.push_back({type, side, place, target, value}); }
+    void tell(Event::Type type, int side, int place, int target = -1, int value = 0) { events_.push_back({type, side, place, target, value, {}}); }
     bool chance(int percent) { return int(rng_() % 100) < percent; }
     int boost(int side, int place, bool health) const;
     void begin(int side);

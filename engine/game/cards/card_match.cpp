@@ -94,6 +94,7 @@ void CardMatch::put(int side, int place, CardDef def) {
     c.def = std::move(def);
     table_[size_t(side)][size_t(place)] = std::move(c);
     tell(Event::Type::Laid, side, place);
+    events_.back().card = table_[size_t(side)][size_t(place)]->def.name;
     settle();
 }
 
