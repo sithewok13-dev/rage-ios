@@ -16,6 +16,9 @@ constexpr float kTakeReach = 120;         // of the use button, for things on ta
 constexpr float kDoorReach = 110;
 constexpr float kClutter = 50;            // what stands around on a counter does not matter
 constexpr float kCounter = 100;           // nor does what keeps the player from climbing onto it
+constexpr float kInSight = 400;          // so near the goal nobody has to be led out of anything
+constexpr float kInTheThing = 60;         // what the goal is in may reach that far
+constexpr float kLookAbout = 3;           // seconds that somebody has who goes on with a saved game
 constexpr float kSaveEvery = 60;          // seconds
 constexpr float kFitToGoOn = 0.4f;         // of the health
 constexpr float kGetOffSpeed = 150;       // units per second
@@ -196,6 +199,7 @@ void Game::beginStory() {
         if (GameAssets::Car* kind = key.empty() ? nullptr : assets_.carFor(key)) parked_.push_back({e.id, std::make_unique<Car>(*kind, assets_.solids.model())});
     }
     saveWish_ = true;
+    if (health_ > 0) sparedFor_ = kLookAbout;
 }
 
 void Game::stepParked() {
@@ -581,6 +585,8 @@ bool Game::leaveShed() {
     const Vec3 feet = motion_.feet;
     if (driving() || assets_.roads.empty() || assets_.nav.empty()) return wayOut_.clear(), false;
     const auto away = [&](Vec3 p) { return std::hypot(p.x - feet.x, p.y - feet.y); };
+    // The goal is before him already. It may be inside of a gate or a chest, so the last bit does not count.
+    if (const float left = length(wayTo_ - feet); left < kInSight && (left < kInTheThing || wayIsFree(solid, {feet, lerp(wayTo_, feet, kInTheThing / left)}, kInSight))) return wayOut_.clear(), false;
     // On to the next corner as soon as nothing is between him and it, or he would have to go back to one that he cut.
     while (!wayOut_.empty() && (away(wayOut_.front()) < 30 || (wayOut_.size() > 1 && away(wayOut_[1]) < 130 && wayIsFree(solid, {feet, wayOut_[1]})))) wayOut_.erase(wayOut_.begin());
     if (!wayOut_.empty() && away(wayOut_.front()) > 200) wayOut_.clear();
