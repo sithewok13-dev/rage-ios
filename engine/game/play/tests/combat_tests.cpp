@@ -399,3 +399,27 @@ TEST(combat_is_the_same_every_time) {
     }
     CHECK(logs[0].size() > 5 && logs[0] == logs[1]);
 }
+
+// A gate falls shut behind the player for good. Dying in the fight behind it must not lead to the outside.
+TEST(the_dead_do_not_stand_up_behind_a_shut_gate) {
+    Rig r;
+    floorPaths(r, {});
+    const auto was = r.assets.shapes;
+    r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> {
+        return name == "test/gate" ? makeShape(boxes({{{-10, -2100, 0}, {10, 2100, 200}, 0x1}})) : was(name);
+    };
+    for (const bool shut : {false, true}) {
+        CHECK(r.start(entity("gate", "idDynamicEntity", at(300, 0, 0) + "hide = true; clipModelInfo = { clipModelName = \"test/gate\"; }")));
+        r.run(5);  // a quiet place
+        for (int i = 1; i <= 5; ++i) r.game->placePlayer({150.f * float(i), 0, 1}, 0), r.run(1);
+        r.game->world().setHidden(r.game->world().find("gate")->id, !shut);
+        r.run(0.1);
+        r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+        r.run(0.1);
+        r.game->respawn();
+        const float x = r.game->playerFeet().x;
+        CHECK(shut ? x > 320 && x < 500 : x < 100);
+        r.run(0.1);
+        CHECK(r.logged("the way back is shut") == int(shut));
+    }
+}

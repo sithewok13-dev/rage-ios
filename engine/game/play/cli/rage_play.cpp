@@ -83,6 +83,7 @@ const char* kUsage =
     "  drive ENTITY|X,Y,Z [SECONDS]  along the roads, until it is there\n"
     "  ride ENTITY|X,Y,Z SECONDS   the same, but only for so long\n"
     "  thumb CLUMSY BOOST          how the bot drives: 0 to 1, and 0 or 1\n"
+    "  visitmap MAP                into that level, whatever the story says of it\n"
     "  travel [MAP]                use the way out in front; the next level loads\n"
     "  resume                      save, go on from the file, and compare\n"
     "  away                        the same at once, as when the app is left in the middle of a fight\n"
@@ -803,7 +804,7 @@ int main(int argc, char** argv) {
                     if (const float d = length(o.at - s.game->playerFeet()); d < most)
                         std::printf("          %s %s, %s %s, health %.0f at (%.0f %.0f %.0f), %.0f away\n", o.name.c_str(), states[int(o.state)], minds[int(o.mind)], o.attack.c_str(), double(o.health), double(o.at.x),
                                     double(o.at.y), double(o.at.z), double(d));
-            } else if (c == "send") {
+            } else if (c == "visitmap") {
                 if (const std::string name = word(); !cars->start(*s.game, name)) fail("send " + name);
             } else if (c == "chase") {
                 const std::string name = word();
@@ -868,8 +869,15 @@ int main(int argc, char** argv) {
                 s.step({});
                 if (!s.bot->arrived(p, 60)) fail("walk " + name + ": did not arrive"), s.state();
             }
-        } else if (c == "travel") {
+        } else if (c == "travel" || c == "visitmap") {
             const std::string map = word();
+            if (c == "visitmap") {
+                if (!s.campaign) {
+                    fail("visitmap: only in the campaign");
+                    continue;
+                }
+                s.campaign->story().goTo(map, "");
+            } else {
             double end = s.game->seconds() + 10;
             // Look about for the sign that has the button.
             while (s.campaign && !s.game->leaving() && s.game->seconds() < end) {
@@ -894,6 +902,7 @@ int main(int argc, char** argv) {
             if (!s.campaign || !s.game->leaving()) {
                 fail("travel"), s.state();
                 continue;
+            }
             }
             s.campaign->leave(*s.game);
             // As if the program ended on the way.
