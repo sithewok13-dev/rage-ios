@@ -569,7 +569,7 @@ bool Bandit::burst(Game& game, float dt) {
     pause_ -= dt;
     burst_ -= dt;
     if (pause_ > 0 || !sees_ || std::fabs(std::remainder(yaw - yaw_, 2 * kPi)) > 0.25f) return true;
-    if (burst_ <= 0 && !mayShoot(game)) return pause_ = 0.3f, true;
+    if ((burst_ <= 0 || firing_ <= 0) && !mayShoot(game)) return pause_ = 0.3f, true;
     if (burst_ <= -weapon_.pauseMax) burst_ = game.random(weapon_.burstMin, weapon_.burstMax);  // the next burst
     fire(game);
     firing_ = 0.6f;
