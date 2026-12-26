@@ -29,6 +29,11 @@ public:
     // Some roads run through the corner of an invisible wall. Who drives takes another one, unless that is far longer.
     void avoid(const std::function<bool(Vec3 a, Vec3 b)>& walled);
 
+    // Wide roads have rocks in the middle, and the line between two of their points may run through one. It is led round
+    // them, as far to the side as the road is wide. `ground` moves a point onto the ground near it, or says that there is
+    // none. Roads for people stay as they are. Returns how many places; call it before avoid().
+    int bend(const std::function<bool(Vec3 a, Vec3 b)>& free, const std::function<bool(Vec3& p)>& ground);
+
     bool empty() const { return roads_.empty(); }
     const std::vector<Road>& roads() const { return roads_; }
 

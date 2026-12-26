@@ -29,6 +29,7 @@ constexpr int kSearch = 800;                 // rays a step for the way over the
 constexpr float kLineAbove = 350, kLineWide = 70;  // the floor below the end of a zipline; how near one has to be
 constexpr float kBlockedNear = 250;
 constexpr float kNearGoal = 1500;         // closer than that it points straight at it
+constexpr float kPlatform = 220;  // half as wide as one that takes a vehicle
 constexpr float kShortDrop = 130;
 constexpr float kLongRound = 4000;       // indoors, a way that may have been taken round a gap in the paths
 constexpr float kUnsure = 8;               // seconds that it shows no way until that is known. Guess
@@ -352,6 +353,8 @@ void Game::stepStory(const GameInput& in) {
         car_->trail.step(car_->vehicle);
         for (const VehicleEvent& e : car_->vehicle.takeEvents()) car_->events.push_back(e);
     }
+    // A lift takes it along.
+    if (Vec3 by; car_ && solids_->lifts(car_->vehicle.middle(), by)) car_->vehicle.shift(by);
     if (ticks_ % 30 == 1) findCar(), findWay(), stepParked();
     floorWay_.step(motion_.feet, kSearch);
     tellNews();
@@ -440,7 +443,7 @@ void Game::findWay() {
             return wayDoorBox_.valid() && box.valid() && lengthSq(box.min - wayDoorBox_.min) + lengthSq(box.max - wayDoorBox_.max) < 1;
         };
         if ((std::find(locks.doors.begin(), locks.doors.end(), wayDoor_) == locks.doors.end() && !stays(wayDoor_)) || wayDoorFor_ != o.entity) wayDoor_ = kNoEntity;
-        const Entity* opener = key || wayDoor_ == kNoEntity ? nullptr : world_->get(openers_.find(*world_, *world_->get(wayDoor_), motion_.feet));
+        const Entity* opener = key || wayDoor_ == kNoEntity ? nullptr : world_->get(openerOf(*world_->get(wayDoor_)));
         wayOpener_ = opener ? opener->id : kNoEntity;
         if (opener) key = opener;
         if (key) way_ = wayTo_ = opener && opener->clipBounds.valid() ? opener->clipBounds.center() : key->origin, plan();
@@ -596,6 +599,15 @@ void Game::addPassages() {
             if (low && high) world_->passages().push_back({low->origin, high->origin, kLineWide, e.id});
         }
     }
+    // Platforms of the level's script that go between two places, each with several consoles.
+    for (const Entity& e : world_->entities()) {
+        const std::string bottom = e.fields.text("scriptObject.e_bot_pos");
+        const Entity* const low = bottom.empty() ? nullptr : world_->find(bottom);
+        const Entity* const high = low ? world_->find(e.fields.text("scriptObject.e_top_pos")) : nullptr;
+        if (!high) continue;
+        for (const Entity& c : world_->entities())
+            if (sameName(c.fields.text("scriptObject.plat_ref"), e.name)) world_->passages().push_back({low->origin, high->origin, kPlatform, c.id});
+    }
 }
 
 // Whoever stands on a lift that is on the way has to set it going.
@@ -675,6 +687,15 @@ void Game::lookForGates(const std::vector<Aabb>& closed) {
     }
 }
 
+EntityId Game::openerOf(const Entity& door) const {
+    if (const EntityId lock = lockOn(door); lock != kNoEntity) return lock;
+    return openers_.find(*world_, door, motion_.feet);
+}
+
+EntityId Game::lockOn(const Entity& door) const {
+    return Openers::lockOn(*world_, door, [&](const std::string& item) { return inventory_.count(item) > 0; });
+}
+
 Game::Locks Game::locksOnTheWay() const {
     Locks out;
     const std::deque<Entity>& all = world_->entities();
@@ -695,7 +716,7 @@ Game::Locks Game::locksOnTheWay() const {
         } else if (d && d->locked() && d->state() == DoorLogic::State::Closed && !d->hasKey(*world_, e))
             if (const Aabb box = solids_->boxOf(e.id); box.valid()) {
                 if (const EntityId key = lying(e.fields.text("requiredKey")); key != kNoEntity) out.keys.push_back({box, key});
-                else out.shut.push_back({box, forGood(e, *d)}), out.doors.push_back(e.id);
+                else out.shut.push_back({box, forGood(e, *d) && lockOn(e) == kNoEntity}), out.doors.push_back(e.id);
             }
     return out;
 }

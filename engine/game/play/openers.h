@@ -7,6 +7,8 @@
 #include <string_view>
 #include <vector>
 
+#include <functional>
+
 #include "engine/game/world/world.h"
 
 namespace rage::game {
@@ -21,6 +23,11 @@ public:
     static const Entity* gateOf(World& world, const Entity& turned);
 
     const std::map<std::string, std::vector<std::string>>& functions() const { return functions_; }  // by what they open
+
+    // The locked doors that a lock hangs on which one grinds open: as a rule one.
+    static std::vector<EntityId> heldBy(World& world, const Entity& lock);
+    // And the other way round: the lock on this door, if `has` says that the player carries what it takes.
+    static EntityId lockOn(World& world, const Entity& door, const std::function<bool(const std::string& item)>& has);
 
 private:
     std::map<std::string, std::vector<std::string>> functions_;  // all lower case

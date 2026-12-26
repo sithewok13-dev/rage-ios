@@ -25,13 +25,12 @@ const char* const kMaps[] = {
     "game/wasteland1/sewer_level_07", "game/wasteland1/sewer_level_08", "game/wasteland1/sewer_level_09",
     "game/wasteland1/prison", "game/wasteland2/subway_town", "game/wasteland2/plaza", "game/wasteland2/power_surge",
     "game/wasteland2/mutantcave", "game/wasteland2/jackalcanyon", "game/wasteland2/authority_base", "game/wasteland2/distillery",
+    "game/wasteland2/wasteland2",
 };
 
-const std::pair<const char*, const char*> kParts[] = {
+const std::vector<std::pair<const char*, const char*>> kParts = {
     {"game/wasteland1/wasteland1", "large_regime_door"},  // the gate before the prison, and its console
     {"game/wasteland1/wasteland1", "usePrisonGateGui"},
-    {"game/wasteland2/wasteland2", "startAirship"},
-    {"game/wasteland2/wasteland2", "hideHud"},
 };
 
 constexpr int kMostSteps = 50000;     // of one thread before it has to wait for the next step of the world
@@ -134,10 +133,9 @@ public:
         for (const Entity& e : world.entities()) byName_.try_emplace(lowerName(e.name), e.id);
         for (const Program::Variable& g : p_.globals()) globals_.push_back(scriptConvert({}, g.type));
         if (p_.beginning() >= 0) spawnThread(world, p_.beginning(), kNoEntity, {});
-        if (!link_->whole) return;
         std::vector<EntityId> all;
         for (const Entity& e : world.entities())
-            if (e.active && !e.fields.text("scriptObject.type").empty()) all.push_back(e.id);
+            if (e.active && !e.fields.text("scriptObject.type").empty() && (link_->whole || (e.script && !byHand(e)))) all.push_back(e.id);
         for (EntityId id : all) create(world, id, false);
         for (EntityId id : all) init(world, id);
     }
@@ -269,11 +267,14 @@ public:
         uint8_t version = 4;  // 2 had no colours, 3 did not know what is no longer solid
         uint64_t hash = p_.hash();
         io.io(version), io.io(hash);
-        if (version < 2 || version > 4 || hash != p_.hash()) return io.fail();
+        // Of another text, as when only a part of the script used to be run. As long as nothing of it was going on, it
+        // begins as in a level that nobody ran it in yet.
+        const bool other = hash != p_.hash();
+        if (version < 2 || version > 4) return io.fail();
         io.io(ran_), io.io(lastThread_), io.io(held_), io.io(shade_);
         std::vector<Value> globals = globals_;
         valuesState(io, globals);
-        if (io.reading() && globals.size() != globals_.size()) return io.fail();
+        if (io.reading() && !other && globals.size() != globals_.size()) return io.fail();
         mapState(io, objects_, 9, [&](Object& o) {
             io.io(o.type), valuesState(io, o.members);
             if (o.type < 0 || size_t(o.type) >= p_.objects().size() || o.members.size() != p_.objects()[size_t(o.type)].members.size()) io.fail();
@@ -290,6 +291,12 @@ public:
         for (const Thread& t : threads_) n += !t.dead;
         n = io.count(n, 20);
         if (n > kMostThreads) return io.fail();
+        if (io.reading() && other) {
+            if (n || !objects_.empty() || io.failed()) return io.fail();
+            held_ = restored_ = false, lastThread_ = 0, shade_ = 0;
+            for (uint8_t skipped = 0; io.left() > 2 && !io.failed();) io.io(skipped);
+            return;
+        }
         std::list<Thread> threads;
         if (io.reading()) threads.resize(n);
         else for (const Thread& t : threads_) if (!t.dead) threads.push_back(t);

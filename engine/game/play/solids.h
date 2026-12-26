@@ -104,6 +104,16 @@ public:
     // Where somebody standing at `feet` is taken by what moved under it in the last follow(). False if nothing did.
     bool carried(Mover mover, const Capsule& c, Vec3 feet, Vec3& to) const;
 
+    // Where somebody standing at `feet` is taken by a lift or the like that came up against him in the last follow(). False
+    // if none did, or if there is no room there.
+    bool pushed(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to) const;
+
+    // Whether something has come to be there in the last follow() that was not before.
+    bool appeared() const { return appeared_; }
+    // The nearest place around where somebody fits who is stuck in something, best on the same thing as before. False if
+    // he is not stuck, or if there is none.
+    bool freePlace(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to) const;
+
     // The first thing on the way from a to b, bodies not included. `entity` tells which door or prop it was.
     Aabb boxOf(EntityId entity) const;  // of what is solid about a thing, in the world; not valid if nothing is
     EntityId under(const Capsule& c, Vec3 feet) const;  // the thing, not the level, that somebody stands on
@@ -119,6 +129,8 @@ public:
     // Those of the level itself and of the props present that stand still.
     const std::vector<Ladder>& ladders() const { return ladders_; }
     size_t movingCount() const { return items_.size(); }
+    // What carries a vehicle whose middle that is: by how much its lift has moved in the last step. False: nothing does.
+    bool lifts(Vec3 middle, Vec3& by) const;
     // The solid things within some distance, for a vehicle to bump into.
     void near(Vec3 at, float distance, std::vector<VehicleGround::Placed>& out) const;
 
@@ -130,6 +142,7 @@ private:
         Axis axis;
         Aabb box;  // in the world
         bool present = false, blocksPaths = false, solid = true, moves = false, seeksEnds = false, piece = false, changed = false;
+        bool pushes = false;  // takes along who is in its way; others go through him
         bool moved = false;  // in the last step, from here:
         Vec3 oldOrigin;
         Axis oldAxis;
@@ -145,6 +158,7 @@ private:
 
     const SolidWorld& world_;
     std::vector<Item> items_;
+    bool appeared_ = false;
     bool listed_ = false;  // the lists below are up to date but for what changes
     std::vector<Aabb> obstacles_[2], walls_;
     std::vector<Ladder> ladders_;

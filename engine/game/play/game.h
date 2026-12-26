@@ -295,6 +295,7 @@ public:
     bool readArm(const std::string& weapon, WeaponDef& out, const std::string& ammo, Upgraded* upgraded = nullptr) const;  // with the player's upgrades of it
     bool spend(const std::string& item, int count);  // false if there are not enough
     bool selectWeapon(const std::string& name);      // puts the other one away first
+    bool hasGunFor(const std::string& ammo) const;  // whether one of the player's takes it
     bool selectAmmo(const std::string& ammo);        // for the weapon in hand; false if there is none or it does not fit
     bool choose(const std::string& weapon, const std::string& ammo);  // both at once; no ammunition: what is in it
     // Weapons with all they can be loaded with, for a chooser.
@@ -436,6 +437,8 @@ private:
         bool on(const std::vector<Vec3>& line, bool forGood) const;  // whether it leads through another one; or one that never opens
     };
     Locks locksOnTheWay() const;
+    EntityId openerOf(const Entity& door) const;  // whom or what to go to for a door that only the mission opens
+    EntityId lockOn(const Entity& door) const;    // what hangs on it and can be ground open with what is in the bag
     // The arrow rather leads through a gate that may open by itself than through one that only a switch opens which the
     // player cannot get to. Which ones those are is found out bit by bit.
     std::vector<Aabb> gatesToAvoid();
@@ -467,6 +470,8 @@ private:
     const std::string& handsAlias(const std::string& alias) const;  // as this weapon calls it
     const Entity* container(Vec3 eye, Vec3 ahead) const;
     void take(const std::vector<LootItem>& items);
+    void shareRounds(std::vector<LootItem>& items);
+    std::string whereToBuyFor(const std::string& ammo) const;  // a hint, if these are the first rounds for a gun that is not there yet
     void handle(const Event& e);
     void showSpawned(const Entity& e);
     void listPickup(const Entity& e);  // if it is something to take
@@ -488,10 +493,14 @@ private:
     bool settled() const;
     void buryDead();
     void checkpoint();
+    void leaveDeadlyPlace();
     void addPassages();
     const Entity* gateAhead();
     EntityId blockedBy(const std::vector<Vec3>& line);
+    bool belowTheLevel() const;
+    void makeRoom();  // around the player, if he is stuck in something
     bool cutsOff(const Entity& mover) const;
+    bool atAnEdge() const;
     bool underGuns() const;
     void animateHands(float dt);
     void playHands(const std::string& alias, bool loop, float fade = 0.05f);
@@ -562,10 +571,15 @@ private:
     EntityId rideOn_ = kNoEntity;
     float rideSpeed_ = 0;
     Vec3 safePlace_;
-    int diedHere_ = 0;         // times since the last place to wake up at
     bool shutBehind_ = false;  // a door, for good; time to remember the place
     EntityId safeOn_ = kNoEntity;  // a lift for one; then safeLocal_ is the place on it
     Vec3 safeLocal_;
+    struct SafePlace {
+        Vec3 at, local;
+        EntityId on;
+        float yaw;
+    };
+    std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {
         Vec3 feet;
         float yaw;
@@ -575,6 +589,8 @@ private:
     std::vector<Vec3> wayOut_;   // corners still ahead, out of a trailer or the like
     uint64_t searchOut_ = 0;     // not again before this tick
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
+    int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred
+    bool stirred_ = false;  // has walked or jumped since he is back
     int fallen_ = 0;                          // times in the same fight
     float safeYaw_ = 0, deadFor_ = 0;
 

@@ -1,5 +1,8 @@
 #include "engine/game/world/game_level.h"
 
+#include <filesystem>
+#include <set>
+
 #include "engine/formats/bcm.h"
 #include "engine/formats/bmodel.h"
 #include "engine/formats/level.h"
@@ -42,11 +45,45 @@ ClipSource clipsFromGame(const GameData& game) {
     };
 }
 
+std::string withIncludes(const std::string& file, const std::function<bool(const std::string&, std::string&)>& read) {
+    constexpr size_t kMost = 64, kLargest = 4 << 20;
+    std::set<std::string> seen;
+    std::string out;
+    // Each file once; one that is missing is left out.
+    const std::function<void(const std::string&)> add = [&](const std::string& name) {
+        std::string text;
+        if (seen.size() >= kMost || !seen.insert(name).second || !read(name, text) || out.size() + text.size() > kLargest) return;
+        for (size_t at = 0; at < text.size();) {
+            const size_t end = std::min(text.find('\n', at), text.size());
+            const std::string line = text.substr(at, end - at);
+            at = end + 1;
+            const size_t from = line.find_first_not_of(" \t"), open = line.find('"'), close = open == std::string::npos ? open : line.find('"', open + 1);
+            if (from == std::string::npos || line.compare(from, 8, "#include") != 0 || close == std::string::npos) {
+                out += line, out += '\n';
+                continue;
+            }
+            const std::filesystem::path to = (std::filesystem::path(name).parent_path() / line.substr(open + 1, close - open - 1)).lexically_normal();
+            if (!to.is_absolute() && to.begin() != to.end() && *to.begin() != "..") add(lowerName(to.generic_string()));
+        }
+    };
+    add(file);
+    return out;
+}
+
+std::string levelScript(const GameData& game, const std::string& map) {
+    return withIncludes("maps/" + map + ".script", [&](const std::string& file, std::string& into) {
+        std::vector<uint8_t> bytes;
+        std::string ignored;
+        if (!game.readFile(file, bytes, ignored)) return false;
+        into.assign(bytes.begin(), bytes.end());
+        return true;
+    });
+}
+
 void loadLevelScript(World& world, const GameData& game, const std::string& map) {
-    std::vector<uint8_t> bytes;
-    std::string ignored;
     const std::vector<std::string> parts = levelScriptParts(map);
-    if ((runsLevelScript(map) || !parts.empty()) && game.readFile("maps/" + map + ".script", bytes, ignored)) useLevelScript(world, {reinterpret_cast<const char*>(bytes.data()), bytes.size()}, parts);
+    if (!runsLevelScript(map) && parts.empty()) return;
+    if (const std::string text = levelScript(game, map); !text.empty()) useLevelScript(world, text, parts);
 }
 
 bool loadLevel(World& world, const GameData& game, const std::string& map, WorldOptions options, std::string& error) {

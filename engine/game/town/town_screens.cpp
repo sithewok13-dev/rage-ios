@@ -199,7 +199,10 @@ protected:
     std::vector<Line> lines(const std::string& tab) override {
         const bool buy = tab == "buy";
         offers_ = buy ? shop_.buying() : shop_.selling();
-        std::stable_sort(offers_.begin(), offers_.end(), [](const Offer& a, const Offer& b) { return orderOf(a.goods.kind) < orderOf(b.goods.kind); });
+        std::stable_sort(offers_.begin(), offers_.end(), [](const Offer& a, const Offer& b) {
+            // The gun that he has the rounds for is the first.
+            return std::pair(orderOf(a.goods.kind), a.rounds == 0) < std::pair(orderOf(b.goods.kind), b.rounds == 0);
+        });
         std::vector<Line> out;
         for (const Offer& o : offers_) {
             // Nobody should pay for what does nothing in this version.
@@ -209,7 +212,7 @@ protected:
             l.title = clean(text_(o.goods.name)) + times(o.count);
             using State = Offer::State;
             const bool done = o.state == State::Owned || o.state == State::Full;
-            l.detail = o.state == State::Owned ? "You have it" : o.state == State::Full ? "You cannot carry more" : o.have > 0 ? "You have " + std::to_string(o.have) : "";
+            l.detail = o.state == State::Owned ? "You have it" : o.state == State::Full ? "You cannot carry more" : o.rounds > 0 ? "You carry " + std::to_string(o.rounds) + (o.rounds == 1 ? " round for it" : " rounds for it") : o.have > 0 ? "You have " + std::to_string(o.have) : "";
             l.side = done ? "" : price(o);
             l.sideTone = o.state == State::TooDear ? Tone::Bad : buy ? Tone::Accent : Tone::Good;
             l.dim = done;
