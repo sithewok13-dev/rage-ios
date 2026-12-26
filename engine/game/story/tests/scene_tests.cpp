@@ -268,6 +268,22 @@ TEST(the_objective_leads_back_to_who_had_more_to_say) {
     CHECK(o.job == "jobs/radio" && o.personKey == "#bob" && o.hasPlace && o.place.x == 200);
 }
 
+// A job may be over with another one that nobody offers, because it comes as the reward of a third.
+TEST(the_objective_looks_for_who_gives_the_job_before) {
+    Rig r(settler("bob", 200) + settler("cat", 300));
+    r.files["aiplayerinteraction/talk/bob"] = offer("jobs/side"), r.files["aiplayerinteraction/talk/cat"] = offer("jobs/sponsor");
+    r.files["job/jobs/side"] = after("");
+    r.files["job/jobs/sponsor"] = "{ edit = { rewards = { num = 1; item[0] = { reward = \"JOBREWARD_JOBACCEPT\"; jobDecl = \"jobs/race\"; } } } }";
+    r.files["job/jobs/race"] = "{ edit = { } }";
+    r.files["job/jobs/car"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JOB\"; jobDecl = \"jobs/race\"; } } } }";
+    r.files["jobnotes/note/car"] = "{ edit = { jobDeclReference = \"jobs/car\"; } }";
+    CHECK(r.enter());
+    r.world->applyJob("jobs/car", JobState::Accepted);
+    r.world->jobs().giveNote("note/car");
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/car" && o.hasPlace && o.place.x == 300);
+}
+
 TEST(the_objective_finds_what_a_job_asks_for) {
     const std::string box = "clipModelInfo = { clipModelName = \"test/box\"; }\n";
     Rig r(entity("wheel", "idProp2", at(700, 0) + "inventoryDecl = \"item/wheel\";") + entity("gate", "idTrigger", at(900, 0) + box + "triggerFirst = true; targets = { num = 1; item[0] = \"relay\"; }") +

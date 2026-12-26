@@ -544,14 +544,20 @@ Objective Story::objective(World& world) {
                 if (const Field* other = in(first, n) || in(last, n) ? nullptr : decls_.find("jobnotes", n); other && sameName(other->text("edit.jobDeclReference"), name)) newest = n;
     }
     o = objectiveOf(world, newest);
-    // It may be over with another job that somebody has yet to give.
+    // It may be over with another job that somebody has yet to give. Or he gives one that has it for its reward: a sponsor
+    // first, then his race.
+    const auto leadsTo = [&](const std::string& job, const std::string& other) {
+        const Field* first = decls_.find("job", job);
+        const std::vector<const Field*> rewards = first ? first->list("edit.rewards") : std::vector<const Field*>();
+        return std::any_of(rewards.begin(), rewards.end(), [&](const Field* r) { return r->text("reward") == "JOBREWARD_JOBACCEPT" && sameName(r->text("jobDecl"), other); });
+    };
     if (const Field* job = o.hasPlace ? nullptr : decls_.find("job", o.job))
         for (const Field* c : job->list("edit.completion")) {
             const std::string other = c->text("jobDecl");
             if (o.hasPlace || other.empty() || jobs_.state(other) != JobState::None) continue;
             there(person([&](const Interactions& all) {
                 const TalkChoice t = chooseTalk(all, jobs_, query(), heard_);
-                return t.what == TalkChoice::What::Offer && sameName(t.item->job, other);
+                return t.what == TalkChoice::What::Offer && (sameName(t.item->job, other) || leadsTo(t.item->job, other));
             }));
             // Or will give it, once he has seen what the player brings.
             const Field* next = o.hasPlace ? nullptr : decls_.find("job", other);
