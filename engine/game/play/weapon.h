@@ -28,6 +28,7 @@ struct WeaponDef {
     // Aiming.
     float zoomFov = 0;            // horizontal, radians; 0 when the weapon cannot zoom
     float zoomSeconds = 0.1f, zoomTurn = 1, zoomMove = 1;
+    bool scope = false;           // one looks through a glass then, and sees neither hands nor weapon
     // How characters use it, in seconds.
     float burstMin = 1, burstMax = 2, pauseMin = 0.25f, pauseMax = 0.5f;
     std::string shotSound, lastShotSound, meleeHitSound;

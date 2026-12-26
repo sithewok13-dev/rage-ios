@@ -392,6 +392,15 @@ TEST(cameras_of_menus_are_left_alone) {
     CHECK(s.game->phase() == Game::Phase::Playing && !s.game->hud().film);
 }
 
+TEST(prop_without_model_told_to_change) {
+    Set s;
+    std::string man = Set::man("applyAnimDelta = true;");
+    man.replace(man.find("test/man.md6"), 12, "test/gone.md6");
+    CHECK(s.start(Set::counters() + man));
+    s.set("walk");
+    s.run(1);
+}
+
 TEST(splines_pulled_by_their_points) {
     Entity e;
     std::string error;

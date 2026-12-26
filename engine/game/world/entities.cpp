@@ -162,7 +162,13 @@ class TestPlayerTriggerLogic : public TriggerLogic {
 // idTarget_TestPlayerState
 class TestPlayerLogic : public EntityLogic {
     void activate(World& world, Entity& self, EntityId activator) override {
-        if (used_ || !playerPasses(world, self.fields)) return;
+        // Doors to other levels have one in front of them that does not say useOnce = false. A door that works once
+        // would shut the player out for good.
+        const bool door = std::any_of(self.targets.begin(), self.targets.end(), [&](const std::string& t) {
+            const Entity* e = world.find(t);
+            return e && e->className == "idTarget_LevelTransition";
+        });
+        if ((used_ && !door) || !playerPasses(world, self.fields)) return;
         used_ = self.fields.boolean("useOnce", true);
         giveGameState(world, self);
         fire(world, self, activator);

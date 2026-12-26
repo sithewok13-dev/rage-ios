@@ -17,7 +17,9 @@ public:
     using Floor = std::function<bool(Vec3 at, float& height)>;
 
     // Finds the way anew; call it now and then, about twice a second. Either of roads and nav may be empty.
-    void plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving, const Floor& floor, const std::vector<Ladder>& ladders = {});
+    void plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving, const Floor& floor, const std::vector<Ladder>& ladders = {}, const std::vector<Aabb>& inTheWay = {},
+              const std::vector<Aabb>& parked = {});
+    // On foot it goes round `inTheWay`, closed gates for one, if there is another way, and past what is `parked`.
     // The middles of the doors of a level, for rooms whose floor is not joined to the one outside.
     void doors(std::vector<Vec3> at) { doors_ = std::move(at); }
     // How long that takes, about, as the distance one could walk meanwhile.
@@ -58,6 +60,8 @@ private:
     Vec3 roadEnd_;
     std::vector<Mark> marks_;
     bool known_ = false;
+    bool goRound(const NavMesh& nav, const Aabb& box);
+    std::vector<Aabb> inTheWay_;  // closed gates and the like
     NavScratch scratch_;
 };
 

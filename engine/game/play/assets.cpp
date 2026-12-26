@@ -153,7 +153,7 @@ void GameAssets::bind(Scene& scene) {
     objects.clear();
     for (const SceneObject& o : scene.objects) {
         const float* t = o.transform.m;
-        objects[lowerName(o.name)] = {o.mesh, {length(Vec3{t[0], t[1], t[2]}), length(Vec3{t[4], t[5], t[6]}), length(Vec3{t[8], t[9], t[10]})}, o.tint};
+        objects[lowerName(o.name)] = {o.mesh, {length(Vec3{t[0], t[1], t[2]}), length(Vec3{t[4], t[5], t[6]}), length(Vec3{t[8], t[9], t[10]})}, o.tint, false};
     }
     if (car) car->model.bind(scene);
     for (const auto& c : laterCars) c->model.bind(scene);
