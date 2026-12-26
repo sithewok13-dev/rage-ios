@@ -87,6 +87,22 @@ TEST(a_scene_of_the_level_moves_enemies_too) {
     CHECK(b.feet().y > 400 && r.logged("gate_opens") == 1);
 }
 
+// The scene may name the spawner instead: meant is who came from there.
+TEST(a_scene_moves_whom_a_spawner_brought) {
+    Rig r;
+    r.files["maps/test/raider"] = "{ class = \"idAI2\"; expandInheritance = false; edit = { health = 50; " + carries("weapon/pistol") + " } }";
+    CHECK(r.start(entity("hole", "idTarget_Spawn", at(400, 0, 0) + target("raider") + "entityDefs = { num = 1; item[0] = { name = \"raider\"; text = \"generated/maps/test/raider.decl\"; } }") + kPost + kGate +
+                  entity("scene", "idTarget_ActionScript", target("hole") + list({kStubborn, {"SetWalkState", {number(2)}}, kGo, kOpen, kFree}))));
+    r.game->world().activateByName("hole", r.game->world().player());
+    r.run(0.2);
+    CHECK(r.game->bandits().size() == 1);
+    r.game->world().activateByName("scene", r.game->world().player());
+    r.run(0.5);
+    CHECK(r.game->bandits().size() == 1 && r.game->bandits()[0]->ordered());
+    r.run(5);
+    CHECK(r.logged("gate_opens") == 1 && r.game->bandits()[0]->feet().y > 400);
+}
+
 TEST(a_script_tells_an_enemy_one_thing_after_another) {
     Rig r;
     r.assets.script = "void main() { sys.wait( 0.2 ); $guard.action_SetScriptAbort( false, false ); $guard.action_SetWalkState( 2 ); $guard.action_MoveToEntity( $post, 0, 0, false, '0 0 0' ); }";

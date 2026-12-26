@@ -424,6 +424,12 @@ std::string GameData::virtualTexturePath(std::string_view name, std::string_view
         std::error_code ec;
         if (std::filesystem::is_regular_file(folder + file, ec)) return folder + file;
     }
+    // A small extract with what is needed most, where there is no room for the whole; see rage_pages.
+    const std::string small = "/" + normalized(name) + "_small" + std::string(extension);
+    for (const std::string& folder : textureFolders_) {
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(folder + small, ec)) return folder + small;
+    }
     return modeRoot_ + "/virtualtextures" + file;
 }
 

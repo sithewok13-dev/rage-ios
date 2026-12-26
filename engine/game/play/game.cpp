@@ -12,7 +12,7 @@ constexpr float kStep = 1.0f / kTicksPerSecond;
 // Chosen by feel: the data does not say how fast people run.
 constexpr float kClimbSpeed = 130, kOverEdge = 0.4f;
 constexpr const char* kRungSound = "footsteps/boots/ladder_metal";
-constexpr float kRunSpeed = 200, kSprintSpeed = 300, kCrouchSpeed = 95, kGravity = 1066, kJumpHeight = 42;
+constexpr float kRunSpeed = 200, kSprintSpeed = 300, kCrouchSpeed = 95, kGravity = 1066, kJumpHeight = 48;  // a desk in the door of the distillery wants 44
 constexpr float kRadius = 16, kStepHeight = 20;
 constexpr float kReach = 110;             // of the use button
 constexpr float kSheet = 48;              // half of what a sheet to use covers
@@ -161,8 +161,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
         if (e.className == "idDoor_Parametric" && assets_.shapes)
             if (const std::shared_ptr<const SolidShape> shape = assets_.shapes(e.fields.text("renderModelInfo.model")); shape && !shape->mesh.empty())
                 doorMiddles_[e.id] = shape->mesh.bounds().center();
-        if ((e.className == "idProp_Moveable" || e.className == "idProp_Flower") && !e.fields.text("inventoryDecl").empty())
-            pickups_.push_back({e.id, e.fields.text("inventoryDecl"), std::max(1, int(e.fields.number("inventoryCount", 1)))});
+        listPickup(e);
     }
     if (story ? !story->entered(*world_) : world_->spawnPlayer(assets_.playerStart) == kNoEntity && world_->spawnPlayer() == kNoEntity)
         return error = assets_.map + ": no place to start", false;
@@ -589,10 +588,10 @@ bool Game::climb(const GameInput& in, Vec3 wish) {
         const Vec3 feet = motion_.feet;
         Vec3 on = l.center() - ladder.landing;
         on.z = 0, on = normalize(on);
-        // From above, by keeping on toward it.
+        // From above, by keeping on toward it; at once where nothing holds one back at the edge.
         if (motion_.grounded && length(feet - ladder.landing) < 40 && dot(wish, on) > 0.7f) {
             above = true, onEdge_ += kStep;
-            if (onEdge_ < kOverEdge) break;
+            if (onEdge_ < kOverEdge && dot(l.center() - feet, on) > 12) break;
             onEdge_ = 0;
             stepOver_ = Vec3{ladder.foot.x, ladder.foot.y, l.max.z - 12};
             return climbing_ = true;
@@ -768,15 +767,7 @@ void Game::noise(Vec3 at, float radius, const Bandit* by) {
 // wrong side of one. Then the first place he was at since then that is not shut off takes its part.
 void Game::unlockSafePlace() {
     if (assets_.nav.empty() || lately_.empty()) return;
-    const Vec3 last = lately_.back().feet;
-    NavOptions open;
-    open.maxDrop = 320;
-    NavOptions now = open;
-    // Not what he leaned against as he fell: a search does not end inside of anything.
-    std::vector<Aabb> boxes;
     const float r = assets_.nav.agentRadius() + 1;
-    for (const Aabb& b : solids_->obstacles(Mover::Player))
-        if (last.x < b.min.x - r || last.x > b.max.x + r || last.y < b.min.y - r || last.y > b.max.y + r || last.z < b.min.z - 100 || last.z > b.max.z + r) boxes.push_back(b);
     // Fire and laser gates are nothing solid.
     std::vector<Aabb> live;
     for (const Entity& e : world_->entities())
@@ -785,6 +776,19 @@ void Game::unlockSafePlace() {
         const Aabb who{at - Vec3{r, r, 0}, at + Vec3{r, r, kStandHeight}};  // a search lets him out on any side, too
         return std::any_of(live.begin(), live.end(), [&](const Aabb& b) { return b.overlaps(who); });
     };
+    // Whoever fell in the fire itself was somewhere else before.
+    size_t end = lately_.size();
+    while (end > 0 && burns(lately_[end - 1].feet)) --end;
+    if (end == 0) return;
+    const size_t count = end--;
+    const Vec3 last = lately_[end].feet;
+    NavOptions open;
+    open.maxDrop = 320;
+    NavOptions now = open;
+    // Not what he leaned against as he fell: a search does not end inside of anything.
+    std::vector<Aabb> boxes;
+    for (const Aabb& b : solids_->obstacles(Mover::Player))
+        if (last.x < b.min.x - r || last.x > b.max.x + r || last.y < b.min.y - r || last.y > b.max.y + r || last.z < b.min.z - 100 || last.z > b.max.z + r) boxes.push_back(b);
     boxes.insert(boxes.end(), live.begin(), live.end());
     now.obstacles = boxes.data(), now.obstacleCount = boxes.size();
     NavScratch scratch;
@@ -816,14 +820,15 @@ void Game::unlockSafePlace() {
     // Where the path data know of no way at all they cannot tell.
     if (!leads(safePlace_, open) || leads(safePlace_, now)) return;
     // Once past the gate he stayed there: few searches find the first place, which counts in a large level.
-    size_t shut = 0, end = lately_.size() - 1;
+    size_t shut = 0;
     while (shut < end) {
         const size_t middle = (shut + end) / 2;
         if (leads(lately_[middle].feet, now)) end = middle;
         else shut = middle + 1;
     }
-    for (; end < lately_.size(); ++end) {
+    for (; end < count; ++end) {
         const Step& s = lately_[end];
+        if (burns(s.feet)) continue;
         Contact c;
         if (LevelSolids::Query(*solids_, Mover::Player, world_->player()).deepest(body, s.feet, 3, c)) continue;
         safePlace_ = s.feet, safeYaw_ = s.yaw, safeOn_ = kNoEntity;
@@ -896,6 +901,11 @@ void Game::mix() {
 
 // ---- What the level reports.
 
+void Game::listPickup(const Entity& e) {
+    if ((e.className == "idProp_Moveable" || e.className == "idProp_Flower") && !e.fields.text("inventoryDecl").empty())
+        pickups_.push_back({e.id, e.fields.text("inventoryDecl"), std::max(1, int(e.fields.number("inventoryCount", 1)))});
+}
+
 // Things that spawners make are not among the objects of the scene, but their models are.
 void Game::showSpawned(const Entity& e) {
     if (e.def.compare(0, 15, "generated/maps/") != 0 || e.actor) return;
@@ -928,7 +938,7 @@ void Game::handle(const Event& e) {
     Bandit* bandit = it == banditOf_.end() ? nullptr : it->second;
     switch (e.type) {
     case Event::Type::Spawned:
-        if (self) showSpawned(*self);
+        if (self) showSpawned(*self), listPickup(*self);
         [[fallthrough]];
     case Event::Type::Shown:
         if (self && self->present() && isFighter(*self) && self->actor && !self->actor->dead && (bandit || joins(*self))) {

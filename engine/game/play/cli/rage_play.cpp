@@ -41,6 +41,7 @@ const char* kUsage =
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
     "  --watch        cinematics to their end; otherwise they are skipped as soon as that is possible\n"
+    "  --able         the bot fights as a person does: bursts, and out of sight when it is hurt\n"
     "  --thrifty      the bot changes weapon when one is empty, picks up what is near after a hunt, and gets its time back\n"
     "                 when it dies\n"
     "commands\n"
@@ -264,7 +265,7 @@ public:
         options.trace = true;
         if (!game->start(options, error)) return false;
         bot = std::make_unique<Bot>(*game);
-        bot->thrifty = thrifty;
+        bot->thrifty = thrifty, bot->able = able;
         if (!wav.empty()) sound = std::make_unique<GameSound>(assets), sound->begin(*game);
         flush();
         return true;
@@ -362,7 +363,7 @@ public:
     GameAssets assets;
     std::unique_ptr<Game> game;
     std::unique_ptr<Bot> bot;
-    bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false;
+    bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false, able = false;
     std::string waitingFor;  // cleared when it was logged
     double total = 0, worst = 0;
     size_t steps = 0;
@@ -409,6 +410,7 @@ int main(int argc, char** argv) {
         else if (o == "--stop") stop = true;
         else if (o == "--log") s.log = true;
         else if (o == "--thrifty") s.thrifty = true;
+        else if (o == "--able") s.able = true;
         else if (o == "--watch") s.watch = true;
         else if (o == "--memory") s.memory = size_t(std::atoi(next())) << 20;
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
@@ -533,24 +535,30 @@ int main(int argc, char** argv) {
         std::printf("%8.2f  drove to %.0f %.0f for %.0f s, up to %.0f km/h, put back %d times\n", s.game->seconds(), double(p.x), double(p.y), s.game->seconds() - begun, double(top), helped);
     };
     // Walks along the marks on the ground; toward somebody to fight, that comes first.
-    // The marks do not know what small things lie about: like anybody, it jumps and steps aside when it gets nowhere.
+    // The marks do not know what small things lie about: like anybody, it jumps and steps aside when it gets nowhere, and then
+    // tries to get on top: a run-up and a jump with the legs drawn in.
     bool fromArk = false;
     Vec3 stoodAt;
-    double stoodSince = 0, asideUntil = 0;
+    double stoodSince = 0, asideUntil = 0, upSince = -9;
     float aside = 1;
+    int tries = 0;
     auto along = [&](bool fight) {
         const WayGuide& way = s.game->guide();
         const Vec3 feet = s.game->playerFeet(), to = way.line().empty() ? feet : way.ahead(feet, 90);
         const double now = s.game->seconds();
-        if (now < stoodSince) stoodSince = asideUntil = now;  // another level
+        if (now < stoodSince) stoodSince = asideUntil = now, upSince = -9;  // another level
         if (fight && s.bot->nearest(true)) {
             stoodAt = feet, stoodSince = now;
             return s.step(s.bot->toward(to));
         }
         GameInput in = s.bot->straight(to);
-        if (length(feet - stoodAt) > 40) stoodAt = feet, stoodSince = now;
+        if (length(feet - stoodAt) > 40) stoodAt = feet, stoodSince = now, tries = 0;
+        else if (now - stoodSince > 2 && ++tries % 3 == 0) upSince = stoodSince = now;
         else if (now - stoodSince > 2) aside = -aside, asideUntil = now + 0.9, stoodSince = now, in.jump = true;
         if (now < asideUntil) in.right = aside, in.forward = std::min(in.forward, 0.3f);
+        const double up = std::max(0.0, now - upSince);
+        if (up < 0.35) in.forward = -1, in.right = 0;
+        in.jump |= up > 0.6 && up < 0.7, in.crouch |= up > 0.72 && up < 1.8;
         s.step(in);
     };
     // Or in front of somebody behind a desk.
@@ -1152,15 +1160,15 @@ int main(int argc, char** argv) {
             const bool driving = s.game->driving();
             const Inventory::State things = s.game->inventory().state();
             if (!s.save(error) || !s.campaign->resume(error) || !s.begin(error, true)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+            // Before the first step: somebody lying near may come within reach as he settles, and have something on him.
+            std::map<std::string, int> a = things.items, b = s.game->inventory().state().items;
+            const int money = s.game->hud().money;
             for (int n = 0; n < 40; ++n) s.step({});
             const HudState is = s.game->hud();
-            std::map<std::string, int> a = things.items, b = s.game->inventory().state().items;
-            // More than before is what lay beside the player.
-            const bool lost = std::any_of(a.begin(), a.end(), [&](const auto& had) { return b[had.first] < had.second; });
             const float moved = length(s.game->playerFeet() - feet);
             std::printf("%8.2f  reloaded, %.0f units away\n", s.game->seconds(), double(moved));
-            if (moved > 60 || s.game->driving() != driving || is.weapon != was.weapon || is.clip != was.clip || std::fabs(is.health - was.health) > 12 || is.money < was.money || lost)
-                std::printf("          %.0f away; health %d, %d; rounds %d, %d; money %d, %d; %s\n", double(moved), int(was.health), int(is.health), was.clip, is.clip, int(was.money), int(is.money), lost ? "something is missing" : "nothing is missing"),
+            if (moved > 60 || s.game->driving() != driving || is.weapon != was.weapon || is.clip != was.clip || std::fabs(is.health - was.health) > 12 || money != was.money || a != b)
+                std::printf("          %.0f away; health %d, %d; rounds %d, %d; money %d, %d; %s\n", double(moved), int(was.health), int(is.health), was.clip, is.clip, int(was.money), money, a != b ? "other things" : "the same things"),
                     fail("resume: something is different"), s.state();
         } else if (c == "job") {
             const std::string name = word(), to = word();

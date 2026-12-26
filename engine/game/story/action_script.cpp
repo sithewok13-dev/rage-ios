@@ -1,5 +1,7 @@
 #include "engine/game/story/action_script.h"
 
+#include "engine/game/world/entities_spawn.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -180,14 +182,23 @@ bool SceneLogic::has(const std::string& actor) const {
     return std::any_of(runs_.begin(), runs_.end(), [&](const Run& r) { return r.actor == actor; });
 }
 
+std::vector<std::string> SceneLogic::actors() const {
+    std::vector<std::string> names;
+    for (const Run& r : runs_) names.push_back(r.actor);
+    return names;
+}
+
 void SceneLogic::drop(const std::string& actor) {
     runs_.erase(std::remove_if(runs_.begin(), runs_.end(), [&](const Run& r) { return r.actor == actor; }), runs_.end());
 }
 
 void SceneLogic::activate(World& world, Entity& self, EntityId) {
     std::vector<Entity*> actors;
-    for (const std::string& t : self.targets)
-        if (Entity* e = world.find(t); e && e->actor && !e->actor->dead) actors.push_back(e);
+    for (const std::string& t : self.targets) {
+        Entity* e = world.find(t);
+        if (e && !e->actor) e = world.get(lastSpawned(world, e->id));  // meant is who came from there
+        if (e && e->actor && !e->actor->dead) actors.push_back(e);
+    }
     // Of several that stand for the same person, the one who is to be seen.
     if (std::any_of(actors.begin(), actors.end(), [](const Entity* e) { return e->present(); }))
         actors.erase(std::remove_if(actors.begin(), actors.end(), [](const Entity* e) { return !e->present(); }), actors.end());

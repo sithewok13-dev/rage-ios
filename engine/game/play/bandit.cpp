@@ -545,7 +545,7 @@ void Bandit::volley(Game& game, Vec3 from, Vec3 target, float spread) {
         const bool met = foe_.alive && meets(game, from, stop, 15, &along, &part);
         // A sentry of the player's may stand in between.
         Game::TargetHit other;
-        if (Target* t = game.friendOn(from, stop, other); t && (!met || other.fraction * length(stop - from) < along)) {
+        if (Target* t = friendly() ? nullptr : game.friendOn(from, stop, other); t && (!met || other.fraction * length(stop - from) < along)) {
             const Vec3 there = lerp(from, stop, other.fraction);
             if (n < 3) game.tracer(at, there);
             game.strikeTarget(*t, {weapon_.damage * damageAt(weapon_, length(there - from)), weapon_.harm}, there, dir, entity_);
@@ -1120,7 +1120,7 @@ void Bandit::step(Game& game, float dt) {
     else if (errand_) follow(game, dt, *errand_, std::min(kRun, maxSpeed_));
     else think(game, dt);
     // In the open wasteland the floor they know lies below the ground.
-    if (!told_.on && !turret_ && !carried && !friendly_ && (fighting() || alertAtOnce_) && game.assets().roads.empty() && !nav(game).empty()) leaveHole(game, dt);
+    if (!told_.on && !errand_ && !turret_ && !carried && !friendly_ && (fighting() || alertAtOnce_) && game.assets().roads.empty() && !nav(game).empty()) leaveHole(game, dt);
     if (errand_ || state_ == State::Chase || (state_ == State::Cover && act_ == Act::Run) || (state_ == State::Idle && lengthSq(wish_) > 1)) {
         if (lengthSq(wish_) > 1) turnTo(std::atan2(wish_.y, wish_.x), dt);
         else turnTo(yawTo(motion_.feet, lastKnown_), dt);
