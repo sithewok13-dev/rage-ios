@@ -285,6 +285,7 @@ public:
         Vec3 a, b;
         float radius;
         EntityId lever = kNoEntity;  // on the lift, that sets it going
+        bool down = false;           // only from a to b: a drop that nobody gets up again
     };
     std::vector<Passage>& passages() { return passages_; }
     // Where the player looks, for those who want to be looked at. Without it: ahead, at the height of his eyes.
