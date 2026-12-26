@@ -1,0 +1,43 @@
+// Runs the script of a level: its functions, script objects and threads, and the movers that they send about.
+//
+//   World world(decls, jobs);
+//   useLevelScript(world, text);   // the level's own file, before load()
+//   world.load(...);
+//
+// Whatever of the script map entities name, as scriptObject or as `call`, is run from then on, and the same goes for
+// main(). The state of all threads is saved with the level. Only the maps in runsLevelScript() work like this so far; the
+// others have what they need written by hand.
+//
+// What needs the host comes as Event::Type::Signal of the entity it is about, with these texts:
+//   "script sound CHANNEL"  text2 = sound; replaces what the entity has on that channel
+//   "script say NAME"       text2 = voiceover, said by somebody with that name (a string key)
+//   "speaker on"            an idSound plays; text2 = its sound now, value 1: over and over
+//   "speaker off"
+//   "script fade CHANNEL"   value = decibels
+//   "script color"          text2 = red, green, blue
+//   "script light"          value 1: on
+#pragma once
+#include <memory>
+#include <string>
+#include <string_view>
+
+#include "engine/game/world/script_program.h"
+#include "engine/game/world/world.h"
+
+namespace rage::game {
+
+// Whether the script of this map is to be run; `map` as in "game/wasteland1/wellspring".
+bool runsLevelScript(std::string_view map);
+
+// Has the world run this script in the level it loads next. Problems with reading it are in the result.
+std::shared_ptr<const ScriptProgram> useLevelScript(World& world, std::string_view text);
+
+// For tests and tools: what the script asked for and nobody could do, one line each.
+std::vector<std::string> scriptComplaints(World& world);
+// Whether a mover is on its way because a script wants it.
+bool scriptMoves(World& world, EntityId mover);
+// The value of a global variable, or of a member of the object on an entity.
+ScriptValue scriptGlobal(World& world, const std::string& name);
+ScriptValue scriptMember(World& world, EntityId entity, const std::string& name);
+
+}  // namespace rage::game

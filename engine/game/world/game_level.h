@@ -11,6 +11,9 @@ namespace rage::game {
 // The archives must outlive the source.
 ClipSource clipsFromGame(const GameData& game);
 
+// Has the world run the map's own script, if it is one of those in runsLevelScript(); loadLevel does it too.
+void loadLevelScript(World& world, const GameData& game, const std::string& map);
+
 // Loads maps/<map>.entities, `map` as in "game/wasteland1/wellspring".
 bool loadLevel(World& world, const GameData& game, const std::string& map, WorldOptions options, std::string& error);
 

@@ -75,7 +75,7 @@ void Game::equip(const std::string& name) {
         for (const WeaponDef::Load& l : def.loads)
             if (l.clipSize > 0 && inventory_.count(l.ammo) > 0) {
                 w->ammo = l.ammo;
-                readWeapon(decls, w->name, def, l.ammo);
+                readWeapon(decls, w->name, def, w->ammo);  // not l.ammo, which goes with the old list
                 break;
             }
     applyUpgrades(decls, purseOf(*this).items(), def);
