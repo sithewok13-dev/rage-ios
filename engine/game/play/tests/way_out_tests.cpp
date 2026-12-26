@@ -39,6 +39,15 @@ BcmModel shed(bool closed) {
     if (closed) list.push_back({{-200, -110, 0}, {-190, 110, 150}});
     return boxes(list);
 }
+// Step by step to the end, never much more than allowed at once.
+bool findWayOut(const BcmModel& solid, const NavMesh& nav, Vec3 from, Vec3 goal, std::vector<Vec3>& out) {
+    WayOutSearch s;
+    s.begin(from, goal);
+    int steps = 0;
+    while (s.step(solid, nav, 60) == WayOutSearch::State::Searching) CHECK(++steps < 10000);
+    out = s.corners();
+    return s.state() == WayOutSearch::State::Found;
+}
 }  // namespace
 
 TEST(out_of_a_shed_by_its_open_side) {
@@ -74,8 +83,11 @@ TEST(no_way_out_of_a_closed_shed) {
 TEST(a_pit_is_what_nobody_gets_out_of) {
     const auto pit = [](std::vector<Box> all, Vec3 at) {
         const BcmModel m = boxes(all);
-        Aabb reached;
-        return isPit([&](Vec3 a, Vec3 b, TraceHit& hit) { return traceSegment(m, a, b, kContentsSolid, hit); }, at, reached);
+        PitSearch s;
+        s.begin(at);
+        int traces = 0;
+        for (int before = 0; s.step([&](Vec3 a, Vec3 b, TraceHit& hit) { return ++traces, traceSegment(m, a, b, kContentsSolid, hit); }, 100) == PitSearch::State::Searching; before = traces) CHECK(traces - before < 200);
+        return s.state() == PitSearch::State::Pit;
     };
     const auto walls = [](float high, float gap) {
         return std::vector<Box>{{{-2000, -2000, -20}, {2000, 2000, 0}}, {{-150, -150, 0}, {-130, 150, high}}, {{130, -150, 0}, {150, 150, high}}, {{-150, -150, 0}, {150, -130, high}}, {{-150 + gap, 130, 0}, {150, 150, high}}};

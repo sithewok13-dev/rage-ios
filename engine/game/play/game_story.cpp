@@ -407,6 +407,7 @@ void Game::stepStory(const GameInput& in) {
     }
     // A lift takes it along.
     if (Vec3 by; car_ && solids_->lifts(car_->vehicle.middle(), by)) car_->vehicle.shift(by);
+    if (outSearch_.state() == WayOutSearch::State::Searching) outSearch_.step(assets_.solids.model(), assets_.nav);
     if (ticks_ % 30 == 1) findCar(), findWay(), stepParked();
     // Nobody should stand about in a new level without an arrow for long.
     floorWay_.step(motion_.feet, wayKnown_ ? kSearch : kSearchLost);
@@ -1252,9 +1253,14 @@ bool Game::leaveShed() {
     while (!wayOut_.empty() && (away(wayOut_.front()) < 30 || (wayOut_.size() > 1 && away(wayOut_[1]) < 130 && wayIsFree(solid, {feet, wayOut_[1]})))) wayOut_.erase(wayOut_.begin());
     if (!wayOut_.empty() && away(wayOut_.front()) > 200) wayOut_.clear();
     if (!wayOut_.empty()) return true;
+    if (outSearch_.state() == WayOutSearch::State::Searching) return false;  // soon
+    if (outSearch_.state() == WayOutSearch::State::Found && lengthSq(outSearch_.from() - feet) < 200.0f * 200) wayOut_ = outSearch_.corners();
+    outSearch_.drop();
+    if (!wayOut_.empty()) return true;
     if (ticks_ < searchOut_ || !hasRoof(solid, feet) || !isCutOff(solid, assets_.nav, feet) || wayIsFree(solid, guide_.line())) return false;
     searchOut_ = ticks_ + 4 * uint64_t(kTicksPerSecond);  // it takes a moment
-    return findWayOut(solid, assets_.nav, feet, wayTo_, wayOut_);
+    outSearch_.begin(feet, wayTo_);
+    return false;
 }
 
 // What one can stand on, near a point that is about on the ground.

@@ -30,6 +30,7 @@
 #include "engine/game/play/target.h"
 #include "engine/game/play/floor_way.h"
 #include "engine/game/play/way_guide.h"
+#include "engine/game/play/way_out.h"
 #include "engine/game/play/weapon_upgrades.h"
 #include "engine/game/story/people.h"
 #include "engine/game/vehicle/chase_camera.h"
@@ -665,6 +666,7 @@ private:
         float tried = 0;     // seconds of wanting to get away
         bool known = false;  // `from`: after loading nobody knows
         bool asks = false;
+        PitSearch pit;       // whether something leads out of there, for a few steps
     } fall_;
     bool begins_ = false;
     void stepFall(float wish);
@@ -677,6 +679,7 @@ private:
     std::vector<Step> lately_;  // where the player was since that, second by second; the oldest first
     void unlockSafePlace();
     std::vector<Vec3> wayOut_;   // corners still ahead, out of a trailer or the like
+    WayOutSearch outSearch_;     // for the next ones
     uint64_t searchOut_ = 0;     // not again before this tick
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
     int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred
