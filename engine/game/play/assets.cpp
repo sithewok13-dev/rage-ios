@@ -14,6 +14,7 @@
 #include "engine/game/story/anim_web.h"
 #include "engine/game/town/town_part.h"
 #include "engine/game/world/game_level.h"
+#include "engine/game/world/script_machine.h"
 
 namespace rage::game {
 namespace {
@@ -199,6 +200,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         out.strings.load({reinterpret_cast<const char*>(bytes.data()), bytes.size()});
     if (game->readFile("maps/" + map + ".script", bytes, ignored)) {
         const std::string script(bytes.begin(), bytes.end());
+        if (runsLevelScript(map)) out.script = script;
         out.flights = readFlights(script), out.music = readMusicCues(script);
         const char* const names[] = {"", "/level_one\"", "/level_two\"", "/level_three"};
         for (size_t i = 1; i < 4; ++i) {

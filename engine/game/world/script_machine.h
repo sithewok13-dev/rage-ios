@@ -16,6 +16,8 @@
 //   "script fade CHANNEL"   value = decibels
 //   "script color"          text2 = red, green, blue
 //   "script light"          value 1: on
+//   "script highlight"      value 1: it is to be seen that something can be done with it
+//   "throw"                 text2 = its speed: x, y, z
 #pragma once
 #include <memory>
 #include <string>
