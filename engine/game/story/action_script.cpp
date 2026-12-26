@@ -182,6 +182,12 @@ bool SceneLogic::has(const std::string& actor) const {
     return std::any_of(runs_.begin(), runs_.end(), [&](const Run& r) { return r.actor == actor; });
 }
 
+std::vector<std::string> SceneLogic::actors() const {
+    std::vector<std::string> names;
+    for (const Run& r : runs_) names.push_back(r.actor);
+    return names;
+}
+
 void SceneLogic::drop(const std::string& actor) {
     runs_.erase(std::remove_if(runs_.begin(), runs_.end(), [&](const Run& r) { return r.actor == actor; }), runs_.end());
 }

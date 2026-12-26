@@ -90,6 +90,7 @@ public:
     void setStaged() { staged_ = true; }
     bool running() const { return !runs_.empty(); }
     bool has(const std::string& actor) const;
+    std::vector<std::string> actors() const;  // who is in it now
     // Whether it does more than hold him where he is.
     bool busy(const std::string& actor) const;
     void drop(const std::string& actor);  // another scene takes him
