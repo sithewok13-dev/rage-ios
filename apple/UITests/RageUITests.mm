@@ -240,6 +240,26 @@
     XCTAssertEqual([s[@"taps"][0] intValue], 0);
 }
 
+// Getting up again: an arrow for each thumb, and then both hold on.
+- (void)testDefibrillator {
+    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"rise" ]];
+    XCUIElement* message = _app.staticTexts[@"message"];
+    XCTAssertTrue([message waitForExistenceWithTimeout:60]);
+    XCTAssertTrue([message.label hasPrefix:@"Swipe"]);
+    XCTAssertFalse(_app.buttons[@"Fire"].exists || _app.buttons[@"Aim"].exists || _app.buttons[@"Jump"].exists);
+    [self screenshot:@"defibrillator"];
+    const auto swipe = [&](CGFloat x, CGFloat toX, CGFloat toY) {
+        XCUICoordinate* from = [_app coordinateWithNormalizedOffset:CGVectorMake(x, 0.6)];
+        [from pressForDuration:0.05 thenDragToCoordinate:[from coordinateWithOffset:CGVectorMake(toX, toY)]];
+    };
+    swipe(0.2, 0, 90);  // the wrong way
+    swipe(0.8, 90, 0);
+    XCTAssertTrue([message.label hasPrefix:@"Swipe"]);
+    swipe(0.2, 0, -90);
+    XCTAssertTrue([message.label hasPrefix:@"Hold"]);
+    [self screenshot:@"defibrillator-hold"];
+}
+
 // What somebody says, and the answer to an offer.
 - (void)testConversation {
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"talk" ]];
@@ -260,6 +280,41 @@
     XCTAssertEqual([s[@"more"][6] intValue], 0);
     XCTAssertFalse(_app.buttons[@"Accept"].exists);
     XCTAssertTrue(_app.buttons[@"Fire"].exists);
+}
+
+// The system's folder picker opens, and what is needed of a stand-in for the game is copied. The last test, by its name:
+// afterwards the app has a game folder. The workflow looks at the files.
+- (void)testTheFolderOfTheGame {
+    [self launch:@[]];
+    XCUIElement* choose = _app.buttons[@"Choose the game's folder"];
+    XCTAssertTrue([choose waitForExistenceWithTimeout:60]);
+    [choose tap];
+    XCUIElement* cancel = _app.buttons[@"Cancel"];
+    XCTAssertTrue([cancel waitForExistenceWithTimeout:60]);
+    [self screenshot:@"folder-picker"];
+    [cancel tap];
+    XCTAssertTrue([choose waitForExistenceWithTimeout:20]);
+
+    NSString* game = NSProcessInfo.processInfo.environment[@"RAGE_STAND_IN"];
+    if (!game) return;
+    // Not a game.
+    [self launch:@[ @"-RageTestFolder", [game stringByAppendingPathComponent:@"virtualtextures"] ]];
+    XCTAssertTrue([choose waitForExistenceWithTimeout:60]);
+    [choose tap];
+    XCTAssertTrue([_app.buttons[@"Choose another folder"] waitForExistenceWithTimeout:20]);
+    [self screenshot:@"folder-wrong"];
+
+    [self launch:@[ @"-RageTestFolder", game ]];
+    XCTAssertTrue([choose waitForExistenceWithTimeout:60]);
+    [choose tap];
+    XCUIElement* first = _app.buttons[@"Only the first part"];
+    XCTAssertTrue([first waitForExistenceWithTimeout:20]);
+    XCTAssertTrue(_app.buttons[@"Copy everything"].isHittable && first.isHittable && _app.buttons[@"Not now"].isHittable);
+    [self screenshot:@"copy-offer"];
+    [first tap];
+    XCTAssertTrue([first waitForNonExistenceWithTimeout:20]);
+    [NSThread sleepForTimeInterval:3];
+    [self screenshot:@"copied"];
 }
 
 @end

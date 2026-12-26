@@ -183,7 +183,8 @@ bool Person::act(People& all, World& world, const SceneStep& s, float t, const L
         }
         if (speaking_ || waiting_) return false;  // lets himself finish
         const Entity* to = s.kind == Kind::SayNear && s.distance > 0 ? named(world, s.entity) : nullptr;
-        if (to && distanceTo(*to) > s.distance) return false;
+        // Who can talk to him from there also gets an answer.
+        if (to && distanceTo(*to) > (to->id == world.player() ? std::max(s.distance, kTalkReach + 16) : s.distance)) return false;
         say(all, s.text, Reason::Scene);
         if (!s.flag) return true;
         saying_ = &s;

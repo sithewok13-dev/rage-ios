@@ -1,4 +1,5 @@
 #include "engine/game/play/part.h"
+#include "engine/game/play/way_out.h"
 #include "engine/game/town/town_part.h"
 
 #include "engine/game/world/entities.h"
@@ -17,6 +18,8 @@ constexpr float kRadius = 16, kStepHeight = 20;
 constexpr float kReach = 110;             // of the use button
 constexpr float kSheet = 48;              // half of what a sheet to use covers
 constexpr float kTakeRadius = 58;         // walking over things picks them up
+constexpr float kDeepFall = 150, kPitWide = 500;              // further down than one gets up again; no pit is wider
+constexpr float kTriesAfterFall = 5, kTriesAtAll = 20;       // seconds of walking about there before it is looked at. Guess
 constexpr float kSafeFall = 900;          // units per second
 constexpr float kRegenDelay = 6, kRegenPerSecond = 6;
 constexpr int kFast = 60;                 // steps of the level in one of the game while a cinematic is passed over
@@ -99,7 +102,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = kNoEntity, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {};
     climbing_ = false, stepOver_ = {};
     complete_ = false;
-    rng_.seed(options.seed);
+    rng_.seed(options.seed), looksRng_.seed(options.seed);
     people_.reset(), car_.reset();
     news_.clear(), opened_.clear(), searched_.clear();
     saveWish_ = acceptHeld_ = recoverHeld_ = wayKnown_ = wayToCar_ = false;
@@ -139,7 +142,8 @@ bool Game::start(const GameOptions& options, std::string& error) {
     stand_ = job && job->boolean("edit.sniperMission");
     const std::string& script = stand_ ? assets_.jobScript : assets_.script;
     if (!script.empty()) useLevelScript(*world_, script, stand_ ? std::vector<std::string>() : assets_.scriptParts);
-    openers_.read(script);
+    // What opens what it says also where all that is done by hand.
+    openers_.read(script.empty() ? assets_.jobScript : script);
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
     floorWay_ = {};
@@ -159,9 +163,11 @@ bool Game::start(const GameOptions& options, std::string& error) {
     motion_ = CharacterMotion();
     phase_ = Phase::Playing;
     ticks_ = 0, rest_ = 0, ahead_ = 1;
+    rising(false, 1);
     pitch_ = kick_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
     sinceHurt_ = sincePain_ = sinceBack_ = 1e9f;
     fallen_ = deadlyPlace_ = 0, stirred_ = false, earlier_.clear();
+    fall_ = {}, begins_ = true;
     eyeHeight_ = eyeBefore_ = standEye_;
     crouching_ = jumpHeld_ = useHeld_ = healHeld_ = fireHeld_ = killMark_ = false;
     kills_ = 0;
@@ -247,6 +253,7 @@ void Game::placePlayer(Vec3 feet, float yaw) {
     motion_ = CharacterMotion();
     motion_.feet = before_ = feet;
     yaw_ = yaw, pitch_ = 0, fallSpeed_ = 0;
+    fall_.top = feet.z, fall_.asks = false;
     ride_.clear();
     climbing_ = false, stepOver_ = {};
     world_->setTransform(world_->player(), feet, playerAxis());
@@ -274,6 +281,45 @@ void Game::checkpoint() {
     if (!earlier_.empty() && lengthSq(earlier_.back().at - safePlace_) < kEarlier * kEarlier) return;
     if (earlier_.size() >= 8) earlier_.erase(earlier_.begin());
     earlier_.push_back({safePlace_, safeLocal_, safeOn_, safeYaw_});
+}
+
+// Neither the ground nor anything on it leads out of here.
+bool Game::caught() const {
+    if (world_->get(solids_->under(tuning_.capsule, motion_.feet))) return false;  // a lift may go on
+    Aabb pit;
+    if (!isPit([&](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }, motion_.feet, pit)) return false;
+    pit.min -= Vec3{90, 90, 60}, pit.max += Vec3{90, 90, 160};
+    const auto in = [&](const Aabb& b) {
+        return b.valid() && b.max.x > pit.min.x && b.min.x < pit.max.x && b.max.y > pit.min.y && b.min.y < pit.max.y && b.max.z > pit.min.z && b.min.z < pit.max.z;
+    };
+    for (const Ladder& l : solids_->ladders())
+        if (in({l.foot, l.foot}) || in({l.landing, l.landing})) return false;
+    for (const World::Passage& p : world_->passages())
+        if (in({p.a, p.a}) || in({p.b, p.b})) return false;
+    // Whatever can be used, opened, broken or moved there may be the way out.
+    for (const Entity& e : world_->entities())
+        if (e.present() && e.id != world_->player() && (in(solids_->boxOf(e.id)) || (in({e.origin, e.origin}) && (doorOf(world_->get(e.id)) || world_->promptOf(e))))) return false;
+    return true;
+}
+
+void Game::stepFall(float wish) {
+    // A game may have been saved down there.
+    if (std::exchange(begins_, false)) fall_ = {}, fall_.at = motion_.feet, fall_.top = motion_.feet.z, fall_.asks = true;
+    if (!fall_.asks) return;
+    if (length(motion_.feet - fall_.at) > kPitWide) return void(fall_.asks = false);
+    if (wish < 0.5f || !motion_.grounded || (fall_.tried += kStep) < (fall_.known ? kTriesAfterFall : kTriesAtAll)) return;
+    fall_.asks = false;
+    if (!caught()) return;
+    const Vec3 here = motion_.feet;
+    const auto inside = [&](Vec3 p) { return length(p - here) < kPitWide && std::fabs(p.z - here.z) < 100; };
+    earlier_.erase(std::remove_if(earlier_.begin(), earlier_.end(), [&](const SafePlace& p) { return inside(p.at); }), earlier_.end());
+    if (fall_.known && !inside(fall_.from.at)) safePlace_ = fall_.from.at, safeYaw_ = fall_.from.yaw, safeOn_ = fall_.from.on, safeLocal_ = fall_.from.local;
+    else safePlace_ = here, leaveDeadlyPlace();
+    if (const Entity* on = world_->get(safeOn_); on && on->present()) safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
+    lately_.clear(), staysShut_.forget();
+    placePlayer(safePlace_, safeYaw_);
+    fade_ = 1;
+    log("nothing leads out of there: back up");
 }
 
 // One step from a deep fall: no place to wake up and run from.
@@ -323,7 +369,7 @@ bool Game::cutsOff(const Entity& mover) const {
 
 void Game::update(float dt, const GameInput& input) {
     if (!world_) return;
-    if (dt > 0) rest_ += std::min(dt, 0.1f);
+    if (dt > 0) rest_ += std::min(dt, 0.1f) * pace_;
     // A display at the same rate as the game must not alternate between no step and two because of small errors.
     if (std::fabs(rest_ - kStep) < 0.002f) rest_ = kStep;
     GameInput in = input;
@@ -332,6 +378,7 @@ void Game::update(float dt, const GameInput& input) {
                                       &GameInput::nextThrowable, &GameInput::nextScope, &GameInput::gadget, &GameInput::melee, &GameInput::accept, &GameInput::decline, &GameInput::recover}) in.*b = tapped_.*b = tapped_.*b || in.*b;
     if (in.weapon < 0) in.weapon = tapped_.weapon;
     tapped_.weapon = in.weapon;
+    for (uint8_t GameInput::*w : {&GameInput::riseLeft, &GameInput::riseRight}) in.*w = tapped_.*w = in.*w ? in.*w : tapped_.*w;
     if (rest_ < kStep) {
         // Turning must not wait for the next step.
         if (driving()) {
@@ -416,7 +463,7 @@ void Game::step(const GameInput& input) {
             if (!handsDown()) useWeapons(now);
         }
     } else {
-        deadFor_ += kStep;
+        deadFor_ = rising_ ? std::min(deadFor_ + kStep, 1.0f) : deadFor_ + kStep;
         useTarget_ = kNoEntity, prompt_.clear();
         if (driving()) {
             // It rolls out.
@@ -506,10 +553,14 @@ void Game::step(const GameInput& input) {
     digest();
     if (options_.story) options_.story->step(*world_);
     solids_->follow(*world_);
-    if (Vec3 to; playerAlive() && !driving() && !seat_ && ride_.empty() && solids_->pushed(Mover::Player, tuning_.capsule, motion_.feet, world_->player(), to)) {
+    EntityId pressed = kNoEntity;
+    if (Vec3 to; playerAlive() && !driving() && !seat_ && ride_.empty() && solids_->pushed(Mover::Player, tuning_.capsule, motion_.feet, world_->player(), to, &pressed)) {
         motion_.feet = to;
         world_->setTransform(world_->player(), to, playerAxis());
     }
+    // Under a gate or a lift that comes down.
+    if (const Entity* by = world_->get(pressed); by && ticks_ % 6 == 0)
+        if (const std::string how = by->fields.text("crushDamage"); !how.empty()) world_->damage(world_->player(), damageOf(*assets_.decls, how), by->id);
     if ((solids_->appeared() || taken) && playerAlive() && !driving() && !seat_ && ride_.empty()) makeRoom();
 
     if (ticks_ % 60 == 0) {
@@ -525,6 +576,7 @@ void Game::step(const GameInput& input) {
     if ((calmFor_ > kCalm && !underGuns() && !atAnEdge()) || (shutBehind_ && motion_.grounded && playerAlive() && !driving())) checkpoint();
     // Someone who runs past a fight should not have to come all the way again.
     if (motion_.grounded && playerAlive() && !driving() && !spared() && sinceHurt_ > 3 && lengthSq(motion_.feet - safePlace_) > kFarOn * kFarOn && !underGuns() && !atAnEdge()) checkpoint();
+    if (playerAlive() && !driving() && !seat_ && ride_.empty() && !climbing_) stepFall(length(wish_));
     if (!driving() && belowTheLevel()) world_->damage(world_->player(), 1e6f, kNoEntity);
 }
 
@@ -647,6 +699,8 @@ void Game::movePlayer(const GameInput& in) {
     jumpHeld_ = in.jump;
     if (jump) sound("player_jump", motion_.feet, uint64_t(world_->player()));
     const bool wasInAir = !motion_.grounded;
+    if (!wasInAir) fall_.top = motion_.feet.z;
+    fall_.top = std::max(fall_.top, motion_.feet.z);
     if (wasInAir) fallSpeed_ = std::max(fallSpeed_, -motion_.velocity.z);
     motion_.step(kStep, wish * speed, jump ? std::sqrt(2 * kGravity * kJumpHeight) : 0, tuning_, solid);
     motion_.settle(kStep);
@@ -656,6 +710,10 @@ void Game::movePlayer(const GameInput& in) {
         if (wasInAir && fallSpeed_ > 250) sound(stepSound_, motion_.feet);
         if (fallSpeed_ > kSafeFall) world_->damage(world_->player(), (fallSpeed_ - kSafeFall) * 0.15f, kNoEntity);
         fallSpeed_ = 0;
+        if (wasInAir && fall_.top - motion_.feet.z > kDeepFall) {
+            if (!fall_.asks || !fall_.known) fall_.from = {safePlace_, safeLocal_, safeOn_, safeYaw_};
+            fall_.known = fall_.asks = true, fall_.tried = 0, fall_.at = motion_.feet;
+        }
         const Vec3 v{motion_.velocity.x, motion_.velocity.y, 0};
         walked_ += length(v) * kStep;
         // Two steps, left and right, make one swing of the hands. Unlike walked_ this never jumps.
@@ -787,12 +845,15 @@ void Game::useThings(const GameInput& in) {
     const Vec3 middle = motion_.feet + Vec3{0, 0, 40};
     for (size_t i = 0; i < pickups_.size(); ++i) {
         const Entity* e = world_->get(pickups_[i].entity);
+        if (!e || !e->present()) continue;
+        // Most of them are elsewhere.
+        const Vec3 d = e->origin - middle;
+        if (d.x * d.x + d.y * d.y >= kTakeRadius * kTakeRadius || std::fabs(d.z) >= 75) continue;
         // Not what one cannot carry more of.
         const Field* decl = findItem(*assets_.decls, pickups_[i].item);
-        if (!e || !e->present() || inventory_.count(pickups_[i].item) >= (decl ? int(decl->number("maxCount", 999999)) : 999999)) continue;
+        if (inventory_.count(pickups_[i].item) >= (decl ? int(decl->number("maxCount", 999999)) : 999999)) continue;
         if (options_.story && !options_.story->canTake(*world_, e->id)) continue;
-        const Vec3 d = e->origin - middle;
-        if (d.x * d.x + d.y * d.y < kTakeRadius * kTakeRadius && std::fabs(d.z) < 75) return take(i);
+        return take(i);
     }
     // The dead have something on them.
     for (const std::unique_ptr<Bandit>& b : bandits_) {
@@ -823,7 +884,7 @@ void Game::useThings(const GameInput& in) {
         if (!door && !line && !other) continue;
         const Vec3 there = gripOf(e);
         Vec3 d = there - eye;
-        const float reach = door ? kReach : 160;
+        const float reach = door ? kReach : kTalkReach;
         if (d.x * d.x + d.y * d.y > reach * reach || std::fabs(d.z) > 140) continue;
         d.z *= 0.3f;  // looking slightly up or down should not matter
         const float facing = dot(normalize(d), normalize(Vec3{ahead.x, ahead.y, ahead.z * 0.3f}));
@@ -989,6 +1050,19 @@ void Game::leaveDeadlyPlace() {
     for (const Entity& e : world_->entities())
         if (e.present() && e.className == "idPlayerStart" && lengthSq(e.origin - bad) > 50 * 50 && (!start || lengthSq(e.origin - bad) < lengthSq(start->origin - bad))) start = &e;
     if (start) safePlace_ = start->origin, safeYaw_ = std::atan2(start->axis.x.y, start->axis.x.x), safeOn_ = kNoEntity, log("nowhere to stand there");
+}
+
+// Where he fell, in the middle of it all.
+void Game::rise(float share, float peace) {
+    Entity* self = world_->get(world_->player());
+    if (playerAlive() || !self || !self->actor) return;
+    self->actor->dead = false;
+    self->actor->health = std::max(1.0f, self->actor->maxHealth * clampf(share, 0, 1));
+    rising(false, 1);
+    phase_ = complete_ ? Phase::Complete : Phase::Playing;
+    deadFor_ = 0, hurt_ = 0, sinceHurt_ = 0, healing_ = 0, fade_ = 0, deadlyPlace_ = 0;
+    sparedFor_ = std::max(sparedFor_, peace);
+    handsAlias_.clear();
 }
 
 void Game::respawn() {

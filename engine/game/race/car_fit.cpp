@@ -113,11 +113,9 @@ void applyFit(DeclLibrary& decls, const DeclLibrary::Reader& text, const CarFit&
             for (size_t i = 0; i < spec.wheels.size() && i < other.wheels.size(); ++i) spec.wheels[i].up = other.wheels[i].up, spec.wheels[i].down = other.wheels[i].down;
         }
     }
-    spec.boostLevel = std::max(spec.boostLevel, fit.boost);
-    if (fit.boost > 1) {
-        // The data only numbers them. A better one has a larger tank.
-        spec.boostSeconds *= 1 + 0.4f * float(std::min(fit.boost, 4) - 1);
-    }
+    // The first is the one that a vehicle comes with, whatever its level: the better ones count from there. The data has
+    // vehicles with the third for a class that only two are sold for.
+    if (fit.boost > 0) spec.setBoost(std::max(spec.boostLevel, 1) + fit.boost - 1);
 }
 
 CarWishes carWishes(DeclLibrary& decls, Story& story) {

@@ -109,11 +109,30 @@ jobs:
             build-sim/apple/Release-iphonesimulator/Rage.app references screenshots
       - name: Use the touch controls
         run: |
-          TEST_RUNNER_RAGE_SCREENSHOTS="$PWD/screenshots" xcodebuild test -project build-sim/rage_ios.xcodeproj \
+          xcrun clang++ -std=c++17 -I. tests/stand_in_game.cpp -o stand_in_game && ./stand_in_game "$PWD/stand-in"
+          TEST_RUNNER_RAGE_STAND_IN="$PWD/stand-in" TEST_RUNNER_RAGE_SCREENSHOTS="$PWD/screenshots" xcodebuild test -project build-sim/rage_ios.xcodeproj \
             -scheme RageApp -configuration Release -destination "id=$SIMULATOR_UDID" > ui-tests.log 2>&1 ||
             { grep -E "error:|status|Executed" ui-tests.log | tail -40; tail -40 ui-tests.log; exit 1; }
           grep -E "^Test Case|Executed" ui-tests.log
-          apple/scripts/upright.sh screenshots/{touch-*,mission-controls,driving-controls,conversation,offer}.png
+          # What the app copied of the stand-in: the first part of the world, whole, and nothing else.
+          xcrun simctl bootstatus "$SIMULATOR_UDID" -b  # the tests may have shut it down
+          docs="$(xcrun simctl get_app_container "$SIMULATOR_UDID" com.chihuahua2.rage data)/Documents"
+          grep "Copying the game" "$docs/Rage log.txt"
+          (cd "$docs/Rage" && find . -type f | sort) | tee copied.txt
+          for f in base/gameresources.resources virtualtextures/_vmtr.pages virtualtextures/cave.pages virtualtextures/town.pages; do
+            cmp "$docs/Rage/$f" "stand-in/$f"
+          done
+          if grep -E "pit|part$|exe|bik" copied.txt; then exit 1; fi
+          apple/scripts/upright.sh screenshots/{folder-picker,folder-wrong,copy-offer,copied,touch-*,mission-controls,driving-controls,conversation,offer,defibrillator,defibrillator-hold}.png
+      - name: The arrows of the defibrillator on an iPad
+        run: |
+          mkdir -p ipad
+          TEST_RUNNER_RAGE_SCREENSHOTS="$PWD/ipad" xcodebuild test -project build-sim/rage_ios.xcodeproj -scheme RageApp -configuration Release \
+            -destination "id=$(apple/scripts/pick_simulator.sh iPad)" -only-testing:RageUITests/RageUITests/testDefibrillator > ipad-tests.log 2>&1 ||
+            { grep -E "error:|status|Executed" ipad-tests.log | tail -40; tail -40 ipad-tests.log; exit 1; }
+          grep -E "^Test Case|Executed" ipad-tests.log
+          apple/scripts/upright.sh ipad/*.png
+          for f in ipad/*.png; do mv "$f" "screenshots/ipad-$(basename "$f")"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

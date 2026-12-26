@@ -78,7 +78,9 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageCapture YES` | write one 640x360 frame to `Documents/capture.png` |
 | `-RageStatus YES` | keep `Documents/status.json` up to date |
 | `-RageEffects YES` | smoke, blood, fire and a pond in the test level |
+| `-RageTestFolder PATH` | "Choose the game's folder" takes this one without asking |
+| `-RageTestDrawing fail` or `die` | pretend that the first frame drawn in one pass failed, or end while it is tried |
 | `-RageTestCrash signal` or `exception` | crash after three seconds |
 | `-RageSettings "left_handed 100"` | these settings instead of those that are kept; hundredths, see `settings.cpp` |
 | `-RageHudPreview YES` | show the controls of a mission over the test level |
-| `-RageHudScene drive`, `talk` or `offer` | with it, what that shows in a vehicle, in a conversation, or for a job |
+| `-RageHudScene drive`, `talk`, `offer` or `rise` | with it, what that shows in a vehicle, in a conversation, for a job, or to get up again |

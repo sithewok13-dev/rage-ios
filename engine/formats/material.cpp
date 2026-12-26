@@ -11,6 +11,8 @@ namespace rage {
 namespace {
 
 constexpr size_t kMaxText = 4u << 20;
+// The game measures "alphascale" in distances of its near plane, which its data does not tell (guess).
+constexpr float kSoftUnit = 1;
 
 bool isSpace(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 
@@ -267,13 +269,20 @@ bool parseRenderProg(const std::string& name, const std::string& source, RenderP
             } else if (block == "parms") {
                 std::vector<Token> t = tokenize(lower(body));
                 for (size_t k = 0; k + 1 < t.size(); ++k)
-                    if (t[k].text == "stagesort") {
+                    if (t[k].text == "autospritetype") {
+                        const std::string& type = t[k + 1].text == "=" && k + 2 < t.size() ? t[k + 2].text : t[k + 1].text;
+                        out.spriteType = type[0] == '1' ? 1 : type[0] == '2' ? 2 : 0;
+                    } else if (t[k].text == "stagesort") {
                         out.stageSort = t[k + 1].text == "=" && k + 2 < t.size() ? t[k + 2].text : t[k + 1].text;
                         while (!out.stageSort.empty() && out.stageSort.back() == ';') out.stageSort.pop_back();
                     }
+            } else if (block == "hlsl_vp") {
+                out.hasVertex = true;
+                out.nearFades = contains(lower(body), "$particlefade");
             } else if (block == "hlsl_fp") {
                 out.hasFragment = true;
                 std::string fp = lower(body);
+                out.soft = contains(fp, "computesoftparticlescale");
                 for (size_t at = fp.find("clip"); at != std::string::npos && !out.clips; at = fp.find("clip", at + 4)) {
                     size_t j = at + 4;
                     while (j < fp.size() && isSpace(fp[j])) ++j;
@@ -320,8 +329,10 @@ bool RenderProgSet::resolve(const std::string& name, RenderProg& out) const {
         const RenderProg& p = it->second;
         // A state block replaces the parent's: children always restate the lines they share.
         if (!out.hasState && p.hasState) out.state = p.state, out.hasState = true;
-        if (!out.hasFragment && p.hasFragment) out.clips = p.clips, out.samplers = p.samplers, out.hasFragment = true;
+        if (!out.hasFragment && p.hasFragment) out.clips = p.clips, out.samplers = p.samplers, out.soft = p.soft, out.hasFragment = true;
+        if (!out.hasVertex && p.hasVertex) out.nearFades = p.nearFades, out.hasVertex = true;
         if (out.stageSort.empty()) out.stageSort = p.stageSort;
+        if (!out.spriteType) out.spriteType = p.spriteType;
         parent = p.inherit;
     }
     return true;
@@ -478,6 +489,15 @@ SurfaceState surfaceState(const MaterialDecl& m, const RenderProgSet& progs) {
         // These write premultiplied colour and leave the blend state to the GUI code.
         gui = !prog.state.blend && (startsWith(r.program, "guiblend") || startsWith(r.program, "virtualgui"));
         if (m.kind == MaterialKind::Images) r.alphaTest = prog.clips && prog.stageSort == "sortcoverage";
+        // What a material does not say has the value of the parameter's own declaration.
+        const auto positive = [&](const char* key, float otherwise) {
+            float v[4];
+            return m.constant(key, v) && v[0] > 0 && v[0] < 1e3f ? v[0] : otherwise;
+        };
+        if (prog.nearFades) r.nearFade = positive("particlefade", 0.009f);
+        if (prog.soft) r.softDepth = positive("alphascale", 64) * kSoftUnit;
+        r.edgeFade = contains(r.program, "edgefade");
+        r.spriteType = prog.spriteType;
     }
     r.blend = gui ? SurfaceBlend::Premultiplied : classifyBlend(r.state);
     if (m.twoSided) r.state.cull = CullMode::None;

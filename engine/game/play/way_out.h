@@ -27,4 +27,8 @@ bool isCutOff(const BcmModel& solid, const NavMesh& nav, Vec3 at);
 // them. False if there is none near. Takes a few milliseconds: only for who is cut off and has no free way.
 bool findWayOut(const BcmModel& solid, const NavMesh& nav, Vec3 from, Vec3 goal, std::vector<Vec3>& out);
 
+// Whether somebody is caught there: neither walking nor jumping nor dropping leads further than a few steps. In doubt it
+// says no. `reached` gets what there is of it. A few milliseconds.
+bool isPit(const Traces& trace, Vec3 from, Aabb& reached);
+
 }  // namespace rage::game

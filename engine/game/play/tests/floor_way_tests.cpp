@@ -208,3 +208,13 @@ TEST(one_jumps_over_a_gap_only_if_nothing_else_leads_there) {
     Ground wall({left, right, {{-5, -300, -50}, {5, 300, 200}}});
     CHECK(wall.find(a, b).empty());
 }
+
+TEST(nobody_falls_through_the_floor_of_a_storey) {
+    // Two storeys, lower than a drop: down only where the upper floor ends.
+    const Box low{{-900, -300, -50}, {900, 300, 0}};
+    Ground closed({low, {{-900, -300, 90}, {900, 300, 100}}, {{-900, -300, 0}, {900, -290, 300}}});
+    CHECK(closed.find({-600, 0, 100}, {600, 0, 0}).empty() && !closed.way.seeking());
+    Ground open({low, {{-900, -300, 90}, {300, 300, 100}}});
+    const std::vector<Vec3> w = open.find({-600, 0, 100}, {-600, 200, 0});
+    CHECK(std::any_of(w.begin(), w.end(), [](Vec3 p) { return p.x > 290; }));
+}

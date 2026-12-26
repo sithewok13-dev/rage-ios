@@ -110,7 +110,8 @@ public:
 
     // Where somebody standing at `feet` is taken by a lift or the like that came up against him in the last follow(). False
     // if none did, or if there is no room there.
-    bool pushed(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to) const;
+    // `pressed`: what comes down on somebody who has no room to give way.
+    bool pushed(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to, EntityId* pressed = nullptr) const;
 
     // Whether something has come to be there in the last follow() that was not before.
     bool appeared() const { return appeared_; }

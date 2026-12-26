@@ -394,3 +394,23 @@ TEST(the_parts_hear_of_a_blast_once) {
     r.game->explode(bang, {500, 0, 60}, r.game->world().player());
     CHECK(Ball::blasts == 1);
 }
+
+// How much there is to see depends on what could be loaded for pictures. The game must go on the same without any.
+TEST(what_is_only_seen_leaves_the_dice_alone) {
+    Rig r;
+    arms(r);
+    CHECK(r.start(""));
+    const std::mt19937 before = r.game->rng();
+    TraceHit wall;
+    wall.position = {300, 0, 40}, wall.normal = {-1, 0, 0};
+    for (const bool quiet : {false, true}) r.game->impact(wall, quiet);
+    r.game->blood({300, 0, 40}, {1, 0, 0});
+    ProjectileDef bang;
+    bang.blast = 50, bang.blastRadius = 200, bang.blastHarm = kHarmHealth;
+    r.game->explode(bang, {500, 0, 60}, kNoEntity);
+    bang.blastHarm = kHarmElectric;
+    r.game->explode(bang, {500, 0, 60}, kNoEntity);
+    CHECK(r.game->rng() == before);
+    r.game->random(0, 1);
+    CHECK(r.game->rng() != before);
+}

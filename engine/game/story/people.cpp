@@ -11,7 +11,6 @@ namespace rage::game {
 namespace {
 
 constexpr float kStep = 1.0f / kTicksPerSecond;
-constexpr float kReach = 160;        // from how far one can talk to somebody, over a counter for example (guess)
 constexpr float kFromBoard = 260;    // so far away one reads no more
 constexpr float kWholeRoom = 1000, kReachInRoom = 600;
 constexpr float kFade = 0.33f;       // the 10 frames that nearly all edges of the webs ask for
@@ -368,10 +367,10 @@ void Person::step(People& all, World& world, const Listener& who, float dt) {
     const Vec3 d{who.feet.x - feet_.x, who.feet.y - feet_.y, 0};
     const float away = length(d) + std::fabs(who.feet.z - feet_.z);
     // Never somebody who can still be talked to: he would be silenced at once, however often he is asked.
-    if (away > interactions_.departureRadius && (length(d) > kReach + 16 || std::fabs(who.feet.z - feet_.z) > 116)) {
+    if (away > interactions_.departureRadius && (length(d) > kTalkReach + 16 || std::fabs(who.feet.z - feet_.z) > 116)) {
         near_ = false;
         // Some let go of a listener sooner than one can speak to them.
-        if (away > kReach + 40 && ((speaking_ && why_ != Reason::Scene) || waiting_)) {
+        if (away > kTalkReach + 40 && ((speaking_ && why_ != Reason::Scene) || waiting_)) {
             silence(all);
             waiting_ = false;
             why_ = Reason::None;
@@ -621,7 +620,7 @@ void People::step(World& world, const Listener& player) {
         if (!p.present_ || p.waiting_ || offer_ || (p.acting_ && !p.speaking_)) continue;
         const Vec3 d{p.feet_.x - player.feet.x, p.feet_.y - player.feet.y, 0};
         // Whoever listens to the whole room stands behind glass or machines.
-        if (length(d) > (p.interactions_.approachRadius > kWholeRoom ? kReachInRoom : kReach) || std::fabs(p.feet_.z - player.feet.z) > 100) continue;
+        if (length(d) > (p.interactions_.approachRadius > kWholeRoom ? kReachInRoom : kTalkReach) || std::fabs(p.feet_.z - player.feet.z) > 100) continue;
         const float facing = dot(normalize(d), ahead);
         if (facing <= best) continue;
         if (!p.speaking_ && !p.serves_ && chooseTalk(p.interactions_, world.jobs(), story_.query(), story_.heard()).what == TalkChoice::What::Nothing && circuitsOf(world, p.entity_).empty()) continue;

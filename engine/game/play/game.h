@@ -53,6 +53,9 @@ struct GameInput {
     bool melee = false;            // hit with what is in the hands; fists do that with `fire` too
     // While HudState::offer is set.
     bool accept = false, decline = false;
+    // While HudState::rise is on: which way each thumb or stick went, 1 up, 2 right, 3 down, 4 left, and that both hold on.
+    uint8_t riseLeft = 0, riseRight = 0;
+    bool riseHold = false;
     // Driving goes by `forward` and `right` as one stick, and by `throttle` for whoever has triggers.
     float throttle = 0;            // 1 ahead, -1 brakes and backwards
     bool boost = false, handbrake = false, recover = false;
@@ -101,6 +104,16 @@ struct HudState {
     std::string objective;       // the mission's current note
     std::string prompt;          // what the use button does here, empty for nothing
     std::string title, text;     // a message over the picture
+    // The defibrillator: how full it is, 0..1, and how often it helps; below 0: he has none.
+    float defib = -1;
+    int defibs = 0;
+    struct Rise {                // he has fallen and can get up again, see GameInput::riseLeft; `text` says how
+        bool on = false, arrows = false, holding = false;
+        uint8_t left = 0, right = 0;  // as in GameInput
+        bool leftDone = false, rightDone = false, wrong = false;
+        int pair = 0, pairs = 0;
+        float time = 0, hold = 0;     // 0..1: what is left of it, and how long both have held on
+    } rise;
     float fade = 0;              // 1: black
     bool dead = false, complete = false;
     bool film = false;           // a cinematic has the picture
@@ -208,6 +221,9 @@ public:
     const CombatOrders* orders(std::string_view group) { return board_.orders(*world_, group); }
     std::mt19937& rng() { return rng_; }
     float random(float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(rng_); }
+    // For what is only seen. How much of that there is depends on what could be loaded for pictures, and it must not
+    // change how the game goes on.
+    float looks(float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(looksRng_); }
     double seconds() const { return double(ticks_) / kTicksPerSecond; }
 
     Vec3 playerFeet() const { return motion_.feet; }
@@ -215,6 +231,10 @@ public:
     void knock(Vec3 velocity);  // off his feet
     Vec3 playerEye() const { return motion_.feet + Vec3{0, 0, eyeHeight_ + motion_.stepOffset}; }
     bool playerAlive() const;
+    // The player has fallen and may get up again; all goes on that slowly. Then with so much of his health, and spared for a moment.
+    void rising(bool on, float speed) { rising_ = on, pace_ = on ? speed : 1; }
+    bool rising() const { return rising_; }
+    void rise(float share, float peace);
     bool playerCrouching() const { return crouching_; }
     bool playerGrounded() const { return motion_.grounded; }
     bool riding() const { return !ride_.empty(); }
@@ -267,6 +287,7 @@ public:
     Shot shotFor(const Entity& target) const;
     std::optional<Vec3> coreInView(const Entity& core, Vec3 eye) const;  // where on an energy core one can hit it from there, if one can
     const std::optional<Vec3>& wayOnto() const { return wayOnto_; }  // the middle of one that he stands beside
+    EntityId wayKey() const { return wayKey_; }  // lies about, and comes before the door that it is for
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
     const WayGuide& guide() const { return guide_; }
     std::vector<Vec3> carWay() const { return floorWay_.beyond(motion_.feet); }  // on from here, where only the bomb car gets through
@@ -539,6 +560,7 @@ private:
     void leaveDeadlyPlace();
     void addPassages();
     const Entity* gateAhead();
+    const Entity* liftTo(Vec3 goal, float& least) const;
     std::optional<Vec3> viewOf(const Entity& core);  // the nearest place to go to where coreInView holds
     const Entity* openerOnTheWay(const Entity** which = nullptr, bool any = false) const;  // of a closed gate close by, on the way that is planned now; also a trigger, or somebody who has to die
     void wholeGates(std::vector<Aabb>& closed, const std::vector<Aabb>& all) const;
@@ -546,6 +568,9 @@ private:
     const Entity* liftDown(bool& rides) const;
     const Entity* toUseAt(const Objective& o);
     EntityId blockedBy(const std::vector<Vec3>& line);
+    EntityId switchedOff(const std::vector<Aabb>& closed) const;
+    bool aroundMovingLift(const Aabb& box) const;
+    EntityId openerOfBar(EntityId bar) const;
     bool belowTheLevel() const;
     void makeRoom();  // around the player, if he is stuck in something
     bool cutsOff(const Entity& mover) const;
@@ -578,7 +603,7 @@ private:
     } lens_;
     std::vector<std::unique_ptr<Bandit>> bandits_;
     std::unordered_map<EntityId, Bandit*> banditOf_;
-    std::mt19937 rng_;
+    std::mt19937 rng_, looksRng_;
     Phase phase_ = Phase::Playing;
     uint64_t ticks_ = 0;
     float rest_ = 0;    // time not simulated yet
@@ -633,6 +658,18 @@ private:
         EntityId on;
         float yaw;
     };
+    // Whoever fell somewhere that nothing leads out of is put back up.
+    struct Fall {
+        SafePlace from;
+        Vec3 at;             // where it ended
+        float top = 0;       // of the way down
+        float tried = 0;     // seconds of wanting to get away
+        bool known = false;  // `from`: after loading nobody knows
+        bool asks = false;
+    } fall_;
+    bool begins_ = false;
+    void stepFall(float wish);
+    bool caught() const;
     std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {
         Vec3 feet;
@@ -662,6 +699,8 @@ private:
     float onEdge_ = 0;  // pushing toward one from above
     Vec3 stepOver_;     // where to, over the upper end of one; zero for not
     std::string stepSound_, painSound_, music_;
+    bool rising_ = false;
+    float pace_ = 1;
     GameInput tapped_;  // buttons pressed since the last step
     // Movers under way on their splines.
     struct Travel {
@@ -697,6 +736,18 @@ private:
     FloorWay floorWay_;
     StaysShut staysShut_;
     Vec3 wayFloorAt_;  // where what the player stands on was when that was last looked for
+    // What closed the way where the player stood, and opens by a switch or the like; and what closed the way to that. The
+    // last of them comes first.
+    struct Bar {
+        EntityId id;
+        Aabb box;
+    };
+    std::vector<Bar> bars_;
+    EntityId barsFor_ = kNoEntity;
+    EntityId barAhead_ = kNoEntity;
+    bool wayStill_ = true;  // the player stands on nothing that moves
+    int barSeen_ = 0, barsWait_ = 0;  // so many looks in turn
+    size_t barsLooked_ = 0;  // for so many closed things that has been asked
     Aabb wayDoorBox_;  // of wayDoor_, where that is a gate and no door
     EntityId wayBlocked_ = kNoEntity;  // by this
     EntityId wayFor_ = kNoEntity;  // what the way was planned for, and where that was
@@ -714,6 +765,7 @@ private:
     std::optional<Vec3> viewFrom_;
     NavScratch viewScratch_;
     EntityId wayLever_ = kNoEntity, wayOpener_ = kNoEntity, wayNoCar_ = kNoEntity;
+    Vec3 wayNoCarFrom_;
     Vec3 wayShortTo_, wayCheckedTo_;  // where a way over the ground is much shorter, and where it was asked last whether one is
     bool wayShort_ = false;
     uint64_t wayChecks_ = 0;  // until then

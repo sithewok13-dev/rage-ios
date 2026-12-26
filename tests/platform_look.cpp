@@ -251,6 +251,73 @@ TEST(surfaces_can_thin_out_up_close) {
     }
 }
 
+TEST(surfaces_can_fade_at_walls_and_towards_their_edges) {
+    // Light in the air 5 units ahead, with a black wall 10 units ahead.
+    const auto seen = [](float soft, bool edge, Vec3 normal) {
+        Scene s = cards(true);
+        s.materials[0].baseColor = {0, 0, 0, 1};
+        Material air;
+        air.name = "air", air.unlit = air.twoSided = true, air.alphaMode = AlphaMode::Blend, air.glow = 1;
+        air.baseColor = {0.4f, 0.4f, 0.4f, 0.5f}, air.softDepth = soft, air.edgeFade = edge;
+        s.materials.push_back(air);
+        card(s, {5, 0, 0}, 4, uint32_t(s.materials.size()) - 1);
+        for (Vertex& v : s.meshes.back().vertices) v.normal = normalize(normal);
+        finalize(s);
+        return float(renderSoftware(s, ahead()).pixel(16, 16)[0]);
+    };
+    const float full = seen(0, false, {-1, 0, 0});
+    CHECK_NEAR(full, screenColor(Vec3{0.4f, 0, 0}).x * 0.5f * 255, 2);
+    CHECK_NEAR(seen(4, false, {-1, 0, 0}), full, 2);
+    CHECK_NEAR(seen(10, false, {-1, 0, 0}), full / 2, 3);
+    CHECK_NEAR(seen(0, true, {-1, 0, 0}), full, 2);
+    CHECK_NEAR(seen(0, true, {-1, 1, 0}), full * 0.707f, 4);
+    CHECK_NEAR(seen(0, true, {1, 0, 0}), 0, 1);  // from behind, though it is two-sided
+}
+
+TEST(glows_turn_with_the_viewer) {
+    // Round about 5 units away, and as a line; both are as wide from every side, and thin out in front of the wall.
+    for (const bool line : {false, true})
+        for (const float turn : {0.0f, 1.0f, 2.5f}) {
+            float seen[2];
+            for (const bool soft : {false, true}) {
+                Scene s = cards(true);
+                s.materials[0].baseColor = {0, 0, 0, 1};
+                s.textures.push_back(makeTextureRGBA8("gray", 1, 1, {128, 128, 128, 255}));
+                Material m;
+                m.name = "glow", m.unlit = true, m.alphaMode = AlphaMode::Blend, m.glow = 1, m.albedoTexture = 0, m.softDepth = soft ? 10.0f : 0.0f;
+                s.materials.push_back(m);
+                Glow g;
+                g.material = 1, g.half = 1, g.color = {1, 1, 1, 1};
+                g.from = {0, 0, line ? -1.0f : 0.0f}, g.to = {0, 0, line ? 1.0f : 0.0f};
+                s.meshes.push_back({});
+                s.meshes.back().glows.push_back(g);
+                s.instances.push_back({1, Mat4::translation({5, 0, 0}) * Mat4::rotationZ(turn)});
+                finalize(s);
+                CHECK(validate(s));
+                const Image i = renderSoftware(s, ahead());
+                seen[soft] = i.pixel(16, 16)[0];
+                const int half = int(16 / std::tan(radians(65) / 2) / 5);
+                CHECK(i.pixel(uint32_t(16 + half - 1), 16)[0] > 0 && i.pixel(uint32_t(16 - half + 1), 16)[0] > 0 && i.pixel(uint32_t(16 + half + 1), 16)[0] == 0);
+            }
+            CHECK_NEAR(seen[0], 128, 3);
+            CHECK_NEAR(seen[1], seen[0] / 2, 3);
+        }
+}
+
+TEST(glass_keeps_its_colour) {
+    Scene s = cards(true);
+    s.materials[0].baseColor = {0.2f, 0.2f, 0.2f, 1};
+    const float wall = renderSoftware(s, ahead()).pixel(16, 16)[0];
+    s.textures.push_back(makeTextureRGBA8("glass", 1, 1, {204, 102, 51, 255}));
+    Material m;
+    m.name = "glass", m.unlit = m.twoSided = true, m.alphaMode = AlphaMode::Blend, m.albedoTexture = 0, m.filter = true;
+    s.materials.push_back(m);
+    card(s, {5, 0, 0}, 4, 1);
+    finalize(s);
+    const Image i = renderSoftware(s, ahead());
+    for (int c = 0; c < 3; ++c) CHECK_NEAR(i.pixel(16, 16)[c], wall * (c == 0 ? 0.8f : c == 1 ? 0.4f : 0.2f), 2);
+}
+
 TEST(sprites_can_multiply_and_shadows_can_be_turned_off) {
     Scene s = cards(true, {1, 1, 1, 1});
     s.textures.push_back(makeTextureRGBA8("filter", 1, 1, {128, 64, 0, 255}));

@@ -134,6 +134,16 @@ TEST(a_scene_goes_through_its_steps) {
     CHECK(r.set("end") && !r.ann().acting() && r.cues.back() == "vo/b");
 }
 
+// One can talk to her over a counter, from further away than her scene has it.
+TEST(who_can_be_talked_to_goes_on_talking) {
+    Rig r(counter("end") + scene("play", "ann", {{"PlayInteractionVoiceOver", {line("vo/a"), text("$player1"), wide(128), ""}}, {"Trigger", {text("end")}}}));
+    CHECK(r.enter());
+    r.look({155, 0, 0});
+    r.start("play");
+    r.seconds(3);
+    CHECK(r.set("end") && !r.ann().acting());
+}
+
 TEST(nobody_starts_a_game_of_cards_by_himself) {
     for (const bool ends : {true, false}) {
         Rig r(counter("table") + scene("bye", "ann", {{"NoticePlayerApproach", {}}, {"ForcePlayerInteraction", {""}}}));

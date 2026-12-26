@@ -1,6 +1,7 @@
 // Doors that only the mission opens: who has to do with that, and so where the player has to go first. The search goes
 // from the door backwards, over the level's script, over targets, and over what sets off something when it dies, or
-// when enough of its group have, up to a trigger that waits for the player, a switch to use, a core to shoot, or somebody who has to die.
+// when enough of its group have, up to a trigger that waits for the player, a switch to use, a core to shoot, something
+// that has to be shot to pieces or taken, or somebody who has to die.
 #pragma once
 #include <map>
 #include <string>
@@ -26,10 +27,14 @@ public:
     static bool isTarget(World& world, const Entity& e);
     static bool isBomb(World& world, const Entity& e);  // a gas cylinder, say, that is still whole
     static bool isShot(World& world, const Entity& e) { return isLiveCore(world, e) || isTarget(world, e) || isBomb(world, e); }
+    static bool shot(const Entity& e);  // breaking it sets something off
+    static bool taken(const Entity& e);  // or to take it does
     // What bars the way until somebody turns this switch, a valve of a flame for one; null if there is no such thing.
     static const Entity* gateOf(World& world, const Entity& turned);
 
     const std::map<std::string, std::vector<std::string>>& functions() const { return functions_; }  // by what they open
+    // The objects of the script, in lower case, that go up when they are set off and down the next time, and how far.
+    const std::map<std::string, float>& lifts() const { return lifts_; }
 
     // The locked doors that a lock hangs on which one grinds open: as a rule one.
     static std::vector<EntityId> heldBy(World& world, const Entity& lock);
@@ -40,6 +45,7 @@ private:
     void know(const World& world) const;
 
     std::map<std::string, std::vector<std::string>> functions_;  // all lower case
+    std::map<std::string, float> lifts_;
     mutable const World* known_ = nullptr;
     mutable size_t count_ = 0;
     mutable std::unordered_map<std::string, std::vector<EntityId>> by_, calls_;  // who has it for a target, and who calls it

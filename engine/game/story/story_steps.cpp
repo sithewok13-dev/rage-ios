@@ -20,7 +20,7 @@ const std::vector<StoryStep>& storySteps() {
         std::vector<std::pair<std::string, JobState>> base = before;
         base.insert(base.end(), {{tower, done}, {caches, taken}});
         std::vector<std::pair<std::string, JobState>> worked = before;
-        for (const auto& [job, state] : std::vector<std::pair<std::string, JobState>>{{spring + "talktosheriff_afterresupply", done}, {spring + "hidden/delivertoguardtower", done}, {tower, done}, {caches, done}, {race, done}}) {
+        for (const auto& [job, state] : std::vector<std::pair<std::string, JobState>>{{spring + "talktosheriff_afterresupply", done}, {spring + "hidden/delivertoguardtower", done}, {tower, done}, {caches, done}, {sponsor, done}, {race, done}}) {
             worked.erase(std::remove_if(worked.begin(), worked.end(), [name = job](const auto& w) { return w.first == name; }), worked.end());
             worked.emplace_back(job, state);
         }
@@ -73,7 +73,7 @@ const std::vector<StoryStep>& storySteps() {
             {"letter", town, foot, {{contest, done}, {sponsor, ready}}, {{"inventory/jobitems/letters/sponsorship", 1}}},
             {"race", town, foot, {{sponsor, done}, {race, taken}}, {{"inventory/jobitems/letters/sponsorship", 1}}},
             // Both sides meet again at the well: its master asks for help, then the poison goes to the doctor, and his darts to the bar.
-            {"well_master", town, foot, worked, {}},
+            {"well_master", town, foot, worked, {}, true},
             {"well_way", town, foot, {{well, taken}}, {{"ammo/crossbow/electric", 12}}},
             {"hatch", town, foot, {{race, done}, {cuprino, done}, {tower, done}, {caches, done}, {well, taken}},
              {{"inventory/keys/cuprino", 1}, {"ammo/settlermachinegun/standard", 300}, {"ammo/shotgun/buckshot_standard", 40}, {"ammo/crossbow/electric", 12}, {"inventory/health/bandages", 4}},

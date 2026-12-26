@@ -212,7 +212,7 @@ public:
         hull_.hit(toLocal(v, at), amount * toughness_, &lost);
         shed(g, v, lost);
         sinceHurt_ = 0;
-        if (g.random(0, 1) < 0.35f) spark(g, at, normalize(v.middle() - from));
+        if (g.looks(0, 1) < 0.35f) spark(g, at, normalize(v.middle() - from));
         if (hull_.wrecked()) {
             g.log("the player's vehicle is a wreck");
             burst(g, v);
@@ -571,13 +571,15 @@ private:
                 if (o.get() != &r && o->solid() && length(o->car.vehicle.position() - r.home) < 180) return r.wait = 10, void();
             const float d = length(r.home - player_);
             if (d > r.brain.orders().dormancy || (ticks_ > 120 && d < 1500) || (r.fell && (d < kBackFrom || seen(g, r.home)))) return r.wait = 1, void();
+            // Some are only kept there, inside of a mountain, until a group fetches them to places of its own.
+            if (TraceHit hit; g.solids().trace(r.home + Vec3{0, 0, 80}, r.home + Vec3{0, 0, 4000}, kContentsSolid, hit) && hit.normal.z > 0.3f) return r.asked = false, g.log("vehicle " + r.name + " stays inside of the ground");
             return appear(g, r, r.home, r.homeYaw);
         }
         const float distance = length(v.position() - player_);
         if (r.state == Foe::State::Wreck) {
             r.since += kDt;
             if (distance < 6000 && r.since < 12) step(g, r, {});
-            if ((r.smoke += kDt) > 0.12f && distance < 6000) r.smoke = 0, puff(v.middle() + Vec3{g.random(-20, 20), g.random(-20, 20), 20}, {0, 0, 90}, 70, 1.6f, {0.05f, 0.045f, 0.04f}), flame(g, v.middle());
+            if ((r.smoke += kDt) > 0.12f && distance < 6000) r.smoke = 0, puff(v.middle() + Vec3{g.looks(-20, 20), g.looks(-20, 20), 20}, {0, 0, 90}, 70, 1.6f, {0.05f, 0.045f, 0.04f}), flame(g, v.middle());
             if (r.since > kWreckFor || (r.since > 6 && distance > kFarOff)) {
                 vanish(g, r);
                 r.wait = std::max(kBackAfter, g.random(r.brain.orders().respawnMin, r.brain.orders().respawnMax)), r.fell = true;
@@ -738,8 +740,18 @@ private:
 
     // Several of them together must leave him time as well.
     void hurtWalker(Game& g, float amount, Vec3 from, EntityId by) {
+        if (footPeace_ > 0) return;  // what was on its way already
         g.hurtPlayer(amount, from, by);
         if ((footHurt_ += amount) > kFootHurt) footHurt_ = 0, footPeace_ = kFootPeace;
+    }
+
+    // What bursts near him counts like what hits him.
+    void burstNear(Game& g, ProjectileDef blast, Vec3 at, EntityId by) {
+        const bool walks = by != g.world().player() && !g.driving() && g.playerAlive();
+        if (walks) blast.blastOnPlayer = footPeace_ > 0 ? 0 : kOnFoot;
+        const float before = g.hud().health;
+        g.explode(blast, at, by);
+        if (walks && (footHurt_ += std::max(0.0f, before - g.hud().health)) > kFootHurt) footHurt_ = 0, footPeace_ = kFootPeace;
     }
 
     void launch(Game& g, const VehicleWeaponDef& w, Vec3 from, Vec3 way, EntityId by, EntityId target, float scale, Vec3 carried) {
@@ -794,11 +806,11 @@ private:
             } else if (p && (!who || along < body.fraction)) {
                 m.at = lerp(m.at, end, along);
                 p->struck(g, m.at, dir, m.def.damage, m.by);
-                return g.explode(blast, m.at - dir * 8, m.by), false;
+                return burstNear(g, blast, m.at - dir * 8, m.by), false;
             } else {
                 m.at = lerp(m.at, end, body.fraction);
                 g.strikeBody(*who, body.box, m.def.damage, m.at, dir, m.by);
-                return g.explode(blast, m.at - dir * 8, m.by), false;
+                return burstNear(g, blast, m.at - dir * 8, m.by), false;
             }
         } else {
             const Game::Car* car = g.driving() ? g.car() : nullptr;
@@ -806,12 +818,12 @@ private:
                 const Vec3 from = m.at - dir * 200;
                 m.at = lerp(m.at, end, car ? along : 0.5f);
                 car ? g.hurtPlayer(m.def.damage * m.scale, from, m.by) : hurtWalker(g, m.def.damage * m.scale * kOnFoot, from, m.by);
-                return g.explode(blast, m.at - dir * 8, m.by), false;
+                return burstNear(g, blast, m.at - dir * 8, m.by), false;
             }
             m.at = end;
         }
-        if (stopped) return g.explode(blast, end + wall.normal * 8, m.by), false;
-        if (m.flown > std::min(m.def.range, 14000.0f)) return g.explode(blast, end, m.by), false;
+        if (stopped) return burstNear(g, blast, end + wall.normal * 8, m.by), false;
+        if (m.flown > std::min(m.def.range, 14000.0f)) return burstNear(g, blast, end, m.by), false;
         return true;
     }
 
@@ -1066,19 +1078,19 @@ private:
         TraceHit hit;
         hit.position = at, hit.normal = normalize(-direction, {0, 0, 1});
         g.flash(at - direction * 2, 12);
-        if (g.random(0, 1) < 0.4f) puff(at, hit.normal * 40, 12, 0.35f, {0.35f, 0.32f, 0.3f});
-        if (g.random(0, 1) < 0.3f) g.sound("projectile/impacts/bullet/metal_01", at);
+        if (g.looks(0, 1) < 0.4f) puff(at, hit.normal * 40, 12, 0.35f, {0.35f, 0.32f, 0.3f});
+        if (g.looks(0, 1) < 0.3f) g.sound("projectile/impacts/bullet/metal_01", at);
     }
     void puff(Vec3 at, Vec3 drift, float size, float life, Vec3 colour) {
         if (puffs_.size() < 260) puffs_.push_back({at, drift, 0, life, size, colour});
     }
-    void flame(Game& g, Vec3 at) { puff(at + Vec3{g.random(-12, 12), g.random(-12, 12), 8}, {0, 0, 110}, 34, 0.4f, {1, 0.45f, 0.1f}); }
+    void flame(Game& g, Vec3 at) { puff(at + Vec3{g.looks(-12, 12), g.looks(-12, 12), 8}, {0, 0, 110}, 34, 0.4f, {1, 0.45f, 0.1f}); }
     void burst(Game& g, const Vehicle& v) {
         g.flash(v.middle(), 420);
         for (int i = 0; i < 14; ++i) {
-            const Vec3 way{g.random(-1, 1), g.random(-1, 1), g.random(0, 1)};
-            puff(v.middle() + way * 40, way * g.random(80, 260), g.random(90, 170), g.random(0.3f, 0.7f), {1, g.random(0.35f, 0.6f), 0.1f});
-            puff(v.middle() + way * 50, way * g.random(60, 160) + Vec3{0, 0, 70}, g.random(120, 220), g.random(1.2f, 2.4f), {0.07f, 0.06f, 0.055f});
+            const Vec3 way{g.looks(-1, 1), g.looks(-1, 1), g.looks(0, 1)};
+            puff(v.middle() + way * 40, way * g.looks(80, 260), g.looks(90, 170), g.looks(0.3f, 0.7f), {1, g.looks(0.35f, 0.6f), 0.1f});
+            puff(v.middle() + way * 50, way * g.looks(60, 160) + Vec3{0, 0, 70}, g.looks(120, 220), g.looks(1.2f, 2.4f), {0.07f, 0.06f, 0.055f});
         }
     }
     void shed(Game& g, const Vehicle& v, const std::vector<VehicleHull::Piece>& lost) {
@@ -1087,8 +1099,8 @@ private:
             if (it == g.assets().props.end() || it->second == kNone || scraps_.size() > 30) continue;
             const Vec3 at = v.pose().translation + rotate(v.pose().rotation, p.at);
             const Vec3 out = normalize(at - v.middle(), {0, 0, 1});
-            scraps_.push_back({it->second, at, at, v.velocity() * 0.7f + out * g.random(120, 260) + Vec3{0, 0, g.random(160, 320)},
-                               normalize(Vec3{g.random(-1, 1), g.random(-1, 1), 0.2f}, {1, 0, 0}), 0, 0});
+            scraps_.push_back({it->second, at, at, v.velocity() * 0.7f + out * g.looks(120, 260) + Vec3{0, 0, g.looks(160, 320)},
+                               normalize(Vec3{g.looks(-1, 1), g.looks(-1, 1), 0.2f}, {1, 0, 0}), 0, 0});
         }
     }
 

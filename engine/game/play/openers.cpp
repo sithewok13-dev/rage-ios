@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -49,6 +50,7 @@ void Openers::read(std::string_view script) {
     const std::string s = withoutComments(script);
     std::string function;
     std::unordered_map<std::string, std::set<std::string>> callers;  // of the methods of an object, among each other
+    std::map<std::string, float> rises, falls;
     int depth = 0;
     for (size_t i = 0; i < s.size(); ++i) {
         if (s[i] == '{') {
@@ -58,8 +60,17 @@ void Openers::read(std::string_view script) {
             function = open == s.npos || (before != s.npos && before > open) ? "" : lowerName(wordBefore(s, open));
         } else if (s[i] == '}') {
             depth = std::max(0, depth - 1);
-        } else if (s[i] == '(' && depth && function.find(':') != function.npos) {
-            if (const std::string called = lowerName(wordBefore(s, i)); !called.empty()) callers[function.substr(0, function.find(':')) + "::" + called].insert(function);
+        } else if (s[i] == '(' && depth && function.find("::") != function.npos) {
+            std::string called = lowerName(wordBefore(s, i));
+            if (called.compare(0, 5, "self.") == 0) called.erase(0, 5);
+            // One that goes up by so much, and down again.
+            const size_t object = function.find("::");
+            if (called == "move" && function.compare(object, function.npos, "::ontrigger") == 0) {
+                const std::string how = lowerName(s.substr(i + 1, 40));
+                const size_t up = how.find("dir_up"), down = how.find("dir_down"), comma = how.find(','), end = how.find(')');
+                if (comma < end && end != how.npos && std::min(up, down) < comma) (up < down ? rises : falls)[function.substr(0, object)] = std::strtof(how.c_str() + comma + 1, nullptr);
+            }
+            if (!called.empty()) callers[function.substr(0, function.find(':')) + "::" + called].insert(function);
         } else if (s[i] == '$' && depth && !function.empty()) {
             size_t end = i + 1;
             while (end < s.size() && letter(s[end])) ++end;
@@ -76,6 +87,9 @@ void Openers::read(std::string_view script) {
             i = end - 1;
         }
     }
+    lifts_.clear();
+    for (const auto& [object, height] : rises)
+        if (const auto f = falls.find(object); f != falls.end() && f->second == height && height > 0) lifts_[object] = height;
     // Of an object, only what happens to it from outside: somebody uses it, or something sets it off. The rest is what
     // these two do.
     const auto outside = [](const std::string& f) {
@@ -94,6 +108,12 @@ void Openers::read(std::string_view script) {
     }
     for (auto it = functions_.begin(); it != functions_.end();) it = it->second.empty() ? functions_.erase(it) : std::next(it);
 }
+
+bool Openers::shot(const Entity& e) {
+    return (e.className == "idProp_Breakable" || e.className == "idBreakable") && e.present() && !e.targets.empty();
+}
+
+bool Openers::taken(const Entity& e) { return e.present() && !e.targets.empty() && !e.actor && !e.fields.text("inventoryDecl").empty(); }
 
 // What feeds a field with power, and can be shot.
 bool Openers::isLiveCore(World& world, const Entity& e) {
@@ -188,11 +208,9 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from, const std::s
             if (!e.present() || except.count(id)) continue;
             // Some wait for somebody else.
             const std::string who = e.className == "idTrigger" ? e.fields.text("entityCanActivate") : "";
-            const bool waits = e.className == "idTrigger" && e.activatable && e.logic && !e.logic->idle() && (who.empty() || world.find(who) == world.get(world.player()));
+            const bool waits = (e.className == "idTrigger" || e.className == "idTrigger_Facing") && e.activatable && e.logic && !e.logic->idle() && (who.empty() || world.find(who) == world.get(world.player()));
             const bool lives = e.actor && e.actor->kind == ActorKind::Ai && !e.actor->dead;
-            // A weapon that somebody is waiting for the player to pick up.
-            const bool lies = e.className == "idProp_Moveable" && !e.targets.empty() && !e.fields.text("inventoryDecl").empty();
-            if (!waits && !lives && !lies && !world.promptOf(e) && !isShot(world, e)) continue;
+            if (!waits && !lives && !shot(e) && !taken(e) && !world.promptOf(e) && !isShot(world, e)) continue;
             if (const float d = length(e.origin - from); d < least) least = d, best = id;
         }
         if (found = best; found != kNoEntity) break;

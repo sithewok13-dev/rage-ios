@@ -168,6 +168,17 @@ TEST(doors_and_props_block_until_they_move) {
     CHECK(r.game->playerFeet().x < -220);
 }
 
+// The nearest room is on the other side of a thin wall, and that is none.
+TEST(what_appears_around_somebody_does_not_put_him_through_a_wall) {
+    Rig r({{{-500, 18, 0}, {500, 20, 200}}, {{-500, -200, 0}, {500, -18, 200}}});
+    CHECK(r.start(entity("board", "idDynamicEntity", at(-30, -6, 0) + "clipModelInfo = { clipModelName = \"test/leaf\"; } renderModelInfo = { model = \"test/leaf\"; } solid = true; hide = true;\n")));
+    r.game->placePlayer({0, 0, 0}, 0);
+    r.run(0.5);
+    r.game->world().setHidden(r.game->world().find("board")->id, false);
+    r.run(0.5);
+    CHECK(std::fabs(r.game->playerFeet().y) < 18);
+}
+
 TEST(things_are_as_solid_as_they_are_large) {
     Rig r;
     // The crate is 60 wide and 90 high. Its model may also lie beside its origin.
@@ -748,3 +759,19 @@ TEST(the_same_seed_plays_the_same) {
 }
 
 int main() { return check::runAll(); }
+
+// A deep hole beside the way, without anything in it.
+TEST(who_falls_where_nothing_leads_out_is_put_back_up) {
+    for (const bool thing : {false, true}) {
+        Rig r;
+        r.assets.solids.build(boxes({{{-2000, -2000, -20}, {500, 2000, 0}}, {{800, -2000, -20}, {3000, 2000, 0}}, {{500, 150, -20}, {800, 2000, 0}}, {{500, -2000, -20}, {800, -150, 0}},
+                                     {{400, -300, -420}, {900, 300, -400}}, {{480, -170, -400}, {500, 170, -20}}, {{800, -170, -400}, {820, 170, -20}}, {{480, 150, -400}, {820, 170, -20}}, {{480, -170, -400}, {820, -150, -20}}}));
+        CHECK(r.start(thing ? entity("lever", "idProp_Zipline", at(650, 0, -380)) + entity("box", "idMover", at(650, 100, -390) + "clipModelInfo = { clipModelName = \"test/crate\"; }") : std::string()));
+        r.run(3);
+        r.game->placePlayer({460, 0, 1}, 0);
+        r.run(2, forward());
+        CHECK(r.game->playerFeet().z < -390);
+        for (int i = 0; i < 120 && !r.logged("nothing leads out of there"); ++i) r.run(0.1, forward());
+        CHECK((r.game->playerFeet().z > -10) == !thing && (thing || r.logged("nothing leads out of there") == 1));
+    }
+}

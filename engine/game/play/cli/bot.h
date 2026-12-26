@@ -34,12 +34,15 @@ public:
     // The nearest bandit that is there, alive, and `seen` or not.
     Bandit* nearest(bool seen) const;
     bool noWay() const { return noWay_; }
+    // On a lift that goes up or down since the last time this was asked: nobody walks about there.
+    bool carried();
     // Fighting, hiding or searching, and so not on its way.
     // For whoever moves it by other means: it has to get out of sight first, by toward(). Asked for in every step.
     bool flees();
     bool busy() const { return able && (hiding_ || watching_ > 0 || search_ > 0); }
     // Another weapon when this one has no rounds left; false if all are empty.
     bool rearm(GameInput& in);
+    const Target* gun() const;  // the nearest hostile one in sight that nobody stands at
     // The nearest thing worth picking up: rounds, bandages, and the dead that nobody has searched.
     bool find(float within, const std::vector<Vec3>& except, Vec3& at) const;
 
@@ -53,7 +56,6 @@ private:
     // Out of everybody's sight until it is well again; false: nothing to hide from, or nowhere.
     bool hides(GameInput& in);
     int seenFrom(Vec3 feet, int enough = 1) const;  // by how many; counts no further than `enough`
-    const Target* gun() const;  // the nearest hostile one in sight that nobody stands at
     float gunFor_ = 0;          // shot at one for so long. Those that stand that are left alone for a while
     void feel();  // what the last step did to it
     bool gathers(Vec3& at);
@@ -88,6 +90,8 @@ private:
     float vain_ = 0, closer_ = 0;
     int tries_ = 0;
     bool noWay_ = false;
+    EntityId floor_ = kNoEntity;
+    float floorAt_ = 0;
     bool viewing_ = false;
     Vec3 view_;
     float seek_ = 0, viewFor_ = 0;

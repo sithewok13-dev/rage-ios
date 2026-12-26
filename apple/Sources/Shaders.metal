@@ -49,6 +49,13 @@ static half3 finishColor(half3 c, float depth, half glow, float sky, constant Fr
     return saturate(c);
 }
 
+// The second attachment keeps the distance of what is solid, for surfaces that fade in front of it. It never leaves
+// the GPU's tiles. Blended surfaces do not write it.
+struct ScenePixel {
+    half4 color [[color(0)]];
+    float behind [[color(1)]];
+};
+
 vertex Varyings sceneVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
                             const device VertexData* vertices [[buffer(BufferVertices)]],
                             constant FrameUniforms& frame [[buffer(BufferFrame)]],
@@ -132,7 +139,7 @@ static half4 sampleVirtual(float2 uv, constant FrameUniforms& frame, constant Ma
 }
 
 // Keep in step with the software renderer (engine/render/preview): CI compares the two.
-fragment half4 sceneFragment(Varyings in [[stage_in]],
+fragment ScenePixel sceneFragment(Varyings in [[stage_in]],
                              constant FrameUniforms& frame [[buffer(BufferFrame)]],
                              constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
                              texture2d<half> albedo [[texture(TextureAlbedo), function_constant(plainTextured)]],
@@ -146,10 +153,73 @@ fragment half4 sceneFragment(Varyings in [[stage_in]],
     c.rgb = finishColor(c.rgb, in.depth, half(mat.glow), mat.sky, frame);
     if (blended) {
         c.a = saturate(c.a) * half(saturate(in.depth * mat.nearFade));
-        return half4(c.rgb * c.a, c.a * (1 - half(mat.glow)));
+        return {half4(c.rgb * c.a, c.a * (1 - half(mat.glow))), in.depth};
     }
-    return c;
+    return {c, in.depth};
 }
+
+// ---- Light in the air, and other blended surfaces with softDepth or edgeFade ------------------------
+//
+// Only for those, as reading what is behind makes the GPU shade every sample.
+
+struct FadeVaryings {
+    float4 position [[position]];
+    float2 uv;
+    float4 color;
+    float depth;
+    float3 normal, toEye;
+};
+
+vertex FadeVaryings fadeVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
+                               const device VertexData* vertices [[buffer(BufferVertices)]],
+                               constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                               const device InstanceUniforms* instances [[buffer(BufferInstances)]],
+                               constant MaterialUniforms& mat [[buffer(BufferMaterial)]]) {
+    const device VertexData& v = vertices[vid];
+    const device InstanceUniforms& inst = instances[iid];
+    const float4 at = inst.model * float4(float3(v.position), 1);
+    const float3 n = float3(char4(v.normal).xyz);
+    FadeVaryings out;
+    out.position = frame.viewProjection * at;
+    out.depth = out.position.w;
+    out.uv = v.uv;
+    out.color = float4(uchar4(v.color)) / 255.0f * inst.tint;
+    out.color.rgb *= mat.vertexScale;
+    out.normal = normalize(inst.normal0.xyz * n.x + inst.normal1.xyz * n.y + inst.normal2.xyz * n.z);
+    out.toEye = frame.eye.xyz - at.xyz;
+    return out;
+}
+
+// What needs the second attachment comes twice: the simulator cannot read an attachment while it draws, so there the
+// frame is drawn in two passes and the second one reads what the first one left in a texture.
+static half4 fade(FadeVaryings in, float behind, constant FrameUniforms& frame, constant MaterialUniforms& mat, texture2d<float> albedo, sampler repeating) {
+    const float4 c = mat.baseColor * in.color * albedo.sample(repeating, in.uv);
+    const half3 rgb = finishColor(half3(c.rgb), in.depth, half(mat.glow), mat.sky, frame);
+    float a = saturate(c.a) * saturate(in.depth * mat.nearFade);
+    if (mat.softDepth > 0) a *= saturate((behind - in.depth) / mat.softDepth);
+    if (mat.edgeFade > 0.5f) a *= saturate(dot(normalize(in.normal), normalize(in.toEye)));
+    return half4(rgb * half(a), half(a) * (1 - half(mat.glow)));
+}
+
+fragment half4 fadeFragment(FadeVaryings in [[stage_in]], float behind [[color(1)]],
+                            constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                            constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                            texture2d<float> albedo [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
+    return fade(in, behind, frame, mat, albedo, repeating);
+}
+
+fragment half4 fadeFragmentTwoPasses(FadeVaryings in [[stage_in]], uint sample [[sample_id]],
+                                     texture2d_ms<float, access::read> behind [[texture(TextureBehind)]],
+                                     constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                                     constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                                     texture2d<float> albedo [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
+    return fade(in, behind.read(uint2(in.position.xy), sample).r, frame, mat, albedo, repeating);
+}
+
+// To find out whether an attachment can be read while drawing: one triangle leaves a distance, a second one shows it.
+vertex float4 tryVertex(uint vid [[vertex_id]]) { return float4(vid == 1 ? 3 : -1, vid == 2 ? 3 : -1, 0.5, 1); }
+fragment ScenePixel tryWrite() { return {half4(0, 0, 0, 1), 0.75f}; }
+fragment half4 tryRead(float behind [[color(1)]]) { return half4(half(behind), 1, 0, 1); }
 
 // Which page each pixel wants; read back by the CPU. See PageStreamer::Seen.
 fragment uint2 pageFragment(Varyings in [[stage_in]], constant FrameUniforms& frame [[buffer(BufferFrame)]],
@@ -201,6 +271,27 @@ fragment float4 spriteFragment(SpriteVaryings in [[stage_in]], constant FrameUni
     return float4(c.rgb * c.a, c.a * (1 - in.glow));
 }
 
+// The glow of a lamp, which fades in front of what is solid.
+static half4 glow(SpriteVaryings in, float behind, constant FrameUniforms& frame, float softDepth, texture2d<float> picture, sampler repeating) {
+    const float4 c = picture.sample(repeating, in.uv) * in.color;
+    const float a = saturate(c.a) * saturate((behind - in.depth) / softDepth);
+    const half3 rgb = finishColor(half3(c.rgb), in.depth, half(in.glow), 0.0f, frame);
+    return half4(rgb * half(a), half(a * (1 - in.glow)));
+}
+
+fragment half4 glowFragment(SpriteVaryings in [[stage_in]], float behind [[color(1)]],
+                            constant FrameUniforms& frame [[buffer(BufferFrame)]], constant float& softDepth [[buffer(BufferMaterial)]],
+                            texture2d<float> picture [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
+    return glow(in, behind, frame, softDepth, picture, repeating);
+}
+
+fragment half4 glowFragmentTwoPasses(SpriteVaryings in [[stage_in]], uint sample [[sample_id]],
+                                     texture2d_ms<float, access::read> behind [[texture(TextureBehind)]],
+                                     constant FrameUniforms& frame [[buffer(BufferFrame)]], constant float& softDepth [[buffer(BufferMaterial)]],
+                                     texture2d<float> picture [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
+    return glow(in, behind.read(uint2(in.position.xy), sample).r, frame, softDepth, picture, repeating);
+}
+
 // For decals that multiply what is behind them (Material::filter): source times what is there, plus what is there
 // times one minus alpha.
 fragment float4 filterFragment(SpriteVaryings in [[stage_in]], texture2d<float> picture [[texture(TextureAlbedo)]],
@@ -208,6 +299,14 @@ fragment float4 filterFragment(SpriteVaryings in [[stage_in]], texture2d<float> 
     float4 c = picture.sample(repeating, in.uv) * in.color;
     c.a = saturate(c.a);
     return float4(c.rgb * c.a, c.a);
+}
+
+// The same for surfaces: glass.
+fragment half4 tintFragment(Varyings in [[stage_in]], constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                            texture2d<half> picture [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
+    half4 c = half4(mat.baseColor) * in.color * picture.sample(repeating, in.uv);
+    c.a = saturate(c.a) * half(saturate(in.depth * mat.nearFade));
+    return half4(c.rgb * c.a, c.a);
 }
 
 // ---- Water ----------------------------------------------------------------------------------------

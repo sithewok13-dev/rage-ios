@@ -50,7 +50,7 @@ public:
     void begin(Vec3 from, const std::vector<Vec3>& through, const Floor& floor);
     // How long that takes, about, as the distance one could walk meanwhile.
     static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving);
-    void clear() { line_.clear(), marks_.clear(), known_ = false, found_ = {}; }
+    void clear() { line_.clear(), marks_.clear(), known_ = false, found_ = {}, other_ = {}; }
 
     // Whether the line follows roads or floor all the way; otherwise its ends are straight.
     bool known() const { return known_; }
@@ -107,7 +107,7 @@ private:
         Vec3 from, to, roadEnd;
         bool known = false, driving = false;
         int again = 0;  // so often it may still be taken
-    } found_;
+    } found_, other_;  // the latter to the goal before that: what is to be opened first and what lies behind take turns
     bool goRound(const NavMesh& nav, const Aabb& box);
     bool wideRound(const Aabb& box, Vec3 a, Vec3 b, bool last, std::vector<Vec3>& out) const;  // by any places that are free
     Leg leg_;
