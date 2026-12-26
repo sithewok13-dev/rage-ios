@@ -5,6 +5,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 
 #include "engine/ai/nav/nav_mesh.h"
@@ -78,6 +79,7 @@ struct GameAssets {
     std::vector<std::shared_ptr<Car>> laterCars;  // the others, one for each key
     Car* carFor(const std::string& key) const;  // null if there is none
     bool isOwnCar(const std::string& entity) const;
+    std::map<std::string, std::shared_ptr<Car>> bombCars;  // steered from afar by the player, or by enemies; by entityDef
     RoadNetwork roads;
 
     std::shared_ptr<const GameData> game;     // kept open for sounds and animations read later
@@ -89,6 +91,17 @@ struct GameAssets {
     // Finds the meshes again in the loaded scene and adds the effects.
     void bind(Scene& scene);
 };
+
+// What an entity of the level needs besides what is drawn where it stands: names of md6 defs and of static models, in
+// lower case. Each kind of machine adds its own; see part.h.
+struct AssetWishes {
+    std::set<std::string> models, props;
+};
+void wishDropShip(const std::string& className, const Field& fields, DeclLibrary& decls, AssetWishes& out);
+void wishDrone(const std::string& className, const Field& fields, DeclLibrary& decls, AssetWishes& out);
+void wishEnemyTurret(const std::string& className, const Field& fields, DeclLibrary& decls, AssetWishes& out);
+void wishMountedGun(const std::string& className, const Field& fields, DeclLibrary& decls, AssetWishes& out);
+void wishRcBase(const std::string& className, const Field& fields, DeclLibrary& decls, AssetWishes& out);
 
 // Whether a level has a mission that can be played by itself. `level` is a LevelInfo::id.
 bool isPlayable(const std::string& level);

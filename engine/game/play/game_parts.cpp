@@ -7,9 +7,10 @@ namespace rage::game {
 Mat4 viewMatrix(const GameView& v) { return Mat4::rotationZ(v.roll) * viewFromAngles(v.eye, v.yaw, v.pitch); }
 
 void Game::makeParts() {
-    director_ = nullptr;
+    director_ = seat_ = nullptr;
+    targets_.clear();
     parts_.clear();
-    for (auto* make : {makeFilmPart, makeTurretPart, makeScenePart, makeWingstickPart})
+    for (auto* make : {makeFilmPart, makeTurretPart, makeScenePart, makeWingstickPart, makeDropShipPart, makeDronePart, makeEnemyTurretPart, makeMountedGunPart, makeGadgetPart, makeRcBasePart})
         if (std::unique_ptr<GamePart> p = make()) parts_.push_back(std::move(p));
     if (options_.part) parts_.push_back(options_.part());
     registerSceneClasses(*world_);
@@ -40,6 +41,12 @@ void Game::storeParts() {
 // True while one of them has the picture.
 bool Game::stepParts(const GameInput& in) {
     for (const auto& p : parts_) p->step(*this, in);
+    targets_.clear();
+    seat_ = nullptr;
+    for (const auto& p : parts_) {
+        p->targets(*this, targets_);
+        if (!seat_ && playerAlive() && p->seat(1)) seat_ = p.get();
+    }
     GamePart* const before = director_;
     director_ = nullptr;
     for (const auto& p : parts_)

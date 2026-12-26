@@ -413,6 +413,14 @@ void Bandit::volley(Game& game, Vec3 from, Vec3 target, float spread) {
         const Vec3 stop = wall ? hit.position : end;
         float along = 0;
         const bool met = game.playerAlive() && game.playerOn(from, stop, 15, &along);
+        // A sentry of the player's may stand in between.
+        Game::TargetHit other;
+        if (Target* t = game.friendOn(from, stop, other); t && (!met || other.fraction * length(stop - from) < along)) {
+            const Vec3 there = lerp(from, stop, other.fraction);
+            if (n < 3) game.tracer(at, there);
+            game.strikeTarget(*t, {weapon_.damage * damageAt(weapon_, length(there - from)), weapon_.harm}, there, dir, entity_);
+            continue;
+        }
         if (n < 3) game.tracer(at, met ? from + dir * along : stop);
         if (met) hurts += weapon_.damage * damageAt(weapon_, along);
         else if (wall) game.impact(hit, n > 0);

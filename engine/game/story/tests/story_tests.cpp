@@ -401,6 +401,28 @@ TEST(the_way_to_what_lies_outside) {
     CHECK(o.noteKey == "#tower" && o.hasPlace && o.entity == r.world->find("out")->id);
 }
 
+TEST(a_note_leads_to_what_gives_the_next_one) {
+    Rig r;
+    r.files["job/jobs/blast"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; } } relevantMaps = { num = 1; item[0] = \"maps/game/cave.map\"; } acceptedMiniMapTravelEnt = { num = 1; item[0] = \"cave_door_outside\"; } "
+                               "jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/one\"; } } } }";
+    r.files["jobnotes/note/one"] = "{ edit = { jobDeclReference = \"jobs/blast\"; hudInformation = \"#one\"; } }";
+    r.files["jobnotes/note/two"] = "{ edit = { jobDeclReference = \"jobs/blast\"; hudInformation = \"#two\"; removeNote = \"note/one\"; } }";
+    r.files["map/game/cave"] += entity("out", "idVolume_ShowGui_Leveltransition", at(900, 0) + kBox + "targets = { num = 1; item[0] = \"to_town\"; }") + entity("to_town", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/town/town\";") +
+                                entity("store", "idTrigger", at(-500, 0) + kBox + "targets = { num = 1; item[0] = \"relay\"; }") +
+                                entity("relay", "idTarget_Count", at(0, 0) + "targets = { num = 1; item[0] = \"give\"; }") + entity("give", "idTarget_GiveJobNote", at(0, 0) + "jobNote = \"note/two\";") +
+                                entity("exit", "idTrigger", at(-900, 0) + kBox + "targets = { num = 1; item[0] = \"done\"; }") +
+                                entity("done", "idTarget_Job", at(0, 0) + "action = \"TARGETJOB_COMPLETED\"; jobDecl = \"jobs/blast\";");
+    r.story.newGame("game/cave", "mouth");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/blast", JobState::Accepted);
+    Objective o = r.story.objective(*r.world);
+    CHECK(o.noteKey == "#one" && o.hasPlace && o.entity == r.world->find("store")->id);
+    r.world->activateByName("store", r.world->player());
+    r.steps(5);
+    o = r.story.objective(*r.world);
+    CHECK(o.noteKey == "#two" && o.hasPlace && o.entity == r.world->find("exit")->id);
+}
+
 TEST(a_place_gives_the_job_it_is_about) {
     Rig r;
     const std::string about = "relevantMaps = { num = 1; item[0] = \"maps/game/cave.map\"; }";
@@ -557,6 +579,56 @@ TEST(a_job_that_is_only_to_talk) {
     r.people->answer(*r.world, true);
     r.steps(20);
     CHECK(r.story.jobs().state("jobs/see_ann") == JobState::Completed && r.story.jobs().state("jobs/see_bob") == JobState::ReadyToTurnIn);
+}
+
+TEST(a_job_that_is_only_to_meet_somebody) {
+    Rig r;
+    const std::string shown = " completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JUSTDISPLAY\"; } } } }";
+    r.files["job/jobs/meet_ann"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; completeNPCName = \"#ann\";" + shown;
+    r.files["job/jobs/keep"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completeNPCName = \"#ann\";" + shown;
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/meet_ann", JobState::Accepted), r.world->applyJob("jobs/keep", JobState::Accepted);
+    r.steps(60);
+    CHECK(r.story.jobs().state("jobs/meet_ann") == JobState::Accepted);  // being greeted is not enough
+    for (int n = 0; n < 40 && !r.people->offer(); ++n) r.people->use(*r.world), r.steps(20);
+    CHECK(r.story.jobs().state("jobs/meet_ann") == JobState::Completed && r.story.jobs().state("jobs/keep") == JobState::Accepted);
+}
+
+TEST(a_job_that_is_over_on_coming_near) {
+    Rig r;
+    r.files["job/jobs/fetch"].insert(r.files["job/jobs/fetch"].find("jobNameId"), "jobType = \"JOBTYPE_DATAMANAGEMENT\"; giveAndCompleteOnApproach = true; ");
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    r.look({-500, 0, 0}, 0);
+    r.steps(5);
+    CHECK(r.story.jobs().state(kJob) == JobState::None);
+    r.look({0, 0, 0}, 0);
+    r.steps(5);
+    CHECK(r.subtitles == std::vector<std::string>{"#vo/hey"} && r.story.jobs().state(kJob) == JobState::Completed);
+    CHECK(r.story.count("inventory/coin") == 15);
+    r.steps(200);
+    CHECK(!r.people->offer() && r.story.count("inventory/coin") == 15);
+}
+
+TEST(a_job_that_can_be_done_again) {
+    Rig r;
+    r.files["job/jobs/fetch"].insert(r.files["job/jobs/fetch"].find("jobNameId"), "jobType = \"JOBTYPE_REPEATING\"; ");
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    for (int round = 1; round <= 3; ++round) {
+        CHECK(r.story.jobs().available(kJob, r.story.query()));
+        for (int n = 0; n < 40 && !r.people->offer(); ++n) r.people->use(*r.world), r.steps(20);
+        r.people->answer(*r.world, true);
+        r.steps(200);
+        CHECK(r.story.jobs().state(kJob) == JobState::Accepted && !r.story.jobs().available(kJob, r.story.query()));
+        r.story.give("inventory/cup", 1);
+        r.steps(20);
+        CHECK(r.story.jobs().state(kJob) == JobState::ReadyToTurnIn);
+        r.people->use(*r.world);
+        r.steps(200);
+        CHECK(r.story.jobs().state(kJob) == JobState::Completed && r.story.count("inventory/coin") == 15 * round && r.story.count("inventory/cup") == 0);
+    }
 }
 
 int main() { return check::runAll(); }

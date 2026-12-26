@@ -24,6 +24,7 @@
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/loot.h"
 #include "engine/game/play/projectile.h"
+#include "engine/game/play/target.h"
 #include "engine/game/play/way_guide.h"
 #include "engine/game/story/people.h"
 #include "engine/game/vehicle/chase_camera.h"
@@ -42,6 +43,7 @@ struct GameInput {
     int weapon = -1;               // take this one of Inventory::weapons()
     bool nextAmmo = false;         // load another kind
     bool throwItem = false, nextThrowable = false;
+    bool gadget = false, nextGadget = false;  // put to use what HudState::gadget says; choose another
     bool melee = false;            // hit with what is in the hands; fists do that with `fire` too
     // While HudState::offer is set.
     bool accept = false, decline = false;
@@ -99,6 +101,11 @@ struct HudState {
     int weapons = 0;             // how many there are to choose from
     std::string throwable;       // empty: nothing to throw
     int throwables = 0, money = 0;
+    std::string gadget;          // turrets, bomb cars and such; empty: none
+    int gadgets = 0, gadgetKinds = 0;
+    float stronger = 0;          // seconds that the player still hits harder
+    bool remote = false;         // he steers something from afar: `fire` sets it off, `speed` is its own
+    float signal = 1;            // of the picture from there; 0: lost
     int ammoKinds = 0, throwableKinds = 0;  // there are of each to choose from, what is loaded included
     // Somebody talks.
     std::string speaker, subtitle;
@@ -164,6 +171,7 @@ public:
     bool playerCrouching() const { return crouching_; }
     bool playerGrounded() const { return motion_.grounded; }
     bool riding() const { return !ride_.empty(); }
+    bool seated() const { return seat_ != nullptr; }
     bool driving() const { return car_ && car_->driven; }
     // The vehicle that the player has in this level, if any.
     struct Car {
@@ -248,12 +256,34 @@ public:
     Bandit* bodyOn(Vec3 a, Vec3 b, BodyHit& hit, EntityId except);
     bool playerOn(Vec3 a, Vec3 b, float width, float* along = nullptr) const;
     // `damage` before what the place it hit makes of it.
-    void strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by);
+    void strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by, uint32_t kinds = kHarmHealth);
+    // The HarmKinds of what is striking somebody just now, for whoever is told of it.
+    uint32_t harmKinds() const { return harmKinds_; }
+    // The machines that can be hit; see part.h.
+    const std::vector<Target*>& targets() const { return targets_; }
+    struct TargetHit {
+        float fraction = 1;
+        Vec3 normal;
+    };
+    Target* targetOn(Vec3 a, Vec3 b, TargetHit& hit, EntityId except = kNoEntity) const;
+    void strikeTarget(Target& what, const Harm& harm, Vec3 at, Vec3 direction, EntityId by);
+    // The player's shot of a weapon that hits at once, from any place: people, machines and walls, with all that shows.
+    // `spread` is the half angle of its cone. Gives where the first pellet ended.
+    Vec3 fireRays(const WeaponDef& weapon, Vec3 from, Vec3 direction, float spread);
+    // The same of an enemy that is no Bandit: hits the player or what is behind him. True if it hit.
+    bool shootAtPlayer(const WeaponDef& weapon, Vec3 from, Vec3 direction, EntityId by);
+    Vec3 assisted(Vec3 from, Vec3 direction) const;  // bent towards somebody close to it, as far as GameOptions says
     void explode(const ProjectileDef& def, Vec3 at, EntityId by);
     void caught(const ProjectileDef& def);  // the player has it back
     bool coverTaken(Vec3 spot, EntityId by) const;
     bool mayThrowGrenade();                 // bandits take turns
 
+    // The first machine on the player's side that a shot of somebody else meets.
+    Target* friendOn(Vec3 a, Vec3 b, TargetHit& hit) const;
+    void setPlayerDamage(float factor) { playerDamage_ = factor; }  // on what the player's own weapons do
+    // The player looks through something: the angle across the picture, a factor on turning, and how far it is up, 0 to 1.
+    void lookThrough(float fovX, float turn, float share) { lens_ = {fovX, turn, share}; }
+    void message(std::string title, std::string text, float seconds);
     void hurtPlayer(float amount, Vec3 from, EntityId by);
     void sound(const std::string& name, Vec3 at, uint64_t owner = 0, const std::string& channel = {});
     void silence(uint64_t owner);  // stops what goes on and on of its sounds
@@ -263,18 +293,21 @@ public:
     void music(const std::string& name, bool loop);                  // instead of what is playing; empty: none
     const std::string& music() const { return music_; }              // what goes on and on
     // A shot through the level from a to b that was already found to miss or hit the player.
-    void impact(const TraceHit& hit, bool quiet = false);
+    void impact(const TraceHit& hit, bool quiet = false, bool mark = true);  // mark: a hole stays there
     void tracer(Vec3 from, Vec3 to);
     void flash(Vec3 at, float size);
+    void glow(Vec3 at, float size, Vec4 tint, float seconds);  // light that fades, in any colour
+    void puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds);
     void blood(Vec3 at, Vec3 away);
     void noise(Vec3 at, float radius, const Bandit* by);
     void log(const std::string& line);
 
 private:
     struct Effect {
-        enum class Kind : uint8_t { Flash, Tracer, Dust, Spark, Blood, Mark } kind;
+        enum class Kind : uint8_t { Flash, Tracer, Dust, Spark, Blood, Mark, Glow, Puff } kind;
         Vec3 at, to;  // `to` is the end of a tracer, and a velocity or normal for others
         float age = 0, life = 1, size = 1;
+        Vec4 tint{};  // of Glow and Puff
     };
     struct Pickup {
         EntityId entity;
@@ -328,7 +361,7 @@ private:
     void stepParked();
     bool settled() const;
     void buryDead();
-    void message(std::string title, std::string text, float seconds);
+    float turnScale() const;
     void checkpoint();
     void animateHands(float dt);
     void playHands(const std::string& alias, bool loop, float fade = 0.05f);
@@ -344,6 +377,13 @@ private:
     std::unique_ptr<LevelSolids> solids_;
     std::vector<std::unique_ptr<GamePart>> parts_;
     GamePart* director_ = nullptr;  // whose view it is; null: the player's
+    GamePart* seat_ = nullptr;      // where the player sits; null: nowhere
+    std::vector<Target*> targets_;
+    uint32_t harmKinds_ = kHarmHealth;
+    float playerDamage_ = 1;
+    struct Lens {
+        float fovX = 0, turn = 1, share = 0;
+    } lens_;
     std::vector<std::unique_ptr<Bandit>> bandits_;
     std::unordered_map<EntityId, Bandit*> banditOf_;
     std::mt19937 rng_;
