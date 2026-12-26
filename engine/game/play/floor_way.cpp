@@ -26,7 +26,8 @@ constexpr int kPlace = 3;            // as much work as so many rays: what a pla
 constexpr float kSlab = 256, kSlabFrom = 7.3f;  // floors tend to lie at even heights: none is on the edge of a piece
 
 int column(float v) { return int(std::floor(v / kSquare)); }
-float middle(int c) { return (float(c) + 0.5f) * kSquare; }
+// Not quite: levels are built on the same grid, and a ray down the seam of two floors finds neither.
+float middle(int c) { return (float(c) + 0.52f) * kSquare; }
 uint64_t keyOf(Vec3 p, bool car = false) {
     const auto part = [](int v) { return uint64_t(uint32_t(v + (1 << 20)) & 0x1fffff); };
     return part(column(p.x)) << 42 | part(column(p.y)) << 21 | part(int(std::lround(p.z / 4)) + (car ? 1 << 19 : 0));
@@ -142,6 +143,8 @@ bool FloorWay::passes(Vec3 from, Vec3 to, bool car) const {
         const float t = cast(top, bottom, nullptr, car), z = top.z + (bottom.z - top.z) * t;
         if (t >= 1 || z - from.z > kStepUp || to.z - z > kStepUp) return false;
     }
+    // Whoever drops down there falls through no floor.
+    if (from.z - to.z > 2 * kStepUp && !clear(b + Vec3{0, 0, kStepUp + 4}, to + Vec3{0, 0, 4}, car)) return false;
     const Vec3 side = Vec3{-d.y, d.x, 0} * (kSide / l);
     for (const float h : {kStepUp + 4, car ? kCarHead : kHead - 6})
         for (const float s : {0.0f, 1.0f, -1.0f})

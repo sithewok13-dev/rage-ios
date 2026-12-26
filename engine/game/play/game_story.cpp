@@ -15,6 +15,7 @@ constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr float kTakeReach = 120;         // of the use button, for things on tables
 constexpr float kDoorReach = 110;
 constexpr float kClutter = 50;            // what stands around on a counter does not matter
+constexpr float kOnLadder = 110;         // so near is the way that somebody on a ladder is on it
 constexpr float kCounter = 100;           // nor does what keeps the player from climbing onto it
 constexpr float kInSight = 400;          // so near the goal nobody has to be led out of anything
 constexpr float kInTheThing = 60;         // what the goal is in may reach that far
@@ -371,6 +372,13 @@ void Game::findWay() {
     const bool wantedCar = std::exchange(wayToCar_, false);
     wayKnown_ = o.hasPlace;
     if (!o.hasPlace) return floorWay_.clear(), guide_.clear();
+    // Halfway up a ladder there is no floor to look for a way from: the one that leads up it holds.
+    if (climbing_ && assets_.roads.empty() && guide_.known() && wayFor_ == o.entity && lengthSq(wayForPlace_ - o.place) < 1)
+        if (const Vec3 on = guide_.ahead(motion_.feet, 0); lengthSq(on - motion_.feet) < kOnLadder * kOnLadder) {
+            way_ = guide_.ahead(motion_.feet, kWalkAhead) + Vec3{0, 0, 40};
+            return;
+        }
+    wayFor_ = o.entity, wayForPlace_ = o.place;
     way_ = wayTo_ = o.place;
     if (car_) {
         const Vec3 car = car_->vehicle.position();
@@ -444,6 +452,14 @@ void Game::findWay() {
         };
         if ((std::find(locks.doors.begin(), locks.doors.end(), wayDoor_) == locks.doors.end() && !stays(wayDoor_)) || wayDoorFor_ != o.entity) wayDoor_ = kNoEntity;
         const Entity* opener = key || wayDoor_ == kNoEntity ? nullptr : world_->get(openerOf(*world_->get(wayDoor_)));
+        // And whoever comes to a flame, or to a gate with a valve of its own, has to turn that first, or the one that turns it.
+        if (const Entity* flame = key || opener ? nullptr : world_->get(wayFlame_)) {
+            const Entity *gate = Openers::gateOf(*world_, *flame), *valve = world_->get(wayValve_);
+            const Aabb box = gate ? solids_->boxOf(gate->id) : Aabb();
+            const std::vector<Aabb> on = guide_.closed();
+            if (!gate) wayFlame_ = wayValve_ = kNoEntity;
+            else if (valve && world_->promptOf(*valve) && box.valid() && std::any_of(on.begin(), on.end(), [&](const Aabb& b) { return b.overlaps(box); })) opener = valve;
+        }
         wayOpener_ = opener ? opener->id : kNoEntity;
         if (opener) key = opener;
         if (key) way_ = wayTo_ = opener && opener->clipBounds.valid() ? opener->clipBounds.center() : key->origin, plan();
@@ -475,9 +491,13 @@ void Game::findWay() {
                 if (e.active && e.className == "idTrigger_Hurt" && e.clipBounds.valid()) all.push_back({e.clipBounds, false});
             // One can talk to somebody over a counter or a fence.
             const bool behind = !key && goal && isFriendly(*goal);
-            // What hangs on a pillar is reached from the floor beside it.
-            const NavHit beside = !round ? NavHit() : assets_.nav.nearest(wayTo_, 200);
-            floorWay_.seek(assets_.solids, beside ? beside.position : wayTo_, world_->passages(), all, car ? FloorWay::To::ByCar : store || behind ? FloorWay::To::Near : FloorWay::To::There);
+            // What hangs on a pillar or on a wall is reached from the floor beside it.
+            const NavHit beside = !round && !opener ? NavHit() : assets_.nav.nearest(wayTo_, 200);
+            // The level's own ladders it knows.
+            FloorWay::Links links = world_->passages();
+            const std::vector<Ladder>& ladders = solids_->ladders();
+            for (size_t i = assets_.solids.ladders().size(); i < ladders.size(); ++i) links.push_back({ladders[i].foot, ladders[i].landing, 48});
+            floorWay_.seek(assets_.solids, beside ? beside.position : wayTo_, links, all, car ? FloorWay::To::ByCar : store || behind ? FloorWay::To::Near : FloorWay::To::There);
             std::vector<Vec3> line = floorWay_.way(motion_.feet);
             if (line.empty() && !car) line = floorWay_.meanwhile(motion_.feet);
             if (car && line.empty() && !floorWay_.seeking()) wayNoCar_ = o.entity;  // something has to open first
@@ -499,14 +519,16 @@ void Game::findWay() {
             if (dead && line.size() > 1) wayBlocked_ = blockedBy(line);
             if (!key && !car && !detour && !floorWay_.seeking() && line.empty()) wayDoor_ = locks.doorOn(guide_.line()), wayDoorFor_ = o.entity;
             if (!key && line.size() > 1) wayDoor_ = locks.doorOn(line), wayDoorFor_ = o.entity, wayDoorBox_ = {};
-            // Or a gate that a script moves. That the way leads through it means that there is none round it.
-            if (!key && dead && wayDoor_ == kNoEntity)
+            // Or something else that a script puts there and takes away, such as a gate or a flame. That the way leads
+            // through it means that there is none round it; so does that none was found.
+            const std::vector<Vec3>& through = dead ? line : guide_.line();
+            if (!key && wayDoor_ == kNoEntity && (dead || (round && !car && !detour && !floorWay_.seeking() && line.empty())))
                 for (const EntityId id : blockers_) {
                     const Aabb box = solids_->boxOf(id);
                     const auto same = [&](const Aabb& b) { return lengthSq(b.min - box.min) + lengthSq(b.max - box.max) < 1; };
                     if (std::none_of(closed.begin(), closed.end(), same)) continue;
-                    for (size_t i = 1; i < line.size() && wayDoor_ == kNoEntity; ++i)
-                        if (FloorWay::crosses(line[i - 1], line[i], box)) wayDoor_ = id, wayDoorBox_ = box;
+                    for (size_t i = 1; i < through.size() && wayDoor_ == kNoEntity; ++i)
+                        if (FloorWay::crosses(through[i - 1], through[i], box)) wayDoor_ = id, wayDoorBox_ = box, wayDoorFor_ = o.entity;
                 }
             if (unsure) return wayKnown_ = false, guide_.clear();
         }
@@ -678,11 +700,16 @@ void Game::lookForGates(const std::vector<Aabb>& closed) {
         const Aabb box = solids_->boxOf(Openers::gateOf(*world_, e)->id);
         if (!box.valid() || std::none_of(onTheWay.begin(), onTheWay.end(), [&](const Aabb& b) { return b.overlaps(box); })) continue;
         if (std::find(beyond_.avoided.begin(), beyond_.avoided.end(), id) != beyond_.avoided.end()) continue;
-        if (openers_.find(*world_, e, motion_.feet) != kNoEntity || walks(e.origin, closed)) continue;
+        const EntityId other = openers_.find(*world_, e, motion_.feet);
+        if (other != kNoEntity || walks(e.origin, closed)) {
+            wayValve_ = other != kNoEntity ? other : id, wayFlame_ = id;
+            continue;
+        }
         std::vector<Aabb> round{box};
         for (const EntityId other : beyond_.avoided) round.push_back(solids_->boxOf(Openers::gateOf(*world_, *world_->get(other))->id));
         beyond_.avoided.push_back(id), beyond_.wait = 0;
         if (!walks(wayTo_, round)) beyond_.noOther = true, beyond_.avoided.clear(), beyond_.from = motion_.feet;
+        if (beyond_.noOther) wayValve_ = wayFlame_ = id;
         return;
     }
 }

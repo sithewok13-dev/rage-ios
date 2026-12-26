@@ -132,6 +132,31 @@ TEST(the_arrow_leads_to_the_gate_that_opens_from_here) {
     }
 }
 
+// There is no way round the flame, and its valve is on this side, or another one on this side turns that.
+TEST(the_arrow_leads_to_the_valve_of_a_flame) {
+    for (const bool itself : {true, false}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.assets.script = "object valve { entity playerClip; void onTrigger( entity by ); boolean use( entity actor, float state ); };\n"
+                              "void valve::onTrigger( entity by ) { playerClip.hide(); self.activateTargets( by ); }\nboolean valve::use( entity actor, float state ) { onTrigger( actor ); return true; }\n";
+        const auto gate = [](const std::string& name, int y) { return entity(name, "idDynamicEntity", at(0, y, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }"); };
+        const auto valve = [](const std::string& name, int x, int y, const std::string& of, const std::string& more) { return entity(name, "idMover", at(x, y, 50) + more + "scriptObject = { type = \"valve\"; playerClip = \"" + of + "\"; }"); };
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + gate("near", -300) + gate("far", 400) + gate("else", 5000) + valve("near_valve", itself ? -600 : 400, -300, "near", "") +
+                 (itself ? "" : valve("other_valve", -700, 100, "else", target("near_valve")));
+        CHECK(t.enter());
+        t.game().placePlayer({-500, -300, 1}, 0);
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.rig.run(6);
+        const EntityId valveHere = t.game().world().find(itself ? "near_valve" : "other_valve")->id;
+        CHECK(t.game().wayOpener() == valveHere);
+        t.game().world().use(valveHere, t.game().world().player());
+        t.rig.run(3);
+        CHECK(!t.game().world().find("near")->present() && t.game().wayOpener() == kNoEntity && t.game().guide().known());
+    }
+}
+
 // The level showed him in the middle of it, and he may have to fall before a gate opens.
 TEST(who_was_sent_after_the_player_still_is_when_the_game_goes_on) {
     for (const bool sent : {true, false}) {

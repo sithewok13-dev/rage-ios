@@ -143,3 +143,11 @@ TEST(a_long_drop_is_only_taken_downwards) {
     CHECK(!w.empty() && lengthOf(w) > 900 && lengthOf(w) < 1700);
     CHECK(g.find(low, high, drop).empty() && !g.way.seeking());
 }
+
+TEST(nobody_drops_through_a_floor) {
+    // An upper floor over all of it, with a hole in one corner.
+    Ground g({{{-600, -600, -50}, {600, 600, 0}}, {{-600, -600, 116}, {600, 400, 136}}, {{-600, 400, 116}, {400, 600, 136}}, {{-620, -620, 0}, {-600, 620, 300}}, {{600, -620, 0}, {620, 620, 300}},
+              {{-620, -620, 0}, {620, -600, 300}}, {{-620, 600, 0}, {620, 620, 300}}});
+    const std::vector<Vec3> w = g.find({-300, -300, 136}, {-300, -300, 0});
+    CHECK(w.size() > 2 && std::any_of(w.begin(), w.end(), [](Vec3 p) { return p.x > 380 && p.y > 380; }));
+}
