@@ -8,6 +8,9 @@ const std::vector<StoryStep>& storySteps() {
         const std::string out = Story::kFirstMap, hagar = "jobs/wasteland1/hagar/", rigger = "jobs/wasteland1/outrigger/", spring = "jobs/wasteland1/wellspring/";
         const std::string quell = hagar + "quell_bandit_threat", supplies = hagar + "retrieve_medical_supplies", juno = rigger + "juno_remains", buggy = hagar + "getting_the_buggy_fixed",
                           parts = rigger + "retrieve_the_buggy_parts", radio = hagar + "hidden/pickup_towtruckradio", barricade = hagar + "destroy_the_barricade", message = hagar + "dans_message";
+        const std::string town = "game/wasteland1/wellspring", foot = "player_start_from_wasteland_foot";
+        const std::string clothes = spring + "getsomeclothes", garage = spring + "rentagarage", mick = spring + "hidden/talktomick", arming = spring + "armingdunebuster", resupply = spring + "resupplyhagar",
+                          crossbow = hagar + "pickup_the_crossbow", back = spring + "return_to_wellspring", crater = spring + "feltritecrater", sample = spring + "feltritesample", defib = spring + "upgradedefib";
         return std::vector<StoryStep>{
             {"start", out, Story::kFirstSpot, {}, {}},
             {"hideout", "game/wasteland1/ghost_hideout", "player_start_from_wasteland", {{quell, taken}},
@@ -25,6 +28,25 @@ const std::vector<StoryStep>& storySteps() {
             {"gate", out, "player_start_wellspring", {{message, taken}}, {}},
             {"mayor", "game/wasteland1/wellspring", "player_start_from_wasteland_foot", {{spring + "hidden/entrance_guard", done}, {spring + "hidden/entrance_open", done}, {message, ready}}, {}},
             {"end", "game/wasteland1/wellspring", "player_start_from_wasteland_foot", {{message, done}}, {}},
+            {"clothes", town, foot, {{clothes, taken}}, {}},
+            {"garage", town, foot, {{clothes, done}, {garage, taken}}, {{"playerarmor/wastelander", 1}}},
+            {"arming", town, foot, {{mick, done}, {garage, done}, {arming, taken}}, {}},
+            {"guns", town, "player_start_track", {}, {{"inventory/currency/race_certificates", 15}, {"inventory/currency/race_certificates_awarded", 15}}},
+            {"dan", out, "player_start_wellspring_vehicle", {{arming, done}, {resupply, ready}},
+             {{"inventory/vehicleupgrades/class2/dunebuster/weapons_machine_guns", 1}, {"inventory/jobitems/proof_of_armed_buggy", 1}, {"ammo/vehicle/bullet_chaingun", 800}}},
+            {"back", town, "player_start_vehicle", {{crossbow, done}, {back, taken}, {resupply, done}}, {{"weapon/crossbow", 1}}},
+            {"crater", out, "player_start_wellspring", {{back, done}, {crater, taken}}, {}},
+            {"crater_back", town, "player_start_vehicle", {{crater, ready}}, {{"inventory/jobitems/feltritesample", 1}}},
+            {"kvasir", out, "player_start_wellspring_vehicle", {{crater, done}, {sample, taken}}, {{"inventory/jobitems/feltritesample", 1}}},
+            {"doctor", "game/wasteland1/scientist", "player_start_from_wasteland", {{"jobs/wasteland1/hidden/kvasir_entrance_open", done}}, {{"inventory/jobitems/feltritesample", 1}}},
+            {"deadcity", out, "player_start_scientist", {{defib, taken}}, {}},
+            {"streets", "game/wasteland1/deadcity1", "player_start_from_delivery", {}, {}},
+            {"hospital", "game/wasteland1/deadcity2", "player_start_from_delivery", {}, {}},
+            {"way_back", out, "player_start_deadcity", {{defib, ready}}, {{"inventory/jobitems/defib_upgrade", 1}, {"inventory/jobitems/feltritesample", 1}}},
+            {"doctor_back", "game/wasteland1/scientist", "player_start_from_wasteland", {}, {{"inventory/jobitems/feltritesample", 1}, {"inventory/jobitems/defib_upgrade", 1}}},
+            {"home", out, "player_start_scientist", {{defib, done}, {sample, ready}}, {{"defibupgrade/doublecharge", 1}, {"inventory/jobitems/feltritesample", 1}}},
+            {"report", town, foot, {}, {{"inventory/jobitems/feltritesample", 1}}},
+            {"last", town, foot, {{sample, done}}, {}},
             // Not all that comes before is told here: a start for this one mission.
             {"vault", "game/wasteland2/plaza", "player_start_from_subway", {{"jobs/wasteland2/subwaytown/raidthegearheadvault", taken}},
              {{"weapon/regimeshotgun", 1}, {"weapon/regimemachinegun", 1}, {"ammo/shotgun/buckshot_standard", 50}, {"ammo/regimemachinegun/standard", 300}, {"inventory/health/bandages", 10}}},

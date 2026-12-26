@@ -67,6 +67,8 @@ struct Subtitle {
 // A job that waits for an answer.
 struct JobOffer {
     std::string job, title, summary, giver;
+    std::string item;  // instead of a job: one of several things to choose from; saying no brings the next one
+    std::string race;  // or a race
 };
 
 class People;
@@ -91,7 +93,7 @@ public:
 
 private:
     friend class People;
-    enum class Reason : uint8_t { None, Greeting, Message, Offer, End, Bye, Progress, Complete, Scene };
+    enum class Reason : uint8_t { None, Greeting, Message, Offer, End, Bye, Progress, Complete, Outfits, Scene };
     struct Accent {
         int node = -1;
         double every = 0;  // seconds from one time to the next
@@ -114,6 +116,8 @@ private:
     void lineOver(People& all, World& world);
     void heardOut(People& all, World& world);
     void talk(People& all, World& world);
+    void showOutfit(People& all, const Interaction& i);
+    void showRace(People& all, const Interaction& i);
     void go(int node);  // through the web
     void advance(People& all);
     void play(std::shared_ptr<const AnimClip> clip, bool loop, float fade);
@@ -190,6 +194,8 @@ private:
     Reason why_ = Reason::None;
     std::string item_;     // name of the interaction under way
     std::string greeted_;  // of the one that was announced
+    size_t outfit_ = 0;    // the one that is shown
+    bool serves_ = false;
     VoiceLine line_;
     float inLine_ = 0;
     size_t nextGesture_ = 0;
@@ -213,6 +219,11 @@ public:
     // Set while somebody waits for the answer to a job.
     const JobOffer* offer() const { return offer_ ? &*offer_ : nullptr; }
     void answer(World& world, bool accept);
+
+    // Somebody who trades: he can always be talked to. When that comes to more than news of a job, takeServed() names him.
+    void serve(EntityId entity);
+    EntityId takeServed() { return std::exchange(served_, kNoEntity); }
+    void cutShort(World& world, EntityId entity);  // what he says to a customer; as if he had finished
 
     std::vector<SpeechCue> takeCues() { return std::exchange(cues_, {}); }
     Subtitle subtitle() const;  // of the nearest line; empty when nobody talks
@@ -265,7 +276,7 @@ private:
     std::vector<Voice> voices_;
     std::vector<SpeechCue> cues_;
     std::optional<JobOffer> offer_;
-    EntityId offering_ = kNoEntity, usable_ = kNoEntity;
+    EntityId offering_ = kNoEntity, usable_ = kNoEntity, served_ = kNoEntity;
     Listener who_;
 };
 

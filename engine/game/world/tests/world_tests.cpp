@@ -430,6 +430,9 @@ TEST(jobs_pass_through_the_states_they_skip) {
     PlayerQuery nothing, map;
     map.items = [](const std::string& i) { return int(i == "map"); };
     CHECK(!r.jobs.available("j/after", map) && !r.jobs.available("j/none", map) && r.jobs.available("j/main", nothing));
+    r.jobs.close({"j/main"});
+    CHECK(!r.jobs.available("J/Main", nothing));
+    r.jobs.close({});
     CHECK(r.load(entity("in_early", "idInfo", "", "lay/early")));
     r.world.applyJob("j/main", JobState::Accepted);
     r.take();

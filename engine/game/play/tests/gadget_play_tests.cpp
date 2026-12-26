@@ -2,14 +2,14 @@
 #include "engine/game/play/part.h"
 #include "engine/game/play/tests/rig.h"
 
+using namespace rig;
 using namespace rage;
 using namespace rage::game;
-using namespace rig;
 
 namespace {
 
 struct Yard : Rig {
-    explicit Yard(std::vector<Box> level = {}) : Rig(std::move(level)) {
+    explicit Yard(std::vector<rig::Box> level = {}) : Rig(std::move(level)) {
         const auto edit = [](const std::string& f) { return "{ edit = { " + f + " } }"; };
         files["inventoryitem/deployable/turret"] = edit("displayName = \"#t\"; maxCount = 9; entityDef = \"prop/turret\"; dropSound = \"drop\";");
         files["inventoryitem/deployable/bot"] = edit("maxCount = 9; entityDef = \"ai/bot\";");

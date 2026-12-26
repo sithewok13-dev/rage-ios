@@ -4,6 +4,7 @@
 #include <memory>
 
 #include "engine/game/play/game.h"
+#include "engine/game/town/screen.h"
 
 namespace rage::game {
 
@@ -29,6 +30,7 @@ public:
 
     // Whether the level should go on as fast as it can while this part has the picture.
     virtual bool hurry() { return false; }
+    virtual bool handsDown() { return false; }  // the player's hands are out of sight, and of use
     // While it has the picture: what the use button would do, and the key of what is being said. Null and empty: nothing.
     virtual const char* prompt() { return nullptr; }
     virtual std::string subtitle() { return {}; }
@@ -41,15 +43,36 @@ public:
     // The player is at something of this part, such as a mounted gun: he looks from there, does not walk and holds nothing,
     // while enemies and all else go on. step() gets what he does; getting off is up to the part.
     virtual const GameView* seat(float /*ahead*/) { return nullptr; }
-    virtual void hud(Game&, HudState&) {}  // may add to what is shown, last of all
     virtual bool failing() const { return false; }  // the mission is lost: nothing may be saved any more
     virtual bool failed() const { return false; }   // see Game::failed
 
+    // For things from the bag; see Game::usable, useItem and openWorkbench. Only the town does that; town/town_part.cpp.
+    virtual std::string usable(Game&, const std::string& /*item*/) { return {}; }
+    virtual bool useItem(Game&, const std::string& /*item*/) { return false; }
+    virtual void openWorkbench(Game&) {}
+    virtual Screen* screen() { return nullptr; }
+    virtual bool holds(Game&) { return false; }  // the whole game stands still for this step
+
     virtual void draw(Game&, DynamicFrame&, float /*ahead*/) {}  // ahead: where the picture is between two steps, 0 to 1
+
+    // ---- For parts with things that can be shot at, and with vehicles.
+    // The first of them on the way from a to b, as a fraction of it; above 1: none. struck() is about that one, if the
+    // player's shot got no farther.
+    virtual float onWay(Vec3 /*a*/, Vec3 /*b*/) { return 2; }
+    virtual void struck(Game&, Vec3 /*at*/, Vec3 /*direction*/, float /*damage*/, EntityId /*by*/) {}
+    // What the weapons of the player's vehicle can aim at and follow.
+    virtual void marks(Game&, std::vector<Game::Mark>&) {}
+    // Something would hurt the player in his vehicle. True: the vehicle has taken it.
+    virtual bool shield(Game&, float /*amount*/, Vec3 /*from*/, EntityId /*by*/) { return false; }
+    virtual void hud(const Game&, HudState&) {}  // may add to what is shown, last of all
+    virtual bool busy() { return false; }  // not a moment for saving
+    virtual void vehicles(std::vector<Game::Car*>&) {}  // that can be heard, besides the player's
+
     virtual void state(StateIo&) {}  // for saving, and when the level is left; reading what is no good must do no harm
 };
 
 // These may give null.
+std::unique_ptr<GamePart> makeOpeningPart();  // opening/opening_part.cpp; before the films, whose picture it may cover
 std::unique_ptr<GamePart> makeFilmPart();    // cinematic/film_part.cpp
 std::unique_ptr<GamePart> makeTurretPart();  // turret.cpp
 std::unique_ptr<GamePart> makeScenePart();   // scene_part.cpp
@@ -59,5 +82,8 @@ std::unique_ptr<GamePart> makeEnemyTurretPart(); // enemy_turret.cpp
 std::unique_ptr<GamePart> makeMountedGunPart();  // weapon_mounted.cpp
 std::unique_ptr<GamePart> makeGadgetPart();      // gadget_part.cpp
 std::unique_ptr<GamePart> makeLevelPart();   // level_part.cpp
+std::unique_ptr<GamePart> makeTownPart();    // town/town_part.cpp
+std::unique_ptr<GamePart> makeCarCombatPart();  // car_combat.cpp
+std::unique_ptr<GamePart> makeTowerPart();      // tower.cpp
 
 }  // namespace rage::game
