@@ -532,4 +532,54 @@ TEST(a_job_that_is_only_to_talk) {
     CHECK(r.story.jobs().state("jobs/see_ann") == JobState::Completed && r.story.jobs().state("jobs/see_bob") == JobState::ReadyToTurnIn);
 }
 
+TEST(a_job_that_is_only_to_meet_somebody) {
+    Rig r;
+    const std::string shown = " completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JUSTDISPLAY\"; } } } }";
+    r.files["job/jobs/meet_ann"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; completeNPCName = \"#ann\";" + shown;
+    r.files["job/jobs/keep"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completeNPCName = \"#ann\";" + shown;
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/meet_ann", JobState::Accepted), r.world->applyJob("jobs/keep", JobState::Accepted);
+    r.steps(60);
+    CHECK(r.story.jobs().state("jobs/meet_ann") == JobState::Accepted);  // being greeted is not enough
+    for (int n = 0; n < 40 && !r.people->offer(); ++n) r.people->use(*r.world), r.steps(20);
+    CHECK(r.story.jobs().state("jobs/meet_ann") == JobState::Completed && r.story.jobs().state("jobs/keep") == JobState::Accepted);
+}
+
+TEST(a_job_that_is_over_on_coming_near) {
+    Rig r;
+    r.files["job/jobs/fetch"].insert(r.files["job/jobs/fetch"].find("jobNameId"), "jobType = \"JOBTYPE_DATAMANAGEMENT\"; giveAndCompleteOnApproach = true; ");
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    r.look({-500, 0, 0}, 0);
+    r.steps(5);
+    CHECK(r.story.jobs().state(kJob) == JobState::None);
+    r.look({0, 0, 0}, 0);
+    r.steps(5);
+    CHECK(r.subtitles == std::vector<std::string>{"#vo/hey"} && r.story.jobs().state(kJob) == JobState::Completed);
+    CHECK(r.story.count("inventory/coin") == 15);
+    r.steps(200);
+    CHECK(!r.people->offer() && r.story.count("inventory/coin") == 15);
+}
+
+TEST(a_job_that_can_be_done_again) {
+    Rig r;
+    r.files["job/jobs/fetch"].insert(r.files["job/jobs/fetch"].find("jobNameId"), "jobType = \"JOBTYPE_REPEATING\"; ");
+    r.story.newGame("town", "spot_a");
+    CHECK(r.enter());
+    for (int round = 1; round <= 3; ++round) {
+        CHECK(r.story.jobs().available(kJob, r.story.query()));
+        for (int n = 0; n < 40 && !r.people->offer(); ++n) r.people->use(*r.world), r.steps(20);
+        r.people->answer(*r.world, true);
+        r.steps(200);
+        CHECK(r.story.jobs().state(kJob) == JobState::Accepted && !r.story.jobs().available(kJob, r.story.query()));
+        r.story.give("inventory/cup", 1);
+        r.steps(20);
+        CHECK(r.story.jobs().state(kJob) == JobState::ReadyToTurnIn);
+        r.people->use(*r.world);
+        r.steps(200);
+        CHECK(r.story.jobs().state(kJob) == JobState::Completed && r.story.count("inventory/coin") == 15 * round && r.story.count("inventory/cup") == 0);
+    }
+}
+
 int main() { return check::runAll(); }
