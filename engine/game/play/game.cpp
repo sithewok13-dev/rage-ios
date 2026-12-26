@@ -331,7 +331,22 @@ void Game::step(const GameInput& in) {
     if (options_.story) stepStory(in);
     world_->setPlayerDriving(driving());
     if (const GameView v = view(); true) world_->setPlayerView(v.eye, forwardFromAngles(v.yaw, v.pitch));
+    // Whoever stands on a lift goes with it, and turns with what turns.
+    const bool stands = motion_.grounded && !driving() && ride_.empty() && playerAlive();
+    const Entity* floor = stands ? world_->get(solids_->under(tuning_.capsule, motion_.feet)) : nullptr;
+    const Vec3 wasAt = floor ? floor->origin : Vec3{};
+    const Axis wasTurned = floor ? floor->axis : Axis();
     world_->step();
+    if (floor && floor->present()) {
+        const Vec3 to = floor->origin + floor->axis.toWorld(wasTurned.toLocal(motion_.feet - wasAt)), by = to - motion_.feet;
+        // Not when it was put somewhere else at once.
+        const Vec3 ahead = floor->axis.toWorld(wasTurned.toLocal({1, 0, 0}));
+        if (lengthSq(by) < 60 * 60 && (lengthSq(by) > 0 || ahead.y != 0)) {
+            motion_.feet = to;
+            yaw_ += std::atan2(ahead.y, ahead.x);
+            world_->setTransform(world_->player(), motion_.feet, playerAxis());
+        }
+    }
     digest();
     if (options_.story) options_.story->step(*world_);
     solids_->follow(*world_);
