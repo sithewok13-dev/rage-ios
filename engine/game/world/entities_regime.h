@@ -16,12 +16,13 @@ public:
     void state(StateIo& io) override;
 
     // Does nothing when it is so already: a net may have circles, and tiles several that feed them.
-    void setPower(World& world, Entity& self, bool on, EntityId activator);
+    // What the net took away only the net gives back.
+    void setPower(World& world, Entity& self, bool on, EntityId activator, bool byNet = false);
     bool powered() const { return on_; }
     float health() const { return health_; }
 
 private:
-    bool on_ = true;
+    bool on_ = true, cut_ = false;
     float health_ = 0;
 };
 
