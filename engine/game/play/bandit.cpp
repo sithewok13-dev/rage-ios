@@ -502,6 +502,14 @@ void Bandit::volley(Game& game, Vec3 from, Vec3 target, float spread) {
         const HitBox* part = nullptr;
         const bool met = foe_.alive && meets(game, from, stop, 15, &along, &part);
         if (met) box = part;
+        // A sentry of the player's may stand in between.
+        Game::TargetHit other;
+        if (Target* t = game.friendOn(from, stop, other); t && (!met || other.fraction * length(stop - from) < along)) {
+            const Vec3 there = lerp(from, stop, other.fraction);
+            if (n < 3) game.tracer(at, there);
+            game.strikeTarget(*t, {weapon_.damage * damageAt(weapon_, length(there - from)), weapon_.harm}, there, dir, entity_);
+            continue;
+        }
         if (n < 3) game.tracer(at, met ? from + dir * along : stop);
         game.strikeThings(from, met ? from + dir * along : stop, weapon_.damage * damageAt(weapon_, length(stop - from)), weapon_.damageDecl, entity_);
         if (met) hurts += weapon_.damage * damageAt(weapon_, along);

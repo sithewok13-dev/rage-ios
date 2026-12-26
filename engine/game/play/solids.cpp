@@ -1,5 +1,6 @@
 #include "engine/game/play/solids.h"
 
+#include <algorithm>
 #include <map>
 
 #include "engine/formats/level.h"
@@ -40,6 +41,67 @@ void build(const BcmModel& model, uint32_t wanted, uint32_t unwanted, TriangleBv
     out.build(std::move(vertices), std::move(indices));
 }
 
+// Boxes that cover what a mesh really takes up: one round a balcony would fill the hall below it as well.
+constexpr size_t kMostBoxes = 256;
+struct Pieces {
+    std::vector<Vec3> points;
+    std::vector<uint32_t> ends;  // of each piece, in `points`
+};
+// False as soon as there are too many.
+bool coverPieces(const Pieces& pieces, float cell, std::vector<Aabb>& out) {
+    Aabb box;
+    for (const Vec3& v : pieces.points) box.add(v);
+    if (!box.valid()) return true;
+    const Vec3 size = box.max - box.min;
+    const int axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+    if (!(size[axis] > cell)) return out.push_back(box), out.size() <= kMostBoxes;
+    const float middle = (box.min[axis] + box.max[axis]) / 2;
+    const size_t first = out.size();
+    size_t second = first;
+    for (int side = 0; side < 2; ++side) {
+        Pieces half;
+        half.points.reserve(pieces.points.size()), half.ends.reserve(pieces.ends.size());
+        uint32_t from = 0;
+        for (const uint32_t end : pieces.ends) {
+            const size_t start = half.points.size();
+            for (uint32_t i = from; i < end; ++i) {
+                const Vec3 a = pieces.points[i], b = pieces.points[i + 1 < end ? i + 1 : from];
+                const float da = side ? a[axis] - middle : middle - a[axis], db = side ? b[axis] - middle : middle - b[axis];
+                if (da >= 0) half.points.push_back(a);
+                if ((da > 0 && db < 0) || (da < 0 && db > 0)) {
+                    Vec3 c = a + (b - a) * (da / (da - db));
+                    c[axis] = middle;
+                    half.points.push_back(c);
+                }
+            }
+            if (half.points.size() - start >= 3) half.ends.push_back(uint32_t(half.points.size()));
+            else half.points.resize(start);
+            from = end;
+        }
+        if (side) second = out.size();
+        if (!coverPieces(half, cell, out)) return false;
+    }
+    // A straight wall needs no more than one.
+    if (second != first + 1 || out.size() != second + 1) return true;
+    const auto room = [](const Aabb& b) { return (b.max.x - b.min.x + 1) * (b.max.y - b.min.y + 1) * (b.max.z - b.min.z + 1); };
+    if (room(box) > 1.1f * (room(out[first]) + room(out[second]))) return true;
+    out.resize(first), out.push_back(box);
+    return true;
+}
+
+std::vector<Aabb> cover(const TriangleBvh& mesh) {
+    Pieces pieces;
+    for (uint32_t i = 0; i < mesh.triangleCount(); ++i) {
+        Vec3 v[3];
+        mesh.triangle(i, v);
+        pieces.points.insert(pieces.points.end(), v, v + 3), pieces.ends.push_back(uint32_t(pieces.points.size()));
+    }
+    std::vector<Aabb> out;
+    for (float cell = 64; cell < 4000; cell *= 1.5f)
+        if (out.clear(), coverPieces(pieces, cell, out)) return out;
+    return {mesh.bounds()};
+}
+
 Aabb capsuleBox(const Capsule& c, Vec3 feet, float reach) {
     const float r = c.radius + reach;
     return {feet + Vec3{-r, -r, -reach}, feet + Vec3{r, r, std::max(2 * c.radius, c.height) + reach}};
@@ -54,19 +116,10 @@ Aabb toWorld(const Aabb& b, Vec3 origin, const Axis& axis) {
     return {m - r, m + r};
 }
 
-}  // namespace
-
-void SolidWorld::build(BcmModel model) {
-    model_ = std::move(model);
-    game::build(model_, kContentsSolid, 0, solid_);
-    game::build(model_, kContentsPlayerClip, kContentsSolid, playerClip_);
-    game::build(model_, kContentsMonsterClip, kContentsSolid, characterClip_);
-    findLadders();
-}
-
-void SolidWorld::findLadders() {
+// Boxes round the surfaces that can be climbed.
+std::vector<Aabb> ladderBoxes(const BcmModel& model) {
     std::vector<Aabb> found;
-    for (const BcmChunk& c : model_.chunks)
+    for (const BcmChunk& c : model.chunks)
         for (const BcmPolygon& p : c.polygons) {
             if (!(c.materials[p.material].surfaceFlags & kSurfaceLadder) || p.numEdges < 3) continue;
             Aabb box;
@@ -86,9 +139,20 @@ void SolidWorld::findLadders() {
             }
             found.push_back(box);
         }
+    found.erase(std::remove_if(found.begin(), found.end(), [](const Aabb& b) { return !(b.max.z - b.min.z > 40); }), found.end());
+    return found;
+}
+
+}  // namespace
+
+void SolidWorld::build(BcmModel model) {
+    model_ = std::move(model);
+    game::build(model_, kContentsSolid, 0, solid_);
+    game::build(model_, kContentsPlayerClip, kContentsSolid, playerClip_);
+    game::build(model_, kContentsMonsterClip, kContentsSolid, characterClip_);
     ladders_.clear();
-    for (const Aabb& b : found)
-        if (Ladder l{b, {}, {}}; b.max.z - b.min.z > 40 && findEnds(l)) ladders_.push_back(l);
+    for (const Aabb& b : ladderBoxes(model_))
+        if (Ladder l{b, {}, {}}; findEnds(l)) ladders_.push_back(l);
 }
 
 // One steps onto it from the open side and over its last rung to the nearest floor. The clip around the upper end is no
@@ -142,60 +206,6 @@ bool loadSolidWorld(const GameData& game, const std::string& map, SolidWorld& ou
     return !out.empty();
 }
 
-namespace {
-
-constexpr float kCell = 48;
-
-// How high the mesh reaches within the column over `box`, and how deep. Invalid if it is not there.
-Aabb heights(const TriangleBvh& mesh, const Aabb& box) {
-    Aabb out;
-    std::vector<Vec3> a, b;
-    mesh.query(box, [&](uint32_t t) {
-        Vec3 v[3];
-        mesh.triangle(t, v);
-        a.assign(v, v + 3);
-        for (int side = 0; side < 4 && !a.empty(); ++side) {
-            const int axis = side / 2;
-            const float sign = side % 2 ? -1.0f : 1.0f, limit = side % 2 ? -box.max[axis] : box.min[axis];
-            b.clear();
-            for (size_t i = 0; i < a.size(); ++i) {
-                const Vec3 p = a[i], q = a[(i + 1) % a.size()];
-                const float dp = sign * p[axis] - limit, dq = sign * q[axis] - limit;
-                if (dp >= 0) b.push_back(p);
-                if ((dp >= 0) != (dq >= 0)) b.push_back(p + (q - p) * (dp / (dp - dq)));
-            }
-            a.swap(b);
-        }
-        for (const Vec3& p : a) out.add(Aabb{p, p});
-    });
-    if (out.valid()) out.min.x = box.min.x, out.min.y = box.min.y, out.max.x = box.max.x, out.max.y = box.max.y;
-    return out;
-}
-
-// Something as large as a room that people stand on, a platform for example, is not one big block: its floor is no
-// obstacle, only what rises from it. Cells of the same height next to each other become one.
-std::vector<Aabb> cellsOf(const TriangleBvh& mesh) {
-    std::vector<Aabb> out;
-    const Aabb all = mesh.bounds();
-    const float size = std::max({kCell, (all.max.x - all.min.x) / 24, (all.max.y - all.min.y) / 24});
-    for (float y = all.min.y; y < all.max.y; y += size) {
-        bool open = false;
-        for (float x = all.min.x; x < all.max.x; x += size) {
-            const Aabb cell = heights(mesh, {{x, y, all.min.z}, {std::min(x + size, all.max.x), std::min(y + size, all.max.y), all.max.z}});
-            if (!cell.valid()) {
-                open = false;
-                continue;
-            }
-            if (open && std::fabs(out.back().max.z - cell.max.z) < 2 && std::fabs(out.back().min.z - cell.min.z) < 16) out.back().add(cell);
-            else out.push_back(cell);
-            open = true;
-        }
-    }
-    return out;
-}
-
-}  // namespace
-
 std::shared_ptr<const SolidShape> makeShape(BcmModel model) {
     auto shape = std::make_shared<SolidShape>();
     shape->model = std::move(model);
@@ -205,6 +215,7 @@ std::shared_ptr<const SolidShape> makeShape(BcmModel model) {
             if (b.material < c.materials.size() && c.materials[b.material].contents & kContentsPathObstacle)
                 shape->avoid.push_back({{float(b.min[0]), float(b.min[1]), float(b.min[2])}, {float(b.max[0]), float(b.max[1]), float(b.max[2])}});
     if (shape->mesh.empty()) return shape->avoid.empty() ? nullptr : shape;
+    shape->ladders = ladderBoxes(shape->model);
     for (const Mover m : {Mover::Player, Mover::Character}) {
         const uint32_t stops = m == Mover::Player ? kStopsPlayer : kStopsCharacter;
         auto own = std::make_unique<TriangleBvh>();
@@ -215,11 +226,7 @@ std::shared_ptr<const SolidShape> makeShape(BcmModel model) {
                 if (b.material < c.materials.size() && c.materials[b.material].contents & stops)
                     parts.push_back({{float(b.min[0]), float(b.min[1]), float(b.min[2])}, {float(b.max[0]), float(b.max[1]), float(b.max[2])}});
         if (own->empty()) parts.clear();
-        else if (parts.empty() || parts.size() > 32) {
-            parts.assign(1, own->bounds());
-            const Vec3 half = parts[0].extent();
-            if (std::min(half.x, half.y) > 3 * kCell) parts = cellsOf(*own);
-        }
+        else if (parts.empty() || parts.size() > 256) parts = cover(*own);
         if (own->triangleCount() != shape->mesh.triangleCount()) shape->only[size_t(m)] = std::move(own);
     }
     return shape;
@@ -272,10 +279,22 @@ void LevelSolids::place(Item& i, const Entity& e) {
     i.of = e.origin, i.ofAxis = e.axis;
     i.origin = e.origin + e.axis.toWorld(i.offset), i.axis = e.axis * i.turn;
     i.box = toWorld(i.shape->mesh.bounds(), i.origin, i.axis);
+    i.ladders.clear(), i.seeksEnds = i.solid && !i.shape->ladders.empty();
+    if (!i.blocksPaths) return;
+    for (const Mover m : {Mover::Player, Mover::Character}) {
+        std::vector<Aabb>& parts = i.parts[size_t(m)];
+        parts.clear();
+        if (i.solid)
+            for (const Aabb& part : i.shape->parts[size_t(m)]) parts.push_back(toWorld(part, i.origin, i.axis));
+        else if (m == Mover::Character && i.shape->avoid.empty()) parts.push_back(i.box);  // whatever it is made of
+        else if (m == Mover::Character)
+            for (const Aabb& part : i.shape->avoid) parts.push_back(toWorld(part, i.origin, i.axis));
+    }
 }
 
 void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
     items_.clear();
+    listed_ = false;
     std::map<std::string, std::shared_ptr<const SolidShape>> known;
     for (const Entity& e : level.entities()) {
         const bool door = e.className == "idDoor_Parametric", mover = e.className == "idMover";
@@ -305,6 +324,7 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
         i.shape = it->second;
         i.blocksPaths = !door && !still;  // characters open doors, and the ways go around what always stands there
         i.solid = !obstacle;
+        i.moves = mover;
         place(i, e);
         items_.push_back(std::move(i));
     }
@@ -321,21 +341,35 @@ void LevelSolids::add(const World& level, EntityId entity, std::shared_ptr<const
 }
 
 void LevelSolids::follow(const World& level) {
-    for (std::vector<Aabb>& o : obstacles_) o.clear();
+    bool changed = false;
     for (Item& i : items_) {
         const Entity& e = level.entities()[size_t(i.entity)];
-        i.present = e.present() && !(e.logic && e.logic->passable()), i.moved = false;
+        const bool here = e.present() && !(e.logic && e.logic->passable());
+        changed |= i.present != here;
+        i.present = here, i.moved = false;
         if (!i.present) continue;
-        if (lengthSq(e.origin - i.of) > 0 || lengthSq(e.axis.x - i.ofAxis.x) + lengthSq(e.axis.z - i.ofAxis.z) > 0) i.moved = true, i.oldOrigin = i.origin, i.oldAxis = i.axis, place(i, e);
-        if (!i.blocksPaths) continue;
-        if (!i.solid) {
-            std::vector<Aabb>& out = obstacles_[size_t(Mover::Character)];
-            for (const Aabb& part : i.shape->avoid) out.push_back(toWorld(part, i.origin, i.axis));
-            if (i.shape->avoid.empty()) out.push_back(i.box);
-            continue;
+        if (lengthSq(e.origin - i.of) > 0 || lengthSq(e.axis.x - i.ofAxis.x) + lengthSq(e.axis.z - i.ofAxis.z) > 0) {
+            i.moved = true, i.oldOrigin = i.origin, i.oldAxis = i.axis;
+            place(i, e);
+            changed = true;
+        } else if (i.seeksEnds) {
+            i.seeksEnds = false;
+            changed = true;
+            for (const Aabb& b : i.shape->ladders)
+                if (Ladder l{toWorld(b, i.origin, i.axis), {}, {}}; l.box.max.z - l.box.min.z > 40 && world_.findEnds(l)) i.ladders.push_back(l);
         }
-        for (const Mover m : {Mover::Player, Mover::Character})
-            for (const Aabb& part : i.shape->parts[size_t(m)]) obstacles_[size_t(m)].push_back(toWorld(part, i.origin, i.axis));
+    }
+    if (!changed && listed_) return;
+    listed_ = true;
+    for (std::vector<Aabb>& o : obstacles_) o.clear();
+    walls_.clear();
+    ladders_ = world_.ladders();
+    for (const Item& i : items_) {
+        if (!i.present) continue;
+        ladders_.insert(ladders_.end(), i.ladders.begin(), i.ladders.end());
+        if (!i.blocksPaths) continue;
+        for (const Mover m : {Mover::Player, Mover::Character}) obstacles_[size_t(m)].insert(obstacles_[size_t(m)].end(), i.parts[size_t(m)].begin(), i.parts[size_t(m)].end());
+        if (!i.moves) walls_.insert(walls_.end(), i.parts[size_t(Mover::Player)].begin(), i.parts[size_t(Mover::Player)].end());
     }
 }
 

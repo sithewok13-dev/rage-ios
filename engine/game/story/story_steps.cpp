@@ -56,11 +56,18 @@ const std::vector<StoryStep>& storySteps() {
             {"jones", under, "player_start_redstone_debug", {{subway + "findforemanjones", taken}}, {}},
             {"mutants", "game/wasteland2/mutantcave", "player_start_from_wasteland_1", {{subway + "stopthemutantexpansion", taken}}, {}},
             {"vault", under, "player_start_return", {{subway + "stopthemutantexpansion", done}, {subway + "findforemanjones", done}}, {}},
+            // The vault itself, with something to fight with.
+            {"plaza", "game/wasteland2/plaza", "player_start_from_subway", {{"jobs/wasteland2/subwaytown/raidthegearheadvault", taken}},
+             {{"weapon/regimeshotgun", 1}, {"weapon/regimemachinegun", 1}, {"ammo/shotgun/buckshot_standard", 50}, {"ammo/regimemachinegun/standard", 300}, {"inventory/health/bandages", 10}}},
             {"power", under, "player_start_return_from_vault", {{subway + "raidthegearheadvault", ready}}, {{"inventory/jobitems/plutonium_feltrite", 1}, {"inventory/jobitems/keys/management_office", 1}}},
             {"power_plant", "game/wasteland2/power_surge", "player_start_from_wasteland", {{subway + "raidthegearheadvault", done}, {subway + "infiltratethepowerplant", taken}}, {}},
             {"power_done", under, "player_start_return", {{subway + "raidthegearheadvault", done}, {subway + "infiltratethepowerplant", ready}}, {}},
             {"war", under, "player_start_return", {{subway + "infiltratethepowerplant", done}, {subway + "winninginfluencewithredstone", done}, {subway + "retrieve_ark_equipment", ready}}, {{"inventory/jobitems/ark_equipment", 1}}},
             {"bridge_done", under, "player_start_return", {{subway + "retrieve_ark_equipment", done}, {subway + "hidden/delay_assault_bridge", done}, {subway + "assault_the_bridge", ready}}, {}},
+            // Two that are not in order: one for the second wasteland, on the errand that wants proof of beaten cars.
+            {"roads", "game/wasteland2/wasteland2", "player_start_subwaytown_vehicle", {{"jobs/wasteland1/wellspring/traveltosubwaytown", done}, {"jobs/wasteland2/subwaytown/bar", taken}}, {}},
+            // And one for the second town, with the cards from the first.
+            {"subway", "game/wasteland2/subway_town", "player_start_return_from_vault", {}, {{"inventory/cardsets/basic_cardset", 1}, {"inventory/collectorcard/settler_mayor_clayton", 1}, {"inventory/collectorcard/settler_sheriff_black", 1}}},
         };
     }();
     return steps;

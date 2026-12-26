@@ -249,7 +249,7 @@ UIImage* imageOf(const app::AreaMap& map) {
         _preview.objective = "What the mission asks for", _preview.prompt = "Open";
         _preview.title = "Title of the mission", _preview.text = "A message of a few lines that tells what it is all about and what to do first.";
         _preview.weapon = "Pistol", _preview.ammo = "Rounds", _preview.weapons = 2, _preview.ammoKinds = 2;
-        _preview.throwable = "Grenades", _preview.throwables = 3, _preview.throwableKinds = 2, _preview.money = 120;
+        _preview.throwable = "Grenades", _preview.throwables = 3, _preview.throwableKinds = 2, _preview.gadget = "Sentry Turret", _preview.gadgets = 1, _preview.money = 120;
         _preview.way = true, _preview.wayYaw = 0.6f, _preview.wayMeters = 340;
         NSString* scene = [args stringForKey:@"RageHudScene"];
         if ([scene isEqualToString:@"drive"]) {
@@ -1188,7 +1188,7 @@ UIImage* imageOf(const app::AreaMap& map) {
             in.heal |= pad.dpad.up.isPressed;
             in.previousWeapon |= pad.dpad.down.isPressed;
             (_scoped ? in.nextScope : in.nextAmmo) |= pad.dpad.left.isPressed;
-            in.nextThrowable |= pad.dpad.right.isPressed;
+            (in.aim ? in.gadget : in.nextThrowable) |= pad.dpad.right.isPressed;
             in.nextWeapon |= pad.rightShoulder.isPressed;
             in.throwItem |= pad.leftShoulder.isPressed;
             in.melee |= pad.rightThumbstickButton.isPressed;

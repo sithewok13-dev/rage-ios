@@ -164,6 +164,21 @@ TEST(stairs_are_better_than_a_railing) {
     CHECK(g.known() && g.length() < 1200);
 }
 
+TEST(of_closed_gates_it_goes_through_no_more_than_it_has_to) {
+    AasReach near, far;
+    near.type = far.type = AasReach::kWalk, near.from = far.from = 1, near.to = far.to = 2;
+    near.start = {-30, -300, 0}, near.end = {30, -300, 0}, far.start = {-30, 400, 0}, far.end = {30, 400, 0};
+    const Aabb nearGate{{-20, -380, 0}, {20, -220, 100}}, last{{400, -500, 0}, {420, 500, 100}};  // the last bars every way
+    WayGuide g;
+    const auto goesFar = [&](const std::vector<Aabb>& closed) {
+        g.plan(RoadNetwork(), twoRooms({near, far}), {-500, -300, 0}, {600, -300, 0}, false, flat, {}, closed, {}, closed);
+        CHECK(g.known());
+        return std::any_of(g.line().begin(), g.line().end(), [](Vec3 p) { return p.y > 300; });
+    };
+    CHECK(!goesFar({}) && goesFar({nearGate}));
+    CHECK(!goesFar({last}) && goesFar({nearGate, last}));
+}
+
 TEST(the_way_leads_through_a_door_that_the_floor_does_not_cross) {
     const NavMesh nav = twoRooms();
     WayGuide g;

@@ -50,12 +50,14 @@ const char* kUsage =
     "  fire N | jump | reload | use | heal | melee | throw | ammo\n"
     "  load AMMO                   this kind, for the weapon in hand\n"
     "  scope                       look closer through it, or not so close again\n"
+    "  gadget                      puts to use again what was used last, such as a turret\n"
     "  burst SECONDS               keeps the trigger down\n"
     "  pull NAME                   use a lever or a button, until it does not offer itself any more\n"
     "  give ITEM [N]               \"weapon/regimeshotgun\", \"throwable/wingstick\"\n"
     "  useitem ITEM                a turret is put up, an infusion is taken\n"
     "  page | press ID             what an open shop shows, and its buttons\n"
     "  close                       leave the shop, if one is open\n"
+    "  enter [SECONDS]             presses what a controller is on, over and over, until the screen can be left\n"
     "  weapon NAME|next            and waits until it is in the hands\n"
     "  place X Y Z YAW             put the player somewhere\n"
     "  go ENTITY|X,Y,Z [SECONDS]   the bot walks there and fights on the way\n"
@@ -323,6 +325,9 @@ public:
                         double(g.length() / 39.37f), g.known() ? "by road or floor" : "with a straight part");
         }
         std::printf("          %s%s%s, %d of %s, money %d\n", h.weapon.c_str(), h.ammo.empty() ? "" : " with ", h.ammo.c_str(), h.throwables, h.throwable.empty() ? "nothing to throw" : h.throwable.c_str(), h.money);
+        if (h.gadgets > 0 || h.remote || h.stronger > 0)
+            std::printf("          gadget %s (%d)%s, stronger for %.0f s\n", h.gadget.c_str(), h.gadgets, h.remote ? ", steering from afar" : "", double(h.stronger));
+        if (h.remote) std::printf("          the machine goes %.0f km/h, signal %.2f, eye at (%.0f %.0f %.0f)\n", double(h.speed), double(h.signal), double(game->view().eye.x), double(game->view().eye.y), double(game->view().eye.z));
         for (const auto& b : game->bandits()) {
             const Entity* e = game->world().get(b->entity());
             if (!e || !e->present() || b->dead()) continue;
@@ -562,6 +567,8 @@ int main(int argc, char** argv) {
             press(&GameInput::melee);
         } else if (c == "throw") {
             press(&GameInput::throwItem);
+        } else if (c == "gadget") {
+            press(&GameInput::gadget);
         } else if (c == "ammo") {
             press(&GameInput::nextAmmo), run(0.8f, {});
         } else if (c == "load") {
@@ -580,6 +587,12 @@ int main(int argc, char** argv) {
         } else if (c == "useitem") {
             const std::string item = word();
             if (!s.game->useItem(item)) fail("useitem " + item);
+        } else if (c == "enter") {
+            const double end = s.game->seconds() + double(number(300));
+            do {
+                if (Screen* open = s.game->screen()) open->page({874, 402}), open->key(PadKey::A);
+                run(0.3f, {});
+            } while (s.game->screen() && !s.game->screen()->closable() && s.game->seconds() < end);
         } else if (c == "press") {
             // A button of the shop, table or workbench that is open; "page" lists them.
             const std::string id = word();

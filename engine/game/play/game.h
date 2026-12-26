@@ -47,6 +47,7 @@ struct GameInput {
     bool nextAmmo = false;         // load another kind
     bool throwItem = false, nextThrowable = false;
     bool nextScope = false;        // look closer through a scope, or not so close again
+    bool gadget = false;  // puts to use what HudState::gadget says
     bool melee = false;            // hit with what is in the hands; fists do that with `fire` too
     // While HudState::offer is set.
     bool accept = false, decline = false;
@@ -114,6 +115,11 @@ struct HudState {
     float lock = 0;              // 0..1; at 1 the missile follows the machine at these angles from the middle of the view
     float lockYaw = 0, lockPitch = 0;  // radians; left and up are positive
     float heat = 0;              // 0..1 of a mounted gun
+    std::string gadget;          // the turret, bomb car or such that was used last; empty: there is none
+    int gadgets = 0;
+    float stronger = 0;          // seconds that the player still hits harder
+    bool remote = false;         // he steers something from afar: `fire` sets it off, `speed` is its own
+    float signal = 1;            // of the picture from there; 0: lost
     int ammoKinds = 0, throwableKinds = 0;  // there are of each to choose from, what is loaded included
     // Somebody talks.
     std::string speaker, subtitle;
@@ -340,6 +346,12 @@ public:
     bool coverTaken(Vec3 spot, EntityId by) const;
     bool mayThrowGrenade();                 // bandits take turns
 
+    // The first machine on the player's side that a shot of somebody else meets.
+    Target* friendOn(Vec3 a, Vec3 b, TargetHit& hit) const;
+    void setPlayerDamage(float factor) { playerDamage_ = factor; }  // on what the player's own weapons do
+    // The player looks through something: the angle across the picture, a factor on turning, and how far it is up, 0 to 1.
+    void lookThrough(float fovX, float turn, float share) { lens_ = {fovX, turn, share}; }
+    void message(std::string title, std::string text, float seconds);
     void hurtPlayer(float amount, Vec3 from, EntityId by);
     void sound(const std::string& name, Vec3 at, uint64_t owner = 0, const std::string& channel = {});
     // A sound that goes on for as long as this is called in every step, such as that of an engine. `key` is one for each,
@@ -430,10 +442,11 @@ private:
     void stepDirected();
     std::string partKey(const GamePart& part) const;
     void placeBodies();
+    float turnScale() const;
+    bool throughScope() const { return gun_.def().scoped && gun_.zoom() > 0.6f; }  // the eye is at it
     void stepParked();
     bool settled() const;
     void buryDead();
-    void message(std::string title, std::string text, float seconds);
     void checkpoint();
     void animateHands(float dt);
     void playHands(const std::string& alias, bool loop, float fade = 0.05f);
@@ -456,6 +469,10 @@ private:
     bool mixed_ = false;
     bool joins(const Entity& e);  // somebody who can fight, against the player or for them
     void mix();
+    float playerDamage_ = 1;
+    struct Lens {
+        float fovX = 0, turn = 1, share = 0;
+    } lens_;
     std::vector<std::unique_ptr<Bandit>> bandits_;
     std::unordered_map<EntityId, Bandit*> banditOf_;
     std::mt19937 rng_;

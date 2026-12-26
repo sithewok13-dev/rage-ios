@@ -50,6 +50,7 @@ stuck. The offer of a job has buttons to accept and decline. The arrow at the to
 | right shoulder, left shoulder | next weapon, throw | fire, next weapon |
 | D-pad up, down | bandage, previous weapon | back on the wheels, repair |
 | D-pad left, right | next ammunition (closer, while looking through a scope), next throwable | |
+| left trigger and D-pad right | the turret, bomb car or such used last | |
 | Options, Menu | inventory, pause menu; the same button closes them | |
 
 A accepts a job that is offered, B declines it.

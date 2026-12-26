@@ -250,6 +250,8 @@ static void put(UILabel* label, NSString* s) {
     NSMutableArray<NSString*>* gear = [NSMutableArray array];
     if (hud.film) {
         // nothing: a cinematic has the picture to itself
+    } else if (hud.remote) {
+        [gear addObject:[NSString stringWithFormat:@"%d km/h   Signal %d%%", int(std::round(hud.speed)), int(std::round(hud.signal * 100))]];
     } else if (hud.driving) {
         [gear addObject:[NSString stringWithFormat:@"Boost %d%%", int(std::round(hud.boost * 100))]];
         if (hud.vehicleMaxHealth > 0) [gear addObject:[NSString stringWithFormat:@"Vehicle %d%%", int(std::ceil(hud.vehicleHealth / hud.vehicleMaxHealth * 100))]];
@@ -257,6 +259,8 @@ static void put(UILabel* label, NSString* s) {
     } else {
         if (!hud.weapon.empty()) [gear addObject:hud.ammoKinds > 1 ? [NSString stringWithFormat:@"%@, %@", text(hud.weapon), text(hud.ammo)] : text(hud.weapon)];
         if (hud.throwables > 0) [gear addObject:[NSString stringWithFormat:@"%@ %d", text(hud.throwable), hud.throwables]];
+        if (hud.gadgets > 0) [gear addObject:hud.gadgets > 1 ? [NSString stringWithFormat:@"%@ %d", text(hud.gadget), hud.gadgets] : text(hud.gadget)];
+        if (hud.stronger > 0) [gear addObject:[NSString stringWithFormat:@"Damage boost %d s", int(std::ceil(hud.stronger))]];
         if (hud.money > 0) [gear addObject:[NSString stringWithFormat:@"$%d", hud.money]];
     }
     put(_gear, [gear componentsJoinedByString:@"   "]);
