@@ -371,6 +371,8 @@ private:
     void buryDead();
     void message(std::string title, std::string text, float seconds);
     void checkpoint();
+    void keepTrail();
+    void comeBackInside();
     void animateHands(float dt);
     void playHands(const std::string& alias, bool loop, float fade = 0.05f);
     bool handsHave(const std::string& alias) const;
@@ -431,6 +433,7 @@ private:
     EntityId safeOn_ = kNoEntity;  // a lift for one; then safeLocal_ is the place on it
     Vec3 safeLocal_;
     float safeYaw_ = 0, deadFor_ = 0;
+    std::vector<Vec3> trail_;  // where the player walked since safePlace_, some steps apart
 
     // Mission.
     std::vector<Pickup> pickups_;

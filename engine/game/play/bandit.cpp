@@ -7,6 +7,7 @@ namespace rage::game {
 namespace {
 
 // Nothing in the data gives these in a form that is understood; they are chosen by how it plays.
+constexpr float kSetOutAgain = 6;  // seconds
 constexpr float kPatience = 5;  // seconds at a post without a shot. Guess
 constexpr float kSightRange = 2000, kSightHalfAngle = 1.2f;  // before it is alarmed
 constexpr float kPostNear = 600;                              // a place to guard is no further away
@@ -258,6 +259,7 @@ void Bandit::show(Game& game) {
     if (e) motion_.feet = before_ = home_ = placeOf(game, *e), findPost(game, *e);
     if (e) findFloor(game);
     if (e && e->fields.boolean("aiEditable.startInDropState") && dropFrom(game, e->origin)) return;
+    wasSent();
     if (alertAtOnce_ && e && !friendly_) {
         lastKnown_ = foe_.feet = game.playerFeet();
         sinceSeen_ = 0;
@@ -768,6 +770,11 @@ void Bandit::think(Game& game, float dt) {
     if (ownWay(game, dt)) return;
     switch (state_) {
     case State::Idle: {
+        // The next thing in the level may wait for the last of them, and gates may keep the player from going to him.
+        if (sent_ && inState_ > kSetOutAgain && game.playerAlive()) {
+            lastKnown_ = game.playerFeet(), sinceSeen_ = 0;
+            return enter(game, State::Chase);
+        }
         if (patrol_.empty()) {
             if (returns_ && flat(home_ - motion_.feet) > 40) return follow(game, dt, home_, guards_ ? std::min(kRun, maxSpeed_) : kWalk);
             turnTo(homeYaw_, dt * 0.4f);
