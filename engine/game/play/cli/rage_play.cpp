@@ -41,6 +41,8 @@ const char* kUsage =
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
     "  --watch        cinematics to their end; otherwise they are skipped as soon as that is possible\n"
+    "  --thrifty      the bot changes weapon when one is empty, picks up what is near after a hunt, and gets its time back\n"
+    "                 when it dies\n"
     "commands\n"
     "  wait SECONDS                do nothing\n"
     "  move FORWARD RIGHT SECONDS  the stick, -1 to 1\n"
@@ -68,6 +70,8 @@ const char* kUsage =
     "  run ENTITY|X,Y,Z [SECONDS]  the same without fighting\n"
     "  hunt [SECONDS]              the bot goes after everyone who is there\n"
     "  near ENTITY DISTANCE        put the player in front of it, looking at it\n"
+    "  gather [DISTANCE SECONDS]   the bot picks up rounds and bandages and searches the dead\n"
+    "  shoot ENTITY|X,Y,Z TEXT [N] single rounds at it until TEXT is in the log, at most N\n"
     "  hold SECONDS                the bot defends itself\n"
     "  shot NAME                   save NAME.png\n"
     "  shotof ENTITY NAME [ANGLE DISTANCE]   the same, of somebody; degrees from its front\n"
@@ -101,6 +105,8 @@ const char* kUsage =
     "  layer NAME                  put a layer on\n"
     "  show ENTITY                 as if the level showed it\n"
     "  trigger ENTITY              as if the level set it off\n"
+    "  hurt ENTITY AMOUNT          hurts somebody, nobody knows who did it\n"
+    "  restart                     after a mission that failed: from where it was saved last\n"
     "  until TEXT [SECONDS]        do nothing until a line with it turns up in the log\n"
     "  state                       print health, ammunition, mission and bandits\n"
     "  about [DISTANCE [1]]        print what can be used, or everything\n"
@@ -258,6 +264,7 @@ public:
         options.trace = true;
         if (!game->start(options, error)) return false;
         bot = std::make_unique<Bot>(*game);
+        bot->thrifty = thrifty;
         if (!wav.empty()) sound = std::make_unique<GameSound>(assets), sound->begin(*game);
         flush();
         return true;
@@ -355,7 +362,7 @@ public:
     GameAssets assets;
     std::unique_ptr<Game> game;
     std::unique_ptr<Bot> bot;
-    bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false;
+    bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false;
     std::string waitingFor;  // cleared when it was logged
     double total = 0, worst = 0;
     size_t steps = 0;
@@ -401,6 +408,7 @@ int main(int argc, char** argv) {
         else if (o == "--save") saveFile = next();
         else if (o == "--stop") stop = true;
         else if (o == "--log") s.log = true;
+        else if (o == "--thrifty") s.thrifty = true;
         else if (o == "--watch") s.watch = true;
         else if (o == "--memory") s.memory = size_t(std::atoi(next())) << 20;
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
@@ -452,6 +460,27 @@ int main(int argc, char** argv) {
     auto fail = [&](const std::string& what) {
         std::printf("%8.2f  FAILED %s\n", s.game->seconds(), what.c_str());
         ++failures;
+    };
+    // Whoever died and stands at an earlier place gets the time for the way again.
+    bool wasDead = false;
+    auto again = [&](double& end, float limit, int& lives) {
+        const bool dead = !s.game->playerAlive();
+        if (s.thrifty && wasDead && !dead && lives-- > 0) end = s.game->seconds() + double(limit);
+        wasDead = dead;
+    };
+    auto gather = [&](float within, float seconds) {
+        const double end = s.game->seconds() + double(seconds);
+        std::vector<Vec3> leave;
+        Vec3 at;
+        while (s.game->seconds() < end && s.bot->find(within, leave, at)) {
+            const double patience = s.game->seconds() + 8;
+            Vec3 now = at;
+            while (s.game->seconds() < std::min(end, patience) && length(now - at) < 5 && s.game->playerAlive()) {
+                s.step(s.bot->toward(at));
+                if (s.bot->noWay() || !s.bot->find(length(at - s.game->playerFeet()) + 1, leave, now)) break;
+            }
+            leave.push_back(at);
+        }
     };
 
     // Along the roads with the thumb on the stick, and a stop at the end.
@@ -756,6 +785,12 @@ int main(int argc, char** argv) {
             const std::string name = word();
             if (!s.game->world().find(name)) fail("trigger " + name + ": not there");
             s.game->world().activateByName(name, s.game->world().player());
+        } else if (c == "hurt") {
+            const std::string name = word();
+            const Entity* const e = s.game->world().find(name);
+            const float amount = number(0);
+            if (!e || !e->actor) fail("hurt " + name + ": not there");
+            else s.game->world().damage(e->id, amount, kNoEntity);
         } else if (c == "place") {
             const float x = number(0), y = number(0), z = number(0);
             s.game->placePlayer({x, y, z}, radians(number(0)));
@@ -767,7 +802,7 @@ int main(int argc, char** argv) {
                 fail(c + " " + name + ": no such place");
                 continue;
             }
-            const double end = s.game->seconds() + double(limit);
+            double end = s.game->seconds() + double(limit);
             auto there = [&] {
                 if (c != "touch") return s.bot->arrived(p);
                 for (const Entity& e : s.game->world().entities())
@@ -777,18 +812,50 @@ int main(int argc, char** argv) {
                     }
                 return s.bot->arrived(p);
             };
-            while (!there() && s.game->seconds() < end) s.step(s.bot->toward(p, c != "run"));
+            for (int lives = 9; !there() && s.game->seconds() < end;) s.step(s.bot->toward(p, c != "run")), again(end, limit, lives);
             s.step({});
             if (!there()) fail(c + " " + name + (s.bot->noWay() ? ": no way there" : ": did not arrive")), s.state();
         } else if (c == "hunt") {
-            const double end = s.game->seconds() + double(number(120));
+            const float limit = number(120);
+            double end = s.game->seconds() + double(limit);
             Bandit* b;
             double reachable = s.game->seconds();
+            int lives = 9;
             while ((b = s.bot->nearest(false)) && s.game->seconds() < end && s.game->seconds() - reachable < 6) {
                 s.step(s.bot->toward(b->feet()));
+                again(end, limit, lives);
                 if (!s.bot->noWay()) reachable = s.game->seconds();
             }
+            if (s.thrifty) gather(700, 40);
             if (s.bot->nearest(false)) std::printf("%8.2f  hunt: someone is left\n", s.game->seconds());
+        } else if (c == "gather") {
+            const float within = number(700);
+            gather(within, number(40));
+        } else if (c == "shoot") {
+            const std::string name = word();
+            Vec3 p;
+            const bool known = place(name, p);
+            s.waitingFor = word();
+            int rounds = int(number(60));
+            if (!known) rounds = 0;
+            const Vec3 stand = s.game->playerFeet();
+            const double end = s.game->seconds() + 240;
+            for (float pause = 0; rounds > 0 && !s.waitingFor.empty() && (s.thrifty || s.game->playerAlive()) && s.game->seconds() < end; pause -= 1.0f / kTicksPerSecond) {
+                // First whoever shoots, and after dying the way back.
+                if (s.thrifty && (!s.game->playerAlive() || s.bot->nearest(true) || !s.bot->arrived(stand, 45))) {
+                    s.step(s.bot->toward(stand));
+                    continue;
+                }
+                GameInput in = s.bot->look(p);
+                const HudState hud = s.game->hud();
+                in.aim = true;
+                if (!s.bot->rearm(in)) break;
+                in.reload = hud.clip <= 0 && hud.reserve > 0 && !hud.reloading;
+                if (pause <= 0 && hud.clip > 0 && !hud.reloading && std::fabs(in.yaw) < 0.005f && std::fabs(in.pitch) < 0.005f) in.fire = true, pause = 0.4f, --rounds;
+                s.step(in);
+            }
+            if (!s.waitingFor.empty()) fail("shoot " + name), s.state();
+            s.waitingFor.clear();
         } else if (c == "hold") {
             const double end = s.game->seconds() + double(number(5));
             while (s.game->seconds() < end) s.step(s.bot->stay());
@@ -1024,8 +1091,10 @@ int main(int argc, char** argv) {
                 s.campaign->story().goTo(map, "");
             } else {
             double end = s.game->seconds() + 10;
+            int lives = 5;
             // Look about for the sign that has the button.
             while (s.campaign && !s.game->leaving() && s.game->seconds() < end) {
+                if (!s.game->playerAlive() && lives-- <= 0) break;
                 if (!s.game->playerAlive()) {
                     // Shot before the door: that leads back a bit, and the arrow here again.
                     std::printf("%8.2f  died at the door\n", s.game->seconds());
@@ -1054,6 +1123,9 @@ int main(int argc, char** argv) {
             if (!saveFile.empty() && (!s.campaign->write(s.campaign->pack(), error) || !s.campaign->resume(error))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
             if (!s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
             if (s.campaign->map() != map) fail("travel: this is " + s.campaign->map());
+        } else if (c == "restart") {
+            if (!s.game->failed()) fail("restart: nothing failed");
+            else if (!s.campaign || !s.campaign->resume(error) || !s.begin(error, true)) return std::fprintf(stderr, "restart: %s\n", error.c_str()), 1;
         } else if (c == "resume" || c == "away") {
             if (!s.campaign) {
                 fail("resume: only in the campaign");
