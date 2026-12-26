@@ -495,24 +495,30 @@ int main(int argc, char** argv) {
         std::printf("%8.2f  drove to %.0f %.0f for %.0f s, up to %.0f km/h, put back %d times\n", s.game->seconds(), double(p.x), double(p.y), s.game->seconds() - begun, double(top), helped);
     };
     // Walks along the marks on the ground; toward somebody to fight, that comes first.
-    // The marks do not know what small things lie about: like anybody, it jumps and steps aside when it gets nowhere.
+    // The marks do not know what small things lie about: like anybody, it jumps and steps aside when it gets nowhere, and then
+    // tries to get on top: a run-up and a jump with the legs drawn in.
     bool fromArk = false;
     Vec3 stoodAt;
-    double stoodSince = 0, asideUntil = 0;
+    double stoodSince = 0, asideUntil = 0, upSince = -9;
     float aside = 1;
+    int tries = 0;
     auto along = [&](bool fight) {
         const WayGuide& way = s.game->guide();
         const Vec3 feet = s.game->playerFeet(), to = way.line().empty() ? feet : way.ahead(feet, 90);
         const double now = s.game->seconds();
-        if (now < stoodSince) stoodSince = asideUntil = now;  // another level
+        if (now < stoodSince) stoodSince = asideUntil = now, upSince = -9;  // another level
         if (fight && s.bot->nearest(true)) {
             stoodAt = feet, stoodSince = now;
             return s.step(s.bot->toward(to));
         }
         GameInput in = s.bot->straight(to);
-        if (length(feet - stoodAt) > 40) stoodAt = feet, stoodSince = now;
+        if (length(feet - stoodAt) > 40) stoodAt = feet, stoodSince = now, tries = 0;
+        else if (now - stoodSince > 2 && ++tries % 3 == 0) upSince = stoodSince = now;
         else if (now - stoodSince > 2) aside = -aside, asideUntil = now + 0.9, stoodSince = now, in.jump = true;
         if (now < asideUntil) in.right = aside, in.forward = std::min(in.forward, 0.3f);
+        const double up = std::max(0.0, now - upSince);
+        if (up < 0.35) in.forward = -1, in.right = 0;
+        in.jump |= up > 0.6 && up < 0.7, in.crouch |= up > 0.72 && up < 1.8;
         s.step(in);
     };
     // Or in front of somebody behind a desk.

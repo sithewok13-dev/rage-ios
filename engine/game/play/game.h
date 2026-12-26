@@ -376,6 +376,7 @@ private:
     void take(const std::vector<LootItem>& items);
     void handle(const Event& e);
     void showSpawned(const Entity& e);
+    void listPickup(const Entity& e);  // if it is something to take
     void take(size_t pickup);
     void startFilm(EntityId camera, const std::string& animation);
     void stepFilm();

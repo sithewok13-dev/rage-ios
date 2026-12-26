@@ -12,7 +12,7 @@ constexpr float kStep = 1.0f / kTicksPerSecond;
 // Chosen by feel: the data does not say how fast people run.
 constexpr float kClimbSpeed = 130, kOverEdge = 0.4f;
 constexpr const char* kRungSound = "footsteps/boots/ladder_metal";
-constexpr float kRunSpeed = 200, kSprintSpeed = 300, kCrouchSpeed = 95, kGravity = 1066, kJumpHeight = 42;
+constexpr float kRunSpeed = 200, kSprintSpeed = 300, kCrouchSpeed = 95, kGravity = 1066, kJumpHeight = 48;  // a desk in the door of the distillery wants 44
 constexpr float kRadius = 16, kStepHeight = 20;
 constexpr float kReach = 110;             // of the use button
 constexpr float kTakeRadius = 58;         // walking over things picks them up
@@ -152,8 +152,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
         if (e.className == "idDoor_Parametric" && assets_.shapes)
             if (const std::shared_ptr<const SolidShape> shape = assets_.shapes(e.fields.text("renderModelInfo.model")))
                 doorMiddles_[e.id] = shape->mesh.bounds().center();
-        if (e.className == "idProp_Moveable" && !e.fields.text("inventoryDecl").empty())
-            pickups_.push_back({e.id, e.fields.text("inventoryDecl"), std::max(1, int(e.fields.number("inventoryCount", 1)))});
+        listPickup(e);
     }
     if (story ? !story->entered(*world_) : world_->spawnPlayer(assets_.playerStart) == kNoEntity && world_->spawnPlayer() == kNoEntity)
         return error = assets_.map + ": no place to start", false;
@@ -515,10 +514,10 @@ bool Game::climb(const GameInput& in, Vec3 wish) {
         const Vec3 feet = motion_.feet;
         Vec3 on = l.center() - ladder.landing;
         on.z = 0, on = normalize(on);
-        // From above, by keeping on toward it.
+        // From above, by keeping on toward it; at once where nothing holds one back at the edge.
         if (motion_.grounded && length(feet - ladder.landing) < 40 && dot(wish, on) > 0.7f) {
             above = true, onEdge_ += kStep;
-            if (onEdge_ < kOverEdge) break;
+            if (onEdge_ < kOverEdge && dot(l.center() - feet, on) > 12) break;
             onEdge_ = 0;
             stepOver_ = Vec3{ladder.foot.x, ladder.foot.y, l.max.z - 12};
             return climbing_ = true;
@@ -731,6 +730,11 @@ void Game::respawn() {
 
 // ---- What the level reports.
 
+void Game::listPickup(const Entity& e) {
+    if (e.className == "idProp_Moveable" && !e.fields.text("inventoryDecl").empty())
+        pickups_.push_back({e.id, e.fields.text("inventoryDecl"), std::max(1, int(e.fields.number("inventoryCount", 1)))});
+}
+
 // Things that spawners make are not among the objects of the scene, but their models are.
 void Game::showSpawned(const Entity& e) {
     if (e.def.compare(0, 15, "generated/maps/") != 0 || e.actor) return;
@@ -753,7 +757,7 @@ void Game::handle(const Event& e) {
     Bandit* bandit = it == banditOf_.end() ? nullptr : it->second;
     switch (e.type) {
     case Event::Type::Spawned:
-        if (self) showSpawned(*self);
+        if (self) showSpawned(*self), listPickup(*self);
         [[fallthrough]];
     case Event::Type::Shown:
         if (self && self->present() && isFighter(*self) && self->actor && !self->actor->dead && self->actor->kind == ActorKind::Ai && !isFriendly(*self) && (bandit || hostileToPlayer(*assets_.decls, self->fields))) {

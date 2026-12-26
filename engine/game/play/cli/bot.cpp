@@ -62,6 +62,7 @@ GameInput Bot::straight(Vec3 goal) {
     turn(in, std::atan2(d.y, d.x), 0, 6);
     const float off = std::remainder(std::atan2(d.y, d.x) - game_.yaw(), 2 * kPi);
     in.forward = std::cos(off), in.right = -std::sin(off), in.sprint = flat(d) > 300;
+    if (game_.climbing() && d.z < -20) in.forward = -in.forward, in.right = -in.right;  // down a ladder leads away from it
     watchProgress();
     if (stuck_ > 0.1f && game_.hud().prompt == "Open") in.use = int(game_.seconds() * 6) % 2 == 0;
     if (stuck_ > 0.4f) in.jump = int(game_.seconds() * 3) % 2 == 0;
