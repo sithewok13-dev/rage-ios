@@ -156,7 +156,7 @@ public:
         const Mat4 turn = Mat4::rotationZ(now.yaw);
         const Vec3 dir = transformVector(place_, forwardFromAngles(now.yaw, now.pitch));
         // It turns about the stand and looks over the gun; tilting moves the eye less than the gun.
-        const Vec3 off = transformVector(turn, {kEye.x * std::cos(now.pitch * 0.7f), 0, kEye.z - kEye.x * -std::sin(now.pitch * 0.7f)});
+        const Vec3 off = transformVector(turn, {kEye.x * room_ * std::cos(now.pitch * 0.7f), 0, kEye.z + kEye.x * room_ * std::sin(now.pitch * 0.7f)});
         view_.eye = transformPoint(place_, pivot_ + off);
         const Bearing look = bearingOf(dir);
         view_.yaw = look.yaw, view_.pitch = clampf(look.pitch + shake_ * 0.004f, -1.5f, 1.5f);
@@ -254,6 +254,7 @@ public:
         if (broken_ || !fitted_) return;
         if (s.byPlayer && spec_.forPlayer && g.playerAlive() && !g.driving() && length(g.playerFeet() - Vec3{place_.m[12], place_.m[13], place_.m[14]}) < kLeftBehind) {
             byPlayer_ = held_ = true;
+            face(g, {});
         } else if (const Entity* e = s.seated ? g.world().find(s.man) : nullptr) {
             Bandit* who = g.banditAt(e->id);
             if (!who || who->dead() || !e->present()) return;
@@ -349,6 +350,10 @@ private:
         aim(bearingOf(localDirection(forwardFromAngles(g.yaw() + in.yaw * turn, clampf(g.pitch() + in.pitch * turn, -1.5f, 1.5f)))), spec_.yaw);
         stand(g);
         face(g, in);
+        // His head stays on this side of a wall behind him.
+        const Vec3 over = pivot() + Vec3{0, 0, kEye.z}, back = -direction({at_.yaw, at_.pitch * 0.7f});
+        TraceHit wall;
+        room_ = g.solids().trace(over, over + back * (-kEye.x + 8), kShotContents, wall) ? clampf((length(wall.position - over) - 8) / -kEye.x, 0.25f, 1) : 1;
         // The next press lets go, once Game has seen this one.
         if (in.use && !held_) leaving_ = true;
         held_ = in.use;
@@ -561,7 +566,7 @@ private:
     bool roars_ = false, humming_ = false;
     // The player.
     bool byPlayer_ = false, held_ = false, leaving_ = false;
-    float shake_ = 0;
+    float shake_ = 0, room_ = 1;  // room_: how much of the way back his head has
     Vec3 beside_{1e9f, 0, 0};  // where he was last asked to stand
     GameView view_;
     // Somebody else.
