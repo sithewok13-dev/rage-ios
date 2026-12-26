@@ -260,6 +260,10 @@ UIImage* imageOf(const app::AreaMap& map) {
         } else if ([scene isEqualToString:@"offer"]) {
             _preview.offer = true, _preview.offerTitle = "Name of the job", _preview.offerGiver = "Somebody";
             _preview.offerText = "What there is to do, in a few sentences, and what it is good for. It can be longer than one line, and then it goes on in the next.";
+        } else if ([scene isEqualToString:@"rise"]) {
+            _preview.dead = true, _preview.health = 0, _preview.prompt.clear(), _preview.way = false;
+            _preview.title = "Defibrillator", _preview.text = "Swipe with both thumbs the way the arrows point";
+            _preview.rise.on = _preview.rise.arrows = true, _preview.rise.left = 1, _preview.rise.right = 2, _preview.rise.pairs = 1, _preview.rise.time = 0.7f;
         } else if ([scene isEqualToString:@"talk"]) {
             _preview.title.clear(), _preview.text.clear();
             _preview.speaker = "Somebody", _preview.subtitle = "A sentence that is long enough to need more than a single line of the picture.";
@@ -1332,6 +1336,10 @@ static NSString* onePassVersion() {
                                                               &game::GameInput::handbrake,  &game::GameInput::accept,    &game::GameInput::decline};
     for (int i = 0; i < 7; ++i) _previewMore[i] += g.*more[i] && !(_previewBefore.*more[i]);
     if (g.accept || g.decline) _preview.offer = false;
+    if (game::HudState::Rise& r = _preview.rise; r.on) {
+        r.leftDone |= g.riseLeft == r.left, r.rightDone |= g.riseRight == r.right;
+        if (r.arrows && r.leftDone && r.rightDone) r.arrows = false, r.holding = true, r.hold = 0.4f, _preview.text = "Hold with both thumbs";
+    }
     _previewBefore = g;
     MoveInput in;
     in.forward = g.forward, in.right = g.right, in.yaw = g.yaw, in.pitch = g.pitch, in.jump = g.jump, in.fast = g.sprint;
