@@ -191,7 +191,9 @@ const char* const kTown[] = {
     "100", "talk", "90", "expect", "job", "jobs/wasteland1/wellspring/resupplyhagar", "READYTOTURNIN", "state", "resume",
     "arrow", "100", "state", "go", "volume_showgui_leveltransition_garage", "15", "travel", "game/wasteland1/wasteland1", "wait", "1", "state", "resume", "arrow", "600",
     "talk", "60", "take", "prop_weapon_crossbow_1", "wait", "3", "state", "resume",
-    "arrow", "600", "state", "travel", "game/wasteland1/wellspring", "wait", "1", "resume", "arrow", "200", "talk", "60", "answer", "yes", "talk", "60", "state",
+    "arrow", "600", "state", "travel", "game/wasteland1/wellspring", "wait", "1", "resume",
+    // The Sheriff has something to do as well; the crater is the Mayor's.
+    "visit", "pcinteractions/wellspring/mayor_clayton_layer2", "200", "talk", "60", "answer", "yes", "talk", "60", "state",
     "resume",
     "arrow", "100", "go", "volume_showgui_leveltransition_garage", "15", "travel", "game/wasteland1/wasteland1", "wait", "1", "state", "resume", "arrow", "600", "state",
     "wait", "1", "pull", "msf_func_mover_panel_1", "wait", "20", "take", "prop_pickup_jobitems_feltrite_sample_2", "wait", "1", "state",
@@ -1345,6 +1347,7 @@ int main(int argc, char** argv) {
                     continue;
                 }
                 if (s.campaign->story().leaving()) run(0.1f, {});
+                else if (Screen* garage = s.game->screen()) garage->page({874, 402}), garage->press("do leave"), run(0.2f, {});  // drive out
                 else if (transitionAt(s.game->world(), s.game->playerFeet(), s.game->yaw()) != kNoEntity) press(&GameInput::use);
                 else if (s.game->seconds() > end - 7 && s.game->hud().way && !s.game->driving()) along(false);  // to the very end of the marks
                 else {

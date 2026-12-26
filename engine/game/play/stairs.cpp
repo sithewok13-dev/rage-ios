@@ -17,6 +17,7 @@ constexpr float kTall = 400, kLong = 600;  // the same for a flight between stor
 constexpr float kDetour = 700;    // what the floor offers already may be so much longer
 constexpr int kLooks = 60, kTries = 3;  // for the same two areas
 constexpr float kFailed = 70;     // so close to where it did not work it will not either
+constexpr float kAside = 40;     // as far from the straight line that one is shown later
 constexpr float kSame = 160;      // two ways up so close to each other are one
 constexpr float kPace = 400, kDt = 1.0f / 60;
 
@@ -94,6 +95,7 @@ std::vector<NavMesh::Join> findStairs(const NavMesh& nav, const SolidWorld& worl
         CharacterMotion who;
         who.feet = from + Vec3{0, 0, 4}, who.grounded = true;
         float nearest = flat(to - from);
+        const Vec3 along = Vec3{to.x - from.x, to.y - from.y, 0} * (1 / std::max(1.0f, nearest));
         int idle = 0;
         for (int i = 0; i < 120 && idle < 8; ++i) {
             const Vec3 d = to - who.feet;
@@ -102,7 +104,9 @@ std::vector<NavMesh::Join> findStairs(const NavMesh& nav, const SolidWorld& worl
             who.step(kDt, Vec3{d.x, d.y, 0} * (kPace / left), 0, tuning, query);
             idle = left < nearest - 0.5f ? 0 : idle + 1;
             nearest = std::min(nearest, left);
-            if (who.feet.z < from.z - kLow) return false;
+            if (who.feet.z < std::min(from.z, to.z) - kLow) return false;
+            // Along a railing and round its end is not the way that the arrow would show.
+            if (std::fabs((who.feet.x - from.x) * along.y - (who.feet.y - from.y) * along.x) > kAside) return false;
         }
         return false;
     };
@@ -135,7 +139,7 @@ std::vector<NavMesh::Join> findStairs(const NavMesh& nav, const SolidWorld& worl
                 const Vec3 low = edges[p.low].at, high = edges[p.high].at;
                 if (tries >= kTries || std::any_of(failed.begin(), failed.end(), [&](const auto& f) { return length(f.first - low) < kFailed && length(f.second - high) < kFailed; }) || !rises(low, high)) continue;
                 ++tries;
-                if (!walks(low, high)) {
+                if (!walks(low, high) || !walks(high, low)) {
                     failed.push_back({low, high});
                     continue;
                 }
