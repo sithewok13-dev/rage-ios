@@ -977,6 +977,8 @@ private:
     Vec3 wayNoCarFrom_;
     Vec3 wayShortTo_, wayCheckedTo_;  // where a way over the ground is much shorter, and where it was asked last whether one is
     bool wayShort_ = false;
+    std::vector<EntityId> shortShut_;  // what such a way to this place led through
+    Vec3 shortShutTo_;
     uint64_t wayChecks_ = 0;  // until then
     EntityId wayDoor_ = kNoEntity, wayDoorFor_ = kNoEntity;  // one on the way that somebody has to open
     Openers openers_;
