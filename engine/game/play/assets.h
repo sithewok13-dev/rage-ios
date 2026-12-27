@@ -15,6 +15,7 @@
 #include "engine/game/play/bandit_moves.h"
 #include "engine/game/play/character_model.h"
 #include "engine/game/play/script_flights.h"
+#include "engine/game/play/senses.h"
 #include "engine/game/play/solids.h"
 #include "engine/game/play/strings.h"
 #include "engine/game/play/weapon.h"
@@ -76,6 +77,7 @@ struct GameAssets {
     std::map<std::string, ObjectMesh> objects;  // level objects that may move, by lower case name of the entity
     EffectMeshes effects;
     ParticleLibrary particles;  // may be empty
+    SenseAssets senses;         // may be empty
     float unitsPerMeter = 39.37f;
 
     // A vehicle of an open level that the player can come to own.

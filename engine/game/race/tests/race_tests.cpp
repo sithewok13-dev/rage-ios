@@ -1,6 +1,7 @@
 // Races and the garage, on a track made up for it: a ring road with a short cut, two gates and three vehicles.
 #include <cmath>
 
+#include "engine/game/play/car_combat.h"
 #include "engine/game/play/part.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/race/race_driver.h"
@@ -70,6 +71,11 @@ std::string track() {
         s += entity(std::string("encounter") + (race[12] == 't' ? "1" : "2"), "idVehicleRaceEncounter",
                     list("checkpoints", {quoted("half"), quoted("full")}) + list("navpoints", {quoted("half_nav"), quoted("full_nav")}) + list("racerInfo", racers) +
                         "redLight = \"red\"; yellowLight = \"yellow\"; greenLight = \"green\"; raceDecl = \"" + race + "\";\n");
+    // Three points, the last one beside the road and high above it, and ammunition on the way.
+    s += entity("p1", "idSplineWaypoint", at(int(onRing(60).x), int(onRing(60).y), 0)) + entity("p2", "idSplineWaypoint", at(int(onRing(150).x), int(onRing(150).y), 0)) +
+         entity("p3", "idSplineWaypoint", at(int(onRing(280, 3000).x), int(onRing(280, 3000).y), 900));
+    s += entity("rounds", "idProp_VehicleAmmo", at(int(onRing(25).x), int(onRing(25).y), 10) + "inventoryDecl = \"ammo/vehicle/b\"; inventoryCount = 30; minRespawnDelay = 60; maxRespawnDelay = 90;");
+    s += entity("encounter3", "idVehicleRaceEncounter", list("navpoints", {quoted("p1"), quoted("p2"), quoted("p3")}) + list("racerInfo", racers) + "raceDecl = \"races/ring/rally\";\n");
     return s;
 }
 
@@ -95,6 +101,20 @@ struct Track : Rig {
             "{ edit = { raceType = \"RACETYPE_AIRACE\"; raceTypeName = \"#many\"; raceName = \"#ring\"; mapName = \"game/test\"; raceLayers = { num = 1; item[0] = \"lay/ring\"; } } }";
         files["racedescription/d/guns"] =
             "{ edit = { raceType = \"RACETYPE_AIRACE\"; weaponsRace = true; raceName = \"#ring\"; mapName = \"game/test\"; raceLayers = { num = 1; item[0] = \"lay/ring\"; } } }";
+        const std::string arms = " raceWeaponInfo = { aiWeapons = { num = 1; item[0] = \"weapon/vehicle/gun\"; } aiAmmo = \"ammo/vehicle/b\"; aiAmmoCount = 50; playerWeapons = { num = 1; item[0] = \"weapon/vehicle/gun\"; }"
+                                 " playerAmmo = \"ammo/vehicle/b\"; playerAmmoCount = 40; } raceItemInfo = { num = 1; item[0] = { declItem = \"vehicle/quickuse/repairbot\"; itemCount = 2; } }";
+        files["race/races/ring/rally"] =
+            "{ edit = { raceDescription = \"d/rally\"; rallyWinCount = 15; numOpponents = 1; usePlayerKey = false; raceDebugVars = { fallbackPlayerVehicle = \"vehicle/class2/lent\"; }"
+            " raceContestants = { num = 1; item[0] = { racerName = \"#ann\"; contestantVehicle = \"vehicle/class2/foe\"; } }" + arms + rewards + " } }";
+        files["racedescription/d/rally"] =
+            "{ edit = { raceType = \"RACETYPE_RALLY\"; weaponsRace = true; rocketRace = true; raceTypeName = \"#rally\"; raceName = \"#ring\"; mapName = \"game/test\"; raceLayers = { num = 1; item[0] = \"lay/ring\"; } } }";
+        files["racecircuit/rallies"] = "{ edit = { circuitName = \"#rallies\"; circuitRaces = { num = 1; item[0] = \"races/ring/rally\"; } } }";
+        files["vehicleweapon/weapon/vehicle/gun"] =
+            "{ edit = { weaponSlot = 1; initialAmmoDecl = \"ammo/vehicle/b\"; validAmmoClips = { num = 1; item[0] = { validAmmoDecl = \"ammo/vehicle/b\"; clipSize = 4; } }"
+            " firingInterval = 50; maxRange = 8000; minAngles = { pitch = -15; } maxAngles = { pitch = 15; } } }";
+        files["ammo/ammo/vehicle/b"] = "{ edit = { projectileDecl = \"v\"; } }";
+        files["projectile/v"] = "{ edit = { damageDecl = \"v\"; } }";
+        files["damage/v"] = "{ edit = { maxDamage = 10; } }";
         files["racecircuit/one"] =
             "{ edit = { circuitName = \"#one\"; circuitRaces = { num = 3; item[0] = \"races/ring/trial\"; item[1] = \"races/ring/guns\"; item[2] = \"races/ring/many\"; } } }";
         files["racecircuit/two"] = "{ edit = { circuitName = \"#two\"; tokenType = \"inventory/token\"; tokensRequired = 45; circuitRaces = { num = 1; item[0] = \"races/ring/trial\"; } } }";
@@ -181,6 +201,78 @@ TEST(a_lap_is_found_through_forks) {
     paths.pop_back();
     CHECK(findLap(paths, {onRing(180), onRing(0)}).empty());
     CHECK(findLap({}, {onRing(0)}).empty() && RaceLine().empty() && RaceLine().project({}) == 0);
+}
+
+// In a rally one may drive back the way one came, and over a gap, but not down a cliff.
+TEST(a_rally_needs_no_lap) {
+    const std::vector<RacePath> one{ring(0, 90)};
+    CHECK(findLap(one, {onRing(80), onRing(10)}).empty());
+    const RaceLine there = findLap(one, {onRing(80), onRing(10)}, 0, true);
+    CHECK(!there.empty());
+    for (const float d : {80.0f, 10.0f}) CHECK(length(there.at(there.project(onRing(d))).at - onRing(d)) < 250);
+    // Which of the two ways is told apart.
+    const Vec3 on = onRing(45), left = normalize(Vec3{-on.y, on.x, 0}, {1, 0, 0});
+    const float up = there.projectAlong(on, left), down = there.projectAlong(on, left * -1);
+    CHECK(dot(there.at(up).ahead, left) > 0.8f && dot(there.at(down).ahead, left) < -0.8f);
+    const auto dash = [](Vec3 a, Vec3 b) {
+        RacePath p;
+        for (int i = 0; i <= 12; ++i) p.points.push_back(lerp(a, b, float(i) / 12)), p.widths.push_back(300);
+        return p;
+    };
+    const std::vector<Vec3> stops{{500, 0, 0}, {5500, 0, 0}};
+    CHECK(!findLap({dash({0, 0, 0}, {2000, 0, 0}), dash({3500, 0, 0}, {6000, 0, 0})}, stops, 0, true).empty());
+    CHECK(findLap({dash({0, 0, 0}, {2000, 0, 0}), dash({3500, 0, -1500}, {6000, 0, -1500})}, stops, 0, true).empty());
+    // Off the road to a point beside it.
+    const RaceLine aside = findLap({dash({0, 0, 0}, {6000, 0, 0})}, {{3000, 600, 0}, {500, 0, 0}}, 0, true);
+    CHECK(!aside.empty() && length(aside.at(aside.project({3000, 600, 0})).at - Vec3{3000, 600, 0}) < 150);
+}
+
+TEST(a_rally_is_won_by_points) {
+    Track t;
+    const std::vector<RaceEntry> listed = raceList(*t.assets.decls, *t.story, {"rallies"});
+    CHECK(listed.size() == 1 && listed[0].race.type == RaceDef::Type::Rally && listed[0].race.points == 15 && listed[0].race.arms.rounds == 40 && listed[0].race.repairs == 2);
+    CHECK(t.go("races/ring/rally"));
+    Race* race = Race::of(*t.game);
+    CHECK(race && race->racers().size() == 2);
+    if (!race || race->racers().size() != 2) return;
+    CHECK(race->course().gates.size() == 3 && race->course().gates[2].at.z < 60);
+    t.run(0.1);
+    HudState h = t.game->hud();
+    CHECK(h.race.needed == 15 && h.race.points == 0 && h.vehicleWeapons == 1 && h.vehicleAmmo == 40 && h.repairs == 2);
+    // Nobody shoots before the start.
+    GameInput fire;
+    fire.fire = true;
+    t.run(1, fire);
+    CHECK(t.game->hud().vehicleAmmo == 40);
+    race->selfDriving(true, 1.5f);
+    for (int i = 0; i < 60 * 60 && t.game->hud().vehicleAmmo == 40; ++i) t.run(1 / 60.0);
+    CHECK(t.game->hud().vehicleAmmo == 70 && t.logged("ammunition crate") == 1);
+    for (int i = 0; i < 180 * 60 && race->phase() != Race::State::Over; ++i) t.run(1 / 60.0);
+    CHECK(race->phase() == Race::State::Over);
+    const Race::Racer &me = race->racers()[0], &foe = race->racers()[1];
+    CHECK(std::max(me.points, foe.points) >= 15 && me.place == (me.points >= foe.points ? 1 : 2));
+}
+
+// A wreck costs a moment and gives points; nobody dies of it, and nobody's own things are used up.
+TEST(a_wreck_in_a_rally_drives_on) {
+    Track t;
+    CHECK(t.go("races/ring/rally"));
+    Race* race = Race::of(*t.game);
+    CarCombat* guns = CarCombat::of(*t.game);
+    CHECK(race && guns);
+    if (!race || !guns) return;
+    for (int i = 0; i < 30 * 60 && race->phase() != Race::State::Running; ++i) t.run(1 / 60.0);
+    const EntityId foe = t.game->world().find("spot1")->id, me = t.game->world().player();
+    t.game->hurtPlayer(1e6f, {}, foe);
+    t.run(0.1);
+    CHECK(t.game->playerAlive() && guns->wrecked(0) && race->racers()[1].points > 0 && race->racers()[1].wrecks == 1 && race->racers()[0].points == 0);
+    // Nor can he be hurt again meanwhile.
+    t.game->hurtPlayer(1e6f, {}, foe);
+    t.run(0.1);
+    CHECK(race->racers()[1].wrecks == 1);
+    t.run(4);
+    CHECK(!guns->wrecked(0) && t.game->hud().vehicleHealth == t.game->hud().vehicleMaxHealth && t.game->playerAlive());
+    CHECK(t.game->world().player() == me && t.story->count("ammo/vehicle/b") == 0);
 }
 
 TEST(races_are_listed_as_the_player_gets_to_them) {

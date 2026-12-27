@@ -616,6 +616,26 @@ TEST(a_lift_takes_along_who_is_in_its_way) {
     }
 }
 
+// Who falls on a lift that goes up is not left below it, for it may be the only way.
+TEST(a_lift_takes_the_fallen_along) {
+    Rig r;
+    const auto was = r.assets.shapes;
+    r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> {
+        return name == "test/lift" ? makeShape(boxes({{{-60, -60, -10}, {60, 60, 0}, 0x1}})) : was(name);
+    };
+    CHECK(r.start(entity("lift", "idMover", at(600, 0, 10) + "clipModelInfo = { clipModelName = \"test/lift\"; } noPush = false;")));
+    r.game->placePlayer({600, 0, 11}, 0), r.run(15);  // long enough to come back to there
+    r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
+    for (int i = 1; i <= 90; ++i) {
+        const Entity& lift = *r.game->world().find("lift");
+        r.game->world().setTransform(lift.id, {600, 0, 10 + 3 * float(i)}, lift.axis);
+        r.run(1 / 60.0);
+        if (i == 60) CHECK(!r.game->playerAlive() && r.game->playerFeet().z > 160);
+    }
+    r.run(5);
+    CHECK(r.game->playerAlive() && std::fabs(r.game->playerFeet().z - 280) < 4);
+}
+
 // The barrier that closes a lift may come up around whoever stands at its edge: he is on the lift then, not in the shaft.
 TEST(a_barrier_leaves_one_on_the_lift) {
     Rig r;

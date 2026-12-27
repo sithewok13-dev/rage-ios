@@ -26,8 +26,17 @@ bool readRace(DeclLibrary& decls, const std::string& name, RaceDef& out) {
     if (!about) return false;
     out.track = about->text("raceName"), out.kind = about->text("raceTypeName"), out.description = about->text("description"), out.tip = about->text("raceTip");
     const std::string type = about->text("raceType");
-    out.type = type == "RACETYPE_TIMETRIAL" ? RaceDef::Type::TimeTrial : type == "RACETYPE_AIRACE" ? RaceDef::Type::Opponents : RaceDef::Type::Other;
+    out.type = type == "RACETYPE_TIMETRIAL" ? RaceDef::Type::TimeTrial : type == "RACETYPE_AIRACE" ? RaceDef::Type::Opponents : type == "RACETYPE_RALLY" ? RaceDef::Type::Rally : RaceDef::Type::Other;
     out.weapons = about->boolean("weaponsRace") || about->boolean("rocketRace");
+    const auto arms = [&](RaceDef::Arms& of, const char* who) {
+        const std::string at = std::string("raceWeaponInfo.") + who;
+        for (const std::string& w : race->names(at + "Weapons")) of.weapons.push_back(lowerName(w));
+        of.ammo = lowerName(race->text(at + "Ammo")), of.rounds = whole(*race, at + "AmmoCount", 0, 100000);
+    };
+    if (out.weapons) arms(out.arms, "player"), arms(out.rivalArms, "ai"), out.armsUpgrade = lowerName(race->text("raceWeaponInfo.requiredWeaponUpgrade"));
+    for (const Field* i : race->list("raceItemInfo"))
+        if (sameName(i->text("declItem"), "vehicle/quickuse/repairbot")) out.repairs = std::clamp(int(i->number("itemCount", 1)), 0, 100);
+    out.points = std::max(1, whole(*race, "rallyWinCount", 50, 100000));
     if (const std::string c = about->text("vehicleClass"); c.size() == 14 && c.compare(0, 13, "VEHICLE_CLASS") == 0 && c[13] >= '1' && c[13] <= '9') out.vehicleClass = c[13] - '0';
     out.map = lowerName(about->text("mapName"));
     for (const std::string& l : about->names("raceLayers")) out.layers.push_back(lowerName(l));
@@ -43,7 +52,7 @@ bool readRace(DeclLibrary& decls, const std::string& name, RaceDef& out) {
     for (const Field* r : race->list("raceContestants"))
         if (const std::string v = r->text("contestantVehicle"); !v.empty()) out.rivals.push_back({r->text("racerName"), lowerName(v)});
     if (const std::string v = race->text("raceDebugVars.fallbackAIVehicle"); out.rivals.empty() && !v.empty()) out.rivals.push_back({"", lowerName(v)});
-    out.opponents = out.type == RaceDef::Type::Opponents && !out.rivals.empty() ? std::min(whole(*race, "numOpponents", 3, 100), int(kMostRivals)) : 0;
+    out.opponents = out.type != RaceDef::Type::TimeTrial && !out.rivals.empty() ? std::min(whole(*race, "numOpponents", 3, 100), int(kMostRivals)) : 0;
     out.ownVehicle = race->boolean("usePlayerKey", true);
     out.lentVehicle = lowerName(race->text("raceDebugVars.fallbackPlayerVehicle"));
     return !out.map.empty() && !out.layers.empty();
@@ -83,7 +92,7 @@ std::vector<RaceEntry> raceList(DeclLibrary& decls, Story& story, const std::vec
         const int missing = c.tokens - story.count(c.token);
         for (const std::string& r : c.races) {
             RaceEntry e;
-            if (!readRace(decls, r, e.race) || e.race.weapons || e.race.type == RaceDef::Type::Other) continue;
+            if (!readRace(decls, r, e.race) || e.race.type == RaceDef::Type::Other || (e.race.weapons && e.race.arms.weapons.empty())) continue;
             // The tracks made for several players: vehicles turn over in their banked bends here.
             if (e.race.map.compare(0, 12, "game/online/") == 0) continue;
             e.circuit = c.name;
@@ -91,6 +100,7 @@ std::vector<RaceEntry> raceList(DeclLibrary& decls, Story& story, const std::vec
             if (missing > 0) e.why = "Win " + std::to_string(missing) + " more certificates first";
             else if (!ready) e.why = "Not open to you yet";
             else if (e.race.ownVehicle && !raceKey(decls, story, e.race.vehicleClass)) e.why = e.race.vehicleClass == 2 ? "You need a buggy for this" : "You need a better car for this";
+            else if (e.race.ownVehicle && !e.race.armsUpgrade.empty() && story.count(e.race.armsUpgrade) == 0) e.why = e.race.armsUpgrade.find("rocket") != std::string::npos ? "You need rocket launchers for this" : "Your vehicle needs other weapons for this";
             all.push_back(std::move(e));
         }
     }

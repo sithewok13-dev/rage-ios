@@ -115,6 +115,9 @@ const std::vector<StoryStep>& storySteps() {
             {"bridge", "game/wasteland2/wasteland2", "player_start_subwaytown_vehicle", {{subway + "retrieve_ark_equipment", done}, {subway + "hidden/delay_assault_bridge", done}, {subway + "assault_the_bridge", taken}},
              {{"weapon/regimeshotgun", 1}, {"weapon/regimemachinegun", 1}, {"ammo/shotgun/buckshot_standard", 50}, {"ammo/regimemachinegun/standard", 300}, {"inventory/health/bandages", 10}}, true},
             {"bridge_done", under, "player_start_return", {{subway + "retrieve_ark_equipment", done}, {subway + "hidden/delay_assault_bridge", done}, {subway + "assault_the_bridge", ready}}, {}},
+            {"prime", "game/wasteland2/authority_base", "player_start_from_wasteland",
+             {{subway + "assault_the_bridge", done}, {subway + "pickup_plasma", done}, {subway + "hidden/waitforplasmapickup", done}, {subway + "hidden/waitforplasmapickup2", done}, {subway + "hidden/pre_assault_capital_prime", done}, {subway + "assault_capital_prime", taken}},
+             {{"weapon/plasmarifle", 1}, {"ammo/plasmarifle/standard", 200}, {"weapon/regimeshotgun", 1}, {"weapon/regimemachinegun", 1}, {"ammo/shotgun/buckshot_standard", 50}, {"ammo/regimemachinegun/standard", 300}, {"inventory/health/bandages", 10}}},
         };
     }();
     return steps;

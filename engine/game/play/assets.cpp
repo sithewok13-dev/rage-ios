@@ -196,6 +196,7 @@ void GameAssets::bind(Scene& scene) {
     for (const auto& [name, c] : rideCars) c->model.bind(scene);
     effects = addEffects(scene);
     particles.bind(scene);
+    senses.images.bind(scene);
     unitsPerMeter = scene.unitsPerMeter;
 }
 
@@ -224,6 +225,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     if (!loadNavMesh(*game, map, kCharacterNav, out.nav, ignored)) out.nav = NavMesh();
     out.decls = std::make_shared<DeclLibrary>(DeclLibrary::fromGame(*game));
     addParticles(*game, out.particles);
+    loadSenses(*game, *out.decls, out.senses);
     out.volumes = clipsFromGame(*game);
     out.shapes = shapesFromGame(*game);
     if (game->readFile("strings/english.lang", bytes, ignored))
@@ -514,7 +516,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         }
     out.nav.join(rides);
     out.nav.joinDoors(doors, kDoorReach);  // after the stairs, which are looked for between floors that nothing joins
-    for (const std::string& m : vehicleGear(*out.decls, out, upgrades))
+    for (const std::string& m : vehicleGear(*out.decls, out, upgrades, wishes.raceWeapons))
         if (m.size() > 4 && m.compare(m.size() - 4, 4, ".lwo") == 0) out.props[m] = kNone;
         else wanted.insert(m);
     const auto flies = [&](const std::string& projectile) {

@@ -167,7 +167,8 @@ std::string clean(std::string s) {
 void raceTexts(HudState& hud, const std::string& name, const std::string& tip, float running) {
     const HudState::Race& r = hud.race;
     std::string& o = hud.objective;
-    o = "Lap " + std::to_string(r.lap) + " of " + std::to_string(r.laps);
+    if (r.needed > 0) o = std::to_string(r.points) + " of " + std::to_string(r.needed) + " points     best of the others: " + std::to_string(r.most);
+    else o = "Lap " + std::to_string(r.lap) + " of " + std::to_string(r.laps);
     if (r.racers > 1) o += "     " + ordinal(r.place) + " of " + std::to_string(r.racers);
     o += "     " + raceTime(r.seconds);
     if (r.par > 0) o += "     to beat: " + raceTime(r.par);
@@ -205,7 +206,7 @@ Page ResultScreen::page(const ScreenSize& size) {
         if (r_.par > 0) facts.push_back({"Time to beat", raceTime(r_.par), Tone::Plain});
     }
     for (size_t i = 0; i < r_.field.size() && i < 8; ++i)
-        facts.push_back({ordinal(int(i) + 1) + "  " + r_.field[i].name, r_.field[i].seconds > 0 ? raceTime(r_.field[i].seconds) : "still racing", r_.field[i].player ? Tone::Accent : Tone::Plain});
+        facts.push_back({ordinal(int(i) + 1) + "  " + r_.field[i].name, r_.rally ? std::to_string(r_.field[i].points) + " points" : r_.field[i].seconds > 0 ? raceTime(r_.field[i].seconds) : "still racing", r_.field[i].player ? Tone::Accent : Tone::Plain});
     if (r_.bestLap > 0) facts.push_back({"Best lap", raceTime(r_.bestLap), Tone::Plain});
     if (r_.certificates > 0) facts.push_back({"Certificates won", std::to_string(r_.certificates) + ", you have " + std::to_string(r_.haveCertificates), Tone::Good});
     for (const std::string& prize : r_.prizes) facts.push_back({"Prize", clean(prize), Tone::Good});

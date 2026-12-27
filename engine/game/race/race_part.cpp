@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "engine/game/play/bandit_traits.h"
+#include "engine/game/play/car_combat.h"
 #include "engine/game/race/race_driver.h"
 #include "engine/game/race/race_screens.h"
 #include "engine/game/vehicle/vehicle_combat.h"
@@ -24,6 +25,11 @@ constexpr float kResetSpeed = 700;
 constexpr float kWorst = 0.8f, kBest = 0.89f;
 constexpr float kWaits = 0.22f, kHurries = 0.07f, kGap = 4500;
 constexpr float kSecond = 1.1f, kThird = 1.25f;  // of the par time; the data only has that for the first
+// Of rallies and races with weapons. How many win a rally says the data, but not what each thing brings.
+constexpr int kForPoint = 5, kForWreck = 3;
+constexpr float kPointReach = 300, kPointHigh = 300;  // from the middle of the vehicle
+constexpr float kWreckFor = 3;                        // seconds until the next vehicle
+constexpr float kRivalDamage = 0.7f;                  // of what their weapons do
 constexpr uint64_t kAnnouncer = 1ull << 46;
 
 float flat(Vec3 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
@@ -37,7 +43,8 @@ public:
     const RaceCourse& course() const override { return course_; }
     const std::vector<Racer>& racers() const override { return racers_; }
     float seconds() const override { return clock_; }
-    void selfDriving(bool on, float skill) override { self_ = on, pilot_ = RaceDriver(course_.line, 0, skill); }
+    void selfDriving(bool on, float skill) override { self_ = on, pilot_ = RaceDriver(course_.line, 0, skill);
+        if (rally() && !racers_.empty()) pilot_.moved(racers_[0].along); }
 
     void classes(World& w) override {
         // Pits: whoever drives into one is put back.
@@ -51,9 +58,14 @@ public:
         if (!t) return;
         state_ = State::Left;
         std::string error;
+        // Some points of rallies hang high above the ground.
+        const auto floor = [&](Vec3 p) {
+            TraceHit hit;
+            return g.solids().trace(p + Vec3{0, 0, 60}, p - Vec3{0, 0, 6000}, kContentsSolid, hit) ? hit.position : p;
+        };
         if (!g.assets().race || !g.assets().car) error = t->race + ": the level was loaded without its vehicles";
         else if (!readRace(*g.assets().decls, t->race, race_)) error = t->race + ": no such race";
-        else if (readCourse(g.world(), race_, course_, error) && course_.starts.size() < t->rivals.size() + 1) error = t->race + ": not enough places to start";
+        else if (readCourse(g.world(), race_, course_, error, floor) && course_.starts.size() < t->rivals.size() + 1) error = t->race + ": not enough places to start";
         if (!error.empty()) {
             problem_ = true;
             g.log("no race: " + error);
@@ -67,7 +79,8 @@ public:
             Rival one;
             one.car = std::make_unique<Game::Car>(*kind->second, g.assets().solids.model());
             one.car->driven = one.car->started = true;
-            RaceLine own = findLap(course_.paths, course_.stops, g.rng()() | 1);
+            // Where each stands counts by the one line in a rally, so nobody has a way of his own there.
+            RaceLine own = rally() ? course_.line : findLap(course_.paths, course_.stops, g.rng()() | 1);
             const float side = (seed % 2 ? 1.0f : -1.0f) * g.random(0.2f, 0.9f);
             one.driver = RaceDriver(own.empty() ? course_.line : std::move(own), side, g.random(kWorst, kBest) * course_.difficulty);
             rivals_.push_back(std::move(one));
@@ -79,9 +92,12 @@ public:
         }
         for (const Entity& e : g.world().entities())
             if (e.className == "idProp_Boost" && e.active) crates_.push_back({e.id, e.origin, 0});
+            else if (e.className == "idProp_VehicleAmmo" && e.active && race_.weapons)
+                crates_.push_back({e.id, e.origin, 0, lowerName(e.fields.text("inventoryDecl")), int(clampf(float(e.fields.number("inventoryCount", 1)), 0, 10000)),
+                                   clampf(float(e.fields.number("minRespawnDelay", 60)), 5, 600), clampf(float(e.fields.number("maxRespawnDelay", 90)), 5, 600)});
         pilot_ = RaceDriver(course_.line, 0, 1);
         text_ = [&a = g.assets()](const std::string& key) { return key.empty() ? std::string() : a.strings.get(key); };
-        line_ = "race " + race_.name + ": a lap of " + std::to_string(int(course_.line.length() / 39.37f)) + " m, " + std::to_string(course_.gates.size()) + " gates, " + std::to_string(rivals_.size()) + " rivals";
+        line_ = "race " + race_.name + ": a lap of " + std::to_string(int(course_.line.length() / 39.37f)) + " m, " + std::to_string(course_.gates.size()) + (race_.type == RaceDef::Type::Rally ? " points, " : " gates, ") + std::to_string(rivals_.size()) + " rivals";
         g.log(line_);
         // They come to the line in the first step: until then the game itself is still putting the player somewhere.
         state_ = State::Waiting;
@@ -92,6 +108,7 @@ public:
         screen_.reset();
         state_ = State::Waiting, ready_ = true;
         g.story()->settleVisit(false);
+        active_ = 0;
         since_ = clock_ = wrong_ = reset_ = lost_ = 0, shown_ = -1, over_ = false;
         const RaceCourse::Start& first = course_.starts[0];
         g.seat(*g.assets().car, first.at, first.yaw);
@@ -102,17 +119,19 @@ public:
             if (!c.vehicle.place(s.at, s.yaw)) c.vehicle.put({axisAngle({0, 0, 1}, s.yaw), s.at});
             c.vehicle.setBoost(1), c.vehicle.takeEvents();
             c.trail.clear(), c.events.clear();
-            rivals_[i].driver.moved(), rivals_[i].reset = 0;
+            rivals_[i].driver.moved(rally() ? rivals_[i].driver.line().projectAlong(s.at, {std::cos(s.yaw), std::sin(s.yaw), 0}) : -1), rivals_[i].reset = 0;
         }
+        out_.assign(racers_.size(), 0);
+        arm(g);
         for (size_t i = 0; i < racers_.size(); ++i) {
             Racer& r = racers_[i];
-            r.vehicle = vehicle(g, i), r.passed = 0, r.finished = r.bestLap = 0, r.place = int(i) + 1;
-            r.along = course_.line.project(r.vehicle->position());
+            r.vehicle = vehicle(g, i), r.passed = r.points = r.wrecks = 0, r.finished = r.bestLap = 0, r.place = int(i) + 1;
+            r.along = rally() ? course_.line.projectAlong(r.vehicle->position(), r.vehicle->forward()) : course_.line.project(r.vehicle->position());
         }
         lapFrom_.assign(racers_.size(), 0), backs_.assign(racers_.size(), {}), last_.clear();
         for (const Racer& r : racers_) last_.push_back(r.vehicle->position());
         for (Crate& c : crates_) c.wait = 0, g.world().setHidden(c.entity, false);
-        pilot_.moved();
+        pilot_.moved(rally() ? racers_[0].along : -1);
         light(g, -1);
         g.music(course_.introMusic, false);
         g.hush(kAnnouncer);
@@ -156,6 +175,7 @@ public:
                 g.sound(now < 3 ? course_.beep : course_.lastBeep, g.playerEye(), uint64_t(g.world().player()));
                 if (now >= 3) {
                     state_ = State::Running, since_ = 0;
+                    if (race_.weapons) guns(g)->hold(false);
                     g.music(course_.music, true);
                     g.log("the race has begun");
                 }
@@ -165,7 +185,9 @@ public:
         if (state_ == State::Running || state_ == State::Over) clock_ += kDt;
         move(g);
         if (state_ == State::Running || state_ == State::Over) {
-            gates(g);
+            if (race_.weapons) fight(g);
+            if (rally()) points(g);
+            else gates(g);
             crates(g);
             rank(g);
         }
@@ -179,11 +201,13 @@ public:
             const float throttle = in.throttle;
             in = {};
             in.engine = true, in.handbrake = true, in.throttle = std::max(0.0f, throttle) * 0.01f;
+        } else if (out_[0] > 0) {
+            in = {}, in.handbrake = true;
         } else if (state_ == State::Over || self_) {
             // On his way after the finish.
             in = pilot_.step(v, near(g, 0), state_ == State::Over ? 0.6f : 1);
             if (state_ == State::Over) in.boost = false;
-            if (pilot_.lost()) back(g, 0), pilot_.moved();
+            if (pilot_.lost()) back(g, 0);
         } else if (in.recover && reset_ <= 0) {
             in.recover = false;
             back(g, 0);
@@ -202,16 +226,23 @@ public:
         h.race.countdown = state_ == State::Countdown ? 3 - std::min(2, int(since_)) : 0;
         h.race.wrongWay = state_ == State::Running && wrong_ > 1.2f;
         h.stuck = state_ == State::Running && (v.stuck() || lost_ > 2);
-        h.vehicleWeapon.clear(), h.vehicleWeapons = 0, h.vehicleHealth = h.vehicleMaxHealth = 0, h.repairs = 0;
+        if (!race_.weapons) h.vehicleWeapon.clear(), h.vehicleWeapons = 0, h.vehicleHealth = h.vehicleMaxHealth = 0, h.repairs = 0;
+        if (rally()) {
+            h.race.points = me.points, h.race.needed = race_.points;
+            for (const Racer& r : racers_)
+                if (&r != &me) h.race.most = std::max(h.race.most, r.points);
+        }
         h.offer = false;
         raceTexts(h, clean(text_(race_.kind)) + (race_.track.empty() ? "" : ", " + clean(text_(race_.track))), state_ == State::Waiting ? clean(text_(race_.tip)) : "", state_ == State::Running ? clock_ : -1);
         // To the next gate.
-        const RaceCourse::Gate& next = course_.gates[size_t(me.passed) % course_.gates.size()];
+        const RaceCourse::Gate& next = course_.gates[gateOf(me)];
         h.way = state_ == State::Running;
-        const Vec3 at = course_.line.at(me.along + std::min(1100.0f, left(me))).at, d = at - g.view().eye;
+        // The point of a rally may be back where he comes from.
+        const bool straight = rally() && (left(me) > 0.5f * course_.line.length() || length(next.at - v.position()) < 1100);
+        const Vec3 at = straight ? next.at : course_.line.at(me.along + std::min(1100.0f, left(me))).at, d = at - g.view().eye;
         h.wayYaw = std::remainder(std::atan2(d.y, d.x) - g.view().yaw, 2 * kPi);
         h.wayMeters = length(next.at - v.position()) / g.assets().unitsPerMeter;
-        h.wayName = size_t(me.passed) % course_.gates.size() + 1 == course_.gates.size() ? (h.race.lap == kLaps ? "Finish" : "Next lap") : "Checkpoint";
+        h.wayName = rally() ? "Rally point" : size_t(me.passed) % course_.gates.size() + 1 == course_.gates.size() ? (h.race.lap == kLaps ? "Finish" : "Next lap") : "Checkpoint";
     }
 
     Screen* screen() override { return screen_ && !screen_->closed() ? screen_.get() : nullptr; }
@@ -226,8 +257,19 @@ public:
         for (Rival& r : rivals_) {
             const float away = length(r.car->vehicle.position() - eye);
             if (away > 16000) continue;
-            r.car->kind->model.draw(r.car->vehicle, ahead, away < 5000, frame);
+            const bool wreck = out_[size_t(&r - rivals_.data()) + 1] > 0;
+            r.car->kind->model.draw(r.car->vehicle, ahead, away < 5000 && !wreck, frame, wreck ? Vec4{0.1f, 0.09f, 0.08f, 1} : Vec4{1, 1, 1, 1});
             if (glow != kNone && away < 9000) r.car->trail.draw(r.car->kind->model, r.car->vehicle, ahead, eye, glow, frame);
+        }
+        if (!rally() || glow == kNone || state_ == State::Over || state_ == State::Left || !ready_) return;
+        // A column of light at the point, and a fainter one where the next will be.
+        for (const int k : {0, 1}) {
+            const Vec3 at = course_.gates[(active_ + size_t(k)) % course_.gates.size()].at;
+            const Vec3 way = eye - at, x = normalize(Vec3{way.x, way.y, 0}, {1, 0, 0}), y{-x.y, x.x, 0};
+            Mat4 m;
+            const float wide = (k ? 90.0f : 240.0f) + 0.014f * std::sqrt(way.x * way.x + way.y * way.y), high = k ? 900.0f : 2400.0f;
+            for (int r = 0; r < 3; ++r) m.at(r, 0) = x[r], m.at(r, 1) = y[r] * wide, m.at(r, 2) = r == 2 ? high : 0, m.at(r, 3) = at[r] + (r == 2 ? high * 0.42f : 0);
+            frame.add(glow, m).tint = k ? Vec4{0.2f, 0.45f, 1, 0.6f} : Vec4{1.6f, 0.5f, 0.05f, 1};
         }
     }
 
@@ -253,7 +295,57 @@ private:
         EntityId entity;
         Vec3 at;
         float wait = 0;
+        std::string ammo{};  // empty: fuel for the boost
+        int rounds = 0;
+        float least = kCrateBack, most = kCrateBack;  // seconds until there is another
     };
+
+    bool rally() const { return race_.type == RaceDef::Type::Rally; }
+    static CarCombat* guns(Game& g) { return CarCombat::of(g); }
+    size_t gateOf(const Racer& r) const { return rally() ? active_ : size_t(r.passed) % course_.gates.size(); }
+    void arm(Game& g) {
+        CarCombat* c = race_.weapons ? guns(g) : nullptr;
+        if (!c) return;
+        CarCombat::RaceArms a;
+        a.weapons = race_.arms.weapons, a.ammo = race_.arms.ammo, a.rounds = race_.arms.rounds, a.repairs = race_.repairs;
+        a.rivalWeapons = race_.rivalArms.weapons, a.rivalRounds = race_.rivalArms.rounds, a.skill = kRivalDamage;
+        std::vector<CarCombat::Racer> all;
+        for (size_t i = 0; i < rivals_.size(); ++i) all.push_back({course_.starts[i + 1].entity, racers_[i + 1].name, rivals_[i].car.get()});
+        c->race(g, a, all);
+    }
+    // Whoever is a wreck gets another vehicle after a moment, on the road.
+    void fight(Game& g) {
+        CarCombat& c = *guns(g);
+        for (const CarCombat::Wrecked& w : c.takeWrecked()) {
+            if (w.who >= racers_.size()) continue;
+            out_[w.who] = kWreckFor;
+            if (w.by < 0 || size_t(w.by) >= racers_.size() || size_t(w.by) == w.who) continue;
+            ++racers_[size_t(w.by)].wrecks;
+            if (rally() && state_ == State::Running) score(g, size_t(w.by), kForWreck);
+        }
+        for (size_t i = 0; i < out_.size(); ++i)
+            if (out_[i] > 0 && (out_[i] -= kDt) <= 0) out_[i] = 0, back(g, i), c.whole(i);
+    }
+    void score(Game& g, size_t who, int points) {
+        Racer& r = racers_[who];
+        r.points += points;
+        g.log((who == 0 ? std::string("the player") : r.name) + " has " + std::to_string(r.points) + " points");
+        if (r.points >= race_.points && !over_) finish(g);
+    }
+    void points(Game& g) {
+        for (size_t i = 0; i < racers_.size(); ++i) {
+            Racer& r = racers_[i];
+            const Vec3 at = r.vehicle->middle(), from = std::exchange(last_[i], at);
+            r.along = i == 0 ? course_.line.project(at, r.along, 1600) : rivals_[i - 1].driver.along();
+            if (state_ != State::Running || out_[i] > 0 || length(at - from) > 400) continue;
+            const Vec3 d = at - course_.gates[active_].at;
+            if (std::sqrt(d.x * d.x + d.y * d.y) > kPointReach || std::fabs(d.z) > kPointHigh) continue;
+            ++r.passed;
+            active_ = (active_ + 1) % course_.gates.size();
+            g.sound(i == 0 ? "ui/event/vehicle_checkpoint" : "ui/event/ai_vehicle_checkpoint", g.playerEye(), uint64_t(g.world().player()));
+            score(g, i, kForPoint);
+        }
+    }
 
     Vehicle* vehicle(Game& g, size_t racer) { return racer == 0 ? &g.car()->vehicle : &rivals_[racer - 1].car->vehicle; }
     std::vector<const Vehicle*> near(Game& g, size_t racer) {
@@ -288,11 +380,11 @@ private:
 
     // Units to the next gate.
     float left(const Racer& r) const {
-        const RaceCourse::Gate& next = course_.gates[size_t(r.passed) % course_.gates.size()];
+        const RaceCourse::Gate& next = course_.gates[gateOf(r)];
         float d = std::fmod(next.along - r.along, course_.line.length());
         if (d < 0) d += course_.line.length();
         // Just past it by the line, but not through it yet.
-        return d > course_.line.length() * 0.75f ? 0 : d;
+        return d > course_.line.length() * 0.75f && !rally() ? 0 : d;
     }
     // One number for how far everybody is.
     float progress(const Racer& r) const {
@@ -313,7 +405,9 @@ private:
         Backs& b = backs_[racer];
         b.times = clock_ - b.at < 14 && std::fabs(std::remainder(s - b.along, line.length())) < 2200 ? b.times + 1 : 0;
         b.at = clock_, b.along = s;
-        s -= 700 * float(std::min(b.times, 4));
+        // In a rally, where nobody can win by it, past what is in the way.
+        if (rally() && b.times > 0) s += 450 * float(std::min(b.times, 4));
+        else s -= 700 * float(std::min(b.times, 4));
         Vehicle& v = *vehicle(g, racer);
         // Not on top of somebody.
         RaceLine::Place p = line.at(s);
@@ -321,14 +415,16 @@ private:
             bool taken = false;
             for (size_t k = 0; k < racers_.size(); ++k) taken |= k != racer && length(vehicle(g, k)->position() - p.at) < 200;
             if (!taken) break;
-            p = line.at(s - 220 * float(i + 1));
+            s -= 220 * float(i + 1), p = line.at(s);
         }
+        s = std::fmod(s, line.length());
+        if (s < 0) s += line.length();
         const float yaw = std::atan2(p.ahead.y, p.ahead.x);
         if (!v.place(p.at + Vec3{0, 0, 30}, yaw)) v.put({axisAngle({0, 0, 1}, yaw), p.at + Vec3{0, 0, 40}});
         v.shove(v.middle(), p.ahead * kResetSpeed);
         last_[racer] = v.position();
-        if (racer == 0) reset_ = 1.5f, lost_ = 0, g.car()->camera.reset(v), g.car()->trail.clear(), pilot_.moved();
-        else rivals_[racer - 1].driver.moved(), rivals_[racer - 1].reset = 0;
+        if (racer == 0) reset_ = 1.5f, lost_ = 0, g.car()->camera.reset(v), g.car()->trail.clear(), pilot_.moved(s), r.along = rally() ? s : r.along;
+        else rivals_[racer - 1].driver.moved(s), rivals_[racer - 1].reset = 0;
         g.log((racer == 0 ? std::string("the player") : r.name) + " is put back on the road, " + std::to_string(int(s)) + " along");
     }
     bool offRoad(const Racer& r) const {
@@ -350,8 +446,11 @@ private:
             if (go) {
                 // In units of road, near enough.
                 const float lead = (progress(who) - mine) * course_.line.length() / float(course_.gates.size());
-                const float pace = state_ == State::Over && who.finished > 0 ? 0.7f : lead > 0 ? 1 - kWaits * std::min(1.0f, lead / kGap) : 1 + kHurries * std::min(1.0f, -lead / kGap);
+                const bool past = rally() && left(who) > 0.6f * course_.line.length();  // the point is behind him: he waits for the next
+                const float ahead = float(who.points - racers_[0].points) / float(race_.points);
+                const float pace = rally() && state_ != State::Over ? (past ? 0.6f : 1 - clampf(ahead, -kHurries, kWaits)) : state_ == State::Over && who.finished > 0 ? 0.7f : lead > 0 ? 1 - kWaits * std::min(1.0f, lead / kGap) : 1 + kHurries * std::min(1.0f, -lead / kGap);
                 in = r.driver.step(v, near(g, i + 1), pace);
+                if (out_[i + 1] > 0) in = {}, in.handbrake = true, r.driver.moved(r.driver.along());
             }
             v.step(in);
             for (const VehicleEvent& e : v.takeEvents())
@@ -411,6 +510,7 @@ private:
         if (over_) return;
         // Of two that are just as far, as at a gate, one is still first.
         const auto ahead = [&](const Racer& a, const Racer& b) {
+            if (rally()) return a.points > b.points || (a.points == b.points && &a < &b);
             const float x = progress(a), y = progress(b);
             return x > y || (x == y && &a < &b);
         };
@@ -430,6 +530,7 @@ private:
         Racer& me = racers_[0];
         if (race_.type == RaceDef::Type::TimeTrial && race_.par > 0) me.place = me.finished <= race_.par ? 1 : me.finished <= race_.par * kSecond ? 2 : me.finished <= race_.par * kThird ? 3 : 4;
         state_ = State::Over, since_ = 0;
+        if (race_.weapons) guns(g)->hold(true);
         pilot_.moved();
         g.sound(course_.endSound, g.playerEye(), uint64_t(g.world().player()));
         // At once, so that nothing is lost whatever comes next.
@@ -448,7 +549,7 @@ private:
         RaceResult r;
         r.track = text_(race_.track), r.kind = text_(race_.kind);
         r.trial = race_.type == RaceDef::Type::TimeTrial;
-        r.place = me.place, r.seconds = me.finished, r.par = race_.par, r.bestLap = me.bestLap;
+        r.place = me.place, r.seconds = me.finished, r.par = race_.par, r.bestLap = me.bestLap, r.rally = rally();
         r.certificates = me.place <= 3 ? race_.certificates[me.place - 1] : 0;
         r.haveCertificates = g.inventory().count(race_.certificate);
         for (const std::string& item : won_)
@@ -463,7 +564,7 @@ private:
         for (const Racer& o : racers_) order.push_back(&o);
         std::sort(order.begin(), order.end(), [](const Racer* a, const Racer* b) { return a->place < b->place; });
         if (!r.trial)
-            for (const Racer* o : order) r.field.push_back({o->name.empty() ? "You" : o->name, o->finished, o->name.empty()});
+            for (const Racer* o : order) r.field.push_back({o->name.empty() ? "You" : o->name, o->finished, o->points, o->name.empty()});
         screen_ = std::make_unique<ResultScreen>(std::move(r));
         g.log("screen opened");
     }
@@ -484,6 +585,8 @@ private:
     TextSource text_;
     float since_ = 0, clock_ = 0, wrong_ = 0, reset_ = 0, lost_ = 0;
     int shown_ = -1;
+    size_t active_ = 0;        // the point of a rally that counts now
+    std::vector<float> out_;   // seconds until each has a vehicle again; 0: he has
     uint64_t ticks_ = 0, crash_ = 0;
     std::unique_ptr<ResultScreen> screen_;
 
@@ -496,12 +599,14 @@ private:
             for (size_t i = 0; i < racers_.size(); ++i) {
                 Vehicle& v = *vehicle(g, i);
                 if (lengthSq(v.position() - c.at) > kCrateReach * kCrateReach) continue;
-                v.setBoost(1);
-                c.wait = kCrateBack;
+                if (out_[i] > 0) continue;
+                if (c.ammo.empty()) v.setBoost(1);
+                else guns(g)->reload(i, c.ammo, c.rounds);
+                c.wait = g.random(c.least, std::max(c.least, c.most));
                 const Entity* e = g.world().get(c.entity);
                 if (e) g.sound(e->fields.text("sound_pickup"), i == 0 ? g.playerEye() : c.at);
                 g.world().setHidden(c.entity, true);
-                if (i == 0) g.log("boost crate");
+                if (i == 0) g.log(c.ammo.empty() ? "boost crate" : "ammunition crate: " + c.ammo);
                 break;
             }
         }

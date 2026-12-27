@@ -1,6 +1,7 @@
 // The course of a race: the paths a level has for its racing drivers as a graph, the line of one lap through it, and the
 // gates that have to be passed. Nothing here moves by itself.
 #pragma once
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -32,6 +33,8 @@ public:
     float length() const { return length_; }
     Place at(float s) const;  // any number; it goes round and round
     // How far along the point is, 0 to length(). `near`: only within `reach` of there; negative: anywhere.
+    // The nearest place where the line leads that way; where a road is driven up and down again there are two.
+    float projectAlong(Vec3 p, Vec3 ahead) const;
     float project(Vec3 p, float near = -1, float reach = 1500) const;
     // How fast one can be at s so as to get round the bends ahead, for so much sideways grip and braking.
     float speedAt(float s, float grip, float braking) const;
@@ -44,7 +47,9 @@ private:
 
 // A lap that comes past all the stops in order and ends where it begins, at the last of them. `taste` 0 gives the
 // shortest one; other numbers may take another way where the road forks. Empty if there is none.
-RaceLine findLap(const std::vector<RacePath>& paths, const std::vector<Vec3>& stops, uint32_t taste = 0);
+// `free`: as in a rally, where the paths need not make a lap: against their direction if there is no other way, over
+// gaps between their ends, and off them to stops that lie beside.
+RaceLine findLap(const std::vector<RacePath>& paths, const std::vector<Vec3>& stops, uint32_t taste = 0, bool free = false);
 
 // One entity of the level describes a race: an idVehicleRaceEncounter.
 struct RaceCourse {
@@ -54,11 +59,12 @@ struct RaceCourse {
         float along = 0;  // on the line
     };
     struct Start {
+        EntityId entity = kNoEntity;
         Vec3 at;
         float yaw = 0;
     };
     std::string race;
-    std::vector<Gate> gates;  // of one lap; the last one is the finish
+    std::vector<Gate> gates;  // of one lap; the last one is the finish. Of a rally: the points, one after the other
     std::vector<Vec3> stops;  // where the lines have to come past
     std::vector<Start> starts;
     std::vector<RacePath> paths;
@@ -71,6 +77,6 @@ struct RaceCourse {
     bool passes(const World& level, size_t gate, Vec3 a, Vec3 b) const;
 };
 // False with a reason if the level has no such race or a part of it is missing.
-bool readCourse(World& level, const RaceDef& race, RaceCourse& out, std::string& error);
+bool readCourse(World& level, const RaceDef& race, RaceCourse& out, std::string& error, const std::function<Vec3(Vec3)>& ground = {});
 
 }  // namespace rage::game

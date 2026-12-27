@@ -320,7 +320,7 @@ static CGPathRef risePath(bool arrow) {
     _cross.opacity = out || hud.driving || hud.offer || hud.film ? 0 : 1 - hud.aim;
     _hit.opacity = out ? 0 : hud.hitMark;
     _hit.strokeColor = (hud.killMark ? UIColor.systemRedColor : UIColor.whiteColor).CGColor;
-    _hurt.opacity = hud.hurt;
+    _hurt.opacity = hud.hurtShown ? 0 : hud.hurt;
     _hurt.affineTransform = CGAffineTransformMakeRotation(-hud.hurtYaw);
     const CGFloat part = hud.maxHealth > 0 ? rage::clampf(hud.health / hud.maxHealth, 0, 1) : 0;
     const CGRect back = _healthBack.frame;

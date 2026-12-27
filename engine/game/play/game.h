@@ -103,10 +103,10 @@ struct HudState {
     bool killMark = false;       // that hit killed
     float hurt = 0;              // 1 just got hurt, fading
     float hurtYaw = 0;           // where from, relative to the view; positive is to the left
+    bool hurtShown = false;      // the picture shows that already
     std::string objective;       // the mission's current note
     std::string prompt;          // what the use button does here, empty for nothing
     std::string title, text;     // a message over the picture
-    std::string hintTitle, hintTouch, hintPad;  // for new players, as said to who has the glass or a controller; hints.h
     // The defibrillator: how full it is, 0..1, and how often it helps; below 0: he has none.
     float defib = -1;
     int defibs = 0;
@@ -117,6 +117,7 @@ struct HudState {
         int pair = 0, pairs = 0;
         float time = 0, hold = 0;     // 0..1: what is left of it, and how long both have held on
     } rise;
+    std::string hintTitle, hintTouch, hintPad;  // for new players, as said to who has the glass or a controller; hints.h
     float fade = 0;              // 1: black
     bool dead = false, complete = false;
     bool film = false;           // a cinematic has the picture
@@ -169,6 +170,7 @@ struct HudState {
         bool on = false, over = false, wrongWay = false;
         int lap = 1, laps = 0, place = 1, racers = 1;
         int countdown = 0;       // 3, 2, 1; 0: under way
+        int points = 0, most = 0, needed = 0;  // of a rally: his, those of the best of the others, and those that win; 0: it is none
         float seconds = 0, par = 0;  // since the start; the time to beat, 0 for none
     } race;
 };
@@ -236,7 +238,7 @@ public:
     Vec3 playerEye() const { return motion_.feet + Vec3{0, 0, eyeHeight_ + motion_.stepOffset}; }
     bool playerAlive() const;
     // The player has fallen and may get up again; all goes on that slowly. Then with so much of his health, and spared for a moment.
-    void rising(bool on, float speed) { rising_ = on, pace_ = on ? speed : 1; }
+    void rising(bool on, float speed) { rising_ = on, slowed_ = on ? speed : 1; }
     bool rising() const { return rising_; }
     void rise(float share, float peace);
     bool playerCrouching() const { return crouching_; }
@@ -295,6 +297,7 @@ public:
     EntityId wayKey() const { return wayKey_; }  // lies about, and comes before the door that it is for
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
     const WayGuide& guide() const { return guide_; }
+    bool wayLow() const { return !driving() && floorWay_.low(motion_.feet); }  // it goes on where one has to crouch
     std::vector<Vec3> carWay() const { return floorWay_.beyond(motion_.feet); }  // on from here, where only the bomb car gets through
     Vec3 wayAhead(float distance) const;  // that far along it, but not over the edge where a zipline begins
     Story* story() { return options_.story; }
@@ -428,7 +431,9 @@ public:
     // The player looks through something: the angle across the picture, a factor on turning, and how far it is up, 0 to 1.
     void lookThrough(float fovX, float turn, float share) { lens_ = {fovX, turn, share}; }
     void message(std::string title, std::string text, float seconds);
-    void hurtPlayer(float amount, Vec3 from, EntityId by);
+    // `how`: the damage declaration, for what he feels of it.
+    void hurtPlayer(float amount, Vec3 from, EntityId by, const std::string& how = {});
+    Senses& senses() { return senses_; }
     bool stand() const { return stand_; }    // the player shoots from one, and does nothing else
     bool spared() const { return sparedFor_ > 0; }  // back a moment ago: nobody sees or harms him yet
     void sound(const std::string& name, Vec3 at, uint64_t owner = 0, const std::string& channel = {});
@@ -581,6 +586,7 @@ private:
     // The console that brings the vehicle down again from where a platform took it. `rides`: it is under way.
     const Entity* liftDown(bool& rides) const;
     void shutForCar(const std::vector<Vec3>& line);  // what the player cannot go through there
+    const Entity* toUseAt(const Objective& o);
     EntityId blockedBy(const std::vector<Vec3>& line);
     EntityId switchedOff(const std::vector<Aabb>& closed) const;
     bool aroundMovingLift(const Aabb& box) const;
@@ -636,9 +642,18 @@ private:
     EntityId letBy_ = kNoEntity;       // the one who lets the player through
     float stride_ = 0, handsMove_ = 0;  // where in two steps the hands swing, and how much
     float lowered_ = 0, friendFor_ = 0, readyFor_ = 0;  // the hands; how long yet after he looked away; how long yet after they were used
-    float walked_ = 0, sinceHurt_ = 1e9f, healing_ = 0, sincePain_ = 1e9f, fallSpeed_ = 0;
+    float walked_ = 0, sinceHurt_ = 1e9f, healing_ = 0, fallSpeed_ = 0;
     float hurtYaw_ = 0, hurt_ = 0, hitMark_ = 0, calmFor_ = 0;
     bool killMark_ = false;
+    Senses senses_;
+    struct Hurt {
+        float amount, yaw;
+        std::string how;
+    };
+    std::vector<Hurt> hurts_;  // by hurtPlayer(), until the level reports them
+    void feelHit(const Event& e);
+    void spatter(const std::string& how, float damage, float distance);
+    void stepSenses();
     int kills_ = 0;
     Gun gun_;
     Inventory inventory_;
@@ -683,7 +698,9 @@ private:
     } fall_;
     bool begins_ = false;
     void stepFall(float wish);
-    bool caught() const;
+    bool caught(Aabb pit) const;
+    void outOfPit();  // back up to where he came from
+    PitSearch pitSearch_;
     std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {
         Vec3 feet;
@@ -713,9 +730,10 @@ private:
     float letGo_ = 0;   // for so long no ladder is taken hold of
     float onEdge_ = 0;  // pushing toward one from above
     Vec3 stepOver_;     // where to, over the upper end of one; zero for not
-    std::string stepSound_, painSound_, music_;
+    std::string stepSound_, music_;
     bool rising_ = false;
     float pace_ = 1;
+    float slowed_ = 1;  // by that, besides pace_
     uint64_t musicUntil_ = 0;
     GameInput tapped_;  // buttons pressed since the last step
     // Movers under way on their splines.

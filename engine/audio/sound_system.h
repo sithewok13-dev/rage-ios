@@ -83,6 +83,8 @@ public:
     void fade(SoundHandle sound, float db, float seconds);
 
     void setGroupVolume(SoundGroup group, float gain);  // 0..1, the settings menu
+    // Of everything but the interface, music and what is marked SSF_NO_EFFECTS, in decibels: the player is dazed.
+    void setWorldVolume(float db) { worldDb_ = db; }
     void setMasterVolume(float gain) { mixer_.setMasterGain(gain); }
     // Pauses everything but interface sounds and music.
     void setPaused(bool paused);
@@ -163,6 +165,7 @@ private:
     std::vector<Instance*> order_;
     size_t occlusionNext_ = 0;
     float groupGain_[size_t(SoundGroup::Count)];
+    float worldDb_ = 0;
     SoundHandle lastHandle_ = 0;
     bool paused_ = false, suspended_ = false;
     Stats stats_;

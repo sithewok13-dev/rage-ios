@@ -29,6 +29,7 @@
 #include "engine/render/effects.h"
 #include "engine/render/resolution_scaler.h"
 #include "engine/render/run_log.h"
+#include "engine/render/screen.h"
 #include "engine/scene/level_provider.h"
 #include "engine/scene/test_level.h"
 
@@ -48,6 +49,7 @@ struct Level {
     std::shared_ptr<GpuScene> gpu;
     TriangleBvh collision;
     SpawnPoint spawn;
+    ScreenEffects glass;  // see RageScreen
     CameraTuning tuning;
     std::unique_ptr<PlaySession> play;  // only for levels with a mission; the others are for looking around
     std::shared_ptr<game::Campaign> campaign;  // that the level is played in, if it is not by itself
@@ -143,7 +145,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     BOOL _onePassTrial, _onePassSettled;
     BOOL _copying, _copyLater;  // files of the game
     BOOL _inBackground, _giveUpLater;  // later: a memory warning came in the background
-    DynamicFrame _show;  // see RageEffects
+    DynamicFrame _show;  // see RageEffects and RageScreen
 
     BOOL _endShown;  // the panel at the end of the mission
     double _completeFor;
@@ -153,7 +155,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     game::GameInput _previewBefore;
 
     // Automation, driven by launch arguments; see apple/README.md.
-    BOOL _writeStatus, _wantCapture, _hudPreview, _effects;
+    BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass;
     double _autoWalk;
 }
 
@@ -245,7 +247,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     _wantCapture = [args boolForKey:@"RageCapture"];
     _autoWalk = [args doubleForKey:@"RageWalk"];
     _hudPreview = [args boolForKey:@"RageHudPreview"];
-    _effects = [args boolForKey:@"RageEffects"];
+    _effects = [args boolForKey:@"RageEffects"], _onGlass = [args boolForKey:@"RageScreen"];
     if (NSString* how = [args stringForKey:@"RageTestCrash"])
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [Diagnostics crashForTesting:how]; });
     runlog::line("GPU: %s, %s textures", device.name.UTF8String,
@@ -1206,7 +1208,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         runlog::line("Letting go of \"%s\" first, %zu MB free", _level->name.c_str(), left / kMegabyte);
         _level.reset();
     }
-    const BOOL effects = _effects;
+    const BOOL effects = _effects, onGlass = _onGlass;
     const game::CarWishes wishes = campaign ? campaign->carWishes() : game::CarWishes();
     BOOL builtIn = !entry;
     const bool opening = campaign && campaign->opening();
@@ -1230,6 +1232,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
             if (builtIn) {
                 scene = makeTestLevel();
                 if (effects) showWater(scene, {9, 6, 0.06f});
+                if (onGlass) showScreen(scene, level->glass);
                 ok = validate(scene, &error);
             } else {
                 LoadOptions options;
@@ -1309,9 +1312,10 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
     if (pose && sscanf(pose.UTF8String, "%f,%f,%f,%f,%f", p, p + 1, p + 2, p + 3, p + 4) == 5)
         _camera.reset(Vec3{p[0], p[1], p[2] - level->tuning.eyeHeight}, radians(p[3]), radians(p[4]), level->tuning,
                       CameraController::Mode::Fly);
+    _show.clear();
+    if (_onGlass) _show.screen = level->glass;
     if (_effects) {
         const Vec3 feet = _camera.feet(), forward{std::cos(_camera.yaw()), std::sin(_camera.yaw()), 0};
-        _show.clear();
         showEffects(_show, feet + forward * (4 * level->tuning.eyeHeight / 1.65f), level->tuning.eyeHeight / 1.65f);
     }
     [self updateModeButton];
@@ -1371,6 +1375,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
     [_gameButtons addTo:in];
     look = look * _settings.lookScale(false, _aimingNow);
     const game::HudState::Rise rise = _hudPreview ? _preview.rise : _level->play->game().rising() ? _level->play->game().hud().rise : game::HudState::Rise();
+    if (_controls.stickHidden != (_usingPad || rise.on)) _controls.stickHidden = _usingPad || rise.on;  // it would lie under an arrow
     if (rise.on) {
         // Fallen, with the defibrillator to get up again: nothing else counts.
         in.riseLeft = touch.takeSwipe(0), in.riseRight = touch.takeSwipe(1), in.riseHold = touch.bothDown();
@@ -1640,7 +1645,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         cam.view = _camera.view();
         cam.eye = _camera.eye();
     }
-    if (!moving && _effects) moving = &_show;
+    if (!moving && (_effects || _onGlass)) moving = &_show;
     // The capture is taken in the first frame, at time 0.
     cam.time = float(std::fmod(_time, 3600));
     _time += dt;

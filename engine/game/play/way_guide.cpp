@@ -30,6 +30,8 @@ constexpr float kWalking = 300, kAtCorner = 25; // nobody drives by an arrow thi
 constexpr float kBeginning = 250;
 constexpr float kClearlyShorter = 0.7f;         // another way has to be, to be shown instead
 
+constexpr float kFromEdge = 28, kEdge = 40;  // so far the way keeps off where it goes down by more than that
+constexpr size_t kCornersKept = 60;
 constexpr float kBeforeIt = 120, kWaitsForIt = 4;  // how near, and for how many seconds, until something counts as closed for good
 
 float flat(Vec3 v) { return length(Vec3{v.x, v.y, 0}); }
@@ -48,7 +50,7 @@ const std::vector<Aabb>& StaysShut::look(const std::vector<Aabb>& closed, const 
     // Opened, moved or gone.
     shut_.erase(std::remove_if(shut_.begin(), shut_.end(), [&](const Aabb& b) { return !among(all, b); }), shut_.end());
     const Aabb body{feet - Vec3{kBeforeIt, kBeforeIt, 0}, feet + Vec3{kBeforeIt, kBeforeIt, 70}};
-    before_ = std::any_of(closed.begin(), closed.end(), [&](const Aabb& b) { return b.overlaps(body); }) ? before_ + seconds : 0;
+    before_ = std::any_of(closed.begin(), closed.end(), [&](const Aabb& b) { return b.overlaps(body); }) ? before_ + seconds : std::max(0.0f, before_ - seconds / 2);  // whoever rattles at it hops about
     if (before_ >= kWaitsForIt)
         for (const Aabb& b : closed)
             if (!among(shut_, b)) shut_.push_back(b);
@@ -291,8 +293,26 @@ void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec
                 return from.x > box.min.x - kBesideIt && from.y > box.min.y - kBesideIt && from.x < box.max.x + kBesideIt && from.y < box.max.y + kBesideIt && std::fabs(from.z - box.center().z) < kLevel;
             })) keep(before, from);
     }
+    if (!driving && known_ && roads.empty() && !ladder) offEdges(floor);
     found_ = {line_, inTheWay, parked, walls, locked_, std::move(places), &nav, firm_, from, to, roadEnd_, known_, driving, ladder ? 0 : known_ || nav.empty() ? kAgain : kNoneAgain};
     mark(driving, floor);
+}
+
+// The floor that the characters know ends right at the edge of a ledge, and so do the corners of its paths. Whoever
+// walks along there needs a bit more room.
+void WayGuide::offEdges(const Floor& floor) {
+    for (size_t i = 1; i + 1 < line_.size() && i < kCornersKept; ++i) {
+        const Vec3 p = line_[i];
+        Vec3 away;
+        for (int k = 0; k < 8; ++k) {
+            const float a = float(k) * kPi / 4;
+            const Vec3 d{std::cos(a), std::sin(a), 0};
+            if (float z; !floor(p + d * kFromEdge, z) || z < p.z - kEdge) away = away - d;
+        }
+        if (rage::length(away) < 0.5f) continue;
+        Vec3 to = p + normalize(away, {1, 0, 0}) * kFromEdge;
+        if (float z; floor(to, z) && std::fabs(z - p.z) < kEdge / 2) to.z = z, line_[i] = to;
+    }
 }
 
 bool WayGuide::stillOnIt(Vec3 from, Vec3 to, bool driving, const std::vector<Aabb>& inTheWay, const std::vector<Aabb>& parked, const std::vector<Aabb>& walls, const std::vector<Vec3>& places) {

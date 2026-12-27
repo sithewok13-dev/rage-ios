@@ -83,6 +83,7 @@ void GameSound::play(const SoundCue& c) {
 void GameSound::update(float dt, Game& game) {
     const GameView v = game.view();
     system_->setListener(v.eye, v.yaw, v.pitch);
+    system_->setWorldVolume(game.senses().worldDb());
     for (const SoundCue& c : game.takeSounds()) play(c);
     // People take their voices along.
     for (const std::unique_ptr<Bandit>& b : game.bandits()) {
