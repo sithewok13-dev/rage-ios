@@ -972,6 +972,7 @@ int main(int argc, char** argv) {
     double stoodSince = 0, asideUntil = 0, upSince = -9;
     float aside = 1;
     int tries = 0;
+    std::set<std::string> doors;  // where the arrow has led to, see "arrow"
     auto along = [&](bool fight) {
         const WayGuide& way = s.game->guide();
         const Vec3 feet = s.game->playerFeet();
@@ -2494,6 +2495,15 @@ int main(int argc, char** argv) {
                     // Far from it, the way is still being looked for.
                     if (waits && waits->className.compare(0, 9, "idTrigger") != 0 && length(waits->origin - s.game->playerFeet()) > 400 && unsure < 20) {
                         run(1, {}), ++unsure;
+                        continue;
+                    }
+                    // A door to elsewhere has to show its button to whoever just follows the marks to their end, and does not look for it.
+                    if (waits && waits->className == "idVolume_ShowGui_Leveltransition" && doors.insert(s.game->assets().map + "/" + waits->name).second) {
+                        const std::string door = waits->name;
+                        const auto shows = [&] { return transitionAt(s.game->world(), s.game->playerFeet(), s.game->yaw()) != kNoEntity && !s.game->hud().prompt.empty(); };
+                        const double from = s.game->seconds();
+                        while (before(from + 3) && s.game->playerAlive() && !s.game->leaving() && !shows()) along(false);
+                        if (s.game->playerAlive()) std::printf("%8.2f  door %s: %s where the arrow ends\n", s.game->seconds(), door.c_str(), shows() ? "shows its button" : "SHOWS NO BUTTON");
                         continue;
                     }
                     // A switch, say, is used. Whom to talk to, what to take and where to leave have commands of their own.

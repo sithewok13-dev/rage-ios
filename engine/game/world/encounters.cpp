@@ -1,5 +1,7 @@
 #include "engine/game/world/encounters.h"
 
+#include "engine/game/world/entities.h"
+
 #include <algorithm>
 
 namespace rage::game {
@@ -93,8 +95,10 @@ private:
         uint32_t counted = ~0u;
         uint64_t looked = 0;
         int quiet = 0, fallen = 0;  // seconds since nobody is left, and how many had died
+        int still = 0, lost = 0;    // the same, with some of them hidden
     };
-    static constexpr int kQuiet = 8;  // longer than there is between two of a wave
+    static constexpr int kQuiet = 8;   // longer than there is between two of a wave
+    static constexpr int kStill = 20;  // he looks about first, and may find the way himself
 
     void spawn(World& world, Entity& self) override {
         for (const Field* f : self.fields.list("groups")) {
@@ -143,7 +147,7 @@ private:
     }
     void tick(World& world, Entity&) override {
         if (world.tick() % kTicksPerSecond == 0)
-            for (Group& g : groups_) fillUp(world, g);
+            for (Group& g : groups_) fillUp(world, g), showRest(world, g);
         if (seen_ == world.groupVersion()) return;
         seen_ = world.groupVersion();
         for (Group& g : groups_) {
@@ -169,6 +173,52 @@ private:
         if (++g.quiet < kQuiet) return;
         g.quiet = 0;
         world.activateByName(wave->targets[std::min(wave->targets.size() - 1, size_t(world.random(0, float(wave->targets.size()))))], world.player());
+    }
+    // Some of a group stand hidden until a trigger shows them, and that one sleeps until another has been crossed. Whoever
+    // comes another way, down from a gallery say, crosses only the second. With the rest of the group dead, and the way
+    // shut until more of them are, he would be shut in for good: then the hidden ones come all the same.
+    static void showRest(World& world, Group& g) {
+        const int dead = world.countGroup(g.orders.group).dead;
+        int next = 0;
+        for (const Condition& c : g.conditions)
+            if (c.type == "GROUP_MEMBERS_DEAD" && c.op == "TRIGGEROP_GREATER_THAN_EQUAL" && c.value > dead && (next == 0 || c.value < next)) next = c.value;
+        std::vector<const Entity*> hidden;
+        bool alone = dead > 0 && next > 0;
+        if (alone)
+            for (const Entity& e : world.entities()) {
+                if (!e.active || !e.actor || e.actor->dead || !sameName(e.actor->group, g.orders.group)) continue;
+                if (!e.hidden) alone = false;
+                hidden.push_back(&e);
+            }
+        if (!alone || dead + int(hidden.size()) < next || dead != g.lost) {
+            g.still = 0, g.lost = dead;
+            return;
+        }
+        if (++g.still < kStill) return;
+        g.still = 0;
+        std::vector<EntityId> shows;
+        for (const Entity& e : world.entities())
+            if (e.active && e.className == "idTarget_Show" && std::any_of(hidden.begin(), hidden.end(), [&](const Entity* h) { return aims(e, *h); }) && onlyAsleep(world, e)) shows.push_back(e.id);
+        for (EntityId id : shows) world.activate(id, world.player());
+    }
+    static bool aims(const Entity& e, const Entity& at) {
+        return std::any_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return sameName(t, at.name); });
+    }
+    // Whether what sets this off, over any number of relays, is a trigger that still sleeps, and none that could be walked into.
+    static bool onlyAsleep(const World& world, const Entity& target) {
+        std::vector<const Entity*> from{&target};
+        bool asleep = false;
+        for (size_t i = 0; i < from.size(); ++i)
+            for (const Entity& e : world.entities()) {
+                if (!e.active || !aims(e, *from[i]) || std::find(from.begin(), from.end(), &e) != from.end()) continue;
+                if (const auto* t = dynamic_cast<const TriggerLogic*>(e.logic.get())) {
+                    if (t->awake()) return false;
+                    asleep |= t->asleep();
+                } else {
+                    from.push_back(&e);
+                }
+            }
+        return asleep;
     }
     // The bytes are those of the first version: the stage, then what each condition has fired.
     void state(StateIo& io) override {
