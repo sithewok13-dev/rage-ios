@@ -34,6 +34,8 @@ namespace rage::game {
 
 class Game;
 
+enum class MindControl : uint8_t { Led, Rage, None };
+
 class Bandit {
 public:
     enum class State : uint8_t { Idle, Enter, Notice, Chase, Shoot, Strike, Throw, Cover, Search, Traverse, React, Own, Dead };
@@ -93,6 +95,8 @@ public:
     void shock(Game& game, float seconds);  // cramps, and can do nothing
     bool shocked() const { return shock_ > 0; }
     bool canBeControlled(const Game& game) const;
+    MindControl mindControl(Game& game) const;  // what that bolt does to its kind
+    float eventAt(const char* type, float fallback) const;  // seconds into the clip that is playing
     void control(Game& game, bool on);
     bool controlled() const { return controlled_; }
     void lead(Vec3 wish, float yaw) { lead_ = wish, leadYaw_ = yaw; }  // wanted in every step while controlled
