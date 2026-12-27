@@ -375,7 +375,7 @@ private:
 
     void show(Game& g, const Drone& d, DynamicFrame& frame, float ahead) const {
         if (!d.model || d.model->mesh == kNone) return;
-        const float time = float(g.seconds()) + ahead * dt + float(d.id % 7);
+        const float time = g.waveSeconds() + ahead * dt + float(d.id % 7);
         const Vec3 bob = d.dying ? Vec3{} : Vec3{0, 0, std::sin(time * 1.9f) * 3};
         const Mat4 at = attitude(lerp(d.before, d.at, ahead) + bob, d.yawBefore + std::remainder(d.yaw - d.yawBefore, 2 * kPi) * ahead, d.pitch, d.roll);
         frame.add(d.model->mesh, at);  // it does not move in itself

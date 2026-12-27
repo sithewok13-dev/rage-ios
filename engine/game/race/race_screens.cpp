@@ -78,7 +78,7 @@ const char* tabOf(const std::string& key) {
     return key == "inventory/keys/jetter" ? "Quad" : key == "inventory/keys/dunebuster" ? "Buggy" : key == "inventory/keys/cuprino" ? "Cuprino" : "Monarch";
 }
 const char* kindName(CarPart::Kind k) {
-    static const char* const names[CarPart::kKinds] = {"Tires", "Suspension", "Boost", "Engine", "Paint", "Armour", "Grill"};
+    static const char* const names[CarPart::kKinds] = {"Tires", "Suspension", "Boost", "Engine", "Paint", "Armor", "Grill"};
     return names[size_t(k)];
 }
 
@@ -119,7 +119,6 @@ protected:
             a.picture = p.icon, a.title = clean(text_(p.name)), a.text = clean(text_(p.description));
             a.facts.push_back({"Part", kindName(p.kind), Tone::Plain, ""});
             const bool on = fitted(p);
-            if (p.kind != CarPart::Kind::Paint && !p.standard && p.entityDef.empty() && p.adds.empty() && p.kind != CarPart::Kind::Booster) a.note = "Only changes how it looks. This version does not show that";
             a.actions.push_back({"fit", on ? "Fitted" : p.kind == CarPart::Kind::Paint ? "Paint it" : "Fit it", "A", !on});
         }
         if (leave_ && !key.empty()) a.actions.push_back({"leave", "Drive out", "X", true});

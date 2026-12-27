@@ -21,6 +21,9 @@ constexpr float kHurt = 0.5f;      // of the full health: time to speak of banda
 constexpr const char* kBandageHint = "new/fps/bandage", *kReloadHint = "new/fps/reload", *kRaceHint = "new/veh/race/boost";
 // One of ours: nearly all the rounds in the Authority's prison are for a gun that nobody has to have by then.
 constexpr const char *kPrisonHint = "own/prison_rounds", *kPrisonJob = "jobs/wasteland1/wellspring/rescuetheresistanceleader", *kPrisonGun = "weapon/regimemachinegun";
+// Another: how to get at who has a shield on his arm. Once when the player keeps shooting at it, once when he falls again and again.
+constexpr const char *kShieldHint = "own/shield", *kShieldAgain = "own/shield_again";
+constexpr int kShieldShots = 20, kShieldFalls = 2;
 
 const struct {
     Control control;
@@ -96,6 +99,11 @@ public:
 
     void event(Game& g, const Event& e) override {
         if (e.type == Event::Type::Signal && e.text == "hint") want(g, e.text2);
+        if (e.type == Event::Type::Signal && e.text == "held off" && ++heldOff_ == kShieldShots) tellOfShield(g, kShieldHint);
+        if (e.type == Event::Type::Died && e.entity == g.world().player()) {
+            const Bandit* by = g.banditAt(e.other);
+            if (by && by->bearsShield() && ++shieldFalls_ == kShieldFalls) tellOfShield(g, kShieldAgain);
+        }
     }
 
     void step(Game& g, const GameInput& in) override {
@@ -183,6 +191,13 @@ private:
         waiting_.push_back({std::move(h), 0});
     }
 
+    void tellOfShield(Game& g, const char* name) {
+        Hint h;
+        h.name = name, h.walking = true, h.seconds = 8;
+        h.touch = h.pad = "His shield stops bullets. Go round him, or throw a grenade.";
+        want(g, std::move(h));
+    }
+
     // What no level speaks of.
     void notice(Game& g) {
         const Entity* self = g.world().get(g.world().player());
@@ -210,7 +225,7 @@ private:
     Hint now_;
     bool shows_ = false, done_ = false;
     float shown_ = 0, since_ = 0;
-    int ticks_ = 0;
+    int ticks_ = 0, heldOff_ = 0, shieldFalls_ = 0;
 };
 
 }  // namespace

@@ -159,7 +159,8 @@ public:
         uint8_t layout = 1;
         io.io(layout);
         if (layout != 1) return io.fail();
-        std::vector<Saved> all = std::move(saved_);
+        // Written many times in one level: what is there now, and not all that ever was.
+        std::vector<Saved> all;
         for (const auto& c : cars_) all.push_back({c->id_, c->mode, c->vehicle.position(), c->vehicle.yaw(), c->health, uint32_t(c->next)});
         uint32_t n = uint32_t(all.size());
         io.io(n);
@@ -169,7 +170,7 @@ public:
             io.io(s.entity), io.enumeration(s.mode, BombCar::Mode::Gone);
             io.io(s.at.x), io.io(s.at.y), io.io(s.at.z), io.io(s.yaw), io.io(s.health), io.io(s.next);
         }
-        saved_ = std::move(all);
+        if (io.reading()) saved_ = std::move(all);
     }
 
 private:

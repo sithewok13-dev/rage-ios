@@ -1164,7 +1164,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     auto step = [&](float f, const char* what) {
         std::lock_guard<std::mutex> lock(progressMutex);
         if (!cancelled && options.progress && !options.progress(f, what)) cancelled = true;
-        if (cancelled) error = "Loading was cancelled.";
+        if (cancelled) error = "Loading was canceled.";
         return !cancelled;
     };
 

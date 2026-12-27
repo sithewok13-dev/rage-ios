@@ -28,9 +28,11 @@
 
 #include "engine/core/camera.h"
 #include "engine/formats/installation.h"
+#include "engine/formats/wrong_folder.h"
 #include "engine/formats/rage_level.h"
 #include "engine/game/app/feedback.h"
 #include "engine/game/app/first_start.h"
+#include "engine/game/app/news.h"
 #include "engine/game/app/menu_facts.h"
 #include "engine/game/app/stuck.h"
 #include "engine/game/race/race_part.h"
@@ -83,6 +85,14 @@ UIImage* imageOf(const app::AreaMap& map) {
     CGColorSpaceRelease(space);
     return out;
 }
+
+// A save that the player asked for in the menu.
+struct SavingTo {
+    int slot = 0;
+    std::shared_ptr<game::Campaign> campaign;
+    std::string file, error;
+    bool ok = false;
+};
 
 }  // namespace
 
@@ -141,6 +151,8 @@ UIImage* imageOf(const app::AreaMap& map) {
     app::AreaMap _areaMap;   // without its pixels, which are in the image
     UIImage* _areaImage;
     BOOL _justSaved;         // from the menu
+    std::shared_ptr<SavingTo> _savingTo;  // while that is being written
+    app::SaveSlots _menuSlots;            // as last read for the menu
 
     BOOL _upHeld, _downHeld, _jumpQueued;
     BOOL _padModeWasDown, _padMenuWasDown;
@@ -536,6 +548,7 @@ static const char* heatName() {
 // happens once at most. Another version of the app or of iOS may do better and starts afresh.
 static NSString* const kOnePassFailed = @"RageOnePassFailed";
 static NSString* const kOnePassTrial = @"RageOnePassTrial";
+static NSString* const kNewsRead = @"RageNewsRead";  // see newsKey
 
 static NSString* onePassVersion() {
     // The version's number is always the same; the date of the program is not.
@@ -731,6 +744,10 @@ static NSString* onePassVersion() {
             problem = str(half ? app::unreadableText(root, note.empty() ? "no levels" : note, true) : app::nothingInItText());
             runlog::line("The game's folder cannot be used: %s", note.c_str());
         }
+        // The one for consoles may have files of the same names.
+        if (levels.empty() && registry->hasReaders() && (!folder || rage::findInstallation(folder.fileSystemRepresentation).empty() ||
+                                                         rage::whatIsInstead(folder.fileSystemRepresentation).kind == rage::WrongFolder::Kind::Console))
+            if (NSString* instead = [GameFolder insteadOfTheGame]) problem = instead, problemTitle = @"The game is not here yet";
         std::array<std::string, app::Settings::kDifficulties> names;
         if (campaign) {
             const std::string missing = campaign->missingFor(campaign->map());
@@ -810,7 +827,7 @@ static NSString* onePassVersion() {
             if (!me) return;
             me->_copying = NO;
             if (problem) {
-                runlog::line("Copying the game: %s", problem.UTF8String);
+                runlog::line("Copying the game: the folder cannot be used");  // its files may have anybody's name
                 [me showPanel:@"This folder cannot be used" body:problem];
                 [me->_panel addButton:@"Choose another folder" primary:YES action:^{ [weak chooseGameFolder]; }];
                 [me->_panel addButton:@"Check again" primary:NO action:^{ [weak offerCopy:copy]; }];
@@ -919,7 +936,7 @@ static NSString* onePassVersion() {
         }
         return;
     }
-    if (!_gameFolder) {
+    if (!_gameFolder && !problem) {
         [self showPanel:@"Add your game files"
                    body:str(app::addFilesText(deviceWord()))];
     } else {
@@ -1002,10 +1019,11 @@ static NSString* onePassVersion() {
     }
     f.slot = _slot;
     f.justSaved = _justSaved;
+    f.savingTo = _savingTo ? _savingTo->slot : -1;
     f.story = _campaign != nullptr;
     f.storyProblem = _storyProblem;
-    [self finishSaving];  // or their numbers change under the menu
-    f.slots = [self readSlots];
+    if (!_savingTo) [self finishSaving], _menuSlots = [self readSlots];  // or their numbers change under the menu
+    f.slots = _menuSlots;
     f.lastSlot = [self lastSlot];
     const auto tell = [&](const game::SaveInfo& info) {
         std::pair<std::string, std::string> of{[self titleOf:info.map], app::playedFor(info.playSeconds)};
@@ -1033,6 +1051,7 @@ static NSString* onePassVersion() {
     f.measurements = Diagnostics.overlay;
     f.device = deviceWord();
     f.version = Diagnostics.version.UTF8String, f.copied = _copied;
+    f.news = [self newsWaiting];
     if (UIScreen* screen = self.view.window.windowScene.screen) f.displayRate = int(screen.maximumFramesPerSecond);
     f.controller = [self gamepad] != nil;
     if (!f.playing && [Diagnostics endedBadly]) f.notice = [@"The app ended unexpectedly last time. " stringByAppendingString:[Diagnostics lastEnd] ?: @""].UTF8String;
@@ -1044,6 +1063,21 @@ static NSString* onePassVersion() {
     if (_menuView.hidden) return;
     _menuView.menu.update([self facts]);
     [_menuView refresh];
+}
+
+// Only for somebody who has played an earlier version: whoever is new here has no use for it.
+- (BOOL)newsWaiting {
+    NSUserDefaults* kept = NSUserDefaults.standardUserDefaults;
+    NSString* const read = [kept stringForKey:kNewsRead];
+    if (!read && ![kept objectForKey:@"RageLastSlot"]) {
+        [self newsRead];
+        return NO;
+    }
+    return ![str(app::newsKey()) isEqualToString:read ?: @""];
+}
+
+- (void)newsRead {
+    [NSUserDefaults.standardUserDefaults setObject:str(app::newsKey()) forKey:kNewsRead];
 }
 
 - (void)forgetCopy {
@@ -1104,6 +1138,9 @@ static NSString* onePassVersion() {
         return [self refreshMenu];
     case Do::CheckFiles: return [self checkFolder];
     case Do::CopyMore: return [self chooseGameFolder];
+    case Do::NewsRead:
+        [self newsRead];
+        return [self refreshMenu];
     case Do::CopyVersion:
         UIPasteboard.generalPasteboard.string = Diagnostics.version;
         [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(forgetCopy) object:nil];
@@ -1202,24 +1239,39 @@ static NSString* onePassVersion() {
     _campaign->setSaveFile(app::slotFile([self saveFolder], slot));
 }
 
+// The menu says "Saved" once it is on the disk, and goes on meanwhile.
 - (void)saveTo:(int)slot {
-    if (![self ownGame] || !_level->play->game().calm()) return [self refreshMenu];
-    [self finishSaving];
-    std::shared_ptr<game::Campaign> campaign = _level->campaign;
-    const std::string before = campaign->saveFile();
-    campaign->setSaveFile(app::slotFile([self saveFolder], slot));
-    std::string error;
-    if (campaign->write(campaign->pack(_level->play->game()), error)) {
-        game::copyEntrances(before, campaign->saveFile(), campaign->story().entrances());
-        _slot = slot;
-        [self rememberSlot:slot];
-        _justSaved = YES;
-        [self refreshMenu];
-        return;
+    if (_savingTo || ![self ownGame] || !_level->play->game().calm()) return [self refreshMenu];
+    const auto saving = std::make_shared<SavingTo>();
+    saving->slot = slot, saving->campaign = _level->campaign, saving->file = app::slotFile([self saveFolder], slot);
+    const std::string before = saving->campaign->saveFile();
+    const auto entrances = saving->campaign->story().entrances();
+    const auto packed = std::make_shared<const std::vector<uint8_t>>(saving->campaign->pack(_level->play->game()));
+    _savingTo = saving;
+    [self refreshMenu];
+    dispatch_async(_saver, ^{
+        saving->ok = saving->campaign->write(*packed, saving->error, saving->file);
+        if (saving->ok && saving->file != before) game::copyEntrances(before, saving->file, entrances);
+        dispatch_async(dispatch_get_main_queue(), ^{ [self savedTo:saving]; });
+    });
+}
+
+// It has been written, or not. finishSaving may have been here before.
+- (void)savedTo:(std::shared_ptr<SavingTo>)saving {
+    if (_savingTo != saving) return;
+    _savingTo.reset();
+    if (saving->ok) {
+        saving->campaign->setSaveFile(saving->file);
+        _slot = saving->slot;
+        [self rememberSlot:_slot];
+        _justSaved = YES, _toldNotSaved = 0;
+        return [self refreshMenu];
     }
-    campaign->setSaveFile(before);
-    runlog::line("Could not save: %s", error.c_str());
-    [self showPanel:@"Could not save" body:str(app::saveFailedText(error))];
+    _justSaved = NO;
+    runlog::line("Could not save: %s", saving->error.c_str());
+    [self refreshMenu];
+    if (_loading || self.presentedViewController) return;
+    [self showPanel:@"Could not save" body:str(app::saveFailedText(saving->error))];
     __weak GameViewController* weak = self;
     [_panel addButton:@"OK" primary:YES action:^{ [weak hidePanel]; }];
 }
@@ -1382,6 +1434,7 @@ static NSString* onePassVersion() {
 
 - (void)write:(std::vector<uint8_t>)packed of:(std::shared_ptr<game::Campaign>)campaign {
     if (!campaign->keeps()) return;
+    if (_savingTo) [self finishSaving];  // it may be another file from then on
     dispatch_async(_saver, ^{
         std::string error;
         const bool ok = campaign->write(packed, error);
@@ -1395,6 +1448,7 @@ static NSString* onePassVersion() {
 // Before the file is read, or the app may be gone.
 - (void)finishSaving {
     dispatch_sync(_saver, ^{});
+    if (const std::shared_ptr<SavingTo> done = _savingTo) [self savedTo:done];
 }
 
 - (void)couldNotSave:(const std::string&)error {
@@ -1431,7 +1485,7 @@ static NSString* onePassVersion() {
     runlog::line("Missing files:%s", list.c_str());
     __weak GameViewController* weak = self;
     [self showPanel:@"Some files are missing"
-               body:[@"Without these files, parts of this place have a plain colour. To add them, choose “Copy more of the game” in the menu.\n" stringByAppendingString:str(list)]];
+               body:[@"Without these files, parts of this place have a plain color. To add them, choose “Copy more of the game” in the menu.\n" stringByAppendingString:str(list)]];
     [_panel addButton:@"Play" primary:YES action:^{ [weak hidePanel]; }];
 }
 

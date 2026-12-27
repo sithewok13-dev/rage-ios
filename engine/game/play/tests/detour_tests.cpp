@@ -139,3 +139,46 @@ TEST(first_onto_the_lift_and_then_to_its_switch) {
     r.run(1);
     CHECK(r.game->wayLever() == w.find("handle")->id && !r.game->wayOnto());
 }
+
+// The lift is down there, and its lever with it: who came back at the upper end could only fall down the shaft again.
+TEST(who_falls_down_a_shaft_comes_back_on_the_lift_that_left_him) {
+    for (const bool aboard : {true, false}) {
+        Rig r({{{270, -400, 0}, {900, 400, 600}}});
+        const auto was = r.assets.shapes;
+        r.assets.shapes = [was](const std::string& name) { return name == "test/lift" ? makeShape(boxes({{{-60, -60, -10}, {60, 60, 0}}})) : was(name); };
+        CHECK(r.start(entity("lift", "idMover", at(200, 0, 10) + "clipModelInfo = { clipModelName = \"test/lift\"; }") +
+                      entity("handle", "idInfo", at(200, 50, 60) + (aboard ? "bindInfo = { bindParent = \"lift\"; }" : ""))));
+        World& w = r.game->world();
+        w.passages().push_back({{200, 0, 10}, {200, 0, 610}, 110, w.find("handle")->id, false});
+        r.game->placePlayer({500, 0, 601}, 0);
+        r.run(6);
+        r.game->placePlayer({215, 20, 12}, 0);
+        w.damage(w.player(), 1e6f, kNoEntity);
+        r.run(8);
+        const Vec3 p = r.game->playerFeet();
+        CHECK(r.game->playerAlive() && (aboard ? std::fabs(p.x - 200) < 20 && std::fabs(p.z - 10) < 5 : p.z > 590));
+    }
+}
+
+// Upon the rail of a lift under way, and from there down beside it.
+TEST(who_stood_on_a_part_of_a_lift_comes_back_on_its_floor) {
+    Rig r;
+    const auto was = r.assets.shapes;
+    r.assets.shapes = [was](const std::string& name) {
+        return name == "test/lift" ? makeShape(boxes({{{-60, -60, -10}, {60, 60, 0}}})) : name == "test/rail" ? makeShape(boxes({{{-20, -20, -10}, {20, 20, 0}}})) : was(name);
+    };
+    r.assets.script = "void main() { sys.wait( 1 ); $lift.setParmsForTime( 3, 0, 0 ); $lift.move( DIR_DOWN, 890 ); }";
+    CHECK(r.start(entity("world", "idWorldspawn", "") + entity("lift", "idMover", at(200, 0, 900) + "clipModelInfo = { clipModelName = \"test/lift\"; }") +
+                  entity("rail", "idMover", at(100, 0, 940) + "clipModelInfo = { clipModelName = \"test/rail\"; } bindInfo = { bindParent = \"lift\"; }")));
+    World& w = r.game->world();
+    r.game->placePlayer({100, 0, 941}, 0);
+    r.run(2);
+    CHECK(r.game->playerFeet().z < 800 && r.game->playerFeet().z > 400);
+    r.game->placePlayer({-200, 0, 1}, 0);
+    w.setHidden(w.find("rail")->id, true);
+    r.run(2.5);
+    w.damage(w.player(), 1e6f, kNoEntity);
+    r.run(8);
+    const Vec3 p = r.game->playerFeet();
+    CHECK(r.game->playerAlive() && std::fabs(p.x - 200) < 20 && std::fabs(p.z - 10) < 6);
+}

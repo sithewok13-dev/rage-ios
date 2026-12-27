@@ -124,7 +124,7 @@ public:
             if (!clip) continue;
             Pose p = s.bind;
             const float fps = float(std::max(1, clip->framesPerSecond())), last = float(clip->lastFrame());
-            clip->sample(t.gunner > 0 ? std::fmod(float(ticks_) * kDt * fps, std::max(1.0f, last)) : std::min(last, t.since * fps), s, p);
+            clip->sample(t.gunner > 0 ? float(std::fmod(double(ticks_) * double(fps) / kTicksPerSecond, double(std::max(1.0f, last)))) : std::min(last, t.since * fps), s, p);
             std::vector<JointMatrix> own;
             modelMatrices(s, p, own);
             skinningPalette(s, own, palette);

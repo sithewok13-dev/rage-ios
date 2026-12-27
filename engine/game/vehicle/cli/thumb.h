@@ -79,7 +79,7 @@ public:
             const float side = clampf(-turn * 1.9f, -1, 1) + miss(random_) * 0.16f * clumsy_;
             const float narrow = clampf(way[std::min(k, way.size() - 1)].width / 250, 0.55f, 1);
             float wish = (1 - 0.45f * clampf(bend - 0.25f, 0, 1) - 0.35f * clampf(std::fabs(turn) - 0.3f, 0, 1)) * narrow;
-            if (length(end) < 700) wish = std::min(wish, 0.45f);
+            if (length(end) < 700 && !through) wish = std::min(wish, 0.45f);
             // Between houses, at walking pace round the corners.
             const bool straight = std::fabs(turn) < 0.2f && bend < 0.3f;
             if (racing && straight) wish = 1;
@@ -89,7 +89,7 @@ public:
             stick_.x = clampf(side, -1, 1);
             stick_.y = share > wish + 0.25f ? -0.7f : share > wish + 0.05f ? 0.0f : clampf(0.5f + (wish - share) * 2, 0, 1);
             if (std::fabs(turn) > 2.2f && v.speed() < 200) stick_ = {turn > 0 ? 0.9f : -0.9f, -0.7f};  // back out
-            boost_ = boost && (!racing || wish > 0.95f) && std::fabs(turn) < (racing ? 0.16f : 0.12f) && bend < 0.2f && v.boostLeft() > (boost_ ? 0.02f : racing ? 0.2f : 0.6f) && length(end) > (racing ? 1200 : 2500);
+            boost_ = boost && (!racing || wish > 0.95f) && std::fabs(turn) < (racing ? 0.16f : 0.12f) && bend < 0.2f && v.boostLeft() > (boost_ ? 0.02f : racing ? 0.2f : 0.6f) && (through || length(end) > (racing ? 1200 : 2500));
         }
         in = driveFromStick(stick_);
         in.engine = true, in.boost = boost_;
@@ -100,6 +100,7 @@ public:
     bool boosting() const { return boost_; }
     float off = 0;
     bool racing = false;  // keeps its foot down where others slow down
+    bool through = false;  // does not stop at the end
 
 private:
     // How fast it may go now, so that it can still brake for every bend ahead.
