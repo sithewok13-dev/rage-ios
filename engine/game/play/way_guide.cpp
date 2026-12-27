@@ -33,7 +33,7 @@ constexpr float kBeginning = 250;
 constexpr float kClearlyShorter = 0.7f;         // another way has to be, to be shown instead
 
 constexpr float kFromEdge = 28, kEdge = 40;  // so far the way keeps off where it goes down by more than that
-constexpr size_t kCornersKept = 60;
+constexpr size_t kCornersKept = 20;  // of those ahead; the others have time until he is nearer
 constexpr float kBeforeIt = 120, kWaitsForIt = 4;  // how near, and for how many seconds, until something counts as closed for good
 
 float flat(Vec3 v) { return length(Vec3{v.x, v.y, 0}); }

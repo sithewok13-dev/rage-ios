@@ -2,6 +2,7 @@
 // on the ground itself, in small squares, from the goal outwards until whoever goes there is found. That takes
 // longer than one picture may, so it is done bit by bit and kept for as long as the goal is the same.
 #pragma once
+#include <cstdint>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -110,7 +111,33 @@ private:
     void list();
     std::unordered_map<uint64_t, Piece> pieces_;
     std::vector<Spot> spots_;
-    std::unordered_map<uint64_t, bool> joins_;
+    // A table that grows holds up a picture when it does, so this one never does: what is new takes the place of what
+    // was there, and that is found out again if need be.
+    class Known {
+    public:
+        // For reading, or for writing if it is `fresh`: then nothing is known of it yet.
+        bool& at(uint64_t key, bool& fresh) {
+            if (all_.empty()) all_.resize(size_t(1) << kBits);
+            Slot& s = all_[size_t(key >> (64 - kBits))];
+            fresh = s.key != key || s.age != age_;
+            if (fresh) s = {key, age_, false};
+            return s.yes;
+        }
+        void clear() {
+            if (++age_ == 0) all_.clear(), age_ = 1;
+        }
+
+    private:
+        static constexpr int kBits = 19;
+        struct Slot {
+            uint64_t key = 0;
+            uint32_t age = 0;  // what is older has been forgotten
+            bool yes = false;
+        };
+        std::vector<Slot> all_;
+        uint32_t age_ = 1;
+    };
+    Known joins_;
     mutable std::unordered_map<uint64_t, bool> lines_;  // straight ones, as long as the same is shut
 };
 

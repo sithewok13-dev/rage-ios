@@ -53,6 +53,7 @@ struct Level {
     TriangleBvh collision;
     SpawnPoint spawn;
     ScreenEffects glass;  // see RageScreen
+    MovingPicture film;   // see RageEffects
     CameraTuning tuning;
     std::unique_ptr<PlaySession> play;  // only for levels with a mission; the others are for looking around
     std::shared_ptr<game::Campaign> campaign;  // that the level is played in, if it is not by itself
@@ -161,6 +162,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     game::GameInput _previewBefore;
 
     // Automation, driven by launch arguments; see apple/README.md.
+    BOOL _withoutZips;  // since the app was opened: one of them cannot be used
     BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass;
     BOOL _copied;  // the version, a moment ago
     double _autoWalk;
@@ -599,12 +601,20 @@ static NSString* onePassVersion() {
         _slot = latest;
     }
     const std::string saveFile = app::slotFile([self saveFolder], _slot);
+    const BOOL withoutZips = _withoutZips;
     dispatch_async(_loader, ^{
-        if (NSString* problem = [self unpackPacks]) {
+        if (NSString* problem = withoutZips ? nil : [self unpackPacks]) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 __weak GameViewController* weak = self;
                 [self showPanel:@"Could not unpack a zip" body:problem];
                 [self->_panel addButton:@"Try again" primary:YES action:^{ [weak checkFolder]; }];
+                // The game may be there without it, or the zip still be on its way.
+                [self->_panel addButton:@"Go on without it" primary:NO action:^{
+                    GameViewController* me = weak;
+                    if (!me) return;
+                    me->_withoutZips = YES;
+                    [me checkFolder];
+                }];
                 [self->_panel addButton:@"Explore the test level" primary:NO action:^{ [weak playTestLevel]; }];
             });
             return;
@@ -647,8 +657,9 @@ static NSString* onePassVersion() {
 }
 
 // Unpacks zips of game files the user put next to the game folder. Off the main thread. Returns
-// what went wrong, or nil.
+// what went wrong, or nil. One that cannot be used does not keep the others back.
 - (NSString*)unpackPacks {
+    NSMutableArray<NSString*>* problems = [NSMutableArray array];
     NSArray<NSURL*>* packs = [GameFolder packs];
     for (NSUInteger i = 0; i < packs.count; ++i) {
         NSString* title = [NSString stringWithFormat:@"Unpacking %lu of %lu", (unsigned long)i + 1, (unsigned long)packs.count];
@@ -664,9 +675,10 @@ static NSString* onePassVersion() {
             shown = percent;
             dispatch_async(dispatch_get_main_queue(), ^{ [self->_loadingView showTitle:title note:note fraction:done]; });
         }];
-        if (problem) return problem;
+        runlog::line("Unpacking %s: %s", packs[i].lastPathComponent.UTF8String, problem ? problem.UTF8String : "done");
+        if (problem) [problems addObject:problem];
     }
-    return nil;
+    return problems.count ? [problems componentsJoinedByString:@"\n\n"] : nil;
 }
 
 // ---- Copying the game from a folder that the player chooses
@@ -712,7 +724,7 @@ static NSString* onePassVersion() {
             runlog::line("Copying the game: %.1f MB for all, %.1f MB for the first part, %.0f MB free", double(copy.all) / 1e6, double(copy.first) / 1e6, double(copy.room) / 1e6);
             app::CopyFacts facts;
             facts.all = copy.all, facts.first = copy.first, facts.room = copy.room, facts.bytesPerSecond = copy.speed, facts.voices = copy.voices;
-            facts.storyIsFirst = !game::Campaign::finished("game/wasteland2/wasteland2");
+            facts.storyIsFirst = [copy firstPartHolds:game::Campaign::openMaps()];
             for (NSString* f in copy.missing) facts.missing.push_back(f.UTF8String);
             const app::CopyOffer offer = app::copyOffer(facts);
             [me showPanel:str(offer.title) body:str(offer.body)];
@@ -1298,7 +1310,7 @@ static NSString* onePassVersion() {
             Scene scene;
             if (builtIn) {
                 scene = makeTestLevel();
-                if (effects) showWater(scene, {9, 6, 0.06f});
+                if (effects) showWater(scene, {9, 6, 0.06f}), level->film = showFilm(scene);
                 if (onGlass) showScreen(scene, level->glass);
                 ok = validate(scene, &error);
             } else {
@@ -1316,6 +1328,7 @@ static NSString* onePassVersion() {
                     level->play = std::make_unique<PlaySession>();
                     ok = level->play->load(folder, e.info.id, wishes, opening, tripLayers, error);
                     if (ok) level->play->addTo(options);
+                    options.collision = false;  // that is for looking around
                 }
                 ok = ok && LevelRegistry::load(e, folder, options, scene, error);
                 if (ok && level->play) ok = level->play->bind(scene, error);
@@ -1375,7 +1388,7 @@ static NSString* onePassVersion() {
     }
     _gameButtons.aiming = NO;
     if (_gameButtons.crouching) [_gameButtons toggleCrouch];
-    auto mode = level->collision.empty() ? CameraController::Mode::Fly : CameraController::Mode::Walk;
+    auto mode = level->collision.empty() && !level->play ? CameraController::Mode::Fly : CameraController::Mode::Walk;
     _camera.reset(level->spawn.position, level->spawn.yaw, level->spawn.pitch, level->tuning, mode);
     // Automation: start flying at a given eye position, "x,y,z,yaw,pitch" in degrees.
     float p[5];
@@ -1386,6 +1399,7 @@ static NSString* onePassVersion() {
     _show.clear();
     if (_onGlass) _show.screen = level->glass;
     if (_effects) {
+        if (level->film.pixels) _show.pictures.push_back(level->film);
         const Vec3 feet = _camera.feet(), forward{std::cos(_camera.yaw()), std::sin(_camera.yaw()), 0};
         showEffects(_show, feet + forward * (4 * level->tuning.eyeHeight / 1.65f), level->tuning.eyeHeight / 1.65f);
     }

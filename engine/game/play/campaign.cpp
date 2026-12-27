@@ -147,10 +147,16 @@ std::unique_ptr<Story> Campaign::makeStory() const {
     return story;
 }
 
-bool Campaign::finished(const std::string& map) {
-    static const char* const all[] = {"wasteland1", "ghost_hideout", "dam_facility", "wellspring", "scientist", "deadcity1", "deadcity2", "bash_tv_entrance", "bash_tv", "well", "rcbombbase"};
-    return map == "game/tracks/dusty8" || std::any_of(std::begin(all), std::end(all), [&](const char* m) { return map == std::string("game/wasteland1/") + m; });
+const std::vector<std::string>& Campaign::openMaps() {
+    static const std::vector<std::string> all = [] {
+        std::vector<std::string> v{"game/tracks/dusty8"};
+        for (const char* m : {"wasteland1", "ghost_hideout", "dam_facility", "wellspring", "scientist", "deadcity1", "deadcity2", "bash_tv_entrance", "bash_tv", "well", "rcbombbase"}) v.push_back(std::string("game/wasteland1/") + m);
+        return v;
+    }();
+    return all;
 }
+
+bool Campaign::finished(const std::string& map) { return std::find(openMaps().begin(), openMaps().end(), map) != openMaps().end(); }
 
 std::function<std::string(const std::string& map)> Campaign::wayCheck() const {
     return [this](const std::string& map) {

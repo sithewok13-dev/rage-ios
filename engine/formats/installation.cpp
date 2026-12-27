@@ -216,6 +216,13 @@ bool readFirstPart(const std::string& root, const std::string& language, Install
     return readInstallation(root, {language, {}}, out, error);
 }
 
+bool holdsAll(const Installation& part, const Installation& whole, const std::vector<std::string>& maps) {
+    // Both lists are in order.
+    return std::none_of(maps.begin(), maps.end(), [&](const std::string& m) {
+        return std::binary_search(whole.levels.begin(), whole.levels.end(), m) && !std::binary_search(part.levels.begin(), part.levels.end(), m);
+    });
+}
+
 bool isInsideInstallation(const std::string& folder) {
     std::error_code ec;
     if (fs::is_regular_file(fs::path(folder) / "gameresources.resources", ec)) return true;

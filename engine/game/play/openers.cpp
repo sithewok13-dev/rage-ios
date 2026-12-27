@@ -157,8 +157,10 @@ static bool sendsTo(World& world, const Entity& orders, const Aabb& place) {
 // Who points at whom, the other way round. That only changes when something new comes into the level.
 void Openers::know(const World& world) const {
     if (known_ == &world && count_ == world.entities().size()) return;
-    known_ = &world, count_ = world.entities().size(), by_.clear(), calls_.clear();
+    known_ = &world, count_ = world.entities().size(), by_.clear(), calls_.clear(), managers_.clear(), spawns_.clear();
     for (const Entity& e : world.entities()) {
+        if (e.className == "idEncounterGroupMgr") managers_.push_back(e.id);
+        if (e.className == "idTarget_Spawn") spawns_.push_back(e.id);
         for (const std::string& t : e.targets) by_[lowerName(t)].push_back(e.id);
         for (const std::string& t : orderedTriggers(e)) by_[lowerName(t)].push_back(e.id);
         if (const std::string t = e.className == "idGuiEntity" ? e.fields.text("target") : ""; !t.empty()) by_[lowerName(t)].push_back(e.id);  // a console
@@ -207,13 +209,17 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from, const std::s
     std::vector<std::pair<std::string, size_t>> before;
     // And what comes once so many of a group are dead.
     std::unordered_map<std::string, std::vector<EntityId>> members;
-    for (const Entity& e : world.entities())
-        if (const std::string group = e.active && e.actor && e.actor->kind == ActorKind::Ai ? e.fields.text("aiEditable.groupName") : std::string(); !group.empty()) members[lowerName(group)].push_back(e.id);
-    // Those yet to come count by what makes them.
-    for (const Entity& e : world.entities())
-        if (const std::string group = e.active && e.className == "idTarget_Spawn" ? e.fields.text("spawnEditable.groupName") : std::string(); !group.empty()) members[lowerName(group)].push_back(e.id);
-    for (const Entity& e : world.entities()) {
-        if (!e.active || e.className != "idEncounterGroupMgr" || members.empty()) continue;
+    if (!managers_.empty()) {
+        for (const Entity& e : world.entities())
+            if (const std::string group = e.active && e.actor && e.actor->kind == ActorKind::Ai ? e.fields.text("aiEditable.groupName") : std::string(); !group.empty()) members[lowerName(group)].push_back(e.id);
+        // Those yet to come count by what makes them.
+        for (const EntityId id : spawns_)
+            if (const Entity& e = world.entities()[size_t(id)]; e.active)
+                if (const std::string group = e.fields.text("spawnEditable.groupName"); !group.empty()) members[lowerName(group)].push_back(id);
+    }
+    for (const EntityId id : managers_) {
+        const Entity& e = world.entities()[size_t(id)];
+        if (!e.active || members.empty()) continue;
         for (const Field* g : e.fields.list("groups")) {
             const std::string group = g->text("groupName");
             const auto m = members.find(lowerName(group));

@@ -129,6 +129,8 @@ Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, fl
 
 // A small arrangement of all of this near a place, for tests and pictures.
 void showEffects(DynamicFrame& frame, Vec3 at, float unitsPerMeter);
+// A made-up film, by one picture of it, on the first of the scene's ordinary textures called `name`.
+MovingPicture showFilm(Scene& scene, const char* name = "orientation chart");
 // Adds a pond of 3 x 2 metres to a scene.
 void showWater(Scene& scene, Vec3 middle);
 

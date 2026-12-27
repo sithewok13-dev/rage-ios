@@ -3,6 +3,9 @@
 #pragma once
 #import <Foundation/Foundation.h>
 
+#include <string>
+#include <vector>
+
 @interface GameImport : NSObject
 - (instancetype)initWithFolder:(NSURL*)folder;
 // The one that is not finished, or nil. Its folder may be out of reach by now: `look` tells.
@@ -16,6 +19,7 @@
 @property(nonatomic, readonly) NSArray<NSString*>* missing;  // files that the folder does not have; empty at best
 @property(nonatomic, readonly) double speed;  // bytes a second, as fast as the folder was read; 0: not known
 @property(nonatomic, readonly) BOOL voices;    // the English ones are there
+- (BOOL)firstPartHolds:(const std::vector<std::string>&)maps;  // all of them that the folder has
 @property(nonatomic) BOOL onlyFirst;
 
 // Off the main thread. Returns what went wrong, or nil. `progress` gets the bytes done of those that were left, and

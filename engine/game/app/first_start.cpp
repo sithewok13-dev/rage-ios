@@ -51,7 +51,7 @@ CopyOffer copyOffer(const CopyFacts& f) {
             return o;
         }
         if (parts && !o.everything) o.body += "There is not enough room for everything. ";
-        if (parts) o.body += f.storyIsFirst ? "In this version of the app the story needs only the first part. The rest are places to look around in, and can follow later." : "The first part is enough to begin with. The rest can follow later.";
+        if (parts) o.body += f.storyIsFirst ? "In this version of the app the story needs only the first part. The rest are places to look around in, and can follow later." : "The story goes on after the first part, but that is enough to begin with. The rest can follow later.";
         else if (f.first == 0 && f.storyIsFirst) o.body += "In this version of the app the story does not lead there yet. These are places to look around in.";
         if (o.body.back() != '\n') o.body += "\n\n";
         if (f.bytesPerSecond <= 0) o.body += "How long it takes depends on the drive or the network. ";
