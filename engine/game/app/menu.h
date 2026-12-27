@@ -20,7 +20,7 @@ namespace rage::app {
 enum class MenuPage : uint8_t {
     Game, Jobs, Map, Things, Settings,           // these have a tab
     Controls, Sound, Picture, Difficulty,        // of the settings
-    Slots, Slot, NewGame, NewDifficulty, Levels, TryOut, Help, Guide, Credits, Achievements, Confirm,
+    Slots, Slot, NewGame, NewDifficulty, Levels, TryOut, Help, Guide, Credits, Achievements, NotHere, Confirm,
 };
 
 // What is asked of the app. The menu stays open unless it says so.
@@ -46,7 +46,7 @@ struct MenuCommand {
         Feedback, Measurements,
         CheckFiles,   // look again for the game's files
         CopyVersion,
-        CopyMore,     // from the game's folder: `placesMissing`
+        CopyMore,     // from the game's folder: `notHere`
     };
     Kind kind = Kind::None;
     int slot = 0, number = 0;
@@ -78,7 +78,16 @@ struct MenuFacts {
     };
     std::vector<TryOut> tryOuts;
     bool trying = false;     // one of them is played; `campaign` is false then
-    int placesMissing = 0;   // of them, without the file that shows them
+    // What there is of the game, but not on this device. See missingPlaces in menu_facts.h.
+    struct Place {
+        std::string title, file;
+        std::string map;           // "game/wasteland1/well"; empty: no level, but something that levels use
+        bool first = false;        // of the first part of the game
+        bool partly = false;       // the file is there, but not to its end
+        bool wanted = false;       // a job that is under way leads there
+        std::string without = {};  // what it is like without it, if that can be played all the same
+    };
+    std::vector<Place> notHere;
     Journal journal;
     struct Thing {
         std::string item, title, detail, group;

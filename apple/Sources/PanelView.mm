@@ -84,6 +84,12 @@
     _body.text = body;
 }
 
+- (void)showTop {
+    _scroll.contentOffset = CGPointZero;
+    [self layoutIfNeeded];
+    [_scroll flashScrollIndicators];
+}
+
 - (void)appendBody:(NSString*)text {
     _body.text = [_body.text stringByAppendingString:text];
 }

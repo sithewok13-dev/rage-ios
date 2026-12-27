@@ -233,6 +233,8 @@ bool isFriendly(const Entity& e);
 
 // The way to another level that the player stands at and looks to; kNoEntity if there is none. World::use on
 // it goes there. `promptKey` gets the key of the text to show.
+// Where a way out leads: the levels behind what it triggers, straight or with a few tests in between.
+std::set<std::string> mapsBehind(World& world, const Entity& exit);
 EntityId transitionAt(World& world, Vec3 feet, float yaw, std::string* promptKey = nullptr);
 
 }  // namespace rage::game

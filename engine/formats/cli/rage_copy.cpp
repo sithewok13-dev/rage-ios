@@ -31,8 +31,9 @@ int main(int argc, char** argv) {
     if (!readInstallation(folders[0], choice, all, error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
     for (const InstallationFile& f : all.files) {
         if (f.there) std::printf("%9.1f MB  %s", double(f.size) / 1e6, f.path.c_str());
-        else std::printf("  missing     %s", f.path.c_str());
+        else std::printf(f.partly ? "  incomplete  %s" : "  missing     %s", f.path.c_str());
         for (size_t i = 0; i < f.levels.size(); ++i) std::printf("%s%s", i ? ", " : "  for ", f.levels[i].substr(f.levels[i].rfind('/') + 1).c_str());
+        if (f.there && f.partly) std::printf("  shorter than the archives say");
         std::printf("\n");
     }
     std::printf("%zu levels, %zu files, %.2f GB\n", all.levels.size(), all.files.size(), double(all.bytes()) / 1e9);

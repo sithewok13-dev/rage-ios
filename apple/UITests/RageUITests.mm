@@ -535,6 +535,112 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue(_app.buttons[@"Fire"].exists);
 }
 
+// What somebody meets who has never seen this: every way the first start can go wrong, one after the other, each with
+// words that say what to do. On one device after the other, and for looking at.
+- (void)testWelcomeToAStranger {
+    NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_STRANGER"];
+    NSString* const playable = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
+    if (!game || !playable) return;
+    NSFileManager* const files = NSFileManager.defaultManager;
+    NSString* const here = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    [files createDirectoryAtPath:here withIntermediateDirectories:YES attributes:nil error:nil];
+    const auto copyOf = [&](NSString* from, NSString* name) {
+        NSString* to = [here stringByAppendingPathComponent:name];
+        XCTAssertTrue([files copyItemAtPath:from toPath:to error:nil]);
+        return to;
+    };
+    const auto cut = [&](NSString* folder, NSString* file, NSUInteger left) {
+        NSString* path = [folder stringByAppendingPathComponent:file];
+        NSData* all = [NSData dataWithContentsOfFile:path];
+        XCTAssertGreaterThan(all.length, left);
+        XCTAssertTrue([[all subdataWithRange:NSMakeRange(0, left)] writeToFile:path atomically:YES]);
+    };
+    const auto press = [&](NSString* name) {
+        XCUIElement* b = self->_app.buttons[name];
+        XCTAssertTrue([b waitForExistenceWithTimeout:kPatience], @"%@", name);
+        XCTAssertTrue(b.isHittable, @"%@", name);
+        [self pressAway:b];
+    };
+    // The title of the panel, and a picture of it.
+    const auto told = [&](NSString* title, NSString* picture) {
+        XCTAssertTrue([self->_app.staticTexts[title] waitForExistenceWithTimeout:kPatience], @"%@", title);
+        for (XCUIElement* b in self->_app.buttons.allElementsBoundByIndex) XCTAssertTrue(b.isHittable, @"%@", b.label);
+        [self screenshot:[@"look-first-" stringByAppendingString:picture]];
+    };
+    NSString* const choose = @"Choose the game's folder";
+
+    [self launch:@[]];
+    told(@"Add your game files", @"1-nothing");
+
+    NSString* const empty = [here stringByAppendingPathComponent:@"empty"];
+    [files createDirectoryAtPath:empty withIntermediateDirectories:YES attributes:nil error:nil];
+    [self launch:@[ @"-RageTestFolder", empty ]];
+    press(choose);
+    told(@"This folder cannot be used", @"2-wrong");
+    [self launch:@[ @"-RageTestFolder", [game stringByAppendingPathComponent:@"virtualtextures"] ]];
+    press(choose);
+    told(@"This folder cannot be used", @"3-inside");
+
+    NSString* const half = copyOf(game, @"half");
+    cut(half, @"base/gameresources.resources", 100);
+    [self launch:@[ @"-RageTestFolder", half ]];
+    press(choose);
+    told(@"This folder cannot be used", @"4-half");
+
+    NSString* const without = copyOf(game, @"without");
+    XCTAssertTrue([files removeItemAtPath:[without stringByAppendingPathComponent:@"virtualtextures/town.pages"] error:nil]);
+    XCTAssertTrue([NSData.data writeToFile:[without stringByAppendingPathComponent:@"virtualtextures/pit.pages"] atomically:YES]);
+    [self launch:@[ @"-RageTestFolder", without ]];
+    press(choose);
+    told(@"This copy of the game is not complete", @"5-without");
+    XCTAssertTrue(_app.buttons[@"Look again"].exists);
+
+    [self launch:@[ @"-RageTestFolder", game, @"-RageTestRoom", @"1000" ]];
+    press(choose);
+    told(@"Not enough free space", @"6-full");
+
+    // Away in the middle, as when the screen is locked, and back.
+    NSArray* const slowly = @[ @"-RageTestFolder", game, @"-RageTestSlow", @"YES" ];
+    [self launch:slowly];
+    press(choose);
+    told(@"Copy your game?", @"7-offer");
+    press(@"Copy everything");
+    XCTAssertTrue([_app.staticTexts[@"Copying your game"] waitForExistenceWithTimeout:kPatience]);
+    [NSThread sleepForTimeInterval:2];
+    told(@"Copying your game", @"8-copying");
+    [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome];
+    [NSThread sleepForTimeInterval:1];
+    [_app activate];
+    XCTAssertTrue([_app.staticTexts[@"Copying your game"] waitForExistenceWithTimeout:kPatience]);
+    // And ended by the system meanwhile.
+    [_app terminate];
+    [self launch:@[ @"-RageTestFolder", game, @"-RageTestBreak", @"YES" ]];
+    told(@"Go on copying your game?", @"9-go-on");
+    press(@"Go on");
+    press(@"Copy everything");
+    told(@"The copy broke off", @"10-broken-off");
+
+    // What is on the device already is no game, or half of one.
+    [self launch:@[ @"-RageTestGame", empty ]];
+    press(@"Do not ask again");
+    told(@"The game is not here yet", @"11-empty");
+    [self launch:@[ @"-RageTestGame", half ]];
+    told(@"The game is not complete", @"12-half-here");
+
+    // One that can be played, but for two places, and one folder too deep.
+    NSString* const deep = [here stringByAppendingPathComponent:@"deep"];
+    [files createDirectoryAtPath:deep withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString* const some = copyOf(playable, @"deep/RAGE");
+    XCTAssertTrue([files removeItemAtPath:[some stringByAppendingPathComponent:@"virtualtextures/wellspring.pages"] error:nil]);
+    cut(some, @"virtualtextures/bash_tv.pages", 1000);
+    [self launch:@[ @"-RageTestGame", deep ]];
+    [self pressAway:[self rowOf:@"Copy more of the game"]];
+    XCTAssertTrue([_app.staticTexts[@"Wellspring"] waitForExistenceWithTimeout:kPatience] && _app.staticTexts[@"Bash Tv"].exists);
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-first-13-not-here"];
+    [files removeItemAtPath:here error:nil];
+}
+
 // The system's folder picker opens, and what is needed of a stand-in for the game is copied. The last test, by its name:
 // afterwards the app has a game folder. The workflow looks at the files.
 - (void)testTheFolderOfTheGame {

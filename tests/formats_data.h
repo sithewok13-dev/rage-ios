@@ -168,6 +168,11 @@ inline Bytes pagesFile() {
 struct Entry {
     std::string type, name, file;
     std::string data;
+    struct Piece {
+        std::string language;  // empty: of the file for all of them
+        uint32_t offset, size;
+    };
+    std::vector<Piece> pieces = {};  // in the files of sounds
 };
 inline Bytes archive(const std::vector<Entry>& entries) {
     Bytes body, dir;
@@ -176,7 +181,9 @@ inline Bytes archive(const std::vector<Entry>& entries) {
     for (const Entry& e : entries) {
         const uint32_t size = uint32_t(e.data.size());
         dir.be32(id++).string(e.type).string(e.name).string(e.file);
-        dir.be32(uint32_t(12 + body.b.size())).be32(size).be32(size).be32(0).zeros(20);
+        dir.be32(uint32_t(12 + body.b.size())).be32(size).be32(size).be32(uint32_t(e.pieces.size()));
+        for (const Entry::Piece& p : e.pieces) dir.raw(p.language).zeros(16 - p.language.size()).be32(p.offset).be32(p.size);
+        dir.zeros(20);
         body.raw(e.data);
     }
     Bytes f;

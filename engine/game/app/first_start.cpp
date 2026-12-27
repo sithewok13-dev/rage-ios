@@ -5,12 +5,17 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 
 namespace rage::app {
 namespace {
 // Saved games need some, and a device that is full to the brim does not work well.
 constexpr uint64_t kSpare = 300'000'000;
 constexpr size_t kNamed = 8;  // of the missing files
+const char* const kRepair = "In Steam: right-click RAGE, Properties, Installed Files, Verify integrity of game files. If the folder is on a drive, copy it there once more.";
+
+// The sewers came as an addition that not everybody has.
+bool isAddition(const std::string& file) { return file.find("sewer_") != std::string::npos || file.find("online_") != std::string::npos; }
 }  // namespace
 
 std::string sizeText(uint64_t bytes) {
@@ -34,6 +39,19 @@ std::string roughTime(double seconds) {
 
 CopyOffer copyOffer(const CopyFacts& f) {
     CopyOffer o;
+    std::vector<std::string> lacks;
+    std::copy_if(f.missing.begin(), f.missing.end(), std::back_inserter(lacks), [](const std::string& m) { return !isAddition(m); });
+    const auto named = [&] {
+        if (lacks.empty()) return;
+        o.whole = false;
+        o.title = "This copy of the game is not complete";
+        std::string first = std::to_string(lacks.size()) + (f.files ? " of the " + std::to_string(f.files) : std::string()) + (f.files ? " files are" : lacks.size() == 1 ? " file is" : " files are") + " missing or not there to the end, so some places cannot be played. It is best to repair that first, then look again. " + kRepair +
+                            (f.all && (o.everything || o.first) ? "\n\nOr copy what is there now, and the rest later.\n\n" : "\n\n");
+        o.body = first + o.body + "\n\nThese files are concerned:";
+        for (size_t i = 0; i < std::min(kNamed, lacks.size()); ++i)
+            o.body += "\n" + lacks[i] + (std::find(f.partly.begin(), f.partly.end(), lacks[i]) != f.partly.end() ? " (only a part of it)" : "");
+        if (lacks.size() > kNamed) o.body += "\nand " + std::to_string(lacks.size() - kNamed) + " more";
+    };
     const auto takes = [&](uint64_t bytes) { return sizeText(bytes) + (f.bytesPerSecond > 0 ? ", " + roughTime(double(bytes) / f.bytesPerSecond) : std::string()); };
     if (f.all == 0) {
         o.title = "Everything is there already";
@@ -49,7 +67,8 @@ CopyOffer copyOffer(const CopyFacts& f) {
         else o.body = (f.first == 0 ? "The rest of the game: " : "The game: ") + takes(f.all) + ".\n";
         o.body += "Free on this device: " + sizeText(f.room) + ".\n\n";
         if (!o.everything && !o.first) {
-            o.body += "Please make " + sizeText(least + kSpare - std::min(f.room, least)) + " more room" + (parts ? " for the first part" : "") + ", then look again.";
+            o.body += "Please make " + sizeText(least + kSpare - std::min(f.room, least)) + " more room" + (parts ? " for the first part" : "") + ", then look again. Large apps and videos are listed in the Settings app under General, " + f.device + " Storage.";
+            named();
             return o;
         }
         if (parts && !o.everything) o.body += "There is not enough room for everything. ";
@@ -57,14 +76,11 @@ CopyOffer copyOffer(const CopyFacts& f) {
         else if (f.first == 0 && f.storyIsFirst) o.body += "In this version of the app the story does not lead there yet. These are places to look around in.";
         if (o.body.back() != '\n') o.body += "\n\n";
         if (f.bytesPerSecond <= 0) o.body += "How long it takes depends on the drive or the network. ";
-        o.body += "Keep the app open meanwhile. If it is interrupted, it goes on later. Nothing is changed in the folder you chose.";
+        o.body += "Keep the app open meanwhile, and do not lock the screen. If it is interrupted, it goes on later. Nothing is changed in the folder you chose.";
     }
     if (!f.voices) o.body += "\n\nThis copy has no English voices, so nobody will be heard talking. Steam lets you choose the language in the properties of the game.";
-    if (!f.missing.empty()) {
-        o.body += "\n\nThese files are missing in the folder. Without them some places cannot be played:";
-        for (size_t i = 0; i < std::min(kNamed, f.missing.size()); ++i) o.body += "\n" + f.missing[i];
-        if (f.missing.size() > kNamed) o.body += "\nand " + std::to_string(f.missing.size() - kNamed) + " more";
-    }
+    if (std::any_of(f.missing.begin(), f.missing.end(), isAddition)) o.body += "\n\nThe sewers came as an addition to the game. This copy does not have them; all else can be played.";
+    named();
     return o;
 }
 
@@ -78,9 +94,23 @@ std::string addFilesText(const std::string& device) {
            "Until then you can walk around in a small test level.";
 }
 
+std::string unreadableText(const std::string& root, const std::string& error, bool ours) {
+    std::string what = error;
+    // Where that is on a device tells nobody anything.
+    for (size_t at; !root.empty() && (at = what.find(root)) != std::string::npos;) what.erase(at, root.size() + (what.size() > at + root.size() && what[at + root.size()] == '/' ? 1 : 0));
+    std::string s = ours ? "The game is on this device, but one of its main files is not whole. Most likely it was not copied to its end.\n\nIf it is still being copied, wait until that is done. Otherwise choose the game's folder on the drive or the computer: what is not right is copied again."
+                         : std::string("The game is in this folder, but one of its main files is not whole. Most likely it was still being copied or downloaded.\n\nWait until that is done, then look again. If it was done already, it can be repaired. ") + kRepair;
+    return s + "\n\nWhat was found: " + what;
+}
+
+std::string nothingInItText() {
+    return "There is a folder for the game on this device, but the game is not in it. It must have the folder “base” inside, with the file “gameresources.resources”.\n\n"
+           "If you are copying it by hand, wait until that is done, then choose “Check again”. Or choose the game's folder on the drive or the computer, and the app copies it.";
+}
+
 std::string copyFailedText(const std::string& error) {
-    std::string s = "What was copied so far stays, and it goes on from there.";
-    if (error.find("read") != std::string::npos) s += " Please see that the drive or the computer with the game is still connected.";
+    std::string s = "What was copied so far stays, and it goes on from there. This happens when the screen is locked, another app is opened, or the drive is pulled out.";
+    if (error.find("read") != std::string::npos) s += " Please see that the drive or the computer with the game is still connected and awake.";
     if (error.find("written") != std::string::npos || error.find("space") != std::string::npos) s += " Please see that there is enough free space on this device.";
     return s + "\n\nWhat happened: " + error;
 }

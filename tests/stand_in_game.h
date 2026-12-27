@@ -75,9 +75,12 @@ inline void writePlayableGame(const std::filesystem::path& root) {
         file(std::string("maps/") + map + ".entities",
              "Version 3\nentity {\nentityDef start {\nclass = \"idPlayerStart\";\nedit = {\nspawnPosition = { x = 2000; y = 2000; z = 1; }\n}\n}\n}\n");
         put("virtualtextures/" + name + ".pages", text(pagesFile()));
+        file(std::string("generated/buildgame/") + map + ".mapresources", levelList({name}));
     }
     // The track has its ground in a file of its own.
     for (const char* const more : {"_vmtr", "dirttrack_terrain"}) put(std::string("virtualtextures/") + more + ".pages", text(pagesFile()));
+    put("base/streamed.resources", "sounds");
+    put("base/english.streamed", "voices");
     for (const char* const race : {"timetrial", "sponsored"})
         decl(std::string("race/races/dusty8/forward/") + race, "{ edit = { raceDescription = \"made_up\"; usePlayerKey = false; raceDebugVars = { fallbackPlayerVehicle = \"vehicle/made_up\"; } } }");
     decl("racedescription/made_up", "{ edit = { raceType = \"RACETYPE_TIMETRIAL\"; mapName = \"game/tracks/dusty8\"; raceLayers = { num = 1; item[0] = \"made_up\"; } } }");
