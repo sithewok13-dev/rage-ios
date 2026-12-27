@@ -305,6 +305,11 @@ public:
     // What the player has, for the classes that ask. Without it the player has nothing.
     void setPlayerQuery(PlayerQuery query) { query_ = std::move(query); }
     const PlayerQuery& playerQuery() const { return query_; }
+
+    // How long a sound is, or what somebody says; scripts wait for that. 0 if it is not known.
+    using SoundSeconds = std::function<double(const std::string& name, bool voiceOver)>;
+    void setSoundSeconds(SoundSeconds seconds) { soundSeconds_ = std::move(seconds); }
+    double soundSeconds(const std::string& name, bool voiceOver) const { return soundSeconds_ ? soundSeconds_(name, voiceOver) : 0; }
     // The player took this item: removes it, fires its targets if it wants that, and tells the item group
     // volume it lay in.
     void itemTaken(EntityId item);
@@ -421,6 +426,7 @@ private:
     std::string stateProblem_;
     bool renewed_ = false;
     PlayerQuery query_;
+    SoundSeconds soundSeconds_;
     bool driving_ = false;
     std::optional<std::pair<Vec3, Vec3>> view_;
     uint64_t tick_ = 0, order_ = 0;

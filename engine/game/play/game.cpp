@@ -3,6 +3,7 @@
 #include "engine/game/play/zipline.h"
 #include "engine/game/town/town_part.h"
 
+#include "engine/audio/sound_library.h"
 #include "engine/game/world/entities.h"
 #include "engine/game/world/script_machine.h"
 
@@ -150,6 +151,10 @@ bool Game::start(const GameOptions& options, std::string& error) {
     }
     w.clock = uint64_t(options.clock) * kTicksPerSecond;
     world_ = std::make_unique<World>(*assets_.decls, story ? story->jobs() : *jobs_);
+    if (assets_.game) {
+        const auto sounds = std::make_shared<SoundLibrary>(makeGameSoundSource(*assets_.game), SoundLibrary::Options{false, 0});
+        world_->setSoundSeconds([sounds, game = assets_.game](const std::string& name, bool voiceOver) { return sounds->seconds(name, voiceOver); });
+    }
     makeParts();
     sides_ = std::make_unique<Allegiance>(*assets_.decls);
     Allegiance::classes(*world_);
