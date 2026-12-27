@@ -504,6 +504,22 @@ TEST(a_mutant_has_a_show_of_its_own) {
     CHECK(s.bandit("far").feet().x < x - 60);
 }
 
+// Hurt from afar some stop and roar at the player, before they would stagger; none does near by.
+TEST(a_mutant_that_is_hurt_may_rage) {
+    for (const int from : {900, 250}) {
+        MutantRig r;
+        std::string& d = r.files["aibehavior/mutant"];
+        d.replace(d.find("tauntRageAfterHitEnemyChance = 100;"), 35, "angryRageAfterHurtChance = 100;    ");
+        r.clip("club/combat/rageangry", 40, [](float) { return Vec3{}; });
+        r.clip("club/pain/stagger/front/chest", 20, [](float) { return Vec3{}; });
+        CHECK(r.start(r.mutant("m", {float(from), 0, 0}, kAware)));
+        r.send("m");
+        r.run(0.2);
+        for (int i = 0; i < 3; ++i) r.shoot(r.bandit("m").chest()), r.run(0.2);
+        CHECK(r.logged("react m club/combat/rageangry") == (from > 350 ? 1 : 0));
+    }
+}
+
 // Hit in the leg most, he limps on it: slower, and only where the level lets him.
 TEST(a_wounded_man_limps) {
     for (const bool may : {true, false}) {
