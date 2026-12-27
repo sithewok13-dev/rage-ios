@@ -111,6 +111,7 @@ bool readVehicleSpec(DeclLibrary& decls, const DeclLibrary::Reader& text, const 
     // The decls leave out what is as in the program. Those without a top speed, the Monarch among them, have gears up to
     // 110 and 120, and the others none that ends below it, so that must be 100.
     s.maxSpeed = positive(*v, "maxSpeed", 100) * kMilesPerHour;
+    s.reverseSpeed = clampf(positive(*v, "maxReverseSpeed", s.reverseSpeed * s.maxSpeed / kMilesPerHour) * kMilesPerHour / s.maxSpeed, 0.05f, 1);
     s.brake = positive(*v, "brakeForce", s.brake);
     s.handbrake = positive(*v, "handBrakeForce", s.handbrake);
     s.handbrakeGrip = clampf(positive(*v, "handbrakeFrictionScale", s.handbrakeGrip), 0.05f, 1);
