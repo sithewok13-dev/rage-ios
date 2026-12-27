@@ -243,6 +243,7 @@ public:
     void knock(Vec3 velocity);  // off his feet
     Vec3 playerEye() const { return motion_.feet + Vec3{0, 0, eyeHeight_ + motion_.stepOffset}; }
     bool playerAlive() const;
+    bool engineer();  // wears what makes better things of the same parts
     // The player has fallen and may get up again; all goes on that slowly. Then with so much of his health, and spared for a moment.
     void rising(bool on, float speed) { rising_ = on, slowed_ = on ? speed : 1; }
     bool rising() const { return rising_; }

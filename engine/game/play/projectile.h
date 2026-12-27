@@ -61,7 +61,8 @@ struct ProjectileDef {
 // `name` is a projectile decl. False if there is none or it is a ray.
 bool readProjectile(DeclLibrary& decls, const std::string& name, ProjectileDef& out);
 // What a throwable decl throws. An empty string if there is no such thing.
-std::string projectileOf(DeclLibrary& decls, const std::string& throwable);
+// `engineer`: the better one of who wears the clothes for it, where there is one.
+std::string projectileOf(DeclLibrary& decls, const std::string& throwable, bool engineer = false);
 
 // The velocity with which something thrown at `from` comes down at `to` after `seconds`.
 Vec3 lobVelocity(Vec3 from, Vec3 to, float gravity, float seconds);
@@ -103,7 +104,8 @@ private:
     EntityId in_ = kNoEntity;  // what it sticks in; it moves along
     Vec3 inAt_, inWay_;        // in the space of that
     float closest_ = 1e9f;
-    int steps_ = 0, victims_ = 0;
+    int steps_ = 0;
+    std::vector<EntityId> victims_;
     uint64_t sound_ = 0;
 };
 

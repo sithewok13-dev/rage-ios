@@ -419,7 +419,7 @@ void Game::useWeapons(const GameInput& in) {
     if (fresh && in.throwItem && free && throwFor_ <= 0 && blowFor_ <= 0) {
         ProjectileDef def;
         const std::string item = inventory_.throwable();
-        if (!item.empty() && readProjectile(*assets_.decls, projectileOf(*assets_.decls, item), def)) {
+        if (!item.empty() && readProjectile(*assets_.decls, projectileOf(*assets_.decls, item, engineer()), def)) {
             throwing_ = item, thrown_ = false;
             gun_.stopReload();
             const bool stick = def.kind == ProjectileDef::Kind::Wingstick;
@@ -436,7 +436,7 @@ void Game::useWeapons(const GameInput& in) {
         if (throwAt_ <= 0 && !thrown_) {
             thrown_ = true;
             spare_ = nullptr;
-            if (inventory_.take(throwing_, 1) && readProjectile(*assets_.decls, projectileOf(*assets_.decls, throwing_), def)) {
+            if (inventory_.take(throwing_, 1) && readProjectile(*assets_.decls, projectileOf(*assets_.decls, throwing_, engineer()), def)) {
                 const Vec3 eye = playerEye(), look = forwardFromAngles(yaw_, pitch_);
                 Vec3 from = eye + look * 20 - rightFromYaw(yaw_) * 10;
                 TraceHit wall;

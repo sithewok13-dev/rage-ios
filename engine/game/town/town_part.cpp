@@ -128,18 +128,23 @@ public:
     bool useItem(Game& g, const std::string& item) override {
         if (usable(g, item).empty() || !g.playerAlive() || g.driving()) return false;
         const Field* e = findGoods(*g.assets().decls, item);
-        const auto seconds = [&](const char* key, float fallback) { return clampf(float(e->number(key, fallback)), 1, 600); };
+        // Some of them do more for an engineer.
+        const auto much = [&, better = g.engineer()](const char* key, const char* boosted, double fallback = 0) {
+            const double plain = e->number(key, fallback);
+            return float(better ? std::max(plain, e->number(boosted, plain)) : plain);
+        };
+        const auto seconds = [&](const char* key, const char* boosted, float fallback) { return clampf(much(key, boosted, fallback), 1, 600); };
         if (!g.spend(item, 1)) return false;
         Actor& self = *g.world().get(g.world().player())->actor;
         if (const float more = clampf(float(e->number("adrenalineBoost")), 0, 4); more > 0) {
-            body_.rush = seconds("adrenalineDuration", 60), body_.rushBy = more;
+            body_.rush = seconds("adrenalineDuration", "boostedAdrenalineDuration", 60), body_.rushBy = more;
             self.maxHealth = most(), self.health = most();
         }
-        if (const float more = clampf(float(e->number("maxHealthBoost")), 0, 100); more > 0) {
+        if (const float more = clampf(much("maxHealthBoost", "boostedMaxHealthBoost"), 0, 100); more > 0) {
             body_.extra = std::min(body_.extra + more, 500.0f);
             self.maxHealth = most(), self.health = std::min(self.health + more, most());
         }
-        if (const float rate = clampf(float(e->number("regenAmount")), 0, 4); rate > 0) body_.heal = seconds("regenDuration", 90), body_.healBy = rate;
+        if (const float rate = clampf(float(e->number("regenAmount")), 0, 4); rate > 0) body_.heal = seconds("regenDuration", "boostedRegenDuration", 90), body_.healBy = rate;
         g.sound(e->text("useSound"), g.playerEye(), uint64_t(g.world().player()));
         return true;
     }

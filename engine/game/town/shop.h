@@ -20,6 +20,7 @@ struct Merchant {
     };
     std::vector<List> lists;
     bool vehicles = false;  // a garage: parts for vehicles
+    float discount = 0;     // share off, for everybody
     bool empty() const { return lists.empty(); }
 };
 Merchant readMerchant(const Field& entity);
@@ -54,6 +55,7 @@ private:
     Offer offer(const Goods& g) const;
     Offer bid(const Goods& g) const;
     int worth(const Goods& g, int count) const;
+    double share() const;  // of the price in dollars that the player pays
     DeclLibrary& decls_;
     const JobLog& jobs_;
     Merchant merchant_;

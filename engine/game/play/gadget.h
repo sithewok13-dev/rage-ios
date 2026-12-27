@@ -17,6 +17,8 @@ struct GadgetDef {
     std::string entity;           // the entityDef that comes into the level
     std::string useSound;         // when it is dropped or taken
     float health = 100;           // of a sentry
+    std::string engineerEntity;   // the better one that an engineer builds; empty: the same
+    float engineerHealth = 0;
     std::string model;            // an md6 def
     WeaponDef weapon;             // of a sentry
     float factor = 1, seconds = 0;          // DamageBoost: on the player's damage, and how long

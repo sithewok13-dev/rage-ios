@@ -1024,6 +1024,8 @@ bool Game::helped() const {
 
 float Game::mercy() const { return inRow_ < kHarderPlace || length(motion_.feet - fellAt_) > 2 * kSamePlace || !helped() ? 1 : std::max(0.5f, std::pow(0.8f, float(inRow_ - kHarderPlace + 1))); }
 
+bool Game::engineer() { return clothesOf(*assets_.decls, purseOf(*this).items()).engineer; }
+
 void Game::hurtPlayer(float amount, Vec3 from, EntityId by, const std::string& how) {
     if (const Bandit* b = banditAt(by); b && b->friendly()) return;
     if (!playerAlive() || film_.running || (spared() && by != world_->player())) return;
@@ -1033,7 +1035,11 @@ void Game::hurtPlayer(float amount, Vec3 from, EntityId by, const std::string& h
                 hurt_ = std::max(hurt_, 0.6f), hurtYaw_ = std::remainder(std::atan2(from.y - playerEye().y, from.x - playerEye().x) - yaw_, 2 * kPi);
                 return;
             }
-    if (options_.story) amount *= 1 - clothesOf(*assets_.decls, purseOf(*this).items()).protection;
+    if (options_.story) {
+        // No suit helps against a giant's fists.
+        const Field* harm = how.empty() ? nullptr : assets_.decls->find("damage", how);
+        if (!harm || !harm->boolean("edit.ignoreArmor")) amount *= 1 - clothesOf(*assets_.decls, purseOf(*this).items()).protection;
+    }
     if (by != world_->player()) amount *= mercy();
     const Vec3 d = from - playerEye();
     hurtYaw_ = std::remainder(std::atan2(d.y, d.x) - yaw_, 2 * kPi);

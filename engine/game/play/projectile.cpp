@@ -37,8 +37,10 @@ Vec3 steer(Vec3 d, Vec3 to, float angle) {
 
 }  // namespace
 
-std::string projectileOf(DeclLibrary& decls, const std::string& throwable) {
+std::string projectileOf(DeclLibrary& decls, const std::string& throwable, bool engineer) {
     const Field* t = edit(decls, "throwable", throwable);
+    if (const std::string better = t && engineer ? t->text("boostProjectileDecl") : ""; !better.empty())
+        if (edit(decls, "projectile", better)) return better;
     return t ? t->text("projectileDecl") : "";
 }
 
@@ -216,13 +218,14 @@ bool Projectile::stepWingstick(Game& game, float dt) {
         const Means means(game, thrower_ == game.world().player() ? def_.name : "");
         game.strikeBody(*who, body.box, def_.damage, at, dir, thrower_, def_.harm);
         target_ = kNoEntity;
-        if (++victims_ < def_.victims) {
-            // On to the next one close by.
+        victims_.push_back(struck_);
+        if (int(victims_.size()) < def_.victims) {
+            // On to the next enemy close by that it has not hit yet.
             float best = 700;
             for (const auto& b : game.bandits()) {
                 const Entity* e = game.world().get(b->entity());
                 const float d = length(b->chest() - at);
-                if (!e || !e->present() || b->dead() || b->entity() == struck_ || d > best || !game.solids().sees(at, b->chest())) continue;
+                if (!e || !e->present() || b->dead() || !b->quarry() || std::count(victims_.begin(), victims_.end(), b->entity()) || d > best || !game.solids().sees(at, b->chest())) continue;
                 best = d, target_ = b->entity();
             }
             flown_ = 0, age_ = std::max(age_, 0.6f);

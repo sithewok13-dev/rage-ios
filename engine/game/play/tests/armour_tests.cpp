@@ -40,9 +40,20 @@ TEST(armour_wears_down) {
     CHECK(!b.stopped && !b.broke);
     CHECK_NEAR(a.hit("left_leg", 20).damage, 10, 1e-4);
     CHECK_NEAR(a.hit("", 20).damage, 20, 1e-4);
-    CHECK_NEAR(a.hit("torso", 20, true).damage, 20, 1e-4);  // what ignores armour also leaves it whole
     CHECK(a.pieces() == 2 && a.hit("rock", 500).damage == 0);
     CHECK(a.hit("torso", -5).damage == 0 && a.hit("torso", NAN).damage == 0);
+}
+
+TEST(rounds_made_for_armour_are_twice_as_good_at_it) {
+    Armour a, b;
+    a.read(fields(kArmoured)), b.read(fields(kArmoured));
+    CHECK_NEAR(a.hit("head", 10, 2).damage, 3, 1e-4);  // twice as much gets through
+    CHECK(b.hit("head", 20).broke == nullptr && a.hit("head", 10, 2).broke != nullptr);  // and it takes twice as much off
+    CHECK_NEAR(a.hit("head", 10, 2).damage, 20, 1e-4);  // no better than others at skin
+    CHECK_NEAR(a.hit("left_leg", 20, 2).damage, 10, 1e-4);
+    CHECK(a.hit("rock", 500, 2).damage == 0);
+    std::vector<const Armour::Zone*> broken;
+    CHECK_NEAR(b.blast(10, broken, 2).damage, 7.5, 1e-4);
 }
 
 TEST(armour_blast) {
