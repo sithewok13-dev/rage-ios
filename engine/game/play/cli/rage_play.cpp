@@ -2122,7 +2122,7 @@ int main(int argc, char** argv) {
                 if (s.campaign->story().leaving()) run(0.1f, {});
                 else if (Screen* garage = s.game->screen()) garage->page({874, 402}), garage->press("do leave"), run(0.2f, {});  // drive out
                 else if (transitionAt(s.game->world(), s.game->playerFeet(), s.game->yaw()) != kNoEntity) press(&GameInput::use);
-                else if (s.game->seconds() > end - 7 && s.game->hud().way && !s.game->driving()) along(false);  // to the very end of the marks
+                else if (s.game->seconds() > end - 7 && s.game->seconds() < end - 3 && s.game->hud().way && !s.game->driving()) along(false);  // to the very end of the marks, and looks about again there
                 else {
                     GameInput in;
                     in.yaw = 0.05f;
