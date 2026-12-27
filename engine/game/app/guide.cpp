@@ -1,10 +1,13 @@
 #include "engine/game/app/guide.h"
 
+#include "engine/game/app/app_name.h"
+
 namespace rage::app {
 
 std::vector<GuidePart> gettingStarted(const std::string& device) {
     return {
         {"What you need", ""},
+        {"Nothing leaves this " + device, "The app never sends anything by itself, and it needs no internet."},
         {"Your own copy of RAGE", "The game from 2011, for Windows, for example from Steam. Not RAGE 2. The app comes without the game."},
         {"Room", "About 9 GB for the first part of the story, 15 GB for everything. The computer needs about 23 GB for the game."},
         {"On the computer", ""},
@@ -13,8 +16,8 @@ std::vector<GuidePart> gettingStarted(const std::string& device) {
         {"Onto this " + device, ""},
         {"With a drive", "Copy the folder “RAGE” onto a USB drive in the format exFAT and plug it into this " + device + ". Here, choose “Add your game files”, then “Choose the game's folder”, and pick it on the drive. The app takes only what it needs."},
         {"From a shared folder", "Share the folder on your computer. In the Files app: Browse, the button with three dots, Connect to Server. Then choose it here in the same way. It takes longer than a drive."},
-        {"With a cable", "Connect this " + device + " to the computer. On a Mac open the Finder, on Windows the app Apple Devices or iTunes. Choose this " + device + ", then Files, and drag the folder onto Rage. This copies everything, about 23 GB."},
-        {"While it copies", "Keep the app open. If it stops, start it again: it goes on where it was."},
+        {"With a cable", "Connect this " + device + " to the computer. On a Mac open the Finder, on Windows the app Apple Devices or iTunes. Choose this " + device + ", then Files, and drag the folder onto " + kAppName + ". This copies everything, about 23 GB."},
+        {"While it copies", "Keep the app open and this " + device + " awake; it says how long it takes. As a rough idea, 10 GB take about 5 minutes from a drive or by cable and 15 to 20 minutes over a slow network. If it stops, start it again: it goes on where it was."},
         {"If something is missing", ""},
         {"“This folder cannot be used”", "Choose the folder “RAGE” itself, the one that has “base” in it, and wait until Steam has loaded the whole game."},
         {"Files are missing", "In Steam: right-click RAGE, Properties, Installed Files, Verify integrity of game files. Then copy again. What is there already is not copied twice."},

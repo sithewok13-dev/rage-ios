@@ -172,6 +172,16 @@ void Story::leave(World& world) {
         levels_[map_] = world.saveState();
         layers_ = world.nextLayers();
     }
+    arrive();
+}
+
+bool Story::goThere() {
+    if (!next_ || visit_ || trip_) return false;
+    arrive();
+    return true;
+}
+
+void Story::arrive() {
     visit_ = std::exchange(visitNext_, std::nullopt), settled_ = false;
     if (visit_)
         for (auto l = visit_->layers.begin(); l != visit_->layers.end();) l = layers_.insert(*l).second ? std::next(l) : visit_->layers.erase(l);

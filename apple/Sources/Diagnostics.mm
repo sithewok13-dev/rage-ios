@@ -6,6 +6,7 @@
 
 #include <atomic>
 
+#include "engine/game/app/app_name.h"
 #include "engine/render/run_log.h"
 
 using namespace rage;
@@ -108,7 +109,7 @@ NSString* deviceModel() {
 }
 
 + (void)share:(NSString*)text from:(UIViewController*)controller source:(UIView*)source {
-    NSURL* file = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:@"Rage feedback.txt"];
+    NSURL* file = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:[@(app::kAppName) stringByAppendingString:@" feedback.txt"]];
     if (![text writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:nil]) file = self.logFile;
     UIActivityViewController* share = [[UIActivityViewController alloc] initWithActivityItems:@[ file ] applicationActivities:nil];
     share.popoverPresentationController.sourceView = source;  // iPad

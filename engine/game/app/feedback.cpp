@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <sstream>
 
+#include "engine/game/app/app_name.h"
 #include "engine/render/run_log.h"
 
 namespace rage::app {
@@ -24,7 +25,7 @@ std::string changed(const Settings& settings) {
 
 std::string feedbackText(const FeedbackFacts& f) {
     constexpr size_t kNamed = 20;
-    std::string out = "Feedback about the app Rage\n\nWhat happened:\n" + (f.words.empty() ? std::string("(nothing written)") : f.words) + "\n\n";
+    std::string out = "Feedback about the app " + std::string(kAppName) + "\n\nWhat happened:\n" + (f.words.empty() ? std::string("(nothing written)") : f.words) + "\n\n";
     const auto say = [&](const char* what, const std::string& value) {
         if (!value.empty()) out += std::string(what) + ": " + runlog::withoutPlaces(value) + "\n";
     };

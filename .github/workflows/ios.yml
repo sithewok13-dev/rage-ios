@@ -69,7 +69,7 @@ jobs:
           plutil -p $app/Info.plist
           get() { /usr/libexec/PlistBuddy -c "Print $1" $app/Info.plist; }
           test "$(get CFBundleIdentifier)" = com.chihuahua2.rage
-          test "$(get CFBundleDisplayName)" = Rage
+          test "$(get CFBundleDisplayName)" = "$(sed -n 's/.*kAppName.*"\(.*\)".*/\1/p' engine/game/app/app_name.h)"
           test "$(get CFBundleExecutable)" = Rage
           test "$(get CFBundleVersion)" = "$(git rev-list --count HEAD)"
           get RageBuilt | grep -q ", $(git rev-parse --short=7 HEAD)$"

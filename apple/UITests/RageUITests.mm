@@ -283,6 +283,12 @@
     [_app.buttons[@"Pause"] tap];
     XCTAssertTrue([_app.buttons[@"Achievements"] waitForExistenceWithTimeout:20]);
     [self screenshot:@"look-menu"];
+    XCUIElement* tryOut = [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Try something'"]].firstMatch;
+    for (int i = 0; i < 3 && !tryOut.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    [tryOut tap];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-try"];
+    [_app.buttons[@"Back"] tap];
     [_app.buttons[@"Achievements"] tap];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-achievements"];

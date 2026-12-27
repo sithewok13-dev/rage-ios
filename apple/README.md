@@ -57,6 +57,13 @@ stuck. The offer of a job has buttons to accept and decline. The arrow at the to
 
 A accepts a job that is offered, B declines it.
 
+## Trying something beside the game
+
+"Try something" in the menu starts a race, the show or the card game at once, without playing up to it
+(`engine/game/play/tryout.h`). Each is a campaign of its own that has no save file and cannot be given one, so the saved games
+stay as they are, whatever is played or tapped in it; achievements do not count either. The game under way is saved before,
+and stays the one that "Continue" and "Back to my game" lead to, also after the app was closed in between.
+
 ## When something goes wrong
 
 The app keeps a small text file, `Rage log.txt`, next to the game folder (Files app: On My iPhone > Rage). The

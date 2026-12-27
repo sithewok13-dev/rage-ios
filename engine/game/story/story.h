@@ -110,6 +110,8 @@ public:
     bool settled() const { return visit_ && settled_; }
     // Keeps how the level is and moves on to the next one.
     void leave(World& world);
+    // The same before any level was there to leave: for a story that begins with a visit. False if there is nowhere to go.
+    bool goThere();
 
     // ---- While playing.
     void handle(const std::vector<Event>& events);  // rewards, gifts, transitions
@@ -174,6 +176,7 @@ private:
         Destination home;
         std::set<std::string> layers;  // that were put on for it
     };
+    void arrive();  // at next_
     void keepVisit();
     void state(StateIo& io);
     SaveInfo info(int64_t now);

@@ -1,0 +1,68 @@
+#include "engine/game/play/tryout.h"
+
+#include <algorithm>
+
+#include "engine/game/play/game.h"
+#include "engine/game/race/race_defs.h"
+#include "engine/game/story/story_steps.h"
+
+namespace rage::game {
+
+namespace {
+
+constexpr const char* kTown = "game/wasteland1/wellspring";
+constexpr const char* kTable = "idMiniGameVolume_RCG";
+
+const char* raceOf(const std::string& name) {
+    return name == "clock" ? "races/dusty8/forward/timetrial" : name == "race" ? "races/dusty8/forward/sponsored" : nullptr;
+}
+
+}  // namespace
+
+const std::vector<TryOut>& tryOuts() {
+    static const std::vector<TryOut> all{
+        {"race", "A race", "Three laps against three others", "game/tracks/dusty8"},
+        {"clock", "A race against the clock", "Three laps alone, to learn how to drive", "game/tracks/dusty8"},
+        {"show", "Mutant Bash TV", "The whole show, from the first round to the last", "game/wasteland1/bash_tv"},
+        {"cards", "The card game", "At the table in the first town, with a set of cards", kTown},
+    };
+    return all;
+}
+
+const TryOut* findTryOut(const std::string& name) {
+    const std::vector<TryOut>& all = tryOuts();
+    const auto it = std::find_if(all.begin(), all.end(), [&](const TryOut& t) { return t.name == name; });
+    return it == all.end() ? nullptr : &*it;
+}
+
+bool startTryOut(const TryOut& what, Story& story, DeclLibrary& decls, uint32_t seed) {
+    if (what.name == "show") return startAtStep(story, decls, "contest");
+    if (what.name == "cards") {
+        if (!startAtStep(story, decls, "report")) return false;
+        // What the first town sells, and a few that lie about in it.
+        for (const char* item : {"inventory/cardsets/basic_cardset", "inventory/collectorcard/settler_mayor_clayton", "inventory/collectorcard/settler_sheriff_black"}) story.give(item, 1);
+        return true;
+    }
+    RaceDef race;
+    const char* const name = raceOf(what.name);
+    // With the buggy and what is on it by then.
+    if (!name || !startAtStep(story, decls, "guns") || !readRace(decls, name, race) || !enterRace(decls, story, race, seed, kTown, "")) return false;
+    return story.goThere();
+}
+
+bool TryOutWatch::step(Game& game) {
+    if (over_) return true;
+    if (game.leaving()) return over_ = true;
+    if (!cards_) return false;
+    if (game.screen()) return sat_ = true, false;
+    if (sat_) return over_ = true;
+    World& w = game.world();
+    for (const Entity& e : w.entities())
+        if (e.active && e.className == kTable) {
+            w.activate(e.id, w.player());
+            break;
+        }
+    return false;
+}
+
+}  // namespace rage::game

@@ -20,7 +20,7 @@ namespace rage::app {
 enum class MenuPage : uint8_t {
     Game, Jobs, Map, Things, Settings,           // these have a tab
     Controls, Sound, Picture, Difficulty,        // of the settings
-    Slots, Slot, NewGame, NewDifficulty, Levels, Help, Guide, Credits, Achievements, Confirm,
+    Slots, Slot, NewGame, NewDifficulty, Levels, TryOut, Help, Guide, Credits, Achievements, Confirm,
 };
 
 // What is asked of the app. The menu stays open unless it says so.
@@ -38,6 +38,7 @@ struct MenuCommand {
         LastSave, Restart,
         Level,        // `number` in MenuFacts::levels
         TestLevel,
+        TryOut,       // `number` in MenuFacts::tryOuts: something to try beside the game
         UseThing,     // `item`
         FollowJob,    // the arrow is to lead to that of `item`; without one it chooses by itself
         Workbench,    // to make things
@@ -71,6 +72,12 @@ struct MenuFacts {
     int lastSlot = -1;       // that was saved to last
     std::array<std::string, Settings::kDifficulties> difficulties{"Easy", "Normal", "Hard", "Nightmare"};
     std::vector<std::string> levels;
+    struct TryOut {
+        std::string title, text;
+        std::string missing;  // the file without which it cannot be played
+    };
+    std::vector<TryOut> tryOuts;
+    bool trying = false;     // one of them is played; `campaign` is false then
     int placesMissing = 0;   // of them, without the file that shows them
     Journal journal;
     struct Thing {
