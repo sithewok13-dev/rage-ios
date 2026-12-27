@@ -284,7 +284,7 @@ void VehicleBrain::pass(const Sees& s, float distance, Wish& out) {
 
 void VehicleBrain::send(Vec3 to) {
     if (orders_.mode != VehicleOrders::Mode::Errand) return;
-    round_.points = {to}, round_.back = 0, next_ = 0;
+    round_.points.assign(1, to), round_.back = 0, next_ = 0;
     if (provoked_ <= 0) calm();
     way_.clear(), due_ = 0;
 }
