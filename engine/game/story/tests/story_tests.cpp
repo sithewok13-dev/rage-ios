@@ -225,10 +225,14 @@ void addErrands(Files& f) {
 }
 
 TEST(a_level_begins_anew_for_a_job_from_a_board) {
-    for (const bool posted : {false, true}) {
+    // So it does for another one that is not of the story, if that takes something away there.
+    const std::string kinds[] = {"OPTIONAL", "OPTIONAL_POSTED", "OPTIONAL swaps", "REQUIRED swaps"};
+    for (size_t kind = 0; kind < 4; ++kind) {
+        const bool posted = kind == 1 || kind == 2;  // as if
         Rig r;
         std::string& job = r.files["job/jobs/fetch"];
-        job.insert(job.find("jobNameId"), posted ? "jobType = \"JOBTYPE_OPTIONAL_POSTED\"; " : "jobType = \"JOBTYPE_OPTIONAL\"; ");
+        job.insert(job.find("jobNameId"), "jobType = \"JOBTYPE_" + kinds[kind].substr(0, kinds[kind].find(' ')) + "\"; ");
+        if (kind > 1) job.replace(job.find("lay/new"), 7, "lay/before"), r.files["map/game/cave"] += entity("rubble", "idProp2", at(300, 0), "lay/before");
         r.story.newGame("town", "spot_a");
         CHECK(r.enter());
         const auto go = [&](const char* map, const char* spot) { return r.story.goTo(map, spot), r.story.leave(*r.world), r.enter(); };

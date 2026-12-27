@@ -236,6 +236,17 @@ TEST(one_jumps_over_a_gap_only_if_nothing_else_leads_there) {
     CHECK(wall.find(a, b).empty());
 }
 
+// A hollow with a run up to its rim on one side: whoever is in it already gets out with a hop, and does not go back for the run.
+TEST(nobody_goes_back_for_a_run_that_he_does_not_need) {
+    const std::vector<Box> all{{{-900, -300, -50}, {-60, 300, 30}}, {{-60, -300, -50}, {40, 300, 15}}, {{40, -300, -50}, {900, 300, 55}}};
+    Ground g(all);
+    const Vec3 b{600, 0, 55};
+    CHECK(!g.find({-600, 0, 30}, b).empty());
+    const std::vector<Vec3> w = g.way.way({-10, 0, 15});
+    CHECK(w.size() > 1);
+    for (const Vec3 p : w) CHECK(p.x > -20);
+}
+
 TEST(one_crouches_only_if_nothing_else_leads_there) {
     // A wall with a hole at its foot, for whoever crouches if it is high enough.
     const std::vector<Box> all{{{-600, -600, -50}, {600, 600, 0}}, {{-60, -600, 0}, {60, 300, 200}}, {{-60, 370, 0}, {60, 600, 200}}};

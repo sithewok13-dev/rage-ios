@@ -30,6 +30,16 @@ constexpr float kDoorReach = 130;  // its origin is the hinge
 bool isBombCar(const std::string& vehicle) { return lowerName(vehicle).find("rcbombcar") != std::string::npos; }
 
 constexpr float kDeck = 200;  // how far the floor of the paths may be from the middle of a lift
+// Where the ground lets a vehicle leap down to another road, found by looking and tried by driving. The road on the edge
+// just ends there.
+struct Leap {
+    const char* map;
+    std::vector<Vec3> points;
+};
+const std::vector<Leap> kLeaps = {
+    // Up a slope beside the road, where one of the meteors falls, and over its edge.
+    {"game/wasteland1/wasteland1", {{9720, -4632, -398}, {9250, -4050, -420}, {8930, -3300, -95}, {8930, -2700, -25}, {9277, -1904, -698}}},
+};
 constexpr const char* kLargeNav = "aas_monster96";
 // What the player can come to hold early in the game, whatever the level itself has lying around.
 // All that the campaign gives the player, sooner or later; also what one may bring along from another level.
@@ -413,6 +423,13 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 auto car = std::make_shared<GameAssets::Car>();
                 if (readVehicleSpec(*out.decls, declReader(*game), def, car->spec, ignored) && car->model.load(*game, car->spec, ignored)) out.borrowed[def] = std::move(car);
             }
+        if ((e.className == "idVehicleMeteorRunEncounter" || e.className == "idVehicleMeteorShowerEncounter") && edit) {
+            const Field f = fieldsFrom(edit);
+            if (const Field* one = out.decls->entityDef(f.text("declMeteorite", "prop/vehicle/meteorite"))) out.props[lowerName(one->text("edit.renderModelInfo.model"))] = kNone;
+            if (const Field* rocks = f.find("meteorModel"))
+                for (const Field& r : rocks->children)
+                    if (!r.value.empty()) out.props[lowerName(r.value)] = kNone;
+        }
         if (e.className == "idDynamicWaterEntity") {
             WaterModel water;
             if (loadWaterModel(*game, e.renderModel, water, ignored))
@@ -565,9 +582,16 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 }
             return at = middle, true;
         });
+        for (const Leap& l : kLeaps) {
+            if (lowerName(map) != l.map) continue;
+            RoadNetwork::Road road{"leap", {}, false, 0, true};
+            for (const Vec3& p : l.points) road.points.push_back({p});
+            out.roads.add(std::move(road));
+        }
         out.roads.avoid([&](Vec3 a, Vec3 b) {
             return (wall(a, b, 45) && wall(a, b, 90)) || (wall(b, a, 45) && wall(b, a, 90));
         });
+        out.roads.settle([&](Vec3& p) { return ground(p, 40); });  // not from further up, where there may be a roof
     }
     // In a town, where the arrow leads to and fro all the time. It takes a moment, and elsewhere the floor will do.
     if (out.entities.find("idTownGarageCamera") != std::string::npos && out.roads.empty() && !out.nav.empty()) out.nav.join(findStairs(out.nav, out.solids));

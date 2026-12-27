@@ -184,7 +184,7 @@ private:
     int waitingFor(World& world, const std::string& job);  // how many jobs of this level need that one before
     std::string noteOf(const std::string& job) const;  // the newest of a job under way
     std::string personOf(const std::string& job) const;  // whom a job under way without a note sends the player to
-    const Field* silentOf(const std::string& job) const;  // one from a board that is under way and has no notes, but a place on the map
+    const Field* silentOf(const std::string& job) const;  // one off the main story that is under way and has no notes, but a place on the map
     Objective objectiveOf(World& world, const std::string& note, bool outside = false);
     const std::string& placeOf(World& world, const std::string& job);
     const std::string& placeAfter(World& world, const std::string& note);

@@ -160,11 +160,12 @@ struct Track : Rig {
         }
         GameOptions o;
         o.story = story.get();
-        if (!start(track(), o)) return false;
+        if (!start(more.empty() ? track() : more, o)) return false;
         run(1 / 60.0);
         return true;
     }
     std::unique_ptr<Story> story;
+    std::string more;  // another level than the track
 };
 
 RacePath ring(float from, float to, float radius = kRing) {
@@ -334,6 +335,75 @@ TEST(a_time_trial_from_the_lights_to_the_prize) {
     CHECK(race->phase() == Race::State::Left);
     CHECK(t.story->leaving() && t.leave() && t.story->map() == "game/home" && !t.story->visiting());
     CHECK(t.story->spot() == "gate" && t.story->count(kMoney) == 15);
+}
+
+// A job begins a race that no list has, up a road to a flag and back again, once.
+TEST(a_job_sends_the_player_to_a_race_there_and_back) {
+    const auto prepare = [](Track& t) {
+        t.files["job/jobs/dare"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; } } } }";
+        t.files["race/races/ring/dare"] =
+            "{ edit = { raceDescription = \"d/dare\"; parTimeMS = 600000; numLaps = 1; specificKey = \"inventory/keys/dunebuster\";"
+            " raceRequirements = { num = 1; item[0] = { requirementType = \"REQ_TYPE_JOB_ACCEPTED_ONLY\"; jobDecl = \"jobs/dare\"; } }"
+            " raceRewards = { num = 2; item[0] = { conditionType = \"REWARD_CONDITION_WIN\"; prizeType = \"RACE_PRIZE_READYTOTURNIN_JOB\"; jobDecl = \"jobs/dare\"; }"
+            " item[1] = { conditionType = \"REWARD_CONDITION_FAILED\"; prizeType = \"RACE_PRIZE_FAIL_JOB\"; jobDecl = \"jobs/dare\"; } } } }";
+        t.files["racedescription/d/dare"] =
+            "{ edit = { raceType = \"RACETYPE_DURAR_TIMETRIAL\"; raceName = \"#ring\"; mapName = \"game/test\"; returnMapName = \"game/home\"; returnSpawnSpot = \"gate\"; raceLayers = { num = 1; item[0] = \"lay/ring\"; } } }";
+        t.files["racecircuit/dares"] = "{ edit = { circuitName = \"#dares\"; circuitRaces = { num = 1; item[0] = \"races/ring/dare\"; } } }";
+    };
+    {
+        Track t;
+        prepare(t);
+        CHECK(raceList(*t.assets.decls, *t.story, {"dares"}).empty());
+        GameOptions o;
+        o.story = t.story.get();
+        std::string shut = "Not here yet";
+        o.noWayTo = [&](const std::string&) { return shut; };
+        t.assets.map = "game/home";
+        t.story->give(kBuggy, -1);
+        CHECK(t.start(entity("dare", "idTarget_StartRace", at(0, 500, 0) + "raceDecl = \"races/ring/dare\";"), o));
+        if (!t.game) return;
+        const auto dare = [&] {
+            t.game->world().applyJob("jobs/dare", JobState::Accepted);
+            t.game->world().activate(t.game->world().find("dare")->id, t.game->world().player());
+            t.run(0.1);
+        };
+        // What cannot be run is not left hanging.
+        dare();
+        CHECK(!t.story->leaving() && t.story->jobs().state("jobs/dare") == JobState::Failed && t.game->hud().text.find("Not here yet") != std::string::npos);
+        shut.clear();
+        dare();
+        CHECK(!t.story->leaving() && t.story->jobs().state("jobs/dare") == JobState::Failed);
+        t.story->give(kBuggy, 1);
+        dare();
+        CHECK(t.story->leaving() && t.story->jobs().state("jobs/dare") == JobState::Accepted);
+    }
+    for (const bool giveUp : {true, false}) {
+        Track t;
+        prepare(t);
+        t.more = path("a", 0, 90) + gate("flag", 80) + gate("home", 5) +
+                 entity("place", "idInfo", at(int(onRing(4).x), int(onRing(4).y), 0) + "spawnOrientation = { mat = { mat[0] = { x = 0; y = 1; z = 0; } mat[1] = { x = -1; y = 0; z = 0; } mat[2] = { x = 0; y = 0; z = 1; } } }\n") +
+                 entity("encounter", "idVehicleRaceEncounter",
+                        list("checkpoints", {quoted("flag"), quoted("home")}) + list("navpoints", {quoted("flag_nav"), quoted("home_nav")}) + list("racerInfo", {"{ startInfo = \"place\"; }"}) + "raceDecl = \"races/ring/dare\";\n");
+        t.story->jobs().setState("jobs/dare", JobState::Accepted, "game/home");
+        CHECK(t.go("races/ring/dare"));
+        Race* race = Race::of(*t.game);
+        CHECK(race && race->course().twice && race->course().gates.size() == 2);
+        if (!race) return;
+        race->selfDriving(true);
+        t.run(7);
+        CHECK(race->phase() == Race::State::Running);
+        if (giveUp) {
+            race->leave(*t.game);
+            t.run(0.1);
+            CHECK(t.story->jobs().state("jobs/dare") == JobState::Failed && t.story->leaving());
+            continue;
+        }
+        for (int i = 0; i < 90 * 60 && race->phase() == Race::State::Running; ++i) t.run(1 / 60.0);
+        CHECK(race->phase() == Race::State::Over && race->racers()[0].passed == 2 && t.story->jobs().state("jobs/dare") == JobState::ReadyToTurnIn);
+        // Once won it stays so, whatever is run again.
+        t.story->raceOver("races/ring/dare", kNoPlace, &t.game->world());
+        CHECK(t.story->jobs().state("jobs/dare") == JobState::ReadyToTurnIn);
+    }
 }
 
 TEST(a_race_against_others) {

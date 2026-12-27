@@ -127,10 +127,11 @@ const char* kUsage =
     "  board | leave               the vehicle\n"
     "  tip                         turn the vehicle on its back\n"
     "  park X Y Z YAW              put the vehicle somewhere\n"
-    "  relief ENTITY|X,Y,Z [EVERY]  how high the ground is around it\n"
+    "  relief ENTITY|X,Y,Z [EVERY]  how high the ground is around it; a star where something holds vehicles only\n"
     "  leap DRONE                  drive at a drone in the air, from all sides, until one works\n"
     "  foes [DISTANCE]             the other vehicles, and how the own one is\n"
     "  send VEHICLE                it comes now\n"
+    "  gang SECONDS                after every vehicle that comes, the nearest first\n"
     "  chase VEHICLE SECONDS       drive after it and shoot, until it is a wreck\n"
     "  gun on|off                  the trigger, while driving\n"
     "  gunnext | repair            the vehicle's next weapon; mend it\n"
@@ -141,7 +142,7 @@ const char* kUsage =
     "  shotcar VEHICLE|mine NAME [ANGLE DISTANCE]   a picture of a vehicle\n"
     "  steer PEDAL WHEEL SECONDS   -1 to 1 each: the vehicle by hand\n"
     "  drive ENTITY|X,Y,Z [SECONDS]  along the roads, until it is there\n"
-    "  deliver [SECONDS]           Stanley's mail, from box to box as the arrow leads; fires at whoever is in the sights\n"
+    "  deliver [SECONDS]           Stanley's mail or meteors, one after the other as the arrow leads; fires at whoever is in the sights\n"
     "  ride ENTITY|X,Y,Z SECONDS   the same, but only for so long\n"
     "  thumb CLUMSY BOOST          how the bot drives: 0 to 1, and 0 or 1\n"
     "  visitmap MAP                into that level, whatever the story says of it\n"
@@ -848,7 +849,7 @@ int main(int argc, char** argv) {
         Vehicle& v = s.game->car()->vehicle;
         std::vector<RoadPoint> way;
         const auto plan = [&] {
-            way = s.assets.roads.route(v.position(), p);
+            way = s.assets.roads.route(v.position(), p, until ? RoadNetwork::Use::LeapThenWalk : RoadNetwork::Use::Drive);
             // The road marks run close by some walls; whoever sits in a vehicle keeps off them.
             for (RoadPoint& r : way) {
                 const Vec3 at = r.position + Vec3{0, 0, 50};
@@ -879,8 +880,8 @@ int main(int argc, char** argv) {
             in.fire = until && s.game->hud().vehicleLock >= 1;
             stuck = v.stuck() ? stuck + 1.0 / kTicksPerSecond : 0;
             // To and fro in the same spot, as in a ditch, is no better.
-            if (length(v.position() - here) > 350) here = v.position(), hereSince = s.game->seconds();
-            if (stuck > 4 || s.game->seconds() - hereSince > 15) in.recover = true, stuck = 0, ++helped, hereSince = s.game->seconds();
+            if (length(v.position() - here) > (until ? 900 : 350)) here = v.position(), hereSince = s.game->seconds();
+            if (stuck > (until ? 1.5 : 4) || s.game->seconds() - hereSince > (until ? 4.5 : 15)) in.recover = true, stuck = 0, ++helped, hereSince = s.game->seconds();
             s.step(in);
             // The marks on the ground are found anew all the time, so who has strayed gets others.
             if (thumb.off > 350 && s.game->seconds() - planned > 3) plan(), thumb.restart(), planned = s.game->seconds();
@@ -1790,8 +1791,18 @@ int main(int argc, char** argv) {
                 for (int x = -10; x <= 10; ++x) {
                     TraceHit ground;
                     const Vec3 at = p + Vec3{float(x) * every, float(y) * every, 0};
-                    if (s.game->solids().trace(at + Vec3{0, 0, 400}, at - Vec3{0, 0, 3000}, kContentsSolid, ground)) std::printf("%5.0f", double((ground.position.z - p.z) / 10));
-                    else std::printf("    .");
+                    if (!s.game->solids().trace(at + Vec3{0, 0, 400}, at - Vec3{0, 0, 3000}, kContentsSolid, ground)) {
+                        std::printf("    .");
+                        continue;
+                    }
+                    // A star: something is there that only holds vehicles.
+                    TraceHit wall;
+                    bool held = false;
+                    for (const Vec3 d : {Vec3{every, 0, 0}, {0, every, 0}, {0, 0, 400}}) {
+                        const Vec3 from = ground.position + Vec3{0, 0, 50};
+                        held |= s.game->solids().trace(from, from + d, kContentsVehicleClip, wall) || s.game->solids().trace(from + d, from, kContentsVehicleClip, wall);
+                    }
+                    std::printf("%4.0f%c", double((ground.position.z - p.z) / 10), held ? '*' : ' ');
                 }
         } else if (c == "leap" && s.game->car()) {
             // Straight at it from all sides, with a long run, until one way leads there.
@@ -1888,7 +1899,7 @@ int main(int argc, char** argv) {
             if (s.game->inventory().count(item) != had - 1) fail(c + " " + item);
         } else if (c == "gunnext" || c == "repair") {
             press(c == "repair" ? &GameInput::heal : &GameInput::nextWeapon);
-        } else if (c == "foes" || c == "send" || c == "chase" || c == "shotcar") {
+        } else if (c == "foes" || c == "gang" || c == "send" || c == "chase" || c == "shotcar") {
             CarCombat* cars = CarCombat::of(*s.game);
             if (!cars) {
                 fail(c);
@@ -1913,6 +1924,42 @@ int main(int argc, char** argv) {
                                     double(o.at.y), double(o.at.z), double(d));
             } else if (c == "send") {
                 if (const std::string name = word(); !cars->start(*s.game, name)) fail("send " + name);
+            } else if (c == "gang") {
+                // Whoever comes, one after the other, the nearest first; waits for them in between.
+                const double begun = s.game->seconds(), end = begun + double(number(120));
+                Thumb thumb(clumsy, s.options.seed);
+                DriveInput d;
+                std::string after;
+                double since = 0, stuck = 0;
+                int beaten = 0;
+                while (before(end) && s.game->driving()) {
+                    Vehicle& v = s.game->car()->vehicle;
+                    const auto away = [&](const CarCombat::Foe& o) { return length(o.at - v.position()); };
+                    const bool there = foe(after, f) && f.state == CarCombat::Foe::State::Driving && s.game->seconds() - since < 25;
+                    if (!there) {
+                        beaten += !after.empty() && foe(after, f) && f.state == CarCombat::Foe::State::Wreck;
+                        after.clear();
+                        float nearest = 7000;
+                        for (const CarCombat::Foe& o : cars->foes())
+                            if (o.state == CarCombat::Foe::State::Driving && away(o) < nearest) nearest = away(o), after = o.name, f = o, since = s.game->seconds();
+                    }
+                    GameInput in;
+                    in.heal = s.game->hud().vehicleHealth < 0.4f * s.game->hud().vehicleMaxHealth && int(s.game->seconds() * 4) % 2 == 0;
+                    if (!after.empty()) {
+                        std::vector<RoadPoint> way(1);
+                        way[0].position = f.at;
+                        if (away(f) > 2500) way = s.assets.roads.route(v.position(), f.at), way.push_back({f.at, 300});
+                        thumb.drive(v, way, false, d);
+                        in.right = thumb.stick().x, in.forward = thumb.stick().y, in.fire = s.game->hud().vehicleLock >= 1 || away(f) < 1500;
+                        stuck = v.stuck() ? stuck + 1.0 / kTicksPerSecond : 0;
+                        if (stuck > 2) in.recover = true, stuck = 0;
+                        if (away(f) > 2500) thumb.restart();
+                    } else if (std::fabs(v.speed()) > 40) {
+                        in.forward = v.speed() > 0 ? -1.0f : 1.0f;
+                    }
+                    s.step(in);
+                }
+                std::printf("%8.2f  hunted for %.0f s, %d beaten, the own vehicle %.0f\n", s.game->seconds(), s.game->seconds() - begun, beaten, double(s.game->hud().vehicleHealth));
             } else if (c == "chase") {
                 const std::string name = word();
                 const double begun = s.game->seconds(), end = begun + double(number(30));
@@ -2003,9 +2050,10 @@ int main(int argc, char** argv) {
         } else if (c == "thumb") {
             clumsy = number(0.5f), boost = number(0) > 0;
         } else if (c == "deliver") {
-            // From one mailbox to the next as the arrow has them.
+            // From one mailbox, or meteor, to the next as the arrow has them.
             const double end = s.game->seconds() + double(number(300));
-            GamePart* const part = s.game->part("stanley");
+            GamePart* part = s.game->part("meteors");
+            if (!part || !part->busy()) part = s.game->part("stanley");
             for (Vec3 to; part && s.game->driving() && before(end) && part->goal(*s.game, to);)
                 driveTo(to, end, 60, [&] {
                     Vec3 now = to;

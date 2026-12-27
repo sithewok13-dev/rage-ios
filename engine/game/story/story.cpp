@@ -401,6 +401,8 @@ void Story::raceOver(const std::string& race, int place, World* world) {
         if (const std::string item = r->text("inventoryDecl"); kind.empty() && !item.empty() && count(item) == 0) reward("JOBREWARD_ITEM", item, 1, true);
         const JobState to = kind == "RACE_PRIZE_GIVE_JOB" ? JobState::Accepted : kind == "RACE_PRIZE_READYTOTURNIN_JOB" ? JobState::ReadyToTurnIn : kind == "RACE_PRIZE_FAIL_JOB" ? JobState::Failed : JobState::None;
         if (to == JobState::None) continue;
+        // Once it is won, losing it for fun changes nothing.
+        if (to == JobState::Failed && jobs_.state(r->text("jobDecl")) != JobState::Accepted) continue;
         if (world)
             world->applyJob(r->text("jobDecl"), to);
         else
@@ -600,6 +602,9 @@ std::string Story::behind(World& world, std::set<std::string> front, bool again)
 }
 
 namespace {
+// Where several things would do, the one that is best got at: the others are up in the rocks.
+const std::vector<std::pair<const char*, const char*>> kEasiest = {{"jobs/wasteland2/subwaytown/comet_bloom", "prop_flower_comet_bloom_3"}};
+
 // The levels that a job is about, as Story::map names them.
 std::set<std::string> mapsOf(const Field& job) {
     std::set<std::string> maps;
@@ -619,6 +624,15 @@ bool placeIs(const World& world, const Entity* e, Objective& o) {
     for (const Entity& s : world.entities())
         if (s.className == "idPlayerStart" && s.origin.z > box.min.z && s.origin.z < box.max.z && std::fabs(s.origin.x - o.place.x) < 80 && std::fabs(s.origin.y - o.place.y) < 80) return o.place.z = s.origin.z, true;
     return true;
+}
+// The way out that a mere mark hangs above.
+const Entity* wayOutUnder(const World& world, const Entity& mark) {
+    const Entity* best = nullptr;
+    float least = 350;
+    for (const Entity& e : world.entities())
+        if (mark.className == "idEntity" && e.className == "idVolume_ShowGui_Leveltransition" && e.present() && e.clipBounds.valid())
+            if (const float far = length(e.clipBounds.center() - mark.origin); far < least) best = &e, least = far;
+    return best;
 }
 }  // namespace
 
@@ -653,8 +667,13 @@ std::string Story::personOf(const std::string& job) const {
 }
 
 const Field* Story::silentOf(const std::string& job) const {
-    const Field* d = !job.empty() && jobs_.state(job) == JobState::Accepted ? decls_.find("job", job) : nullptr;
-    return d && d->text("edit.jobType") == "JOBTYPE_OPTIONAL_POSTED" && d->list("edit.jobNoteInfo.acceptJobNotes").empty() && !d->names("edit.acceptedMiniMapTravelEnt").empty() ? d : nullptr;
+    const JobState s = job.empty() ? JobState::None : jobs_.state(job);
+    const Field* d = s == JobState::Accepted || s == JobState::ReadyToTurnIn ? decls_.find("job", job) : nullptr;
+    if (!d || !d->list("edit.jobNoteInfo.acceptJobNotes").empty()) return nullptr;
+    const std::string type = d->text("edit.jobType");
+    // The main story leads on by itself.
+    if (type != "JOBTYPE_OPTIONAL_POSTED" && type != "JOBTYPE_OPTIONAL" && type != "JOBTYPE_REPEATING" && type != "JOBTYPE_SIMPLE") return nullptr;
+    return d->names(s == JobState::Accepted ? "edit.acceptedMiniMapTravelEnt" : "edit.readyToTurnInMiniMapCompletionEnt").empty() ? nullptr : d;
 }
 
 void Story::follow(const std::string& job) {
@@ -831,12 +850,50 @@ Objective Story::objective(World& world) {
     };
     if (!aside.empty() && here(aside) && !here(newest)) newest = aside;
     if (const std::string picked = noteOf(followed()); !picked.empty()) newest = picked;
-    // One without a note that the player picked: to where it is, or out of here.
+    // One without a note that the player picked: to where it is, to whom, or out of here.
     else if (const Field* job = silentOf(followed())) {
         o.job = followed();
         for (const Field* c : job->list("edit.completion"))
             if (o.noteKey.empty()) o.noteKey = c->text("triggerMessage");
-        if (!firstOf(*job, "edit.acceptedMiniMapTravelEnt") && !isOpenCountry(map_)) there(wayOut(world, isOpenCountry));
+        const bool ready = jobs_.state(o.job) == JobState::ReadyToTurnIn;
+        const char* const marks = ready ? "edit.readyToTurnInMiniMapCompletionEnt" : "edit.acceptedMiniMapTravelEnt";
+        const std::string who = job->text("edit.completeNPCName");
+        const std::vector<const Field*> ends = job->list("edit.completion");
+        // One that only sends to somebody says whom, also while he is elsewhere.
+        const bool onlyTalk = !ends.empty() && std::all_of(ends.begin(), ends.end(), [](const Field* c) { return c->text("completion") == "JOBCOMPLETE_JUSTDISPLAY"; });
+        if (ready || onlyTalk) o.personKey = who;
+        for (const auto& [of, which] : kEasiest)
+            if (const Entity* e = !ready && sameName(of, o.job) ? world.find(which) : nullptr; e && e->present() && there(e)) return o;
+        const auto here = [&] {
+            const Entity* found = nullptr;
+            for (const Entity& e : world.entities())
+                if (!found && !who.empty() && isFriendly(e) && e.present() && !(e.actor && e.actor->dead) && e.fields.text("npcName") == who) found = &e;
+            return found;
+        };
+        if (onlyTalk && there(here())) return o;
+        if (firstOf(*job, marks)) {
+            if (const Entity* mark = world.get(o.entity)) there(wayOutUnder(world, *mark));
+            return o;
+        }
+        if (isOpenCountry(map_)) return o;
+        const auto to = [&](const Entity* e) {
+            if (!there(e)) return false;
+            return o.personKey = e->fields.text("npcName"), true;
+        };
+        // In here it may be somebody: who takes it, or who has what comes after it.
+        const bool talk = std::any_of(ends.begin(), ends.end(), [](const Field* c) { return c->text("completion") == "JOBCOMPLETE_JUSTDISPLAY"; });
+        if (const Entity* e = ready || talk ? here() : nullptr) return to(e), o;
+        // One that ends where it was given, such as a challenge.
+        if (!ready && job->names(marks) == job->names("edit.readyToTurnInMiniMapCompletionEnt")) {
+            const auto after = [&](const Interaction& i) {
+                const Field* next = i.job.empty() || jobs_.state(i.job) != JobState::None ? nullptr : decls_.find("job", i.job);
+                const std::vector<const Field*> needs = next ? next->list("edit.preconditions") : std::vector<const Field*>();
+                return std::any_of(needs.begin(), needs.end(), [&](const Field* p) { return sameName(p->text("jobDecl"), o.job); });
+            };
+            if (to(person([&](const Interactions& all) { return std::any_of(all.list.begin(), all.list.end(), after); }))) return o;
+            if (to(person([&](const Interactions& all) { return std::any_of(all.list.begin(), all.list.end(), [&](const Interaction& i) { return sameName(i.job, o.job); }); }))) return o;
+        }
+        there(wayOut(world, isOpenCountry));
         return o;
     }
     // One without a note, that the player picked: to whoever it names, or to where he is to be found.
@@ -1102,7 +1159,7 @@ const std::vector<std::pair<const char*, const char*>> kWhere = {
     {"jobnote/wl1/wspr/rdata/r_return", "volume_showgui_leveltransition_dc_streets"},
 };
 constexpr float kWithGuide = 110, kGuideWent = 150;
-constexpr float kBesideMark = 600, kChargesBeside = 500, kAboveWayOut = 350;
+constexpr float kBesideMark = 600, kChargesBeside = 500;
 
 Objective Story::objectiveOf(World& world, const std::string& newest, bool outside) {
     Objective o;
@@ -1138,13 +1195,7 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
         for (const Entity& e : world.entities())
             if (const float far = length(e.origin - mark->origin); far < least && e.present() && std::any_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return givers.count(lowerName(t)) != 0; }) && world.promptOf(e)) best = &e, least = far;
         // Or it hangs above a way out.
-        if (!best) {
-            least = kAboveWayOut;
-            for (const Entity& e : world.entities())
-                if (e.className == "idVolume_ShowGui_Leveltransition" && e.present() && e.clipBounds.valid())
-                    if (const float far = length(e.clipBounds.center() - mark->origin); far < least) best = &e, least = far;
-        }
-        there(best);
+        there(best ? best : wayOutUnder(world, *mark));
     };
     const auto called = [&](const std::string& what) -> const Entity* {
         if (what.back() != '*') return world.find(what);

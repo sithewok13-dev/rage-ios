@@ -488,8 +488,10 @@ void Game::findWay() {
     // On the way to the first talk somebody else drives, and the only door leads there.
     if (openingUnderWay(world_->jobs(), assets_.map)) return objective_.clear(), wayKnown_ = false, guide_.clear();
     Objective o = options_.story->objective(*world_);
+    bool hurry = false;
     for (const auto& p : parts_)
-        if (p->goal(*this, o.place)) o.hasPlace = true, o.entity = kNoEntity;
+        if (p->goal(*this, o.place)) o.hasPlace = true, o.entity = kNoEntity, hurry = p->hurries();
+    guide_.hurry(hurry);
     toWhatEndsIt(o);
     objective_ = o.noteKey.empty() ? "" : assets_.strings.get(o.noteKey);
     if (const std::string who = o.personKey.empty() ? "" : assets_.strings.get(o.personKey); !who.empty()) objective_ = "Talk to " + who;
