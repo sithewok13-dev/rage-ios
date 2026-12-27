@@ -1357,7 +1357,6 @@ void Bandit::hurt(Game& game, const HitBox* where, Vec3 from) {
     say(game, "painAndDeath.pain", 0.7f);
     if (sits_) return;
     // Under fire a place to hide is wanted at once, and leaning out ends.
-    if (!mutant_ && dive(game)) return;
     if (mutant_ && (stagger(game, front) || dive(game) || (state_ == State::Chase && reactWait_ <= 0 && length(from - motion_.feet) > 350 && game.random(0, 1) < 0.5f * traits_.ragesHurt && (reactWait_ = 6, react(game, {"combat/rageangry", "combat/rage"}))))) return;
     if (state_ == State::Shoot) coverWait_ = std::min(coverWait_, 0.3f);
     if (state_ == State::Cover && act_ == Act::Fire && game.random(0, 1) < 0.5f) actFor_ = 0;

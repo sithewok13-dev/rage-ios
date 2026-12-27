@@ -504,18 +504,6 @@ TEST(a_mutant_has_a_show_of_its_own) {
     CHECK(s.bandit("far").feet().x < x - 60);
 }
 
-// Bandits with a club dive as well, but not one time after the other.
-TEST(a_bandit_with_a_club_dives_under_fire) {
-    MutantRig r;
-    r.files["aibehavior/bandit"] = "{ edit = { dodging = { gunfireForwardDiveChance = 100; minAimDodgeInterval = 4000; maxAimDodgeInterval = 4000; } } }";
-    r.clip("club/combat/diveforward", 30, [](float t) { return Vec3{200 * t, 0, 0}; });
-    CHECK(r.start(r.clubman(1200, "")));
-    r.bandit("man").turnOn(*r.game, r.game->world().player());
-    r.run(1);
-    for (int i = 0; i < 6; ++i) r.shoot(r.bandit("man").chest()), r.run(0.3);
-    CHECK(r.logged("react man club/combat/diveforward") == 1);
-}
-
 // Hit in the leg most, he limps on it: slower, and only where the level lets him.
 TEST(a_wounded_man_limps) {
     for (const bool may : {true, false}) {
