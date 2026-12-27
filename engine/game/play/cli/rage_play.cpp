@@ -776,7 +776,7 @@ int main(int argc, char** argv) {
         Vehicle& v = s.game->car()->vehicle;
         std::vector<RoadPoint> way;
         const auto plan = [&] {
-            way = s.assets.roads.route(v.position(), p);
+            way = s.assets.roads.route(v.position(), p, until ? RoadNetwork::Use::LeapThenWalk : RoadNetwork::Use::Drive);
             // The road marks run close by some walls; whoever sits in a vehicle keeps off them.
             for (RoadPoint& r : way) {
                 const Vec3 at = r.position + Vec3{0, 0, 50};
@@ -807,8 +807,8 @@ int main(int argc, char** argv) {
             in.fire = until && s.game->hud().vehicleLock >= 1;
             stuck = v.stuck() ? stuck + 1.0 / kTicksPerSecond : 0;
             // To and fro in the same spot, as in a ditch, is no better.
-            if (length(v.position() - here) > 350) here = v.position(), hereSince = s.game->seconds();
-            if (stuck > 4 || s.game->seconds() - hereSince > 15) in.recover = true, stuck = 0, ++helped, hereSince = s.game->seconds();
+            if (length(v.position() - here) > (until ? 900 : 350)) here = v.position(), hereSince = s.game->seconds();
+            if (stuck > (until ? 1.5 : 4) || s.game->seconds() - hereSince > (until ? 4.5 : 15)) in.recover = true, stuck = 0, ++helped, hereSince = s.game->seconds();
             s.step(in);
             // The marks on the ground are found anew all the time, so who has strayed gets others.
             if (thumb.off > 350 && s.game->seconds() - planned > 3) plan(), thumb.restart(), planned = s.game->seconds();

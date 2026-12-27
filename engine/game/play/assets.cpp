@@ -30,6 +30,15 @@ constexpr float kDoorReach = 130;  // its origin is the hinge
 bool isBombCar(const std::string& vehicle) { return lowerName(vehicle).find("rcbombcar") != std::string::npos; }
 
 constexpr float kDeck = 200;  // how far the floor of the paths may be from the middle of a lift
+// Where the ground lets a vehicle leap down to another road, found by looking and tried by driving. The road on the edge
+// just ends there.
+struct Leap {
+    const char* map;
+    std::vector<Vec3> points;
+};
+const std::vector<Leap> kLeaps = {
+    {"game/wasteland1/wasteland1", {{-20344, 18536, 1086}, {-21300, 18290, 1085}, {-22250, 18050, 1165}, {-23200, 18240, 1128}, {-24000, 18070, 1120}, {-24500, 17950, 960}, {-25400, 17680, -10}}},
+};
 constexpr const char* kLargeNav = "aas_monster96";
 // What the player can come to hold early in the game, whatever the level itself has lying around.
 // All that the campaign gives the player, sooner or later; also what one may bring along from another level.
@@ -565,6 +574,12 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 }
             return at = middle, true;
         });
+        for (const Leap& l : kLeaps) {
+            if (lowerName(map) != l.map) continue;
+            RoadNetwork::Road road{"leap", {}, false, 0, true};
+            for (const Vec3& p : l.points) road.points.push_back({p});
+            out.roads.add(std::move(road));
+        }
         out.roads.avoid([&](Vec3 a, Vec3 b) {
             return (wall(a, b, 45) && wall(a, b, 90)) || (wall(b, a, 45) && wall(b, a, 90));
         });

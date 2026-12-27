@@ -23,6 +23,7 @@ public:
         std::vector<RoadPoint> points;
         bool onFoot = false;  // through doors and up stairs, not for vehicles
         int whole = 0;        // the pieces of what was one road have the same number here, all others 0
+        bool leap = false;    // over an edge and down, so only from its first point to its last, and only in a vehicle
     };
     // Text of the level's .entities file. False if it has no roads.
     bool load(std::string_view entities, std::string& error);
@@ -43,6 +44,9 @@ public:
     // goes by the ground, or he would take a road that he stands on for one up a cliff. Call it last; `ground` as above.
     void settle(const std::function<bool(Vec3& p)>& ground);
 
+    // One more, that joins the others at its ends.
+    void add(Road road);
+
     bool empty() const { return roads_.empty(); }
     const std::vector<Road>& roads() const { return roads_; }
 
@@ -58,11 +62,12 @@ public:
     // How far a place is for somebody who walks there: right above him, on a bridge or up a cliff, it is further than it looks.
     static float toWalk(Vec3 from, Vec3 to);
     // `climbs`: measured like that.
-    Place nearest(Vec3 p, bool onFoot = false, const std::vector<Aabb>& closed = {}, bool climbs = false) const;
+    Place nearest(Vec3 p, bool onFoot = false, const std::vector<Aabb>& closed = {}, bool climbs = false, bool leaps = false) const;
     // The quickest way along roads, from the place nearest to `from` to the one nearest to `to`, with points at most
     // `spacing` apart. Empty when they are not connected. Ways that only people can take are left out by a driver; one
     // who gets off in the end uses them where no road goes. No way leads through the boxes of `closed`.
-    enum class Use { Drive, Walk, DriveThenWalk };
+    // Who is in a hurry leaps as well, where the others drive round.
+    enum class Use { Drive, Walk, DriveThenWalk, LeapThenWalk };
     std::vector<RoadPoint> route(Vec3 from, Vec3 to, Use use = Use::Drive, float spacing = 200, const std::vector<Aabb>& closed = {}) const;
 
 private:
@@ -78,6 +83,7 @@ private:
     std::vector<uint32_t> first_;           // node of a road's first point
     std::vector<std::vector<Link>> links_;  // by node
     std::vector<bool> walkers_;             // nodes of roads that are only for people
+    std::vector<bool> leapers_;             // and of those that lead over an edge
     std::vector<std::vector<float>> lies_;  // by the node that a stretch begins at: at equal distances, from one end to the other
 };
 

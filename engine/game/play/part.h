@@ -23,6 +23,7 @@ public:
     virtual bool steer(Game&, GameInput&) { return false; }
     // Where the arrow is to lead instead. True: `to` has been set.
     virtual bool goal(Game&, Vec3& /*to*/) { return false; }
+    virtual bool hurries() const { return false; }  // there also by a leap over an edge
     virtual std::string note() { return {}; }  // instead of the objective, if there is something
     virtual void event(Game&, const Event&) {}  // after Game has dealt with it
 

@@ -51,7 +51,9 @@ public:
     // Goes through these first, from where the player is; the way planned last begins behind them.
     void begin(Vec3 from, const std::vector<Vec3>& through, const Floor& floor);
     // How long that takes, about, as the distance one could walk meanwhile.
-    static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving);
+    static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving, bool leaps = false);
+    // Whether a driver also leaps over an edge where that is shorter.
+    void hurry(bool on) { hurries_ = on; }
     void clear() { line_.clear(), marks_.clear(), known_ = false, found_ = {}, other_ = {}; }
 
     // Whether the line follows roads or floor all the way; otherwise its ends are straight.
@@ -104,6 +106,7 @@ private:
     std::vector<Vec3> doors_;
     std::vector<Aabb> locked_;
     size_t firm_ = 0;
+    bool hurries_ = false;
     std::vector<Vec3> line_;
     Vec3 roadEnd_;
     std::vector<Mark> marks_;

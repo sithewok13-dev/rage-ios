@@ -242,6 +242,27 @@ TEST(who_walks_goes_by_the_ground_below_a_road) {
     for (const RoadPoint& p : roads.route(from, to)) CHECK(p.position.z == 0);  // for a vehicle it is as it was
 }
 
+// Up on the edge the road just ends. Who is in a hurry leaps down to the one below; nobody else does, and nobody leaps up.
+TEST(who_is_in_a_hurry_leaps_down_from_the_end_of_a_road) {
+    RoadNetwork roads;
+    roads.build({{"up", {{{0, 0, 1000}, 300}, {{3000, 0, 1000}, 300}}}, {"round", {{{0, 0, 1000}, 300}, {{0, 9000, 500}, 300}, {{6000, 9000, 0}, 300}, {{6000, 0, 0}, 300}}}});
+    roads.add({"leap", {{{3000, 0, 1000}}, {{4000, 0, 900}}, {{5800, 0, 0}}}, false, 0, true});
+    const Vec3 above{100, 0, 1000}, below{6000, 100, 0};
+    const auto far = [&](Vec3 a, Vec3 b, RoadNetwork::Use use) {
+        const std::vector<RoadPoint> way = roads.route(a, b, use);
+        float sum = 0;
+        for (size_t i = 1; i < way.size(); ++i) sum += length(way[i].position - way[i - 1].position);
+        return sum;
+    };
+    using Use = RoadNetwork::Use;
+    CHECK(far(above, below, Use::LeapThenWalk) < 7000 && far(above, below, Use::LeapThenWalk) > 5000);
+    for (const Use use : {Use::Drive, Use::Walk, Use::DriveThenWalk}) CHECK(far(above, below, use) > 20000);
+    CHECK(far(below, above, Use::LeapThenWalk) > 20000);
+    // On the way through the air there is no other way.
+    CHECK(far({4500, 0, 700}, below, Use::LeapThenWalk) < 2500);
+    CHECK(roads.nearest({4500, 0, 700}).road != 2);
+}
+
 TEST(roads) {
     RoadNetwork r;
     // A square with a shortcut that is for people only, and a road elsewhere.
