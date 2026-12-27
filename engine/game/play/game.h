@@ -587,6 +587,7 @@ private:
     bool onFootHere() const;  // on a trip without vehicles
     void fetchCar(bool anyway = false);  // to the road near who wakes up on foot far away from it, or cannot get to it
     void missCar();                      // watches for the latter
+    bool carInPit() const;
     bool foughtHere() const;
     void readyCar(bool turn);  // sees to it that one can drive off from where it is; `turn`: the way to go is ahead
     void enterCar();
