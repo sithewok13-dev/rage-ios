@@ -364,7 +364,8 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
         for (const MovingPicture& m : p.dynamic->pictures) {
             if (!usable(m, s.textures)) continue;
             textures[m.texture] = std::make_unique<DecodedTexture>();
-            textures[m.texture]->levels.push_back({int(s.textures[m.texture].width), int(s.textures[m.texture].height), *m.pixels});
+            for (const MipLevel& l : s.textures[m.texture].mips)
+                textures[m.texture]->levels.push_back({int(l.width), int(l.height), {m.pixels->begin() + std::ptrdiff_t(l.offset), m.pixels->begin() + std::ptrdiff_t(l.offset + l.size)}});
         }
     std::unique_ptr<SoftwarePages> own;
     for (const Part& part : parts) {
