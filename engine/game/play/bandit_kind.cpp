@@ -7,7 +7,6 @@ namespace rage::game {
 namespace {
 
 constexpr float kGiveUp = 9;      // seconds without a sight of the enemy, as for any bandit
-constexpr float kShieldHalf = 0.95f;  // radians to each side that a carried shield covers. Guess, by its width
 
 float yawTo(Vec3 from, Vec3 to) { return std::atan2(to.y - from.y, to.x - from.x); }
 float flat(Vec3 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
@@ -153,7 +152,7 @@ void Bandit::ownBlow(Game& game, const KindOrder& o) {
 
 // What is left of a hit after shield and armour; `stopped` if that is little.
 float Bandit::takes(Game& game, const HitBox* where, float damage, Vec3 from, bool blast, bool& stopped) {
-    stopped = false;
+    stopped = heldOff_ = false;
     if (dead()) return damage;
     const float off = std::remainder(yawTo(motion_.feet, from) - yaw_, 2 * kPi);
     Armour::Blow b;
@@ -162,7 +161,7 @@ float Bandit::takes(Game& game, const HitBox* where, float damage, Vec3 from, bo
     std::vector<const Armour::Zone*> broken;
     // The fuel on the back reaches around the shoulders, box by box. Only from behind is it a target.
     const std::string group = !where ? std::string() : where->damageGroup == "tank" && std::fabs(off) < 1.2f ? "torso_high" : where->damageGroup;
-    if (armour_.carried && kind_ && kind_->shielded && armour_.shield() > 0 && std::fabs(off) < kShieldHalf) b = armour_.block(damage);
+    if (armour_.carried && kind_ && kind_->shielded && armour_.shield() > 0 && std::fabs(off) < kShieldHalf) b = armour_.block(damage), heldOff_ = true;
     else if (blast) b = armour_.blast(damage, broken, bite);
     else b = armour_.hit(group, damage, bite);
     if (b.broke) broken.push_back(b.broke);
@@ -171,7 +170,9 @@ float Bandit::takes(Game& game, const HitBox* where, float damage, Vec3 from, bo
         game.log("shield down " + game.world().get(entity_)->name);
         if (kind_) kind_->shieldBroke();
     }
-    if (kind_ && fighting() && health_ > 0) kind_->hurt(b.damage / health_, std::cos(off) >= 0, where ? where->painGroup : std::string(), blast);
+    // A blast in front of the shield leaves him whole but throws him all the same: there are clips for it from all sides.
+    const float felt = blast && heldOff_ ? damage : b.damage;
+    if (kind_ && fighting() && health_ > 0) kind_->hurt(felt / health_, std::cos(off) >= 0, where ? where->painGroup : std::string(), blast);
     stopped = b.stopped;
     return b.damage;
 }

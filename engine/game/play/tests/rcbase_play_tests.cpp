@@ -73,3 +73,29 @@ TEST(only_the_players_bomb_car_blows_up_a_store_and_he_sees_it) {
     r.run(5);
     CHECK(std::fabs(r.game->view().eye.y) < 50);
 }
+
+// A level that goes on for hours is saved hundreds of times.
+TEST(saving_again_and_again_does_not_make_the_save_grow) {
+    Base r;
+    Story story(*r.assets.decls);
+    story.newGame("game/test", "start");
+    GameOptions o;
+    o.story = &story;
+    CHECK(r.start(Base::enemy(""), o));
+    const auto kept = [&]() -> size_t {
+        r.game->store();
+        for (const auto& [key, bytes] : story.extras())
+            if (key.find("part rcbase") == 0) return bytes.size();
+        return 0;
+    };
+    const size_t once = kept();
+    CHECK(once > 0);
+    for (int i = 0; i < 300; ++i) CHECK(kept() == once);
+    // It is still known where it went.
+    r.game->world().activateByName("send", r.game->world().player());
+    r.run(8);
+    CHECK(r.logged("a bomb car goes off") == 1 && kept() == once);
+    CHECK(r.start(Base::enemy(""), o));
+    r.run(8);
+    CHECK(r.logged("a bomb car goes off") == 1);
+}

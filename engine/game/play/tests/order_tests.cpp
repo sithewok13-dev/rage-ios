@@ -1,5 +1,6 @@
 // Enemies that do as the mission tells them.
 #include "engine/game/play/part.h"
+#include "engine/game/play/tests/clips.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/story/action_script.h"
 #include "engine/game/world/script_machine.h"
@@ -175,6 +176,40 @@ TEST(clips_that_are_not_there_hold_nobody_up) {
     CHECK(r.start(guard({kStubborn, {"StartAnim", {text("web/body/set/jump"), "", ""}}, {"WaitForTraversalAnim", {text("web/body/set/jump")}}, {"SetEnemy", {text("nobody")}}, {"SetAccuracy", {""}}, kOpen}) + kGate));
     r.run(1);
     CHECK(r.logged("gate_opens") == 1 && r.logged("left out") == 0);
+}
+
+// A clip carries him somewhere, and the level counts on it. The player may stand in the way.
+TEST(a_player_in_the_way_does_not_keep_somebody_from_where_a_clip_leads) {
+    for (const bool wall : {false, true}) {
+        std::vector<rig::Box> level;
+        if (wall) level.push_back({{200, -300, 0}, {220, 300, 300}});
+        Rig r(level);
+        const auto m = std::make_shared<CharacterModel>();
+        m->def = "test/man.md6", m->meshName = m->def, m->mesh = 7;
+        Skeleton& s = m->model.skeleton;
+        s.names = {"origin", "body"}, s.parents = {-1, 0};
+        s.bind.resize(2), s.inverseBind.resize(2);
+        r.assets.models[m->def] = m;
+        std::map<std::string, std::shared_ptr<const AnimClip>> clips{{"body/squat", makeClip("squat", 30, {}, {})}, {"body/go", makeClip("go", 60, {}, {300, 0, 0}, {}, true)}};
+        r.assets.anims = [&clips](const Md6Def&, const std::string& alias, size_t) {
+            const auto it = clips.find(alias);
+            return it == clips.end() ? nullptr : it->second;
+        };
+        CHECK(r.start(guard({kStubborn, {"Wait", {number(500)}}, {"ChangeAnimStateVia", {number(0), text("web/body/squat"), text("web/body/go")}}, kOpen, {"LoopAnim", {text("web/body/squat"), number(-1)}}}, "renderModelInfo = { model = \"test/man.md6\"; }\n") + kGate));
+        const float from = r.bandit("guard").feet().x;
+        r.game->placePlayer({from - 150, 8, 0}, 0);
+        r.run(4);
+        const float went = from - r.bandit("guard").feet().x;
+        CHECK(wall ? went < 200 : went > 290);
+        CHECK(std::fabs(r.bandit("guard").feet().y) < 1);
+        // The player is not stuck in him or behind him.
+        const Vec3 was = r.game->playerFeet();
+        GameInput walk;
+        walk.forward = 1;
+        r.run(1, walk);
+        CHECK(length(r.game->playerFeet() - was) > 60);
+        CHECK(r.logged("gate_opens") == 1);
+    }
 }
 
 TEST(a_script_leads_somebody_step_by_step) {

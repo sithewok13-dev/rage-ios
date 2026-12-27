@@ -65,7 +65,7 @@ bool readVehicleWeapon(DeclLibrary& decls, const std::string& name, VehicleWeapo
         out.missile = true;
         out.speed = within(*p, "notHitscanInfo.speed", out.speed, 100, 20000);
         out.explodeSound = p->text("notHitscanInfo.explodeSound"), out.flySound = p->text("notHitscanInfo.flySound");
-        out.missileModel = p->text("clientModelName");
+        out.missileModel = p->text("clientModelName"), out.missileFx = lowerName(p->text("fxDecl"));
     } else {
         out.missile = false;
     }

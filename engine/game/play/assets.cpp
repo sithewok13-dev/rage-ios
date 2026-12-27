@@ -12,6 +12,7 @@
 #include "engine/game/play/gadget.h"
 #include "engine/game/opening/opening_classes.h"
 #include "engine/game/play/car_combat.h"
+#include "engine/game/play/flight_trail.h"
 #include "engine/game/play/huge_mutant.h"
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/projectile.h"
@@ -43,6 +44,8 @@ struct Leap {
 const std::vector<Leap> kLeaps = {
     // Up a slope beside the road, where one of the meteors falls, and over its edge.
     {"game/wasteland1/wasteland1", {{9720, -4632, -398}, {9250, -4050, -420}, {8930, -3300, -95}, {8930, -2700, -25}, {9277, -1904, -698}}},
+    // Through a gap beside a hill and down to the scientist: the jump that the game itself counts there.
+    {"game/wasteland1/wasteland1", {{-4572, 17140, 997}, {-4900, 18300, 1010}, {-5900, 19500, 966}, {-6512, 21080, -90}}},
 };
 constexpr const char* kLargeNav = "aas_monster96";
 // What the player can come to hold early in the game, whatever the level itself has lying around.
@@ -660,9 +663,11 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         });
         out.paths_ = std::move(work);
     }
-    for (const std::string& m : vehicleGear(*out.decls, out, upgrades, wishes.raceWeapons))
+    std::set<std::string> flights;
+    for (const std::string& m : vehicleGear(*out.decls, out, upgrades, wishes.raceWeapons, &flights))
         if (m.size() > 4 && m.compare(m.size() - 4, 4, ".lwo") == 0) out.props[m] = kNone;
         else wanted.insert(m);
+    for (const std::string& fx : flights) addFlightEffect(*game, *out.decls, fx, out.effectDecls, out.particles);
     const auto flies = [&](const std::string& projectile) {
         ProjectileDef def;
         if (readProjectile(*out.decls, projectile, def) && !def.model.empty()) out.props[lowerName(def.model)] = kNone;

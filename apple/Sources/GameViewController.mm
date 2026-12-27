@@ -2218,7 +2218,7 @@ static NSString* onePassVersion() {
     }
     if (!moving && (_effects || _onGlass)) moving = &_show;
     // The capture is taken in the first frame, at time 0.
-    cam.time = float(std::fmod(_time, 3600));
+    cam.time = pictureTime(_time);
     _time += dt;
     std::shared_ptr<GpuScene> gpu = _level ? _level->gpu : nullptr;
     if (gpu && playing && !_loading && _settings.pictureScale() == 0 && _resolution.add(float(_renderer->stats().gpuMs), dt)) [self updateResolution];

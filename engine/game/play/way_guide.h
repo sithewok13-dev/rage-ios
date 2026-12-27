@@ -71,6 +71,11 @@ public:
     Vec3 roadEnd() const { return roadEnd_; }
     // The point of the way this far ahead of a place near it.
     Vec3 ahead(Vec3 from, float distance) const;
+    // The same for a driver, who has to see a turn coming: as far as `most`, but beyond `least` only while a straight line
+    // there keeps to the road.
+    Vec3 aheadOnRoad(Vec3 from, float least, float most) const;
+    // How many of the marks shown now have the colour of those before an edge to leap over, see hurry().
+    size_t warnings() const;
 
     // Soft lights on the ground. `disc` is a unit square facing +x.
     void draw(DynamicFrame& frame, uint32_t disc, Vec3 eye, float seconds) const;
@@ -79,7 +84,10 @@ private:
     struct Mark {
         Vec3 at;
         float along;
+        bool leap = false;  // the way leads over an edge soon
     };
+    size_t nearestStretch(Vec3 from, Vec3& on) const;  // on() is the nearest place on it
+    std::vector<std::vector<Vec3>> edges_;             // that a driver in a hurry leaps over
     bool onTheRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 at, bool leaves, std::vector<Vec3>& walk, Vec3& place);
     bool byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving);
     // The ladder that leads up to, or down from, where no floor leads: from where to where it is.

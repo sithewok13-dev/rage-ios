@@ -1190,7 +1190,7 @@ const std::vector<std::pair<const char*, const char*>> kWhere = {
     // The stairs that one came by have fallen in: out over the streets.
     {"jobnote/wl1/wspr/rdata/r_return", "volume_showgui_leveltransition_dc_streets"},
 };
-constexpr float kWithGuide = 110, kGuideWent = 150;
+constexpr float kWithGuide = 110, kGuideWent = 150, kLeftGuide = 1000;
 constexpr float kBesideMark = 600, kChargesBeside = 500;
 
 Objective Story::objectiveOf(World& world, const std::string& newest, bool outside) {
@@ -1241,8 +1241,13 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
         const Entity *e = sameName(of, newest) ? world.find(who) : nullptr, *p = world.get(world.player());
         if (!e || !p || !e->present() || !e->actor || e->actor->dead) continue;
         // Once with him, what comes next, until he goes on.
-        if (length(e->origin - p->origin) < kWithGuide) metGuide_ = e->origin;
-        if (!(metGuide_ && length(*metGuide_ - e->origin) < kGuideWent) && there(e)) return metGuide_.reset(), o;
+        // But whoever has been driven off, by a fight for one, has to come back to him; should that be of no use, he gets
+        // further the next time.
+        const float far = length(e->origin - p->origin);
+        if (metGuide_ && length(*metGuide_ - e->origin) >= kGuideWent) metGuide_.reset(), leftGuide_ = 0;
+        if (far < kWithGuide) metGuide_ = e->origin;
+        else if (metGuide_ && far > kLeftGuide * float(1 << std::min(leftGuide_, 4))) metGuide_.reset(), ++leftGuide_;
+        if (!metGuide_ && there(e)) return o;
     }
     if (there(world.find(note->text("edit.waypointEntOverride")))) return beside(), o;
     const Field* job = decls_.find("job", o.job);

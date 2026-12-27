@@ -461,9 +461,9 @@ void addGlows(const std::vector<Glow>& still, const std::vector<Glow>& moving, c
 // ---- Water --------------------------------------------------------------------------------------
 
 Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, float time, const WaterPlace& place) {
-    // Direction, waves per ripple length, height of the slope, speed. Must match Shaders.metal.
-    static const float waves[4][5] = {{0.80f, 0.60f, 1.00f, 0.100f, 1.1f}, {-0.55f, 0.84f, 1.73f, 0.090f, 1.6f},
-                                      {0.25f, -0.97f, 3.10f, 0.085f, 2.3f}, {-0.92f, -0.39f, 5.30f, 0.070f, 3.1f}};
+    // Direction, waves per ripple length, height of the slope, and how often it comes by in kPictureSeconds. Must match Shaders.metal.
+    static const float waves[4][5] = {{0.80f, 0.60f, 1.00f, 0.100f, 175}, {-0.55f, 0.84f, 1.73f, 0.090f, 255},
+                                      {0.25f, -0.97f, 3.10f, 0.085f, 366}, {-0.92f, -0.39f, 5.30f, 0.070f, 493}};
     const Vec3 toEye = eye - at;
     const float distance = length(toEye);
     // Ripples smaller than a pixel would only flicker.
@@ -482,7 +482,7 @@ Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, fl
         }
     } else {
         for (const float* w : waves) {
-            const float s = std::cos((at.x * w[0] + at.y * w[1]) * w[2] * 2 * kPi / m.water + time * w[4]) * w[3] * calm;
+            const float s = std::cos((at.x * w[0] + at.y * w[1]) * w[2] * 2 * kPi / m.water + time * w[4] * 2 * kPi / float(kPictureSeconds)) * w[3] * calm;
             gx += w[0] * s, gy += w[1] * s;
         }
     }
