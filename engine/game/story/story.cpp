@@ -698,8 +698,9 @@ bool Story::overHere() const {
     for (const auto& [name, state] : jobs_.states()) {
         const Field* job = state == JobState::None ? nullptr : decls_.find("job", name);
         if (!job || !mapsOf(*job).count(map_)) continue;
-        if (state != JobState::Completed || job->text("edit.jobType").compare(0, 16, "JOBTYPE_OPTIONAL") != 0) return false;
-        done = true;
+        if (state != JobState::Completed) return false;
+        // What the main story had to do here long ago says nothing about now.
+        done |= job->text("edit.jobType").compare(0, 16, "JOBTYPE_OPTIONAL") == 0;
     }
     return done;
 }

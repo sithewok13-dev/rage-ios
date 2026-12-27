@@ -775,6 +775,10 @@ TEST(who_is_done_in_a_side_level_is_led_out) {
         r.world->applyJob("jobs/bones", JobState::Completed);
         const Objective o = r.story.objective(*r.world);
         CHECK(o.hasPlace == (type != "JOBTYPE_REQUIRED") && (!o.hasPlace || o.entity == r.world->find("gate")->id));
+        // Nor does it matter that the main story had something to do here before.
+        r.files["job/jobs/before"] = r.files["job/jobs/bones"].replace(r.files["job/jobs/bones"].find(type), type.size(), "JOBTYPE_REQUIRED");
+        r.world->applyJob("jobs/before", JobState::Completed);
+        CHECK(r.story.objective(*r.world).hasPlace == o.hasPlace);
     }
 }
 
