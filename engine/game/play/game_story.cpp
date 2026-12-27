@@ -615,7 +615,7 @@ void Game::findWay() {
     wayNone_ = wayNone_ && assets_.roads.empty() && !driving() && !guide_.known();
     const Entity* const trap = wayNone_ ? carriedTo(wayTo_) : nullptr;
     if (trap) way_ = wayTo_ = trap->clipBounds.center(), plan();
-    if (openGround()) wayOut_.clear(), guide_.follow({motion_.feet, wayTo_}, ground);
+    if (straightOn()) wayOut_.clear(), guide_.follow({motion_.feet, wayTo_}, ground);
     else if (const std::vector<Vec3> over = overLand(); over.size() > 1) wayOut_.clear(), guide_.follow(over, ground);
     else if (leaveShed()) planPast({}, &wayOut_.back()), guide_.begin(motion_.feet, wayOut_, ground);
     if (assets_.roads.empty() && !driving()) lookForGates(narrow);
@@ -1906,6 +1906,15 @@ bool Game::openGround() const {
     Vec3 before = lerp(wayTo_, motion_.feet, kBeforeGoal / far);
     if (!walksTo([this](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }, motion_.feet, before, wayFits())) return false;
     return std::fabs(before.z - wayTo_.z) <= kLevelWith;
+}
+
+// If it is not free after all a few steps on, it is not tried again from there: else the arrow leads to and fro between two places.
+bool Game::straightOn() {
+    if (lengthSq(wayTo_ - straightTo_) > 1) straightTo_ = wayTo_, straight_ = notStraight_ = false;
+    if (notStraight_ && lengthSq(motion_.feet - notFrom_) < 400 * 400) return false;
+    const bool open = openGround();
+    if (straight_ && !open && !driving()) notStraight_ = true, notFrom_ = motion_.feet;
+    return straight_ = open;
 }
 
 // To a door on a slope that no road and no path leads to, see last_stretch.h.

@@ -879,6 +879,9 @@ private:
     FloorWay floorWay_;
     LastStretch lastStretch_;
     std::vector<Vec3> overLand();
+    bool straightOn();
+    Vec3 straightTo_, notFrom_;  // the goal that it went straight to, and where that turned out not to be free
+    bool straight_ = false, notStraight_ = false;
     StaysShut staysShut_;
     Vec3 wayFloorAt_;  // where what the player stands on was when that was last looked for
     // What closed the way where the player stood, and opens by a switch or the like; and what closed the way to that. The
