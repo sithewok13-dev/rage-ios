@@ -74,7 +74,7 @@ static const NSTimeInterval kPatience = 90;
     while (!what()) {
         if (_app.state == XCUIApplicationStateNotRunning) return NO;
         if (-begun.timeIntervalSinceNow > seconds) return NO;
-        [NSThread sleepForTimeInterval:0.3];
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];  // news of the app's state come this way
     }
     if (-begun.timeIntervalSinceNow > 15) [self note:[NSString stringWithFormat:@"slow: waited %.0f s", -begun.timeIntervalSinceNow]];
     return YES;
@@ -120,7 +120,7 @@ static const NSTimeInterval kPatience = 90;
 - (void)goHome {
     [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome];
     XCTAssertTrue([self within:kPatience comes:^BOOL {
-        return _app.state == XCUIApplicationStateRunningBackground || _app.state == XCUIApplicationStateRunningBackgroundSuspended;
+        return _app.state == XCUIApplicationStateRunningBackgroundSuspended || [_app waitForState:XCUIApplicationStateRunningBackground timeout:2];
     }]);
 }
 
