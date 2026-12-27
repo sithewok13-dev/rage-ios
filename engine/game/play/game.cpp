@@ -12,6 +12,8 @@ namespace {
 constexpr float kOtherFloor = 100;  // so much higher or lower somebody is to be looked for above or below
 constexpr float kFightNear = 1000;  // on foot, whoever fights the player from so near
 constexpr float kStep = 1.0f / kTicksPerSecond;
+constexpr float kGotSeen = 1.2f;    // seconds; who had so long to read what he got has read it
+constexpr size_t kGotAtOnce = 4;    // names of things in one message
 
 // Chosen by feel: the data does not say how fast people run.
 constexpr uint64_t kSensesHum = 1 << 22;
@@ -25,6 +27,7 @@ constexpr float kReach = 110;             // of the use button
 constexpr float kSheet = 48;              // half of what a sheet to use covers
 constexpr float kTakeRadius = 58;         // walking over things picks them up
 constexpr float kDeepFall = 150, kPitWide = 500;              // further down than one gets up again; no pit is wider
+constexpr float kStaysLong = 60, kOnwards = 1500;            // seconds of walking about in one place, and how far on from there
 constexpr float kTriesAfterFall = 5, kTriesAtAll = 20;       // seconds of walking about there before it is looked at. Guess
 constexpr float kWedgeWide = 90, kTriesInGap = 8;            // the same for a gap hardly wider than himself. Guess
 constexpr float kSamePlace = 1200;        // two falls are not further apart than that
@@ -116,7 +119,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed);
     people_.reset(), car_.reset();
-    news_.clear(), opened_.clear(), searched_.clear();
+    news_.clear(), got_.clear(), gotHint_.clear(), gotFor_ = 0, opened_.clear(), searched_.clear();
     saveWish_ = acceptHeld_ = recoverHeld_ = wayKnown_ = wayToCar_ = false;
     sinceSave_ = 0, carLook_ = {};
     Story* const story = options.story;
@@ -159,7 +162,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     if (story && world_->renewed()) story->forget(assets_.map);
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
-    floorWay_ = {};
+    floorWay_ = {}, lastStretch_ = {}, straight_ = notStraight_ = false;
     solids_->collect(*world_, assets_.shapes);
     if (w.state && !w.resume && !world_->renewed())
         for (EntityId id : solids_->leftStanding(*world_)) world_->setHidden(id, true);
@@ -316,16 +319,44 @@ bool Game::nothingHelps(Aabb pit, float around) const {
         if (in({l.foot, l.foot}) || in({l.landing, l.landing})) return false;
     for (const World::Passage& p : world_->passages())
         if (in({p.a, p.a}) || in({p.b, p.b})) return false;
-    // Whatever can be used, opened, broken or moved there may be the way out.
+    // Whatever can be used, opened, broken or moved there may be the way out. An enemy who came after him is not.
     for (const Entity& e : world_->entities())
-        if (e.present() && e.id != world_->player() && (in(solids_->boxOf(e.id)) || (in({e.origin, e.origin}) && (doorOf(world_->get(e.id)) || world_->promptOf(e))))) return false;
+        if (e.present() && e.id != world_->player() && ((!(e.actor && e.actor->kind == ActorKind::Ai) && in(solids_->boxOf(e.id))) || (in({e.origin, e.origin}) && (doorOf(world_->get(e.id)) || world_->promptOf(e))))) return false;
     return true;
+}
+
+// Where the way that the arrow leads is out of there. The start of the level may be behind a gate that has shut for good.
+bool Game::onwards(Aabb pit) {
+    pit.min -= Vec3{40, 40, 200}, pit.max += Vec3{40, 40, 60};
+    const std::vector<Vec3>& way = guide_.line();
+    float gone = 0;
+    for (size_t i = 0; i + 1 < way.size() && gone < kOnwards; ++i) {
+        const Vec3 d = way[i + 1] - way[i];
+        const int n = std::max(1, int(length(d) / 30));
+        for (int k = 1; k <= n; ++k) {
+            const Vec3 p = way[i] + d * (float(k) / float(n));
+            float z = p.z;
+            if ((p.x > pit.min.x && p.x < pit.max.x && p.y > pit.min.y && p.y < pit.max.y && p.z > pit.min.z && p.z < pit.max.z) || !floorAt(p, z)) continue;
+            Vec3 at{p.x, p.y, z}, free;
+            if (world_->get(solids_->under(tuning_.capsule, at))) continue;  // not onto what moves
+            if (solids_->freePlace(Mover::Player, tuning_.capsule, at, world_->player(), free)) at = free;
+            safePlace_ = at, safeYaw_ = std::atan2(d.y, d.x), safeOn_ = kNoEntity;
+            return true;
+        }
+        gone += length(d);
+    }
+    return false;
 }
 
 void Game::stepFall(float wish) {
     // A game may have been saved down there.
     if (std::exchange(begins_, false)) fall_ = {}, fall_.at = motion_.feet, fall_.top = motion_.feet.z, fall_.asks = true;
-    if (!fall_.asks) return;
+    // Nor is every way down a fall: he may slide.
+    if (!fall_.asks) {
+        if (length(motion_.feet - fall_.at) > kPitWide) return void((fall_.at = motion_.feet, fall_.stays = 0));
+        if (wish < 0.5f || !motion_.grounded || (fall_.stays += kStep) < kStaysLong) return;
+        fall_ = {}, fall_.at = motion_.feet, fall_.top = motion_.feet.z, fall_.tried = kTriesAtAll, fall_.asks = true;
+    }
     if (length(motion_.feet - fall_.at) > kPitWide) return void(fall_.asks = false);
     if (fall_.pit.state() != PitSearch::State::Searching) {
         if (wish < 0.5f || !motion_.grounded || (fall_.tried += kStep) < (fall_.known ? kTriesAfterFall : kTriesAtAll)) return;
@@ -334,12 +365,16 @@ void Game::stepFall(float wish) {
     }
     if (fall_.pit.step([&](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }) == PitSearch::State::Searching) return;
     fall_.asks = false;
-    if (!caught()) return;
+    if (!caught()) {
+        // What seemed to be of help may be gone, or be of none: he asks again if he is still there.
+        if (fall_.pit.state() == PitSearch::State::Pit) fall_.asks = true, fall_.tried = kTriesAfterFall - kTriesAtAll;
+        return;
+    }
     const Vec3 here = motion_.feet;
     const auto inside = [&](Vec3 p) { return length(p - here) < kPitWide && std::fabs(p.z - here.z) < 100; };
     earlier_.erase(std::remove_if(earlier_.begin(), earlier_.end(), [&](const SafePlace& p) { return inside(p.at); }), earlier_.end());
     if (fall_.known && !inside(fall_.from.at)) safePlace_ = fall_.from.at, safeYaw_ = fall_.from.yaw, safeOn_ = fall_.from.on, safeLocal_ = fall_.from.local;
-    else safePlace_ = here, leaveDeadlyPlace();
+    else if (!onwards(fall_.pit.reached())) safePlace_ = here, leaveDeadlyPlace();
     if (const Entity* on = world_->get(safeOn_); on && on->present()) safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
     lately_.clear(), staysShut_.forget();
     placePlayer(safePlace_, safeYaw_);
@@ -489,6 +524,11 @@ void Game::step(const GameInput& input) {
     hurt_ = decay(hurt_, 0.8f), hitMark_ = decay(hitMark_, 0.25f), muzzleFlash_ = decay(muzzleFlash_, 0.06f);
     messageFor_ = std::max(0.0f, messageFor_ - kStep);
     if (messageFor_ <= 0) title_.clear(), text_.clear();
+    if (gotFor_ > 0) gotFor_ += kStep;
+    if (messageFor_ <= 0 && !got_.empty()) {
+        if (gotFor_ > 0) got_.clear(), gotHint_.clear(), gotFor_ = 0;
+        else tellGot();
+    }
     show_.update(kStep);
     for (Effect& e : effects_) e.age += kStep;
     effects_.erase(std::remove_if(effects_.begin(), effects_.end(), [](const Effect& e) { return e.age > e.life; }), effects_.end());
@@ -901,7 +941,9 @@ void Game::tendHealth(const GameInput& in) {
 
 void Game::take(size_t i) {
     const Pickup p = pickups_[i];
-    take(std::vector<LootItem>{{p.item, p.count}});
+    const Entity* e = world_->get(p.entity);
+    const std::string own = e ? e->fields.text("sound_pickup") : std::string();
+    take(std::vector<LootItem>{{p.item, p.count}}, own == "NULL" ? std::string() : own);
     log("took " + p.item);
     world_->itemTaken(p.entity);
     pickups_.erase(pickups_.begin() + std::ptrdiff_t(i));
@@ -1630,6 +1672,34 @@ bool Game::telling() const { return !title_.empty() || !text_.empty() || (people
 void Game::message(std::string title, std::string text, float seconds) {
     title_ = std::move(title), text_ = std::move(text);
     messageFor_ = seconds;
+    // What came too soon after it comes again.
+    if (gotFor_ > kGotSeen) got_.clear(), gotHint_.clear();
+    gotFor_ = 0;
+}
+
+void Game::got(const std::string& item, int count, const std::string& hint) {
+    if (count <= 0 || ticks_ == 0) return;
+    // Some is only there for the jobs to count. A vehicle is news, whatever the data says.
+    const Field* d = findItem(*assets_.decls, item);
+    if (d && d->boolean("noPickupMessage") && lowerName(item).rfind("inventory/keys/", 0) != 0) return;
+    const std::string name = itemName(item);
+    if (name.empty()) return;
+    const auto same = std::find_if(got_.begin(), got_.end(), [&](const auto& g) { return g.first == name; });
+    if (same != got_.end()) same->second += count;
+    else got_.emplace_back(name, count);
+    if (!hint.empty()) gotHint_ = hint;
+    if (gotFor_ > 0 || messageFor_ <= 0) tellGot();
+}
+
+void Game::tellGot() {
+    std::string text;
+    const size_t n = got_.size(), shown = n > kGotAtOnce + 1 ? kGotAtOnce : n;
+    // The latest are never left out.
+    for (size_t i = n - shown; i < n; ++i) text += (text.empty() ? "" : ", ") + got_[i].first + (got_[i].second > 1 ? " x" + std::to_string(got_[i].second) : "");
+    if (shown < n) text += " and " + std::to_string(n - shown) + " more";
+    title_.clear(), text_ = gotHint_.empty() ? text : text + ". " + gotHint_;
+    messageFor_ = gotHint_.empty() ? 2 + 0.5f * float(shown) : 7;
+    gotFor_ = kStep;
 }
 
 // ---- What to show.

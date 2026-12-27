@@ -245,8 +245,7 @@ int Game::give(const std::string& item, int count, bool quiet) {
                 break;
             }
     if (taken > 0 && !quiet) {
-        const std::string name = itemName(item);
-        if (!name.empty()) message({}, name + (taken > 1 ? " x" + std::to_string(taken) : ""), 2);
+        got(item, taken);
         sound(isBandage(item) ? "items/health/healthtape_pickup" : "ui/pickup/item", playerFeet());
     }
     return taken;
@@ -303,25 +302,20 @@ std::string Game::whereToBuyFor(const std::string& ammo) const {
     return {};
 }
 
-void Game::take(const std::vector<LootItem>& items) {
-    std::string text, hint;
-    bool bandage = false;
+void Game::take(const std::vector<LootItem>& items, const std::string& own) {
+    bool any = false, bandage = false, money = true;
     for (const LootItem& i : items) {
         const std::string where = ticks_ > 0 ? whereToBuyFor(i.item) : "";
         const int n = give(i.item, i.count, true);
         if (n <= 0) continue;
-        if (!where.empty()) hint = where;
-        bandage |= isBandage(i.item);
-        const std::string name = itemName(i.item);
-        if (!name.empty()) text += (text.empty() ? "" : ", ") + name + (n > 1 ? " x" + std::to_string(n) : "");
+        got(i.item, n, where);
+        any = true, bandage |= isBandage(i.item), money &= sameName(i.item, "inventory/currency/currency_unit");
         log("got " + i.item + " x" + std::to_string(n));
         // A new weapon wants to be tried.
         if (isWeapon(i.item) && ticks_ > 0) selectWeapon(i.item);
     }
-    // News of the mission stay.
-    if (ticks_ == 0 || text.empty()) return;
-    if (title_.empty() || messageFor_ <= 0) message({}, hint.empty() ? text : text + ". " + hint, hint.empty() ? 2.5f : 7.0f);
-    sound(bandage ? "items/health/healthtape_pickup" : "ui/pickup/item", motion_.feet);
+    if (ticks_ == 0 || !any) return;
+    sound(!own.empty() ? own : bandage ? "items/health/healthtape_pickup" : money ? "ui/pickup/money" : "ui/pickup/item", motion_.feet);
 }
 
 bool Game::selectWeapon(const std::string& name) {

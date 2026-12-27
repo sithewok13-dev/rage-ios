@@ -88,6 +88,9 @@ public:
 
     bool boosting() const { return boosting_; }
     float boostLeft() const { return boost_; }  // 0..1
+    // Joints of the body whose pieces have come off it; only the model looks at them.
+    const std::vector<int>& lost() const { return lost_; }
+    void setLost(const std::vector<int>& joints) { if (lost_ != joints) lost_ = joints; }
     void setBoost(float left) { boost_ = clampf(left, 0, 1); }
     float throttle() const { return throttle_; }  // what the engine does, 0..1
     bool braking() const { return braking_; }
@@ -194,6 +197,7 @@ private:
     std::vector<Wheel> wheels_;
     std::vector<SphereContact> found_;
     std::vector<Contact> contacts_;
+    std::vector<int> lost_;
     float steer_ = 0, previousSteer_ = 0, throttle_ = 0, boost_ = 1, sinceBoost_ = 1e9f, scraping_ = 0, sinceCrash_ = 1e9f;
     bool boosting_ = false, boostSpent_ = false, braking_ = false, recoverHeld_ = false, triedAhead_ = false, triedBack_ = false;
     float airborne_ = 0, fall_ = 0;

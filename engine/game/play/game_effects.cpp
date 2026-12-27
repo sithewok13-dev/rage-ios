@@ -63,14 +63,15 @@ void Game::impact(const TraceHit& hit, bool quiet, bool mark) {
         effects_.push_back({Effect::Kind::Spark, hit.position + hit.normal, hit.normal, 0, 0.07f, 6});
     }
     if (!mark) return;
-    if (hole != kNone) return show_.mark(hole, hit.position, hit.normal, looks(7, 10), 60, looks(0, 6.28f));
+    if (hole != kNone) return void(show_.mark(hole, hit.position, hit.normal, looks(7, 10), 60, looks(0, 6.28f)));
     marks_.push_back({Effect::Kind::Mark, hit.position + hit.normal * 0.3f, hit.normal, 0, 0, 3.2f});
     if (marks_.size() > 48) marks_.pop_front();
 }
 
 void Game::leaveMark(const std::string& material, Vec3 at, float size) {
     TraceHit ground;
-    if (solids_ && size > 0 && solids_->trace(at + Vec3{0, 0, 20}, at - Vec3{0, 0, 120}, 1, ground)) show_.mark(assets_.particles.mark(material), ground.position, ground.normal, size, 60, looks(0, 6.28f));
+    if (!solids_ || !(size > 0) || !solids_->trace(at + Vec3{0, 0, 20}, at - Vec3{0, 0, 120}, 1, ground)) return;
+    if (Sprite* s = show_.mark(assets_.particles.mark(material), ground.position, ground.normal, size, 60, looks(0, 6.28f)); s && size > 80) layOnGround(*s);
 }
 
 void Game::throwCase(const WeaponDef& w, Vec3 at, Vec3 way, Vec3 along) {
@@ -122,6 +123,23 @@ bool Game::burst(const std::string& effect, Vec3 at) {
     return def != nullptr;
 }
 
+void Game::layOnGround(Sprite& s) const {
+    constexpr int kRow = 6;
+    Vec3 x, y;
+    sidesOnSurface(s, x, y);
+    const float reach = std::max(length(x), length(y)) * 0.5f;
+    auto over = std::make_shared<std::vector<Vec3>>();
+    for (int j = 0; j < kRow; ++j)
+        for (int i = 0; i < kRow; ++i) {
+            Vec3 p = s.position + x * (float(i) * 2 / (kRow - 1) - 1) - y * (float(j) * 2 / (kRow - 1) - 1);
+            TraceHit hit;
+            // Not up a wall, and over the edge of a roof it goes straight on.
+            if (solids_->trace(p + Vec3{0, 0, reach}, p - Vec3{0, 0, reach}, 1, hit) && hit.normal.z > 0.4f) p = hit.position;
+            over->push_back(p);
+        }
+    s.over = std::move(over);
+}
+
 bool Game::burst(Vec3 at, bool big) {
     const auto def = assets_.particles.find(big ? kBigBlast : kBlast);
     if (!def) return false;
@@ -129,7 +147,8 @@ bool Game::burst(Vec3 at, bool big) {
     const bool stands = solids_ && solids_->trace(at + Vec3{0, 0, 12}, at - Vec3{0, 0, 60}, 1, ground);
     show_.start(def, stands ? ground.position + ground.normal : at, stands ? ground.normal : Vec3{0, 0, 1}, big ? 1.5f : 1.0f);
     if (const auto light = assets_.particles.find(kBlastLight)) show_.start(light, at, Vec3{0, 0, 1});
-    if (stands) show_.mark(assets_.particles.mark(kScorch), ground.position, ground.normal, big ? 340.0f : 230.0f, 60, looks(0, 6.28f));
+    if (stands)
+        if (Sprite* s = show_.mark(assets_.particles.mark(kScorch), ground.position, ground.normal, big ? 340.0f : 230.0f, 60, looks(0, 6.28f))) layOnGround(*s);
     return true;
 }
 
@@ -162,29 +181,33 @@ void Game::drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerso
     if (!solids_) return;
     const Vec3 eye = view().eye;
     size_t count = 0;
-    auto shadow = [&](Vec3 feet, Vec3 along, float wide, float dark) {
+    auto shadow = [&](Vec3 feet, Vec3 along, float wide, float dark, float highest) {
         if (count >= kMostShadows || lengthSq(feet - eye) > kShadowsWithin * kShadowsWithin) return;
         TraceHit ground;
-        if (!solids_->trace(feet + Vec3{0, 0, 24}, feet - Vec3{0, 0, 60}, 1, ground)) return;
+        if (!solids_->trace(feet + Vec3{0, 0, 24}, feet - Vec3{0, 0, highest}, 1, ground)) return;
         Sprite s;
         s.position = ground.position, s.normal = ground.normal;
         s.size = wide, s.stretch = along, s.shadow = true, s.encoded = true;
-        const float height = clampf((feet.z - ground.position.z) / 60, 0, 1);  // jumping
+        const float height = clampf((feet.z - ground.position.z) / highest, 0, 1);  // jumping
         s.color = {0, 0, 0, dark * (1 - height)};
         s.rect = effectRect(EffectPicture::Soft);
+        if (lengthSq(along) > 0) layOnGround(s);  // vehicles
         frame.sprites.push_back(s);
         ++count;
     };
     for (size_t i = firstPerson; i < lastPerson && i < frame.world.size(); ++i) {
         const DynamicInstance& d = frame.world[i];
-        if (d.jointCount >= 40) shadow({d.transform.m[12], d.transform.m[13], d.transform.m[14]}, {}, 48, 0.85f);
+        if (d.jointCount >= 40) shadow({d.transform.m[12], d.transform.m[13], d.transform.m[14]}, {}, 48, 0.85f, 60);
     }
     std::vector<Car*> cars;
     if (car_) cars.push_back(car_.get());
     for (const auto& p : parts_) p->vehicles(cars);
     for (Car* c : cars) {
-        const Vec3 forward = forwardFromAngles(c->vehicle.yaw(), 0);
-        shadow(c->vehicle.middle() - Vec3{0, 0, 24}, forward * 110, 110, 0.75f);
+        const Aabb& box = c->vehicle.spec().box;
+        const RigidTransform at = c->vehicle.pose(ahead_);  // as it is drawn
+        const Vec3 forward = rotate(at.rotation, {1, 0, 0}), middle = at.translation + rotate(at.rotation, (box.min + box.max) * 0.5f);
+        const float wide = (box.max.y - box.min.y) * 1.8f;
+        shadow(middle - Vec3{0, 0, (box.min.z + box.max.z) * 0.5f}, forward * std::max(1.0f, (box.max.x - box.min.x) * 1.6f - wide), wide, 0.95f, 230);
     }
 }
 

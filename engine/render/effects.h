@@ -103,6 +103,8 @@ struct SpriteQuads {
     std::vector<SpriteBatch> decals, glows, sprites;
     size_t quads() const { return vertices.size() / 4; }
 };
+// Half of the sides of one that lies on a surface, to the right and up.
+void sidesOnSurface(const Sprite& s, Vec3& x, Vec3& y);
 // Turns what is in view into quads. Sprites very near the eye fade out, so that nobody walks into a flat picture.
 // Materials that are out of range or have no texture are skipped, and what `quality` does not allow. The soft shadows
 // of DynamicFrame come before the marks and do not count as such.

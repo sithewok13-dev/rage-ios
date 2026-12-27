@@ -250,12 +250,16 @@ RaceLine::Place RaceLine::at(float s) const {
     return {lerp(a.at, b.at, f), normalize(lerp(a.ahead, b.ahead, f), a.ahead), a.width + (b.width - a.width) * f, a.bend + (b.bend - a.bend) * f};
 }
 
-float RaceLine::project(Vec3 p, float near, float reach) const {
+constexpr float kOtherWay = 400;  // so much further off does a road seem that leads the other way
+
+float RaceLine::project(Vec3 p, float near, float reach, Vec3 facing) const {
     float best = FLT_MAX, s = 0;
     for (size_t i = 0; i < points_.size(); ++i) {
         if (near >= 0 && std::fabs(std::remainder(s_[i] - near, length_)) > reach) continue;
         const size_t k = (i + 1) % points_.size();
-        const float t = along(points_[i].at, points_[k].at, p), d = rage::lengthSq(lerp(points_[i].at, points_[k].at, t) - p);
+        const float t = along(points_[i].at, points_[k].at, p);
+        float d = rage::lengthSq(lerp(points_[i].at, points_[k].at, t) - p);
+        if (dot(points_[i].ahead, facing) < 0) d += kOtherWay * kOtherWay;
         if (d < best) best = d, s = s_[i] + ((k == 0 ? length_ : s_[k]) - s_[i]) * t;
     }
     return s >= length_ ? 0 : s;

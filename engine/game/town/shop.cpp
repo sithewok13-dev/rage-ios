@@ -69,6 +69,9 @@ std::vector<std::string> stockOf(const Merchant& m, const JobLog& jobs, const Pu
     return out;
 }
 
+// Parts are for certificates; what is used up on the road is for dollars.
+static bool isPart(const std::string& item) { return item.rfind("inventory/vehicleupgrades/", 0) == 0; }
+
 double Shop::share() const { return (1 - double(clothesOf(decls_, purse_.items()).discount)) * (1 - double(merchant_.discount)); }
 
 Offer Shop::offer(const Goods& g) const {
@@ -76,10 +79,10 @@ Offer Shop::offer(const Goods& g) const {
     o.goods = g;
     o.have = purse_.count(g.item);
     o.count = std::max(1, std::min(g.bundle, g.most - o.have));  // the last few cost less
-    // Parts are for certificates; what is used up on the road is for dollars.
-    const bool part = g.item.rfind("inventory/vehicleupgrades/", 0) == 0;
+    const bool part = isPart(g.item);
     o.money = part ? kCertificates : kDollars;
     o.cost = std::max(1, int(std::ceil(double(g.price) * o.count / g.bundle * (part ? 1 : share()) - 1e-4)));
+    if (part && g.price == 0) o.cost = 0;
     using State = Offer::State;
     WeaponDef gun;
     if (g.kind == Goods::Kind::Weapon && o.have == 0 && readWeapon(decls_, g.item, gun)) o.rounds = roundsFor(gun, purse_.count);
@@ -111,12 +114,8 @@ std::vector<Offer> Shop::buying() const {
     std::vector<Offer> out;
     Goods g;
     for (const std::string& i : stockOf(merchant_, jobs_, purse_))
-        if (readGoods(decls_, i, g) && g.price > 0 && !g.name.empty()) {
-            Offer o = offer(g);
-            // Nobody can win enough for it as long as the races are closed; see Campaign::makeStory.
-            if (o.state == Offer::State::TooDear && o.money == kCertificates && i.find("/weapons_rocket_launchers") != std::string::npos) continue;
-            out.push_back(std::move(o));
-        }
+        if (readGoods(decls_, i, g) && (g.price > 0 || isPart(g.item)) && !g.name.empty())  // another paint has no price: it is for nothing
+            out.push_back(offer(g));
     return out;
 }
 
@@ -134,9 +133,9 @@ std::vector<Offer> Shop::selling() const {
 bool Shop::buy(const std::string& item) {
     for (const Offer& o : buying()) {
         if (!sameName(o.goods.item, item)) continue;
-        if (o.state != Offer::State::Ok || !purse_.take(o.money, o.cost)) return false;
+        if (o.state != Offer::State::Ok || (o.cost > 0 && !purse_.take(o.money, o.cost))) return false;
         const int got = receive(decls_, purse_, o.goods.item, o.count);
-        if (got <= 0) purse_.give(o.money, o.cost);
+        if (got <= 0 && o.cost > 0) purse_.give(o.money, o.cost);
         return got > 0;
     }
     return false;
