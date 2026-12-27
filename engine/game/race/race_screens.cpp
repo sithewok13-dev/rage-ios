@@ -78,7 +78,7 @@ const char* tabOf(const std::string& key) {
     return key == "inventory/keys/jetter" ? "Quad" : key == "inventory/keys/dunebuster" ? "Buggy" : key == "inventory/keys/cuprino" ? "Cuprino" : "Monarch";
 }
 const char* kindName(CarPart::Kind k) {
-    static const char* const names[CarPart::kKinds] = {"Tires", "Suspension", "Boost", "Engine", "Paint", "Armour", "Grill"};
+    static const char* const names[CarPart::kKinds] = {"Tires", "Suspension", "Boost", "Engine", "Paint", "Armor", "Grill"};
     return names[size_t(k)];
 }
 

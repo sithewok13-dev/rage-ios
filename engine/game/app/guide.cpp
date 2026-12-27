@@ -22,7 +22,7 @@ std::vector<GuidePart> gettingStarted(const std::string& device) {
         {"“This folder cannot be used”", "Choose the folder “RAGE” itself, the one that has “base” in it, and wait until Steam has loaded the whole game."},
         {"“This copy is not complete”", "In Steam: right-click RAGE, Properties, Installed Files, Verify integrity of game files. Then copy again. What is there already is not copied twice."},
         {"No voices, or in another language", "Set RAGE to English in Steam, under Properties, Language, and copy again."},
-        {"A place is grey", "Its pictures are not here yet. “Copy more of the game” in the menu lists every place that is missing, with its file."},
+        {"A place is gray", "Its pictures are not here yet. “Copy more of the game” in the menu lists every place that is missing, with its file."},
         {"Something else", "Choose “Send feedback” under “Help and log”."},
         {"The first steps", ""},
         {"By touch", "Left thumb: walk. Right thumb: look. The buttons on the right shoot, aim, jump and crouch. When you can use something, its button appears."},
@@ -36,7 +36,7 @@ std::vector<GuidePart> gettingStarted(const std::string& device) {
         {"What shops show", "You see ammo and upgrades only for weapons that you own. Sell ammo for weapons that you do not have."},
         {"Before the prison", "Fill up in Wellspring. The next shop is a long way off, in Subway Town."},
         {"Short of money?", "Side jobs pay, 100 to 350 dollars each: look at the job boards, and ask around in Subway Town. Many main jobs pay nothing."},
-        {"Armoured enemies", "Keep Steel, Feltrite and AV2x ammo for them. It does twice the damage to armour."},
+        {"Armored enemies", "Keep Steel, Feltrite and AV2x ammo for them. It does twice the damage to armor."},
         {"Energy cores", "One EMP grenade only switches a core off for a few seconds. Throw two in a row, close to it."},
     };
 }

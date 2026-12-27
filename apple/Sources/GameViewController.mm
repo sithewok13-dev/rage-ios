@@ -1456,7 +1456,7 @@ static NSString* onePassVersion() {
     runlog::line("Missing files:%s", list.c_str());
     __weak GameViewController* weak = self;
     [self showPanel:@"Some files are missing"
-               body:[@"Without these files, parts of this place have a plain colour. To add them, choose “Copy more of the game” in the menu.\n" stringByAppendingString:str(list)]];
+               body:[@"Without these files, parts of this place have a plain color. To add them, choose “Copy more of the game” in the menu.\n" stringByAppendingString:str(list)]];
     [_panel addButton:@"Play" primary:YES action:^{ [weak hidePanel]; }];
 }
 

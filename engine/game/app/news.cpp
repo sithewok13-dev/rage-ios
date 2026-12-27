@@ -7,17 +7,20 @@ const std::vector<News>& news() {
         {0,
          "27 December 2026",
          {
-             "If you copy or choose the wrong files, the app says what they are and what to do.",
+             "The missions in the vault, the prison and the canyon can no longer get stuck where they did.",
+             "Stanley's mail: the arrow knows the jump, and looks further ahead when you drive fast.",
+             "A hint for enemies with a shield.",
+             "Put the wrong files in? The app says what they are and what to do.",
              "This page is new.",
          }},
         {841,
          "27 December 2026",
          {
-             "Stuck? The menu brings you back to the start of the place you are in, or to the place before.",
-             "Vehicles show the armor, spikes and tires you put on them.",
-             "The arrow leads to doors more exactly.",
-             "Open country needs less work to draw.",
-             "Simpler words everywhere in the app.",
+             "Stuck? The menu can take you back to the start of the place you are in, or to the place before.",
+             "Armor, spikes and tires for your car now do something, and you can see them.",
+             "The arrow takes you right up to the sewer doors.",
+             "Much less to draw out in the wasteland, so your phone should stay cooler.",
+             "You now see and hear what you pick up.",
          }},
     };
     return kNews;

@@ -570,7 +570,7 @@ TEST(what_was_not_copied_can_be_copied_later) {
     for (const MenuRow& r : m.rows()) CHECK(r.title != "Copy more of the game");
     f.levels = {"Well", "Town"};
     f.notHere = {{"Well", "virtualtextures/well.pages", "game/wasteland1/well", true, true}, {"Subway Town", "virtualtextures/subway_town.pages", "game/wasteland2/subway_town"},
-                 {"A part of Town", "virtualtextures/a_terrain.pages", "", false, false, false, "That part is grey"}};
+                 {"A part of Town", "virtualtextures/a_terrain.pages", "", false, false, false, "That part is gray"}};
     m.update(f);
     CHECK(m.rows()[size_t(find(m, "Copy more of the game"))].detail.find("2 places are") == 0);
     f.notHere[1].wanted = true;

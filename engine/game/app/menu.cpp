@@ -297,7 +297,7 @@ void Menu::build() {
         add(choice("Resolution", {"Automatic", "Full", "High", "Medium", "Low"}, int(settings_.picture), [](Settings& s, int i) { s.picture = Picture(i); },
                    "Automatic: as sharp as your device can do smoothly"));
         add(choice("Effects", {"Low", "Medium", "High"}, int(settings_.detail), [](Settings& s, int i) { s.detail = Detail(i); },
-                   "Smoke, fire, marks, shadows and colours. Choose Low if the device gets hot"));
+                   "Smoke, fire, marks, shadows and colors. Choose Low if the device gets hot"));
         add(toggle("Smoke and fire in places", settings_.places, [](Settings& s, bool on) { s.places = on; }, "What always burns, smokes or drips there. Off is faster"));
         add(choice("Skip what walls hide", {"Automatic", "On", "Off"}, int(settings_.walls), [](Settings& s, int i) { s.walls = Walls(i); },
                    "It looks the same. Automatic chooses what is faster on this device"));
@@ -382,7 +382,7 @@ void Menu::build() {
         title_ = "Places";
         for (size_t i = 0; i < facts_.levels.size(); ++i) {
             const bool away = std::any_of(facts_.notHere.begin(), facts_.notHere.end(), [&](const MenuFacts::Place& p) { return !p.map.empty() && p.title == facts_.levels[i]; });
-            add(action(facts_.levels[i], Do::Level, away ? "Not on this device yet: it will be grey" : ""));
+            add(action(facts_.levels[i], Do::Level, away ? "Not on this device yet: it will be gray" : ""));
             rows_.back().command.number = int(i);
         }
         add(action("Test level (built in)", Do::TestLevel));
@@ -460,6 +460,7 @@ void Menu::build() {
         title_ = "Help and log";
         if (!facts_.version.empty()) add(action(facts_.version, Do::CopyVersion, facts_.copied ? "Copied" : "Tap to copy"));
         if (!news().empty()) add(opens("New in this version", MenuPage::News));
+        add(text("Updating", "Install a new version over this one. If you delete the app first, your saved games and the game files are gone."));
         add(opens("Getting started", MenuPage::Guide));
         add(action("Send feedback", Do::Feedback, "What you write, the version, the device, the place in the game and the log, but not who you are. You choose where it goes"));
         MenuRow m = action("Show measurements", Do::Measurements, "For experts: speed and memory, on top of the picture");
