@@ -26,6 +26,7 @@ struct Settings {
     float echo = 1;          // of rooms
     bool subtitles = true;
     bool hints = true;  // for new players: which button does what
+    bool help = true;   // for who falls again and again in the same place
     // Picture.
     int framesPerSecond = 60;  // 30, 60 or 120
     Picture picture = Picture::Automatic;

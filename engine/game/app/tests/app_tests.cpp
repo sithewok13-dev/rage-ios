@@ -124,9 +124,9 @@ TEST(difficulty_changes_while_playing) {
         r.run(1 / 60.0);
         return before - r.game->hud().health;
     };
-    r.game->tune(0.5f, 0, 0);
+    r.game->tune(0.5f, 0, 0, true);
     CHECK_NEAR(lost(), 5, 0.1);
-    r.game->tune(1.5f, 0, 3);
+    r.game->tune(1.5f, 0, 3, true);
     CHECK_NEAR(lost(), 15, 0.1);
     CHECK(r.game->skill() == 3);
 }

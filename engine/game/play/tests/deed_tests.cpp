@@ -101,9 +101,9 @@ TEST(places_count_once_and_the_end_by_its_difficulty) {
     CHECK(r.at(1).done && r.at(0).done);
     // Easier for a while: that is what counts.
     r.run(1.5);
-    r.game->tune(1, 0, 1);
+    r.game->tune(1, 0, 1, true);
     r.run(1.5);
-    r.game->tune(1, 0, 3);
+    r.game->tune(1, 0, 3, true);
     r.run(1.5);
     hit("done");
     CHECK(r.at(2).done && !r.at(3).done && r.deeds.count("RAGE_STAT_GAME_COMPLETED") == 1);

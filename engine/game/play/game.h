@@ -69,6 +69,7 @@ struct GameOptions {
     uint32_t seed = 1;
     float damageToPlayer = 1;  // difficulty
     int skill = 1;             // which of the values that the data gives by difficulty: 0 easy .. 3 nightmare
+    bool help = true;          // for who falls again and again in the same place
     float aimAssist = 0;       // radians; shots this close to a bandit bend towards it. For touch and sticks
     bool trace = false;        // keep a log of events; see Game::log
     std::optional<Inventory::State> inventory;  // what the player brings along; otherwise what the level gives
@@ -205,7 +206,7 @@ public:
     // After dying: stand up at the last safe place. Also happens by itself after a moment or on fire.
     void respawn();
     // The settings while the game goes on. `skill` counts for enemies that appear from now on.
-    void tune(float damageToPlayer, float aimAssist, int skill) { options_.damageToPlayer = damageToPlayer, options_.aimAssist = aimAssist, options_.skill = skill; }
+    void tune(float damageToPlayer, float aimAssist, int skill, bool help) { options_.damageToPlayer = damageToPlayer, options_.aimAssist = aimAssist, options_.skill = skill, options_.help = help; }
     int skill() const { return options_.skill; }
 
     Phase phase() const { return phase_; }
@@ -569,6 +570,7 @@ private:
     void findCar();
     void arriveByCar();
     bool onFootHere() const;  // on a trip without vehicles
+    void fetchCar();  // to the road near who wakes up on foot far away from it
     void readyCar(bool turn);  // sees to it that one can drive off from where it is; `turn`: the way to go is ahead
     void enterCar();
     bool leaveCar();
@@ -763,6 +765,14 @@ private:
     bool begins_ = false;
     void stepFall(float wish);
     bool caught() const;
+    bool nothingHelps(Aabb pit, float around) const;  // that can be used, climbed or moved
+    // Whoever has got into a gap that he does not get out of again is put beside it.
+    struct Wedged {
+        Vec3 at;
+        float tried = 0;  // seconds of wanting to get away from there
+        WedgeSearch search;
+    } wedged_;
+    void stepWedged(float wish);
     std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {
         Vec3 feet;
@@ -774,11 +784,22 @@ private:
     WayOutSearch outSearch_;     // for the next ones
     uint64_t searchOut_ = 0;     // not again before this tick
     VainTries tries_;            // to get on, on foot in open country
+    Vec3 walledAt_;              // where a wall right before him was reason enough to look for one, and how often
+    int walledTimes_ = 0;
+    std::optional<Vec3> obstacle_;  // that it leads round
     bool outOfShed_ = false;     // what wayOut_ is for; else it leads round something
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
     int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred
     bool stirred_ = false;  // has walked or jumped since he is back
     int fallen_ = 0;                          // times in the same fight
+    // How often in a row he fell about here. From the third time on he finds rounds and bandages on himself, from the fifth
+    // on enemies hurt him less, or whoever comes to a hard fight with nothing left would stay there for good. Not where
+    // it is a contest.
+    int inRow_ = 0;
+    Vec3 fellAt_;
+    static constexpr int kHardPlace = 3, kHarderPlace = 5;
+    bool helped() const;
+    float mercy() const;  // of what enemies do to him
     float safeYaw_ = 0, deadFor_ = 0;
 
     // Mission.

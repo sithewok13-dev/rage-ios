@@ -409,6 +409,34 @@ TEST(who_has_no_round_for_what_has_to_be_shot_finds_some_again) {
     }
 }
 
+// The only ones lie beyond the gate that the shot is to open.
+TEST(who_gets_to_no_rounds_at_all_finds_a_last_magazine) {
+    Trip t;
+    twoRooms(t.rig.assets.nav);
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -255, 0}, {20, 60, 300}}, {{-20, -2000, 0}, {20, -345, 300}}, {{-20, 60, 0}, {20, 340, 50}}, {{-20, 460, 0}, {20, 2000, 300}}}));
+    const std::string crate = "clipModelInfo = { clipModelName = \"test/crate\"; }";
+    t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + entity("far", "idDynamicEntity", at(0, 400, 0) + "solid = true; " + crate) +
+             entity("near", "idDynamicEntity", at(0, -300, 0) + "solid = true; " + crate) +
+             entity("beyond", "idProp_Moveable", at(300, -100, 20) + "inventoryDecl = \"ammo/a\"; inventoryCount = 6;") + entity("off", "idTarget_Hide", "targets = { num = 2; item[0] = \"near\"; item[1] = \"far\"; }") +
+             entity("gas", "idProp_Breakable", at(400, 160, 0) + "explodes = true; health = 20; clipModelInfo = { type = \"CLIPMODEL_BOX\"; size = { x = 60; y = 60; z = 100; } } " + target("off"));
+    CHECK(t.enter());
+    World& w = t.game().world();
+    w.applyJob("m", JobState::Accepted);
+    t.game().give("weapon/pistol", 1);
+    const auto left = [&] {
+        int n = t.game().inventory().count("ammo/a");
+        for (const Inventory::Weapon& g : t.game().inventory().weapons()) n += g.clip;
+        return n;
+    };
+    if (left() > 0) t.game().spend("ammo/a", left());
+    t.game().placePlayer({-300, 200, 1}, 0);
+    t.rig.run(20);
+    CHECK(left() > 0 && left() <= t.game().gun().def().clipSize && t.rig.logged("a last magazine") == 1);
+    CHECK(t.game().wayOpener() == w.find("gas")->id);
+}
+
 // A machine shows what it has made while its hatch is still shut. What stands about does not matter, nor what holds the thing.
 TEST(nobody_takes_a_thing_through_a_shut_hatch) {
     for (const bool hatch : {true, false}) {
@@ -598,6 +626,35 @@ TEST(a_vehicle_needs_its_key_and_stays_where_it_was_left) {
     t.campaign.story().goTo(kTown, "back");
     t.campaign.leave(t.game());
     CHECK(t.enter() && t.game().car() && length(t.game().car()->vehicle.position() - parked) < 5);
+}
+
+TEST(who_wakes_up_far_from_the_vehicle_finds_it_near) {
+    for (const bool own : {true, false}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-12000, -2000, -50}, {3000, 2000, 0}}}));
+        t.rig.assets.roads.build({{"road", {{{-300, 300, 0}}, {{-5000, 300, 0}}, {{-11000, 300, 0}}}}});
+        CHECK(t.enter());
+        if (own) {
+            t.campaign.story().give(kKey, 1);
+            t.game().placePlayer({-300, 85, 0}, -kPi / 2);
+            t.press(&GameInput::use);
+            t.rig.run(1);
+            t.press(&GameInput::use);
+            CHECK(!t.game().driving());
+        }
+        const Vec3 left = t.game().car()->vehicle.position();
+        t.game().placePlayer({-9000, 0, 1}, 0);
+        t.rig.run(3, forward());
+        t.rig.run(60);
+        t.game().world().damage(t.game().world().player(), 1000, kNoEntity);
+        t.rig.run(1);
+        CHECK(!t.game().playerAlive());
+        for (int i = 0; i < 100 && !t.game().playerAlive(); ++i) t.rig.run(0.1);
+        t.rig.run(1);
+        const Vec3 car = t.game().car()->vehicle.position(), feet = t.game().playerFeet();
+        CHECK(own ? length(car - feet) < 1600 : length(car - left) < 50);
+        CHECK(length(feet - Vec3{-9000, 0, 0}) < 1000);
+    }
 }
 
 TEST(what_bars_the_way_during_a_fight_does_not_outlast_the_visit) {
