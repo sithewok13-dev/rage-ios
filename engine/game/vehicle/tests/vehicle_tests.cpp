@@ -395,6 +395,26 @@ TEST(steering_never_rolls_or_spins) {
     }
 }
 
+// Like a buggy: high, narrow and with the best tyres.
+TEST(good_tyres_do_not_turn_it_over) {
+    Ground g;
+    g.floor(30000);
+    for (const float fast : {900.0f, 1500.0f}) {
+        VehicleSpec s = quad();
+        s.centreOfMass.z = 34, s.maxSpeed = fast;
+        for (WheelSpec& w : s.wheels) w.lateral = CurveTable(2.4f), w.longitudinal = CurveTable(2.4f), w.up = 8, w.radius = 22, w.hub.z = 22;
+        const VehicleGround ground(g.done());
+        Vehicle v(s, ground);
+        CHECK(v.place({}, 0));
+        DriveInput in = go(1);
+        in.engine = true;
+        for (int i = 0; i < 300; ++i) v.step(in);
+        float least = 1;
+        for (int i = 0; i < 1200; ++i) in.steer = i < 600 || i / 20 % 2 ? 1.0f : -1.0f, v.step(in), least = std::min(least, v.up().z);
+        CHECK(least > 0.94f && v.recoveries() == 0);
+    }
+}
+
 TEST(handbrake_turns_faster) {
     Ground g;
     float turned[2];
@@ -803,7 +823,10 @@ TEST(model_follows_the_wheels) {
     }
     VehicleModel model;
     std::string error;
+    m.vertices.resize(3), m.weights.resize(3);
+    for (auto& w : m.weights) w.joints[0] = uint8_t(bars), w.weights[0] = 255;
     CHECK(model.use(m, spec, error));
+    CHECK(model.carries(bars) && !model.carries(root) && !model.carries(-1) && !model.carries(99));
     for (size_t i = 0; i < 4; ++i) CHECK(length(spec.wheels[i].hub - quad().wheels[i].hub) < 0.01f);
 
     Ground g;

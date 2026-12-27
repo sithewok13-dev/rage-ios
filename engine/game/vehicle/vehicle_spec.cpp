@@ -1,5 +1,7 @@
 #include "engine/game/vehicle/vehicle_spec.h"
 
+#include <algorithm>
+
 #include "engine/formats/resources.h"
 
 namespace rage::game {
@@ -36,6 +38,50 @@ DeclLibrary::Reader declReader(const GameData& game) {
     };
 }
 
+namespace {
+const Field* armourEdit(DeclLibrary& decls, const char* type, const std::string& name) {
+    const Field* d = name.empty() ? nullptr : decls.find(type, name);
+    return d ? d->child("edit") : nullptr;
+}
+}  // namespace
+
+std::vector<std::string> piecesOf(DeclLibrary& decls, const std::string& item) {
+    std::vector<std::string> all;
+    if (lowerName(item).compare(0, 23, "inventory/vehiclearmor/") != 0) return all;
+    if (const Field* kit = armourEdit(decls, "vehiclearmorkit", item)) all = kit->names("armorItemDecls");
+    else all.push_back(item);
+    for (size_t i = 0; i < all.size() && all.size() < 64; ++i)
+        if (const Field* a = armourEdit(decls, "vehiclearmor", all[i]))
+            for (std::string& child : a->names("childItem")) all.push_back(std::move(child));
+    for (std::string& name : all) name = lowerName(name);
+    return all;
+}
+
+std::vector<std::string> wornBy(DeclLibrary& decls, const std::string& entityDef) {
+    std::vector<std::string> out;
+    const Field* def = armourEdit(decls, "entitydef", entityDef);
+    for (const Field* i : def ? def->list("startingInventory") : std::vector<const Field*>())
+        for (std::string& piece : piecesOf(decls, i->text("inventoryDecl")))
+            if (out.size() < 64 && std::find(out.begin(), out.end(), piece) == out.end()) out.push_back(std::move(piece));
+    return out;
+}
+
+void dress(DeclLibrary& decls, VehicleSpec& spec) {
+    spec.bare.clear();
+    std::vector<std::string> on;
+    const auto jointOf = [&](const std::string& piece) {
+        const Field* a = armourEdit(decls, "vehiclearmor", piece);
+        return a ? lowerName(a->text("vehicleJointName")) : std::string();
+    };
+    for (const std::string& piece : spec.worn) on.push_back(jointOf(piece));
+    const Field* def = armourEdit(decls, "entitydef", spec.entityDef);
+    for (const Field* i : def ? def->list("detachableItemsBaseList") : std::vector<const Field*>())
+        for (const std::string& piece : piecesOf(decls, i->text("decl")))
+            if (std::string joint = jointOf(piece); !joint.empty() && spec.bare.size() < 256 && std::find(on.begin(), on.end(), joint) == on.end() &&
+                                                    std::find(spec.bare.begin(), spec.bare.end(), joint) == spec.bare.end())
+                spec.bare.push_back(std::move(joint));
+}
+
 bool readVehicleSpec(DeclLibrary& decls, const DeclLibrary::Reader& text, const std::string& entityDef, VehicleSpec& out, std::string& error) {
     VehicleSpec s;
     s.entityDef = entityDef;
@@ -61,7 +107,9 @@ bool readVehicleSpec(DeclLibrary& decls, const DeclLibrary::Reader& text, const 
         return value > 0 && value < 1e6 ? float(value) : fallback;
     };
     s.clipModel = v->text("body.model");
-    s.maxSpeed = positive(*v, "maxSpeed", 55) * kMilesPerHour;
+    // The decls leave out what is as in the program. Those without a top speed, the Monarch among them, have gears up to
+    // 110 and 120, and the others none that ends below it, so that must be 100.
+    s.maxSpeed = positive(*v, "maxSpeed", 100) * kMilesPerHour;
     s.brake = positive(*v, "brakeForce", s.brake);
     s.handbrake = positive(*v, "handBrakeForce", s.handbrake);
     s.handbrakeGrip = clampf(positive(*v, "handbrakeFrictionScale", s.handbrakeGrip), 0.05f, 1);
@@ -96,6 +144,7 @@ bool readVehicleSpec(DeclLibrary& decls, const DeclLibrary::Reader& text, const 
                 w.levers.push_back({joint, l->text("direction") == "DIR_ALIGN_TO" ? l->text("alignToJoint") : std::string()});
         s.wheels.push_back(std::move(w));
     }
+    s.worn = wornBy(decls, entityDef), dress(decls, s);
     if (s.wheels.size() < 3) return error = entityDef + ": has no wheels", false;
 
     VehicleSpec::Sounds& o = s.sounds;

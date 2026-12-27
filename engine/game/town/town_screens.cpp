@@ -194,7 +194,7 @@ protected:
     std::string nothing(const std::string& tab) const override {
         return tab == "sell" ? "You have nothing that " + (name_.empty() ? "the shop" : name_) + " would buy." : (name_.empty() ? "The shop" : name_) + " has nothing to sell now.";
     }
-    static std::string price(const Offer& o) { return o.money == kCertificates ? std::to_string(o.cost) + (o.cost == 1 ? " certificate" : " certificates") : dollars(o.cost); }
+    static std::string price(const Offer& o) { return o.cost == 0 ? "free" : o.money == kCertificates ? std::to_string(o.cost) + (o.cost == 1 ? " certificate" : " certificates") : dollars(o.cost); }
 
     std::vector<Line> lines(const std::string& tab) override {
         const bool buy = tab == "buy";
@@ -220,6 +220,26 @@ protected:
         }
         return out;
     }
+    // What one gets on top of it: rounds with a gun, parts with a plan. See receive().
+    std::string alongWith(const std::string& item) const {
+        const Field* e = findGoods(decls_, item);
+        std::vector<std::pair<std::string, int>> all;
+        const auto add = [&](const std::string& more, int n) {
+            Goods g;
+            if (n <= 0 || !readGoods(decls_, more, g) || g.name.empty()) return;
+            const std::string name = clean(text_(g.name));
+            const auto same = std::find_if(all.begin(), all.end(), [&](const auto& x) { return x.first == name; });
+            if (same != all.end()) same->second += n;
+            else all.emplace_back(name, n);
+        };
+        if (e)
+            for (const std::string& more : e->names("giveItemsOnReceive")) add(more, 1);
+        if (e)
+            for (const Field* more : e->list("giveItemsOnRecieveWithCount")) add(more->text("item"), int(clampf(float(more->number("count", 1)), 0, 9999)));
+        std::string text;
+        for (const auto& [name, n] : all) text += (text.empty() ? "" : ", ") + name + times(n);
+        return text;
+    }
     const Offer* offer(const std::string& item) const {
         for (const Offer& o : offers_)
             if (o.goods.item == item) return &o;
@@ -232,12 +252,13 @@ protected:
         a.picture = o->goods.icon, a.title = clean(text_(o->goods.name)), a.text = clean(text_(o->goods.description));
         using State = Offer::State;
         if (!o->goods.once) a.facts.push_back({"You have", std::to_string(o->have) + (o->goods.most < 9999 ? " of " + std::to_string(o->goods.most) : ""), Tone::Plain, ""});
+        if (const std::string more = tab == "buy" ? alongWith(line) : std::string(); !more.empty()) a.facts.push_back({"Comes with", more, Tone::Good, ""});
         const std::string for_ = (o->count > 1 ? std::to_string(o->count) + " for " : "for ") + price(*o);
         if (tab == "buy") {
-            if (o->state == State::Owned) a.note = "You have it already";
+            if (o->state == State::Owned) a.note = o->cost == 0 && o->money == kCertificates ? "You have it. The garage puts it on" : "You have it already";
             else if (o->state == State::Full) a.note = "You cannot carry more";
             else if (o->state == State::TooDear) a.note = o->money == kCertificates ? "Win more certificates in races" : "Not enough money";
-            a.actions.push_back({"buy", "Buy " + for_, "A", o->state == State::Ok});
+            a.actions.push_back({"buy", (o->cost == 0 ? "Take it" : "Buy " + for_), "A", o->state == State::Ok});
         } else {
             a.actions.push_back({"sell", "Sell " + for_, "A", true});
             if (o->have > o->count) a.actions.push_back({"all", "Sell all", "X", true});

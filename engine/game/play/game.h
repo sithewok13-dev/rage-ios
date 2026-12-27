@@ -612,7 +612,9 @@ private:
     Vec2 sway() const;  // yaw and pitch that an unsteady hand adds
     const std::string& handsAlias(const std::string& alias) const;  // as this weapon calls it
     const Entity* container(Vec3 eye, Vec3 ahead) const;
-    void take(const std::vector<LootItem>& items);
+    void take(const std::vector<LootItem>& items, const std::string& own = {});  // own: how it sounds to pick that up
+    void got(const std::string& item, int count, const std::string& hint = {});  // tells it, as soon as nothing else is told
+    void tellGot();
     void shareRounds(std::vector<LootItem>& items);
     std::string whereToBuyFor(const std::string& ammo) const;  // a hint, if these are the first rounds for a gun that is not there yet
     void handle(const Event& e);
@@ -869,6 +871,9 @@ private:
         float seconds;
     };
     std::deque<News> news_;
+    std::vector<std::pair<std::string, int>> got_;  // what is told as things received, or is yet to be, by name
+    std::string gotHint_;
+    float gotFor_ = 0;  // how long that has been on the screen; 0: not yet
     std::set<std::string> opened_, searched_;  // containers and bodies, by name
     bool saveWish_ = false;
     float sinceSave_ = 0, health_ = 0;  // health_: brought along; 0 for all of it
