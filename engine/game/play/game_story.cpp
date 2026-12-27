@@ -1570,8 +1570,9 @@ bool Game::lend(const std::string& vehicle, Vec3 at, float yaw) {
 void Game::readyCar(bool turn) {
     Vehicle& v = car_->vehicle;
     solids_->near(v.position(), 1200, car_->ground.placed);
-    if (v.makeRoom()) turn = true, log("the vehicle has room now");
-    if (assets_.roads.empty() || (!turn && v.freeAhead())) return;
+    const bool wedged = v.wedged();
+    if (assets_.roads.empty() && wedged && v.makeRoom()) log("the vehicle has room now");
+    if (assets_.roads.empty() || (!turn && !wedged && v.freeAhead())) return;
     Vec3 to = v.position() + v.forward() * 3000;
     if (options_.story)
         if (const Objective o = options_.story->objective(*world_); o.hasPlace) to = o.place;
@@ -1585,8 +1586,12 @@ void Game::readyCar(bool turn) {
         if (!car_->driven && flat(at, motion_.feet) < 200) continue;
         float z = at.z;
         if (!floorAt(at + Vec3{0, 0, 60}, z)) continue;
-        if (v.moveTo({at.x, at.y, z}, std::atan2(d.y, d.x))) return log("the vehicle stands on the road");
+        if (v.moveTo({at.x, at.y, z}, std::atan2(d.y, d.x))) {
+            if (wedged) v.beginHere();
+            return log("the vehicle stands on the road");
+        }
     }
+    if (wedged && v.makeRoom()) log("the vehicle has room now");
     for (const RoadPoint& p : way)
         if (flat(p.position, was) > 400) {
             if (v.face(std::atan2(p.position.y - was.y, p.position.x - was.x))) log("the vehicle faces the way");

@@ -104,6 +104,8 @@ public:
     // For where it was left, once everything that stands there is known: out of what it is in, to where it can drive
     // off; `plenty`: to where there is room on all sides. True if that moved it.
     bool makeRoom(bool plenty = false);
+    bool wedged() const { return room({centre_, rotation_}) == Room::None; }  // that is when makeRoom() looks for a place, which may take long
+    void beginHere() { start_ = {centre_, rotation_}, safe_.clear(); }  // forgets where it was before
     // Turns it on the spot about that way, if it fits and has room ahead then.
     bool face(float yaw);
     // Stands it there, if it fits and has room on all sides.
