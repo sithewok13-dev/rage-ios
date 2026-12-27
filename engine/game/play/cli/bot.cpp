@@ -537,7 +537,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         }
         if (strafeFor_ <= 0) strafe_ = -strafe_, strafeFor_ = 0.9f;
         in.right = strafe_ * 0.8f;
-        if (length(d) < 220) in.forward = -1;
+        if (length(d) < (able && enemy && enemy->eye().z - enemy->feet().z > 120 ? 450 : 220)) in.forward = -1;  // the large ones reach far
         // Not over an edge.
         const Vec3 side{std::sin(game_.yaw()), -std::cos(game_.yaw()), 0}, ahead{std::cos(game_.yaw()), std::sin(game_.yaw()), 0};
         const auto room = [&](Vec3 way) { return length(game_.assets().nav.walkStraight(feet, feet + way * 45).end - feet) > 30; };

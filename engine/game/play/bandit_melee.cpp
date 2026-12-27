@@ -12,6 +12,7 @@ constexpr float kStopShort = 40;       // where a leap or lunge comes to an end
 // Guesses. The large ones lash out with one arm after the other, and as wide as they hit here, one step could catch
 // all of them at once: more than anybody survives.
 constexpr float kLarge = 100, kBetweenBlows = 0.4f;
+constexpr float kPush = 0.15f, kPushUp = 110;  // guesses: inches per second for each unit of the data
 constexpr float kBlowWidth = 32;       // of the player and what hits him together; as generous as it has to be to feel fair
 constexpr float kStepIn = 58, kStepInSpeed = 150;  // gets this close while it swings
 constexpr float kMovingBlow = 110;     // lunges from further away than this
@@ -113,12 +114,12 @@ void Bandit::readBlows(Game& game) {
             b.a = skeleton.find(parameter(0)), b.b = parameter(1).empty() ? -1 : skeleton.find(parameter(1));
             // A bare fist or foot.
             b.blunt = punch || kick;
-            if (punch) b.damage = traits_.punch;
-            if (kick) b.damage = traits_.kick;
+            if (punch) b.damage = traits_.punch, b.push = traits_.punchPush;
+            if (kick) b.damage = traits_.kick, b.push = traits_.kickPush;
         }
         for (const auto& p : e.parameters)
             if (starts(lowerName(p.second), "damage/"))
-                if (const float d = damageOf(*game.assets().decls, p.second); d > 0) b.damage = d;
+                if (const float d = damageOf(*game.assets().decls, p.second); d > 0) b.damage = d, b.push = pushOf(*game.assets().decls, p.second);
         blows_.push_back(std::move(b));
     }
     if (stretchTo_ <= stretchFrom_) stretchFrom_ = stretchTo_ = -1;
@@ -199,11 +200,14 @@ void Bandit::strike(Game& game, float dt) {
         for (Blow& b : blows_) {
             last = std::max(last, b.until);
             if (b.landed || now < b.from || now > b.until || !foe_.alive) continue;
-            if (eyeHeight_ > kLarge && lastBlow_ >= 0 && strikeFor_ - lastBlow_ < kBetweenBlows) continue;
+            if (eyeHeight_ > kLarge && lastBlow_ >= 0 && (leaps_ || strikeFor_ - lastBlow_ < kBetweenBlows)) continue;  // and a leap lands once
             const HitBox* box = nullptr;
             if (!lands(game, b, box)) continue;
             b.landed = true, lastBlow_ = strikeFor_;
             hit(b.damage > 0 ? b.damage : strikeDamage_, box);
+            // The large ones throw him back, out of the way of what comes next.
+            if (eyeHeight_ > kLarge && b.push > 0 && foe_.isPlayer && !foe_.spot)
+                game.knock((flat(d) > 1 ? Vec3{d.x, d.y, 0} * (1 / flat(d)) : Vec3{std::cos(yaw_), std::sin(yaw_), 0}) * std::min(b.push * kPush, 600.0f) + Vec3{0, 0, kPushUp});
         }
         if (mutant_ && !strikeMoves_ && now < last && flat(d) > kStepIn && std::fabs(d.z) < 60 && traits_.closeMelee > flat(d)) wish_ = Vec3{d.x, d.y, 0} * (kStepInSpeed / flat(d));
     } else if (!struck_ && strikeFor_ > (player_.clip() ? 0.4f * player_.clip()->seconds() : 0.3f)) {

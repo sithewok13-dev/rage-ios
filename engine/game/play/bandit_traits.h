@@ -27,6 +27,7 @@ struct BanditTraits {
     // Chances from 0 to 1: to dive forward when shot at, and to stop for a show of rage or triumph.
     float dives = 0, tauntsHit = 0, tauntsKill = 0, ragesHurt = 0;
     float punch = 0, kick = 0;                    // damage of blows without a weapon; 0: unknown
+    float punchPush = 0, kickPush = 0;            // and how they throw whom they meet
 
     struct Line {
         std::string voiceOver, sound;             // one of the two
@@ -41,6 +42,7 @@ BanditTraits readTraits(DeclLibrary& decls, const Field& edit, const std::string
 
 // Damage of a blow by the name of its decl; 0 if there is none.
 float damageOf(DeclLibrary& decls, const std::string& name);
+float pushOf(DeclLibrary& decls, const std::string& name);  // its knockBack; 0: none
 
 // Whether it fights the player on sight. Characters that belong to nobody do.
 bool hostileToPlayer(DeclLibrary& decls, const Field& edit);
