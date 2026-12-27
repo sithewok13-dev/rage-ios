@@ -51,6 +51,7 @@ LevelEntity toEntity(const DeclNode& def, const DeclNode* layers) {
     const DeclNode* render = entityField(edit, "renderModelInfo");
     e.renderModel = text(render, "model");
     if (e.renderModel == "NULL") e.renderModel.clear();
+    e.customMaterial = text(render, "customMaterial");
     readVec(entityField(render, "scale"), e.scale);
     readVec(entityField(render, "color"), e.color, "rgb");
     const DeclNode* clip = entityField(edit, "clipModelInfo");

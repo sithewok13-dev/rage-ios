@@ -42,6 +42,7 @@ struct LevelEntity {
     std::array<std::array<float, 3>, 3> axis{{{{1, 0, 0}}, {{0, 1, 0}}, {{0, 0, 1}}}};
     std::array<float, 3> scale{{1, 1, 1}};
     std::string renderModel;     // as written; may be empty, "*.md6" (animated) or a .lwo source name
+    std::string customMaterial;  // instead of all that the model has; may be empty
     std::array<float, 3> color{{1, 1, 1}};  // of light shafts and glows
     std::string clipType;        // for example CLIPMODEL_NONE
     std::string clipModel;
