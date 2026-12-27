@@ -161,6 +161,7 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     eyeHeight_ = e.fields.vector("actorConstants.perception.eyeOffset", {0, 0, 90}).z;
     // The whole angle, as settlers have up to 360 of it. Those with none are to be blind for some time, which is not done.
     if (const float view = float(e.fields.number("aiEditable.perception.fieldOfView.value")); view >= 1) halfView_ = radians(std::min(view, 360.0f)) / 2;
+    wanders_ = clampf(float(e.fields.number("aiEditable.movement.wanderRadius")), 0, 2000);
     maxSpeed_ = float(e.fields.number("aiConstants.movement.moveSpeed.maxRange", 260));
     turnRate_ = radians(float(e.fields.number("aiConstants.movement.bodyTurnRate.maxRange", 360)));
     run_ = std::min(kRun, maxSpeed_);
@@ -636,6 +637,25 @@ void Bandit::follow(Game& game, float dt, Vec3 goal, float speed) {
     }
 }
 
+// Goes about near its place until it notices something. How long it stands in between is a guess.
+bool Bandit::wander(Game& game, float dt) {
+    if (wanders_ < 60 || guards_ || stays_ || turret_ || nav(game).empty()) return false;
+    if (stroll_ <= 0) {
+        turnTo(yaw_, dt);
+        if ((strollWait_ -= dt) > 0) return true;
+        strollWait_ = game.random(2, 7);
+        const float a = game.random(-kPi, kPi), far = wanders_ * std::sqrt(game.random(0.05f, 1));
+        const NavHit to = nav(game).nearest(home_ + Vec3{std::cos(a) * far, std::sin(a) * far, 0}, 100);
+        // Only where nothing is between.
+        if (!to || !nav(game).walkStraight(motion_.feet, to.position).reached) return strollWait_ = 0.5f, true;
+        strollTo_ = to.position, stroll_ = 2 * wanders_ / kWalk + 2;
+    }
+    stroll_ -= dt;
+    if (flat(strollTo_ - motion_.feet) < 24) stroll_ = 0;
+    follow(game, dt, strollTo_, kWalk);
+    return true;
+}
+
 // Seen from a stand nobody comes closer or goes away. So he changes his place now and then, as far as his orders let him,
 // and is not behind the same thing for ever.
 bool Bandit::strolls(Game& game, float dt) {
@@ -1022,6 +1042,7 @@ void Bandit::think(Game& game, float dt) {
             return enter(game, State::Chase);
         }
         if (patrol_.empty()) {
+            if (wander(game, dt)) break;
             if (returns_ && flat(home_ - motion_.feet) > 40) return follow(game, dt, home_, guards_ ? std::min(kRun, maxSpeed_) : kWalk);
             turnTo(homeYaw_, dt * 0.4f);
             break;

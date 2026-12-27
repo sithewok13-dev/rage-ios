@@ -195,6 +195,7 @@ private:
     bool charging_ = false;        // goes for the enemy, whatever else it likes
     bool stays_ = false;           // does not give up looking
     bool strolls(Game& game, float dt);
+    bool wander(Game& game, float dt);
     Vec3 strollTo_;
     float stroll_ = 0, strollWait_ = 4;
     bool sniper_ = true;  // on a stand only those whom the level sends as one
@@ -318,6 +319,7 @@ private:
     std::map<std::string, float> harmed_;
     std::string limping_;
     float halfView_ = 1.2f;  // radians to either side, before it is alarmed. Guess where the level does not say
+    float wanders_ = 0;      // so far from its place while it has nothing to do
     std::string running_ = "combat/runforward";
     std::shared_ptr<const MoveTable> moves_;  // may be null
     std::vector<int> moveOf_;                 // by number of the path data's traversal; -1: cannot

@@ -1,5 +1,6 @@
 // The gunner on his mounted gun, and what keeps only some from passing.
 #include "engine/game/play/part.h"
+#include "engine/game/play/tests/floor.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/play/turret.h"
 
@@ -209,5 +210,22 @@ TEST(the_level_says_how_wide_somebody_sees) {
         CHECK(r.start(entity("man", "idAI2", at(0, 700, 0) + facing(1, 0) + "health = 100; " + carries("weapon/pistol") + "aiEditable = { perception = { " + width + " } }")));
         r.run(3);
         CHECK(r.bandit("man").fighting() == seen);
+    }
+}
+
+TEST(who_may_wander_goes_about_near_his_place) {
+    for (const int radius : {0, 256}) {
+        Rig r;
+        r.assets.nav = floorTo(1000);
+        CHECK(r.start(entity("man", "idAI2", at(-900, 0, 0) + facing(-1, 0) + "health = 100; " + carries("weapon/club") + "aiEditable = { movement = { wanderRadius = " + std::to_string(radius) + "; } }")));
+        r.game->placePlayer({1900, 4000, 0}, 0);  // out of his sight
+        float far = 0;
+        for (int i = 0; i < 80; ++i) {
+            r.run(0.5);
+            const Vec3 d = r.bandit("man").feet() - Vec3{-900, 0, 0};
+            far = std::max(far, std::sqrt(d.x * d.x + d.y * d.y));
+        }
+        CHECK(radius ? far > 60 && far < 300 : far < 5);
+        CHECK(!r.bandit("man").fighting());
     }
 }
