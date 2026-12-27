@@ -36,6 +36,7 @@ struct RenderQuality {
     bool fog = true;
     bool glare = true;            // around what shines; three small passes and one over the screen while there is any
     bool thrown = true;           // lights that flicker on the walls: engine/render/thrown.h
+    bool softSmoke = true;        // smoke fades where it meets what is solid; every sample of it is shaded then
     bool reflections = true;      // of floors and walls: engine/render/shine.h
     bool shadows = true;          // the soft ones under what moves
     uint32_t particles = 500;     // most sprites in a frame
@@ -45,7 +46,7 @@ struct RenderQuality {
     // The same without what is the first to go when the device gets warm: ExtraEffects in resolution_scaler.h.
     RenderQuality spared(bool spare) const {
         RenderQuality q = *this;
-        if (spare) q.glare = q.thrown = q.reflections = false;
+        if (spare) q.glare = q.thrown = q.reflections = q.softSmoke = false;
         return q;
     }
     // The same with fewer particles.

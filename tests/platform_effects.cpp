@@ -144,6 +144,23 @@ TEST(sprite_quads) {
     CHECK(q.vertices.empty() && q.decals.empty() && q.sprites.empty());
 }
 
+TEST(smoke_fades_where_it_meets_a_wall) {
+    std::vector<Material> materials(2);
+    materials[0].albedoTexture = materials[1].albedoTexture = 0, materials[0].softDepth = 64;
+    const Mat4 view = viewFromAngles({0, 0, 0}, 0, 0), vp = perspectiveReversedInfinite(radians(65), 1, 0.1f) * view;
+    std::vector<Sprite> in(5);
+    for (Sprite& s : in) s.size = 20, s.material = 0;
+    for (size_t i = 0; i < in.size(); ++i) in[i].position = {100 - float(i) * 10, 0, 0};  // the farthest comes first
+    in[0].soft = in[1].soft = 25, in[3].material = 1, in[4].size = 2;
+    SpriteQuads out;
+    RenderQuality q;
+    buildSprites(in, materials, view, vp, {0, 0, 0}, 0.1f, out, q);
+    CHECK(out.sprites.size() == 4 && out.sprites[0].count == 2 && out.sprites[0].softDepth == 25);
+    CHECK(out.sprites[1].softDepth > 0 && out.sprites[1].softDepth < 64 && out.sprites[2].softDepth == 0 && out.sprites[3].softDepth == 0);
+    buildSprites(in, materials, view, vp, {0, 0, 0}, 0.1f, out, q.spared(true));
+    for (const SpriteBatch& b : out.sprites) CHECK(b.softDepth == 0);
+}
+
 TEST(water_moves_and_mirrors) {
     Material m;
     m.water = 2, m.baseColor = {0.1f, 0.1f, 0.05f, 0.6f}, m.reflection = {0.4f, 0.5f, 0.6f};
@@ -254,7 +271,7 @@ TEST(extra_effects_go_first_and_come_back_late) {
     CHECK(x.add(8, 16, true, false, 1 / 60.0f) && !x.on());
     for (EffectLevel l : {EffectLevel::Low, EffectLevel::High}) {
         const RenderQuality q = RenderQuality::of(l), less = q.spared(true);
-        CHECK(!less.glare && !less.thrown && less.shadows == q.shadows && q.spared(false).glare == (l == EffectLevel::High));
+        CHECK(!less.glare && !less.thrown && !less.reflections && !less.softSmoke && less.shadows == q.shadows && q.spared(false).glare == (l == EffectLevel::High));
     }
 }
 

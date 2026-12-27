@@ -341,6 +341,10 @@ void sidesOnSurface(const Sprite& s, Vec3& x, Vec3& y) {
     if (l > 1e-6f) y = along * (0.5f + high / l), x = cross(y, s.normal) * (half / length(y));
 }
 
+// What Sprite::soft is where nothing is said (guess: about the middle of what the game's particles say), and what is
+// too small to be worth it, both in units.
+constexpr float kUsualSoft = 10, kSmallSprite = 6;
+
 void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material>& materials, const Mat4& view,
                   const Mat4& viewProjection, Vec3 eye, float nearPlane, SpriteQuads& out, const RenderQuality& quality, float fovY) {
     out.vertices.clear(), out.decals.clear(), out.glows.clear(), out.sprites.clear();
@@ -398,7 +402,9 @@ void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material
                 if (alpha <= 0) continue;
             }
             const uint32_t quad = uint32_t(out.quads());
-            if (batches.empty() || batches.back().material != s.material) batches.push_back({s.material, quad, 0, s.material != kNone && materials[s.material].filter, 0, s.material != kNone ? materials[s.material].glare : Glare::None});
+            const bool soft = pass && quality.softSmoke && !s.onLens && s.size > kSmallSprite && s.material != kNone && materials[s.material].softDepth > 0 && !materials[s.material].filter;
+            const float softDepth = !soft ? 0 : s.soft > 0 ? s.soft : kUsualSoft;
+            if (batches.empty() || batches.back().material != s.material || batches.back().softDepth != softDepth) batches.push_back({s.material, quad, 0, s.material != kNone && materials[s.material].filter, softDepth, s.material != kNone ? materials[s.material].glare : Glare::None});
             const size_t row = s.over && pass == 0 ? size_t(std::sqrt(float(s.over->size())) + 0.5f) : 0;
             const bool lies = row > 1 && row * row == s.over->size();
             batches.back().count += lies ? uint32_t((row - 1) * (row - 1)) : 1;

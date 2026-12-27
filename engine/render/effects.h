@@ -95,7 +95,7 @@ struct SpriteBatch {
     uint32_t material;  // or kNone
     uint32_t first, count;  // quads
     bool filter;            // Material::filter
-    float softDepth = 0;    // Material::softDepth, for glows
+    float softDepth = 0;    // Material::softDepth, for glows; Sprite::soft
     Glare glare = Glare::None;  // Material::glare
 };
 

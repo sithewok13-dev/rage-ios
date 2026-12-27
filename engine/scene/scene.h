@@ -125,6 +125,7 @@ struct Sprite {
     Vec4 rect{0, 0, 1, 1};    // the part of the picture: x, y, width, height
     bool shadow = false;      // a soft shadow under something; with a normal
     bool encoded = false;     // the colour is meant for the screen as it is, like those of the game's particles
+    float soft = 0;           // if its material fades in front of what is solid: over so many units, 0 for the usual
     bool onLens = false;      // right before the eyes: never too large or too near to be drawn
     // For a large one with a normal: a square of points, row by row from its top left, where it lies on uneven ground.
     std::shared_ptr<const std::vector<Vec3>> over;
