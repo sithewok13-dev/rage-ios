@@ -196,7 +196,7 @@ Mat4 viewMatrix(const GameView& view);
 class Game {
 public:
     static constexpr float kStandHeight = 88, kCrouchHeight = 50;
-    static constexpr float kHipFov = 90;  // degrees across a 16:9 picture
+    static constexpr float kHipFov = 80;  // degrees across a 16:9 picture; films that end in the player's own view end at this
     enum class Phase : uint8_t { Playing, Cinematic, Dead, Complete };
 
     explicit Game(const GameAssets& assets);
