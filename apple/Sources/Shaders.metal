@@ -350,11 +350,58 @@ fragment half4 tintFragment(Varyings in [[stage_in]], constant MaterialUniforms&
     return half4(c.rgb * c.a, c.a);
 }
 
+// ---- Lights that are thrown on the walls: engine/render/thrown.h ----------------------------------------
+//
+// The far sides of the box of such a light are drawn; what is seen before them tells where in the box it stands.
+
+constexpr sampler clamped(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
+
+struct ThrownVaryings {
+    float4 position [[position]];
+    float3 world;
+    float depth;
+};
+
+vertex ThrownVaryings thrownVertex(uint vid [[vertex_id]], constant packed_float3* corners [[buffer(BufferVertices)]],
+                                   constant FrameUniforms& frame [[buffer(BufferFrame)]]) {
+    ThrownVaryings out;
+    out.world = float3(corners[vid]);
+    out.position = frame.viewProjection * float4(out.world, 1);
+    out.depth = out.position.w;
+    return out;
+}
+
+// Source times what is there, plus what is there times one minus alpha.
+static float4 thrown(ThrownVaryings in, float behind, constant FrameUniforms& frame, constant ThrownUniforms& light,
+                     texture2d<float> picture, texture2d<float> falloff) {
+    const float4 at = float4(frame.eye.xyz + (in.world - frame.eye.xyz) * (behind / max(in.depth, 1e-3f)), 1);
+    const float3 inBox = float3(dot(light.across, at), dot(light.up, at), dot(light.along, at));
+    if (any(inBox < 0) || any(inBox > 1)) return 0;
+    const float4 a = picture.sample(clamped, float2(dot(light.turned[0], at), dot(light.turned[1], at)), level(0));
+    const float4 b = falloff.sample(clamped, float2(inBox.z, 0.5f), level(0));
+    float w = a.w * b.w;
+    if (light.fogged.x > 0 && frame.fog.z > 0) w *= exp2(-clamp(behind - frame.fog.x, 0.0f, frame.fog.y) * frame.fog.z);
+    const float3 c = saturate(a.xyz * b.xyz * light.color.xyz * w);
+    return light.color.w > 0.5f ? float4(1 - c, 1) : float4(c, 0);
+}
+
+fragment float4 thrownFragment(ThrownVaryings in [[stage_in]], float behind [[color(1)]],
+                               constant FrameUniforms& frame [[buffer(BufferFrame)]], constant ThrownUniforms& light [[buffer(BufferMaterial)]],
+                               texture2d<float> picture [[texture(TextureAlbedo)]], texture2d<float> falloff [[texture(TextureOther)]]) {
+    return thrown(in, behind, frame, light, picture, falloff);
+}
+
+fragment float4 thrownFragmentTwoPasses(ThrownVaryings in [[stage_in]], uint sample [[sample_id]],
+                                        texture2d_ms<float, access::read> behind [[texture(TextureBehind)]],
+                                        constant FrameUniforms& frame [[buffer(BufferFrame)]], constant ThrownUniforms& light [[buffer(BufferMaterial)]],
+                                        texture2d<float> picture [[texture(TextureAlbedo)]], texture2d<float> falloff [[texture(TextureOther)]]) {
+    return thrown(in, behind.read(uint2(in.position.xy), sample).r, frame, light, picture, falloff);
+}
+
 // ---- The screen -----------------------------------------------------------------------------------
 //
 // The finished scene comes as a texture and goes to the screen from there. The same as engine/render/screen.cpp.
 
-constexpr sampler clamped(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
 
 struct ScreenVaryings {
     float4 position [[position]];

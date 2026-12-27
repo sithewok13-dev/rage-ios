@@ -19,6 +19,7 @@
 #include "engine/formats/particle_decl.h"
 #include "engine/formats/level.h"
 #include "engine/formats/material.h"
+#include "engine/formats/material_motion.h"
 #include "engine/formats/page_atlas.h"
 #include "engine/formats/texture_packer.h"
 #include "engine/formats/screen_video.h"
@@ -158,6 +159,36 @@ public:
         m.softEdge = true;  // cut hard, thin leaves would vanish in the distance or run together
         m.albedoTexture = pack(std::move(t), "plants", [formats = formats_](const Texture& x) { return compressTexture(x, true, formats); });
         return addMaterial(m);
+    }
+
+    // The pictures of a light that is thrown on the walls, and how it changes. False if its material does not say so.
+    bool throwing(const std::string& name, Vec4 color, ThrownLight& light) {
+        MaterialDecl decl;
+        std::vector<uint8_t> bytes;
+        std::string error;
+        const GameData::Hit hit = game_.find("material", name);
+        if (!hit || !game_.read(hit, bytes, error) || !parseMaterial(name, std::string(text(bytes)), decl)) return false;
+        const std::string* program = decl.program("stageprogram");
+        if (!program || !startsWith(*program, "blendlight")) return false;
+        light.shades = program->find("invfilter") != std::string::npos, light.fogged = program->find("nofog") == std::string::npos;
+        const auto picture = [&](const char* slot, const char* common) {
+            const std::string* image = decl.image(slot);
+            const std::string wanted = image ? *image : common;
+            if (wanted.empty() || startsWith(wanted, "_")) return kNone;
+            const auto [it, fresh] = textures_.try_emplace({"thrown/" + wanted, 0}, kNone);
+            if (fresh) it->second = loadImage(wanted, SurfaceBlend::Alpha, false, false, 0, false);
+            if (it->second == kNone) ++report_.missingTextures;
+            return it->second;
+        };
+        light.picture = picture("lightprojectmap", "lights/squarelight1.tga"), light.falloff = picture("lightfalloffmap", "lights/squarelight1.tga");
+        const MotionTables tables = [&](const std::string& table) {
+            const auto [it, fresh] = tables_.try_emplace(table);
+            const GameData::Hit at = fresh ? game_.find("table", table) : GameData::Hit();
+            if (at && game_.read(at, bytes, error)) it->second = parseMotionTable(text(bytes));
+            return it->second;
+        };
+        light.color = readMotion(decl, "lightcolor", color, tables), light.turn = readMotion(decl, "lightrotation", {}, tables);
+        return true;
     }
 
     // Those of the scene's textures that were added until now are there after this. More may follow, and then another call.
@@ -557,6 +588,7 @@ private:
     std::map<std::tuple<uint32_t, bool, bool>, uint32_t> pageMaterials_;
     std::map<std::string, SurfaceLook> looks_;
     std::map<std::pair<std::string, int>, uint32_t> textures_;
+    std::map<std::string, std::shared_ptr<const MotionTable>> tables_;
     std::map<std::string, uint32_t> waters_;
     TexturePacker packer_;
 };
@@ -1313,6 +1345,13 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         if (material != kNone) report.plants = addPlants(plants, rects, material, out);
     }
     applyMood(game, map, mood, entities, playable, out);
+    for (LevelMood::Thrown& t : mood.thrown) {
+        if (!materials.throwing(t.material, t.color, t.light)) continue;
+        LevelEntity e;
+        e.layers = std::move(t.layers);
+        t.light.there = !t.off && entities.initiallyActive(e);
+        out.thrown.push_back(std::move(t.light));
+    }
     const TexturePacker& packer = materials.finish();
     took("the rest");
     char packed[96];

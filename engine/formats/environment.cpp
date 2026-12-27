@@ -125,6 +125,18 @@ void LevelMood::collect(const LevelEntity& e, const DeclNode* edit) {
     }
     // Others are for one object alone, or throw a picture on the world.
     const std::string_view kind = entityValue(edit, "lightClass");
+    if (kind == "LIGHT_BLENDED_ONLY" && entityValue(edit, "lightType") != "LIGHT_SPOT") {
+        Thrown t;
+        t.material = std::string(entityValue(edit, "lightMaterial"));
+        t.layers = e.layers, t.off = entityValue(edit, "startOff") == "true";
+        t.color = {color.x, color.y, color.z, 1};
+        double alpha;
+        if (parseDeclNumber(entityValue(entityField(edit, "lightColor"), "a"), alpha) && std::fabs(alpha) < 100) t.color.w = float(alpha);
+        t.light.name = e.name, t.light.center = at, t.light.extent = readRadius(edit);
+        std::copy(lamp.axis, lamp.axis + 3, t.light.axis);
+        if (!t.material.empty() && t.light.extent.x > 0.5f && t.light.extent.y > 0.5f && t.light.extent.z > 0.5f && isFinite(at)) thrown.push_back(std::move(t));
+        return;
+    }
     if (!kind.empty() && kind != "LIGHT_DYNAMIC_ONLY") return;
     lamp.center = at, lamp.source = at + to, lamp.color = color;
     lamp.radius = readRadius(edit);

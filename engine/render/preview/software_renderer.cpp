@@ -9,6 +9,7 @@
 #include "engine/render/effects.h"
 #include "engine/render/glare.h"
 #include "engine/render/screen.h"
+#include "engine/render/thrown.h"
 #include "engine/scene/light_field.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -95,6 +96,7 @@ struct RasterTriangle {
     const DecodedTexture* sprite;  // null for ordinary surfaces
     float softDepth;
     Glare glare;
+    uint32_t thrown = kNone;  // of a ThrownDraw
 };
 
 DecodedTexture decode(const Texture& src) {
@@ -401,6 +403,16 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
         return t.get();
     };
 
+    LookBlend place;
+    Look look = p.look ? *p.look : place.update(s.environment, p.eye, 0, p.dynamic);
+    if (p.dynamic && p.dynamic->screen.lookShare > 0) look = mix(look, p.dynamic->screen.look, std::min(p.dynamic->screen.lookShare, 1.0f));
+    std::vector<ThrownDraw> thrown;
+    if (p.mode == ViewMode::Shaded) throwLights(s.thrown, p.dynamic, look, p.quality, p.time, vp, p.eye, p.fovY, thrown);
+    for (const ThrownDraw& t : thrown)
+        for (const uint32_t i : {t.picture, t.falloff})
+            if (i != kNone && !textures[i]) textures[i] = std::make_unique<DecodedTexture>(decode(s.textures[i]));
+    calls += thrown.size();
+
     std::vector<RasterTriangle> tris;
     std::vector<ClipVertex> cv;
     auto addTriangle = [&](const ClipVertex in[3], float nearPlane, bool view, bool mirrored, bool twoSided, uint32_t material, Vec4 tint,
@@ -485,9 +497,23 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                 }
         }
     };
+    auto addThrown = [&] {
+        for (uint32_t i = 0; i < thrown.size(); ++i)
+            for (size_t c = 0; c + 2 < thrown[i].corners.size(); c += 3) {
+                ClipVertex in[3];
+                for (size_t k = 0; k < 3; ++k) {
+                    const Vec3 v = thrown[i].corners[c + k];
+                    in[k].pos = vp * Vec4{v.x, v.y, v.z, 1};
+                    std::fill(in[k].a, in[k].a + kAttribs, 0.0f);
+                }
+                const size_t from = tris.size();
+                addTriangle(in, p.nearPlane, false, false, true, 0, {1, 1, 1, 1}, nullptr, 0, Glare::None);
+                for (size_t k = from; k < tris.size(); ++k) tris[k].thrown = i;
+            }
+    };
     for (size_t number = 0; number < parts.size(); ++number) {
         const Part& item = parts[number];
-        if (number == solidParts) addSprites(quads.decals);
+        if (number == solidParts) addSprites(quads.decals), addThrown();
         if (number == worldParts) addSprites(quads.glows), addSprites(quads.sprites);
         const Mesh& mesh = s.meshes[item.mesh];
         const Material& mat = s.materials[item.material];
@@ -533,7 +559,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
             addTriangle(in, nearPlane, item.view, item.mirrored, mat.twoSided, item.material, item.tint, nullptr, mat.softDepth, mat.glare);
         }
     }
-    if (parts.size() == solidParts) addSprites(quads.decals);
+    if (parts.size() == solidParts) addSprites(quads.decals), addThrown();
     if (parts.size() == worldParts) addSprites(quads.glows), addSprites(quads.sprites);
     if (stats) *stats = {parts.size(), list.items().size(), tris.size(), calls, submitted, quads.quads(), wallsMs, 0, 0};
     std::atomic<size_t> pixelsCovered{0}, pixelsBlended{0};
@@ -546,9 +572,6 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
 
     const Environment& env = s.environment;
     const bool shaded = p.mode == ViewMode::Shaded, encoded = shaded || p.mode == ViewMode::Albedo;  // the others are plain numbers
-    LookBlend place;
-    Look look = p.look ? *p.look : place.update(env, p.eye, 0, p.dynamic);
-    if (p.dynamic && p.dynamic->screen.lookShare > 0) look = mix(look, p.dynamic->screen.look, std::min(p.dynamic->screen.lookShare, 1.0f));
     const FinishTerms terms = finishTerms(look, p.quality);
     auto finish = [&](Vec3 c, float depth, float glow, bool sky) { return finishColor(c, depth, glow, sky, terms); };
     std::vector<Vec3> color(size_t(W) * H, shaded ? finish(screenColor(env.skyColor), 0, 0, true) : env.skyColor);
@@ -596,6 +619,21 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                     double iw = t.invW.at(px, py);
                     float z = t.depthBase + t.depthScale * float(iw * t.nearPlane);
                     size_t at = size_t(yi) * W + xi;
+                    if (t.thrown != kNone) {
+                        // The far side of its box, seen through what stands before it.
+                        if (!(depth[at] > t.depthBase) || z >= depth[at]) continue;
+                        const float w = t.depthScale * t.nearPlane / (depth[at] - t.depthBase);
+                        const Vec3 ray = right * (float(px / W) * 2 - 1) + up * (1 - float(py / H) * 2) - back;
+                        const ThrownDraw& l = thrown[t.thrown];
+                        Vec2 uv;
+                        float along;
+                        if (!inThrown(l, p.eye + ray * w, uv, along)) continue;
+                        ++blendedHere;
+                        const auto show = [&](uint32_t i, Vec2 q) { return i == kNone ? Vec4{1, 1, 1, 1} : sampleClamped(*textures[i], q, 0); };
+                        const Vec3 f = thrownFactor(l, show(l.picture, uv), show(l.falloff, {along, 0.5f}), fogLeft(look, w));
+                        color[at] = vmin(color[at] * f, {1, 1, 1});
+                        continue;
+                    }
                     if (z <= depth[at]) continue;
                     ++(t.sprite || mat.alphaMode == AlphaMode::Blend ? blendedHere : shadedHere);
                     double w = 1 / iw;

@@ -68,6 +68,14 @@ struct ScreenUniforms {
     simd_float4 glare;   // how strong it is
 };
 
+// ThrownDraw in engine/render/thrown.h
+struct ThrownUniforms {
+    simd_float4 across, up, along;
+    simd_float4 turned[2];
+    simd_float4 color;  // w: 1 takes light away, 0 adds it
+    simd_float4 fogged;  // x: 0 or 1
+};
+
 // engine/render/glare.h
 struct GlareUniforms {
     simd_float2 step;  // from one sample to the next, for blurring; one pixel of the large picture, for making it small

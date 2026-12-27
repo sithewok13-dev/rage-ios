@@ -7,6 +7,7 @@
 #include "engine/render/look.h"
 #include "engine/render/particles.h"
 #include "engine/render/preview/software_renderer.h"
+#include "engine/render/thrown.h"
 #include "engine/scene/light_field.h"
 #include "tests/check.h"
 
@@ -543,4 +544,70 @@ TEST(glare_needs_sound_sizes) {
     const std::vector<uint8_t> before = px;
     addGlare(px, shine, 0, 5, 1), addGlare(px, shine, 300, 500, 1), addGlare(px, {}, 3, 5, 1), addGlare(px, shine, 3, 5, 0);
     CHECK(px == before);
+}
+
+TEST(motions_follow_their_steps) {
+    MotionTable t{{{0, 0}, {0.5f, 1}}, false, false};
+    CHECK_NEAR(t.at(0.25f), 0.5f, 1e-5f);
+    CHECK_NEAR(t.at(0.75f), 0.5f, 1e-5f);  // on its way back to the first
+    CHECK_NEAR(t.at(-1.5f), 1, 1e-5f);
+    t.snap = true;
+    CHECK(t.at(0.25f) == 0 && t.at(0.75f) == 1 && t.at(NAN) == 0 && MotionTable().at(1) == 0);
+    t.snap = false, t.clamp = true;
+    CHECK(t.at(7) == 1 && t.at(-7) == 0);
+
+    Motion m(Vec4{1, 2, 3, 4});
+    CHECK(!m.moves() && m.at(5).w == 4);
+    Motion::Step s;
+    s.kind = Motion::Step::Kind::Multiply;
+    s.a.kind = Motion::Term::Kind::Time, s.b.number = 2;
+    CHECK(m.add(s));
+    s = {}, s.kind = Motion::Step::Kind::Multiply, s.a.kind = Motion::Term::Kind::Step, s.b.kind = Motion::Term::Kind::Own, s.into = 1;
+    CHECK(m.add(s) && m.moves());
+    CHECK(m.at(3).x == 1 && m.at(3).y == 12 && m.at(3).z == 3);
+    s.a.step = 9;
+    CHECK(!m.add(s));
+    s = {}, s.kind = Motion::Step::Kind::Table;
+    CHECK(!m.add(s));
+}
+
+TEST(lights_are_thrown_on_what_is_in_their_box) {
+    Scene s = cards(true, {0.2f, 0.2f, 0.2f, 1});  // a wall at x = 10
+    s.environment.look.fogColor = {1, 1, 1};
+    const RenderParams p = ahead();
+    const Image without = renderSoftware(s, p);
+    ThrownLight l;
+    l.name = "flicker", l.center = {10, 0, 0}, l.extent = {1, 2, 2}, l.fogged = false, l.color = Motion(Vec4{0.5f, 0, 0, 1});
+    s.thrown.push_back(l);
+    const Image with = renderSoftware(s, p);
+    const auto near = [](uint8_t a, float b) { return std::fabs(float(a) - b) < 2; };
+    CHECK(near(with.pixel(16, 16)[0], float(without.pixel(16, 16)[0]) * 1.5f) && with.pixel(16, 16)[1] == without.pixel(16, 16)[1]);
+    CHECK(with.pixel(1, 1)[0] == without.pixel(1, 1)[0]);
+    s.thrown[0].shades = true;
+    CHECK(near(renderSoftware(s, p).pixel(16, 16)[0], float(without.pixel(16, 16)[0]) * 0.5f));
+    // From within the box as well, but not where the box does not reach the wall, nor where it is switched off.
+    s.thrown[0].extent = {30, 2, 2};
+    CHECK(near(renderSoftware(s, p).pixel(16, 16)[0], float(without.pixel(16, 16)[0]) * 0.5f));
+    s.thrown[0].extent = {1, 2, 2}, s.thrown[0].center = {7, 0, 0};
+    CHECK(renderSoftware(s, p).rgba == without.rgba);
+    s.thrown[0].center = {10, 0, 0}, s.thrown[0].there = false;
+    CHECK(renderSoftware(s, p).rgba == without.rgba);
+    DynamicFrame f;
+    f.lightsThere = {1};
+    RenderParams q = p;
+    q.dynamic = &f;
+    CHECK(renderSoftware(s, q).rgba != without.rgba);
+    f.lightsThere = {0};
+    CHECK(renderSoftware(s, q).rgba == without.rgba);
+    // Only so many at a time, and no corner too many.
+    s.thrown.assign(40, l);
+    std::vector<ThrownDraw> out;
+    const Mat4 vp = perspectiveReversedInfinite(p.fovY, 1, p.nearPlane) * p.view;
+    throwLights(s.thrown, nullptr, s.environment.look, p.quality, 0, vp, p.eye, p.fovY, out);
+    CHECK(out.size() == kMostThrown);
+    for (const ThrownDraw& t : out) CHECK(t.corners.size() >= 6 && t.corners.size() <= kMostThrownCorners && t.corners.size() % 3 == 0);
+    RenderQuality none;
+    none.thrown = false;
+    throwLights(s.thrown, nullptr, s.environment.look, none, 0, vp, p.eye, p.fovY, out);
+    CHECK(out.empty());
 }

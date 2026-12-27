@@ -2,6 +2,7 @@
 #include <random>
 
 #include "engine/formats/environment.h"
+#include "engine/formats/material_motion.h"
 #include "engine/formats/particle_decl.h"
 #include "tests/check.h"
 
@@ -108,4 +109,27 @@ TEST(damaged_particle_declarations) {
     CHECK(!parseParticleTable("{ }") && !parseParticleTable("") && !parseParticleTable("{ { x, y"));
     const ParticleTable plain = parseParticleTable("{ { .5, 1, 0 } }");
     CHECK(plain && plain->size() == 3 && (*plain)[1].x == 0.5f && (*plain)[1].y == 1);
+}
+
+TEST(material_values_that_move) {
+    std::shared_ptr<const MotionTable> wave = parseMotionTable("{ snap { 0, 1, .5, 0.25 } }");
+    CHECK(wave && wave->snap && wave->points.size() == 4 && wave->at(0.3f) == 1);
+    CHECK(!parseMotionTable("no table") && !parseMotionTable("{ { } }"));
+    const std::shared_ptr<const MotionTable> pairs = parseMotionTable("{ spline min 0 max 1 {0:0, 0.5:1, 1:0} }");
+    CHECK(pairs);
+    CHECK_NEAR(pairs->at(0.25f), 0.5f, 1e-5f);
+    const MotionTables tables = [&](const std::string& name) { return name == "wave" ? wave : nullptr; };
+    MaterialDecl m;
+    CHECK(parseMaterial("m", "{\nstageProgram blendLight\ntemp1 0.25\ntemp2 time * temp1\ntemp3 Wave[temp2]\nlightColor.x temp3 * lightColor\n"
+                             "temp5 missing[temp2]\nlightColor.y temp5 * lightColor\nlightColor.w temp3 + 1.0\nlightRotation time * 30.0\n}", m));
+    const Motion c = readMotion(m, "lightcolor", {2, 3, 4, 5}, tables);
+    CHECK(c.moves());
+    const Vec4 v = c.at(1);  // a quarter of the way
+    CHECK(v.x == 2 && v.y == 3 && v.z == 4 && v.w == 2);
+    CHECK_NEAR(readMotion(m, "lightrotation", {}, tables).at(3).x, 90, 1e-3f);
+    // Whatever the text says, it stays readable.
+    for (const char* bad : {"lightColor [", "lightColor a[b", "lightColor time *", "lightColor * *", "lightColor temp9", "lightColor ]time["}) {
+        MaterialDecl d;
+        if (parseMaterial("m", std::string("{\n") + bad + "\n}", d)) CHECK(readMotion(d, "lightcolor", {1, 1, 1, 1}, tables).at(1).x == 1);
+    }
 }

@@ -251,6 +251,8 @@ void GameAssets::bind(Scene& scene) {
     particles.bind(scene);
     senses.images.bind(scene);
     unitsPerMeter = scene.unitsPerMeter;
+    thrownLights.clear();
+    for (const ThrownLight& t : scene.thrown) thrownLights.push_back(t.name);
     lookLayers.clear();
     for (const LookArea& a : scene.environment.areas) lookLayers.push_back(a.layers);
 }

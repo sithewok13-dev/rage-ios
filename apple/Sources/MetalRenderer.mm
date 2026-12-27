@@ -184,6 +184,8 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
         r->tintPipelines_[skinned] = special(function(@"sceneVertex", false, false, skinned, false), @"tintFragment", MTLBlendFactorDestinationColor);
         built = built && r->tintPipelines_[skinned];
     }
+    id<MTLFunction> thrownVertex = [lib newFunctionWithName:@"thrownVertex"];
+    r->thrownPipelines_[1] = special(thrownVertex, @"thrownFragmentTwoPasses", MTLBlendFactorDestinationColor);
     built = built && r->glowPipelines_[1] && r->spritePipeline_ && r->filterPipeline_ && r->waterPipeline_ && r->fadePipelines_[1];
     MTLRenderPipelineDescriptor* fd = [MTLRenderPipelineDescriptor new];
     fd.vertexFunction = function(@"sceneVertex", false, false, false, false);
@@ -202,6 +204,7 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
             r->fadePipelines_[0] = special(fadeVertex, @"fadeFragment", MTLBlendFactorOne);
             r->glowPipelines_[0] = special(spriteVertex, @"glowFragment", MTLBlendFactorOne);
             if (!r->fadePipelines_[0] || !r->glowPipelines_[0]) r->onePassFailure_ = describe(e, "the pipelines cannot be made");
+            r->thrownPipelines_[0] = special(thrownVertex, @"thrownFragment", MTLBlendFactorDestinationColor);
         }
     } else if (passes == Passes::TestFail) {
         // Something that can be drawn in one pass anywhere.
@@ -255,6 +258,8 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
     r->depthWrite_ = [device newDepthStencilStateWithDescriptor:ds];
     ds.depthWriteEnabled = NO;
     r->depthTest_ = [device newDepthStencilStateWithDescriptor:ds];
+    ds.depthCompareFunction = MTLCompareFunctionLess;  // only what lies behind what is there
+    r->depthBefore_ = [device newDepthStencilStateWithDescriptor:ds];
 
     MTLSamplerDescriptor* sd = [MTLSamplerDescriptor new];
     sd.minFilter = sd.magFilter = MTLSamplerMinMagFilterLinear;
@@ -345,6 +350,7 @@ std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, Scene* release, 
     g->walls.build(s, g->draws);
     g->materials = s.materials;
     g->environment = s.environment, g->light = s.light;
+    g->thrown = s.thrown;
     for (const DrawItem& item : g->draws.items()) {
         const bool lit = !s.materials[item.material].unlit;
         const PlaceLight light = lit ? lightAt(s.light.get(), s.environment, item.bounds.center()) : PlaceLight();
@@ -804,6 +810,28 @@ struct MetalRenderer::Pass {
         }
         material = mesh = kNone;
     }
+    // After everything solid.
+    void thrown(const std::vector<ThrownDraw>& lights) {
+        id<MTLRenderPipelineState> wanted = r.thrownPipelines_[r.twoPasses_];
+        if (lights.empty() || !wanted) return;
+        [enc setRenderPipelineState:pipeline = wanted];
+        [enc setCullMode:MTLCullModeNone];
+        [enc setDepthStencilState:r.depthBefore_];
+        static_assert(sizeof(Vec3) == 12, "packed_float3 in the shader");
+        for (const ThrownDraw& t : lights) {
+            if (t.corners.empty() || t.corners.size() > kMostThrownCorners) continue;
+            ThrownUniforms u{};
+            u.across = v4(t.across), u.up = v4(t.up), u.along = v4(t.along);
+            u.turned[0] = v4(t.turned[0]), u.turned[1] = v4(t.turned[1]);
+            u.color = v4(t.color, t.shades ? 1 : 0), u.fogged = simd_make_float4(t.fogged ? 1 : 0, 0, 0, 0);
+            [enc setVertexBytes:t.corners.data() length:t.corners.size() * sizeof(Vec3) atIndex:BufferVertices];
+            [enc setFragmentBytes:&u length:sizeof(u) atIndex:BufferMaterial];
+            [enc setFragmentTexture:t.picture < g.textures.size() ? g.textures[t.picture] : r.white_ atIndex:TextureAlbedo];
+            [enc setFragmentTexture:t.falloff < g.textures.size() ? g.textures[t.falloff] : r.white_ atIndex:TextureOther];
+            [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:t.corners.size()];
+        }
+        material = mesh = kNone;
+    }
     void frame(int uniforms) {
         [enc setVertexBuffer:slot.uniforms offset:uniforms * kUniformStride atIndex:BufferFrame];
         [enc setFragmentBuffer:slot.uniforms offset:uniforms * kUniformStride atIndex:BufferFrame];
@@ -928,6 +956,7 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
     Look look = g.look.update(env, cam.eye, cam.time, dynamic);
     if (dynamic && dynamic->screen.lookShare > 0) look = mix(look, dynamic->screen.look, std::min(dynamic->screen.lookShare, 1.0f));
     const FinishTerms f = finishTerms(look, quality_);
+    throwLights(g.thrown, dynamic, look, quality_, cam.time, viewProjection_, cam.eye, cam.fovY, thrown_);
     // It needs a way to the screen that is not tried before the picture itself has been seen to work.
     const bool way = glarePipeline_ && screenPipeline_ && screenPicturePipeline_ && !shared_->screenFailed && (twoPasses_ || shared_->onePassWorked);
     glareStrength_ = quality_.glare && way && glareInView(g) ? glareStrength(look) : 0;
@@ -1103,6 +1132,8 @@ void MetalRenderer::encodeScene(id<MTLCommandBuffer> cmd, MTLRenderPassDescripto
         if (viewModels) viewport(0, kViewModelDepth);
         pass.frame(UniformsWorld);
     }
+    pass.thrown(thrown_);
+    stats_.drawCalls += thrown_.size();
     // Static blended draws appear in blended_ in the same order as in visible_.
     size_t next = solid.size();
     for (const BlendedDraw& b : blended_) {

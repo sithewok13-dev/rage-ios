@@ -137,7 +137,7 @@ RenderQuality RenderQuality::of(EffectLevel level) {
     q.particles = level == EffectLevel::Medium ? 250 : 100;
     q.particleSize = level == EffectLevel::Medium ? 0.8f : 0.5f;
     q.marks = level == EffectLevel::Medium ? 48 : 24;
-    if (level == EffectLevel::Low) q.shadows = false, q.grading = false, q.glare = false;
+    if (level == EffectLevel::Low) q.shadows = false, q.grading = false, q.glare = false, q.thrown = false;
     return q;
 }
 

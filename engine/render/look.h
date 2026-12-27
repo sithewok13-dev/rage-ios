@@ -31,6 +31,7 @@ struct RenderQuality {
     bool grading = true;          // colour settings of the level; some twenty instructions for every pixel
     bool fog = true;
     bool glare = true;            // around what shines; three small passes and one over the screen while there is any
+    bool thrown = true;           // lights that flicker on the walls: engine/render/thrown.h
     bool shadows = true;          // the soft ones under what moves
     uint32_t particles = 500;     // most sprites in a frame
     float particleSize = 1;       // sprites covering more than this share of the screen's height are left out

@@ -18,6 +18,7 @@
 #include "engine/render/frame_times.h"
 #include "engine/render/glare.h"
 #include "engine/render/look.h"
+#include "engine/render/thrown.h"
 #include "engine/render/page_streamer.h"
 #include "engine/render/screen.h"
 #include "engine/scene/light_field.h"
@@ -61,6 +62,7 @@ struct GpuScene {
     std::map<uint32_t, Film> films;  // by texture; see DynamicFrame::pictures
     rage::Environment environment;
     std::shared_ptr<const rage::LightField> light;
+    std::vector<rage::ThrownLight> thrown;
     rage::DynamicDraws dynamic;
     rage::Occluders walls;
     rage::LookBlend look;
@@ -202,7 +204,9 @@ private:
     id<MTLRenderPipelineState> softEdgePipeline_;    // Material::softEdge; nil: cut hard
     id<MTLRenderPipelineState> feedbackPipeline_, spritePipeline_, filterPipeline_, waterPipeline_, tintPipelines_[2];  // the last by skin
     id<MTLRenderPipelineState> fadePipelines_[2], glowPipelines_[2];  // for one pass, for two
-    id<MTLDepthStencilState> depthWrite_, depthTest_;
+    id<MTLRenderPipelineState> thrownPipelines_[2];  // the same; without them such lights are not drawn
+    std::vector<ThrownDraw> thrown_;  // in this frame
+    id<MTLDepthStencilState> depthWrite_, depthTest_, depthBefore_;
     id<MTLSamplerState> sampler_, pageSampler_;
     id<MTLTexture> white_, effects_, behind_;
     id<MTLTexture> spare_, color_, depth_;  // only for two passes

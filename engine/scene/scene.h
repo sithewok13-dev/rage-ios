@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "engine/core/math.h"
+#include "engine/scene/motion.h"
 
 namespace rage {
 
@@ -209,12 +210,13 @@ struct DynamicFrame {
     std::vector<Vec4> rings;      // on water, that run outwards: x, y, radius, how steep. At most kMostRings
     std::vector<PaletteMatrix> joints;
     std::vector<uint8_t> areasThere;  // for each of Environment::areas; empty: as when the level begins
+    std::vector<uint8_t> lightsThere; // the same for each of Scene::thrown
     float viewModelFovY = radians(55);
     float viewModelNear = 0;  // 0: a quarter of the camera's
     ScreenEffects screen;
     std::vector<MovingPicture> pictures;  // of each texture one at most; all of them each time
 
-    void clear() { pictures.clear(), world.clear(), viewModel.clear(), sprites.clear(), rings.clear(), joints.clear(), areasThere.clear(), screen.clear(); }
+    void clear() { pictures.clear(), world.clear(), viewModel.clear(), sprites.clear(), rings.clear(), joints.clear(), areasThere.clear(), lightsThere.clear(), screen.clear(); }
     // The reference is valid until the next add.
     DynamicInstance& add(uint32_t mesh, const Mat4& transform, Layer layer = World) {
         std::vector<DynamicInstance>& list = layer == ViewModel ? viewModel : world;
@@ -369,6 +371,20 @@ struct Environment {
     std::vector<LookArea> areas;             // the smallest one around the eye counts
 };
 
+// Throws a picture on what stands in its box, on top of the baked light: engine/render/thrown.h.
+struct ThrownLight {
+    std::string name;                         // of the level's entity
+    Vec3 center;
+    Vec3 axis[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};  // unit length, at right angles; across and up in the picture, and through it
+    Vec3 extent{1, 1, 1};                     // half of each side
+    uint32_t picture = kNone, falloff = kNone;  // of Scene::textures; the second one along the third axis. kNone: white
+    Motion color{Vec4{1, 1, 1, 1}};           // screen space
+    Motion turn;                              // of the picture, degrees
+    bool shades = false;                      // takes light away
+    bool fogged = true;
+    bool there = true;                        // when the level begins
+};
+
 class LightField;  // engine/scene/light_field.h
 
 struct SpawnPoint {
@@ -395,6 +411,7 @@ struct Scene {
     std::string loadTimes;  // for the log: what of the loading took how long
     std::vector<Instance> instances;    // never move
     std::vector<SceneObject> objects;   // may move; not drawn by themselves
+    std::vector<ThrownLight> thrown;
     Environment environment;
     std::shared_ptr<const LightField> light;  // the light at any place, for what moves; may be null
     SpawnPoint spawn;

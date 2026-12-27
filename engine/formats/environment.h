@@ -29,6 +29,14 @@ public:
     std::vector<Area> areas;
     std::vector<LightField::Lamp> lamps;
     std::vector<std::vector<std::string>> lampLayers;
+    struct Thrown {  // its pictures come from the material
+        std::string material;
+        std::vector<std::string> layers;
+        bool off = false;
+        Vec4 color{1, 1, 1, 1};
+        ThrownLight light;
+    };
+    std::vector<Thrown> thrown;
     bool hasSun = false;
     Vec3 toSun, sunColor{1, 1, 1};
 };
