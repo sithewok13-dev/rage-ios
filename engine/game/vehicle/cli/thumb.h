@@ -84,11 +84,12 @@ public:
             const bool straight = std::fabs(turn) < 0.2f && bend < 0.3f;
             if (racing && straight) wish = 1;
             else if (way[k].width < 170 || way[at_].width < 170) wish = std::min(wish, (std::fabs(turn) > 0.4f || bend > 0.4f ? 260 : 420) / v.spec().maxSpeed);
+            if (racing) wish = std::min(wish, allowed(way) / v.spec().maxSpeed);
             const float share = v.speed() / v.spec().maxSpeed;
             stick_.x = clampf(side, -1, 1);
             stick_.y = share > wish + 0.25f ? -0.7f : share > wish + 0.05f ? 0.0f : clampf(0.5f + (wish - share) * 2, 0, 1);
             if (std::fabs(turn) > 2.2f && v.speed() < 200) stick_ = {turn > 0 ? 0.9f : -0.9f, -0.7f};  // back out
-            boost_ = boost && std::fabs(turn) < (racing ? 0.16f : 0.12f) && bend < 0.2f && v.boostLeft() > (boost_ ? 0.02f : racing ? 0.2f : 0.6f) && length(end) > (racing ? 1200 : 2500);
+            boost_ = boost && (!racing || wish > 0.95f) && std::fabs(turn) < (racing ? 0.16f : 0.12f) && bend < 0.2f && v.boostLeft() > (boost_ ? 0.02f : racing ? 0.2f : 0.6f) && length(end) > (racing ? 1200 : 2500);
         }
         in = driveFromStick(stick_);
         in.engine = true, in.boost = boost_;
@@ -101,6 +102,25 @@ public:
     bool racing = false;  // keeps its foot down where others slow down
 
 private:
+    // How fast it may go now, so that it can still brake for every bend ahead.
+    float allowed(const std::vector<RoadPoint>& way) const {
+        constexpr float kGrip = 3000, kBrake = 1800, kAround = 260, kFar = 3000;
+        float least = FLT_MAX, along = 0;
+        for (size_t i = at_ + 1; i + 1 < way.size() && along < kFar; ++i) {
+            along += length(way[i].position - way[i - 1].position);
+            size_t a = i, b = i;
+            float before = 0, after = 0;
+            while (a > 0 && before < kAround) before += length(way[a].position - way[a - 1].position), --a;
+            while (b + 1 < way.size() && after < kAround) after += length(way[b + 1].position - way[b].position), ++b;
+            const Vec3 in = way[i].position - way[a].position, out = way[b].position - way[i].position;
+            const float bend = std::fabs(std::remainder(std::atan2(out.y, out.x) - std::atan2(in.y, in.x), 2 * kPi));
+            if (bend < 0.2f) continue;
+            const float corner = kGrip * (before + after) / 2 / bend;  // the square of what it holds
+            least = std::min(least, std::sqrt(corner + 2 * kBrake * std::max(0.0f, along - 150)));
+        }
+        return std::max(least, 250.0f);
+    }
+
     float clumsy_, due_ = 0;
     std::minstd_rand random_;
     size_t at_ = 0;
