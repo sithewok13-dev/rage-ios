@@ -91,6 +91,8 @@ public:
     WorldOptions worldOptions() const;
     // Call after World::load, before the first step. Puts the player there; false if there is no place for
     // that. `problem` tells when the remembered state of the level could not be used.
+    // Of a level that begins anew: what others keep about it, under a name that ends with the map.
+    void forget(const std::string& map);
     bool entered(World& world, std::string* problem = nullptr);
     // A level transition was set off; the next leave() goes there.
     bool leaving() const { return next_.has_value(); }

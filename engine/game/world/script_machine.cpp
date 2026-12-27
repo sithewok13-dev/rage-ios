@@ -151,6 +151,19 @@ public:
         createAll(world);
     }
 
+    // The machine of the distillery, for whom the full jug counts as inside once its hatch is open. Who takes it out
+    // sooner and gives it away would never fill another one: without a full jug anywhere it is empty.
+    void mend(World& world, EntityId id) {
+        const auto o = objects_.find(id);
+        if (o == objects_.end() || !sameName(p_.objects()[size_t(o->second.type)].name, "distillery_machine")) return;
+        const std::string jug = "inventory/jobitems/fullbottle";
+        if (world.playerQuery().itemCount(jug) > 0) return;
+        for (const Entity& e : world.entities())
+            if (e.present() && sameName(e.fields.text("inventoryDecl"), jug)) return;
+        for (size_t i = 0; i < globals_.size() && i < p_.globals().size(); ++i)
+            if (p_.globals()[i].name == "distMachineState" && globals_[i].asNumber() == 2) globals_[i] = Value::of(0.0);
+    }
+
     // Those that are not there yet.
     void createAll(World& world) {
         std::vector<EntityId> all;
@@ -1067,7 +1080,9 @@ private:
         return link_->machine->ask(world, self.id, "isCrosshairDisabled", {Value::ofEntity(world.player()), Value::of(1.0)}).truth() ? nullptr : "Use";
     }
     void use(World& world, Entity& self, EntityId user) override {
-        if (prompt(world, self)) link_->machine->call(world, self.id, "use", {Value::ofEntity(user), Value::of(1.0)});
+        if (!prompt(world, self)) return;
+        link_->machine->mend(world, self.id);
+        link_->machine->call(world, self.id, "use", {Value::ofEntity(user), Value::of(1.0)});
     }
 
     std::shared_ptr<Machine::Link> link_;

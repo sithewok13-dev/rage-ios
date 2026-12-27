@@ -164,7 +164,9 @@ const char* kUsage =
         "  blocks [DISTANCE]           print what is solid around the player, apart from the level itself\n"
     "  trail SECONDS               from then on print where he is that often; 0: no more\n"
     "  complaints                  what the level's script asked for and nobody could do\n"
-    "  who | things                print who can be talked to, and what the player has\n"
+    "  script NAME                 what a variable of the level's script is\n"
+        "  followjob JOB|-             as in the list of jobs: which one the arrow leads to; - leaves it to the story\n"
+        "  who | things                print who can be talked to, and what the player has\n"
     "  follow [SECONDS [FIGHT]]    walk where the arrow leads, as a person would\n"
     "  arrow [SECONDS]             the same all the way, with the vehicle where the arrow leads to it\n"
     "  errand [SECONDS]            all that is asked for here: fights, follows the arrow and takes or uses what it leads to\n"
@@ -1095,6 +1097,9 @@ int main(int argc, char** argv) {
             s.trail = double(number(1));
         } else if (c == "complaints") {
             for (const std::string& what : scriptComplaints(s.game->world())) std::printf("          script: %s\n", what.c_str());
+        } else if (c == "script") {
+            const std::string name = word();
+            std::printf("          script: %s is %s\n", name.c_str(), scriptGlobal(s.game->world(), name).asText().c_str());
         } else if (c == "ammo") {
             press(&GameInput::nextAmmo), run(0.8f, {});
         } else if (c == "load") {
