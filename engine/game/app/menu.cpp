@@ -112,13 +112,14 @@ void Menu::build() {
     switch (place.page) {
     case MenuPage::Game: {
         title_ = facts_.playing ? (facts_.place.empty() ? "Paused" : facts_.place) : "Rage";
-        const int latest = latestSlot(facts_.slots);
+        const int latest = latestSlot(facts_.slots, facts_.lastSlot);
         if (facts_.playing) {
             add(action("Resume", Do::Resume));
             rows_.back().primary = true;
         } else if (latest >= 0 && facts_.story) {
             add(action("Continue", Do::Continue, slotName(latest) + ": " + facts_.slotTitle[size_t(latest)] + ", " + facts_.slotDetail[size_t(latest)]));
             rows_.back().primary = true, rows_.back().command.slot = latest;
+            if (facts_.slots[size_t(latest)].fromEarlier()) rows_.back().detail += ". The last save cannot be used, so this is the one before.";
         }
         if (facts_.race) {
             add(action("Start the race over", Do::RaceAgain));
@@ -132,6 +133,10 @@ void Menu::build() {
             add(action("Go back to the last save", Do::LastSave));
             rows_.back().enabled = facts_.slots[size_t(facts_.slot)].good;
             rows_.back().ask = "Go back to the last save?", rows_.back().answer = "Go back";
+            if (!facts_.slots[size_t(facts_.slot)].earlier.empty()) {
+                add(opens("Go back further", MenuPage::Slot, {}, facts_.slot));
+                rows_.back().detail = "If you are stuck: earlier saves of this game";
+            }
         } else if (facts_.mission) {
             add(action("Start the mission over", Do::Restart));
             rows_.back().ask = "Start the mission over?", rows_.back().answer = "Start over";
@@ -279,6 +284,7 @@ void Menu::build() {
         const bool playing = facts_.campaign && place.number == facts_.slot;
         title_ = slotName(place.number);
         if (s.good) add(text(facts_.slotTitle[size_t(place.number)], facts_.slotDetail[size_t(place.number)]));
+        if (s.fromEarlier()) add(text("The last save cannot be used: " + s.problem, "This is the one before."));
         else if (s.there) add(text("It cannot be read", s.problem));
         else add(text("Empty"));
         MenuRow go = action("Play this one", playing ? Do::LastSave : Do::Continue);
@@ -294,7 +300,15 @@ void Menu::build() {
         }
         MenuRow erase = action("Delete", Do::Delete, playing ? "Not while it is played." : "");
         erase.command.slot = place.number, erase.enabled = s.there && !playing, erase.danger = true;
-        erase.ask = "Delete the game in " + title_ + "?", erase.answer = "Delete";
+        erase.ask = "Delete the game in " + title_ + (s.earlier.empty() ? "?" : " and its earlier saves?"), erase.answer = "Delete";
+        const auto& earlier = facts_.earlier[size_t(place.number)];
+        if (!earlier.empty()) add(heading("Earlier saves"));
+        for (size_t i = 0; i < earlier.size(); ++i) {
+            MenuRow r = action(earlier[i].first, Do::Continue, earlier[i].second);
+            r.command.slot = place.number, r.command.earlier = int(i), r.enabled = facts_.story;
+            r.ask = "Go back to this save?\nThe last one is kept among the earlier saves.", r.answer = "Go back";
+            add(std::move(r));
+        }
         add(std::move(erase));
         break;
     }

@@ -14,6 +14,9 @@
 #include "engine/game/play/bandit_traits.h"
 #include "engine/game/play/campaign.h"
 #include "engine/game/play/tests/rig.h"
+#include "engine/game/story/save_file.h"
+#include "engine/game/story/save_history.h"
+#include "engine/game/world/state_io.h"
 
 using namespace rage;
 using namespace rage::app;
@@ -170,6 +173,123 @@ TEST(three_games_next_to_each_other) {
     CHECK(std::filesystem::exists(folder.path + "/Rage saved game 2 (old).dat") && latestSlot(readSlots(folder.path)) == 1);
     CHECK(deleteSlot(folder.path, 1, error) && !readSlots(folder.path)[1].there && latestSlot(readSlots(folder.path)) == 2);
     CHECK(deleteSlot(folder.path, 1, error));
+}
+
+namespace {
+
+// A campaign that saves to the first slot of a folder of its own.
+struct Saver {
+    Folder folder;
+    rig::Rig rig;
+    game::Campaign c;
+    std::string error, file = slotFile(folder.path, 0);
+    Saver() {
+        rig.files["job/jobs/support/support_game_start"] = "{ edit = { } }";
+        c.open(rig.assets.decls, file);
+    }
+    // What a save says about itself decides, so a made-up one does.
+    static std::vector<uint8_t> made(const std::string& map, double played, int64_t at) {
+        game::StateIo io;
+        uint16_t version = 1;
+        std::string m = map, job;
+        io.io(version), io.io(m), io.io(job), io.io(played), io.io(at);
+        return std::move(io.bytes());
+    }
+    bool put(const std::string& map, double played, int64_t at) { return c.write(made(map, played, at), error); }
+    SaveSlot slot() { return readSlots(folder.path)[0]; }
+    std::vector<double> played() {
+        std::vector<double> all;
+        for (const SaveSlot& e : slot().earlier) all.push_back(e.info.playSeconds);
+        return all;
+    }
+};
+
+}  // namespace
+
+TEST(the_last_saves_of_each_level_are_kept) {
+    Saver s;
+    CHECK(s.put("a", 10, 1) && s.put("a", 70, 2) && s.put("a", 130, 3) && s.played().empty());
+    CHECK(s.put("b", 140, 4) && (s.played() == std::vector<double>{130}));
+    CHECK(s.put("b", 200, 5) && s.played().size() == 1);
+    // Long in one level: one of every ten minutes.
+    CHECK(s.put("b", 740, 6) && s.put("b", 800, 7) && (s.played() == std::vector<double>{740, 130}));
+    // A clock that was set back changes nothing.
+    CHECK(s.put("c", 860, -100) && s.slot().info.playSeconds == 860 && (s.played() == std::vector<double>{800, 740, 130}));
+    // Gone back to an earlier one, or begun anew: what was the last is not lost.
+    CHECK(s.put("c", 150, 9) && (s.played() == std::vector<double>{860, 800, 740, 130}));
+    // In quick succession, and more than are kept.
+    for (int i = 0; i < 20; ++i) CHECK(s.put(i % 2 ? "d" : "e", 1000 + i, 10));
+    CHECK(int(s.played().size()) == game::kEarlierSaves && s.played()[0] == 1018 && s.slot().info.playSeconds == 1019);
+    CHECK(deleteSlot(s.folder.path, 0, s.error) && !s.slot().there && s.played().empty());
+}
+
+TEST(a_save_that_is_no_good_gives_way_to_the_one_before) {
+    for (const std::string& with : {std::string(), std::string("nonsense"), std::string("gone")}) {
+        Saver s;
+        s.c.story().give("thing/first", 1);
+        CHECK(s.c.write(s.c.story().save(1000), s.error));
+        CHECK(s.put("elsewhere", 50, 2000));
+        if (with == "gone") std::filesystem::remove(s.file);
+        else std::ofstream(s.file) << with;
+        SaveSlot slot = s.slot();
+        CHECK(slot.there && slot.good && slot.fromEarlier() && slot.info.savedAt == 1000 && latestSlot(readSlots(s.folder.path)) == 0);
+        s.c.newGame();
+        CHECK(s.c.resume(s.error, slot.goOnWith()) && s.c.story().count("thing/first") == 1);
+        CHECK(s.c.write(s.c.story().save(3000), s.error) && !s.slot().fromEarlier() && s.slot().info.savedAt == 3000);
+        CHECK(std::filesystem::exists(s.folder.path + "/Rage saved game (old).dat") == (with != "gone"));
+    }
+}
+
+TEST(a_save_of_a_newer_version_is_kept_for_it) {
+    Saver s;
+    CHECK(s.put("a", 10, 1) && s.put("b", 20, 2));
+    std::vector<uint8_t> newer = Saver::made("c", 30, 3);
+    newer[0] = 2;
+    CHECK(game::writeSaveFile(s.file, newer, s.error));
+    SaveSlot slot = s.slot();
+    CHECK(slot.fromEarlier() && slot.problem.find("newer version") != std::string::npos && slot.info.playSeconds == 10);
+    // Played on with this version: it is put aside whole, and deleting what can be seen does not take it.
+    CHECK(s.put("b", 40, 4) && s.slot().info.playSeconds == 40);
+    std::vector<uint8_t> got;
+    const std::string aside = s.folder.path + "/Rage saved game (old).dat";
+    CHECK(game::readSaveFile(aside, got, s.error) && got == newer);
+    CHECK(deleteSlot(s.folder.path, 0, s.error) && !s.slot().there && std::filesystem::exists(aside));
+}
+
+TEST(a_full_device_loses_no_save) {
+    Saver s;
+    CHECK(s.put("a", 10, 1) && s.put("b", 20, 2));
+    // In the way of what is written first; the same as no room.
+    std::filesystem::create_directory(s.file + ".part");
+    for (int i = 0; i < 20; ++i) CHECK(!s.put("c", 30 + i, 3 + i) && !s.error.empty());
+    CHECK(s.slot().info.playSeconds == 20 && !s.slot().fromEarlier() && (s.played() == std::vector<double>{20, 10}));
+    std::filesystem::remove(s.file + ".part");
+    CHECK(s.put("c", 60, 60) && s.slot().info.playSeconds == 60 && (s.played() == std::vector<double>{20, 10}));
+    CHECK(saveFailedText("cannot write x: No space left on device").find("free space") != std::string::npos);
+    CHECK(saveFailedText("cannot write x: Input/output error").find("Input/output") != std::string::npos);
+}
+
+TEST(the_game_played_last_goes_on_whatever_the_clock_says) {
+    Saver s;
+    CHECK(s.put("a", 10, 5000));
+    s.c.setSaveFile(slotFile(s.folder.path, 1));
+    CHECK(s.put("b", 10, 100));  // the clock was set back
+    const SaveSlots slots = readSlots(s.folder.path);
+    CHECK(latestSlot(slots) == 0 && latestSlot(slots, 1) == 1 && latestSlot(slots, 2) == 0 && latestSlot(slots, 9) == 0);
+}
+
+TEST(earlier_saves_can_be_gone_back_to) {
+    Menu m;
+    MenuFacts f = playing();
+    f.slots[0].earlier.resize(2);
+    f.earlier[0] = {{"The town", "1:00 played"}, {"The dam", "0:40 played"}};
+    m.open(f, {});
+    press(m, "Go back further");
+    CHECK(m.page() == MenuPage::Slot);
+    press(m, "The dam");
+    CHECK(m.page() == MenuPage::Confirm);
+    const MenuCommand c = press(m, "Go back");
+    CHECK(c.kind == Do::Continue && c.slot == 0 && c.earlier == 1);
 }
 
 // ---- What a level tells the menu.

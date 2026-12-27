@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <tuple>
 
 #include "engine/core/camera.h"
 #include "engine/game/app/first_start.h"
@@ -131,6 +132,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     BOOL _padHeld;      // buttons that answered an offer do nothing else until they are let go
     BOOL _healQueued;   // from the inventory
     CFTimeInterval _savedTime;  // when "Saved" came up
+    CFTimeInterval _toldNotSaved;  // when somebody was last told; 0: nothing to tell
     std::string _missingTold;   // the last list of missing files that was shown
     BOOL _usingPad;  // the last input came from a game controller
 
@@ -586,7 +588,7 @@ static NSString* onePassVersion() {
     if (_level && _level->campaign) {
         // From the menu of a level that is played: it goes on where it is, in its own slot.
         if (_level->play->game().canLeave()) [self save], [self finishSaving];
-    } else if (const int latest = app::latestSlot(app::readSlots([self saveFolder])); latest >= 0) {
+    } else if (const int latest = app::latestSlot(app::readSlots([self saveFolder]), [self lastSlot]); latest >= 0) {
         _slot = latest;
     }
     const std::string saveFile = app::slotFile([self saveFolder], _slot);
@@ -880,17 +882,22 @@ static NSString* onePassVersion() {
     f.justSaved = _justSaved;
     f.story = _campaign != nullptr;
     f.storyProblem = _storyProblem;
+    [self finishSaving];  // or their numbers change under the menu
     f.slots = app::readSlots([self saveFolder]);
-    for (size_t i = 0; i < f.slots.size(); ++i) {
-        if (!f.slots[i].good) continue;
-        const game::SaveInfo& info = f.slots[i].info;
-        f.slotTitle[i] = [self titleOf:info.map];
+    f.lastSlot = [self lastSlot];
+    const auto tell = [&](const game::SaveInfo& info) {
+        std::pair<std::string, std::string> of{[self titleOf:info.map], app::playedFor(info.playSeconds)};
         const std::string job = _campaign ? _campaign->text(info.jobKey) : "";
-        if (!job.empty()) f.slotTitle[i] += ": " + job;
+        if (!job.empty()) of.first += ": " + job;
         NSString* when = [NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:NSTimeInterval(info.savedAt)]
                                                         dateStyle:NSDateFormatterMediumStyle
                                                         timeStyle:NSDateFormatterShortStyle];
-        f.slotDetail[i] = app::playedFor(info.playSeconds) + ", " + when.UTF8String;
+        of.second += std::string(", ") + when.UTF8String;
+        return of;
+    };
+    for (size_t i = 0; i < f.slots.size(); ++i) {
+        if (f.slots[i].good) std::tie(f.slotTitle[i], f.slotDetail[i]) = tell(f.slots[i].info);
+        for (const app::SaveSlot& e : f.slots[i].earlier) f.earlier[i].push_back(tell(e.info));
     }
     for (size_t i = 0; i < f.difficulties.size(); ++i)
         if (!_difficultyNames[i].empty()) f.difficulties[i] = _difficultyNames[i];
@@ -928,7 +935,7 @@ static NSString* onePassVersion() {
     case Do::None:
     case Do::Settings: return;
     case Do::Resume: return [self hidePanel];
-    case Do::Continue: return [self continueCampaign:c.slot];
+    case Do::Continue: return [self continueCampaign:c.slot earlier:c.earlier];
     case Do::NewGame: return [self newCampaign:c.slot];
     case Do::SaveNow: return [self saveTo:_slot];
     case Do::SaveTo: return [self saveTo:c.slot];
@@ -1042,6 +1049,16 @@ static NSString* onePassVersion() {
     return map;
 }
 
+// The clock may be set back, so the dates of the saves do not tell which game was played last.
+- (int)lastSlot {
+    NSNumber* n = [NSUserDefaults.standardUserDefaults objectForKey:@"RageLastSlot"];
+    return n ? n.intValue : -1;
+}
+
+- (void)rememberSlot:(int)slot {
+    if ([self lastSlot] != slot) [NSUserDefaults.standardUserDefaults setInteger:slot forKey:@"RageLastSlot"];
+}
+
 // Another file from now on. What is played now is saved to its own before, if this is a moment for it.
 - (void)useSlot:(int)slot {
     if (_level && _level->campaign && _level->play->game().canLeave()) [self save];
@@ -1059,13 +1076,14 @@ static NSString* onePassVersion() {
     std::string error;
     if (campaign->write(campaign->pack(_level->play->game()), error)) {
         _slot = slot;
+        [self rememberSlot:slot];
         _justSaved = YES;
         [self refreshMenu];
         return;
     }
     campaign->setSaveFile(before);
     runlog::line("Could not save: %s", error.c_str());
-    [self showPanel:@"Could not save" body:str(error)];
+    [self showPanel:@"Could not save" body:str(app::saveFailedText(error))];
     __weak GameViewController* weak = self;
     [_panel addButton:@"OK" primary:YES action:^{ [weak hidePanel]; }];
 }
@@ -1087,16 +1105,19 @@ static NSString* onePassVersion() {
     [self loadCampaignLevel];
 }
 
-- (void)continueCampaign:(int)slot {
+- (void)continueCampaign:(int)slot earlier:(int)earlier {
     if (_loading || !_campaign) return;
     if (slot != _slot) [self useSlot:slot];
     std::string error;
     game::SaveInfo info;
     [self finishSaving];
+    const app::SaveSlot from = app::readSlots([self saveFolder])[size_t(slot)];
+    const std::string file = earlier >= 0 && earlier < int(from.earlier.size()) ? from.earlier[size_t(earlier)].file : from.goOnWith();
+    if (from.fromEarlier()) runlog::line("The last save cannot be used: %s", from.problem.c_str());
     // The same level again needs no loading.
-    const BOOL same = _campaign->saved(info, error) && _level && _level->campaign == _campaign && _level->play->map() == info.map;
+    const BOOL same = _campaign->saved(info, error, file) && _level && _level->campaign == _campaign && _level->play->map() == info.map;
     [self endCampaignLevel:same];
-    if (!_campaign->resume(error)) {
+    if (!_campaign->resume(error, file)) {
         _level.reset();
         __weak GameViewController* weak = self;
         [self showPanel:@"Could not go on from the saved game" body:str(error)];
@@ -1146,7 +1167,7 @@ static NSString* onePassVersion() {
         std::string error;
         const bool ok = campaign->write(packed, error);
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (ok) self->_savedTime = CACurrentMediaTime();
+            if (ok) self->_savedTime = CACurrentMediaTime(), self->_toldNotSaved = 0, [self rememberSlot:self->_slot];
             else [self couldNotSave:error];
         });
     });
@@ -1161,7 +1182,10 @@ static NSString* onePassVersion() {
     runlog::line("Could not save: %s", error.c_str());
     if (self.presentedViewController || ![self uncovered]) return;
     __weak GameViewController* weak = self;
-    [self showPanel:@"Could not save" body:str(error)];
+    // Not each time that it tries.
+    if (_toldNotSaved > 0 && CACurrentMediaTime() - _toldNotSaved < 600) return;
+    _toldNotSaved = CACurrentMediaTime();
+    [self showPanel:@"Could not save" body:str(app::saveFailedText(error))];
     [_panel addButton:@"OK" primary:YES action:^{ [weak hidePanel]; }];
 }
 
@@ -1359,7 +1383,7 @@ static NSString* onePassVersion() {
     if (!_level || !_level->play) return;
     if (_level->campaign) {
         _campaign = _level->campaign;
-        return [self continueCampaign:_slot];
+        return [self continueCampaign:_slot earlier:-1];
     }
     std::string error;
     if (!_level->play->start(error)) return [self showPanel:@"Could not start the mission" body:str(error)];
