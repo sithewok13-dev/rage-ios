@@ -881,14 +881,12 @@ void Game::findWay() {
         }
     }
     // What opens it is no use on the other side of it: then whoever sets that off.
-    if (const auto door = std::find(locks.doors.begin(), locks.doors.end(), wayDoor_); door != locks.doors.end() && wayOpener_ != kNoEntity && guide_.known() && (!floorWay_.seeking() || floorWay_.way(motion_.feet).size() > 1) && !Openers::isShot(*world_, *world_->get(wayOpener_))) {
-        const Aabb& box = locks.shut[size_t(door - locks.doors.begin())].box;
+    if (std::find(locks.doors.begin(), locks.doors.end(), wayDoor_) != locks.doors.end() && wayOpener_ != kNoEntity && guide_.known() && (!floorWay_.seeking() || floorWay_.way(motion_.feet).size() > 1) && !Openers::isShot(*world_, *world_->get(wayOpener_))) {
         const std::vector<Vec3>& line = guide_.line();
-        for (size_t i = 1; i < line.size(); ++i)
-            if (FloorWay::crosses(line[i - 1], line[i], box)) {
-                behindIt_[wayDoor_].insert(wayOpener_);
-                break;
-            }
+        bool behind = false;
+        for (size_t k = 0; k < locks.doors.size(); ++k)
+            for (size_t i = 1; locks.doors[k] == wayDoor_ && i < line.size() && !behind; ++i) behind = FloorWay::crosses(line[i - 1], line[i], locks.shut[k].box);
+        if (behind) behindIt_[wayDoor_].insert(wayOpener_);
     }
     // Up to a field that nobody knows how to open, and not into it.
     if (!locks.fields.empty() && guide_.known()) {
@@ -1805,14 +1803,21 @@ Game::Locks Game::locksOnTheWay() {
             return e.active && std::any_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return sameName(t, door.name); });
         });
     };
-    for (const Entity& e : all)
-        if (const DoorLogic* d = e.present() ? dynamic_cast<const DoorLogic*>(e.logic.get()) : nullptr; d && d->state() == DoorLogic::State::Open) {
-            if (const Aabb box = solids_->boxOf(e.id); box.valid()) out.open.push_back(box);
-        } else if (d && d->state() == DoorLogic::State::Closed && !opensByHand(*world_, e, *d))
-            if (const Aabb box = solids_->boxOf(e.id); box.valid()) {
-                if (const EntityId key = !d->locked() || d->hasKey(*world_, e) ? kNoEntity : lying(e.fields.text("requiredKey")); key != kNoEntity) out.keys.push_back({box, key});
-                else out.shut.push_back({box, forGood(e, *d) && lockOn(e) == kNoEntity}), out.doors.push_back(e.id);
-            }
+    // A blast door is made of several pieces, and past one of them stands the next.
+    std::vector<Aabb> pieces;
+    for (const Entity& e : all) {
+        const DoorLogic* const d = e.present() ? dynamic_cast<const DoorLogic*>(e.logic.get()) : nullptr;
+        if (!d) continue;
+        pieces.clear(), solids_->boxesOf(e.id, pieces);
+        if (pieces.empty()) continue;
+        if (d->state() == DoorLogic::State::Open) out.open.insert(out.open.end(), pieces.begin(), pieces.end());
+        if (d->state() != DoorLogic::State::Closed || opensByHand(*world_, e, *d)) continue;
+        const EntityId key = !d->locked() || d->hasKey(*world_, e) ? kNoEntity : lying(e.fields.text("requiredKey"));
+        const bool never = key == kNoEntity && forGood(e, *d) && lockOn(e) == kNoEntity;
+        for (const Aabb& box : pieces)
+            if (key != kNoEntity) out.keys.push_back({box, key});
+            else out.shut.push_back({box, never}), out.doors.push_back(e.id);
+    }
     // A force field may have nothing solid about it. Which of them something opens is found out one by one, and again
     // from time to time; as long as there is such a one, the others stay.
     std::vector<EntityId> fields;

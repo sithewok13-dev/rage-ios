@@ -230,6 +230,25 @@ TEST(the_arrow_leads_to_the_button_beside_a_door) {
     }
 }
 
+// A blast door is made of several pieces, and beside the first one stands the next. The bomb car's way leads through there, where
+// no path does.
+TEST(a_door_of_several_pieces_is_shut_where_any_of_them_is) {
+    Trip t;
+    twoRooms(t.rig.assets.nav, false);
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.rig.assets.script = "object button { boolean use( entity actor, float state ); };\nboolean button::use( entity actor, float state ) { $door.activate( actor ); return true; }\n";
+    t.rig.assets.solids.build(boxes({{{-800, -600, -50}, {800, 300, 0}}, {{-20, -2000, 0}, {20, -430, 300}}, {{-20, -270, 0}, {20, 2000, 300}}}));
+    t.more = entity("world", "idWorldspawn", "") + entity("goal", "idTrigger_RcBombcar_Damage", at(600, -300, 0)) + entity("door", "idDoor_Parametric", at(0, -300, 0) + "locked = true; playerUsable = false; opensWhenUnlocked = true; clipModelInfo = { clipModelName = \"test/crate\"; }") + entity("push", "idMover", at(-500, 100, 50) + "scriptObject = { type = \"button\"; }");
+    CHECK(t.enter());
+    LevelSolids& solids = t.game().solids();
+    for (const float y : {-345.0f, -400.0f}) solids.movePiece(solids.addPiece(t.game().world().find("door")->id, t.rig.assets.shapes("test/crate"), true), {0, y, 0}, Axis{});
+    t.game().placePlayer({-500, -300, 1}, 0);
+    t.game().world().applyJob("m", JobState::Accepted);
+    t.rig.run(8);
+    CHECK(t.game().wayOpener() == t.game().world().find("push")->id);
+}
+
 // There is no way round the flame, and its valve is on this side, or another one on this side turns that.
 TEST(the_arrow_leads_to_the_valve_of_a_flame) {
     for (const bool itself : {true, false}) {
