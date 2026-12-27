@@ -65,6 +65,7 @@ constexpr int kViewTries = 24;
 constexpr float kViewCut = 120, kCoreSide = 22;
 constexpr float kBeforeField = 70;
 constexpr float kBombNear = 180;         // no nearer to what blows up when it is shot
+constexpr float kOnDeck = 300;           // from before a lift to the middle of it
 constexpr float kUpHere = 5000;          // a goal at the upper end of a lift, not one far off that only lies as high
 constexpr float kGateHere = 500;          // a closed gate that one stands before, about
 constexpr float kBesideRungs = 48;        // what hangs on a ladder
@@ -959,6 +960,20 @@ void Game::findWay() {
     if (rungs && guide_.known() && lengthSq(wayTo_ - foot) < 1) {
         std::vector<Vec3> up = guide_.line();
         if (!up.empty() && lengthSq(up.back() - foot) < 80 * 80) up.push_back(onLadder), guide_.follow(up, ground), way_ = wayTo_ = onLadder;
+    }
+    // Onto what stands before him, and not up to it: the deck of a lift is an obstacle to the paths, and its switch is on it.
+    if (const Entity* on = world_->get(wayOpener_); on && !driving() && assets_.roads.empty() && guide_.known() && on->className == "idTrigger" && on->clipBounds.valid() && !world_->promptOf(*on) && !Openers::isShot(*world_, *on)) {
+        const Aabb& pad = on->clipBounds;
+        const auto onto = [&](Vec3 from, Vec3& to) {
+            to = {pad.center().x, pad.center().y, from.z};
+            const float left = length(to - from);
+            return left > 1 && left < kOnDeck && from.z > pad.min.z - 60 && from.z < pad.max.z && walksTo([this](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }, from, to, wayFits());
+        };
+        std::vector<Vec3> line = guide_.line();
+        const Vec3 end = line.back();
+        // From here, or from where that way ends. Its first bit may lead back.
+        if (Vec3 to; onto(motion_.feet, to)) guide_.follow({motion_.feet, to}, ground), wayTo_ = to;
+        else if (!pad.overlaps({end - Vec3{kBody, kBody, 0}, end + Vec3{kBody, kBody, kStandHeight}}) && onto(end, to)) line.push_back(to), guide_.follow(line, ground), wayTo_ = to;
     }
     // Indoors a straight line through the walls would only mislead.
     // On a lift under way he cannot follow it anywhere, and it tells how far there is to go.

@@ -950,6 +950,8 @@ int main(int argc, char** argv) {
         const std::vector<Vec3>& line = s.game->guide().line();
         // In the arena it leads through triggers as thin as a curtain.
         const float near = s.campaign->map().find("bash_tv") != std::string::npos ? 20 : h.prompt.compare(0, 8, "Talk to ") == 0 ? 170 : 90;
+        // Before what opens the way he is not there yet.
+        if (const Entity* const first = s.game->world().get(s.game->wayOpener()); first && first->className == "idTrigger" && h.prompt.empty()) return false;
         return !line.empty() && s.bot->arrived(line.back(), near);
     };
 
