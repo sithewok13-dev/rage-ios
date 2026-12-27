@@ -126,6 +126,8 @@ public:
     virtual void jobChanged(World&, Entity&, const std::string& /*job*/, JobState) {}  // lower case name
     // Touching it does nothing now: it waits for something else first, or is used up.
     virtual bool idle() const { return false; }
+    // Script objects: who waits, by name, for the player to come back so that a talk goes on; null when nobody does.
+    virtual const char* waitsWith(World&) const { return nullptr; }
     // Reads or writes whatever spawn() and start() do not work out again.
     virtual void state(StateIo&) {}
     // Its state was put back: time to repeat events that the host must know about, such as a sound that

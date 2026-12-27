@@ -126,6 +126,27 @@ TEST(whoever_never_heard_of_the_next_errand_hears_of_it) {
     }
 }
 
+// He walks off in the middle of it, to the shop, say: somebody has to tell him that they wait.
+TEST(who_leaves_a_talk_is_told_who_waits) {
+    Rig r;
+    jobs(r);
+    std::string level = kLevel;
+    level.replace(level.find("afterRescueMarshallTrigger"), 26, "afterRecoverIdDrive");
+    CHECK(r.load(level, {}, kTown));
+    r.world.spawnPlayer();
+    const auto waits = [&] {
+        const Entity* e = r.world.find("after");
+        return e && e->script && e->script->waitsWith(r.world);
+    };
+    CHECK(!waits());
+    r.put(5000, 0);
+    r.world.activateByName("after", r.world.player());
+    r.steps(120);
+    CHECK(waits());
+    r.put(0, 0), r.steps(1);
+    CHECK(!waits());
+}
+
 TEST(a_talk_without_people_or_a_place_does_no_harm) {
     Rig r;
     jobs(r);

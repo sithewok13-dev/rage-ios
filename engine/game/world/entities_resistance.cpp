@@ -106,6 +106,7 @@ private:
     void missed(World& world, Entity& self) {
         if (at_ < 0 && done_ && world.jobs().state(done_) == JobState::Completed && world.jobs().state(brings_) == JobState::None && world.jobs().state(kErrand) == JobState::None) called(world, self, kNoEntity);
     }
+    const char* waitsWith(World& world) const override { return at_ >= 0 && at_ < int(lines_.size()) && !begun_ && !stays(world) ? kCaptain : nullptr; }
     static bool stays(World& world) {
         const Entity* volume = world.find(kNearby);
         const Entity* player = world.get(world.player());
