@@ -355,6 +355,14 @@ std::string People::clipOfNode(std::string name, const std::string& usual) {
     return n < 0 ? std::string() : w->node(n).clip;
 }
 
+void People::sendTo(EntityId person, const std::string& node) {
+    Person* const p = find(person);
+    const int n = p ? p->nodeNamed(*this, node) : -1;
+    if (n < 0) return;
+    p->accent_ = -1, p->gesturing_ = false;
+    p->setIdle(n), p->go(n);
+}
+
 bool People::announcing(EntityId speaker) const {
     return std::any_of(voices_.begin(), voices_.end(), [&](const Voice& v) { return v.entity == speaker; });
 }

@@ -246,6 +246,9 @@ public:
     std::string clipOfNode(std::string node, const std::string& usual);
     void announce(World& world, EntityId speaker, const std::string& voiceOver, const std::string& nameKey);
 
+    // On to that node of the web, through what lies between, and there he stays: a script asks for it.
+    void sendTo(EntityId person, const std::string& node);
+
     bool moves(EntityId actor) const override;
     bool act(World& world, EntityId actor, const SceneStep& step, float seconds) override;
     void waits(World& world, EntityId actor, const SceneStep& step) override { if (others_) others_->waits(world, actor, step); }

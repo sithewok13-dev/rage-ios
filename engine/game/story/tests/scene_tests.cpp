@@ -791,4 +791,10 @@ TEST(how_people_sit_and_stand_from_the_start) {
     r.start("scene");
     r.seconds(1);
     CHECK(pose("stands") == "hands_actionscript/play");
+    // What a script asks for lasts.
+    r.people->sendTo(r.world->find("other")->id, "hands_relaxed/lean");
+    r.people->sendTo(r.world->find("leans")->id, "hands_relaxed/nothing");
+    r.people->sendTo(r.world->find("chair")->id, "hands_relaxed/lean");
+    r.seconds(5);
+    CHECK(pose("other") == "hands_relaxed/lean" && pose("leans") == "hands_relaxed/idle4");
 }
