@@ -13,6 +13,8 @@ namespace rage::game {
 
 class FloorWay {
 public:
+    FloorWay() = default;
+    explicit FloorWay(float level) : level_(level), slopes_(true) {}  // how level the ground must be: the z of what stands upright on it
     using Links = std::vector<World::Passage>;  // ladders and lifts, both ways
 
     // What is locked: it may open on the way there, or never as far as one can tell.
@@ -92,6 +94,8 @@ private:
     void crawl(int32_t c);
     void more(int work);  // both of these, while nothing else is left to look at
 
+    float level_ = 0.6f;
+    bool slopes_ = false;  // whether that counts between two places as well, as on open ground
     const SolidWorld* world_ = nullptr;
     Vec3 goal_, from_;
     bool wide_ = false;

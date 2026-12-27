@@ -182,6 +182,8 @@ const char* kUsage =
     "  follow [SECONDS [FIGHT]]    walk where the arrow leads, as a person would\n"
     "  arrow [SECONDS]             the same all the way, with the vehicle where the arrow leads to it\n"
     "  errand [SECONDS]            all that is asked for here: fights, follows the arrow and takes or uses what it leads to\n"
+    "  approach [SECONDS]          like arrow, but only until the end of it is near\n"
+    "  arrive [SECONDS]            the last steps to where the arrow ends, and nothing else: says what the button does there\n"
     "  route                       print the way that the arrow follows\n"
     "  expect job NAME STATE | alive | dead | kills N | phase NAME | map NAME | item NAME N | driving yes|no |\n"
     "         way ENTITY|vehicle|no      where the arrow leads, within 5 m\n"
@@ -2188,7 +2190,7 @@ int main(int argc, char** argv) {
                 if (s.campaign->story().leaving()) run(0.1f, {});
                 else if (Screen* garage = s.game->screen()) garage->page({874, 402}), garage->press("do leave"), run(0.2f, {});  // drive out
                 else if (transitionAt(s.game->world(), s.game->playerFeet(), s.game->yaw()) != kNoEntity) press(&GameInput::use);
-                else if (s.game->seconds() > end - 7 && s.game->hud().way && !s.game->driving()) along(false);  // to the very end of the marks
+                else if (s.game->seconds() > end - 7 && s.game->seconds() < end - 3 && s.game->hud().way && !s.game->driving()) along(false);  // to the very end of the marks, and looks about again there
                 else {
                     GameInput in;
                     in.yaw = 0.05f;
@@ -2356,7 +2358,7 @@ int main(int argc, char** argv) {
             while (!atGoal() && before(end) && !s.game->leaving()) along(fight);
             s.step({});
             if (!atGoal()) fail("follow: did not arrive"), s.state();
-        } else if (c == "arrow") {
+        } else if (c == "arrow" || c == "approach") {
             // The whole way: to the vehicle if the arrow leads there first, along the road, and the rest on foot.
             int inVain = 0;
             int unsure = 0;
@@ -2369,7 +2371,12 @@ int main(int argc, char** argv) {
             bool byCar = false;
             const double end = s.game->seconds() + double(number(300));
             run(0.6f, {});
+            const auto close = [&] {
+                if (c != "approach" || s.game->driving() || !s.game->hud().way || !s.game->hud().wayName.empty() || s.game->wayOpener() != kNoEntity || s.game->guide().line().empty()) return false;
+                return s.game->guide().length() < 500 && s.bot->nearest(true) == nullptr;
+            };
             while (before(end) && !s.game->leaving()) {
+                if (close()) break;
                 // Whoever falls gets up again further back.
                 if (!s.game->playerAlive() || s.game->phase() != Game::Phase::Playing) {
                     run(0.5f, {});
@@ -2544,7 +2551,9 @@ int main(int argc, char** argv) {
                     along(true);
                 }
             }
-            if (!s.game->leaving() && (!s.game->hud().way || s.game->driving() || (!atGoal() && !byCar))) fail("arrow: did not arrive"), s.state();
+            if (c == "approach") {
+                if (!close()) std::printf("APPROACH %s\n", s.game->leaving() ? "left the level" : "did not get near"), s.state();
+            } else if (!s.game->leaving() && (!s.game->hud().way || s.game->driving() || (!atGoal() && !byCar))) fail("arrow: did not arrive"), s.state();
         } else if (c == "errand") {
             // All that a mission asks for in one place: whoever is near first, then what the arrow leads to, and the way there.
             const double end = std::isfinite(errandEnd) ? errandEnd : s.game->seconds() + double(number(600));
@@ -2575,6 +2584,67 @@ int main(int argc, char** argv) {
             if (!there() && !s.game->leaving()) fail("fetch: nothing to fetch");
             while (const Entity* e = before(end) ? there() : nullptr) s.step(s.bot->reach(s.game->gripOf(*e)));
             if (there() && !s.game->leaving()) fail("fetch: it is still there"), s.state();
+        } else if (c == "arrive") {
+            // From some steps before the end of the arrow, as somebody goes who only follows it and does not look about.
+            constexpr float kBefore = 500;
+            const double end = s.game->seconds() + double(number(25)), began = s.game->seconds();
+            for (int n = 0; n < 20 * 60 && (!s.game->hud().way || s.game->guide().line().size() < 2); ++n) s.step({});
+            const Objective o = s.campaign ? s.campaign->story().objective(s.game->world()) : Objective();
+            const Entity* const e = s.game->world().get(o.entity);
+            const std::string what = e ? e->className + " " + e->name : o.hasPlace ? "a place" : "nowhere";
+            // It may lead to the vehicle first: then from somewhere close to where that would have brought him.
+            for (int k = 0; k < 24 && o.hasPlace && !s.game->hud().wayName.empty(); ++k) {
+                const float turn = 0.7853982f * float(k), far = 400 + 150 * float(k / 8);
+                TraceHit ground;
+                const Vec3 by = o.place + Vec3{std::cos(turn), std::sin(turn), 0} * far;
+                if (!s.game->solids().trace(by + Vec3{0, 0, 250}, by - Vec3{0, 0, 400}, kContentsSolid | kContentsPlayerClip, ground) || ground.normal.z < 0.75f) continue;
+                s.game->placePlayer(ground.position + Vec3{0, 0, 4}, turn + kPi), run(1.2f, {});
+            }
+            const std::vector<Vec3> line = s.game->guide().line();
+            if (!s.game->hud().way || !s.game->hud().wayName.empty() || line.size() < 2) {
+                std::printf("ARRIVE no arrow | %s | job %s | %s\n", what.c_str(), o.job.c_str(), s.game->hud().objective.c_str());
+                continue;
+            }
+            const Vec3 to = line.back();
+            Vec3 from = line.front();
+            float left = kBefore;
+            for (size_t i = line.size() - 1; i > 0; --i) {
+                const float l = length(line[i] - line[i - 1]);
+                if (l >= left) {
+                    from = lerp(line[i], line[i - 1], left / l);
+                    break;
+                }
+                left -= l;
+            }
+            if (length(from - s.game->playerFeet()) > 100) {
+                TraceHit ground;
+                if (s.game->solids().trace(from + Vec3{0, 0, 60}, from - Vec3{0, 0, 300}, kContentsSolid | kContentsPlayerClip, ground)) from = ground.position;
+                s.game->placePlayer(from + Vec3{0, 0, 4}, std::atan2(to.y - from.y, to.x - from.x)), run(0.6f, {});
+            }
+            float best = 1e9f;
+            double since = s.game->seconds();
+            std::string prompt, other;
+            // A button nearby may be somebody else's.
+            const auto its = [&] {
+                if (!e) return true;
+                const EntityId use = s.game->useTarget();
+                if (s.game->people() && s.game->people()->find(e->id)) return prompt.compare(0, 4, "Talk") == 0 || use == e->id;
+                if (e->className.find("Leveltransition") != std::string::npos) return transitionAt(s.game->world(), s.game->playerFeet(), s.game->yaw()) == e->id;
+                return use == e->id || !s.game->world().promptOf(*e);
+            };
+            const double most = std::max(end, s.game->seconds() + 8);
+            while (before(most) && !s.game->leaving() && s.game->playerAlive() && s.game->phase() == Game::Phase::Playing && s.game->seconds() - since < 10) {
+                const float far = length(s.game->playerFeet() - to);
+                if (far < best - 8) best = far, since = s.game->seconds();
+                prompt = s.game->hud().prompt;
+                if (!prompt.empty() && far < 300 && its()) break;
+                if (!prompt.empty()) other = " (another's: " + prompt + ")", prompt.clear();
+                along(false);
+            }
+            const Vec3 at = s.game->playerFeet();
+            const bool gone = s.game->leaving() || !s.campaign || s.campaign->story().objective(s.game->world()).entity != o.entity;  // walking into it was enough
+            std::printf("ARRIVE %s | %s | job %s | %.0f s, %.0f from it, %.0f from the end at (%.0f %.0f %.0f) | %s\n", !prompt.empty() ? ("button \"" + prompt + "\"").c_str() : gone ? "done by walking there" : ("NO BUTTON" + other).c_str(), what.c_str(), o.job.c_str(),
+                        s.game->seconds() - began, double(length(o.place - at)), double(length(to - at)), double(at.x), double(at.y), double(at.z), s.game->hud().objective.c_str());
         } else if (c == "followjob") {
             // As in the menu's list of jobs; "-" leaves it to the story again.
             const std::string job = word();
