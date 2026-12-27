@@ -21,6 +21,8 @@ public:
     void state(StateIo& io) override { io.io(armed_), io.io(spent_), io.io(next_); }
     void resumed(World& world, Entity& self) override { askAgain(world, self); }  // also for what was saved before that was so
     bool idle() const override { return !armed_ || spent_; }
+    bool asleep() const { return !armed_ && !spent_; }  // nothing has woken it yet
+    bool awake() const { return armed_ && !spent_; }
     // Doctor Kvasir has one trigger for each of his visitor's errands, and their scenes are in layers. That it works
     // again only then is a guess.
     // And one that only asks how far the story is may have been crossed too early in the visit before.
