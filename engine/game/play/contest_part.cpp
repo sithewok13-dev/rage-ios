@@ -21,7 +21,7 @@ constexpr float kFastest = 900;   // that he is thrown; inches per second
 constexpr struct Stop {
     const char* name;
     int rounds;
-} kWay[] = {{"triggers_trigger_28", 0}, {"triggers_trigger_5", 0}, {"triggers_trigger_3", 0}, {"triggers_trigger_6", 0},
+} kWay[] = {{"triggers_trigger_5", 0}, {"triggers_trigger_3", 0}, {"triggers_trigger_6", 0},
             {"triggers_trigger_31", 1}, {"triggers_trigger_8", 1}, {"a2doorgate", 2}, {"broomstart_trigger", 2},
             {"triggers_trigger_24", 3}, {"triggers_trigger_13", 3}, {"triggers_trigger_30", 5}, {"triggers_trigger_27", 5},
             {"triggers_trigger_32", 5}, {"triggers_trigger_7", 5}},
