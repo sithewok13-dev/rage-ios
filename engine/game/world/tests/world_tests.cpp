@@ -429,6 +429,17 @@ TEST(hurt_trigger_and_cinematic) {
     CHECK(r.world.get(p)->actor->dead);
 }
 
+TEST(nobody_gives_jobs_left_over_from_a_demo) {
+    Rig r;
+    r.files["job/j/demo"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; testOrDemoJob = true; } }";
+    r.files["job/j/real"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; } }";
+    const PlayerQuery nothing;
+    CHECK(!r.jobs.available("j/demo", nothing) && r.jobs.available("j/real", nothing));
+    // A save that has one gets rid of it.
+    r.jobs.restore({{"j/demo", JobState::Accepted}, {"j/gone", JobState::Accepted}, {"j/real", JobState::Accepted}}, {});
+    CHECK(r.jobs.state("j/demo") == JobState::None && r.jobs.state("j/real") == JobState::Accepted && r.jobs.state("j/gone") == JobState::Accepted);
+}
+
 TEST(jobs_pass_through_the_states_they_skip) {
     Rig r;
     r.files["job/j/main"] =

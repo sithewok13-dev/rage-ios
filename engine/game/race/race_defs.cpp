@@ -96,9 +96,7 @@ std::vector<RaceEntry> raceList(DeclLibrary& decls, Story& story, const std::vec
         for (const std::string& r : c.races) {
             RaceEntry e;
             if (!readRace(decls, r, e.race) || e.race.type == RaceDef::Type::Other || (e.race.weapons && e.race.arms.weapons.empty())) continue;
-            // The tracks made for several players: vehicles turn over in their banked bends here.
             if (!e.race.during.empty()) continue;  // a job begins those
-            if (e.race.map.compare(0, 12, "game/online/") == 0) continue;
             e.circuit = c.name;
             const bool ready = std::all_of(e.race.needs.begin(), e.race.needs.end(), [&](const std::string& j) { return jobs.state(j) == JobState::Completed; });
             if (missing > 0) e.why = "Win " + std::to_string(missing) + " more certificates first";
