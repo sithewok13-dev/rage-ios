@@ -34,6 +34,24 @@ bool isCutOff(const BcmModel& solid, const NavMesh& nav, Vec3 at);
 // Both searches below would take many milliseconds at once, so they go on from step to step, each with so many traces.
 constexpr int kTracesPerStep = 400;
 
+// Whether somebody tries in vain to get on: he walks and stays where he is. Who only stands there, to talk or to look
+// around, does not try. A way round that was in vain is not shown again for a while.
+class VainTries {
+public:
+    void drop() { tried_ = 0, until_ = 0; }
+    void at(Vec3 feet);  // from time to time
+    void step(Vec3 feet, Vec3 wish, const Vec3* corner);  // each step; `corner`: where the arrow sends him, if round something
+    bool stuck() const { return tried_ >= 180; }          // for three seconds
+    void onwards() { tried_ = 0; }                        // he has another place to go to
+    void giveUp(Vec3 corner, uint64_t now);
+    bool vain(Vec3 corner, uint64_t now) const { return now < until_ && lengthSq(corner - corner_) < 60.0f * 60; }
+
+private:
+    Vec3 from_, corner_;
+    int tried_ = 0;
+    uint64_t until_ = 0;
+};
+
 // From where somebody is cut off to a place from where the way to `goal` is free: on the floor of the paths, or where
 // `line`, the way that he was to go, can be walked on.
 class WayOutSearch {

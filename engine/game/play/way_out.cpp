@@ -139,6 +139,19 @@ bool isCutOff(const BcmModel& solid, const NavMesh& nav, Vec3 at) {
     return !floor || !clear(solid, at, floor.position);
 }
 
+void VainTries::at(Vec3 feet) {
+    if (std::hypot(feet.x - from_.x, feet.y - from_.y) > 120) from_ = feet, tried_ = 0;
+}
+
+void VainTries::step(Vec3 feet, Vec3 wish, const Vec3* corner) {
+    wish.z = 0;
+    if (length(wish) < 0.3f) return;
+    const Vec3 to = corner ? Vec3{corner->x - feet.x, corner->y - feet.y, 0} : wish;
+    if (dot(wish, to) > 0.7f * length(wish) * length(to)) ++tried_;
+}
+
+void VainTries::giveUp(Vec3 corner, uint64_t now) { corner_ = corner, until_ = now + 900, tried_ = 0; }
+
 void WayOutSearch::begin(Vec3 from, Vec3 goal, std::vector<Vec3> line) {
     line_ = std::move(line);
     goal_ = goal, cells_.assign(1, Cell{from, 0, 0}), keys_.assign(1, Key{0, 0}), known_.clear(), known_[{0, 0}] = 0;
@@ -168,6 +181,8 @@ bool WayOutSearch::leadsOn(const BcmModel& solid, const NavMesh& nav, size_t n, 
     NavOptions options;
     options.snapDistance = 200;  // the goal may be a thing on a table
     nav.findPath(floor.position, goal_, options, scratch_, path_);
+    // Into a dead end is no way round for somebody who knows one all the way.
+    if (!path_.complete && !line_.empty() && lengthSq(line_.back() - goal_) < 200.0f * 200) return false;
     std::vector<Vec3> rest;
     for (const NavPoint& p : path_.points) rest.push_back(p.position);
     if (rest.empty() || !wayIsFree(solid, rest, kFree) || !walksAlong(solid, rest, kFree)) return false;
