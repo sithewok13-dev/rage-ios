@@ -59,8 +59,9 @@
 - (NSDictionary*)statusNow {
     for (NSString* name in @[ @"menu", @"hud" ]) {
         XCUIElement* e = _app.staticTexts[name];
-        id<XCUIElementSnapshot> seen = e.exists ? [e snapshotWithError:nil] : nil;
-        NSData* json = [seen.value isKindOfClass:NSString.class] ? [(NSString*)seen.value dataUsingEncoding:NSUTF8StringEncoding] : nil;
+        // Asked of the element itself: its snapshot did not give the text in a way that could be read.
+        const id value = e.exists ? e.value : nil;
+        NSData* json = [value isKindOfClass:NSString.class] ? [(NSString*)value dataUsingEncoding:NSUTF8StringEncoding] : nil;
         id s = json.length ? [NSJSONSerialization JSONObjectWithData:json options:0 error:nil] : nil;
         if ([s isKindOfClass:NSDictionary.class]) return s;
     }
