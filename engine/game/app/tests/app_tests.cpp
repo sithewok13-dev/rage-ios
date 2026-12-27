@@ -891,9 +891,19 @@ TEST(something_can_be_tried_beside_the_game) {
     CHECK(press(m, "A show").kind == Do::None);
     const MenuCommand c = press(m, "A race");
     CHECK(c.kind == Do::TryOut && c.number == 0);
+    for (const char* const device : {"iPhone", "iPad"}) {
+        MenuFacts g = playing();
+        g.device = device;
+        Menu controls;
+        controls.open(g, {}, MenuPage::Controls);
+        for (const MenuRow& r : controls.rows())
+            if (r.title == "Vibration") CHECK((r.detail.find("phone") != std::string::npos) == (g.device == "iPhone"));  // the other has no motor
+    }
     // In a fight: what was done since the last save would be gone, so that is asked.
     f.canSave = false;
+    CHECK(m.rows().back().detail.find("is saved first") != std::string::npos);
     m.open(f, {}, MenuPage::TryOut);
+    CHECK(m.rows().back().detail.find("is saved first") == std::string::npos);
     CHECK(press(m, "A race").kind == Do::None && m.page() == MenuPage::Confirm);
     CHECK(press(m, "Leave").kind == Do::TryOut);
     // While something is tried there is nothing to save, and a way back to the game that was played last.

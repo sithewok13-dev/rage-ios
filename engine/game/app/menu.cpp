@@ -270,7 +270,7 @@ void Menu::build() {
         add(choice("Aim assist", {"Off", "Slight", "Normal", "Strong"}, int(settings_.assist), [](Settings& s, int i) { s.assist = Assist(i); }, "Shots that nearly hit do hit"));
         add(toggle("Left-handed", settings_.leftHanded, [](Settings& s, bool on) { s.leftHanded = on; }, "Move with the right thumb, the buttons are on the left"));
         add(slider("Size of the buttons", settings_.buttonSize, Settings::kSmallest, Settings::kLargest, 0.05f, [](Settings& s, float v) { s.buttonSize = v; }));
-        add(toggle("Vibration", settings_.vibration, [](Settings& s, bool on) { s.vibration = on; }, "Of the phone, or of the controller"));
+        add(toggle("Vibration", settings_.vibration, [](Settings& s, bool on) { s.vibration = on; }, facts_.device == "iPad" ? "Of the controller" : "Of the phone, or of the controller"));
         add(toggle("Hints", settings_.hints, [](Settings& s, bool on) { s.hints = on; }, "Tells you which button to press when you first need it"));
         add(toggle("Help after many deaths", settings_.help, [](Settings& s, bool on) { s.help = on; }, "If you die in the same place again and again: more ammo and bandages, later weaker enemies"));
         break;
@@ -399,7 +399,7 @@ void Menu::build() {
             // What cannot be saved now would be lost.
             if (facts_.campaign && !facts_.canSave) rows_.back().ask = "Leave your game?\nIt cannot be saved right now. You can go back to its last save.", rows_.back().answer = "Leave";
         }
-        add(text("", facts_.campaign ? "Your game is saved first. Nothing that happens here is saved. “Back to my game” in the menu leads back." : "Nothing that happens here is saved. Your saved games stay as they are."));
+        add(text("", facts_.campaign && !facts_.canSave ? "Your game cannot be saved right now. Try again when it is quiet. Nothing that happens here is saved." : facts_.campaign ? "Your game is saved first. Nothing that happens here is saved. “Back to my game” in the menu leads back." : "Nothing that happens here is saved. Your saved games stay as they are."));
         break;
     case MenuPage::NotHere: {
         title_ = "Not on this device yet";
