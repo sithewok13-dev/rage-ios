@@ -1566,7 +1566,7 @@ static NSString* onePassVersion() {
     if (!_panel.hidden || self.presentedViewController) return;
     runlog::phase("The game is finished");
     [self finishSaving];
-    [self showFolderPanel:nil];
+    [self showFolderPanel:nil titled:nil];
 }
 
 // Once the end has sunk in.
