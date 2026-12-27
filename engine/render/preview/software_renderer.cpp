@@ -650,6 +650,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                     for (int j = 0; j < kAttribs; ++j) a[j] = float(t.attr[j].at(px, py) * w);
 
                     Vec4 c = encoded ? colorNow(mat, p.time) : mat.baseColor;
+                    Vec3 mirrored;  // what the vertex colour does not dim
                     if (mat.virtualTexture != kNone) {
                         auto slope = [&](const Plane& u, float value, bool down) {
                             return float(((down ? u.dy : u.dx) - value * (down ? t.invW.dy : t.invW.dx)) * w);
@@ -667,7 +668,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                             const bool lit = t.light || mat.litByVertex, known = alongTexture(facing, toRight, below, dx, dy, u, v);
                             Vec3 more;
                             if (known) leans = leaning(how, facing, u, v);
-                            if (known && how.w > 0) more = lit ? reflectionOfLit(env, look, how, ray, leans) : reflection(env, look, how, ray, facing, u, v);
+                            if (known && how.w > 0) (lit ? more : mirrored) = lit ? reflectionOfLit(env, look, how, ray, leans) : reflection(env, look, how, ray, facing, u, v);
                             const Vec3 light = t.light ? t.light->on(leans) : Vec3{1, 1, 1};
                             c.x = (c.x + more.x) * light.x, c.y = (c.y + more.y) * light.y, c.z = (c.z + more.z) * light.z;
                         }
@@ -701,7 +702,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         continue;
                     }
                     if (shaded)
-                        c = {c.x * a[2] * t.tint.x, c.y * a[3] * t.tint.y, c.z * a[4] * t.tint.z, c.w * a[5] * t.tint.w};
+                        c = {c.x * a[2] * t.tint.x + mirrored.x, c.y * a[3] * t.tint.y + mirrored.y, c.z * a[4] * t.tint.z + mirrored.z, c.w * a[5] * t.tint.w};
                     // With softEdge every fourth of a pixel, or every fourth pixel, has its own cutoff.
                     static constexpr float kCutoffs[2][2] = {{0.125f, 0.625f}, {0.875f, 0.375f}};
                     if (mat.alphaMode == AlphaMode::Mask && c.w < (mat.softEdge ? kCutoffs[yi & 1][xi & 1] : mat.alphaCutoff)) continue;
