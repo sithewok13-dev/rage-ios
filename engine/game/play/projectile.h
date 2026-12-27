@@ -27,6 +27,7 @@ struct ProjectileDef {
     float range = 2048;
     float damage = 0;                  // to what it touches
     std::string damageDecl, blastDecl;
+    std::string fxDecl;                // what is seen of it
     float blast = 0, blastRadius = 0;  // to everyone around when it goes off
     float blastOnPlayer = 1;           // factor on it
     uint32_t harm = 1, blastHarm = 1;  // HarmKinds of each; see target.h

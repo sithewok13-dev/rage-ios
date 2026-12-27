@@ -10,6 +10,7 @@
 // their place in time silently, and loops out of range do not even stay loaded.
 #pragma once
 #include <functional>
+#include <map>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -85,6 +86,8 @@ public:
     // Of everything but the interface, music and what is marked SSF_NO_EFFECTS, in decibels: the player is dazed.
     void setWorldVolume(float db) { worldDb_ = db; }
     void setMasterVolume(float gain) { mixer_.setMasterGain(gain); }
+    // How much rooms echo, 0..1; 0 is off and costs nothing.
+    void setEcho(float level) { mixer_.setEchoLevel(level); }
     // Pauses everything but interface sounds and music.
     void setPaused(bool paused);
     // While the audio output is stopped, sounds that do not loop are refused instead of piling up.
@@ -99,6 +102,18 @@ public:
     void setOcclusionTest(std::function<float(Vec3 from, Vec3 to)> test) { occlusionTest_ = std::move(test); }
 
     void update(float seconds);
+
+    // For the tools: what became of every sound that was asked for, by its name.
+    struct Fate {
+        SoundGroup group = SoundGroup::Effects;
+        int asked = 0;
+        int unknown = 0, broken = 0;  // there is no such sound; its recording is missing or cannot be read
+        int far = 0;                  // out of range, and therefore not begun
+        double seconds = 0;           // it was heard
+        double crowded = 0;           // seconds without a voice, because louder ones had them all
+        float loudest = -100;         // dB: of the recording at the ear, where 0 is a square wave as loud as can be
+    };
+    void setReport(std::map<std::string, Fate>* report) { report_ = report; }
 
     struct Stats {
         int active = 0, audible = 0, mixed = 0;
@@ -134,6 +149,7 @@ private:
     Instance* get(SoundHandle sound);
     float distanceGain(const Instance& s, float distance) const;
     float levelOf(const Instance& s) const;
+    float sendOf(const Instance& s) const;
     VoiceParams voiceParams(const Instance& s) const;
     void dropVoice(Instance& s, float fade);
     void advance(Instance& s, float seconds);
@@ -156,6 +172,9 @@ private:
     SoundHandle lastHandle_ = 0;
     bool paused_ = false, suspended_ = false;
     Stats stats_;
+    std::map<std::string, Fate>* report_ = nullptr;
+    std::unordered_map<const AudioClip*, float> power_;  // of recordings, for it: the mean, dB
+    float powerOf(const AudioClip& clip);
 };
 
 }  // namespace rage

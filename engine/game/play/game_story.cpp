@@ -52,7 +52,6 @@ constexpr float kLadderHigh = 80, kAtFoot = 24;  // a stretch as high as that is
 constexpr size_t kPartsNear = 12;         // parts of one thing, in the list of all. Guess
 constexpr float kWalkAhead = 260;        // the same on foot, indoors
 constexpr int kSearch = 800;                 // rays a step for the way over the ground: about half a millisecond here
-constexpr int kOutPlaces = 30;                // a step for the way out of a shed
 constexpr int kSearchLost = 5 * kSearch / 2;  // as long as there is no arrow at all
 constexpr float kLineAbove = 350, kLineWide = 70;  // the floor below the end of a zipline; how near one has to be
 constexpr float kBlockedNear = 250;
@@ -60,6 +59,7 @@ constexpr float kNearGoal = 1500;         // closer than that it points straight
 constexpr float kCoreSeen = 1200, kCoreWide = 40;  // from how far one is shot; half as wide as it is, and a bit
 constexpr uint64_t kViewAgain = 5 * uint64_t(kTicksPerSecond);
 constexpr int kViewTries = 24;
+constexpr float kViewCut = 120, kCoreSide = 22;
 constexpr float kBeforeField = 70;
 constexpr float kGateHere = 500;          // a closed gate that one stands before, about
 constexpr float kBesideRungs = 48;        // what hangs on a ladder
@@ -97,18 +97,6 @@ struct CarState {
         if (version > 1) s.io(key);  // before there was only one
     }
 };
-
-// An fx decl lists what happens, as `sound "name"` among others.
-std::vector<std::string> soundsOfFx(const GameData& game, const std::string& fx) {
-    std::vector<uint8_t> bytes;
-    std::string ignored;
-    std::vector<std::string> found;
-    if (!game.readFile("generated/decls/fx/" + fx + ".decl", bytes, ignored)) return found;
-    std::istringstream text(std::string(bytes.begin(), bytes.end()));
-    for (std::string word; text >> word;)
-        if (word == "sound" && text >> word && word.size() > 2 && word.front() == '"' && word.back() == '"') found.push_back(word.substr(1, word.size() - 2));
-    return found;
-}
 
 void inventoryState(StateIo& io, Inventory::State& s) {
     const size_t n = io.count(s.weapons.size(), 12);
@@ -433,12 +421,9 @@ void Game::stepStory(const GameInput& in) {
     }
     // A lift takes it along.
     if (Vec3 by; car_ && solids_->lifts(car_->vehicle.middle(), by)) car_->vehicle.shift(by);
+    if (outSearch_.state() == WayOutSearch::State::Searching) outSearch_.step(assets_.solids.model(), assets_.nav);
     const bool looks = ticks_ % 30 == 1;
     if (looks) findCar(), findWay(), stepParked();
-    if (outSearch_.searching()) {
-        outSearch_.step(assets_.solids.model(), assets_.nav, kOutPlaces, wayOut_);
-        if (!outSearch_.searching()) searchOut_ = ticks_ + 4 * uint64_t(kTicksPerSecond);  // not again right away
-    }
     // Nobody should stand about in a new level without an arrow for long.
     if (!looks) floorWay_.step(motion_.feet, wayKnown_ ? kSearch : kSearchLost);
     tellNews();
@@ -912,19 +897,25 @@ const Entity* Game::openerOnTheWay() const {
 
 std::optional<Vec3> Game::coreInView(const Entity& core, Vec3 eye) const {
     const bool target = core.className == "idTrigger_TakeDamage";
-    for (const float high : {90.0f, 40.0f}) {
-        const Vec3 at = target ? core.clipBounds.center() : core.origin + Vec3{0, 0, high}, d = at - eye;
-        // Its own glow is no obstacle, and not just past an edge.
-        const Vec3 on = normalize(d, {1, 0, 0}), aside = Vec3{-on.y, on.x, 0} * 6.0f;
-        if (length(d) < kCoreSeen && solids_->sees(eye + aside, at - on * kCoreWide) && solids_->sees(eye - aside, at - on * kCoreWide)) return at;
-    }
+    // Something may stand before the middle of it.
+    for (const float off : {0.0f, kCoreSide / 2, -kCoreSide / 2, kCoreSide, -kCoreSide})
+        for (const float high : {90.0f, 40.0f}) {
+            const Vec3 middle = target ? core.clipBounds.center() : core.origin + Vec3{0, 0, high}, to = normalize(middle - eye, {1, 0, 0}), across{-to.y, to.x, 0};
+            const Vec3 at = middle + across * (target ? 0 : off), d = at - eye;
+            // Its own glow is no obstacle, and not just past an edge.
+            const Vec3 on = normalize(d, {1, 0, 0}), aside = Vec3{-on.y, on.x, 0} * 6.0f;
+            if (length(d) < kCoreSeen && solids_->sees(eye + aside, at - on * kCoreWide) && solids_->sees(eye - aside, at - on * kCoreWide)) return at;
+        }
     return std::nullopt;
 }
 
 std::optional<Vec3> Game::viewOf(const Entity& core) {
     if (viewFor_ == core.id && ticks_ - viewSince_ < kViewAgain) return viewFrom_;
-    viewFor_ = core.id, viewSince_ = ticks_, viewFrom_.reset();
     const float eye = playerEye().z - motion_.feet.z;
+    const bool same = viewFor_ == core.id;
+    viewFor_ = core.id, viewSince_ = ticks_;
+    if (same && viewFrom_ && coreInView(core, *viewFrom_ + Vec3{0, 0, eye})) return viewFrom_;  // no going to and fro
+    viewFrom_.reset();
     std::vector<Vec3> from;
     for (float away = 150; away < kCoreSeen; away += 100)
         for (int i = 0; i < 24; ++i)
@@ -940,10 +931,15 @@ std::optional<Vec3> Game::viewOf(const Entity& core) {
     o.obstacles = closed.data(), o.obstacleCount = closed.size();
     float best = 1e30f;
     int tries = 0;
+    std::vector<Vec3> cut;  // what lies behind the barrier does, all of it
     for (const Vec3 p : from) {
+        if (std::any_of(cut.begin(), cut.end(), [&](Vec3 c) { return length(c - p) < kViewCut; })) continue;
         if (length(p - motion_.feet) >= best || ++tries > kViewTries) break;
         NavPath way;
-        if (!assets_.nav.findPath(motion_.feet, p, o, viewScratch_, way) || way.points.empty() || length(way.points.back().position - p) > 60) continue;
+        if (!assets_.nav.findPath(motion_.feet, p, o, viewScratch_, way) || way.points.empty() || length(way.points.back().position - p) > 60) {
+            cut.push_back(p);
+            continue;
+        }
         float far = 0;
         for (size_t i = 1; i < way.points.size(); ++i) far += length(way.points[i].position - way.points[i - 1].position);
         if (far < best) best = far, viewFrom_ = p;
@@ -1529,8 +1525,13 @@ bool Game::leaveShed() {
     while (!wayOut_.empty() && (away(wayOut_.front()) < 30 || (wayOut_.size() > 1 && away(wayOut_[1]) < 130 && wayIsFree(solid, {feet, wayOut_[1]})))) wayOut_.erase(wayOut_.begin());
     if (!wayOut_.empty() && away(wayOut_.front()) > 200) wayOut_.clear();
     if (!wayOut_.empty()) return true;
+    if (outSearch_.state() == WayOutSearch::State::Searching) return false;  // soon
+    if (outSearch_.state() == WayOutSearch::State::Found && lengthSq(outSearch_.from() - feet) < 200.0f * 200) wayOut_ = outSearch_.corners();
+    outSearch_.drop();
+    if (!wayOut_.empty()) return true;
     if (ticks_ < searchOut_ || !hasRoof(solid, feet) || !isCutOff(solid, assets_.nav, feet) || wayIsFree(solid, guide_.line())) return false;
-    if (!outSearch_.searching()) outSearch_.begin(feet, wayTo_);  // it takes a moment
+    searchOut_ = ticks_ + 4 * uint64_t(kTicksPerSecond);  // it takes a moment
+    outSearch_.begin(feet, wayTo_);
     return false;
 }
 
@@ -1676,8 +1677,10 @@ void Game::signal(const Event& e) {
         silence(uint64_t(self->id));
     } else if (e.text == "effect" || e.text == "effect on") {
         const std::string name = lowerName(e.text2);
-        if (self->className == "idEntityFx" && assets_.game)
-            for (const std::string& s : soundsOfFx(*assets_.game, name)) sound(s, self->origin, uint64_t(self->id));
+        // What is known of it is shown as it is; see level_effects.cpp.
+        if (assets_.particles.find(name)) return;
+        if (const auto fx = self->className == "idEntityFx" ? assets_.effectDecls.fx(name) : nullptr)
+            if (std::any_of(fx->parts.begin(), fx->parts.end(), [&](const FxPart& p) { return !p.particle.empty() && assets_.particles.find(p.particle); })) return;
         const bool blast = std::any_of(std::begin(kBlasts), std::end(kBlasts), [&](const char* b) { return name.find(b) != std::string::npos; });
         if (!blast || lengthSq(self->origin - playerEye()) > 6000.0f * 6000) return;
         if (burst(self->origin, true)) return;

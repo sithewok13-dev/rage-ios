@@ -80,14 +80,14 @@ struct GameOptions {
 };
 
 struct SoundCue {
-    enum class Kind : uint8_t { Play, Stop, StopLoops, Voice, Speech, EmitterStart, EmitterStop };
+    enum class Kind : uint8_t { Play, Stop, StopLoops, Voice, Speech, EmitterStart, EmitterStop, Announce };
     Kind kind = Kind::Play;
     std::string sound;        // a sound decl; for Voice a voiceover decl; for Speech a recording, or empty to be
-                              // quiet; for emitters the entity's name
+                              // quiet; for emitters the entity's name; for Announce a sound, recording or voiceover
     Vec3 position;
     bool positioned = false;  // false: heard at the listener
     uint64_t owner = 0;       // stopping goes by owner and channel
-    std::string channel;
+    std::string channel;      // for Announce the entity of the loudspeaker
     bool loop = false;
     float volumeDb = 0;
     EntityId follows = kNoEntity;  // one of otherCars() that it goes along with
@@ -210,6 +210,7 @@ public:
 
     Phase phase() const { return phase_; }
     GameView view() const;
+    GameView picture() const;  // the same with all that shakes it; for the camera only, since nothing may depend on it
     HudState hud() const;
     void draw(DynamicFrame& frame);
     std::vector<SoundCue> takeSounds() { return std::exchange(sounds_, {}); }
@@ -468,6 +469,8 @@ public:
     bool burst(Vec3 at, bool big);  // something goes up; false if there are no pictures for it
     void glow(Vec3 at, float size, Vec4 tint, float seconds);  // light that fades, in any colour
     void puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds);
+    void leaveMark(const std::string& material, Vec3 at, float size);  // on the ground there, if there is some
+    uint64_t ticks() const { return ticks_; }
     void blood(Vec3 at, Vec3 away);
     void noise(Vec3 at, float radius, const Bandit* by);
     void log(const std::string& line);
@@ -703,12 +706,11 @@ private:
         float tried = 0;     // seconds of wanting to get away
         bool known = false;  // `from`: after loading nobody knows
         bool asks = false;
+        PitSearch pit;       // whether something leads out of there, for a few steps
     } fall_;
     bool begins_ = false;
     void stepFall(float wish);
-    bool caught(Aabb pit) const;
-    void outOfPit();  // back up to where he came from
-    PitSearch pitSearch_;
+    bool caught() const;
     std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {
         Vec3 feet;
@@ -717,7 +719,7 @@ private:
     std::vector<Step> lately_;  // where the player was since that, second by second; the oldest first
     void unlockSafePlace();
     std::vector<Vec3> wayOut_;   // corners still ahead, out of a trailer or the like
-    WayOutSearch outSearch_;
+    WayOutSearch outSearch_;     // for the next ones
     uint64_t searchOut_ = 0;     // not again before this tick
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
     int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred
@@ -741,6 +743,7 @@ private:
     std::string stepSound_, music_;
     bool rising_ = false;
     float slowed_ = 1;  // by that, besides pace_
+    float pace_ = 1;
     uint64_t musicUntil_ = 0;
     GameInput tapped_;  // buttons pressed since the last step
     // Movers under way on their splines.
@@ -845,7 +848,6 @@ private:
 
     std::vector<SoundCue> sounds_;
     std::vector<std::string> log_;
-    float pace_ = 1;
     friend class Means;
     std::string means_;                       // see deeds.h
     std::map<std::string, int> killsWith_;    // of one turret, bomb car or such

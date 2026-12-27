@@ -339,9 +339,9 @@ void LevelSolids::lay(Item& i) {
 
 namespace {
 
-// Whether something lies there like a ramp: from above it is mostly a slope that one can walk up, from the floor to no
+// The same for anything that lies there, whatever it is, so more has to be right: from above it is mostly a slope that one can walk up, from the floor to no
 // more than a man's height.
-bool isRamp(const SolidShape& shape, Vec3 origin, const Axis& axis, const Aabb& box) {
+bool isLowRamp(const SolidShape& shape, Vec3 origin, const Axis& axis, const Aabb& box) {
     constexpr int kEach = 7;
     constexpr float kLowest = 30, kHighest = 100, kNarrowest = 45, kFoot = 22;
     const Vec3 size = box.max - box.min;
@@ -360,6 +360,24 @@ bool isRamp(const SolidShape& shape, Vec3 origin, const Axis& axis, const Aabb& 
     return hits * 4 >= kEach * kEach * 3 && slopes * 5 >= hits * 3 && least < box.min.z + kFoot;
 }
 
+// Planks up to a wall and the like: from above one mostly comes upon a slope that can be walked on.
+bool isRamp(const SolidShape& shape, const Axis& axis) {
+    constexpr int kSamples = 8;
+    constexpr float kLeast = 48, kRises = 24, kLevel = 0.985f, kSteep = 0.6f;
+    const Aabb box = toWorld(shape.mesh.bounds(), {}, axis);
+    const Vec3 size = box.max - box.min;
+    if (shape.mesh.empty() || size.x < kLeast || size.y < kLeast || size.z < kRises) return false;
+    int slopes = 0;
+    for (int x = 0; x < kSamples; ++x)
+        for (int y = 0; y < kSamples; ++y) {
+            const Vec3 from{box.min.x + size.x * (float(x) + 0.5f) / kSamples, box.min.y + size.y * (float(y) + 0.5f) / kSamples, box.max.z + 1};
+            RayHit hit;
+            if (!shape.stops(Mover::Player).raycast(axis.toLocal(from), axis.toLocal({0, 0, -1}), size.z + 2, &hit)) continue;
+            const float up = std::fabs(axis.toWorld(hit.normal).z);
+            slopes += up > kSteep && up < kLevel;
+        }
+    return 2 * slopes > kSamples * kSamples;
+}
 }  // namespace
 
 void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
@@ -409,12 +427,16 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
         Item i;
         i.entity = e.id;
         i.shape = it->second;
-        i.blocksPaths = !door && !still;  // characters open doors, and the ways go around what always stands there
+        const bool ground = still || (e.className == "idDynamicEntity" && isRamp(*i.shape, e.axis));
+        i.blocksPaths = !door && !ground;  // characters open doors, and the ways go around what always stands there
         i.solid = !obstacle;
-        i.moves = mover, i.still = still;
+        i.moves = mover, i.still = ground;
         i.pushes = mover && !e.fields.boolean("noPush", true);
         place(i, e);
-        if (!door && !obstacle && !still && isRamp(*i.shape, i.origin, i.axis, i.box) && onFloor(i.box)) i.deck = true, i.blocksPaths = false, ramps.push_back(i.box);
+        if (!door && !obstacle && !still && isLowRamp(*i.shape, i.origin, i.axis, i.box) && onFloor(i.box)) {
+            ramps.push_back(i.box);
+            if (!ground) i.deck = true, i.blocksPaths = false;
+        }
         items_.push_back(std::move(i));
     }
     // And the rubble that a ramp was laid over.

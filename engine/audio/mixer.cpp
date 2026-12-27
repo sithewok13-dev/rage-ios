@@ -66,7 +66,7 @@ struct Mixer::Voice {
     // Shared.
     std::atomic<uint32_t> state{Free};
     AtomicFloat gain[2][2] = {};
-    AtomicFloat speed{1}, lowPassHz{0};
+    AtomicFloat speed{1}, lowPassHz{0}, send{0};
     AtomicFloat stopFade{-1};  // seconds; negative while the voice should go on
     std::atomic<bool> paused{false};
     std::atomic<uint32_t> frame{0};
@@ -84,7 +84,7 @@ struct Mixer::Voice {
     bool running = false;
     float level = 1;        // fade in and out
     float pauseLevel = 1;
-    float now[2][2] = {};
+    float now[2][2] = {}, sendNow = 0;
     float filter[2][2] = {};
     float input[2][kInput];  // unpacked frames; the kernel reads kTaps of them
     int filled = 0;
@@ -110,6 +110,7 @@ void Mixer::Voice::begin() {
             now[c][e] = gain[c][e].load(std::memory_order_relaxed);
             filter[c][e] = 0;
         }
+    sendNow = send.load(std::memory_order_relaxed);
     std::memset(input, 0, sizeof input);
     filled = kBefore;  // silence before the first frame
     endAt = -1;
@@ -151,7 +152,8 @@ void Mixer::Voice::refill() {
 }
 
 Mixer::Mixer(uint32_t sampleRate)
-    : rate_(std::clamp(sampleRate, 8000u, 192000u)), kernels_(makeKernels()), voices_(new Voice[kVoices]) {
+    : rate_(std::clamp(sampleRate, 8000u, 192000u)), kernels_(makeKernels()), voices_(new Voice[kVoices]), echo_(rate_) {
+    static_assert(kChunk == Echo::kChunk);
     const float chunkSeconds = float(kChunk) / float(rate_);
     smoothing_ = 1 - std::exp(-chunkSeconds / 0.012f);
     pauseStep_ = chunkSeconds / 0.03f;
@@ -191,6 +193,7 @@ void Mixer::setParams(int voice, const VoiceParams& p) {
         for (int e = 0; e < 2; ++e) v.gain[c][e].store(finite(p.gain[c][e], 0, 16, 0), std::memory_order_relaxed);
     v.speed.store(finite(p.speed, 0.01f, kMaxSpeed, 1), std::memory_order_relaxed);
     v.lowPassHz.store(finite(p.lowPassHz, 0, 1e6f, 0), std::memory_order_relaxed);
+    v.send.store(finite(p.send, 0, 4, 0), std::memory_order_relaxed);
 }
 
 void Mixer::setPaused(int voice, bool paused) {
@@ -309,6 +312,18 @@ void Mixer::addVoice(Voice& v) {
             for (int i = 0; i < kChunk; ++i) out[i] += dry[c][i] * (from + slope * float(i + 1));
         }
 
+    const float sendFrom = v.sendNow * outerFrom;
+    v.sendNow += (v.send.load(std::memory_order_relaxed) - v.sendNow) * smoothing_;
+    if (v.sendNow < 1e-6f) v.sendNow = 0;
+    const float sendSlope = (v.sendNow * outerTo - sendFrom) * (1.0f / kChunk);
+    if (gathering_ && (sendFrom != 0 || sendSlope != 0)) {
+        // Both channels of a stereo recording, no louder than one of them would be.
+        const float half = channels > 1 ? 0.7071f : 1.0f;
+        for (uint32_t c = 0; c < channels; ++c)
+            for (int i = 0; i < kChunk; ++i) send_[i] += dry[c][i] * half * (sendFrom + sendSlope * float(i + 1));
+        sent_ = true;
+    }
+
     // Where the ear is, approximately: the frames read ahead lie between here and next.
     const uint32_t ahead = uint32_t(std::max(0, v.filled - kBefore - int(v.position >> 32)));
     const uint32_t first = v.wrapped ? v.clip->loopStart : 0, since = v.next - first;
@@ -325,8 +340,12 @@ void Mixer::addVoice(Voice& v) {
 
 void Mixer::renderChunk() {
     std::memset(mix_, 0, sizeof mix_);
+    if (sent_) std::memset(send_, 0, sizeof send_), sent_ = false;
+    gathering_ = echo_.wanted();
     for (int i = 0; i < kVoices; ++i)
         if (voices_[i].state.load(std::memory_order_acquire) == Voice::Playing) addVoice(voices_[i]);
+    if (sent_ || !echo_.asleep()) echo_.process(send_, mix_[0], mix_[1]);
+    shownEcho_.store(!echo_.asleep(), std::memory_order_relaxed);
 
     const float masterFrom = masterNow_;
     masterNow_ += (finite(master_.load(std::memory_order_relaxed), 0, 16, 1) - masterNow_) * smoothing_;

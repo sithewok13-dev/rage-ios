@@ -451,9 +451,8 @@ Acts wallBreaks() {
 }  // namespace
 
 void registerDeadCityScripts(World& w) {
-    // Known, and nothing comes of them: how the picture shakes, and who uses cover.
-    for (const char* name : {"idTarget_PlayerWhiplash", "idTarget_SetWorldSpawnAIUsesCoverFalse"})
-        w.registerClass(name, make<NothingLogic>());
+    // Known, and nothing comes of it.
+    w.registerClass("idTarget_SetWorldSpawnAIUsesCoverFalse", make<NothingLogic>());
 
     // ---- The streets.
     w.registerScript("window_boards", make<BoardsLogic>());

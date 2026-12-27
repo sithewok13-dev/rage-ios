@@ -21,7 +21,6 @@ constexpr float kRadius = 16, kStepHeight = 20;
 constexpr float kReach = 110;             // of the use button
 constexpr float kSheet = 48;              // half of what a sheet to use covers
 constexpr float kTakeRadius = 58;         // walking over things picks them up
-constexpr int kPitTraces = 500;                               // a step: all at once it took up to 90 ms
 constexpr float kDeepFall = 150, kPitWide = 500;              // further down than one gets up again; no pit is wider
 constexpr float kTriesAfterFall = 5, kTriesAtAll = 20;       // seconds of walking about there before it is looked at. Guess
 constexpr float kSafeFall = 900;          // units per second
@@ -102,8 +101,8 @@ bool Game::start(const GameOptions& options, std::string& error) {
     options_ = options;
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
-    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.clear(), searchOut_ = 0;
-    blockers_.clear(), wayBlocked_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = kNoEntity, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear();
+    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0;
+    blockers_.clear(), wayBlocked_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = kNoEntity, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear();
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed);
@@ -289,13 +288,14 @@ void Game::checkpoint() {
 }
 
 // Neither the ground nor anything on it leads out of here.
-bool Game::caught(Aabb pit) const {
-    if (world_->get(solids_->under(tuning_.capsule, motion_.feet))) return false;  // a lift may go on
+bool Game::caught() const {
+    if (fall_.pit.state() != PitSearch::State::Pit || world_->get(solids_->under(tuning_.capsule, motion_.feet))) return false;  // a lift may go on
+    Aabb pit = fall_.pit.reached();
     pit.min -= Vec3{90, 90, 60}, pit.max += Vec3{90, 90, 160};
     const auto in = [&](const Aabb& b) {
         return b.valid() && b.max.x > pit.min.x && b.min.x < pit.max.x && b.max.y > pit.min.y && b.min.y < pit.max.y && b.max.z > pit.min.z && b.min.z < pit.max.z;
     };
-    if (!in({motion_.feet, motion_.feet})) return false;  // he got out in the meantime
+    if (!in({motion_.feet, motion_.feet})) return false;  // out since the search began
     for (const Ladder& l : solids_->ladders())
         if (in({l.foot, l.foot}) || in({l.landing, l.landing})) return false;
     for (const World::Passage& p : world_->passages())
@@ -308,20 +308,17 @@ bool Game::caught(Aabb pit) const {
 
 void Game::stepFall(float wish) {
     // A game may have been saved down there.
-    if (std::exchange(begins_, false)) fall_ = {}, fall_.at = motion_.feet, fall_.top = motion_.feet.z, fall_.asks = true, pitSearch_.stop();
-    if (pitSearch_.searching()) {
-        if (length(motion_.feet - fall_.at) > kPitWide || !playerAlive()) return pitSearch_.stop();
-        if (pitSearch_.step([&](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }, kPitTraces) == PitSearch::Found::Pit && caught(pitSearch_.reached())) outOfPit();
-        return;
-    }
+    if (std::exchange(begins_, false)) fall_ = {}, fall_.at = motion_.feet, fall_.top = motion_.feet.z, fall_.asks = true;
     if (!fall_.asks) return;
     if (length(motion_.feet - fall_.at) > kPitWide) return void(fall_.asks = false);
-    if (wish < 0.5f || !motion_.grounded || (fall_.tried += kStep) < (fall_.known ? kTriesAfterFall : kTriesAtAll)) return;
+    if (fall_.pit.state() != PitSearch::State::Searching) {
+        if (wish < 0.5f || !motion_.grounded || (fall_.tried += kStep) < (fall_.known ? kTriesAfterFall : kTriesAtAll)) return;
+        if (world_->get(solids_->under(tuning_.capsule, motion_.feet))) return void(fall_.asks = false);
+        fall_.pit.begin(motion_.feet);
+    }
+    if (fall_.pit.step([&](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }) == PitSearch::State::Searching) return;
     fall_.asks = false;
-    if (!world_->get(solids_->under(tuning_.capsule, motion_.feet))) pitSearch_.begin(motion_.feet);
-}
-
-void Game::outOfPit() {
+    if (!caught()) return;
     const Vec3 here = motion_.feet;
     const auto inside = [&](Vec3 p) { return length(p - here) < kPitWide && std::fabs(p.z - here.z) < 100; };
     earlier_.erase(std::remove_if(earlier_.begin(), earlier_.end(), [&](const SafePlace& p) { return inside(p.at); }), earlier_.end());
@@ -730,7 +727,7 @@ void Game::movePlayer(const GameInput& in) {
         fallSpeed_ = 0;
         if (wasInAir && fall_.top - motion_.feet.z > kDeepFall) {
             if (!fall_.asks || !fall_.known) fall_.from = {safePlace_, safeLocal_, safeOn_, safeYaw_};
-            fall_.known = fall_.asks = true, fall_.tried = 0, fall_.at = motion_.feet, pitSearch_.stop();
+            fall_.known = fall_.asks = true, fall_.tried = 0, fall_.at = motion_.feet, fall_.pit.drop();
         }
         const Vec3 v{motion_.velocity.x, motion_.velocity.y, 0};
         walked_ += length(v) * kStep;
@@ -1525,6 +1522,16 @@ GameView Game::view() const {
     return v;
 }
 
+GameView Game::picture() const {
+    GameView v = view();
+    if (director_ || film_.running) return v;
+    const Senses::Shaken s = senses_.shaken();
+    const Vec3 ahead = forwardFromAngles(v.yaw, v.pitch), right = rightFromYaw(v.yaw);
+    v.eye += ahead * s.move.x + right * s.move.y + cross(right, ahead) * s.move.z;
+    v.yaw += s.yaw, v.pitch = clampf(v.pitch + s.pitch, -1.55f, 1.55f), v.roll += s.roll;
+    return v;
+}
+
 HudState Game::hud() const {
     HudState h;
     if (!world_) return h;
@@ -1634,9 +1641,9 @@ void Game::draw(DynamicFrame& frame) {
     drawShadows(frame, standing, people);
     show_.draw(frame);
 
-    senses_.draw(frame.screen);
+    const GameView v = picture();
+    senses_.draw(frame.screen, v.eye, v.yaw, v.pitch, v.fovY);
 
-    const GameView v = view();
     const EffectMeshes& m = assets_.effects;
     auto sprite = [&](Vec3 at, float size, Vec4 tint, DynamicFrame::Layer layer = DynamicFrame::World) {
         const Axis a = along(v.eye - at);

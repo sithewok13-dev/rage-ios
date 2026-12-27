@@ -1,5 +1,7 @@
 #include "engine/formats/particle_decl.h"
 
+#include "engine/formats/decl_lines.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -8,48 +10,10 @@
 namespace rage {
 namespace {
 
-using Words = std::vector<std::string>;
-
-// The words of each line, without quotes; brackets are words. The declarations are written line by line.
-std::vector<Words> readLines(std::string_view text) {
-    std::vector<Words> lines(1);
-    for (size_t i = 0; i < text.size();) {
-        const char c = text[i];
-        if (c == '\n') {
-            if (!lines.back().empty()) lines.emplace_back();
-            ++i;
-        } else if (std::isspace(static_cast<unsigned char>(c)) || c == '\0') {
-            ++i;
-        } else if (c == '/' && i + 1 < text.size() && text[i + 1] == '/') {
-            while (i < text.size() && text[i] != '\n') ++i;
-        } else if (c == '"') {
-            const size_t end = text.find_first_of("\"\n", i + 1);
-            const size_t to = end == std::string_view::npos ? text.size() : end;
-            lines.back().emplace_back(text.substr(i + 1, to - i - 1));
-            i = to < text.size() && text[to] == '"' ? to + 1 : to;
-        } else if (c == '{' || c == '}') {
-            lines.back().emplace_back(1, c), ++i;
-        } else {
-            size_t to = i;
-            while (to < text.size() && !std::isspace(static_cast<unsigned char>(text[to])) && text[to] != '{' && text[to] != '}' && text[to] != '"') ++to;
-            lines.back().emplace_back(text.substr(i, to - i));
-            i = to;
-        }
-    }
-    return lines;
-}
-
-float number(const Words& w, size_t i, float otherwise = 0) {
-    if (i >= w.size()) return otherwise;
-    char* end = nullptr;
-    const float v = std::strtof(w[i].c_str(), &end);
-    return end != w[i].c_str() && std::isfinite(v) ? clampf(v, -1e6f, 1e6f) : otherwise;
-}
-
-std::string lower(std::string s) {
-    for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
+using decl_lines::lower;
+using decl_lines::number;
+using decl_lines::readLines;
+using decl_lines::Words;
 
 void readParm(const Words& w, size_t at, const ParticleTables& tables, ParticleParm& out) {
     if (at >= w.size()) return;
@@ -97,7 +61,11 @@ void readStage(const Words& w, const ParticleTables& tables, const std::vector<P
     else if (key == "material" && w.size() > 1) s.material = w[1];
     else if (key == "bunching") s.bunching = clampf(number(w, 1), 0, 1);
     else if (key == "time") parm(s.life);
-    else if (key == "timeoffset") s.delay = clampf(number(w, 1), 0, 30);
+    else if (key == "cycles") s.cycles = uint32_t(clampf(number(w, 1), 0, 1e6f));
+    else if (key == "deadtime") {
+        ParticleParm p;
+        parm(p), s.dead = clampf(p.at(0, 0.5f), 0, 60);
+    }    else if (key == "timeoffset") s.delay = clampf(number(w, 1), 0, 30);
     else if (axis("offset", s.offset) || axis("distribsize", s.spread) || axis("speed", s.speed) || axis("acceleration", s.push) || axis("friction", s.friction)) return;
     else if (key == "worldacceleration") s.pushInWorld = number(w, 1) != 0;
     else if (key == "distributiontype" && w.size() > 1)
@@ -149,7 +117,7 @@ bool parseParticle(std::string_view text, const ParticleTables& tables, Particle
             if (out.stages.size() >= 64) break;
             out.stages.emplace_back();
             if (w[0] != "{") out.stages.back().name = w[0];
-        } else if (depth == 2 && !opened && !closed) {
+        } else if (depth == 2 && !opened && !closed && !out.stages.empty()) {
             ParticleStage s = std::move(out.stages.back());
             out.stages.pop_back();
             readStage(w, tables, out.stages, s);
@@ -191,22 +159,26 @@ ParticleTable parseParticleTable(std::string_view text) {
     return points;
 }
 
-void ParticleLibrary::add(const GameData& game, const std::string& name) {
-    if (defs_.count(name)) return;
+std::shared_ptr<ParticleDef> loadParticle(const GameData& game, const std::string& name) {
     std::vector<uint8_t> bytes;
     std::string error;
     auto read = [&](const char* type, const std::string& wanted) {
         const GameData::Hit hit = game.find(type, wanted);
         return hit && game.read(hit, bytes, error);
     };
-    if (!read("particle", name)) return;
+    if (!read("particle", name)) return nullptr;
     const std::string text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     auto def = std::make_shared<ParticleDef>();
     def->name = name;
     auto tables = [&](const std::string& table) {
         return read("table", table) ? parseParticleTable({reinterpret_cast<const char*>(bytes.data()), bytes.size()}) : nullptr;
     };
-    if (parseParticle(text, tables, *def, error)) defs_[name] = std::move(def);
+    return parseParticle(text, tables, *def, error) ? def : nullptr;
+}
+
+void ParticleLibrary::add(const GameData& game, const std::string& name) {
+    if (defs_.count(name)) return;
+    if (auto def = loadParticle(game, name)) defs_[name] = std::move(def);
 }
 
 void ParticleLibrary::addTo(LoadOptions& options) const {

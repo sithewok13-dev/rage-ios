@@ -163,6 +163,7 @@ void GameAssets::addTo(LoadOptions& options) {
         x.mesh.name = name;
         options.extraMeshes.push_back(std::move(x));
     }
+    for (const auto& [shape, mesh] : cloths) options.extraMeshes.push_back(clothMesh(shape));
     options.movable = movable;
     particles.addTo(options);
     if (car) car->model.addTo(options);
@@ -179,6 +180,7 @@ void GameAssets::bind(Scene& scene) {
         m->mesh = findMesh(scene, m->meshName);
         for (CharacterModel::Piece& p : m->pieces) p.mesh = findMesh(scene, p.meshName);
     }
+    for (auto& [shape, mesh] : cloths) mesh = findMesh(scene, clothMeshName(shape));
     // The level may have placed the same model under a name in other letters.
     for (size_t i = 0; i < scene.meshes.size() && !props.empty(); ++i)
         if (const auto it = props.find(lowerName(scene.meshes[i].name)); it != props.end()) it->second = uint32_t(i);
@@ -261,6 +263,12 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             const std::string plain = name.substr(0, ends ? name.size() - 6 : name.size());
             out.levelMusic[i] = !ends ? name : script.find('"' + plain + '"') != std::string::npos ? plain : plain + "_loop";
         }
+    }
+    out.effectDecls.open(game);
+    {
+        std::string script = out.script + out.jobScript;
+        if (game->readFile("maps/" + map + ".script", bytes, ignored)) script.append(bytes.begin(), bytes.end());
+        findLevelEffects(*game, *out.decls, out.entities, script, out.effectDecls, out.particles, out.senses);
     }
     out.clips = std::make_shared<ClipLibrary>(*game);
     out.anims = [clips = out.clips](const Md6Def& def, const std::string& alias, size_t variation) { return clips->find(def, alias, variation); };
@@ -362,6 +370,8 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 auto car = std::make_shared<GameAssets::Car>();
                 if (readVehicleSpec(*out.decls, declReader(*game), def, car->spec, ignored) && car->model.load(*game, car->spec, ignored)) out.borrowed[def] = std::move(car);
             }
+        if (e.className == "idFuncCloth" && edit)
+            if (ClothShape s = clothShape(fieldsFrom(edit), *out.decls); !s.material.empty()) out.cloths.emplace(std::move(s), kNone);
         if (e.className == "idInfo") places[lowerName(e.name)] = {e.position[0], e.position[1], e.position[2]};
         if (e.className == "idMover" && edit)
             if (const Field f = fieldsFrom(edit); f.text("scriptObject.type").compare(0, 19, "mover_roundElevator") == 0) lifts.emplace_back(lowerName(f.text("scriptObject.downPos")), lowerName(f.text("scriptObject.upPos")));
@@ -393,7 +403,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         if (e.className == "idTowerTurret" || (e.className == "idAFEntity_Dummy" && edit && fieldsFrom(edit).boolean("isEnemyOfPlayer"))) wanted.insert(lowerName(e.renderModel));
         if (e.className == "idTarget_UpdateVehicleKey" && edit)
             for (const std::string& u : fieldsFrom(edit).names("upgradeDecls")) upgrades.insert(lowerName(u));
-        if (e.className == "idDoor_Animated") wanted.insert(lowerName(e.renderModel));
+        if (e.className == "idDoor_Animated" || (e.className == "idRaceSpectator" && out.race)) wanted.insert(lowerName(e.renderModel));
         if (e.className == "idAnimCamera" || (e.className == "idMover" && hasJoints(e.renderModel))) wanted.insert(lowerName(e.renderModel));
         if (e.className == "idHugeMutant") wanted.insert(lowerName(e.renderModel)), out.props[kGiantRock] = kNone;
         if (e.className == "idProp_Moveable" && edit) {

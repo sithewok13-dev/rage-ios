@@ -1,5 +1,7 @@
 #include "engine/game/play/senses.h"
 
+#include "engine/formats/decl_lines.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -32,6 +34,11 @@ float at(const ParticleTable& table, float x) {
     return t.back().y;
 }
 
+// How the lens lies in what the effects on it are given in: x is ahead, y to the left, z up.
+constexpr float kLensHalf = 2.6f, kLensWide = 2.0f;  // half its height; width by height. Guesses
+constexpr size_t kMostOnLens = 14;      // each of them may be as high as the picture
+constexpr float kTurnUnit = 2 * kPi / 180, kJoltTurn = 3 * kPi / 180, kJoltTime = 0.45f;
+
 float finite(double v, float low, float high) { return std::isfinite(v) ? clampf(float(v), low, high) : low; }
 
 }  // namespace
@@ -48,12 +55,40 @@ void loadSenses(const GameData& game, DeclLibrary& decls, SenseAssets& out) {
     const Field* props = decls.find("playerprops", "player/default");
     out.worldFade = table(props ? props->text("edit.damageFeedback.worldFadeTable") : std::string());
     out.redness = table("playerdamage/damagefeedback");
+    for (const char* key : {"waterDroplets", "waterDripsSmall", "waterDripsMedium", "waterDripsLarge"})
+        if (props) loadLensEffect(game, lowerName(props->text(std::string("edit.screenParticles.") + key)), out);
+}
+
+void loadLensEffect(const GameData& game, const std::string& particle, SenseAssets& out) {
+    if (particle.empty() || out.lens.count(particle)) return;
+    const auto def = loadParticle(game, particle);
+    if (!def) return;
+    for (ParticleStage& s : def->stages) {
+        const GameData::Hit hit = game.find("material", s.material);
+        std::vector<uint8_t> bytes;
+        std::string error;
+        s.sceneMaterial = kNone;
+        if (!hit || !game.read(hit, bytes, error)) continue;
+        SenseAssets::LensMaterial m;
+        for (const auto& w : decl_lines::readLines({reinterpret_cast<const char*>(bytes.data()), bytes.size()})) {
+            if (w.size() < 2) continue;
+            const std::string key = decl_lines::lower(w[0]);
+            if (key == "stageprogram") m.water = decl_lines::lower(w[1]) == "particleheathaze";
+            else if (key == "transmap" && w[1][0] != '_') m.image = w[1];
+            else if (key == "distortionscale") m.bend = clampf(decl_lines::number(w, w[1] == "{" ? 2 : 1), 0, 1);
+        }
+        // Others would only lie there as a plain picture; what they are made of is not known.
+        if (m.image.empty()) continue;
+        out.images.add(game, m.image);
+        s.sceneMaterial = uint32_t(out.lensMaterials.size()), out.lensMaterials.push_back(std::move(m));
+    }
+    out.lens[particle] = def;
 }
 
 void Senses::begin(DeclLibrary& decls, const SenseAssets& assets, const std::string& playerProps) {
     decls_ = &decls, assets_ = &assets;
     clear();
-    const Field* props = decls.find("playerprops", playerProps.empty() ? "player/default" : playerProps);
+    const Field* props = props_ = decls.find("playerprops", playerProps.empty() ? "player/default" : playerProps);
     const auto sound = [&](const char* key) { return props ? props->text(std::string("edit.sounds.") + key) : std::string(); };
     lub_ = sound("sndHeartBeatLub"), dub_ = sound("sndHeartBeatDub"), drone_ = sound("sndAlmostDead");
     heavy_ = sound("sndBreatheHeavy"), medium_ = sound("sndBreatheMedium");
@@ -63,7 +98,7 @@ void Senses::begin(DeclLibrary& decls, const SenseAssets& assets, const std::str
 }
 
 void Senses::clear() {
-    marks_.clear(), drops_.clear();
+    marks_.clear(), drops_.clear(), shakes_.clear(), streaks_.clear(), wet_.clear(), tint_ = Tint(), joltAge_ = 1e9f;
     wound_ = blur_ = blurRate_ = twice_ = twiceRate_ = flush_ = beat_ = dubIn_ = pulse_ = drained_ = worldDb_ = 0;
     sincePain_ = 1e9f, wanted_ = -1, shown_ = alive_ = true;
 }
@@ -76,6 +111,8 @@ Senses::Feel Senses::feelOf(const std::string& decl) {
     if (!d) return f;
     f.blur = finite(d->number("edit.blur"), 0, kMostBlur), f.blurTime = finite(d->number("edit.blurTime"), 0, 5000) / 1000;
     f.twice = finite(d->number("edit.doubleVision") * 0.25, 0, kMostTwice), f.twiceTime = finite(d->number("edit.doubleVisionTime"), 0, 5000) / 1000;
+    // Only few say how hard they throw one about.
+    if (d->number("edit.kickTime") > 0) f.kick = finite(d->number("edit.kickAmplitude", 1), 0, 2);
     const std::string force = d->text("edit.intensity");
     f.known = !force.empty();
     f.force = force == "DAMAGEINTENSITY_NONE" ? Force::None : force == "DAMAGEINTENSITY_MEDIUM" ? Force::Medium : force == "DAMAGEINTENSITY_HEAVY" ? Force::Heavy : Force::Light;
@@ -89,6 +126,7 @@ void Senses::struck(float share, float yaw, const std::string& decl) {
     const Force force = f.known ? f.force : share > kPainMedium ? Force::Heavy : share > kPainSmall ? Force::Medium : Force::Light;
     if (f.blur > 0 && f.blurTime > 0) blur_ = std::max(blur_, f.blur), blurRate_ = blur_ / f.blurTime;
     if (f.twice > 0 && f.twiceTime > 0) twice_ = std::max(twice_, f.twice), twiceRate_ = twice_ / f.twiceTime;
+    if (f.kick > 0) jolt(f.kick, std::fabs(yaw) <= 2 * kPi ? std::sin(yaw) : 0);
     flush_ = std::max(flush_, std::min(0.25f, 0.1f + 0.6f * share));
     if (std::fabs(yaw) <= 2 * kPi && force != Force::None) {
         // A burst from one place is one mark.
@@ -156,6 +194,16 @@ void Senses::step(float dt, const State& state, const Out& out) {
     for (Drop& d : drops_) d.wait > 0 ? d.wait -= dt : d.age += dt;
     drops_.erase(std::remove_if(drops_.begin(), drops_.end(), [](const Drop& d) { return d.age > d.life + d.fade; }), drops_.end());
 
+    for (Shake& s : shakes_) s.age += dt;
+    shakes_.erase(std::remove_if(shakes_.begin(), shakes_.end(), [](const Shake& s) { return s.age >= s.seconds; }), shakes_.end());
+    for (Streak& s : streaks_) s.age += dt;
+    streaks_.erase(std::remove_if(streaks_.begin(), streaks_.end(), [](const Streak& s) { return s.age >= s.seconds + s.fade; }), streaks_.end());
+    tint_.age += dt, joltAge_ += dt;
+    for (auto it = wet_.begin(); it != wet_.end();) {
+        it->second.age += dt;
+        it = it->second.age - it->second.asked > 4 ? wet_.erase(it) : std::next(it);
+    }
+
     if (wanted_ >= 0 && state.alive) {
         if (!pain_[wanted_].empty()) out.play(pain_[wanted_], 0);
         sincePain_ = 0;
@@ -184,8 +232,94 @@ void Senses::step(float dt, const State& state, const Out& out) {
     if (wound_ > kDroneFrom && !drone_.empty()) out.hum(2, drone_, loud - 14 * (1 - rise(kDroneFrom)));
 }
 
-void Senses::draw(ScreenEffects& out) const {
+void Senses::shake(float period, Vec3 move, Vec3 turn, float seconds) {
+    if (!(seconds > 0) || !isFinite(move) || !isFinite(turn)) return;
+    if (shakes_.size() >= 8) shakes_.erase(shakes_.begin());
+    shakes_.push_back({clampf(period, 0.03f, 1), std::min(seconds, 10.0f), 0, move, turn, random(0, 6.28f)});
+}
+
+void Senses::jolt(float strength, float side) {
+    if (joltAge_ < kJoltTime && jolt_ * (1 - joltAge_ / kJoltTime) > strength) return;
+    joltAge_ = 0, jolt_ = clampf(strength, 0, 3), joltSide_ = side != 0 ? clampf(side, -1, 1) : random(-0.6f, 0.6f);
+}
+
+void Senses::streak(float amount, Vec3 from, float seconds, float fade) {
+    if (streaks_.size() >= 6) streaks_.erase(streaks_.begin());
+    streaks_.push_back({clampf(amount, 0, 1), clampf(seconds, 0, 5), clampf(fade, 0.05f, 5), 0, from});
+}
+
+float Senses::Tint::now() const {
+    if (!look || age > in + seconds + out) return 0;
+    return share * (age < in ? age / in : age < in + seconds ? 1 : 1 - (age - in - seconds) / std::max(0.01f, out));
+}
+
+void Senses::tint(const Look& look, float share, float in, float seconds, float fade) {
+    if (tint_.now() > share) return;
+    tint_ = {&look, clampf(share, 0, 1), in, seconds, std::max(0.05f, fade), 0};
+}
+
+void Senses::wet(const std::string& particle) {
+    const auto it = assets_ ? assets_->lens.find(particle) : decltype(assets_->lens.end())();
+    if (!assets_ || it == assets_->lens.end()) return;
+    Wet& w = wet_[particle];
+    w.def = it->second, w.asked = w.age;
+}
+
+std::string Senses::lensEffect(const char* key) const { return props_ ? lowerName(props_->text(std::string("edit.screenParticles.") + key)) : std::string(); }
+
+Senses::Shaken Senses::shaken() const {
+    Shaken out;
+    if (!shaking_ || !shown_) return out;
+    for (const Shake& s : shakes_) {
+        const float left = 1 - s.age / s.seconds, t = 2 * kPi * s.age / s.period + s.phase;
+        // Each direction swings at a rate of its own, or it would go to and fro on one line.
+        out.move += Vec3{s.move.x * std::sin(t), s.move.y * std::sin(1.31f * t + 1), s.move.z * std::sin(0.83f * t + 2)} * left;
+        out.pitch += s.turn.x * kTurnUnit * left * std::sin(1.13f * t + 3), out.yaw += s.turn.y * kTurnUnit * left * std::sin(0.91f * t + 4), out.roll += s.turn.z * kTurnUnit * left * std::sin(1.21f * t + 5);
+    }
+    if (joltAge_ < kJoltTime) {
+        // Quickly there, slowly back.
+        const float u = joltAge_ / kJoltTime, now = jolt_ * kJoltTurn * (u < 0.12f ? u / 0.12f : (1 - u) * (1 - u) / 0.7744f);
+        out.pitch += 0.7f * now, out.yaw -= joltSide_ * now, out.roll += 0.8f * joltSide_ * now;
+    }
+    const float most = 0.12f;
+    out.pitch = clampf(out.pitch, -most, most), out.yaw = clampf(out.yaw, -most, most), out.roll = clampf(out.roll, -most, most);
+    for (int k = 0; k < 3; ++k) out.move[k] = clampf(out.move[k], -4, 4);
+    return out;
+}
+
+void Senses::draw(ScreenEffects& out, Vec3 eye, float yaw, float pitch, float fovY) const {
     if (!shown_ || !(amount_ > 0)) return;
+    for (const Streak& s : streaks_) {
+        const float now = s.amount * amount_ * (s.age < s.seconds ? 1 : 1 - (s.age - s.seconds) / s.fade);
+        if (now <= out.radialShare) continue;
+        const Vec3 d = s.from - eye, ahead = forwardFromAngles(yaw, pitch), right = rightFromYaw(yaw);
+        const float depth = dot(d, ahead), high = 2 * std::max(1.0f, depth) * std::tan(fovY * 0.5f);
+        out.radialShare = now, out.radialReach = 0.18f * now;
+        out.radialAt = depth > 1 ? Vec2{clampf(0.5f + dot(d, right) / (high * kLensWide), 0, 1), clampf(0.5f - dot(d, cross(right, ahead)) / high, 0, 1)} : Vec2{0.5f, 0.5f};
+    }
+    if (const float now = tint_.now() * amount_; now > 0.01f) out.look = *tint_.look, out.lookShare = now;
+    for (const auto& [name, w] : wet_) {
+        DynamicFrame lens;
+        ParticlePlay p;
+        p.goesOn = true, p.age = w.age, p.ended = w.asked + 0.1f;
+        drawParticles(*w.def, p, lens);
+        // Where there would be too many, every so manyth has to do.
+        const size_t every = lens.sprites.size() / kMostOnLens + 1;
+        for (size_t i = 0; i < lens.sprites.size(); i += every) {
+            const Sprite& s = lens.sprites[i];
+            const SenseAssets::LensMaterial& m = assets_->lensMaterials[s.material];
+            const uint32_t image = assets_->images.find(m.image);
+            if (image == kNone) continue;
+            ScreenPicture o;
+            o.kind = m.water ? ScreenPicture::Kind::Water : ScreenPicture::Kind::Plain, o.texture = image, o.bend = m.bend;
+            o.at = {0.5f - s.position.y / (2 * kLensHalf * kLensWide), 0.5f - s.position.z / (2 * kLensHalf)};
+            o.half = {s.size * 0.5f / (2 * kLensHalf), s.size * 0.5f * s.aspect / (2 * kLensHalf)};
+            // A small drop that shows half the picture would only be noise.
+            o.bend = std::min(o.bend, 1.6f * std::max(o.half.x, o.half.y));
+            o.turn = s.turn, o.rect = s.rect, o.strength = s.color.w * amount_, o.color = m.water ? Vec3{1, 1, 1} : Vec3{s.color.x, s.color.y, s.color.z};
+            out.pictures.push_back(o);
+        }
+    }
     using Kind = ScreenPicture::Kind;
     const auto add = [&](Kind kind, uint32_t texture, uint32_t other, float strength) -> ScreenPicture& {
         ScreenPicture p;

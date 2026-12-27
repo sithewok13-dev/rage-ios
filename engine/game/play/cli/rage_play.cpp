@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <memory>
 
 #include "engine/game/town/crafting.h"
@@ -47,6 +48,8 @@ const char* kUsage =
     "  --memory MB    to load the picture into, as on a phone (default: no limit)\n"
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
+    "  --sounds FILE  a table of all sounds that were asked for: how often, whether they exist, how long and how loud they were\n"
+    "  --echo F       how much of the echo of rooms, 0 to 1 (default 1); with --log and --wav the rooms are named\n"
     "  --effects L    low, medium or high: the switch in the settings\n"
     "  --watch        cinematics to their end; otherwise they are skipped as soon as that is possible\n"
     "  --able, --careful   the bot fights as a careful person does: bursts at heads, out of sight when it is hurt, searches the\n"
@@ -94,6 +97,8 @@ const char* kUsage =
     "  snipe [SECONDS]             the bot stays where it is and shoots at every enemy in sight, however far\n"
     "  shot NAME                   save NAME.png\n"
     "  shotof ENTITY NAME [ANGLE DISTANCE]   the same, of somebody; degrees from its front\n"
+    "  sweep NAME [EVERY [FIRST COUNT]]   pictures from all over the floor and roads, one place each EVERY units, as NAME_0001_a.png\n"
+    "                              and so on: the two widest views and the closest wall; from the FIRST place on\n"
     "  answer yes|no               to the offer of a job\n"
     "  agree                       yes, if there is an offer\n"
     "  visit INTERACTION [SECONDS] the bot walks up to whoever has it, until it can talk to them\n"
@@ -121,7 +126,7 @@ const char* kUsage =
     "  ride ENTITY|X,Y,Z SECONDS   the same, but only for so long\n"
     "  thumb CLUMSY BOOST          how the bot drives: 0 to 1, and 0 or 1\n"
     "  visitmap MAP                into that level, whatever the story says of it\n"
-    "  enter RACE                  as if somebody had taken the entry for it; then travel\n"
+    "  entry RACE                  as if somebody had taken the entry for it; then travel\n"
     "  race [SKILL SECONDS]        another one drives the race, that well\n"
     "  travel [MAP]                use the way out in front; the next level loads\n"
     "  resume                      save, go on from the file, and compare\n"
@@ -235,10 +240,10 @@ const char* const kHideoutEnd[] = {"go", "-970,525,1984", "60", "face", "prop_zi
 
 class Session {
 public:
-    std::string gameDir, level, out = ".", wav;
+    std::string gameDir, level, out = ".", wav, table;
     uint32_t width = 960, height = 540;
     GameOptions options;
-    float filmEvery = 0;
+    float filmEvery = 0, echo = 1;
     RenderQuality quality;
     size_t memory = 0;  // see LoadOptions::memoryBudget
 
@@ -310,7 +315,11 @@ public:
         if (!game->start(options, error)) return false;
         bot = std::make_unique<Bot>(*game);
         bot->thrifty = thrifty, bot->able = able;
-        if (!wav.empty()) sound = std::make_unique<GameSound>(assets), sound->begin(*game);
+        if (!wav.empty() || !table.empty()) {
+            sound = std::make_unique<GameSound>(assets);
+            if (!table.empty()) sound->system().setReport(&fates[assets.map]);
+            sound->system().setEcho(echo), sound->begin(*game), room = kNoEntity;
+        }
         flush();
         return true;
     }
@@ -362,9 +371,13 @@ public:
         if (campaign && game->takeSaveWish() && !save(error)) std::printf("FAILED to save: %s\n", error.c_str());
         if (sound) {
             sound->update(1.0f / kTicksPerSecond, *game);
+            if (log && sound->room() != room) {
+                const Entity* e = game->world().get(room = sound->room());
+                std::printf("%8.2f  room %s\n", game->seconds(), e ? (e->name + " " + e->def).c_str() : "none");
+            }
             float left[800], right[800];
             sound->mixer().render(left, right, 800);
-            for (int k = 0; k < 800; ++k) samples.push_back(left[k]), samples.push_back(right[k]);
+            for (int k = 0; k < 800 && !wav.empty(); ++k) samples.push_back(left[k]), samples.push_back(right[k]);
         } else {
             game->takeSounds();
         }
@@ -379,7 +392,7 @@ public:
     void shot(const std::string& name) { shot(name, nullptr); }
     void shot(const std::string& name, const GameView* from) {
         if (!pictures) return;
-        const GameView v = from ? *from : game->view();
+        const GameView v = from ? *from : game->picture();
         game->draw(frame);
         if (from) frame.viewModel.clear();
         RenderParams p;
@@ -445,6 +458,14 @@ public:
 
     // Writes 16-bit stereo.
     void saveSound() {
+        if (!table.empty()) {
+            std::ofstream f(table);
+            const char* const groups[] = {"effects", "ambient", "music", "voice", "interface"};
+            f << "level\tsound\tgroup\tasked\tunknown\tbroken\tfar\tseconds\tcrowded\tloudest\n";
+            for (const auto& [level, all] : fates)
+                for (const auto& [name, t] : all)
+                    f << level << '\t' << name << '\t' << groups[size_t(t.group)] << '\t' << t.asked << '\t' << t.unknown << '\t' << t.broken << '\t' << t.far << '\t' << t.seconds << '\t' << t.crowded << '\t' << t.loudest << '\n';
+        }
         if (wav.empty()) return;
         std::ofstream f(wav, std::ios::binary);
         auto u32 = [&](uint32_t v) { f.write(reinterpret_cast<const char*>(&v), 4); };
@@ -473,11 +494,83 @@ private:
     Scene scene;
     std::unique_ptr<SoftwarePages> pages;
     std::unique_ptr<GameSound> sound;
+    EntityId room = kNoEntity;  // whose echo is heard
     std::vector<float> samples;
+    std::map<std::string, std::map<std::string, SoundSystem::Fate>> fates;  // by level
     DynamicFrame frame;
     double nextFilm = 0;
     int filmed = 0;
 };
+
+// Pictures of a whole level, to look through for what is wrong with it.
+void sweep(Session& s, const std::string& name, float every, int first, int count) {
+    const NavMesh& nav = s.assets.nav;
+    every = std::max(every, 50.0f);
+    std::vector<Vec3> places;
+    const auto free = [&](Vec3 p) {
+        return std::none_of(places.begin(), places.end(), [&](Vec3 q) { return std::abs(q.z - p.z) < 120 && length(q - p) < every; });
+    };
+    for (uint32_t a = 1; a < nav.areaCount(); ++a) {
+        const size_t n = nav.cornerCount(a);
+        if (n < 3) continue;
+        Vec3 middle;
+        for (size_t i = 0; i < n; ++i) middle = middle + nav.corner(a, i) * (1.0f / float(n));
+        if (free(middle)) places.push_back(middle);
+        // Large pieces of floor have more than one.
+        for (size_t i = 0; i < n; ++i) {
+            const Vec3 way = nav.corner(a, i) - middle;
+            for (float d = every; d < length(way) - 30; d += every)
+                if (const Vec3 p = middle + normalize(way) * d; free(p)) places.push_back(p);
+        }
+    }
+    // Along the roads of an open level, with more between.
+    for (const RoadNetwork::Road& r : s.assets.roads.roads())
+        for (const RoadPoint& p : r.points)
+            if (std::none_of(places.begin(), places.end(), [&](Vec3 q) { return length(q - p.position) < every * 2.5f; })) places.push_back(p.position);
+    // One after the other as one would walk.
+    Vec3 at = s.game->playerFeet();
+    // A level without a floor for characters: wherever one gets to from here.
+    if (places.empty()) places.push_back(at);
+    for (size_t i = 0; nav.empty() && i < places.size() && places.size() < 1000; ++i)
+        for (int k = 0; k < 8; ++k) {
+            const Vec3 chest = places[i] + Vec3{0, 0, 40}, to = chest + Vec3{std::cos(float(k) * kPi / 4), std::sin(float(k) * kPi / 4), 0} * every * 0.5f;
+            TraceHit hit;
+            if (s.game->solids().trace(chest, to, kShotContents, hit) || !s.game->solids().trace(to, to - Vec3{0, 0, 140}, kShotContents, hit)) continue;
+            if (const Vec3 p = to - Vec3{0, 0, 140 * hit.fraction}; std::none_of(places.begin(), places.end(), [&](Vec3 q) { return length(q - p) < every * 0.4f; })) places.push_back(p);
+        }
+    for (size_t i = 0; i < places.size(); ++i) {
+        const auto next = std::min_element(places.begin() + long(i), places.end(), [&](Vec3 a, Vec3 b) { return length(a - at) < length(b - at); });
+        std::swap(places[i], *next), at = places[i];
+    }
+    std::printf("  %zu places\n", places.size());
+    constexpr int kWays = 12;
+    for (int i = std::max(0, first); i < int(places.size()) && i - first < count; ++i) {
+        GameView v = s.game->view();
+        v.eye = places[size_t(i)] + Vec3{0, 0, 62}, v.pitch = 0;
+        float open[kWays];
+        for (int k = 0; k < kWays; ++k) {
+            TraceHit hit;
+            const float yaw = float(k) * 2 * kPi / kWays;
+            open[k] = s.game->solids().trace(v.eye, v.eye + Vec3{std::cos(yaw), std::sin(yaw), 0} * 4000, kShotContents, hit) ? hit.fraction * 4000 : 4000;
+        }
+        const int far = int(std::max_element(open, open + kWays) - open);
+        int other = (far + kWays / 2) % kWays, wall = -1;
+        for (int k = 0; k < kWays; ++k) {
+            const int apart = std::min((k - far + kWays) % kWays, (far - k + kWays) % kWays);
+            if (apart >= 4 && open[k] > open[other]) other = k;
+            if (apart >= 2 && open[k] > 70 && (wall < 0 || open[k] < open[wall])) wall = k;
+        }
+        const int ways[3] = {far, other, wall};
+        for (int k = 0; k < 3; ++k) {
+            if (ways[k] < 0 || (k == 2 && wall == other)) continue;
+            char tail[16];
+            std::snprintf(tail, sizeof tail, "_%04d_%c", i, 'a' + k);
+            v.yaw = float(ways[k]) * 2 * kPi / kWays;
+            std::printf("  %s%s at %.0f,%.0f,%.0f yaw %d open %.0f\n", name.c_str(), tail, double(v.eye.x), double(v.eye.y), double(v.eye.z - 62), ways[k] * 360 / kWays, double(open[ways[k]]));
+            s.shot(name + tail, &v);
+        }
+    }
+}
 
 }  // namespace
 
@@ -513,11 +606,13 @@ int main(int argc, char** argv) {
             const std::string v = next();
             s.quality = RenderQuality::of(v == "low" ? EffectLevel::Low : v == "medium" ? EffectLevel::Medium : EffectLevel::High);
         } else if (o == "--wav") s.wav = next();
+        else if (o == "--sounds") s.table = next();
+        else if (o == "--echo") s.echo = float(std::atof(next()));
         else return std::fputs(kUsage, stderr), 2;
     }
     s.pictures = s.filmEvery > 0;
     std::vector<std::string> todo(argv + i, argv + argc);
-    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "shotof" || c == "shotcar";
+    for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "shotof" || c == "shotcar";
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     std::string error;
     if (const bool step = s.level.compare(0, 5, "step:") == 0; step || s.level == "new" || s.level == "continue") {
@@ -1249,6 +1344,11 @@ int main(int argc, char** argv) {
             }
         } else if (c == "shot") {
             s.shot(word());
+        } else if (c == "sweep") {
+            const std::string name = word();
+            const float every = number(400);
+            const int first = int(number(0)), count = int(number(100000));
+            sweep(s, name, every, first, count);
         } else if (c == "shotof") {
             const std::string who = word(), name = word();
             const float angle = radians(number(30)), distance = number(170);
@@ -1581,7 +1681,7 @@ int main(int argc, char** argv) {
                 from.yaw = yaw + kPi, from.pitch = -0.27f, from.roll = 0;
                 s.shot(name, &from);
             }
-        } else if (c == "signup") {
+        } else if (c == "signup" || c == "entry") {
             // Off to a race without anybody who would take the entry; "travel MAP" is next.
             RaceDef def;
             const std::string name = word();
@@ -1960,6 +2060,14 @@ int main(int argc, char** argv) {
                     // Into what waits for the player, not only up to it.
                     const Objective o = s.campaign ? s.campaign->story().objective(s.game->world()) : Objective();
                     const Entity* waits = s.game->world().get(o.entity);
+                    // A switch, say, is used. Whom to talk to, what to take and where to leave have commands of their own.
+                    const bool own = waits && ((s.game->people() && s.game->people()->find(waits->id)) || !waits->fields.text("inventoryDecl").empty() || waits->className.find("Leveltransition") != std::string::npos || waits->className.find("Vehicle") != std::string::npos);
+                    if (waits && !own && waits->className.compare(0, 9, "idTrigger") != 0 && !h.prompt.empty() && s.game->useTarget() == waits->id) {
+                        press(&GameInput::use), run(1, {});
+                        const Entity* e = s.game->world().get(o.entity);
+                        if (e && s.game->hud().way && s.game->useTarget() == e->id) break;  // that did nothing
+                        continue;
+                    }
                     if (waits && waits->className == "idVolume_ShowGui_Leveltransition" && h.prompt.empty()) {
                         const Vec3 in = waits->clipBounds.valid() ? waits->clipBounds.center() : waits->origin;
                         for (const double till = s.game->seconds() + 3; before(till) && s.game->hud().prompt.empty();) s.step(s.bot->straight(in));

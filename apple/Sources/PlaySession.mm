@@ -33,7 +33,7 @@ bool PlaySession::start(std::string& error, game::Campaign* campaign) {
     options.deeds = &appDeeds();
     if (campaign) options.story = &campaign->story(), options.noWayTo = campaign->wayCheck();
     if (!game_->start(options, error)) return false;
-    game_->senses().setAmount(settings_.senses);
+    game_->senses().setAmount(settings_.senses), game_->senses().setShaking(settings_.shaking);
     if (!sound_) {
         sound_ = std::make_unique<game::GameSound>(assets_);
         output_ = [[AudioOutput alloc] initWithMixer:&sound_->mixer()];
@@ -53,11 +53,12 @@ void PlaySession::applyVolume() {
     s.setGroupVolume(SoundGroup::Music, output_.otherAudioPlaying ? 0 : settings_.music);
     for (const SoundGroup g : {SoundGroup::Effects, SoundGroup::Ambient, SoundGroup::Interface}) s.setGroupVolume(g, settings_.effects);
     s.setGroupVolume(SoundGroup::Voice, settings_.voices);
+    s.setEcho(settings_.echo);
 }
 
 void PlaySession::apply(const app::Settings& settings) {
     settings_ = settings;
-    if (game_) game_->senses().setAmount(settings_.senses), game_->tune(settings_.damageToPlayer(), settings_.assistAngle(), settings_.difficulty);
+    if (game_) game_->senses().setAmount(settings_.senses), game_->senses().setShaking(settings_.shaking), game_->tune(settings_.damageToPlayer(), settings_.assistAngle(), settings_.difficulty);
     if (sound_) applyVolume();
 }
 

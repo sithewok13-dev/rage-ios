@@ -264,6 +264,10 @@ UIImage* imageOf(const app::AreaMap& map) {
             _preview.driving = _preview.stuck = true, _preview.speed = 64, _preview.boost = 0.5f, _preview.vehicleHealth = 1340, _preview.vehicleMaxHealth = 2000, _preview.vehicleWeapons = 2, _preview.vehicleAmmo = 640, _preview.vehicleWeapon = "Minigun Ammo", _preview.repairs = 1, _preview.prompt = "Get out";
             _preview.title.clear(), _preview.text.clear();
             _preview.hintTouch = "Press the boost button to boost.", _preview.hintPad = "Press A to boost.";
+        } else if ([scene isEqualToString:@"hint"]) {
+            // On foot, together with all else that there can be.
+            _preview.hintTitle = "Name of a hint", _preview.hintTouch = "The longest of the hints takes about as many words as this one: hold the button with the crosshair to aim, and press the trigger to fire what is in the hands.";
+            _preview.hintPad = _preview.hintTouch;
         } else if ([scene isEqualToString:@"offer"]) {
             _preview.offer = true, _preview.offerTitle = "Name of the job", _preview.offerGiver = "Somebody";
             _preview.offerText = "What there is to do, in a few sentences, and what it is good for. It can be longer than one line, and then it goes on in the next.";
@@ -841,6 +845,12 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         f.mission = true, f.place = "Name of the level";
         f.journal.next = _preview.objective;
         f.journal.jobs = {{"Name of a job", "What there is to do, in a few sentences, and what it is good for.", app::JournalJob::State::Open}, {"Another one", "It is over.", app::JournalJob::State::Done}};
+        for (int i = 0; i < 12; ++i) {
+            const bool counts = i % 3 != 0;
+            f.feats.push_back({counts ? "An achievement with a long name" : "A short one", "What there is to do for it, about as long as the longest of the game are", i * 7, 100, i < 4});
+            if (!counts) f.feats.back().have = 0, f.feats.back().need = 1;
+        }
+        f.credits = {{"A part of the work", ""}, {"What somebody did there", "First Name Lastname"}, {"Something else, with a long title", "Another Name With Many Parts"}, {"One more", "Somebody"}};
         f.things = {{"weapon/one", "Pistol", "", "Weapons", true, false}, {"weapon/two", "Shotgun", "", "Weapons", false, false}, {"throwable/one", "Grenades", "3", "To throw", false, false}};
     }
     f.slot = _slot;
@@ -1593,7 +1603,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
             [self updateControlsVisibility];
         }
         [_townView show:screen pad:[self gamepad] dt:dt];
-        const game::GameView v = play.game().view();
+        const game::GameView v = play.game().picture();
         game::HudState hud = play.game().hud();
         _aimingNow = hud.aim > 0.5f;
         if (playing && _settings.vibration) {
@@ -1607,6 +1617,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         cam.view = game::viewMatrix(v);
         cam.eye = v.eye, cam.fovY = v.fovY, cam.nearPlane = _level->tuning.nearPlane;
         moving = &play.frame();
+        [_gameHud keepBetween:_gameButtons.hidden ? 0 : _gameButtons.textFrom and:_gameButtons.hidden ? 0 : _gameButtons.textTo];
         [_gameHud show:hud fovY:v.fovY];
         [_gameButtons show:hud];
         _scoped = hud.scope;
@@ -1625,6 +1636,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         _camera.update(dt, in, &_level->collision);
         cam.nearPlane = _level->tuning.nearPlane;
         if (_hudPreview) {
+            [_gameHud keepBetween:_gameButtons.hidden ? 0 : _gameButtons.textFrom and:_gameButtons.hidden ? 0 : _gameButtons.textTo];
             [_gameHud show:_preview fovY:cam.fovY];
             [_gameButtons show:_preview];
         }

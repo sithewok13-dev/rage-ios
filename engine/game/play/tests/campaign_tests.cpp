@@ -225,6 +225,19 @@ TEST(the_arrow_leads_to_where_a_core_can_be_shot_from) {
     }
 }
 
+TEST(a_core_half_behind_a_pillar_can_still_be_shot) {
+    for (const float side : {10.0f, 60.0f}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{190, -60, 0}, {210, side, 300}}}));
+        t.more = entity("world", "idWorldspawn", "") + entity("core", "idRegimeTile", at(400, 0, 0) + "damageable = true; nonEMPDamageScale = 1; maxHealth = 20; clipModelInfo = { type = \"CLIPMODEL_CYLINDER\"; size = { x = 64; y = 64; z = 128; } }");
+        CHECK(t.enter());
+        t.game().placePlayer({-400, 0, 1}, 0);
+        t.rig.run(1);
+        const std::optional<Vec3> at = t.game().coreInView(*t.game().world().find("core"), t.game().playerEye());
+        CHECK(at.has_value() == (side < 20) && (!at || at->y > 10));
+    }
+}
+
 // How far it goes only its script knows, and one gets on from every side.
 TEST(a_pump_that_rises_is_a_way_up_with_the_levers_that_move_it) {
     Trip t;

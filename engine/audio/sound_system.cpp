@@ -92,6 +92,19 @@ float SoundSystem::levelOf(const Instance& s) const {
            groupGain_[size_t(s.parms.group)];
 }
 
+// How much of it the room gives back. A guess: with distance that gets less only half as fast as the sound itself, since
+// the echo comes from the walls around the listener; only at the far end both go to nothing together. What is behind
+// something still sounds through the room.
+float SoundSystem::sendOf(const Instance& s) const {
+    const SoundGroup g = s.parms.group;
+    if (s.parms.has(SoundParms::NoEffects) || g == SoundGroup::Interface || g == SoundGroup::Music) return 0;
+    // Wind that is everywhere and voices on the radio are not in the room.
+    if (s.global && (g == SoundGroup::Ambient || g == SoundGroup::Voice)) return 0;
+    const float byDistance = s.global ? 1.0f : distanceGain(s, length(s.position - listener_.position));
+    if (!(byDistance > 0)) return 0;
+    return std::min(std::sqrt(byDistance), 4 * byDistance) * decibelsToGain(s.volumeDb + s.fadeDb + s.occlusion * kOccludedDb * 0.5f + worldDb_) * groupGain_[size_t(g)];
+}
+
 VoiceParams SoundSystem::voiceParams(const Instance& s) const {
     VoiceParams p;
     p.speed = s.speed * s.userSpeed;
@@ -115,6 +128,7 @@ VoiceParams SoundSystem::voiceParams(const Instance& s) const {
     }
     if (s.occlusion > 0) hz = std::min(hz, mixHz(kOpenHz, kOccludedHz, s.occlusion));
     p.lowPassHz = hz < kOpenHz * 0.99f ? hz : 0;
+    p.send = sendOf(s);
     for (int c = 0; c < 2; ++c)
         for (int e = 0; e < 2; ++e) p.gain[c][e] = spatial.gain[c][e] * s.level;
     return p;
@@ -131,7 +145,10 @@ bool SoundSystem::chooseSample(Instance& s) {
 
 SoundHandle SoundSystem::play(std::string_view name, const PlayOptions& o) {
     std::shared_ptr<const SoundDecl> decl = library_.find(name);
+    Fate* const fate = report_ ? &(*report_)[std::string(name)] : nullptr;
+    if (fate) ++fate->asked, fate->unknown += !decl;
     if (!decl || int(sounds_.size()) >= limits_.active) return 0;
+    if (fate) fate->group = (o.parms ? *o.parms : decl->parms).group;
 
     auto s = std::make_unique<Instance>();
     s->decl = decl;
@@ -150,7 +167,10 @@ SoundHandle SoundSystem::play(std::string_view name, const PlayOptions& o) {
     s->fadeIn = o.fadeIn;
 
     if (!s->looping) {
-        if (suspended_ || (!s->global && length(s->position - listener_.position) >= s->parms.maxDistance)) return 0;
+        if (suspended_ || (!s->global && length(s->position - listener_.position) >= s->parms.maxDistance)) {
+            if (fate) ++fate->far;
+            return 0;
+        }
         Instance* oldest = nullptr;
         int copies = 0;
         for (auto& other : sounds_)
@@ -281,6 +301,19 @@ void SoundSystem::updateOcclusion(float seconds) {
         if (s->occlusion > 0) s->level = levelOf(*s);
 }
 
+float SoundSystem::powerOf(const AudioClip& clip) {
+    const auto [it, fresh] = power_.try_emplace(&clip, -100.0f);
+    if (!fresh) return it->second;
+    double sum = 0;
+    size_t n = 0;
+    int16_t block[AudioClip::kFramesPerBlock * 2];
+    for (uint32_t b = 0; b < clip.blockCount(); ++b) {
+        clip.decodeBlock(b, block);
+        for (uint32_t i = 0; i < AudioClip::kFramesPerBlock * clip.channels; ++i, ++n) sum += double(block[i]) * block[i];
+    }
+    return it->second = n ? float(10 * std::log10(std::max(sum / double(n) / (32768.0 * 32768.0), 1e-10))) : -100;
+}
+
 void SoundSystem::update(float seconds) {
     seconds = clampf(seconds, 0, 1);
     mixer_.collect();
@@ -312,7 +345,10 @@ void SoundSystem::update(float seconds) {
             chooseSample(s);
         }
         const SoundSample::State state = s.sample->state();
-        if (state == SoundSample::State::Failed) s.ended = true;
+        if (state == SoundSample::State::Failed) {
+            s.ended = true;
+            if (report_) ++(*report_)[s.decl->name].broken;
+        }
         if (state != SoundSample::State::Ready) continue;
         if (s.waitFor && playing(s.waitFor)) continue;
         s.waitFor = 0;
@@ -350,6 +386,11 @@ void SoundSystem::update(float seconds) {
     });
     const size_t mixed = std::min(order_.size(), size_t(limits_.voices));
     for (size_t i = mixed; i < order_.size(); ++i) dropVoice(*order_[i], 0.05f);
+    for (size_t i = 0; report_ && i < order_.size(); ++i) {
+        Fate& fate = (*report_)[order_[i]->decl->name];
+        (i < mixed ? fate.seconds : fate.crowded) += double(seconds);
+        if (i < mixed) fate.loudest = std::max(fate.loudest, 20 * std::log10(std::max(order_[i]->level, 1e-5f)) + powerOf(*order_[i]->sample->clip()));
+    }
     stats_ = {int(count), int(order_.size()), 0};
     for (size_t i = 0; i < mixed; ++i) {
         Instance& s = *order_[i];

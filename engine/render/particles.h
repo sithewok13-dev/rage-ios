@@ -33,6 +33,8 @@ struct ParticleStage {
     uint32_t count = 0;
     float bunching = 1;              // 0: all at once, 1: spread over their life
     float delay = 0;                 // seconds
+    uint32_t cycles = 0;             // how often it is played by something that goes on; 0: for ever
+    float dead = 0;                  // seconds between two cycles
     ParticleParm life{ParticleParm::Kind::Fixed, 1.5f, 0, 0, nullptr};
     ParticleParm offset[3], spread[3], speed[3], push[3], friction[3];
     bool pushInWorld = false;
@@ -58,8 +60,22 @@ struct ParticleStage {
 struct ParticleDef {
     std::string name;
     std::vector<ParticleStage> stages;
-    float seconds() const;  // until the last is gone
+    float seconds() const;  // until the last is gone, played once
+    float reach() const;    // about how far from its middle anything of it gets; for finding out whether it is in sight
 };
+
+// One effect as it is at some moment.
+struct ParticlePlay {
+    Vec3 at, axis[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    float scale = 1, age = 0;
+    uint32_t seed = 1;
+    bool goesOn = false;                 // its stages begin again and again
+    float ended = 1e9f;                  // age at which it stopped to make new ones; those that are there live on
+    Vec3 spread{1, 1, 1};                // factor on where they begin
+    Vec4 color{1, 1, 1, 1};
+    float largest = 1e9f;                // stages whose pictures get larger than this are left out
+};
+size_t drawParticles(const ParticleDef& def, const ParticlePlay& play, DynamicFrame& frame);  // how many
 
 // What is going on right now. Everything is played once.
 class ParticleShow {
