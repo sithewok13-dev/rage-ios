@@ -324,7 +324,9 @@ void Game::store() {
 bool Game::settled() const {
     // Then nothing of this level goes into the save.
     if (world_ && options_.story && options_.story->settled()) return !options_.story->leaving();
-    if (!world_ || !playerAlive() || film_.running || director_ || seat_ || phase_ != Phase::Playing || !ride_.empty() || !switchTo_.empty() || throwFor_ > 0 || !flying_.empty()) return false;
+    if (!world_ || !playerAlive() || film_.running || director_ || seat_ || phase_ != Phase::Playing || !ride_.empty() || !switchTo_.empty() || throwFor_ > 0) return false;
+    // A bolt in a wall does nothing any more, and it stays there for a long time.
+    if (std::any_of(flying_.begin(), flying_.end(), [](const Projectile& p) { return !p.harmless(); })) return false;
     if (options_.story && options_.story->leaving()) return false;
     if (std::any_of(parts_.begin(), parts_.end(), [](const auto& p) { return p->failing(); })) return false;
     for (const auto& p : parts_)
