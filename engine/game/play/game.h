@@ -601,6 +601,14 @@ private:
     void shutForCar(const std::vector<Vec3>& line);  // what the player cannot go through there
     EntityId blockedBy(const std::vector<Vec3>& line);
     EntityId switchedOff(const std::vector<Aabb>& closed) const;
+    std::vector<FloorWay::Shut> liftsAbove(std::set<EntityId>& of) const;
+    bool wayAboard(const std::vector<FloorWay::Shut>& lifts, const std::set<EntityId>& of);
+    struct Boarding {
+        Vec3 at;
+        float left;   // to walk
+        size_t next;  // the place after it; the first one is the platform
+    };
+    std::map<EntityId, std::vector<Boarding>> boarding_;  // of each lift, when it is above
     bool aroundMovingLift(const Aabb& box) const;
     EntityId openerOfBar(EntityId bar) const;
     bool belowTheLevel() const;

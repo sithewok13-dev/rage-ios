@@ -134,7 +134,7 @@ public:
     EntityId ownerOf(const Aabb& box) const;
     // How a solid thing stands that does so at an angle, so that its box holds much more than itself; without a shape
     // for all others.
-    Standing askew(EntityId entity) const;
+    Standing askew(EntityId entity, bool straight = false) const;  // or one that does not
     EntityId under(const Capsule& c, Vec3 feet) const;  // the thing, not the level, that somebody stands on
     bool trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, EntityId* entity = nullptr) const;
     bool shootsPast(Vec3 a, Vec3 b) const;  // whether a bullet gets there

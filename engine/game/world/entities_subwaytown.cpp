@@ -12,7 +12,8 @@ using Type = Event::Type;
 
 const char* const kTown = "subway_town";
 const char* const kGuest = "jobs/wasteland2/subwaytown/hidden/elevator";
-constexpr float kRise = 212, kWide = 110;  // the width is a guess
+constexpr float kRise = 212, kWide = 70;  // the width is a guess: no more than between the posts at its sides
+constexpr float kHalfX = 101, kHalfY = 82, kBeside = 20;  // of the frame that comes up around the platform; on from its way out
 constexpr double kSettle = 1.5 / kTicksPerSecond;  // after which a mover has arrived
 
 Entity* named(World& world, const Entity& self, const char* field) { return world.find(self.fields.text(std::string("scriptObject.") + field)); }
@@ -48,6 +49,7 @@ public:
         if (place_ == Moving) return;
         if (Entity* c = named(world, self, "pClip")) world.setHidden(c->id, false);
         if (place_ == Down) {
+            stepAside(world, self);
             begin(world, self, kDrop);
         } else {
             sound(world, named(world, self, "elevator"), "4s_lift_01");
@@ -58,6 +60,19 @@ public:
     }
 
 private:
+    // The platform brings a tall frame along. Whoever stands above it would be taken up onto its roof, and stay there.
+    // So to where one gets off: beside it he may be shut in between frame and wall.
+    static void stepAside(World& world, const Entity& self) {
+        const Entity *lift = named(world, self, "elevator"), *off = world.find("lift_trigger_upper");
+        const Entity* p = world.get(world.player());
+        if (!lift || !off || !p) return;
+        const Vec3 d = p->origin - lift->origin, to{off->origin.x - lift->origin.x, off->origin.y - lift->origin.y, 0};
+        if (length(to) < 1 || std::fabs(d.x) > kHalfX || std::fabs(d.y) > kHalfY || d.z < kRise / 2 || d.z > kRise + 100) return;
+        const Vec3 at = lift->origin + to * ((length(to) + kBeside) / length(to));
+        world.setTransform(p->id, {at.x, at.y, p->origin.z}, p->axis);
+        world.emit(Type::Teleported, p->id, self.id);
+    }
+
     enum Step { kDrop, kPart, kLift, kArrived, kClose, kFill, kClosed, kPlaced };
 
     void begin(World& world, Entity& self, Step s) { timer(world, self, s, kNoEntity); }

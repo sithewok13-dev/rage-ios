@@ -632,9 +632,9 @@ bool LevelSolids::onlyBars(EntityId entity) const {
     return any;
 }
 
-LevelSolids::Standing LevelSolids::askew(EntityId entity) const {
+LevelSolids::Standing LevelSolids::askew(EntityId entity, bool straight) const {
     for (const Item& i : items_)
-        if (i.entity == entity && i.solid && i.present && i.shape && std::min(std::fabs(i.axis.x.x), std::fabs(i.axis.x.y)) > 0.1f) return {i.shape, i.origin, i.axis, i.box};
+        if (i.entity == entity && i.solid && i.present && i.shape && (straight || std::min(std::fabs(i.axis.x.x), std::fabs(i.axis.x.y)) > 0.1f)) return {i.shape, i.origin, i.axis, i.box};
     return {};
 }
 
