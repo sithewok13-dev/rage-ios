@@ -128,6 +128,7 @@ public:
         Axis axis;
         Aabb box;  // in the world
     };
+    bool onlyBars(EntityId entity) const;  // nothing that is there itself, it only keeps people out
     Aabb boxOf(EntityId entity) const;  // of what is solid about a thing, in the world; not valid if nothing is
     // The other way round, also for a box that was made smaller since.
     EntityId ownerOf(const Aabb& box) const;

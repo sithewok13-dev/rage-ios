@@ -622,6 +622,16 @@ Aabb LevelSolids::boxOf(EntityId entity) const {
     return {};
 }
 
+bool LevelSolids::onlyBars(EntityId entity) const {
+    bool any = false;
+    for (const Item& i : items_)
+        if (i.entity == entity && i.shape) {
+            if (i.shape->model.contents & kContentsSolid) return false;
+            any = any || i.solid;
+        }
+    return any;
+}
+
 LevelSolids::Standing LevelSolids::askew(EntityId entity) const {
     for (const Item& i : items_)
         if (i.entity == entity && i.solid && i.present && i.shape && std::min(std::fabs(i.axis.x.x), std::fabs(i.axis.x.y)) > 0.1f) return {i.shape, i.origin, i.axis, i.box};

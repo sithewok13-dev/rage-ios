@@ -152,6 +152,11 @@ bool Game::start(const GameOptions& options, std::string& error) {
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
     floorWay_ = {};
     solids_->collect(*world_, assets_.shapes);
+    // What was put up to keep the player at a fight, and nothing takes away again, does not outlast the visit: in the
+    // second Dead City the way of the next visit leads through there.
+    if (w.state && !w.resume)
+        for (const Entity& e : world_->entities())
+            if (e.className == "idDynamicEntity" && e.present() && e.fields.boolean("flags.hide") && solids_->onlyBars(e.id)) world_->setHidden(e.id, true);
 
     // The player.
     const Field* def = assets_.decls->find("entitydef", "player");
