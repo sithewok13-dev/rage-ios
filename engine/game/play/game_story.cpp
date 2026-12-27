@@ -1865,10 +1865,13 @@ bool Game::leaveShed() {
     // Past the obstacle the arrow's own way holds again; and a way round on which one gets stuck is none. The search only
     // knows the level itself: the leaf of an open door may be before a corner.
     if (!wayOut_.empty() && tries_.stuck()) tries_.giveUp(wayOut_.front(), ticks_), wayOut_.clear(), log("in vain that way round");
-    if (!wayOut_.empty() && !outOfShed_ && walksAlong(solid, guide_.line(), 500, fits)) wayOut_.clear();
+    if (!wayOut_.empty() && !outOfShed_ && walksAlong(solid, guide_.line(), 500, fits) && !(obstacle_ && comesBy(guide_.line(), *obstacle_, 40))) wayOut_.clear();
     if (!wayOut_.empty()) return true;
     if (outSearch_.state() == WayOutSearch::State::Searching) return false;  // soon
-    if (outSearch_.state() == WayOutSearch::State::Found && lengthSq(outSearch_.from() - feet) < 200.0f * 200) wayOut_ = outSearch_.corners();
+    if (outSearch_.state() == WayOutSearch::State::Found && lengthSq(outSearch_.from() - feet) < 200.0f * 200) {
+        wayOut_ = outSearch_.corners();
+        cutShort(solid, feet, wayOut_, 300, fits);
+    }
     if (outSearch_.state() == WayOutSearch::State::None) log("no way round found");
     outSearch_.drop();
     if (!wayOut_.empty() && tries_.vain(wayOut_.front(), ticks_)) wayOut_.clear();
@@ -1876,11 +1879,15 @@ bool Game::leaveShed() {
     if (ticks_ < searchOut_) return false;
     // Or somebody gets no further, as before a pipe that the paths know nothing of.
     const bool shed = hasRoof(solid, feet) && isCutOff(solid, assets_.nav, feet) && !wayIsFree(solid, guide_.line());
-    // Right behind a wall nobody has to try first.
-    const bool walled = guide_.known() && !wayIsFree(solid, guide_.line(), 300);
+    // Right behind a wall nobody has to try first. But if that did not help twice, he has to: or he might go to and fro there for ever.
+    if (length(feet - walledAt_) > 400) walledTimes_ = 0;
+    const bool walled = walledTimes_ < 2 && guide_.known() && !wayIsFree(solid, guide_.line(), 300);
     if (!shed && ((!tries_.stuck() && !walled) || !guide_.known() || walksAlong(solid, guide_.line(), 300, fits))) return false;
     searchOut_ = ticks_ + 4 * uint64_t(kTicksPerSecond);  // it takes a moment
     outOfShed_ = shed;
+    obstacle_.reset();
+    if (walled && !tries_.stuck() && ++walledTimes_ == 1) walledAt_ = feet;
+    if (Vec3 at; walled && wayMeets(solid, guide_.line(), 300, at)) obstacle_ = at;
     outSearch_.begin(feet, wayTo_, shed ? std::vector<Vec3>() : guide_.line(), fits, [this](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); });
     return false;
 }

@@ -783,6 +783,9 @@ private:
     WayOutSearch outSearch_;     // for the next ones
     uint64_t searchOut_ = 0;     // not again before this tick
     VainTries tries_;            // to get on, on foot in open country
+    Vec3 walledAt_;              // where a wall right before him was reason enough to look for one, and how often
+    int walledTimes_ = 0;
+    std::optional<Vec3> obstacle_;  // that it leads round
     bool outOfShed_ = false;     // what wayOut_ is for; else it leads round something
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
     int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred

@@ -25,8 +25,14 @@ using Traces = std::function<bool(Vec3 from, Vec3 to, TraceHit& hit)>;
 using Fits = std::function<bool(Vec3 feet)>;
 bool walksTo(const Traces& trace, Vec3 from, Vec3& to, const Fits& fits = {});
 
+// Where the first thing solid is on that stretch, as high as somebody's chest, and whether a way comes by a place.
+bool wayMeets(const BcmModel& solid, const std::vector<Vec3>& way, float stretch, Vec3& at);
+bool comesBy(const std::vector<Vec3>& way, Vec3 place, float near);
+
 // Whether he walks so far along a way.
 bool walksAlong(const BcmModel& solid, const std::vector<Vec3>& way, float stretch, const Fits& fits = {});
+// Leaves out the corners before one that he walks straight to: a way round may meet the line and come back along it.
+void cutShort(const BcmModel& solid, Vec3 from, std::vector<Vec3>& corners, float near, const Fits& fits = {});
 bool walksAlong(const Traces& trace, const std::vector<Vec3>& way, float stretch, const Fits& fits = {});
 
 // Whether something is above that place, not far over somebody's head.
@@ -78,6 +84,7 @@ private:
     };
     using Key = std::pair<int, int>;
     using Open = std::pair<float, size_t>;
+    void start(Vec3 from);
     bool leadsOn(const BcmModel& solid, const NavMesh& nav, size_t n, int& spent);
     float toLine(Vec3 at) const;  // how far it is at least
     bool backOnLine(const BcmModel& solid, size_t n, int& spent);
@@ -86,6 +93,7 @@ private:
     void spread(const BcmModel& solid, size_t n, int& spent);
 
     State state_ = State::Idle;
+    bool guided_ = false;  // first toward the line
     Vec3 goal_;
     std::vector<Cell> cells_;
     std::vector<Key> keys_;

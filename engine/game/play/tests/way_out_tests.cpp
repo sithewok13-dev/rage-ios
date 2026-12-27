@@ -110,6 +110,30 @@ TEST(round_a_ramp_and_over_the_bridge) {
     }
 }
 
+// A way round goes out in an arc, meets the line and comes back along it nearly to where he stands.
+TEST(a_way_round_that_comes_back_is_cut_short) {
+    const std::vector<Vec3> arc{{0, -100, 0}, {200, -100, 0}, {200, 0, 0}, {200, 80, 0}, {60, 80, 0}, {60, 200, 0}};
+    std::vector<Vec3> way = arc;
+    const BcmModel open = boxes({{{-500, -500, -20}, {500, 500, 0}}});
+    cutShort(open, {0, 0, 0}, way, 300);
+    CHECK(way.size() == 1 && length(way[0] - arc[5]) == 0);
+    // Not through a wall, and not to what is far away.
+    way = arc;
+    cutShort(boxes({{{-500, -500, -20}, {500, 500, 0}}, {{-300, 30, 0}, {150, 50, 200}}}), {0, 0, 0}, way, 300);
+    CHECK(way.size() == 4 && length(way[0] - arc[2]) == 0);
+    way = arc;
+    cutShort(open, {0, 0, 0}, way, 90);
+    CHECK(way.size() == arc.size());
+}
+
+TEST(a_line_that_leads_back_to_the_obstacle_is_known) {
+    const BcmModel m = boxes({{{-500, -500, -20}, {500, 500, 0}}, {{100, -100, 0}, {120, 100, 200}}});
+    Vec3 at;
+    CHECK(wayMeets(m, {{0, 0, 0}, {50, 0, 0}, {300, 0, 0}}, 300, at) && std::fabs(at.x - 100) < 1 && std::fabs(at.y) < 1 && std::fabs(at.z) < 1);
+    CHECK(!wayMeets(m, {{0, 0, 0}, {50, 0, 0}, {300, 0, 0}}, 80, at) && !wayMeets(m, {{0, 200, 0}, {300, 200, 0}}, 300, at));
+    CHECK(comesBy({{100, 400, 0}, {100, -400, 0}}, at, 40) && !comesBy({{200, 400, 0}, {200, -400, 0}}, at, 40) && !comesBy({{100, 400, 300}, {100, -400, 300}}, at, 40));
+}
+
 TEST(who_knows_a_way_is_not_sent_into_a_dead_end) {
     // The paths end long before the goal, which the line gets to all the same.
     const BcmModel solid = shed(false);

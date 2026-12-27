@@ -60,6 +60,26 @@ bool wayIsFree(const BcmModel& solid, const std::vector<Vec3>& way, float stretc
     return true;
 }
 
+bool wayMeets(const BcmModel& solid, const std::vector<Vec3>& way, float stretch, Vec3& at) {
+    for (size_t i = 1; i < way.size() && stretch > 0; ++i) {
+        const float l = length(way[i] - way[i - 1]);
+        const Vec3 up{0, 0, kChest}, to = l > stretch ? lerp(way[i - 1], way[i], stretch / l) : way[i];
+        TraceHit hit;
+        if (traceSegment(solid, way[i - 1] + up, to + up, kWalls, hit)) return at = hit.position - up, true;
+        stretch -= l;
+    }
+    return false;
+}
+
+bool comesBy(const std::vector<Vec3>& way, Vec3 place, float near) {
+    for (size_t i = 1; i < way.size(); ++i) {
+        const Vec3 a = way[i - 1], d = way[i] - a;
+        const float l = lengthSq(d), t = l > 0 ? clampf(dot(place - a, d) / l, 0, 1) : 0;
+        if (length(a + d * t - place) < near) return true;
+    }
+    return false;
+}
+
 bool walksTo(const Traces& trace, Vec3 from, Vec3& to, const Fits& fits) {
     constexpr float kStride = 24, kStep = 24, kHolds = 0.7f, kHarmless = 130, kKnees = 26, kHead = 78, kHalf = 14;
     const Vec3 d{to.x - from.x, to.y - from.y, 0};
@@ -177,6 +197,11 @@ WedgeSearch::State WedgeSearch::step(const SolidQuery& world, int most) {
     return state_;
 }
 
+void cutShort(const BcmModel& solid, Vec3 from, std::vector<Vec3>& corners, float near, const Fits& fits) {
+    for (size_t i = corners.size(); i-- > 1;)
+        if (length(corners[i] - from) < near && walksAlong(solid, {from, corners[i]}, near, fits)) return void(corners.erase(corners.begin(), corners.begin() + std::ptrdiff_t(i)));
+}
+
 bool hasRoof(const BcmModel& solid, Vec3 at) {
     TraceHit hit;
     return traceSegment(solid, at + Vec3{0, 0, kChest}, at + Vec3{0, 0, kRoof}, kWalls, hit);
@@ -202,13 +227,24 @@ void VainTries::giveUp(Vec3 corner, uint64_t now) { corner_ = corner, until_ = n
 
 void WayOutSearch::begin(Vec3 from, Vec3 goal, std::vector<Vec3> line, Fits fits, Traces placed) {
     line_ = std::move(line), fits_ = std::move(fits), placed_ = std::move(placed);
-    goal_ = goal, cells_.assign(1, Cell{from, 0, 0}), keys_.assign(1, Key{0, 0}), known_.clear(), known_[{0, 0}] = 0;
+    goal_ = goal, guided_ = false;
+    start(from);
+}
+
+void WayOutSearch::start(Vec3 from) {
+    cells_.assign(1, Cell{from, 0, 0}), keys_.assign(1, Key{0, 0}), known_.clear(), known_[{0, 0}] = 0;
     open_ = {}, open_.push({0, 0}), tried_.clear(), out_.clear(), state_ = State::Searching;
 }
 
 WayOutSearch::State WayOutSearch::step(const BcmModel& solid, const NavMesh& nav, int most) {
     for (int spent = 0; state_ == State::Searching && spent < most;) {
-        if (open_.empty() || tried_.size() >= kMostWays) return state_ = State::None;
+        if (open_.empty() || tried_.size() >= kMostWays) {
+            // Once more, now first toward the line: it may be too far for a search to all sides. Not at once, as that
+            // easily ends just behind what is in the way, from where the line leads him back.
+            if (guided_ || line_.size() < 3) return state_ = State::None;
+            guided_ = true, start(Vec3(cells_[0].at));
+            continue;
+        }
         const size_t n = open_.top().second;
         open_.pop();
         if (cells_[n].done) continue;
@@ -317,10 +353,10 @@ void WayOutSearch::spread(const BcmModel& solid, size_t n, int& spent) {
             for (const Vec3 side : {Vec3{kBody, 0, 0}, Vec3{-kBody, 0, 0}, Vec3{0, kBody, 0}, Vec3{0, -kBody, 0}}) room &= walks(solid, p, p + side);
             if (!room) continue;
             known_[key] = cells_.size(), keys_.push_back(key), cells_.push_back({p, n, cost});
-            open_.push({cost + toLine(p), cells_.size() - 1});
+            open_.push({cost + (guided_ ? toLine(p) : 0), cells_.size() - 1});
         } else if (std::fabs(at.z - p.z) < kUp && walksAlong(solid, {at, p}, 2 * kCell, fits_)) {
             cells_[it->second].before = n, cells_[it->second].cost = cost;
-            open_.push({cost + toLine(p), it->second});
+            open_.push({cost + (guided_ ? toLine(p) : 0), it->second});
         }
     }
 }
