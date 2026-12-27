@@ -12,6 +12,7 @@ constexpr size_t kMost = 24;
 constexpr float kLies = 12;            // seconds; then it is gone (guess, for phones)
 constexpr float kShrinks = 0.5f;       // and takes that long about it
 constexpr float kSeenWithin = 1000;    // units; one is an inch or two long
+constexpr float kSeenBeyond = 12;      // nearer to the eye it would cover half the picture
 
 struct Case : Tumbling {
     uint32_t mesh = kNone;
@@ -52,7 +53,8 @@ class CasingPart : public GamePart {
     void draw(Game& g, DynamicFrame& frame, float ahead) override {
         const Vec3 eye = g.picture().eye;
         for (const Case& c : cases_) {
-            if (lengthSq(c.at - eye) > kSeenWithin * kSeenWithin) continue;
+            const float far = lengthSq(c.at - eye);
+            if (far > kSeenWithin * kSeenWithin || far < kSeenBeyond * kSeenBeyond) continue;
             frame.add(c.mesh, c.place(ahead, clampf((kLies - c.age) / kShrinks, 0, 1)));
         }
     }
