@@ -18,6 +18,9 @@ void each(S& s, F&& f) {
     f("invert_look", s.invertLook, 0, 1);
     f("left_handed", s.leftHanded, 0, 1);
     f("button_size", s.buttonSize, Settings::kSmallest, Settings::kLargest);
+    f("aim_press", s.aim, 0, float(int(Press::Count) - 1));
+    f("crouch_press", s.crouch, 0, float(int(Press::Count) - 1));
+    f("text_size", s.textSize, 0, float(Settings::kTextSizes - 1));
     f("vibration", s.vibration, 0, 1);
     f("aim_assist", s.assist, 0, float(int(Assist::Count) - 1));
     f("music", s.music, 0, 1);

@@ -33,8 +33,8 @@ struct School : Rig {
 
 TEST(buttons_have_the_names_they_have_here) {
     CHECK(sayControls("Press _jump to jump.", false, false) == "Press the jump button to jump.");
-    CHECK(sayControls("Press _jump to jump.", true, false) == "Press A to jump.");
-    CHECK(sayControls("_use", false, false) == "The use button" && sayControls("Hit _USE!", true, true) == "Hit A!");
+    CHECK(sayControls("Press _jump to jump.", true, false) == "Press [A] to jump.");
+    CHECK(sayControls("_use", false, false) == "The use button" && sayControls("Hit _USE!", true, true) == "Hit [A]!");
     CHECK(sayControls("Two\\nlines, _unknown and 5_", false, false) == "Two\nlines, _unknown and 5_");
     CHECK(sayControls("a _quickuse b", false, true) == "a the throw button b");
     CHECK(sayControls("", true, true).empty());
@@ -46,7 +46,7 @@ TEST(a_hint_comes_once_and_goes_when_it_was_followed) {
     r.run(1);
     r.tell("jump"), r.tell("crouch"), r.tell("jump");
     r.run(0.2);
-    CHECK(r.shown() == "Press the jump button to jump." && r.game->hud().hintPad == "Press A to jump.");
+    CHECK(r.shown() == "Press the jump button to jump." && r.game->hud().hintPad == "Press [A] to jump.");
     GameInput in;
     in.jump = true;
     r.run(0.1, in);

@@ -57,7 +57,7 @@ public:
         float yaw = 0, pitch = 0, roll = 0;
     };
     Shaken shaken() const;
-    void setShaking(bool on) { shaking_ = on; }
+    void setShaking(float share) { shaking_ = clampf(share, 0, 1); }  // 0..1 of the usual
 
     struct State {
         float health = 1;       // 0 to 1
@@ -144,7 +144,7 @@ private:
     Tint tint_;
     std::map<std::string, Wet> wet_;
     float joltAge_ = 1e9f, jolt_ = 0, joltSide_ = 0;
-    bool shaking_ = true;
+    float shaking_ = 1;
     const Field* props_ = nullptr;
 
     std::mt19937 chance_{11};

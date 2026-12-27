@@ -57,6 +57,7 @@ static NSString* text(const std::string& s) {
         _lines = [self line:1 color:[UIColor colorWithWhite:0 alpha:0.9]];
         _tube.opacity = _lines.opacity = 0;
         [self addSubview:_fade];
+        _textScale = 1;
         _hurt = [self line:6 color:[UIColor colorWithRed:0.85 green:0.1 blue:0.05 alpha:1]];
         _cross = [self line:2 color:[UIColor colorWithWhite:1 alpha:0.85]];
         _hit = [self line:2.5 color:UIColor.whiteColor];
@@ -151,20 +152,29 @@ static NSString* text(const std::string& s) {
 
 // What a new player should know, under the top on the side of the stick, where no thumb is. A message needs the room for itself.
 - (void)showHint:(const HudState&)hud {
-    const std::string& said = _usingPad ? hud.hintPad : hud.hintTouch;
+    const std::string said = _usingPad ? rage::app::padWords(hud.hintPad, _padKind) : hud.hintTouch;
     _hint.hidden = said.empty() || hud.offer || hud.film || hud.dead || !hud.title.empty() || !hud.text.empty();
     if (_hint.hidden || (said == _saidHint && CGSizeEqualToSize(_hintFor, self.bounds.size))) return;
     _saidHint = said, _hintFor = self.bounds.size;
     _hintTitle.text = text(hud.hintTitle);
     _hintText.text = text(said);
     const CGRect b = UIEdgeInsetsInsetRect(self.bounds, self.safeAreaInsets);
-    const CGFloat width = std::min<CGFloat>(300, CGRectGetWidth(b) * 0.36), top = hud.hintTitle.empty() ? 8 : 30;
+    const CGFloat width = std::min<CGFloat>(300 * _textScale, CGRectGetWidth(b) * (_textScale > 1 ? 0.42 : 0.36)), head = std::ceil(20 * _textScale), top = hud.hintTitle.empty() ? 8 : 10 + head;
     const CGFloat high = std::ceil([_hintText sizeThatFits:CGSizeMake(width - 24, CGFLOAT_MAX)].height);
-    _hintTitle.frame = CGRectMake(12, 8, width - 24, 20);
+    _hintTitle.frame = CGRectMake(12, 8, width - 24, head);
     _hintText.frame = CGRectMake(12, top, width - 24, high);
     _hint.frame = CGRectMake(_leftHanded ? CGRectGetMaxX(b) - 14 - width : CGRectGetMinX(b) + 14, CGRectGetMinY(b) + 58, width, top + high + 9);
     // Heard as well by who has the screen read out.
     UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, _hintText.text);
+}
+
+- (void)setTextScale:(CGFloat)scale {
+    if (scale == _textScale) return;
+    _textScale = scale;
+    for (UILabel* l in @[ _message, _speech, _prompt, _hintTitle, _hintText ])
+        l.font = [l.font fontWithSize:std::round((l == _hintText ? 14 : 15) * (l == _message && [self isLow] ? std::min<CGFloat>(scale, 1.2) : scale))];  // under a long message the buttons begin
+    _hintFor = CGSizeZero;
+    [self setNeedsLayout];
 }
 
 - (void)setLeftHanded:(BOOL)on {
@@ -205,7 +215,7 @@ static NSString* text(const std::string& s) {
     const CGFloat wide = std::min<CGFloat>(400, self.bounds.size.width * 0.5);
     _message.frame = CGRectMake(middle - wide / 2, CGRectGetMaxY(_title.frame) + 2, wide, 0);
     [self fitMessage];
-    _prompt.frame = CGRectMake(middle - 160, CGRectGetHeight(self.bounds) * 0.62, 320, 22);
+    _prompt.frame = CGRectMake(middle - 160, CGRectGetHeight(self.bounds) * 0.62, 320, std::ceil(22 * _textScale));
     _gear.frame = CGRectMake(low - gear / 2, bottom - 74, gear, 32);
     [self fitGear];
     _arrow.position = CGPointMake(middle, CGRectGetMinY(b) + 62);
@@ -236,7 +246,7 @@ static NSString* text(const std::string& s) {
 // As high as its lines: the upper buttons begin right below.
 - (void)fitMessage {
     CGRect f = _message.frame;
-    f.size.height = _message.text.length ? std::min<CGFloat>(76, std::ceil([_message sizeThatFits:CGSizeMake(f.size.width, CGFLOAT_MAX)].height)) : 0;
+    f.size.height = _message.text.length ? std::min<CGFloat>(76 * _textScale, std::ceil([_message sizeThatFits:CGSizeMake(f.size.width, CGFLOAT_MAX)].height)) : 0;
     if (!CGRectEqualToRect(f, _message.frame)) _message.frame = f;
 }
 
@@ -297,7 +307,7 @@ static CGPathRef risePath(bool arrow) {
         _rise[i].opacity = !r.on || !(r.arrows || r.holding) ? 0 : r.arrows && done ? 0.35 : 1;
         _held[i].opacity = r.on && r.holding ? 1 : 0;
         if (!r.on) continue;
-        _rise[i].lineWidth = r.arrows ? 11 : 5;
+        _rise[i].lineWidth = r.arrows ? r.wrong && !done ? 18 : 11 : 5;
         _rise[i].path = risePath(r.arrows);
         _rise[i].position = _held[i].position = CGPointMake(w * (i ? 0.8 : 0.2), y);
         _rise[i].affineTransform = CGAffineTransformMakeRotation(r.arrows ? M_PI_2 * (way - 1) : 0);
@@ -346,10 +356,13 @@ static CGPathRef risePath(bool arrow) {
         const CGFloat size = 1 + 0.8 * (1 - rage::clampf(hud.lock, 0, 1));
         _lock.position = CGPointMake(CGRectGetMidX(self.bounds) - std::tan(hud.lockYaw) * perRadian, CGRectGetMidY(self.bounds) - std::tan(hud.lockPitch) * perRadian);
         _lock.affineTransform = CGAffineTransformMakeScale(size, size);
+        _lock.lineWidth = hud.lock >= 1 ? 5 : 2;
         _lock.strokeColor = (hud.lock >= 1 ? UIColor.systemRedColor : UIColor.whiteColor).CGColor;
     }
     _cross.opacity = out || hud.driving || hud.offer || hud.film ? 0 : 1 - hud.aim;
     _hit.opacity = out ? 0 : hud.hitMark;
+    _hit.affineTransform = hud.killMark ? CGAffineTransformMakeScale(1.5, 1.5) : CGAffineTransformIdentity;  // not by the color alone
+    _hit.lineWidth = hud.killMark ? 4 : 2.5;
     _hit.strokeColor = (hud.killMark ? UIColor.systemRedColor : UIColor.whiteColor).CGColor;
     _hurt.opacity = hud.hurtShown ? 0 : hud.hurt;
     _hurt.affineTransform = CGAffineTransformMakeRotation(-hud.hurtYaw);
@@ -399,7 +412,7 @@ static CGPathRef risePath(bool arrow) {
     [self fitGear];
     put(_offerTitle, text(hud.offerTitle));
     NSString* offer = hud.offerGiver.empty() ? text(hud.offerText) : [NSString stringWithFormat:@"%@: %@", text(hud.offerGiver), text(hud.offerText)];
-    put(_offerText, _usingPad ? [offer stringByAppendingString:@"\n\nA: accept     B: decline"] : offer);
+    put(_offerText, _usingPad ? [offer stringByAppendingString:text(rage::app::padWords("\n\n[A]: accept     [B]: decline", _padKind))] : offer);
     _offer.hidden = !hud.offer;
     if (hud.offer) {
         // From the top down, as far as it needs and there is room.
@@ -419,8 +432,15 @@ static CGPathRef risePath(bool arrow) {
     put(_speech, hud.subtitle.empty() || hud.offer ? @"" : hud.speaker.empty() ? text(hud.subtitle) : [NSString stringWithFormat:@"%@: %@", text(hud.speaker), text(hud.subtitle)]);
     // Below a message, or in its place.
     const CGFloat y = _title.text.length || _message.text.length ? CGRectGetMaxY(_message.frame) + 6 : std::max(CGRectGetHeight(self.bounds) * 0.2 + 14, CGRectGetMaxY(_distance.frame) + 2);
-    const CGFloat said = std::min<CGFloat>(440, self.bounds.size.width * 0.51);
-    const CGRect speech = CGRectMake(CGRectGetMidX(self.bounds) - said / 2, y, said, said < 400 ? 76 : 56);
+    CGFloat said = std::min<CGFloat>(440 * _textScale, self.bounds.size.width * 0.51), x = CGRectGetMidX(self.bounds) - said / 2;
+    const CGFloat high = std::ceil((said < 400 * _textScale ? 76 : 56) * _textScale);
+    if (_textScale > 1 && [self isLow] && !_usingPad) {
+        // The larger lines reach down to the upper buttons: more to the side of the stick.
+        const CGRect safe = UIEdgeInsetsInsetRect(self.bounds, self.safeAreaInsets);
+        said = safe.size.width * 0.58;
+        x = _leftHanded ? CGRectGetMaxX(safe) - 14 - said : CGRectGetMinX(safe) + 14;
+    }
+    const CGRect speech = CGRectMake(x, y, said, high);
     if (!CGRectEqualToRect(_speech.frame, speech)) _speech.frame = speech;
 }
 

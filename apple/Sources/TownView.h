@@ -4,6 +4,7 @@
 #import <GameController/GameController.h>
 #import <UIKit/UIKit.h>
 
+#include "engine/game/app/pad_names.h"
 #include "engine/game/town/screen.h"
 
 @interface TownView : UIView
@@ -13,5 +14,6 @@
 - (void)show:(rage::game::Screen*)screen pad:(GCExtendedGamepad*)pad dt:(float)dt;
 @property(nonatomic, readonly) BOOL showing;
 @property(nonatomic) BOOL usingPad;  // marks what the controller is on
+@property(nonatomic) rage::app::PadKind padKind;
 @property(nonatomic, copy) void (^onTouch)(void);
 @end

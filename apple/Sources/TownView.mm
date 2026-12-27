@@ -162,6 +162,9 @@ bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind
 
 // A ring around what the controller is on, and the buttons' names.
 - (void)showFocus:(BOOL)on pad:(BOOL)pad {
+    [self showFocus:on pad:pad kind:rage::app::PadKind::Xbox];
+}
+- (void)showFocus:(BOOL)on pad:(BOOL)pad kind:(rage::app::PadKind)kind {
     _focus = on;
     self.layer.borderWidth = on ? 2.5 : 0;
     self.layer.borderColor = UIColor.whiteColor.CGColor;
@@ -178,7 +181,7 @@ bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind
         return;
     }
     UILabel* l = [self label:&_hint];
-    l.text = str(_shown.hint), l.font = font(12, 2), l.textAlignment = NSTextAlignmentCenter;
+    l.text = str(rage::app::padMark(_shown.hint, kind)), l.font = font(12, 2), l.textAlignment = NSTextAlignmentCenter;
     l.textColor = UIColor.blackColor, l.backgroundColor = [UIColor colorWithWhite:1 alpha:0.85];
     l.layer.cornerRadius = 10, l.clipsToBounds = YES;
     l.frame = CGRectMake(instead ? (_shown.at.w - 20) / 2 : 10, (_shown.at.h - 20) / 2, 20, 20);
@@ -305,6 +308,10 @@ bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind
     return nil;
 }
 
+- (void)setPadKind:(rage::app::PadKind)kind {
+    if (kind != _padKind) _padKind = kind, _dirty = YES;
+}
+
 - (void)itemPressed:(TownItem*)item {
     self.usingPad = NO;
     if (self.onTouch) self.onTouch();
@@ -392,7 +399,7 @@ bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind
             item.transform = CGAffineTransformIdentity;
             [item place:w image:image];
         }
-        [item showFocus:_usingPad && page.focus == w.id pad:_usingPad];
+        [item showFocus:_usingPad && page.focus == w.id pad:_usingPad kind:_padKind];
     }
     for (NSString* key in gone) {
         [_items[key] removeFromSuperview];

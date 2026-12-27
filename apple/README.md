@@ -49,7 +49,7 @@ stuck. The offer of a job has buttons to accept and decline. The arrow at the to
 | left stick, right stick | move (press: sprint), look (press: strike) | steer, look |
 | right trigger, left trigger | fire, aim | accelerate, brake and reverse |
 | A, B, X, Y | jump, crouch, reload, use | boost, handbrake, handbrake, get out |
-| right shoulder, left shoulder | next weapon, throw | fire, next weapon |
+| right shoulder, left shoulder | next weapon (held: choose a weapon, something to throw or a gadget), throw | fire, next weapon |
 | D-pad up, down | bandage, previous weapon | back on the wheels, repair |
 | D-pad left, right | next ammunition (closer, while looking through a scope), next throwable | use the mine, shield or such that is chosen (or press the right stick), choose another |
 | left trigger and D-pad right | the turret, bomb car or such used last | |
@@ -99,5 +99,7 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageTestCrash signal` or `exception` | crash after three seconds |
 | `-RageSettings "left_handed 100"` | these settings instead of those that are kept; hundredths, see `settings.cpp` |
 | `-RageHudPreview YES` | show the controls of a mission over the test level |
+| `-RagePadKind DualSense` | pretend that a controller of this kind is in use: its buttons are named |
+| `-RagePadKeys down,accept` | press its keys, one after the other; see `playScript` |
 | `-RageHudScene drive`, `hint`, `talk`, `offer` or `rise` | with it, what that shows in a vehicle, with a hint on foot, in a conversation, for a job, or to get up again |
 | `-RageLeftHanded YES` | with it, the buttons on the left, whatever the settings say |

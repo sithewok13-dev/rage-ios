@@ -18,6 +18,7 @@
 @property(nonatomic, readonly) CGFloat textFrom, textTo;  // see TouchLayout
 - (void)toggleCrouch;
 @property(nonatomic) BOOL aiming;
+@property(nonatomic) BOOL aimHolds, crouchHolds;  // only while a finger is on the button; otherwise a tap turns it on and off
 @property(nonatomic, readonly) BOOL crouching;
 
 // Shows only the buttons that do something now.
