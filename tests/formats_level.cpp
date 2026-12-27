@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <random>
 
+#include "engine/render/look.h"
 #include "engine/formats/bcm.h"
 #include "engine/formats/bimage.h"
 #include "engine/formats/bmodel.h"
@@ -265,6 +266,7 @@ TEST(level_has_plants_and_water) {
     CHECK(s.meshes[plants].vertices.size() == 16 && s.meshes[plants].indices.size() == 24);
     const Material& m = s.materials[s.meshes[plants].submeshes[0].material];
     CHECK(m.alphaMode == AlphaMode::Mask && m.twoSided && m.albedoTexture != kNone);
+    CHECK_NEAR(screenColor(m.baseColor).x, 2, 1e-3);
     float top = 0;
     for (const Vertex& v : s.meshes[plants].vertices) top = std::max(top, v.position.z);
     CHECK_NEAR(top, 60, 1);
@@ -272,7 +274,7 @@ TEST(level_has_plants_and_water) {
     for (const Material& w : s.materials)
         if (w.water > 0) {
             ++water;
-            CHECK_NEAR(w.baseColor.y, 0.2, 1e-5);
+            CHECK_NEAR(w.baseColor.y, double(srgbToLinear(0.3f)), 1e-5);
             CHECK(w.reflection.y > w.reflection.x && w.alphaMode == AlphaMode::Blend);
         }
     CHECK(water == 1);
@@ -436,4 +438,78 @@ TEST(models_and_collision_reject_truncation) {
         std::vector<uint8_t> cut(floor.begin(), floor.begin() + long(n));
         CHECK(!parseBcm(cut.data(), cut.size(), c, error));
     }
+}
+
+TEST(models_that_have_come_apart_are_read_piece_by_piece) {
+    // Two pieces of a triangle each, of materials of their own.
+    fake::Bytes m;
+    m.be32(0x014c4d44).be32(0);
+    for (int i = 0; i < 7; ++i) m.f32(1);
+    m.string("genericvmtr").be32(2);
+    for (int p = 0; p < 2; ++p) {
+        for (int axis = 0; axis < 3; ++axis)
+            for (int i = 0; i < 32; ++i) m.f32(i < 4 ? float(p + axis + i + 1) : 0);
+        m.zeros(0x600 - 3 * 32 * 4);
+    }
+    m.be32(2);
+    for (int p = 0; p < 2; ++p)
+        for (int i = 0; i < 12; ++i) m.f32(i == 3 ? 10.f * float(p) : i % 5 == 0 ? 1.f : 0.f);
+    m.be32(1).string("").be32(2).be32(6).be32(6);
+    for (uint32_t i = 0; i < 6; ++i) m.f32(float(i)).f32(float(i % 3 == 1)).f32(float(i % 3 == 2)).f32(0.5f).f32(0.25f).raw("\x80\x80\xff\x00\xff\x80\x80\xff", 8).be32(i / 3 * 0x01010101u);
+    for (uint32_t i = 0; i < 6; ++i) m.be16(i);
+    m.be32(2).string("one").be32(0).be32(0).be32(2).string("two").be32(0).be32(3).be32(5);
+
+    BrokenModel b;
+    std::string error;
+    CHECK(parseDModel(m.b.data(), m.b.size(), b, &error));
+    CHECK(b.pieces.size() == 2 && b.pieces[1].corners.size() == 12 && b.pieces[1].placement[3] == 10);
+    CHECK(b.model.surfaces.size() == 1 && b.model.surfaces[0].material == "genericvmtr" && b.model.surfaces[0].indices.size() == 6);
+    const Model two = onePiece(b, 1);
+    CHECK(two.surfaces.size() == 1 && two.surfaces[0].vertices.size() == 3 && two.surfaces[0].indices.size() == 3);
+    CHECK(two.surfaces[0].vertices[0].position[0] == 3 && two.sources.size() == 1 && two.sources[0].material == "two" && two.sources[0].firstVertex == 0 && two.sources[0].lastVertex == 2);
+    CHECK(onePiece(b, 2).surfaces.empty() && onePiece(BrokenModel(), 0).surfaces.empty());
+    for (size_t n = 0; n < m.b.size(); ++n) {
+        const std::vector<uint8_t> cut(m.b.begin(), m.b.begin() + long(n));
+        CHECK(!parseDModel(cut.data(), cut.size(), b));
+    }
+    for (size_t n = 0; n < m.b.size(); n += 3) {
+        std::vector<uint8_t> bent = m.b;
+        bent[n] = 0xff;
+        if (parseDModel(bent.data(), bent.size(), b))
+            for (size_t p = 0; p <= b.pieces.size(); ++p) onePiece(b, p);
+    }
+}
+
+TEST(water_that_moves_has_a_surface_with_masks) {
+    fake::Bytes m;
+    m.be32(0x044c4d57).string("murk").f32(8).f32(0.98f).f32(90).f32(0.016f);
+    for (int i = 0; i < 12; ++i) m.f32(0);
+    m.be32(6).be32(12);
+    // Three by two corners; the last column is dry, and so is the triangle that has only one such.
+    for (uint32_t i = 0; i < 6; ++i)
+        m.f32(float(i % 3) * 8).f32(float(i / 3) * 8).f32(5).f32(0).f32(0).raw("\x80\x80\xff\xff\xff\x80\x80\xff", 8).raw(i % 3 == 2 ? "\0\0\0\0" : "\x20\x40\0\xff", 4);
+    for (uint16_t i : {0, 1, 3, 1, 4, 3, 1, 2, 4, 2, 5, 2}) m.u8(0).u8(uint8_t(i));
+    WaterModel w;
+    std::string error;
+    CHECK(parseWModel(m.b.data(), m.b.size(), w, &error));
+    CHECK(w.spacing == 8 && w.speed == 90 && w.model.surfaces.size() == 1);
+    CHECK(w.model.surfaces[0].masks && w.model.surfaces[0].material == "murk" && w.model.surfaces[0].indices.size() == 9);
+    CHECK(w.model.surfaces[0].boundsMax[0] == 16 && w.model.surfaces[0].vertices[0].color[1] == 0x40);
+    for (size_t n = 0; n < m.b.size(); ++n) {
+        const std::vector<uint8_t> cut(m.b.begin(), m.b.begin() + long(n));
+        CHECK(!parseWModel(cut.data(), cut.size(), w));
+        std::vector<uint8_t> bent = m.b;
+        bent[n] = 0xff;
+        parseWModel(bent.data(), bent.size(), w);
+    }
+
+    // Long file names are cut in two.
+    Folder f("water");
+    const std::string bytes(m.b.begin(), m.b.end());
+    write(f.path / "base/gameresources.resources",
+          str(fake::archive({{"file", "a", "generated/maps/x/pool_surface.wmodel", bytes}, {"file", "b", "generated/maps/x/a_pool_with_quite_a_long_name_/surface.wmodel", bytes}})));
+    GameData game;
+    CHECK(game.open(f.path.string(), GameData::Mode::SinglePlayer, error));
+    CHECK(loadWaterModel(game, "maps/x/pool", w, error) && loadWaterModel(game, "maps/x/a_pool_with_quite_a_long_name", w, error));
+    CHECK(!loadWaterModel(game, "maps/x/none", w, error) && !loadWaterModel(game, "", w, error));
 }

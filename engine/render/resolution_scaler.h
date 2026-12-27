@@ -17,6 +17,8 @@ public:
     void setBudget(float ms) { budget_ = ms; }
     float budget() const { return budget_; }
     float scale() const { return kSteps[step_]; }
+    // How much of the smoke and fire to draw. Much of it on top of each other is what costs most.
+    float effectShare() const { return step_ < 2 ? 1 : 1 - 0.2f * float(step_ - 1); }
     void reset() { *this = ResolutionScaler(budget_); }
 
     // Once per frame, with the GPU time of the latest finished one. True if scale() has changed.

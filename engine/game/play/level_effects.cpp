@@ -270,7 +270,7 @@ class EffectsPart : public GamePart {
         std::vector<std::pair<float, size_t>>& near = near_;
         near.clear();
         const auto ahead_of = [&](Vec3 at, float reach) { return dot(at - v.eye, forward) > -reach; };
-        for (size_t i = 0; i < emitters_.size(); ++i) {
+        for (size_t i = 0; g.places() && i < emitters_.size(); ++i) {
             const Emitter& m = emitters_[i];
             if (m.ended < 0 || !m.seen || m.age - 30 > m.ended) continue;
             const Entity* e = g.world().get(m.id);

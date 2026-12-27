@@ -538,7 +538,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
     const Environment& env = s.environment;
     const bool shaded = p.mode == ViewMode::Shaded, encoded = shaded || p.mode == ViewMode::Albedo;  // the others are plain numbers
     LookBlend place;
-    Look look = p.look ? *p.look : place.update(env, p.eye, 0);
+    Look look = p.look ? *p.look : place.update(env, p.eye, 0, p.dynamic);
     if (p.dynamic && p.dynamic->screen.lookShare > 0) look = mix(look, p.dynamic->screen.look, std::min(p.dynamic->screen.lookShare, 1.0f));
     const FinishTerms terms = finishTerms(look, p.quality);
     auto finish = [&](Vec3 c, float depth, float glow, bool sky) { return finishColor(c, depth, glow, sky, terms); };
@@ -609,7 +609,11 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         continue;
                     }
                     if (mat.water > 0 && shaded) {
-                        const Vec4 q = shadeWater(mat, env, {a[6], a[7], a[8]}, p.eye, p.time);
+                        WaterPlace place{a[2], a[3], a[5], p.dynamic ? p.dynamic->rings.data() : nullptr, p.dynamic ? std::min(p.dynamic->rings.size(), kMostRings) : 0, {}};
+                        // A pixel covers so many units; more of them the flatter it is looked at, which the hardware's filter does in part.
+                        const float covers = float(w) * 2 * high / float(p.height) / std::sqrt(std::max(0.05f, std::fabs(p.eye.z - a[8]) / std::max(1.0f, float(w))));
+                        if (tex) place.texture = [&](Vec2 uv, float repeats) { return sample(*tex, uv.x, uv.y, std::log2(std::max(1e-6f, covers * repeats * float(tex->levels[0].w)))); };
+                        const Vec4 q = shadeWater(mat, env, {a[6], a[7], a[8]}, p.eye, p.time, place);
                         color[at] = lerp(color[at], finish({q.x, q.y, q.z}, float(w), 0, false), q.w);
                         continue;
                     }

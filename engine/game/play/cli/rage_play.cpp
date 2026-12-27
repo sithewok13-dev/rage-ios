@@ -146,6 +146,7 @@ const char* kUsage =
     "  layer NAME                  put a layer on\n"
     "  show ENTITY                 as if the level showed it\n"
     "  trigger ENTITY              as if the level set it off\n"
+    "  tear ENTITY PART            a deadly hit there that may tear it off: head, left_lower_arm, ... or all\n"
     "  hurt ENTITY AMOUNT          hurts somebody, nobody knows who did it\n"
     "  restart                     after a mission that failed: from where it was saved last\n"
     "  until TEXT [SECONDS]        do nothing until a line with it turns up in the log\n"
@@ -1337,6 +1338,16 @@ int main(int argc, char** argv) {
             const std::string name = word();
             if (!s.game->world().find(name)) fail("trigger " + name + ": not there");
             s.game->world().activateByName(name, s.game->world().player());
+        } else if (c == "tear") {
+            const std::string name = word(), part = word();
+            const Entity* e = s.game->world().find(name);
+            Bandit* b = e ? s.game->banditAt(e->id) : nullptr;
+            const HitBox* where = nullptr;
+            if (b && b->model())
+                for (const HitBox& h : b->model()->hitBoxes)
+                    if (h.damageGroup == part) where = &h;
+            if (!b || (!where && part != "all")) fail("tear " + name);
+            else s.game->strikeBody(*b, where, 1000, b->chest(), normalize(b->chest() - s.game->playerEye()), s.game->world().player(), where ? kHarmHealth | kHarmDismembers | kHarmBeheads : kHarmHealth | kHarmGibs), s.step({});
         } else if (c == "hurt") {
             const std::string name = word();
             const Entity* const e = s.game->world().find(name);

@@ -2,6 +2,7 @@
 
 #include <set>
 
+#include "engine/formats/rage_level.h"
 #include "engine/formats/level.h"
 #include "engine/game/cinematic/actors.h"
 #include "engine/game/play/gadget.h"
@@ -12,6 +13,7 @@
 #include "engine/game/play/projectile.h"
 #include "engine/game/play/stairs.h"
 #include "engine/game/play/turret.h"
+#include "engine/game/play/zipline.h"
 #include "engine/game/story/anim_web.h"
 #include "engine/game/town/town_part.h"
 #include "engine/game/world/script_machine.h"
@@ -41,7 +43,7 @@ constexpr const char* kGadgets[] = {"deployable/turret", "deployable/turretfull"
 bool hasJoints(const std::string& model) { return model.size() > 4 && sameName(std::string_view(model).substr(model.size() - 4), ".md6"); }
 
 bool movable(const std::string&, const std::string& className) {
-    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idProp_Boost", "idRegimeTile", "idProp_Breakable", "idBreakable", "idProp_Explosive", "idProp_VehicleJump", "idGuiEntity"};
+    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idProp_Boost", "idRegimeTile", "idProp_Breakable", "idBreakable", "idProp_Explosive", "idProp_VehicleJump", "idGuiEntity", "idDynamicWaterEntity"};
     return kinds.count(className) != 0;
 }
 
@@ -164,6 +166,7 @@ void GameAssets::addTo(LoadOptions& options) {
         options.extraMeshes.push_back(std::move(x));
     }
     for (const auto& [shape, mesh] : cloths) options.extraMeshes.push_back(clothMesh(shape));
+    for (const auto& [kind, mesh] : cables) options.extraMeshes.push_back(cableMesh(kind.first, kind.second));
     options.movable = movable;
     particles.addTo(options);
     if (car) car->model.addTo(options);
@@ -181,6 +184,7 @@ void GameAssets::bind(Scene& scene) {
         for (CharacterModel::Piece& p : m->pieces) p.mesh = findMesh(scene, p.meshName);
     }
     for (auto& [shape, mesh] : cloths) mesh = findMesh(scene, clothMeshName(shape));
+    for (auto& [kind, mesh] : cables) mesh = findMesh(scene, cableMeshName(kind.first, kind.second));
     // The level may have placed the same model under a name in other letters.
     for (size_t i = 0; i < scene.meshes.size() && !props.empty(); ++i)
         if (const auto it = props.find(lowerName(scene.meshes[i].name)); it != props.end()) it->second = uint32_t(i);
@@ -231,6 +235,8 @@ void GameAssets::bind(Scene& scene) {
     particles.bind(scene);
     senses.images.bind(scene);
     unitsPerMeter = scene.unitsPerMeter;
+    lookLayers.clear();
+    for (const LookArea& a : scene.environment.areas) lookLayers.push_back(a.layers);
 }
 
 std::string mapOfLevel(const std::string& level) {
@@ -325,6 +331,11 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     bool soldiers = false;
     const auto someone = [&](const std::string& model, const Field& fields, const char* carries) {
         wanted.insert(lowerName(model));
+        if (const std::string how = lowerName(fields.text(std::string(fields.find("edit") ? "edit." : "") + "aiEditable.death.goreDef")); !how.empty() && !out.gore.count(how)) {
+            const GoreDef& d = out.gore[how] = readGore(*out.decls, how, [&](const std::string& broken) { return brokenPieces(*game, broken); });
+            for (const std::string& m : d.models()) out.props[m] = kNone;
+            for (const std::string& m : d.stains()) out.particles.addMark(m);
+        }
         soldiers |= lowerName(model).compare(0, 7, "regime/") == 0;
         for (const Field* item : fields.list(carries)) items.insert(lowerName(item->text("inventoryDecl")));
         const std::string at = fields.find("edit") ? "edit.aiConstants." : "aiConstants.";
@@ -402,8 +413,18 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 auto car = std::make_shared<GameAssets::Car>();
                 if (readVehicleSpec(*out.decls, declReader(*game), def, car->spec, ignored) && car->model.load(*game, car->spec, ignored)) out.borrowed[def] = std::move(car);
             }
+        if (e.className == "idDynamicWaterEntity") {
+            WaterModel water;
+            if (loadWaterModel(*game, e.renderModel, water, ignored))
+                if (WaterSheet s = waterSheet(water); s.rows) out.waters.emplace(lowerName(e.renderModel), std::move(s));
+        }
         if (e.className == "idFuncCloth" && edit)
             if (ClothShape s = clothShape(fieldsFrom(edit), *out.decls); !s.material.empty()) out.cloths.emplace(std::move(s), kNone);
+        if (e.className == "idProp_Zipline" && edit) {
+            const Field f = fieldsFrom(edit);
+            wanted.insert(lowerName(e.renderModel));
+            if (const std::string m = cableMaterial(f); !m.empty()) out.cables[{m, cableSides(f)}] = kNone;
+        }
         if (e.className == "idInfo") places[lowerName(e.name)] = {e.position[0], e.position[1], e.position[2]};
         if (e.className == "idMover" && edit)
             if (const Field f = fieldsFrom(edit); f.text("scriptObject.type").compare(0, 19, "mover_roundElevator") == 0) lifts.emplace_back(lowerName(f.text("scriptObject.downPos")), lowerName(f.text("scriptObject.upPos")));
@@ -573,6 +594,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         if (!isWeapon(i) || !readWeapon(*out.decls, i, def)) continue;
         flies(def.projectile);
         if (!def.worldModel.empty()) wanted.insert(lowerName(def.worldModel));
+        if (!def.casing.empty()) out.props[def.casing] = kNone;
     }
     std::map<std::string, std::vector<std::string>> changes;
     for (const std::string& i : playerItems) {
@@ -585,6 +607,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         if (!isWeapon(i) || !readWeapon(*out.decls, i, def) || def.handsModel.empty()) continue;
         wanted.insert(lowerName(def.handsModel));
         flies(def.projectile);
+        if (!def.casing.empty()) out.props[def.casing] = kNone;
         std::vector<std::string>& changing = changes[lowerName(def.handsModel)];
         changing.insert(changing.end(), def.changingParts.begin(), def.changingParts.end());
         // Every kind of ammunition flies in its own way.

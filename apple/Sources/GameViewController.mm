@@ -406,6 +406,8 @@ UIImage* imageOf(const app::AreaMap& map) {
 }
 
 - (void)updateResolution {
+    // Where the phone cannot keep up, less smoke as well.
+    if (_renderer) _renderer->setQuality(RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))).with(_settings.pictureScale() > 0 ? 1 : _resolution.effectShare()));
     // Until the view is on a screen it does not know how fine that is.
     if (UIScreen* screen = self.view.window.windowScene.screen) {
         _view.contentScaleFactor = screen.nativeScale;
@@ -511,7 +513,6 @@ static NSString* onePassVersion() {
     [NSLayoutConstraint activateConstraints:left ? _actionsLeft : _actionsRight];
     if (_level && _level->play) _level->play->apply(_settings);
     if (_renderer) _renderer->useTwoPasses(_settings.twoPasses);
-    if (_renderer) _renderer->setQuality(RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))));
     [self updateFrameRate];
     [self updateResolution];
     [self updateHud];

@@ -33,6 +33,8 @@ struct Settings {
     bool showFrameRate = true;
     float senses = 1;        // 0..1: what a player sees and hears of being hurt and of blasts; 0: only a mark for where a hit came from
     bool shaking = true;     // of the picture, by blasts and blows
+    bool places = true;      // smoke, fire, dust and the like that stand in a level
+    bool gore = true;        // bodies come apart
     bool twoPasses = false;  // the careful way to draw what fades; the app takes it by itself where the other fails
     // Of the game's own four, from the easiest.
     int difficulty = 1;

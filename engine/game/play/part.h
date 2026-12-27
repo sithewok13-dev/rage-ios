@@ -45,6 +45,12 @@ public:
     // Something went off in the level. Its targets in reach have been struck already; this is for whatever else minds.
     virtual void blast(Game&, const ProjectileDef&, Vec3 /*at*/, EntityId /*by*/) {}
 
+    // A shot of anybody's went this far. For what does not stop it, such as water.
+    virtual void shot(Game&, Vec3 /*from*/, Vec3 /*to*/) {}
+
+    // Somebody was killed by this and has not begun to fall yet. True: it took his body apart.
+    virtual bool slain(Game&, Bandit&, const HitBox* /*where*/, float /*damage*/, Vec3 /*at*/, Vec3 /*direction*/, uint32_t /*kinds*/) { return false; }
+
     // The player's bolt makes this one do what he wants from now on. False: not by this part.
     virtual bool control(Game&, Bandit&) { return false; }
 
@@ -113,6 +119,10 @@ std::unique_ptr<GamePart> makeGadgetPart();      // gadget_part.cpp
 std::unique_ptr<GamePart> makeEffectsPart();     // level_effects.cpp
 std::unique_ptr<GamePart> makeCrowdPart();       // cinematic/crowd_part.cpp
 std::unique_ptr<GamePart> makeClothPart();       // cloth_part.cpp
+std::unique_ptr<GamePart> makeZiplinePart();     // zipline_part.cpp
+std::unique_ptr<GamePart> makeWaterPart();       // water_part.cpp
+std::unique_ptr<GamePart> makeGorePart();        // gore_part.cpp
+std::unique_ptr<GamePart> makeCasingPart();      // casing_part.cpp
 std::unique_ptr<GamePart> makeFlarePart();       // flare_part.cpp
 std::unique_ptr<GamePart> makeFirePart();        // fire_part.cpp
 std::unique_ptr<GamePart> makeDrivenPart();      // driven_part.cpp

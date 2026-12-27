@@ -100,6 +100,7 @@ void LevelMood::collect(const LevelEntity& e, const DeclNode* edit) {
         a.look = std::string(entityValue(edit, "envEffectsDecl"));
         a.box.center = at, axis(a.box.axis);
         a.box.extent = readVec(entityField(edit, "lightRadius"), {128, 128, 128});
+        a.layers = e.layers;
         if (!a.look.empty()) areas.push_back(std::move(a));
         return;
     }
@@ -134,7 +135,10 @@ void applyMood(const GameData& game, const std::string& map, const LevelMood& mo
     env.areas.clear();
     for (const LevelMood::Area& a : mood.areas) {
         env.areas.push_back(a.box);
-        env.areas.back().look = look(a.look);
+        env.areas.back().look = look(a.look), env.areas.back().layers = a.layers;
+        LevelEntity e;
+        e.layers = a.layers;
+        env.areas.back().there = entities.initiallyActive(e);
     }
 
     auto field = std::make_shared<LightField>();

@@ -30,6 +30,8 @@ public:
     // A tag such as "exhaustflame_left" in the world. False if the model has none.
     bool tag(const Vehicle& v, float alpha, std::string_view name, RigidTransform& out) const;
     const AnimatedModel& body() const { return body_; }
+    // Of the scene it is bound to: how bright dust in the air is there, linear and 1 in full daylight.
+    Vec3 brightness(Vec3 at) const;
 
 private:
     struct WheelJoints {
@@ -40,6 +42,7 @@ private:
     AnimatedModel body_, driver_;
     std::shared_ptr<const AnimClip> sitting_, sweep_;
     std::string bodyMesh_, driverMesh_;
+    std::shared_ptr<const LightField> light_;
     uint32_t bodyId_ = kNone, driverId_ = kNone;
     std::vector<JointMatrix> bind_, locals_;  // model space; relative to the parent
     std::vector<WheelJoints> wheels_;
