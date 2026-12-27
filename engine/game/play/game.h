@@ -30,6 +30,7 @@
 #include "engine/game/play/projectile.h"
 #include "engine/game/play/target.h"
 #include "engine/game/play/floor_way.h"
+#include "engine/game/play/last_stretch.h"
 #include "engine/game/play/way_guide.h"
 #include "engine/game/play/way_out.h"
 #include "engine/game/play/weapon_upgrades.h"
@@ -866,6 +867,8 @@ private:
     WayGuide guide_;
     void markMan(DynamicFrame& frame) const;
     FloorWay floorWay_;
+    LastStretch lastStretch_;
+    std::vector<Vec3> overLand();
     StaysShut staysShut_;
     Vec3 wayFloorAt_;  // where what the player stands on was when that was last looked for
     // What closed the way where the player stood, and opens by a switch or the like; and what closed the way to that. The

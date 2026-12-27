@@ -10,11 +10,11 @@ namespace {
 constexpr float kSquare = 32;
 constexpr float kStepUp = 20, kHead = 70, kSide = 12;
 constexpr float kLowHead = 51, kLowCost = 3;  // crouching, and that many times as far
+constexpr float kSlides = 8;                  // on what is too steep, where that counts
 constexpr float kHop = 49;                    // onto a crate, with a jump
 constexpr float kDrop = 230, kDropCost = 250, kDeepDrop = 370, kDeepDropCost = 2500,  // a fall from 380 would hurt
      kLinkCost = 200, kShutCost = 8000, kForGoodCost = 100000, kWithinCost = 4;
 constexpr float kLeap = 165, kLeapUp = 28, kLeapDown = 200, kLeapHigh = 40, kLeapCost = 600;  // at a run
-constexpr float kFloor = 0.6f;      // how level the ground must be
 constexpr float kAround = 96;       // how near one has to come to the goal
 constexpr float kNear = 320;        // to look whether that was it; more than any lift is wide
 constexpr float kMoved = 120;       // a goal that moved less is still the same
@@ -77,11 +77,11 @@ FloorWay::Piece FloorWay::floors(int x, int y, int slab, bool car) {
         float up = 0, beside = 0;
         float t = cast({px, py, z}, {px, py, low}, &up, car);
         // Levels are built on the same grid, and a ray down the seam of two floors finds neither.
-        if (const float other = cast({px + kSeam, py + kSeam, z}, {px + kSeam, py + kSeam, low}, &beside, car); other < t && beside >= kFloor) t = other, up = beside;
+        if (const float other = cast({px + kSeam, py + kSeam, z}, {px + kSeam, py + kSeam, low}, &beside, car); other < t && beside >= level_) t = other, up = beside;
         if (t >= 1) break;
         const float at = z + (low - z) * t;
         z = at - 1;
-        if (up >= kFloor) {
+        if (up >= level_) {
             const bool high = stands({px, py, at}, car);
             spots_.push_back({at, high, !high && !car && clear({px, py, at + 1}, {px, py, at + kLowHead})}), ++p.count;
         }
@@ -138,7 +138,7 @@ void FloorWay::begin(float around, bool seen) {
                 float up = 0;
                 const Vec3 below{p.x, p.y, goal_.z - 120};
                 const float t = cast(p, below, &up, car);
-                if (t >= 1 || up < kFloor) continue;
+                if (t >= 1 || up < level_) continue;
                 p.z += (below.z - p.z) * t;
                 if (stands(p, car)) offer(p, seen ? d : 4 * d, -1, car);
             }
@@ -190,8 +190,23 @@ bool FloorWay::passes(Vec3 from, Vec3 to, bool car, How how) const {
     if (how == How::Hop ? to.z - from.z > kHop : to.z - from.z > kStepUp) {
         if (how == How::Hop) return false;
         const Vec3 m = (a + b) * 0.5f, top = m + Vec3{0, 0, 10}, bottom{m.x, m.y, from.z - 10};
-        const float t = cast(top, bottom, nullptr, car), z = top.z + (bottom.z - top.z) * t;
-        if (t >= 1 || z - from.z > kStepUp || to.z - z > kStepUp) return false;
+        float up = 1;
+        const float t = cast(top, bottom, &up, car), z = top.z + (bottom.z - top.z) * t;
+        if (t >= 1 || (slopes_ && up < level_) || z - from.z > kStepUp || to.z - z > kStepUp) return false;
+    }
+    // A ridge between the two: on what is steep he gets up as high as a small step, and no higher.
+    if (slopes_ && to.z > from.z + kSlides) {
+        constexpr int kParts = 5;
+        float z = from.z, slid = 0;
+        for (int i = 1; i <= kParts; ++i) {
+            const Vec3 p = a + d * (float(i) / float(kParts));
+            float up = 1;
+            const float t = cast({p.x, p.y, high + 30}, {p.x, p.y, from.z - 40}, &up, car), at = high + 30 + (from.z - 70 - high) * t;
+            if (t >= 1) return false;
+            if (up < level_ && at > z) slid += at - z;
+            z = at;
+        }
+        if (slid > kSlides) return false;
     }
     const float top = car ? kCarHead : how == How::Low ? kLowHead - 2 : kHead - 6;
     // Whoever drops down there falls through no floor, nor through a board that lies there at the height of his knees.
@@ -378,6 +393,7 @@ int32_t FloorWay::cellAt(Vec3 from) const {
     const auto apart = [&](Vec3 at) { return std::any_of(shut_.begin(), shut_.end(), [&](const Shut& s) { return s.forGood && s.thing.shape && meets(from, at, s, false); }); };
     // To what lies lower: out first and then down, as the edge itself is in the way of a straight line.
     const auto sees = [&](Vec3 at) {
+        if (slopes_) return straight(from, at);  // out there one sees over what one does not get over
         const Vec3 eye = from + Vec3{0, 0, 40}, to = at + Vec3{0, 0, 40}, over{to.x, to.y, eye.z};
         return clear(eye, to) || (at.z < from.z - 32 && clear(eye, over) && clear(over, to));
     };
@@ -397,7 +413,7 @@ int32_t FloorWay::cellAt(Vec3 from) const {
     for (const int wide : {1, 3})
         if (best < 0) look(wide, 16, [&](Vec3, Vec3 b) { return sees(b); });
     // Whoever stands on a barrel is a little higher than the floor, and hops off it.
-    if (best < 0) look(2, 20, [&](Vec3 a, Vec3 b) { return clear(a + Vec3{0, 0, 40}, a + Vec3{0, 0, 85}) && clear(a + Vec3{0, 0, 85}, {b.x, b.y, a.z + 85}) && clear({b.x, b.y, a.z + 85}, b + Vec3{0, 0, 40}); });
+    if (best < 0 && !slopes_) look(2, 20, [&](Vec3 a, Vec3 b) { return clear(a + Vec3{0, 0, 40}, a + Vec3{0, 0, 85}) && clear(a + Vec3{0, 0, 85}, {b.x, b.y, a.z + 85}) && clear({b.x, b.y, a.z + 85}, b + Vec3{0, 0, 40}); });
     // On a lift, whose floor is not the level's.
     for (const World::Passage& l : links_)
         for (const Vec3 end : {l.a, l.b})
@@ -458,8 +474,9 @@ bool FloorWay::straight(Vec3 from, Vec3 to) const {
     for (int i = 1; i <= n; ++i) {
         Vec3 p = from + d * (float(i) / float(n));
         const Vec3 top{p.x, p.y, last.z + 40}, bottom{p.x, p.y, last.z - 40};
-        const float t = cast(top, bottom);
-        if (t >= 1) return false;
+        float up = 1;
+        const float t = cast(top, bottom, &up);
+        if (t >= 1 || (slopes_ && up < level_)) return false;
         p.z = top.z - 80 * t;
         // Not along the very edge of what lies higher.
         const Vec3 side = Vec3{-d.y, d.x, 0} * (kSide / std::max(1.0f, length(Vec3{d.x, d.y, 0})));
