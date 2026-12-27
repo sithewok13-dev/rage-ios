@@ -1201,7 +1201,10 @@ std::vector<Aabb> Game::openFromBehind(const std::vector<Aabb>& closed, EntityId
         const Vec3 middle = box.center(), size = box.max - box.min, across = size.x < size.y ? Vec3{1, 0, 0} : Vec3{0, 1, 0};
         const std::vector<EntityId> by = openers_.callers(*world_, *e);
         const bool here = std::any_of(by.begin(), by.end(), [&](EntityId id) { return dot(world_->get(id)->clipBounds.center() - middle, across) * dot(motion_.feet - middle, across) > 0; });
-        behind_[e->id] = {box, !here && (openers_.scripted(*world_, *e) || openers_.find(*world_, *e, motion_.feet) != kNoEntity) && openerOfBar(e->id) == kNoEntity, behindTurn_ + kBehindAgain};
+        // Nor if it is a core: that is shot from here, through the very rays that it feeds.
+        const EntityId opens = openers_.find(*world_, *e, motion_.feet);
+        const bool core = opens != kNoEntity && Openers::isLiveCore(*world_, *world_->get(opens));
+        behind_[e->id] = {box, !here && !core && (openers_.scripted(*world_, *e) || opens != kNoEntity) && openerOfBar(e->id) == kNoEntity, behindTurn_ + kBehindAgain};
     }
     std::vector<Aabb> out;
     for (auto i = behind_.begin(); i != behind_.end();) {
