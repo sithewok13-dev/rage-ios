@@ -683,6 +683,24 @@ TEST(the_arrow_leads_to_the_switch_of_a_lift) {
     }
 }
 
+// Over a ravine, and the road runs within the box of the bridge.
+TEST(the_arrow_leads_along_the_bridge_that_one_stands_on) {
+    Trip t;
+    t.rig.assets.solids.build(boxes({{{-5000, -5000, -50}, {500, 5000, 0}}, {{780, -5000, -50}, {5000, 5000, 0}}, {{-5000, -5000, -3000}, {5000, 5000, -2900}}}));
+    t.rig.assets.roads.build({{"bridge", {{{0, 0, -20}}, {{1000, 0, -60}}}}, {"beyond", {{{1000, 0, -60}}, {{1000, 900, 5}}, {{1000, 1800, 5}}}}});
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.more = entity("goal", "idInfo", at(1000, 1800, 0)) + entity("bridge", "idDynamicEntity", at(640, 0, 15) + "solid = true; clipModelInfo = { clipModelName = \"test/deck\"; }");
+    CHECK(t.enter());
+    t.game().world().applyJob("m", JobState::Accepted);
+    for (const float x : {560.f, 600.f, 640.f}) {
+        t.game().placePlayer({x, 0, 16}, 0);
+        t.rig.run(1.2);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        CHECK(std::any_of(line.begin(), line.end(), [](Vec3 p) { return std::fabs(p.y) < 60 && p.x > 780 && p.x < 1100; }));
+    }
+}
+
 TEST(another_vehicle_takes_the_place_of_the_first) {
     Trip t;
     CHECK(t.enter());

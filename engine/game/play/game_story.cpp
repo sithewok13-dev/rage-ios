@@ -40,6 +40,7 @@ constexpr float kClutter = 50;            // what stands around on a counter doe
 constexpr float kSeesMark = 500, kBesideMark = 350;  // from the mark of a goal to the machine that it stands for (guesses)
 constexpr float kOnLadder = 110;         // so near is the way that somebody on a ladder is on it
 constexpr float kCounter = 100;           // nor does what keeps the player from climbing onto it
+constexpr float kJumpsOver = 80;       // so far below him is still what he stands on, in a jump
 constexpr float kInSight = 400;          // so near the goal nobody has to be led out of anything
 constexpr float kInTheThing = 60;         // what the goal is in may reach that far
 constexpr float kLookAbout = 3;           // seconds that somebody has who goes on with a saved game
@@ -553,6 +554,15 @@ void Game::findWay() {
                 if (!before) b.min[k] += by;
                 if (!after) b.max[k] -= by;
             }
+    }
+    // The bridge that he stands on is not in the way, though its road leads right through its box.
+    if (!assets_.roads.empty() && !driving()) {
+        TraceHit hit;
+        EntityId on = kNoEntity;
+        const Vec3 feet = motion_.feet;
+        if (solids_->trace(feet + Vec3{0, 0, 10}, feet - Vec3{0, 0, kJumpsOver}, kContentsSolid | kContentsPlayerClip, hit, &on) && on != kNoEntity && hit.normal.z > 0.6f)
+            for (std::vector<Aabb>* all : {&narrow, &walls})
+                all->erase(std::remove_if(all->begin(), all->end(), [&](const Aabb& b) { return solids_->ownerOf(b) == on; }), all->end());
     }
     const Locks locks = locksOnTheWay();
     std::vector<Aabb> shut;
