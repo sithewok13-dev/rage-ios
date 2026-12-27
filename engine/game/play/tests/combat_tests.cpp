@@ -104,6 +104,9 @@ TEST(a_pause_that_is_left_out_is_that_of_the_others) {
     WeaponDef w;
     CHECK(readWeapon(*r.assets.decls, "weapon/a", w) && std::fabs(w.pauseMin - 0.9f) < 1e-4f && w.pauseMax == 1);
     CHECK(readWeapon(*r.assets.decls, "weapon/b", w) && w.pauseMin == 0.5f);
+    // A harder set may leave out the longest one, too.
+    r.files["weapon/weapon/c"] = "{ edit = { skillSettings = { skillSettings[1] = { minRepullTriggerInterval = 2500; maxRepullTriggerInterval = 3000; } skillSettings[2] = { minRepullTriggerInterval = 1500; } } } }";
+    CHECK(readWeapon(*r.assets.decls, "weapon/c", w, {}, 2) && w.pauseMin == 1.5f && w.pauseMax == 3);
 }
 
 TEST(only_the_rifle_has_its_own_scope) {

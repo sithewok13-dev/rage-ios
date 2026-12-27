@@ -150,13 +150,16 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
     const Field* s = w->find("skillSettings.skillSettings[" + std::to_string(std::clamp(skill, 0, 4)) + "]");
     if (!s) s = w->find("skillSettings.skillSettings[1]");
     if (s) {
-        out.pauseMax = seconds(*s, "maxRepullTriggerInterval", out.pauseMax);
         // One set leaves out what stands in all the others.
-        const Field* const other = w->find("skillSettings.skillSettings[0]");
-        const float least = other ? seconds(*other, "minRepullTriggerInterval", out.pauseMin) : out.pauseMin;
-        out.pauseMin = std::min(out.pauseMax, seconds(*s, "minRepullTriggerInterval", least));
-        out.burstMax = seconds(*s, "maxBurstDuration", out.burstMax);
-        out.burstMin = std::min(out.burstMax, seconds(*s, "minBurstDuration", out.burstMin));
+        const auto of = [&](const char* key, float otherwise) {
+            for (const char* other : {"skillSettings.skillSettings[0]", "skillSettings.skillSettings[1]"})
+                if (const Field* const o = w->find(other)) otherwise = seconds(*o, key, otherwise);
+            return seconds(*s, key, otherwise);
+        };
+        out.pauseMax = of("maxRepullTriggerInterval", out.pauseMax);
+        out.pauseMin = std::min(out.pauseMax, of("minRepullTriggerInterval", out.pauseMin));
+        out.burstMax = of("maxBurstDuration", out.burstMax);
+        out.burstMin = std::min(out.burstMax, of("minBurstDuration", out.burstMin));
     }
     const Field* ammo = edit(decls, "ammo", out.ammo);
     if (ammo) {
