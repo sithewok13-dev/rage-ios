@@ -64,7 +64,7 @@ int roundsFor(const WeaponDef& gun, const std::function<int(const std::string& a
     return n;
 }
 
-bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, const std::string& wantedAmmo) {
+bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, const std::string& wantedAmmo, int skill) {
     out = WeaponDef();
     out.name = name;
     const Field* w = edit(decls, "weapon", name);
@@ -143,7 +143,9 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
         out.blow.damage = d ? float(d->number("maxDamage", 10)) : 10;
         out.blow.damageDecl = p->text("damageDecl");
     }
-    if (const Field* s = w->find("skillSettings.skillSettings[1]")) {
+    const Field* s = w->find("skillSettings.skillSettings[" + std::to_string(std::clamp(skill, 0, 4)) + "]");
+    if (!s) s = w->find("skillSettings.skillSettings[1]");
+    if (s) {
         out.pauseMax = seconds(*s, "maxRepullTriggerInterval", out.pauseMax);
         out.pauseMin = std::min(out.pauseMax, seconds(*s, "minRepullTriggerInterval", out.pauseMin));
         out.burstMax = seconds(*s, "maxBurstDuration", out.burstMax);

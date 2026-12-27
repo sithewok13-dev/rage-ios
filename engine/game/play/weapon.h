@@ -98,8 +98,9 @@ struct WeaponDef {
 float damageAt(const WeaponDef& w, float distance);
 
 // False if there is no such weapon. Everything the decls do not say keeps its default.
-// `ammo` chooses among the kinds it takes; otherwise it is the one the weapon comes with.
-bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, const std::string& ammo = {});
+// `ammo` chooses among the kinds it takes; otherwise it is the one the weapon comes with. `skill`: see GameOptions; it
+// changes how enemies use it.
+bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, const std::string& ammo = {}, int skill = 1);
 // How many rounds there are for it, of all the kinds it takes.
 int roundsFor(const WeaponDef& gun, const std::function<int(const std::string& ammo)>& count);
 
