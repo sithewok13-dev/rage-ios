@@ -44,6 +44,9 @@ bool isCutOff(const BcmModel& solid, const NavMesh& nav, Vec3 at);
 // Both searches below would take many milliseconds at once, so they go on from step to step, each with so many traces.
 constexpr int kTracesPerStep = 400;
 
+constexpr float kOpenTo = 3000;     // so far it is looked whether the ground is free all the way to the goal,
+constexpr float kBeforeGoal = 170;  // except for the last bit, as it may be large itself,
+constexpr float kLevelWith = 100;   // and no further above or below it
 // Whether somebody tries in vain to get on: he walks and stays where he is. Who only stands there, to talk or to look
 // around, does not try. A way round that was in vain is not shown again for a while.
 class VainTries {
@@ -60,6 +63,23 @@ private:
     Vec3 from_, corner_;
     int tried_ = 0;
     uint64_t until_ = 0;
+};
+
+// Right behind a wall nobody has to try first before a way round is looked for. But if that did not help twice at one
+// place he has to, or he might go to and fro there for ever.
+class WallBefore {
+public:
+    bool counts(Vec3 feet) {
+        if (length(feet - at_) > 400) times_ = 0;
+        return times_ < 2;
+    }
+    void looked(Vec3 feet) {
+        if (++times_ == 1) at_ = feet;
+    }
+
+private:
+    Vec3 at_;
+    int times_ = 0;
 };
 
 // From where somebody is cut off to a place from where the way to `goal` is free: on the floor of the paths, or where
@@ -88,6 +108,7 @@ private:
     bool leadsOn(const BcmModel& solid, const NavMesh& nav, size_t n, int& spent);
     float toLine(Vec3 at) const;  // how far it is at least
     bool backOnLine(const BcmModel& solid, size_t n, int& spent);
+    bool straightOn(const BcmModel& solid, size_t n, int& spent);
     void take(size_t n, Vec3 last);
     void goOn(const std::vector<Vec3>& way);
     void spread(const BcmModel& solid, size_t n, int& spent);
@@ -99,7 +120,7 @@ private:
     std::vector<Key> keys_;
     std::map<Key, size_t> known_;
     std::priority_queue<Open, std::vector<Open>, std::greater<>> open_;
-    std::vector<Vec3> tried_, out_, line_;
+    std::vector<Vec3> tried_, straight_, out_, line_;
     Fits fits_;
     Traces placed_;
     NavScratch scratch_;

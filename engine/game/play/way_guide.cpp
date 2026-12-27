@@ -12,6 +12,7 @@ constexpr float kWalkTo = 5000;    // up to here the floor is asked first, for o
 constexpr float kDriven = 0.4f;    // effort of a unit by car
 constexpr float kDirect = 700;     // so close, a detour over the road makes no sense
 constexpr float kLevel = 110;
+constexpr float kKnownWay = 300;  // so much further away the first free place of a road may be than the nearest one
 constexpr float kOffRoad = 6000;   // from the road to the goal, or to the road
 constexpr float kSnap = 200;       // the goal may be a thing on a table
 constexpr float kNear = 260;       // the end of the floor to the goal
@@ -186,6 +187,8 @@ bool WayGuide::byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, V
     std::vector<RoadPoint> road;
     const RoadNetwork::Use use = !driving ? RoadNetwork::Use::Walk : hurries_ ? RoadNetwork::Use::LeapThenWalk : RoadNetwork::Use::DriveThenWalk;
     if (!driving && !inTheWay_.empty()) road = roads.route(from, to, RoadNetwork::Use::Walk, 200, inTheWay_);
+    // A thing beside a bridge must not send him to a road on the other side of the ravine.
+    if (!road.empty() && rage::length(road.front().position - from) > 1.5f * roads.nearest(from, true).distance + kKnownWay) road.clear();
     const auto open = [&](Vec3 there) {
         std::vector<RoadPoint> way;
         if (!barred_.empty()) way = roads.route(from, there, use, 200, barred_);

@@ -172,6 +172,16 @@ void Story::leave(World& world) {
         levels_[map_] = world.saveState();
         layers_ = world.nextLayers();
     }
+    arrive();
+}
+
+bool Story::goThere() {
+    if (!next_ || visit_ || trip_) return false;
+    arrive();
+    return true;
+}
+
+void Story::arrive() {
     visit_ = std::exchange(visitNext_, std::nullopt), settled_ = false;
     if (visit_)
         for (auto l = visit_->layers.begin(); l != visit_->layers.end();) l = layers_.insert(*l).second ? std::next(l) : visit_->layers.erase(l);
@@ -646,6 +656,16 @@ std::string Story::noteOf(const std::string& job) const {
     return newest;
 }
 
+std::string Story::personOf(const std::string& job) const {
+    const JobState s = jobs_.state(job);
+    const Field* d = s == JobState::Accepted || s == JobState::ReadyToTurnIn ? decls_.find("job", job) : nullptr;
+    if (!d || !noteOf(job).empty() || silentOf(job)) return "";
+    // What asks for more than a talk is to be done first.
+    const std::vector<const Field*> asks = d->list("edit.completion");
+    const bool talk = !asks.empty() && std::all_of(asks.begin(), asks.end(), [](const Field* c) { return c->text("completion") == "JOBCOMPLETE_JUSTDISPLAY"; });
+    return talk || s == JobState::ReadyToTurnIn ? d->text("edit.completeNPCName") : "";
+}
+
 const Field* Story::silentOf(const std::string& job) const {
     const JobState s = job.empty() ? JobState::None : jobs_.state(job);
     const Field* d = s == JobState::Accepted || s == JobState::ReadyToTurnIn ? decls_.find("job", job) : nullptr;
@@ -653,6 +673,10 @@ const Field* Story::silentOf(const std::string& job) const {
     const std::string type = d->text("edit.jobType");
     // The main story leads on by itself.
     if (type != "JOBTYPE_OPTIONAL_POSTED" && type != "JOBTYPE_OPTIONAL" && type != "JOBTYPE_REPEATING" && type != "JOBTYPE_SIMPLE") return nullptr;
+    // Where somebody only has to be talked to he comes before any mark, see personOf.
+    const std::vector<const Field*> asks = d->list("edit.completion");
+    if (type == "JOBTYPE_SIMPLE" && s == JobState::Accepted && !d->text("edit.completeNPCName").empty() && !asks.empty() &&
+        std::all_of(asks.begin(), asks.end(), [](const Field* c) { return c->text("completion") == "JOBCOMPLETE_JUSTDISPLAY"; })) return nullptr;
     // One that is done ends with whoever it names, a mark on the map or not.
     if (s == JobState::ReadyToTurnIn && !d->text("edit.completeNPCName").empty()) return d;
     return d->names(s == JobState::Accepted ? "edit.acceptedMiniMapTravelEnt" : "edit.readyToTurnInMiniMapCompletionEnt").empty() ? nullptr : d;
@@ -895,6 +919,16 @@ Objective Story::nextGoal(World& world) {
         if (unmarked && there(wayOut(world, from))) return o;
         if (!isOpenCountry(map_)) there(wayOut(world, isOpenCountry));
         return o;
+    }
+    // One without a note, that the player picked: to whoever it names, or to where he is to be found.
+    if (const std::string picked = followed(), who = personOf(picked); !who.empty()) {
+        o.job = picked, o.personKey = who;
+        for (const Entity& e : world.entities())
+            if (isFriendly(e) && e.present() && !(e.actor && e.actor->dead) && e.fields.text("npcName") == who && there(&e)) return o;
+        const Field& job = *decls_.find("job", picked);
+        if (firstOf(job, "edit.acceptedMiniMapTravelEnt")) return o;
+        if (!isOpenCountry(map_) && !job.names("edit.acceptedMiniMapTravelEnt").empty() && there(wayOut(world, isOpenCountry))) return o;
+        o = {};
     }
     if (newest.empty()) {
         if (background(true) || quietly(true)) return o;
@@ -1207,7 +1241,12 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
     if (!job) return o;
     const bool ready = jobs_.state(o.job) == JobState::ReadyToTurnIn;
     for (const auto& [of, where] : kWhere)
-        if (const Entity* e = sameName(of, newest) ? world.find(where) : nullptr; e && e->present() && there(e)) return o;
+        if (const Entity* e = sameName(of, newest) ? world.find(where) : nullptr; e && e->present()) {
+            // Unless he has come in again by the front door, and has that behind him: from there, too, nothing leads to the other.
+            const Entity *front = e->className == "idVolume_ShowGui_Leveltransition" ? wayOut(world, isOpenCountry) : nullptr, *p = world.get(world.player());
+            if (front && p && length(front->origin - p->origin) < length(e->origin - p->origin) && there(front)) return o;
+            if (there(e)) return o;
+        }
     if (firstOf(*job, ready ? "edit.readyToTurnInMiniMapCompletionEnt" : "edit.acceptedMiniMapTravelEnt")) return beside(), o;
 
     const std::set<std::string> maps = mapsOf(*job);  // it is about these

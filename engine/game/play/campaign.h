@@ -17,6 +17,7 @@
 #include <memory>
 
 #include "engine/game/play/game.h"
+#include "engine/game/play/tryout.h"
 #include "engine/game/story/save_file.h"
 
 namespace rage::game {
@@ -28,8 +29,14 @@ public:
     void open(std::shared_ptr<DeclLibrary> decls, const std::string& saveFile);
 
     // From now on another file; what is under way stays as it is. Not while a write() runs.
-    void setSaveFile(const std::string& file) { saveFile_ = file; }
+    void setSaveFile(const std::string& file) { if (keeps()) saveFile_ = file; }
     const std::string& saveFile() const { return saveFile_; }
+    // Another campaign with the same files, at the start of something to try. It has no save file and never gets one: save()
+    // and write() do nothing, whoever calls them, so that no saved game can be harmed by it. Null if the game has no such thing.
+    std::shared_ptr<Campaign> trying(const std::string& name, uint32_t seed) const;
+    bool keeps() const { return tried_.empty(); }
+    const std::string& tried() const { return tried_; }  // the name of it
+
     // The game's word for a key, "#str_...", in English; empty if there is none.
     std::string text(const std::string& key);
 
@@ -81,7 +88,7 @@ public:
     static std::string missingText(const std::string& file);
 
 private:
-    std::string gameDir_, saveFile_;
+    std::string gameDir_, saveFile_, tried_;
     std::shared_ptr<GameData> game_;  // its own, so that a level can load meanwhile
     std::shared_ptr<DeclLibrary> decls_;
     std::unique_ptr<Story> makeStory() const;  // without the jobs that lead nowhere yet

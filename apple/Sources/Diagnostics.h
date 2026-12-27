@@ -10,7 +10,10 @@
 + (NSString*)version;              // "Version 0.1 (431), 27 Dec 2026, 3a4a8de", as built
 + (NSString*)lastEnd;              // a sentence about the previous run, or nil when this is the first
 + (BOOL)endedBadly;
-+ (void)shareFrom:(UIViewController*)controller source:(UIView*)source;
++ (NSString*)about;                // version, device model, iOS, memory
++ (NSString*)log;                  // what is in the file; nil if it cannot be read
+// Lets the player choose where a file with this text goes.
++ (void)share:(NSString*)text from:(UIViewController*)controller source:(UIView*)source;
 
 + (size_t)bytesInUse;
 + (size_t)bytesFree;               // before iOS ends the app; 0 if unknown (simulator)

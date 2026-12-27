@@ -129,8 +129,11 @@ VoiceParams SoundSystem::voiceParams(const Instance& s) const {
     if (s.occlusion > 0) hz = std::min(hz, mixHz(kOpenHz, kOccludedHz, s.occlusion));
     p.lowPassHz = hz < kOpenHz * 0.99f ? hz : 0;
     p.send = sendOf(s);
+    const bool yields = s.parms.group != SoundGroup::Voice && s.parms.group != SoundGroup::Interface;
+    const float level = yields ? s.level * decibelsToGain(yieldDb_) : s.level;
+    if (yields) p.send *= decibelsToGain(yieldDb_);
     for (int c = 0; c < 2; ++c)
-        for (int e = 0; e < 2; ++e) p.gain[c][e] = spatial.gain[c][e] * s.level;
+        for (int e = 0; e < 2; ++e) p.gain[c][e] = spatial.gain[c][e] * level;
     return p;
 }
 
@@ -143,6 +146,17 @@ bool SoundSystem::chooseSample(Instance& s) {
     return s.sample != nullptr;
 }
 
+std::vector<std::pair<std::string, Vec3>> SoundSystem::loops() const {
+    std::vector<std::pair<std::string, Vec3>> all;
+    for (const auto& s : sounds_)
+        if (s->looping && !s->global && !s->ended && !s->stopping) all.push_back({s->decl->name, s->position});
+    return all;
+}
+
+float SoundSystem::nearness(const SoundParms& p, bool positioned, Vec3 at) const {
+    return !positioned || p.has(SoundParms::Global) ? 0 : length(at - listener_.position) / std::max(p.maxDistance, 1.0f);
+}
+
 SoundHandle SoundSystem::play(std::string_view name, const PlayOptions& o) {
     std::shared_ptr<const SoundDecl> decl = library_.find(name);
     Fate* const fate = report_ ? &(*report_)[decl ? decl->name : std::string(name)] : nullptr;
@@ -152,7 +166,10 @@ SoundHandle SoundSystem::play(std::string_view name, const PlayOptions& o) {
         if (fate) ++fate->refused;
         return 0;
     }
-    if (fate) fate->group = (o.parms ? *o.parms : decl->parms).group;
+    if (fate) {
+        const SoundParms& p = o.parms ? *o.parms : decl->parms;
+        fate->group = p.group, fate->nearest = std::min(fate->nearest, nearness(p, o.positioned, o.position));
+    }
 
     auto s = std::make_unique<Instance>();
     s->decl = decl;
@@ -233,6 +250,16 @@ void SoundSystem::stopOwner(uint64_t owner, std::string_view channel, float fade
             stop(sounds_[i]->handle, fade);
 }
 
+void SoundSystem::fadeOwner(uint64_t owner, std::string_view channel, float db, float seconds) {
+    for (const auto& s : sounds_)
+        if (s->owner == owner && !s->stopping && (channel.empty() || s->channel == channel)) fade(s->handle, db, seconds);
+}
+
+void SoundSystem::moveOwner(uint64_t owner, Vec3 position) {
+    for (const auto& s : sounds_)
+        if (s->owner == owner && s->positioned) setPosition(s->handle, position);
+}
+
 void SoundSystem::stopLoops(uint64_t owner, float fade) {
     for (size_t i = 0; i < sounds_.size(); ++i)
         if (sounds_[i]->owner == owner && sounds_[i]->looping) stop(sounds_[i]->handle, fade);
@@ -253,7 +280,7 @@ void SoundSystem::setSpeed(SoundHandle sound, float speed) {
 void SoundSystem::fade(SoundHandle sound, float db, float seconds) {
     Instance* s = get(sound);
     if (!s) return;
-    s->fadeTarget = clampf(db, kSilenceDb, 24);
+    s->fadeTarget = clampf(db, kSilenceDb, std::max(24.0f, 6 - s->volumeDb));  // some are silent by themselves, and are only heard with that
     if (seconds > 0)
         s->fadeRate = std::fabs(s->fadeTarget - s->fadeDb) / seconds;
     else
@@ -318,6 +345,22 @@ float SoundSystem::powerOf(const AudioClip& clip) {
     return it->second = n ? float(10 * std::log10(std::max(sum / double(n) / (32768.0 * 32768.0), 1e-10))) : -100;
 }
 
+// Whoever speaks close by, or to everybody, has to be understood: where all else together is louder, it gives way, by
+// kMostYield at most. Ours; the game's data has something like it only for announcements among many players.
+void SoundSystem::makeWayForSpeech(size_t mixed, float seconds) {
+    constexpr float kNear = 0.5f, kMostYield = 6, kIn = 40, kOut = 9;  // level; dB; dB per second
+    float said = 0, rest = 0;
+    for (size_t i = 0; i < mixed; ++i) {
+        const Instance& s = *order_[i];
+        if (s.paused || s.parms.group == SoundGroup::Interface) continue;
+        const float power = s.level * s.level * std::pow(10.0f, s.sample->clip()->loudness / 10);
+        if (s.parms.group != SoundGroup::Voice) rest += power;
+        else if (s.level >= kNear) said += power;
+    }
+    const float wanted = said > 0 ? -clampf(10 * std::log10(std::max(rest / said, 1e-6f)), 0, kMostYield) : 0;
+    yieldDb_ += clampf(wanted - yieldDb_, -kIn * seconds, kOut * seconds);
+}
+
 void SoundSystem::update(float seconds) {
     seconds = clampf(seconds, 0, 1);
     mixer_.collect();
@@ -344,6 +387,10 @@ void SoundSystem::update(float seconds) {
         }
         if (s.ended) continue;
         s.level = levelOf(s);
+        if (report_) {
+            float& nearest = (*report_)[s.decl->name].nearest;
+            nearest = std::min(nearest, nearness(s.parms, s.positioned, s.position));
+        }
         if (!s.sample) {
             if (s.level <= kInaudible) continue;
             chooseSample(s);
@@ -385,11 +432,14 @@ void SoundSystem::update(float seconds) {
         return s->level * importance(s->parms.group) * (s->voice >= 0 ? 1.4f : 1.0f);
     };
     std::sort(order_.begin(), order_.end(), [&](const Instance* a, const Instance* b) {
+        // What is said is never left out for noise.
+        if ((a->parms.group == SoundGroup::Voice) != (b->parms.group == SoundGroup::Voice)) return a->parms.group == SoundGroup::Voice;
         const float x = score(a), y = score(b);
         return x != y ? x > y : a->handle < b->handle;
     });
     const size_t mixed = std::min(order_.size(), size_t(limits_.voices));
     for (size_t i = mixed; i < order_.size(); ++i) dropVoice(*order_[i], 0.05f);
+    makeWayForSpeech(mixed, seconds);
     for (size_t i = 0; report_ && i < order_.size(); ++i) {
         Fate& fate = (*report_)[order_[i]->decl->name];
         (i < mixed ? fate.seconds : fate.crowded) += double(seconds);

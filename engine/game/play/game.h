@@ -82,7 +82,8 @@ struct GameOptions {
 };
 
 struct SoundCue {
-    enum class Kind : uint8_t { Play, Stop, StopLoops, Voice, Speech, EmitterStart, EmitterStop, Announce };
+    enum class Kind : uint8_t { Play, Stop, StopLoops, Voice, Speech, EmitterStart, EmitterStop, Announce,
+                                Speaker, Fade, Move };  // on: the loudspeaker `channel`; the others: of `owner`, and the loudspeaker `sound`
     Kind kind = Kind::Play;
     std::string sound;        // a sound decl; for Voice a voiceover decl; for Speech a recording, or empty to be
                               // quiet; for emitters the entity's name; for Announce a sound, recording or voiceover
@@ -91,7 +92,8 @@ struct SoundCue {
     uint64_t owner = 0;       // stopping goes by owner and channel
     std::string channel;      // for Announce the entity of the loudspeaker
     bool loop = false;
-    float volumeDb = 0;
+    float volumeDb = 0;            // for Fade what is added from now on, within `seconds`
+    float seconds = 0;
     EntityId follows = kNoEntity;  // one of otherCars() that it goes along with
 };
 
@@ -156,7 +158,7 @@ struct HudState {
     bool wayWaits = false;       // somebody near fights the player: that comes first, so it is to be shown faintly
     float wayYaw = 0;            // relative to the view; positive is to the left
     float wayMeters = 0;         // in a straight line
-    std::string wayName;         // of what is there, if it is not the objective itself: the vehicle
+    std::string wayName;         // of what is there, if it is not the objective itself: the vehicle, or somebody who has to die
     // In a vehicle.
     bool driving = false, stuck = false;  // stuck: `recover` helps
     float speed = 0, boost = 0;  // km/h; 0..1
@@ -302,6 +304,7 @@ public:
     const std::optional<Vec3>& wayOnto() const { return wayOnto_; }  // the middle of one that he stands beside
     EntityId wayKey() const { return wayKey_; }  // lies about, and comes before the door that it is for
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
+    const Bandit* wayMan() const;  // who has to die before it goes on, if the arrow leads to somebody
     const WayGuide& guide() const { return guide_; }
     bool wayLow() const;  // it goes on where one has to crouch
     std::vector<Vec3> carWay() const { return floorWay_.beyond(motion_.feet); }  // on from here, where only the bomb car gets through
@@ -563,6 +566,8 @@ private:
     bool floorAt(Vec3 at, float& height) const;
     bool hasRoom(Vec3 feet) const;
     void letGo(struct Zipline line);
+    Fits wayFits() const;
+    bool openGround() const;
     bool leaveShed();
     bool drive(const GameInput& in);  // false when the player got out
     void bringCar(const Event& e);    // another vehicle for the player, or the same at another place
@@ -570,7 +575,9 @@ private:
     void findCar();
     void arriveByCar();
     bool onFootHere() const;  // on a trip without vehicles
-    void fetchCar();  // to the road near who wakes up on foot far away from it
+    void fetchCar(bool anyway = false);  // to the road near who wakes up on foot far away from it, or cannot get to it
+    void missCar();                      // watches for the latter
+    bool foughtHere() const;
     void readyCar(bool turn);  // sees to it that one can drive off from where it is; `turn`: the way to go is ahead
     void enterCar();
     bool leaveCar();
@@ -633,7 +640,7 @@ private:
     const Entity* openerOnTheWay(const Entity** which = nullptr, bool any = false) const;  // of a closed gate close by, on the way that is planned now; also a trigger, or somebody who has to die
     void wholeGates(std::vector<Aabb>& closed, const std::vector<Aabb>& all) const;
     // The console that brings the vehicle down again from where a platform took it. `rides`: it is under way.
-    const Entity* liftDown(bool& rides) const;
+    const Entity* liftDown(Vec3 goal, bool& rides) const;
     const Entity* toUseAt(const Objective& o);
     void shutForCar(const std::vector<Vec3>& line);  // what the player cannot go through there
     EntityId blockedBy(const std::vector<Vec3>& line);
@@ -784,11 +791,12 @@ private:
     WayOutSearch outSearch_;     // for the next ones
     uint64_t searchOut_ = 0;     // not again before this tick
     VainTries tries_;            // to get on, on foot in open country
-    ArrowSway sway_;
-    void watchArrow();
-    Vec3 walledAt_;              // where a wall right before him was reason enough to look for one, and how often
-    int walledTimes_ = 0;
+    WallBefore wallBefore_;
     std::optional<Vec3> obstacle_;  // that it leads round
+    ArrowSway sway_;
+    OutOfReach noCar_;
+    int missed_ = 0;  // how often he has tried for long
+    void watchArrow();
     bool outOfShed_ = false;     // what wayOut_ is for; else it leads round something
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
     int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred
@@ -856,6 +864,7 @@ private:
     bool wayKnown_ = false, wayToCar_ = false;
     Vec3 way_, wayTo_;  // where to head for now, and in the end
     WayGuide guide_;
+    void markMan(DynamicFrame& frame) const;
     FloorWay floorWay_;
     StaysShut staysShut_;
     Vec3 wayFloorAt_;  // where what the player stands on was when that was last looked for
@@ -901,6 +910,7 @@ private:
         Aabb box;
         std::vector<Aabb> pieces;
     } shutRoad_;
+    Vec3 fieldAsked_{1e9f, 0, 0};  // where the way was last found to end before a field
     ShutRoad shutOnRoad(Vec3 from, Vec3 goal) const;  // the first one on the road, near its beginning
     EntityId lastRounds_ = kNoEntity;
     // The search for them: each thing that lies about costs a way through the level, too much for all of them in one step.

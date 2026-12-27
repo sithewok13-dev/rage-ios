@@ -132,10 +132,10 @@ private:
     bool goRound(const NavMesh& nav, const Aabb& box);
     bool wideRound(const Aabb& box, Vec3 a, Vec3 b, bool last, std::vector<Vec3>& out) const;  // by any places that are free
     Leg leg_;
+    std::vector<Aabb> barred_;
     Vec3 downTo_{1e9f, 0, 0}, downFrom_;  // for this goal, where the road is left; found once
     std::vector<Vec3> down_;
     bool goesDown_ = false;
-    std::vector<Aabb> barred_;
     void keep(const std::vector<Vec3>& before, Vec3 from);
     std::vector<Aabb> around_, closed_;  // what the last way had to go round
     bool drove_ = false;

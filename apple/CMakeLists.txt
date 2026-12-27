@@ -35,6 +35,14 @@ if(EXISTS "${RAGE_HISTORY}")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${RAGE_HISTORY}")
 endif()
 message(STATUS "Build ${RAGE_BUILD}: ${RAGE_BUILT}")
+# Its name is in one place, with the texts that use it.
+set(NAME_FILE ${CMAKE_SOURCE_DIR}/engine/game/app/app_name.h)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${NAME_FILE}")
+file(STRINGS ${NAME_FILE} RAGE_APP_NAME REGEX "kAppName\\[\\]")
+string(REGEX REPLACE ".*\"(.*)\".*" "\\1" RAGE_APP_NAME "${RAGE_APP_NAME}")
+if(NOT RAGE_APP_NAME)
+  message(FATAL_ERROR "No name for the app in ${NAME_FILE}")
+endif()
 configure_file(Info.plist.in ${CMAKE_CURRENT_BINARY_DIR}/Info.plist @ONLY)
 set_target_properties(RageApp PROPERTIES
   OUTPUT_NAME Rage

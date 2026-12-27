@@ -90,7 +90,22 @@ TEST(round_a_wall_back_onto_the_line) {
     if (s.corners().empty()) return;
     Vec3 last{0, 0, 0};
     for (const Vec3 p : s.corners()) CHECK(wayIsFree(solid, {last, p})), last = p;
-    CHECK(last.x > 120 && std::fabs(last.y) < 50);
+    CHECK(last.x > 120 && wayIsFree(solid, {last, {800, 0, 0}}));
+}
+
+// The way goes along a road behind a long wall, but on this side of it nothing stands between him and the goal.
+TEST(beside_a_wall_with_a_road_behind_it_straight_to_the_goal) {
+    const BcmModel solid = boxes({{{-1000, -1000, -20}, {1000, 1000, 0}}, {{-900, 100, 0}, {900, 110, 150}}, {{60, -40, 0}, {70, 100, 150}}});
+    WayOutSearch s;
+    int hot = 0;
+    for (const bool burns : {false, true}) {
+        s.begin({0, 0, 0}, {800, -200, 0}, {{0, 0, 0}, {0, 200, 0}, {950, 200, 0}, {800, -200, 0}}, [&](Vec3 p) { return !burns || p.x < 500 || p.x > 540 || (++hot, false); });
+        while (s.step(solid, NavMesh()) == WayOutSearch::State::Searching) {}
+        // Where it burns, at most round behind the wall.
+        if (burns) CHECK(s.state() != WayOutSearch::State::Found || s.corners().back().y > 100);
+        else CHECK(s.state() == WayOutSearch::State::Found && !s.corners().empty() && s.corners().back().y < -20 && s.corners().back().x < 700);
+    }
+    CHECK(hot > 0);
 }
 
 // Beside the ramp of a bridge that is let down over a gorge. The road runs a little under what one walks on.
@@ -109,6 +124,38 @@ TEST(round_a_ramp_and_over_the_bridge) {
         Vec3 last = from;
         for (const Vec3 p : s.corners()) CHECK(wayIsFree(solid, {last, p})), last = p;
     }
+}
+
+// To the west he comes to the paths a little sooner than to the line in the east.
+TEST(a_way_round_is_first_looked_for_on_all_sides) {
+    const BcmModel solid = boxes({{{-1000, -1000, -20}, {1000, 1000, 0}}, {{-400, 100, 0}, {500, 110, 150}}});
+    WayOutSearch s;
+    s.begin({0, 0, 0}, {0, 800, 0}, {{0, 0, 0}, {0, 300, 0}, {600, 300, 0}, {600, -600, 0}});
+    while (s.step(solid, field()) == WayOutSearch::State::Searching) {}
+    CHECK(s.state() == WayOutSearch::State::Found && !s.corners().empty());
+    for (const Vec3 p : s.corners()) CHECK(p.x < 50);
+}
+
+TEST(a_line_too_far_for_that_is_found_by_going_toward_it) {
+    const BcmModel solid = boxes({{{-2500, -2500, -20}, {2500, 2500, 0}}, {{-1500, 40, 0}, {1300, 60, 150}}});
+    for (const bool line : {true, false}) {
+        WayOutSearch s;
+        const Vec3 from{0, 0, 0}, goal{1500, 900, 0};  // behind the wall
+        s.begin(from, goal, line ? std::vector<Vec3>{from, {1500, 300, 0}, goal} : std::vector<Vec3>());
+        while (s.step(solid, NavMesh()) == WayOutSearch::State::Searching) {}
+        CHECK((s.state() == WayOutSearch::State::Found) == line);
+        CHECK(!line || (!s.corners().empty() && s.corners().back().x > 1300));
+    }
+}
+
+TEST(a_wall_right_before_him_is_reason_enough_only_twice) {
+    WallBefore w;
+    CHECK(w.counts({0, 0, 0}));
+    w.looked({0, 0, 0});
+    CHECK(w.counts({200, 0, 0}));
+    w.looked({200, 0, 0});
+    CHECK(!w.counts({0, 0, 0}) && !w.counts({300, 0, 0}));
+    CHECK(w.counts({500, 0, 0}) && w.counts({0, 0, 0}));  // elsewhere it begins anew
 }
 
 // A way round goes out in an arc, meets the line and comes back along it nearly to where he stands.
@@ -168,6 +215,21 @@ TEST(a_way_round_that_is_tried_in_vain_is_given_up) {
     CHECK(t.stuck());
     t.drop();
     CHECK(!t.stuck() && !t.vain(corner, 1001));
+}
+
+TEST(who_runs_up_against_a_rock_cannot_reach_what_lies_on_it) {
+    const Vec3 car{1000, 0, 400}, on{1, 0, 0};
+    OutOfReach r;
+    int looks = 0;
+    while (looks < 100 && !r.look({600, 0, 0}, car, on)) ++looks;
+    CHECK(looks > 35 && looks < 45);
+    // Not who gets nearer, who stands, or who walks about elsewhere.
+    r.drop();
+    for (int i = 0; i < 60; ++i) CHECK(!r.look({-6000.0f + 100 * float(i), 0, 0}, car, on));
+    r.drop();
+    for (int i = 0; i < 100; ++i) CHECK(!r.look({600, 0, 0}, car, {}) && !r.look({600, 0, 0}, car, {-1, 0, 0}));
+    r.drop();
+    for (int i = 0; i < 100; ++i) CHECK(!r.look({i / 10 % 2 ? 600.0f : -1600.0f, 0, 0}, car, on));
 }
 
 TEST(an_arrow_that_points_to_and_fro_is_looked_for_afresh) {

@@ -606,6 +606,32 @@ TEST(voice_limits) {
     CHECK(w.sounds.stats().active == 4);
 }
 
+TEST(speech_is_never_lost) {
+    SoundSystem::Limits limits;
+    limits.voices = 4;
+    World w(limits);
+    w.source->clips["words.wav"] = sine(1500, 1600, 0.1);
+    w.source->decls["sound words"] =
+        "{ edit = { parms = { minDistance = 100; maxDistance = 1000; groups = \"SSG_VO\"; } soundFiles = { num = 1; item[0] = \"words.wav\"; } } }";
+    CHECK_NEAR(meanLoudness(w.source->clips["words.wav"]), 20 * std::log10(0.1 * std::sqrt(0.5)), 0.5);
+    for (int i = 0; i < 12; ++i) w.sounds.play("loop", at({90, float(i), 0}));
+    w.run(0.3);
+    const double before = rms(w.run(0.2).l);
+    // Far away it is quiet, and still gets a voice; but nothing gives way to it.
+    const SoundHandle far = w.sounds.play("words", at({900, 0, 0}));
+    w.run(0.3);
+    CHECK(w.mixer.voicesInUse() == 4);
+    w.sounds.stop(far);
+    w.run(0.2);
+    const SoundHandle near = w.sounds.play("words", at({50, 0, 0}));
+    w.run(0.5);
+    const double during = rms(w.run(0.2).l);
+    CHECK(during < before * 0.75);  // 6 dB less from each, and one of the four voices is taken
+    w.sounds.stop(near);
+    w.run(1.2);
+    CHECK_NEAR(rms(w.run(0.2).l) / before, 1, 0.1);
+}
+
 TEST(silent_sounds_keep_time) {
     SoundSystem::Limits limits;
     limits.voices = 1;
@@ -790,6 +816,44 @@ TEST(loudspeakers_say_what_they_are_told) {
     w.sounds.setListener({0, 0, 0}, 0, 0);
     e.setActiveLayers([](std::string_view) { return false; });
     CHECK(e.say("horn", "long.wav") == 0);
+}
+
+TEST(scripts_switch_loudspeakers_and_fade_them) {
+    World w;
+    Decl d;
+    std::string error;
+    const std::string place = "class = \"idSound\"; edit = { spawnPosition = { x = 90; y = 0; z = 0; } soundShader = \"tone.wav\"; ";
+    CHECK(d.parse("entity { entityDef pump { " + place + "waitForTrigger = true; parms = { minDistance = 100; maxDistance = 1000; soundShaderFlags = \"SSF_LOOPING\"; volume = { min = -20; max = -20; } } } } }\n"
+                  "entity { entityDef engine { " + place + "parms = { minDistance = 100; maxDistance = 1000; soundShaderFlags = \"SSF_LOOPING\"; volume = { min = -80; max = -80; } } } } }\n", error));
+    SoundEmitters e(w.sounds);
+    CHECK(e.load(d) == 2);
+    const auto loud = [&] {
+        for (int i = 0; i < 30; ++i) e.update(0.01f), w.run(0.01);
+        return rms(w.run(0.2).l);
+    };
+    CHECK(loud() == 0);  // the engine is silent by itself
+    e.on("pump", "tone.wav");
+    const double own = loud();
+    w.run(3);  // over and over, though the sound alone would end
+    CHECK(own > 0.001 && std::fabs(loud() / own - 1) < 0.02);
+    e.fade("pump", -60, 0.1f);
+    CHECK(loud() < own * 0.01);
+    e.fade("pump", 0, 0.1f);
+    CHECK(std::fabs(loud() / own - 1) < 0.02);
+    e.fade("pump", -60, 0.1f), e.on("pump", "tone.wav");  // begins anew
+    CHECK(std::fabs(loud() / own - 1) < 0.02);
+    CHECK(e.stop("pump"));
+    CHECK(loud() == 0);
+    e.fade("engine", 60, 0.1f);  // on top of its own
+    CHECK(std::fabs(loud() / own - 1) < 0.02);
+    e.fade("nobody", 0, 0), e.on("nobody", "tone.wav");
+    // Before it has begun.
+    SoundEmitters late(w.sounds);
+    CHECK(late.load(d) == 2 && e.stop("engine"));
+    late.fade("engine", 60, 1);
+    CHECK(std::fabs(loud()) < own);
+    late.update(0.01f);
+    CHECK(std::fabs(loud() / own - 1) < 0.02);
 }
 
 TEST(what_echoes_and_what_does_not) {

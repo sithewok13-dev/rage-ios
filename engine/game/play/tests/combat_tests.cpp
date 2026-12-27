@@ -625,14 +625,16 @@ TEST(the_dead_do_not_stand_up_behind_a_shut_gate) {
     floorPaths(r, {});
     const auto was = r.assets.shapes;
     r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> {
+        if (name == "test/rock") return makeShape(boxes({{{-60, -60, 0}, {60, 60, 220}, 0x1}}));
         return name == "test/gate" ? makeShape(boxes({{{-10, -2100, 0}, {10, 2100, 200}, 0x1}})) : was(name);
     };
-    // The quiet place is far from the gate, or right in front of it.
-    for (const int place : {300, 32}) for (const bool shut : {false, true}) {
-        CHECK(r.start(entity("gate", "idDynamicEntity", at(place, 0, 0) + "hide = true; clipModelInfo = { clipModelName = \"test/gate\"; }")));
+    // The quiet place is far from the gate, or right in front of it. He may fall on something that the paths do not know.
+    for (const bool up : {false, true}) for (const int place : {300, 32}) for (const bool shut : {false, true}) {
+        CHECK(r.start(entity("gate", "idDynamicEntity", at(place, 0, 0) + "hide = true; clipModelInfo = { clipModelName = \"test/gate\"; }") + entity("rock", "idDynamicEntity", at(1000, 0, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/rock\"; }")));
         const int before = r.logged("the way back is shut");
         r.run(5);  // a quiet place
         for (int i = 1; i <= 5; ++i) r.game->placePlayer({150.f * float(i), 0, 1}, 0), r.run(1);
+        if (up) r.game->placePlayer({1000, 0, 221}, 0), r.run(2);
         r.game->world().setHidden(r.game->world().find("gate")->id, !shut);
         r.run(0.1);
         r.game->world().damage(r.game->world().player(), 1000, kNoEntity);
@@ -731,7 +733,7 @@ TEST(nobody_falls_for_ever) {
     CHECK(std::fabs(r.game->playerFeet().z) < 5);
     r.game->world().setHidden(r.game->world().find("raft")->id, true);
     bool back = false;
-    for (int i = 0; i < 6 && !back; ++i) {
+    for (int i = 0; i < 1; ++i) {  // at once, as there is no floor any more
         for (int k = 0; k < 20 && r.game->phase() != Game::Phase::Dead; ++k) r.run(1);
         r.game->respawn();
         r.run(0.5);
