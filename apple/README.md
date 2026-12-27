@@ -10,6 +10,8 @@ produces an unsigned `.ipa` to sign yourself.
 
 The app looks for a folder named `Rage` in its Documents (Files app: On My iPhone > Rage).
 Uncompressed zips named `rage-*.zip` next to it are unpacked into it at launch and then deleted.
+The app has to stay open for that and needs as much free room as is in the largest zip. If it is ended
+in between it goes on where it was, and a zip goes only when all of it is there with the right checksums.
 Level readers plug in through `engine/scene/level_provider.h`.
 
 Controls: drag on the left half to move, on the right half to look. The buttons switch between
