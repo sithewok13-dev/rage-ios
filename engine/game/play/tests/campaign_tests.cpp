@@ -1085,10 +1085,10 @@ TEST(a_job_whose_place_is_missing_says_so_when_it_is_taken) {
 TEST(whoever_comes_to_the_end_of_what_is_finished_is_told_so) {
     Trip t;
     const auto why = t.campaign.wayCheck();
-    for (const char* open : {"game/wasteland1/prison", "game/wasteland2/wasteland2", "game/wasteland2/subway_town", "game/wasteland2/mutantcave", "game/wasteland2/plaza", "game/wasteland2/distillery"}) CHECK(why(open).empty());
-    for (const char* shut : {"game/wasteland2/power_surge", "game/wasteland2/jackalcanyon", "game/wasteland2/authority_base", "game/wasteland1/plaza", "game/wasteland1/sewer_level_01"}) CHECK(why(shut).find("not finished yet") != std::string::npos);
+    for (const char* open : {"game/wasteland1/prison", "game/wasteland2/wasteland2", "game/wasteland2/subway_town", "game/wasteland2/mutantcave", "game/wasteland2/plaza", "game/wasteland2/distillery", "game/wasteland2/power_surge", "game/wasteland2/jackalcanyon", "game/wasteland2/authority_base"}) CHECK(why(open).empty());
+    for (const char* shut : {"game/wasteland1/plaza", "game/wasteland1/sewer_level_01", "game/wasteland2/sewer_level_08", "game/online/online_meteor"}) CHECK(why(shut).find("not finished yet") != std::string::npos);
     // At the door he stays where he is, and whatever he does then still counts.
-    t.options.noWayTo = [&](const std::string&) { return why("game/wasteland2/power_surge"); };
+    t.options.noWayTo = [&](const std::string&) { return why("game/wasteland1/sewer_level_01"); };
     CHECK(t.enter());
     t.game().placePlayer({0, 1000, 0}, 0);
     t.rig.run(0.1);
