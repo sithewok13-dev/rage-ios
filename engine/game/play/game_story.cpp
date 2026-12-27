@@ -57,6 +57,7 @@ constexpr int kStandRounds = 10;           // guess
 constexpr float kStraightTo = 1500;       // so near a lift one just goes to its switch
 constexpr float kGateFar = 900;           // how far from a gate in the open that which opens it may be. Guess
 constexpr float kLongWalk = 7000;         // to a goal further away than that one drives
+constexpr float kNoDrive = 2500;          // nor to one that is closer in a straight line, however the road winds
 constexpr float kCarFar = 4000, kCarNear = 1500;  // from the player: the vehicle left behind, and one that waits here
 constexpr float kRoadNear = 900;  // so near a vehicle that got caught is put on it
 constexpr uint8_t kPlayerState = 1, kCarState = 2, kLevelState = 1;  // versions
@@ -442,12 +443,13 @@ void Game::findWay() {
         const float far = length(o.place - motion_.feet);
         if (o.entity != kNoEntity && o.entity == car_->entity) way_ = wayTo_ = car;  // wherever it was left
         // First to the vehicle, if that is worth the way.
-        else if (!driving() && far > kLongWalk && (car_->kind->key.empty() || inventory_.count(car_->kind->key) > 0)) {
-            // By time, as a road may end far below the goal. Not to and fro when both take about as long.
+        else if (!driving() && (far > kLongWalk || (far > kNoDrive && !assets_.roads.empty())) && (car_->kind->key.empty() || inventory_.count(car_->kind->key) > 0)) {
+            // By time, as a road may end far below the goal, or lead a long way round to it. Not to and fro when both take
+            // about as long.
             float walk = WayGuide::effort(assets_.roads, motion_.feet, o.place, false);
             if (!assets_.roads.empty()) liftTo(o.place, walk);
             const float ride = WayGuide::effort(assets_.roads, motion_.feet, car, false) + WayGuide::effort(assets_.roads, car, o.place, true);
-            if (ride < walk * (wantedCar ? 1.1f : 0.9f)) way_ = wayTo_ = car, wayToCar_ = true;
+            if (std::max(far, walk) > kLongWalk && ride < walk * (wantedCar ? 1.1f : 0.9f)) way_ = wayTo_ = car, wayToCar_ = true;
         }
     }
     // What waits on a ladder, such as the way out of a shaft: to its foot first, and then up.
@@ -777,7 +779,9 @@ void Game::findWay() {
         const std::vector<Vec3>& line = guide_.line();
         // A road below or above the goal does not lead there.
         const bool reached = guide_.known() && !line.empty() && std::fabs(line.back().z - wayTo_.z) < 300 && std::fabs(guide_.roadEnd().z - wayTo_.z) < 300;
-        float now = reached ? guide_.length() / 1.5f : FLT_MAX;
+        // Nor does anybody need a lift to what is right here, which has no way that would be known.
+        const Vec3 off = wayTo_ - motion_.feet;
+        float now = reached ? guide_.length() / 1.5f : length(off) < kStraightTo && std::fabs(off.z) < 150 ? length(off) : FLT_MAX;
         const Entity* call = there || down || driving() ? nullptr : liftTo(wayTo_, now);
         if (call) opener = call, wayOpener_ = call->id;
         if (there || call) {

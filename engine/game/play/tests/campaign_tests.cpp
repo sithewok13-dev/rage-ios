@@ -552,6 +552,26 @@ TEST(up_on_a_platform_the_arrow_leads_to_what_brings_the_vehicle_down) {
     CHECK(t.game().hud().way && t.game().wayOpener() == kNoEntity);
 }
 
+// The goal lies in a valley close by, and the road goes a long way round to get down there.
+TEST(where_the_road_winds_the_arrow_leads_to_the_vehicle) {
+    for (const bool winds : {false, true}) {
+        Trip t;
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        if (winds) t.rig.assets.roads.build({{"road", {{{-300, 0, 0}}, {{-15300, 0, 0}}, {{-15300, 4800, -1000}}, {{-300, 4800, -2000}}}}});
+        else t.rig.assets.roads.build({{"road", {{{-300, 0, 0}}, {{-300, 4800, 0}}}}});
+        t.more = entity("goal", "idInfo", at(-300, 4800, winds ? -2000 : 0));
+        t.campaign.story().give(kKey, 1);
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.game().placePlayer({700, -700, 0}, 0);
+        t.rig.run(1);
+        CHECK(t.game().hud().way);
+        const Vec3 car = t.game().car()->vehicle.position();
+        CHECK(!t.game().guide().line().empty() && (length(t.game().guide().line().back() - car) < 100) == winds);
+    }
+}
+
 TEST(the_arrow_waits_while_somebody_near_fights_the_player) {
     for (const float far : {500.f, 1600.f}) {
         Trip t;

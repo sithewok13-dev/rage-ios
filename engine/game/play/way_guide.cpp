@@ -183,7 +183,7 @@ bool WayGuide::byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, V
     for (size_t i = first; i < road.size(); ++i) {
         line_.push_back(road[i].position);
         walks |= road[i].onFoot;
-        if (!walks) roadEnd_ = road[i].position;
+        if (!walks || !driving) roadEnd_ = road[i].position;
     }
     // The rest is for the feet, so what can be walked counts, also while still driving.
     std::vector<Vec3> walk;
