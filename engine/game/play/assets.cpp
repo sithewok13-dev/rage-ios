@@ -568,7 +568,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         out.roads.avoid([&](Vec3 a, Vec3 b) {
             return (wall(a, b, 45) && wall(a, b, 90)) || (wall(b, a, 45) && wall(b, a, 90));
         });
-        out.roads.settle([&](Vec3& p) { return ground(p, 200); });
+        out.roads.settle([&](Vec3& p) { return ground(p, 40); });  // not from further up, where there may be a roof
     }
     // In a town, where the arrow leads to and fro all the time. It takes a moment, and elsewhere the floor will do.
     if (out.entities.find("idTownGarageCamera") != std::string::npos && out.roads.empty() && !out.nav.empty()) out.nav.join(findStairs(out.nav, out.solids));

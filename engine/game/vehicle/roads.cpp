@@ -192,6 +192,7 @@ void RoadNetwork::settle(const std::function<bool(Vec3&)>& ground) {
             const Vec3 a = roads_[r].points[k].position, b = roads_[r].points[k + 1].position;
             const int parts = std::clamp(int(length(b - a) / kEvery) + 1, 1, 200);
             std::vector<float>& all = lies_[first_[r] + k];
+            if (roads_[r].onFoot) continue;  // those keep close to the floor
             for (int i = 0; i <= parts; ++i) {
                 const Vec3 on = lerp(a, b, float(i) / float(parts));
                 Vec3 p = on;
@@ -204,6 +205,7 @@ float RoadNetwork::lies(size_t road, float along) const {
     if (lies_.empty()) return 0;
     const size_t k = std::min(size_t(along), roads_[road].points.size() - 2);
     const std::vector<float>& all = lies_[first_[road] + k];
+    if (all.empty()) return 0;
     const float at = clampf(along - float(k), 0, 1) * float(all.size() - 1);
     const size_t i = std::min(size_t(at), all.size() - 2);
     return all[i] + (all[i + 1] - all[i]) * (at - float(i));
