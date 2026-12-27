@@ -669,7 +669,9 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     for (const std::string& fx : flights) addFlightEffect(*game, *out.decls, fx, out.effectDecls, out.particles);
     const auto flies = [&](const std::string& projectile) {
         ProjectileDef def;
-        if (readProjectile(*out.decls, projectile, def) && !def.model.empty()) out.props[lowerName(def.model)] = kNone;
+        if (!readProjectile(*out.decls, projectile, def)) return;
+        if (!def.model.empty()) out.props[lowerName(def.model)] = kNone;
+        if (def.trail == ProjectileDef::Trail::Smoke) addFlightEffect(*game, *out.decls, def.fxDecl, out.effectDecls, out.particles);
     };
     for (const std::string& i : items) {
         WeaponDef def;

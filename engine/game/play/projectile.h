@@ -3,6 +3,7 @@
 #pragma once
 #include <string>
 
+#include "engine/game/play/flight_trail.h"
 #include "engine/game/play/target.h"
 
 namespace rage {
@@ -77,6 +78,8 @@ public:
     // One step. False once it is gone.
     bool step(Game& game, float dt);
     void draw(DynamicFrame& frame, const GameAssets& assets, float ahead) const;
+    void drawTrail(const FlightTrail& trails, DynamicFrame& frame, float ahead) const { trails.draw(def_.fxDecl, way_, drawnAt(ahead), velocity_, ahead / 60, frame); }
+    bool smokes() const { return def_.trail == ProjectileDef::Trail::Smoke; }
 
     const ProjectileDef& def() const { return def_; }
     Vec3 position() const { return at_; }
@@ -107,6 +110,7 @@ private:
     Vec3 inAt_, inWay_;        // in the space of that
     float closest_ = 1e9f;
     int steps_ = 0;
+    FlightTrail::Way way_;
     std::vector<EntityId> victims_;
     uint64_t sound_ = 0;
 };
