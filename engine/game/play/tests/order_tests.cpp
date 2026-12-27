@@ -259,3 +259,21 @@ TEST(who_looks_like_a_corpse_may_be_alive) {
     r.run(0.5);
     CHECK(r.game->world().find("fallen")->actor->dead && !r.game->world().find("welder")->actor->dead && r.logged("is_lost") == 0);
 }
+
+// A fight that put up a wall for people alone never takes it down; whoever comes back later finds the way free.
+TEST(walls_of_an_earlier_fight_do_not_stay_for_ever) {
+    Rig r;
+    const auto was = r.assets.shapes;
+    r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> {
+        const rig::Box b{{-10, -100, 0}, {10, 100, 140}, name == "test/fence" ? uint32_t(kContentsPlayerClip | kContentsMonsterClip) : 3u};
+        return name == "test/fence" || name == "test/rubble" ? makeShape(boxes({b})) : was(name);
+    };
+    const auto wall = [](const char* name, const char* shape, bool hidden) { return entity(name, "idDynamicEntity", at(600, 0, 0) + "clipModelInfo = { clipModelName = \"" + shape + "\"; }\n" + (hidden ? "flags = { hide = true; }\n" : "")); };
+    CHECK(r.start(wall("fence", "test/fence", true) + wall("rubble", "test/rubble", true) + wall("border", "test/fence", false)));
+    r.run(0.1);
+    CHECK(r.game->solids().leftStanding(r.game->world()).empty());
+    for (const char* name : {"fence", "rubble"}) r.game->world().setHidden(r.game->world().find(name)->id, false);
+    r.run(0.1);
+    const std::vector<EntityId> left = r.game->solids().leftStanding(r.game->world());
+    CHECK(left.size() == 1 && left[0] == r.game->world().find("fence")->id);
+}

@@ -447,6 +447,20 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
     follow(level);
 }
 
+std::vector<EntityId> LevelSolids::leftStanding(const World& level) const {
+    std::vector<EntityId> out;
+    for (const Item& i : items_) {
+        if (i.piece || i.entity < 0 || size_t(i.entity) >= level.entities().size()) continue;
+        const Entity* const e = &level.entities()[size_t(i.entity)];
+        if (!e->present() || e->className != "idDynamicEntity" || !e->fields.boolean("flags.hide")) continue;
+        uint32_t stops = 0;
+        for (const BcmChunk& c : i.shape->model.chunks)
+            for (const BcmMaterial& m : c.materials) stops |= m.contents;
+        if ((stops & kContentsPlayerClip) && !(stops & (kContentsSolid | kContentsOpaque | kContentsShotClip))) out.push_back(e->id);
+    }
+    return out;
+}
+
 size_t LevelSolids::addPiece(EntityId entity, std::shared_ptr<const SolidShape> shape, bool blocksPaths) {
     Item i;
     i.entity = entity, i.shape = std::move(shape), i.blocksPaths = blocksPaths, i.piece = true;

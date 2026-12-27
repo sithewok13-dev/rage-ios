@@ -184,6 +184,27 @@ TEST(a_garage_lets_out_but_not_who_just_came) {
     CHECK(r.count(Type::LevelTransition, "game/out") == 1);
 }
 
+TEST(a_trigger_that_only_asks_is_not_used_up_by_a_no) {
+    const auto box = [](const char* name, const char* asks, const char* job, const std::string& more) {
+        return entity(name, "idTrigger", at(0, 0, 0) + kBox + targets({asks})) + entity(asks, "idTarget_TestPlayerState", "requiredJobsList = { num = 1; item[0] = { job = \"" + std::string(job) + "\"; minStatus = \"JOBSTATUS_READYTOTURNIN\"; } } " + more);
+    };
+    Rig r;
+    r.files["job/first"] = r.files["job/second"] = "{ edit = { } }";
+    CHECK(r.load(box("one", "ask_one", "first", targets({"talk_one"})) + box("two", "ask_two", "second", targets({"talk_two"})) + counter("talk_one") + counter("talk_two")));
+    r.world.spawnPlayer();
+    const auto pass = [&](const char* ready) {
+        r.world.jobs().setState(ready, JobState::ReadyToTurnIn, "test");
+        r.put(3000, 0), r.steps(60), r.put(0, 0), r.steps(60), r.put(3000, 0), r.steps(60);
+        r.take();
+    };
+    pass("first");
+    CHECK(r.count(Type::ScriptCall, "talk_one") == 1 && r.count(Type::ScriptCall, "talk_two") == 0);
+    pass("second");
+    CHECK(r.count(Type::ScriptCall, "talk_two") == 1 && r.count(Type::ScriptCall, "talk_one") == 0);
+    pass("second");
+    CHECK(r.count(Type::ScriptCall, "talk_two") == 0);
+}
+
 TEST(a_gate_asks_again_on_the_next_visit) {
     const std::string level = entity("ask", "idTarget_TestPlayerState", targets({"way"})) + counter("way");
     Rig r;
