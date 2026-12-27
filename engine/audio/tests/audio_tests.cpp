@@ -606,6 +606,32 @@ TEST(voice_limits) {
     CHECK(w.sounds.stats().active == 4);
 }
 
+TEST(speech_is_never_lost) {
+    SoundSystem::Limits limits;
+    limits.voices = 4;
+    World w(limits);
+    w.source->clips["words.wav"] = sine(1500, 1600, 0.1);
+    w.source->decls["sound words"] =
+        "{ edit = { parms = { minDistance = 100; maxDistance = 1000; groups = \"SSG_VO\"; } soundFiles = { num = 1; item[0] = \"words.wav\"; } } }";
+    CHECK_NEAR(meanLoudness(w.source->clips["words.wav"]), 20 * std::log10(0.1 * std::sqrt(0.5)), 0.5);
+    for (int i = 0; i < 12; ++i) w.sounds.play("loop", at({90, float(i), 0}));
+    w.run(0.3);
+    const double before = rms(w.run(0.2).l);
+    // Far away it is quiet, and still gets a voice; but nothing gives way to it.
+    const SoundHandle far = w.sounds.play("words", at({900, 0, 0}));
+    w.run(0.3);
+    CHECK(w.mixer.voicesInUse() == 4);
+    w.sounds.stop(far);
+    w.run(0.2);
+    const SoundHandle near = w.sounds.play("words", at({50, 0, 0}));
+    w.run(0.5);
+    const double during = rms(w.run(0.2).l);
+    CHECK(during < before * 0.75);  // 6 dB less from each, and one of the four voices is taken
+    w.sounds.stop(near);
+    w.run(1.2);
+    CHECK_NEAR(rms(w.run(0.2).l) / before, 1, 0.1);
+}
+
 TEST(silent_sounds_keep_time) {
     SoundSystem::Limits limits;
     limits.voices = 1;
