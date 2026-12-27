@@ -12,6 +12,7 @@
 
 #include "engine/game/app/journal.h"
 #include "engine/game/app/pad_keys.h"
+#include "engine/game/app/pad_names.h"
 #include "engine/game/app/questions.h"
 #include "engine/game/app/save_slots.h"
 #include "engine/game/app/settings.h"
@@ -125,6 +126,8 @@ struct MenuFacts {
     std::string version;     // of the app
     bool copied = false;     // that was just copied
     bool news = false;       // the newest of news.h was not read yet
+    PadKind pad = PadKind::Xbox;  // of the controller, for the names of its buttons
+    bool lessMotion = false;      // asked for in the settings of the system
     std::vector<std::string> met;  // questions that can be asked, see questionsFor
     Answers answers;
 };

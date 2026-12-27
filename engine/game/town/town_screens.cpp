@@ -214,6 +214,7 @@ protected:
             const bool done = o.state == State::Owned || o.state == State::Full;
             l.detail = o.state == State::Owned ? "You have it" : o.state == State::Full ? "You cannot carry more" : o.rounds > 0 ? "You have ammo for it: " + std::to_string(o.rounds) : o.have > 0 ? "You have " + std::to_string(o.have) : "";
             l.side = done ? "" : price(o);
+            if (o.state == State::TooDear) l.detail += l.detail.empty() ? "Not enough money" : ". Not enough money";
             l.sideTone = o.state == State::TooDear ? Tone::Bad : buy ? Tone::Accent : Tone::Good;
             l.dim = done;
             out.push_back(std::move(l));
@@ -522,7 +523,7 @@ public:
         if (phase != Phase::Betting) {
             p.widgets.push_back(textAt("round", {x, table.y + 8, third, 24}, "Round " + std::to_string(game_.round()) + " of " + std::to_string(Fillet::kRounds), 15, 1, Tone::Dim));
             for (int i = 0; i < Fillet::kStrikes; ++i)
-                p.widgets.push_back(picture("strike " + std::to_string(i), {table.x + table.w / 2 - 36 + 26 * float(i), table.y + 10, 20, 20}, "xmark", Kind::Symbol, i < game_.strikes() ? Tone::Bad : Tone::Dim));
+                p.widgets.push_back(picture("strike " + std::to_string(i), {table.x + table.w / 2 - 36 + 26 * float(i), table.y + 10, 20, 20}, i < game_.strikes() ? "xmark" : "circle", Kind::Symbol, i < game_.strikes() ? Tone::Bad : Tone::Dim));
             p.widgets.push_back(textAt("pot", {x + 2 * third, table.y + 8, third, 24}, phase == Phase::Lost ? "Lost" : "Now " + dollars(game_.pot(bet_)), 15, 1, Tone::Accent, 1));
         }
         // Five fingers as bars, with the spaces around them, and the knife above.

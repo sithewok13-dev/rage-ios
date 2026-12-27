@@ -158,6 +158,13 @@ struct SavingTo {
     BOOL _upHeld, _downHeld, _jumpQueued;
     BOOL _padModeWasDown, _padMenuWasDown;
     BOOL _padCrouchWasDown, _padThingsWasDown, _sprinting;
+    app::PadKeys _armsKeys;   // in the quick choice
+    float _weaponFor;         // how long the button for the next weapon is down; below 0: the choice has come of it
+    BOOL _padAimWasDown;
+    std::vector<app::MenuKey> _scripted;  // see RagePadKeys
+    std::vector<std::string> _script;     // what is left of them
+    float _scriptWait;
+    void (^_acceptDialog)(NSString* words);  // what the button for "yes" does in front of a dialog of the system
     BOOL _padHeld;      // buttons that answered an offer do nothing else until they are let go
     BOOL _healQueued;   // from the inventory
     CFTimeInterval _savedTime;  // when "Saved" came up
@@ -249,7 +256,7 @@ struct SavingTo {
     [self addButtons];
     _arms = [[ArmsView alloc] initWithFrame:self.view.bounds];
     _arms.autoresizingMask = _view.autoresizingMask;
-    _arms.onChoose = ^(const std::string& weapon, const std::string& ammo) { [weak chooseArm:weapon with:ammo]; };
+    _arms.onChoose = ^(const std::string& weapon, const std::string& ammo) { weapon.empty() ? [weak useThing:ammo] : [weak chooseArm:weapon with:ammo]; };
     [self.view addSubview:_arms];
 
     _townView = [[TownView alloc] initWithFrame:self.view.bounds];
@@ -285,12 +292,18 @@ struct SavingTo {
     [nc addObserver:self selector:@selector(heatChanged) name:NSProcessInfoThermalStateDidChangeNotification object:nil];
     UIDevice.currentDevice.batteryMonitoringEnabled = YES;  // for the report on how it runs
     _lowPower = NSProcessInfo.processInfo.lowPowerModeEnabled;
+    [nc addObserver:self selector:@selector(controllerCame) name:GCControllerDidConnectNotification object:nil];
+    [nc addObserver:self selector:@selector(controllerCame) name:GCControllerDidBecomeCurrentNotification object:nil];
+    [nc addObserver:self selector:@selector(applySettings) name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
     [nc addObserver:self selector:@selector(controllerLeft) name:GCControllerDidDisconnectNotification object:nil];
 
     NSUserDefaults* args = NSUserDefaults.standardUserDefaults;
     _writeStatus = [args boolForKey:@"RageStatus"];
     _wantCapture = [args boolForKey:@"RageCapture"];
     _autoWalk = [args doubleForKey:@"RageWalk"];
+    for (NSString* key in [[args stringForKey:@"RagePadKeys"] componentsSeparatedByString:@","]) _script.push_back(key.UTF8String);
+    _scriptWait = 2;
+    if ([args stringForKey:@"RagePadKind"]) _usingPad = YES;
     _hudPreview = [args boolForKey:@"RageHudPreview"];
     _effects = [args boolForKey:@"RageEffects"], _onGlass = [args boolForKey:@"RageScreen"];
     if ([args stringForKey:@"RageTestSound"]) [self testSound];
@@ -309,7 +322,7 @@ struct SavingTo {
         if ([scene isEqualToString:@"drive"]) {
             _preview.driving = _preview.stuck = true, _preview.speed = 64, _preview.boost = 0.5f, _preview.vehicleHealth = 1340, _preview.vehicleMaxHealth = 2000, _preview.vehicleWeapons = 2, _preview.vehicleAmmo = 640, _preview.vehicleWeapon = "Minigun Ammo", _preview.repairs = 1, _preview.prompt = "Get out";
             _preview.title.clear(), _preview.text.clear();
-            _preview.hintTouch = "Press the boost button to boost.", _preview.hintPad = "Press A to boost.";
+            _preview.hintTouch = "Press the boost button to boost.", _preview.hintPad = "Press [A] to boost.";
         } else if ([scene isEqualToString:@"hint"]) {
             // On foot. A message would have the picture to itself.
             _preview.title.clear(), _preview.text.clear();
@@ -445,17 +458,25 @@ static const char* deviceWord() {
                                                           preferredStyle:UIAlertControllerStyleAlert];
     [ask addTextFieldWithConfigurationHandler:^(UITextField* field) { field.placeholder = @"In a few words"; }];
     __weak GameViewController* weak = self;
-    __weak UIAlertController* asked = ask;
     [ask addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    UIAlertAction* go = [UIAlertAction actionWithTitle:@"Next" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+    void (^const next)(NSString*) = ^(NSString* words) {
         GameViewController* me = weak;
         if (!me) return;
-        const std::string text = app::feedbackText([me feedbackWith:asked.textFields.firstObject.text]);
+        const std::string text = app::feedbackText([me feedbackWith:words]);
         [Diagnostics share:str(text) from:me source:me->_menuView.hidden ? me->_panel : me->_menuView];
-    }];
-    [ask addAction:go];
-    ask.preferredAction = go;
-    [self presentViewController:ask animated:YES completion:nil];
+    };
+    [self ask:ask yes:@"Next" then:next];
+}
+
+// A dialog of the system with a line to write in. It knows nothing of controllers, so what "yes" does is kept for them;
+// "no" only closes it.
+- (void)ask:(UIAlertController*)dialog yes:(NSString*)title then:(void (^)(NSString* words))action {
+    __weak UIAlertController* asked = dialog;
+    UIAlertAction* yes = [UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { action(asked.textFields.firstObject.text); }];
+    [dialog addAction:yes];
+    dialog.preferredAction = yes;
+    _acceptDialog = action;
+    [self presentViewController:dialog animated:YES completion:nil];
 }
 
 // A line of the player's own beside the answer to one of our questions.
@@ -472,20 +493,17 @@ static const char* deviceWord() {
         field.text = before;
     }];
     __weak GameViewController* weak = self;
-    __weak UIAlertController* asked = ask;
     const std::string id = question;
     [ask addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    UIAlertAction* keep = [UIAlertAction actionWithTitle:@"Keep" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+    void (^const keep)(NSString*) = ^(NSString* words) {
         const app::Answer* const old = appAnswers().find(id);
         if (!old) return;
         app::Answers all = appAnswers();
-        all.set(id, {old->answer, asked.textFields.firstObject.text.UTF8String ?: "", old->version});
+        all.set(id, {old->answer, words.UTF8String ?: "", old->version});
         saveAppAnswers(all);
         [weak refreshMenu];
-    }];
-    [ask addAction:keep];
-    ask.preferredAction = keep;
-    [self presentViewController:ask animated:YES completion:nil];
+    };
+    [self ask:ask yes:@"Keep" then:keep];
 }
 
 - (app::FeedbackFacts)feedbackWith:(NSString*)words {
@@ -691,6 +709,8 @@ static NSString* onePassVersion() {
     const BOOL left = _settings.leftHanded || ([args boolForKey:@"RageHudPreview"] && [args boolForKey:@"RageLeftHanded"]);
     _controls.leftHanded = _gameHud.leftHanded = left;
     [_gameButtons setSize:_settings.buttonSize leftHanded:left];
+    _gameButtons.aimHolds = _settings.aimHolds(false), _gameButtons.crouchHolds = _settings.crouchHolds();
+    _gameHud.textScale = CGFloat(_settings.textScale());
     [NSLayoutConstraint deactivateConstraints:left ? _actionsRight : _actionsLeft];
     [NSLayoutConstraint activateConstraints:left ? _actionsLeft : _actionsRight];
     if (_level && _level->play) _level->play->apply(_settings);
@@ -1130,6 +1150,7 @@ static NSString* onePassVersion() {
     else for (const app::Question& q : app::questions()) f.met.push_back(q.id);  // so that they can be looked at
     if (UIScreen* screen = self.view.window.windowScene.screen) f.displayRate = int(screen.maximumFramesPerSecond);
     f.controller = [self gamepad] != nil;
+    f.pad = [self padKind], f.lessMotion = UIAccessibilityIsReduceMotionEnabled();
     if (!f.playing && [Diagnostics endedBadly]) f.notice = [@"The app ended unexpectedly last time. " stringByAppendingString:[Diagnostics lastEnd] ?: @""].UTF8String;
     if (_gameFolder) f.help = [NSString stringWithFormat:@"%zu places found in “%@”.", _levels.size(), _gameFolder.lastPathComponent].UTF8String;
     return f;
@@ -1256,20 +1277,55 @@ static NSString* onePassVersion() {
 }
 
 // The controller while the menu or the panel is up.
+// For the tests: no simulator has a controller, so its keys come from "-RagePadKeys down,accept", one after the other as
+// soon as there is something in front that takes them. "weapons" holds the button for the quick choice,
+// "dialog" waits for one of the system.
+- (void)playScript:(float)dt {
+    if (_script.empty() || _loading) return;
+    const std::string name = _script.front();
+    if (name == "dialog") {
+        if ([self.presentedViewController isKindOfClass:UIAlertController.class] && !self.presentedViewController.isBeingPresented) _script.erase(_script.begin()), _scriptWait = 1.5f;
+        return;
+    }
+    const BOOL opens = name == "weapons", takes = self.presentedViewController || !_menuView.hidden || !_panel.hidden || !_arms.hidden;
+    if (opens == takes || (_scriptWait -= dt) > 0) return;
+    _scriptWait = 0.7f;
+    _script.erase(_script.begin());
+    [self setUsingPad:YES];
+    if (opens) return [self openArms];
+    static const std::pair<const char*, app::MenuKey> kKeys[] = {{"up", app::MenuKey::Up}, {"down", app::MenuKey::Down}, {"left", app::MenuKey::Left}, {"right", app::MenuKey::Right}, {"accept", app::MenuKey::Accept},
+                                                                 {"back", app::MenuKey::Back}, {"next", app::MenuKey::NextTab}, {"previous", app::MenuKey::PreviousTab}, {"close", app::MenuKey::Close}};
+    for (const auto& k : kKeys) {
+        if (name != k.first) continue;
+        if (!_arms.hidden) [_arms key:k.second];
+        else _scripted.push_back(k.second);
+    }
+}
+
 - (void)driveMenuWithPad:(float)dt {
     GCExtendedGamepad* pad = [self gamepad];
-    if (!pad) return;
+    if (!pad && _scripted.empty()) return;
     app::PadState s;
     s.x = pad.leftThumbstick.xAxis.value, s.y = pad.leftThumbstick.yAxis.value;
     s.up = pad.dpad.up.isPressed, s.down = pad.dpad.down.isPressed, s.left = pad.dpad.left.isPressed, s.right = pad.dpad.right.isPressed;
     s.accept = pad.buttonA.isPressed, s.back = pad.buttonB.isPressed, s.close = pad.buttonMenu.isPressed || pad.buttonOptions.isPressed;
     s.nextTab = pad.rightShoulder.isPressed, s.previousTab = pad.leftShoulder.isPressed;
     const Vec2 push = applyDeadZone({pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value}, 0.15f);
-    const std::vector<app::MenuKey> keys = _padKeys.update(s, dt);
+    std::vector<app::MenuKey> keys = _padKeys.update(s, dt);
+    keys.insert(keys.end(), _scripted.begin(), _scripted.end());
+    _scripted.clear();
     if (!keys.empty() || length(push) > 0) [self setUsingPad:YES];
     // Something else may be in front: whatever the user shares the log with.
     if (UIViewController* other = self.presentedViewController) {
-        if (!other.isBeingDismissed && std::find(keys.begin(), keys.end(), app::MenuKey::Back) != keys.end()) [self dismissViewControllerAnimated:YES completion:nil];
+        if (other.isBeingDismissed || other.isBeingPresented) return;
+        const auto has = [&](app::MenuKey k) { return std::find(keys.begin(), keys.end(), k) != keys.end(); };
+        if (has(app::MenuKey::Back)) _acceptDialog = nil, [self dismissViewControllerAnimated:YES completion:nil];
+        else if (has(app::MenuKey::Accept) && _acceptDialog && [other isKindOfClass:UIAlertController.class]) {
+            void (^const action)(NSString*) = _acceptDialog;
+            NSString* const words = ((UIAlertController*)other).textFields.firstObject.text;
+            _acceptDialog = nil;
+            [self dismissViewControllerAnimated:YES completion:^{ action(words); }];
+        }
         return;
     }
     const CGPoint stick = CGPointMake(push.x, push.y);
@@ -1572,9 +1628,11 @@ static NSString* onePassVersion() {
 - (void)openArms {
     if (_loading || self.presentedViewController || !_panel.hidden) return;
     std::vector<game::Game::Choice> all;
-    if (_hudPreview) all = {{"a", "First weapon", true, {{"a1", "Rounds", 38, true}, {"a2", "Other rounds", 6, false}}}, {"b", "Second weapon", false, {{"b1", "Bolts", 12, true}}}};
-    else if (_level && _level->play && _level->play->game().playerAlive() && !_level->play->game().driving()) all = _level->play->game().choices();
+    if (_hudPreview) all = {{"a", "First weapon", true, {{"a1", "Rounds", 38, true}, {"a2", "Other rounds", 6, false}}}, {"b", "Second weapon", false, {{"b1", "Bolts", 12, true}}}, {"", "To throw", false, {{"c1", "Grenades", 3, true}, {"c2", "Wingsticks", 5, false}}}, {"", "To use", false, {{"d1", "Bandages", 2, false}, {"d2", "Sentry Turret", 1, false}}}};
+    else if (_level && _level->play && _level->play->game().playerAlive() && !_level->play->game().driving()) all = app::quickChoices(_level->play->game());
     [_gameButtons releaseAll];
+    _arms.showsFocus = _usingPad;
+    _armsKeys.hold();
     [_arms open:std::move(all)];
 }
 
@@ -1584,6 +1642,7 @@ static NSString* onePassVersion() {
 }
 
 - (void)useThing:(const std::string&)item {
+    if (_hudPreview) return;
     if (!_level || !_level->play) return;
     game::Game& g = _level->play->game();
     if (game::isWeapon(item)) g.selectWeapon(item);
@@ -1848,6 +1907,21 @@ static NSString* onePassVersion() {
         const Vec2 l = applyDeadZone({pad.leftThumbstick.xAxis.value, pad.leftThumbstick.yAxis.value}, 0.12f);
         const Vec2 r = applyDeadZone({pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value}, 0.10f);
         move = move + l;
+        if (!_arms.hidden) {
+            // The quick choice has the controller, but for the stick that walks.
+            app::PadState s;
+            s.x = pad.rightThumbstick.xAxis.value, s.y = pad.rightThumbstick.yAxis.value;
+            s.up = pad.dpad.up.isPressed, s.down = pad.dpad.down.isPressed, s.left = pad.dpad.left.isPressed, s.right = pad.dpad.right.isPressed;
+            s.accept = pad.buttonA.isPressed, s.back = pad.buttonB.isPressed, s.close = pad.buttonMenu.isPressed;
+            s.nextTab = pad.rightShoulder.isPressed, s.previousTab = pad.leftShoulder.isPressed;
+            const std::vector<app::MenuKey> keys = _armsKeys.update(s, dt);
+            if (!keys.empty()) [self setUsingPad:YES];
+            for (const app::MenuKey k : keys) [_arms key:k];
+            _padHeld = _padCrouchWasDown = _padMenuWasDown = _padThingsWasDown = _padAimWasDown = YES, _weaponFor = -1;
+            in.right = clampf(move.x, -1, 1), in.forward = clampf(move.y, -1, 1);
+            in.yaw = look.x, in.pitch = look.y * _settings.pitchSign();
+            return in;
+        }
         const float speed = 3.0f * length(r) * dt * _settings.lookScale(true, _aimingNow);
         look = look + Vec2{-r.x * speed, r.y * speed * 0.7f};
         const BOOL a = pad.buttonA.isPressed, b = pad.buttonB.isPressed, x = pad.buttonX.isPressed, y = pad.buttonY.isPressed;
@@ -1859,6 +1933,7 @@ static NSString* onePassVersion() {
             if (!_padHeld) in.accept |= a, in.decline |= b;
             if (a || b) _padHeld = YES;
         } else if (driving) {
+            _weaponFor = -1;  // the button is the trigger here
             in.throttle = pad.rightTrigger.value - pad.leftTrigger.value;
             if (!_padHeld) in.boost |= a, in.handbrake |= x || b, in.use |= y;
             in.recover |= pad.dpad.up.isPressed;
@@ -1869,16 +1944,29 @@ static NSString* onePassVersion() {
             in.heal |= pad.dpad.down.isPressed;
         } else {
             in.fire |= pad.rightTrigger.value > 0.4f;
-            in.aim |= pad.leftTrigger.value > 0.4f;
+            const BOOL aim = pad.leftTrigger.value > 0.4f;
+            if (_settings.aimHolds(true)) in.aim |= aim;
+            else if (aim && !_padAimWasDown) _gameButtons.aiming = !_gameButtons.aiming, in.aim = _gameButtons.aiming;
+            _padAimWasDown = aim;
             if (!_padHeld) {
-                in.jump |= a, in.reload |= x, in.use |= y;
-                if (b && !_padCrouchWasDown) [_gameButtons toggleCrouch], in.crouch = _gameButtons.crouching;
+                in.reload |= x, in.use |= y;
+                if (_settings.crouchHolds()) in.crouch |= b;
+                else if (b && !_padCrouchWasDown) [_gameButtons toggleCrouch], in.crouch = _gameButtons.crouching;
+                // Up first; the next press jumps. As on the glass.
+                if (a && _gameButtons.crouching) [_gameButtons toggleCrouch], in.crouch = NO, _padHeld = YES;
+                else in.jump |= a;
             }
             in.heal |= pad.dpad.up.isPressed;
             in.previousWeapon |= pad.dpad.down.isPressed;
             (_scoped ? in.nextScope : in.nextAmmo) |= pad.dpad.left.isPressed;
             (in.aim ? in.gadget : in.nextThrowable) |= pad.dpad.right.isPressed;
-            in.nextWeapon |= pad.rightShoulder.isPressed;
+            // Short: the next one. Held: all of them to choose from.
+            if (pad.rightShoulder.isPressed) {
+                if (_weaponFor >= 0 && (_weaponFor += dt) > 0.35f) _weaponFor = -1, [self setUsingPad:YES], [self openArms];
+            } else {
+                in.nextWeapon |= _weaponFor > 0;
+                _weaponFor = 0;
+            }
             in.throwItem |= pad.leftShoulder.isPressed;
             in.melee |= pad.rightThumbstickButton.isPressed;
         }
@@ -1967,11 +2055,12 @@ static NSString* onePassVersion() {
     _thingsButton.hidden = !_level || !_level->play;
     _townView.usingPad = _usingPad;
     _menuView.showsFocus = _panel.showsFocus = _usingPad;
-    _gameHud.usingPad = _usingPad;
+    _gameHud.usingPad = _arms.showsFocus = _usingPad;
+    _gameHud.padKind = _townView.padKind = [self padKind];
     _gameHud.hidden = panel || !playing;
     _gameButtons.hidden = panel || !playing || _usingPad;
     if (_gameButtons.hidden) [_gameButtons releaseAll], _gameButtons.aiming = NO;
-    if (_gameButtons.hidden && !_arms.hidden) [_arms close];
+    if ((panel || !playing) && !_arms.hidden) [_arms close];
     if (_controls.hidden) [_controls input].cancelAll();
     if (_actionButtons.hidden) _upHeld = _downHeld = _jumpQueued = NO;
 }
@@ -1995,6 +2084,21 @@ static NSString* onePassVersion() {
     if (_loading || _hudPreview || !_level || (!_level->play && !_testSound) || ![self uncovered] || self.presentedViewController) return;
     runlog::line("%s: the game waits", why);
     [self openMenu];
+}
+
+- (app::PadKind)padKind {
+    NSString* category = [NSUserDefaults.standardUserDefaults stringForKey:@"RagePadKind"] ?: [self gamepad].controller.productCategory;
+    return app::padKind(category.UTF8String ?: "");
+}
+
+// Another one, or the first: its buttons may have other names. iOS keeps some of them for itself, unless asked.
+- (void)controllerCame {
+    if (GCExtendedGamepad* pad = [self gamepad]) {
+        pad.buttonMenu.preferredSystemGestureState = GCSystemGestureStateAlwaysReceive;
+        pad.buttonOptions.preferredSystemGestureState = GCSystemGestureStateAlwaysReceive;
+    }
+    [self updateControlsVisibility];
+    [self refreshMenu];
 }
 
 - (GCExtendedGamepad*)gamepad {
@@ -2053,6 +2157,7 @@ static NSString* onePassVersion() {
 
     FrameCamera cam;
     if (!_loadingView.hidden) [_loadingView advance:dt];
+    if (!_script.empty()) [self playScript:dt];
     if (self.presentedViewController || !_menuView.hidden || !_panel.hidden) [self driveMenuWithPad:dt];
     BOOL playing = [self uncovered] && !self.presentedViewController;
     if (_testSound && _testSounding != playing) [self setTestSounding:playing];

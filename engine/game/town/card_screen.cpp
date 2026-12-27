@@ -261,6 +261,7 @@ private:
             Widget w;
             w.kind = Kind::Row, w.id = "deck " + std::to_string(i), w.at = {0, float(i) * (row + 8), left, row}, w.scrolls = true, w.picture = kDeckPicture, w.size = 17, w.weight = 1;
             w.text = called(size_t(i)), w.detail = std::to_string(deckPoints(d.difficulty)) + " points for your deck", w.side = dollars(d.cost);
+            if (!table_.affordable(size_t(i))) w.detail = "Not enough money";
             w.chosen = i == chosen_, w.tone = table_.affordable(size_t(i)) ? Tone::Accent : Tone::Bad;
             p.widgets.push_back(std::move(w));
         }

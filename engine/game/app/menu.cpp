@@ -267,7 +267,7 @@ void Menu::build() {
     case MenuPage::Settings:
         title_ = "Settings";
         add(opens("Controls", MenuPage::Controls));
-        add(opens("Sound and subtitles", MenuPage::Sound));
+        add(opens("Sound and text", MenuPage::Sound));
         add(opens("Picture", MenuPage::Picture));
         add(opens("Difficulty", MenuPage::Difficulty, facts_.difficulties[size_t(std::clamp(settings_.difficulty, 0, 3))]));
         break;
@@ -283,13 +283,13 @@ void Menu::build() {
         add(choice("Aim assist", {"Off", "Slight", "Normal", "Strong"}, int(settings_.assist), [](Settings& s, int i) { s.assist = Assist(i); }, "Shots that nearly hit do hit"));
         add(toggle("Left-handed", settings_.leftHanded, [](Settings& s, bool on) { s.leftHanded = on; }, "Move with the right thumb, the buttons are on the left"));
         add(slider("Size of the buttons", settings_.buttonSize, Settings::kSmallest, Settings::kLargest, 0.05f, [](Settings& s, float v) { s.buttonSize = v; }));
+        add(choice("Aiming", {"Usual", "Hold", "Tap"}, int(settings_.aim), [](Settings& s, int i) { s.aim = Press(i); }, "Usual: tap the button on the screen, hold it on a controller"));
+        add(choice("Crouching", {"Tap", "Hold"}, settings_.crouchHolds(), [](Settings& s, int i) { s.crouch = i ? Press::Hold : Press::Usual; }));
         add(toggle("Vibration", settings_.vibration, [](Settings& s, bool on) { s.vibration = on; }, facts_.device == "iPad" ? "Of the controller" : "Of the phone, or of the controller"));
-        add(toggle("Hints", settings_.hints, [](Settings& s, bool on) { s.hints = on; }, "Tells you which button to press when you first need it"));
-        add(toggle("Help after many deaths", settings_.help, [](Settings& s, bool on) { s.help = on; }, "If you die in the same place again and again: more ammo and bandages, later weaker enemies"));
         break;
     }
     case MenuPage::Sound: {
-        title_ = "Sound and subtitles";
+        title_ = "Sound and text";
         const auto volume = [&](const char* name, float Settings::*what) {
             add(slider(name, settings_.*what, 0, 1, 0.05f, [what](Settings& s, float v) { s.*what = v; }));
         };
@@ -298,6 +298,8 @@ void Menu::build() {
         volume("Voices", &Settings::voices);
         volume("Echo", &Settings::echo);
         add(toggle("Subtitles", settings_.subtitles, [](Settings& s, bool on) { s.subtitles = on; }));
+        add(toggle("Hints", settings_.hints, [](Settings& s, bool on) { s.hints = on; }, "Tells you which button to press when you first need it"));
+        add(choice("Size of the text", {"Normal", "Large", "Largest"}, settings_.textSize, [](Settings& s, int i) { s.textSize = i; }, "Subtitles, hints and messages while you play"));
         break;
     }
     case MenuPage::Picture: {
@@ -316,7 +318,7 @@ void Menu::build() {
         add(choice("Skip what walls hide", {"Automatic", "On", "Off"}, int(settings_.walls), [](Settings& s, int i) { s.walls = Walls(i); },
                    "It looks the same. Automatic chooses what is faster on this device"));
         add(slider("Hits and blasts", settings_.senses, 0, 1, 0.1f, [](Settings& s, float v) { s.senses = v; }, "When you are hurt: red edges, blood, blur, heartbeat. 0 is fastest"));
-        add(toggle("Shaking", settings_.shaking, [](Settings& s, bool on) { s.shaking = on; }, "The picture shakes when something explodes or hits you"));
+        add(toggle("Shaking", settings_.shaking, [](Settings& s, bool on) { s.shaking = on; }, facts_.lessMotion ? "Only a little, as Reduce Motion is on in the Settings app" : "The picture shakes when something explodes or hits you"));
         add(toggle("Bodies come apart", settings_.gore, [](Settings& s, bool on) { s.gore = on; }, "By explosions and heavy hits, as in the original. Off: they only fall"));
         add(toggle("Show the frame rate", settings_.showFrameRate, [](Settings& s, bool on) { s.showFrameRate = on; }));
         add(toggle("Repair wrong glass and smoke", settings_.twoPasses, [](Settings& s, bool on) { s.twoPasses = on; },
@@ -336,6 +338,7 @@ void Menu::build() {
             add(std::move(r));
         }
         if (fresh) add(toggle("With the opening", settings_.opening, [](Settings& s, bool on) { s.opening = on; }, "You wake up and ride to the first settlement, about five minutes. Without it you start there."));
+        if (!fresh) add(toggle("Help after many deaths", settings_.help, [](Settings& s, bool on) { s.help = on; }, "If you die in the same place again and again: more ammo and bandages, later weaker enemies"));
         add(text("", fresh ? "It can be changed at any time in the settings." : "The damage changes at once. Enemies change when they next appear."));
         break;
     }
@@ -489,19 +492,20 @@ void Menu::build() {
         rows_.back().enabled = !facts_.playing;
         if (!facts_.credits.empty()) add(opens("Credits", MenuPage::Credits));
         if (!facts_.help.empty()) add(text("Files", facts_.help));
+        const auto pad = [&](const char* buttons, const char* what) { add(text(padWords(buttons, facts_.pad), padWords(what, facts_.pad))); };
         add(heading("Controller, on foot"));
-        add(text("Left stick, right stick", "Move, look. Press the left one to run, the right one to strike."));
-        add(text("Right trigger, left trigger", "Fire, aim"));
-        add(text("A, B, X, Y", "Jump, crouch, reload, use"));
-        add(text("Right shoulder, left shoulder", "Next weapon, throw"));
-        add(text("D-pad", "Up: bandage. Down: previous weapon. Left: next ammo. Right: what to throw. Right while aiming: the turret or other machine used last."));
+        pad("Left stick, right stick", "Move, look. Press the left one to run, the right one to strike.");
+        pad("[RT], [LT]", "Fire, aim");
+        pad("[A], [B], [X], [Y]", "Jump, crouch, reload, use");
+        pad("[RB], [LB]", "Next weapon, throw. Hold [RB] to choose a weapon, something to throw or a gadget with the D-pad or the right stick.");
+        pad("D-pad", "Up: bandage. Down: previous weapon. Left: next ammo. Right: what to throw. Right while aiming: the turret or other machine used last.");
         add(heading("Controller, in a vehicle"));
-        add(text("Right trigger, left trigger", "Drive; brake and go back"));
-        add(text("A, B or X, Y", "Boost, handbrake, get out"));
-        add(text("Right shoulder, left shoulder", "Fire, next weapon"));
-        add(text("D-pad", "Up: back on the wheels. Down: repair. Left: use the mine, shield or such that is chosen, and so does pressing the right stick. Right: choose another."));
+        pad("[RT], [LT]", "Drive; brake and go back");
+        pad("[A], [B] or [X], [Y]", "Boost, handbrake, get out");
+        pad("[RB], [LB]", "Fire, next weapon");
+        pad("D-pad", "Up: back on the wheels. Down: repair. Left: use the mine, shield or such that is chosen, and so does pressing the right stick. Right: choose another.");
         add(heading("Controller, anywhere"));
-        add(text("Menu, Options", "This menu, the inventory. The shoulder buttons change the page."));
+        pad("[Menu], [Options]", "This menu, the inventory. In both, [LB] and [RB] change the page, and the right stick scrolls.");
         break;
     }
     case MenuPage::Questions: {

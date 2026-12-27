@@ -1,6 +1,7 @@
 #import "PanelView.h"
 
 #include <algorithm>
+#include <cmath>
 
 @implementation PanelView {
     UILabel* _title;
@@ -148,6 +149,12 @@
     using rage::app::MenuKey;
     const NSInteger n = NSInteger(_actions.count);
     if (n == 0) return;
+    // Up and down read on where the text is longer than the panel.
+    const CGFloat most = std::max<CGFloat>(0, _scroll.contentSize.height - _scroll.bounds.size.height);
+    if (most > 1 && (key == MenuKey::Up || key == MenuKey::Down)) {
+        const CGFloat now = _scroll.contentOffset.y, to = std::clamp<CGFloat>(now + (key == MenuKey::Up ? -60 : 60), 0, most);
+        if (std::fabs(to - now) > 0.5) return [_scroll setContentOffset:CGPointMake(0, to) animated:NO];
+    }
     if (key == MenuKey::Left || key == MenuKey::Up) _focus = std::max<NSInteger>(0, _focus - 1);
     if (key == MenuKey::Right || key == MenuKey::Down) _focus = std::min(n - 1, _focus + 1);
     [self paintFocus];

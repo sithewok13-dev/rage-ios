@@ -432,6 +432,51 @@ static const NSTimeInterval kPatience = 90;
     [self pressAway:credits];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-credits"];
+    [self lookAtLargeText];
+    [self lookWithAController];
+}
+
+- (void)lookAtLargeText {
+    NSArray* const preview = @[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES" ];
+    for (NSArray<NSString*>* what in @[ @[ @"hint", @"hint" ], @[ @"talk", @"speech" ], @[ @"message", @"message" ] ]) {
+        [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", what[0], @"-RageSettings", @"text_size 200" ]]];
+        XCUIElement* text = _app.staticTexts[what[1]];
+        XCTAssertTrue([text waitForExistenceWithTimeout:kPatience]);
+        [self screenshot:[@"look-large-" stringByAppendingString:what[0]]];
+        [self checkClear:text];
+    }
+    // And one in the usual size, which is in the middle.
+    [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"talk" ]]];
+    XCUIElement* speech = _app.staticTexts[@"speech"];
+    XCTAssertTrue([speech waitForExistenceWithTimeout:kPatience]);
+    [self screenshot:@"look-talk"];
+    [self checkClear:speech];
+}
+
+// No simulator has a controller. The app presses the keys itself, see playScript, and names the buttons as asked.
+- (void)lookWithAController {
+    NSArray* const pad = @[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RagePadKind", @"DualSense" ];
+    [self launch:[pad arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"offer" ]]];
+    XCUIElement* offer = _app.staticTexts[@"offer-text"];
+    XCTAssertTrue([offer waitForExistenceWithTimeout:kPatience]);
+    XCTAssertTrue([offer.label containsString:@"Cross: accept"], @"%@", offer.label);
+    [self screenshot:@"look-pad-offer"];
+
+    [self launch:[pad arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"foot", @"-RagePadKeys", @"weapons,right,down" ]]];
+    XCTAssertTrue([_app.buttons[@"Second weapon"] waitForExistenceWithTimeout:kPatience]);
+    [NSThread sleepForTimeInterval:3];
+    [self screenshot:@"look-pad-weapons"];
+
+    // The dialog is opened by hand, and answered by the controller.
+    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RagePadKeys", @"dialog,accept,back" ]];
+    [self openMenu];
+    XCUIElement* help = _app.buttons[@"Help and log"];
+    for (int i = 0; i < 3 && !help.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    [self pressAway:help];
+    XCUIElement* const feedback = [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Send feedback'"]].firstMatch;
+    [self press:feedback for:_app.alerts.firstMatch];
+    XCTAssertTrue([self within:kPatience comes:^BOOL { return !self->_app.alerts.firstMatch.exists && feedback.isHittable; }]);
+    [self screenshot:@"look-pad-help"];
 }
 
 // From the help and back to it. Only what is on the device is touched: nothing is sent.
