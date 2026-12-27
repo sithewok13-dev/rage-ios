@@ -1106,7 +1106,7 @@ TEST(a_way_without_its_files_says_so) {
     t.press(&GameInput::use);
     t.rig.run(1);
     CHECK(!t.campaign.story().leaving() && !t.game().leaving());
-    CHECK(t.game().hud().text.find("virtualtextures/cave.pages") != std::string::npos);
+    CHECK(t.game().hud().text.find("\nMissing: cave.pages") != std::string::npos);
 }
 
 TEST(a_job_whose_place_is_missing_says_so_when_it_is_taken) {
@@ -1119,7 +1119,7 @@ TEST(a_job_whose_place_is_missing_says_so_when_it_is_taken) {
         CHECK(t.game().lacking("here").empty() && t.game().lacking("nothing").empty() && t.game().lacking("dig").empty() == there);
         t.game().world().applyJob("dig", JobState::Accepted);
         bool said = false;
-        for (int i = 0; i < 40; ++i) t.rig.run(0.5), said |= t.game().hud().text.find("virtualtextures/cave.pages") != std::string::npos;
+        for (int i = 0; i < 40; ++i) t.rig.run(0.5), said |= t.game().hud().text.find("\nMissing: cave.pages") != std::string::npos;
         CHECK(said == !there);
         CHECK(t.game().world().jobs().state("dig") == JobState::Accepted);  // the files may come later
     }
@@ -1135,7 +1135,7 @@ TEST(a_door_to_a_missing_place_says_so_before_one_is_there) {
         bool shown = false;
         for (int i = 0; i < 60; ++i) {
             t.rig.run(0.5);
-            const bool is = t.game().hud().text.find("virtualtextures/cave.pages") != std::string::npos;
+            const bool is = t.game().hud().text.find("\nMissing: cave.pages") != std::string::npos;
             times += is && !shown, shown = is;
         }
         CHECK(times == (near ? 1 : 0) && !t.game().leaving());

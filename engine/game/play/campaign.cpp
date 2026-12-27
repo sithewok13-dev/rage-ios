@@ -150,8 +150,7 @@ std::string Campaign::pagesOf(const std::string& map) {
 std::string Campaign::missingText(const std::string& map, const std::string& file) {
     // The sewers share one file.
     const std::string place = map.find("/sewer_level_") != std::string::npos ? "The sewers are" : "“" + levelTitle(map) + "” is";
-    return place + " not on this device yet. That belongs to " + (inFirstPart(map) ? "the first part" : "the rest") +
-           " of the game. To copy it, choose “Copy more of the game” in the menu. Its file is " + file + ".";
+    return place + " not on this device yet. To copy it, choose “Copy more of the game” in the menu.\nMissing: " + file.substr(file.rfind('/') + 1);
 }
 
 bool Campaign::inFirstPart(const std::string& map) { return map.find("wasteland1/") != std::string::npos || map.find("tracks/") != std::string::npos; }
