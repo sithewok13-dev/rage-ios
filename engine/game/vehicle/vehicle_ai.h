@@ -54,6 +54,7 @@ struct VehicleOrders {
     bool takesDamage = true;
     float speedLimit = 0;               // on its round; 0: none. Inches per second. Taken so: a bomb that kept to it would catch nobody
     int respawns = 0;                   // how often it comes back; negative: always
+    float backFrom = 3000;               // no nearer to him than this
     float respawnMin = 30, respawnMax = 60, startMin = 0, startMax = 0;  // seconds
     bool startActive = true;
     std::string alertSound;
