@@ -745,7 +745,10 @@ TEST(model_follows_the_wheels) {
     }
     VehicleModel model;
     std::string error;
+    m.vertices.resize(3), m.weights.resize(3);
+    for (auto& w : m.weights) w.joints[0] = uint8_t(bars), w.weights[0] = 255;
     CHECK(model.use(m, spec, error));
+    CHECK(model.carries(bars) && !model.carries(root) && !model.carries(-1) && !model.carries(99));
     for (size_t i = 0; i < 4; ++i) CHECK(length(spec.wheels[i].hub - quad().wheels[i].hub) < 0.01f);
 
     Ground g;

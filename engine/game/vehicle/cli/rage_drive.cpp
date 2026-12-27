@@ -28,6 +28,7 @@ const char* kUsage =
     "usage: rage_drive GAMEDIR [options] X,Y,Z X,Y,Z...\n"
     "  --map MAP        default game/wasteland1/wasteland1\n"
     "  --vehicle DEF    entityDef, default vehicle/class1/jetter\n"
+    "  --wear ITEM      armour, a grill or spikes on top of what it comes with, by decl; more than once\n"
     "  --yaw DEG        which way it stands at the first place\n"
     "  --thumb LEVEL    how clumsy the driver is: 0 steady, 1 like a person in a hurry (default 0.5)\n"
     "  --boost          uses the boost on straight roads\n"
@@ -63,6 +64,7 @@ int main(int argc, char** argv) {
     std::string gameDir = argv[1], map = "game/wasteland1/wasteland1", def = "vehicle/class1/jetter", csv, out = ".", wav;
     std::vector<double> shots;
     std::vector<Vec3> places;
+    std::vector<std::string> wear;
     float yaw = 0, thumb = 0.5f, film = 0, side = 0, distance = 0, wild = 0;
     uint32_t seed = 1, width = 960, height = 540;
     bool boost = false;
@@ -71,6 +73,7 @@ int main(int argc, char** argv) {
         auto next = [&] { return i + 1 < argc ? argv[++i] : ""; };
         if (o == "--map") map = next();
         else if (o == "--vehicle") def = next();
+        else if (o == "--wear") wear.push_back(next());
         else if (o == "--yaw") yaw = radians(float(std::atof(next())));
         else if (o == "--thumb") thumb = float(std::atof(next()));
         else if (o == "--wild") wild = float(std::atof(next()));
@@ -108,7 +111,11 @@ int main(int argc, char** argv) {
     DeclLibrary decls = DeclLibrary::fromGame(game);
     VehicleSpec spec;
     VehicleModel model;
-    if (!readVehicleSpec(decls, declReader(game), def, spec, error) || !model.load(game, spec, error)) return stop(error);
+    if (!readVehicleSpec(decls, declReader(game), def, spec, error)) return stop(error);
+    for (const std::string& item : wear)
+        for (std::string& piece : piecesOf(decls, item)) spec.worn.push_back(std::move(piece));
+    dress(decls, spec);
+    if (!model.load(game, spec, error)) return stop(error);
     const double vehicleMs = milliseconds(t0);
     t0 = std::chrono::steady_clock::now();
     std::vector<uint8_t> bytes;

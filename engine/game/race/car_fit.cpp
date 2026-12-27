@@ -1,6 +1,7 @@
 #include "engine/game/race/car_fit.h"
 
 #include <algorithm>
+#include <tuple>
 
 #include "engine/game/race/race_defs.h"
 
@@ -9,7 +10,7 @@ namespace {
 
 using Kind = CarPart::Kind;
 const char* const kGarage = "garage";  // among the extras
-const char* const kLists[CarPart::kKinds] = {"tireUpgrades", "suspensionUpgrades", "boosterUpgrades", "exhaustUpgrades", "themeUpgrades"};
+const char* const kLists[CarPart::kKinds] = {"tireUpgrades", "suspensionUpgrades", "boosterUpgrades", "exhaustUpgrades", "themeUpgrades", "armorUpgrades", "frontGrillUpgrades"};
 const char* const kGarageKeys[] = {"inventory/keys/dunebuster", "inventory/keys/cuprino", "inventory/keys/monarch"};
 const char* const kKeys[] = {"inventory/keys/jetter", "inventory/keys/dunebuster", "inventory/keys/cuprino", "inventory/keys/monarch"};
 
@@ -31,6 +32,10 @@ std::vector<CarPart> carParts(DeclLibrary& decls, const std::string& key) {
             p.kind = Kind(i), p.item = lowerName(item);
             p.name = e->text("displayName"), p.description = e->text("description"), p.icon = lowerName(e->text("icon"));
             p.entityDef = lowerName(e->text("upgradedDef")), p.stage = int(clampf(float(e->number("stage")), 0, 100));
+            for (const auto& [list, into] : {std::pair{"appendDecl", &p.adds}, std::pair{"removeDecl", &p.removes}})
+                for (const std::string& n : e->names(list))
+                    for (std::string& piece : piecesOf(decls, n))
+                        if (into->size() < 64) into->push_back(std::move(piece));
             p.standard = all.size() == first;  // the lists begin with it
             all.push_back(std::move(p));
         }
@@ -72,8 +77,9 @@ const CarPart* Garage::fitted(const std::vector<CarPart>& parts, const std::stri
         if (p.standard) standard = &p;
         if (!p.standard && story.count(p.item) <= 0) continue;
         if (chosen != chosen_.end() && chosen->second == p.item) return &p;
-        // Between two of a stage the one that changes how it drives.
-        if (!best || p.stage > best->stage || (p.stage == best->stage && best->entityDef.empty() && !p.entityDef.empty())) best = &p;
+        // Between two of a stage the one that changes how it drives, then the one with more to it, then the later one.
+        const auto worth = [](const CarPart& c) { return std::tuple(c.stage, !c.standard, !c.entityDef.empty(), c.adds.size()); };
+        if (!best || worth(p) >= worth(*best)) best = &p;
     }
     return kind == Kind::Paint ? standard : best;
 }
@@ -88,7 +94,11 @@ CarFit carFit(DeclLibrary& decls, Story& story, const std::string& key) {
         // The one that it came with is one, though the vehicle's own values do not say so.
         if (p->kind == Kind::Booster) fit.boost = std::max(1, p->stage);
         else if (p->standard) continue;
-        else if (!p->entityDef.empty()) fit.from.emplace_back(p->kind, p->entityDef);
+        else {
+            if (!p->entityDef.empty()) fit.from.emplace_back(p->kind, p->entityDef);
+            fit.adds.insert(fit.adds.end(), p->adds.begin(), p->adds.end()), fit.removes.insert(fit.removes.end(), p->removes.begin(), p->removes.end());
+            if (p->kind == Kind::Grill && !p->adds.empty()) fit.grill = p->adds[0];
+        }
     }
     return fit;
 }
@@ -97,6 +107,19 @@ void applyFit(DeclLibrary& decls, const DeclLibrary::Reader& text, const CarFit&
     for (const auto& [kind, def] : fit.from) {
         if (kind == Kind::Paint) {
             if (const Field* d = decls.find("entitydef", def)) spec.skin = d->text("edit.normalSkin", spec.skin);
+            continue;
+        }
+        if (kind == Kind::Armour) {
+            // The tyres and the engine stay on, whatever that vehicle has. And no armour makes it weaker than it was.
+            std::vector<std::string> worn = wornBy(decls, def);
+            for (const std::string& piece : spec.worn)
+                if (const Field* a = decls.find("vehiclearmor", piece); a && a->text("edit.thirdPersonStatic").empty() && std::find(worn.begin(), worn.end(), piece) == worn.end()) worn.push_back(piece);
+            spec.worn = std::move(worn);
+            const auto stands = [&](const std::string& name) {
+                const Field* d = decls.find("entitydef", name);
+                return d ? d->number("edit.health", 1000) / std::max(0.05, d->number("edit.overallDamageScale", 1)) : 0;
+            };
+            if (stands(def) > stands(spec.entityDef)) spec.hullDef = def;
             continue;
         }
         VehicleSpec other;
@@ -113,6 +136,16 @@ void applyFit(DeclLibrary& decls, const DeclLibrary::Reader& text, const CarFit&
             for (size_t i = 0; i < spec.wheels.size() && i < other.wheels.size(); ++i) spec.wheels[i].up = other.wheels[i].up, spec.wheels[i].down = other.wheels[i].down;
         }
     }
+    const auto off = [&](const std::string& piece) { spec.worn.erase(std::remove(spec.worn.begin(), spec.worn.end(), piece), spec.worn.end()); };
+    for (const std::string& piece : fit.removes) off(piece);
+    for (const std::string& piece : fit.adds) {
+        // One of the lists forgets a tyre that the new one replaces.
+        const size_t end = piece.size() > 8 && piece.compare(piece.size() - 8, 8, "_upgrade") == 0 ? piece.size() - 8 : piece.size();
+        off(piece), off(piece.substr(0, end));
+        spec.worn.push_back(piece);
+    }
+    spec.grill = fit.grill;
+    dress(decls, spec);
     // The first is the one that a vehicle comes with, whatever its level: the better ones count from there. The data has
     // vehicles with the third for a class that only two are sold for.
     if (fit.boost > 0) spec.setBoost(std::max(spec.boostLevel, 1) + fit.boost - 1);

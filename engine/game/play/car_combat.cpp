@@ -19,6 +19,7 @@ constexpr float kPitchHelp = 14 * kPi / 180;               // his weapons go thi
 constexpr float kMissileTurn = 2.6f;                       // radians per second
 constexpr float kMendAfter = 9, kMendRate = 0.035f;        // it recovers by itself: seconds without a hit; share per second
 constexpr float kBumpFrom = 170, kBumpDamage = 0.32f;      // speed that does not hurt yet; damage for what is above
+constexpr float kSpikeReach = 45, kSpikeLeast = 1, kSpikeMost = 3;  // inches; damage/vehicle/spikes
 constexpr float kOnFoot = 0.25f;                           // factor on what guns of vehicles do to someone on foot
 constexpr float kRunOver = 40;                             // the most that one does who drives into somebody on foot
 constexpr float kFootHurt = 30, kFootPeace = 8;            // so much from vehicles at a time, on foot, and then seconds without
@@ -238,8 +239,7 @@ public:
         const Vec3 at = segmentHits(v, from, v.middle(), along) ? lerp(from, v.middle(), along) : v.middle();
         std::vector<VehicleHull::Piece> lost;
         hull_.hit(toLocal(v, at), amount * toughness_, &lost);
-        shed(g, v, lost);
-        sinceHurt_ = 0;
+        shed(g, v, lost), sinceHurt_ = 0;
         if (g.looks(0, 1) < 0.35f) spark(g, at, normalize(v.middle() - from));
         if (hull_.wrecked()) {
             g.log("the player's vehicle is a wreck");
@@ -251,7 +251,7 @@ public:
     }
     void hud(const Game& g, HudState& h) override {
         if (!g.driving() || !const_cast<Game&>(g).car()) return;
-        h.vehicleHealth = hull_.health, h.vehicleMaxHealth = hull_.maxHealth;
+        h.vehicleHealth = hull_.health + hull_.armour(), h.vehicleMaxHealth = hull_.maxHealth + hull_.fullArmour();
         if (racing_) h.repairs = arms_.repairs;
         else for (const char* r : kRepairs) h.repairs += g.inventory().count(r);
         const VehicleWeaponDef* w = guns_.main();
@@ -283,7 +283,7 @@ public:
         for (const Racer& r : rivals) {
             Driver d;
             d.entity = r.entity, d.name = r.name, d.car = r.car, d.rounds = arms.rivalRounds;
-            d.hull = d.fresh = readHull(decls, r.car->kind->spec.entityDef, r.car->kind->model.body().def, r.car->kind->model.body().skeleton);
+            d.hull = d.fresh = readHull(decls, r.car->kind->spec, r.car->kind->model.body().def, r.car->kind->model.body().skeleton);
             std::vector<VehicleWeaponDef> guns;
             VehicleWeaponDef w;
             for (const std::string& n : arms.rivalWeapons)
@@ -298,7 +298,7 @@ public:
     bool wrecked(size_t racer) const override { return racer == 0 ? out_ : racer <= racers_.size() && racers_[racer - 1].out; }
     void whole(size_t racer) override {
         if (racer == 0) hull_.repair(), out_ = false, kind_ = nullptr, spared_ = 3, arms_.rounds = std::max(arms_.rounds, full_ / 2);
-        else if (racer <= racers_.size()) racers_[racer - 1].hull = racers_[racer - 1].fresh, racers_[racer - 1].out = false, racers_[racer - 1].rounds = std::max(racers_[racer - 1].rounds, arms_.rivalRounds / 2);
+        else if (racer <= racers_.size()) racers_[racer - 1].hull = racers_[racer - 1].fresh, racers_[racer - 1].car->vehicle.setLost({}), racers_[racer - 1].out = false, racers_[racer - 1].rounds = std::max(racers_[racer - 1].rounds, arms_.rivalRounds / 2);
     }
     void reload(size_t racer, const std::string& ammo, int rounds) override {
         if (racer > racers_.size() || (!ammo.empty() && !sameName(ammo, arms_.ammo))) return;
@@ -536,7 +536,7 @@ private:
     void arm(Game& g, Rider& r) {
         DeclLibrary& decls = *g.assets().decls;
         const std::string& def = r.brain.orders().vehicleDef;
-        r.hull = readHull(decls, def, r.car.kind->model.body().def, r.car.kind->model.body().skeleton);
+        r.hull = readHull(decls, r.car.kind->spec, r.car.kind->model.body().def, r.car.kind->model.body().skeleton);
         r.rewards = killRewards(decls, def);
         std::vector<VehicleWeaponDef> guns;
         VehicleWeaponDef w;
@@ -944,13 +944,13 @@ private:
         if (car->kind != kind_) {
             const bool first = !kind_;
             kind_ = car->kind;
-            const std::string& def = car->vehicle.spec().entityDef;
-            hull_ = readHull(decls, def, kind_->model.body().def, kind_->model.body().skeleton);
+            hull_ = readHull(decls, kind_->spec, kind_->model.body().def, kind_->model.body().skeleton);
             if (first && savedKind_ == kind_->key && savedHealth_ > 0) hull_.health = std::min(savedHealth_, hull_.maxHealth);
-            const Field* f = decls.find("entitydef", def);
+            const Field* f = decls.find("entitydef", kind_->spec.hullDef.empty() ? kind_->spec.entityDef : kind_->spec.hullDef);
             toughness_ = f ? clampf(float(f->number("edit.overallDamageScale", 1)), 0.05f, 5) : 1;
             armed_ = "?";
         }
+        car->vehicle.setLost(hull_.gone);
         if (ticks_ % 15 == 1 || armed_ == "?") outfit(g, decls);
         if (sinceHurt_ > kMendAfter && !hull_.wrecked()) hull_.health = std::min(hull_.maxHealth, hull_.health + hull_.maxHealth * kMendRate * kDt);
         const float left = hull_.health / std::max(1.0f, hull_.maxHealth);
@@ -962,8 +962,8 @@ private:
         const bool here = alive && g.driving() && g.phase() == Game::Phase::Playing && !(racing_ && (out_ || held_));
         const bool heal = in.heal && !healHeld_, next = (in.nextWeapon || in.previousWeapon) && !nextHeld_;
         healHeld_ = in.heal, nextHeld_ = in.nextWeapon || in.previousWeapon;
-        if (here && heal && racing_ && arms_.repairs > 0 && hull_.health < hull_.maxHealth) --arms_.repairs, hull_.repair(), g.log("repaired in the race");
-        else if (here && heal && hull_.health < hull_.maxHealth && !racing_)
+        if (here && heal && racing_ && arms_.repairs > 0 && hull_.damaged()) --arms_.repairs, hull_.repair(), g.log("repaired in the race");
+        else if (here && heal && hull_.damaged() && !racing_)
             for (const char* item : kRepairs)
                 if (g.spend(item, 1)) {
                     hull_.repair();
@@ -1137,7 +1137,7 @@ private:
         std::vector<VehicleHull::Piece> lost;
         if (all) d.hull.blast(damage, &lost);
         else d.hull.hit(toLocal(d.car->vehicle, at), damage, &lost);
-        shed(g, d.car->vehicle, lost);
+        shed(g, d.car->vehicle, lost), d.car->vehicle.setLost(d.hull.gone);
         const bool own = by == g.world().player();
         if (own) g.markHit(d.hull.wrecked());
         if (!d.hull.wrecked()) return;
@@ -1163,7 +1163,7 @@ private:
         damage *= std::max(0.05f, o.damageTakenScale);
         if (all) r.hull.blast(damage, &lost);
         else r.hull.hit(toLocal(r.car.vehicle, at), damage, &lost);
-        shed(g, r.car.vehicle, lost);
+        shed(g, r.car.vehicle, lost), r.car.vehicle.setLost(r.hull.gone);
         if (own) g.markHit(r.hull.wrecked());
         if (r.hull.wrecked()) wreck(g, r, by);
     }
@@ -1178,10 +1178,10 @@ private:
         if (own) g.deed("RAGE_STAT_VEHICLE_KILLS");
         r.state = Foe::State::Wreck, r.since = bomb ? kWreckFor : 0;  // of a bomb nothing is left
         g.log("vehicle " + r.name + " is a wreck");
-        std::vector<VehicleHull::Piece> lost = std::move(r.hull.pieces);
-        r.hull.pieces.clear();
+        std::vector<VehicleHull::Piece> lost;
+        r.hull.strip(&lost);
         if (lost.size() > 6) lost.resize(6);
-        shed(g, v, lost);
+        shed(g, v, lost), v.setLost(r.hull.gone);
         burst(g, v);
         v.shove(v.middle() + v.forward() * 25, {g.random(-60, 60), g.random(-60, 60), 330});
         // A bomb does what it was made for; the others only frighten.
@@ -1231,6 +1231,7 @@ private:
                     wreck(g, r, kNoEntity);
                     continue;
                 }
+                slash(g, r, *mine, c.at);
                 if (c.speed < kBumpFrom || r.sinceBump < 0.4f) continue;
                 r.sinceBump = 0;
                 r.brain.touched();
@@ -1257,6 +1258,19 @@ private:
                 if (d < 22 && dot(v.velocity(), g.playerFeet() - v.position()) > 0) r.sinceBump = 0, hurtWalker(g, std::min(kRunOver, length(v.velocity()) * 0.06f), v.middle(), r.entity);
             }
         }
+    }
+
+    // The spikes on his wheels cut whoever they touch for as long as they do. The data has 1 to 3 for it, past all armour;
+    // that this is for each spike and a sixtieth of a second is our guess.
+    void slash(Game& g, Rider& r, const Game::Car& mine, Vec3 at) {
+        if (!r.brain.orders().takesDamage || r.hull.wrecked()) return;
+        int touching = 0;
+        const Vec3 local = toLocal(mine.vehicle, at);
+        for (const VehicleHull::Piece& p : hull_.pieces) touching += p.spike && length(p.at - local) < kSpikeReach;
+        if (!touching) return;
+        r.hull.health = std::max(0.0f, r.hull.health - float(touching) * g.random(kSpikeLeast, kSpikeMost));
+        if (ticks_ % 6 == 0) spark(g, at, normalize(r.car.vehicle.middle() - at)), g.markHit(r.hull.wrecked());
+        if (r.hull.wrecked()) wreck(g, r, g.world().player());
     }
 
     // ---- What it looks like.
@@ -1304,6 +1318,7 @@ private:
             return it == a.props.end() ? kNone : it->second;
         };
         for (const VehicleHull::Piece& p : hull.pieces) {
+            if (model.carries(p.part)) continue;  // it is drawn with the body
             const uint32_t mesh = prop(p.model);
             const int joint = s.find(p.joint);
             if (mesh == kNone || joint < 0) continue;
@@ -1376,7 +1391,7 @@ std::set<std::string> vehicleGear(DeclLibrary& decls, const GameAssets& assets, 
             if (!m.empty()) out.insert(lowerName(m));
     };
     const auto vehicle = [&](const GameAssets::Car& c) {
-        for (const std::string& m : armourModels(decls, c.spec.entityDef)) out.insert(lowerName(m));
+        for (const std::string& m : armourModels(decls, c.spec)) out.insert(lowerName(m));
         for (const std::string& w : startingWeapons(decls, c.spec.entityDef)) weapon(w);
     };
     const auto own = [&](const GameAssets::Car& c) {

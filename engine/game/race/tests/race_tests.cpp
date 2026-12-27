@@ -435,6 +435,57 @@ TEST(parts_are_fitted_and_kept) {
     CHECK(carFit(d, *t.story, kBuggy).boost == 3 && !raceTicket(d, *t.story));
 }
 
+// Armour, a grill and spikes: on the vehicle, and of the body only the joints of what is on it are to be seen.
+TEST(what_is_bolted_on_goes_by_the_garage) {
+    Track t;
+    const auto piece = [&](const std::string& n, const std::string& more = "thirdPersonStatic = \"a.lwo\";") {
+        t.files["vehiclearmor/inventory/vehiclearmor/" + n] = "{ edit = { vehicleJointName = \"j_" + n + "\"; " + more + " } }";
+    };
+    for (const char* n : {"door", "plate", "bumper", "ram", "skull", "spike"}) piece(n);
+    piece("ram", "thirdPersonStatic = \"a.lwo\"; childItem = { num = 1; item[0] = \"inventory/vehiclearmor/skull\"; }");
+    piece("tyre", ""), piece("tyre_upgrade", "");
+    const auto item = [](int i, const std::string& key, const std::string& n) { return "item[" + std::to_string(i) + "] = { " + key + " = \"inventory/vehiclearmor/" + n + "\"; } "; };
+    t.files["vehiclearmorkit/inventory/vehiclearmor/kit"] = "{ edit = { armorItemDecls = { num = 2; item[0] = \"inventory/vehiclearmor/plate\"; item[1] = \"inventory/vehiclearmor/bumper\"; } } }";
+    std::string all = "detachableItemsBaseList = { num = 8; ";
+    int k = 0;
+    for (const char* n : {"door", "kit", "bumper", "ram", "skull", "spike", "tyre", "tyre_upgrade"}) all += item(k++, "decl", n);
+    t.files["entitydef/vehicle/class2/plated"] = "{ edit = { health = 500; overallDamageScale = 0.7; " + all + "} startingInventory = { num = 2; " + item(0, "inventoryDecl", "door") + item(1, "inventoryDecl", "tyre") + "} } }";
+    t.files["entitydef/vehicle/class2/thick"] = "{ edit = { health = 600; startingInventory = { num = 1; " + item(0, "inventoryDecl", "kit") + "} } }";
+    t.files["entitydef/vehicle/class2/thicker"] = "{ edit = { health = 1000; startingInventory = { num = 1; " + item(0, "inventoryDecl", "kit") + "} } }";
+    const auto list = [](const std::string& n, std::vector<std::string> v) {
+        std::string s = n + " = { num = " + std::to_string(v.size()) + "; ";
+        for (size_t i = 0; i < v.size(); ++i) s += "item[" + std::to_string(i) + "] = \"" + v[i] + "\"; ";
+        return s + "} ";
+    };
+    const std::string at = "inventory/vehiclearmor/";
+    t.files["key/inventory/keys/plated"] = "{ edit = { vehicleDef = \"vehicle/class2/plated\"; validUpgradeLists = { " + list("armorUpgrades", {"up/plain", "up/thick", "up/thicker"}) +
+                                           list("frontGrillUpgrades", {"up/none", "up/hammer", "up/magnum"}) + list("tireUpgrades", {"up/tyres", "up/spiked"}) + "} } }";
+    for (const char* n : {"plain", "none", "tyres"}) t.files[std::string("vehicleupgrade/up/") + n] = "{ edit = { } }";
+    t.files["vehicleupgrade/up/thick"] = "{ edit = { stage = 1; upgradedDef = \"vehicle/class2/thick\"; } }";
+    t.files["vehicleupgrade/up/thicker"] = "{ edit = { stage = 2; upgradedDef = \"vehicle/class2/thicker\"; } }";
+    t.files["vehicleupgrade/up/hammer"] = "{ edit = { stage = 1; " + list("appendDecl", {at + "bumper"}) + "} }";
+    t.files["vehicleupgrade/up/magnum"] = "{ edit = { stage = 1; " + list("appendDecl", {at + "ram"}) + "} }";
+    t.files["vehicleupgrade/up/spiked"] = "{ edit = { stage = 1; " + list("appendDecl", {at + "tyre_upgrade", at + "spike"}) + "} }";  // forgets to take off the old one
+    DeclLibrary& d = *t.assets.decls;
+    const auto fitted = [&] {
+        VehicleSpec s = onWheels("vehicle/class2/plated");
+        s.worn = wornBy(d, s.entityDef), dress(d, s);
+        applyFit(d, nullptr, carFit(d, *t.story, "inventory/keys/plated"), s);
+        for (std::string& n : s.worn) n = n.substr(at.size());
+        std::sort(s.worn.begin(), s.worn.end()), std::sort(s.bare.begin(), s.bare.end());
+        return s;
+    };
+    using Names = std::vector<std::string>;
+    CHECK(fitted().worn == (Names{"door", "tyre"}) && fitted().hullDef.empty() && fitted().grill.empty());
+    CHECK(fitted().bare == (Names{"j_bumper", "j_plate", "j_ram", "j_skull", "j_spike", "j_tyre_upgrade"}));
+    for (const char* n : {"up/thick", "up/hammer", "up/spiked"}) t.files[std::string("inventoryitem/") + n] = "{ edit = { } }", t.story->give(n, 1);
+    // The kit in place of the door, no matter that its vehicle has no tyres and would stand less than this one does.
+    CHECK(fitted().worn == (Names{"bumper", "plate", "spike", "tyre_upgrade"}) && fitted().hullDef.empty() && fitted().grill == at + "bumper");
+    CHECK(fitted().bare == (Names{"j_door", "j_ram", "j_skull", "j_tyre"}));
+    for (const char* n : {"up/thicker", "up/magnum"}) t.files[std::string("inventoryitem/") + n] = "{ edit = { } }", t.story->give(n, 1);
+    CHECK(fitted().worn == (Names{"bumper", "plate", "ram", "skull", "spike", "tyre_upgrade"}) && fitted().hullDef == "vehicle/class2/thicker" && fitted().grill == at + "ram");
+}
+
 TEST(the_result_fits_the_smallest_phone) {
     RaceResult r;
     r.track = "track", r.kind = "kind", r.place = 1, r.seconds = 100, r.bestLap = 30, r.certificates = 5, r.prizes = {"a cup"};

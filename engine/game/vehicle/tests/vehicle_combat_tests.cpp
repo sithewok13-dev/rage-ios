@@ -205,9 +205,11 @@ TEST(armour_takes_what_hits_it) {
     AnimatedModel m;
     m.skeleton.names.push_back("origin"), m.skeleton.parents.push_back(-1);
     m.skeleton.bind.resize(1), m.skeleton.inverseBind.resize(1);
+    VehicleSpec foe;
+    foe.entityDef = "vehicle/foe";
     m.def.tags.push_back({"ram.lwo", "detachable", "origin", {{}, {90, 0, 20}}});
-    CHECK(armourModels(d.library, "vehicle/foe") == (std::vector<std::string>{"ram.lwo", "nowhere.lwo"}));
-    VehicleHull h = readHull(d.library, "vehicle/foe", m.def, m.skeleton);
+    CHECK(armourModels(d.library, foe) == (std::vector<std::string>{"ram.lwo", "nowhere.lwo"}));
+    VehicleHull h = readHull(d.library, foe, m.def, m.skeleton);
     CHECK_NEAR(h.health, 2000, 1e-5);
     CHECK(h.pieces.size() == 1);  // the other has no place on this model
     CHECK_NEAR(h.pieces[0].at.x, 90, 1e-4);
@@ -227,6 +229,45 @@ TEST(armour_takes_what_hits_it) {
     const std::vector<KillReward> r = killRewards(d.library, "vehicle/foe");
     CHECK(r.size() == 1 && r[0].item == "inventory/jobitems/proof" && r[0].job == "jobs/hunt" && r[0].count == 1);
     CHECK(killRewards(d.library, "vehicle/none").empty());
+}
+
+TEST(the_ram_comes_off_last_and_a_repair_brings_everything_back) {
+    Decls d;
+    AnimatedModel m;
+    for (const char* n : {"origin", "left_spike", "right_spike"}) {
+        m.skeleton.names.push_back(n), m.skeleton.parents.push_back(m.skeleton.parents.empty() ? -1 : 0);
+        JointPose p;
+        if (m.skeleton.parents.size() > 1) p.translation = {0, m.skeleton.parents.size() == 2 ? 40.0f : -40.0f, 10};
+        m.skeleton.bind.push_back(p);
+    }
+    m.skeleton.inverseBind.resize(3);
+    m.def.tags.push_back({"ram.lwo", "detachable", "origin", {{}, {90, 0, 20}}}), m.def.tags.push_back({"plate.lwo", "detachable", "origin", {{}, {70, 0, 20}}});
+    m.def.tags.push_back({"hub.lwo", "one", "left_spike", {}}), m.def.tags.push_back({"hub.lwo", "two", "right_spike", {}});
+    const std::string at = "inventory/vehiclearmor/";
+    d.files["vehiclearmor/" + at + "ram"] = "{ edit = { thirdPersonStatic = \"ram.lwo\"; count = 250; damageItemLast = true; } }";
+    d.files["vehiclearmor/" + at + "plate"] = "{ edit = { thirdPersonStatic = \"plate.lwo\"; count = 100; } }";
+    d.files["vehiclearmor/" + at + "left"] = "{ edit = { thirdPersonStatic = \"hub.lwo\"; count = 250; damageItemLast = true; isSpike = true; vehicleJointName = \"left_spike\"; } }";
+    d.files["vehiclearmor/" + at + "right"] = "{ edit = { thirdPersonStatic = \"hub.lwo\"; count = 250; damageItemLast = true; isSpike = true; vehicleJointName = \"right_spike\"; } }";
+    VehicleSpec s;
+    s.entityDef = "vehicle/foe", s.grill = at + "ram", s.worn = {at + "ram", at + "plate", at + "left", at + "right"};
+    VehicleHull h = readHull(d.library, s, m.def, m.skeleton);
+    CHECK(h.pieces.size() == 4 && h.pieces[0].scale == 2 && !h.damaged());
+    CHECK_NEAR(h.pieces[2].at.y, 40, 1e-4);
+    CHECK_NEAR(h.pieces[3].at.y, -40, 1e-4);
+    CHECK(h.pieces[3].spike && h.pieces[3].part == 2 && h.pieces[0].part == -1);
+    h.hit({90, 0, 20}, 60);  // nearer to the ram, but the plate is within reach
+    CHECK(h.pieces[0].left == 250 && h.pieces[1].left == 40 && h.damaged());
+    h.hit({90, 0, 20}, 60);
+    CHECK(h.pieces.size() == 3 && h.health == 1980);
+    h.hit({90, 0, 20}, 60);
+    CHECK(h.pieces[0].left == 190 && h.gone.empty());
+    h.hit({0, -40, 10}, 250);
+    CHECK(h.gone == std::vector<int>{2} && h.armour() == 440 && h.fullArmour() == 850);
+    h.repair();
+    CHECK(!h.damaged() && h.gone.empty() && h.pieces.size() == 4);
+    std::vector<VehicleHull::Piece> lost;
+    h.strip(&lost);
+    CHECK(lost.size() == 4 && h.pieces.empty() && h.gone.size() == 2);
 }
 
 TEST(shots_meet_a_vehicle_where_it_stands) {

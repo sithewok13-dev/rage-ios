@@ -72,25 +72,37 @@ public:
     struct Piece {
         std::string item, model;  // the decl and the static model
         std::string joint;
+        int part = -1;            // the joint of the body that has it, too
         RigidTransform offset;    // from that joint
         Vec3 at;                  // in the space of the vehicle, at rest
         float left = 0;           // what it still stands
         float scale = 1;          // of the damage it does by ramming, for rams
+        bool last = false;        // only takes what no other piece near by does
+        bool spike = false;       // it slashes whoever is beside it
     };
     float health = 0, maxHealth = 0;
     std::vector<Piece> pieces;  // that are still on it
+    std::vector<Piece> whole;   // that were at first
+    std::vector<int> gone;      // Piece::part of the others
 
-    void repair() { health = maxHealth; }
+    void repair();  // all of it, with the pieces
+    void strip(std::vector<Piece>* lost = nullptr);
+    float armour() const;      // what the pieces still stand together
+    float fullArmour() const;  // and stood at first
+    bool damaged() const { return health < maxHealth || pieces.size() < whole.size() || armour() < fullArmour(); }
     bool wrecked() const { return health <= 0; }
     // `at` in the space of the vehicle. Pieces that come off go to `lost`, if that is not null.
     void hit(Vec3 at, float damage, std::vector<Piece>* lost = nullptr);
     void blast(float damage, std::vector<Piece>* lost = nullptr);  // on all of it
+
+private:
+    void wear(size_t piece, float damage, std::vector<Piece>* lost);
 };
-// Reads `health` and the armour in `startingInventory` of a vehicle's entityDef. `model` has the tags for the pieces;
+// Reads `health` of a vehicle's entityDef and the armour it wears. `model` has the tags for the pieces;
 // those without one are left out.
-VehicleHull readHull(DeclLibrary& decls, const std::string& entityDef, const Md6Def& model, const Skeleton& skeleton);
+VehicleHull readHull(DeclLibrary& decls, const VehicleSpec& spec, const Md6Def& model, const Skeleton& skeleton);
 // The static models of all that armour, for whoever loads them.
-std::vector<std::string> armourModels(DeclLibrary& decls, const std::string& entityDef);
+std::vector<std::string> armourModels(DeclLibrary& decls, const VehicleSpec& spec);
 
 // Something for killing it, if the job is under way: `playerRewardsForKilling`.
 struct KillReward {
