@@ -773,6 +773,8 @@ private:
     std::vector<Vec3> wayOut_;   // corners still ahead, out of a trailer or the like
     WayOutSearch outSearch_;     // for the next ones
     uint64_t searchOut_ = 0;     // not again before this tick
+    uint64_t walledUntil_ = 0;  // near this place it takes more than a wall to look for a way round
+    Vec3 walledAt_;
     VainTries tries_;            // to get on, on foot in open country
     ArrowSway sway_;
     void watchArrow();
