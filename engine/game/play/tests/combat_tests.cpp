@@ -3,6 +3,7 @@
 #include "engine/game/play/loot.h"
 #include "engine/game/play/projectile.h"
 #include "engine/game/play/tests/clips.h"
+#include "engine/game/play/tests/floor.h"
 #include "engine/game/play/tests/rig.h"
 
 using namespace rage;
@@ -812,6 +813,29 @@ TEST(a_careless_step_does_not_cost_the_way) {
     };
     CHECK(step() > 700 && step() > 700 && fell == 2);
     CHECK(std::fabs(step() + 600) < 50);  // but not for ever: then to where he was before
+}
+
+// Who begins beside a fire, as after loading, and goes into it time and again: back to a start of the level only if something leads on from there.
+TEST(a_start_that_is_shut_off_is_no_way_back) {
+    for (const bool shut : {false, true}) {
+        Rig r;
+        r.files["damage/doom"] = "{ edit = { maxDamage = 500; } }";
+        r.assets.nav = floorTo(1000);
+        const auto was = r.assets.shapes;
+        r.assets.shapes = [was](const std::string& name) -> std::shared_ptr<const SolidShape> { return name == "test/gate" ? makeShape(boxes({{{-20, -600, 0}, {20, 600, 200}, 0x1}})) : was(name); };
+        CHECK(r.start(entity("here", "idPlayerStart", at(0, 0, 1)) + entity("begin", "idPlayerStart", at(-800, 0, 1)) + (shut ? entity("gate", "idMover", at(-400, 0, 0) + "clipModelInfo = { clipModelName = \"test/gate\"; }") : "") +
+                      entity("doom", "idTrigger_Hurt", at(300, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } damageDecl = \"doom\"; triggerOnce = false; wait = 0.1;")));
+        r.run(1);
+        CHECK(std::fabs(r.game->playerFeet().x) < 5);
+        for (int i = 0; i < 4 && r.game->playerFeet().x > -100; ++i) {
+            GameInput in;
+            in.forward = 1;
+            for (int k = 0; k < 80 && r.game->phase() != Game::Phase::Dead; ++k) r.run(0.1, in);
+            CHECK(r.game->phase() == Game::Phase::Dead);
+            r.game->respawn();
+        }
+        CHECK(std::fabs(r.game->playerFeet().x + (shut ? 0 : 800)) < 50);
+    }
 }
 
 // Nor one in the middle of something that kills at once; but a fight that goes on there is no reason to leave it.

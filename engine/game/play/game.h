@@ -650,7 +650,7 @@ private:
     void checkpoint();
     EntityId carrierOf(EntityId part) const;
     bool wakeOn(EntityId lift);
-    void leaveDeadlyPlace();
+    void leaveDeadlyPlace(bool astray = true);  // no: he could stand there, and went to his death himself
     void addPassages();
     const Entity* gateAhead();
     const Entity* liftTo(Vec3 goal, float& least, const Vec3* car = nullptr) const;  // `car`: from where it can be driven to

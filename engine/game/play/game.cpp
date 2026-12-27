@@ -1363,7 +1363,7 @@ bool Game::wakeOn(EntityId lift) {
 }
 
 // Rather to where he was before, than to a start of the level: that may be far back, behind a lift that has gone since.
-void Game::leaveDeadlyPlace() {
+void Game::leaveDeadlyPlace(bool astray) {
     deadlyPlace_ = 0;
     const Vec3 bad = safePlace_;
     while (!earlier_.empty()) {
@@ -1376,6 +1376,15 @@ void Game::leaveDeadlyPlace() {
     const Entity* start = nullptr;
     for (const Entity& e : world_->entities())
         if (e.present() && e.className == "idPlayerStart" && lengthSq(e.origin - bad) > 50 * 50 && (!start || lengthSq(e.origin - bad) < lengthSq(start->origin - bad))) start = &e;
+    // Nor to a start that nothing leads on from any more, if he went into the danger by himself and can leave it alone.
+    if (start && !astray && !assets_.nav.empty()) {
+        const std::vector<Aabb> boxes = solids_->obstacles(Mover::Player);
+        NavOptions now;
+        now.maxDrop = 320, now.obstacles = boxes.data(), now.obstacleCount = boxes.size();
+        NavScratch scratch;
+        NavPath path;
+        if (!assets_.nav.findPath(start->origin, bad, now, scratch, path) || !path.complete) return log("stays where it is deadly: nothing leads here from the start");
+    }
     if (start) safePlace_ = start->origin, safeYaw_ = std::atan2(start->axis.x.y, start->axis.x.x), safeOn_ = kNoEntity, log("nowhere to stand there");
 }
 
@@ -1423,7 +1432,7 @@ void Game::respawn() {
         return;
     }
     // Whoever came back only to die there again, and by nobody's hand, would do so for ever. A careless step beside an abyss is no reason yet.
-    if (deadlyPlace_ >= kDeadly) leaveDeadlyPlace();
+    if (deadlyPlace_ >= kDeadly) leaveDeadlyPlace(!stirred_);
     // Nor where the floor was only there for a while, as over the shaft of a lift.
     const auto floorThere = [&] {
         const Entity* const on = world_->get(safeOn_);
