@@ -32,6 +32,7 @@
 #include "engine/formats/rage_level.h"
 #include "engine/game/app/feedback.h"
 #include "engine/game/app/first_start.h"
+#include "engine/game/app/news.h"
 #include "engine/game/app/menu_facts.h"
 #include "engine/game/app/stuck.h"
 #include "engine/game/race/race_part.h"
@@ -536,6 +537,7 @@ static const char* heatName() {
 // happens once at most. Another version of the app or of iOS may do better and starts afresh.
 static NSString* const kOnePassFailed = @"RageOnePassFailed";
 static NSString* const kOnePassTrial = @"RageOnePassTrial";
+static NSString* const kNewsRead = @"RageNewsRead";  // see newsKey
 
 static NSString* onePassVersion() {
     // The version's number is always the same; the date of the program is not.
@@ -1037,6 +1039,7 @@ static NSString* onePassVersion() {
     f.measurements = Diagnostics.overlay;
     f.device = deviceWord();
     f.version = Diagnostics.version.UTF8String, f.copied = _copied;
+    f.news = [self newsWaiting];
     if (UIScreen* screen = self.view.window.windowScene.screen) f.displayRate = int(screen.maximumFramesPerSecond);
     f.controller = [self gamepad] != nil;
     if (!f.playing && [Diagnostics endedBadly]) f.notice = [@"The app ended unexpectedly last time. " stringByAppendingString:[Diagnostics lastEnd] ?: @""].UTF8String;
@@ -1048,6 +1051,21 @@ static NSString* onePassVersion() {
     if (_menuView.hidden) return;
     _menuView.menu.update([self facts]);
     [_menuView refresh];
+}
+
+// Only for somebody who has played an earlier version: whoever is new here has no use for it.
+- (BOOL)newsWaiting {
+    NSUserDefaults* kept = NSUserDefaults.standardUserDefaults;
+    NSString* const read = [kept stringForKey:kNewsRead];
+    if (!read && ![kept objectForKey:@"RageLastSlot"]) {
+        [self newsRead];
+        return NO;
+    }
+    return ![str(app::newsKey()) isEqualToString:read ?: @""];
+}
+
+- (void)newsRead {
+    [NSUserDefaults.standardUserDefaults setObject:str(app::newsKey()) forKey:kNewsRead];
 }
 
 - (void)forgetCopy {
@@ -1108,6 +1126,9 @@ static NSString* onePassVersion() {
         return [self refreshMenu];
     case Do::CheckFiles: return [self checkFolder];
     case Do::CopyMore: return [self chooseGameFolder];
+    case Do::NewsRead:
+        [self newsRead];
+        return [self refreshMenu];
     case Do::CopyVersion:
         UIPasteboard.generalPasteboard.string = Diagnostics.version;
         [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(forgetCopy) object:nil];

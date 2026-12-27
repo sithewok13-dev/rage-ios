@@ -408,6 +408,11 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([version waitForExistenceWithTimeout:kPatience]);
     [self screenshot:@"look-help"];
     [version tap];
+    // The app was not updated here, so these wait in the help only.
+    [self pressAway:[_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'New in this version'"]].firstMatch];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-news"];
+    [self press:_app.buttons[@"Back"] for:version];
     [self pressAway:[_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Getting started'"]].firstMatch];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-guide"];
@@ -510,7 +515,9 @@ static const NSTimeInterval kPatience = 90;
     [self goHome];
     [NSThread sleepForTimeInterval:1];
     [_app terminate];
-    [self launch:start];
+    // As after an update: what is new was not read yet.
+    [self launch:[start arrayByAddingObjectsFromArray:@[ @"-RageNewsRead", @"older" ]]];
+    [self rowOf:@"New in this version"];
     XCUIElement* const on = [self rowOf:@"Continue"];
     [self screenshot:@"look-continue"];
     [self pressAway:on];
