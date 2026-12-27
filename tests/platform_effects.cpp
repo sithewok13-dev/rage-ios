@@ -161,6 +161,26 @@ TEST(water_moves_and_mirrors) {
     CHECK(std::isfinite(shadeWater(m, env, {1, 2, 3}, {1, 2, 3}, 5).x));  // the eye in the surface
 }
 
+TEST(water_does_not_jump_when_the_time_begins_again) {
+    CHECK(pictureTime(5) == 5 && pictureTime(kPictureSeconds) == 0 && pictureTime(36000.25) == 0.25f);
+    Material m;
+    m.water = 2, m.baseColor = {0.1f, 0.1f, 0.05f, 0.6f}, m.reflection = {0.4f, 0.5f, 0.6f};
+    Environment env;
+    WaterPlace textured;
+    textured.churns = 0.3f, textured.foam = 1;
+    textured.texture = [](Vec2 uv, float) {  // repeats after 1
+        const float a = std::sin(uv.x * 2 * kPi), b = std::cos(uv.y * 2 * kPi);
+        return Vec4{0.5f + 0.3f * a, 0.5f + 0.3f * b, 0.5f + 0.4f * a * b, 0.5f + 0.3f * b};
+    };
+    // One step over the end is not more than any other one.
+    for (const WaterPlace& p : {WaterPlace(), textured})
+        for (int i = 0; i < 40; ++i) {
+            const Vec3 at{float(i) * 0.37f, float(i) * 0.11f, 0};
+            const Vec4 before = shadeWater(m, env, at, {0, 0, 1}, float(kPictureSeconds), p), after = shadeWater(m, env, at, {0, 0, 1}, 0, p);
+            CHECK_NEAR(before.x, after.x, 2e-3f); CHECK_NEAR(before.z, after.z, 2e-3f); CHECK_NEAR(before.w, after.w, 2e-3f);
+        }
+}
+
 TEST(water_shows_foam_and_rings_where_they_are) {
     Material m;
     m.water = 100, m.baseColor = {0.05f, 0.05f, 0.05f, 0.7f}, m.reflection = {0.4f, 0.4f, 0.4f};

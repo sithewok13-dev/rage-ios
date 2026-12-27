@@ -303,8 +303,8 @@ private:
     int grenades_ = 0;
     BanditTraits traits_;
     std::map<std::string, std::string> names_;     // see named()
-    std::map<std::string, float> said_;            // seconds since the level began
-    float speaking_ = 0;
+    std::map<std::string, double> said_;           // seconds since the level began
+    double speaking_ = 0;
     int speakingPriority_ = 0;
     bool telling_ = false;  // a line of a scene, which goes on
     std::map<std::string, float> damageScales_;

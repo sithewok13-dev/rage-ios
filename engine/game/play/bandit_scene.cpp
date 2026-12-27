@@ -115,9 +115,9 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
             telling_ = true;
             // Nothing that he shouts in a fight cuts it short.
             const float length = game.tell(s.text, eye(), uint64_t(entity_), false, s.speaker);
-            speaking_ = float(game.seconds()) + (length > 0 ? length : 2), speakingPriority_ = 1000;
+            speaking_ = game.seconds() + double(length > 0 ? length : 2), speakingPriority_ = 1000;
         }
-        if (s.flag && speaking_ > float(game.seconds())) return false;
+        if (s.flag && speaking_ > game.seconds()) return false;
         telling_ = false;
         return true;
     }

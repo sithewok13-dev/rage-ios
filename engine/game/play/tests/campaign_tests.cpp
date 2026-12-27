@@ -542,6 +542,68 @@ TEST(who_stands_under_a_lift_that_comes_down_is_crushed) {
     }
 }
 
+// It has come to rest where he fell, and he is not put back into it; and who is in it all the same, from an earlier game, gets out.
+TEST(nobody_stays_in_what_has_come_to_rest) {
+    for (const bool dies : {true, false}) {
+        Trip t;
+        t.rig.files["damage/flat"] = "{ edit = { minDamage = 9999; maxDamage = 9999; } }";
+        t.more = entity("deck", "idMover", at(500, 0, 300) + "clipModelInfo = { clipModelName = \"test/" + (dies ? "deck" : "hall") + "\"; } noPush = false; crushDamage = \"flat\";");
+        CHECK(t.enter());
+        World& w = t.game().world();
+        const EntityId deck = w.find("deck")->id;
+        t.rig.run(1);
+        const auto filled = [&] { return t.game().solids().filledBy(Mover::Player, {16, 88}, t.game().playerFeet()) != kNoEntity; };
+        if (dies) {
+            t.game().placePlayer({500, 0, 1}, 0);
+            t.rig.run(20);  // long enough to come back to
+            for (float z = 300; z > 60; z -= 1) w.setTransform(deck, {500, 0, z}, Axis()), t.rig.run(1 / 60.0);
+            CHECK(!t.game().playerAlive());
+            t.rig.run(6);
+            CHECK(t.game().playerAlive() && !filled());
+        } else {
+            w.setTransform(deck, {500, 0, 60}, Axis());
+            t.rig.run(0.5);
+            t.game().placePlayer({500, 0, 1}, 0);
+            CHECK(filled());
+            // To and fro, as somebody does who finds no way.
+            for (int n = 0; n < 16 && filled(); ++n) {
+                GameInput in = forward();
+                if (n % 2) in.forward = -1;
+                t.rig.run(0.5, in);
+            }
+            CHECK(!filled() && t.rig.logged("something came to rest on him") == 1);
+        }
+    }
+}
+
+// Whoever went through it and is before it again gets behind it once more. But nobody does who has not been there, nor
+// when what shut it lies on this side.
+TEST(whoever_is_shut_out_of_where_he_has_been_gets_back_there) {
+    for (const int how : {0, 1, 2}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}}));
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(800, 0, 0)) +
+                 entity("gate", "idMover", at(0, 0, 0) + "flags = { hide = true; } clipModelInfo = { clipModelName = \"test/wide\"; }") + entity("show", "idTarget_Show", target("gate")) +
+                 entity("plate", "idTrigger", at(how == 2 ? -300 : 300, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } " + target("show"));
+        CHECK(t.enter());
+        World& w = t.game().world();
+        t.game().world().applyJob("m", JobState::Accepted);
+        if (how == 1) w.activate(w.find("show")->id, w.player());
+        else t.game().placePlayer({how == 2 ? -300.0f : 300.0f, 0, 1}, 0);
+        t.rig.run(1);
+        CHECK(w.find("gate")->present());
+        t.game().placePlayer({-100, 0, 1}, 0);
+        t.rig.run(55, forward());
+        CHECK(t.game().playerFeet().x < 0);
+        t.rig.run(80, forward());
+        CHECK((t.game().playerFeet().x > 0) == (how == 0));
+        CHECK(t.rig.logged("shut out of where he has been") == (how == 0 ? 1 : 0));
+    }
+}
+
 // The way out hangs in the middle of a ladder, where nothing is to stand on.
 TEST(the_arrow_leads_up_the_ladder_that_the_goal_hangs_on) {
     Trip t;

@@ -92,7 +92,7 @@ std::vector<MenuFacts::Place> missingPlaces(const Installation& here) {
             for (const std::string& map : f.levels)
                 if (game::Campaign::finished(map) && where.find(levelTitle(map)) == std::string::npos) where += (where.empty() ? "" : ", ") + levelTitle(map);
             if (where.empty()) continue;  // nobody gets there
-            p.title = "A part of " + where, p.without = "That part is grey";
+            p.title = "A part of " + where, p.without = "That part is gray";
         }
         out.push_back(std::move(p));
     }

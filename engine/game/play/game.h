@@ -82,6 +82,7 @@ struct GameOptions {
     // The same for what lacks only a file: that is said on the way there already, and not only at the door.
     std::function<std::string(const std::string& map)> notHere;
     std::function<std::unique_ptr<GamePart>()> part;  // one more than those of part.h; for tests
+    uint32_t clock = 0;        // seconds that the level seems to have gone on for already; for tests of what hours of play do
 };
 
 struct SoundCue {
@@ -240,6 +241,10 @@ public:
     // change how the game goes on.
     float looks(float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(looksRng_); }
     double seconds() const { return double(ticks_) / kTicksPerSecond; }
+    // For what sways, turns or glows without end: a float has only 1/60 s left after a day or two. Starts again
+    // every 7100 s, which is 113 times 20 pi: every wave of so many tenths of a radian per second is where it began, and
+    // nothing jumps.
+    float waveSeconds() const { return float(ticks_ % (7100 * kTicksPerSecond)) / kTicksPerSecond; }
 
     Vec3 playerFeet() const { return motion_.feet; }
     Vec3 playerVelocity() const { return motion_.velocity; }
@@ -796,6 +801,7 @@ private:
     void stepFall(float wish);
     bool caught() const;
     bool onwards(Aabb pit);
+    bool treadAt(Vec3 at, float& height) const;
     bool nothingHelps(Aabb pit, float around) const;  // that can be used, climbed or moved
     // Whoever has got into a gap that he does not get out of again is put beside it.
     struct Wedged {
@@ -804,6 +810,13 @@ private:
         WedgeSearch search;
     } wedged_;
     void stepWedged(float wish);
+    float filledFor_ = 0;  // seconds of wanting to get away from where something has come to rest on him
+    Vec3 filledAt_;
+    void stepFilled(float wish);
+    float shutFor_ = 0;  // seconds of wanting to get on by what has shut for good, with him on the wrong side
+    Vec3 shutAt_;
+    void stepShutOut(float wish);
+    bool shutFromBeyond(EntityId bar, Vec3 at, Vec3 onward) const;
     std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {
         Vec3 feet;

@@ -236,7 +236,7 @@ void Bot::turn(GameInput& in, float yaw, float pitch, float rate) {
     offYaw_ = std::remainder(yaw - game_.yaw(), 2 * kPi), offPitch_ = pitch - game_.pitch();
     if (person_) {
         // Asked for twice in a step, only the last counts; and after a pause the thumb lies still.
-        const double now = game_.seconds();
+        const double now = time();
         if (now == turned_) across_ = acrossWas_, up_ = upWas_;
         else if (now - turned_ > 2.5 * double(kStep)) across_.rest(), up_.rest();
         turned_ = now, acrossWas_ = across_, upWas_ = up_;
@@ -260,17 +260,17 @@ GameInput Bot::reach(Vec3 thing) {
     turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
     // Straight above him nobody has to look at it.
     const bool under = flat(d) < 25 && there && length(game_.gripOf(*there) - thing) < 5;
-    if (under || turnedTo(0.03f)) in.use = int(game_.seconds() * 5) % 2 == 0;
+    if (under || turnedTo(0.03f)) in.use = int(time() * 5) % 2 == 0;
     return in;
 }
 
 GameInput Bot::foe(const HudState& hud) {
     if (!hud.foeOpen || hud.clip == 0) {
         if (!foeHome_) foeHome_ = game_.playerFeet();
-        const bool left = int(game_.seconds() / 2.5) % 2 == 0;
+        const bool left = int(time() / 2.5) % 2 == 0;
         const Vec3 away = hud.foeAt - *foeHome_, side = normalize(Vec3{-away.y, away.x, 0}, {0, 1, 0});
         GameInput in = toward(*foeHome_ + side * (left ? 260.0f : -260.0f), false);
-        in.reload |= hud.clip == 0 && int(game_.seconds() * 4) % 2 == 0;
+        in.reload |= hud.clip == 0 && int(time() * 4) % 2 == 0;
         return in;
     }
     GameInput in;
@@ -278,7 +278,7 @@ GameInput Bot::foe(const HudState& hud) {
     turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
     trigger_ -= kStep;
     if (turnedTo(0.02f) && trigger_ <= 0) in.fire = true, trigger_ = 0.25f;
-    in.heal = hud.health < 45 && int(game_.seconds() * 4) % 2 == 0;
+    in.heal = hud.health < 45 && int(time() * 4) % 2 == 0;
     return in;
 }
 
@@ -392,8 +392,8 @@ GameInput Bot::straight(Vec3 goal) {
     if (game_.climbing() && d.z < -20) in.forward = -in.forward, in.right = -in.right;  // down a ladder leads away from it
     watchProgress();
     if (breaks(in, goal)) return in;
-    if (const std::string p = game_.hud().prompt; stuck_ > 0.1f && (p == "Open" || p == "Unlock")) in.use = int(game_.seconds() * 6) % 2 == 0;
-    if (stuck_ > 0.4f) in.jump = int(game_.seconds() * 3) % 2 == 0;
+    if (const std::string p = game_.hud().prompt; stuck_ > 0.1f && (p == "Open" || p == "Unlock")) in.use = int(time() * 6) % 2 == 0;
+    if (stuck_ > 0.4f) in.jump = int(time() * 3) % 2 == 0;
     if (stuck_ > 1.2f) startAround();
     goAround(in);
     duck(in, goal);
@@ -427,7 +427,7 @@ bool Bot::breaks(GameInput& in, Vec3 to) {
         const Vec3 d = middle - eye;
         turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
         in.forward = in.right = 0, in.jump = in.sprint = false;
-        in.fire = turnedTo(0.03f) && int(game_.seconds() * 6) % 2 == 0;
+        in.fire = turnedTo(0.03f) && int(time() * 6) % 2 == 0;
         return true;
     }
     return false;
@@ -446,7 +446,7 @@ void Bot::goAround(GameInput& in) {
     // A step back and to the side, then ahead with a jump.
     const bool ahead = around_ < 1.2f;
     in.forward = ahead ? 1.0f : -0.6f, in.right = ahead ? 0 : side_;
-    in.jump = ahead && int(game_.seconds() * 6) % 2 == 0;
+    in.jump = ahead && int(time() * 6) % 2 == 0;
     in.crouch = tries_ % 4 >= 2;  // there may be something overhead
     if (around_ <= 0) repath_ = 0, stuck_ = 0.5f;
 }
@@ -626,7 +626,7 @@ bool Bot::hides(GameInput& in) {
     }
     hideFor_ -= kStep;
     const bool there = flat(hideAt_ - feet) < 30;
-    in.heal = hud.health < (person_ ? 50 : 70) && int(game_.seconds() * 4) % 2 == 0;
+    in.heal = hud.health < (person_ ? 50 : 70) && int(time() * 4) % 2 == 0;
     in.reload = hud.clip < 20 && hud.reserve > 0 && !hud.reloading;
     // Until it is well again. Whoever has found it is dealt with first.
     const bool found = there && seenFrom(feet);
@@ -718,8 +718,8 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
     if (!game_.playerAlive()) return hiding_ = viewing_ = false, search_ = 0, noHide_ = 0, health_ = 0, path_.points.clear(), repath_ = 0, in;
     const HudState hud = game_.hud();
     feel();
-    if (person_) in.heal = lowFor_ > person_->healsAfter && int(game_.seconds() * 4) % 2 == 0;
-    else in.heal = hud.health < 45 && (!able || hud.health < 25 || !seenFrom(game_.playerFeet())) && int(game_.seconds() * 4) % 2 == 0;
+    if (person_) in.heal = lowFor_ > person_->healsAfter && int(time() * 4) % 2 == 0;
+    else in.heal = hud.health < 45 && (!able || hud.health < 25 || !seenFrom(game_.playerFeet())) && int(time() * 4) % 2 == 0;
 
     const std::vector<Aabb> hot = dangers();
     if (thrifty || able) rearm(in);
@@ -858,8 +858,8 @@ void Bot::follow(GameInput& in, Vec3 goal) {
     // Doors, and whatever else stops it.
     watchProgress();
     if (breaks(in, to)) return;
-    if (const std::string p = game_.hud().prompt; stuck_ > 0.1f && (p == "Open" || p == "Unlock")) in.use = int(game_.seconds() * 6) % 2 == 0;
-    if (stuck_ > 0.7f) in.jump = int(game_.seconds() * 3) % 2 == 0;
+    if (const std::string p = game_.hud().prompt; stuck_ > 0.1f && (p == "Open" || p == "Unlock")) in.use = int(time() * 6) % 2 == 0;
+    if (stuck_ > 0.7f) in.jump = int(time() * 3) % 2 == 0;
     if (stuck_ > 1.4f) startAround();
     goAround(in);
     duck(in, to);

@@ -93,7 +93,8 @@ Look mix(const Look& a, const Look& b, float t);
 // The look at the eye. Moves over to another one within its blendTime.
 class LookBlend {
 public:
-    // `time` in seconds, from any start; a step back or of more than a second (another level, a pause) jumps.
+    // `time` in seconds, from any start; a step back or of more than a second (another level, a pause) jumps,
+    // but pictureTime() may begin again.
     const Look& update(const Environment& env, Vec3 eye, float time, const DynamicFrame* now = nullptr);
     const Look& now() const { return now_; }
     void reset() { known_ = false; }

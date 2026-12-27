@@ -5,6 +5,7 @@
 // Little-endian. Reading never leaves the data: the first value that is cut off or impossible sets
 // failed(), and everything after it keeps the value it had.
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -36,7 +37,11 @@ public:
         uint8_t raw[sizeof(T)] = {};
         if (!reading_) {
             pack(v, raw);
-            for (const uint8_t b : raw) out_.push_back(b);  // insert() makes GCC warn when sanitizing
+            // insert() makes GCC warn when sanitizing. A save has tens of thousands of these, so not byte by byte.
+            const size_t at = out_.size();
+            if (out_.capacity() < at + sizeof(T)) out_.reserve(std::max<size_t>(256, 2 * at));
+            out_.resize(at + sizeof(T));
+            std::memcpy(out_.data() + at, raw, sizeof(T));
             return;
         }
         if (!take(raw, sizeof(T))) return;

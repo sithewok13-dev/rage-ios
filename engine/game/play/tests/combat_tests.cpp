@@ -864,3 +864,29 @@ TEST(the_sides_of_a_lift_are_no_shut_gate) {
     r.run(0.1);
     CHECK(!r.logged("the way back is shut"));
 }
+
+// Hours of play must not change how anything goes. The hours are whole rounds of what sways, see Game::waveSeconds().
+TEST(a_fight_after_forty_hours_goes_like_one_at_the_start) {
+    const auto fight = [](uint32_t clock) {
+        Rig r;
+        GameOptions o;
+        o.clock = clock;
+        CHECK(r.start(entity("guy", "idAI2", at(900, 100, 0) + facing(-1, 0) + carries("weapon/pistol")) + entity("other", "idAI2", at(1100, -200, 0) + facing(-1, 0) + carries("weapon/pistol")), o));
+        GameInput in;
+        in.forward = 0.4f, in.yaw = 0.002f, in.fire = true;
+        std::vector<float> all;
+        for (int i = 0; i < 12 * 60; ++i) {
+            in.fire = i % 40 < 20, in.reload = i % 200 == 199;
+            r.game->step(in);
+            for (const Entity& e : r.game->world().entities())
+                if (e.actor) all.insert(all.end(), {e.origin.x, e.origin.y, e.origin.z, e.actor->health});
+        }
+        CHECK(std::fabs(r.game->seconds() - double(clock) - 12) < 1e-6 && r.game->waveSeconds() < 13);
+        const std::vector<std::string> log = r.game->takeLog();
+        CHECK(std::any_of(log.begin(), log.end(), [](const std::string& l) { return l.find("Died player1") != l.npos; }));  // it was one
+        return all;
+    };
+    const std::vector<float> fresh = fight(0);
+    CHECK(fight(5 * 7100) == fresh);
+    CHECK(fight(20 * 7100) == fresh);
+}

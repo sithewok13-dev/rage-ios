@@ -278,10 +278,11 @@ uint64_t World::levelHash() const {
 }
 
 std::vector<uint8_t> World::saveState() const {
-    auto bytesOf = [](const Entity& e) {
-        StateIo io;
-        entityState(io, const_cast<Entity&>(e));  // writing changes nothing
-        return std::move(io.bytes());
+    StateIo one;
+    auto bytesOf = [&one](const Entity& e) -> const std::vector<uint8_t>& {
+        one.bytes().clear();
+        entityState(one, const_cast<Entity&>(e));  // writing changes nothing
+        return one.bytes();
     };
     SavedState s;
     s.seed = options_.seed;
@@ -292,8 +293,8 @@ std::vector<uint8_t> World::saveState() const {
         const Entity& e = entities_[i];
         if (e.removed) s.removed.push_back(e.id);
         if (!e.active) continue;
-        std::vector<uint8_t> bytes = bytesOf(e);
-        if (hashBytes(bytes.data(), bytes.size()) != e.fresh) s.changed.emplace_back(e.id, std::move(bytes));
+        const std::vector<uint8_t>& bytes = bytesOf(e);
+        if (hashBytes(bytes.data(), bytes.size()) != e.fresh) s.changed.emplace_back(e.id, bytes);
     }
     if (player_ != kNoEntity) s.player = bytesOf(entities_[size_t(player_)]);
     for (size_t k = 0; k < made_.size(); ++k) {
@@ -495,7 +496,7 @@ bool World::begin(std::string_view text, const SavedState* saved, std::string& e
     events_.clear();
     rng_.seed(options_.seed);
     draws_ = 0;
-    tick_ = saved ? saved->tick : 0;
+    tick_ = saved ? saved->tick : options_.clock;
     order_ = saved ? saved->order : 0;
     groupVersion_ = 0;
     player_ = kNoEntity;
@@ -523,7 +524,7 @@ bool World::begin(std::string_view text, const SavedState* saved, std::string& e
     }
     mapEntities_ = entities_.size();
     // What was done there for another job would be in the way: waves that have come, things that are used up.
-    if (saved && !options_.resume && options_.layers && postedAnew(saved->layers)) renewed_ = true, saved = nullptr, tick_ = 0, order_ = 0;
+    if (saved && !options_.resume && options_.layers && postedAnew(saved->layers)) renewed_ = true, saved = nullptr, tick_ = options_.clock, order_ = 0;
     if (saved) {
         // Every id in it is below kMaxEntities; the hash covers the number of entities too.
         const auto beyond = [&](EntityId id) { return size_t(id) >= mapEntities_; };

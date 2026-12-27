@@ -1,4 +1,5 @@
 // What a level's emitters and fx declarations show, and how the picture shakes.
+#include "engine/game/play/flight_trail.h"
 #include "engine/game/play/level_effects.h"
 #include "engine/game/play/part.h"
 #include "engine/game/play/tests/rig.h"
@@ -91,6 +92,39 @@ TEST(a_script_starts_and_ends_an_fx) {
     CHECK(drawn(r) == 0);
 }
 
+TEST(a_rocket_leaves_smoke_behind_and_takes_its_fire_along) {
+    Rig r;
+    puffs(r, "test/fire"), puffs(r, "test/smoke");
+    r.assets.effectDecls.add("test/rocket", fx("{\n FXVersion 1\n {\n startCondition FX_PROJECTILE_TRAIL\n offset -10.000, 0.000, 0.000\n particle \"test/fire\"\n }\n"
+                                            " {\n startCondition FX_PROJECTILE_TRAIL\n particle \"test/smoke\"\n trailSpacing 35\n }\n {\n startCondition FX_PROJECTILE_EXPLODE\n particle \"test/fire\"\n }\n}"));
+    r.assets.effectDecls.add("test/ends", fx("{\n {\n startCondition FX_PROJECTILE_EXPLODE\n particle \"test/fire\"\n }\n}"));
+    FlightTrail t;
+    const auto knows = [&](const char* name) { return t.knows(r.assets.effectDecls, r.assets.particles, name); };
+    CHECK(knows("test/rocket") && knows("test/rocket") && !knows("test/ends") && !knows("nothing") && !knows(""));
+    FlightTrail::Way way;
+    Vec3 at{0, 0, 0};
+    for (int i = 0; i < 20; ++i) t.moved("test/rocket", way, at, at + Vec3{20, 0, 0}, 0.01f, 0.5f), at.x += 20;
+    CHECK(t.smoke() == 12);  // one every 35 of 400, and one where it began
+    DynamicFrame fire;
+    t.draw("test/rocket", way, at, {1, 0, 0}, 0, fire);
+    CHECK_NEAR(double(fire.sprites.size()), 10, 1);
+    for (const Sprite& s : fire.sprites) CHECK_NEAR(s.position.x, at.x - 10, 1);
+    const auto smoke = [&](Vec3 eye) {
+        DynamicFrame f;
+        t.drawSmoke(eye, 0, f);
+        return f.sprites.size();
+    };
+    t.step(0.3f);
+    CHECK(smoke({200, 500, 0}) > 12 && smoke({200, 50000, 0}) == 0);
+    t.step(5);
+    CHECK(t.smoke() == 0 && smoke({200, 500, 0}) == 0);
+    // It stays within bounds, and what is broken does no harm.
+    for (int i = 0; i < 50; ++i) t.moved("test/rocket", way, at, at + Vec3{900, 0, 0}, 0.01f, 0.5f);
+    CHECK(t.smoke() == FlightTrail::kMostSmoke);
+    t.moved("test/rocket", way, at, at, 0.01f, 0.5f), t.moved("nothing", way, at, {}, 0.01f, 0.5f), t.draw("nothing", way, at, {}, 0, fire), t.draw("test/rocket", way, at, {}, 0, fire);
+    for (const Sprite& s : fire.sprites) CHECK(std::isfinite(s.position.x + s.size));
+}
+
 TEST(only_the_picture_shakes) {
     Rig r;
     CHECK(r.start(entity("hit", "idTarget_PlayerWhiplash", at(100, 0, 0) + "radius = 512; magnitude = 1;\n") + entity("away", "idTarget_PlayerWhiplash", at(1500, 0, 0) + "radius = 512; magnitude = 1;\n")));
@@ -114,4 +148,26 @@ TEST(only_the_picture_shakes) {
     r.game->senses().shake(NAN, {NAN, 0, 0}, {}, 1), r.game->senses().shake(0, {1e30f, 0, 0}, {1e30f, 0, 0}, 1e30f), r.run(0.1);
     const float most = off();
     CHECK(std::isfinite(most) && most < 8);
+}
+
+// What burns from the start of a level still goes evenly after a week.
+TEST(smoke_that_has_burned_for_days_rises_as_evenly_as_ever) {
+    ParticleDef d;
+    std::string error;
+    CHECK(parseParticle("{\n \"stage\" {\n count 1\n material m\n time constant \"4.0\"\n sizeX constant \"5.0\"\n }\n}", {}, d, error));
+    CHECK(d.stages.size() == 1);
+    ParticleStage& s = d.stages[0];
+    s.sceneMaterial = 0, s.fadeIn = s.fadeOut = 0;
+    ParticlePlay p;
+    p.goesOn = true;
+    const auto shown = [&](double age) {
+        DynamicFrame frame;
+        p.age = age;
+        CHECK(drawParticles(d, p, frame) == 1);
+        return frame.sprites[0].color.w;
+    };
+    s.color[3] = ParticleParm();
+    s.color[3].kind = ParticleParm::Kind::Ramp, s.color[3].a = 0, s.color[3].b = 1;
+    for (const double begun : {0.0, 36000.0, 600000.0})
+        for (int i = 1; i < 200; ++i) CHECK_NEAR(double(shown(begun + (i + 1) / 60.0) - shown(begun + i / 60.0)), 1 / 240.0, 2e-5);
 }
