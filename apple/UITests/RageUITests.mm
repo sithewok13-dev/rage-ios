@@ -426,11 +426,38 @@ static const NSTimeInterval kPatience = 90;
     [NSThread sleepForTimeInterval:1];  // the keyboard comes up
     [self screenshot:@"look-feedback"];
     [self pressAway:_app.alerts.buttons[@"Cancel"]];
+    [self lookAtTheQuestions];
     XCUIElement* credits = _app.buttons[@"Credits"];
     for (int i = 0; i < 3 && !credits.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
     [self pressAway:credits];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-credits"];
+}
+
+// From the help and back to it. Only what is on the device is touched: nothing is sent.
+- (void)lookAtTheQuestions {
+    [self pressAway:[self rowOf:@"Played the original?"]];
+    XCTAssertTrue([_app.buttons[@"Start"] waitForExistenceWithTimeout:kPatience]);
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-questions"];
+    [self pressAway:_app.buttons[@"Start"]];
+    XCUIElement* const slower = _app.buttons[@"Slower"];
+    XCTAssertTrue([slower waitForExistenceWithTimeout:kPatience]);
+    [NSThread sleepForTimeInterval:1];
+    XCTAssertTrue(slower.isHittable && _app.buttons[@"I don't remember"].exists);
+    [self screenshot:@"look-question"];
+    [self pressAway:slower];
+    XCUIElement* const next = _app.buttons[@"Next question"];
+    XCTAssertTrue([next waitForExistenceWithTimeout:kPatience]);
+    [NSThread sleepForTimeInterval:1];
+    XCTAssertTrue(next.isHittable);
+    [self screenshot:@"look-answered"];
+    [self press:_app.buttons[@"Back"] for:_app.buttons[@"Go on"]];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-answers"];
+    [self pressAway:[self rowOf:@"Delete my answers"]];
+    [self press:_app.buttons[@"Delete"] for:_app.buttons[@"Start"]];
+    [self press:_app.buttons[@"Back"] for:[_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Send feedback'"]].firstMatch];
 }
 
 // "sound" of the status: whether it runs, how much the device has asked for, how often it was taken away, and how much it

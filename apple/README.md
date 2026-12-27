@@ -72,7 +72,8 @@ menu puts it into one file with what the player writes, the version, the device 
 ended by iOS for its memory. At the top is
 the version, as "Help and log" shows it: the number of commits, the date of the last one, and its name. The file
 has the device model, the iOS version, level names, load phases, memory,
-frame times, positions in the level, warnings and crash addresses. It has nothing personal: of the paths of files only the last
+frame times, every ten minutes and at the end of a level how it ran (frames per second, the slowest frames, processor and
+graphics chip, heat, battery, low power mode, size of the picture; "Send feedback" says it in plain words), positions in the level, warnings and crash addresses. It has nothing personal: of the paths of files only the last
 part is written, so that no name of a folder, drive or computer gets in. The app has no network code. To turn crash addresses (`app + 0x...`) into function names, use the same build:
 `atos -o Rage.app/Rage -arch arm64 -l 0x100000000 0x1000ABCDE`, with the address
 added to 0x100000000.

@@ -60,7 +60,7 @@ constexpr const char* kGadgets[] = {"deployable/turret", "deployable/turretfull"
 bool hasJoints(const std::string& model) { return model.size() > 4 && sameName(std::string_view(model).substr(model.size() - 4), ".md6"); }
 
 bool movable(const std::string&, const std::string& className) {
-    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idProp_Boost", "idRegimeTile", "idProp_Breakable", "idBreakable", "idProp_Explosive", "idProp_VehicleJump", "idGuiEntity", "idDynamicWaterEntity"};
+    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_Loot", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idProp_Boost", "idRegimeTile", "idProp_Breakable", "idBreakable", "idProp_Explosive", "idProp_VehicleJump", "idGuiEntity", "idDynamicWaterEntity"};
     return kinds.count(className) != 0;
 }
 
@@ -575,6 +575,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             continue;
         }
         addBombCar(g.entity);
+        if (const Field* left = g.scraps.empty() ? nullptr : out.decls->entityDef(g.scraps)) out.props[lowerName(left->text("edit.renderModelInfo.model"))] = kNone;
     }
     if (large && !loadNavMesh(*game, map, kLargeNav, out.largeNav, ignored)) out.largeNav = NavMesh();
     // Only a small part of each web is wanted, so that the decls go away again at once.

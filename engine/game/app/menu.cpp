@@ -122,6 +122,19 @@ MenuRow Menu::entranceRow(int slot, size_t which) const {
     return r;
 }
 
+bool Menu::asks(size_t i) const {
+    const std::string& id = questions()[i].id;
+    return !facts_.answers.find(id) && std::find(facts_.met.begin(), facts_.met.end(), id) != facts_.met.end();
+}
+
+// The next one that is open, or back to the page of them all.
+MenuRow Menu::nextQuestion(size_t after) const {
+    const size_t n = questions().size();
+    for (size_t k = 1; k <= n; ++k)
+        if (const size_t i = (after + k) % n; asks(i)) return opens("Next question", MenuPage::Question, {}, int(i));
+    return opens("Done", MenuPage::Questions);
+}
+
 // The rows of the page on top, with the focus on one that can have it.
 void Menu::build() {
     rows_.clear();
@@ -270,7 +283,7 @@ void Menu::build() {
         add(choice("Aim assist", {"Off", "Slight", "Normal", "Strong"}, int(settings_.assist), [](Settings& s, int i) { s.assist = Assist(i); }, "Shots that nearly hit do hit"));
         add(toggle("Left-handed", settings_.leftHanded, [](Settings& s, bool on) { s.leftHanded = on; }, "Move with the right thumb, the buttons are on the left"));
         add(slider("Size of the buttons", settings_.buttonSize, Settings::kSmallest, Settings::kLargest, 0.05f, [](Settings& s, float v) { s.buttonSize = v; }));
-        add(toggle("Vibration", settings_.vibration, [](Settings& s, bool on) { s.vibration = on; }, "Of the phone, or of the controller"));
+        add(toggle("Vibration", settings_.vibration, [](Settings& s, bool on) { s.vibration = on; }, facts_.device == "iPad" ? "Of the controller" : "Of the phone, or of the controller"));
         add(toggle("Hints", settings_.hints, [](Settings& s, bool on) { s.hints = on; }, "Tells you which button to press when you first need it"));
         add(toggle("Help after many deaths", settings_.help, [](Settings& s, bool on) { s.help = on; }, "If you die in the same place again and again: more ammo and bandages, later weaker enemies"));
         break;
@@ -399,7 +412,7 @@ void Menu::build() {
             // What cannot be saved now would be lost.
             if (facts_.campaign && !facts_.canSave) rows_.back().ask = "Leave your game?\nIt cannot be saved right now. You can go back to its last save.", rows_.back().answer = "Leave";
         }
-        add(text("", facts_.campaign ? "Your game is saved first. Nothing that happens here is saved. “Back to my game” in the menu leads back." : "Nothing that happens here is saved. Your saved games stay as they are."));
+        add(text("", facts_.campaign && !facts_.canSave ? "Your game cannot be saved right now. Try again when it is quiet. Nothing that happens here is saved." : facts_.campaign ? "Your game is saved first. Nothing that happens here is saved. “Back to my game” in the menu leads back." : "Nothing that happens here is saved. Your saved games stay as they are."));
         break;
     case MenuPage::NotHere: {
         title_ = "Not on this device yet";
@@ -465,6 +478,10 @@ void Menu::build() {
         add(text("Updating", "Install a new version over this one. If you delete the app first, your saved games and the game files are gone."));
         add(opens("Getting started", MenuPage::Guide));
         add(action("Send feedback", Do::Feedback, "What you write, the version, the device, the place in the game and the log, but not who you are. You choose where it goes"));
+        if (!facts_.met.empty() || !facts_.answers.empty()) {
+            add(opens("Played the original?", MenuPage::Questions));
+            rows_.back().detail = "Help us with a few questions";
+        }
         MenuRow m = action("Show measurements", Do::Measurements, "For experts: speed and memory, on top of the picture");
         m.on = facts_.measurements;
         add(std::move(m));
@@ -485,6 +502,59 @@ void Menu::build() {
         add(text("D-pad", "Up: back on the wheels. Down: repair. Left: use the mine, shield or such that is chosen, and so does pressing the right stick. Right: choose another."));
         add(heading("Controller, anywhere"));
         add(text("Menu, Options", "This menu, the inventory. The shoulder buttons change the page."));
+        break;
+    }
+    case MenuPage::Questions: {
+        title_ = "Played the original?";
+        int open = 0;
+        for (size_t i = 0; i < questions().size(); ++i) open += asks(i);
+        add(text("Does this play like the RAGE you remember?", "Your answers stay on this device. Nothing is sent by itself: they are added to the text when you choose “Send feedback”."));
+        if (open > 0) {
+            MenuRow r = nextQuestion(questions().size() - 1);
+            r.title = facts_.answers.empty() ? "Start" : "Go on", r.primary = true;
+            r.detail = open == 1 ? "1 question" : std::to_string(open) + " questions";
+            if (size_t(open) + facts_.answers.size() < questions().size()) r.detail += ". More come as you play";
+            add(std::move(r));
+        } else {
+            const bool all = facts_.answers.size() >= questions().size();
+            add(text(all ? "That was all. Thank you!" : "Thank you! No more questions for now", all ? "" : "More come as you play."));
+        }
+        if (facts_.answers.empty()) break;
+        add(action("Send feedback", Do::Feedback, "Your answers, the version, the device and the log, but not who you are. You choose where it goes"));
+        add(heading("Your answers"));
+        for (size_t i = 0; i < questions().size(); ++i)
+            if (const Answer* a = facts_.answers.find(questions()[i].id)) {
+                add(opens(questions()[i].title, MenuPage::Answered, {}, int(i)));
+                rows_.back().detail = a->answer + (a->words.empty() ? "" : ". " + a->words);
+            }
+        MenuRow r = action("Delete my answers", Do::Answer);
+        r.danger = true, r.ask = "Delete all your answers?", r.answer = "Delete";
+        add(std::move(r));
+        break;
+    }
+    case MenuPage::Question: {
+        const size_t which = std::min(size_t(std::max(0, place.number)), questions().size() - 1);
+        const Question& q = questions()[which];
+        const Answer* a = facts_.answers.find(q.id);
+        title_ = q.title;
+        add(text(q.ask));
+        for (size_t i = 0; i < q.answers.size(); ++i) {
+            add(action(q.answers[i], Do::Answer));
+            rows_.back().command.item = q.id, rows_.back().command.number = int(i), rows_.back().on = a && a->answer == q.answers[i];
+        }
+        break;
+    }
+    case MenuPage::Answered: {
+        const size_t which = std::min(size_t(std::max(0, place.number)), questions().size() - 1);
+        const Question& q = questions()[which];
+        const Answer* a = facts_.answers.find(q.id);
+        title_ = q.title;
+        add(text(q.ask, a ? "Your answer: " + a->answer + (a->words.empty() ? "" : ". " + a->words) : ""));
+        add(nextQuestion(which));
+        rows_.back().primary = true;
+        add(action(a && !a->words.empty() ? "Change your line" : "Add a line, if you like", Do::AnswerWords, q.more));
+        rows_.back().command.item = q.id;
+        add(opens("Change my answer", MenuPage::Question, {}, int(which)));
         break;
     }
     case MenuPage::Confirm: {
@@ -548,7 +618,10 @@ MenuCommand Menu::press(int i) {
     case Kind::Open: {
         MenuCommand c;
         if (r.page == MenuPage::News) c.kind = Do::NewsRead;
-        go(r.page, r.number);
+        // From one question to the next: the way back leads to all of them.
+        if (page() == MenuPage::Question || page() == MenuPage::Answered) stack_.pop_back();
+        if (r.page == page()) build();
+        else go(r.page, r.number);
         return c;
     }
     case Kind::Toggle:
@@ -568,6 +641,16 @@ MenuCommand Menu::press(int i) {
     if (r.command.kind == Do::Resume) return resume();
     // The question is answered: what it was about is one page down.
     if (page() == MenuPage::Confirm) stack_.pop_back();
+    if (r.command.kind == Do::Answer) {
+        const int at = stack_.back().number;
+        if (page() != MenuPage::Question) facts_.answers = {};
+        else {
+            const Answer* before = facts_.answers.find(r.command.item);
+            facts_.answers.set(r.command.item, {r.title, before ? before->words : "", facts_.version});
+            stack_.pop_back();
+            return go(MenuPage::Answered, at), r.command;
+        }
+    }
     build();
     return r.command;
 }

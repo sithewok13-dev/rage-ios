@@ -81,6 +81,17 @@
     return self;
 }
 
+// A label measures its lines for the width it had before. When the buttons then make the card wider or narrower, the last
+// line can be missing, and it ends in dots. So it is told the width, and measured again.
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    for (UIView* v in self.subviews) [v layoutIfNeeded];
+    const CGFloat width = _scroll.bounds.size.width;
+    if (width <= 0 || width == _body.preferredMaxLayoutWidth) return;
+    _title.preferredMaxLayoutWidth = _body.preferredMaxLayoutWidth = width;
+    [super layoutSubviews];
+}
+
 - (void)setTitle:(NSString*)title body:(NSString*)body {
     _title.text = title;
     _body.text = body;

@@ -1104,6 +1104,7 @@ void Game::useThings(const GameInput& in) {
             if (items.empty() && loot_.empty()) items.push_back({gun_.def().ammo, b->weapon().melee ? 4 : 8});
             shareRounds(items);
             take(items);
+            deed("met/loot");
         }
     }
     if (options_.story && useStory(in, pressed)) return;
@@ -1503,6 +1504,10 @@ void Game::mix() {
 void Game::listPickup(const Entity& e) {
     if ((e.className == "idProp_Moveable" || e.className == "idProp_Flower" || e.className == "idProp_Breakable") && !e.fields.text("inventoryDecl").empty())
         pickups_.push_back({e.id, e.fields.text("inventoryDecl"), std::max(1, int(e.fields.number("inventoryCount", 1)))});
+    // One out of a few things. Which one goes by its number, so that it is the same after loading.
+    if (e.className == "idProp_Loot")
+        if (const std::vector<std::string> pool = e.fields.names("randomLootPool"); !pool.empty())
+            pickups_.push_back({e.id, pool[std::minstd_rand(uint32_t(e.id) * 7919u + 1)() / 97 % pool.size()], 1});
 }
 
 // Things that spawners make are not among the objects of the scene, but their models are.

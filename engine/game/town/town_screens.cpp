@@ -446,7 +446,7 @@ public:
             p.widgets.push_back(picture("mutant " + id, {x - mark / 2, table.y + 14, mark, mark}, down ? "xmark" : "figure.walk", Kind::Symbol, down ? Tone::Dim : Tone::Bad));
             const Face f = game_.face(i);
             const bool thrown = busy ? !game_.down(i) || f != Face::None : f != Face::None;
-            if (!thrown || phase == Phase::Betting) continue;
+            if (!thrown || phase == Phase::Betting || shaking()) continue;
             const char* shape = busy ? (int(rolling_ * 12) + i) % 3 == 0 ? "scope" : "circle.dotted" : f == Face::Hit ? "scope" : "circle.dotted";
             p.widgets.push_back(picture("die " + id, {x - die / 2, table.y + 14 + mark + 8, die, die}, shape, Kind::Symbol, busy ? Tone::Plain : f == Face::Hit ? Tone::Good : Tone::Dim));
         }
@@ -460,11 +460,15 @@ public:
         p.widgets.push_back(textAt("say", {table.x + 14, table.bottom() - 52, table.w - 28, 44}, say, 15, 1, tone, 0, 2));
         const Box low{body.x, body.bottom() - 52, body.w, 52};
         if (phase == Phase::Betting || (!busy && phase != Phase::Playing)) betting(p, low, phase == Phase::Betting ? "Play" : "Play again");
-        else p.widgets.push_back(buttonAt("roll", low, busy ? "Rolling" : "Roll", "A", !busy));
+        else p.widgets.push_back(buttonAt("roll", low, shaking() ? "Throw" : busy ? "Rolling" : "Roll", "A", !busy || shaking()));
         return finish(std::move(p), phase == Phase::Playing ? "roll" : "begin");
     }
     void step(float dt) override {
-        if (rolling_ <= 0 || (rolling_ -= dt) > 0) return;
+        if (rolling_ <= 0) return;
+        const bool shook = shaking();
+        rolling_ -= dt;
+        if (shook && !shaking()) return throwNow();
+        if (rolling_ > 0) return;
         rolling_ = 0;
         using Phase = Tombstones::Phase;
         sound("games/dicegame/endroll");
@@ -484,15 +488,19 @@ protected:
         if (id == "less") change(-1);
         else if (id == "more") change(1);
         else if (id == "begin" && closable() && placeBet()) game_.start(), focus_.clear();
+        else if (id == "roll" && rolling_ > rules_.roll) throwNow();  // enough of that
         else if (id == "roll" && rolling_ <= 0) {
             before_ = game_.standing();
             game_.roll(rng_);
-            rolling_ = 1.1f;
-            sound("games/dicegame/roll");
+            rolling_ = rules_.shake + rules_.roll;
+            if (rules_.shake <= 0) throwNow();
+            else if (!rules_.shakeSound.empty()) sound(rules_.shakeSound);
         }
     }
 
 private:
+    void throwNow() { rolling_ = rules_.roll, sound("games/dicegame/roll"); }
+    bool shaking() const { return rolling_ > rules_.roll; }
     Tombstones game_;
     float rolling_ = 0;  // seconds until the dice lie still; what they show is known already
     int before_ = 4;
@@ -538,7 +546,7 @@ public:
         std::string say;
         Tone tone = Tone::Plain;
         if (phase == Phase::Betting) say = "Stab when the knife is above the marked space. Three strikes and you lose.";
-        else if (phase == Phase::Warmup) say = game_.warmup() > 0.6f ? std::to_string(int(std::ceil((game_.warmup() - 0.6f) / 0.6f))) : "Go!";
+        else if (phase == Phase::Warmup) say = count();
         else if (phase == Phase::Playing) say = std::to_string(Fillet::kStabs - game_.stabs()) + " to go";
         else if (phase == Phase::Choice) say = "Round won. The next one is faster and makes it " + dollars(game_.next(bet_)) + ".", tone = Tone::Good;
         else if (phase == Phase::Won) say = "You take " + dollars(won_) + ".", tone = Tone::Good;
@@ -563,7 +571,9 @@ public:
     }
     void step(float dt) override {
         hurt_ = std::max(0.0f, hurt_ - dt), good_ = std::max(0.0f, good_ - dt);
+        const std::string before = count();
         tell(game_.step(dt, rng_));
+        if (const std::string now = count(); now != before && !now.empty()) sound(now == "Go!" ? rules_.go : rules_.count);
     }
     bool moving() const override { return game_.phase() == Fillet::Phase::Playing || game_.phase() == Fillet::Phase::Warmup; }
     bool closable() const override { return onBets(); }
@@ -578,6 +588,11 @@ protected:
         if (k == PadKey::X && game_.phase() == Fillet::Phase::Choice) return take(), true;
         return Table::shortcut(k);
     }
+    // What is called before a round.
+    std::string count() const {
+        if (game_.phase() != Fillet::Phase::Warmup) return {};
+        return game_.warmup() > 0.6f ? std::to_string(int(std::ceil((game_.warmup() - 0.6f) / 0.6f))) : "Go!";
+    }
     void take() {
         won_ = game_.pot(bet_);
         game_.take();
@@ -586,12 +601,12 @@ protected:
     }
     void tell(Fillet::Hit h) {
         using Hit = Fillet::Hit;
-        if (h == Hit::Finger) hurt_ = 0.35f, good_ = 0, sound("ui/minigames/five_finger_filet/finger_hit");
+        if (h == Hit::Finger) hurt_ = 0.35f, good_ = 0, sound("ui/minigames/five_finger_filet/finger_hit"), sound(rules_.cry);
         else if (h != Hit::None) good_ = 0.2f, hurt_ = 0, sound("ui/minigames/five_finger_filet/table_hit");
         if (h == Hit::RoundOver) sound("ui/minigames/five_finger_filet/round_win");
         if (h == Hit::RoundOver) deed("table/fillet");
         if (game_.phase() == Fillet::Phase::Won && h == Hit::RoundOver) won_ = game_.pot(bet_), pay(won_), deed("RAGE_STAT_MINIGAME_FFF_HARDEST_PATTERN_COMPLETE");
-        if (game_.phase() == Fillet::Phase::Lost && h == Hit::Finger) sound("games/dicegame/lose");
+        if (game_.phase() == Fillet::Phase::Lost && h == Hit::Finger) sound(rules_.lost);
     }
     void pressed(const std::string& id) override {
         if (id == "less") change(-1);
@@ -726,6 +741,13 @@ TableRules readTable(const Field& f) {
     TableRules r;
     r.step = int(clampf(float(f.number("betIncrement", r.step)), 1, 1000));
     r.limit = int(clampf(float(f.number("tableLimit", r.limit)), float(r.step), 10000));
+    // Taken as marks on one line of time: they leave the hand at the first and lie still at the second. As lengths one after
+    // the other a roll would take six seconds.
+    const double thrown = f.number("timeToWaitBeforeRolling"), still = f.number("timeToRoll");
+    if (thrown > 0 && still > thrown && still < 20000) r.shake = float(thrown) / 1000, r.roll = float(still - thrown) / 1000;
+    r.shakeSound = f.text("shakeSound");
+    r.count = f.text("countdownSound"), r.go = f.text("goSound"), r.cry = f.text("stabReactionSound");
+    if (!r.count.empty()) r.lost = f.text("loseSound", r.lost);
     return r;
 }
 std::unique_ptr<Screen> makeDiceScreen(const Purse& purse, TableRules rules, uint32_t seed) { return std::make_unique<DiceScreen>(purse, rules, seed); }

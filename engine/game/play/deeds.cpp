@@ -50,6 +50,8 @@ public:
             d->add(at);
             if (!e.text2.empty()) d->add("item/" + e.text2);
             else if (const std::string id = self->fields.text("triggerAchievementId"); !id.empty()) d->add("place/" + id);
+        } else if (sameName(e.text, "bossMutantDead")) {
+            d->most("met/giant", 1);
         } else if (e.text == "game complete") {
             d->add("RAGE_STAT_GAME_COMPLETED");
             d->add("RAGE_STAT_GAME_COMPLETED_DIFFICULTY_" + std::to_string(std::max(0, g.story()->gameState(kSkill) - 1)));
@@ -58,13 +60,34 @@ public:
     }
 
     void step(Game& g, const GameInput&) override {
-        if (all_.empty() || ++ticks_ % 60 != 0) return;
+        if (++ticks_ % 60 != 0) return;
+        meet(g);
+        if (all_.empty()) return;
         Story& s = *g.story();
         if (const int now = g.skill() + 1, before = s.gameState(kSkill); before == 0 || now < before) s.setGameState(kSkill, now);
         look(g);
     }
 
 private:
+    // What he has come across, looked at once a second.
+    void meet(Game& g) {
+        Deeds* const d = g.deeds();
+        const Entity* const self = g.world().get(g.world().player());
+        if (!d || !g.story() || !self || !self->actor) return;
+        if (!g.driving() && g.story()->playSeconds() > 300) d->most("met/walk", 1);
+        const float health = self->actor->health / std::max(1.0f, self->actor->maxHealth);
+        if (!g.playerAlive()) d->most("met/down", 1), hurt_ = false;
+        else if (health < 0.6f) hurt_ = true;
+        else if (hurt_ && health > 0.95f) hurt_ = false, d->most("met/healed", 1);
+        int many = 0;
+        for (const auto& b : g.bandits()) {
+            const Entity* e = g.world().get(b->entity());
+            if (!e || !e->present() || b->dead() || b->friendly() || b->mutant() || !b->fighting()) continue;
+            ++many;
+            if (b->behindShield()) d->most("met/shield", 1);
+        }
+        if (many >= 5) d->most("met/crowd", 1);
+    }
     void look(Game& g) {
         std::vector<const Achievement*> reached;
         if (!g.deeds() || !judge(all_, *g.deeds(), g, &reached)) return;
@@ -76,6 +99,7 @@ private:
 
     std::vector<Achievement> all_;
     int ticks_ = 0;
+    bool hurt_ = false;
 };
 
 }  // namespace
@@ -98,6 +122,12 @@ void Deeds::most(std::string_view name, int value) {
 int Deeds::count(std::string_view name) const {
     const auto it = counts_.find(lowerName(name));
     return it == counts_.end() ? 0 : it->second;
+}
+
+bool Deeds::any(std::string_view beginning) const {
+    const std::string name = lowerName(beginning);
+    const auto it = counts_.lower_bound(name);
+    return it != counts_.end() && it->first.compare(0, name.size(), name) == 0;
 }
 
 std::string Deeds::text() const {
@@ -138,6 +168,10 @@ void Game::slain(Bandit& who, const HitBox* where, EntityId by, bool unaware) {
     const Bandit* const killer = banditAt(by);
     const std::string with = killer && killer->controlled() ? "led " + std::to_string(by) : !means_.empty() ? means_ : by != world_->player() ? "" : driving() ? "vehicle" : inventory_.heldName();
     if (with.empty()) return;
+    if (by == world_->player() && with.compare(0, 7, "weapon/") == 0 && with != "weapon/fists") d.most("met/gun", 1);
+    if (has(with, "doublebarrel")) d.most("met/doublebarrel", 1);
+    if (has(with, "shotgun") || has(with, "grenade")) d.most("met/blast", 1);
+    if (has(with, "wingstick")) d.most("met/wingstick", 1);
     const bool head = where && has(where->damageGroup, "head");
     const auto single = [&](const char* stat) { d.most(stat, ++killsWith_[with]); };
     if (has(with, "turret ")) single("RAGE_STAT_TURRET_SINGLE_MAX_KILLS"), d.add(kEngineered);

@@ -463,6 +463,18 @@ TEST(a_bomb_rolls_to_the_nearest_enemy) {
     CHECK(r.foeOf("near").health <= 0 && r.game->hud().health == 100);
 }
 
+TEST(a_bomb_leaves_alone_who_is_too_far_away) {
+    for (const bool far : {true, false}) {
+        Loaded r;
+        r.files["entitydef/ai/rover"] = std::string("{ edit = { setup = { engage = { guard = { num = 1; item[0] = { engageDist = ") + (far ? "100; disengageDist = 100" : "12000; disengageDist = 14000") + "; } } } } } }";
+        r.go(Road::enemy("near", 2600, 1500, "", "startActive = false;"), "roverbomb");
+        CHECK(r.cars().start(*r.game, "near"));
+        r.use();
+        for (int i = 0; i < 24 && r.logged("explosion of projectile/vehicle/rcbomb") == 0; ++i) r.run(0.5);
+        CHECK((r.logged("explosion of projectile/vehicle/rcbomb") > 0) == !far);
+    }
+}
+
 TEST(a_gun_flies_along_and_shoots) {
     Loaded r;
     r.go(Road::enemy("near", 1800, 0, "", "startActive = false;"), "hoverturret");
