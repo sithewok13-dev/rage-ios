@@ -5,6 +5,7 @@
 #include "engine/game/vehicle/chase_camera.h"
 #include "engine/game/vehicle/roads.h"
 #include "engine/game/vehicle/vehicle_model.h"
+#include "engine/scene/light_field.h"
 #include "engine/game/vehicle/vehicle_sound.h"
 #include "tests/check.h"
 
@@ -751,6 +752,21 @@ TEST(model_follows_the_wheels) {
     spec.wheels[1].joint = "missing";
     CHECK(!model.use(m, spec, error) && !error.empty());
     CHECK(!model.use(AnimatedModel(), spec, error));
+}
+
+TEST(dust_is_as_bright_as_its_place) {
+    VehicleModel model;
+    CHECK(model.brightness({}).x == 1);  // nothing known
+    Scene scene;
+    auto light = std::make_shared<LightField>();
+    LightField::Lamp lamp;
+    lamp.center = lamp.source = {0, 0, 50}, lamp.radius = {200, 200, 200}, lamp.color = {1, 0.5f, 0.25f};
+    light->lamps.push_back(lamp);
+    scene.light = light;
+    model.bind(scene);
+    const Vec3 near = model.brightness({20, 0, 20}), far = model.brightness({3000, 0, 0});
+    CHECK(near.x > near.y && near.y > near.z && near.z > 0 && near.x <= 1);
+    CHECK(far.x < near.x * 0.1f && far.x >= 0);
 }
 
 namespace {

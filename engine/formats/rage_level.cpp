@@ -152,6 +152,9 @@ public:
         Material m;
         m.name = "plants";
         m.unlit = true, m.twoSided = true;
+        // Their colours go up to twice the picture. In the corners there would be no room for that.
+        const float twice = srgbToLinear(2.0f);
+        m.baseColor = {twice, twice, twice, 1};
         m.alphaMode = AlphaMode::Mask, m.alphaCutoff = 0.4f;
         m.albedoTexture = addTexture(compressTexture(t, true, formats_), "plants");
         return addMaterial(m);
@@ -913,7 +916,7 @@ size_t addPlants(const FoliageFile& file, const std::vector<Vec4>& rects, uint32
                     v.position = at + side * (c & 1 ? 1.0f : -1.0f) + up * (c & 2 ? 0.0f : height);
                     v.normal = up, v.tangent = {1, 0, 0, 1};
                     v.uv = {rect.x + rect.z * ((c & 1) != flip ? 1.0f : 0.0f), rect.y + rect.w * (c & 2 ? 1.0f : 0.0f)};
-                    for (int j = 0; j < 3; ++j) v.color[j] = uint8_t(std::min(255, int(p.color[j]) * 2));
+                    for (int j = 0; j < 3; ++j) v.color[j] = p.color[j];  // doubled by the material
                     m.vertices.push_back(v);
                 }
                 for (uint32_t c : {0u, 2u, 1u, 1u, 2u, 3u}) m.indices.push_back(base + c);
