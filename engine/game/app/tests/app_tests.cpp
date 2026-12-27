@@ -462,6 +462,7 @@ TEST(the_menu_leads_out_of_where_one_is_stuck) {
     CHECK(c.kind == Do::Continue && c.slot == 0 && c.entrance == 0 && c.earlier == -1);
     // One step further away, and on the page of the save.
     press(m, "Go back further");
+    CHECK(find(m, "It cannot be read") < 0 && find(m, "Empty") < 0);  // of a save that is all right
     CHECK(m.page() == MenuPage::Slot && find(m, "Where you came in") > 0 && m.rows()[size_t(find(m, "The dam"))].detail == "0:01 played");
     press(m, "The dam");
     c = press(m, "Go back");
