@@ -50,8 +50,13 @@ public:
     void locked(std::vector<Aabb> doors, size_t firm) { locked_ = std::move(doors), firm_ = std::min(firm, locked_.size()); }
     // Goes through these first, from where the player is; the way planned last begins behind them.
     void begin(Vec3 from, const std::vector<Vec3>& through, const Floor& floor);
-    // How long that takes, about, as the distance one could walk meanwhile.
-    static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving, bool leaps = false);
+    // What is shut on the roads, also for a vehicle: only if no other road gets there it goes through that.
+    void barred(const std::vector<Aabb>& boxes) {
+        if (boxes.size() != barred_.size() || (!boxes.empty() && lengthSq(boxes[0].min - barred_[0].min) > 1)) barred_ = boxes, found_ = {}, other_ = {};
+    }
+    // How long that takes, about, as the distance one could walk meanwhile. If only a road through `closed` gets there it
+    // takes ever so much longer.
+    static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving, const std::vector<Aabb>& closed = {}, bool leaps = false);
     // Whether a driver also leaps over an edge where that is shorter.
     void hurry(bool on) { hurries_ = on; }
     void clear() { line_.clear(), marks_.clear(), known_ = false, found_ = {}, other_ = {}; }
@@ -130,6 +135,7 @@ private:
     Vec3 downTo_{1e9f, 0, 0}, downFrom_;  // for this goal, where the road is left; found once
     std::vector<Vec3> down_;
     bool goesDown_ = false;
+    std::vector<Aabb> barred_;
     void keep(const std::vector<Vec3>& before, Vec3 from);
     std::vector<Aabb> around_, closed_;  // what the last way had to go round
     bool drove_ = false;

@@ -145,9 +145,13 @@ bool SoundSystem::chooseSample(Instance& s) {
 
 SoundHandle SoundSystem::play(std::string_view name, const PlayOptions& o) {
     std::shared_ptr<const SoundDecl> decl = library_.find(name);
-    Fate* const fate = report_ ? &(*report_)[std::string(name)] : nullptr;
+    Fate* const fate = report_ ? &(*report_)[decl ? decl->name : std::string(name)] : nullptr;
     if (fate) ++fate->asked, fate->unknown += !decl;
-    if (!decl || int(sounds_.size()) >= limits_.active) return 0;
+    if (!decl) return 0;
+    if (int(sounds_.size()) >= limits_.active) {
+        if (fate) ++fate->refused;
+        return 0;
+    }
     if (fate) fate->group = (o.parms ? *o.parms : decl->parms).group;
 
     auto s = std::make_unique<Instance>();

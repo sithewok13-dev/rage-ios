@@ -169,6 +169,7 @@ jobs:
           for device in small large tablet; do
             mkdir -p "looks/$device"
             id="$(apple/scripts/make_simulator.sh "$device")"
+            xcrun simctl bootstatus "$id" -b  # one that still starts up does not turn in time
             TEST_RUNNER_RAGE_SCREENSHOTS="$PWD/looks/$device" xcodebuild test-without-building -project build-sim/rage_ios.xcodeproj \
               -scheme RageApp -configuration Release -destination "id=$id" \
               -only-testing:RageUITests/RageUITests/testLooksOnThisDevice > "$device.log" 2>&1 ||

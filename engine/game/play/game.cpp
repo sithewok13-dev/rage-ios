@@ -105,7 +105,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, tries_.drop(), sway_.drop();
-    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = lastRounds_ = kNoEntity, sought_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear();
+    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = lastRounds_ = kNoEntity, sought_ = {}, shutRoad_ = {}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear();
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed);
@@ -185,7 +185,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     useTarget_ = kNoEntity;
     travels_.clear();
     tapped_ = {};
-    musicUntil_ = 0;
+    musicUntil_ = 0, scriptMusic_ = false;
     mission_.clear(), music_.clear(), prompt_.clear(), objective_.clear(), title_.clear(), text_.clear(), area_.clear();
 
     // What the level gives a player who starts right here.
@@ -1353,8 +1353,8 @@ void Game::handle(const Event& e) {
         if (self) sound(e.text, self->origin, uint64_t(e.entity));
         break;
     case Event::Type::ScriptCall:
-        // The level's script changes the music with these.
-        if (e.text.compare(0, 12, "music_level_") == 0 && e.text.size() == 13 && e.text[12] >= '0' && e.text[12] <= '3') {
+        // The level's script changes the music with these, where we have a logic of our own for it.
+        if (!scriptMusic_ && e.text.compare(0, 12, "music_level_") == 0 && e.text.size() == 13 && e.text[12] >= '0' && e.text[12] <= '3') {
             const std::string& name = assets_.levelMusic[size_t(e.text[12] - '0')];
             if (name == music_ || (name.empty() && e.text[12] != '0')) break;
             if (!name.empty()) music(name, true);
@@ -1508,6 +1508,11 @@ void Game::music(const std::string& name, bool loop) {
     if (!name.empty()) sounds_.push_back({SoundCue::Kind::Play, name, {}, false, kMusic, {}, loop});
 }
 
+void Game::levelMusic(const std::string& name, bool loop) {
+    scriptMusic_ = true;
+    if (!loop || name != music_) music(name, loop);
+}
+
 void Game::tracer(Vec3 from, Vec3 to, Vec4 tint, float width) {
     const float l = length(to - from);
     if (l > 60) effects_.push_back({Effect::Kind::Tracer, from, to, 0, l / 9000 + 0.02f, width, tint});
@@ -1659,6 +1664,7 @@ void Game::draw(DynamicFrame& frame) {
     }
 
     if (people_) people_->draw(frame, [this](const std::string& def) {
+        if (const auto tool = assets_.props.find(def); tool != assets_.props.end()) return tool->second;
         const CharacterModel* m = assets_.model(def);
         return m ? m->mesh : kNone;
     });

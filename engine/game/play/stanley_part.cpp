@@ -218,7 +218,7 @@ private:
         for (size_t i = 0; i < boxes_.size() && left.size() < 7; ++i)
             if (!counted(g, boxes_[i])) left.push_back(i);
         if (left.size() < 2) return left.empty() ? boxes_.size() : left[0];
-        const auto effort = [&](Vec3 a, Vec3 b) { return WayGuide::effort(g.assets().roads, a, b, true, true); };
+        const auto effort = [&](Vec3 a, Vec3 b) { return WayGuide::effort(g.assets().roads, a, b, true, {}, true); };
         if (between_.empty())
             for (const Mailbox& a : boxes_)
                 for (const Mailbox& b : boxes_) between_.push_back(&a == &b ? 0 : effort(a.at, b.at));

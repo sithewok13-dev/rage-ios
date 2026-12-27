@@ -23,7 +23,10 @@ const char* const kVoiceLanguage = "english";
 float angleBetween(float to, float from) { return std::remainder(to - from, 2 * kPi); }
 float yawTo(Vec3 from, Vec3 to) { return std::atan2(to.y - from.y, to.x - from.x); }
 
-// What a person has in the hand, as an md6 def; empty if it is nothing or a model without joints.
+// Tools and cups have no joints.
+bool isStatic(const std::string& model) { return model.size() > 4 && model.compare(model.size() - 4, 4, ".lwo") == 0; }
+
+// What a person has in the hand, as an md6 def or a static model (see isStatic); empty if it is nothing.
 std::string heldModel(DeclLibrary& decls, const Entity& e, bool* rifle = nullptr, bool* left = nullptr) {
     for (const Field* i : e.fields.list("startingInventory")) {
         if (i->text("startSlot") != "EQUIPPED") continue;
@@ -32,7 +35,9 @@ std::string heldModel(DeclLibrary& decls, const Entity& e, bool* rifle = nullptr
         if (!d) continue;
         if (rifle) *rifle = d->text("edit.animPrefix") == "rifle_";
         if (left) *left = d->text("edit.equipSlot") == "EQUIP_LEFT_HAND" || item.find("_left") != item.npos;
-        return lowerName(d->text("edit.thirdPersonMD6"));
+        if (d->boolean("edit.initiallyHidden")) return {};
+        const std::string jointed = lowerName(d->text("edit.thirdPersonMD6")), rigid = lowerName(d->text("edit.thirdPersonStatic"));
+        return jointed.empty() || jointed == "null" ? isStatic(rigid) ? rigid : std::string() : jointed;
     }
     return {};
 }
@@ -74,7 +79,7 @@ std::vector<std::string> peopleModels(const World& level, DeclLibrary& decls) {
     for (const Entity& e : level.entities()) {
         if (!isFriendly(e)) continue;
         names.insert(lowerName(e.fields.text("renderModelInfo.model")));
-        names.insert(heldModel(decls, e));
+        if (const std::string held = heldModel(decls, e); !isStatic(held)) names.insert(held);
     }
     names.erase("");
     return {names.begin(), names.end()};
@@ -201,12 +206,14 @@ void Person::begin(People& all, World& world) {
     pause_ = 2 + float(all.rng_() % 600) / 100;
 
     model_ = all.sources_.model ? all.sources_.model(modelName_) : nullptr;
-    held_ = all.sources_.model && !heldName_.empty() ? all.sources_.model(heldName_) : nullptr;
+    held_ = all.sources_.model && !heldName_.empty() && !isStatic(heldName_) ? all.sources_.model(heldName_) : nullptr;
     if (!model_) return;
     hideParts(world);
-    if (held_) {
+    if (held_ || isStatic(heldName_)) {
         hand_ = model_->def.tag(heldName_, left ? "left_hand" : "right_hand");
         if (!hand_) hand_ = model_->def.tag(heldName_, "");
+    }
+    if (held_) {
         std::vector<JointMatrix> own;
         modelMatrices(held_->skeleton, held_->skeleton.bind, own);
         skinningPalette(held_->skeleton, own, heldPalette_);
@@ -780,11 +787,11 @@ void People::draw(DynamicFrame& frame, const std::function<uint32_t(const std::s
         DynamicInstance& body = frame.add(mesh, at);
         frame.pose(body, palette->data(), palette->size());
         body.hidden = p.hidden_;
-        if (!p.held_ || !p.hand_) continue;
+        if (!p.hand_) continue;
         const uint32_t held = meshOf(p.heldName_);
         if (held == kNone) continue;
         DynamicInstance& i = frame.add(held, at * toMat4(toMatrix(tagTransform(*p.hand_, p.model_->skeleton, p.joints_))));
-        frame.pose(i, p.heldPalette_.data(), p.heldPalette_.size());
+        if (p.held_) frame.pose(i, p.heldPalette_.data(), p.heldPalette_.size());
     }
 }
 

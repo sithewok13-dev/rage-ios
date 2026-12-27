@@ -865,6 +865,49 @@ TEST(the_arrow_leads_to_the_switch_of_a_lift) {
     }
 }
 
+// The road that ends nearest to the goal does so far below it, or leads through a gate that is shut; the lift is elsewhere.
+TEST(the_arrow_leads_to_a_lift_from_the_vehicle_as_well) {
+    for (const bool lift : {true, false}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-9000, -9000, -50}, {9000, 9000, 0}}, {{1500, -1000, 0}, {4000, 4000, 6000}}}));
+        t.rig.assets.roads.build({{"road", {{{-300, 0, 0}}, {{600, 0, 0}}, {{1300, 0, 0}}}}, {"side", {{{600, 0, 0}}, {{600, 1500, 0}}, {{1100, 3000, 0}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(1600, 0, 6000)) + entity("switch", "idAnimatedInteractable", at(1200, 3000, 60) + "clipModelInfo = { clipModelName = \"test/box\"; }");
+        t.campaign.story().give(kKey, 1);
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        const Vec3 lever{1200, 3000, 60};
+        if (lift) t.game().world().passages().push_back({{1350, 3000, 0}, {1550, 3000, 6000}, 200, t.game().world().find("switch")->id});
+        t.game().placePlayer({-300, 85, 0}, -kPi / 2);
+        t.press(&GameInput::use);
+        CHECK(t.game().driving());
+        t.rig.run(1.2);
+        CHECK(!t.game().guide().line().empty() && (length(t.game().guide().line().back() - lever) < 100) == lift);
+    }
+}
+
+TEST(before_a_shut_gate_the_arrow_leads_back_to_the_vehicle_if_another_road_gets_there) {
+    for (const bool lift : {true, false}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-9000, -9000, -50}, {9000, 9000, 0}}}));
+        t.rig.assets.roads.build({{"road", {{{-300, 0, 0}}, {{600, 0, 0}}, {{6000, 0, 0}}}}, {"side", {{{-300, 0, 0}}, {{-300, -4000, 0}}, {{4000, -4000, 0}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(6000, 0, 400)) + entity("switch", "idAnimatedInteractable", at(4000, -3900, 60) + "clipModelInfo = { clipModelName = \"test/box\"; }") +
+                 entity("gate", "idDynamicEntity", at(600, 0, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }") +
+                 entity("fire", "idTrigger_Hurt", at(600, 0, 40) + "clipModelInfo = { clipModelName = \"test/box\"; } damageDecl = \"damage/regimefield\";");
+        t.campaign.story().give(kKey, 1);
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        if (lift) t.game().world().passages().push_back({{4200, -3900, 0}, {4200, -3900, 400}, 200, t.game().world().find("switch")->id});
+        t.game().placePlayer({480, 0, 1}, 0);
+        t.rig.run(3);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        CHECK(!line.empty() && (length(line.back() - t.game().car()->vehicle.position()) < 100) == lift);
+    }
+}
+
 // Over a ravine, and the road runs within the box of the bridge.
 TEST(the_arrow_leads_along_the_bridge_that_one_stands_on) {
     Trip t;

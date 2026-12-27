@@ -45,17 +45,22 @@ struct RenderQuality {
 
 // ---- Steps ----------------------------------------------------------------------------------------
 
-// A Grading, made ready for each pixel: what the shaders get.
 // Exposure, dodge and gain can make more than white of bright colours. Cut off, sand in the sun and bright skies would
 // lose their drawing, so from kBendFrom on they are bent, such that the brightest there can be, `most`, ends at 1
 // (ours; how the game does it is not in its data). 0: nothing to bend.
 constexpr float kBendFrom = 0.85f;
 inline float bendOf(float most) { return most > 1.001f ? 1 / (1 - kBendFrom) - 1 / (most - kBendFrom) : 0; }
+// The same at the dark end, for what burn pushes below black: up to kToeTo it is bent, such that the darkest there can be,
+// `least`, ends at 0. Cut off, the shadows of some levels would be one black area.
+constexpr float kToeTo = 0.25f;
+inline float toeOf(float least) { return least < -0.001f ? 1 / kToeTo - 1 / (kToeTo - least) : 0; }
+
+// A Grading, made ready for each pixel: what the shaders get.
 struct GradingTerms {
     Vec3 shadow, midtone, highlight;          // of the colour balance
     Vec3 dodge{1, 1, 1};                      // factor
     Vec3 bend, bendGain;                      // after dodge and after gain, see bendOf()
-    Vec3 burn{1, 1, 1}, burnOffset;           // of screen and burn together: factor and what is added
+    Vec3 burn{1, 1, 1}, burnOffset, toe;      // of screen and burn together: factor, what is added, see toeOf()
     Vec3 gain{1, 1, 1};                       // multiply and brightness together
     float desaturate = 0;
 };

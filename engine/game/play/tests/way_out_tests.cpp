@@ -93,6 +93,24 @@ TEST(round_a_wall_back_onto_the_line) {
     CHECK(last.x > 120 && std::fabs(last.y) < 50);
 }
 
+// Beside the ramp of a bridge that is let down over a gorge. The road runs a little under what one walks on.
+TEST(round_a_ramp_and_over_the_bridge) {
+    const std::vector<Box> level{{{-2000, -2000, -20}, {150, 2000, 0}}, {{-700, 130, 0}, {150, 150, 150}}};
+    std::vector<Box> down = level;
+    down.push_back({{140, -100, -10}, {1500, 100, 5}});
+    const BcmModel solid = boxes(level), all = boxes(down);
+    const Vec3 from{0, 300, 0}, goal{1200, 0, 0};
+    const std::vector<Vec3> line{from, {0, 0, -35}, {200, 0, -35}, {400, 0, -35}, {600, 0, -35}, {800, 0, -35}, goal};
+    for (const bool there : {true, false}) {
+        WayOutSearch s;
+        s.begin(from, goal, line, {}, there ? Traces([&](Vec3 a, Vec3 b, TraceHit& hit) { return traceSegment(all, a, b, kContentsSolid, hit); }) : Traces());
+        while (s.step(solid, NavMesh()) == WayOutSearch::State::Searching) {}
+        CHECK((s.state() == WayOutSearch::State::Found) == there);
+        Vec3 last = from;
+        for (const Vec3 p : s.corners()) CHECK(wayIsFree(solid, {last, p})), last = p;
+    }
+}
+
 TEST(who_knows_a_way_is_not_sent_into_a_dead_end) {
     // The paths end long before the goal, which the line gets to all the same.
     const BcmModel solid = shed(false);

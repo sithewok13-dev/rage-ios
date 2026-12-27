@@ -54,6 +54,7 @@ struct Rig {
     Listener who;
     std::vector<std::string> cues, signals;
     bool bodies = false;  // without bones, but they have poses
+    const AnimatedModel* body = nullptr;  // of "guys/ann.md6"
 
     explicit Rig(const std::string& map) {
         files["entitydef/none"] = "{ edit = { } }";
@@ -70,7 +71,8 @@ struct Rig {
         PeopleSources s;
         s.line = [](const std::string& vo, uint32_t, VoiceLine& out) { return out.textKey = "#" + vo, out.sample = vo, out.seconds = 1, true; };
         if (bodies) s.model = [](const std::string&) -> const AnimatedModel* { static const AnimatedModel none; return &none; };
-        if (bodies) s.clip = [](const auto&, const std::string&) { return std::make_shared<const AnimClip>(); };
+        if (body) s.model = [this](const std::string& def) { return def == "guys/ann.md6" ? body : nullptr; };
+        if (bodies || body) s.clip = [](const auto&, const std::string&) { return std::make_shared<const AnimClip>(); };
         people = std::make_unique<People>(s, story, decls);
         if (staged) people->enter(*world);
         look({0, 0, 0});
@@ -976,4 +978,38 @@ TEST(how_people_sit_and_stand_from_the_start) {
     r.people->sendTo(r.world->find("chair")->id, "hands_relaxed/lean");
     r.seconds(5);
     CHECK(pose("other") == "hands_relaxed/lean" && pose("leans") == "hands_relaxed/idle4");
+}
+
+// A tool is a model without joints, and the body says where it goes.
+TEST(people_hold_their_tools) {
+    AnimatedModel body;
+    body.skeleton.names.push_back("origin"), body.skeleton.parents.push_back(-1);
+    body.skeleton.bind.resize(1), body.skeleton.inverseBind.resize(1);
+    for (const float side : {-9.f, 9.f}) {
+        JointTag t;
+        t.prop = "models/Tools/Hammer.lwo", t.name = side < 0 ? "right_hand" : "left_hand", t.joint = "origin", t.offset.translation = {0, side, 40};
+        body.def.tags.push_back(t);
+    }
+    const auto drawn = [&](const std::string& item, const std::string& slot, Vec3& where) {
+        Rig r("");
+        r.body = &body;
+        r.files["inventoryitem/tools/hammer"] = "{ edit = { thirdPersonStatic = \"models/tools/hammer.lwo\"; equipSlot = \"EQUIP_RIGHT_HAND\"; } }";
+        r.files["inventoryitem/tools/hammer_left"] = "{ inherit = \"tools/hammer\"; edit = { equipSlot = \"EQUIP_LEFT_HAND\"; } }";
+        r.files["inventoryitem/tools/later"] = "{ inherit = \"tools/hammer\"; edit = { initiallyHidden = true; } }";
+        std::string& map = r.files["map"];
+        map.replace(map.find("npcName"), 0, "renderModelInfo = { model = \"guys/ann.md6\"; } startingInventory = { num = 1; item[0] = { startSlot = \"" + slot + "\"; inventoryDecl = \"" + item + "\"; } }\n");
+        CHECK(r.enter());
+        r.seconds(0.1);
+        DynamicFrame frame;
+        r.people->draw(frame, [](const std::string& name) { return name == "guys/ann.md6" ? 1u : name == "models/tools/hammer.lwo" ? 2u : kNone; });
+        for (const DynamicInstance& i : frame.world)
+            if (i.mesh == 2) return where = {i.transform.m[12], i.transform.m[13], i.transform.m[14]}, true;
+        CHECK(!frame.world.empty());
+        return false;
+    };
+    Vec3 at;
+    CHECK(drawn("tools/hammer", "EQUIPPED", at) && std::fabs(at.y + 9) < 0.01f && std::fabs(at.z - 40) < 0.01f);
+    CHECK(drawn("tools/hammer_left", "EQUIPPED", at) && std::fabs(at.y - 9) < 0.01f);
+    CHECK(!drawn("tools/hammer", "HOLSTERED", at));
+    CHECK(!drawn("tools/later", "EQUIPPED", at));
 }

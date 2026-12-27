@@ -186,7 +186,12 @@ bool WayGuide::byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, V
     std::vector<RoadPoint> road;
     const RoadNetwork::Use use = !driving ? RoadNetwork::Use::Walk : hurries_ ? RoadNetwork::Use::LeapThenWalk : RoadNetwork::Use::DriveThenWalk;
     if (!driving && !inTheWay_.empty()) road = roads.route(from, to, RoadNetwork::Use::Walk, 200, inTheWay_);
-    if (road.size() < 2) road = roads.route(from, to, use);
+    const auto open = [&](Vec3 there) {
+        std::vector<RoadPoint> way;
+        if (!barred_.empty()) way = roads.route(from, there, use, 200, barred_);
+        return way.size() < 2 ? roads.route(from, there, use) : way;
+    };
+    if (road.size() < 2) road = open(to);
     if (road.size() < 2 || flat(road.front().position - from) > kOffRoad || flat(road.back().position - to) > kOffRoad) return false;
     // Right above the goal nobody gets down to it.
     Vec3 end = to;
@@ -194,7 +199,7 @@ bool WayGuide::byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, V
     if (isSteep(road.back().position - to)) {
         if (rage::length(downTo_ - to) > 1) downTo_ = to, goesDown_ = onTheRoad(roads, nav, to, false, down_, downFrom_);
         if (goesDown_)
-            if (std::vector<RoadPoint> other = roads.route(from, downFrom_, use); other.size() > 1) road = std::move(other), end = downFrom_, below = true;
+            if (std::vector<RoadPoint> other = open(downFrom_); other.size() > 1) road = std::move(other), end = downFrom_, below = true;
     }
     // From where one is, not from the place nearest to it: that may lie behind.
     size_t first = 0;
@@ -229,8 +234,11 @@ bool WayGuide::byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, V
     return true;
 }
 
-float WayGuide::effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving, bool leaps) {
-    const std::vector<RoadPoint> road = roads.route(from, to, driving ? leaps ? RoadNetwork::Use::LeapThenWalk : RoadNetwork::Use::DriveThenWalk : RoadNetwork::Use::Walk);
+float WayGuide::effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving, const std::vector<Aabb>& closed, bool leaps) {
+    constexpr float kNoWayOn = 60000;  // worth any way round
+    const auto use = driving ? leaps ? RoadNetwork::Use::LeapThenWalk : RoadNetwork::Use::DriveThenWalk : RoadNetwork::Use::Walk;
+    const std::vector<RoadPoint> road = roads.route(from, to, use, 200, closed);
+    if (road.empty() && !closed.empty()) return effort(roads, from, to, driving, {}, leaps) + (roads.empty() ? 0 : kNoWayOn);
     const float straight = rage::length(to - from);
     if (road.empty()) return driving ? straight * kDriven : straight;
     float sum = rage::length(to - road.back().position);
