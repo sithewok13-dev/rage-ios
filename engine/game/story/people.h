@@ -45,7 +45,7 @@ struct PeopleSources {
 // Reads from the game's archives and the string table that `text` stands for. `model` still has to be set.
 PeopleSources peopleFromGame(std::shared_ptr<const GameData> game, std::shared_ptr<ClipLibrary> clips, DeclLibrary& decls,
                              std::function<std::string(const std::string& key)> text);
-// The md6 defs that the settlers of a level need: their own and what they hold.
+// The md6 defs that the settlers of a level need: their own and what they hold. Not the static models among those.
 std::vector<std::string> peopleModels(const World& level, DeclLibrary& decls);
 
 // The player, as people see him.

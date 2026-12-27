@@ -1659,6 +1659,7 @@ void Game::draw(DynamicFrame& frame) {
     }
 
     if (people_) people_->draw(frame, [this](const std::string& def) {
+        if (const auto tool = assets_.props.find(def); tool != assets_.props.end()) return tool->second;
         const CharacterModel* m = assets_.model(def);
         return m ? m->mesh : kNone;
     });
