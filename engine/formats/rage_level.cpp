@@ -983,6 +983,9 @@ size_t addPlants(const FoliageFile& file, const std::vector<Vec4>& rects, uint32
 std::string levelTitle(const std::string& map) {
     const size_t slash = map.rfind('/');
     std::string t = slash == std::string::npos ? map : map.substr(slash + 1);
+    // Words that are written together.
+    for (const char* second : {"city", "cave", "canyon", "bomb", "base"})
+        if (const size_t at = t.find(second); at != std::string::npos && at > 0 && t[at - 1] != '_') t.insert(at, 1, '_');
     for (size_t i = t.size(); i-- > 1;)  // "deadcity1" to "deadcity 1"
         if (t[i] >= '0' && t[i] <= '9' && t[i - 1] >= 'a' && t[i - 1] <= 'z') t.insert(i, 1, ' ');
     bool start = true;
@@ -991,6 +994,8 @@ std::string levelTitle(const std::string& map) {
         if (start && c >= 'a' && c <= 'z') c = char(c - 'a' + 'A');
         start = c == ' ';
     }
+    for (const auto& [from, to] : {std::pair{"Rc ", "RC "}, std::pair{" Tv", " TV"}})
+        if (const size_t at = t.find(from); at != std::string::npos) t.replace(at, 3, to);
     return t;
 }
 

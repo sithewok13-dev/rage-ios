@@ -9,6 +9,7 @@ constexpr int kSubsteps = 2;
 constexpr float kMinGroundZ = 0.35f;   // a wheel does not stand on what is steeper; or it would drive up walls
 constexpr float kFastest = 2600;       // far less than what would skip through a wall in one substep
 constexpr float kBodyFriction = 0.35f;
+constexpr float kLeanFrom = 4 * kPi / 180, kLeanFull = 11 * kPi / 180;  // to the side; from there on grip leans it less, and not at all
 constexpr float kSkin = 0.5f;          // the body may be this deep in something
 
 float squareRoot(float v) { return v > 0 ? std::sqrt(v) : 0; }
@@ -483,7 +484,10 @@ void Vehicle::substep(float dt, const DriveInput& in) {
         t.ahead = cross(t.side, w.normal);
         // Grip acts closer to the centre of mass than the ground is: it leans less in curves.
         const Vec3 arm = w.contact - centre_;
-        t.arm = arm - up * (dot(arm, up) * spec_.rollStabilization);
+        // All the more once it leans, or good tyres would turn it over on level ground.
+        const float lean = std::acos(clampf(dot(up, w.normal), -1, 1));
+        const float level = spec_.rollStabilization + (1 - spec_.rollStabilization) * clampf((lean - kLeanFrom) / (kLeanFull - kLeanFrom), 0, 1);
+        t.arm = arm - up * (dot(arm, up) * level);
         const Vec3 v = pointVelocity(t.arm);
         const float va = dot(v, t.ahead), vs = dot(v, t.side);
         const float slipAngle = std::atan2(std::fabs(vs), std::fabs(va) + 40) * (180 / kPi);

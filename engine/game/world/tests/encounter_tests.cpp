@@ -178,11 +178,21 @@ TEST(the_hidden_rest_of_a_group_comes_even_if_its_trigger_sleeps) {
     r.world.damage(r.world.find("c")->id, 1000, r.world.player());
     r.steps(2), r.take();
     CHECK(r.count(Type::ScriptCall, "open") == 1);
+    // Woken, but he leapt over it: that takes longer.
+    Rig l;
+    CHECK(l.load(level("triggerFirst = true;")));
+    l.world.spawnPlayer();
+    l.world.activateByName("sleeper", l.world.player());
+    for (const char* n : {"a", "b"}) l.world.damage(l.world.find(n)->id, 1000, l.world.player());
+    l.steps(60 * 50);
+    CHECK(l.world.find("c")->hidden);
+    l.steps(60 * 15);
+    CHECK(!l.world.find("c")->hidden && !l.world.find("d")->hidden);
     // One that is awake can be walked into: nothing comes by itself.
     Rig s;
     CHECK(s.load(level("")));
     s.world.spawnPlayer();
     for (const char* n : {"a", "b"}) s.world.damage(s.world.find(n)->id, 1000, s.world.player());
-    s.steps(60 * 60);
+    s.steps(60 * 100);
     CHECK(s.world.find("c")->hidden);
 }

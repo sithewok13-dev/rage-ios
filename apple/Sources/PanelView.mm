@@ -30,6 +30,8 @@
         _body.font = [UIFont systemFontOfSize:15];
         _body.textColor = UIColor.secondaryLabelColor;
         _body.numberOfLines = 0;
+        // What does not fit scrolls; it must not end in dots.
+        for (UILabel* l in @[ _title, _body ]) [l setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
         UIStackView* text = [[UIStackView alloc] initWithArrangedSubviews:@[ _title, _body ]];
         text.axis = UILayoutConstraintAxisVertical;
         text.spacing = 8;
@@ -106,6 +108,7 @@
     c.title = title;
     c.titleAlignment = UIButtonConfigurationTitleAlignmentCenter;
     c.buttonSize = UIButtonConfigurationSizeLarge;
+    c.contentInsets = NSDirectionalEdgeInsetsMake(14, 8, 14, 8);  // up to five are next to each other
     if (primary) c.baseBackgroundColor = [UIColor colorWithRed:0.78 green:0.36 blue:0.16 alpha:1];
     c.baseForegroundColor = UIColor.whiteColor;
     UIButton* b = [UIButton buttonWithConfiguration:c

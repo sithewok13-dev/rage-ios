@@ -51,6 +51,7 @@ struct MenuCommand {
     Kind kind = Kind::None;
     int slot = 0, number = 0;
     int earlier = -1;  // for Continue: not the last save there but this one of SaveSlot::earlier
+    int entrance = -1;  // or this one of SaveSlot::entrances
     std::string item;
 };
 
@@ -69,6 +70,9 @@ struct MenuFacts {
     std::array<std::string, kSaveSlots> slotTitle;   // where, and since when: put together by the app
     std::array<std::string, kSaveSlots> slotDetail;
     std::array<std::vector<std::pair<std::string, std::string>>, kSaveSlots> earlier;  // the same of SaveSlot::earlier
+    std::array<std::vector<std::pair<std::string, std::string>>, kSaveSlots> entrances;  // and of SaveSlot::entrances
+    std::string levelMap;    // "game/wasteland1/well": the level that is played
+    double played = 0;       // seconds, in the game that is played
     int lastSlot = -1;       // that was saved to last
     std::array<std::string, Settings::kDifficulties> difficulties{"Easy", "Normal", "Hard", "Nightmare"};
     std::vector<std::string> levels;
@@ -173,6 +177,7 @@ private:
     MenuCommand changed();
     MenuCommand resume();
     void moveFocus(int by);
+    MenuRow entranceRow(int slot, size_t which) const;
 
     bool open_ = false;
     MenuFacts facts_;

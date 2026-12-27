@@ -218,6 +218,47 @@ TEST(the_dead_have_rounds_for_the_gun_that_is_there) {
     CHECK(search(0, "ammo/a", 4, false) == std::pair(4, 0));
 }
 
+TEST(what_one_gets_is_told_once_there_is_time) {
+    Rig r;
+    stock(r);
+    for (const char* n : {"cup", "pan", "tin", "saw", "mop", "rag"}) r.files[std::string("inventoryitem/inventory/") + n] = std::string("{ edit = { displayName = \"#") + n + "\"; stackable = true; } }";
+    r.files["inventoryitem/inventory/count"] = "{ edit = { displayName = \"#count\"; noPickupMessage = true; } }";
+    CHECK(r.assets.strings.load("{ \"#cup\" \"Cup\" \"#pan\" \"Pan\" \"#tin\" \"Tin\" \"#saw\" \"Saw\" \"#mop\" \"Mop\" \"#rag\" \"Rag\" \"#count\" \"Count\" }") == 7);
+    CHECK(r.start(entity("pot", "idProp_Moveable", at(60, 0, 20) + "inventoryDecl = \"inventory/pan\"; sound_pickup = \"clang\";")));
+    r.run(0.1);
+    bool rang = false;
+    for (int i = 0; i < 10; ++i) {
+        r.game->step({});
+        for (const SoundCue& c : r.game->takeSounds()) rang |= c.sound == "clang";
+    }
+    r.game->placePlayer({60, 0, 0}, 0);
+    for (int i = 0; i < 10; ++i) {
+        r.game->step({});
+        for (const SoundCue& c : r.game->takeSounds()) rang |= c.sound == "clang";
+    }
+    CHECK(rang && r.game->hud().text == "Pan");
+    r.game->give("inventory/cup"), r.game->give("inventory/cup");
+    CHECK(r.game->hud().text == "Pan, Cup x2");
+    r.game->give("inventory/count");
+    CHECK(r.game->hud().text == "Pan, Cup x2");  // only there to be counted
+    r.run(4);
+    CHECK(r.game->hud().text.empty());
+    // News of a mission are not wiped away, and what came with them is told after them.
+    r.game->message("Mission", "Go there", 2);
+    r.game->give("inventory/tin");
+    r.run(1);
+    CHECK(r.game->hud().title == "Mission" && r.game->hud().text == "Go there");
+    r.run(1.2);
+    CHECK(r.game->hud().title.empty() && r.game->hud().text == "Tin");
+    // Something else at once: it comes again.
+    r.game->message("Mission", "Now here", 1);
+    r.run(1.2);
+    CHECK(r.game->hud().text == "Tin");
+    r.run(4);
+    for (const char* n : {"cup", "pan", "tin", "saw", "mop", "rag"}) r.game->give(std::string("inventory/") + n);
+    CHECK(r.game->hud().text == "Tin, Saw, Mop, Rag and 2 more");
+}
+
 TEST(loot_goes_by_kind_and_chance) {
     Rig r;
     stock(r);

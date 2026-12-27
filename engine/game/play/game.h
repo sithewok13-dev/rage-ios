@@ -30,6 +30,7 @@
 #include "engine/game/play/projectile.h"
 #include "engine/game/play/target.h"
 #include "engine/game/play/floor_way.h"
+#include "engine/game/play/last_stretch.h"
 #include "engine/game/play/way_guide.h"
 #include "engine/game/play/way_out.h"
 #include "engine/game/play/weapon_upgrades.h"
@@ -387,7 +388,7 @@ public:
     };
     std::vector<Choice> choices() const;
     bool selectThrowable(const std::string& name) { return inventory_.chooseThrowable(name); }
-    // What using a thing from the bag is called, "Put it up"; empty when it is not for that.
+    // What using a thing from the bag is called, "Set it up"; empty when it is not for that.
     std::string usable(const std::string& item);
     bool useItem(const std::string& item);
     void refit();                    // takes the weapon in hand anew, after an upgrade
@@ -613,7 +614,9 @@ private:
     Vec2 sway() const;  // yaw and pitch that an unsteady hand adds
     const std::string& handsAlias(const std::string& alias) const;  // as this weapon calls it
     const Entity* container(Vec3 eye, Vec3 ahead) const;
-    void take(const std::vector<LootItem>& items);
+    void take(const std::vector<LootItem>& items, const std::string& own = {});  // own: how it sounds to pick that up
+    void got(const std::string& item, int count, const std::string& hint = {});  // tells it, as soon as nothing else is told
+    void tellGot();
     void shareRounds(std::vector<LootItem>& items);
     std::string whereToBuyFor(const std::string& ammo) const;  // a hint, if these are the first rounds for a gun that is not there yet
     void handle(const Event& e);
@@ -778,6 +781,7 @@ private:
         Vec3 at;             // where it ended
         float top = 0;       // of the way down
         float tried = 0;     // seconds of wanting to get away
+        float stays = 0;     // the same, without a fall
         bool known = false;  // `from`: after loading nobody knows
         bool asks = false;
         PitSearch pit;       // whether something leads out of there, for a few steps
@@ -785,6 +789,7 @@ private:
     bool begins_ = false;
     void stepFall(float wish);
     bool caught() const;
+    bool onwards(Aabb pit);
     bool nothingHelps(Aabb pit, float around) const;  // that can be used, climbed or moved
     // Whoever has got into a gap that he does not get out of again is put beside it.
     struct Wedged {
@@ -870,6 +875,9 @@ private:
         float seconds;
     };
     std::deque<News> news_;
+    std::vector<std::pair<std::string, int>> got_;  // what is told as things received, or is yet to be, by name
+    std::string gotHint_;
+    float gotFor_ = 0;  // how long that has been on the screen; 0: not yet
     std::set<std::string> opened_, searched_;  // containers and bodies, by name
     bool saveWish_ = false;
     float sinceSave_ = 0, health_ = 0;  // health_: brought along; 0 for all of it
@@ -879,6 +887,11 @@ private:
     WayGuide guide_;
     void markMan(DynamicFrame& frame) const;
     FloorWay floorWay_;
+    LastStretch lastStretch_;
+    std::vector<Vec3> overLand();
+    bool straightOn();
+    Vec3 straightTo_, notFrom_;  // the goal that it went straight to, and where that turned out not to be free
+    bool straight_ = false, notStraight_ = false;
     StaysShut staysShut_;
     Vec3 wayFloorAt_;  // where what the player stands on was when that was last looked for
     // What closed the way where the player stood, and opens by a switch or the like; and what closed the way to that. The

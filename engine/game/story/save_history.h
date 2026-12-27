@@ -23,4 +23,17 @@ bool worthKeeping(const SaveInfo& was, const SaveInfo& is, const SaveInfo* kept)
 // Without room for that nothing changes but the last of them.
 void keepEarlier(const std::string& file);
 
+// ---- Where the player came into this level, and into the one before it: apart from the others, so that however long
+// somebody stays there and saves, there is a way out. The files are only good for the game that knows them, see
+// Story::entrances: another one may have been begun in this place, or an earlier save gone back to.
+
+// The files of those entrances, in their order; empty where there is none.
+std::vector<std::string> entranceSaves(const std::string& file, const std::vector<Entrance>& of);
+// Keeps `packed`, which is the first of `all`; the second stays if it is there. `inFile`: the same is in `file`, so it only
+// takes a second name. At every moment what was good before is still there, or the new one is. False if it could not be kept.
+bool keepEntrance(const std::string& file, const std::vector<uint8_t>& packed, const std::vector<Entrance>& all, bool inFile);
+// For a game that is saved to another file from now on.
+void copyEntrances(const std::string& from, const std::string& to, const std::vector<Entrance>& all);
+void deleteEntrances(const std::string& file);
+
 }  // namespace rage::game
