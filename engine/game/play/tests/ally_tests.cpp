@@ -129,6 +129,8 @@ TEST(rounds_of_a_contest_are_counted_and_paid_once) {
     c.tick(100);
     CHECK(!c.running() && c.rounds()[0].forTime() == 40 && c.rounds()[0].total() == 56 && c.pay() == 56 && c.pay() == 0);
     c.start("two", 0, 3, 2, "");
+    c.start("two", 0, 3, 5, "");  // it said two at first
+    CHECK(c.planned() == 2 && c.rounds().size() == 2);
     c.tick(5);
     // The same round again: a new clock, and what was won stays.
     c.prize(7), c.start("two", 30, 3, 2, "exit");
