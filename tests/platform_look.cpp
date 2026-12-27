@@ -90,6 +90,19 @@ TEST(grading_steps) {
         CHECK_NEAR(applyGrading({0.9f, 0.9f, 0.9f}, bent).x, 1, 1e-4);
         CHECK_NEAR(applyGrading({0.9f, 0.9f, 0.9f}, bent).y, 0.9f, 1e-4);
         CHECK_NEAR(applyGrading({0.5f, 0.5f, 0.5f}, bent).x, 0.5f / 0.7f, 1e-4);
+        // Nor do exposure and brightness, and white stays white.
+        Look strong;
+        strong.exposure = 1.9f, strong.grading.brightness = 1.25f;
+        const FinishTerms f = finishTerms(strong, {});
+        float before = 0;
+        for (float v : {0.2f, 0.4f, 0.6f, 0.8f, 1.0f}) {
+            const float now = finishColor({v, v, v}, 1, 0, true, f).x;
+            CHECK(now > before + 0.001f && now <= 1);
+            before = now;
+        }
+        CHECK_NEAR(before, 1, 1e-3);
+        CHECK_NEAR(finishColor({0.2f, 0.2f, 0.2f}, 1, 0, true, f).x, 0.2f * 1.9f * 1.25f, 1e-3);
+        CHECK(finishTerms(Look(), {}).bend == 0 && lengthSq(finishTerms(Look(), {}).grading.bendGain) == 0);
         CHECK(lengthSq(none.bend) == 0 && applyGrading({0.9f, 0.9f, 0.9f}, none).x == 1);
     }
     const Vec3 wild = applyGrading({7, -3, 0.5f}, gradingTerms(g));

@@ -46,17 +46,20 @@ struct RenderQuality {
 // ---- Steps ----------------------------------------------------------------------------------------
 
 // A Grading, made ready for each pixel: what the shaders get.
+// Exposure, dodge and gain can make more than white of bright colours. Cut off, sand in the sun and bright skies would
+// lose their drawing, so from kBendFrom on they are bent, such that the brightest there can be, `most`, ends at 1
+// (ours; how the game does it is not in its data). 0: nothing to bend.
 constexpr float kBendFrom = 0.85f;
+inline float bendOf(float most) { return most > 1.001f ? 1 / (1 - kBendFrom) - 1 / (most - kBendFrom) : 0; }
 struct GradingTerms {
     Vec3 shadow, midtone, highlight;          // of the colour balance
     Vec3 dodge{1, 1, 1};                      // factor
-    Vec3 bend;                                // from kBendFrom on; 0: none, what is above 1 is cut off
+    Vec3 bend, bendGain;                      // after dodge and after gain, see bendOf()
     Vec3 burn{1, 1, 1}, burnOffset;           // of screen and burn together: factor and what is added
     Vec3 gain{1, 1, 1};                       // multiply and brightness together
     float desaturate = 0;
 };
-// `brightest`: what goes in at most. If dodge makes more than white of it, the bright end is bent so that it ends there
-// (ours: cut off, sand in the sun would lose its drawing).
+// `brightest`: what goes in at most.
 GradingTerms gradingTerms(const Grading& g, float brightest = 1);
 
 // Steps shared with Shaders.metal.
@@ -71,6 +74,7 @@ struct FinishTerms {
     GradingTerms grading;
     Vec3 under;  // what the grading makes of kUnderGlow
     bool fog = true, graded = true;
+    float bend = 0;  // after exposure
 };
 FinishTerms finishTerms(const Look& look, const RenderQuality& quality);
 Vec3 finishColor(Vec3 c, float depth, float glow, bool sky, const FinishTerms& f);
