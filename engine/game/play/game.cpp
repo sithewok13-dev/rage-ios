@@ -43,6 +43,7 @@ constexpr float kGunSees = 2000;  // no waking up so close before a hostile gun.
 constexpr size_t kLately = 60;
 constexpr float kDeadlyWithin = 10;  // seconds after coming back
 constexpr int kDeadly = 2;
+constexpr int kBeforeHeFell = 6;  // seconds
 constexpr float kFloorBelow = 200;  // a place to come back to has one this close
 constexpr float kEarlier = 300;  // so far apart are the places kept to go back to
 constexpr float kPeace = 6, kSoonAgain = 60;  // seconds that nobody harms somebody who is back; what counts as the same fight
@@ -1047,9 +1048,16 @@ void Game::unlockSafePlace() {
     while (end > 0 && inFire(lately_[end - 1].feet)) --end;
     if (end == 0) return;
     const size_t count = end--;
-    const Vec3 last = lately_[end].feet;
     NavOptions open;
     open.maxDrop = 320;
+    NavScratch scratch;
+    NavPath path;
+    // He may have fallen on a slope or a thing that the paths know nothing of; a moment earlier he was on their floor.
+    // Where they know of no way at all they cannot tell.
+    const auto known = [&](Vec3 to) { return assets_.nav.findPath(safePlace_, to, open, scratch, path) && path.complete; };
+    for (int tries = 0; !known(lately_[end].feet); --end)
+        if (end == 0 || ++tries >= kBeforeHeFell) return;
+    const Vec3 last = lately_[end].feet;
     NavOptions now = open;
     // Not what he leaned against as he fell: a search does not end inside of anything.
     std::vector<Aabb> boxes;
@@ -1057,15 +1065,13 @@ void Game::unlockSafePlace() {
         if (last.x < b.min.x - r || last.x > b.max.x + r || last.y < b.min.y - r || last.y > b.max.y + r || last.z < b.min.z - 100 || last.z > b.max.z + r) boxes.push_back(b);
     boxes.insert(boxes.end(), live.begin(), live.end());
     now.obstacles = boxes.data(), now.obstacleCount = boxes.size();
-    NavScratch scratch;
-    NavPath path;
     const Capsule body{kRadius, kStandHeight};
-    const auto leads = [&](Vec3 from, const NavOptions& how) {
-        if (&how == &now && inFire(from)) return false;
-        if (!assets_.nav.findPath(from, last, how, scratch, path) || !path.complete) return false;
+    const auto leads = [&](Vec3 from) {
+        if (inFire(from)) return false;
+        if (!assets_.nav.findPath(from, last, now, scratch, path) || !path.complete) return false;
         // A search lets one out of the box that one is in, on any side. But who stands at a gate may not be through.
-        for (size_t i = 0; i < how.obstacleCount; ++i) {
-            const Aabb& b = how.obstacles[i];
+        for (size_t i = 0; i < now.obstacleCount; ++i) {
+            const Aabb& b = now.obstacles[i];
             if (from.x < b.min.x - r || from.x > b.max.x + r || from.y < b.min.y - r || from.y > b.max.y + r) continue;
             Contact c;
             if (LevelSolids::Query(*solids_, Mover::Player, world_->player()).deepest(body, from, 3, c)) return false;
@@ -1083,13 +1089,12 @@ void Game::unlockSafePlace() {
         }
         return true;
     };
-    // Where the path data know of no way at all they cannot tell.
-    if (!leads(safePlace_, open) || leads(safePlace_, now)) return;
+    if (leads(safePlace_)) return;
     // Once past the gate he stayed there: few searches find the first place, which counts in a large level.
     size_t shut = 0;
     while (shut < end) {
         const size_t middle = (shut + end) / 2;
-        if (leads(lately_[middle].feet, now)) end = middle;
+        if (leads(lately_[middle].feet)) end = middle;
         else shut = middle + 1;
     }
     for (; end < count; ++end) {
