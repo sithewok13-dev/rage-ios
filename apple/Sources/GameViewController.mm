@@ -326,7 +326,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     if (!on || _testLosses >= 0) return;
     _testLosses = 0;
     __weak GameViewController* weak = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [weak loseTestSound]; });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [weak loseTestSound]; });  // after two looks at the status
 }
 
 - (void)loseTestSound {
