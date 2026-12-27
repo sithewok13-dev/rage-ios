@@ -150,7 +150,8 @@ std::unique_ptr<Story> Campaign::makeStory() const {
 const std::vector<std::string>& Campaign::openMaps() {
     static const std::vector<std::string> all = [] {
         std::vector<std::string> v{"game/tracks/dusty8"};
-        for (const char* m : {"wasteland1", "ghost_hideout", "dam_facility", "wellspring", "scientist", "deadcity1", "deadcity2", "bash_tv_entrance", "bash_tv", "well", "rcbombbase"}) v.push_back(std::string("game/wasteland1/") + m);
+        for (const char* m : {"wasteland1", "ghost_hideout", "dam_facility", "wellspring", "scientist", "deadcity1", "deadcity2", "bash_tv_entrance", "bash_tv", "well", "rcbombbase", "prison"}) v.push_back(std::string("game/wasteland1/") + m);
+        for (const char* m : {"wasteland2", "subway_town", "mutantcave", "plaza", "distillery", "power_surge", "jackalcanyon", "authority_base"}) v.push_back(std::string("game/wasteland2/") + m);
         return v;
     }();
     return all;

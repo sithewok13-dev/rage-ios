@@ -12,6 +12,7 @@ namespace {
 
 constexpr float kAtHand = 90;     // from there to a thing, to take it or to strike it
 constexpr float kHighUp = 110;    // the same, above or below the floor
+constexpr double kAnew = 3;        // seconds until it is looked for again
 constexpr size_t kLookedAt = 24;  // of the things that lie about, the nearest
 
 bool forHand(const std::string& item) { return item.compare(0, 5, "ammo/") == 0 && item.compare(0, 8, "ammo/ai/") != 0 && item.compare(0, 13, "ammo/vehicle/") != 0; }
@@ -75,31 +76,62 @@ EntityId Game::lastRounds(const Entity& target) {
             return e->id;
         }
     lastRounds_ = kNoEntity;
-    float far = 0;
-    if (Openers::shot(target) && walksUpTo(target.clipBounds.valid() ? target.clipBounds.center() : target.origin, far)) return kNoEntity;  // a blow does it
-    // What lies there first, then what has lain there, and at last such as are for a gun that he does not have.
-    for (const int round : {0, 1, 2}) {
-        std::vector<std::pair<float, EntityId>> all;
-        for (const Entity& e : world_->entities()) {
-            const std::string item = e.fields.text("inventoryDecl");
-            if (item.empty() || e.actor || !forHand(item) || e.hidden || (round < 2 && !fits(item)) || (round == 0 && !e.active) || (round == 1 && !e.removed)) continue;
-            if (!e.active && (!world_->canBringBack(e.id) || !e.targets.empty())) continue;
-            all.push_back({length(e.origin - motion_.feet), e.id});
-        }
-        std::sort(all.begin(), all.end());
-        if (all.size() > kLookedAt) all.resize(kLookedAt);
-        float least = 1e30f;
-        for (const auto& [straight, id] : all)
-            if (straight < least && walksUpTo(world_->get(id)->origin, far) && far < least) least = far, lastRounds_ = id;
-        if (lastRounds_ == kNoEntity) continue;
-        if (!world_->get(lastRounds_)->active) {
-            pickups_.erase(std::remove_if(pickups_.begin(), pickups_.end(), [&](const Pickup& p) { return p.entity == lastRounds_; }), pickups_.end());
-            world_->bringBack(lastRounds_);
-            log("rounds lie there again: " + world_->get(lastRounds_)->name);
-        }
-        return lastRounds_;
+    // Once it is over without any it starts again after a while: he may stand elsewhere by then.
+    if (sought_.target != target.id || sought_.fit != fit || (sought_.over && seconds() - sought_.since > kAnew)) {
+        sought_ = {};
+        sought_.target = target.id, sought_.fit = std::move(fit), sought_.over = false;
     }
+    sought_.asked = seconds();
     return kNoEntity;
+}
+
+void Game::seekRounds() {
+    RoundsSought& s = sought_;
+    if (s.over) return;
+    if (seconds() - s.asked > kAnew) return void(s = {});  // the arrow leads elsewhere, or he has some again
+    const auto done = [&] { s.over = true, s.since = seconds(); };
+    float far = 0;
+    if (s.round < 0) {
+        const Entity* target = world_->get(s.target);
+        if (!target || !target->present()) return done();
+        s.round = 0;
+        if (!Openers::shot(*target)) return lineUpRounds();
+        if (walksUpTo(target->clipBounds.valid() ? target->clipBounds.center() : target->origin, far)) return done();  // a blow does it
+        return lineUpRounds();
+    }
+    while (!s.left.empty()) {
+        const auto [straight, id] = s.left.back();
+        s.left.pop_back();
+        const Entity* e = world_->get(id);
+        if (!e || straight >= s.least) continue;
+        if (walksUpTo(e->origin, far) && far < s.least) s.least = far, s.best = id;
+        return;
+    }
+    if (s.best == kNoEntity) {
+        if (++s.round > 2) return done();
+        return lineUpRounds();
+    }
+    lastRounds_ = s.best;
+    if (!world_->get(lastRounds_)->active) {
+        pickups_.erase(std::remove_if(pickups_.begin(), pickups_.end(), [&](const Pickup& p) { return p.entity == lastRounds_; }), pickups_.end());
+        world_->bringBack(lastRounds_);
+        log("rounds lie there again: " + world_->get(lastRounds_)->name);
+    }
+    done();
+}
+
+// What lies there first, then what has lain there, and at last such as are for a gun that he does not have.
+void Game::lineUpRounds() {
+    RoundsSought& s = sought_;
+    for (const Entity& e : world_->entities()) {
+        const std::string item = e.fields.text("inventoryDecl");
+        if (item.empty() || e.actor || !forHand(item) || e.hidden || (s.round < 2 && std::find(s.fit.begin(), s.fit.end(), lowerName(item)) == s.fit.end()) || (s.round == 0 && !e.active) || (s.round == 1 && !e.removed)) continue;
+        if (!e.active && (!world_->canBringBack(e.id) || !e.targets.empty())) continue;
+        s.left.push_back({length(e.origin - motion_.feet), e.id});
+    }
+    std::sort(s.left.begin(), s.left.end());
+    if (s.left.size() > kLookedAt) s.left.resize(kLookedAt);
+    std::reverse(s.left.begin(), s.left.end());
 }
 
 }  // namespace rage::game

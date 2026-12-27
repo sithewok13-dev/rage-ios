@@ -252,6 +252,25 @@ TEST(a_level_begins_anew_for_a_job_from_a_board) {
     }
 }
 
+TEST(a_level_does_not_begin_anew_while_something_else_is_under_way_there) {
+    for (const char* where : {"maps/game/game/cave.map", "maps/game/town.map"}) {
+        Rig r;
+        std::string& job = r.files["job/jobs/fetch"];
+        job.insert(job.find("jobNameId"), "jobType = \"JOBTYPE_OPTIONAL_POSTED\"; ");
+        r.files["job/jobs/hunt"] = std::string("{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_GAMESTATEINT\"; gameStateIntDecl = \"state/box\"; } } relevantMaps = { num = 1; item[0] = \"") + where + "\"; } } }";
+        r.story.newGame("town", "spot_a");
+        CHECK(r.enter());
+        const auto go = [&](const char* map, const char* spot) { return r.story.goTo(map, spot), r.story.leave(*r.world), r.enter(); };
+        r.world->applyJob("jobs/hunt", JobState::Accepted);
+        CHECK(go("game/cave", "mouth"));
+        r.world->setHidden(r.world->find("other")->id, true);
+        CHECK(go("town", "spot_a"));
+        r.world->applyJob("jobs/fetch", JobState::Accepted);
+        CHECK(go("game/cave", "mouth") && r.world->find("cup")->present());
+        CHECK(r.world->find("other")->hidden == (std::string(where) == "maps/game/game/cave.map"));
+    }
+}
+
 TEST(a_job_brings_the_player_there_and_back) {
     Rig r;
     addErrands(r.files);

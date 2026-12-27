@@ -515,22 +515,22 @@ void showWater(Scene& s, Vec3 middle) {
     finalize(s);
 }
 
-MovingPicture showFilm(Scene& s, const char* name) {
+MovingPicture showFilm(Scene& s, const char* name, bool copies) {
     MovingPicture film;
     for (uint32_t i = 0; i < s.textures.size() && film.texture == kNone; ++i)
         if (s.textures[i].name == name && s.textures[i].format == TextureFormat::RGBA8 && !s.textures[i].mips.empty()) film.texture = i;
     if (film.texture == kNone) return film;
     Texture& t = s.textures[film.texture];
     // Films have no smaller copies of their pictures.
-    t.data.resize(size_t(t.width) * t.height * 4);
-    t.mips.resize(1);
+    if (!copies) t.data.resize(size_t(t.width) * t.height * 4), t.mips.resize(1);
     // The picture that is there on its head and in other colours: nobody takes it for the one of the level.
     auto pixels = std::make_shared<std::vector<uint8_t>>(t.data.size());
-    for (size_t p = 0, n = t.data.size() / 4; p < n; ++p) {
-        const uint8_t* from = &t.data[(n - 1 - p) * 4];
-        uint8_t* to = &(*pixels)[p * 4];
-        to[0] = uint8_t(255 - from[1]), to[1] = from[2], to[2] = from[0], to[3] = 255;
-    }
+    for (const auto& mip : t.mips)
+        for (size_t p = 0, n = mip.size / 4; p < n; ++p) {
+            const uint8_t* from = &t.data[mip.offset + (n - 1 - p) * 4];
+            uint8_t* to = &(*pixels)[mip.offset + p * 4];
+            to[0] = uint8_t(255 - from[1]), to[1] = from[2], to[2] = from[0], to[3] = 255;
+        }
     film.pixels = std::move(pixels), film.stamp = 1;
     return film;
 }
