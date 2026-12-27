@@ -9,7 +9,7 @@ namespace rage::game {
 
 class Bot {
 public:
-    explicit Bot(Game& game) : game_(game) {}
+    explicit Bot(Game& game) : game_(game), begun_(game.ticks()) {}
 
     // The next step's input for walking to `goal` while dealing with whoever is in the way. `fight` false:
     // runs on regardless.
@@ -77,7 +77,9 @@ private:
     bool headOf(Bandit& b, Vec3& at) const;
     void turn(GameInput& in, float yaw, float pitch, float rate);
 
+    double time() const { return double(game_.ticks() - begun_) / kTicksPerSecond; }  // since then
     Game& game_;
+    uint64_t begun_;
     NavScratch scratch_;
     NavPath path_;
     size_t next_ = 0;

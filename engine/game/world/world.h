@@ -218,6 +218,7 @@ struct WorldOptions {
     // player still has to be spawned.
     const std::vector<uint8_t>* state = nullptr;
     bool resume = false;
+    uint64_t clock = 0;  // the step to begin with, as if it had gone on for that long; for tests
 };
 
 class World {
