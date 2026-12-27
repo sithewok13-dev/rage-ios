@@ -420,6 +420,9 @@ TEST(a_race_against_others) {
     Race* race = Race::of(*t.game);
     CHECK(race && race->racers().size() == 3);
     if (!race) return;
+    // The app draws before the first step, while nobody is on the line yet.
+    DynamicFrame first;
+    t.game->draw(first), t.game->hud();
     t.run(24);
     // The player just stands there.
     CHECK(race->racers()[0].place == 3 && race->racers()[1].passed + race->racers()[2].passed > 0);
