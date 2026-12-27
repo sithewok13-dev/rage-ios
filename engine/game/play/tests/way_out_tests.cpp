@@ -152,4 +152,5 @@ TEST(the_way_out_goes_round_a_thin_bar) {
     float south = 0;
     for (const Vec3& p : s.corners()) south = std::min(south, p.y);
     CHECK(south < -150);  // north is the wall
+    CHECK(s.corners().back().x > 200);  // and on behind it
 }

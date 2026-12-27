@@ -1319,14 +1319,7 @@ void Game::handle(const Event& e) {
             for (const Field* p : path->fields.list("controlPoints"))
                 ride_.push_back(Vec3{float(p->number("x")), float(p->number("y")), float(p->number("z"))} - Vec3{0, 0, standEye_ + 8});
             if (ride_.empty()) break;
-            // One lets go some way before the end, which may well hang beyond the edge.
-            for (float left = float(self->fields.number("ziplinePathParams.endDist")); left > 0 && ride_.size() > 1;) {
-                const Vec3 d = ride_.back() - ride_[ride_.size() - 2];
-                const float l = length(d);
-                if (l > left) ride_.back() -= d * (left / l);
-                else ride_.pop_back();
-                left -= l;
-            }
+            letGo(float(self->fields.number("ziplinePathParams.endDist")));
             rideOn_ = e.entity;
             rideSpeed_ = 60;
             sound(self->fields.text("ziplineSounds.sndAttach"), playerEye());
@@ -1335,6 +1328,38 @@ void Game::handle(const Event& e) {
         break;
     default: break;
     }
+}
+
+// One lets go some way before the end of a zipline, which may well hang beyond the edge; but not right before a railing
+// if there is floor behind it.
+void Game::letGo(float before) {
+    constexpr float kBetween = 15, kDrop = 300, kOnwards = 60;
+    const Traces trace = [this](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); };
+    const auto shorter = [&](float left) {
+        std::vector<Vec3> way = ride_;
+        while (left > 0 && way.size() > 1) {
+            const Vec3 d = way.back() - way[way.size() - 2];
+            const float l = length(d);
+            if (l > left) way.back() -= d * (left / l);
+            else way.pop_back();
+            left -= l;
+        }
+        return way;
+    };
+    const std::vector<Vec3> usual = shorter(before);
+    for (float left = before; left >= 0; left -= kBetween) {
+        const std::vector<Vec3> way = shorter(left);
+        if (way.size() < 2) break;
+        const Vec3 d = way.back() - way[way.size() - 2], at = way.back();
+        const float l = length(Vec3{d.x, d.y, 0});
+        TraceHit floor;
+        if (l < 1 || !trace(at + Vec3{0, 0, 40}, at - Vec3{0, 0, kDrop}, floor)) continue;
+        Vec3 to = floor.position + Vec3{d.x, d.y, 0} * (kOnwards / l);
+        if (!hasRoom(floor.position) || !walksTo(trace, floor.position, to, [this](Vec3 p) { return hasRoom(p); })) continue;
+        ride_ = way;
+        return;
+    }
+    ride_ = usual;
 }
 
 // ---- Cinematics. What they show cannot be played yet, so the picture goes black, the level runs on at high speed

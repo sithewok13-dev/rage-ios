@@ -170,8 +170,11 @@ bool WayOutSearch::leadsOn(const BcmModel& solid, const NavMesh& nav, size_t n, 
     nav.findPath(floor.position, goal_, options, scratch_, path_);
     std::vector<Vec3> rest;
     for (const NavPoint& p : path_.points) rest.push_back(p.position);
+    // One that ends at the next fence leads nowhere.
+    if (!path_.complete && path_.length() < kFree && (rest.empty() || length(goal_ - rest.back()) > kFree)) return false;
     if (rest.empty() || !wayIsFree(solid, rest, kFree) || !walksAlong(solid, rest, kFree, fits_)) return false;
     take(n, floor.position);
+    goOn(rest);
     return true;
 }
 
@@ -189,6 +192,7 @@ bool WayOutSearch::backOnLine(const BcmModel& solid, size_t n, int& spent) {
         rest.insert(rest.end(), line_.begin() + std::ptrdiff_t(i), line_.end());
         if (!walksAlong(solid, rest, kOnwards, fits_)) return false;
         take(n, at);
+        goOn(rest);
         return true;
     }
     return false;
@@ -198,6 +202,17 @@ void WayOutSearch::take(size_t n, Vec3 last) {
     out_.assign(1, last);
     for (size_t i = n; i != 0; i = cells_[i].before) out_.push_back(cells_[i].at);
     std::reverse(out_.begin(), out_.end());
+}
+
+// Who has just come to the gap in a fence would be led against the fence again, so there are corners behind it as well.
+void WayOutSearch::goOn(const std::vector<Vec3>& way) {
+    constexpr float kBetween = 75, kFar = 300;
+    float next = kBetween, far = 0;
+    for (size_t i = 1; i < way.size() && next <= kFar; ++i) {
+        const float l = length(way[i] - way[i - 1]);
+        for (; next <= kFar && next <= far + l; next += kBetween) out_.push_back(lerp(way[i - 1], way[i], (next - far) / std::max(l, 1.0f)));
+        far += l;
+    }
 }
 
 void WayOutSearch::spread(const BcmModel& solid, size_t n, int& spent) {

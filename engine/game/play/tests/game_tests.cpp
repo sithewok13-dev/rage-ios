@@ -269,6 +269,25 @@ TEST(things_cannot_be_used_through_what_covers_them) {
     CHECK(r.game->riding());
 }
 
+// 75 units before the end of the line is right before a railing: on to behind it, but only if there is a way on.
+TEST(a_zipline_does_not_end_before_a_railing) {
+    for (const int kind : {0, 1, 2}) {
+        std::vector<Box> more;
+        if (kind > 0) more.push_back({{635, -400, 0}, {640, 400, 200}});
+        if (kind > 1) more.push_back({{690, -400, 0}, {1000, 400, 200}});
+        Rig r(more);
+        CHECK(r.start(entity("line", "idProp_Zipline", at(130, 0, 80) + "ziplinePathParams = { travelPath = \"way\"; endDist = 75; }") +
+                      entity("way", "idSplinePath", "controlPoints = { num = 2; item[0] = { x = 130; y = 0; z = 180; } item[1] = { x = 690; y = 0; z = 180; } }")));
+        GameInput use;
+        use.use = true;
+        r.run(0.1), r.run(0.1, use);
+        CHECK(r.game->riding());
+        r.run(4);
+        const float x = r.game->playerFeet().x;
+        CHECK(!r.game->riding() && (kind == 1 ? x > 655 : x < 625 && x > 600));
+    }
+}
+
 TEST(bandits_fall_when_the_floor_goes) {
     const std::string crate = "clipModelInfo = { clipModelName = \"test/crate\"; } renderModelInfo = { model = \"test/crate\"; } solid = true;\n";
     Rig r;

@@ -60,6 +60,7 @@ private:
     bool leadsOn(const BcmModel& solid, const NavMesh& nav, size_t n, int& spent);
     bool backOnLine(const BcmModel& solid, size_t n, int& spent);
     void take(size_t n, Vec3 last);
+    void goOn(const std::vector<Vec3>& way);
     void spread(const BcmModel& solid, size_t n, int& spent);
 
     State state_ = State::Idle;

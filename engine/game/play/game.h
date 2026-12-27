@@ -507,6 +507,7 @@ private:
     void lookForGates(const std::vector<Aabb>& closed);
     bool floorAt(Vec3 at, float& height) const;
     bool hasRoom(Vec3 feet) const;
+    void letGo(float before);
     bool leaveShed();
     bool drive(const GameInput& in);  // false when the player got out
     void bringCar(const Event& e);    // another vehicle for the player, or the same at another place
