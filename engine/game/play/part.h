@@ -133,6 +133,7 @@ std::unique_ptr<GamePart> makeHintPart();        // hints.cpp
 std::unique_ptr<GamePart> makeDriveMusicPart();  // drive_music.cpp; after all that may have music
 std::unique_ptr<GamePart> makeVideoPart();       // video_part.cpp
 std::unique_ptr<GamePart> makeStanleyPart();    // stanley_part.cpp
+std::unique_ptr<GamePart> makeMeteorPart();     // meteor_part.cpp
 std::unique_ptr<GamePart> makeRacePart();       // race/race_part.cpp
 std::unique_ptr<GamePart> makePaddockPart();    // race/paddock_part.cpp
 std::unique_ptr<GamePart> makeContestPart();    // contest_part.cpp

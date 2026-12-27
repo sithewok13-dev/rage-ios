@@ -279,7 +279,7 @@ RoadNetwork::Place RoadNetwork::nearest(Vec3 p, bool onFoot, const std::vector<A
 std::vector<RoadPoint> RoadNetwork::route(Vec3 from, Vec3 to, Use use, float spacing, const std::vector<Aabb>& closed) const {
     std::vector<RoadPoint> way;
     std::vector<std::pair<size_t, float>> at;  // the road of each, and where on it
-    const Place a = nearest(from, use == Use::Walk, closed, use == Use::Walk, use == Use::LeapThenWalk), b = nearest(to, use != Use::Drive);
+    const Place a = nearest(from, use == Use::Walk, closed, use == Use::Walk, use == Use::LeapThenWalk), b = nearest(to, use != Use::Drive, {}, false, use == Use::LeapThenWalk);
     if (!a || !b) return way;
     // Along one road there is nothing to choose, unless it is a bad one to drive on.
     const auto bad = [&] {

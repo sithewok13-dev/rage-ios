@@ -134,7 +134,7 @@ const char* kUsage =
     "  shotcar VEHICLE|mine NAME [ANGLE DISTANCE]   a picture of a vehicle\n"
     "  steer PEDAL WHEEL SECONDS   -1 to 1 each: the vehicle by hand\n"
     "  drive ENTITY|X,Y,Z [SECONDS]  along the roads, until it is there\n"
-    "  deliver [SECONDS]           Stanley's mail, from box to box as the arrow leads; fires at whoever is in the sights\n"
+    "  deliver [SECONDS]           Stanley's mail or meteors, one after the other as the arrow leads; fires at whoever is in the sights\n"
     "  ride ENTITY|X,Y,Z SECONDS   the same, but only for so long\n"
     "  thumb CLUMSY BOOST          how the bot drives: 0 to 1, and 0 or 1\n"
     "  visitmap MAP                into that level, whatever the story says of it\n"
@@ -1909,9 +1909,10 @@ int main(int argc, char** argv) {
         } else if (c == "thumb") {
             clumsy = number(0.5f), boost = number(0) > 0;
         } else if (c == "deliver") {
-            // From one mailbox to the next as the arrow has them.
+            // From one mailbox, or meteor, to the next as the arrow has them.
             const double end = s.game->seconds() + double(number(300));
-            GamePart* const part = s.game->part("stanley");
+            GamePart* part = s.game->part("meteors");
+            if (!part || !part->busy()) part = s.game->part("stanley");
             for (Vec3 to; part && s.game->driving() && before(end) && part->goal(*s.game, to);)
                 driveTo(to, end, 60, [&] {
                     Vec3 now = to;

@@ -38,6 +38,8 @@ struct Leap {
 };
 const std::vector<Leap> kLeaps = {
     {"game/wasteland1/wasteland1", {{-20344, 18536, 1086}, {-21300, 18290, 1085}, {-22250, 18050, 1165}, {-23200, 18240, 1128}, {-24000, 18070, 1120}, {-24500, 17950, 960}, {-25400, 17680, -10}}},
+    // Up a slope beside the road, where one of the meteors falls, and over its edge.
+    {"game/wasteland1/wasteland1", {{9720, -4632, -398}, {9250, -4050, -420}, {8930, -3300, -95}, {8930, -2700, -25}, {9277, -1904, -698}}},
 };
 constexpr const char* kLargeNav = "aas_monster96";
 // What the player can come to hold early in the game, whatever the level itself has lying around.
@@ -422,6 +424,13 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 auto car = std::make_shared<GameAssets::Car>();
                 if (readVehicleSpec(*out.decls, declReader(*game), def, car->spec, ignored) && car->model.load(*game, car->spec, ignored)) out.borrowed[def] = std::move(car);
             }
+        if ((e.className == "idVehicleMeteorRunEncounter" || e.className == "idVehicleMeteorShowerEncounter") && edit) {
+            const Field f = fieldsFrom(edit);
+            if (const Field* one = out.decls->entityDef(f.text("declMeteorite", "prop/vehicle/meteorite"))) out.props[lowerName(one->text("edit.renderModelInfo.model"))] = kNone;
+            if (const Field* rocks = f.find("meteorModel"))
+                for (const Field& r : rocks->children)
+                    if (!r.value.empty()) out.props[lowerName(r.value)] = kNone;
+        }
         if (e.className == "idDynamicWaterEntity") {
             WaterModel water;
             if (loadWaterModel(*game, e.renderModel, water, ignored))
