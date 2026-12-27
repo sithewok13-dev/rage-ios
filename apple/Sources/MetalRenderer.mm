@@ -219,8 +219,10 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
             e = nil;
             r->fadePipelines_[0] = special(fadeVertex, @"fadeFragment", MTLBlendFactorOne);
             r->glowPipelines_[0] = special(spriteVertex, @"glowFragment", MTLBlendFactorOne);
-            if (!r->fadePipelines_[0] || !r->glowPipelines_[0]) r->onePassFailure_ = describe(e, "the pipelines cannot be made");
             r->thrownPipelines_[0] = special(thrownVertex, @"thrownFragment", MTLBlendFactorDestinationColor);
+            // Lights on walls are no reason for two passes if they cannot be drawn in those either.
+            if (!r->fadePipelines_[0] || !r->glowPipelines_[0] || (r->thrownPipelines_[1] && !r->thrownPipelines_[0]))
+                r->onePassFailure_ = describe(e, "the pipelines cannot be made");
         }
     } else if (passes == Passes::TestFail) {
         // Something that can be drawn in one pass anywhere.
