@@ -9,6 +9,7 @@ namespace {
 
 constexpr float kSquare = 32;
 constexpr float kStepUp = 20, kHead = 70, kSide = 12;
+constexpr float kLow = 54, kLowCost = 1;  // crouching, and how much more of the way that is worth
 constexpr float kDrop = 230, kDropCost = 250, kDeepDrop = 370, kDeepDropCost = 2500,  // a fall from 380 would hurt
      kLinkCost = 200, kShutCost = 8000, kForGoodCost = 100000;
 constexpr float kLeap = 165, kLeapUp = 28, kLeapDown = 200, kLeapHigh = 40, kLeapCost = 600;  // at a run
@@ -79,20 +80,36 @@ FloorWay::Piece FloorWay::floors(int x, int y, int slab, bool car) {
         if (t >= 1) break;
         const float at = z + (low - z) * t;
         z = at - 1;
-        if (up >= kFloor) spots_.push_back({at, stands({px, py, at}, car)}), ++p.count;
+        if (up >= kFloor) spots_.push_back({at, stands({px, py, at}, car) ? Fits::Upright : Fits::NotUpright}), ++p.count;
     }
     return p;
 }
 
-bool FloorWay::joined(Vec3 from, Vec3 to, bool car) {
+bool FloorWay::joined(Vec3 from, Vec3 to, bool car, bool& low) {
     const auto [it, fresh] = joins_.try_emplace(mixed(keyOf(from, car), keyOf(to, car)));
-    if (fresh) it->second = passes(from, to, car);
-    return it->second;
+    if (fresh) it->second = passes(from, to, car) ? Fits::Upright : Fits::NotUpright;
+    if (it->second == Fits::NotUpright && low_ && !car) it->second = passes(from, to, false, true) ? Fits::Crouching : Fits::No;
+    low |= it->second == Fits::Crouching;
+    return it->second == Fits::Upright || (it->second == Fits::Crouching && low_);
+}
+
+bool FloorWay::fits(Spot& spot, float x, float y, bool& low) const {
+    if (spot.fits == Fits::NotUpright && low_) spot.fits = stands({x, y, spot.z}, false, true) ? Fits::Crouching : Fits::No;
+    low = spot.fits == Fits::Crouching;
+    return spot.fits == Fits::Upright || (low && low_);
+}
+
+// All places once more, now with what is low beside them.
+void FloorWay::crouch() {
+    low_ = true;
+    for (size_t i = 0; i < cells_.size(); ++i)
+        if (std::exchange(cells_[i].closed, false)) queue_.push_back({cells_[i].cost + length(cells_[i].at - from_), int32_t(i)});
+    std::make_heap(queue_.begin(), queue_.end(), std::greater<>());
 }
 
 void FloorWay::clear() {
     world_ = nullptr;
-    wide_ = false, leapt_ = 0;
+    wide_ = low_ = false, leapt_ = 0;
     last_.clear();
     cells_.clear(), index_.clear(), queue_.clear(), links_.clear(), shut_.clear(), lines_.clear();
 }
@@ -173,10 +190,10 @@ float FloorWay::cast(Vec3 from, Vec3 to, float* up, bool car) const {
     return found ? std::min(best / l, 0.99999f) : 1;
 }
 
-bool FloorWay::stands(Vec3 feet, bool car) const { return clear(feet + Vec3{0, 0, 1}, feet + Vec3{0, 0, car ? kCarHead : kHead}, car); }
+bool FloorWay::stands(Vec3 feet, bool car, bool low) const { return clear(feet + Vec3{0, 0, 1}, feet + Vec3{0, 0, car ? kCarHead : low ? kLow : kHead}, car); }
 
 // Between neighbours: wide and high enough, and no more than a step up at a time.
-bool FloorWay::passes(Vec3 from, Vec3 to, bool car) const {
+bool FloorWay::passes(Vec3 from, Vec3 to, bool car, bool low) const {
     const float high = std::max(from.z, to.z);
     const Vec3 a{from.x, from.y, high}, b{to.x, to.y, high}, d = b - a;
     const float l = length(d);
@@ -186,10 +203,11 @@ bool FloorWay::passes(Vec3 from, Vec3 to, bool car) const {
         const float t = cast(top, bottom, nullptr, car), z = top.z + (bottom.z - top.z) * t;
         if (t >= 1 || z - from.z > kStepUp || to.z - z > kStepUp) return false;
     }
-    // Whoever drops down there falls through no floor.
-    if (from.z - to.z > 2 * kStepUp && !clear(b + Vec3{0, 0, kStepUp + 4}, to + Vec3{0, 0, 4}, car)) return false;
+    const float top = car ? kCarHead : low ? kLow - 2 : kHead - 6;
+    // Whoever drops down there falls through no floor, nor through a board that lies there at the height of his knees.
+    if (from.z - to.z > 2 * kStepUp && !clear(b + Vec3{0, 0, top}, to + Vec3{0, 0, 4}, car)) return false;
     const Vec3 side = Vec3{-d.y, d.x, 0} * ((car ? kCarSide : kSide) / l);
-    for (const float h : {kStepUp + 4, car ? kCarHead : kHead - 6})
+    for (const float h : {kStepUp + 4, top})
         for (const float s : {0.0f, 1.0f, -1.0f})
             if (const Vec3 o = side * s + Vec3{0, 0, h}; !clear(a + o, b + o, car)) return false;
     return true;
@@ -262,13 +280,16 @@ void FloorWay::expand(int32_t c) {
             for (int slab = int(std::floor((top - kSlabFrom) / kSlab)); slab >= int(std::floor((low - kSlabFrom) / kSlab)); --slab) {
                 const Piece piece = floors(cx, cy, slab, car);
                 for (uint32_t i = 0; i < piece.count; ++i) {
-                    const Spot spot = spots_[piece.first + i];
-                    if (!spot.stands || spot.z > top || spot.z <= low) continue;
+                    Spot& spot = spots_[piece.first + i];
+                    bool crouched = false;
+                    if (spot.z > top || spot.z <= low || !fits(spot, middle(cx), middle(cy), crouched)) continue;
                     const Vec3 p{middle(cx), middle(cy), spot.z};
-                    const float whole = cost + (car ? kCarCost : 1) * length(at - p) + dropCost(p.z - at.z);
+                    float whole = cost + (car ? kCarCost : 1) * length(at - p) + dropCost(p.z - at.z);
                     // Whether one gets here from there takes the longest to find out, and is of no use for a longer way.
                     if (const auto it = index_.find(keyOf(p, car)); it != index_.end() && (cells_[size_t(it->second)].closed || cells_[size_t(it->second)].cost <= whole)) continue;
-                    if (joined(p, at, car)) offer(p, whole + barred(p, at, car), c, car);
+                    if (!joined(p, at, car, crouched)) continue;
+                    if (crouched) whole += kLowCost * length(at - p);
+                    offer(p, whole + barred(p, at, car), c, car);
                 }
             }
         }
@@ -308,7 +329,7 @@ void FloorWay::leaps(int32_t c) {
                 const Piece piece = floors(cx + x, cy + y, slab, false);
                 for (uint32_t i = 0; i < piece.count; ++i) {
                     const Spot spot = spots_[piece.first + i];
-                    if (!spot.stands || spot.z > top || spot.z < low) continue;
+                    if (spot.fits != Fits::Upright || spot.z > top || spot.z < low) continue;
                     const Vec3 p{middle(cx + x), middle(cy + y), spot.z}, high = lerp(p, at, 0.5f) + Vec3{0, 0, std::max(p.z, at.z) - (p.z + at.z) / 2 + kLeapHigh};
                     const float whole = cost + far + kLeapCost + dropCost(p.z - at.z);
                     if (const auto it = index_.find(keyOf(p)); it != index_.end() && (cells_[size_t(it->second)].closed || cells_[size_t(it->second)].cost <= whole)) continue;
@@ -361,9 +382,13 @@ void FloorWay::step(Vec3 from, int work) {
         return c >= 0 && barred(from, cells_[size_t(c)].at) <= 0;
     };
     if (here()) return;
-    // Before anybody goes through what never opens, he jumps.
+    // Before anybody goes through what never opens, he jumps, or crouches.
     const auto stuck = [&] { return queue_.empty() || cells_[size_t(queue_.front().second)].cost >= kForGoodCost; };
-    while (to_ != To::ByCar && stuck() && leapt_ < cells_.size() && rays_ < work) leaps(int32_t(leapt_++));
+    const auto otherwise = [&] {
+        while (to_ != To::ByCar && stuck() && leapt_ < cells_.size() && rays_ < work) leaps(int32_t(leapt_++));
+        if (to_ != To::ByCar && stuck() && leapt_ >= cells_.size() && !low_ && !cells_.empty()) crouch();
+    };
+    otherwise();
     if (lengthSq(from - from_) > 500 * 500) {
         from_ = from;
         for (auto& [order, c] : queue_) order = cells_[size_t(c)].cost + length(cells_[size_t(c)].at - from_);
@@ -379,7 +404,7 @@ void FloorWay::step(Vec3 from, int work) {
         if (queue_.empty() && to_ == To::Near && !std::exchange(wide_, true)) begin(kRoundFence, false);
         // It lies in a niche or behind a lid: from before that. Whoever could only fall into it from above does not count.
         if (queue_.empty() && to_ != To::Near && !wide_ && size_t(std::count_if(cells_.begin(), cells_.end(), [&](const Cell& o) { return o.car == (to_ == To::ByCar) && o.at.z < cells_.front().at.z + kNicheHigh; })) < kNiche) wide_ = true, begin(kBeforeNiche, false);
-        while (to_ != To::ByCar && stuck() && leapt_ < cells_.size() && rays_ < work) leaps(int32_t(leapt_++));
+        otherwise();
         if (!known && lengthSq(cells_[size_t(c)].at - from) < kNear * kNear && here()) return;
     }
 }

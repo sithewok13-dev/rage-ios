@@ -187,7 +187,9 @@ GameInput Bot::reach(Vec3 thing) {
     if (flat(d) > 85 && !at && !held) return toward(thing, false);
     GameInput in;
     turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
-    if (std::fabs(in.yaw) < 0.03f && std::fabs(in.pitch) < 0.03f) in.use = int(game_.seconds() * 5) % 2 == 0;
+    // Straight above him nobody has to look at it.
+    const bool under = flat(d) < 25 && there && length(game_.gripOf(*there) - thing) < 5;
+    if (under || (std::fabs(in.yaw) < 0.03f && std::fabs(in.pitch) < 0.03f)) in.use = int(game_.seconds() * 5) % 2 == 0;
     return in;
 }
 
@@ -314,6 +316,7 @@ GameInput Bot::straight(Vec3 goal) {
     if (stuck_ > 0.4f) in.jump = int(game_.seconds() * 3) % 2 == 0;
     if (stuck_ > 1.2f) startAround();
     goAround(in);
+    duck(in, goal);
     return in;
 }
 
@@ -342,6 +345,21 @@ void Bot::goAround(GameInput& in) {
     in.jump = ahead && int(game_.seconds() * 6) % 2 == 0;
     in.crouch = tries_ % 4 >= 2;  // there may be something overhead
     if (around_ <= 0) repath_ = 0, stuck_ = 0.5f;
+}
+
+void Bot::duck(GameInput& in, Vec3 to) const {
+    const Vec3 feet = game_.playerFeet();
+    Vec3 d = to - feet;
+    d.z = 0;
+    if (length(d) < 1 || game_.climbing()) return;
+    d = d * (1 / length(d));
+    const auto shut = [&](Vec3 a, Vec3 b) {
+        TraceHit hit;
+        return game_.solids().trace(a, b, kContentsSolid | kContentsPlayerClip, hit);
+    };
+    bool low = shut(feet + Vec3{0, 0, 80}, feet + d * 60 + Vec3{0, 0, 80}) && !shut(feet + Vec3{0, 0, 24}, feet + d * 60 + Vec3{0, 0, 24}) && !shut(feet + Vec3{0, 0, 46}, feet + d * 60 + Vec3{0, 0, 46});
+    for (const float at : {-20.f, 0.f, 20.f}) low |= shut(feet + d * at + Vec3{0, 0, 40}, feet + d * at + Vec3{0, 0, 86});
+    if (low) in.crouch = true, in.jump = in.sprint = false;
 }
 
 GameInput Bot::fromStand() {
@@ -643,6 +661,7 @@ void Bot::follow(GameInput& in, Vec3 goal) {
     if (stuck_ > 0.7f) in.jump = int(game_.seconds() * 3) % 2 == 0;
     if (stuck_ > 1.4f) startAround();
     goAround(in);
+    duck(in, to);
 }
 
 }  // namespace rage::game

@@ -284,6 +284,21 @@ TEST(things_cannot_be_used_through_what_covers_them) {
     CHECK(r.game->riding());
 }
 
+TEST(who_stands_right_under_a_line_can_take_hold_of_it) {
+    for (const float yaw : {0.f, 2.f, -2.f}) {
+        Rig r;
+        CHECK(r.start(entity("line", "idProp_Zipline", at(301, 2, 180) + "ziplinePathParams = { travelPath = \"way\"; }") +
+                      entity("way", "idSplinePath", "controlPoints = { num = 2; item[0] = { x = 300; y = 0; z = 180; } item[1] = { x = 900; y = 0; z = 100; } }")));
+        r.game->placePlayer({300, 0, 1}, yaw);
+        r.run(0.1);
+        CHECK(r.game->useTarget() == r.game->world().find("line")->id);
+        GameInput use;
+        use.use = true;
+        r.run(0.1, use);
+        CHECK(r.game->riding());
+    }
+}
+
 TEST(bandits_fall_when_the_floor_goes) {
     const std::string crate = "clipModelInfo = { clipModelName = \"test/crate\"; } renderModelInfo = { model = \"test/crate\"; } solid = true;\n";
     Rig r;

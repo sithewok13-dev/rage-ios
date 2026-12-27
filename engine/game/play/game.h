@@ -568,6 +568,9 @@ private:
     void addPassages();
     const Entity* gateAhead();
     const Entity* liftTo(Vec3 goal, float& least) const;
+    // What the player has to walk into to be put where a way leads on to the goal, if none does from here.
+    const Entity* carriedTo(Vec3 goal);
+    bool throughWall(const std::vector<Vec3>& line);
     std::optional<Vec3> viewOf(const Entity& core);  // the nearest place to go to where coreInView holds
     const Entity* openerOnTheWay(const Entity** which = nullptr, bool any = false) const;  // of a closed gate close by, on the way that is planned now; also a trigger, or somebody who has to die
     void wholeGates(std::vector<Aabb>& closed, const std::vector<Aabb>& all) const;
@@ -784,6 +787,9 @@ private:
     EntityId wayDoor_ = kNoEntity, wayDoorFor_ = kNoEntity;  // one on the way that somebody has to open
     Openers openers_;
     NavScratch wayScratch_;
+    std::vector<Vec3> walls_;  // where the characters' paths go through what stops the player
+    bool wayNone_ = false;  // nothing leads to the goal over any floor from here
+    EntityId wayNoneFor_ = kNoEntity;
     bool switchesKnown_ = false;
     std::vector<EntityId> switches_;
     struct Beyond {

@@ -47,7 +47,7 @@ public:
     static bool crosses(Vec3 from, Vec3 to, const Aabb& box);
     static bool meets(Vec3 from, Vec3 to, const Shut& s, bool car);
 
-    bool seeking() const { return world_ && (!queue_.empty() || (to_ != To::ByCar && leapt_ < cells_.size() && cells_.size() <= kMostCells)); }
+    bool seeking() const { return world_ && (!queue_.empty() || (to_ != To::ByCar && (leapt_ < cells_.size() || (!low_ && !cells_.empty())) && cells_.size() <= kMostCells)); }
     size_t size() const { return cells_.size(); }
 
 private:
@@ -61,21 +61,24 @@ private:
     };
     void begin(float around, bool seen);  // where the way may end: near the goal, or only what sees it
     // What the level is like, whatever the goal: the floors of a piece of a column, and whether one gets from one to another.
+    enum class Fits : uint8_t { Upright, NotUpright, Crouching, No };  // NotUpright: nobody has asked for more yet
     struct Spot {
         float z;
-        bool stands;
+        Fits fits;
     };
     struct Piece {
         uint32_t first = 0, count = 0;
     };
     Piece floors(int x, int y, int slab, bool car);
-    bool joined(Vec3 from, Vec3 to, bool car);
+    bool joined(Vec3 from, Vec3 to, bool car, bool& low);
+    bool fits(Spot& spot, float x, float y, bool& low) const;
+    void crouch();
     void forget();
 
     float cast(Vec3 from, Vec3 to, float* up = nullptr, bool car = false) const;  // how far, 0 to 1
     bool clear(Vec3 from, Vec3 to, bool car = false) const { return cast(from, to, nullptr, car) >= 1; }
-    bool stands(Vec3 feet, bool car = false) const;
-    bool passes(Vec3 from, Vec3 to, bool car = false) const;
+    bool stands(Vec3 feet, bool car = false, bool low = false) const;
+    bool passes(Vec3 from, Vec3 to, bool car = false, bool low = false) const;
     float barred(Vec3 from, Vec3 to, bool car = false) const;  // what going there costs more
     bool straight(Vec3 from, Vec3 to) const;
     void offer(Vec3 at, float cost, int32_t next, bool car = false);
@@ -87,6 +90,7 @@ private:
     const SolidWorld* world_ = nullptr;
     Vec3 goal_, from_;
     bool wide_ = false;
+    bool low_ = false;  // also where one has to crouch, once it is known that nothing else leads there
     size_t leapt_ = 0;  // for so many of the cells that has been asked
     To to_ = To::There;
     Links links_;
@@ -103,7 +107,7 @@ private:
     void list();
     std::unordered_map<uint64_t, Piece> pieces_;
     std::vector<Spot> spots_;
-    std::unordered_map<uint64_t, bool> joins_;
+    std::unordered_map<uint64_t, Fits> joins_;
     mutable std::unordered_map<uint64_t, bool> lines_;  // straight ones, as long as the same is shut
 };
 

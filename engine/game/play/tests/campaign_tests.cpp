@@ -71,8 +71,8 @@ struct Trip {
     }
 };
 
-// Two rooms beside each other, joined at y = -300 and y = 400.
-void twoRooms(NavMesh& nav) {
+// Two rooms beside each other, joined at y = -300 and y = 400, or not at all.
+void twoRooms(NavMesh& nav, bool joined = true) {
     AasFile f;
     f.settings.bounds.min = {-24, -24, 0}, f.settings.bounds.max = {24, 24, 96};
     f.settings.maxStepHeight = 18, f.settings.groundSpeed = 250;
@@ -89,6 +89,7 @@ void twoRooms(NavMesh& nav) {
     f.nodes.resize(2);
     f.nodes[1].plane = 1, f.nodes[1].child[0] = -2, f.nodes[1].child[1] = -1;
     for (const float y : {-300.f, 400.f}) {
+        if (!joined) break;
         AasReach r;
         r.type = AasReach::kWalk, r.from = 1, r.to = 2, r.start = {-30, y, 0}, r.end = {30, y, 0};
         f.reaches.push_back(r);
@@ -141,6 +142,51 @@ TEST(the_arrow_leads_to_the_gate_that_opens_from_here) {
         t.game().placePlayer({-500, -300, 1}, 0);
         t.rig.run(4);
         CHECK(t.game().guide().known() && !goesFar());
+    }
+}
+
+// The characters walk through what stops the player, or below it. He goes through the gap that they know nothing of.
+TEST(the_arrow_leads_round_what_is_a_wall_only_for_the_player) {
+    for (const uint32_t what : {uint32_t(kContentsPlayerClip), uint32_t(kContentsSolid)}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -2000, 0}, {20, 50, 300}, what}, {{-20, 150, 0}, {20, 2000, 300}, what}}));
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0));
+        CHECK(t.enter());
+        t.game().placePlayer({-500, -300, 1}, 0);
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.rig.run(6);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        CHECK(t.game().guide().known() && line.size() > 2);
+        for (size_t i = 1; i < line.size(); ++i)
+            if (line[i - 1].x < 0 && line[i].x >= 0) {
+                const Vec3 p = lerp(line[i - 1], line[i], -line[i - 1].x / (line[i].x - line[i - 1].x));
+                CHECK(p.y > 50 && p.y < 150);
+            }
+    }
+}
+
+// No way leads into the other room, but who walks into the trap wakes up there. One that only puts him elsewhere in his
+// own room is no use.
+TEST(the_arrow_leads_into_the_trap_that_puts_the_player_where_it_goes_on) {
+    for (const bool across : {true, false}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav, false);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -2000, 0}, {20, 2000, 900}}}));
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) +
+                 entity("trap", "idTrigger", at(-700, 300, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }" + target("sleep")) + entity("sleep", "idTarget_Count", "count = 1; " + target("wake")) +
+                 entity("wake", "idTarget_Teleport", at(across ? 500 : -300, 200, 10) + "targetActivator = true;");
+        CHECK(t.enter());
+        t.game().placePlayer({-500, -300, 1}, 0);
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.rig.run(15);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        const bool there = t.game().guide().known() && !line.empty() && length(Vec3{line.back().x + 700, line.back().y - 300, 0}) < 80;
+        CHECK(there == across);
     }
 }
 

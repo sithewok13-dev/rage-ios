@@ -209,6 +209,24 @@ TEST(one_jumps_over_a_gap_only_if_nothing_else_leads_there) {
     CHECK(wall.find(a, b).empty());
 }
 
+TEST(one_crouches_only_if_nothing_else_leads_there) {
+    // A wall with a hole at its foot, for whoever crouches if it is high enough.
+    const std::vector<Box> all{{{-600, -600, -50}, {600, 600, 0}}, {{-60, -600, 0}, {60, 300, 200}}, {{-60, 370, 0}, {60, 600, 200}}};
+    const Vec3 a{-300, 335, 0}, b{300, 335, 0};
+    for (const float high : {58.f, 45.f}) {
+        std::vector<Box> level = all;
+        level.push_back({{-60, 300, high}, {60, 370, 200}});
+        Ground g(level);
+        const std::vector<Vec3> w = g.find(a, b);
+        CHECK(w.empty() == (high < 50) && (!w.empty() || !g.way.seeking()));
+        for (const Vec3 p : w) CHECK(std::fabs(p.x) > 60 || (p.y > 300 && p.y < 370));
+    }
+    // With a gap further on, he goes there.
+    std::vector<Box> level{all[0], {{-60, -200, 0}, {60, 300, 200}}, {{-60, 300, 58}, {60, 370, 200}}, all[2]};
+    Ground open(level);
+    CHECK(lengthOf(open.find(a, b)) > 1000);
+}
+
 TEST(nobody_falls_through_the_floor_of_a_storey) {
     // Two storeys, lower than a drop: down only where the upper floor ends.
     const Box low{{-900, -300, -50}, {900, 300, 0}};

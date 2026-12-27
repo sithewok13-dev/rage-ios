@@ -66,6 +66,7 @@ private:
     void watchProgress();
     void startAround();
     void goAround(GameInput& in);
+    void duck(GameInput& in, Vec3 to) const;  // under what is low on the way there
     // Live barriers, fire and the like.
     std::vector<Aabb> dangers() const;
     void keepOut(GameInput& in, const std::vector<Aabb>& of) const;
