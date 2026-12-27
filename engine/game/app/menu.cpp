@@ -340,8 +340,8 @@ void Menu::build() {
         title_ = slotName(place.number);
         if (s.good) add(text(facts_.slotTitle[size_t(place.number)], facts_.slotDetail[size_t(place.number)]));
         if (s.fromEarlier()) add(text("The last save cannot be used: " + s.problem, "This is the one before."));
-        else if (s.there) add(text("It cannot be read", s.problem));
-        else add(text("Empty"));
+        else if (!s.there) add(text("Empty"));
+        else if (!s.good) add(text("It cannot be read", s.problem));
         MenuRow go = action("Play this one", playing ? Do::LastSave : Do::Continue);
         go.command.slot = place.number, go.enabled = s.good && facts_.story;
         if (facts_.playing) go.ask = playing ? "Go back to the last save?" : "Leave this game and play the one in " + title_ + "?", go.answer = playing ? "Go back" : "Play it";
