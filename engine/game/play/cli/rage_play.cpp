@@ -6,6 +6,7 @@
 #include <malloc.h>
 #endif
 #include <chrono>
+#include <ctime>
 #include <cstdio>
 #include <functional>
 #include <cstdlib>
@@ -278,6 +279,13 @@ const char* const kHideout[] = {
 const char* const kHideoutFights[] = {"58", "16", "9", "39", "save", "sneaktut", "41", "20", "24", "25", "26", "50", "28", "30", "29", "42"};
 const char* const kHideoutEnd[] = {"go", "-970,525,1984", "60", "face", "prop_zipline_2", "wait", "0.2", "use", "wait", "12", "state", "touch", "game_triggers_trigger_38", "30", "wait", "3", "state"};
 
+// Milliseconds that this thread has worked. A busy computer lets it wait, which is no hitch of the game.
+double atWork() {
+    timespec t{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+    return double(t.tv_sec) * 1e3 + double(t.tv_nsec) / 1e6;
+}
+
 class Session {
 public:
     std::string gameDir, level, out = ".", wav, table;
@@ -511,6 +519,7 @@ public:
         in.sprint |= sprint, in.crouch |= crouch, in.aim |= aim;
         if (!watch && game->phase() == Game::Phase::Cinematic && steps % 8 == 0) in.use |= game->hud().prompt == "Skip";
         const auto t = std::chrono::steady_clock::now();
+        const double worked = atWork();
         const bool alive = game->playerAlive();
         const double before = game->seconds();
         game->step(in);
@@ -522,7 +531,7 @@ public:
         if (still > 60000) std::printf("FAILED: the game stands still\n"), std::fflush(stdout), std::exit(3);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         total += ms, ++steps, worst = std::max(worst, ms);
-        if (log && ms > 12) std::printf("%8.2f  took %.1f ms\n", game->seconds(), ms);
+        if (log && ms > 12) std::printf("%8.2f  took %.1f ms, %.1f of them at work\n", game->seconds(), ms, atWork() - worked);
         flush();
         if (ledger && steps % 6 == 0) account();
         if (alive && !game->playerAlive()) fell(), lies = true;
