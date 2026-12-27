@@ -292,6 +292,14 @@
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-controls"];
     [_app.buttons[@"Back"] tap];
+    [_app.buttons[@"Picture"] tap];
+    XCUIElement* walls = _app.buttons[@"Skip what walls hide"];
+    XCTAssertTrue([walls waitForExistenceWithTimeout:10]);
+    [self screenshot:@"look-picture"];
+    for (int i = 0; i < 3 && !walls.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    XCTAssertTrue(walls.isHittable);
+    [self screenshot:@"look-picture-walls"];
+    [_app.buttons[@"Back"] tap];
     [_app.buttons[@"Game"] tap];
     XCUIElement* help = _app.buttons[@"Help and log"];
     for (int i = 0; i < 3 && !help.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
@@ -305,6 +313,44 @@
     [credits tap];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-credits"];
+}
+
+// Whether the device asks the app for sound: what `rendered` says goes up.
+- (void)checkSounding:(NSString*)when {
+    NSArray* before = nil;
+    for (int i = 0; i < 20; ++i) {
+        NSArray* const now = [self status][@"sound"];
+        if (before && [now[0] boolValue] && [now[1] longLongValue] > [before[1] longLongValue]) return;
+        before = now;
+    }
+    XCTFail(@"no sound %@", when);
+}
+
+// Whatever takes the sound away, it comes back; and the game waits if the player cannot have wanted that.
+- (void)testTheSoundComesBack {
+    NSDictionary<NSString*, NSNumber*>* const waits = @{@"call" : @YES, @"unplugged" : @YES, @"suspended" : @NO, @"reset" : @NO, @"stuck" : @NO};
+    for (NSString* what in waits) {
+        [self launch:@[ @"-RageAutoStart", @"YES", @"-RageTestSound", what ]];
+        XCTAssertTrue([_app.buttons[@"Pause"] waitForExistenceWithTimeout:60]);
+        [self checkSounding:[@"before " stringByAppendingString:what]];
+        NSDictionary* s = nil;
+        for (int i = 0; i < 20 && [s[@"sound"][2] intValue] < 1; ++i) s = [self status];
+        XCTAssertEqual([s[@"sound"][2] intValue], 1);
+        s = [self status];
+        XCTAssertEqual([s[@"panel"] boolValue], waits[what].boolValue, @"%@", what);
+        if (waits[what].boolValue) {
+            XCTAssertFalse([s[@"sound"][0] boolValue], @"%@", what);
+            [_app.buttons[@"Resume"] tap];
+        }
+        [self checkSounding:[@"after " stringByAppendingString:what]];
+    }
+    // Away and back.
+    [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome];
+    XCTAssertTrue([_app waitForState:XCUIApplicationStateRunningBackground timeout:20] || _app.state == XCUIApplicationStateRunningBackgroundSuspended);
+    [NSThread sleepForTimeInterval:3];
+    [_app activate];
+    XCTAssertTrue([_app waitForState:XCUIApplicationStateRunningForeground timeout:20]);
+    [self checkSounding:@"after a while away"];
 }
 
 // Getting up again: an arrow for each thumb, and then both hold on.

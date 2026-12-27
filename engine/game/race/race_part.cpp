@@ -135,7 +135,7 @@ public:
         light(g, -1);
         g.music(course_.introMusic, false);
         g.hush(kAnnouncer);
-        g.voice(course_.announcer, g.playerEye(), kAnnouncer);
+        g.tell(course_.announcer, g.playerEye(), kAnnouncer, true);
     }
 
     void leave(Game& g) override {

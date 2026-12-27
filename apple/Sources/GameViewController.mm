@@ -6,6 +6,7 @@
 
 #import "ArmsView.h"
 #import "AppSettings.h"
+#import "AudioOutput.h"
 #import "ControlsView.h"
 #import "Diagnostics.h"
 #import "GameButtonsView.h"
@@ -105,6 +106,11 @@ UIImage* imageOf(const app::AreaMap& map) {
     NSArray<NSLayoutConstraint*>* _actionsLeft;
 
     std::unique_ptr<MetalRenderer> _renderer;
+    // For the tests in the simulator: the way out for sound over the test level, which has none of its own.
+    std::unique_ptr<Mixer> _testMixer;
+    AudioOutput* _testSound;
+    BOOL _testSounding;
+    int _testLosses;  // -1: not yet to come
     std::unique_ptr<LevelRegistry> _registry;
     std::vector<LevelRegistry::Entry> _levels;
     NSURL* _gameFolder;
@@ -259,6 +265,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     _autoWalk = [args doubleForKey:@"RageWalk"];
     _hudPreview = [args boolForKey:@"RageHudPreview"];
     _effects = [args boolForKey:@"RageEffects"], _onGlass = [args boolForKey:@"RageScreen"];
+    if ([args stringForKey:@"RageTestSound"]) [self testSound];
     if (NSString* how = [args stringForKey:@"RageTestCrash"])
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [Diagnostics crashForTesting:how]; });
     runlog::line("GPU: %s, %s textures", device.name.UTF8String,
@@ -299,6 +306,29 @@ UIImage* imageOf(const app::AreaMap& map) {
         if (autoStart) [self hidePanel];
         else [self checkFolder];
     }];
+}
+
+- (void)testSound {
+    _testMixer = std::make_unique<Mixer>();
+    _testSound = [[AudioOutput alloc] initWithMixer:_testMixer.get()];
+    _testSound.ignoresSilentSwitch = YES;
+    __weak GameViewController* weak = self;
+    _testSound.onLost = ^{ [weak waitForPlayer:"The sound was taken away"]; };
+    _testLosses = -1;
+}
+
+- (void)setTestSounding:(BOOL)on {
+    _testSounding = on;
+    on ? [_testSound start] : [_testSound stop];
+    if (!on || _testLosses >= 0) return;
+    _testLosses = 0;
+    __weak GameViewController* weak = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [weak loseTestSound]; });
+}
+
+- (void)loseTestSound {
+    ++_testLosses;
+    [_testSound pretend:[NSUserDefaults.standardUserDefaults stringForKey:@"RageTestSound"]];
 }
 
 - (void)addHud {
@@ -1629,7 +1659,7 @@ static NSString* onePassVersion() {
 
 // Something took the game out of the player's hands: it waits in its menu.
 - (void)waitForPlayer:(const char*)why {
-    if (_loading || _hudPreview || !_level || !_level->play || ![self uncovered] || self.presentedViewController) return;
+    if (_loading || _hudPreview || !_level || (!_level->play && !_testSound) || ![self uncovered] || self.presentedViewController) return;
     runlog::line("%s: the game waits", why);
     [self openMenu];
 }
@@ -1691,6 +1721,8 @@ static NSString* onePassVersion() {
     if (!_loadingView.hidden) [_loadingView advance:dt];
     if (self.presentedViewController || !_menuView.hidden || !_panel.hidden) [self driveMenuWithPad:dt];
     BOOL playing = [self uncovered] && !self.presentedViewController;
+    if (_testSound && _testSounding != playing) [self setTestSounding:playing];
+    if (_testSounding) [_testSound look];
     const DynamicFrame* moving = nullptr;
     if (_level && _level->play) {
         PlaySession& play = *_level->play;
@@ -1841,6 +1873,7 @@ static NSString* onePassVersion() {
         @"controller" : [self gamepad].controller.vendorName ?: @"",
         @"folderFound" : @(_gameFolder != nil),
         @"scale" : @([self pictureScale]), @"pagesWaiting" : @(s.pagesWaiting), @"sprites" : @(s.sprites),
+        @"sound" : _testSound ? @[ @(_testSound.running), @(_testMixer->rendered()), @(_testLosses) ] : @[],
         @"lastEnd" : [Diagnostics lastEnd] ?: @"",
         @"playing" : @([self playing]), @"aiming" : @(_gameButtons.aiming), @"crouching" : @(_gameButtons.crouching),
         @"taps" : @[ @(_previewTaps[0]), @(_previewTaps[1]), @(_previewTaps[2]), @(_previewTaps[3]) ],

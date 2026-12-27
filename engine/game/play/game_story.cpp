@@ -1978,7 +1978,7 @@ void Game::signal(const Event& e) {
     } else if (e.text == "area") {
         if (const std::string name = assets_.strings.get(e.text2); !name.empty() && name != area_) area_ = name, news_.push_back({"", name, 4});
     } else if (e.text == "voice" && self->fields.text("voiceOver").empty()) {  // else the scenes say it
-        voice(e.text2, self->origin, uint64_t(self->id));
+        tell(e.text2, self->origin, uint64_t(self->id), true);
     } else if (e.text == "board" && people_) {
         people_->readBoard(*world_, e.entity);
     } else if (e.text == "equip") {

@@ -110,4 +110,58 @@ bool parseVoiceTrack(const std::vector<uint8_t>& file, std::string_view language
     return true;
 }
 
+std::string subtitlePart(const std::string& text, const VoiceLine& line, float in) {
+    constexpr int kMost = 110;  // letters; those of Japanese count twice
+    // Where one may stop reading, better and worse: after a sentence, a part of one, a word, anywhere.
+    struct Stop {
+        size_t at;
+        int width, worth;
+    };
+    std::vector<Stop> stops;
+    int width = 0;
+    for (size_t i = 0; i < text.size();) {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        const size_t n = std::min(text.size() - i, size_t(c < 0x80 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4));
+        const std::string_view letter(text.data() + i, n);
+        width += n >= 3 && letter != "\u2026" && letter != "\u2019" && letter != "\u2014" ? 2 : 1;
+        i += n;
+        const bool space = i >= text.size() || text[i] == ' ' || text[i] == '\n';
+        int worth = space ? 1 : n >= 3 ? 0 : -1;
+        if (letter == "\u3002" || letter == "\uff01" || letter == "\uff1f" || (space && (letter == "." || letter == "!" || letter == "?" || letter == "\u2026"))) worth = 3;
+        else if (letter == "\u3001" || (space && (letter == "," || letter == ";" || letter == ":" || letter == "\u2014"))) worth = 2;
+        if (worth >= 0) stops.push_back({i, width, worth});
+    }
+    if (width <= kMost) return text;
+
+    // The time that so much of the text has been said.
+    size_t letters = 0;
+    for (const VoiceLine::Word& w : line.words) letters += w.text.size();
+    const auto said = [&](float share) {
+        size_t before = 0;
+        for (const VoiceLine::Word& w : line.words) {
+            if (letters && float(before) + 0.5f * float(w.text.size()) >= share * float(letters)) return w.start;
+            before += w.text.size();
+        }
+        return share * line.seconds;
+    };
+    size_t from = 0;
+    for (int done = 0;;) {
+        const int left = width - done;
+        if (left <= kMost) return text.substr(from);
+        const int most = std::min(kMost, left * 2 / 3);  // no single word left for the last one
+        const Stop* best = nullptr;
+        for (const Stop& s : stops) {
+            const int w = s.width - done;
+            if (w <= 0) continue;
+            if (w > most) break;
+            const auto value = [&](const Stop& x) { return (x.width - done) * 2 >= most ? x.worth : x.worth > 0 ? 0 : -1; };
+            if (!best || value(s) >= value(*best)) best = &s;
+        }
+        if (!best) return text.substr(from);  // a word longer than all that
+        if (in < said(float(best->width) / float(width))) return text.substr(from, best->at - from);
+        from = best->at, done = best->width;
+        while (from < text.size() && (text[from] == ' ' || text[from] == '\n')) ++from, ++done;
+    }
+}
+
 }  // namespace rage::game

@@ -802,7 +802,7 @@ TEST(the_objective_leads_back_to_who_waits_for_him) {
 TEST(a_talk_in_passing_has_steps_for_each) {
     const std::string bob = settler("bob", 150);
     Rig r(counter("end") + bob + entity("chat", "idAIInteraction", at(0, 0) + "targets = { num = 3; item[0] = \"ann\"; item[1] = \"bob\"; item[2] = \"nobody\"; }\ninteractionDecl = \"town/chat\";") + entity("lost", "idAIInteraction", at(0, 0) + "targets = { num = 1; item[0] = \"ann\"; }\ninteractionDecl = \"town/none\";"));
-    const auto says = [](const std::string& vo) { return "item[0] = { eventName = \"action_PlayVoiceOver\"; parms = { num = 2; item[0] = { type = 4; declVal = \"" + vo + "\"; } item[1] = { type = 1; intVal = 1; } } }"; };
+    const auto says = [](const std::string& vo) { return "item[0] = { eventName = \"action_PlayVoiceOver\"; parms = { num = 2; item[0] = { type = 4; declVal = \"" + vo + "\"; strVal = \"#who_says_it\"; } item[1] = { type = 1; intVal = 1; } } }"; };
     r.files["aiinteraction/town/chat"] = "{ edit = { events = { num = 3;\n"
         "item[0] = { type = \"IEV_ACTIONSCRIPT\"; actorIndex = 0; actionScript = { num = 1; " + says("vo/a") + " } }\n"
         "item[1] = { type = \"IEV_ACTIONSCRIPT\"; timeMS = 500; actorIndex = 1; actionScript = { num = 2; " + says("vo/b") + " item[1] = { eventName = \"action_Trigger\"; parms = { num = 1; item[0] = { type = 3; strVal = \"end\"; } } } } }\n"

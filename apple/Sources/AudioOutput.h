@@ -20,6 +20,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property(nonatomic, readonly) BOOL running;
 
+// To be called often while the game plays. Now and then it looks whether the device really asks for sound, and starts
+// it again if not: not everything that stops it is told to the app.
+- (void)look;
+// For the tests in the simulator: "call", "suspended", "unplugged", "reset" (as the system tells of them) or "stuck".
+- (void)pretend:(NSString*)what;
+
 // NO (the default): the ring/silent switch mutes the game, as usual for games.
 // YES: the game can be heard with the switch on silent. In both cases music from other apps goes on.
 @property(nonatomic) BOOL ignoresSilentSwitch;

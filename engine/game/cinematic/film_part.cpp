@@ -113,7 +113,7 @@ public:
 
     bool hurry() override { return film_.running && film_.fast; }
     const char* prompt() override { return film_.running && !film_.fast ? "Skip" : nullptr; }
-    std::string subtitle() override { return speaker_ ? said_.textKey : std::string(); }
+    std::string subtitle(const StringTable& strings) override { return speaker_ ? subtitlePart(strings.get(said_.textKey), said_, float(world_->seconds() - spokenAt_)) : std::string(); }
 
     const GameView* view(float ahead) override {
         if (!film_.running && holdFor_ <= 0) return nullptr;
