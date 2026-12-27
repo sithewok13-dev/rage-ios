@@ -172,7 +172,7 @@ static NSString* text(const std::string& s) {
     if (scale == _textScale) return;
     _textScale = scale;
     for (UILabel* l in @[ _message, _speech, _prompt, _hintTitle, _hintText ])
-        l.font = [l.font fontWithSize:std::round((l == _hintText ? 14 : 15) * (l == _message && [self isLow] ? std::min<CGFloat>(scale, 1.2) : scale))];  // under a long message the buttons begin
+        l.font = [l.font fontWithSize:std::round((l == _hintText ? 14 : 15) * (l == _message && [self isLow] ? std::min<CGFloat>(scale, 1.13) : scale))];  // under a long message the buttons begin
     _hintFor = CGSizeZero;
     [self setNeedsLayout];
 }
@@ -433,13 +433,15 @@ static CGPathRef risePath(bool arrow) {
     // Below a message, or in its place.
     const CGFloat y = _title.text.length || _message.text.length ? CGRectGetMaxY(_message.frame) + 6 : std::max(CGRectGetHeight(self.bounds) * 0.2 + 14, CGRectGetMaxY(_distance.frame) + 2);
     CGFloat said = std::min<CGFloat>(440 * _textScale, self.bounds.size.width * 0.51), x = CGRectGetMidX(self.bounds) - said / 2;
-    const CGFloat high = std::ceil((said < 400 * _textScale ? 76 : 56) * _textScale);
+    const CGFloat most = std::ceil((said < 400 * _textScale ? 76 : 56) * _textScale);
     if (_textScale > 1 && [self isLow] && !_usingPad) {
         // The larger lines reach down to the upper buttons: more to the side of the stick.
         const CGRect safe = UIEdgeInsetsInsetRect(self.bounds, self.safeAreaInsets);
         said = safe.size.width * 0.58;
         x = _leftHanded ? CGRectGetMaxX(safe) - 14 - said : CGRectGetMinX(safe) + 14;
     }
+    // No higher than its lines, as there may be buttons right below.
+    const CGFloat high = _speech.text.length ? std::min(most, std::ceil([_speech sizeThatFits:CGSizeMake(said, CGFLOAT_MAX)].height)) : 0;
     const CGRect speech = CGRectMake(x, y, said, high);
     if (!CGRectEqualToRect(_speech.frame, speech)) _speech.frame = speech;
 }

@@ -437,14 +437,20 @@ static const NSTimeInterval kPatience = 90;
 }
 
 - (void)lookAtLargeText {
-    NSArray* const preview = @[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageSettings", @"text_size 200" ];
+    NSArray* const preview = @[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES" ];
     for (NSArray<NSString*>* what in @[ @[ @"hint", @"hint" ], @[ @"talk", @"speech" ], @[ @"message", @"message" ] ]) {
-        [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", what[0] ]]];
+        [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", what[0], @"-RageSettings", @"text_size 200" ]]];
         XCUIElement* text = _app.staticTexts[what[1]];
         XCTAssertTrue([text waitForExistenceWithTimeout:kPatience]);
         [self screenshot:[@"look-large-" stringByAppendingString:what[0]]];
         [self checkClear:text];
     }
+    // And one in the usual size, which is in the middle.
+    [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"talk" ]]];
+    XCUIElement* speech = _app.staticTexts[@"speech"];
+    XCTAssertTrue([speech waitForExistenceWithTimeout:kPatience]);
+    [self screenshot:@"look-talk"];
+    [self checkClear:speech];
 }
 
 // No simulator has a controller. The app presses the keys itself, see playScript, and names the buttons as asked.
