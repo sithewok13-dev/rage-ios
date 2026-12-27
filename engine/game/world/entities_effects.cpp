@@ -64,6 +64,12 @@ class DynamicLogic : public EntityLogic {
     void activate(World& world, Entity& self, EntityId) override { world.setHidden(self.id, !self.hidden); }
 };
 
+class FlareLogic : public DynamicLogic {
+    void spawn(World& world, Entity& self) override {
+        if (self.fields.boolean("startOff")) world.setHidden(self.id, true);
+    }
+};
+
 // idFuncRotate turns for ever; activating stops it and lets it go on. All of them that turn about another axis say that
 // they do not pitch, so that is what one does by itself. How fast is a guess.
 class RotateLogic : public EntityLogic {
@@ -84,6 +90,26 @@ class RotateLogic : public EntityLogic {
     void state(StateIo& io) override { io.io(on_); }
     Vec3 speed_;
     bool on_ = true;
+};
+
+// idFuncSwing hangs and sways, by so many degrees to each side. Guesses: the speed is an angle per second, one turn being
+// there and back; the three do not keep time with each other, and several side by side do not either.
+class SwingLogic : public EntityLogic {
+    void spawn(World& world, Entity& self) override {
+        const Field& f = self.fields;
+        rest_ = self.axis;
+        wide_ = {float(f.number("swingExtents.pitch")), float(f.number("swingExtents.yaw")), float(f.number("swingExtents.roll"))};
+        speed_ = float(f.number("swingSpeed", 1));
+        if (isFinite(wide_) && std::isfinite(speed_)) world.think(self, true);
+    }
+    void tick(World& world, Entity& self) override {
+        if (!self.present()) return;
+        const float t = float(std::fmod(world.seconds() * double(speed_), 2000 * double(kPi))) + float(self.id % 16);
+        world.setTransform(self.id, self.origin, rest_ * Axis::fromAngles(wide_.x * std::sin(t), wide_.y * std::sin(t * 0.71f), wide_.z * std::sin(t * 0.87f + 1)));
+    }
+    Axis rest_;
+    Vec3 wide_;
+    float speed_ = 1;
 };
 
 // idTarget_EnableTarget, idTarget_MakeActivatable. The first has only triggers that start with flags.isActivatable off,
@@ -205,6 +231,8 @@ void registerEffectClasses(World& w) {
     w.registerClass("idEntityFx", make<EffectLogic>("fxEffect", "actionDelay", 1.0));
     w.registerClass("idTarget_PlayerWhiplash", make<WhiplashLogic>());
     w.registerClass("idVolume_PlayerViewEffect", make<ViewVolumeLogic>());
+    w.registerClass("idFuncSwing", make<SwingLogic>());
+    w.registerClass("idLensFlare", make<FlareLogic>());
     w.registerClass("idDynamicEntity", make<DynamicLogic>());
     w.registerClass("idFuncRotate", make<RotateLogic>());
     w.registerClass("idTarget_EnableTarget", make<ActivatableLogic>("enableFlag"));

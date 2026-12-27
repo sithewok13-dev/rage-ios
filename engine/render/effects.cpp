@@ -351,7 +351,7 @@ void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material
             if (!frustum.intersects(box)) continue;
             const float away = dot(eye - s.position, back);
             // What fills the picture is what costs, and up close it only blinds.
-            if (pass && s.size * std::max(1.0f, s.aspect) > quality.particleSize * wide * std::max(away, 0.0f) * 2) continue;
+            if (pass && !s.onLens && s.size * std::max(1.0f, s.aspect) > quality.particleSize * wide * std::max(away, 0.0f) * 2) continue;
             shadows += s.shadow;
             order.push_back({away, i});
         }
@@ -385,7 +385,7 @@ void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material
                     y = along * (0.5f + high / l), x = cross(y, back) * (half / std::max(1e-9f, length(y)));
                 }
                 // Fades between one size and a quarter of it.
-                alpha *= clampf((distance - nearPlane - half * 0.5f) / (half * 1.5f), 0, 1);
+                if (!s.onLens) alpha *= clampf((distance - nearPlane - half * 0.5f) / (half * 1.5f), 0, 1);
                 if (alpha <= 0) continue;
             }
             const uint32_t quad = uint32_t(out.quads());

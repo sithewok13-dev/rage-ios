@@ -110,6 +110,9 @@ std::unique_ptr<GamePart> makeTowerPart();      // tower.cpp
 std::unique_ptr<GamePart> makeCardPart();    // town/card_part.cpp
 std::unique_ptr<GamePart> makeGadgetPart();      // gadget_part.cpp
 std::unique_ptr<GamePart> makeEffectsPart();     // level_effects.cpp
+std::unique_ptr<GamePart> makeCrowdPart();       // cinematic/crowd_part.cpp
+std::unique_ptr<GamePart> makeClothPart();       // cloth_part.cpp
+std::unique_ptr<GamePart> makeFlarePart();       // flare_part.cpp
 std::unique_ptr<GamePart> makeFirePart();        // fire_part.cpp
 std::unique_ptr<GamePart> makeDrivenPart();      // driven_part.cpp
 std::unique_ptr<GamePart> makeJumpPart();        // jump_part.cpp
