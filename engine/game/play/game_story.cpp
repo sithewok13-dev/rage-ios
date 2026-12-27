@@ -591,6 +591,20 @@ void Game::findWay() {
             return wayDoorBox_.valid() && box.valid() && lengthSq(box.min - wayDoorBox_.min) + lengthSq(box.max - wayDoorBox_.max) < 1;
         };
         if ((std::find(locks.doors.begin(), locks.doors.end(), wayDoor_) == locks.doors.end() && !stays(wayDoor_)) || wayDoorFor_ != o.entity) wayDoor_ = kNoEntity;
+        // Nor is one waited for that was only on the way while something else was closed: the guide has the way to the goal itself here.
+        if (wayDoor_ != kNoEntity && !key && stays(wayDoor_) && guide_.known() && guide_.closed().empty() && !locks.on(guide_.line(), false) && !plunges(guide_.line()) && !throughWall(guide_.line())) {
+            const std::vector<Vec3>& line = guide_.line();
+            bool through = false;
+            for (size_t i = 1; i < line.size() && !through; ++i) {
+                through = FloorWay::crosses(line[i - 1], line[i], wayDoorBox_);
+                for (const EntityId id : blockers_) {
+                    const Entity* e = world_->get(id);
+                    const Aabb box = e && e->present() && !e->hidden ? solids_->boxOf(id) : Aabb();
+                    through |= box.valid() && FloorWay::crosses(line[i - 1], line[i], box);
+                }
+            }
+            if (!through) wayDoor_ = kNoEntity;
+        }
         if (wayDoor_ != kNoEntity && std::exchange(openedFor_, wayDoor_) != wayDoor_) openedFrom_ = motion_.feet;
         const Entity* opener = key || wayDoor_ == kNoEntity ? nullptr : world_->get(openerOf(*world_->get(wayDoor_)));
         // If that is the goal itself, the door says nothing new, and another one on the way there may have to open first.
@@ -1105,6 +1119,13 @@ EntityId Game::openerOfBar(EntityId bar) const {
     // Without the boxes that the player is within, or there is no way out of them.
     std::vector<Aabb> boxes = solids_->obstacles(Mover::Player);
     const Aabb body{motion_.feet - Vec3{20, 20, 0}, motion_.feet + Vec3{20, 20, 80}};
+    // But whoever only touches the bar is not through it: that one gets a little smaller instead.
+    for (Aabb& b : boxes)
+        if (b.overlaps(body) && solids_->ownerOf(b) == bar)
+            for (const int k : {0, 1}) {
+                const float by = std::min(21.0f, std::max(0.0f, (b.max[k] - b.min[k]) / 2 - 1));
+                b.min[k] += by, b.max[k] -= by;
+            }
     boxes.erase(std::remove_if(boxes.begin(), boxes.end(), [&](const Aabb& b) { return b.overlaps(body); }), boxes.end());
     o.obstacles = boxes.data(), o.obstacleCount = boxes.size();
     NavPath path;

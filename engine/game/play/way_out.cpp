@@ -141,7 +141,7 @@ bool isCutOff(const BcmModel& solid, const NavMesh& nav, Vec3 at) {
 
 void WayOutSearch::begin(Vec3 from, Vec3 goal, std::vector<Vec3> line) {
     line_ = std::move(line);
-    goal_ = goal, cells_.assign(1, {from, 0, 0}), keys_.assign(1, {0, 0}), known_.clear(), known_[{0, 0}] = 0;
+    goal_ = goal, cells_.assign(1, Cell{from, 0, 0}), keys_.assign(1, Key{0, 0}), known_.clear(), known_[{0, 0}] = 0;
     open_ = {}, open_.push({0, 0}), tried_.clear(), out_.clear(), state_ = State::Searching;
 }
 

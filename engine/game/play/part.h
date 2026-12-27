@@ -99,6 +99,7 @@ std::unique_ptr<GamePart> makeEnemyTurretPart(); // enemy_turret.cpp
 std::unique_ptr<GamePart> makeMountedGunPart();  // weapon_mounted.cpp
 std::unique_ptr<GamePart> makeControlPart();     // weapon_control.cpp
 std::unique_ptr<GamePart> makeRcBasePart();      // rcbase_part.cpp
+std::unique_ptr<GamePart> makeScreenPart();  // screen_part.cpp
 std::unique_ptr<GamePart> makeRidePart();    // ride_part.cpp
 std::unique_ptr<GamePart> makeScriptPart();  // script_part.cpp
 std::unique_ptr<GamePart> makeLevelPart();   // level_part.cpp

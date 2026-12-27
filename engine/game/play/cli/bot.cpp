@@ -64,7 +64,8 @@ bool Bot::rearm(GameInput& in) {
             // Most of a shotgun's pellets miss from where one mostly shoots.
             if (const float does = d.damage * float(std::min(d.pellets, 3)) / std::max(0.05f, d.interval); d.hitscan && does > most) most = does, best = int(i);
         }
-        if (best >= 0) return in.weapon = best, change_ = 1.5f, true;
+        // The one in hand only wants another kind of round.
+        if (best >= 0 && all[size_t(best)].name != game_.inventory().heldName()) return in.weapon = best, change_ = 1.5f, true;
     }
     // Another kind of round for the same one first.
     if (hud.ammoKinds > 1) {
@@ -232,6 +233,8 @@ GameInput Bot::foe(const HudState& hud) {
     return in;
 }
 
+constexpr int kKept = 12;  // rounds that are not spent on noise
+
 bool Bot::sightOf(Vec3& thing, Vec3& from) {
     const Vec3 feet = game_.playerFeet();
     const float eye = game_.playerEye().z - feet.z;
@@ -299,13 +302,19 @@ bool Bot::rounds(const std::vector<Vec3>& except, Vec3& at) {
 }
 
 GameInput Bot::shootAt(Vec3 thing, Vec3 from) {
-    if (!arrived(from, 12)) return toward(from);
+    // A step to the side is allowed while there is a bar in the line.
+    if (!arrived(from, barred_ > 0 ? 40 : 12)) return barred_ = 0, toward(from);
     GameInput in;
     if (const HudState hud = game_.hud(); hud.clip + hud.reserve == 0) return rearm(in), in;
     const Vec3 d = thing - game_.playerEye();
     turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
     trigger_ -= kStep;
     in.aim = true;
+    if (TraceHit hit; barred_ < 6 && game_.solids().trace(game_.playerEye(), thing, kShotContents, hit) && length(hit.position - thing) > 40) {
+        barred_ += kStep;
+        in.right = std::fmod(barred_, 2.0f) < 1 ? 0.25f : -0.25f;
+        return in;
+    }
     if (std::fabs(in.yaw) < 0.005f && std::fabs(in.pitch) < 0.005f && trigger_ <= 0) in.fire = true, trigger_ = 0.4f;
     return in;
 }
@@ -362,6 +371,10 @@ bool Bot::breaks(GameInput& in, Vec3 to) {
         const Vec3 middle = box.center();
         box.min = box.min - Vec3{45, 45, 90}, box.max = box.max + Vec3{45, 45, 0};
         if (!box.overlaps({feet, feet}) || dot(middle - feet, on) <= 0) continue;
+        // Not through a grille or a wall.
+        TraceHit hit;
+        EntityId what = kNoEntity;
+        if (game_.solids().trace(eye, middle, kShotContents, hit, &what) && what != e.id) continue;
         const Vec3 d = middle - eye;
         turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
         in.forward = in.right = 0, in.jump = in.sprint = false;
@@ -646,13 +659,13 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
     // Behind a fire or bars, but perhaps to be seen from somewhere. First as near as one gets, as some doors open only then.
     if (able && fight && ((noWay_ && next_ >= path_.points.size()) || stuck_ > 1) && seek_ <= 0) {
         seek_ = 2, viewing_ = viewpoint(view_);
-        // A shot brings those round who have not noticed anybody.
-        if (const Bandit* b = nearest(false); !viewing_ && hud.clip > 0 && b && length(b->feet() - feet) < 1400) in.fire = true;
+        // A shot brings those round who have not noticed anybody. The last rounds are kept: something may have to be shot open.
+        if (const Bandit* b = nearest(false); !viewing_ && hud.clip > 0 && hud.clip + hud.reserve > kKept && b && length(b->feet() - feet) < 1400) in.fire = true;
     }
     if (viewing_ && fight) {
         viewFor_ += kStep;
         if (flat(view_ - feet) > 20 && viewFor_ < 6) goal = view_;
-        else viewing_ = false, viewFor_ = 0, in.fire = hud.clip > 0;  // the same if he is not to be seen after all
+        else viewing_ = false, viewFor_ = 0, in.fire = hud.clip > 0 && hud.clip + hud.reserve > kKept;  // the same if he is not to be seen after all
     }
     in.reload = hud.clip <= 6 && hud.reserve > 0 && !hud.reloading;
 
