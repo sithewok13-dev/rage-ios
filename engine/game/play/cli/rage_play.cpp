@@ -1835,6 +1835,7 @@ int main(int argc, char** argv) {
         } else if (c == "arrow") {
             // The whole way: to the vehicle if the arrow leads there first, along the road, and the rest on foot.
             int inVain = 0;
+            int unsure = 0;
             std::vector<Vec3> noRounds;
             // From some place only the bomb car goes on: that is as far as the arrow leads on foot.
             Vec3 stood = s.game->playerFeet();
@@ -1949,6 +1950,11 @@ int main(int argc, char** argv) {
                     // Into what waits for the player, not only up to it.
                     const Objective o = s.campaign ? s.campaign->story().objective(s.game->world()) : Objective();
                     const Entity* waits = s.game->world().get(o.entity);
+                    // Far from it, the way is still being looked for.
+                    if (waits && waits->className.compare(0, 9, "idTrigger") != 0 && length(waits->origin - s.game->playerFeet()) > 400 && unsure < 20) {
+                        run(1, {}), ++unsure;
+                        continue;
+                    }
                     // A switch, say, is used.
                     if (waits && waits->className.compare(0, 9, "idTrigger") != 0 && !h.prompt.empty() && s.game->useTarget() == waits->id) {
                         press(&GameInput::use), run(1, {});
