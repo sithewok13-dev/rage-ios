@@ -11,6 +11,7 @@
 #include "engine/ai/nav/nav_mesh.h"
 #include "engine/formats/particle_decl.h"
 #include "engine/formats/resources.h"
+#include "engine/formats/screen_video.h"
 #include "engine/game/cinematic/music_cues.h"
 #include "engine/game/play/bandit_moves.h"
 #include "engine/game/play/character_model.h"
@@ -108,6 +109,10 @@ struct GameAssets {
     std::shared_ptr<ClipLibrary> clips;
 
     const CharacterModel* model(const std::string& def) const;
+    // Textures of the scene for the films on screens, by number; kNone where the level has no such screen.
+    std::array<uint32_t, 6> screens{kNone, kNone, kNone, kNone, kNone, kNone};
+    std::map<std::string, std::shared_ptr<const ScreenVideo>> screenFilms;  // that need no file; for tests
+
     // What to pass to the level loader so that the scene has what the game draws. Moves the vertices out.
     void addTo(LoadOptions& options);
     // Finds the meshes again in the loaded scene and adds the effects.

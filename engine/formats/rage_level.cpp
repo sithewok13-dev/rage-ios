@@ -18,6 +18,7 @@
 #include "engine/formats/level.h"
 #include "engine/formats/material.h"
 #include "engine/formats/page_atlas.h"
+#include "engine/formats/screen_video.h"
 #include "engine/render/look.h"
 #include "engine/render/simplify.h"
 
@@ -243,7 +244,7 @@ private:
                     made.baseColor = {srgbToLinear(std::max(c[0], 0.0f)), srgbToLinear(std::max(c[1], 0.0f)), srgbToLinear(std::max(c[2], 0.0f)), counts ? clampf(c[3], 0, 1) : 1};
                 }
                 look.kind = SurfaceLook::Kind::Plain;
-                look.vertexColor = !sky;
+                look.vertexColor = !sky && !startsWith(*image, "_video");  // which is black on some screens
                 look.blended = !sky && state.blend != SurfaceBlend::Opaque;
                 look.spriteType = state.spriteType;
                 break;
@@ -393,6 +394,12 @@ private:
             px.assign(64, 255);
             const std::vector<float> color = constantColor(wanted);
             for (size_t i = 0; i < px.size() && !color.empty(); ++i) px[i] = uint8_t(clampf(color[i % 4], 0, 1) * 255 + 0.5f);
+        } else if (startsWith(wanted, "_video")) {
+            // A screen: off until the game shows something on it, see DynamicFrame::pictures.
+            t.width = t.height = ScreenVideo::kSize;
+            t.data.resize(layoutMips(t, 1));
+            for (size_t i = 3; i < t.data.size(); i += 4) t.data[i] = 255;
+            return addTexture(std::move(t), wanted);
         } else {
             const GameData::Hit hit = findImage(name);
             if (!hit || !game_.read(hit, bytes, error) || !parseBImage(std::move(bytes), image)) return kNone;
