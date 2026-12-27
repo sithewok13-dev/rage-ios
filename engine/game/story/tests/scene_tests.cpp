@@ -53,6 +53,7 @@ struct Rig {
     std::unique_ptr<People> people;
     Listener who;
     std::vector<std::string> cues, signals;
+    bool bodies = false;  // without bones, but they have poses
 
     explicit Rig(const std::string& map) {
         files["entitydef/none"] = "{ edit = { } }";
@@ -68,6 +69,8 @@ struct Rig {
         const bool ok = story.entered(*world);
         PeopleSources s;
         s.line = [](const std::string& vo, uint32_t, VoiceLine& out) { return out.textKey = "#" + vo, out.sample = vo, out.seconds = 1, true; };
+        if (bodies) s.model = [](const std::string&) -> const AnimatedModel* { static const AnimatedModel none; return &none; };
+        if (bodies) s.clip = [](const auto&, const std::string&) { return std::make_shared<const AnimClip>(); };
         people = std::make_unique<People>(s, story, decls);
         if (staged) people->enter(*world);
         look({0, 0, 0});
@@ -763,4 +766,36 @@ TEST(who_waits_for_the_player_is_shown_when_nothing_else_is) {
     r.look({850, 0, 0});
     r.seconds(0.5);
     CHECK(r.set("end") && !r.story.objective(*r.world).hasPlace);
+}
+
+TEST(how_people_sit_and_stand_from_the_start) {
+    const auto man = [](const char* name, const std::string& more, const char* node = "") {
+        const std::string to = *node ? std::string("targets = { num = 1; item[0] = \"") + node + "\"; }" : "";
+        return entity(name, "idAI2", at(300, 0) + "aiEditable = { behaviors = { decl = \"behaviors/settlers/calm\"; } } aiConstants = { animation = { animWebs = { num = 1; animWebs[0] = \"w\"; } } } " + more + to);
+    };
+    const auto seat = [](const char* body, const char* state) { return std::string("actorEditable = { bodyState = \"") + body + "\"; sitState = \"" + state + "\"; } "; };
+    Rig r(man("crate", seat("POSTURE_SITTING", "SITSTATE_11")) + man("stands", seat("POSTURE_STANDING", "SITSTATE_11")) + man("unknown", seat("POSTURE_SITTING", "SITSTATE_12")) +
+          man("odd", seat("POSTURE_SITTING", "SITSTATE_x/y")) + man("told", seat("POSTURE_SITTING", "SITSTATE_11") + "animWebParms = { initialWebNode = \"hands_relaxed/lean\"; } ") +
+          man("anyhow", "actorEditable = { bodyState = \"POSTURE_SITTING\"; } ") + man("leans", "actorEditable = { standState = \"STANDSTATE_4\"; } ") + man("other", "actorEditable = { standState = \"STANDSTATE_5\"; } ") +
+          man("placed", "", "chair") + man("busy", seat("POSTURE_SITTING", "SITSTATE_11"), "bar") + entity("chair", "idActionNode", at(300, 0) + "sitState = \"SITSTATE_11\";") +
+          entity("bar", "idActionNode", at(300, 0) + "anims = { num = 1; item[0] = { animWebNode = \"hands_relaxed/lean\"; } }") +
+          scene("scene", "stands", {{"LoopAnim", {text("play")}}, {"Wait", {number(-1)}}}));
+    const auto node = [](const char* name) { return std::string("node \"") + name + "\" { blendTrees { tree { anims { alias {\nname \"" + name + "\"\nwrap WRAP_REPEAT\n} } } } edges { } }\n"; };
+    r.files["animweb/w"] = "{ subWebs { subWeb \"hands_relaxed\" {\n" + node("idle") + node("idle4") + node("idle_sit") + node("idle_sit11") + node("lean") + "} subWeb \"hands_actionScript\" {\n" + node("play") + "} } }";
+    r.bodies = true;
+    CHECK(r.enter());
+    r.seconds(0.1);
+    const auto pose = [&](const char* name) -> std::string {
+        const Entity* e = r.world->find(name);
+        const Person* p = e ? r.people->find(e->id) : nullptr;
+        return p ? p->pose() : "nobody";
+    };
+    CHECK(pose("crate") == "hands_relaxed/idle_sit11" && pose("placed") == "hands_relaxed/idle_sit11");
+    CHECK(pose("stands") == "hands_relaxed/idle" && pose("unknown") == "hands_relaxed/idle" && pose("odd") == "hands_relaxed/idle_sit");
+    CHECK(pose("anyhow") == "hands_relaxed/idle_sit" && pose("leans") == "hands_relaxed/idle4" && pose("other") == "hands_relaxed/idle");
+    CHECK(pose("told") == "hands_relaxed/lean" && pose("busy") == "hands_relaxed/lean");
+    // Scenes name some poses without where they are.
+    r.start("scene");
+    r.seconds(1);
+    CHECK(pose("stands") == "hands_actionscript/play");
 }

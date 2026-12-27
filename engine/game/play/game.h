@@ -212,6 +212,7 @@ public:
     GameView view() const;
     GameView picture() const;  // the same with all that shakes it; for the camera only, since nothing may depend on it
     HudState hud() const;
+    bool telling() const;  // whether a message is over the picture, or somebody's words
     void draw(DynamicFrame& frame);
     std::vector<SoundCue> takeSounds() { return std::exchange(sounds_, {}); }
     std::vector<std::string> takeLog() { return std::exchange(log_, {}); }
@@ -726,6 +727,9 @@ private:
     std::vector<Vec3> wayOut_;   // corners still ahead, out of a trailer or the like
     WayOutSearch outSearch_;     // for the next ones
     uint64_t searchOut_ = 0;     // not again before this tick
+    Vec3 staysAt_;               // on foot in open country, about here
+    uint64_t staysFrom_ = 0;     // since this tick
+    bool outOfShed_ = false;     // what wayOut_ is for; else it leads round something
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
     int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred
     bool stirred_ = false;  // has walked or jumped since he is back
@@ -747,8 +751,9 @@ private:
     Vec3 stepOver_;     // where to, over the upper end of one; zero for not
     std::string stepSound_, music_;
     bool rising_ = false;
-    float slowed_ = 1;  // by that, besides pace_
+    bool carWedged_ = false;  // it stands in something
     float pace_ = 1;
+    float slowed_ = 1;  // by that, besides pace_
     uint64_t musicUntil_ = 0;
     GameInput tapped_;  // buttons pressed since the last step
     // Movers under way on their splines.

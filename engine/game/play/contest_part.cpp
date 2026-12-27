@@ -16,6 +16,17 @@ constexpr const char* kEndSound = "gui/hud/bashtv/areacomplete";
 constexpr float kLieDead = 2.5f;  // until he who lost is out again
 constexpr float kFastest = 900;   // that he is thrown; inches per second
 
+// The way through Mutant Bash TV: its triggers and gates, and how many rounds are over before each is the next. The level
+// itself shows it only here and there.
+constexpr struct Stop {
+    const char* name;
+    int rounds;
+} kWay[] = {{"triggers_trigger_28", 0}, {"triggers_trigger_5", 0}, {"triggers_trigger_3", 0}, {"triggers_trigger_6", 0},
+            {"triggers_trigger_31", 1}, {"triggers_trigger_8", 1}, {"a2doorgate", 2}, {"broomstart_trigger", 2},
+            {"triggers_trigger_24", 3}, {"triggers_trigger_13", 3}, {"triggers_trigger_30", 5}, {"triggers_trigger_27", 5},
+            {"triggers_trigger_32", 5}, {"triggers_trigger_7", 5}},
+  kHome[] = {{"triggers_trigger_28", 0}, {"triggers_trigger_18", 0}};  // once it is won: over the stage and out
+
 class ContestPart : public GamePart {
 public:
     const char* name() const override { return "contest"; }
@@ -28,6 +39,20 @@ public:
         if (const Field* d = job_.empty() ? nullptr : g.assets().decls->find("job", job_))
             for (const Field* c : d->list("edit.completion"))
                 if (goal_.empty()) goal_ = text_(c->text("triggerMessage"));
+        lead(g, kWay);
+    }
+
+    bool goal(Game& g, Vec3& to) override {
+        shows_ = true;
+        if (job_.empty()) return false;
+        if (!home_ && g.world().jobs().state(job_) == JobState::ReadyToTurnIn) home_ = true, lead(g, kHome);
+        if (way_.done()) return false;
+        const auto& r = contest_.rounds();
+        const Vec3* next = way_.next(g.playerFeet(), int(std::count_if(r.begin(), r.end(), [](const Contest::Round& x) { return x.paid; })));
+        if (way_.done()) return false;
+        shows_ = next && !contest_.running();
+        to = shows_ ? *next : g.playerFeet();
+        return true;
     }
 
     void event(Game& g, const Event& e) override {
@@ -83,7 +108,7 @@ public:
     void hud(const Game&, HudState& h) override {
         if (job_.empty() || h.dead) return;
         const std::string line = contest_.line(text_);
-        h.objective = line.empty() ? goal_ : line, h.way = false;
+        h.objective = line.empty() ? goal_ : line, h.way = h.way && shows_;
     }
     // Nothing is saved on the way there, nor in the middle of it: one starts over from the entrance.
     bool busy() override { return lost_ > 0 || screen_ || !job_.empty(); }
@@ -91,6 +116,13 @@ public:
     bool wakes() override { return lost_ > 0; }
 
 private:
+    template <size_t N>
+    void lead(Game& g, const Stop (&stops)[N]) {
+        std::vector<ContestWay::Place> places;
+        for (const Stop& s : stops)
+            if (const Entity* e = job_.empty() ? nullptr : g.world().find(s.name)) places.push_back({e->origin, s.rounds});
+        way_.set(std::move(places));
+    }
     // Away from the middle of what hit him, or toward what it points at.
     static void knock(Game& g, const Entity& by, const std::string& heard) {
         const Field* d = g.assets().decls->find("damage", by.fields.text("damageDecl"));
@@ -140,6 +172,9 @@ private:
     ContestText text_;
     Contest contest_;
     int earned_ = 0;  // in all its rounds
+    ContestWay way_;
+    bool home_ = false;
+    bool shows_ = false;  // whether there is somewhere to go now
     std::string job_;  // of the contest that this level is; empty: it is none now
     std::string goal_;  // its text for the player
     float lost_ = 0;

@@ -14,6 +14,7 @@
 #pragma once
 #include <deque>
 #include <utility>
+#include <optional>
 #include <vector>
 
 #include "engine/anim/pose.h"
@@ -104,6 +105,12 @@ public:
     // For where it was left, once everything that stands there is known: out of what it is in, to where it can drive
     // off; `plenty`: to where there is room on all sides. True if that moved it.
     bool makeRoom(bool plenty = false);
+    bool wedged() const { return room({centre_, rotation_}) == Room::None; }  // that is when makeRoom() looks for a place, which may take long
+    // Looks for that place beforehand, a few at a time, so that makeRoom() need not take long. Good for where it stands now.
+    void lookAround(int places);
+    bool looked() const { return around_.on && around_.done; }
+    bool gotStuckAt(Vec3 at) const { return isBad(at); }  // lately
+    void beginHere() { start_ = {centre_, rotation_}, safe_.clear(); }  // forgets where it was before
     // Turns it on the spot about that way, if it fits and has room ahead then.
     bool face(float yaw);
     // Stands it there, if it fits and has room on all sides.
@@ -157,6 +164,16 @@ private:
     bool fits(const Safe& s) const;
     // The nearest place around where it fits and can drive off, at least so far away.
     bool freeNear(Safe& out, float least = 0) const;
+    struct Search {
+        Vec3 from;
+        float least = 0;
+        int next = 0;
+        bool on = false, done = false;
+        std::optional<Safe> best, behind, some, someBehind;  // behind: with something in between
+        const std::optional<Safe>& found() const { return best ? best : behind ? behind : some ? some : someBehind; }
+    };
+    void search(Search& s, int places) const;
+    Search around_;
     bool isBad(Vec3 at) const;
     bool takeSafe(Safe& out, float least);  // the last one that it came by at least so far from here
     bool standAt(Vec3 near, float yaw, Safe& out) const;

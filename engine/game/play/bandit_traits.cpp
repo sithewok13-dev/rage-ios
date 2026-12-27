@@ -39,6 +39,11 @@ float damageOf(DeclLibrary& decls, const std::string& name) {
     return d ? float(d->number("edit.maxDamage")) : 0;
 }
 
+float pushOf(DeclLibrary& decls, const std::string& name) {
+    const Field* d = name.empty() ? nullptr : decls.find("damage", name);
+    return d ? clampf(float(d->number("edit.knockBack")), 0, 10000) : 0;
+}
+
 BanditTraits readTraits(DeclLibrary& decls, const Field& edit, const std::string& prefix, int skill) {
     BanditTraits t;
     const Field* whole = decls.find("aibehavior", edit.text("aiEditable.behaviors.decl"));
@@ -75,6 +80,7 @@ BanditTraits readTraits(DeclLibrary& decls, const Field& edit, const std::string
         t.throwError = float(bySkill(*b, "maxThrowError", skill, t.throwError));
         t.punch = damageOf(decls, b->text("closeMeleePunchDamage"));
         t.kick = damageOf(decls, b->text("closeMeleeKickDamage"));
+        t.punchPush = pushOf(decls, b->text("closeMeleePunchDamage")), t.kickPush = pushOf(decls, b->text("closeMeleeKickDamage"));
     }
     whole = decls.find("aibehaviorvo", edit.text("aiEditable.behaviors.declBehaviorVo"));
     if (const Field* v = whole ? whole->find("edit") : nullptr)

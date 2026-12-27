@@ -221,7 +221,7 @@ const char* const kTown[] = {
     "visit", "pcinteractions/wellspring/mayor_clayton_layer2", "200", "talk", "60", "answer", "yes", "talk", "60", "state",
     "resume",
     "arrow", "100", "go", "volume_showgui_leveltransition_garage", "15", "travel", "game/wasteland1/wasteland1", "wait", "1", "state", "resume", "arrow", "600", "state",
-    "wait", "1", "pull", "msf_func_mover_panel_1", "wait", "20", "take", "prop_pickup_jobitems_feltrite_sample_2", "wait", "1", "state",
+    "wait", "1", "try", "pull", "msf_func_mover_panel_1", "wait", "20", "take", "prop_pickup_jobitems_feltrite_sample_2", "wait", "1", "state",
     "arrow", "600", "state", "travel", "game/wasteland1/wellspring", "wait", "1", "state", "resume", "arrow", "100", "talk", "60", "answer", "yes", "talk", "60",
     "state", "resume",
     "arrow", "100", "go", "volume_showgui_leveltransition_garage", "15", "travel", "game/wasteland1/wasteland1", "wait", "1", "state", "resume", "arrow", "900", "state",
@@ -356,6 +356,7 @@ public:
         if (thumbs == first + (bad ? 14 : 2)) in.riseRight = r.right, thumbs = 0;
     }
 
+    int still = 0;  // steps since its clock last went on
     void step(GameInput in) {
         getUp(in);
         if (gun && game->driving()) in.fire = true;
@@ -363,7 +364,11 @@ public:
         if (!watch && game->phase() == Game::Phase::Cinematic && steps % 8 == 0) in.use |= game->hud().prompt == "Skip";
         const auto t = std::chrono::steady_clock::now();
         const bool alive = game->playerAlive();
+        const double before = game->seconds();
         game->step(in);
+        // A command that waits for a clock that stands still, before an open screen or on the way out, would wait forever.
+        still = game->seconds() > before ? 0 : still + 1;
+        if (still > 60000) std::printf("FAILED: the game stands still\n"), std::fflush(stdout), std::exit(3);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         total += ms, ++steps, worst = std::max(worst, ms);
         if (log && ms > 12) std::printf("%8.2f  took %.1f ms\n", game->seconds(), ms);
@@ -548,6 +553,9 @@ void sweep(Session& s, const std::string& name, float every, int first, int coun
     std::printf("  %zu places\n", places.size());
     constexpr int kWays = 12;
     for (int i = std::max(0, first); i < int(places.size()) && i - first < count; ++i) {
+        // He goes there himself and looks about: smoke and sparks are only made where he sees them.
+        if (!s.game->driving()) s.game->placePlayer(places[size_t(i)], 0);
+        for (int k = 0; k < 30; ++k) s.step({});
         GameView v = s.game->view();
         v.eye = places[size_t(i)] + Vec3{0, 0, 62}, v.pitch = 0;
         float open[kWays];
@@ -570,6 +578,7 @@ void sweep(Session& s, const std::string& name, float every, int first, int coun
             std::snprintf(tail, sizeof tail, "_%04d_%c", i, 'a' + k);
             v.yaw = float(ways[k]) * 2 * kPi / kWays;
             std::printf("  %s%s at %.0f,%.0f,%.0f yaw %d open %.0f\n", name.c_str(), tail, double(v.eye.x), double(v.eye.y), double(v.eye.z - 62), ways[k] * 360 / kWays, double(open[ways[k]]));
+            if (!s.game->driving()) s.game->placePlayer(places[size_t(i)], v.yaw), s.step({});
             s.shot(name + tail, &v);
         }
     }
@@ -1290,7 +1299,7 @@ int main(int argc, char** argv) {
             if (!known) rounds = 0;
             const Vec3 stand = s.game->playerFeet();
             const double end = s.game->seconds() + 240;
-            for (float pause = 0; rounds > 0 && !s.waitingFor.empty() && (s.thrifty || s.game->playerAlive()) && s.game->seconds() < end; pause -= 1.0f / kTicksPerSecond) {
+            for (float pause = 0; rounds > 0 && !s.waitingFor.empty() && (s.thrifty || s.game->playerAlive()) && !s.game->screen() && !s.game->leaving() && s.game->seconds() < end; pause -= 1.0f / kTicksPerSecond) {
                 // First whoever shoots, and after dying the way back.
                 if (s.thrifty && (!s.game->playerAlive() || s.bot->flees() || s.bot->nearest(true) || !s.bot->arrived(stand, 45))) {
                     s.step(s.bot->toward(stand));

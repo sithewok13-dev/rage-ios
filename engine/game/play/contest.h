@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/core/math.h"
 #include "engine/game/town/screen.h"
 
 namespace rage::game {
@@ -46,6 +47,23 @@ private:
     Round* now() { return begun() ? &rounds_.back() : nullptr; }
     std::vector<Round> rounds_;
     int planned_ = 0;
+};
+
+// Where to go between the rounds: one place after the other, each only once so many rounds are over.
+class ContestWay {
+public:
+    struct Place {
+        Vec3 at;
+        int rounds = 0;
+    };
+    void set(std::vector<Place> places) { places_ = std::move(places), next_ = 0; }
+    // The next one for somebody who stands there; null: none now. What he has passed is behind him.
+    const Vec3* next(Vec3 feet, int roundsOver);
+    bool done() const { return next_ >= places_.size(); }
+
+private:
+    std::vector<Place> places_;
+    size_t next_ = 0;
 };
 
 // Something to read and one button.

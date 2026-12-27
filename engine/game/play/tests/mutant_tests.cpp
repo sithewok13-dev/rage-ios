@@ -135,7 +135,7 @@ struct MutantRig : Rig {
             "{ edit = { rolePreferenceOrder = { num = 1; item[0] = \"ROLE_CHARGE\"; } closeMeleeDist = 90; leapAttackChance = 100; minLeapAttackDistance = 200; maxLeapAttackDistance = 320;"
             " minLeapAttackInterval = 100; maxLeapAttackInterval = 100; leapAttackTargetExtrapolate = 0.5; minCloseMeleeInterval = 500; maxCloseMeleeInterval = 500;"
             " rageBehaviors = { tauntRageAfterHitEnemyChance = 100; } dodging = { gunfireForwardDiveChance = 100; } } }";
-        files["damage/damage/weaker"] = "{ edit = { maxDamage = 3; } }";
+        files["damage/damage/weaker"] = "{ edit = { maxDamage = 3; knockBack = 3000; } }";
         body->def = "mutants/test.md6";
         body->model.def.name = body->def;
         body->model.skeleton = person();
@@ -459,6 +459,7 @@ TEST(the_arms_of_a_giant_do_not_all_hit_at_once) {
         for (int i = 0; i < 60 && r.bandit("m").state() != Bandit::State::Strike; ++i) r.run(1 / 60.0);
         r.run(0.9);
         CHECK(r.logged("Damaged player") == (eye > 100 ? 1 : 3));
+        CHECK((r.game->playerFeet().x < -40) == (eye > 100));  // thrown back, but only by the large one
     }
 }
 

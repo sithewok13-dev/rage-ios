@@ -257,30 +257,63 @@ void Vehicle::recover() {
     event(VehicleEvent::Type::Recovered, 0, centre_);
 }
 
+void Vehicle::search(Search& s, int places) const {
+    constexpr float kAway[] = {90, 150, 220, 300, 400, 520, 700, 900};
+    constexpr int kWays = 16, kAll = int(std::size(kAway)) * kWays;
+    for (; places > 0 && !s.done; ++s.next) {
+        if (s.next >= kAll) {
+            s.done = true;
+            break;
+        }
+        const float away = kAway[s.next / kWays];
+        if (away < s.least) continue;
+        --places;
+        const int i = s.next % kWays;
+        const float a = yaw() + float(i % 2 ? -(i + 1) / 2 : i / 2) * kPi / 8;
+        const Vec3 at = s.from + Vec3{std::cos(a), std::sin(a), 0} * away;
+        TraceHit hit;
+        bool open = true;
+        // There has to be room to drive on; turned round if there is none ahead. At best with nothing in between; the
+        // first of each other kind is kept meanwhile.
+        for (const float turn : {0.0f, kPi}) {
+            Safe here;
+            if (!standAt(at, yaw() + turn, here) || std::fabs(here.centre.z - centre_.z) > 0.5f * away || isBad(here.centre)) break;
+            open = open && !ground_.trace(s.from + Vec3{0, 0, 30}, here.centre + Vec3{0, 0, 30}, hit);
+            if (!open && s.behind) break;
+            const Room there = room(here);
+            if (there == Room::None) continue;
+            std::optional<Safe>& kind = there == Room::Plenty ? open ? s.best : s.behind : open ? s.some : s.someBehind;
+            if (!kind) kind = here;
+            if (s.best) {
+                s.done = true;
+                break;
+            }
+        }
+    }
+}
+
 bool Vehicle::freeNear(Safe& out, float least) const {
-    const Vec3 from = middle();
-    for (const Room wish : {Room::Plenty, Room::Some})
-        for (const bool open : {true, false})  // at best with nothing in between
-            for (const float away : {90.0f, 150.0f, 220.0f, 300.0f, 400.0f, 520.0f, 700.0f, 900.0f})
-                for (int i = 0; i < 16 && away >= least; ++i) {
-                    const float a = yaw() + float(i % 2 ? -(i + 1) / 2 : i / 2) * kPi / 8;
-                    const Vec3 at = from + Vec3{std::cos(a), std::sin(a), 0} * away;
-                    TraceHit hit;
-                    // There has to be room to drive on; turned round if there is none ahead.
-                    for (const float turn : {0.0f, kPi}) {
-                        if (!standAt(at, yaw() + turn, out) || std::fabs(out.centre.z - centre_.z) > 0.5f * away || isBad(out.centre)) break;
-                        if (open && ground_.trace(from + Vec3{0, 0, 30}, out.centre + Vec3{0, 0, 30}, hit)) break;
-                        if (room(out) >= wish) return true;
-                    }
-                }
-    return false;
+    Search s;
+    s.from = middle(), s.least = least;
+    search(s, 1 << 20);
+    if (s.found()) out = *s.found();
+    return s.found().has_value();
+}
+
+void Vehicle::lookAround(int places) {
+    if (!around_.on || length(around_.from - middle()) > 40) around_ = {}, around_.from = middle(), around_.on = true;
+    search(around_, places);
 }
 
 bool Vehicle::makeRoom(bool plenty) {
-    const Safe here{centre_, rotation_};
-    if (room(here) >= (plenty ? Room::Plenty : Room::Some)) return false;
+    if (room({centre_, rotation_}) >= (plenty ? Room::Plenty : Room::Some)) return false;
+    lookAround(1 << 20);
+    const std::optional<Safe> known = std::exchange(around_, {}).found();
     Safe s;
-    if (!freeNear(s) || (plenty && room(s) != Room::Plenty)) return false;
+    // Something may have come to stand there since.
+    if (known && room(*known) != Room::None) s = *known;
+    else if (!known || !freeNear(s)) return false;
+    if (plenty && room(s) != Room::Plenty) return false;
     settleAt(s);
     start_ = s;
     safe_.clear();

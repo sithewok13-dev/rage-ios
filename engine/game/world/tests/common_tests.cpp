@@ -61,6 +61,9 @@ TEST(a_damage_trigger_wants_its_kind_and_enough) {
     r.steps(5);
     CHECK(!r.set("m"));
     CHECK(!shoot("bullet", 500));
+    r.world.find("t")->touchable = false;  // as a script switches it off
+    CHECK(!shoot("shock", 500));
+    r.world.find("t")->touchable = true;
     CHECK(shoot("Shock", 15));
     r.steps(1);
     CHECK(!r.set("m"));

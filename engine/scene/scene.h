@@ -219,6 +219,7 @@ struct SceneObject {
     uint32_t mesh = 0;
     Mat4 transform;    // where it starts
     Vec4 tint{1, 1, 1, 1};
+    Vec3 flip{1, 1, 1};  // -1 along the axes that are mirrored
 };
 
 // ---- Textures -------------------------------------------------------------------------------
