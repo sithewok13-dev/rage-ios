@@ -686,8 +686,39 @@ TEST(up_on_a_platform_the_arrow_leads_to_what_brings_the_vehicle_down) {
     CHECK(!t.game().hud().way);
     send(601);
     CHECK(t.game().hud().way && t.game().wayOpener() == console);
+    // But not from where he wants to be.
+    t.game().world().setTransform(t.game().world().find("goal")->id, {900, 0, 600}, Axis());
+    t.rig.run(1);
+    CHECK(t.game().wayOpener() == kNoEntity);
+    t.game().world().setTransform(t.game().world().find("goal")->id, {20000, 0, 0}, Axis());
     send(1);
     CHECK(t.game().hud().way && t.game().wayOpener() == kNoEntity);
+}
+
+// The road up to the goal is barred by a field, and far away a lift goes up there. That is a way for the vehicle, which
+// he goes back to, unless it stands behind such a field itself.
+TEST(where_a_field_bars_the_road_the_arrow_leads_to_the_vehicle_for_a_lift) {
+    for (const bool behind : {false, true}) {
+        Trip t;
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.assets.script = "object console { boolean use( entity actor, float state ); };\nboolean console::use( entity actor, float state ) { return true; }\n";
+        t.rig.assets.roads.build({{"road", {{{700, -200, 0}}, {{700, -4000, 0}}, {{700, -5000, 600}}}}});
+        const auto field = [](const std::string& name, int x, int y) { return entity(name, "idTrigger_Hurt", at(x, y, 0) + "damageDecl = \"damage/triggerhurt_regimefield\"; triggerOnce = false; wait = 0.1; clipModelInfo = { clipModelName = \"test/box\"; }"); };
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(700, -5000, 600)) + field("field", 700, -3000) + entity("lever", "idMover", at(3800, -8400, 40) + "scriptObject = { type = \"console\"; }");
+        if (behind) t.more += field("field_2", 200, -100);
+        t.campaign.story().give(kKey, 1);
+        CHECK(t.enter());
+        t.game().world().passages().push_back({{3800, -8400, 0}, {3800, -8400, 600}, 100, t.game().world().find("lever")->id});
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.game().placePlayer({700, -200, 0}, 0);
+        t.rig.run(1);
+        CHECK(t.game().hud().way && !t.game().guide().line().empty());
+        const Vec3 end = t.game().guide().line().empty() ? Vec3{} : t.game().guide().line().back();
+        CHECK((length(end - t.game().car()->vehicle.position()) < 100) == !behind);
+        CHECK(t.game().wayOpener() == kNoEntity);
+        if (behind) CHECK(end.y > -3000 && end.x > 600);  // up to the field
+    }
 }
 
 // The goal lies in a valley close by, and the road goes a long way round to get down there.

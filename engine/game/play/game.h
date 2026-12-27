@@ -618,7 +618,7 @@ private:
     void leaveDeadlyPlace();
     void addPassages();
     const Entity* gateAhead();
-    const Entity* liftTo(Vec3 goal, float& least) const;
+    const Entity* liftTo(Vec3 goal, float& least, bool barred = false) const;
     // What the player has to walk into to be put where a way leads on to the goal, if none does from here.
     const Entity* carriedTo(Vec3 goal);
     bool throughWall(const std::vector<Vec3>& line);
@@ -630,7 +630,7 @@ private:
     const Entity* openerOnTheWay(const Entity** which = nullptr, bool any = false) const;  // of a closed gate close by, on the way that is planned now; also a trigger, or somebody who has to die
     void wholeGates(std::vector<Aabb>& closed, const std::vector<Aabb>& all) const;
     // The console that brings the vehicle down again from where a platform took it. `rides`: it is under way.
-    const Entity* liftDown(bool& rides) const;
+    const Entity* liftDown(Vec3 goal, bool& rides) const;
     const Entity* toUseAt(const Objective& o);
     void shutForCar(const std::vector<Vec3>& line);  // what the player cannot go through there
     EntityId blockedBy(const std::vector<Vec3>& line);

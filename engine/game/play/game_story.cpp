@@ -65,6 +65,7 @@ constexpr int kViewTries = 24;
 constexpr float kViewCut = 120, kCoreSide = 22;
 constexpr float kBeforeField = 70;
 constexpr float kBombNear = 180;         // no nearer to what blows up when it is shot
+constexpr float kUpHere = 5000;          // a goal at the upper end of a lift, not one far off that only lies as high
 constexpr float kGateHere = 500;          // a closed gate that one stands before, about
 constexpr float kBesideRungs = 48;        // what hangs on a ladder
 constexpr float kPlunge = 380, kByLadder = 110;  // a deeper fall hurts
@@ -879,6 +880,7 @@ void Game::findWay() {
             }
     }
     // Up to a field that nobody knows how to open, and not into it.
+    bool barred = false;
     if (!locks.fields.empty() && guide_.known()) {
         std::vector<Vec3> line = guide_.line();
         for (size_t i = 1; i < line.size(); ++i) {
@@ -898,7 +900,7 @@ void Game::findWay() {
             float t = 0;
             while (t < 1 && !into(t + 16 / far)) t += 16 / far;
             line.resize(i), line.push_back(from + d * std::max(0.0f, t - kBeforeField / far));
-            guide_.follow(line, ground);
+            guide_.follow(line, ground), barred = true;
             break;
         }
     }
@@ -906,7 +908,9 @@ void Game::findWay() {
     if (!assets_.roads.empty()) {
         // Up on a platform the vehicle has to be brought down first; the roads are all below.
         bool rides = false;
-        const Entity* const down = driving() || wayToCar_ ? liftDown(rides) : nullptr;
+        const Entity* const target = world_->get(o.entity);
+        const Vec3 aim = target ? target->origin : wayTo_;
+        const Entity* const down = driving() || wayToCar_ ? liftDown(aim, rides) : nullptr;
         if (rides) return wayToCar_ = wayKnown_ = false, wayOpener_ = kNoEntity, guide_.clear();
         const Entity *gate = wayToCar_ || down ? nullptr : gateAhead(), *opener = nullptr;
         // To look for that takes a while, so only once for each.
@@ -918,11 +922,22 @@ void Game::findWay() {
         // Or a lift that left without him, perhaps with his vehicle on it.
         const std::vector<Vec3>& line = guide_.line();
         // A road below or above the goal does not lead there.
-        const bool reached = guide_.known() && !line.empty() && std::fabs(line.back().z - wayTo_.z) < 300 && std::fabs(guide_.roadEnd().z - wayTo_.z) < 300;
+        const bool reached = guide_.known() && !line.empty() && std::fabs(line.back().z - wayTo_.z) < 300 && std::fabs(guide_.roadEnd().z - wayTo_.z) < 300 && !barred;
         // Nor does anybody need a lift to what is right here, which has no way that would be known.
         const Vec3 off = wayTo_ - motion_.feet;
         float now = reached ? guide_.length() / 1.5f : length(off) < kStraightTo && std::fabs(off.z) < 150 ? length(off) : FLT_MAX;
-        const Entity* call = there || down || driving() ? nullptr : liftTo(wayTo_, now);
+        // Whoever drives takes it where the road is barred, and whoever walks goes back to his vehicle for that.
+        const Entity* call = there || down || (driving() && !barred) ? nullptr : liftTo(barred ? aim : wayTo_, now, barred);
+        if (call && barred && !driving() && length(call->origin - motion_.feet) > kLongWalk) {
+            call = nullptr;
+            // Unless that stands behind the field.
+            const Vec3 car = car_ ? car_->vehicle.position() : Vec3{};
+            const bool behind = std::any_of(locks.fields.begin(), locks.fields.end(), [&](const Aabb& b) { return FloorWay::crosses(motion_.feet, car, b); });
+            if (car_ && !wayToCar_ && !behind && (car_->kind->key.empty() || inventory_.count(car_->kind->key) > 0)) {
+                wayToCar_ = true, way_ = wayTo_ = car;
+                guide_.follow({motion_.feet, wayTo_}, ground);
+            }
+        }
         if (call) opener = call, wayOpener_ = call->id;
         if (there || call) {
             way_ = wayTo_ = opener->origin;
@@ -974,8 +989,8 @@ void Game::wholeGates(std::vector<Aabb>& closed, const std::vector<Aabb>& all) c
 }
 
 // The switch of a lift near here that brings one there, whether it has to be called first or not, if that takes less than
-// `least`, which it then sets.
-const Entity* Game::liftTo(Vec3 goal, float& least) const {
+// `least`, which it then sets. `barred`: the way there is, so from anywhere, but only up to somewhere near.
+const Entity* Game::liftTo(Vec3 goal, float& least, bool barred) const {
     const Entity* best = nullptr;
     for (const World::Passage& p : world_->passages()) {
         const Entity* lever = p.down ? nullptr : world_->get(p.lever);
@@ -986,7 +1001,8 @@ const Entity* Game::liftTo(Vec3 goal, float& least) const {
             const float up = gripOf(*lever).z - here.z;
             if (up < -60 || up > 140 || std::fabs(there.z - here.z) < 200) continue;
             // Close by, at his own height; further away, at least at the end that lies more like where he is.
-            if (const float off = std::fabs(here.z - motion_.feet.z); far < kStraightTo ? off > 150 : off > std::fabs(there.z - motion_.feet.z)) continue;
+            if (barred && length(there - goal) > kUpHere) continue;
+            if (const float off = std::fabs(here.z - motion_.feet.z); barred && far >= kStraightTo ? false : far < kStraightTo ? off > 150 : off > std::fabs(there.z - motion_.feet.z)) continue;
             const float d = length(there - goal), by = away + (d < kLongWalk ? d : WayGuide::effort(assets_.roads, there, goal, false));
             if (by < least) least = by, best = lever;
         }
@@ -1110,7 +1126,7 @@ std::optional<Vec3> Game::viewOf(const Entity& core) {
     return viewFrom_;
 }
 
-const Entity* Game::liftDown(bool& rides) const {
+const Entity* Game::liftDown(Vec3 goal, bool& rides) const {
     if (!car_) return nullptr;
     const Vec3 car = car_->vehicle.position();
     const Entity* best = nullptr;
@@ -1124,6 +1140,8 @@ const Entity* Game::liftDown(bool& rides) const {
         if (!box.valid() || car.x < box.min.x || car.x > box.max.x || car.y < box.min.y || car.y > box.max.y || car.z < box.min.z || car.z > box.max.z + 100) continue;
         if (deck->origin.z < low.z + 10) continue;
         if (deck->origin.z < high.z - 10) return rides = true, nullptr;
+        // Not from where he wants to be: up on a bridge, say.
+        if (length(goal - car) < kUpHere && std::fabs(goal.z - high.z) < std::fabs(goal.z - low.z)) continue;
         const float far = length(console->origin - motion_.feet);
         if (console->present() && world_->promptOf(*console) && far < near) near = far, best = console;
     }

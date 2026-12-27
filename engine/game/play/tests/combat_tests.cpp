@@ -731,7 +731,7 @@ TEST(nobody_falls_for_ever) {
     CHECK(std::fabs(r.game->playerFeet().z) < 5);
     r.game->world().setHidden(r.game->world().find("raft")->id, true);
     bool back = false;
-    for (int i = 0; i < 6 && !back; ++i) {
+    for (int i = 0; i < 1; ++i) {  // at once, as there is no floor any more
         for (int k = 0; k < 20 && r.game->phase() != Game::Phase::Dead; ++k) r.run(1);
         r.game->respawn();
         r.run(0.5);

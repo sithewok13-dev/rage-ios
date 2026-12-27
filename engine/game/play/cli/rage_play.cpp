@@ -2173,7 +2173,7 @@ int main(int argc, char** argv) {
                     if (b && n % 240 == 60 && s.game->hud().clip == 0 && s.game->hud().reserve == 0) s.game->selectWeapon("weapon/fists");
                     GameInput in;
                     if (b) in = s.bot->toward(b->feet());
-                    else if (n > 5 * 60 && n % 300 < 30) in.forward = -1, in.jump = n % 300 == 0;  // off what one has climbed
+                    else if (!s.game->driving() && n > 5 * 60 && n % 300 < 30) in.forward = -1, in.jump = n % 300 == 0;  // off what one has climbed
                     s.bot->rearm(in);  // it may have found rounds since
                     s.step(in);
                 }
@@ -2206,6 +2206,9 @@ int main(int argc, char** argv) {
                     run(0.1f, {});
                 } else if (s.game->driving()) {
                     run(0.6f, {});
+                    // On a lift under way there is no arrow, and nobody drives over its edge.
+                    for (const double until = std::min(end, s.game->seconds() + 20); before(until) && s.game->driving() && !s.game->hud().way;) s.step({});
+                    if (!s.game->driving() || !s.game->hud().way) continue;
                     driveTo(s.game->guide().roadEnd(), end, 8);
                     for (int n = 0; n < 20 && s.game->driving(); ++n) press(&GameInput::use), run(0.3f, {});
                     run(0.6f, {});
