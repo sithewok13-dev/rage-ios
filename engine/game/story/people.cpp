@@ -115,6 +115,24 @@ void Person::hideParts(World& world) {
         if (std::find(hidden.begin(), hidden.end(), lowerName(model_->parts[i].surface)) != hidden.end()) hidden_ |= uint64_t(2) << i;
 }
 
+// How somebody sits or stands from the start: "SITSTATE_11" is the node "idle_sit11" of the web, "STANDSTATE_12" is
+// "idle12". Empty: nothing is said about it.
+static std::string poseOf(const Entity& e, const Entity* place) {
+    const auto pose = [](std::string state, std::string_view kind, const char* node) {
+        if (state.size() <= kind.size() || state.size() > kind.size() + 3 || state.compare(0, kind.size(), kind) != 0) return std::string();
+        state.erase(0, kind.size());
+        return state.find_first_not_of("0123456789") == std::string::npos ? node + state : std::string();
+    };
+    const auto sits = [&](const std::string& state) { return pose(state, "SITSTATE_", "hands_relaxed/idle_sit"); };
+    if (e.fields.text("actorEditable.bodyState") == "POSTURE_SITTING") {
+        const std::string seat = sits(e.fields.text("actorEditable.sitState"));
+        return seat.empty() ? "hands_relaxed/idle_sit" : seat;  // guess: the plain one if none is named
+    }
+    if (place)
+        if (std::string seat = sits(place->fields.text("sitState")); !seat.empty()) return seat;
+    return pose(e.fields.text("actorEditable.standState"), "STANDSTATE_", "hands_relaxed/idle");
+}
+
 // The entity came into the level, or came back.
 void Person::begin(People& all, World& world) {
     const Entity& e = *world.get(entity_);
@@ -156,6 +174,10 @@ void Person::begin(People& all, World& world) {
     // One who has a place stays there; only who starts out away from all of them goes about.
     if (stops_.empty() || length(stops_[0].at - start) < 48) stops_.clear();
     std::string idle = e.fields.text("animWebParms.initialWebNode");
+    if (idle.empty()) {
+        idle = poseOf(e, place);
+        if (!idle.empty() && nodeNamed(all, idle) < 0) idle.clear();
+    }
     if (idle.empty()) idle = rifle ? "rifle_relaxed/idle" : "hands_relaxed/idle";
     settle(all, place, idle);
     if (!kept.idle.empty() && !place)

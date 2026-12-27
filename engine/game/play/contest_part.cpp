@@ -1,6 +1,7 @@
 // A contest in its own level, Mutant Bash TV: while it goes on there are its clock, its prizes and its cards between the rounds. What happens in the arenas is the level's own script.
 #include <algorithm>
 
+#include "engine/game/play/deeds.h"
 #include "engine/game/play/contest.h"
 #include "engine/game/play/part.h"
 #include "engine/game/world/contest.h"
@@ -142,6 +143,8 @@ private:
             open(g, roundCard(contest_, text_), kRoundSound, [this, onwards](Game& to) {
                 const int won = contest_.pay();
                 if (won > 0) to.give(kDollars, won, true);
+                earned_ += won;
+                if (to.deeds() && to.story()) to.deeds()->most("RAGE_STAT_BASH_TV_BUCKS_HIGHSCORE", earned_);
                 to.log("contest: paid " + std::to_string(won));
                 to.world().activateByName(onwards, to.world().player());
             });
@@ -168,6 +171,7 @@ private:
 
     ContestText text_;
     Contest contest_;
+    int earned_ = 0;  // in all its rounds
     ContestWay way_;
     bool home_ = false;
     bool shows_ = false;  // whether there is somewhere to go now

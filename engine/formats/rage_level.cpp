@@ -233,6 +233,8 @@ private:
                 const std::string* image = sky && decl.image("spare1map") ? decl.image("spare1map") : decl.mainImage();
                 if (!image && forSprites) image = decl.image("transsortmap");
                 if (!image || state.blend == SurfaceBlend::Other) break;
+                // A light without a picture, meant for the glow around bright things: here it would be a white board.
+                if (forSprites && stage && *stage == "softparticleaddemissive") break;
                 look.material = imageMaterial(name, *image, state.blend, state.alphaTest, m.twoSided, sky, 0, stage && stage->find("noalpha") != std::string::npos);
                 if (look.material == kNone) break;
                 Material& made = scene_.materials[look.material];
@@ -421,12 +423,15 @@ private:
             image = BImage();
         }
         // Renderers know alpha blending and adding light, so express the other modes with them.
+        // A few particles are bright all over, and only alpha has their shape. Without it they would be squares.
+        bool shapeless = forSprites && blend == SurfaceBlend::Add;
+        for (size_t i = 0; i + 3 < px.size() && shapeless; i += 4) shapeless = std::max({px[i], px[i + 1], px[i + 2]}) > 64;
         for (size_t i = 0; i + 3 < px.size(); i += 4) {
             uint8_t* p = &px[i];
             const int luma = (p[0] * 54 + p[1] * 183 + p[2] * 19) >> 8;
             auto black = [&](int alpha) { p[0] = p[1] = p[2] = 0, p[3] = uint8_t(std::clamp(alpha, 0, 255)); };
             switch (blend) {
-                case SurfaceBlend::Add: p[3] = 255; break;  // Material::glow does the rest
+                case SurfaceBlend::Add: p[3] = shapeless ? p[3] : 255; break;  // Material::glow does the rest
                 case SurfaceBlend::Premultiplied:
                     for (int c = 0; c < 3; ++c) p[c] = uint8_t(p[3] ? std::min(255, p[c] * 255 / p[3]) : 0);
                     break;
@@ -962,16 +967,20 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         size_t piece;
     };
     std::vector<Placed> placed;
-    std::map<const ResourceEntry*, size_t> props;
-    auto prop = [&](const std::string& name, size_t& piece) {
+    std::map<std::pair<const ResourceEntry*, std::string>, size_t> props;
+    auto prop = [&](const std::string& name, std::string material, size_t& piece) {
         GameData::Hit hit = game.find("model", name);
         if (!hit) hit = game.find("model", name + ".bmodel");
         if (!hit) return false;
-        auto [it, fresh] = props.try_emplace(hit.entry, pieces.size());
+        // What blinks has its own material for that, but here the game makes it blink.
+        if (!material.empty() && (material.find("_strobe") != std::string::npos || !game.find("material", material))) material.clear();
+        auto [it, fresh] = props.try_emplace({hit.entry, material}, pieces.size());
         if (fresh) {
             pieces.emplace_back();
-            pieces.back().name = name;
+            pieces.back().name = material.empty() ? name : name + " as " + material;
             if (!loadModel(game, hit, pieces.back().model)) ++report.missingModels, pieces.back().model = Model();
+            if (!material.empty())
+                for (ModelSurface& s : pieces.back().model.surfaces) s.material = material;
             measure(pieces.back());
         }
         piece = it->second;
@@ -982,7 +991,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         // The game may show what is hidden at first, or put other layers on.
         if ((e.hidden || !entities.initiallyActive(e)) && !(options.movable && options.movable(e.name, e.className))) continue;
         size_t piece;
-        if (!prop(e.renderModel, piece)) {
+        if (!prop(e.renderModel, e.customMaterial, piece)) {
             report.missingModels += e.renderModel != "NULL";
             continue;
         }
@@ -992,7 +1001,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     }
     std::vector<size_t> extra(options.extraMeshes.size(), SIZE_MAX);
     for (size_t i = 0; i < extra.size(); ++i)
-        if (options.extraMeshes[i].mesh.vertices.empty()) prop(options.extraMeshes[i].mesh.name, extra[i]);
+        if (options.extraMeshes[i].mesh.vertices.empty()) prop(options.extraMeshes[i].mesh.name, "", extra[i]);
     Model sky;
     loadModel(game, game.findFile(skyModelPath(map)), sky);
     if (!step(0.42f, "Materials")) return false;
@@ -1039,7 +1048,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         }
         const uint32_t mesh = meshOf(p.piece);
         if (mesh == kNone) continue;
-        if (movable) out.objects.push_back({p.entity->name, mesh, at, {p.entity->color[0], p.entity->color[1], p.entity->color[2], 1}});
+        if (movable) out.objects.push_back({p.entity->name, mesh, at, {p.entity->color[0], p.entity->color[1], p.entity->color[2], 1}, {std::copysign(1.0f, p.entity->scale[0]), std::copysign(1.0f, p.entity->scale[1]), std::copysign(1.0f, p.entity->scale[2])}});
         else out.instances.push_back({mesh, at});
     }
     for (size_t i = 0; i < extra.size(); ++i) {

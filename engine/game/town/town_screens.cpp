@@ -328,7 +328,11 @@ protected:
             return;
         }
         for (const Recipe& r : recipes_)
-            if (r.item == line) return sound(bench_.make(r) ? kMakeSound : kErrorSound);
+            if (r.item == line) {
+                const bool made = bench_.make(r);
+                if (made) deed("RAGE_STAT_ITEMS_ENGINEERED");
+                return sound(made ? kMakeSound : kErrorSound);
+            }
     }
 
 private:
@@ -443,7 +447,10 @@ public:
         rolling_ = 0;
         using Phase = Tombstones::Phase;
         sound("games/dicegame/endroll");
-        if (game_.phase() == Phase::Won) pay(game_.payout(bet_)), sound("games/dicegame/win");
+        if (game_.phase() == Phase::Won) {
+            pay(game_.payout(bet_)), sound("games/dicegame/win"), deed("table/dice");
+            if (game_.rolls() == 1) deed("RAGE_STAT_MINIGAME_ROLL_4_COMETS");
+        }
         else if (game_.phase() == Phase::Lost) sound("games/dicegame/lose");
         else sound(game_.standing() < before_ ? "games/dicegame/dice_good" : "games/dicegame/dice_bad");
     }
@@ -561,7 +568,8 @@ protected:
         if (h == Hit::Finger) hurt_ = 0.35f, good_ = 0, sound("ui/minigames/five_finger_filet/finger_hit");
         else if (h != Hit::None) good_ = 0.2f, hurt_ = 0, sound("ui/minigames/five_finger_filet/table_hit");
         if (h == Hit::RoundOver) sound("ui/minigames/five_finger_filet/round_win");
-        if (game_.phase() == Fillet::Phase::Won && h == Hit::RoundOver) won_ = game_.pot(bet_), pay(won_);
+        if (h == Hit::RoundOver) deed("table/fillet");
+        if (game_.phase() == Fillet::Phase::Won && h == Hit::RoundOver) won_ = game_.pot(bet_), pay(won_), deed("RAGE_STAT_MINIGAME_FFF_HARDEST_PATTERN_COMPLETE");
         if (game_.phase() == Fillet::Phase::Lost && h == Hit::Finger) sound("games/dicegame/lose");
     }
     void pressed(const std::string& id) override {
@@ -663,8 +671,8 @@ protected:
         if (h == Hit::Wrong) return right_ = right, focus_.clear(), sound(sounds_.miss), sound("games/dicegame/lose");
         sound(sounds_.notes[size_t(n)]);
         if (h != Hit::RoundOver) return;
-        focus_.clear(), sound(sounds_.round);
-        if (game_.phase() == Strum::Phase::Won) won_ = game_.pot(bet_), pay(won_);
+        focus_.clear(), sound(sounds_.round), deed("table/strum");
+        if (game_.phase() == Strum::Phase::Won) won_ = game_.pot(bet_), pay(won_), deed("RAGE_STAT_MINIGAME_TWITCH_HARDEST_SONG_COMPLETE");
     }
     void pressed(const std::string& id) override {
         if (id == "less") change(-1);

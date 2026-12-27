@@ -3,6 +3,8 @@
 #include <algorithm>
 
 #include "engine/game/app/area_map.h"
+#include "engine/game/play/credits.h"
+#include "engine/game/play/deeds.h"
 #include "engine/game/race/race_part.h"
 
 namespace rage::app {
@@ -29,6 +31,27 @@ void tellOfGame(MenuFacts& f, game::Game& game) {
             m.usable = hands && !t.held && (weapon || thrown || !m.use.empty() || game::isBandage(t.item));
             f.things.push_back(std::move(m));
         }
+    f.feats.clear();
+    if (game.deeds() && game.story()) {
+        // Of a copy: the game itself is to notice, and to say, when one is reached.
+        game::Deeds deeds = *game.deeds();
+        std::vector<game::Achievement> all = game::readAchievements(*game.assets().decls);
+        game::judge(all, deeds, game);
+        for (const game::Achievement& a : all) f.feats.push_back({game.assets().strings.get(a.title, a.id), game.assets().strings.get(a.text, ""), a.have, a.need, a.done});
+    }
+    f.credits.clear();
+    const auto* list = game.assets().decls->find("credits", "credits");
+    if (!list) return;
+    for (const game::CreditLine& l : game::readCredits(*list, [&](const std::string& id) { return game.assets().strings.get(id); })) {
+        if (l.kind != game::CreditLine::Kind::Name) {
+            // Nobody under the last one: a headline.
+            f.credits.push_back({l.left, ""});
+            continue;
+        }
+        if (f.credits.empty()) f.credits.push_back({"", ""});
+        std::string& who = f.credits.back().second;
+        who += (who.empty() ? "" : "\n") + l.left + (l.right.empty() ? "" : l.left.empty() ? l.right : ", " + l.right);
+    }
 }
 
 std::string playedFor(double seconds) {

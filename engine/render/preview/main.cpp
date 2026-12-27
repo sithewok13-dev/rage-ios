@@ -6,6 +6,7 @@
 
 #include "engine/core/camera.h"
 #include "engine/render/effects.h"
+#include "engine/render/screen.h"
 #include "engine/render/preview/software_renderer.h"
 #include "engine/scene/level_provider.h"
 #include "engine/scene/test_level.h"
@@ -29,6 +30,7 @@ static const char* kHelp = R"(rage_preview - render a level to PNG without a GPU
   --no-cull           draw back faces too (finds wrong winding)
   --stats             print scene statistics
   --effects           smoke, dust, blood and fire in front of the viewer; a pond in the test level
+  --screen            blur, seeing double, blood and drops on the glass before the eye
   --time SECONDS      for water (default 0)
   --budget MB         memory budget for the level, as the app passes it (default: none)
   --pool MB           memory for pages of virtual textures (default: what the level asks for)
@@ -88,7 +90,7 @@ int main(int argc, char** argv) {
     float yaw = NAN, pitch = NAN;
     LoadOptions options;
     double pool = 0;
-    bool feedback = false, effects = false;
+    bool feedback = false, effects = false, glass = false;
     Vec3 pos;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -100,6 +102,7 @@ int main(int argc, char** argv) {
         if (flag("--collision")) { collision = true; continue; }
         if (flag("--feedback")) { feedback = true; continue; }
         if (flag("--effects")) { effects = true; continue; }
+        if (flag("--screen")) { glass = true; continue; }
         if (flag("--no-cull")) { rp.cullBackFaces = false; continue; }
         if (i + 1 >= argc) return fail("unknown option or missing value: " + a + " (try --help)");
         const char* v = argv[++i];
@@ -219,6 +222,7 @@ int main(int argc, char** argv) {
                         st.failed, double(st.sharpness), double(st.bookkeepingBytes) / 1e6, listed, ms(t0) - listed);
     }
     DynamicFrame frame;
+    if (glass) showScreen(scene, frame.screen), rp.dynamic = &frame;
     if (effects) {
         showEffects(frame, pos + Vec3{std::cos(yaw), std::sin(yaw), 0} * (4 * scene.unitsPerMeter) - Vec3{0, 0, tuning.eyeHeight}, scene.unitsPerMeter);
         rp.dynamic = &frame;

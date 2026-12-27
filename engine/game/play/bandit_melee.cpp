@@ -119,7 +119,7 @@ void Bandit::readBlows(Game& game) {
         }
         for (const auto& p : e.parameters)
             if (starts(lowerName(p.second), "damage/"))
-                if (const float d = damageOf(*game.assets().decls, p.second); d > 0) b.damage = d, b.push = pushOf(*game.assets().decls, p.second);
+                if (const float d = damageOf(*game.assets().decls, p.second); d > 0) b.damage = d, b.how = p.second, b.push = pushOf(*game.assets().decls, p.second);
         blows_.push_back(std::move(b));
     }
     if (stretchTo_ <= stretchFrom_) stretchFrom_ = stretchTo_ = -1;
@@ -190,9 +190,9 @@ void Bandit::strike(Game& game, float dt) {
     // Whoever has jumped off cannot change his mind.
     if (stretchFrom_ < 0 || now < stretchFrom_) turnTo(yawTo({}, d), dt * (mutant_ ? 1.0f : 0.6f));
     strikeFor_ += dt;
-    const auto hit = [&](float damage, const HitBox* box) {
+    const auto hit = [&](float damage, const HitBox* box, const std::string& how) {
         struck_ = true;
-        wound(game, damage, eye(), box);
+        wound(game, damage, eye(), box, how);
         if (!foe_.alive) say(game, "misc.enemyKilled");
     };
     if (!blows_.empty()) {
@@ -204,7 +204,7 @@ void Bandit::strike(Game& game, float dt) {
             const HitBox* box = nullptr;
             if (!lands(game, b, box)) continue;
             b.landed = true, lastBlow_ = strikeFor_;
-            hit(b.damage > 0 ? b.damage : strikeDamage_, box);
+            hit(b.damage > 0 ? b.damage : strikeDamage_, box, b.how);
             // The large ones throw him back, out of the way of what comes next.
             if (eyeHeight_ > kLarge && b.push > 0 && foe_.isPlayer && !foe_.spot)
                 game.knock((flat(d) > 1 ? Vec3{d.x, d.y, 0} * (1 / flat(d)) : Vec3{std::cos(yaw_), std::sin(yaw_), 0}) * std::min(b.push * kPush, 600.0f) + Vec3{0, 0, kPushUp});
@@ -212,7 +212,7 @@ void Bandit::strike(Game& game, float dt) {
         if (mutant_ && !strikeMoves_ && now < last && flat(d) > kStepIn && std::fabs(d.z) < 60 && traits_.closeMelee > flat(d)) wish_ = Vec3{d.x, d.y, 0} * (kStepInSpeed / flat(d));
     } else if (!struck_ && strikeFor_ > (player_.clip() ? 0.4f * player_.clip()->seconds() : 0.3f)) {
         const bool ahead = std::cos(std::remainder(yawTo({}, d) - yaw_, 2 * kPi)) > 0.5f;
-        if (flat(d) < kStrikeReach && std::fabs(d.z) < 70 && ahead && foe_.alive) hit(strikeDamage_, nullptr);
+        if (flat(d) < kStrikeReach && std::fabs(d.z) < 70 && ahead && foe_.alive) hit(strikeDamage_, nullptr, {});
     }
     if (player_.clip() ? !player_.finished() : strikeFor_ <= 1) return;
     strikeWait_ = game.random(traits_.meleeWaitMin, traits_.meleeWaitMax);

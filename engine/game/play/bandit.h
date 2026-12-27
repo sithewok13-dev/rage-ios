@@ -160,6 +160,7 @@ private:
         bool blunt = false;                    // a punch or stamp: hits all that is close in front
         int a = -1, b = -1;                    // joints it is between; b may be -1
         float damage = 0;                      // 0: as the strike
+        std::string how;                       // damage declaration, if the clip names one
         float push = 0;                        // how it throws whom it meets, as the data have it
         bool landed = false, swung = false;
         Vec3 last[2];                          // where the end was a step ago
@@ -205,7 +206,7 @@ private:
     float callWait_ = 0;  // until it tells the others of its side again whom it fights
     void watchFoe(Game& game, float dt);
     bool meets(Game& game, Vec3 from, Vec3 to, float width, float* along, const HitBox** box = nullptr);
-    void wound(Game& game, float damage, Vec3 from, const HitBox* box = nullptr);
+    void wound(Game& game, float damage, Vec3 from, const HitBox* box = nullptr, const std::string& how = {});
     void becomeKind(Game& game, const Entity& e);
     bool ownWay(Game& game, float dt);
     void lob(Game& game, float spread);

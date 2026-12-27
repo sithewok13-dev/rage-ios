@@ -203,6 +203,20 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
         r->onePassFailure_ = "not tried";
     }
     r->useTwoPasses(false);
+    auto onScreen = [&](NSString* vertex, NSString* fragment, bool blend) -> id<MTLRenderPipelineState> {
+        MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
+        d.vertexFunction = [lib newFunctionWithName:vertex], d.fragmentFunction = [lib newFunctionWithName:fragment];
+        if (!d.vertexFunction || !d.fragmentFunction) return nil;
+        d.colorAttachments[0].pixelFormat = kColorFormat;
+        d.colorAttachments[0].blendingEnabled = blend;
+        d.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorOne;
+        d.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+        d.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorZero;
+        d.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOne;
+        return [device newRenderPipelineStateWithDescriptor:d error:&e];
+    };
+    r->screenPipeline_ = onScreen(@"screenVertex", @"screenFragment", false);
+    r->screenPicturePipeline_ = onScreen(@"screenPictureVertex", @"screenPictureFragment", true);
 
     MTLDepthStencilDescriptor* ds = [MTLDepthStencilDescriptor new];
     ds.depthCompareFunction = MTLCompareFunctionGreater;  // reversed depth
@@ -808,7 +822,9 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
     u.eye = v4(cam.eye, cam.time);
     u.viewProjection = toSimd(viewProjection_);
     u.toSun = v4(normalize(-env.sunDirection)), u.sunColor = v4(env.sunColor);
-    const FinishTerms f = finishTerms(g.look.update(env, cam.eye, cam.time), quality_);
+    Look look = g.look.update(env, cam.eye, cam.time);
+    if (dynamic && dynamic->screen.lookShare > 0) look = mix(look, dynamic->screen.look, std::min(dynamic->screen.lookShare, 1.0f));
+    const FinishTerms f = finishTerms(look, quality_);
     u.fogColor = v4(f.look.fogColor, f.look.exposure);
     u.fog = simd_make_float4(f.look.fogStart, std::max(0.0f, f.look.fogEnd), f.fog ? f.look.fogDensity : 0, f.graded ? 1 : 0);
     const GradingTerms& t = f.grading;
@@ -996,6 +1012,8 @@ void MetalRenderer::finish(id<MTLCommandBuffer> cmd, const std::shared_ptr<GpuSc
     auto shared = shared_;
     auto keep = scene;  // the GPU may still be reading it when the app switches levels
     const bool first = scene && !twoPasses_ && !shared->onePassWorked, pretend = testFail_;
+    const bool screen = screenUsed_ && !shared->screenWorked;
+    screenUsed_ = false;
     [cmd addCompletedHandler:^(id<MTLCommandBuffer> c) {
         shared->gpuMs = (c.GPUEndTime - c.GPUStartTime) * 1000;
         if (first && pretend) {
@@ -1004,8 +1022,10 @@ void MetalRenderer::finish(id<MTLCommandBuffer> cmd, const std::shared_ptr<GpuSc
         } else if (first && c.status == MTLCommandBufferStatusCompleted) {
             shared->onePassWorked = true;
         }
+        if (screen && c.status == MTLCommandBufferStatusCompleted) shared->screenWorked = true;
         if (c.status == MTLCommandBufferStatusError) {
             if (keep) keep->pagesLost = true;  // if it had any to copy
+            if (screen && !shared->screenWorked && c.error.code != MTLCommandBufferErrorNotPermitted) shared->screenFailed = true;
             if (first && !shared->onePassWorked && c.error.code != MTLCommandBufferErrorNotPermitted) {
                 std::lock_guard<std::mutex> l(shared->lock);
                 shared->onePassError = describe(c.error, "GPU error"), shared->onePassFailed = true;
@@ -1116,6 +1136,64 @@ void MetalRenderer::attachBehind(MTLRenderPassDescriptor* pass, NSUInteger width
     pass.colorAttachments[1].clearColor = MTLClearColorMake(65000, 0, 0, 0);
 }
 
+id<MTLTexture> MetalRenderer::takeAside(MTLRenderPassDescriptor* pass, const DynamicFrame* dynamic, NSUInteger width, NSUInteger height) {
+    screenUsed_ = false;
+    if (!dynamic || !dynamic->screen.active() || !screenPipeline_ || !screenPicturePipeline_ || shared_->screenFailed) {
+        if (aside_ && ++asideUnused_ > 1800) aside_ = nil;  // up to 16 MB
+        return nil;
+    }
+    id<MTLTexture> target = pass.colorAttachments[0].resolveTexture;
+    if (!target) return nil;
+    if (!aside_ || aside_.width != width || aside_.height != height) {
+        MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:kColorFormat width:width height:height mipmapped:YES];
+        d.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead, d.storageMode = MTLStorageModePrivate;
+        aside_ = [device_ newTextureWithDescriptor:d];
+        if (!aside_) return nil;
+    }
+    asideUnused_ = 0, screenUsed_ = true;
+    pass.colorAttachments[0].resolveTexture = aside_;
+    return target;
+}
+
+void MetalRenderer::encodeScreen(id<MTLCommandBuffer> cmd, id<MTLTexture> target, const GpuScene& g, const ScreenEffects& e) {
+    const float most = float(aside_.mipmapLevelCount - 1), blur = clampf(e.blur, 0, most);
+    if (blur > 0.01f) {
+        id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
+        [blit generateMipmapsForTexture:aside_];
+        [blit endEncoding];
+    }
+    MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
+    pass.colorAttachments[0].texture = target;
+    pass.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+    pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+    id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:pass];
+    ScreenUniforms u{};
+    u.levels = simd_make_float4(blur, e.radialReach, e.radialShare, clampf(e.drained, 0, 1));
+    u.places = simd_make_float4(e.doubleVision.x, e.doubleVision.y, e.radialAt.x, e.radialAt.y);
+    [enc setRenderPipelineState:screenPipeline_];
+    [enc setFragmentTexture:aside_ atIndex:TextureScene];
+    [enc setFragmentBytes:&u length:sizeof(u) atIndex:BufferMaterial];
+    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    ++stats_.drawCalls;
+    [enc setRenderPipelineState:screenPicturePipeline_];
+    for (const ScreenPicture& p : e.pictures) {
+        if (!drawable(p, g.textures.size())) continue;
+        Vec2 c[4];
+        screenCorners(p, float(target.width) / float(std::max<NSUInteger>(1, target.height)), c);
+        ScreenPictureUniforms v{};
+        v.corners[0] = simd_make_float4(c[0].x, c[0].y, c[1].x, c[1].y), v.corners[1] = simd_make_float4(c[2].x, c[2].y, c[3].x, c[3].y);
+        v.rect = v4(p.rect), v.color = v4(p.color, p.strength);
+        v.bend = p.bend, v.blur = blur, v.kind = (unsigned int)(p.kind);
+        [enc setVertexBytes:&v length:sizeof(v) atIndex:BufferMaterial];
+        [enc setFragmentBytes:&v length:sizeof(v) atIndex:BufferMaterial];
+        [enc setFragmentTexture:g.textures[p.texture] atIndex:TextureAlbedo];
+        [enc setFragmentTexture:p.other < g.textures.size() ? g.textures[p.other] : white_ atIndex:TextureOther];
+        [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+        ++stats_.drawCalls;
+    }
+    [enc endEncoding];
+}
+
 void MetalRenderer::draw(MTKView* view, const std::shared_ptr<GpuScene>& scene, const FrameCamera& camera,
                          const DynamicFrame* dynamic) {
     checkFirstFrame();
@@ -1138,8 +1216,12 @@ void MetalRenderer::draw(MTKView* view, const std::shared_ptr<GpuScene>& scene, 
     const Vec3 clear = scene ? clear_ : Vec3{0.15f, 0.15f, 0.17f};
     pass.colorAttachments[0].clearColor = MTLClearColorMake(clear.x, clear.y, clear.z, 1);
     attachBehind(pass, width, height);
-    if (scene) encodeScene(cmd, pass, *scene, dynamic, width, height, slot);
-    else [[cmd renderCommandEncoderWithDescriptor:pass] endEncoding];
+    if (scene) {
+        id<MTLTexture> screen = takeAside(pass, dynamic, width, height);
+        encodeScene(cmd, pass, *scene, dynamic, width, height, slot);
+        if (screen) encodeScreen(cmd, screen, *scene, dynamic->screen);
+    }
+    if (!scene) [[cmd renderCommandEncoderWithDescriptor:pass] endEncoding];
     [cmd presentDrawable:drawable];
     finish(cmd, scene);
 }
@@ -1175,7 +1257,9 @@ std::vector<uint8_t> MetalRenderer::capture(const std::shared_ptr<GpuScene>& sce
     pass.colorAttachments[0].clearColor = MTLClearColorMake(clear_.x, clear_.y, clear_.z, 1);
     attachBehind(pass, width, height);
     streamPages(cmd, *scene, dynamic, height, camera.fovY, slot);
+    id<MTLTexture> screen = takeAside(pass, dynamic, width, height);
     encodeScene(cmd, pass, *scene, dynamic, width, height, slot);
+    if (screen) encodeScreen(cmd, screen, *scene, dynamic->screen);
     id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
     [blit copyFromTexture:resolved
                      sourceSlice:0

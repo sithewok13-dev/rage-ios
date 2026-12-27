@@ -7,6 +7,7 @@
 #include <thread>
 
 #include "engine/render/effects.h"
+#include "engine/render/screen.h"
 #include "engine/scene/light_field.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -102,6 +103,101 @@ DecodedTexture decode(const Texture& src) {
 }
 
 float dot2(Vec2 a) { return a.x * a.x + a.y * a.y; }
+
+// Never beyond the edges.
+Vec4 sampleClamped(const DecodedTexture& t, Vec2 uv, float lod) {
+    const auto& l = t.levels[size_t(clampf(std::ceil(lod), 0, float(t.levels.size() - 1)))];
+    const float x = 0.5f / float(l.w), y = 0.5f / float(l.h);
+    return sample(t, clampf(uv.x, x, 1 - x), clampf(uv.y, y, 1 - y), lod);
+}
+
+struct ScreenReader : ScreenSource {
+    const DecodedTexture* picture = nullptr;  // with its smaller levels, of the finished scene
+    const DecodedTexture *first = nullptr, *second = nullptr;
+    float firstLevel = 0, secondLevel = 0;
+    Vec3 scene(Vec2 at, float level) const override {
+        const Vec4 c = sampleClamped(*picture, at, level);
+        return {c.x, c.y, c.z};
+    }
+    Vec4 texture(Vec2 uv) const override { return sampleClamped(*first, uv, firstLevel); }
+    Vec4 other(Vec2 uv) const override { return sampleClamped(*second, uv, secondLevel); }
+};
+
+// The last step: see screen.h.
+void finishScreen(Image& image, const Scene& s, const ScreenEffects& e, unsigned threads) {
+    const uint32_t W = image.width, H = image.height;
+    DecodedTexture whole;
+    whole.levels.push_back({int(W), int(H), image.rgba});
+    while (whole.levels.back().w > 1 || whole.levels.back().h > 1) {
+        const DecodedTexture::Level& big = whole.levels.back();
+        DecodedTexture::Level l{std::max(1, big.w / 2), std::max(1, big.h / 2), {}};
+        l.px.resize(size_t(l.w) * size_t(l.h) * 4);
+        for (int y = 0; y < l.h; ++y)
+            for (int x = 0; x < l.w; ++x)
+                for (int c = 0; c < 4; ++c) {
+                    int sum = 2;
+                    for (int k = 0; k < 4; ++k) sum += big.px[(size_t(std::min(big.h - 1, y * 2 + (k >> 1))) * size_t(big.w) + size_t(std::min(big.w - 1, x * 2 + (k & 1)))) * 4 + size_t(c)];
+                    l.px[(size_t(y) * size_t(l.w) + size_t(x)) * 4 + size_t(c)] = uint8_t(sum / 4);
+                }
+        whole.levels.push_back(std::move(l));
+    }
+    struct Placed {
+        const ScreenPicture* p;
+        ScreenReader from;
+        Vec2 origin, across, down;  // on the screen
+        float y0, y1;
+    };
+    std::vector<std::unique_ptr<DecodedTexture>> textures(s.textures.size());
+    const auto texture = [&](uint32_t i) {
+        if (i >= textures.size()) return static_cast<const DecodedTexture*>(nullptr);
+        if (!textures[i]) textures[i] = std::make_unique<DecodedTexture>(decode(s.textures[i]));
+        return static_cast<const DecodedTexture*>(textures[i].get());
+    };
+    std::vector<Placed> placed;
+    const float aspect = float(W) / float(H);
+    for (const ScreenPicture& p : e.pictures) {
+        if (!drawable(p, s.textures.size())) continue;
+        Vec2 corner[4];
+        screenCorners(p, aspect, corner);
+        Placed q{&p, {}, corner[0], corner[1] - corner[0], corner[2] - corner[0], 1e9f, -1e9f};
+        for (Vec2 c : corner) q.y0 = std::min(q.y0, c.y), q.y1 = std::max(q.y1, c.y);
+        q.from.picture = &whole, q.from.first = texture(p.texture), q.from.second = texture(p.other);
+        const auto level = [&](const DecodedTexture* t, Vec2 part) {
+            if (!t) return 0.0f;
+            const float wide = length(Vec2{q.across.x * float(W), q.across.y * float(H)}), high = length(Vec2{q.down.x * float(W), q.down.y * float(H)});
+            return std::log2(std::max({1.0f, float(t->levels[0].w) * part.x / std::max(1.0f, wide), float(t->levels[0].h) * part.y / std::max(1.0f, high)}));
+        };
+        const float twice = p.kind == ScreenPicture::Kind::Border ? 2.0f : 1.0f;
+        q.from.firstLevel = level(q.from.first, {p.rect.z * twice, p.rect.w * twice});
+        placed.push_back(q);
+    }
+    ScreenReader plain;
+    plain.picture = &whole;
+    const auto row = [&](uint32_t y) {
+        for (uint32_t x = 0; x < W; ++x) {
+            const Vec2 at{(float(x) + 0.5f) / float(W), (float(y) + 0.5f) / float(H)};
+            Vec3 c = shadeScreen(e, plain, at);
+            for (const Placed& q : placed) {
+                if (at.y < q.y0 || at.y > q.y1) continue;
+                const Vec2 d = at - q.origin;
+                const float whole = q.across.x * q.down.y - q.across.y * q.down.x;
+                if (std::fabs(whole) < 1e-9f) continue;
+                const Vec2 uv{(d.x * q.down.y - d.y * q.down.x) / whole, (q.across.x * d.y - q.across.y * d.x) / whole};
+                if (!(uv.x >= 0 && uv.x < 1 && uv.y >= 0 && uv.y < 1)) continue;
+                const Vec4 v = shadeScreenPicture(*q.p, q.from, uv, at, e.blur);
+                c = lerp(c, {v.x, v.y, v.z}, v.w);
+            }
+            uint8_t* px = &image.rgba[(size_t(y) * W + x) * 4];
+            for (int i = 0; i < 3; ++i) px[i] = uint8_t(clampf(c[i], 0, 1) * 255 + 0.5f);
+        }
+    };
+    std::vector<std::thread> pool;
+    for (unsigned k = 0; k < threads; ++k)
+        pool.emplace_back([&, k] {
+            for (uint32_t y = k; y < H; y += threads) row(y);
+        });
+    for (auto& t : pool) t.join();
+}
 
 }  // namespace
 
@@ -436,7 +532,8 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
     const Environment& env = s.environment;
     const bool shaded = p.mode == ViewMode::Shaded, encoded = shaded || p.mode == ViewMode::Albedo;  // the others are plain numbers
     LookBlend place;
-    const Look look = p.look ? *p.look : place.update(env, p.eye, 0);
+    Look look = p.look ? *p.look : place.update(env, p.eye, 0);
+    if (p.dynamic && p.dynamic->screen.lookShare > 0) look = mix(look, p.dynamic->screen.look, std::min(p.dynamic->screen.lookShare, 1.0f));
     const FinishTerms terms = finishTerms(look, p.quality);
     auto finish = [&](Vec3 c, float depth, float glow, bool sky) { return finishColor(c, depth, glow, sky, terms); };
     std::vector<Vec3> color(size_t(W) * H, shaded ? finish(screenColor(env.skyColor), 0, 0, true) : env.skyColor);
@@ -570,6 +667,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
             for (int c = 0; c < 3; ++c) px[c] = uint8_t((encoded ? sum[c] / float(ss * ss) : linearToSrgb(sum[c] / float(ss * ss))) * 255 + 0.5f);
             px[3] = 255;
         }
+    if (shaded && p.dynamic && p.dynamic->screen.active()) finishScreen(out, s, p.dynamic->screen, threads);
     return out;
 }
 

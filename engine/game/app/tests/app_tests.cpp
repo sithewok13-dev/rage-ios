@@ -63,7 +63,7 @@ struct Folder {
 
 TEST(settings_come_back_as_they_were) {
     Settings s;
-    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.detail = Detail::Low, s.difficulty = 3, s.subtitles = false, s.twoPasses = true;
+    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.detail = Detail::Low, s.difficulty = 3, s.subtitles = false, s.twoPasses = true, s.senses = 0.4f, s.shaking = false, s.echo = 0.3f;
     const Settings t = Settings::parse(s.text());
     CHECK(t == s && t != Settings());
     CHECK_NEAR(t.touchSpeed, 1.35, 1e-5);
@@ -354,9 +354,12 @@ TEST(a_display_that_can_do_more_offers_more) {
 TEST(everything_can_be_reached_with_a_controller) {
     // From every page, by the direction keys alone, each row gets the focus.
     for (const MenuPage page : {MenuPage::Game, MenuPage::Jobs, MenuPage::Map, MenuPage::Things, MenuPage::Settings, MenuPage::Controls, MenuPage::Sound, MenuPage::Picture, MenuPage::Difficulty,
-                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::Help}) {
+                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::Help, MenuPage::Credits, MenuPage::Achievements}) {
         Menu m;
-        m.open(playing(), {}, page);
+        MenuFacts f = playing();
+        f.feats = {{"First", "Do it", 1, 1, true}, {"Second", "Do it ten times", 4, 10, false}};
+        f.credits = {{"Made by", ""}, {"Work", "Somebody\nAnother"}, {"Thanks", "All"}};
+        m.open(f, {}, page);
         CHECK(m.page() == page && !m.title().empty());
         for (size_t i = 0; i < m.rows().size(); ++i) m.key(MenuKey::Up);
         std::set<int> seen{m.focus()};
@@ -496,6 +499,10 @@ TEST(touch_buttons_fit_for_both_hands) {
                         if (shownTogether(TouchButton(i), TouchButton(k))) CHECK(length(s.middle - l.button[k].middle) > (s.size + l.button[k].size) / 2);
                 }
                 CHECK((l.stick.x < a.width / 2) != left);
+                // What is written at the lower edge has room, and nothing lies over it.
+                CHECK(l.textTo - l.textFrom > (a.width < 600 ? 100 : 150));
+                for (const TouchLayout::Spot& s : l.button)
+                    CHECK(s.middle.y + s.size / 2 <= a.height - a.bottom - 80 || s.middle.x + s.size / 2 <= l.textFrom || s.middle.x - s.size / 2 >= l.textTo);
             }
     // On the phone that is played on, the usual size is as it always was.
     const TouchLayout l = layTouch({956, 440, 62, 0, 62, 21}, 1, false, 60);

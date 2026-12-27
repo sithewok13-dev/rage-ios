@@ -38,6 +38,7 @@ int Person::nodeNamed(People& all, std::string name) {
     // A web of his own has little in it besides what is special about him.
     std::shared_ptr<const AnimWeb> w = all.web(web);
     int n = w ? w->find(node) : -1;
+    if (n < 0 && w && node.find('/') == std::string::npos) n = w->find("hands_actionScript/" + node);  // where scenes have theirs
     if (n < 0) return -1;
     if (w != web_) {
         // The clips of the other web go on from wherever he is.
@@ -371,6 +372,12 @@ void People::announce(World& world, EntityId speaker, const std::string& voiceOv
     if (!sources_.line(voiceOver, rng_(), v.line)) return;
     if (!v.line.sample.empty()) cues_.push_back({speaker, v.line.sample, v.at});
     voices_.push_back(std::move(v));
+}
+
+bool People::caption(EntityId speaker, const std::string& voiceOver, const std::string& key, uint32_t pick, const Vec3* at, VoiceLine& line) {
+    if (!sources_.line || !sources_.line(voiceOver, pick, line)) return false;
+    if (at && voices_.size() + 1 < kMostVoices) voices_.push_back({speaker, sources_.text && !key.empty() ? sources_.text(key) : key, line, *at});
+    return true;
 }
 
 }  // namespace rage::game

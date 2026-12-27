@@ -679,7 +679,7 @@ void Bandit::volley(Game& game, Vec3 from, Vec3 target, float spread) {
         else if (wall) game.impact(hit, n > 0);
     }
     if (hurts > 0) {
-        wound(game, hurts, from, box);
+        wound(game, hurts, from, box, weapon_.damageDecl);
         say(game, "misc.damagedEnemy", 0.3f);
     }
 }
