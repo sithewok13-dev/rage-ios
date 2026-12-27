@@ -258,6 +258,7 @@ public:
     }
 
     void draw(Game& g, DynamicFrame& frame, float ahead) override {
+        if (!ready_) return;  // the first picture comes before the first step, which puts them on the line
         const uint32_t glow = g.assets().effects.glow;
         const Vec3 eye = g.view().eye;
         for (Rival& r : rivals_) {

@@ -434,6 +434,11 @@ public:
         game = std::make_unique<Game>(assets);
         options.trace = true;
         if (!game->start(options, error)) return false;
+        {
+            // As in the app, whose first picture comes before the first step.
+            DynamicFrame first;
+            game->draw(first), game->hud(), game->picture();
+        }
         bot = std::make_unique<Bot>(*game);
         bot->thrifty = thrifty, bot->able = able, bot->knowsShields = knowsShields;
         if (person) bot->beLike(PhonePlayer(), options.seed + uint32_t(steps));
