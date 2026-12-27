@@ -130,6 +130,7 @@ TEST(a_vehicle_kept_inside_of_the_ground_does_not_come_from_there) {
     Road r;
     BcmModel land = boxes({{{-20000, -20000, -50}, {20000, 20000, 0}}});
     land.chunks[0].polygons.erase(land.chunks[0].polygons.begin() + 4);  // like land, a surface without an underside
+    land.chunks[0].refs.pop_back(), --land.chunks[0].nodes[0].numPolygons;
     r.assets.solids.build(std::move(land));
     CHECK(r.begin(Road::enemy("below", 3000, 0, "", "spawnPosition = { x = 3000; y = 0; z = -900; }") + Road::enemy("near", 3000, 1500) + Road::enemy("sunk", 3000, -1500, "", "spawnPosition = { x = 3000; y = -1500; z = -30; }")));
     r.run(5);
