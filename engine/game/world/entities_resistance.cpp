@@ -15,6 +15,7 @@ const char* const kCaptain = "ai_settlers_wellspring_marshall_1";
 const char* const kFriend = "ai_settlers_wellspring_elizabeth_downstairs";
 const char* const kRescue = "jobs/wasteland1/wellspring/rescuetheresistanceleader";
 const char* const kDrive = "jobs/wasteland1/wellspring/recoverlostidentificationdrive";
+const char* const kData = "jobs/wasteland1/wellspring/hidden/canretrievedata";  // the captain has the next errand to give
 const char* const kNearby = "volume_default_player_near_bottom_interaction";
 constexpr double kBreath = 0.4, kLook = 0.1;  // seconds between two lines, and between two looks at how it goes
 constexpr float kClose = 260;                 // or as near as this to the captain, about where one can talk to him
@@ -54,7 +55,8 @@ const std::vector<Line>& afterDrive() {
 // off they wait for him before the next line.
 class TalkLogic : public EntityLogic {
 public:
-    explicit TalkLogic(const std::vector<Line>& (*lines)()) : lines_(lines()) {}
+    // `done`, `brings`: the job that is over by the talk, and the one that comes with it. Whoever has the first without the second never heard it.
+    explicit TalkLogic(const std::vector<Line>& (*lines)(), const char* done = nullptr, const char* brings = nullptr) : lines_(lines()), done_(done), brings_(brings) {}
 
 private:
     void called(World& world, Entity& self, EntityId) override {
@@ -107,9 +109,13 @@ private:
         io.io(at_);
         if (io.reading() && (at_ < -1 || at_ > int(lines_.size()))) io.fail();
     }
-    void resumed(World&, Entity&) override { begun_ = false; }  // says that line again
+    void resumed(World& world, Entity& self) override {
+        begun_ = false;  // says that line again
+        if (at_ < 0 && done_ && world.jobs().state(done_) == JobState::Completed && world.jobs().state(brings_) == JobState::None) called(world, self, world.player());
+    }
 
     const std::vector<Line>& lines_;
+    const char *done_, *brings_;
     int32_t at_ = -1;
     bool begun_ = false;
     int looks_ = 0;
@@ -160,7 +166,7 @@ void registerResistanceClasses(World& w) {
     w.registerClass("idRotatableCamera", [] { return std::make_unique<RideCameraLogic>(); });
     w.registerScript("id_drive_eject", [] { return std::make_unique<DriveButtonLogic>(); }, "wasteland1");
     w.registerScript("afterRescueMarshallTrigger", [] { return std::make_unique<TalkLogic>(afterRescue); }, "wellspring");
-    w.registerScript("afterRecoverIdDrive", [] { return std::make_unique<TalkLogic>(afterDrive); }, "wellspring");
+    w.registerScript("afterRecoverIdDrive", [] { return std::make_unique<TalkLogic>(afterDrive, kDrive, kData); }, "wellspring");
 }
 
 }  // namespace rage::game

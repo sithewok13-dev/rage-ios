@@ -111,7 +111,7 @@ public:
     bool threatens() const { return fighting() && foe_.isPlayer && sinceSeen_ < 3; }  // knows where the player is
     Vec3 feet() const { return motion_.feet; }
     Vec3 eye() const { return motion_.feet + Vec3{0, 0, (sits_ && !stands_) || low() ? eyeHeight_ * 0.55f : eyeHeight_}; }
-    Vec3 chest() const { return motion_.feet + Vec3{0, 0, eyeHeight_ * (sits_ && !stands_ ? 0.32f : low() ? 0.4f : middle_)}; }
+    Vec3 chest() const { return trunk_ ? *trunk_ : motion_.feet + Vec3{0, 0, eyeHeight_ * (sits_ && !stands_ ? 0.32f : low() ? 0.4f : middle_)}; }
     const Capsule& capsule() const { return tuning_.capsule; }
     const WeaponDef& weapon() const { return weapon_; }
     const BanditTraits& traits() const { return traits_; }
@@ -451,6 +451,9 @@ private:
     KindOrder order_;
     Vec3 aimAt_;
     float middle_ = 0.7f;  // of the height of the eyes: where the most of it is
+    void feelTrunk();
+    std::optional<Vec3> trunk_;  // the same while it plays what the mission told it to, as it may squat or lie then
+    int trunkWait_ = 0;
     uint32_t performed_ = 0;
     int shotsNow_ = 0;
     float straightWait_ = 0;
