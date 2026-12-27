@@ -2,6 +2,7 @@
 #include <map>
 #include <set>
 
+#include "engine/game/play/bandit.h"
 #include "engine/game/play/heavy_brute.h"
 #include "tests/check.h"
 
@@ -64,7 +65,7 @@ struct Body {
             const float length = o.what == KindOrder::Do::Perform && clips.count(o.clip) ? clips.at(o.clip).first : 0;
             sight.done = o.what == KindOrder::Do::Perform && !o.loop && in >= length;
             const float rate = (kind->turnRate > 0 ? kind->turnRate : 6) * o.turn * sight.dt;
-            facing += std::clamp(sight.angle, -rate, rate);
+            facing += std::clamp(sight.angle, -rate, rate) + (o.what == KindOrder::Do::Stand ? o.spin * sight.dt : 0);
             const float pace = o.what == KindOrder::Do::Approach ? 115 : o.what == KindOrder::Do::BackOff ? -90 : o.what == KindOrder::Do::Perform && o.travels ? clips.at(o.clip).second / length : 0;
             at.x += std::cos(facing) * pace * sight.dt, at.y += std::sin(facing) * pace * sight.dt;
             if (o.fire) ++shots, lastSpread = o.spread;
@@ -264,11 +265,12 @@ TEST(a_blow_that_is_broken_off_is_not_waited_for) {
     CHECK(b.kind->decide(far, b.rng).what == KindOrder::Do::Approach && b.kind->shielded);
 }
 
-// Whoever walks round him sees his side in the end; running does it soon.
-TEST(shield_bearer_can_be_got_round) {
-    for (const float pace : {190.0f, 320.0f}) {
+// He turns by the clip, to where the enemy was: who runs round him near by gets ahead of the shield, from afar nobody does.
+TEST(shield_bearer_can_be_got_round_near_by) {
+    for (const auto& [pace, away] : {std::pair{200.0f, 140.0f}, {200.0f, 340.0f}, {60.0f, 140.0f}}) {
         Body b;
         for (const char* k : {"walkforward", "crouch/idle", "activateshield", "sheildgoesaway"}) b.clips[std::string("shield/combat/") + k] = {1, 0};
+        for (const char* k : {"turn90left", "turn90right", "crouch/turn90left", "crouch/turn90right"}) b.clips[std::string("shield/combat/") + k] = {0.55f, 0};
         WeaponDef gun;
         gun.range = 1500, gun.optimalMin = 200, gun.optimalMax = 500;
         b.kind = makeKind(b.decls, fields("shieldPoints = 200; maxShieldPoints = 200; aiEditable = { attachment = { name = \"shield.lwo\"; } }"), gun, b.seconds());
@@ -276,12 +278,13 @@ TEST(shield_bearer_can_be_got_round) {
         if (!b.kind) return;
         float open = 0, round = 0;
         for (int i = 0; i < 60 * 20; ++i) {
-            round += pace / 280 / 60;
-            b.enemy = b.at + Vec3{std::cos(round), std::sin(round), 0} * 280.0f;
+            round += pace / away / 60;
+            b.enemy = b.at + Vec3{std::cos(round), std::sin(round), 0} * away;
             b.run(1.01f / 60);
             const Vec3 d = b.enemy - b.at;
-            open += std::fabs(std::remainder(std::atan2(d.y, d.x) - b.facing, 2 * kPi)) > 0.95f ? 1 / 60.0f : 0;
+            open += std::fabs(std::remainder(std::atan2(d.y, d.x) - b.facing, 2 * kPi)) > Bandit::kShieldHalf + 0.05f ? 1 / 60.0f : 0;
         }
-        CHECK(open > (pace > 300 ? 8 : 2));
+        CHECK(pace > 100 && away < 200 ? open > 8 : open < 0.5f);
+        CHECK(pace > 100 || b.shots > 0);  // he fires between two turns
     }
 }

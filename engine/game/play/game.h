@@ -441,7 +441,7 @@ public:
     void explode(const ProjectileDef& def, Vec3 at, EntityId by);
     void caught(const ProjectileDef& def);  // the player has it back
     bool coverTaken(Vec3 spot, EntityId by) const;
-    bool mayThrowGrenade();                 // bandits take turns
+    bool mayThrowGrenade(EntityId by);      // bandits take turns, by groups where the level says how long
 
     // The first machine on the player's side that a shot of somebody else meets.
     Target* friendOn(Vec3 a, Vec3 b, TargetHit& hit) const;
@@ -767,6 +767,7 @@ private:
     } ejector_;
     float lock_ = 0, barrelAt_ = 0, barrelSpeed_ = 0;
     float switchFor_ = 0, blowFor_ = 0, blowAt_ = 0, throwFor_ = 0, throwAt_ = 0, grenadeWait_ = 8;
+    std::map<std::string, float> groupGrenades_;  // seconds until the group may throw the next
     bool combatHeld_ = false, thrown_ = false;
     std::vector<Vec3> ride_;  // the rest of the zipline
     EntityId rideOn_ = kNoEntity;

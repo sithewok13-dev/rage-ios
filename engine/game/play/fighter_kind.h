@@ -47,6 +47,8 @@ struct KindOrder {
     bool loop = false;
     bool travels = false;   // the clip moves it
     float turn = 1;         // how fast it turns to the enemy, of what it can
+    float spin = 0;         // while it stands: turns by itself, radians a second
+    std::string spinClip;   // what it plays for that; may be empty
     float speed = 0;        // units a second; 0: as the kind of clip wants
     int side = 0;           // 1 left, -1 right
     bool fire = false;      // one shot now

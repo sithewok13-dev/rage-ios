@@ -668,6 +668,8 @@ bool Bot::outflanks(GameInput& in, const Bandit& who) {
         return true;
     }
     in.aim = in.sprint = false;
+    // With something that bursts in hand he keeps off and throws it as soon as he may.
+    if (!open && blast_ && burning_ <= 0 && away < 700 && throw_ < 4) return in.forward = away < 260 ? -1.0f : 0.0f, in.right = strafe_ * 0.5f, true;
     // Not into his own grenade.
     if ((burning_ -= kStep) > 0) return in.right = strafe_ * 0.8f, in.forward = away < 330 ? -1.0f : 0.0f, true;
     // Along a way that leads to beside him, but with the eyes on him.

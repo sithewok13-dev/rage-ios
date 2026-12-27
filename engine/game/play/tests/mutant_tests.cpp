@@ -140,6 +140,7 @@ struct MutantRig : Rig {
         body->model.def.name = body->def;
         body->model.skeleton = person();
         assets.models[body->def] = body;
+        assets.models["bandits/test.md6"] = body;
         assets.anims = [this](const Md6Def&, const std::string& alias, size_t) {
             const auto it = clips.find(alias);
             return it == clips.end() ? nullptr : it->second;
@@ -153,6 +154,10 @@ struct MutantRig : Rig {
     }
     void clip(const std::string& alias, int frames, const std::function<Vec3(float)>& path) { clips[alias] = clipOf("test/" + alias, frames, path); }
     void events(const std::string& alias, std::vector<AnimEvent> list) { body->model.def.events.push_back({"test/" + alias, std::move(list)}); }
+    std::string clubman(int x, const std::string& more) const {
+        return entity("man", "idAI2", at(x, 0, 0) + facing(-1, 0) + carries("weapon/club") + "maxHealth = 100; health = 100; renderModelInfo = { model = \"bandits/test.md6\"; }\n" +
+                                          "aiEditable = { behaviors = { decl = \"bandit\"; } " + more + " }\n");
+    }
     // As if the mission sent them.
     void send(const std::string& name) {
         const EntityId id = game->world().find(name)->id;
@@ -497,6 +502,49 @@ TEST(a_mutant_has_a_show_of_its_own) {
     const float x = s.bandit("far").feet().x;
     s.run(0.5);
     CHECK(s.bandit("far").feet().x < x - 60);
+}
+
+// Bandits with a club dive as well, but not one time after the other.
+TEST(a_bandit_with_a_club_dives_under_fire) {
+    MutantRig r;
+    r.files["aibehavior/bandit"] = "{ edit = { dodging = { gunfireForwardDiveChance = 100; minAimDodgeInterval = 4000; maxAimDodgeInterval = 4000; } } }";
+    r.clip("club/combat/diveforward", 30, [](float t) { return Vec3{200 * t, 0, 0}; });
+    CHECK(r.start(r.clubman(1200, "")));
+    r.bandit("man").turnOn(*r.game, r.game->world().player());
+    r.run(1);
+    for (int i = 0; i < 6; ++i) r.shoot(r.bandit("man").chest()), r.run(0.3);
+    CHECK(r.logged("react man club/combat/diveforward") == 1);
+}
+
+// Hit in the leg most, he limps on it: slower, and only where the level lets him.
+TEST(a_wounded_man_limps) {
+    for (const bool may : {true, false}) {
+        MutantRig r;
+        r.files["aibehavior/bandit"] = "{ edit = { damageBehaviors = { injuredRunMode = \"AIINJUREDRUNMODE_MOSTDAMAGED\"; } } }";
+        r.clip("club/combat/runforward", 20, [](float t) { return Vec3{160 * t, 0, 0}; });
+        r.clip("club/combat/runforward_injured_leftleg", 30, [](float t) { return Vec3{140 * t, 0, 0}; });
+        r.clip("club/combat/runforward_injured_chest", 24, [](float t) { return Vec3{160 * t, 0, 0}; });
+        CHECK(r.start(r.clubman(1500, may ? "death = { canBecomeInjured = true; }" : "death = { canBecomeInjured = false; }")));
+        Bandit& b = r.bandit("man");
+        b.turnOn(*r.game, r.game->world().player());
+        r.run(3);
+        const auto pace = [&] {
+            const float x = b.feet().x;
+            r.run(1);
+            return x - b.feet().x;
+        };
+        const float whole = pace();
+        HitBox leg, chest;
+        leg.painGroup = "pain_left_leg", chest.painGroup = "pain_chest";
+        const auto hit = [&](const HitBox& where, float damage) { r.game->strikeBody(b, &where, damage, b.chest(), {1, 0, 0}, r.game->world().player(), kHarmHealth); };
+        hit(chest, 10), r.run(0.1);
+        CHECK(r.logged("wounded man") == 0);
+        hit(leg, 35);
+        r.run(0.6);
+        CHECK(r.logged("wounded man club/combat/runforward_injured_leftleg") == (may ? 1 : 0));
+        const float after = pace();
+        CHECK(whole > 150 && (may ? after < 0.75f * whole && after > 80 : after > 0.9f * whole));
+    }
 }
 
 namespace {

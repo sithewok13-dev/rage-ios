@@ -253,8 +253,8 @@ bool Bandit::react(Game& game, std::initializer_list<const char*> what) {
 
 // Under fire and still far away.
 bool Bandit::dive(Game& game) {
-    if (!mutant_ || state_ != State::Chase || diveWait_ > 0 || !motion_.grounded || gate_ != kNoEntity) return false;
-    diveWait_ = game.random(1.5f, 3);
+    if ((!mutant_ && !(weapon_.melee && !kind_)) || state_ != State::Chase || diveWait_ > 0 || !motion_.grounded || gate_ != kNoEntity) return false;
+    diveWait_ = mutant_ ? game.random(1.5f, 3) : game.random(traits_.diveMin, traits_.diveMax);
     const float distance = flat(foe_.feet - motion_.feet);
     if (distance < 420 || game.random(0, 1) >= traits_.dives) return false;
     const Vec3 ahead = Vec3{std::cos(yaw_), std::sin(yaw_), 0} * 300.0f;

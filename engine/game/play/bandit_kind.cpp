@@ -96,8 +96,9 @@ bool Bandit::ownWay(Game& game, float dt) {
         case KindOrder::Do::Circle: step(Vec3{-ahead.y, ahead.x, 0} * float(o.side), slow); break;
         default: break;
         }
+        if (o.what == KindOrder::Do::Stand && o.spin != 0) yaw_ = std::remainder(yaw_ + o.spin * dt, 2 * kPi);
         // Faces the enemy whenever it sees them, and else where it goes.
-        if (sees_ || lengthSq(wish_) < 1) turnTo(yawTo(motion_.feet, lastKnown_), dt);
+        if (sees_ || lengthSq(wish_) < 1) turnTo(yawTo(motion_.feet, lastKnown_), dt * (sees_ && o.what == KindOrder::Do::Stand ? o.turn : 1));
         else turnTo(std::atan2(wish_.y, wish_.x), dt);
     }
     const Vec3 chest = foe_.feet + (foe_.eye - foe_.feet) * 0.7f;

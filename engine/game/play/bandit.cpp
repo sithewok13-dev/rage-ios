@@ -178,6 +178,8 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     findFloor(game);
     homeYaw_ = yaw_ = yawBefore_ = std::atan2(e.axis.x.y, e.axis.x.x);
     health_ = e.actor ? e.actor->maxHealth : 100;
+    healthBefore_ = e.actor ? e.actor->health : health_;
+    canLimp_ = !mutant_ && e.fields.boolean("aiEditable.death.canBecomeInjured") && game.random(0, 1) < traits_.wounded;
     senseWait_ = game.random(0, 0.15f);
     voiceWait_ = game.random(4, 20);
 
@@ -568,6 +570,7 @@ void Bandit::leaveHole(Game& game, float dt) {
 void Bandit::follow(Game& game, float dt, Vec3 goal, float speed) {
     const NavMesh& nav = this->nav(game);
     const Vec3 feet = motion_.feet;
+    if (limps_ && speed > kWalk) speed = std::max(kWalk, speed * limp_);
     repath_ -= dt;
     if (!nav.empty() && (path_.points.empty() ? repath_ <= 0 : (repath_ <= 0 && lengthSq(goal - pathGoal_) > 40 * 40) || repath_ < -3)) {
         thread_local NavScratch scratch;
@@ -933,7 +936,7 @@ void Bandit::cover(Game& game, float dt) {
         for (int s : {1, -1, 0})
             if (sight(s)) open.push_back(s);
         const Vec3 out{d.x, d.y, 0};
-        if (grenades_ > 0 && distance > 380 && distance < 1100 && dot(toward_, normalize(out)) > 0.7f && game.mayThrowGrenade()) {
+        if (grenades_ > 0 && distance > 380 && distance < 1100 && dot(toward_, normalize(out)) > 0.7f && game.mayThrowGrenade(entity_)) {
             side_ = game.random(-1, 1) < 0 ? -1 : 1;
             return act(game, int(Act::Toss));
         }
@@ -1155,6 +1158,7 @@ void Bandit::animate(Game& game, float dt) {
             const bool relaxed = state_ == State::Idle && speed < 130 && !told_.ready;
             const bool runs = mutant_ && !relaxed && !walks_ && speed >= 130 && way[0] == 'f';
             if (state_ == State::Own && !order_.gait.empty()) play(game, order_.gait + (speed < 130 || order_.low ? "/walk" : "/run") + way, true);
+            else if (limps_ && !relaxed && speed >= 100 && way[0] == 'f') play(game, limping_, true);
             else play(game, runs ? named(game, running_) : named(game, std::string(relaxed ? "relaxed/walk" : speed < 130 || walks_ ? "combat/walk" : "combat/run") + way), true);
             // Keep the feet in step with the ground.
             if (const AnimClip* c = player_.clip(); c && c->seconds() > 0) {
@@ -1164,7 +1168,8 @@ void Bandit::animate(Game& game, float dt) {
         } else if (state_ == State::Idle) {
             play(game, !routine_.empty() ? routine_ : stowed_ && clip(game, "hands/relaxed/idle") ? "hands/relaxed/idle" : named(game, "relaxed/idle"), true, 0.3f);
         } else {
-            play(game, state_ == State::Own && !order_.gait.empty() ? order_.gait + "/idle" : named(game, "combat/idle"), true);
+            const bool spins = state_ == State::Own && order_.what == KindOrder::Do::Stand && order_.spin != 0 && !order_.spinClip.empty();
+            play(game, spins ? order_.spinClip : state_ == State::Own && !order_.gait.empty() ? order_.gait + "/idle" : named(game, "combat/idle"), true);
         }
     }
     const RigidTransform moved = player_.update(dt);
@@ -1352,6 +1357,7 @@ void Bandit::hurt(Game& game, const HitBox* where, Vec3 from) {
     say(game, "painAndDeath.pain", 0.7f);
     if (sits_) return;
     // Under fire a place to hide is wanted at once, and leaning out ends.
+    if (!mutant_ && dive(game)) return;
     if (mutant_ && (stagger(game, front) || dive(game) || (state_ == State::Chase && reactWait_ <= 0 && length(from - motion_.feet) > 350 && game.random(0, 1) < 0.5f * traits_.ragesHurt && (reactWait_ = 6, react(game, {"combat/rageangry", "combat/rage"}))))) return;
     if (state_ == State::Shoot) coverWait_ = std::min(coverWait_, 0.3f);
     if (state_ == State::Cover && act_ == Act::Fire && game.random(0, 1) < 0.5f) actFor_ = 0;
@@ -1361,6 +1367,27 @@ void Bandit::hurt(Game& game, const HitBox* where, Vec3 from) {
         enter(game, State::Notice);
         game.noise(eye(), kShoutRange, this);
     }
+}
+
+// Who is down to little runs on as the part allows that was hit most.
+void Bandit::limp(Game& game, const HitBox* where) {
+    const Entity* e = game.world().get(entity_);
+    if (!canLimp_ || !e || !e->actor) return;
+    const float now = e->actor->health;
+    std::string part = where && where->painGroup.compare(0, 5, "pain_") == 0 ? where->painGroup.substr(5) : "chest";
+    part.erase(std::remove(part.begin(), part.end(), '_'), part.end());
+    harmed_[part == "gut" ? "chest" : part] += std::max(0.0f, healthBefore_ - now);
+    healthBefore_ = now;
+    if (now > traits_.woundedBelow * health_) return;
+    const auto most = std::max_element(harmed_.begin(), harmed_.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+    std::string clipName = named(game, "combat/runforward_injured_" + most->first);
+    if (clipName.empty()) clipName = named(game, "combat/runforward_injured");
+    const std::shared_ptr<const AnimClip> hurt = clip(game, clipName), whole = clip(game, named(game, "combat/runforward"));
+    if (!hurt || !whole || hurt->seconds() < 0.1f || whole->seconds() < 0.1f) return;
+    const float was = flat(whole->endRoot().translation) / whole->seconds();
+    if (!limps_) game.log("wounded " + e->name + " " + clipName);
+    limps_ = true, limping_ = clipName;
+    limp_ = was > 10 ? clampf(flat(hurt->endRoot().translation) / hurt->seconds() / was, 0.4f, 1) : 1;
 }
 
 void Bandit::die(Game& game, Vec3 from) {
