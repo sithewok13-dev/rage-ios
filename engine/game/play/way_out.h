@@ -62,6 +62,23 @@ private:
     uint64_t until_ = 0;
 };
 
+// Right behind a wall nobody has to try first before a way round is looked for. But if that did not help twice at one
+// place he has to, or he might go to and fro there for ever.
+class WallBefore {
+public:
+    bool counts(Vec3 feet) {
+        if (length(feet - at_) > 400) times_ = 0;
+        return times_ < 2;
+    }
+    void looked(Vec3 feet) {
+        if (++times_ == 1) at_ = feet;
+    }
+
+private:
+    Vec3 at_;
+    int times_ = 0;
+};
+
 // From where somebody is cut off to a place from where the way to `goal` is free: on the floor of the paths, or where
 // `line`, the way that he was to go, can be walked on.
 class WayOutSearch {

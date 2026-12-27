@@ -1879,14 +1879,12 @@ bool Game::leaveShed() {
     if (ticks_ < searchOut_) return false;
     // Or somebody gets no further, as before a pipe that the paths know nothing of.
     const bool shed = hasRoof(solid, feet) && isCutOff(solid, assets_.nav, feet) && !wayIsFree(solid, guide_.line());
-    // Right behind a wall nobody has to try first. But if that did not help twice, he has to: or he might go to and fro there for ever.
-    if (length(feet - walledAt_) > 400) walledTimes_ = 0;
-    const bool walled = walledTimes_ < 2 && guide_.known() && !wayIsFree(solid, guide_.line(), 300);
+    const bool walled = wallBefore_.counts(feet) && guide_.known() && !wayIsFree(solid, guide_.line(), 300);
     if (!shed && ((!tries_.stuck() && !walled) || !guide_.known() || walksAlong(solid, guide_.line(), 300, fits))) return false;
     searchOut_ = ticks_ + 4 * uint64_t(kTicksPerSecond);  // it takes a moment
     outOfShed_ = shed;
     obstacle_.reset();
-    if (walled && !tries_.stuck() && ++walledTimes_ == 1) walledAt_ = feet;
+    if (walled && !tries_.stuck()) wallBefore_.looked(feet);
     if (Vec3 at; walled && wayMeets(solid, guide_.line(), 300, at)) obstacle_ = at;
     outSearch_.begin(feet, wayTo_, shed ? std::vector<Vec3>() : guide_.line(), fits, [this](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); });
     return false;
