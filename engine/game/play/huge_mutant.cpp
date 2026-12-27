@@ -11,6 +11,7 @@
 #include <array>
 
 #include "engine/game/play/part.h"
+#include "engine/render/effects.h"
 
 namespace rage::game {
 namespace {
@@ -205,7 +206,20 @@ public:
             Mat4 t = Mat4::translation(from);
             for (int r = 0; r < 3; ++r) t.at(r, 0) = d[r], t.at(r, 1) = y[r] * 5, t.at(r, 2) = z[r] * 5;
             frame.add(m.streak, t).tint = {1, 0.1f, 0.08f, 0.6f};
-            sprite(target_ + Vec3{0, 0, 6}, 60 + 14 * beat, {1, 0.12f, 0.08f, 0.8f});
+            const uint32_t mark = g.assets().particles.mark(e->fields.text("targetDecal.decalMat"));
+            if (mark == kNone) sprite(target_ + Vec3{0, 0, 6}, 60 + 14 * beat, {1, 0.12f, 0.08f, 0.8f});
+            else {
+                // It only adds light, which is not to be seen on bright sand; so there is a dark spot under it.
+                Sprite under;
+                under.position = target_ + Vec3{0, 0, 1.5f}, under.normal = {0, 0, 1}, under.encoded = true;
+                under.size = 100, under.rect = effectRect(EffectPicture::Soft), under.color = {0.22f, 0.02f, 0, 0.9f};
+                frame.sprites.push_back(under);
+                Sprite s;
+                s.position = target_ + Vec3{0, 0, 2}, s.normal = {0, 0, 1}, s.material = mark, s.encoded = true, s.glow = 1;
+                s.size = clampf(float(e->fields.number("targetDecal.size.x", 55)), 10, 300);
+                s.color.w = 0.75f + 0.25f * beat;
+                frame.sprites.push_back(s);
+            }
         }
         for (const Puff& p : puffs_) {
             const float t = p.age / p.life;
