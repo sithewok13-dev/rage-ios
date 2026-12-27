@@ -498,6 +498,21 @@ TEST(town_what_a_controller_cannot_reach_is_found) {
     CHECK(outOfReach(c, size).empty());
 }
 
+TEST(town_tables_are_played_with_a_controller_alone) {
+    for (const ScreenSize& size : kSizes) {
+        Bag bag;
+        bag.things[kDollars] = 100;
+        for (const auto& s : {makeDiceScreen(bag.purse(), {50, 5}, 5), makeFilletScreen(bag.purse(), {50, 5}, 5), makeStrumScreen(bag.purse(), {50, 5}, {{"one", "two", "three", "four"}, "miss", "round"}, 5)}) {
+            CHECK(outOfReach(*s, size).empty());  // the bet
+            while (s->page(size).focus != "begin" && !s->page(size).focus.empty()) s->key(PadKey::Right), s->key(PadKey::Down);
+            const int had = bag.things[kDollars];
+            s->key(PadKey::A);
+            CHECK(bag.things[kDollars] < had && !s->closable());
+            CHECK(outOfReach(*s, size).empty());  // and the game
+        }
+    }
+}
+
 TEST(town_dice_screen) {
     Bag bag;
     bag.things[kDollars] = 12;
