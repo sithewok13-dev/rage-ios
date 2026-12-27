@@ -431,6 +431,7 @@ private:
         std::vector<std::string> clips;
         size_t at = 0;
         int traversal = -1;
+        bool comes = false;      // into the level, from where it was sent
         State after = State::Chase;
         Vec3 place, off, miss;   // where the clips alone would have it, and what is added at the start and by the end
         float yaw = 0, turn = 0; // the same for the direction

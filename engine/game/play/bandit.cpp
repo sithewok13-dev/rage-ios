@@ -381,6 +381,8 @@ bool Bandit::lookElsewhere(Game& game) {
 
 void Bandit::calm(Game& game) {
     if (dead() || sits_ || told_.on) return;
+    // Outside it would stay for good, as it comes in only once.
+    if (state_ == State::Enter || (state_ == State::Traverse && way_.comes)) return;
     dropping_ = pack_ = jets_ = false;
     notice_ = 0, sees_ = false, sinceSeen_ = 1e9f, clip_ = weapon_.clipSize, reload_ = 0, burst_ = 0;
     const Entity* e = game.world().get(entity_);
@@ -388,7 +390,7 @@ void Bandit::calm(Game& game) {
     motion_.feet = before_ = e && e->bindParent != kNoEntity ? e->origin : roomNear(game, home_);
     yaw_ = yawBefore_ = homeYaw_;
     patrolAt_ = 0;
-    tuning_.capsule = whole_, squeeze_ = 0, gate_ = kNoEntity;
+    tuning_.capsule = whole_, squeeze_ = 0, gateFor_ = 0;
     path_.points.clear(), repath_ = 0;
     if (kind_) kind_->calm();  // or it would wait for the end of a blow that nobody plays any more
     enter(game, State::Idle);
@@ -1051,7 +1053,7 @@ void Bandit::think(Game& game, float dt) {
                 gate_ = kNoEntity;
             } else if (flat(gate->origin - motion_.feet) < kGateReach && std::fabs(gate->origin.z - motion_.feet.z) < 60) {
                 gate_ = kNoEntity;
-                if (traverseTo(game, *gate)) return;
+                if (traverseTo(game, *gate)) return void(way_.comes = true);
             } else {
                 follow(game, dt, gate->origin, run_);
                 if (lengthSq(wish_) < 1 && flat(gate->origin - motion_.feet) < 150) wish_ = normalize(Vec3{gate->origin.x - motion_.feet.x, gate->origin.y - motion_.feet.y, 0}) * run_;
