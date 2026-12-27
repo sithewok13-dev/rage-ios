@@ -10,7 +10,7 @@ namespace {
 
 constexpr float kDt = 1.0f / kTicksPerSecond;
 // Chosen by feel.
-constexpr float kTurn = 0.9f, kSearch = 0.35f;       // radians per second
+constexpr float kTurn = 0.9f, kSearch = 0.35f;       // radians per second, if the level does not say
 constexpr float kOnVehicle = 0.35f, kOnFoot = 0.3f;  // factors on the damage of its bullets
 constexpr float kSpread = 1.7f * kPi / 180;
 constexpr float kFire = 2.2f, kRest = 1.6f, kNotice = 0.9f;  // seconds
@@ -155,6 +155,7 @@ public:
 
 private:
     struct Tower {
+        float turn = kTurn, search = kSearch;
         EntityId entity = kNoEntity, dummy = kNoEntity;
         std::string name;
         const CharacterModel* model = nullptr;
@@ -195,6 +196,7 @@ private:
                 t.height = std::max(100.0f, b.max.z - 40), t.half = clampf(std::min(b.max.x - b.min.x, b.max.y - b.min.y) * 0.45f, 34, 90);
             }
             t.health = number(f, "health", 1000, 1, 1e6f);
+            t.turn = number(f, "turnSpeed", kTurn, 0.05f, 20), t.search = number(f, "searchSpeed", kSearch, 0.05f, 20);
             t.range = number(f, "maxFireRange", number(f, "maxRange", 6000, 100, 50000), 100, 50000);
             t.view = radians(number(f, "turretFOV", 45, 5, 360)) * 0.5f, t.sweep = radians(number(f, "searchAngle", 180, 0, 360)) * 0.5f;
             t.yawJoint = f.text("nameRotation"), t.pitchJoint = f.text("namePitch");
@@ -254,16 +256,16 @@ private:
         if (!sees && t.phase != Tower::Phase::Fire) {
             t.phase = Tower::Phase::Look;
             // To and fro.
-            t.looked += kSearch * kDt * dir(t);
-            t.yaw = std::remainder(t.yaw + clampf(std::remainder(t.looked - t.yaw, 2 * kPi), -kTurn * kDt, kTurn * kDt), 2 * kPi);
+            t.looked += t.search * kDt * dir(t);
+            t.yaw = std::remainder(t.yaw + clampf(std::remainder(t.looked - t.yaw, 2 * kPi), -t.turn * kDt, t.turn * kDt), 2 * kPi);
             t.pitch += (-0.08f - t.pitch) * 0.02f;
             return;
         }
         if (t.phase == Tower::Phase::Look) t.phase = Tower::Phase::Notice, t.left = kNotice, g.sound(t.notice, t.muzzle, uint64_t(t.entity)), g.log(t.name + " has seen the player");
         // The man behind it turns it faster than he looks around, but not at once.
-        t.yaw = std::remainder(t.yaw + clampf(off, -kTurn * kDt, kTurn * kDt), 2 * kPi), t.looked = t.yaw;
+        t.yaw = std::remainder(t.yaw + clampf(off, -t.turn * kDt, t.turn * kDt), 2 * kPi), t.looked = t.yaw;
         const float up = std::atan2(d.z, std::sqrt(d.x * d.x + d.y * d.y));
-        t.pitch += clampf(clampf(up, -1.1f, 0.7f) - t.pitch, -kTurn * kDt, kTurn * kDt);
+        t.pitch += clampf(clampf(up, -1.1f, 0.7f) - t.pitch, -t.turn * kDt, t.turn * kDt);
         t.left -= kDt;
         switch (t.phase) {
         case Tower::Phase::Notice:
