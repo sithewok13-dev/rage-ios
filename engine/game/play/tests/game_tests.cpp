@@ -179,6 +179,21 @@ TEST(what_appears_around_somebody_does_not_put_him_through_a_wall) {
     CHECK(std::fabs(r.game->playerFeet().y) < 18);
 }
 
+// An invisible wall fills a whole corner. From outside it holds, but who was thrown over it into the corner is not kept there.
+TEST(an_invisible_wall_keeps_nobody_inside_it) {
+    Rig r({{{200, -300, 0}, {600, 300, 400}, kContentsPlayerClip}});
+    CHECK(r.start(""));
+    GameInput in;
+    in.forward = 1;
+    r.game->placePlayer({0, 0, 1}, 0);
+    r.run(3, in);
+    CHECK(r.game->playerFeet().x > 150 && r.game->playerFeet().x < 200);
+    r.game->placePlayer({300, 0, 1}, kPi);
+    CHECK(r.assets.solids.insideClip(Mover::Player, r.game->playerFeet()) && !r.assets.solids.insideClip(Mover::Player, {0, 0, 1}));
+    r.run(3, in);
+    CHECK(r.game->playerFeet().x < 180);
+}
+
 TEST(things_are_as_solid_as_they_are_large) {
     Rig r;
     // The crate is 60 wide and 90 high. Its model may also lie beside its origin.

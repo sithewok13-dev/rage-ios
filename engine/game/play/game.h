@@ -541,7 +541,7 @@ private:
         std::vector<FloorWay::Shut> shut;
         std::vector<std::pair<Aabb, EntityId>> keys;
         std::vector<EntityId> doors;  // of `shut`
-        EntityId doorOn(const std::vector<Vec3>& line) const;  // the first of those that may open
+        EntityId doorOn(const std::vector<Vec3>& line, bool forGood = false) const;  // the first of those that may open, or of those that never do
         std::vector<Aabb> open;  // where the leaves of open ones stand
         EntityId keyFor(const std::vector<Vec3>& line) const;  // the first one that whoever goes along there needs
         bool on(const std::vector<Vec3>& line, bool forGood) const;  // whether it leads through another one; or one that never opens
@@ -623,6 +623,8 @@ private:
     bool throughWall(const std::vector<Vec3>& line);
     bool walksUpTo(Vec3 there, float& far);
     EntityId lastRounds(const Entity& target);  // to shoot that with, if there is nothing else; see last_rounds.cpp
+    void seekRounds();                          // one look per step
+    void lineUpRounds();
     std::optional<Vec3> viewOf(const Entity& core);  // the nearest place to go to where coreInView holds
     const Entity* openerOnTheWay(const Entity** which = nullptr, bool any = false) const;  // of a closed gate close by, on the way that is planned now; also a trigger, or somebody who has to die
     void wholeGates(std::vector<Aabb>& closed, const std::vector<Aabb>& all) const;
@@ -769,8 +771,7 @@ private:
     std::vector<Vec3> wayOut_;   // corners still ahead, out of a trailer or the like
     WayOutSearch outSearch_;     // for the next ones
     uint64_t searchOut_ = 0;     // not again before this tick
-    Vec3 staysAt_;               // on foot in open country, about here
-    uint64_t staysFrom_ = 0;     // since this tick
+    VainTries tries_;            // to get on, on foot in open country
     bool outOfShed_ = false;     // what wayOut_ is for; else it leads round something
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
     int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred
@@ -867,7 +868,19 @@ private:
     EntityId wayKey_ = kNoEntity, wayKeyFor_ = kNoEntity;  // to be fetched first, and what for
     EntityId leverOnTheWay(std::optional<Vec3>& onto) const;
     std::optional<Vec3> wayOnto_;
+    bool insideClip_ = false;  // see SolidWorld::insideClip
     EntityId lastRounds_ = kNoEntity;
+    // The search for them: each thing that lies about costs a way through the level, too much for all of them in one step.
+    struct RoundsSought {
+        EntityId target = kNoEntity;
+        std::vector<std::string> fit;
+        int round = -1;  // -1: whether a blow does it
+        std::vector<std::pair<float, EntityId>> left;  // the nearest last
+        EntityId best = kNoEntity;
+        float least = 1e30f;
+        bool over = true;
+        double since = 0, asked = 0;  // that it is over; that they were last wanted
+    } sought_;
     EntityId viewFor_ = kNoEntity;  // see viewOf
     uint64_t viewSince_ = 0;
     std::optional<Vec3> viewFrom_;

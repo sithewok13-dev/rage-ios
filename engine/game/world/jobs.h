@@ -23,6 +23,9 @@ struct JobReward {
     int count = 1;
 };
 
+// Whether a job that writes "maps/game/town.map" means the level "game/town".
+bool sameMap(std::string_view file, std::string_view map);
+
 // The outcome of one change.
 struct JobChange {
     std::string job;

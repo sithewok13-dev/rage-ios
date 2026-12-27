@@ -590,7 +590,10 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         WeaponDef def;
         if (isThrowable(i)) flies(projectileOf(*out.decls, i));
         // Settlers hold cups and tools.
-        if (const Field* thing = isWeapon(i) ? nullptr : out.decls->find("inventoryitem", i)) wanted.insert(lowerName(thing->text("edit.thirdPersonMD6")));
+        if (const Field* thing = isWeapon(i) ? nullptr : out.decls->find("inventoryitem", i)) {
+            wanted.insert(lowerName(thing->text("edit.thirdPersonMD6")));
+            if (const std::string rigid = lowerName(thing->text("edit.thirdPersonStatic")); rigid.size() > 4 && rigid.compare(rigid.size() - 4, 4, ".lwo") == 0) out.props[rigid] = kNone;
+        }
         if (!isWeapon(i) || !readWeapon(*out.decls, i, def)) continue;
         flies(def.projectile);
         if (!def.worldModel.empty()) wanted.insert(lowerName(def.worldModel));

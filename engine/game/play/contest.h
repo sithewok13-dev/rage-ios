@@ -55,6 +55,7 @@ public:
     struct Place {
         Vec3 at;
         int rounds = 0;
+        Aabb box = {};  // valid: he has to set foot in it, close by is not enough
     };
     void set(std::vector<Place> places) { places_ = std::move(places), next_ = 0; }
     // The next one for somebody who stands there; null: none now. What he has passed is behind him.

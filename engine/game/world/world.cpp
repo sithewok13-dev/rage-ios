@@ -447,6 +447,13 @@ bool World::load(std::string_view text, const std::string& map, const ClipSource
 
 // Whether a job from a board brings something here that was not there the last time.
 bool World::postedAnew(const std::set<std::string>& before) const {
+    // Unless something else is under way in this level, which would be lost.
+    for (const auto& [name, state] : jobs_.states()) {
+        const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
+        if (!job || job->text("edit.jobType") == "JOBTYPE_OPTIONAL_POSTED") continue;
+        for (const std::string& map : job->names("edit.relevantMaps"))
+            if (sameMap(map, map_)) return false;
+    }
     for (const auto& [name, state] : jobs_.states()) {
         const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
         if (!job || job->text("edit.jobType") != "JOBTYPE_OPTIONAL_POSTED") continue;

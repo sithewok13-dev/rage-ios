@@ -72,7 +72,8 @@ struct Trip {
 };
 
 // Two rooms beside each other, joined at y = -300 and y = 400, or not at all.
-void twoRooms(NavMesh& nav, bool joined = true) {
+// `apart`: the one to the east is two, one behind each of the gaps.
+void twoRooms(NavMesh& nav, bool joined = true, bool apart = false) {
     AasFile f;
     f.settings.bounds.min = {-24, -24, 0}, f.settings.bounds.max = {24, 24, 96};
     f.settings.maxStepHeight = 18, f.settings.groundSpeed = 250;
@@ -84,14 +85,26 @@ void twoRooms(NavMesh& nav, bool joined = true) {
         e.v[0] = i, e.v[1] = i % 4 == 3 ? i - 3 : i + 1, e.flags = 1;
         f.edges.push_back(e), f.edgeRefs.push_back(int32_t(i + 1));
     }
-    f.areas.resize(3);
-    for (uint32_t a = 1; a < 3; ++a) f.areas[a].contents = 8, f.areas[a].flags = 2, f.areas[a].firstEdge = a * 4 - 3, f.areas[a].numEdges = 4;
+    if (apart) {
+        f.vertices[4].y = f.vertices[7].y = 30;
+        for (const Vec3 v : {Vec3{30, -500, 0}, Vec3{30, -30, 0}, Vec3{1000, -30, 0}, Vec3{1000, -500, 0}}) f.vertices.push_back(v);
+        for (uint32_t i = 8; i < 12; ++i) {
+            AasEdge e;
+            e.v[0] = i, e.v[1] = i == 11 ? 8 : i + 1, e.flags = 1;
+            f.edges.push_back(e), f.edgeRefs.push_back(int32_t(i + 1));
+        }
+        f.planes.push_back({0, 1, 0, 0});
+    }
+    const uint32_t rooms = apart ? 3 : 2;
+    f.areas.resize(rooms + 1);
+    for (uint32_t a = 1; a <= rooms; ++a) f.areas[a].contents = 8, f.areas[a].flags = 2, f.areas[a].firstEdge = a * 4 - 3, f.areas[a].numEdges = 4;
     f.nodes.resize(2);
     f.nodes[1].plane = 1, f.nodes[1].child[0] = -2, f.nodes[1].child[1] = -1;
+    if (apart) f.nodes.resize(3), f.nodes[1].child[0] = 2, f.nodes[2].plane = 2, f.nodes[2].child[0] = -2, f.nodes[2].child[1] = -3;
     for (const float y : {-300.f, 400.f}) {
         if (!joined) break;
         AasReach r;
-        r.type = AasReach::kWalk, r.from = 1, r.to = 2, r.start = {-30, y, 0}, r.end = {30, y, 0};
+        r.type = AasReach::kWalk, r.from = 1, r.to = apart && y < 0 ? 3 : 2, r.start = {-30, y, 0}, r.end = {30, y, 0};
         f.reaches.push_back(r);
     }
     std::string error;
@@ -238,7 +251,58 @@ TEST(the_arrow_leads_to_the_valve_of_a_flame) {
     }
 }
 
+// Two ways out into the open: the nearer one is behind a door that stays locked this time. Whoever is through once that is open is not sent back.
+TEST(the_arrow_leads_to_the_way_out_that_is_not_locked) {
+    Trip t;
+    twoRooms(t.rig.assets.nav, true, true);
+    t.rig.assets.solids.build(boxes({{{-1000, -500, -50}, {1000, 500, 0}}, {{-20, -2000, 0}, {20, -330, 300}}, {{-20, -270, 0}, {20, 370, 300}}, {{-20, 430, 0}, {20, 2000, 300}}, {{20, -20, 0}, {2000, 20, 300}}}));
+    t.rig.files["job/m"] = "{ edit = { acceptedMiniMapTravelEnt = { num = 1; item[0] = \"elsewhere\"; } jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; } }";
+    const auto exit = [](const std::string& name, int y) { return entity(name, "idVolume_ShowGui_Leveltransition", at(600, y, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\n" + target("to_wild")); };
+    t.more = entity("world", "idWorldspawn", "") + exit("near", -300) + exit("other", 400) + entity("to_wild", "idTarget_LevelTransition", at(0, 0, 0) + "mapName = \"game/wild/wild\"; spawnSpot = \"mouth\";") +
+             entity("door", "idDoor_Parametric", at(0, -300, 0) + "locked = true; opensWhenUnlocked = true; clipModelInfo = { clipModelName = \"test/crate\"; }");
+    CHECK(t.enter());
+    World& w = t.game().world();
+    t.game().placePlayer({-500, -300, 1}, 0);
+    w.applyJob("m", JobState::Accepted);
+    const auto pointed = [&] { return t.campaign.story().objective(w).entity; };
+    CHECK(pointed() == w.find("near")->id);
+    t.rig.run(25);
+    CHECK(pointed() == w.find("other")->id);
+    t.rig.run(5);  // and stays there
+    CHECK(pointed() == w.find("other")->id && t.game().guide().known());
+    w.activateByName("door", w.player());
+    t.game().placePlayer({400, -300, 1}, 0);
+    t.rig.run(4);
+    CHECK(pointed() == w.find("near")->id);
+}
+
 // The core of a field stands behind it, and can be shot from this side, over a wall that nobody gets over.
+TEST(on_the_way_to_a_console_the_core_of_another_gate_is_shot_first) {
+    Trip t;
+    twoRooms(t.rig.assets.nav, true, true);
+    t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -2000, 0}, {20, -345, 300}}, {{-20, -255, 0}, {20, 340, 300}}, {{-20, 460, 0}, {20, 2000, 300}}, {{20, -20, 0}, {2000, 20, 300}}}));
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    const auto gate = [](const std::string& name, int y) { return entity(name, "idDynamicEntity", at(0, y, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }"); };
+    t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + gate("near", -300) + gate("far", 400) +
+             entity("console", "idGuiEntity", at(400, 300, 0) + "initialState = \"INIT_STATE_READY\"; usable = true; target = \"hide\";") + entity("hide", "idTarget_Hide", at(0, 0, 0) + target("near")) + entity("off", "idTarget_Remove", at(0, 0, 0) + "targets = { num = 2; item[0] = \"field\"; item[1] = \"far\"; }") +
+             entity("field", "idTrigger_Hurt", at(0, 400, 0) + "damageDecl = \"damage/triggerhurt_regimefield\"; triggerOnce = false; wait = 0.1; clipModelInfo = { clipModelName = \"test/box\"; }") +
+             entity("core", "idRegimeTile", at(-400, 450, 0) + "damageable = true; nonEMPDamageScale = 1; maxHealth = 20; powerDownTime = -1; propogationDelay = 10; clipModelInfo = { type = \"CLIPMODEL_CYLINDER\"; size = { x = 64; y = 64; z = 128; } } " + target("off"));
+    CHECK(t.enter());
+    World& w = t.game().world();
+    t.game().placePlayer({-700, 0, 1}, 0);
+    w.applyJob("m", JobState::Accepted);
+    t.rig.run(12);
+    CHECK(t.game().wayOpener() == w.find("console")->id);
+    t.game().placePlayer({-200, 400, 1}, 0);
+    t.rig.run(4);
+    CHECK(t.game().wayOpener() == w.find("core")->id);
+    w.activateByName("core", w.player()), w.activateByName("off", w.player());
+    t.rig.run(12);
+    CHECK(t.game().wayOpener() == w.find("console")->id);
+}
+
 TEST(the_arrow_leads_to_where_a_core_can_be_shot_from) {
     for (const bool solid : {true, false}) {
         Trip t;
@@ -1016,6 +1080,21 @@ TEST(a_job_whose_place_is_missing_says_so_when_it_is_taken) {
         CHECK(said == !there);
         CHECK(t.game().world().jobs().state("dig") == JobState::Accepted);  // the files may come later
     }
+}
+
+TEST(whoever_comes_to_the_end_of_what_is_finished_is_told_so) {
+    Trip t;
+    const auto why = t.campaign.wayCheck();
+    for (const char* open : {"game/wasteland1/prison", "game/wasteland2/wasteland2", "game/wasteland2/subway_town", "game/wasteland2/mutantcave", "game/wasteland2/plaza", "game/wasteland2/distillery", "game/wasteland2/power_surge", "game/wasteland2/jackalcanyon", "game/wasteland2/authority_base"}) CHECK(why(open).empty());
+    for (const char* shut : {"game/wasteland1/plaza", "game/wasteland1/sewer_level_01", "game/wasteland2/sewer_level_08", "game/online/online_meteor"}) CHECK(why(shut).find("not finished yet") != std::string::npos);
+    // At the door he stays where he is, and whatever he does then still counts.
+    t.options.noWayTo = [&](const std::string&) { return why("game/wasteland1/sewer_level_01"); };
+    CHECK(t.enter());
+    t.game().placePlayer({0, 1000, 0}, 0);
+    t.rig.run(0.1);
+    t.press(&GameInput::use);
+    t.rig.run(1);
+    CHECK(!t.campaign.story().leaving() && !t.game().leaving() && t.game().hud().text.find("not finished yet") != std::string::npos);
 }
 
 TEST(the_picture_of_a_sewer_is_in_the_file_they_share) {
