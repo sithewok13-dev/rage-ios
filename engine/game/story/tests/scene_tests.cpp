@@ -736,6 +736,19 @@ TEST(a_job_of_the_story_without_a_note_leads_on) {
     CHECK(o.hasPlace && o.job == "jobs/bring" && o.personKey == "#ben" && o.place.x > 400);
 }
 
+// He walked off while somebody talked to him: back there.
+TEST(the_objective_leads_back_to_who_waits_for_him) {
+    struct Waiter : EntityLogic {
+        const char* waits() const override { return "ann"; }
+    };
+    Rig r(entity("talk", "idTarget_Count", at(0, 0)));
+    CHECK(r.enter());
+    CHECK(!r.story.objective(*r.world).hasPlace);
+    r.world->find("talk")->script = std::make_unique<Waiter>();
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.hasPlace && o.personKey == "#ann" && o.entity == r.world->find("ann")->id);
+}
+
 // Two who talk to each other, each with steps of his own; the second begins half a second later.
 TEST(a_talk_in_passing_has_steps_for_each) {
     const std::string bob = settler("bob", 150);

@@ -52,8 +52,14 @@ TEST(two_talk_in_turns_while_the_player_stands_by) {
     r.world.activateByName("after", r.world.player());
     h.run(3);
     CHECK(h.said.empty());  // he is far off
+    const auto waits = [&] {
+        const char* const name = r.world.find("after")->script->waits();
+        return name && std::string(name) == "ai_settlers_wellspring_marshall_1";
+    };
+    CHECK(waits());
     r.put(0, 300);
     h.run(1);
+    CHECK(!waits());
     CHECK(h.said.size() == 1 && r.world.jobs().state(kRescue) != JobState::Completed);
     h.run(1.6);
     CHECK(r.world.jobs().state(kRescue) == JobState::Completed);

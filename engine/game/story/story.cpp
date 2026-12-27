@@ -800,6 +800,10 @@ Objective Story::objective(World& world) {
                 for (const std::string& name : scene->waiting())
                     if (const Entity* who = world.find(name); who && isFriendly(*who) && who->present() && !(who->actor && who->actor->dead) && !who->fields.text("npcName").empty())
                         return o.personKey = who->fields.text("npcName"), there(who), o;
+        for (const Entity& s : world.entities())
+            for (const EntityLogic* l : {s.active ? s.logic.get() : nullptr, s.active ? s.script.get() : nullptr})
+                if (const char* const name = l ? l->waits() : nullptr)
+                    if (const Entity* who = world.find(name); who && who->present() && !(who->actor && who->actor->dead)) return o.personKey = who->fields.text("npcName"), there(who), o;
         // Or the main story goes on by itself once he has come to some place: whoever has just arrived in the second town
         // has only been told to go there, and stands at the far end of a corridor.
         for (const auto& [name, state] : jobs_.states()) {

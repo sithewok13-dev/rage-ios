@@ -58,6 +58,8 @@ public:
     // `done`, `brings`: the job that is over by the talk, and the one that comes with it. Whoever has the first without the second never heard it.
     explicit TalkLogic(const std::vector<Line>& (*lines)(), const char* done = nullptr, const char* brings = nullptr) : lines_(lines()), done_(done), brings_(brings) {}
 
+    const char* waits() const override { return alone_ ? kCaptain : nullptr; }
+
 private:
     void called(World& world, Entity& self, EntityId) override {
         if (at_ >= 0 && at_ < int(lines_.size())) return;
@@ -73,6 +75,7 @@ private:
         const Line& l = lines_[size_t(at_)];
         double wait = kLook;
         bool over = true;
+        alone_ = false;
         if (l.who && l.job && !begun_ && world.jobs().state(l.job) == JobState::Completed) {
             // Nothing to say.
         } else if (l.job && !l.who) {
@@ -81,7 +84,7 @@ private:
             world.activateByName(l.sets, self.id);
         } else if (Entity* e = world.find(l.who); e && e->present() && e->actor && !e->actor->dead) {
             if (!begun_ && !stays(world)) {
-                over = false;
+                over = false, alone_ = true;
             } else if (!begun_) {
                 begun_ = true, over = false, looks_ = 0;
                 e->actor->scripted = true, e->actor->order = Actor::Order::Given;
@@ -121,7 +124,7 @@ private:
     const std::vector<Line>& lines_;
     const char *done_, *brings_;
     int32_t at_ = -1;
-    bool begun_ = false;
+    bool begun_ = false, alone_ = false;  // alone: he walked off, and they wait
     int looks_ = 0;
 };
 
