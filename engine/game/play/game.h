@@ -498,6 +498,7 @@ private:
     void useThings(const GameInput& in);
     // `slack`: what is that close to it is not in the way; `barrier`: the same for what only stops the player.
     bool canReach(Vec3 eye, Vec3 thing, EntityId id, float slack = 30, float barrier = 0) const;
+    bool behindHatch(const Entity& thing) const;
     // With a story: people, ways out, the vehicle and things in reach. True if one of them has the use button.
     bool useStory(const GameInput& in, bool pressed);
     void beginStory();
@@ -524,6 +525,7 @@ private:
     };
     static bool burns(const Entity& e);  // a fire or a field that hurts now
     Locks locksOnTheWay();
+    EntityId wayBomb_ = kNoEntity, wayBombGate_ = kNoEntity;  // what has to be blown up, and for the sake of what
     std::map<EntityId, std::set<EntityId>> behindIt_;  // what opens a door but is on its other side
     std::map<EntityId, bool> fields_;  // the force fields there are now, and whether something opens them
     size_t fieldsAsked_ = 0;
@@ -592,11 +594,12 @@ private:
     const Entity* gateAhead();
     const Entity* liftTo(Vec3 goal, float& least) const;
     std::optional<Vec3> viewOf(const Entity& core);  // the nearest place to go to where coreInView holds
-    const Entity* openerOnTheWay() const;  // of a closed gate close by, on the way that is planned now
+    const Entity* openerOnTheWay(const Entity** which = nullptr, bool any = false) const;  // of a closed gate close by, on the way that is planned now; also a trigger, or somebody who has to die
+    void wholeGates(std::vector<Aabb>& closed, const std::vector<Aabb>& all) const;
     // The console that brings the vehicle down again from where a platform took it. `rides`: it is under way.
     const Entity* liftDown(bool& rides) const;
-    void shutForCar(const std::vector<Vec3>& line);  // what the player cannot go through there
     const Entity* toUseAt(const Objective& o);
+    void shutForCar(const std::vector<Vec3>& line);  // what the player cannot go through there
     EntityId blockedBy(const std::vector<Vec3>& line);
     EntityId switchedOff(const std::vector<Aabb>& closed) const;
     bool aroundMovingLift(const Aabb& box) const;

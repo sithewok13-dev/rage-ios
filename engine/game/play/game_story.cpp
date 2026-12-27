@@ -61,6 +61,7 @@ constexpr uint64_t kViewAgain = 5 * uint64_t(kTicksPerSecond);
 constexpr int kViewTries = 24;
 constexpr float kViewCut = 120, kCoreSide = 22;
 constexpr float kBeforeField = 70;
+constexpr float kBombNear = 180;         // no nearer to what blows up when it is shot
 constexpr float kGateHere = 500;          // a closed gate that one stands before, about
 constexpr float kBesideRungs = 48;        // what hangs on a ladder
 constexpr float kPlunge = 380, kByLadder = 110;  // a deeper fall hurts
@@ -615,12 +616,19 @@ void Game::findWay() {
                 }
         if (key) plan();
         // On the way there may be another gate, right here, which has to be opened before.
+        EntityId shotAt = kNoEntity;  // the gate that this one opens, if it is not the first
         for (int n = 0; n < 3 && opener; ++n) {
-            const Entity* const first = openerOnTheWay();
+            const Entity* gate = nullptr;
+            const Entity* const first = openerOnTheWay(&gate);
             if (!first || first == opener) break;
+            shotAt = gate->id;
             key = opener = first, wayOpener_ = first->id;
             way_ = wayTo_ = first->clipBounds.valid() ? first->clipBounds.center() : first->origin, plan();
         }
+        // From where that is shot the gate itself may be a good way off.
+        if (const Entity *bomb = world_->get(wayBomb_), *gate = world_->get(wayBombGate_); opener && !Openers::isShot(*world_, *opener) && bomb && gate && Openers::isBomb(*world_, *bomb) && gate->present() && !behindIt_[wayBombGate_].count(wayBomb_))
+            key = opener = bomb, wayOpener_ = wayBomb_, shotAt = wayBombGate_, way_ = wayTo_ = bomb->origin, plan();
+        if (opener && Openers::isBomb(*world_, *opener)) wayBomb_ = opener->id, wayBombGate_ = shotAt == kNoEntity ? wayDoor_ : shotAt;
         // A core is shot, often from this side of the very field that it feeds: to where it can be seen from, and once
         // it can, straight at it.
         if (const Entity* rounds = opener && Openers::isTarget(*world_, *opener) ? world_->get(shotFor(*opener).lying) : nullptr) {
@@ -648,8 +656,13 @@ void Game::findWay() {
             bool open = guide_.known() && !locks.on(line, false);
             for (const Aabb& b : guide_.closed())
                 for (size_t i = 1; i < line.size() && open; ++i) open = !FloorWay::crosses(line[i - 1], line[i], b);
-            if (!open)
-                if (const std::optional<Vec3> from = viewOf(*opener)) way_ = wayTo_ = *from, plan();
+            const bool bomb = Openers::isBomb(*world_, *opener);
+            if (!open || bomb) {
+                const std::optional<Vec3> from = viewOf(*opener);
+                if (from) way_ = wayTo_ = *from, plan();
+                // Of several that do the same, one that can be hit from here.
+                else if (bomb && wayBombGate_ != kNoEntity) behindIt_[wayBombGate_].insert(opener->id);
+            }
         }
         // The floor of the characters may have gaps where a person just walks on, and its paths go through every door.
         const bool dead = !guide_.known() || locks.on(guide_.line(), true);
@@ -673,6 +686,7 @@ void Game::findWay() {
         std::vector<Aabb> still = narrow;
         for (const EntityId id : blockers_) still.push_back(solids_->boxOf(id));
         for (std::vector<Aabb>* boxes : {&now, &still}) boxes->erase(std::remove_if(boxes->begin(), boxes->end(), [&](const Aabb& b) { return aroundMovingLift(b); }), boxes->end());
+        wholeGates(now, still);
         std::vector<Aabb> closed = staysShut_.look(now, still, wayTo_, motion_.feet, 0.5f);
         // What only opens from the other side is closed before anybody has stood there.
         for (const Aabb& b : openFromBehind(now, o.entity))
@@ -757,6 +771,9 @@ void Game::findWay() {
             if (!key && !car && !detour && !floorWay_.seeking() && line.empty()) wayDoor_ = locks.doorOn(guide_.line()), wayDoorFor_ = o.entity;
             if (!key && line.size() > 1) wayDoor_ = locks.doorOn(line), wayDoorFor_ = o.entity, wayDoorBox_ = {};
             const auto byGoal = [&](EntityId id) { return id != kNoEntity && o.entity != kNoEntity && openerOf(*world_->get(id)) == o.entity; };
+            // Right before something that is known to be opened nobody waits for the search, which takes long in a large level.
+            if (!key && wayDoor_ == kNoEntity && round && !dead && !car && !detour && line.empty() && floorWay_.seeking())
+                if (const Entity* gate = nullptr; openerOnTheWay(&gate, true) && !byGoal(gate->id) && !(behind_.count(gate->id) && behind_.at(gate->id).from)) wayDoor_ = gate->id, wayDoorBox_ = solids_->boxOf(gate->id), wayDoorFor_ = o.entity;
             // The way over the ground leads through a gate only where none leads round it.
             if (!key && wayDoor_ == kNoEntity && round && !dead)
                 for (size_t i = 1; i < line.size() && wayDoor_ == kNoEntity; ++i)
@@ -860,6 +877,23 @@ void Game::findWay() {
     else if (wayOnto_) way_ = *wayOnto_ + Vec3{0, 0, 40};
 }
 
+// A gate may be made of many slats, and the way leads now through these and now through those. What belongs to the same
+// thing, or is moved by the same function of the script, is closed as one.
+void Game::wholeGates(std::vector<Aabb>& closed, const std::vector<Aabb>& all) const {
+    std::set<EntityId> owners;
+    std::set<std::string> functions;
+    const auto& known = openers_.functions();
+    for (const Aabb& b : closed)
+        if (const Entity* e = world_->get(solids_->ownerOf(b)); e && owners.insert(e->id).second)
+            if (const auto f = known.find(lowerName(e->name)); f != known.end()) functions.insert(f->second.begin(), f->second.end());
+    if (owners.empty()) return;
+    for (const auto& [name, by] : known)
+        if (!functions.empty() && std::any_of(by.begin(), by.end(), [&](const std::string& f) { return functions.count(f) > 0; }))
+            if (const Entity* e = world_->find(name)) owners.insert(e->id);
+    for (const Aabb& b : all)
+        if (owners.count(solids_->ownerOf(b)) && std::none_of(closed.begin(), closed.end(), [&](const Aabb& c) { return lengthSq(c.min - b.min) + lengthSq(c.max - b.max) < 1; })) closed.push_back(b);
+}
+
 // The switch of a lift near here that brings one there, whether it has to be called first or not, if that takes less than
 // `least`, which it then sets.
 const Entity* Game::liftTo(Vec3 goal, float& least) const {
@@ -881,7 +915,7 @@ const Entity* Game::liftTo(Vec3 goal, float& least) const {
     return best;
 }
 
-const Entity* Game::openerOnTheWay() const {
+const Entity* Game::openerOnTheWay(const Entity** which, bool any) const {
     const std::vector<Vec3>& line = guide_.line();
     const std::vector<Aabb> closed = guide_.known() ? guide_.closed() : std::vector<Aabb>();
     float far = 0;
@@ -890,13 +924,29 @@ const Entity* Game::openerOnTheWay() const {
             if (!FloorWay::crosses(line[i - 1], line[i], b) || length(b.center() - motion_.feet) > kGateHere) continue;
             const Entity* const gate = world_->get(solids_->ownerOf(b));
             const Entity* const opener = gate ? world_->get(openerOf(*gate)) : nullptr;
-            if (opener && world_->promptOf(*opener)) return opener;
+            if (!opener || (!any && !world_->promptOf(*opener) && !Openers::isBomb(*world_, *opener))) continue;
+            if (which) *which = gate;
+            return opener;
         }
     return nullptr;
 }
 
 std::optional<Vec3> Game::coreInView(const Entity& core, Vec3 eye) const {
     const bool target = core.className == "idTrigger_TakeDamage";
+    if (Openers::isBomb(*world_, core)) {
+        // Through a grille, too, but not from right beside it.
+        const Aabb box = solids_->boxOf(core.id);
+        const Vec3 at = box.valid() ? box.center() : core.origin + Vec3{0, 0, 20}, d = at - eye;
+        const Vec3 on = normalize(d, {1, 0, 0}), aside = Vec3{-on.y, on.x, 0} * 4.0f;
+        if (length(d) < kBombNear || length(d) > kCoreSeen) return std::nullopt;
+        for (const float k : {0.0f, 1.0f, -1.0f}) {
+            // Nothing stands before it.
+            TraceHit hit;
+            EntityId what = kNoEntity;
+            if (solids_->trace(eye + aside * k, at + aside * k, kShotContents, hit, &what) && what != core.id) return std::nullopt;
+        }
+        return at;
+    }
     // Something may stand before the middle of it.
     for (const float off : {0.0f, kCoreSide / 2, -kCoreSide / 2, kCoreSide, -kCoreSide})
         for (const float high : {90.0f, 40.0f}) {
@@ -1031,7 +1081,7 @@ std::vector<Aabb> Game::openFromBehind(const std::vector<Aabb>& closed, EntityId
         const Vec3 middle = box.center(), size = box.max - box.min, across = size.x < size.y ? Vec3{1, 0, 0} : Vec3{0, 1, 0};
         const std::vector<EntityId> by = openers_.callers(*world_, *e);
         const bool here = std::any_of(by.begin(), by.end(), [&](EntityId id) { return dot(world_->get(id)->clipBounds.center() - middle, across) * dot(motion_.feet - middle, across) > 0; });
-        behind_[e->id] = {box, !here && (openers_.scripted(e->name) || openers_.find(*world_, *e, motion_.feet) != kNoEntity) && openerOfBar(e->id) == kNoEntity, behindTurn_ + kBehindAgain};
+        behind_[e->id] = {box, !here && (openers_.scripted(*world_, *e) || openers_.find(*world_, *e, motion_.feet) != kNoEntity) && openerOfBar(e->id) == kNoEntity, behindTurn_ + kBehindAgain};
     }
     std::vector<Aabb> out;
     for (auto i = behind_.begin(); i != behind_.end();) {
@@ -1596,7 +1646,7 @@ bool Game::useStory(const GameInput&, bool pressed) {
         const Vec3 d = e->origin - eye;
         if (d.x * d.x + d.y * d.y > kTakeReach * kTakeReach || std::fabs(d.z) > 100) continue;
         const float f = facingTo(e->origin, 1);
-        if (f <= facing || facingTo(e->origin, 0.4f) < 0.85f || !canReach(eye, e->origin + Vec3{0, 0, 4}, e->id, kClutter, kCounter)) continue;
+        if (f <= facing || facingTo(e->origin, 0.4f) < 0.85f || !canReach(eye, e->origin + Vec3{0, 0, 4}, e->id, kClutter, kCounter) || behindHatch(*e)) continue;
         facing = f, best = i;
     }
     // Somebody behind the counter must not keep the player from what lies on it.

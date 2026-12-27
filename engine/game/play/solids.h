@@ -2,6 +2,7 @@
 // and the bodies of characters. Movement, bullets and sight all ask here.
 #pragma once
 #include <memory>
+#include <functional>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -136,6 +137,8 @@ public:
     EntityId under(const Capsule& c, Vec3 feet) const;  // the thing, not the level, that somebody stands on
     bool trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, EntityId* entity = nullptr) const;
     bool shootsPast(Vec3 a, Vec3 b) const;  // whether a bullet gets there
+    // Whether one of these stands between, whatever else does too.
+    bool between(Vec3 a, Vec3 b, const std::function<bool(EntityId)>& which) const;
     bool sees(Vec3 a, Vec3 b) const;
     // One more thing, at a fixed place relative to its entity: a part of an animated door.
     void add(const World& level, EntityId entity, std::shared_ptr<const SolidShape> shape, Vec3 at, const Axis& turn);

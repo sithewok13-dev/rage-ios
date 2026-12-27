@@ -1978,18 +1978,19 @@ int main(int argc, char** argv) {
                     s.step(in);
                 }
                 const HudState h = s.game->hud();
-                if (!h.foe.empty()) {
-                    // Whoever has fired everything gets the next rocket from the dispenser.
-                    const Entity* rockets = nullptr;
-                    for (const Entity& e : s.game->world().entities())
-                        if (e.present() && e.fields.text("scriptObject.type") == "rocket_dispenser") rockets = &e;
+                if (!h.foe.empty() && s.game->playerAlive() && !s.game->driving()) {
+                    // Nobody gets past that one. New rounds come from a machine, if there is one.
+                    const Entity* full = nullptr;
+                    if (h.clip + h.reserve == 0)
+                        for (const Entity& e : s.game->world().entities())
+                            if (sameName(e.fields.text("scriptObject.type"), "rocket_dispenser") && e.present() && s.game->world().promptOf(e)) full = &e;
                     // With his fists up he may still have some.
-                    if (rockets && h.clip == 0 && h.reserve == 0 && s.bot->armed()) {
+                    if (full && s.bot->armed()) {
                         GameInput in;
                         s.bot->rearm(in), s.step(in);
                         continue;
                     }
-                    s.step(rockets && h.clip == 0 && h.reserve == 0 ? s.bot->reach(s.game->gripOf(*rockets)) : s.bot->foe(h));
+                    s.step(full ? s.bot->reach(s.game->gripOf(*full)) : s.bot->foe(h));
                     continue;
                 }
                 if (!h.way) break;
@@ -2035,7 +2036,8 @@ int main(int argc, char** argv) {
                         GameInput in = s.bot->shootAt(at, from);
                         const HudState hud = s.game->hud();
                         if (!s.bot->rearm(in)) {
-                            run(1, {});  // no rounds for anything: time goes on all the same
+                            // Without a round left: whatever lies about.
+                            gather(1200, 30), run(0.5f, {});
                             break;
                         }
                         in.reload = hud.clip <= 0 && hud.reserve > 0 && !hud.reloading;
