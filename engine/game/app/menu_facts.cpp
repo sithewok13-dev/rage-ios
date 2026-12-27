@@ -15,6 +15,8 @@ void tellOfGame(MenuFacts& f, game::Game& game) {
     f.mission = true;
     f.campaign = game.story() != nullptr;
     f.canSave = f.campaign && game.calm();
+    f.levelMap = game.story() ? game.story()->map() : game.assets().map;
+    f.played = game.story() ? game.story()->playSeconds() : 0;
     f.map = hasAreaMap(game.assets().map);
     f.journal = readJournal(game);
     static constexpr const char* kGroups[] = {"Weapons", "To throw", "Everything else"};

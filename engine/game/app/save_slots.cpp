@@ -8,13 +8,14 @@
 namespace rage::app {
 namespace {
 
-SaveSlot readOne(const std::string& file) {
+SaveSlot readOne(const std::string& file, std::vector<game::Entrance>* entrances = nullptr) {
     SaveSlot s;
     s.file = file;
     std::error_code ec;
     s.there = std::filesystem::exists(file, ec);
     std::vector<uint8_t> bytes;
     s.good = s.there && game::readSaveFile(file, bytes, s.problem) && game::Story::readInfo(bytes, s.info, s.problem);
+    if (entrances && s.good) *entrances = game::Story::readEntrances(bytes);
     return s;
 }
 
@@ -28,14 +29,23 @@ SaveSlots readSlots(const std::string& folder) {
     SaveSlots slots;
     for (int i = 0; i < kSaveSlots; ++i) {
         SaveSlot& s = slots[size_t(i)];
-        s = readOne(slotFile(folder, i));
+        std::vector<game::Entrance> came;
+        s = readOne(slotFile(folder, i), &came);
+        readEntrances(s, came);
         for (const std::string& f : game::earlierSaves(s.file))
             if (SaveSlot e = readOne(f); e.good) s.earlier.push_back(std::move(e));
         if (s.good || s.earlier.empty()) continue;
         if (!s.there) s.problem = "it is missing";
         s.there = s.good = true, s.info = s.earlier.front().info;
+        readOne(s.earlier.front().file, &came);
+        readEntrances(s, came);
     }
     return slots;
+}
+
+void readEntrances(SaveSlot& slot, const std::vector<game::Entrance>& of) {
+    slot.entrances.clear();
+    for (const std::string& f : game::entranceSaves(slot.file, of)) slot.entrances.push_back(f.empty() ? SaveSlot() : readOne(f));
 }
 
 int latestSlot(const SaveSlots& slots, int last) {
@@ -59,6 +69,7 @@ bool deleteSlot(const std::string& folder, int slot, std::string& error) {
     for (const std::string& f : game::earlierSaves(file))
         if (readOne(f).good) std::filesystem::remove(f, none);
     for (int n = 1; n <= game::kEarlierSaves; ++n) std::filesystem::remove(game::earlierSave(file, n), none);
+    game::deleteEntrances(file);
     std::filesystem::remove(file, ec);
     if (ec) error = "The saved game cannot be deleted: " + ec.message();
     return !ec;

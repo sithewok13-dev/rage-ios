@@ -543,6 +543,22 @@ static const NSTimeInterval kPatience = 90;
     [self waitFor:@"ownGame" toBe:@YES];
     [self waitFor:@"playing" toBe:@YES];
     XCTAssertEqualObjects([self status][@"level"], own);
+
+    // Stuck: back to where the level was entered, with a question before.
+    [self openMenu];
+    XCUIElement* const stuck = [self rowOf:@"Stuck? Back to the start of this place"];
+    [self screenshot:@"look-stuck-menu"];
+    [self press:stuck for:_app.buttons[@"Cancel"]];
+    [self screenshot:@"look-stuck-question"];
+    [self pressAway:_app.buttons[@"Go back"]];
+    [self waitFor:@"ownGame" toBe:@YES];
+    [self waitFor:@"playing" toBe:@YES];
+    XCTAssertEqualObjects([self status][@"level"], own);
+    [self openMenu];
+    [self pressAway:[self rowOf:@"Saved games"]];
+    [self pressAway:[self rowOf:@"Slot 1"]];
+    XCTAssertTrue([_app.staticTexts[@"From where you came in"] waitForExistenceWithTimeout:kPatience]);
+    [self screenshot:@"look-stuck-saves"];
 }
 
 // Getting up again: an arrow for each thumb, and then both hold on.
@@ -761,6 +777,12 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue(!first.exists);
     [self screenshot:@"copy-the-rest"];
     [later tap];
+
+    // Who dies at the same place again and again is asked.
+    [self launch:@[ @"-RageTestFolder", game, @"-RageTestStuck", @"YES" ]];
+    XCTAssertTrue([_app.staticTexts[@"You keep dying here"] waitForExistenceWithTimeout:kPatience]);
+    XCTAssertTrue(_app.buttons[@"Try again"].isHittable && _app.buttons[@"Go back"].isHittable && _app.buttons[@"Menu"].isHittable);
+    [self screenshot:@"stuck-panel"];
 }
 
 @end

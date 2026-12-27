@@ -13,6 +13,7 @@
 #include "engine/formats/rage_level.h"
 #include "engine/game/app/menu_facts.h"
 #include "engine/game/app/menu_layout.h"
+#include "engine/game/app/stuck.h"
 #include "engine/game/play/bandit_traits.h"
 #include "engine/game/play/campaign.h"
 #include "engine/game/play/tests/rig.h"
@@ -350,6 +351,139 @@ TEST(earlier_saves_can_be_gone_back_to) {
     CHECK(m.page() == MenuPage::Confirm);
     const MenuCommand c = press(m, "Go back");
     CHECK(c.kind == Do::Continue && c.slot == 0 && c.earlier == 1);
+}
+
+TEST(whoever_is_stuck_gets_back_to_where_they_came_in) {
+    Folder folder;
+    rig::Rig rig;
+    rig.files["job/jobs/support/support_game_start"] = "{ edit = { } }";
+    std::string error;
+    const std::string file = slotFile(folder.path, 0);
+    game::Campaign c;
+    c.open(rig.assets.decls, file);
+    const auto slot = [&] { return readSlots(folder.path)[0]; };
+    const auto go = [&](const std::string& map) { return c.story().goTo(map, "in"), c.story().goThere() && c.write(c.pack(), error); };
+    const auto save = [&] { return c.write(c.story().save(5000), error); };  // later in the level
+    const auto maps = [&](const SaveSlot& s) {
+        std::string all;
+        for (const SaveSlot& e : s.entrances) all += (e.good ? e.info.map : "-") + " ";
+        return all;
+    };
+    // The game has begun and is on the disk with the first save.
+    CHECK(slot().entrances.empty() && save() && maps(slot()) == std::string(game::Story::kFirstMap) + " ");
+    CHECK(go("game/a") && maps(slot()) == std::string("game/a ") + game::Story::kFirstMap + " ");
+    c.story().give("thing/before", 1);
+    CHECK(go("game/b"));
+    c.story().give("thing/lost", 1);
+    for (int i = 0; i < 30; ++i) CHECK(save());  // however often
+    CHECK(maps(slot()) == "game/b game/a ");
+    // What came with the player is there, what was found since then is not.
+    CHECK(c.resume(error, slot().entrances[0].file) && c.map() == "game/b" && c.story().count("thing/before") == 1 && c.story().count("thing/lost") == 0);
+    CHECK(c.entranceFiles().size() == 2 && !c.entranceFiles()[0].empty() && !c.entranceFiles()[1].empty());
+    // One level further back. The last save is still of the other level, so the game itself has to say which are its own.
+    const std::string b = slot().entrances[0].file;
+    CHECK(c.resume(error, slot().entrances[1].file) && c.map() == "game/a" && c.story().count("thing/before") == 0);
+    SaveSlot now = slot();
+    CHECK(maps(now) == "game/b game/a ");
+    readEntrances(now, c.story().entrances());
+    CHECK(maps(now) == "game/a - ");
+    // Gone back for good: whoever dies then starts from there, and the way back to where it went wrong is kept.
+    CHECK(c.resume(error) && c.map() == "game/b" && c.goBack(b, error) && c.resume(error) && c.map() == "game/b" && c.story().count("thing/lost") == 0);
+    CHECK(slot().earlier.size() >= 1 && c.resume(error, slot().earlier[0].file) && c.map() == "game/b" && c.story().count("thing/lost") == 1);
+    CHECK(c.goBack(slot().entrances[1].file, error) && c.resume(error) && c.map() == "game/a");
+    CHECK(save() && maps(slot()) == "game/a - " && go("game/c") && maps(slot()) == "game/c game/a ");
+    // To another place, with all that belongs to it.
+    c.setSaveFile(slotFile(folder.path, 1));
+    CHECK(save());
+    game::copyEntrances(file, c.saveFile(), c.story().entrances());
+    CHECK(maps(readSlots(folder.path)[1]) == "game/c game/a " && maps(slot()) == "game/c game/a ");
+    // A visit, such as a race, ends by itself.
+    c.story().visit("game/ring", "in", {}, "game/c", "in");
+    c.story().goThere();
+    CHECK(c.write(c.pack(), error) && maps(readSlots(folder.path)[1]) == "game/c game/a ");
+    // A new game in the first place: nothing of the old one leads into it, and nothing is lost before it is saved.
+    game::Campaign other;
+    other.open(rig.assets.decls, file);
+    CHECK(maps(slot()) == "game/c game/a " && other.write(other.story().save(6000), error) && maps(slot()) == std::string(game::Story::kFirstMap) + " ");
+    // Nothing of what is tried is kept.
+    CHECK(c.entranceFiles().size() == 2 && deleteSlot(folder.path, 1, error) && deleteSlot(folder.path, 0, error));
+    CHECK(std::none_of(std::filesystem::directory_iterator(folder.path), {}, [](const auto& e) { return e.path().string().find("entrance") != std::string::npos; }));
+}
+
+TEST(a_start_of_a_level_is_never_half_kept) {
+    Folder folder;
+    rig::Rig rig;
+    rig.files["job/jobs/support/support_game_start"] = "{ edit = { } }";
+    std::string error;
+    const std::string file = slotFile(folder.path, 0), stem = file.substr(0, file.size() - 4);
+    game::Campaign c;
+    c.open(rig.assets.decls, file);
+    const auto go = [&](const std::string& map) { return c.story().goTo(map, "in"), c.story().goThere() && c.write(c.pack(), error); };
+    CHECK(go("game/a") && go("game/b"));
+    namespace fs = std::filesystem;
+    const auto is = [&](size_t n) {
+        const SaveSlot s = readSlots(folder.path)[0];
+        return n < s.entrances.size() && s.entrances[n].good ? s.entrances[n].info.map : std::string();
+    };
+    // The app ended between the two steps: the new one still has the name that it had on its way.
+    fs::rename(stem + " (entrance 1).dat", stem + " (entrance new).dat");
+    CHECK(is(0) == "game/b" && is(1) == "game/a");
+    CHECK(go("game/c") && is(0) == "game/c" && is(1) == "game/b");
+    // A damaged one is not offered, and the next one takes its place.
+    fs::remove(stem + " (entrance 1).dat");  // the save itself may be the same file
+    std::ofstream(stem + " (entrance 1).dat") << "half";
+    CHECK(is(0).empty() && is(1) == "game/b");
+    CHECK(go("game/d") && is(0) == "game/d" && is(1).empty());
+    // It cannot be written now: what there is stays, and the next save makes up for it.
+    fs::create_directory(stem + " (entrance new).dat");
+    std::ofstream(stem + " (entrance new).dat/x") << "in the way";
+    CHECK(go("game/e") && is(0).empty() && is(1) == "game/d");
+    fs::remove_all(stem + " (entrance new).dat");
+    CHECK(c.write(c.story().save(9), error) && is(0) == "game/e" && is(1) == "game/d");
+}
+
+TEST(the_menu_leads_out_of_where_one_is_stuck) {
+    Menu m;
+    MenuFacts f = playing();
+    f.levelMap = "game/b", f.played = 1000;
+    m.open(f, {});
+    const auto offered = [&](const char* title) { return std::any_of(m.rows().begin(), m.rows().end(), [&](const MenuRow& r) { return r.title == title; }); };
+    CHECK(!offered("Stuck? Back to the start of this place"));
+    SaveSlot b, a;
+    b.good = a.good = true, b.info.map = "game/b", b.info.playSeconds = 300, a.info.map = "game/a", a.info.playSeconds = 100;
+    f.slots[0].entrances = {b, a};
+    f.entrances[0] = {{"The town", "0:05 played"}, {"The dam", "0:01 played"}};
+    m.open(f, {});
+    press(m, "Stuck? Back to the start of this place");
+    CHECK(m.page() == MenuPage::Confirm && m.rows()[0].title.find("The town") != std::string::npos && m.rows()[0].title.find("about 12 minutes") != std::string::npos);
+    CHECK(press(m, "Cancel").kind == Do::None && m.page() == MenuPage::Game);
+    press(m, "Stuck? Back to the start of this place");
+    MenuCommand c = press(m, "Go back");
+    CHECK(c.kind == Do::Continue && c.slot == 0 && c.entrance == 0 && c.earlier == -1);
+    // One step further away, and on the page of the save.
+    press(m, "Go back further");
+    CHECK(m.page() == MenuPage::Slot && find(m, "From where you came in") > 0 && m.rows()[size_t(find(m, "The dam"))].detail == "0:01 played");
+    press(m, "The dam");
+    c = press(m, "Go back");
+    CHECK(c.kind == Do::Continue && c.entrance == 1);
+    // During a race the level is another one.
+    f.levelMap = "game/ring";
+    m.open(f, {});
+    CHECK(!offered("Stuck? Back to the start of this place") && offered("Stuck? Back to the place before"));
+}
+
+TEST(who_keeps_dying_is_offered_a_way_out) {
+    Deaths d;
+    CHECK(!d.died("game/a", 100) && !d.died("game/a", 80) && d.died("game/a", 95));
+    CHECK(!d.died("game/a", 95) && !d.died("game/a", 95) && d.died("game/a", 95));
+    CHECK(!d.died("game/a", 95) && !d.died("game/a", 900) && !d.died("game/b", 905) && !d.died("game/b", 910));
+    rig::Rig r;
+    CHECK(r.start(""));
+    r.game->placePlayer({10, 20, 0}, 0);
+    game::SaveInfo to;
+    to.map = "game/x";
+    const std::string line = stuckLine(*r.game, to);
+    CHECK(line.find("Stuck in ") == 0 && line.find(" at 10 20 ") != std::string::npos && line.find("into game/x") != std::string::npos);
 }
 
 // ---- What a level tells the menu.

@@ -32,7 +32,9 @@
 #include "engine/game/app/feedback.h"
 #include "engine/game/app/first_start.h"
 #include "engine/game/app/menu_facts.h"
+#include "engine/game/app/stuck.h"
 #include "engine/game/race/race_part.h"
+#include "engine/game/story/save_history.h"
 #include "engine/render/effects.h"
 #include "engine/render/frame_times.h"
 #include "engine/render/resolution_scaler.h"
@@ -167,6 +169,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     BOOL _inBackground, _giveUpLater;  // later: a memory warning came in the background
     DynamicFrame _show;  // see RageEffects and RageScreen
 
+    app::Deaths _deaths;
     game::TryOutWatch _tryWatch;  // of what is tried, see tryOut:
     BOOL _endShown;  // the panel at the end of the mission
     double _completeFor;
@@ -446,6 +449,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     char where[96];
     std::snprintf(where, sizeof where, "%.0f %.0f %.0f, facing %.0f", double(at.x), double(at.y), double(at.z), double(_camera.yaw()) * 180 / M_PI);
     f.where = where;
+    if (_level->play) f.next = _level->play->game().hud().objective;
     return f;
 }
 
@@ -890,6 +894,7 @@ static NSString* onePassVersion() {
 - (void)showFolderPanel:(NSString*)problem titled:(NSString*)problemTitle {
     __weak GameViewController* weak = self;
     // For the check in the simulator. The folder is looked at more than once at the start.
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"RageTestStuck"]) return [self offerWayOutTo:"Name of a Level" lost:2000];
     if (NSString* file = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestNotHere"]) return [self showNotHere:"game/wasteland2/pit" file:file.UTF8String];
     BOOL readable = !_levels.empty();
     if (!_copyLater)
@@ -999,7 +1004,7 @@ static NSString* onePassVersion() {
     f.story = _campaign != nullptr;
     f.storyProblem = _storyProblem;
     [self finishSaving];  // or their numbers change under the menu
-    f.slots = app::readSlots([self saveFolder]);
+    f.slots = [self readSlots];
     f.lastSlot = [self lastSlot];
     const auto tell = [&](const game::SaveInfo& info) {
         std::pair<std::string, std::string> of{[self titleOf:info.map], app::playedFor(info.playSeconds)};
@@ -1014,6 +1019,7 @@ static NSString* onePassVersion() {
     for (size_t i = 0; i < f.slots.size(); ++i) {
         if (f.slots[i].good) std::tie(f.slotTitle[i], f.slotDetail[i]) = tell(f.slots[i].info);
         for (const app::SaveSlot& e : f.slots[i].earlier) f.earlier[i].push_back(tell(e.info));
+        for (const app::SaveSlot& e : f.slots[i].entrances) f.entrances[i].push_back(e.good ? tell(e.info) : std::pair<std::string, std::string>());
     }
     for (size_t i = 0; i < f.difficulties.size(); ++i)
         if (!_difficultyNames[i].empty()) f.difficulties[i] = _difficultyNames[i];
@@ -1056,7 +1062,7 @@ static NSString* onePassVersion() {
     case Do::None:
     case Do::Settings: return;
     case Do::Resume: return [self hidePanel];
-    case Do::Continue: return [self continueCampaign:c.slot earlier:c.earlier];
+    case Do::Continue: return c.entrance >= 0 ? [self backToEntrance:c.entrance of:c.slot] : [self continueCampaign:c.slot earlier:c.earlier];
     case Do::NewGame: return [self newCampaign:c.slot];
     case Do::SaveNow: return [self saveTo:_slot];
     case Do::SaveTo: return [self saveTo:c.slot];
@@ -1203,6 +1209,7 @@ static NSString* onePassVersion() {
     campaign->setSaveFile(app::slotFile([self saveFolder], slot));
     std::string error;
     if (campaign->write(campaign->pack(_level->play->game()), error)) {
+        game::copyEntrances(before, campaign->saveFile(), campaign->story().entrances());
         _slot = slot;
         [self rememberSlot:slot];
         _justSaved = YES;
@@ -1233,19 +1240,43 @@ static NSString* onePassVersion() {
     [self loadCampaignLevel];
 }
 
+// What the menu shows and what it leads to have to be the same.
+- (app::SaveSlots)readSlots {
+    app::SaveSlots slots = app::readSlots([self saveFolder]);
+    if ([self ownGame]) app::readEntrances(slots[size_t(_slot)], _level->campaign->story().entrances());
+    return slots;
+}
+
 - (void)continueCampaign:(int)slot earlier:(int)earlier {
     if (_loading || !_campaign) return;
     if (slot != _slot) [self useSlot:slot];
+    [self finishSaving];
+    const app::SaveSlot from = [self readSlots][size_t(slot)];
+    if (from.fromEarlier()) runlog::line("The last save cannot be used: %s", from.problem.c_str());
+    const BOOL back = earlier >= 0 && earlier < int(from.earlier.size());
+    [self continueFrom:back ? from.earlier[size_t(earlier)].file : from.goOnWith() back:back];
+}
+
+// For whoever is stuck: to where they came into this level, 0, or into the one before it, 1.
+- (void)backToEntrance:(int)which of:(int)slot {
+    if (_loading || !_campaign) return;
+    [self finishSaving];
+    const app::SaveSlot from = [self readSlots][size_t(slot)];
+    if (size_t(which) >= from.entrances.size() || !from.entrances[size_t(which)].good) return [self continueCampaign:slot earlier:-1];
+    const app::SaveSlot& to = from.entrances[size_t(which)];
+    if (slot == _slot && [self ownGame]) runlog::line("%s", app::stuckLine(_level->play->game(), to.info).c_str());
+    if (slot != _slot) [self useSlot:slot];
+    [self continueFrom:to.file back:YES];
+}
+
+// `back`: to an earlier one, which is the last save from then on.
+- (void)continueFrom:(const std::string&)file back:(BOOL)back {
     std::string error;
     game::SaveInfo info;
-    [self finishSaving];
-    const app::SaveSlot from = app::readSlots([self saveFolder])[size_t(slot)];
-    const std::string file = earlier >= 0 && earlier < int(from.earlier.size()) ? from.earlier[size_t(earlier)].file : from.goOnWith();
-    if (from.fromEarlier()) runlog::line("The last save cannot be used: %s", from.problem.c_str());
     // The same level again needs no loading.
     const BOOL same = _campaign->saved(info, error, file) && _level && _level->campaign == _campaign && _level->play->map() == info.map;
     [self endCampaignLevel:same];
-    if (!_campaign->resume(error, file)) {
+    if (!(back ? _campaign->goBack(file, error) : _campaign->resume(error, file))) {
         _level.reset();
         __weak GameViewController* weak = self;
         [self showPanel:@"Could not go on from the saved game" body:str(error)];
@@ -1595,6 +1626,29 @@ static NSString* onePassVersion() {
     [self hidePanel];
 }
 
+// Back to the last save, by itself. If that leads to the same death again and again, there is another way.
+- (void)died {
+    if (_loading || !_level || !_level->play || !_panel.hidden || self.presentedViewController) return;
+    if (![self ownGame]) return [self restart];
+    const game::Story& story = _level->campaign->story();
+    if (!_deaths.died(story.map(), story.playSeconds())) return [self restart];
+    [self finishSaving];
+    const std::vector<app::SaveSlot> to = [self readSlots][size_t(_slot)].entrances;
+    if (to.empty() || !to[0].good) return [self restart];
+    [self offerWayOutTo:[self titleOf:to[0].info.map] lost:std::max(0.0, story.playSeconds() - to[0].info.playSeconds)];
+}
+
+- (void)offerWayOutTo:(std::string)place lost:(double)seconds {
+    __weak GameViewController* weak = self;
+    const int slot = _slot;
+    [self showPanel:@"You keep dying here"
+               body:[NSString stringWithFormat:@"If there is no way on from the last save, go back to where you came into “%@”. What you did and picked up since then is undone: %@ of play.\n\nThe menu has more ways back, and the difficulty.",
+                                               str(place), str(app::roughTime(seconds))]];
+    [_panel addButton:@"Try again" primary:YES action:^{ [weak restart]; }];
+    [_panel addButton:@"Go back" primary:NO action:^{ [weak backToEntrance:0 of:slot]; }];
+    [_panel addButton:@"Menu" primary:NO action:^{ [weak openMenu]; }];
+}
+
 // The story is over. The save from before its end stays.
 - (void)leaveFinishedGame {
     if (!_panel.hidden || self.presentedViewController) return;
@@ -1900,7 +1954,7 @@ static NSString* onePassVersion() {
             } else if (play.game().leaving()) dispatch_async(dispatch_get_main_queue(), ^{ [self travel]; });
             else if (play.game().takeSaveWish()) [self save];
         }
-        if (playing && play.game().failed() && !_loading) dispatch_async(dispatch_get_main_queue(), ^{ [self restart]; });
+        if (playing && play.game().failed() && !_loading) dispatch_async(dispatch_get_main_queue(), ^{ [self died]; });
         if (playing && play.game().finished() && !_loading) dispatch_async(dispatch_get_main_queue(), ^{ [self leaveFinishedGame]; });
         if (hud.complete && !_level->campaign && !_endShown && playing && (_completeFor += dt) > 7) [self showEnd];
     } else if (_level) {

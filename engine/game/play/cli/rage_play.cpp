@@ -2209,6 +2209,18 @@ int main(int argc, char** argv) {
         } else if (c == "restart") {
             if (!s.game->failed()) fail("restart: nothing failed");
             else if (!s.campaign || !s.campaign->resume(error) || !s.begin(error, true)) return std::fprintf(stderr, "restart: %s\n", error.c_str()), 1;
+        } else if (c == "stuck") {
+            // As the menu does it: to where the player came into this level, 0, or into the one before, 1.
+            const size_t which = size_t(number(0));
+            const std::vector<std::string> files = s.campaign ? s.campaign->entranceFiles() : std::vector<std::string>();
+            const std::string was = s.campaign ? s.campaign->map() : "";
+            const double played = s.campaign ? s.campaign->story().playSeconds() : 0;
+            if (which >= files.size() || files[which].empty()) {
+                fail("stuck: no such entrance");
+                continue;
+            }
+            if (!s.campaign->goBack(files[which], error) || !s.begin(error, s.campaign->map() == was && which == 0)) return std::fprintf(stderr, "stuck: %s\n", error.c_str()), 1;
+            std::printf("%8.2f  back from %s after %.0f s to where %s was entered after %.0f s\n", s.game->seconds(), was.c_str(), played, s.campaign->map().c_str(), s.campaign->story().playSeconds());
         } else if (c == "resume" || c == "away") {
             if (!s.campaign) {
                 fail("resume: only in the campaign");

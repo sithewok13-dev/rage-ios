@@ -32,7 +32,7 @@ const Field* itemDecl(DeclLibrary& decls, const std::string& name) {
     return nullptr;
 }
 
-const char* const kVisit = "visit", *const kFollowed = "followed";  // among the extras
+const char* const kVisit = "visit", *const kFollowed = "followed", *const kEntered = "entrances";  // among the extras
 
 int countOf(const Field& f) { return int(clampf(float(f.number("count", 1)), 0, 1e6f)); }
 
@@ -1428,6 +1428,48 @@ std::vector<uint8_t> Story::save(int64_t now) {
     keepTrip();
     state(io);
     return std::move(io.bytes());
+}
+
+std::vector<uint8_t> Story::enter(int64_t now, bool* fresh) {
+    std::vector<Entrance> all = entrances();
+    const bool is = !visit_ && (all.empty() || all[0].map != map_);
+    if (fresh) *fresh = is;
+    if (is) {
+        all.insert(all.begin(), {map_, playSeconds_, now});
+        if (all.size() > kEntrances) all.resize(kEntrances);
+        StateIo io;
+        for (Entrance& e : all) io.io(e.map), io.io(e.playSeconds), io.io(e.savedAt);
+        extras_[kEntered] = std::move(io.bytes());
+    }
+    return save(now);
+}
+
+std::vector<Entrance> Story::entrances() const {
+    std::vector<Entrance> all;
+    const auto it = extras_.find(kEntered);
+    if (it == extras_.end()) return all;
+    StateIo io(it->second);
+    while (io.left() && all.size() < kEntrances) {
+        Entrance e;
+        io.io(e.map), io.io(e.playSeconds), io.io(e.savedAt);
+        if (io.failed()) break;
+        all.push_back(std::move(e));
+    }
+    return all;
+}
+
+void Story::forgetEntrances() { extras_.erase(kEntered); }
+
+std::vector<Entrance> Story::readEntrances(const std::vector<uint8_t>& bytes) {
+    StateIo io(bytes);
+    SaveInfo info;
+    bool newer = false;
+    infoState(io, info, newer);
+    if (io.failed()) return {};
+    DeclLibrary none;
+    Story story(none);
+    story.state(io);
+    return io.failed() ? std::vector<Entrance>() : story.entrances();
 }
 
 bool Story::load(const std::vector<uint8_t>& bytes, std::string& error) {
