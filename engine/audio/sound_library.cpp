@@ -164,6 +164,7 @@ void SoundLibrary::load(SoundSample& sample) {
     auto clip = std::make_shared<AudioClip>();
     std::string error;
     const bool ok = source_->readSample(sample.name_, *clip, error);
+    if (ok) clip->loudness = meanLoudness(*clip);
     std::lock_guard<std::mutex> lock(mutex_);
     if (ok) {
         bytes_ += clip->data.size();

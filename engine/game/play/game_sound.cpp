@@ -7,6 +7,7 @@ namespace {
 
 constexpr uint64_t kVehicleOwner = 1ull << 42, kHumOwner = 1ull << 43;
 constexpr size_t kOthers = 3;
+constexpr uint64_t kOtherCars = 1ull << 48;  // owners of their sounds; not all of them are entities of the level
 
 // For levels without data to take sounds from.
 class NoSounds : public SoundSource {
@@ -158,7 +159,7 @@ void GameSound::update(float dt, Game& game) {
     for (Game::Car* c : cars) {
         auto it = std::find_if(others_.begin(), others_.end(), [&](const auto& o) { return o.first == c; });
         if (it == others_.end()) {
-            it = others_.emplace(others_.end(), c, std::make_unique<VehicleSound>(*system_, c->vehicle.spec(), (1ull << 44) + uint64_t(c->entity)));
+            it = others_.emplace(others_.end(), c, std::make_unique<VehicleSound>(*system_, c->vehicle.spec(), kOtherCars + ++carsHeard_));
             it->second->enter(c->vehicle);
         }
         it->second->update(c->vehicle, c->events, dt);
