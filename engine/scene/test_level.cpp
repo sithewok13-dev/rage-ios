@@ -296,11 +296,11 @@ Scene makeTestLevel() {
     glass.alphaMode = AlphaMode::Blend, glass.baseColor = {0.25f, 0.55f, 0.60f, 0.35f};
     mat(kLamp, "lamp", kNone, true).baseColor = {1.0f, 0.93f, 0.78f, 1};
     Material& shaft = mat(kShaft, "light shaft", kNone, true);
-    shaft.alphaMode = AlphaMode::Blend, shaft.twoSided = true, shaft.glow = 1, shaft.baseColor = {0.35f, 0.25f, 0.12f, 0.8f};
+    shaft.alphaMode = AlphaMode::Blend, shaft.twoSided = true, shaft.glow = 1, shaft.glare = Glare::Light, shaft.baseColor = {0.35f, 0.25f, 0.12f, 0.8f};
     shaft.nearFade = 0.3f, shaft.softDepth = 1.5f, shaft.edgeFade = true;
 
     Material& glow = mat(kGlow, "glow", glowTex, true);
-    glow.alphaMode = AlphaMode::Blend, glow.glow = 1, glow.nearFade = 0.2f, glow.softDepth = 1;
+    glow.alphaMode = AlphaMode::Blend, glow.glow = 1, glow.glare = Glare::Light, glow.nearFade = 0.2f, glow.softDepth = 1;
     Material& tint = mat(kTint, "tinted glass", kNone, true);
     tint.alphaMode = AlphaMode::Blend, tint.filter = true, tint.baseColor = {0.9f, 0.3f, 0.2f, 0.9f};
     const float T = 0.3f;  // wall thickness

@@ -214,8 +214,10 @@ private:
                     m.baseColor = {0.3f, 0.3f, 0.3f, 1};
                     look.material = addMaterial(m);
                 }
-                if (decl.program("addprogram") && decl.mainImage())
+                if (decl.program("addprogram") && decl.mainImage()) {
                     look.glow = imageMaterial(name + " glow", *decl.mainImage(), SurfaceBlend::Add, false, m.twoSided, false);
+                    if (look.glow != kNone) scene_.materials[look.glow].glare = glareOf(decl);
+                }
                 break;
             case MaterialKind::Images: {
                 const std::string* stage = decl.program("stageprogram");
@@ -255,6 +257,7 @@ private:
                 if (look.material == kNone) break;
                 Material& made = scene_.materials[look.material];
                 if (stage && startsWith(*stage, "eyehighquality")) made.unlit = false;  // they do not shine by themselves
+                if (made.alphaMode == AlphaMode::Blend && !made.filter && !sky) made.glare = glareOf(decl);
                 made.nearFade = state.nearFade, made.softDepth = state.softDepth, made.edgeFade = state.edgeFade;
                 // One that changes with time is an expression, and stays as it is.
                 if (float c[4]; decl.constant("color", c)) {
@@ -269,6 +272,18 @@ private:
             }
         }
         return look;
+    }
+
+    // Some programs draw what shines both into the picture and into the glare around it, others only into the latter:
+    // particles have those besides the one that shows them.
+    Glare glareOf(const MaterialDecl& decl) const {
+        RenderProg prog;
+        for (const char* slot : {"stageprogram", "addprogram"})
+            if (const std::string* name = decl.program(slot); name && programs_.resolve(*name, prog)) {
+                if (prog.stageSort == "sortemit") return Glare::Light;
+                if (prog.stageSort == "sortemitonly") return Glare::Particle;
+            }
+        return Glare::None;
     }
 
     // The material for everything that shows pages of one file in the same way, or kNone without the file.
@@ -299,7 +314,7 @@ private:
             m.name = file + (masked ? " masked" : "") + (twoSided ? " two-sided" : "") + (glows ? " added" : "");
             m.unlit = baked;
             m.alphaMode = glows ? AlphaMode::Blend : masked ? AlphaMode::Mask : AlphaMode::Opaque;
-            m.glow = glows ? 1 : 0;
+            m.glow = glows ? 1 : 0, m.glare = glows ? Glare::Light : Glare::None;
             m.twoSided = twoSided;
             m.virtualTexture = known->second;
             it->second = addMaterial(m);

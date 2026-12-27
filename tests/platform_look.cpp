@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "engine/render/effects.h"
+#include "engine/render/glare.h"
 #include "engine/render/look.h"
 #include "engine/render/particles.h"
 #include "engine/render/preview/software_renderer.h"
@@ -502,4 +503,44 @@ TEST(particle_numbers) {
     CHECK_NEAR(p.at(1, 0.5f), 20, 1e-5f);
     CHECK_NEAR(p.at(0, 1), 15, 1e-5f);
     CHECK_NEAR(p.sum(1, 0.5f), 15, 1e-5f);
+}
+
+TEST(what_shines_has_glare_around_it) {
+    // A small lamp before a black wall.
+    Scene s = cards(true, {0, 0, 0, 1});
+    Material m;
+    m.name = "lamp", m.unlit = true, m.alphaMode = AlphaMode::Blend, m.glow = 1, m.baseColor = {1, 0.2f, 0, 1};
+    s.materials.push_back(m);
+    card(s, {9, 0, 0}, 1, 1);
+    finalize(s);
+    RenderParams p = ahead();
+    p.width = p.height = 64;
+    s.environment.look.glare = 0.5f;
+    const Image without = renderSoftware(s, p);
+    CHECK(without.pixel(32, 32)[0] > 100 && without.pixel(32, 24)[0] == 0);
+    s.materials[1].glare = Glare::Light;
+    const Image with = renderSoftware(s, p);
+    CHECK(with.pixel(32, 24)[0] > 0 && with.pixel(32, 24)[0] < 128);
+    CHECK(with.pixel(32, 24)[0] > with.pixel(32, 24)[1] && with.pixel(32, 24)[2] == 0);  // in the lamp's colour
+    CHECK(with.pixel(32, 24)[0] >= with.pixel(32, 20)[0] && with.pixel(1, 1)[0] == 0);
+    // Particles by their own share, and none where the quality does not allow it.
+    s.materials[1].glare = Glare::Particle, s.environment.look.glareOfParticles = 0;
+    CHECK(renderSoftware(s, p).rgba == without.rgba);
+    s.materials[1].glare = Glare::Light, p.quality = RenderQuality::of(EffectLevel::Low), p.quality.grading = true;
+    CHECK(renderSoftware(s, p).rgba == without.rgba);
+    // Something in front of it hides it.
+    p.quality = {};
+    card(s, {5, 0, 0}, 20, 0);
+    finalize(s);
+    CHECK(renderSoftware(s, p).pixel(32, 24)[0] == 0 && renderSoftware(s, p).pixel(32, 32)[0] == 0);
+}
+
+TEST(glare_needs_sound_sizes) {
+    std::vector<uint8_t> px(3 * 5 * 4, 200);
+    std::vector<float> shine(3 * 5, 1.0f);
+    addGlare(px, shine, 3, 5, 0.1f);
+    CHECK(px[0] > 200);
+    const std::vector<uint8_t> before = px;
+    addGlare(px, shine, 0, 5, 1), addGlare(px, shine, 300, 500, 1), addGlare(px, {}, 3, 5, 1), addGlare(px, shine, 3, 5, 0);
+    CHECK(px == before);
 }

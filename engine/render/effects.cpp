@@ -398,7 +398,7 @@ void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material
                 if (alpha <= 0) continue;
             }
             const uint32_t quad = uint32_t(out.quads());
-            if (batches.empty() || batches.back().material != s.material) batches.push_back({s.material, quad, 0, s.material != kNone && materials[s.material].filter});
+            if (batches.empty() || batches.back().material != s.material) batches.push_back({s.material, quad, 0, s.material != kNone && materials[s.material].filter, 0, s.material != kNone ? materials[s.material].glare : Glare::None});
             const size_t row = s.over && pass == 0 ? size_t(std::sqrt(float(s.over->size())) + 0.5f) : 0;
             const bool lies = row > 1 && row * row == s.over->size();
             batches.back().count += lies ? uint32_t((row - 1) * (row - 1)) : 1;
@@ -443,7 +443,7 @@ void addGlows(const std::vector<Glow>& still, const std::vector<Glow>& moving, c
         const bool line = lengthSq(along) > 0;
         const Vec3 axis = normalize(along);
         const uint32_t quad = uint32_t(out.quads());
-        if (out.glows.empty() || out.glows.back().material != g.material) out.glows.push_back({g.material, quad, 0, false, m.softDepth});
+        if (out.glows.empty() || out.glows.back().material != g.material) out.glows.push_back({g.material, quad, 0, false, m.softDepth, m.glare});
         ++out.glows.back().count;
         for (int k = 0; k < 4; ++k) {
             const float side = k & 1 ? 1.0f : -1.0f;

@@ -7,6 +7,7 @@
 #include <thread>
 
 #include "engine/render/effects.h"
+#include "engine/render/glare.h"
 #include "engine/render/screen.h"
 #include "engine/scene/light_field.h"
 
@@ -93,6 +94,7 @@ struct RasterTriangle {
     float nearPlane, depthBase, depthScale;
     const DecodedTexture* sprite;  // null for ordinary surfaces
     float softDepth;
+    Glare glare;
 };
 
 DecodedTexture decode(const Texture& src) {
@@ -402,7 +404,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
     std::vector<RasterTriangle> tris;
     std::vector<ClipVertex> cv;
     auto addTriangle = [&](const ClipVertex in[3], float nearPlane, bool view, bool mirrored, bool twoSided, uint32_t material, Vec4 tint,
-                           const DecodedTexture* sprite, float softDepth) {
+                           const DecodedTexture* sprite, float softDepth, Glare glare) {
         ClipVertex poly[4];
         // Clip against the near plane only (w >= near); the rest is handled by the bounds.
         int n = 0;
@@ -463,7 +465,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
             t.nearPlane = nearPlane;
             t.depthBase = view ? kViewModelDepth : 0;
             t.depthScale = view ? 1 - kViewModelDepth : split ? kViewModelDepth : 1;
-            t.sprite = sprite, t.softDepth = softDepth;
+            t.sprite = sprite, t.softDepth = softDepth, t.glare = glare;
             tris.push_back(t);
         }
     };
@@ -479,7 +481,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         const float a[kAttribs] = {v.uv.x, v.uv.y, v.color.x, v.color.y, v.color.z, v.color.w, b.filter ? -1 : v.glow, 0, 0};
                         std::copy(a, a + kAttribs, in[k].a);
                     }
-                    addTriangle(in, p.nearPlane, false, false, true, 0, {1, 1, 1, 1}, texture, b.softDepth);
+                    addTriangle(in, p.nearPlane, false, false, true, 0, {1, 1, 1, 1}, texture, b.softDepth, b.glare);
                 }
         }
     };
@@ -528,7 +530,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
         for (uint32_t i = 0; i < item.indexCount; i += 3) {
             ClipVertex in[3];
             for (int k = 0; k < 3; ++k) in[k] = shadeVertex(mesh.indices[item.firstIndex + i + uint32_t(k)]);
-            addTriangle(in, nearPlane, item.view, item.mirrored, mat.twoSided, item.material, item.tint, nullptr, mat.softDepth);
+            addTriangle(in, nearPlane, item.view, item.mirrored, mat.twoSided, item.material, item.tint, nullptr, mat.softDepth, mat.glare);
         }
     }
     if (parts.size() == solidParts) addSprites(quads.decals);
@@ -551,6 +553,17 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
     auto finish = [&](Vec3 c, float depth, float glow, bool sky) { return finishColor(c, depth, glow, sky, terms); };
     std::vector<Vec3> color(size_t(W) * H, shaded ? finish(screenColor(env.skyColor), 0, 0, true) : env.skyColor);
     std::vector<float> depth(size_t(W) * H, 0.0f);
+    // What shines there, for the glare: what is drawn over it hides it, what shines adds to it.
+    const float glare = shaded && p.quality.glare ? glareStrength(look) : 0;
+    const bool glares = glare > 0 && std::any_of(tris.begin(), tris.end(), [](const RasterTriangle& t) { return t.glare != Glare::None; });
+    std::vector<float> shine(glares ? size_t(W) * size_t(H) : 0, 0.0f);
+    auto shineAt = [&](size_t at, float covers, Vec3 light, float alpha, Glare how, float w, bool sky) {
+        if (!glares) return;
+        shine[at] *= 1 - covers;
+        if (how == Glare::None) return;
+        const float left = shines(light * look.exposure, alpha, how, look.glareOfParticles) * (terms.fog && !sky ? fogLeft(look, w) : 1);
+        shine[at] = 1 - (1 - shine[at]) * (1 - left);
+    };
 
     // What Material::softDepth leaves of a surface. Where nothing was drawn, nothing is near.
     auto left = [](const RasterTriangle& t, float behind, float w) {
@@ -608,11 +621,12 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         c = {c.x * q.x, c.y * q.y, c.z * q.z, c.w * q.w};
                     }
                     if (t.sprite) {
-                        const float alpha = clampf(c.w * a[5], 0, 1) * left(t, depth[at], float(w));
+                        const float whole = clampf(c.w * a[5], 0, 1), alpha = whole * left(t, depth[at], float(w));
                         // Below 0: a filter, see filterFragment() in Shaders.metal.
                         const Vec3 one{1, 1, 1}, light = finish(Vec3{c.x * a[2], c.y * a[3], c.z * a[4]}, float(w), std::max(a[6], 0.0f), false);
                         color[at] = a[6] < -0.5f ? vmin(color[at] * (Vec3{c.x * a[2], c.y * a[3], c.z * a[4]} * alpha + one * (1 - alpha)), one)
                                                : vmin(color[at] * (1 - alpha * (1 - a[6])) + light * alpha, one);  // as in 8 bits per channel
+                        shineAt(at, a[6] < -0.5f ? 0 : alpha * (1 - a[6]), {c.x * a[2], c.y * a[3], c.z * a[4]}, whole, t.glare, float(w), false);
                         continue;
                     }
                     if (mat.water > 0 && shaded) {
@@ -622,6 +636,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         if (tex) place.texture = [&](Vec2 uv, float repeats) { return sample(*tex, uv.x, uv.y, std::log2(std::max(1e-6f, covers * repeats * float(tex->levels[0].w)))); };
                         const Vec4 q = shadeWater(mat, env, {a[6], a[7], a[8]}, p.eye, p.time, place);
                         color[at] = lerp(color[at], finish({q.x, q.y, q.z}, float(w), 0, false), q.w);
+                        shineAt(at, q.w, {}, 0, Glare::None, float(w), false);
                         continue;
                     }
                     if (shaded)
@@ -646,6 +661,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                     }
                     if (mat.alphaMode == AlphaMode::Blend && shaded) {
                         float alpha = clampf(c.w, 0, 1) * (mat.nearFade > 0 ? std::min(1.0f, float(w) * mat.nearFade) : 1.0f);
+                        const float whole = alpha;
                         alpha *= left(t, depth[at], float(w));
                         if (mat.edgeFade) {
                             // The back of a surface counts as its back even if it is two-sided.
@@ -654,9 +670,11 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         }
                         if (mat.filter) color[at] = vmin(color[at] * (Vec3{c.x, c.y, c.z} * alpha + Vec3{1, 1, 1} * (1 - alpha)), {1, 1, 1});
                         else color[at] = vmin(color[at] * (1 - alpha * (1 - mat.glow)) + rgb * alpha, {1, 1, 1});
+                        shineAt(at, mat.filter ? 0 : alpha * (1 - mat.glow), {c.x, c.y, c.z}, whole, mat.glare, float(w), mat.sky);
                     } else {
                         color[at] = rgb;
                         depth[at] = z;
+                        shineAt(at, 1, {}, 0, Glare::None, float(w), false);
                     }
                 }
             }
@@ -686,6 +704,16 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
             for (int c = 0; c < 3; ++c) px[c] = uint8_t((encoded ? sum[c] / float(ss * ss) : linearToSrgb(sum[c] / float(ss * ss))) * 255 + 0.5f);
             px[3] = 255;
         }
+    if (glares) {
+        std::vector<float> mean(size_t(p.width) * p.height);
+        for (size_t y = 0; y < p.height; ++y)
+            for (size_t x = 0; x < p.width; ++x) {
+                float sum = 0;
+                for (size_t k = 0; k < size_t(ss * ss); ++k) sum += shine[(y * size_t(ss) + k / size_t(ss)) * size_t(W) + x * size_t(ss) + k % size_t(ss)];
+                mean[y * p.width + x] = sum / float(ss * ss);
+            }
+        addGlare(out.rgba, mean, p.width, p.height, glare);
+    }
     if (shaded && p.dynamic && p.dynamic->screen.active()) finishScreen(out, s, p.dynamic->screen, threads);
     return out;
 }

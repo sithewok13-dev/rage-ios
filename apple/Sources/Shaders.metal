@@ -163,7 +163,33 @@ fragment ScenePixel sceneFragment(Varyings in [[stage_in]],
         c.a = saturate(c.a) * half(saturate(in.depth * mat.nearFade));
         return {half4(c.rgb * c.a, c.a * (1 - half(mat.glow))), in.depth};
     }
+    // The picture's alpha tells what shines: see engine/render/glare.h. A soft edge needs it to cover its share of the pixel.
+    if (!alphaMask || mat.softEdge < 0.5f) c.a = 1;
     return {c, in.depth};
+}
+
+// ---- The glare around what shines: engine/render/glare.h ------------------------------------------
+//
+// What shines is drawn once more, only into the alpha of the picture.
+
+static half shining(half3 c, half alpha, float depth, float sky, constant FrameUniforms& frame) {
+    float left = saturate(float(max3(c.r, c.g, c.b)) * frame.fogColor.w) * saturate(float(alpha));
+    if (frame.fog.z > 0 && sky < 0.5f) left *= exp2(-clamp(depth - frame.fog.x, 0.0f, frame.fog.y) * frame.fog.z);
+    return half(left);
+}
+
+fragment half4 shineFragment(Varyings in [[stage_in]],
+                             constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                             constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                             texture2d<half> albedo [[texture(TextureAlbedo), function_constant(plainTextured)]],
+                             texture2d<uint> table [[texture(TexturePageTable), function_constant(virtualTextured)]],
+                             texture2d_array<half> pool [[texture(TexturePagePool), function_constant(virtualTextured)]],
+                             sampler repeating [[sampler(SamplerRepeat)]], sampler pages [[sampler(SamplerPages)]]) {
+    half4 c = half4(mat.baseColor) * in.color;
+    if (virtualTextured) c *= sampleVirtual(in.uv, frame, mat, table, pool, pages);
+    else c *= albedo.sample(repeating, in.uv);
+    c.a = saturate(c.a) * half(saturate(in.depth * mat.nearFade));
+    return half4(0, 0, 0, saturate(shining(c.rgb, c.a, in.depth, mat.sky, frame) * half(mat.shines)));
 }
 
 // ---- Light in the air, and other blended surfaces with softDepth or edgeFade ------------------------
@@ -300,6 +326,13 @@ fragment half4 glowFragmentTwoPasses(SpriteVaryings in [[stage_in]], uint sample
     return glow(in, behind.read(uint2(in.position.xy), sample).r, frame, softDepth, picture, repeating);
 }
 
+fragment half4 shineSpriteFragment(SpriteVaryings in [[stage_in]], constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                                   constant float& shines [[buffer(BufferMaterial)]],
+                                   texture2d<float> picture [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
+    const float4 c = picture.sample(repeating, in.uv) * in.color;
+    return half4(0, 0, 0, saturate(shining(half3(c.rgb), half(saturate(c.a)), in.depth, 0.0f, frame) * half(shines)));
+}
+
 // For decals that multiply what is behind them (Material::filter): source times what is there, plus what is there
 // times one minus alpha.
 fragment float4 filterFragment(SpriteVaryings in [[stage_in]], texture2d<float> picture [[texture(TextureAlbedo)]],
@@ -336,8 +369,29 @@ vertex ScreenVaryings screenVertex(uint vid [[vertex_id]]) {
     return out;
 }
 
+// Makes a small picture of what shines, as addGlare() in engine/render/glare.cpp does: 16 pixels become one.
+fragment float4 glareFragment(ScreenVaryings in [[stage_in]], constant GlareUniforms& g [[buffer(BufferMaterial)]],
+                              texture2d<float> scene [[texture(TextureScene)]]) {
+    const int2 last = int2(scene.get_width(), scene.get_height()) - 1, from = int2(in.position.xy) * 4;
+    float3 sum = 0;
+    for (int i = 0; i < 16; ++i) {
+        const float4 c = scene.read(uint2(min(from + int2(i & 3, i >> 2), last)));
+        sum += c.rgb * ((1 - c.a) / max(max3(c.r, c.g, c.b), 1.0f / 255));
+    }
+    return float4(sum / 16, 1);
+}
+
+fragment float4 glareBlurFragment(ScreenVaryings in [[stage_in]], constant GlareUniforms& g [[buffer(BufferMaterial)]],
+                                  texture2d<float> glare [[texture(TextureScene)]]) {
+    const float bell[8] = {0.134598f, 0.127325f, 0.107778f, 0.081638f, 0.055335f, 0.033562f, 0.018216f, 0.008847f};  // kGlareBell
+    float3 sum = glare.sample(clamped, in.at, level(0)).rgb * bell[0];
+    for (int i = 1; i < 8; ++i)
+        sum += (glare.sample(clamped, in.at + g.step * float(i), level(0)).rgb + glare.sample(clamped, in.at - g.step * float(i), level(0)).rgb) * bell[i];
+    return float4(sum, 1);
+}
+
 fragment float4 screenFragment(ScreenVaryings in [[stage_in]], constant ScreenUniforms& e [[buffer(BufferMaterial)]],
-                               texture2d<float> scene [[texture(TextureScene)]]) {
+                               texture2d<float> scene [[texture(TextureScene)]], texture2d<float> glare [[texture(TextureGlare)]]) {
     const float2 off = in.at * 2 - 1, apart = e.places.xy * saturate(0.8f - off * off), one = in.at + apart;
     float3 c = scene.sample(clamped, one, level(e.levels.x)).rgb;
     if (e.levels.y > 0 && e.levels.z > 0) {
@@ -353,6 +407,7 @@ fragment float4 screenFragment(ScreenVaryings in [[stage_in]], constant ScreenUn
         c = mix(c, sum, sqrt(saturate(saturate(dot(sum, float3(0.33f, 0.59f, 0.11f))) * e.levels.z)));
     }
     if (any(e.places.xy != 0)) c = mix(c, scene.sample(clamped, in.at - apart, level(e.levels.x)).rgb, 0.5f);
+    if (e.glare.x > 0) c = min(c + glare.sample(clamped, in.at, level(0)).rgb * e.glare.x, 1.0f);
     c = mix(c, float3(dot(c, float3(0.33f, 0.59f, 0.11f))), e.levels.w);
     return float4(c, 1);
 }

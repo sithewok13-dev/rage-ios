@@ -61,6 +61,8 @@ bool parseLook(std::string_view text, Look& look, std::vector<std::string>& pare
         else if (key == "fogscale") look.fogDensity = std::max(0.0f, v[0]);
         else if (key == "fogstart") look.fogStart = v[0];
         else if (key == "fogend") look.fogEnd = std::max(0.0f, v[0]);
+        else if (key == "glarescale") look.glare = clampf(v[0], 0, 8);
+        else if (key == "glareprescale") look.glareOfParticles = clampf(v[0], 0, 8);
         else if (key == "cbshadow") g.shadow = all;
         else if (key == "cbmidtone") g.midtone = all;
         else if (key == "cbhighlight") g.highlight = all;

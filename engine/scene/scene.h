@@ -144,6 +144,8 @@ struct Look {
     Vec3 fogColor{0.5f, 0.5f, 0.5f};  // screen space
     float fogDensity = 0;             // what is behind it halves every 1 / fogDensity units
     float fogStart = 0, fogEnd = 1e6f;
+    float glare = 0.3f;               // around what shines: engine/render/glare.h
+    float glareOfParticles = 1;       // how much of the light of particles goes into it
     float blendTime = 2.2f;           // seconds, when coming in from another one
     Grading grading;
 };
@@ -307,6 +309,8 @@ public:
 // ---- Materials ------------------------------------------------------------------------------
 
 enum class AlphaMode : uint8_t { Opaque, Mask, Blend };
+// Whether a surface shines, so that there is glare around it (engine/render/glare.h). Blend only.
+enum class Glare : uint8_t { None, Light, Particle };
 
 struct Material {
     std::string name;
@@ -323,6 +327,7 @@ struct Material {
     float softDepth = 0;             // Blend only: fades out on the last units in front of what is solid; 0: never
     bool edgeFade = false;           // Blend only: thinner the more it is seen from the side, and nothing from behind
     bool filter = false;             // Blend only: multiplies what is behind with its colour, as far as its alpha says
+    Glare glare = Glare::None;
     bool sky = false;                // neither fog nor the light around it changes it
 
     uint32_t virtualTexture = kNone;  // index into Scene::virtualTextures; replaces albedoTexture

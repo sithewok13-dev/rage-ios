@@ -89,6 +89,7 @@ Look mix(const Look& a, const Look& b, float t) {
     r.fogColor = a.fogDensity <= 0 ? b.fogColor : b.fogDensity <= 0 ? a.fogColor : lerp(a.fogColor, b.fogColor, t);
     r.fogDensity = lerpf(a.fogDensity, b.fogDensity, t);
     r.fogStart = lerpf(a.fogStart, b.fogStart, t), r.fogEnd = lerpf(a.fogEnd, b.fogEnd, t);
+    r.glare = lerpf(a.glare, b.glare, t), r.glareOfParticles = lerpf(a.glareOfParticles, b.glareOfParticles, t);
     Grading& g = r.grading;
     const Grading &x = a.grading, &y = b.grading;
     g.desaturate = lerpf(x.desaturate, y.desaturate, t), g.brightness = lerpf(x.brightness, y.brightness, t);
@@ -136,7 +137,7 @@ RenderQuality RenderQuality::of(EffectLevel level) {
     q.particles = level == EffectLevel::Medium ? 250 : 100;
     q.particleSize = level == EffectLevel::Medium ? 0.8f : 0.5f;
     q.marks = level == EffectLevel::Medium ? 48 : 24;
-    if (level == EffectLevel::Low) q.shadows = false, q.grading = false;
+    if (level == EffectLevel::Low) q.shadows = false, q.grading = false, q.glare = false;
     return q;
 }
 

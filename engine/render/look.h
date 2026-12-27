@@ -30,6 +30,7 @@ enum class EffectLevel : uint8_t { Low, Medium, High };
 struct RenderQuality {
     bool grading = true;          // colour settings of the level; some twenty instructions for every pixel
     bool fog = true;
+    bool glare = true;            // around what shines; three small passes and one over the screen while there is any
     bool shadows = true;          // the soft ones under what moves
     uint32_t particles = 500;     // most sprites in a frame
     float particleSize = 1;       // sprites covering more than this share of the screen's height are left out

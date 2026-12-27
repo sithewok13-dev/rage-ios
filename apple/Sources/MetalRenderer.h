@@ -16,6 +16,7 @@
 #include "engine/render/effects.h"
 #include "engine/render/occlusion.h"
 #include "engine/render/frame_times.h"
+#include "engine/render/glare.h"
 #include "engine/render/look.h"
 #include "engine/render/page_streamer.h"
 #include "engine/render/screen.h"
@@ -184,6 +185,8 @@ private:
     // Lets the pass draw into a texture instead, if there is something to do on the way to the screen. Returns where
     // that goes with encodeScreen(); nil: the pass draws to the screen itself.
     id<MTLTexture> takeAside(MTLRenderPassDescriptor* pass, const rage::DynamicFrame* dynamic, NSUInteger width, NSUInteger height);
+    bool glareInView(const GpuScene& scene) const;
+    void encodeGlare(id<MTLCommandBuffer> cmd);  // from aside_ into glare_[0]; without memory glareStrength_ becomes 0
     void encodeScreen(id<MTLCommandBuffer> cmd, id<MTLTexture> target, const GpuScene& scene, const rage::ScreenEffects& effects);
     void finish(id<MTLCommandBuffer> cmd, const std::shared_ptr<GpuScene>& scene);
     id<MTLTexture> uploadTexture(const rage::Texture& t, id<MTLBlitCommandEncoder> blit, id<MTLBuffer> staging,
@@ -205,6 +208,10 @@ private:
     id<MTLTexture> spare_, color_, depth_;  // only for two passes
     // For ScreenEffects. Without them, or once they failed, everything else is drawn all the same.
     id<MTLRenderPipelineState> screenPipeline_, screenPicturePipeline_;
+    // For the glare around what shines, which needs the two above. Without them there is none.
+    id<MTLRenderPipelineState> shinePipelines_[2][2], shineSpritePipeline_, glarePipeline_, glareBlurPipeline_;  // the first by virtual texture, skin
+    id<MTLTexture> glare_[2];
+    float glareStrength_ = 0, particlesShine_ = 1;  // in this frame; 0: nothing that shines is in view
     id<MTLTexture> aside_;
     uint32_t asideUnused_ = 0;  // frames
     bool screenUsed_ = false;   // in this frame

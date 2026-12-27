@@ -133,9 +133,14 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
             d.colorAttachments[0].blendingEnabled = YES;
             d.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorOne;  // the shader multiplies
             d.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
-            d.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorZero;
+            d.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorOneMinusDestinationAlpha;  // hides what shines behind: glare.h
             d.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOne;
             d.colorAttachments[1].writeMask = MTLColorWriteMaskNone;
+        }
+        if (softEdge) {  // its alpha says how much of a pixel is covered, not what shines
+            d.colorAttachments[0].blendingEnabled = YES;
+            d.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorZero;
+            d.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOne;
         }
         d.colorAttachments[1].pixelFormat = kBehindFormat;
         return [device newRenderPipelineStateWithDescriptor:d error:&e];
@@ -161,7 +166,8 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
         d.colorAttachments[0].blendingEnabled = YES;
         d.colorAttachments[0].sourceRGBBlendFactor = source;
         d.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
-        d.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorZero;
+        // As above, but a filter hides nothing.
+        d.colorAttachments[0].sourceAlphaBlendFactor = source == MTLBlendFactorDestinationColor ? MTLBlendFactorZero : MTLBlendFactorOneMinusDestinationAlpha;
         d.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOne;
         d.colorAttachments[1].pixelFormat = kBehindFormat;
         d.colorAttachments[1].writeMask = MTLColorWriteMaskNone;
@@ -219,6 +225,29 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
     };
     r->screenPipeline_ = onScreen(@"screenVertex", @"screenFragment", false);
     r->screenPicturePipeline_ = onScreen(@"screenPictureVertex", @"screenPictureFragment", true);
+    r->glarePipeline_ = onScreen(@"screenVertex", @"glareFragment", false);
+    r->glareBlurPipeline_ = onScreen(@"screenVertex", @"glareBlurFragment", false);
+    auto shine = [&](id<MTLFunction> vertex, id<MTLFunction> fragment) -> id<MTLRenderPipelineState> {
+        if (!vertex || !fragment) return nil;
+        MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
+        d.vertexFunction = vertex, d.fragmentFunction = fragment;
+        d.rasterSampleCount = kSamples;
+        d.depthAttachmentPixelFormat = kDepthFormat;
+        d.colorAttachments[0].pixelFormat = kColorFormat;
+        d.colorAttachments[0].writeMask = MTLColorWriteMaskAlpha;
+        d.colorAttachments[0].blendingEnabled = YES;
+        d.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorZero;
+        d.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+        d.colorAttachments[1].pixelFormat = kBehindFormat;
+        d.colorAttachments[1].writeMask = MTLColorWriteMaskNone;
+        return [device newRenderPipelineStateWithDescriptor:d error:&e];
+    };
+    for (int isVirtual = 0; isVirtual < 2; ++isVirtual)
+        for (int skinned = 0; skinned < 2; ++skinned)
+            r->shinePipelines_[isVirtual][skinned] = shine(function(@"sceneVertex", false, false, skinned, false), function(@"shineFragment", false, isVirtual, false, true));
+    r->shineSpritePipeline_ = shine(spriteVertex, [lib newFunctionWithName:@"shineSpriteFragment"]);
+    if (!r->shinePipelines_[0][0] || !r->shinePipelines_[0][1] || !r->shinePipelines_[1][0] || !r->shinePipelines_[1][1] || !r->shineSpritePipeline_ || !r->glareBlurPipeline_)
+        r->glarePipeline_ = nil;
 
     MTLDepthStencilDescriptor* ds = [MTLDepthStencilDescriptor new];
     ds.depthCompareFunction = MTLCompareFunctionGreater;  // reversed depth
@@ -696,12 +725,13 @@ struct MetalRenderer::Pass {
     int mirrored = -1;
     id<MTLRenderPipelineState> pipeline = nil;
 
-    void bind(uint32_t index, uint32_t meshIndex, bool mirror, bool skinned) {
+    // `shine`: what it adds to the glare instead of the surface itself.
+    void bind(uint32_t index, uint32_t meshIndex, bool mirror, bool skinned, bool shine = false) {
         const Material& m = g.materials[index];
         const bool isVirtual = m.virtualTexture != kNone;
         const bool fades = m.alphaMode == AlphaMode::Blend && (m.softDepth > 0 || m.edgeFade) && !isVirtual && !skinned;
         const bool softEdge = m.softEdge && m.alphaMode == AlphaMode::Mask && !isVirtual && !skinned && r.softEdgePipeline_;
-        id<MTLRenderPipelineState> wanted = feedback ? r.feedbackPipeline_ : m.water > 0 ? r.waterPipeline_ : m.filter && m.alphaMode == AlphaMode::Blend && !isVirtual ? r.tintPipelines_[skinned] : fades ? r.fadePipelines_[r.twoPasses_] : softEdge ? r.softEdgePipeline_ : r.pipelines_[int(m.alphaMode)][isVirtual][skinned];
+        id<MTLRenderPipelineState> wanted = feedback ? r.feedbackPipeline_ : shine ? r.shinePipelines_[isVirtual][skinned] : m.water > 0 ? r.waterPipeline_ : m.filter && m.alphaMode == AlphaMode::Blend && !isVirtual ? r.tintPipelines_[skinned] : fades ? r.fadePipelines_[r.twoPasses_] : softEdge ? r.softEdgePipeline_ : r.pipelines_[int(m.alphaMode)][isVirtual][skinned];
         if (wanted != pipeline) [enc setRenderPipelineState:pipeline = wanted];
         if (index != material) {
             material = index;
@@ -711,6 +741,7 @@ struct MetalRenderer::Pass {
             u.alphaCutoff = softEdge ? 0.02f : m.alphaCutoff, u.lit = m.unlit ? 0 : 1, u.twoSided = m.twoSided ? 1 : 0;
             u.vertexScale = m.litByVertex ? kBakedScale : 1, u.glow = m.glow, u.sky = m.sky ? 1 : 0, u.nearFade = m.nearFade > 0 ? m.nearFade : 1e9f;
             u.softDepth = m.softDepth, u.edgeFade = m.edgeFade ? 1 : 0, u.textured = m.albedoTexture != kNone ? 1 : 0;
+            u.shines = m.glare == Glare::Particle ? r.particlesShine_ : m.glare == Glare::Light ? 1 : 0, u.softEdge = softEdge ? 1 : 0;
             if (isVirtual) {
                 const VirtualTextureInfo& v = g.streamer->info(m.virtualTexture);
                 const uint32_t pool = g.streamer->poolOf(m.virtualTexture);
@@ -764,6 +795,11 @@ struct MetalRenderer::Pass {
             if (wanted != pipeline) [enc setRenderPipelineState:pipeline = wanted];
             if (b.softDepth > 0) [enc setFragmentBytes:&b.softDepth length:sizeof(float) atIndex:BufferMaterial];
             [enc setFragmentTexture:b.material == kNone ? r.effects_ : g.textures[g.materials[b.material].albedoTexture] atIndex:TextureAlbedo];
+            [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:NSUInteger(b.first) * 6 vertexCount:NSUInteger(b.count) * 6];
+            if (b.glare == Glare::None || !(r.glareStrength_ > 0)) continue;
+            const float shines = b.glare == Glare::Particle ? r.particlesShine_ : 1;
+            [enc setRenderPipelineState:pipeline = r.shineSpritePipeline_];
+            [enc setFragmentBytes:&shines length:sizeof(shines) atIndex:BufferMaterial];
             [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:NSUInteger(b.first) * 6 vertexCount:NSUInteger(b.count) * 6];
         }
         material = mesh = kNone;
@@ -819,6 +855,20 @@ void MetalRenderer::showPictures(GpuScene& g, const DynamicFrame* dynamic) {
         g.textures[p.texture] = copy;
         film.stamp = p.stamp, film.shown = true;
     }
+}
+
+// Whether anything in view shines. After buildSprites().
+bool MetalRenderer::glareInView(const GpuScene& g) const {
+    const auto shines = [&](uint32_t material) { return g.materials[material].glare != Glare::None; };
+    for (uint32_t i : visible_.blended)
+        if (shines(g.draws.items()[i].material)) return true;
+    for (const auto* draws : {&g.dynamic.blended, &g.dynamic.viewBlended})
+        for (const DynamicDraw& d : *draws)
+            if (shines(d.material)) return true;
+    for (const auto* batches : {&sprites_.decals, &sprites_.glows, &sprites_.sprites})
+        for (const SpriteBatch& b : *batches)
+            if (b.glare != Glare::None) return true;
+    return false;
 }
 
 // Decides what is visible and writes the frame's uniforms.
@@ -878,6 +928,10 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
     Look look = g.look.update(env, cam.eye, cam.time, dynamic);
     if (dynamic && dynamic->screen.lookShare > 0) look = mix(look, dynamic->screen.look, std::min(dynamic->screen.lookShare, 1.0f));
     const FinishTerms f = finishTerms(look, quality_);
+    // It needs a way to the screen that is not tried before the picture itself has been seen to work.
+    const bool way = glarePipeline_ && screenPipeline_ && screenPicturePipeline_ && !shared_->screenFailed && (twoPasses_ || shared_->onePassWorked);
+    glareStrength_ = quality_.glare && way && glareInView(g) ? glareStrength(look) : 0;
+    particlesShine_ = clampf(look.glareOfParticles, 0, 8);
     u.fogColor = v4(f.look.fogColor, f.look.exposure);
     u.fog = simd_make_float4(f.look.fogStart, std::max(0.0f, f.look.fogEnd), f.fog ? f.look.fogDensity : 0, f.graded ? 1 : 0);
     const GradingTerms& t = f.grading;
@@ -1010,6 +1064,10 @@ void MetalRenderer::encodeScene(id<MTLCommandBuffer> cmd, MTLRenderPassDescripto
         pass.bind(d.material, d.mesh, d.mirrored, d.skinned);
         pass.draw(d.firstIndex, d.indexCount, still + d.instance, 1);
         count(d.indexCount, 1);
+        if (!(glareStrength_ > 0) || g.materials[d.material].glare == Glare::None) return;
+        pass.bind(d.material, d.mesh, d.mirrored, d.skinned, true);
+        pass.draw(d.firstIndex, d.indexCount, still + d.instance, 1);
+        count(d.indexCount, 1);
     };
     auto viewport = [&](double from, double to) { [pass.enc setViewport:{0, 0, double(width), double(height), from, to}]; };
     const bool viewModels = !moving.viewSolid.empty() || !moving.viewBlended.empty();
@@ -1055,6 +1113,10 @@ void MetalRenderer::encodeScene(id<MTLCommandBuffer> cmd, MTLRenderPassDescripto
         const DrawItem& item = items[b.index];
         pass.bind(item.material, item.mesh, item.mirrored, false);
         pass.draw(item.firstIndex, item.indexCount, next++, 1);
+        count(item.indexCount, 1);
+        if (!(glareStrength_ > 0) || g.materials[item.material].glare == Glare::None) continue;
+        pass.bind(item.material, item.mesh, item.mirrored, false, true);
+        pass.draw(item.firstIndex, item.indexCount, next - 1, 1);
         count(item.indexCount, 1);
     }
     drawSprites(sprites_.glows);
@@ -1199,8 +1261,8 @@ void MetalRenderer::attachBehind(MTLRenderPassDescriptor* pass, NSUInteger width
 
 id<MTLTexture> MetalRenderer::takeAside(MTLRenderPassDescriptor* pass, const DynamicFrame* dynamic, NSUInteger width, NSUInteger height) {
     screenUsed_ = false;
-    if (!dynamic || !dynamic->screen.active() || !screenPipeline_ || !screenPicturePipeline_ || shared_->screenFailed) {
-        if (aside_ && ++asideUnused_ > 1800) aside_ = nil;  // up to 16 MB
+    if (!((dynamic && dynamic->screen.active()) || glareStrength_ > 0) || !screenPipeline_ || !screenPicturePipeline_ || shared_->screenFailed) {
+        if (aside_ && ++asideUnused_ > 1800) aside_ = glare_[0] = glare_[1] = nil;  // up to 17 MB
         return nil;
     }
     id<MTLTexture> target = pass.colorAttachments[0].resolveTexture;
@@ -1216,7 +1278,41 @@ id<MTLTexture> MetalRenderer::takeAside(MTLRenderPassDescriptor* pass, const Dyn
     return target;
 }
 
+void MetalRenderer::encodeGlare(id<MTLCommandBuffer> cmd) {
+    const NSUInteger w = glareSide(uint32_t(aside_.width)), h = glareSide(uint32_t(aside_.height));
+    for (id<MTLTexture> __strong& t : glare_) {
+        if (t && t.width == w && t.height == h) continue;
+        MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:kColorFormat width:w height:h mipmapped:NO];
+        d.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead, d.storageMode = MTLStorageModePrivate;
+        t = [device_ newTextureWithDescriptor:d];
+    }
+    if (!glare_[0] || !glare_[1]) {
+        glareStrength_ = 0;
+        return;
+    }
+    const auto step = [&](id<MTLRenderPipelineState> pipeline, id<MTLTexture> from, id<MTLTexture> to, float x, float y) {
+        MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
+        pass.colorAttachments[0].texture = to;
+        pass.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+        pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+        id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:pass];
+        GlareUniforms u{};
+        u.step = simd_make_float2(x, y);
+        [enc setRenderPipelineState:pipeline];
+        [enc setFragmentTexture:from atIndex:TextureScene];
+        [enc setFragmentBytes:&u length:sizeof(u) atIndex:BufferMaterial];
+        [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+        [enc endEncoding];
+        ++stats_.drawCalls;
+    };
+    const float apart = glareStep(uint32_t(h));
+    step(glarePipeline_, aside_, glare_[0], 0, 0);
+    step(glareBlurPipeline_, glare_[0], glare_[1], apart / float(w), 0);
+    step(glareBlurPipeline_, glare_[1], glare_[0], 0, apart / float(h));
+}
+
 void MetalRenderer::encodeScreen(id<MTLCommandBuffer> cmd, id<MTLTexture> target, const GpuScene& g, const ScreenEffects& e) {
+    if (glareStrength_ > 0) encodeGlare(cmd);
     const float most = float(aside_.mipmapLevelCount - 1), blur = clampf(e.blur, 0, most);
     if (blur > 0.01f) {
         id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
@@ -1232,7 +1328,9 @@ void MetalRenderer::encodeScreen(id<MTLCommandBuffer> cmd, id<MTLTexture> target
     u.levels = simd_make_float4(blur, e.radialReach, e.radialShare, clampf(e.drained, 0, 1));
     u.places = simd_make_float4(e.doubleVision.x, e.doubleVision.y, e.radialAt.x, e.radialAt.y);
     [enc setRenderPipelineState:screenPipeline_];
+    u.glare = simd_make_float4(glareStrength_, 0, 0, 0);
     [enc setFragmentTexture:aside_ atIndex:TextureScene];
+    [enc setFragmentTexture:glareStrength_ > 0 ? glare_[0] : white_ atIndex:TextureGlare];
     [enc setFragmentBytes:&u length:sizeof(u) atIndex:BufferMaterial];
     [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
     ++stats_.drawCalls;
@@ -1283,7 +1381,7 @@ void MetalRenderer::draw(MTKView* view, const std::shared_ptr<GpuScene>& scene, 
     if (scene) {
         id<MTLTexture> screen = takeAside(pass, dynamic, width, height);
         encodeScene(cmd, pass, *scene, dynamic, width, height, slot);
-        if (screen) encodeScreen(cmd, screen, *scene, dynamic->screen);
+        if (screen) encodeScreen(cmd, screen, *scene, dynamic ? dynamic->screen : ScreenEffects());
     }
     if (!scene) [[cmd renderCommandEncoderWithDescriptor:pass] endEncoding];
     [cmd presentDrawable:drawable];
@@ -1324,7 +1422,7 @@ std::vector<uint8_t> MetalRenderer::capture(const std::shared_ptr<GpuScene>& sce
     streamPages(cmd, *scene, dynamic, height, camera.fovY, slot);
     id<MTLTexture> screen = takeAside(pass, dynamic, width, height);
     encodeScene(cmd, pass, *scene, dynamic, width, height, slot);
-    if (screen) encodeScreen(cmd, screen, *scene, dynamic->screen);
+    if (screen) encodeScreen(cmd, screen, *scene, dynamic ? dynamic->screen : ScreenEffects());
     id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
     [blit copyFromTexture:resolved
                      sourceSlice:0
