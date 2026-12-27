@@ -2359,15 +2359,21 @@ int main(int argc, char** argv) {
                 if (!s.game->playerAlive()) {
                     // Shot before the door: that leads back a bit, and the arrow here again.
                     std::printf("%8.2f  died at the door\n", s.time());
-                    while (!s.game->playerAlive()) s.step({});
+                    while (!s.game->playerAlive() && !s.game->leaving()) s.step({});
                     run(0.6f, {});
                     for (const double tired = s.time() + 120; !atGoal() && s.game->playerAlive() && s.time() < tired;) along(true);
                     end = s.time() + 10;
                     continue;
                 }
                 if (s.campaign->story().leaving()) run(0.1f, {});
-                else if (Screen* garage = s.game->screen()) garage->page({874, 402}), garage->press("do leave"), run(0.2f, {});  // drive out
-                else if (transitionAt(s.game->world(), s.game->playerFeet(), s.game->yaw()) != kNoEntity) press(&GameInput::use);
+                else if (Screen* garage = s.game->screen()) {
+                    // Drive out; and what has come up meanwhile, such as the end of a round, is only closed.
+                    bool leads = false;
+                    for (const Widget& w : garage->page({874, 402}).widgets) leads |= w.id == "do leave" && w.enabled;
+                    if (leads) garage->press("do leave");
+                    else garage->press("close");
+                    run(0.2f, {});
+                } else if (transitionAt(s.game->world(), s.game->playerFeet(), s.game->yaw()) != kNoEntity) press(&GameInput::use);
                 else if (s.time() > end - 7 && s.time() < end - 3 && s.game->hud().way && !s.game->driving()) along(false);  // to the very end of the marks, and looks about again there
                 else {
                     GameInput in;
