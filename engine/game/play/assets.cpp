@@ -211,6 +211,22 @@ void GameAssets::bind(Scene& scene) {
         for (size_t i = 0; i < scene.textures.size() && screens[n] == kNone; ++i)
             if (scene.textures[i].name == "_video" + std::to_string(n)) screens[n] = uint32_t(i);
     }
+    screenPlaces.clear();
+    const auto findScreens = [&](uint32_t mesh, const Mat4& transform, bool moves) {
+        const Mesh& m = scene.meshes[mesh];
+        for (const Submesh& u : m.submeshes) {
+            const uint32_t texture = u.material < scene.materials.size() ? scene.materials[u.material].albedoTexture : kNone;
+            const auto n = std::find(screens.begin(), screens.end(), texture);
+            if (texture == kNone || n == screens.end()) continue;
+            Aabb box;
+            for (size_t i = u.firstIndex; i < size_t(u.firstIndex) + u.indexCount && i < m.indices.size(); ++i) box.add(m.vertices[m.indices[i]].position);
+            if (!box.valid()) continue;
+            box = transformAabb(transform, box);
+            screenPlaces.push_back({size_t(n - screens.begin()), (box.min + box.max) * 0.5f, moves ? 1e9f : length(box.max - box.min) * 0.5f});
+        }
+    };
+    for (const Instance& i : scene.instances) findScreens(i.mesh, i.transform, false);
+    for (const SceneObject& o : scene.objects) findScreens(o.mesh, o.transform, true);
     effects = addEffects(scene);
     particles.bind(scene);
     senses.images.bind(scene);
