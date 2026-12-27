@@ -42,7 +42,7 @@ void Game::arm() {
     held_ = spare_ = nullptr;
     handsPlayer_ = heldPlayer_ = ClipPlayer();
     gun_ = Gun();
-    flying_.clear(), launched_.clear();
+    flying_.clear(), launched_.clear(), trails_.clear();
     switchTo_.clear(), throwing_.clear();
     switchFor_ = blowFor_ = blowAt_ = throwFor_ = throwAt_ = 0, grenadeWait_ = 8;
     combatHeld_ = thrown_ = false;

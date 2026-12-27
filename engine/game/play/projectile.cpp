@@ -311,6 +311,7 @@ void Projectile::trail(Game& game) {
     const Vec3 dir = normalize(velocity_, {1, 0, 0});
     switch (def_.trail) {
     case ProjectileDef::Trail::Smoke:
+        if (game.trails().knows(game.assets().effectDecls, game.assets().particles, def_.fxDecl)) break;  // see stepDart
         if (steps_ % 2 == 0) game.puff(at_ - dir * 14, Vec3{game.looks(-6, 6), game.looks(-6, 6), game.looks(4, 16)}, 22, {0.75f, 0.73f, 0.7f, 0.35f}, 0.7f);
         break;
     case ProjectileDef::Trail::Fuse:
@@ -432,6 +433,7 @@ bool Projectile::stepDart(Game& game, float dt) {
     }
     game.strikeThings(at_, end, def_.damage, def_.damageDecl, thrower_);
     flown_ += length(end - at_);
+    if (smokes()) game.trails().moved(def_.fxDecl, way_, at_, end, dt, game.looks(0, 1));
     at_ = end;
     if (stopped) {
         if (dot(dir, wall.normal) > 0) wall.normal = wall.normal * -1.f;

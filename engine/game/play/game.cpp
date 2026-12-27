@@ -726,6 +726,7 @@ void Game::step(const GameInput& input) {
         b->step(*this, kStep);
         fighting += b->threatens();
     }
+    trails_.step(kStep);
     fliesNow_ = true;
     for (size_t i = 0; i < flying_.size();) {
         if (flying_[i].step(*this, kStep)) ++i;
@@ -1288,7 +1289,7 @@ void Game::noise(Vec3 at, float radius, const Bandit* by) {
 
 void Game::clearFlying() {
     for (const Projectile& p : flying_) silence(p.soundOwner());
-    flying_.clear();
+    flying_.clear(), trails_.clear();
 }
 
 // Levels shut gates behind the player for good. If he falls in the fight that follows, the last quiet place is on the
@@ -2082,7 +2083,11 @@ void Game::draw(DynamicFrame& frame) {
         if (p.there && (!car_ || p.entity != car_->entity) && lengthSq(p.car->vehicle.position() - view().eye) < kParkedSeen * kParkedSeen) p.car->kind->model.draw(p.car->vehicle, 1, false, frame);
 
     if (wayKnown_ && !director_ && !film_.running && playerAlive() && !(people_ && people_->offer())) guide_.draw(frame, assets_.effects.glow, view().eye, waveSeconds()), markMan(frame);
-    for (const Projectile& p : flying_) p.draw(frame, assets_, ahead_);
+    for (const Projectile& p : flying_) {
+        p.draw(frame, assets_, ahead_);
+        if (p.smokes()) p.drawTrail(trails_, frame, ahead_);
+    }
+    trails_.drawSmoke(view().eye, ahead_ * kStep, frame);
     for (const auto& p : parts_) p->draw(*this, frame, ahead_);
     drawShadows(frame, standing, people);
     const size_t before = frame.sprites.size();
@@ -2100,7 +2105,7 @@ void Game::draw(DynamicFrame& frame) {
     };
     if (m.glow != kNone) {
         for (const Projectile& p : flying_)
-            if (p.def().lightSize > 0) sprite(p.drawnAt(ahead_), p.def().lightSize, p.def().light), sprite(p.drawnAt(ahead_), p.def().lightSize * 0.45f, {1, 1, 1, p.def().light.w});
+            if (p.def().lightSize > 0 && !(p.smokes() && trails_.has(p.def().fxDecl))) sprite(p.drawnAt(ahead_), p.def().lightSize, p.def().light), sprite(p.drawnAt(ahead_), p.def().lightSize * 0.45f, {1, 1, 1, p.def().light.w});
         for (const Effect& e : marks_) frame.add(m.mark, matrix(e.at, along(e.to), {1, e.size, e.size}));
         for (const Effect& e : effects_) {
             const float t = clampf(e.age / std::max(0.01f, e.life), 0, 1);
