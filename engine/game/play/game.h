@@ -772,7 +772,7 @@ private:
         Vec3 at{16, -5, -5}, way{0, -0.9f, 0.4f};  // as the eye sees it: ahead, left, up
     } ejector_;
     float lock_ = 0, barrelAt_ = 0, barrelSpeed_ = 0;
-    float switchFor_ = 0, blowFor_ = 0, blowAt_ = 0, throwFor_ = 0, throwAt_ = 0, grenadeWait_ = 8;
+    float switchFor_ = 0, blowFor_ = 0, blowAt_ = 0, throwFor_ = 0, throwAt_ = 0, throwOut_ = 0.17f, grenadeWait_ = 8;
     bool combatHeld_ = false, thrown_ = false;
     std::vector<Vec3> ride_;  // the rest of the zipline
     EntityId rideOn_ = kNoEntity;

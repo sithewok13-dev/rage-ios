@@ -440,7 +440,7 @@ void Game::useWeapons(const GameInput& in) {
     }
 
     // Throwing, with the left hand.
-    if (fresh && in.throwItem && free && throwFor_ <= 0 && blowFor_ <= 0) {
+    if (fresh && in.throwItem && free && throwFor_ <= 0 && blowFor_ <= 0 && (gun_.def().throwsWhileReloading || !gun_.reloading())) {
         ProjectileDef def;
         const std::string item = inventory_.throwable();
         if (!item.empty() && readProjectile(*assets_.decls, projectileOf(*assets_.decls, item, engineer()), def)) {
@@ -448,7 +448,9 @@ void Game::useWeapons(const GameInput& in) {
             gun_.stopReload();
             const bool stick = def.kind == ProjectileDef::Kind::Wingstick;
             playHands(stick ? "throwin_wingstick" : "throwin", false);
-            throwAt_ = 0.2f + 0.17f, throwFor_ = 0.2f + 0.75f;
+            const float into = clipSeconds(stick ? "throwin_wingstick" : "throwin", 0.2f), away = handsEvent(stick ? "throwout_wingstick" : "throwout", "ae_throwItem");
+            throwOut_ = away > 0 ? away : 0.17f;
+            throwAt_ = into + throwOut_, throwFor_ = into + 0.75f;
             const Field* t = findItem(*assets_.decls, item);
             spare_ = t ? assets_.model(t->text("handsModelMD6")) : nullptr;
         }
@@ -456,7 +458,7 @@ void Game::useWeapons(const GameInput& in) {
     if (throwFor_ > 0) {
         throwFor_ -= kStep, throwAt_ -= kStep;
         ProjectileDef def;
-        if (starts(handsAlias_, "throwin") && throwAt_ <= 0.17f) playHands(handsAlias_ == "throwin" ? "throwout" : "throwout_wingstick", false);
+        if (starts(handsAlias_, "throwin") && throwAt_ <= throwOut_) playHands(handsAlias_ == "throwin" ? "throwout" : "throwout_wingstick", false);
         if (throwAt_ <= 0 && !thrown_) {
             thrown_ = true;
             spare_ = nullptr;
@@ -489,6 +491,8 @@ void Game::useWeapons(const GameInput& in) {
                 log("threw " + throwing_);
             }
         }
+        // As soon as it is gone the other hand can go on.
+        if (thrown_ && throwAt_ < -1.0f / 30 && (in.fire || in.melee || in.reload)) throwFor_ = 0;
         if (throwFor_ > 0) return;
         gun_.busy(0.05f);
     }
@@ -513,6 +517,10 @@ void Game::useWeapons(const GameInput& in) {
             const std::string& a = can[rng_() % can.size()];
             if (a == "backfist") blowAt_ = 0.13f;
             if (starts(a, "uppercut")) blowAt_ = 0.25f, blowFor_ = 0.65f;
+            // When it strikes, and when one would look after the clip again: that is over then.
+            for (const char* type : {"ae_handsStartMeleeTraceTag", "ae_handsStartMeleeTrace"})
+                if (const float at = handsEvent(a, type); at > 0) blowAt_ = clampf(at, 0.03f, 1);
+            if (const float over = handsEvent(a, "ae_cheackAutoReload"); over > 0) blowFor_ = clampf(over, blowAt_ + 0.1f, 1.5f);
             playHands(a, false, 0.04f);
         } else {
             sound("weapons/fist/whoosh", playerEye(), uint64_t(world_->player()));

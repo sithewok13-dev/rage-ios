@@ -93,6 +93,7 @@ struct WeaponDef {
     std::string impactTable;      // what its shots leave, see impacts.h
     std::string fx;               // what is seen when it fires,
     int ammoKind = 0;             // by the number of the round
+    bool throwsWhileReloading = true;
     float chargeSeconds = 0;      // the trigger has to be held for so long
     std::string chargeStopSound;
     std::string reloadPostfix;    // on the names of reloading animations

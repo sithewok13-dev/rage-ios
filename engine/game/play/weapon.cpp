@@ -93,6 +93,7 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
     out.zoomMove = float(w->number("ironSightZoom.movement_scale", 1));
     out.zoomSpread = float(w->number("ironSightZoom.spreadReductionWithZoom", 1));
     out.fx = lowerName(w->text("weaponFX"));
+    out.throwsWhileReloading = w->boolean("allowQuickuseDuringReload", true);
     out.scoped = w->boolean("ironSightZoom.hideHandsOnZoom");
     if (w->boolean("hasScopeUpgrade"))
         for (const Field* f : w->list("scopeZoom"))
