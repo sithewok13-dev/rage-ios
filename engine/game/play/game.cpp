@@ -810,7 +810,7 @@ void Game::movePlayer(const GameInput& in) {
     if (l > 1) wish = wish * (1 / l);
     const bool sprint = in.sprint && in.forward > 0.5f && !crouching_ && gun_.zoom() <= 0 && !gun_.reloading();
     float speed = crouching_ ? kCrouchSpeed : sprint ? kSprintSpeed : kRunSpeed;
-    speed *= 1 + (gun_.zoomMove() - 1) * gun_.zoom();
+    speed *= 1 + (gun_.zoomMove() * (crouching_ ? gun_.def().zoomCrouch : 1) - 1) * gun_.zoom();
     wish_ = wish;
     tries_.step(motion_.feet, wish, wayOut_.empty() ? nullptr : &wayOut_.front());
 

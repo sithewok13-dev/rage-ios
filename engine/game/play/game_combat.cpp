@@ -663,7 +663,7 @@ void Game::seekLock() {
 void Game::turnBarrel() {
     const WeaponDef& w = gun_.def();
     if (w.barrel.empty()) return void(barrelSpeed_ = 0);
-    const float wanted = muzzleFlash_ > 0 || gun_.charge() > 0 ? w.barrelTop : 0;
+    const float wanted = muzzleFlash_ > 0 || gun_.charge() > 0 ? w.barrelTop : w.barrelRest;
     barrelSpeed_ += clampf(wanted - barrelSpeed_, -w.barrelRate * kStep, w.barrelRate * kStep);
     barrelAt_ = std::remainder(barrelAt_ + barrelSpeed_ * kStep, 2 * kPi);
 }
@@ -673,7 +673,7 @@ void Game::fireGun() {
     const Vec2 drift = sway();
     const Vec3 eye = playerEye(), ahead = forwardFromAngles(yaw_ + kickYaw_ + drift.x, clampf(pitch_ + kick_ + drift.y, -1.5f, 1.5f));
     // Through a scope the help is as much smaller as things are larger.
-    const Vec3 dir = w.scopes.empty() ? assisted(eye, ahead) : assisted(eye, ahead, 1 + (gun_.zoomFov() / radians(kHipFov) - 1) * gun_.zoom(), gun_.zoom() > 0.5f ? reach(w) : 1088);
+    const Vec3 dir = w.scopes.empty() ? assisted(eye, ahead, 1, w.assistRange) : assisted(eye, ahead, 1 + (gun_.zoomFov() / radians(kHipFov) - 1) * gun_.zoom(), gun_.zoom() > 0.5f ? reach(w) : 1088);
     const float spread = gun_.spread(crouching_, length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed);
     // It is as high as that at most, however fast the shots come.
     const float kicks = kKickShare * upgraded_.kick * (w.scoped ? 1 - 0.7f * gun_.zoom() : 1);
@@ -683,6 +683,7 @@ void Game::fireGun() {
     muzzleFlash_ = 1, ++shots_;
     if (w.automatic) throwOwnCase();
     sound(gun_.clip() == 0 && !w.lastShotSound.empty() ? w.lastShotSound : w.shotSound, eye, uint64_t(world_->player()));
+    if (gun_.clip() < w.lowAmmo && !w.lowAmmoSound.empty()) sound(w.lowAmmoSound, eye, uint64_t(world_->player()));
     if (gun_.firstShot()) {
         const std::string alias = gun_.zoom() > 0.5f && handsHave("zoomshoot") ? "zoomshoot" : "shoot";
         const bool last = gun_.clip() == 0 && alias == "shoot" && handsHave("shoot_last_arrow");
@@ -961,8 +962,9 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
         for (int i = 0; i < def.children; ++i) {
             const float turn = 2 * kPi * (float(i) + random(0, 0.6f)) / float(def.children);
             ProjectileDef one = child;
-            one.fuse = random(0.35f, 1) * child.fuse;
-            launch(one, by, at + Vec3{0, 0, 8}, Vec3{std::cos(turn), std::sin(turn), 0} * random(0.3f, 0.6f) * child.speed + Vec3{0, 0, 0.5f * child.speed});
+            one.fuse = random(std::min(child.fuseLeast, child.fuse), child.fuse);
+            const float fast = random(std::min(child.speedLeast, child.speed), child.speed);
+            launch(one, by, at + Vec3{0, 0, 8}, Vec3{std::cos(turn), std::sin(turn), 0} * (0.6f * fast) + Vec3{0, 0, 0.8f * fast});
         }
     if (def.blastRadius <= 0 || (def.blast <= 0 && !(def.blastHarm & kHarmStuns))) return;
     // All of it close by, and less and less further out.

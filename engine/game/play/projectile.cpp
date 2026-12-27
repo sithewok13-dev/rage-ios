@@ -79,6 +79,7 @@ bool readProjectile(DeclLibrary& decls, const std::string& name, ProjectileDef& 
         out.kind = ProjectileDef::Kind::Grenade;
         out.fuse = std::max(0.2f, float(g->number("maxDetonationDelay", 3000)) / 1000);
         out.speed = std::max(50.0f, float(g->number("maxSpeed", 1500)));
+        out.fuseLeast = clampf(float(g->number("minDetonationDelay", 3000)) / 1000, 0.05f, out.fuse), out.speedLeast = clampf(float(g->number("minSpeed", double(out.speed))), 0, out.speed);
         out.bounceSound = g->text("bounceSound");
     }
     out.damageDecl = p->text("damageDecl"), out.blastDecl = p->text("splashDamageDecl");

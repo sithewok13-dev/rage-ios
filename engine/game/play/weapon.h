@@ -90,16 +90,20 @@ struct WeaponDef {
         float up = radians(10.0f), back = radians(20.0f), side = radians(10.0f), sideBack = radians(20.0f);
         bool oneWay = false;      // to the same side each time
     } kick;
+    float assistRange = 1088;     // of the help with aiming
     std::string impactTable;      // what its shots leave, see impacts.h
     std::string fx;               // what is seen when it fires,
     int ammoKind = 0;             // by the number of the round
+    int lowAmmo = 0;              // from this many rounds in the clip on every shot sounds of it
+    std::string lowAmmoSound;
     bool throwsWhileReloading = true;
+    float zoomCrouch = 1;         // speed of who is crouched and aims, besides
     float chargeSeconds = 0;      // the trigger has to be held for so long
     std::string chargeStopSound;
     std::string reloadPostfix;    // on the names of reloading animations
     // Barrels that turn, in radians per second and per second squared.
     std::string barrel;           // the joint
-    float barrelTop = 0, barrelRate = 0;
+    float barrelTop = 0, barrelRate = 0, barrelRest = 0;
     // Finding a machine for the missile to follow.
     bool locks = false;
     float lockSeconds = 1, lockAngle = radians(30.0f), unlockAngle = radians(45.0f), lockRange = 8000;
