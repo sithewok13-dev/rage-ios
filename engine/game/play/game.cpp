@@ -990,6 +990,7 @@ void Game::useThings(const GameInput& in) {
             if (items.empty() && loot_.empty()) items.push_back({gun_.def().ammo, b->weapon().melee ? 4 : 8});
             shareRounds(items);
             take(items);
+            deed("met/loot");
         }
     }
     if (options_.story && useStory(in, pressed)) return;

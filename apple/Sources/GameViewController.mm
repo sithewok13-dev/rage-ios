@@ -445,6 +445,36 @@ struct SavingTo {
     [self presentViewController:ask animated:YES completion:nil];
 }
 
+// A line of the player's own beside the answer to one of our questions.
+- (void)addWordsTo:(const std::string&)question {
+    const app::Answer* const now = appAnswers().find(question);
+    if (self.presentedViewController || !now) return;
+    std::string more;
+    for (const app::Question& q : app::questions())
+        if (q.id == question) more = q.more;
+    UIAlertController* ask = [UIAlertController alertControllerWithTitle:@"Add a line" message:str(more) preferredStyle:UIAlertControllerStyleAlert];
+    NSString* const before = str(now->words);
+    [ask addTextFieldWithConfigurationHandler:^(UITextField* field) {
+        field.placeholder = @"In a few words";
+        field.text = before;
+    }];
+    __weak GameViewController* weak = self;
+    __weak UIAlertController* asked = ask;
+    const std::string id = question;
+    [ask addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    UIAlertAction* keep = [UIAlertAction actionWithTitle:@"Keep" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+        const app::Answer* const old = appAnswers().find(id);
+        if (!old) return;
+        app::Answers all = appAnswers();
+        all.set(id, {old->answer, asked.textFields.firstObject.text.UTF8String ?: "", old->version});
+        saveAppAnswers(all);
+        [weak refreshMenu];
+    }];
+    [ask addAction:keep];
+    ask.preferredAction = keep;
+    [self presentViewController:ask animated:YES completion:nil];
+}
+
 - (app::FeedbackFacts)feedbackWith:(NSString*)words {
     app::FeedbackFacts f;
     f.words = words.UTF8String ?: "";
@@ -452,6 +482,7 @@ struct SavingTo {
     f.lastEnd = [Diagnostics lastEnd].UTF8String ?: "";
     f.levels = int(_levels.size());
     f.settings = _settings;
+    f.answers = appAnswers().told();
     f.log = Diagnostics.log.UTF8String ?: "";
     if (!_level) return f;
     f.place = _level->name;
@@ -1051,6 +1082,9 @@ static NSString* onePassVersion() {
     f.device = deviceWord();
     f.version = Diagnostics.version.UTF8String, f.copied = _copied;
     f.news = [self newsWaiting];
+    f.answers = appAnswers();
+    if (!_hudPreview) f.met = app::questionsFor(appDeeds());
+    else for (const app::Question& q : app::questions()) f.met.push_back(q.id);  // so that they can be looked at
     if (UIScreen* screen = self.view.window.windowScene.screen) f.displayRate = int(screen.maximumFramesPerSecond);
     f.controller = [self gamepad] != nil;
     if (!f.playing && [Diagnostics endedBadly]) f.notice = [@"The app ended unexpectedly last time. " stringByAppendingString:[Diagnostics lastEnd] ?: @""].UTF8String;
@@ -1137,6 +1171,10 @@ static NSString* onePassVersion() {
         return [self refreshMenu];
     case Do::CheckFiles: return [self checkFolder];
     case Do::CopyMore: return [self chooseGameFolder];
+    case Do::Answer:
+        saveAppAnswers(_menuView.menu.facts().answers);
+        return [self refreshMenu];
+    case Do::AnswerWords: return [self addWordsTo:c.item];
     case Do::NewsRead:
         [self newsRead];
         return [self refreshMenu];

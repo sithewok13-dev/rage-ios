@@ -26,6 +26,7 @@ std::string changed(const Settings& settings) {
 std::string feedbackText(const FeedbackFacts& f) {
     constexpr size_t kNamed = 20;
     std::string out = "Feedback about the app " + std::string(kAppName) + "\n\nWhat happened:\n" + (f.words.empty() ? std::string("(nothing written)") : f.words) + "\n\n";
+    if (!f.answers.empty()) out += "Compared with the original:\n" + f.answers + "\n";
     const auto say = [&](const char* what, const std::string& value) {
         if (!value.empty()) out += std::string(what) + ": " + runlog::withoutPlaces(value) + "\n";
     };

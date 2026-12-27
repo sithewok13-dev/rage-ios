@@ -17,6 +17,7 @@
 #include "engine/game/app/stuck.h"
 #include "engine/game/play/bandit_traits.h"
 #include "engine/game/play/campaign.h"
+#include "engine/game/play/deeds.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/story/save_file.h"
 #include "engine/game/story/save_history.h"
@@ -1202,3 +1203,62 @@ TEST(loading_only_goes_on) {
 }
 
 int main() { return check::runAll(); }
+
+TEST(players_are_asked_only_about_what_they_have_met) {
+    const auto shows = [](const Menu& m, const char* title) { return std::any_of(m.rows().begin(), m.rows().end(), [&](const MenuRow& r) { return r.title == title; }); };
+    game::Deeds deeds;
+    CHECK(questionsFor(deeds).empty() && questions().size() == 15);
+    for (const Question& q : questions()) CHECK(!q.id.empty() && !q.met.empty() && q.answers.size() >= 3 && q.answers.size() <= 4 && q.answers.back() == "I don't remember" && q.ask.back() == '?');
+    MenuFacts f = playing();
+    Menu m;
+    m.open(f, {}, MenuPage::Help);
+    CHECK(!shows(m, "Played the original?"));  // nothing to ask yet
+    deeds.add("won/races/a"), deeds.add("met/giant");
+    f.met = questionsFor(deeds), f.version = "Version 1";
+    CHECK(f.met == std::vector<std::string>({"giant", "races"}));
+
+    m.open(f, {}, MenuPage::Help);
+    press(m, "Played the original?");
+    CHECK(m.page() == MenuPage::Questions && m.rows()[0].detail.find("Nothing is sent by itself") != std::string::npos);
+    CHECK(!shows(m, "Your answers") && !shows(m, "Send feedback") && m.rows()[size_t(find(m, "Start"))].detail == "2 questions. More come as you play");
+    press(m, "Start");
+    CHECK(m.page() == MenuPage::Question && m.title() == "The giant in Dead City");
+    CHECK(press(m, "Longer").kind == Do::Answer && m.page() == MenuPage::Answered && m.facts().answers.size() == 1);
+    CHECK(m.rows()[0].detail == "Your answer: Longer");
+    const MenuCommand words = press(m, "Add a line, if you like");
+    CHECK(words.kind == Do::AnswerWords && words.item == "giant");
+    // Another answer keeps the line.
+    f.answers = m.facts().answers;
+    f.answers.set("giant", {"Longer", "12 minutes\twith\nthe shotgun", "Version 1"});
+    m.update(f);
+    CHECK(m.page() == MenuPage::Answered && m.rows()[0].detail == "Your answer: Longer. 12 minutes with the shotgun");
+    press(m, "Change my answer");
+    CHECK(m.page() == MenuPage::Question && m.rows()[size_t(find(m, "Longer"))].on);
+    press(m, "The same");
+    CHECK(m.page() == MenuPage::Answered && m.facts().answers.find("giant")->answer == "The same" && m.facts().answers.find("giant")->words == "12 minutes with the shotgun");
+    press(m, "Next question");
+    CHECK(m.page() == MenuPage::Question && m.title() == "Races");
+    press(m, "Yes");
+    press(m, "Done");
+    CHECK(m.page() == MenuPage::Questions && !shows(m, "Start") && !shows(m, "Go on") && find(m, "Thank you! No more questions for now") > 0);
+    CHECK(press(m, "Send feedback").kind == Do::Feedback);
+    CHECK(m.key(MenuKey::Back).kind == Do::None && m.page() == MenuPage::Help);  // one step, however many were asked
+
+    // What is kept, and what is told.
+    const Answers kept = Answers::parse(m.facts().answers.text());
+    CHECK(kept.size() == 2 && kept.find("giant")->words == "12 minutes with the shotgun" && kept.find("races")->version == "Version 1");
+    CHECK(Answers::parse("nonsense\n\t\t\t\n\n").empty());
+    Answers odd;
+    odd.set("giant", {"", "without an answer", ""});
+    CHECK(odd.empty());
+    odd.set("giant", {"Longer", std::string(Answers::kMostWords - 1, 'x') + "\xc3\xa9", ""});
+    CHECK(odd.find("giant")->words == std::string(Answers::kMostWords - 1, 'x'));
+    FeedbackFacts told;
+    CHECK(feedbackText(told).find("Compared with the original") == std::string::npos);
+    told.answers = kept.told();
+    CHECK(feedbackText(told).find("how long does that fight take?\n  The same. 12 minutes") != std::string::npos);
+
+    press(m, "Played the original?");
+    CHECK(press(m, "Delete my answers").kind == Do::None && m.page() == MenuPage::Confirm);
+    CHECK(press(m, "Delete").kind == Do::Answer && m.page() == MenuPage::Questions && m.facts().answers.empty() && find(m, "Start") > 0);
+}
