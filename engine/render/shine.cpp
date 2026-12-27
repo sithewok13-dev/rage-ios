@@ -62,4 +62,21 @@ Vec3 reflection(const Environment& env, const Look& look, const Vec4& shine, Vec
     return light * (shine.w * 2 / std::max(look.exposure, 0.05f));
 }
 
+std::vector<uint8_t> paintDrops(const Surroundings& s, const std::vector<uint8_t>& slopes, const std::vector<uint8_t>& mask) {
+    std::vector<uint8_t> out(std::min(slopes.size(), mask.size()) / 4 * 4);
+    const Vec3 ways[4] = {{1, 0, 0}, {0, 1, 0}, {-1, 0, 0}, {0, -1, 0}};
+    for (size_t i = 0; i < out.size(); i += 4) {
+        out[i + 3] = mask[i + 1];
+        if (!out[i + 3]) continue;
+        Vec3 sum;
+        const Vec4 lean{float(slopes[i + 3]) / 255, float(slopes[i + 1]) / 255, 1, 1};
+        for (Vec3 ray : ways) {
+            const Vec3 n = leaning(lean, -ray, cross(ray, Vec3{0, 0, 1}), {0, 0, -1});
+            sum += lookAround(s, ray - n * (2 * dot(ray, n)), 0) * 0.25f;
+        }
+        for (int c = 0; c < 3; ++c) out[i + size_t(c)] = uint8_t(clampf(sum[c], 0, 1) * 255 + 0.5f);
+    }
+    return out;
+}
+
 }  // namespace rage

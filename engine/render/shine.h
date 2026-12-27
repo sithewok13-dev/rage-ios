@@ -5,6 +5,9 @@
 // (Look::around). That is not what really stands there, but it moves as the eye does. The light is added to the
 // surface's own. Shaders.metal does the same as this file.
 #pragma once
+#include <cstdint>
+#include <vector>
+
 #include "engine/scene/scene.h"
 
 namespace rage {
@@ -24,5 +27,10 @@ Vec3 lookAround(const Surroundings& s, Vec3 direction, int rough);
 
 // What is added to the surface's colour before exposure. `ray`: from the eye to the surface.
 Vec3 reflection(const Environment& env, const Look& look, const Vec4& shine, Vec3 ray, Vec3 normal, Vec3 along, Vec3 up);
+
+// The picture of a drop or splash of water, which shows what is around it: `slopes` and `mask` are RGBA of the same
+// size, the first packed as the game's maps of slopes are, the second with the shape in green. Drops are small and turn
+// to the eye, so they are painted once, as the mean of four ways to look at them.
+std::vector<uint8_t> paintDrops(const Surroundings& s, const std::vector<uint8_t>& slopes, const std::vector<uint8_t>& mask);
 
 }  // namespace rage

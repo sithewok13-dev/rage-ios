@@ -24,6 +24,7 @@
 #include "engine/formats/texture_packer.h"
 #include "engine/formats/screen_video.h"
 #include "engine/render/look.h"
+#include "engine/render/shine.h"
 #include "engine/render/simplify.h"
 
 namespace rage {
@@ -82,6 +83,7 @@ public:
 
     size_t maxImageSize = 16384;
     bool forSprites = false;  // for now; see kSpriteMeshes
+    std::string around;       // what drops of water reflect: see loadSurroundings()
     std::string screenOf;     // for now: the entity whose screen it is; empty: screens are left out
 
     // One texture with the pictures of the plants and their places in it, by foliage decl. An empty rectangle
@@ -292,6 +294,12 @@ private:
                     look.material = waterMaterial(decl), look.water = true;
                     break;
                 }
+                if (forSprites && stage && (*stage == "particleenvadd" || *stage == "particleenvblend")) {
+                    look.kind = SurfaceLook::Kind::Plain;
+                    look.material = dropMaterial(decl, *stage == "particleenvadd"), look.blended = true, look.vertexColor = true;
+                    if (look.material == kNone) look.kind = SurfaceLook::Kind::Hidden;
+                    break;
+                }
                 const std::string* blend = decl.program("blendprogram");
                 RenderProg prog;
                 if (stage && blend && startsWith(*stage, "environment") && programs_.resolve(*blend, prog))
@@ -427,6 +435,26 @@ private:
         m.baseColor = {seen(0), seen(1), seen(2), 0.72f};
         const std::string *waves = decl.image("sparebumpmap"), *foam = decl.image("transmap");
         if (waves) m.albedoTexture = waterTexture(*waves, foam ? *foam : std::string());
+        return addMaterial(m);
+    }
+
+    // Drops, splashes and ripples, which are nothing but a reflection.
+    uint32_t dropMaterial(const MaterialDecl& decl, bool adds) {
+        const std::string *bumps = decl.image("sparebumpmap"), *shape = decl.image("sparespecularmap");
+        uint32_t w = 0, h = 0, sw = 0, sh = 0;
+        std::vector<uint8_t> slopes, mask, fitting;
+        if (!bumps || !shape || !readImage(*shape, 256, w, h, mask) || !readImage(*bumps, 256, sw, sh, slopes)) return kNone;
+        if (!surroundings_.mips && !loadSurroundings(game_, around, surroundings_)) return kNone;
+        for (size_t y = 0; y < h; ++y)
+            for (size_t x = 0; x < w; ++x) {
+                const uint8_t* from = &slopes[(y * sh / h * sw + x * sw / w) * 4];
+                fitting.insert(fitting.end(), from, from + 4);
+            }
+        Material m;
+        m.name = decl.name;
+        m.unlit = true, m.twoSided = true;
+        m.alphaMode = AlphaMode::Blend, m.glow = adds ? 1.0f : 0.0f;
+        m.albedoTexture = addTexture(makeTextureRGBA8("", w, h, paintDrops(surroundings_, fitting, mask)), "drops " + *shape);
         return addMaterial(m);
     }
 
@@ -624,6 +652,7 @@ private:
     std::map<std::pair<std::string, int>, uint32_t> textures_;
     std::map<std::string, std::shared_ptr<const MotionTable>> tables_;
     std::map<std::string, uint32_t> waters_;
+    Surroundings surroundings_;
     TexturePacker packer_;
 };
 
@@ -1271,6 +1300,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     // Materials, and with them the ordinary images.
     Materials materials(game, out, options.blockFormats, report);
     if (options.memoryBudget) materials.maxImageSize = 512;
+    if (Look look; mood.look.empty() || !loadLook(game, mood.look, look, &materials.around) || materials.around.empty()) loadLook(game, "default", look, &materials.around);
     size_t vertices = 0, indices = 0;
     auto prepare = [&](const Model& m) {
         for (const ModelSurface& s : m.surfaces) {

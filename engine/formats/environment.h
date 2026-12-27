@@ -17,6 +17,9 @@ bool parseLook(std::string_view text, Look& look, std::vector<std::string>& pare
 // `around`: the picture of the surroundings that surfaces reflect.
 bool loadLook(const GameData& game, const std::string& name, Look& look, std::string* around = nullptr);
 
+// A picture of the surroundings that Look::around can stand for. False if it is missing or unusable.
+bool loadSurroundings(const GameData& game, const std::string& name, Surroundings& out);
+
 // Collects what is needed while the entities of a level are read: pass collect() to parseEntities.
 class LevelMood {
 public:

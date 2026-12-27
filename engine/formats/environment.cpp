@@ -148,7 +148,6 @@ void LevelMood::collect(const LevelEntity& e, const DeclNode* edit) {
     lampLayers.push_back(e.layers);
 }
 
-namespace {
 // Four levels of the surroundings are in use, and the finest of a large picture is left out: hardly anything is that smooth.
 bool loadSurroundings(const GameData& game, const std::string& name, Surroundings& out) {
     constexpr uint32_t kSize = 64;
@@ -175,7 +174,6 @@ bool loadSurroundings(const GameData& game, const std::string& name, Surrounding
     }
     return out.mips > 0;
 }
-}  // namespace
 
 void applyMood(const GameData& game, const std::string& map, const LevelMood& mood, const EntityFile& entities, const Aabb& playable, Scene& s) {
     Environment& env = s.environment;

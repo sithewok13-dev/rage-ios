@@ -682,6 +682,17 @@ TEST(surfaces_reflect_what_is_around) {
     CHECK_NEAR(reflection(env, look, flat, {0, 0, -5}, {0, 0, 1}, {1, 0, 0}, {0, 1, 0}).x, 160 / 255.0f / 8, 1e-5f);
 }
 
+TEST(drops_of_water_show_what_is_around_them) {
+    Surroundings all;  // bright above, dark below, grey at the sides
+    all.size = 1, all.mips = 1;
+    for (int face = 0; face < 6; ++face) all.rgba.insert(all.rgba.end(), 4, uint8_t(face == 4 ? 255 : face == 5 ? 0 : 100));
+    // Three texels: leaning up, straight at the eye, and leaning down; the fourth is not part of the drop.
+    const std::vector<uint8_t> slopes{0, 37, 0, 128, 0, 128, 0, 128, 0, 219, 0, 128, 0, 128, 0, 128}, mask{0, 200, 0, 0, 0, 255, 0, 0, 0, 90, 0, 0, 255, 0, 255, 255};
+    const std::vector<uint8_t> px = paintDrops(all, slopes, mask);
+    CHECK(px.size() == 16 && px[0] == 255 && px[3] == 200 && px[4] == 100 && px[7] == 255 && px[8] == 0 && px[11] == 90 && px[15] == 0);
+    CHECK(paintDrops(Surroundings(), slopes, mask)[4] == 0 && paintDrops(all, {1, 2, 3}, mask).empty());
+}
+
 TEST(the_panel_of_the_test_level_reflects) {
     const Scene s = makeTestLevel();
     RenderParams p;
