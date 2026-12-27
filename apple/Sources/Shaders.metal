@@ -416,6 +416,7 @@ struct WaterVaryings {
     float4 position [[position]];
     float3 world;
     float depth;
+    half4 masks;  // red: churns, green: foam, alpha: there is water
 };
 
 vertex WaterVaryings waterVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
@@ -428,12 +429,14 @@ vertex WaterVaryings waterVertex(uint vid [[vertex_id]], uint iid [[instance_id]
     out.position = frame.viewProjection * at;
     out.world = at.xyz;
     out.depth = out.position.w;
+    out.masks = half4(uchar4(v.color)) / 255.0h;
     return out;
 }
 
 // The same steps as shadeWater() in engine/render/effects.cpp.
 fragment float4 waterFragment(WaterVaryings in [[stage_in]], constant FrameUniforms& frame [[buffer(BufferFrame)]],
-                              constant MaterialUniforms& mat [[buffer(BufferMaterial)]]) {
+                              constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                              texture2d<float> picture [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
     const float4 waves[4] = {float4(0.80f, 0.60f, 1.00f, 0.100f), float4(-0.55f, 0.84f, 1.73f, 0.090f),
                              float4(0.25f, -0.97f, 3.10f, 0.085f), float4(-0.92f, -0.39f, 5.30f, 0.070f)};
     const float speeds[4] = {1.1f, 1.6f, 2.3f, 3.1f};
@@ -442,17 +445,34 @@ fragment float4 waterFragment(WaterVaryings in [[stage_in]], constant FrameUnifo
     float away = length(toEye);
     float calm = 1 / (1 + away / (30 * ripple));
     float2 slope = float2(0.0f);
-    for (uint i = 0; i < 4; ++i) {
-        float4 w = waves[i];
-        float phase = dot(in.world.xy, w.xy) * w.z * 6.2831853f / ripple + frame.eye.w * speeds[i];
-        slope += w.xy * (cos(phase) * w.w * calm);
+    float foam = 0, white = 1;
+    if (mat.textured > 0) {
+        float2 p = in.world.xy / (4 * ripple);
+        float t = frame.eye.w;
+        float2 a = picture.sample(repeating, p * 0.6f + float2(-0.03f, 0.01f) * t).xy, b = picture.sample(repeating, p * 2 + float2(0.012f, -0.025f) * t).xy;
+        slope = (a + b - 1) * (1.2f + 3 * float(in.masks.r));
+        float4 f = picture.sample(repeating, p + slope * 0.03f + float2(0, 0.01f) * t);
+        foam = saturate(f.z * 1.6f) * float(in.masks.g), white = 0.6f + 1.2f * f.w;
+    } else {
+        for (uint i = 0; i < 4; ++i) {
+            float4 w = waves[i];
+            float phase = dot(in.world.xy, w.xy) * w.z * 6.2831853f / ripple + frame.eye.w * speeds[i];
+            slope += w.xy * (cos(phase) * w.w * calm);
+        }
+    }
+    for (int i = 0; i < int(frame.ringCount); ++i) {
+        float4 r = frame.rings[i];
+        float2 d = in.world.xy - r.xy;
+        float l = length(d), from = (l - r.z) * 0.08f;
+        slope += d * (r.w * sin(from * 4.5f) * exp(-from * from) / max(l, 1.0f));
     }
     float3 n = normalize(float3(-slope, 1.0f)), v = toEye / max(away, 1e-6f);
     float mirror = 0.04f + 0.96f * pow(1 - saturate(abs(dot(n, v))), 5.0f);
     float glint = pow(saturate(dot(n, normalize(v + frame.toSun.xyz))), 300.0f) * calm;
     float up = saturate(2 * dot(n, v) * n.z - v.z);
-    float3 c = mix(mat.baseColor.xyz, mat.reflection.xyz * (0.75f + 0.5f * up), mirror) + frame.sunColor.xyz * glint;
-    float a = saturate(mat.baseColor.w + (1 - mat.baseColor.w) * mirror + glint);
+    float3 c = mix(mat.baseColor.xyz, mat.reflection.xyz * (0.75f + 0.5f * up), mirror) * clamp(1 - 0.8f * dot(slope, v.xy), 0.4f, 2.0f) + frame.sunColor.xyz * glint;
+    c = mix(c, mat.reflection.xyz * white, foam);
+    float a = saturate(mat.baseColor.w + (1 - mat.baseColor.w) * mirror + glint + foam) * float(in.masks.a);
     c = float3(finishColor(half3(c), in.depth, 0.0h, 0.0f, frame));
     return float4(c, a);
 }

@@ -44,6 +44,7 @@ struct MenuCommand {
         RaceAgain, LeaveRace,
         ShareLog, Measurements,
         CheckFiles,   // look again for the game's files
+        CopyVersion,
     };
     Kind kind = Kind::None;
     int slot = 0, number = 0;
@@ -88,6 +89,8 @@ struct MenuFacts {
     };
     std::vector<Feat> feats;  // the achievements
     std::string help;        // a few lines about files and the log
+    std::string version;     // of the app
+    bool copied = false;     // that was just copied
 };
 
 struct MenuRow {

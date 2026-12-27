@@ -13,6 +13,7 @@
 
 #include "engine/game/town/crafting.h"
 #include "engine/game/town/goods.h"
+#include "engine/game/town/shop.h"
 #include "engine/game/play/campaign.h"
 #include "engine/game/play/openers.h"
 #include "engine/game/play/car_combat.h"
@@ -31,6 +32,8 @@ using namespace rage;
 using namespace rage::game;
 
 namespace {
+
+const char* const kBandages = "inventory/health/bandages";
 
 const char* kUsage =
     "usage: rage_play GAMEDIR LEVEL [options] COMMAND...\n"
@@ -79,7 +82,9 @@ const char* kUsage =
     "  useitem ITEM                a turret is put up, an infusion is taken\n"
     "  page | press ID             what an open shop shows, and its buttons\n"
     "  trade                       buy one of everything in the shop that is open, sell what can be sold, and check it\n"
-    "  bench                       open the workbench and make one of everything\n"
+    "  outfit                      make bandages, go to whoever sells things here and stockup, as a careful player\n"
+        "  stockup                     in the open shop: sell the junk, buy a gun for the rounds in the bag, then what is short\n"
+        "  bench                       open the workbench and make one of everything\n"
     "  close                       leave the shop, if one is open\n"
     "  enter [SECONDS]             presses what a controller is on, over and over, until the screen can be left\n"
     "  weapon NAME|next            and waits until it is in the hands\n"
@@ -141,6 +146,7 @@ const char* kUsage =
     "  layer NAME                  put a layer on\n"
     "  show ENTITY                 as if the level showed it\n"
     "  trigger ENTITY              as if the level set it off\n"
+    "  tear ENTITY PART            a deadly hit there that may tear it off: head, left_lower_arm, ... or all\n"
     "  hurt ENTITY AMOUNT          hurts somebody, nobody knows who did it\n"
     "  restart                     after a mission that failed: from where it was saved last\n"
     "  until TEXT [SECONDS]        do nothing until a line with it turns up in the log\n"
@@ -537,6 +543,17 @@ void sweep(Session& s, const std::string& name, float every, int first, int coun
     for (const RoadNetwork::Road& r : s.assets.roads.roads())
         for (const RoadPoint& p : r.points)
             if (std::none_of(places.begin(), places.end(), [&](Vec3 q) { return length(q - p.position) < every * 2.5f; })) places.push_back(p.position);
+    // Roads don't say how high they lie: from below the ground up to it.
+    int raised = 0;
+    for (Vec3& p : places) {
+        TraceHit hit;
+        if (s.game->solids().trace(p + Vec3{0, 0, 62}, p - Vec3{0, 0, 250}, kShotContents, hit)) continue;
+        for (const float high : {500.0f, 1200.0f, 2500.0f})
+            if (s.game->solids().trace(p + Vec3{0, 0, high}, p + Vec3{0, 0, 62}, kShotContents, hit)) {
+                p.z = hit.position.z, ++raised;
+                break;
+            }
+    }
     // One after the other as one would walk.
     Vec3 at = s.game->playerFeet();
     // A level without a floor for characters: wherever one gets to from here.
@@ -552,7 +569,7 @@ void sweep(Session& s, const std::string& name, float every, int first, int coun
         const auto next = std::min_element(places.begin() + long(i), places.end(), [&](Vec3 a, Vec3 b) { return length(a - at) < length(b - at); });
         std::swap(places[i], *next), at = places[i];
     }
-    std::printf("  %zu places\n", places.size());
+    std::printf("  %zu places, %d raised to the ground\n", places.size(), raised);
     constexpr int kWays = 12;
     for (int i = std::max(0, first); i < int(places.size()) && i - first < count; ++i) {
         // He goes there himself and looks about: smoke and sparks are only made where he sees them.
@@ -895,6 +912,7 @@ int main(int argc, char** argv) {
         press(&GameInput::fire);
         run(1, {});
     };
+    int spent = 0;  // what was left in the purse after the last shop
     // To a store of bombs: with a car from where the way on foot ends, and one lies about if there is none in the bag.
     double cleared = -1e9;
     int sent = 0;
@@ -1123,6 +1141,89 @@ int main(int argc, char** argv) {
                 if (gone <= 0 || dollars <= 0) fail("trade " + row.id + ": nothing for it, or it is still there");
                 if (const auto it = cost.find(row.id); it != cost.end() && dollars > it->second * gone + 0.01) fail("trade " + row.id + ": sells for more than it costs");
             }
+        } else if (c == "outfit") {
+            const auto have = [&](const std::string& item) { return s.game->inventory().count(item); };
+            if (have("inventory/recipes/bandages") > 0 && !s.game->screen()) {
+                s.game->openWorkbench();
+                if (Screen* const bench = s.game->screen()) {
+                    const int had = have(kBandages);
+                    const auto press = [&](const char* id) { bench->page({874, 402}), bench->press(id); };
+                    press("make"), press("inventory/recipes/bandages");
+                    for (int n = 0, last = -1; n < 20 && have(kBandages) < 10 && have(kBandages) != last; ++n) last = have(kBandages), press("do make");
+                    press("close");
+                    std::printf("%8.2f  makes %d bandages\n", s.game->seconds(), have(kBandages) - had);
+                }
+                run(0.3f, {});
+            }
+            // Not again with an empty purse.
+            const int money = have(kDollars);
+            if (money < spent + 60) continue;
+            std::vector<std::string> more;
+            for (const Entity& e : s.game->world().entities()) {
+                const std::string talks = e.fields.text("aiEditable.interactions.playerInteraction");
+                if (!e.present() || e.className != "idAI2" || talks.empty()) continue;
+                if (const Merchant m = readMerchant(e.fields); m.empty() || m.vehicles) continue;
+                for (const char* w : {"try", "visit", "", "120", "try", "talk", "60", "stockup", "close"}) more.push_back(*w ? w : talks);
+            }
+            if (!more.empty()) spent = money;
+            todo.insert(todo.begin() + std::ptrdiff_t(at), more.begin(), more.end());
+        } else if (c == "stockup") {
+            Screen* const shop = s.game->screen();
+            if (!shop) {
+                std::printf("  stockup: no shop is open\n");
+                continue;
+            }
+            const auto have = [&](const std::string& item) { return s.game->inventory().count(item); };
+            const auto rows = [&](const char* tab) {
+                shop->page({874, 402}), shop->press(tab);
+                std::vector<std::string> out;
+                for (const Widget& w : shop->page({874, 402}).widgets)
+                    if (w.kind == Widget::Kind::Row) out.push_back(w.id);
+                return out;
+            };
+            const auto act = [&](const char* tab, const std::string& item, const char* what) {
+                shop->page({874, 402}), shop->press(tab), shop->page({874, 402}), shop->press(item), shop->page({874, 402}), shop->press(what);
+            };
+            // Things that are of no other use.
+            const int before = have(kDollars);
+            for (const std::string& item : rows("sell"))
+                for (int n = have(item), last = n + 1; item.compare(0, 19, "inventory/sellable/") == 0 && n > 0 && n < last; n = have(item)) last = n, act("sell", item, "do sell");
+            std::printf("  stockup: sold for %d, money %d\n", have(kDollars) - before, have(kDollars));
+            // The gun that most of the rounds in the bag are for, or any that fires by itself if there is none yet.
+            const std::vector<std::string> goods = rows("buy");
+            const auto gunOf = [&](const std::string& item, WeaponDef& d) { return item.compare(0, 7, "weapon/") == 0 && readWeapon(*s.assets.decls, item, d) && !d.melee; };
+            const auto price = [&](const std::string& item, Goods& g) { return readGoods(*s.assets.decls, item, g) && g.price > 0 && g.price <= have(kDollars); };
+            const auto owned = [&](const std::string& item) {
+                const std::vector<Inventory::Weapon> all = s.game->inventory().weapons();
+                return std::any_of(all.begin(), all.end(), [&](const Inventory::Weapon& w) { return sameName(w.name, item); });
+            };
+            const auto rounds = [&](const WeaponDef& d) { return roundsFor(d, have); };
+            const auto automatic = [&] {
+                for (const Inventory::Weapon& w : s.game->inventory().weapons())
+                    if (WeaponDef d; readWeapon(*s.assets.decls, w.name, d) && !d.melee && d.hitscan && d.interval < 0.2f) return true;
+                return false;
+            };
+            std::string best;
+            int most = automatic() ? 60 : -1;
+            for (const std::string& item : goods)
+                if (WeaponDef d; gunOf(item, d) && !owned(item))
+                    if (Goods g; price(item, g) && g.price + 60 <= have(kDollars) && rounds(d) > most) most = rounds(d), best = item;
+            if (!best.empty()) act("buy", best, "do buy"), std::printf("  stockup: buys %s, %d rounds were there, money %d\n", best.c_str(), most, have(kDollars));
+            // Then a little of everything, in turn, till a few coins are left.
+            const auto fill = [&](const std::string& item, int upTo) {
+                Goods g;
+                if (std::find(goods.begin(), goods.end(), item) == goods.end() || have(item) >= upTo || !price(item, g) || have(kDollars) - g.price < 40) return false;
+                const int had = have(item);
+                act("buy", item, "do buy");
+                return have(item) > had;
+            };
+            for (bool more = true; more;) {
+                more = fill(kBandages, 10);
+                for (const Inventory::Weapon& w : s.game->inventory().weapons())
+                    if (WeaponDef d; readWeapon(*s.assets.decls, w.name, d) && !d.melee && !d.loads.empty()) more |= fill(d.loads.front().ammo, d.interval < 0.2f ? 240 : d.hitscan && d.pellets == 1 && d.damage > 60 ? 20 : 60);
+            }
+            spent = have(kDollars);
+            std::printf("  stockup: money %d, bandages %d\n", spent, have(kBandages));
         } else if (c == "bench") {
             // Everything that there is a schematic for, once, at the workbench.
             s.game->openWorkbench();
@@ -1242,6 +1343,16 @@ int main(int argc, char** argv) {
             const std::string name = word();
             if (!s.game->world().find(name)) fail("trigger " + name + ": not there");
             s.game->world().activateByName(name, s.game->world().player());
+        } else if (c == "tear") {
+            const std::string name = word(), part = word();
+            const Entity* e = s.game->world().find(name);
+            Bandit* b = e ? s.game->banditAt(e->id) : nullptr;
+            const HitBox* where = nullptr;
+            if (b && b->model())
+                for (const HitBox& h : b->model()->hitBoxes)
+                    if (h.damageGroup == part) where = &h;
+            if (!b || (!where && part != "all")) fail("tear " + name);
+            else s.game->strikeBody(*b, where, 1000, b->chest(), normalize(b->chest() - s.game->playerEye()), s.game->world().player(), where ? kHarmHealth | kHarmDismembers | kHarmBeheads : kHarmHealth | kHarmGibs), s.step({});
         } else if (c == "hurt") {
             const std::string name = word();
             const Entity* const e = s.game->world().find(name);
@@ -1972,6 +2083,7 @@ int main(int argc, char** argv) {
         } else if (c == "arrow") {
             // The whole way: to the vehicle if the arrow leads there first, along the road, and the rest on foot.
             int inVain = 0;
+            int unsure = 0;
             std::vector<Vec3> noRounds;
             // From some place only the bomb car goes on: that is as far as the arrow leads on foot.
             Vec3 stood = s.game->playerFeet();
@@ -2086,6 +2198,11 @@ int main(int argc, char** argv) {
                     // Into what waits for the player, not only up to it.
                     const Objective o = s.campaign ? s.campaign->story().objective(s.game->world()) : Objective();
                     const Entity* waits = s.game->world().get(o.entity);
+                    // Far from it, the way is still being looked for.
+                    if (waits && waits->className.compare(0, 9, "idTrigger") != 0 && length(waits->origin - s.game->playerFeet()) > 400 && unsure < 20) {
+                        run(1, {}), ++unsure;
+                        continue;
+                    }
                     // A switch, say, is used. Whom to talk to, what to take and where to leave have commands of their own.
                     const bool own = waits && ((s.game->people() && s.game->people()->find(waits->id)) || !waits->fields.text("inventoryDecl").empty() || waits->className.find("Leveltransition") != std::string::npos || waits->className.find("Vehicle") != std::string::npos);
                     if (waits && !own && waits->className.compare(0, 9, "idTrigger") != 0 && !h.prompt.empty() && s.game->useTarget() == waits->id) {

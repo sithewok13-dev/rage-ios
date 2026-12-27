@@ -18,6 +18,7 @@
 #include "engine/formats/level.h"
 #include "engine/formats/material.h"
 #include "engine/formats/page_atlas.h"
+#include "engine/formats/screen_video.h"
 #include "engine/render/look.h"
 #include "engine/render/simplify.h"
 
@@ -52,6 +53,7 @@ struct SurfaceLook {
     uint32_t glow = kNone;            // Plain: an extra layer on top
     bool vertexColor = false;         // Plain: multiply by the model's colours
     bool blended = false;             // Plain: also by the colour of the entity
+    bool water = false;               // Plain: the model's colours are masks, if it has any of that kind
     int spriteType = 0;               // Plain: RenderProg::spriteType, becomes a Glow
     uint32_t faces[6] = {};           // SkyBox: materials for +x -x +y -y +z -z
 };
@@ -75,6 +77,7 @@ public:
 
     size_t maxImageSize = 16384;
     bool forSprites = false;  // for now; see kSpriteMeshes
+    std::string screenOf;     // for now: the entity whose screen it is; empty: screens are left out
 
     // One texture with the pictures of the plants and their places in it, by foliage decl. An empty rectangle
     // stands for a picture that is missing. Returns the material, or kNone without any picture.
@@ -151,13 +154,16 @@ public:
         Material m;
         m.name = "plants";
         m.unlit = true, m.twoSided = true;
+        // Their colours go up to twice the picture. In the corners there would be no room for that.
+        const float twice = srgbToLinear(2.0f);
+        m.baseColor = {twice, twice, twice, 1};
         m.alphaMode = AlphaMode::Mask, m.alphaCutoff = 0.4f;
         m.albedoTexture = addTexture(compressTexture(t, true, formats_), "plants");
         return addMaterial(m);
     }
 
     const SurfaceLook& look(const std::string& name) {
-        auto [it, fresh] = looks_.try_emplace(forSprites ? kSpriteMeshes + name : name);
+        auto [it, fresh] = looks_.try_emplace(!screenOf.empty() ? screenTexture(screenOf) + "/" + name : forSprites ? kSpriteMeshes + name : name);
         if (fresh) it->second = make(name);
         return it->second;
     }
@@ -212,9 +218,17 @@ private:
                 break;
             case MaterialKind::Images: {
                 const std::string* stage = decl.program("stageprogram");
+                if (const std::string* on = decl.image("transmap"); on && *on == "_gui") {  // what the entity shows
+                    if (screenOf.empty()) break;
+                    m.unlit = true, m.alphaMode = AlphaMode::Blend, m.glow = state.blend == SurfaceBlend::Add ? 1 : 0;
+                    m.albedoTexture = screenPicture();
+                    look.kind = SurfaceLook::Kind::Plain;
+                    look.material = addMaterial(m);
+                    break;
+                }
                 if (stage && (startsWith(*stage, "watersurface") || startsWith(*stage, "flowingwater"))) {
                     look.kind = SurfaceLook::Kind::Plain;
-                    look.material = waterMaterial(decl);
+                    look.material = waterMaterial(decl), look.water = true;
                     break;
                 }
                 const std::string* blend = decl.program("blendprogram");
@@ -238,6 +252,7 @@ private:
                 look.material = imageMaterial(name, *image, state.blend, state.alphaTest, m.twoSided, sky, 0, stage && stage->find("noalpha") != std::string::npos);
                 if (look.material == kNone) break;
                 Material& made = scene_.materials[look.material];
+                if (stage && startsWith(*stage, "eyehighquality")) made.unlit = false;  // they do not shine by themselves
                 made.nearFade = state.nearFade, made.softDepth = state.softDepth, made.edgeFade = state.edgeFade;
                 // One that changes with time is an expression, and stays as it is.
                 if (float c[4]; decl.constant("color", c)) {
@@ -245,7 +260,7 @@ private:
                     made.baseColor = {srgbToLinear(std::max(c[0], 0.0f)), srgbToLinear(std::max(c[1], 0.0f)), srgbToLinear(std::max(c[2], 0.0f)), counts ? clampf(c[3], 0, 1) : 1};
                 }
                 look.kind = SurfaceLook::Kind::Plain;
-                look.vertexColor = !sky;
+                look.vertexColor = !sky && !startsWith(*image, "_video");  // which is black on some screens
                 look.blended = !sky && state.blend != SurfaceBlend::Opaque;
                 look.spriteType = state.spriteType;
                 break;
@@ -321,10 +336,40 @@ private:
         m.water = 2.5f * kRageUnitsPerMeter;
         float c[4] = {0.1f, 0.1f, 0.08f, 0};
         decl.constant("waterfognearcolor", c);
-        m.baseColor = {clampf(c[0], 0, 1), clampf(c[1], 0, 1), clampf(c[2], 0, 1), 0.72f};
-        const std::string* around = decl.image("envmap");
-        if (around) averageColor(*around, m.reflection);
+        // The game goes from this to the far one with the depth of what is below, which is not known here.
+        float far[4] = {c[0], c[1], c[2], 0};
+        decl.constant("waterfogfarcolor", far);
+        for (int k = 0; k < 3; ++k) c[k] = clampf((c[k] + far[k]) / 2, 0, 1);
+        if (const std::string* around = decl.image("envmap")) averageColor(*around, m.reflection);
+        // Those are colours of the screen, and half as bright again there. Others are kept linear.
+        const auto seen = [&](int k) { return srgbToLinear(clampf(1.5f * c[k], 0, 1)); };
+        m.baseColor = {seen(0), seen(1), seen(2), 0.72f};
+        const std::string *waves = decl.image("sparebumpmap"), *foam = decl.image("transmap");
+        if (waves) m.albedoTexture = waterTexture(*waves, foam ? *foam : std::string());
         return addMaterial(m);
+    }
+
+    // Everything that a surface of water needs in one: the slopes of its waves in red and green, foam in blue and how
+    // bright that is in alpha.
+    uint32_t waterTexture(const std::string& waves, const std::string& foam) {
+        constexpr uint32_t kSize = 256;
+        const auto [known, fresh] = waters_.try_emplace(waves + "|" + foam, kNone);
+        if (!fresh) return known->second;
+        uint32_t w = 0, h = 0, fw = 0, fh = 0;
+        std::vector<uint8_t> slopes, white;
+        if (!readImage(waves, kSize, w, h, slopes)) return kNone;
+        if (foam.empty() || !readImage(foam, kSize, fw, fh, white)) white.clear();
+        std::vector<uint8_t> px(kSize * kSize * 4, 0);
+        for (uint32_t y = 0; y < kSize; ++y)
+            for (uint32_t x = 0; x < kSize; ++x) {
+                uint8_t* p = &px[(y * kSize + x) * 4];
+                const uint8_t* n = &slopes[(y * h / kSize * w + x * w / kSize) * 4];
+                p[0] = n[3], p[1] = n[1];  // as such maps are packed
+                if (white.empty()) continue;
+                const uint8_t* q = &white[(y * fh / kSize * fw + x * fw / kSize) * 4];
+                p[2] = q[3], p[3] = uint8_t((q[0] * 54 + q[1] * 183 + q[2] * 19) >> 8);
+            }
+        return known->second = addTexture(makeTextureRGBA8("", kSize, kSize, std::move(px), false), "water " + waves);
     }
 
     GameData::Hit findImage(const std::string& name) const {
@@ -395,6 +440,12 @@ private:
             px.assign(64, 255);
             const std::vector<float> color = constantColor(wanted);
             for (size_t i = 0; i < px.size() && !color.empty(); ++i) px[i] = uint8_t(clampf(color[i % 4], 0, 1) * 255 + 0.5f);
+        } else if (startsWith(wanted, "_video")) {
+            // A screen: off until the game shows something on it, see DynamicFrame::pictures.
+            t.width = t.height = ScreenVideo::kSize;
+            t.data.resize(layoutMips(t, 1));
+            for (size_t i = 3; i < t.data.size(); i += 4) t.data[i] = 255;
+            return addTexture(std::move(t), wanted);
         } else {
             const GameData::Hit hit = findImage(name);
             if (!hit || !game_.read(hit, bytes, error) || !parseBImage(std::move(bytes), image)) return kNone;
@@ -436,12 +487,29 @@ private:
                     for (int c = 0; c < 3; ++c) p[c] = uint8_t(p[3] ? std::min(255, p[c] * 255 / p[3]) : 0);
                     break;
                 case SurfaceBlend::InverseMultiply: black(luma); break;
+                case SurfaceBlend::Stain: {
+                    // As a colour that covers: what all channels take away together is how much it does.
+                    const int least = std::min({p[0], p[1], p[2]}), covers = 255 - least;
+                    for (int c = 0; c < 3; ++c) p[c] = uint8_t(covers ? (p[c] - least) * 130 / covers : 0);
+                    p[3] = uint8_t(covers < 10 ? 0 : covers);
+                    break;
+                }
                 default: break;
             }
         }
         t = makeTextureRGBA8("", w, h, std::move(px));
         if (w % 4 == 0 && h % 4 == 0) t = compressTexture(t, alphaTest || blend != SurfaceBlend::Opaque, formats_);
         return addTexture(std::move(t), wanted);
+    }
+
+    uint32_t screenPicture() {
+        const std::string name = screenTexture(screenOf);
+        for (size_t i = scene_.textures.size(); i-- > 0;)
+            if (scene_.textures[i].name == name) return uint32_t(i);
+        Texture t;  // clear, with a single level as DynamicFrame::pictures wants it
+        t.width = t.height = kScreenSize;
+        t.data.resize(layoutMips(t, 1));
+        return addTexture(std::move(t), name);
     }
 
     uint32_t addTexture(Texture t, const std::string& name) {
@@ -459,6 +527,7 @@ private:
     std::map<std::tuple<uint32_t, bool, bool>, uint32_t> pageMaterials_;
     std::map<std::string, SurfaceLook> looks_;
     std::map<std::pair<std::string, int>, uint32_t> textures_;
+    std::map<std::string, uint32_t> waters_;
 };
 
 Vertex convert(const ModelVertex& v, bool useColor) {
@@ -581,7 +650,7 @@ public:
         return uint32_t(scene_.meshes.size()) - 1;
     }
 
-    Vec3 tint{1, 1, 1};         // for what add() adds: the entity's colour
+    Vec4 tint{1, 1, 1, 1};      // for what add() adds: the entity's colour and how strong it is
     Vec3 skyCenter;             // of sky boxes, which look right only from their middle
     size_t squeezed = 0;        // triangles whose texture repeats too often to be cut
 
@@ -652,8 +721,10 @@ private:
                 v.uv = {clampf(v.uv.x, 0, 1) * look.mapping.scaleS + look.mapping.biasS,
                         clampf(v.uv.y, 0, 1) * look.mapping.scaleT + look.mapping.biasT};
             if (glow) v.position += v.normal * kGlowOffset;
-            if (look.blended)
-                for (int c = 0; c < 3; ++c) v.color[c] = uint8_t(float(v.color[c]) * clampf(to.tint[c], 0, 1) + 0.5f);
+            if (look.blended) {
+                const float by[4] = {to.tint.x, to.tint.y, to.tint.z, to.tint.w};
+                for (int c = 0; c < 4; ++c) v.color[c] = uint8_t(float(v.color[c]) * clampf(by[c], 0, 1) + 0.5f);
+            }
             to.mesh_.vertices.push_back(v);
             if (s) to.mesh_.skin.resize(to.mesh_.vertices.size() - 1), to.mesh_.skin.push_back(*s);
             return uint32_t(to.mesh_.vertices.size()) - 1;
@@ -675,7 +746,7 @@ private:
         for (size_t i = 0; i + 5 < s.indices.size(); i += 6) {
             Glow g;
             g.material = look.material;
-            g.color = {base.x * tint.x, base.y * tint.y, base.z * tint.z, base.w};
+            g.color = {base.x * tint.x, base.y * tint.y, base.z * tint.z, base.w * tint.w};
             const Vec3 start = vec(s.vertices[s.indices[i]].position);
             int found = 0;
             for (size_t k = i; k < i + 6; ++k) {
@@ -700,8 +771,12 @@ private:
             for (size_t i = 0; i + 2 < s.indices.size(); i += 3) {
                 const uint32_t v[3] = {s.indices[i], s.indices[i + 1], s.indices[i + 2]};
                 if (v[0] < first || v[0] > last) continue;
-                e.triangle(v, {convert(s.vertices[v[0]], look.vertexColor), convert(s.vertices[v[1]], look.vertexColor),
-                               convert(s.vertices[v[2]], look.vertexColor)});
+                std::array<Vertex, 3> t;
+                for (size_t k = 0; k < 3; ++k) {
+                    t[k] = convert(s.vertices[v[k]], look.water ? s.masks : look.vertexColor);
+                    if (look.water && !s.masks) t[k].color[0] = t[k].color[1] = t[k].color[2] = 0;
+                }
+                e.triangle(v, t);
             }
         }
     }
@@ -761,7 +836,7 @@ struct Placement {
     Mat4 transform;
     Vec3 center;
     size_t triangles;
-    Vec3 tint{1, 1, 1};
+    Vec4 tint{1, 1, 1, 1};
 };
 
 // Splits the list in halves at the middle of its longer side until the parts are small enough.
@@ -869,7 +944,7 @@ size_t addPlants(const FoliageFile& file, const std::vector<Vec4>& rects, uint32
                     v.position = at + side * (c & 1 ? 1.0f : -1.0f) + up * (c & 2 ? 0.0f : height);
                     v.normal = up, v.tangent = {1, 0, 0, 1};
                     v.uv = {rect.x + rect.z * ((c & 1) != flip ? 1.0f : 0.0f), rect.y + rect.w * (c & 2 ? 1.0f : 0.0f)};
-                    for (int j = 0; j < 3; ++j) v.color[j] = uint8_t(std::min(255, int(p.color[j]) * 2));
+                    for (int j = 0; j < 3; ++j) v.color[j] = p.color[j];  // doubled by the material
                     m.vertices.push_back(v);
                 }
                 for (uint32_t c : {0u, 2u, 1u, 1u, 2u, 3u}) m.indices.push_back(base + c);
@@ -902,6 +977,26 @@ std::string titleOf(const std::string& map) {
 }
 
 }  // namespace
+
+bool loadBrokenModel(const GameData& game, const std::string& name, BrokenModel& out, std::string& error) {
+    const GameData::Hit hit = game.find("discreteAnimation", name);
+    std::vector<uint8_t> bytes;
+    if (!hit) {
+        error = "no broken model " + name;
+        return false;
+    }
+    return game.read(hit, bytes, error) && parseDModel(bytes.data(), bytes.size(), out, &error);
+}
+
+bool loadWaterModel(const GameData& game, const std::string& name, WaterModel& out, std::string& error) {
+    // Longer file names were cut in two.
+    constexpr size_t kLongest = 30;
+    const size_t slash = name.rfind('/'), start = slash == std::string::npos ? 0 : slash + 1;
+    std::string file = name.substr(start) + "_surface";
+    if (file.size() > kLongest) file.insert(kLongest, "/");
+    std::vector<uint8_t> bytes;
+    return game.readFile("generated/" + name.substr(0, start) + file + ".wmodel", bytes, error) && parseWModel(bytes.data(), bytes.size(), out, &error);
+}
 
 bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptions& options, Scene& out,
                    std::string& error, RageLevelReport* reportOut) {
@@ -968,7 +1063,24 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     };
     std::vector<Placed> placed;
     std::map<std::pair<const ResourceEntry*, std::string>, size_t> props;
+    std::map<std::string, BrokenModel> broken;
+    std::map<std::string, size_t> brokenPieces;
     auto prop = [&](const std::string& name, std::string material, size_t& piece) {
+        // "….lwo#3": one piece of a model that has come apart.
+        if (const size_t cut = name.rfind('#'); cut != std::string::npos) {
+            const auto [known, first] = brokenPieces.try_emplace(name, pieces.size());
+            piece = known->second;
+            if (!first) return true;
+            const std::string whole = name.substr(0, cut);
+            const auto [it, fresh] = broken.try_emplace(whole);
+            std::string why;
+            if (fresh && !loadBrokenModel(game, whole, it->second, why)) ++report.missingModels, it->second = BrokenModel();
+            pieces.emplace_back();
+            pieces.back().name = name;
+            pieces.back().model = onePiece(it->second, size_t(std::strtoul(name.c_str() + cut + 1, nullptr, 10)));
+            measure(pieces.back());
+            return true;
+        }
         GameData::Hit hit = game.find("model", name);
         if (!hit) hit = game.find("model", name + ".bmodel");
         if (!hit) return false;
@@ -980,7 +1092,8 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
             pieces.back().name = material.empty() ? name : name + " as " + material;
             if (!loadModel(game, hit, pieces.back().model)) ++report.missingModels, pieces.back().model = Model();
             if (!material.empty())
-                for (ModelSurface& s : pieces.back().model.surfaces) s.material = material;
+                for (ModelSurface& s : pieces.back().model.surfaces)
+                    if (!startsWith(s.material, "textures/common/")) s.material = material;  // those are for the engine: what one bumps into
             measure(pieces.back());
         }
         piece = it->second;
@@ -991,6 +1104,18 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         // The game may show what is hidden at first, or put other layers on.
         if ((e.hidden || !entities.initiallyActive(e)) && !(options.movable && options.movable(e.name, e.className))) continue;
         size_t piece;
+        if (e.className == "idDynamicWaterEntity") {
+            WaterModel water;
+            std::string why;
+            if (loadWaterModel(game, e.renderModel, water, why)) {
+                pieces.emplace_back();
+                pieces.back().name = e.renderModel + " surface", pieces.back().model = std::move(water.model);
+                measure(pieces.back());
+                placed.push_back({&e, pieces.size() - 1});
+                ++report.entities;
+                continue;
+            }
+        }
         if (!prop(e.renderModel, e.customMaterial, piece)) {
             report.missingModels += e.renderModel != "NULL";
             continue;
@@ -1027,9 +1152,10 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     builder.skyCenter = out.spawn.position;
     std::vector<Placement> still;
     for (size_t i = 0; i < report.areas; ++i)
-        if (pieces[i].triangles) still.push_back({i, true, {}, pieces[i].bounds.center(), pieces[i].triangles, {1, 1, 1}});
+        if (pieces[i].triangles) still.push_back({i, true, {}, pieces[i].bounds.center(), pieces[i].triangles, {1, 1, 1, 1}});
     std::vector<uint32_t> uses(pieces.size(), 0), meshes(pieces.size(), kNone);
     for (const Placed& p : placed) ++uses[p.piece];
+    const auto colourOf = [](const LevelEntity& e) { return Vec4{e.color[0], e.color[1], e.color[2], e.strength}; };
     auto meshOf = [&](size_t piece) {
         if (meshes[piece] == kNone && pieces[piece].triangles) {
             builder.begin(pieces[piece].name);
@@ -1038,17 +1164,45 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         }
         return meshes[piece];
     };
+    // The colour of an entity is that of its lights and glass, not of all of it.
+    std::map<std::tuple<size_t, float, float, float, float>, uint32_t> coloured;
+    auto colouredMesh = [&](size_t piece, Vec4 colour) {
+        Model& model = pieces[piece].model;
+        if ((colour.x == 1 && colour.y == 1 && colour.z == 1 && colour.w == 1) || !pieces[piece].triangles ||
+            std::none_of(model.surfaces.begin(), model.surfaces.end(), [&](const ModelSurface& s) { return materials.look(s.material).blended; }))
+            return meshOf(piece);
+        const auto [it, fresh] = coloured.try_emplace(std::make_tuple(piece, colour.x, colour.y, colour.z, colour.w), kNone);
+        if (fresh) {
+            builder.begin(pieces[piece].name + " in colour " + std::to_string(coloured.size()));
+            builder.tint = colour;
+            builder.add(model);
+            builder.tint = {1, 1, 1, 1};
+            it->second = builder.finish();
+        }
+        return it->second;
+    };
     for (const Placed& p : placed) {
         const Mat4 at = placement(*p.entity);
         const Piece& piece = pieces[p.piece];
         const bool movable = options.movable && options.movable(p.entity->name, p.entity->className);
         if (!movable && (uses[p.piece] - 1) * piece.triangles <= kRepeatedTriangles && normalMatrix(at).determinant > 0) {
-            still.push_back({p.piece, false, at, transformPoint(at, piece.bounds.center()), piece.triangles, vec(p.entity->color.data())});
+            still.push_back({p.piece, false, at, transformPoint(at, piece.bounds.center()), piece.triangles, colourOf(*p.entity)});
             continue;
         }
-        const uint32_t mesh = meshOf(p.piece);
+        uint32_t mesh;
+        if (movable && p.entity->className == "idGuiEntity" && piece.triangles) {
+            materials.screenOf = p.entity->name;
+            builder.begin(piece.name + " of " + p.entity->name);
+            builder.tint = colourOf(*p.entity);
+            builder.add(pieces[p.piece].model);
+            builder.tint = {1, 1, 1};
+            mesh = builder.finish();
+            materials.screenOf.clear();
+        } else {
+            mesh = colouredMesh(p.piece, colourOf(*p.entity));
+        }
         if (mesh == kNone) continue;
-        if (movable) out.objects.push_back({p.entity->name, mesh, at, {p.entity->color[0], p.entity->color[1], p.entity->color[2], 1}, {std::copysign(1.0f, p.entity->scale[0]), std::copysign(1.0f, p.entity->scale[1]), std::copysign(1.0f, p.entity->scale[2])}});
+        if (movable) out.objects.push_back({p.entity->name, mesh, at, {1, 1, 1, 1}, {std::copysign(1.0f, p.entity->scale[0]), std::copysign(1.0f, p.entity->scale[1]), std::copysign(1.0f, p.entity->scale[2])}});
         else out.instances.push_back({mesh, at});
     }
     for (size_t i = 0; i < extra.size(); ++i) {
@@ -1076,7 +1230,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
             Piece& piece = pieces[p->piece];
             builder.tint = p->tint;
             builder.add(piece.model, p->world ? nullptr : &p->transform);
-            builder.tint = {1, 1, 1};
+            builder.tint = {1, 1, 1, 1};
             if (!--uses[p->piece]) piece.model = Model();
         }
         const uint32_t mesh = builder.finish();

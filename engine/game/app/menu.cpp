@@ -240,8 +240,10 @@ void Menu::build() {
                    "Automatic: as fine as the frame rate allows"));
         add(choice("Effects", {"Low", "Medium", "High"}, int(settings_.detail), [](Settings& s, int i) { s.detail = Detail(i); },
                    "Smoke, fire, marks, shadows and the colours of each place. Low helps a phone that gets hot"));
-        add(slider("Hits and blasts", settings_.senses, 0, 1, 0.1f, [](Settings& s, float v) { s.senses = v; }, "Red edges, blood, blur, heartbeat and heavy breath"));
+        add(toggle("Smoke and fire of places", settings_.places, [](Settings& s, bool on) { s.places = on; }, "What burns, smokes and drips in a level. Off is faster"));
+        add(slider("Hits and blasts", settings_.senses, 0, 1, 0.1f, [](Settings& s, float v) { s.senses = v; }, "Red edges, blood, blur, heartbeat and heavy breath. At 0 the picture is drawn once only, which is faster"));
         add(toggle("Shaking", settings_.shaking, [](Settings& s, bool on) { s.shaking = on; }, "Of the picture, by blasts and blows"));
+        add(toggle("Bodies come apart", settings_.gore, [](Settings& s, bool on) { s.gore = on; }, "By explosions and heavy hits, as in the original. Off: they only fall"));
         add(toggle("Show the frame rate", settings_.showFrameRate, [](Settings& s, bool on) { s.showFrameRate = on; }));
         add(toggle("Draw in two passes", settings_.twoPasses, [](Settings& s, bool on) { s.twoPasses = on; },
                    "Only if glass, light or smoke look wrong: it takes longer. Off counts from the next start on"));
@@ -336,6 +338,7 @@ void Menu::build() {
         break;
     case MenuPage::Help: {
         title_ = "Help and log";
+        if (!facts_.version.empty()) add(action(facts_.version, Do::CopyVersion, facts_.copied ? "Copied" : "Tap to copy"));
         MenuRow m = action("Show measurements", Do::Measurements, "Frame times, memory and draws, over the picture");
         m.on = facts_.measurements;
         add(std::move(m));

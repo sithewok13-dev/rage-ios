@@ -23,6 +23,7 @@
 namespace rage {
 
 struct Scene;
+struct Texture;
 
 constexpr uint32_t kNone = 0xffffffffu;  // "no texture", "no virtual texture"
 
@@ -186,16 +187,30 @@ struct ScreenEffects {
     void clear() { pictures.clear(), blur = drained = radialReach = radialShare = lookShare = 0, doubleVision = {}; }
 };
 
+// What a texture of the scene shows now instead of what it was loaded with: a film on a screen. RGBA, as large as the
+// texture, which is RGBA8 with a single mip level. It stays until there is another one.
+struct MovingPicture {
+    uint32_t texture = kNone;
+    uint64_t stamp = 0;  // of the pixels: a renderer copies them once
+    std::shared_ptr<const std::vector<uint8_t>> pixels;
+};
+// Whether it fits.
+bool usable(const MovingPicture& p, const std::vector<Texture>& textures);
+constexpr size_t kMostRings = 8;  // on water, in one picture
+
 struct DynamicFrame {
     enum Layer { World, ViewModel };
     std::vector<DynamicInstance> world, viewModel;
     std::vector<Sprite> sprites;  // decals are drawn in this order, the others far to near
+    std::vector<Vec4> rings;      // on water, that run outwards: x, y, radius, how steep. At most kMostRings
     std::vector<PaletteMatrix> joints;
+    std::vector<uint8_t> areasThere;  // for each of Environment::areas; empty: as when the level begins
     float viewModelFovY = radians(55);
     float viewModelNear = 0;  // 0: a quarter of the camera's
     ScreenEffects screen;
+    std::vector<MovingPicture> pictures;  // of each texture one at most; all of them each time
 
-    void clear() { world.clear(), viewModel.clear(), sprites.clear(), joints.clear(), screen.clear(); }
+    void clear() { pictures.clear(), world.clear(), viewModel.clear(), sprites.clear(), rings.clear(), joints.clear(), areasThere.clear(), screen.clear(); }
     // The reference is valid until the next add.
     DynamicInstance& add(uint32_t mesh, const Mat4& transform, Layer layer = World) {
         std::vector<DynamicInstance>& list = layer == ViewModel ? viewModel : world;
@@ -310,8 +325,9 @@ struct Material {
     uint32_t virtualTexture = kNone;  // index into Scene::virtualTextures; replaces albedoTexture
     Vec4 virtualRect{0, 0, 1, 1};     // mesh uv * zw + xy = position in the whole texture, clamped to 0..1
 
-    // A water surface when above 0: the length of its longer ripples in world units. Such a surface has no
-    // texture. baseColor is what is seen looking straight down, `reflection` what a flat view shows.
+    // A water surface when above 0: the length of its longer ripples in world units. Its albedoTexture, if it has one,
+    // repeats over the world: slopes in red and green, foam in blue and how bright that is in alpha. baseColor is what is seen looking straight down, `reflection` what a flat view shows.
+    // Its vertex colours are masks: red where it churns, green where there is foam, alpha where there is any.
     float water = 0;
     Vec3 reflection{0.3f, 0.35f, 0.4f};
 };
@@ -324,6 +340,8 @@ struct LookArea {
     Vec3 axis[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};  // unit length, at right angles
     Vec3 extent;                                       // half of each side
     Look look;
+    std::vector<std::string> layers;  // of the level; it is only there while one of them is. Empty: always
+    bool there = true;                // when the level begins
     bool contains(Vec3 p) const {
         const Vec3 d = p - center;
         for (int i = 0; i < 3; ++i)

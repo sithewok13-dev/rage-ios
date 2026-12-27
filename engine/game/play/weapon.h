@@ -48,6 +48,7 @@ struct WeaponDef {
         float damage = 0, reach = 0;  // no damage: cannot
         std::string hitSound;
         std::string damageDecl;
+        uint32_t harm = 1;  // HarmKinds
     } blow;
     std::string projectile;       // what flies when it is not a ray; also how a melee weapon is thrown
     bool hitscan = true;
@@ -58,6 +59,8 @@ struct WeaponDef {
     // those that are only there while something is loaded. All that any ammunition or upgrade changes are `changingParts`.
     std::vector<std::string> hiddenParts, loadedParts, changingParts;
     int slot = 0;
+    std::string casing;           // the static model of what it throws out when it has fired; empty: nothing
+    float casingSpread = 0;       // radians
     int shellsPerReload = 0;      // loaded a few at a time; 0: all at once
     struct Load {
         std::string ammo;

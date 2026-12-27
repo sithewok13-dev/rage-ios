@@ -1,5 +1,6 @@
 #include "engine/game/play/part.h"
 #include "engine/game/play/way_out.h"
+#include "engine/game/play/zipline.h"
 #include "engine/game/town/town_part.h"
 
 #include "engine/game/world/entities.h"
@@ -103,7 +104,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = staysFrom_ = 0;
-    blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = kNoEntity, walls_.clear(), gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear();
+    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = kNoEntity, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear();
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed);
@@ -1378,19 +1379,9 @@ void Game::handle(const Event& e) {
     case Event::Type::CinematicStarted: startFilm(e.entity, e.text); break;
     case Event::Type::ZiplineUsed:
         if (e.other == world_->player() && self && ride_.empty()) {
-            const Entity* path = world_->find(self->fields.text("ziplinePathParams.travelPath"));
-            if (!path) break;
-            for (const Field* p : path->fields.list("controlPoints"))
-                ride_.push_back(Vec3{float(p->number("x")), float(p->number("y")), float(p->number("z"))} - Vec3{0, 0, standEye_ + 8});
+            // Along the cable that is drawn. One lets go some way before the end, which may well hang beyond the edge.
+            ride_ = readZipline(self->fields, [&](const std::string& name) -> const Entity* { return world_->find(name); }).ride(standEye_);
             if (ride_.empty()) break;
-            // One lets go some way before the end, which may well hang beyond the edge.
-            for (float left = float(self->fields.number("ziplinePathParams.endDist")); left > 0 && ride_.size() > 1;) {
-                const Vec3 d = ride_.back() - ride_[ride_.size() - 2];
-                const float l = length(d);
-                if (l > left) ride_.back() -= d * (left / l);
-                else ride_.pop_back();
-                left -= l;
-            }
             rideOn_ = e.entity;
             rideSpeed_ = 60;
             sound(self->fields.text("ziplineSounds.sndAttach"), playerEye());
@@ -1619,6 +1610,8 @@ HudState Game::hud() const {
 void Game::draw(DynamicFrame& frame) {
     frame.clear();
     if (!world_) return;
+    for (const std::vector<std::string>& layers : assets_.lookLayers)
+        frame.areasThere.push_back(layers.empty() || std::any_of(layers.begin(), layers.end(), [&](const std::string& l) { return world_->layerOn(l); }));
     for (const auto& [id, object] : objects_) {
         const Entity& e = world_->entities()[size_t(id)];
         // There are hundreds of those panels.
@@ -1722,6 +1715,13 @@ void Game::draw(DynamicFrame& frame) {
     skinningPalette(held_->model.skeleton, joints_, palette_);
     frame.pose(frame.add(held_->mesh, held, DynamicFrame::ViewModel), palette_.data(), palette_.size());
     const WeaponDef& gun = gun_.def();
+    if (!gun.casing.empty())
+        // One with two barrels throws them out on both sides in turn. They leave against the tag's own x.
+        for (const char* name : {"shelleject_left", "shelleject_right"})
+            if (const JointTag* t = held_->model.def.tag("_info", name); t && (*(name + 11) == 'l' || shots_ % 2)) {
+                const Mat4 there = held * toMat4(toMatrix(tagTransform(*t, held_->model.skeleton, joints_)));
+                ejector_.at = look.toLocal(transformPoint(there, {}) - v.eye), ejector_.way = look.toLocal(normalize(transformPoint(there, {-1, 0, 0}) - transformPoint(there, {}), look.y));
+            }
     const auto listed = [](const std::vector<std::string>& names, const std::string& n) { return std::find(names.begin(), names.end(), n) != names.end(); };
     const bool loaded = gun_.clip() > 0 || (gun_.reloading() && gun_.reserve() > 0);
     for (const CharacterModel::Piece& p : held_->pieces)

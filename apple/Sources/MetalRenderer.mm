@@ -706,7 +706,7 @@ struct MetalRenderer::Pass {
             u.reflection = v4(screenColor(m.reflection), m.water);
             u.alphaCutoff = m.alphaCutoff, u.lit = m.unlit ? 0 : 1, u.twoSided = m.twoSided ? 1 : 0;
             u.vertexScale = m.litByVertex ? kBakedScale : 1, u.glow = m.glow, u.sky = m.sky ? 1 : 0, u.nearFade = m.nearFade > 0 ? m.nearFade : 1e9f;
-            u.softDepth = m.softDepth, u.edgeFade = m.edgeFade ? 1 : 0;
+            u.softDepth = m.softDepth, u.edgeFade = m.edgeFade ? 1 : 0, u.textured = m.albedoTexture != kNone ? 1 : 0;
             if (isVirtual) {
                 const VirtualTextureInfo& v = g.streamer->info(m.virtualTexture);
                 const uint32_t pool = g.streamer->poolOf(m.virtualTexture);
@@ -774,6 +774,33 @@ struct MetalRenderer::Pass {
     }
 };
 
+// Films on screens. Each new picture goes into the oldest of a few copies of the texture, which no frame under way uses.
+void MetalRenderer::showPictures(GpuScene& g, const DynamicFrame* dynamic) {
+    if (!dynamic) return;
+    for (const MovingPicture& p : dynamic->pictures) {
+        if (p.texture >= g.textures.size() || !p.pixels) continue;
+        GpuScene::Film& film = g.films[p.texture];
+        if (film.shown && film.stamp == p.stamp) continue;
+        id<MTLTexture> now = g.textures[p.texture];
+        const NSUInteger w = now.width, h = now.height;
+        if (now.pixelFormat != MTLPixelFormatRGBA8Unorm && now.pixelFormat != MTLPixelFormatRGBA8Unorm_sRGB) continue;
+        if (now.mipmapLevelCount != 1 || p.pixels->size() != w * h * 4) continue;
+        static_assert(sizeof(film.copies) / sizeof(film.copies[0]) == size_t(kFramesInFlight) + 1);
+        film.next = (film.next + 1) % (kFramesInFlight + 1);
+        __strong id<MTLTexture>& copy = film.copies[film.next];
+        if (!copy) {
+            MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:now.pixelFormat width:w height:h mipmapped:NO];
+            d.storageMode = MTLStorageModeShared;
+            d.usage = MTLTextureUsageShaderRead;
+            copy = [device_ newTextureWithDescriptor:d];
+        }
+        if (!copy) continue;
+        [copy replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:p.pixels->data() bytesPerRow:w * 4];
+        g.textures[p.texture] = copy;
+        film.stamp = p.stamp, film.shown = true;
+    }
+}
+
 // Decides what is visible and writes the frame's uniforms.
 void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFrame* dynamic, NSUInteger width,
                             NSUInteger height, FrameSlot& slot) {
@@ -822,7 +849,7 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
     u.eye = v4(cam.eye, cam.time);
     u.viewProjection = toSimd(viewProjection_);
     u.toSun = v4(normalize(-env.sunDirection)), u.sunColor = v4(env.sunColor);
-    Look look = g.look.update(env, cam.eye, cam.time);
+    Look look = g.look.update(env, cam.eye, cam.time, dynamic);
     if (dynamic && dynamic->screen.lookShare > 0) look = mix(look, dynamic->screen.look, std::min(dynamic->screen.lookShare, 1.0f));
     const FinishTerms f = finishTerms(look, quality_);
     u.fogColor = v4(f.look.fogColor, f.look.exposure);
@@ -832,6 +859,12 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
     u.dodge = v4(t.dodge), u.burn = v4(t.burn), u.burnOffset = v4(t.burnOffset);
     u.gain = v4(t.gain), u.under = v4(f.under, kUnderGlow);
     clear_ = finishColor(screenColor(env.skyColor), 0, 0, true, f);
+    if (dynamic) {
+        static_assert(sizeof(u.rings) == kMostRings * sizeof(u.rings[0]), "as many as in the shader");
+        const size_t rings = std::min(dynamic->rings.size(), kMostRings);
+        for (size_t i = 0; i < rings; ++i) u.rings[i] = v4(dynamic->rings[i]);
+        u.ringCount = float(rings);
+    }
     u.derivativeScale = 1;
     uint8_t* uniforms = static_cast<uint8_t*>(slot.uniforms.contents);
     memcpy(uniforms + UniformsWorld * kUniformStride, &u, sizeof(u));
@@ -1209,6 +1242,7 @@ void MetalRenderer::draw(MTKView* view, const std::shared_ptr<GpuScene>& scene, 
     FrameSlot& slot = slots_[slot_ = (slot_ + 1) % kFramesInFlight];
     const NSUInteger width = drawable.texture.width, height = drawable.texture.height;
     if (scene) {
+        showPictures(*scene, dynamic);
         prepare(*scene, camera, dynamic, width, height, slot);
         streamPages(cmd, *scene, dynamic, height, camera.fovY, slot);
         encodeFeedback(cmd, *scene, width, height, slot);
@@ -1253,6 +1287,7 @@ std::vector<uint8_t> MetalRenderer::capture(const std::shared_ptr<GpuScene>& sce
     dispatch_semaphore_wait(inFlight_, DISPATCH_TIME_FOREVER);
     FrameSlot& slot = slots_[slot_ = (slot_ + 1) % kFramesInFlight];
     id<MTLCommandBuffer> cmd = [queue_ commandBuffer];
+    showPictures(*scene, dynamic);
     prepare(*scene, camera, dynamic, width, height, slot);
     pass.colorAttachments[0].clearColor = MTLClearColorMake(clear_.x, clear_.y, clear_.z, 1);
     attachBehind(pass, width, height);

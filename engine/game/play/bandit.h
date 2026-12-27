@@ -102,6 +102,9 @@ public:
     bool hitBy(Vec3 a, Vec3 b, BodyHit& hit);
     float damageScale(const HitBox* where) const;
     void draw(DynamicFrame& frame, const Game& game, float ahead);
+    // For gore_part.cpp. What moves in the bind pose with this joint is there in the world; false without a model.
+    bool bone(int joint, float ahead, Mat4& out);
+    void sever(int joint);  // it and what hangs on it are not drawn any more
 
     EntityId entity() const { return entity_; }
     State state() const { return state_; }
@@ -425,6 +428,7 @@ private:
     int fallWait_ = 0;
     float airborne_ = 0, dead_ = 0;
     bool gone_ = false;
+    std::vector<std::pair<int, int>> severed_;  // joints, and the one at which each was cut
 
     // On a jet pack. See bandit_drop.cpp.
     bool dropping_ = false, landing_ = false, pack_ = false, jets_ = false;
