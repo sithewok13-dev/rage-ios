@@ -780,6 +780,12 @@ struct MetalRenderer::Pass {
 // Films on screens. Each new picture goes into the oldest of a few copies of the texture, which no frame under way uses.
 void MetalRenderer::showPictures(GpuScene& g, const DynamicFrame* dynamic) {
     if (!dynamic) return;
+    // A game that starts again in the same level may have no film running there.
+    for (auto& [texture, film] : g.films) {
+        if (!film.shown || std::any_of(dynamic->pictures.begin(), dynamic->pictures.end(), [&](const MovingPicture& p) { return p.texture == texture; })) continue;
+        g.textures[texture] = film.before;
+        film.shown = false;
+    }
     for (const MovingPicture& p : dynamic->pictures) {
         if (p.texture >= g.textures.size() || !p.pixels) continue;
         GpuScene::Film& film = g.films[p.texture];
@@ -787,18 +793,28 @@ void MetalRenderer::showPictures(GpuScene& g, const DynamicFrame* dynamic) {
         id<MTLTexture> now = g.textures[p.texture];
         const NSUInteger w = now.width, h = now.height;
         if (now.pixelFormat != MTLPixelFormatRGBA8Unorm && now.pixelFormat != MTLPixelFormatRGBA8Unorm_sRGB) continue;
-        if (now.mipmapLevelCount != 1 || p.pixels->size() != w * h * 4) continue;
+        const NSUInteger levels = now.mipmapLevelCount;
+        size_t bytes = 0;
+        for (NSUInteger l = 0; l < levels; ++l) bytes += std::max<size_t>(1, w >> l) * std::max<size_t>(1, h >> l) * 4;
+        if (p.pixels->size() != bytes) continue;
         static_assert(sizeof(film.copies) / sizeof(film.copies[0]) == size_t(kFramesInFlight) + 1);
         film.next = (film.next + 1) % (kFramesInFlight + 1);
         __strong id<MTLTexture>& copy = film.copies[film.next];
         if (!copy) {
             MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:now.pixelFormat width:w height:h mipmapped:NO];
+            d.mipmapLevelCount = levels;
             d.storageMode = MTLStorageModeShared;
             d.usage = MTLTextureUsageShaderRead;
             copy = [device_ newTextureWithDescriptor:d];
         }
         if (!copy) continue;
-        [copy replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:p.pixels->data() bytesPerRow:w * 4];
+        const uint8_t* from = p.pixels->data();
+        for (NSUInteger l = 0; l < levels; ++l) {
+            const NSUInteger lw = std::max<NSUInteger>(1, w >> l), lh = std::max<NSUInteger>(1, h >> l);
+            [copy replaceRegion:MTLRegionMake2D(0, 0, lw, lh) mipmapLevel:l withBytes:from bytesPerRow:lw * 4];
+            from += lw * lh * 4;
+        }
+        if (!film.before) film.before = now;
         g.textures[p.texture] = copy;
         film.stamp = p.stamp, film.shown = true;
     }
@@ -831,7 +847,7 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
             const DynamicInstance& d = DynamicDraws::instance(*dynamic, i);
             // What is held in the hands has the light of the eye, which does not jump when it moves.
             const bool world = i < dynamic->world.size(), seen = !world || lengthSq(g.dynamic.middles[i]) > 0;
-            const PlaceLight light = seen ? lightOnMoving(g.light.get(), g.environment, world ? g.dynamic.middles[i] : cam.eye, !world) : PlaceLight();
+            const PlaceLight light = seen ? lightOnMoving(g.light.get(), g.environment, world ? g.dynamic.middles[i] : cam.eye, !world, length(g.dynamic.middles[i] - cam.eye)) : PlaceLight();
             *out++ = instanceUniforms(d.transform, screenColor(d.tint), d.firstJoint, &light);
         }
     }

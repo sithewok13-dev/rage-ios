@@ -171,10 +171,10 @@ private:
 
     ContestText text_;
     Contest contest_;
-    int earned_ = 0;  // in all its rounds
     ContestWay way_;
     bool home_ = false;
     bool shows_ = false;  // whether there is somewhere to go now
+    int earned_ = 0;  // in all its rounds
     std::string job_;  // of the contest that this level is; empty: it is none now
     std::string goal_;  // its text for the player
     float lost_ = 0;

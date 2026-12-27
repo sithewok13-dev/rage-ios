@@ -194,6 +194,16 @@ private:
         work_ = std::async(std::launch::async, [this, data = c.now.data]() -> Picture {
             painter_.paint(drawing_, data->atlas, kSize, kSize, canvas_);
             auto out = std::make_shared<std::vector<uint8_t>>(canvas_.rgba);
+            // The smaller ones behind it, or it shimmers from afar. As long as the colours are times alpha, what is clear does not darken the edges.
+            for (size_t size = kSize, from = 0; size > 1; from += size * size * 4, size /= 2) {
+                const size_t half = size / 2, to = out->size();
+                out->resize(to + half * half * 4);
+                for (size_t y = 0; y < half; ++y)
+                    for (size_t x = 0; x < half; ++x) {
+                        const uint8_t *a = &(*out)[from + (2 * y * size + 2 * x) * 4], *b = a + size * 4;
+                        for (int k = 0; k < 4; ++k) (*out)[to + (y * half + x) * 4 + size_t(k)] = uint8_t((a[k] + a[k + 4] + b[k] + b[k + 4] + 2) / 4);
+                    }
+            }
             // Renderers multiply by alpha themselves.
             for (size_t i = 0; i + 3 < out->size(); i += 4) {
                 uint8_t* p = &(*out)[i];

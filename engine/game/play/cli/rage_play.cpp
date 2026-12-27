@@ -156,6 +156,7 @@ const char* kUsage =
     "  car                         print where the vehicle is\n"
         "  box ENTITY                  print the space it takes up\n"
         "  blocks [DISTANCE]           print what is solid around the player, apart from the level itself\n"
+    "  trail SECONDS               from then on print where he is that often; 0: no more\n"
     "  complaints                  what the level's script asked for and nobody could do\n"
     "  script NAME                 what a variable of the level's script is\n"
         "  followjob JOB|-             as in the list of jobs: which one the arrow leads to; - leaves it to the story\n"
@@ -365,8 +366,13 @@ public:
     }
 
     int still = 0;  // steps since its clock last went on
+    double trail = 0, trailed = 0;  // seconds between two lines that say where he is; 0: none
     void step(GameInput in) {
         getUp(in);
+        if (trail > 0 && std::fabs(game->seconds() - trailed) >= trail) {
+            const Vec3 p = game->playerFeet();
+            trailed = game->seconds(), std::printf("%8.2f  at (%.0f %.0f %.0f)\n", trailed, double(p.x), double(p.y), double(p.z));
+        }
         if (gun && game->driving()) in.fire = true;
         in.sprint |= sprint, in.crouch |= crouch, in.aim |= aim;
         if (!watch && game->phase() == Game::Phase::Cinematic && steps % 8 == 0) in.use |= game->hud().prompt == "Skip";
@@ -1057,6 +1063,8 @@ int main(int argc, char** argv) {
                 continue;
             }
             steer(way, end, chased);
+        } else if (c == "trail") {
+            s.trail = double(number(1));
         } else if (c == "complaints") {
             for (const std::string& what : scriptComplaints(s.game->world())) std::printf("          script: %s\n", what.c_str());
         } else if (c == "script") {
@@ -1157,7 +1165,8 @@ int main(int argc, char** argv) {
             }
             // Not again with an empty purse.
             const int money = have(kDollars);
-            if (money < spent + 60) continue;
+            // Out in the open the merchants are far away, and one gets lost on the way to them on foot.
+            if (money < spent + 60 || !s.game->assets().roads.empty()) continue;
             std::vector<std::string> more;
             for (const Entity& e : s.game->world().entities()) {
                 const std::string talks = e.fields.text("aiEditable.interactions.playerInteraction");
@@ -1815,6 +1824,15 @@ int main(int argc, char** argv) {
             RaceDef def;
             const std::string name = word();
             if (!s.campaign || !readRace(*s.assets.decls, name, def) || !enterRace(*s.assets.decls, s.campaign->story(), def, 1, s.game->world().map(), "")) fail("signup " + name);
+        } else if (c == "event") {
+            // The race that a mission asks for lies on top when the board opens: enter it, drive it and come back.
+            Screen* const board = s.game->screen();
+            bool open = false;
+            if (board)
+                for (const Widget& w : board->page({874, 402}).widgets) open |= w.id == "do race" && w.enabled;
+            if (!open || std::string(jobStateName(s.game->world().jobs().state("jobs/wasteland1/wellspring/winsponsoredrace"))) != "ACCEPTED") continue;
+            const char* const next[] = {"press", "do race", "wait", "0.5", "try", "travel", "try", "race", "1", "600", "wait", "5", "close", "wait", "1", "try", "travel"};
+            todo.insert(todo.begin() + std::ptrdiff_t(at), std::begin(next), std::end(next));
         } else if (c == "race" || c == "racers") {
             // Another one drives, that well (1 is as good as the others), for so many seconds or until the end.
             Race* race = Race::of(*s.game);

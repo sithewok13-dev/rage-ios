@@ -501,9 +501,9 @@ private:
         const std::string name = screenTexture(screenOf);
         for (size_t i = scene_.textures.size(); i-- > 0;)
             if (scene_.textures[i].name == name) return uint32_t(i);
-        Texture t;  // clear, with a single level as DynamicFrame::pictures wants it
+        Texture t;  // clear
         t.width = t.height = kScreenSize;
-        t.data.resize(layoutMips(t, 1));
+        t.data.resize(layoutMips(t, fullMipCount(kScreenSize, kScreenSize)));
         return addTexture(std::move(t), name);
     }
 
@@ -1190,7 +1190,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
             builder.begin(piece.name + " of " + p.entity->name);
             builder.tint = colourOf(*p.entity);
             builder.add(pieces[p.piece].model);
-            builder.tint = {1, 1, 1};
+            builder.tint = {1, 1, 1, 1};
             mesh = builder.finish();
             materials.screenOf.clear();
         } else {

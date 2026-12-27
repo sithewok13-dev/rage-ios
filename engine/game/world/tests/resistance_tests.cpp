@@ -52,8 +52,14 @@ TEST(two_talk_in_turns_while_the_player_stands_by) {
     r.world.activateByName("after", r.world.player());
     h.run(3);
     CHECK(h.said.empty());  // he is far off
+    const auto waits = [&] {
+        const char* const name = r.world.find("after")->script->waits();
+        return name && std::string(name) == "ai_settlers_wellspring_marshall_1";
+    };
+    CHECK(waits());
     r.put(0, 300);
     h.run(1);
+    CHECK(!waits());
     CHECK(h.said.size() == 1 && r.world.jobs().state(kRescue) != JobState::Completed);
     h.run(1.6);
     CHECK(r.world.jobs().state(kRescue) == JobState::Completed);
@@ -124,6 +130,24 @@ TEST(whoever_never_heard_of_the_next_errand_hears_of_it) {
         h.run(4);
         CHECK(h.said.empty() == heard);
     }
+}
+
+TEST(who_gets_to_the_captain_past_the_trigger_hears_of_the_next_errand_too) {
+    Rig r;
+    jobs(r);
+    r.files["job/jobs/wasteland1/wellspring/hidden/canretrievedata"] = "{ edit = { } }";
+    std::string level = kLevel;
+    level.replace(level.find("afterRescueMarshallTrigger"), 26, "afterRecoverIdDrive");
+    CHECK(r.load(level, {}, kTown));
+    r.world.spawnPlayer();
+    r.put(0, 300);
+    Host h{r, {}, kNoEntity, 0};
+    r.world.applyJob(kDrive, JobState::ReadyToTurnIn);
+    h.run(3);
+    CHECK(h.said.empty());
+    r.world.applyJob(kDrive, JobState::Completed);
+    h.run(4);
+    CHECK(!h.said.empty() && h.said[0].find("research/triggered_01") != std::string::npos);
 }
 
 TEST(a_talk_without_people_or_a_place_does_no_harm) {

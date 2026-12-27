@@ -262,6 +262,9 @@ TEST(what_moves_is_never_quite_dark) {
     for (int i = 0; i < 6; ++i) CHECK(near(bright.cube[i], same.cube[i], 1e-6f));
     f.samples[0].fill({2, 2, 2});
     CHECK(lightOnMoving(&f, env, {}, true).cube[4].x < 1 && lightOnMoving(&f, env, {}, false).cube[4].x == 4);
+    // As near as the hands: the same, and no jump on the way there.
+    const float near = lightOnMoving(&f, env, {}, false, 20).cube[4].x, middle = lightOnMoving(&f, env, {}, false, 60).cube[4].x;
+    CHECK(near == lightOnMoving(&f, env, {}, true).cube[4].x && middle > near + 1 && middle < 3 && lightOnMoving(&f, env, {}, false, 90).cube[4].x == 4);
 }
 
 TEST(surfaces_can_thin_out_up_close) {

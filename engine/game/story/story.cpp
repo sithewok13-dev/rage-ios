@@ -820,13 +820,17 @@ Objective Story::objective(World& world) {
                 for (const std::string& name : scene->waiting())
                     if (const Entity* who = world.find(name); who && isFriendly(*who) && who->present() && !(who->actor && who->actor->dead) && !who->fields.text("npcName").empty())
                         return o.personKey = who->fields.text("npcName"), there(who), o;
+        for (const Entity& s : world.entities())
+            for (const EntityLogic* l : {s.active ? s.logic.get() : nullptr, s.active ? s.script.get() : nullptr})
+                if (const char* const name = l ? l->waits() : nullptr)
+                    if (const Entity* who = world.find(name); who && who->present() && !(who->actor && who->actor->dead)) return o.personKey = who->fields.text("npcName"), there(who), o;
         // Or the main story goes on by itself once he has come to some place: whoever has just arrived in the second town
         // has only been told to go there, and stands at the far end of a corridor.
         for (const auto& [name, state] : jobs_.states()) {
             const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
             if (!job || job->text("edit.jobType") != "JOBTYPE_REQUIRED") continue;
             const Entity* at = world.find(placeOf(world, name));
-            if (!at || !at->present()) continue;
+            if (!at || !at->present() || (at->logic && at->logic->idle())) continue;
             for (const Field* c : job->list("edit.completion"))
                 if (o.noteKey.empty()) o.noteKey = c->text("triggerMessage");
             return o.job = name, there(at), o;
