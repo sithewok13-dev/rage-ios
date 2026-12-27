@@ -12,7 +12,6 @@ constexpr float kSetOutAgain = 6;  // seconds
 constexpr float kFallsForGood = 2;  // seconds, and faster than this in units per second
 constexpr float kFallsFast = 1000;
 constexpr float kPatience = 5;  // seconds at a post without a shot. Guess
-constexpr float kSightHalfAngle = 1.2f;  // before it is alarmed
 constexpr float kPostNear = 600;                              // a place to guard is no further away
 constexpr float kLookout = 4000;                              // the most a lookout sees
 constexpr float kSteady = 0.12f;                               // a marksman's share of the spread
@@ -160,6 +159,8 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     tuning_.gravity = 1066;
     tuning_.walkSpeed = kWalk;
     eyeHeight_ = e.fields.vector("actorConstants.perception.eyeOffset", {0, 0, 90}).z;
+    // The whole angle, as settlers have up to 360 of it. Those with none are to be blind for some time, which is not done.
+    if (const float view = float(e.fields.number("aiEditable.perception.fieldOfView.value")); view >= 1) halfView_ = radians(std::min(view, 360.0f)) / 2;
     maxSpeed_ = float(e.fields.number("aiConstants.movement.moveSpeed.maxRange", 260));
     turnRate_ = radians(float(e.fields.number("aiConstants.movement.bodyTurnRate.maxRange", 360)));
     run_ = std::min(kRun, maxSpeed_);
@@ -487,7 +488,7 @@ void Bandit::perceive(Game& game, float dt) {
     // On his stand the player is hidden where the level says so.
     if (game.stand() && foe_.isPlayer && !fighting() && distance > range * attention(game, foe_.feet)) return;
     const bool alarmed = fighting() || state_ == State::Search;
-    if (!alarmed && distance > 70 && lookout_ < kSightRange && std::fabs(std::remainder(yawTo(from, target) - yaw_, 2 * kPi)) > kSightHalfAngle) return;
+    if (!alarmed && distance > 70 && lookout_ < kSightRange && std::fabs(std::remainder(yawTo(from, target) - yaw_, 2 * kPi)) > halfView_) return;
     const Vec3 middle = foe_.feet + (target - foe_.feet) * 0.6f;
     if (!game.solids().sees(from, target) && !game.solids().sees(from, middle)) {
         notice_ = std::max(0.0f, notice_ - 0.1f);

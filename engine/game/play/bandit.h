@@ -317,6 +317,7 @@ private:
     float healthBefore_ = 0, limp_ = 1;
     std::map<std::string, float> harmed_;
     std::string limping_;
+    float halfView_ = 1.2f;  // radians to either side, before it is alarmed. Guess where the level does not say
     std::string running_ = "combat/runforward";
     std::shared_ptr<const MoveTable> moves_;  // may be null
     std::vector<int> moveOf_;                 // by number of the path data's traversal; -1: cannot

@@ -201,3 +201,13 @@ TEST(pieces_of_the_scenery_that_are_entities_are_solid) {
     // Ways go around it without being told.
     CHECK(s.obstacles(Mover::Player).empty() && s.obstacles().empty());
 }
+
+// He looks along x, the player stands at right angles to that.
+TEST(the_level_says_how_wide_somebody_sees) {
+    for (const auto& [width, seen] : {std::pair{"", false}, {"fieldOfView = { value = 120; }", false}, {"fieldOfView = { value = 240; }", true}, {"fieldOfView = { value = 0; }", false}}) {
+        Rig r;
+        CHECK(r.start(entity("man", "idAI2", at(0, 700, 0) + facing(1, 0) + "health = 100; " + carries("weapon/pistol") + "aiEditable = { perception = { " + width + " } }")));
+        r.run(3);
+        CHECK(r.bandit("man").fighting() == seen);
+    }
+}
