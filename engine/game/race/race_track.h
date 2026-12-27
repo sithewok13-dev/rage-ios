@@ -32,10 +32,11 @@ public:
     bool empty() const { return points_.empty(); }
     float length() const { return length_; }
     Place at(float s) const;  // any number; it goes round and round
-    // How far along the point is, 0 to length(). `near`: only within `reach` of there; negative: anywhere.
     // The nearest place where the line leads that way; where a road is driven up and down again there are two.
     float projectAlong(Vec3 p, Vec3 ahead) const;
-    float project(Vec3 p, float near = -1, float reach = 1500) const;
+    // How far along the point is, 0 to length(). `near`: only within `reach` of there; negative: anywhere.
+    // `facing`: which way he looks, for a road that the line leads both up and down.
+    float project(Vec3 p, float near = -1, float reach = 1500, Vec3 facing = {}) const;
     // How fast one can be at s so as to get round the bends ahead, for so much sideways grip and braking.
     float speedAt(float s, float grip, float braking) const;
 

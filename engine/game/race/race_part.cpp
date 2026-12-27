@@ -342,7 +342,7 @@ private:
         for (size_t i = 0; i < racers_.size(); ++i) {
             Racer& r = racers_[i];
             const Vec3 at = r.vehicle->middle(), from = std::exchange(last_[i], at);
-            r.along = i == 0 ? course_.line.project(at, r.along, 1600) : rivals_[i - 1].driver.along();
+            r.along = i == 0 ? course_.line.project(at, r.along, 1600, r.vehicle->forward()) : rivals_[i - 1].driver.along();
             if (state_ != State::Running || out_[i] > 0 || length(at - from) > 400) continue;
             const Vec3 d = at - course_.gates[active_].at;
             if (std::sqrt(d.x * d.x + d.y * d.y) > kPointReach || std::fabs(d.z) > kPointHigh) continue;
@@ -486,7 +486,7 @@ private:
         for (size_t i = 0; i < racers_.size(); ++i) {
             Racer& r = racers_[i];
             const Vec3 at = r.vehicle->position(), from = std::exchange(last_[i], at);
-            r.along = course_.line.project(at, r.along, 1600);
+            r.along = course_.line.project(at, r.along, 1600, r.vehicle->forward());
             if (r.finished > 0 || length(at - from) > 400) continue;
             const size_t next = size_t(r.passed) % course_.gates.size();
             if (!course_.passes(g.world(), next, from, at)) continue;

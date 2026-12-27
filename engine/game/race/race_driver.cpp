@@ -10,6 +10,8 @@ namespace {
 constexpr float kDt = Vehicle::kStep;
 constexpr float kGrip = 900, kBraking = 700;  // units per second squared
 constexpr float kHalf = 60;                   // of a vehicle's width, with some room
+constexpr float kMoves = 100;                // units per second
+constexpr float kJump = 120;
 
 float flat(Vec3 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
 
@@ -22,9 +24,11 @@ DriveInput RaceDriver::step(const Vehicle& v, const std::vector<const Vehicle*>&
     const Vec3 p = v.position();
     const float now = v.speed();
     const float before = s_;
-    s_ = line_.project(p, s_, 900);
-    if (before < 0) best_ = 0;
-    else best_ += std::remainder(s_ - before, line_.length());
+    s_ = line_.project(p, s_, 900, v.forward());
+    // Nobody gets this far in a step: he counts as being elsewhere on the line, not as having got along.
+    const float gone = std::remainder(s_ - before, line_.length());
+    if (before < 0 || std::fabs(gone) > kJump) best_ = 0;
+    else best_ += gone;
 
     const RaceLine::Place here = line_.at(s_);
     const Vec3 left{-here.ahead.y, here.ahead.x, 0};
@@ -57,7 +61,8 @@ DriveInput RaceDriver::step(const Vehicle& v, const std::vector<const Vehicle*>&
 
     // Held up by something: back, with the wheels turned the other way.
     if (best_ > 90) best_ = still_ = 0, tries_ = 0;
-    else still_ += kDt;
+    // Who goes round the outside of a hairpin does not get far along the line either, but he does move.
+    else still_ += std::fabs(now) > kMoves ? 0.35f * kDt : kDt;
     if (back_ <= 0 && still_ > 1.6f) back_ = 0.9f, still_ = 0, ++tries_, backTurn_ = turn > 0 ? 0.8f : -0.8f;
     if (back_ > 0) {
         back_ -= kDt;

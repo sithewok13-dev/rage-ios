@@ -215,6 +215,9 @@ TEST(a_rally_needs_no_lap) {
     const Vec3 on = onRing(45), left = normalize(Vec3{-on.y, on.x, 0}, {1, 0, 0});
     const float up = there.projectAlong(on, left), down = there.projectAlong(on, left * -1);
     CHECK(dot(there.at(up).ahead, left) > 0.8f && dot(there.at(down).ahead, left) < -0.8f);
+    // Also from close by, wherever he was thought to be; and without a direction the nearest place will do.
+    CHECK(std::fabs(there.project(on + normalize(on, {1, 0, 0}) * 60, down, 1e6f, left) - up) < 120);
+    CHECK(std::fabs(there.project(on + normalize(on, {1, 0, 0}) * 60, up, 1e6f, left * -1) - down) < 120);
     const auto dash = [](Vec3 a, Vec3 b) {
         RacePath p;
         for (int i = 0; i <= 12; ++i) p.points.push_back(lerp(a, b, float(i) / 12)), p.widths.push_back(300);
