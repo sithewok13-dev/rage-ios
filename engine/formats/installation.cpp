@@ -1,11 +1,16 @@
 #include "engine/formats/installation.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <map>
 #include <memory>
 #include <system_error>
+
+#ifdef __APPLE__
+#include <fcntl.h>
+#endif
 
 #include "engine/formats/resources.h"
 
@@ -57,6 +62,60 @@ bool complete(const std::string& outDir, const InstallationFile& f) {
     return !ec && size == f.size;
 }
 
+// What there is of a file whose copy broke off, and next to it a note of what it is a copy of.
+fs::path partOf(const fs::path& target) { return fs::path(target) += ".part"; }
+fs::path noteOf(const fs::path& target) { return fs::path(target) += ".part.info"; }
+
+// The size and the date.
+std::string stateOf(const fs::path& file) {
+    std::error_code ec, none;
+    const uint64_t size = fs::file_size(file, ec);
+    const auto date = fs::last_write_time(file, none);
+    return ec || none ? std::string() : std::to_string(size) + " " + std::to_string((long long)(date.time_since_epoch().count()));
+}
+
+uint64_t partThere(const fs::path& target, uint64_t whole) {
+    std::error_code ec, none;
+    const uint64_t size = fs::file_size(partOf(target), ec);
+    return !ec && size <= whole && fs::is_regular_file(noteOf(target), none) ? size : 0;
+}
+
+bool seek(std::FILE* f, uint64_t to) {
+#ifdef _WIN32
+    return _fseeki64(f, int64_t(to), SEEK_SET) == 0;
+#else
+    return fseeko(f, off_t(to), SEEK_SET) == 0;
+#endif
+}
+
+// Whether two files are the same in pieces spread over their first `size` bytes, the last ones among them: a device that
+// lost its power may have kept less than it said.
+bool samePieces(std::FILE* a, std::FILE* b, uint64_t size) {
+    constexpr uint64_t kPieces = 16, kPiece = 1 << 18;
+    std::vector<uint8_t> x(kPiece), y(kPiece);
+    for (uint64_t i = 1; i <= kPieces; ++i) {
+        const uint64_t end = size / kPieces * i + (i == kPieces ? size % kPieces : 0), from = end > kPiece ? end - kPiece : 0;
+        const size_t n = size_t(end - from);
+        if (!seek(a, from) || !seek(b, from) || std::fread(x.data(), 1, n, a) != n || std::fread(y.data(), 1, n, b) != n) return false;
+        if (!std::equal(x.begin(), x.begin() + std::ptrdiff_t(n), y.begin())) return false;
+    }
+    return true;
+}
+
+// Where the copy of `from` can go on: 0 if what is there is of another file, or damaged.
+uint64_t goOnAt(const fs::path& from, const fs::path& target, uint64_t whole) {
+    const uint64_t there = partThere(target, whole);
+    if (!there) return 0;
+    std::string note;
+    if (const File f{std::fopen(noteOf(target).string().c_str(), "rb")}) {
+        char text[64];
+        note.assign(text, std::fread(text, 1, sizeof text, f.get()));
+    }
+    if (note.empty() || note != stateOf(from)) return 0;
+    const File a{std::fopen(from.string().c_str(), "rb")}, b{std::fopen(partOf(target).string().c_str(), "rb")};
+    return a && b && samePieces(a.get(), b.get(), there) ? there : 0;
+}
+
 }  // namespace
 
 std::string findInstallation(const std::string& folder) {
@@ -81,7 +140,7 @@ std::string findInstallation(const std::string& folder) {
 uint64_t Installation::bytesLeft(const std::string& outDir) const {
     uint64_t sum = 0;
     for (const InstallationFile& f : files)
-        if (f.there && !complete(outDir, f)) sum += f.size;
+        if (f.there && !complete(outDir, f)) sum += f.size - partThere(fs::path(outDir) / f.path, f.size);
     return sum;
 }
 
@@ -150,6 +209,53 @@ bool readInstallation(const std::string& root, const InstallationChoice& choice,
     return true;
 }
 
+bool readFirstPart(const std::string& root, const std::string& language, Installation& out, std::string& error) {
+    // Only what the race of the first town needs is among the tracks.
+    if (readInstallation(root, {language, {"wasteland1/", "tracks/"}}, out, error)) return true;
+    if (readInstallation(root, {language, {"wasteland1/"}}, out, error)) return true;
+    return readInstallation(root, {language, {}}, out, error);
+}
+
+bool isInsideInstallation(const std::string& folder) {
+    std::error_code ec;
+    if (fs::is_regular_file(fs::path(folder) / "gameresources.resources", ec)) return true;
+    for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+        if (endsWith(lowered(it->path().filename().string()), ".pages")) return true;
+    return false;
+}
+
+double readSpeed(const std::string& root, const Installation& what, double seconds) {
+    const auto largest = std::max_element(what.files.begin(), what.files.end(), [](const auto& a, const auto& b) { return a.size < b.size; });
+    if (largest == what.files.end() || largest->size < (16u << 20)) return 0;
+    File in(std::fopen((fs::path(root) / largest->path).string().c_str(), "rb"));
+    if (!in) return 0;
+#ifdef __APPLE__
+    fcntl(fileno(in.get()), F_NOCACHE, 1);  // or a second look would find it in memory
+#endif
+    std::vector<uint8_t> piece(1 << 20);
+    if (std::fread(piece.data(), 1, piece.size(), in.get()) != piece.size()) return 0;  // a drive may have to wake up
+    const auto begun = std::chrono::steady_clock::now();
+    double read = 0, took = 0;
+    while (took < seconds) {
+        const size_t n = std::fread(piece.data(), 1, piece.size(), in.get());
+        read += double(n);
+        took = std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count();
+        if (n != piece.size()) break;
+    }
+    return took > 0 && read > 0 ? read / took : 0;
+}
+
+void removeUnfinished(const std::string& outDir) {
+    std::error_code ec;
+    std::vector<fs::path> left;
+    for (fs::recursive_directory_iterator it(outDir, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec))
+        for (const char* kind : {".pages", ".resources", ".streamed", ".patch"}) {
+            const std::string name = it->path().filename().string();
+            if (endsWith(name, std::string(kind) + ".part") || endsWith(name, std::string(kind) + ".part.info")) left.push_back(it->path());
+        }
+    for (const fs::path& p : left) fs::remove(p, ec);
+}
+
 bool copyInstallation(const std::string& root, const Installation& what, const std::string& outDir, std::string& error, const std::function<bool(float)>& progress) {
     std::error_code ec;
     if (fs::weakly_canonical(root, ec) == fs::weakly_canonical(outDir, ec)) return error = "this is the folder of the game itself", false;
@@ -165,13 +271,18 @@ bool copyInstallation(const std::string& root, const Installation& what, const s
             done += f.size;
             continue;
         }
-        const fs::path target = fs::path(outDir) / f.path;
-        fs::path partial = target;
-        partial += ".part";
+        const fs::path from = fs::path(root) / f.path, target = fs::path(outDir) / f.path, partial = partOf(target);
         fs::create_directories(target.parent_path(), ec);
-        File in(std::fopen((fs::path(root) / f.path).string().c_str(), "rb")), copy(std::fopen(partial.string().c_str(), "wb"));
-        std::string problem = !in ? "cannot be read" : !copy ? "cannot be written" : "";
-        for (uint64_t left = f.size; left && problem.empty();) {
+        const uint64_t had = goOnAt(from, target, f.size);
+        const std::string state = stateOf(from);
+        done += had;
+        File in(std::fopen(from.string().c_str(), "rb")), copy(std::fopen(partial.string().c_str(), had ? "ab" : "wb"));
+        std::string problem = !in || (had && !seek(in.get(), had)) ? "cannot be read" : !copy ? "cannot be written" : "";
+        if (problem.empty() && !had) {
+            const File note{std::fopen(noteOf(target).string().c_str(), "wb")};
+            if (note) std::fwrite(state.data(), 1, state.size(), note.get());  // without it the copy starts over next time
+        }
+        for (uint64_t left = f.size - had; left && problem.empty();) {
             const size_t n = size_t(std::min<uint64_t>(left, piece.size()));
             if (std::fread(piece.data(), 1, n, in.get()) != n) problem = "cannot be read to its end";
             else if (std::fwrite(piece.data(), 1, n, copy.get()) != n) problem = "cannot be written; is the disk full?";
@@ -179,14 +290,16 @@ bool copyInstallation(const std::string& root, const Installation& what, const s
             if (problem.empty() && progress && !progress(float(double(done) / double(total)))) problem = "was not copied, as asked";
         }
         if (copy && std::fclose(copy.release()) != 0 && problem.empty()) problem = "cannot be written; is the disk full?";
+        if (problem.empty() && had && (fs::file_size(partial, ec) != f.size || ec || stateOf(from) != state || !goOnAt(from, target, f.size))) {
+            fs::remove(partial, ec), fs::remove(noteOf(target), ec);
+            problem = "was not copied right, and has to be read again from its beginning";
+        }
         if (problem.empty()) {
             fs::rename(partial, target, ec);
             if (ec) problem = "cannot be written: " + ec.message();
+            else fs::remove(noteOf(target), ec);
         }
-        if (!problem.empty()) {
-            fs::remove(partial, ec);
-            return error = f.path + " " + problem, false;
-        }
+        if (!problem.empty()) return error = f.path + " " + problem, false;  // what is there of it stays
     }
     return true;
 }

@@ -5,6 +5,7 @@
 #include <fstream>
 
 #include "engine/core/touch_input.h"
+#include "engine/game/app/first_start.h"
 #include "engine/game/app/area_map.h"
 #include "engine/game/app/haptics.h"
 #include "engine/game/app/loading.h"
@@ -205,7 +206,59 @@ TEST(a_level_tells_of_jobs_belongings_and_places) {
     CHECK(playedFor(3725) == "1:02 played" && playedFor(-5) == "0:00 played" && playedFor(NAN) == "0:00 played");
 }
 
+// ---- Before there is a game.
+
+TEST(the_offer_to_copy_tells_what_it_takes) {
+    CopyFacts f;
+    f.all = 14'500'000'000, f.first = 9'200'000'000, f.room = 60'000'000'000, f.bytesPerSecond = 35e6, f.storyIsFirst = true;
+    CopyOffer o = copyOffer(f);
+    CHECK(o.everything && o.first && o.firstIsBest);
+    CHECK(o.body.find("9.2 GB, about 5 minutes") != std::string::npos && o.body.find("14.5 GB, about 7 minutes") != std::string::npos && o.body.find("60.0 GB") != std::string::npos);
+    f.storyIsFirst = false;
+    CHECK(!copyOffer(f).firstIsBest);
+    // Room for the first part only.
+    f.room = 10'000'000'000;
+    o = copyOffer(f);
+    CHECK(!o.everything && o.first && o.firstIsBest && o.body.find("not enough room for everything") != std::string::npos);
+    // For nothing at all: how much has to go.
+    f.room = 4'000'000'000;
+    o = copyOffer(f);
+    CHECK(!o.everything && !o.first && o.title == "Not enough free space" && o.body.find("5.5 GB more room") != std::string::npos);
+    // After the first part.
+    f.first = 0, f.all = 5'300'000'000, f.room = 60'000'000'000, f.bytesPerSecond = 0, f.voices = false;
+    f.missing.assign(11, "virtualtextures/a.pages");
+    o = copyOffer(f);
+    CHECK(o.everything && !o.first && !o.firstIsBest && o.body.find("The rest of the game: 5.3 GB.") != std::string::npos);
+    CHECK(o.body.find("depends on") != std::string::npos && o.body.find("English") != std::string::npos && o.body.find("and 3 more") != std::string::npos);
+    f.all = 0;
+    o = copyOffer(f);
+    CHECK(!o.everything && !o.first && o.title == "Everything is there already");
+}
+
+TEST(sizes_and_times_are_said_roughly) {
+    CHECK(sizeText(0) == "1 MB" && sizeText(34'800'000) == "35 MB" && sizeText(1'208'000'000) == "1.2 GB");
+    CHECK(roughTime(5) == "less than a minute" && roughTime(59) == "about a minute" && roughTime(61) == "about 2 minutes" && roughTime(23 * 60) == "about 25 minutes");
+    CHECK(roughTime(3600) == "about an hour" && roughTime(95 * 60) == "about 1½ hours" && roughTime(3 * 3600) == "about 3 hours" && roughTime(1e12) == "several days" && roughTime(NAN) == "several days");
+    CHECK(copyFailedText("a cannot be read to its end").find("still connected") != std::string::npos);
+    CHECK(copyFailedText("a cannot be written; is the disk full?").find("free space") != std::string::npos);
+    CHECK(addFilesText("iPad").find("On My iPad") != std::string::npos);
+}
+
 // ---- The menu.
+
+TEST(what_was_not_copied_can_be_copied_later) {
+    Menu m;
+    MenuFacts f = playing();
+    m.open(f, {});
+    for (const MenuRow& r : m.rows()) CHECK(r.title != "Copy more of the game");
+    f.placesMissing = 12;
+    m.update(f);
+    CHECK(m.rows()[size_t(find(m, "Copy more of the game"))].detail.find("12 places are") == 0);
+    CHECK(press(m, "Copy more of the game").kind == Do::CopyMore);
+    f.canSave = false;  // what was played since the last save would be gone
+    m.update(f);
+    for (const MenuRow& r : m.rows()) CHECK(r.title != "Copy more of the game");
+}
 
 TEST(menu_resumes_and_goes_back) {
     Menu m;
