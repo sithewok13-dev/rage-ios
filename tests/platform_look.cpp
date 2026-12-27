@@ -228,6 +228,7 @@ TEST(light_comes_from_samples_lamps_and_sun) {
     CHECK(lamp.reaches({50, 0, 0}) > lamp.reaches({50, 20, 0}) && lamp.reaches({50, 20, 0}) > 0);
     CHECK(lamp.reaches({50, 26, 0}) == 0 && lamp.reaches({-5, 0, 0}) == 0 && lamp.reaches({101, 0, 0}) == 0);
     // Damaged data: a loop, and a sample that is not there.
+    f.nodes.push_back(root);
     f.nodes[0].fill(0);
     CHECK(f.at({1, 1, 1}).cube[0].x == 0);
     f.nodes[0].fill(0x8fff);
