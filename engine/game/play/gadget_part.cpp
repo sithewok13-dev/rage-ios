@@ -76,7 +76,7 @@ public:
     Vec3 before;
     float yaw = 0;   // of the feet of a turret
     float facing = 0;  // where a bot looks
-    float health = 100, dead = -1, shown = 0, power = 1;  // dead: seconds since; -1 is alive
+    float health = 100, dead = -1, shown = 0, opens = 1, power = 1;  // dead: seconds since; -1 is alive; opens: seconds that it unfolds
     std::vector<JointMatrix> joints;
     std::vector<Sentry::Foe> foes;
     NavPath path;
@@ -441,6 +441,7 @@ private:
         p.yaw = yaw, p.health = def.health, p.sound = kSoundBase + g.nextSoundOwner();
         if (p.bot()) p.sentry.face(yaw), p.facing = yaw;
         p.play(g, p.bot() ? "misc/drop" : "drop", false);
+        if (p.bot() && p.player.clip()) p.opens = clampf(p.player.clip()->seconds(), 0.1f, 5);
         return p;
     }
 
@@ -486,7 +487,7 @@ private:
         const auto way = [&](const Bandit& b) { return Vec3{b.feet().x - p.motion.feet.x, b.feet().y - p.motion.feet.y, 0}; };
         const auto side = [&](Vec3 d) { return std::remainder(std::atan2(d.y, d.x) - p.sentry.yaw(), 2 * kPi); };
         if (!p.blow) {
-            if (p.blowWait > 0 || p.shown < 1 || !p.motion.grounded) return false;
+            if (p.blowWait > 0 || p.shown < p.opens || !p.motion.grounded) return false;
             const Bandit* who = nullptr;
             float best = 1e9f;
             for (const Sentry::Foe& f : p.foes) {
@@ -564,7 +565,7 @@ private:
         if (speed > 25) p.sentry.face(turnTo(p.sentry.yaw(), std::atan2(p.motion.velocity.y, p.motion.velocity.x), p.sentry.tuning().turnRate * kStep));
         else p.sentry.face(p.facing);
         p.facing = p.sentry.yaw();
-        if (p.shown < 1) return;  // it unfolds first
+        if (p.shown < p.opens) return;  // it unfolds first
         if (speed < 25) return p.play(g, "combat/idle", true);
         const float a = std::remainder(std::atan2(p.motion.velocity.y, p.motion.velocity.x) - p.sentry.yaw(), 2 * kPi);
         p.play(g, std::fabs(a) < 0.8f ? "combat/runforward" : std::fabs(a) > 2.35f ? "combat/runback" : a > 0 ? "combat/runleft" : "combat/runright", true);
