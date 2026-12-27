@@ -57,15 +57,13 @@
 // The menu has it while it is open, otherwise the corner of the screen. While a level loads nothing has it, and between
 // two looks the menu may have closed: so nil is no failure.
 - (NSDictionary*)statusNow {
-    for (NSString* name in @[ @"menu", @"hud" ]) {
-        XCUIElement* e = _app.staticTexts[name];
-        // Asked of the element itself: its snapshot did not give the text in a way that could be read.
-        const id value = e.exists ? e.value : nil;
-        NSData* json = [value isKindOfClass:NSString.class] ? [(NSString*)value dataUsingEncoding:NSUTF8StringEncoding] : nil;
-        id s = json.length ? [NSJSONSerialization JSONObjectWithData:json options:0 error:nil] : nil;
-        if ([s isKindOfClass:NSDictionary.class]) return s;
-    }
-    return nil;
+    // One question for both: with one after the other, the menu could open in between, and what was there is gone.
+    XCUIElement* e = [_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"identifier IN %@", @[ @"menu", @"hud" ]]].firstMatch;
+    // Asked of the element itself: its snapshot did not give the text in a way that could be read.
+    const id value = e.exists ? e.value : nil;
+    NSData* json = [value isKindOfClass:NSString.class] ? [(NSString*)value dataUsingEncoding:NSUTF8StringEncoding] : nil;
+    id s = json.length ? [NSJSONSerialization JSONObjectWithData:json options:0 error:nil] : nil;
+    return [s isKindOfClass:NSDictionary.class] ? s : nil;
 }
 
 // The machines that run this can be very slow, so whatever is waited for gets that long. It costs nothing when all is well.
