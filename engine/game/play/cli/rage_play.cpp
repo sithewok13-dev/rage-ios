@@ -75,6 +75,8 @@ const char* kUsage =
     "                 dead, and looks for a view of whom it cannot get to\n"
     "  --defib HOW    how the bot gets up again when it fell: well (without it), badly or not\n"
     "  --files        a level whose picture files are missing cannot be entered, as in the app\n"
+    "  --person       the bot plays as slowly and unsteadily as somebody on a phone (guesses, see person.h), with the\n"
+    "                 aim assist of the app; it is --able and --thrifty then, and gets up badly\n"
     "  --ledger       for each level: the rounds he had, found, bought, used and has left\n"
     "  --thrifty      the bot changes weapon when one is empty, picks up what is near after a hunt, and gets its time back\n"
     "                 when it dies\n"
@@ -432,6 +434,7 @@ public:
         if (!game->start(options, error)) return false;
         bot = std::make_unique<Bot>(*game);
         bot->thrifty = thrifty, bot->able = able;
+        if (person) bot->beLike(PhonePlayer(), options.seed + uint32_t(steps));
         if (!wav.empty() || !table.empty()) {
             sound = std::make_unique<GameSound>(assets);
             if (!table.empty()) sound->system().setReport(&fates[assets.map]);
@@ -547,6 +550,7 @@ public:
 
     void step(GameInput in) {
         getUp(in);
+        bot->lookAround();
         if (trail > 0 && std::fabs(time() - trailed) >= trail) {
             const Vec3 p = game->playerFeet();
             trailed = time(), std::printf("%8.2f  at (%.0f %.0f %.0f)", trailed, double(p.x), double(p.y), double(p.z));
@@ -709,7 +713,7 @@ public:
     GameAssets assets;
     std::unique_ptr<Game> game;
     std::unique_ptr<Bot> bot;
-    bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false, able = false;
+    bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false, able = false, person = false;
     bool piles = false;  // print what is in use before each level is left
     std::string waitingFor;  // cleared when it was logged
     double total = 0, worst = 0;
@@ -849,6 +853,7 @@ int main(int argc, char** argv) {
         else if (o == "--log") s.log = true;
         else if (o == "--defib") s.defib = i + 1 < argc ? argv[++i] : "";
         else if (o == "--thrifty") s.thrifty = true;
+        else if (o == "--person") s.person = s.able = s.thrifty = true, s.options.aimAssist = PhonePlayer().assist, s.defib = "badly";
         else if (o == "--ledger") s.ledger = true;
         else if (o == "--files") s.files = true;
         else if (o == "--able" || o == "--careful") s.able = true;

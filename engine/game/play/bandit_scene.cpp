@@ -300,7 +300,9 @@ void Bandit::orderedMotion(const RigidTransform& moved, Game& game) {
         motion_.feet += d, motion_.velocity = {}, motion_.grounded = false;
         return;
     }
-    const LevelSolids::Query solid(game.solids(), Mover::Character, entity_);
+    // The level counts on it getting where the clip leads. Pushed aside by the player it would miss that, or walk into
+    // what the clip goes past. So it keeps to its line, and whoever is in the way gives way.
+    const LevelSolids::Query solid(game.solids(), Mover::Character, entity_, true, false);
     motion_.feet = slideCapsule(solid, tuning_.capsule, motion_.feet, d, true, tuning_.minGroundZ, nullptr);
 }
 

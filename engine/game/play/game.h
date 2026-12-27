@@ -570,6 +570,8 @@ private:
         bool on(const std::vector<Vec3>& line, bool forGood) const;  // whether it leads through another one; or one that never opens
     };
     static bool burns(const Entity& e);  // a fire or a field that hurts now
+    bool mayBurn(const Entity& e) const;  // or soon again
+    void watchFires();
     Locks locksOnTheWay();
     EntityId wayBomb_ = kNoEntity, wayBombGate_ = kNoEntity;  // what has to be blown up, and for the sake of what
     std::map<EntityId, std::set<EntityId>> behindIt_;  // what opens a door but is on its other side
@@ -645,6 +647,8 @@ private:
     bool settled() const;
     void buryDead();
     void checkpoint();
+    EntityId carrierOf(EntityId part) const;
+    bool wakeOn(EntityId lift);
     void leaveDeadlyPlace();
     void addPassages();
     const Entity* gateAhead();
@@ -975,6 +979,12 @@ private:
     EntityId wayDoor_ = kNoEntity, wayDoorFor_ = kNoEntity;  // one on the way that somebody has to open
     Openers openers_;
     NavScratch wayScratch_;
+    struct Fire {
+        bool on = false;
+        int lit = 0;
+        double last = 0;
+    };
+    std::map<EntityId, Fire> fires_;
     std::vector<Vec3> walls_;  // where the characters' paths go through what stops the player
     bool wayNone_ = false;  // nothing leads to the goal over any floor from here
     EntityId wayNoneFor_ = kNoEntity;
