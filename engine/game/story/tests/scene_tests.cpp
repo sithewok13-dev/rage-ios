@@ -683,6 +683,20 @@ TEST(a_job_of_the_story_without_a_note_leads_on) {
     CHECK(o.hasPlace && o.job == "jobs/bring" && o.personKey == "#ben" && o.place.x > 400);
 }
 
+// It is over where one only has to go: that is told and shown.
+TEST(a_job_of_the_story_without_a_note_shows_where_it_ends) {
+    Rig r(entity("over", "idTarget_Job", at(0, 0) + "jobDecl = \"jobs/travel\";") + entity("way", "idTarget_Count", at(0, 0) + "count = 1; targets = { num = 1; item[0] = \"over\"; }") +
+          entity("gate", "idTrigger", at(700, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\ntargets = { num = 1; item[0] = \"way\"; }"));
+    r.files["job/jobs/travel"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; triggerMessage = \"#go\"; } } } }";
+    CHECK(r.enter());
+    CHECK(!r.story.objective(*r.world).hasPlace);
+    r.world->applyJob("jobs/travel", JobState::Accepted);
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.hasPlace && o.job == "jobs/travel" && o.noteKey == "#go" && o.place.x > 600);
+    r.world->applyJob("jobs/travel", JobState::Completed);
+    CHECK(!r.story.objective(*r.world).hasPlace);
+}
+
 // Two who talk to each other, each with steps of his own; the second begins half a second later.
 TEST(a_talk_in_passing_has_steps_for_each) {
     const std::string bob = settler("bob", 150);

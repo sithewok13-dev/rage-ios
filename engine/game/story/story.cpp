@@ -779,6 +779,14 @@ Objective Story::objective(World& world) {
                 for (const std::string& name : scene->waiting())
                     if (const Entity* who = world.find(name); who && isFriendly(*who) && who->present() && !(who->actor && who->actor->dead) && !who->fields.text("npcName").empty())
                         return o.personKey = who->fields.text("npcName"), there(who), o;
+        // Or one of the main story ends here where one only has to go.
+        for (const auto& [name, state] : jobs_.states()) {
+            const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
+            if (!job || job->text("edit.jobType") != "JOBTYPE_REQUIRED" || !job->list("edit.jobNoteInfo.acceptJobNotes").empty()) continue;
+            for (const Field* c : job->list("edit.completion"))
+                if (const std::string says = c->text("completion") == "JOBCOMPLETE_TRIGGER" ? c->text("triggerMessage") : ""; !says.empty())
+                    if (const Entity* e = world.find(placeOf(world, name)); e && e->present() && !(e->logic && e->logic->idle()) && there(e)) return o.job = name, o.noteKey = says, o;
+        }
         if (aside.empty()) return o;
         newest = aside;
     }
