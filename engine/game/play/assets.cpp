@@ -12,6 +12,7 @@
 #include "engine/game/play/gadget.h"
 #include "engine/game/opening/opening_classes.h"
 #include "engine/game/play/car_combat.h"
+#include "engine/game/play/flight_trail.h"
 #include "engine/game/play/huge_mutant.h"
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/projectile.h"
@@ -659,9 +660,11 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         });
         out.paths_ = std::move(work);
     }
-    for (const std::string& m : vehicleGear(*out.decls, out, upgrades, wishes.raceWeapons))
+    std::set<std::string> flights;
+    for (const std::string& m : vehicleGear(*out.decls, out, upgrades, wishes.raceWeapons, &flights))
         if (m.size() > 4 && m.compare(m.size() - 4, 4, ".lwo") == 0) out.props[m] = kNone;
         else wanted.insert(m);
+    for (const std::string& fx : flights) addFlightEffect(*game, *out.decls, fx, out.effectDecls, out.particles);
     const auto flies = [&](const std::string& projectile) {
         ProjectileDef def;
         if (readProjectile(*out.decls, projectile, def) && !def.model.empty()) out.props[lowerName(def.model)] = kNone;
