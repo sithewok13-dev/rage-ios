@@ -65,10 +65,12 @@ struct VehicleSpec {
     float steeringSign = 1;
     int boostLevel = 0;                   // 0: none
     void setBoost(int level);  // a better one lasts longer, it is not faster
+    float density = 0;                    // of the clip model, in pounds; 0: unknown
+    void weigh(float volume);  // of the clip model: the acceleration then goes by what the engine has to move
 
     // Ours.
     Vec3 centreOfMass{2, 0, 24};
-    float acceleration = 640;             // from standing, on the flat; gravity is 1066
+    float acceleration = 640;             // from standing, on the flat; gravity is 1066. See weigh
     float reverseSpeed = 0.35f;           // of the top speed
     float boostAcceleration = 1.7f, boostSpeed = 1.35f;  // factors
     float boostSeconds = 3, boostRefill = 12;            // a full tank; time to fill it again

@@ -74,6 +74,19 @@ bool VehicleModel::load(const GameData& game, VehicleSpec& spec, std::string& er
         Aabb box;
         for (const BcmChunk& c : shape.chunks)
             for (const BcmVertex& v : c.vertices) box.add(Vec3{v.x, v.y, v.z});
+        float volume = 0;
+        std::vector<Vec3> corners;
+        for (const BcmChunk& c : shape.chunks)
+            for (const BcmPolygon& p : c.polygons) {
+                corners.clear();
+                for (size_t i = p.firstEdge; i < size_t(p.firstEdge) + p.numEdges && i < c.edgeRefs.size(); ++i) {
+                    const size_t edge = c.edgeRefs[i] & BcmChunk::kEdgeMask;
+                    const size_t v = edge < c.edges.size() ? c.edges[edge].v[c.edgeRefs[i] & BcmChunk::kReversed ? 1 : 0] : SIZE_MAX;
+                    if (v < c.vertices.size()) corners.push_back({c.vertices[v].x, c.vertices[v].y, c.vertices[v].z});
+                }
+                for (size_t i = 2; i < corners.size(); ++i) volume += dot(corners[0], cross(corners[i - 1], corners[i])) / 6;
+            }
+        spec.weigh(std::fabs(volume));
         const Vec3 size = box.max - box.min;
         if (box.valid() && std::min({size.x, size.y, size.z}) > 8 && std::max({size.x, size.y, size.z}) < 1000) spec.box = box;
     }
