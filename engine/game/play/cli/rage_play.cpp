@@ -1053,7 +1053,7 @@ int main(int argc, char** argv) {
             if (!known) rounds = 0;
             const Vec3 stand = s.game->playerFeet();
             const double end = s.game->seconds() + 240;
-            for (float pause = 0; rounds > 0 && !s.waitingFor.empty() && (s.thrifty || s.game->playerAlive()) && s.game->seconds() < end; pause -= 1.0f / kTicksPerSecond) {
+            for (float pause = 0; rounds > 0 && !s.waitingFor.empty() && (s.thrifty || s.game->playerAlive()) && !s.game->screen() && s.game->seconds() < end; pause -= 1.0f / kTicksPerSecond) {
                 // First whoever shoots, and after dying the way back.
                 if (s.thrifty && (!s.game->playerAlive() || s.bot->flees() || s.bot->nearest(true) || !s.bot->arrived(stand, 45))) {
                     s.step(s.bot->toward(stand));

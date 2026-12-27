@@ -46,7 +46,7 @@ class DamageTriggerLogic : public TriggerLogic {
     void touch(World&, Entity&, EntityId) override {}
     bool struck(World& world, Entity& self, const Strike& s) override {
         const Field& f = self.fields;
-        if (idle() || !self.activatable || !wants(f, s.damage)) return false;
+        if (idle() || !self.activatable || !self.touchable || !wants(f, s.damage)) return false;
         const Entity* by = world.get(s.by);
         const bool ai = by && by->actor && by->actor->kind == ActorKind::Ai, turret = by && by->className == "idTurret";
         if ((ai && !f.boolean("aiCanActivate")) || (turret && !f.boolean("turretCanActivate"))) return false;
