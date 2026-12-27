@@ -34,8 +34,8 @@ public:
     std::string text(const std::string& key);
 
     // What the save file holds. False without a file, or with one that is no good; `error` is empty when there
-    // simply is none.
-    bool saved(SaveInfo& info, std::string& error) const;
+    // simply is none. `from` is another file, one of earlierSaves().
+    bool saved(SaveInfo& info, std::string& error, const std::string& from = {}) const;
 
     enum class Beginning { Hagar, Ark };  // at the first talk, or with the drive that leads there
     void newGame(Beginning from = Beginning::Hagar);
@@ -44,7 +44,7 @@ public:
     std::set<std::string> tripLayers() const;  // of the job that the player is there for, see story/job_trip.h; the level has to be loaded with them
     bool startAt(const std::string& step);  // see story_steps.h; for tools
     // Goes on from the save file. False with a reason, and nothing changes, if that is not possible.
-    bool resume(std::string& error);
+    bool resume(std::string& error, const std::string& from = {});
 
     Story& story() { return *story_; }
     const std::string& map() const { return story_->map(); }  // of the level to load

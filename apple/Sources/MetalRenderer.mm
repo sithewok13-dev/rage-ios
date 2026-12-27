@@ -782,7 +782,7 @@ void MetalRenderer::showPictures(GpuScene& g, const DynamicFrame* dynamic) {
     if (!dynamic) return;
     // A game that starts again in the same level may have no film running there.
     for (auto& [texture, film] : g.films) {
-        if (!film.shown || std::any_of(dynamic->pictures.begin(), dynamic->pictures.end(), [&](const MovingPicture& p) { return p.texture == texture; })) continue;
+        if (!film.shown || std::any_of(dynamic->pictures.begin(), dynamic->pictures.end(), [&, at = texture](const MovingPicture& p) { return p.texture == at; })) continue;
         g.textures[texture] = film.before;
         film.shown = false;
     }

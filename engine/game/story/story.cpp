@@ -5,6 +5,7 @@
 #include <cmath>
 #include <tuple>
 
+#include "engine/game/story/save_file.h"
 #include "engine/game/world/entities.h"
 #include "engine/game/world/entities_common2.h"
 
@@ -1183,10 +1184,11 @@ namespace {
 
 constexpr uint16_t kStoryVersion = 1;
 
-void infoState(StateIo& io, SaveInfo& info) {
+void infoState(StateIo& io, SaveInfo& info, bool& newer) {
     uint16_t version = kStoryVersion;
     io.io(version);
     if (version != kStoryVersion) io.fail();
+    if (version > kStoryVersion) newer = true;
     io.io(info.map), io.io(info.jobKey), io.io(info.playSeconds), io.io(info.savedAt);
 }
 
@@ -1229,7 +1231,8 @@ std::vector<uint8_t> Story::save(const World& world, int64_t now) {
     }
     SaveInfo head = info(now);
     StateIo io;
-    infoState(io, head);
+    bool newer = false;
+    infoState(io, head, newer);
     resume_ = world.saveState();
     // Layers of the level now, should its saved state not fit any more.
     const std::set<std::string> layers = layers_;
@@ -1244,7 +1247,8 @@ std::vector<uint8_t> Story::save(const World& world, int64_t now) {
 std::vector<uint8_t> Story::save(int64_t now) {
     SaveInfo head = info(now);
     StateIo io;
-    infoState(io, head);
+    bool newer = false;
+    infoState(io, head, newer);
     keepTrip();
     state(io);
     return std::move(io.bytes());
@@ -1253,7 +1257,9 @@ std::vector<uint8_t> Story::save(int64_t now) {
 bool Story::load(const std::vector<uint8_t>& bytes, std::string& error) {
     StateIo io(bytes);
     SaveInfo info;
-    infoState(io, info);
+    bool newer = false;
+    infoState(io, info, newer);
+    if (newer) return error = kNewerSave, false;
     Story fresh(decls_);
     if (!io.failed()) fresh.state(io);
     if (io.failed() || io.left() || info.map.empty()) return error = "the save is damaged or from another version of the app", false;
@@ -1279,7 +1285,9 @@ bool Story::load(const std::vector<uint8_t>& bytes, std::string& error) {
 bool Story::readInfo(const std::vector<uint8_t>& bytes, SaveInfo& out, std::string& error) {
     StateIo io(bytes);
     SaveInfo info;
-    infoState(io, info);
+    bool newer = false;
+    infoState(io, info, newer);
+    if (newer) return error = kNewerSave, false;
     if (io.failed()) return error = "the save is damaged or from another version of the app", false;
     out = std::move(info);
     return true;

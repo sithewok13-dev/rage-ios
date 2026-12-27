@@ -49,6 +49,7 @@ struct MenuCommand {
     };
     Kind kind = Kind::None;
     int slot = 0, number = 0;
+    int earlier = -1;  // for Continue: not the last save there but this one of SaveSlot::earlier
     std::string item;
 };
 
@@ -66,6 +67,8 @@ struct MenuFacts {
     SaveSlots slots;
     std::array<std::string, kSaveSlots> slotTitle;   // where, and since when: put together by the app
     std::array<std::string, kSaveSlots> slotDetail;
+    std::array<std::vector<std::pair<std::string, std::string>>, kSaveSlots> earlier;  // the same of SaveSlot::earlier
+    int lastSlot = -1;       // that was saved to last
     std::array<std::string, Settings::kDifficulties> difficulties{"Easy", "Normal", "Hard", "Nightmare"};
     std::vector<std::string> levels;
     int placesMissing = 0;   // of them, without the file that shows them
