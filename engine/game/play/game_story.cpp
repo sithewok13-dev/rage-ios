@@ -750,9 +750,14 @@ void Game::findWay() {
             if (key)
                 for (const auto& k : locks.keys) all.push_back({k.first, false});
             // On the way for the car, what somebody opens is not closed for good.
+            // A gate may have a hundred pieces, and to find out takes long: once for each gate.
+            std::map<EntityId, bool> opened;
             const auto opens = [&](const Aabb& b) {
                 const Entity* const it = car ? world_->get(solids_->ownerOf(b)) : nullptr;
-                return it && openerOf(*it) != kNoEntity;
+                if (!it) return false;
+                const auto [known, fresh] = opened.try_emplace(it->id);
+                if (fresh) known->second = openerOf(*it) != kNoEntity;
+                return known->second;
             };
             // Boards are shot to pieces, though not where the way round is short.
             const auto breaks = [&](const Aabb& b) {
