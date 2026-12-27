@@ -14,6 +14,7 @@ option(RAGE_SANITIZE "Build with address and undefined-behaviour sanitizers" OFF
 option(RAGE_WERROR "Treat warnings in platform code as errors" OFF)
 if(RAGE_SANITIZE)
   add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+  add_compile_definitions(_GLIBCXX_ASSERTIONS)  # an index past the end, also where it is still in the memory of the list
   add_link_options(-fsanitize=address,undefined)
 endif()
 find_package(Threads REQUIRED)
