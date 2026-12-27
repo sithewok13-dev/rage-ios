@@ -26,6 +26,7 @@ constexpr float kTakeRadius = 58;         // walking over things picks them up
 constexpr float kDeepFall = 150, kPitWide = 500;              // further down than one gets up again; no pit is wider
 constexpr float kTriesAfterFall = 5, kTriesAtAll = 20;       // seconds of walking about there before it is looked at. Guess
 constexpr float kWedgeWide = 90, kTriesInGap = 8;            // the same for a gap hardly wider than himself. Guess
+constexpr float kSamePlace = 1200;        // two falls are not further apart than that
 constexpr float kSafeFall = 900;          // units per second
 constexpr float kRegenDelay = 6, kRegenPerSecond = 6;
 constexpr int kFast = 60;                 // steps of the level in one of the game while a cinematic is passed over
@@ -176,7 +177,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     rising(false, 1);
     pitch_ = kick_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
     sinceHurt_ = sinceBack_ = 1e9f;
-    fallen_ = deadlyPlace_ = 0, stirred_ = false, earlier_.clear();
+    fallen_ = deadlyPlace_ = inRow_ = 0, stirred_ = false, earlier_.clear();
     fall_ = {}, wedged_ = {}, begins_ = true;
     eyeHeight_ = eyeBefore_ = standEye_;
     crouching_ = jumpHeld_ = useHeld_ = healHeld_ = fireHeld_ = killMark_ = false;
@@ -1014,6 +1015,12 @@ bool Game::behindHatch(const Entity& thing) const {
     });
 }
 
+bool Game::helped() const {
+    return options_.help && inRow_ >= kHardPlace && !driving() && std::none_of(parts_.begin(), parts_.end(), [](const auto& p) { return p->contest(); });
+}
+
+float Game::mercy() const { return inRow_ < kHarderPlace || length(motion_.feet - fellAt_) > 2 * kSamePlace || !helped() ? 1 : std::max(0.5f, std::pow(0.8f, float(inRow_ - kHarderPlace + 1))); }
+
 void Game::hurtPlayer(float amount, Vec3 from, EntityId by, const std::string& how) {
     if (const Bandit* b = banditAt(by); b && b->friendly()) return;
     if (!playerAlive() || film_.running || (spared() && by != world_->player())) return;
@@ -1024,6 +1031,7 @@ void Game::hurtPlayer(float amount, Vec3 from, EntityId by, const std::string& h
                 return;
             }
     if (options_.story) amount *= 1 - clothesOf(*assets_.decls, purseOf(*this).items()).protection;
+    if (by != world_->player()) amount *= mercy();
     const Vec3 d = from - playerEye();
     hurtYaw_ = std::remainder(std::atan2(d.y, d.x) - yaw_, 2 * kPi);
     const Entity* self = world_->get(world_->player());
@@ -1331,6 +1339,7 @@ void Game::handle(const Event& e) {
         if (e.entity == world_->player()) {
             phase_ = Phase::Dead;
             deadFor_ = 0;
+            inRow_ = driving() ? 0 : inRow_ && length(motion_.feet - fellAt_) < kSamePlace ? inRow_ + 1 : 1, fellAt_ = motion_.feet;
             if (const Entity* by = world_->get(e.other); sinceBack_ < kDeadlyWithin && (by ? !by->actor : belowTheLevel())) deadlyPlace_ += stirred_ ? 1 : kDeadly;
             else deadlyPlace_ = 0;
             ride_.clear();

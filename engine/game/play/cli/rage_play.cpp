@@ -49,6 +49,7 @@ const char* kUsage =
     "  --seed N       of everything random\n"
     "  --damage F     factor on what the player takes\n"
     "  --assist DEG   aim assist\n"
+    "  --no-help      none for who falls again and again in the same place\n"
     "  --stop         at the first failure\n"
     "  --piles        print what is in use before each level is left; see memory\n"
     "  --log          print what happens in the level\n"
@@ -659,6 +660,7 @@ int main(int argc, char** argv) {
             s.width = w, s.height = h;
         } else if (o == "--seed") s.options.seed = uint32_t(std::atoi(next()));
         else if (o == "--damage") s.options.damageToPlayer = float(std::atof(next()));
+        else if (o == "--no-help") s.options.help = false;
         else if (o == "--assist") s.options.aimAssist = radians(float(std::atof(next())));
         else if (o == "--save") saveFile = next();
         else if (o == "--stop") stop = true;
