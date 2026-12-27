@@ -72,7 +72,7 @@ TEST(the_lift_does_not_come_up_under_the_player) {
     r.take();
     r.steps(600);
     r.take();
-    CHECK(r.near(r.z("platform"), -200) && r.count(Type::Signal, "shove towards") > 2);
+    CHECK(r.near(r.z("platform"), -200) && r.count(Type::Signal, "shove towards") > 2 && r.world.find("clip")->hidden);
     r.put(0, 200);
     r.steps(330);
     CHECK(r.near(r.z("platform"), 12) && r.world.find("clip")->hidden);

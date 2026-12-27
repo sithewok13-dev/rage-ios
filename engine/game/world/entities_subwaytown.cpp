@@ -87,9 +87,13 @@ private:
             break;
         case kLift:
             if (above(world, self)) {
-                if (const Entity* by = world.find("garage_switch_up")) world.emit(Type::Signal, world.player(), by->id, "shove towards");
+                // Out by the open side, or down onto the platform.
+                if (Entity* c = named(world, self, "pClip")) world.setHidden(c->id, true);
+                const Entity* const gate = named(world, self, "pTrigger");
+                if (const Entity* to = gate && shoves_++ % 4 < 2 ? gate : lift) world.emit(Type::Signal, world.player(), to->id, "shove towards");
                 return world.afterScript(self, 0.5, kLift, kNoEntity);
             }
+            if (Entity* c = named(world, self, "pClip")) world.setHidden(c->id, false);
             sound(world, lift, "5s_lift_01");
             slide(world, lift, {0, 0, kRise}, 5, 2, 2);
             then(5, kArrived);
@@ -131,6 +135,7 @@ private:
         if (io.reading() && (place_ < Down || place_ > Up)) io.fail();
     }
     int place_ = Down;
+    int shoves_ = 0;
     bool ready_ = true;
 };
 
