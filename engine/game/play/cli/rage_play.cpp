@@ -410,6 +410,7 @@ public:
     }
 
     int still = 0;  // steps since its clock last went on
+    bool credits = false;
     double trail = 0, trailed = 0;  // seconds between two lines that say where he is; 0: none
     void listen() {
         if (!sound) return;
@@ -453,7 +454,8 @@ public:
         game->step(in);
         // A command that waits for a clock that stands still, before an open screen or on the way out, would wait forever.
         still = game->seconds() > before ? 0 : still + 1;
-        if (still > 60000 && dynamic_cast<CreditsScreen*>(game->screen())) std::printf("the end of the game: the names of who made it\n"), std::fflush(stdout), std::exit(0);
+        credits |= dynamic_cast<CreditsScreen*>(game->screen()) != nullptr;  // they are gone once they have been read
+        if (still > 60000 && credits) std::printf("the end of the game: the names of who made it\n"), std::fflush(stdout), std::exit(0);
         if (still > 60000) std::printf("FAILED: the game stands still\n"), std::fflush(stdout), std::exit(3);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         total += ms, ++steps, worst = std::max(worst, ms);
