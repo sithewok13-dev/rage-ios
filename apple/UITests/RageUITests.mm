@@ -313,8 +313,9 @@
     [self screenshot:@"look-guide-2"];
     [_app.buttons[@"Back"] tap];
     [[_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Send feedback'"]].firstMatch tap];
-    XCUIElement* where = _app.alerts.buttons[@"Choose where to"];
-    XCTAssertTrue([where waitForExistenceWithTimeout:10] && where.isHittable);
+    XCUIElement* where = _app.alerts.buttons[@"Next"];
+    XCTAssertTrue([where waitForExistenceWithTimeout:10] && where.isHittable && _app.alerts.buttons[@"Cancel"].isHittable);
+    [NSThread sleepForTimeInterval:1];  // the keyboard comes up
     [self screenshot:@"look-feedback"];
     [_app.alerts.buttons[@"Cancel"] tap];
     XCUIElement* credits = _app.buttons[@"Credits"];
