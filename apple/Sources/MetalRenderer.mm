@@ -1065,6 +1065,7 @@ void MetalRenderer::encodeScene(id<MTLCommandBuffer> cmd, MTLRenderPassDescripto
               shared_->gpuMs.load()};
     stats_.sceneBytes = g.bytes;
     stats_.sprites = sprites_.quads();
+    stats_.glare = quality_.glare, stats_.thrown = quality_.thrown;
     for (id<MTLTexture> t : g.pagePools) stats_.poolBytes += t.allocatedSize;
     if (g.streamer) {
         const PageStreamer::Stats s = g.streamer->stats();

@@ -41,6 +41,12 @@ struct RenderQuality {
     float particleSize = 1;       // sprites covering more than this share of the screen's height are left out
     uint32_t marks = 96;          // bullet holes, blood on walls
     static RenderQuality of(EffectLevel level);
+    // The same without what is the first to go when the device gets warm: ExtraEffects in resolution_scaler.h.
+    RenderQuality spared(bool spare) const {
+        RenderQuality q = *this;
+        if (spare) q.glare = q.thrown = false;
+        return q;
+    }
     // The same with fewer particles.
     RenderQuality with(float share) const {
         RenderQuality q = *this;

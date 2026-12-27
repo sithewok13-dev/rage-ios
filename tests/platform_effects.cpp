@@ -234,6 +234,30 @@ TEST(frame_times_are_summed_up) {
     CHECK(t.take().worst == 0);
 }
 
+TEST(extra_effects_go_first_and_come_back_late) {
+    ExtraEffects x;
+    const auto run = [&](float seconds, float gpu, bool warm) {
+        int changes = 0;
+        for (float t = 0; t < seconds; t += 1 / 60.0f) changes += x.add(gpu, 16, false, warm, 1 / 60.0f);
+        return changes;
+    };
+    CHECK(run(10, 8, false) == 0 && x.on());
+    CHECK(run(1, 20, false) == 1 && !x.on());
+    CHECK(run(50, 8, false) == 0 && !x.on());
+    CHECK(run(20, 8, false) == 1 && x.on());
+    // Hot at once: off at once, and twice the wait.
+    CHECK(run(0.1f, 8, true) == 1 && !x.on());
+    CHECK(run(100, 8, false) == 0);
+    CHECK(run(30, 8, false) == 1 && x.on());
+    // They lasted this time.
+    CHECK(run(100, 8, false) == 0 && run(1, 8, true) == 1 && run(65, 8, false) == 1);
+    CHECK(x.add(8, 16, true, false, 1 / 60.0f) && !x.on());
+    for (EffectLevel l : {EffectLevel::Low, EffectLevel::High}) {
+        const RenderQuality q = RenderQuality::of(l), less = q.spared(true);
+        CHECK(!less.glare && !less.thrown && less.shadows == q.shadows && q.spared(false).glare == (l == EffectLevel::High));
+    }
+}
+
 TEST(resolution_follows_the_gpu) {
     ResolutionScaler r(16);
     auto run = [&](float fullMs, float seconds) {  // the time goes with the number of pixels

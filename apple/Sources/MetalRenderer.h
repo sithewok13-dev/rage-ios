@@ -87,6 +87,7 @@ struct FrameStats {
     size_t poolBytes = 0;                      // of that, for pages
     size_t sprites = 0;
     size_t behindWalls = 0;                    // draws that were left out
+    bool glare = false, thrown = false;        // what the quality allows: see RenderQuality
 };
 
 class MetalRenderer {
