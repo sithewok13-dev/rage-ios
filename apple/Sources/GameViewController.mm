@@ -52,6 +52,7 @@ struct Level {
     TriangleBvh collision;
     SpawnPoint spawn;
     ScreenEffects glass;  // see RageScreen
+    MovingPicture film;   // see RageEffects
     CameraTuning tuning;
     std::unique_ptr<PlaySession> play;  // only for levels with a mission; the others are for looking around
     std::shared_ptr<game::Campaign> campaign;  // that the level is played in, if it is not by itself
@@ -1287,7 +1288,7 @@ static NSString* onePassVersion() {
             Scene scene;
             if (builtIn) {
                 scene = makeTestLevel();
-                if (effects) showWater(scene, {9, 6, 0.06f});
+                if (effects) showWater(scene, {9, 6, 0.06f}), level->film = showFilm(scene);
                 if (onGlass) showScreen(scene, level->glass);
                 ok = validate(scene, &error);
             } else {
@@ -1375,6 +1376,7 @@ static NSString* onePassVersion() {
     _show.clear();
     if (_onGlass) _show.screen = level->glass;
     if (_effects) {
+        if (level->film.pixels) _show.pictures.push_back(level->film);
         const Vec3 feet = _camera.feet(), forward{std::cos(_camera.yaw()), std::sin(_camera.yaw()), 0};
         showEffects(_show, feet + forward * (4 * level->tuning.eyeHeight / 1.65f), level->tuning.eyeHeight / 1.65f);
     }

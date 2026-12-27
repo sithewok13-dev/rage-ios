@@ -142,10 +142,11 @@ int main(int argc, char** argv) {
     auto t0 = now();
     Scene scene;
     std::string error;
+    MovingPicture film;
     if (data.empty()) {
         if (list || !level.empty()) return fail("--list and --level need --data");
         scene = makeTestLevel();
-        if (effects) showWater(scene, {9, 6, 0.06f});  // as the app with -RageEffects
+        if (effects) showWater(scene, {9, 6, 0.06f}), film = showFilm(scene);  // as the app with -RageEffects
         if (!validate(scene, &error)) return fail("test level is invalid: " + error);
     } else {
         LevelRegistry registry;
@@ -225,6 +226,7 @@ int main(int argc, char** argv) {
     if (glass) showScreen(scene, frame.screen), rp.dynamic = &frame;
     if (effects) {
         showEffects(frame, pos + Vec3{std::cos(yaw), std::sin(yaw), 0} * (4 * scene.unitsPerMeter) - Vec3{0, 0, tuning.eyeHeight}, scene.unitsPerMeter);
+        if (film.pixels) frame.pictures.push_back(film);
         rp.dynamic = &frame;
     }
     t0 = now();
