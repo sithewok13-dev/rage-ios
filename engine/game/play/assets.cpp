@@ -37,7 +37,6 @@ struct Leap {
     std::vector<Vec3> points;
 };
 const std::vector<Leap> kLeaps = {
-    {"game/wasteland1/wasteland1", {{-20344, 18536, 1086}, {-21300, 18290, 1085}, {-22250, 18050, 1165}, {-23200, 18240, 1128}, {-24000, 18070, 1120}, {-24500, 17950, 960}, {-25400, 17680, -10}}},
     // Up a slope beside the road, where one of the meteors falls, and over its edge.
     {"game/wasteland1/wasteland1", {{9720, -4632, -398}, {9250, -4050, -420}, {8930, -3300, -95}, {8930, -2700, -25}, {9277, -1904, -698}}},
 };
