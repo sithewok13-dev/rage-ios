@@ -2,6 +2,7 @@
 #include <unistd.h>
 
 #include "engine/game/play/campaign.h"
+#include "engine/game/story/save_history.h"
 #include "engine/game/play/tests/rig.h"
 
 using namespace rage;
@@ -39,7 +40,10 @@ struct Trip {
         for (WheelSpec& w : later->spec.wheels) w.hub.x *= 1.25f;
         rig.assets.laterCars = {later};
     }
-    ~Trip() { std::remove(file.c_str()); }
+    ~Trip() {
+        std::remove(file.c_str());
+        for (int n = 1; n <= kEarlierSaves; ++n) std::remove(earlierSave(file, n).c_str());
+    }
     bool enter() {
         rig.assets.map = campaign.map();
         if (campaign.map() == kTown) {

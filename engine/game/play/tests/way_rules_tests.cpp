@@ -72,6 +72,46 @@ TEST(what_only_opens_from_behind_is_walked_round_at_once) {
     CHECK(behind.first().empty());
 }
 
+TEST(what_a_trigger_on_this_side_opens_is_not_walked_round) {
+    Led before(twoWays(), {600, 0, 0}, entity("bar", "idDynamicEntity", at(150, 0, 0) + kBar) + entity("gone", "idTarget_Hide", target("bar")) + entity("near", "idTrigger", at(-300, 200, 0) + kTouch + target("gone")));
+    before.run(6);  // it has to stay closed for a while first
+    CHECK(before.game->guide().known() && before.first() == "near");
+}
+
+TEST(one_is_told_to_crouch_only_under_what_is_low) {
+    for (const int above : {60, 120}) {
+        Led r({{{100, -5000, float(above)}, {300, 5000, 300}}}, {900, 0, 0}, "");
+        r.run(1);
+        CHECK(r.game->guide().known() && !r.game->wayLow());
+        r.game->placePlayer({60, 0, 0}, 0);
+        r.run(1);
+        CHECK(r.game->wayLow() == (above == 60));
+    }
+}
+
+TEST(a_way_that_falls_too_deep_is_none_without_a_lift) {
+    Rig r;
+    CHECK(r.start(""));
+    const std::vector<Vec3> fall{{0, 0, 1500}, {40, 0, 1500}, {60, 0, 0}, {500, 0, 0}}, slope{{0, 0, 1500}, {4000, 0, 0}}, step{{0, 0, 100}, {20, 0, 0}};
+    CHECK(r.game->plunges(fall) && !r.game->plunges(slope) && !r.game->plunges(step) && !r.game->plunges({}));
+    r.game->world().passages().push_back({{50, 0, 1500}, {50, 0, 0}, 40, kNoEntity});
+    CHECK(!r.game->plunges(fall));
+}
+
+// Boards over a hole, which break under whoever comes near: that is a way down, one way only.
+TEST(boards_that_break_are_a_way_down) {
+    for (const bool hole : {true, false}) {
+        std::vector<rig::Box> level{{{400, -400, 350}, {740, 400, 400}}, {{860, -400, 350}, {1200, 400, 400}}, {{740, -400, 350}, {860, -60, 400}}, {{740, 60, 350}, {860, 400, 400}}};
+        if (!hole) level.push_back({{740, -60, 350}, {860, 60, 400}});
+        Rig r(level);
+        CHECK(r.start(entity("boards", "idProp_Breakable", at(800, 0, 400)) + entity("bang", "idTarget_ApplyExplosionImpulse", at(800, 0, 400) + "radius = { value = 100; }\n")));
+        const auto& all = r.game->world().passages();
+        const auto down = std::find_if(all.begin(), all.end(), [](const World::Passage& p) { return p.down && p.a.z - p.b.z > 300; });
+        CHECK((down != all.end()) == hole);
+        if (down != all.end()) CHECK(std::hypot(down->a.x - 800, down->a.y) < 60 && std::fabs(down->b.z) < 5);
+    }
+}
+
 TEST(a_trigger_that_still_sleeps_is_known_as_the_one_that_opens_a_door) {
     Rig r(twoWays());
     CHECK(r.start(entity("bar", "idDynamicEntity", at(150, 0, 0) + kBar) + entity("asleep", "idTrigger", at(-400, 200, 0) + kTouch + "triggerFirst = true; call = \"crash\";\n") + entity("other", "idTrigger", at(-400, 400, 0) + kTouch + "call = \"nothing\";\n")));
@@ -220,4 +260,18 @@ TEST(the_next_note_is_had_by_shooting_a_core) {
             entity("core", "idRegimeTile", at(900, 100, 0) + kSize + "maxHealth = 20; damageable = true; nonEMPDamageScale = 1; powerDownTime = -1; propogationDelay = 10;\n" + target("gives")));
     CHECK(r.game->world().get(r.game->wayOpener()) == r.game->world().find("core"));
     CHECK(r.end().x > 800);
+}
+
+// What was put there by the level's script has a number behind its name.
+TEST(a_note_may_lead_to_whatever_begins_with_a_name) {
+    const std::string note = "jobnote/wl2/distil/4_fill1";
+    for (const bool there : {true, false}) {
+        Job r;
+        r.files["jobnotes/" + note] = "{ edit = { jobDeclReference = \"jobs/clean\"; hudInformation = \"#fill\"; } }";
+        r.begin(kEnds + entity(there ? "game_prop_inventory_jobitems_full_bottle_17" : "game_prop_inventory_jobitems_full_17", "idItem", at(700, 100, 0) + kSize + "inventoryDecl = \"inventory/bottle\";\n"));
+        CHECK(r.game->world().jobs().giveNote(note));
+        r.run(2);
+        const Entity* e = r.game->world().get(r.story.objective(r.game->world()).entity);
+        CHECK((e && e->name == "game_prop_inventory_jobitems_full_bottle_17") == there);
+    }
 }
