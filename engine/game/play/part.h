@@ -115,6 +115,7 @@ std::unique_ptr<GamePart> makeGadgetPart();      // gadget_part.cpp
 std::unique_ptr<GamePart> makeEffectsPart();     // level_effects.cpp
 std::unique_ptr<GamePart> makeCrowdPart();       // cinematic/crowd_part.cpp
 std::unique_ptr<GamePart> makeClothPart();       // cloth_part.cpp
+std::unique_ptr<GamePart> makeZiplinePart();     // zipline_part.cpp
 std::unique_ptr<GamePart> makeWaterPart();       // water_part.cpp
 std::unique_ptr<GamePart> makeGorePart();        // gore_part.cpp
 std::unique_ptr<GamePart> makeCasingPart();      // casing_part.cpp

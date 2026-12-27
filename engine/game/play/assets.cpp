@@ -13,6 +13,7 @@
 #include "engine/game/play/projectile.h"
 #include "engine/game/play/stairs.h"
 #include "engine/game/play/turret.h"
+#include "engine/game/play/zipline.h"
 #include "engine/game/story/anim_web.h"
 #include "engine/game/town/town_part.h"
 #include "engine/game/world/script_machine.h"
@@ -165,6 +166,7 @@ void GameAssets::addTo(LoadOptions& options) {
         options.extraMeshes.push_back(std::move(x));
     }
     for (const auto& [shape, mesh] : cloths) options.extraMeshes.push_back(clothMesh(shape));
+    for (const auto& [kind, mesh] : cables) options.extraMeshes.push_back(cableMesh(kind.first, kind.second));
     options.movable = movable;
     particles.addTo(options);
     if (car) car->model.addTo(options);
@@ -182,6 +184,7 @@ void GameAssets::bind(Scene& scene) {
         for (CharacterModel::Piece& p : m->pieces) p.mesh = findMesh(scene, p.meshName);
     }
     for (auto& [shape, mesh] : cloths) mesh = findMesh(scene, clothMeshName(shape));
+    for (auto& [kind, mesh] : cables) mesh = findMesh(scene, cableMeshName(kind.first, kind.second));
     // The level may have placed the same model under a name in other letters.
     for (size_t i = 0; i < scene.meshes.size() && !props.empty(); ++i)
         if (const auto it = props.find(lowerName(scene.meshes[i].name)); it != props.end()) it->second = uint32_t(i);
@@ -385,6 +388,11 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         }
         if (e.className == "idFuncCloth" && edit)
             if (ClothShape s = clothShape(fieldsFrom(edit), *out.decls); !s.material.empty()) out.cloths.emplace(std::move(s), kNone);
+        if (e.className == "idProp_Zipline" && edit) {
+            const Field f = fieldsFrom(edit);
+            wanted.insert(lowerName(e.renderModel));
+            if (const std::string m = cableMaterial(f); !m.empty()) out.cables[{m, cableSides(f)}] = kNone;
+        }
         if (e.className == "idInfo") places[lowerName(e.name)] = {e.position[0], e.position[1], e.position[2]};
         if (e.className == "idMover" && edit)
             if (const Field f = fieldsFrom(edit); f.text("scriptObject.type").compare(0, 19, "mover_roundElevator") == 0) lifts.emplace_back(lowerName(f.text("scriptObject.downPos")), lowerName(f.text("scriptObject.upPos")));

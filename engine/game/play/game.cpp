@@ -1,5 +1,6 @@
 #include "engine/game/play/part.h"
 #include "engine/game/play/way_out.h"
+#include "engine/game/play/zipline.h"
 #include "engine/game/town/town_part.h"
 
 #include "engine/game/world/entities.h"
@@ -1337,19 +1338,9 @@ void Game::handle(const Event& e) {
     case Event::Type::CinematicStarted: startFilm(e.entity, e.text); break;
     case Event::Type::ZiplineUsed:
         if (e.other == world_->player() && self && ride_.empty()) {
-            const Entity* path = world_->find(self->fields.text("ziplinePathParams.travelPath"));
-            if (!path) break;
-            for (const Field* p : path->fields.list("controlPoints"))
-                ride_.push_back(Vec3{float(p->number("x")), float(p->number("y")), float(p->number("z"))} - Vec3{0, 0, standEye_ + 8});
+            // Along the cable that is drawn. One lets go some way before the end, which may well hang beyond the edge.
+            ride_ = readZipline(self->fields, [&](const std::string& name) -> const Entity* { return world_->find(name); }).ride(standEye_);
             if (ride_.empty()) break;
-            // One lets go some way before the end, which may well hang beyond the edge.
-            for (float left = float(self->fields.number("ziplinePathParams.endDist")); left > 0 && ride_.size() > 1;) {
-                const Vec3 d = ride_.back() - ride_[ride_.size() - 2];
-                const float l = length(d);
-                if (l > left) ride_.back() -= d * (left / l);
-                else ride_.pop_back();
-                left -= l;
-            }
             rideOn_ = e.entity;
             rideSpeed_ = 60;
             sound(self->fields.text("ziplineSounds.sndAttach"), playerEye());

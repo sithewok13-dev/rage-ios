@@ -240,6 +240,7 @@ public:
     bool playerCrouching() const { return crouching_; }
     bool playerGrounded() const { return motion_.grounded; }
     bool riding() const { return !ride_.empty(); }
+    EntityId ridesOn() const { return rideOn_; }  // the zipline, while riding()
     bool seated() const { return seat_ != nullptr; }
     bool driving() const { return car_ && car_->driven; }
     // One of GameAssets::borrowed instead of his own, with him in it; the campaign has his own back afterwards.

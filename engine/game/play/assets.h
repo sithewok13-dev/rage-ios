@@ -81,6 +81,7 @@ struct GameAssets {
     };
     std::set<std::string> switched;             // surfaces that the level hides and shows, in lower case
     std::map<ClothShape, uint32_t> cloths;      // their meshes
+    std::map<std::pair<std::string, int>, uint32_t> cables;  // of ziplines, by material and sides
     std::map<std::string, uint32_t> props;      // static models of things that fly, by lower case name; kNone if absent
     std::map<std::string, ObjectMesh> objects;  // level objects that may move, by lower case name of the entity
     EffectMeshes effects;
