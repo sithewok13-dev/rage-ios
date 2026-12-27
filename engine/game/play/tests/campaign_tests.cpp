@@ -924,6 +924,21 @@ TEST(a_job_whose_place_is_missing_says_so_when_it_is_taken) {
     }
 }
 
+TEST(whoever_comes_to_the_end_of_what_is_finished_is_told_so) {
+    Trip t;
+    const auto why = t.campaign.wayCheck();
+    for (const char* open : {"game/wasteland1/prison", "game/wasteland2/wasteland2", "game/wasteland2/subway_town", "game/wasteland2/mutantcave", "game/wasteland2/plaza", "game/wasteland2/distillery"}) CHECK(why(open).empty());
+    for (const char* shut : {"game/wasteland2/power_surge", "game/wasteland2/jackalcanyon", "game/wasteland2/authority_base", "game/wasteland1/plaza", "game/wasteland1/sewer_level_01"}) CHECK(why(shut).find("not finished yet") != std::string::npos);
+    // At the door he stays where he is, and whatever he does then still counts.
+    t.options.noWayTo = [&](const std::string&) { return why("game/wasteland2/power_surge"); };
+    CHECK(t.enter());
+    t.game().placePlayer({0, 1000, 0}, 0);
+    t.rig.run(0.1);
+    t.press(&GameInput::use);
+    t.rig.run(1);
+    CHECK(!t.campaign.story().leaving() && !t.game().leaving() && t.game().hud().text.find("not finished yet") != std::string::npos);
+}
+
 TEST(the_picture_of_a_sewer_is_in_the_file_they_share) {
     CHECK(Campaign::pagesOf("game/wasteland1/sewer_level_03") == "dlc/dlc2/virtualtextures/sewer_boneyard_export");
     CHECK(Campaign::pagesOf("game/town") == "virtualtextures/town");
