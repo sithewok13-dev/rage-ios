@@ -30,7 +30,8 @@ struct FxPart {
     Vec4 color{1, 1, 1, 1};
 
     // One of these, by what is set.
-    std::string particle, sound, mark, environment, model;
+    std::string particle, sound, mark, environment, model, flare;
+    float spacing = 0;               // of the particle: left behind, one every so many units of the way
     bool onScreen = false;           // the particle is on the lens, of players up to `distance` away
     float distance = 0;
     float markSize = 0;

@@ -8,6 +8,7 @@
 #include <iterator>
 
 #include "engine/formats/installation.h"
+#include "engine/formats/wrong_folder.h"
 #include "tests/check.h"
 #include "tests/stand_in_game.h"
 
@@ -205,4 +206,41 @@ TEST(installation_is_found_in_what_somebody_chose) {
     fs::create_directories(g.path / "a/mp/base");
     fs::copy_file(g.root() + "/base/gameresources.resources", g.path / "a/mp/base/gameresources.resources");
     CHECK(findInstallation((g.path / "a").string()).empty());
+}
+
+TEST(what_a_stranger_took_for_the_game_is_known) {
+    using K = WrongFolder::Kind;
+    const Game f;
+    const fs::path root = f.path / "chosen";
+    const auto holds = [&](std::initializer_list<const char*> files) {
+        fs::remove_all(root), fs::create_directories(root);
+        for (const char* n : files) fs::create_directories((root / n).parent_path()), std::ofstream(root / n) << "x";
+        CHECK(findInstallation(root.string()).empty());
+        return whatIsInstead(root.string());
+    };
+    const auto is = [&](std::initializer_list<const char*> files, K kind, const char* name) {
+        const WrongFolder w = holds(files);
+        const bool ok = w.kind == kind && w.name == name;
+        if (!ok) std::printf("%s: %s \"%s\"\n", *files.begin(), nameOf(w.kind), w.name.c_str());
+        return ok;
+    };
+    CHECK(holds({}).kind == K::Nothing && holds({"holiday.jpg", "Rage saved game.dat", "Rage log.txt"}).kind == K::Nothing);
+    CHECK(is({"Setup.exe", "autorun.inf"}, K::Installer, "Setup.exe") && is({"SteamSetup.exe"}, K::Installer, "SteamSetup.exe"));
+    CHECK(is({"game/default.xex"}, K::Console, "default.xex") && is({"PS3_GAME/USRDIR/EBOOT.BIN"}, K::Console, "PS3_GAME"));
+    CHECK(is({"RAGE 2/RAGE2.exe", "RAGE 2/a.dll"}, K::Rage2, "RAGE2.exe") && is({"Quake/Quake.exe"}, K::OtherGame, "Quake.exe"));
+    CHECK(is({"gameresources.resources", "streamed.resources"}, K::BaseFiles, "gameresources.resources") && is({"BASE/gameresources.resources"}, K::BaseName, "BASE"));
+    CHECK(is({"Rage64.exe", "Rage.exe", "base/english.streamed"}, K::NoBase, "Rage.exe"));
+    CHECK(is({"RAGE.url", "Holiday.lnk"}, K::Shortcut, "RAGE.url") && is({"disc.iso"}, K::Disc, "disc.iso") && is({"rage.part1.rar"}, K::Packed, "rage.part1.rar"));
+    CHECK(is({"RAGE.app/Contents/Info.plist"}, K::MacApp, "RAGE.app"));
+    // Browsers and Steam name what is not done. An empty folder of that name is always there.
+    CHECK(is({"RAGE.zip.crdownload"}, K::Loading, "RAGE.zip.crdownload") && is({"downloading/9200/Rage.exe"}, K::Loading, "downloading"));
+    fs::remove_all(root), fs::create_directories(root / "downloading");
+    CHECK(whatIsInstead(root.string()).kind == K::Nothing);
+    // Of several downloads the one with the game's name counts.
+    CHECK(is({"a.zip", "storage.zip", "RAGE copy.zip", "other.crdownload", "tool-setup.exe"}, K::HalfZip, "RAGE copy.zip"));
+    // A zip that is whole ends with its list of files.
+    std::ofstream(root / "RAGE copy.zip", std::ios::binary) << "x" << std::string("PK\5\6", 4) << std::string(18, '\0');
+    CHECK(whatIsInstead(root.string()).kind == K::Zip && whatIsInstead(root.string(), {"rage copy.zip"}).name != "RAGE copy.zip");
+    CHECK(isMultiplayerHalf("/x/RAGE/mp/") && isMultiplayerHalf("/x/RAGE/MP") && !isMultiplayerHalf("/x/RAGE"));
+    CHECK(whatIsInstead("/no such folder").kind == K::Nothing);
 }

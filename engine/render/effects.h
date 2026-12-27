@@ -7,6 +7,7 @@
 //
 // The number of particles and marks is limited; the oldest make room. Nothing here collides with the level.
 #pragma once
+#include <cmath>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -118,6 +119,11 @@ void addGlows(const std::vector<Glow>& still, const std::vector<Glow>& moving, c
               const Mat4& view, const Mat4& viewProjection, Vec3 eye, SpriteQuads& out);
 
 // ---- Water --------------------------------------------------------------------------------------
+
+// What moves by itself begins again after so many seconds, for a float counts too coarsely after some hours. All of it is
+// then where it was at the start: whatever a shader does with the time has to go round a whole number of times in it.
+constexpr double kPictureSeconds = 1000;
+inline float pictureTime(double seconds) { return float(std::fmod(seconds, kPictureSeconds)); }
 
 // The colour of a water surface seen from `eye`, alpha in w. The same steps as waterFragment() in Shaders.metal.
 struct WaterPlace {

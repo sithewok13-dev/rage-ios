@@ -106,14 +106,15 @@ std::vector<uint8_t> Campaign::pack(Game& game) {
     return story_->save(game.world(), int64_t(std::time(nullptr)));
 }
 
-bool Campaign::write(const std::vector<uint8_t>& packed, std::string& error) const {
+bool Campaign::write(const std::vector<uint8_t>& packed, std::string& error, const std::string& to) const {
     if (!keeps() || saveFile_.empty()) return true;
+    const std::string& target = to.empty() ? saveFile_ : to;
     SaveInfo info;
     std::string why;
-    const bool good = saved(info, why);
+    const bool good = saved(info, why, target);
     if (!good && !why.empty()) {
         namespace fs = std::filesystem;
-        const fs::path file(saveFile_);
+        const fs::path file(target);
         std::error_code ec;
         for (int i = 1; i < 100; ++i) {
             const fs::path old = file.parent_path() / (file.stem().string() + (i == 1 ? " (old)" : " (old " + std::to_string(i) + ")") + file.extension().string());
@@ -125,15 +126,15 @@ bool Campaign::write(const std::vector<uint8_t>& packed, std::string& error) con
     }
     if (SaveInfo is, kept; good && Story::readInfo(packed, is, why)) {
         bool any = false;
-        for (const std::string& f : earlierSaves(saveFile_))
+        for (const std::string& f : earlierSaves(target))
             if ((any = saved(kept, why, f))) break;
-        if (worthKeeping(info, is, any ? &kept : nullptr)) keepEarlier(saveFile_);
+        if (worthKeeping(info, is, any ? &kept : nullptr)) keepEarlier(target);
     }
-    if (!writeSaveFile(saveFile_, packed, error)) return false;
+    if (!writeSaveFile(target, packed, error)) return false;
     // Only for a save of the same game. Where it cannot be kept, the next save tries again.
     if (const auto start = waiting()) {
         const std::vector<Entrance> all = Story::readEntrances(packed);
-        if (all.empty() || !(all[0] == start->is) || keepEntrance(saveFile_, start->packed, all, start->packed == packed)) forgetEntered(start);
+        if (all.empty() || !(all[0] == start->is) || keepEntrance(target, start->packed, all, start->packed == packed)) forgetEntered(start);
     }
     return true;
 }

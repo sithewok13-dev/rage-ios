@@ -172,6 +172,14 @@ TEST(the_smallest_area_decides_and_changes_take_time) {
     CHECK_NEAR(last, 2, 1e-3f);
     CHECK(b.update(env, {0, 0, 0}, 100).exposure == 3);  // after a pause it does not blend
     CHECK(b.update(env, {200, 0, 0}, 0).exposure == 1);
+    // The time of the picture begins again in the middle of it.
+    b.update(env, {200, 0, 0}, 999.5f), last = 1;
+    for (int i = 1; i <= 30; ++i) {
+        const float e = b.update(env, {50, 0, 0}, pictureTime(999.5 + double(i) / 30)).exposure;
+        CHECK(e >= last && e - last < 0.1f);
+        last = e;
+    }
+    CHECK_NEAR(last, 2, 1e-3f);
 }
 
 TEST(light_comes_from_samples_lamps_and_sun) {

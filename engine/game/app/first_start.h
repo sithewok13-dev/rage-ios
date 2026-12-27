@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "engine/formats/wrong_folder.h"
+
 namespace rage::app {
 
 std::string sizeText(uint64_t bytes);       // "9.2 GB", "35 MB"
@@ -38,6 +40,8 @@ std::string addFilesText(const std::string& device);
 std::string unreadableText(const std::string& root, const std::string& error, bool ours);
 // The app's own folder has something in it that is no game.
 std::string nothingInItText();
+// There is no game, but something that says what went wrong; empty if it says nothing. `ours`: in the app's own folder.
+std::string wrongFolderText(const WrongFolder& what, bool ours);
 // What to do about a copy that broke off with `error`.
 std::string copyFailedText(const std::string& error);
 

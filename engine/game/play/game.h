@@ -253,6 +253,7 @@ public:
     void knock(Vec3 velocity);  // off his feet
     Vec3 playerEye() const { return motion_.feet + Vec3{0, 0, eyeHeight_ + motion_.stepOffset}; }
     bool playerAlive() const;
+    EntityId felledBy() const { return felledBy_; }  // who or what he fell to last
     bool engineer();  // wears what makes better things of the same parts
     // The player has fallen and may get up again; all goes on that slowly. Then with so much of his health, and spared for a moment.
     void rising(bool on, float speed) { rising_ = on, slowed_ = on ? speed : 1; }
@@ -572,6 +573,8 @@ private:
         bool on(const std::vector<Vec3>& line, bool forGood) const;  // whether it leads through another one; or one that never opens
     };
     static bool burns(const Entity& e);  // a fire or a field that hurts now
+    bool mayBurn(const Entity& e) const;  // or soon again
+    void watchFires();
     Locks locksOnTheWay();
     EntityId wayBomb_ = kNoEntity, wayBombGate_ = kNoEntity;  // what has to be blown up, and for the sake of what
     std::map<EntityId, std::set<EntityId>> behindIt_;  // what opens a door but is on its other side
@@ -650,6 +653,8 @@ private:
     bool settled() const;
     void buryDead();
     void checkpoint();
+    EntityId carrierOf(EntityId part) const;
+    bool wakeOn(EntityId lift);
     void leaveDeadlyPlace();
     void addPassages();
     const Entity* gateAhead();
@@ -806,6 +811,7 @@ private:
     void stepFall(float wish);
     bool caught() const;
     bool onwards(Aabb pit);
+    bool treadAt(Vec3 at, float& height) const;
     bool nothingHelps(Aabb pit, float around) const;  // that can be used, climbed or moved
     // Whoever has got into a gap that he does not get out of again is put beside it.
     struct Wedged {
@@ -814,6 +820,13 @@ private:
         WedgeSearch search;
     } wedged_;
     void stepWedged(float wish);
+    float filledFor_ = 0;  // seconds of wanting to get away from where something has come to rest on him
+    Vec3 filledAt_;
+    void stepFilled(float wish);
+    float shutFor_ = 0;  // seconds of wanting to get on by what has shut for good, with him on the wrong side
+    Vec3 shutAt_;
+    void stepShutOut(float wish);
+    bool shutFromBeyond(EntityId bar, Vec3 at, Vec3 onward) const;
     std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {
         Vec3 feet;
@@ -841,6 +854,7 @@ private:
     // it is a contest.
     int inRow_ = 0;
     Vec3 fellAt_;
+    EntityId felledBy_ = kNoEntity;
     static constexpr int kHardPlace = 3, kHarderPlace = 5;
     bool helped() const;
     float mercy() const;  // of what enemies do to him
@@ -978,6 +992,12 @@ private:
     EntityId wayDoor_ = kNoEntity, wayDoorFor_ = kNoEntity;  // one on the way that somebody has to open
     Openers openers_;
     NavScratch wayScratch_;
+    struct Fire {
+        bool on = false;
+        int lit = 0;
+        double last = 0;
+    };
+    std::map<EntityId, Fire> fires_;
     std::vector<Vec3> walls_;  // where the characters' paths go through what stops the player
     bool wayNone_ = false;  // nothing leads to the goal over any floor from here
     EntityId wayNoneFor_ = kNoEntity;

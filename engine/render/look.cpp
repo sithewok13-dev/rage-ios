@@ -1,5 +1,7 @@
 #include "engine/render/look.h"
 
+#include "engine/render/effects.h"
+
 namespace rage {
 
 float screenValue(float v) {
@@ -113,6 +115,7 @@ const LookArea* areaAt(const Environment& env, Vec3 p, const DynamicFrame* now) 
 const Look& LookBlend::update(const Environment& env, Vec3 eye, float time, const DynamicFrame* now) {
     const LookArea* area = areaAt(env, eye, now);
     const Look& wanted = area ? area->look : env.look;
+    if (constexpr float round = float(kPictureSeconds); time < last_ && time + round - last_ <= 1) last_ -= round, start_ -= round;
     if (!known_ || env_ != &env || time < last_ || time > last_ + 1) {
         now_ = wanted, blending_ = false, ++version_;
     } else if (area != area_) {

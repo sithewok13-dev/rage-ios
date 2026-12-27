@@ -33,7 +33,7 @@ struct VehicleWeaponDef {
     std::string displayName;        // a string id; of the ammunition, for most weapons have none
     // Sounds. Some go on for as long as it fires.
     std::string fireLoop, fireEnd, fireSound, drySound, acquiring, locked, explodeSound, flySound;
-    std::string missileModel;
+    std::string missileModel, missileFx;  // what is seen of it on its way and where it ends
 };
 // False if there is no such weapon or it is not one that shoots.
 bool readVehicleWeapon(DeclLibrary& decls, const std::string& name, VehicleWeaponDef& out);

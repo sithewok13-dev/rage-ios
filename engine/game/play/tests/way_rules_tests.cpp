@@ -170,6 +170,33 @@ TEST(what_hurts_only_others_is_not_walked_round) {
     }
 }
 
+TEST(a_fire_that_somebody_has_put_out_is_not_walked_round) {
+    Rig r;
+    Story story(*r.assets.decls);
+    story.newGame("game/test", "start");
+    GameOptions o;
+    o.story = &story;
+    o.part = [] { return std::make_unique<Goal>(Vec3{600, 0, 0}); };
+    CHECK(r.start(entity("fire", "idTrigger_Hurt", at(300, 0, 0) + kTouch + "triggerOnce = false; wait = 0.1;\n"), o));
+    const auto through = [&] {
+        const std::vector<Vec3>& w = r.game->guide().line();
+        bool in = false;
+        for (size_t i = 1; i < w.size(); ++i) in |= FloorWay::crosses(w[i - 1], w[i], {{270, -30, 0}, {330, 30, 100}});
+        return in;
+    };
+    r.run(6);
+    CHECK(r.game->guide().known() && !through());
+    const EntityId fire = r.game->world().find("fire")->id;
+    const auto turn = [&] { r.game->world().find("fire")->touchable = !r.game->world().find("fire")->touchable; };
+    turn();
+    r.run(4);
+    CHECK(r.game->world().get(fire) && through());
+    // But not where it comes and goes by itself.
+    for (int i = 0; i < 8; ++i) turn(), r.run(1.5f);
+    turn(), r.run(2), turn(), r.run(2);
+    CHECK(!through());
+}
+
 TEST(a_long_fire_is_paid_for_once) {
     SolidWorld world;
     // Straight on it never opens; round the wall it burns all along.
