@@ -63,6 +63,7 @@ struct MenuFacts {
     bool campaign = false;   // as part of the story
     bool canSave = false;    // no fight, no fall
     bool justSaved = false;  // says so where one saves
+    int savingTo = -1;       // the slot that is being written to at this moment
     int slot = 0;            // of the campaign
     bool story = false;      // the files for the campaign are there
     std::string storyProblem;  // and why it cannot be played from the start

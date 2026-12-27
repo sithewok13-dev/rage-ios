@@ -151,7 +151,8 @@ void Menu::build() {
         if (facts_.campaign) {
             add(action("Save now", Do::SaveNow, facts_.canSave ? "In " + slotName(facts_.slot) + ". The game also saves by itself." : "Not in a fight or in the air. Try again when it is quiet."));
             rows_.back().enabled = facts_.canSave;
-            if (facts_.justSaved) rows_.back().value = "Saved";
+            if (facts_.savingTo == facts_.slot) rows_.back().value = "Saving";
+            else if (facts_.justSaved) rows_.back().value = "Saved";
             add(action("Go back to the last save", Do::LastSave));
             rows_.back().enabled = facts_.slots[size_t(facts_.slot)].good;
             rows_.back().ask = "Go back to the last save?", rows_.back().answer = "Go back";
@@ -354,7 +355,8 @@ void Menu::build() {
         if (facts_.campaign) {
             MenuRow save = action("Save the game here", playing ? Do::SaveNow : Do::SaveTo, facts_.canSave ? "" : "Not in a fight or in the air. Try again when it is quiet.");
             save.command.slot = place.number, save.enabled = facts_.canSave;
-            if (facts_.justSaved && playing) save.value = "Saved";
+            if (facts_.savingTo == place.number) save.value = "Saving";
+            else if (facts_.justSaved && playing) save.value = "Saved";
             if (s.there && !playing) save.ask = "Save over the game in " + title_ + "?", save.answer = "Save";
             add(std::move(save));
         }

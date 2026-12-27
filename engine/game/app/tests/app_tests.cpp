@@ -443,6 +443,24 @@ TEST(a_start_of_a_level_is_never_half_kept) {
     CHECK(c.write(c.story().save(9), error) && is(0) == "game/e" && is(1) == "game/d");
 }
 
+TEST(a_save_can_go_to_another_slot_while_the_game_keeps_its_own) {
+    // As the menu does it: the file changes hands only when the other one is on the disk.
+    rig::Rig rig;
+    rig.files["job/jobs/support/support_game_start"] = "{ edit = { } }";
+    const Folder folder;
+    std::string error;
+    game::Campaign c;
+    c.open(rig.assets.decls, slotFile(folder.path, 0));
+    const auto map = [&](size_t slot) { const SaveSlot s = readSlots(folder.path)[slot]; return s.good ? s.info.map : std::string(); };
+    c.story().goTo("game/a", "in");
+    CHECK(c.story().goThere() && c.write(c.pack(), error) && map(0) == "game/a" && map(1).empty());
+    c.story().goTo("game/b", "in");
+    CHECK(c.story().goThere() && c.write(c.pack(), error, slotFile(folder.path, 1)));
+    CHECK(map(0) == "game/a" && map(1) == "game/b" && c.saveFile() == slotFile(folder.path, 0));
+    // Where it cannot be written, there is a reason, and the other one is as it was.
+    CHECK(!c.write(c.pack(), error, folder.path + "/no folder/x.dat") && !error.empty() && map(0) == "game/a" && map(1) == "game/b");
+}
+
 TEST(the_menu_leads_out_of_where_one_is_stuck) {
     Menu m;
     MenuFacts f = playing();
@@ -726,6 +744,13 @@ TEST(slots_load_save_and_delete) {
     press(m, "Slot 1");
     CHECK(!m.rows()[size_t(find(m, "Delete"))].enabled);  // it is played
     CHECK(press(m, "Save the game here").kind == Do::SaveNow);
+    const auto said = [&] { return m.rows()[size_t(find(m, "Save the game here"))].value; };
+    f.justSaved = true, f.savingTo = 0;
+    m.update(f);
+    CHECK(said() == "Saving");
+    f.savingTo = -1;
+    m.update(f);
+    CHECK(said() == "Saved");
     f.canSave = false;
     m.update(f);
     CHECK(m.page() == MenuPage::Slot && press(m, "Save the game here").kind == Do::None);

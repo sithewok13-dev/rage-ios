@@ -561,7 +561,14 @@ static const NSTimeInterval kPatience = 90;
     [self waitFor:@"ownGame" toBe:@YES];
     [self waitFor:@"playing" toBe:@YES];
     XCTAssertEqualObjects([self status][@"level"], own);
+    [NSThread sleepForTimeInterval:1];  // to stand on the ground
     [self openMenu];
+    // On the disk before it says so.
+    XCUIElement* const save = [self rowOf:@"Save now"];
+    [save tap];
+    NSPredicate* const saved = [NSPredicate predicateWithFormat:@"value == 'Saved'"];
+    XCTAssertEqual([XCTWaiter waitForExpectations:@[ [[XCTNSPredicateExpectation alloc] initWithPredicate:saved object:save] ] timeout:kPatience], XCTWaiterResultCompleted);
+    [self screenshot:@"look-saved"];
     [self pressAway:[self rowOf:@"Saved games"]];
     [self pressAway:[self rowOf:@"Slot 1"]];
     XCTAssertTrue([_app.staticTexts[@"Where you came in"] waitForExistenceWithTimeout:kPatience]);
