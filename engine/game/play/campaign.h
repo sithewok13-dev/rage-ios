@@ -34,8 +34,8 @@ public:
     std::string text(const std::string& key);
 
     // What the save file holds. False without a file, or with one that is no good; `error` is empty when there
-    // simply is none.
-    bool saved(SaveInfo& info, std::string& error) const;
+    // simply is none. `from` is another file, one of earlierSaves().
+    bool saved(SaveInfo& info, std::string& error, const std::string& from = {}) const;
 
     enum class Beginning { Hagar, Ark };  // at the first talk, or with the drive that leads there
     void newGame(Beginning from = Beginning::Hagar);
@@ -44,7 +44,7 @@ public:
     std::set<std::string> tripLayers() const;  // of the job that the player is there for, see story/job_trip.h; the level has to be loaded with them
     bool startAt(const std::string& step);  // see story_steps.h; for tools
     // Goes on from the save file. False with a reason, and nothing changes, if that is not possible.
-    bool resume(std::string& error);
+    bool resume(std::string& error, const std::string& from = {});
 
     Story& story() { return *story_; }
     const std::string& map() const { return story_->map(); }  // of the level to load
@@ -71,7 +71,8 @@ public:
     std::string missingFor(const std::string& map) const;
     // Levels that can be played from one end to the other. The way into any other is closed in the campaign; looking at
     // it from the list of levels is still possible, and a game that was saved there goes on.
-    static bool finished(const std::string& map);
+    static const std::vector<std::string>& openMaps();
+    static bool finished(const std::string& map);  // one of them
     std::function<std::string(const std::string& map)> wayCheck() const;
     // For people.
     // The file with a level's picture, from the game's folder and without its ending.

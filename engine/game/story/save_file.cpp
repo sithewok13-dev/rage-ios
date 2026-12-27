@@ -34,6 +34,8 @@ std::string reason(const std::string& what, const std::string& path) { return wh
 
 }  // namespace
 
+const char* const kNewerSave = "it was saved by a newer version of the app; update the app to go on with it";
+
 std::vector<uint8_t> packSave(const std::vector<uint8_t>& bytes) {
     StateIo io;
     uint32_t version = kVersion;
@@ -53,6 +55,7 @@ bool unpackSave(const std::vector<uint8_t>& file, std::vector<uint8_t>& bytes, s
     uint32_t version = 0;
     uint64_t size = 0, sum = 0;
     io.io(version), io.io(size), io.io(sum);
+    if (version > kVersion && version < 1000) return error = kNewerSave, false;  // more is damage
     if (version != kVersion) return error = "the save is from another version of the app", false;
     if (size != file.size() - kHeader || sum != checksum(file.data(), file.size())) return error = "the save is damaged", false;
     bytes.assign(file.begin() + kHeader, file.end());

@@ -16,13 +16,21 @@ struct SaveSlot {
     bool good = false;         // `info` says what it is; otherwise `problem` why not
     game::SaveInfo info;
     std::string problem;
+    std::vector<SaveSlot> earlier;  // the saves before it that can be read, the newest first; see story/save_history.h
+    // If the last one is no good, `good` and `info` are about earlier[0], and `problem` still says what is the matter.
+    bool fromEarlier() const { return good && !problem.empty(); }
+    const std::string& goOnWith() const { return fromEarlier() ? earlier.front().file : file; }
 };
 using SaveSlots = std::array<SaveSlot, kSaveSlots>;
 
 std::string slotFile(const std::string& folder, int slot);  // slot from 0
 SaveSlots readSlots(const std::string& folder);
-int latestSlot(const SaveSlots& slots);  // the one saved last; -1 without any
+// The one saved last; -1 without any. That is `last`, the one the app remembers, if it is good: clocks are set back.
+int latestSlot(const SaveSlots& slots, int last = -1);
 int freeSlot(const SaveSlots& slots);    // the first one with nothing in it; -1 if all are taken
-bool deleteSlot(const std::string& folder, int slot, std::string& error);
+bool deleteSlot(const std::string& folder, int slot, std::string& error);  // with the earlier ones
+
+// For people: what to do if saving failed with `error`.
+std::string saveFailedText(const std::string& error);
 
 }  // namespace rage::app
