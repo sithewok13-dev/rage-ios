@@ -1538,6 +1538,7 @@ static NSString* onePassVersion() {
         runlog::line("Letting go of \"%s\" first, %zu MB free", _level->name.c_str(), left / kMegabyte);
         _level.reset();
     }
+    const size_t before = _level && _level->gpu ? _level->gpu->bytes : 0;
     const BOOL effects = _effects, onGlass = _onGlass;
     const game::CarWishes wishes = campaign ? campaign->carWishes() : game::CarWishes();
     BOOL builtIn = !entry;
@@ -1566,7 +1567,8 @@ static NSString* onePassVersion() {
                 ok = validate(scene, &error);
             } else {
                 LoadOptions options;
-                options.memoryBudget = [Diagnostics bytesFree] / 2;
+                // What the level before still holds is free again soon.
+                options.memoryBudget = ([Diagnostics bytesFree] + before) / 2;
                 options.blockFormats = renderer->blockFormats();
                 std::string phase;
                 options.progress = [tell, phase](float f, const char* what) mutable {
