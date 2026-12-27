@@ -49,7 +49,10 @@ struct RenderQuality {
 // lose their drawing, so from kBendFrom on they are bent, such that the brightest there can be, `most`, ends at 1
 // (ours; how the game does it is not in its data). 0: nothing to bend.
 constexpr float kBendFrom = 0.85f;
-inline float bendOf(float most) { return most > 1.001f ? 1 / (1 - kBendFrom) - 1 / (most - kBendFrom) : 0; }
+inline float bendOf(float most, float from = kBendFrom) { return most > 1.001f ? 1 / (1 - from) - 1 / (most - from) : 0; }
+// Levels that make everything much brighter begin earlier, or all that lies in the sun there is pressed into one white.
+// `most`: what exposure, dodge and gain together make of white.
+inline float bendFrom(float most) { return kBendFrom - 0.2f * clampf((most - 1.2f) / 0.3f, 0, 1); }
 // The same at the dark end, for what burn pushes below black: up to kToeTo it is bent, such that the darkest there can be,
 // `least`, ends at 0. Cut off, the shadows of some levels would be one black area.
 constexpr float kToeTo = 0.25f;
@@ -60,6 +63,7 @@ struct GradingTerms {
     Vec3 shadow, midtone, highlight;          // of the colour balance
     Vec3 dodge{1, 1, 1};                      // factor
     Vec3 bend, bendGain;                      // after dodge and after gain, see bendOf()
+    float from = kBendFrom;                   // for all of them, see bendFrom()
     Vec3 burn{1, 1, 1}, burnOffset, toe;      // of screen and burn together: factor, what is added, see toeOf()
     Vec3 gain{1, 1, 1};                       // multiply and brightness together
     float desaturate = 0;

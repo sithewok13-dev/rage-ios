@@ -146,6 +146,16 @@ TEST(who_has_only_a_club_draws_it) {
     CHECK(r.bandit("bob").weapon().melee && r.bandit("bob").weapon().name == "weapon/club");
 }
 
+TEST(a_gun_that_is_put_away_is_drawn_for_the_fight) {
+    Stand r;
+    CHECK(r.go(guy("bob", 1500, 0, "startingInventory = { num = 1; item[0] = { inventoryDecl = \"weapon/pistol\"; startSlot = \"HOLSTERED\"; } }\n" + kGang) +
+               guy("dan", 3000, 500, "startingInventory = { num = 2; item[0] = { inventoryDecl = \"weapon/club\"; startSlot = \"EQUIPPED\"; } item[1] = { inventoryDecl = \"weapon/pistol\"; startSlot = \"HOLSTERED\"; } }\n" + kGang)));
+    CHECK(r.bandit("bob").weapon().name == "weapon/pistol" && r.bandit("bob").stowed());
+    CHECK(r.bandit("dan").weapon().melee && !r.bandit("dan").stowed());
+    for (int i = 0; i < 20 && r.bandit("bob").stowed(); ++i) r.run(1);
+    CHECK(!r.bandit("bob").stowed() && r.bandit("bob").fighting());
+}
+
 TEST(a_car_drives_by_its_orders_and_riders_get_off) {
     Stand r;
     CHECK(r.go(rides(kThere, true) + guy("bob", 1500, 0, carries("weapon/pistol") + kGang + "bindInfo = { bindParent = \"car\"; }") +

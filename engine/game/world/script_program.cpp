@@ -301,7 +301,8 @@ private:
 
     bool typeNamed(const std::string& s, Type& out) const {
         static const std::map<std::string, Type> all = {{"void", Type::Void}, {"float", Type::Float}, {"int", Type::Int}, {"boolean", Type::Bool},
-                                                        {"vector", Type::Vector}, {"string", Type::Text}, {"decl", Type::Text}, {"entity", Type::Entity}};
+                                                        {"vector", Type::Vector}, {"string", Type::Text}, {"decl", Type::Text}, {"entity", Type::Entity},
+                                                        {"list", Type::Entity}};  // nothing is ever put into one: like nobody
         const auto it = all.find(s);
         if (it != all.end()) return out = it->second, true;
         for (const ScriptProgram::Object& o : p_.objects_)

@@ -26,6 +26,7 @@ void each(S& s, F&& f) {
     f("voices", s.voices, 0, 1);
     f("subtitles", s.subtitles, 0, 1);
     f("hints", s.hints, 0, 1);
+    f("help_when_stuck", s.help, 0, 1);
     f("frames_per_second", s.framesPerSecond, 30, 120);
     f("picture", s.picture, 0, float(int(Picture::Count) - 1));
     f("picture_detail", s.detail, 0, float(int(Detail::Count) - 1));
@@ -34,6 +35,7 @@ void each(S& s, F&& f) {
     f("shaking", s.shaking, 0, 1);
     f("gore", s.gore, 0, 1);
     f("places", s.places, 0, 1);
+    f("walls", s.walls, 0, float(int(Walls::Count) - 1));
     f("two_passes", s.twoPasses, 0, 1);
     f("difficulty", s.difficulty, 0, float(Settings::kDifficulties - 1));
     f("opening", s.opening, 0, 1);

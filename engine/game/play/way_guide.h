@@ -56,7 +56,9 @@ public:
     }
     // How long that takes, about, as the distance one could walk meanwhile. If only a road through `closed` gets there it
     // takes ever so much longer.
-    static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving, const std::vector<Aabb>& closed = {});
+    static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving, const std::vector<Aabb>& closed = {}, bool leaps = false);
+    // Whether a driver also leaps over an edge where that is shorter.
+    void hurry(bool on) { hurries_ = on; }
     void clear() { line_.clear(), marks_.clear(), known_ = false, found_ = {}, other_ = {}; }
 
     // Whether the line follows roads or floor all the way; otherwise its ends are straight.
@@ -78,6 +80,7 @@ private:
         Vec3 at;
         float along;
     };
+    bool onTheRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 at, bool leaves, std::vector<Vec3>& walk, Vec3& place);
     bool byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving);
     // The ladder that leads up to, or down from, where no floor leads: from where to where it is.
     struct Climb {
@@ -108,6 +111,7 @@ private:
     std::vector<Vec3> doors_;
     std::vector<Aabb> locked_;
     size_t firm_ = 0;
+    bool hurries_ = false;
     std::vector<Vec3> line_;
     Vec3 roadEnd_;
     std::vector<Mark> marks_;
@@ -129,6 +133,9 @@ private:
     bool wideRound(const Aabb& box, Vec3 a, Vec3 b, bool last, std::vector<Vec3>& out) const;  // by any places that are free
     Leg leg_;
     std::vector<Aabb> barred_;
+    Vec3 downTo_{1e9f, 0, 0}, downFrom_;  // for this goal, where the road is left; found once
+    std::vector<Vec3> down_;
+    bool goesDown_ = false;
     void keep(const std::vector<Vec3>& before, Vec3 from);
     std::vector<Aabb> around_, closed_;  // what the last way had to go round
     bool drove_ = false;

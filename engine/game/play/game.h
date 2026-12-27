@@ -20,6 +20,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "engine/game/play/arrow_sway.h"
 #include "engine/game/play/assets.h"
 #include "engine/game/play/allegiance.h"
 #include "engine/game/play/bandit.h"
@@ -69,6 +70,7 @@ struct GameOptions {
     uint32_t seed = 1;
     float damageToPlayer = 1;  // difficulty
     int skill = 1;             // which of the values that the data gives by difficulty: 0 easy .. 3 nightmare
+    bool help = true;          // for who falls again and again in the same place
     float aimAssist = 0;       // radians; shots this close to a bandit bend towards it. For touch and sticks
     bool trace = false;        // keep a log of events; see Game::log
     std::optional<Inventory::State> inventory;  // what the player brings along; otherwise what the level gives
@@ -82,7 +84,8 @@ struct GameOptions {
 };
 
 struct SoundCue {
-    enum class Kind : uint8_t { Play, Stop, StopLoops, Voice, Speech, EmitterStart, EmitterStop, Announce };
+    enum class Kind : uint8_t { Play, Stop, StopLoops, Voice, Speech, EmitterStart, EmitterStop, Announce,
+                                Speaker, Fade, Move };  // on: the loudspeaker `channel`; the others: of `owner`, and the loudspeaker `sound`
     Kind kind = Kind::Play;
     std::string sound;        // a sound decl; for Voice a voiceover decl; for Speech a recording, or empty to be
                               // quiet; for emitters the entity's name; for Announce a sound, recording or voiceover
@@ -91,7 +94,8 @@ struct SoundCue {
     uint64_t owner = 0;       // stopping goes by owner and channel
     std::string channel;      // for Announce the entity of the loudspeaker
     bool loop = false;
-    float volumeDb = 0;
+    float volumeDb = 0;            // for Fade what is added from now on, within `seconds`
+    float seconds = 0;
     EntityId follows = kNoEntity;  // one of otherCars() that it goes along with
 };
 
@@ -156,7 +160,7 @@ struct HudState {
     bool wayWaits = false;       // somebody near fights the player: that comes first, so it is to be shown faintly
     float wayYaw = 0;            // relative to the view; positive is to the left
     float wayMeters = 0;         // in a straight line
-    std::string wayName;         // of what is there, if it is not the objective itself: the vehicle
+    std::string wayName;         // of what is there, if it is not the objective itself: the vehicle, or somebody who has to die
     // In a vehicle.
     bool driving = false, stuck = false;  // stuck: `recover` helps
     float speed = 0, boost = 0;  // km/h; 0..1
@@ -207,7 +211,7 @@ public:
     // After dying: stand up at the last safe place. Also happens by itself after a moment or on fire.
     void respawn();
     // The settings while the game goes on. `skill` counts for enemies that appear from now on.
-    void tune(float damageToPlayer, float aimAssist, int skill) { options_.damageToPlayer = damageToPlayer, options_.aimAssist = aimAssist, options_.skill = skill; }
+    void tune(float damageToPlayer, float aimAssist, int skill, bool help) { options_.damageToPlayer = damageToPlayer, options_.aimAssist = aimAssist, options_.skill = skill, options_.help = help; }
     int skill() const { return options_.skill; }
 
     Phase phase() const { return phase_; }
@@ -241,6 +245,7 @@ public:
     void knock(Vec3 velocity);  // off his feet
     Vec3 playerEye() const { return motion_.feet + Vec3{0, 0, eyeHeight_ + motion_.stepOffset}; }
     bool playerAlive() const;
+    bool engineer();  // wears what makes better things of the same parts
     // The player has fallen and may get up again; all goes on that slowly. Then with so much of his health, and spared for a moment.
     void rising(bool on, float speed) { rising_ = on, slowed_ = on ? speed : 1; }
     bool rising() const { return rising_; }
@@ -302,6 +307,7 @@ public:
     const std::optional<Vec3>& wayOnto() const { return wayOnto_; }  // the middle of one that he stands beside
     EntityId wayKey() const { return wayKey_; }  // lies about, and comes before the door that it is for
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
+    const Bandit* wayMan() const;  // who has to die before it goes on, if the arrow leads to somebody
     const WayGuide& guide() const { return guide_; }
     bool wayLow() const;  // it goes on where one has to crouch
     std::vector<Vec3> carWay() const { return floorWay_.beyond(motion_.feet); }  // on from here, where only the bomb car gets through
@@ -461,6 +467,9 @@ public:
     bool watching() const { return film_.running; }  // a cinematic of the level
     void silence(uint64_t owner);  // stops what goes on and on of its sounds
     void voice(const std::string& name, Vec3 at, uint64_t owner);
+    // The same of what one should get to know, with its text while it lasts: seconds, 0 if nobody knows. The text is only
+    // for those near enough, unless it is heard everywhere.
+    float tell(const std::string& name, Vec3 at, uint64_t owner, bool everywhere = false, const std::string& nameKey = {});
     void speak(const std::string& sample, Vec3 at, uint64_t owner);  // one recording; empty: be quiet
     void hush(uint64_t owner);                                       // stops all of its sounds
     void music(const std::string& name, bool loop);                  // instead of what is playing; empty: none
@@ -567,6 +576,8 @@ private:
     bool floorAt(Vec3 at, float& height) const;
     bool hasRoom(Vec3 feet) const;
     void letGo(struct Zipline line);
+    Fits wayFits() const;
+    bool openGround() const;
     bool leaveShed();
     bool drive(const GameInput& in);  // false when the player got out
     void bringCar(const Event& e);    // another vehicle for the player, or the same at another place
@@ -574,6 +585,9 @@ private:
     void findCar();
     void arriveByCar();
     bool onFootHere() const;  // on a trip without vehicles
+    void fetchCar(bool anyway = false);  // to the road near who wakes up on foot far away from it, or cannot get to it
+    void missCar();                      // watches for the latter
+    bool foughtHere() const;
     void readyCar(bool turn);  // sees to it that one can drive off from where it is; `turn`: the way to go is ahead
     void enterCar();
     bool leaveCar();
@@ -636,7 +650,7 @@ private:
     const Entity* openerOnTheWay(const Entity** which = nullptr, bool any = false) const;  // of a closed gate close by, on the way that is planned now; also a trigger, or somebody who has to die
     void wholeGates(std::vector<Aabb>& closed, const std::vector<Aabb>& all) const;
     // The console that brings the vehicle down again from where a platform took it. `rides`: it is under way.
-    const Entity* liftDown(bool& rides) const;
+    const Entity* liftDown(Vec3 goal, bool& rides) const;
     const Entity* toUseAt(const Objective& o);
     void shutForCar(const std::vector<Vec3>& line);  // what the player cannot go through there
     EntityId blockedBy(const std::vector<Vec3>& line);
@@ -768,6 +782,14 @@ private:
     bool begins_ = false;
     void stepFall(float wish);
     bool caught() const;
+    bool nothingHelps(Aabb pit, float around) const;  // that can be used, climbed or moved
+    // Whoever has got into a gap that he does not get out of again is put beside it.
+    struct Wedged {
+        Vec3 at;
+        float tried = 0;  // seconds of wanting to get away from there
+        WedgeSearch search;
+    } wedged_;
+    void stepWedged(float wish);
     std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {
         Vec3 feet;
@@ -779,11 +801,25 @@ private:
     WayOutSearch outSearch_;     // for the next ones
     uint64_t searchOut_ = 0;     // not again before this tick
     VainTries tries_;            // to get on, on foot in open country
+    WallBefore wallBefore_;
+    std::optional<Vec3> obstacle_;  // that it leads round
+    ArrowSway sway_;
+    OutOfReach noCar_;
+    int missed_ = 0;  // how often he has tried for long
+    void watchArrow();
     bool outOfShed_ = false;     // what wayOut_ is for; else it leads round something
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
     int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred
     bool stirred_ = false;  // has walked or jumped since he is back
     int fallen_ = 0;                          // times in the same fight
+    // How often in a row he fell about here. From the third time on he finds rounds and bandages on himself, from the fifth
+    // on enemies hurt him less, or whoever comes to a hard fight with nothing left would stay there for good. Not where
+    // it is a contest.
+    int inRow_ = 0;
+    Vec3 fellAt_;
+    static constexpr int kHardPlace = 3, kHarderPlace = 5;
+    bool helped() const;
+    float mercy() const;  // of what enemies do to him
     float safeYaw_ = 0, deadFor_ = 0;
 
     // Mission.
@@ -838,6 +874,7 @@ private:
     bool wayKnown_ = false, wayToCar_ = false;
     Vec3 way_, wayTo_;  // where to head for now, and in the end
     WayGuide guide_;
+    void markMan(DynamicFrame& frame) const;
     FloorWay floorWay_;
     StaysShut staysShut_;
     Vec3 wayFloorAt_;  // where what the player stands on was when that was last looked for
@@ -883,6 +920,7 @@ private:
         Aabb box;
         std::vector<Aabb> pieces;
     } shutRoad_;
+    Vec3 fieldAsked_{1e9f, 0, 0};  // where the way was last found to end before a field
     ShutRoad shutOnRoad(Vec3 from, Vec3 goal) const;  // the first one on the road, near its beginning
     EntityId lastRounds_ = kNoEntity;
     // The search for them: each thing that lies about costs a way through the level, too much for all of them in one step.

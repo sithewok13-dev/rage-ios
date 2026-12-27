@@ -3,6 +3,7 @@
 
 #include <algorithm>
 
+#include "engine/game/play/arrow_sway.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/play/way_out.h"
 
@@ -89,7 +90,22 @@ TEST(round_a_wall_back_onto_the_line) {
     if (s.corners().empty()) return;
     Vec3 last{0, 0, 0};
     for (const Vec3 p : s.corners()) CHECK(wayIsFree(solid, {last, p})), last = p;
-    CHECK(last.x > 120 && std::fabs(last.y) < 50);
+    CHECK(last.x > 120 && wayIsFree(solid, {last, {800, 0, 0}}));
+}
+
+// The way goes along a road behind a long wall, but on this side of it nothing stands between him and the goal.
+TEST(beside_a_wall_with_a_road_behind_it_straight_to_the_goal) {
+    const BcmModel solid = boxes({{{-1000, -1000, -20}, {1000, 1000, 0}}, {{-900, 100, 0}, {900, 110, 150}}, {{60, -40, 0}, {70, 100, 150}}});
+    WayOutSearch s;
+    int hot = 0;
+    for (const bool burns : {false, true}) {
+        s.begin({0, 0, 0}, {800, -200, 0}, {{0, 0, 0}, {0, 200, 0}, {950, 200, 0}, {800, -200, 0}}, [&](Vec3 p) { return !burns || p.x < 500 || p.x > 540 || (++hot, false); });
+        while (s.step(solid, NavMesh()) == WayOutSearch::State::Searching) {}
+        // Where it burns, at most round behind the wall.
+        if (burns) CHECK(s.state() != WayOutSearch::State::Found || s.corners().back().y > 100);
+        else CHECK(s.state() == WayOutSearch::State::Found && !s.corners().empty() && s.corners().back().y < -20 && s.corners().back().x < 700);
+    }
+    CHECK(hot > 0);
 }
 
 // Beside the ramp of a bridge that is let down over a gorge. The road runs a little under what one walks on.
@@ -108,6 +124,62 @@ TEST(round_a_ramp_and_over_the_bridge) {
         Vec3 last = from;
         for (const Vec3 p : s.corners()) CHECK(wayIsFree(solid, {last, p})), last = p;
     }
+}
+
+// To the west he comes to the paths a little sooner than to the line in the east.
+TEST(a_way_round_is_first_looked_for_on_all_sides) {
+    const BcmModel solid = boxes({{{-1000, -1000, -20}, {1000, 1000, 0}}, {{-400, 100, 0}, {500, 110, 150}}});
+    WayOutSearch s;
+    s.begin({0, 0, 0}, {0, 800, 0}, {{0, 0, 0}, {0, 300, 0}, {600, 300, 0}, {600, -600, 0}});
+    while (s.step(solid, field()) == WayOutSearch::State::Searching) {}
+    CHECK(s.state() == WayOutSearch::State::Found && !s.corners().empty());
+    for (const Vec3 p : s.corners()) CHECK(p.x < 50);
+}
+
+TEST(a_line_too_far_for_that_is_found_by_going_toward_it) {
+    const BcmModel solid = boxes({{{-2500, -2500, -20}, {2500, 2500, 0}}, {{-1500, 40, 0}, {1300, 60, 150}}});
+    for (const bool line : {true, false}) {
+        WayOutSearch s;
+        const Vec3 from{0, 0, 0}, goal{1500, 900, 0};  // behind the wall
+        s.begin(from, goal, line ? std::vector<Vec3>{from, {1500, 300, 0}, goal} : std::vector<Vec3>());
+        while (s.step(solid, NavMesh()) == WayOutSearch::State::Searching) {}
+        CHECK((s.state() == WayOutSearch::State::Found) == line);
+        CHECK(!line || (!s.corners().empty() && s.corners().back().x > 1300));
+    }
+}
+
+TEST(a_wall_right_before_him_is_reason_enough_only_twice) {
+    WallBefore w;
+    CHECK(w.counts({0, 0, 0}));
+    w.looked({0, 0, 0});
+    CHECK(w.counts({200, 0, 0}));
+    w.looked({200, 0, 0});
+    CHECK(!w.counts({0, 0, 0}) && !w.counts({300, 0, 0}));
+    CHECK(w.counts({500, 0, 0}) && w.counts({0, 0, 0}));  // elsewhere it begins anew
+}
+
+// A way round goes out in an arc, meets the line and comes back along it nearly to where he stands.
+TEST(a_way_round_that_comes_back_is_cut_short) {
+    const std::vector<Vec3> arc{{0, -100, 0}, {200, -100, 0}, {200, 0, 0}, {200, 80, 0}, {60, 80, 0}, {60, 200, 0}};
+    std::vector<Vec3> way = arc;
+    const BcmModel open = boxes({{{-500, -500, -20}, {500, 500, 0}}});
+    cutShort(open, {0, 0, 0}, way, 300);
+    CHECK(way.size() == 1 && length(way[0] - arc[5]) == 0);
+    // Not through a wall, and not to what is far away.
+    way = arc;
+    cutShort(boxes({{{-500, -500, -20}, {500, 500, 0}}, {{-300, 30, 0}, {150, 50, 200}}}), {0, 0, 0}, way, 300);
+    CHECK(way.size() == 4 && length(way[0] - arc[2]) == 0);
+    way = arc;
+    cutShort(open, {0, 0, 0}, way, 90);
+    CHECK(way.size() == arc.size());
+}
+
+TEST(a_line_that_leads_back_to_the_obstacle_is_known) {
+    const BcmModel m = boxes({{{-500, -500, -20}, {500, 500, 0}}, {{100, -100, 0}, {120, 100, 200}}});
+    Vec3 at;
+    CHECK(wayMeets(m, {{0, 0, 0}, {50, 0, 0}, {300, 0, 0}}, 300, at) && std::fabs(at.x - 100) < 1 && std::fabs(at.y) < 1 && std::fabs(at.z) < 1);
+    CHECK(!wayMeets(m, {{0, 0, 0}, {50, 0, 0}, {300, 0, 0}}, 80, at) && !wayMeets(m, {{0, 200, 0}, {300, 200, 0}}, 300, at));
+    CHECK(comesBy({{100, 400, 0}, {100, -400, 0}}, at, 40) && !comesBy({{200, 400, 0}, {200, -400, 0}}, at, 40) && !comesBy({{100, 400, 300}, {100, -400, 300}}, at, 40));
 }
 
 TEST(who_knows_a_way_is_not_sent_into_a_dead_end) {
@@ -145,6 +217,40 @@ TEST(a_way_round_that_is_tried_in_vain_is_given_up) {
     CHECK(!t.stuck() && !t.vain(corner, 1001));
 }
 
+TEST(who_runs_up_against_a_rock_cannot_reach_what_lies_on_it) {
+    const Vec3 car{1000, 0, 400}, on{1, 0, 0};
+    OutOfReach r;
+    int looks = 0;
+    while (looks < 100 && !r.look({600, 0, 0}, car, on)) ++looks;
+    CHECK(looks > 35 && looks < 45);
+    // Not who gets nearer, who stands, or who walks about elsewhere.
+    r.drop();
+    for (int i = 0; i < 60; ++i) CHECK(!r.look({-6000.0f + 100 * float(i), 0, 0}, car, on));
+    r.drop();
+    for (int i = 0; i < 100; ++i) CHECK(!r.look({600, 0, 0}, car, {}) && !r.look({600, 0, 0}, car, {-1, 0, 0}));
+    r.drop();
+    for (int i = 0; i < 100; ++i) CHECK(!r.look({i / 10 % 2 ? 600.0f : -1600.0f, 0, 0}, car, on));
+}
+
+TEST(an_arrow_that_points_to_and_fro_is_looked_for_afresh) {
+    const Vec3 goal{5000, 0, 0};
+    const auto times = [&](Vec3 stride, float swing, bool walks, int looks) {
+        ArrowSway s;
+        int n = 0;
+        Vec3 feet;
+        for (int i = 0; i < looks; ++i) {
+            n += s.look(feet, feet + Vec3{100, 0, 0} * (i % 4 < 2 ? 1.f : swing), goal, walks);
+            feet = feet + stride * (i % 2 ? 1.f : 0.2f);
+        }
+        return n;
+    };
+    CHECK(times({}, -1, true, 40) == 1);         // once within 20 s, and later again
+    CHECK(times({}, -1, true, 100) == 2);
+    CHECK(times({}, 1, true, 200) == 0);         // it stays: whoever stands before a wall is told nothing else
+    CHECK(times({}, -1, false, 200) == 0);       // he only stands there
+    CHECK(times({150, 0, 0}, -1, true, 200) == 0);  // he gets on
+}
+
 TEST(no_way_out_of_a_closed_shed) {
     std::vector<Vec3> out;
     CHECK(!findWayOut(shed(true), field(), {13, 7, 0}, {800, 0, 0}, out) && out.empty());
@@ -169,6 +275,30 @@ TEST(a_pit_is_what_nobody_gets_out_of) {
     CHECK(!pit({{{-2000, -2000, -20}, {2000, 2000, 0}}}, {0, 0, 0}));
     // A ledge that one can drop from is none, though what is below may be.
     CHECK(!pit({{{-100, -100, -20}, {100, 100, 0}}, {{-2000, -2000, -900}, {2000, 2000, -880}}}, {0, 0, 0}));
+}
+
+TEST(who_is_wedged_in_a_gap_does_not_get_out_of_it) {
+    const auto wedged = [](float deep, float wide, float roof) {
+        std::vector<Box> all{{{-900, -900, -100}, {900, 900, -deep}}, {{-900, -900, -deep}, {-60, 900, 0}}, {{60, -900, -deep}, {900, 900, 0}}, {{-60, -900, -deep}, {60, -wide / 2, 0}}, {{-60, wide / 2, -deep}, {60, 900, 0}}};
+        all.push_back({{-900, -900, roof}, {900, 900, roof + 20}});
+        SolidWorld level;
+        level.build(boxes(all));
+        const LevelSolids solids(level);
+        const LevelSolids::Query q(solids, Mover::Player, kNoEntity);
+        MotionTuning t;
+        t.capsule.radius = 16, t.capsule.height = 72, t.stepHeight = 20, t.gravity = 1066, t.walkSpeed = 200;
+        CharacterMotion body;
+        body.feet = {0, 0, 1 - deep}, body.grounded = true;
+        WedgeSearch w;
+        w.begin(body, {t, 300, 95, 320, 40});
+        while (w.step(q) == WedgeSearch::State::Searching) {}
+        return w.state() == WedgeSearch::State::Pit;
+    };
+    CHECK(wedged(80, 40, 400));   // too deep
+    CHECK(wedged(48, 40, 50));    // no room above it to get out
+    CHECK(!wedged(40, 40, 400));  // he jumps out
+    CHECK(!wedged(15, 40, 400));
+    CHECK(!wedged(80, 700, 400));
 }
 
 TEST(nobody_walks_up_what_is_too_steep_to_stand_on) {

@@ -132,6 +132,20 @@ TEST(town_shop_stock_follows_jobs_and_things) {
     CHECK(stock().size() == 5 && stock().back() == "ammo/fine");
 }
 
+TEST(town_somebody_sells_a_few_things_for_less) {
+    DeclLibrary d = library(goods());
+    DeclLibrary e = library({{"entitydef/m", "{ edit = { aiEditable = { interactions = { specialDynamicMerchantInventory = { discount = 0.5; itemList = { num = 2; item[0] = \"AMMO/plain\"; item[1] = \"nothing\"; } } } } } }"}});
+    const Merchant m = readMerchant(*e.entityDef("m")->find("edit"));
+    CHECK(m.lists.size() == 1 && !m.vehicles && m.discount == 0.5f);
+    JobLog jobs(d);
+    Bag bag;
+    bag.things[kDollars] = 3;
+    Shop shop(d, jobs, m, bag.purse());
+    CHECK(shop.buying().size() == 1 && shop.buying()[0].cost == 3);  // instead of 6
+    CHECK(shop.buy("ammo/plain") && bag.things["ammo/plain"] == 12);
+    CHECK(shop.selling().size() == 1 && shop.selling()[0].cost <= 3);
+}
+
 TEST(town_shop_buys_and_sells) {
     DeclLibrary d = library(goods());
     JobLog jobs(d);
@@ -765,6 +779,20 @@ TEST(town_infusions) {
     t.game->store();
     CHECK(t.begin(""));
     CHECK(t.game->hud().maxHealth == 110);
+}
+
+TEST(town_infusions_do_more_for_an_engineer) {
+    Town t;
+    t.files["health/inventory/health/rush"] = "{ edit = { adrenalineBoost = 1; adrenalineDuration = 2; boostedAdrenalineDuration = 4; } }";
+    t.files["health/inventory/health/builder"] = "{ edit = { maxHealthBoost = 10; boostedMaxHealthBoost = 12; } }";
+    CHECK(t.begin(""));
+    for (const char* i : {"inventory/health/rush", "inventory/health/builder", "playerarmor/fitter"}) t.game->give(i, 1, true);
+    CHECK(t.game->useItem("inventory/health/builder") && t.game->hud().maxHealth == 112);
+    CHECK(t.game->useItem("inventory/health/rush"));
+    t.run(3);
+    CHECK(t.game->hud().maxHealth == 224);
+    t.run(1.2);
+    CHECK(t.game->hud().maxHealth == 112);
 }
 
 TEST(town_workbench_stops_the_game) {

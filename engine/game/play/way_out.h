@@ -11,6 +11,7 @@
 
 #include "engine/ai/nav/nav_mesh.h"
 #include "engine/ai/nav/world_trace.h"
+#include "engine/core/character_motion.h"
 
 namespace rage::game {
 
@@ -24,8 +25,14 @@ using Traces = std::function<bool(Vec3 from, Vec3 to, TraceHit& hit)>;
 using Fits = std::function<bool(Vec3 feet)>;
 bool walksTo(const Traces& trace, Vec3 from, Vec3& to, const Fits& fits = {});
 
+// Where the first thing solid is on that stretch, as high as somebody's chest, and whether a way comes by a place.
+bool wayMeets(const BcmModel& solid, const std::vector<Vec3>& way, float stretch, Vec3& at);
+bool comesBy(const std::vector<Vec3>& way, Vec3 place, float near);
+
 // Whether he walks so far along a way.
 bool walksAlong(const BcmModel& solid, const std::vector<Vec3>& way, float stretch, const Fits& fits = {});
+// Leaves out the corners before one that he walks straight to: a way round may meet the line and come back along it.
+void cutShort(const BcmModel& solid, Vec3 from, std::vector<Vec3>& corners, float near, const Fits& fits = {});
 bool walksAlong(const Traces& trace, const std::vector<Vec3>& way, float stretch, const Fits& fits = {});
 
 // Whether something is above that place, not far over somebody's head.
@@ -37,6 +44,9 @@ bool isCutOff(const BcmModel& solid, const NavMesh& nav, Vec3 at);
 // Both searches below would take many milliseconds at once, so they go on from step to step, each with so many traces.
 constexpr int kTracesPerStep = 400;
 
+constexpr float kOpenTo = 3000;     // so far it is looked whether the ground is free all the way to the goal,
+constexpr float kBeforeGoal = 170;  // except for the last bit, as it may be large itself,
+constexpr float kLevelWith = 100;   // and no further above or below it
 // Whether somebody tries in vain to get on: he walks and stays where he is. Who only stands there, to talk or to look
 // around, does not try. A way round that was in vain is not shown again for a while.
 class VainTries {
@@ -53,6 +63,23 @@ private:
     Vec3 from_, corner_;
     int tried_ = 0;
     uint64_t until_ = 0;
+};
+
+// Right behind a wall nobody has to try first before a way round is looked for. But if that did not help twice at one
+// place he has to, or he might go to and fro there for ever.
+class WallBefore {
+public:
+    bool counts(Vec3 feet) {
+        if (length(feet - at_) > 400) times_ = 0;
+        return times_ < 2;
+    }
+    void looked(Vec3 feet) {
+        if (++times_ == 1) at_ = feet;
+    }
+
+private:
+    Vec3 at_;
+    int times_ = 0;
 };
 
 // From where somebody is cut off to a place from where the way to `goal` is free: on the floor of the paths, or where
@@ -77,20 +104,23 @@ private:
     };
     using Key = std::pair<int, int>;
     using Open = std::pair<float, size_t>;
+    void start(Vec3 from);
     bool leadsOn(const BcmModel& solid, const NavMesh& nav, size_t n, int& spent);
     float toLine(Vec3 at) const;  // how far it is at least
     bool backOnLine(const BcmModel& solid, size_t n, int& spent);
+    bool straightOn(const BcmModel& solid, size_t n, int& spent);
     void take(size_t n, Vec3 last);
     void goOn(const std::vector<Vec3>& way);
     void spread(const BcmModel& solid, size_t n, int& spent);
 
     State state_ = State::Idle;
+    bool guided_ = false;  // first toward the line
     Vec3 goal_;
     std::vector<Cell> cells_;
     std::vector<Key> keys_;
     std::map<Key, size_t> known_;
     std::priority_queue<Open, std::vector<Open>, std::greater<>> open_;
-    std::vector<Vec3> tried_, out_, line_;
+    std::vector<Vec3> tried_, straight_, out_, line_;
     Fits fits_;
     Traces placed_;
     NavScratch scratch_;
@@ -120,6 +150,36 @@ private:
     Aabb reached_;
     size_t next_ = 0;
     int way_ = 0, traces_ = 0;
+};
+
+// The same for a gap that is hardly larger than himself: how he moves there is what tells, for a line gets through where
+// he does not. He walks, jumps and crouches every way from wherever that has led him. In doubt he is free.
+class WedgeSearch {
+public:
+    using State = PitSearch::State;
+    struct Moves {
+        MotionTuning tuning;
+        float run, crouch, jump, low;  // speeds, and how high he is when he crouches
+    };
+    void begin(const CharacterMotion& from, const Moves& moves);
+    void drop() { state_ = State::Idle; }
+    State step(const SolidQuery& world, int most = 20);  // so many steps of his
+    State state() const { return state_; }
+    const Aabb& reached() const { return reached_; }
+
+private:
+    void start();
+    bool on();  // to the next try; false after the last
+
+    State state_ = State::Idle;
+    Moves moves_{};
+    Vec3 from_;
+    std::vector<CharacterMotion> places_;
+    std::set<std::array<int, 3>> known_;
+    Aabb reached_;
+    size_t next_ = 0;
+    int try_ = 0, steps_ = 0, still_ = 0;
+    CharacterMotion body_;
 };
 
 }  // namespace rage::game

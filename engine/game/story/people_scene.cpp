@@ -16,7 +16,7 @@ const float kTurn = radians(240);
 constexpr float kArrived = 6;
 constexpr float kRoom = 46;           // to whoever stands in the way
 constexpr float kLongest = 30;        // seconds; no clip keeps a scene waiting for longer
-constexpr size_t kMostVoices = 4;
+constexpr size_t kMostVoices = 8;
 
 float turnBetween(float to, float from) { return std::remainder(to - from, 2 * kPi); }
 float flatLength(Vec3 v) { return length(Vec3{v.x, v.y, 0}); }
@@ -389,6 +389,10 @@ bool People::caption(EntityId speaker, const std::string& voiceOver, const std::
     if (!sources_.line || !sources_.line(voiceOver, pick, line)) return false;
     if (at && voices_.size() + 1 < kMostVoices) voices_.push_back({speaker, sources_.text && !key.empty() ? sources_.text(key) : key, line, *at});
     return true;
+}
+
+void People::cut(EntityId speaker) {
+    voices_.erase(std::remove_if(voices_.begin(), voices_.end(), [&](const Voice& v) { return v.entity == speaker; }), voices_.end());
 }
 
 }  // namespace rage::game

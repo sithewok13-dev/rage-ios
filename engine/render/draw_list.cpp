@@ -113,6 +113,7 @@ void DynamicDraws::cull(const DynamicFrame& f, const Mat4& vp, Vec3 eye) {
     solid.clear(), blended.clear(), viewSolid.clear(), viewBlended.clear(), glows.clear();
     instances = 0;
     middles.assign(f.world.size() + f.viewModel.size(), {});
+    boxes.assign(middles.size(), {});
     const Frustum frustum = Frustum::fromViewProjection(vp);
     for (uint32_t n = 0; n < f.world.size() + f.viewModel.size(); ++n) {
         const DynamicInstance& i = instance(f, n);
@@ -126,7 +127,7 @@ void DynamicDraws::cull(const DynamicFrame& f, const Mat4& vp, Vec3 eye) {
         const Aabb box = bounds(f, i);
         if (!box.valid() || !isFinite(box.min) || !isFinite(box.max) || (!view && !frustum.intersects(box))) continue;
         ++instances;
-        middles[n] = box.center();
+        middles[n] = box.center(), boxes[n] = box;
         const bool mirrored = normalMatrix(i.transform).determinant < 0, skinned = posed(f, i);
         const float distance = length(box.center() - eye);
         const size_t firsts[2] = {(view ? viewSolid : solid).size(), (view ? viewBlended : blended).size()};

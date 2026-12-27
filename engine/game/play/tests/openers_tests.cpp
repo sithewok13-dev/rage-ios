@@ -64,6 +64,33 @@ TEST(a_door_may_wait_until_enough_of_a_group_are_dead) {
     CHECK(next().empty());
 }
 
+// The same said the other way round, by how many are left, and by what belongs to one stage of the fight.
+TEST(a_door_may_wait_until_only_so_many_of_a_group_are_left) {
+    test::Rig r;
+    const auto one = [](const char* name, int x) { return entity(name, "idAI2", at(x, 0, 0) + "health = 10; aiEditable = { groupName = \"yard\"; }"); };
+    const auto door = [](const char* name) { return entity(name, "idDoor_Animated", at(1000, 0, 0) + "locked = true; playerUsable = false;"); };
+    CHECK(r.load(door("few") + door("one_left") + door("many") + door("staged") + one("a", 100) + one("b", 200) + one("c", 300) +
+                 entity("orders", "idEncounterGroupMgr", "groups = { num = 1; item[0] = { groupName = \"yard\"; triggers = { num = 3;"
+                        " item[0] = { value = 2; op = \"TRIGGEROP_LESS_THAN\"; type = \"GROUP_MEMBERS_ALIVE\"; target = \"few\"; }"
+                        " item[1] = { value = 1; type = \"GROUP_MEMBERS_ALIVE\"; target = \"one_left\"; }"
+                        " item[2] = { value = 1; op = \"TRIGGEROP_GREATER_THAN\"; type = \"GROUP_MEMBERS_ALIVE\"; target = \"many\"; } }"
+                        " combatStages = { num = 1; item[0] = { name = \"first\"; stageTriggers = { num = 1;"
+                        " item[0] = { value = 1; op = \"TRIGGEROP_GREATER_THAN_EQUAL\"; type = \"GROUP_MEMBERS_DEAD\"; target = \"staged\"; } } } } } }")));
+    r.steps(2);
+    const Openers o;
+    const auto next = [&](const char* door) {
+        const Entity* e = r.world.get(o.find(r.world, *r.world.find(door), {}));
+        return e ? e->name : std::string();
+    };
+    CHECK(next("few") == "a" && next("one_left") == "a" && next("staged") == "a" && next("many").empty());
+    r.world.damage(r.world.find("a")->id, 100, kNoEntity);
+    r.steps(2);
+    CHECK(next("few") == "b" && next("one_left") == "b" && next("staged").empty());
+    r.world.damage(r.world.find("b")->id, 100, kNoEntity);
+    r.steps(2);
+    CHECK(next("few").empty() && next("one_left").empty());
+}
+
 TEST(those_yet_to_come_are_brought_by_what_makes_them) {
     // The waves of a hall: a console brings the first ones, and once two are dead the next door is open.
     test::Rig r;

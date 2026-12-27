@@ -6,6 +6,7 @@
 
 #import "ArmsView.h"
 #import "AppSettings.h"
+#import "AudioOutput.h"
 #import "ControlsView.h"
 #import "Diagnostics.h"
 #import "GameButtonsView.h"
@@ -35,6 +36,7 @@
 #include "engine/render/effects.h"
 #include "engine/render/frame_times.h"
 #include "engine/render/resolution_scaler.h"
+#include "engine/render/wall_switch.h"
 #include "engine/render/run_log.h"
 #include "engine/render/screen.h"
 #include "engine/scene/level_provider.h"
@@ -108,6 +110,12 @@ UIImage* imageOf(const app::AreaMap& map) {
     NSArray<NSLayoutConstraint*>* _actionsLeft;
 
     std::unique_ptr<MetalRenderer> _renderer;
+    // For the tests in the simulator: the way out for sound over the test level, which has none of its own.
+    std::unique_ptr<Mixer> _testMixer;
+    AudioOutput* _testSound;
+    BOOL _testSounding;
+    int _testLosses;  // -1: not yet to come
+    uint32_t _testHeard;
     std::unique_ptr<LevelRegistry> _registry;
     std::vector<LevelRegistry::Entry> _levels;
     NSURL* _gameFolder;
@@ -149,6 +157,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     double _worstMs, _worstShown;  // longest time between two frames of late
     double _time;                  // seconds of drawing, for what moves by itself
     ResolutionScaler _resolution;
+    WallSwitch _walls;
     CFTimeInterval _poolTime, _logTime;
     double _logWorst, _logFrames;
     FrameTimes _cpuTimes;  // without waiting for the GPU and the display
@@ -262,6 +271,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     _autoWalk = [args doubleForKey:@"RageWalk"];
     _hudPreview = [args boolForKey:@"RageHudPreview"];
     _effects = [args boolForKey:@"RageEffects"], _onGlass = [args boolForKey:@"RageScreen"];
+    if ([args stringForKey:@"RageTestSound"]) [self testSound];
     if (NSString* how = [args stringForKey:@"RageTestCrash"])
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [Diagnostics crashForTesting:how]; });
     runlog::line("GPU: %s, %s textures", device.name.UTF8String,
@@ -302,6 +312,29 @@ UIImage* imageOf(const app::AreaMap& map) {
         if (autoStart) [self hidePanel];
         else [self checkFolder];
     }];
+}
+
+- (void)testSound {
+    _testMixer = std::make_unique<Mixer>();
+    _testSound = [[AudioOutput alloc] initWithMixer:_testMixer.get()];
+    _testSound.ignoresSilentSwitch = YES;
+    __weak GameViewController* weak = self;
+    _testSound.onLost = ^{ [weak waitForPlayer:"The sound was taken away"]; };
+    _testLosses = -1;
+}
+
+- (void)setTestSounding:(BOOL)on {
+    _testSounding = on;
+    on ? [_testSound start] : [_testSound stop];
+    if (!on || _testLosses >= 0) return;
+    _testLosses = 0;
+    __weak GameViewController* weak = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [weak loseTestSound]; });
+}
+
+- (void)loseTestSound {
+    ++_testLosses, _testHeard = _testMixer->rendered();
+    [_testSound pretend:[NSUserDefaults.standardUserDefaults stringForKey:@"RageTestSound"]];
 }
 
 - (void)addHud {
@@ -483,6 +516,7 @@ static const char* heatName() {
     if (_view.preferredFramesPerSecond == rate) return;
     _view.preferredFramesPerSecond = rate;
     _resolution.setBudget(1000.0f / float(rate));
+    _walls.setBudget(1000.0f / float(rate));
     _resolution.reset();
 }
 
@@ -1766,7 +1800,7 @@ static NSString* onePassVersion() {
 
 // Something took the game out of the player's hands: it waits in its menu.
 - (void)waitForPlayer:(const char*)why {
-    if (_loading || _hudPreview || !_level || !_level->play || ![self uncovered] || self.presentedViewController) return;
+    if (_loading || _hudPreview || !_level || (!_level->play && !_testSound) || ![self uncovered] || self.presentedViewController) return;
     runlog::line("%s: the game waits", why);
     [self openMenu];
 }
@@ -1828,6 +1862,8 @@ static NSString* onePassVersion() {
     if (!_loadingView.hidden) [_loadingView advance:dt];
     if (self.presentedViewController || !_menuView.hidden || !_panel.hidden) [self driveMenuWithPad:dt];
     BOOL playing = [self uncovered] && !self.presentedViewController;
+    if (_testSound && _testSounding != playing) [self setTestSounding:playing];
+    if (_testSounding) [_testSound look];
     const DynamicFrame* moving = nullptr;
     if (_level && _level->play) {
         PlaySession& play = *_level->play;
@@ -1890,10 +1926,12 @@ static NSString* onePassVersion() {
     std::shared_ptr<GpuScene> gpu = _level ? _level->gpu : nullptr;
     if (gpu && playing && !_loading && _settings.pictureScale() == 0 && _resolution.add(float(_renderer->stats().gpuMs), dt)) [self updateResolution];
     [self watchOnePass:gpu != nullptr];
+    _renderer->skipBehindWalls(_settings.walls == app::Walls::Automatic ? _walls.on() : _settings.walls == app::Walls::On);
     _renderer->draw(view, gpu, cam, moving);
     double cpu = (CACurrentMediaTime() - now) * 1000;
     _cpuMs += (cpu - _cpuMs) * 0.05;
     if (playing) _cpuTimes.add(cpu - _renderer->waitedMs());
+    if (playing && gpu && !_loading) _walls.add(float(cpu - _renderer->waitedMs()), float(_renderer->stats().gpuMs), dt);
     ++_frames;
     ++_hudFrames;
 
@@ -1918,7 +1956,7 @@ static NSString* onePassVersion() {
 
 - (void)startLogLine:(CFTimeInterval)now {
     _logTime = now, _logWorst = _logFrames = 0;
-    _cpuTimes.take(), _renderer->takeGpuTimes();
+    _cpuTimes.take(), _renderer->takeGpuTimes(), _renderer->takeWallTimes();
 }
 
 // Now and then a line about how it runs.
@@ -1928,13 +1966,15 @@ static NSString* onePassVersion() {
     if (now - _logTime < kLogEvery) return;
     const FrameStats& s = _renderer->stats();
     Vec3 f = _level && _level->play ? _level->play->game().playerFeet() : _camera.feet();
-    const FrameTimes::Result cpu = _cpuTimes.take(), gpu = _renderer->takeGpuTimes();
+    const FrameTimes::Result cpu = _cpuTimes.take(), gpu = _renderer->takeGpuTimes(), walls = _renderer->takeWallTimes();
     const bool chosen = _settings.pictureScale() > 0;
     runlog::line("%s: %.0f of %ld fps, worst frame %.0f ms, cpu %.1f to %.0f ms, gpu %.1f to %.0f ms, picture %.0f%%%s, effects %.0f%%%s, heat %s, "
-                 "%zu draws, %zuk triangles, %zu sprites, pages %zu + %zu waiting, %zu MB used, %zu free, at %.0f %.0f %.0f",
+                 "walls %s %.1f to %.0f ms in %zu of %.0f pictures, %zu draws left out, %zu draws, %zuk triangles, %zu sprites, pages %zu + %zu waiting, %zu MB used, %zu free, at %.0f %.0f %.0f",
                  _level ? _level->name.c_str() : "-", _logFrames / (now - _logTime), long(_view.preferredFramesPerSecond), _logWorst, cpu.mean, cpu.worst,
                  gpu.mean, gpu.worst, double([self pictureScale]) * 100, chosen ? " as set" : "", double(chosen ? 1 : _resolution.effectShare()) * 100,
-                 _settings.places ? "" : " without places", heatName(), s.drawCalls, s.triangles / 1000, s.sprites, s.pagesLoaded, s.pagesWaiting, [Diagnostics bytesInUse] / kMegabyte, [Diagnostics bytesFree] / kMegabyte, double(f.x),
+                 _settings.places ? "" : " without places", heatName(),
+                 _settings.walls == app::Walls::Automatic ? _walls.trying() ? "on trial" : _walls.on() ? "on" : "off" : _settings.walls == app::Walls::On ? "on as set" : "off as set",
+                 walls.mean, walls.worst, walls.count, _logFrames, s.behindWalls, s.drawCalls, s.triangles / 1000, s.sprites, s.pagesLoaded, s.pagesWaiting, [Diagnostics bytesInUse] / kMegabyte, [Diagnostics bytesFree] / kMegabyte, double(f.x),
                  double(f.y), double(f.z));
     _logTime = now, _logWorst = _logFrames = 0;
 }
@@ -1976,6 +2016,7 @@ static NSString* onePassVersion() {
         @"controller" : [self gamepad].controller.vendorName ?: @"",
         @"folderFound" : @(_gameFolder != nil),
         @"scale" : @([self pictureScale]), @"pagesWaiting" : @(s.pagesWaiting), @"sprites" : @(s.sprites),
+        @"sound" : _testSound ? @[ @(_testSound.running), @(_testMixer->rendered()), @(_testLosses), @(_testHeard) ] : @[],
         @"lastEnd" : [Diagnostics lastEnd] ?: @"",
         @"tried" : _level && _level->campaign ? str(_level->campaign->tried()) : @"", @"ownGame" : @([self ownGame]), @"loading" : @(_loading),
         @"playing" : @([self playing]), @"aiming" : @(_gameButtons.aiming), @"crouching" : @(_gameButtons.crouching),

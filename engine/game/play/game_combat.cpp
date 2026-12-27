@@ -18,6 +18,7 @@ constexpr float kSearchReach = 100;
 constexpr float kFistsRest = 3;          // seconds without need until bare fists come down
 constexpr float kRestLower = 0.4f;
 constexpr const char* kPistol = "weapon/pistol";
+constexpr const char* kBandages = "inventory/health/bandages";
 constexpr const char* kFists = "weapon/fists";
 constexpr const char* kHandsModel = "player/fp_hands.md6";
 
@@ -206,6 +207,21 @@ void Game::keepCount() {
 }
 
 void Game::restock() {
+    // Again and again in the same place: for all his guns, and something to mend himself with.
+    if (helped()) {
+        keepCount();
+        for (const Inventory::Weapon& w : std::vector<Inventory::Weapon>(inventory_.weapons())) {
+            WeaponDef gun;
+            if (!readWeapon(*assets_.decls, w.name, gun) || gun.melee || !gun.hitscan || gun.clipSize <= 0 || gun.ammo.empty()) continue;
+            const int missing = std::min(inRow_, 6) * gun.clipSize - w.clip - inventory_.count(gun.ammo);
+            if (missing > 0) inventory_.give(*assets_.decls, gun.ammo, missing);
+        }
+        const int bandages = 2 - inventory_.count(kBandages);
+        if (bandages > 0) inventory_.give(*assets_.decls, kBandages, bandages);
+        if (!gun_.def().melee) gun_.setReserve(inventory_.count(gun_.def().ammo));
+        if (inRow_ == kHardPlace) message({}, "Help: more rounds and bandages", 4);
+        log("help for the " + std::to_string(inRow_) + ". time");
+    }
     const Gun& g = gun_;
     if (!g.def().melee && g.clip() + g.reserve() < 2 * g.def().clipSize) gun_.addAmmo(2 * g.def().clipSize - g.clip() - g.reserve());
     keepCount();
@@ -403,7 +419,7 @@ void Game::useWeapons(const GameInput& in) {
     if (fresh && in.throwItem && free && throwFor_ <= 0 && blowFor_ <= 0) {
         ProjectileDef def;
         const std::string item = inventory_.throwable();
-        if (!item.empty() && readProjectile(*assets_.decls, projectileOf(*assets_.decls, item), def)) {
+        if (!item.empty() && readProjectile(*assets_.decls, projectileOf(*assets_.decls, item, engineer()), def)) {
             throwing_ = item, thrown_ = false;
             gun_.stopReload();
             const bool stick = def.kind == ProjectileDef::Kind::Wingstick;
@@ -420,7 +436,7 @@ void Game::useWeapons(const GameInput& in) {
         if (throwAt_ <= 0 && !thrown_) {
             thrown_ = true;
             spare_ = nullptr;
-            if (inventory_.take(throwing_, 1) && readProjectile(*assets_.decls, projectileOf(*assets_.decls, throwing_), def)) {
+            if (inventory_.take(throwing_, 1) && readProjectile(*assets_.decls, projectileOf(*assets_.decls, throwing_, engineer()), def)) {
                 const Vec3 eye = playerEye(), look = forwardFromAngles(yaw_, pitch_);
                 Vec3 from = eye + look * 20 - rightFromYaw(yaw_) * 10;
                 TraceHit wall;

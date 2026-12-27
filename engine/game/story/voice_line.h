@@ -37,4 +37,8 @@ struct VoiceLine {
 // `language` as in "english". False on damaged data or a missing language.
 bool parseVoiceTrack(const std::vector<uint8_t>& file, std::string_view language, VoiceLine& out, std::string& error);
 
+// What of the line's text to show `in` seconds after it began: all of it if it is short, else a piece of a sentence or
+// two that goes with what is being said. A piece fits three rows of a small phone.
+std::string subtitlePart(const std::string& text, const VoiceLine& line, float in);
+
 }  // namespace rage::game

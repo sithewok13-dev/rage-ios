@@ -246,7 +246,7 @@ private:
         if (line.empty() || line == "NULL") return;
         remark_ = kBetweenRemarks;
         const Entity* who = game.world().find(v->fields.text("trainer"));
-        game.voice(line, who ? who->origin + Vec3{0, 0, 64} : v->origin, uint64_t(who ? who->id : v->id));
+        game.tell(line, who ? who->origin + Vec3{0, 0, 64} : v->origin, uint64_t(who ? who->id : v->id));
     }
 
     bool running_ = false, thrown_ = false, struck_ = false;

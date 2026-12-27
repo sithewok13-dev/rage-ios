@@ -313,6 +313,7 @@ std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, Scene* release, 
     auto g = std::make_shared<GpuScene>();
     g->draws.build(s);
     g->dynamic.build(s);
+    g->walls.build(s, g->draws);
     g->materials = s.materials;
     g->environment = s.environment, g->light = s.light;
     for (const DrawItem& item : g->draws.items()) {
@@ -829,6 +830,12 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
     g.draws.cull(viewProjection_, cam.eye, visible_, kMinDrawSize);
     static const DynamicFrame nothing;
     g.dynamic.cull(dynamic ? *dynamic : nothing, viewProjection_, cam.eye);
+    stats_.behindWalls = 0;
+    if (skipBehindWalls_) {
+        const CFTimeInterval from = CACurrentMediaTime();
+        if (g.walls.leaveOut(viewProjection_, cam.eye, cam.nearPlane, g.draws, visible_, g.dynamic)) wallTimes_.add((CACurrentMediaTime() - from) * 1000);
+        stats_.behindWalls = g.walls.leftOut();
+    }
     mergeBlended(g.draws, visible_, &g.dynamic, cam.eye, blended_);
 
     // Static instances first, in the order of visible_, then all dynamic ones.
@@ -875,7 +882,7 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
     u.fog = simd_make_float4(f.look.fogStart, std::max(0.0f, f.look.fogEnd), f.fog ? f.look.fogDensity : 0, f.graded ? 1 : 0);
     const GradingTerms& t = f.grading;
     u.shadow = v4(t.shadow, t.desaturate), u.midtone = v4(t.midtone), u.highlight = v4(t.highlight);
-    u.bend = v4(t.bend, kBendFrom), u.bendGain = v4(t.bendGain, f.bend);
+    u.bend = v4(t.bend, t.from), u.bendGain = v4(t.bendGain, f.bend);
     u.dodge = v4(t.dodge), u.burn = v4(t.burn), u.burnOffset = v4(t.burnOffset), u.toe = v4(t.toe, kToeTo);
     u.gain = v4(t.gain), u.under = v4(f.under, kUnderGlow);
     clear_ = finishColor(screenColor(env.skyColor), 0, 0, true, f);

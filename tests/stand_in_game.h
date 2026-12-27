@@ -77,7 +77,8 @@ inline void writePlayableGame(const std::filesystem::path& root) {
         put("virtualtextures/" + name + ".pages", text(pagesFile()));
         file(std::string("generated/buildgame/") + map + ".mapresources", levelList({name}));
     }
-    put("virtualtextures/_vmtr.pages", text(pagesFile()));
+    // The track has its ground in a file of its own.
+    for (const char* const more : {"_vmtr", "dirttrack_terrain"}) put(std::string("virtualtextures/") + more + ".pages", text(pagesFile()));
     put("base/streamed.resources", "sounds");
     put("base/english.streamed", "voices");
     for (const char* const race : {"timetrial", "sponsored"})

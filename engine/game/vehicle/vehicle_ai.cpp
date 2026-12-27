@@ -65,6 +65,7 @@ bool readVehicleOrders(DeclLibrary& decls, const Field& fields, VehicleOrders& o
     const std::string mode = s->text("decisionState");
     if (mode == "VEHICLE_PATROL") out.mode = VehicleOrders::Mode::Patrol;
     else if (mode == "VEHICLE_RC_BOMB_OUTSIDE" || mode == "VEHICLE_RC_BOMB_INSIDE") out.mode = VehicleOrders::Mode::Bomb;
+    else if (mode == "VEHICLE_METEOR_SHOWER") out.mode = VehicleOrders::Mode::Errand;
     else if (!mode.empty() && mode != "VEHICLE_AMBUSH") return false;
     out.waypoint = s->text("patrol.waypoint"), out.initialPath = s->text("initialPath");
     out.random = s->text("patrol.pathType") == "PATROL_RANDOM";
@@ -281,6 +282,13 @@ void VehicleBrain::pass(const Sees& s, float distance, Wish& out) {
     head(v, beside, clampf(distance, 500, top), s.clear && distance < kDirect * 1.6f, out.drive);
 }
 
+void VehicleBrain::send(Vec3 to) {
+    if (orders_.mode != VehicleOrders::Mode::Errand) return;
+    round_.points.assign(1, to), round_.back = 0, next_ = 0;
+    if (provoked_ <= 0) calm();
+    way_.clear(), due_ = 0;
+}
+
 void VehicleBrain::step(const Sees& s, Wish& out) {
     out = Wish();
     if (!s.self) return;
@@ -292,9 +300,10 @@ void VehicleBrain::step(const Sees& s, Wish& out) {
     const float distance = flat(to);
 
     // Whether to go after it.
-    const bool guards = !orders_.guards.empty();
+    const bool guards = !orders_.guards.empty(), errand = orders_.mode == VehicleOrders::Mode::Errand;
+    if (errand && !round_.points.empty() && flat(round_.points[0] - p) < 150) round_.points.clear(), way_.clear();
     if (state_ != State::Attack) {
-        const bool near = guards ? s.guarded || distance < 2500 : distance < kEngage;
+        const bool near = errand && !round_.points.empty() ? false : guards ? s.guarded || distance < 2500 : distance < kEngage;
         if (s.prey && (near || provoked_ > 0)) state_ = State::Attack, left_ = 0, attack_ = orders_.attacks.size(), way_.clear(), due_ = 0;
     } else if (!s.prey || (provoked_ <= 0 && (guards ? s.lost && distance > 3500 : distance > kDisengage))) {
         calm();
@@ -310,12 +319,12 @@ void VehicleBrain::step(const Sees& s, Wish& out) {
         }
         next_ = std::min(next_, round_.points.size() - 1);
         const Vec3 goal = round_.points[next_];
-        if (flat(goal - p) < kArrive) {
+        if (flat(goal - p) < kArrive && !errand) {
             if (orders_.random && round_.points.size() > 2) next_ = (next_ + 1 + random_() % (round_.points.size() - 1)) % round_.points.size();
             else next_ = next_ + 1 < round_.points.size() ? next_ + 1 : std::min(round_.back, round_.points.size() - 1);
             way_.clear(), due_ = 0;
         }
-        head(v, goal, orders_.speedLimit > 0 ? std::min(orders_.speedLimit, top) : top * 0.5f, flat(goal - p) < 500, out.drive);
+        head(v, goal, orders_.speedLimit > 0 ? std::min(orders_.speedLimit, top) : top * (errand ? 0.8f : 0.5f), flat(goal - p) < 500, out.drive);
         return;
     }
 

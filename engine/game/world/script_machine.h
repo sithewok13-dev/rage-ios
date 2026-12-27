@@ -13,7 +13,7 @@
 //   "script say NAME"       text2 = voiceover, said by somebody with that name (a string key)
 //   "speaker on"            an idSound plays; text2 = its sound now, value 1: over and over
 //   "speaker off"
-//   "script fade CHANNEL"   value = decibels
+//   "script fade CHANNEL"   value = decibels on top of its own, text2 = within how many seconds
 //   "script color"          text2 = red, green, blue
 //   "script light"          value 1: on
 //   "script hide hud"       of the player: nothing is written over the picture from here on

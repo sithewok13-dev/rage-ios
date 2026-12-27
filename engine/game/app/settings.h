@@ -12,6 +12,7 @@ namespace rage::app {
 enum class Assist : int { Off, Slight, Normal, Strong, Count };
 enum class Picture : int { Automatic, Full, High, Medium, Low, Count };
 enum class Detail : int { Low, Medium, High, Count };
+enum class Walls : int { Automatic, On, Off, Count };
 
 struct Settings {
     // Controls. Speeds are times the usual one.
@@ -26,6 +27,7 @@ struct Settings {
     float echo = 1;          // of rooms
     bool subtitles = true;
     bool hints = true;  // for new players: which button does what
+    bool help = true;   // for who falls again and again in the same place
     // Picture.
     int framesPerSecond = 60;  // 30, 60 or 120
     Picture picture = Picture::Automatic;
@@ -35,6 +37,7 @@ struct Settings {
     bool shaking = true;     // of the picture, by blasts and blows
     bool places = true;      // smoke, fire, dust and the like that stand in a level
     bool gore = true;        // bodies come apart
+    Walls walls = Walls::Automatic;  // whether what they hide is left out; automatic: render/wall_switch.h
     bool twoPasses = false;  // the careful way to draw what fades; the app takes it by itself where the other fails
     // Of the game's own four, from the easiest.
     int difficulty = 1;

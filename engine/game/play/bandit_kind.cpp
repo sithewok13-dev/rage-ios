@@ -157,12 +157,14 @@ float Bandit::takes(Game& game, const HitBox* where, float damage, Vec3 from, bo
     if (dead()) return damage;
     const float off = std::remainder(yawTo(motion_.feet, from) - yaw_, 2 * kPi);
     Armour::Blow b;
+    // The rounds made for it are said to be twice as good against armour; the data has no number for it.
+    const float bite = struckBy & kHarmPiercing ? 2 : 1;
     std::vector<const Armour::Zone*> broken;
     // The fuel on the back reaches around the shoulders, box by box. Only from behind is it a target.
     const std::string group = !where ? std::string() : where->damageGroup == "tank" && std::fabs(off) < 1.2f ? "torso_high" : where->damageGroup;
     if (armour_.carried && kind_ && kind_->shielded && armour_.shield() > 0 && std::fabs(off) < kShieldHalf) b = armour_.block(damage);
-    else if (blast) b = armour_.blast(damage, broken);
-    else b = armour_.hit(group, damage);
+    else if (blast) b = armour_.blast(damage, broken, bite);
+    else b = armour_.hit(group, damage, bite);
     if (b.broke) broken.push_back(b.broke);
     for (const Armour::Zone* z : broken) game.log("armour of " + z->group + " off " + game.world().get(entity_)->name);
     if (b.shieldBroke) {

@@ -87,6 +87,7 @@ public:
     static bool inFirstPart(const std::string& map);
     // The file with a level's picture, from the game's folder and without its ending.
     static std::string pagesOf(const std::string& map);
+    static std::string groundOf(const std::string& map);  // the one with its ground, where that is another; or empty
     // For people: which place that is, what to do, and on a line of its own the name of its file.
     static std::string missingText(const std::string& map, const std::string& file);
 

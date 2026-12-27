@@ -30,6 +30,7 @@ bool PlaySession::start(std::string& error, game::Campaign* campaign) {
     options.seed = arc4random();
     options.damageToPlayer = settings_.damageToPlayer(), options.skill = settings_.difficulty;
     options.aimAssist = settings_.assistAngle();
+    options.help = settings_.help;
     if (!campaign || campaign->keeps()) options.deeds = &appDeeds();  // what is only tried does not count
     if (campaign) options.story = &campaign->story(), options.noWayTo = campaign->wayCheck(), options.notHere = campaign->fileCheck();
     if (!game_->start(options, error)) return false;
@@ -59,7 +60,7 @@ void PlaySession::applyVolume() {
 
 void PlaySession::apply(const app::Settings& settings) {
     settings_ = settings;
-    if (game_) game_->senses().setAmount(settings_.senses), game_->senses().setShaking(settings_.shaking), game_->setTears(settings_.gore), game_->setPlaces(settings_.places), game_->tune(settings_.damageToPlayer(), settings_.assistAngle(), settings_.difficulty);
+    if (game_) game_->senses().setAmount(settings_.senses), game_->senses().setShaking(settings_.shaking), game_->setTears(settings_.gore), game_->setPlaces(settings_.places), game_->tune(settings_.damageToPlayer(), settings_.assistAngle(), settings_.difficulty, settings_.help);
     if (sound_) applyVolume();
 }
 
@@ -76,6 +77,7 @@ void PlaySession::update(float dt, const game::GameInput& input) {
     if (!paused_) {
         game_->update(dt, input);
         sound_->update(dt, *game_);
+        [output_ look];
         if ((sinceDeeds_ += dt) > 3) sinceDeeds_ = 0, saveAppDeeds();
     }
     game_->draw(frame_);

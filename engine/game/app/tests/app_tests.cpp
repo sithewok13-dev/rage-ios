@@ -69,7 +69,7 @@ struct Folder {
 
 TEST(settings_come_back_as_they_were) {
     Settings s;
-    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.detail = Detail::Low, s.difficulty = 3, s.subtitles = false, s.twoPasses = true, s.senses = 0.4f, s.gore = false, s.places = false, s.shaking = false, s.echo = 0.3f;
+    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.detail = Detail::Low, s.difficulty = 3, s.subtitles = false, s.twoPasses = true, s.senses = 0.4f, s.gore = false, s.places = false, s.shaking = false, s.echo = 0.3f, s.walls = Walls::Off;
     const Settings t = Settings::parse(s.text());
     CHECK(t == s && t != Settings());
     CHECK_NEAR(t.touchSpeed, 1.35, 1e-5);
@@ -126,9 +126,9 @@ TEST(difficulty_changes_while_playing) {
         r.run(1 / 60.0);
         return before - r.game->hud().health;
     };
-    r.game->tune(0.5f, 0, 0);
+    r.game->tune(0.5f, 0, 0, true);
     CHECK_NEAR(lost(), 5, 0.1);
-    r.game->tune(1.5f, 0, 3);
+    r.game->tune(1.5f, 0, 3, true);
     CHECK_NEAR(lost(), 15, 0.1);
     CHECK(r.game->skill() == 3);
 }
