@@ -47,6 +47,7 @@ constexpr size_t kLately = 60;
 constexpr float kDeadlyWithin = 10;  // seconds after coming back
 constexpr int kDeadly = 2;
 constexpr int kBeforeHeFell = 6;  // seconds
+constexpr float kUnderLift = 400;  // so far below it one still fell down its shaft
 constexpr float kFloorBelow = 200;  // a place to come back to has one this close
 constexpr float kEarlier = 300;  // so far apart are the places kept to go back to
 constexpr float kPeace = 6, kSoonAgain = 60;  // seconds that nobody harms somebody who is back; what counts as the same fight
@@ -1173,6 +1174,44 @@ void Game::unlockSafePlace() {
     }
 }
 
+// What takes this along in the end: the lift, for its gate or its lever.
+EntityId Game::carrierOf(EntityId part) const {
+    for (int n = 0; n < 8; ++n) {
+        const Entity* const e = world_->get(part);
+        if (!e || !world_->get(e->bindParent)) break;
+        part = e->bindParent;
+    }
+    return part;
+}
+
+// In the middle of its floor, or as near to that as there is room. False if there is none.
+bool Game::wakeOn(EntityId lift) {
+    const Entity* const e = world_->get(lift);
+    const Aabb box = e && e->present() ? solids_->boxOf(lift) : Aabb();
+    if (!box.valid()) return false;
+    const LevelSolids::Query solid(*solids_, Mover::Player, world_->player(), true, false);
+    const Vec3 middle = box.center();
+    const Capsule body{kRadius, kStandHeight};
+    float least = 1e30f;
+    Vec3 best;
+    const int nx = std::min(24, int(box.extent().x / 16)), ny = std::min(24, int(box.extent().y / 16));
+    for (int i = -nx; i <= nx; ++i)
+        for (int j = -ny; j <= ny; ++j) {
+            const Vec3 at{middle.x + float(i) * 16, middle.y + float(j) * 16, e->origin.z};
+            const float off = std::hypot(at.x - middle.x, at.y - middle.y);
+            TraceHit hit;
+            EntityId on = kNoEntity;
+            Contact c;
+            if (off >= least || !solids_->trace(at + Vec3{0, 0, 90}, at - Vec3{0, 0, 40}, kContentsSolid | kContentsPlayerClip, hit, &on) || hit.normal.z < 0.7f || carrierOf(on) != lift) continue;
+            const Vec3 feet = hit.position + Vec3{0, 0, 1};
+            if (!solid.deepest(body, feet, 1, c)) least = off, best = feet;
+        }
+    if (least > 1e29f) return false;
+    safePlace_ = best, safeYaw_ = yaw_, safeOn_ = lift, safeLocal_ = e->axis.toLocal(best - e->origin);
+    log("back on " + e->name);
+    return true;
+}
+
 // Rather to where he was before, than to a start of the level: that may be far back, behind a lift that has gone since.
 void Game::leaveDeadlyPlace() {
     deadlyPlace_ = 0;
@@ -1242,6 +1281,15 @@ void Game::respawn() {
         TraceHit hit;
         return solids_->trace(at + Vec3{0, 0, 30}, at - Vec3{0, 0, kFloorBelow}, kContentsSolid | kContentsPlayerClip, hit);
     };
+    if (!floorThere()) wakeOn(carrierOf(safeOn_));
+    // The lift went without him, its lever with it, and he fell down its shaft: from up there he would do so for ever.
+    for (const World::Passage& p : world_->passages()) {
+        const EntityId lift = carrierOf(p.lever);
+        const Aabb box = lift == kNoEntity || lift == p.lever ? Aabb() : solids_->boxOf(lift);
+        const Vec3 f = motion_.feet;
+        if (!box.valid() || p.down || f.x < box.min.x || f.x > box.max.x || f.y < box.min.y || f.y > box.max.y || f.z < box.min.z - kUnderLift || f.z > box.max.z + 20) continue;
+        if (safeOn_ == kNoEntity && safePlace_.z > box.max.z + kDeep && wakeOn(lift)) break;
+    }
     for (size_t n = earlier_.size() + 1; n > 0 && !floorThere(); --n) leaveDeadlyPlace();
     if (const Entity* on = world_->get(safeOn_); on && on->present()) {
         safePlace_ = on->origin + on->axis.toWorld(safeLocal_);

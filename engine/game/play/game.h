@@ -637,6 +637,8 @@ private:
     bool settled() const;
     void buryDead();
     void checkpoint();
+    EntityId carrierOf(EntityId part) const;
+    bool wakeOn(EntityId lift);
     void leaveDeadlyPlace();
     void addPassages();
     const Entity* gateAhead();
