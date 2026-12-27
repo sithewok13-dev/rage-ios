@@ -13,5 +13,6 @@
 @property(nonatomic) BOOL usingPad;   // marks what the button for "yes" does
 @property(nonatomic, readonly) double seconds;  // of the film so far; -1: there is none
 @property(nonatomic, readonly) BOOL waiting;
+@property(nonatomic) float shown;     // seconds that the button for skipping stays
 @property(nonatomic, copy) NSString* status;  // for tests, as that of the menu
 @end

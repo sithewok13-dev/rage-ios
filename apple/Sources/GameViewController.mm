@@ -351,7 +351,7 @@ struct SavingTo {
     BOOL autoStart = [args boolForKey:@"RageAutoStart"];
     [self loadLevel:nil then:^{
         if (autoStart) [self hidePanel];
-        else if (NSString* film = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestFilm"]) [self hidePanel], [self playFilm:film.UTF8String then:^{ [self hidePanel]; }];
+        else if (NSString* film = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestFilm"]) self->_film.shown = 60, [self hidePanel], [self playFilm:film.UTF8String then:^{ [self hidePanel]; }];
         else [self checkFolder];
     }];
 }

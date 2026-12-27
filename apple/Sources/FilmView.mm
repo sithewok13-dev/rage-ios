@@ -9,7 +9,6 @@
 using namespace rage;
 
 namespace {
-constexpr float kShown = 4;      // seconds the buttons stay
 constexpr float kPatience = 10;  // for the first picture
 }  // namespace
 
@@ -30,12 +29,13 @@ constexpr float kPatience = 10;  // for the first picture
     if ((self = [super initWithFrame:frame])) {
         self.backgroundColor = UIColor.blackColor;
         self.hidden = YES;
+        _shown = 4;
         ((AVPlayerLayer*)self.layer).videoGravity = AVLayerVideoGravityResizeAspect;
         [self addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped)]];
         _goOn = [self button:@"Go on" action:@selector(goOn)];
         _skip = [self button:@"Skip" action:@selector(finish)];
         _status = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 1, 1)];
-        _status.text = @" ";
+        _status.accessibilityLabel = @"Film";
         _status.accessibilityIdentifier = @"film";
         [self addSubview:_status];
         NSNotificationCenter* nc = NSNotificationCenter.defaultCenter;
@@ -113,6 +113,7 @@ constexpr float kPatience = 10;  // for the first picture
 }
 
 - (void)setStatus:(NSString*)status {
+    _status.isAccessibilityElement = status != nil;
     _status.accessibilityValue = status;
 }
 - (NSString*)status {
@@ -145,7 +146,7 @@ constexpr float kPatience = 10;  // for the first picture
 
 // A touch by accident ends nothing: it only brings the button.
 - (void)tapped {
-    if (!_waiting) [self showButtons:_skip.hidden ? kShown : 0];
+    if (!_waiting) [self showButtons:_skip.hidden ? _shown : 0];
 }
 
 - (void)key:(app::MenuKey)key {
@@ -157,7 +158,7 @@ constexpr float kPatience = 10;  // for the first picture
         if (key == MenuKey::Down || key == MenuKey::Left) _onSkip = NO;
         return [self paint];
     }
-    if (_skip.hidden) return [self showButtons:kShown];
+    if (_skip.hidden) return [self showButtons:_shown];
     if (key == MenuKey::Accept) return [self finish];
     if (key == MenuKey::Back) [self showButtons:0];
 }
