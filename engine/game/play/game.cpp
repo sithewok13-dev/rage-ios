@@ -149,10 +149,11 @@ bool Game::start(const GameOptions& options, std::string& error) {
     // What opens what it says also where all that is done by hand.
     openers_.read(script.empty() ? assets_.jobScript : script);
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
+    if (story && world_->renewed()) story->forget(assets_.map);
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
     floorWay_ = {};
     solids_->collect(*world_, assets_.shapes);
-    if (w.state && !w.resume)
+    if (w.state && !w.resume && !world_->renewed())
         for (EntityId id : solids_->leftStanding(*world_)) world_->setHidden(id, true);
 
     // The player.

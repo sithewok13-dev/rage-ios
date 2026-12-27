@@ -137,6 +137,12 @@ WorldOptions Story::worldOptions() const {
     return o;
 }
 
+void Story::forget(const std::string& map) {
+    const std::string end = " " + map;
+    for (auto e = extras_.begin(); e != extras_.end();)
+        e = e->first.size() > end.size() && e->first.compare(e->first.size() - end.size(), end.size(), end) == 0 ? extras_.erase(e) : std::next(e);
+}
+
 bool Story::entered(World& world, std::string* problem) {
     if (problem) *problem = world.stateProblem();
     places_.clear();  // other layers may be on this time

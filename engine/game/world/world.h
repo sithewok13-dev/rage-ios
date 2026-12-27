@@ -243,6 +243,8 @@ public:
     std::vector<uint8_t> saveState() const;
     // Why load() could not use WorldOptions::state and started the level afresh; empty if it could.
     const std::string& stateProblem() const { return stateProblem_; }
+    // Whether the level began anew although there was a state of it: who goes there for a job from a board finds it so.
+    bool renewed() const { return renewed_; }
 
     // Creates the player, or moves it, to the named idPlayerStart and activates that start's targets.
     // An empty name picks the level's default start. kNoEntity if there is no such start.
@@ -373,6 +375,7 @@ private:
     struct SavedState;
     bool make(const Made& from);  // the next entity
     bool begin(std::string_view text, const SavedState* saved, std::string& error);
+    bool postedAnew(const std::set<std::string>& before) const;
     bool restore(const SavedState& saved, std::string& problem);
     static void entityState(StateIo& io, Entity& e);
     void detach(Entity& e);
@@ -410,6 +413,7 @@ private:
     uint64_t draws_ = 0;  // numbers taken from rng_
     size_t mapEntities_ = 0;  // the ones from the file; the player comes after them, then made_
     std::string stateProblem_;
+    bool renewed_ = false;
     PlayerQuery query_;
     bool driving_ = false;
     std::optional<std::pair<Vec3, Vec3>> view_;
