@@ -92,7 +92,7 @@ TEST(grading_steps) {
         CHECK(x > 0.9f && y > x + 0.01f && y < 1);
         CHECK_NEAR(applyGrading({0.9f, 0.9f, 0.9f}, bent).x, 1, 1e-4);
         CHECK_NEAR(applyGrading({0.9f, 0.9f, 0.9f}, bent).y, 0.9f, 1e-4);
-        CHECK_NEAR(applyGrading({0.5f, 0.5f, 0.5f}, bent).x, 0.5f / 0.7f, 1e-4);
+        CHECK_NEAR(applyGrading({0.4f, 0.4f, 0.4f}, bent).x, 0.4f / 0.7f, 1e-4);
         // Nor do exposure and brightness, and white stays white.
         Look strong;
         strong.exposure = 1.9f, strong.grading.brightness = 1.25f;
