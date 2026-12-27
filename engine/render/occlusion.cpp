@@ -30,6 +30,7 @@ struct Edge {
 
 void Occluders::build(const Scene& s, const DrawList& list, float leastArea, size_t most, unsigned threads) {
     *this = Occluders();
+    horizon_.build(s, list, threads);
     float least = leastArea * s.unitsPerMeter * s.unitsPerMeter;
     const auto use = [&](const DrawItem& d) {
         const Material& m = s.materials[d.material];
@@ -293,20 +294,29 @@ bool Occluders::leaveOut(const Mat4& viewProjection, Vec3 eye, float nearPlane, 
     const auto count = [&] { return still.solid.size() + still.blended.size() + moving.solid.size() + moving.blended.size(); };
     const size_t all = count();
     leftOut_ = 0;
-    if (groups_.empty() || all < kLeastDraws || (pause_ > 0 && pause_--)) return false;
-    draw(viewProjection, eye, nearPlane);
-    const auto behind = [&](uint32_t i) { return hidden(list.items()[i].bounds); };
-    for (std::vector<uint32_t>* of : {&still.solid, &still.blended}) of->erase(std::remove_if(of->begin(), of->end(), behind), of->end());
-    // One thing has several draws. 1: seen, 2: not.
-    out_.assign(moving.boxes.size(), 0);
-    const auto gone = [&](const DynamicDraw& d) {
-        uint8_t& known = out_[d.instance];
-        if (!known && (known = hidden(moving.boxes[d.instance]) ? 2 : 1) == 2) moving.leaveOut(d.instance);
-        return known == 2;
+    if (all < kLeastForHills || (groups_.empty() && horizon_.empty())) return false;
+    const auto leave = [&](const auto& behind) {
+        const auto unseen = [&](uint32_t i) { return behind(list.items()[i].bounds); };
+        for (std::vector<uint32_t>* of : {&still.solid, &still.blended}) of->erase(std::remove_if(of->begin(), of->end(), unseen), of->end());
+        // One thing has several draws. 1: seen, 2: not.
+        out_.assign(moving.boxes.size(), 0);
+        const auto gone = [&](const DynamicDraw& d) {
+            uint8_t& known = out_[d.instance];
+            if (!known && (known = behind(moving.boxes[d.instance]) ? 2 : 1) == 2) moving.leaveOut(d.instance);
+            return known == 2;
+        };
+        for (std::vector<DynamicDraw>* of : {&moving.solid, &moving.blended}) of->erase(std::remove_if(of->begin(), of->end(), gone), of->end());
     };
-    for (std::vector<DynamicDraw>* of : {&moving.solid, &moving.blended}) of->erase(std::remove_if(of->begin(), of->end(), gone), of->end());
+    // That is quick, and often there is little left then.
+    horizon_.look(eye);
+    leave([&](const Aabb& b) { return horizon_.hidden(b); });
+    const size_t left = count();
+    leftOut_ = all - left;
+    if (groups_.empty() || left < kLeastDraws || (pause_ > 0 && pause_--)) return true;
+    draw(viewProjection, eye, nearPlane);
+    leave([&](const Aabb& b) { return hidden(b); });
     leftOut_ = all - count();
-    if (count() * 10 > all * 7) pause_ = kPause;
+    if (count() * 10 > left * 7) pause_ = kPause;
     return true;
 }
 
