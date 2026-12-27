@@ -441,7 +441,7 @@ void Game::stepStory(const GameInput& in) {
     if (outSearch_.state() == WayOutSearch::State::Searching) outSearch_.step(assets_.solids.model(), assets_.nav);
     const bool looks = ticks_ % 30 == 1;
     seekRounds();
-    if (looks) findCar(), findWay(), stepParked();
+    if (looks) findCar(), findWay(), watchArrow(), stepParked();
     // Where to put it if it stands in something is known before he gets in.
     if (car_ && (driving() ? carWedged_ : length(car_->vehicle.position() - motion_.feet) < kToCar)) {
         Vehicle& v = car_->vehicle;
@@ -1878,6 +1878,18 @@ bool Game::openGround() const {
 }
 
 // Out of a trailer or round a rock first, see way_out.h. False if there is no need or no way.
+// Everything that was found out while the player went about here, and that a saved game does not hold either.
+void Game::watchArrow() {
+    if (!wayKnown_ || driving() || climbing_) return sway_.drop();
+    if (!sway_.look(motion_.feet, way_, wayForPlace_, length(wish_) > 0.3f)) return;
+    log("the arrow points to and fro: looks afresh");
+    staysShut_.forget(), floorWay_.clear(), guide_.clear();
+    bars_.clear(), behind_.clear(), carShut_.clear();
+    wayDoor_ = wayBlocked_ = wayKey_ = wayNoCar_ = kNoEntity;
+    wayShort_ = wayNone_ = false;
+    wayOut_.clear(), outSearch_.drop(), tries_.drop(), searchOut_ = 0;
+}
+
 bool Game::leaveShed() {
     const BcmModel& solid = assets_.solids.model();
     const Vec3 feet = motion_.feet;

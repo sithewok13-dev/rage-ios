@@ -12,6 +12,7 @@ namespace {
 constexpr float kWalkCost = 10;  // of a unit on foot, for one who would rather drive
 constexpr float kNarrow = 170, kNarrowCost = 2.5f;  // where one drives at walking pace, and how much longer that takes (guess)
 constexpr float kWalledCost = 8;
+constexpr float kClimbs = 130, kTooSteep = 0.5f, kClimbCost = 20;  // so high and so steep nobody walks up to a road; and how much further it counts for that. Guess
 constexpr float kJoin = 420;  // ends of roads this close to another road meet it
 }
 
@@ -216,8 +217,14 @@ bool crossesAny(const std::vector<Aabb>& boxes, Vec3 a, Vec3 b) {
 }
 }  // namespace
 
-RoadNetwork::Place RoadNetwork::nearest(Vec3 p, bool onFoot, const std::vector<Aabb>& closed) const {
+float RoadNetwork::toWalk(Vec3 from, Vec3 to) {
+    const float up = to.z - from.z, flat = std::hypot(to.x - from.x, to.y - from.y);
+    return length(to - from) + (up > kClimbs && up > kTooSteep * flat ? kClimbCost * up : 0);
+}
+
+RoadNetwork::Place RoadNetwork::nearest(Vec3 p, bool onFoot, const std::vector<Aabb>& closed, bool climbs) const {
     Place out;
+    float least = out.distance;
     for (size_t i = 0; i < roads_.size(); ++i) {
         if (roads_[i].onFoot && !onFoot) continue;
         for (size_t k = 0; k + 1 < roads_[i].points.size(); ++k) {
@@ -225,7 +232,7 @@ RoadNetwork::Place RoadNetwork::nearest(Vec3 p, bool onFoot, const std::vector<A
             const Vec3 e = b.position - a.position;
             const float l = lengthSq(e), t = l > 0 ? clampf(dot(p - a.position, e) / l, 0, 1) : 0;
             const Vec3 q = a.position + e * t;
-            if (const float d = length(p - q); d < out.distance && (closed.empty() || !crossesAny(closed, p, q))) out = {i, float(k) + t, q, a.width + (b.width - a.width) * t, d};
+            if (const float d = climbs ? toWalk(p, q) : length(p - q); d < least && (closed.empty() || !crossesAny(closed, p, q))) least = d, out = {i, float(k) + t, q, a.width + (b.width - a.width) * t, length(p - q)};
         }
     }
     return out;
@@ -233,7 +240,7 @@ RoadNetwork::Place RoadNetwork::nearest(Vec3 p, bool onFoot, const std::vector<A
 
 std::vector<RoadPoint> RoadNetwork::route(Vec3 from, Vec3 to, Use use, float spacing, const std::vector<Aabb>& closed) const {
     std::vector<RoadPoint> way;
-    const Place a = nearest(from, use == Use::Walk, closed), b = nearest(to, use != Use::Drive);
+    const Place a = nearest(from, use == Use::Walk, closed, use == Use::Walk), b = nearest(to, use != Use::Drive);
     if (!a || !b) return way;
     // Along one road there is nothing to choose, unless it is a bad one to drive on.
     const auto bad = [&] {

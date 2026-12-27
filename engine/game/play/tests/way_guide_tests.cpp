@@ -445,6 +445,29 @@ TEST(what_is_closed_is_so_also_for_whoever_hops_before_it) {
     CHECK(found == 1);
 }
 
+// The road comes down into the gorge further on; up to its edge right above nobody walks, nor to where it is still half way up.
+TEST(out_of_a_gorge_one_walks_to_where_the_road_can_be_reached) {
+    RoadNetwork n;
+    n.build({{"down", {{{-3000, 300, 400}}, {{0, 300, 400}}, {{900, 100, 300}}, {{2400, 0, 0}}}}});
+    const auto floor = [](Vec3 at, float& z) { return z = at.y > 200 ? 400 : 0, true; };
+    const Vec3 car{0, 320, 400};
+    for (const bool walks : {false, true}) {
+        WayGuide g;
+        g.legs([&](Vec3, Vec3& to) { return walks && to.z < 100; });
+        g.plan(n, NavMesh(), {0, 0, 0}, car, false, floor);
+        const std::vector<Vec3>& line = g.line();
+        const float right = std::max_element(line.begin(), line.end(), [](Vec3 a, Vec3 b) { return a.x < b.x; })->x;
+        CHECK(g.known() && length(line.back() - car) < 1);
+        CHECK(walks ? right > 2300 && line[1].z < 50 : right < 1500);
+        // And back down the same way.
+        WayGuide back;
+        back.legs([&](Vec3 from, Vec3&) { return walks && from.z < 100; });
+        back.plan(n, NavMesh(), {-2500, 300, 400}, {0, 0, 0}, false, floor);
+        const float far = std::max_element(back.line().begin(), back.line().end(), [](Vec3 a, Vec3 b) { return a.x < b.x; })->x;
+        CHECK(back.known() && length(back.line().back()) < 1 && (walks ? far > 2300 : far < 1500));
+    }
+}
+
 TEST(the_corners_of_the_way_keep_off_an_edge) {
     AasReach stairs;
     stairs.type = AasReach::kWalk, stairs.from = 1, stairs.to = 2, stairs.start = {-30, 400, 0}, stairs.end = {30, 400, 0};
