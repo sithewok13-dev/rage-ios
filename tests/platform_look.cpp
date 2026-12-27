@@ -68,7 +68,10 @@ TEST(grading_steps) {
     CHECK(near(applyGrading({0.25f, 0.25f, 0.25f}, gradingTerms(g)), {0.5f, 0.25f, 0.25f}));
     g = Grading(), g.burn = {0.5f, 1, 1};
     CHECK(near(applyGrading({0.75f, 0.75f, 0.75f}, gradingTerms(g)), {0.5f, 0.75f, 0.75f}));
-    CHECK(applyGrading({0.3f, 0, 0}, gradingTerms(g)).x == 0);
+    // What burn pushes below black keeps a trace of its drawing; black stays black.
+    CHECK_NEAR(applyGrading({0, 0, 0}, gradingTerms(g)).x, 0, 1e-5f);
+    for (float v = 0.05f; v < 0.8f; v += 0.05f) CHECK(applyGrading({v, v, v}, gradingTerms(g)).x > applyGrading({v - 0.05f, 0, 0}, gradingTerms(g)).x + 0.0005f);
+    CHECK(applyGrading({0.3f, 0, 0}, gradingTerms(g)).x < 0.1f);
     g = Grading(), g.screen = {0.5f, 0, 0}, g.multiply = {1, 0.5f, 1}, g.brightness = 0.5f;
     CHECK(near(applyGrading({0.5f, 0.5f, 0.5f}, gradingTerms(g)), {0.375f, 0.125f, 0.25f}));
     // Levels screen by what they do not burn: together that is nothing, and above all no flat shadows.
