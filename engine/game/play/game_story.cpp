@@ -47,6 +47,8 @@ constexpr float kSaveEvery = 60;          // seconds
 constexpr float kFitToGoOn = 0.4f;         // of the health
 constexpr float kGetOffSpeed = 150;       // units per second
 constexpr float kRunOverSpeed = 260;
+constexpr float kToCar = 900;               // from there on one is likely to get into it
+constexpr int kPlacesAStep = 3;
 constexpr float kRoadAhead = 1100;        // how far along the road the arrow points
 constexpr float kLadderHigh = 80, kAtFoot = 24;  // a stretch as high as that is climbed, and so near he is at its foot. Guess
 constexpr size_t kPartsNear = 12;         // parts of one thing, in the list of all. Guess
@@ -426,6 +428,14 @@ void Game::stepStory(const GameInput& in) {
     if (outSearch_.state() == WayOutSearch::State::Searching) outSearch_.step(assets_.solids.model(), assets_.nav);
     const bool looks = ticks_ % 30 == 1;
     if (looks) findCar(), findWay(), stepParked();
+    // Where to put it if it stands in something is known before he gets in.
+    if (car_ && (driving() ? carWedged_ : length(car_->vehicle.position() - motion_.feet) < kToCar)) {
+        Vehicle& v = car_->vehicle;
+        if (looks || carWedged_) solids_->near(v.position(), 1200, car_->ground.placed);
+        if (looks) carWedged_ = v.wedged();
+        if (carWedged_) v.lookAround(driving() ? 2 * kPlacesAStep : kPlacesAStep);
+        if (carWedged_ && driving() && v.looked()) carWedged_ = false, readyCar(true);
+    }
     // Nobody should stand about in a new level without an arrow for long.
     if (!looks) floorWay_.step(motion_.feet, wayKnown_ ? kSearch : kSearchLost);
     tellNews();
@@ -1906,8 +1916,9 @@ bool Game::lend(const std::string& vehicle, Vec3 at, float yaw) {
 void Game::readyCar(bool turn) {
     Vehicle& v = car_->vehicle;
     solids_->near(v.position(), 1200, car_->ground.placed);
-    if (v.makeRoom()) turn = true, log("the vehicle has room now");
-    if (assets_.roads.empty() || (!turn && v.freeAhead())) return;
+    const bool wedged = v.wedged();
+    if (assets_.roads.empty() && wedged && v.makeRoom()) log("the vehicle has room now");
+    if (assets_.roads.empty() || (!turn && !wedged && v.freeAhead())) return;
     Vec3 to = v.position() + v.forward() * 3000;
     if (options_.story)
         if (const Objective o = options_.story->objective(*world_); o.hasPlace) to = o.place;
@@ -1918,11 +1929,17 @@ void Game::readyCar(bool turn) {
     for (size_t i = 0; i + 1 < way.size() && flat(way[i].position, was) < kRoadNear; ++i) {
         const Vec3 at = way[i].position, d = way[i + 1].position - at;
         if (std::fabs(at.z - was.z) > 150 || flat(at, way[i + 1].position) < 10) continue;
-        if (!car_->driven && flat(at, motion_.feet) < 200) continue;
+        if ((!car_->driven && flat(at, motion_.feet) < 200) || v.gotStuckAt(at)) continue;
         float z = at.z;
         if (!floorAt(at + Vec3{0, 0, 60}, z)) continue;
-        if (v.moveTo({at.x, at.y, z}, std::atan2(d.y, d.x))) return log("the vehicle stands on the road");
+        if (v.moveTo({at.x, at.y, z}, std::atan2(d.y, d.x))) {
+            if (wedged) v.beginHere();
+            return log("the vehicle stands on the road");
+        }
     }
+    // While he drives it, that is looked for over some steps.
+    if (wedged && driving() && !v.looked()) return void(carWedged_ = true);
+    if (wedged && v.makeRoom()) log("the vehicle has room now");
     for (const RoadPoint& p : way)
         if (flat(p.position, was) > 400) {
             if (v.face(std::atan2(p.position.y - was.y, p.position.x - was.x))) log("the vehicle faces the way");

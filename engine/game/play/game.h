@@ -279,6 +279,7 @@ public:
     bool handsDown() const;     // some part says so
     // From 0, raised, to 1, out of sight: nobody holds his fists or a gun in the face of somebody friendly.
     float handsLowered() const { return lowered_; }
+    bool handsRest() const { return handsAlias_ == "rest"; }  // bare fists, with nobody to use them on
     void markHit(bool killed);  // the player's shot hit something that is not a bandit
     // Others that only stand there, as on the lift of a garage.
     struct Parked {
@@ -663,6 +664,7 @@ private:
     float pushing_ = 0;                // against a settler, seconds
     EntityId letBy_ = kNoEntity;       // the one who lets the player through
     float stride_ = 0, handsMove_ = 0;  // where in two steps the hands swing, and how much
+    float quietFor_ = 0;  // for so long nobody has threatened and the hands have done nothing
     float lowered_ = 0, friendFor_ = 0, readyFor_ = 0;  // the hands; how long yet after he looked away; how long yet after they were used
     float walked_ = 0, sinceHurt_ = 1e9f, healing_ = 0, fallSpeed_ = 0;
     float hurtYaw_ = 0, hurt_ = 0, hitMark_ = 0, calmFor_ = 0;
@@ -756,6 +758,7 @@ private:
     Vec3 stepOver_;     // where to, over the upper end of one; zero for not
     std::string stepSound_, music_;
     bool rising_ = false;
+    bool carWedged_ = false;  // it stands in something
     float pace_ = 1;
     float slowed_ = 1;  // by that, besides pace_
     uint64_t musicUntil_ = 0;
@@ -879,6 +882,7 @@ private:
     const CharacterModel* spare_ = nullptr;  // about to be thrown, in the left hand
     ClipPlayer handsPlayer_, heldPlayer_;
     std::string handsAlias_;
+    std::shared_ptr<const AnimClip> restClip_;  // how bare hands hang down; null for weapons
     float muzzleFlash_ = 0;
     std::vector<JointMatrix> joints_, palette_;
     Pose pose_;
