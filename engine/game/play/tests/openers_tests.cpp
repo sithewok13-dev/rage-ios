@@ -253,3 +253,42 @@ TEST(what_puts_a_barrier_there_does_not_take_it_away) {
     r.steps(2);
     CHECK(Openers().find(r.world, *r.world.find("bar"), {1000, 0, 0}) == r.world.find("before")->id);
 }
+
+TEST(what_blows_up_and_what_is_picked_up_open_things_too) {
+    test::Rig r;
+    const std::string gas = "explodes = true; health = 20; ";
+    CHECK(r.load(entity("rubble", "idDynamicEntity", at(500, 0, 0)) + entity("clear", "idTarget_Hide", targets({"rubble"})) +
+                  entity("gas", "idProp_Breakable", at(480, 0, 0) + gas + targets({"clear"})) + entity("vase", "idProp_Breakable", at(100, 0, 0) + "health = 20; ") +
+                  entity("wall", "idDynamicEntity", at(900, 0, 0)) + entity("fall", "idTarget_Hide", targets({"wall"})) + entity("gun", "idProp_Moveable", at(300, 0, 0) + "inventoryDecl = \"weapon/pistol\"; " + targets({"fall"})) +
+                  entity("stool", "idProp_Moveable", at(200, 0, 0) + targets({"fall"}))));
+    World& w = r.world;
+    w.spawnPlayer();
+    const Openers o;
+    CHECK(Openers::isBomb(w, *w.find("gas")) && Openers::isShot(w, *w.find("gas")) && !Openers::isBomb(w, *w.find("vase")));
+    CHECK(o.find(w, *w.find("rubble"), {}) == w.find("gas")->id && o.find(w, *w.find("wall"), {}) == w.find("gun")->id);
+    CHECK(o.find(w, *w.find("rubble"), {}, {w.find("gas")->id}) == kNoEntity);
+    w.activateByName("gas", w.player());
+    r.steps(60);
+    CHECK(!w.find("gas") || !Openers::isBomb(w, *w.find("gas")));
+}
+
+// The door goes when the friend gets there, and he is sent there by a console.
+TEST(what_only_a_friend_sets_off_leads_to_what_sends_him_there) {
+    for (const bool there : {true, false}) {
+        test::Rig r;
+        struct Switch : EntityLogic {
+            const char* prompt(World&, const Entity&) override { return "Use"; }
+        };
+        r.world.registerScript("switch", [] { return std::make_unique<Switch>(); });
+        const std::string to = there ? "x = 480; y = 0; z = 0;" : "x = -900; y = 0; z = 0;";
+        CHECK(r.load(entity("door", "idDynamicEntity", at(500, 0, 0)) + entity("gone", "idTarget_Hide", targets({"door"})) + entity("friend", "idAI2", at(-400, 0, 0)) +
+                     entity("plant", "idTrigger", at(470, 0, 0) + kBox + targets({"gone"}) + "entityCanActivate = \"friend\"; playerCanActivate = false; ") +
+                     entity("orders", "idTarget_ActionScript", targets({"friend"}) + "actionScript = { num = 1; item[0] = { eventName = \"action_MoveToPoint\"; parms = { num = 1; item[0] = { type = 2; subType = 18; floatVal = { " + to + " } } } } }") +
+                     entity("tried", "idTrigger", at(0, 0, 0) + kBox + targets({"orders"}) + "playerCanActivate = false; ") +
+                     entity("panel", "idMover", at(-100, 0, 0) + targets({"orders"}) + "scriptObject = { type = \"switch\"; }")));
+        World& w = r.world;
+        w.spawnPlayer();
+        const Openers o;
+        CHECK(o.find(w, *w.find("door"), {}) == (there ? w.find("panel")->id : kNoEntity));
+    }
+}

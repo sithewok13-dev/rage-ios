@@ -25,13 +25,16 @@ public:
     // An energy core that has power and that shots can take it from.
     static bool isLiveCore(World& world, const Entity& e);
     static bool isTarget(World& world, const Entity& e);
-    static bool isShot(World& world, const Entity& e) { return isLiveCore(world, e) || isTarget(world, e); }
+    static bool isBomb(World& world, const Entity& e);  // a gas cylinder, say, that is still whole
+    static bool isShot(World& world, const Entity& e) { return isLiveCore(world, e) || isTarget(world, e) || isBomb(world, e); }
     static bool shot(const Entity& e);  // breaking it sets something off
     static bool taken(const Entity& e);  // or to take it does
     // What bars the way until somebody turns this switch, a valve of a flame for one; null if there is no such thing.
     static const Entity* gateOf(World& world, const Entity& turned);
 
     const std::map<std::string, std::vector<std::string>>& functions() const { return functions_; }  // by what they open
+    // Whether a script moves it: by its name, or as a part of another thing that has a script.
+    bool scripted(World& world, const Entity& e) const;
     // The objects of the script, in lower case, that go up when they are set off and down the next time, and how far.
     const std::map<std::string, float>& lifts() const { return lifts_; }
 

@@ -693,6 +693,16 @@ void LevelSolids::near(Vec3 at, float distance, std::vector<VehicleGround::Place
         if (i.present && i.solid && i.box.overlaps(around)) out.push_back({&i.shape->mesh, i.origin, i.axis, i.box});
 }
 
+bool LevelSolids::between(Vec3 a, Vec3 b, const std::function<bool(EntityId)>& which) const {
+    Aabb box;
+    box.add(a), box.add(b);
+    for (const Item& i : items_) {
+        TraceHit h;
+        if (i.present && i.solid && i.box.overlaps(box) && which(i.entity) && traceSegment(i.shape->model, i.axis.toLocal(a - i.origin), i.axis.toLocal(b - i.origin), kContentsSolid | kContentsPlayerClip, h)) return true;
+    }
+    return false;
+}
+
 bool LevelSolids::shootsPast(Vec3 a, Vec3 b) const {
     TraceHit hit;
     return !trace(a, b, kShotContents, hit);

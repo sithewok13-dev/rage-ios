@@ -210,7 +210,7 @@ TEST(the_arrow_leads_to_where_a_core_can_be_shot_from) {
         World& w = t.game().world();
         t.game().placePlayer({-500, -400, 1}, 0);
         w.applyJob("m", JobState::Accepted);
-        t.rig.run(10);  // jumps and crawling are looked at first
+        t.rig.run(10);
         const EntityId core = w.find("core")->id;
         CHECK(t.game().wayOpener() == core && !t.game().coreInView(*w.get(core), t.game().playerEye()) && t.game().guide().known());
         const Vec3 to = t.game().guide().line().empty() ? Vec3{} : t.game().guide().line().back();
@@ -222,6 +222,37 @@ TEST(the_arrow_leads_to_where_a_core_can_be_shot_from) {
         w.activateByName("core", w.player());
         t.rig.run(5);
         CHECK(t.game().wayOpener() == kNoEntity && t.game().guide().known());
+    }
+}
+
+// A machine shows what it has made while its hatch is still shut. What stands about does not matter, nor what holds the thing.
+TEST(nobody_takes_a_thing_through_a_shut_hatch) {
+    for (const bool hatch : {true, false}) {
+        Trip t;
+        t.more = entity("switch", "idMover", at(900, 900, 40) + (hatch ? "scriptObject = { type = \"machine\"; door = \"leaf\"; holder = \"deck\"; }" : "")) +
+                 entity("leaf", "idMover", at(30, 470, 0) + "clipModelInfo = { clipModelName = \"test/leaf\"; }") + entity("deck", "idMover", at(60, 500, 10) + "clipModelInfo = { clipModelName = \"test/deck\"; }") +
+                 entity("jug", "idProp_Moveable", at(60, 500, 0) + "inventoryDecl = \"weapon/pistol\";");
+        CHECK(t.enter());
+        World& w = t.game().world();
+        t.game().placePlayer({60, 446, 1}, kPi / 2);
+        t.rig.run(1);
+        const auto lies = [&] { const Entity* e = w.find("jug"); return e && e->present(); };
+        CHECK(lies() == hatch);
+        w.setHidden(w.find("leaf")->id, true);
+        t.rig.run(1);
+        CHECK(!lies());
+    }
+}
+
+TEST(gas_is_shot_through_a_grille_but_not_from_beside_it) {
+    for (const uint32_t bars : {uint32_t(kContentsPlayerClip), 0x1u}) {  // what only stops the player, and what stops everything
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{190, -300, 0}, {210, 300, 300}, bars}}));
+        t.more = entity("world", "idWorldspawn", "") + entity("gas", "idProp_Breakable", at(400, 0, 0) + "explodes = true; health = 20; clipModelInfo = { type = \"CLIPMODEL_BOX\"; size = { x = 30; y = 30; z = 60; } }");
+        CHECK(t.enter());
+        World& w = t.game().world();
+        CHECK(t.game().coreInView(*w.find("gas"), {-100, 0, 60}).has_value() == (bars != 1));
+        CHECK(!t.game().coreInView(*w.find("gas"), {300, 0, 60}));
     }
 }
 

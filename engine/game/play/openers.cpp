@@ -1,4 +1,5 @@
 #include "engine/game/play/openers.h"
+#include "engine/game/story/action_script.h"
 #include "engine/game/world/entities.h"
 #include "engine/game/world/entities_common2.h"
 #include "engine/game/world/entities_regime.h"
@@ -13,6 +14,7 @@
 namespace rage::game {
 namespace {
 
+constexpr float kSentNear = 40;  // somebody sent there is within the trigger, or as good as
 constexpr int kSteps = 12;  // from the door to whoever starts it all
 
 bool letter(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
@@ -129,6 +131,27 @@ bool Openers::isTarget(World& world, const Entity& e) {
     return e.className == "idTrigger_TakeDamage" && e.present() && e.activatable && e.logic && !e.logic->idle() && world.get(e.id)->clipBounds.valid();
 }
 
+bool Openers::isBomb(World& world, const Entity& e) {
+    if (e.className != "idProp_Breakable" || !e.present() || !e.fields.boolean("explodes")) return false;
+    const auto* const logic = dynamic_cast<const BreakableLogic*>(world.get(e.id)->logic.get());
+    return logic && !logic->broken();
+}
+
+// Many a trigger is only for the enemies, or for whoever tried the level out.
+static bool forPlayer(const Field& f) { return f.boolean("playerCanActivate", true) || f.boolean("playerVehicleCanActivate") || f.boolean("anyVehicleCanActivate"); }
+
+// Whether these orders lead whoever gets them to that place.
+static bool sendsTo(World& world, const Entity& orders, const Aabb& place) {
+    const Vec3 more{kSentNear, kSentNear, kSentNear};
+    const Aabb near{place.min - more, place.max + more};
+    for (const SceneStep& s : readScene(orders.fields)) {
+        if (s.kind != SceneStep::Kind::MoveTo) continue;
+        const Entity* const to = s.spot ? nullptr : world.find(s.entity);
+        if ((s.spot && near.overlaps({s.at, s.at})) || (to && near.overlaps({to->origin, to->origin}))) return true;
+    }
+    return false;
+}
+
 // Who points at whom, the other way round. That only changes when something new comes into the level.
 void Openers::know(const World& world) const {
     if (known_ == &world && count_ == world.entities().size()) return;
@@ -149,6 +172,18 @@ void Openers::know(const World& world) const {
         for (const char* death : {"aiEditable.death.trigger", "spawnEditable.deathTrigger", "deathTrigger"})
             if (const std::string t = e.fields.text(death); !t.empty()) by_[lowerName(t)].push_back(e.id);
     }
+}
+
+bool Openers::scripted(World& world, const Entity& e) const {
+    const std::string name = lowerName(e.name);
+    if (functions_.count(name)) return true;
+    know(world);
+    const auto it = by_.find(name);
+    return it != by_.end() && std::any_of(it->second.begin(), it->second.end(), [&](EntityId id) {
+        const Entity* const other = world.get(id);
+        const Field* const script = other ? other->fields.find("scriptObject") : nullptr;
+        return script && std::any_of(script->children.begin(), script->children.end(), [&](const Field& f) { return !f.block && f.key != "type" && lowerName(f.value) == name; });
+    });
 }
 
 EntityId Openers::find(World& world, const Entity& door, Vec3 from, const std::set<EntityId>& except) const {
@@ -202,6 +237,16 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from, const std::s
             if (const auto f = functions_.find(name); f != functions_.end())
                 for (const std::string& function : f->second) add(calls, function);
         }
+        // A trigger that waits for somebody else: whatever sends them there.
+        for (size_t i = 0, n = next.size(); i < n; ++i) {
+            const Entity& e = *world.get(next[i]);
+            const std::string who = e.className == "idTrigger" && e.clipBounds.valid() ? e.fields.text("entityCanActivate") : "";
+            const Entity* const other = who.empty() ? nullptr : world.find(who);
+            if (!other || !other->actor || other->id == world.player()) continue;
+            if (const auto it = by.find(lowerName(who)); it != by.end())
+                for (const EntityId id : it->second)
+                    if (const Entity* orders = world.get(id); orders && orders->active && orders->className == "idTarget_ActionScript" && sendsTo(world, *orders, e.clipBounds) && seen.insert(id).second) next.push_back(id);
+        }
         EntityId best = kNoEntity;
         float least = 1e30f;
         for (const EntityId id : next) {
@@ -209,7 +254,7 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from, const std::s
             if (!e.present() || except.count(id)) continue;
             // Some wait for somebody else.
             const std::string who = e.className == "idTrigger" ? e.fields.text("entityCanActivate") : "";
-            const bool waits = (e.className == "idTrigger" || e.className == "idTrigger_Facing") && e.activatable && e.logic && !e.logic->idle() && (who.empty() || world.find(who) == world.get(world.player()));
+            const bool waits = (e.className == "idTrigger" || e.className == "idTrigger_Facing") && e.activatable && e.logic && !e.logic->idle() && (who.empty() ? forPlayer(e.fields) : world.find(who) == world.get(world.player()));
             const bool lives = e.actor && e.actor->kind == ActorKind::Ai && !e.actor->dead;
             if (!waits && !lives && !shot(e) && !taken(e) && !world.promptOf(e) && !isShot(world, e)) continue;
             if (const float d = length(e.origin - from); d < least) least = d, best = id;
