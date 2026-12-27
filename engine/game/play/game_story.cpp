@@ -1022,7 +1022,12 @@ std::vector<Aabb> Game::openFromBehind(const std::vector<Aabb>& closed, EntityId
         // One at a time, as each takes a while; and what cannot be got to now may be later.
         if (asked || (known != behind_.end() && behindTurn_ < known->second.again)) continue;
         asked = true;
-        behind_[e->id] = {solids_->boxOf(e->id), (openers_.scripted(e->name) || openers_.find(*world_, *e, motion_.feet) != kNoEntity) && openerOfBar(e->id) == kNoEntity, behindTurn_ + kBehindAgain};
+        // Not if a trigger for it lies on this side, though it may yet have to be woken.
+        const Aabb box = solids_->boxOf(e->id);
+        const Vec3 middle = box.center(), size = box.max - box.min, across = size.x < size.y ? Vec3{1, 0, 0} : Vec3{0, 1, 0};
+        const std::vector<EntityId> by = openers_.callers(*world_, *e);
+        const bool here = std::any_of(by.begin(), by.end(), [&](EntityId id) { return dot(world_->get(id)->clipBounds.center() - middle, across) * dot(motion_.feet - middle, across) > 0; });
+        behind_[e->id] = {box, !here && (openers_.scripted(e->name) || openers_.find(*world_, *e, motion_.feet) != kNoEntity) && openerOfBar(e->id) == kNoEntity, behindTurn_ + kBehindAgain};
     }
     std::vector<Aabb> out;
     for (auto i = behind_.begin(); i != behind_.end();) {

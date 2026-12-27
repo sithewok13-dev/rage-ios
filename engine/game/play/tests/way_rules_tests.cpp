@@ -1,4 +1,6 @@
 // What the arrow has to know of levels that one goes through in a circle, and of what is asked for there.
+#include <algorithm>
+
 #include "engine/game/play/floor_way.h"
 #include "engine/game/play/openers.h"
 #include "engine/game/play/part.h"
@@ -54,12 +56,39 @@ struct Led : Rig {
 
 }  // namespace
 
+TEST(a_function_that_calls_another_opens_what_that_opens) {
+    Openers o;
+    o.read("void open_it() { $door.rotateOnce( '0 90 0' ); }\nvoid crash( entity a, entity b ) { if ( x ) { open_it(); } }\nvoid other( entity a, entity b ) { sys.wait( 1 ); }\n");
+    CHECK(o.functions().size() == 1);
+    const std::vector<std::string>& by = o.functions().at("door");
+    CHECK(by.size() == 2 && std::count(by.begin(), by.end(), "crash") == 1);
+}
+
 TEST(what_only_opens_from_behind_is_walked_round_at_once) {
     // Whoever is behind it opens it.
     Led behind(twoWays(), {600, 0, 0}, entity("bar", "idDynamicEntity", at(150, 0, 0) + kBar) + entity("gone", "idTarget_Hide", target("bar")) + entity("near", "idTrigger", at(500, 0, 0) + kTouch + target("gone")));
     behind.run(4);
     CHECK(behind.game->guide().known() && behind.through() > 280);
     CHECK(behind.first().empty());
+}
+
+TEST(a_door_is_not_opened_from_behind_if_its_trigger_only_sleeps_on_this_side) {
+    for (const bool here : {true, false}) {
+        Rig r(twoWays());
+        r.assets.nav = floorTo(1900);
+        r.assets.script = "void crash( entity a, entity b ) { $bar.hide(); }\n";
+        Story story(*r.assets.decls);
+        story.newGame("game/test", "start");
+        GameOptions o;
+        o.story = &story;
+        o.part = [] { return std::make_unique<Goal>(Vec3{600, 0, 0}); };
+        CHECK(r.start(entity("bar", "idDynamicEntity", at(150, 0, 0) + kBar) + entity("asleep", "idTrigger", at(here ? -400 : 700, 600, 0) + kTouch + "triggerFirst = true; call = \"crash\";\n"), o));
+        r.run(3);
+        const std::vector<Vec3>& w = r.game->guide().line();
+        bool aside = false;
+        for (const Vec3& p : w) aside |= p.y > 250;
+        CHECK(r.game->guide().known() && aside == !here);
+    }
 }
 
 TEST(a_trigger_that_wants_a_look_is_led_to_and_then_shows_where) {
