@@ -33,6 +33,8 @@ public:
     static const Entity* gateOf(World& world, const Entity& turned);
 
     const std::map<std::string, std::vector<std::string>>& functions() const { return functions_; }  // by what they open
+    // Whether a script moves it: by its name, or as a part of another thing that has a script.
+    bool scripted(World& world, const Entity& e) const;
     // The objects of the script, in lower case, that go up when they are set off and down the next time, and how far.
     const std::map<std::string, float>& lifts() const { return lifts_; }
 

@@ -1420,7 +1420,7 @@ bool Game::useStory(const GameInput&, bool pressed) {
         const Vec3 d = e->origin - eye;
         if (d.x * d.x + d.y * d.y > kTakeReach * kTakeReach || std::fabs(d.z) > 100) continue;
         const float f = facingTo(e->origin, 1);
-        if (f <= facing || facingTo(e->origin, 0.4f) < 0.85f || !canReach(eye, e->origin + Vec3{0, 0, 4}, e->id, kClutter, kCounter)) continue;
+        if (f <= facing || facingTo(e->origin, 0.4f) < 0.85f || !canReach(eye, e->origin + Vec3{0, 0, 4}, e->id, kClutter, kCounter) || behindHatch(*e)) continue;
         facing = f, best = i;
     }
     // Somebody behind the counter must not keep the player from what lies on it.

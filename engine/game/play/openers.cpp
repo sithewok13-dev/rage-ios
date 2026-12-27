@@ -170,6 +170,18 @@ void Openers::know(const World& world) const {
     }
 }
 
+bool Openers::scripted(World& world, const Entity& e) const {
+    const std::string name = lowerName(e.name);
+    if (functions_.count(name)) return true;
+    know(world);
+    const auto it = by_.find(name);
+    return it != by_.end() && std::any_of(it->second.begin(), it->second.end(), [&](EntityId id) {
+        const Entity* const other = world.get(id);
+        const Field* const script = other ? other->fields.find("scriptObject") : nullptr;
+        return script && std::any_of(script->children.begin(), script->children.end(), [&](const Field& f) { return !f.block && f.key != "type" && lowerName(f.value) == name; });
+    });
+}
+
 EntityId Openers::find(World& world, const Entity& door, Vec3 from, const std::set<EntityId>& except) const {
     know(world);
     auto& by = by_;

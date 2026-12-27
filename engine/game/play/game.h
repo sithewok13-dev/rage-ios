@@ -479,6 +479,7 @@ private:
     void useThings(const GameInput& in);
     // `slack`: what is that close to it is not in the way; `barrier`: the same for what only stops the player.
     bool canReach(Vec3 eye, Vec3 thing, EntityId id, float slack = 30, float barrier = 0) const;
+    bool behindHatch(const Entity& thing) const;
     // With a story: people, ways out, the vehicle and things in reach. True if one of them has the use button.
     bool useStory(const GameInput& in, bool pressed);
     void beginStory();

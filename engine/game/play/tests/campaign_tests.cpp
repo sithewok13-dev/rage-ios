@@ -225,6 +225,25 @@ TEST(the_arrow_leads_to_where_a_core_can_be_shot_from) {
     }
 }
 
+// A machine shows what it has made while its hatch is still shut. What stands about does not matter, nor what holds the thing.
+TEST(nobody_takes_a_thing_through_a_shut_hatch) {
+    for (const bool hatch : {true, false}) {
+        Trip t;
+        t.more = entity("switch", "idMover", at(900, 900, 40) + (hatch ? "scriptObject = { type = \"machine\"; door = \"leaf\"; holder = \"deck\"; }" : "")) +
+                 entity("leaf", "idMover", at(30, 470, 0) + "clipModelInfo = { clipModelName = \"test/leaf\"; }") + entity("deck", "idMover", at(60, 500, 10) + "clipModelInfo = { clipModelName = \"test/deck\"; }") +
+                 entity("jug", "idProp_Moveable", at(60, 500, 0) + "inventoryDecl = \"weapon/pistol\";");
+        CHECK(t.enter());
+        World& w = t.game().world();
+        t.game().placePlayer({60, 446, 1}, kPi / 2);
+        t.rig.run(1);
+        const auto lies = [&] { const Entity* e = w.find("jug"); return e && e->present(); };
+        CHECK(lies() == hatch);
+        w.setHidden(w.find("leaf")->id, true);
+        t.rig.run(1);
+        CHECK(!lies());
+    }
+}
+
 TEST(gas_is_shot_through_a_grille_but_not_from_beside_it) {
     for (const uint32_t bars : {uint32_t(kContentsPlayerClip), 0x1u}) {  // what only stops the player, and what stops everything
         Trip t;

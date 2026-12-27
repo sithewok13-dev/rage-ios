@@ -856,6 +856,7 @@ void Game::useThings(const GameInput& in) {
         const Field* decl = findItem(*assets_.decls, pickups_[i].item);
         if (inventory_.count(pickups_[i].item) >= (decl ? int(decl->number("maxCount", 999999)) : 999999)) continue;
         if (options_.story && !options_.story->canTake(*world_, e->id)) continue;
+        if (behindHatch(*e)) continue;
         return take(i);
     }
     // The dead have something on them.
@@ -930,6 +931,15 @@ bool Game::canReach(Vec3 eye, Vec3 thing, EntityId id, float slack, float barrie
         return !solids_->trace(eye, thing, what, hit, &in) || in == id || length(thing - hit.position) < room;
     };
     return free(kContentsSolid | kContentsShotClip, slack) && free(kContentsPlayerClip, std::max(slack, barrier));
+}
+
+// A machine may show what it has made before it opens. What a script moves to and fro is no clutter that one reaches past.
+bool Game::behindHatch(const Entity& thing) const {
+    const Vec3 at = thing.origin + Vec3{0, 0, 4};
+    return solids_->between(playerEye(), at, [&](EntityId id) {
+        const Entity* const e = world_->get(id);
+        return e && id != thing.id && id != thing.bindParent && e->className == "idMover" && !solids_->boxOf(id).overlaps({at, at}) && openers_.scripted(*world_, *e);
+    });
 }
 
 void Game::hurtPlayer(float amount, Vec3 from, EntityId by) {
