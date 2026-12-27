@@ -46,6 +46,12 @@ struct VehicleSpec {
     std::string clipModel;        // collision model of the body
     Aabb box{{-52, -43, 21}, {60, 43, 67}};  // of the body without wheels
 
+    // What is bolted to the body: armour, tyres, the engine. The body has all of it that there can be, each on a joint of
+    // its own, and `bare` are the joints of what is not on this one.
+    std::vector<std::string> worn, bare;  // decls "vehiclearmor", with the kits taken apart; joints
+    std::string hullDef;                  // the entityDef whose `health` it has; empty: its own
+    std::string grill;                    // the piece that was bought for ramming; may be empty
+
     std::vector<WheelSpec> wheels;
     float maxSpeed = 55 * kMilesPerHour;  // the unit in the data is taken to be miles per hour
     float brake = 900, handbrake = 800;   // deceleration
@@ -59,10 +65,12 @@ struct VehicleSpec {
     float steeringSign = 1;
     int boostLevel = 0;                   // 0: none
     void setBoost(int level);  // a better one lasts longer, it is not faster
+    float density = 0;                    // of the clip model, in pounds; 0: unknown
+    void weigh(float volume);  // of the clip model: the acceleration then goes by what the engine has to move
 
     // Ours.
     Vec3 centreOfMass{2, 0, 24};
-    float acceleration = 640;             // from standing, on the flat; gravity is 1066
+    float acceleration = 640;             // from standing, on the flat; gravity is 1066. See weigh
     float reverseSpeed = 0.35f;           // of the top speed
     float boostAcceleration = 1.7f, boostSpeed = 1.35f;  // factors
     float boostSeconds = 3, boostRefill = 12;            // a full tank; time to fill it again
@@ -92,6 +100,11 @@ struct VehicleSpec {
 // Wheel hubs come from the model and are filled in by VehicleModel::load.
 bool readVehicleSpec(DeclLibrary& decls, const DeclLibrary::Reader& text, const std::string& entityDef, VehicleSpec& out,
                      std::string& error);
+// What a vehicle of this entityDef comes with, for `worn`. An item, a kit or a piece with others on it becomes its pieces.
+std::vector<std::string> wornBy(DeclLibrary& decls, const std::string& entityDef);
+std::vector<std::string> piecesOf(DeclLibrary& decls, const std::string& item);
+// Fills in `bare` after a change to `worn`.
+void dress(DeclLibrary& decls, VehicleSpec& spec);
 // Reads decls from the game's archives, which must outlive it.
 DeclLibrary::Reader declReader(const GameData& game);
 

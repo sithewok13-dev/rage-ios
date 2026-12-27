@@ -74,6 +74,19 @@ bool VehicleModel::load(const GameData& game, VehicleSpec& spec, std::string& er
         Aabb box;
         for (const BcmChunk& c : shape.chunks)
             for (const BcmVertex& v : c.vertices) box.add(Vec3{v.x, v.y, v.z});
+        float volume = 0;
+        std::vector<Vec3> corners;
+        for (const BcmChunk& c : shape.chunks)
+            for (const BcmPolygon& p : c.polygons) {
+                corners.clear();
+                for (size_t i = p.firstEdge; i < size_t(p.firstEdge) + p.numEdges && i < c.edgeRefs.size(); ++i) {
+                    const size_t edge = c.edgeRefs[i] & BcmChunk::kEdgeMask;
+                    const size_t v = edge < c.edges.size() ? c.edges[edge].v[c.edgeRefs[i] & BcmChunk::kReversed ? 1 : 0] : SIZE_MAX;
+                    if (v < c.vertices.size()) corners.push_back({c.vertices[v].x, c.vertices[v].y, c.vertices[v].z});
+                }
+                for (size_t i = 2; i < corners.size(); ++i) volume += dot(corners[0], cross(corners[i - 1], corners[i])) / 6;
+            }
+        spec.weigh(std::fabs(volume));
         const Vec3 size = box.max - box.min;
         if (box.valid() && std::min({size.x, size.y, size.z}) > 8 && std::max({size.x, size.y, size.z}) < 1000) spec.box = box;
     }
@@ -96,6 +109,12 @@ bool VehicleModel::use(AnimatedModel body, VehicleSpec& spec, std::string& error
     locals_.resize(s.size());
     for (size_t j = 0; j < s.size(); ++j) locals_[j] = toMatrix(s.bind[j]);
     wheels_.clear();
+    bare_.clear();
+    for (const std::string& name : spec.bare)
+        if (const int j = s.find(name); j >= 0) bare_.push_back(j);
+    carries_.assign(s.size(), false);
+    for (const auto& w : body_.weights)
+        if (w.weights[0] > 200 && w.joints[0] < s.size()) carries_[w.joints[0]] = true;
     seat_ = spec.seatTag;
     // Where the camera of the seat is and where the figure goes can be two places.
     for (const JointTag& t : body_.def.tags)
@@ -228,6 +247,14 @@ bool VehicleModel::tag(const Vehicle& v, float alpha, std::string_view name, Rig
 void VehicleModel::draw(const Vehicle& v, float alpha, bool driver, DynamicFrame& frame, Vec4 tint) {
     if (bodyId_ == kNone) return;
     animate(v, alpha, joints_);
+    // What is not on it shrinks to nothing. After everything else, for some of that carries what is.
+    const auto hide = [&](int joint) {
+        if (joint < 0 || size_t(joint) >= joints_.size()) return;
+        for (int r = 0; r < 3; ++r)
+            for (int c = 0; c < 3; ++c) joints_[size_t(joint)].m[r * 4 + c] *= 1e-3f;
+    };
+    for (const int j : bare_) hide(j);
+    for (const int j : v.lost()) hide(j);
     skinningPalette(body_.skeleton, joints_, palette_);
     const RigidTransform at = v.pose(alpha);
     DynamicInstance& body = frame.add(bodyId_, toMat4(toMatrix(at)));

@@ -78,7 +78,7 @@ const char* tabOf(const std::string& key) {
     return key == "inventory/keys/jetter" ? "Quad" : key == "inventory/keys/dunebuster" ? "Buggy" : key == "inventory/keys/cuprino" ? "Cuprino" : "Monarch";
 }
 const char* kindName(CarPart::Kind k) {
-    static const char* const names[CarPart::kKinds] = {"Tires", "Suspension", "Boost", "Engine", "Paint"};
+    static const char* const names[CarPart::kKinds] = {"Tires", "Suspension", "Boost", "Engine", "Paint", "Armour", "Grill"};
     return names[size_t(k)];
 }
 
@@ -88,7 +88,7 @@ public:
         for (const char* key : {"inventory/keys/dunebuster", "inventory/keys/cuprino", "inventory/keys/monarch"})
             if (story.count(key) > 0) keys_.push_back(key);
         tab_ = garage_.car();
-        if (std::find(keys_.begin(), keys_.end(), tab_) == keys_.end()) tab_ = keys_.empty() ? "" : keys_[0];
+        if (std::find(keys_.begin(), keys_.end(), tab_) == keys_.end()) tab_ = keys_.empty() ? "" : keys_.back();  // the best, as if he had not been here
     }
 
 protected:
@@ -119,7 +119,7 @@ protected:
             a.picture = p.icon, a.title = clean(text_(p.name)), a.text = clean(text_(p.description));
             a.facts.push_back({"Part", kindName(p.kind), Tone::Plain, ""});
             const bool on = fitted(p);
-            if (p.kind != CarPart::Kind::Paint && !p.standard && p.entityDef.empty() && p.kind != CarPart::Kind::Booster) a.note = "Changes only the looks, which this version does not show";
+            if (p.kind != CarPart::Kind::Paint && !p.standard && p.entityDef.empty() && p.adds.empty() && p.kind != CarPart::Kind::Booster) a.note = "Changes only the looks, which this version does not show";
             a.actions.push_back({"fit", on ? "Fitted" : p.kind == CarPart::Kind::Paint ? "Paint it" : "Fit it", "A", !on});
         }
         if (leave_ && !key.empty()) a.actions.push_back({"leave", "Drive out", "X", true});

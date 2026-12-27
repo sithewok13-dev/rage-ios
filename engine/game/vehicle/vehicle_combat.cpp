@@ -19,22 +19,6 @@ float within(const Field& f, const char* path, float fallback, float least, floa
 }
 bool isModel(const std::string& s, const char* end) { return s.size() > 4 && lowerName(s).compare(s.size() - 4, 4, end) == 0; }
 
-// The kits in a vehicle's inventory, taken apart.
-std::vector<std::string> armourOf(DeclLibrary& decls, const std::string& entityDef) {
-    std::vector<std::string> out;
-    const Field* def = edit(decls, "entitydef", entityDef);
-    for (const Field* i : def ? def->list("startingInventory") : std::vector<const Field*>()) {
-        const std::string name = i->text("inventoryDecl");
-        if (lowerName(name).compare(0, 23, "inventory/vehiclearmor/") != 0) continue;
-        if (const Field* kit = edit(decls, "vehiclearmorkit", name))
-            for (std::string& piece : kit->names("armorItemDecls")) out.push_back(std::move(piece));
-        else
-            out.push_back(name);
-        if (out.size() > 64) break;
-    }
-    return out;
-}
-
 }  // namespace
 
 bool readVehicleWeapon(DeclLibrary& decls, const std::string& name, VehicleWeaponDef& out) {
@@ -141,20 +125,46 @@ VehicleTrigger::Result VehicleTrigger::step(float dt, bool pull, int rounds) {
 
 // ---- The hull.
 
+void VehicleHull::wear(size_t i, float damage, std::vector<Piece>* lost) {
+    Piece& p = pieces[i];
+    if ((p.left -= damage) > 0) return;
+    if (p.part >= 0) gone.push_back(p.part);
+    if (lost) lost->push_back(p);
+    pieces.erase(pieces.begin() + std::ptrdiff_t(i));
+}
+
+void VehicleHull::repair() {
+    health = maxHealth, gone.clear();
+    if (!whole.empty()) pieces = whole;
+}
+
+void VehicleHull::strip(std::vector<Piece>* lost) {
+    while (!pieces.empty()) wear(pieces.size() - 1, pieces.back().left, lost);
+}
+
+float VehicleHull::armour() const {
+    float sum = 0;
+    for (const Piece& p : pieces) sum += p.left;
+    return sum;
+}
+
+float VehicleHull::fullArmour() const {
+    float sum = 0;
+    for (const Piece& p : whole) sum += p.left;
+    return sum;
+}
+
 void VehicleHull::hit(Vec3 at, float damage, std::vector<Piece>* lost) {
     if (!(damage > 0)) return;
     size_t best = pieces.size();
     float near = kPieceReach;
+    bool last = true;
     for (size_t i = 0; i < pieces.size(); ++i)
-        if (const float d = length(pieces[i].at - at); d < near) near = d, best = i;
+        if (const float d = length(pieces[i].at - at); d < kPieceReach && (pieces[i].last == last ? d < near : last)) near = d, best = i, last = pieces[i].last;
     if (best < pieces.size()) {
-        Piece& p = pieces[best];
-        const float taken = std::min(p.left, damage);
-        p.left -= taken, damage -= taken;
-        if (p.left <= 0) {
-            if (lost) lost->push_back(p);
-            pieces.erase(pieces.begin() + std::ptrdiff_t(best));
-        }
+        const float taken = std::min(pieces[best].left, damage);
+        damage -= taken;
+        wear(best, taken, lost);
     }
     health = std::max(0.0f, health - damage);
 }
@@ -164,44 +174,46 @@ void VehicleHull::blast(float damage, std::vector<Piece>* lost) {
     // Half of it goes into the armour as long as there is some.
     const float each = pieces.empty() ? 0 : damage * 0.5f / float(pieces.size());
     if (each > 0) damage *= 0.5f;
-    for (size_t i = 0; i < pieces.size();) {
-        if ((pieces[i].left -= each) > 0) {
-            ++i;
-            continue;
-        }
-        if (lost) lost->push_back(pieces[i]);
-        pieces.erase(pieces.begin() + std::ptrdiff_t(i));
-    }
+    for (size_t i = pieces.size(); i-- > 0;) wear(i, each, lost);
     health = std::max(0.0f, health - damage);
 }
 
-VehicleHull readHull(DeclLibrary& decls, const std::string& entityDef, const Md6Def& model, const Skeleton& skeleton) {
+VehicleHull readHull(DeclLibrary& decls, const VehicleSpec& spec, const Md6Def& model, const Skeleton& skeleton) {
     VehicleHull h;
-    const Field* def = edit(decls, "entitydef", entityDef);
+    const Field* def = edit(decls, "entitydef", spec.hullDef.empty() ? spec.entityDef : spec.hullDef);
     h.maxHealth = def ? within(*def, "health", 1000, 1, 1e6f) : 1000;
     h.health = h.maxHealth;
     std::vector<JointMatrix> rest;
     if (skeleton.valid()) modelMatrices(skeleton, skeleton.bind, rest);
-    for (const std::string& name : armourOf(decls, entityDef)) {
+    for (const std::string& name : spec.worn.empty() ? wornBy(decls, spec.entityDef) : spec.worn) {
         const Field* a = edit(decls, "vehiclearmor", name);
         VehicleHull::Piece p;
         p.item = lowerName(name);
         p.model = a ? a->text("thirdPersonStatic") : "";
-        const JointTag* t = p.model.empty() ? nullptr : model.tag(p.model, "");
+        if (p.model.empty()) continue;
+        // The same spikes are on four wheels, each with a tag of its own.
+        const std::string own = a->text("vehicleJointName");
+        const JointTag* t = nullptr;
+        for (const JointTag& one : model.tags)
+            if (sameName(one.prop, p.model) && (!t || (!own.empty() && sameName(one.joint, own) && !sameName(t->joint, own)))) t = &one;
         const int joint = t ? skeleton.find(t->joint) : -1;
         if (joint < 0 || size_t(joint) >= rest.size()) continue;
-        p.joint = t->joint, p.offset = t->offset;
+        p.joint = t->joint, p.offset = t->offset, p.part = own.empty() ? -1 : skeleton.find(own);
         const JointMatrix m = rest[size_t(joint)] * toMatrix(t->offset);
         p.at = {m.m[3], m.m[7], m.m[11]};
         p.left = within(*a, "count", 100, 0, 1e5f), p.scale = within(*a, "damageScale", 1, 0, 100);
+        p.last = a->boolean("damageItemLast"), p.spike = a->boolean("isSpike");
+        // The smaller of the two grills has no number, though it is said to hammer others to pieces: twice is ours.
+        if (p.item == spec.grill && p.scale <= 1) p.scale = 2;
         if (p.left > 0) h.pieces.push_back(std::move(p));
     }
+    h.whole = h.pieces;
     return h;
 }
 
-std::vector<std::string> armourModels(DeclLibrary& decls, const std::string& entityDef) {
+std::vector<std::string> armourModels(DeclLibrary& decls, const VehicleSpec& spec) {
     std::vector<std::string> out;
-    for (const std::string& name : armourOf(decls, entityDef))
+    for (const std::string& name : spec.worn.empty() ? wornBy(decls, spec.entityDef) : spec.worn)
         if (const Field* a = edit(decls, "vehiclearmor", name))
             if (std::string m = a->text("thirdPersonStatic"); isModel(m, ".lwo")) out.push_back(std::move(m));
     return out;
