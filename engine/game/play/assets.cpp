@@ -1,5 +1,9 @@
 #include "engine/game/play/assets.h"
 
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <future>
 #include <set>
 
 #include "engine/formats/rage_level.h"
@@ -30,6 +34,16 @@ constexpr float kDoorReach = 130;  // its origin is the hinge
 bool isBombCar(const std::string& vehicle) { return lowerName(vehicle).find("rcbombcar") != std::string::npos; }
 
 constexpr float kDeck = 200;  // how far the floor of the paths may be from the middle of a lift
+// Where the ground lets a vehicle leap down to another road, found by looking and tried by driving. The road on the edge
+// just ends there.
+struct Leap {
+    const char* map;
+    std::vector<Vec3> points;
+};
+const std::vector<Leap> kLeaps = {
+    // Up a slope beside the road, where one of the meteors falls, and over its edge.
+    {"game/wasteland1/wasteland1", {{9720, -4632, -398}, {9250, -4050, -420}, {8930, -3300, -95}, {8930, -2700, -25}, {9277, -1904, -698}}},
+};
 constexpr const char* kLargeNav = "aas_monster96";
 // What the player can come to hold early in the game, whatever the level itself has lying around.
 // All that the campaign gives the player, sooner or later; also what one may bring along from another level.
@@ -179,6 +193,7 @@ void GameAssets::addTo(LoadOptions& options) {
 }
 
 void GameAssets::bind(Scene& scene) {
+    settle();
     for (auto& [name, m] : models) {
         m->mesh = findMesh(scene, m->meshName);
         for (CharacterModel::Piece& p : m->pieces) p.mesh = findMesh(scene, p.meshName);
@@ -239,6 +254,36 @@ void GameAssets::bind(Scene& scene) {
     for (const LookArea& a : scene.environment.areas) lookLayers.push_back(a.layers);
 }
 
+struct GameAssets::PathWork {
+    std::atomic<bool> stop{false};
+    std::future<double> done;  // how long it took
+    ~PathWork() {
+        stop = true;
+        if (done.valid()) done.wait();
+    }
+};
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+double secondsSince(Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); }
+std::string timeOf(const char* what, double seconds) {
+    char t[64];
+    std::snprintf(t, sizeof(t), "%s %.2f s", what, seconds);
+    return t;
+}
+
+}  // namespace
+
+void GameAssets::settle() {
+    if (!paths_) return;
+    const Clock::time_point from = Clock::now();
+    const std::shared_ptr<PathWork> work = std::move(paths_);
+    paths_ = nullptr;
+    const double took = work->done.get();
+    loadTimes += ", " + timeOf("paths", took) + " beside the level, " + timeOf("waited", secondsSince(from)) + " for them";
+}
+
 std::string mapOfLevel(const std::string& level) {
     const size_t colon = level.find(':');
     return colon == std::string::npos ? level : level.substr(colon + 1);
@@ -249,7 +294,9 @@ bool isPlayable(const std::string& level) {
 }
 
 bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error, const CarWishes& wishes, bool opening, const std::set<std::string>& tripLayers) {
+    out.paths_ = nullptr;  // ends what may still work on the old ones
     out = GameAssets();
+    const Clock::time_point begun = Clock::now();
     out.wishes = wishes, out.race = !wishes.raceVehicle.empty();
     out.map = map;
     if (map == "game/wasteland1/ghost_hideout") out.playerStart = "player_start_1";
@@ -261,7 +308,14 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     if (!game->readFile(entitiesPath(map), bytes, error)) return false;
     out.entities.assign(bytes.begin(), bytes.end());
     std::string ignored;
-    if (!loadSolidWorld(*game, map, out.solids, error, out.entities)) return false;
+    // Beside the rest, as they take long and nothing needs them before the roads do.
+    std::string solidsError;
+    double solidsTook = 0;
+    std::future<bool> solids = std::async(std::launch::async, [&] {
+        const bool ok = loadSolidWorld(*game, map, out.solids, solidsError, out.entities);
+        solidsTook = secondsSince(begun);
+        return ok;
+    });
     if (!loadNavMesh(*game, map, kCharacterNav, out.nav, ignored)) out.nav = NavMesh();
     out.decls = std::make_shared<DeclLibrary>(DeclLibrary::fromGame(*game));
     addParticles(*game, out.particles);
@@ -413,6 +467,13 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 auto car = std::make_shared<GameAssets::Car>();
                 if (readVehicleSpec(*out.decls, declReader(*game), def, car->spec, ignored) && car->model.load(*game, car->spec, ignored)) out.borrowed[def] = std::move(car);
             }
+        if ((e.className == "idVehicleMeteorRunEncounter" || e.className == "idVehicleMeteorShowerEncounter") && edit) {
+            const Field f = fieldsFrom(edit);
+            if (const Field* one = out.decls->entityDef(f.text("declMeteorite", "prop/vehicle/meteorite"))) out.props[lowerName(one->text("edit.renderModelInfo.model"))] = kNone;
+            if (const Field* rocks = f.find("meteorModel"))
+                for (const Field& r : rocks->children)
+                    if (!r.value.empty()) out.props[lowerName(r.value)] = kNone;
+        }
         if (e.className == "idDynamicWaterEntity") {
             WaterModel water;
             if (loadWaterModel(*game, e.renderModel, water, ignored))
@@ -520,6 +581,9 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     }
     if (const Field* pack = soldiers ? out.decls->find("inventoryitem", "inventory/ai/regime/jetpack") : nullptr)
         if (const std::string mesh = lowerName(pack->text("edit.thirdPersonStatic")); !mesh.empty()) out.props[mesh] = kNone;
+    const Clock::time_point waiting = Clock::now();
+    if (!solids.get()) return error = solidsError, false;
+    const double solidsWaited = secondsSince(waiting);
     if (out.car && out.roads.load(out.entities, ignored)) {
         const auto ground = [&](Vec3& p, float above) {
             TraceHit hit;
@@ -565,20 +629,36 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 }
             return at = middle, true;
         });
+        for (const Leap& l : kLeaps) {
+            if (lowerName(map) != l.map) continue;
+            RoadNetwork::Road road{"leap", {}, false, 0, true};
+            for (const Vec3& p : l.points) road.points.push_back({p});
+            out.roads.add(std::move(road));
+        }
         out.roads.avoid([&](Vec3 a, Vec3 b) {
             return (wall(a, b, 45) && wall(a, b, 90)) || (wall(b, a, 45) && wall(b, a, 90));
         });
+        out.roads.settle([&](Vec3& p) { return ground(p, 40); });  // not from further up, where there may be a roof
     }
-    // In a town, where the arrow leads to and fro all the time. It takes a moment, and elsewhere the floor will do.
-    if (out.entities.find("idTownGarageCamera") != std::string::npos && out.roads.empty() && !out.nav.empty()) out.nav.join(findStairs(out.nav, out.solids));
     std::vector<NavMesh::Join> rides;
     for (const auto& [low, high] : lifts)
         if (places.count(low) && places.count(high)) {
             const NavHit a = out.nav.nearest(places[low], kDeck), b = out.nav.nearest(places[high], kDeck);
             if (a && b) rides.push_back({a.area, b.area, a.position, b.position});
         }
-    out.nav.join(rides);
-    out.nav.joinDoors(doors, kDoorReach);  // after the stairs, which are looked for between floors that nothing joins
+    {
+        // In a town, where the arrow leads to and fro all the time. It takes a moment, and elsewhere the floor will do.
+        const bool stairs = out.entities.find("idTownGarageCamera") != std::string::npos && out.roads.empty() && !out.nav.empty();
+        auto work = std::make_shared<GameAssets::PathWork>();
+        work->done = std::async(std::launch::async, [stairs, rides, doors, &nav = out.nav, &world = out.solids, &stop = work->stop] {
+            const Clock::time_point from = Clock::now();
+            if (stairs) nav.join(findStairs(nav, world, &stop));
+            nav.join(rides);
+            nav.joinDoors(doors, kDoorReach);  // after the stairs, which are looked for between floors that nothing joins
+            return secondsSince(from);
+        });
+        out.paths_ = std::move(work);
+    }
     for (const std::string& m : vehicleGear(*out.decls, out, upgrades, wishes.raceWeapons))
         if (m.size() > 4 && m.compare(m.size() - 4, 4, ".lwo") == 0) out.props[m] = kNone;
         else wanted.insert(m);
@@ -644,6 +724,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         std::vector<AnimatedModel::Part>& parts = m.model.parts;
         parts.erase(std::remove_if(parts.begin(), parts.end(), [&](const auto& p) { return hiddenOfMesh.count(lowerName(m.meshName + " " + p.surface)); }), parts.end());
     }
+    out.loadTimes = timeOf("things of the game", secondsSince(begun)) + ", " + timeOf("solids", solidsTook) + " beside them, " + timeOf("waited", solidsWaited) + " for those";
     if (!out.model(kHands)) return error = map + ": the player's hands could not be read", false;
     return true;
 }

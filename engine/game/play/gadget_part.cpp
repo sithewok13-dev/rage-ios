@@ -197,7 +197,8 @@ public:
             const GadgetDef* def = find(g, s.item);
             if (!def || (def->kind != Kind::Turret && def->kind != Kind::Bot)) continue;
             Placed& p = put(g, *def, s.feet, s.yaw);
-            p.health = std::min(s.health, def->health), p.sentry.wake(), p.playing.clear(), p.shown = 10;
+            if (s.health > def->health) improve(p);
+            p.health = std::min(s.health, p.def.health), p.sentry.wake(), p.playing.clear(), p.shown = 10;
         }
         if (!owed_.empty()) g.give(owed_, 1, true), owed_.clear();
         if (boostLeft_ > 0) g.setPlayerDamage(boost_);
@@ -368,7 +369,7 @@ private:
             if (!def.needs.empty() && g.inventory().count(def.needs) == 0) return false;
             if (!g.spend(def.item, 1)) return false;
             boost_ = def.factor, boostLeft_ = def.seconds;
-            if (def.engineerSeconds > 0 && clothesOf(*g.assets().decls, purseOf(g).items()).engineer) boostLeft_ = def.engineerSeconds;
+            if (def.engineerSeconds > 0 && g.engineer()) boostLeft_ = def.engineerSeconds;
             g.setPlayerDamage(boost_);
             g.sound(def.useSound, g.playerEye());
             g.log("hits harder");
@@ -382,6 +383,7 @@ private:
                 if (def.kind == Kind::Turret && !other->bot() && length(other->motion.feet - spot) < kApart) return noRoom(g);
             if (!g.spend(def.item, 1)) return false;
             Placed& p = put(g, def, spot, g.yaw());
+            if (g.engineer()) improve(p);
             if (boostLeft_ > 0) p.power = boost_;
             g.sound(def.useSound, spot);
             g.log("put down " + def.item);
@@ -394,7 +396,7 @@ private:
             if (!g.spend(def.item, 1)) return false;
             looking_ = false;
             remote_ = std::make_unique<Remote>(def, *car->second, g.assets().solids.model());
-            remote_->health = def.health, remote_->playerYaw = g.yaw();
+            remote_->health = g.engineer() ? std::max(def.health, def.engineerHealth) : def.health, remote_->playerYaw = g.yaw();
             g.solids().near(spot, 500, remote_->ground.placed);
             remote_->vehicle.place(spot + Vec3{0, 0, 4}, g.yaw());
             remote_->camera.reset(remote_->vehicle);
@@ -416,6 +418,12 @@ private:
         for (const Vec3 d : {Vec3{18, 0, 0}, {-18, 0, 0}, {0, 18, 0}, {0, -18, 0}})
             if (!g.solids().sees(spot + Vec3{0, 0, 30}, spot + d + Vec3{0, 0, 30})) return false;
         return true;
+    }
+
+    // As an engineer builds it: it takes more, and more of it is left.
+    static void improve(Placed& p) {
+        if (p.def.engineerEntity.empty()) return;
+        p.def.entity = p.def.engineerEntity, p.def.health = p.health = p.def.engineerHealth;
     }
 
     Placed& put(Game& g, const GadgetDef& def, Vec3 feet, float yaw) {

@@ -225,10 +225,14 @@ void addErrands(Files& f) {
 }
 
 TEST(a_level_begins_anew_for_a_job_from_a_board) {
-    for (const bool posted : {false, true}) {
+    // So it does for another one that is not of the story, if that takes something away there.
+    const std::string kinds[] = {"OPTIONAL", "OPTIONAL_POSTED", "OPTIONAL swaps", "REQUIRED swaps"};
+    for (size_t kind = 0; kind < 4; ++kind) {
+        const bool posted = kind == 1 || kind == 2;  // as if
         Rig r;
         std::string& job = r.files["job/jobs/fetch"];
-        job.insert(job.find("jobNameId"), posted ? "jobType = \"JOBTYPE_OPTIONAL_POSTED\"; " : "jobType = \"JOBTYPE_OPTIONAL\"; ");
+        job.insert(job.find("jobNameId"), "jobType = \"JOBTYPE_" + kinds[kind].substr(0, kinds[kind].find(' ')) + "\"; ");
+        if (kind > 1) job.replace(job.find("lay/new"), 7, "lay/before"), r.files["map/game/cave"] += entity("rubble", "idProp2", at(300, 0), "lay/before");
         r.story.newGame("town", "spot_a");
         CHECK(r.enter());
         const auto go = [&](const char* map, const char* spot) { return r.story.goTo(map, spot), r.story.leave(*r.world), r.enter(); };
@@ -1173,4 +1177,32 @@ TEST(who_listens_to_the_whole_room_hears_the_player_from_afar) {
     r.look({-2350, 2000, 0}, 0);
     r.steps(2);
     CHECK(r.people->usable() == kNoEntity);
+}
+
+TEST(long_lines_are_shown_in_pieces) {
+    VoiceLine line;
+    CHECK(subtitlePart("Hey you.", line, 0) == "Hey you.");
+    std::string text;
+    for (int i = 0; i < 12; ++i) {
+        text += (i ? " " : "") + std::string("This is sentence ") + char('a' + i) + ", and it goes on.";
+        for (const char* w : {"This", "is", "sentence", "x", "and", "it", "goes", "on"}) line.words.push_back({float(line.words.size()) * 0.25f + (i >= 6 ? 10.0f : 0.0f), 0.25f, w});
+    }
+    line.seconds = 34;
+    std::vector<std::string> parts;
+    std::string all;
+    for (float t = 0; t < 36; t += 0.05f)
+        if (std::string p = subtitlePart(text, line, t); parts.empty() || parts.back() != p) {
+            CHECK(p.size() <= 110 && p.back() == '.');
+            all += (parts.empty() ? "" : " ") + p;
+            parts.push_back(std::move(p));
+        }
+    CHECK(all == text && parts.size() == 4);
+    // The pause of ten seconds is where it is in the recording.
+    CHECK(subtitlePart(text, line, 13) == parts[1] && subtitlePart(text, line, 22.5f) == parts[2]);
+    // Without spaces, damaged letters, and one endless word.
+    std::string far;
+    for (int i = 0; i < 100; ++i) far += i % 20 == 19 ? "\u3002" : "\u3042";
+    CHECK(subtitlePart(far, VoiceLine(), 0).size() < 111 * 2);
+    CHECK(subtitlePart(std::string(300, '\xf0'), VoiceLine(), 1).size() <= 300);
+    CHECK(subtitlePart(std::string(300, 'a'), VoiceLine(), 1) == std::string(300, 'a'));
 }

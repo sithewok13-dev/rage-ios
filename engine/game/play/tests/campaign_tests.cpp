@@ -1281,39 +1281,56 @@ TEST(what_is_carried_is_listed_for_people) {
 
 TEST(a_way_without_its_files_says_so) {
     Trip t;
-    t.options.noWayTo = [](const std::string& map) { return map == "game/cave" ? Campaign::missingText("virtualtextures/cave.pages") : std::string(); };
+    t.options.noWayTo = [](const std::string& map) { return map == "game/cave" ? Campaign::missingText("game/cave", "virtualtextures/cave.pages") : std::string(); };
     CHECK(t.enter());
     t.game().placePlayer({0, 1000, 0}, 0);
     t.rig.run(0.1);
     t.press(&GameInput::use);
     t.rig.run(1);
     CHECK(!t.campaign.story().leaving() && !t.game().leaving());
-    CHECK(t.game().hud().text.find("virtualtextures/cave.pages") != std::string::npos);
+    CHECK(t.game().hud().text.find("\nMissing: cave.pages") != std::string::npos);
 }
 
 TEST(a_job_whose_place_is_missing_says_so_when_it_is_taken) {
     for (const bool there : {false, true}) {
         Trip t;
-        t.options.noWayTo = [there](const std::string& map) { return map == "game/cave" && !there ? Campaign::missingText("virtualtextures/cave.pages") : std::string(); };
+        t.options.noWayTo = [there](const std::string& map) { return map == "game/cave" && !there ? Campaign::missingText("game/cave", "virtualtextures/cave.pages") : std::string(); };
         t.rig.files["job/dig"] = "{ edit = { jobNameId = \"#str_dig\"; relevantMaps = { num = 1; item[0] = \"maps/game/cave.map\"; } } }";
         t.rig.files["job/here"] = "{ edit = { relevantMaps = { num = 1; item[0] = \"maps/game/other.map\"; } } }";
         CHECK(t.enter());
         CHECK(t.game().lacking("here").empty() && t.game().lacking("nothing").empty() && t.game().lacking("dig").empty() == there);
         t.game().world().applyJob("dig", JobState::Accepted);
         bool said = false;
-        for (int i = 0; i < 40; ++i) t.rig.run(0.5), said |= t.game().hud().text.find("virtualtextures/cave.pages") != std::string::npos;
+        for (int i = 0; i < 40; ++i) t.rig.run(0.5), said |= t.game().hud().text.find("\nMissing: cave.pages") != std::string::npos;
         CHECK(said == !there);
         CHECK(t.game().world().jobs().state("dig") == JobState::Accepted);  // the files may come later
+    }
+}
+
+TEST(a_door_to_a_missing_place_says_so_before_one_is_there) {
+    for (const bool near : {false, true}) {
+        Trip t;
+        t.options.notHere = [](const std::string& map) { return map == "game/cave" ? Campaign::missingText("game/cave", "virtualtextures/cave.pages") : std::string(); };
+        CHECK(t.enter());
+        t.game().placePlayer({0, near ? 600.0f : 5000.0f, 0}, 0);
+        int times = 0;
+        bool shown = false;
+        for (int i = 0; i < 60; ++i) {
+            t.rig.run(0.5);
+            const bool is = t.game().hud().text.find("\nMissing: cave.pages") != std::string::npos;
+            times += is && !shown, shown = is;
+        }
+        CHECK(times == (near ? 1 : 0) && !t.game().leaving());
     }
 }
 
 TEST(whoever_comes_to_the_end_of_what_is_finished_is_told_so) {
     Trip t;
     const auto why = t.campaign.wayCheck();
-    for (const char* open : {"game/wasteland1/prison", "game/wasteland1/sewer_level_01", "game/wasteland1/sewer_level_07", "game/wasteland2/wasteland2", "game/wasteland2/subway_town", "game/wasteland2/mutantcave", "game/wasteland2/plaza", "game/wasteland2/distillery", "game/wasteland2/power_surge", "game/wasteland2/jackalcanyon", "game/wasteland2/authority_base"}) CHECK(why(open).empty());
-    for (const char* shut : {"game/wasteland1/plaza", "game/wasteland2/sewer_level_08", "game/online/online_meteor"}) CHECK(why(shut).find("not finished yet") != std::string::npos);
+    for (const char* open : {"game/wasteland1/prison", "game/wasteland1/sewer_level_01", "game/wasteland1/sewer_level_07", "game/wasteland2/wasteland2", "game/wasteland2/subway_town", "game/wasteland2/mutantcave", "game/wasteland2/plaza", "game/wasteland2/distillery", "game/wasteland2/power_surge", "game/wasteland2/jackalcanyon", "game/wasteland2/authority_base", "game/wasteland2/sewer_level_08", "game/wasteland2/sewer_level_09"}) CHECK(why(open).empty());
+    for (const char* shut : {"game/wasteland1/plaza", "game/wasteland2/sewer_level_10", "game/online/another"}) CHECK(why(shut).find("not finished yet") != std::string::npos);
     // At the door he stays where he is, and whatever he does then still counts.
-    t.options.noWayTo = [&](const std::string&) { return why("game/wasteland2/sewer_level_08"); };
+    t.options.noWayTo = [&](const std::string&) { return why("game/wasteland2/sewer_level_10"); };
     CHECK(t.enter());
     t.game().placePlayer({0, 1000, 0}, 0);
     t.rig.run(0.1);
@@ -1325,6 +1342,12 @@ TEST(whoever_comes_to_the_end_of_what_is_finished_is_told_so) {
 TEST(the_picture_of_a_sewer_is_in_the_file_they_share) {
     CHECK(Campaign::pagesOf("game/wasteland1/sewer_level_03") == "dlc/dlc2/virtualtextures/sewer_boneyard_export");
     CHECK(Campaign::pagesOf("game/town") == "virtualtextures/town");
+}
+
+TEST(the_ground_of_a_track_is_in_a_file_of_its_own) {
+    CHECK(Campaign::groundOf("game/tracks/dusty8") == "virtualtextures/dirttrack_terrain");
+    CHECK(Campaign::groundOf("game/online/online_meteor") == "virtualtextures/online_meteor_terrain");
+    CHECK(Campaign::groundOf("game/wasteland1/wasteland1").empty());
 }
 
 TEST(a_damaged_save_leaves_the_campaign_alone) {

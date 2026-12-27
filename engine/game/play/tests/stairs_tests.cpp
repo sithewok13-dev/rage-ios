@@ -78,6 +78,8 @@ TEST(a_long_flight_joins_two_storeys) {
 }
 
 TEST(what_is_too_steep_or_missing_is_no_stair) {
+    const std::atomic<bool> stop{true};
+    CHECK(findStairs(twoFloors(), steps(60), &stop).empty());  // nobody wants to know any more
     CHECK(findStairs(twoFloors(), steps(60, 40)).empty());
     CHECK(findStairs(twoFloors(), steps(4, 0)).empty());
 }

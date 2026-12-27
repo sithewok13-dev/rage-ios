@@ -81,6 +81,7 @@ int main(int argc, char** argv) {
         auto t = std::chrono::steady_clock::now();
         if (!campaign.open(argv[2], "", error) || !campaign.startAt(argv[3])) return std::fprintf(stderr, "%s\n", error.empty() ? "no such step" : error.c_str()), 1;
         if (!game::loadGameAssets(argv[2], campaign.map(), assets, error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+        assets.settle();
         std::printf("mission: %.2f s\n", since(t));
         game = std::make_unique<game::Game>(assets);
         game::GameOptions options;

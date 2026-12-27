@@ -6,6 +6,7 @@
 
 @interface PanelView : UIView
 - (void)setTitle:(NSString*)title body:(NSString*)body;
+- (void)showTop;  // of the text, and that there is more of it, if there is
 - (void)appendBody:(NSString*)text;
 - (void)removeButtons;
 - (void)addButton:(NSString*)title primary:(BOOL)primary action:(void (^)(void))action;

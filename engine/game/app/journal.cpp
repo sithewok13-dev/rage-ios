@@ -10,8 +10,10 @@ Journal readJournal(game::Game& game) {
     Journal j;
     j.next = game.hud().objective;
     const std::string now = game.story() ? game.story()->objective(game.world()).job : "", picked = game.story() ? game.story()->followed() : "";
-    for (const game::Game::OpenJob& o : game.openJobs())
-        j.jobs.push_back({o.title, o.text == o.title ? "" : o.text, o.done ? State::HandIn : State::Open, o.leads ? o.job : "", game::sameName(o.job, now), !picked.empty() && game::sameName(o.job, picked)});
+    for (const game::Game::OpenJob& o : game.openJobs()) {
+        const std::string lacks = game.lacking(o.job), text = o.text == o.title ? "" : o.text;
+        j.jobs.push_back({o.title, text + (text.empty() || lacks.empty() ? "" : "\n") + lacks, o.done ? State::HandIn : State::Open, o.leads ? o.job : "", game::sameName(o.job, now), !picked.empty() && game::sameName(o.job, picked)});
+    }
     // What has to be handed in can be finished right away.
     std::stable_sort(j.jobs.begin(), j.jobs.end(), [](const JournalJob& a, const JournalJob& b) { return a.state == State::HandIn && b.state != State::HandIn; });
     if (game::Story* story = game.story()) {

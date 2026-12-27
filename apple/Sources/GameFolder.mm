@@ -1,5 +1,6 @@
 #import "GameFolder.h"
 
+#include "engine/formats/installation.h"
 #include "engine/formats/zip_unpack.h"
 
 @implementation GameFolder
@@ -17,9 +18,19 @@
     [text writeToURL:note atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
+// Who copies by hand may have put it one folder deeper, or left it its own name.
+static NSURL* inside(NSURL* folder) {
+    const std::string game = rage::findInstallation(folder.fileSystemRepresentation);
+    NSString* path = game.empty() ? nil : [NSFileManager.defaultManager stringWithFileSystemRepresentation:game.c_str() length:game.size()];
+    return path ? [NSURL fileURLWithPath:path isDirectory:YES] : nil;
+}
+
 + (NSURL*)find {
     // For the check in the simulator: a made-up game, where it lies.
-    if (NSString* path = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestGame"]) return [NSURL fileURLWithPath:path isDirectory:YES];
+    if (NSString* path = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestGame"]) {
+        NSURL* there = [NSURL fileURLWithPath:path isDirectory:YES];
+        return inside(there) ?: there;
+    }
     NSURL* docs = [self documents];
     NSArray<NSURL*>* entries = [NSFileManager.defaultManager contentsOfDirectoryAtURL:docs
                                                            includingPropertiesForKeys:@[ NSURLIsDirectoryKey ]
@@ -36,6 +47,7 @@
         }
         if ([u.lastPathComponent caseInsensitiveCompare:@"base"] == NSOrderedSame) found = docs;
     }
+    found = inside(found ?: docs) ?: found;
     // Tens of gigabytes the user already has elsewhere: keep them out of iCloud backups.
     if (found) [found setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
     return found;

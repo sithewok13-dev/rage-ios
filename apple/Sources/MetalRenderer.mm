@@ -882,7 +882,7 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
     u.fog = simd_make_float4(f.look.fogStart, std::max(0.0f, f.look.fogEnd), f.fog ? f.look.fogDensity : 0, f.graded ? 1 : 0);
     const GradingTerms& t = f.grading;
     u.shadow = v4(t.shadow, t.desaturate), u.midtone = v4(t.midtone), u.highlight = v4(t.highlight);
-    u.bend = v4(t.bend, kBendFrom), u.bendGain = v4(t.bendGain, f.bend);
+    u.bend = v4(t.bend, t.from), u.bendGain = v4(t.bendGain, f.bend);
     u.dodge = v4(t.dodge), u.burn = v4(t.burn), u.burnOffset = v4(t.burnOffset), u.toe = v4(t.toe, kToeTo);
     u.gain = v4(t.gain), u.under = v4(f.under, kUnderGlow);
     clear_ = finishColor(screenColor(env.skyColor), 0, 0, true, f);

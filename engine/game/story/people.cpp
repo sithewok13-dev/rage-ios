@@ -761,16 +761,21 @@ void People::nextOnBoard(World& world, const std::string& after) {
 }
 
 Subtitle People::subtitle() const {
+    // Of several the nearest. One that is as good as over gives way to the next, and of a loudspeaker the last one counts.
+    const auto rank = [&](Vec3 at, const VoiceLine& line, float in) { return length(at - who_.feet) + (line.seconds - in < std::min(1.0f, 0.3f * line.seconds) ? 1e6f : 0.0f); };
     const Person* near = nullptr;
+    const Voice* voice = nullptr;
+    float best = 0;
     for (const Person& p : people_)
-        if (p.present_ && p.speaking_ && !p.line_.textKey.empty() &&
-            (!near || lengthSq(p.feet_ - who_.feet) < lengthSq(near->feet_ - who_.feet)))
-            near = &p;
+        if (const float r = rank(p.feet_, p.line_, p.inLine_); p.present_ && p.speaking_ && !p.line_.textKey.empty() && (!near || r < best)) near = &p, best = r;
     for (const Voice& v : voices_)
-        if (!v.line.textKey.empty() && (!near || lengthSq(v.at - who_.feet) < lengthSq(near->feet_ - who_.feet)))
-            return {v.name, sources_.text ? sources_.text(v.line.textKey) : v.line.textKey};
+        if (const float r = rank(v.at, v.line, v.in); !v.line.textKey.empty() && ((!near && !voice) || r < best || (voice && r <= best))) voice = &v, best = r;
+    if (voice) {
+        const Voice& v = *voice;
+        return {v.name, subtitlePart(sources_.text ? sources_.text(v.line.textKey) : v.line.textKey, v.line, v.in)};
+    }
     if (!near) return {};
-    return {near->name_, sources_.text ? sources_.text(near->line_.textKey) : near->line_.textKey};
+    return {near->name_, subtitlePart(sources_.text ? sources_.text(near->line_.textKey) : near->line_.textKey, near->line_, near->inLine_)};
 }
 
 void People::draw(DynamicFrame& frame, const std::function<uint32_t(const std::string& def)>& meshOf) {

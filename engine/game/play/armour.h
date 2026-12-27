@@ -35,10 +35,11 @@ public:
     // Of an actor with these fields: actorEditable.damageGroups, aiEditable.spawnSettings.missingArmor, shieldPoints.
     void read(const Field& edit);
 
-    // A bullet or a blow to one part; an unknown or empty group is plain skin. `pierces`: a damage that ignores armour.
-    Blow hit(std::string_view group, float damage, bool pierces = false);
+    // A bullet or a blow to one part; an unknown or empty group is plain skin. `bite`: how much better than others it is
+    // at armour, both at getting through and at breaking it.
+    Blow hit(std::string_view group, float damage, float bite = 1);
     // An explosion, from all sides: every piece takes half of it. `broken` gets those that go.
-    Blow blast(float damage, std::vector<const Zone*>& broken, bool pierces = false);
+    Blow blast(float damage, std::vector<const Zone*>& broken, float bite = 1);
 
     // The shield. One that is carried only stops what comes from the front, and stops all of it: call block() for that
     // instead of hit(). One that surrounds the body, as the big bandits have, softens every hit by itself.

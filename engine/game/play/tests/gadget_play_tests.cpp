@@ -1,5 +1,6 @@
 // The player's own machines in a made-up level. No models: everything must also do without.
 #include "engine/game/play/part.h"
+#include "engine/game/play/gadget.h"
 #include "engine/game/play/tests/rig.h"
 
 using namespace rig;
@@ -324,4 +325,33 @@ TEST(a_boost_and_the_monocular) {
     r.press(&GameInput::fire);
     r.run(0.5);
     CHECK_NEAR(r.game->view().fovY, wide, 0.01);
+}
+
+TEST(an_engineer_builds_sturdier_ones) {
+    Yard r;
+    r.files["inventoryitem/deployable/turret"] = "{ edit = { maxCount = 9; entityDef = \"prop/turret\"; boostEntityDef = \"prop/better\"; } }";
+    r.files["entitydef/prop/better"] = "{ class = \"idTurret\"; edit = { health = 90; } }";
+    r.files["playerarmor/playerarmor/fitter"] = "{ edit = { engineerBoost = true; } }";
+    GadgetDef d;
+    CHECK(r.start("") && readGadget(*r.assets.decls, "deployable/turret", d) && d.health == 70 && d.engineerHealth == 90 && d.engineerEntity == "prop/better");
+    CHECK(readGadget(*r.assets.decls, "deployable/bot", d) && d.engineerEntity.empty());
+    r.game->give("deployable/turret", 2);
+    // What stands there takes a hit of 80; whether it is still there afterwards.
+    const auto stands = [&] {
+        r.run(0.3);
+        CHECK(r.game->useItem("deployable/turret"));
+        r.run(0.2);
+        CHECK(!r.game->targets().empty());
+        if (r.game->targets().empty()) return false;
+        Target& t = *r.game->targets().back();
+        const int lost = r.logged("lost deployable/turret");
+        r.game->strikeTarget(t, {80, kHarmHealth}, t.middle(), {1, 0, 0}, kNoEntity);
+        r.run(0.1);
+        return r.logged("lost deployable/turret") == lost;
+    };
+    CHECK(!stands());
+    r.run(5);
+    r.game->placePlayer({0, 400, 0}, 0);
+    r.game->give("playerarmor/fitter", 1);
+    CHECK(stands());
 }

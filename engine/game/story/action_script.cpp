@@ -27,8 +27,13 @@ struct Arguments {
     Vec3 point(size_t i) const { return i < list.size() ? list[i]->vector("floatVal") : Vec3{}; }
     std::string text(size_t i) const {
         if (i >= list.size()) return {};
-        const std::string s = list[i]->text("strVal");
-        return s.empty() ? list[i]->text("declVal") : s;
+        const std::string s = list[i]->text("strVal"), decl = list[i]->text("declVal");
+        return s.empty() || (!decl.empty() && s[0] == '#') ? decl : s;
+    }
+    // Some lines name who says them, beside the decl.
+    std::string speaker(size_t i) const {
+        const std::string s = i < list.size() ? list[i]->text("strVal") : std::string();
+        return !s.empty() && s[0] == '#' ? s : std::string();
     }
     bool on(size_t i) const { return number(i) != 0; }
 };
@@ -50,7 +55,7 @@ struct Known {
 const Known kKnown[] = {
     {"Wait", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Wait, s.seconds = secondsOf(a.number(0)); }},
     {"Trigger", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Trigger, s.text = a.text(0); }},
-    {"PlayVoiceOver", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Say, s.text = a.text(0), s.flag = a.on(1); }},
+    {"PlayVoiceOver", [](const Arguments& a, SceneStep& s) { s.kind = Kind::Say, s.text = a.text(0), s.speaker = a.speaker(0), s.flag = a.on(1); }},
     {"PlayInteractionVoiceOver", [](const Arguments& a, SceneStep& s) { s.kind = Kind::SayNear, s.text = a.text(0), s.entity = a.text(1), s.distance = a.real(2), s.flag = true; }},
     {"StopVoiceOver", [](const Arguments&, SceneStep& s) { s.kind = Kind::Quiet; }},
     // The last argument is 1 for the eyes and 7 for more than them (guess: also the body).

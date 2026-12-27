@@ -23,6 +23,7 @@ public:
     virtual bool steer(Game&, GameInput&) { return false; }
     // Where the arrow is to lead instead. True: `to` has been set.
     virtual bool goal(Game&, Vec3& /*to*/) { return false; }
+    virtual bool hurries() const { return false; }  // there also by a leap over an edge
     virtual std::string note() { return {}; }  // instead of the objective, if there is something
     virtual bool contest() const { return false; }  // where one is to win or lose without any help
     virtual void event(Game&, const Event&) {}  // after Game has dealt with it
@@ -39,7 +40,7 @@ public:
     virtual bool handsDown() { return false; }  // the player's hands are out of sight, and of use
     // While it has the picture: what the use button would do, and the key of what is being said. Null and empty: nothing.
     virtual const char* prompt() { return nullptr; }
-    virtual std::string subtitle() { return {}; }
+    virtual std::string subtitle(const StringTable&) { return {}; }  // as much of it as goes with what is said now
 
     // What of it can be hit now. Asked for in every step, after step(); the pointers have to last until the next.
     virtual void targets(Game&, std::vector<Target*>&) {}
@@ -133,6 +134,7 @@ std::unique_ptr<GamePart> makeHintPart();        // hints.cpp
 std::unique_ptr<GamePart> makeDriveMusicPart();  // drive_music.cpp; after all that may have music
 std::unique_ptr<GamePart> makeVideoPart();       // video_part.cpp
 std::unique_ptr<GamePart> makeStanleyPart();    // stanley_part.cpp
+std::unique_ptr<GamePart> makeMeteorPart();     // meteor_part.cpp
 std::unique_ptr<GamePart> makeRacePart();       // race/race_part.cpp
 std::unique_ptr<GamePart> makePaddockPart();    // race/paddock_part.cpp
 std::unique_ptr<GamePart> makeContestPart();    // contest_part.cpp

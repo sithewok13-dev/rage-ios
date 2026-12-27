@@ -79,6 +79,47 @@ TEST(installation_names_what_is_missing) {
     CHECK(!readInstallation((g.path / "nothing").string(), {}, all, error) && !error.empty());
 }
 
+TEST(installation_knows_a_file_that_is_only_partly_there) {
+    const Game g;
+    const std::string town = g.root() + "/virtualtextures/town.pages";
+    const auto write = [&](uint64_t says, size_t is) {
+        std::string s(is, 'x');
+        for (size_t i = 0; i < 4 && i < is; ++i) s[i] = "\x04\x99\x33\x77"[i];
+        for (size_t i = 0; i < 8 && 24 + i < is; ++i) s[24 + i] = char(says >> (8 * i));
+        std::ofstream(town, std::ios::binary) << s;
+    };
+    Installation all;
+    std::string error;
+    for (const size_t is : {100u, 99u, 20u, 0u}) {
+        write(100, is);
+        CHECK(pagesWhole(town) == (is == 100));
+        CHECK(readInstallation(g.root(), {}, all, error));
+        CHECK(all.partly() == (is == 100 ? std::vector<std::string>() : std::vector<std::string>({"virtualtextures/town.pages"})) && all.missing() == all.partly());
+    }
+    // It is not taken along, and copied once it is whole.
+    CHECK(copyInstallation(g.root(), all, g.out(), error) && !fs::exists(g.out() + "/virtualtextures/town.pages"));
+    write(100, 100);
+    CHECK(readInstallation(g.root(), {}, all, error) && all.bytesLeft(g.out()) == 100);
+    // One in the copy, of a hand that was not patient, is copied again.
+    fs::copy_file(town, g.out() + "/virtualtextures/town.pages");
+    fs::resize_file(g.out() + "/virtualtextures/town.pages", 60);
+    CHECK(all.bytesLeft(g.out()) == 100 && copyInstallation(g.root(), all, g.out(), error) && read(g.out() + "/virtualtextures/town.pages").size() == 100);
+}
+
+TEST(installation_takes_sounds_that_seem_too_short) {
+    const Game g;
+    const std::string at = "generated/buildgame/game/wasteland1/town.mapresources";
+    fake::Entry e{"sample", "a", "a", "x"};
+    e.pieces = {{"", 0, 6}, {"english", 2, 100}};
+    const fake::Bytes a = fake::archive({{"file", "", at, fake::levelList({"town"})}, e});
+    std::ofstream(g.root() + "/base/gameresources.resources", std::ios::binary) << std::string(a.b.begin(), a.b.end());
+    Installation all;
+    std::string error;
+    CHECK(readInstallation(g.root(), {}, all, error));
+    CHECK(all.partly() == std::vector<std::string>({"base/english.streamed"}) && all.missing() == all.partly());
+    CHECK(copyInstallation(g.root(), all, g.out(), error) && read(g.out() + "/base/english.streamed") == "voices");
+}
+
 TEST(installation_takes_a_part_of_the_world) {
     const Game g;
     Installation west;

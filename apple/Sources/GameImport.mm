@@ -3,8 +3,11 @@
 #import "GameFolder.h"
 
 #include <algorithm>
+#include <chrono>
+#include <thread>
 
 #include "engine/formats/installation.h"
+#include "engine/game/app/first_start.h"
 
 static NSString* const kUnfinished = @"RageUnfinishedCopy";
 
@@ -48,11 +51,11 @@ static NSString* text(const std::string& s) { return [NSString stringWithUTF8Str
 }
 
 - (NSString*)look {
-    if (!_folder) return @"The folder cannot be reached any more. If it is on a drive, connect it and choose it again.";
+    if (!_folder) return @"The folder cannot be reached any more. If it is on a drive, plug it in; if it is on a computer, see that it is awake and in the same network. Then choose the folder again.";
     NSURLRelationship relation = NSURLRelationshipOther;
     [NSFileManager.defaultManager getRelationship:&relation ofDirectoryAtURL:[GameFolder documents] toItemAtURL:_folder error:nil];
     if (relation != NSURLRelationshipOther)
-        return @"This folder already is in the app's own folder, so nothing has to be copied. In the Files app, name the one that holds “base” “Rage”.";
+        return @"This folder already is in the app's own folder, so nothing has to be copied. To add what is missing, choose the game's folder on a drive or on your computer.";
     _root = rage::findInstallation(_folder.fileSystemRepresentation);
     if (_root.empty() && rage::isInsideInstallation(_folder.fileSystemRepresentation))
         return @"This is one of the folders inside the game. Please choose the one around it. Steam calls it “RAGE”.";
@@ -61,7 +64,7 @@ static NSString* text(const std::string& s) { return [NSString stringWithUTF8Str
                @"It has to be RAGE from 2011 for Windows; RAGE 2 is another game.";
     std::string error;
     if (!rage::readInstallation(_root, {}, _everything, error))
-        return [@"The game is in this folder, but it cannot be read. Perhaps it was not copied or downloaded to its end.\n\nWhat happened: " stringByAppendingString:text(error)];
+        return text(rage::app::unreadableText(_root, error, false));
     if (!rage::readFirstPart(_root, "english", _beginning, error)) _beginning = _everything;
     NSURL* target = [GameImport target];
     _all = _everything.bytesLeft(target.fileSystemRepresentation), _first = _beginning.bytesLeft(target.fileSystemRepresentation);
@@ -76,6 +79,10 @@ static NSString* text(const std::string& s) { return [NSString stringWithUTF8Str
     for (const std::string& f : _everything.missing())
         if (f != "base/english.streamed") [names addObject:text(f)];
     _missing = names;
+    NSMutableArray<NSString*>* parts = [NSMutableArray array];
+    for (const std::string& f : _everything.partly()) [parts addObject:text(f)];
+    _partly = parts;
+    _files = _everything.files.size();
     return nil;
 }
 
@@ -95,8 +102,10 @@ static NSString* text(const std::string& s) { return [NSString stringWithUTF8Str
         if (rage::copyInstallation(_root, half, target, error)) error = "virtualtextures/a_file.pages cannot be read to its end";
         return text(error);
     }
+    const BOOL slow = [NSUserDefaults.standardUserDefaults boolForKey:@"RageTestSlow"];  // for the check in the simulator
     // Its share counts what was there before as done.
     const bool done = rage::copyInstallation(_root, what, target, error, [&](float share) {
+        if (slow) std::this_thread::sleep_for(std::chrono::seconds(3));
         const double bytes = double(share) * double(total) - double(total - left);
         return bool(progress(uint64_t(std::clamp(bytes, 0.0, double(left))), left));
     });

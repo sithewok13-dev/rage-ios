@@ -42,23 +42,23 @@ float Armour::scale(std::string_view group) const {
     return 1;
 }
 
-Armour::Blow Armour::hit(std::string_view group, float damage, bool pierces) {
+Armour::Blow Armour::hit(std::string_view group, float damage, float bite) {
     Blow b;
     if (!(damage > 0)) return b;
     b.damage = damage;
     Zone* z = zone(group);
-    if (z && z->points > 0 && !pierces) {
-        b.damage *= z->through, b.stopped = true;
-        z->points -= damage;
+    if (z && z->points > 0) {
+        b.damage *= std::min(1.0f, z->through * bite), b.stopped = true;
+        z->points -= damage * bite;
         if (z->points <= 0) z->points = 0, b.broke = z, ++version_;
     } else if (z) {
         b.damage *= z->scale;
     }
-    if (!pierces) absorb(b);
+    absorb(b);
     return b;
 }
 
-Armour::Blow Armour::blast(float damage, std::vector<const Zone*>& broken, bool pierces) {
+Armour::Blow Armour::blast(float damage, std::vector<const Zone*>& broken, float bite) {
     Blow b;
     if (!(damage > 0)) return b;
     int had = 0, on = 0;
@@ -68,12 +68,12 @@ Armour::Blow Armour::blast(float damage, std::vector<const Zone*>& broken, bool 
         ++had;
         if (z.points <= 0) continue;
         ++on;
-        z.points -= 0.5f * damage;
+        z.points -= 0.5f * damage * bite;
         if (z.points <= 0) z.points = 0, broken.push_back(&z), ++version_;
     }
     // Guess: in full armour half of it is kept off.
-    b.damage = damage * (had && !pierces ? 1 - 0.5f * float(on) / float(had) : 1);
-    if (!pierces) absorb(b);
+    b.damage = damage * (had ? 1 - 0.5f / std::max(1.0f, bite) * float(on) / float(had) : 1);
+    absorb(b);
     return b;
 }
 

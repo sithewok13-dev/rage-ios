@@ -224,6 +224,45 @@ TEST(who_walks_does_not_go_straight_up_to_the_road_above) {
     CHECK(r.nearest({-2000, -500, 0}, true, {}, true).road == 1 && r.nearest({0, 0, 700}, true, {}, true).road == 1);
 }
 
+// Between its points the road is a straight line, and the ground may lie some metres below it: that is no cliff.
+TEST(who_walks_goes_by_the_ground_below_a_road) {
+    RoadNetwork roads;
+    roads.build({{"r", {{{-2000, 0, 0}, 300}, {{0, 0, 0}, 300}, {{3000, 0, 0}, 300}}}});
+    const Vec3 from{1500, 0, -150}, to{3000, 0, 0};
+    CHECK(roads.route(from, to, RoadNetwork::Use::Walk).front().position.x < 1);  // all the way back
+    const auto ground = [](Vec3& p) {
+        if (p.x < -1000) return p.z = -900, true;  // over a bridge, whose own floor it does not find
+        return p.z = -150 * (1 - std::fabs(p.x - 1500) / 1500), p.x >= 0;
+    };
+    roads.settle(ground);
+    const std::vector<RoadPoint> way = roads.route(from, to, RoadNetwork::Use::Walk);
+    CHECK(way.size() > 4 && std::fabs(way.front().position.x - 1500) < 1 && way.back().position.x > 2999);
+    for (const RoadPoint& p : way) CHECK(std::fabs(p.position.z + 150 * (1 - std::fabs(p.position.x - 1500) / 1500)) < 15);
+    for (const RoadPoint& p : roads.route({-1500, 0, 0}, {-1100, 0, 0}, RoadNetwork::Use::Walk)) CHECK(p.position.z == 0);
+    for (const RoadPoint& p : roads.route(from, to)) CHECK(p.position.z == 0);  // for a vehicle it is as it was
+}
+
+// Up on the edge the road just ends. Who is in a hurry leaps down to the one below; nobody else does, and nobody leaps up.
+TEST(who_is_in_a_hurry_leaps_down_from_the_end_of_a_road) {
+    RoadNetwork roads;
+    roads.build({{"up", {{{0, 0, 1000}, 300}, {{3000, 0, 1000}, 300}}}, {"round", {{{0, 0, 1000}, 300}, {{0, 9000, 500}, 300}, {{6000, 9000, 0}, 300}, {{6000, 0, 0}, 300}}}});
+    roads.add({"leap", {{{3000, 0, 1000}}, {{4000, 0, 900}}, {{5800, 0, 0}}}, false, 0, true});
+    const Vec3 above{100, 0, 1000}, below{6000, 100, 0};
+    const auto far = [&](Vec3 a, Vec3 b, RoadNetwork::Use use) {
+        const std::vector<RoadPoint> way = roads.route(a, b, use);
+        float sum = 0;
+        for (size_t i = 1; i < way.size(); ++i) sum += length(way[i].position - way[i - 1].position);
+        return sum;
+    };
+    using Use = RoadNetwork::Use;
+    CHECK(far(above, below, Use::LeapThenWalk) < 7000 && far(above, below, Use::LeapThenWalk) > 5000);
+    for (const Use use : {Use::Drive, Use::Walk, Use::DriveThenWalk}) CHECK(far(above, below, use) > 20000);
+    CHECK(far(below, above, Use::LeapThenWalk) > 20000);
+    // On the way through the air there is no other way.
+    CHECK(far({4500, 0, 700}, below, Use::LeapThenWalk) < 2500);
+    CHECK(roads.nearest({4500, 0, 700}).road != 2);
+}
+
 TEST(roads) {
     RoadNetwork r;
     // A square with a shortcut that is for people only, and a road elsewhere.
@@ -548,6 +587,25 @@ TEST(does_not_go_back_to_where_it_got_caught) {
         CHECK(d.v.recoveries() == i + 1);
     }
     CHECK(d.v.caught());
+}
+
+// After it was put on a road nothing is known of its way: free ground right here then, and not all the way back to where it
+// began. But not for ever, as the ground here may be a pit.
+TEST(is_not_put_back_at_once_to_a_start_that_is_far_away) {
+    Ground g;
+    g.floor(30000);
+    Drive d(g, {-20000, 0, 0});
+    d.run(1, go(0));
+    CHECK(d.v.moveTo({0, 0, 0}, 0));
+    DriveInput in = go(0);
+    in.recover = true;
+    int near = 0, begun = 0;
+    for (int i = 0; i < 12; ++i) {
+        d.run(0.1f, in), d.run(0.2f, go(0));
+        (length(d.v.position()) < 4000 ? near : begun) += 1;
+        if (i == 2) CHECK(near == 3);
+    }
+    CHECK(near < 9 && begun > 2);
 }
 
 TEST(stands_only_where_there_is_room) {

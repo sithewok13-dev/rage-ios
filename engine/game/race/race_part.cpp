@@ -44,7 +44,7 @@ public:
     const std::vector<Racer>& racers() const override { return racers_; }
     float seconds() const override { return clock_; }
     void selfDriving(bool on, float skill) override { self_ = on, pilot_ = RaceDriver(course_.line, 0, skill);
-        if (rally() && !racers_.empty()) pilot_.moved(racers_[0].along); }
+        if (course_.twice && !racers_.empty()) pilot_.moved(racers_[0].along); }
 
     void classes(World& w) override {
         // Pits: whoever drives into one is put back.
@@ -119,29 +119,31 @@ public:
             if (!c.vehicle.place(s.at, s.yaw)) c.vehicle.put({axisAngle({0, 0, 1}, s.yaw), s.at});
             c.vehicle.setBoost(1), c.vehicle.takeEvents();
             c.trail.clear(), c.events.clear();
-            rivals_[i].driver.moved(rally() ? rivals_[i].driver.line().projectAlong(s.at, {std::cos(s.yaw), std::sin(s.yaw), 0}) : -1), rivals_[i].reset = 0;
+            rivals_[i].driver.moved(course_.twice ? rivals_[i].driver.line().projectAlong(s.at, {std::cos(s.yaw), std::sin(s.yaw), 0}) : -1), rivals_[i].reset = 0;
         }
         out_.assign(racers_.size(), 0);
         arm(g);
         for (size_t i = 0; i < racers_.size(); ++i) {
             Racer& r = racers_[i];
             r.vehicle = vehicle(g, i), r.passed = r.points = r.wrecks = 0, r.finished = r.bestLap = 0, r.place = int(i) + 1;
-            r.along = rally() ? course_.line.projectAlong(r.vehicle->position(), r.vehicle->forward()) : course_.line.project(r.vehicle->position());
+            r.along = course_.twice ? course_.line.projectAlong(r.vehicle->position(), r.vehicle->forward()) : course_.line.project(r.vehicle->position());
         }
         lapFrom_.assign(racers_.size(), 0), backs_.assign(racers_.size(), {}), last_.clear();
         for (const Racer& r : racers_) last_.push_back(r.vehicle->position());
         for (Crate& c : crates_) c.wait = 0, g.world().setHidden(c.entity, false);
-        pilot_.moved(rally() ? racers_[0].along : -1);
+        pilot_.moved(course_.twice ? racers_[0].along : -1);
         light(g, -1);
         g.music(course_.introMusic, false);
         g.hush(kAnnouncer);
-        g.voice(course_.announcer, g.playerEye(), kAnnouncer);
+        g.tell(course_.announcer, g.playerEye(), kAnnouncer, true);
     }
 
     void leave(Game& g) override {
         if (state_ == State::None || !g.story() || g.story()->leaving()) return;
         state_ = State::Left;
         screen_.reset();
+        // Whoever gives up what a job is about has lost it; it may be offered again.
+        if (!over_ && !race_.during.empty()) g.story()->raceOver(race_.name, kNoPlace, &g.world());
         g.hush(kAnnouncer);
         g.story()->endVisit();
         g.log("the race is left");
@@ -155,7 +157,11 @@ public:
     void step(Game& g, const GameInput&) override {
         if (state_ == State::None) return;
         if (state_ == State::Left) {
-            if (problem_ && g.story() && !g.story()->leaving()) g.tell("This race cannot be run"), g.story()->endVisit();
+            if (problem_ && g.story() && !g.story()->leaving()) {
+                g.tell("This race cannot be run");
+                if (!race_.during.empty()) g.story()->raceOver(race_.name, kNoPlace, &g.world());
+                g.story()->endVisit();
+            }
             return;
         }
         if (!cleared_) cleared_ = true, clear(g);
@@ -220,7 +226,7 @@ public:
         const Racer& me = racers_[0];
         const Vehicle& v = *me.vehicle;
         h.race.on = true, h.race.over = state_ == State::Over;
-        h.race.laps = kLaps, h.race.lap = std::min(kLaps, me.passed / int(course_.gates.size()) + 1);
+        h.race.laps = race_.laps, h.race.lap = std::min(race_.laps, me.passed / int(course_.gates.size()) + 1);
         h.race.place = me.place, h.race.racers = int(racers_.size());
         h.race.seconds = me.finished > 0 ? me.finished : clock_, h.race.par = race_.type == RaceDef::Type::TimeTrial ? race_.par : 0;
         h.race.countdown = state_ == State::Countdown ? 3 - std::min(2, int(since_)) : 0;
@@ -242,7 +248,7 @@ public:
         const Vec3 at = straight ? next.at : course_.line.at(me.along + std::min(1100.0f, left(me))).at, d = at - g.view().eye;
         h.wayYaw = std::remainder(std::atan2(d.y, d.x) - g.view().yaw, 2 * kPi);
         h.wayMeters = length(next.at - v.position()) / g.assets().unitsPerMeter;
-        h.wayName = rally() ? "Rally point" : size_t(me.passed) % course_.gates.size() + 1 == course_.gates.size() ? (h.race.lap == kLaps ? "Finish" : "Next lap") : "Checkpoint";
+        h.wayName = rally() ? "Rally point" : size_t(me.passed) % course_.gates.size() + 1 == course_.gates.size() ? (h.race.lap == race_.laps ? "Finish" : "Next lap") : "Checkpoint";
     }
 
     Screen* screen() override { return screen_ && !screen_->closed() ? screen_.get() : nullptr; }
@@ -423,7 +429,7 @@ private:
         if (!v.place(p.at + Vec3{0, 0, 30}, yaw)) v.put({axisAngle({0, 0, 1}, yaw), p.at + Vec3{0, 0, 40}});
         v.shove(v.middle(), p.ahead * kResetSpeed);
         last_[racer] = v.position();
-        if (racer == 0) reset_ = 1.5f, lost_ = 0, g.car()->camera.reset(v), g.car()->trail.clear(), pilot_.moved(s), r.along = rally() ? s : r.along;
+        if (racer == 0) reset_ = 1.5f, lost_ = 0, g.car()->camera.reset(v), g.car()->trail.clear(), pilot_.moved(s), r.along = course_.twice ? s : r.along;
         else rivals_[racer - 1].driver.moved(s), rivals_[racer - 1].reset = 0;
         g.log((racer == 0 ? std::string("the player") : r.name) + " is put back on the road, " + std::to_string(int(s)) + " along");
     }
@@ -497,7 +503,7 @@ private:
             char text[48];
             std::snprintf(text, sizeof text, "lap %d in %.2f s", r.passed / int(course_.gates.size()), double(lap));
             g.log((i == 0 ? std::string("the player") : r.name) + ": " + text);
-            if (r.passed < kLaps * int(course_.gates.size())) {
+            if (r.passed < race_.laps * int(course_.gates.size())) {
                 if (i == 0) g.sound(course_.beep, g.playerEye(), uint64_t(g.world().player()));
                 continue;
             }

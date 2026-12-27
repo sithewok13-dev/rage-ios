@@ -39,7 +39,7 @@ bool readVehicleAttack(DeclLibrary& decls, const std::string& name, const Field*
 
 struct VehicleOrders {
     std::string vehicleDef;
-    enum class Mode : uint8_t { Patrol, Ambush, Bomb } mode = Mode::Ambush;
+    enum class Mode : uint8_t { Patrol, Ambush, Bomb, Errand } mode = Mode::Ambush;
     std::string waypoint, initialPath;  // entities
     bool random = false;                // goes round in any order
     float dormancy = 14000;             // farther from the player than this it stands still
@@ -98,6 +98,7 @@ public:
     void step(const Sees& s, Wish& out);
     void touched();  // it ran into its prey
     void calm();     // forgets it
+    void send(Vec3 to);  // goes there first, unless somebody shoots at it; only for Mode::Errand
     void provoke() { provoked_ = 12; }  // somebody shot at it
 
     State state() const { return state_; }

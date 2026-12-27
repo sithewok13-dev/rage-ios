@@ -9,7 +9,6 @@ namespace rage::game {
 
 class Race : public GamePart {
 public:
-    static constexpr int kLaps = 3;  // the data only says so in its texts
     // Null where no race is run.
     static Race* of(Game& game) {
         Race* r = dynamic_cast<Race*>(game.part("race"));

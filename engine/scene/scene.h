@@ -385,6 +385,7 @@ struct Scene {
     // Files the level asks for and that are not there, or no good: "virtualtextures/x.pages". What they would
     // have covered is drawn in one plain colour.
     std::vector<std::string> missingFiles;
+    std::string loadTimes;  // for the log: what of the loading took how long
     std::vector<Instance> instances;    // never move
     std::vector<SceneObject> objects;   // may move; not drawn by themselves
     Environment environment;

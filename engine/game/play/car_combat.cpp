@@ -322,6 +322,11 @@ public:
         return false;
     }
 
+    void send(const std::string& foe, Vec3 to) override {
+        for (const std::unique_ptr<Rider>& r : riders_)
+            if (sameName(r->name, foe)) r->brain.send(to);
+    }
+
     void renew() override {
         hull_.repair(), missiles_.clear();
         for (const std::unique_ptr<Rider>& r : riders_) r->brain.calm();

@@ -339,6 +339,7 @@ void Mixer::addVoice(Voice& v) {
 }
 
 void Mixer::renderChunk() {
+    rendered_.store(rendered_.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
     std::memset(mix_, 0, sizeof mix_);
     if (sent_) std::memset(send_, 0, sizeof send_), sent_ = false;
     gathering_ = echo_.wanted();
