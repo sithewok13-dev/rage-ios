@@ -7,6 +7,7 @@
 #include "engine/game/play/part.h"
 #include "engine/game/race/race_part.h"
 #include "engine/game/story/story.h"
+#include "engine/game/town/goods.h"
 
 namespace rage::game {
 namespace {
@@ -18,6 +19,8 @@ constexpr float kStale = 40;       // one that waited so long for its moment is 
 constexpr float kSimple = 12;      // the longest for one line about a button
 constexpr float kHurt = 0.5f;      // of the full health: time to speak of bandages
 constexpr const char* kBandageHint = "new/fps/bandage", *kReloadHint = "new/fps/reload", *kRaceHint = "new/veh/race/boost";
+// One of ours: nearly all the rounds in the Authority's prison are for a gun that nobody has to have by then.
+constexpr const char *kPrisonHint = "own/prison_rounds", *kPrisonJob = "jobs/wasteland1/wellspring/rescuetheresistanceleader", *kPrisonGun = "weapon/regimemachinegun";
 
 const struct {
     Control control;
@@ -168,7 +171,12 @@ private:
     void want(Game& g, const std::string& wanted) {
         const std::string name = lowerName(wanted);
         Hint h;
-        if (name.empty() || seen_.count(name) || !readHint(g.assets(), name, h) || known(g, name, h.state)) return;
+        if (name.empty() || seen_.count(name) || !readHint(g.assets(), name, h)) return;
+        want(g, std::move(h));
+    }
+    void want(Game& g, Hint h) {
+        const std::string name = h.name;
+        if (known(g, name, h.state)) return;
         const auto same = [&](const Waiting& w) { return w.hint.name == name; };
         if ((shows_ && now_.name == name) || std::any_of(waiting_.begin(), waiting_.end(), same)) return;
         if (h.minor && (shows_ || !waiting_.empty())) return;
@@ -184,6 +192,15 @@ private:
             return;
         }
         if (self->actor->health < self->actor->maxHealth * kHurt && g.inventory().bandages() > 0) want(g, kBandageHint);
+        if (g.world().jobs().state(kPrisonJob) == JobState::Accepted && !seen_.count(kPrisonHint)) {
+            const std::vector<Inventory::Weapon> all = g.inventory().weapons();
+            Hint h;
+            h.name = kPrisonHint, h.walking = true, h.seconds = 14;
+            h.touch = "Most of the rounds in the prison fit the Authority machine gun. The shop in Wellspring sells one";
+            if (Goods gun; g.assets().decls && readGoods(*g.assets().decls, kPrisonGun, gun) && gun.price > 0) h.touch += " for " + std::to_string(gun.price) + " dollars";
+            h.pad = h.touch += ".";
+            if (std::none_of(all.begin(), all.end(), [](const Inventory::Weapon& w) { return sameName(w.name, kPrisonGun); })) want(g, std::move(h));
+        }
         const HudState h = g.hud();
         if (h.clip == 0 && h.reserve > 0 && !h.fists && !h.reloading && !h.weapon.empty()) want(g, kReloadHint);
     }
