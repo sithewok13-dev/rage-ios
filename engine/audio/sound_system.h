@@ -109,6 +109,7 @@ public:
         int asked = 0;
         int unknown = 0, broken = 0;  // there is no such sound; its recording is missing or cannot be read
         int far = 0;                  // out of range, and therefore not begun
+        int refused = 0;              // too many others were there already
         double seconds = 0;           // it was heard
         double crowded = 0;           // seconds without a voice, because louder ones had them all
         float loudest = -100;         // dB: of the recording at the ear, where 0 is a square wave as loud as can be

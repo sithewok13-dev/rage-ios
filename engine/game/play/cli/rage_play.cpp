@@ -481,10 +481,10 @@ public:
         if (!table.empty()) {
             std::ofstream f(table);
             const char* const groups[] = {"effects", "ambient", "music", "voice", "interface"};
-            f << "level\tsound\tgroup\tasked\tunknown\tbroken\tfar\tseconds\tcrowded\tloudest\n";
+            f << "level\tsound\tgroup\tasked\tunknown\tbroken\tfar\trefused\tseconds\tcrowded\tloudest\n";
             for (const auto& [level, all] : fates)
                 for (const auto& [name, t] : all)
-                    f << level << '\t' << name << '\t' << groups[size_t(t.group)] << '\t' << t.asked << '\t' << t.unknown << '\t' << t.broken << '\t' << t.far << '\t' << t.seconds << '\t' << t.crowded << '\t' << t.loudest << '\n';
+                    f << level << '\t' << name << '\t' << groups[size_t(t.group)] << '\t' << t.asked << '\t' << t.unknown << '\t' << t.broken << '\t' << t.far << '\t' << t.refused << '\t' << t.seconds << '\t' << t.crowded << '\t' << t.loudest << '\n';
         }
         if (wav.empty()) return;
         std::ofstream f(wav, std::ios::binary);

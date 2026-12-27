@@ -49,6 +49,15 @@ TEST(what_a_script_wants_to_be_heard_is) {
     const SoundCue on = s[0];
     s = say("music", "speaker off", "");
     CHECK(s.size() == 1 && s[0].kind == SoundCue::Kind::Stop && s[0].owner == on.owner && s[0].channel == on.channel);
+    // There is one music of a level, whoever asks for it.
+    const auto plays = [](const std::vector<SoundCue>& all) { return std::count_if(all.begin(), all.end(), [](const SoundCue& c) { return c.kind == SoundCue::Kind::Play; }); };
+    r.game->music("music/maps/b/level_two", true);
+    s = say("music", "speaker on", "music/maps/a/level_one", 1);
+    CHECK(plays(s) == 1 && s.back().sound == "music/maps/a/level_one" && s.back().loop && s.back().owner != on.owner && r.game->music() == "music/maps/a/level_one");
+    CHECK(say("music", "speaker on", "music/maps/a/level_one", 1).empty());
+    CHECK(plays(say("music", "speaker on", "music/maps/a/level_one_outro")) == 1 && r.game->music().empty());
+    s = say("music", "script fade SND_CHANNEL_ANY", "", -60);
+    CHECK(plays(s) == 0 && !s.empty() && s[0].owner != on.owner);
     s = say("box", "script sound SND_CHANNEL_BODY", "creak");
     CHECK(s.size() == 1 && s[0].sound == "creak" && s[0].positioned && s[0].channel == "SND_CHANNEL_BODY");
     CHECK(say("box", "script fade SND_CHANNEL_BODY", "", -6).empty() && say("box", "script fade SND_CHANNEL_BODY", "", -60).size() == 1);

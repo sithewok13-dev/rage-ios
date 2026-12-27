@@ -36,7 +36,13 @@ public:
             const std::string flags = self->fields.text("parms.soundShaderFlags");
             if (flags.find("SSF_GLOBAL") != std::string::npos) c.positioned = false;
             c.channel = "speaker", c.loop = e.value > 0;
-            e.text == "speaker on" ? start(game, c) : stop(game, c);
+            // Whatever else wants to play the music of the level goes the same way, so there is never more than one.
+            const bool on = e.text == "speaker on";
+            if (on ? c.sound.find("music/maps/") != std::string::npos : self->id == music_) {
+                music_ = on ? self->id : kNoEntity;
+                return game.levelMusic(c.sound, c.loop);
+            }
+            on ? start(game, c) : stop(game, c);
             // One that plays from the start has something else to end.
             if (!self->fields.boolean("waitForTrigger")) game.sound(SoundCue{SoundCue::Kind::EmitterStop, self->name, self->origin, true, 0, {}, false});
         } else if (after(e.text, "script sound ", channel)) {
@@ -45,7 +51,9 @@ public:
             c.sound.empty() ? stop(game, c) : start(game, c);
         } else if (after(e.text, "script fade ", channel)) {
             c.channel = channel == "SND_CHANNEL_ANY" ? "" : channel;
-            if (e.value <= kSilent) stop(game, c);
+            if (e.value > kSilent) return;
+            if (self->id == music_) music_ = kNoEntity, game.levelMusic({}, false);
+            stop(game, c);
         } else if (after(e.text, "script say", channel)) {
             if (e.text2.empty()) return;
             if (game.people()) game.people()->announce(game.world(), self->id, e.text2, channel.empty() ? channel : channel.substr(1));
@@ -53,7 +61,10 @@ public:
         } else if (e.text == "script pose" && game.people()) {
             game.people()->sendTo(self->id, e.text2);
         } else if ((e.text == "script color" || e.text == "script light") && self->className == "idLight") {
-            Lamp& l = lamps_[self->id];
+            const auto [it, fresh] = lamps_.try_emplace(self->id);
+            Lamp& l = it->second;
+            const auto part = [&](const char* name) { return float(self->fields.number(name, 1)); };
+            if (fresh) l.colour = {part("lightColor.r"), part("lightColor.g"), part("lightColor.b")};
             if (e.text == "script light") l.on = e.value > 0;
             else if (std::sscanf(e.text2.c_str(), "%f %f %f", &l.colour.x, &l.colour.y, &l.colour.z) == 3) l.on = true;
         }
@@ -76,12 +87,15 @@ public:
             if (!(lengthSq(side) > 0.5f)) continue;
             const float size = clampf(flat ? radius * 2.6f : radius * 1.6f, 8, 400);
             const Vec3 at = e->origin + Vec3{0, 0, flat ? 4.0f : 0.0f};
+            // Whoever stands in its light sees what it shines on, not a disc across the whole picture.
+            const float away = flat ? 1 : clampf(length(at - eye) / size * 2 - 1, 0, 1);
+            if (!(away > 0)) continue;
             Mat4 m;
             for (int i = 0; i < 3; ++i) {
                 const float *a = &ahead.x, *s = &side.x, *u = &up.x, *p = &at.x;
                 m.m[i] = a[i], m.m[4 + i] = s[i] * size, m.m[8 + i] = u[i] * size, m.m[12 + i] = p[i];
             }
-            frame.add(glow, m).tint = {c.x, c.y, c.z, flat ? 0.55f : 0.9f};
+            frame.add(glow, m).tint = {c.x, c.y, c.z, flat ? 0.55f : 0.9f * away};
         }
     }
 
@@ -99,6 +113,7 @@ private:
     }
 
     std::map<EntityId, Lamp> lamps_;
+    EntityId music_ = kNoEntity;  // the loudspeaker that has the music of the level
 };
 
 }  // namespace

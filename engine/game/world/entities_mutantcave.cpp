@@ -130,26 +130,6 @@ class FuseBoxScript : public EntityLogic {
     bool blown_ = false;
 };
 
-// set_music_level_1 to 3, and the calmest from the start of the job. Whoever plays the music goes by the calls of
-// functions of this name, see the power plant.
-class MusicScript : public EntityLogic {
-public:
-    explicit MusicScript(int level) : level_(level) {}
-    void called(World& world, Entity& self, EntityId) override { play(world, self, level_); }
-
-protected:
-    static void play(World& world, const Entity& self, int level) { world.emit(Type::ScriptCall, self.id, world.player(), "music_level_" + std::to_string(level)); }
-    int level_;
-};
-class FirstMusic : public MusicScript {
-public:
-    FirstMusic() : MusicScript(1) {}
-    void start(World& world, Entity& self) override {
-        if (world.layerOn("lay/job/mutant/stopthem")) world.afterScript(self, 0.25, 0, kNoEntity);
-    }
-    void timer(World& world, Entity& self, int, EntityId) override { play(world, self, level_); }
-};
-
 }  // namespace
 
 const Entity* nextForCharges(World& world, Vec3 from) {
@@ -202,8 +182,6 @@ void registerMutantCaveClasses(World& world) {
     world.registerClass("idProp_Explosive", [] { return std::make_unique<ChargeLogic>(); });
     world.registerClass("idProp_ExplosivePlunger", [] { return std::make_unique<PlungerLogic>(); });
     world.registerScript("electric_box", [] { return std::make_unique<FuseBoxScript>(); }, kCave);
-    world.registerScript("main", [] { return std::make_unique<FirstMusic>(); }, kCave);
-    for (int level = 1; level <= 3; ++level) world.registerScript("set_music_level_" + std::to_string(level), [=] { return std::make_unique<MusicScript>(level); }, kCave);
 }
 
 }  // namespace rage::game
