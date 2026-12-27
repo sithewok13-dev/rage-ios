@@ -211,6 +211,7 @@ public:
     Phase phase() const { return phase_; }
     GameView view() const;
     HudState hud() const;
+    bool telling() const;  // whether a message is over the picture, or somebody's words
     void draw(DynamicFrame& frame);
     std::vector<SoundCue> takeSounds() { return std::exchange(sounds_, {}); }
     std::vector<std::string> takeLog() { return std::exchange(log_, {}); }
