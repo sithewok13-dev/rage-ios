@@ -689,7 +689,28 @@ std::string Story::followed() const {
     return canFollow(job) ? job : "";
 }
 
+bool Story::overHere() const {
+    bool done = false;
+    for (const auto& [name, state] : jobs_.states()) {
+        const Field* job = state == JobState::None ? nullptr : decls_.find("job", name);
+        if (!job || !mapsOf(*job).count(map_)) continue;
+        if (state != JobState::Completed || job->text("edit.jobType").compare(0, 16, "JOBTYPE_OPTIONAL") != 0) return false;
+        done = true;
+    }
+    return done;
+}
+
+// The main story may only have a mark in some other level. Whoever is done with a side job then needs the way out.
 Objective Story::objective(World& world) {
+    Objective o = nextGoal(world);
+    if (!o.hasPlace && !isOpenCountry(map_) && overHere()) {
+        const Entity* out = wayOut(world, isOpenCountry);
+        placeIs(world, out ? out : wayOut(world, [&](const std::string& map) { return map != map_; }), o);
+    }
+    return o;
+}
+
+Objective Story::nextGoal(World& world) {
     Objective o;
     const auto there = [&](const Entity* e) { return placeIs(world, e, o); };
     const auto firstOf = [&](const Field& job, const char* key) {
