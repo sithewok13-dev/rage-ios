@@ -81,6 +81,7 @@ const char* kUsage =
     "  --knows-shields  the bot goes round who has a shield, or throws what bursts, before it has learnt that by falling\n"
     "  --person       the bot plays as slowly and unsteadily as somebody on a phone (guesses, see person.h), with the\n"
     "                 aim assist of the app; it is --able and --thrifty then, and gets up badly\n"
+    "  --falls-behind  he falls, once for each, right after something has shut near him, and must get on from where he is back\n"
     "  --ledger       for each level: the rounds he had, found, bought, used and has left\n"
     "  --deeds FILE   what counts for the achievements goes on from that file and back into it, as in the app\n"
     "  --thrifty      the bot changes weapon when one is empty, picks up what is near after a hunt, and gets its time back\n"
@@ -589,6 +590,41 @@ public:
         system.setReport(table.empty() ? nullptr : &fates[assets.map]);
     }
 
+    // --falls-behind: once for each thing of a level that shuts near him he falls soon after, until he is back at some earlier
+    // place. Whatever that is, he must get on from there.
+    bool fallsBehind = false;
+    std::map<std::string, std::set<std::string>> shutOnce;  // by level
+    std::set<EntityId> shutNow;
+    const void* shutIn = nullptr;
+    std::string shutBy;
+    double shutWhen = 0;
+    int shutFalls = 0;
+    Vec3 fellThere;
+    void fallBehind() {
+        std::set<EntityId> now;
+        World& w = game->world();
+        const auto shuts = [&](EntityId id, Vec3 at) {
+            now.insert(id);
+            const Entity* const e = w.get(id);
+            if (!e || shutIn != &w || shutNow.count(id) || !shutBy.empty() || length(at - game->playerFeet()) > 1500 || !shutOnce[assets.map].insert(e->name).second) return;
+            shutBy = e->name, shutWhen = time() + 3, shutFalls = 0;
+        };
+        for (const Aabb& b : game->solids().obstacles(Mover::Player))
+            if (const EntityId id = game->solids().ownerOf(b); id != kNoEntity) shuts(id, (b.min + b.max) * 0.5f);
+        for (const Entity& e : w.entities())
+            if (const auto* const d = e.present() ? dynamic_cast<const DoorLogic*>(e.logic.get()) : nullptr; d && d->state() == DoorLogic::State::Closed) shuts(e.id, e.origin);
+        if (shutIn != &w) shutBy.clear();
+        shutNow = std::move(now), shutIn = &w;
+        if (shutBy.empty() || time() < shutWhen || !game->playerAlive() || game->driving() || game->phase() != Game::Phase::Playing) return;
+        const Vec3 feet = game->playerFeet();
+        if (shutFalls > 0 && (length(feet - fellThere) > 60 || shutFalls > 4)) {
+            std::printf("%8.2f  %s shut: fell at %.0f %.0f %.0f, back at %.0f %.0f %.0f\n", time(), shutBy.c_str(), double(fellThere.x), double(fellThere.y), double(fellThere.z), double(feet.x), double(feet.y), double(feet.z));
+            return shutBy.clear();
+        }
+        ++shutFalls, fellThere = feet;
+        game->world().damage(w.player(), 1e6f, kNoEntity);
+    }
+
     // Seconds of this level, whatever --clock says.
     double time() const { return double(game->ticks() - uint64_t(options.clock) * kTicksPerSecond) / kTicksPerSecond; }
 
@@ -622,6 +658,7 @@ public:
         if (asks && steps % 7 == 0) askAll();
         if (ledger && steps % 6 == 0) account();
         if (alive && !game->playerAlive()) fell(), lies = true;
+        if (fallsBehind && steps % 30 == 0) fallBehind();
         if (lies && (game->playerAlive() || !game->rising())) (game->playerAlive() ? rises : deaths) += 1, lies = false;
         std::string error;
         if (campaign && !campaign->keeps() && tryWatch.step(*game) && !tryOver) tryOver = true, std::printf("%8.2f  what was tried is over\n", time());
@@ -904,6 +941,7 @@ int main(int argc, char** argv) {
         else if (o == "--person") s.person = s.able = s.thrifty = true, s.options.aimAssist = PhonePlayer().assist, s.defib = "badly";
         else if (o == "--knows-shields") s.knowsShields = true;
         else if (o == "--ledger") s.ledger = true;
+        else if (o == "--falls-behind") s.fallsBehind = true;
         else if (o == "--deeds") {
             s.deedsFile = next();
             std::ifstream in(s.deedsFile);
