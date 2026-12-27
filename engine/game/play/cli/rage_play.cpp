@@ -1140,7 +1140,8 @@ int main(int argc, char** argv) {
             }
             // Not again with an empty purse.
             const int money = have(kDollars);
-            if (money < spent + 60) continue;
+            // Out in the open the merchants are far away, and one gets lost on the way to them on foot.
+            if (money < spent + 60 || !s.game->assets().roads.empty()) continue;
             std::vector<std::string> more;
             for (const Entity& e : s.game->world().entities()) {
                 const std::string talks = e.fields.text("aiEditable.interactions.playerInteraction");
