@@ -39,7 +39,7 @@ Vec3 vector(const DeclNode& node) {
 }
 
 template <class T, class Match>
-const T* findIn(const std::vector<T>& list, Match&& match) {
+const T* findIn(const SharedEntries<T>& list, Match&& match) {
     auto it = std::find_if(list.begin(), list.end(), match);
     return it == list.end() ? nullptr : &*it;
 }
@@ -153,37 +153,46 @@ void inheritMd6Def(Md6Def& child, const Md6Def& parent) {
     if (!child.hasOffset) child.offset = parent.offset, child.hasOffset = parent.hasOffset;
     // Each search only looks at the child's own entries, not at the ones added here.
     const Md6Def own = child;
-    for (const AnimAlias& a : parent.aliases)
-        if (!own.alias(a.name)) child.aliases.push_back(a);
-    for (const AnimEvents& e : parent.events)
-        if (!own.eventsOf(e.anim)) child.events.push_back(e);
-    for (const JointTag& t : parent.tags)
-        if (!own.tag(t.prop, t.name)) child.tags.push_back(t);
-    for (const JointGroup& g : parent.groups)
-        if (!own.group(g.kind, g.name)) child.groups.push_back(g);
+    for (auto a = parent.aliases.begin(); a != parent.aliases.end(); ++a)
+        if (!own.alias(a->name)) child.aliases.push_back(a.shared());
+    for (auto e = parent.events.begin(); e != parent.events.end(); ++e)
+        if (!own.eventsOf(e->anim)) child.events.push_back(e.shared());
+    for (auto t = parent.tags.begin(); t != parent.tags.end(); ++t)
+        if (!own.tag(t->prop, t->name)) child.tags.push_back(t.shared());
+    for (auto g = parent.groups.begin(); g != parent.groups.end(); ++g)
+        if (!own.group(g->kind, g->name)) child.groups.push_back(g.shared());
 }
 
-bool loadMd6Def(const GameData& game, std::string_view name, Md6Def& out, std::string& error) {
+bool loadMd6Def(const GameData& game, std::string_view name, Md6Def& out, std::string& error, KnownMd6Defs* known) {
     out = Md6Def();
     std::string next(name);
     for (int depth = 0; !next.empty(); ++depth) {
         if (depth == 16) return error = "md6Def: inheritance does not end in " + std::string(name), false;
-        const GameData::Hit hit = game.find("md6Def", next);
-        if (!hit) return error = "md6Def not found: " + next, false;
-        std::vector<uint8_t> bytes;
-        Md6Def def;
-        if (!game.read(hit, bytes, error) || !parseMd6Def(std::string(bytes.begin(), bytes.end()), def, error)) {
-            error = next + ": " + error;
-            return false;
+        std::string key = next;
+        std::transform(key.begin(), key.end(), key.begin(), lower);
+        std::shared_ptr<const Md6Def> def;
+        if (const auto it = known ? known->find(key) : KnownMd6Defs::iterator(); known && it != known->end()) def = it->second;
+        else {
+            const GameData::Hit hit = game.find("md6Def", next);
+            if (!hit) return error = "md6Def not found: " + next, false;
+            std::vector<uint8_t> bytes;
+            const auto read = std::make_shared<Md6Def>();
+            if (!game.read(hit, bytes, error) || !parseMd6Def(std::string(bytes.begin(), bytes.end()), *read, error)) {
+                error = next + ": " + error;
+                return false;
+            }
+            def = read;
+            if (known) known->emplace(std::move(key), def);
         }
-        next = def.inherit;
+        next = def->inherit;
         if (depth == 0) {
-            out = std::move(def);
+            out = *def;
             out.name = std::string(name);
         } else {
-            inheritMd6Def(out, def);
+            inheritMd6Def(out, *def);
         }
     }
+    out.aliases.shrink_to_fit(), out.events.shrink_to_fit(), out.tags.shrink_to_fit(), out.groups.shrink_to_fit();
     return true;
 }
 

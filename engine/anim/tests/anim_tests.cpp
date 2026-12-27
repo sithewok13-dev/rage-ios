@@ -417,3 +417,17 @@ TEST(skins_replace_materials) {
 }
 
 int main() { return check::runAll(); }
+
+// Many characters have most of their events from the same parent: once in memory.
+TEST(what_is_inherited_is_shared) {
+    Md6Def parent, one, other;
+    std::string error;
+    CHECK(parseMd6Def("{\ninit {\nmesh \"a\"\n}\naliases {\nalias {\nname \"walk\"\nanim \"walk1\"\n}\nalias {\nname \"run\"\nanim \"run1\"\n}\n}\n}", parent, error));
+    one.aliases.push_back({"run", {"run2"}});
+    inheritMd6Def(one, parent), inheritMd6Def(other, parent);
+    CHECK(one.aliases.size() == 2 && other.aliases.size() == 2);
+    CHECK(one.alias("walk") == parent.alias("walk") && other.alias("walk") == parent.alias("walk"));
+    CHECK(one.alias("run")->anims[0] == "run2" && other.alias("RUN")->anims[0] == "run1");
+    const Md6Def copy = one;
+    CHECK(copy.alias("run") == one.alias("run"));
+}
