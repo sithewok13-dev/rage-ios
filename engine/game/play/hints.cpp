@@ -37,7 +37,7 @@ const struct {
     {Control::Crouch, "the crouch button", "B"},
     {Control::Sprint, "the stick all the way forward", "the left stick"},
     {Control::Weapon, "the weapon button", "the right shoulder button"},
-    {Control::Ammo, "the ammunition button", "D-pad left"},
+    {Control::Ammo, "the ammo button", "D-pad left"},
     {Control::Scope, "the scope button", "D-pad left"},
     {Control::Bandage, "the bandage button", "D-pad up"},
     {Control::Throw, "the throw button", "the left shoulder button"},
@@ -69,16 +69,16 @@ const struct {
     const char* name;
     const char *touch, *pad;
 } kOwn[] = {
-    {"new/minimap", "The arrow at the top shows the way to where you have to go.", "The arrow at the top shows the way to where you have to go."},
+    {"new/minimap", "Follow the arrow at the top. It shows the way.", "Follow the arrow at the top. It shows the way."},
     {"new/fps/weap_switch", "Press the weapon button for the next weapon, or hold it to choose one.", "Press the right shoulder button for the next weapon."},
     {"new/fps/sprint", "Push the stick all the way forward to run.", "Press the left stick to run."},
-    {"new/fps/sneak", "Behind low walls enemies do not see you while you crouch. The crouch button gets you down.", "Behind low walls enemies do not see you while you crouch. B gets you down."},
+    {"new/fps/sneak", "Crouch behind low walls, and enemies do not see you. Press the crouch button.", "Crouch behind low walls, and enemies do not see you. Press B."},
     {"new/fps/zoom", "Press the aim button to aim. Press it again to stop.", ""},
     {"new/fps/bandage", "Press the bandage button to use a bandage.", "Press D-pad up to use a bandage."},
-    {"new/fps/grenade", "Press the throw button to throw a grenade. The small button beside it takes something else to throw.", "Press the left shoulder button to throw a grenade. D-pad right takes something else to throw."},
-    {"wl1/hagar/post_wingstick", "You have wingsticks now. The throw button throws one, and vendors have more of them.", "You have wingsticks now. The left shoulder button throws one, and vendors have more of them."},
-    {"wl1/outrigger/ammo_types", "There is a stronger kind of rounds for your pistol now. The ammunition button changes from one kind to the other.", "There is a stronger kind of rounds for your pistol now. D-pad left changes from one kind to the other."},
-    {"wl1/sniper/first", "The sniper rifle reaches enemies who are far away. The scope button looks even closer while you aim.", "The sniper rifle reaches enemies who are far away. D-pad left looks even closer while you aim."},
+    {"new/fps/grenade", "Press the throw button to throw a grenade. With the small button beside it you choose what to throw.", "Press the left shoulder button to throw a grenade. With D-pad right you choose what to throw."},
+    {"wl1/hagar/post_wingstick", "You have wingsticks now. The throw button throws one. Shops sell more.", "You have wingsticks now. The left shoulder button throws one. Shops sell more."},
+    {"wl1/outrigger/ammo_types", "There is stronger ammo for your pistol now. The ammo button changes from one kind to the other.", "There is stronger ammo for your pistol now. D-pad left changes from one kind to the other."},
+    {"wl1/sniper/first", "The sniper rifle reaches enemies who are far away. While you aim, the scope button zooms in.", "The sniper rifle reaches enemies who are far away. While you aim, D-pad left zooms in."},
 };
 // To save early and often, when the app does it by itself; a question that the settings answer; a shop on the internet.
 constexpr const char* kNotOurs[] = {"wl1/ghost/save", "wl1/intro/invert_question", "wl1/sewer_dlc"};
@@ -211,7 +211,7 @@ private:
             const std::vector<Inventory::Weapon> all = g.inventory().weapons();
             Hint h;
             h.name = kPrisonHint, h.walking = true, h.seconds = 14;
-            h.touch = "Most of the rounds in the prison fit the Authority machine gun. The shop in Wellspring sells one";
+            h.touch = "Most of the ammo in the prison is for the Authority machine gun. The shop in Wellspring sells one";
             if (Goods gun; g.assets().decls && readGoods(*g.assets().decls, kPrisonGun, gun) && gun.price > 0) h.touch += " for " + std::to_string(gun.price) + " dollars";
             h.pad = h.touch += ".";
             if (std::none_of(all.begin(), all.end(), [](const Inventory::Weapon& w) { return sameName(w.name, kPrisonGun); })) want(g, std::move(h));

@@ -15,6 +15,7 @@
 // Everything is for one thread, except that levels may load on another in the meantime.
 #pragma once
 #include <memory>
+#include <mutex>
 
 #include "engine/game/play/game.h"
 #include "engine/game/play/tryout.h"
@@ -68,7 +69,14 @@ public:
     void leave(Game& game);
     // After leave(), before the next level is there: a save that goes on where that one is entered. Loading takes the
     // most memory, so it may be the last thing the program does.
+    // Beside the save it is kept by the next write() as the start of that level, for whoever gets stuck there: see
+    // story/save_history.h. newGame() does the same for the first level.
     std::vector<uint8_t> pack();
+    // Goes on with that earlier save or entrance, and makes it the last save: whoever dies next, or closes the app, must not
+    // end up again where they wanted to get away from. What was the last save is kept as the newest of the earlier ones.
+    bool goBack(const std::string& from, std::string& error);
+    // The files of the start of this level and of the one before it; empty where there is none.
+    std::vector<std::string> entranceFiles() const;
 
     // For loadGameAssets: what map() has to be loaded with besides its own things.
     CarWishes carWishes() const { return game::carWishes(*decls_, *story_); }
@@ -92,6 +100,17 @@ public:
     static std::string missingText(const std::string& map, const std::string& file);
 
 private:
+    // Not on the disk yet. Written by the thread that plays, read by the one that saves.
+    struct Entered {
+        std::vector<uint8_t> packed;
+        Entrance is;
+    };
+    void entered(const std::vector<uint8_t>& packed);
+    std::shared_ptr<const Entered> waiting() const;
+    void forgetEntered(const std::shared_ptr<const Entered>& which) const;
+    mutable std::mutex enteredMutex_;
+    mutable std::shared_ptr<const Entered> entered_;
+
     std::string gameDir_, saveFile_, tried_;
     std::shared_ptr<GameData> game_;  // its own, so that a level can load meanwhile
     std::shared_ptr<DeclLibrary> decls_;

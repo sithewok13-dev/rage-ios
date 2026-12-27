@@ -65,6 +65,7 @@ Files goods() {
     f["playerarmorupgrade/playerarmorupgrade/two"] = "{ edit = { price = 500; itemUse = \"INVENTORY_USE_BUYABLE\"; protectionPercent = 10; } }";
     f["vehicleupgrade/inventory/vehicleupgrades/gun"] =
         "{ edit = { displayName = \"#cargun\"; price = 10; giveItemsOnRecieveWithCount = { num = 1; item[0] = { item = \"ammo/plain\"; count = 40; } } } }";
+    f["vehicleupgrade/inventory/vehicleupgrades/paint"] = "{ edit = { displayName = \"#paint\"; } }";
     f["inventoryitem/inventory/jobitems/letter"] = "{ edit = { displayName = \"#letter\"; sellPrice = 9; itemUse = \"INVENTORY_USE_JOB\"; } }";
     f["job/jobs/errand"] = "{ edit = { jobNameId = \"#errand\"; } }";
     return f;
@@ -83,7 +84,7 @@ const char* const kMerchant =
     " item[0] = { description = \"base\"; merchantInventoryList = { num = 4; item[0] = \"ammo/plain\"; item[1] = \"weapon/pistol\"; item[2] = \"inventory/ingredients/wire\"; item[3] = \"inventory/recipes/thing\"; } }"
     " item[1] = { merchantTestCondition = { condition = \"MERCHANTCONDITION_PLAYERINVENTORY\"; testInventory = \"weapon/pistol\"; } additionalMerchantConditions = { num = 1; item[0] = { condition = "
     "\"MERCHANTCONDITION_JOB_READY\"; jobDecl = \"jobs/errand\"; } } merchantInventoryList = { num = 2; item[0] = \"ammo/fine\"; item[1] = \"ammo/plain\"; } }"
-    " item[2] = { merchantTestCondition = { condition = \"MERCHANTCONDITION_NOTININVENTORY\"; testInventory = \"weapon/pistol\"; } merchantInventoryList = { num = 1; item[0] = \"inventory/vehicleupgrades/gun\"; } }"
+    " item[2] = { merchantTestCondition = { condition = \"MERCHANTCONDITION_NOTININVENTORY\"; testInventory = \"weapon/pistol\"; } merchantInventoryList = { num = 2; item[0] = \"inventory/vehicleupgrades/gun\"; item[1] = \"inventory/vehicleupgrades/paint\"; } }"
     " item[3] = { merchantTestCondition = { condition = \"MERCHANTCONDITION_SOMETHING_ELSE\"; } merchantInventoryList = { num = 1; item[0] = \"playerarmorupgrade/one\"; } } } } }\n";
 
 Merchant merchant() {
@@ -123,7 +124,7 @@ TEST(town_shop_stock_follows_jobs_and_things) {
     const Merchant m = merchant();
     CHECK(m.lists.size() == 4 && !m.vehicles);
     const auto stock = [&] { return stockOf(m, jobs, bag.purse()); };
-    CHECK(stock().size() == 5 && stock().back() == "inventory/vehicleupgrades/gun");
+    CHECK(stock().size() == 6 && stock()[4] == "inventory/vehicleupgrades/gun");
     bag.things["weapon/pistol"] = 1;
     CHECK(stock().size() == 4);
     jobs.restore({{"jobs/errand", JobState::Accepted}}, {});
@@ -165,6 +166,9 @@ TEST(town_shop_buys_and_sells) {
     CHECK(!shop.buy("inventory/recipes/thing"));
     // Parts for vehicles cost certificates.
     CHECK(offerOf(shop.buying(), "inventory/vehicleupgrades/gun")->money == kCertificates && !shop.buy("inventory/vehicleupgrades/gun"));
+    // Another paint has no price in the data, and costs nothing.
+    CHECK(offerOf(shop.buying(), "inventory/vehicleupgrades/paint")->cost == 0 && shop.buy("inventory/vehicleupgrades/paint") && bag.things[kCertificates] == 0 && bag.things[kDollars] == 41);
+    CHECK(!shop.buy("inventory/vehicleupgrades/paint"));  // once
     bag.things[kCertificates] = 12;
     bag.things["ammo/plain"] = 0;
     CHECK(shop.buy("inventory/vehicleupgrades/gun") && bag.things[kCertificates] == 2 && bag.things["ammo/plain"] == 40 && bag.things[kDollars] == 41);
@@ -429,6 +433,16 @@ TEST(town_shop_tells_about_what_one_has) {
     CHECK(p.find("weapon/pistol")->chosen && !p.find("weapon/pistol")->enabled && p.find("note") && !p.find("do buy")->enabled);
     s->press("do buy");
     CHECK(bag.things[kDollars] == 1000 && bag.things["ammo/plain"] == 0);
+    // And what comes along with it.
+    bag.things.erase("weapon/pistol");
+    const auto fresh = makeShopScreen(d, jobs, merchant(), bag.purse(), show, "");
+    const auto told = [&](const char* item, const char* what) {
+        fresh->page(kPhone);
+        fresh->press(item);
+        const Page q = fresh->page(kPhone);
+        return std::any_of(q.widgets.begin(), q.widgets.end(), [&](const Widget& w) { return w.text.find(what) != std::string::npos || w.detail.find(what) != std::string::npos; });
+    };
+    CHECK(told("inventory/vehicleupgrades/gun", "Comes with") && !told("ammo/plain", "Comes with"));
 }
 
 TEST(town_empty_shop_screen) {
@@ -447,7 +461,7 @@ TEST(town_work_screen) {
     Bag bag;
     bag.things["inventory/recipes/thing"] = 1, bag.things["inventory/ingredients/rag"] = 2, bag.things["inventory/ingredients/wire"] = 1, bag.things["inventory/ingredients/pliers"] = 1;
     Uses u;
-    u.usable = [](const std::string& i) { return i == "deployable/thing" ? "Put it up" : ""; };
+    u.usable = [](const std::string& i) { return i == "deployable/thing" ? "Set it up" : ""; };
     std::string used;
     u.use = [&](const std::string& i) { return used = i, true; };
     const auto s = makeWorkScreen(d, bag.purse(), show, u);
@@ -746,7 +760,7 @@ TEST(town_turret_guards_and_comes_back) {
     t.run(0.3);
     CHECK(!t.game->useItem("deployable/thing"));
     t.game->give("deployable/thing", 1, true);
-    CHECK(t.game->usable("deployable/thing") == "Put it up" && t.game->useItem("deployable/thing"));
+    CHECK(t.game->usable("deployable/thing") == "Set it up" && t.game->useItem("deployable/thing"));
     CHECK(t.game->inventory().count("deployable/thing") == 0);
     t.run(6);
     CHECK(t.game->bandits().size() == 1);

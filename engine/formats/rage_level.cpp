@@ -250,7 +250,8 @@ private:
                 if (!image || state.blend == SurfaceBlend::Other) break;
                 // A light without a picture, meant for the glow around bright things: here it would be a white board.
                 if (forSprites && stage && *stage == "softparticleaddemissive") break;
-                look.material = imageMaterial(name, *image, state.blend, state.alphaTest, m.twoSided, sky, 0, stage && stage->find("noalpha") != std::string::npos);
+                look.material = imageMaterial(name, *image, state.blend, state.alphaTest, m.twoSided, sky, 0, stage && stage->find("noalpha") != std::string::npos,
+                                              forSprites && stage && (*stage == "decalfilter" || *stage == "decalblend" || *stage == "decaladd"));
                 if (look.material == kNone) break;
                 Material& made = scene_.materials[look.material];
                 if (stage && startsWith(*stage, "eyehighquality")) made.unlit = false;  // they do not shine by themselves
@@ -308,7 +309,7 @@ private:
 
     // An unlit material showing one image, or kNone.
     uint32_t imageMaterial(const std::string& name, const std::string& image, SurfaceBlend blend, bool alphaTest,
-                           bool twoSided, bool sky, uint32_t face = 0, bool ignoresAlpha = false) {
+                           bool twoSided, bool sky, uint32_t face = 0, bool ignoresAlpha = false, bool round = false) {
         Material m;
         m.name = name;
         m.unlit = true, m.sky = sky;
@@ -317,9 +318,9 @@ private:
         if (m.filter) blend = ignoresAlpha || blend == SurfaceBlend::Multiply ? SurfaceBlend::Add : SurfaceBlend::Alpha;
         else if (blend == SurfaceBlend::Add || blend == SurfaceBlend::AddAlpha) m.glow = 1;
         m.alphaMode = blend != SurfaceBlend::Opaque ? AlphaMode::Blend : alphaTest ? AlphaMode::Mask : AlphaMode::Opaque;
-        const auto key = std::make_pair(image, int(blend) + 16 * int(face) + (forSprites ? 1024 : 0));
+        const auto key = std::make_pair(image, int(blend) + 16 * int(face) + (forSprites ? 1024 : 0) + (round ? 2048 : 0));
         auto it = textures_.find(key);
-        if (it == textures_.end()) it = textures_.emplace(key, loadImage(image, blend, alphaTest, sky, face)).first;
+        if (it == textures_.end()) it = textures_.emplace(key, loadImage(image, blend, alphaTest, sky, face, round)).first;
         if (it->second == kNone) {
             ++report_.missingTextures;
             if (blend != SurfaceBlend::Opaque) return kNone;
@@ -430,7 +431,8 @@ private:
         return v;
     }
 
-    uint32_t loadImage(const std::string& name, SurfaceBlend blend, bool alphaTest, bool sky, uint32_t face) {
+    // `round`: what explosions and bullets leave behind. The game lets it end in a circle, whatever the picture has in its corners.
+    uint32_t loadImage(const std::string& name, SurfaceBlend blend, bool alphaTest, bool sky, uint32_t face, bool round) {
         const std::string wanted = normalizeImageName(name);
         Texture t;
         BImage image;
@@ -456,7 +458,7 @@ private:
             const BImageLevel* base = image.find(skip, face);
             if (!base) return kNone;
             w = base->width, h = base->height;
-            const bool plain = blend == SurfaceBlend::Opaque || blend == SurfaceBlend::Alpha || blend == SurfaceBlend::AddAlpha;
+            const bool plain = !round && (blend == SurfaceBlend::Opaque || blend == SurfaceBlend::Alpha || blend == SurfaceBlend::AddAlpha);
             if (plain && image.blockCompressed() && image.encoding() == BImageEncoding::Color && w % 4 == 0 && h % 4 == 0) {
                 t.format = image.format == BImageFormat::BC1 ? TextureFormat::BC1 : TextureFormat::BC3;
                 t.width = w, t.height = h;
@@ -498,6 +500,10 @@ private:
                 }
                 default: break;
             }
+        }
+        for (size_t i = 0; i + 3 < px.size() && round; i += 4) {
+            const float x = (float(i / 4 % w) + 0.5f) * 2 / float(w) - 1, y = (float(i / 4 / w) + 0.5f) * 2 / float(h) - 1, d = std::min(1.0f, (x * x + y * y) * (x * x + y * y) * 1.25f);  // nothing at the rim
+            px[i + 3] = uint8_t(float(px[i + 3]) * std::max(0.0f, 1 - d * d) + 0.5f);
         }
         t = makeTextureRGBA8("", w, h, std::move(px));
         if (w % 4 == 0 && h % 4 == 0 && formats_ != BlockFormats::None)
@@ -977,6 +983,9 @@ size_t addPlants(const FoliageFile& file, const std::vector<Vec4>& rects, uint32
 std::string levelTitle(const std::string& map) {
     const size_t slash = map.rfind('/');
     std::string t = slash == std::string::npos ? map : map.substr(slash + 1);
+    // Words that are written together.
+    for (const char* second : {"city", "cave", "canyon", "bomb", "base"})
+        if (const size_t at = t.find(second); at != std::string::npos && at > 0 && t[at - 1] != '_') t.insert(at, 1, '_');
     for (size_t i = t.size(); i-- > 1;)  // "deadcity1" to "deadcity 1"
         if (t[i] >= '0' && t[i] <= '9' && t[i - 1] >= 'a' && t[i - 1] <= 'z') t.insert(i, 1, ' ');
     bool start = true;
@@ -985,6 +994,8 @@ std::string levelTitle(const std::string& map) {
         if (start && c >= 'a' && c <= 'z') c = char(c - 'a' + 'A');
         start = c == ' ';
     }
+    for (const auto& [from, to] : {std::pair{"Rc ", "RC "}, std::pair{" Tv", " TV"}})
+        if (const size_t at = t.find(from); at != std::string::npos) t.replace(at, 3, to);
     return t;
 }
 

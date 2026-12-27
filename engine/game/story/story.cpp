@@ -32,7 +32,7 @@ const Field* itemDecl(DeclLibrary& decls, const std::string& name) {
     return nullptr;
 }
 
-const char* const kVisit = "visit", *const kFollowed = "followed";  // among the extras
+const char* const kVisit = "visit", *const kFollowed = "followed", *const kEntered = "entrances";  // among the extras
 
 int countOf(const Field& f) { return int(clampf(float(f.number("count", 1)), 0, 1e6f)); }
 
@@ -625,12 +625,12 @@ bool placeIs(const World& world, const Entity* e, Objective& o) {
         if (s.className == "idPlayerStart" && s.origin.z > box.min.z && s.origin.z < box.max.z && std::fabs(s.origin.x - o.place.x) < 80 && std::fabs(s.origin.y - o.place.y) < 80) return o.place.z = s.origin.z, true;
     return true;
 }
-// The way out that a mere mark hangs above.
-const Entity* wayOutUnder(const World& world, const Entity& mark) {
+// The way out that a mere mark hangs above, or before which one comes back.
+const Entity* wayOutUnder(const World& world, const Entity& mark, bool back = false) {
     const Entity* best = nullptr;
     float least = 350;
     for (const Entity& e : world.entities())
-        if (mark.className == "idEntity" && e.className == "idVolume_ShowGui_Leveltransition" && e.present() && e.clipBounds.valid())
+        if ((mark.className == "idEntity" || (back && mark.className == "idPlayerStart")) && e.className == "idVolume_ShowGui_Leveltransition" && e.present() && e.clipBounds.valid())
             if (const float far = length(e.clipBounds.center() - mark.origin); far < least) best = &e, least = far;
     return best;
 }
@@ -673,6 +673,10 @@ const Field* Story::silentOf(const std::string& job) const {
     const std::string type = d->text("edit.jobType");
     // The main story leads on by itself.
     if (type != "JOBTYPE_OPTIONAL_POSTED" && type != "JOBTYPE_OPTIONAL" && type != "JOBTYPE_REPEATING" && type != "JOBTYPE_SIMPLE") return nullptr;
+    // Where somebody only has to be talked to he comes before any mark, see personOf.
+    const std::vector<const Field*> asks = d->list("edit.completion");
+    if (type == "JOBTYPE_SIMPLE" && s == JobState::Accepted && !d->text("edit.completeNPCName").empty() && !asks.empty() &&
+        std::all_of(asks.begin(), asks.end(), [](const Field* c) { return c->text("completion") == "JOBCOMPLETE_JUSTDISPLAY"; })) return nullptr;
     // One that is done ends with whoever it names, a mark on the map or not.
     if (s == JobState::ReadyToTurnIn && !d->text("edit.completeNPCName").empty()) return d;
     return d->names(s == JobState::Accepted ? "edit.acceptedMiniMapTravelEnt" : "edit.readyToTurnInMiniMapCompletionEnt").empty() ? nullptr : d;
@@ -895,7 +899,7 @@ Objective Story::nextGoal(World& world) {
         };
         if (onlyTalk && there(here())) return o;
         if (firstOf(*job, marks)) {
-            if (const Entity* mark = world.get(o.entity)) there(wayOutUnder(world, *mark));
+            if (const Entity* mark = world.get(o.entity)) there(wayOutUnder(world, *mark, true));
             return o;
         }
         // Without a mark he is where the job is from: "jobs/land/town/name" is one of the level "game/land/town".
@@ -1428,6 +1432,48 @@ std::vector<uint8_t> Story::save(int64_t now) {
     keepTrip();
     state(io);
     return std::move(io.bytes());
+}
+
+std::vector<uint8_t> Story::enter(int64_t now, bool* fresh) {
+    std::vector<Entrance> all = entrances();
+    const bool is = !visit_ && (all.empty() || all[0].map != map_);
+    if (fresh) *fresh = is;
+    if (is) {
+        all.insert(all.begin(), {map_, playSeconds_, now});
+        if (all.size() > kEntrances) all.resize(kEntrances);
+        StateIo io;
+        for (Entrance& e : all) io.io(e.map), io.io(e.playSeconds), io.io(e.savedAt);
+        extras_[kEntered] = std::move(io.bytes());
+    }
+    return save(now);
+}
+
+std::vector<Entrance> Story::entrances() const {
+    std::vector<Entrance> all;
+    const auto it = extras_.find(kEntered);
+    if (it == extras_.end()) return all;
+    StateIo io(it->second);
+    while (io.left() && all.size() < kEntrances) {
+        Entrance e;
+        io.io(e.map), io.io(e.playSeconds), io.io(e.savedAt);
+        if (io.failed()) break;
+        all.push_back(std::move(e));
+    }
+    return all;
+}
+
+void Story::forgetEntrances() { extras_.erase(kEntered); }
+
+std::vector<Entrance> Story::readEntrances(const std::vector<uint8_t>& bytes) {
+    StateIo io(bytes);
+    SaveInfo info;
+    bool newer = false;
+    infoState(io, info, newer);
+    if (io.failed()) return {};
+    DeclLibrary none;
+    Story story(none);
+    story.state(io);
+    return io.failed() ? std::vector<Entrance>() : story.entrances();
 }
 
 bool Story::load(const std::vector<uint8_t>& bytes, std::string& error) {

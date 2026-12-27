@@ -29,6 +29,8 @@ public:
     void animate(const Vehicle& v, float alpha, std::vector<JointMatrix>& joints) const;
     // A tag such as "exhaustflame_left" in the world. False if the model has none.
     bool tag(const Vehicle& v, float alpha, std::string_view name, RigidTransform& out) const;
+    // Whether a joint has a part of the body on it.
+    bool carries(int joint) const { return joint >= 0 && size_t(joint) < carries_.size() && carries_[size_t(joint)]; }
     const AnimatedModel& body() const { return body_; }
     // Of the scene it is bound to: how bright dust in the air is there, linear and 1 in full daylight.
     Vec3 brightness(Vec3 at) const;
@@ -45,6 +47,8 @@ private:
     std::shared_ptr<const LightField> light_;
     uint32_t bodyId_ = kNone, driverId_ = kNone;
     std::vector<JointMatrix> bind_, locals_;  // model space; relative to the parent
+    std::vector<int> bare_;                   // joints of what is not on this vehicle
+    std::vector<bool> carries_;               // whether anything of the body hangs on a joint
     std::vector<WheelJoints> wheels_;
     int steering_ = -1;
     std::string seat_;

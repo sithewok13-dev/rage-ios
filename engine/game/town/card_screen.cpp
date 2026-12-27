@@ -238,9 +238,9 @@ private:
     // What the card does, in a few words.
     std::string about(const CardDef& c) const {
         std::string s;
-        if (c.explosive()) s = "Goes off when it is laid out.";
-        else if (c.vehicle()) s = "Draws the shots of the other side. Does not attack.";
-        else if (c.heal > 0) s = "Mends another card instead of attacking.";
+        if (c.explosive()) s = "Explodes when it is played.";
+        else if (c.vehicle()) s = "The other side shoots at it first. Does not attack.";
+        else if (c.heal > 0) s = "Heals another card. Does not attack.";
         else if (c.attack == CardDef::Attack::Across) s = "Hits the card opposite.";
         else if (c.attack == CardDef::Attack::Choose) s = "Hits any card, but vehicles first.";
         else if (c.attack == CardDef::Attack::All) s = "Hits all cards of the other side.";
@@ -432,7 +432,7 @@ private:
             const CardDef& c = *table_.at(kMe, acting).card;
             const bool heals = c.heal > 0, aims = !first.empty();
             head = words(c.title);
-            more = !aims ? "It can reach nobody. Take cover." : heals ? "Choose whom it mends." : c.attack == CardDef::Attack::Choose ? "Choose whom it hits." : "Choose the card it hits.";
+            more = !aims ? "It can reach nobody. Take cover." : heals ? "Choose the card it heals." : c.attack == CardDef::Attack::Choose ? "Choose the card it hits." : "Choose the card it hits.";
             if (const std::string note = words(c.note); !note.empty()) more += "\n" + note;
         } else {
             const int whose = now ? now->side : kThem;

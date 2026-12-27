@@ -459,7 +459,7 @@ void Game::stepStory(const GameInput& in) {
         if (carWedged_ && driving() && v.looked()) carWedged_ = false, readyCar(true);
     }
     // Nobody should stand about in a new level without an arrow for long.
-    if (!looks) floorWay_.step(motion_.feet, wayKnown_ ? kSearch : kSearchLost);
+    if (!looks) floorWay_.step(motion_.feet, wayKnown_ ? kSearch : kSearchLost), lastStretch_.step(motion_.feet, kSearch);
     tellNews();
 }
 
@@ -500,7 +500,7 @@ void Game::findWay() {
     if (const std::string who = o.personKey.empty() ? "" : assets_.strings.get(o.personKey); !who.empty()) objective_ = "Talk to " + who;
     const bool wantedCar = std::exchange(wayToCar_, false);
     wayKnown_ = o.hasPlace;
-    if (!o.hasPlace) return floorWay_.clear(), guide_.clear();
+    if (!o.hasPlace) return floorWay_.clear(), lastStretch_.clear(), guide_.clear();
     // Halfway up a ladder there is no floor to look for a way from: the one that leads up it holds.
     if (climbing_ && assets_.roads.empty() && guide_.known() && wayFor_ == o.entity && lengthSq(wayForPlace_ - o.place) < 1)
         if (const Vec3 on = guide_.ahead(motion_.feet, 0); lengthSq(on - motion_.feet) < kOnLadder * kOnLadder) {
@@ -619,7 +619,8 @@ void Game::findWay() {
     wayNone_ = wayNone_ && assets_.roads.empty() && !driving() && !guide_.known();
     const Entity* const trap = wayNone_ ? carriedTo(wayTo_) : nullptr;
     if (trap) way_ = wayTo_ = trap->clipBounds.center(), plan();
-    if (openGround()) wayOut_.clear(), guide_.follow({motion_.feet, wayTo_}, ground);
+    if (straightOn()) wayOut_.clear(), guide_.follow({motion_.feet, wayTo_}, ground);
+    else if (const std::vector<Vec3> over = overLand(); over.size() > 1) wayOut_.clear(), guide_.follow(over, ground);
     else if (leaveShed()) planPast({}, &wayOut_.back()), guide_.begin(motion_.feet, wayOut_, ground);
     if (assets_.roads.empty() && !driving()) lookForGates(narrow);
     if (assets_.roads.empty() && !driving()) {
@@ -1929,6 +1930,24 @@ bool Game::openGround() const {
     return std::fabs(before.z - wayTo_.z) <= kLevelWith;
 }
 
+// If it is not free after all a few steps on, it is not tried again from there: else the arrow leads to and fro between two places.
+bool Game::straightOn() {
+    if (lengthSq(wayTo_ - straightTo_) > 1) straightTo_ = wayTo_, straight_ = notStraight_ = false;
+    if (notStraight_ && lengthSq(motion_.feet - notFrom_) < 400 * 400) return false;
+    const bool open = openGround();
+    if (straight_ && !open && !driving()) notStraight_ = true, notFrom_ = motion_.feet;
+    return straight_ = open;
+}
+
+// To a door on a slope that no road and no path leads to, see last_stretch.h.
+std::vector<Vec3> Game::overLand() {
+    if (driving() || wayToCar_ || assets_.roads.empty() || !playerAlive()) return {};
+    const bool was = lastStretch_.needed();
+    std::vector<Vec3> way = lastStretch_.look(assets_.solids, solids_.get(), [this](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }, guide_.line(), motion_.feet, wayTo_, world_->passages());
+    if (!was && lastStretch_.needed()) log("nothing leads straight there: looks for a way over the ground");
+    return way;
+}
+
 // Out of a trailer or round a rock first, see way_out.h. False if there is no need or no way.
 // Everything that was found out while the player went about here, and that a saved game does not hold either.
 void Game::watchArrow() {
@@ -1936,7 +1955,7 @@ void Game::watchArrow() {
     missCar();
     if (!sway_.look(motion_.feet, way_, wayForPlace_, length(wish_) > 0.3f)) return;
     log("the arrow points to and fro: looks afresh");
-    staysShut_.forget(), floorWay_.clear(), guide_.clear();
+    staysShut_.forget(), floorWay_.clear(), lastStretch_.clear(), guide_.clear();
     bars_.clear(), behind_.clear(), carShut_.clear();
     wayDoor_ = wayBlocked_ = wayKey_ = wayNoCar_ = kNoEntity;
     wayShort_ = wayNone_ = false;
@@ -2072,6 +2091,7 @@ void Game::warnOfMissing() {
 void Game::tellNews() {
     warnOfMissing();
     using Kind = Notice::Kind;
+    bool things = false, money = true;
     for (const Notice& n : options_.story->takeNotices()) {
         const std::string name = n.key.empty() ? "" : assets_.strings.get(n.key);
         switch (n.kind) {
@@ -2082,7 +2102,7 @@ void Game::tellNews() {
             sound("ui/event/job_updated", playerEye());
             break;
         case Kind::JobReady:
-            news_.push_back({"Job done", name, 6});
+            news_.push_back({"Ready to hand in", name, 6});
             sound("ui/event/job_readytoturnin", playerEye());
             break;
         case Kind::JobCompleted:
@@ -2090,20 +2110,15 @@ void Game::tellNews() {
             sound("ui/event/job_completed", playerEye());
             break;
         case Kind::JobFailed: news_.push_back({"Job failed", name, 6}); break;
-        case Kind::Item: {
-            const std::string known = name.empty() ? itemName(n.decl) : name;
-            if (known.empty()) break;
-            const std::string text = known + (n.count > 1 ? " x" + std::to_string(n.count) : "");
-            // Several things at once are one message.
-            if (!news_.empty() && news_.back().title.empty()) news_.back().text += ", " + text;
-            else news_.push_back({"", text, 3.5f});
-            sound("ui/pickup/item", playerFeet());
+        case Kind::Item:
+            got(n.decl, n.count);
+            things = true, money &= sameName(n.decl, "inventory/currency/currency_unit");
             break;
-        }
         case Kind::Note: break;  // the objective shows it
         }
         log("news " + n.decl);
     }
+    if (things) sound(money ? "ui/pickup/money" : "ui/pickup/item", playerFeet());
     if (messageFor_ > 0 || news_.empty()) return;
     message(news_.front().title, news_.front().text, news_.front().seconds);
     news_.pop_front();
@@ -2177,7 +2192,7 @@ bool Game::useStory(const GameInput&, bool pressed) {
             prompt_ = "The key is missing";
             return false;
         }
-        prompt_ = over ? "Turn over and drive" : "Drive";
+        prompt_ = over ? "Turn it over and drive" : "Drive";
         if (pressed) {
             if (over) car_->vehicle.recover();
             enterCar();

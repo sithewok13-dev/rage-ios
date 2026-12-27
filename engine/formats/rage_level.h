@@ -43,7 +43,7 @@ bool loadWaterModel(const GameData& game, const std::string& name, WaterModel& o
 bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptions& options, Scene& out,
                    std::string& error, RageLevelReport* report = nullptr);
 
-// The name of a level for people, from that of its file: "game/wasteland1/deadcity1" is "Deadcity 1".
+// The name of a level for people, from that of its file: "game/wasteland1/deadcity1" is "Dead City 1".
 std::string levelTitle(const std::string& map);
 
 // Maps that have world geometry, in archive order.

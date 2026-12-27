@@ -12,6 +12,8 @@ namespace {
 constexpr float kOtherFloor = 100;  // so much higher or lower somebody is to be looked for above or below
 constexpr float kFightNear = 1000;  // on foot, whoever fights the player from so near
 constexpr float kStep = 1.0f / kTicksPerSecond;
+constexpr float kGotSeen = 1.2f;    // seconds; who had so long to read what he got has read it
+constexpr size_t kGotAtOnce = 4;    // names of things in one message
 
 // Chosen by feel: the data does not say how fast people run.
 constexpr uint64_t kSensesHum = 1 << 22;
@@ -118,7 +120,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed);
     people_.reset(), car_.reset();
-    news_.clear(), opened_.clear(), searched_.clear();
+    news_.clear(), got_.clear(), gotHint_.clear(), gotFor_ = 0, opened_.clear(), searched_.clear();
     saveWish_ = acceptHeld_ = recoverHeld_ = wayKnown_ = wayToCar_ = false;
     sinceSave_ = 0, carLook_ = {};
     Story* const story = options.story;
@@ -161,7 +163,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
     if (story && world_->renewed()) story->forget(assets_.map);
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
-    floorWay_ = {};
+    floorWay_ = {}, lastStretch_ = {}, straight_ = notStraight_ = false;
     solids_->collect(*world_, assets_.shapes);
     if (w.state && !w.resume && !world_->renewed())
         for (EntityId id : solids_->leftStanding(*world_)) world_->setHidden(id, true);
@@ -523,6 +525,11 @@ void Game::step(const GameInput& input) {
     hurt_ = decay(hurt_, 0.8f), hitMark_ = decay(hitMark_, 0.25f), muzzleFlash_ = decay(muzzleFlash_, 0.06f);
     messageFor_ = std::max(0.0f, messageFor_ - kStep);
     if (messageFor_ <= 0) title_.clear(), text_.clear();
+    if (gotFor_ > 0) gotFor_ += kStep;
+    if (messageFor_ <= 0 && !got_.empty()) {
+        if (gotFor_ > 0) got_.clear(), gotHint_.clear(), gotFor_ = 0;
+        else tellGot();
+    }
     show_.update(kStep);
     for (Effect& e : effects_) e.age += kStep;
     effects_.erase(std::remove_if(effects_.begin(), effects_.end(), [](const Effect& e) { return e.age > e.life; }), effects_.end());
@@ -935,7 +942,9 @@ void Game::tendHealth(const GameInput& in) {
 
 void Game::take(size_t i) {
     const Pickup p = pickups_[i];
-    take(std::vector<LootItem>{{p.item, p.count}});
+    const Entity* e = world_->get(p.entity);
+    const std::string own = e ? e->fields.text("sound_pickup") : std::string();
+    take(std::vector<LootItem>{{p.item, p.count}}, own == "NULL" ? std::string() : own);
     log("took " + p.item);
     world_->itemTaken(p.entity);
     pickups_.erase(pickups_.begin() + std::ptrdiff_t(i));
@@ -1711,6 +1720,34 @@ bool Game::telling() const { return !title_.empty() || !text_.empty() || (people
 void Game::message(std::string title, std::string text, float seconds) {
     title_ = std::move(title), text_ = std::move(text);
     messageFor_ = seconds;
+    // What came too soon after it comes again.
+    if (gotFor_ > kGotSeen) got_.clear(), gotHint_.clear();
+    gotFor_ = 0;
+}
+
+void Game::got(const std::string& item, int count, const std::string& hint) {
+    if (count <= 0 || ticks_ == 0) return;
+    // Some is only there for the jobs to count. A vehicle is news, whatever the data says.
+    const Field* d = findItem(*assets_.decls, item);
+    if (d && d->boolean("noPickupMessage") && lowerName(item).rfind("inventory/keys/", 0) != 0) return;
+    const std::string name = itemName(item);
+    if (name.empty()) return;
+    const auto same = std::find_if(got_.begin(), got_.end(), [&](const auto& g) { return g.first == name; });
+    if (same != got_.end()) same->second += count;
+    else got_.emplace_back(name, count);
+    if (!hint.empty()) gotHint_ = hint;
+    if (gotFor_ > 0 || messageFor_ <= 0) tellGot();
+}
+
+void Game::tellGot() {
+    std::string text;
+    const size_t n = got_.size(), shown = n > kGotAtOnce + 1 ? kGotAtOnce : n;
+    // The latest are never left out.
+    for (size_t i = n - shown; i < n; ++i) text += (text.empty() ? "" : ", ") + got_[i].first + (got_[i].second > 1 ? " x" + std::to_string(got_[i].second) : "");
+    if (shown < n) text += " and " + std::to_string(n - shown) + " more";
+    title_.clear(), text_ = gotHint_.empty() ? text : text + ". " + gotHint_;
+    messageFor_ = gotHint_.empty() ? 2 + 0.5f * float(shown) : 7;
+    gotFor_ = kStep;
 }
 
 // ---- What to show.

@@ -42,7 +42,7 @@ const Look kLooks[kCount] = {
     {"arrow.left.arrow.right", "Next weapon"},
     {"arrow.up.forward", "Throw"},
     {"arrow.triangle.2.circlepath", "Next throwable"},
-    {"square.stack.3d.up.fill", "Next ammunition"},
+    {"square.stack.3d.up.fill", "Next ammo"},
     {"hand.point.right.fill", "Strike"},
     {"plus.forwardslash.minus", "Scope"},
     {"wrench.and.screwdriver.fill", "Use the machine"},

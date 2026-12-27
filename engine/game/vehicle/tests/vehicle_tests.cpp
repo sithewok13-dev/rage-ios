@@ -152,6 +152,22 @@ TEST(spec_from_decls) {
     CHECK(std::string(surfaceName(10)) == "dirt" && std::string(surfaceName(4000000000u)) == "none");
 }
 
+// What its engine has to move decides how a vehicle gets away.
+TEST(the_acceleration_goes_by_engine_and_weight) {
+    const auto of = [](const char* most, float density, float volume) {
+        VehicleSpec s;
+        CHECK(s.torque.parse(std::string("{ clamp min 0 max ") + most + " { 0:0.8, 0.5:1, 1:0.7 } }"));
+        s.density = density, s.weigh(volume);
+        return s.acceleration;
+    };
+    const float usual = VehicleSpec().acceleration;
+    CHECK_NEAR(of("650", 0.002f, 1822500), usual, 1);
+    CHECK_NEAR(of("850", 0.002f, 1822500), usual * 850 / 650, 1);
+    CHECK_NEAR(of("650", 0.0025f, 1822500), usual * 0.8f, 1);
+    // A table that gives only the shape, a toy, and one of which nothing is known.
+    CHECK(of("1", 0.002f, 1822500) == usual && of("600", 0.0001f, 40000) == usual && of("650", 0, 1822500) == usual && of("650", 0.002f, 0) == usual);
+}
+
 TEST(a_wide_road_is_led_round_a_rock_in_its_middle) {
     const Aabb rock{{800, -350, -100}, {1200, 250, 300}};
     const auto free = [&](Vec3 a, Vec3 b) { return !RoadNetwork::crosses(rock, a, b); };
@@ -392,6 +408,26 @@ TEST(steering_never_rolls_or_spins) {
         // To and fro as fast as a thumb can.
         for (int i = 0; i < 30; ++i) d.run(0.2f, go(1, i & 1 ? 1.0f : -1.0f));
         CHECK(d.leastUp > 0.9f && d.v.recoveries() == 0);
+    }
+}
+
+// Like a buggy: high, narrow and with the best tyres.
+TEST(good_tyres_do_not_turn_it_over) {
+    Ground g;
+    g.floor(30000);
+    for (const float fast : {900.0f, 1500.0f}) {
+        VehicleSpec s = quad();
+        s.centreOfMass.z = 34, s.maxSpeed = fast;
+        for (WheelSpec& w : s.wheels) w.lateral = CurveTable(2.4f), w.longitudinal = CurveTable(2.4f), w.up = 8, w.radius = 22, w.hub.z = 22;
+        const VehicleGround ground(g.done());
+        Vehicle v(s, ground);
+        CHECK(v.place({}, 0));
+        DriveInput in = go(1);
+        in.engine = true;
+        for (int i = 0; i < 300; ++i) v.step(in);
+        float least = 1;
+        for (int i = 0; i < 1200; ++i) in.steer = i < 600 || i / 20 % 2 ? 1.0f : -1.0f, v.step(in), least = std::min(least, v.up().z);
+        CHECK(least > 0.94f && v.recoveries() == 0);
     }
 }
 
@@ -803,7 +839,10 @@ TEST(model_follows_the_wheels) {
     }
     VehicleModel model;
     std::string error;
+    m.vertices.resize(3), m.weights.resize(3);
+    for (auto& w : m.weights) w.joints[0] = uint8_t(bars), w.weights[0] = 255;
     CHECK(model.use(m, spec, error));
+    CHECK(model.carries(bars) && !model.carries(root) && !model.carries(-1) && !model.carries(99));
     for (size_t i = 0; i < 4; ++i) CHECK(length(spec.wheels[i].hub - quad().wheels[i].hub) < 0.01f);
 
     Ground g;

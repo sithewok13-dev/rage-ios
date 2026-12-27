@@ -64,6 +64,8 @@ void Campaign::newGame(Beginning from) {
     story_ = makeStory();
     if (from == Beginning::Ark) story_->newGameInArk();
     else story_->newGame();
+    entered({});
+    pack();
 }
 
 std::set<std::string> Campaign::tripLayers() const { return story_->trip() ? story_->trip()->layers : std::set<std::string>{}; }
@@ -71,7 +73,11 @@ bool Campaign::opening() const { return openingUnderWay(story_->jobs(), story_->
 
 bool Campaign::startAt(const std::string& step) {
     newGame(step == "ark" ? Beginning::Ark : Beginning::Hagar);
-    return step == "ark" || startAtStep(*story_, *decls_, step);
+    if (step == "ark") return true;
+    story_->forgetEntrances();
+    const bool ok = startAtStep(*story_, *decls_, step);
+    if (ok) pack();
+    return ok;
 }
 
 bool Campaign::resume(std::string& error, const std::string& from) {
@@ -87,6 +93,7 @@ bool Campaign::resume(std::string& error, const std::string& from) {
                              },
                              {}});
     story_ = std::move(story);
+    entered({});
     return true;
 }
 
@@ -122,15 +129,67 @@ bool Campaign::write(const std::vector<uint8_t>& packed, std::string& error) con
             if ((any = saved(kept, why, f))) break;
         if (worthKeeping(info, is, any ? &kept : nullptr)) keepEarlier(saveFile_);
     }
-    return writeSaveFile(saveFile_, packed, error);
+    if (!writeSaveFile(saveFile_, packed, error)) return false;
+    // Only for a save of the same game. Where it cannot be kept, the next save tries again.
+    if (const auto start = waiting()) {
+        const std::vector<Entrance> all = Story::readEntrances(packed);
+        if (all.empty() || !(all[0] == start->is) || keepEntrance(saveFile_, start->packed, all, start->packed == packed)) forgetEntered(start);
+    }
+    return true;
 }
+
+bool Campaign::goBack(const std::string& from, std::string& error) {
+    if (!keeps() || saveFile_.empty() || from == saveFile_) return resume(error, from);
+    // Read before anything gets another name.
+    std::vector<uint8_t> bytes;
+    SaveInfo info;
+    std::string why;
+    if (!readSaveFile(from, bytes, error) || !Story::readInfo(bytes, info, error)) return false;
+    if (!resume(error, from)) return false;
+    if (SaveInfo last, kept; saved(last, why)) {
+        // Unless it is there already.
+        const std::string first = earlierSave(saveFile_, 1);
+        std::string none;
+        if (!saved(kept, none, first) || kept.map != last.map || kept.playSeconds != last.playSeconds || kept.savedAt != last.savedAt) keepEarlier(saveFile_);
+    }
+    else if (!why.empty()) return true;  // write() puts it aside with the next save
+    // Should that fail, the game goes on all the same, and the next save makes up for it.
+    writeSaveFile(saveFile_, bytes, why);
+    return true;
+}
+
+void Campaign::entered(const std::vector<uint8_t>& packed) {
+    std::shared_ptr<Entered> e;
+    SaveInfo info;
+    std::string why;
+    if (keeps() && !packed.empty() && Story::readInfo(packed, info, why)) e = std::make_shared<Entered>(Entered{packed, {info.map, info.playSeconds, info.savedAt}});
+    const std::lock_guard<std::mutex> lock(enteredMutex_);
+    entered_ = std::move(e);
+}
+
+std::shared_ptr<const Campaign::Entered> Campaign::waiting() const {
+    const std::lock_guard<std::mutex> lock(enteredMutex_);
+    return entered_;
+}
+
+void Campaign::forgetEntered(const std::shared_ptr<const Entered>& which) const {
+    const std::lock_guard<std::mutex> lock(enteredMutex_);
+    if (entered_ == which) entered_.reset();
+}
+
+std::vector<std::string> Campaign::entranceFiles() const { return keeps() && !saveFile_.empty() ? entranceSaves(saveFile_, story_->entrances()) : std::vector<std::string>(); }
 
 void Campaign::leave(Game& game) {
     game.store();
     story_->leave(game.world());
 }
 
-std::vector<uint8_t> Campaign::pack() { return story_->save(int64_t(std::time(nullptr))); }
+std::vector<uint8_t> Campaign::pack() {
+    bool fresh = false;
+    std::vector<uint8_t> packed = story_->enter(int64_t(std::time(nullptr)), &fresh);
+    if (fresh) entered(packed);
+    return packed;
+}
 
 std::string Campaign::missingFor(const std::string& map) const {
     if (!game_ || map.empty()) return {};
@@ -182,7 +241,7 @@ bool Campaign::finished(const std::string& map) { return std::find(openMaps().be
 
 std::function<std::string(const std::string& map)> Campaign::wayCheck() const {
     return [this](const std::string& map) {
-        if (!finished(map)) return std::string("This place is not finished yet. The way there opens in a later version of the app.");
+        if (!finished(map)) return std::string("You cannot play this place in this version of the app.");
         return fileCheck()(map);
     };
 }
