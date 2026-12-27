@@ -620,7 +620,9 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                     }
                     if (shaded)
                         c = {c.x * a[2] * t.tint.x, c.y * a[3] * t.tint.y, c.z * a[4] * t.tint.z, c.w * a[5] * t.tint.w};
-                    if (mat.alphaMode == AlphaMode::Mask && c.w < mat.alphaCutoff) continue;
+                    // With softEdge every fourth of a pixel, or every fourth pixel, has its own cutoff.
+                    static constexpr float kCutoffs[2][2] = {{0.125f, 0.625f}, {0.875f, 0.375f}};
+                    if (mat.alphaMode == AlphaMode::Mask && c.w < (mat.softEdge ? kCutoffs[yi & 1][xi & 1] : mat.alphaCutoff)) continue;
                     Vec3 rgb{c.x, c.y, c.z};
                     Vec3 n = normalize(Vec3{a[6], a[7], a[8]}) * t.flip;
                     switch (p.mode) {
