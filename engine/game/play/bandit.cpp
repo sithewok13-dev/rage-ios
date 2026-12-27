@@ -1072,6 +1072,8 @@ void Bandit::think(Game& game, float dt) {
         if (inState_ > (weapon_.melee ? 0.25f : 0.45f)) enter(game, State::Chase);
         break;
     case State::Chase:
+        // Told of the player from the start, but he is nowhere near yet.
+        if (distance > kSightRange && wander(game, dt)) break;
         if (gate_ != kNoEntity) {
             // It was told how to come in.
             const Entity* gate = game.world().get(gate_);

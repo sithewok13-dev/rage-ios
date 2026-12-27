@@ -214,10 +214,10 @@ TEST(the_level_says_how_wide_somebody_sees) {
 }
 
 TEST(who_may_wander_goes_about_near_his_place) {
-    for (const int radius : {0, 256}) {
+    for (const auto& [radius, told] : {std::pair{0, ""}, {256, ""}, {256, "spawnSettings = { initialState = \"AIOVERRIDE_FORCE_AWARENESS_OF_PLAYER\"; }"}}) {
         Rig r;
         r.assets.nav = floorTo(1000);
-        CHECK(r.start(entity("man", "idAI2", at(-900, 0, 0) + facing(-1, 0) + "health = 100; " + carries("weapon/club") + "aiEditable = { movement = { wanderRadius = " + std::to_string(radius) + "; } }")));
+        CHECK(r.start(entity("man", "idAI2", at(-900, 0, 0) + facing(-1, 0) + "health = 100; " + carries("weapon/club") + "aiEditable = { movement = { wanderRadius = " + std::to_string(radius) + "; } " + told + " }")));
         r.game->placePlayer({1900, 4000, 0}, 0);  // out of his sight
         float far = 0;
         for (int i = 0; i < 80; ++i) {
@@ -226,7 +226,7 @@ TEST(who_may_wander_goes_about_near_his_place) {
             far = std::max(far, std::sqrt(d.x * d.x + d.y * d.y));
         }
         CHECK(radius ? far > 60 && far < 300 : far < 5);
-        CHECK(!r.bandit("man").fighting());
+        CHECK(!r.bandit("man").fighting());  // whoever was told has given up by now
     }
 }
 
