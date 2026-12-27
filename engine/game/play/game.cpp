@@ -26,6 +26,7 @@ constexpr float kRadius = 16, kStepHeight = 20;
 constexpr float kReach = 110;             // of the use button
 constexpr float kSheet = 48;              // half of what a sheet to use covers
 constexpr float kTakeRadius = 58;         // walking over things picks them up
+constexpr float kFastestRide = 3000, kRideEnds = 250, kSlowestRide = 150;         // on a zipline; its braking is in the data, where that begins is not
 constexpr float kDeepFall = 150, kPitWide = 500;              // further down than one gets up again; no pit is wider
 constexpr float kStaysLong = 60, kOnwards = 1500;            // seconds of walking about in one place, and how far on from there
 constexpr float kTriesAfterFall = 5, kTriesAtAll = 20;       // seconds of walking about there before it is looked at. Guess
@@ -767,7 +768,16 @@ void Game::placeBodies() {
 void Game::movePlayer(const GameInput& in) {
     if (!ride_.empty()) {
         // Hanging from the zipline.
-        rideSpeed_ = std::min(850.0f, rideSpeed_ + 500 * kStep);
+        // As fast as the slope makes him, and braking so as to be slow at the end.
+        if (const Entity* line = world_->get(rideOn_)) {
+            float rest = 0;
+            for (size_t i = 0; i < ride_.size(); ++i) rest += length(ride_[i] - (i ? ride_[i - 1] : motion_.feet));
+            const auto of = [&](const char* key, float fallback, float least, float most) { return clampf(float(line->fields.number(std::string("ziplinePhysicsParams.") + key, double(fallback))), least, most); };
+            const Vec3 d = normalize(ride_.front() - motion_.feet, {});
+            rideSpeed_ += (d.z * of("gravity", -750, -5000, 0) + of("acceleration", 0, 0, 5000) - of("friction", 50, 0, 1000)) * kStep;
+            const float slows = of("brakingDecel", 1500, 100, 20000);
+            rideSpeed_ = clampf(rideSpeed_, kSlowestRide, std::min(kFastestRide, std::sqrt(kRideEnds * kRideEnds + 2 * slows * rest)));
+        }
         float left = rideSpeed_ * kStep;
         Vec3 at = motion_.feet;
         while (!ride_.empty() && left > 0) {
@@ -786,7 +796,7 @@ void Game::movePlayer(const GameInput& in) {
         if (ride_.empty()) {
             const Entity* line = world_->get(rideOn_);
             sounds_.push_back({SoundCue::Kind::Stop, {}, {}, false, uint64_t(rideOn_) | kLineSound, {}, false});
-            if (line) sound(line->fields.text("ziplineSounds.sndStop"), motion_.feet);
+            if (line) sound(line->fields.text("ziplineSounds.sndStop"), motion_.feet), sound(line->fields.text("ziplineSounds.sndDetach"), motion_.feet);
             motion_.grounded = false;
             // Out of whatever the end of the line hangs next to.
             const LevelSolids::Query solid(*solids_, Mover::Player, world_->player());
@@ -1543,8 +1553,8 @@ void Game::handle(const Event& e) {
             if (ride_.empty()) break;
             letGo(line);
             rideOn_ = e.entity;
-            rideSpeed_ = 60;
-            sound(self->fields.text("ziplineSounds.sndAttach"), playerEye());
+            rideSpeed_ = kSlowestRide;
+            sound(self->fields.text("ziplineSounds.sndAttach"), playerEye()), sound(self->fields.text("ziplineSounds.sndStart"), playerEye());
             sounds_.push_back({SoundCue::Kind::Play, self->fields.text("ziplineSounds.sndMoveDown"), {}, false, uint64_t(rideOn_) | kLineSound, {}, true});
         }
         break;
