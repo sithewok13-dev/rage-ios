@@ -490,7 +490,7 @@ public:
         // A command that waits for a clock that stands still, before an open screen or on the way out, would wait forever.
         still = game->seconds() > before ? 0 : still + 1;
         if (still > 60000 && dynamic_cast<CreditsScreen*>(game->screen())) std::printf("the end of the game: the names of who made it\n"), ledger ? printLedger() : void(), std::fflush(stdout), std::exit(0);
-        if (still > 60000) std::printf("FAILED: the game stands still\n"), std::fflush(stdout), std::exit(3);
+        if (still > 60000) std::printf("FAILED: the game stands still\n"), ledger ? printLedger() : void(), std::fflush(stdout), std::exit(3);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         total += ms, ++steps, worst = std::max(worst, ms);
         if (log && ms > 12) std::printf("%8.2f  took %.1f ms\n", game->seconds(), ms);
