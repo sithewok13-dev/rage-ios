@@ -560,6 +560,8 @@ private:
     bool floorAt(Vec3 at, float& height) const;
     bool hasRoom(Vec3 feet) const;
     void letGo(struct Zipline line);
+    Fits wayFits() const;
+    bool openGround() const;
     bool leaveShed();
     bool drive(const GameInput& in);  // false when the player got out
     void bringCar(const Event& e);    // another vehicle for the player, or the same at another place

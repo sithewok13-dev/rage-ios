@@ -84,7 +84,21 @@ TEST(round_a_wall_back_onto_the_line) {
     if (s.corners().empty()) return;
     Vec3 last{0, 0, 0};
     for (const Vec3 p : s.corners()) CHECK(wayIsFree(solid, {last, p})), last = p;
-    CHECK(last.x > 120 && std::fabs(last.y) < 50);
+    CHECK(last.x > 120 && wayIsFree(solid, {last, {800, 0, 0}}));
+}
+
+// The way goes along a road behind a long wall, but on this side of it nothing stands between him and the goal.
+TEST(beside_a_wall_with_a_road_behind_it_straight_to_the_goal) {
+    const BcmModel solid = boxes({{{-1000, -1000, -20}, {1000, 1000, 0}}, {{-900, 100, 0}, {900, 110, 150}}, {{60, -40, 0}, {70, 100, 150}}});
+    WayOutSearch s;
+    int hot = 0;
+    for (const bool burns : {false, true}) {
+        s.begin({0, 0, 0}, {800, -200, 0}, {{0, 0, 0}, {0, 200, 0}, {950, 200, 0}, {800, -200, 0}}, [&](Vec3 p) { return !burns || p.x < 500 || p.x > 540 || (++hot, false); });
+        while (s.step(solid, NavMesh()) == WayOutSearch::State::Searching) {}
+        CHECK((s.state() == WayOutSearch::State::Found) == !burns);
+        if (!burns) CHECK(!s.corners().empty() && s.corners().back().y < -20 && s.corners().back().x < 700);
+    }
+    CHECK(hot > 0);
 }
 
 TEST(no_way_out_of_a_closed_shed) {

@@ -1939,7 +1939,8 @@ int main(int argc, char** argv) {
             }
             // The clock stands still while the next level is on its way.
             if (s.game->leaving()) {
-                fail("resume: on the way to another level");
+                s.campaign->leave(*s.game);
+                if (!s.campaign->write(s.campaign->pack(), error) || !s.campaign->resume(error) || !s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
                 continue;
             }
             const double end = s.game->seconds() + (c == "away" ? 0 : 45);
@@ -1951,7 +1952,10 @@ int main(int argc, char** argv) {
             if (c == "resume" && !s.game->calm()) {
                 // Out of rounds, perhaps. Then it leaves like somebody who puts the phone away.
                 if (s.game->canLeave()) std::printf("%8.2f  left in the middle of a fight\n", s.game->seconds());
-                else fail("resume: no peace for saving");
+                else {
+                    fail("resume: no peace for saving");
+                    continue;  // the app saves nothing then
+                }
             }
             const HudState was = s.game->hud();
             const Vec3 feet = s.game->playerFeet();

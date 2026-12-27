@@ -36,6 +36,10 @@ bool isCutOff(const BcmModel& solid, const NavMesh& nav, Vec3 at);
 // Both searches below would take many milliseconds at once, so they go on from step to step, each with so many traces.
 constexpr int kTracesPerStep = 400;
 
+constexpr float kOpenTo = 3000;     // so far it is looked whether the ground is free all the way to the goal,
+constexpr float kBeforeGoal = 170;  // except for the last bit, as it may be large itself,
+constexpr float kLevelWith = 100;   // and no further above or below it
+
 // From where somebody is cut off to a place from where the way to `goal` is free: on the floor of the paths, or where
 // `line`, the way that he was to go, can be walked on.
 class WayOutSearch {
@@ -59,6 +63,7 @@ private:
     using Open = std::pair<float, size_t>;
     bool leadsOn(const BcmModel& solid, const NavMesh& nav, size_t n, int& spent);
     bool backOnLine(const BcmModel& solid, size_t n, int& spent);
+    bool straightOn(const BcmModel& solid, size_t n, int& spent);
     void take(size_t n, Vec3 last);
     void goOn(const std::vector<Vec3>& way);
     void spread(const BcmModel& solid, size_t n, int& spent);
@@ -69,7 +74,7 @@ private:
     std::vector<Key> keys_;
     std::map<Key, size_t> known_;
     std::priority_queue<Open, std::vector<Open>, std::greater<>> open_;
-    std::vector<Vec3> tried_, out_, line_;
+    std::vector<Vec3> tried_, straight_, out_, line_;
     Fits fits_;
     NavScratch scratch_;
     NavPath path_;
