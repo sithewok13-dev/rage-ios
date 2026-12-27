@@ -151,6 +151,27 @@ TEST(who_goes_to_the_prison_hears_which_gun_the_rounds_there_are_for) {
     }
 }
 
+TEST(who_lost_the_show_and_has_few_rounds_hears_where_to_get_some) {
+    const std::string job = "jobs/wasteland1/wellspring/mutantcontest1";
+    for (const int kind : {0, 1, 2}) {  // lost; with plenty of rounds; not lost
+        School r;
+        r.assets.map = "game/wasteland1/bash_tv_entrance";
+        r.files["job/" + job] = "{ edit = { } }";
+        r.files["ammo/ammo/a"] = "{ edit = { projectileDecl = \"a\"; maxInventoryCount = 200; } }";
+        Story story(*r.assets.decls);
+        story.newGame("game/wasteland1/bash_tv_entrance", "start");
+        GameOptions o;
+        o.story = &story;
+        CHECK(r.start("", o));
+        r.game->give("weapon/pistol");
+        if (kind == 1) r.game->give("ammo/a", 150);
+        r.game->world().applyJob(job, JobState::Accepted);
+        if (kind != 2) r.game->world().applyJob(job, JobState::Failed);
+        r.run(2);
+        CHECK((r.shown().find("Low on ammo") != std::string::npos) == (kind == 0));
+    }
+}
+
 TEST(somebody_hurt_hears_of_bandages) {
     School r;
     CHECK(r.start(""));
