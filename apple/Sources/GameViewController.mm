@@ -503,10 +503,12 @@ static NSString* onePassVersion() {
 }
 
 - (void)applySettings {
-    _controls.leftHanded = _settings.leftHanded;
-    [_gameButtons setSize:_settings.buttonSize leftHanded:_settings.leftHanded];
-    [NSLayoutConstraint deactivateConstraints:_settings.leftHanded ? _actionsRight : _actionsLeft];
-    [NSLayoutConstraint activateConstraints:_settings.leftHanded ? _actionsLeft : _actionsRight];
+    NSUserDefaults* args = NSUserDefaults.standardUserDefaults;
+    const BOOL left = _settings.leftHanded || ([args boolForKey:@"RageHudPreview"] && [args boolForKey:@"RageLeftHanded"]);
+    _controls.leftHanded = _gameHud.leftHanded = left;
+    [_gameButtons setSize:_settings.buttonSize leftHanded:left];
+    [NSLayoutConstraint deactivateConstraints:left ? _actionsRight : _actionsLeft];
+    [NSLayoutConstraint activateConstraints:left ? _actionsLeft : _actionsRight];
     if (_level && _level->play) _level->play->apply(_settings);
     if (_renderer) _renderer->useTwoPasses(_settings.twoPasses);
     if (_renderer) _renderer->setQuality(RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))));

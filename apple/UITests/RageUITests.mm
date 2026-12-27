@@ -251,28 +251,34 @@
 
 // Pictures of what is tight on a small screen and lost on a large one. The workflow runs it on several devices.
 - (void)testLooksOnThisDevice {
-    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"drive" ]];
-    XCUIElement* hint = _app.staticTexts[@"hint"];
-    XCTAssertTrue([hint waitForExistenceWithTimeout:60]);
-    [self screenshot:@"look-drive"];
     NSArray* const driving = @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Heal", @"Use Grenades", @"Next throwable" ];
-    for (NSString* name in driving) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
-    [self checkApart:driving];
-    [self checkClear:hint];
+    // The right hand last, for what follows.
+    for (NSString* left in @[ @"YES", @"NO" ]) {
+        NSArray* const preview = @[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageLeftHanded", left ];
+        NSString* const look = left.boolValue ? @"look-left-" : @"look-";
+        [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"drive" ]]];
+        XCUIElement* hint = _app.staticTexts[@"hint"];
+        XCTAssertTrue([hint waitForExistenceWithTimeout:60]);
+        [self screenshot:[look stringByAppendingString:@"drive"]];
+        for (NSString* name in driving) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
+        XCTAssertEqual(CGRectGetMidX(_app.buttons[@"Fire"].frame) < CGRectGetMidX(_app.windows.firstMatch.frame), left.boolValue);
+        [self checkApart:driving];
+        [self checkClear:hint];
 
-    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"hint" ]];
-    XCTAssertTrue([hint waitForExistenceWithTimeout:60]);
-    [self screenshot:@"look-foot"];
-    [self checkClear:hint];
+        [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"hint" ]]];
+        XCTAssertTrue([hint waitForExistenceWithTimeout:60]);
+        [self screenshot:[look stringByAppendingString:@"foot"]];
+        [self checkClear:hint];
 
-    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES" ]];
-    XCUIElement* message = _app.staticTexts[@"message"];
-    XCTAssertTrue([message waitForExistenceWithTimeout:60]);
-    [self screenshot:@"look-message"];
-    [self checkClear:message];
-    XCTAssertFalse(CGRectIntersectsRect(_app.staticTexts[@"title"].frame, _app.staticTexts[@"objective"].frame));
-    XCUIElement* distance = _app.staticTexts[@"distance"];
-    if (distance.exists && distance.label.length) XCTAssertFalse(CGRectIntersectsRect(_app.staticTexts[@"title"].frame, distance.frame));
+        [self launch:preview];
+        XCUIElement* message = _app.staticTexts[@"message"];
+        XCTAssertTrue([message waitForExistenceWithTimeout:60]);
+        [self screenshot:[look stringByAppendingString:@"message"]];
+        [self checkClear:message];
+        XCTAssertFalse(CGRectIntersectsRect(_app.staticTexts[@"title"].frame, _app.staticTexts[@"objective"].frame));
+        XCUIElement* distance = _app.staticTexts[@"distance"];
+        if (distance.exists && distance.label.length) XCTAssertFalse(CGRectIntersectsRect(_app.staticTexts[@"title"].frame, distance.frame));
+    }
 
     [_app.buttons[@"Pause"] tap];
     XCTAssertTrue([_app.buttons[@"Achievements"] waitForExistenceWithTimeout:20]);
