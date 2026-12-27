@@ -95,6 +95,16 @@ TEST(weapons_come_from_their_decls) {
     CHECK(w.melee && w.blow.damage == 30 && w.blow.reach == 100);
 }
 
+// The second set of a gun leaves out the least pause that the first one names.
+TEST(a_pause_that_is_left_out_is_that_of_the_others) {
+    Rig r;
+    const auto gun = [](const char* second) { return std::string("{ edit = { skillSettings = { skillSettings[0] = { minRepullTriggerInterval = 900; maxRepullTriggerInterval = 1000; } skillSettings[1] = { maxRepullTriggerInterval = 1000; ") + second + " } } } }"; };
+    r.files["weapon/weapon/a"] = gun(""), r.files["weapon/weapon/b"] = gun("minRepullTriggerInterval = 500;");
+    WeaponDef w;
+    CHECK(readWeapon(*r.assets.decls, "weapon/a", w) && std::fabs(w.pauseMin - 0.9f) < 1e-4f && w.pauseMax == 1);
+    CHECK(readWeapon(*r.assets.decls, "weapon/b", w) && w.pauseMin == 0.5f);
+}
+
 TEST(only_the_rifle_has_its_own_scope) {
     Rig r;
     const std::string zoom = "{ edit = { ironSightZoom = { zoomedFOV = 60; zoomTime = 100; } scopeZoom = { num = 2; item[0] = { zoomedFOV = 20; zoomTime = 200; hideHandsOnZoom = true; scopeGuiNum = \"SCOPE_";

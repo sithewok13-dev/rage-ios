@@ -145,7 +145,10 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
     }
     if (const Field* s = w->find("skillSettings.skillSettings[1]")) {
         out.pauseMax = seconds(*s, "maxRepullTriggerInterval", out.pauseMax);
-        out.pauseMin = std::min(out.pauseMax, seconds(*s, "minRepullTriggerInterval", out.pauseMin));
+        // One set leaves out what stands in all the others.
+        const Field* const other = w->find("skillSettings.skillSettings[0]");
+        const float least = other ? seconds(*other, "minRepullTriggerInterval", out.pauseMin) : out.pauseMin;
+        out.pauseMin = std::min(out.pauseMax, seconds(*s, "minRepullTriggerInterval", least));
         out.burstMax = seconds(*s, "maxBurstDuration", out.burstMax);
         out.burstMin = std::min(out.burstMax, seconds(*s, "minBurstDuration", out.burstMin));
     }

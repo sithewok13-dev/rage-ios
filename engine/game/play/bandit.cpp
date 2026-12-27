@@ -724,7 +724,7 @@ bool Bandit::burst(Game& game, float dt) {
     if (burst_ <= -weapon_.pauseMax) burst_ = game.random(weapon_.burstMin, weapon_.burstMax);  // the next burst
     fire(game);
     firing_ = 0.6f;
-    if (weapon_.automatic) pause_ = burst_ > 0 ? weapon_.interval : weapon_.pauseMax * game.random(0.8f, 1.3f);
+    if (weapon_.automatic) pause_ = burst_ > 0 ? weapon_.interval : game.random(weapon_.pauseMin, weapon_.pauseMax);
     else pause_ = std::max(weapon_.interval, game.random(weapon_.pauseMin, weapon_.pauseMax)) + (burst_ > 0 ? 0 : game.random(0.4f, 1.5f));
     if (burst_ <= 0) burst_ = -1e9f;
     return true;
@@ -869,7 +869,7 @@ void Bandit::act(Game& game, int what) {
     switch (act_) {
     case Act::Run: return;
     case Act::Hide:
-        actFor_ = game.random(traits_.hideMin, traits_.hideMax) * 0.6f;
+        actFor_ = game.random(traits_.hideMin, traits_.hideMax);
         alias = named(game, where + "idle");
         play(game, alias, true);
         return;
