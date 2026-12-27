@@ -961,7 +961,9 @@ const Entity* Story::wayOut(World& world, const std::function<bool(const std::st
                     return to && to->className == "idTarget_LevelTransition" && is(levelOf(to->fields.text("mapName")));
                 }))
                 continue;
-            const float far = player ? length(e.origin - player->origin) * (e.id == wayOut_ ? 0.5f : 1) : 0;
+            // Many floors up is a long way, and it may be shut behind him.
+            const Vec3 d = player ? e.origin - player->origin : Vec3{};
+            const float far = (std::hypot(d.x, d.y) + 3 * std::fabs(d.z)) * (e.id == wayOut_ ? 0.5f : 1);
             if (far < least) least = far, best = &e;
         }
         if (best) return wayOut_ = best->id, best;

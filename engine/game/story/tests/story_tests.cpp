@@ -621,6 +621,20 @@ TEST(what_lies_elsewhere_leads_out_even_if_only_into_a_town) {
     CHECK(o.hasPlace && o.entity == r.world->find("out")->id);
 }
 
+TEST(the_way_out_on_this_floor_is_nearer_than_one_far_above) {
+    Rig r;
+    r.files["job/jobs/home"] = "{ edit = { acceptedMiniMapTravelEnt = { num = 1; item[0] = \"far_mark\"; } jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/home\"; } } } }";
+    r.files["jobnotes/note/home"] = "{ edit = { jobDeclReference = \"jobs/home\"; hudInformation = \"#home\"; } }";
+    r.files["map/game/cave"] += entity("up", "idVolume_ShowGui_Leveltransition", "spawnPosition = { x = -800; y = 0; z = 900; }\n" + kBox + "targets = { num = 1; item[0] = \"to_town\"; }") +
+                                entity("level", "idVolume_ShowGui_Leveltransition", at(-1400, 0) + kBox + "targets = { num = 1; item[0] = \"to_town\"; }") +
+                                entity("to_town", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/waste/town\";");
+    r.story.newGame("game/cave", "mouth");
+    CHECK(r.enter());
+    r.world->setTransform(r.world->player(), {0, 0, 0}, Axis());
+    r.world->applyJob("jobs/home", JobState::Accepted);
+    CHECK(r.story.objective(*r.world).entity == r.world->find("level")->id);
+}
+
 TEST(a_mark_above_a_way_out_means_that) {
     Rig r;
     r.files["job/jobs/home"] = "{ edit = { acceptedMiniMapTravelEnt = { num = 1; item[0] = \"mark\"; } jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/home\"; } } } }";
