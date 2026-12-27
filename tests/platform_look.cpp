@@ -105,6 +105,12 @@ TEST(grading_steps) {
         }
         CHECK_NEAR(before, 1, 1e-3);
         CHECK_NEAR(finishColor({0.2f, 0.2f, 0.2f}, 1, 0, true, f).x, 0.2f * 1.9f * 1.25f, 1e-3);
+        // Of a level that makes all of it nearly twice as bright, what lies in the sun keeps its drawing.
+        Look desert;
+        desert.exposure = 1.25f, desert.grading.dodge = {0.27f, 0.25f, 0.22f};
+        const FinishTerms sun = finishTerms(desert, {});
+        CHECK(finishColor({0.84f, 0.84f, 0.84f}, 1, 0, true, sun).x - finishColor({0.74f, 0.74f, 0.74f}, 1, 0, true, sun).x > 0.02f);
+        CHECK(sun.grading.from < 0.7f && gradingTerms(Grading(), 1.2f).from == kBendFrom && finishTerms(Look(), {}).grading.from == kBendFrom);
         CHECK(finishTerms(Look(), {}).bend == 0 && lengthSq(finishTerms(Look(), {}).grading.bendGain) == 0);
         CHECK(lengthSq(none.bend) == 0 && applyGrading({0.9f, 0.9f, 0.9f}, none).x == 1);
     }
