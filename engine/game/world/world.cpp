@@ -445,22 +445,31 @@ bool World::load(std::string_view text, const std::string& map, const ClipSource
     return ok;
 }
 
-// Whether a job from a board brings something here that was not there the last time.
+// Whether a job brings something here that was not there the last time: one from a board, or any other that is not of the
+// story and has things of its own in place of earlier ones. A level's script asks which are on when it begins, and only then.
 bool World::postedAnew(const std::set<std::string>& before) const {
+    const auto used = [&](const std::string& layer) {
+        const auto same = [&](const std::string& x) { return sameName(x, layer); };
+        return std::any_of(entities_.begin(), entities_.end(), [&](const Entity& e) { return std::any_of(e.layers.begin(), e.layers.end(), same); });
+    };
+    const auto puts = [&](const Field& job) {
+        const std::string type = job.text("edit.jobType");
+        const std::vector<std::string> away = job.names("edit.jobLayerInfo.acceptLayersRemove");
+        return type == "JOBTYPE_OPTIONAL_POSTED" || (type == "JOBTYPE_OPTIONAL" && std::any_of(away.begin(), away.end(), used));
+    };
     // Unless something else is under way in this level, which would be lost.
     for (const auto& [name, state] : jobs_.states()) {
         const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
-        if (!job || job->text("edit.jobType") == "JOBTYPE_OPTIONAL_POSTED") continue;
+        if (!job || puts(*job)) continue;
         for (const std::string& map : job->names("edit.relevantMaps"))
             if (sameMap(map, map_)) return false;
     }
     for (const auto& [name, state] : jobs_.states()) {
         const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
-        if (!job || job->text("edit.jobType") != "JOBTYPE_OPTIONAL_POSTED") continue;
+        if (!job || !puts(*job)) continue;
         for (const std::string& l : job->names("edit.jobLayerInfo.acceptLayers")) {
             const auto same = [&](const std::string& x) { return sameName(x, l); };
-            if (before.count(lowerName(l)) || std::none_of(options_.layers->begin(), options_.layers->end(), same)) continue;
-            if (std::any_of(entities_.begin(), entities_.end(), [&](const Entity& e) { return std::any_of(e.layers.begin(), e.layers.end(), same); })) return true;
+            if (!before.count(lowerName(l)) && std::any_of(options_.layers->begin(), options_.layers->end(), same) && used(l)) return true;
         }
     }
     return false;

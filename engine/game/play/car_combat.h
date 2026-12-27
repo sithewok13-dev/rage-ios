@@ -34,6 +34,7 @@ public:
     virtual std::vector<Foe> foes() const = 0;
     virtual const VehicleHull& hull() const = 0;  // of the player's vehicle
     virtual bool start(Game& game, const std::string& foe) = 0;  // now, wherever it is; false if there is no such vehicle
+    virtual void send(const std::string& foe, Vec3 to) = 0;  // one that has nothing else to do goes there, see VehicleOrders::Mode::Errand
     // For what the vehicle can carry besides its weapons; see car_gadgets.cpp. All of it is the player's doing.
     virtual void fire(Game& game, const VehicleWeaponDef& gun, Vec3 from, Vec3 way) = 0;       // one round
     virtual void fling(Game& game, Vec3 at, float radius, float speed, float damage) = 0;  // throws the others up and away

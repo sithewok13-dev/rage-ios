@@ -106,11 +106,12 @@ Game::~Game() {
 }
 
 bool Game::start(const GameOptions& options, std::string& error) {
+    if (!assets_.settled()) return error = "The paths of the level are not there yet.", false;  // see GameAssets::settle
     options_ = options;
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
-    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, tries_.drop(), sway_.drop(), noCar_.drop(), missed_ = 0;
-    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = lastRounds_ = kNoEntity, sought_ = {}, shutRoad_ = {}, fieldAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear();
+    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, wallBefore_ = {}, obstacle_.reset(), tries_.drop(), sway_.drop(), noCar_.drop(), missed_ = 0;
+    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = lastRounds_ = kNoEntity, sought_ = {}, shutRoad_ = {}, fieldAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear(), notHere_.clear(), warned_.clear(), exitsKnown_ = false;
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed);
@@ -1569,7 +1570,22 @@ void Game::silence(uint64_t owner) {
     sounds_.push_back(std::move(c));
 }
 
+// Owners of sounds are entities, or numbers beyond all of them.
+static EntityId speakerOf(uint64_t owner) { return owner < (1ull << 31) ? EntityId(owner) : kNoEntity; }
+
+float Game::tell(const std::string& name, Vec3 at, uint64_t owner, bool everywhere, const std::string& nameKey) {
+    constexpr float kReads = 2048;  // a guess: from further away it is not to be understood
+    const bool near = everywhere || lengthSq(at - playerEye()) < kReads * kReads;
+    const EntityId who = speakerOf(owner);
+    VoiceLine line;
+    if (people_) people_->cut(who);
+    if (!people_ || !people_->caption(who, name, nameKey, uint32_t(world_->tick()), near ? &at : nullptr, line) || line.sample.empty()) return voice(name, at, owner), 0.0f;
+    speak(line.sample, at, owner);
+    return line.seconds;
+}
+
 void Game::voice(const std::string& name, Vec3 at, uint64_t owner) {
+    if (people_) people_->cut(speakerOf(owner));
     SoundCue c;
     c.kind = SoundCue::Kind::Voice;
     c.sound = name, c.position = at, c.owner = owner, c.positioned = true;
@@ -1696,7 +1712,7 @@ HudState Game::hud() const {
         if (const JobOffer* o = director_ ? nullptr : people_->offer()) h.offer = true, h.offerTitle = o->title, h.offerText = lacking(o->job) + (lacking(o->job).empty() || o->summary.empty() ? "" : "\n\n") + o->summary, h.offerGiver = o->giver;
     }
     if (h.film = director_ || film_.running; director_)
-        if (const std::string key = director_->subtitle(); !key.empty()) h.speaker.clear(), h.subtitle = assets_.strings.get(key);
+        if (std::string said = director_->subtitle(assets_.strings); !said.empty()) h.speaker.clear(), h.subtitle = std::move(said);
     if (h.way = wayKnown_ && !h.film; h.way) {
         const GameView v = view();
         const Vec3 d = way_ - v.eye;

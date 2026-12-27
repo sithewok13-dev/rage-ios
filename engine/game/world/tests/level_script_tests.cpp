@@ -40,6 +40,15 @@ TEST(a_script_reckons_like_c) {
     CHECK(scriptComplaints(r.world).empty());
 }
 
+TEST(a_list_that_stays_empty_does_not_cost_the_function_it_is_in) {
+    Rig r;
+    const auto program = useLevelScript(r.world, "float a; object box { list things; void init(); }; void box::init() { a = 1; } void main() { list mine; mine.size(); a = 2; }");
+    CHECK(program->problems().empty());
+    CHECK(r.load(kWorld));
+    r.steps(2);
+    CHECK(number(r, "a") == 2);
+}
+
 TEST(a_function_that_cannot_be_read_costs_only_itself) {
     Rig r;
     const auto program = useLevelScript(r.world, "float a; void broken() { a = = ; }\nvoid main() { a = 1; broken(); sys.noSuchThing( 1 ); $nobody.hide(); a = 2; }");

@@ -49,6 +49,7 @@ struct SceneStep {
     Kind kind = Kind::Skip;
     std::string name;  // of the game's event, for the log
     std::string text, via, entity;
+    std::string speaker;  // Say: "#str_...", who that is; mostly empty
     float seconds = 0, distance = 0;
     int number = 0;
     bool flag = false;

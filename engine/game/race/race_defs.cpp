@@ -26,7 +26,7 @@ bool readRace(DeclLibrary& decls, const std::string& name, RaceDef& out) {
     if (!about) return false;
     out.track = about->text("raceName"), out.kind = about->text("raceTypeName"), out.description = about->text("description"), out.tip = about->text("raceTip");
     const std::string type = about->text("raceType");
-    out.type = type == "RACETYPE_TIMETRIAL" ? RaceDef::Type::TimeTrial : type == "RACETYPE_AIRACE" ? RaceDef::Type::Opponents : type == "RACETYPE_RALLY" ? RaceDef::Type::Rally : RaceDef::Type::Other;
+    out.type = type == "RACETYPE_TIMETRIAL" || type == "RACETYPE_DURAR_TIMETRIAL" ? RaceDef::Type::TimeTrial : type == "RACETYPE_AIRACE" || type == "RACETYPE_STARKY" ? RaceDef::Type::Opponents : type == "RACETYPE_RALLY" ? RaceDef::Type::Rally : RaceDef::Type::Other;
     out.weapons = about->boolean("weaponsRace") || about->boolean("rocketRace");
     const auto arms = [&](RaceDef::Arms& of, const char* who) {
         const std::string at = std::string("raceWeaponInfo.") + who;
@@ -45,7 +45,7 @@ bool readRace(DeclLibrary& decls, const std::string& name, RaceDef& out) {
     for (int i = 0; i < 3; ++i) out.certificates[i] = whole(*race, std::string("raceCertificateRewards.") + counts[i], 0, 100000);
     out.certificate = lowerName(race->text("raceCertificateRewards.certificateType")), out.token = lowerName(race->text("raceCertificateRewards.tokenType"));
     for (const Field* r : race->list("raceRequirements"))
-        if (const std::string job = r->text("jobDecl"); !job.empty()) out.needs.push_back(lowerName(job));
+        if (const std::string job = r->text("jobDecl"); !job.empty()) (r->text("requirementType") == "REQ_TYPE_JOB_ACCEPTED_ONLY" ? out.during : out.needs).push_back(lowerName(job));
     for (const Field* r : race->list("raceRewards"))
         if (const std::string item = r->text("inventoryDecl"); !item.empty() && r->text("conditionType") == "REWARD_CONDITION_WIN" && r->text("prizeType").empty() && r->boolean("showPrize", true))
             out.prizes.push_back({lowerName(item), lowerName(r->text("jobDecl"))});
@@ -53,6 +53,8 @@ bool readRace(DeclLibrary& decls, const std::string& name, RaceDef& out) {
         if (const std::string v = r->text("contestantVehicle"); !v.empty()) out.rivals.push_back({r->text("racerName"), lowerName(v)});
     if (const std::string v = race->text("raceDebugVars.fallbackAIVehicle"); out.rivals.empty() && !v.empty()) out.rivals.push_back({"", lowerName(v)});
     out.opponents = out.type != RaceDef::Type::TimeTrial && !out.rivals.empty() ? std::min(whole(*race, "numOpponents", 3, 100), int(kMostRivals)) : 0;
+    out.laps = std::clamp(int(clampf(float(race->number("numLaps", 3)), 1, 20)), 1, 20);
+    out.key = lowerName(race->text("specificKey")), out.homeMap = lowerName(about->text("returnMapName")), out.homeSpot = about->text("returnSpawnSpot");
     out.ownVehicle = race->boolean("usePlayerKey", true);
     out.lentVehicle = lowerName(race->text("raceDebugVars.fallbackPlayerVehicle"));
     return !out.map.empty() && !out.layers.empty();
@@ -69,9 +71,10 @@ bool readCircuit(DeclLibrary& decls, const std::string& name, RaceCircuit& out) 
     return true;
 }
 
-std::optional<RaceKey> raceKey(DeclLibrary& decls, const Story& story, int vehicleClass) {
+std::optional<RaceKey> raceKey(DeclLibrary& decls, const Story& story, int vehicleClass, const std::string& only) {
     const std::string wanted = "VEHICLE_CLASS" + std::to_string(vehicleClass);
     for (const char* name : {"inventory/keys/dunebuster", "inventory/keys/cuprino", "inventory/keys/monarch"}) {
+        if (!only.empty() && only != name) continue;
         const Field* d = story.count(name) > 0 ? decls.find("key", name) : nullptr;
         if (!d) continue;
         const std::string is = d->text("edit.vehicleClass"), vehicle = lowerName(d->text("edit.vehicleDef"));
@@ -94,12 +97,13 @@ std::vector<RaceEntry> raceList(DeclLibrary& decls, Story& story, const std::vec
             RaceEntry e;
             if (!readRace(decls, r, e.race) || e.race.type == RaceDef::Type::Other || (e.race.weapons && e.race.arms.weapons.empty())) continue;
             // The tracks made for several players: vehicles turn over in their banked bends here.
+            if (!e.race.during.empty()) continue;  // a job begins those
             if (e.race.map.compare(0, 12, "game/online/") == 0) continue;
             e.circuit = c.name;
             const bool ready = std::all_of(e.race.needs.begin(), e.race.needs.end(), [&](const std::string& j) { return jobs.state(j) == JobState::Completed; });
             if (missing > 0) e.why = "Win " + std::to_string(missing) + " more certificates first";
             else if (!ready) e.why = "Not open to you yet";
-            else if (e.race.ownVehicle && !raceKey(decls, story, e.race.vehicleClass)) e.why = e.race.vehicleClass == 2 ? "You need a buggy for this" : "You need a better car for this";
+            else if (e.race.ownVehicle && !raceKey(decls, story, e.race.vehicleClass, e.race.key)) e.why = e.race.vehicleClass == 2 ? "You need a buggy for this" : "You need a better car for this";
             else if (e.race.ownVehicle && !e.race.armsUpgrade.empty() && story.count(e.race.armsUpgrade) == 0) e.why = e.race.armsUpgrade.find("rocket") != std::string::npos ? "You need rocket launchers for this" : "Your vehicle needs other weapons for this";
             all.push_back(std::move(e));
         }
@@ -122,7 +126,7 @@ bool enterRace(DeclLibrary& decls, Story& story, const RaceDef& race, uint32_t s
     RaceTicket t;
     t.race = race.name;
     if (race.ownVehicle) {
-        const std::optional<RaceKey> own = raceKey(decls, story, race.vehicleClass);
+        const std::optional<RaceKey> own = raceKey(decls, story, race.vehicleClass, race.key);
         if (!own) return false;
         t.key = own->key, t.vehicle = own->vehicle;
     } else {

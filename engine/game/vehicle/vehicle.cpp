@@ -2,6 +2,8 @@
 
 namespace rage::game {
 namespace {
+constexpr float kFarBack = 3000;    // a way that nobody wants to drive again
+constexpr int kNothingHelps = 5;    // so often put back about here
 
 constexpr int kSubsteps = 2;
 constexpr float kMinGroundZ = 0.35f;   // a wheel does not stand on what is steeper; or it would drive up walls
@@ -250,9 +252,14 @@ void Vehicle::recover() {
         TraceHit hit;
         found = standAt(middle(), yaw(), s) && !ground_.trace(middle(), s.centre + Vec3{0, 0, 20}, hit);
     }
-    if (!found) found = takeSafe(s, least);
+    // Not all the way back at once to a place that is far away. Only out of a pit, say, where nothing nearby helps.
+    const bool patient = std::count_if(bad_.begin(), bad_.end(), [&](Vec3 b) { return length(centre_ - b) < 0.5f * kFarBack; }) < kNothingHelps;
+    const auto far = [&](const Safe& to) { return patient && length(to.centre - centre_) > kFarBack; };
+    const auto nearby = [&] { return freeNear(s, least) || (least > 0 && freeNear(s)); };
+    if (!found && (found = takeSafe(s, least)) && far(s))
+        if (const Safe known = s; !nearby()) s = known;
     // Where it began may be the very place where it is wedged, as after loading: then the nearest free ground.
-    if (!found && (!fits(start_) || isBad(start_.centre) || length(start_.centre - centre_) < std::max(least, 60.0f))) found = freeNear(s, least) || (least > 0 && freeNear(s));
+    if (!found && (far(start_) || !fits(start_) || isBad(start_.centre) || length(start_.centre - centre_) < std::max(least, 60.0f))) found = nearby();
     if (!found) s = start_;
     settleAt(s);
     event(VehicleEvent::Type::Recovered, 0, centre_);

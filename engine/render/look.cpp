@@ -20,8 +20,8 @@ constexpr float kBalance = 0.15f;
 
 float lerpf(float a, float b, float t) { return a + (b - a) * t; }
 
-Vec3 bent(Vec3 c, Vec3 by) {
-    const Vec3 one{1, 1, 1}, over = vmax(c - one * kBendFrom, {});
+Vec3 bent(Vec3 c, Vec3 by, float from) {
+    const Vec3 one{1, 1, 1}, over = vmax(c - one * from, {});
     return vmin(c - over + Vec3{over.x / (1 + over.x * by.x), over.y / (1 + over.y * by.y), over.z / (1 + over.z * by.z)}, one);
 }
 
@@ -30,16 +30,19 @@ Vec3 bent(Vec3 c, Vec3 by) {
 GradingTerms gradingTerms(const Grading& g, float brightest) {
     GradingTerms t;
     t.shadow = g.shadow * (6.75f * kBalance / 100), t.midtone = g.midtone * (4 * kBalance / 100), t.highlight = g.highlight * (6.75f * kBalance / 100);
+    float dodge = 1, gain = 1;
+    for (int i = 0; i < 3; ++i) dodge = std::max(dodge, 1 / std::max(0.01f, 1 - g.dodge[i])), gain = std::max(gain, g.multiply[i] * g.brightness);
+    t.from = bendFrom(std::max(1.0f, brightest) * dodge * gain);
     for (int i = 0; i < 3; ++i) {
         t.dodge[i] = 1 / std::max(0.01f, 1 - g.dodge[i]);
-        t.bend[i] = bendOf(t.dodge[i] * clampf(brightest, 0, 1));
+        t.bend[i] = bendOf(t.dodge[i] * clampf(brightest, 0, 1), t.from);
         // Screen comes before burn: levels that burn by b mostly screen by about 1 - b, which cancels out only this way
         // round. The other way everything darker than 1 - b becomes one flat colour.
         t.burn[i] = (1 - g.screen[i]) / std::max(0.01f, g.burn[i]);
         t.burnOffset[i] = 1 - t.burn[i];
         t.toe[i] = toeOf(t.burnOffset[i]);
         t.gain[i] = g.multiply[i] * g.brightness;
-        t.bendGain[i] = bendOf(t.gain[i]);
+        t.bendGain[i] = bendOf(t.gain[i], t.from);
     }
     t.desaturate = g.desaturate;
     return t;
@@ -52,22 +55,22 @@ Vec3 applyGrading(Vec3 c, const GradingTerms& g) {
     c = lerp(c, {gray, gray, gray}, g.desaturate);
     const Vec3 u = one - c;
     c += c * u * (g.shadow * u + g.midtone + g.highlight * c);
-    c = bent(c * g.dodge, g.bend);
+    c = bent(c * g.dodge, g.bend, g.from);
     c = c * g.burn + g.burnOffset;
     const Vec3 below = vmax(one * kToeTo - c, {});
     c = vmax(c + below - Vec3{below.x / (1 + below.x * g.toe.x), below.y / (1 + below.y * g.toe.y), below.z / (1 + below.z * g.toe.z)}, {});
-    return vmax(bent(c * g.gain, g.bendGain), {});
+    return vmax(bent(c * g.gain, g.bendGain, g.from), {});
 }
 
 FinishTerms finishTerms(const Look& look, const RenderQuality& quality) {
     FinishTerms f{look, gradingTerms(look.grading, look.exposure), {}, quality.fog && look.fogDensity > 0, quality.grading};
-    f.bend = bendOf(look.exposure);
+    f.bend = bendOf(look.exposure, f.grading.from);
     f.under = applyGrading({kUnderGlow, kUnderGlow, kUnderGlow}, f.grading);
     return f;
 }
 
 Vec3 finishColor(Vec3 c, float depth, float glow, bool sky, const FinishTerms& f) {
-    c = bent(c * f.look.exposure, Vec3{1, 1, 1} * f.bend);
+    c = bent(c * f.look.exposure, Vec3{1, 1, 1} * f.bend, f.grading.from);
     if (f.fog && !sky) c = lerp(f.look.fogColor * (1 - glow), c, fogLeft(f.look, depth));
     if (f.graded) c = applyGrading(c + Vec3{1, 1, 1} * (kUnderGlow * glow), f.grading) - f.under * glow;
     return vmin(vmax(c, {}), {1, 1, 1});

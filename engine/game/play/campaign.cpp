@@ -4,6 +4,8 @@
 #include <ctime>
 #include <filesystem>
 
+#include "engine/formats/rage_level.h"
+#include "engine/formats/installation.h"
 #include "engine/game/opening/opening_classes.h"
 #include "engine/game/story/save_history.h"
 #include "engine/game/story/story_steps.h"
@@ -132,10 +134,19 @@ std::vector<uint8_t> Campaign::pack() { return story_->save(int64_t(std::time(nu
 
 std::string Campaign::missingFor(const std::string& map) const {
     if (!game_ || map.empty()) return {};
-    const std::string file = pagesOf(map);
-    std::error_code ec;
-    if (std::filesystem::is_regular_file(game_->virtualTexturePath(file.substr(file.rfind('/') + 1), ".pages"), ec)) return {};
-    return file + ".pages";
+    for (const std::string& file : {pagesOf(map), groundOf(map)}) {
+        if (file.empty()) continue;
+        std::error_code ec;
+        const std::string path = game_->virtualTexturePath(file.substr(file.rfind('/') + 1), ".pages");
+        if (!std::filesystem::is_regular_file(path, ec) || !pagesWhole(path)) return file + ".pages";
+    }
+    return {};
+}
+
+// The open country has many of these, each for a piece of it: without one the rest can still be played.
+std::string Campaign::groundOf(const std::string& map) {
+    if (map == "game/tracks/dusty8") return "virtualtextures/dirttrack_terrain";
+    return map.compare(0, 12, "game/online/") == 0 ? "virtualtextures/" + map.substr(12) + "_terrain" : std::string();
 }
 
 // The sewers came as an addition and share one file; those with their own names are empty.
@@ -144,24 +155,24 @@ std::string Campaign::pagesOf(const std::string& map) {
     return name.compare(0, 12, "sewer_level_") == 0 ? "dlc/dlc2/virtualtextures/sewer_boneyard_export" : "virtualtextures/" + name;
 }
 
-std::string Campaign::missingText(const std::string& file) {
-    return "This place is not on this device yet. To copy it, choose the game's folder again in the menu. Its file is " + file + ".";
+std::string Campaign::missingText(const std::string& map, const std::string& file) {
+    // The sewers share one file.
+    const std::string place = map.find("/sewer_level_") != std::string::npos ? "The sewers are" : "“" + levelTitle(map) + "” is";
+    return place + " not on this device yet. To copy it, choose “Copy more of the game” in the menu.\nMissing: " + file.substr(file.rfind('/') + 1);
 }
+
+bool Campaign::inFirstPart(const std::string& map) { return map.find("wasteland1/") != std::string::npos || map.find("tracks/") != std::string::npos; }
 
 std::unique_ptr<Story> Campaign::makeStory() const {
     auto story = std::make_unique<Story>(*decls_);
-    // They need races with weapons and races against time.
-    const std::string town = "jobs/wasteland1/wellspring/";
-    std::set<std::string> closed{town + "starkys_challenge", "jobs/wasteland1/hagar/durars_time_trial"};
-    story->jobs().close(std::move(closed));
     return story;
 }
 
 const std::vector<std::string>& Campaign::openMaps() {
     static const std::vector<std::string> all = [] {
-        std::vector<std::string> v{"game/tracks/dusty8"};
+        std::vector<std::string> v{"game/tracks/dusty8", "game/online/online_meteor"};
         for (const char* m : {"wasteland1", "ghost_hideout", "dam_facility", "wellspring", "scientist", "deadcity1", "deadcity2", "bash_tv_entrance", "bash_tv", "well", "rcbombbase", "prison", "sewer_level_01", "sewer_level_02", "sewer_level_03", "sewer_level_04", "sewer_level_05", "sewer_level_06", "sewer_level_07"}) v.push_back(std::string("game/wasteland1/") + m);
-        for (const char* m : {"wasteland2", "subway_town", "mutantcave", "plaza", "distillery", "power_surge", "jackalcanyon", "authority_base"}) v.push_back(std::string("game/wasteland2/") + m);
+        for (const char* m : {"wasteland2", "subway_town", "mutantcave", "plaza", "distillery", "power_surge", "jackalcanyon", "authority_base", "sewer_level_08", "sewer_level_09"}) v.push_back(std::string("game/wasteland2/") + m);
         return v;
     }();
     return all;
@@ -172,8 +183,14 @@ bool Campaign::finished(const std::string& map) { return std::find(openMaps().be
 std::function<std::string(const std::string& map)> Campaign::wayCheck() const {
     return [this](const std::string& map) {
         if (!finished(map)) return std::string("This place is not finished yet. The way there opens in a later version of the app.");
-        const std::string file = missingFor(map);
-        return file.empty() ? std::string() : missingText(file);
+        return fileCheck()(map);
+    };
+}
+
+std::function<std::string(const std::string& map)> Campaign::fileCheck() const {
+    return [this](const std::string& map) {
+        const std::string file = finished(map) ? missingFor(map) : std::string();
+        return file.empty() ? std::string() : missingText(map, file);
     };
 }
 

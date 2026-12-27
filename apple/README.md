@@ -92,6 +92,8 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageEffects YES` | smoke, blood, fire and a pond in the test level |
 | `-RageScreen YES` | in the test level, all that can lie on the finished picture: red edges, marks of hits, blood and water on the lens, blur |
 | `-RageTestFolder PATH` | "Choose the game's folder" takes this one without asking |
+| `-RageTestGame PATH` | this is the game's folder on the device |
+| `-RageTestSlow YES` | copying takes three seconds for each file or megabyte |
 | `-RageTestDrawing fail` or `die` | pretend that the first frame drawn in one pass failed, or end while it is tried |
 | `-RageTestCrash signal` or `exception` | crash after three seconds |
 | `-RageSettings "left_handed 100"` | these settings instead of those that are kept; hundredths, see `settings.cpp` |

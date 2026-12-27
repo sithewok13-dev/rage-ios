@@ -494,6 +494,14 @@ std::vector<Vec3> FloorWay::way(Vec3 from) const {
             for (const auto& [here, there] : {std::pair{l.a, l.b}, std::pair{l.b, l.a}})
                 off |= lengthSq(all[0] - here) < 1 && lengthSq(all[1] - there) > 1 && clear(from + Vec3{0, 0, 40}, all[1] + Vec3{0, 0, 40});
     if (off) all.erase(all.begin());
+    // Whoever is already between where one jumps off and where one lands does not go back for a run if he gets up there from here.
+    for (size_t i = 0; i + 1 < all.size() && i < 8; ++i) {
+        const Vec3 leg = all[i + 1] - all[i], d = from - all[i];
+        const float l = std::hypot(leg.x, leg.y), along = l > 0 ? (d.x * leg.x + d.y * leg.y) / l : 0, aside = l > 0 ? std::fabs(d.x * leg.y - d.y * leg.x) / l : 0;
+        if (l < 1.6f * kSquare || l > kLeap) continue;
+        if (along > 0 && along < l && aside < 1.5f * kSquare && all[i + 1].z - from.z < kHop && clear(from + Vec3{0, 0, 85}, all[i + 1] + Vec3{0, 0, 85})) all.erase(all.begin(), all.begin() + std::ptrdiff_t(i) + 1);
+        break;
+    }
     // The search takes any place around the far end of a ladder for that end. Whoever climbs has to go straight up.
     for (size_t i = 0; i + 1 < all.size(); ++i)
         for (const World::Passage& l : links_) {

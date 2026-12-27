@@ -488,8 +488,10 @@ void Game::findWay() {
     // On the way to the first talk somebody else drives, and the only door leads there.
     if (openingUnderWay(world_->jobs(), assets_.map)) return objective_.clear(), wayKnown_ = false, guide_.clear();
     Objective o = options_.story->objective(*world_);
+    bool hurry = false;
     for (const auto& p : parts_)
-        if (p->goal(*this, o.place)) o.hasPlace = true, o.entity = kNoEntity;
+        if (p->goal(*this, o.place)) o.hasPlace = true, o.entity = kNoEntity, hurry = p->hurries();
+    guide_.hurry(hurry);
     toWhatEndsIt(o);
     objective_ = o.noteKey.empty() ? "" : assets_.strings.get(o.noteKey);
     if (const std::string who = o.personKey.empty() ? "" : assets_.strings.get(o.personKey); !who.empty()) objective_ = "Talk to " + who;
@@ -1998,7 +2000,40 @@ const std::string& Game::lacking(const std::string& job) const {
     return it->second;
 }
 
+// A place without its files: once for each, when the job leads there and when its door is near.
+void Game::warnOfMissing() {
+    constexpr float kNear = 1200, kNearDriving = 5000, kFloors = 400;
+    if (!options_.notHere || ticks_ % kTicksPerSecond != 0 || ticks_ < 3 * kTicksPerSecond) return;
+    const auto say = [&](const std::string& why) {
+        if (!warned_.insert(why).second) return;
+        news_.push_back({"", why, 9}), log("says " + why);
+    };
+    if (!exitsKnown_) {
+        exitsKnown_ = true;
+        std::map<std::string, std::string> known;
+        for (const Entity& e : world_->entities())
+            if (e.clip)
+                for (const std::string& map : mapsBehind(*world_, e)) {
+                    const auto [it, fresh] = known.try_emplace(map);
+                    if (fresh) it->second = options_.notHere(map);
+                    if (!it->second.empty()) notHere_.push_back({e.id, it->second});
+                }
+    }
+    if (const std::string job = options_.story->objective(*world_).job; !job.empty()) {
+        const std::string& why = lacking(job);
+        if (!why.empty()) say(why);
+    }
+    const Vec3 at = playerFeet();
+    for (const auto& [id, why] : notHere_) {
+        const Entity* e = world_->get(id);
+        if (!e || warned_.count(why) || !transitionAvailable(*world_, *e)) continue;
+        const Vec3 d = (e->clipBounds.min + e->clipBounds.max) * 0.5f - at;
+        if (std::hypot(d.x, d.y) < (driving() ? kNearDriving : kNear) && std::fabs(d.z) < kFloors) say(why);
+    }
+}
+
 void Game::tellNews() {
+    warnOfMissing();
     using Kind = Notice::Kind;
     for (const Notice& n : options_.story->takeNotices()) {
         const std::string name = n.key.empty() ? "" : assets_.strings.get(n.key);
@@ -2006,7 +2041,7 @@ void Game::tellNews() {
         case Kind::JobAccepted:
             news_.push_back({name, assets_.strings.get(world_->jobs().jobSummary(n.decl)), 7});
             // Rather now than at the door.
-            if (const std::string& why = lacking(n.decl); !why.empty()) news_.push_back({name, why, 9}), log("says " + why);
+            if (const std::string& why = lacking(n.decl); !why.empty()) warned_.insert(why), news_.push_back({name, why, 9}), log("says " + why);
             sound("ui/event/job_updated", playerEye());
             break;
         case Kind::JobReady:
@@ -2125,7 +2160,7 @@ void Game::signal(const Event& e) {
     } else if (e.text == "area") {
         if (const std::string name = assets_.strings.get(e.text2); !name.empty() && name != area_) area_ = name, news_.push_back({"", name, 4});
     } else if (e.text == "voice" && self->fields.text("voiceOver").empty()) {  // else the scenes say it
-        voice(e.text2, self->origin, uint64_t(self->id));
+        tell(e.text2, self->origin, uint64_t(self->id), true);
     } else if (e.text == "board" && people_) {
         people_->readBoard(*world_, e.entity);
     } else if (e.text == "equip") {

@@ -691,6 +691,89 @@ TEST(a_job_without_a_note_can_be_picked_if_it_has_a_place) {
     }
 }
 
+// A flower for somebody, a word with him, a bounty, a challenge: the marks out there are not in the town, who it is about may be.
+TEST(a_job_for_somebody_without_a_note_leads_out_and_back_to_him) {
+    Rig r(settler("bob", 500) + settler("cid", 600) + entity("sign", "idEntity", at(380, 0)) + entity("gate", "idVolume_ShowGui_Leveltransition", at(300, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } targets = { num = 1; item[0] = \"to_wild\"; }") +
+          entity("to_wild", "idTarget_LevelTransition", "mapName = \"game/wild/wild\"; spawnSpot = \"s\";"));
+    const auto job = [&](const std::string& name, const std::string& type, const std::string& out, const std::string& back, const std::string& who, const std::string& more) {
+        const auto marks = [](const char* key, const std::string& m) { return m.empty() ? "" : std::string(key) + " = { num = 1; item[0] = \"" + m + "\"; } "; };
+        r.files["job/jobs/" + name] = "{ edit = { jobType = \"JOBTYPE_" + type + "\"; " + marks("acceptedMiniMapTravelEnt", out) + marks("readyToTurnInMiniMapCompletionEnt", back) +
+                                      (who.empty() ? "" : "completeNPCName = \"#" + who + "\"; ") + more + "} }";
+    };
+    const std::string word = "completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JUSTDISPLAY\"; triggerMessage = \"#word\"; } } ";
+    job("flower", "OPTIONAL", "meadow", "town", "bob", "");
+    job("word", "SIMPLE", "town", "town", "bob", word);
+    job("bounty", "REPEATING", "", "town", "bob", "");
+    job("wheels", "OPTIONAL", "town", "town", "", "");
+    job("race", "OPTIONAL", "town", "town", "", "preconditions = { num = 1; item[0] = { precondition = \"JOBPRECONDITION_JOB\"; jobDecl = \"jobs/wheels\"; jobStatus = \"JOBPRECONDITIONSTATUS_ACCEPTED\"; } } ");
+    job("main", "REQUIRED", "town", "town", "bob", "");
+    r.files["aiplayerinteraction/talk/cid"] = "{ edit = { interactList = { num = 1; item[0] = { interactName = \"c\"; interactionJob = \"jobs/race\"; } } } }";
+    CHECK(r.enter());
+    const auto to = [&](const std::string& name) {
+        r.story.follow("jobs/" + name);
+        const Objective o = r.story.objective(*r.world);
+        const Entity* e = r.world->get(o.entity);
+        return o.job != "jobs/" + name || !e ? "" : e->name + (o.personKey.empty() ? "" : " " + o.personKey);
+    };
+    for (const std::string n : {"flower", "word", "bounty", "wheels", "main"}) r.world->applyJob("jobs/" + n, JobState::Accepted);
+    CHECK(to("flower") == "gate" && to("word") == "bob #bob" && to("wheels") == "cid #cid");
+    CHECK(!r.story.canFollow("jobs/bounty") && !r.story.canFollow("jobs/main"));
+    r.world->applyJob("jobs/race", JobState::Accepted);
+    CHECK(to("race") == "cid #cid");
+    for (const std::string n : {"flower", "bounty"}) {
+        r.world->applyJob("jobs/" + n, JobState::ReadyToTurnIn);
+        CHECK(to(n) == "bob #bob");
+    }
+    // The mark at the end of the road hangs above the door.
+    r.files["job/jobs/far"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"sign\"; } } }";
+    r.world->applyJob("jobs/far", JobState::Accepted);
+    CHECK(to("far") == "gate");
+}
+
+// A race against the clock is over where nobody marked the map: back to whoever it names, or through the door behind which he is.
+TEST(a_job_that_is_done_leads_to_whom_it_names_without_a_mark) {
+    const auto door = [](const std::string& name, const std::string& map, float x) {
+        return entity(name, "idVolume_ShowGui_Leveltransition", at(x, 0) + "targets = { num = 1; item[0] = \"to_" + name + "\"; }") + entity("to_" + name, "idTarget_LevelTransition", "mapName = \"" + map + "\"; spawnSpot = \"s\";");
+    };
+    for (const bool here : {true, false}) {
+        Rig r((here ? settler("bob", 500) : std::string()) + door("wild", "game/wild/wild", 300) + door("inn", "game/wild/inn", 700));
+        for (const std::string n : {"wild/inn/lap", "wild/camp/lap"}) r.files["job/jobs/" + n] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; completeNPCName = \"#bob\"; } }";
+        r.files["job/jobs/wild/inn/nobody"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; } }";
+        CHECK(r.enter());
+        for (const std::string n : {"jobs/wild/inn/lap", "jobs/wild/camp/lap", "jobs/wild/inn/nobody"}) {
+            r.world->applyJob(n, JobState::Accepted);
+            CHECK(!r.story.canFollow(n));
+            r.world->applyJob(n, JobState::ReadyToTurnIn);
+        }
+        CHECK(!r.story.canFollow("jobs/wild/inn/nobody"));
+        const auto to = [&](const std::string& job) {
+            r.story.follow(job);
+            const Objective o = r.story.objective(*r.world);
+            const Entity* e = r.world->get(o.entity);
+            return o.job != job || !e || o.personKey != "#bob" ? "" : e->name;
+        };
+        CHECK(to("jobs/wild/inn/lap") == (here ? "bob" : "inn"));
+        CHECK(to("jobs/wild/camp/lap") == (here ? "bob" : "wild"));
+    }
+}
+
+// The main story goes on with somebody in another level, and only has a mark there.
+TEST(who_is_done_in_a_side_level_is_led_out) {
+    for (const std::string type : {"JOBTYPE_OPTIONAL", "JOBTYPE_OPTIONAL_POSTED", "JOBTYPE_REQUIRED"}) {
+        Rig r(entity("gate", "idVolume_ShowGui_Leveltransition", at(300, 0) + "targets = { num = 1; item[0] = \"to_wild\"; }") + entity("to_wild", "idTarget_LevelTransition", "mapName = \"game/wild/wild\"; spawnSpot = \"s\";"));
+        CHECK(r.enter());
+        r.files["job/jobs/far"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"elsewhere\"; } } }";
+        r.files["job/jobs/bones"] = "{ edit = { jobType = \"" + type + "\"; relevantMaps = { num = 1; item[0] = \"maps/" + r.world->map() + ".map\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; triggerMessage = \"#bones\"; } } } }";
+        r.world->applyJob("jobs/far", JobState::Accepted);
+        CHECK(!r.story.objective(*r.world).hasPlace);
+        r.world->applyJob("jobs/bones", JobState::Accepted);
+        CHECK(!r.story.objective(*r.world).hasPlace);
+        r.world->applyJob("jobs/bones", JobState::Completed);
+        const Objective o = r.story.objective(*r.world);
+        CHECK(o.hasPlace == (type != "JOBTYPE_REQUIRED") && (!o.hasPlace || o.entity == r.world->find("gate")->id));
+    }
+}
+
 TEST(the_objective_of_the_place_one_is_in_comes_first) {
     Rig r(entity("heap", "idProp_BreakableLoot", at(900, 0) + "targets = { num = 1; item[0] = \"done\"; }") + entity("done", "idTarget_Job", "jobDecl = \"jobs/cellar\"; action = \"TARGETJOB_COMPLETED\";"));
     const auto job = [](const std::string& map) {
@@ -850,7 +933,7 @@ TEST(the_objective_leads_back_to_who_waits_for_him) {
 TEST(a_talk_in_passing_has_steps_for_each) {
     const std::string bob = settler("bob", 150);
     Rig r(counter("end") + bob + entity("chat", "idAIInteraction", at(0, 0) + "targets = { num = 3; item[0] = \"ann\"; item[1] = \"bob\"; item[2] = \"nobody\"; }\ninteractionDecl = \"town/chat\";") + entity("lost", "idAIInteraction", at(0, 0) + "targets = { num = 1; item[0] = \"ann\"; }\ninteractionDecl = \"town/none\";"));
-    const auto says = [](const std::string& vo) { return "item[0] = { eventName = \"action_PlayVoiceOver\"; parms = { num = 2; item[0] = { type = 4; declVal = \"" + vo + "\"; } item[1] = { type = 1; intVal = 1; } } }"; };
+    const auto says = [](const std::string& vo) { return "item[0] = { eventName = \"action_PlayVoiceOver\"; parms = { num = 2; item[0] = { type = 4; declVal = \"" + vo + "\"; strVal = \"#who_says_it\"; } item[1] = { type = 1; intVal = 1; } } }"; };
     r.files["aiinteraction/town/chat"] = "{ edit = { events = { num = 3;\n"
         "item[0] = { type = \"IEV_ACTIONSCRIPT\"; actorIndex = 0; actionScript = { num = 1; " + says("vo/a") + " } }\n"
         "item[1] = { type = \"IEV_ACTIONSCRIPT\"; timeMS = 500; actorIndex = 1; actionScript = { num = 2; " + says("vo/b") + " item[1] = { eventName = \"action_Trigger\"; parms = { num = 1; item[0] = { type = 3; strVal = \"end\"; } } } } }\n"

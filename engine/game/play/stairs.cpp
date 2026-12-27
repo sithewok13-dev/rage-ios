@@ -60,9 +60,9 @@ Pairs pairsOf(const std::vector<Edge>& edges, float low, float high, float reach
 
 }  // namespace
 
-std::vector<NavMesh::Join> findStairs(const NavMesh& nav, const SolidWorld& world) {
+std::vector<NavMesh::Join> findStairs(const NavMesh& nav, const SolidWorld& world, const std::atomic<bool>* stop) {
     std::vector<Edge> edges;
-    for (uint32_t a = 0; a < nav.areaCount(); ++a) {
+    for (uint32_t a = 0; a < nav.areaCount() && !(stop && *stop); ++a) {
         const size_t n = nav.cornerCount(a);
         for (size_t i = 0; i < n; ++i) {
             const Vec3 from = nav.corner(a, i), to = nav.corner(a, (i + 1) % n), d = to - from;
@@ -127,6 +127,7 @@ std::vector<NavMesh::Join> findStairs(const NavMesh& nav, const SolidWorld& worl
         }
         std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.second->front().far < b.second->front().far; });
         for (const auto& [areas, list] : order) {
+            if (stop && *stop) return;
             const Pair& best = list->front();
             const Vec3 a = edges[best.low].at, b = edges[best.high].at;
             if (std::any_of(out.begin(), out.end(), [&](const NavMesh::Join& j) { return length(j.start - a) < kSame && length(j.end - b) < kSame; })) continue;
