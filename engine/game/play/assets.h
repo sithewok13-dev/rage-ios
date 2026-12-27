@@ -111,6 +111,13 @@ struct GameAssets {
     const CharacterModel* model(const std::string& def) const;
     // Textures of the scene for the films on screens, by number; kNone where the level has no such screen.
     std::array<uint32_t, 6> screens{kNone, kNone, kNone, kNone, kNone, kNone};
+    // Where in the level they hang, as spheres.
+    struct ScreenPlace {
+        size_t screen;
+        Vec3 at;
+        float radius;
+    };
+    std::vector<ScreenPlace> screenPlaces;
     std::map<std::string, std::shared_ptr<const ScreenVideo>> screenFilms;  // that need no file; for tests
 
     // What to pass to the level loader so that the scene has what the game draws. Moves the vertices out.
