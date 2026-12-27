@@ -58,13 +58,18 @@ TEST(what_a_script_wants_to_be_heard_is) {
     CHECK(say("music", "speaker on", "music/maps/a/level_one", 1).empty());
     CHECK(plays(say("music", "speaker on", "music/maps/a/level_one_outro")) == 1 && r.game->music().empty());
     s = say("music", "speaker on", "music/maps/a/level_one", 1);
-    s = say("music", "script fade SND_CHANNEL_ANY", "1", -60);
+    s = say("music", "script fade any", "1", -60);
     CHECK(plays(s) == 0 && !s.empty() && s[0].owner != on.owner);
-    CHECK(plays(say("music", "script fade SND_CHANNEL_ANY", "1", 0)) == 1 && r.game->music() == "music/maps/a/level_one");
-    s = say("box", "script sound SND_CHANNEL_BODY", "creak");
-    CHECK(s.size() == 1 && s[0].sound == "creak" && s[0].positioned && s[0].channel == "SND_CHANNEL_BODY");
-    s = say("box", "script fade SND_CHANNEL_BODY", "2.5", -6);
-    CHECK(s.size() == 1 && s[0].kind == SoundCue::Kind::Fade && s[0].channel == "SND_CHANNEL_BODY" && s[0].sound == "box" && s[0].volumeDb == -6 && s[0].seconds == 2.5f);
+    CHECK(plays(say("music", "script fade any", "1", 0)) == 1 && r.game->music() == "music/maps/a/level_one");
+    s = say("box", "script sound body", "creak");
+    CHECK(s.size() == 1 && s[0].sound == "creak" && s[0].positioned && s[0].channel == "body");
+    s = say("box", "script fade body", "2.5", -6);
+    CHECK(s.size() == 1 && s[0].kind == SoundCue::Kind::Fade && s[0].channel == "body" && s[0].sound == "box" && s[0].volumeDb == -6 && s[0].seconds == 2.5f);
+    // "Any" is every one of them.
+    s = say("box", "script sound any", "creak");
+    CHECK(s.size() == 1 && s[0].channel.empty());
+    s = say("box", "script sound any", "");
+    CHECK(s.size() == 1 && s[0].kind == SoundCue::Kind::Stop && s[0].channel.empty());
     // It goes along with what it comes from.
     w.setTransform(w.find("box")->id, {500, 0, 0}, Axis());
     r.game->takeSounds();

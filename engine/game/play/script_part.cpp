@@ -44,19 +44,19 @@ public:
                 // One that plays from the start has something else to end.
                 if (!self->fields.boolean("waitForTrigger")) hush(game, *self);
                 music_ = on ? self->id : kNoEntity;
-                musicOf_ = on ? c.sound : std::string(), musicLoops_ = c.loop;
+                musicOf_ = on ? c.sound : std::string(), musicLoops_ = c.loop, musicFaded_ = false;
                 return game.levelMusic(c.sound, c.loop);
             }
             if (!on) return hush(game, *self);
             c.kind = SoundCue::Kind::Speaker;
             start(game, c);
         } else if (after(e.text, "script sound ", channel)) {
-            // What was on that channel makes way by itself.
-            c.channel = channel == "SND_CHANNEL_ANY" ? "" : channel;
+            // What was on that channel makes way by itself. On "any" nothing has to.
+            c.channel = channel == "any" ? "" : channel;
             c.sound.empty() ? stop(game, c) : start(game, c);
             if (!c.sound.empty() && c.positioned) follow(*self);
         } else if (after(e.text, "script fade ", channel)) {
-            c.channel = channel == "SND_CHANNEL_ANY" ? "" : channel;
+            c.channel = channel == "any" ? "" : channel;
             // The music of the level has only one voice: it ends, and begins again.
             if (self->id == music_ && !musicOf_.empty() && (e.value > kSilent) == musicFaded_) {
                 musicFaded_ = !musicFaded_;

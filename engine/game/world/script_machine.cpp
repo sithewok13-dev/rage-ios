@@ -283,7 +283,7 @@ public:
         for (const auto& [id, s] : speakers_) {
             if (s.on && s.loops) tell(world, id, "speaker on", s.sound, 1);
             if (s.off) tell(world, id, "speaker off", "", s.loops);
-            if (s.fade != 0) tell(world, id, "script fade SND_CHANNEL_ANY", "0", s.fade);
+            if (s.fade != 0) tell(world, id, "script fade any", "0", s.fade);
         }
         for (const auto& [id, h] : std::map<EntityId, Harm>(harm_))
             if (Entity* e = world.get(id)) harm(*e, h);
