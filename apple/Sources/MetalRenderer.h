@@ -13,6 +13,7 @@
 #include "ShaderTypes.h"
 #include "engine/render/draw_list.h"
 #include "engine/render/effects.h"
+#include "engine/render/frame_times.h"
 #include "engine/render/look.h"
 #include "engine/render/page_streamer.h"
 #include "engine/render/screen.h"
@@ -92,6 +93,10 @@ public:
     static std::unique_ptr<MetalRenderer> create(id<MTLDevice> device, Passes passes, std::string& error);
 
     // Main thread; from the next frame on. Without `two` it is one pass again, unless that has failed.
+    // Of all frames since the last call.
+    rage::FrameTimes::Result takeGpuTimes() { return shared_->gpuTimes.take(); }
+    // How long the last draw() waited for the GPU and the display.
+    double waitedMs() const { return waitedMs_; }
     void useTwoPasses(bool two) { twoPasses_ = two || !onePassFailure_.empty(); }
     bool twoPasses() const { return twoPasses_; }
     // Why one pass does not work here; empty as long as it does or nobody has tried.
@@ -209,6 +214,7 @@ private:
     // Completion handlers may outlive the renderer, so what they touch is shared.
     struct Shared {
         std::atomic<double> gpuMs{0};
+        rage::FrameTimes gpuTimes;
         std::mutex lock;
         std::string error;
         std::atomic<bool> onePassWorked{false}, onePassFailed{false};
@@ -216,4 +222,5 @@ private:
         std::atomic<bool> screenWorked{false}, screenFailed{false};
     };
     std::shared_ptr<Shared> shared_ = std::make_shared<Shared>();
+    double waitedMs_ = 0;
 };

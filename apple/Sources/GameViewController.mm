@@ -27,6 +27,7 @@
 #include "engine/game/app/menu_facts.h"
 #include "engine/game/race/race_part.h"
 #include "engine/render/effects.h"
+#include "engine/render/frame_times.h"
 #include "engine/render/resolution_scaler.h"
 #include "engine/render/run_log.h"
 #include "engine/render/screen.h"
@@ -141,6 +142,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     ResolutionScaler _resolution;
     CFTimeInterval _poolTime, _logTime;
     double _logWorst, _logFrames;
+    FrameTimes _cpuTimes;  // without waiting for the GPU and the display
     std::string _gpuErrorTold;
     BOOL _onePassTrial, _onePassSettled;
     BOOL _copying, _copyLater;  // files of the game
@@ -359,10 +361,14 @@ UIImage* imageOf(const app::AreaMap& map) {
     [Diagnostics shareFrom:self source:_menuView.hidden ? _panel : _menuView];
 }
 
-- (void)heatChanged {
+static const char* heatName() {
     static const char* const names[] = {"normal", "fair", "serious", "critical"};
     const NSInteger state = NSProcessInfo.processInfo.thermalState;
-    runlog::line("Heat: %s", state >= 0 && state < 4 ? names[state] : "unknown");
+    return state >= 0 && state < 4 ? names[state] : "unknown";
+}
+
+- (void)heatChanged {
+    runlog::line("Heat: %s", heatName());
 }
 
 - (void)didReceiveMemoryWarning {
@@ -1640,6 +1646,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
     _renderer->draw(view, gpu, cam, moving);
     double cpu = (CACurrentMediaTime() - now) * 1000;
     _cpuMs += (cpu - _cpuMs) * 0.05;
+    if (playing) _cpuTimes.add(cpu - _renderer->waitedMs());
     ++_frames;
     ++_hudFrames;
 
@@ -1655,24 +1662,32 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         const size_t left = [Diagnostics bytesFree];
         if (left && left < kLowMemory && now - _poolTime > 3) [self giveUpPages];
         if (playing) [self logFrames:now];
-        else _logTime = _logWorst = _logFrames = 0;
+        else [self startLogLine:0];
         _hudTime = now;
         _hudFrames = 0;
         [self updateHud];
     }
 }
 
+- (void)startLogLine:(CFTimeInterval)now {
+    _logTime = now, _logWorst = _logFrames = 0;
+    _cpuTimes.take(), _renderer->takeGpuTimes();
+}
+
 // Now and then a line about how it runs.
 - (void)logFrames:(CFTimeInterval)now {
     _logWorst = std::max(_logWorst, _worstShown), _logFrames += _hudFrames;
-    if (_logTime == 0) _logTime = now;
+    if (_logTime == 0) return [self startLogLine:now];
     if (now - _logTime < kLogEvery) return;
     const FrameStats& s = _renderer->stats();
     Vec3 f = _level && _level->play ? _level->play->game().playerFeet() : _camera.feet();
-    runlog::line("%.0f fps, worst frame %.0f ms, gpu %.1f ms, picture %.0f%%, %zu draws, %zuk triangles, pages %zu + %zu waiting, "
-                 "%zu MB used, %zu free, at %.0f %.0f %.0f",
-                 _logFrames / (now - _logTime), _logWorst, s.gpuMs, double([self pictureScale]) * 100, s.drawCalls, s.triangles / 1000,
-                 s.pagesLoaded, s.pagesWaiting, [Diagnostics bytesInUse] / kMegabyte, [Diagnostics bytesFree] / kMegabyte, double(f.x),
+    const FrameTimes::Result cpu = _cpuTimes.take(), gpu = _renderer->takeGpuTimes();
+    const bool chosen = _settings.pictureScale() > 0;
+    runlog::line("%s: %.0f of %ld fps, worst frame %.0f ms, cpu %.1f to %.0f ms, gpu %.1f to %.0f ms, picture %.0f%%%s, effects %.0f%%%s, heat %s, "
+                 "%zu draws, %zuk triangles, %zu sprites, pages %zu + %zu waiting, %zu MB used, %zu free, at %.0f %.0f %.0f",
+                 _level ? _level->name.c_str() : "-", _logFrames / (now - _logTime), long(_view.preferredFramesPerSecond), _logWorst, cpu.mean, cpu.worst,
+                 gpu.mean, gpu.worst, double([self pictureScale]) * 100, chosen ? " as set" : "", double(chosen ? 1 : _resolution.effectShare()) * 100,
+                 _settings.places ? "" : " without places", heatName(), s.drawCalls, s.triangles / 1000, s.sprites, s.pagesLoaded, s.pagesWaiting, [Diagnostics bytesInUse] / kMegabyte, [Diagnostics bytesFree] / kMegabyte, double(f.x),
                  double(f.y), double(f.z));
     _logTime = now, _logWorst = _logFrames = 0;
 }

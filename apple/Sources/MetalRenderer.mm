@@ -1026,6 +1026,7 @@ void MetalRenderer::finish(id<MTLCommandBuffer> cmd, const std::shared_ptr<GpuSc
     screenUsed_ = false;
     [cmd addCompletedHandler:^(id<MTLCommandBuffer> c) {
         shared->gpuMs = (c.GPUEndTime - c.GPUStartTime) * 1000;
+        shared->gpuTimes.add((c.GPUEndTime - c.GPUStartTime) * 1000);
         if (first && pretend) {
             std::lock_guard<std::mutex> l(shared->lock);
             shared->onePassError = "as asked for a test", shared->onePassFailed = true;
@@ -1207,10 +1208,12 @@ void MetalRenderer::encodeScreen(id<MTLCommandBuffer> cmd, id<MTLTexture> target
 void MetalRenderer::draw(MTKView* view, const std::shared_ptr<GpuScene>& scene, const FrameCamera& camera,
                          const DynamicFrame* dynamic) {
     checkFirstFrame();
+    const CFTimeInterval before = CACurrentMediaTime();
     dispatch_semaphore_wait(inFlight_, DISPATCH_TIME_FOREVER);
     view.clearDepth = 0;
     MTLRenderPassDescriptor* pass = view.currentRenderPassDescriptor;
     id<CAMetalDrawable> drawable = view.currentDrawable;
+    waitedMs_ = (CACurrentMediaTime() - before) * 1000;
     id<MTLCommandBuffer> cmd = pass && drawable ? [queue_ commandBuffer] : nil;
     if (!cmd) {
         dispatch_semaphore_signal(inFlight_);

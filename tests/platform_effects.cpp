@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "engine/render/effects.h"
+#include "engine/render/frame_times.h"
 #include "engine/render/particles.h"
 #include "engine/render/preview/software_renderer.h"
 #include "engine/render/resolution_scaler.h"
@@ -201,6 +202,16 @@ TEST(sprites_cover_only_so_much) {
     // What is larger than the picture is not drawn, and must not come back by being made smaller.
     s = cloud(5000, 30);
     CHECK(limitCover(s, 0, eye, ahead, radians(60), 2) == 0 && s[0].size == 5000);
+}
+
+TEST(frame_times_are_summed_up) {
+    FrameTimes t;
+    CHECK(t.take().count == 0 && t.take().mean == 0);
+    for (double ms : {4.0, 8.0, 30.0, -1.0, std::nan("")}) t.add(ms);
+    const FrameTimes::Result r = t.take();
+    CHECK(r.count == 3 && r.worst == 30);
+    CHECK_NEAR(r.mean, 14, 1e-9);
+    CHECK(t.take().worst == 0);
 }
 
 TEST(resolution_follows_the_gpu) {
