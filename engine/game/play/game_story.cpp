@@ -40,6 +40,7 @@ constexpr float kClutter = 50;            // what stands around on a counter doe
 constexpr float kSeesMark = 500, kBesideMark = 350;  // from the mark of a goal to the machine that it stands for (guesses)
 constexpr float kOnLadder = 110;         // so near is the way that somebody on a ladder is on it
 constexpr float kCounter = 100;           // nor does what keeps the player from climbing onto it
+constexpr float kJumpsOver = 80;       // so far below him is still what he stands on, in a jump
 constexpr float kInSight = 400;          // so near the goal nobody has to be led out of anything
 constexpr float kInTheThing = 60;         // what the goal is in may reach that far
 constexpr float kLookAbout = 3;           // seconds that somebody has who goes on with a saved game
@@ -323,7 +324,9 @@ void Game::store() {
 bool Game::settled() const {
     // Then nothing of this level goes into the save.
     if (world_ && options_.story && options_.story->settled()) return !options_.story->leaving();
-    if (!world_ || !playerAlive() || film_.running || director_ || seat_ || phase_ != Phase::Playing || !ride_.empty() || !switchTo_.empty() || throwFor_ > 0 || !flying_.empty()) return false;
+    if (!world_ || !playerAlive() || film_.running || director_ || seat_ || phase_ != Phase::Playing || !ride_.empty() || !switchTo_.empty() || throwFor_ > 0) return false;
+    // A bolt in a wall does nothing any more, and it stays there for a long time.
+    if (std::any_of(flying_.begin(), flying_.end(), [](const Projectile& p) { return !p.harmless(); })) return false;
     if (options_.story && options_.story->leaving()) return false;
     if (std::any_of(parts_.begin(), parts_.end(), [](const auto& p) { return p->failing(); })) return false;
     for (const auto& p : parts_)
@@ -554,6 +557,15 @@ void Game::findWay() {
                 if (!after) b.max[k] -= by;
             }
     }
+    // The bridge that he stands on is not in the way, though its road leads right through its box.
+    if (!assets_.roads.empty() && !driving()) {
+        TraceHit hit;
+        EntityId on = kNoEntity;
+        const Vec3 feet = motion_.feet;
+        if (solids_->trace(feet + Vec3{0, 0, 10}, feet - Vec3{0, 0, kJumpsOver}, kContentsSolid | kContentsPlayerClip, hit, &on) && on != kNoEntity && hit.normal.z > 0.6f)
+            for (std::vector<Aabb>* all : {&narrow, &walls})
+                all->erase(std::remove_if(all->begin(), all->end(), [&](const Aabb& b) { return solids_->ownerOf(b) == on; }), all->end());
+    }
     const Locks locks = locksOnTheWay();
     std::vector<Aabb> shut;
     for (const FloorWay::Shut& l : locks.shut)
@@ -751,9 +763,14 @@ void Game::findWay() {
             if (key)
                 for (const auto& k : locks.keys) all.push_back({k.first, false});
             // On the way for the car, what somebody opens is not closed for good.
+            // A gate may have a hundred pieces, and to find out takes long: once for each gate.
+            std::map<EntityId, bool> opened;
             const auto opens = [&](const Aabb& b) {
                 const Entity* const it = car ? world_->get(solids_->ownerOf(b)) : nullptr;
-                return it && openerOf(*it) != kNoEntity;
+                if (!it) return false;
+                const auto [known, fresh] = opened.try_emplace(it->id);
+                if (fresh) known->second = openerOf(*it) != kNoEntity;
+                return known->second;
             };
             // Boards are shot to pieces, though not where the way round is short.
             const auto breaks = [&](const Aabb& b) {

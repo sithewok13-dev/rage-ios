@@ -81,6 +81,7 @@ public:
     EntityId thrower() const { return thrower_; }
     bool returning() const { return returning_; }
     bool stuck() const { return stuck_; }  // in a wall or in somebody
+    bool harmless() const { return stuck_ && !def_.delayed && def_.kind != ProjectileDef::Kind::Grenade; }  // it only waits to be pulled out
     Vec3 drawnAt(float ahead) const { return lerp(before_, at_, ahead); }
     uint64_t soundOwner() const { return sound_; }
 
