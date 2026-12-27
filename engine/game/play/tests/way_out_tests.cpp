@@ -171,6 +171,30 @@ TEST(a_pit_is_what_nobody_gets_out_of) {
     CHECK(!pit({{{-100, -100, -20}, {100, 100, 0}}, {{-2000, -2000, -900}, {2000, 2000, -880}}}, {0, 0, 0}));
 }
 
+TEST(who_is_wedged_in_a_gap_does_not_get_out_of_it) {
+    const auto wedged = [](float deep, float wide, float roof) {
+        std::vector<Box> all{{{-900, -900, -100}, {900, 900, -deep}}, {{-900, -900, -deep}, {-60, 900, 0}}, {{60, -900, -deep}, {900, 900, 0}}, {{-60, -900, -deep}, {60, -wide / 2, 0}}, {{-60, wide / 2, -deep}, {60, 900, 0}}};
+        all.push_back({{-900, -900, roof}, {900, 900, roof + 20}});
+        SolidWorld level;
+        level.build(boxes(all));
+        const LevelSolids solids(level);
+        const LevelSolids::Query q(solids, Mover::Player, kNoEntity);
+        MotionTuning t;
+        t.capsule.radius = 16, t.capsule.height = 72, t.stepHeight = 20, t.gravity = 1066, t.walkSpeed = 200;
+        CharacterMotion body;
+        body.feet = {0, 0, 1 - deep}, body.grounded = true;
+        WedgeSearch w;
+        w.begin(body, {t, 300, 95, 320, 40});
+        while (w.step(q) == WedgeSearch::State::Searching) {}
+        return w.state() == WedgeSearch::State::Pit;
+    };
+    CHECK(wedged(80, 40, 400));   // too deep
+    CHECK(wedged(48, 40, 50));    // no room above it to get out
+    CHECK(!wedged(40, 40, 400));  // he jumps out
+    CHECK(!wedged(15, 40, 400));
+    CHECK(!wedged(80, 700, 400));
+}
+
 TEST(nobody_walks_up_what_is_too_steep_to_stand_on) {
     // A long bank across the way, 100 units to its top and 100 down again.
     const auto over = [](float rise) {

@@ -831,6 +831,21 @@ TEST(who_falls_where_nothing_leads_out_is_put_back_up) {
     }
 }
 
+// A gap in the floor, too deep to jump out of and hardly wider than the player.
+TEST(who_gets_into_a_gap_and_not_out_again_is_put_beside_it) {
+    for (const bool lever : {false, true}) {
+        Rig r;
+        r.assets.solids.build(boxes({{{-900, -900, -100}, {900, 900, -80}}, {{-900, -900, -80}, {280, 900, 0}}, {{330, -900, -80}, {900, 900, 0}}, {{280, -900, -80}, {330, -25, 0}}, {{280, 25, -80}, {330, 900, 0}}}));
+        CHECK(r.start(lever ? entity("box", "idMover", at(305, 45, -70) + "clipModelInfo = { clipModelName = \"test/crate\"; }") : entity("start", "idPlayerStart", at(-300, 0, 1))));
+        r.run(1);
+        r.game->placePlayer({305, 0, -79}, 0);
+        r.run(5, forward());
+        CHECK(r.game->playerFeet().z < -30);
+        for (int i = 0; i < 400 && !r.logged("wedged in there"); ++i) r.run(0.1, forward());
+        CHECK((r.game->playerFeet().z > -5) == !lever && r.logged("wedged in there") == (lever ? 0 : 1));
+    }
+}
+
 // Who has lost the player looks into the marked corners nearby, each of them only once, and not where another one just does.
 TEST(who_lost_the_player_looks_into_corners) {
     // A chamber without a door, into which he vanishes.
