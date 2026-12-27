@@ -802,6 +802,10 @@ private:
     float filledFor_ = 0;  // seconds of wanting to get away from where something has come to rest on him
     Vec3 filledAt_;
     void stepFilled(float wish);
+    float shutFor_ = 0;  // seconds of wanting to get on by what has shut for good, with him on the wrong side
+    Vec3 shutAt_;
+    void stepShutOut(float wish);
+    bool shutFromBeyond(EntityId bar, Vec3 at, Vec3 onward) const;
     std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {
         Vec3 feet;

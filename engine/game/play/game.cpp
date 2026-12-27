@@ -470,6 +470,68 @@ void Game::stepFilled(float wish) {
     log("something came to rest on him: back to where he was before");
 }
 
+// Whether it was shut by a trigger behind it that only the player sets off: so he has been over there.
+bool Game::shutFromBeyond(EntityId bar, Vec3 at, Vec3 onward) const {
+    constexpr float kBehind = 600;
+    std::vector<const Entity*> from;
+    if (const Entity* const e = world_->get(bar)) from.push_back(e);
+    // What stands in the same place has shut with it.
+    const Aabb box = solids_->boxOf(bar);
+    for (const Entity& e : world_->entities())
+        if (e.present() && e.id != bar && e.className == "idMover" && box.valid() && solids_->boxOf(e.id).overlaps(box)) from.push_back(&e);
+    for (size_t i = 0; i < from.size(); ++i)
+        for (const Entity& e : world_->entities()) {
+            if (std::none_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return lowerName(t) == lowerName(from[i]->name); })) continue;
+            if (const auto* const t = dynamic_cast<const TriggerLogic*>(e.logic.get())) {
+                const Vec3 d = e.origin - at;
+                if (t->passed() && length(d) < kBehind && dot(d, onward) > 0) return true;
+            } else if (std::find(from.begin(), from.end(), &e) == from.end()) {
+                from.push_back(&e);
+            }
+        }
+    return false;
+}
+
+// A gate may shut behind whoever went through, and an earlier rescue, or a game saved then, have him before it again.
+void Game::stepShutOut(float wish) {
+    constexpr float kTries = 60, kNear = 300, kAhead = 600, kThrough = 300;
+    if (length(motion_.feet - shutAt_) > kNear) return void((shutAt_ = motion_.feet, shutFor_ = 0));
+    if (wish < 0.5f || (shutFor_ += kStep) < kTries) return;
+    shutFor_ = 0;
+    const LevelSolids::Query solid(*solids_, Mover::Player, world_->player());
+    const std::vector<Vec3>& way = guide_.line();
+    float gone = 0, since = -1;
+    for (size_t i = 0; i + 1 < way.size() && gone < kAhead; ++i) {
+        const Vec3 d = way[i + 1] - way[i];
+        const int n = std::max(1, int(length(d) / 20));
+        for (int k = 1; k <= n; ++k) {
+            Vec3 p = way[i] + d * (float(k) / float(n));
+            if (since < 0) {
+                TraceHit hit;
+                EntityId bar = kNoEntity;
+                const Vec3 a = way[i] + d * (float(k - 1) / float(n)) + Vec3{0, 0, 50};
+                if (!solids_->trace(a, p + Vec3{0, 0, 50}, kContentsSolid | kContentsPlayerClip, hit, &bar)) continue;
+                const Entity* const e = world_->get(bar);
+                if (!e || doorOf(world_->get(bar)) || !shutFromBeyond(bar, hit.position, d)) return;
+                since = 0;
+                continue;
+            }
+            if ((since += length(d) / float(n)) > kThrough) return;
+            float z = p.z;
+            Contact in;
+            if (!treadAt(p, z) || std::fabs(z - p.z) > 100) continue;
+            p.z = z + 1;
+            if (solid.deepest({tuning_.capsule.radius, kStandHeight}, p, 3, in)) continue;
+            safePlace_ = p, safeYaw_ = std::atan2(d.y, d.x), safeOn_ = kNoEntity;
+            earlier_.clear(), lately_.clear(), staysShut_.forget();
+            placePlayer(safePlace_, safeYaw_);
+            fade_ = 1;
+            return log("shut out of where he has been: put behind it");
+        }
+        gone += length(d);
+    }
+}
+
 // One step from a deep fall: no place to wake up and run from.
 bool Game::atAnEdge() const {
     for (const Vec3 d : {Vec3{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0.7f, 0.7f, 0}, {0.7f, -0.7f, 0}, {-0.7f, 0.7f, 0}, {-0.7f, -0.7f, 0}}) {
@@ -735,7 +797,7 @@ void Game::step(const GameInput& input) {
     if ((calmFor_ > kCalm && !underGuns() && !atAnEdge()) || (shutBehind_ && motion_.grounded && playerAlive() && !driving())) checkpoint();
     // Someone who runs past a fight should not have to come all the way again.
     if (motion_.grounded && playerAlive() && !driving() && !spared() && sinceHurt_ > 3 && lengthSq(motion_.feet - safePlace_) > kFarOn * kFarOn && !underGuns() && !atAnEdge()) checkpoint();
-    if (playerAlive() && !driving() && !seat_ && ride_.empty() && !climbing_) stepFall(length(wish_)), stepWedged(length(wish_)), stepFilled(length(wish_));
+    if (playerAlive() && !driving() && !seat_ && ride_.empty() && !climbing_) stepFall(length(wish_)), stepWedged(length(wish_)), stepFilled(length(wish_)), stepShutOut(length(wish_));
     if (!driving() && belowTheLevel()) world_->damage(world_->player(), 1e6f, kNoEntity);
 }
 
