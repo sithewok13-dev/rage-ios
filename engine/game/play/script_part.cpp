@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 
 #include "engine/game/play/part.h"
@@ -9,7 +10,8 @@
 namespace rage::game {
 namespace {
 
-constexpr float kSilent = -40;  // decibels; whoever fades to less than this is stopped
+constexpr float kSilent = -40;       // decibels; music that fades to less than this ends
+constexpr uint32_t kMoveEvery = 6;  // steps
 
 // The rest of the text after `begin`, if it begins like that.
 bool after(const std::string& text, const char* begin, std::string& rest) {
@@ -35,25 +37,35 @@ public:
         if (e.text == "speaker on" || e.text == "speaker off") {
             const std::string flags = self->fields.text("parms.soundShaderFlags");
             if (flags.find("SSF_GLOBAL") != std::string::npos) c.positioned = false;
-            c.channel = "speaker", c.loop = e.value > 0;
-            // One that plays from the start has something else to end.
-            if (!self->fields.boolean("waitForTrigger")) game.sound(SoundCue{SoundCue::Kind::EmitterStop, self->name, self->origin, true, 0, {}, false});
+            c.channel = self->name, c.loop = e.value > 0;
             // Whatever else wants to play the music of the level goes the same way, so there is never more than one.
             const bool on = e.text == "speaker on";
             if (on ? c.sound.find("music/maps/") != std::string::npos : self->id == music_) {
+                // One that plays from the start has something else to end.
+                if (!self->fields.boolean("waitForTrigger")) hush(game, *self);
                 music_ = on ? self->id : kNoEntity;
+                musicOf_ = on ? c.sound : std::string(), musicLoops_ = c.loop;
                 return game.levelMusic(c.sound, c.loop);
             }
-            on ? start(game, c) : stop(game, c);
+            if (!on) return hush(game, *self);
+            c.kind = SoundCue::Kind::Speaker;
+            start(game, c);
         } else if (after(e.text, "script sound ", channel)) {
             // What was on that channel makes way by itself.
             c.channel = channel == "SND_CHANNEL_ANY" ? "" : channel;
             c.sound.empty() ? stop(game, c) : start(game, c);
+            if (!c.sound.empty() && c.positioned) follow(*self);
         } else if (after(e.text, "script fade ", channel)) {
             c.channel = channel == "SND_CHANNEL_ANY" ? "" : channel;
-            if (e.value > kSilent) return;
-            if (self->id == music_) music_ = kNoEntity, game.levelMusic({}, false);
-            stop(game, c);
+            // The music of the level has only one voice: it ends, and begins again.
+            if (self->id == music_ && !musicOf_.empty() && (e.value > kSilent) == musicFaded_) {
+                musicFaded_ = !musicFaded_;
+                return game.levelMusic(musicFaded_ ? std::string() : musicOf_, musicLoops_ && !musicFaded_);
+            }
+            if (self->id == music_) return;
+            c.kind = SoundCue::Kind::Fade, c.sound = self->name;
+            c.volumeDb = float(e.value), c.seconds = clampf(float(std::atof(e.text2.c_str())), 0.02f, 60);
+            game.sound(c);
         } else if (after(e.text, "script say", channel)) {
             if (e.text2.empty()) return;
             if (game.people()) game.people()->announce(game.world(), self->id, e.text2, channel.empty() ? channel : channel.substr(1));
@@ -68,6 +80,24 @@ public:
             if (e.text == "script light") l.on = e.value > 0;
             else if (std::sscanf(e.text2.c_str(), "%f %f %f", &l.colour.x, &l.colour.y, &l.colour.z) == 3) l.on = true;
         }
+    }
+
+    // Sounds go along with what they are fixed to.
+    void step(Game& game, const GameInput&) override {
+        if (++steps_ % kMoveEvery) return;
+        if (!looked_) {
+            looked_ = true;
+            for (const Entity& e : game.world().entities())
+                if (e.className == "idSound" && !e.fields.text("bindInfo.bindParent").empty()) speakers_.emplace_back(e.id, e.origin);
+        }
+        for (std::vector<std::pair<EntityId, Vec3>>* of : {&speakers_, &sounding_})
+            for (auto& [id, at] : *of) {
+                const Entity* e = game.world().get(id);
+                if (!e || lengthSq(e->origin - at) < 4) continue;
+                at = e->origin;
+                SoundCue c{SoundCue::Kind::Move, e->name, at, true, uint64_t(id), {}, false};
+                game.sound(std::move(c));
+            }
     }
 
     // The light of the level cannot change; lamps that scripts switch glow instead, and what they shine on.
@@ -112,8 +142,26 @@ private:
         game.sound(std::move(c));
     }
 
+    static void hush(Game& game, const Entity& speaker) {
+        SoundCue c;
+        c.owner = uint64_t(speaker.id), c.channel = "speaker";
+        stop(game, c);
+        game.sound(SoundCue{SoundCue::Kind::EmitterStop, speaker.name, speaker.origin, true, 0, {}, false});
+    }
+    void follow(const Entity& e) {
+        for (const auto& [id, at] : sounding_)
+            if (id == e.id) return;
+        if (sounding_.size() >= 32) sounding_.erase(sounding_.begin());
+        sounding_.emplace_back(e.id, e.origin);
+    }
+
     std::map<EntityId, Lamp> lamps_;
     EntityId music_ = kNoEntity;  // the loudspeaker that has the music of the level
+    std::string musicOf_;
+    bool musicLoops_ = false, musicFaded_ = false;
+    std::vector<std::pair<EntityId, Vec3>> speakers_, sounding_;  // that can move, and where they were last
+    bool looked_ = false;
+    uint32_t steps_ = 0;
 };
 
 }  // namespace

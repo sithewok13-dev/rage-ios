@@ -47,7 +47,11 @@ public:
     // Another sound or recording out of the same place, with the emitter's own reach and volume. Also for those that have
     // nothing to play by themselves. 0 if there is no such emitter now, or if it cannot be heard from here.
     SoundHandle say(std::string_view entity, const std::string& sound);
+    // As a script switches it on, with what it plays now; over and over if that is how it is.
+    void on(std::string_view entity, const std::string& sound);
     bool stop(std::string_view entity, float fade = 0.05f);
+    // `db` is added to its own volume, until it is switched on again.
+    void fade(std::string_view entity, float db, float seconds);
     bool setPosition(std::string_view entity, Vec3 position);  // for emitters bound to something that moves
     SoundHandle handle(std::string_view entity) const;
 
@@ -64,6 +68,7 @@ private:
         SoundParms parms;
         Vec3 position;
         float wait = 0, random = 0, countdown = 0;
+        float faded = 0;  // decibels
         bool waitForTrigger = false;
         bool active = true, running = false;
         SoundHandle handle = 0;

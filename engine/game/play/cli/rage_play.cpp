@@ -108,6 +108,8 @@ const char* kUsage =
     "  break ENTITY [SECONDS]      the bot looks for a place from where it can shoot a gas bottle, and does\n"
     "  foe [SECONDS]               the bot fights the great enemy whose health is shown\n"
     "  snipe [SECONDS]             the bot stays where it is and shoots at every enemy in sight, however far\n"
+    "  listen                      with --sounds: puts the ear, and nothing else, at everything that sounds on and on, and names\n"
+    "                 what is not to be heard even there\n"
     "  shot NAME                   save NAME.png\n"
     "  shotof ENTITY NAME [ANGLE DISTANCE]   the same, of somebody; degrees from its front\n"
     "  sweep NAME [EVERY [FIRST COUNT]]   pictures from all over the floor and roads, one place each EVERY units, as NAME_0001_a.png\n"
@@ -404,6 +406,33 @@ public:
 
     int still = 0;  // steps since its clock last went on
     double trail = 0, trailed = 0;  // seconds between two lines that say where he is; 0: none
+    void listen() {
+        if (!sound) return;
+        SoundSystem& system = sound->system();
+        const SoundListener ear = system.listener();
+        std::map<std::string, int> places;
+        std::set<std::string> silent;
+        std::vector<float> left(800), right(800);
+        for (const auto& [name, at] : system.loops()) {
+            ++places[name];
+            std::map<std::string, SoundSystem::Fate> here;
+            system.setReport(&here);
+            system.setListener(at, 0, 0);
+            // The recordings are read on the side.
+            for (int i = 0; i < 400 && here[name].seconds < 0.5; ++i) {
+                system.update(1.0f / kTicksPerSecond);
+                sound->mixer().render(left.data(), right.data(), 800);
+                if (here[name].seconds == 0) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+            const SoundSystem::Fate& f = here[name];
+            std::printf("listen: %s at %.0f %.0f %.0f: %.0f dB%s\n", name.c_str(), double(at.x), double(at.y), double(at.z), double(f.loudest), f.broken ? ", cannot be read" : f.seconds == 0 ? f.crowded > 0 ? ", others are louder" : ", not heard" : "");
+            if (f.seconds == 0) silent.insert(name);
+        }
+        std::printf("listen: %zu sounds go on and on; of these not heard: %zu\n", places.size(), silent.size());
+        system.setListener(ear);
+        system.setReport(table.empty() ? nullptr : &fates[assets.map]);
+    }
+
     void step(GameInput in) {
         getUp(in);
         if (trail > 0 && std::fabs(game->seconds() - trailed) >= trail) {
@@ -530,10 +559,10 @@ public:
         if (!table.empty()) {
             std::ofstream f(table);
             const char* const groups[] = {"effects", "ambient", "music", "voice", "interface"};
-            f << "level\tsound\tgroup\tasked\tunknown\tbroken\tfar\trefused\tseconds\tcrowded\tloudest\n";
+            f << "level\tsound\tgroup\tasked\tunknown\tbroken\tfar\trefused\tseconds\tcrowded\tloudest\tnearest\n";
             for (const auto& [level, all] : fates)
                 for (const auto& [name, t] : all)
-                    f << level << '\t' << name << '\t' << groups[size_t(t.group)] << '\t' << t.asked << '\t' << t.unknown << '\t' << t.broken << '\t' << t.far << '\t' << t.refused << '\t' << t.seconds << '\t' << t.crowded << '\t' << t.loudest << '\n';
+                    f << level << '\t' << name << '\t' << groups[size_t(t.group)] << '\t' << t.asked << '\t' << t.unknown << '\t' << t.broken << '\t' << t.far << '\t' << t.refused << '\t' << t.seconds << '\t' << t.crowded << '\t' << t.loudest << '\t' << t.nearest << '\n';
         }
         if (wav.empty()) return;
         std::ofstream f(wav, std::ios::binary);
@@ -1508,6 +1537,8 @@ int main(int argc, char** argv) {
                 s.step(b ? s.bot->toward(b->feet()) : s.bot->stay());
             }
             if (!s.game->screen()) fail("round: not over");
+        } else if (c == "listen") {
+            s.listen();
         } else if (c == "foe") {
             const double end = s.game->seconds() + double(number(60));
             for (HudState h = s.game->hud(); !h.foe.empty() && s.game->seconds() < end; h = s.game->hud()) s.step(s.bot->foe(h));

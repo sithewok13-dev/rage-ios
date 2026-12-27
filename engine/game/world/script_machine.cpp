@@ -100,6 +100,8 @@ bool isSetting(const std::string& order) {
 struct Speaker {
     std::string sound;
     bool loops = false, on = false;
+    bool off = false;  // by a script; `on` is also false for one that plays from the start
+    float fade = 0;    // decibels
 };
 
 void valueState(StateIo& io, Value& v) {
@@ -278,8 +280,11 @@ public:
         }
         for (const auto& [id, targets] : targets_)
             if (Entity* e = world.get(id)) e->targets = targets;
-        for (const auto& [id, s] : speakers_)
+        for (const auto& [id, s] : speakers_) {
             if (s.on && s.loops) tell(world, id, "speaker on", s.sound, 1);
+            if (s.off) tell(world, id, "speaker off", "", s.loops);
+            if (s.fade != 0) tell(world, id, "script fade SND_CHANNEL_ANY", "0", s.fade);
+        }
         for (const auto& [id, h] : std::map<EntityId, Harm>(harm_))
             if (Entity* e = world.get(id)) harm(*e, h);
         for (const auto& [id, c] : colors_) tellColor(world, id, c);
@@ -298,13 +303,13 @@ public:
 
     void state(StateIo& io) override {
         if (io.reading() && io.left() <= 2) return;  // saved when nobody ran the script yet
-        uint8_t version = 4;  // 2 had no colours, 3 did not know what is no longer solid
+        uint8_t version = 5;  // 2 had no colours, 3 did not know what is no longer solid, 4 what is faded
         uint64_t hash = p_.hash();
         io.io(version), io.io(hash);
         // Of another text, as when only a part of the script used to be run. As long as nothing of it was going on, it
         // begins as in a level that nobody ran it in yet.
         const bool other = hash != p_.hash();
-        if (version < 2 || version > 4) return io.fail();
+        if (version < 2 || version > 5) return io.fail();
         io.io(ran_), io.io(lastThread_), io.io(held_), io.io(shade_);
         std::vector<Value> globals = globals_;
         valuesState(io, globals);
@@ -314,7 +319,10 @@ public:
             if (o.type < 0 || size_t(o.type) >= p_.objects().size() || o.members.size() != p_.objects()[size_t(o.type)].members.size()) io.fail();
         });
         mapState(io, motions_, 100, [&](ScriptMotion& m) { m.state(io); });
-        mapState(io, speakers_, 6, [&](Speaker& s) { io.io(s.sound), io.io(s.loops), io.io(s.on); });
+        mapState(io, speakers_, 6, [&](Speaker& s) { 
+            io.io(s.sound), io.io(s.loops), io.io(s.on);
+            if (version > 4) io.io(s.off), io.io(s.fade);
+        });
         mapState(io, targets_, 4, [&](std::vector<std::string>& t) { io.io(t); });
         mapState(io, harm_, 2, [&](Harm& h) {
             io.io(h.takes), io.io(h.loses);
@@ -967,7 +975,11 @@ private:
         // What is seen and heard.
         if (name == "startSoundShader") return tell(world, on, "script sound " + text(a, 1), text(a, 0)), Value::of(double(kSound));
         if (name == "stopSound") return tell(world, on, "script sound " + text(a, 0), ""), Value();
-        if (name == "fadeSound") return tell(world, on, "script fade " + text(a, 0), "", float(number(a, 1))), Value();
+        if (name == "fadeSound") {
+            const float db = clampf(float(number(a, 1)), -100, 100);
+            if (e->className == "idSound") speakerOf(*e).fade = db;
+            return tell(world, on, "script fade " + text(a, 0), text(a, 2), db), Value();
+        }
         if (name == "playVoiceOver") return tell(world, on, "script say " + text(a, 2), text(a, 0)), Value::of(double(kLine));
         if (name == "startVoiceOver") return tell(world, on, "script say ", text(a, 1)), Value();
         if (name == "accelSound") return tell(world, on, "script sound body", text(a, 0)), Value();
@@ -1004,7 +1016,7 @@ private:
         if (name == "on" || name == "off") {
             if (e->className != "idSound") return tell(world, on, "script light", "", name == "on"), Value();
             Speaker& s = speakerOf(*e);
-            s.on = name == "on";
+            s.on = name == "on", s.off = !s.on, s.fade = 0;
             return tell(world, on, s.on ? "speaker on" : "speaker off", s.on ? s.sound : "", s.loops), Value();
         }
         if (name == "setSoundShader") return speakerOf(*e).sound = text(a, 0), Value();
