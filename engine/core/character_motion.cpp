@@ -7,6 +7,8 @@ namespace {
 // would be nudged every frame and creep down slopes.
 constexpr float kPushTolerance = 0.003f;    // fraction of the radius
 constexpr float kSweepTolerance = 0.0005f;  // fraction of the radius
+constexpr int kScrambles = 12;            // steps that he hangs in a crack before he climbs out
+constexpr float kScrambleHeight = 2.3f;   // steps of the stairs: about a jump
 }  // namespace
 
 void CharacterMotion::step(float dt, Vec3 wish, float jumpSpeed, const MotionTuning& t, const SolidQuery& world) {
@@ -18,6 +20,11 @@ void CharacterMotion::step(float dt, Vec3 wish, float jumpSpeed, const MotionTun
         velocity.z = jumpSpeed;
         touching = hanging = 0;
         grounded = false;
+    }
+    // Wedged in a crack, he climbs out where he wants to walk.
+    if (hanging > kScrambles && length(Vec3{wish.x, wish.y, 0}) > 0.3f * t.walkSpeed) {
+        velocity = {wish.x, wish.y, std::sqrt(2 * t.gravity * kScrambleHeight * t.stepHeight)};
+        hanging = 0;
     }
 
     if (!grounded) {

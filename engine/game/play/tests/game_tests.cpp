@@ -263,6 +263,12 @@ TEST(jumping_works_uphill_and_when_wedged) {
     m.step(1 / 60.0f, {}, 300, t, funnel);
     m.step(1 / 60.0f, {}, 0, t, funnel);
     CHECK(m.feet.z > z + 5 && !m.canJump());
+    // Nor has he to know that: who wants to walk climbs out.
+    for (int i = 0; i < 120; ++i) m.step(1 / 60.0f, {}, 0, t, funnel);
+    float top = m.feet.z;
+    CHECK(top < z + 1);
+    for (int i = 0; i < 40; ++i) m.step(1 / 60.0f, {0, 200, 0}, 0, t, funnel), top = std::max(top, m.feet.z);
+    CHECK(top > z + 20 && m.feet.y > 20);
 }
 
 TEST(things_cannot_be_used_through_what_covers_them) {
