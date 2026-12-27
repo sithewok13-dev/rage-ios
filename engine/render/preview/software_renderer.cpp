@@ -264,6 +264,10 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
 
     // Decode only what is on screen.
     std::vector<std::unique_ptr<DecodedTexture>> textures(s.textures.size());
+    if (p.dynamic)
+        for (const DynamicPicture& d : p.dynamic->pictures)
+            if (d.texture < textures.size() && d.usable())
+                textures[d.texture] = std::make_unique<DecodedTexture>(decode(makeTextureRGBA8("", d.width, d.height, *d.rgba)));
     std::unique_ptr<SoftwarePages> own;
     for (const Part& part : parts) {
         const Material& m = s.materials[part.material];

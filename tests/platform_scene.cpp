@@ -330,6 +330,30 @@ TEST(software_orientation_culling_and_mirroring) {
     CHECK(st.trianglesDrawn == 2);
 }
 
+TEST(software_picture_of_the_game_in_place_of_a_texture) {
+    const Scene s = quadScene();
+    RenderParams p = viewFrom({0, 0, 0}, 0, 0, 200, 200);
+    p.fovY = 2 * std::atan(1.1f / 5);
+    DynamicFrame frame;
+    p.dynamic = &frame;
+    const auto green = [&] {
+        const Image i = renderSoftware(s, p);
+        const uint8_t* c = i.pixel(54, 54);
+        return c[1] > 200 && c[0] < 40;
+    };
+    std::vector<uint8_t> px(64);
+    for (size_t i = 0; i < 64; i += 4) px[i + 1] = px[i + 3] = 255;
+    const auto rgba = std::make_shared<const std::vector<uint8_t>>(px);
+    CHECK(!green());
+    frame.pictures = {{0, 4, 4, 1, rgba}};
+    CHECK(green());
+    // What does not fit is passed over.
+    frame.pictures = {{5, 4, 4, 1, rgba}, {0, 5, 4, 1, rgba}, {0, 4, 4, 0, rgba}, {0, 4, 4, 1, nullptr}};
+    CHECK(!green());
+    frame.clear();
+    CHECK(frame.pictures.empty());
+}
+
 TEST(software_depth_blend_and_near_clip) {
     Scene s = quadScene();
     s.materials[0].albedoTexture = kNone;

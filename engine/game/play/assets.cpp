@@ -41,7 +41,7 @@ constexpr const char* kGadgets[] = {"deployable/turret", "deployable/turretfull"
 bool hasJoints(const std::string& model) { return model.size() > 4 && sameName(std::string_view(model).substr(model.size() - 4), ".md6"); }
 
 bool movable(const std::string&, const std::string& className) {
-    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idProp_Boost", "idRegimeTile", "idProp_Breakable", "idBreakable", "idProp_Explosive"};
+    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idProp_Boost", "idRegimeTile", "idProp_Breakable", "idBreakable", "idProp_Explosive", "idGuiEntity"};
     return kinds.count(className) != 0;
 }
 
@@ -182,10 +182,20 @@ void GameAssets::bind(Scene& scene) {
     // The level may have placed the same model under a name in other letters.
     for (size_t i = 0; i < scene.meshes.size() && !props.empty(); ++i)
         if (const auto it = props.find(lowerName(scene.meshes[i].name)); it != props.end()) it->second = uint32_t(i);
-    objects.clear();
+    objects.clear(), screens.clear();
     for (const SceneObject& o : scene.objects) {
         const float* t = o.transform.m;
         objects[lowerName(o.name)] = {o.mesh, {length(Vec3{t[0], t[1], t[2]}), length(Vec3{t[4], t[5], t[6]}), length(Vec3{t[8], t[9], t[10]})}, o.tint, false};
+        if (o.mesh >= scene.meshes.size()) continue;
+        const Mesh& mesh = scene.meshes[o.mesh];
+        for (const Submesh& s : mesh.submeshes) {
+            const uint32_t picture = s.material < scene.materials.size() ? scene.materials[s.material].albedoTexture : kNone;
+            if (picture < scene.textures.size() && scene.textures[picture].name == screenTexture(o.name)) {
+                ScreenPlace& p = screens[lowerName(o.name)];
+                const Vec3 size = objects[lowerName(o.name)].scale, middle = s.bounds.center();
+                p.texture = picture, p.middle = {middle.x * size.x, middle.y * size.y, middle.z * size.z};
+            }
+        }
     }
     if (car) car->model.bind(scene);
     for (const auto& [name, c] : bombCars) c->model.bind(scene);
@@ -216,6 +226,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     auto game = std::make_shared<GameData>();
     if (!game->open(gameDir, GameData::Mode::SinglePlayer, error)) return false;
     out.game = game;
+    out.screenFiles = [game](const std::string& path, std::vector<uint8_t>& to, std::string& why) { return game->readFile(path, to, why); };
     std::vector<uint8_t> bytes;
     if (!game->readFile(entitiesPath(map), bytes, error)) return false;
     out.entities.assign(bytes.begin(), bytes.end());

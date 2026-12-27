@@ -74,6 +74,13 @@ struct GameAssets {
     std::set<std::string> switched;             // surfaces that the level hides and shows, in lower case
     std::map<std::string, uint32_t> props;      // static models of things that fly, by lower case name; kNone if absent
     std::map<std::string, ObjectMesh> objects;  // level objects that may move, by lower case name of the entity
+    struct ScreenPlace {
+        uint32_t texture = kNone;  // for a DynamicPicture
+        Vec3 middle;               // as seen from the entity
+    };
+    std::map<std::string, ScreenPlace> screens;  // of those, the ones that show something; see screen_part.cpp
+    // Reads their files, also from several threads. Empty: they stay dark.
+    std::function<bool(const std::string& path, std::vector<uint8_t>& out, std::string& error)> screenFiles;
     EffectMeshes effects;
     ParticleLibrary particles;  // may be empty
     float unitsPerMeter = 39.37f;

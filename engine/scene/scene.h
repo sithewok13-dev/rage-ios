@@ -125,15 +125,26 @@ struct Sprite {
     bool encoded = false;     // the colour is meant for the screen as it is, like those of the game's particles
 };
 
+// A picture that the game draws itself, such as that of a console, in place of one of Scene::textures. Listed in every
+// frame it may be seen in; a renderer that keeps textures needs to look at it only when `version` is another.
+struct DynamicPicture {
+    uint32_t texture = kNone;
+    uint32_t width = 0, height = 0;  // may differ from those of the texture
+    uint64_t version = 0;            // never 0
+    std::shared_ptr<const std::vector<uint8_t>> rgba;  // sRGB, colour not multiplied by alpha; rows from the top
+    bool usable() const { return version && rgba && width && height && rgba->size() == size_t(width) * height * 4; }
+};
+
 struct DynamicFrame {
     enum Layer { World, ViewModel };
     std::vector<DynamicInstance> world, viewModel;
     std::vector<Sprite> sprites;  // decals are drawn in this order, the others far to near
     std::vector<PaletteMatrix> joints;
+    std::vector<DynamicPicture> pictures;
     float viewModelFovY = radians(55);
     float viewModelNear = 0;  // 0: a quarter of the camera's
 
-    void clear() { world.clear(), viewModel.clear(), sprites.clear(), joints.clear(); }
+    void clear() { world.clear(), viewModel.clear(), sprites.clear(), joints.clear(), pictures.clear(); }
     // The reference is valid until the next add.
     DynamicInstance& add(uint32_t mesh, const Mat4& transform, Layer layer = World) {
         std::vector<DynamicInstance>& list = layer == ViewModel ? viewModel : world;
