@@ -982,7 +982,8 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
             pieces.back().name = material.empty() ? name : name + " as " + material;
             if (!loadModel(game, hit, pieces.back().model)) ++report.missingModels, pieces.back().model = Model();
             if (!material.empty())
-                for (ModelSurface& s : pieces.back().model.surfaces) s.material = material;
+                for (ModelSurface& s : pieces.back().model.surfaces)
+                    if (!startsWith(s.material, "textures/common/")) s.material = material;  // those are for the engine: what one bumps into
             measure(pieces.back());
         }
         piece = it->second;
@@ -1040,6 +1041,23 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         }
         return meshes[piece];
     };
+    // The colour of an entity is that of its lights and glass, not of all of it.
+    std::map<std::tuple<size_t, float, float, float>, uint32_t> coloured;
+    auto colouredMesh = [&](size_t piece, Vec3 colour) {
+        Model& model = pieces[piece].model;
+        if ((colour.x == 1 && colour.y == 1 && colour.z == 1) || !pieces[piece].triangles ||
+            std::none_of(model.surfaces.begin(), model.surfaces.end(), [&](const ModelSurface& s) { return materials.look(s.material).blended; }))
+            return meshOf(piece);
+        const auto [it, fresh] = coloured.try_emplace(std::make_tuple(piece, colour.x, colour.y, colour.z), kNone);
+        if (fresh) {
+            builder.begin(pieces[piece].name + " in colour " + std::to_string(coloured.size()));
+            builder.tint = colour;
+            builder.add(model);
+            builder.tint = {1, 1, 1};
+            it->second = builder.finish();
+        }
+        return it->second;
+    };
     for (const Placed& p : placed) {
         const Mat4 at = placement(*p.entity);
         const Piece& piece = pieces[p.piece];
@@ -1048,9 +1066,9 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
             still.push_back({p.piece, false, at, transformPoint(at, piece.bounds.center()), piece.triangles, vec(p.entity->color.data())});
             continue;
         }
-        const uint32_t mesh = meshOf(p.piece);
+        const uint32_t mesh = colouredMesh(p.piece, vec(p.entity->color.data()));
         if (mesh == kNone) continue;
-        if (movable) out.objects.push_back({p.entity->name, mesh, at, {p.entity->color[0], p.entity->color[1], p.entity->color[2], 1}, {std::copysign(1.0f, p.entity->scale[0]), std::copysign(1.0f, p.entity->scale[1]), std::copysign(1.0f, p.entity->scale[2])}});
+        if (movable) out.objects.push_back({p.entity->name, mesh, at, {1, 1, 1, 1}, {std::copysign(1.0f, p.entity->scale[0]), std::copysign(1.0f, p.entity->scale[1]), std::copysign(1.0f, p.entity->scale[2])}});
         else out.instances.push_back({mesh, at});
     }
     for (size_t i = 0; i < extra.size(); ++i) {
