@@ -1,5 +1,9 @@
 #include "engine/game/play/assets.h"
 
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <future>
 #include <set>
 
 #include "engine/formats/rage_level.h"
@@ -179,6 +183,7 @@ void GameAssets::addTo(LoadOptions& options) {
 }
 
 void GameAssets::bind(Scene& scene) {
+    settle();
     for (auto& [name, m] : models) {
         m->mesh = findMesh(scene, m->meshName);
         for (CharacterModel::Piece& p : m->pieces) p.mesh = findMesh(scene, p.meshName);
@@ -239,6 +244,36 @@ void GameAssets::bind(Scene& scene) {
     for (const LookArea& a : scene.environment.areas) lookLayers.push_back(a.layers);
 }
 
+struct GameAssets::PathWork {
+    std::atomic<bool> stop{false};
+    std::future<double> done;  // how long it took
+    ~PathWork() {
+        stop = true;
+        if (done.valid()) done.wait();
+    }
+};
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+double secondsSince(Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); }
+std::string timeOf(const char* what, double seconds) {
+    char t[64];
+    std::snprintf(t, sizeof(t), "%s %.2f s", what, seconds);
+    return t;
+}
+
+}  // namespace
+
+void GameAssets::settle() {
+    if (!paths_) return;
+    const Clock::time_point from = Clock::now();
+    const std::shared_ptr<PathWork> work = std::move(paths_);
+    paths_ = nullptr;
+    const double took = work->done.get();
+    loadTimes += ", " + timeOf("paths", took) + " beside the level, " + timeOf("waited", secondsSince(from)) + " for them";
+}
+
 std::string mapOfLevel(const std::string& level) {
     const size_t colon = level.find(':');
     return colon == std::string::npos ? level : level.substr(colon + 1);
@@ -249,7 +284,9 @@ bool isPlayable(const std::string& level) {
 }
 
 bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAssets& out, std::string& error, const CarWishes& wishes, bool opening, const std::set<std::string>& tripLayers) {
+    out.paths_ = nullptr;  // ends what may still work on the old ones
     out = GameAssets();
+    const Clock::time_point begun = Clock::now();
     out.wishes = wishes, out.race = !wishes.raceVehicle.empty();
     out.map = map;
     if (map == "game/wasteland1/ghost_hideout") out.playerStart = "player_start_1";
@@ -261,7 +298,14 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     if (!game->readFile(entitiesPath(map), bytes, error)) return false;
     out.entities.assign(bytes.begin(), bytes.end());
     std::string ignored;
-    if (!loadSolidWorld(*game, map, out.solids, error, out.entities)) return false;
+    // Beside the rest, as they take long and nothing needs them before the roads do.
+    std::string solidsError;
+    double solidsTook = 0;
+    std::future<bool> solids = std::async(std::launch::async, [&] {
+        const bool ok = loadSolidWorld(*game, map, out.solids, solidsError, out.entities);
+        solidsTook = secondsSince(begun);
+        return ok;
+    });
     if (!loadNavMesh(*game, map, kCharacterNav, out.nav, ignored)) out.nav = NavMesh();
     out.decls = std::make_shared<DeclLibrary>(DeclLibrary::fromGame(*game));
     addParticles(*game, out.particles);
@@ -520,6 +564,9 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     }
     if (const Field* pack = soldiers ? out.decls->find("inventoryitem", "inventory/ai/regime/jetpack") : nullptr)
         if (const std::string mesh = lowerName(pack->text("edit.thirdPersonStatic")); !mesh.empty()) out.props[mesh] = kNone;
+    const Clock::time_point waiting = Clock::now();
+    if (!solids.get()) return error = solidsError, false;
+    const double solidsWaited = secondsSince(waiting);
     if (out.car && out.roads.load(out.entities, ignored)) {
         const auto ground = [&](Vec3& p, float above) {
             TraceHit hit;
@@ -569,16 +616,25 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             return (wall(a, b, 45) && wall(a, b, 90)) || (wall(b, a, 45) && wall(b, a, 90));
         });
     }
-    // In a town, where the arrow leads to and fro all the time. It takes a moment, and elsewhere the floor will do.
-    if (out.entities.find("idTownGarageCamera") != std::string::npos && out.roads.empty() && !out.nav.empty()) out.nav.join(findStairs(out.nav, out.solids));
     std::vector<NavMesh::Join> rides;
     for (const auto& [low, high] : lifts)
         if (places.count(low) && places.count(high)) {
             const NavHit a = out.nav.nearest(places[low], kDeck), b = out.nav.nearest(places[high], kDeck);
             if (a && b) rides.push_back({a.area, b.area, a.position, b.position});
         }
-    out.nav.join(rides);
-    out.nav.joinDoors(doors, kDoorReach);  // after the stairs, which are looked for between floors that nothing joins
+    {
+        // In a town, where the arrow leads to and fro all the time. It takes a moment, and elsewhere the floor will do.
+        const bool stairs = out.entities.find("idTownGarageCamera") != std::string::npos && out.roads.empty() && !out.nav.empty();
+        auto work = std::make_shared<GameAssets::PathWork>();
+        work->done = std::async(std::launch::async, [stairs, rides, doors, &nav = out.nav, &world = out.solids, &stop = work->stop] {
+            const Clock::time_point from = Clock::now();
+            if (stairs) nav.join(findStairs(nav, world, &stop));
+            nav.join(rides);
+            nav.joinDoors(doors, kDoorReach);  // after the stairs, which are looked for between floors that nothing joins
+            return secondsSince(from);
+        });
+        out.paths_ = std::move(work);
+    }
     for (const std::string& m : vehicleGear(*out.decls, out, upgrades, wishes.raceWeapons))
         if (m.size() > 4 && m.compare(m.size() - 4, 4, ".lwo") == 0) out.props[m] = kNone;
         else wanted.insert(m);
@@ -644,6 +700,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         std::vector<AnimatedModel::Part>& parts = m.model.parts;
         parts.erase(std::remove_if(parts.begin(), parts.end(), [&](const auto& p) { return hiddenOfMesh.count(lowerName(m.meshName + " " + p.surface)); }), parts.end());
     }
+    out.loadTimes = timeOf("things of the game", secondsSince(begun)) + ", " + timeOf("solids", solidsTook) + " beside them, " + timeOf("waited", solidsWaited) + " for those";
     if (!out.model(kHands)) return error = map + ": the player's hands could not be read", false;
     return true;
 }

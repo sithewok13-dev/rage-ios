@@ -141,6 +141,15 @@ struct GameAssets {
     void addTo(LoadOptions& options);
     // Finds the meshes again in the loaded scene and adds the effects.
     void bind(Scene& scene);
+
+    // The links between the floors of `nav` are still being looked for, in a thread, when loadGameAssets returns. This waits
+    // for them, and bind() calls it. Before that nobody may use `nav` or move the whole of this; to destroy it is fine.
+    void settle();
+    bool settled() const { return !paths_; }
+    std::string loadTimes;  // for the log: what of the loading took how long
+
+    struct PathWork;
+    std::shared_ptr<PathWork> paths_;  // the last member, so that it ends before what it works on goes
 };
 
 // What an entity of the level needs besides what is drawn where it stands: names of md6 defs and of static models, in

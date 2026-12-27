@@ -373,7 +373,12 @@
     XCUIElement* const on = [self rowOf:@"Continue"];
     [self screenshot:@"look-continue"];
     [on tap];
+    // Away once more, while it loads or just after.
+    [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome];
+    [NSThread sleepForTimeInterval:2];
+    [_app activate];
     [self waitFor:@"ownGame" toBe:@YES];
+    if (_app.buttons[@"Resume"].exists) [_app.buttons[@"Resume"] tap];
     [self waitFor:@"playing" toBe:@YES];
     XCTAssertEqualObjects([self status][@"level"], own);
     [self screenshot:@"look-continued"];

@@ -16,6 +16,7 @@ public:
     bool load(const std::string& gameFolder, const std::string& levelId, const rage::game::CarWishes& wishes, bool opening, const std::set<std::string>& tripLayers, std::string& error);  // opening: see Campaign::opening()
     void addTo(rage::LoadOptions& options) { assets_.addTo(options); }
     bool bind(rage::Scene& scene, std::string& error);
+    const std::string& loadTimes() const { return assets_.loadTimes; }  // after bind()
 
     // The rest on the main thread.
     ~PlaySession();
