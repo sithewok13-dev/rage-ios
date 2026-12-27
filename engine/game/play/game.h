@@ -737,8 +737,9 @@ private:
     Vec3 stepOver_;     // where to, over the upper end of one; zero for not
     std::string stepSound_, music_;
     bool rising_ = false;
-    float slowed_ = 1;  // by that, besides pace_
+    bool carWedged_ = false;  // it stands in something
     float pace_ = 1;
+    float slowed_ = 1;  // by that, besides pace_
     uint64_t musicUntil_ = 0;
     GameInput tapped_;  // buttons pressed since the last step
     // Movers under way on their splines.

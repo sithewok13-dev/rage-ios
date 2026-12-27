@@ -27,6 +27,8 @@ constexpr float kSaveEvery = 60;          // seconds
 constexpr float kFitToGoOn = 0.4f;         // of the health
 constexpr float kGetOffSpeed = 150;       // units per second
 constexpr float kRunOverSpeed = 260;
+constexpr float kToCar = 900;               // from there on one is likely to get into it
+constexpr int kPlacesAStep = 3;
 constexpr float kRoadAhead = 1100;        // how far along the road the arrow points
 constexpr float kWalkAhead = 260;        // the same on foot, indoors
 constexpr int kSearch = 800;                 // rays a step for the way over the ground: about half a millisecond here
@@ -402,6 +404,13 @@ void Game::stepStory(const GameInput& in) {
     if (outSearch_.state() == WayOutSearch::State::Searching) outSearch_.step(assets_.solids.model(), assets_.nav);
     const bool looks = ticks_ % 30 == 1;
     if (looks) findCar(), findWay(), stepParked();
+    // Where to put it if it stands in something is known before he gets in.
+    if (car_ && !driving() && length(car_->vehicle.position() - motion_.feet) < kToCar) {
+        Vehicle& v = car_->vehicle;
+        if (looks || carWedged_) solids_->near(v.position(), 1200, car_->ground.placed);
+        if (looks) carWedged_ = v.wedged();
+        if (carWedged_) v.lookAround(kPlacesAStep);
+    }
     // Nobody should stand about in a new level without an arrow for long.
     if (!looks) floorWay_.step(motion_.feet, wayKnown_ ? kSearch : kSearchLost);
     tellNews();

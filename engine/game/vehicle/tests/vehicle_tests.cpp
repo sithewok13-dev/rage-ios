@@ -541,6 +541,20 @@ TEST(stands_only_where_there_is_room) {
     g.floor(3000).box({-600, 500, 0}, {600, 520, 200});
     Drive d(g);
     CHECK(d.v.freeAhead() && !d.v.makeRoom());
+    {
+        // Between four walls it finds the same place, looked for beforehand or not.
+        Vec3 at[2];
+        for (const int before : {0, 1}) {
+            Ground pen;
+            pen.floor(3000).box({-150, -90, 0}, {150, -80, 100}).box({-150, 80, 0}, {150, 90, 100}).box({-150, -90, 0}, {-140, 90, 100}).box({140, -90, 0}, {150, 90, 100});
+            Drive e(pen);
+            CHECK(e.v.wedged());
+            for (int i = 0; i < 60 * before; ++i) e.v.lookAround(3);
+            CHECK(e.v.makeRoom() && !e.v.wedged() && e.v.freeAhead());
+            at[before] = e.v.position();
+        }
+        CHECK(length(at[0] - at[1]) < 0.01f && length(at[0]) > 100);
+    }
     CHECK(!d.v.moveTo({0, 420, 0}, kPi / 2));  // before the wall
     CHECK(!d.v.moveTo({2950, 0, 0}, kPi));     // beside the end of the world
     CHECK(length(d.v.position()) < 5);
