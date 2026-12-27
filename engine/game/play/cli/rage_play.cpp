@@ -520,6 +520,17 @@ void sweep(Session& s, const std::string& name, float every, int first, int coun
     for (const RoadNetwork::Road& r : s.assets.roads.roads())
         for (const RoadPoint& p : r.points)
             if (std::none_of(places.begin(), places.end(), [&](Vec3 q) { return length(q - p.position) < every * 2.5f; })) places.push_back(p.position);
+    // Roads don't say how high they lie: from below the ground up to it.
+    int raised = 0;
+    for (Vec3& p : places) {
+        TraceHit hit;
+        if (s.game->solids().trace(p + Vec3{0, 0, 62}, p - Vec3{0, 0, 250}, kShotContents, hit)) continue;
+        for (const float high : {500.0f, 1200.0f, 2500.0f})
+            if (s.game->solids().trace(p + Vec3{0, 0, high}, p + Vec3{0, 0, 62}, kShotContents, hit)) {
+                p.z = hit.position.z, ++raised;
+                break;
+            }
+    }
     // One after the other as one would walk.
     Vec3 at = s.game->playerFeet();
     // A level without a floor for characters: wherever one gets to from here.
@@ -535,7 +546,7 @@ void sweep(Session& s, const std::string& name, float every, int first, int coun
         const auto next = std::min_element(places.begin() + long(i), places.end(), [&](Vec3 a, Vec3 b) { return length(a - at) < length(b - at); });
         std::swap(places[i], *next), at = places[i];
     }
-    std::printf("  %zu places\n", places.size());
+    std::printf("  %zu places, %d raised to the ground\n", places.size(), raised);
     constexpr int kWays = 12;
     for (int i = std::max(0, first); i < int(places.size()) && i - first < count; ++i) {
         // He goes there himself and looks about: smoke and sparks are only made where he sees them.
