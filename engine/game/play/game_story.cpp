@@ -914,6 +914,8 @@ void Game::findWay() {
             while (t < 1 && !into(t + 16 / far)) t += 16 / far;
             line.resize(i), line.push_back(from + d * std::max(0.0f, t - kBeforeField / far));
             guide_.follow(line, ground);
+            // Known from afar, so nobody has to drive up to it first.
+            if (const Vec3 at = line.back(); !assets_.roads.empty() && !wayToCar_ && shutRoad_.by == kNoEntity && length(at - fieldAsked_) > 100) fieldAsked_ = at, shutRoad_ = shutOnRoad(at, wayTo_);
             break;
         }
     }

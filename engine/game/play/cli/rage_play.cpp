@@ -771,8 +771,9 @@ int main(int argc, char** argv) {
     };
 
     // Along the roads with the thumb on the stick, and a stop at the end.
-    auto driveTo = [&](Vec3 p, double end, double patience, const std::function<bool()>& until = nullptr) {
+    auto driveTo = [&](Vec3 p, double end, double patience, const std::function<bool()>& until = nullptr, bool arrow = false) {
         const double begun = s.game->seconds();
+        double turned = begun;
         Vehicle& v = s.game->car()->vehicle;
         std::vector<RoadPoint> way;
         const auto plan = [&] {
@@ -813,6 +814,9 @@ int main(int argc, char** argv) {
             // The marks on the ground are found anew all the time, so who has strayed gets others.
             if (thumb.off > 350 && s.game->seconds() - planned > 3) plan(), thumb.restart(), planned = s.game->seconds();
             top = std::max(top, s.game->hud().speed);
+            // The arrow may lead elsewhere by now.
+            if (!arrow || !s.game->hud().way || length(s.game->guide().roadEnd() - p) < 1000) turned = s.game->seconds();
+            else if (s.game->seconds() - turned > 1.5) break;
             // Near enough to walk, when something is in the way.
             if (const float away = length(v.position() - p); away < nearest - 40) nearest = away, since = s.game->seconds();
             else if (away < 1500 && s.game->seconds() - since > patience) break;
@@ -2209,7 +2213,8 @@ int main(int argc, char** argv) {
                     // On a lift under way there is no arrow, and nobody drives over its edge.
                     for (const double until = std::min(end, s.game->seconds() + 20); before(until) && s.game->driving() && !s.game->hud().way;) s.step({});
                     if (!s.game->driving() || !s.game->hud().way) continue;
-                    driveTo(s.game->guide().roadEnd(), end, 8);
+                    driveTo(s.game->guide().roadEnd(), end, 8, nullptr, true);
+                    if (s.game->driving() && s.game->hud().way && length(s.game->guide().roadEnd() - s.game->car()->vehicle.position()) > 3000) continue;
                     for (int n = 0; n < 20 && s.game->driving(); ++n) press(&GameInput::use), run(0.3f, {});
                     run(0.6f, {});
                 } else if (const Entity* lever = s.game->world().get(s.game->wayLever())) {

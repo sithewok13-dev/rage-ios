@@ -882,6 +882,7 @@ private:
         Aabb box;
         std::vector<Aabb> pieces;
     } shutRoad_;
+    Vec3 fieldAsked_{1e9f, 0, 0};  // where the way was last found to end before a field
     ShutRoad shutOnRoad(Vec3 from, Vec3 goal) const;  // the first one on the road, near its beginning
     EntityId lastRounds_ = kNoEntity;
     // The search for them: each thing that lies about costs a way through the level, too much for all of them in one step.
