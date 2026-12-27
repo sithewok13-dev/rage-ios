@@ -740,6 +740,23 @@ TEST(a_job_that_is_done_leads_to_whom_it_names_without_a_mark) {
     }
 }
 
+// The main story goes on with somebody in another level, and only has a mark there.
+TEST(who_is_done_in_a_side_level_is_led_out) {
+    for (const std::string type : {"JOBTYPE_OPTIONAL", "JOBTYPE_OPTIONAL_POSTED", "JOBTYPE_REQUIRED"}) {
+        Rig r(entity("gate", "idVolume_ShowGui_Leveltransition", at(300, 0) + "targets = { num = 1; item[0] = \"to_wild\"; }") + entity("to_wild", "idTarget_LevelTransition", "mapName = \"game/wild/wild\"; spawnSpot = \"s\";"));
+        CHECK(r.enter());
+        r.files["job/jobs/far"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"elsewhere\"; } } }";
+        r.files["job/jobs/bones"] = "{ edit = { jobType = \"" + type + "\"; relevantMaps = { num = 1; item[0] = \"maps/" + r.world->map() + ".map\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; triggerMessage = \"#bones\"; } } } }";
+        r.world->applyJob("jobs/far", JobState::Accepted);
+        CHECK(!r.story.objective(*r.world).hasPlace);
+        r.world->applyJob("jobs/bones", JobState::Accepted);
+        CHECK(!r.story.objective(*r.world).hasPlace);
+        r.world->applyJob("jobs/bones", JobState::Completed);
+        const Objective o = r.story.objective(*r.world);
+        CHECK(o.hasPlace == (type != "JOBTYPE_REQUIRED") && (!o.hasPlace || o.entity == r.world->find("gate")->id));
+    }
+}
+
 TEST(the_objective_of_the_place_one_is_in_comes_first) {
     Rig r(entity("heap", "idProp_BreakableLoot", at(900, 0) + "targets = { num = 1; item[0] = \"done\"; }") + entity("done", "idTarget_Job", "jobDecl = \"jobs/cellar\"; action = \"TARGETJOB_COMPLETED\";"));
     const auto job = [](const std::string& map) {
