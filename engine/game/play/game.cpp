@@ -188,7 +188,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     phase_ = Phase::Playing;
     ticks_ = 0, rest_ = 0, ahead_ = 1;
     rising(false, 1);
-    kicking_ = sprints_ = false, sprintWait_ = 0;
+    kicking_ = sprints_ = false, healWait_ = sprintWait_ = 0;
     pitch_ = kick_ = kickYaw_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
     sinceHurt_ = sinceBack_ = 1e9f;
     fallen_ = deadlyPlace_ = inRow_ = 0, stirred_ = false, earlier_.clear();
@@ -956,10 +956,13 @@ void Game::footstep(Gait gait) {
 void Game::tendHealth(const GameInput& in) {
     sinceHurt_ += kStep;
     Actor& self = *world_->get(world_->player())->actor;
-    if (in.heal && !healHeld_ && healing_ <= 0 && self.health < self.maxHealth && inventory_.useBandage()) {
-        healing_ = self.maxHealth;
+    if (in.heal && !healHeld_ && healing_ <= 0 && healWait_ <= 0 && self.health < self.maxHealth && inventory_.useBandage()) {
+        const Field* d = assets_.decls->find("health", "inventory/health/bandages");
+        healing_ = d ? clampf(float(d->number("edit.healthAmount", 100)), 1, 1000) : self.maxHealth;
+        healWait_ = d ? clampf(float(d->number("edit.quickUseCoolDown")) / 1000, 0, 30) : 0;
         sound("items/health/use", playerEye(), uint64_t(world_->player()));
     }
+    healWait_ = std::max(0.0f, healWait_ - kStep);
     healHeld_ = in.heal;
     float more = sinceHurt_ > kRegenDelay ? kRegenPerSecond * kStep : 0;
     if (healing_ > 0) more += 60 * kStep, healing_ -= 60 * kStep;

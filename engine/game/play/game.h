@@ -737,7 +737,7 @@ private:
     float stride_ = 0, handsMove_ = 0;  // where in two steps the hands swing, and how much
     float quietFor_ = 0;  // for so long nobody has threatened and the hands have done nothing
     float lowered_ = 0, friendFor_ = 0, readyFor_ = 0;  // the hands; how long yet after he looked away; how long yet after they were used
-    float walked_ = 0, sinceHurt_ = 1e9f, healing_ = 0, fallSpeed_ = 0;
+    float walked_ = 0, sinceHurt_ = 1e9f, healing_ = 0, healWait_ = 0, fallSpeed_ = 0;
     float sprintWait_ = 0;     // who has just fired does not sprint
     bool sprints_ = false;
     enum class Gait : uint8_t { Run, Sprint, Slow, Crouch, Landing, Count };
