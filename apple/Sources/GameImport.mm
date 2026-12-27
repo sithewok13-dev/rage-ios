@@ -7,7 +7,9 @@
 #include <thread>
 
 #include "engine/formats/installation.h"
+#include "engine/formats/wrong_folder.h"
 #include "engine/game/app/first_start.h"
+#include "engine/render/run_log.h"
 
 static NSString* const kUnfinished = @"RageUnfinishedCopy";
 
@@ -57,14 +59,23 @@ static NSString* text(const std::string& s) { return [NSString stringWithUTF8Str
     if (relation != NSURLRelationshipOther)
         return @"This folder already is in the app's own folder, so nothing has to be copied. To add what is missing, choose the game's folder on a drive or on your computer.";
     _root = rage::findInstallation(_folder.fileSystemRepresentation);
-    if (_root.empty() && rage::isInsideInstallation(_folder.fileSystemRepresentation))
+    if (rage::isMultiplayerHalf(_folder.fileSystemRepresentation) || (_root.empty() && rage::isInsideInstallation(_folder.fileSystemRepresentation)))
         return @"This is one of the folders inside the game. Please choose the one around it. Steam calls it “RAGE”.";
+    // The one for consoles may have files of the same names.
+    const rage::WrongFolder what = rage::whatIsInstead(_root.empty() ? _folder.fileSystemRepresentation : _root);
+    using Kind = rage::WrongFolder::Kind;
+    if (what.kind == Kind::Console || (_root.empty() && what.kind != Kind::Nothing)) {
+        rage::runlog::line("In the folder that was chosen: %s", rage::nameOf(what.kind));
+        return text(rage::app::wrongFolderText(what, false));
+    }
     if (_root.empty())
         return @"The game is not in this folder. Please choose the one that contains the folder “base”. Steam calls it “RAGE”, and keeps it in “steamapps”, then “common”.\n\n"
                @"It has to be RAGE from 2011 for Windows; RAGE 2 is another game.";
     std::string error;
-    if (!rage::readInstallation(_root, {}, _everything, error))
+    if (!rage::readInstallation(_root, {}, _everything, error)) {
+        rage::runlog::line("The game in the folder that was chosen cannot be read: %s", rage::runlog::withoutPlaces(error).c_str());
         return text(rage::app::unreadableText(_root, error, false));
+    }
     if (!rage::readFirstPart(_root, "english", _beginning, error)) _beginning = _everything;
     NSURL* target = [GameImport target];
     _all = _everything.bytesLeft(target.fileSystemRepresentation), _first = _beginning.bytesLeft(target.fileSystemRepresentation);

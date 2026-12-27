@@ -28,6 +28,7 @@
 
 #include "engine/core/camera.h"
 #include "engine/formats/installation.h"
+#include "engine/formats/wrong_folder.h"
 #include "engine/formats/rage_level.h"
 #include "engine/game/app/feedback.h"
 #include "engine/game/app/first_start.h"
@@ -730,6 +731,10 @@ static NSString* onePassVersion() {
             problem = str(half ? app::unreadableText(root, note.empty() ? "no levels" : note, true) : app::nothingInItText());
             runlog::line("The game's folder cannot be used: %s", note.c_str());
         }
+        // The one for consoles may have files of the same names.
+        if (levels.empty() && registry->hasReaders() && (!folder || rage::findInstallation(folder.fileSystemRepresentation).empty() ||
+                                                         rage::whatIsInstead(folder.fileSystemRepresentation).kind == rage::WrongFolder::Kind::Console))
+            if (NSString* instead = [GameFolder insteadOfTheGame]) problem = instead, problemTitle = @"The game is not here yet";
         std::array<std::string, app::Settings::kDifficulties> names;
         if (campaign) {
             const std::string missing = campaign->missingFor(campaign->map());
@@ -809,7 +814,7 @@ static NSString* onePassVersion() {
             if (!me) return;
             me->_copying = NO;
             if (problem) {
-                runlog::line("Copying the game: %s", problem.UTF8String);
+                runlog::line("Copying the game: the folder cannot be used");  // its files may have anybody's name
                 [me showPanel:@"This folder cannot be used" body:problem];
                 [me->_panel addButton:@"Choose another folder" primary:YES action:^{ [weak chooseGameFolder]; }];
                 [me->_panel addButton:@"Check again" primary:NO action:^{ [weak offerCopy:copy]; }];
@@ -918,7 +923,7 @@ static NSString* onePassVersion() {
         }
         return;
     }
-    if (!_gameFolder) {
+    if (!_gameFolder && !problem) {
         [self showPanel:@"Add your game files"
                    body:str(app::addFilesText(deviceWord()))];
     } else {
