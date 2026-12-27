@@ -41,6 +41,13 @@ const Target* Bot::gun() const {
     return best;
 }
 
+// Of any kind that it takes, not only of the one that was in it last.
+int Bot::left(const Inventory::Weapon& w) const {
+    WeaponDef d;
+    if (!readWeapon(*game_.assets().decls, w.name, d) || d.melee) return 0;
+    return w.clip + roundsFor(d, [&](const std::string& a) { return game_.inventory().count(a); });
+}
+
 bool Bot::rearm(GameInput& in) {
     change_ -= kStep;
     const HudState hud = game_.hud();
@@ -52,7 +59,7 @@ bool Bot::rearm(GameInput& in) {
         int best = -1;
         for (size_t i = 0; i < all.size(); ++i) {
             WeaponDef d;
-            const int rounds = all[i].clip + (all[i].ammo.empty() ? 0 : game_.inventory().count(all[i].ammo));
+            const int rounds = left(all[i]);
             if (rounds < 25 || !readWeapon(*game_.assets().decls, all[i].name, d) || d.melee) continue;
             // Most of a shotgun's pellets miss from where one mostly shoots.
             if (const float does = d.damage * float(std::min(d.pellets, 3)) / std::max(0.05f, d.interval); d.hitscan && does > most) most = does, best = int(i);
@@ -66,10 +73,7 @@ bool Bot::rearm(GameInput& in) {
     }
     const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
     for (size_t i = 0; i < all.size(); ++i) {
-        int rounds = all[i].clip + (all[i].ammo.empty() ? 0 : game_.inventory().count(all[i].ammo));
-        if (WeaponDef d; rounds <= 0 && readWeapon(*game_.assets().decls, all[i].name, d))  // one that has other rounds is not empty
-            for (const WeaponDef::Load& l : d.loads) rounds += game_.inventory().count(l.ammo);
-        if (rounds <= 0) continue;
+        if (left(all[i]) <= 0) continue;
         if (change_ <= 0) in.weapon = int(i), change_ = 1.5f;
         return true;
     }
@@ -204,7 +208,9 @@ GameInput Bot::reach(Vec3 thing) {
     if (flat(d) > 85 && !at && !held) return toward(thing, false);
     GameInput in;
     turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
-    if (std::fabs(in.yaw) < 0.03f && std::fabs(in.pitch) < 0.03f) in.use = int(game_.seconds() * 5) % 2 == 0;
+    // Straight above him nobody has to look at it.
+    const bool under = flat(d) < 25 && there && length(game_.gripOf(*there) - thing) < 5;
+    if (under || (std::fabs(in.yaw) < 0.03f && std::fabs(in.pitch) < 0.03f)) in.use = int(game_.seconds() * 5) % 2 == 0;
     return in;
 }
 
@@ -248,7 +254,7 @@ bool Bot::sightOf(Vec3& thing, Vec3& from) {
                 for (float high : {12.0f, 26.0f, 40.0f}) {
                     const Vec3 to = thing + Vec3{0, 0, high}, d = normalize(to - p - Vec3{0, 0, eye}, {1, 0, 0}), aside = Vec3{-d.y, d.x, 0} * 6.0f;
                     bool open = true;
-                    for (float side : {0.0f, 1.0f, -1.0f}) open = open && game_.solids().sees(p + Vec3{0, 0, eye} + aside * side, to - d * 14.0f);
+                    for (float side : {0.0f, 1.0f, -1.0f}) open = open && game_.solids().sees(p + Vec3{0, 0, eye} + aside * side, to - d * 14.0f) && game_.solids().shootsPast(p + Vec3{0, 0, eye} + aside * side, to - d * 14.0f);
                     if (open) best = length, from = p, seen = to;
                 }
             }
@@ -256,9 +262,46 @@ bool Bot::sightOf(Vec3& thing, Vec3& from) {
     return best < 1e9f;
 }
 
+bool Bot::armed() const {
+    const HudState hud = game_.hud();
+    if (hud.clip + hud.reserve > 0) return true;
+    const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
+    return std::any_of(all.begin(), all.end(), [&](const Inventory::Weapon& w) { return left(w) > 0; });
+}
+
+bool Bot::lies(Vec3 at) const {
+    return std::any_of(game_.world().entities().begin(), game_.world().entities().end(), [&](const Entity& e) { return e.present() && !e.fields.text("inventoryDecl").empty() && length(e.origin - at) < 1; });
+}
+
+bool Bot::rounds(const std::vector<Vec3>& except, Vec3& at) {
+    std::vector<std::string> fit;
+    for (const Inventory::Weapon& w : game_.inventory().weapons()) {
+        WeaponDef def;
+        if (readWeapon(*game_.assets().decls, w.name, def, w.ammo))
+            for (const WeaponDef::Load& l : def.loads) fit.push_back(l.ammo);
+    }
+    const Vec3 feet = game_.playerFeet();
+    NavOptions o;
+    o.snapDistance = 90;
+    o.obstacles = game_.solids().obstacles(Mover::Player).data(), o.obstacleCount = game_.solids().obstacles(Mover::Player).size();
+    float best = 2500;
+    for (const Entity& e : game_.world().entities()) {
+        const std::string item = e.fields.text("inventoryDecl");
+        if (!e.present() || length(e.origin - feet) > best || std::none_of(fit.begin(), fit.end(), [&](const std::string& f) { return sameName(f, item); })) continue;
+        if (std::any_of(except.begin(), except.end(), [&](Vec3 p) { return length(p - e.origin) < 1; })) continue;
+        NavPath way;
+        if (!game_.assets().nav.findPath(feet, e.origin, o, scratch_, way) || way.points.empty() || length(way.points.back().position - e.origin) > 110) continue;
+        float length = 0;
+        for (size_t k = 1; k < way.points.size(); ++k) length += rage::length(way.points[k].position - way.points[k - 1].position);
+        if (length < best) best = length, at = e.origin;
+    }
+    return best < 2500;
+}
+
 GameInput Bot::shootAt(Vec3 thing, Vec3 from) {
     if (!arrived(from, 12)) return toward(from);
     GameInput in;
+    if (const HudState hud = game_.hud(); hud.clip + hud.reserve == 0) return rearm(in), in;
     const Vec3 d = thing - game_.playerEye();
     turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
     trigger_ -= kStep;
@@ -294,6 +337,7 @@ GameInput Bot::straight(Vec3 goal) {
     if (stuck_ > 0.4f) in.jump = int(game_.seconds() * 3) % 2 == 0;
     if (stuck_ > 1.2f) startAround();
     goAround(in);
+    duck(in, goal);
     return in;
 }
 
@@ -322,6 +366,21 @@ void Bot::goAround(GameInput& in) {
     in.jump = ahead && int(game_.seconds() * 6) % 2 == 0;
     in.crouch = tries_ % 4 >= 2;  // there may be something overhead
     if (around_ <= 0) repath_ = 0, stuck_ = 0.5f;
+}
+
+void Bot::duck(GameInput& in, Vec3 to) const {
+    const Vec3 feet = game_.playerFeet();
+    Vec3 d = to - feet;
+    d.z = 0;
+    if (length(d) < 1 || game_.climbing()) return;
+    d = d * (1 / length(d));
+    const auto shut = [&](Vec3 a, Vec3 b) {
+        TraceHit hit;
+        return game_.solids().trace(a, b, kContentsSolid | kContentsPlayerClip, hit);
+    };
+    bool low = shut(feet + Vec3{0, 0, 80}, feet + d * 60 + Vec3{0, 0, 80}) && !shut(feet + Vec3{0, 0, 24}, feet + d * 60 + Vec3{0, 0, 24}) && !shut(feet + Vec3{0, 0, 46}, feet + d * 60 + Vec3{0, 0, 46});
+    for (const float at : {-20.f, 0.f, 20.f}) low |= shut(feet + d * at + Vec3{0, 0, 40}, feet + d * at + Vec3{0, 0, 86});
+    if (low) in.crouch = true, in.jump = in.sprint = false;
 }
 
 GameInput Bot::fromStand() {
@@ -632,6 +691,7 @@ void Bot::follow(GameInput& in, Vec3 goal) {
     if (stuck_ > 0.7f) in.jump = int(game_.seconds() * 3) % 2 == 0;
     if (stuck_ > 1.4f) startAround();
     goAround(in);
+    duck(in, to);
 }
 
 }  // namespace rage::game

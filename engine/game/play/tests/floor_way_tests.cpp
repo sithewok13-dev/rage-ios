@@ -117,6 +117,9 @@ TEST(whoever_stands_on_a_lift_finds_the_way_off_it) {
     CHECK(!g.find({40, 30, 424}, {400, 0, 400}, lift).empty());
     CHECK(!g.find({-400, 0, 0}, {400, 0, 400}, lift).empty());
     CHECK(g.find({40, 30, 200}, {400, 0, 400}, lift).empty());
+    // Straight off it, from wherever he stands, and not to its middle first.
+    const std::vector<Vec3> off = g.find({100, 30, 424}, {400, 0, 400}, lift);
+    CHECK(off.size() > 1 && off[1].x > 100);
 }
 
 TEST(the_bomb_car_goes_where_nobody_walks) {
@@ -128,6 +131,8 @@ TEST(the_bomb_car_goes_where_nobody_walks) {
     for (int i = 0; i < 2000 && g.way.seeking() && g.way.way(player).empty(); ++i) g.way.step(player, 600);
     const std::vector<Vec3> w = g.way.way(player);
     CHECK(w.size() > 1 && w.back().x < 0 && w.back().x > -100 && w.back().y > 250 && w.back().y < 450);
+    const std::vector<Vec3> on = g.way.beyond(w.back());
+    CHECK(on.size() > 10 && length(on.back() - store) < 1);
     // On this side it is the whole way.
     CHECK(!g.way.way({500, 0, 0}).empty() && length(g.way.way({500, 0, 0}).back() - store) < 100);
 }
@@ -140,11 +145,16 @@ TEST(what_lies_in_a_niche_is_reached_from_before_it) {
 }
 
 TEST(one_drops_down_from_a_ledge_but_not_from_a_roof) {
-    for (const float high : {200.f, 300.f}) {
+    for (const float high : {200.f, 300.f, 400.f}) {
         Ground g({{{-900, -300, -50}, {900, 300, 0}}, {{-900, -300, 0}, {0, 300, high}}});
-        CHECK(g.find({-600, 0, high}, {500, 0, 0}).empty() == (high > 250));
+        CHECK(g.find({-600, 0, high}, {500, 0, 0}).empty() == (high > 380));
         CHECK(g.find({500, 0, 0}, {-600, 0, high}).empty());
     }
+}
+
+TEST(the_way_is_also_found_from_the_top_of_a_barrel) {
+    Ground g({{{-900, -900, -50}, {900, 900, 0}}, {{-15, -15, 0}, {15, 15, 45}}});
+    CHECK(lengthOf(g.find({0, 0, 45}, {500, 0, 0})) > 400);
 }
 
 TEST(what_is_fenced_in_is_reached_as_far_as_the_fence) {
@@ -171,6 +181,32 @@ TEST(a_long_drop_is_only_taken_downwards) {
     CHECK(g.find(low, high, drop).empty() && !g.way.seeking());
 }
 
+TEST(what_stands_askew_is_not_as_big_as_its_box) {
+    // A passage with a door across it at an angle, and the player close before that: he has to go out and round.
+    Ground g({{{-900, -600, -50}, {900, 600, 0}}, {{-400, 100, 0}, {400, 110, 200}}, {{-400, -110, 0}, {400, -100, 200}}});
+    const Vec3 player{-20, 40, 0}, goal{300, 0, 0};
+    const float half = 150, k = std::sqrt(0.5f);
+    const std::shared_ptr<const SolidShape> leaf = boxShape({{-half, -5, 0}, {half, 5, 150}});
+    CHECK(leaf);
+    const LevelSolids::Standing door{leaf, {}, Axis{{k, k, 0}, {-k, k, 0}, {0, 0, 1}}, {{-half * k, -half * k, 0}, {half * k, half * k, 150}}};
+    CHECK(lengthOf(g.find(player, goal)) < 400);
+    g.way.seek(g.world, goal, {}, {{door.box, true, door}});
+    for (int i = 0; i < 2000 && g.way.seeking() && g.way.way(player).empty(); ++i) g.way.step(player, 600);
+    CHECK(lengthOf(g.way.way(player)) > 900);
+}
+
+TEST(the_way_along_a_ledge_keeps_off_its_edge) {
+    // A platform that is reached from one end, right at its edge.
+    Ground g({{{-900, -300, -50}, {900, 300, 0}}, {{-600, 10, 0}, {600, 300, 64}}, {{-660, 10, 0}, {-600, 40, 32}}, {{-720, 10, 0}, {-660, 40, 16}}, {{-630, 10, 0}, {-600, 40, 48}}});
+    const std::vector<Vec3> w = g.find({-800, 16, 0}, {560, 20, 64});
+    CHECK(w.size() > 1);
+    for (size_t i = 1; i + 1 < w.size(); ++i) {
+        // What is a straight line for longer has the platform to both sides.
+        if (std::min(w[i - 1].z, w[i].z) < 60 || length(w[i] - w[i - 1]) < 60) continue;
+        for (float t = 0.1f; t < 1; t += 0.1f) CHECK(lerp(w[i - 1], w[i], t).y > 10 + 11);
+    }
+}
+
 TEST(nobody_drops_through_a_floor) {
     // An upper floor over all of it, with a hole in one corner.
     Ground g({{{-600, -600, -50}, {600, 600, 0}}, {{-600, -600, 116}, {600, 400, 136}}, {{-600, 400, 116}, {400, 600, 136}}, {{-620, -620, 0}, {-600, 620, 300}}, {{600, -620, 0}, {620, 620, 300}},
@@ -187,6 +223,10 @@ TEST(one_jumps_over_a_gap_only_if_nothing_else_leads_there) {
     Ground bridge({left, right, {{-60, 200, -50}, {60, 300, 0}}});
     const std::vector<Vec3> w = bridge.find(a, b);
     CHECK(std::any_of(w.begin(), w.end(), [](Vec3 p) { return p.y > 150; }));
+    // But not first through what never opens.
+    bridge.way.seek(bridge.world, b, {}, {{{{-60, 200, 0}, {60, 300, 120}}, true}});
+    for (int i = 0; i < 2000 && bridge.way.seeking() && bridge.way.way(a).empty(); ++i) bridge.way.step(a, 600);
+    CHECK(!bridge.way.way(a).empty() && lengthOf(bridge.way.way(a)) < 1250);
     // Too wide, too high, and through a wall.
     Ground wide({{{-900, -300, -50}, {-150, 300, 0}}, right});
     CHECK(wide.find(a, b).empty() && !wide.way.seeking());
@@ -194,6 +234,24 @@ TEST(one_jumps_over_a_gap_only_if_nothing_else_leads_there) {
     CHECK(high.find(a, {600, 0, 60}).empty());
     Ground wall({left, right, {{-5, -300, -50}, {5, 300, 200}}});
     CHECK(wall.find(a, b).empty());
+}
+
+TEST(one_crouches_only_if_nothing_else_leads_there) {
+    // A wall with a hole at its foot, for whoever crouches if it is high enough.
+    const std::vector<Box> all{{{-600, -600, -50}, {600, 600, 0}}, {{-60, -600, 0}, {60, 300, 200}}, {{-60, 370, 0}, {60, 600, 200}}};
+    const Vec3 a{-300, 335, 0}, b{300, 335, 0};
+    for (const float high : {58.f, 45.f}) {
+        std::vector<Box> level = all;
+        level.push_back({{-60, 300, high}, {60, 370, 200}});
+        Ground g(level);
+        const std::vector<Vec3> w = g.find(a, b);
+        CHECK(w.empty() == (high < 50) && (!w.empty() || !g.way.seeking()));
+        for (const Vec3 p : w) CHECK(std::fabs(p.x) > 60 || (p.y > 300 && p.y < 370));
+    }
+    // With a gap further on, he goes there.
+    std::vector<Box> level{all[0], {{-60, -200, 0}, {60, 300, 200}}, {{-60, 300, 58}, {60, 370, 200}}, all[2]};
+    Ground open(level);
+    CHECK(lengthOf(open.find(a, b)) > 1000);
 }
 
 TEST(nobody_falls_through_the_floor_of_a_storey) {

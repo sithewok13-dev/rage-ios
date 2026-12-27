@@ -8,11 +8,14 @@
 namespace rage::game {
 namespace {
 
+constexpr float kFightNear = 1000;  // on foot, whoever fights the player from so near
 constexpr float kStep = 1.0f / kTicksPerSecond;
 
 // Chosen by feel: the data does not say how fast people run.
 constexpr float kClimbSpeed = 130, kOverEdge = 0.4f;
+constexpr float kPlayedOnce = 120;  // seconds that a piece of music may take, at a guess
 constexpr const char* kRungSound = "footsteps/boots/ladder_metal";
+constexpr float kUnderLine = 30;
 constexpr float kRunSpeed = 200, kSprintSpeed = 300, kCrouchSpeed = 95, kGravity = 1066, kJumpHeight = 48;  // a desk in the door of the distillery wants 44
 constexpr float kRadius = 16, kStepHeight = 20;
 constexpr float kReach = 110;             // of the use button
@@ -28,6 +31,7 @@ constexpr const char* kHandsModel = "player/fp_hands.md6";
 
 // Something solid closer to it than this belongs to the thing itself or to what it is fixed to.
 constexpr float kFarOff = 24;
+constexpr float kBeforeRungs = 6;
 constexpr float kEdge = 60, kDeep = 300;  // no waking up so close to such a fall
 constexpr float kGrip = 30;  // so far below a zipline hangs what one takes hold of
 constexpr float kShutNear = 1500;
@@ -98,7 +102,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = staysFrom_ = 0;
-    blockers_.clear(), wayBlocked_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = kNoEntity, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {};
+    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = kNoEntity, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {};
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed);
@@ -175,6 +179,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     useTarget_ = kNoEntity;
     travels_.clear();
     tapped_ = {};
+    musicUntil_ = 0;
     mission_.clear(), music_.clear(), prompt_.clear(), objective_.clear(), title_.clear(), text_.clear(), area_.clear();
 
     // What the level gives a player who starts right here.
@@ -775,6 +780,13 @@ bool Game::climb(const GameInput& in, Vec3 wish) {
         else to = normalize(Vec3{l.center().x - feet.x, l.center().y - feet.y, 0});
         const float push = dot(wish, to);
         if (motion_.grounded && push < 0.5f) continue;
+        // Nor whoever comes along beside it and can still walk to its foot: he would hang there at the wrong side.
+        if (const Vec3 across{-on.y, on.x, 0}; !held && std::fabs(feet.z - ladder.foot.z) < 60 && std::max(std::fabs(on.x), std::fabs(on.y)) > 0.95f &&
+            std::fabs(dot(feet - l.center(), across)) > std::fabs(dot((l.max - l.min) * 0.5f, across)) + kBeforeRungs) {
+            TraceHit wall;
+            const Vec3 chest{0, 0, 40};
+            if (!solids_->trace(feet + chest, Vec3{ladder.foot.x, ladder.foot.y, feet.z} + chest, kContentsSolid | kContentsPlayerClip, wall)) continue;
+        }
         // Whoever jumps past does not mean to climb; whoever falls along it does.
         if (!held && !motion_.grounded && push < 0.3f && motion_.velocity.z > -60) continue;
         if (in.jump && !jumpHeld_ && held) {
@@ -851,6 +863,7 @@ void Game::useThings(const GameInput& in) {
         const Field* decl = findItem(*assets_.decls, pickups_[i].item);
         if (inventory_.count(pickups_[i].item) >= (decl ? int(decl->number("maxCount", 999999)) : 999999)) continue;
         if (options_.story && !options_.story->canTake(*world_, e->id)) continue;
+        if (behindHatch(*e)) continue;
         return take(i);
     }
     // The dead have something on them.
@@ -885,7 +898,9 @@ void Game::useThings(const GameInput& in) {
         const float reach = door ? kReach : kTalkReach;
         if (d.x * d.x + d.y * d.y > reach * reach || std::fabs(d.z) > 140) continue;
         d.z *= 0.3f;  // looking slightly up or down should not matter
-        const float facing = dot(normalize(d), normalize(Vec3{ahead.x, ahead.y, ahead.z * 0.3f}));
+        float facing = dot(normalize(d), normalize(Vec3{ahead.x, ahead.y, ahead.z * 0.3f}));
+        // Right under the handle of a line it is ahead of nobody, wherever he looks.
+        if (line && std::hypot(d.x, d.y) < kUnderLine) facing = std::max(facing, 0.73f);
         // The place for a charge is in the surface of what it is to blow up. A sheet hangs around what it is for, and is
         // wider than its middle.
         if (facing < best || !canReach(eye, there, e.id, other ? kInSurface : e.className == "idDoor_Blocker" ? kSheet : 30)) continue;
@@ -925,6 +940,15 @@ bool Game::canReach(Vec3 eye, Vec3 thing, EntityId id, float slack, float barrie
         return !solids_->trace(eye, thing, what, hit, &in) || in == id || length(thing - hit.position) < room;
     };
     return free(kContentsSolid | kContentsShotClip, slack) && free(kContentsPlayerClip, std::max(slack, barrier));
+}
+
+// A machine may show what it has made before it opens. What a script moves to and fro is no clutter that one reaches past.
+bool Game::behindHatch(const Entity& thing) const {
+    const Vec3 at = thing.origin + Vec3{0, 0, 4};
+    return solids_->between(playerEye(), at, [&](EntityId id) {
+        const Entity* const e = world_->get(id);
+        return e && id != thing.id && id != thing.bindParent && e->className == "idMover" && !solids_->boxOf(id).overlaps({at, at}) && openers_.scripted(*world_, *e);
+    });
 }
 
 void Game::hurtPlayer(float amount, Vec3 from, EntityId by) {
@@ -1144,7 +1168,7 @@ void Game::mix() {
 // ---- What the level reports.
 
 void Game::listPickup(const Entity& e) {
-    if ((e.className == "idProp_Moveable" || e.className == "idProp_Flower") && !e.fields.text("inventoryDecl").empty())
+    if ((e.className == "idProp_Moveable" || e.className == "idProp_Flower" || e.className == "idProp_Breakable") && !e.fields.text("inventoryDecl").empty())
         pickups_.push_back({e.id, e.fields.text("inventoryDecl"), std::max(1, int(e.fields.number("inventoryCount", 1)))});
 }
 
@@ -1447,6 +1471,8 @@ void Game::hush(uint64_t owner) { sounds_.push_back({SoundCue::Kind::Stop, {}, {
 
 void Game::music(const std::string& name, bool loop) {
     music_ = loop ? name : "";  // what goes on when the player comes back
+    musicUntil_ = 0;
+    if (!loop && !name.empty()) hasMusic(kPlayedOnce);
     hush(kMusic);
     if (!name.empty()) sounds_.push_back({SoundCue::Kind::Play, name, {}, false, kMusic, {}, loop});
 }
@@ -1548,6 +1574,10 @@ HudState Game::hud() const {
         h.wayYaw = std::remainder(std::atan2(d.y, d.x) - v.yaw, 2 * kPi);
         h.wayMeters = length(wayTo_ - motion_.feet) / kUnitsPerMeter;
         if (wayToCar_) h.wayName = "Your vehicle";
+        h.wayWaits = !driving() && std::any_of(bandits_.begin(), bandits_.end(), [&](const auto& b) {
+            const Entity* e = b->dead() || !b->threatens() ? nullptr : world_->get(b->entity());
+            return e && e->present() && length(b->feet() - motion_.feet) < kFightNear;
+        });
     }
     if (h.driving = driving(); h.driving) {
         h.speed = std::fabs(car_->vehicle.speed()) / kUnitsPerMeter * 3.6f, h.boost = car_->vehicle.boostLeft();

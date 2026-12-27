@@ -150,6 +150,10 @@ public:
     // some doors are pieces of their own.
     uint32_t island(uint32_t area) const { return islands_[area]; }
 
+    // Which areas findPath can get to from this one while nothing is in the way, by area. Much faster than to look for
+    // the way to each of many places.
+    std::vector<bool> reach(uint32_t area, const NavOptions& options) const;
+
     // Can a character walk in a straight line, without jumping or dropping?
     NavWalk walkStraight(Vec3 from, Vec3 to, const NavOptions& options = {}) const;
 
@@ -178,6 +182,7 @@ private:
         int32_t traversal = -1;
     };
 
+    static bool allowed(const Link& l, const NavOptions& options);
     Vec3 closestOnArea(const Area& a, Vec3 p) const;
     float floorHeight(const Area& a, float x, float y) const;
     bool containsXY(const Area& a, float x, float y, float slack) const;

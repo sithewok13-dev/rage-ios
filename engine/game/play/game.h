@@ -148,6 +148,7 @@ struct HudState {
     std::string offerTitle, offerText, offerGiver;
     // Where the objective is.
     bool way = false;
+    bool wayWaits = false;       // somebody near fights the player: that comes first, so it is to be shown faintly
     float wayYaw = 0;            // relative to the view; positive is to the left
     float wayMeters = 0;         // in a straight line
     std::string wayName;         // of what is there, if it is not the objective itself: the vehicle
@@ -292,6 +293,7 @@ public:
     EntityId wayKey() const { return wayKey_; }  // lies about, and comes before the door that it is for
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
     const WayGuide& guide() const { return guide_; }
+    std::vector<Vec3> carWay() const { return floorWay_.beyond(motion_.feet); }  // on from here, where only the bomb car gets through
     bool wayLow() const { return !driving() && floorWay_.low(motion_.feet); }  // it goes on where one has to crouch
     Vec3 wayAhead(float distance) const;  // that far along it, but not over the edge where a zipline begins
     Story* story() { return options_.story; }
@@ -443,6 +445,9 @@ public:
     void hush(uint64_t owner);                                       // stops all of its sounds
     void music(const std::string& name, bool loop);                  // instead of what is playing; empty: none
     const std::string& music() const { return music_; }              // what goes on and on
+    // A piece that is played once, or music of a part's own, is on or may be: the vehicle's has to wait.
+    bool otherMusic() const { return world_->tick() < musicUntil_ || film_.running; }
+    void hasMusic(float seconds) { musicUntil_ = std::max(musicUntil_, world_->tick() + uint64_t(seconds * kTicksPerSecond)); }
     // A shot through the level from a to b that was already found to miss or hit the player.
     void impact(const TraceHit& hit, bool quiet = false, bool mark = true);  // mark: a hole stays there
     void tracer(Vec3 from, Vec3 to, Vec4 tint = {1, 0.85f, 0.5f, 0.8f}, float width = 1.6f);
@@ -476,6 +481,7 @@ private:
     void useThings(const GameInput& in);
     // `slack`: what is that close to it is not in the way; `barrier`: the same for what only stops the player.
     bool canReach(Vec3 eye, Vec3 thing, EntityId id, float slack = 30, float barrier = 0) const;
+    bool behindHatch(const Entity& thing) const;
     // With a story: people, ways out, the vehicle and things in reach. True if one of them has the use button.
     bool useStory(const GameInput& in, bool pressed);
     void beginStory();
@@ -496,6 +502,7 @@ private:
     };
     static bool burns(const Entity& e);  // a fire or a field that hurts now
     Locks locksOnTheWay();
+    EntityId wayBomb_ = kNoEntity, wayBombGate_ = kNoEntity;  // what has to be blown up, and for the sake of what
     std::map<EntityId, std::set<EntityId>> behindIt_;  // what opens a door but is on its other side
     std::map<EntityId, bool> fields_;  // the force fields there are now, and whether something opens them
     size_t fieldsAsked_ = 0;
@@ -565,10 +572,16 @@ private:
     void addPassages();
     const Entity* gateAhead();
     const Entity* liftTo(Vec3 goal, float& least) const;
+    // What the player has to walk into to be put where a way leads on to the goal, if none does from here.
+    const Entity* carriedTo(Vec3 goal);
+    bool throughWall(const std::vector<Vec3>& line);
     std::optional<Vec3> viewOf(const Entity& core);  // the nearest place to go to where coreInView holds
-    const Entity* openerOnTheWay() const;  // of a closed gate close by, on the way that is planned now
+    const Entity* openerOnTheWay(const Entity** which = nullptr, bool any = false) const;  // of a closed gate close by, on the way that is planned now; also a trigger, or somebody who has to die
+    void wholeGates(std::vector<Aabb>& closed, const std::vector<Aabb>& all) const;
     // The console that brings the vehicle down again from where a platform took it. `rides`: it is under way.
     const Entity* liftDown(bool& rides) const;
+    const Entity* toUseAt(const Objective& o);
+    void shutForCar(const std::vector<Vec3>& line);  // what the player cannot go through there
     EntityId blockedBy(const std::vector<Vec3>& line);
     EntityId switchedOff(const std::vector<Aabb>& closed) const;
     bool aroundMovingLift(const Aabb& box) const;
@@ -708,6 +721,7 @@ private:
     std::string stepSound_, painSound_, music_;
     bool rising_ = false;
     float pace_ = 1;
+    uint64_t musicUntil_ = 0;
     GameInput tapped_;  // buttons pressed since the last step
     // Movers under way on their splines.
     struct Travel {
@@ -752,6 +766,8 @@ private:
     std::vector<Bar> bars_;
     EntityId barsFor_ = kNoEntity;
     EntityId barAhead_ = kNoEntity;
+    std::vector<Aabb> carShut_;  // on the way to wayNoCar_ or the store now looked for
+    EntityId carShutFor_ = kNoEntity;
     bool wayStill_ = true;  // the player stands on nothing that moves
     int barSeen_ = 0, barsWait_ = 0;  // so many looks in turn
     size_t barsLooked_ = 0;  // for so many closed things that has been asked
@@ -779,6 +795,9 @@ private:
     EntityId wayDoor_ = kNoEntity, wayDoorFor_ = kNoEntity;  // one on the way that somebody has to open
     Openers openers_;
     NavScratch wayScratch_;
+    std::vector<Vec3> walls_;  // where the characters' paths go through what stops the player
+    bool wayNone_ = false;  // nothing leads to the goal over any floor from here
+    EntityId wayNoneFor_ = kNoEntity;
     bool switchesKnown_ = false;
     std::vector<EntityId> switches_;
     struct Beyond {

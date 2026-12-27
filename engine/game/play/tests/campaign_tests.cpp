@@ -71,8 +71,8 @@ struct Trip {
     }
 };
 
-// Two rooms beside each other, joined at y = -300 and y = 400.
-void twoRooms(NavMesh& nav) {
+// Two rooms beside each other, joined at y = -300 and y = 400, or not at all.
+void twoRooms(NavMesh& nav, bool joined = true) {
     AasFile f;
     f.settings.bounds.min = {-24, -24, 0}, f.settings.bounds.max = {24, 24, 96};
     f.settings.maxStepHeight = 18, f.settings.groundSpeed = 250;
@@ -89,6 +89,7 @@ void twoRooms(NavMesh& nav) {
     f.nodes.resize(2);
     f.nodes[1].plane = 1, f.nodes[1].child[0] = -2, f.nodes[1].child[1] = -1;
     for (const float y : {-300.f, 400.f}) {
+        if (!joined) break;
         AasReach r;
         r.type = AasReach::kWalk, r.from = 1, r.to = 2, r.start = {-30, y, 0}, r.end = {30, y, 0};
         f.reaches.push_back(r);
@@ -98,6 +99,18 @@ void twoRooms(NavMesh& nav) {
 }
 
 }  // namespace
+
+TEST(a_parked_bomb_car_can_be_taken) {
+    // It is a thing that breaks, and has something in it for the bag.
+    Trip t;
+    t.more = entity("parked", "idProp_Breakable", at(30, 0, 40) + "inventoryDecl = \"inventory/jug\";") + entity("barrel", "idProp_Breakable", at(-30, 0, 40));
+    CHECK(t.enter());
+    t.rig.run(1);
+    CHECK(t.campaign.story().count("inventory/jug") == 1);
+    const Entity* parked = t.game().world().find("parked");
+    const Entity* barrel = t.game().world().find("barrel");
+    CHECK((!parked || !parked->present()) && barrel && barrel->present());
+}
 
 // Both gates are shut. The near one only opens from its other side; the far one does when somebody here is dead.
 TEST(the_arrow_leads_to_the_gate_that_opens_from_here) {
@@ -129,6 +142,74 @@ TEST(the_arrow_leads_to_the_gate_that_opens_from_here) {
         t.game().placePlayer({-500, -300, 1}, 0);
         t.rig.run(4);
         CHECK(t.game().guide().known() && !goesFar());
+    }
+}
+
+// The characters walk through what stops the player, or below it. He goes through the gap that they know nothing of.
+TEST(the_arrow_leads_round_what_is_a_wall_only_for_the_player) {
+    for (const uint32_t what : {uint32_t(kContentsPlayerClip), uint32_t(kContentsSolid)}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -2000, 0}, {20, 50, 300}, what}, {{-20, 150, 0}, {20, 2000, 300}, what}}));
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0));
+        CHECK(t.enter());
+        t.game().placePlayer({-500, -300, 1}, 0);
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.rig.run(6);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        CHECK(t.game().guide().known() && line.size() > 2);
+        for (size_t i = 1; i < line.size(); ++i)
+            if (line[i - 1].x < 0 && line[i].x >= 0) {
+                const Vec3 p = lerp(line[i - 1], line[i], -line[i - 1].x / (line[i].x - line[i - 1].x));
+                CHECK(p.y > 50 && p.y < 150);
+            }
+    }
+}
+
+// No way leads into the other room, but who walks into the trap wakes up there. One that only puts him elsewhere in his
+// own room is no use.
+TEST(the_arrow_leads_into_the_trap_that_puts_the_player_where_it_goes_on) {
+    for (const bool across : {true, false}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav, false);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -2000, 0}, {20, 2000, 900}}}));
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) +
+                 entity("trap", "idTrigger", at(-700, 300, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }" + target("sleep")) + entity("sleep", "idTarget_Count", "count = 1; " + target("wake")) +
+                 entity("wake", "idTarget_Teleport", at(across ? 500 : -300, 200, 10) + "targetActivator = true;");
+        CHECK(t.enter());
+        t.game().placePlayer({-500, -300, 1}, 0);
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.rig.run(15);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        const bool there = t.game().guide().known() && !line.empty() && length(Vec3{line.back().x + 700, line.back().y - 300, 0}) < 80;
+        CHECK(there == across);
+    }
+}
+
+// Nobody opens that door by hand, key or not. Locked, a button beside it does; shut and not locked, nothing.
+TEST(the_arrow_leads_to_the_button_beside_a_door) {
+    for (const bool locked : {true, false}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.assets.script = "object button { boolean use( entity actor, float state ); };\nboolean button::use( entity actor, float state ) { $door.activate( actor ); return true; }\n";
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -2000, 0}, {20, -330, 300}}, {{-20, -270, 0}, {20, 370, 300}}, {{-20, 430, 0}, {20, 2000, 300}}}));
+        const auto door = [](const std::string& name, int y, const std::string& more) { return entity(name, "idDoor_Parametric", at(0, y, 0) + "playerUsable = false; requiredKey = \"" + kKey + "\"; clipModelInfo = { clipModelName = \"test/crate\"; }" + more); };
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + door("door", -300, locked ? "locked = true; opensWhenUnlocked = true;" : "") +
+                 (locked ? door("other", 400, "locked = true;") + entity("push", "idMover", at(-500, 100, 50) + "scriptObject = { type = \"button\"; }") : "");
+        t.campaign.story().give(kKey, 1);
+        CHECK(t.enter());
+        t.game().placePlayer({-500, -300, 1}, 0);
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.rig.run(9);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        if (locked) CHECK(t.game().wayOpener() == t.game().world().find("push")->id);
+        else CHECK(t.game().guide().known() && std::any_of(line.begin(), line.end(), [](Vec3 p) { return p.y > 300; }));
     }
 }
 
@@ -175,7 +256,7 @@ TEST(the_arrow_leads_to_where_a_core_can_be_shot_from) {
         World& w = t.game().world();
         t.game().placePlayer({-500, -400, 1}, 0);
         w.applyJob("m", JobState::Accepted);
-        t.rig.run(8);
+        t.rig.run(10);
         const EntityId core = w.find("core")->id;
         CHECK(t.game().wayOpener() == core && !t.game().coreInView(*w.get(core), t.game().playerEye()) && t.game().guide().known());
         const Vec3 to = t.game().guide().line().empty() ? Vec3{} : t.game().guide().line().back();
@@ -187,6 +268,50 @@ TEST(the_arrow_leads_to_where_a_core_can_be_shot_from) {
         w.activateByName("core", w.player());
         t.rig.run(5);
         CHECK(t.game().wayOpener() == kNoEntity && t.game().guide().known());
+    }
+}
+
+// A machine shows what it has made while its hatch is still shut. What stands about does not matter, nor what holds the thing.
+TEST(nobody_takes_a_thing_through_a_shut_hatch) {
+    for (const bool hatch : {true, false}) {
+        Trip t;
+        t.more = entity("switch", "idMover", at(900, 900, 40) + (hatch ? "scriptObject = { type = \"machine\"; door = \"leaf\"; holder = \"deck\"; }" : "")) +
+                 entity("leaf", "idMover", at(30, 470, 0) + "clipModelInfo = { clipModelName = \"test/leaf\"; }") + entity("deck", "idMover", at(60, 500, 10) + "clipModelInfo = { clipModelName = \"test/deck\"; }") +
+                 entity("jug", "idProp_Moveable", at(60, 500, 0) + "inventoryDecl = \"weapon/pistol\";");
+        CHECK(t.enter());
+        World& w = t.game().world();
+        t.game().placePlayer({60, 446, 1}, kPi / 2);
+        t.rig.run(1);
+        const auto lies = [&] { const Entity* e = w.find("jug"); return e && e->present(); };
+        CHECK(lies() == hatch);
+        w.setHidden(w.find("leaf")->id, true);
+        t.rig.run(1);
+        CHECK(!lies());
+    }
+}
+
+TEST(gas_is_shot_through_a_grille_but_not_from_beside_it) {
+    for (const uint32_t bars : {uint32_t(kContentsPlayerClip), 0x1u}) {  // what only stops the player, and what stops everything
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{190, -300, 0}, {210, 300, 300}, bars}}));
+        t.more = entity("world", "idWorldspawn", "") + entity("gas", "idProp_Breakable", at(400, 0, 0) + "explodes = true; health = 20; clipModelInfo = { type = \"CLIPMODEL_BOX\"; size = { x = 30; y = 30; z = 60; } }");
+        CHECK(t.enter());
+        World& w = t.game().world();
+        CHECK(t.game().coreInView(*w.find("gas"), {-100, 0, 60}).has_value() == (bars != 1));
+        CHECK(!t.game().coreInView(*w.find("gas"), {300, 0, 60}));
+    }
+}
+
+TEST(a_core_half_behind_a_pillar_can_still_be_shot) {
+    for (const float side : {10.0f, 60.0f}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{190, -60, 0}, {210, side, 300}}}));
+        t.more = entity("world", "idWorldspawn", "") + entity("core", "idRegimeTile", at(400, 0, 0) + "damageable = true; nonEMPDamageScale = 1; maxHealth = 20; clipModelInfo = { type = \"CLIPMODEL_CYLINDER\"; size = { x = 64; y = 64; z = 128; } }");
+        CHECK(t.enter());
+        t.game().placePlayer({-400, 0, 1}, 0);
+        t.rig.run(1);
+        const std::optional<Vec3> at = t.game().coreInView(*t.game().world().find("core"), t.game().playerEye());
+        CHECK(at.has_value() == (side < 20) && (!at || at->y > 10));
     }
 }
 
@@ -362,6 +487,22 @@ TEST(a_lift_takes_the_parked_vehicle_along) {
     CHECK(length(send(401) - Vec3{500, 0, 0}) < 5);
 }
 
+TEST(beside_the_mark_of_a_goal_the_arrow_leads_to_what_is_to_be_used_there) {
+    Trip t;
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.rig.assets.script = "object machine { boolean use( entity actor, float state ); };\nboolean machine::use( entity actor, float state ) { return true; }\n";
+    t.more = entity("world", "idWorldspawn", "") + entity("goal", "idTarget_Count", at(350, 0, 40)) + entity("near", "idMover", at(350, 150, 40) + "scriptObject = { type = \"machine\"; }") +
+             entity("far", "idMover", at(350, -900, 40) + "scriptObject = { type = \"machine\"; }");
+    CHECK(t.enter());
+    t.game().world().applyJob("m", JobState::Accepted);
+    t.rig.run(2);
+    CHECK(t.game().wayOpener() == t.game().world().find("near")->id);
+    t.game().world().find("near")->hidden = true;
+    t.rig.run(2);
+    CHECK(t.game().wayOpener() == kNoEntity);
+}
+
 TEST(up_on_a_platform_the_arrow_leads_to_what_brings_the_vehicle_down) {
     Trip t;
     t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
@@ -389,6 +530,26 @@ TEST(up_on_a_platform_the_arrow_leads_to_what_brings_the_vehicle_down) {
     CHECK(t.game().hud().way && t.game().wayOpener() == console);
     send(1);
     CHECK(t.game().hud().way && t.game().wayOpener() == kNoEntity);
+}
+
+TEST(the_arrow_waits_while_somebody_near_fights_the_player) {
+    for (const float far : {500.f, 1600.f}) {
+        Trip t;
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(0, -2000, 0)) + entity("raider", "idAI2", at(far, -200, 0) + facing(-1, 0) + "health = 50;\n" + carries("weapon/pistol"));
+        CHECK(t.enter());
+        t.game().placePlayer({0, -200, 0}, 0);
+        t.game().world().applyJob("m", JobState::Accepted);
+        bool waits = false;
+        for (int i = 0; i < 40; ++i) t.rig.run(0.1), waits |= t.game().hud().wayWaits;
+        CHECK(t.game().hud().way && waits == (far < 1000));
+        // Whoever lies there no longer hinders him.
+        for (const auto& b : t.game().bandits())
+            if (const Entity* e = t.game().world().get(b->entity())) t.game().world().damage(e->id, 500, t.game().world().player());
+        t.rig.run(0.5);
+        CHECK(t.game().hud().way && !t.game().hud().wayWaits);
+    }
 }
 
 // A rail that is there only while the lift moves is not shut for good, so nobody has to go and open it.

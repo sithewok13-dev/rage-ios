@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "engine/game/play/car_gadgets.h"
 #include "engine/game/play/gadget.h"
 #include "engine/game/play/part.h"
 #include "engine/game/play/weapon_upgrades.h"
@@ -305,7 +306,8 @@ bool hasUse(DeclLibrary& decls, const std::string& item) {
     if (GadgetDef g; isGadget(n)) return readGadget(decls, n, g);
     if (starts("deployable/") || starts("inventory/authorityboost/")) return false;
     // What the vehicle can take so far; see play/car_combat.cpp.
-    if (starts("vehicle/quickuse/")) return n == "vehicle/quickuse/repairbot" || n == "vehicle/quickuse/health";
+    CarGadgetDef c;
+    if (starts("vehicle/quickuse/")) return n == "vehicle/quickuse/repairbot" || n == "vehicle/quickuse/health" || readCarGadget(decls, n, c);
     // Three of them are for weapons that do not know them.
     if (starts("weaponupgrades/")) {
         const Field* u = findGoods(decls, n);

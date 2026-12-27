@@ -2,6 +2,7 @@
 // and the bodies of characters. Movement, bullets and sight all ask here.
 #pragma once
 #include <memory>
+#include <functional>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -120,19 +121,6 @@ public:
     bool freePlace(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to) const;
 
     // The first thing on the way from a to b, bodies not included. `entity` tells which door or prop it was.
-    Aabb boxOf(EntityId entity) const;  // of what is solid about a thing, in the world; not valid if nothing is
-    // The other way round, also for a box that was made smaller since.
-    EntityId ownerOf(const Aabb& box) const;
-    EntityId under(const Capsule& c, Vec3 feet) const;  // the thing, not the level, that somebody stands on
-    bool trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, EntityId* entity = nullptr) const;
-    bool shootsPast(Vec3 a, Vec3 b) const;  // whether a bullet gets there
-    bool sees(Vec3 a, Vec3 b) const;
-    // One more thing, at a fixed place relative to its entity: a part of an animated door.
-    void add(const World& level, EntityId entity, std::shared_ptr<const SolidShape> shape, Vec3 at, const Axis& turn);
-    // Boxes of the props present that stop one of them, as obstacles for path finding.
-    const std::vector<Aabb>& obstacles(Mover mover = Mover::Character) const { return obstacles_[size_t(mover)]; }
-    // Only what stands still by nature. What a machine moves, as the blades of a fan, lets one pass sooner than a wall does.
-    const std::vector<Aabb>& walls() const { return walls_; }
     // What is part of the level as much as its own ground, though a script may take it away: rubble, stairs, walls.
     struct Standing {
         std::shared_ptr<const SolidShape> shape;
@@ -140,6 +128,24 @@ public:
         Axis axis;
         Aabb box;  // in the world
     };
+    Aabb boxOf(EntityId entity) const;  // of what is solid about a thing, in the world; not valid if nothing is
+    // The other way round, also for a box that was made smaller since.
+    EntityId ownerOf(const Aabb& box) const;
+    // How a solid thing stands that does so at an angle, so that its box holds much more than itself; without a shape
+    // for all others.
+    Standing askew(EntityId entity) const;
+    EntityId under(const Capsule& c, Vec3 feet) const;  // the thing, not the level, that somebody stands on
+    bool trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, EntityId* entity = nullptr) const;
+    bool shootsPast(Vec3 a, Vec3 b) const;  // whether a bullet gets there
+    // Whether one of these stands between, whatever else does too.
+    bool between(Vec3 a, Vec3 b, const std::function<bool(EntityId)>& which) const;
+    bool sees(Vec3 a, Vec3 b) const;
+    // One more thing, at a fixed place relative to its entity: a part of an animated door.
+    void add(const World& level, EntityId entity, std::shared_ptr<const SolidShape> shape, Vec3 at, const Axis& turn);
+    // Boxes of the props present that stop one of them, as obstacles for path finding.
+    const std::vector<Aabb>& obstacles(Mover mover = Mover::Character) const { return obstacles_[size_t(mover)]; }
+    // Only what stands still by nature. What a machine moves, as the blades of a fan, lets one pass sooner than a wall does.
+    const std::vector<Aabb>& walls() const { return walls_; }
     const std::vector<Standing>& standing() const { return standing_; }
     // A large platform and what is fixed to it count as such, too, as long as it does not move.
     void walkedOn(const World& level, EntityId platform);

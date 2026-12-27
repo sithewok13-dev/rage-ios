@@ -123,6 +123,7 @@ public:
                 for (int i = 0; i < 4; ++i) g.glow(b.at + Vec3{0, 0, b.height * (0.75f + 0.3f * float(i))}, 130, {1, 0.75f, 0.2f, 0.7f}, 0.3f);
         note_.clear();
         if (state_ != State::Run) return;
+        g.hasMusic(1);
         const long done = std::count_if(boxes_.begin(), boxes_.end(), [&](const Mailbox& b) { return counted(g, b); });
         const int left = int(std::ceil(clock_.left()));
         char text[64];
