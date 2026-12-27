@@ -62,7 +62,7 @@ void tellOfGame(MenuFacts& f, game::Game& game) {
 
 std::vector<MenuFacts::Place> missingPlaces(const Installation& here) {
     std::vector<MenuFacts::Place> out;
-    const auto lacks = [](const InstallationFile& f) { return !f.there; };
+    const auto lacks = [](const InstallationFile& f) { return !f.there || f.partly; };
     const auto stem = [](const std::string& path) {
         const std::string name = path.substr(path.rfind('/') + 1);
         return name.substr(0, name.rfind('.'));

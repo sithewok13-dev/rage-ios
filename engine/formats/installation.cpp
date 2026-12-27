@@ -176,7 +176,7 @@ bool pagesWhole(const std::string& path) {
 std::vector<std::string> Installation::missing() const {
     std::vector<std::string> out;
     for (const InstallationFile& f : files)
-        if (!f.there) out.push_back(f.path);
+        if (!f.there || f.partly) out.push_back(f.path);
     return out;
 }
 
@@ -204,15 +204,14 @@ bool readInstallation(const std::string& root, const InstallationChoice& choice,
                 uint64_t& end = sounds[p.language.empty() ? "base/streamed.resources" : "base/" + std::string(p.language) + ".streamed"];
                 end = std::max(end, uint64_t(p.offset) + p.size);
             }
-    const auto cut = [](InstallationFile& f) { f.partly = true, f.there = false, f.size = 0; };
     for (const std::string& path : base) {
         out.files.push_back(fileAt(root, path));
         InstallationFile& f = out.files.back();
-        if (const auto s = sounds.find(lowered(path)); f.there && s != sounds.end() && f.size < s->second) cut(f);
+        if (const auto s = sounds.find(lowered(path)); f.there && s != sounds.end() && f.size < s->second) f.partly = true;
     }
     const auto pages = [&](const std::string& path) {
         InstallationFile f = fileAt(root, path);
-        if (f.there && !pagesWhole((fs::path(root) / path).string())) cut(f);
+        if (f.there && !pagesWhole((fs::path(root) / path).string())) f.partly = true, f.there = false, f.size = 0;
         return f;
     };
     // The pictures of people, things and menus. An extract has another name.
