@@ -87,7 +87,9 @@ struct VehicleSpec {
     };
     struct Sounds {
         std::vector<Gear> gears;
-        std::string idle, start, stop, boost, boostOverlay, boostFull, boostEmpty, wind, crash, landing;
+        std::string idle, start, stop, boost, boostOverlay, boostFull, boostEmpty, wind, crash;
+        std::string landing[3];                      // soft, medium, hard
+        std::string explode, lockedOn;               // it blows up; a rocket follows it (goes on)
         std::string crashCar, impact[3];  // against another one, and with what force: soft, medium, hard
         std::string music, fightMusic, fightMusic2;  // while driving; the last is for the second wasteland
         float boostPitch = 1, boostOverlayDelay = 0.5f, boostFade = 1;

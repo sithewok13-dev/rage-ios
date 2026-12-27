@@ -79,6 +79,7 @@ bool readProjectile(DeclLibrary& decls, const std::string& name, ProjectileDef& 
         out.kind = ProjectileDef::Kind::Grenade;
         out.fuse = std::max(0.2f, float(g->number("maxDetonationDelay", 3000)) / 1000);
         out.speed = std::max(50.0f, float(g->number("maxSpeed", 1500)));
+        out.fuseLeast = clampf(float(g->number("minDetonationDelay", 3000)) / 1000, 0.05f, out.fuse), out.speedLeast = clampf(float(g->number("minSpeed", double(out.speed))), 0, out.speed);
         out.bounceSound = g->text("bounceSound");
     }
     out.damageDecl = p->text("damageDecl"), out.blastDecl = p->text("splashDamageDecl");
@@ -124,6 +125,7 @@ bool readProjectile(DeclLibrary& decls, const std::string& name, ProjectileDef& 
         out.catchSound = e->text("returnSound");
         out.turn = {float(e->number("rotationOffset.pitch")), float(e->number("rotationOffset.yaw")), float(e->number("rotationOffset.roll"))};
     }
+    out.impactTable = lowerName(p->text("impactEffectTable"));
     if (const Field* t = edit(decls, "projectileimpacteffect", p->text("impactEffectTable"))) out.fleshSound = t->text("fleshEffect.sndImpact");
     return true;
 }
@@ -216,7 +218,7 @@ bool Projectile::stepWingstick(Game& game, float dt) {
         const Vec3 at = lerp(at_, end, body.fraction);
         if (!def_.fleshSound.empty()) game.sound(def_.fleshSound, at);
         const Means means(game, thrower_ == game.world().player() ? def_.name : "");
-        game.strikeBody(*who, body.box, def_.damage, at, dir, thrower_, def_.harm);
+        game.strikeBody(*who, body.box, def_.damage, at, dir, thrower_, def_.harm, def_.damageDecl);
         target_ = kNoEntity;
         victims_.push_back(struck_);
         if (int(victims_.size()) < def_.victims) {
@@ -414,7 +416,7 @@ bool Projectile::stepDart(Game& game, float dt) {
             if (who && def_.controls && game.control(*who)) return gone(game);
             game.sound(def_.fleshSound, at);
             const Means means(game, thrower_ == game.world().player() ? def_.name : "");
-            if (who) game.strikeBody(*who, body.box, def_.damage, at, dir, thrower_, def_.harm);
+            if (who) game.strikeBody(*who, body.box, def_.damage, at, dir, thrower_, def_.harm, def_.damageDecl);
             else game.strikeTarget(*what, {def_.damage, def_.harm}, at, dir, thrower_);
             if (blasts && def_.delayed) return stick(game, at, in), true;
             if (blasts) game.explode(def_, at - dir * 8, thrower_);
@@ -437,7 +439,7 @@ bool Projectile::stepDart(Game& game, float dt) {
         if (def_.delayed) return stick(game, end - dir * 2, wallOf), true;
         if (def_.shock.kinds) game.electrify(def_, end, thrower_);
         if (blasts) return game.explode(def_, end + wall.normal * 6, thrower_), gone(game);
-        if (!def_.sticks) game.impact(wall);
+        if (!def_.sticks) game.impact(wall, false, true, def_.impactTable);
         else if (!def_.item.empty() && game.random(0, 1) >= def_.breaks) return stick(game, end - dir * 2, wallOf), true;
         return gone(game);
     }

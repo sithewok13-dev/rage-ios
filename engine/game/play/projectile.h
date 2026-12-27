@@ -33,6 +33,8 @@ struct ProjectileDef {
     uint32_t harm = 1, blastHarm = 1;  // HarmKinds of each; see target.h
     bool sparesFriends = false;        // bandits' own do not hurt bandits
     float fuse = 3, bounce = 0.3f;
+    float fuseLeast = 3, speedLeast = 1000;  // parts of another do not all go off, or fly, alike
+    std::string impactTable;           // what it leaves on a wall, see impacts.h
     std::string model;                 // a static model of the game
     std::string flySound, breakSound, bounceSound, catchSound, fleshSound;
     std::string item;                  // what one gets for catching it

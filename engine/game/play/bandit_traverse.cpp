@@ -10,6 +10,7 @@ namespace {
 constexpr float kSettleIn = 0.25f;     // seconds to get from where it stands onto the line of the clip
 constexpr float kFree = 0.7f;          // seconds until the next one may follow over the same thing
 constexpr float kRough = 100, kSlope = 160, kNothingBelow = 400;  // how far up a move along the ground may lead; how deep holes are
+constexpr float kThrows = 150;  // units a second; with less the way of dying looks better. Guess
 constexpr float kHangs = 0.12f;        // seconds a dead body may be off the ground before it falls
 constexpr float kSunk = 90;            // below the floor at the end of a clip
 constexpr float kLanding = 96, kLandingAside = 24, kFarDown = 150;  // how far from the floor a way in may end
@@ -190,9 +191,16 @@ bool Bandit::startFalling(Game& game) {
         return falls + turned((transformPoint(now[size_t(j)], {}) - transformPoint(then[size_t(j)], {})) * (1 / seconds), yaw_);
     };
     if (!doll_.start(skeleton, joints, speed, motion_.feet + Vec3{0, 0, tuning_.capsule.radius + 12}, game.solids())) return false;
+    if (lengthSq(thrownBy_) > 0) doll_.push(thrownBy_), thrownBy_ = {};
     if (const Entity* e = game.world().get(entity_)) game.log("falls " + e->name);
     posed_ = false;
     return true;
+}
+
+void Bandit::throwBody(Vec3 velocity) {
+    if (gone_ || (sits_ && !stands_) || length(velocity) < kThrows) return;
+    if (doll_.active()) doll_.wake(), doll_.push(velocity);
+    else thrownBy_ = velocity;
 }
 
 void Bandit::fall(Game& game, float dt) {
@@ -229,7 +237,7 @@ void Bandit::fall(Game& game, float dt) {
     airborne_ = motion_.grounded ? 0 : airborne_ + dt;
     // The clip says when the body is to fall by itself. It also does when the clip is over, when it hangs in the
     // air, and when the clip would put it into a wall.
-    bool now = player_.finished() || airborne_ > kHangs;
+    bool now = player_.finished() || airborne_ > kHangs || lengthSq(thrownBy_) > 0;
     if (const AnimEvents* list = !now && player_.clip() && model_ ? model_->model.def.eventsOf(player_.clip()->name()) : nullptr)
         for (const AnimEvent& e : list->events) now |= e.type == "ae_startRagdoll" && player_.frame() >= float(e.frame);
     if (!now && model_ && --fallWait_ <= 0) {

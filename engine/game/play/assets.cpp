@@ -321,7 +321,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     });
     if (!loadNavMesh(*game, map, kCharacterNav, out.nav, ignored)) out.nav = NavMesh();
     out.decls = std::make_shared<DeclLibrary>(DeclLibrary::fromGame(*game));
-    addParticles(*game, out.particles);
+    addParticles(*game, *out.decls, out.particles);
     loadSenses(*game, *out.decls, out.senses);
     out.volumes = clipsFromGame(*game);
     out.shapes = shapesFromGame(*game);

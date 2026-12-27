@@ -27,12 +27,16 @@ constexpr float kRadius = 16, kStepHeight = 20;
 constexpr float kReach = 110;             // of the use button
 constexpr float kSheet = 48;              // half of what a sheet to use covers
 constexpr float kTakeRadius = 58;         // walking over things picks them up
+constexpr float kFastestRide = 3000, kRideEnds = 250, kSlowestRide = 150;         // on a zipline; its braking is in the data, where that begins is not
 constexpr float kDeepFall = 150, kPitWide = 500;              // further down than one gets up again; no pit is wider
 constexpr float kStaysLong = 60, kOnwards = 1500;            // seconds of walking about in one place, and how far on from there
 constexpr float kTriesAfterFall = 5, kTriesAtAll = 20;       // seconds of walking about there before it is looked at. Guess
 constexpr float kWedgeWide = 90, kTriesInGap = 8;            // the same for a gap hardly wider than himself. Guess
 constexpr float kSamePlace = 1200;        // two falls are not further apart than that
 constexpr float kSafeFall = 900;          // units per second
+// Falls hurt in three steps, and the data say how much each does. From what speeds is a guess.
+constexpr float kHardFall = 1200, kFatalFall = 1567;
+constexpr float kAfterShot = 0.4f;        // seconds until one sprints again. Guess
 constexpr float kRegenDelay = 6, kRegenPerSecond = 6;
 constexpr int kFast = 60;                 // steps of the level in one of the game while a cinematic is passed over
 constexpr uint64_t kMusic = 1ull << 41, kLineSound = 1ull << 40;  // owners of sounds besides entities
@@ -181,6 +185,8 @@ bool Game::start(const GameOptions& options, std::string& error) {
     standEye_ = std::min(kStandHeight - 2, float(body.vector("actorConstants.perception.eyeOffset", {0, 0, 86}).z));
     crouchEye_ = std::max(kCrouchHeight - 8, float(body.vector("actorConstants.perception.crouchedEyeOffset", {0, 0, 32}).z));
     stepSound_ = body.text("actorConstants.actorSounds.sndFootsteps");
+    static const char* const kGaits[] = {"", "_Sprint", "_SlowWalk", "_CrouchWalk", "_Landing"};
+    for (size_t i = 0; i < size_t(Gait::Count); ++i) stepTables_[i] = lowerName(body.text(std::string("actorConstants.footstepEffectTable") + kGaits[i]));
     senses_.begin(*assets_.decls, assets_.senses, body.text("playerProps")), hurts_.clear();
     tuning_ = MotionTuning();
     tuning_.capsule.radius = kRadius, tuning_.capsule.height = kStandHeight;
@@ -189,7 +195,8 @@ bool Game::start(const GameOptions& options, std::string& error) {
     phase_ = Phase::Playing;
     ticks_ = 0, rest_ = 0, ahead_ = 1;
     rising(false, 1);
-    pitch_ = kick_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
+    kicking_ = sprints_ = false, healWait_ = sprintWait_ = 0;
+    pitch_ = kick_ = kickYaw_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
     sinceHurt_ = sinceBack_ = 1e9f;
     fallen_ = deadlyPlace_ = inRow_ = 0, stirred_ = false, earlier_.clear();
     fall_ = {}, wedged_ = {}, begins_ = true;
@@ -873,7 +880,16 @@ void Game::placeBodies() {
 void Game::movePlayer(const GameInput& in) {
     if (!ride_.empty()) {
         // Hanging from the zipline.
-        rideSpeed_ = std::min(850.0f, rideSpeed_ + 500 * kStep);
+        // As fast as the slope makes him, and braking so as to be slow at the end.
+        if (const Entity* line = world_->get(rideOn_)) {
+            float rest = 0;
+            for (size_t i = 0; i < ride_.size(); ++i) rest += length(ride_[i] - (i ? ride_[i - 1] : motion_.feet));
+            const auto of = [&](const char* key, float fallback, float least, float most) { return clampf(float(line->fields.number(std::string("ziplinePhysicsParams.") + key, double(fallback))), least, most); };
+            const Vec3 d = normalize(ride_.front() - motion_.feet, {});
+            rideSpeed_ += (d.z * of("gravity", -750, -5000, 0) + of("acceleration", 0, 0, 5000) - of("friction", 50, 0, 1000)) * kStep;
+            const float slows = of("brakingDecel", 1500, 100, 20000);
+            rideSpeed_ = clampf(rideSpeed_, kSlowestRide, std::min(kFastestRide, std::sqrt(kRideEnds * kRideEnds + 2 * slows * rest)));
+        }
         float left = rideSpeed_ * kStep;
         Vec3 at = motion_.feet;
         while (!ride_.empty() && left > 0) {
@@ -892,7 +908,7 @@ void Game::movePlayer(const GameInput& in) {
         if (ride_.empty()) {
             const Entity* line = world_->get(rideOn_);
             sounds_.push_back({SoundCue::Kind::Stop, {}, {}, false, uint64_t(rideOn_) | kLineSound, {}, false});
-            if (line) sound(line->fields.text("ziplineSounds.sndStop"), motion_.feet);
+            if (line) sound(line->fields.text("ziplineSounds.sndStop"), motion_.feet), sound(line->fields.text("ziplineSounds.sndDetach"), motion_.feet);
             motion_.grounded = false;
             // Out of whatever the end of the line hangs next to.
             const LevelSolids::Query solid(*solids_, Mover::Player, world_->player());
@@ -919,9 +935,12 @@ void Game::movePlayer(const GameInput& in) {
     Vec3 wish = forwardFromAngles(yaw_, 0) * clampf(in.forward, -1, 1) + rightFromYaw(yaw_) * clampf(in.right, -1, 1);
     const float l = length(wish);
     if (l > 1) wish = wish * (1 / l);
-    const bool sprint = in.sprint && in.forward > 0.5f && !crouching_ && gun_.zoom() <= 0 && !gun_.reloading();
+    // One cannot fire and sprint at once. Firing wins, as on glass a full push of the stick is a sprint already.
+    sprintWait_ = in.fire || in.throwItem || in.melee ? kAfterShot : std::max(0.0f, sprintWait_ - kStep);
+    const bool sprint = in.sprint && in.forward > 0.5f && !crouching_ && gun_.zoom() <= 0 && !gun_.reloading() && sprintWait_ <= 0;
+    sprints_ = sprint;
     float speed = crouching_ ? kCrouchSpeed : sprint ? kSprintSpeed : kRunSpeed;
-    speed *= 1 + (gun_.zoomMove() - 1) * gun_.zoom();
+    speed *= 1 + (gun_.zoomMove() * (crouching_ ? gun_.def().zoomCrouch : 1) - 1) * gun_.zoom();
     wish_ = wish;
     tries_.step(motion_.feet, wish, wayOut_.empty() ? nullptr : &wayOut_.front());
 
@@ -939,8 +958,13 @@ void Game::movePlayer(const GameInput& in) {
     const float moves = motion_.grounded ? clampf(length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed, 0, 1) : 0;
     handsMove_ += (moves - handsMove_) * std::min(1.0f, kStep * 8);
     if (motion_.grounded) {
-        if (wasInAir && fallSpeed_ > 250) sound(stepSound_, motion_.feet);
-        if (fallSpeed_ > kSafeFall) world_->damage(world_->player(), (fallSpeed_ - kSafeFall) * 0.15f, kNoEntity);
+        if (wasInAir && fallSpeed_ > 250) footstep(Gait::Landing);
+        if (fallSpeed_ > kSafeFall) {
+            const char* const how = fallSpeed_ > kFatalFall ? "fatalfall" : fallSpeed_ > kHardFall ? "hardfall" : "softfall";
+            const Field* harm = assets_.decls->find("damage", std::string("damage/code_referenced/") + how);
+            const float fallback = fallSpeed_ > kFatalFall ? 300 : fallSpeed_ > kHardFall ? 40 : 20;
+            world_->damage(world_->player(), harm ? clampf(float(harm->number("edit.maxDamage", double(fallback))), 0, 1000) : fallback, kNoEntity);
+        }
         fallSpeed_ = 0;
         if (wasInAir && fall_.top - motion_.feet.z > kDeepFall) {
             if (!fall_.asks || !fall_.known) fall_.from = {safePlace_, safeLocal_, safeOn_, safeYaw_};
@@ -952,7 +976,7 @@ void Game::movePlayer(const GameInput& in) {
         stride_ = std::fmod(stride_ + length(v) * kStep / (crouching_ ? 60 : 82), 2.0f);
         if (walked_ > (crouching_ ? 60 : 82)) {
             walked_ = 0;
-            if (!crouching_) sound(stepSound_, motion_.feet);
+            footstep(crouching_ ? Gait::Crouch : sprints_ ? Gait::Sprint : length(v) < 0.5f * kRunSpeed ? Gait::Slow : Gait::Run);
         }
     }
     tendHealth(in);
@@ -1039,13 +1063,28 @@ bool Game::climb(const GameInput& in, Vec3 wish) {
     return false;
 }
 
+void Game::footstep(Gait gait) {
+    const std::string& table = stepTables_[size_t(gait)];
+    std::string step = gait == Gait::Crouch ? std::string() : stepSound_;
+    TraceHit ground;
+    if (!table.empty() && solids_->trace(motion_.feet + Vec3{0, 0, 24}, motion_.feet - Vec3{0, 0, 24}, kContentsSolid, ground)) {
+        std::vector<ImpactLook>& all = impacts_[table];
+        if (all.empty()) all = impactLooks(*assets_.decls, table);
+        if (const size_t kind = ground.surfaceType < all.size() ? ground.surfaceType : 0; !all[kind].sound.empty()) step = all[kind].sound;
+    }
+    if (!step.empty()) sound(step, motion_.feet);
+}
+
 void Game::tendHealth(const GameInput& in) {
     sinceHurt_ += kStep;
     Actor& self = *world_->get(world_->player())->actor;
-    if (in.heal && !healHeld_ && healing_ <= 0 && self.health < self.maxHealth && inventory_.useBandage()) {
-        healing_ = self.maxHealth;
+    if (in.heal && !healHeld_ && healing_ <= 0 && healWait_ <= 0 && self.health < self.maxHealth && inventory_.useBandage()) {
+        const Field* d = assets_.decls->find("health", "inventory/health/bandages");
+        healing_ = d ? clampf(float(d->number("edit.healthAmount", 100)), 1, 1000) : self.maxHealth;
+        healWait_ = d ? clampf(float(d->number("edit.quickUseCoolDown")) / 1000, 0, 30) : 0;
         sound("items/health/use", playerEye(), uint64_t(world_->player()));
     }
+    healWait_ = std::max(0.0f, healWait_ - kStep);
     healHeld_ = in.heal;
     float more = sinceHurt_ > kRegenDelay ? kRegenPerSecond * kStep : 0;
     if (healing_ > 0) more += 60 * kStep, healing_ -= 60 * kStep;
@@ -1683,8 +1722,8 @@ void Game::handle(const Event& e) {
             if (ride_.empty()) break;
             letGo(line);
             rideOn_ = e.entity;
-            rideSpeed_ = 60;
-            sound(self->fields.text("ziplineSounds.sndAttach"), playerEye());
+            rideSpeed_ = kSlowestRide;
+            sound(self->fields.text("ziplineSounds.sndAttach"), playerEye()), sound(self->fields.text("ziplineSounds.sndStart"), playerEye());
             sounds_.push_back({SoundCue::Kind::Play, self->fields.text("ziplineSounds.sndMoveDown"), {}, false, uint64_t(rideOn_) | kLineSound, {}, true});
         }
         break;
@@ -1889,7 +1928,7 @@ GameView Game::view() const {
     }
     v.eye = lerp(before_, motion_.feet, ahead_) + Vec3{0, 0, eyeBefore_ + (eyeHeight_ - eyeBefore_) * ahead_ + motion_.stepOffset};
     v.yaw = yaw_;
-    v.pitch = clampf(pitch_ + kick_, -1.5f, 1.5f);
+    v.yaw += kickYaw_, v.pitch = clampf(pitch_ + kick_, -1.5f, 1.5f);
     const Vec2 drift = sway();
     v.yaw += drift.x, v.pitch += drift.y;
     const float hip = verticalFov(radians(kHipFov)), zoomed = gun_.zoomFov() > 0 ? verticalFov(gun_.zoomFov()) : hip;

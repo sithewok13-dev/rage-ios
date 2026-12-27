@@ -8,7 +8,7 @@ float decibels(float share) { return share > 0.004f ? 20 * std::log10(share) : -
 
 VehicleSound::VehicleSound(SoundSystem& sounds, const VehicleSpec& spec, uint64_t owner) : sounds_(sounds), spec_(spec), owner_(owner) {
     const VehicleSpec::Sounds& s = spec.sounds;
-    for (const std::string* name : {&s.idle, &s.start, &s.boost, &s.boostOverlay, &s.landing}) sounds_.preload(*name);
+    for (const std::string* name : {&s.idle, &s.start, &s.boost, &s.boostOverlay, &s.landing[0], &s.landing[1], &s.landing[2]}) sounds_.preload(*name);
     for (const VehicleSpec::Gear& g : s.gears) sounds_.preload(g.loaded), sounds_.preload(g.unloaded);
     sounds_.preload(s.surfaces[10].roll);
 }
@@ -64,7 +64,7 @@ void VehicleSound::update(const Vehicle& v, const std::vector<VehicleEvent>& eve
     const float fast = std::fabs(v.speed()), share = clampf(fast / spec_.maxSpeed, 0, 1.3f);
     for (const VehicleEvent& e : events) {
         switch (e.type) {
-        case VehicleEvent::Type::Landed: once(s.landing, e.at, clampf(decibels(e.strength / 700), -14, 0)); break;
+        case VehicleEvent::Type::Landed: once(s.landing[e.strength < 350 ? 0 : e.strength < 800 ? 1 : 2], e.at, clampf(decibels(e.strength / 700), -14, 0)); break;
         case VehicleEvent::Type::Crashed: once(s.crash, e.at, clampf(decibels(e.strength / 600), -16, 0)); break;
         case VehicleEvent::Type::BoostStarted: {
             PlayOptions o = rage::at(at);

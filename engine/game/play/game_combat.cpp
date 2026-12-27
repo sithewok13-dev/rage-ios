@@ -17,7 +17,15 @@ constexpr float kBlowAngle = 0.6f;      // half of the angle in front in which b
 constexpr float kSearchReach = 100;
 constexpr float kFistsRest = 3;          // seconds without need until bare fists come down
 constexpr float kRestLower = 0.4f;
+constexpr float kKickShare = 0.5f;       // of the kick that the data has: the view is held with thumbs. Guess
 constexpr const char* kPistol = "weapon/pistol";
+// The data say how hard a shot or a blast throws a dead body, not how heavy that is. Guess, by eye
+constexpr float kBodyWeight = 16;
+
+float throwOf(DeclLibrary& decls, const std::string& name) {
+    const Field* d = name.empty() ? nullptr : decls.find("damage", name);
+    return d ? clampf(float(d->number("edit.ragdollImpulseMag")), 0, 40000) / kBodyWeight : 0;
+}
 constexpr const char* kBandages = "inventory/health/bandages";
 constexpr const char* kFists = "weapon/fists";
 constexpr const char* kHandsModel = "player/fp_hands.md6";
@@ -102,12 +110,17 @@ void Game::equip(const std::string& name) {
     ReloadTimes times;
     if (def.shellsPerReload > 0) times = {seconds("reloadshellinto", 0.9f), seconds("reloadshellcycle", 0.7f), 0.8f * seconds("reloadshellout", 0.8f)};
     else times.load = std::max(0.8f, seconds("reload", 1.95f) - 0.35f);
+    // The rounds count when the hands have put them in, though they are not back at the trigger yet.
+    if (const float in = handsEvent(def.shellsPerReload > 0 ? "reloadshellinto" : "reload", "ae_reloadWeaponRight"); in > 0) times.load = std::max(times.load, in), times.early = times.load - in;
     // The time between shots of a bolt action is that for working it, which goes on right after the shot.
-    if (def.boltAction && def.clipSize == 1) times.load = std::max(0.3f, std::max(def.interval, seconds("reload", 1.2f)) - 0.25f), def.interval = 0.25f;
+    if (def.boltAction && def.clipSize == 1) times.load = std::max(0.3f, std::max(def.interval, seconds("reload", 1.2f)) - 0.25f), times.early = 0, def.interval = 0.25f;
     // A pump gun is as fast as the hand that works it.
     if (!def.timed) def.interval = clampf(0.9f * seconds("shoot", def.interval), 0.1f, 1.5f);
+    if (def.burstShots > 1) def.burstGap = handsEvent("shoot" + def.shootPostfix, "ae_fireWeaponRightBurstShot");
+    if (size_t n = 0; !def.melee && (handsEvent("shoot", "ae_fireWeaponRight", &n), n > 1)) def.roundsPerPull = int(std::min(n, size_t(def.clipSize))), def.burstGap = 1.0f / 30;
     gun_ = Gun();
     gun_.equip(def, w && !def.melee ? w->clip : 0, def.melee ? 0 : inventory_.count(def.ammo), times);
+    findOwnFlash();
     if (w) w->ammo = lowerName(def.ammo);
     // The game has a clip of bare hands that hang down, beside that of raised ones, but no name for it.
     restClip_ = nullptr;
@@ -120,6 +133,23 @@ void Game::equip(const std::string& name) {
     handsAlias_.clear();
     playHands("bringup", false);
     if (ticks_ > 0) gun_.busy(0.8f * seconds("bringup", 0.3f));
+}
+
+float Game::clipSeconds(const std::string& alias, float fallback) const {
+    const auto clip = hands_ && assets_.anims ? assets_.anims(hands_->model.def, gun_.def().hands + handsAlias(alias), 0) : nullptr;
+    return clip ? clip->seconds() : fallback;
+}
+
+float Game::handsEvent(const std::string& alias, const char* type, size_t* count) const {
+    const auto clip = hands_ && assets_.anims ? assets_.anims(hands_->model.def, gun_.def().hands + handsAlias(alias), 0) : nullptr;
+    const AnimEvents* const list = clip ? hands_->model.def.eventsOf(clip->name()) : nullptr;
+    float first = 0;
+    size_t n = 0;
+    if (list && clip->lastFrame() > 0)
+        for (const AnimEvent& e : list->events)
+            if (e.type == type && n++ == 0) first = clampf(clip->seconds() * float(e.frame) / float(clip->lastFrame()), 0, clip->seconds());
+    if (count) *count = n;
+    return first;
 }
 
 const std::string& Game::handsAlias(const std::string& alias) const {
@@ -410,7 +440,7 @@ void Game::useWeapons(const GameInput& in) {
     }
 
     // Throwing, with the left hand.
-    if (fresh && in.throwItem && free && throwFor_ <= 0 && blowFor_ <= 0) {
+    if (fresh && in.throwItem && free && throwFor_ <= 0 && blowFor_ <= 0 && (gun_.def().throwsWhileReloading || !gun_.reloading())) {
         ProjectileDef def;
         const std::string item = inventory_.throwable();
         if (!item.empty() && readProjectile(*assets_.decls, projectileOf(*assets_.decls, item, engineer()), def)) {
@@ -418,7 +448,9 @@ void Game::useWeapons(const GameInput& in) {
             gun_.stopReload();
             const bool stick = def.kind == ProjectileDef::Kind::Wingstick;
             playHands(stick ? "throwin_wingstick" : "throwin", false);
-            throwAt_ = 0.2f + 0.17f, throwFor_ = 0.2f + 0.75f;
+            const float into = clipSeconds(stick ? "throwin_wingstick" : "throwin", 0.2f), away = handsEvent(stick ? "throwout_wingstick" : "throwout", "ae_throwItem");
+            throwOut_ = away > 0 ? away : 0.17f;
+            throwAt_ = into + throwOut_, throwFor_ = into + 0.75f;
             const Field* t = findItem(*assets_.decls, item);
             spare_ = t ? assets_.model(t->text("handsModelMD6")) : nullptr;
         }
@@ -426,7 +458,7 @@ void Game::useWeapons(const GameInput& in) {
     if (throwFor_ > 0) {
         throwFor_ -= kStep, throwAt_ -= kStep;
         ProjectileDef def;
-        if (starts(handsAlias_, "throwin") && throwAt_ <= 0.17f) playHands(handsAlias_ == "throwin" ? "throwout" : "throwout_wingstick", false);
+        if (starts(handsAlias_, "throwin") && throwAt_ <= throwOut_) playHands(handsAlias_ == "throwin" ? "throwout" : "throwout_wingstick", false);
         if (throwAt_ <= 0 && !thrown_) {
             thrown_ = true;
             spare_ = nullptr;
@@ -459,6 +491,8 @@ void Game::useWeapons(const GameInput& in) {
                 log("threw " + throwing_);
             }
         }
+        // As soon as it is gone the other hand can go on.
+        if (thrown_ && throwAt_ < -1.0f / 30 && (in.fire || in.melee || in.reload)) throwFor_ = 0;
         if (throwFor_ > 0) return;
         gun_.busy(0.05f);
     }
@@ -483,6 +517,10 @@ void Game::useWeapons(const GameInput& in) {
             const std::string& a = can[rng_() % can.size()];
             if (a == "backfist") blowAt_ = 0.13f;
             if (starts(a, "uppercut")) blowAt_ = 0.25f, blowFor_ = 0.65f;
+            // When it strikes, and when one would look after the clip again: that is over then.
+            for (const char* type : {"ae_handsStartMeleeTraceTag", "ae_handsStartMeleeTrace"})
+                if (const float at = handsEvent(a, type); at > 0) blowAt_ = clampf(at, 0.03f, 1);
+            if (const float over = handsEvent(a, "ae_cheackAutoReload"); over > 0) blowFor_ = clampf(over, blowAt_ + 0.1f, 1.5f);
             playHands(a, false, 0.04f);
         } else {
             sound("weapons/fist/whoosh", playerEye(), uint64_t(world_->player()));
@@ -542,7 +580,7 @@ void Game::hit() {
         who->hitBy(eye, eye + d * (w.blow.reach + 40), body);
         const Vec3 at = body.box ? lerp(eye, eye + d * (w.blow.reach + 40), body.fraction) : who->chest();
         sound(w.blow.hitSound, at);
-        strikeBody(*who, body.box, w.blow.damage, at, d, world_->player(), w.blow.harm);
+        strikeBody(*who, body.box, w.blow.damage, at, d, world_->player(), w.blow.harm, w.blow.damageDecl);
         spatter(w.blow.damageDecl, w.blow.damage, length(at - eye));
         return;
     }
@@ -625,7 +663,7 @@ void Game::seekLock() {
 void Game::turnBarrel() {
     const WeaponDef& w = gun_.def();
     if (w.barrel.empty()) return void(barrelSpeed_ = 0);
-    const float wanted = muzzleFlash_ > 0 || gun_.charge() > 0 ? w.barrelTop : 0;
+    const float wanted = muzzleFlash_ > 0 || gun_.charge() > 0 ? w.barrelTop : w.barrelRest;
     barrelSpeed_ += clampf(wanted - barrelSpeed_, -w.barrelRate * kStep, w.barrelRate * kStep);
     barrelAt_ = std::remainder(barrelAt_ + barrelSpeed_ * kStep, 2 * kPi);
 }
@@ -633,14 +671,19 @@ void Game::turnBarrel() {
 void Game::fireGun() {
     const WeaponDef& w = gun_.def();
     const Vec2 drift = sway();
-    const Vec3 eye = playerEye(), ahead = forwardFromAngles(yaw_ + drift.x, clampf(pitch_ + kick_ + drift.y, -1.5f, 1.5f));
+    const Vec3 eye = playerEye(), ahead = forwardFromAngles(yaw_ + kickYaw_ + drift.x, clampf(pitch_ + kick_ + drift.y, -1.5f, 1.5f));
     // Through a scope the help is as much smaller as things are larger.
-    const Vec3 dir = w.scopes.empty() ? assisted(eye, ahead) : assisted(eye, ahead, 1 + (gun_.zoomFov() / radians(kHipFov) - 1) * gun_.zoom(), gun_.zoom() > 0.5f ? reach(w) : 1088);
+    const Vec3 dir = w.scopes.empty() ? assisted(eye, ahead, 1, w.assistRange) : assisted(eye, ahead, 1 + (gun_.zoomFov() / radians(kHipFov) - 1) * gun_.zoom(), gun_.zoom() > 0.5f ? reach(w) : 1088);
     const float spread = gun_.spread(crouching_, length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed);
-    kick_ += (w.recoilPitch + radians(w.pellets > 1 ? 4.0f : w.automatic ? 0.5f : 0.9f) * upgraded_.kick) * (w.scoped ? 1 - 0.7f * gun_.zoom() : 1);
+    // It is as high as that at most, however fast the shots come.
+    const float kicks = kKickShare * upgraded_.kick * (w.scoped ? 1 - 0.7f * gun_.zoom() : 1);
+    kickTo_ = std::max(kick_, (w.kick.pitch + w.kick.pitchVaries * looks(-1, 1)) * kicks);
+    kickYawTo_ = w.kick.yaw * kicks * (w.kick.oneWay ? 1 : looks(-1, 1));
+    kicking_ = true;
     muzzleFlash_ = 1, ++shots_;
     if (w.automatic) throwOwnCase();
     sound(gun_.clip() == 0 && !w.lastShotSound.empty() ? w.lastShotSound : w.shotSound, eye, uint64_t(world_->player()));
+    if (gun_.clip() < w.lowAmmo && !w.lowAmmoSound.empty()) sound(w.lowAmmoSound, eye, uint64_t(world_->player()));
     if (gun_.firstShot()) {
         const std::string alias = gun_.zoom() > 0.5f && handsHave("zoomshoot") ? "zoomshoot" : "shoot";
         const bool last = gun_.clip() == 0 && alias == "shoot" && handsHave("shoot_last_arrow");
@@ -718,13 +761,13 @@ Vec3 Game::fireRays(const WeaponDef& w, Vec3 eye, Vec3 dir, float spread) {
         }
         if (what) {
             wall.position = at, wall.normal = met.normal;
-            impact(wall, n > 0, false);
+            impact(wall, n > 0, false, w.impactTable);
             strikeTarget(*what, {w.damage * damageAt(w, length(at - eye)), w.harm}, at, way, world_->player());
             continue;
         }
         if (!who) {
             strikeThings(eye, stop, w.damage * damageAt(w, length(stop - eye)), w.damageDecl, world_->player());
-            if (stopped) impact(wall, n > 0);
+            if (stopped) impact(wall, n > 0, true, w.impactTable);
             continue;
         }
         const float damage = w.damage * damageAt(w, length(at - eye)) * who->damageScale(body.box);
@@ -736,7 +779,7 @@ Vec3 Game::fireRays(const WeaponDef& w, Vec3 eye, Vec3 dir, float spread) {
     for (const Wound& o : wounds) {
         const float scale = o.who->damageScale(o.box);
         sound("projectile/impacts/bullet/flesh_01", o.at);
-        strikeBody(*o.who, o.box, scale > 0 ? o.damage / scale : 0, o.at, dir, world_->player(), w.harm);
+        strikeBody(*o.who, o.box, scale > 0 ? o.damage / scale : 0, o.at, dir, world_->player(), w.harm, w.damageDecl);
         spatter(w.damageDecl, o.damage, length(o.at - eye));
     }
     return first;
@@ -760,7 +803,7 @@ bool Game::shootAtPlayer(const WeaponDef& w, Vec3 from, Vec3 dir, EntityId by) {
         }
         if (n < 3) tracer(from, met ? from + way * along : stop);
         if (met) hurts += w.damage * damageAt(w, along);
-        else if (wall) impact(hit, n > 0);
+        else if (wall) impact(hit, n > 0, true, w.impactTable);
     }
     if (hurts > 0) hurtPlayer(hurts, from, by, w.damageDecl);
     return hurts > 0;
@@ -861,7 +904,7 @@ void Game::spatter(const std::string& how, float damage, float distance) {
     senses_.splash(how, damage > 80 ? Senses::Splash::Large : damage > 30 ? Senses::Splash::Medium : Senses::Splash::Small, distance);
 }
 
-void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by, uint32_t kinds) {
+void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by, uint32_t kinds, const std::string& decl) {
     // Nothing that the player does hurts a friend, but whoever is only at peace with him is another matter; nor do those on
     // one side hurt each other.
     if (by == world_->player() && !who.quarry()) return;
@@ -887,6 +930,8 @@ void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, V
     who.turnOn(*this, by);
     who.hurt(*this, where, by == world_->player() ? playerEye() : at - direction * 100);
     world_->damage(who.entity(), damage, by);
+    if (const Entity* e = world_->get(who.entity()); alive && e && e->actor && e->actor->dead && !decl.empty())
+        who.throwBody(normalize(direction + Vec3{0, 0, (kinds & kHarmExplosion) ? 0.5f : 0.0f}, {0, 0, 1}) * throwOf(*assets_.decls, decl));
     if (const Entity* e = world_->get(who.entity()); alive && e && e->actor && e->actor->dead) slain(who, where, by, unaware);
     harmKinds_ = kHarmHealth;
     if (const Entity* e = world_->get(who.entity()); tears_ && !who.dead() && e && e->actor && e->actor->dead) {
@@ -920,8 +965,9 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
         for (int i = 0; i < def.children; ++i) {
             const float turn = 2 * kPi * (float(i) + random(0, 0.6f)) / float(def.children);
             ProjectileDef one = child;
-            one.fuse = random(0.35f, 1) * child.fuse;
-            launch(one, by, at + Vec3{0, 0, 8}, Vec3{std::cos(turn), std::sin(turn), 0} * random(0.3f, 0.6f) * child.speed + Vec3{0, 0, 0.5f * child.speed});
+            one.fuse = random(std::min(child.fuseLeast, child.fuse), child.fuse);
+            const float fast = random(std::min(child.speedLeast, child.speed), child.speed);
+            launch(one, by, at + Vec3{0, 0, 8}, Vec3{std::cos(turn), std::sin(turn), 0} * (0.6f * fast) + Vec3{0, 0, 0.8f * fast});
         }
     if (def.blastRadius <= 0 || (def.blast <= 0 && !(def.blastHarm & kHarmStuns))) return;
     // All of it close by, and less and less further out.
@@ -942,8 +988,14 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
     for (size_t i = 0; all && i < bandits_.size(); ++i) {
         Bandit& b = *bandits_[i];
         const Entity* e = world_->get(b.entity());
-        if (!e || !e->present() || b.dead()) continue;
-        if (const float s = share(b.chest()); s > 0) strikeBody(b, nullptr, (def.blastHarm & kHarmHealth) ? def.blast * s : 0, b.chest(), normalize(b.chest() - at, {0, 0, 1}), by, def.blastHarm);
+        if (!e || !e->present()) continue;
+        if (b.dead()) {
+            // Whom the shot itself killed a moment ago as well.
+            if (!b.gone())
+                if (const float s = share(b.chest()); s > 0) b.throwBody(normalize(b.chest() - at + Vec3{0, 0, 20}, {0, 0, 1}) * (s * throwOf(*assets_.decls, def.blastDecl)));
+            continue;
+        }
+        if (const float s = share(b.chest()); s > 0) strikeBody(b, nullptr, (def.blastHarm & kHarmHealth) ? def.blast * s : 0, b.chest(), normalize(b.chest() - at, {0, 0, 1}), by, def.blastHarm, def.blastDecl);
     }
     // From here on nothing is left of `def` if it belonged to one that is gone.
     const std::vector<Target*> machines = by == world_->player() ? targets_ : std::vector<Target*>();
@@ -1051,7 +1103,15 @@ void Game::playHands(const std::string& alias, bool loop, float fade) {
 }
 
 void Game::animateHands(float dt) {
-    kick_ *= std::exp(-9 * dt);
+    if (kicking_) {
+        const WeaponDef::Kick& k = gun_.def().kick;
+        kick_ = std::min(kickTo_, kick_ + k.up * dt);
+        kickYaw_ += clampf(kickYawTo_ - kickYaw_, -k.side * dt, k.side * dt);
+        if (kick_ >= kickTo_) kicking_ = false;
+    } else {
+        kick_ = std::max(0.0f, kick_ - gun_.def().kick.back * dt);
+        kickYaw_ -= clampf(kickYaw_, -gun_.def().kick.sideBack * dt, gun_.def().kick.sideBack * dt);
+    }
     const bool aim = gun_.zoom() > 0;
     handsPlayer_.update(dt);
     heldPlayer_.update(dt);
@@ -1067,6 +1127,12 @@ void Game::animateHands(float dt) {
             for (const AnimEvent* e : eventsBetween(*list, handsPlayer_.previousFrame(), handsPlayer_.frame()))
                 if (starts(e->type, "ae_sound") && e->parameters.size() == 1) sound(e->parameters[0].second, playerEye(), uint64_t(world_->player()));
     const bool aimed = starts(handsAlias_, "zoom") && !starts(handsAlias_, "zoomshoot");
+    // Who sprints holds the gun down, if there is an animation of that.
+    const bool lowered = handsAlias_ == "rest_into" || (handsAlias_ == "rest" && !restClip_);
+    if (lowered && (!sprints_ || aim)) return playHands("rest_out", false, 0.1f);
+    if (sprints_ && !aim && !restClip_ && !gun_.def().melee && (handsAlias_ == "idle" || (handsAlias_ == "rest_into" && handsPlayer_.finished())) && handsHave("rest_into"))
+        return playHands(handsAlias_ == "idle" ? "rest_into" : "rest", handsAlias_ != "idle", 0.15f);
+    if (lowered) return;
     const bool action = handsAlias_ != "idle" && !handsRest() && !aimed;
     if (action && !handsPlayer_.finished() && handsPlayer_.clip()) return;
     // The pistol has a monocular for looking further, which has animations of its own.

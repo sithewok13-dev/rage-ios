@@ -39,7 +39,7 @@ struct EffectMeshes {
     uint32_t streak = kNone;  // two crossed unit strips along +x from 0 to 1, for tracers
 };
 // What fights need; game_effects.cpp.
-void addParticles(const GameData& game, ParticleLibrary& out);
+void addParticles(const GameData& game, DeclLibrary& decls, ParticleLibrary& out);
 // Appends them with their materials and textures. Call before the scene goes to the renderer.
 EffectMeshes addEffects(Scene& scene);
 
