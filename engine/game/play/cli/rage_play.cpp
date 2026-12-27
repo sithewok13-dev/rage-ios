@@ -188,6 +188,7 @@ const char* kUsage =
     "  about [DISTANCE [1]]        print what can be used, or everything\n"
     "  car                         print where the vehicle is\n"
         "  box ENTITY                  print the space it takes up\n"
+        "  rests                       put the player into each thing that moves at times and see whether he gets out\n"
         "  blocks [DISTANCE]           print what is solid around the player, apart from the level itself\n"
     "  trail SECONDS               from then on print where he is that often; 0: no more\n"
     "  complaints                  what the level's script asked for and nobody could do\n"
@@ -2487,6 +2488,37 @@ int main(int argc, char** argv) {
                 const Vec3 p = v->vehicle.position(), up = v->vehicle.up();
                 std::printf("          the vehicle is at (%.0f %.0f %.0f), its roof towards %.2f %.2f %.2f, %s\n", double(p.x), double(p.y), double(p.z), double(up.x), double(up.y), double(up.z), v->vehicle.canEnter(s.game->playerFeet()) ? "in reach" : "out of reach");
             } else std::printf("          no vehicle here\n");
+        } else if (c == "rests") {
+            // Into each thing of the level that moves at times, as if it had come down on him: does he get out of all of them?
+            std::vector<EntityId> all;
+            for (const Entity& e : s.game->world().entities())
+                if (e.present() && e.className == "idMover" && s.game->solids().boxOf(e.id).valid()) all.push_back(e.id);
+            int in = 0, held = 0;
+            for (const EntityId id : all) {
+                const Aabb b = s.game->solids().boxOf(id);
+                if (!b.valid() || !s.game->playerAlive()) continue;
+                const Vec3 from{b.center().x, b.center().y, b.min.z + 30};
+                TraceHit hit;
+                if (!s.game->solids().trace(from, from - Vec3{0, 0, 300}, kContentsSolid, hit) || hit.normal.z < 0.7f) continue;
+                const Vec3 at = hit.position + Vec3{0, 0, 1};
+                const Capsule person{16, 88};
+                if (s.game->solids().filledBy(Mover::Player, person, at) == kNoEntity) continue;
+                ++in;
+                s.game->placePlayer(at, 0);
+                for (int n = 0; n < 24 && s.game->playerAlive() && s.game->solids().filledBy(Mover::Player, person, s.game->playerFeet()) != kNoEntity; ++n) {
+                    GameInput way;
+                    way.forward = 1;
+                    GameInput turn;
+                    turn.yaw = kPi / 2;
+                    s.step(turn), run(0.5f, way);
+                }
+                const Vec3 p = s.game->playerFeet();
+                const bool stays = s.game->playerAlive() && s.game->solids().filledBy(Mover::Player, person, p) != kNoEntity;
+                held += stays;
+                const Entity* const e = s.game->world().get(id);
+                std::printf("%8.2f  %s in %s: from (%.0f %.0f %.0f) to (%.0f %.0f %.0f)\n", s.time(), stays ? "STAYS" : "gets out", e ? e->name.c_str() : "?", double(at.x), double(at.y), double(at.z), double(p.x), double(p.y), double(p.z));
+            }
+            std::printf("rests: %zu things that move, inside of %d, stays in %d\n", all.size(), in, held);
         } else if (c == "blocks") {
             // What stands in the player's way here, apart from the level itself.
             const Vec3 at = s.game->playerFeet();

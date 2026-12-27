@@ -683,7 +683,7 @@ bool LevelSolids::Query::support(const Capsule& c, Vec3 feet, float reach, float
 
 EntityId LevelSolids::filledBy(Mover mover, const Capsule& c, Vec3 feet) const {
     for (const Item& i : items_) {
-        if (i.moved || !i.pushes || !i.present || !i.solid || !i.box.overlaps(capsuleBox(c, feet, 0))) continue;
+        if (i.moved || !i.moves || !i.present || !i.solid || !i.box.overlaps(capsuleBox(c, feet, 0))) continue;
         float in = 0;
         nearPlaced(i.shape->stops(mover), i.origin, i.axis, c, feet, 0, [&](const Contact& k) { in = std::max(in, k.depth); });
         if (in > 0.5f * c.radius) return i.entity;
