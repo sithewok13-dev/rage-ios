@@ -19,4 +19,15 @@ private:
     bool begun_ = false;
 };
 
+// Somebody who wants to get to a thing and cannot: it lies up on a rock, say, and he runs up against its foot.
+class OutOfReach {
+public:
+    // Every half second while he wants to. `wish`: where he walks to. True once he has tried for long; then it begins anew.
+    bool look(Vec3 feet, Vec3 thing, Vec3 wish);
+    void drop() { *this = {}; }
+
+private:
+    float nearest_ = 1e9f, tried_ = 0;
+};
+
 }  // namespace rage::game
