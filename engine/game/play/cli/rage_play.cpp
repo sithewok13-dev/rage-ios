@@ -906,6 +906,12 @@ int main(int argc, char** argv) {
         const Vec3 feet = s.game->playerFeet();
         // On a lift under way.
         if (way.line().empty() && !s.game->driving() && !s.game->assets().nav.empty()) return s.step({});
+        // By a lever or a zipline it goes on, and onto a lift.
+        if (const Entity* const lever = s.game->driving() || s.bot->carried() ? nullptr : s.game->world().get(s.game->wayLever())) {
+            const Vec3 grip = s.game->gripOf(*lever), d = grip - feet;
+            return s.step(length(Vec3{d.x, d.y, 0}) > 80 ? s.bot->straight(grip) : s.bot->reach(grip));
+        }
+        if (const auto onto = s.game->wayOnto(); onto && !s.game->driving()) return s.step(s.bot->straight(*onto));
         Vec3 to = way.line().empty() ? feet : s.game->wayAhead(90);
         // Round the corner of a ledge one goes close, and does not step off it on the inside.
         for (const float t : {0.3f, 0.6f, 0.85f}) {
@@ -954,6 +960,8 @@ int main(int argc, char** argv) {
         const std::vector<Vec3>& line = s.game->guide().line();
         // In the arena it leads through triggers as thin as a curtain.
         const float near = s.campaign->map().find("bash_tv") != std::string::npos ? 20 : h.prompt.compare(0, 8, "Talk to ") == 0 ? 170 : 90;
+        // Before what opens the way he is not there yet.
+        if (const Entity* const first = s.game->world().get(s.game->wayOpener()); first && first->className == "idTrigger" && h.prompt.empty()) return false;
         return !line.empty() && s.bot->arrived(line.back(), near);
     };
 

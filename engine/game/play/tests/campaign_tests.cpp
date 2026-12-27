@@ -866,6 +866,38 @@ TEST(the_arrow_waits_for_a_lift_that_moves) {
     }
 }
 
+// What opens the way lies where the paths end, as on the deck of a lift: onto it, and not up to the edge and back.
+TEST(the_arrow_leads_onto_a_plate_beyond_the_paths) {
+    for (const bool wall : {false, true}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.assets.script = "void open( entity a, entity b ) { $rail.hide(); }\n";
+        const auto shut = [](const std::string& name, int x, int y) { return entity(name, "idDynamicEntity", at(x, y, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }"); };
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + shut("rail", 0, -300) + shut("far", 0, 400) + entity("deck", "idMover", at(0, -300, 600)) +
+                 entity("plate", "idTrigger", at(-600, 570, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } call = \"open\";") + shut("post", -600, 470);
+        CHECK(t.enter());
+        t.game().world().passages().push_back({{0, -300, 0}, {0, -300, 600}, 100, kNoEntity, false, t.game().world().find("deck")->id});
+        const EntityId post = t.game().world().find("post")->id;
+        t.game().world().setHidden(post, true);
+        t.game().placePlayer({-60, -300, 1}, 0);
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.rig.run(12);
+        const Entity* const plate = t.game().world().find("plate");
+        CHECK(t.game().wayOpener() == plate->id);
+        t.game().world().setHidden(post, !wall);
+        t.game().placePlayer({-600, 380, 1}, 0);
+        t.rig.run(0.6);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        CHECK(!line.empty());
+        if (line.empty()) continue;
+        const bool on = std::hypot(line.back().x - plate->clipBounds.center().x, line.back().y - plate->clipBounds.center().y) < 5;
+        if (wall) CHECK(line.size() != 2 || !on);
+        else CHECK(line.size() == 2 && on);
+    }
+}
+
 // Lifts without a lever, which start with whoever steps onto them, and a platform that a script takes up to its first stop.
 TEST(the_way_leads_over_what_starts_by_itself) {
     Trip t;
