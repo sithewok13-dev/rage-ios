@@ -64,6 +64,10 @@ private:
         at_ = 0, begun_ = false;
         world.afterScript(self, kLook, 0, kNoEntity);
     }
+    // It is meant to begin on the way to him; who gets to him past that place has the job over without it.
+    void jobChanged(World& world, Entity& self, const std::string& job, JobState now) override {
+        if (at_ < 0 && done_ && now == JobState::Completed && job == done_ && world.jobs().state(brings_) == JobState::None) called(world, self, world.player());
+    }
     void timer(World& world, Entity& self, int, EntityId) override {
         if (at_ < 0 || at_ >= int(lines_.size())) return;
         const Line& l = lines_[size_t(at_)];
