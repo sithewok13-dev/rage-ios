@@ -572,6 +572,23 @@ TEST(the_arrow_waits_for_a_lift_that_moves) {
     }
 }
 
+// Lifts without a lever, which start with whoever steps onto them, and a platform that a script takes up to its first stop.
+TEST(the_way_leads_over_what_starts_by_itself) {
+    Trip t;
+    const auto crate = [](const char* name, int x, const std::string& more) { return entity(name, "idMover", at(x, 0, 0) + "clipModelInfo = { clipModelName = \"test/crate\"; }" + more); };
+    t.more = crate("lift", 300, "scriptObject = { type = \"lift\"; up_pos = \"high\"; down_pos = \"low\"; lift_trigger = \"plate\"; }") + entity("low", "idInfo", at(300, 0, 0)) + entity("high", "idInfo", at(300, 0, 500)) +
+             entity("plate", "idTrigger", at(300, 0, 40) + "clipModelInfo = { clipModelName = \"test/box\"; }") + crate("platform", -600, "scriptObject = { type = \"big\"; first_pos = \"stop\"; }") + entity("stop", "idInfo", at(-600, 0, 700)) +
+             crate("other", 600, "scriptObject = { type = \"lift\"; up_pos = \"high\"; }");
+    CHECK(t.enter());
+    const std::vector<World::Passage>& all = t.game().world().passages();
+    CHECK(all.size() == 2);
+    for (const World::Passage& p : all) {
+        const bool lift = p.a.x > 0;
+        CHECK(p.floor == t.game().world().find(lift ? "lift" : "platform")->id && p.lever == kNoEntity && p.down == !lift);
+        CHECK(std::fabs(p.b.z - p.a.z - (lift ? 500 : 700)) < 1 && p.radius > 10);
+    }
+}
+
 // Nobody is to walk on over the edge that it hangs above, not even before the arrow knows that he is there.
 TEST(the_way_along_a_zipline_ends_where_one_gets_hold_of_it) {
     Trip t;

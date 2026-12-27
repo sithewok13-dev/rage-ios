@@ -39,6 +39,15 @@ BcmModel shed(bool closed) {
     if (closed) list.push_back({{-200, -110, 0}, {-190, 110, 150}});
     return boxes(list);
 }
+// Step by step to the end, never much more than allowed at once.
+bool findWayOut(const BcmModel& solid, const NavMesh& nav, Vec3 from, Vec3 goal, std::vector<Vec3>& out) {
+    WayOutSearch s;
+    s.begin(from, goal);
+    int steps = 0;
+    while (s.step(solid, nav, 60) == WayOutSearch::State::Searching) CHECK(++steps < 10000);
+    out = s.corners();
+    return s.state() == WayOutSearch::State::Found;
+}
 }  // namespace
 
 TEST(out_of_a_shed_by_its_open_side) {
@@ -65,6 +74,19 @@ TEST(who_stands_on_the_floor_is_not_cut_off) {
     CHECK(isCutOff(wall, field(), {1060, 0, 0}) && !isCutOff(wall, field(), {1060, 700, 0}));
 }
 
+TEST(round_a_wall_back_onto_the_line) {
+    // No floor of any paths, and a way that somebody drew right through a wall.
+    const BcmModel solid = boxes({{{-1000, -1000, -20}, {1000, 1000, 0}}, {{100, -200, 0}, {120, 150, 150}}});
+    WayOutSearch s;
+    s.begin({0, 0, 0}, {800, 0, 0}, {{0, 0, 0}, {800, 0, 0}});
+    while (s.step(solid, NavMesh()) == WayOutSearch::State::Searching) {}
+    CHECK(s.state() == WayOutSearch::State::Found && !s.corners().empty());
+    if (s.corners().empty()) return;
+    Vec3 last{0, 0, 0};
+    for (const Vec3 p : s.corners()) CHECK(wayIsFree(solid, {last, p})), last = p;
+    CHECK(last.x > 120 && std::fabs(last.y) < 50);
+}
+
 TEST(no_way_out_of_a_closed_shed) {
     std::vector<Vec3> out;
     CHECK(!findWayOut(shed(true), field(), {13, 7, 0}, {800, 0, 0}, out) && out.empty());
@@ -74,8 +96,11 @@ TEST(no_way_out_of_a_closed_shed) {
 TEST(a_pit_is_what_nobody_gets_out_of) {
     const auto pit = [](std::vector<Box> all, Vec3 at) {
         const BcmModel m = boxes(all);
-        Aabb reached;
-        return isPit([&](Vec3 a, Vec3 b, TraceHit& hit) { return traceSegment(m, a, b, kContentsSolid, hit); }, at, reached);
+        PitSearch s;
+        s.begin(at);
+        int traces = 0;
+        for (int before = 0; s.step([&](Vec3 a, Vec3 b, TraceHit& hit) { return ++traces, traceSegment(m, a, b, kContentsSolid, hit); }, 100) == PitSearch::State::Searching; before = traces) CHECK(traces - before < 200);
+        return s.state() == PitSearch::State::Pit;
     };
     const auto walls = [](float high, float gap) {
         return std::vector<Box>{{{-2000, -2000, -20}, {2000, 2000, 0}}, {{-150, -150, 0}, {-130, 150, high}}, {{130, -150, 0}, {150, 150, high}}, {{-150, -150, 0}, {150, -130, high}}, {{-150 + gap, 130, 0}, {150, 150, high}}};
@@ -86,4 +111,23 @@ TEST(a_pit_is_what_nobody_gets_out_of) {
     CHECK(!pit({{{-2000, -2000, -20}, {2000, 2000, 0}}}, {0, 0, 0}));
     // A ledge that one can drop from is none, though what is below may be.
     CHECK(!pit({{{-100, -100, -20}, {100, 100, 0}}, {{-2000, -2000, -900}, {2000, 2000, -880}}}, {0, 0, 0}));
+}
+
+TEST(nobody_walks_up_what_is_too_steep_to_stand_on) {
+    // A long bank across the way, 100 units to its top and 100 down again.
+    const auto over = [](float rise) {
+        const auto ground = [rise](float x) { return x < 100 || x > 300 ? 0 : (x < 200 ? x - 100 : 300 - x) * rise / 100; };
+        const Traces trace = [&](Vec3 a, Vec3 b, TraceHit& hit) {
+            for (int i = 0; i <= 200; ++i) {
+                const Vec3 p = lerp(a, b, float(i) / 200);
+                if (p.z > ground(p.x)) continue;
+                hit.position = {p.x, p.y, ground(p.x)}, hit.normal = p.x > 100 && p.x < 300 ? normalize(Vec3{(p.x < 200 ? -rise : rise) / 100, 0, 1}) : Vec3{0, 0, 1};
+                return true;
+            }
+            return false;
+        };
+        Vec3 to{400, 0, 0};
+        return walksTo(trace, {0, 0, 0}, to);
+    };
+    CHECK(over(60) && !over(108) && !over(160));
 }

@@ -14,6 +14,7 @@ std::unique_ptr<Screen> makeRaceBoard(std::vector<RaceEntry> races, int certific
 struct RaceResult {
     std::string track, kind;
     bool trial = false;  // against the clock
+    bool rally = false;  // for points
     int place = 0;       // 4 and more: none of the places that count
     float seconds = 0, par = 0, bestLap = 0;
     int certificates = 0, haveCertificates = 0;  // just won, and in all
@@ -21,6 +22,7 @@ struct RaceResult {
     struct Driver {
         std::string name;
         float seconds = 0;  // 0: still under way
+        int points = 0;     // of a rally
         bool player = false;
     };
     std::vector<Driver> field;  // in order; empty in a trial

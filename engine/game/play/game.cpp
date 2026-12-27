@@ -101,7 +101,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     options_ = options;
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
-    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.clear(), searchOut_ = 0;
+    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = staysFrom_ = 0;
     walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = kNoEntity, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {};
     climbing_ = false, stepOver_ = {};
     complete_ = false;
@@ -289,13 +289,13 @@ void Game::checkpoint() {
 
 // Neither the ground nor anything on it leads out of here.
 bool Game::caught() const {
-    if (world_->get(solids_->under(tuning_.capsule, motion_.feet))) return false;  // a lift may go on
-    Aabb pit;
-    if (!isPit([&](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }, motion_.feet, pit)) return false;
+    if (fall_.pit.state() != PitSearch::State::Pit || world_->get(solids_->under(tuning_.capsule, motion_.feet))) return false;  // a lift may go on
+    Aabb pit = fall_.pit.reached();
     pit.min -= Vec3{90, 90, 60}, pit.max += Vec3{90, 90, 160};
     const auto in = [&](const Aabb& b) {
         return b.valid() && b.max.x > pit.min.x && b.min.x < pit.max.x && b.max.y > pit.min.y && b.min.y < pit.max.y && b.max.z > pit.min.z && b.min.z < pit.max.z;
     };
+    if (!in({motion_.feet, motion_.feet})) return false;  // out since the search began
     for (const Ladder& l : solids_->ladders())
         if (in({l.foot, l.foot}) || in({l.landing, l.landing})) return false;
     for (const World::Passage& p : world_->passages())
@@ -311,7 +311,12 @@ void Game::stepFall(float wish) {
     if (std::exchange(begins_, false)) fall_ = {}, fall_.at = motion_.feet, fall_.top = motion_.feet.z, fall_.asks = true;
     if (!fall_.asks) return;
     if (length(motion_.feet - fall_.at) > kPitWide) return void(fall_.asks = false);
-    if (wish < 0.5f || !motion_.grounded || (fall_.tried += kStep) < (fall_.known ? kTriesAfterFall : kTriesAtAll)) return;
+    if (fall_.pit.state() != PitSearch::State::Searching) {
+        if (wish < 0.5f || !motion_.grounded || (fall_.tried += kStep) < (fall_.known ? kTriesAfterFall : kTriesAtAll)) return;
+        if (world_->get(solids_->under(tuning_.capsule, motion_.feet))) return void(fall_.asks = false);
+        fall_.pit.begin(motion_.feet);
+    }
+    if (fall_.pit.step([&](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }) == PitSearch::State::Searching) return;
     fall_.asks = false;
     if (!caught()) return;
     const Vec3 here = motion_.feet;
@@ -529,7 +534,8 @@ void Game::step(const GameInput& input) {
     const auto standsOn = [&](Bandit* who, const Capsule& c, Vec3 feet) {
         if (const Entity* floor = world_->get(solids_->under(c, feet))) stands.push_back({who, floor->id, floor->origin, floor->axis, feet});
     };
-    if (motion_.grounded && !driving() && !seat_ && ride_.empty() && playerAlive()) standsOn(nullptr, tuning_.capsule, motion_.feet);
+    // Also who has fallen: back on his feet he would be below, and the lift gone.
+    if (motion_.grounded && !driving() && !seat_ && ride_.empty()) standsOn(nullptr, tuning_.capsule, motion_.feet);
     for (const std::unique_ptr<Bandit>& b : bandits_)
         if (const Entity* e = world_->get(b->entity()); e && e->present() && e->bindParent == kNoEntity && b->stands()) standsOn(b.get(), b->capsule(), b->feet());
     world_->step();
@@ -558,7 +564,7 @@ void Game::step(const GameInput& input) {
     if (options_.story) options_.story->step(*world_);
     solids_->follow(*world_);
     EntityId pressed = kNoEntity;
-    if (Vec3 to; playerAlive() && !driving() && !seat_ && ride_.empty() && solids_->pushed(Mover::Player, tuning_.capsule, motion_.feet, world_->player(), to, &pressed)) {
+    if (Vec3 to; !driving() && !seat_ && ride_.empty() && solids_->pushed(Mover::Player, tuning_.capsule, motion_.feet, world_->player(), to, &pressed)) {
         motion_.feet = to;
         world_->setTransform(world_->player(), to, playerAxis());
     }
@@ -716,7 +722,7 @@ void Game::movePlayer(const GameInput& in) {
         fallSpeed_ = 0;
         if (wasInAir && fall_.top - motion_.feet.z > kDeepFall) {
             if (!fall_.asks || !fall_.known) fall_.from = {safePlace_, safeLocal_, safeOn_, safeYaw_};
-            fall_.known = fall_.asks = true, fall_.tried = 0, fall_.at = motion_.feet;
+            fall_.known = fall_.asks = true, fall_.tried = 0, fall_.at = motion_.feet, fall_.pit.drop();
         }
         const Vec3 v{motion_.velocity.x, motion_.velocity.y, 0};
         walked_ += length(v) * kStep;
@@ -1113,7 +1119,13 @@ void Game::respawn() {
     }
     // Whoever came back only to die there again, and by nobody's hand, would do so for ever. A careless step beside an abyss is no reason yet.
     if (deadlyPlace_ >= kDeadly) leaveDeadlyPlace();
-    if (const Entity* on = world_->get(safeOn_); on && on->present()) safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
+    if (const Entity* on = world_->get(safeOn_); on && on->present()) {
+        safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
+        // Not below its floor, from where it may be the only way up.
+        TraceHit floor;
+        EntityId what = kNoEntity;
+        if (solids_->trace(safePlace_ + Vec3{0, 0, 120}, safePlace_ + Vec3{0, 0, 2}, kContentsSolid, floor, &what) && what == on->id && floor.normal.z > 0.7f) safePlace_.z = floor.position.z + 1;
+    }
     unlockSafePlace();
     lately_.clear(), staysShut_.forget();
     placePlayer(safePlace_, safeYaw_);

@@ -160,6 +160,7 @@ private:
         bool blunt = false;                    // a punch or stamp: hits all that is close in front
         int a = -1, b = -1;                    // joints it is between; b may be -1
         float damage = 0;                      // 0: as the strike
+        float push = 0;                        // how it throws whom it meets, as the data have it
         bool landed = false, swung = false;
         Vec3 last[2];                          // where the end was a step ago
     };
@@ -188,6 +189,15 @@ private:
     float stroll_ = 0, strollWait_ = 4;
     bool sniper_ = true;  // on a stand only those whom the level sends as one
     bool holds() const { return post_ && !charging_ && !weapon_.melee && bored_ >= 0; }
+    // Where it searches, by the level's marks for that.
+    struct Corner {
+        EntityId mark = kNoEntity;
+        Vec3 at;
+        float yaw = 0, sway = 0;     // how it looks about there
+        float on = 0, there = 0;     // seconds on the way, and since it is there
+    } corner_;
+    std::vector<EntityId> corners_;  // since it lost him
+    bool looked_ = false;            // for the first of them
     float bored_ = 0;              // below 0: has had enough of waiting there
     float falling_ = 0;            // seconds in which it runs to its post first
     float ordersWait_ = 0, fought_ = 0;
@@ -208,6 +218,7 @@ private:
     bool orderedClip(Game& game, bool moves);
     void orderedMotion(const RigidTransform& moved, Game& game);
     void findPost(Game& game, const Entity& self);
+    bool lookElsewhere(Game& game);  // the next place to search for the player; false: enough
     Vec3 roomNear(Game& game, Vec3 at) const;
     Vec3 placeOf(Game& game, const Entity& self) const;
     void perceive(Game& game, float dt);
@@ -358,6 +369,7 @@ private:
     float repath_ = 0, stuck_ = 0;
     Vec3 around_;          // it has not got away from here for so many seconds, though it wants to
     float nowhere_ = 0;
+    int holeTries_ = 0;    // places near it from which no way led to the foe either
     float plunge_ = 0;     // seconds in a deep fall
     float actual_ = 0;     // speed over the ground in the last step
     float squeeze_ = 0;    // seconds left of being thin

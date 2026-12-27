@@ -60,7 +60,8 @@ struct CarWishes {
     // In a race only its own vehicles are there.
     std::string raceVehicle, raceKey;    // the player's; no key if it is lent
     std::vector<std::string> rivals;     // entityDefs
-    bool operator==(const CarWishes& o) const { return fits == o.fits && owned == o.owned && raceVehicle == o.raceVehicle && raceKey == o.raceKey && rivals == o.rivals; }
+    std::vector<std::string> raceWeapons;  // that everybody has there
+    bool operator==(const CarWishes& o) const { return fits == o.fits && owned == o.owned && raceVehicle == o.raceVehicle && raceKey == o.raceKey && rivals == o.rivals && raceWeapons == o.raceWeapons; }
 };
 CarWishes carWishes(DeclLibrary& decls, Story& story);
 

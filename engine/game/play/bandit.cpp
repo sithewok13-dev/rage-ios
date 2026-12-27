@@ -24,6 +24,8 @@ constexpr float kCoverNear = 650;                             // goes no further
 constexpr float kGateReach = 32, kGateWait = 25;             // of a traversal to come in by; seconds until it takes another way
 constexpr float kLoseAfter = 9, kTrail = 12;                  // seconds without seeing the player
 constexpr float kWalk = 88, kRun = 230;
+constexpr size_t kCorners = 3;                                     // that somebody searches before giving up
+constexpr float kCornerNear = 1000, kCornerAt = 3, kCornerOn = 14;  // from where the player was last; seconds there, and on the way at most
 constexpr float kMutantRun = 340;                             // a little faster than the player can
 constexpr float kBestSpread = 3.0f, kFirstSpread = 7.0f;      // degrees, after and before taking aim
 
@@ -229,6 +231,8 @@ void Bandit::enter(Game& game, State s) {
         if (const Entity* e = game.world().get(entity_)) game.log(std::string(stateName(s)) + " " + e->name);
     if (s != State::Dead) empty_ = false;
     leaned_ = {}, hop_ = 0;
+    corner_ = {}, looked_ = false;
+    if (s == State::Idle) corners_.clear();
 }
 
 // Some are placed a little under the open ground, where they would fall forever.
@@ -313,6 +317,40 @@ void Bandit::findPost(Game& game, const Entity& self) {
         if (d >= best || std::fabs(e.origin.z - motion_.feet.z) > 90) continue;
         best = d, home_ = e.origin, homeYaw_ = std::atan2(e.axis.x.y, e.axis.x.x), guards_ = returns_ = true;
     }
+}
+
+// Levels have marks for where to look for somebody: into this corner, up there, behind that. Those nearest to where the
+// player was last come first, and each is for one of them.
+bool Bandit::lookElsewhere(Game& game) {
+    if (mutant_ || stays_ || guards_ || holds() || turret_ || large_ || corners_.size() >= kCorners) return false;
+    const NavMesh& nav = this->nav(game);
+    if (nav.empty()) return false;
+    std::vector<std::pair<float, const Entity*>> near;
+    for (const Entity& e : game.world().entities()) {
+        if (!e.active || (e.className != "idAISearchHintAuto" && e.className != "idAISearchHintAnimation") || flat(e.origin - lastKnown_) > kCornerNear || std::fabs(e.origin.z - lastKnown_.z) > 200) continue;
+        if (std::find(corners_.begin(), corners_.end(), e.id) != corners_.end()) continue;
+        if (std::any_of(game.bandits().begin(), game.bandits().end(), [&](const std::unique_ptr<Bandit>& b) { return b.get() != this && !b->dead() && b->corner_.mark == e.id; })) continue;
+        near.push_back({flat(e.origin - lastKnown_) + 0.5f * flat(e.origin - motion_.feet), &e});
+    }
+    std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    thread_local NavScratch scratch;
+    NavPath path;
+    const NavOptions options = ways(game);
+    for (size_t i = 0; i < near.size() && i < 4; ++i) {
+        const Entity& e = *near[i].second;
+        if (!nav.findPath(motion_.feet, e.origin, options, scratch, path) || !path.complete) continue;
+        const std::string look = lowerName(e.fields.text("searchAnim"));
+        const bool any = e.className == "idAISearchHintAuto";
+        corner_ = {e.id, e.origin, any ? yawTo(motion_.feet, e.origin) : std::atan2(e.axis.x.y, e.axis.x.x), any ? 1.4f : 0.5f, 0, 0};
+        if (look.find("left") != std::string::npos) corner_.yaw += 0.6f;
+        if (look.find("right") != std::string::npos) corner_.yaw -= 0.6f;
+        corners_.push_back(e.id);
+        game.log("searches at " + e.name);
+        say(game, "chatter.searchChatter", 0.6f);
+        path_.points.clear(), repath_ = 0;
+        return true;
+    }
+    return false;
 }
 
 void Bandit::calm(Game& game) {
@@ -460,9 +498,10 @@ NavOptions Bandit::ways(Game& game) const {
 }
 
 void Bandit::leaveHole(Game& game, float dt) {
-    constexpr float kSame = 160, kLong = 8, kAtOnce = 5, kFar = 300;
+    constexpr float kSame = 160, kLong = 8, kAtOnce = 5, kFar = 300, kOften = 0.2f;
+    constexpr int kTries = 4;
     const Vec3 feet = motion_.feet, goal = foe_.feet;
-    if (flat(feet - around_) > kSame) around_ = feet, nowhere_ = 0;
+    if (flat(feet - around_) > kSame) around_ = feet, nowhere_ = 0, holeTries_ = 0;
     // Whoever waits or fights where it is does not want to go anywhere.
     if (flat(motion_.velocity) < 1 && lengthSq(wish_) < 1 && state_ != State::Idle && state_ != State::Search && state_ != State::Chase) nowhere_ = 0;
     nowhere_ += dt;
@@ -470,7 +509,9 @@ void Bandit::leaveHole(Game& game, float dt) {
     const NavMesh& nav = this->nav(game);
     const bool outside = !nav.nearest(feet, 40);
     if (!outside && nowhere_ < kLong) return;
-    nowhere_ -= 1;  // else once a second
+    // Where no way leads, finding that out takes some milliseconds: one place at a time, and then a second of rest.
+    const int tried = std::exchange(holeTries_, 0);
+    nowhere_ -= 1;
     if (!outside && state_ == State::Idle) return;
     const Vec3 up{0, 0, whole_.height * 0.9f}, from = game.playerEye();
     if (length(from - feet) < kFar || game.solids().sees(from, feet + up)) return;
@@ -486,8 +527,11 @@ void Bandit::leaveHole(Game& game, float dt) {
     int tries = 0;
     for (const NavHit& s : spots) {
         if (length(from - s.position) < kFar || game.solids().sees(from, s.position + up)) continue;
-        if (++tries > 4) return;
-        if (NavPath path; !nav.findPath(s.position, goal, ways(game), scratch, path) || !path.complete) continue;
+        if (tries++ < tried) continue;
+        if (NavPath path; !nav.findPath(s.position, goal, ways(game), scratch, path) || !path.complete) {
+            if (tries < kTries) holeTries_ = tries, nowhere_ += 1 - kOften;
+            return;
+        }
         motion_.feet = before_ = around_ = s.position, motion_.velocity = {};
         nowhere_ = stuck_ = repath_ = 0, path_.points.clear();
         if (alertAtOnce_ && !fighting()) lastKnown_ = goal, sinceSeen_ = 0, enter(game, State::Chase);
@@ -1032,6 +1076,23 @@ void Bandit::think(Game& game, float dt) {
     case State::Throw: hurl(game, dt); break;
     case State::Cover: cover(game, dt); break;
     case State::Search:
+        if (corner_.mark != kNoEntity) {
+            if (corner_.there <= 0 && flat(corner_.at - motion_.feet) > 45 && (corner_.on += dt) < kCornerOn) {
+                follow(game, dt, corner_.at, std::min(1.5f * kWalk, maxSpeed_));
+                if (flat(wish_) < 1 && corner_.on > 2) corner_.on = kCornerOn;  // no way there after all
+                break;
+            }
+            if ((corner_.there += dt) < kCornerAt && corner_.on < kCornerOn) {
+                turnTo(corner_.yaw + corner_.sway * std::sin(corner_.there * 2), dt * 0.6f);
+                break;
+            }
+            corner_ = {};
+            if (!lookElsewhere(game)) inState_ = 6;
+        } else if (inState_ > 2.5f && !looked_) {
+            looked_ = true;
+            if (lookElsewhere(game)) break;
+        }
+        if (corner_.mark != kNoEntity) break;
         if (inState_ < 6) {
             turnTo(yaw_ + std::sin(inState_ * 1.1f), dt * 0.4f);
             if (voiceWait_ <= 0) say(game, "chatter.searchChatter", 0.6f), voiceWait_ = game.random(6, 12);

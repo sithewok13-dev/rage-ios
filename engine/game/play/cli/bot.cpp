@@ -41,10 +41,31 @@ const Target* Bot::gun() const {
     return best;
 }
 
+// Of any kind that it takes, not only of the one that was in it last.
+int Bot::left(const Inventory::Weapon& w) const {
+    WeaponDef d;
+    if (!readWeapon(*game_.assets().decls, w.name, d) || d.melee) return 0;
+    return w.clip + roundsFor(d, [&](const std::string& a) { return game_.inventory().count(a); });
+}
+
 bool Bot::rearm(GameInput& in) {
     change_ -= kStep;
     const HudState hud = game_.hud();
     if (hud.clip + hud.reserve > 0) return true;
+    // Who knows their guns takes the one that does the most and still has a good many rounds.
+    if (able && change_ <= 0) {
+        const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
+        float most = 0;
+        int best = -1;
+        for (size_t i = 0; i < all.size(); ++i) {
+            WeaponDef d;
+            const int rounds = left(all[i]);
+            if (rounds < 25 || !readWeapon(*game_.assets().decls, all[i].name, d) || d.melee) continue;
+            // Most of a shotgun's pellets miss from where one mostly shoots.
+            if (const float does = d.damage * float(std::min(d.pellets, 3)) / std::max(0.05f, d.interval); d.hitscan && does > most) most = does, best = int(i);
+        }
+        if (best >= 0) return in.weapon = best, change_ = 1.5f, true;
+    }
     // Another kind of round for the same one first.
     if (hud.ammoKinds > 1) {
         if (change_ <= 0) in.nextAmmo = true, change_ = 1.5f;
@@ -52,7 +73,7 @@ bool Bot::rearm(GameInput& in) {
     }
     const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
     for (size_t i = 0; i < all.size(); ++i) {
-        if (all[i].clip + (all[i].ammo.empty() ? 0 : game_.inventory().count(all[i].ammo)) <= 0) continue;
+        if (left(all[i]) <= 0) continue;
         if (change_ <= 0) in.weapon = int(i), change_ = 1.5f;
         return true;
     }
@@ -245,7 +266,7 @@ bool Bot::armed() const {
     const HudState hud = game_.hud();
     if (hud.clip + hud.reserve > 0) return true;
     const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
-    return std::any_of(all.begin(), all.end(), [&](const Inventory::Weapon& w) { return w.clip + (w.ammo.empty() ? 0 : game_.inventory().count(w.ammo)) > 0; });
+    return std::any_of(all.begin(), all.end(), [&](const Inventory::Weapon& w) { return left(w) > 0; });
 }
 
 bool Bot::lies(Vec3 at) const {
@@ -578,7 +599,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
         }
         if (strafeFor_ <= 0) strafe_ = -strafe_, strafeFor_ = 0.9f;
         in.right = strafe_ * 0.8f;
-        if (length(d) < 220) in.forward = -1;
+        if (length(d) < (able && enemy && enemy->eye().z - enemy->feet().z > 120 ? 450 : 220)) in.forward = -1;  // the large ones reach far
         // Not over an edge.
         const Vec3 side{std::sin(game_.yaw()), -std::cos(game_.yaw()), 0}, ahead{std::cos(game_.yaw()), std::sin(game_.yaw()), 0};
         const auto room = [&](Vec3 way) { return length(game_.assets().nav.walkStraight(feet, feet + way * 45).end - feet) > 30; };

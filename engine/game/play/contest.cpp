@@ -65,6 +65,15 @@ std::string Contest::line(const ContestText& text) const {
     return out;
 }
 
+const Vec3* ContestWay::next(Vec3 feet, int roundsOver) {
+    constexpr float kThere = 90, kLevel = 150;
+    for (size_t i = next_; i < places_.size() && places_[i].rounds <= roundsOver; ++i) {
+        const Vec3 d = places_[i].at - feet;
+        if (std::hypot(d.x, d.y) < kThere && std::fabs(d.z) < kLevel) next_ = i + 1;
+    }
+    return !done() && places_[next_].rounds <= roundsOver ? &places_[next_].at : nullptr;
+}
+
 ContestCard roundCard(const Contest& c, const ContestText& text) {
     ContestCard out;
     out.button = "Go on";

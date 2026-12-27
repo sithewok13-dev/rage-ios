@@ -792,6 +792,13 @@ Objective Story::objective(World& world) {
                 if (const Field* other = in(first, n) || in(last, n) ? nullptr : decls_.find("jobnotes", n); other && sameName(other->text("edit.jobDeclReference"), name)) newest = n;
     }
     o = objectiveOf(world, newest);
+    // The last one of all: to what ends the game.
+    if (!o.hasPlace)
+        for (const Entity& e : world.entities())
+            if (e.className == "idTarget_CompleteGame" && e.active) {
+                if (const Entity* last = world.find(behind(world, {lowerName(e.name)})); last && last->present()) there(last);
+                break;
+            }
     // It may be over with another job that somebody has yet to give. Or he gives one that has it for its reward: a sponsor
     // first, then his race.
     const auto leadsTo = [&](const std::string& job, const std::string& other) {

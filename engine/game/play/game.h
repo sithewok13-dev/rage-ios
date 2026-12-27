@@ -167,6 +167,7 @@ struct HudState {
         bool on = false, over = false, wrongWay = false;
         int lap = 1, laps = 0, place = 1, racers = 1;
         int countdown = 0;       // 3, 2, 1; 0: under way
+        int points = 0, most = 0, needed = 0;  // of a rally: his, those of the best of the others, and those that win; 0: it is none
         float seconds = 0, par = 0;  // since the start; the time to beat, 0 for none
     } race;
 };
@@ -293,6 +294,7 @@ public:
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
     const WayGuide& guide() const { return guide_; }
     std::vector<Vec3> carWay() const { return floorWay_.beyond(motion_.feet); }  // on from here, where only the bomb car gets through
+    bool wayLow() const { return !driving() && floorWay_.low(motion_.feet); }  // it goes on where one has to crouch
     Vec3 wayAhead(float distance) const;  // that far along it, but not over the edge where a zipline begins
     Story* story() { return options_.story; }
 
@@ -677,6 +679,7 @@ private:
         float tried = 0;     // seconds of wanting to get away
         bool known = false;  // `from`: after loading nobody knows
         bool asks = false;
+        PitSearch pit;       // whether something leads out of there, for a few steps
     } fall_;
     bool begins_ = false;
     void stepFall(float wish);
@@ -689,8 +692,11 @@ private:
     std::vector<Step> lately_;  // where the player was since that, second by second; the oldest first
     void unlockSafePlace();
     std::vector<Vec3> wayOut_;   // corners still ahead, out of a trailer or the like
-    WayOutSearch outSearch_;
+    WayOutSearch outSearch_;     // for the next ones
     uint64_t searchOut_ = 0;     // not again before this tick
+    Vec3 staysAt_;               // on foot in open country, about here
+    uint64_t staysFrom_ = 0;     // since this tick
+    bool outOfShed_ = false;     // what wayOut_ is for; else it leads round something
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
     int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred
     bool stirred_ = false;  // has walked or jumped since he is back

@@ -33,9 +33,36 @@ TEST(the_way_goes_through_the_gap) {
     CHECK(lengthOf(w) > 1300 && lengthOf(w) < 1700);
     CHECK(length(w.back() - Vec3{300, -300, 0}) < 1);
     CHECK(g.way.way({5000, 0, 0}).empty());
-    // A beam at the height of the head shuts it.
-    Ground shut({{{-600, -600, -50}, {600, 600, 0}}, {{-10, -600, 0}, {10, 300, 200}}, {{-10, 370, 0}, {10, 600, 200}}, {{-10, 300, 50}, {10, 370, 200}}});
+    // A beam at the height of the knees shuts it.
+    Ground shut({{{-600, -600, -50}, {600, 600, 0}}, {{-10, -600, 0}, {10, 300, 200}}, {{-10, 370, 0}, {10, 600, 200}}, {{-10, 300, 35}, {10, 370, 200}}});
     CHECK(shut.find({-300, -300, 0}, {300, -300, 0}).empty() && !shut.way.seeking());
+}
+
+TEST(one_crouches_where_nothing_else_leads) {
+    const std::vector<Box> room{{{-600, -600, -50}, {600, 600, 0}}, {{-10, -600, 0}, {10, 300, 200}}, {{-10, 370, 0}, {10, 600, 200}}, {{-10, 300, 60}, {10, 370, 200}}};
+    const Vec3 a{-300, -300, 0}, b{300, -300, 0};
+    Ground low(room);
+    CHECK(lengthOf(low.find(a, b)) > 1300);
+    const auto under = [](const FloorWay& way) {
+        for (int x = -60; x <= 60; x += 4)
+            if (way.low({float(x), 335, 0})) return true;
+        return false;
+    };
+    CHECK(!low.way.low(a) && under(low.way) && !low.way.low(b));
+    // Not to save a few steps.
+    std::vector<Box> more = room;
+    more[2] = {{-10, 370, 0}, {10, 480, 200}};
+    Ground round(more);
+    const std::vector<Vec3> w = round.find(a, b);
+    CHECK(std::any_of(w.begin(), w.end(), [](Vec3 p) { return p.y > 480; }) && !under(round.way));
+}
+
+TEST(one_gets_onto_a_crate_where_nothing_else_leads) {
+    // A window in a wall, high up, with a crate before it.
+    for (const float high : {48.f, 80.f}) {
+        Ground g({{{-600, -600, -50}, {600, 600, 0}}, {{-10, -600, 0}, {10, -60, 300}}, {{-10, 60, 0}, {10, 600, 300}}, {{-10, -60, 0}, {10, 60, high}}, {{-120, -60, 0}, {-10, 60, high}}});
+        CHECK(g.find({-400, 0, 0}, {400, 0, 0}).empty() == (high > 60));
+    }
 }
 
 TEST(stairs_drops_and_lifts) {

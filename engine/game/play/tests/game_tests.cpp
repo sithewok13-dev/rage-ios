@@ -790,3 +790,21 @@ TEST(who_falls_where_nothing_leads_out_is_put_back_up) {
         CHECK((r.game->playerFeet().z > -10) == !thing && (thing || r.logged("nothing leads out of there") == 1));
     }
 }
+
+// Who has lost the player looks into the marked corners nearby, each of them only once, and not where another one just does.
+TEST(who_lost_the_player_looks_into_corners) {
+    // A chamber without a door, into which he vanishes.
+    Rig r({{{-150, -850, 0}, {150, -830, 300}}, {{-150, -570, 0}, {150, -550, 300}}, {{-150, -850, 0}, {-130, -550, 300}}, {{130, -850, 0}, {150, -550, 300}}});
+    r.assets.nav = floorTo(1000);
+    const auto mark = [](const std::string& name, const char* type, int x, int y, const std::string& more = {}) { return entity(name, type, at(x, y, 0) + more); };
+    CHECK(r.start(entity("guy", "idAI2", at(600, 0, 0) + facing(-1, 0) + carries("weapon/pump")) + entity("pal", "idAI2", at(640, 80, 0) + facing(-1, 0) + carries("weapon/pump")) +
+                  mark("near", "idAISearchHintAuto", 300, -400) + mark("wall", "idAISearchHintAnimation", 500, -450, "searchAnim = \"ANIMOVERRIDE_SEARCH_LOOK_LEFT\";") +
+                  mark("far", "idAISearchHintAuto", 300, 5000)));
+    r.run(2);
+    CHECK(!r.game->bandits().empty() && r.game->bandits()[0]->fighting());
+    r.game->placePlayer({0, -700, 1}, 0);
+    r.run(60);
+    const int near = r.logged("searches at near"), wall = r.logged("searches at wall");
+    CHECK(near >= 1 && near <= 2 && wall >= 1 && wall <= 2 && r.logged("searches at far") == 0);
+    for (const std::unique_ptr<Bandit>& b : r.game->bandits()) CHECK(b->state() == Bandit::State::Idle);
+}

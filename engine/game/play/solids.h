@@ -147,6 +147,8 @@ public:
     // Only what stands still by nature. What a machine moves, as the blades of a fan, lets one pass sooner than a wall does.
     const std::vector<Aabb>& walls() const { return walls_; }
     const std::vector<Standing>& standing() const { return standing_; }
+    // A large platform and what is fixed to it count as such, too, as long as it does not move.
+    void walkedOn(const World& level, EntityId platform);
     uint32_t standingChanges() const { return standingChanges_; }
     // Those of the level itself and of the props present that stand still.
     const std::vector<Ladder>& ladders() const { return ladders_; }
@@ -163,7 +165,7 @@ private:
         Vec3 origin;
         Axis axis;
         Aabb box;  // in the world
-        bool present = false, blocksPaths = false, solid = true, moves = false, still = false, seeksEnds = false, piece = false, changed = false;
+        bool present = false, blocksPaths = false, solid = true, moves = false, still = false, seeksEnds = false, piece = false, changed = false, deck = false, rests = false;
         bool pushes = false;  // takes along who is in its way; others go through him
         bool moved = false;  // in the last step, from here:
         Vec3 oldOrigin;

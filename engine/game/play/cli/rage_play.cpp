@@ -132,6 +132,7 @@ const char* kUsage =
     "  restart                     after a mission that failed: from where it was saved last\n"
     "  until TEXT [SECONDS]        do nothing until a line with it turns up in the log\n"
     "  state                       print health, ammunition, mission and bandits\n"
+    "  posts                       whether all enemies of the level have a floor, room and a way to the player\n"
     "  about [DISTANCE [1]]        print what can be used, or everything\n"
     "  car                         print where the vehicle is\n"
         "  box ENTITY                  print the space it takes up\n"
@@ -333,6 +334,7 @@ public:
         if (thumbs == first + (bad ? 14 : 2)) in.riseRight = r.right, thumbs = 0;
     }
 
+    int still = 0;  // steps since its clock last went on
     void step(GameInput in) {
         getUp(in);
         if (gun && game->driving()) in.fire = true;
@@ -340,7 +342,11 @@ public:
         if (!watch && game->phase() == Game::Phase::Cinematic && steps % 8 == 0) in.use |= game->hud().prompt == "Skip";
         const auto t = std::chrono::steady_clock::now();
         const bool alive = game->playerAlive();
+        const double before = game->seconds();
         game->step(in);
+        // A command that waits for a clock that stands still, before an open screen or on the way out, would wait forever.
+        still = game->seconds() > before ? 0 : still + 1;
+        if (still > 60000) std::printf("FAILED: the game stands still\n"), std::fflush(stdout), std::exit(3);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         total += ms, ++steps, worst = std::max(worst, ms);
         if (log && ms > 12) std::printf("%8.2f  took %.1f ms\n", game->seconds(), ms);
@@ -676,7 +682,9 @@ int main(int argc, char** argv) {
         if (fight && hud.clip + hud.reserve <= 0 && s.bot->rearm(other) && (other.nextAmmo || other.weapon >= 0)) return s.step(other);
         if (fight && hud.clip + hud.reserve > 0 && (s.bot->nearest(true) || (s.able && s.bot->gun()))) {
             stoodAt = feet, stoodSince = now;
-            return s.step(s.bot->toward(to));
+            GameInput in = s.bot->toward(to);
+            in.crouch |= s.game->wayLow();
+            return s.step(in);
         }
         // But whoever strikes from close by is struck.
         if (Bandit* b = fight ? s.bot->nearest(true) : nullptr; b && length(b->feet() - feet) < 130 && now - stoodSince < 20) {
@@ -686,6 +694,7 @@ int main(int argc, char** argv) {
             return s.step(in);
         }
         GameInput in = s.bot->straight(to);
+        in.crouch |= s.game->wayLow();
         if (length(feet - stoodAt) > 40) stoodAt = feet, stoodSince = now, tries = 0;
         else if (now - stoodSince > 2 && ++tries % 3 == 0) upSince = stoodSince = now;
         else if (now - stoodSince > 2) aside = -aside, asideUntil = now + 0.9, stoodSince = now, in.jump = true;
@@ -1144,7 +1153,14 @@ int main(int argc, char** argv) {
             double reachable = s.game->seconds();
             int lives = 9;
             while ((b = s.bot->nearest(false)) && before(end) && s.game->seconds() - reachable < 6) {
+                const double was = s.game->seconds();
                 s.step(s.bot->toward(b->feet()));
+                if (s.game->seconds() <= was) {
+                    // Something has stopped the game, and nobody here goes on with it.
+                    fail(std::string("hunt: the game waits") + (s.game->screen() ? ", a screen is open" : ""));
+                    s.state();
+                    break;
+                }
                 again(end, limit, lives);
                 if (!s.bot->noWay()) reachable = s.game->seconds();
             }
@@ -1162,7 +1178,7 @@ int main(int argc, char** argv) {
             if (!known) rounds = 0;
             const Vec3 stand = s.game->playerFeet();
             const double end = s.game->seconds() + 240;
-            for (float pause = 0; rounds > 0 && !s.waitingFor.empty() && (s.thrifty || s.game->playerAlive()) && s.game->seconds() < end; pause -= 1.0f / kTicksPerSecond) {
+            for (float pause = 0; rounds > 0 && !s.waitingFor.empty() && (s.thrifty || s.game->playerAlive()) && !s.game->screen() && !s.game->leaving() && s.game->seconds() < end; pause -= 1.0f / kTicksPerSecond) {
                 // First whoever shoots, and after dying the way back.
                 if (s.thrifty && (!s.game->playerAlive() || s.bot->flees() || s.bot->nearest(true) || !s.bot->arrived(stand, 45))) {
                     s.step(s.bot->toward(stand));
@@ -1457,11 +1473,11 @@ int main(int argc, char** argv) {
                 from.yaw = yaw + kPi, from.pitch = -0.27f, from.roll = 0;
                 s.shot(name, &from);
             }
-        } else if (c == "enter") {
+        } else if (c == "signup") {
             // Off to a race without anybody who would take the entry; "travel MAP" is next.
             RaceDef def;
             const std::string name = word();
-            if (!s.campaign || !readRace(*s.assets.decls, name, def) || !enterRace(*s.assets.decls, s.campaign->story(), def, 1, s.game->world().map(), "")) fail("enter " + name);
+            if (!s.campaign || !readRace(*s.assets.decls, name, def) || !enterRace(*s.assets.decls, s.campaign->story(), def, 1, s.game->world().map(), "")) fail("signup " + name);
         } else if (c == "race" || c == "racers") {
             // Another one drives, that well (1 is as good as the others), for so many seconds or until the end.
             Race* race = Race::of(*s.game);
@@ -1481,14 +1497,20 @@ int main(int argc, char** argv) {
                     continue;
                 }
                 race->selfDriving(true, skill);
-                while (race->phase() != Race::State::Over && race->phase() != Race::State::Left && s.game->seconds() < end) s.step({});
+                while (race->phase() != Race::State::Over && race->phase() != Race::State::Left && s.game->seconds() < end) {
+                    GameInput in;
+                    const HudState hud = s.game->hud();
+                    in.fire = race->race().weapons && (hud.vehicleLock >= 1 || (hud.vehicleWeapon != "" && hud.vehicleLock == 0 && s.game->seconds() - std::floor(s.game->seconds()) < 0.5));
+                    in.heal = hud.repairs > 0 && hud.vehicleHealth < 0.4f * hud.vehicleMaxHealth;
+                    s.step(in);
+                }
                 race->selfDriving(false);
             }
             std::printf("%8.2f  %.2f s since the start\n", s.game->seconds(), double(race->seconds()));
             for (const Race::Racer& r : race->racers()) {
                 const Vec3 p = r.vehicle->position();
-                std::printf("          %d. %s: %d gates, at %.0f (%.0f %.0f %.0f), %.0f mph, best lap %.2f, finished %.2f\n", r.place, r.name.empty() ? "the player" : r.name.c_str(), r.passed,
-                            double(r.along), double(p.x), double(p.y), double(p.z), double(r.vehicle->speed() / 17.6f), double(r.bestLap), double(r.finished));
+                std::printf("          %d. %s: %d gates, at %.0f (%.0f %.0f %.0f), %.0f mph, best lap %.2f, finished %.2f, %d points, shot %d\n", r.place, r.name.empty() ? "the player" : r.name.c_str(), r.passed,
+                            double(r.along), double(p.x), double(p.y), double(p.z), double(r.vehicle->speed() / 17.6f), double(r.bestLap), double(r.finished), r.points, r.wrecks);
             }
         } else if (c == "thumb") {
             clumsy = number(0.5f), boost = number(0) > 0;
@@ -1674,6 +1696,32 @@ int main(int argc, char** argv) {
             }
             for (const LevelSolids::Body& b : s.game->solids().bodies)
                 if (length(b.feet - at) < far) std::printf("          body at (%.0f %.0f %.0f), %.0f wide, %.0f high\n", double(b.feet.x), double(b.feet.y), double(b.feet.z), double(2 * b.radius), double(b.height));
+        } else if (c == "posts") {
+            // Everybody whom the level has, also those who come later: whether there is a floor and room where they stand, and a way from there to the player.
+            const NavMesh& nav = s.game->assets().nav;
+            NavScratch scratch;
+            NavPath path;
+            NavOptions free;
+            free.maxDrop = 320;
+            int all = 0;
+            std::vector<std::string> odd;
+            for (const Entity& e : s.game->world().entities()) {
+                if (e.className != "idAI2") continue;
+                ++all;
+                const Vec3 at = Bandit::standing(*s.game, e.origin);
+                TraceHit hit;
+                Contact wall;
+                std::string what;
+                if (!s.game->solids().trace(at + Vec3{0, 0, 20}, at - Vec3{0, 0, 300}, kShotContents, hit)) what += ", no floor";
+                if (LevelSolids::Query(s.game->solids(), Mover::Character, e.id).deepest(Capsule(), at + Vec3{0, 0, 26}, 10, wall)) what += ", in a wall";
+                if (!nav.empty() && !nav.nearest(at, 200)) what += ", away from all paths";
+                else if (!nav.empty() && (!nav.findPath(at, s.game->playerFeet(), free, scratch, path) || !path.complete)) what += ", no way to the player";
+                char place[64];
+                std::snprintf(place, sizeof place, " at (%.0f %.0f %.0f)", double(at.x), double(at.y), double(at.z));
+                if (!what.empty()) odd.push_back(e.name + place + (e.active ? "" : ", not there yet") + what);
+            }
+            std::printf("          %d in the level, %zu odd\n", all, odd.size());
+            for (const std::string& o : odd) std::printf("          %s\n", o.c_str());
         } else if (c == "about") {
             const float most = number(500);
             const bool all = number(0) > 0;
@@ -1767,7 +1815,13 @@ int main(int argc, char** argv) {
                     Vec3 thing = s.game->world().get(id)->origin, from;
                     const double until = std::min(end, s.game->seconds() + 12);
                     if (!s.bot->sightOf(thing, from)) along(true);
-                    else while (s.game->wayOpener() == opener && before(until) && s.game->playerAlive()) s.step(s.bot->shootAt(thing, from));
+                    else while (s.game->wayOpener() == opener && before(until) && s.game->playerAlive()) {
+                        GameInput in = s.bot->shootAt(thing, from);
+                        const HudState hud = s.game->hud();
+                        s.bot->rearm(in);  // not with an empty gun
+                        in.reload = hud.clip <= 0 && hud.reserve > 0 && !hud.reloading;
+                        s.step(in);
+                    }
                 } else if (s.game->wayOnto()) {
                     s.step(s.bot->straight(*s.game->wayOnto()));
                 } else if (const Entity* core = s.game->world().get(s.game->wayOpener()); core && Openers::isShot(s.game->world(), *core) && s.game->coreInView(*core, s.game->playerEye()) && !s.bot->nearest(true)) {
