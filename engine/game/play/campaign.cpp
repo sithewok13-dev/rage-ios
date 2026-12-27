@@ -122,10 +122,17 @@ std::vector<uint8_t> Campaign::pack() { return story_->save(int64_t(std::time(nu
 
 std::string Campaign::missingFor(const std::string& map) const {
     if (!game_ || map.empty()) return {};
-    const std::string file = pagesOf(map);
-    std::error_code ec;
-    if (std::filesystem::is_regular_file(game_->virtualTexturePath(file.substr(file.rfind('/') + 1), ".pages"), ec)) return {};
-    return file + ".pages";
+    for (const std::string& file : {pagesOf(map), groundOf(map)}) {
+        std::error_code ec;
+        if (!file.empty() && !std::filesystem::is_regular_file(game_->virtualTexturePath(file.substr(file.rfind('/') + 1), ".pages"), ec)) return file + ".pages";
+    }
+    return {};
+}
+
+// The open country has many of these, each for a piece of it: without one the rest can still be played.
+std::string Campaign::groundOf(const std::string& map) {
+    if (map == "game/tracks/dusty8") return "virtualtextures/dirttrack_terrain";
+    return map.compare(0, 12, "game/online/") == 0 ? "virtualtextures/" + map.substr(12) + "_terrain" : std::string();
 }
 
 // The sewers came as an addition and share one file; those with their own names are empty.
@@ -147,7 +154,7 @@ const std::vector<std::string>& Campaign::openMaps() {
     static const std::vector<std::string> all = [] {
         std::vector<std::string> v{"game/tracks/dusty8", "game/online/online_meteor"};
         for (const char* m : {"wasteland1", "ghost_hideout", "dam_facility", "wellspring", "scientist", "deadcity1", "deadcity2", "bash_tv_entrance", "bash_tv", "well", "rcbombbase", "prison", "sewer_level_01", "sewer_level_02", "sewer_level_03", "sewer_level_04", "sewer_level_05", "sewer_level_06", "sewer_level_07"}) v.push_back(std::string("game/wasteland1/") + m);
-        for (const char* m : {"wasteland2", "subway_town", "mutantcave", "plaza", "distillery", "power_surge", "jackalcanyon", "authority_base"}) v.push_back(std::string("game/wasteland2/") + m);
+        for (const char* m : {"wasteland2", "subway_town", "mutantcave", "plaza", "distillery", "power_surge", "jackalcanyon", "authority_base", "sewer_level_08", "sewer_level_09"}) v.push_back(std::string("game/wasteland2/") + m);
         return v;
     }();
     return all;
