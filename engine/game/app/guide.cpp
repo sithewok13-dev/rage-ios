@@ -27,7 +27,7 @@ std::vector<GuidePart> gettingStarted(const std::string& device) {
         {"The first steps", ""},
         {"By touch", "Left thumb: walk. Right thumb: look. The buttons on the right shoot, aim, jump and crouch. When you can use something, its button appears."},
         {"The way", "The arrow at the top leads to what comes next. In the menu under “Jobs” you choose which job it follows."},
-        {"Saving", "The game saves by itself. In the menu you can keep three games next to each other."},
+        {"Saving", "The game saves by itself. In the menu you can keep three games next to each other. If there is no way on, the menu leads back to where you came into this place, or to the place before."},
         {"Too hard?", "Settings, Difficulty. You can change it at any time."},
         {"Good to know on the way", ""},
         {"The shotgun", "No shop sells it. You only get it for the job at the radio tower, from the Outrigger settlement."},

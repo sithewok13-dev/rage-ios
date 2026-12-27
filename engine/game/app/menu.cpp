@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "engine/game/app/app_name.h"
+#include "engine/game/app/first_start.h"
 #include "engine/game/app/guide.h"
 
 namespace rage::app {
@@ -107,6 +108,19 @@ void Menu::go(MenuPage page, int number) {
     build();
 }
 
+// Back to where the player came into a level, with a question that says what it costs.
+MenuRow Menu::entranceRow(int slot, size_t which) const {
+    const SaveSlot& s = facts_.slots[size_t(slot)].entrances[which];
+    const auto& said = facts_.entrances[size_t(slot)][which];
+    MenuRow r = action(said.first, MenuCommand::Kind::Continue, said.second);
+    r.command.slot = slot, r.command.entrance = int(which), r.enabled = facts_.story;
+    r.ask = "Back to where you came into “" + said.first + "”?";
+    const double lost = facts_.played - s.info.playSeconds;
+    if (facts_.campaign && slot == facts_.slot && lost >= 0) r.ask += "\nWhat you did and picked up since then is undone: " + roughTime(lost) + " of play.";
+    r.ask += "\nYour last save is kept among the earlier saves.", r.answer = "Go back";
+    return r;
+}
+
 // The rows of the page on top, with the focus on one that can have it.
 void Menu::build() {
     rows_.clear();
@@ -136,9 +150,16 @@ void Menu::build() {
             add(action("Go back to the last save", Do::LastSave));
             rows_.back().enabled = facts_.slots[size_t(facts_.slot)].good;
             rows_.back().ask = "Go back to the last save?", rows_.back().answer = "Go back";
-            if (!facts_.slots[size_t(facts_.slot)].earlier.empty()) {
+            const std::vector<SaveSlot>& came = facts_.slots[size_t(facts_.slot)].entrances;
+            if (!came.empty() && came[0].good) {
+                MenuRow r = entranceRow(facts_.slot, 0);
+                r.title = came[0].info.map == facts_.levelMap ? "Stuck? Back to the start of this place" : "Stuck? Back to the place before";
+                r.detail = facts_.entrances[size_t(facts_.slot)][0].second;
+                add(std::move(r));
+            }
+            if (!facts_.slots[size_t(facts_.slot)].earlier.empty() || (came.size() > 1 && came[1].good)) {
                 add(opens("Go back further", MenuPage::Slot, {}, facts_.slot));
-                rows_.back().detail = "If you are stuck: earlier saves of this game";
+                rows_.back().detail = came.size() > 1 && came[1].good ? "To the place before this one, or to an earlier save" : "If you are stuck: earlier saves of this game";
             }
         } else if (facts_.trying) {
             if (!facts_.race) add(action("Start over", Do::Restart));
@@ -335,6 +356,12 @@ void Menu::build() {
         MenuRow erase = action("Delete", Do::Delete, playing ? "Not while it is played." : "");
         erase.command.slot = place.number, erase.enabled = s.there && !playing, erase.danger = true;
         erase.ask = "Delete the game in " + title_ + (s.earlier.empty() ? "?" : " and its earlier saves?"), erase.answer = "Delete";
+        bool came = false;
+        for (size_t i = 0; i < s.entrances.size(); ++i) {
+            if (!s.entrances[i].good) continue;
+            if (!came) came = true, add(heading("From where you came in"));
+            add(entranceRow(place.number, i));
+        }
         const auto& earlier = facts_.earlier[size_t(place.number)];
         if (!earlier.empty()) add(heading("Earlier saves"));
         for (size_t i = 0; i < earlier.size(); ++i) {
