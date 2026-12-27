@@ -327,6 +327,20 @@ void Effects::clear() { particles_.clear(), marks_.clear(), fires_.clear(); }
 
 // ---- For renderers ------------------------------------------------------------------------------
 
+// What one walks on lies up to a hand's breadth below the ground one sees. So what lies on it is brought nearer to the eye, each
+// point on its own line of sight: it stays where it is in the picture.
+constexpr float kOverGround = 26, kShadowOverGround = 5;  // tyres stand in a shadow
+
+void sidesOnSurface(const Sprite& s, Vec3& x, Vec3& y) {
+    const float half = s.size * 0.5f, high = half * s.aspect, c = std::cos(s.turn), n = std::sin(s.turn);
+    const Vec3 a = normalize(cross(std::fabs(s.normal.z) < 0.9f ? Vec3{0, 0, 1} : Vec3{0, 1, 0}, s.normal), {1, 0, 0});
+    const Vec3 b = cross(s.normal, a);
+    x = (a * c + b * n) * half, y = (b * c - a * n) * high;
+    const Vec3 along = s.stretch - s.normal * dot(s.stretch, s.normal);
+    const float l = length(along);
+    if (l > 1e-6f) y = along * (0.5f + high / l), x = cross(y, s.normal) * (half / length(y));
+}
+
 void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material>& materials, const Mat4& view,
                   const Mat4& viewProjection, Vec3 eye, float nearPlane, SpriteQuads& out, const RenderQuality& quality, float fovY) {
     out.vertices.clear(), out.decals.clear(), out.glows.clear(), out.sprites.clear();
@@ -343,7 +357,7 @@ void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material
             const Sprite& s = sprites[i];
             if ((lengthSq(s.normal) > 0) != (pass == 0)) continue;
             if (s.material != kNone && (s.material >= materials.size() || materials[s.material].albedoTexture == kNone)) continue;
-            if (s.shadow && (pass || !quality.shadows || shadows >= kShadowRoom)) continue;
+            if (s.shadow && (pass || (!quality.shadows && !s.over) || shadows >= kShadowRoom)) continue;
             const float reach = s.size * 0.71f * std::max(1.0f, s.aspect) + length(s.stretch) * 0.5f;
             if (!isFinite(s.position) || !std::isfinite(reach) || !(s.size > 0) || !(s.aspect > 0) || !(s.color.w > 0)) continue;
             Aabb box;
@@ -368,12 +382,7 @@ void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material
             float alpha = s.color.w;
             const float half = s.size * 0.5f, high = half * s.aspect, c = std::cos(s.turn), n = std::sin(s.turn);
             if (pass == 0) {
-                const Vec3 a = normalize(cross(std::fabs(s.normal.z) < 0.9f ? Vec3{0, 0, 1} : Vec3{0, 1, 0}, s.normal), {1, 0, 0});
-                const Vec3 b = cross(s.normal, a);
-                x = (a * c + b * n) * half, y = (b * c - a * n) * high;
-                const Vec3 along = s.stretch - s.normal * dot(s.stretch, s.normal);
-                const float l = length(along);
-                if (l > 1e-6f) y = along * (0.5f + high / l), x = cross(y, s.normal) * (half / length(y));
+                sidesOnSurface(s, x, y);
                 // In front of its surface, also where depth is coarse.
                 const float far = length(eye - at);
                 at += s.normal * (nearPlane * 0.1f) + (eye - at) * std::min(0.5f, 0.002f + nearPlane * 0.1f / std::max(far, nearPlane));
@@ -390,9 +399,20 @@ void buildSprites(const std::vector<Sprite>& sprites, const std::vector<Material
             }
             const uint32_t quad = uint32_t(out.quads());
             if (batches.empty() || batches.back().material != s.material) batches.push_back({s.material, quad, 0, s.material != kNone && materials[s.material].filter});
-            ++batches.back().count;
+            const size_t row = s.over && pass == 0 ? size_t(std::sqrt(float(s.over->size())) + 0.5f) : 0;
+            const bool lies = row > 1 && row * row == s.over->size();
+            batches.back().count += lies ? uint32_t((row - 1) * (row - 1)) : 1;
             Vec4 color = s.encoded ? s.color : screenColor(s.color);
             color.w = std::min(alpha, 1.0f);
+            for (size_t cell = 0; lies && cell < (row - 1) * (row - 1); ++cell)
+                for (size_t k = 0; k < 4; ++k) {
+                    const size_t i = cell % (row - 1) + (k & 1), j = cell / (row - 1) + k / 2;
+                    const Vec3 p = (*s.over)[j * row + i];
+                    const float u = float(i) / float(row - 1), v = float(j) / float(row - 1), far = length(eye - p);
+                    out.vertices.push_back({p + s.normal * (nearPlane * 0.1f) + (eye - p) * std::min(0.5f, 0.004f + (s.shadow ? kShadowOverGround : kOverGround) / std::max(far, nearPlane)),
+                                            {s.rect.x + s.rect.z * u, s.rect.y + s.rect.w * v}, color, clampf(s.glow, 0, 1)});
+                }
+            if (lies) continue;
             for (int k = 0; k < 4; ++k) {
                 const float u = k & 1 ? 1.0f : 0.0f, v = k & 2 ? 1.0f : 0.0f;
                 out.vertices.push_back({at + x * (u * 2 - 1) - y * (v * 2 - 1), {s.rect.x + s.rect.z * u, s.rect.y + s.rect.w * v}, color, clampf(s.glow, 0, 1)});
