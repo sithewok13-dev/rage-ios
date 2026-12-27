@@ -110,10 +110,11 @@ void applyFit(DeclLibrary& decls, const DeclLibrary::Reader& text, const CarFit&
             continue;
         }
         if (kind == Kind::Armour) {
-            // The tyres and the engine stay on, whatever that vehicle has. And no armour makes it weaker than it was.
+            // It comes on top of what is on already: the list of one kit lacks a piece that the vehicle comes with, and
+            // would stand less than none at all. Nor does the health get less.
             std::vector<std::string> worn = wornBy(decls, def);
             for (const std::string& piece : spec.worn)
-                if (const Field* a = decls.find("vehiclearmor", piece); a && a->text("edit.thirdPersonStatic").empty() && std::find(worn.begin(), worn.end(), piece) == worn.end()) worn.push_back(piece);
+                if (std::find(worn.begin(), worn.end(), piece) == worn.end()) worn.push_back(piece);
             spec.worn = std::move(worn);
             const auto stands = [&](const std::string& name) {
                 const Field* d = decls.find("entitydef", name);
@@ -128,7 +129,9 @@ void applyFit(DeclLibrary& decls, const DeclLibrary::Reader& text, const CarFit&
         if (kind == Kind::Engine) {
             spec.maxSpeed = other.maxSpeed, spec.torque = other.torque, spec.acceleration *= 1.1f;
         } else if (kind == Kind::Tires) {
-            spec.steerAngle = other.steerAngle, spec.brake = other.brake, spec.handbrakeGrip = other.handbrakeGrip;
+            // The data has less braking force with the better tyres, 600 in place of 2000 for the buggy. They grip better, so
+            // whatever that means, it is not that they need twice as far to stop.
+            spec.steerAngle = other.steerAngle, spec.brake = std::max(spec.brake, other.brake), spec.handbrakeGrip = other.handbrakeGrip;
             for (size_t i = 0; i < spec.wheels.size() && i < other.wheels.size(); ++i)
                 spec.wheels[i].lateral = other.wheels[i].lateral, spec.wheels[i].longitudinal = other.wheels[i].longitudinal;
         } else if (kind == Kind::Suspension) {

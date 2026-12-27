@@ -479,11 +479,11 @@ TEST(what_is_bolted_on_goes_by_the_garage) {
     CHECK(fitted().worn == (Names{"door", "tyre"}) && fitted().hullDef.empty() && fitted().grill.empty());
     CHECK(fitted().bare == (Names{"j_bumper", "j_plate", "j_ram", "j_skull", "j_spike", "j_tyre_upgrade"}));
     for (const char* n : {"up/thick", "up/hammer", "up/spiked"}) t.files[std::string("inventoryitem/") + n] = "{ edit = { } }", t.story->give(n, 1);
-    // The kit in place of the door, no matter that its vehicle has no tyres and would stand less than this one does.
-    CHECK(fitted().worn == (Names{"bumper", "plate", "spike", "tyre_upgrade"}) && fitted().hullDef.empty() && fitted().grill == at + "bumper");
-    CHECK(fitted().bare == (Names{"j_door", "j_ram", "j_skull", "j_tyre"}));
+    // The kit comes on top of the door, no matter that its vehicle would stand less than this one does.
+    CHECK(fitted().worn == (Names{"bumper", "door", "plate", "spike", "tyre_upgrade"}) && fitted().hullDef.empty() && fitted().grill == at + "bumper");
+    CHECK(fitted().bare == (Names{"j_ram", "j_skull", "j_tyre"}));
     for (const char* n : {"up/thicker", "up/magnum"}) t.files[std::string("inventoryitem/") + n] = "{ edit = { } }", t.story->give(n, 1);
-    CHECK(fitted().worn == (Names{"bumper", "plate", "ram", "skull", "spike", "tyre_upgrade"}) && fitted().hullDef == "vehicle/class2/thicker" && fitted().grill == at + "ram");
+    CHECK(fitted().worn == (Names{"bumper", "door", "plate", "ram", "skull", "spike", "tyre_upgrade"}) && fitted().hullDef == "vehicle/class2/thicker" && fitted().grill == at + "ram");
 }
 
 TEST(the_result_fits_the_smallest_phone) {
