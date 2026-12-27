@@ -4,7 +4,7 @@
 // What is going on (phase, level, memory) sits in a small file that is mapped into memory. The system writes that
 // file even if the process is killed, so the next run can read what the last moments were like.
 //
-// No names, no addresses of the user's files, nothing is sent anywhere. POSIX only. All functions may be called from
+// No names, no addresses of the user's files (see withoutPlaces), nothing is sent anywhere. POSIX only. All functions may be called from
 // any thread, and do nothing before open().
 #pragma once
 #include <cstddef>
@@ -33,6 +33,10 @@ struct Previous {
     std::string text;  // a sentence about it, with phase, level and memory
     bool bad() const { return end == End::Crash || end == End::Exception || end == End::Memory || end == End::Stuck || end == End::Unknown; }
 };
+
+// A line without the folders in it: of a path that starts at the root, on this device, a drive or another computer, only
+// the file's name stays. Where a name with spaces makes it unclear what still belongs to it, too much goes, not too little.
+std::string withoutPlaces(std::string line);
 
 // Once per process. False if the files cannot be written; the reason for the last end is found either way.
 bool open(const Options& options, Previous& previous);

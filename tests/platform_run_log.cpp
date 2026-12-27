@@ -101,6 +101,17 @@ TEST(run_log_tells_how_the_last_run_ended) {
     CHECK(next().end == runlog::End::Closed);
 }
 
+TEST(run_log_leaves_out_folders) {
+    const auto left = [](const char* s) { return runlog::withoutPlaces(s); };
+    CHECK(left("/Volumes/Ann Example/RAGE/base/a.pages cannot be read") == "…/a.pages cannot be read");
+    CHECK(left("Cannot open '/a/b/c.txt'") == "Cannot open '…/c.txt'");
+    CHECK(left("from file:///private/x/c.txt") == "from …/c.txt");
+    CHECK(left("/private~/Documents/Rage/c.txt") == "…/c.txt");
+    // What is no path from the root stays as it is.
+    for (const char* s : {"virtualtextures/a.pages is missing", "~/Documents/a.txt", "60 / 60 fps, 1/2, 3 m/s", "", "/", "app + 0x10"}) CHECK(left(s) == s);
+    CHECK(left("x /") == "x /");
+}
+
 TEST(run_log_records_crashes) {
     clean();
     // Still ends by the signal, so that the system can write its own report.

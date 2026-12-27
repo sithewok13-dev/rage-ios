@@ -110,6 +110,8 @@ public:
     bool settled() const { return visit_ && settled_; }
     // Keeps how the level is and moves on to the next one.
     void leave(World& world);
+    // The same before any level was there to leave: for a story that begins with a visit. False if there is nowhere to go.
+    bool goThere();
 
     // ---- While playing.
     void handle(const std::vector<Event>& events);  // rewards, gifts, transitions
@@ -174,14 +176,15 @@ private:
         Destination home;
         std::set<std::string> layers;  // that were put on for it
     };
+    void arrive();  // at next_
     void keepVisit();
     void state(StateIo& io);
     SaveInfo info(int64_t now);
     const Interactions& interactions(const std::string& decl, const std::string& npcName);
     int waitingFor(World& world, const std::string& job);  // how many jobs of this level need that one before
     std::string noteOf(const std::string& job) const;  // the newest of a job under way
-    const Field* silentOf(const std::string& job) const;  // one from a board that is under way and has no notes, but a place on the map
     std::string personOf(const std::string& job) const;  // whom a job under way without a note sends the player to
+    const Field* silentOf(const std::string& job) const;  // one from a board that is under way and has no notes, but a place on the map
     Objective objectiveOf(World& world, const std::string& note, bool outside = false);
     const std::string& placeOf(World& world, const std::string& job);
     const std::string& placeAfter(World& world, const std::string& note);

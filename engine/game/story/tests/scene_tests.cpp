@@ -716,15 +716,18 @@ TEST(a_job_without_a_note_leads_to_whom_it_names) {
     Rig r(entity("gate", "idEntity", at(700, 0)));
     r.files["job/jobs/main"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; } }";
     r.files["jobnotes/note/main"] = "{ edit = { jobDeclReference = \"jobs/main\"; } }";
-    r.files["job/jobs/ann"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; completeNPCName = \"#ann\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"gate\"; } } }";
-    r.files["job/jobs/ben"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; completeNPCName = \"#ben\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"gate\"; } } }";
-    r.files["job/jobs/cid"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; completeNPCName = \"#cid\"; } }";
+    r.files["job/jobs/ann"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; completeNPCName = \"#ann\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JUSTDISPLAY\"; } } acceptedMiniMapTravelEnt = { num = 1; item[0] = \"gate\"; } } }";
+    r.files["job/jobs/ben"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; completeNPCName = \"#ben\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JUSTDISPLAY\"; } } acceptedMiniMapTravelEnt = { num = 1; item[0] = \"gate\"; } } }";
+    r.files["job/jobs/work"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; completeNPCName = \"#ann\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; } } } }";
+    r.files["job/jobs/cid"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; completeNPCName = \"#cid\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JUSTDISPLAY\"; } } } }";
     CHECK(r.enter());
     CHECK(!r.story.canFollow("jobs/ann"));  // nobody took it
-    for (const std::string job : {"jobs/main", "jobs/ann", "jobs/ben", "jobs/cid"}) r.world->applyJob(job, JobState::Accepted);
+    for (const std::string job : {"jobs/main", "jobs/ann", "jobs/ben", "jobs/cid", "jobs/work"}) r.world->applyJob(job, JobState::Accepted);
     r.world->jobs().giveNote("note/main");
     CHECK(r.story.objective(*r.world).job == "jobs/main");  // unless it is picked
-    CHECK(r.story.canFollow("jobs/ann"));
+    CHECK(r.story.canFollow("jobs/ann") && !r.story.canFollow("jobs/work"));
+    r.world->applyJob("jobs/work", JobState::ReadyToTurnIn);
+    CHECK(r.story.canFollow("jobs/work"));  // done: back to whoever takes it
     r.story.follow("jobs/ann");
     Objective o = r.story.objective(*r.world);
     CHECK(o.job == "jobs/ann" && o.personKey == "#ann" && o.entity == r.world->find("ann")->id);
@@ -822,7 +825,7 @@ TEST(a_job_of_the_story_without_a_note_leads_on) {
     Rig r(ben);
     // It is ready, and the one who takes it is here; or it is over with another that he has yet to give.
     r.files["job/jobs/bring"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JOB\"; jobDecl = \"jobs/after\"; } } } }";
-    r.files["job/jobs/after"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completeNPCName = \"#ben\"; } }";
+    r.files["job/jobs/after"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completeNPCName = \"#ben\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JUSTDISPLAY\"; } } } }";
     CHECK(r.enter());
     CHECK(!r.story.objective(*r.world).hasPlace);
     r.world->applyJob("jobs/bring", JobState::Accepted);

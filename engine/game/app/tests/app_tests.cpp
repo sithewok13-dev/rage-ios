@@ -5,6 +5,7 @@
 #include <fstream>
 
 #include "engine/core/touch_input.h"
+#include "engine/game/app/feedback.h"
 #include "engine/game/app/first_start.h"
 #include "engine/game/app/area_map.h"
 #include "engine/game/app/haptics.h"
@@ -205,6 +206,64 @@ struct Saver {
 };
 
 }  // namespace
+
+TEST(what_is_tried_never_touches_a_saved_game) {
+    Saver s;
+    s.rig.files["key/inventory/keys/dunebuster"] = "{ edit = { vehicleDef = \"vehicle/class2/mine\"; } }";
+    for (const char* race : {"timetrial", "sponsored"}) s.rig.files[std::string("race/races/dusty8/forward/") + race] = "{ edit = { raceDescription = \"d\"; } }";
+    s.rig.files["racedescription/d"] = "{ edit = { raceType = \"RACETYPE_TIMETRIAL\"; raceName = \"#ring\"; mapName = \"game/tracks/dusty8\"; raceLayers = { num = 1; item[0] = \"lay/ring\"; } } }";
+    // Games in all three places, one of them with earlier saves and one that cannot be read.
+    CHECK(s.put("game/a", 100, 1000) && s.put("game/b", 200, 2000) && s.put("game/c", 4000, 9000) && s.played().size() >= 1);
+    s.c.setSaveFile(slotFile(s.folder.path, 1));
+    s.c.story().give("thing/mine", 1);
+    CHECK(s.c.write(s.c.story().save(3000), s.error));
+    std::ofstream(slotFile(s.folder.path, 2)) << "nonsense";
+    struct File {
+        std::string name, bytes;
+        std::filesystem::file_time_type date;
+        bool operator==(const File& o) const { return name == o.name && bytes == o.bytes && date == o.date; }
+    };
+    const auto all = [&] {
+        std::vector<File> out;
+        for (const auto& e : std::filesystem::recursive_directory_iterator(s.folder.path)) {
+            if (!e.is_regular_file()) continue;
+            std::ifstream f(e.path(), std::ios::binary);
+            out.push_back({e.path().string(), {std::istreambuf_iterator<char>(f), {}}, e.last_write_time()});
+        }
+        std::sort(out.begin(), out.end(), [](const File& a, const File& b) { return a.name < b.name; });
+        return out;
+    };
+    const std::vector<File> before = all();
+    CHECK(before.size() >= 4);
+    CHECK(!s.c.trying("nothing", 1) && s.c.keeps());
+    for (const game::TryOut& what : game::tryOuts()) {
+        const std::shared_ptr<game::Campaign> c = s.c.trying(what.name, 1);
+        CHECK(c && !c->keeps() && c->tried() == what.name && c->map() == what.map);
+        if (!c) continue;
+        CHECK(c->story().count("thing/mine") == 0 && s.c.story().count("thing/mine") == 1 && s.c.story().count("weapon/pistol") == 0);
+        rig::Rig level;
+        level.assets.map = what.map;
+        game::GameOptions o;
+        o.story = &c->story();
+        CHECK(level.start("", o));
+        level.run(0.5);
+        // On each way by which the app saves: by the game's own wish and when it is left alone,
+        CHECK(c->save(*level.game, s.error) && all() == before);
+        CHECK(c->write(c->pack(*level.game), s.error) && all() == before);
+        // to a place that the player picks,
+        for (int slot = 0; slot < kSaveSlots; ++slot) {
+            c->setSaveFile(slotFile(s.folder.path, slot));
+            CHECK(c->saveFile().empty() && c->save(*level.game, s.error) && c->write(c->pack(*level.game), s.error) && all() == before);
+        }
+        // and on the way to another level.
+        if (!c->story().leaving()) c->story().visiting() ? c->story().endVisit() : c->story().goTo("game/else", "");
+        c->leave(*level.game);
+        CHECK(c->write(c->pack(), s.error) && all() == before && !c->keeps());
+    }
+    // The game itself goes on where it was.
+    CHECK(s.c.saveFile() == slotFile(s.folder.path, 1) && s.c.resume(s.error) && s.c.story().count("thing/mine") == 1);
+    CHECK(s.c.write(s.c.story().save(4000), s.error) && !(all() == before));
+}
 
 TEST(the_last_saves_of_each_level_are_kept) {
     Saver s;
@@ -538,12 +597,80 @@ TEST(the_version_is_at_the_top_of_the_help) {
     CHECK(m.rows()[0].detail == "Copied");
 }
 
+TEST(feedback_says_what_is_needed_and_not_who) {
+    FeedbackFacts f;
+    f.words = "The door stays shut";
+    f.about = "Version 1, iPhone15,2, iOS 26.0";
+    f.log = "  1.0  Loading\n  2.0  /private/var/mobile/Shared/Ann Example's Mac/RAGE/base/game.pages cannot be read\n";
+    f.missing = {"virtualtextures/pit.pages"};
+    f.settings.invertLook = true;
+    const std::string t = feedbackText(f);
+    const auto has = [&](const char* s) { return t.find(s) != std::string::npos; };
+    CHECK(has("The door stays shut") && has("iPhone15,2") && has("Place: no level") && has("virtualtextures/pit.pages") && has("  1.0  Loading\n"));
+    CHECK(has("…/game.pages cannot be read") && !has("Ann") && !has("/private"));
+    CHECK(has("Settings: ") && !has("as usual"));
+    f.settings = {}, f.words = {}, f.place = "A town";
+    CHECK(feedbackText(f).find("Settings: as usual") != std::string::npos && feedbackText(f).find("(nothing written)") != std::string::npos && feedbackText(f).find("Place: A town") != std::string::npos);
+}
+
+TEST(somebody_new_finds_out_what_to_do) {
+    Menu m;
+    MenuFacts f;
+    f.device = "iPad";
+    m.open(f, {});
+    press(m, "Getting started");
+    CHECK(m.page() == MenuPage::Guide && m.rows().size() > 10);
+    bool named = false;
+    for (const MenuRow& r : m.rows()) {
+        named |= r.detail.find("iPad") != std::string::npos;
+        CHECK(r.detail.find("iPhone") == std::string::npos && r.title.find("iPhone") == std::string::npos);
+    }
+    CHECK(named);
+    m.open(playing(), {}, MenuPage::Help);
+    CHECK(press(m, "Send feedback").kind == Do::Feedback);
+}
+
+TEST(something_can_be_tried_beside_the_game) {
+    MenuFacts f = playing();
+    f.tryOuts = {{"A race", "Three laps", ""}, {"A show", "Rounds", "virtualtextures/show.pages"}};
+    Menu m;
+    m.open(f, {});
+    press(m, "Try something");
+    CHECK(m.page() == MenuPage::TryOut && !m.rows()[1].enabled && m.rows()[1].detail.find("show.pages") != std::string::npos);
+    CHECK(press(m, "A show").kind == Do::None);
+    const MenuCommand c = press(m, "A race");
+    CHECK(c.kind == Do::TryOut && c.number == 0);
+    // In a fight: what was done since the last save would be gone, so that is asked.
+    f.canSave = false;
+    m.open(f, {}, MenuPage::TryOut);
+    CHECK(press(m, "A race").kind == Do::None && m.page() == MenuPage::Confirm);
+    CHECK(press(m, "Leave").kind == Do::TryOut);
+    // While something is tried there is nothing to save, and a way back to the game that was played last.
+    f.campaign = false, f.trying = true;
+    m.open(f, {});
+    for (const MenuRow& r : m.rows()) CHECK(r.title != "Save now" && r.title != "Go back to the last save" && r.title != "Start the mission over");
+    const MenuCommand back = press(m, "Back to my game");
+    CHECK(back.kind == Do::Continue && back.slot == 2 && back.earlier == -1);
+    m.open(f, {});
+    CHECK(press(m, "Start over").kind == Do::Restart);
+    for (const char* const slot : {"Slot 1", "Slot 3"}) {
+        m.open(f, {}, MenuPage::Slots);
+        press(m, slot);
+        for (const MenuRow& r : m.rows()) CHECK(r.title != "Save the game here");
+    }
+    // Before any game was begun there is none to go back to.
+    f.slots = {};
+    m.open(f, {});
+    for (const MenuRow& r : m.rows()) CHECK(r.title != "Back to my game");
+}
+
 TEST(everything_can_be_reached_with_a_controller) {
     // From every page, by the direction keys alone, each row gets the focus.
     for (const MenuPage page : {MenuPage::Game, MenuPage::Jobs, MenuPage::Map, MenuPage::Things, MenuPage::Settings, MenuPage::Controls, MenuPage::Sound, MenuPage::Picture, MenuPage::Difficulty,
-                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::Help, MenuPage::Credits, MenuPage::Achievements}) {
+                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::TryOut, MenuPage::Help, MenuPage::Guide, MenuPage::Credits, MenuPage::Achievements}) {
         Menu m;
         MenuFacts f = playing();
+        f.tryOuts = {{"A race", "Three laps", ""}, {"A show", "Rounds", "virtualtextures/show.pages"}};
         f.feats = {{"First", "Do it", 1, 1, true}, {"Second", "Do it ten times", 4, 10, false}};
         f.credits = {{"Made by", ""}, {"Work", "Somebody\nAnother"}, {"Thanks", "All"}};
         m.open(f, {}, page);

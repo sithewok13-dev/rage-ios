@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cerrno>
 #include <cstdarg>
 #include <cstdio>
@@ -78,7 +79,7 @@ std::string hidden(std::string s) {
         for (size_t at; (at = s.find(options_.hide)) != std::string::npos;) s.replace(at, options_.hide.size(), "~");
     for (char& c : s)
         if (uint8_t(c) < 32) c = ' ';
-    return s;
+    return withoutPlaces(std::move(s));
 }
 
 const char* signalName(int s) {
@@ -260,6 +261,20 @@ Previous judge(State s) {
 }
 
 }  // namespace
+
+std::string withoutPlaces(std::string s) {
+    const auto starts = [&](size_t i) {
+        if (s.compare(i, 7, "file://") == 0) return true;
+        return s[i] == '/' && i + 1 < s.size() && s[i + 1] != ' ' && s[i + 1] != '/' && (i == 0 || !(std::isalnum(uint8_t(s[i - 1])) || std::strchr("~._-/)", s[i - 1])));
+    };
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (!starts(i)) continue;
+        const size_t last = s.rfind('/');
+        if (last > i) s.replace(i, last - i, "…");
+        break;
+    }
+    return s;
+}
 
 bool open(const Options& o, Previous& previous) {
     previous = Previous();

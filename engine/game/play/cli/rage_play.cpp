@@ -42,6 +42,7 @@ const char* kUsage =
     "usage: rage_play GAMEDIR LEVEL [options] COMMAND...\n"
     "  LEVEL is an id such as sp:game/wasteland1/ghost_hideout, or for the campaign \"new\", \"continue\"\n"
     "  or \"step:NAME\", a point of the story as listed by rage_steps; \"step:ark\" is the very beginning\n"
+    "  or \"try:NAME\", what \"Try something\" in the app starts: race, clock, show, cards. It never saves\n"
     "options\n"
     "  --save FILE    of the campaign (default: nothing is saved)\n"
     "  --out DIR      where pictures go (default .)\n"
@@ -264,7 +265,9 @@ public:
     size_t memory = 0;  // see LoadOptions::memoryBudget
 
     // The campaign: the level is the one it is in.
-    std::unique_ptr<Campaign> campaign;
+    std::shared_ptr<Campaign> campaign;
+    TryOutWatch tryWatch;  // of "try:NAME"
+    bool tryOver = false;
     size_t saves = 0;
     double slowestSave = 0;
     int deaths = 0, rises = 0;
@@ -419,6 +422,7 @@ public:
         if (alive && !game->playerAlive()) fell(), lies = true;
         if (lies && (game->playerAlive() || !game->rising())) (game->playerAlive() ? rises : deaths) += 1, lies = false;
         std::string error;
+        if (campaign && !campaign->keeps() && tryWatch.step(*game) && !tryOver) tryOver = true, std::printf("%8.2f  what was tried is over\n", game->seconds());
         if (campaign && game->takeSaveWish() && !save(error)) std::printf("FAILED to save: %s\n", error.c_str());
         if (sound) {
             sound->update(1.0f / kTicksPerSecond, *game);
@@ -684,8 +688,15 @@ int main(int argc, char** argv) {
     for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "shotof" || c == "shotcar";
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     std::string error;
-    if (const bool step = s.level.compare(0, 5, "step:") == 0; step || s.level == "new" || s.level == "continue") {
-        s.campaign = std::make_unique<Campaign>();
+    if (s.level.compare(0, 4, "try:") == 0) {
+        // As from the menu of the app: beside the game in the save file, which stays as it is.
+        Campaign own;
+        if (!own.open(s.gameDir, saveFile, error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+        if (!(s.campaign = own.trying(s.level.substr(4), s.options.seed))) return std::fprintf(stderr, "no such thing to try\n"), 1;
+        s.tryWatch = TryOutWatch(*findTryOut(s.campaign->tried()));
+        s.campaign->setSaveFile(saveFile);
+    } else if (const bool step = s.level.compare(0, 5, "step:") == 0; step || s.level == "new" || s.level == "continue") {
+        s.campaign = std::make_shared<Campaign>();
         if (!s.campaign->open(s.gameDir, saveFile, error) || (s.level == "continue" && !s.campaign->resume(error))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
         if (step && !s.campaign->startAt(s.level.substr(5))) return std::fprintf(stderr, "no such step\n"), 1;
     }

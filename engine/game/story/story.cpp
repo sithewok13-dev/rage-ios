@@ -172,6 +172,16 @@ void Story::leave(World& world) {
         levels_[map_] = world.saveState();
         layers_ = world.nextLayers();
     }
+    arrive();
+}
+
+bool Story::goThere() {
+    if (!next_ || visit_ || trip_) return false;
+    arrive();
+    return true;
+}
+
+void Story::arrive() {
     visit_ = std::exchange(visitNext_, std::nullopt), settled_ = false;
     if (visit_)
         for (auto l = visit_->layers.begin(); l != visit_->layers.end();) l = layers_.insert(*l).second ? std::next(l) : visit_->layers.erase(l);
@@ -632,15 +642,19 @@ std::string Story::noteOf(const std::string& job) const {
     return newest;
 }
 
-const Field* Story::silentOf(const std::string& job) const {
-    const Field* d = !job.empty() && jobs_.state(job) == JobState::Accepted ? decls_.find("job", job) : nullptr;
-    return d && d->text("edit.jobType") == "JOBTYPE_OPTIONAL_POSTED" && d->list("edit.jobNoteInfo.acceptJobNotes").empty() && !d->names("edit.acceptedMiniMapTravelEnt").empty() ? d : nullptr;
-}
-
 std::string Story::personOf(const std::string& job) const {
     const JobState s = jobs_.state(job);
     const Field* d = s == JobState::Accepted || s == JobState::ReadyToTurnIn ? decls_.find("job", job) : nullptr;
-    return d && noteOf(job).empty() ? d->text("edit.completeNPCName") : "";
+    if (!d || !noteOf(job).empty() || silentOf(job)) return "";
+    // What asks for more than a talk is to be done first.
+    const std::vector<const Field*> asks = d->list("edit.completion");
+    const bool talk = !asks.empty() && std::all_of(asks.begin(), asks.end(), [](const Field* c) { return c->text("completion") == "JOBCOMPLETE_JUSTDISPLAY"; });
+    return talk || s == JobState::ReadyToTurnIn ? d->text("edit.completeNPCName") : "";
+}
+
+const Field* Story::silentOf(const std::string& job) const {
+    const Field* d = !job.empty() && jobs_.state(job) == JobState::Accepted ? decls_.find("job", job) : nullptr;
+    return d && d->text("edit.jobType") == "JOBTYPE_OPTIONAL_POSTED" && d->list("edit.jobNoteInfo.acceptJobNotes").empty() && !d->names("edit.acceptedMiniMapTravelEnt").empty() ? d : nullptr;
 }
 
 void Story::follow(const std::string& job) {
@@ -817,6 +831,14 @@ Objective Story::objective(World& world) {
     };
     if (!aside.empty() && here(aside) && !here(newest)) newest = aside;
     if (const std::string picked = noteOf(followed()); !picked.empty()) newest = picked;
+    // One without a note that the player picked: to where it is, or out of here.
+    else if (const Field* job = silentOf(followed())) {
+        o.job = followed();
+        for (const Field* c : job->list("edit.completion"))
+            if (o.noteKey.empty()) o.noteKey = c->text("triggerMessage");
+        if (!firstOf(*job, "edit.acceptedMiniMapTravelEnt") && !isOpenCountry(map_)) there(wayOut(world, isOpenCountry));
+        return o;
+    }
     // One without a note, that the player picked: to whoever it names, or to where he is to be found.
     if (const std::string picked = followed(), who = personOf(picked); !who.empty()) {
         o.job = picked, o.personKey = who;
@@ -826,14 +848,6 @@ Objective Story::objective(World& world) {
         if (firstOf(job, "edit.acceptedMiniMapTravelEnt")) return o;
         if (!isOpenCountry(map_) && !job.names("edit.acceptedMiniMapTravelEnt").empty() && there(wayOut(world, isOpenCountry))) return o;
         o = {};
-    }
-    // One without a note that the player picked: to where it is, or out of here.
-    if (const Field* job = noteOf(followed()).empty() ? silentOf(followed()) : nullptr) {
-        o.job = followed();
-        for (const Field* c : job->list("edit.completion"))
-            if (o.noteKey.empty()) o.noteKey = c->text("triggerMessage");
-        if (!firstOf(*job, "edit.acceptedMiniMapTravelEnt") && !isOpenCountry(map_)) there(wayOut(world, isOpenCountry));
-        return o;
     }
     if (newest.empty()) {
         if (background(true) || quietly(true)) return o;

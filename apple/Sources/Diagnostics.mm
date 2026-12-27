@@ -6,6 +6,7 @@
 
 #include <atomic>
 
+#include "engine/game/app/app_name.h"
 #include "engine/render/run_log.h"
 
 using namespace rage;
@@ -58,18 +59,21 @@ NSString* deviceModel() {
     return [NSString stringWithFormat:@"Version %@ (%@), %@", info[@"CFBundleShortVersionString"], info[@"CFBundleVersion"], info[@"RageBuilt"]];
 }
 
++ (NSString*)about {
+    NSProcessInfo* process = NSProcessInfo.processInfo;
+    return [NSString stringWithFormat:@"%@, %@, iOS %@, %llu MB of memory", self.version, deviceModel(), process.operatingSystemVersionString,
+                                      process.physicalMemory >> 20];
+}
+
 + (void)start {
     NSFileManager* files = NSFileManager.defaultManager;
     NSURL* support = [files URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
     [files createDirectoryAtURL:support withIntermediateDirectories:YES attributes:nil error:nil];
     [files createDirectoryAtURL:self.logFile.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
-    NSProcessInfo* process = NSProcessInfo.processInfo;
-
     runlog::Options o;
     o.logFile = self.logFile.fileSystemRepresentation;
     o.stateFile = [support URLByAppendingPathComponent:@"run.state"].fileSystemRepresentation;
-    o.about = [NSString stringWithFormat:@"%@, %@, iOS %@, %llu MB of memory", self.version, deviceModel(), process.operatingSystemVersionString,
-                                         process.physicalMemory >> 20].UTF8String;
+    o.about = self.about.UTF8String;
     o.hide = NSHomeDirectory().UTF8String;
     o.other = nameException;
     runlog::open(o, previous_);
@@ -98,13 +102,15 @@ NSString* deviceModel() {
     return previous_.bad();
 }
 
-+ (void)shareFrom:(UIViewController*)controller source:(UIView*)source {
-    if (controller.presentedViewController) return;
-    // A copy with the version at the top; below it, each run says its own.
-    NSURL* file = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:self.logFile.lastPathComponent];
-    NSMutableData* log = [[[self.version stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding] mutableCopy];
-    if (NSData* all = [NSData dataWithContentsOfURL:self.logFile]) [log appendData:all];
-    if (![log writeToURL:file atomically:YES]) file = self.logFile;
++ (NSString*)log {
+    NSData* all = [NSData dataWithContentsOfURL:self.logFile];
+    // Its older half may have been cut off in the middle of a letter.
+    return all ? [NSString stringWithUTF8String:std::string(static_cast<const char*>(all.bytes), all.length).c_str()] ?: [[NSString alloc] initWithData:all encoding:NSISOLatin1StringEncoding] : nil;
+}
+
++ (void)share:(NSString*)text from:(UIViewController*)controller source:(UIView*)source {
+    NSURL* file = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:[@(app::kAppName) stringByAppendingString:@" feedback.txt"]];
+    if (![text writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:nil]) file = self.logFile;
     UIActivityViewController* share = [[UIActivityViewController alloc] initWithActivityItems:@[ file ] applicationActivities:nil];
     share.popoverPresentationController.sourceView = source;  // iPad
     share.popoverPresentationController.sourceRect = source.bounds;

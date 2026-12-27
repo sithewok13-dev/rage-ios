@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cmath>
 
+#include "engine/game/app/app_name.h"
+#include "engine/game/app/guide.h"
+
 namespace rage::app {
 namespace {
 
@@ -111,7 +114,7 @@ void Menu::build() {
     const auto add = [this](MenuRow r) { rows_.push_back(std::move(r)); };
     switch (place.page) {
     case MenuPage::Game: {
-        title_ = facts_.playing ? (facts_.place.empty() ? "Paused" : facts_.place) : "Rage";
+        title_ = facts_.playing ? (facts_.place.empty() ? "Paused" : facts_.place) : kAppName;
         const int latest = latestSlot(facts_.slots, facts_.lastSlot);
         if (facts_.playing) {
             add(action("Resume", Do::Resume));
@@ -124,7 +127,7 @@ void Menu::build() {
         if (facts_.race) {
             add(action("Start the race over", Do::RaceAgain));
             add(action("Leave the race", Do::LeaveRace));
-            rows_.back().ask = "Leave the race?\nYou go back to where you took the entry.", rows_.back().answer = "Leave";
+            rows_.back().ask = facts_.trying ? "Leave the race?" : "Leave the race?\nYou go back to where you took the entry.", rows_.back().answer = "Leave";
         }
         if (facts_.campaign) {
             add(action("Save now", Do::SaveNow, facts_.canSave ? "In " + slotName(facts_.slot) + ". The game also saves by itself." : "Not in a fight, in the air or in the middle of something."));
@@ -137,6 +140,12 @@ void Menu::build() {
                 add(opens("Go back further", MenuPage::Slot, {}, facts_.slot));
                 rows_.back().detail = "If you are stuck: earlier saves of this game";
             }
+        } else if (facts_.trying) {
+            if (!facts_.race) add(action("Start over", Do::Restart));
+            if (latest >= 0 && facts_.story) {
+                add(action("Back to my game", Do::Continue, slotName(latest) + ": " + facts_.slotTitle[size_t(latest)]));
+                rows_.back().command.slot = latest;
+            }
         } else if (facts_.mission) {
             add(action("Start the mission over", Do::Restart));
             rows_.back().ask = "Start the mission over?", rows_.back().answer = "Start over";
@@ -146,10 +155,18 @@ void Menu::build() {
             rows_.back().primary = !facts_.playing && latest < 0;
             add(opens("Saved games", MenuPage::Slots));
         }
+        if (!facts_.tryOuts.empty()) {
+            add(opens("Try something", MenuPage::TryOut));
+            rows_.back().detail = "A race, a show, a game of cards. Your saved games stay as they are";
+        }
         if (!facts_.levels.empty()) add(opens("Choose a level", MenuPage::Levels));
         if (facts_.placesMissing > 0 && (!facts_.campaign || facts_.canSave))
             add(action("Copy more of the game", Do::CopyMore, (facts_.placesMissing == 1 ? "One place is" : std::to_string(facts_.placesMissing) + " places are") + " not on this device yet"));
-        if (facts_.levels.empty()) add(action("Add your game files", Do::CheckFiles, "How to get them onto this device"));
+        if (facts_.levels.empty()) {
+            add(action("Add your game files", Do::CheckFiles, "Choose the folder, or look for it again"));
+            add(opens("Getting started", MenuPage::Guide));
+            rows_.back().detail = "What you need and how to get it onto this device";
+        }
         if (!facts_.feats.empty()) {
             const auto done = std::count_if(facts_.feats.begin(), facts_.feats.end(), [](const MenuFacts::Feat& f) { return f.done; });
             MenuRow r = opens("Achievements", MenuPage::Achievements);
@@ -159,7 +176,7 @@ void Menu::build() {
         add(opens("Help and log", MenuPage::Help));
         if (!facts_.notice.empty()) {
             add(text(facts_.notice));
-            add(action("Share the log", Do::ShareLog));
+            add(action("Send feedback", Do::Feedback));
         }
         if (!facts_.storyProblem.empty()) add(text("Files", facts_.storyProblem));
         break;
@@ -328,6 +345,17 @@ void Menu::build() {
         add(action("Test level (built in)", Do::TestLevel));
         break;
     }
+    case MenuPage::TryOut:
+        title_ = "Try something";
+        for (size_t i = 0; i < facts_.tryOuts.size(); ++i) {
+            const MenuFacts::TryOut& t = facts_.tryOuts[i];
+            add(action(t.title, Do::TryOut, t.missing.empty() ? t.text : "Not on this device yet. Its file is " + t.missing));
+            rows_.back().command.number = int(i), rows_.back().enabled = t.missing.empty();
+            // What cannot be saved now would be lost.
+            if (facts_.campaign && !facts_.canSave) rows_.back().ask = "Leave your game?\nIt cannot be saved right now. You can go back to its last save.", rows_.back().answer = "Leave";
+        }
+        add(text("", facts_.campaign ? "Your game is saved first. Nothing that happens here is kept, and “Back to my game” in the menu leads back." : "Nothing that happens here is kept. Your saved games stay as they are."));
+        break;
     case MenuPage::Achievements: {
         title_ = "Achievements";
         const auto row = [&](const MenuFacts::Feat& f) {
@@ -352,13 +380,20 @@ void Menu::build() {
             if (who.empty()) add(heading(what));
             else add(text(what, who));
         break;
+    case MenuPage::Guide:
+        title_ = "Getting started";
+        for (const GuidePart& p : gettingStarted(facts_.device))
+            if (p.text.empty()) add(heading(p.title));
+            else add(text(p.title, p.text));
+        break;
     case MenuPage::Help: {
         title_ = "Help and log";
         if (!facts_.version.empty()) add(action(facts_.version, Do::CopyVersion, facts_.copied ? "Copied" : "Tap to copy"));
+        add(opens("Getting started", MenuPage::Guide));
+        add(action("Send feedback", Do::Feedback, "Puts what you write, the version, the place and the log into one file. You choose where it goes."));
         MenuRow m = action("Show measurements", Do::Measurements, "Frame times, memory and draws, over the picture");
         m.on = facts_.measurements;
         add(std::move(m));
-        add(action("Share the log", Do::ShareLog, "A small text file about how the app ran. Nothing personal."));
         add(action("Check the files again", Do::CheckFiles));
         rows_.back().enabled = !facts_.playing;
         if (!facts_.credits.empty()) add(opens("Credits", MenuPage::Credits));
