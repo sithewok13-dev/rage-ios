@@ -120,7 +120,7 @@ private:
     void lead(Game& g, const Stop (&stops)[N]) {
         std::vector<ContestWay::Place> places;
         for (const Stop& s : stops)
-            if (const Entity* e = job_.empty() ? nullptr : g.world().find(s.name)) places.push_back({e->origin, s.rounds});
+            if (const Entity* e = job_.empty() ? nullptr : g.world().find(s.name)) places.push_back({e->origin, s.rounds, e->className == "idTrigger" ? e->clipBounds : Aabb()});
         way_.set(std::move(places));
     }
     // Away from the middle of what hit him, or toward what it points at.

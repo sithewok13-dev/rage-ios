@@ -399,6 +399,23 @@ TEST(a_note_without_a_place_may_be_about_one_that_is_known) {
     CHECK(r.story.objective(*r.world).entity == r.world->find("game_target_jobs_givenote_usestil_2")->id);
 }
 
+// The way out for this errand lies at the far end, as the stairs have fallen in. Not for who has come in again by them.
+TEST(by_the_far_way_out_only_from_that_side) {
+    const auto door = [](const char* name, float x, const char* to) { return entity(name, "idVolume_ShowGui_Leveltransition", at(x, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } targets = { num = 1; item[0] = \"" + to + "\"; }"); };
+    const auto level = [](const char* name, const char* map) { return entity(name, "idTarget_LevelTransition", "mapName = \"" + std::string(map) + "\";"); };
+    const std::string note = "jobnote/wl1/wspr/rdata/r_return";
+    for (const bool far : {true, false}) {
+        Rig r(door("front", far ? 3000.0f : 300.0f, "out") + door("volume_showgui_leveltransition_dc_streets", far ? 300.0f : 3000.0f, "on") + level("out", "game/wasteland1/wasteland1") + level("on", "game/wasteland1/deadcity1"));
+        r.files["jobnotes/" + note] = "{ edit = { jobDeclReference = \"jobs/extra\"; } }";
+        r.files["job/jobs/extra"] = "{ edit = { } }";
+        CHECK(r.enter());
+        r.world->applyJob("jobs/extra", JobState::Accepted), r.world->applyJob("jobs/extra", JobState::ReadyToTurnIn);
+        r.world->jobs().giveNote(note);
+        const Entity* to = r.world->get(r.story.objective(*r.world).entity);
+        CHECK(to && to->name == (far ? "volume_showgui_leveltransition_dc_streets" : "front"));
+    }
+}
+
 TEST(what_brings_the_next_note_when_it_is_taken_is_where_the_arrow_leads) {
     Rig r(entity("case", "idProp_Moveable", at(700, 0) + "inventoryDecl = \"inventory/papers\"; targets = { num = 1; item[0] = \"relay\"; }") + entity("relay", "idTarget_Count", at(100, 0) + "targets = { num = 1; item[0] = \"second\"; }") +
           entity("second", "idTarget_GiveJobNote", at(800, 0) + "jobNote = \"note/second\";"));

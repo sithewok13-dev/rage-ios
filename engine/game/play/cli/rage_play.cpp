@@ -105,7 +105,7 @@ const char* kUsage =
     "  shotof ENTITY NAME [ANGLE DISTANCE]   the same, of somebody; degrees from its front\n"
     "  sweep NAME [EVERY [FIRST COUNT]]   pictures from all over the floor and roads, one place each EVERY units, as NAME_0001_a.png\n"
     "                              and so on: the two widest views and the closest wall; from the FIRST place on\n"
-    "  answer yes|no               to the offer of a job\n"
+    "  answer yes|no|story               to the offer of a job\n"
     "  agree                       yes, if there is an offer\n"
     "  visit INTERACTION [SECONDS] the bot walks up to whoever has it, until it can talk to them\n"
     "  talk [SECONDS]              use whoever is in front until there is an offer or nothing more to say\n"
@@ -842,7 +842,9 @@ int main(int argc, char** argv) {
         const HudState h = s.game->hud();
         if (h.way && !h.wayName.empty() && s.game->car() && s.game->car()->vehicle.canEnter(s.game->playerFeet())) return true;
         const std::vector<Vec3>& line = s.game->guide().line();
-        return !line.empty() && s.bot->arrived(line.back(), s.game->hud().prompt.compare(0, 8, "Talk to ") == 0 ? 170 : 90);
+        // In the arena it leads through triggers as thin as a curtain.
+        const float near = s.campaign->map().find("bash_tv") != std::string::npos ? 20 : h.prompt.compare(0, 8, "Talk to ") == 0 ? 170 : 90;
+        return !line.empty() && s.bot->arrived(line.back(), near);
     };
 
     const auto storeOf = [&](const Objective& o) {
@@ -1507,7 +1509,11 @@ int main(int argc, char** argv) {
             todo.insert(todo.begin() + std::ptrdiff_t(at), more.begin(), more.end());
         } else if (c == "answer") {
             if (!s.game->people() || !s.game->people()->offer()) fail("answer: nobody asks");
-            press(word() == "yes" ? &GameInput::accept : &GameInput::decline);
+            // "story": yes to the main story only.
+            const std::string how = word();
+            const auto* const asks = s.game->people() ? s.game->people()->offer() : nullptr;
+            const Field* const job = asks && how == "story" ? s.game->assets().decls->find("job", asks->job) : nullptr;
+            press(how == "yes" || (job && job->text("edit.jobType") == "JOBTYPE_REQUIRED") ? &GameInput::accept : &GameInput::decline);
         } else if (c == "agree") {
             if (s.game->people() && s.game->people()->offer()) press(&GameInput::accept);
         } else if (c == "talk") {
@@ -1814,7 +1820,7 @@ int main(int argc, char** argv) {
             // Another one drives, that well (1 is as good as the others), for so many seconds or until the end.
             Race* race = Race::of(*s.game);
             if (!race || race->racers().empty()) {
-                fail(c + ": there is none");
+                fail(c + ": there is none"), number(0), number(0);
                 continue;
             }
             if (c == "race") {

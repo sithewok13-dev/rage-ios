@@ -1083,7 +1083,12 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
     if (!job) return o;
     const bool ready = jobs_.state(o.job) == JobState::ReadyToTurnIn;
     for (const auto& [of, where] : kWhere)
-        if (const Entity* e = sameName(of, newest) ? world.find(where) : nullptr; e && e->present() && there(e)) return o;
+        if (const Entity* e = sameName(of, newest) ? world.find(where) : nullptr; e && e->present()) {
+            // Unless he has come in again by the front door, and has that behind him: from there, too, nothing leads to the other.
+            const Entity *front = e->className == "idVolume_ShowGui_Leveltransition" ? wayOut(world, isOpenCountry) : nullptr, *p = world.get(world.player());
+            if (front && p && length(front->origin - p->origin) < length(e->origin - p->origin) && there(front)) return o;
+            if (there(e)) return o;
+        }
     if (firstOf(*job, ready ? "edit.readyToTurnInMiniMapCompletionEnt" : "edit.acceptedMiniMapTravelEnt")) return beside(), o;
 
     const std::set<std::string> maps = mapsOf(*job);  // it is about these
