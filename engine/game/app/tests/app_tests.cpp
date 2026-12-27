@@ -9,6 +9,7 @@
 #include "engine/game/app/first_start.h"
 #include "engine/game/app/area_map.h"
 #include "engine/game/app/haptics.h"
+#include "engine/game/app/news.h"
 #include "engine/game/app/loading.h"
 #include "engine/formats/rage_level.h"
 #include "engine/game/app/menu_facts.h"
@@ -569,7 +570,7 @@ TEST(what_was_not_copied_can_be_copied_later) {
     for (const MenuRow& r : m.rows()) CHECK(r.title != "Copy more of the game");
     f.levels = {"Well", "Town"};
     f.notHere = {{"Well", "virtualtextures/well.pages", "game/wasteland1/well", true, true}, {"Subway Town", "virtualtextures/subway_town.pages", "game/wasteland2/subway_town"},
-                 {"A part of Town", "virtualtextures/a_terrain.pages", "", false, false, false, "That part is grey"}};
+                 {"A part of Town", "virtualtextures/a_terrain.pages", "", false, false, false, "That part is gray"}};
     m.update(f);
     CHECK(m.rows()[size_t(find(m, "Copy more of the game"))].detail.find("2 places are") == 0);
     f.notHere[1].wanted = true;
@@ -777,6 +778,35 @@ TEST(a_display_that_can_do_more_offers_more) {
     CHECK(m.rows()[0].value == "120");
 }
 
+TEST(news_are_short_and_told_once) {
+    CHECK(!news().empty() && !newsKey().empty());
+    for (size_t i = 0; i < news().size(); ++i) {
+        const News& n = news()[i];
+        CHECK(!n.date.empty() && !n.lines.empty() && n.lines.size() <= 5);
+        CHECK(i == 0 || (n.build > 0 && (i == 1 || n.build < news()[i - 1].build)));
+        for (const std::string& line : n.lines) CHECK(line.size() < 120 && line.back() == '.');
+    }
+    const auto told = [](const Menu& m) { return std::any_of(m.rows().begin(), m.rows().end(), [](const MenuRow& r) { return r.title == "New in this version"; }); };
+    Menu m;
+    MenuFacts f;
+    m.open(f, {});
+    CHECK(!told(m));
+    f.news = true;
+    m.open(f, {});
+    CHECK(told(m) && press(m, "New in this version").kind == Do::NewsRead && m.page() == MenuPage::News);
+    f.news = false;
+    m.update(f);
+    CHECK(m.page() == MenuPage::News);
+    m.key(MenuKey::Back);
+    CHECK(m.page() == MenuPage::Game && !told(m));
+    // Not in the middle of a game, but always with the help.
+    f = playing(), f.news = true;
+    m.open(f, {});
+    CHECK(!told(m));
+    m.open(f, {}, MenuPage::Help);
+    CHECK(told(m));
+}
+
 TEST(the_version_is_at_the_top_of_the_help) {
     Menu m;
     MenuFacts f = playing();
@@ -861,7 +891,7 @@ TEST(something_can_be_tried_beside_the_game) {
 TEST(everything_can_be_reached_with_a_controller) {
     // From every page, by the direction keys alone, each row gets the focus.
     for (const MenuPage page : {MenuPage::Game, MenuPage::Jobs, MenuPage::Map, MenuPage::Things, MenuPage::Settings, MenuPage::Controls, MenuPage::Sound, MenuPage::Picture, MenuPage::Difficulty,
-                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::TryOut, MenuPage::Help, MenuPage::Guide, MenuPage::Credits, MenuPage::Achievements}) {
+                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::TryOut, MenuPage::Help, MenuPage::Guide, MenuPage::News, MenuPage::Credits, MenuPage::Achievements}) {
         Menu m;
         MenuFacts f = playing();
         f.tryOuts = {{"A race", "Three laps", ""}, {"A show", "Rounds", "virtualtextures/show.pages"}};

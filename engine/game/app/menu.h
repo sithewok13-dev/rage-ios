@@ -20,7 +20,7 @@ namespace rage::app {
 enum class MenuPage : uint8_t {
     Game, Jobs, Map, Things, Settings,           // these have a tab
     Controls, Sound, Picture, Difficulty,        // of the settings
-    Slots, Slot, NewGame, NewDifficulty, Levels, TryOut, Help, Guide, Credits, Achievements, NotHere, Confirm,
+    Slots, Slot, NewGame, NewDifficulty, Levels, TryOut, Help, Guide, News, Credits, Achievements, NotHere, Confirm,
 };
 
 // What is asked of the app. The menu stays open unless it says so.
@@ -46,6 +46,7 @@ struct MenuCommand {
         Feedback, Measurements,
         CheckFiles,   // look again for the game's files
         CopyVersion,
+        NewsRead,     // the page of them was opened
         CopyMore,     // from the game's folder: `notHere`
     };
     Kind kind = Kind::None;
@@ -117,6 +118,7 @@ struct MenuFacts {
     std::string device = "iPhone";  // what the player calls it
     std::string version;     // of the app
     bool copied = false;     // that was just copied
+    bool news = false;       // the newest of news.h was not read yet
 };
 
 struct MenuRow {
