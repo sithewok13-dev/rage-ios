@@ -362,7 +362,9 @@ bool readCourse(World& level, const RaceDef& def, RaceCourse& out, std::string& 
         for (const RaceCourse::Gate& g : out.gates) out.stops.push_back(g.at);
     }
     out.paths = racePaths(level, def.layers);
-    out.line = findLap(out.paths, out.stops, 0, rally);
+    out.line = findLap(out.paths, out.stops, 0, rally), out.twice = rally;
+    // To a flag and back again.
+    if (out.line.empty()) out.line = findLap(out.paths, out.stops, 0, true), out.twice = true;
     if (out.line.empty()) return error = race + ": the " + std::to_string(out.paths.size()) + " paths make no lap past " + std::to_string(out.stops.size()) + " stops", false;
     // The points of a rally may lie along a road that is driven up and down again.
     float so_far = 0;
@@ -380,7 +382,7 @@ bool readCourse(World& level, const RaceDef& def, RaceCourse& out, std::string& 
     for (const Field* r : f.list("racerInfo"))
         if (const Entity* e = level.find(r->text("startInfo"))) {
             const Vec3 facing = e->axis.x;
-            const Vec3 ahead = rally ? facing : out.line.at(out.line.project(e->origin)).ahead;
+            const Vec3 ahead = out.twice ? facing : out.line.at(out.line.project(e->origin)).ahead;
             out.starts.push_back({e->id, e->origin, std::atan2(ahead.y, ahead.x)});
         }
     if (out.starts.empty()) return error = race + ": no place to start", false;

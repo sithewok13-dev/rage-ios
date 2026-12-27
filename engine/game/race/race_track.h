@@ -69,6 +69,7 @@ struct RaceCourse {
     std::vector<Start> starts;
     std::vector<RacePath> paths;
     RaceLine line;
+    bool twice = false;  // the line may lead up and down the same road
     EntityId lights[3] = {kNoEntity, kNoEntity, kNoEntity};  // red, yellow, green
     float difficulty = 1;
     std::string beep, lastBeep, introMusic, music, endSound, announcer;

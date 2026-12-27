@@ -10,6 +10,7 @@ namespace rage::game {
 namespace {
 
 const char* const kGarage = "garage";
+const char* const kStart = "start race";
 
 // The camera of a town's garage, set off by whoever walks to it. Who comes into the town by car starts there too; that
 // must not open it.
@@ -25,11 +26,18 @@ private:
     uint64_t since_ = 0;
 };
 
+// A job sends the player straight to the start.
+class StartRace : public EntityLogic {
+public:
+    void activate(World& world, Entity& self, EntityId by) override { world.emit(Event::Type::Signal, self.id, by, kStart); }
+};
+
 class PaddockPart : public GamePart {
 public:
     const char* name() const override { return "paddock"; }
     void classes(World& w) override {
         w.registerClass("idTownGarageCamera", [] { return std::make_unique<GarageLogic>(); });
+        w.registerClass("idTarget_StartRace", [] { return std::make_unique<StartRace>(); });
     }
 
     void step(Game& g, const GameInput&) override {
@@ -57,6 +65,7 @@ public:
 
     void event(Game& g, const Event& e) override {
         if (e.type == Event::Type::Died && e.entity == g.world().player()) return screen_.reset();
+        if (e.type == Event::Type::Signal && e.text == kStart) return begin(g, e.entity);
         if (e.type != Event::Type::Signal || e.text != kGarage || !g.story() || g.story()->leaving() || screen_ || g.screen()) return;
         const Entity* self = g.world().get(e.entity);
         if (!self) return;
@@ -80,6 +89,25 @@ private:
         for (const Entity& e : g.world().entities())
             if (e.className == "idPlayerStart" && from && (!best || lengthSq(e.origin - from->origin) < lengthSq(best->origin - from->origin))) best = &e;
         return best ? best->name : "";
+    }
+    // Whatever is missing is told, and the job is given back: it can be taken again.
+    void begin(Game& g, EntityId target) {
+        const Entity* self = g.world().get(target);
+        if (!self || !g.story() || g.story()->leaving() || g.story()->visiting()) return;
+        DeclLibrary& decls = *g.assets().decls;
+        RaceDef race;
+        std::string why;
+        if (!readRace(decls, self->fields.text("raceDecl"), race)) why = "This race cannot be run now";
+        else if (why = g.noWayTo(race.map); why.empty()) {
+            const std::string home = race.homeMap.empty() ? g.world().map() : race.homeMap;
+            const std::string spot = race.homeSpot.empty() ? spotNear(g, target) : race.homeSpot;
+            if (race.ownVehicle && !raceKey(decls, *g.story(), race.vehicleClass, race.key)) why = race.vehicleClass == 2 ? "You need a buggy for this" : "You need a better car for this";
+            else if (!enterRace(decls, *g.story(), race, uint32_t(g.rng()()), home, spot)) why = "This race cannot be run now";
+        }
+        if (why.empty()) return g.log("a job begins the race " + race.name);
+        g.log("no race: " + why);
+        g.tell(why);
+        for (const std::string& job : race.during) g.world().applyJob(job, JobState::Failed);
     }
     void open(Game& g, std::unique_ptr<Screen> s) {
         screen_ = std::move(s);

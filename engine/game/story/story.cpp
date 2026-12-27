@@ -391,6 +391,8 @@ void Story::raceOver(const std::string& race, int place, World* world) {
         if (const std::string item = r->text("inventoryDecl"); kind.empty() && !item.empty() && count(item) == 0) reward("JOBREWARD_ITEM", item, 1, true);
         const JobState to = kind == "RACE_PRIZE_GIVE_JOB" ? JobState::Accepted : kind == "RACE_PRIZE_READYTOTURNIN_JOB" ? JobState::ReadyToTurnIn : kind == "RACE_PRIZE_FAIL_JOB" ? JobState::Failed : JobState::None;
         if (to == JobState::None) continue;
+        // Once it is won, losing it for fun changes nothing.
+        if (to == JobState::Failed && jobs_.state(r->text("jobDecl")) != JobState::Accepted) continue;
         if (world)
             world->applyJob(r->text("jobDecl"), to);
         else

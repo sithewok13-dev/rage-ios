@@ -30,6 +30,10 @@ struct RaceDef {
     int certificates[3] = {0, 0, 0};
     std::string certificate, token;  // what those are; the token counts all there ever were
     std::vector<std::string> needs;  // jobs that must be completed
+    std::vector<std::string> during;  // jobs that must be going on: these begin it, no list has it
+    int laps = 3;                      // the data only names other numbers
+    std::string key;                   // only with the vehicle of this one, if not empty
+    std::string homeMap, homeSpot;     // where one comes back to, if they say so
     struct Prize {
         std::string item, job;
     };
@@ -44,6 +48,8 @@ struct RaceDef {
 };
 bool readRace(DeclLibrary& decls, const std::string& name, RaceDef& out);
 
+constexpr int kNoPlace = 100;  // for whoever does not come to the finish
+
 struct RaceCircuit {
     std::string name;     // a string id
     std::string token;    // a thing one must have had so many of
@@ -57,7 +63,7 @@ bool readCircuit(DeclLibrary& decls, const std::string& name, RaceCircuit& out);
 struct RaceKey {
     std::string key, vehicle;
 };
-std::optional<RaceKey> raceKey(DeclLibrary& decls, const Story& story, int vehicleClass);
+std::optional<RaceKey> raceKey(DeclLibrary& decls, const Story& story, int vehicleClass, const std::string& only = {});
 
 // One line of the list of races.
 struct RaceEntry {
