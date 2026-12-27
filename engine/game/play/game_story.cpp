@@ -650,7 +650,10 @@ void Game::findWay() {
         if (opener && Openers::isBomb(*world_, *opener)) wayBomb_ = opener->id, wayBombGate_ = shotAt == kNoEntity ? wayDoor_ : shotAt;
         // A core is shot, often from this side of the very field that it feeds: to where it can be seen from, and once
         // it can, straight at it.
-        if (const Entity* rounds = opener && Openers::isTarget(*world_, *opener) ? world_->get(shotFor(*opener).lying) : nullptr) {
+        if (opener) keepCount();  // the gun in the hand counts its rounds itself
+        const Entity* rounds = opener && Openers::isTarget(*world_, *opener) ? world_->get(shotFor(*opener).lying) : nullptr;
+        if (!rounds && opener && !driving() && (Openers::shot(*opener) || Openers::isShot(*world_, *opener))) rounds = world_->get(lastRounds(*opener));
+        if (rounds) {
             // First what it is shot with.
             key = opener = rounds, wayOpener_ = rounds->id;
             way_ = wayTo_ = rounds->origin, plan();

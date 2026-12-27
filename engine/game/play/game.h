@@ -599,6 +599,8 @@ private:
     // What the player has to walk into to be put where a way leads on to the goal, if none does from here.
     const Entity* carriedTo(Vec3 goal);
     bool throughWall(const std::vector<Vec3>& line);
+    bool walksUpTo(Vec3 there, float& far);
+    EntityId lastRounds(const Entity& target);  // to shoot that with, if there is nothing else; see last_rounds.cpp
     std::optional<Vec3> viewOf(const Entity& core);  // the nearest place to go to where coreInView holds
     const Entity* openerOnTheWay(const Entity** which = nullptr, bool any = false) const;  // of a closed gate close by, on the way that is planned now; also a trigger, or somebody who has to die
     void wholeGates(std::vector<Aabb>& closed, const std::vector<Aabb>& all) const;
@@ -826,6 +828,7 @@ private:
     EntityId wayKey_ = kNoEntity, wayKeyFor_ = kNoEntity;  // to be fetched first, and what for
     EntityId leverOnTheWay(std::optional<Vec3>& onto) const;
     std::optional<Vec3> wayOnto_;
+    EntityId lastRounds_ = kNoEntity;
     EntityId viewFor_ = kNoEntity;  // see viewOf
     uint64_t viewSince_ = 0;
     std::optional<Vec3> viewFrom_;
