@@ -462,6 +462,7 @@ public:
     void speak(const std::string& sample, Vec3 at, uint64_t owner);  // one recording; empty: be quiet
     void hush(uint64_t owner);                                       // stops all of its sounds
     void music(const std::string& name, bool loop);                  // instead of what is playing; empty: none
+    void levelMusic(const std::string& name, bool loop);             // the same, by the script of the level, which sees to it from now on
     const std::string& music() const { return music_; }              // what goes on and on
     // A piece that is played once, or music of a part's own, is on or may be: the vehicle's has to wait.
     bool otherMusic() const { return world_->tick() < musicUntil_ || film_.running; }
@@ -798,6 +799,7 @@ private:
     float pace_ = 1;
     float slowed_ = 1;  // by that, besides pace_
     uint64_t musicUntil_ = 0;
+    bool scriptMusic_ = false;  // see levelMusic()
     GameInput tapped_;  // buttons pressed since the last step
     // Movers under way on their splines.
     struct Travel {

@@ -37,6 +37,7 @@ GradingTerms gradingTerms(const Grading& g, float brightest) {
         // round. The other way everything darker than 1 - b becomes one flat colour.
         t.burn[i] = (1 - g.screen[i]) / std::max(0.01f, g.burn[i]);
         t.burnOffset[i] = 1 - t.burn[i];
+        t.toe[i] = toeOf(t.burnOffset[i]);
         t.gain[i] = g.multiply[i] * g.brightness;
         t.bendGain[i] = bendOf(t.gain[i]);
     }
@@ -52,7 +53,9 @@ Vec3 applyGrading(Vec3 c, const GradingTerms& g) {
     const Vec3 u = one - c;
     c += c * u * (g.shadow * u + g.midtone + g.highlight * c);
     c = bent(c * g.dodge, g.bend);
-    c = vmax(c * g.burn + g.burnOffset, {});
+    c = c * g.burn + g.burnOffset;
+    const Vec3 below = vmax(one * kToeTo - c, {});
+    c = vmax(c + below - Vec3{below.x / (1 + below.x * g.toe.x), below.y / (1 + below.y * g.toe.y), below.z / (1 + below.z * g.toe.z)}, {});
     return vmax(bent(c * g.gain, g.bendGain), {});
 }
 
