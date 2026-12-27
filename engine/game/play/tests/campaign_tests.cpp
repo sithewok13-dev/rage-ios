@@ -680,6 +680,40 @@ TEST(who_wakes_up_far_from_the_vehicle_finds_it_near) {
     }
 }
 
+// He got out of it up on a rock, and slid down. A step up is no reason, and nor is it that he looks about nearby.
+TEST(a_vehicle_that_cannot_be_reached_comes_to_the_road) {
+    for (const float height : {600.0f, 12.0f}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-14000, -5000, -50}, {5000, 5000, 0}}, {{600, -500, 0}, {1600, 500, height}}}));
+        t.rig.assets.roads.build({{"road", {{{-300, 1200, 0}}, {{-5000, 1200, 0}}, {{-11000, 1200, 0}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(-11000, 1200, 0));
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.campaign.story().give(kKey, 1);
+        Vehicle& v = t.game().car()->vehicle;
+        t.game().placePlayer(v.position() + Vec3{0, 85, 0}, -kPi / 2);
+        t.press(&GameInput::use);
+        t.rig.run(1);
+        CHECK(t.game().driving());
+        t.press(&GameInput::use);
+        CHECK(!t.game().driving());
+        CHECK(v.moveTo({1000, 0, height}, 0));
+        t.game().placePlayer({300, 0, 0}, 0);
+        t.rig.run(5);
+        const Vec3 left = v.position();
+        CHECK(t.game().hud().wayName == "Your vehicle");
+        // He stands and looks.
+        t.rig.run(30);
+        CHECK(length(v.position() - left) < 50);
+        t.rig.run(25, forward());
+        const Vec3 car = v.position(), feet = t.game().playerFeet();
+        if (height > 100) CHECK(car.z < 100 && std::fabs(car.y - 1200) < 100 && length(car - feet) < 3000 && v.freeAhead());
+        else CHECK(length(car - left) < 100);
+    }
+}
+
 TEST(what_bars_the_way_during_a_fight_does_not_outlast_the_visit) {
     Trip t;
     const auto thing = [](const char* name, int y, const char* shape) { return entity(name, "idDynamicEntity", at(500, y, 0) + "solid = true; flags = { hide = true; } clipModelInfo = { clipModelName = \"" + std::string(shape) + "\"; }"); };

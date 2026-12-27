@@ -113,6 +113,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     AudioOutput* _testSound;
     BOOL _testSounding;
     int _testLosses;  // -1: not yet to come
+    uint32_t _testHeard;
     std::unique_ptr<LevelRegistry> _registry;
     std::vector<LevelRegistry::Entry> _levels;
     NSURL* _gameFolder;
@@ -326,11 +327,11 @@ UIImage* imageOf(const app::AreaMap& map) {
     if (!on || _testLosses >= 0) return;
     _testLosses = 0;
     __weak GameViewController* weak = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [weak loseTestSound]; });  // after two looks at the status
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [weak loseTestSound]; });
 }
 
 - (void)loseTestSound {
-    ++_testLosses;
+    ++_testLosses, _testHeard = _testMixer->rendered();
     [_testSound pretend:[NSUserDefaults.standardUserDefaults stringForKey:@"RageTestSound"]];
 }
 
@@ -1993,7 +1994,7 @@ static NSString* onePassVersion() {
         @"controller" : [self gamepad].controller.vendorName ?: @"",
         @"folderFound" : @(_gameFolder != nil),
         @"scale" : @([self pictureScale]), @"pagesWaiting" : @(s.pagesWaiting), @"sprites" : @(s.sprites),
-        @"sound" : _testSound ? @[ @(_testSound.running), @(_testMixer->rendered()), @(_testLosses) ] : @[],
+        @"sound" : _testSound ? @[ @(_testSound.running), @(_testMixer->rendered()), @(_testLosses), @(_testHeard) ] : @[],
         @"lastEnd" : [Diagnostics lastEnd] ?: @"",
         @"tried" : _level && _level->campaign ? str(_level->campaign->tried()) : @"", @"ownGame" : @([self ownGame]), @"loading" : @(_loading),
         @"playing" : @([self playing]), @"aiming" : @(_gameButtons.aiming), @"crouching" : @(_gameButtons.crouching),

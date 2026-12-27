@@ -217,6 +217,21 @@ TEST(a_way_round_that_is_tried_in_vain_is_given_up) {
     CHECK(!t.stuck() && !t.vain(corner, 1001));
 }
 
+TEST(who_runs_up_against_a_rock_cannot_reach_what_lies_on_it) {
+    const Vec3 car{1000, 0, 400}, on{1, 0, 0};
+    OutOfReach r;
+    int looks = 0;
+    while (looks < 100 && !r.look({600, 0, 0}, car, on)) ++looks;
+    CHECK(looks > 35 && looks < 45);
+    // Not who gets nearer, who stands, or who walks about elsewhere.
+    r.drop();
+    for (int i = 0; i < 60; ++i) CHECK(!r.look({-6000.0f + 100 * float(i), 0, 0}, car, on));
+    r.drop();
+    for (int i = 0; i < 100; ++i) CHECK(!r.look({600, 0, 0}, car, {}) && !r.look({600, 0, 0}, car, {-1, 0, 0}));
+    r.drop();
+    for (int i = 0; i < 100; ++i) CHECK(!r.look({i / 10 % 2 ? 600.0f : -1600.0f, 0, 0}, car, on));
+}
+
 TEST(an_arrow_that_points_to_and_fro_is_looked_for_afresh) {
     const Vec3 goal{5000, 0, 0};
     const auto times = [&](Vec3 stride, float swing, bool walks, int looks) {

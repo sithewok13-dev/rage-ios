@@ -20,15 +20,109 @@
     [_app launch];
 }
 
+// For whoever reads the results, next to the pictures. The workflow shows it.
+- (void)note:(NSString*)what {
+    NSLog(@"%@", what);
+    NSString* dir = NSProcessInfo.processInfo.environment[@"RAGE_SCREENSHOTS"];
+    if (!dir) return;
+    NSString* path = [dir stringByAppendingPathComponent:@"notes.txt"];
+    NSString* all = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil] ?: @"";
+    [[all stringByAppendingFormat:@"%@: %@\n", self.name, what] writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
+- (NSString*)stateOfTheApp {
+    switch (_app.state) {
+    case XCUIApplicationStateNotRunning: return @"has ended";
+    case XCUIApplicationStateRunningBackgroundSuspended: return @"is asleep in the background";
+    case XCUIApplicationStateRunningBackground: return @"is in the background";
+    case XCUIApplicationStateRunningForeground: return @"runs";
+    default: return @"is in an unknown state";
+    }
+}
+
+// What there was when something was not as it should be: whether the app runs, all that is on the screen, and a picture.
+- (void)recordIssue:(XCTIssue*)issue {
+    if (_app) {
+        [self note:[NSString stringWithFormat:@"FAILED, and the app %@: %@", [self stateOfTheApp], issue.compactDescription]];
+        if (NSString* dir = NSProcessInfo.processInfo.environment[@"RAGE_SCREENSHOTS"]) {
+            NSString* path = [dir stringByAppendingPathComponent:@"look-failed"];
+            [XCUIScreen.mainScreen.screenshot.PNGRepresentation writeToFile:[path stringByAppendingString:@".png"] atomically:YES];
+            if (_app.state == XCUIApplicationStateRunningForeground)
+                [_app.debugDescription writeToFile:[path stringByAppendingString:@".txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        }
+    }
+    [super recordIssue:issue];
+}
+
+// The menu has it while it is open, otherwise the corner of the screen. While a level loads nothing has it, and between
+// two looks the menu may have closed: so nil is no failure.
+- (NSDictionary*)statusNow {
+    for (NSString* name in @[ @"menu", @"hud" ]) {
+        XCUIElement* e = _app.staticTexts[name];
+        id<XCUIElementSnapshot> seen = e.exists ? [e snapshotWithError:nil] : nil;
+        NSData* json = [seen.value isKindOfClass:NSString.class] ? [(NSString*)seen.value dataUsingEncoding:NSUTF8StringEncoding] : nil;
+        id s = json.length ? [NSJSONSerialization JSONObjectWithData:json options:0 error:nil] : nil;
+        if ([s isKindOfClass:NSDictionary.class]) return s;
+    }
+    return nil;
+}
+
+// The machines that run this can be very slow, so whatever is waited for gets that long. It costs nothing when all is well.
+static const NSTimeInterval kPatience = 90;
+
+- (BOOL)within:(NSTimeInterval)seconds comes:(BOOL (^)(void))what {
+    NSDate* const begun = [NSDate date];
+    while (!what()) {
+        if (_app.state == XCUIApplicationStateNotRunning) return NO;
+        if (-begun.timeIntervalSinceNow > seconds) return NO;
+        [NSThread sleepForTimeInterval:0.3];
+    }
+    if (-begun.timeIntervalSinceNow > 15) [self note:[NSString stringWithFormat:@"slow: waited %.0f s", -begun.timeIntervalSinceNow]];
+    return YES;
+}
+
 - (NSDictionary*)status {
     [NSThread sleepForTimeInterval:1.2];  // the app refreshes it twice a second
-    XCUIElement* hud = _app.staticTexts[@"menu"].exists ? _app.staticTexts[@"menu"] : _app.staticTexts[@"hud"];
-    XCTAssertTrue([hud waitForExistenceWithTimeout:10]);
-    NSData* json = [(NSString*)hud.value dataUsingEncoding:NSUTF8StringEncoding];
-    NSDictionary* s = json ? [NSJSONSerialization JSONObjectWithData:json options:0 error:nil] : nil;
-    XCTAssertNotNil(s);
+    __block NSDictionary* s = nil;
+    const BOOL came = [self within:kPatience comes:^BOOL { return (s = [self statusNow]) != nil; }];
+    XCTAssertTrue(came, @"the app says nothing of its status, and it %@", [self stateOfTheApp]);
     NSLog(@"status %@", s);
     return s;
+}
+
+// Presses a button until what it is for has come. On a machine that is too busy a touch can get lost: then once more, and
+// that is written down, so that one that the app itself swallows is noticed, as it happens every time.
+- (void)press:(XCUIElement*)button until:(BOOL (^)(void))came {
+    XCTAssertTrue([button waitForExistenceWithTimeout:kPatience], @"%@", button);
+    NSString* const name = button.label;
+    [button tap];
+    if ([self within:20 comes:came]) return;
+    if (button.exists && button.isHittable && !came()) {
+        [self note:[NSString stringWithFormat:@"LOST TAP on \"%@\", pressing it again", name]];
+        [button tap];
+    }
+    XCTAssertTrue([self within:kPatience comes:came], @"\"%@\" was pressed, and nothing came of it; the app %@", name, [self stateOfTheApp]);
+}
+
+- (void)press:(XCUIElement*)button for:(XCUIElement*)next {
+    [self press:button until:^BOOL { return next.exists; }];
+}
+
+// One that is not there any more once it has done its work.
+- (void)pressAway:(XCUIElement*)button {
+    [self press:button until:^BOOL { return !button.exists; }];
+}
+
+- (void)openMenu {
+    [self press:_app.buttons[@"Pause"] for:_app.staticTexts[@"menu"]];
+}
+
+// Until the app is really in the background: while it is on its way there, the simulator may fail to end it.
+- (void)goHome {
+    [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome];
+    XCTAssertTrue([self within:kPatience comes:^BOOL {
+        return _app.state == XCUIApplicationStateRunningBackground || _app.state == XCUIApplicationStateRunningBackgroundSuspended;
+    }]);
 }
 
 - (void)screenshot:(NSString*)name {
@@ -75,9 +169,9 @@
 - (void)testPlayingWithTouches {
     [self launch:@[]];
     XCUIElement* start = _app.buttons[@"Explore the test level"];
-    XCTAssertTrue([start waitForExistenceWithTimeout:60]);
+    XCTAssertTrue([start waitForExistenceWithTimeout:kPatience]);
     XCTAssertTrue(_app.buttons[@"Check again"].exists);
-    [start tap];
+    [self pressAway:start];
 
     NSDictionary* s = [self status];
     XCTAssertEqualWithAccuracy([s[@"feet"][0] doubleValue], 2, 0.05);
@@ -101,8 +195,8 @@
     XCTAssertLessThan([s[@"pitch"] doubleValue], -0.1);
 
     // Fly up; the button swaps to its opposite.
-    [_app.buttons[@"Fly"] tap];
-    XCTAssertTrue([_app.buttons[@"Walk"] waitForExistenceWithTimeout:5]);
+    [self press:_app.buttons[@"Fly"] for:_app.buttons[@"Walk"]];
+    XCTAssertTrue([_app.buttons[@"Walk"] waitForExistenceWithTimeout:kPatience]);
     [_app.buttons[@"Up"] pressForDuration:0.3];
     s = [self status];
     XCTAssertTrue([s[@"flying"] boolValue]);
@@ -110,62 +204,61 @@
     [self screenshot:@"touch-flying"];
 
     // Back to walking: falls to the floor again.
-    [_app.buttons[@"Walk"] tap];
+    [self press:_app.buttons[@"Walk"] for:_app.buttons[@"Fly"]];
     s = [self status];
     XCTAssertTrue([s[@"grounded"] boolValue]);
 
     // The menu leads back to the instructions while there is no game folder.
-    [_app.buttons[@"Pause"] tap];
-    XCTAssertTrue([_app.buttons[@"Resume"] waitForExistenceWithTimeout:10]);
+    [self openMenu];
+    XCTAssertTrue([_app.buttons[@"Resume"] waitForExistenceWithTimeout:kPatience]);
     XCTAssertTrue([[self status][@"panel"] boolValue]);
     [self screenshot:@"menu"];
-    [_app.buttons[@"Resume"] tap];
+    [self pressAway:_app.buttons[@"Resume"]];
     XCTAssertFalse([[self status][@"panel"] boolValue]);
-    [_app.buttons[@"Pause"] tap];
-    [_app.buttons[@"Add your game files"] tap];
-    XCTAssertTrue([_app.buttons[@"Check again"] waitForExistenceWithTimeout:10]);
+    [self openMenu];
+    [self press:_app.buttons[@"Add your game files"] for:_app.buttons[@"Check again"]];
+    XCTAssertTrue([_app.buttons[@"Check again"] waitForExistenceWithTimeout:kPatience]);
     XCTAssertTrue(_app.staticTexts[@"Add your game files"].exists);
-    [_app.buttons[@"Explore the test level"] tap];
-    XCTAssertTrue([_app.buttons[@"Pause"] waitForExistenceWithTimeout:10]);
+    [self pressAway:_app.buttons[@"Explore the test level"]];
+    XCTAssertTrue([_app.buttons[@"Pause"] waitForExistenceWithTimeout:kPatience]);
 }
 
 // Through the pages of the menu, and settings that take effect.
 - (void)testMenuAndSettings {
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES" ]];
     XCUIElement* pause = _app.buttons[@"Pause"];
-    XCTAssertTrue([pause waitForExistenceWithTimeout:60]);
+    XCTAssertTrue([pause waitForExistenceWithTimeout:kPatience]);
     const CGFloat right = CGRectGetMidX(_app.buttons[@"Fire"].frame), all = _app.frame.size.width;
     XCTAssertGreaterThan(right, all / 2);
-    [pause tap];
+    [self openMenu];
     for (NSString* tab in @[ @"Jobs", @"Map", @"Inventory", @"Settings" ]) {
-        [_app.buttons[tab] tap];
-        XCTAssertEqualObjects([self status][@"menu"], tab);
+        [self press:_app.buttons[tab] until:^BOOL { return [[self statusNow][@"menu"] isEqual:tab]; }];
         [self screenshot:[@"menu-" stringByAppendingString:tab.lowercaseString]];
     }
-    [_app.buttons[@"Controls"] tap];
+    [self press:_app.buttons[@"Controls"] for:_app.sliders[@"Look speed"]];
     [self slide:@"Look speed" from:0.32 to:1];
     [self screenshot:@"menu-slider"];
     NSLog(@"slider status: %@ says %@", NSStringFromCGRect(_app.sliders[@"Look speed"].frame), _app.sliders[@"Look speed"].value);
     XCUIElement* left = _app.buttons[@"Left-handed"];
     for (int i = 0; i < 3 && !left.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
-    [left tap];
+    [self press:left until:^BOOL { return [[self statusNow][@"settings"] containsString:@"left_handed 100"]; }];
     NSString* settings = [self status][@"settings"];
     XCTAssertTrue([settings containsString:@"left_handed 100"], @"%@", settings);
     XCTAssertFalse([settings containsString:@"touch_speed 100\n"], @"%@", settings);
     [self screenshot:@"menu-controls"];
-    [_app.buttons[@"Back"] tap];
+    [self pressAway:_app.buttons[@"Back"]];
     XCTAssertEqualObjects([self status][@"menu"], @"Settings");
-    [_app.buttons[@"Resume the game"] tap];
+    [self pressAway:_app.buttons[@"Resume the game"]];
     XCTAssertFalse([[self status][@"panel"] boolValue]);
     XCTAssertLessThan(CGRectGetMidX(_app.buttons[@"Fire"].frame), all / 2);
     [self screenshot:@"left-handed"];
     // They are kept: put them back for the other tests.
-    [pause tap];
-    [_app.buttons[@"Settings"] tap];
-    [_app.buttons[@"Controls"] tap];
+    [self openMenu];
+    [self press:_app.buttons[@"Settings"] for:_app.buttons[@"Controls"]];
+    [self press:_app.buttons[@"Controls"] for:_app.sliders[@"Look speed"]];
     [self slide:@"Look speed" from:1 to:0.32];
     for (int i = 0; i < 3 && !left.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
-    [left tap];
+    [self press:left until:^BOOL { return [[self statusNow][@"settings"] containsString:@"left_handed 0"]; }];
     XCTAssertTrue([[self status][@"settings"] containsString:@"left_handed 0"]);
 }
 
@@ -173,7 +266,7 @@
 - (void)testMissionControls {
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES" ]];
     XCUIElement* fire = _app.buttons[@"Fire"];
-    XCTAssertTrue([fire waitForExistenceWithTimeout:60]);
+    XCTAssertTrue([fire waitForExistenceWithTimeout:kPatience]);
     XCTAssertTrue(_app.staticTexts[@"What the mission asks for"].exists);
     XCTAssertFalse(_app.buttons[@"Fly"].exists);
     for (NSString* name in @[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Pause", @"Next weapon", @"Throw Grenades", @"Next throwable", @"Next ammunition", @"Strike" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
@@ -223,7 +316,7 @@
     XCTAssertFalse(_app.buttons[@"Boost"].exists || _app.buttons[@"Accept"].exists);
     // All weapons at once; holding the button does not go on to the next one.
     [_app.buttons[@"Next weapon"] pressForDuration:0.8];
-    XCTAssertTrue([_app.buttons[@"Second weapon"] waitForExistenceWithTimeout:5]);
+    XCTAssertTrue([_app.buttons[@"Second weapon"] waitForExistenceWithTimeout:kPatience]);
     XCTAssertTrue(_app.buttons[@"First weapon"].isHittable && _app.buttons[@"Other rounds"].isHittable && _app.buttons[@"Bolts"].isHittable);
     [self screenshot:@"weapons"];
     [_app.buttons[@"Bolts"] tap];
@@ -234,7 +327,7 @@
 
 - (void)testDrivingControls {
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"drive" ]];
-    XCTAssertTrue([_app.buttons[@"Boost"] waitForExistenceWithTimeout:60]);
+    XCTAssertTrue([_app.buttons[@"Boost"] waitForExistenceWithTimeout:kPatience]);
     for (NSString* name in @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Heal", @"Use Grenades", @"Next throwable" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
     XCTAssertFalse(_app.buttons[@"Aim"].exists || _app.buttons[@"Reload"].exists);
     XCTAssertTrue(_app.staticTexts[@"64 km/h"].exists && _app.staticTexts[@"340 m"].exists);
@@ -258,7 +351,7 @@
         NSString* const look = left.boolValue ? @"look-left-" : @"look-";
         [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"drive" ]]];
         XCUIElement* hint = _app.staticTexts[@"hint"];
-        XCTAssertTrue([hint waitForExistenceWithTimeout:60]);
+        XCTAssertTrue([hint waitForExistenceWithTimeout:kPatience]);
         [self screenshot:[look stringByAppendingString:@"drive"]];
         for (NSString* name in driving) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
         XCTAssertEqual(CGRectGetMidX(_app.buttons[@"Fire"].frame) < CGRectGetMidX(_app.windows.firstMatch.frame), left.boolValue);
@@ -266,13 +359,13 @@
         [self checkClear:hint];
 
         [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"hint" ]]];
-        XCTAssertTrue([hint waitForExistenceWithTimeout:60]);
+        XCTAssertTrue([hint waitForExistenceWithTimeout:kPatience]);
         [self screenshot:[look stringByAppendingString:@"foot"]];
         [self checkClear:hint];
 
         [self launch:preview];
         XCUIElement* message = _app.staticTexts[@"message"];
-        XCTAssertTrue([message waitForExistenceWithTimeout:60]);
+        XCTAssertTrue([message waitForExistenceWithTimeout:kPatience]);
         [self screenshot:[look stringByAppendingString:@"message"]];
         [self checkClear:message];
         XCTAssertFalse(CGRectIntersectsRect(_app.staticTexts[@"title"].frame, _app.staticTexts[@"objective"].frame));
@@ -280,68 +373,72 @@
         if (distance.exists && distance.label.length) XCTAssertFalse(CGRectIntersectsRect(_app.staticTexts[@"title"].frame, distance.frame));
     }
 
-    [_app.buttons[@"Pause"] tap];
-    XCTAssertTrue([_app.buttons[@"Achievements"] waitForExistenceWithTimeout:20]);
+    [self openMenu];
+    XCTAssertTrue([_app.buttons[@"Achievements"] waitForExistenceWithTimeout:kPatience]);
     [self screenshot:@"look-menu"];
     XCUIElement* tryOut = [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Try something'"]].firstMatch;
     for (int i = 0; i < 3 && !tryOut.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
-    [tryOut tap];
+    [self pressAway:tryOut];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-try"];
-    [_app.buttons[@"Back"] tap];
-    [_app.buttons[@"Achievements"] tap];
+    [self pressAway:_app.buttons[@"Back"]];
+    [self press:_app.buttons[@"Achievements"] for:_app.buttons[@"Back"]];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-achievements"];
-    [_app.buttons[@"Back"] tap];
-    [_app.buttons[@"Settings"] tap];
-    [_app.buttons[@"Controls"] tap];
+    [self pressAway:_app.buttons[@"Back"]];
+    [self press:_app.buttons[@"Settings"] for:_app.buttons[@"Controls"]];
+    [self press:_app.buttons[@"Controls"] for:_app.sliders[@"Look speed"]];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-controls"];
-    [_app.buttons[@"Back"] tap];
-    [_app.buttons[@"Picture"] tap];
+    [self pressAway:_app.buttons[@"Back"]];
     XCUIElement* walls = _app.buttons[@"Skip what walls hide"];
-    XCTAssertTrue([walls waitForExistenceWithTimeout:10]);
+    [self press:_app.buttons[@"Picture"] for:walls];
+    [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-picture"];
-    for (int i = 0; i < 3 && !walls.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    // All of the row, not only its upper edge: as far up as a small screen lets it come.
+    const CGFloat below = CGRectGetMaxY(_app.windows.firstMatch.frame) - walls.frame.size.height / 2;
+    for (int i = 0; i < 3 && CGRectGetMaxY(walls.frame) > below; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.5) hold:0.2];
     XCTAssertTrue(walls.isHittable);
     [self screenshot:@"look-picture-walls"];
-    [_app.buttons[@"Back"] tap];
-    [_app.buttons[@"Game"] tap];
+    [self pressAway:_app.buttons[@"Back"]];
+    [self press:_app.buttons[@"Game"] for:_app.buttons[@"Achievements"]];
     XCUIElement* help = _app.buttons[@"Help and log"];
     for (int i = 0; i < 3 && !help.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
-    [help tap];
+    [self pressAway:help];
     XCUIElement* version = [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Version '"]].firstMatch;
-    XCTAssertTrue([version waitForExistenceWithTimeout:10]);
+    XCTAssertTrue([version waitForExistenceWithTimeout:kPatience]);
     [self screenshot:@"look-help"];
     [version tap];
-    [[_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Getting started'"]].firstMatch tap];
+    [self pressAway:[_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Getting started'"]].firstMatch];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-guide"];
     [self dragFrom:CGVectorMake(0.45, 0.85) to:CGVectorMake(0.45, 0.25) hold:0.2];
     [self screenshot:@"look-guide-2"];
-    [_app.buttons[@"Back"] tap];
-    [[_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Send feedback'"]].firstMatch tap];
+    XCUIElement* const feedback = [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Send feedback'"]].firstMatch;
+    [self press:_app.buttons[@"Back"] for:feedback];
     XCUIElement* where = _app.alerts.buttons[@"Next"];
-    XCTAssertTrue([where waitForExistenceWithTimeout:10] && where.isHittable && _app.alerts.buttons[@"Cancel"].isHittable);
+    [self press:feedback for:where];
+    XCTAssertTrue([where waitForExistenceWithTimeout:kPatience] && where.isHittable && _app.alerts.buttons[@"Cancel"].isHittable);
     [NSThread sleepForTimeInterval:1];  // the keyboard comes up
     [self screenshot:@"look-feedback"];
-    [_app.alerts.buttons[@"Cancel"] tap];
+    [self pressAway:_app.alerts.buttons[@"Cancel"]];
     XCUIElement* credits = _app.buttons[@"Credits"];
     for (int i = 0; i < 3 && !credits.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
-    [credits tap];
+    [self pressAway:credits];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-credits"];
 }
 
-// Whether the device asks the app for sound: what `rendered` says goes up.
+// "sound" of the status: whether it runs, how much the device has asked for, how often it was taken away, and how much it
+// had asked for before that.
 - (void)checkSounding:(NSString*)when {
-    NSArray* before = nil;
-    for (int i = 0; i < 20; ++i) {
-        NSArray* const now = [self status][@"sound"];
-        if (before && [now[0] boolValue] && [now[1] longLongValue] > [before[1] longLongValue]) return;
-        before = now;
-    }
-    XCTFail(@"no sound %@", when);
+    __block NSArray *first = nil, *now = nil;
+    const BOOL came = [self within:kPatience comes:^BOOL {
+        now = [self statusNow][@"sound"] ?: now;
+        if (!first) first = now;
+        return [now[0] boolValue] && [now[1] longLongValue] > [first[1] longLongValue];
+    }];
+    XCTAssertTrue(came, @"no sound %@: %@, then %@; the app %@", when, first, now, [self stateOfTheApp]);
 }
 
 // Whatever takes the sound away, it comes back; and the game waits if the player cannot have wanted that.
@@ -349,41 +446,40 @@
     NSDictionary<NSString*, NSNumber*>* const waits = @{@"call" : @YES, @"unplugged" : @YES, @"suspended" : @NO, @"reset" : @NO, @"stuck" : @NO};
     for (NSString* what in waits) {
         [self launch:@[ @"-RageAutoStart", @"YES", @"-RageTestSound", what ]];
-        XCTAssertTrue([_app.buttons[@"Pause"] waitForExistenceWithTimeout:60]);
-        [self checkSounding:[@"before " stringByAppendingString:what]];
-        NSDictionary* s = nil;
-        for (int i = 0; i < 20 && [s[@"sound"][2] intValue] < 1; ++i) s = [self status];
-        XCTAssertEqual([s[@"sound"][2] intValue], 1);
+        __block NSDictionary* s = nil;
+        XCTAssertTrue([self within:kPatience comes:^BOOL { return [(s = [self statusNow] ?: s)[@"sound"][2] intValue] == 1; }], @"%@: %@", what, s[@"sound"]);
+        XCTAssertGreaterThan([s[@"sound"][3] longLongValue], 0, @"no sound before %@", what);
         s = [self status];
         XCTAssertEqual([s[@"panel"] boolValue], waits[what].boolValue, @"%@", what);
         if (waits[what].boolValue) {
             XCTAssertFalse([s[@"sound"][0] boolValue], @"%@", what);
-            [_app.buttons[@"Resume"] tap];
+            [self pressAway:_app.buttons[@"Resume"]];
         }
         [self checkSounding:[@"after " stringByAppendingString:what]];
     }
     // Away and back.
-    [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome];
-    XCTAssertTrue([_app waitForState:XCUIApplicationStateRunningBackground timeout:20] || _app.state == XCUIApplicationStateRunningBackgroundSuspended);
+    [self goHome];
     [NSThread sleepForTimeInterval:3];
     [_app activate];
-    XCTAssertTrue([_app waitForState:XCUIApplicationStateRunningForeground timeout:20]);
+    XCTAssertTrue([_app waitForState:XCUIApplicationStateRunningForeground timeout:kPatience]);
     [self checkSounding:@"after a while away"];
 }
 
 - (XCUIElement*)rowOf:(NSString*)beginning {
     XCUIElement* row = [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH %@", beginning]].firstMatch;
-    XCTAssertTrue([row waitForExistenceWithTimeout:60], @"%@", beginning);
+    XCTAssertTrue([row waitForExistenceWithTimeout:kPatience], @"%@", beginning);
     for (int i = 0; i < 3 && !row.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
     return row;
 }
 
 // Until the app says so in its status.
 - (void)waitFor:(NSString*)what toBe:(id)value {
-    NSDictionary* s = nil;
-    for (int i = 0; i < 40; ++i)
-        if (s = [self status]; [s[what] isEqual:value] && ![s[@"loading"] boolValue]) return;
-    XCTFail(@"%@ is %@, not %@", what, s[what], value);
+    __block NSDictionary* s = nil;
+    const BOOL came = [self within:kPatience comes:^BOOL {
+        s = [self statusNow] ?: s;
+        return [s[what] isEqual:value] && ![s[@"loading"] boolValue];
+    }];
+    XCTAssertTrue(came, @"%@ is %@, not %@; the app %@", what, s[what], value, [self stateOfTheApp]);
 }
 
 // "Try something" in a made-up game, see tests/stand_in_game.h: beside a game of one's own, closed in the middle of it, and
@@ -393,53 +489,53 @@
     if (!game) return;
     NSArray* const start = @[ @"-RageTestGame", game ];
     [self launch:start];
-    [[self rowOf:@"New game"] tap];
-    [[self rowOf:@"Slot 1"] tap];
+    [self pressAway:[self rowOf:@"New game"]];
+    [self pressAway:[self rowOf:@"Slot 1"]];
     [[self rowOf:@"With the opening"] tap];
-    [[self rowOf:@"Gentle"] tap];
+    [self pressAway:[self rowOf:@"Gentle"]];
     [self waitFor:@"ownGame" toBe:@YES];
     [self waitFor:@"playing" toBe:@YES];
     NSString* const own = [self status][@"level"];
 
-    [_app.buttons[@"Pause"] tap];
-    [[self rowOf:@"Try something"] tap];
-    [[self rowOf:@"Mutant Bash TV"] tap];
+    [self openMenu];
+    [self pressAway:[self rowOf:@"Try something"]];
+    [self pressAway:[self rowOf:@"Mutant Bash TV"]];
     [self waitFor:@"tried" toBe:@"show"];
     [self waitFor:@"playing" toBe:@YES];
     XCTAssertNotEqualObjects([self status][@"level"], own);
-    [_app.buttons[@"Pause"] tap];
+    [self openMenu];
     [self rowOf:@"Back to my game"];
     [self screenshot:@"look-trying-menu"];
 
     // Away in the middle of it.
-    [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome];
+    [self goHome];
     [NSThread sleepForTimeInterval:1];
     [_app terminate];
     [self launch:start];
     XCUIElement* const on = [self rowOf:@"Continue"];
     [self screenshot:@"look-continue"];
-    [on tap];
+    [self pressAway:on];
     [self waitFor:@"ownGame" toBe:@YES];
     [self waitFor:@"playing" toBe:@YES];
     XCTAssertEqualObjects([self status][@"level"], own);
     [self screenshot:@"look-continued"];
 
     // To its end, twice, and back.
-    [_app.buttons[@"Pause"] tap];
-    [[self rowOf:@"Try something"] tap];
-    [[self rowOf:@"A race against the clock"] tap];
+    [self openMenu];
+    [self pressAway:[self rowOf:@"Try something"]];
+    [self pressAway:[self rowOf:@"A race against the clock"]];
     XCUIElement* const again = _app.buttons[@"Once more"];
     XCUIElement* const back = _app.buttons[@"Back to my game"];
-    XCTAssertTrue([again waitForExistenceWithTimeout:60]);
+    XCTAssertTrue([again waitForExistenceWithTimeout:kPatience]);
     XCTAssertTrue(again.isHittable && back.isHittable && _app.buttons[@"Something else"].isHittable);
     [self screenshot:@"look-try-over"];
-    [again tap];
+    [again tap];  // it is over at once, so the panel may be back before anyone has seen it gone
     [NSThread sleepForTimeInterval:3];
-    XCTAssertTrue([again waitForExistenceWithTimeout:60]);
-    [_app.buttons[@"Something else"] tap];
-    [[self rowOf:@"A race against the clock"] tap];
-    XCTAssertTrue([back waitForExistenceWithTimeout:60]);
-    [back tap];
+    XCTAssertTrue([again waitForExistenceWithTimeout:kPatience]);
+    [self pressAway:_app.buttons[@"Something else"]];
+    [self pressAway:[self rowOf:@"A race against the clock"]];
+    XCTAssertTrue([back waitForExistenceWithTimeout:kPatience]);
+    [self pressAway:back];
     [self waitFor:@"ownGame" toBe:@YES];
     [self waitFor:@"playing" toBe:@YES];
     XCTAssertEqualObjects([self status][@"level"], own);
@@ -449,7 +545,7 @@
 - (void)testDefibrillator {
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"rise" ]];
     XCUIElement* message = _app.staticTexts[@"message"];
-    XCTAssertTrue([message waitForExistenceWithTimeout:60]);
+    XCTAssertTrue([message waitForExistenceWithTimeout:kPatience]);
     XCTAssertTrue([message.label hasPrefix:@"Swipe"]);
     XCTAssertFalse(_app.buttons[@"Fire"].exists || _app.buttons[@"Aim"].exists || _app.buttons[@"Jump"].exists);
     [self screenshot:@"defibrillator"];
@@ -469,12 +565,12 @@
 - (void)testConversation {
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"talk" ]];
     XCUIElement* speech = _app.staticTexts[@"speech"];
-    XCTAssertTrue([speech waitForExistenceWithTimeout:60]);
+    XCTAssertTrue([speech waitForExistenceWithTimeout:kPatience]);
     XCTAssertTrue([speech.label hasPrefix:@"Somebody: "]);
     [self screenshot:@"conversation"];
 
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"offer" ]];
-    XCTAssertTrue([_app.buttons[@"Accept"] waitForExistenceWithTimeout:60]);
+    XCTAssertTrue([_app.buttons[@"Accept"] waitForExistenceWithTimeout:kPatience]);
     XCTAssertTrue(_app.buttons[@"Accept"].isHittable && _app.buttons[@"Decline"].isHittable);
     XCTAssertTrue(_app.staticTexts[@"Name of the job"].exists);
     XCTAssertFalse(_app.buttons[@"Fire"].exists);
@@ -492,69 +588,60 @@
 - (void)testTheFolderOfTheGame {
     [self launch:@[]];
     XCUIElement* choose = _app.buttons[@"Choose the game's folder"];
-    XCTAssertTrue([choose waitForExistenceWithTimeout:60]);
-    [choose tap];
+    XCTAssertTrue([choose waitForExistenceWithTimeout:kPatience]);
     XCUIElement* cancel = _app.buttons[@"Cancel"];
-    XCTAssertTrue([cancel waitForExistenceWithTimeout:60]);
+    [self press:choose for:cancel];
     [self screenshot:@"folder-picker"];
-    [cancel tap];
-    XCTAssertTrue([choose waitForExistenceWithTimeout:20]);
+    [self press:cancel for:choose];
 
     NSString* game = NSProcessInfo.processInfo.environment[@"RAGE_STAND_IN"];
     if (!game) return;
     // Not a game.
     [self launch:@[ @"-RageTestFolder", [game stringByAppendingPathComponent:@"virtualtextures"] ]];
-    XCTAssertTrue([choose waitForExistenceWithTimeout:60]);
-    [choose tap];
-    XCTAssertTrue([_app.buttons[@"Choose another folder"] waitForExistenceWithTimeout:20]);
+    XCTAssertTrue([choose waitForExistenceWithTimeout:kPatience]);
+    [self press:choose for:_app.buttons[@"Choose another folder"]];
     [self screenshot:@"folder-wrong"];
 
     // One that is inside the game.
     [self launch:@[ @"-RageTestFolder", [game stringByAppendingPathComponent:@"base"] ]];
-    XCTAssertTrue([choose waitForExistenceWithTimeout:60]);
-    [choose tap];
-    XCTAssertTrue([_app.buttons[@"Choose another folder"] waitForExistenceWithTimeout:20]);
+    XCTAssertTrue([choose waitForExistenceWithTimeout:kPatience]);
+    [self press:choose for:_app.buttons[@"Choose another folder"]];
 
     // The device is full.
     XCUIElement* const first = _app.buttons[@"Only the first part"];
     XCUIElement* const later = _app.buttons[@"Not now"];
     [self launch:@[ @"-RageTestFolder", game, @"-RageTestRoom", @"1000" ]];
-    XCTAssertTrue([choose waitForExistenceWithTimeout:60]);
-    [choose tap];
-    XCTAssertTrue([_app.buttons[@"Look again"] waitForExistenceWithTimeout:20]);
+    XCTAssertTrue([choose waitForExistenceWithTimeout:kPatience]);
+    [self press:choose for:_app.buttons[@"Look again"]];
     XCTAssertTrue(!first.exists && !_app.buttons[@"Copy everything"].exists && later.isHittable);
     [self screenshot:@"copy-no-room"];
 
     // The drive is pulled out half way, and the app is opened again without it being asked for.
     [self launch:@[ @"-RageTestFolder", game, @"-RageTestBreak", @"YES" ]];
-    XCTAssertTrue([choose waitForExistenceWithTimeout:60]);
-    [choose tap];
-    XCTAssertTrue([first waitForExistenceWithTimeout:20]);
+    XCTAssertTrue([choose waitForExistenceWithTimeout:kPatience]);
+    [self press:choose for:first];
     XCTAssertTrue(_app.buttons[@"Copy everything"].isHittable && first.isHittable && later.isHittable);
     [self screenshot:@"copy-offer"];
-    [first tap];
-    XCTAssertTrue([_app.buttons[@"Try again"] waitForExistenceWithTimeout:20]);
+    [self press:first for:_app.buttons[@"Try again"]];
     [self screenshot:@"copy-broken-off"];
     [self launch:@[]];
     XCUIElement* const on = _app.buttons[@"Go on"];
-    XCTAssertTrue([on waitForExistenceWithTimeout:60]);
+    XCTAssertTrue([on waitForExistenceWithTimeout:kPatience]);
     [self screenshot:@"copy-go-on"];
-    [on tap];
-    XCTAssertTrue([first waitForExistenceWithTimeout:20]);
-    [first tap];
-    XCTAssertTrue([first waitForNonExistenceWithTimeout:20]);
+    [self pressAway:on];
+    XCTAssertTrue([first waitForExistenceWithTimeout:kPatience]);
+    [self pressAway:first];
     [NSThread sleepForTimeInterval:3];
     [self screenshot:@"copied"];
 
     // The end of what was copied: the way on is the same folder again.
     [self launch:@[ @"-RageTestFolder", game, @"-RageTestNotHere", @"virtualtextures/pit.pages" ]];
-    XCTAssertTrue([choose waitForExistenceWithTimeout:60]);
-    XCTAssertTrue([_app.staticTexts[@"This place is not here yet"] waitForExistenceWithTimeout:20]);
+    XCTAssertTrue([choose waitForExistenceWithTimeout:kPatience]);
+    XCTAssertTrue([_app.staticTexts[@"This place is not here yet"] waitForExistenceWithTimeout:kPatience]);
     [NSThread sleepForTimeInterval:2];  // and it stays
     XCTAssertTrue(_app.staticTexts[@"This place is not here yet"].exists);
     [self screenshot:@"not-here-yet"];
-    [choose tap];
-    XCTAssertTrue([_app.buttons[@"Copy the rest"] waitForExistenceWithTimeout:20]);
+    [self press:choose for:_app.buttons[@"Copy the rest"]];
     XCTAssertTrue(!first.exists);
     [self screenshot:@"copy-the-rest"];
     [later tap];

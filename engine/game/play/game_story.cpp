@@ -93,6 +93,9 @@ constexpr float kApart = 24;              // of the places around it that are tr
 constexpr int kAround = 8;                // so many to each side
 constexpr float kDetour = 1.15f;          // the known way is so much longer: is there nothing between him and the goal?
 constexpr float kNoDrive = 2500;          // nor to one that is closer in a straight line, however the road winds
+constexpr float kRolls = 30;                 // a vehicle that moves so fast does not lie there
+constexpr float kHitLately = 5;              // seconds
+constexpr float kNoCamp = 1200;              // from where somebody hostile stands, for a vehicle that is brought
 constexpr float kCarFar = 4000, kCarNear = 1500;  // from the player: the vehicle left behind, and one that waits here
 constexpr float kRoadNear = 900;  // so near a vehicle that got caught is put on it
 constexpr uint8_t kPlayerState = 1, kCarState = 2, kLevelState = 1;  // versions
@@ -1905,7 +1908,8 @@ bool Game::openGround() const {
 // Out of a trailer or round a rock first, see way_out.h. False if there is no need or no way.
 // Everything that was found out while the player went about here, and that a saved game does not hold either.
 void Game::watchArrow() {
-    if (!wayKnown_ || driving() || climbing_) return sway_.drop();
+    if (!wayKnown_ || driving() || climbing_) return sway_.drop(), noCar_.drop(), void(missed_ = 0);
+    missCar();
     if (!sway_.look(motion_.feet, way_, wayForPlace_, length(wish_) > 0.3f)) return;
     log("the arrow points to and fro: looks afresh");
     staysShut_.forget(), floorWay_.clear(), guide_.clear();
@@ -1913,6 +1917,29 @@ void Game::watchArrow() {
     wayDoor_ = wayBlocked_ = wayKey_ = wayNoCar_ = kNoEntity;
     wayShort_ = wayNone_ = false;
     wayOut_.clear(), outSearch_.drop(), tries_.drop(), searchOut_ = 0;
+}
+
+bool Game::foughtHere() const {
+    if (sinceHurt_ < kHitLately) return true;
+    return std::any_of(bandits_.begin(), bandits_.end(), [&](const auto& b) {
+        const Entity* const e = b->dead() || !b->threatens() ? nullptr : world_->get(b->entity());
+        return e && e->present() && length(b->feet() - motion_.feet) < kCarNear;
+    });
+}
+
+void Game::missCar() {
+    if (!wayToCar_ || !car_) return noCar_.drop(), void(missed_ = 0);
+    const Vehicle& v = car_->vehicle;
+    if (v.canEnter(motion_.feet) || v.canTurnOver(motion_.feet)) return noCar_.drop(), void(missed_ = 0);
+    if (length(v.velocity()) > kRolls) return noCar_.drop();
+    if (foughtHere() || !noCar_.look(motion_.feet, v.position(), wish_)) return;
+    // Where the floor leads up to it he may only have looked about here. But then not twice.
+    NavScratch scratch;
+    NavPath path;
+    NavOptions how;
+    how.maxDrop = 320;
+    const bool leads = !assets_.nav.empty() && assets_.nav.findPath(motion_.feet, v.position(), how, scratch, path) && path.complete && !path.points.empty() && v.canEnter(path.points.back().position);
+    if (++missed_ > 1 || !leads) fetchCar(true);
 }
 
 bool Game::leaveShed() {
@@ -2197,28 +2224,34 @@ bool Game::lend(const std::string& vehicle, Vec3 at, float yaw) {
     return true;
 }
 
-// Who fell a long way from it might never get back to it: gates shut, and the road is long.
-void Game::fetchCar() {
+// Who fell a long way from it might never get back to it: gates shut, and the road is long. Nor does anybody who got out of
+// it up on a steep rock.
+void Game::fetchCar(bool anyway) {
     if (!car_ || driving() || assets_.roads.empty() || onFootHere()) return;
     if (!car_->started || (!car_->kind->key.empty() && inventory_.count(car_->kind->key) == 0)) return;  // not his yet
     Vehicle& v = car_->vehicle;
     const auto flat = [&](Vec3 a) { return std::hypot(a.x - motion_.feet.x, a.y - motion_.feet.y); };
-    if (flat(v.position()) < kCarFar) return;
+    if (!anyway && flat(v.position()) < kCarFar) return;
     Vec3 to = v.position();
     if (options_.story)
         if (const Objective o = options_.story->objective(*world_); o.hasPlace) to = o.place;
     solids_->near(motion_.feet, 2000, car_->ground.placed);
     const std::vector<RoadPoint> way = assets_.roads.route(motion_.feet, to);
     const Vec3 eye = motion_.feet + Vec3{0, 0, 60};
-    for (size_t i = 0; i + 1 < way.size() && flat(way[i].position) < 1500; ++i) {
+    for (size_t i = 0; i + 1 < way.size() && flat(way[i].position) < (anyway ? 3000 : 1500); ++i) {
         const Vec3 at = way[i].position, d = way[i + 1].position - at;
         if (std::fabs(at.z - motion_.feet.z) > 300 || std::hypot(d.x, d.y) < 10) continue;
         TraceHit hit;
         EntityId what = kNoEntity;
         if (solids_->trace(eye, at + Vec3{0, 0, 60}, kContentsSolid | kContentsPlayerClip | kContentsVehicleClip, hit, &what) && what != kNoEntity) break;
+        if (anyway && std::any_of(bandits_.begin(), bandits_.end(), [&](const auto& b) {
+                const Entity* const e = b->dead() || b->friendly() ? nullptr : world_->get(b->entity());
+                return e && e->present() && length(b->feet() - at) < kNoCamp;
+            })) continue;
         float z = at.z;
         if (flat(at) < 200 || !floorAt(at + Vec3{0, 0, 60}, z) || !v.moveTo({at.x, at.y, z}, std::atan2(d.y, d.x))) continue;
         v.beginHere();
+        if (anyway) news_.push_back({"", "Your vehicle was out of reach. It is on the road nearby now.", 6}), missed_ = 0;
         return log("the vehicle is brought near");
     }
 }
