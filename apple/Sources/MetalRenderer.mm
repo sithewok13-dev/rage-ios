@@ -224,9 +224,9 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
             if (!r->fadePipelines_[0] || !r->glowPipelines_[0] || (r->thrownPipelines_[1] && !r->thrownPipelines_[0]))
                 r->onePassFailure_ = describe(e, "the pipelines cannot be made");
         }
-    } else if (passes == Passes::TestFail) {
+    } else if (passes == Passes::TestFail || passes == Passes::TestLate) {
         // Something that can be drawn in one pass anywhere.
-        r->testFail_ = true;
+        r->testFail_ = passes == Passes::TestFail, r->testLate_ = passes == Passes::TestLate;
         r->fadePipelines_[0] = r->pipelines_[int(AlphaMode::Blend)][0][0], r->glowPipelines_[0] = r->spritePipeline_;
     } else {
         r->onePassFailure_ = "not tried";
@@ -1271,6 +1271,7 @@ void MetalRenderer::finish(id<MTLCommandBuffer> cmd, const std::shared_ptr<GpuSc
     auto shared = shared_;
     auto keep = scene;  // the GPU may still be reading it when the app switches levels
     const bool first = scene && !twoPasses_ && !shared->onePassWorked, pretend = testFail_;
+    const bool later = scene && !twoPasses_ && shared->onePassWorked, pretendLater = testLate_;
     const bool screen = screenUsed_ && !shared->screenWorked;
     screenUsed_ = false;
     [cmd addCompletedHandler:^(id<MTLCommandBuffer> c) {
@@ -1281,6 +1282,13 @@ void MetalRenderer::finish(id<MTLCommandBuffer> cmd, const std::shared_ptr<GpuSc
             shared->onePassError = "as asked for a test", shared->onePassFailed = true;
         } else if (first && c.status == MTLCommandBufferStatusCompleted) {
             shared->onePassWorked = true;
+        }
+        // Two passes need more memory still, so they are no help when that ran out.
+        const bool failed = c.status == MTLCommandBufferStatusError && c.error.code != MTLCommandBufferErrorNotPermitted && c.error.code != MTLCommandBufferErrorOutOfMemory;
+        if (later && !shared->onePassLate && (failed || pretendLater)) {
+            std::lock_guard<std::mutex> l(shared->lock);
+            shared->onePassError = failed ? describe(c.error, "GPU error") : "as asked for a test";
+            shared->onePassLate = true;
         }
         if (screen && c.status == MTLCommandBufferStatusCompleted) shared->screenWorked = true;
         if (c.status == MTLCommandBufferStatusError) {
@@ -1304,6 +1312,12 @@ void MetalRenderer::finish(id<MTLCommandBuffer> cmd, const std::shared_ptr<GpuSc
 std::string MetalRenderer::lastGpuError() {
     std::lock_guard<std::mutex> l(shared_->lock);
     return shared_->error;
+}
+
+std::string MetalRenderer::onePassLateError() const {
+    if (!shared_->onePassLate) return {};
+    std::lock_guard<std::mutex> l(shared_->lock);
+    return shared_->onePassError;
 }
 
 void MetalRenderer::checkFirstFrame() {

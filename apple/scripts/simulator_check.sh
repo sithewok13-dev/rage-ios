@@ -85,6 +85,17 @@ grep "does not work here (the first frame failed" "$log"
 cp "$docs/capture.png" "$out/capture-switched.png"
 python3 "$here/compare_images.py" "$refs/$name.png" "$out/capture-switched.png" "$out/diff-switched.png"
 
+echo "== a later frame fails: two passes from the next start on"
+launch -RageAutoStart YES -RageTestDrawing late
+wait_for "$docs/status.json" 60
+sleep 4
+check 'not s["twoPasses"] and s["frames"] > 10 and not s["gpuError"]'
+grep "an error in one pass, after it had worked" "$log"
+launch
+wait_for "$docs/status.json" 60
+check 's["twoPasses"]'
+grep "Drawing: two passes, as one did not work before" "$log"
+
 echo "== the app ends while one pass is tried"
 launch -RageTestDrawing die || true
 sleep 5
