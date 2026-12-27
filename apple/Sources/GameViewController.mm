@@ -156,6 +156,7 @@ UIImage* imageOf(const app::AreaMap& map) {
 
     // Automation, driven by launch arguments; see apple/README.md.
     BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass;
+    BOOL _copied;  // the version, a moment ago
     double _autoWalk;
 }
 
@@ -874,6 +875,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         if (!_difficultyNames[i].empty()) f.difficulties[i] = _difficultyNames[i];
     for (const auto& e : _levels) f.levels.push_back(e.info.title);
     f.measurements = Diagnostics.overlay;
+    f.version = Diagnostics.version.UTF8String, f.copied = _copied;
     if (UIScreen* screen = self.view.window.windowScene.screen) f.displayRate = int(screen.maximumFramesPerSecond);
     f.controller = [self gamepad] != nil;
     if (!f.playing && [Diagnostics endedBadly]) f.notice = [@"The app ended unexpectedly last time. " stringByAppendingString:[Diagnostics lastEnd] ?: @""].UTF8String;
@@ -885,6 +887,11 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
     if (_menuView.hidden) return;
     _menuView.menu.update([self facts]);
     [_menuView refresh];
+}
+
+- (void)forgetCopy {
+    _copied = NO;
+    [self refreshMenu];
 }
 
 // What the menu asks for. It has already moved on by itself.
@@ -932,6 +939,12 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         [self updateHud];
         return [self refreshMenu];
     case Do::CheckFiles: return [self checkFolder];
+    case Do::CopyVersion:
+        UIPasteboard.generalPasteboard.string = Diagnostics.version;
+        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(forgetCopy) object:nil];
+        [self performSelector:@selector(forgetCopy) withObject:nil afterDelay:2];
+        _copied = YES;
+        return [self refreshMenu];
     }
 }
 

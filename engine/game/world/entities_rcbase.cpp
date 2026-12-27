@@ -30,12 +30,10 @@ private:
     bool blown_ = false;
 };
 
-// idTarget_PlayVideo: the host is told which.
+// idTarget_PlayVideo: the host is told which; see play/video_part.cpp.
 class VideoLogic : public EntityLogic {
     void activate(World& world, Entity& self, EntityId by) override {
-        if (self.targets.empty()) world.emit(Type::Signal, self.id, by, "video", self.fields.text("videoFile"));
-        for (const std::string& t : self.targets)
-            if (const Entity* e = world.find(t)) world.emit(Type::Signal, e->id, by, "video", self.fields.text("videoFile"));
+        world.emit(Type::Signal, self.id, by, "video", self.fields.text("videoFile"));
     }
 };
 

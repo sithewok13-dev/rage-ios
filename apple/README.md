@@ -59,7 +59,9 @@ A accepts a job that is offered, B declines it.
 
 The app keeps a small text file, `Rage log.txt`, next to the game folder (Files app: On My iPhone > Rage). The
 menu shares it, under "Help and log", and shows how the app ended last time: closed, crashed, stuck, or most likely
-ended by iOS for its memory. The file has the device model, the iOS version, level names, load phases, memory,
+ended by iOS for its memory. At the top is
+the version, as "Help and log" shows it: the number of commits, the date of the last one, and its name. The file
+has the device model, the iOS version, level names, load phases, memory,
 frame times, positions in the level, warnings and crash addresses. It has nothing personal, and the app has no
 network code. To turn crash addresses (`app + 0x...`) into function names, use the same build:
 `atos -o Rage.app/Rage -arch arm64 -l 0x100000000 0x1000ABCDE`, with the address

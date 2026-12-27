@@ -774,6 +774,33 @@ struct MetalRenderer::Pass {
     }
 };
 
+// Films on screens. Each new picture goes into the oldest of a few copies of the texture, which no frame under way uses.
+void MetalRenderer::showPictures(GpuScene& g, const DynamicFrame* dynamic) {
+    if (!dynamic) return;
+    for (const MovingPicture& p : dynamic->pictures) {
+        if (p.texture >= g.textures.size() || !p.pixels) continue;
+        GpuScene::Film& film = g.films[p.texture];
+        if (film.shown && film.stamp == p.stamp) continue;
+        id<MTLTexture> now = g.textures[p.texture];
+        const NSUInteger w = now.width, h = now.height;
+        if (now.pixelFormat != MTLPixelFormatRGBA8Unorm && now.pixelFormat != MTLPixelFormatRGBA8Unorm_sRGB) continue;
+        if (now.mipmapLevelCount != 1 || p.pixels->size() != w * h * 4) continue;
+        static_assert(sizeof(film.copies) / sizeof(film.copies[0]) == size_t(kFramesInFlight) + 1);
+        film.next = (film.next + 1) % (kFramesInFlight + 1);
+        __strong id<MTLTexture>& copy = film.copies[film.next];
+        if (!copy) {
+            MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:now.pixelFormat width:w height:h mipmapped:NO];
+            d.storageMode = MTLStorageModeShared;
+            d.usage = MTLTextureUsageShaderRead;
+            copy = [device_ newTextureWithDescriptor:d];
+        }
+        if (!copy) continue;
+        [copy replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:p.pixels->data() bytesPerRow:w * 4];
+        g.textures[p.texture] = copy;
+        film.stamp = p.stamp, film.shown = true;
+    }
+}
+
 // Decides what is visible and writes the frame's uniforms.
 void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFrame* dynamic, NSUInteger width,
                             NSUInteger height, FrameSlot& slot) {
@@ -1209,6 +1236,7 @@ void MetalRenderer::draw(MTKView* view, const std::shared_ptr<GpuScene>& scene, 
     FrameSlot& slot = slots_[slot_ = (slot_ + 1) % kFramesInFlight];
     const NSUInteger width = drawable.texture.width, height = drawable.texture.height;
     if (scene) {
+        showPictures(*scene, dynamic);
         prepare(*scene, camera, dynamic, width, height, slot);
         streamPages(cmd, *scene, dynamic, height, camera.fovY, slot);
         encodeFeedback(cmd, *scene, width, height, slot);
@@ -1253,6 +1281,7 @@ std::vector<uint8_t> MetalRenderer::capture(const std::shared_ptr<GpuScene>& sce
     dispatch_semaphore_wait(inFlight_, DISPATCH_TIME_FOREVER);
     FrameSlot& slot = slots_[slot_ = (slot_ + 1) % kFramesInFlight];
     id<MTLCommandBuffer> cmd = [queue_ commandBuffer];
+    showPictures(*scene, dynamic);
     prepare(*scene, camera, dynamic, width, height, slot);
     pass.colorAttachments[0].clearColor = MTLClearColorMake(clear_.x, clear_.y, clear_.z, 1);
     attachBehind(pass, width, height);

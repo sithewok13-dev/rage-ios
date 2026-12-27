@@ -196,6 +196,11 @@ void GameAssets::bind(Scene& scene) {
     for (const auto& [name, c] : foes) c->model.bind(scene);
     for (const auto& [name, c] : openingCars) c->model.bind(scene);
     for (const auto& [name, c] : rideCars) c->model.bind(scene);
+    for (size_t n = 0; n < screens.size(); ++n) {
+        screens[n] = kNone;
+        for (size_t i = 0; i < scene.textures.size() && screens[n] == kNone; ++i)
+            if (scene.textures[i].name == "_video" + std::to_string(n)) screens[n] = uint32_t(i);
+    }
     effects = addEffects(scene);
     particles.bind(scene);
     senses.images.bind(scene);

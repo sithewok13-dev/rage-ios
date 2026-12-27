@@ -360,6 +360,12 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
 
     // Decode only what is on screen.
     std::vector<std::unique_ptr<DecodedTexture>> textures(s.textures.size());
+    if (p.dynamic)
+        for (const MovingPicture& m : p.dynamic->pictures) {
+            if (!usable(m, s.textures)) continue;
+            textures[m.texture] = std::make_unique<DecodedTexture>();
+            textures[m.texture]->levels.push_back({int(s.textures[m.texture].width), int(s.textures[m.texture].height), *m.pixels});
+        }
     std::unique_ptr<SoftwarePages> own;
     for (const Part& part : parts) {
         const Material& m = s.materials[part.material];
