@@ -32,6 +32,8 @@ constexpr float kTriesAfterFall = 5, kTriesAtAll = 20;       // seconds of walki
 constexpr float kWedgeWide = 90, kTriesInGap = 8;            // the same for a gap hardly wider than himself. Guess
 constexpr float kSamePlace = 1200;        // two falls are not further apart than that
 constexpr float kSafeFall = 900;          // units per second
+// Falls hurt in three steps, and the data say how much each does. From what speeds is a guess.
+constexpr float kHardFall = 1200, kFatalFall = 1567;
 constexpr float kAfterShot = 0.4f;        // seconds until one sprints again. Guess
 constexpr float kRegenDelay = 6, kRegenPerSecond = 6;
 constexpr int kFast = 60;                 // steps of the level in one of the game while a cinematic is passed over
@@ -835,7 +837,12 @@ void Game::movePlayer(const GameInput& in) {
     handsMove_ += (moves - handsMove_) * std::min(1.0f, kStep * 8);
     if (motion_.grounded) {
         if (wasInAir && fallSpeed_ > 250) footstep(Gait::Landing);
-        if (fallSpeed_ > kSafeFall) world_->damage(world_->player(), (fallSpeed_ - kSafeFall) * 0.15f, kNoEntity);
+        if (fallSpeed_ > kSafeFall) {
+            const char* const how = fallSpeed_ > kFatalFall ? "fatalfall" : fallSpeed_ > kHardFall ? "hardfall" : "softfall";
+            const Field* harm = assets_.decls->find("damage", std::string("damage/code_referenced/") + how);
+            const float fallback = fallSpeed_ > kFatalFall ? 300 : fallSpeed_ > kHardFall ? 40 : 20;
+            world_->damage(world_->player(), harm ? clampf(float(harm->number("edit.maxDamage", double(fallback))), 0, 1000) : fallback, kNoEntity);
+        }
         fallSpeed_ = 0;
         if (wasInAir && fall_.top - motion_.feet.z > kDeepFall) {
             if (!fall_.asks || !fall_.known) fall_.from = {safePlace_, safeLocal_, safeOn_, safeYaw_};
