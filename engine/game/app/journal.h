@@ -11,6 +11,9 @@ struct JournalJob {
     enum class State : uint8_t { Open, HandIn, Done };
     std::string title, text;
     State state = State::Open;
+    std::string job = {};   // to pick it by, if the arrow can lead there
+    bool followed = false;  // that is what it does now
+    bool picked = false;    // because the player wants it to
 };
 struct Journal {
     std::string next;              // what to do now

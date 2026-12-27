@@ -35,19 +35,32 @@ struct RenderQuality {
     float particleSize = 1;       // sprites covering more than this share of the screen's height are left out
     uint32_t marks = 96;          // bullet holes, blood on walls
     static RenderQuality of(EffectLevel level);
+    // The same with fewer particles.
+    RenderQuality with(float share) const {
+        RenderQuality q = *this;
+        q.particles = uint32_t(float(particles) * (share > 0 ? share < 1 ? share : 1 : 0));
+        return q;
+    }
 };
 
 // ---- Steps ----------------------------------------------------------------------------------------
 
 // A Grading, made ready for each pixel: what the shaders get.
+// Exposure, dodge and gain can make more than white of bright colours. Cut off, sand in the sun and bright skies would
+// lose their drawing, so from kBendFrom on they are bent, such that the brightest there can be, `most`, ends at 1
+// (ours; how the game does it is not in its data). 0: nothing to bend.
+constexpr float kBendFrom = 0.85f;
+inline float bendOf(float most) { return most > 1.001f ? 1 / (1 - kBendFrom) - 1 / (most - kBendFrom) : 0; }
 struct GradingTerms {
     Vec3 shadow, midtone, highlight;          // of the colour balance
     Vec3 dodge{1, 1, 1};                      // factor
+    Vec3 bend, bendGain;                      // after dodge and after gain, see bendOf()
     Vec3 burn{1, 1, 1}, burnOffset;           // of screen and burn together: factor and what is added
     Vec3 gain{1, 1, 1};                       // multiply and brightness together
     float desaturate = 0;
 };
-GradingTerms gradingTerms(const Grading& g);
+// `brightest`: what goes in at most.
+GradingTerms gradingTerms(const Grading& g, float brightest = 1);
 
 // Steps shared with Shaders.metal.
 Vec3 applyGrading(Vec3 c, const GradingTerms& g);  // in 0 to 1 and out of it
@@ -61,6 +74,7 @@ struct FinishTerms {
     GradingTerms grading;
     Vec3 under;  // what the grading makes of kUnderGlow
     bool fog = true, graded = true;
+    float bend = 0;  // after exposure
 };
 FinishTerms finishTerms(const Look& look, const RenderQuality& quality);
 Vec3 finishColor(Vec3 c, float depth, float glow, bool sky, const FinishTerms& f);
@@ -71,7 +85,7 @@ Look mix(const Look& a, const Look& b, float t);
 class LookBlend {
 public:
     // `time` in seconds, from any start; a step back or of more than a second (another level, a pause) jumps.
-    const Look& update(const Environment& env, Vec3 eye, float time);
+    const Look& update(const Environment& env, Vec3 eye, float time, const DynamicFrame* now = nullptr);
     const Look& now() const { return now_; }
     void reset() { known_ = false; }
     uint32_t version() const { return version_; }  // changes whenever now() does
@@ -84,6 +98,6 @@ private:
     bool known_ = false, blending_ = false;
     uint32_t version_ = 0;
 };
-const LookArea* areaAt(const Environment& env, Vec3 p);
+const LookArea* areaAt(const Environment& env, Vec3 p, const DynamicFrame* now = nullptr);
 
 }  // namespace rage

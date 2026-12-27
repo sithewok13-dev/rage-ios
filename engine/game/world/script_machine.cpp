@@ -32,6 +32,20 @@ const char* const kMaps[] = {
 const std::vector<std::pair<const char*, const char*>> kParts = {
     {"game/wasteland1/wasteland1", "large_regime_door"},  // the gate before the prison, and its console
     {"game/wasteland1/wasteland1", "usePrisonGateGui"},
+    // The second visit to the Dead City, with the Authority in it. The rest there has a logic of its own.
+    {"game/wasteland1/deadcity1", "disableBackgroundGunFire"}, {"game/wasteland1/deadcity1", "music_level_1"},
+    {"game/wasteland1/deadcity1", "music_level_2"}, {"game/wasteland1/deadcity1", "music_level_3"},
+    {"game/wasteland1/deadcity1", "regime_sniper_spline_5"}, {"game/wasteland1/deadcity1", "regime_sniper_spline_6"},
+    {"game/wasteland1/deadcity1", "locked_door"},
+    {"game/wasteland1/deadcity2", "disableBackgroundGunFire"}, {"game/wasteland1/deadcity2", "backgroundGunFire"},
+    {"game/wasteland1/deadcity2", "music_level_1"}, {"game/wasteland1/deadcity2", "music_level_2"}, {"game/wasteland1/deadcity2", "music_level_3"},
+    {"game/wasteland1/deadcity2", "regime_door_kick"}, {"game/wasteland1/deadcity2", "regime_sniper_spline_1"},
+    {"game/wasteland1/deadcity2", "regime_sniper_spline_2"}, {"game/wasteland1/deadcity2", "regime_sniper_spline_3"},
+    {"game/wasteland1/deadcity2", "regime_sniper_spline_4"}, {"game/wasteland1/deadcity2", "mallRegimeSequence"},
+    {"game/wasteland1/deadcity2", "clearHighway"}, {"game/wasteland1/deadcity2", "debugTrigger"}, {"game/wasteland1/deadcity2", "verbose"},
+    {"game/wasteland1/deadcity2", "removeHospitalExtras"}, {"game/wasteland1/deadcity2", "slums_sniper_mutant_1"},
+    {"game/wasteland1/deadcity2", "slums_sniper_mutant_2"}, {"game/wasteland1/deadcity2", "locked_door"},
+    {"game/wasteland1/dam_facility", "setGuysOnFire"},
 };
 
 constexpr int kMostSteps = 50000;     // of one thread before it has to wait for the next step of the world
@@ -135,6 +149,19 @@ public:
         for (const Program::Variable& g : p_.globals()) globals_.push_back(scriptConvert({}, g.type));
         if (p_.beginning() >= 0) spawnThread(world, p_.beginning(), kNoEntity, {});
         createAll(world);
+    }
+
+    // The machine of the distillery, for whom the full jug counts as inside once its hatch is open. Who takes it out
+    // sooner and gives it away would never fill another one: without a full jug anywhere it is empty.
+    void mend(World& world, EntityId id) {
+        const auto o = objects_.find(id);
+        if (o == objects_.end() || !sameName(p_.objects()[size_t(o->second.type)].name, "distillery_machine")) return;
+        const std::string jug = "inventory/jobitems/fullbottle";
+        if (world.playerQuery().itemCount(jug) > 0) return;
+        for (const Entity& e : world.entities())
+            if (e.present() && sameName(e.fields.text("inventoryDecl"), jug)) return;
+        for (size_t i = 0; i < globals_.size() && i < p_.globals().size(); ++i)
+            if (p_.globals()[i].name == "distMachineState" && globals_[i].asNumber() == 2) globals_[i] = Value::of(0.0);
     }
 
     // Those that are not there yet.
@@ -1053,7 +1080,9 @@ private:
         return link_->machine->ask(world, self.id, "isCrosshairDisabled", {Value::ofEntity(world.player()), Value::of(1.0)}).truth() ? nullptr : "Use";
     }
     void use(World& world, Entity& self, EntityId user) override {
-        if (prompt(world, self)) link_->machine->call(world, self.id, "use", {Value::ofEntity(user), Value::of(1.0)});
+        if (!prompt(world, self)) return;
+        link_->machine->mend(world, self.id);
+        link_->machine->call(world, self.id, "use", {Value::ofEntity(user), Value::of(1.0)});
     }
 
     std::shared_ptr<Machine::Link> link_;

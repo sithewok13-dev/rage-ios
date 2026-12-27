@@ -120,12 +120,13 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
         [values setConstantValue:&blend type:MTLDataTypeBool atIndex:ConstantBlend];
         return [lib newFunctionWithName:name constantValues:values error:&e];
     };
-    auto pipeline = [&](AlphaMode mode, bool isVirtual, bool skinned) -> id<MTLRenderPipelineState> {
+    auto pipeline = [&](AlphaMode mode, bool isVirtual, bool skinned, bool softEdge = false) -> id<MTLRenderPipelineState> {
         MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
         d.vertexFunction = function(@"sceneVertex", false, false, skinned, false);
         d.fragmentFunction = function(@"sceneFragment", mode == AlphaMode::Mask, isVirtual, false, mode == AlphaMode::Blend);
         if (!d.vertexFunction || !d.fragmentFunction) return nil;
         d.rasterSampleCount = kSamples;
+        d.alphaToCoverageEnabled = softEdge;
         d.depthAttachmentPixelFormat = kDepthFormat;
         d.colorAttachments[0].pixelFormat = kColorFormat;
         if (mode == AlphaMode::Blend) {
@@ -147,6 +148,7 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
                 r->pipelines_[mode][isVirtual][skinned] = p;
                 built = built && p;
             }
+    r->softEdgePipeline_ = pipeline(AlphaMode::Mask, false, false, true);
     // Sprites, water and what fades.
     auto special = [&](id<MTLFunction> vertex, NSString* fragmentName, MTLBlendFactor source) -> id<MTLRenderPipelineState> {
         MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
@@ -697,16 +699,17 @@ struct MetalRenderer::Pass {
         const Material& m = g.materials[index];
         const bool isVirtual = m.virtualTexture != kNone;
         const bool fades = m.alphaMode == AlphaMode::Blend && (m.softDepth > 0 || m.edgeFade) && !isVirtual && !skinned;
-        id<MTLRenderPipelineState> wanted = feedback ? r.feedbackPipeline_ : m.water > 0 ? r.waterPipeline_ : m.filter && m.alphaMode == AlphaMode::Blend && !isVirtual ? r.tintPipelines_[skinned] : fades ? r.fadePipelines_[r.twoPasses_] : r.pipelines_[int(m.alphaMode)][isVirtual][skinned];
+        const bool softEdge = m.softEdge && m.alphaMode == AlphaMode::Mask && !isVirtual && !skinned && r.softEdgePipeline_;
+        id<MTLRenderPipelineState> wanted = feedback ? r.feedbackPipeline_ : m.water > 0 ? r.waterPipeline_ : m.filter && m.alphaMode == AlphaMode::Blend && !isVirtual ? r.tintPipelines_[skinned] : fades ? r.fadePipelines_[r.twoPasses_] : softEdge ? r.softEdgePipeline_ : r.pipelines_[int(m.alphaMode)][isVirtual][skinned];
         if (wanted != pipeline) [enc setRenderPipelineState:pipeline = wanted];
         if (index != material) {
             material = index;
             MaterialUniforms u{};
             u.baseColor = v4(screenColor(m.baseColor)), u.virtualRect = v4(m.virtualRect);
             u.reflection = v4(screenColor(m.reflection), m.water);
-            u.alphaCutoff = m.alphaCutoff, u.lit = m.unlit ? 0 : 1, u.twoSided = m.twoSided ? 1 : 0;
+            u.alphaCutoff = softEdge ? 0.02f : m.alphaCutoff, u.lit = m.unlit ? 0 : 1, u.twoSided = m.twoSided ? 1 : 0;
             u.vertexScale = m.litByVertex ? kBakedScale : 1, u.glow = m.glow, u.sky = m.sky ? 1 : 0, u.nearFade = m.nearFade > 0 ? m.nearFade : 1e9f;
-            u.softDepth = m.softDepth, u.edgeFade = m.edgeFade ? 1 : 0;
+            u.softDepth = m.softDepth, u.edgeFade = m.edgeFade ? 1 : 0, u.textured = m.albedoTexture != kNone ? 1 : 0;
             if (isVirtual) {
                 const VirtualTextureInfo& v = g.streamer->info(m.virtualTexture);
                 const uint32_t pool = g.streamer->poolOf(m.virtualTexture);
@@ -790,18 +793,27 @@ void MetalRenderer::showPictures(GpuScene& g, const DynamicFrame* dynamic) {
         id<MTLTexture> now = g.textures[p.texture];
         const NSUInteger w = now.width, h = now.height;
         if (now.pixelFormat != MTLPixelFormatRGBA8Unorm && now.pixelFormat != MTLPixelFormatRGBA8Unorm_sRGB) continue;
-        if (now.mipmapLevelCount != 1 || p.pixels->size() != w * h * 4) continue;
+        const NSUInteger levels = now.mipmapLevelCount;
+        size_t bytes = 0;
+        for (NSUInteger l = 0; l < levels; ++l) bytes += std::max<size_t>(1, w >> l) * std::max<size_t>(1, h >> l) * 4;
+        if (p.pixels->size() != bytes) continue;
         static_assert(sizeof(film.copies) / sizeof(film.copies[0]) == size_t(kFramesInFlight) + 1);
         film.next = (film.next + 1) % (kFramesInFlight + 1);
         __strong id<MTLTexture>& copy = film.copies[film.next];
         if (!copy) {
             MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:now.pixelFormat width:w height:h mipmapped:NO];
+            d.mipmapLevelCount = levels;
             d.storageMode = MTLStorageModeShared;
             d.usage = MTLTextureUsageShaderRead;
             copy = [device_ newTextureWithDescriptor:d];
         }
         if (!copy) continue;
-        [copy replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:p.pixels->data() bytesPerRow:w * 4];
+        const uint8_t* from = p.pixels->data();
+        for (NSUInteger l = 0; l < levels; ++l) {
+            const NSUInteger lw = std::max<NSUInteger>(1, w >> l), lh = std::max<NSUInteger>(1, h >> l);
+            [copy replaceRegion:MTLRegionMake2D(0, 0, lw, lh) mipmapLevel:l withBytes:from bytesPerRow:lw * 4];
+            from += lw * lh * 4;
+        }
         if (!film.before) film.before = now;
         g.textures[p.texture] = copy;
         film.stamp = p.stamp, film.shown = true;
@@ -835,7 +847,7 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
             const DynamicInstance& d = DynamicDraws::instance(*dynamic, i);
             // What is held in the hands has the light of the eye, which does not jump when it moves.
             const bool world = i < dynamic->world.size(), seen = !world || lengthSq(g.dynamic.middles[i]) > 0;
-            const PlaceLight light = seen ? lightOnMoving(g.light.get(), g.environment, world ? g.dynamic.middles[i] : cam.eye, !world) : PlaceLight();
+            const PlaceLight light = seen ? lightOnMoving(g.light.get(), g.environment, world ? g.dynamic.middles[i] : cam.eye, !world, length(g.dynamic.middles[i] - cam.eye)) : PlaceLight();
             *out++ = instanceUniforms(d.transform, screenColor(d.tint), d.firstJoint, &light);
         }
     }
@@ -856,16 +868,23 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
     u.eye = v4(cam.eye, cam.time);
     u.viewProjection = toSimd(viewProjection_);
     u.toSun = v4(normalize(-env.sunDirection)), u.sunColor = v4(env.sunColor);
-    Look look = g.look.update(env, cam.eye, cam.time);
+    Look look = g.look.update(env, cam.eye, cam.time, dynamic);
     if (dynamic && dynamic->screen.lookShare > 0) look = mix(look, dynamic->screen.look, std::min(dynamic->screen.lookShare, 1.0f));
     const FinishTerms f = finishTerms(look, quality_);
     u.fogColor = v4(f.look.fogColor, f.look.exposure);
     u.fog = simd_make_float4(f.look.fogStart, std::max(0.0f, f.look.fogEnd), f.fog ? f.look.fogDensity : 0, f.graded ? 1 : 0);
     const GradingTerms& t = f.grading;
     u.shadow = v4(t.shadow, t.desaturate), u.midtone = v4(t.midtone), u.highlight = v4(t.highlight);
+    u.bend = v4(t.bend, kBendFrom), u.bendGain = v4(t.bendGain, f.bend);
     u.dodge = v4(t.dodge), u.burn = v4(t.burn), u.burnOffset = v4(t.burnOffset);
     u.gain = v4(t.gain), u.under = v4(f.under, kUnderGlow);
     clear_ = finishColor(screenColor(env.skyColor), 0, 0, true, f);
+    if (dynamic) {
+        static_assert(sizeof(u.rings) == kMostRings * sizeof(u.rings[0]), "as many as in the shader");
+        const size_t rings = std::min(dynamic->rings.size(), kMostRings);
+        for (size_t i = 0; i < rings; ++i) u.rings[i] = v4(dynamic->rings[i]);
+        u.ringCount = float(rings);
+    }
     u.derivativeScale = 1;
     uint8_t* uniforms = static_cast<uint8_t*>(slot.uniforms.contents);
     memcpy(uniforms + UniformsWorld * kUniformStride, &u, sizeof(u));
@@ -1050,6 +1069,7 @@ void MetalRenderer::finish(id<MTLCommandBuffer> cmd, const std::shared_ptr<GpuSc
     screenUsed_ = false;
     [cmd addCompletedHandler:^(id<MTLCommandBuffer> c) {
         shared->gpuMs = (c.GPUEndTime - c.GPUStartTime) * 1000;
+        shared->gpuTimes.add((c.GPUEndTime - c.GPUStartTime) * 1000);
         if (first && pretend) {
             std::lock_guard<std::mutex> l(shared->lock);
             shared->onePassError = "as asked for a test", shared->onePassFailed = true;
@@ -1231,10 +1251,12 @@ void MetalRenderer::encodeScreen(id<MTLCommandBuffer> cmd, id<MTLTexture> target
 void MetalRenderer::draw(MTKView* view, const std::shared_ptr<GpuScene>& scene, const FrameCamera& camera,
                          const DynamicFrame* dynamic) {
     checkFirstFrame();
+    const CFTimeInterval before = CACurrentMediaTime();
     dispatch_semaphore_wait(inFlight_, DISPATCH_TIME_FOREVER);
     view.clearDepth = 0;
     MTLRenderPassDescriptor* pass = view.currentRenderPassDescriptor;
     id<CAMetalDrawable> drawable = view.currentDrawable;
+    waitedMs_ = (CACurrentMediaTime() - before) * 1000;
     id<MTLCommandBuffer> cmd = pass && drawable ? [queue_ commandBuffer] : nil;
     if (!cmd) {
         dispatch_semaphore_signal(inFlight_);

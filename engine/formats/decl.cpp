@@ -84,7 +84,7 @@ bool DeclLexer::next(DeclToken& token, std::string& error) {
     token.startsLine = pos_ == 0;
     const size_t size = text_.size();
     for (;;) {
-        while (pos_ < size && isSpace(text_[pos_])) token.startsLine |= text_[pos_++] == '\n';
+        while (pos_ < size && isSpace(text_[pos_])) token.startsLine |= text_[pos_] == '\n' || text_[pos_] == '\r', ++pos_;  // one of the game's files has only the latter
         if (pos_ + 1 >= size || text_[pos_] != '/') break;
         if (text_[pos_ + 1] == '/') {
             while (pos_ < size && text_[pos_] != '\n') ++pos_;

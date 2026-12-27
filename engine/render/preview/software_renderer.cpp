@@ -316,7 +316,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
     std::vector<Part> parts;
     std::vector<std::unique_ptr<PlaceLight>> still(s.instances.size()), moved(p.dynamic ? p.dynamic->world.size() + p.dynamic->viewModel.size() : 0);
     auto light = [&](std::unique_ptr<PlaceLight>& known, Vec3 at, bool moves, bool held) {
-        if (!known) known = std::make_unique<PlaceLight>(moves ? lightOnMoving(s.light.get(), s.environment, at, held) : lightAt(s.light.get(), s.environment, at));
+        if (!known) known = std::make_unique<PlaceLight>(moves ? lightOnMoving(s.light.get(), s.environment, at, held, length(at - p.eye)) : lightAt(s.light.get(), s.environment, at));
         return known.get();
     };
     size_t calls = 0, submitted = 0;
@@ -364,7 +364,8 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
         for (const MovingPicture& m : p.dynamic->pictures) {
             if (!usable(m, s.textures)) continue;
             textures[m.texture] = std::make_unique<DecodedTexture>();
-            textures[m.texture]->levels.push_back({int(s.textures[m.texture].width), int(s.textures[m.texture].height), *m.pixels});
+            for (const MipLevel& l : s.textures[m.texture].mips)
+                textures[m.texture]->levels.push_back({int(l.width), int(l.height), {m.pixels->begin() + std::ptrdiff_t(l.offset), m.pixels->begin() + std::ptrdiff_t(l.offset + l.size)}});
         }
     std::unique_ptr<SoftwarePages> own;
     for (const Part& part : parts) {
@@ -538,7 +539,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
     const Environment& env = s.environment;
     const bool shaded = p.mode == ViewMode::Shaded, encoded = shaded || p.mode == ViewMode::Albedo;  // the others are plain numbers
     LookBlend place;
-    Look look = p.look ? *p.look : place.update(env, p.eye, 0);
+    Look look = p.look ? *p.look : place.update(env, p.eye, 0, p.dynamic);
     if (p.dynamic && p.dynamic->screen.lookShare > 0) look = mix(look, p.dynamic->screen.look, std::min(p.dynamic->screen.lookShare, 1.0f));
     const FinishTerms terms = finishTerms(look, p.quality);
     auto finish = [&](Vec3 c, float depth, float glow, bool sky) { return finishColor(c, depth, glow, sky, terms); };
@@ -609,13 +610,19 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         continue;
                     }
                     if (mat.water > 0 && shaded) {
-                        const Vec4 q = shadeWater(mat, env, {a[6], a[7], a[8]}, p.eye, p.time);
+                        WaterPlace place{a[2], a[3], a[5], p.dynamic ? p.dynamic->rings.data() : nullptr, p.dynamic ? std::min(p.dynamic->rings.size(), kMostRings) : 0, {}};
+                        // A pixel covers so many units; more of them the flatter it is looked at, which the hardware's filter does in part.
+                        const float covers = float(w) * 2 * high / float(p.height) / std::sqrt(std::max(0.05f, std::fabs(p.eye.z - a[8]) / std::max(1.0f, float(w))));
+                        if (tex) place.texture = [&](Vec2 uv, float repeats) { return sample(*tex, uv.x, uv.y, std::log2(std::max(1e-6f, covers * repeats * float(tex->levels[0].w)))); };
+                        const Vec4 q = shadeWater(mat, env, {a[6], a[7], a[8]}, p.eye, p.time, place);
                         color[at] = lerp(color[at], finish({q.x, q.y, q.z}, float(w), 0, false), q.w);
                         continue;
                     }
                     if (shaded)
                         c = {c.x * a[2] * t.tint.x, c.y * a[3] * t.tint.y, c.z * a[4] * t.tint.z, c.w * a[5] * t.tint.w};
-                    if (mat.alphaMode == AlphaMode::Mask && c.w < mat.alphaCutoff) continue;
+                    // With softEdge every fourth of a pixel, or every fourth pixel, has its own cutoff.
+                    static constexpr float kCutoffs[2][2] = {{0.125f, 0.625f}, {0.875f, 0.375f}};
+                    if (mat.alphaMode == AlphaMode::Mask && c.w < (mat.softEdge ? kCutoffs[yi & 1][xi & 1] : mat.alphaCutoff)) continue;
                     Vec3 rgb{c.x, c.y, c.z};
                     Vec3 n = normalize(Vec3{a[6], a[7], a[8]}) * t.flip;
                     switch (p.mode) {

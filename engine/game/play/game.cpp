@@ -1,5 +1,6 @@
 #include "engine/game/play/part.h"
 #include "engine/game/play/way_out.h"
+#include "engine/game/play/zipline.h"
 #include "engine/game/town/town_part.h"
 
 #include "engine/game/world/entities.h"
@@ -16,12 +17,12 @@ constexpr uint64_t kSensesHum = 1 << 22;
 constexpr float kClimbSpeed = 130, kOverEdge = 0.4f;
 constexpr float kPlayedOnce = 120;  // seconds that a piece of music may take, at a guess
 constexpr const char* kRungSound = "footsteps/boots/ladder_metal";
+constexpr float kUnderLine = 30;
 constexpr float kRunSpeed = 200, kSprintSpeed = 300, kCrouchSpeed = 95, kGravity = 1066, kJumpHeight = 48;  // a desk in the door of the distillery wants 44
 constexpr float kRadius = 16, kStepHeight = 20;
 constexpr float kReach = 110;             // of the use button
 constexpr float kSheet = 48;              // half of what a sheet to use covers
 constexpr float kTakeRadius = 58;         // walking over things picks them up
-constexpr int kPitTraces = 500;                               // a step: all at once it took up to 90 ms
 constexpr float kDeepFall = 150, kPitWide = 500;              // further down than one gets up again; no pit is wider
 constexpr float kTriesAfterFall = 5, kTriesAtAll = 20;       // seconds of walking about there before it is looked at. Guess
 constexpr float kSafeFall = 900;          // units per second
@@ -34,6 +35,7 @@ constexpr const char* kHandsModel = "player/fp_hands.md6";
 constexpr float kFarOff = 24;
 constexpr float kBeforeRungs = 6;
 constexpr float kEdge = 60, kDeep = 300;  // no waking up so close to such a fall
+constexpr float kMostCover = 2.5f;  // pictures full of smoke and blood from explosions and hits, on top of each other
 constexpr float kGrip = 30;  // so far below a zipline hangs what one takes hold of
 constexpr float kShutNear = 1500;
 constexpr float kFarOn = 1200;
@@ -102,8 +104,8 @@ bool Game::start(const GameOptions& options, std::string& error) {
     options_ = options;
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
-    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.clear(), searchOut_ = 0;
-    blockers_.clear(), wayBlocked_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = kNoEntity, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {};
+    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = staysFrom_ = 0;
+    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = lastRounds_ = kNoEntity, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear();
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed);
@@ -149,9 +151,12 @@ bool Game::start(const GameOptions& options, std::string& error) {
     // What opens what it says also where all that is done by hand.
     openers_.read(script.empty() ? assets_.jobScript : script);
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
+    if (story && world_->renewed()) story->forget(assets_.map);
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
     floorWay_ = {};
     solids_->collect(*world_, assets_.shapes);
+    if (w.state && !w.resume && !world_->renewed())
+        for (EntityId id : solids_->leftStanding(*world_)) world_->setHidden(id, true);
 
     // The player.
     const Field* def = assets_.decls->find("entitydef", "player");
@@ -289,13 +294,14 @@ void Game::checkpoint() {
 }
 
 // Neither the ground nor anything on it leads out of here.
-bool Game::caught(Aabb pit) const {
-    if (world_->get(solids_->under(tuning_.capsule, motion_.feet))) return false;  // a lift may go on
+bool Game::caught() const {
+    if (fall_.pit.state() != PitSearch::State::Pit || world_->get(solids_->under(tuning_.capsule, motion_.feet))) return false;  // a lift may go on
+    Aabb pit = fall_.pit.reached();
     pit.min -= Vec3{90, 90, 60}, pit.max += Vec3{90, 90, 160};
     const auto in = [&](const Aabb& b) {
         return b.valid() && b.max.x > pit.min.x && b.min.x < pit.max.x && b.max.y > pit.min.y && b.min.y < pit.max.y && b.max.z > pit.min.z && b.min.z < pit.max.z;
     };
-    if (!in({motion_.feet, motion_.feet})) return false;  // he got out in the meantime
+    if (!in({motion_.feet, motion_.feet})) return false;  // out since the search began
     for (const Ladder& l : solids_->ladders())
         if (in({l.foot, l.foot}) || in({l.landing, l.landing})) return false;
     for (const World::Passage& p : world_->passages())
@@ -308,20 +314,17 @@ bool Game::caught(Aabb pit) const {
 
 void Game::stepFall(float wish) {
     // A game may have been saved down there.
-    if (std::exchange(begins_, false)) fall_ = {}, fall_.at = motion_.feet, fall_.top = motion_.feet.z, fall_.asks = true, pitSearch_.stop();
-    if (pitSearch_.searching()) {
-        if (length(motion_.feet - fall_.at) > kPitWide || !playerAlive()) return pitSearch_.stop();
-        if (pitSearch_.step([&](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }, kPitTraces) == PitSearch::Found::Pit && caught(pitSearch_.reached())) outOfPit();
-        return;
-    }
+    if (std::exchange(begins_, false)) fall_ = {}, fall_.at = motion_.feet, fall_.top = motion_.feet.z, fall_.asks = true;
     if (!fall_.asks) return;
     if (length(motion_.feet - fall_.at) > kPitWide) return void(fall_.asks = false);
-    if (wish < 0.5f || !motion_.grounded || (fall_.tried += kStep) < (fall_.known ? kTriesAfterFall : kTriesAtAll)) return;
+    if (fall_.pit.state() != PitSearch::State::Searching) {
+        if (wish < 0.5f || !motion_.grounded || (fall_.tried += kStep) < (fall_.known ? kTriesAfterFall : kTriesAtAll)) return;
+        if (world_->get(solids_->under(tuning_.capsule, motion_.feet))) return void(fall_.asks = false);
+        fall_.pit.begin(motion_.feet);
+    }
+    if (fall_.pit.step([&](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); }) == PitSearch::State::Searching) return;
     fall_.asks = false;
-    if (!world_->get(solids_->under(tuning_.capsule, motion_.feet))) pitSearch_.begin(motion_.feet);
-}
-
-void Game::outOfPit() {
+    if (!caught()) return;
     const Vec3 here = motion_.feet;
     const auto inside = [&](Vec3 p) { return length(p - here) < kPitWide && std::fabs(p.z - here.z) < 100; };
     earlier_.erase(std::remove_if(earlier_.begin(), earlier_.end(), [&](const SafePlace& p) { return inside(p.at); }), earlier_.end());
@@ -730,7 +733,7 @@ void Game::movePlayer(const GameInput& in) {
         fallSpeed_ = 0;
         if (wasInAir && fall_.top - motion_.feet.z > kDeepFall) {
             if (!fall_.asks || !fall_.known) fall_.from = {safePlace_, safeLocal_, safeOn_, safeYaw_};
-            fall_.known = fall_.asks = true, fall_.tried = 0, fall_.at = motion_.feet, pitSearch_.stop();
+            fall_.known = fall_.asks = true, fall_.tried = 0, fall_.at = motion_.feet, fall_.pit.drop();
         }
         const Vec3 v{motion_.velocity.x, motion_.velocity.y, 0};
         walked_ += length(v) * kStep;
@@ -871,6 +874,7 @@ void Game::useThings(const GameInput& in) {
         const Field* decl = findItem(*assets_.decls, pickups_[i].item);
         if (inventory_.count(pickups_[i].item) >= (decl ? int(decl->number("maxCount", 999999)) : 999999)) continue;
         if (options_.story && !options_.story->canTake(*world_, e->id)) continue;
+        if (behindHatch(*e)) continue;
         return take(i);
     }
     // The dead have something on them.
@@ -905,7 +909,9 @@ void Game::useThings(const GameInput& in) {
         const float reach = door ? kReach : kTalkReach;
         if (d.x * d.x + d.y * d.y > reach * reach || std::fabs(d.z) > 140) continue;
         d.z *= 0.3f;  // looking slightly up or down should not matter
-        const float facing = dot(normalize(d), normalize(Vec3{ahead.x, ahead.y, ahead.z * 0.3f}));
+        float facing = dot(normalize(d), normalize(Vec3{ahead.x, ahead.y, ahead.z * 0.3f}));
+        // Right under the handle of a line it is ahead of nobody, wherever he looks.
+        if (line && std::hypot(d.x, d.y) < kUnderLine) facing = std::max(facing, 0.73f);
         // The place for a charge is in the surface of what it is to blow up. A sheet hangs around what it is for, and is
         // wider than its middle.
         if (facing < best || !canReach(eye, there, e.id, other ? kInSurface : e.className == "idDoor_Blocker" ? kSheet : 30)) continue;
@@ -945,6 +951,15 @@ bool Game::canReach(Vec3 eye, Vec3 thing, EntityId id, float slack, float barrie
         return !solids_->trace(eye, thing, what, hit, &in) || in == id || length(thing - hit.position) < room;
     };
     return free(kContentsSolid | kContentsShotClip, slack) && free(kContentsPlayerClip, std::max(slack, barrier));
+}
+
+// A machine may show what it has made before it opens. What a script moves to and fro is no clutter that one reaches past.
+bool Game::behindHatch(const Entity& thing) const {
+    const Vec3 at = thing.origin + Vec3{0, 0, 4};
+    return solids_->between(playerEye(), at, [&](EntityId id) {
+        const Entity* const e = world_->get(id);
+        return e && id != thing.id && id != thing.bindParent && e->className == "idMover" && !solids_->boxOf(id).overlaps({at, at}) && openers_.scripted(*world_, *e);
+    });
 }
 
 void Game::hurtPlayer(float amount, Vec3 from, EntityId by, const std::string& how) {
@@ -1365,19 +1380,11 @@ void Game::handle(const Event& e) {
     case Event::Type::CinematicStarted: startFilm(e.entity, e.text); break;
     case Event::Type::ZiplineUsed:
         if (e.other == world_->player() && self && ride_.empty()) {
-            const Entity* path = world_->find(self->fields.text("ziplinePathParams.travelPath"));
-            if (!path) break;
-            for (const Field* p : path->fields.list("controlPoints"))
-                ride_.push_back(Vec3{float(p->number("x")), float(p->number("y")), float(p->number("z"))} - Vec3{0, 0, standEye_ + 8});
+            // Along the cable that is drawn. One lets go some way before the end, which may well hang beyond the edge.
+            const Zipline line = readZipline(self->fields, [&](const std::string& name) -> const Entity* { return world_->find(name); });
+            ride_ = line.ride(standEye_);
             if (ride_.empty()) break;
-            // One lets go some way before the end, which may well hang beyond the edge.
-            for (float left = float(self->fields.number("ziplinePathParams.endDist")); left > 0 && ride_.size() > 1;) {
-                const Vec3 d = ride_.back() - ride_[ride_.size() - 2];
-                const float l = length(d);
-                if (l > left) ride_.back() -= d * (left / l);
-                else ride_.pop_back();
-                left -= l;
-            }
+            letGo(line);
             rideOn_ = e.entity;
             rideSpeed_ = 60;
             sound(self->fields.text("ziplineSounds.sndAttach"), playerEye());
@@ -1385,6 +1392,25 @@ void Game::handle(const Event& e) {
         }
         break;
     default: break;
+    }
+}
+
+// One lets go some way before the end of a zipline, which may well hang beyond the edge; but not right before a railing
+// if there is floor behind it.
+void Game::letGo(Zipline line) {
+    constexpr float kBetween = 15, kDrop = 300, kOnwards = 60;
+    const Traces trace = [this](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); };
+    for (; line.endsBefore >= 0; line.endsBefore -= kBetween) {
+        const std::vector<Vec3> way = line.ride(standEye_);
+        if (way.size() < 2) return;
+        const Vec3 d = way.back() - way[way.size() - 2], at = way.back();
+        const float l = length(Vec3{d.x, d.y, 0});
+        TraceHit floor;
+        if (l < 1 || !trace(at + Vec3{0, 0, 40}, at - Vec3{0, 0, kDrop}, floor)) continue;
+        Vec3 to = floor.position + Vec3{d.x, d.y, 0} * (kOnwards / l);
+        if (!hasRoom(floor.position) || !walksTo(trace, floor.position, to, [this](Vec3 p) { return hasRoom(p); })) continue;
+        ride_ = way;
+        return;
     }
 }
 
@@ -1527,6 +1553,16 @@ GameView Game::view() const {
     return v;
 }
 
+GameView Game::picture() const {
+    GameView v = view();
+    if (director_ || film_.running) return v;
+    const Senses::Shaken s = senses_.shaken();
+    const Vec3 ahead = forwardFromAngles(v.yaw, v.pitch), right = rightFromYaw(v.yaw);
+    v.eye += ahead * s.move.x + right * s.move.y + cross(right, ahead) * s.move.z;
+    v.yaw += s.yaw, v.pitch = clampf(v.pitch + s.pitch, -1.55f, 1.55f), v.roll += s.roll;
+    return v;
+}
+
 HudState Game::hud() const {
     HudState h;
     if (!world_) return h;
@@ -1569,7 +1605,7 @@ HudState Game::hud() const {
     if (people_) {
         Subtitle s = people_->subtitle();
         h.speaker = std::move(s.speaker), h.subtitle = std::move(s.text);
-        if (const JobOffer* o = director_ ? nullptr : people_->offer()) h.offer = true, h.offerTitle = o->title, h.offerText = o->summary, h.offerGiver = o->giver;
+        if (const JobOffer* o = director_ ? nullptr : people_->offer()) h.offer = true, h.offerTitle = o->title, h.offerText = lacking(o->job) + (lacking(o->job).empty() || o->summary.empty() ? "" : "\n\n") + o->summary, h.offerGiver = o->giver;
     }
     if (h.film = director_ || film_.running; director_)
         if (const std::string key = director_->subtitle(); !key.empty()) h.speaker.clear(), h.subtitle = assets_.strings.get(key);
@@ -1596,6 +1632,8 @@ HudState Game::hud() const {
 void Game::draw(DynamicFrame& frame) {
     frame.clear();
     if (!world_) return;
+    for (const std::vector<std::string>& layers : assets_.lookLayers)
+        frame.areasThere.push_back(layers.empty() || std::any_of(layers.begin(), layers.end(), [&](const std::string& l) { return world_->layerOn(l); }));
     for (const auto& [id, object] : objects_) {
         const Entity& e = world_->entities()[size_t(id)];
         // There are hundreds of those panels.
@@ -1635,11 +1673,14 @@ void Game::draw(DynamicFrame& frame) {
     for (const Projectile& p : flying_) p.draw(frame, assets_, ahead_);
     for (const auto& p : parts_) p->draw(*this, frame, ahead_);
     drawShadows(frame, standing, people);
+    const size_t before = frame.sprites.size();
     show_.draw(frame);
+    const GameView seen = picture();
+    limitCover(frame.sprites, before, seen.eye, forwardFromAngles(seen.yaw, seen.pitch), seen.fovY, kMostCover);
 
-    senses_.draw(frame.screen);
+    const GameView v = picture();
+    senses_.draw(frame.screen, v.eye, v.yaw, v.pitch, v.fovY);
 
-    const GameView v = view();
     const EffectMeshes& m = assets_.effects;
     auto sprite = [&](Vec3 at, float size, Vec4 tint, DynamicFrame::Layer layer = DynamicFrame::World) {
         const Axis a = along(v.eye - at);
@@ -1700,6 +1741,13 @@ void Game::draw(DynamicFrame& frame) {
     skinningPalette(held_->model.skeleton, joints_, palette_);
     frame.pose(frame.add(held_->mesh, held, DynamicFrame::ViewModel), palette_.data(), palette_.size());
     const WeaponDef& gun = gun_.def();
+    if (!gun.casing.empty())
+        // One with two barrels throws them out on both sides in turn. They leave against the tag's own x.
+        for (const char* name : {"shelleject_left", "shelleject_right"})
+            if (const JointTag* t = held_->model.def.tag("_info", name); t && (*(name + 11) == 'l' || shots_ % 2)) {
+                const Mat4 there = held * toMat4(toMatrix(tagTransform(*t, held_->model.skeleton, joints_)));
+                ejector_.at = look.toLocal(transformPoint(there, {}) - v.eye), ejector_.way = look.toLocal(normalize(transformPoint(there, {-1, 0, 0}) - transformPoint(there, {}), look.y));
+            }
     const auto listed = [](const std::vector<std::string>& names, const std::string& n) { return std::find(names.begin(), names.end(), n) != names.end(); };
     const bool loaded = gun_.clip() > 0 || (gun_.reloading() && gun_.reserve() > 0);
     for (const CharacterModel::Piece& p : held_->pieces)

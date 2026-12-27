@@ -172,9 +172,12 @@ void Menu::build() {
         for (const JournalJob& j : facts_.journal.jobs) {
             if (j.state != State::Done && !open) open = true, add(heading("Under way"));
             if (j.state == State::Done && !done) done = true, add(heading("Done"));
-            add(text(j.title, j.state == State::Done ? "" : j.text));  // what is over is only a list
+            const bool leads = j.state != State::Done && !j.job.empty();
+            add(leads ? action(j.title, Do::FollowJob, j.text) : text(j.title, j.state == State::Done ? "" : j.text));  // what is over is only a list
             if (j.state == State::HandIn) rows_.back().value = "Hand it in";
-            rows_.back().on = j.state == State::Done;
+            if (j.followed && j.state != State::Done) rows_.back().value = "The arrow leads there";
+            if (leads && !j.picked) rows_.back().command.item = j.job;
+            rows_.back().on = j.state == State::Done || j.followed;
         }
         if (rows_.empty()) add(text("No jobs yet", "People who need something done will offer you some."));
         break;
@@ -228,6 +231,7 @@ void Menu::build() {
         volume("Music", &Settings::music);
         volume("Effects", &Settings::effects);
         volume("Voices", &Settings::voices);
+        volume("Echo of rooms", &Settings::echo);
         add(toggle("Subtitles", settings_.subtitles, [](Settings& s, bool on) { s.subtitles = on; }));
         break;
     }
@@ -243,7 +247,10 @@ void Menu::build() {
                    "Automatic: as fine as the frame rate allows"));
         add(choice("Effects", {"Low", "Medium", "High"}, int(settings_.detail), [](Settings& s, int i) { s.detail = Detail(i); },
                    "Smoke, fire, marks, shadows and the colours of each place. Low helps a phone that gets hot"));
-        add(slider("When you are hurt", settings_.senses, 0, 1, 0.1f, [](Settings& s, float v) { s.senses = v; }, "Red edges, blood, blur, heartbeat and heavy breath"));
+        add(toggle("Smoke and fire of places", settings_.places, [](Settings& s, bool on) { s.places = on; }, "What burns, smokes and drips in a level. Off is faster"));
+        add(slider("Hits and blasts", settings_.senses, 0, 1, 0.1f, [](Settings& s, float v) { s.senses = v; }, "Red edges, blood, blur, heartbeat and heavy breath. At 0 the picture is drawn once only, which is faster"));
+        add(toggle("Shaking", settings_.shaking, [](Settings& s, bool on) { s.shaking = on; }, "Of the picture, by blasts and blows"));
+        add(toggle("Bodies come apart", settings_.gore, [](Settings& s, bool on) { s.gore = on; }, "By explosions and heavy hits, as in the original. Off: they only fall"));
         add(toggle("Show the frame rate", settings_.showFrameRate, [](Settings& s, bool on) { s.showFrameRate = on; }));
         add(toggle("Draw in two passes", settings_.twoPasses, [](Settings& s, bool on) { s.twoPasses = on; },
                    "Only if glass, light or smoke look wrong: it takes longer. Off counts from the next start on"));

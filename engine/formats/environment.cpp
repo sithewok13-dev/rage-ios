@@ -29,6 +29,12 @@ Vec3 readVec(const DeclNode* n, Vec3 v, const char* names = "xyz") {
     return v;
 }
 
+// How far a light or an area reaches. Some are mirrored, which leaves a minus in the file.
+Vec3 readRadius(const DeclNode* edit) {
+    const Vec3 r = readVec(entityField(edit, "lightRadius"), {128, 128, 128});
+    return {std::fabs(r.x), std::fabs(r.y), std::fabs(r.z)};
+}
+
 }  // namespace
 
 bool parseLook(std::string_view text, Look& look, std::vector<std::string>& parents, std::string& error) {
@@ -99,7 +105,8 @@ void LevelMood::collect(const LevelEntity& e, const DeclNode* edit) {
         Area a;
         a.look = std::string(entityValue(edit, "envEffectsDecl"));
         a.box.center = at, axis(a.box.axis);
-        a.box.extent = readVec(entityField(edit, "lightRadius"), {128, 128, 128});
+        a.box.extent = readRadius(edit);
+        a.layers = e.layers;
         if (!a.look.empty()) areas.push_back(std::move(a));
         return;
     }
@@ -118,7 +125,7 @@ void LevelMood::collect(const LevelEntity& e, const DeclNode* edit) {
     const std::string_view kind = entityValue(edit, "lightClass");
     if (!kind.empty() && kind != "LIGHT_DYNAMIC_ONLY") return;
     lamp.center = at, lamp.source = at + to, lamp.color = color;
-    lamp.radius = readVec(entityField(edit, "lightRadius"), {128, 128, 128});
+    lamp.radius = readRadius(edit);
     lamps.push_back(lamp);
     lampLayers.push_back(e.layers);
 }
@@ -134,7 +141,10 @@ void applyMood(const GameData& game, const std::string& map, const LevelMood& mo
     env.areas.clear();
     for (const LevelMood::Area& a : mood.areas) {
         env.areas.push_back(a.box);
-        env.areas.back().look = look(a.look);
+        env.areas.back().look = look(a.look), env.areas.back().layers = a.layers;
+        LevelEntity e;
+        e.layers = a.layers;
+        env.areas.back().there = entities.initiallyActive(e);
     }
 
     auto field = std::make_shared<LightField>();

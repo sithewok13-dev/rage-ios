@@ -15,10 +15,14 @@
 #include "engine/game/cinematic/music_cues.h"
 #include "engine/game/play/bandit_moves.h"
 #include "engine/game/play/character_model.h"
+#include "engine/game/play/cloth.h"
+#include "engine/game/play/gore.h"
+#include "engine/game/play/level_effects.h"
 #include "engine/game/play/script_flights.h"
 #include "engine/game/play/senses.h"
 #include "engine/game/play/solids.h"
 #include "engine/game/play/strings.h"
+#include "engine/game/play/water_part.h"
 #include "engine/game/play/weapon.h"
 #include "engine/game/race/car_fit.h"
 #include "engine/game/vehicle/roads.h"
@@ -45,6 +49,9 @@ struct GameAssets {
     std::string entities;      // text of the .entities file
     std::shared_ptr<DeclLibrary> decls;
     ClipSource volumes;
+    std::vector<std::vector<std::string>> lookLayers;  // of each of Environment::areas
+    std::map<std::string, GoreDef> gore;       // by lower case name of the decl
+    std::map<std::string, WaterSheet> waters;  // by the render model of the entity
     ShapeSource shapes;
     SolidWorld solids;
     NavMesh nav;               // may be empty: characters then walk straight at things
@@ -74,11 +81,21 @@ struct GameAssets {
         bool blinks = false;  // only marks where something can be put
     };
     std::set<std::string> switched;             // surfaces that the level hides and shows, in lower case
+    std::map<ClothShape, uint32_t> cloths;      // their meshes
+    std::map<std::pair<std::string, int>, uint32_t> cables;  // of ziplines, by material and sides
     std::map<std::string, uint32_t> props;      // static models of things that fly, by lower case name; kNone if absent
     std::map<std::string, ObjectMesh> objects;  // level objects that may move, by lower case name of the entity
+    struct ConsolePlace {
+        uint32_t texture = kNone;  // for a MovingPicture
+        Vec3 middle;               // as seen from the entity
+    };
+    std::map<std::string, ConsolePlace> consoles;  // of those, the ones that show something; see screen_part.cpp
+    // Reads their files, also from several threads. Empty: they stay dark.
+    std::function<bool(const std::string& path, std::vector<uint8_t>& out, std::string& error)> screenFiles;
     EffectMeshes effects;
     ParticleLibrary particles;  // may be empty
     SenseAssets senses;         // may be empty
+    EffectLibrary effectDecls;  // may be empty
     float unitsPerMeter = 39.37f;
 
     // A vehicle of an open level that the player can come to own.

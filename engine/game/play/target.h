@@ -12,6 +12,8 @@ class Game;
 enum HarmKind : uint32_t {
     kHarmHealth = 1, kHarmExplosion = 2, kHarmElectric = 4, kHarmEmp = 8, kHarmPiercing = 16, kHarmVehicle = 32, kHarmTower = 64,
     kHarmStuns = 128,  // `stuns` of the decl
+    // How it may take a body apart: `causesGibs`, `causesDismemberment` and `causesDecapitation` of the decl.
+    kHarmGibs = 256, kHarmDismembers = 512, kHarmBeheads = 1024,
 };
 struct Harm {
     float damage = 0;

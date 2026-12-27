@@ -126,6 +126,8 @@ public:
     virtual void jobChanged(World&, Entity&, const std::string& /*job*/, JobState) {}  // lower case name
     // Touching it does nothing now: it waits for something else first, or is used up.
     virtual bool idle() const { return false; }
+    // By name: somebody who goes on only once the player comes back to him. Null: nobody.
+    virtual const char* waits() const { return nullptr; }
     // Reads or writes whatever spawn() and start() do not work out again.
     virtual void state(StateIo&) {}
     // Its state was put back: time to repeat events that the host must know about, such as a sound that
@@ -243,6 +245,8 @@ public:
     std::vector<uint8_t> saveState() const;
     // Why load() could not use WorldOptions::state and started the level afresh; empty if it could.
     const std::string& stateProblem() const { return stateProblem_; }
+    // Whether the level began anew although there was a state of it: who goes there for a job from a board finds it so.
+    bool renewed() const { return renewed_; }
 
     // Creates the player, or moves it, to the named idPlayerStart and activates that start's targets.
     // An empty name picks the level's default start. kNoEntity if there is no such start.
@@ -316,6 +320,9 @@ public:
     // `fallback` when nothing is known of either.
     void useStrikes(Entity& entity, const Aabb& fallback = {{-16, -16, 0}, {16, 16, 32}});
     void remove(EntityId entity);
+    // Something of the level that was taken lies there again, as in the beginning.
+    bool canBringBack(EntityId id) const;
+    void bringBack(EntityId id);
     // Brings somebody or something new into the level; it is there, and shown, at once. `def` is an entityDef or a file
     // that the map has for this, "generated/maps/....decl"; `over` is laid over its fields. The name gets a number when
     // it is taken; empty: that of the def. It is saved with the level, and stays when the player comes back.
@@ -373,6 +380,7 @@ private:
     struct SavedState;
     bool make(const Made& from);  // the next entity
     bool begin(std::string_view text, const SavedState* saved, std::string& error);
+    bool postedAnew(const std::set<std::string>& before) const;
     bool restore(const SavedState& saved, std::string& problem);
     static void entityState(StateIo& io, Entity& e);
     void detach(Entity& e);
@@ -410,6 +418,7 @@ private:
     uint64_t draws_ = 0;  // numbers taken from rng_
     size_t mapEntities_ = 0;  // the ones from the file; the player comes after them, then made_
     std::string stateProblem_;
+    bool renewed_ = false;
     PlayerQuery query_;
     bool driving_ = false;
     std::optional<std::pair<Vec3, Vec3>> view_;

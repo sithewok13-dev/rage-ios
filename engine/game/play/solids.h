@@ -2,6 +2,7 @@
 // and the bodies of characters. Movement, bullets and sight all ask here.
 #pragma once
 #include <memory>
+#include <functional>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -75,6 +76,9 @@ public:
 
     // Collects the doors, movers and solid props of a level. Call once after loading it.
     void collect(const World& level, const ShapeSource& shapes);
+    // Walls that nobody sees and that only stop people, put up in the course of an earlier visit: a fight was to stay
+    // where it was. The first Dead City never takes down its own, and the way leads through there later on.
+    std::vector<EntityId> leftStanding(const World& level) const;
     // Follows them; call after each World::step.
     void follow(const World& level);
 
@@ -132,10 +136,12 @@ public:
     EntityId ownerOf(const Aabb& box) const;
     // How a solid thing stands that does so at an angle, so that its box holds much more than itself; without a shape
     // for all others.
-    Standing askew(EntityId entity) const;
+    Standing askew(EntityId entity, bool straight = false) const;  // or one that does not
     EntityId under(const Capsule& c, Vec3 feet) const;  // the thing, not the level, that somebody stands on
     bool trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, EntityId* entity = nullptr) const;
     bool shootsPast(Vec3 a, Vec3 b) const;  // whether a bullet gets there
+    // Whether one of these stands between, whatever else does too.
+    bool between(Vec3 a, Vec3 b, const std::function<bool(EntityId)>& which) const;
     bool sees(Vec3 a, Vec3 b) const;
     // One more thing, at a fixed place relative to its entity: a part of an animated door.
     void add(const World& level, EntityId entity, std::shared_ptr<const SolidShape> shape, Vec3 at, const Axis& turn);

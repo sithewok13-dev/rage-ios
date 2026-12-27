@@ -21,6 +21,7 @@ class LevelMood {
 public:
     void collect(const LevelEntity& e, const DeclNode* edit);
     struct Area {
+        std::vector<std::string> layers;
         std::string look;
         LookArea box;
     };

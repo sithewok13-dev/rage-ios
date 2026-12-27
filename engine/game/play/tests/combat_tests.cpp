@@ -2,6 +2,7 @@
 #include "engine/game/world/entities.h"
 #include "engine/game/play/loot.h"
 #include "engine/game/play/projectile.h"
+#include "engine/game/play/tests/clips.h"
 #include "engine/game/play/tests/rig.h"
 
 using namespace rage;
@@ -340,6 +341,54 @@ TEST(fists_need_somebody_in_reach) {
     r.game->placePlayer(p - Vec3{70, 0, 0}, 0);
     r.run(3, press(&GameInput::fire));
     CHECK(r.logged("hit guy") == 2 && r.bandit("guy").dead());
+}
+
+// They hang down as in the game's own clip, which its lists do not name; without it they sink out of the picture.
+TEST(fists_are_only_up_when_there_is_need) {
+    for (const bool own : {true, false}) {
+        Rig r;
+        stock(r);
+        const auto hands = std::make_shared<CharacterModel>();
+        hands->def = hands->model.def.name = "player/fp_hands.md6";
+        r.assets.models[hands->def] = hands;
+        r.assets.anims = [own](const Md6Def&, const std::string& name, size_t) -> std::shared_ptr<const AnimClip> {
+            if (name == "hands/idle") return makeClip("test/idle.md6anim", 30, {}, {});
+            if (own && name == "test/rest.md6anim") return makeClip(name, 30, {}, {});
+            return name == "hands/punch_left" || name == "hands/bringup" ? makeClip("test/" + name, 10, {}, {}) : nullptr;
+        };
+        CHECK(r.start(guy("guy", 1500, 0, carries("weapon/pistol") + "health = 60;", 1)));
+        const auto down = [&] { return own ? r.game->handsRest() && r.game->handsLowered() > 0 && r.game->handsLowered() < 0.5f : !r.game->handsRest() && r.game->handsLowered() == 1; };
+        const auto up = [&] { return !r.game->handsRest() && r.game->handsLowered() == 0; };
+        r.run(6);
+        CHECK(up());  // a gun stays where it is
+        CHECK(r.game->selectWeapon("weapon/fists"));
+        r.run(2);
+        CHECK(r.game->hud().fists && up());
+        r.run(3);
+        CHECK(down());
+        // The first blow is as fast as any other.
+        r.game->placePlayer(r.bandit("guy").feet() - Vec3{70, 0, 0}, 0);
+        r.run(0.3f, press(&GameInput::fire));
+        CHECK(r.logged("hit guy") == 1 && up());
+        r.run(3, press(&GameInput::fire));
+        CHECK(r.bandit("guy").dead());
+        r.run(5);
+        CHECK(down());
+    }
+}
+
+// Somebody who comes for the player brings them up.
+TEST(fists_come_up_when_somebody_threatens) {
+    Rig r;
+    stock(r);
+    CHECK(r.start(guy("guy", 900, 0, carries("weapon/pistol") + "health = 60;", 1)));
+    CHECK(r.game->selectWeapon("weapon/fists"));
+    r.run(5);
+    CHECK(r.game->handsLowered() == 1 && !r.bandit("guy").threatens());
+    r.game->placePlayer(r.bandit("guy").feet() + Vec3{300, 0, 0}, kPi);
+    for (int i = 0; i < 600 && !r.bandit("guy").threatens(); ++i) r.run(kTick);
+    r.run(0.3f);
+    CHECK(r.bandit("guy").threatens() && r.game->handsLowered() == 0);
 }
 
 TEST(wingsticks_find_their_way_and_come_back) {

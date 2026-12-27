@@ -18,9 +18,23 @@ dispatch_source_t timer_;
 dispatch_queue_t sampler_;
 
 void onException(NSException* e) {
+    static std::atomic<bool> told{false};
+    if (told.exchange(true)) return;
     std::vector<uintptr_t> calls;
     for (NSNumber* a in e.callStackReturnAddresses) calls.push_back(uintptr_t(a.unsignedLongLongValue));
     runlog::exception(e.name.UTF8String ?: "NSException", e.reason.UTF8String ?: "", calls);
+}
+
+// The C++ runtime is asked before the handler above is, and may be all that the system leaves time for.
+bool nameException() {
+    @try {
+        throw;
+    } @catch (NSException* e) {
+        onException(e);
+        return true;
+    } @catch (...) {
+        return false;
+    }
 }
 
 NSString* deviceModel() {
@@ -57,6 +71,7 @@ NSString* deviceModel() {
     o.about = [NSString stringWithFormat:@"%@, %@, iOS %@, %llu MB of memory", self.version, deviceModel(), process.operatingSystemVersionString,
                                          process.physicalMemory >> 20].UTF8String;
     o.hide = NSHomeDirectory().UTF8String;
+    o.other = nameException;
     runlog::open(o, previous_);
     NSSetUncaughtExceptionHandler(onException);
 

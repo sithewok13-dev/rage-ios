@@ -34,6 +34,9 @@ public:
     virtual std::vector<Foe> foes() const = 0;
     virtual const VehicleHull& hull() const = 0;  // of the player's vehicle
     virtual bool start(Game& game, const std::string& foe) = 0;  // now, wherever it is; false if there is no such vehicle
+    // For what the vehicle can carry besides its weapons; see car_gadgets.cpp. All of it is the player's doing.
+    virtual void fire(Game& game, const VehicleWeaponDef& gun, Vec3 from, Vec3 way) = 0;       // one round
+    virtual void fling(Game& game, Vec3 at, float radius, float speed, float damage) = 0;  // throws the others up and away
     // A race with weapons: only those who take part in it shoot and are shot at, all with the same weapons and with so
     // many rounds; what the player owns does not count. A wreck does not die, it waits until whole() is called.
     struct Racer {
@@ -57,9 +60,6 @@ public:
         int by = -1;  // a racer; -1: nobody
     };
     virtual std::vector<Wrecked> takeWrecked() = 0;
-    // For what the vehicle can carry besides its weapons; see car_gadgets.cpp. All of it is the player's doing.
-    virtual void fire(Game& game, const VehicleWeaponDef& gun, Vec3 from, Vec3 way) = 0;       // one round
-    virtual void fling(Game& game, Vec3 at, float radius, float speed, float damage) = 0;  // throws the others up and away
     virtual void renew() = 0;  // the player's vehicle is whole again, and nobody is after him
 };
 

@@ -200,6 +200,21 @@ TEST(things_are_as_solid_as_they_are_large) {
     CHECK(r.game->playerFeet().x > 300 && r.game->playerFeet().x < 340);
 }
 
+TEST(planks_up_to_a_wall_are_ground_and_no_obstacle) {
+    const std::string tilted = "spawnOrientation = { mat = { mat[0] = { x = 0.866; z = 0.5; } mat[1] = { y = 1; } mat[2] = { x = -0.5; z = 0.866; } } }";
+    for (const int kind : {0, 1, 2}) {
+        Rig r;
+        const Aabb slab = kind == 2 ? Aabb{{-5, -100, 0}, {5, 100, 150}} : Aabb{{-120, -50, 0}, {120, 50, 10}};
+        r.assets.shapes = [slab](const std::string&) { return makeShape(boxes({{slab.min, slab.max}})); };
+        CHECK(r.start(entity("plank", "idDynamicEntity", at(500, 0, 60) + "solid = true; clipModelInfo = { clipModelName = \"test/plank\"; }" + (kind == 0 ? tilted : ""))));
+        CHECK((r.game->solids().standing().size() == 1) == (kind == 0) && r.game->solids().obstacles(Mover::Player).empty() == (kind == 0));
+        CHECK(r.game->solids().boxOf(r.game->world().find("plank")->id).valid());
+        r.game->world().find("plank")->hidden = true;
+        r.run(0.1f);
+        CHECK(r.game->solids().standing().empty());
+    }
+}
+
 TEST(jumping_works_uphill_and_when_wedged) {
     struct Slope : SolidQuery {
         Vec3 n = normalize(Vec3{-0.4f, 0, 1});
@@ -248,6 +263,12 @@ TEST(jumping_works_uphill_and_when_wedged) {
     m.step(1 / 60.0f, {}, 300, t, funnel);
     m.step(1 / 60.0f, {}, 0, t, funnel);
     CHECK(m.feet.z > z + 5 && !m.canJump());
+    // Nor has he to know that: who wants to walk climbs out.
+    for (int i = 0; i < 120; ++i) m.step(1 / 60.0f, {}, 0, t, funnel);
+    float top = m.feet.z;
+    CHECK(top < z + 1);
+    for (int i = 0; i < 40; ++i) m.step(1 / 60.0f, {0, 200, 0}, 0, t, funnel), top = std::max(top, m.feet.z);
+    CHECK(top > z + 20 && m.feet.y > 20);
 }
 
 TEST(things_cannot_be_used_through_what_covers_them) {
@@ -267,6 +288,40 @@ TEST(things_cannot_be_used_through_what_covers_them) {
     CHECK(r.game->useTarget() != kNoEntity);
     r.run(0.1, use);
     CHECK(r.game->riding());
+}
+
+// 75 units before the end of the line is right before a railing: on to behind it, but only if there is a way on.
+TEST(a_zipline_does_not_end_before_a_railing) {
+    for (const int kind : {0, 1, 2}) {
+        std::vector<Box> more;
+        if (kind > 0) more.push_back({{635, -400, 0}, {640, 400, 200}});
+        if (kind > 1) more.push_back({{690, -400, 0}, {1000, 400, 200}});
+        Rig r(more);
+        CHECK(r.start(entity("line", "idProp_Zipline", at(130, 0, 80) + "ziplinePathParams = { travelPath = \"way\"; endDist = 75; }") +
+                      entity("way", "idSplinePath", "controlPoints = { num = 2; item[0] = { x = 130; y = 0; z = 180; } item[1] = { x = 690; y = 0; z = 180; } }")));
+        GameInput use;
+        use.use = true;
+        r.run(0.1), r.run(0.1, use);
+        CHECK(r.game->riding());
+        r.run(4);
+        const float x = r.game->playerFeet().x;
+        CHECK(!r.game->riding() && (kind == 1 ? x > 655 : x < 625 && x > 600));
+    }
+}
+
+TEST(who_stands_right_under_a_line_can_take_hold_of_it) {
+    for (const float yaw : {0.f, 2.f, -2.f}) {
+        Rig r;
+        CHECK(r.start(entity("line", "idProp_Zipline", at(301, 2, 180) + "ziplinePathParams = { travelPath = \"way\"; }") +
+                      entity("way", "idSplinePath", "controlPoints = { num = 2; item[0] = { x = 300; y = 0; z = 180; } item[1] = { x = 900; y = 0; z = 100; } }")));
+        r.game->placePlayer({300, 0, 1}, yaw);
+        r.run(0.1);
+        CHECK(r.game->useTarget() == r.game->world().find("line")->id);
+        GameInput use;
+        use.use = true;
+        r.run(0.1, use);
+        CHECK(r.game->riding());
+    }
 }
 
 TEST(bandits_fall_when_the_floor_goes) {

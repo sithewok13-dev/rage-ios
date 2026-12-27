@@ -45,6 +45,12 @@ public:
     // Something went off in the level. Its targets in reach have been struck already; this is for whatever else minds.
     virtual void blast(Game&, const ProjectileDef&, Vec3 /*at*/, EntityId /*by*/) {}
 
+    // A shot of anybody's went this far. For what does not stop it, such as water.
+    virtual void shot(Game&, Vec3 /*from*/, Vec3 /*to*/) {}
+
+    // Somebody was killed by this and has not begun to fall yet. True: it took his body apart.
+    virtual bool slain(Game&, Bandit&, const HitBox* /*where*/, float /*damage*/, Vec3 /*at*/, Vec3 /*direction*/, uint32_t /*kinds*/) { return false; }
+
     // The player's bolt makes this one do what he wants from now on. False: not by this part.
     virtual bool control(Game&, Bandit&) { return false; }
 
@@ -99,6 +105,7 @@ std::unique_ptr<GamePart> makeEnemyTurretPart(); // enemy_turret.cpp
 std::unique_ptr<GamePart> makeMountedGunPart();  // weapon_mounted.cpp
 std::unique_ptr<GamePart> makeControlPart();     // weapon_control.cpp
 std::unique_ptr<GamePart> makeRcBasePart();      // rcbase_part.cpp
+std::unique_ptr<GamePart> makeScreenPart();  // screen_part.cpp
 std::unique_ptr<GamePart> makeRidePart();    // ride_part.cpp
 std::unique_ptr<GamePart> makeScriptPart();  // script_part.cpp
 std::unique_ptr<GamePart> makeLevelPart();   // level_part.cpp
@@ -109,6 +116,14 @@ std::unique_ptr<GamePart> makeCarCombatPart();  // car_combat.cpp
 std::unique_ptr<GamePart> makeTowerPart();      // tower.cpp
 std::unique_ptr<GamePart> makeCardPart();    // town/card_part.cpp
 std::unique_ptr<GamePart> makeGadgetPart();      // gadget_part.cpp
+std::unique_ptr<GamePart> makeEffectsPart();     // level_effects.cpp
+std::unique_ptr<GamePart> makeCrowdPart();       // cinematic/crowd_part.cpp
+std::unique_ptr<GamePart> makeClothPart();       // cloth_part.cpp
+std::unique_ptr<GamePart> makeZiplinePart();     // zipline_part.cpp
+std::unique_ptr<GamePart> makeWaterPart();       // water_part.cpp
+std::unique_ptr<GamePart> makeGorePart();        // gore_part.cpp
+std::unique_ptr<GamePart> makeCasingPart();      // casing_part.cpp
+std::unique_ptr<GamePart> makeFlarePart();       // flare_part.cpp
 std::unique_ptr<GamePart> makeFirePart();        // fire_part.cpp
 std::unique_ptr<GamePart> makeDrivenPart();      // driven_part.cpp
 std::unique_ptr<GamePart> makeJumpPart();        // jump_part.cpp
@@ -122,5 +137,6 @@ std::unique_ptr<GamePart> makePaddockPart();    // race/paddock_part.cpp
 std::unique_ptr<GamePart> makeContestPart();    // contest_part.cpp
 std::unique_ptr<GamePart> makeDefibPart();      // defib_part.cpp
 std::unique_ptr<GamePart> makeGiantPart();      // huge_mutant.cpp
+std::unique_ptr<GamePart> makeAnnouncementPart();  // announcement_part.cpp
 
 }  // namespace rage::game

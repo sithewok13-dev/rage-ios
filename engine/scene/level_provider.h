@@ -33,11 +33,16 @@ struct LoadOptions {
     // Says which placed entities the game may move or remove. Those become Scene::objects, the others are
     // merged into the level. Empty: nothing moves.
     std::function<bool(const std::string& entity, const std::string& className)> movable;
+    // Those among them that carry a screen have a mesh, a material and a texture of their own. The texture is called
+    // screenTexture(entity), is clear, and waits for a MovingPicture.
     // Whether Scene::collision is wanted. A game that is played has solids of its own (game/play/solids.h).
     bool collision = true;
     // Fraction done and a short description. Return false to cancel. May be empty.
     std::function<bool(float, const char*)> progress;
 };
+
+constexpr uint32_t kScreenSize = 512;  // of that texture, both ways
+inline std::string screenTexture(const std::string& entity) { return "screen of " + entity; }
 
 class LevelProvider {
 public:

@@ -135,7 +135,7 @@ struct MutantRig : Rig {
             "{ edit = { rolePreferenceOrder = { num = 1; item[0] = \"ROLE_CHARGE\"; } closeMeleeDist = 90; leapAttackChance = 100; minLeapAttackDistance = 200; maxLeapAttackDistance = 320;"
             " minLeapAttackInterval = 100; maxLeapAttackInterval = 100; leapAttackTargetExtrapolate = 0.5; minCloseMeleeInterval = 500; maxCloseMeleeInterval = 500;"
             " rageBehaviors = { tauntRageAfterHitEnemyChance = 100; } dodging = { gunfireForwardDiveChance = 100; } } }";
-        files["damage/damage/weaker"] = "{ edit = { maxDamage = 3; } }";
+        files["damage/damage/weaker"] = "{ edit = { maxDamage = 3; knockBack = 3000; } }";
         body->def = "mutants/test.md6";
         body->model.def.name = body->def;
         body->model.skeleton = person();
@@ -203,6 +203,26 @@ void twoFloors(Rig& r, const std::string& move) {
 float flat(Vec3 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
 
 }  // namespace
+
+// One aims for where he is, also where the mission has him squat or lie.
+TEST(who_squats_in_a_scene_is_aimed_at_where_he_is) {
+    MutantRig r;
+    HitBox trunk;
+    trunk.joint = int(std::find(r.body->model.skeleton.names.begin(), r.body->model.skeleton.names.end(), "hips") - r.body->model.skeleton.names.begin());
+    trunk.box = {{-8, -8, -8}, {8, 8, 8}}, trunk.damageGroup = "torso_low";
+    r.body->hitBoxes.push_back(trunk);
+    r.clip("set/squats", 30, [](float) { return Vec3{}; });
+    const std::string told = "actionScript = { num = 2; item[0] = { eventName = \"action_SetScriptAbort\"; parms = { num = 2; item[0] = { type = 1; intVal = 0; } item[1] = { type = 1; intVal = 0; } } }"
+                             " item[1] = { eventName = \"action_LoopAnim\"; parms = { num = 2; item[0] = { type = 1; strVal = \"web/body/set/squats\"; } item[1] = { type = 1; intVal = -1; } } } }";
+    CHECK(r.start(r.mutant("digs", {600, 0, 0}, "spawnSettings = { " + told + " }") + r.mutant("stands", {600, 400, 0}, "")));
+    r.run(0.5);
+    CHECK(r.bandit("digs").ordered());
+    const Vec3 at = r.bandit("digs").chest(), other = r.bandit("stands").chest();
+    CHECK(std::fabs(at.z - r.bandit("digs").feet().z - 45) < 1 && std::fabs(at.x - 600) < 2);
+    CHECK(other.z - r.bandit("stands").feet().z > 50);
+    BodyHit hit;
+    CHECK(r.bandit("digs").hitBy(r.game->playerEye(), at + (at - r.game->playerEye()), hit));
+}
 
 TEST(moves_come_from_the_web_and_belong_to_a_weapon) {
     MutantRig r;
@@ -439,6 +459,7 @@ TEST(the_arms_of_a_giant_do_not_all_hit_at_once) {
         for (int i = 0; i < 60 && r.bandit("m").state() != Bandit::State::Strike; ++i) r.run(1 / 60.0);
         r.run(0.9);
         CHECK(r.logged("Damaged player") == (eye > 100 ? 1 : 3));
+        CHECK((r.game->playerFeet().x < -40) == (eye > 100));  // thrown back, but only by the large one
     }
 }
 

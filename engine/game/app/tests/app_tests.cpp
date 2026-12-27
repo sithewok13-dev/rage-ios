@@ -67,7 +67,7 @@ struct Folder {
 
 TEST(settings_come_back_as_they_were) {
     Settings s;
-    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.detail = Detail::Low, s.difficulty = 3, s.subtitles = false, s.twoPasses = true, s.senses = 0.4f;
+    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.detail = Detail::Low, s.difficulty = 3, s.subtitles = false, s.twoPasses = true, s.senses = 0.4f, s.gore = false, s.places = false, s.shaking = false, s.echo = 0.3f;
     const Settings t = Settings::parse(s.text());
     CHECK(t == s && t != Settings());
     CHECK_NEAR(t.touchSpeed, 1.35, 1e-5);
@@ -573,6 +573,23 @@ TEST(things_and_levels_are_picked) {
     c = press(m, "Level 7");
     CHECK(c.kind == Do::Level && c.number == 7);
     CHECK(press(m, "Test level (built in)").kind == Do::TestLevel);
+}
+
+TEST(the_player_picks_the_job_that_the_arrow_leads_to) {
+    using State = JournalJob::State;
+    MenuFacts f = playing();
+    f.journal.jobs = {{"Main", "", State::Open, "jobs/main", true}, {"Aside", "", State::HandIn, "jobs/aside"}, {"Silent", "", State::Open}, {"Over", "", State::Done, "jobs/over"}};
+    Menu m;
+    m.open(f, {}, MenuPage::Jobs);
+    MenuCommand c = press(m, "Aside");
+    CHECK(c.kind == Do::FollowJob && c.item == "jobs/aside");
+    CHECK(press(m, "Silent").kind == Do::None && press(m, "Over").kind == Do::None);
+    // Once more, and it is left to the story again.
+    f.journal.jobs[0].followed = false, f.journal.jobs[1].followed = f.journal.jobs[1].picked = true;
+    m.update(f);
+    for (const MenuRow& r : m.rows()) CHECK(r.on == (r.title == "Aside" || r.title == "Over"));
+    c = press(m, "Aside");
+    CHECK(c.kind == Do::FollowJob && c.item.empty());
 }
 
 TEST(the_menu_fits_the_screens) {

@@ -224,6 +224,34 @@ void addErrands(Files& f) {
     f["map/game/cave"] += entity("parcel", "idProp2", at(200, 0), "lay/errand");
 }
 
+TEST(a_level_begins_anew_for_a_job_from_a_board) {
+    for (const bool posted : {false, true}) {
+        Rig r;
+        std::string& job = r.files["job/jobs/fetch"];
+        job.insert(job.find("jobNameId"), posted ? "jobType = \"JOBTYPE_OPTIONAL_POSTED\"; " : "jobType = \"JOBTYPE_OPTIONAL\"; ");
+        r.story.newGame("town", "spot_a");
+        CHECK(r.enter());
+        const auto go = [&](const char* map, const char* spot) { return r.story.goTo(map, spot), r.story.leave(*r.world), r.enter(); };
+        const auto changed = [&] { return r.world->find("other")->hidden; };
+        CHECK(go("game/cave", "mouth") && !changed());
+        r.world->setHidden(r.world->find("other")->id, true);
+        // Without the job it stays as it was left.
+        CHECK(go("town", "spot_a") && go("game/cave", "mouth") && changed() && !r.world->renewed());
+        CHECK(go("town", "spot_a"));
+        r.world->setHidden(r.world->find("bell")->id, true);
+        r.world->applyJob("jobs/fetch", JobState::Accepted);
+        CHECK(go("game/cave", "mouth") && r.world->find("cup")->present());
+        CHECK(changed() == !posted && r.world->renewed() == posted);
+        // Only the level that the job is about, and only once.
+        r.world->setHidden(r.world->find("other")->id, true);
+        CHECK(go("town", "spot_a") && r.world->find("bell")->hidden && !r.world->renewed());
+        CHECK(go("game/cave", "mouth") && changed() && !r.world->renewed());
+        r.story.extras() = {{"part x game/cave", {1}}, {"part x cave", {1}}, {"player", {1}}};
+        r.story.forget("game/cave");
+        CHECK(r.story.extras().size() == 2 && !r.story.extras().count("part x game/cave"));
+    }
+}
+
 TEST(a_job_brings_the_player_there_and_back) {
     Rig r;
     addErrands(r.files);
@@ -606,6 +634,33 @@ TEST(a_hatch_overhead_is_no_matter_of_where_one_looks) {
     CHECK(r.enter());
     for (const float yaw : {0.0f, kPi}) CHECK(transitionAt(*r.world, {-500, 0, 0}, yaw) == r.world->find("hatch")->id);
     CHECK(transitionAt(*r.world, {-1500, 0, 0}, 0) == kNoEntity && transitionAt(*r.world, {-1500, 0, 0}, kPi) == r.world->find("door")->id);
+}
+
+TEST(what_lies_elsewhere_leads_out_even_if_only_into_a_town) {
+    Rig r;
+    r.files["job/jobs/home"] = "{ edit = { acceptedMiniMapTravelEnt = { num = 1; item[0] = \"far_mark\"; } jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/home\"; } } } }";
+    r.files["jobnotes/note/home"] = "{ edit = { jobDeclReference = \"jobs/home\"; hudInformation = \"#home\"; } }";
+    r.files["map/game/cave"] += entity("out", "idVolume_ShowGui_Leveltransition", at(-500, 0) + kBox + "targets = { num = 1; item[0] = \"to_town\"; }") +
+                                entity("to_town", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/waste/town\";");
+    r.story.newGame("game/cave", "mouth");
+    CHECK(r.enter());
+    r.world->applyJob("jobs/home", JobState::Accepted);
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.hasPlace && o.entity == r.world->find("out")->id);
+}
+
+TEST(the_way_out_on_this_floor_is_nearer_than_one_far_above) {
+    Rig r;
+    r.files["job/jobs/home"] = "{ edit = { acceptedMiniMapTravelEnt = { num = 1; item[0] = \"far_mark\"; } jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/home\"; } } } }";
+    r.files["jobnotes/note/home"] = "{ edit = { jobDeclReference = \"jobs/home\"; hudInformation = \"#home\"; } }";
+    r.files["map/game/cave"] += entity("up", "idVolume_ShowGui_Leveltransition", "spawnPosition = { x = -800; y = 0; z = 900; }\n" + kBox + "targets = { num = 1; item[0] = \"to_town\"; }") +
+                                entity("level", "idVolume_ShowGui_Leveltransition", at(-1400, 0) + kBox + "targets = { num = 1; item[0] = \"to_town\"; }") +
+                                entity("to_town", "idTarget_LevelTransition", at(0, 0) + "mapName = \"game/waste/town\";");
+    r.story.newGame("game/cave", "mouth");
+    CHECK(r.enter());
+    r.world->setTransform(r.world->player(), {0, 0, 0}, Axis());
+    r.world->applyJob("jobs/home", JobState::Accepted);
+    CHECK(r.story.objective(*r.world).entity == r.world->find("level")->id);
 }
 
 TEST(a_mark_above_a_way_out_means_that) {

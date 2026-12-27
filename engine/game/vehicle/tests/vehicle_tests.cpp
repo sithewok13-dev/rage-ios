@@ -5,6 +5,7 @@
 #include "engine/game/vehicle/chase_camera.h"
 #include "engine/game/vehicle/roads.h"
 #include "engine/game/vehicle/vehicle_model.h"
+#include "engine/scene/light_field.h"
 #include "engine/game/vehicle/vehicle_sound.h"
 #include "tests/check.h"
 
@@ -541,6 +542,20 @@ TEST(stands_only_where_there_is_room) {
     g.floor(3000).box({-600, 500, 0}, {600, 520, 200});
     Drive d(g);
     CHECK(d.v.freeAhead() && !d.v.makeRoom());
+    {
+        // Between four walls it finds the same place, looked for beforehand or not.
+        Vec3 at[2];
+        for (const int before : {0, 1}) {
+            Ground pen;
+            pen.floor(3000).box({-150, -90, 0}, {150, -80, 100}).box({-150, 80, 0}, {150, 90, 100}).box({-150, -90, 0}, {-140, 90, 100}).box({140, -90, 0}, {150, 90, 100});
+            Drive e(pen);
+            CHECK(e.v.wedged());
+            for (int i = 0; i < 60 * before; ++i) e.v.lookAround(3);
+            CHECK(e.v.makeRoom() && !e.v.wedged() && e.v.freeAhead());
+            at[before] = e.v.position();
+        }
+        CHECK(length(at[0] - at[1]) < 0.01f && length(at[0]) > 100);
+    }
     CHECK(!d.v.moveTo({0, 420, 0}, kPi / 2));  // before the wall
     CHECK(!d.v.moveTo({2950, 0, 0}, kPi));     // beside the end of the world
     CHECK(length(d.v.position()) < 5);
@@ -751,6 +766,21 @@ TEST(model_follows_the_wheels) {
     spec.wheels[1].joint = "missing";
     CHECK(!model.use(m, spec, error) && !error.empty());
     CHECK(!model.use(AnimatedModel(), spec, error));
+}
+
+TEST(dust_is_as_bright_as_its_place) {
+    VehicleModel model;
+    CHECK(model.brightness({}).x == 1);  // nothing known
+    Scene scene;
+    auto light = std::make_shared<LightField>();
+    LightField::Lamp lamp;
+    lamp.center = lamp.source = {0, 0, 50}, lamp.radius = {200, 200, 200}, lamp.color = {1, 0.5f, 0.25f};
+    light->lamps.push_back(lamp);
+    scene.light = light;
+    model.bind(scene);
+    const Vec3 near = model.brightness({20, 0, 20}), far = model.brightness({3000, 0, 0});
+    CHECK(near.x > near.y && near.y > near.z && near.z > 0 && near.x <= 1);
+    CHECK(far.x < near.x * 0.1f && far.x >= 0);
 }
 
 namespace {

@@ -92,7 +92,9 @@ private:
         bool current = false;
         uint32_t counted = ~0u;
         uint64_t looked = 0;
+        int quiet = 0, fallen = 0;  // seconds since nobody is left, and how many had died
     };
+    static constexpr int kQuiet = 8;  // longer than there is between two of a wave
 
     void spawn(World& world, Entity& self) override {
         for (const Field* f : self.fields.list("groups")) {
@@ -140,6 +142,8 @@ private:
         return out;
     }
     void tick(World& world, Entity&) override {
+        if (world.tick() % kTicksPerSecond == 0)
+            for (Group& g : groups_) fillUp(world, g);
         if (seen_ == world.groupVersion()) return;
         seen_ = world.groupVersion();
         for (Group& g : groups_) {
@@ -147,6 +151,24 @@ private:
             check(world, g.conditions, n);
             if (g.stage < g.stages.size()) check(world, g.stages[g.stage].conditions, n);
         }
+    }
+    // A wave comes out of doors chosen by chance, and a door that is still busy with the last one lets nobody out. Then
+    // the number that opens the way on would never be reached: whoever is missing comes later.
+    static void fillUp(World& world, Group& g) {
+        const World::GroupCount n = world.countGroup(g.orders.group);
+        const Condition *last = nullptr, *next = nullptr;
+        for (const Condition& c : g.conditions) {
+            if (c.type != "GROUP_MEMBERS_DEAD" || c.op != "TRIGGEROP_GREATER_THAN_EQUAL") continue;
+            if (c.value <= n.dead ? !last || c.value > last->value : !next || c.value < next->value) (c.value <= n.dead ? last : next) = &c;
+        }
+        const Entity* const wave = last && next && n.alive == 0 ? world.find(last->target) : nullptr;
+        if (!wave || wave->className != "idTarget_Count_Random" || wave->targets.empty() || last->value + wave->fields.number("numToActivate", 1) < next->value || n.dead != g.fallen) {
+            g.quiet = 0, g.fallen = n.dead;
+            return;
+        }
+        if (++g.quiet < kQuiet) return;
+        g.quiet = 0;
+        world.activateByName(wave->targets[std::min(wave->targets.size() - 1, size_t(world.random(0, float(wave->targets.size()))))], world.player());
     }
     // The bytes are those of the first version: the stage, then what each condition has fired.
     void state(StateIo& io) override {

@@ -90,8 +90,16 @@ void JobLog::step(const Field& edit, const std::string& job, JobState state, std
             c.notesRemoved.push_back(n);
     };
     for (const std::string& n : edit.names("jobNoteInfo." + prefix + "JobNotesRemove")) dropNote(lowerName(n));
-    for (const std::string& n : edit.names("jobNoteInfo." + prefix + "JobNotes"))
-        if (addNote(lowerName(n))) c.notesAdded.push_back(lowerName(n));
+    // Those of other jobs under way first: the newest note is what the player is told to do, and that is this job now.
+    std::vector<std::string> notes;
+    for (const std::string& n : edit.names("jobNoteInfo." + prefix + "JobNotes")) notes.push_back(lowerName(n));
+    if (notes.size() > 1) std::stable_partition(notes.begin(), notes.end(), [&](const std::string& n) {
+        const Field* note = decls_.find("jobnotes", n);
+        const std::string of = note ? lowerName(note->text("edit.jobDeclReference")) : job;
+        return of != job && (this->state(of) == JobState::Accepted || this->state(of) == JobState::ReadyToTurnIn);
+    });
+    for (const std::string& n : notes)
+        if (addNote(n)) c.notesAdded.push_back(n);
     if (state == JobState::Accepted) mapNotes(edit, map, c);
     if (state == JobState::Failed)  // decls list no notes for this case
         for (const std::string& n : std::vector<std::string>(notes_)) {
@@ -116,6 +124,13 @@ void JobLog::step(const Field& edit, const std::string& job, JobState state, std
         } else if (reward.kind == "JOBREWARD_ACTIVATE_JOB") {
             // The job to go on with. The newest note is what the player is told to do, so those of this job become that.
             const std::string next = r->text("jobDecl");
+            // Unless that one is done already, and this one says how to get back from here.
+            const std::vector<std::string> told = edit.names("jobNoteInfo.readyJobNotes");
+            if (state == JobState::ReadyToTurnIn && this->state(next) == JobState::ReadyToTurnIn && std::any_of(told.begin(), told.end(), [&](const std::string& n) {
+                    const Field* note = decls_.find("jobnotes", n);
+                    return note && !note->text("edit.waypointEntOverride").empty();
+                }))
+                continue;
             std::stable_partition(notes_.begin(), notes_.end(), [&](const std::string& n) {
                 const Field* note = decls_.find("jobnotes", n);
                 return !note || !sameName(note->text("edit.jobDeclReference"), next);

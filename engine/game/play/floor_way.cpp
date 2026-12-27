@@ -9,10 +9,10 @@ namespace {
 
 constexpr float kSquare = 32;
 constexpr float kStepUp = 20, kHead = 70, kSide = 12;
-constexpr float kLowHead = 46, kLowCost = 3;  // crouching, and that many times as far
+constexpr float kLowHead = 51, kLowCost = 3;  // crouching, and that many times as far
 constexpr float kHop = 49;                    // onto a crate, with a jump
 constexpr float kDrop = 230, kDropCost = 250, kDeepDrop = 370, kDeepDropCost = 2500,  // a fall from 380 would hurt
-     kLinkCost = 200, kShutCost = 8000, kForGoodCost = 100000;
+     kLinkCost = 200, kShutCost = 8000, kForGoodCost = 100000, kWithinCost = 4;
 constexpr float kLeap = 165, kLeapUp = 28, kLeapDown = 200, kLeapHigh = 40, kLeapCost = 600;  // at a run
 constexpr float kFloor = 0.6f;      // how level the ground must be
 constexpr float kAround = 96;       // how near one has to come to the goal
@@ -25,7 +25,7 @@ constexpr float kOffTheWay = 150;  // further from the last way it is no use any
 constexpr float kCarCost = 4;       // so the player walks as far as there is a way
 constexpr float kCarSide = 26;      // half as wide as the bomb car, and a little more
 constexpr float kCarHead = 26;      // the bomb car goes under what is higher than this
-constexpr size_t kMostKnown = 600000;  // pieces, and ways between two places
+constexpr size_t kMostKnown = 600000;  // pieces
 constexpr int kPlace = 3;            // as much work as so many rays: what a place costs whose surroundings are known
 constexpr int kLooks = 4;            // looks whether there is a place, as much work as a ray
 constexpr float kSlab = 256, kSlabFrom = 7.3f;  // floors tend to lie at even heights: none is on the edge of a piece
@@ -90,9 +90,10 @@ FloorWay::Piece FloorWay::floors(int x, int y, int slab, bool car) {
 }
 
 bool FloorWay::joined(Vec3 from, Vec3 to, bool car, How how) {
-    const auto [it, fresh] = joins_.try_emplace(mixed(keyOf(from, car), keyOf(to, car) ^ (how == How::Low ? ~0ull : how == How::Hop ? 0x5555555555555555ull : 0)));
-    if (fresh) it->second = passes(from, to, car, how);
-    return it->second;
+    bool fresh = false;
+    bool& yes = joins_.at(mixed(keyOf(from, car), keyOf(to, car) ^ (how == How::Low ? ~0ull : how == How::Hop ? 0x5555555555555555ull : 0)), fresh);
+    if (fresh) yes = passes(from, to, car, how);
+    return yes;
 }
 
 void FloorWay::clear() {
@@ -112,9 +113,9 @@ void FloorWay::seek(const SolidWorld& world, Vec3 goal, const Links& lifts, cons
     if (!std::isfinite(goal.x + goal.y + goal.z) || length(goal) > 1e6f) return;
     if (other) things_ = things, thingsWere_ = things ? things->standingChanges() : 0, about_.clear();
     if (other && things) list();
-    if (other || ground_ != &world || pieces_.size() > kMostKnown || joins_.size() > kMostKnown) forget();
+    if (other || ground_ != &world || pieces_.size() > kMostKnown) forget();
     // Tables that grow later on hold up a picture.
-    if (std::exchange(ground_, &world) != &world) pieces_.reserve(150000), joins_.reserve(300000), index_.reserve(80000), cells_.reserve(80000);
+    if (std::exchange(ground_, &world) != &world) pieces_.reserve(150000), index_.reserve(80000), cells_.reserve(80000);
     world_ = &world, goal_ = goal, links_ = lifts, shut_ = shut, to_ = to;
     for (const Ladder& l : world.ladders()) links_.push_back({l.foot, l.landing, 48});
     begin(kAround, true);
@@ -192,10 +193,11 @@ bool FloorWay::passes(Vec3 from, Vec3 to, bool car, How how) const {
         const float t = cast(top, bottom, nullptr, car), z = top.z + (bottom.z - top.z) * t;
         if (t >= 1 || z - from.z > kStepUp || to.z - z > kStepUp) return false;
     }
-    // Whoever drops down there falls through no floor.
-    if (from.z - to.z > 2 * kStepUp && !clear(b + Vec3{0, 0, kStepUp + 4}, to + Vec3{0, 0, 4}, car)) return false;
+    const float top = car ? kCarHead : how == How::Low ? kLowHead - 2 : kHead - 6;
+    // Whoever drops down there falls through no floor, nor through a board that lies there at the height of his knees.
+    if (from.z - to.z > 2 * kStepUp && !clear(b + Vec3{0, 0, top}, to + Vec3{0, 0, 4}, car)) return false;
     const Vec3 side = Vec3{-d.y, d.x, 0} * ((car ? kCarSide : kSide) / l);
-    for (const float h : {kStepUp + 4, car ? kCarHead : how == How::Low ? kLowHead - 4 : kHead - 6})
+    for (const float h : {kStepUp + 4, top})
         for (const float s : {0.0f, 1.0f, -1.0f})
             if (const Vec3 o = side * s + Vec3{0, 0, h}; !clear(a + o, b + o, car)) return false;
     return true;
@@ -231,6 +233,17 @@ float FloorWay::barred(Vec3 from, Vec3 to, bool car) const {
     float most = 0;
     for (const Shut& s : shut_)
         if (meets(from, to, s, car)) most = std::max(most, s.forGood ? kForGoodCost : kShutCost);
+    return most;
+}
+
+float FloorWay::toll(Vec3 from, Vec3 to, bool car) const {
+    float most = 0;
+    for (const Shut& s : shut_)
+        if (meets(from, to, s, car)) {
+            // Whoever is in the fire already pays where it ends, and for each step in it only a little.
+            const bool within = !s.forGood && !s.thing.shape && crosses(to, to, s.box);
+            most = std::max(most, s.forGood ? kForGoodCost : within ? kWithinCost * length(to - from) : kShutCost);
+        }
     return most;
 }
 
@@ -275,7 +288,7 @@ void FloorWay::expand(int32_t c) {
                     const float whole = cost + (car ? kCarCost : 1) * length(at - p) + dropCost(p.z - at.z);
                     // Whether one gets here from there takes the longest to find out, and is of no use for a longer way.
                     if (const auto it = index_.find(keyOf(p, car)); it != index_.end() && (cells_[size_t(it->second)].closed || cells_[size_t(it->second)].cost <= whole)) continue;
-                    if (joined(p, at, car)) offer(p, whole + barred(p, at, car), c, car);
+                    if (joined(p, at, car)) offer(p, whole + toll(p, at, car), c, car);
                 }
             }
         }
@@ -353,7 +366,7 @@ void FloorWay::leaps(int32_t c) {
                             const Vec3 o = side * s + Vec3{0, 0, h};
                             free = free && clear(p + o, high + o) && clear(high + o, at + o);
                         }
-                    if (free) offer(p, whole + barred(p, at), c);
+                    if (free) offer(p, whole + toll(p, at), c);
                 }
             }
         }
@@ -363,6 +376,11 @@ void FloorWay::leaps(int32_t c) {
 int32_t FloorWay::cellAt(Vec3 from) const {
     // Not what lies behind something that he stands right before.
     const auto apart = [&](Vec3 at) { return std::any_of(shut_.begin(), shut_.end(), [&](const Shut& s) { return s.forGood && s.thing.shape && meets(from, at, s, false); }); };
+    // To what lies lower: out first and then down, as the edge itself is in the way of a straight line.
+    const auto sees = [&](Vec3 at) {
+        const Vec3 eye = from + Vec3{0, 0, 40}, to = at + Vec3{0, 0, 40}, over{to.x, to.y, eye.z};
+        return clear(eye, to) || (at.z < from.z - 32 && clear(eye, over) && clear(over, to));
+    };
     int32_t best = -1;
     const auto look = [&](int reach, int down, const auto& goes) {
         float least = 1e30f;
@@ -375,7 +393,9 @@ int32_t FloorWay::cellAt(Vec3 from) const {
                     if (const float w = c.closed ? c.cost + 2 * length(c.at - from) + barred(from, c.at) : least; w < least && goes(from, c.at) && !apart(c.at)) least = w, best = it->second;
                 }
     };
-    look(1, 8, [&](Vec3 a, Vec3 b) { return clear(a + Vec3{0, 0, 40}, b + Vec3{0, 0, 40}); });
+    // Off a rim that is too narrow to count as ground, too; and on something with sides the nearest spots may all be out of reach.
+    for (const int wide : {1, 3})
+        if (best < 0) look(wide, 16, [&](Vec3, Vec3 b) { return sees(b); });
     // Whoever stands on a barrel is a little higher than the floor, and hops off it.
     if (best < 0) look(2, 20, [&](Vec3 a, Vec3 b) { return clear(a + Vec3{0, 0, 40}, a + Vec3{0, 0, 85}) && clear(a + Vec3{0, 0, 85}, {b.x, b.y, a.z + 85}) && clear({b.x, b.y, a.z + 85}, b + Vec3{0, 0, 40}); });
     // On a lift, whose floor is not the level's.
@@ -388,10 +408,10 @@ int32_t FloorWay::cellAt(Vec3 from) const {
 
 void FloorWay::more(int work) {
     if (to_ == To::ByCar) return;
-    // Before anybody goes through what never opens, he jumps. Crawling comes last.
+    // Before anybody goes through what never opens, he jumps, or crouches.
     const auto stuck = [&] { return queue_.empty() || cells_[size_t(queue_.front().second)].cost >= kForGoodCost; };
     while (stuck() && leapt_ < cells_.size() && rays_ < work) leaps(int32_t(leapt_++));
-    while (queue_.empty() && crawled_ < cells_.size() && rays_ < work) crawl(int32_t(crawled_++));
+    while (stuck() && leapt_ >= cells_.size() && crawled_ < cells_.size() && rays_ < work) crawl(int32_t(crawled_++));
 }
 
 bool FloorWay::low(Vec3 from) const {

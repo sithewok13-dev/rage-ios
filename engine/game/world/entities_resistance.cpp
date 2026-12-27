@@ -15,6 +15,8 @@ const char* const kCaptain = "ai_settlers_wellspring_marshall_1";
 const char* const kFriend = "ai_settlers_wellspring_elizabeth_downstairs";
 const char* const kRescue = "jobs/wasteland1/wellspring/rescuetheresistanceleader";
 const char* const kDrive = "jobs/wasteland1/wellspring/recoverlostidentificationdrive";
+const char* const kData = "jobs/wasteland1/wellspring/hidden/canretrievedata";  // the captain has the next errand to give
+const char* const kErrand = "jobs/wasteland1/wellspring/retrieveresearchdata";             // and that is it
 const char* const kNearby = "volume_default_player_near_bottom_interaction";
 constexpr double kBreath = 0.4, kLook = 0.1;  // seconds between two lines, and between two looks at how it goes
 constexpr float kClose = 260;                 // or as near as this to the captain, about where one can talk to him
@@ -54,19 +56,25 @@ const std::vector<Line>& afterDrive() {
 // off they wait for him before the next line.
 class TalkLogic : public EntityLogic {
 public:
-    explicit TalkLogic(const std::vector<Line>& (*lines)()) : lines_(lines()) {}
+    // `done`, `brings`: the job that is over by the talk, and the one that comes with it. Whoever has the first without the second never heard it.
+    explicit TalkLogic(const std::vector<Line>& (*lines)(), const char* done = nullptr, const char* brings = nullptr) : lines_(lines()), done_(done), brings_(brings) {}
+
+    const char* waits() const override { return alone_ ? kCaptain : nullptr; }
 
 private:
     void called(World& world, Entity& self, EntityId) override {
         if (at_ >= 0 && at_ < int(lines_.size())) return;
         at_ = 0, begun_ = false;
-        world.afterScript(self, kLook, 0, kNoEntity);
+        world.afterScript(self, kLook, kNext, kNoEntity);
     }
-    void timer(World& world, Entity& self, int, EntityId) override {
+    enum { kNext, kMissed };
+    void timer(World& world, Entity& self, int token, EntityId) override {
+        if (token == kMissed) return missed(world, self);
         if (at_ < 0 || at_ >= int(lines_.size())) return;
         const Line& l = lines_[size_t(at_)];
         double wait = kLook;
         bool over = true;
+        alone_ = false;
         if (l.who && l.job && !begun_ && world.jobs().state(l.job) == JobState::Completed) {
             // Nothing to say.
         } else if (l.job && !l.who) {
@@ -75,7 +83,7 @@ private:
             world.activateByName(l.sets, self.id);
         } else if (Entity* e = world.find(l.who); e && e->present() && e->actor && !e->actor->dead) {
             if (!begun_ && !stays(world)) {
-                over = false;
+                over = false, alone_ = true;
             } else if (!begun_) {
                 begun_ = true, over = false, looks_ = 0;
                 e->actor->scripted = true, e->actor->order = Actor::Order::Given;
@@ -88,12 +96,18 @@ private:
             }
         }
         if (over) ++at_, begun_ = false, wait = kBreath;
-        if (at_ < int(lines_.size())) world.afterScript(self, wait, 0, kNoEntity);
+        if (at_ < int(lines_.size())) world.afterScript(self, wait, kNext, kNoEntity);
     }
     // He is free to be spoken to again.
     static void release(World& world, Entity& e) {
         world.emit(Type::Signal, e.id, kNoEntity, "script drops orders");
         e.actor->scripted = false, e.actor->order = Actor::Order::None;
+    }
+    // The errand can also be handed in without the talk, and what the talk leads to must not be missed then.
+    void jobChanged(World& world, Entity& self, const std::string&, JobState) override { missed(world, self); }
+    void start(World& world, Entity& self) override { world.afterScript(self, kLook, kMissed, kNoEntity); }
+    void missed(World& world, Entity& self) {
+        if (at_ < 0 && done_ && world.jobs().state(done_) == JobState::Completed && world.jobs().state(brings_) == JobState::None && world.jobs().state(kErrand) == JobState::None) called(world, self, kNoEntity);
     }
     static bool stays(World& world) {
         const Entity* volume = world.find(kNearby);
@@ -107,11 +121,15 @@ private:
         io.io(at_);
         if (io.reading() && (at_ < -1 || at_ > int(lines_.size()))) io.fail();
     }
-    void resumed(World&, Entity&) override { begun_ = false; }  // says that line again
+    void resumed(World& world, Entity& self) override {
+        begun_ = false;  // says that line again
+        start(world, self);
+    }
 
     const std::vector<Line>& lines_;
+    const char *done_, *brings_;
     int32_t at_ = -1;
-    bool begun_ = false;
+    bool begun_ = false, alone_ = false;  // alone: he walked off, and they wait
     int looks_ = 0;
 };
 
@@ -160,7 +178,7 @@ void registerResistanceClasses(World& w) {
     w.registerClass("idRotatableCamera", [] { return std::make_unique<RideCameraLogic>(); });
     w.registerScript("id_drive_eject", [] { return std::make_unique<DriveButtonLogic>(); }, "wasteland1");
     w.registerScript("afterRescueMarshallTrigger", [] { return std::make_unique<TalkLogic>(afterRescue); }, "wellspring");
-    w.registerScript("afterRecoverIdDrive", [] { return std::make_unique<TalkLogic>(afterDrive); }, "wellspring");
+    w.registerScript("afterRecoverIdDrive", [] { return std::make_unique<TalkLogic>(afterDrive, kDrive, kData); }, "wellspring");
 }
 
 }  // namespace rage::game

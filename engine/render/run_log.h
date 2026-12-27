@@ -22,6 +22,9 @@ struct Options {
     std::string hide;       // a path that is replaced by "~" wherever it shows up, such as the home folder
     size_t mostBytes = 128 * 1024;  // the oldest half goes when the text gets longer
     bool catchCrashes = true;       // install the signal and terminate handlers
+    // Called while an exception that is no std::exception ends the program: tells exception() about it and returns
+    // true, or false if it doesn't know it either. For those of Objective-C.
+    bool (*other)() = nullptr;
 };
 
 enum class End { FirstRun, Closed, InBackground, Crash, Exception, Memory, Stuck, Unknown };

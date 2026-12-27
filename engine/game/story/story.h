@@ -91,6 +91,8 @@ public:
     WorldOptions worldOptions() const;
     // Call after World::load, before the first step. Puts the player there; false if there is no place for
     // that. `problem` tells when the remembered state of the level could not be used.
+    // Of a level that begins anew: what others keep about it, under a name that ends with the map.
+    void forget(const std::string& map);
     bool entered(World& world, std::string* problem = nullptr);
     // A level transition was set off; the next leave() goes there.
     bool leaving() const { return next_.has_value(); }
@@ -131,6 +133,13 @@ public:
     void raceOver(const std::string& race, int place, World* world = nullptr);
     std::vector<Notice> takeNotices() { return std::exchange(notices_, {}); }
     Objective objective(World& world);
+    // Of several jobs under way the player may pick the one that the objective is about; "" leaves it to the story. It
+    // holds until that job is over. Only what has a note says where to go.
+    void follow(const std::string& job);
+    std::string followed() const;
+    bool canFollow(const std::string& job) const { return !noteOf(job).empty(); }
+    std::set<std::string> levelsOf(const std::string& job) const;  // that it is about, as map() names them
+    bool onlyHere(const World& world, const std::string& job);  // whether that job is about this level and no other
     double playSeconds() const { return playSeconds_; }
 
     // Anything that other parts of the game want in the save, by a name of their own: the player's health and
@@ -168,6 +177,7 @@ private:
     SaveInfo info(int64_t now);
     const Interactions& interactions(const std::string& decl, const std::string& npcName);
     int waitingFor(World& world, const std::string& job);  // how many jobs of this level need that one before
+    std::string noteOf(const std::string& job) const;  // the newest of a job under way
     Objective objectiveOf(World& world, const std::string& note, bool outside = false);
     const std::string& placeOf(World& world, const std::string& job);
     const std::string& placeAfter(World& world, const std::string& note);

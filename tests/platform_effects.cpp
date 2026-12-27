@@ -4,6 +4,8 @@
 #include <cstring>
 
 #include "engine/render/effects.h"
+#include "engine/render/frame_times.h"
+#include "engine/render/particles.h"
 #include "engine/render/preview/software_renderer.h"
 #include "engine/render/resolution_scaler.h"
 #include "engine/scene/test_level.h"
@@ -159,6 +161,59 @@ TEST(water_moves_and_mirrors) {
     CHECK(std::isfinite(shadeWater(m, env, {1, 2, 3}, {1, 2, 3}, 5).x));  // the eye in the surface
 }
 
+TEST(water_shows_foam_and_rings_where_they_are) {
+    Material m;
+    m.water = 100, m.baseColor = {0.05f, 0.05f, 0.05f, 0.7f}, m.reflection = {0.4f, 0.4f, 0.4f};
+    Environment env;
+    env.sunColor = {0, 0, 0};
+    WaterPlace p;
+    p.texture = [](Vec2, float) { return Vec4{0.5f, 0.5f, 1, 0.5f}; };  // flat, and foam everywhere
+    const auto at = [&](float x) { return shadeWater(m, env, {x, 0, 0}, {0, -200, 100}, 0, p); };
+    const Vec4 plain = at(50);
+    p.foam = 1;
+    CHECK(at(50).y > plain.y + 0.1f && at(50).w > plain.w);
+    p.foam = 0, p.covers = 0;
+    CHECK(at(50).w == 0);
+    p.covers = 1;
+    const Vec4 ring{0, 0, 50, 1};
+    p.rings = &ring, p.ringCount = 1;
+    float most = 0;
+    for (float x = 40; x < 60; x += 1) most = std::max(most, std::fabs(at(x).y - shadeWater(m, env, {x, 0, 0}, {0, -200, 100}, 0).y));
+    CHECK(most > 0.01f);
+    CHECK_NEAR(at(200).y, shadeWater(m, env, {200, 0, 0}, {0, -200, 100}, 0, {0, 0, 1, nullptr, 0, p.texture}).y, 1e-5);
+    CHECK(std::isfinite(at(0).x));
+}
+
+TEST(sprites_cover_only_so_much) {
+    const Vec3 eye{0, 0, 60}, ahead{1, 0, 0};
+    const auto cloud = [&](float size, float away) {
+        std::vector<Sprite> all(12);
+        for (size_t i = 0; i < all.size(); ++i) all[i].position = eye + Vec3{away, float(i) * 2 - 12, 0}, all[i].size = size;
+        return all;
+    };
+    std::vector<Sprite> s = cloud(80, 100), few = cloud(4, 100), mark = cloud(500, 100), none;
+    CHECK(limitCover(s, 0, eye, ahead, radians(60), 100) > 2.5f && s[0].size == 80);
+    const float now = limitCover(s, 0, eye, ahead, radians(60), 1.5f);
+    CHECK(now > 1.2f && now < 1.65f && s[0].size < 70 && s[0].size > 30);
+    CHECK(limitCover(few, 0, eye, ahead, radians(60), 0.001f) > 0 && few[0].size == 4);
+    for (Sprite& m : mark) m.normal = {0, 0, 1};
+    CHECK(limitCover(mark, 0, eye, ahead, radians(60), 1) == 0 && mark[0].size == 500);
+    CHECK(limitCover(none, 0, eye, ahead, radians(60), 1) == 0);
+    // What is larger than the picture is not drawn, and must not come back by being made smaller.
+    s = cloud(5000, 30);
+    CHECK(limitCover(s, 0, eye, ahead, radians(60), 2) == 0 && s[0].size == 5000);
+}
+
+TEST(frame_times_are_summed_up) {
+    FrameTimes t;
+    CHECK(t.take().count == 0 && t.take().mean == 0);
+    for (double ms : {4.0, 8.0, 30.0, -1.0, std::nan("")}) t.add(ms);
+    const FrameTimes::Result r = t.take();
+    CHECK(r.count == 3 && r.worst == 30);
+    CHECK_NEAR(r.mean, 14, 1e-9);
+    CHECK(t.take().worst == 0);
+}
+
 TEST(resolution_follows_the_gpu) {
     ResolutionScaler r(16);
     auto run = [&](float fullMs, float seconds) {  // the time goes with the number of pixels
@@ -167,13 +222,14 @@ TEST(resolution_follows_the_gpu) {
         return changes;
     };
     run(10, 20);
-    CHECK(r.scale() == 1);
+    CHECK(r.scale() == 1 && r.effectShare() == 1);
     CHECK(run(24, 3) > 0);
     CHECK(24 * r.scale() * r.scale() < 16);
     const float held = r.scale();
     CHECK(run(24, 60) <= 2 && r.scale() == held);
     run(200, 5);
-    CHECK(r.scale() == 0.5f);
+    CHECK(r.scale() == 0.5f && r.effectShare() > 0.3f && r.effectShare() < 0.5f);
+    CHECK(RenderQuality().with(r.effectShare()).particles < RenderQuality().particles && RenderQuality().with(1).particles == RenderQuality().particles && RenderQuality().with(NAN).particles == 0);
     run(8, 60);
     CHECK(r.scale() == 1);
     // One slow frame is no reason.

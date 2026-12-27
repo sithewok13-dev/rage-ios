@@ -210,6 +210,18 @@ TEST(layers_bring_entities_in_and_out) {
     CHECK(r.world.find("in_b") && !r.world.layerOn("lay/a"));
 }
 
+TEST(the_newest_note_of_a_new_job_is_its_own) {
+    Rig r;
+    r.files["job/j/two"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 3; item[0] = \"n/own\"; item[1] = \"n/old\"; item[2] = \"n/none\"; } } } }";
+    r.files["jobnotes/n/own"] = "{ edit = { jobDeclReference = \"j/two\"; } }";
+    r.files["jobnotes/n/old"] = "{ edit = { jobDeclReference = \"j/one\"; } }";
+    r.files["job/j/one"] = "{ edit = { } }";
+    CHECK(r.load(""));
+    r.jobs.setState("j/one", JobState::Accepted, "game/test");
+    const auto changes = r.jobs.setState("j/two", JobState::Accepted, "game/test");
+    CHECK((r.jobs.notes() == std::vector<std::string>{"n/old", "n/own", "n/none"}) && changes.size() == 1 && changes[0].notesAdded == r.jobs.notes());
+}
+
 TEST(jobs_move_forward_with_notes_layers_and_rewards) {
     Rig r;
     r.files["job/j/one"] =

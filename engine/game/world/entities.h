@@ -17,13 +17,15 @@ public:
     // The first activation of a triggerFirst trigger only makes it respond to touch.
     void activate(World& world, Entity& self, EntityId activator) override;
     void touch(World& world, Entity& self, EntityId actor) override;
-    void timer(World& world, Entity& self, int, EntityId activator) override { go(world, self, activator); }
+    void timer(World& world, Entity& self, int, EntityId activator) override { go(world, self, activator), askAgain(world, self); }
     void state(StateIo& io) override { io.io(armed_), io.io(spent_), io.io(next_); }
+    void resumed(World& world, Entity& self) override { askAgain(world, self); }  // also for what was saved before that was so
     bool idle() const override { return !armed_ || spent_; }
     // Doctor Kvasir has one trigger for each of his visitor's errands, and their scenes are in layers. That it works
     // again only then is a guess.
-    void cameBack(World&, Entity&, bool newTargets) override {
-        if (newTargets) spent_ = false;
+    // And one that only asks how far the story is may have been crossed too early in the visit before.
+    void cameBack(World& world, Entity& self, bool newTargets) override {
+        if (newTargets || onlyAsks(world, self)) spent_ = false;
     }
 
 protected:
@@ -33,7 +35,11 @@ protected:
     void tryFire(World& world, Entity& self, EntityId activator);
 
 private:
+    // One that only asks how far the story is, and hears no, has done nothing yet: the captain has one for each of his
+    // talks right behind the other, and whoever comes for the first goes through both.
+    void askAgain(World& world, const Entity& self);
     bool accepts(const World& world, const Entity& who) const;
+    static bool onlyAsks(World& world, const Entity& self);
 
     bool armed_ = true, once_ = true, spent_ = false;
     bool byPlayer_ = true, byAi_ = false, byAnyVehicle_ = false, byPlayerVehicle_ = false;

@@ -52,6 +52,7 @@ struct ModelSurface {
     // none). They are small trim, pipes, bands and floor decals, so the range looks meant to be
     // skipped at a distance; drawing the whole of `indices` draws the complete surface.
     uint32_t secondRangeStart = 0;
+    bool masks = false;  // the colours are those of a WaterModel
 };
 
 // Which source material a range of vertices came from, for surfaces that were merged.
@@ -72,6 +73,30 @@ struct Model {
 // Returns false and sets `error` (if given) on malformed or truncated data; never reads out of
 // range. `out` is unspecified after a failure.
 bool parseBModel(const uint8_t* data, size_t size, Model& out, std::string* error = nullptr);
+
+// A model that has come apart (.dmodel, entries of the type "discreteAnimation"): empty cases, splinters, gibs.
+struct BrokenModel {
+    struct Piece {
+        float placement[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};  // row-major 3x4: where it belongs in the whole
+        std::vector<float> corners;  // of its hull, x y z each, about its own middle
+    };
+    std::vector<Piece> pieces;
+    Model model;                   // one surface; every vertex is relative to the piece that it belongs to
+    std::vector<uint8_t> pieceOf;  // by vertex
+};
+// Same contract as parseBModel.
+bool parseDModel(const uint8_t* data, size_t size, BrokenModel& out, std::string* error = nullptr);
+// A model of one of its pieces alone, about its own middle. Without surfaces if there is no such piece.
+Model onePiece(const BrokenModel& whole, size_t piece);
+
+// The surface of dynamic water (.wmodel): a grid, laid out in squares of 16 by 16 corners. Its colours are masks:
+// red where it churns, green where there is foam, alpha where there is water at all.
+struct WaterModel {
+    Model model;  // one surface; triangles without any water are left out
+    float spacing = 0, damping = 0, speed = 0;  // units between corners; the others as in the entity
+};
+// Same contract as parseBModel.
+bool parseWModel(const uint8_t* data, size_t size, WaterModel& out, std::string* error = nullptr);
 
 struct SkinnedJoint {
     std::string name;

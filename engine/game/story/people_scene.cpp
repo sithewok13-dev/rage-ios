@@ -385,4 +385,10 @@ void People::announce(World& world, EntityId speaker, const std::string& voiceOv
     voices_.push_back(std::move(v));
 }
 
+bool People::caption(EntityId speaker, const std::string& voiceOver, const std::string& key, uint32_t pick, const Vec3* at, VoiceLine& line) {
+    if (!sources_.line || !sources_.line(voiceOver, pick, line)) return false;
+    if (at && voices_.size() + 1 < kMostVoices) voices_.push_back({speaker, sources_.text && !key.empty() ? sources_.text(key) : key, line, *at});
+    return true;
+}
+
 }  // namespace rage::game

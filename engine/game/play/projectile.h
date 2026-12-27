@@ -27,6 +27,7 @@ struct ProjectileDef {
     float range = 2048;
     float damage = 0;                  // to what it touches
     std::string damageDecl, blastDecl;
+    std::string fxDecl;                // what is seen of it
     float blast = 0, blastRadius = 0;  // to everyone around when it goes off
     float blastOnPlayer = 1;           // factor on it
     uint32_t harm = 1, blastHarm = 1;  // HarmKinds of each; see target.h
@@ -80,6 +81,7 @@ public:
     EntityId thrower() const { return thrower_; }
     bool returning() const { return returning_; }
     bool stuck() const { return stuck_; }  // in a wall or in somebody
+    bool harmless() const { return stuck_ && !def_.delayed && def_.kind != ProjectileDef::Kind::Grenade; }  // it only waits to be pulled out
     Vec3 drawnAt(float ahead) const { return lerp(before_, at_, ahead); }
     uint64_t soundOwner() const { return sound_; }
 

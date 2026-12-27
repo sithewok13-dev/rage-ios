@@ -52,8 +52,14 @@ TEST(two_talk_in_turns_while_the_player_stands_by) {
     r.world.activateByName("after", r.world.player());
     h.run(3);
     CHECK(h.said.empty());  // he is far off
+    const auto waits = [&] {
+        const char* const name = r.world.find("after")->script->waits();
+        return name && std::string(name) == "ai_settlers_wellspring_marshall_1";
+    };
+    CHECK(waits());
     r.put(0, 300);
     h.run(1);
+    CHECK(!waits());
     CHECK(h.said.size() == 1 && r.world.jobs().state(kRescue) != JobState::Completed);
     h.run(1.6);
     CHECK(r.world.jobs().state(kRescue) == JobState::Completed);
@@ -103,6 +109,47 @@ TEST(what_he_said_by_himself_is_not_said_again) {
     CHECK(h.said.size() == 1 && h.said[0].find("elizabeth") != std::string::npos);
 }
 
+TEST(whoever_never_heard_of_the_next_errand_hears_of_it) {
+    for (const bool heard : {false, true}) {
+        Rig r;
+        jobs(r);
+        r.files["job/jobs/wasteland1/wellspring/hidden/canretrievedata"] = "{ edit = { } }";
+        std::string level = kLevel;
+        level.replace(level.find("afterRescueMarshallTrigger"), 26, "afterRecoverIdDrive");
+        CHECK(r.load(level, {}, kTown));
+        r.world.spawnPlayer();
+        r.world.jobs().setState(kDrive, JobState::Completed, "wellspring");
+        if (heard) r.world.jobs().setState("jobs/wasteland1/wellspring/hidden/canretrievedata", JobState::Accepted, "wellspring");
+        const std::vector<uint8_t> state = r.world.saveState();
+        WorldOptions o;
+        o.state = &state, o.resume = true;
+        CHECK(r.load(level, o, kTown));
+        r.world.jobs().setState(kDrive, JobState::Completed, "wellspring");
+        Host h{r, {}, kNoEntity, 0};
+        r.put(0, 300);
+        h.run(4);
+        CHECK(h.said.empty() == heard);
+    }
+}
+
+TEST(who_gets_to_the_captain_past_the_trigger_hears_of_the_next_errand_too) {
+    Rig r;
+    jobs(r);
+    r.files["job/jobs/wasteland1/wellspring/hidden/canretrievedata"] = "{ edit = { } }";
+    std::string level = kLevel;
+    level.replace(level.find("afterRescueMarshallTrigger"), 26, "afterRecoverIdDrive");
+    CHECK(r.load(level, {}, kTown));
+    r.world.spawnPlayer();
+    r.put(0, 300);
+    Host h{r, {}, kNoEntity, 0};
+    r.world.applyJob(kDrive, JobState::ReadyToTurnIn);
+    h.run(3);
+    CHECK(h.said.empty());
+    r.world.applyJob(kDrive, JobState::Completed);
+    h.run(4);
+    CHECK(!h.said.empty() && h.said[0].find("research/triggered_01") != std::string::npos);
+}
+
 TEST(a_talk_without_people_or_a_place_does_no_harm) {
     Rig r;
     jobs(r);
@@ -110,6 +157,37 @@ TEST(a_talk_without_people_or_a_place_does_no_harm) {
     r.world.spawnPlayer();
     r.world.activateByName("after", r.world.player());
     r.steps(1200);
+}
+
+// Handed in without the talk, and also in a save that is past that: what the talk leads to comes all the same, once.
+TEST(what_a_talk_leads_to_is_not_missed) {
+    const char* const kData = "jobs/wasteland1/wellspring/retrieveresearchdata";
+    const std::string level = kLevel + entity("drive", "idTarget_Count", "call = \"afterRecoverIdDrive\";") +
+                              entity("target_jobs_setstate_canretrievedata", "idTarget_Job", "jobDecl = \"jobs/wasteland1/wellspring/hidden/canretrievedata\"; action = \"TARGETJOB_COMPLETED\";");
+    const std::string whole = level + entity("target_jobs_setstate_recoveriddrivecomplete", "idTarget_Job", std::string("jobDecl = \"") + kDrive + "\"; action = \"TARGETJOB_COMPLETED\";");
+    for (const int kind : {0, 1, 2, 3}) {
+        Rig r;
+        jobs(r);
+        for (const char* job : {kData, "jobs/wasteland1/wellspring/hidden/canretrievedata"}) r.files[std::string("job/") + job] = "{ edit = { } }";
+        if (kind) r.world.jobs().setState(kDrive, JobState::Completed, "wellspring");
+        if (kind == 2) r.world.jobs().setState(kData, JobState::Accepted, "wellspring");
+        CHECK(r.load(whole, {}, kTown));
+        if (kind == 3) {  // a save from before anybody took care of this
+            const std::vector<uint8_t> state = r.world.saveState();
+            WorldOptions o;
+            o.state = &state, o.resume = true;
+            CHECK(r.load(whole, o, kTown) && r.world.stateProblem().empty());
+        }
+        r.world.spawnPlayer();
+        r.put(0, 300);
+        Host h{r, {}, kNoEntity, 0};
+        h.run(2);
+        if (!kind) CHECK(h.said.empty());
+        r.world.activateByName("target_jobs_setstate_recoveriddrivecomplete", r.world.player());
+        h.run(30);
+        CHECK(h.said.size() == (kind == 2 ? 0u : 7u));
+        CHECK((r.world.jobs().state("jobs/wasteland1/wellspring/hidden/canretrievedata") == JobState::Completed) == (kind != 2));
+    }
 }
 
 TEST(the_button_in_the_ark_gives_the_drive_once) {
@@ -139,6 +217,7 @@ TEST(only_the_named_part_of_a_script_is_run) {
     r.steps(5);
     CHECK(scriptGlobal(r.world, "ran").number == 10);
     CHECK(runsLevelScript("game/wasteland2/wasteland2") && levelScriptParts("game/wasteland2/wasteland2").empty());
+    CHECK(!runsLevelScript("game/wasteland1/deadcity2") && levelScriptParts("game/wasteland1/deadcity2").size() > levelScriptParts("game/wasteland1/deadcity1").size() && !levelScriptParts("game/wasteland1/deadcity1").empty());
 }
 
 TEST(a_camera_on_board_is_turned_on_and_off_and_kept) {

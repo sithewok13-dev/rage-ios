@@ -65,6 +65,9 @@ TEST(a_driver_is_told_where_the_path_begins) {
     g.plan(n, NavMesh(), {100, 0, 0}, {5100, 6050, 900}, true, flat);
     CHECK(g.known() && length(g.roadEnd() - Vec3{5000, 0, 0}) < 1 && g.length() > 10000);
     CHECK(length(g.line().back() - Vec3{5100, 6050, 900}) < 1);
+    // On foot the path is as good as the road, all the way to its end.
+    g.plan(n, NavMesh(), {4900, 0, 0}, {5100, 6050, 900}, false, flat);
+    CHECK(g.known() && length(g.roadEnd() - Vec3{5000, 6000, 900}) < 1);
 }
 
 TEST(a_ladder_is_part_of_the_way) {

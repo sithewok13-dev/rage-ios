@@ -12,7 +12,10 @@ using Type = Event::Type;
 
 const char* const kTown = "subway_town";
 const char* const kGuest = "jobs/wasteland2/subwaytown/hidden/elevator";
-constexpr float kRise = 212, kWide = 110;  // the width is a guess
+constexpr float kRise = 212, kWide = 70;  // the width is a guess: no more than between the posts at its sides
+constexpr float kHalfX = 101, kHalfY = 82, kBeside = 20;  // of the frame that comes up around the platform; on from its way out
+constexpr float kCageLong = 116, kCageWide = 98;  // from the middle of the shaft to where somebody stands clear of the cage
+constexpr float kHall = 600, kCeiling = 130;  // how far the hall reaches around the lift, and how high above its floor one stands on its ceiling
 constexpr double kSettle = 1.5 / kTicksPerSecond;  // after which a mover has arrived
 
 Entity* named(World& world, const Entity& self, const char* field) { return world.find(self.fields.text(std::string("scriptObject.") + field)); }
@@ -24,6 +27,7 @@ void slide(World& world, Entity* e, Vec3 by, float seconds, float accelerate, fl
 }
 
 // garage_lift: two plates in the floor above make way, and the platform comes up; or it goes down and they close.
+// Signals: "shove towards" of the player: he is to be pushed to where `other` is; see play/ride_part.cpp.
 class LiftLogic : public EntityLogic {
 public:
     enum Place : int8_t { Down = -1, Moving = 0, Up = 1 };
@@ -42,12 +46,28 @@ public:
     }
     Place place() const { return Place(place_); }
     bool ready() const { return ready_; }  // no switch is busy
+    // The player stands above the shaft. The cage has a roof: it would take him along, up to the ceiling of the hall.
+    static bool above(World& world, const Entity& self) {
+        const Entity *lift = named(world, self, "elevator"), *player = world.get(world.player());
+        if (!lift || !player) return false;
+        const Vec3 d = player->origin - lift->origin;
+        return std::fabs(d.x) < kCageLong && std::fabs(d.y) < kCageWide && d.z > kRise / 2;
+    }
+
+    // Earlier versions carried him up there, and saved it: onto the ceiling that nobody sees and nobody comes down from.
+    void resumed(World& world, Entity& self) override {
+        const Entity *lift = named(world, self, "elevator"), *player = world.get(world.player());
+        if (!lift || !player) return;
+        const Vec3 d = player->origin - (lift->fields.vector("spawnPosition") + Vec3{0, 0, kRise});
+        if (std::hypot(d.x, d.y) < kHall && d.z > kCeiling && d.z < kCeiling + 60) world.afterScript(self, 0, kFetch, kNoEntity);
+    }
 
     void take(bool ready) { ready_ = ready; }
     void go(World& world, Entity& self) {
         if (place_ == Moving) return;
         if (Entity* c = named(world, self, "pClip")) world.setHidden(c->id, false);
         if (place_ == Down) {
+            stepAside(world, self);
             begin(world, self, kDrop);
         } else {
             sound(world, named(world, self, "elevator"), "4s_lift_01");
@@ -58,7 +78,20 @@ public:
     }
 
 private:
-    enum Step { kDrop, kPart, kLift, kArrived, kClose, kFill, kClosed, kPlaced };
+    // The platform brings a tall frame along. Whoever stands above it would be taken up onto its roof, and stay there.
+    // So to where one gets off: beside it he may be shut in between frame and wall.
+    static void stepAside(World& world, const Entity& self) {
+        const Entity *lift = named(world, self, "elevator"), *off = world.find("lift_trigger_upper");
+        const Entity* p = world.get(world.player());
+        if (!lift || !off || !p) return;
+        const Vec3 d = p->origin - lift->origin, to{off->origin.x - lift->origin.x, off->origin.y - lift->origin.y, 0};
+        if (length(to) < 1 || std::fabs(d.x) > kHalfX || std::fabs(d.y) > kHalfY || d.z < kRise / 2 || d.z > kRise + 100) return;
+        const Vec3 at = lift->origin + to * ((length(to) + kBeside) / length(to));
+        world.setTransform(p->id, {at.x, at.y, p->origin.z}, p->axis);
+        world.emit(Type::Teleported, p->id, self.id);
+    }
+
+    enum Step { kDrop, kPart, kLift, kArrived, kClose, kFill, kClosed, kFetch };
 
     void begin(World& world, Entity& self, Step s) { timer(world, self, s, kNoEntity); }
     void timer(World& world, Entity& self, int step, EntityId) override {
@@ -77,6 +110,14 @@ private:
             if (place_ != Up) then(0.75, kLift);
             break;
         case kLift:
+            if (above(world, self)) {
+                // Out by the open side, or down onto the platform.
+                if (Entity* c = named(world, self, "pClip")) world.setHidden(c->id, true);
+                const Entity* const gate = named(world, self, "pTrigger");
+                if (const Entity* to = gate && shoves_++ % 4 < 2 ? gate : lift) world.emit(Type::Signal, world.player(), to->id, "shove towards");
+                return world.afterScript(self, 0.5, kLift, kNoEntity);
+            }
+            if (Entity* c = named(world, self, "pClip")) world.setHidden(c->id, false);
             sound(world, lift, "5s_lift_01");
             slide(world, lift, {0, 0, kRise}, 5, 2, 2);
             then(5, kArrived);
@@ -100,6 +141,16 @@ private:
             if (Entity* t = named(world, self, "pTrigger")) t->activatable = true;
             place_ = Down;
             break;
+        case kFetch: {
+            const Entity* start = nullptr;  // where one gets out of the vehicle
+            for (const Entity& e : world.entities())
+                if (lift && e.className == "idPlayerStart" && (!start || length(e.origin - lift->origin) < length(start->origin - lift->origin))) start = &e;
+            if (!start || world.player() == kNoEntity) break;
+            const EntityId from = start->id;
+            world.setTransform(world.player(), start->origin, start->axis);
+            world.emit(Type::Teleported, world.player(), from);
+            break;
+        }
         default: break;
         }
     }
@@ -118,6 +169,7 @@ private:
         if (io.reading() && (place_ < Down || place_ > Up)) io.fail();
     }
     int place_ = Down;
+    int shoves_ = 0;
     bool ready_ = true;
 };
 

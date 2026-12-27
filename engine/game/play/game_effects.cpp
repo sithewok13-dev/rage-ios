@@ -16,6 +16,7 @@ constexpr const char* kBodyHit = "weapons/impacts/flesh_impact_base";
 constexpr const char* kForeignShot = "weapons/muzzleflash/ai_muzzleflash_base";
 constexpr const char* kBlast = "weapons/grenades/default_base";
 constexpr const char* kBlastLight = "weapons/grenades/default_flash";
+constexpr const char* kWaterHit = "weapons/impacts/water_impact_base";  // see water_part.cpp
 constexpr const char* kBigBlast = "weapons/rocket/explode_base";
 
 // The player's own shots, by words in the name of the weapon. `scale` is the size its effects give.
@@ -44,8 +45,9 @@ void axesAlong(Vec3 x, Vec3 (&a)[3]) {
 }  // namespace
 
 void addParticles(const GameData& game, ParticleLibrary& out) {
-    for (const char* name : {kWallHit, kBodyHit, kForeignShot, kBlast, kBlastLight, kBigBlast, "regime/scout/explode"}) out.add(game, name);
+    for (const char* name : {kWallHit, kBodyHit, kForeignShot, kBlast, kBlastLight, kBigBlast, kWaterHit, "regime/scout/explode"}) out.add(game, name);
     for (const Muzzle& m : kMuzzles) out.add(game, m.flash);
+    for (const char* name : {"gore/body_explode", "gore/headshot01", "gore/neck_spray", "gore/neck_spray_trickle", "gore/gib_trail", "gore/gib_splash"}) out.add(game, name);  // see gore_part.cpp
     out.addMark(kBulletHole), out.addMark(kScorch);
 }
 
@@ -66,12 +68,44 @@ void Game::impact(const TraceHit& hit, bool quiet, bool mark) {
     if (marks_.size() > 48) marks_.pop_front();
 }
 
+void Game::leaveMark(const std::string& material, Vec3 at, float size) {
+    TraceHit ground;
+    if (solids_ && size > 0 && solids_->trace(at + Vec3{0, 0, 20}, at - Vec3{0, 0, 120}, 1, ground)) show_.mark(assets_.particles.mark(material), ground.position, ground.normal, size, 60, looks(0, 6.28f));
+}
+
+void Game::throwCase(const WeaponDef& w, Vec3 at, Vec3 way, Vec3 along) {
+    if (w.casing.empty() || spent_.size() >= 16) return;
+    // How fast is a guess: the number in the data is far more than a hand's breadth would take to cross the picture.
+    const float s = w.casingSpread;
+    const Vec3 off = normalize(way + Vec3{looks(-s, s), looks(-s, s), looks(-s, s)}, {0, 0, 1});
+    spent_.push_back({w.casing, at, off * looks(110, 170) + along});
+}
+
+// Out of the gun in the hands, where that was drawn last.
+void Game::throwOwnCase() {
+    Axis look;
+    look.x = forwardFromAngles(yaw_, pitch_), look.y = -rightFromYaw(yaw_), look.z = cross(look.x, look.y);
+    throwCase(gun_.def(), playerEye() + look.toWorld(ejector_.at), look.toWorld(ejector_.way), motion_.velocity);
+}
+
 void Game::flash(Vec3 at, float size, Vec3 direction) {
     const auto def = lengthSq(direction) > 0 ? assets_.particles.find(kForeignShot) : nullptr;
     if (!def) return effects_.push_back({Effect::Kind::Flash, at, {}, 0, 0.05f, size});
     Vec3 axis[3];
     axesAlong(direction, axis);
     show_.start(def, at, axis, 0.4f);
+}
+
+void Game::particle(const char* name, Vec3 at, Vec3 up, float scale) {
+    if (const auto def = assets_.particles.find(name)) show_.start(def, at, up, scale);
+}
+
+void Game::stain(const std::string& material, const TraceHit& on, float size) {
+    show_.mark(assets_.particles.mark(material), on.position, on.normal, size, 60, looks(0, 6.28f));
+}
+
+void Game::splash(const char* particle, Vec3 at) {
+    if (const auto def = assets_.particles.find(particle)) show_.start(def, at, Vec3{0, 0, 1}, 0.8f);
 }
 
 void Game::blood(Vec3 at, Vec3 away) {

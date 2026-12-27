@@ -2,6 +2,7 @@
 //   "power on", "power off"     a tile, core, turret or volume gets or loses its power
 //   "lasers on", "lasers off"   a gate
 //   "screen"                    a screen shows something else; value = ScreenLogic::State
+//   "screen set off"            what it shows may start something
 #include "engine/game/world/entities_regime.h"
 
 #include <algorithm>
@@ -234,7 +235,8 @@ void ScreenLogic::enableInteract(World& world, Entity& self, bool on) {
 }
 
 // Wakes it up. One that is in use, or done, has nothing to wait for.
-void ScreenLogic::activate(World& world, Entity& self, EntityId) {
+void ScreenLogic::activate(World& world, Entity& self, EntityId by) {
+    world.emit(Type::Signal, self.id, by, "screen set off");
     if (state_ == State::Standby || state_ == State::Offline) moveToState(world, self, State::Ready);
 }
 

@@ -39,6 +39,7 @@ struct MenuCommand {
         Level,        // `number` in MenuFacts::levels
         TestLevel,
         UseThing,     // `item`
+        FollowJob,    // the arrow is to lead to that of `item`; without one it chooses by itself
         Workbench,    // to make things
         RaceAgain, LeaveRace,
         ShareLog, Measurements,

@@ -35,14 +35,16 @@ std::string text() {
 bool has(const std::string& s, const char* what) { return s.find(what) != std::string::npos; }
 
 // Runs `what` in another process after open(), and returns the signal that ended it.
-int run(const std::function<void()>& what) {
+int run(const std::function<void()>& what, bool (*other)() = nullptr) {
     std::fflush(stdout);
     const pid_t child = fork();
     if (child == 0) {
         if (!std::freopen("/dev/null", "w", stderr)) _exit(4);
         for (int s : {SIGSEGV, SIGABRT}) signal(s, SIG_DFL);  // sanitizers have handlers of their own
         runlog::Previous p;
-        if (!runlog::open(options(), p)) _exit(3);
+        runlog::Options o = options();
+        o.other = other;
+        if (!runlog::open(o, p)) _exit(3);
         what();
         _exit(0);
     }
@@ -136,6 +138,22 @@ TEST(run_log_records_crashes) {
     p = next();
     CHECK(p.end == runlog::End::Exception && has(p.text, "cannot read ~/file"));
     CHECK(!has(text(), "somebody"));
+    // Those that only the app knows are named at once: there may be no time for a second try.
+    struct Foreign {};
+    const auto thrown = [] { std::thread([] { throw Foreign(); }).join(); };
+    CHECK(run(thrown) == SIGABRT);
+    CHECK(has(next().text, "of unknown type"));
+    CHECK(run(thrown, [] {
+              try {
+                  throw;
+              } catch (const Foreign&) {
+                  return runlog::exception("NSForeign", "because"), true;
+              } catch (...) {
+                  return false;
+              }
+          }) == SIGABRT);
+    p = next();
+    CHECK(p.end == runlog::End::Exception && has(p.text, "NSForeign, because") && !has(text().substr(text().rfind("!! ERROR")), "unknown type"));
     CHECK(run([] { runlog::exception("NSRangeException", "index 5", {1, 2}); raise(SIGABRT); }) == SIGABRT);
     p = next();
     CHECK(p.end == runlog::End::Exception && has(p.text, "NSRangeException, index 5"));
