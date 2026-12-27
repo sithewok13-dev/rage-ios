@@ -161,6 +161,7 @@ private:
         int a = -1, b = -1;                    // joints it is between; b may be -1
         float damage = 0;                      // 0: as the strike
         std::string how;                       // damage declaration, if the clip names one
+        float push = 0;                        // how it throws whom it meets, as the data have it
         bool landed = false, swung = false;
         Vec3 last[2];                          // where the end was a step ago
     };

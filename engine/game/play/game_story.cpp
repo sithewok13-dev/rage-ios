@@ -1371,7 +1371,7 @@ bool Game::Locks::on(const std::vector<Vec3>& line, bool forGood) const {
     return false;
 }
 
-// Out of a trailer or the like first, see way_out.h. False if there is no need or no way.
+// Out of a trailer or round a rock first, see way_out.h. False if there is no need or no way.
 bool Game::leaveShed() {
     const BcmModel& solid = assets_.solids.model();
     const Vec3 feet = motion_.feet;
@@ -1380,16 +1380,25 @@ bool Game::leaveShed() {
     // The goal is before him already. It may be inside of a gate or a chest, so the last bit does not count.
     if (const float left = length(wayTo_ - feet); left < kInSight && (left < kInTheThing || wayIsFree(solid, {feet, lerp(wayTo_, feet, kInTheThing / left)}, kInSight))) return wayOut_.clear(), false;
     // On to the next corner as soon as nothing is between him and it, or he would have to go back to one that he cut.
-    while (!wayOut_.empty() && (away(wayOut_.front()) < 30 || (wayOut_.size() > 1 && away(wayOut_[1]) < 130 && wayIsFree(solid, {feet, wayOut_[1]})))) wayOut_.erase(wayOut_.begin());
+    while (!wayOut_.empty() && (away(wayOut_.front()) < 30 || (wayOut_.size() > 1 && away(wayOut_[1]) < 130 && walksAlong(solid, {feet, wayOut_[1]}, 200)))) wayOut_.erase(wayOut_.begin());
     if (!wayOut_.empty() && away(wayOut_.front()) > 200) wayOut_.clear();
+    if (away(staysAt_) > 120) staysAt_ = feet, staysFrom_ = ticks_;
+    const bool stays = ticks_ - staysFrom_ >= 3 * uint64_t(kTicksPerSecond);
+    // Past the obstacle the arrow's own way holds again; and a way round on which one gets stuck is none.
+    if (!wayOut_.empty() && !outOfShed_ && (stays || walksAlong(solid, guide_.line(), 500))) wayOut_.clear();
     if (!wayOut_.empty()) return true;
     if (outSearch_.state() == WayOutSearch::State::Searching) return false;  // soon
     if (outSearch_.state() == WayOutSearch::State::Found && lengthSq(outSearch_.from() - feet) < 200.0f * 200) wayOut_ = outSearch_.corners();
+    if (outSearch_.state() == WayOutSearch::State::None) log("no way round found");
     outSearch_.drop();
-    if (!wayOut_.empty()) return true;
-    if (ticks_ < searchOut_ || !hasRoof(solid, feet) || !isCutOff(solid, assets_.nav, feet) || wayIsFree(solid, guide_.line())) return false;
+    if (!wayOut_.empty()) return staysFrom_ = ticks_, log("a way round, by " + std::to_string(wayOut_.size()) + " corners"), true;
+    if (ticks_ < searchOut_) return false;
+    // Or somebody gets no further, as before a pipe that the paths know nothing of.
+    const bool shed = hasRoof(solid, feet) && isCutOff(solid, assets_.nav, feet) && !wayIsFree(solid, guide_.line());
+    if (!shed && (!stays || !guide_.known() || walksAlong(solid, guide_.line(), 300))) return false;
     searchOut_ = ticks_ + 4 * uint64_t(kTicksPerSecond);  // it takes a moment
-    outSearch_.begin(feet, wayTo_);
+    outOfShed_ = shed;
+    outSearch_.begin(feet, wayTo_, shed ? std::vector<Vec3>() : guide_.line());
     return false;
 }
 

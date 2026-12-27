@@ -352,6 +352,7 @@ public:
         if (thumbs == first + (bad ? 14 : 2)) in.riseRight = r.right, thumbs = 0;
     }
 
+    int still = 0;  // steps since its clock last went on
     void step(GameInput in) {
         getUp(in);
         if (gun && game->driving()) in.fire = true;
@@ -359,7 +360,11 @@ public:
         if (!watch && game->phase() == Game::Phase::Cinematic && steps % 8 == 0) in.use |= game->hud().prompt == "Skip";
         const auto t = std::chrono::steady_clock::now();
         const bool alive = game->playerAlive();
+        const double before = game->seconds();
         game->step(in);
+        // A command that waits for a clock that stands still, before an open screen or on the way out, would wait forever.
+        still = game->seconds() > before ? 0 : still + 1;
+        if (still > 60000) std::printf("FAILED: the game stands still\n"), std::fflush(stdout), std::exit(3);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         total += ms, ++steps, worst = std::max(worst, ms);
         if (log && ms > 12) std::printf("%8.2f  took %.1f ms\n", game->seconds(), ms);
@@ -1288,7 +1293,7 @@ int main(int argc, char** argv) {
             if (!known) rounds = 0;
             const Vec3 stand = s.game->playerFeet();
             const double end = s.game->seconds() + 240;
-            for (float pause = 0; rounds > 0 && !s.waitingFor.empty() && (s.thrifty || s.game->playerAlive()) && s.game->seconds() < end; pause -= 1.0f / kTicksPerSecond) {
+            for (float pause = 0; rounds > 0 && !s.waitingFor.empty() && (s.thrifty || s.game->playerAlive()) && !s.game->screen() && !s.game->leaving() && s.game->seconds() < end; pause -= 1.0f / kTicksPerSecond) {
                 // First whoever shoots, and after dying the way back.
                 if (s.thrifty && (!s.game->playerAlive() || s.bot->flees() || s.bot->nearest(true) || !s.bot->arrived(stand, 45))) {
                     s.step(s.bot->toward(stand));

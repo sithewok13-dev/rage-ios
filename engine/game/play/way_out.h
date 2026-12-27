@@ -22,6 +22,9 @@ bool wayIsFree(const BcmModel& solid, const std::vector<Vec3>& way, float stretc
 using Traces = std::function<bool(Vec3 from, Vec3 to, TraceHit& hit)>;
 bool walksTo(const Traces& trace, Vec3 from, Vec3& to);
 
+// Whether he walks so far along a way.
+bool walksAlong(const BcmModel& solid, const std::vector<Vec3>& way, float stretch);
+
 // Whether something is above that place, not far over somebody's head.
 bool hasRoof(const BcmModel& solid, Vec3 at);
 
@@ -31,11 +34,12 @@ bool isCutOff(const BcmModel& solid, const NavMesh& nav, Vec3 at);
 // Both searches below would take many milliseconds at once, so they go on from step to step, each with so many traces.
 constexpr int kTracesPerStep = 400;
 
-// From where somebody is cut off to a place on the floor from where the way to `goal` is free.
+// From where somebody is cut off to a place from where the way to `goal` is free: on the floor of the paths, or where
+// `line`, the way that he was to go, can be walked on.
 class WayOutSearch {
 public:
     enum class State : uint8_t { Idle, Searching, Found, None };
-    void begin(Vec3 from, Vec3 goal);
+    void begin(Vec3 from, Vec3 goal, std::vector<Vec3> line = {});
     void drop() { state_ = State::Idle; }
     State step(const BcmModel& solid, const NavMesh& nav, int most = kTracesPerStep);
     State state() const { return state_; }
@@ -52,6 +56,8 @@ private:
     using Key = std::pair<int, int>;
     using Open = std::pair<float, size_t>;
     bool leadsOn(const BcmModel& solid, const NavMesh& nav, size_t n, int& spent);
+    bool backOnLine(const BcmModel& solid, size_t n, int& spent);
+    void take(size_t n, Vec3 last);
     void spread(const BcmModel& solid, size_t n, int& spent);
 
     State state_ = State::Idle;
@@ -60,7 +66,7 @@ private:
     std::vector<Key> keys_;
     std::map<Key, size_t> known_;
     std::priority_queue<Open, std::vector<Open>, std::greater<>> open_;
-    std::vector<Vec3> tried_, out_;
+    std::vector<Vec3> tried_, out_, line_;
     NavScratch scratch_;
     NavPath path_;
 };

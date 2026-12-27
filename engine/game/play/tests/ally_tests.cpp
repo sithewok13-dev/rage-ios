@@ -141,6 +141,20 @@ TEST(rounds_of_a_contest_are_counted_and_paid_once) {
     CHECK(s.pauses() && !s.closed() && !s.page(size).widgets.empty() && !resultCard(c, same).button.empty());
 }
 
+TEST(the_way_through_a_contest_goes_on_after_each_round) {
+    ContestWay w;
+    CHECK(!w.next({}, 9) && w.done());
+    w.set({{{80, 0, 50}, 0}, {{500, 0, 50}, 0}, {{900, 0, 50}, 1}});
+    const Vec3* to = w.next({}, 0);
+    CHECK(to && to->x == 500);                          // he stood close enough to the first
+    CHECK(!w.next({500, 0, 0}, 0) && !w.done());        // then nothing, until the round is over
+    to = w.next({500, 0, 0}, 1);
+    CHECK(to && to->x == 900);
+    to = w.next({900, 0, 400}, 1);
+    CHECK(to);                                          // one floor above it is not there
+    CHECK(!w.next({880, 0, 0}, 1) && w.done());
+}
+
 TEST(a_contest_shows_its_clock_and_a_card_after_each_round) {
     AllyRig r;
     r.files["job/jobs/test/show"] = "{ edit = { completion = { num = 1; item[0] = { triggerMessage = \"Win\"; } } } }";
