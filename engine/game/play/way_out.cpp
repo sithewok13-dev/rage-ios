@@ -1,6 +1,7 @@
 #include "engine/game/play/way_out.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 
 namespace rage::game {
@@ -8,6 +9,7 @@ namespace {
 
 constexpr float kCell = 50, kChest = 60, kKnee = 32, kBody = 20;
 constexpr float kUp = 30, kDown = 90;    // from one cell to the next
+constexpr float kOffIt = 200;
 constexpr float kRoof = 250;
 constexpr float kFree = 500;             // of the way from outside, longer than a trailer
 constexpr size_t kMostCells = 900;
@@ -32,13 +34,17 @@ bool walks(const BcmModel& solid, Vec3 a, Vec3 b) {
 
 // The paths are for characters, some of whom get over a railing where the player does not.
 bool walksAlong(const BcmModel& solid, const std::vector<Vec3>& way, float stretch, const Fits& fits) {
-    const Traces trace = [&](Vec3 a, Vec3 b, TraceHit& hit) { return traceSegment(solid, a, b, kWalls, hit); };
+    return walksAlong([&](Vec3 a, Vec3 b, TraceHit& hit) { return traceSegment(solid, a, b, kWalls, hit); }, way, stretch, fits);
+}
+
+bool walksAlong(const Traces& trace, const std::vector<Vec3>& way, float stretch, const Fits& fits) {
     float far = 0;
+    Vec3 at = way.empty() ? Vec3{} : way[0];  // the points of a road are only about on the ground
     for (size_t i = 1; i < way.size() && far < stretch; ++i) {
         const float l = length(way[i] - way[i - 1]);
         Vec3 to = l > stretch - far ? lerp(way[i - 1], way[i], (stretch - far) / l) : way[i];
-        if (!walksTo(trace, way[i - 1], to, fits)) return false;
-        far += l;
+        if (!walksTo(trace, at, to, fits)) return false;
+        far += l, at = to;
     }
     return true;
 }
@@ -152,8 +158,8 @@ void VainTries::step(Vec3 feet, Vec3 wish, const Vec3* corner) {
 
 void VainTries::giveUp(Vec3 corner, uint64_t now) { corner_ = corner, until_ = now + 900, tried_ = 0; }
 
-void WayOutSearch::begin(Vec3 from, Vec3 goal, std::vector<Vec3> line, Fits fits) {
-    line_ = std::move(line), fits_ = std::move(fits);
+void WayOutSearch::begin(Vec3 from, Vec3 goal, std::vector<Vec3> line, Fits fits, Traces placed) {
+    line_ = std::move(line), fits_ = std::move(fits), placed_ = std::move(placed);
     goal_ = goal, cells_.assign(1, Cell{from, 0, 0}), keys_.assign(1, Key{0, 0}), known_.clear(), known_[{0, 0}] = 0;
     open_ = {}, open_.push({0, 0}), tried_.clear(), out_.clear(), state_ = State::Searching;
 }
@@ -204,16 +210,30 @@ bool WayOutSearch::backOnLine(const BcmModel& solid, size_t n, int& spent) {
         const float l = d.x * d.x + d.y * d.y, t = l > 1 ? clampf(((at.x - a.x) * d.x + (at.y - a.y) * d.y) / l, 0, 1) : 1;
         const Vec3 on = a + d * t;
         if (std::hypot(on.x - at.x, on.y - at.y) > kOnIt || std::fabs(on.z - at.z) > kAbove) continue;
-        if (std::any_of(tried_.begin(), tried_.end(), [&](Vec3 p) { return lengthSq(p - at) < kApart * kApart; })) return false;
+        // One may fail at a post right there, and the next one not.
+        if (std::any_of(tried_.begin(), tried_.end(), [&](Vec3 p) { return lengthSq(p - at) < 0.8f * kCell * kCell; })) return false;
         tried_.push_back(at), spent += kPath;
         std::vector<Vec3> rest{at};
         rest.insert(rest.end(), line_.begin() + std::ptrdiff_t(i), line_.end());
-        if (!walksAlong(solid, rest, kOnwards, fits_)) return false;
+        if (!walksAlong(solid, rest, kOnwards, fits_) && !(placed_ && walksAlong(placed_, rest, kOnwards, fits_))) return false;
         take(n, at);
         goOn(rest);
         return true;
     }
     return false;
+}
+
+// In the open the search would else spread to all sides alike and be spent before it is round anything large.
+float WayOutSearch::toLine(Vec3 at) const {
+    constexpr size_t kFirst = 12;
+    float least = FLT_MAX;
+    for (size_t i = 1; i < std::min(line_.size(), kFirst); ++i) {
+        const Vec3 a = line_[i - 1], d = line_[i] - a;
+        const float l = d.x * d.x + d.y * d.y, t = l > 1 ? clampf(((at.x - a.x) * d.x + (at.y - a.y) * d.y) / l, 0, 1) : 0;
+        // The first bit begins where he stands and leads through what is in the way.
+        if (i > 1) least = std::min(least, std::hypot(a.x + d.x * t - at.x, a.y + d.y * t - at.y));
+    }
+    return least < FLT_MAX ? least : 0;
 }
 
 void WayOutSearch::take(size_t n, Vec3 last) {
@@ -246,17 +266,19 @@ void WayOutSearch::spread(const BcmModel& solid, size_t n, int& spent) {
         if (it == known_.end()) {
             TraceHit hit;
             if (!clear(solid, at, p)) continue;  // the ground may rise
-            if (!traceSegment(solid, p + Vec3{0, 0, kChest}, p - Vec3{0, 0, kDown}, kWalls, hit) || hit.normal.z < 0.7f || hit.position.z > at.z + kUp) continue;
+            // Whoever jumped up on something gets down from there as well.
+            const float down = n == 0 ? kOffIt : kDown;
+            if (!traceSegment(solid, p + Vec3{0, 0, kChest}, p - Vec3{0, 0, down}, kWalls, hit) || hit.normal.z < 0.7f || hit.position.z > at.z + kUp) continue;
             p.z = hit.position.z;
             spent += 30;
-            bool room = walksAlong(solid, {at, p}, 2 * kCell, fits_);
+            bool room = (n == 0 && at.z - p.z > kDown) || walksAlong(solid, {at, p}, 2 * kCell, fits_);
             for (const Vec3 side : {Vec3{kBody, 0, 0}, Vec3{-kBody, 0, 0}, Vec3{0, kBody, 0}, Vec3{0, -kBody, 0}}) room &= walks(solid, p, p + side);
             if (!room) continue;
             known_[key] = cells_.size(), keys_.push_back(key), cells_.push_back({p, n, cost});
-            open_.push({cost, cells_.size() - 1});
+            open_.push({cost + toLine(p), cells_.size() - 1});
         } else if (std::fabs(at.z - p.z) < kUp && walksAlong(solid, {at, p}, 2 * kCell, fits_)) {
             cells_[it->second].before = n, cells_[it->second].cost = cost;
-            open_.push({cost, it->second});
+            open_.push({cost + toLine(p), it->second});
         }
     }
 }
