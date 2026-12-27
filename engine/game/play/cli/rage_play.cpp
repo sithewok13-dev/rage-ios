@@ -2361,7 +2361,7 @@ int main(int argc, char** argv) {
                     std::printf("%8.2f  died at the door\n", s.time());
                     while (!s.game->playerAlive() && !s.game->leaving()) s.step({});
                     run(0.6f, {});
-                    for (const double tired = s.time() + 120; !atGoal() && s.game->playerAlive() && s.time() < tired;) along(true);
+                    for (const double tired = s.time() + 120; !atGoal() && s.game->playerAlive() && before(tired);) along(true);
                     end = s.time() + 10;
                     continue;
                 }
