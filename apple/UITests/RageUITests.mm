@@ -14,6 +14,14 @@
     XCUIDevice.sharedDevice.orientation = UIDeviceOrientationLandscapeLeft;
 }
 
+// What was to be seen when something was not as it should be.
+- (void)recordIssue:(XCTIssue*)issue {
+    NSString* dir = NSProcessInfo.processInfo.environment[@"RAGE_SCREENSHOTS"];
+    if (dir) [XCUIScreen.mainScreen.screenshot.PNGRepresentation writeToFile:[dir stringByAppendingPathComponent:@"look-failed.png"] atomically:YES];
+    if (_app) NSLog(@"What there was: %@", _app.debugDescription);
+    [super recordIssue:issue];
+}
+
 - (void)launch:(NSArray<NSString*>*)arguments {
     _app = [XCUIApplication new];
     _app.launchArguments = [@[ @"-RageStatus", @"YES" ] arrayByAddingObjectsFromArray:arguments];

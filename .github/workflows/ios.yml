@@ -176,7 +176,7 @@ jobs:
               -only-testing:RageUITests/RageUITests/testLooksOnThisDevice \
               -only-testing:RageUITests/RageUITests/testTryingInTheMadeUpGame \
               -only-testing:RageUITests/RageUITests/testWelcomeToAStranger > "$device.log" 2>&1 ||
-              { echo "$device failed"; grep -E "error:|Executed" "$device.log" | tail -20; tail -20 "$device.log"; failed=1; }
+              { echo "$device failed"; grep -E "error:|Executed" "$device.log" | tail -20; grep -A60 "What there was" "$device.log" | head -80; tail -20 "$device.log"; failed=1; }
             xcrun simctl delete "$id"
             for f in looks/"$device"/*.png; do if [ -e "$f" ]; then apple/scripts/upright.sh "$f"; fi; done
           done
