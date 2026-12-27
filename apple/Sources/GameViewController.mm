@@ -376,14 +376,15 @@ UIImage* imageOf(const app::AreaMap& map) {
 // Asks what happened, puts it into one file with the rest, and lets the player choose where that goes.
 - (void)sendFeedback {
     if (self.presentedViewController) return;
+    // Short, with the buttons side by side: above the keyboard of an iPhone there is little room. The menu says the rest.
     UIAlertController* ask = [UIAlertController alertControllerWithTitle:@"Send feedback"
-                                                                 message:@"What happened, or what should be better? The file also says which version and device this is, where you are in the game, and how the app ran. Not who you are."
+                                                                 message:@"What happened, or could be better?"
                                                           preferredStyle:UIAlertControllerStyleAlert];
     [ask addTextFieldWithConfigurationHandler:^(UITextField* field) { field.placeholder = @"In a few words"; }];
     __weak GameViewController* weak = self;
     __weak UIAlertController* asked = ask;
     [ask addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    UIAlertAction* go = [UIAlertAction actionWithTitle:@"Choose where to" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+    UIAlertAction* go = [UIAlertAction actionWithTitle:@"Next" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
         GameViewController* me = weak;
         if (!me) return;
         const std::string text = app::feedbackText([me feedbackWith:asked.textFields.firstObject.text]);
