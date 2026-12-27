@@ -1103,6 +1103,30 @@ TEST(a_visit_leaves_nothing_behind) {
     CHECK(again.enter() && !cup(again));
 }
 
+TEST(coming_home_from_a_visit_is_no_new_entrance) {
+    Rig r;
+    r.story.newGame("town", "spot_a");
+    bool fresh = false;
+    r.story.enter(1, &fresh);
+    CHECK(fresh && r.enter());
+    r.story.visit("game/cave", "", {}, "town", "spot_b");
+    r.story.leave(*r.world);
+    r.story.enter(2, &fresh);
+    CHECK(!fresh && r.enter());
+    r.story.endVisit();
+    r.story.leave(*r.world);
+    const std::vector<uint8_t> home = r.story.enter(3, &fresh);
+    CHECK(!fresh && r.enter() && r.story.map() == "town");
+    std::vector<Entrance> all = Story::readEntrances(home);
+    CHECK(all.size() == 1 && all[0].map == "town" && all[0].savedAt == 1 && all == r.story.entrances());
+    // Through a door it is one.
+    r.story.goTo("game/cave", "mouth");
+    r.story.leave(*r.world);
+    all = Story::readEntrances(r.story.enter(4, &fresh));
+    CHECK(fresh && all.size() == 2 && all[0].map == "game/cave" && all[1].savedAt == 1);
+    CHECK(Story::readEntrances({1, 2, 3}).empty());
+}
+
 TEST(one_suit_of_several_is_free) {
     Rig r;
     r.files["job/jobs/dress"] = "{ edit = { completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; } } } }";

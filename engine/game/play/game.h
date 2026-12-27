@@ -388,7 +388,7 @@ public:
     };
     std::vector<Choice> choices() const;
     bool selectThrowable(const std::string& name) { return inventory_.chooseThrowable(name); }
-    // What using a thing from the bag is called, "Put it up"; empty when it is not for that.
+    // What using a thing from the bag is called, "Set it up"; empty when it is not for that.
     std::string usable(const std::string& item);
     bool useItem(const std::string& item);
     void refit();                    // takes the weapon in hand anew, after an upgrade
@@ -524,6 +524,8 @@ private:
     // game_effects.cpp
     void throwOwnCase();
     bool drawOwnFlash(Vec3 tip, Vec3 forward, DynamicFrame& frame) const;
+    // Lays what is large and flat on the ground as it is there, with its ups and downs.
+    void layOnGround(Sprite& s) const;
     void drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerson) const;  // people: frame.world[first..last)
 
     void slain(Bandit& who, const HitBox* where, EntityId by, bool unaware);  // deeds.cpp
@@ -779,6 +781,7 @@ private:
         Vec3 at;             // where it ended
         float top = 0;       // of the way down
         float tried = 0;     // seconds of wanting to get away
+        float stays = 0;     // the same, without a fall
         bool known = false;  // `from`: after loading nobody knows
         bool asks = false;
         PitSearch pit;       // whether something leads out of there, for a few steps
@@ -786,6 +789,7 @@ private:
     bool begins_ = false;
     void stepFall(float wish);
     bool caught() const;
+    bool onwards(Aabb pit);
     bool nothingHelps(Aabb pit, float around) const;  // that can be used, climbed or moved
     // Whoever has got into a gap that he does not get out of again is put beside it.
     struct Wedged {

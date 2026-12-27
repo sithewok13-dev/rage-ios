@@ -2081,7 +2081,7 @@ void Game::tellNews() {
             sound("ui/event/job_updated", playerEye());
             break;
         case Kind::JobReady:
-            news_.push_back({"Job done", name, 6});
+            news_.push_back({"Ready to hand in", name, 6});
             sound("ui/event/job_readytoturnin", playerEye());
             break;
         case Kind::JobCompleted:
@@ -2171,7 +2171,7 @@ bool Game::useStory(const GameInput&, bool pressed) {
             prompt_ = "The key is missing";
             return false;
         }
-        prompt_ = over ? "Turn over and drive" : "Drive";
+        prompt_ = over ? "Turn it over and drive" : "Drive";
         if (pressed) {
             if (over) car_->vehicle.recover();
             enterCar();

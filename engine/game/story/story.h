@@ -59,6 +59,15 @@ struct SaveInfo {
     int64_t savedAt = 0;  // seconds since 1970, from the caller
 };
 
+// The start of a level: what the save says about itself that was made when the player came in.
+struct Entrance {
+    std::string map;
+    double playSeconds = 0;
+    int64_t savedAt = 0;
+    bool operator==(const Entrance& o) const { return map == o.map && playSeconds == o.playSeconds && savedAt == o.savedAt; }
+};
+constexpr size_t kEntrances = 2;  // that are kept: of this level, and of the one before it
+
 class Story {
 public:
     explicit Story(DeclLibrary& decls);
@@ -154,6 +163,13 @@ public:
     std::vector<uint8_t> save(const World& world, int64_t now = 0);
     // Between two levels, after leave(): the game goes on where the next one is entered.
     std::vector<uint8_t> save(int64_t now = 0);
+    // The same, and remembers it as the way the player came in. Not for a visit, which ends by itself, nor for coming home
+    // from one: then `*fresh` is false, and what was remembered stays.
+    std::vector<uint8_t> enter(int64_t now, bool* fresh = nullptr);
+    // Where this game came in, the newest first. A save tells it too, so that one can say which files belong to it.
+    std::vector<Entrance> entrances() const;
+    void forgetEntrances();
+    static std::vector<Entrance> readEntrances(const std::vector<uint8_t>& bytes);
     // Replaces everything, or nothing if the bytes are no good. Then load map() and call entered(): the level
     // goes on where it was, the player in the same place.
     bool load(const std::vector<uint8_t>& bytes, std::string& error);

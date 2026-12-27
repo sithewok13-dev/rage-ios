@@ -3,6 +3,7 @@
 #pragma once
 #include <array>
 #include <string>
+#include <vector>
 
 #include "engine/game/story/story.h"
 
@@ -16,6 +17,8 @@ struct SaveSlot {
     bool good = false;         // `info` says what it is; otherwise `problem` why not
     game::SaveInfo info;
     std::string problem;
+    // Where the game came into its level, and into the one before that. One that is not `good` is not there.
+    std::vector<SaveSlot> entrances;
     std::vector<SaveSlot> earlier;  // the saves before it that can be read, the newest first; see story/save_history.h
     // If the last one is no good, `good` and `info` are about earlier[0], and `problem` still says what is the matter.
     bool fromEarlier() const { return good && !problem.empty(); }
@@ -25,6 +28,9 @@ using SaveSlots = std::array<SaveSlot, kSaveSlots>;
 
 std::string slotFile(const std::string& folder, int slot);  // slot from 0
 SaveSlots readSlots(const std::string& folder);
+// The entrances of a slot are those of its last save. A game that is being played may have gone back to another one since,
+// and says itself which are its own.
+void readEntrances(SaveSlot& slot, const std::vector<game::Entrance>& of);
 // The one saved last; -1 without any. That is `last`, the one the app remembers, if it is good: clocks are set back.
 int latestSlot(const SaveSlots& slots, int last = -1);
 int freeSlot(const SaveSlots& slots);    // the first one with nothing in it; -1 if all are taken

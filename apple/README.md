@@ -32,7 +32,7 @@ level. The game saves by itself, whenever something worth keeping has happened a
 goes to the background. There is room for three games: `Rage saved game.dat`, which is slot 1 and where earlier versions
 saved, `Rage saved game 2.dat` and `Rage saved game 3.dat`, next to the game folder. "Continue" goes on with the latest
 one, and "Go back to the last save" is in the pause menu. A saved game that this version cannot read is never
-overwritten: it is kept with `(old)` in its name. If a file is missing the app names it. "Choose a level" still opens any level
+overwritten: it is kept with `(old)` in its name. If a file is missing the app names it. "Choose a place" still opens any level
 directly, without the story: a level with a mission of its own is played (one so far), the others are for looking
 around. That does not touch the saved game.
 

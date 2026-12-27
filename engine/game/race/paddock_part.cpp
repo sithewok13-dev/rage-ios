@@ -101,7 +101,7 @@ private:
         else if (why = g.noWayTo(race.map); why.empty()) {
             const std::string home = race.homeMap.empty() ? g.world().map() : race.homeMap;
             const std::string spot = race.homeSpot.empty() ? spotNear(g, target) : race.homeSpot;
-            if (race.ownVehicle && !raceKey(decls, *g.story(), race.vehicleClass, race.key)) why = race.vehicleClass == 2 ? "You need a buggy for this" : "You need a better car for this";
+            if (race.ownVehicle && !raceKey(decls, *g.story(), race.vehicleClass, race.key)) why = race.vehicleClass == 2 ? "You need a buggy for this" : "You need a better vehicle for this";
             else if (!enterRace(decls, *g.story(), race, uint32_t(g.rng()()), home, spot)) why = "This race cannot be run now";
         }
         if (why.empty()) return g.log("a job begins the race " + race.name);
