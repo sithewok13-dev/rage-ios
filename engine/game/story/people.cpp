@@ -152,6 +152,8 @@ void Person::begin(People& all, World& world) {
     fresh.present_ = true;
     fresh.serves_ = serves_;
     fresh.name_ = all.sources_.text ? all.sources_.text(e.fields.text("npcName")) : e.fields.text("npcName");
+    if (fresh.name_.empty())
+        if (const std::string key = e.fields.text("subtitleName"); !key.empty()) fresh.name_ = all.sources_.text ? all.sources_.text(key) : key;
     fresh.talks_ = lowerName(e.fields.text("aiEditable.interactions.playerInteraction"));
     fresh.modelName_ = lowerName(e.fields.text("renderModelInfo.model"));
     fresh.feet_ = e.origin;

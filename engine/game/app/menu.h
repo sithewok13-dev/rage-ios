@@ -45,6 +45,7 @@ struct MenuCommand {
         ShareLog, Measurements,
         CheckFiles,   // look again for the game's files
         CopyVersion,
+        CopyMore,     // from the game's folder: `placesMissing`
     };
     Kind kind = Kind::None;
     int slot = 0, number = 0;
@@ -67,6 +68,7 @@ struct MenuFacts {
     std::array<std::string, kSaveSlots> slotDetail;
     std::array<std::string, Settings::kDifficulties> difficulties{"Easy", "Normal", "Hard", "Nightmare"};
     std::vector<std::string> levels;
+    int placesMissing = 0;   // of them, without the file that shows them
     Journal journal;
     struct Thing {
         std::string item, title, detail, group;

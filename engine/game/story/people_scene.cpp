@@ -355,12 +355,23 @@ std::string People::clipOfNode(std::string name, const std::string& usual) {
     return n < 0 ? std::string() : w->node(n).clip;
 }
 
+void People::sendTo(EntityId person, const std::string& node) {
+    Person* const p = find(person);
+    const int n = p ? p->nodeNamed(*this, node) : -1;
+    if (n < 0) return;
+    p->accent_ = -1, p->gesturing_ = false;
+    p->setIdle(n), p->go(n);
+}
+
 bool People::announcing(EntityId speaker) const {
     return std::any_of(voices_.begin(), voices_.end(), [&](const Voice& v) { return v.entity == speaker; });
 }
 
-void People::announce(World& world, EntityId speaker) {
-    if (const Entity* e = world.get(speaker)) announce(world, speaker, e->fields.text("voiceOver"), e->fields.text("voiceOverTalkerName"));
+void People::announce(World& world, EntityId speaker, EntityId person) {
+    const Entity* e = world.get(speaker);
+    Person* const p = person != kNoEntity ? find(person) : nullptr;
+    if (e && p && p->present_ && p->model_ && !p->waiting_ && (!p->speaking_ || p->why_ == Person::Reason::Scene)) return p->say(*this, e->fields.text("voiceOver"), Person::Reason::Scene);
+    if (e) announce(world, speaker, e->fields.text("voiceOver"), e->fields.text("voiceOverTalkerName"));
 }
 
 void People::announce(World& world, EntityId speaker, const std::string& voiceOver, const std::string& key) {

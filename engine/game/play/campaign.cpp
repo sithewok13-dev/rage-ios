@@ -126,7 +126,7 @@ std::string Campaign::pagesOf(const std::string& map) {
 }
 
 std::string Campaign::missingText(const std::string& file) {
-    return "The file " + file + " is missing. Copy it from the game's folder to the same place in the Rage folder here.";
+    return "This place is not on this device yet. To copy it, choose the game's folder again in the menu. Its file is " + file + ".";
 }
 
 std::unique_ptr<Story> Campaign::makeStory() const {
