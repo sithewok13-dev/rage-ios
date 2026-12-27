@@ -191,6 +191,7 @@ const char* kUsage =
     "  trigger ENTITY              as if the level set it off\n"
     "  tear ENTITY PART            a deadly hit there that may tear it off: head, left_lower_arm, ... or all\n"
     "  hurt ENTITY AMOUNT          hurts somebody, nobody knows who did it\n"
+    "  play [TIMES [MS]]           at the cards, dice, knife or banjo that is open, with a thumb that is off by so much\n"
     "  goon [fresh]                on from the last save, as from the menu; fresh: with a new game and not the same once more\n"
     "  restart                     after a mission that failed: from where it was saved last\n"
     "  until TEXT [SECONDS]        do nothing until a line with it turns up in the log\n"
@@ -1415,6 +1416,92 @@ int main(int argc, char** argv) {
         } else if (c == "close") {
             if (Screen* screen = s.game->screen()) screen->page({874, 402}), screen->press("close");
             run(0.3f, {});
+        } else if (c == "play") {
+            // At the table that is open, by what is to be seen and by its buttons: "play [ROUNDS [THUMB]]", the thumb being off
+            // by so many milliseconds. It goes on for all there is to win, with the least bet.
+            const int games = int(number(1));
+            const float off = number(40) / 1000;
+            std::normal_distribution<float> shaky(0, off);
+            int began = 0, moves = 0;
+            const double end = s.time() + 3000;
+            const int had = s.game->inventory().count("inventory/currency/currency_unit");
+            std::string title, last;
+            std::vector<int> tune;
+            int seen = -1;
+            size_t played = 0;
+            double due = -1, before2 = -1, ready = 0;
+            float knifeWas = 0;
+            std::map<std::string, int> ends;
+            while (before(end) && s.game->playerAlive() && s.game->screen()) {
+                Screen& table = *s.game->screen();
+                const Page p = table.page({874, 402});
+                const auto find = [&](const std::string& id) {
+                    for (const Widget& w : p.widgets)
+                        if (w.id == id) return &w;
+                    return static_cast<const Widget*>(nullptr);
+                };
+                const auto on = [&](const std::string& id) { return find(id) && find(id)->enabled; };
+                const Widget* say = find("say");
+                if (say && say->text != last && !on("roll") && !on("stab")) last = say->text, ++ends[last];
+                std::string push;
+                // The cards.
+                if (on("choose")) push = "choose";
+                else if (on("deal")) {
+                    const Widget* n = find("cards");
+                    if (began >= games) break;
+                    if (last != "filled") last = "filled", push = "fill";
+                    else last = n ? n->text : "", push = "deal", ++began, std::printf("%8.2f  %s, %s\n", s.time(), find("odds") ? find("odds")->text.c_str() : "", last.c_str());
+                } else if (find("deal")) {
+                    break;  // no money left, or no cards
+                } else if (on("again")) {
+                    push = "again";
+                    for (const Widget& w : p.widgets)
+                        if (w.kind == Widget::Kind::Text && w.text.find("ou ") == 1) ++ends[w.text];
+                } else if (find("mine 0 place") || find("mine 0") || find("mine 1") || find("mine 2") || find("mine 3")) {
+                    // Whoever does the most harm for each blow that he still takes; whoever cannot attack heals the best of his
+                    // own; else he takes cover.
+                    int most = 0, blow = 1;
+                    const auto figure = [&](const std::string& id, const char* what) { return find(id + what) ? std::atoi(find(id + what)->text.c_str()) : 0; };
+                    for (int i = 0; i < 10; ++i)
+                        if (const std::string id = "mine " + std::to_string(i); find(id) && find(id)->chosen) blow = std::max(1, figure(id, " damage"));
+                    for (const char* side : {"theirs ", "mine "})
+                        for (int i = 0; i < 10 && (side[0] == 't' || most == 0); ++i)
+                            if (const std::string id = side + std::to_string(i); on(id) && find(id)->tone == Widget::Tone::Accent)
+                                if (const int w = (1 + figure(id, " damage")) * 100 / std::max(1, (figure(id, " health") + blow - 1) / blow) + 1; w > most) most = w, push = id;
+                    if (push.empty() && on("cover")) push = "cover";
+                    if (push.empty() && on("hurry")) push = "hurry";
+                } else if (on("roll")) push = "roll";
+                else if (on("ride")) push = "ride", tune.clear(), played = 0;
+                else if (const Widget* knife = find("knife")) {
+                    const float x = knife->at.x + knife->at.w / 2, speed = (x - knifeWas) / (1.0f / kTicksPerSecond);
+                    float to = 0;
+                    for (int i = 0; i < 6; ++i)
+                        if (const Widget* w = find("space " + std::to_string(i)); w && w->tone == Widget::Tone::Accent) to = w->at.x + w->at.w / 2;
+                    knifeWas = x;
+                    if (on("stab")) {
+                        const float in = speed != 0 ? (to - x) / speed : -1;
+                        if (due < 0 && in > 0 && in < 0.15f && s.time() > ready) due = s.time() + double(in + shaky(strolls));
+                        if (due >= 0 && s.time() >= due) push = "stab", due = -1, ready = s.time() + 0.25;
+                    }
+                } else if (find("note 0")) {
+                    int lit = -1;
+                    for (int i = 0; i < 4; ++i)
+                        if (const Widget* w = find("note " + std::to_string(i)); w && w->tone == Widget::Tone::Accent) lit = i;
+                    const bool mine = on("note 0") && on("note 1");
+                    if (!mine && !on("begin")) {
+                        if (lit >= 0 && lit != seen) tune.push_back(lit);
+                    } else if (mine && played < tune.size() && s.time() > before2 + 0.35) push = "note " + std::to_string(tune[played++]), before2 = s.time();
+                    seen = mine ? -1 : lit;
+                }
+                if (push.empty() && on("begin")) {
+                    if (began >= games) break;
+                    push = "begin", ++began, tune.clear(), played = 0;
+                } else if (push.empty() && find("begin")) break;  // no money left
+                if (!push.empty()) table.press(push), ++moves;
+                s.step({});
+            }
+            std::printf("%8.2f  played %d times with %d moves, money %d to %d\n", s.time(), began, moves, had, s.game->inventory().count("inventory/currency/currency_unit"));
+            for (const auto& [what, n] : ends) std::printf("          %3d x %s\n", n, what.c_str());
         } else if (c == "trade") {
             // By the buttons, as a person: one of everything, and then all that can be sold.
             Screen* const shop = s.game->screen();
