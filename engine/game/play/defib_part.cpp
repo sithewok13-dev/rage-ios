@@ -164,6 +164,11 @@ class DefibPart : public GamePart {
         for (const char* key : {"damageDecl", "crushDamage"})
             if (const std::string n = by->fields.text(key); !n.empty())
                 if (const Field* d = g.assets().decls->find("damage", n); d && d->boolean("edit.ignoreDefib", false)) return false;
+        // Nor where the same would take him again at once, such as a current that he lies in.
+        if (by && by->className == "idTrigger_Hurt" && by->present() && !by->hidden && by->clipBounds.valid()) {
+            const Vec3 feet = g.playerFeet();
+            if (by->clipBounds.overlaps({feet - Vec3{16, 16, 0}, feet + Vec3{16, 16, 40}})) return false;
+        }
         return true;
     }
 

@@ -30,7 +30,8 @@ bool PlaySession::start(std::string& error, game::Campaign* campaign) {
     options.seed = arc4random();
     options.damageToPlayer = settings_.damageToPlayer(), options.skill = settings_.difficulty;
     options.aimAssist = settings_.assistAngle();
-    options.deeds = &appDeeds();
+    options.help = settings_.help;
+    if (!campaign || campaign->keeps()) options.deeds = &appDeeds();  // what is only tried does not count
     if (campaign) options.story = &campaign->story(), options.noWayTo = campaign->wayCheck();
     if (!game_->start(options, error)) return false;
     game_->senses().setAmount(settings_.senses), game_->senses().setShaking(settings_.shaking), game_->setTears(settings_.gore), game_->setPlaces(settings_.places);
@@ -59,7 +60,7 @@ void PlaySession::applyVolume() {
 
 void PlaySession::apply(const app::Settings& settings) {
     settings_ = settings;
-    if (game_) game_->senses().setAmount(settings_.senses), game_->senses().setShaking(settings_.shaking), game_->setTears(settings_.gore), game_->setPlaces(settings_.places), game_->tune(settings_.damageToPlayer(), settings_.assistAngle(), settings_.difficulty);
+    if (game_) game_->senses().setAmount(settings_.senses), game_->senses().setShaking(settings_.shaking), game_->setTears(settings_.gore), game_->setPlaces(settings_.places), game_->tune(settings_.damageToPlayer(), settings_.assistAngle(), settings_.difficulty, settings_.help);
     if (sound_) applyVolume();
 }
 

@@ -573,7 +573,7 @@ TEST(nobody_wakes_up_at_the_edge_of_a_chasm) {
     CHECK(r.logged("respawn at -4500 ") == 1);
 }
 
-TEST(who_dies_without_a_round_gets_two_magazines_and_no_more) {
+TEST(who_dies_without_a_round_gets_two_magazines_and_more_only_in_a_hard_place) {
     Rig r;
     CHECK(r.start(entity("guy", "idAI2", at(500, 0, 0) + facing(-1, 0) + carries("weapon/rifle"))));
     // With an empty gun, shot into the air.
@@ -587,11 +587,47 @@ TEST(who_dies_without_a_round_gets_two_magazines_and_no_more) {
         }
         CHECK(r.game->hud().clip + r.game->hud().reserve == 0);
         r.game->world().damage(r.game->world().player(), 1e6f, kNoEntity);
+        r.run(0.1);
         r.game->respawn();
         return r.game->hud().clip + r.game->hud().reserve;
     };
     const int clip = r.game->gun().def().clipSize;
-    for (int i = 0; i < 4; ++i) CHECK(die() == 2 * clip);  // it does not add up
+    for (const int magazines : {2, 2, 3, 4, 5, 6, 6, 6}) CHECK(die() == magazines * clip);  // it does not add up, and there is an end to it
+    CHECK(r.game->inventory().bandages() == 2);
+    r.game->placePlayer({-4000, 0, 1}, kPi);
+    CHECK(die() == 2 * clip);  // elsewhere it begins anew
+}
+
+TEST(in_a_hard_place_enemies_hurt_less_each_time) {
+    Rig r;
+    CHECK(r.start(entity("guy", "idAI2", at(500, 0, 0) + facing(-1, 0) + carries("weapon/rifle"))));
+    const EntityId self = r.game->world().player(), guy = r.game->world().find("guy")->id;
+    const auto hurts = [&](Vec3 where) {
+        r.game->placePlayer(where, 0);
+        for (int i = 0; i < 1000 && r.game->spared(); ++i) r.game->world().get(self)->actor->health = 100, r.run(0.1, forward());
+        r.game->placePlayer(where, 0);
+        r.game->world().get(self)->actor->health = 100;
+        r.game->hurtPlayer(20, {500, 0, 60}, guy);
+        const float lost = 100 - r.game->world().get(self)->actor->health;
+        r.game->world().damage(self, 1e6f, kNoEntity);
+        r.run(0.1);
+        r.game->respawn();
+        return lost;
+    };
+    const Vec3 here{0, 0, 1};
+    float before = hurts(here);
+    CHECK(before == 20);
+    for (int i = 1; i < 5; ++i) CHECK(hurts(here) == before);
+    for (int i = 0; i < 3; ++i) {
+        const float now = hurts(here);
+        CHECK(now < before && now > 10);
+        before = now;
+    }
+    CHECK(hurts(here) == 10 && hurts(here) == 10);  // never less than half
+    r.game->tune(1, 0, 1, false);
+    CHECK(hurts(here) == 20);
+    r.game->tune(1, 0, 1, true);
+    CHECK(hurts({-4000, 0, 1}) == 20 && hurts(here) == 20);
 }
 
 TEST(who_is_back_has_some_peace_and_rounds) {
@@ -828,6 +864,21 @@ TEST(who_falls_where_nothing_leads_out_is_put_back_up) {
         CHECK(r.game->playerFeet().z < -390);
         for (int i = 0; i < 120 && !r.logged("nothing leads out of there"); ++i) r.run(0.1, forward());
         CHECK((r.game->playerFeet().z > -10) == !thing && (thing || r.logged("nothing leads out of there") == 1));
+    }
+}
+
+// A gap in the floor, too deep to jump out of and hardly wider than the player.
+TEST(who_gets_into_a_gap_and_not_out_again_is_put_beside_it) {
+    for (const bool lever : {false, true}) {
+        Rig r;
+        r.assets.solids.build(boxes({{{-900, -900, -100}, {900, 900, -80}}, {{-900, -900, -80}, {280, 900, 0}}, {{330, -900, -80}, {900, 900, 0}}, {{280, -900, -80}, {330, -25, 0}}, {{280, 25, -80}, {330, 900, 0}}}));
+        CHECK(r.start(lever ? entity("box", "idMover", at(305, 45, -70) + "clipModelInfo = { clipModelName = \"test/crate\"; }") : entity("start", "idPlayerStart", at(-300, 0, 1))));
+        r.run(1);
+        r.game->placePlayer({305, 0, -79}, 0);
+        r.run(5, forward());
+        CHECK(r.game->playerFeet().z < -30);
+        for (int i = 0; i < 400 && !r.logged("wedged in there"); ++i) r.run(0.1, forward());
+        CHECK((r.game->playerFeet().z > -5) == !lever && r.logged("wedged in there") == (lever ? 0 : 1));
     }
 }
 

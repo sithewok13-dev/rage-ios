@@ -9,6 +9,7 @@
 namespace rage::game {
 namespace {
 
+constexpr float kOtherFloor = 100;  // so much higher or lower somebody is to be looked for above or below
 constexpr float kFightNear = 1000;  // on foot, whoever fights the player from so near
 constexpr float kStep = 1.0f / kTicksPerSecond;
 
@@ -25,6 +26,8 @@ constexpr float kSheet = 48;              // half of what a sheet to use covers
 constexpr float kTakeRadius = 58;         // walking over things picks them up
 constexpr float kDeepFall = 150, kPitWide = 500;              // further down than one gets up again; no pit is wider
 constexpr float kTriesAfterFall = 5, kTriesAtAll = 20;       // seconds of walking about there before it is looked at. Guess
+constexpr float kWedgeWide = 90, kTriesInGap = 8;            // the same for a gap hardly wider than himself. Guess
+constexpr float kSamePlace = 1200;        // two falls are not further apart than that
 constexpr float kSafeFall = 900;          // units per second
 constexpr float kRegenDelay = 6, kRegenPerSecond = 6;
 constexpr int kFast = 60;                 // steps of the level in one of the game while a cinematic is passed over
@@ -43,6 +46,8 @@ constexpr float kGunSees = 2000;  // no waking up so close before a hostile gun.
 constexpr size_t kLately = 60;
 constexpr float kDeadlyWithin = 10;  // seconds after coming back
 constexpr int kDeadly = 2;
+constexpr int kBeforeHeFell = 6;  // seconds
+constexpr float kFloorBelow = 200;  // a place to come back to has one this close
 constexpr float kEarlier = 300;  // so far apart are the places kept to go back to
 constexpr float kPeace = 6, kSoonAgain = 60;  // seconds that nobody harms somebody who is back; what counts as the same fight
 constexpr float kGreat = 600;  // health of those who keep their wounds when the player dies
@@ -104,8 +109,8 @@ bool Game::start(const GameOptions& options, std::string& error) {
     options_ = options;
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
-    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, tries_.drop();
-    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = lastRounds_ = kNoEntity, sought_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear();
+    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, tries_.drop(), sway_.drop();
+    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = lastRounds_ = kNoEntity, sought_ = {}, shutRoad_ = {}, fieldAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear();
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed);
@@ -175,8 +180,8 @@ bool Game::start(const GameOptions& options, std::string& error) {
     rising(false, 1);
     pitch_ = kick_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
     sinceHurt_ = sinceBack_ = 1e9f;
-    fallen_ = deadlyPlace_ = 0, stirred_ = false, earlier_.clear();
-    fall_ = {}, begins_ = true;
+    fallen_ = deadlyPlace_ = inRow_ = 0, stirred_ = false, earlier_.clear();
+    fall_ = {}, wedged_ = {}, begins_ = true;
     eyeHeight_ = eyeBefore_ = standEye_;
     crouching_ = jumpHeld_ = useHeld_ = healHeld_ = fireHeld_ = killMark_ = false;
     kills_ = 0;
@@ -244,6 +249,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     checkpoint();
     arriveByCar();
     if (car_) {
+        if (!car_->driven) fetchCar();
         // Who comes out of a door finds it ready to leave; who loads a game finds it as it was, if it can get away.
         const Entity* spot = story && !car_->driven ? world_->find(options.story->spot()) : nullptr;
         readyCar(spot && std::hypot(spot->origin.x - motion_.feet.x, spot->origin.y - motion_.feet.y) < 60);
@@ -296,8 +302,11 @@ void Game::checkpoint() {
 // Neither the ground nor anything on it leads out of here.
 bool Game::caught() const {
     if (fall_.pit.state() != PitSearch::State::Pit || world_->get(solids_->under(tuning_.capsule, motion_.feet))) return false;  // a lift may go on
-    Aabb pit = fall_.pit.reached();
-    pit.min -= Vec3{90, 90, 60}, pit.max += Vec3{90, 90, 160};
+    return nothingHelps(fall_.pit.reached(), 90);
+}
+
+bool Game::nothingHelps(Aabb pit, float around) const {
+    pit.min -= Vec3{around, around, 60}, pit.max += Vec3{around, around, 160};
     const auto in = [&](const Aabb& b) {
         return b.valid() && b.max.x > pit.min.x && b.min.x < pit.max.x && b.max.y > pit.min.y && b.min.y < pit.max.y && b.max.z > pit.min.z && b.min.z < pit.max.z;
     };
@@ -335,6 +344,50 @@ void Game::stepFall(float wish) {
     placePlayer(safePlace_, safeYaw_);
     fade_ = 1;
     log("nothing leads out of there: back up");
+}
+
+void Game::stepWedged(float wish) {
+    Wedged& w = wedged_;
+    if (length(motion_.feet - w.at) > kWedgeWide) return void((w.at = motion_.feet, w.tried = 0, w.search.drop()));
+    if (w.search.state() != WedgeSearch::State::Searching) {
+        if (wish < 0.5f || !motion_.canJump() || (w.tried += kStep) < kTriesInGap) return;
+        w.tried = -kTriesInGap;  // before it is looked at again
+        if (world_->get(solids_->under(tuning_.capsule, motion_.feet))) return;
+        MotionTuning t = tuning_;
+        t.capsule.height = kStandHeight;
+        w.search.begin(motion_, {t, kSprintSpeed, kCrouchSpeed, std::sqrt(2 * kGravity * kJumpHeight), kCrouchHeight});
+    }
+    const LevelSolids::Query solid(*solids_, Mover::Player, world_->player(), !insideClip_, false);
+    if (w.search.step(solid) != WedgeSearch::State::Pit) return;
+    w.search.drop();
+    if (!nothingHelps(w.search.reached(), 20)) return;
+    // The nearest floor that one sees from over there, and that he has room on.
+    const Vec3 here = motion_.feet;
+    const Aabb gap = w.search.reached();
+    Vec3 best;
+    float least = FLT_MAX;
+    for (int i = 0; i < 24; ++i) {
+        const float a = float(i % 8) * kPi / 4;
+        const NavHit floor = assets_.nav.nearest(here + Vec3{std::cos(a), std::sin(a), 0} * float(60 + 60 * (i / 8)), 120);
+        if (!floor) continue;
+        const Vec3 to = floor.position + Vec3{0, 0, 2};
+        const float far = length(to - here);
+        const bool same = to.x > gap.min.x - 12 && to.x < gap.max.x + 12 && to.y > gap.min.y - 12 && to.y < gap.max.y + 12 && to.z < gap.max.z;
+        Contact c;
+        TraceHit hit;
+        if (same || far >= least || std::fabs(to.z - here.z) > 130 || solid.deepest(tuning_.capsule, to, 1, c)) continue;
+        const Vec3 over{here.x, here.y, std::max(here.z, to.z) + 60};
+        if (solids_->trace(here + Vec3{0, 0, 40}, over, kContentsSolid, hit) || solids_->trace(over, {to.x, to.y, over.z}, kContentsSolid | kContentsPlayerClip, hit)) continue;
+        best = to, least = far;
+    }
+    if (least == FLT_MAX) {
+        safePlace_ = here, leaveDeadlyPlace();
+        if (const Entity* on = world_->get(safeOn_); on && on->present()) safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
+        best = safePlace_;
+    }
+    placePlayer(best, yaw_);
+    fade_ = 1;
+    log("wedged in there: put beside it");
 }
 
 // One step from a deep fall: no place to wake up and run from.
@@ -597,7 +650,7 @@ void Game::step(const GameInput& input) {
     if ((calmFor_ > kCalm && !underGuns() && !atAnEdge()) || (shutBehind_ && motion_.grounded && playerAlive() && !driving())) checkpoint();
     // Someone who runs past a fight should not have to come all the way again.
     if (motion_.grounded && playerAlive() && !driving() && !spared() && sinceHurt_ > 3 && lengthSq(motion_.feet - safePlace_) > kFarOn * kFarOn && !underGuns() && !atAnEdge()) checkpoint();
-    if (playerAlive() && !driving() && !seat_ && ride_.empty() && !climbing_) stepFall(length(wish_));
+    if (playerAlive() && !driving() && !seat_ && ride_.empty() && !climbing_) stepFall(length(wish_)), stepWedged(length(wish_));
     if (!driving() && belowTheLevel()) world_->damage(world_->player(), 1e6f, kNoEntity);
 }
 
@@ -965,6 +1018,12 @@ bool Game::behindHatch(const Entity& thing) const {
     });
 }
 
+bool Game::helped() const {
+    return options_.help && inRow_ >= kHardPlace && !driving() && std::none_of(parts_.begin(), parts_.end(), [](const auto& p) { return p->contest(); });
+}
+
+float Game::mercy() const { return inRow_ < kHarderPlace || length(motion_.feet - fellAt_) > 2 * kSamePlace || !helped() ? 1 : std::max(0.5f, std::pow(0.8f, float(inRow_ - kHarderPlace + 1))); }
+
 void Game::hurtPlayer(float amount, Vec3 from, EntityId by, const std::string& how) {
     if (const Bandit* b = banditAt(by); b && b->friendly()) return;
     if (!playerAlive() || film_.running || (spared() && by != world_->player())) return;
@@ -975,6 +1034,7 @@ void Game::hurtPlayer(float amount, Vec3 from, EntityId by, const std::string& h
                 return;
             }
     if (options_.story) amount *= 1 - clothesOf(*assets_.decls, purseOf(*this).items()).protection;
+    if (by != world_->player()) amount *= mercy();
     const Vec3 d = from - playerEye();
     hurtYaw_ = std::remainder(std::atan2(d.y, d.x) - yaw_, 2 * kPi);
     const Entity* self = world_->get(world_->player());
@@ -1046,9 +1106,16 @@ void Game::unlockSafePlace() {
     while (end > 0 && inFire(lately_[end - 1].feet)) --end;
     if (end == 0) return;
     const size_t count = end--;
-    const Vec3 last = lately_[end].feet;
     NavOptions open;
     open.maxDrop = 320;
+    NavScratch scratch;
+    NavPath path;
+    // He may have fallen on a slope or a thing that the paths know nothing of; a moment earlier he was on their floor.
+    // Where they know of no way at all they cannot tell.
+    const auto known = [&](Vec3 to) { return assets_.nav.findPath(safePlace_, to, open, scratch, path) && path.complete; };
+    for (int tries = 0; !known(lately_[end].feet); --end)
+        if (end == 0 || ++tries >= kBeforeHeFell) return;
+    const Vec3 last = lately_[end].feet;
     NavOptions now = open;
     // Not what he leaned against as he fell: a search does not end inside of anything.
     std::vector<Aabb> boxes;
@@ -1056,15 +1123,13 @@ void Game::unlockSafePlace() {
         if (last.x < b.min.x - r || last.x > b.max.x + r || last.y < b.min.y - r || last.y > b.max.y + r || last.z < b.min.z - 100 || last.z > b.max.z + r) boxes.push_back(b);
     boxes.insert(boxes.end(), live.begin(), live.end());
     now.obstacles = boxes.data(), now.obstacleCount = boxes.size();
-    NavScratch scratch;
-    NavPath path;
     const Capsule body{kRadius, kStandHeight};
-    const auto leads = [&](Vec3 from, const NavOptions& how) {
-        if (&how == &now && inFire(from)) return false;
-        if (!assets_.nav.findPath(from, last, how, scratch, path) || !path.complete) return false;
+    const auto leads = [&](Vec3 from) {
+        if (inFire(from)) return false;
+        if (!assets_.nav.findPath(from, last, now, scratch, path) || !path.complete) return false;
         // A search lets one out of the box that one is in, on any side. But who stands at a gate may not be through.
-        for (size_t i = 0; i < how.obstacleCount; ++i) {
-            const Aabb& b = how.obstacles[i];
+        for (size_t i = 0; i < now.obstacleCount; ++i) {
+            const Aabb& b = now.obstacles[i];
             if (from.x < b.min.x - r || from.x > b.max.x + r || from.y < b.min.y - r || from.y > b.max.y + r) continue;
             Contact c;
             if (LevelSolids::Query(*solids_, Mover::Player, world_->player()).deepest(body, from, 3, c)) return false;
@@ -1082,13 +1147,12 @@ void Game::unlockSafePlace() {
         }
         return true;
     };
-    // Where the path data know of no way at all they cannot tell.
-    if (!leads(safePlace_, open) || leads(safePlace_, now)) return;
+    if (leads(safePlace_)) return;
     // Once past the gate he stayed there: few searches find the first place, which counts in a large level.
     size_t shut = 0;
     while (shut < end) {
         const size_t middle = (shut + end) / 2;
-        if (leads(lately_[middle].feet, now)) end = middle;
+        if (leads(lately_[middle].feet)) end = middle;
         else shut = middle + 1;
     }
     for (; end < count; ++end) {
@@ -1164,6 +1228,14 @@ void Game::respawn() {
     }
     // Whoever came back only to die there again, and by nobody's hand, would do so for ever. A careless step beside an abyss is no reason yet.
     if (deadlyPlace_ >= kDeadly) leaveDeadlyPlace();
+    // Nor where the floor was only there for a while, as over the shaft of a lift.
+    const auto floorThere = [&] {
+        const Entity* const on = world_->get(safeOn_);
+        const Vec3 at = on && on->present() ? on->origin + on->axis.toWorld(safeLocal_) : safePlace_;
+        TraceHit hit;
+        return solids_->trace(at + Vec3{0, 0, 30}, at - Vec3{0, 0, kFloorBelow}, kContentsSolid | kContentsPlayerClip, hit);
+    };
+    for (size_t n = earlier_.size() + 1; n > 0 && !floorThere(); --n) leaveDeadlyPlace();
     if (const Entity* on = world_->get(safeOn_); on && on->present()) {
         safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
         // Not below its floor, from where it may be the only way up.
@@ -1189,6 +1261,7 @@ void Game::respawn() {
     keepCount();
     clearFlying();
     handsAlias_.clear();
+    fetchCar();
     log("respawn at " + std::to_string(int(safePlace_.x)) + " " + std::to_string(int(safePlace_.y)) + " " + std::to_string(int(safePlace_.z)));
 }
 
@@ -1281,6 +1354,7 @@ void Game::handle(const Event& e) {
         if (e.entity == world_->player()) {
             phase_ = Phase::Dead;
             deadFor_ = 0;
+            inRow_ = driving() ? 0 : inRow_ && length(motion_.feet - fellAt_) < kSamePlace ? inRow_ + 1 : 1, fellAt_ = motion_.feet;
             if (const Entity* by = world_->get(e.other); sinceBack_ < kDeadlyWithin && (by ? !by->actor : belowTheLevel())) deadlyPlace_ += stirred_ ? 1 : kDeadly;
             else deadlyPlace_ = 0;
             ride_.clear();
@@ -1637,9 +1711,12 @@ HudState Game::hud() const {
         const Vec3 d = way_ - v.eye;
         h.wayYaw = std::remainder(std::atan2(d.y, d.x) - v.yaw, 2 * kPi);
         h.wayMeters = length(wayTo_ - motion_.feet) / kUnitsPerMeter;
+        const Bandit* const man = wayMan();
         if (wayToCar_) h.wayName = "Your vehicle";
+        // The arrow only turns to the sides, and he may stand on a gallery.
+        else if (man) h.wayName = std::fabs(man->feet().z - motion_.feet.z) < kOtherFloor ? "Enemy" : man->feet().z > motion_.feet.z ? "Enemy above" : "Enemy below";
         h.wayWaits = !driving() && std::any_of(bandits_.begin(), bandits_.end(), [&](const auto& b) {
-            const Entity* e = b->dead() || !b->threatens() ? nullptr : world_->get(b->entity());
+            const Entity* e = b.get() == man || b->dead() || !b->threatens() ? nullptr : world_->get(b->entity());
             return e && e->present() && length(b->feet() - motion_.feet) < kFightNear;
         });
     }
@@ -1650,6 +1727,27 @@ HudState Game::hud() const {
     }
     for (const auto& p : parts_) p->hud(*this, h);
     return h;
+}
+
+const Bandit* Game::wayMan() const {
+    const EntityId id = driving() || wayToCar_ || !wayKnown_ ? kNoEntity : wayOpener_ != kNoEntity ? wayOpener_ : wayFor_;
+    if (id == kNoEntity) return nullptr;
+    const auto b = std::find_if(bandits_.begin(), bandits_.end(), [&](const auto& b) { return b->entity() == id; });
+    const Entity* const e = world_->get(id);
+    return b != bandits_.end() && !(*b)->dead() && !(*b)->friendly() && e && e->present() ? b->get() : nullptr;
+}
+
+// A light over his head, in the colour of the way there, as there may be none to walk.
+void Game::markMan(DynamicFrame& frame) const {
+    const Bandit* const man = wayMan();
+    if (!man || assets_.effects.glow == kNone) return;
+    const Vec3 at = man->eye() + Vec3{0, 0, 45}, to = normalize(view().eye - at, {1, 0, 0}), side = normalize(Vec3{-to.y, to.x, 0}, {0, 1, 0}), up = cross(to, side);
+    const float wave = 0.5f + 0.5f * std::sin(float(seconds()) * 5), size = clampf(length(view().eye - at) * 0.05f, 14, 90) * (0.85f + 0.3f * wave);
+    Mat4 m = Mat4::translation(at);
+    m.m[0] = to.x, m.m[1] = to.y, m.m[2] = to.z;
+    m.m[4] = side.x * size, m.m[5] = side.y * size, m.m[6] = side.z * size;
+    m.m[8] = up.x * size, m.m[9] = up.y * size, m.m[10] = up.z * size;
+    frame.add(assets_.effects.glow, m).tint = {0.03f, 0.5f, 1.6f, 0.6f + 0.4f * wave};
 }
 
 void Game::draw(DynamicFrame& frame) {
@@ -1692,7 +1790,7 @@ void Game::draw(DynamicFrame& frame) {
     for (const Parked& p : parked_)
         if (p.there && (!car_ || p.entity != car_->entity) && lengthSq(p.car->vehicle.position() - view().eye) < kParkedSeen * kParkedSeen) p.car->kind->model.draw(p.car->vehicle, 1, false, frame);
 
-    if (wayKnown_ && !director_ && !film_.running && playerAlive() && !(people_ && people_->offer())) guide_.draw(frame, assets_.effects.glow, view().eye, float(seconds()));
+    if (wayKnown_ && !director_ && !film_.running && playerAlive() && !(people_ && people_->offer())) guide_.draw(frame, assets_.effects.glow, view().eye, float(seconds())), markMan(frame);
     for (const Projectile& p : flying_) p.draw(frame, assets_, ahead_);
     for (const auto& p : parts_) p->draw(*this, frame, ahead_);
     drawShadows(frame, standing, people);

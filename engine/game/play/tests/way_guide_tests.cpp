@@ -58,6 +58,15 @@ TEST(the_way_follows_the_road) {
     for (const DynamicInstance& i : f.world) CHECK(i.transform.at(2, 3) > 3 && i.transform.at(1, 3) > 200);
 }
 
+// He stands on a bridge with something beside him; the only other road starts far away on the other side.
+TEST(a_thing_beside_a_bridge_does_not_send_him_across_the_ravine) {
+    RoadNetwork n;
+    n.build({{"road", {{{-1100, 0, 0}}, {{-1700, 0, 0}}, {{-1700, -900, 0}}, {{-4000, -900, 0}}, {{-4000, 100, 0}}, {{-4000, 700, 0}}}}});
+    WayGuide g;
+    g.plan(n, NavMesh(), {0, 0, 0}, {-4000, 700, 0}, false, flat, {}, {{{-600, -400, -20}, {-500, 1, 60}}});
+    CHECK(g.known() && g.length() > 6000);
+}
+
 TEST(a_driver_is_told_where_the_path_begins) {
     RoadNetwork n;
     n.build({{"road", {{{0, 0, 0}}, {{5000, 0, 0}}, {{10000, 0, 0}}}}, {"path", {{{5000, 0, 0}}, {{5000, 6000, 900}}}, true}});
@@ -434,6 +443,29 @@ TEST(what_is_closed_is_so_also_for_whoever_hops_before_it) {
     // Each third time he is in the air, or has turned away.
     for (int i = 0; i < 24; ++i) found = stays.look(i % 3 == 2 ? std::vector<Aabb>() : std::vector<Aabb>{gate}, {gate}, goal, {-60, 0, 0}, 0.5f).size();
     CHECK(found == 1);
+}
+
+// The road comes down into the gorge further on; up to its edge right above nobody walks, nor to where it is still half way up.
+TEST(out_of_a_gorge_one_walks_to_where_the_road_can_be_reached) {
+    RoadNetwork n;
+    n.build({{"down", {{{-3000, 300, 400}}, {{0, 300, 400}}, {{900, 100, 300}}, {{2400, 0, 0}}}}});
+    const auto floor = [](Vec3 at, float& z) { return z = at.y > 200 ? 400 : 0, true; };
+    const Vec3 car{0, 320, 400};
+    for (const bool walks : {false, true}) {
+        WayGuide g;
+        g.legs([&](Vec3, Vec3& to) { return walks && to.z < 100; });
+        g.plan(n, NavMesh(), {0, 0, 0}, car, false, floor);
+        const std::vector<Vec3>& line = g.line();
+        const float right = std::max_element(line.begin(), line.end(), [](Vec3 a, Vec3 b) { return a.x < b.x; })->x;
+        CHECK(g.known() && length(line.back() - car) < 1);
+        CHECK(walks ? right > 2300 && line[1].z < 50 : right < 1500);
+        // And back down the same way.
+        WayGuide back;
+        back.legs([&](Vec3 from, Vec3&) { return walks && from.z < 100; });
+        back.plan(n, NavMesh(), {-2500, 300, 400}, {0, 0, 0}, false, floor);
+        const float far = std::max_element(back.line().begin(), back.line().end(), [](Vec3 a, Vec3 b) { return a.x < b.x; })->x;
+        CHECK(back.known() && length(back.line().back()) < 1 && (walks ? far > 2300 : far < 1500));
+    }
 }
 
 TEST(the_corners_of_the_way_keep_off_an_edge) {

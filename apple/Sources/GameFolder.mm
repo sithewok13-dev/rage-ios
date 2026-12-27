@@ -13,11 +13,13 @@
     if ([NSFileManager.defaultManager fileExistsAtPath:note.path]) return;
     NSString* text = @"Copy the game folder from your own copy of RAGE (2011) here and name it \"Rage\".\n"
                      @"It should contain the game's \"base\" folder. Zip files named \"rage-...\" can be put\n"
-                     @"here as they are; the app unpacks them. Then open the Rage app again.\n";
+                     @"here as they are; the app unpacks them. Then open the app again.\n";
     [text writeToURL:note atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
 + (NSURL*)find {
+    // For the check in the simulator: a made-up game, where it lies.
+    if (NSString* path = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestGame"]) return [NSURL fileURLWithPath:path isDirectory:YES];
     NSURL* docs = [self documents];
     NSArray<NSURL*>* entries = [NSFileManager.defaultManager contentsOfDirectoryAtURL:docs
                                                            includingPropertiesForKeys:@[ NSURLIsDirectoryKey ]

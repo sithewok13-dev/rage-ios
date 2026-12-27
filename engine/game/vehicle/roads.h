@@ -51,7 +51,10 @@ public:
         explicit operator bool() const { return road != SIZE_MAX; }
     };
     static bool crosses(const Aabb& box, Vec3 a, Vec3 b);  // the line from a to b
-    Place nearest(Vec3 p, bool onFoot = false, const std::vector<Aabb>& closed = {}) const;
+    // How far a place is for somebody who walks there: right above him, on a bridge or up a cliff, it is further than it looks.
+    static float toWalk(Vec3 from, Vec3 to);
+    // `climbs`: measured like that.
+    Place nearest(Vec3 p, bool onFoot = false, const std::vector<Aabb>& closed = {}, bool climbs = false) const;
     // The quickest way along roads, from the place nearest to `from` to the one nearest to `to`, with points at most
     // `spacing` apart. Empty when they are not connected. Ways that only people can take are left out by a driver; one
     // who gets off in the end uses them where no road goes. No way leads through the boxes of `closed`.

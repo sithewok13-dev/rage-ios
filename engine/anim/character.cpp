@@ -74,9 +74,9 @@ bool buildAnimatedModel(const std::vector<uint8_t>& file, const Skin* skin, Anim
 }
 
 bool loadAnimatedModel(const GameData& game, std::string_view md6Def, std::string_view skinName, AnimatedModel& out,
-                       std::string& error) {
+                       std::string& error, KnownMd6Defs* known) {
     out = AnimatedModel();
-    if (!loadMd6Def(game, md6Def, out.def, error)) return false;
+    if (!loadMd6Def(game, md6Def, out.def, error, known)) return false;
     if (out.def.mesh.empty()) return error = std::string(md6Def) + ": no mesh", false;
     std::vector<uint8_t> bytes;
     Skin skin;

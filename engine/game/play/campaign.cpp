@@ -26,7 +26,17 @@ void Campaign::open(std::shared_ptr<DeclLibrary> decls, const std::string& saveF
     gameDir_.clear();
     decls_ = std::move(decls);
     saveFile_ = saveFile;
+    tried_.clear();
     newGame();
+}
+
+std::shared_ptr<Campaign> Campaign::trying(const std::string& name, uint32_t seed) const {
+    const TryOut* const what = findTryOut(name);
+    if (!what) return nullptr;
+    auto c = std::make_shared<Campaign>();
+    c->gameDir_ = gameDir_, c->game_ = game_, c->decls_ = decls_, c->tried_ = name;
+    c->newGame();
+    return startTryOut(*what, *c->story_, *c->decls_, seed) ? c : nullptr;
 }
 
 std::string Campaign::text(const std::string& key) {
@@ -79,7 +89,7 @@ bool Campaign::resume(std::string& error, const std::string& from) {
 }
 
 bool Campaign::save(Game& game, std::string& error) {
-    return saveFile_.empty() || write(pack(game), error);
+    return !keeps() || saveFile_.empty() || write(pack(game), error);
 }
 
 std::vector<uint8_t> Campaign::pack(Game& game) {
@@ -88,7 +98,7 @@ std::vector<uint8_t> Campaign::pack(Game& game) {
 }
 
 bool Campaign::write(const std::vector<uint8_t>& packed, std::string& error) const {
-    if (saveFile_.empty()) return true;
+    if (!keeps() || saveFile_.empty()) return true;
     SaveInfo info;
     std::string why;
     const bool good = saved(info, why);
@@ -150,7 +160,7 @@ std::unique_ptr<Story> Campaign::makeStory() const {
 const std::vector<std::string>& Campaign::openMaps() {
     static const std::vector<std::string> all = [] {
         std::vector<std::string> v{"game/tracks/dusty8"};
-        for (const char* m : {"wasteland1", "ghost_hideout", "dam_facility", "wellspring", "scientist", "deadcity1", "deadcity2", "bash_tv_entrance", "bash_tv", "well", "rcbombbase", "prison"}) v.push_back(std::string("game/wasteland1/") + m);
+        for (const char* m : {"wasteland1", "ghost_hideout", "dam_facility", "wellspring", "scientist", "deadcity1", "deadcity2", "bash_tv_entrance", "bash_tv", "well", "rcbombbase", "prison", "sewer_level_01", "sewer_level_02", "sewer_level_03", "sewer_level_04", "sewer_level_05", "sewer_level_06", "sewer_level_07"}) v.push_back(std::string("game/wasteland1/") + m);
         for (const char* m : {"wasteland2", "subway_town", "mutantcave", "plaza", "distillery", "power_surge", "jackalcanyon", "authority_base"}) v.push_back(std::string("game/wasteland2/") + m);
         return v;
     }();

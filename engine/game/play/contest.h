@@ -55,9 +55,9 @@ public:
     struct Place {
         Vec3 at;
         int rounds = 0;
-        Aabb box = {};  // valid: he has to set foot in it, close by is not enough
+        Aabb box = {};  // of its trigger: only who comes through there has passed it
     };
-    void set(std::vector<Place> places) { places_ = std::move(places), next_ = 0; }
+    void set(std::vector<Place> places) { places_ = std::move(places), next_ = 0, before_ = {1e6f, 0, 0}; }
     // The next one for somebody who stands there; null: none now. What he has passed is behind him.
     const Vec3* next(Vec3 feet, int roundsOver);
     bool done() const { return next_ >= places_.size(); }
@@ -65,6 +65,7 @@ public:
 private:
     std::vector<Place> places_;
     size_t next_ = 0;
+    Vec3 before_;  // where he was when it was last asked
 };
 
 // Something to read and one button.

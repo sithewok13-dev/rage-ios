@@ -1,5 +1,7 @@
 #include "engine/game/app/first_start.h"
 
+#include "engine/game/app/app_name.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -71,7 +73,7 @@ std::string addFilesText(const std::string& device) {
            "Put the game's folder on a drive, or share it from your computer, so that the Files app shows it. Then choose it here. "
            "The app copies what it needs: about 9 GB to begin with, or 15 GB for everything. Over a cable that takes some minutes, "
            "over a slow network up to an hour. You see the size and the time before it starts.\n\n"
-           "Or copy the folder by hand: in the Files app, open On My " + device + ", then Rage, and put it there with the name “Rage”. "
+           "Or copy the folder by hand: in the Files app, open On My " + device + ", then " + kAppName + ", and put it there with the name “Rage”. "
            "Inside it there must be the folder “base”.\n\n"
            "Until then you can walk around in a small test level.";
 }

@@ -401,6 +401,23 @@ TEST(a_note_without_a_place_may_be_about_one_that_is_known) {
     CHECK(r.story.objective(*r.world).entity == r.world->find("game_target_jobs_givenote_usestil_2")->id);
 }
 
+// The way out for this errand lies at the far end, as the stairs have fallen in. Not for who has come in again by them.
+TEST(by_the_far_way_out_only_from_that_side) {
+    const auto door = [](const char* name, float x, const char* to) { return entity(name, "idVolume_ShowGui_Leveltransition", at(x, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } targets = { num = 1; item[0] = \"" + to + "\"; }"); };
+    const auto level = [](const char* name, const char* map) { return entity(name, "idTarget_LevelTransition", "mapName = \"" + std::string(map) + "\";"); };
+    const std::string note = "jobnote/wl1/wspr/rdata/r_return";
+    for (const bool far : {true, false}) {
+        Rig r(door("front", far ? 3000.0f : 300.0f, "out") + door("volume_showgui_leveltransition_dc_streets", far ? 300.0f : 3000.0f, "on") + level("out", "game/wasteland1/wasteland1") + level("on", "game/wasteland1/deadcity1"));
+        r.files["jobnotes/" + note] = "{ edit = { jobDeclReference = \"jobs/extra\"; } }";
+        r.files["job/jobs/extra"] = "{ edit = { } }";
+        CHECK(r.enter());
+        r.world->applyJob("jobs/extra", JobState::Accepted), r.world->applyJob("jobs/extra", JobState::ReadyToTurnIn);
+        r.world->jobs().giveNote(note);
+        const Entity* to = r.world->get(r.story.objective(*r.world).entity);
+        CHECK(to && to->name == (far ? "volume_showgui_leveltransition_dc_streets" : "front"));
+    }
+}
+
 TEST(what_brings_the_next_note_when_it_is_taken_is_where_the_arrow_leads) {
     Rig r(entity("case", "idProp_Moveable", at(700, 0) + "inventoryDecl = \"inventory/papers\"; targets = { num = 1; item[0] = \"relay\"; }") + entity("relay", "idTarget_Count", at(100, 0) + "targets = { num = 1; item[0] = \"second\"; }") +
           entity("second", "idTarget_GiveJobNote", at(800, 0) + "jobNote = \"note/second\";"));
@@ -630,24 +647,27 @@ TEST(the_objective_goes_from_one_that_has_to_fall_to_the_next) {
     for (const std::string n : {"1", "2"})
         all += entity("mutant" + n, "idAI2", at(n == "1" ? 700 : 1500, 0) + "hide = true; health = 10; aiEditable = { death = { trigger = \"count\"; } }") + entity("show" + n, "idTarget_Show", "targets = { num = 1; item[0] = \"mutant" + n + "\"; }") +
                entity("gate" + n, "idTrigger", at(n == "1" ? 400 : 1200, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } targets = { num = 1; item[0] = \"show" + n + "\"; }");
-    Rig r(all);
-    CHECK(r.enter());
-    r.files["job/jobs/drain"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL_POSTED\"; relevantMaps = { num = 1; item[0] = \"maps/" + r.world->map() + ".map\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; triggerMessage = \"#clean\"; } } } }";
-    r.world->applyJob("jobs/drain", JobState::Accepted);
-    const auto to = [&] {
-        const Entity* e = r.world->get(r.story.objective(*r.world).entity);
-        return e ? e->name : "";
-    };
-    for (const std::string n : {"1", "2"}) {
+    // One of the jobs from a board leaves out which level it is about.
+    for (const bool says : {true, false}) {
+        Rig r(all);
+        CHECK(r.enter());
+        r.files["job/jobs/drain"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL_POSTED\"; " + (says ? "relevantMaps = { num = 1; item[0] = \"maps/" + r.world->map() + ".map\"; }" : std::string()) + " completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; triggerMessage = \"#clean\"; } } } }";
+        r.world->applyJob("jobs/drain", JobState::Accepted);
+        const auto to = [&] {
+            const Entity* e = r.world->get(r.story.objective(*r.world).entity);
+            return e ? e->name : "";
+        };
+        for (const std::string n : {"1", "2"}) {
+            r.seconds(2.1);
+            CHECK(to() == "gate" + n);
+            r.world->activateByName("gate" + n, r.world->player());
+            r.seconds(2.1);
+            CHECK(to() == "mutant" + n);
+            r.world->damage(r.world->find("mutant" + n)->id, 1000, r.world->player());
+        }
         r.seconds(2.1);
-        CHECK(to() == "gate" + n);
-        r.world->activateByName("gate" + n, r.world->player());
-        r.seconds(2.1);
-        CHECK(to() == "mutant" + n);
-        r.world->damage(r.world->find("mutant" + n)->id, 1000, r.world->player());
+        CHECK(r.world->jobs().state("jobs/drain") == JobState::Completed);
     }
-    r.seconds(2.1);
-    CHECK(r.world->jobs().state("jobs/drain") == JobState::Completed);
 }
 
 // What a board offers may say nothing but where it is.
@@ -689,6 +709,34 @@ TEST(the_objective_of_the_place_one_is_in_comes_first) {
     const Objective o = r.story.objective(*r.world);
     CHECK(o.job == "jobs/cellar" && o.noteKey == "#town" && o.hasPlace && o.place.x == 900);
     r.world->applyJob("jobs/cellar", JobState::Completed);
+    CHECK(r.story.objective(*r.world).job == "jobs/main");
+}
+
+TEST(a_job_without_a_note_leads_to_whom_it_names) {
+    Rig r(entity("gate", "idEntity", at(700, 0)));
+    r.files["job/jobs/main"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; } }";
+    r.files["jobnotes/note/main"] = "{ edit = { jobDeclReference = \"jobs/main\"; } }";
+    r.files["job/jobs/ann"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; completeNPCName = \"#ann\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JUSTDISPLAY\"; } } acceptedMiniMapTravelEnt = { num = 1; item[0] = \"gate\"; } } }";
+    r.files["job/jobs/ben"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; completeNPCName = \"#ben\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JUSTDISPLAY\"; } } acceptedMiniMapTravelEnt = { num = 1; item[0] = \"gate\"; } } }";
+    r.files["job/jobs/work"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; completeNPCName = \"#ann\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_ITEM\"; } } } }";
+    r.files["job/jobs/cid"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; completeNPCName = \"#cid\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JUSTDISPLAY\"; } } } }";
+    CHECK(r.enter());
+    CHECK(!r.story.canFollow("jobs/ann"));  // nobody took it
+    for (const std::string job : {"jobs/main", "jobs/ann", "jobs/ben", "jobs/cid", "jobs/work"}) r.world->applyJob(job, JobState::Accepted);
+    r.world->jobs().giveNote("note/main");
+    CHECK(r.story.objective(*r.world).job == "jobs/main");  // unless it is picked
+    CHECK(r.story.canFollow("jobs/ann") && !r.story.canFollow("jobs/work"));
+    r.world->applyJob("jobs/work", JobState::ReadyToTurnIn);
+    CHECK(r.story.canFollow("jobs/work"));  // done: back to whoever takes it
+    r.story.follow("jobs/ann");
+    Objective o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/ann" && o.personKey == "#ann" && o.entity == r.world->find("ann")->id);
+    // He is elsewhere: to where that is.
+    r.story.follow("jobs/ben");
+    o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/ben" && o.personKey == "#ben" && o.place.x == 700);
+    // Nothing here says where: then the main story again.
+    r.story.follow("jobs/cid");
     CHECK(r.story.objective(*r.world).job == "jobs/main");
 }
 
@@ -777,7 +825,7 @@ TEST(a_job_of_the_story_without_a_note_leads_on) {
     Rig r(ben);
     // It is ready, and the one who takes it is here; or it is over with another that he has yet to give.
     r.files["job/jobs/bring"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JOB\"; jobDecl = \"jobs/after\"; } } } }";
-    r.files["job/jobs/after"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completeNPCName = \"#ben\"; } }";
+    r.files["job/jobs/after"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completeNPCName = \"#ben\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_JUSTDISPLAY\"; } } } }";
     CHECK(r.enter());
     CHECK(!r.story.objective(*r.world).hasPlace);
     r.world->applyJob("jobs/bring", JobState::Accepted);

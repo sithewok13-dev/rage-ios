@@ -203,7 +203,7 @@ TEST(a_pair_of_guns_takes_turns_and_rockets_reload) {
 TEST(armour_takes_what_hits_it) {
     Decls d;
     AnimatedModel m;
-    m.skeleton.names = {"origin"}, m.skeleton.parents = {-1};
+    m.skeleton.names.push_back("origin"), m.skeleton.parents.push_back(-1);
     m.skeleton.bind.resize(1), m.skeleton.inverseBind.resize(1);
     m.def.tags.push_back({"ram.lwo", "detachable", "origin", {{}, {90, 0, 20}}});
     CHECK(armourModels(d.library, "vehicle/foe") == (std::vector<std::string>{"ram.lwo", "nowhere.lwo"}));

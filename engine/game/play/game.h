@@ -20,6 +20,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "engine/game/play/arrow_sway.h"
 #include "engine/game/play/assets.h"
 #include "engine/game/play/allegiance.h"
 #include "engine/game/play/bandit.h"
@@ -69,6 +70,7 @@ struct GameOptions {
     uint32_t seed = 1;
     float damageToPlayer = 1;  // difficulty
     int skill = 1;             // which of the values that the data gives by difficulty: 0 easy .. 3 nightmare
+    bool help = true;          // for who falls again and again in the same place
     float aimAssist = 0;       // radians; shots this close to a bandit bend towards it. For touch and sticks
     bool trace = false;        // keep a log of events; see Game::log
     std::optional<Inventory::State> inventory;  // what the player brings along; otherwise what the level gives
@@ -156,7 +158,7 @@ struct HudState {
     bool wayWaits = false;       // somebody near fights the player: that comes first, so it is to be shown faintly
     float wayYaw = 0;            // relative to the view; positive is to the left
     float wayMeters = 0;         // in a straight line
-    std::string wayName;         // of what is there, if it is not the objective itself: the vehicle
+    std::string wayName;         // of what is there, if it is not the objective itself: the vehicle, or somebody who has to die
     // In a vehicle.
     bool driving = false, stuck = false;  // stuck: `recover` helps
     float speed = 0, boost = 0;  // km/h; 0..1
@@ -207,7 +209,7 @@ public:
     // After dying: stand up at the last safe place. Also happens by itself after a moment or on fire.
     void respawn();
     // The settings while the game goes on. `skill` counts for enemies that appear from now on.
-    void tune(float damageToPlayer, float aimAssist, int skill) { options_.damageToPlayer = damageToPlayer, options_.aimAssist = aimAssist, options_.skill = skill; }
+    void tune(float damageToPlayer, float aimAssist, int skill, bool help) { options_.damageToPlayer = damageToPlayer, options_.aimAssist = aimAssist, options_.skill = skill, options_.help = help; }
     int skill() const { return options_.skill; }
 
     Phase phase() const { return phase_; }
@@ -302,6 +304,7 @@ public:
     const std::optional<Vec3>& wayOnto() const { return wayOnto_; }  // the middle of one that he stands beside
     EntityId wayKey() const { return wayKey_; }  // lies about, and comes before the door that it is for
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
+    const Bandit* wayMan() const;  // who has to die before it goes on, if the arrow leads to somebody
     const WayGuide& guide() const { return guide_; }
     bool wayLow() const;  // it goes on where one has to crouch
     std::vector<Vec3> carWay() const { return floorWay_.beyond(motion_.feet); }  // on from here, where only the bomb car gets through
@@ -542,7 +545,7 @@ private:
     mutable std::map<EntityId, Vec3> barFrom_;  // the same for what stands in the way right here, until he is well away from there
     // The locked doors of the level: those whose key lies about, and all others.
     struct Locks {
-        std::vector<Aabb> fields;  // of those that are shut, what hurts and is nothing solid
+        std::vector<std::pair<Aabb, EntityId>> fields;  // of those that are shut, what hurts and is nothing solid
         std::vector<FloorWay::Shut> shut;
         std::vector<std::pair<Aabb, EntityId>> keys;
         std::vector<EntityId> doors;  // of `shut`
@@ -566,6 +569,8 @@ private:
     bool floorAt(Vec3 at, float& height) const;
     bool hasRoom(Vec3 feet) const;
     void letGo(struct Zipline line);
+    Fits wayFits() const;
+    bool openGround() const;
     bool leaveShed();
     bool drive(const GameInput& in);  // false when the player got out
     void bringCar(const Event& e);    // another vehicle for the player, or the same at another place
@@ -573,6 +578,7 @@ private:
     void findCar();
     void arriveByCar();
     bool onFootHere() const;  // on a trip without vehicles
+    void fetchCar();  // to the road near who wakes up on foot far away from it
     void readyCar(bool turn);  // sees to it that one can drive off from where it is; `turn`: the way to go is ahead
     void enterCar();
     bool leaveCar();
@@ -622,7 +628,8 @@ private:
     void leaveDeadlyPlace();
     void addPassages();
     const Entity* gateAhead();
-    const Entity* liftTo(Vec3 goal, float& least) const;
+    const Entity* liftTo(Vec3 goal, float& least, const Vec3* car = nullptr) const;  // `car`: from where it can be driven to
+    float roadEffort(Vec3 from, Vec3 goal, bool driving) const { return WayGuide::effort(assets_.roads, from, goal, driving, shutRoad_.pieces); }
     // What the player has to walk into to be put where a way leads on to the goal, if none does from here.
     const Entity* carriedTo(Vec3 goal);
     bool throughWall(const std::vector<Vec3>& line);
@@ -634,7 +641,7 @@ private:
     const Entity* openerOnTheWay(const Entity** which = nullptr, bool any = false) const;  // of a closed gate close by, on the way that is planned now; also a trigger, or somebody who has to die
     void wholeGates(std::vector<Aabb>& closed, const std::vector<Aabb>& all) const;
     // The console that brings the vehicle down again from where a platform took it. `rides`: it is under way.
-    const Entity* liftDown(bool& rides) const;
+    const Entity* liftDown(Vec3 goal, bool& rides) const;
     const Entity* toUseAt(const Objective& o);
     void shutForCar(const std::vector<Vec3>& line);  // what the player cannot go through there
     EntityId blockedBy(const std::vector<Vec3>& line);
@@ -766,6 +773,14 @@ private:
     bool begins_ = false;
     void stepFall(float wish);
     bool caught() const;
+    bool nothingHelps(Aabb pit, float around) const;  // that can be used, climbed or moved
+    // Whoever has got into a gap that he does not get out of again is put beside it.
+    struct Wedged {
+        Vec3 at;
+        float tried = 0;  // seconds of wanting to get away from there
+        WedgeSearch search;
+    } wedged_;
+    void stepWedged(float wish);
     std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {
         Vec3 feet;
@@ -777,11 +792,23 @@ private:
     WayOutSearch outSearch_;     // for the next ones
     uint64_t searchOut_ = 0;     // not again before this tick
     VainTries tries_;            // to get on, on foot in open country
+    WallBefore wallBefore_;
+    std::optional<Vec3> obstacle_;  // that it leads round
+    ArrowSway sway_;
+    void watchArrow();
     bool outOfShed_ = false;     // what wayOut_ is for; else it leads round something
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
     int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred
     bool stirred_ = false;  // has walked or jumped since he is back
     int fallen_ = 0;                          // times in the same fight
+    // How often in a row he fell about here. From the third time on he finds rounds and bandages on himself, from the fifth
+    // on enemies hurt him less, or whoever comes to a hard fight with nothing left would stay there for good. Not where
+    // it is a contest.
+    int inRow_ = 0;
+    Vec3 fellAt_;
+    static constexpr int kHardPlace = 3, kHarderPlace = 5;
+    bool helped() const;
+    float mercy() const;  // of what enemies do to him
     float safeYaw_ = 0, deadFor_ = 0;
 
     // Mission.
@@ -836,6 +863,7 @@ private:
     bool wayKnown_ = false, wayToCar_ = false;
     Vec3 way_, wayTo_;  // where to head for now, and in the end
     WayGuide guide_;
+    void markMan(DynamicFrame& frame) const;
     FloorWay floorWay_;
     StaysShut staysShut_;
     Vec3 wayFloorAt_;  // where what the player stands on was when that was last looked for
@@ -874,6 +902,15 @@ private:
     EntityId leverOnTheWay(std::optional<Vec3>& onto) const;
     std::optional<Vec3> wayOnto_;
     bool insideClip_ = false;  // see SolidWorld::insideClip
+    std::pair<EntityId, uint64_t> liftCalled_{kNoEntity, 0};  // the switch that the arrow led to, and when
+    // Something that is shut on a road, found where there was no way on. Slanted things are given in small pieces.
+    struct ShutRoad {
+        EntityId by = kNoEntity;
+        Aabb box;
+        std::vector<Aabb> pieces;
+    } shutRoad_;
+    Vec3 fieldAsked_{1e9f, 0, 0};  // where the way was last found to end before a field
+    ShutRoad shutOnRoad(Vec3 from, Vec3 goal) const;  // the first one on the road, near its beginning
     EntityId lastRounds_ = kNoEntity;
     // The search for them: each thing that lies about costs a way through the level, too much for all of them in one step.
     struct RoundsSought {

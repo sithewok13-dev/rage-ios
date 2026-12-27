@@ -50,8 +50,13 @@ public:
     void locked(std::vector<Aabb> doors, size_t firm) { locked_ = std::move(doors), firm_ = std::min(firm, locked_.size()); }
     // Goes through these first, from where the player is; the way planned last begins behind them.
     void begin(Vec3 from, const std::vector<Vec3>& through, const Floor& floor);
-    // How long that takes, about, as the distance one could walk meanwhile.
-    static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving);
+    // What is shut on the roads, also for a vehicle: only if no other road gets there it goes through that.
+    void barred(const std::vector<Aabb>& boxes) {
+        if (boxes.size() != barred_.size() || (!boxes.empty() && lengthSq(boxes[0].min - barred_[0].min) > 1)) barred_ = boxes, found_ = {}, other_ = {};
+    }
+    // How long that takes, about, as the distance one could walk meanwhile. If only a road through `closed` gets there it
+    // takes ever so much longer.
+    static float effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving, const std::vector<Aabb>& closed = {});
     void clear() { line_.clear(), marks_.clear(), known_ = false, found_ = {}, other_ = {}; }
 
     // Whether the line follows roads or floor all the way; otherwise its ends are straight.
@@ -73,6 +78,7 @@ private:
         Vec3 at;
         float along;
     };
+    bool onTheRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 at, bool leaves, std::vector<Vec3>& walk, Vec3& place);
     bool byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving);
     // The ladder that leads up to, or down from, where no floor leads: from where to where it is.
     struct Climb {
@@ -123,6 +129,10 @@ private:
     bool goRound(const NavMesh& nav, const Aabb& box);
     bool wideRound(const Aabb& box, Vec3 a, Vec3 b, bool last, std::vector<Vec3>& out) const;  // by any places that are free
     Leg leg_;
+    std::vector<Aabb> barred_;
+    Vec3 downTo_{1e9f, 0, 0}, downFrom_;  // for this goal, where the road is left; found once
+    std::vector<Vec3> down_;
+    bool goesDown_ = false;
     void keep(const std::vector<Vec3>& before, Vec3 from);
     std::vector<Aabb> around_, closed_;  // what the last way had to go round
     bool drove_ = false;

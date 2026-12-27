@@ -24,6 +24,7 @@ public:
     // Where the arrow is to lead instead. True: `to` has been set.
     virtual bool goal(Game&, Vec3& /*to*/) { return false; }
     virtual std::string note() { return {}; }  // instead of the objective, if there is something
+    virtual bool contest() const { return false; }  // where one is to win or lose without any help
     virtual void event(Game&, const Event&) {}  // after Game has dealt with it
 
     // A cinematic is to start. True: this part shows it, has a view() from now on, and calls World::finishCinematic at

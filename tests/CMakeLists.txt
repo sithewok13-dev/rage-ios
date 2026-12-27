@@ -14,3 +14,18 @@ if(TARGET rage_formats)
 endif()
 
 add_test(NAME version COMMAND ${CMAKE_COMMAND} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/version -P ${CMAKE_CURRENT_SOURCE_DIR}/version_test.cmake)
+
+# A made-up game, from its files to playing it. The race has no course, so it is over at once.
+if(TARGET rage_play)
+  add_executable(rage_stand_in_game stand_in_game.cpp)
+  target_include_directories(rage_stand_in_game PRIVATE ${CMAKE_SOURCE_DIR})
+  set(MADE_UP ${CMAKE_CURRENT_BINARY_DIR}/made_up_game)
+  add_test(NAME made_up_game COMMAND rage_stand_in_game ${MADE_UP} playable)
+  set_tests_properties(made_up_game PROPERTIES FIXTURES_SETUP made_up_game)
+  foreach(level new try:show try:cards try:clock)
+    string(REPLACE ":" "_" name play_${level})
+    add_test(NAME ${name} COMMAND rage_play ${MADE_UP} ${level} --size 320x180 --out ${CMAKE_CURRENT_BINARY_DIR} wait 1 shot ${name} state)
+    set_tests_properties(${name} PROPERTIES FIXTURES_REQUIRED made_up_game)
+  endforeach()
+  set_tests_properties(play_try_clock PROPERTIES PASS_REGULAR_EXPRESSION "what was tried is over")
+endif()
