@@ -73,6 +73,7 @@ private:
         Vec3 at;
         float along;
     };
+    bool ontoRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& walk, std::vector<RoadPoint>& road);
     bool byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving);
     // The ladder that leads up to, or down from, where no floor leads: from where to where it is.
     struct Climb {

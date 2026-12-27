@@ -18,6 +18,8 @@ constexpr float kNear = 260;       // the end of the floor to the goal
 constexpr float kDoorStep = 60;    // from the middle of a door to where one stands before and behind it
 constexpr float kSteep = 0.8f, kCliff = 90, kBesideRoad = 200;  // of a road that nobody walks up, and how far off the ladder may be. Guess
 constexpr float kLadderSnap = 60, kStandOff = 36, kPlatform = 500, kFromLadder = 4000;
+constexpr float kUphill = 0.4f, kOntoRoad = 4000;  // so steep from the foot of it, a road is looked for that one gets to; and how far
+constexpr size_t kPlacesAsked = 6;
 constexpr float kBody = 14;        // half of somebody, a little less than it is
 constexpr float kDeep = 380;       // a longer fall hurts
 constexpr float kOpens = 40;       // seconds; so much of a detour is better than to wait for something to open
@@ -161,6 +163,24 @@ bool WayGuide::byDoor(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>&
     return true;
 }
 
+// Out of a gorge: to the nearest place on a road that the floor leads to. False if that is not known, or none of them is near.
+bool WayGuide::ontoRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& walk, std::vector<RoadPoint>& road) {
+    std::vector<std::pair<float, Vec3>> near;
+    for (const RoadNetwork::Road& r : roads.roads())
+        for (const RoadPoint& p : r.points)
+            if (const float d = RoadNetwork::toWalk(from, p.position); d < kOntoRoad) near.push_back({d, p.position});
+    std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (size_t i = 0; i < near.size() && i < kPlacesAsked; ++i) {
+        walk.clear();
+        // Away from the settlements there are no paths: straight over the ground.
+        Vec3 at = near[i].second;
+        if (!onFoot(nav, from, at, walk) && !(leg_ && leg_(from, at))) continue;
+        road = roads.route(near[i].second, to, RoadNetwork::Use::Walk);
+        if (road.size() > 1) return true;
+    }
+    return walk.clear(), false;
+}
+
 bool WayGuide::byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving) {
     if (roads.empty()) return false;
     std::vector<RoadPoint> road;
@@ -170,14 +190,19 @@ bool WayGuide::byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, V
     // From where one is, not from the place nearest to it: that may lie behind.
     size_t first = 0;
     for (size_t i = 1; i < road.size() && i < 40; ++i)
-        if (lengthSq(road[i].position - from) < lengthSq(road[first].position - from)) first = i;
-    if (first + 1 < road.size() && dot(from - road[first].position, road[first + 1].position - road[first].position) > 0) ++first;
+        if (driving ? lengthSq(road[i].position - from) < lengthSq(road[first].position - from) : RoadNetwork::toWalk(from, road[i].position) < RoadNetwork::toWalk(from, road[first].position)) first = i;
+    const bool above = !driving && first + 1 < road.size() && RoadNetwork::toWalk(from, road[first + 1].position) > 5 * RoadNetwork::toWalk(from, road[first].position);  // the next one, but not this
+    if (!above && first + 1 < road.size() && dot(from - road[first].position, road[first + 1].position - road[first].position) > 0) ++first;
     // Nor back to the end of the road from where one has left it for the goal.
     if (!driving && first + 1 == road.size() && dot(from - road[first].position, to - road[first].position) > 0) ++first;
     line_.push_back(from);
     if (!driving && first < road.size()) {
         std::vector<Vec3> walk;
-        if (flat(road[first].position - from) > kDirect && onFoot(nav, from, road[first].position, walk)) line_.insert(line_.end(), walk.begin(), walk.end());
+        const Vec3 up = road[first].position - from;
+        if (std::vector<RoadPoint> other; up.z > kLevel && up.z > kUphill * flat(up) && ontoRoad(roads, nav, from, to, walk, other)) {
+            line_.insert(line_.end(), walk.begin(), walk.end());
+            road = std::move(other), first = 0;
+        } else if (flat(road[first].position - from) > kDirect && onFoot(nav, from, road[first].position, walk)) line_.insert(line_.end(), walk.begin(), walk.end());
     }
     bool walks = false;
     for (size_t i = first; i < road.size(); ++i) {
