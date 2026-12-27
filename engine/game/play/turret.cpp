@@ -4,6 +4,9 @@
 // an idVehicleMountedTurret attached; who sits there comes into the level as soon as it moves. When it has come to rest he
 // fires long bursts, with rests in between in which he shouts and can be hit, and an idTurretSpawnerControlGroup keeps
 // sending him company. Its deathTrigger opens the way on.
+//
+// What there is to hide behind has places around it (idAICombatHint_SuppressionFirePoint) that lead on to each other. He
+// fires at those while the player is out of sight there.
 #include "engine/game/play/turret.h"
 
 #include <algorithm>
@@ -23,12 +26,15 @@ constexpr float kBetweenCompanions = 4;              // seconds
 constexpr int kMostCompanions = 24;                  // guess: the levels set no end to them
 constexpr float kFollow = 2.4f;                      // of the gun after the player, per second
 constexpr float kMostPitch = 0.6f;
+constexpr float kPinned = 450;                       // so far from a place whoever went out of sight is behind it
+constexpr float kSweep = 9;                          // of the gun along those places, per second
 constexpr double kFallen = 12;                       // seconds after which a wreck without a model lies still
 constexpr const char* kIdle = "turret/rocket_idle_char";
 constexpr const char* kFire = "turret/fire_char";
 constexpr const char* kDeath = "turret/rocket_death_char";
 constexpr const char* kShouts[] = {"turret/taunt_char", "turret/shoutorders_char", "turret/rage_char"};
 constexpr const char* kGunPose = "manned/rocket_idle";
+constexpr const char* kPlace = "idAICombatHint_SuppressionFirePoint";
 constexpr const char* kShotSound = "weapon/vehicle/mounted_turret/mono_fire_01";
 
 float yawOf(const Mat4& m) { return std::atan2(m.m[1], m.m[0]); }
@@ -71,6 +77,8 @@ public:
         if (mounts_.empty()) return;
         for (const Entity& e : w.entities())
             if (e.className == "idTurretSpawnerControlGroup") orders_.push_back({e.id, readOrders(e.fields)});
+        for (const Entity& e : w.entities())
+            if (e.className == kPlace) places_.push_back({e.id, e.origin, clampf(float(e.fields.number("sprayTime", 100)) / 1000, 0.05f, 5)});
         for (size_t i = 0; i < mounts_.size() && i < saved_.size(); ++i) {
             const Saved& s = saved_[i];
             const Entity* e = w.find(s.gunner);
@@ -141,6 +149,16 @@ private:
         bool firing = false, shouted = false;
         float phase = 2, fired = 0, shot = 0, company = 1;
         int barrel = 0;
+        // Where the player was last in sight, and which of the places it fires at instead of him.
+        bool known = false;
+        Vec3 last;
+        int place = -1;
+        float stays = 0;
+    };
+    struct Place {
+        EntityId entity;
+        Vec3 at;
+        float seconds;
     };
     struct Orders {
         EntityId entity;
@@ -235,18 +253,15 @@ private:
         const bool ready = g.playerAlive() && g.phase() == Game::Phase::Playing && length(target - eye) < m.weapon.range;
         const bool sees = ready && (g.solids().sees(eye, g.playerEye()) || g.solids().sees(eye, target));
         who->attend(g, ready && (sees || m.firing || (who->fighting() && m.phase > 0)));
-        if (sees) {
-            const Vec3 d = target - eye;
-            const float k = 1 - std::exp(-kFollow * dt);
-            m.yaw = std::remainder(m.yaw + std::remainder(std::atan2(d.y, d.x) - yawOf(m.at) - m.yaw, 2 * kPi) * k, 2 * kPi);
-            m.pitch += (clampf(std::atan2(d.z, std::sqrt(d.x * d.x + d.y * d.y)), -kMostPitch, kMostPitch) - m.pitch) * k;
-        }
+        if (sees) point(m, eye, target, kFollow * dt);
+        if (sees || !ready) m.known = sees, m.last = target, m.place = -1;
+        else if (m.known) pin(g, m, eye, dt);
         m.phase -= dt;
         if (m.firing) {
             m.fired += dt;
             who->perform(g, kFire, true);
             m.shot -= dt;
-            const Vec3 aim = ready ? target : g.playerFeet();
+            const Vec3 aim = m.place >= 0 ? places_[size_t(m.place)].at : ready ? target : g.playerFeet();
             if (m.shot <= 0) {
                 m.shot += m.weapon.interval;
                 m.barrel ^= 1;
@@ -270,7 +285,7 @@ private:
             } else if (who->performed() || !m.shouted) {
                 who->perform(g, kIdle, true, 0.3f);
             }
-            if (m.phase <= 0 && sees) {
+            if (m.phase <= 0 && (sees || m.place >= 0)) {
                 m.firing = true, m.fired = 0, m.shot = 0.4f;
                 m.phase = g.random(o.fireMin, o.fireMax);
                 g.sound(o.startSound, eye, uint64_t(m.gunner), "motor");
@@ -295,6 +310,34 @@ private:
         }
     }
 
+    void point(Mount& m, Vec3 eye, Vec3 at, float rate) const {
+        const Vec3 d = at - eye;
+        const float k = 1 - std::exp(-rate);
+        m.yaw = std::remainder(m.yaw + std::remainder(std::atan2(d.y, d.x) - yawOf(m.at) - m.yaw, 2 * kPi) * k, 2 * kPi);
+        m.pitch += (clampf(std::atan2(d.z, std::sqrt(d.x * d.x + d.y * d.y)), -kMostPitch, kMostPitch) - m.pitch) * k;
+    }
+    // Along the places around where the player went out of sight.
+    void pin(Game& g, Mount& m, Vec3 eye, float dt) {
+        World& w = g.world();
+        const auto there = [&](size_t i) { const Entity* e = w.get(places_[i].entity); return e && e->active; };
+        if (m.place < 0) {
+            float best = kPinned;
+            for (size_t i = 0; i < places_.size(); ++i)
+                if (const float d = length(places_[i].at - m.last); d < best && there(i)) best = d, m.place = int(i);
+            if (m.place < 0) return;
+            m.stays = places_[size_t(m.place)].seconds;
+        } else if (m.firing && (m.stays -= dt) <= 0) {
+            std::vector<int> next;
+            if (const Entity* e = w.get(places_[size_t(m.place)].entity))
+                for (const std::string& t : e->targets)
+                    for (size_t i = 0; i < places_.size(); ++i)
+                        if (const Entity* o = w.get(places_[i].entity); o && lowerName(o->name) == lowerName(t) && there(i)) next.push_back(int(i));
+            if (!next.empty()) m.place = next[g.rng()() % next.size()];
+            m.stays = places_[size_t(m.place)].seconds;
+        }
+        point(m, eye, places_[size_t(m.place)].at, kSweep * dt);
+    }
+
     // Keeps him in his seat.
     void man(Game& g, Mount& m) {
         Bandit* who = g.banditAt(m.gunner);
@@ -311,6 +354,7 @@ private:
     CastMember::Sources sources_;
     std::vector<Mount> mounts_;
     std::vector<Orders> orders_;
+    std::vector<Place> places_;
     std::vector<Saved> saved_;
     std::map<EntityId, std::string> nameOf_;
 };
