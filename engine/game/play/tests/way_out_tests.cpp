@@ -3,6 +3,7 @@
 
 #include <algorithm>
 
+#include "engine/game/play/arrow_sway.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/play/way_out.h"
 
@@ -125,6 +126,25 @@ TEST(a_way_round_that_is_tried_in_vain_is_given_up) {
     CHECK(t.stuck());
     t.drop();
     CHECK(!t.stuck() && !t.vain(corner, 1001));
+}
+
+TEST(an_arrow_that_points_to_and_fro_is_looked_for_afresh) {
+    const Vec3 goal{5000, 0, 0};
+    const auto times = [&](Vec3 stride, float swing, bool walks, int looks) {
+        ArrowSway s;
+        int n = 0;
+        Vec3 feet;
+        for (int i = 0; i < looks; ++i) {
+            n += s.look(feet, feet + Vec3{100, 0, 0} * (i % 4 < 2 ? 1.f : swing), goal, walks);
+            feet = feet + stride * (i % 2 ? 1.f : 0.2f);
+        }
+        return n;
+    };
+    CHECK(times({}, -1, true, 40) == 1);         // once within 20 s, and later again
+    CHECK(times({}, -1, true, 100) == 2);
+    CHECK(times({}, 1, true, 200) == 0);         // it stays: whoever stands before a wall is told nothing else
+    CHECK(times({}, -1, false, 200) == 0);       // he only stands there
+    CHECK(times({150, 0, 0}, -1, true, 200) == 0);  // he gets on
 }
 
 TEST(no_way_out_of_a_closed_shed) {
