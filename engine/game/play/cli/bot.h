@@ -26,6 +26,7 @@ public:
     // A place to walk to from where `thing` can be hit, somewhat away from it. Moves `thing` up to what is seen of it.
     bool sightOf(Vec3& thing, Vec3& from);
     GameInput shootAt(Vec3 thing, Vec3 from);
+    int left(const Inventory::Weapon& w) const;  // rounds
     bool armed() const;               // with rounds for anything carried
     bool rounds(const std::vector<Vec3>& except, Vec3& at);  // that lie about for a weapon carried, and can be walked to
     bool lies(Vec3 at) const;         // still, something to take
@@ -67,6 +68,7 @@ private:
     bool breaks(GameInput& in, Vec3 to);  // boards in the way there
     void startAround();
     void goAround(GameInput& in);
+    void duck(GameInput& in, Vec3 to) const;  // under what is low on the way there
     // Live barriers, fire and the like.
     std::vector<Aabb> dangers() const;
     void keepOut(GameInput& in, const std::vector<Aabb>& of) const;

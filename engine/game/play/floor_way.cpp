@@ -9,7 +9,7 @@ namespace {
 
 constexpr float kSquare = 32;
 constexpr float kStepUp = 20, kHead = 70, kSide = 12;
-constexpr float kLowHead = 46, kLowCost = 3;  // crouching, and that many times as far
+constexpr float kLowHead = 51, kLowCost = 3;  // crouching, and that many times as far
 constexpr float kHop = 49;                    // onto a crate, with a jump
 constexpr float kDrop = 230, kDropCost = 250, kDeepDrop = 370, kDeepDropCost = 2500,  // a fall from 380 would hurt
      kLinkCost = 200, kShutCost = 8000, kForGoodCost = 100000, kWithinCost = 4;
@@ -192,10 +192,11 @@ bool FloorWay::passes(Vec3 from, Vec3 to, bool car, How how) const {
         const float t = cast(top, bottom, nullptr, car), z = top.z + (bottom.z - top.z) * t;
         if (t >= 1 || z - from.z > kStepUp || to.z - z > kStepUp) return false;
     }
-    // Whoever drops down there falls through no floor.
-    if (from.z - to.z > 2 * kStepUp && !clear(b + Vec3{0, 0, kStepUp + 4}, to + Vec3{0, 0, 4}, car)) return false;
+    const float top = car ? kCarHead : how == How::Low ? kLowHead - 2 : kHead - 6;
+    // Whoever drops down there falls through no floor, nor through a board that lies there at the height of his knees.
+    if (from.z - to.z > 2 * kStepUp && !clear(b + Vec3{0, 0, top}, to + Vec3{0, 0, 4}, car)) return false;
     const Vec3 side = Vec3{-d.y, d.x, 0} * ((car ? kCarSide : kSide) / l);
-    for (const float h : {kStepUp + 4, car ? kCarHead : how == How::Low ? kLowHead - 4 : kHead - 6})
+    for (const float h : {kStepUp + 4, top})
         for (const float s : {0.0f, 1.0f, -1.0f})
             if (const Vec3 o = side * s + Vec3{0, 0, h}; !clear(a + o, b + o, car)) return false;
     return true;
@@ -406,10 +407,10 @@ int32_t FloorWay::cellAt(Vec3 from) const {
 
 void FloorWay::more(int work) {
     if (to_ == To::ByCar) return;
-    // Before anybody goes through what never opens, he jumps. Crawling comes last.
+    // Before anybody goes through what never opens, he jumps, or crouches.
     const auto stuck = [&] { return queue_.empty() || cells_[size_t(queue_.front().second)].cost >= kForGoodCost; };
     while (stuck() && leapt_ < cells_.size() && rays_ < work) leaps(int32_t(leapt_++));
-    while (queue_.empty() && crawled_ < cells_.size() && rays_ < work) crawl(int32_t(crawled_++));
+    while (stuck() && leapt_ >= cells_.size() && crawled_ < cells_.size() && rays_ < work) crawl(int32_t(crawled_++));
 }
 
 bool FloorWay::low(Vec3 from) const {

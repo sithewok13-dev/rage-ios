@@ -809,7 +809,7 @@ int main(int argc, char** argv) {
             return s.step(in);
         }
         GameInput in = s.bot->straight(to);
-        in.crouch = s.game->wayLow();
+        in.crouch |= s.game->wayLow();
         if (length(feet - stoodAt) > 40) stoodAt = feet, stoodSince = now, tries = 0;
         else if (now - stoodSince > 2 && ++tries % 3 == 0) upSince = stoodSince = now;
         else if (now - stoodSince > 2) aside = -aside, asideUntil = now + 0.9, stoodSince = now, in.jump = true;
@@ -2036,7 +2036,13 @@ int main(int argc, char** argv) {
                     Vec3 thing = s.game->world().get(id)->origin, from;
                     const double until = std::min(end, s.game->seconds() + 12);
                     if (!s.bot->sightOf(thing, from)) along(true);
-                    else while (s.game->wayOpener() == opener && before(until) && s.game->playerAlive()) s.step(s.bot->shootAt(thing, from));
+                    else while (s.game->wayOpener() == opener && before(until) && s.game->playerAlive()) {
+                        GameInput in = s.bot->shootAt(thing, from);
+                        const HudState hud = s.game->hud();
+                        s.bot->rearm(in);  // not with an empty gun
+                        in.reload = hud.clip <= 0 && hud.reserve > 0 && !hud.reloading;
+                        s.step(in);
+                    }
                 } else if (s.game->wayOnto()) {
                     s.step(s.bot->straight(*s.game->wayOnto()));
                 } else if (const Entity* core = s.game->world().get(s.game->wayOpener()); core && Openers::isShot(s.game->world(), *core) && s.game->coreInView(*core, s.game->playerEye()) && !s.bot->nearest(true)) {
