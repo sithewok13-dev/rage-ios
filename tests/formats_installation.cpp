@@ -98,6 +98,10 @@ TEST(installation_takes_a_part_of_the_world) {
     CHECK(readFirstPart(g.root(), "english", first, error));
     CHECK(first.levels == std::vector<std::string>({"game/tracks/race", "game/wasteland1/cave", "game/wasteland1/town"}));
     CHECK(copyInstallation(g.root(), first, g.out(), error) && all.bytesLeft(g.out()) == 3);
+    // Is it enough for a story that goes there? What this copy does not have does not count.
+    CHECK(holdsAll(first, all, {"game/wasteland1/town", "game/tracks/race", "game/wasteland9/none"}));
+    std::vector<std::string> further = all.levels;
+    CHECK(further.size() > first.levels.size() && !holdsAll(first, all, further) && holdsAll(all, all, further));
 }
 
 TEST(installation_goes_on_in_the_middle_of_a_file) {

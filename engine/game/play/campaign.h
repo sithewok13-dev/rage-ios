@@ -71,7 +71,8 @@ public:
     std::string missingFor(const std::string& map) const;
     // Levels that can be played from one end to the other. The way into any other is closed in the campaign; looking at
     // it from the list of levels is still possible, and a game that was saved there goes on.
-    static bool finished(const std::string& map);
+    static const std::vector<std::string>& openMaps();
+    static bool finished(const std::string& map);  // one of them
     std::function<std::string(const std::string& map)> wayCheck() const;
     // For people.
     // The file with a level's picture, from the game's folder and without its ending.
