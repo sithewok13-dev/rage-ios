@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "engine/render/draw_list.h"
 #include "engine/render/effects.h"
 #include "engine/render/glare.h"
 #include "engine/render/look.h"
@@ -610,4 +611,42 @@ TEST(lights_are_thrown_on_what_is_in_their_box) {
     none.thrown = false;
     throwLights(s.thrown, nullptr, s.environment.look, none, 0, vp, p.eye, p.fovY, out);
     CHECK(out.empty());
+}
+
+TEST(materials_move_with_the_time) {
+    Scene s = cards(true);
+    Texture t = makeTextureRGBA8("halves", 2, 1, {255, 255, 255, 255, 0, 0, 0, 255});
+    s.textures.push_back(std::move(t));
+    s.materials[0].albedoTexture = 0;
+    auto m = std::make_shared<MaterialMotion>();
+    Motion::Step step;
+    step.a.kind = Motion::Term::Kind::Time, step.into = 3;
+    CHECK(m->across.add(step));
+    s.materials[0].motion = m;
+    CHECK_NEAR(shiftNow(s.materials[0], 7.25f).x, 0.25f, 1e-5f);
+    CHECK(shiftNow(s.materials[0], 7.25f).y == 0 && shiftNow(Material(), 3).x == 0);
+    RenderParams p = ahead();
+    const Image now = renderSoftware(s, p);
+    p.time = 0.5f;
+    const Image later = renderSoftware(s, p);
+    CHECK(now.rgba != later.rgba && now.pixel(4, 16)[0] == later.pixel(27, 16)[0]);
+    // The colour in place of the material's own.
+    auto c = std::make_shared<MaterialMotion>();
+    step.into = 0;
+    CHECK(c->color.add(step));
+    c->colored = true, s.materials[0].motion = c;
+    CHECK(colorNow(s.materials[0], 0.5f).x == 0.5f && colorNow(s.materials[0], 0.5f).y == 0 && colorNow(s.materials[0], -3).x == 0);
+    // The sky comes before everything else that is blended.
+    Scene sky = cards(true);
+    sky.materials[0].alphaMode = AlphaMode::Blend;
+    sky.materials.push_back(sky.materials[0]);
+    sky.materials[1].sky = true;
+    card(sky, {5, 0, 0}, 1, 1);
+    finalize(sky);
+    DrawList list;
+    list.build(sky);
+    VisibleSet seen;
+    const RenderParams q = ahead();
+    list.cull(perspectiveReversedInfinite(q.fovY, 1, q.nearPlane) * q.view, q.eye, seen);
+    CHECK(seen.blended.size() == 2 && list.items()[seen.blended[0]].material == 1);
 }

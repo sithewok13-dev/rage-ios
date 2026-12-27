@@ -60,6 +60,7 @@ struct SurfaceLook {
     bool water = false;               // Plain: the model's colours are masks, if it has any of that kind
     int spriteType = 0;               // Plain: RenderProg::spriteType, becomes a Glow
     uint32_t faces[6] = {};           // SkyBox: materials for +x -x +y -y +z -z
+    uint32_t clouds[3] = {kNone, kNone, kNone};  // SkyBox: layers above, the first one higher than the others
 };
 
 // Builds materials and small textures on demand, by material name.
@@ -181,12 +182,7 @@ public:
             return it->second;
         };
         light.picture = picture("lightprojectmap", "lights/squarelight1.tga"), light.falloff = picture("lightfalloffmap", "lights/squarelight1.tga");
-        const MotionTables tables = [&](const std::string& table) {
-            const auto [it, fresh] = tables_.try_emplace(table);
-            const GameData::Hit at = fresh ? game_.find("table", table) : GameData::Hit();
-            if (at && game_.read(at, bytes, error)) it->second = parseMotionTable(text(bytes));
-            return it->second;
-        };
+        const MotionTables tables = [&](const std::string& table) { return motionTable(table); };
         light.color = readMotion(decl, "lightcolor", color, tables), light.turn = readMotion(decl, "lightrotation", {}, tables);
         return true;
     }
@@ -201,6 +197,36 @@ public:
     }
 
 private:
+    std::shared_ptr<const MotionTable> motionTable(const std::string& name) {
+        const auto [it, fresh] = tables_.try_emplace(name);
+        std::vector<uint8_t> bytes;
+        std::string error;
+        const GameData::Hit at = fresh ? game_.find("table", name) : GameData::Hit();
+        if (at && game_.read(at, bytes, error)) it->second = parseMotionTable(text(bytes));
+        return it->second;
+    }
+
+    // What of its picture moves, and its colour if that does. `number`: "1" for a second pair of coordinates.
+    void setMotion(uint32_t material, const MaterialDecl& decl, const std::string& number = "", bool colored = true) {
+        const MotionTables tables = [&](const std::string& table) { return motionTable(table); };
+        MaterialMotion m;
+        m.across = readMotion(decl, "smatrix" + number, {1, 0, 0, 0}, tables), m.down = readMotion(decl, "tmatrix" + number, {0, 1, 0, 0}, tables);
+        if (colored) m.color = readMotion(decl, "color", {1, 1, 1, 1}, tables), m.colored = m.color.moves();
+        if (m.across.moves() || m.down.moves() || m.colored) scene_.materials[material].motion = std::make_shared<MaterialMotion>(std::move(m));
+    }
+
+    // A layer of clouds over the sky, or kNone. Light that is only added, as bright as `scale`.
+    uint32_t cloudMaterial(const std::string& name, const std::string* image, const MaterialDecl& decl, const char* scale, const std::string& number) {
+        if (!image) return kNone;
+        const uint32_t made = imageMaterial(name + " clouds", *image, SurfaceBlend::Add, false, true, true);
+        if (made == kNone) return kNone;
+        float c[4] = {1, 1, 1, 1};
+        decl.constant(scale, c);
+        scene_.materials[made].baseColor = {srgbToLinear(clampf(c[0], 0, 8)), srgbToLinear(clampf(c[1], 0, 8)), srgbToLinear(clampf(c[2], 0, 8)), 1};
+        setMotion(made, decl, number, false);
+        return made;
+    }
+
     uint32_t addMaterial(Material m) {
         scene_.materials.push_back(std::move(m));
         return uint32_t(scene_.materials.size()) - 1;
@@ -247,7 +273,7 @@ private:
                 }
                 if (decl.program("addprogram") && decl.mainImage()) {
                     look.glow = imageMaterial(name + " glow", *decl.mainImage(), SurfaceBlend::Add, false, m.twoSided, false);
-                    if (look.glow != kNone) scene_.materials[look.glow].glare = glareOf(decl);
+                    if (look.glow != kNone) scene_.materials[look.glow].glare = glareOf(decl), setMotion(look.glow, decl);
                 }
                 break;
             case MaterialKind::Images: {
@@ -271,11 +297,13 @@ private:
                     state.blend = classifyBlend(prog.state);  // reflections are not drawn, only the tint
                 const bool sky = stage && startsWith(*stage, "sky");
                 if (stage && startsWith(*stage, "skybox") && decl.image("envmap")) {
-                    look.kind = SurfaceLook::Kind::SkyBox;  // the cloud layers are not drawn
+                    look.kind = SurfaceLook::Kind::SkyBox;
                     for (uint32_t f = 0; f < 6; ++f) {
                         look.faces[f] = imageMaterial(name, *decl.image("envmap"), SurfaceBlend::Opaque, false, true, true, f);
                         if (look.faces[f] == kNone) look.kind = SurfaceLook::Kind::Hidden;
                     }
+                    const char* const layers[3] = {"transmap", "transmap1", "transmap2"};
+                    for (size_t l = 0; l < 3 && *stage == "skyboxmerge"; ++l) look.clouds[l] = cloudMaterial(name, decl.image(layers[l]), decl, "color", l == 2 ? "1" : "");
                     break;
                 }
                 const std::string* image = sky && decl.image("spare1map") ? decl.image("spare1map") : decl.mainImage();
@@ -295,6 +323,8 @@ private:
                     const bool counts = state.blend == SurfaceBlend::Alpha || state.blend == SurfaceBlend::AddAlpha;
                     made.baseColor = {srgbToLinear(std::max(c[0], 0.0f)), srgbToLinear(std::max(c[1], 0.0f)), srgbToLinear(std::max(c[2], 0.0f)), counts ? clampf(c[3], 0, 1) : 1};
                 }
+                if (!sky) setMotion(look.material, decl);
+                if (stage && *stage == "skydrawandscroll") look.glow = cloudMaterial(name, decl.image("transmap"), decl, "cloudscale", "");
                 look.kind = SurfaceLook::Kind::Plain;
                 look.vertexColor = !sky && !startsWith(*image, "_video");  // which is black on some screens
                 look.blended = !sky && state.blend != SurfaceBlend::Opaque;
@@ -867,6 +897,31 @@ private:
             }
             std::vector<uint32_t>& list = lists_[{look.faces[f], part_}];
             for (uint32_t i : {0u, 1u, 2u, 2u, 1u, 3u}) list.push_back(base + i);
+        }
+        // Clouds lie on a dome: the picture's coordinates are those of the direction, and they thin out towards the horizon.
+        constexpr uint32_t kAround = 32, kUp = 10;
+        for (int l = 0; l < 3; ++l) {
+            if (look.clouds[l] == kNone) continue;
+            const uint32_t base = uint32_t(mesh_.vertices.size());
+            for (uint32_t j = 0; j <= kUp; ++j)
+                for (uint32_t i = 0; i <= kAround; ++i) {
+                    const float round = 2 * kPi * float(i) / float(kAround), rise = kPi / 2 * float(j) / float(kUp);
+                    const Vec3 d{std::cos(round) * std::cos(rise), std::sin(round) * std::cos(rise), std::sin(rise)};
+                    Vertex o;
+                    o.position = skyCenter + d * (r * 0.9f);
+                    o.normal = -d;
+                    o.tangent = {1, 0, 0, 1};
+                    const float size = 0.25f * (l == 0 ? 1.9f : 1);
+                    o.uv = {d.x * size, d.y * size};
+                    o.color[0] = o.color[1] = o.color[2] = uint8_t(clampf(d.z * d.z, 0, 1) * 255 + 0.5f), o.color[3] = 255;
+                    mesh_.vertices.push_back(o);
+                }
+            std::vector<uint32_t>& list = lists_[{look.clouds[l], part_}];
+            for (uint32_t j = 0; j < kUp; ++j)
+                for (uint32_t i = 0; i < kAround; ++i) {
+                    const uint32_t a = base + j * (kAround + 1) + i;
+                    for (uint32_t k : {a, a + 1, a + kAround + 1, a + kAround + 1, a + 1, a + kAround + 2}) list.push_back(k);
+                }
         }
     }
 

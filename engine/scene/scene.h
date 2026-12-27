@@ -314,6 +314,13 @@ enum class AlphaMode : uint8_t { Opaque, Mask, Blend };
 // Whether a surface shines, so that there is glare around it (engine/render/glare.h). Blend only.
 enum class Glare : uint8_t { None, Light, Particle };
 
+// What of a material changes with the time: signs that scroll, lamps that blink, clouds.
+struct MaterialMotion {
+    Motion across, down;  // the fourth number of each is added to the texture coordinate
+    Motion color;         // screen space, instead of Material::baseColor
+    bool colored = false;
+};
+
 struct Material {
     std::string name;
     uint32_t albedoTexture = kNone;  // index into Scene::textures
@@ -330,7 +337,8 @@ struct Material {
     bool edgeFade = false;           // Blend only: thinner the more it is seen from the side, and nothing from behind
     bool filter = false;             // Blend only: multiplies what is behind with its colour, as far as its alpha says
     Glare glare = Glare::None;
-    bool sky = false;                // neither fog nor the light around it changes it
+    bool sky = false;                // neither fog nor the light around it changes it; behind all other Blend surfaces
+    std::shared_ptr<const MaterialMotion> motion;  // of albedoTexture and baseColor; may be null
 
     uint32_t virtualTexture = kNone;  // index into Scene::virtualTextures; replaces albedoTexture
     Vec4 virtualRect{0, 0, 1, 1};     // mesh uv * zw + xy = position in the whole texture, clamped to 0..1

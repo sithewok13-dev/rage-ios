@@ -742,7 +742,9 @@ struct MetalRenderer::Pass {
         if (index != material) {
             material = index;
             MaterialUniforms u{};
-            u.baseColor = v4(screenColor(m.baseColor)), u.virtualRect = v4(m.virtualRect);
+            const Vec2 shift = shiftNow(m, r.time_);
+            u.shift[0] = shift.x, u.shift[1] = shift.y;
+            u.baseColor = v4(colorNow(m, r.time_)), u.virtualRect = v4(m.virtualRect);
             u.reflection = v4(screenColor(m.reflection), m.water);
             u.alphaCutoff = softEdge ? 0.02f : m.alphaCutoff, u.lit = m.unlit ? 0 : 1, u.twoSided = m.twoSided ? 1 : 0;
             u.vertexScale = m.litByVertex ? kBakedScale : 1, u.glow = m.glow, u.sky = m.sky ? 1 : 0, u.nearFade = m.nearFade > 0 ? m.nearFade : 1e9f;
@@ -904,7 +906,7 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
                             NSUInteger height, FrameSlot& slot) {
     const float aspect = float(width) / float(std::max<NSUInteger>(1, height));
     viewProjection_ = perspectiveReversedInfinite(cam.fovY, aspect, cam.nearPlane) * cam.view;
-    eye_ = cam.eye;
+    eye_ = cam.eye, time_ = cam.time;
     g.draws.cull(viewProjection_, cam.eye, visible_, kMinDrawSize);
     static const DynamicFrame nothing;
     g.dynamic.cull(dynamic ? *dynamic : nothing, viewProjection_, cam.eye);

@@ -131,6 +131,18 @@ const Look& LookBlend::update(const Environment& env, Vec3 eye, float time, cons
     return now_;
 }
 
+Vec4 colorNow(const Material& m, float time) {
+    if (!m.motion || !m.motion->colored) return screenColor(m.baseColor);
+    const Vec4 c = m.motion->color.at(time);
+    return {std::max(c.x, 0.0f), std::max(c.y, 0.0f), std::max(c.z, 0.0f), clampf(c.w, 0, 1)};
+}
+
+Vec2 shiftNow(const Material& m, float time) {
+    if (!m.motion) return {};
+    const auto part = [](float v) { return std::isfinite(v) ? v - std::floor(v) : 0.0f; };  // textures repeat
+    return {part(m.motion->across.at(time).w), part(m.motion->down.at(time).w)};
+}
+
 RenderQuality RenderQuality::of(EffectLevel level) {
     RenderQuality q;
     if (level == EffectLevel::High) return q;

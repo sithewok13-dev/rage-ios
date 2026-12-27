@@ -58,7 +58,7 @@ struct MaterialUniforms {
     float textured;              // of water only: 1 with a texture, 0 without
     float shines;                // how much of its light goes into the glare around it: Material::glare
     float softEdge;              // Material::softEdge
-    float pad[2];
+    float shift[2];              // added to texture coordinates
 };
 
 // rage::ScreenEffects

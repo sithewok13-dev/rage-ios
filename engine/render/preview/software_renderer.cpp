@@ -521,6 +521,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
         const Mat4 mvp = (item.view ? viewVp : vp) * model;
         const float nearPlane = item.view ? viewNear : p.nearPlane;
         const NormalMatrix nm = normalMatrix(model);
+        const Vec2 shift = shiftNow(mat, p.time);
         auto shadeVertex = [&](uint32_t index) {
             const Vertex& v = mesh.vertices[index];
             Vec3 at = v.position, normal = v.normal;
@@ -549,7 +550,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                 const bool away = mat.twoSided && dot(n, p.eye - transformPoint(model, at)) < 0;
                 lit = lit * item.light->on(away ? -n : n);
             }
-            const float a[kAttribs] = {v.uv.x, v.uv.y, lit.x, lit.y, lit.z, v.color[3] / 255.0f, n.x, n.y, n.z};
+            const float a[kAttribs] = {v.uv.x + shift.x, v.uv.y + shift.y, lit.x, lit.y, lit.z, v.color[3] / 255.0f, n.x, n.y, n.z};
             std::copy(a, a + kAttribs, c.a);
             return c;
         };
@@ -640,7 +641,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                     float a[kAttribs];
                     for (int j = 0; j < kAttribs; ++j) a[j] = float(t.attr[j].at(px, py) * w);
 
-                    Vec4 c = encoded ? screenColor(mat.baseColor) : mat.baseColor;
+                    Vec4 c = encoded ? colorNow(mat, p.time) : mat.baseColor;
                     if (mat.virtualTexture != kNone) {
                         auto slope = [&](const Plane& u, float value, bool down) {
                             return float(((down ? u.dy : u.dx) - value * (down ? t.invW.dy : t.invW.dx)) * w);

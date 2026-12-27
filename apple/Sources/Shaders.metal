@@ -92,7 +92,7 @@ vertex Varyings sceneVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
     float4 at = inst.model * p;
     out.position = frame.viewProjection * at;
     out.depth = out.position.w;
-    out.uv = v.uv;
+    out.uv = float2(v.uv) + float2(mat.shift[0], mat.shift[1]);
     float4 color = float4(uchar4(v.color)) / 255.0f * inst.tint;
     color.rgb *= mat.vertexScale;
     if (mat.lit > 0.5f) {
@@ -216,7 +216,7 @@ vertex FadeVaryings fadeVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
     FadeVaryings out;
     out.position = frame.viewProjection * at;
     out.depth = out.position.w;
-    out.uv = v.uv;
+    out.uv = float2(v.uv) + float2(mat.shift[0], mat.shift[1]);
     out.color = float4(uchar4(v.color)) / 255.0f * inst.tint;
     out.color.rgb *= mat.vertexScale;
     out.normal = normalize(inst.normal0.xyz * n.x + inst.normal1.xyz * n.y + inst.normal2.xyz * n.z);

@@ -22,6 +22,10 @@ inline Vec4 screenColor(Vec4 c) {
     return {v.x, v.y, v.z, c.w};
 }
 
+// A material at this moment: its colour in screen space, and what to add to its texture coordinates.
+Vec4 colorNow(const Material& m, float time);
+Vec2 shiftNow(const Material& m, float time);
+
 // ---- Quality ------------------------------------------------------------------------------------
 
 // What a player or the app can turn down when a device is slow or hot. The settings menu keeps the level; the numbers

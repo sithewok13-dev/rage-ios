@@ -215,6 +215,7 @@ private:
     // For the glare around what shines, which needs the two above. Without them there is none.
     id<MTLRenderPipelineState> shinePipelines_[2][2], shineSpritePipeline_, glarePipeline_, glareBlurPipeline_;  // the first by virtual texture, skin
     id<MTLTexture> glare_[2];
+    float time_ = 0;
     float glareStrength_ = 0, particlesShine_ = 1;  // in this frame; 0: nothing that shines is in view
     id<MTLTexture> aside_;
     uint32_t asideUnused_ = 0;  // frames

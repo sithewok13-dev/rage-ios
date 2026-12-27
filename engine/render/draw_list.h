@@ -13,6 +13,8 @@ struct DrawItem {
     Aabb bounds;    // world space
     bool mirrored;  // the transform flips the winding: clockwise triangles face the viewer
     float nearDistance, drawDistance;
+    bool sky;       // behind all others
+    float farFrom(Vec3 eye) const { return sky ? 1e30f : length(bounds.center() - eye); }  // for the order of blended ones
 };
 
 struct VisibleSet {
