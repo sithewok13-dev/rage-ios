@@ -247,7 +247,7 @@ public:
         switch (def->kind) {
         case Kind::None: break;
         case Kind::Turret:
-        case Kind::Bot: return "Put it up";
+        case Kind::Bot: return "Set it up";
         case Kind::BombCar: return "Send it out";
         case Kind::DamageBoost: return "Use";
         case Kind::Monocular: return "Look through it";

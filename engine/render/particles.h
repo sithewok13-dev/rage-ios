@@ -91,7 +91,8 @@ public:
     void start(std::shared_ptr<const ParticleDef> def, Vec3 at, const Vec3 (&axis)[3], float scale = 1);
     void start(std::shared_ptr<const ParticleDef> def, Vec3 at, Vec3 up, float scale = 1);
     // A picture left on a surface. It fades away in the last fifth of its time.
-    void mark(uint32_t material, Vec3 at, Vec3 normal, float size, float seconds, float turn);
+    // What it gives back is only for filling in Sprite::over; null if there is no such material.
+    Sprite* mark(uint32_t material, Vec3 at, Vec3 normal, float size, float seconds, float turn);
     void update(float dt);
     void draw(DynamicFrame& frame) const;
     void clear() { running_.clear(), marks_.clear(); }

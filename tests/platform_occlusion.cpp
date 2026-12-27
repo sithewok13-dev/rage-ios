@@ -1,5 +1,6 @@
 // What is left out because walls hide it.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <random>
 
@@ -216,6 +217,136 @@ TEST(leaving_out_what_walls_hide_changes_no_picture) {
         }
     }
     CHECK(after < before * 3 / 4);
+}
+
+// Ground of squares with sides of `step`, 2 * half of them each way. Where `height` is not a number there is a hole.
+template <class F>
+uint32_t land(Scene& s, int half, float step, uint32_t material, const F& height) {
+    Mesh m;
+    m.name = "land";
+    const int wide = 2 * half + 1;
+    for (int y = 0; y < wide; ++y)
+        for (int x = 0; x < wide; ++x) {
+            Vertex v;
+            v.position = {float(x - half) * step, float(y - half) * step, 0}, v.position.z = height(v.position.x, v.position.y), v.normal = {0, 0, 1}, v.tangent = {1, 0, 0, 1};
+            m.vertices.push_back(v);
+        }
+    for (int y = 0; y + 1 < wide; ++y)
+        for (int x = 0; x + 1 < wide; ++x) {
+            const uint32_t i = uint32_t(y * wide + x);
+            for (const auto& t : {std::array<uint32_t, 3>{i, i + 1, i + uint32_t(wide)}, std::array<uint32_t, 3>{i + uint32_t(wide), i + 1, i + uint32_t(wide) + 1}})
+                if (std::isfinite(m.vertices[t[0]].position.z + m.vertices[t[1]].position.z + m.vertices[t[2]].position.z)) m.indices.insert(m.indices.end(), t.begin(), t.end());
+        }
+    for (Vertex& v : m.vertices)
+        if (!std::isfinite(v.position.z)) v.position.z = 0;
+    Submesh u;
+    u.indexCount = uint32_t(m.indices.size()), u.material = material;
+    m.submeshes.push_back(u);
+    s.meshes.push_back(m);
+    return uint32_t(s.meshes.size() - 1);
+}
+
+TEST(a_hill_hides_what_is_behind_it) {
+    // A ridge along y, 20 high at x = 100.
+    const auto ridge = [](float x, float) { return std::max(0.0f, 20 - std::fabs(x - 100) * 0.5f); };
+    for (int kind = 0; kind < 3; ++kind) {
+        Scene s = empty();
+        put(s, land(s, 100, 4, kind == 1 ? 2 : 0, [&](float x, float y) { return kind == 2 && std::fabs(y) < 10 && std::fabs(x - 100) < 60 ? NAN : ridge(x, y); }), {0, 0, 0});
+        // A bridge high above the ground: what is under it can be seen.
+        put(s, box(s, {5, 40, 0.5f}, 1), {30, 0, 12});
+        finish(s);
+        DrawList list;
+        list.build(s);
+        Horizon h;
+        CHECK(!h.hidden(around({200, 0, 5}, 2)));  // not built
+        h.build(s, list);
+        h.look({0, 0, 2});
+        CHECK(h.hidden(around({200, 0, 5}, 2)) == (kind == 0));    // not through a hole, nor what one can look through
+        CHECK(h.hidden(around({200, 120, 5}, 2)) == (kind != 1));  // beside the hole
+        CHECK(!h.hidden(around({200, 0, 60}, 2)));   // above
+        CHECK(!h.hidden(around({60, 0, 2}, 1)));     // before it, and under the bridge
+        CHECK(!h.hidden(around({100, 60, 20}, 2)));  // on top
+        CHECK(!h.hidden(around({-50, 0, 2}, 1)));    // on the other side, on flat ground
+        CHECK(!h.hidden(around({0, 0, 2}, 1)));
+        CHECK(!h.hidden(Aabb()));
+        h.look({0, 0, 60});
+        CHECK(!h.hidden(around({200, 60, 5}, 2)));  // over the top
+        h.look({0, 0, -5});
+        CHECK(!h.hidden(around({200, 60, 5}, 2)));  // from under the ground
+    }
+}
+
+TEST(hills_of_the_smallest_and_of_broken_levels) {
+    Scene s = empty();
+    put(s, land(s, 1, 0.5f, 0, [](float, float) { return 0.0f; }), {0, 0, 0});
+    finish(s);
+    DrawList list;
+    list.build(s);
+    Horizon h;
+    h.build(s, list);
+    h.look({0, 0, 1});
+    CHECK(!h.hidden(around({30, 0, -9}, 1)));
+    h.build(s, DrawList());
+    h.look({0, 0, 1});
+    CHECK(h.empty() && !h.hidden(around({30, 0, -9}, 1)));
+    Scene wide = empty();
+    put(wide, land(wide, 50, 4, 0, [](float x, float) { return x > 60 ? 9.0f : 0.0f; }), {0, 0, 0});
+    finish(wide);
+    list.build(wide);
+    h.build(wide, list);
+    h.look({0, 0, 2});
+    CHECK(h.hidden(around({150, 0, 0}, 3)));
+    Aabb endless = around({150, 0, 0}, 3);
+    endless.max.x = INFINITY;
+    h.hidden(endless);
+    endless.min.x = -INFINITY;
+    CHECK(!h.hidden(endless));
+    h.look({NAN, 0, 2});
+    CHECK(!h.hidden(around({150, 0, 0}, 3)));
+    h.look({1e30f, 0, 2});
+    CHECK(!h.hidden(around({150, 0, 0}, 3)));
+}
+
+TEST(leaving_out_what_hills_hide_changes_no_picture) {
+    std::mt19937 random(9);
+    const auto number = [&](float a, float b) { return a + (b - a) * float(random() % 100000) / 100000; };
+    size_t before = 0, after = 0;
+    for (int round = 0; round < 4; ++round) {
+        Scene s = empty();
+        const float turn = number(0, 6);
+        // Steep hills, pits without a floor, and cliffs.
+        const auto height = [&](float x, float y) {
+            const float z = 14 * std::sin(x * 0.03f + turn) * std::cos(y * 0.027f - turn) + 3 * std::sin(x * 0.11f) + (std::sin(x * 0.021f + y * 0.017f) > 0.4f ? 9.0f : 0.0f);
+            return std::sin(x * 0.05f) * std::sin(y * 0.06f + turn) > 0.95f ? NAN : z;
+        };
+        put(s, land(s, 90, 4, 3, height), {0, 0, 0});
+        uint32_t things[4];
+        for (int i = 0; i < 4; ++i) things[i] = box(s, {number(0.3f, 4), number(0.3f, 4), number(0.2f, 5)}, uint32_t(i) % 3);
+        for (int i = 0; i < 1500; ++i) {
+            Vec3 at{number(-340, 340), number(-340, 340), 0};
+            at.z = height(at.x, at.y) + number(-2, 4);
+            if (std::isfinite(at.z)) put(s, things[random() % 4], at);
+        }
+        finish(s);
+        DrawList list;
+        list.build(s);
+        Occluders o;
+        o.build(s, list);
+        for (int view = 0; view < 25; ++view) {
+            RenderParams p;
+            p.width = 480, p.height = 270, p.minSize = 0;
+            p.eye = {number(-300, 300), number(-300, 300), 0};
+            p.eye.z = height(p.eye.x, p.eye.y) + number(0.3f, 6);
+            if (!std::isfinite(p.eye.z)) continue;
+            p.view = viewFromAngles(p.eye, radians(number(0, 360)), radians(number(-30, 15)));
+            RenderStats a, b;
+            const Image whole = renderSoftware(s, p, &a);
+            p.walls = &o, o.wake();
+            CHECK(whole.rgba == renderSoftware(s, p, &b).rgba);
+            before += a.drawCalls, after += b.drawCalls;
+        }
+    }
+    CHECK(after < before * 3 / 5);
 }
 
 TEST(the_quicker_way_with_walls_is_found_by_trying) {

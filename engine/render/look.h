@@ -52,7 +52,7 @@ constexpr float kBendFrom = 0.85f;
 inline float bendOf(float most, float from = kBendFrom) { return most > 1.001f ? 1 / (1 - from) - 1 / (most - from) : 0; }
 // Levels that make everything much brighter begin earlier, or all that lies in the sun there is pressed into one white.
 // `most`: what exposure, dodge and gain together make of white.
-inline float bendFrom(float most) { return kBendFrom - 0.2f * clampf((most - 1.3f) / 0.4f, 0, 1); }
+inline float bendFrom(float most) { return kBendFrom - 0.2f * clampf((most - 1.2f) / 0.3f, 0, 1); }
 // The same at the dark end, for what burn pushes below black: up to kToeTo it is bent, such that the darkest there can be,
 // `least`, ends at 0. Cut off, the shadows of some levels would be one black area.
 constexpr float kToeTo = 0.25f;

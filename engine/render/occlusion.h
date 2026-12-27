@@ -1,11 +1,12 @@
 // What stands behind walls need not be drawn. The large opaque triangles of a level that never move are drawn into a
 // small picture of distances here, by the processor, before anything is sent to the GPU; whatever lies behind all of it
 // is left out. In doubt a thing counts as seen: along the free edges of a wall only pixels that it covers completely
-// count, and with the farthest distance in them.
+// count, and with the farthest distance in them. What hills hide is found first, see horizon.h.
 #pragma once
 #include <vector>
 
 #include "engine/render/draw_list.h"
+#include "engine/render/horizon.h"
 
 namespace rage {
 
@@ -27,14 +28,15 @@ public:
     bool hidden(const Aabb& bounds) const;
 
     size_t triangles() const { return triangles_.size(); }
-    size_t bytes() const { return vertices_.capacity() * sizeof(Vec3) + triangles_.capacity() * sizeof(Triangle) + groups_.capacity() * sizeof(Group); }
+    const Horizon& horizon() const { return horizon_; }
+    size_t bytes() const { return horizon_.bytes() + vertices_.capacity() * sizeof(Vec3) + triangles_.capacity() * sizeof(Triangle) + groups_.capacity() * sizeof(Group); }
     size_t leftOut() const { return leftOut_; }  // draws, by the last leaveOut()
     size_t drawn() const { return drawn_; }  // triangles, in the last picture
 
 private:
     static constexpr uint16_t kOpen = 0xffff, kJoined = 0xfffe;
     enum : uint8_t { kAway, kFlatly, kFacing };  // how a triangle is seen
-    static constexpr size_t kLeastDraws = 300;
+    static constexpr size_t kLeastDraws = 300, kLeastForHills = 100;
     static constexpr int kPause = 30;  // pictures
     // Numbers count from the start of the group.
     struct Triangle {
@@ -57,6 +59,7 @@ private:
     void cutAndFill(const Corner* const corners[3], const bool open[3], float beside);
     Corner corner(Vec4 clip) const;
 
+    Horizon horizon_;
     std::vector<Vec3> vertices_;
     std::vector<Triangle> triangles_;
     std::vector<Group> groups_;

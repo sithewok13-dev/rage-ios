@@ -714,6 +714,36 @@ TEST(a_vehicle_that_cannot_be_reached_comes_to_the_road) {
     }
 }
 
+// It rolled into a pit that kills whoever jumps after it, and each fall would have begun the count of the seconds anew. On
+// the ground beside something that hurts it can stay.
+TEST(a_vehicle_in_a_deadly_pit_comes_back_at_once) {
+    for (const bool deep : {true, false}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-14000, -5000, -50}, {500, 5000, 0}}, {{500, -5000, -2050}, {3000, 5000, -2000}}, {{3000, -5000, -50}, {5000, 5000, 0}}}));
+        t.rig.assets.roads.build({{"road", {{{-300, 1200, 0}}, {{-5000, 1200, 0}}, {{-11000, 1200, 0}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(-11000, 1200, 0)) +
+                 entity("pit", "idTrigger_Hurt", at(1000, 0, deep ? -600 : -2000) + "triggerOnce = false; clipModelInfo = { clipModelName = \"test/box\"; }");
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.campaign.story().give(kKey, 1);
+        Vehicle& v = t.game().car()->vehicle;
+        t.game().placePlayer(v.position() + Vec3{0, 85, 0}, -kPi / 2);
+        t.press(&GameInput::use);
+        t.rig.run(1);
+        CHECK(t.game().driving());
+        t.press(&GameInput::use);
+        CHECK(!t.game().driving());
+        CHECK(v.moveTo({1000, 0, -2000}, 0));
+        t.game().placePlayer({300, 0, 0}, 0);
+        t.rig.run(5);
+        const Vec3 car = v.position();
+        if (deep) CHECK(std::fabs(car.z) < 100 && std::fabs(car.y - 1200) < 100 && v.freeAhead());
+        else CHECK(car.z < -1900);
+    }
+}
+
 TEST(what_bars_the_way_during_a_fight_does_not_outlast_the_visit) {
     Trip t;
     const auto thing = [](const char* name, int y, const char* shape) { return entity(name, "idDynamicEntity", at(500, y, 0) + "solid = true; flags = { hide = true; } clipModelInfo = { clipModelName = \"" + std::string(shape) + "\"; }"); };
@@ -1328,7 +1358,7 @@ TEST(whoever_comes_to_the_end_of_what_is_finished_is_told_so) {
     Trip t;
     const auto why = t.campaign.wayCheck();
     for (const char* open : {"game/wasteland1/prison", "game/wasteland1/sewer_level_01", "game/wasteland1/sewer_level_07", "game/wasteland2/wasteland2", "game/wasteland2/subway_town", "game/wasteland2/mutantcave", "game/wasteland2/plaza", "game/wasteland2/distillery", "game/wasteland2/power_surge", "game/wasteland2/jackalcanyon", "game/wasteland2/authority_base", "game/wasteland2/sewer_level_08", "game/wasteland2/sewer_level_09"}) CHECK(why(open).empty());
-    for (const char* shut : {"game/wasteland1/plaza", "game/wasteland2/sewer_level_10", "game/online/another"}) CHECK(why(shut).find("not finished yet") != std::string::npos);
+    for (const char* shut : {"game/wasteland1/plaza", "game/wasteland2/sewer_level_10", "game/online/another"}) CHECK(why(shut).find("cannot play this place") != std::string::npos);
     // At the door he stays where he is, and whatever he does then still counts.
     t.options.noWayTo = [&](const std::string&) { return why("game/wasteland2/sewer_level_10"); };
     CHECK(t.enter());
@@ -1336,7 +1366,7 @@ TEST(whoever_comes_to_the_end_of_what_is_finished_is_told_so) {
     t.rig.run(0.1);
     t.press(&GameInput::use);
     t.rig.run(1);
-    CHECK(!t.campaign.story().leaving() && !t.game().leaving() && t.game().hud().text.find("not finished yet") != std::string::npos);
+    CHECK(!t.campaign.story().leaving() && !t.game().leaving() && t.game().hud().text.find("cannot play this place") != std::string::npos);
 }
 
 TEST(the_picture_of_a_sewer_is_in_the_file_they_share) {

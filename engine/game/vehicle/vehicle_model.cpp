@@ -296,20 +296,6 @@ void VehicleTrail::step(const Vehicle& v) {
 
 void VehicleTrail::draw(const VehicleModel& model, const Vehicle& v, float alpha, Vec3 eye, uint32_t glow, DynamicFrame& frame) const {
     if (glow == kNone) return;
-    // A soft shadow, without which it seems to float.
-    const RigidTransform at = v.pose(alpha);
-    const Vec3 middle = at.translation + rotate(at.rotation, {(v.spec().box.min.x + v.spec().box.max.x) * 0.5f, 0, 30});
-    TraceHit hit;
-    if (v.ground().trace(middle, middle - Vec3{0, 0, 260}, hit) && hit.normal.z > 0.3f) {
-        const Vec3 n = hit.normal, x = normalize(v.forward() - n * dot(v.forward(), n), {1, 0, 0}), y = cross(n, x), p = hit.position + n * 2.5f;
-        const float l = (v.spec().box.max.x - v.spec().box.min.x) * 1.7f, w = (v.spec().box.max.y - v.spec().box.min.y) * 1.9f, high = clampf((middle.z - p.z - 30) / 200, 0, 1);
-        Mat4 m;
-        m.m[0] = n.x, m.m[1] = n.y, m.m[2] = n.z;
-        m.m[4] = x.x * l, m.m[5] = x.y * l, m.m[6] = x.z * l;
-        m.m[8] = y.x * w, m.m[9] = y.y * w, m.m[10] = y.z * w;
-        m.m[12] = p.x, m.m[13] = p.y, m.m[14] = p.z;
-        frame.add(glow, m).tint = {0, 0, 0, 0.85f * (1 - high)};
-    }
     for (const Puff& p : puffs_) {
         const float t = p.age / p.life;
         // Not in the viewer's face.

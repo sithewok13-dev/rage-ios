@@ -158,7 +158,7 @@ int main(int argc, char** argv) {
             if (name.find(who) != std::string::npos) screen = makeShopScreen(decls, jobs, m, bag.purse(), text, who);
     } else if (kind == "make" || kind == "use") {
         Uses u;
-        u.usable = [&](const std::string& i) { return std::string(i.compare(0, 11, "deployable/") == 0 ? "Put it up" : i.find("/health/") != std::string::npos ? "Use" : ""); };
+        u.usable = [&](const std::string& i) { return std::string(i.compare(0, 11, "deployable/") == 0 ? "Set it up" : i.find("/health/") != std::string::npos ? "Use" : ""); };
         u.use = [](const std::string&) { return true; };
         screen = makeWorkScreen(decls, bag.purse(), text, u);
         screen->page(size);

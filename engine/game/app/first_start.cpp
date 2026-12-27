@@ -45,9 +45,9 @@ CopyOffer copyOffer(const CopyFacts& f) {
         if (lacks.empty()) return;
         o.whole = false;
         o.title = "This copy of the game is not complete";
-        std::string first = std::to_string(lacks.size()) + (f.files ? " of the " + std::to_string(f.files) : std::string()) + (f.files ? " files are" : lacks.size() == 1 ? " file is" : " files are") + " missing or not there to the end, so some places cannot be played. It is best to repair that first, then look again. " + kRepair +
+        std::string first = std::to_string(lacks.size()) + (f.files ? " of the " + std::to_string(f.files) : std::string()) + (f.files ? " files are" : lacks.size() == 1 ? " file is" : " files are") + " missing or only partly there, so you cannot play some places. It is best to repair that first, then check again. " + kRepair +
                             (f.all && (o.everything || o.first) ? "\n\nOr copy what is there now, and the rest later.\n\n" : "\n\n");
-        o.body = first + o.body + "\n\nThese files are concerned:";
+        o.body = first + o.body + "\n\nThe files:";
         for (size_t i = 0; i < std::min(kNamed, lacks.size()); ++i)
             o.body += "\n" + lacks[i] + (std::find(f.partly.begin(), f.partly.end(), lacks[i]) != f.partly.end() ? " (only a part of it)" : "");
         if (lacks.size() > kNamed) o.body += "\nand " + std::to_string(lacks.size() - kNamed) + " more";
@@ -67,7 +67,7 @@ CopyOffer copyOffer(const CopyFacts& f) {
         else o.body = (f.first == 0 ? "The rest of the game: " : "The game: ") + takes(f.all) + ".\n";
         o.body += "Free on this device: " + sizeText(f.room) + ".\n\n";
         if (!o.everything && !o.first) {
-            o.body += "Please make " + sizeText(least + kSpare - std::min(f.room, least)) + " more room" + (parts ? " for the first part" : "") + ", then look again. Large apps and videos are listed in the Settings app under General, " + f.device + " Storage.";
+            o.body += "Please make " + sizeText(least + kSpare - std::min(f.room, least)) + " more room" + (parts ? " for the first part" : "") + ", then check again. Large apps and videos are listed in the Settings app under General, " + f.device + " Storage.";
             named();
             return o;
         }
@@ -76,10 +76,10 @@ CopyOffer copyOffer(const CopyFacts& f) {
         else if (f.first == 0 && f.storyIsFirst) o.body += "In this version of the app the story does not lead there yet. These are places to look around in.";
         if (o.body.back() != '\n') o.body += "\n\n";
         if (f.bytesPerSecond <= 0) o.body += "How long it takes depends on the drive or the network. ";
-        o.body += "Keep the app open meanwhile, and do not lock the screen. If it is interrupted, it goes on later. Nothing is changed in the folder you chose.";
+        o.body += "Keep the app open, and do not lock the screen. If it stops, you can go on later. Nothing is changed in the folder you chose.";
     }
-    if (!f.voices) o.body += "\n\nThis copy has no English voices, so nobody will be heard talking. Steam lets you choose the language in the properties of the game.";
-    if (std::any_of(f.missing.begin(), f.missing.end(), isAddition)) o.body += "\n\nThe sewers came as an addition to the game. This copy does not have them; all else can be played.";
+    if (!f.voices) o.body += "\n\nThis copy has no English voices, so you will not hear anybody talk. Steam lets you choose the language in the properties of the game.";
+    if (std::any_of(f.missing.begin(), f.missing.end(), isAddition)) o.body += "\n\nThe sewers were an extra part of the game. This copy does not have them. You can play everything else.";
     named();
     return o;
 }
@@ -98,8 +98,8 @@ std::string unreadableText(const std::string& root, const std::string& error, bo
     std::string what = error;
     // Where that is on a device tells nobody anything.
     for (size_t at; !root.empty() && (at = what.find(root)) != std::string::npos;) what.erase(at, root.size() + (what.size() > at + root.size() && what[at + root.size()] == '/' ? 1 : 0));
-    std::string s = ours ? "The game is on this device, but one of its main files is not whole. Most likely it was not copied to its end.\n\nIf it is still being copied, wait until that is done. Otherwise choose the game's folder on the drive or the computer: what is not right is copied again."
-                         : std::string("The game is in this folder, but one of its main files is not whole. Most likely it was still being copied or downloaded.\n\nWait until that is done, then look again. If it was done already, it can be repaired. ") + kRepair;
+    std::string s = ours ? "The game is on this device, but one of its main files is not complete. Most likely the copy stopped too early.\n\nIf it is still being copied, wait until that is done. Otherwise choose the game's folder on the drive or the computer: the app copies again what is not right."
+                         : std::string("The game is in this folder, but one of its main files is not complete. Most likely it is still being copied or downloaded.\n\nWait until that is done, then check again. If it was done already, it can be repaired. ") + kRepair;
     return s + "\n\nWhat was found: " + what;
 }
 
@@ -110,8 +110,8 @@ std::string nothingInItText() {
 
 std::string copyFailedText(const std::string& error) {
     std::string s = "What was copied so far stays, and it goes on from there. This happens when the screen is locked, another app is opened, or the drive is pulled out.";
-    if (error.find("read") != std::string::npos) s += " Please see that the drive or the computer with the game is still connected and awake.";
-    if (error.find("written") != std::string::npos || error.find("space") != std::string::npos) s += " Please see that there is enough free space on this device.";
+    if (error.find("read") != std::string::npos) s += " Make sure that the drive or the computer with the game is still connected and awake.";
+    if (error.find("written") != std::string::npos || error.find("space") != std::string::npos) s += " Make sure that there is enough free space on this device.";
     return s + "\n\nWhat happened: " + error;
 }
 

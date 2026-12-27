@@ -150,3 +150,49 @@ TEST(who_is_missing_from_a_wave_comes_later) {
     s.steps(60 * 30), s.take();
     CHECK(s.count(Type::ScriptCall, "door") == 1);
 }
+
+// The flames go out once three are dead, but two of them come only by a trigger that another one has to wake, and that
+// one can be passed by.
+TEST(the_hidden_rest_of_a_group_comes_even_if_its_trigger_sleeps) {
+    const auto level = [](const char* first) {
+        std::string hidden;
+        for (const char* n : {"c", "d"}) hidden += entity(n, "idAI2", at(200, 0, 0) + "hide = true; aiEditable = { groupName = \"gate\"; }");
+        return man("a") + man("b") + hidden + relay("open") + entity("show", "idTarget_Show", "targets = { num = 2; item[0] = \"c\"; item[1] = \"d\"; }") +
+               entity("between", "idTarget_Count", "count = 1; targets = { num = 1; item[0] = \"show\"; }") +
+               entity("sleeper", "idTrigger", std::string("targets = { num = 1; item[0] = \"between\"; } ") + first) +
+               manager("triggers = { num = 1; item[0] = " + condition("GROUP_MEMBERS_DEAD", "GREATER_THAN_EQUAL", 3, "open") + " }");
+    };
+    Rig r;
+    CHECK(r.load(level("triggerFirst = true;")));
+    r.world.spawnPlayer();
+    r.steps(60 * 40);
+    CHECK(r.world.find("c")->hidden);  // nobody has died yet
+    r.world.damage(r.world.find("a")->id, 1000, r.world.player());
+    r.steps(60 * 40);
+    CHECK(r.world.find("c")->hidden);  // somebody is still about
+    r.world.damage(r.world.find("b")->id, 1000, r.world.player());
+    r.steps(60 * 15);
+    CHECK(r.world.find("c")->hidden);
+    r.steps(60 * 8), r.take();
+    CHECK(!r.world.find("c")->hidden && !r.world.find("d")->hidden && r.count(Type::ScriptCall, "open") == 0);
+    r.world.damage(r.world.find("c")->id, 1000, r.world.player());
+    r.steps(2), r.take();
+    CHECK(r.count(Type::ScriptCall, "open") == 1);
+    // Woken, but he leapt over it: that takes longer.
+    Rig l;
+    CHECK(l.load(level("triggerFirst = true;")));
+    l.world.spawnPlayer();
+    l.world.activateByName("sleeper", l.world.player());
+    for (const char* n : {"a", "b"}) l.world.damage(l.world.find(n)->id, 1000, l.world.player());
+    l.steps(60 * 50);
+    CHECK(l.world.find("c")->hidden);
+    l.steps(60 * 15);
+    CHECK(!l.world.find("c")->hidden && !l.world.find("d")->hidden);
+    // One that is awake can be walked into: nothing comes by itself.
+    Rig s;
+    CHECK(s.load(level("")));
+    s.world.spawnPlayer();
+    for (const char* n : {"a", "b"}) s.world.damage(s.world.find(n)->id, 1000, s.world.player());
+    s.steps(60 * 100);
+    CHECK(s.world.find("c")->hidden);
+}

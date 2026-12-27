@@ -92,7 +92,7 @@ TEST(grading_steps) {
         CHECK(x > 0.9f && y > x + 0.01f && y < 1);
         CHECK_NEAR(applyGrading({0.9f, 0.9f, 0.9f}, bent).x, 1, 1e-4);
         CHECK_NEAR(applyGrading({0.9f, 0.9f, 0.9f}, bent).y, 0.9f, 1e-4);
-        CHECK_NEAR(applyGrading({0.5f, 0.5f, 0.5f}, bent).x, 0.5f / 0.7f, 1e-4);
+        CHECK_NEAR(applyGrading({0.4f, 0.4f, 0.4f}, bent).x, 0.4f / 0.7f, 1e-4);
         // Nor do exposure and brightness, and white stays white.
         Look strong;
         strong.exposure = 1.9f, strong.grading.brightness = 1.25f;
@@ -418,6 +418,34 @@ TEST(sprites_are_limited_by_quality) {
     float far = 0;
     for (uint32_t i = q.sprites[0].first * 4; i < q.vertices.size(); ++i) far = std::max(far, q.vertices[i].position.x);
     CHECK(far < 21);  // the near ones stay, and what would cover everything does not
+}
+
+TEST(a_mark_lies_on_uneven_ground) {
+    Sprite q;
+    q.position = {20, 0, 0}, q.normal = {-1, 0, 0}, q.size = 4;
+    Vec3 x, y;
+    sidesOnSurface(q, x, y);
+    CHECK_NEAR(length(x), 2.0f, 1e-4f);
+    CHECK_NEAR(length(y), 2.0f, 1e-4f);
+    CHECK_NEAR(dot(x, y), 0.0f, 1e-4f);
+    auto over = std::make_shared<std::vector<Vec3>>();
+    for (int j = 0; j < 3; ++j)
+        for (int i = 0; i < 3; ++i) over->push_back(q.position + x * float(i - 1) - y * float(j - 1) + Vec3{i == 1 ? 3.0f : 0.0f, 0, 0});
+    q.over = over;
+    const Mat4 view = viewFromAngles({0, 0, 0}, 0, 0), vp = perspectiveReversedInfinite(1, 1, 0.1f) * view;
+    SpriteQuads out;
+    buildSprites({q, q}, {}, view, vp, {0, 0, 0}, 0.1f, out);
+    CHECK(out.decals.size() == 1 && out.decals[0].count == 8 && out.quads() == 8);
+    // The whole picture, once, and each point on its line of sight.
+    CHECK_NEAR(out.vertices[0].uv.x, 0.0f, 1e-5f);
+    CHECK_NEAR(out.vertices[15].uv.x, 1.0f, 1e-5f);
+    CHECK_NEAR(out.vertices[15].uv.y, 1.0f, 1e-5f);
+    const Vec3 at = out.vertices[1].position, was = (*over)[1];
+    CHECK(length(at) < length(was) && dot(normalize(at), normalize(was)) > 0.999f);
+    // Something that is no square of points is as good as none.
+    over->pop_back();
+    buildSprites({q}, {}, view, vp, {0, 0, 0}, 0.1f, out);
+    CHECK(out.quads() == 1);
 }
 
 TEST(particles_fly_fade_and_end) {
