@@ -29,9 +29,15 @@ constant bool plainTextured = !virtualTextured;
 constant bool skinned [[function_constant(ConstantSkinned)]];
 constant bool blended [[function_constant(ConstantBlend)]];
 
+// See bendOf() in engine/render/look.h.
+static half3 bent(half3 c, half3 by, constant FrameUniforms& frame) {
+    const half3 over = max(c - half(frame.bend.w), half3(0.0h));
+    return min(c - over + over / (1 + over * by), half3(1.0h));
+}
+
 // The last steps for every pixel: exposure, fog, grading. The same as finishColor() in engine/render/look.cpp.
 static half3 finishColor(half3 c, float depth, half glow, float sky, constant FrameUniforms& frame) {
-    c *= half(frame.fogColor.w);
+    c = bent(c * half(frame.fogColor.w), half3(frame.bendGain.w), frame);
     if (frame.fog.z > 0 && sky < 0.5f) {
         half left = half(exp2(-clamp(depth - frame.fog.x, 0.0f, frame.fog.y) * frame.fog.z));
         c = mix(half3(frame.fogColor.xyz) * (1 - glow), c, left);
@@ -41,11 +47,9 @@ static half3 finishColor(half3 c, float depth, half glow, float sky, constant Fr
         c = mix(c, half3(dot(c, half3(0.33h, 0.59h, 0.11h))), half(frame.shadow.w));
         half3 u = 1 - c;
         c += c * u * (half3(frame.shadow.xyz) * u + half3(frame.midtone.xyz) + half3(frame.highlight.xyz) * c);
-        c *= half3(frame.dodge.xyz);
-        const half3 over = max(c - half(frame.bend.w), half3(0.0h));
-        c = min(c - over + over / (1 + over * half3(frame.bend.xyz)), half3(1.0h));
+        c = bent(c * half3(frame.dodge.xyz), half3(frame.bend.xyz), frame);
         c = max(c * half3(frame.burn.xyz) + half3(frame.burnOffset.xyz), half3(0.0h));
-        c = saturate(c * half3(frame.gain.xyz));
+        c = max(bent(c * half3(frame.gain.xyz), half3(frame.bendGain.xyz), frame), half3(0.0h));
         c = saturate(c - half3(frame.under.xyz) * glow);
     }
     return saturate(c);
