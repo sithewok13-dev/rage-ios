@@ -113,6 +113,7 @@ void Game::equip(const std::string& name) {
     if (size_t n = 0; !def.melee && (handsEvent("shoot", "ae_fireWeaponRight", &n), n > 1)) def.roundsPerPull = int(std::min(n, size_t(def.clipSize))), def.burstGap = 1.0f / 30;
     gun_ = Gun();
     gun_.equip(def, w && !def.melee ? w->clip : 0, def.melee ? 0 : inventory_.count(def.ammo), times);
+    findOwnFlash();
     if (w) w->ammo = lowerName(def.ammo);
     // The game has a clip of bare hands that hang down, beside that of raised ones, but no name for it.
     restClip_ = nullptr;
@@ -744,13 +745,13 @@ Vec3 Game::fireRays(const WeaponDef& w, Vec3 eye, Vec3 dir, float spread) {
         }
         if (what) {
             wall.position = at, wall.normal = met.normal;
-            impact(wall, n > 0, false);
+            impact(wall, n > 0, false, w.impactTable);
             strikeTarget(*what, {w.damage * damageAt(w, length(at - eye)), w.harm}, at, way, world_->player());
             continue;
         }
         if (!who) {
             strikeThings(eye, stop, w.damage * damageAt(w, length(stop - eye)), w.damageDecl, world_->player());
-            if (stopped) impact(wall, n > 0);
+            if (stopped) impact(wall, n > 0, true, w.impactTable);
             continue;
         }
         const float damage = w.damage * damageAt(w, length(at - eye)) * who->damageScale(body.box);
@@ -786,7 +787,7 @@ bool Game::shootAtPlayer(const WeaponDef& w, Vec3 from, Vec3 dir, EntityId by) {
         }
         if (n < 3) tracer(from, met ? from + way * along : stop);
         if (met) hurts += w.damage * damageAt(w, along);
-        else if (wall) impact(hit, n > 0);
+        else if (wall) impact(hit, n > 0, true, w.impactTable);
     }
     if (hurts > 0) hurtPlayer(hurts, from, by, w.damageDecl);
     return hurts > 0;

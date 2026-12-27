@@ -20,10 +20,12 @@
 #include <unordered_map>
 #include <vector>
 
+#include "engine/formats/fx_decl.h"
 #include "engine/game/play/arrow_sway.h"
 #include "engine/game/play/assets.h"
 #include "engine/game/play/allegiance.h"
 #include "engine/game/play/bandit.h"
+#include "engine/game/play/impacts.h"
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/loot.h"
 #include "engine/game/play/openers.h"
@@ -485,7 +487,7 @@ public:
     bool otherMusic() const { return world_->tick() < musicUntil_ || film_.running; }
     void hasMusic(float seconds) { musicUntil_ = std::max(musicUntil_, world_->tick() + uint64_t(seconds * kTicksPerSecond)); }
     // A shot through the level from a to b that was already found to miss or hit the player.
-    void impact(const TraceHit& hit, bool quiet = false, bool mark = true);  // mark: a hole stays there
+    void impact(const TraceHit& hit, bool quiet = false, bool mark = true, const std::string& table = {});  // mark: a hole stays there; see impacts.h
     void tracer(Vec3 from, Vec3 to, Vec4 tint = {1, 0.85f, 0.5f, 0.8f}, float width = 1.6f);
     // An empty case leaves a gun that is held like that. Whoever draws them takes them; see casing_part.cpp.
     struct SpentCase {
@@ -999,6 +1001,7 @@ private:
     friend class Means;
     std::string means_;                       // see deeds.h
     std::map<std::string, int> killsWith_;    // of one turret, bomb car or such
+    std::map<std::string, std::vector<ImpactLook>> impacts_;  // by table
     std::deque<Effect> effects_, marks_;  // where `show_` has nothing
     ParticleShow show_;
     uint64_t shots_ = 0;
@@ -1011,6 +1014,8 @@ private:
     std::string handsAlias_;
     std::shared_ptr<const AnimClip> restClip_;  // how bare hands hang down; null for weapons
     float muzzleFlash_ = 0;
+    std::optional<FxPart> ownFlash_;  // what the gun in hand shows when it fires
+    void findOwnFlash();
     std::vector<JointMatrix> joints_, palette_;
     Pose pose_;
 };

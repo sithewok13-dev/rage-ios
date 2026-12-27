@@ -92,6 +92,7 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
     out.zoomTurn = float(w->number("ironSightZoom.sensitivity_scale", 1));
     out.zoomMove = float(w->number("ironSightZoom.movement_scale", 1));
     out.zoomSpread = float(w->number("ironSightZoom.spreadReductionWithZoom", 1));
+    out.fx = lowerName(w->text("weaponFX"));
     out.scoped = w->boolean("ironSightZoom.hideHandsOnZoom");
     if (w->boolean("hasScopeUpgrade"))
         for (const Field* f : w->list("scopeZoom"))
@@ -155,6 +156,7 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
     if (ammo) {
         out.shootPostfix = ammo->text("shootAnimPostfix");
         out.reloadPostfix = ammo->text("reloadAnimPostfix");
+        out.ammoKind = std::clamp(int(ammo->number("ammoSlot")), 0, 9);
         addParts(out.hiddenParts, ammo->names("meshesHiddenOnWeapon"));
         addParts(out.loadedParts, ammo->names("meshesHiddenWhenEmpty"));
         if (ammo->boolean("chargeFire")) out.chargeSeconds = clampf(seconds(*ammo, "chargeTime", 1), 0, 20);
@@ -194,6 +196,7 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
             k.side = angle("yawKickSpeedInto", 10, 1, 500), k.sideBack = angle("yawKickSpeedFrom", 20, 1, 500);
             k.oneWay = f->boolean("doUniqueKick");
         }
+        out.impactTable = lowerName(p->text("impactEffectTable"));
         out.shotSound = p->text("fireSound");
         out.lastShotSound = p->text("lastShotSound");
         if (const Field* d = edit(decls, "damage", p->text("damageDecl"))) {

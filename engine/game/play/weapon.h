@@ -90,6 +90,9 @@ struct WeaponDef {
         float up = radians(10.0f), back = radians(20.0f), side = radians(10.0f), sideBack = radians(20.0f);
         bool oneWay = false;      // to the same side each time
     } kick;
+    std::string impactTable;      // what its shots leave, see impacts.h
+    std::string fx;               // what is seen when it fires,
+    int ammoKind = 0;             // by the number of the round
     float chargeSeconds = 0;      // the trigger has to be held for so long
     std::string chargeStopSound;
     std::string reloadPostfix;    // on the names of reloading animations

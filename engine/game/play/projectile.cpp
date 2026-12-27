@@ -124,6 +124,7 @@ bool readProjectile(DeclLibrary& decls, const std::string& name, ProjectileDef& 
         out.catchSound = e->text("returnSound");
         out.turn = {float(e->number("rotationOffset.pitch")), float(e->number("rotationOffset.yaw")), float(e->number("rotationOffset.roll"))};
     }
+    out.impactTable = lowerName(p->text("impactEffectTable"));
     if (const Field* t = edit(decls, "projectileimpacteffect", p->text("impactEffectTable"))) out.fleshSound = t->text("fleshEffect.sndImpact");
     return true;
 }
@@ -437,7 +438,7 @@ bool Projectile::stepDart(Game& game, float dt) {
         if (def_.delayed) return stick(game, end - dir * 2, wallOf), true;
         if (def_.shock.kinds) game.electrify(def_, end, thrower_);
         if (blasts) return game.explode(def_, end + wall.normal * 6, thrower_), gone(game);
-        if (!def_.sticks) game.impact(wall);
+        if (!def_.sticks) game.impact(wall, false, true, def_.impactTable);
         else if (!def_.item.empty() && game.random(0, 1) >= def_.breaks) return stick(game, end - dir * 2, wallOf), true;
         return gone(game);
     }

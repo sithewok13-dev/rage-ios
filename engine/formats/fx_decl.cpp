@@ -28,7 +28,12 @@ void readPart(const Words& w, FxPart& p) {
     if (key == "name") p.name = named(w);
     else if (key == "startcondition") p.start = conditions(w);
     else if (key == "stopcondition") p.stop = conditions(w);
-    else if (key == "extracondition") p.extra = w.size() > 1;
+    else if (key == "extracondition") {
+        p.extra = w.size() > 1;
+        constexpr std::string_view kAmmo = "fx_extra_cond_weap_ammotype_";
+        for (size_t i = 1; i < w.size(); ++i)
+            if (const std::string c = decl_lines::lower(w[i]); c.size() == kAmmo.size() + 1 && c.compare(0, kAmmo.size(), kAmmo) == 0 && c.back() >= '0' && c.back() <= '9') p.ammo = c.back() - '0';
+    }
     else if (key == "delay") p.delay[0] = clampf(number(w, 1), 0, 600), p.delay[1] = clampf(number(w, 2, p.delay[0]), p.delay[0], 600);
     else if (key == "duration") p.duration = clampf(number(w, 1), 0, 3600);
     else if (key == "fadein") p.fadeIn = clampf(number(w, 1), 0, 600);

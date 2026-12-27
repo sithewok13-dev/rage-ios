@@ -18,6 +18,7 @@ struct FxPart {
     bool startsWith(std::string_view condition) const;  // "": as soon as the effect does
     bool stopsWith(std::string_view condition) const;
     bool extra = false;              // only for certain kinds of ammunition or engines
+    int ammo = -1;                   // the number of that kind, if it is one
     float delay[2] = {0, 0};         // seconds, between these
     float duration = 0, fadeIn = 0, fadeOut = 0;
     bool looping = false;            // until it is stopped
