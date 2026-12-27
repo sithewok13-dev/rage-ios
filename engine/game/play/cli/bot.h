@@ -83,6 +83,7 @@ private:
     size_t next_ = 0;
     Vec3 pathGoal_, lastFeet_;
     float repath_ = 0, watching_ = 0, trigger_ = 0, stuck_ = 0, strafe_ = 1, strafeFor_ = 0;
+    float barred_ = 0;  // how long there has been something in the line of a shot
     float change_ = 0;
     bool hiding_ = false;
     Vec3 hideAt_;
