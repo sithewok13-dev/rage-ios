@@ -152,7 +152,8 @@ const char* kUsage =
     "  shotcar VEHICLE|mine NAME [ANGLE DISTANCE]   a picture of a vehicle\n"
     "  steer PEDAL WHEEL SECONDS   -1 to 1 each: the vehicle by hand\n"
     "  drive ENTITY|X,Y,Z [SECONDS]  along the roads, until it is there\n"
-    "  deliver [SECONDS]           Stanley's mail or meteors, one after the other as the arrow leads; fires at whoever is in the sights\n"
+    "  deliver [SECONDS] [through]  Stanley's mail or meteors, one after the other as the arrow leads; fires at whoever is in the sights.\n"
+    "                              through: without braking before each\n"
     "  courier [SECONDS GRIP CUTS] the same mail along the same way, driven by somebody who is in a hurry\n"
     "  ride ENTITY|X,Y,Z SECONDS   the same, but only for so long\n"
     "  thumb CLUMSY BOOST          how the bot drives: 0 to 1, and 0 or 1\n"
@@ -502,7 +503,9 @@ public:
         getUp(in);
         if (trail > 0 && std::fabs(game->seconds() - trailed) >= trail) {
             const Vec3 p = game->playerFeet();
-            trailed = game->seconds(), std::printf("%8.2f  at (%.0f %.0f %.0f)\n", trailed, double(p.x), double(p.y), double(p.z));
+            trailed = game->seconds(), std::printf("%8.2f  at (%.0f %.0f %.0f)", trailed, double(p.x), double(p.y), double(p.z));
+            if (game->hud().way && game->driving()) std::printf(", arrow %.0f, warns %zu", double(game->hud().wayYaw + game->view().yaw) * 180 / double(kPi), game->guide().warnings());
+            std::printf("\n");
         }
         if (gun && game->driving()) in.fire = true;
         in.sprint |= sprint, in.crouch |= crouch, in.aim |= aim;
@@ -847,7 +850,7 @@ int main(int argc, char** argv) {
         return v;
     };
     float clumsy = 0.5f;
-    bool boost = false;
+    bool boost = false, through = false;
     std::vector<std::string> passedBy;
     auto run = [&](float seconds, const GameInput& in) {
         for (int n = int(seconds * kTicksPerSecond + 0.5f); n > 0; --n) s.step(in);
@@ -942,7 +945,7 @@ int main(int argc, char** argv) {
         plan();
         double planned = begun;
         Thumb thumb(clumsy, s.options.seed);
-        thumb.racing = until != nullptr;
+        thumb.racing = until != nullptr, thumb.through = through;
         DriveInput d;
         double stuck = 0;
         float top = 0, nearest = 1e9f;
@@ -2198,6 +2201,7 @@ int main(int argc, char** argv) {
         } else if (c == "deliver") {
             // From one mailbox, or meteor, to the next as the arrow has them.
             const double end = s.game->seconds() + double(number(300));
+            through = at < todo.size() && todo[at] == "through" && ++at;
             GamePart* part = s.game->part("meteors");
             if (!part || !part->busy()) part = s.game->part("stanley");
             for (Vec3 to; part && s.game->driving() && before(end) && part->goal(*s.game, to);)

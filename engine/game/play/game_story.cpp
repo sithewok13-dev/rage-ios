@@ -51,7 +51,7 @@ constexpr float kGetOffSpeed = 150;       // units per second
 constexpr float kRunOverSpeed = 260;
 constexpr float kToCar = 900;               // from there on one is likely to get into it
 constexpr int kPlacesAStep = 3;
-constexpr float kRoadAhead = 1100;        // how far along the road the arrow points
+constexpr float kRoadAhead = 1100, kLooksAhead = 1.5f;  // how far along the road the arrow points: at least, and in seconds
 constexpr float kLadderHigh = 80, kAtFoot = 24;  // a stretch as high as that is climbed, and so near he is at its foot. Guess
 constexpr size_t kPartsNear = 12;         // parts of one thing, in the list of all. Guess
 constexpr float kWalkAhead = 260;        // the same on foot, indoors
@@ -990,7 +990,8 @@ void Game::findWay() {
         else if (wayStill_ || driving()) wayKnown_ = false;
         return;
     }
-    if (length(wayTo_ - motion_.feet) > kNearGoal || (!driving() && guide_.known())) way_ = (driving() ? guide_.ahead(motion_.feet, kRoadAhead) : wayAhead(kWalkAhead)) + Vec3{0, 0, 40};
+    const auto onRoad = [&] { return guide_.aheadOnRoad(motion_.feet, kRoadAhead, std::max(kRoadAhead, kLooksAhead * std::fabs(car_->vehicle.speed()))); };
+    if (length(wayTo_ - motion_.feet) > kNearGoal || (!driving() && guide_.known())) way_ = (driving() ? onRoad() : wayAhead(kWalkAhead)) + Vec3{0, 0, 40};
     wayOnto_.reset();
     wayLever_ = driving() ? kNoEntity : leverOnTheWay(wayOnto_);
     if (wayLever_ != kNoEntity) way_ = gripOf(*world_->get(wayLever_));
