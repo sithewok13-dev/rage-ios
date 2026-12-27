@@ -76,13 +76,14 @@ void ParticleShow::start(std::shared_ptr<const ParticleDef> def, Vec3 at, Vec3 u
     start(std::move(def), at, a, scale);
 }
 
-void ParticleShow::mark(uint32_t material, Vec3 at, Vec3 normal, float size, float seconds, float turn) {
-    if (material == kNone) return;
+Sprite* ParticleShow::mark(uint32_t material, Vec3 at, Vec3 normal, float size, float seconds, float turn) {
+    if (material == kNone) return nullptr;
     if (marks_.size() >= kMostMarks) marks_.pop_front();
     Mark m{{}, 0, seconds};
     m.sprite.position = at, m.sprite.normal = normalize(normal, {0, 0, 1});
     m.sprite.size = size, m.sprite.turn = turn, m.sprite.material = material, m.sprite.encoded = true;
     marks_.push_back(m);
+    return &marks_.back().sprite;
 }
 
 void ParticleShow::update(float dt) {
