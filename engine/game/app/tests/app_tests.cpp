@@ -9,6 +9,7 @@
 #include "engine/core/touch_input.h"
 #include "engine/game/app/arms_focus.h"
 #include "engine/game/app/feedback.h"
+#include "engine/game/app/film_file.h"
 #include "engine/game/app/first_start.h"
 #include "engine/game/app/area_map.h"
 #include "engine/game/app/haptics.h"
@@ -1416,4 +1417,19 @@ TEST(the_quick_choice_has_what_is_thrown_and_used) {
     if (all.size() != arms + 2) return;
     CHECK(all[arms].weapon.empty() && all[arms].name == "To throw" && all[arms].rounds.size() == 1 && all[arms].rounds[0].ammo == "throwable/ball" && all[arms].rounds[0].count == 2);
     CHECK(all[arms + 1].weapon.empty() && all[arms + 1].name == "To use" && all[arms + 1].rounds.size() == 1 && all[arms + 1].rounds[0].ammo == "health/bandage");
+}
+
+TEST(films_are_found_however_they_are_written) {
+    Folder f;
+    CHECK(findFilm("", kOpeningFilm).empty() && findFilm(f.path, kOpeningFilm).empty() && findFilm(f.path + "/nothing", kOpeningFilm).empty());
+    std::filesystem::create_directories(f.path + "/Base/VIDEO/rage_outro.mp4");  // a folder of that name is no film
+    std::ofstream(f.path + "/Base/VIDEO/Rage_Intro.MP4") << "x";
+    CHECK(findFilm(f.path, kOpeningFilm) == f.path + "/Base/VIDEO/Rage_Intro.MP4" && findFilm(f.path, kClosingFilm).empty());
+    std::ofstream(f.path + "/Base/VIDEO/Rage_Intro.MP4", std::ios::trunc).flush();
+    CHECK(findFilm(f.path, kOpeningFilm).empty());  // empty
+    Settings s;
+    s.music = 0, s.effects = 0.3f, s.voices = 0.6f;
+    CHECK(filmVolume(s) == 0.6f);
+    s.effects = s.voices = 0;
+    CHECK(filmVolume(s) == 0);
 }
