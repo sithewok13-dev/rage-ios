@@ -941,7 +941,7 @@ TEST(how_people_sit_and_stand_from_the_start) {
 // A tool is a model without joints, and the body says where it goes.
 TEST(people_hold_their_tools) {
     AnimatedModel body;
-    body.skeleton.names = {"origin"}, body.skeleton.parents = {-1};
+    body.skeleton.names.push_back("origin"), body.skeleton.parents.push_back(-1);
     body.skeleton.bind.resize(1), body.skeleton.inverseBind.resize(1);
     for (const float side : {-9.f, 9.f}) {
         JointTag t;
