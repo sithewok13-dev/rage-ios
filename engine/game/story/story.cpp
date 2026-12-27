@@ -625,12 +625,12 @@ bool placeIs(const World& world, const Entity* e, Objective& o) {
         if (s.className == "idPlayerStart" && s.origin.z > box.min.z && s.origin.z < box.max.z && std::fabs(s.origin.x - o.place.x) < 80 && std::fabs(s.origin.y - o.place.y) < 80) return o.place.z = s.origin.z, true;
     return true;
 }
-// The way out that a mere mark hangs above.
-const Entity* wayOutUnder(const World& world, const Entity& mark) {
+// The way out that a mere mark hangs above, or before which one comes back.
+const Entity* wayOutUnder(const World& world, const Entity& mark, bool back = false) {
     const Entity* best = nullptr;
     float least = 350;
     for (const Entity& e : world.entities())
-        if (mark.className == "idEntity" && e.className == "idVolume_ShowGui_Leveltransition" && e.present() && e.clipBounds.valid())
+        if ((mark.className == "idEntity" || (back && mark.className == "idPlayerStart")) && e.className == "idVolume_ShowGui_Leveltransition" && e.present() && e.clipBounds.valid())
             if (const float far = length(e.clipBounds.center() - mark.origin); far < least) best = &e, least = far;
     return best;
 }
@@ -899,7 +899,7 @@ Objective Story::nextGoal(World& world) {
         };
         if (onlyTalk && there(here())) return o;
         if (firstOf(*job, marks)) {
-            if (const Entity* mark = world.get(o.entity)) there(wayOutUnder(world, *mark));
+            if (const Entity* mark = world.get(o.entity)) there(wayOutUnder(world, *mark, true));
             return o;
         }
         // Without a mark he is where the job is from: "jobs/land/town/name" is one of the level "game/land/town".

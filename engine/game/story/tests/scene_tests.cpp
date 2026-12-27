@@ -693,7 +693,7 @@ TEST(a_job_without_a_note_can_be_picked_if_it_has_a_place) {
 
 // A flower for somebody, a word with him, a bounty, a challenge: the marks out there are not in the town, who it is about may be.
 TEST(a_job_for_somebody_without_a_note_leads_out_and_back_to_him) {
-    Rig r(settler("bob", 500) + settler("cid", 600) + entity("sign", "idEntity", at(380, 0)) + entity("gate", "idVolume_ShowGui_Leveltransition", at(300, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } targets = { num = 1; item[0] = \"to_wild\"; }") +
+    Rig r(settler("bob", 500) + settler("cid", 600) + entity("sign", "idEntity", at(380, 0)) + entity("back", "idPlayerStart", at(360, 0)) + entity("gate", "idVolume_ShowGui_Leveltransition", at(300, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } targets = { num = 1; item[0] = \"to_wild\"; }") +
           entity("to_wild", "idTarget_LevelTransition", "mapName = \"game/wild/wild\"; spawnSpot = \"s\";"));
     const auto job = [&](const std::string& name, const std::string& type, const std::string& out, const std::string& back, const std::string& who, const std::string& more) {
         const auto marks = [](const char* key, const std::string& m) { return m.empty() ? "" : std::string(key) + " = { num = 1; item[0] = \"" + m + "\"; } "; };
@@ -728,6 +728,10 @@ TEST(a_job_for_somebody_without_a_note_leads_out_and_back_to_him) {
     r.files["job/jobs/far"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"sign\"; } } }";
     r.world->applyJob("jobs/far", JobState::Accepted);
     CHECK(to("far") == "gate");
+    // So does the place where one comes back, a step before it.
+    r.files["job/jobs/cellar"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL_POSTED\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"back\"; } } }";
+    r.world->applyJob("jobs/cellar", JobState::Accepted);
+    CHECK(to("cellar") == "gate");
 }
 
 // A race against the clock is over where nobody marked the map: back to whoever it names, or through the door behind which he is.
