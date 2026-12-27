@@ -26,6 +26,7 @@
 #include "engine/game/play/hints.h"
 #include "engine/game/race/race_part.h"
 #include "engine/game/play/cli/bot.h"
+#include "engine/game/play/cli/courier.h"
 #include "engine/game/play/credits.h"
 #include "engine/game/play/game_sound.h"
 #include "engine/game/vehicle/cli/thumb.h"
@@ -148,6 +149,7 @@ const char* kUsage =
     "  steer PEDAL WHEEL SECONDS   -1 to 1 each: the vehicle by hand\n"
     "  drive ENTITY|X,Y,Z [SECONDS]  along the roads, until it is there\n"
     "  deliver [SECONDS]           Stanley's mail or meteors, one after the other as the arrow leads; fires at whoever is in the sights\n"
+    "  courier [SECONDS GRIP CUTS] the same mail along the same way, driven by somebody who is in a hurry\n"
     "  ride ENTITY|X,Y,Z SECONDS   the same, but only for so long\n"
     "  thumb CLUMSY BOOST          how the bot drives: 0 to 1, and 0 or 1\n"
     "  visitmap MAP                into that level, whatever the story says of it\n"
@@ -2134,6 +2136,30 @@ int main(int argc, char** argv) {
                     Vec3 now = to;
                     return !part->goal(*s.game, now) || length(now - to) > 1;
                 });
+        } else if (c == "courier") {
+            const double end = s.game->seconds() + double(number(300));
+            const float grip = number(1700);
+            Courier courier(grip, int(clampf(number(45), 0, 500)));
+            GamePart* const part = s.game->part("stanley");
+            for (Vec3 to; part && s.game->driving() && before(end) && part->goal(*s.game, to);) {
+                // Which one is likely to be next: the nearest by the roads.
+                Vec3 next;
+                float least = std::numeric_limits<float>::max();
+                for (const Entity& e : s.game->world().entities())
+                    if (e.className == "idProp_GameStateInt" && e.active && e.present() && std::hypot(e.origin.x - to.x, e.origin.y - to.y) > 10)
+                        if (const float effort = WayGuide::effort(s.assets.roads, to, e.origin, true, {}, true); effort < least) least = effort, next = e.origin;
+                courier.set(s.assets.roads, s.game->playerFeet(), to, least < std::numeric_limits<float>::max() ? &next : nullptr);
+                double slow = s.game->seconds();
+                for (Vec3 now = to; s.game->driving() && before(end) && part->goal(*s.game, now) && length(now - to) < 1;) {
+                    const Vehicle& v = s.game->car()->vehicle;
+                    const DriveInput d = courier.step(v);
+                    GameInput in;
+                    in.right = d.steer, in.throttle = d.throttle != 0 ? d.throttle : 0.001f, in.boost = d.boost, in.handbrake = d.handbrake;
+                    if (std::fabs(v.speed()) > 150) slow = s.game->seconds();
+                    if (s.game->seconds() - slow > 6) in.recover = true, slow = s.game->seconds();
+                    s.step(in);
+                }
+            }
         } else if (c == "steer") {
             // By hand: how far the pedal is down, where the wheel is, and for how long.
             GameInput in;
