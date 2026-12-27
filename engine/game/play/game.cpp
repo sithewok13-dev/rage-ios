@@ -32,6 +32,7 @@ constexpr float kTriesAfterFall = 5, kTriesAtAll = 20;       // seconds of walki
 constexpr float kWedgeWide = 90, kTriesInGap = 8;            // the same for a gap hardly wider than himself. Guess
 constexpr float kSamePlace = 1200;        // two falls are not further apart than that
 constexpr float kSafeFall = 900;          // units per second
+constexpr float kAfterShot = 0.4f;        // seconds until one sprints again. Guess
 constexpr float kRegenDelay = 6, kRegenPerSecond = 6;
 constexpr int kFast = 60;                 // steps of the level in one of the game while a cinematic is passed over
 constexpr uint64_t kMusic = 1ull << 41, kLineSound = 1ull << 40;  // owners of sounds besides entities
@@ -183,7 +184,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     phase_ = Phase::Playing;
     ticks_ = 0, rest_ = 0, ahead_ = 1;
     rising(false, 1);
-    kicking_ = false;
+    kicking_ = sprints_ = false, sprintWait_ = 0;
     pitch_ = kick_ = kickYaw_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
     sinceHurt_ = sinceBack_ = 1e9f;
     fallen_ = deadlyPlace_ = inRow_ = 0, stirred_ = false, earlier_.clear();
@@ -808,7 +809,10 @@ void Game::movePlayer(const GameInput& in) {
     Vec3 wish = forwardFromAngles(yaw_, 0) * clampf(in.forward, -1, 1) + rightFromYaw(yaw_) * clampf(in.right, -1, 1);
     const float l = length(wish);
     if (l > 1) wish = wish * (1 / l);
-    const bool sprint = in.sprint && in.forward > 0.5f && !crouching_ && gun_.zoom() <= 0 && !gun_.reloading();
+    // One cannot fire and sprint at once. Firing wins, as on glass a full push of the stick is a sprint already.
+    sprintWait_ = in.fire || in.throwItem || in.melee ? kAfterShot : std::max(0.0f, sprintWait_ - kStep);
+    const bool sprint = in.sprint && in.forward > 0.5f && !crouching_ && gun_.zoom() <= 0 && !gun_.reloading() && sprintWait_ <= 0;
+    sprints_ = sprint;
     float speed = crouching_ ? kCrouchSpeed : sprint ? kSprintSpeed : kRunSpeed;
     speed *= 1 + (gun_.zoomMove() * (crouching_ ? gun_.def().zoomCrouch : 1) - 1) * gun_.zoom();
     wish_ = wish;

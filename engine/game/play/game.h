@@ -738,6 +738,8 @@ private:
     float quietFor_ = 0;  // for so long nobody has threatened and the hands have done nothing
     float lowered_ = 0, friendFor_ = 0, readyFor_ = 0;  // the hands; how long yet after he looked away; how long yet after they were used
     float walked_ = 0, sinceHurt_ = 1e9f, healing_ = 0, fallSpeed_ = 0;
+    float sprintWait_ = 0;     // who has just fired does not sprint
+    bool sprints_ = false;
     float hurtYaw_ = 0, hurt_ = 0, hitMark_ = 0, calmFor_ = 0;
     bool killMark_ = false;
     Senses senses_;

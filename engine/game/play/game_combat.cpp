@@ -1124,6 +1124,12 @@ void Game::animateHands(float dt) {
             for (const AnimEvent* e : eventsBetween(*list, handsPlayer_.previousFrame(), handsPlayer_.frame()))
                 if (starts(e->type, "ae_sound") && e->parameters.size() == 1) sound(e->parameters[0].second, playerEye(), uint64_t(world_->player()));
     const bool aimed = starts(handsAlias_, "zoom") && !starts(handsAlias_, "zoomshoot");
+    // Who sprints holds the gun down, if there is an animation of that.
+    const bool lowered = handsAlias_ == "rest_into" || (handsAlias_ == "rest" && !restClip_);
+    if (lowered && (!sprints_ || aim)) return playHands("rest_out", false, 0.1f);
+    if (sprints_ && !aim && !restClip_ && !gun_.def().melee && (handsAlias_ == "idle" || (handsAlias_ == "rest_into" && handsPlayer_.finished())) && handsHave("rest_into"))
+        return playHands(handsAlias_ == "idle" ? "rest_into" : "rest", handsAlias_ != "idle", 0.15f);
+    if (lowered) return;
     const bool action = handsAlias_ != "idle" && !handsRest() && !aimed;
     if (action && !handsPlayer_.finished() && handsPlayer_.clip()) return;
     // The pistol has a monocular for looking further, which has animations of its own.
