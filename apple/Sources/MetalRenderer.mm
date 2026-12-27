@@ -154,17 +154,22 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
                 built = built && p;
             }
     r->softEdgePipeline_ = pipeline(AlphaMode::Mask, false, false, true);
-    for (int mask = 0; mask < 2; ++mask) {
+    bool reflects = true;
+    for (int kind = 0; kind < 4; ++kind) {
         MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
-        d.vertexFunction = [lib newFunctionWithName:@"reflectVertex"];
-        d.fragmentFunction = function(@"reflectFragment", mask, true, false, false);
-        if (!d.vertexFunction || !d.fragmentFunction) continue;
+        d.vertexFunction = function(@"reflectVertex", false, true, kind & 1, false);
+        d.fragmentFunction = function(@"reflectFragment", kind & 2, true, false, false);
+        reflects = reflects && d.vertexFunction && d.fragmentFunction;
+        if (!reflects) break;
         d.rasterSampleCount = kSamples;
         d.depthAttachmentPixelFormat = kDepthFormat;
         d.colorAttachments[0].pixelFormat = kColorFormat;
         d.colorAttachments[1].pixelFormat = kBehindFormat;
-        r->reflectPipelines_[mask] = [device newRenderPipelineStateWithDescriptor:d error:&e];
+        r->reflectPipelines_[kind >> 1][kind & 1] = [device newRenderPipelineStateWithDescriptor:d error:&e];
+        reflects = reflects && r->reflectPipelines_[kind >> 1][kind & 1];
     }
+    if (!reflects)
+        for (auto& of : r->reflectPipelines_) of[0] = of[1] = nil;
     // Sprites, water and what fades.
     auto special = [&](id<MTLFunction> vertex, NSString* fragmentName, MTLBlendFactor source) -> id<MTLRenderPipelineState> {
         MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
@@ -812,9 +817,9 @@ struct MetalRenderer::Pass {
         const bool isVirtual = m.virtualTexture != kNone;
         const bool fades = m.alphaMode == AlphaMode::Blend && (m.softDepth > 0 || m.edgeFade) && !isVirtual && !skinned;
         const bool softEdge = m.softEdge && m.alphaMode == AlphaMode::Mask && !isVirtual && !skinned && r.softEdgePipeline_;
-        const bool reflects = m.reflects && isVirtual && !skinned && !feedback && !shine && m.alphaMode != AlphaMode::Blend && r.around_ &&
-                              r.reflectPipelines_[m.alphaMode == AlphaMode::Mask] && g.shinePools[g.streamer->poolOf(m.virtualTexture)];
-        id<MTLRenderPipelineState> wanted = reflects ? r.reflectPipelines_[m.alphaMode == AlphaMode::Mask] : feedback ? r.feedbackPipeline_ : shine ? r.shinePipelines_[isVirtual][skinned] : m.water > 0 ? r.waterPipeline_ : m.filter && m.alphaMode == AlphaMode::Blend && !isVirtual ? r.tintPipelines_[skinned] : fades ? r.fadePipelines_[r.twoPasses_] : softEdge ? r.softEdgePipeline_ : r.pipelines_[int(m.alphaMode)][isVirtual][skinned];
+        const bool reflects = m.reflects && isVirtual && !feedback && !shine && m.alphaMode != AlphaMode::Blend && r.around_ &&
+                              r.reflectPipelines_[0][0] && g.shinePools[g.streamer->poolOf(m.virtualTexture)];
+        id<MTLRenderPipelineState> wanted = reflects ? r.reflectPipelines_[m.alphaMode == AlphaMode::Mask][skinned] : feedback ? r.feedbackPipeline_ : shine ? r.shinePipelines_[isVirtual][skinned] : m.water > 0 ? r.waterPipeline_ : m.filter && m.alphaMode == AlphaMode::Blend && !isVirtual ? r.tintPipelines_[skinned] : fades ? r.fadePipelines_[r.twoPasses_] : softEdge ? r.softEdgePipeline_ : r.pipelines_[int(m.alphaMode)][isVirtual][skinned];
         if (wanted != pipeline) [enc setRenderPipelineState:pipeline = wanted];
         if (index != material) {
             material = index;
@@ -824,7 +829,7 @@ struct MetalRenderer::Pass {
             u.baseColor = v4(colorNow(m, r.time_)), u.virtualRect = v4(m.virtualRect);
             u.reflection = v4(screenColor(m.reflection), m.water);
             u.alphaCutoff = softEdge ? 0.02f : m.alphaCutoff, u.lit = m.unlit ? 0 : 1, u.twoSided = m.twoSided ? 1 : 0;
-            u.vertexScale = m.litByVertex ? kBakedScale : 1, u.glow = m.glow, u.sky = m.sky ? 1 : 0, u.nearFade = m.nearFade > 0 ? m.nearFade : 1e9f;
+            u.litByVertex = m.litByVertex ? 1 : 0, u.vertexScale = m.litByVertex ? kBakedScale : 1, u.glow = m.glow, u.sky = m.sky ? 1 : 0, u.nearFade = m.nearFade > 0 ? m.nearFade : 1e9f;
             u.softDepth = m.softDepth, u.edgeFade = m.edgeFade ? 1 : 0, u.textured = m.albedoTexture != kNone ? 1 : 0;
             u.shines = m.glare == Glare::Particle ? r.particlesShine_ : m.glare == Glare::Light ? 1 : 0, u.softEdge = softEdge ? 1 : 0;
             if (isVirtual) {
@@ -867,6 +872,7 @@ struct MetalRenderer::Pass {
     void draw(uint32_t firstIndex, uint32_t indexCount, size_t instance, size_t count) {
         const GpuScene::Range& at = g.meshes[mesh];
         [enc setVertexBufferOffset:instance * sizeof(InstanceUniforms) atIndex:BufferInstances];
+        if (!feedback) [enc setFragmentBufferOffset:instance * sizeof(InstanceUniforms) atIndex:BufferInstances];  // for reflectFragment
         [enc drawIndexedPrimitives:MTLPrimitiveTypeTriangle
                         indexCount:indexCount
                          indexType:at.indexType
@@ -920,6 +926,7 @@ struct MetalRenderer::Pass {
         [enc setVertexBuffer:slot.uniforms offset:uniforms * kUniformStride atIndex:BufferFrame];
         [enc setFragmentBuffer:slot.uniforms offset:uniforms * kUniformStride atIndex:BufferFrame];
         [enc setVertexBuffer:slot.instances offset:0 atIndex:BufferInstances];
+        [enc setFragmentBuffer:slot.instances offset:0 atIndex:BufferInstances];
         [enc setVertexBuffer:slot.joints offset:0 atIndex:BufferJoints];
         [enc setFragmentSamplerState:r.sampler_ atIndex:SamplerRepeat];
         [enc setFragmentSamplerState:r.pageSampler_ atIndex:SamplerPages];

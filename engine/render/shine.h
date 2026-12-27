@@ -25,8 +25,11 @@ int roughLevel(const Vec4& shine);
 // The surroundings in a direction of any length.
 Vec3 lookAround(const Surroundings& s, Vec3 direction, int rough);
 
-// What is added to the surface's colour before exposure. `ray`: from the eye to the surface.
+// What is added to the colour of a surface that is baked, before exposure. `ray`: from the eye to the surface.
 Vec3 reflection(const Environment& env, const Look& look, const Vec4& shine, Vec3 ray, Vec3 normal, Vec3 along, Vec3 up);
+// The same for what is not baked, which reflects as much as it is lit: this is added to its own colour before that is
+// multiplied by the light. `facing`: how it leans there.
+Vec3 reflectionOfLit(const Environment& env, const Look& look, const Vec4& shine, Vec3 ray, Vec3 facing);
 
 // The picture of a drop or splash of water, which shows what is around it: `slopes` and `mask` are RGBA of the same
 // size, the first packed as the game's maps of slopes are, the second with the shape in green. Drops are small and turn

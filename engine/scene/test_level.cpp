@@ -146,7 +146,7 @@ Surroundings panelSurroundings() {
 
 // ---- Geometry -------------------------------------------------------------------------------
 
-enum Mat : uint32_t { kFloor, kBrick, kPlaster, kConcrete, kChart, kCrate, kFence, kGlass, kLamp, kShaft, kGlow, kTint, kPanel, kMatCount };
+enum Mat : uint32_t { kFloor, kBrick, kPlaster, kConcrete, kChart, kCrate, kFence, kGlass, kLamp, kShaft, kGlow, kTint, kPanel, kPanelLit, kMatCount };
 
 struct Builder {
     struct Part {
@@ -376,6 +376,8 @@ Scene makeTestLevel() {
     tint.alphaMode = AlphaMode::Blend, tint.filter = true, tint.baseColor = {0.9f, 0.3f, 0.2f, 0.9f};
     Material& panel = mat(kPanel, "glazed tiles", kNone, true);
     panel.virtualTexture = 0, panel.reflects = true;
+    Material& panelLit = mat(kPanelLit, "glazed box", kNone, false);
+    panelLit.virtualTexture = 0, panelLit.reflects = true;
     s.virtualTextures.push_back(std::make_shared<PanelPages>());
     s.environment.around.push_back(panelSurroundings()), s.environment.look.around = 0;
     const float T = 0.3f;  // wall thickness
@@ -476,6 +478,10 @@ Scene makeTestLevel() {
     place({32, 20, 0}, 0.5f, {2, 1, 1});
     place({33.5f, 21.5f, 0}, 1.1f, {-1, 1, 1.5f});  // mirrored
     place({17, 20, 0}, 0.0f, {1, 1, 0.4f});         // low enough to step on
+
+    b.box(kPanelLit, {-0.5f, -0.5f, 0}, {0.5f, 0.5f, 1}, 63, 1, true);
+    const uint32_t glazed = b.endPart("glazed box", false);
+    s.instances.push_back({glazed, Mat4::translation({9.2f, 8.8f, 0}) * Mat4::rotationZ(0.5f) * Mat4::scale({0.8f, 0.8f, 1.3f})});
 
     s.spawn.position = {2, 5, 0.05f};
     finalize(s);

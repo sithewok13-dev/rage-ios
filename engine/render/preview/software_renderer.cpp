@@ -98,6 +98,8 @@ struct RasterTriangle {
     float softDepth;
     Glare glare;
     uint32_t thrown = kNone;  // of a ThrownDraw
+    const PlaceLight* light = nullptr;  // for what is lit pixel by pixel
+    float spread = 1;  // of what is in the hands, which has its own angle of view
 };
 
 DecodedTexture decode(const Texture& src) {
@@ -419,8 +421,9 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
 
     std::vector<RasterTriangle> tris;
     std::vector<ClipVertex> cv;
+    const bool somethingAround = p.quality.reflections && look.around < s.environment.around.size();
     auto addTriangle = [&](const ClipVertex in[3], float nearPlane, bool view, bool mirrored, bool twoSided, uint32_t material, Vec4 tint,
-                           const DecodedTexture* sprite, float softDepth, Glare glare) {
+                           const DecodedTexture* sprite, float softDepth, Glare glare, const PlaceLight* light = nullptr) {
         ClipVertex poly[4];
         // Clip against the near plane only (w >= near); the rest is handled by the bounds.
         int n = 0;
@@ -481,7 +484,8 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
             t.nearPlane = nearPlane;
             t.depthBase = view ? kViewModelDepth : 0;
             t.depthScale = view ? 1 - kViewModelDepth : split ? kViewModelDepth : 1;
-            t.sprite = sprite, t.softDepth = softDepth, t.glare = glare;
+            t.sprite = sprite, t.softDepth = softDepth, t.glare = glare, t.light = light;
+            if (view) t.spread = std::tan(p.dynamic->viewModelFovY * 0.5f) / std::tan(p.fovY * 0.5f);
             tris.push_back(t);
         }
     };
@@ -549,7 +553,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
             Vec3 n = mat.water > 0 ? transformPoint(model, at) : normalize(nm * normal);
             Vec3 lit{v.color[0] / 255.0f, v.color[1] / 255.0f, v.color[2] / 255.0f};
             if (mat.litByVertex) lit = lit * kBakedScale;
-            if (item.light && p.mode == ViewMode::Shaded) {
+            if (item.light && p.mode == ViewMode::Shaded && !(mat.reflects && somethingAround)) {
                 // Both sides of what is two-sided are lit as the one that is seen.
                 const bool away = mat.twoSided && dot(n, p.eye - transformPoint(model, at)) < 0;
                 lit = lit * item.light->on(away ? -n : n);
@@ -561,7 +565,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
         for (uint32_t i = 0; i < item.indexCount; i += 3) {
             ClipVertex in[3];
             for (int k = 0; k < 3; ++k) in[k] = shadeVertex(mesh.indices[item.firstIndex + i + uint32_t(k)]);
-            addTriangle(in, nearPlane, item.view, item.mirrored, mat.twoSided, item.material, item.tint, nullptr, mat.softDepth, mat.glare);
+            addTriangle(in, nearPlane, item.view, item.mirrored, mat.twoSided, item.material, item.tint, nullptr, mat.softDepth, mat.glare, mat.reflects ? item.light : nullptr);
         }
     }
     if (parts.size() == solidParts) addSprites(quads.decals), addThrown();
@@ -651,19 +655,21 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                             return float(((down ? u.dy : u.dx) - value * (down ? t.invW.dy : t.invW.dx)) * w);
                         };
                         const Vec2 dx{slope(t.attr[0], a[0], false), slope(t.attr[1], a[1], false)}, dy{slope(t.attr[0], a[0], true), slope(t.attr[1], a[1], true)};
-                        const bool reflects = mat.reflects && shaded && p.quality.reflections;
+                        const bool reflects = mat.reflects && shaded && somethingAround;
                         Vec4 how{0.5f, 0.5f, 0, 0};
                         Vec4 q = pages->sample(mat, {a[0], a[1]}, dx, dy, reflects ? &how : nullptr);
                         c = {c.x * q.x, c.y * q.y, c.z * q.z, c.w * q.w};
-                        if (reflects && how.w > 0) {
-                            const Vec3 ray = right * (float(px / W) * 2 - 1) + up * (1 - float(py / H) * 2) - back;
-                            const Vec3 toRight = ray * float(-t.invW.dx * w * w) + right * float(2 * w / W), below = ray * float(-t.invW.dy * w * w) - up * float(2 * w / H);
+                        if (reflects) {
+                            const Vec3 ray = (right * (float(px / W) * 2 - 1) + up * (1 - float(py / H) * 2)) * t.spread - back;
+                            const Vec3 toRight = ray * float(-t.invW.dx * w * w) + right * float(2 * w / W) * t.spread, below = ray * float(-t.invW.dy * w * w) - up * float(2 * w / H) * t.spread;
                             const Vec3 facing = normalize(Vec3{a[6], a[7], a[8]}) * t.flip;
-                            Vec3 u, v;
-                            if (alongTexture(facing, toRight, below, dx, dy, u, v)) {
-                                const Vec3 more = reflection(env, look, how, ray, facing, u, v);
-                                c.x += more.x, c.y += more.y, c.z += more.z;
-                            }
+                            Vec3 u, v, leans = facing;
+                            const bool lit = t.light || mat.litByVertex, known = alongTexture(facing, toRight, below, dx, dy, u, v);
+                            Vec3 more;
+                            if (known) leans = leaning(how, facing, u, v);
+                            if (known && how.w > 0) more = lit ? reflectionOfLit(env, look, how, ray, leans) : reflection(env, look, how, ray, facing, u, v);
+                            const Vec3 light = t.light ? t.light->on(leans) : Vec3{1, 1, 1};
+                            c.x = (c.x + more.x) * light.x, c.y = (c.y + more.y) * light.y, c.z = (c.z + more.z) * light.z;
                         }
                     } else if (tex) {
                         const auto& top = tex->levels[0];

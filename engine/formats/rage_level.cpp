@@ -268,7 +268,7 @@ private:
                 look.kind = SurfaceLook::Kind::Plain;
                 look.mapped = true;
                 look.mapping = decl.mapping;
-                look.material = pageMaterial(decl.pageFile, false, state.alphaTest, m.twoSided, state.blend == SurfaceBlend::Add);  // holograms, the shine on an eye
+                look.material = pageMaterial(decl.pageFile, false, state.alphaTest, m.twoSided, state.blend == SurfaceBlend::Add, state.blend != SurfaceBlend::Add);  // holograms, the shine on an eye
                 if (look.material == kNone) {
                     ++report_.missingTextures;
                     m.baseColor = {0.3f, 0.3f, 0.3f, 1};

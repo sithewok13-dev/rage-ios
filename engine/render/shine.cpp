@@ -51,15 +51,19 @@ Vec3 lookAround(const Surroundings& s, Vec3 d, int rough) {
     return lerp(lerp(texel(x0, y0), texel(x1, y0), at[0] - float(x0)), lerp(texel(x0, y1), texel(x1, y1), at[0] - float(x0)), at[1] - float(y0));
 }
 
-Vec3 reflection(const Environment& env, const Look& look, const Vec4& shine, Vec3 ray, Vec3 normal, Vec3 along, Vec3 up) {
-    const Vec3 n = leaning(shine, normal, along, up);
+Vec3 reflectionOfLit(const Environment& env, const Look& look, const Vec4& shine, Vec3 ray, Vec3 n) {
     const Vec3 d = ray - n * (2 * dot(ray, n));
     const int rough = roughLevel(shine);
     const auto of = [&](uint32_t i) { return i < env.around.size() ? lookAround(env.around[i], d, rough) : Vec3{}; };
     Vec3 light = of(look.around);
     if (look.aroundShare < 1 && look.aroundBefore != look.around) light = lerp(of(look.aroundBefore), light, look.aroundShare);
+    // The game has twice that, and light of half the strength: LightField::scale.
+    return light * shine.w;
+}
+
+Vec3 reflection(const Environment& env, const Look& look, const Vec4& shine, Vec3 ray, Vec3 normal, Vec3 along, Vec3 up) {
     // The level's exposure is not meant for it, but comes over everything later.
-    return light * (shine.w * 2 / std::max(look.exposure, 0.05f));
+    return reflectionOfLit(env, look, shine, ray, leaning(shine, normal, along, up)) * (2 / std::max(look.exposure, 0.05f));
 }
 
 std::vector<uint8_t> paintDrops(const Surroundings& s, const std::vector<uint8_t>& slopes, const std::vector<uint8_t>& mask) {

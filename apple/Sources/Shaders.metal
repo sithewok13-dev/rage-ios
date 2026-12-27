@@ -64,6 +64,27 @@ struct ScenePixel {
     float behind [[color(1)]];
 };
 
+// Three rows per joint; see DynamicFrame in scene.h.
+static void pose(const device SkinData& skin, const device float4* joints, thread float4& p, thread float3& n) {
+    float4 r0(0.0f), r1(0.0f), r2(0.0f);
+    const uchar4 joint = skin.joints;
+    const float4 weight = float4(uchar4(skin.weights)) / 255.0f;
+    for (uint i = 0; i < 4; ++i) {
+        const device float4* m = joints + joint[i] * 3;
+        if (weight[i] == 0) continue;
+        r0 += m[0] * weight[i], r1 += m[1] * weight[i], r2 += m[2] * weight[i];
+    }
+    p = float4(dot(r0, p), dot(r1, p), dot(r2, p), 1);
+    n = float3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n));
+}
+
+// PlaceLight::on() in engine/scene/light_field.h.
+static float3 lightOn(float3 n, const device InstanceUniforms& inst, float3 toSun) {
+    const float3 light = inst.light[n.x < 0 ? 1 : 0].xyz * abs(n.x) + inst.light[n.y < 0 ? 3 : 2].xyz * abs(n.y) +
+                         inst.light[n.z < 0 ? 5 : 4].xyz * abs(n.z);
+    return light + float3(inst.normal0.w, inst.normal1.w, inst.normal2.w) * max(0.0f, dot(n, toSun) - 0.2f);
+}
+
 vertex Varyings sceneVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
                             const device VertexData* vertices [[buffer(BufferVertices)]],
                             constant FrameUniforms& frame [[buffer(BufferFrame)]],
@@ -75,19 +96,7 @@ vertex Varyings sceneVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
     const device InstanceUniforms& inst = instances[iid];
     float4 p = float4(float3(v.position), 1);
     float3 n = float3(char4(v.normal).xyz);
-    if (skinned) {
-        // Three rows per joint; see DynamicFrame in scene.h.
-        float4 r0(0.0f), r1(0.0f), r2(0.0f);
-        const uchar4 joint = skin[vid].joints;
-        const float4 weight = float4(uchar4(skin[vid].weights)) / 255.0f;
-        for (uint i = 0; i < 4; ++i) {
-            const device float4* m = joints + (inst.firstJoint + joint[i]) * 3;
-            if (weight[i] == 0) continue;
-            r0 += m[0] * weight[i], r1 += m[1] * weight[i], r2 += m[2] * weight[i];
-        }
-        p = float4(dot(r0, p), dot(r1, p), dot(r2, p), 1);
-        n = float3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n));
-    }
+    if (skinned) pose(skin[vid], joints + inst.firstJoint * 3, p, n);
     Varyings out;
     float4 at = inst.model * p;
     out.position = frame.viewProjection * at;
@@ -96,13 +105,9 @@ vertex Varyings sceneVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
     float4 color = float4(uchar4(v.color)) / 255.0f * inst.tint;
     color.rgb *= mat.vertexScale;
     if (mat.lit > 0.5f) {
-        // PlaceLight::on() in engine/scene/light_field.h.
         n = normalize(inst.normal0.xyz * n.x + inst.normal1.xyz * n.y + inst.normal2.xyz * n.z);
         if (mat.twoSided > 0.5f && dot(n, frame.eye.xyz - at.xyz) < 0) n = -n;
-        float3 light = inst.light[n.x < 0 ? 1 : 0].xyz * abs(n.x) + inst.light[n.y < 0 ? 3 : 2].xyz * abs(n.y) +
-                       inst.light[n.z < 0 ? 5 : 4].xyz * abs(n.z);
-        light += float3(inst.normal0.w, inst.normal1.w, inst.normal2.w) * max(0.0f, dot(n, frame.toSun.xyz) - 0.2f);
-        color.rgb *= light;
+        color.rgb *= lightOn(n, inst, frame.toSun.xyz);
     }
     out.color = half4(color);
     return out;
@@ -183,7 +188,9 @@ fragment ScenePixel sceneFragment(Varyings in [[stage_in]],
     return {c, in.depth};
 }
 
-// ---- Floors and walls that reflect: engine/render/shine.h ------------------------------------------
+// ---- What reflects: engine/render/shine.h -----------------------------------------------------------
+//
+// Also lights what is not baked pixel by pixel, by how the surface leans there.
 
 struct ReflectVaryings {
     float4 position [[position]];
@@ -191,18 +198,24 @@ struct ReflectVaryings {
     half4 color;
     float depth;
     float3 normal, ray;  // from the eye
+    uint instance [[flat]];
 };
 
 vertex ReflectVaryings reflectVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
                                      const device VertexData* vertices [[buffer(BufferVertices)]],
                                      constant FrameUniforms& frame [[buffer(BufferFrame)]],
                                      const device InstanceUniforms* instances [[buffer(BufferInstances)]],
-                                     constant MaterialUniforms& mat [[buffer(BufferMaterial)]]) {
+                                     constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                                     const device SkinData* skin [[buffer(BufferSkin), function_constant(skinned)]],
+                                     const device float4* joints [[buffer(BufferJoints), function_constant(skinned)]]) {
     const device VertexData& v = vertices[vid];
     const device InstanceUniforms& inst = instances[iid];
-    const float4 at = inst.model * float4(float3(v.position), 1);
-    const float3 n = float3(char4(v.normal).xyz);
+    float4 p = float4(float3(v.position), 1);
+    float3 n = float3(char4(v.normal).xyz);
+    if (skinned) pose(skin[vid], joints + inst.firstJoint * 3, p, n);
+    const float4 at = inst.model * p;
     ReflectVaryings out;
+    out.instance = iid;
     out.position = frame.viewProjection * at;
     out.depth = out.position.w;
     out.uv = float2(v.uv);
@@ -214,9 +227,10 @@ vertex ReflectVaryings reflectVertex(uint vid [[vertex_id]], uint iid [[instance
     return out;
 }
 
-fragment ScenePixel reflectFragment(ReflectVaryings in [[stage_in]],
+fragment ScenePixel reflectFragment(ReflectVaryings in [[stage_in]], bool front [[front_facing]],
                                     constant FrameUniforms& frame [[buffer(BufferFrame)]],
                                     constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                                    const device InstanceUniforms* instances [[buffer(BufferInstances)]],
                                     texture2d<uint> table [[texture(TexturePageTable)]],
                                     texture2d_array<half> pool [[texture(TexturePagePool)]],
                                     texture2d_array<half> shines [[texture(TextureShine)]],
@@ -232,24 +246,30 @@ fragment ScenePixel reflectFragment(ReflectVaryings in [[stage_in]],
         c = pool.sample(pages, p.at, p.layer, gradient2d(p.dx, p.dy));
         shine = shines.sample(pages, p.at, p.layer, gradient2d(p.dx, p.dy));
     }
-    c *= half4(mat.baseColor) * in.color;
-    if (alphaMask && c.a < half(mat.alphaCutoff)) discard_fragment();
+    c *= half4(mat.baseColor);
+    if (alphaMask && c.a * in.color.a < half(mat.alphaCutoff)) discard_fragment();
     // alongTexture() and leaning()
     float3 n = normalize(in.normal);
-    if (dot(n, in.ray) > 0) n = -n;
+    if (!front) n = -n;
     const float turn = uvRight.x * uvBelow.y - uvBelow.x * uvRight.y, way = turn < 0 ? -1.0f : 1.0f;
     float3 along = (right * uvBelow.y - below * uvRight.y) * way, up = (below * uvRight.x - right * uvBelow.x) * way;
     along -= n * dot(along, n), up -= n * dot(up, n);
     const float a = length_squared(along), b = length_squared(up);
-    if (shine.a > 0 && a > 0 && b > 0) {
+    half3 more = half3(0.0h);
+    if (a > 0 && b > 0) {
         const float2 lean = float2(shine.rg) * 2 - 256.0f / 255;
         const float3 facing = along * (lean.x / sqrt(a)) + up * (lean.y / sqrt(b)) + n * sqrt(max(0.0f, 1 - length_squared(lean)));
         const float3 d = in.ray - facing * (2 * dot(in.ray, facing));
+        n = facing;
         const float rough = floor(clamp((1 - float(shine.b)) * 4, 0.0f, 3.0f));
         half3 light = around.sample(cube, d, level(max(rough - frame.around.x, 0.0f))).rgb;
         if (frame.around.z < 1) light = mix(before.sample(cube, d, level(max(rough - frame.around.y, 0.0f))).rgb, light, half(frame.around.z));
-        c.rgb += light * (shine.a * 2 / half(max(frame.fogColor.w, 0.05f)));
+        more = light * shine.a;
     }
+    // reflectionOfLit() and reflection()
+    if (mat.lit > 0.5f) c.rgb = (c.rgb + more) * in.color.rgb * half3(lightOn(n, instances[in.instance], frame.toSun.xyz));
+    else if (mat.litByVertex > 0.5f) c.rgb = (c.rgb + more) * in.color.rgb;
+    else c.rgb = c.rgb * in.color.rgb + more * (2 / half(max(frame.fogColor.w, 0.05f)));
     c.rgb = finishColor(c.rgb, in.depth, 0, 0, frame);
     c.a = 1;
     return {c, in.depth};

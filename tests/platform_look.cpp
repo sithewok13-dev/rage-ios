@@ -678,6 +678,7 @@ TEST(surfaces_reflect_what_is_around) {
     CHECK(reflection(env, look, flat, {0, 0, -1}, {0, 0, 1}, {1, 0, 0}, {0, 1, 0}).x == 0);
     look.around = 0, look.exposure = 2;
     CHECK_NEAR(reflection(env, look, flat, {0, 0, -5}, {0, 0, 1}, {1, 0, 0}, {0, 1, 0}).x, 160 / 255.0f / 2, 1e-5f);
+    CHECK_NEAR(reflectionOfLit(env, look, flat, {0, 0, -5}, {0, 0, 1}).x, 160 / 255.0f / 2, 1e-5f);  // whatever the exposure
     look.aroundShare = 0.25f;
     CHECK_NEAR(reflection(env, look, flat, {0, 0, -5}, {0, 0, 1}, {1, 0, 0}, {0, 1, 0}).x, 160 / 255.0f / 8, 1e-5f);
 }
@@ -694,7 +695,7 @@ TEST(drops_of_water_show_what_is_around_them) {
 }
 
 TEST(the_panel_of_the_test_level_reflects) {
-    const Scene s = makeTestLevel();
+    Scene s = makeTestLevel();
     RenderParams p;
     p.width = 64, p.height = 48, p.supersample = 1;
     p.eye = {9.5f, 7.5f, 1.9f};
@@ -705,4 +706,13 @@ TEST(the_panel_of_the_test_level_reflects) {
     size_t brighter = 0, darker = 0;
     for (size_t i = 0; i < with.rgba.size(); ++i) brighter += with.rgba[i] > without.rgba[i] + 8, darker += with.rgba[i] < without.rgba[i];
     CHECK(brighter > with.rgba.size() / 4 && darker == 0);
+    // The box beside it is lit by how its tiles lean: with nothing to reflect some places get darker and others brighter.
+    for (uint8_t& v : s.environment.around[0].rgba) v = 0;
+    p.eye = {9.2f, 7, 1.2f}, p.view = viewFromAngles(p.eye, radians(90), radians(-10));
+    const Image plain = renderSoftware(s, p);
+    p.quality.reflections = true;
+    const Image leaning = renderSoftware(s, p);
+    size_t up = 0, down = 0;
+    for (size_t i = 0; i < plain.rgba.size(); ++i) up += leaning.rgba[i] > plain.rgba[i] + 4, down += leaning.rgba[i] + 4 < plain.rgba[i];
+    CHECK(up > 500 && down > 20);
 }

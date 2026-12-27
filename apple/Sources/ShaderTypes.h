@@ -60,6 +60,8 @@ struct MaterialUniforms {
     float shines;                // how much of its light goes into the glare around it: Material::glare
     float softEdge;              // Material::softEdge
     float shift[2];              // added to texture coordinates
+    float litByVertex;           // Material::litByVertex: the vertex colour is the light
+    float pad[3];
 };
 
 // rage::ScreenEffects

@@ -206,13 +206,13 @@ private:
     id<MTLDevice> device_;
     id<MTLCommandQueue> queue_, uploadQueue_;
     id<MTLRenderPipelineState> pipelines_[3][2][2];  // by AlphaMode, virtual texture, skin
-    id<MTLRenderPipelineState> reflectPipelines_[2];  // Opaque and Mask; nil: nothing reflects
+    id<MTLRenderPipelineState> reflectPipelines_[2][2];  // Opaque and Mask, skinned; all nil: nothing reflects
     id<MTLTexture> around_, aroundBefore_;            // what is reflected in this frame; nil: nothing
     id<MTLRenderPipelineState> softEdgePipeline_;    // Material::softEdge; nil: cut hard
     id<MTLRenderPipelineState> feedbackPipeline_, spritePipeline_, filterPipeline_, waterPipeline_, tintPipelines_[2];  // the last by skin
     id<MTLRenderPipelineState> fadePipelines_[2], glowPipelines_[2];  // for one pass, for two
     id<MTLRenderPipelineState> thrownPipelines_[2];  // the same; without them such lights are not drawn
-    std::vector<ThrownDraw> thrown_;  // in this frame
+    std::vector<rage::ThrownDraw> thrown_;  // in this frame
     id<MTLDepthStencilState> depthWrite_, depthTest_, depthBefore_;
     id<MTLSamplerState> sampler_, pageSampler_;
     id<MTLTexture> white_, effects_, behind_;
