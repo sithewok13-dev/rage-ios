@@ -58,6 +58,15 @@ TEST(the_way_follows_the_road) {
     for (const DynamicInstance& i : f.world) CHECK(i.transform.at(2, 3) > 3 && i.transform.at(1, 3) > 200);
 }
 
+// He stands on a bridge with something beside him; the only other road starts far away on the other side.
+TEST(a_thing_beside_a_bridge_does_not_send_him_across_the_ravine) {
+    RoadNetwork n;
+    n.build({{"road", {{{-1100, 0, 0}}, {{-1700, 0, 0}}, {{-1700, -900, 0}}, {{-4000, -900, 0}}, {{-4000, 100, 0}}, {{-4000, 700, 0}}}}});
+    WayGuide g;
+    g.plan(n, NavMesh(), {0, 0, 0}, {-4000, 700, 0}, false, flat, {}, {{{-600, -400, -20}, {-500, 1, 60}}});
+    CHECK(g.known() && g.length() > 6000);
+}
+
 TEST(a_driver_is_told_where_the_path_begins) {
     RoadNetwork n;
     n.build({{"road", {{{0, 0, 0}}, {{5000, 0, 0}}, {{10000, 0, 0}}}}, {"path", {{{5000, 0, 0}}, {{5000, 6000, 900}}}, true}});
