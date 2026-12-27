@@ -740,6 +740,9 @@ private:
     float walked_ = 0, sinceHurt_ = 1e9f, healing_ = 0, fallSpeed_ = 0;
     float sprintWait_ = 0;     // who has just fired does not sprint
     bool sprints_ = false;
+    enum class Gait : uint8_t { Run, Sprint, Slow, Crouch, Landing, Count };
+    std::string stepTables_[size_t(Gait::Count)];
+    void footstep(Gait gait);
     float hurtYaw_ = 0, hurt_ = 0, hitMark_ = 0, calmFor_ = 0;
     bool killMark_ = false;
     Senses senses_;

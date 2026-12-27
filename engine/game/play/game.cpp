@@ -176,6 +176,8 @@ bool Game::start(const GameOptions& options, std::string& error) {
     standEye_ = std::min(kStandHeight - 2, float(body.vector("actorConstants.perception.eyeOffset", {0, 0, 86}).z));
     crouchEye_ = std::max(kCrouchHeight - 8, float(body.vector("actorConstants.perception.crouchedEyeOffset", {0, 0, 32}).z));
     stepSound_ = body.text("actorConstants.actorSounds.sndFootsteps");
+    static const char* const kGaits[] = {"", "_Sprint", "_SlowWalk", "_CrouchWalk", "_Landing"};
+    for (size_t i = 0; i < size_t(Gait::Count); ++i) stepTables_[i] = lowerName(body.text(std::string("actorConstants.footstepEffectTable") + kGaits[i]));
     senses_.begin(*assets_.decls, assets_.senses, body.text("playerProps")), hurts_.clear();
     tuning_ = MotionTuning();
     tuning_.capsule.radius = kRadius, tuning_.capsule.height = kStandHeight;
@@ -832,7 +834,7 @@ void Game::movePlayer(const GameInput& in) {
     const float moves = motion_.grounded ? clampf(length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed, 0, 1) : 0;
     handsMove_ += (moves - handsMove_) * std::min(1.0f, kStep * 8);
     if (motion_.grounded) {
-        if (wasInAir && fallSpeed_ > 250) sound(stepSound_, motion_.feet);
+        if (wasInAir && fallSpeed_ > 250) footstep(Gait::Landing);
         if (fallSpeed_ > kSafeFall) world_->damage(world_->player(), (fallSpeed_ - kSafeFall) * 0.15f, kNoEntity);
         fallSpeed_ = 0;
         if (wasInAir && fall_.top - motion_.feet.z > kDeepFall) {
@@ -845,7 +847,7 @@ void Game::movePlayer(const GameInput& in) {
         stride_ = std::fmod(stride_ + length(v) * kStep / (crouching_ ? 60 : 82), 2.0f);
         if (walked_ > (crouching_ ? 60 : 82)) {
             walked_ = 0;
-            if (!crouching_) sound(stepSound_, motion_.feet);
+            footstep(crouching_ ? Gait::Crouch : sprints_ ? Gait::Sprint : length(v) < 0.5f * kRunSpeed ? Gait::Slow : Gait::Run);
         }
     }
     tendHealth(in);
@@ -930,6 +932,18 @@ bool Game::climb(const GameInput& in, Vec3 wish) {
     }
     if (!above) onEdge_ = 0;
     return false;
+}
+
+void Game::footstep(Gait gait) {
+    const std::string& table = stepTables_[size_t(gait)];
+    std::string step = gait == Gait::Crouch ? std::string() : stepSound_;
+    TraceHit ground;
+    if (!table.empty() && solids_->trace(motion_.feet + Vec3{0, 0, 24}, motion_.feet - Vec3{0, 0, 24}, kContentsSolid, ground)) {
+        std::vector<ImpactLook>& all = impacts_[table];
+        if (all.empty()) all = impactLooks(*assets_.decls, table);
+        if (const size_t kind = ground.surfaceType < all.size() ? ground.surfaceType : 0; !all[kind].sound.empty()) step = all[kind].sound;
+    }
+    if (!step.empty()) sound(step, motion_.feet);
 }
 
 void Game::tendHealth(const GameInput& in) {
