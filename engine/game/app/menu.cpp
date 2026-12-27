@@ -142,7 +142,9 @@ void Menu::build() {
             add(opens("Saved games", MenuPage::Slots));
         }
         if (!facts_.levels.empty()) add(opens("Choose a level", MenuPage::Levels));
-        else add(action("Add your game files", Do::CheckFiles, "How to get them onto this device"));
+        if (facts_.placesMissing > 0 && (!facts_.campaign || facts_.canSave))
+            add(action("Copy more of the game", Do::CopyMore, (facts_.placesMissing == 1 ? "One place is" : std::to_string(facts_.placesMissing) + " places are") + " not on this device yet"));
+        if (facts_.levels.empty()) add(action("Add your game files", Do::CheckFiles, "How to get them onto this device"));
         if (!facts_.feats.empty()) {
             const auto done = std::count_if(facts_.feats.begin(), facts_.feats.end(), [](const MenuFacts::Feat& f) { return f.done; });
             MenuRow r = opens("Achievements", MenuPage::Achievements);

@@ -149,7 +149,7 @@ static NSString* text(const std::string& s) {
     return l;
 }
 
-// What a new player should know, on the left under the top, where no thumb is. A message needs the room for itself.
+// What a new player should know, under the top on the side of the stick, where no thumb is. A message needs the room for itself.
 - (void)showHint:(const HudState&)hud {
     const std::string& said = _usingPad ? hud.hintPad : hud.hintTouch;
     _hint.hidden = said.empty() || hud.offer || hud.film || hud.dead || !hud.title.empty() || !hud.text.empty();
@@ -162,9 +162,15 @@ static NSString* text(const std::string& s) {
     const CGFloat high = std::ceil([_hintText sizeThatFits:CGSizeMake(width - 24, CGFLOAT_MAX)].height);
     _hintTitle.frame = CGRectMake(12, 8, width - 24, 20);
     _hintText.frame = CGRectMake(12, top, width - 24, high);
-    _hint.frame = CGRectMake(CGRectGetMinX(b) + 14, CGRectGetMinY(b) + 58, width, top + high + 9);
+    _hint.frame = CGRectMake(_leftHanded ? CGRectGetMaxX(b) - 14 - width : CGRectGetMinX(b) + 14, CGRectGetMinY(b) + 58, width, top + high + 9);
     // Heard as well by who has the screen read out.
     UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, _hintText.text);
+}
+
+- (void)setLeftHanded:(BOOL)on {
+    if (on == _leftHanded) return;
+    _leftHanded = on;
+    _hintFor = CGSizeZero;
 }
 
 - (void)keepBetween:(CGFloat)from and:(CGFloat)to {

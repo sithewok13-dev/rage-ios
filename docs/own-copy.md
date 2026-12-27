@@ -57,9 +57,12 @@ from a computer or a drive.
    drives at the USB-C socket and shared folders, then the sizes, a question, and the copy with what is done and how long it
    still takes. It can be stopped, and goes on later from the file it was at, also after the app ended. Written; the check in
    the simulator opens the picker and copies a made-up game of a few bytes. Not tried yet: a real drive, a shared folder,
-   gigabytes, and leaving the app in the middle of it.
-3. On the same panel, only the first part of the world to begin with (9.6 GB), the rest later: where a level's file is
-   missing, the app names it and offers to choose the folder again.
+   gigabytes, and leaving the app in the middle of it. The time that is told beforehand comes from reading the folder for a
+   second; the check knows a full device, a wrong folder, and a copy that broke off and goes on (`first_start.h` has the texts).
+3. On the same panel, only the first part of the world to begin with (9.3 GB), the rest later: "Copy more of the game" in the
+   menu, or where the story leads to a place that is not there yet. The first part includes the race that the story asks for,
+   which is kept with the tracks. As long as the way to the second part of the world is closed (`Campaign::finished`), the
+   first part is what the app recommends.
 4. Say which edition it is. Other editions may have other patches or languages; the tool lists what it finds, but only the
    one above has been looked at.
 

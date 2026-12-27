@@ -21,6 +21,7 @@ std::shared_ptr<const ScreenVideo> film(std::vector<int> greys) {
 struct Cinema : Rig {
     Cinema() {
         assets.screens[0] = 7, assets.screens[1] = 3;
+        assets.screenPlaces = {{0, {0, 0, 0}, 1e9f}, {1, {0, 0, 0}, 1e9f}};
         assets.screenFilms["video/first.vd5"] = film({-341, 0});
         assets.screenFilms["video/second.vd5"] = film({338});
         CHECK(start(entity("a", "idTarget_PlayVideo", "startOn = true; videoFile = \"video/first.vd5\";\n") + entity("b", "idTarget_PlayVideo", "videoFile = \"video/second.vd5\";\n") +
@@ -65,4 +66,22 @@ TEST(another_film_takes_the_screen) {
     r.run(0.1);
     CHECK(r.grey(7) == 254 || r.grey(7) == 255);
     CHECK(r.grey(3) >= 0);
+}
+
+TEST(no_pictures_are_made_for_a_screen_out_of_sight) {
+    Cinema r;
+    const GameView v = r.game->view();
+    const auto put = [&](float yaw, float far) { r.assets.screenPlaces = {{0, v.eye + Vec3{std::cos(v.yaw + yaw) * far, std::sin(v.yaw + yaw) * far, 0}, 20}}; };
+    put(kPi, 300);
+    CHECK(r.grey(7) == -1);  // behind
+    put(0, 30000);
+    CHECK(r.grey(7) == -1);  // a dot
+    put(0.6f, 300);
+    CHECK(r.grey(7) == 0);
+    put(kPi, 300);
+    r.run(0.12);
+    CHECK(r.grey(7) == 0);  // what it showed last
+    put(0, 300);
+    CHECK(r.grey(7) == 128);  // where the film has come to
+    CHECK(r.grey(3) == -1);   // hangs nowhere
 }
