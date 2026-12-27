@@ -108,6 +108,8 @@ public:
     bool wedged() const { return room({centre_, rotation_}) == Room::None; }  // that is when makeRoom() looks for a place, which may take long
     // Looks for that place beforehand, a few at a time, so that makeRoom() need not take long. Good for where it stands now.
     void lookAround(int places);
+    bool looked() const { return around_.on && around_.done; }
+    bool gotStuckAt(Vec3 at) const { return isBad(at); }  // lately
     void beginHere() { start_ = {centre_, rotation_}, safe_.clear(); }  // forgets where it was before
     // Turns it on the spot about that way, if it fits and has room ahead then.
     bool face(float yaw);

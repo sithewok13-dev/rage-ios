@@ -301,7 +301,7 @@ bool Vehicle::freeNear(Safe& out, float least) const {
 }
 
 void Vehicle::lookAround(int places) {
-    if (!around_.on || length(around_.from - middle()) > 1) around_ = {}, around_.from = middle(), around_.on = true;
+    if (!around_.on || length(around_.from - middle()) > 40) around_ = {}, around_.from = middle(), around_.on = true;
     search(around_, places);
 }
 
