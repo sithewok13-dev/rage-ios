@@ -39,6 +39,19 @@ std::string findInstallation(const std::string& folder);
 // are in the result.
 bool readInstallation(const std::string& root, const InstallationChoice& choice, Installation& out, std::string& error);
 
+// The beginning of the story: the first part of the world, and the race that has to be won in it. All of a game that has
+// no such part.
+bool readFirstPart(const std::string& root, const std::string& language, Installation& out, std::string& error);
+
+// Somebody chose a folder inside the game, as "base", instead of the one that holds it.
+bool isInsideInstallation(const std::string& folder);
+
+// How fast the folder is, in bytes a second: reads for about `seconds`. 0 if there is too little to tell.
+double readSpeed(const std::string& root, const Installation& what, double seconds);
+
+// Throws away what an interrupted copy left of the file it was at.
+void removeUnfinished(const std::string& outDir);
+
 // Copies them below `outDir`. A file appears under its name once it is complete, and one that is there with the right
 // size is left alone, so an interrupted run can be repeated. `progress` gets the share done, and stops it by false.
 bool copyInstallation(const std::string& root, const Installation& what, const std::string& outDir, std::string& error,

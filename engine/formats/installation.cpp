@@ -1,11 +1,16 @@
 #include "engine/formats/installation.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <map>
 #include <memory>
 #include <system_error>
+
+#ifdef __APPLE__
+#include <fcntl.h>
+#endif
 
 #include "engine/formats/resources.h"
 
@@ -148,6 +153,52 @@ bool readInstallation(const std::string& root, const InstallationChoice& choice,
         out.files.push_back(std::move(f));
     }
     return true;
+}
+
+bool readFirstPart(const std::string& root, const std::string& language, Installation& out, std::string& error) {
+    // Only what the race of the first town needs is among the tracks.
+    if (readInstallation(root, {language, {"wasteland1/", "tracks/"}}, out, error)) return true;
+    if (readInstallation(root, {language, {"wasteland1/"}}, out, error)) return true;
+    return readInstallation(root, {language, {}}, out, error);
+}
+
+bool isInsideInstallation(const std::string& folder) {
+    std::error_code ec;
+    if (fs::is_regular_file(fs::path(folder) / "gameresources.resources", ec)) return true;
+    for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+        if (endsWith(lowered(it->path().filename().string()), ".pages")) return true;
+    return false;
+}
+
+double readSpeed(const std::string& root, const Installation& what, double seconds) {
+    const auto largest = std::max_element(what.files.begin(), what.files.end(), [](const auto& a, const auto& b) { return a.size < b.size; });
+    if (largest == what.files.end() || largest->size < (16u << 20)) return 0;
+    File in(std::fopen((fs::path(root) / largest->path).string().c_str(), "rb"));
+    if (!in) return 0;
+#ifdef __APPLE__
+    fcntl(fileno(in.get()), F_NOCACHE, 1);  // or a second look would find it in memory
+#endif
+    std::vector<uint8_t> piece(1 << 20);
+    if (std::fread(piece.data(), 1, piece.size(), in.get()) != piece.size()) return 0;  // a drive may have to wake up
+    const auto begun = std::chrono::steady_clock::now();
+    double read = 0, took = 0;
+    while (took < seconds) {
+        const size_t n = std::fread(piece.data(), 1, piece.size(), in.get());
+        read += double(n);
+        took = std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count();
+        if (n != piece.size()) break;
+    }
+    return took > 0 && read > 0 ? read / took : 0;
+}
+
+void removeUnfinished(const std::string& outDir) {
+    std::error_code ec;
+    std::vector<fs::path> left;
+    for (fs::recursive_directory_iterator it(outDir, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec))
+        if (endsWith(it->path().filename().string(), ".pages.part") || endsWith(it->path().filename().string(), ".resources.part") ||
+            endsWith(it->path().filename().string(), ".streamed.part") || endsWith(it->path().filename().string(), ".patch.part"))
+            left.push_back(it->path());
+    for (const fs::path& p : left) fs::remove(p, ec);
 }
 
 bool copyInstallation(const std::string& root, const Installation& what, const std::string& outDir, std::string& error, const std::function<bool(float)>& progress) {
