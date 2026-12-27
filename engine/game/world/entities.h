@@ -22,8 +22,9 @@ public:
     bool idle() const override { return !armed_ || spent_; }
     // Doctor Kvasir has one trigger for each of his visitor's errands, and their scenes are in layers. That it works
     // again only then is a guess.
-    void cameBack(World&, Entity&, bool newTargets) override {
-        if (newTargets) spent_ = false;
+    // And one that only asks how far the story is may have been crossed too early in the visit before.
+    void cameBack(World& world, Entity& self, bool newTargets) override {
+        if (newTargets || onlyAsks(world, self)) spent_ = false;
     }
 
 protected:
@@ -34,6 +35,7 @@ protected:
 
 private:
     bool accepts(const World& world, const Entity& who) const;
+    static bool onlyAsks(World& world, const Entity& self);
 
     bool armed_ = true, once_ = true, spent_ = false;
     bool byPlayer_ = true, byAi_ = false, byAnyVehicle_ = false, byPlayerVehicle_ = false;

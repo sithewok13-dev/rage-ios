@@ -184,6 +184,25 @@ TEST(a_garage_lets_out_but_not_who_just_came) {
     CHECK(r.count(Type::LevelTransition, "game/out") == 1);
 }
 
+// Crossed before the story was that far: on the next visit it asks again. One that sets off anything else stays used up.
+TEST(a_trigger_that_only_asks_works_again_on_the_next_visit) {
+    const std::string level = entity("hatch", "idTrigger", at(0, 0, 0) + kBox + targets({"ask"})) + entity("ask", "idTarget_TestPlayerState", targets({"way"})) + counter("way") +
+                              entity("other", "idTrigger", at(1000, 0, 0) + kBox + targets({"bang"})) + counter("bang");
+    Rig r;
+    CHECK(r.load(level));
+    r.world.spawnPlayer();
+    for (const int visit : {0, 1}) {
+        for (float x : {0.f, 1000.f, 3000.f, 0.f, 3000.f}) r.put(x), r.steps(5);
+        r.take();
+        CHECK(r.count(Type::ScriptCall, "way") == 1 && r.count(Type::ScriptCall, "bang") == (visit ? 0 : 1));
+        const std::vector<uint8_t> state = r.world.saveState();
+        WorldOptions o;
+        o.state = &state;
+        CHECK(r.load(level, o));
+        r.world.spawnPlayer();
+    }
+}
+
 TEST(a_gate_asks_again_on_the_next_visit) {
     const std::string level = entity("ask", "idTarget_TestPlayerState", targets({"way"})) + counter("way");
     Rig r;

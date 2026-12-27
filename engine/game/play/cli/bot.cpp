@@ -66,7 +66,10 @@ bool Bot::rearm(GameInput& in) {
     }
     const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
     for (size_t i = 0; i < all.size(); ++i) {
-        if (all[i].clip + (all[i].ammo.empty() ? 0 : game_.inventory().count(all[i].ammo)) <= 0) continue;
+        int rounds = all[i].clip + (all[i].ammo.empty() ? 0 : game_.inventory().count(all[i].ammo));
+        if (WeaponDef d; rounds <= 0 && readWeapon(*game_.assets().decls, all[i].name, d))  // one that has other rounds is not empty
+            for (const WeaponDef::Load& l : d.loads) rounds += game_.inventory().count(l.ammo);
+        if (rounds <= 0) continue;
         if (change_ <= 0) in.weapon = int(i), change_ = 1.5f;
         return true;
     }
@@ -507,6 +510,15 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
     if (able && fight && hides(in)) return keepOut(in, hot), in;
     // Without rounds it is better to keep going.
     Bandit* enemy = fight && hud.clip + hud.reserve > 0 ? nearest(true) : nullptr;
+    // With nothing left to fire it hits whoever stands before it.
+    if (const Bandit* close = able && fight && !enemy && hud.clip + hud.reserve <= 0 ? nearest(true) : nullptr; close && length(close->feet() - feet) < 95) {
+        const Vec3 d = close->chest() - game_.playerEye();
+        turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 6);
+        in.forward = flat(d) > 50 ? 1.0f : 0.0f;
+        if (trigger_ <= 0 && std::fabs(in.yaw) < 0.1f) in.melee = true, trigger_ = 0.6f;
+        path_.points.clear();
+        return in;
+    }
     gunFor_ = gunFor_ > 3 ? (gunFor_ > 23 ? 0 : gunFor_ + kStep) : gunFor_;
     const Target* gun = able && gunFor_ <= 3 && fight && !enemy && hud.clip + hud.reserve > 0 ? this->gun() : nullptr;
     if (enemy || gun) {

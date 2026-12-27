@@ -54,15 +54,18 @@ const std::vector<Line>& afterDrive() {
 // off they wait for him before the next line.
 class TalkLogic : public EntityLogic {
 public:
-    explicit TalkLogic(const std::vector<Line>& (*lines)()) : lines_(lines()) {}
+    // next: a job that only this talk makes possible
+    explicit TalkLogic(const std::vector<Line>& (*lines)(), const char* next = nullptr) : lines_(lines()), next_(next) {}
 
 private:
     void called(World& world, Entity& self, EntityId) override {
         if (at_ >= 0 && at_ < int(lines_.size())) return;
         at_ = 0, begun_ = false;
-        world.afterScript(self, kLook, 0, kNoEntity);
+        world.afterScript(self, kLook, kNext, kNoEntity);
     }
-    void timer(World& world, Entity& self, int, EntityId) override {
+    enum { kNext, kMissed };
+    void timer(World& world, Entity& self, int token, EntityId) override {
+        if (token == kMissed) return missed(world, self);
         if (at_ < 0 || at_ >= int(lines_.size())) return;
         const Line& l = lines_[size_t(at_)];
         double wait = kLook;
@@ -88,12 +91,20 @@ private:
             }
         }
         if (over) ++at_, begun_ = false, wait = kBreath;
-        if (at_ < int(lines_.size())) world.afterScript(self, wait, 0, kNoEntity);
+        if (at_ < int(lines_.size())) world.afterScript(self, wait, kNext, kNoEntity);
     }
     // He is free to be spoken to again.
     static void release(World& world, Entity& e) {
         world.emit(Type::Signal, e.id, kNoEntity, "script drops orders");
         e.actor->scripted = false, e.actor->order = Actor::Order::None;
+    }
+    // The errand can also be handed in without the talk, and what the talk leads to must not be missed then.
+    void jobChanged(World& world, Entity& self, const std::string&, JobState) override { missed(world, self); }
+    void start(World& world, Entity& self) override { world.afterScript(self, kLook, kMissed, kNoEntity); }
+    void missed(World& world, Entity& self) {
+        const char* const handedIn = lines_.front().job;
+        if (at_ >= 0 || !next_ || world.jobs().state(handedIn) != JobState::Completed || world.jobs().state(next_) != JobState::None) return;
+        called(world, self, kNoEntity);
     }
     static bool stays(World& world) {
         const Entity* volume = world.find(kNearby);
@@ -107,9 +118,13 @@ private:
         io.io(at_);
         if (io.reading() && (at_ < -1 || at_ > int(lines_.size()))) io.fail();
     }
-    void resumed(World&, Entity&) override { begun_ = false; }  // says that line again
+    void resumed(World& world, Entity& self) override {
+        begun_ = false;  // says that line again
+        start(world, self);
+    }
 
     const std::vector<Line>& lines_;
+    const char* next_;
     int32_t at_ = -1;
     bool begun_ = false;
     int looks_ = 0;
@@ -160,7 +175,7 @@ void registerResistanceClasses(World& w) {
     w.registerClass("idRotatableCamera", [] { return std::make_unique<RideCameraLogic>(); });
     w.registerScript("id_drive_eject", [] { return std::make_unique<DriveButtonLogic>(); }, "wasteland1");
     w.registerScript("afterRescueMarshallTrigger", [] { return std::make_unique<TalkLogic>(afterRescue); }, "wellspring");
-    w.registerScript("afterRecoverIdDrive", [] { return std::make_unique<TalkLogic>(afterDrive); }, "wellspring");
+    w.registerScript("afterRecoverIdDrive", [] { return std::make_unique<TalkLogic>(afterDrive, "jobs/wasteland1/wellspring/retrieveresearchdata"); }, "wellspring");
 }
 
 }  // namespace rage::game
