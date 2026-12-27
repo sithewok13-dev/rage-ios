@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "engine/game/app/guide.h"
+
 namespace rage::app {
 namespace {
 
@@ -149,7 +151,11 @@ void Menu::build() {
         if (!facts_.levels.empty()) add(opens("Choose a level", MenuPage::Levels));
         if (facts_.placesMissing > 0 && (!facts_.campaign || facts_.canSave))
             add(action("Copy more of the game", Do::CopyMore, (facts_.placesMissing == 1 ? "One place is" : std::to_string(facts_.placesMissing) + " places are") + " not on this device yet"));
-        if (facts_.levels.empty()) add(action("Add your game files", Do::CheckFiles, "How to get them onto this device"));
+        if (facts_.levels.empty()) {
+            add(action("Add your game files", Do::CheckFiles, "Choose the folder, or look for it again"));
+            add(opens("Getting started", MenuPage::Guide));
+            rows_.back().detail = "What you need and how to get it onto this device";
+        }
         if (!facts_.feats.empty()) {
             const auto done = std::count_if(facts_.feats.begin(), facts_.feats.end(), [](const MenuFacts::Feat& f) { return f.done; });
             MenuRow r = opens("Achievements", MenuPage::Achievements);
@@ -159,7 +165,7 @@ void Menu::build() {
         add(opens("Help and log", MenuPage::Help));
         if (!facts_.notice.empty()) {
             add(text(facts_.notice));
-            add(action("Share the log", Do::ShareLog));
+            add(action("Send feedback", Do::Feedback));
         }
         if (!facts_.storyProblem.empty()) add(text("Files", facts_.storyProblem));
         break;
@@ -352,13 +358,20 @@ void Menu::build() {
             if (who.empty()) add(heading(what));
             else add(text(what, who));
         break;
+    case MenuPage::Guide:
+        title_ = "Getting started";
+        for (const GuidePart& p : gettingStarted(facts_.device))
+            if (p.text.empty()) add(heading(p.title));
+            else add(text(p.title, p.text));
+        break;
     case MenuPage::Help: {
         title_ = "Help and log";
         if (!facts_.version.empty()) add(action(facts_.version, Do::CopyVersion, facts_.copied ? "Copied" : "Tap to copy"));
+        add(opens("Getting started", MenuPage::Guide));
+        add(action("Send feedback", Do::Feedback, "Puts what you write, the version, the place and the log into one file. You choose where it goes."));
         MenuRow m = action("Show measurements", Do::Measurements, "Frame times, memory and draws, over the picture");
         m.on = facts_.measurements;
         add(std::move(m));
-        add(action("Share the log", Do::ShareLog, "A small text file about how the app ran. Nothing personal."));
         add(action("Check the files again", Do::CheckFiles));
         rows_.back().enabled = !facts_.playing;
         if (!facts_.credits.empty()) add(opens("Credits", MenuPage::Credits));

@@ -300,6 +300,17 @@
     XCTAssertTrue([version waitForExistenceWithTimeout:10]);
     [self screenshot:@"look-help"];
     [version tap];
+    [[_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Getting started'"]].firstMatch tap];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-guide"];
+    [self dragFrom:CGVectorMake(0.45, 0.85) to:CGVectorMake(0.45, 0.25) hold:0.2];
+    [self screenshot:@"look-guide-2"];
+    [_app.buttons[@"Back"] tap];
+    [[_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Send feedback'"]].firstMatch tap];
+    XCUIElement* where = _app.alerts.buttons[@"Choose where to"];
+    XCTAssertTrue([where waitForExistenceWithTimeout:10] && where.isHittable);
+    [self screenshot:@"look-feedback"];
+    [_app.alerts.buttons[@"Cancel"] tap];
     XCUIElement* credits = _app.buttons[@"Credits"];
     for (int i = 0; i < 3 && !credits.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
     [credits tap];

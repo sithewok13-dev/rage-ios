@@ -5,6 +5,7 @@
 #include <fstream>
 
 #include "engine/core/touch_input.h"
+#include "engine/game/app/feedback.h"
 #include "engine/game/app/first_start.h"
 #include "engine/game/app/area_map.h"
 #include "engine/game/app/haptics.h"
@@ -538,10 +539,43 @@ TEST(the_version_is_at_the_top_of_the_help) {
     CHECK(m.rows()[0].detail == "Copied");
 }
 
+TEST(feedback_says_what_is_needed_and_not_who) {
+    FeedbackFacts f;
+    f.words = "The door stays shut";
+    f.about = "Version 1, iPhone15,2, iOS 26.0";
+    f.log = "  1.0  Loading\n  2.0  /private/var/mobile/Shared/Ann Example's Mac/RAGE/base/game.pages cannot be read\n";
+    f.missing = {"virtualtextures/pit.pages"};
+    f.settings.invertLook = true;
+    const std::string t = feedbackText(f);
+    const auto has = [&](const char* s) { return t.find(s) != std::string::npos; };
+    CHECK(has("The door stays shut") && has("iPhone15,2") && has("Place: no level") && has("virtualtextures/pit.pages") && has("  1.0  Loading\n"));
+    CHECK(has("…/game.pages cannot be read") && !has("Ann") && !has("/private"));
+    CHECK(has("Settings: ") && !has("as usual"));
+    f.settings = {}, f.words = {}, f.place = "A town";
+    CHECK(feedbackText(f).find("Settings: as usual") != std::string::npos && feedbackText(f).find("(nothing written)") != std::string::npos && feedbackText(f).find("Place: A town") != std::string::npos);
+}
+
+TEST(somebody_new_finds_out_what_to_do) {
+    Menu m;
+    MenuFacts f;
+    f.device = "iPad";
+    m.open(f, {});
+    press(m, "Getting started");
+    CHECK(m.page() == MenuPage::Guide && m.rows().size() > 10);
+    bool named = false;
+    for (const MenuRow& r : m.rows()) {
+        named |= r.detail.find("iPad") != std::string::npos;
+        CHECK(r.detail.find("iPhone") == std::string::npos && r.title.find("iPhone") == std::string::npos);
+    }
+    CHECK(named);
+    m.open(playing(), {}, MenuPage::Help);
+    CHECK(press(m, "Send feedback").kind == Do::Feedback);
+}
+
 TEST(everything_can_be_reached_with_a_controller) {
     // From every page, by the direction keys alone, each row gets the focus.
     for (const MenuPage page : {MenuPage::Game, MenuPage::Jobs, MenuPage::Map, MenuPage::Things, MenuPage::Settings, MenuPage::Controls, MenuPage::Sound, MenuPage::Picture, MenuPage::Difficulty,
-                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::Help, MenuPage::Credits, MenuPage::Achievements}) {
+                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::Help, MenuPage::Guide, MenuPage::Credits, MenuPage::Achievements}) {
         Menu m;
         MenuFacts f = playing();
         f.feats = {{"First", "Do it", 1, 1, true}, {"Second", "Do it ten times", 4, 10, false}};

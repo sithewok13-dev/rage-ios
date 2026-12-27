@@ -20,7 +20,7 @@ namespace rage::app {
 enum class MenuPage : uint8_t {
     Game, Jobs, Map, Things, Settings,           // these have a tab
     Controls, Sound, Picture, Difficulty,        // of the settings
-    Slots, Slot, NewGame, NewDifficulty, Levels, Help, Credits, Achievements, Confirm,
+    Slots, Slot, NewGame, NewDifficulty, Levels, Help, Guide, Credits, Achievements, Confirm,
 };
 
 // What is asked of the app. The menu stays open unless it says so.
@@ -42,7 +42,7 @@ struct MenuCommand {
         FollowJob,    // the arrow is to lead to that of `item`; without one it chooses by itself
         Workbench,    // to make things
         RaceAgain, LeaveRace,
-        ShareLog, Measurements,
+        Feedback, Measurements,
         CheckFiles,   // look again for the game's files
         CopyVersion,
         CopyMore,     // from the game's folder: `placesMissing`
@@ -94,6 +94,7 @@ struct MenuFacts {
     };
     std::vector<Feat> feats;  // the achievements
     std::string help;        // a few lines about files and the log
+    std::string device = "iPhone";  // what the player calls it
     std::string version;     // of the app
     bool copied = false;     // that was just copied
 };

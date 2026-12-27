@@ -22,9 +22,11 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdio>
 #include <tuple>
 
 #include "engine/core/camera.h"
+#include "engine/game/app/feedback.h"
 #include "engine/game/app/first_start.h"
 #include "engine/game/app/menu_facts.h"
 #include "engine/game/race/race_part.h"
@@ -370,8 +372,48 @@ UIImage* imageOf(const app::AreaMap& map) {
 
 // ---- Diagnostics ----------------------------------------------------------------------------
 
-- (void)shareLog {
-    [Diagnostics shareFrom:self source:_menuView.hidden ? _panel : _menuView];
+// Asks what happened, puts it into one file with the rest, and lets the player choose where that goes.
+- (void)sendFeedback {
+    if (self.presentedViewController) return;
+    UIAlertController* ask = [UIAlertController alertControllerWithTitle:@"Send feedback"
+                                                                 message:@"What happened, or what should be better? The file also says which version and device this is, where you are in the game, and how the app ran. Not who you are."
+                                                          preferredStyle:UIAlertControllerStyleAlert];
+    [ask addTextFieldWithConfigurationHandler:^(UITextField* field) { field.placeholder = @"In a few words"; }];
+    __weak GameViewController* weak = self;
+    __weak UIAlertController* asked = ask;
+    [ask addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    UIAlertAction* go = [UIAlertAction actionWithTitle:@"Choose where to" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+        GameViewController* me = weak;
+        if (!me) return;
+        const std::string text = app::feedbackText([me feedbackWith:asked.textFields.firstObject.text]);
+        [Diagnostics share:str(text) from:me source:me->_menuView.hidden ? me->_panel : me->_menuView];
+    }];
+    [ask addAction:go];
+    ask.preferredAction = go;
+    [self presentViewController:ask animated:YES completion:nil];
+}
+
+- (app::FeedbackFacts)feedbackWith:(NSString*)words {
+    app::FeedbackFacts f;
+    f.words = words.UTF8String ?: "";
+    f.about = Diagnostics.about.UTF8String;
+    f.lastEnd = [Diagnostics lastEnd].UTF8String ?: "";
+    f.levels = int(_levels.size());
+    f.settings = _settings;
+    f.log = Diagnostics.log.UTF8String ?: "";
+    if (!_level) return f;
+    f.place = _level->name;
+    if (_campaign && _level->campaign) f.place += " (" + _campaign->map() + ", story)";
+    f.missing = _level->missing;
+    const Vec3 at = _level->play ? _level->play->game().playerFeet() : _camera.feet();
+    char where[96];
+    std::snprintf(where, sizeof where, "%.0f %.0f %.0f, facing %.0f", double(at.x), double(at.y), double(at.z), double(_camera.yaw()) * 180 / M_PI);
+    f.where = where;
+    return f;
+}
+
+static const char* deviceWord() {
+    return UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? "iPad" : "iPhone";
 }
 
 static const char* heatName() {
@@ -675,7 +717,7 @@ static NSString* onePassVersion() {
             shown = percent;
             dispatch_async(dispatch_get_main_queue(), ^{ [self->_loadingView showTitle:title note:note fraction:done]; });
         }];
-        runlog::line("Unpacking %s: %s", packs[i].lastPathComponent.UTF8String, problem ? problem.UTF8String : "done");
+        runlog::line("Unpacking %lu of %lu: %s", (unsigned long)i + 1, (unsigned long)packs.count, problem ? problem.UTF8String : "done");
         if (problem) [problems addObject:problem];
     }
     return problems.count ? [problems componentsJoinedByString:@"\n\n"] : nil;
@@ -819,7 +861,7 @@ static NSString* onePassVersion() {
     }
     if (!_gameFolder) {
         [self showPanel:@"Add your game files"
-                   body:str(app::addFilesText(UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? "iPad" : "iPhone"))];
+                   body:str(app::addFilesText(deviceWord()))];
     } else {
         NSString* why = note.length ? note
                         : _registry->hasReaders()
@@ -828,11 +870,12 @@ static NSString* onePassVersion() {
         [self showPanel:@"Found your Rage folder" body:why];
     }
     [_panel addButton:@"Choose the game's folder" primary:YES action:^{ [weak chooseGameFolder]; }];
+    if (!_gameFolder) [_panel addButton:@"How do I get the files?" primary:NO action:^{ [weak openMenuAt:app::MenuPage::Guide]; }];
     [_panel addButton:@"Explore the test level" primary:NO action:^{ [weak playTestLevel]; }];
     [_panel addButton:@"Check again" primary:NO action:^{ [weak checkFolder]; }];
     if ([Diagnostics endedBadly]) {
         [_panel appendBody:[NSString stringWithFormat:@"\n\nThe app ended unexpectedly last time. %@", [Diagnostics lastEnd]]];
-        [_panel addButton:@"Share the log" primary:NO action:^{ [weak shareLog]; }];
+        [_panel addButton:@"Send feedback" primary:NO action:^{ [weak sendFeedback]; }];
     }
 }
 
@@ -923,6 +966,7 @@ static NSString* onePassVersion() {
     for (const auto& e : _levels) f.levels.push_back(e.info.title);
     f.placesMissing = _placesMissing;
     f.measurements = Diagnostics.overlay;
+    f.device = deviceWord();
     f.version = Diagnostics.version.UTF8String, f.copied = _copied;
     if (UIScreen* screen = self.view.window.windowScene.screen) f.displayRate = int(screen.maximumFramesPerSecond);
     f.controller = [self gamepad] != nil;
@@ -985,7 +1029,7 @@ static NSString* onePassVersion() {
         if (![self mission]) return;
         if (game::Race* race = game::Race::of(_level->play->game())) c.kind == Do::RaceAgain ? race->restart(_level->play->game()) : race->leave(_level->play->game());
         return;
-    case Do::ShareLog: return [self shareLog];
+    case Do::Feedback: return [self sendFeedback];
     case Do::Measurements:
         Diagnostics.overlay = !Diagnostics.overlay;
         [self updateHud];
@@ -1161,7 +1205,7 @@ static NSString* onePassVersion() {
     [self endCampaignLevel:NO];
     __weak GameViewController* weak = self;
     [self showPanel:@"Could not load the level" body:str(why)];
-    [_panel addButton:@"Share the log" primary:NO action:^{ [weak shareLog]; }];
+    [_panel addButton:@"Send feedback" primary:NO action:^{ [weak sendFeedback]; }];
     [_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
 }
 
@@ -1367,7 +1411,7 @@ static NSString* onePassVersion() {
             runlog::phase("Loading failed: " + why);
             if (campaign) return [self campaignFailed:why];
             [self showPanel:@"Could not load the level" body:str(why)];
-            [self->_panel addButton:@"Share the log" primary:NO action:^{ [weak shareLog]; }];
+            [self->_panel addButton:@"Send feedback" primary:NO action:^{ [weak sendFeedback]; }];
             [self->_panel addButton:@"OK" primary:YES action:^{ [weak hidePanel]; }];
         });
     });
