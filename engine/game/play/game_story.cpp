@@ -707,6 +707,7 @@ void Game::findWay() {
         }
         // The floor of the characters may have gaps where a person just walks on, and its paths go through every door.
         const bool dead = !guide_.known() || locks.on(guide_.line(), true);
+        const EntityId neverOpens = dead ? locks.doorOn(guide_.line(), true) : kNoEntity;
         // Or the way leads through what else is closed, perhaps for good, and the player may climb over rubble instead.
         std::vector<Aabb> now = guide_.known() ? guide_.closed() : std::vector<Aabb>();
         // Whoever stands before something slanted is within its box, which the guide then takes for no obstacle.
@@ -817,6 +818,10 @@ void Game::findWay() {
             if (car) shutForCar(line);
             if ((dead || round || plunge) && line.size() > 1) wayBlocked_ = blockedBy(line);
             wayNone_ |= dead && !key && !car && !floorWay_.seeking() && line.empty();
+            // Of several ways out one may stay locked this time: then another.
+            if (neverOpens != kNoEntity && !key && !car && goal && goal->className == "idVolume_ShowGui_Leveltransition")
+                if (const std::vector<Vec3> found = floorWay_.way(motion_.feet); found.empty() ? !floorWay_.seeking() : locks.on(found, true))
+                    options_.story->exitIsBarred(goal->id, neverOpens);
             if (!key && !car && !detour && !floorWay_.seeking() && line.empty()) wayDoor_ = locks.doorOn(guide_.line()), wayDoorFor_ = o.entity;
             if (!key && line.size() > 1) wayDoor_ = locks.doorOn(line), wayDoorFor_ = o.entity, wayDoorBox_ = {};
             const auto byGoal = [&](EntityId id) { return id != kNoEntity && o.entity != kNoEntity && openerOf(*world_->get(id)) == o.entity; };
@@ -1633,10 +1638,10 @@ Game::Locks Game::locksOnTheWay() {
     return out;
 }
 
-EntityId Game::Locks::doorOn(const std::vector<Vec3>& line) const {
+EntityId Game::Locks::doorOn(const std::vector<Vec3>& line, bool forGood) const {
     for (size_t i = 0; i + 1 < line.size(); ++i)
         for (size_t k = 0; k < shut.size(); ++k)
-            if (!shut[k].forGood && FloorWay::crosses(line[i], line[i + 1], shut[k].box)) return doors[k];
+            if (shut[k].forGood == forGood && FloorWay::crosses(line[i], line[i + 1], shut[k].box)) return doors[k];
     return kNoEntity;
 }
 

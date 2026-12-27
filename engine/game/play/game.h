@@ -540,7 +540,7 @@ private:
         std::vector<FloorWay::Shut> shut;
         std::vector<std::pair<Aabb, EntityId>> keys;
         std::vector<EntityId> doors;  // of `shut`
-        EntityId doorOn(const std::vector<Vec3>& line) const;  // the first of those that may open
+        EntityId doorOn(const std::vector<Vec3>& line, bool forGood = false) const;  // the first of those that may open, or of those that never do
         std::vector<Aabb> open;  // where the leaves of open ones stand
         EntityId keyFor(const std::vector<Vec3>& line) const;  // the first one that whoever goes along there needs
         bool on(const std::vector<Vec3>& line, bool forGood) const;  // whether it leads through another one; or one that never opens

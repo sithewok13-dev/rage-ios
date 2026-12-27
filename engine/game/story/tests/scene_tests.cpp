@@ -608,6 +608,53 @@ TEST(the_player_picks_which_job_the_objective_is_about) {
     CHECK(r.story.followed().empty() && r.story.objective(*r.world).job == "jobs/main");
 }
 
+// All have to fall; they come one after the other, and only once the player gets there.
+TEST(the_objective_goes_from_one_that_has_to_fall_to_the_next) {
+    std::string all = entity("count", "idTarget_Count", "count = 2; targets = { num = 1; item[0] = \"done\"; }") + entity("done", "idTarget_Job", "jobDecl = \"jobs/drain\"; action = \"TARGETJOB_COMPLETED\";");
+    for (const std::string n : {"1", "2"})
+        all += entity("mutant" + n, "idAI2", at(n == "1" ? 700 : 1500, 0) + "hide = true; health = 10; aiEditable = { death = { trigger = \"count\"; } }") + entity("show" + n, "idTarget_Show", "targets = { num = 1; item[0] = \"mutant" + n + "\"; }") +
+               entity("gate" + n, "idTrigger", at(n == "1" ? 400 : 1200, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } targets = { num = 1; item[0] = \"show" + n + "\"; }");
+    Rig r(all);
+    CHECK(r.enter());
+    r.files["job/jobs/drain"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL_POSTED\"; relevantMaps = { num = 1; item[0] = \"maps/" + r.world->map() + ".map\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; triggerMessage = \"#clean\"; } } } }";
+    r.world->applyJob("jobs/drain", JobState::Accepted);
+    const auto to = [&] {
+        const Entity* e = r.world->get(r.story.objective(*r.world).entity);
+        return e ? e->name : "";
+    };
+    for (const std::string n : {"1", "2"}) {
+        r.seconds(2.1);
+        CHECK(to() == "gate" + n);
+        r.world->activateByName("gate" + n, r.world->player());
+        r.seconds(2.1);
+        CHECK(to() == "mutant" + n);
+        r.world->damage(r.world->find("mutant" + n)->id, 1000, r.world->player());
+    }
+    r.seconds(2.1);
+    CHECK(r.world->jobs().state("jobs/drain") == JobState::Completed);
+}
+
+// What a board offers may say nothing but where it is.
+TEST(a_job_without_a_note_can_be_picked_if_it_has_a_place) {
+    for (const bool outside : {false, true}) {
+        Rig r((outside ? entity("mouth", "idInfo", at(800, 0)) : std::string()) + entity("gate", "idVolume_ShowGui_Leveltransition", at(300, 0) + "targets = { num = 1; item[0] = \"to_wild\"; }") +
+              entity("to_wild", "idTarget_LevelTransition", "mapName = \"game/wild/wild\"; spawnSpot = \"s\";"));
+        const std::string rest = " relevantMaps = { num = 1; item[0] = \"maps/game/cellar.map\"; } completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; triggerMessage = \"#clean\"; } } } }";
+        const std::string place = "acceptedMiniMapTravelEnt = { num = 1; item[0] = \"mouth\"; }";
+        r.files["job/jobs/drain"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL_POSTED\"; " + place + rest;
+        r.files["job/jobs/nowhere"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL_POSTED\";" + rest;
+        CHECK(r.enter());
+        CHECK(!r.story.canFollow("jobs/drain"));
+        for (const std::string job : {"jobs/drain", "jobs/nowhere"}) r.world->applyJob(job, JobState::Accepted);
+        CHECK(r.story.canFollow("jobs/drain") && !r.story.canFollow("jobs/nowhere"));
+        r.story.follow("jobs/drain");
+        const Objective o = r.story.objective(*r.world);
+        CHECK(o.job == "jobs/drain" && o.noteKey == "#clean" && o.hasPlace && o.entity == r.world->find(outside ? "mouth" : "gate")->id);
+        r.world->applyJob("jobs/drain", JobState::Completed);
+        CHECK(r.story.followed().empty());
+    }
+}
+
 TEST(the_objective_of_the_place_one_is_in_comes_first) {
     Rig r(entity("heap", "idProp_BreakableLoot", at(900, 0) + "targets = { num = 1; item[0] = \"done\"; }") + entity("done", "idTarget_Job", "jobDecl = \"jobs/cellar\"; action = \"TARGETJOB_COMPLETED\";"));
     const auto job = [](const std::string& map) {

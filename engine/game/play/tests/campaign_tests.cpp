@@ -251,6 +251,32 @@ TEST(the_arrow_leads_to_the_valve_of_a_flame) {
     }
 }
 
+// Two ways out into the open: the nearer one is behind a door that stays locked this time. Whoever is through once that is open is not sent back.
+TEST(the_arrow_leads_to_the_way_out_that_is_not_locked) {
+    Trip t;
+    twoRooms(t.rig.assets.nav, true, true);
+    t.rig.assets.solids.build(boxes({{{-1000, -500, -50}, {1000, 500, 0}}, {{-20, -2000, 0}, {20, -330, 300}}, {{-20, -270, 0}, {20, 370, 300}}, {{-20, 430, 0}, {20, 2000, 300}}, {{20, -20, 0}, {2000, 20, 300}}}));
+    t.rig.files["job/m"] = "{ edit = { acceptedMiniMapTravelEnt = { num = 1; item[0] = \"elsewhere\"; } jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; } }";
+    const auto exit = [](const std::string& name, int y) { return entity(name, "idVolume_ShowGui_Leveltransition", at(600, y, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\n" + target("to_wild")); };
+    t.more = entity("world", "idWorldspawn", "") + exit("near", -300) + exit("other", 400) + entity("to_wild", "idTarget_LevelTransition", at(0, 0, 0) + "mapName = \"game/wild/wild\"; spawnSpot = \"mouth\";") +
+             entity("door", "idDoor_Parametric", at(0, -300, 0) + "locked = true; opensWhenUnlocked = true; clipModelInfo = { clipModelName = \"test/crate\"; }");
+    CHECK(t.enter());
+    World& w = t.game().world();
+    t.game().placePlayer({-500, -300, 1}, 0);
+    w.applyJob("m", JobState::Accepted);
+    const auto pointed = [&] { return t.campaign.story().objective(w).entity; };
+    CHECK(pointed() == w.find("near")->id);
+    t.rig.run(25);
+    CHECK(pointed() == w.find("other")->id);
+    t.rig.run(5);  // and stays there
+    CHECK(pointed() == w.find("other")->id && t.game().guide().known());
+    w.activateByName("door", w.player());
+    t.game().placePlayer({400, -300, 1}, 0);
+    t.rig.run(4);
+    CHECK(pointed() == w.find("near")->id);
+}
+
 // The core of a field stands behind it, and can be shot from this side, over a wall that nobody gets over.
 TEST(on_the_way_to_a_console_the_core_of_another_gate_is_shot_first) {
     Trip t;
