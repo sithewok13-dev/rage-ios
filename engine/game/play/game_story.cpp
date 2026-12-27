@@ -991,7 +991,7 @@ const Entity* Game::openerOnTheWay(const Entity** which, bool any) const {
             if (!FloorWay::crosses(line[i - 1], line[i], b) || length(b.center() - motion_.feet) > kGateHere) continue;
             const Entity* const gate = world_->get(solids_->ownerOf(b));
             const Entity* const opener = gate ? world_->get(openerOf(*gate)) : nullptr;
-            if (!opener || (!any && !world_->promptOf(*opener) && !Openers::isBomb(*world_, *opener))) continue;
+            if (!opener || (!any && !world_->promptOf(*opener) && !Openers::isBomb(*world_, *opener) && !Openers::isLiveCore(*world_, *opener))) continue;
             if (which) *which = gate;
             return opener;
         }

@@ -7,17 +7,16 @@ namespace {
 
 constexpr int kMaxChain = 16;  // jobs changing other jobs
 
-// "maps/game/a/b.map" and "game/a/b" name the same map.
+// Can be taken again and again.
+bool repeats(const Field* edit) { return edit && edit->text("jobType") == "JOBTYPE_REPEATING"; }
+
+}  // namespace
+
 bool sameMap(std::string_view file, std::string_view map) {
     if (file.size() > 5 && sameName(file.substr(0, 5), "maps/")) file.remove_prefix(5);
     if (file.size() > 4 && sameName(file.substr(file.size() - 4), ".map")) file.remove_suffix(4);
     return sameName(file, map);
 }
-
-// Can be taken again and again.
-bool repeats(const Field* edit) { return edit && edit->text("jobType") == "JOBTYPE_REPEATING"; }
-
-}  // namespace
 
 const char* jobStateName(JobState s) {
     switch (s) {

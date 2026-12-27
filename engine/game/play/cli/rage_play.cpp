@@ -2084,6 +2084,8 @@ int main(int argc, char** argv) {
             // The whole way: to the vehicle if the arrow leads there first, along the road, and the rest on foot.
             int inVain = 0;
             int unsure = 0;
+            int looking = 0;         // at what is to be used first, in vain
+            double throughBars = 0;  // it is seen like that, and until then he walks on
             std::vector<Vec3> noRounds;
             // From some place only the bomb car goes on: that is as far as the arrow leads on foot.
             Vec3 stood = s.game->playerFeet();
@@ -2180,10 +2182,13 @@ int main(int argc, char** argv) {
                         s.step(in);
                     }
                     if (!live()) run(1, {});
-                } else if (const Entity* opener = s.game->world().get(s.game->wayOpener()); opener && s.game->world().promptOf(*opener) && length(opener->origin - s.game->playerFeet()) < 160) {
-                    // It has to be looked at.
-                    if (h.prompt.empty()) s.step(s.bot->reach(s.game->gripOf(*opener)));
-                    else press(&GameInput::use), run(5, {});
+                } else if (const Entity* opener = s.game->world().get(s.game->wayOpener()); opener && s.game->world().promptOf(*opener) && length(opener->origin - s.game->playerFeet()) < 160 && ((!h.prompt.empty() && s.game->useTarget() == opener->id) || s.game->seconds() > throughBars)) {
+                    // It has to be looked at. If it is not on offer then, it is behind bars, and the way leads round to it.
+                    if (h.prompt.empty() || s.game->useTarget() != opener->id) {
+                        s.step(s.bot->reach(s.game->gripOf(*opener)));
+                        if (++looking > 5 * 60) looking = 0, throughBars = s.game->seconds() + 20;
+                    }
+                    else s.step({}), press(&GameInput::use), run(5, {});  // reach() may have it down already
                 } else if (const Entity* key = s.game->world().get(s.game->wayKey()); key && s.game->wayOpener() == kNoEntity && length(key->origin - s.game->playerFeet()) < 160) {
                     s.step(s.bot->reach(s.game->gripOf(*key)));
                 } else if (const Objective o = s.campaign ? s.campaign->story().objective(s.game->world()) : Objective(); storeOf(o)) {

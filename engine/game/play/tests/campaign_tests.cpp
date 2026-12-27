@@ -72,7 +72,8 @@ struct Trip {
 };
 
 // Two rooms beside each other, joined at y = -300 and y = 400, or not at all.
-void twoRooms(NavMesh& nav, bool joined = true) {
+// `apart`: the one to the east is two, one behind each of the gaps.
+void twoRooms(NavMesh& nav, bool joined = true, bool apart = false) {
     AasFile f;
     f.settings.bounds.min = {-24, -24, 0}, f.settings.bounds.max = {24, 24, 96};
     f.settings.maxStepHeight = 18, f.settings.groundSpeed = 250;
@@ -84,14 +85,26 @@ void twoRooms(NavMesh& nav, bool joined = true) {
         e.v[0] = i, e.v[1] = i % 4 == 3 ? i - 3 : i + 1, e.flags = 1;
         f.edges.push_back(e), f.edgeRefs.push_back(int32_t(i + 1));
     }
-    f.areas.resize(3);
-    for (uint32_t a = 1; a < 3; ++a) f.areas[a].contents = 8, f.areas[a].flags = 2, f.areas[a].firstEdge = a * 4 - 3, f.areas[a].numEdges = 4;
+    if (apart) {
+        f.vertices[4].y = f.vertices[7].y = 30;
+        for (const Vec3 v : {Vec3{30, -500, 0}, Vec3{30, -30, 0}, Vec3{1000, -30, 0}, Vec3{1000, -500, 0}}) f.vertices.push_back(v);
+        for (uint32_t i = 8; i < 12; ++i) {
+            AasEdge e;
+            e.v[0] = i, e.v[1] = i == 11 ? 8 : i + 1, e.flags = 1;
+            f.edges.push_back(e), f.edgeRefs.push_back(int32_t(i + 1));
+        }
+        f.planes.push_back({0, 1, 0, 0});
+    }
+    const uint32_t rooms = apart ? 3 : 2;
+    f.areas.resize(rooms + 1);
+    for (uint32_t a = 1; a <= rooms; ++a) f.areas[a].contents = 8, f.areas[a].flags = 2, f.areas[a].firstEdge = a * 4 - 3, f.areas[a].numEdges = 4;
     f.nodes.resize(2);
     f.nodes[1].plane = 1, f.nodes[1].child[0] = -2, f.nodes[1].child[1] = -1;
+    if (apart) f.nodes.resize(3), f.nodes[1].child[0] = 2, f.nodes[2].plane = 2, f.nodes[2].child[0] = -2, f.nodes[2].child[1] = -3;
     for (const float y : {-300.f, 400.f}) {
         if (!joined) break;
         AasReach r;
-        r.type = AasReach::kWalk, r.from = 1, r.to = 2, r.start = {-30, y, 0}, r.end = {30, y, 0};
+        r.type = AasReach::kWalk, r.from = 1, r.to = apart && y < 0 ? 3 : 2, r.start = {-30, y, 0}, r.end = {30, y, 0};
         f.reaches.push_back(r);
     }
     std::string error;
@@ -239,6 +252,31 @@ TEST(the_arrow_leads_to_the_valve_of_a_flame) {
 }
 
 // The core of a field stands behind it, and can be shot from this side, over a wall that nobody gets over.
+TEST(on_the_way_to_a_console_the_core_of_another_gate_is_shot_first) {
+    Trip t;
+    twoRooms(t.rig.assets.nav, true, true);
+    t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -2000, 0}, {20, -345, 300}}, {{-20, -255, 0}, {20, 340, 300}}, {{-20, 460, 0}, {20, 2000, 300}}, {{20, -20, 0}, {2000, 20, 300}}}));
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    const auto gate = [](const std::string& name, int y) { return entity(name, "idDynamicEntity", at(0, y, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }"); };
+    t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + gate("near", -300) + gate("far", 400) +
+             entity("console", "idGuiEntity", at(400, 300, 0) + "initialState = \"INIT_STATE_READY\"; usable = true; target = \"hide\";") + entity("hide", "idTarget_Hide", at(0, 0, 0) + target("near")) + entity("off", "idTarget_Remove", at(0, 0, 0) + "targets = { num = 2; item[0] = \"field\"; item[1] = \"far\"; }") +
+             entity("field", "idTrigger_Hurt", at(0, 400, 0) + "damageDecl = \"damage/triggerhurt_regimefield\"; triggerOnce = false; wait = 0.1; clipModelInfo = { clipModelName = \"test/box\"; }") +
+             entity("core", "idRegimeTile", at(-400, 450, 0) + "damageable = true; nonEMPDamageScale = 1; maxHealth = 20; powerDownTime = -1; propogationDelay = 10; clipModelInfo = { type = \"CLIPMODEL_CYLINDER\"; size = { x = 64; y = 64; z = 128; } } " + target("off"));
+    CHECK(t.enter());
+    World& w = t.game().world();
+    t.game().placePlayer({-700, 0, 1}, 0);
+    w.applyJob("m", JobState::Accepted);
+    t.rig.run(12);
+    CHECK(t.game().wayOpener() == w.find("console")->id);
+    t.game().placePlayer({-200, 400, 1}, 0);
+    t.rig.run(4);
+    CHECK(t.game().wayOpener() == w.find("core")->id);
+    w.activateByName("core", w.player()), w.activateByName("off", w.player());
+    t.rig.run(12);
+    CHECK(t.game().wayOpener() == w.find("console")->id);
+}
+
 TEST(the_arrow_leads_to_where_a_core_can_be_shot_from) {
     for (const bool solid : {true, false}) {
         Trip t;
