@@ -187,7 +187,7 @@ void GameAssets::bind(Scene& scene) {
     objects.clear();
     for (const SceneObject& o : scene.objects) {
         const float* t = o.transform.m;
-        objects[lowerName(o.name)] = {o.mesh, {length(Vec3{t[0], t[1], t[2]}), length(Vec3{t[4], t[5], t[6]}), length(Vec3{t[8], t[9], t[10]})}, o.tint, false};
+        objects[lowerName(o.name)] = {o.mesh, {o.flip.x * length(Vec3{t[0], t[1], t[2]}), o.flip.y * length(Vec3{t[4], t[5], t[6]}), o.flip.z * length(Vec3{t[8], t[9], t[10]})}, o.tint, false};
     }
     if (car) car->model.bind(scene);
     for (const auto& [name, c] : bombCars) c->model.bind(scene);
@@ -196,6 +196,11 @@ void GameAssets::bind(Scene& scene) {
     for (const auto& [name, c] : foes) c->model.bind(scene);
     for (const auto& [name, c] : openingCars) c->model.bind(scene);
     for (const auto& [name, c] : rideCars) c->model.bind(scene);
+    for (size_t n = 0; n < screens.size(); ++n) {
+        screens[n] = kNone;
+        for (size_t i = 0; i < scene.textures.size() && screens[n] == kNone; ++i)
+            if (scene.textures[i].name == "_video" + std::to_string(n)) screens[n] = uint32_t(i);
+    }
     effects = addEffects(scene);
     particles.bind(scene);
     senses.images.bind(scene);

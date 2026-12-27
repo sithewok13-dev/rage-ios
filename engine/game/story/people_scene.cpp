@@ -38,6 +38,7 @@ int Person::nodeNamed(People& all, std::string name) {
     // A web of his own has little in it besides what is special about him.
     std::shared_ptr<const AnimWeb> w = all.web(web);
     int n = w ? w->find(node) : -1;
+    if (n < 0 && w && node.find('/') == std::string::npos) n = w->find("hands_actionScript/" + node);  // where scenes have theirs
     if (n < 0) return -1;
     if (w != web_) {
         // The clips of the other web go on from wherever he is.

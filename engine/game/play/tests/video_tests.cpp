@@ -1,0 +1,68 @@
+// Films on the screens of a level.
+#include "engine/game/play/part.h"
+#include "engine/game/play/tests/rig.h"
+#include "tests/screen_film.h"
+
+using namespace rig;
+using namespace rage;
+using namespace rage::game;
+
+namespace {
+
+std::shared_ptr<const ScreenVideo> film(std::vector<int> greys) {
+    std::vector<std::vector<uint8_t>> frames;
+    for (const int g : greys) frames.push_back(screen_film::frame({{g}}));
+    auto v = std::make_shared<ScreenVideo>();
+    std::string error;
+    CHECK(v->open(screen_film::film(10, frames), error));
+    return v;
+}
+
+struct Cinema : Rig {
+    Cinema() {
+        assets.screens[0] = 7, assets.screens[1] = 3;
+        assets.screenFilms["video/first.vd5"] = film({-341, 0});
+        assets.screenFilms["video/second.vd5"] = film({338});
+        CHECK(start(entity("a", "idTarget_PlayVideo", "startOn = true; videoFile = \"video/first.vd5\";\n") + entity("b", "idTarget_PlayVideo", "videoFile = \"video/second.vd5\";\n") +
+                    entity("c", "idTarget_PlayVideo", "screenNumber = \"VIDEO2\"; timeOffset = 100; startOn = true; videoFile = \"video/first.vd5\";\n") +
+                    entity("d", "idTarget_PlayVideo", "screenNumber = \"VIDEO3\"; startOn = true; videoFile = \"video/none.vd5\";\n")));
+    }
+    // The grey of what a texture shows, or -1.
+    int grey(uint32_t texture) {
+        for (int i = 0; i < 2; ++i) frame.clear(), game->draw(frame);
+        for (const MovingPicture& p : frame.pictures)
+            if (p.texture == texture) return (*p.pixels)[0];
+        return -1;
+    }
+    DynamicFrame frame;
+};
+
+}  // namespace
+
+TEST(screens_show_their_films) {
+    Cinema r;
+    CHECK(r.grey(7) == 0 && r.grey(3) == 128 && r.frame.pictures.size() == 2);
+    r.run(0.12);
+    CHECK(r.grey(7) == 128 && r.grey(3) == 0);
+    const uint64_t stamp = r.frame.pictures[0].stamp;
+    CHECK(r.grey(7) == 128 && r.frame.pictures[0].stamp == stamp);  // still the same picture
+    r.run(0.1);
+    CHECK(r.grey(7) == 0);  // from the beginning
+}
+
+TEST(no_screen_is_left_out_when_another_goes_on) {
+    Cinema r;
+    for (int i = 0; i < 40; ++i) {
+        r.run(0.05);
+        r.frame.clear(), r.game->draw(r.frame);
+        CHECK(r.frame.pictures.size() == 2 && r.frame.pictures[0].texture != r.frame.pictures[1].texture);
+    }
+}
+
+TEST(another_film_takes_the_screen) {
+    Cinema r;
+    r.game->world().activate(r.game->world().find("b")->id, kNoEntity);
+    r.run(0.1);
+    CHECK(r.grey(7) == 254 || r.grey(7) == 255);
+    CHECK(r.grey(3) >= 0);
+}

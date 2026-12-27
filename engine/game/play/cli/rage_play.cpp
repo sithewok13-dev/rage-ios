@@ -558,6 +558,9 @@ void sweep(Session& s, const std::string& name, float every, int first, int coun
     std::printf("  %zu places\n", places.size());
     constexpr int kWays = 12;
     for (int i = std::max(0, first); i < int(places.size()) && i - first < count; ++i) {
+        // He goes there himself and looks about: smoke and sparks are only made where he sees them.
+        if (!s.game->driving()) s.game->placePlayer(places[size_t(i)], 0);
+        for (int k = 0; k < 30; ++k) s.step({});
         GameView v = s.game->view();
         v.eye = places[size_t(i)] + Vec3{0, 0, 62}, v.pitch = 0;
         float open[kWays];
@@ -580,6 +583,7 @@ void sweep(Session& s, const std::string& name, float every, int first, int coun
             std::snprintf(tail, sizeof tail, "_%04d_%c", i, 'a' + k);
             v.yaw = float(ways[k]) * 2 * kPi / kWays;
             std::printf("  %s%s at %.0f,%.0f,%.0f yaw %d open %.0f\n", name.c_str(), tail, double(v.eye.x), double(v.eye.y), double(v.eye.z - 62), ways[k] * 360 / kWays, double(open[ways[k]]));
+            if (!s.game->driving()) s.game->placePlayer(places[size_t(i)], v.yaw), s.step({});
             s.shot(name + tail, &v);
         }
     }

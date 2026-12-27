@@ -101,7 +101,8 @@ public:
         for (Waiting& w : waiting_)
             if ((w.since += kDt) < kStale && fits(g, w.hint) && pressed(w.hint.control, in)) w.since = kStale + 1, remember(g, w.hint);  // knows it already
         waiting_.erase(std::remove_if(waiting_.begin(), waiting_.end(), [](const Waiting& w) { return w.since > kStale; }), waiting_.end());
-        const bool free = g.playerAlive() && g.phase() == Game::Phase::Playing && !g.watching() && !g.screen() && !(g.people() && g.people()->offer());
+        // One thing to read at a time: a hint gives way to messages and to who speaks, and goes on after them.
+        const bool free = g.playerAlive() && g.phase() == Game::Phase::Playing && !g.watching() && !g.screen() && !(g.people() && g.people()->offer()) && !g.telling();
         if (shows_) {
             if (free) shown_ += kDt;
             done_ |= pressed(now_.control, in);
@@ -125,7 +126,7 @@ public:
     }
 
     void hud(const Game& g, HudState& h) override {
-        if (!shows_ || h.film || h.offer || h.dead) return;
+        if (!shows_ || h.film || h.offer || h.dead || g.telling()) return;
         h.hintTitle = now_.title.empty() ? "" : g.assets().strings.get(now_.title, "");
         h.hintTouch = now_.touch, h.hintPad = now_.pad;
     }

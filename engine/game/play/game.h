@@ -212,6 +212,7 @@ public:
     GameView view() const;
     GameView picture() const;  // the same with all that shakes it; for the camera only, since nothing may depend on it
     HudState hud() const;
+    bool telling() const;  // whether a message is over the picture, or somebody's words
     void draw(DynamicFrame& frame);
     std::vector<SoundCue> takeSounds() { return std::exchange(sounds_, {}); }
     std::vector<std::string> takeLog() { return std::exchange(log_, {}); }
@@ -753,6 +754,7 @@ private:
     Vec3 stepOver_;     // where to, over the upper end of one; zero for not
     std::string stepSound_, music_;
     bool rising_ = false;
+    float pace_ = 1;
     float slowed_ = 1;  // by that, besides pace_
     float pace_ = 1;
     uint64_t musicUntil_ = 0;

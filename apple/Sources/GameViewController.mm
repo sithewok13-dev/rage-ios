@@ -156,6 +156,7 @@ UIImage* imageOf(const app::AreaMap& map) {
 
     // Automation, driven by launch arguments; see apple/README.md.
     BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass;
+    BOOL _copied;  // the version, a moment ago
     double _autoWalk;
 }
 
@@ -265,7 +266,8 @@ UIImage* imageOf(const app::AreaMap& map) {
             _preview.title.clear(), _preview.text.clear();
             _preview.hintTouch = "Press the boost button to boost.", _preview.hintPad = "Press A to boost.";
         } else if ([scene isEqualToString:@"hint"]) {
-            // On foot, together with all else that there can be.
+            // On foot. A message would have the picture to itself.
+            _preview.title.clear(), _preview.text.clear();
             _preview.hintTitle = "Name of a hint", _preview.hintTouch = "The longest of the hints takes about as many words as this one: hold the button with the crosshair to aim, and press the trigger to fire what is in the hands.";
             _preview.hintPad = _preview.hintTouch;
         } else if ([scene isEqualToString:@"offer"]) {
@@ -873,6 +875,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         if (!_difficultyNames[i].empty()) f.difficulties[i] = _difficultyNames[i];
     for (const auto& e : _levels) f.levels.push_back(e.info.title);
     f.measurements = Diagnostics.overlay;
+    f.version = Diagnostics.version.UTF8String, f.copied = _copied;
     if (UIScreen* screen = self.view.window.windowScene.screen) f.displayRate = int(screen.maximumFramesPerSecond);
     f.controller = [self gamepad] != nil;
     if (!f.playing && [Diagnostics endedBadly]) f.notice = [@"The app ended unexpectedly last time. " stringByAppendingString:[Diagnostics lastEnd] ?: @""].UTF8String;
@@ -884,6 +887,11 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
     if (_menuView.hidden) return;
     _menuView.menu.update([self facts]);
     [_menuView refresh];
+}
+
+- (void)forgetCopy {
+    _copied = NO;
+    [self refreshMenu];
 }
 
 // What the menu asks for. It has already moved on by itself.
@@ -931,6 +939,12 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         [self updateHud];
         return [self refreshMenu];
     case Do::CheckFiles: return [self checkFolder];
+    case Do::CopyVersion:
+        UIPasteboard.generalPasteboard.string = Diagnostics.version;
+        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(forgetCopy) object:nil];
+        [self performSelector:@selector(forgetCopy) withObject:nil afterDelay:2];
+        _copied = YES;
+        return [self refreshMenu];
     }
 }
 

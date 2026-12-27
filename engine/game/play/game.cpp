@@ -1505,6 +1505,8 @@ void Game::log(const std::string& line) {
     log_.push_back(time + line);
 }
 
+bool Game::telling() const { return !title_.empty() || !text_.empty() || (people_ && !people_->subtitle().text.empty()); }
+
 void Game::message(std::string title, std::string text, float seconds) {
     title_ = std::move(title), text_ = std::move(text);
     messageFor_ = seconds;
