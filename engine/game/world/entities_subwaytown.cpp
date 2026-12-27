@@ -14,6 +14,7 @@ const char* const kTown = "subway_town";
 const char* const kGuest = "jobs/wasteland2/subwaytown/hidden/elevator";
 constexpr float kRise = 212, kWide = 110;  // the width is a guess
 constexpr float kCageLong = 116, kCageWide = 98;  // from the middle of the shaft to where somebody stands clear of the cage
+constexpr float kHall = 600, kCeiling = 130;  // how far the hall reaches around the lift, and how high above its floor one stands on its ceiling
 constexpr double kSettle = 1.5 / kTicksPerSecond;  // after which a mover has arrived
 
 Entity* named(World& world, const Entity& self, const char* field) { return world.find(self.fields.text(std::string("scriptObject.") + field)); }
@@ -52,6 +53,14 @@ public:
         return std::fabs(d.x) < kCageLong && std::fabs(d.y) < kCageWide && d.z > kRise / 2;
     }
 
+    // Earlier versions carried him up there, and saved it: onto the ceiling that nobody sees and nobody comes down from.
+    void resumed(World& world, Entity& self) override {
+        const Entity *lift = named(world, self, "elevator"), *player = world.get(world.player());
+        if (!lift || !player) return;
+        const Vec3 d = player->origin - (lift->fields.vector("spawnPosition") + Vec3{0, 0, kRise});
+        if (std::hypot(d.x, d.y) < kHall && d.z > kCeiling && d.z < kCeiling + 60) world.afterScript(self, 0, kFetch, kNoEntity);
+    }
+
     void take(bool ready) { ready_ = ready; }
     void go(World& world, Entity& self) {
         if (place_ == Moving) return;
@@ -67,7 +76,7 @@ public:
     }
 
 private:
-    enum Step { kDrop, kPart, kLift, kArrived, kClose, kFill, kClosed, kPlaced };
+    enum Step { kDrop, kPart, kLift, kArrived, kClose, kFill, kClosed, kFetch };
 
     void begin(World& world, Entity& self, Step s) { timer(world, self, s, kNoEntity); }
     void timer(World& world, Entity& self, int step, EntityId) override {
@@ -117,6 +126,16 @@ private:
             if (Entity* t = named(world, self, "pTrigger")) t->activatable = true;
             place_ = Down;
             break;
+        case kFetch: {
+            const Entity* start = nullptr;  // where one gets out of the vehicle
+            for (const Entity& e : world.entities())
+                if (lift && e.className == "idPlayerStart" && (!start || length(e.origin - lift->origin) < length(start->origin - lift->origin))) start = &e;
+            if (!start || world.player() == kNoEntity) break;
+            const EntityId from = start->id;
+            world.setTransform(world.player(), start->origin, start->axis);
+            world.emit(Type::Teleported, world.player(), from);
+            break;
+        }
         default: break;
         }
     }

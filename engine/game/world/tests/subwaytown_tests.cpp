@@ -78,6 +78,24 @@ TEST(the_lift_does_not_come_up_under_the_player) {
     CHECK(r.near(r.z("platform"), 12) && r.world.find("clip")->hidden);
 }
 
+// Saved by an earlier version, on the ceiling of the hall.
+TEST(who_was_carried_onto_the_ceiling_comes_back) {
+    for (const float z : {166.0f, 0.0f}) {
+        TownRig r;
+        const std::string level = garage() + entity("arrivals", "idPlayerStart", at(200, 0, 10));
+        CHECK(r.load(level, {}, kMap));
+        r.world.spawnPlayer();
+        r.put(-300, 300, z);
+        r.steps(2);
+        const std::vector<uint8_t> state = r.world.saveState();
+        WorldOptions o;
+        o.state = &state, o.resume = true;
+        CHECK(r.load(level, o, kMap) && r.world.stateProblem().empty());
+        r.steps(5);
+        CHECK(r.near(r.world.get(r.world.player())->origin.x, z > 0 ? 200 : -300));
+    }
+}
+
 TEST(the_lift_waits_for_who_arrives) {
     TownRig r;
     CHECK(r.load(garage(), {}, kMap));
