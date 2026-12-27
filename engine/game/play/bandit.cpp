@@ -42,6 +42,7 @@ std::string aliasOf(const std::string& name) {
 
 float yawTo(Vec3 from, Vec3 to) { return std::atan2(to.y - from.y, to.x - from.x); }
 float flat(Vec3 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
+bool isHandGun(const WeaponDef& w) { return !w.melee && w.clipSize > 1; }
 
 }  // namespace
 
@@ -54,9 +55,9 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     const GameAssets& assets = game.assets();
     model_ = assets.model(e.fields.text("renderModelInfo.model"));
     // The first weapon goes into the right hand, one made for the left into that, and one that is put away
-    // is for throwing.
+    // is for throwing, or a gun that is only drawn for a fight.
     std::string away;
-    WeaponDef club;  // of one who draws it when it comes to it, having nothing else
+    WeaponDef club, holstered;  // of one who draws it when it comes to it, having nothing else
     for (const Field* item : e.fields.list("startingInventory")) {
         const std::string name = item->text("inventoryDecl");
         const bool stowed = item->text("startSlot") == "HOLSTERED";
@@ -66,11 +67,26 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
         } else if (isWeapon(name) && readWeapon(*assets.decls, name, w)) {
             if (weapon_.name.empty() && !stowed) weapon_ = std::move(w);
             else if (stowed && w.melee && club.name.empty()) club = std::move(w);
+            else if (stowed && isHandGun(w) && holstered.name.empty()) holstered = std::move(w);
             else if (stowed) away = away.empty() ? w.projectile : away;
             else if (model_ && !second_ && (left_ = model_->model.def.tag(w.worldModel, "left_hand"))) second_ = assets.model(w.worldModel);
         }
     }
+    if (weapon_.name.empty() && !holstered.name.empty()) weapon_ = std::move(holstered), stowed_ = true;
     if (weapon_.name.empty() && away.empty()) weapon_ = std::move(club);
+    // Meanwhile a tool, such as a broom, which most of those without any weapon have, too.
+    if (weapon_.name.empty() || stowed_)
+        for (const Field* item : e.fields.list("startingInventory")) {
+            const std::string name = item->text("inventoryDecl");
+            const Field* thing = item->text("startSlot") != "EQUIPPED" || isWeapon(name) || isThrowable(name) ? nullptr : assets.decls->find("inventoryitem", name);
+            const std::string mesh = thing && !thing->boolean("edit.initiallyHidden") ? lowerName(thing->text("edit.thirdPersonStatic")) : std::string();
+            if (mesh.empty() || !model_) continue;
+            const char* const where = thing->text("edit.equipSlot") == "EQUIP_LEFT_HAND" ? "left_hand" : "right_hand";
+            if ((toolHand_ = model_->model.def.tag(mesh, where))) {
+                tool_ = mesh;
+                break;
+            }
+        }
     hasMissile_ = readProjectile(*assets.decls, away.empty() ? weapon_.projectile : away, missile_);
     traits_ = readTraits(*assets.decls, e.fields, weapon_.animPrefix, game.skill());
     if (weapon_.melee && !away.empty()) traits_.throws = hasMissile_;
@@ -89,6 +105,15 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
             const std::string name = p->text("strVal");
             const std::string alias = aliasOf(name);
             if (!alias.empty()) routine_ = alias;
+            if (alias.empty() || !model_ || clip(game, alias)) continue;
+            // Some name one that is nowhere: the one of the model that begins like it ("sweeping", "sweepingwithbroom").
+            const std::string last = lowerName(alias.substr(alias.rfind('/') + 1));
+            const auto& known = model_->model.def.aliases;
+            for (size_t i = 0; i < known.size() && last.size() > 4; ++i)
+                if (const std::string other = lowerName(known[i].name); other.compare(other.rfind('/') + 1, last.size(), last) == 0) {
+                    routine_ = known[i].name;
+                    break;
+                }
         }
     }
     // The order that starts it off says what the mission wants of it.
@@ -230,6 +255,7 @@ void Bandit::enter(Game& game, State s) {
     if (s == State::Cover || s == State::Throw || s == State::Strike)
         if (const Entity* e = game.world().get(entity_)) game.log(std::string(stateName(s)) + " " + e->name);
     if (s != State::Dead) empty_ = false;
+    if (s == State::Chase || s == State::Shoot || s == State::Strike || s == State::Throw || s == State::Cover) stowed_ = false;
     leaned_ = {}, hop_ = 0;
     corner_ = {}, looked_ = false;
     if (s == State::Idle) corners_.clear();
@@ -1136,7 +1162,7 @@ void Bandit::animate(Game& game, float dt) {
                 player_.speed = natural > 10 ? clampf(speed / natural, 0.5f, 2) : 1;
             }
         } else if (state_ == State::Idle) {
-            play(game, routine_.empty() ? named(game, "relaxed/idle") : routine_, true, 0.3f);
+            play(game, !routine_.empty() ? routine_ : stowed_ && clip(game, "hands/relaxed/idle") ? "hands/relaxed/idle" : named(game, "relaxed/idle"), true, 0.3f);
         } else {
             play(game, state_ == State::Own && !order_.gait.empty() ? order_.gait + "/idle" : named(game, "combat/idle"), true);
         }
@@ -1493,10 +1519,13 @@ void Bandit::draw(DynamicFrame& frame, const Game& game, float ahead) {
     }
     body.hidden = bareParts();
     const auto lost = [&](const JointTag& tag) { return std::any_of(severed_.begin(), severed_.end(), [&](const auto& s) { return s.first == model_->model.skeleton.find(tag.joint); }); };
-    if (gun_ && hand_ && gun_->mesh != kNone && !empty_ && !unarmed_ && !lost(*hand_)) {
+    if (gun_ && hand_ && gun_->mesh != kNone && !empty_ && !unarmed_ && !stowed_ && !lost(*hand_)) {
         DynamicInstance& gun = frame.add(gun_->mesh, at * toMat4(toMatrix(tagTransform(*hand_, model_->model.skeleton, joints_))));
         frame.pose(gun, gunPalette_.data(), gunPalette_.size());
     }
+    if (toolHand_ && (stowed_ || weapon_.name.empty()) && !dead() && !lost(*toolHand_))
+        if (const auto it = game.assets().props.find(tool_); it != game.assets().props.end() && it->second != kNone)
+            frame.add(it->second, at * toMat4(toMatrix(tagTransform(*toolHand_, model_->model.skeleton, joints_))));
     drawShield(frame, game, at);
     if (second_ && left_ && second_->mesh != kNone && !lost(*left_)) {
         DynamicInstance& other = frame.add(second_->mesh, at * toMat4(toMatrix(tagTransform(*left_, model_->model.skeleton, joints_))));
