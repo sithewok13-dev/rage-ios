@@ -612,6 +612,12 @@ std::string Story::noteOf(const std::string& job) const {
     return newest;
 }
 
+std::string Story::personOf(const std::string& job) const {
+    const JobState s = jobs_.state(job);
+    const Field* d = s == JobState::Accepted || s == JobState::ReadyToTurnIn ? decls_.find("job", job) : nullptr;
+    return d && noteOf(job).empty() ? d->text("edit.completeNPCName") : "";
+}
+
 void Story::follow(const std::string& job) {
     if (job.empty()) extras_.erase(kFollowed);
     else extras_[kFollowed].assign(job.begin(), job.end());
@@ -783,6 +789,16 @@ Objective Story::objective(World& world) {
     };
     if (!aside.empty() && here(aside) && !here(newest)) newest = aside;
     if (const std::string picked = noteOf(followed()); !picked.empty()) newest = picked;
+    // One without a note, that the player picked: to whoever it names, or to where he is to be found.
+    if (const std::string picked = followed(), who = personOf(picked); !who.empty()) {
+        o.job = picked, o.personKey = who;
+        for (const Entity& e : world.entities())
+            if (isFriendly(e) && e.present() && !(e.actor && e.actor->dead) && e.fields.text("npcName") == who && there(&e)) return o;
+        const Field& job = *decls_.find("job", picked);
+        if (firstOf(job, "edit.acceptedMiniMapTravelEnt")) return o;
+        if (!isOpenCountry(map_) && !job.names("edit.acceptedMiniMapTravelEnt").empty() && there(wayOut(world, isOpenCountry))) return o;
+        o = {};
+    }
     if (newest.empty()) {
         if (background(true) || quietly(true)) return o;
         // Else somebody may have a job that the rest of the story waits for.
