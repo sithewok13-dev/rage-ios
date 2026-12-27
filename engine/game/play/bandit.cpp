@@ -144,6 +144,8 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     if (mutant_ && weapon_.name.empty()) weapon_.melee = true;  // nothing but their arms
     fades_ = mutant_ ? float(e.fields.number("aiEditable.death.fadeOutTime")) : 0;
     large_ = sameName(e.fields.text("aiConstants.movement.aasName"), "aas_monster96");
+    // None at all means that it notices nobody by itself: those who are about something else, for the player to come upon.
+    if (e.fields.find("aiEditable.perception.actorPerceptionRadius")) blind_ = !alertAtOnce_ && e.fields.number("aiEditable.perception.actorPerceptionRadius") <= 1;
     // Few have this: those who guard a road from above. Thousands of units further than anybody could aim.
     lookout_ = clampf(float(e.fields.number("aiEditable.perception.actorPerceptionRadius")), 0, game.stand() ? kFromFar : kLookout);
     sniper_ = !game.stand() || lowerName(e.fields.text("aiEditable.behaviors.decl")).find("sniper") != std::string::npos;
@@ -159,7 +161,7 @@ Bandit::Bandit(Game& game, const Entity& e) : entity_(e.id) {
     tuning_.gravity = 1066;
     tuning_.walkSpeed = kWalk;
     eyeHeight_ = e.fields.vector("actorConstants.perception.eyeOffset", {0, 0, 90}).z;
-    // The whole angle, as settlers have up to 360 of it. Those with none are to be blind for some time, which is not done.
+    // The whole angle, as settlers have up to 360 of it.
     if (const float view = float(e.fields.number("aiEditable.perception.fieldOfView.value")); view >= 1) halfView_ = radians(std::min(view, 360.0f)) / 2;
     wanders_ = clampf(float(e.fields.number("aiEditable.movement.wanderRadius")), 0, 2000);
     maxSpeed_ = float(e.fields.number("aiConstants.movement.moveSpeed.maxRange", 260));
@@ -489,6 +491,8 @@ void Bandit::perceive(Game& game, float dt) {
     // On his stand the player is hidden where the level says so.
     if (game.stand() && foe_.isPlayer && !fighting() && distance > range * attention(game, foe_.feet)) return;
     const bool alarmed = fighting() || state_ == State::Search;
+    if (alarmed || distance < kTouches) blind_ = false;
+    if (blind_) return;
     if (!alarmed && distance > 70 && lookout_ < kSightRange && std::fabs(std::remainder(yawTo(from, target) - yaw_, 2 * kPi)) > halfView_) return;
     const Vec3 middle = foe_.feet + (target - foe_.feet) * 0.6f;
     if (!game.solids().sees(from, target) && !game.solids().sees(from, middle)) {

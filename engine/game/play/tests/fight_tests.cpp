@@ -229,3 +229,18 @@ TEST(who_may_wander_goes_about_near_his_place) {
         CHECK(!r.bandit("man").fighting());
     }
 }
+
+// Somebody busy with something else, whom the level lets notice nobody.
+TEST(who_is_to_notice_nobody_waits_until_he_is_hit_or_touched_or_hears_something) {
+    for (const std::string how : {"", "sees", "hit", "touched", "shot past"}) {
+        Rig r;
+        CHECK(r.start(entity("man", "idAI2", at(700, 0, 0) + facing(-1, 0) + "health = 100; " + carries("weapon/club") + "aiEditable = { perception = { " + (how == "sees" ? "" : "actorPerceptionRadius = 0; ") + "fieldOfView = { value = 180; } } }")));
+        r.run(4);
+        CHECK(r.bandit("man").fighting() == (how == "sees"));
+        if (how == "hit") r.shoot(r.bandit("man").chest());
+        if (how == "touched") r.game->placePlayer({650, 0, 1}, 0);
+        if (how == "shot past") r.shoot({0, 700, 60});
+        r.run(1.5);
+        CHECK(r.bandit("man").fighting() == !how.empty());
+    }
+}

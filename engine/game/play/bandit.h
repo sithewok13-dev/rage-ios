@@ -318,6 +318,7 @@ private:
     float healthBefore_ = 0, limp_ = 1;
     std::map<std::string, float> harmed_;
     std::string limping_;
+    bool blind_ = false;  // until it is hit, touched, sent or hears something
     float halfView_ = 1.2f;  // radians to either side, before it is alarmed. Guess where the level does not say
     float wanders_ = 0;      // so far from its place while it has nothing to do
     std::string running_ = "combat/runforward";
@@ -343,6 +344,7 @@ private:
     bool guards_ = false;   // home_ is a place that it does not leave to go after the player
     float lookout(Game& game) const;  // that, as things are where it stands
     static float attention(Game& game, Vec3 at);  // the share of the usual distance at which one is noticed there
+    static constexpr float kTouches = 80;
     static constexpr float kSightRange = 2000;     // before it is alarmed
     float lookout_ = 0;     // looks out all around as far as this; 0: like most
     float maxSpeed_ = 260, turnRate_ = 6;
