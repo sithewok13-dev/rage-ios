@@ -76,6 +76,8 @@ struct GameOptions {
     Story* story = nullptr;    // the campaign this level is a part of; its map() must be that of the assets
     // Why the player cannot go to a level, for people; empty if he can. Null: anywhere.
     std::function<std::string(const std::string& map)> noWayTo;
+    // The same for what lacks only a file: that is said on the way there already, and not only at the door.
+    std::function<std::string(const std::string& map)> notHere;
     std::function<std::unique_ptr<GamePart>()> part;  // one more than those of part.h; for tests
 };
 
@@ -531,6 +533,10 @@ private:
     void toWhatEndsIt(Objective& o);
     std::string endsJob_;
     mutable std::map<std::string, std::string> lacking_;  // by job
+    void warnOfMissing();
+    std::vector<std::pair<EntityId, std::string>> notHere_;  // ways out of this level, and what there is to say about them
+    std::set<std::string> warned_;                           // what was said already
+    bool exitsKnown_ = false;
     Vec3 endsAt_;
     EntityId openedFor_ = kNoEntity;  // the door in the way, and where the player was when it first was: of two that open it
     Vec3 openedFrom_;                 // the nearer one then stays the one, or the search for the way starts anew at every step

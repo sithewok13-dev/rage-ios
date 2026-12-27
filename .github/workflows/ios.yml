@@ -166,15 +166,16 @@ jobs:
       - name: Look at the screens
         run: |
           failed=
-          xcrun clang++ -std=c++17 -I. tests/stand_in_game.cpp -o stand_in_game && ./stand_in_game "$PWD/playable" playable
+          xcrun clang++ -std=c++17 -I. tests/stand_in_game.cpp -o stand_in_game && ./stand_in_game "$PWD/playable" playable && ./stand_in_game "$PWD/stand-in"
           for device in small large tablet; do
             mkdir -p "looks/$device"
             id="$(apple/scripts/make_simulator.sh "$device")"
             xcrun simctl bootstatus "$id" -b  # one that still starts up does not turn in time
-            TEST_RUNNER_RAGE_PLAYABLE="$PWD/playable" TEST_RUNNER_RAGE_SCREENSHOTS="$PWD/looks/$device" xcodebuild test-without-building -project build-sim/rage_ios.xcodeproj \
+            TEST_RUNNER_RAGE_PLAYABLE="$PWD/playable" TEST_RUNNER_RAGE_STRANGER="$PWD/stand-in" TEST_RUNNER_RAGE_SCREENSHOTS="$PWD/looks/$device" xcodebuild test-without-building -project build-sim/rage_ios.xcodeproj \
               -scheme RageApp -configuration Release -destination "id=$id" \
               -only-testing:RageUITests/RageUITests/testLooksOnThisDevice \
-              -only-testing:RageUITests/RageUITests/testTryingInTheMadeUpGame > "$device.log" 2>&1 ||
+              -only-testing:RageUITests/RageUITests/testTryingInTheMadeUpGame \
+              -only-testing:RageUITests/RageUITests/testWelcomeToAStranger > "$device.log" 2>&1 ||
               { echo "$device failed"; grep -E "error:|Executed" "$device.log" | tail -20; tail -20 "$device.log"; failed=1; }
             xcrun simctl delete "$id"
             for f in looks/"$device"/*.png; do if [ -e "$f" ]; then apple/scripts/upright.sh "$f"; fi; done

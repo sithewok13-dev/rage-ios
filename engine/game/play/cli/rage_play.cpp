@@ -286,10 +286,10 @@ public:
     bool begin(std::string& error, bool again) {
         if (campaign) {
             const std::string missing = campaign->missingFor(campaign->map());
-            if (pictures && !missing.empty()) return error = Campaign::missingText(missing), false;
+            if (pictures && !missing.empty()) return error = Campaign::missingText(campaign->map(), missing), false;
             level = campaign->level();
             options.story = &campaign->story();
-            if (files) options.noWayTo = campaign->wayCheck();
+            if (files) options.noWayTo = campaign->wayCheck(), options.notHere = campaign->fileCheck();
             static Deeds deeds;  // of this run
             options.deeds = &deeds;
         }

@@ -31,7 +31,7 @@ bool PlaySession::start(std::string& error, game::Campaign* campaign) {
     options.damageToPlayer = settings_.damageToPlayer(), options.skill = settings_.difficulty;
     options.aimAssist = settings_.assistAngle();
     if (!campaign || campaign->keeps()) options.deeds = &appDeeds();  // what is only tried does not count
-    if (campaign) options.story = &campaign->story(), options.noWayTo = campaign->wayCheck();
+    if (campaign) options.story = &campaign->story(), options.noWayTo = campaign->wayCheck(), options.notHere = campaign->fileCheck();
     if (!game_->start(options, error)) return false;
     game_->senses().setAmount(settings_.senses), game_->senses().setShaking(settings_.shaking), game_->setTears(settings_.gore), game_->setPlaces(settings_.places);
     if (!sound_) {

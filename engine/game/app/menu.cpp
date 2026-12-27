@@ -160,8 +160,15 @@ void Menu::build() {
             rows_.back().detail = "A race, a show, a game of cards. Your saved games stay as they are";
         }
         if (!facts_.levels.empty()) add(opens("Choose a level", MenuPage::Levels));
-        if (facts_.placesMissing > 0 && (!facts_.campaign || facts_.canSave))
-            add(action("Copy more of the game", Do::CopyMore, (facts_.placesMissing == 1 ? "One place is" : std::to_string(facts_.placesMissing) + " places are") + " not on this device yet"));
+        if (!facts_.notHere.empty()) {
+            const auto wanted = std::find_if(facts_.notHere.begin(), facts_.notHere.end(), [](const MenuFacts::Place& p) { return p.wanted; });
+            const auto places = std::count_if(facts_.notHere.begin(), facts_.notHere.end(), [](const MenuFacts::Place& p) { return !p.map.empty(); });
+            add(opens("Copy more of the game", MenuPage::NotHere));
+            rows_.back().detail = wanted != facts_.notHere.end() ? "Your job leads to a place that is not on this device yet: " + wanted->title
+                                  : places == 0                  ? "Some files are not on this device yet"
+                                  : places == 1                  ? "One place is not on this device yet"
+                                                                 : std::to_string(places) + " places are not on this device yet";
+        }
         if (facts_.levels.empty()) {
             add(action("Add your game files", Do::CheckFiles, "Choose the folder, or look for it again"));
             add(opens("Getting started", MenuPage::Guide));
@@ -339,7 +346,8 @@ void Menu::build() {
     case MenuPage::Levels: {
         title_ = "Levels";
         for (size_t i = 0; i < facts_.levels.size(); ++i) {
-            add(action(facts_.levels[i], Do::Level));
+            const bool away = std::any_of(facts_.notHere.begin(), facts_.notHere.end(), [&](const MenuFacts::Place& p) { return !p.map.empty() && p.title == facts_.levels[i]; });
+            add(action(facts_.levels[i], Do::Level, away ? "Not on this device yet: it will be grey" : ""));
             rows_.back().command.number = int(i);
         }
         add(action("Test level (built in)", Do::TestLevel));
@@ -349,13 +357,33 @@ void Menu::build() {
         title_ = "Try something";
         for (size_t i = 0; i < facts_.tryOuts.size(); ++i) {
             const MenuFacts::TryOut& t = facts_.tryOuts[i];
-            add(action(t.title, Do::TryOut, t.missing.empty() ? t.text : "Not on this device yet. Its file is " + t.missing));
+            add(action(t.title, Do::TryOut, t.missing.empty() ? t.text : "Not on this device yet. Choose “Copy more of the game” in the menu. Its file is " + t.missing));
             rows_.back().command.number = int(i), rows_.back().enabled = t.missing.empty();
             // What cannot be saved now would be lost.
             if (facts_.campaign && !facts_.canSave) rows_.back().ask = "Leave your game?\nIt cannot be saved right now. You can go back to its last save.", rows_.back().answer = "Leave";
         }
         add(text("", facts_.campaign ? "Your game is saved first. Nothing that happens here is kept, and “Back to my game” in the menu leads back." : "Nothing that happens here is kept. Your saved games stay as they are."));
         break;
+    case MenuPage::NotHere: {
+        title_ = "Not on this device yet";
+        const bool now = !facts_.campaign || facts_.canSave;
+        add(action("Choose the game's folder", Do::CopyMore, now ? "On the drive or the computer. Only what is missing is copied, and your saved games stay" : "Not at this moment: your game cannot be saved. Try again when it is quiet"));
+        rows_.back().enabled = now, rows_.back().primary = now;
+        add(text("", "Whoever copies by hand puts the files into the game's folder in the Files app, in the same place as on the computer."));
+        const auto group = [&](const char* name, const auto& is) {
+            bool any = false;
+            for (const MenuFacts::Place& p : facts_.notHere) {
+                if (!is(p)) continue;
+                if (!any) any = true, add(heading(name));
+                add(text(p.title, (p.without.empty() ? "" : p.without + "\n") + p.file + (p.partly ? "\nOnly a part of this file is there. Copy it again" : "")));
+            }
+        };
+        group("Your job leads there", [](const MenuFacts::Place& p) { return p.wanted; });
+        group("The first part of the game", [](const MenuFacts::Place& p) { return !p.wanted && !p.map.empty() && p.first; });
+        group("The rest of the game", [](const MenuFacts::Place& p) { return !p.wanted && !p.map.empty() && !p.first; });
+        group("Playable without, but better with", [](const MenuFacts::Place& p) { return !p.wanted && p.map.empty(); });
+        break;
+    }
     case MenuPage::Achievements: {
         title_ = "Achievements";
         const auto row = [&](const MenuFacts::Feat& f) {

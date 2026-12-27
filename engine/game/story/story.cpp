@@ -1394,6 +1394,22 @@ bool isFriendly(const Entity& e) {
                                                : behaviour.compare(0, 19, "behaviors/settlers/") == 0 && behaviour.find("combat") == std::string::npos;
 }
 
+std::set<std::string> mapsBehind(World& world, const Entity& exit) {
+    std::set<std::string> maps, seen, next(exit.targets.begin(), exit.targets.end());
+    for (int step = 0; step < 4 && !next.empty(); ++step) {
+        std::set<std::string> further;
+        for (const std::string& t : next) {
+            const Entity* to = seen.insert(t).second ? world.find(t) : nullptr;
+            if (!to) continue;
+            const std::string map = to->className == "idTownGarageCamera" ? to->fields.text("wastelandExitMap") : to->className == "idTarget_LevelTransition" ? to->fields.text("mapName") : "";
+            if (!map.empty()) maps.insert(levelOf(map));
+            further.insert(to->targets.begin(), to->targets.end());
+        }
+        next = std::move(further);
+    }
+    return maps;
+}
+
 EntityId transitionAt(World& world, Vec3 feet, float yaw, std::string* promptKey) {
     const Aabb body{feet + Vec3{-16, -16, 0}, feet + Vec3{16, 16, 88}};
     for (const Entity& e : world.entities()) {

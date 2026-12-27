@@ -74,17 +74,21 @@ public:
     CarWishes carWishes() const { return game::carWishes(*decls_, *story_); }
     // Whether what is loaded will do for map(), so that a saved game needs no loading.
     bool fits(const GameAssets& loaded) const { return loaded.map == map() && loaded.wishes == carWishes(); }
-    // The file without which there is nothing to see of a level, as "virtualtextures/wasteland1.pages", or empty.
+    // The file without which there is nothing to see of a level, as "virtualtextures/wasteland1.pages", or empty. One that is
+    // only partly there counts as missing: it was not copied to its end.
     std::string missingFor(const std::string& map) const;
     // Levels that can be played from one end to the other. The way into any other is closed in the campaign; looking at
     // it from the list of levels is still possible, and a game that was saved there goes on.
     static const std::vector<std::string>& openMaps();
     static bool finished(const std::string& map);  // one of them
     std::function<std::string(const std::string& map)> wayCheck() const;
-    // For people.
+    std::function<std::string(const std::string& map)> fileCheck() const;  // only for what can be helped: a file that is missing, of a place that is finished
+    // What is copied to begin with, see readFirstPart: the first part of the world, and the tracks.
+    static bool inFirstPart(const std::string& map);
     // The file with a level's picture, from the game's folder and without its ending.
     static std::string pagesOf(const std::string& map);
-    static std::string missingText(const std::string& file);
+    // For people: which place that is, where it comes from, and its file.
+    static std::string missingText(const std::string& map, const std::string& file);
 
 private:
     std::string gameDir_, saveFile_, tried_;

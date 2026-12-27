@@ -13,6 +13,7 @@ struct InstallationFile {
     std::string path;   // below the root: "virtualtextures/well.pages"
     uint64_t size = 0;  // 0 when it is not there
     bool there = false;
+    bool partly = false;  // shorter than it says itself: whoever copied or downloaded it was not done. It does not count as there
     std::vector<std::string> levels;  // that need it; none: all of them do
 };
 
@@ -23,7 +24,8 @@ struct Installation {
 
     uint64_t bytes() const;
     uint64_t bytesLeft(const std::string& outDir) const;  // of them, what a copy there does not have yet
-    std::vector<std::string> missing() const;
+    std::vector<std::string> missing() const;  // those that are only partly there among them
+    std::vector<std::string> partly() const;
 };
 
 struct InstallationChoice {
@@ -45,6 +47,9 @@ bool readFirstPart(const std::string& root, const std::string& language, Install
 
 // Whether of `maps`, as "game/wasteland1/well", all that `whole` has are in `part` as well.
 bool holdsAll(const Installation& part, const Installation& whole, const std::vector<std::string>& maps);
+
+// Whether a .pages file is as long as it says; true for what is no such file at all.
+bool pagesWhole(const std::string& path);
 
 // Somebody chose a folder inside the game, as "base", instead of the one that holds it.
 bool isInsideInstallation(const std::string& folder);

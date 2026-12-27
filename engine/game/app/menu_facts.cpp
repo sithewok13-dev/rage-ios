@@ -2,7 +2,9 @@
 
 #include <algorithm>
 
+#include "engine/formats/rage_level.h"
 #include "engine/game/app/area_map.h"
+#include "engine/game/play/campaign.h"
 #include "engine/game/play/credits.h"
 #include "engine/game/play/deeds.h"
 #include "engine/game/race/race_part.h"
@@ -19,6 +21,10 @@ void tellOfGame(MenuFacts& f, game::Game& game) {
     const bool hands = !game.driving() && game.playerAlive();
     f.workbench = hands && !game.screen();
     f.race = game::Race::of(game) != nullptr;
+    if (game::Story* story = game.story())
+        for (MenuFacts::Place& p : f.notHere)
+            for (const game::Game::OpenJob& o : game.openJobs())
+                if (const std::set<std::string> maps = story->levelsOf(o.job); !p.map.empty() && maps.count(p.map)) p.wanted = true;
     f.things.clear();
     for (const char* const group : kGroups)
         for (const game::Game::Thing& t : game.things()) {
@@ -52,6 +58,43 @@ void tellOfGame(MenuFacts& f, game::Game& game) {
         std::string& who = f.credits.back().second;
         who += (who.empty() ? "" : "\n") + l.left + (l.right.empty() ? "" : l.left.empty() ? l.right : ", " + l.right);
     }
+}
+
+std::vector<MenuFacts::Place> missingPlaces(const Installation& here) {
+    std::vector<MenuFacts::Place> out;
+    const auto lacks = [](const InstallationFile& f) { return !f.there; };
+    const auto stem = [](const std::string& path) {
+        const std::string name = path.substr(path.rfind('/') + 1);
+        return name.substr(0, name.rfind('.'));
+    };
+    // In the order of the story.
+    for (const std::string& map : game::Campaign::openMaps())
+        for (const InstallationFile& f : here.files)
+            if (lacks(f) && stem(f.path) == stem(game::Campaign::pagesOf(map)) && std::find(f.levels.begin(), f.levels.end(), map) != f.levels.end()) {
+                MenuFacts::Place p;
+                p.title = levelTitle(map), p.file = f.path, p.map = map, p.first = game::Campaign::inFirstPart(map), p.partly = f.partly;
+                if (map.find("/sewer_level_") != std::string::npos) p.title = "Sewers";
+                if (out.empty() || out.back().file != p.file) out.push_back(std::move(p));
+            }
+    for (const InstallationFile& f : here.files) {
+        if (!lacks(f) || std::any_of(out.begin(), out.end(), [&](const MenuFacts::Place& p) { return p.file == f.path; })) continue;
+        MenuFacts::Place p;
+        p.file = f.path, p.partly = f.partly;
+        const std::string name = stem(f.path);
+        if (f.levels.empty()) {
+            const bool sounds = f.path.find(".streamed") != std::string::npos;
+            p.title = sounds ? "Voices" : name == "streamed" ? "Sounds and music" : name.find("_vmtr") == 0 ? "People, things and menus" : name;
+            p.without = sounds ? (f.partly ? "Some are not heard" : "Nobody is heard talking") : name == "streamed" ? (f.partly ? "Some are not heard" : "It is silent") : name.find("_vmtr") == 0 ? "They have no pictures" : "";
+        } else {
+            std::string where;
+            for (const std::string& map : f.levels)
+                if (game::Campaign::finished(map) && where.find(levelTitle(map)) == std::string::npos) where += (where.empty() ? "" : ", ") + levelTitle(map);
+            if (where.empty()) continue;  // nobody gets there
+            p.title = "A part of " + where, p.without = "That part is grey";
+        }
+        out.push_back(std::move(p));
+    }
+    return out;
 }
 
 std::string playedFor(double seconds) {

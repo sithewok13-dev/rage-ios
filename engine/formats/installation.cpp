@@ -24,6 +24,8 @@ struct Close {
 };
 using File = std::unique_ptr<std::FILE, Close>;
 
+constexpr uint8_t kPages[4] = {0x4, 0x99, 0x33, 0x77};  // how a .pages file begins
+
 bool endsWith(std::string_view s, std::string_view end) { return s.size() > end.size() && s.substr(s.size() - end.size()) == end; }
 
 std::string lowered(std::string s) {
@@ -150,6 +152,27 @@ uint64_t Installation::bytes() const {
     return sum;
 }
 
+std::vector<std::string> Installation::partly() const {
+    std::vector<std::string> out;
+    for (const InstallationFile& f : files)
+        if (f.partly) out.push_back(f.path);
+    return out;
+}
+
+bool pagesWhole(const std::string& path) {
+    const File f(std::fopen(path.c_str(), "rb"));
+    uint8_t h[32];
+    if (!f) return true;
+    const size_t n = std::fread(h, 1, sizeof h, f.get());
+    if (n == 0) return false;
+    if (n < 4 || h[0] != kPages[0] || h[1] != kPages[1] || h[2] != kPages[2] || h[3] != kPages[3]) return true;
+    uint64_t says = 0;
+    for (size_t i = 0; i < 8 && n == sizeof h; ++i) says |= uint64_t(h[24 + i]) << (8 * i);
+    std::error_code ec;
+    const uint64_t size = fs::file_size(path, ec);
+    return n == sizeof h && !ec && size >= says;
+}
+
 std::vector<std::string> Installation::missing() const {
     std::vector<std::string> out;
     for (const InstallationFile& f : files)
@@ -172,15 +195,34 @@ bool readInstallation(const std::string& root, const InstallationChoice& choice,
     }
     std::sort(base.begin() + 1, base.end());
     std::sort(out.languages.begin(), out.languages.end());
-    for (const std::string& path : base) out.files.push_back(fileAt(root, path));
+    // The files of sounds do not say how long they are, but the archives say what is in them.
+    std::map<std::string, uint64_t> sounds;
+    for (const auto& archive : game.archives())
+        for (const ResourceEntry& e : archive->entries())
+            for (uint32_t i = 0; i < e.pieceCount; ++i) {
+                const StreamPiece p = e.piece(i);
+                uint64_t& end = sounds[p.language.empty() ? "base/streamed.resources" : "base/" + std::string(p.language) + ".streamed"];
+                end = std::max(end, uint64_t(p.offset) + p.size);
+            }
+    const auto cut = [](InstallationFile& f) { f.partly = true, f.there = false, f.size = 0; };
+    for (const std::string& path : base) {
+        out.files.push_back(fileAt(root, path));
+        InstallationFile& f = out.files.back();
+        if (const auto s = sounds.find(lowered(path)); f.there && s != sounds.end() && f.size < s->second) cut(f);
+    }
+    const auto pages = [&](const std::string& path) {
+        InstallationFile f = fileAt(root, path);
+        if (f.there && !pagesWhole((fs::path(root) / path).string())) cut(f);
+        return f;
+    };
     // The pictures of people, things and menus. An extract has another name.
     const auto page = [&](const std::string& name) {
         const std::string found = game.virtualTexturePath(name, ".pages");
         return found.size() > root.size() + 1 ? found.substr(root.size() + 1) : "virtualtextures/" + name + ".pages";
     };
-    out.files.push_back(fileAt(root, page("_vmtr")));
+    out.files.push_back(pages(page("_vmtr")));
 
-    std::map<std::string, std::vector<std::string>> pages;
+    std::map<std::string, std::vector<std::string>> textures;
     const std::string folder = "generated/buildgame/", ending = ".mapresources";
     for (const ResourceEntry& e : game.archives()[0]->entries()) {
         if (e.file.size() <= folder.size() + ending.size() || e.file.substr(0, folder.size()) != folder || !endsWith(e.file, ending)) continue;
@@ -193,7 +235,7 @@ bool readInstallation(const std::string& root, const InstallationChoice& choice,
         for (const std::string& t : list.virtualTextures) {
             // It ends up in a path.
             if (t.empty() || t.find_first_of("/\\") != std::string::npos || t.find("..") != std::string::npos || t.find('\0') != std::string::npos) continue;
-            std::vector<std::string>& of = pages[lowered(t)];
+            std::vector<std::string>& of = textures[lowered(t)];
             if (std::find(of.begin(), of.end(), level) == of.end()) of.push_back(level);
         }
     }
@@ -201,8 +243,8 @@ bool readInstallation(const std::string& root, const InstallationChoice& choice,
         if (std::none_of(out.levels.begin(), out.levels.end(), [&](const std::string& l) { return isOf(l, name); }))
             return error = "there is no level named " + name, false;
     std::sort(out.levels.begin(), out.levels.end());
-    for (auto& [name, levels] : pages) {
-        InstallationFile f = fileAt(root, page(name));
+    for (auto& [name, levels] : textures) {
+        InstallationFile f = pages(page(name));
         f.levels = std::move(levels);
         out.files.push_back(std::move(f));
     }

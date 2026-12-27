@@ -17,6 +17,8 @@
 // After that: sizes in bytes of what is still to be copied, for all levels and for the first part of the story.
 @property(nonatomic, readonly) uint64_t all, first, room;
 @property(nonatomic, readonly) NSArray<NSString*>* missing;  // files that the folder does not have; empty at best
+@property(nonatomic, readonly) NSArray<NSString*>* partly;   // of those, the ones that are there, but not to their end
+@property(nonatomic, readonly) NSUInteger files;             // that a whole game has
 @property(nonatomic, readonly) double speed;  // bytes a second, as fast as the folder was read; 0: not known
 @property(nonatomic, readonly) BOOL voices;    // the English ones are there
 - (BOOL)firstPartHolds:(const std::vector<std::string>&)maps;  // all of them that the folder has

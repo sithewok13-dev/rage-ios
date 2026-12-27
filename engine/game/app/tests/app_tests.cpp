@@ -411,7 +411,9 @@ TEST(the_offer_to_copy_tells_what_it_takes) {
     CHECK(o.body.find("depends on") != std::string::npos && o.body.find("English") != std::string::npos && o.body.find("and 3 more") != std::string::npos);
     f.all = 0;
     o = copyOffer(f);
-    CHECK(!o.everything && !o.first && o.title == "Everything is there already");
+    CHECK(!o.everything && !o.first && o.title == "This copy of the game is not complete");
+    f.missing.clear();
+    CHECK(copyOffer(f).title == "Everything is there already");
 }
 
 TEST(sizes_and_times_are_said_roughly) {
@@ -430,13 +432,57 @@ TEST(what_was_not_copied_can_be_copied_later) {
     MenuFacts f = playing();
     m.open(f, {});
     for (const MenuRow& r : m.rows()) CHECK(r.title != "Copy more of the game");
-    f.placesMissing = 12;
+    f.levels = {"Well", "Town"};
+    f.notHere = {{"Well", "virtualtextures/well.pages", "game/wasteland1/well", true, true}, {"Subway Town", "virtualtextures/subway_town.pages", "game/wasteland2/subway_town"},
+                 {"A part of Town", "virtualtextures/a_terrain.pages", "", false, false, false, "That part is grey"}};
     m.update(f);
-    CHECK(m.rows()[size_t(find(m, "Copy more of the game"))].detail.find("12 places are") == 0);
-    CHECK(press(m, "Copy more of the game").kind == Do::CopyMore);
+    CHECK(m.rows()[size_t(find(m, "Copy more of the game"))].detail.find("2 places are") == 0);
+    f.notHere[1].wanted = true;
+    m.update(f);
+    CHECK(m.rows()[size_t(find(m, "Copy more of the game"))].detail.find("Subway Town") != std::string::npos);
+    press(m, "Copy more of the game");
+    CHECK(find(m, "Your job leads there") < find(m, "Subway Town") && find(m, "Subway Town") < find(m, "Well") && find(m, "Well") < find(m, "A part of Town"));
+    CHECK(m.rows()[size_t(find(m, "Well"))].detail.find("Only a part of this file") != std::string::npos);
+    CHECK(m.rows()[size_t(find(m, "Subway Town"))].detail == "virtualtextures/subway_town.pages");
+    CHECK(press(m, "Choose the game's folder").kind == Do::CopyMore);
     f.canSave = false;  // what was played since the last save would be gone
     m.update(f);
-    for (const MenuRow& r : m.rows()) CHECK(r.title != "Copy more of the game");
+    CHECK(!m.rows()[size_t(find(m, "Choose the game's folder"))].enabled);
+}
+
+TEST(the_places_that_are_missing_are_those_of_the_story) {
+    const auto file = [](const std::string& path, bool there, std::vector<std::string> levels) {
+        InstallationFile f;
+        f.path = path, f.there = there, f.levels = std::move(levels);
+        return f;
+    };
+    Installation here;
+    here.files = {file("base/gameresources.resources", true, {}), file("base/english.streamed", false, {}), file("virtualtextures/wellspring.pages", false, {"game/wasteland1/wellspring"}),
+                  file("virtualtextures/subway_town.pages", false, {"game/wasteland2/subway_town"}), file("virtualtextures/a_terrain.pages", false, {"game/wasteland1/wasteland1"}),
+                  file("virtualtextures/moon.pages", false, {"game/moon/moon"}), file("virtualtextures/wasteland1.pages", true, {"game/wasteland1/wasteland1"})};
+    here.files[2].partly = true;
+    const std::vector<MenuFacts::Place> p = missingPlaces(here);
+    CHECK(p.size() == 4);
+    if (p.size() != 4) return;
+    CHECK(p[0].title == "Wellspring" && p[0].first && p[0].partly && p[0].file == "virtualtextures/wellspring.pages");
+    CHECK(p[1].title == "Subway Town" && !p[1].first);
+    CHECK(p[2].map.empty() && p[2].title == "Voices" && p[3].title == "A part of Wasteland 1" && !p[3].without.empty());
+}
+
+TEST(half_a_copy_is_told_in_words) {
+    const std::string s = unreadableText("/private/var/x/Rage", "/private/var/x/Rage/base/gameresources.resources: directory is outside the file", true);
+    CHECK(s.find("/private") == std::string::npos && s.find("base/gameresources.resources") != std::string::npos && s.find("not copied to its end") != std::string::npos);
+    CHECK(unreadableText("/x", "/x/base/a: b", false).find("Verify integrity") != std::string::npos);
+    CHECK(nothingInItText().find("“base”") != std::string::npos);
+    CHECK(copyFailedText("a cannot be read to its end").find("screen is locked") != std::string::npos);
+    CopyFacts f;
+    f.all = 9'000'000'000, f.room = 60'000'000'000, f.files = 54;
+    f.missing = {"virtualtextures/sewer_level_02.pages"};
+    CopyOffer o = copyOffer(f);
+    CHECK(o.whole && o.title == "Copy your game?" && o.body.find("sewers") != std::string::npos);
+    f.missing.push_back("virtualtextures/well.pages"), f.partly = {"virtualtextures/well.pages"};
+    o = copyOffer(f);
+    CHECK(!o.whole && o.everything && o.title.find("not complete") != std::string::npos && o.body.find("1 of the 54 files") == 0 && o.body.find("well.pages (only a part of it)") != std::string::npos);
 }
 
 TEST(menu_resumes_and_goes_back) {

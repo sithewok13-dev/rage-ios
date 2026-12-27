@@ -972,7 +972,9 @@ size_t addPlants(const FoliageFile& file, const std::vector<Vec4>& rects, uint32
     return count;
 }
 
-std::string titleOf(const std::string& map) {
+}  // namespace
+
+std::string levelTitle(const std::string& map) {
     const size_t slash = map.rfind('/');
     std::string t = slash == std::string::npos ? map : map.substr(slash + 1);
     for (size_t i = t.size(); i-- > 1;)  // "deadcity1" to "deadcity 1"
@@ -985,8 +987,6 @@ std::string titleOf(const std::string& map) {
     }
     return t;
 }
-
-}  // namespace
 
 bool loadBrokenModel(const GameData& game, const std::string& name, BrokenModel& out, std::string& error) {
     const GameData::Hit hit = game.find("discreteAnimation", name);
@@ -1046,7 +1046,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     std::vector<uint8_t>().swap(bytes);
     if (!step(0.01f, "Collision")) return false;
 
-    out.name = titleOf(map);
+    out.name = levelTitle(map);
     out.unitsPerMeter = kRageUnitsPerMeter;
     Aabb playable;
     loadCollision(game, map, options.collision, out.collision, playable);
@@ -1333,7 +1333,7 @@ public:
                 continue;
             }
             for (const std::string& map : rageMaps(game))
-                out.push_back({(mp ? "mp:" : "sp:") + map, titleOf(map) + (mp ? " (multiplayer)" : "")});
+                out.push_back({(mp ? "mp:" : "sp:") + map, levelTitle(map) + (mp ? " (multiplayer)" : "")});
         }
         return out;
     }
