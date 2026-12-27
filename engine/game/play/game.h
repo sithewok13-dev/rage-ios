@@ -246,6 +246,7 @@ public:
     bool playerCrouching() const { return crouching_; }
     bool playerGrounded() const { return motion_.grounded; }
     bool riding() const { return !ride_.empty(); }
+    EntityId ridesOn() const { return rideOn_; }  // the zipline, while riding()
     bool seated() const { return seat_ != nullptr; }
     bool driving() const { return car_ && car_->driven; }
     // One of GameAssets::borrowed instead of his own, with him in it; the campaign has his own back afterwards.
@@ -468,9 +469,23 @@ public:
     // A shot through the level from a to b that was already found to miss or hit the player.
     void impact(const TraceHit& hit, bool quiet = false, bool mark = true);  // mark: a hole stays there
     void tracer(Vec3 from, Vec3 to, Vec4 tint = {1, 0.85f, 0.5f, 0.8f}, float width = 1.6f);
+    // An empty case leaves a gun that is held like that. Whoever draws them takes them; see casing_part.cpp.
+    struct SpentCase {
+        std::string model;
+        Vec3 at, speed;
+    };
+    void throwCase(const WeaponDef& w, Vec3 at, Vec3 way, Vec3 along = {});
+    std::vector<SpentCase> takeSpentCases() { return std::exchange(spent_, {}); }
     void flash(Vec3 at, float size, Vec3 direction = {});  // with a direction: a shot from a gun
     void pace(float share) { pace_ = clampf(share, 0.05f, 1); }  // how fast time goes, of what is usual
     bool burst(const std::string& effect, Vec3 at);  // one of those of addParticles; false if there are no pictures for it
+    void particle(const char* name, Vec3 at, Vec3 up, float scale = 1);  // one of addParticles() in game_effects.cpp
+    void stain(const std::string& material, const TraceHit& on, float size);
+    void setPlaces(bool on) { places_ = on; }  // whether the smoke and fire of the level are drawn, see level_effects.cpp
+    bool places() const { return places_; }
+    void setTears(bool on) { tears_ = on; }  // whether bodies come apart, see gore_part.cpp
+    void splash(const char* particle, Vec3 at);  // one of addParticles() in game_effects.cpp, upwards
+    void shotWent(Vec3 from, Vec3 to);           // tells the parts
     bool burst(Vec3 at, bool big);  // something goes up; false if there are no pictures for it
     void glow(Vec3 at, float size, Vec4 tint, float seconds);  // light that fades, in any colour
     void puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds);
@@ -494,6 +509,7 @@ private:
     };
 
     // game_effects.cpp
+    void throwOwnCase();
     bool drawOwnFlash(Vec3 tip, Vec3 forward, DynamicFrame& frame) const;
     void drawShadows(DynamicFrame& frame, size_t firstPerson, size_t lastPerson) const;  // people: frame.world[first..last)
 
@@ -637,6 +653,8 @@ private:
     std::vector<Target*> targets_;
     std::vector<Hum> hums_;
     uint32_t harmKinds_ = kHarmHealth;
+    bool places_ = true;
+    bool tears_ = true, tore_ = false;  // tore_: the last hit took a body apart
     std::unique_ptr<Allegiance> sides_;
     EncounterBoard board_;
     bool mixed_ = false;
@@ -698,6 +716,10 @@ private:
     Upgraded upgraded_;  // the gun in the hand
     std::string switchTo_, throwing_;
     EntityId lockOn_ = kNoEntity;
+    std::vector<SpentCase> spent_;
+    struct Ejector {
+        Vec3 at{16, -5, -5}, way{0, -0.9f, 0.4f};  // as the eye sees it: ahead, left, up
+    } ejector_;
     float lock_ = 0, barrelAt_ = 0, barrelSpeed_ = 0;
     float switchFor_ = 0, blowFor_ = 0, blowAt_ = 0, throwFor_ = 0, throwAt_ = 0, grenadeWait_ = 8;
     bool combatHeld_ = false, thrown_ = false;

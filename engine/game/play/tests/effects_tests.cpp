@@ -47,6 +47,10 @@ TEST(emitters_of_a_level_go_on_and_off) {
     const auto toggle = [&](const char* name) { r.game->world().activateByName(name, r.game->world().player()); };
     toggle("off"), r.run(2);
     CHECK_NEAR(double(drawn(r)), 20, 2);
+    r.game->setPlaces(false);
+    CHECK(drawn(r) == 0);
+    r.game->setPlaces(true);
+    CHECK_NEAR(double(drawn(r)), 20, 2);
     StateIo out;
     r.game->part("effects")->state(out);
     toggle("off"), r.run(2);

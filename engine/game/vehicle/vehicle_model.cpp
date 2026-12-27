@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "engine/formats/resources.h"
+#include "engine/scene/light_field.h"
 
 namespace rage::game {
 namespace {
@@ -143,6 +144,16 @@ void VehicleModel::addTo(LoadOptions& options) {
 void VehicleModel::bind(const Scene& scene) {
     bodyId_ = findMesh(scene, bodyMesh_);
     driverId_ = driverMesh_.empty() ? kNone : findMesh(scene, driverMesh_);
+    light_ = scene.light;
+}
+
+Vec3 VehicleModel::brightness(Vec3 at) const {
+    if (!light_) return {1, 1, 1};
+    const PlaceLight l = light_->at(at);
+    Vec3 c = l.sun * 0.5f;  // dust has sides that face the sun and sides that do not
+    for (const Vec3& side : l.cube) c += side * (1.0f / 6);
+    for (int i = 0; i < 3; ++i) c[i] = srgbToLinear(clampf(c[i], 0, 1));
+    return c;
 }
 
 void VehicleModel::animate(const Vehicle& v, float alpha, std::vector<JointMatrix>& out) const {
@@ -252,7 +263,7 @@ void VehicleTrail::step(const Vehicle& v) {
         const bool hard = w.surfaceType == 9 || w.surfaceType == 11 || w.surfaceType == 1;
         if (hard && slip < 150) continue;
         puffs_.push_back({w.contact + Vec3{around(random_) * 8, around(random_) * 8, 5}, v.velocity() * 0.18f + Vec3{around(random_) * 25, around(random_) * 25, 25 + 30 * power}, 0,
-                          0.7f + 0.6f * power, 35 + 60 * power, hard ? Vec3{0.35f, 0.34f, 0.33f} : Vec3{0.42f, 0.32f, 0.23f}});
+                          0.7f + 0.6f * power, 35 + 60 * power, hard ? Vec3{0.62f, 0.6f, 0.58f} : Vec3{0.9f, 0.66f, 0.42f}});
     }
 }
 
@@ -276,7 +287,8 @@ void VehicleTrail::draw(const VehicleModel& model, const Vehicle& v, float alpha
         const float t = p.age / p.life;
         // Not in the viewer's face.
         const float close = clampf((length(p.at - eye) - 40) / 100, 0, 1);
-        frame.add(glow, spriteAt(p.at, eye, p.size * (0.5f + 1.3f * t))).tint = {p.colour.x, p.colour.y, p.colour.z, 0.34f * (1 - t) * close};
+        const Vec3 lit = model.brightness(p.at);
+        frame.add(glow, spriteAt(p.at, eye, p.size * (0.5f + 1.3f * t))).tint = {p.colour.x * lit.x, p.colour.y * lit.y, p.colour.z * lit.z, 0.34f * (1 - t) * close};
     }
     if (!v.boosting()) return;
     RigidTransform tip;

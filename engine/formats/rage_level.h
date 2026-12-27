@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/formats/bmodel.h"
 #include "engine/formats/resources.h"
 #include "engine/scene/level_provider.h"
 
@@ -33,6 +34,12 @@ struct RageLevelReport {
 // `map` is for example "game/wasteland1/wellspring". Everything that never moves is merged into pieces of
 // neighbouring geometry with one submesh per material. The textures of the level and of props are virtual:
 // no page is read here, and options.memoryBudget decides the size of the pool for them.
+// A model that has come apart, by its name in the declarations: "models/….lwo".
+bool loadBrokenModel(const GameData& game, const std::string& name, BrokenModel& out, std::string& error);
+
+// The surface of an idDynamicWaterEntity, by its render model: "maps/game/…/func_dynamicwater_1".
+bool loadWaterModel(const GameData& game, const std::string& name, WaterModel& out, std::string& error);
+
 bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptions& options, Scene& out,
                    std::string& error, RageLevelReport* report = nullptr);
 

@@ -84,19 +84,20 @@ Look mix(const Look& a, const Look& b, float t) {
 
 // ---- Areas --------------------------------------------------------------------------------------
 
-const LookArea* areaAt(const Environment& env, Vec3 p) {
+const LookArea* areaAt(const Environment& env, Vec3 p, const DynamicFrame* now) {
+    const bool told = now && now->areasThere.size() == env.areas.size();
     const LookArea* best = nullptr;
     float least = 0;
     for (const LookArea& a : env.areas) {
-        if (!a.contains(p)) continue;
+        if (!(told ? now->areasThere[size_t(&a - env.areas.data())] != 0 : a.there) || !a.contains(p)) continue;
         const float volume = a.extent.x * a.extent.y * a.extent.z;
         if (!best || volume < least) best = &a, least = volume;
     }
     return best;
 }
 
-const Look& LookBlend::update(const Environment& env, Vec3 eye, float time) {
-    const LookArea* area = areaAt(env, eye);
+const Look& LookBlend::update(const Environment& env, Vec3 eye, float time, const DynamicFrame* now) {
+    const LookArea* area = areaAt(env, eye, now);
     const Look& wanted = area ? area->look : env.look;
     if (!known_ || env_ != &env || time < last_ || time > last_ + 1) {
         now_ = wanted, blending_ = false, ++version_;

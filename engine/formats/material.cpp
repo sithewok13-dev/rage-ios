@@ -500,7 +500,7 @@ SurfaceState surfaceState(const MaterialDecl& m, const RenderProgSet& progs) {
         r.edgeFade = contains(r.program, "edgefade");
         r.spriteType = prog.spriteType;
     }
-    r.blend = gui ? SurfaceBlend::Premultiplied : classifyBlend(r.state);
+    r.blend = gui ? SurfaceBlend::Premultiplied : r.program == "bloodsplatdecal" ? SurfaceBlend::Stain : classifyBlend(r.state);
     if (m.twoSided) r.state.cull = CullMode::None;
     return r;
 }

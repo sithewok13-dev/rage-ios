@@ -19,7 +19,9 @@ struct FrameUniforms {
     simd_float4 shadow, midtone, highlight;  // w of the first: desaturate
     simd_float4 dodge, burn, burnOffset, gain, under;
     float derivativeScale;  // 1, or less in the small picture that finds out which pages are in use
-    float pad[3];
+    float ringCount;
+    float pad[2];
+    simd_float4 rings[8];  // rage::DynamicFrame::rings
 };
 
 struct InstanceUniforms {
@@ -50,7 +52,7 @@ struct MaterialUniforms {
     float nearFade;              // Material::nearFade, or so much that it changes nothing
     float softDepth;             // Material::softDepth
     float edgeFade;              // 0 or 1
-    float pad;
+    float textured;              // of water only: 1 with a texture, 0 without
 };
 
 // rage::ScreenEffects

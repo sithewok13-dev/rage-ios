@@ -532,7 +532,7 @@ void Game::hit() {
         who->hitBy(eye, eye + d * (w.blow.reach + 40), body);
         const Vec3 at = body.box ? lerp(eye, eye + d * (w.blow.reach + 40), body.fraction) : who->chest();
         sound(w.blow.hitSound, at);
-        strikeBody(*who, body.box, w.blow.damage, at, d, world_->player());
+        strikeBody(*who, body.box, w.blow.damage, at, d, world_->player(), w.blow.harm);
         spatter(w.blow.damageDecl, w.blow.damage, length(at - eye));
         return;
     }
@@ -629,6 +629,7 @@ void Game::fireGun() {
     const float spread = gun_.spread(crouching_, length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed);
     kick_ += (w.recoilPitch + radians(w.pellets > 1 ? 4.0f : w.automatic ? 0.5f : 0.9f) * upgraded_.kick) * (w.scoped ? 1 - 0.7f * gun_.zoom() : 1);
     muzzleFlash_ = 1, ++shots_;
+    if (w.automatic) throwOwnCase();
     sound(gun_.clip() == 0 && !w.lastShotSound.empty() ? w.lastShotSound : w.shotSound, eye, uint64_t(world_->player()));
     if (gun_.firstShot()) {
         const std::string alias = gun_.zoom() > 0.5f && handsHave("zoomshoot") ? "zoomshoot" : "shoot";
@@ -657,6 +658,10 @@ void Game::fireGun() {
     } else if (w.boltAction) {
         tracer(side + dir * 40, end, {0.9f, 0.9f, 0.95f, 0.35f}, 1.2f);
     }
+}
+
+void Game::shotWent(Vec3 from, Vec3 to) {
+    for (const auto& p : parts_) p->shot(*this, from, to);
 }
 
 Vec3 Game::fireRays(const WeaponDef& w, Vec3 eye, Vec3 dir, float spread) {
@@ -695,6 +700,7 @@ Vec3 Game::fireRays(const WeaponDef& w, Vec3 eye, Vec3 dir, float spread) {
         if (part && ((who && body.fraction <= along) || (what && met.fraction <= along))) part = nullptr;
         if (what && (part || (who && body.fraction < met.fraction))) what = nullptr;
         const Vec3 at = lerp(eye, stop, part ? along : what ? met.fraction : who ? body.fraction : 1);
+        shotWent(eye, at);
         if (n == 0) first = at;
         if (part) {
             part->struck(*this, at, way, w.damage * damageAt(w, length(at - eye)), world_->player());
@@ -841,6 +847,7 @@ void Game::strikeTarget(Target& what, const Harm& full, Vec3 at, Vec3 direction,
 
 // From somebody who was hit that close. How much makes a small or a large splash is a guess.
 void Game::spatter(const std::string& how, float damage, float distance) {
+    if (std::exchange(tore_, false)) return senses_.splash(how, Senses::Splash::Gib, distance);
     senses_.splash(how, damage > 80 ? Senses::Splash::Large : damage > 30 ? Senses::Splash::Medium : Senses::Splash::Small, distance);
 }
 
@@ -869,6 +876,11 @@ void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, V
     world_->damage(who.entity(), damage, by);
     if (const Entity* e = world_->get(who.entity()); alive && e && e->actor && e->actor->dead) slain(who, where, by, unaware);
     harmKinds_ = kHarmHealth;
+    if (const Entity* e = world_->get(who.entity()); tears_ && !who.dead() && e && e->actor && e->actor->dead) {
+        // What armour is on keeps its limb, but no explosion minds it.
+        const uint32_t tears = stopped ? kinds & ~uint32_t(kHarmDismembers | kHarmBeheads) : kinds;
+        for (const auto& p : parts_) tore_ |= p->slain(*this, who, where, damage, at, direction, tears);
+    }
 }
 
 void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
@@ -1030,6 +1042,11 @@ void Game::animateHands(float dt) {
     const bool aim = gun_.zoom() > 0;
     handsPlayer_.update(dt);
     heldPlayer_.update(dt);
+    // The others throw it out when their animation has come to that; one of an automatic gun goes on for many shots.
+    if (held_ && heldPlayer_.clip() && !gun_.def().casing.empty() && !gun_.def().automatic)
+        if (const AnimEvents* list = held_->model.def.eventsOf(heldPlayer_.clip()->name()))
+            for (const AnimEvent* e : eventsBetween(*list, heldPlayer_.previousFrame(), heldPlayer_.frame()))
+                if (e->type == "ae_ejectShell") throwOwnCase();
     // The sounds that belong to what the hands do. The pistol's are played along with what it does.
     const bool pistol = sameName(gun_.def().name, kPistol) && (handsAlias_ == "reload" || handsAlias_ == "dryfire");
     if (hands_ && handsPlayer_.clip() && !pistol)
