@@ -129,8 +129,11 @@ VoiceParams SoundSystem::voiceParams(const Instance& s) const {
     if (s.occlusion > 0) hz = std::min(hz, mixHz(kOpenHz, kOccludedHz, s.occlusion));
     p.lowPassHz = hz < kOpenHz * 0.99f ? hz : 0;
     p.send = sendOf(s);
+    const bool yields = s.parms.group != SoundGroup::Voice && s.parms.group != SoundGroup::Interface;
+    const float level = yields ? s.level * decibelsToGain(yieldDb_) : s.level;
+    if (yields) p.send *= decibelsToGain(yieldDb_);
     for (int c = 0; c < 2; ++c)
-        for (int e = 0; e < 2; ++e) p.gain[c][e] = spatial.gain[c][e] * s.level;
+        for (int e = 0; e < 2; ++e) p.gain[c][e] = spatial.gain[c][e] * level;
     return p;
 }
 
@@ -342,6 +345,22 @@ float SoundSystem::powerOf(const AudioClip& clip) {
     return it->second = n ? float(10 * std::log10(std::max(sum / double(n) / (32768.0 * 32768.0), 1e-10))) : -100;
 }
 
+// Whoever speaks close by, or to everybody, has to be understood: where all else together is louder, it gives way, by
+// kMostYield at most. Ours; the game's data has something like it only for announcements among many players.
+void SoundSystem::makeWayForSpeech(size_t mixed, float seconds) {
+    constexpr float kNear = 0.5f, kMostYield = 6, kIn = 40, kOut = 9;  // level; dB; dB per second
+    float said = 0, rest = 0;
+    for (size_t i = 0; i < mixed; ++i) {
+        const Instance& s = *order_[i];
+        if (s.paused || s.parms.group == SoundGroup::Interface) continue;
+        const float power = s.level * s.level * std::pow(10.0f, s.sample->clip()->loudness / 10);
+        if (s.parms.group != SoundGroup::Voice) rest += power;
+        else if (s.level >= kNear) said += power;
+    }
+    const float wanted = said > 0 ? -clampf(10 * std::log10(std::max(rest / said, 1e-6f)), 0, kMostYield) : 0;
+    yieldDb_ += clampf(wanted - yieldDb_, -kIn * seconds, kOut * seconds);
+}
+
 void SoundSystem::update(float seconds) {
     seconds = clampf(seconds, 0, 1);
     mixer_.collect();
@@ -413,11 +432,14 @@ void SoundSystem::update(float seconds) {
         return s->level * importance(s->parms.group) * (s->voice >= 0 ? 1.4f : 1.0f);
     };
     std::sort(order_.begin(), order_.end(), [&](const Instance* a, const Instance* b) {
+        // What is said is never left out for noise.
+        if ((a->parms.group == SoundGroup::Voice) != (b->parms.group == SoundGroup::Voice)) return a->parms.group == SoundGroup::Voice;
         const float x = score(a), y = score(b);
         return x != y ? x > y : a->handle < b->handle;
     });
     const size_t mixed = std::min(order_.size(), size_t(limits_.voices));
     for (size_t i = mixed; i < order_.size(); ++i) dropVoice(*order_[i], 0.05f);
+    makeWayForSpeech(mixed, seconds);
     for (size_t i = 0; report_ && i < order_.size(); ++i) {
         Fate& fate = (*report_)[order_[i]->decl->name];
         (i < mixed ? fate.seconds : fate.crowded) += double(seconds);

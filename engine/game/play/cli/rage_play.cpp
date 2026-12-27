@@ -25,6 +25,7 @@
 #include "engine/game/play/hints.h"
 #include "engine/game/race/race_part.h"
 #include "engine/game/play/cli/bot.h"
+#include "engine/game/play/credits.h"
 #include "engine/game/play/game_sound.h"
 #include "engine/game/vehicle/cli/thumb.h"
 #include "engine/game/world/script_machine.h"
@@ -409,6 +410,7 @@ public:
     }
 
     int still = 0;  // steps since its clock last went on
+    bool credits = false;
     double trail = 0, trailed = 0;  // seconds between two lines that say where he is; 0: none
     void listen() {
         if (!sound) return;
@@ -452,6 +454,8 @@ public:
         game->step(in);
         // A command that waits for a clock that stands still, before an open screen or on the way out, would wait forever.
         still = game->seconds() > before ? 0 : still + 1;
+        credits |= dynamic_cast<CreditsScreen*>(game->screen()) != nullptr;  // they are gone once they have been read
+        if (still > 60000 && credits) std::printf("the end of the game: the names of who made it\n"), std::fflush(stdout), std::exit(0);
         if (still > 60000) std::printf("FAILED: the game stands still\n"), std::fflush(stdout), std::exit(3);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         total += ms, ++steps, worst = std::max(worst, ms);
@@ -2313,6 +2317,9 @@ int main(int argc, char** argv) {
                         in.reload = hud.clip <= 0 && hud.reserve > 0 && !hud.reloading;
                         s.step(in);
                     }
+                } else if (const Bandit* man = s.game->wayMan(); man && s.game->guide().line().empty()) {
+                    // No way leads to him, up on a gallery, say: from where he can be hit.
+                    s.step(s.bot->toward(man->feet()));
                 } else if (s.game->wayOnto()) {
                     s.step(s.bot->straight(*s.game->wayOnto()));
                 } else if (const Entity* core = s.game->world().get(s.game->wayOpener()); core && Openers::isShot(s.game->world(), *core) && s.game->coreInView(*core, s.game->playerEye()) && !s.bot->nearest(true)) {

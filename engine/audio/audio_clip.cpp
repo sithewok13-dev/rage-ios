@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <cstring>
 
 namespace rage {
@@ -58,6 +59,20 @@ void AudioClip::decodeBlock(uint32_t block, int16_t* out) const {
         decodeAdpcmBlock(data.data() + size_t(block) * blockBytes(), channels, out);
     else
         std::memset(out, 0, sizeof(int16_t) * kFramesPerBlock * std::min(channels, 2u));
+}
+
+float meanLoudness(const AudioClip& clip) {
+    constexpr uint32_t kMost = 64;
+    if (clip.channels < 1 || clip.channels > 2) return -100;
+    const uint32_t blocks = clip.blockCount(), tried = std::min(blocks, kMost);
+    if (!tried) return -100;
+    double sum = 0;
+    int16_t out[AudioClip::kFramesPerBlock * 2];
+    for (uint32_t i = 0; i < tried; ++i) {
+        clip.decodeBlock(uint32_t(uint64_t(i) * blocks / tried), out);
+        for (uint32_t k = 0; k < AudioClip::kFramesPerBlock * clip.channels; ++k) sum += double(out[k]) * out[k];
+    }
+    return float(10 * std::log10(std::max(sum / (double(tried) * AudioClip::kFramesPerBlock * clip.channels) / (32768.0 * 32768.0), 1e-10)));
 }
 
 bool parseIdmsa(const uint8_t* bytes, size_t size, std::string_view language, AudioClip& clip, uint32_t& dataSize,

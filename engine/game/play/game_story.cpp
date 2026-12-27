@@ -13,6 +13,7 @@ namespace rage::game {
 namespace {
 
 constexpr int kBehindAgain = 40;       // times the way is looked for until it is asked again what opens from the other side
+constexpr float kShotFrom = 1500;  // so near somebody can be hit whom no way leads to
 constexpr float kDeepSlide = 200, kDeepest = 1500, kChuteWide = 80;  // of a chute. Guess
 
 // The level alone, without what stands about in it.
@@ -881,14 +882,12 @@ void Game::findWay() {
         }
     }
     // What opens it is no use on the other side of it: then whoever sets that off.
-    if (const auto door = std::find(locks.doors.begin(), locks.doors.end(), wayDoor_); door != locks.doors.end() && wayOpener_ != kNoEntity && guide_.known() && (!floorWay_.seeking() || floorWay_.way(motion_.feet).size() > 1) && !Openers::isShot(*world_, *world_->get(wayOpener_))) {
-        const Aabb& box = locks.shut[size_t(door - locks.doors.begin())].box;
+    if (std::find(locks.doors.begin(), locks.doors.end(), wayDoor_) != locks.doors.end() && wayOpener_ != kNoEntity && guide_.known() && (!floorWay_.seeking() || floorWay_.way(motion_.feet).size() > 1) && !Openers::isShot(*world_, *world_->get(wayOpener_))) {
         const std::vector<Vec3>& line = guide_.line();
-        for (size_t i = 1; i < line.size(); ++i)
-            if (FloorWay::crosses(line[i - 1], line[i], box)) {
-                behindIt_[wayDoor_].insert(wayOpener_);
-                break;
-            }
+        bool behind = false;
+        for (size_t k = 0; k < locks.doors.size(); ++k)
+            for (size_t i = 1; locks.doors[k] == wayDoor_ && i < line.size() && !behind; ++i) behind = FloorWay::crosses(line[i - 1], line[i], locks.shut[k].box);
+        if (behind) behindIt_[wayDoor_].insert(wayOpener_);
     }
     // Up to a field that nobody knows how to open, and not into it.
     if (!locks.fields.empty() && guide_.known()) {
@@ -979,7 +978,9 @@ void Game::findWay() {
     // On a lift under way he cannot follow it anywhere, and it tells how far there is to go.
     if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) {
         guide_.clear(), wayLever_ = kNoEntity, wayOnto_.reset();
-        if (wayStill_ || driving()) wayKnown_ = false;
+        // But whoever has to die is only to be hit, and may stand where nobody gets to.
+        if (const Bandit* const man = wayMan(); man && length(man->feet() - motion_.feet) < kShotFrom) way_ = man->chest(), wayTo_ = man->feet();
+        else if (wayStill_ || driving()) wayKnown_ = false;
         return;
     }
     if (length(wayTo_ - motion_.feet) > kNearGoal || (!driving() && guide_.known())) way_ = (driving() ? guide_.ahead(motion_.feet, kRoadAhead) : wayAhead(kWalkAhead)) + Vec3{0, 0, 40};
@@ -1817,14 +1818,21 @@ Game::Locks Game::locksOnTheWay() {
             return e.active && std::any_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return sameName(t, door.name); });
         });
     };
-    for (const Entity& e : all)
-        if (const DoorLogic* d = e.present() ? dynamic_cast<const DoorLogic*>(e.logic.get()) : nullptr; d && d->state() == DoorLogic::State::Open) {
-            if (const Aabb box = solids_->boxOf(e.id); box.valid()) out.open.push_back(box);
-        } else if (d && d->state() == DoorLogic::State::Closed && !opensByHand(*world_, e, *d))
-            if (const Aabb box = solids_->boxOf(e.id); box.valid()) {
-                if (const EntityId key = !d->locked() || d->hasKey(*world_, e) ? kNoEntity : lying(e.fields.text("requiredKey")); key != kNoEntity) out.keys.push_back({box, key});
-                else out.shut.push_back({box, forGood(e, *d) && lockOn(e) == kNoEntity}), out.doors.push_back(e.id);
-            }
+    // A blast door is made of several pieces, and past one of them stands the next.
+    std::vector<Aabb> pieces;
+    for (const Entity& e : all) {
+        const DoorLogic* const d = e.present() ? dynamic_cast<const DoorLogic*>(e.logic.get()) : nullptr;
+        if (!d) continue;
+        pieces.clear(), solids_->boxesOf(e.id, pieces);
+        if (pieces.empty()) continue;
+        if (d->state() == DoorLogic::State::Open) out.open.insert(out.open.end(), pieces.begin(), pieces.end());
+        if (d->state() != DoorLogic::State::Closed || opensByHand(*world_, e, *d)) continue;
+        const EntityId key = !d->locked() || d->hasKey(*world_, e) ? kNoEntity : lying(e.fields.text("requiredKey"));
+        const bool never = key == kNoEntity && forGood(e, *d) && lockOn(e) == kNoEntity;
+        for (const Aabb& box : pieces)
+            if (key != kNoEntity) out.keys.push_back({box, key});
+            else out.shut.push_back({box, never}), out.doors.push_back(e.id);
+    }
     // A force field may have nothing solid about it. Which of them something opens is found out one by one, and again
     // from time to time; as long as there is such a one, the others stay.
     std::vector<EntityId> fields;
@@ -1936,14 +1944,12 @@ bool Game::leaveShed() {
     if (ticks_ < searchOut_) return false;
     // Or somebody gets no further, as before a pipe that the paths know nothing of.
     const bool shed = hasRoof(solid, feet) && isCutOff(solid, assets_.nav, feet) && !wayIsFree(solid, guide_.line());
-    // Right behind a wall nobody has to try first. But if that did not help twice, he has to: or he might go to and fro there for ever.
-    if (length(feet - walledAt_) > 400) walledTimes_ = 0;
-    const bool walled = walledTimes_ < 2 && guide_.known() && !wayIsFree(solid, guide_.line(), 300);
+    const bool walled = wallBefore_.counts(feet) && guide_.known() && !wayIsFree(solid, guide_.line(), 300);
     if (!shed && ((!tries_.stuck() && !walled) || !guide_.known() || walksAlong(solid, guide_.line(), 300, fits))) return false;
     searchOut_ = ticks_ + 4 * uint64_t(kTicksPerSecond);  // it takes a moment
     outOfShed_ = shed;
     obstacle_.reset();
-    if (walled && !tries_.stuck() && ++walledTimes_ == 1) walledAt_ = feet;
+    if (walled && !tries_.stuck()) wallBefore_.looked(feet);
     if (Vec3 at; walled && wayMeets(solid, guide_.line(), 300, at)) obstacle_ = at;
     outSearch_.begin(feet, wayTo_, shed ? std::vector<Vec3>() : guide_.line(), fits, [this](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); });
     return false;

@@ -158,7 +158,7 @@ struct HudState {
     bool wayWaits = false;       // somebody near fights the player: that comes first, so it is to be shown faintly
     float wayYaw = 0;            // relative to the view; positive is to the left
     float wayMeters = 0;         // in a straight line
-    std::string wayName;         // of what is there, if it is not the objective itself: the vehicle
+    std::string wayName;         // of what is there, if it is not the objective itself: the vehicle, or somebody who has to die
     // In a vehicle.
     bool driving = false, stuck = false;  // stuck: `recover` helps
     float speed = 0, boost = 0;  // km/h; 0..1
@@ -304,6 +304,7 @@ public:
     const std::optional<Vec3>& wayOnto() const { return wayOnto_; }  // the middle of one that he stands beside
     EntityId wayKey() const { return wayKey_; }  // lies about, and comes before the door that it is for
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
+    const Bandit* wayMan() const;  // who has to die before it goes on, if the arrow leads to somebody
     const WayGuide& guide() const { return guide_; }
     bool wayLow() const;  // it goes on where one has to crouch
     std::vector<Vec3> carWay() const { return floorWay_.beyond(motion_.feet); }  // on from here, where only the bomb car gets through
@@ -788,11 +789,10 @@ private:
     WayOutSearch outSearch_;     // for the next ones
     uint64_t searchOut_ = 0;     // not again before this tick
     VainTries tries_;            // to get on, on foot in open country
+    WallBefore wallBefore_;
+    std::optional<Vec3> obstacle_;  // that it leads round
     ArrowSway sway_;
     void watchArrow();
-    Vec3 walledAt_;              // where a wall right before him was reason enough to look for one, and how often
-    int walledTimes_ = 0;
-    std::optional<Vec3> obstacle_;  // that it leads round
     bool outOfShed_ = false;     // what wayOut_ is for; else it leads round something
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
     int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred
@@ -860,6 +860,7 @@ private:
     bool wayKnown_ = false, wayToCar_ = false;
     Vec3 way_, wayTo_;  // where to head for now, and in the end
     WayGuide guide_;
+    void markMan(DynamicFrame& frame) const;
     FloorWay floorWay_;
     StaysShut staysShut_;
     Vec3 wayFloorAt_;  // where what the player stands on was when that was last looked for

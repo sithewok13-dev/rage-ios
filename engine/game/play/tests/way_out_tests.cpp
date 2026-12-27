@@ -126,6 +126,38 @@ TEST(round_a_ramp_and_over_the_bridge) {
     }
 }
 
+// To the west he comes to the paths a little sooner than to the line in the east.
+TEST(a_way_round_is_first_looked_for_on_all_sides) {
+    const BcmModel solid = boxes({{{-1000, -1000, -20}, {1000, 1000, 0}}, {{-400, 100, 0}, {500, 110, 150}}});
+    WayOutSearch s;
+    s.begin({0, 0, 0}, {0, 800, 0}, {{0, 0, 0}, {0, 300, 0}, {600, 300, 0}, {600, -600, 0}});
+    while (s.step(solid, field()) == WayOutSearch::State::Searching) {}
+    CHECK(s.state() == WayOutSearch::State::Found && !s.corners().empty());
+    for (const Vec3 p : s.corners()) CHECK(p.x < 50);
+}
+
+TEST(a_line_too_far_for_that_is_found_by_going_toward_it) {
+    const BcmModel solid = boxes({{{-2500, -2500, -20}, {2500, 2500, 0}}, {{-1500, 40, 0}, {1300, 60, 150}}});
+    for (const bool line : {true, false}) {
+        WayOutSearch s;
+        const Vec3 from{0, 0, 0}, goal{1500, 900, 0};  // behind the wall
+        s.begin(from, goal, line ? std::vector<Vec3>{from, {1500, 300, 0}, goal} : std::vector<Vec3>());
+        while (s.step(solid, NavMesh()) == WayOutSearch::State::Searching) {}
+        CHECK((s.state() == WayOutSearch::State::Found) == line);
+        CHECK(!line || (!s.corners().empty() && s.corners().back().x > 1300));
+    }
+}
+
+TEST(a_wall_right_before_him_is_reason_enough_only_twice) {
+    WallBefore w;
+    CHECK(w.counts({0, 0, 0}));
+    w.looked({0, 0, 0});
+    CHECK(w.counts({200, 0, 0}));
+    w.looked({200, 0, 0});
+    CHECK(!w.counts({0, 0, 0}) && !w.counts({300, 0, 0}));
+    CHECK(w.counts({500, 0, 0}) && w.counts({0, 0, 0}));  // elsewhere it begins anew
+}
+
 // A way round goes out in an arc, meets the line and comes back along it nearly to where he stands.
 TEST(a_way_round_that_comes_back_is_cut_short) {
     const std::vector<Vec3> arc{{0, -100, 0}, {200, -100, 0}, {200, 0, 0}, {200, 80, 0}, {60, 80, 0}, {60, 200, 0}};

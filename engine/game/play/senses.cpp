@@ -314,8 +314,9 @@ void Senses::draw(ScreenEffects& out, Vec3 eye, float yaw, float pitch, float fo
             o.kind = m.water ? ScreenPicture::Kind::Water : ScreenPicture::Kind::Plain, o.texture = image, o.bend = m.bend;
             o.at = {0.5f - s.position.y / (2 * kLensHalf * kLensWide), 0.5f - s.position.z / (2 * kLensHalf)};
             o.half = {s.size * 0.5f / (2 * kLensHalf), s.size * 0.5f * s.aspect / (2 * kLensHalf)};
-            // A small drop that shows half the picture would only be noise.
-            o.bend = std::min(o.bend, 1.6f * std::max(o.half.x, o.half.y));
+            // A drop shows what is around it; one that shows what is far off looks like a splinter of glass. A run of
+            // water is long, but no thicker for that: its width counts, on a picture kLensWide times as wide as high.
+            o.bend = std::min(o.bend, 0.6f * std::min(o.half.x, o.half.y));
             o.turn = s.turn, o.rect = s.rect, o.strength = s.color.w * amount_, o.color = m.water ? Vec3{1, 1, 1} : Vec3{s.color.x, s.color.y, s.color.z};
             out.pictures.push_back(o);
         }
