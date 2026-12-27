@@ -31,7 +31,7 @@ const Field* itemDecl(DeclLibrary& decls, const std::string& name) {
     return nullptr;
 }
 
-const char* const kVisit = "visit";  // among the extras
+const char* const kVisit = "visit", *const kFollowed = "followed";  // among the extras
 
 int countOf(const Field& f) { return int(clampf(float(f.number("count", 1)), 0, 1e6f)); }
 
@@ -596,6 +596,26 @@ bool Story::onlyHere(const World& world, const std::string& job) {
     return about.size() == 1 && levelOf(about[0]) == lowerName(world.map());
 }
 
+std::string Story::noteOf(const std::string& job) const {
+    const JobState s = jobs_.state(job);
+    std::string newest;
+    if (job.empty() || (s != JobState::Accepted && s != JobState::ReadyToTurnIn)) return newest;
+    for (const std::string& n : jobs_.notes())
+        if (const Field* d = decls_.find("jobnotes", n); d && sameName(d->text("edit.jobDeclReference"), job)) newest = n;
+    return newest;
+}
+
+void Story::follow(const std::string& job) {
+    if (job.empty()) extras_.erase(kFollowed);
+    else extras_[kFollowed].assign(job.begin(), job.end());
+}
+
+std::string Story::followed() const {
+    const auto it = extras_.find(kFollowed);
+    const std::string job = it == extras_.end() ? "" : std::string(it->second.begin(), it->second.end());
+    return canFollow(job) ? job : "";
+}
+
 Objective Story::objective(World& world) {
     Objective o;
     const auto there = [&](const Entity* e) { return placeIs(world, e, o); };
@@ -755,6 +775,7 @@ Objective Story::objective(World& world) {
         return false;
     };
     if (!aside.empty() && here(aside) && !here(newest)) newest = aside;
+    if (const std::string picked = noteOf(followed()); !picked.empty()) newest = picked;
     if (newest.empty()) {
         if (background(true) || quietly(true)) return o;
         // Else somebody may have a job that the rest of the story waits for.

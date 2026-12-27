@@ -583,6 +583,31 @@ TEST(what_lies_behind_a_lid_is_the_goal_where_the_job_belongs) {
     }
 }
 
+TEST(the_player_picks_which_job_the_objective_is_about) {
+    Rig r(entity("over", "idTarget_Job", "jobDecl = \"jobs/aside\"; action = \"TARGETJOB_COMPLETED\";"));
+    for (const std::string name : {"main", "aside", "silent"}) {
+        r.files["job/jobs/" + name] = std::string("{ edit = { jobType = \"") + (name == "main" ? "JOBTYPE_REQUIRED" : "JOBTYPE_OPTIONAL") + "\"; } }";
+        r.files["jobnotes/note/" + name] = "{ edit = { jobDeclReference = \"jobs/" + name + "\"; noteText = \"#" + name + "\"; } }";
+    }
+    CHECK(r.enter());
+    for (const std::string job : {"jobs/aside", "jobs/silent", "jobs/main"}) r.world->applyJob(job, JobState::Accepted);
+    r.world->jobs().giveNote("note/aside"), r.world->jobs().giveNote("note/main");
+    CHECK(r.story.objective(*r.world).job == "jobs/main" && r.story.followed().empty());
+    CHECK(r.story.canFollow("jobs/aside") && !r.story.canFollow("jobs/silent") && !r.story.canFollow("jobs/none"));
+    r.story.follow("jobs/aside");
+    CHECK(r.story.objective(*r.world).job == "jobs/aside");
+    // It is in the save.
+    Story other(r.decls);
+    std::string error;
+    CHECK(other.load(r.story.save(*r.world, 0), error) && other.followed() == "jobs/aside");
+    r.story.follow("");
+    CHECK(r.story.objective(*r.world).job == "jobs/main");
+    r.story.follow("jobs/aside");
+    r.start("over");
+    r.seconds(0.1);
+    CHECK(r.story.followed().empty() && r.story.objective(*r.world).job == "jobs/main");
+}
+
 TEST(the_objective_of_the_place_one_is_in_comes_first) {
     Rig r(entity("heap", "idProp_BreakableLoot", at(900, 0) + "targets = { num = 1; item[0] = \"done\"; }") + entity("done", "idTarget_Job", "jobDecl = \"jobs/cellar\"; action = \"TARGETJOB_COMPLETED\";"));
     const auto job = [](const std::string& map) {

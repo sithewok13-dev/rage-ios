@@ -165,9 +165,12 @@ void Menu::build() {
         for (const JournalJob& j : facts_.journal.jobs) {
             if (j.state != State::Done && !open) open = true, add(heading("Under way"));
             if (j.state == State::Done && !done) done = true, add(heading("Done"));
-            add(text(j.title, j.state == State::Done ? "" : j.text));  // what is over is only a list
+            const bool leads = j.state != State::Done && !j.job.empty();
+            add(leads ? action(j.title, Do::FollowJob, j.text) : text(j.title, j.state == State::Done ? "" : j.text));  // what is over is only a list
             if (j.state == State::HandIn) rows_.back().value = "Hand it in";
-            rows_.back().on = j.state == State::Done;
+            if (j.followed && j.state != State::Done) rows_.back().value = "The arrow leads there";
+            if (leads && !j.picked) rows_.back().command.item = j.job;
+            rows_.back().on = j.state == State::Done || j.followed;
         }
         if (rows_.empty()) add(text("No jobs yet", "People who need something done will offer you some."));
         break;

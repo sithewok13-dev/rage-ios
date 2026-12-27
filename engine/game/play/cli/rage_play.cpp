@@ -2150,6 +2150,12 @@ int main(int argc, char** argv) {
             if (!there() && !s.game->leaving()) fail("fetch: nothing to fetch");
             while (const Entity* e = before(end) ? there() : nullptr) s.step(s.bot->reach(s.game->gripOf(*e)));
             if (there() && !s.game->leaving()) fail("fetch: it is still there"), s.state();
+        } else if (c == "followjob") {
+            // As in the menu's list of jobs; "-" leaves it to the story again.
+            const std::string job = word();
+            Story* const story = s.game->story();
+            if (!story || (job != "-" && !story->canFollow(job))) fail("followjob " + job);
+            else story->follow(job == "-" ? "" : job);
         } else if (c == "route") {
             if (s.campaign) {
                 for (const std::string& n : s.campaign->story().jobs().notes()) std::printf("          note %s\n", n.c_str());
