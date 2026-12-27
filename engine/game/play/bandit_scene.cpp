@@ -115,9 +115,9 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
             telling_ = true;
             // Nothing that he shouts in a fight cuts it short.
             const float length = game.tell(s.text, eye(), uint64_t(entity_), false, s.speaker);
-            speaking_ = float(game.seconds()) + (length > 0 ? length : 2), speakingPriority_ = 1000;
+            speaking_ = game.seconds() + double(length > 0 ? length : 2), speakingPriority_ = 1000;
         }
-        if (s.flag && speaking_ > float(game.seconds())) return false;
+        if (s.flag && speaking_ > game.seconds()) return false;
         telling_ = false;
         return true;
     }
@@ -300,7 +300,9 @@ void Bandit::orderedMotion(const RigidTransform& moved, Game& game) {
         motion_.feet += d, motion_.velocity = {}, motion_.grounded = false;
         return;
     }
-    const LevelSolids::Query solid(game.solids(), Mover::Character, entity_);
+    // The level counts on it getting where the clip leads. Pushed aside by the player it would miss that, or walk into
+    // what the clip goes past. So it keeps to its line, and whoever is in the way gives way.
+    const LevelSolids::Query solid(game.solids(), Mover::Character, entity_, true, false);
     motion_.feet = slideCapsule(solid, tuning_.capsule, motion_.feet, d, true, tuning_.minGroundZ, nullptr);
 }
 

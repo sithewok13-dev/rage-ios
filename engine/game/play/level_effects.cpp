@@ -41,7 +41,8 @@ struct Emitter {
     EntityId id = kNoEntity;
     std::shared_ptr<const ParticleDef> def;
     bool on = false, seen = true;
-    float age = 0, ended = 1e9f, reach = 0;
+    double age = 0, ended = 1e9;
+    float reach = 0;
     Vec3 spread{1, 1, 1};
     Vec4 color{1, 1, 1, 1};
 };
@@ -74,7 +75,7 @@ class EffectsPart : public GamePart {
                 if (!m.def) continue;
                 const auto kept = switched_.find(e.id);
                 m.on = kept != switched_.end() ? kept->second : !e.fields.boolean("cycleTrigger") && !e.fields.boolean("startOff");
-                m.age = m.on ? kLongAgo + float(e.id % 97) * 0.13f : 0, m.ended = m.on ? 1e9f : -1;
+                m.age = m.on ? double(kLongAgo + float(e.id % 97) * 0.13f) : 0, m.ended = m.on ? 1e9 : -1;
                 m.spread = e.fields.vector("distributionScale", {1, 1, 1});
                 const Field* c = e.fields.find("renderModelInfo.color");
                 if (c) m.color = {clampf(float(c->number("r", 1)), 0, 8), clampf(float(c->number("g", 1)), 0, 8), clampf(float(c->number("b", 1)), 0, 8), clampf(float(c->number("a", 1)), 0, 1)};
@@ -116,7 +117,7 @@ class EffectsPart : public GamePart {
             if (self->className == "idEntityFx") return on ? start(g, *self, lowerName(e.text2), "", false) : stop(g, *self, "");
             for (Emitter& m : emitters_) {
                 if (m.id != self->id) continue;
-                if (on) m.age = 0, m.on = true, m.seen = true, m.ended = once ? std::max(0.05f, m.def->seconds() - longest(*m.def)) : 1e9f;
+                if (on) m.age = 0, m.on = true, m.seen = true, m.ended = once ? double(std::max(0.05f, m.def->seconds() - longest(*m.def))) : 1e9;
                 else m.on = false, m.ended = std::min(m.ended, m.age);
             }
         } else if (e.text == "script fx") {
@@ -188,7 +189,7 @@ class EffectsPart : public GamePart {
     void step(Game& g, const GameInput&) override {
         constexpr float dt = 1.0f / kTicksPerSecond;
         const Vec3 eye = g.playerEye();
-        for (Emitter& m : emitters_) m.age += dt;
+        for (Emitter& m : emitters_) m.age += double(dt);
         // Behind walls there is nothing to be drawn. A few are looked at in every step.
         for (int i = 0, tried = 0; tried < kSightsPerStep && i < 64 && !emitters_.empty(); ++i) {
             Emitter& m = emitters_[look_ = (look_ + 1) % emitters_.size()];
@@ -284,7 +285,7 @@ class EffectsPart : public GamePart {
         p.goesOn = true, p.largest = kLargest;
         for (const Running& r : running_) {
             if (!r.particle || !r.begun || r.what().onScreen) continue;
-            p.age = r.age + late, p.ended = r.until, p.seed = r.seed, p.color = r.what().color, p.spread = {1, 1, 1};
+            p.age = double(r.age + late), p.ended = double(r.until), p.seed = r.seed, p.color = r.what().color, p.spread = {1, 1, 1};
             Vec3 at = r.at;
             Axis axis = r.axis;
             const Entity* e = g.world().get(r.id);
@@ -310,7 +311,7 @@ class EffectsPart : public GamePart {
             const Emitter& m = emitters_[i];
             const Entity& e = *g.world().get(m.id);
             p.at = e.origin, axesOf(e.axis, p.axis);
-            p.age = m.age + late, p.ended = m.ended, p.seed = uint32_t(m.id) * 7919, p.spread = m.spread, p.color = m.color;
+            p.age = m.age + double(late), p.ended = m.ended, p.seed = uint32_t(m.id) * 7919, p.spread = m.spread, p.color = m.color;
             // They come up with distance, not at once.
             p.color.w *= clampf((1 - std::sqrt(d) / farOf(m)) * 5, 0, 1);
             const size_t from = frame.sprites.size();

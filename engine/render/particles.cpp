@@ -118,16 +118,17 @@ size_t drawParticles(const ParticleDef& def, const ParticlePlay& r, DynamicFrame
         if (2 * std::max(s.size.at(0, 0.5f), s.size.at(1, 0.5f)) * r.scale > r.largest) continue;
         for (uint32_t i = 0; i < s.count; ++i) {
             uint32_t round = 0;
-            float since = r.age - s.delay;
+            double begun = r.age - double(s.delay);
             if (r.goesOn) {
                 // Every one of them has its own beat, all of the same length.
                 const float offset = s.bunching * longest * float(i) / float(s.count), beat = longest + s.dead;
-                if ((since -= offset) < 0) continue;
-                round = uint32_t(since / beat);
+                if ((begun -= double(offset)) < 0) continue;
+                round = uint32_t(begun / double(beat));
                 if (s.cycles && round >= s.cycles) continue;
-                since -= float(round) * beat;
-                if (r.age - since > r.ended) continue;
+                begun -= double(round) * double(beat);
+                if (r.age - begun > r.ended) continue;
             }
+            const float since = float(begun);
             Chance chance{r.seed * 31 + number * 65537 + i * 257 + round * 7907};
             const float life = std::max(0.01f, s.life.at(0, chance.next()));
             const float t = r.goesOn ? since : since - s.bunching * life * float(i) / float(s.count);

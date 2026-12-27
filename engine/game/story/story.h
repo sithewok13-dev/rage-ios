@@ -214,6 +214,7 @@ private:
     mutable EntityId wayOut_ = kNoEntity;  // the one last pointed at
     std::map<EntityId, EntityId> barred_;  // ways out of this level, and the door that keeps from each
     std::optional<Vec3> metGuide_;  // where the player last caught up with who goes ahead
+    int leftGuide_ = 0;              // how often he has been driven off from there since
     void applyLayers(const std::vector<JobChange>& changes);
     void handOver(const std::string& job);
     void giveLocalJob(World& world);

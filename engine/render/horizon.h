@@ -4,6 +4,7 @@
 // the ground is found for each distance; what stays below that line further out cannot be seen. Unless one may look under
 // the ground: where there is none for a stretch, lines that are below the ground at the end of it count for nothing.
 #pragma once
+#include <cstdint>
 #include <vector>
 
 #include "engine/render/draw_list.h"
@@ -34,7 +35,16 @@ private:
     struct Lines {
         float steepest, open;  // up to where they end in the ground, and above which
     };
-    const Lines* sector(int s) const;  // lines_ of that one, worked out when it is first asked for
+    struct Known {  // of a sector: how many distances are worked out, only as far as somebody asks
+        size_t count = 0;
+        bool hole = false;
+        float x = 0, y = 0;  // the way it goes
+    };
+    struct Fit {
+        uint8_t fine, broad;  // levels that suit a distance: for heights, and for holes
+    };
+    Lines lines(int sector, size_t distance) const;
+    size_t cellAt(float x, float y) const;
     struct Range {
         float lowest, highest;
     };
@@ -45,8 +55,9 @@ private:
     Vec3 eye_;
     bool above_ = false;
     std::vector<float> distances_;
+    std::vector<Fit> fits_;
     mutable std::vector<Lines> lines_;  // by sector and distance
-    mutable std::vector<char> known_;
+    mutable std::vector<Known> known_;
 };
 
 }  // namespace rage

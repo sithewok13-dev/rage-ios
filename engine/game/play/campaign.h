@@ -63,8 +63,8 @@ public:
     // The same in two halves: the second takes a while on some devices, and may run on another thread.
     std::vector<uint8_t> pack(Game& game);
     // A file that is there but cannot be read, because it is from another version perhaps, is not lost: it is kept
-    // under another name, "... (old).dat".
-    bool write(const std::vector<uint8_t>& packed, std::string& error) const;
+    // under another name, "... (old).dat". `to`: into that file instead of saveFile().
+    bool write(const std::vector<uint8_t>& packed, std::string& error, const std::string& to = {}) const;
     // The player goes on to the next level: map() is that one afterwards.
     void leave(Game& game);
     // After leave(), before the next level is there: a save that goes on where that one is entered. Loading takes the

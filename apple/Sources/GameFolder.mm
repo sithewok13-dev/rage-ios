@@ -1,7 +1,10 @@
 #import "GameFolder.h"
 
 #include "engine/formats/installation.h"
+#include "engine/formats/wrong_folder.h"
 #include "engine/formats/zip_unpack.h"
+#include "engine/game/app/first_start.h"
+#include "engine/render/run_log.h"
 
 @implementation GameFolder
 
@@ -47,10 +50,24 @@ static NSURL* inside(NSURL* folder) {
         }
         if ([u.lastPathComponent caseInsensitiveCompare:@"base"] == NSOrderedSame) found = docs;
     }
-    found = inside(found ?: docs) ?: found;
+    // A folder of that name may be left over from another try, and the game lie beside it.
+    found = (found ? inside(found) : nil) ?: inside(docs) ?: found;
     // Tens of gigabytes the user already has elsewhere: keep them out of iCloud backups.
     if (found) [found setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
     return found;
+}
+
++ (NSString*)insteadOfTheGame {
+    // Zips of ours are told about by themselves.
+    std::vector<std::string> besides;
+    for (NSURL* pack in [self packs]) besides.push_back(pack.lastPathComponent.lowercaseString.UTF8String ?: "");
+    NSURL* const folder = [self find];
+    rage::WrongFolder what;
+    if (folder) what = rage::whatIsInstead(folder.fileSystemRepresentation, besides);
+    if (what.kind == rage::WrongFolder::Kind::Nothing) what = rage::whatIsInstead([self documents].fileSystemRepresentation, besides);
+    if (what.kind == rage::WrongFolder::Kind::Nothing) return nil;
+    rage::runlog::line("Instead of the game: %s", rage::nameOf(what.kind));
+    return [NSString stringWithUTF8String:rage::app::wrongFolderText(what, true).c_str()];
 }
 
 + (NSArray<NSURL*>*)packs {

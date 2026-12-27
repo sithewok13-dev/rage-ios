@@ -122,6 +122,7 @@ ClothSheet::ClothSheet(const ClothShape& shape, const Field& f, Vec3 levelWind) 
     phase_ = std::fmod(std::fabs(held_[0].at.x + held_[0].at.y) * 0.37f + float(held_.size()), 6.0f);
 }
 
+// 7100 s is a whole number of times 20 pi: there all waves of so many tenths per second begin again together.
 Vec3 ClothSheet::windAt(double seconds) const {
     float all = 0;
     for (const Gust& g : gusts_) all += g.seconds;
@@ -129,7 +130,7 @@ Vec3 ClothSheet::windAt(double seconds) const {
     size_t i = 0;
     while (i + 1 < gusts_.size() && t >= gusts_[i].seconds) t -= gusts_[i++].seconds;
     const Gust &g = gusts_[i], &last = gusts_[(i + gusts_.size() - 1) % gusts_.size()];
-    const float w = float(std::fmod(seconds, 3600)) + phase_;
+    const float w = float(std::fmod(seconds, 7100)) + phase_;
     const float blows = 0.5f + 0.3f * std::sin(w * 1.3f) + 0.2f * std::sin(w * 3.1f + 1);
     return lerp(last.wind, g.wind, clampf(t / 0.4f, 0, 1)) * (g.least + (1 - g.least) * blows);
 }
@@ -189,7 +190,7 @@ Vec3 ClothSheet::normalAt(const std::vector<Vec3>& p, int r, int c) const {
 void ClothSheet::move(const Place& place, const std::vector<Ball>& balls, double seconds, float dt) {
     before_ = now_;
     const Vec3 wind = windAt(seconds) * kWindForce;
-    const float blows = length(wind), t = float(std::fmod(seconds, 3600)) * 6 + phase_;
+    const float blows = length(wind), t = float(std::fmod(seconds, 7100)) * 6 + phase_;
     for (int r = 0; r < shape_.rows; ++r)
         for (int c = 0; c < shape_.across; ++c) {
             const size_t k = knot(r, c);

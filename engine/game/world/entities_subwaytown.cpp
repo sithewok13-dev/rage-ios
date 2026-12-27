@@ -208,7 +208,7 @@ class LiftSwitchLogic : public EntityLogic {
         const LiftLogic* lift = liftOf(named(world, self, "daLift"));
         if (busy_ || !lift || !lift->ready() || lift->place() == LiftLogic::Moving || world.jobs().state(kGuest) != JobState::Completed) return nullptr;
         const int only = int(self.fields.number("scriptObject.myUpDownState"));
-        return only == 0 || only == -int(lift->place()) ? "Use the lift" : nullptr;
+        return only == 0 || only == -int(lift->place()) ? "Use the elevator" : nullptr;
     }
     void use(World& world, Entity& self, EntityId by) override {
         if (prompt(world, self)) activate(world, self, by);

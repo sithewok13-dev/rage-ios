@@ -462,6 +462,15 @@ TEST(who_goes_ahead_is_followed_and_then_what_comes_next) {
     // Having been with him is enough, until he goes on.
     player.origin = who.origin + Vec3{700, 0, 0};
     CHECK(goal() == r.world->find("next")->id);
+    // A fight has driven him off meanwhile: back to who waits. The next time he gets further before that.
+    player.origin = who.origin + Vec3{1100, 0, 0};
+    CHECK(goal() == who.id);
+    player.origin = who.origin + Vec3{80, 0, 0};
+    CHECK(goal() == r.world->find("next")->id);
+    player.origin = who.origin + Vec3{1100, 0, 0};
+    CHECK(goal() == r.world->find("next")->id);
+    player.origin = who.origin + Vec3{2100, 0, 0};
+    CHECK(goal() == who.id);
     who.origin.y += 300;
     CHECK(goal() == who.id);
 }

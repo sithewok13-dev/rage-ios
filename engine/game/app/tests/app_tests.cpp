@@ -9,6 +9,7 @@
 #include "engine/game/app/first_start.h"
 #include "engine/game/app/area_map.h"
 #include "engine/game/app/haptics.h"
+#include "engine/game/app/news.h"
 #include "engine/game/app/loading.h"
 #include "engine/formats/rage_level.h"
 #include "engine/game/app/menu_facts.h"
@@ -442,6 +443,24 @@ TEST(a_start_of_a_level_is_never_half_kept) {
     CHECK(c.write(c.story().save(9), error) && is(0) == "game/e" && is(1) == "game/d");
 }
 
+TEST(a_save_can_go_to_another_slot_while_the_game_keeps_its_own) {
+    // As the menu does it: the file changes hands only when the other one is on the disk.
+    rig::Rig rig;
+    rig.files["job/jobs/support/support_game_start"] = "{ edit = { } }";
+    const Folder folder;
+    std::string error;
+    game::Campaign c;
+    c.open(rig.assets.decls, slotFile(folder.path, 0));
+    const auto map = [&](size_t slot) { const SaveSlot s = readSlots(folder.path)[slot]; return s.good ? s.info.map : std::string(); };
+    c.story().goTo("game/a", "in");
+    CHECK(c.story().goThere() && c.write(c.pack(), error) && map(0) == "game/a" && map(1).empty());
+    c.story().goTo("game/b", "in");
+    CHECK(c.story().goThere() && c.write(c.pack(), error, slotFile(folder.path, 1)));
+    CHECK(map(0) == "game/a" && map(1) == "game/b" && c.saveFile() == slotFile(folder.path, 0));
+    // Where it cannot be written, there is a reason, and the other one is as it was.
+    CHECK(!c.write(c.pack(), error, folder.path + "/no folder/x.dat") && !error.empty() && map(0) == "game/a" && map(1) == "game/b");
+}
+
 TEST(the_menu_leads_out_of_where_one_is_stuck) {
     Menu m;
     MenuFacts f = playing();
@@ -451,6 +470,7 @@ TEST(the_menu_leads_out_of_where_one_is_stuck) {
     CHECK(!offered("Stuck? Back to the start of this place"));
     SaveSlot b, a;
     b.good = a.good = true, b.info.map = "game/b", b.info.playSeconds = 300, a.info.map = "game/a", a.info.playSeconds = 100;
+    f.slots[0].there = f.slots[0].good = true;
     f.slots[0].entrances = {b, a};
     f.entrances[0] = {{"The town", "0:05 played"}, {"The dam", "0:01 played"}};
     m.open(f, {});
@@ -462,6 +482,7 @@ TEST(the_menu_leads_out_of_where_one_is_stuck) {
     CHECK(c.kind == Do::Continue && c.slot == 0 && c.entrance == 0 && c.earlier == -1);
     // One step further away, and on the page of the save.
     press(m, "Go back further");
+    CHECK(!offered("It cannot be read") && !offered("Empty"));  // of a save that is all right
     CHECK(m.page() == MenuPage::Slot && find(m, "Where you came in") > 0 && m.rows()[size_t(find(m, "The dam"))].detail == "0:01 played");
     press(m, "The dam");
     c = press(m, "Go back");
@@ -569,7 +590,7 @@ TEST(what_was_not_copied_can_be_copied_later) {
     for (const MenuRow& r : m.rows()) CHECK(r.title != "Copy more of the game");
     f.levels = {"Well", "Town"};
     f.notHere = {{"Well", "virtualtextures/well.pages", "game/wasteland1/well", true, true}, {"Subway Town", "virtualtextures/subway_town.pages", "game/wasteland2/subway_town"},
-                 {"A part of Town", "virtualtextures/a_terrain.pages", "", false, false, false, "That part is grey"}};
+                 {"A part of Town", "virtualtextures/a_terrain.pages", "", false, false, false, "That part is gray"}};
     m.update(f);
     CHECK(m.rows()[size_t(find(m, "Copy more of the game"))].detail.find("2 places are") == 0);
     f.notHere[1].wanted = true;
@@ -620,6 +641,17 @@ TEST(half_a_copy_is_told_in_words) {
     f.missing.push_back("virtualtextures/well.pages"), f.partly = {"virtualtextures/well.pages"};
     o = copyOffer(f);
     CHECK(!o.whole && o.everything && o.title.find("not complete") != std::string::npos && o.body.find("1 of the 54 files") == 0 && o.body.find("well.pages (only a part of it)") != std::string::npos);
+}
+
+TEST(every_wrong_folder_gets_a_sentence_that_helps) {
+    using K = WrongFolder::Kind;
+    CHECK(wrongFolderText({}, true).empty());
+    for (int k = int(K::Nothing) + 1; k <= int(K::OtherGame); ++k)
+        for (const bool ours : {true, false}) {
+            const std::string s = wrongFolderText({K(k), "a file"}, ours);
+            CHECK(s.size() > 80 && s.size() < 520 && s.back() == '.' && nameOf(K(k))[0] != 0);
+        }
+    CHECK(wrongFolderText({K::Installer, "Setup.exe"}, false).find("“Setup.exe” is a program") == 0);
 }
 
 TEST(menu_resumes_and_goes_back) {
@@ -714,6 +746,13 @@ TEST(slots_load_save_and_delete) {
     press(m, "Slot 1");
     CHECK(!m.rows()[size_t(find(m, "Delete"))].enabled);  // it is played
     CHECK(press(m, "Save the game here").kind == Do::SaveNow);
+    const auto said = [&] { return m.rows()[size_t(find(m, "Save the game here"))].value; };
+    f.justSaved = true, f.savingTo = 0;
+    m.update(f);
+    CHECK(said() == "Saving");
+    f.savingTo = -1;
+    m.update(f);
+    CHECK(said() == "Saved");
     f.canSave = false;
     m.update(f);
     CHECK(m.page() == MenuPage::Slot && press(m, "Save the game here").kind == Do::None);
@@ -764,6 +803,35 @@ TEST(a_display_that_can_do_more_offers_more) {
     f.displayRate = 120;
     m.open(f, s, MenuPage::Picture);
     CHECK(m.rows()[0].value == "120");
+}
+
+TEST(news_are_short_and_told_once) {
+    CHECK(!news().empty() && !newsKey().empty());
+    for (size_t i = 0; i < news().size(); ++i) {
+        const News& n = news()[i];
+        CHECK(!n.date.empty() && !n.lines.empty() && n.lines.size() <= 5);
+        CHECK(i == 0 || (n.build > 0 && (i == 1 || n.build < news()[i - 1].build)));
+        for (const std::string& line : n.lines) CHECK(line.size() < 120 && line.back() == '.');
+    }
+    const auto told = [](const Menu& m) { return std::any_of(m.rows().begin(), m.rows().end(), [](const MenuRow& r) { return r.title == "New in this version"; }); };
+    Menu m;
+    MenuFacts f;
+    m.open(f, {});
+    CHECK(!told(m));
+    f.news = true;
+    m.open(f, {});
+    CHECK(told(m) && press(m, "New in this version").kind == Do::NewsRead && m.page() == MenuPage::News);
+    f.news = false;
+    m.update(f);
+    CHECK(m.page() == MenuPage::News);
+    m.key(MenuKey::Back);
+    CHECK(m.page() == MenuPage::Game && !told(m));
+    // Not in the middle of a game, but always with the help.
+    f = playing(), f.news = true;
+    m.open(f, {});
+    CHECK(!told(m));
+    m.open(f, {}, MenuPage::Help);
+    CHECK(told(m));
 }
 
 TEST(the_version_is_at_the_top_of_the_help) {
@@ -850,7 +918,7 @@ TEST(something_can_be_tried_beside_the_game) {
 TEST(everything_can_be_reached_with_a_controller) {
     // From every page, by the direction keys alone, each row gets the focus.
     for (const MenuPage page : {MenuPage::Game, MenuPage::Jobs, MenuPage::Map, MenuPage::Things, MenuPage::Settings, MenuPage::Controls, MenuPage::Sound, MenuPage::Picture, MenuPage::Difficulty,
-                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::TryOut, MenuPage::Help, MenuPage::Guide, MenuPage::Credits, MenuPage::Achievements}) {
+                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::TryOut, MenuPage::Help, MenuPage::Guide, MenuPage::News, MenuPage::Credits, MenuPage::Achievements}) {
         Menu m;
         MenuFacts f = playing();
         f.tryOuts = {{"A race", "Three laps", ""}, {"A show", "Rounds", "virtualtextures/show.pages"}};

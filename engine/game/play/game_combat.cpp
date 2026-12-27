@@ -590,7 +590,7 @@ float Game::reach(const WeaponDef& gun) const { return stand_ && !gun.scopes.emp
 Vec2 Game::sway() const {
     // How much is a guess; the data has only the time until it settles.
     if (!gun_.def().scoped || gun_.zoom() <= 0) return {};
-    const float size = radians(0.03f + 0.4f * gun_.unsteady()) * gun_.zoom() * (crouching_ ? 0.5f : 1), t = float(seconds());
+    const float size = radians(0.03f + 0.4f * gun_.unsteady()) * gun_.zoom() * (crouching_ ? 0.5f : 1), t = waveSeconds();
     return {size * std::sin(1.9f * t) + 0.4f * size * std::sin(4.3f * t), 0.7f * size * std::sin(2.7f * t + 1)};
 }
 
@@ -873,7 +873,10 @@ void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, V
     if (kinds & kHarmEmp) who.shortOut(*this);
     if (kinds & kHarmElectric) glow(at, 46, {0.4f, 0.65f, 1, 0.9f}, 0.25f);
     bool stopped = false;
-    damage = who.takes(*this, where, damage * (by == world_->player() ? playerDamage_ : 1), by == world_->player() ? playerEye() : at - direction * 100, !where, stopped);
+    // What bursts comes from where it does so, and not from who threw it.
+    const bool own = by == world_->player(), aside = direction.x * direction.x + direction.y * direction.y > 0.01f;
+    damage = who.takes(*this, where, damage * (own ? playerDamage_ : 1), own && (where || !aside) ? playerEye() : at - direction * 100, !where, stopped);
+    if (own && where && who.heldOff()) world_->emit(Event::Type::Signal, who.entity(), by, "held off");
     if (damage > 0 && !stopped) blood(at, direction);
     if ((kinds & kHarmElectric) && !stopped && !who.controlled()) who.shock(*this, kShockFor);
     if (by == world_->player()) {
