@@ -39,8 +39,11 @@ bool startTryOut(const TryOut& what, Story& story, DeclLibrary& decls, uint32_t 
     if (what.name == "show") return startAtStep(story, decls, "contest");
     if (what.name == "cards") {
         if (!startAtStep(story, decls, "report")) return false;
-        // What the first town sells, and a few that lie about in it.
-        for (const char* item : {"inventory/cardsets/basic_cardset", "inventory/collectorcard/settler_mayor_clayton", "inventory/collectorcard/settler_sheriff_black"}) story.give(item, 1);
+        // The set that the first town sells, and enough besides that one wins about every second game against an easy deck
+        // (counted with rage_card_table).
+        for (const char* item : {"cardsets/basic_cardset", "collectorcard/item_sentry_bot_upgrade", "collectorcard/settler_marshall", "collectorcard/item_turret", "collectorcard/settler_jk_stiles", "collectorcard/mutant_dyno",
+                                 "collectorcard/bandit_shrouded_minigun", "collectorcard/settler_sally_le_prine"})
+            story.give(std::string("inventory/") + item, 1);
         return true;
     }
     RaceDef race;
