@@ -46,7 +46,7 @@ struct AnimatedModel {
 bool buildAnimatedModel(const std::vector<uint8_t>& file, const Skin* skin, AnimatedModel& out, std::string& error);
 // Resolves an md6Def with its parents, its mesh and a skin. An empty skin name means no replacement.
 bool loadAnimatedModel(const GameData& game, std::string_view md6Def, std::string_view skin, AnimatedModel& out,
-                       std::string& error);
+                       std::string& error, KnownMd6Defs* known = nullptr);
 
 // Where a tag is, in model space.
 RigidTransform tagTransform(const JointTag& tag, const Skeleton& skeleton, const std::vector<JointMatrix>& model);

@@ -637,6 +637,12 @@ const Field* Story::silentOf(const std::string& job) const {
     return d && d->text("edit.jobType") == "JOBTYPE_OPTIONAL_POSTED" && d->list("edit.jobNoteInfo.acceptJobNotes").empty() && !d->names("edit.acceptedMiniMapTravelEnt").empty() ? d : nullptr;
 }
 
+std::string Story::personOf(const std::string& job) const {
+    const JobState s = jobs_.state(job);
+    const Field* d = s == JobState::Accepted || s == JobState::ReadyToTurnIn ? decls_.find("job", job) : nullptr;
+    return d && noteOf(job).empty() ? d->text("edit.completeNPCName") : "";
+}
+
 void Story::follow(const std::string& job) {
     if (job.empty()) extras_.erase(kFollowed);
     else extras_[kFollowed].assign(job.begin(), job.end());
@@ -811,8 +817,18 @@ Objective Story::objective(World& world) {
     };
     if (!aside.empty() && here(aside) && !here(newest)) newest = aside;
     if (const std::string picked = noteOf(followed()); !picked.empty()) newest = picked;
+    // One without a note, that the player picked: to whoever it names, or to where he is to be found.
+    if (const std::string picked = followed(), who = personOf(picked); !who.empty()) {
+        o.job = picked, o.personKey = who;
+        for (const Entity& e : world.entities())
+            if (isFriendly(e) && e.present() && !(e.actor && e.actor->dead) && e.fields.text("npcName") == who && there(&e)) return o;
+        const Field& job = *decls_.find("job", picked);
+        if (firstOf(job, "edit.acceptedMiniMapTravelEnt")) return o;
+        if (!isOpenCountry(map_) && !job.names("edit.acceptedMiniMapTravelEnt").empty() && there(wayOut(world, isOpenCountry))) return o;
+        o = {};
+    }
     // One without a note that the player picked: to where it is, or out of here.
-    else if (const Field* job = silentOf(followed())) {
+    if (const Field* job = noteOf(followed()).empty() ? silentOf(followed()) : nullptr) {
         o.job = followed();
         for (const Field* c : job->list("edit.completion"))
             if (o.noteKey.empty()) o.noteKey = c->text("triggerMessage");

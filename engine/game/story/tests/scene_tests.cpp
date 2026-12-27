@@ -712,6 +712,31 @@ TEST(the_objective_of_the_place_one_is_in_comes_first) {
     CHECK(r.story.objective(*r.world).job == "jobs/main");
 }
 
+TEST(a_job_without_a_note_leads_to_whom_it_names) {
+    Rig r(entity("gate", "idEntity", at(700, 0)));
+    r.files["job/jobs/main"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; } }";
+    r.files["jobnotes/note/main"] = "{ edit = { jobDeclReference = \"jobs/main\"; } }";
+    r.files["job/jobs/ann"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; completeNPCName = \"#ann\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"gate\"; } } }";
+    r.files["job/jobs/ben"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; completeNPCName = \"#ben\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"gate\"; } } }";
+    r.files["job/jobs/cid"] = "{ edit = { jobType = \"JOBTYPE_SIMPLE\"; completeNPCName = \"#cid\"; } }";
+    CHECK(r.enter());
+    CHECK(!r.story.canFollow("jobs/ann"));  // nobody took it
+    for (const std::string job : {"jobs/main", "jobs/ann", "jobs/ben", "jobs/cid"}) r.world->applyJob(job, JobState::Accepted);
+    r.world->jobs().giveNote("note/main");
+    CHECK(r.story.objective(*r.world).job == "jobs/main");  // unless it is picked
+    CHECK(r.story.canFollow("jobs/ann"));
+    r.story.follow("jobs/ann");
+    Objective o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/ann" && o.personKey == "#ann" && o.entity == r.world->find("ann")->id);
+    // He is elsewhere: to where that is.
+    r.story.follow("jobs/ben");
+    o = r.story.objective(*r.world);
+    CHECK(o.job == "jobs/ben" && o.personKey == "#ben" && o.place.x == 700);
+    // Nothing here says where: then the main story again.
+    r.story.follow("jobs/cid");
+    CHECK(r.story.objective(*r.world).job == "jobs/main");
+}
+
 TEST(a_board_offers_one_job_after_the_other) {
     Rig r(entity("board", "idProp_JobPosting", at(100, 0) + "displayName = \"#board\"; jobDeclList = { num = 5; item[0] = \"jobs/a\"; item[1] = \"jobs/later\"; item[2] = \"jobs/B\"; item[3] = \"jobs/shoot\"; item[4] = \"jobs/gone\"; }"));
     r.files["job/jobs/a"] = "{ edit = { jobNameId = \"#a\"; } }";
