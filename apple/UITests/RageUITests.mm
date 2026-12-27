@@ -287,6 +287,10 @@
     XCUIElement* help = _app.buttons[@"Help and log"];
     for (int i = 0; i < 3 && !help.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
     [help tap];
+    XCUIElement* version = [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Version '"]].firstMatch;
+    XCTAssertTrue([version waitForExistenceWithTimeout:10]);
+    [self screenshot:@"look-help"];
+    [version tap];
     XCUIElement* credits = _app.buttons[@"Credits"];
     for (int i = 0; i < 3 && !credits.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
     [credits tap];

@@ -331,6 +331,7 @@ void Menu::build() {
         break;
     case MenuPage::Help: {
         title_ = "Help and log";
+        if (!facts_.version.empty()) add(action(facts_.version, Do::CopyVersion, facts_.copied ? "Copied" : "Tap to copy"));
         MenuRow m = action("Show measurements", Do::Measurements, "Frame times, memory and draws, over the picture");
         m.on = facts_.measurements;
         add(std::move(m));
