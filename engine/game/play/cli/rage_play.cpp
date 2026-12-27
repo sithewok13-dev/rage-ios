@@ -2234,8 +2234,13 @@ int main(int argc, char** argv) {
                         GameInput in = s.bot->shootAt(at, from);
                         const HudState hud = s.game->hud();
                         if (!s.bot->rearm(in)) {
-                            // Without a round left: whatever lies about.
-                            gather(1200, 30), run(0.5f, {});
+                            // Without a round left: what he can throw, each time a little higher, and then whatever lies about.
+                            for (int tries = 0; s.game->hud().throwables > 0 && live() && s.game->playerAlive() && tries < 12; ++tries) {
+                                const Vec3 d = at - s.game->playerEye(), up{0, 0, std::hypot(d.x, d.y) * 0.08f * float(tries % 4 - 1)};
+                                for (int i = 0; i < 40; ++i) in = s.bot->shootAt(at + up, from), in.fire = in.aim = false, s.step(in);
+                                press(&GameInput::throwItem), run(4, {});
+                            }
+                            if (live()) gather(1200, 30), run(0.5f, {});
                             break;
                         }
                         in.reload = hud.clip <= 0 && hud.reserve > 0 && !hud.reloading;
