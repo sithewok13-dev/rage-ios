@@ -32,6 +32,7 @@ private:
 };
 
 constexpr int kBarSeen = 8;  // looks, half a second each: that long the player stands before what does not open
+constexpr float kBarAway = 400;
 constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr float kTakeReach = 120;         // of the use button, for things on tables
 constexpr float kDoorReach = 110;
@@ -589,7 +590,10 @@ void Game::findWay() {
             return wayDoorBox_.valid() && box.valid() && lengthSq(box.min - wayDoorBox_.min) + lengthSq(box.max - wayDoorBox_.max) < 1;
         };
         if ((std::find(locks.doors.begin(), locks.doors.end(), wayDoor_) == locks.doors.end() && !stays(wayDoor_)) || wayDoorFor_ != o.entity) wayDoor_ = kNoEntity;
+        if (wayDoor_ != kNoEntity && std::exchange(openedFor_, wayDoor_) != wayDoor_) openedFrom_ = motion_.feet;
         const Entity* opener = key || wayDoor_ == kNoEntity ? nullptr : world_->get(openerOf(*world_->get(wayDoor_)));
+        // If that is the goal itself, the door says nothing new, and another one on the way there may have to open first.
+        if (opener && opener->id == o.entity) wayDoor_ = kNoEntity, opener = nullptr;
         // And whoever comes to a flame, or to a gate with a valve of its own, has to turn that first, or the one that turns it.
         if (const Entity* flame = key || opener ? nullptr : world_->get(wayFlame_)) {
             const Entity *gate = Openers::gateOf(*world_, *flame), *valve = world_->get(wayValve_);
@@ -767,11 +771,12 @@ void Game::findWay() {
             if ((dead || round || plunge) && line.size() > 1) wayBlocked_ = blockedBy(line);
             if (!key && !car && !detour && !floorWay_.seeking() && line.empty()) wayDoor_ = locks.doorOn(guide_.line()), wayDoorFor_ = o.entity;
             if (!key && line.size() > 1) wayDoor_ = locks.doorOn(line), wayDoorFor_ = o.entity, wayDoorBox_ = {};
+            const auto byGoal = [&](EntityId id) { return id != kNoEntity && o.entity != kNoEntity && openerOf(*world_->get(id)) == o.entity; };
             // The way over the ground leads through a gate only where none leads round it.
             if (!key && wayDoor_ == kNoEntity && round && !dead)
                 for (size_t i = 1; i < line.size() && wayDoor_ == kNoEntity; ++i)
                     for (const Aabb& b : closed)
-                        if (FloorWay::crosses(line[i - 1], line[i], b) && (!car || opens(b)) && !breaks(b) && (wayDoor_ = solids_->ownerOf(b)) != kNoEntity) {
+                        if (FloorWay::crosses(line[i - 1], line[i], b) && (!car || opens(b)) && !breaks(b) && !byGoal(solids_->ownerOf(b)) && (wayDoor_ = solids_->ownerOf(b)) != kNoEntity) {
                             wayDoorBox_ = solids_->boxOf(wayDoor_), wayDoorFor_ = o.entity;
                             break;
                         }
@@ -782,7 +787,7 @@ void Game::findWay() {
                 for (const EntityId id : blockers_) {
                     const Aabb box = solids_->boxOf(id);
                     const auto same = [&](const Aabb& b) { return lengthSq(b.min - box.min) + lengthSq(b.max - box.max) < 1; };
-                    if (std::none_of(closed.begin(), closed.end(), same)) continue;
+                    if (std::none_of(closed.begin(), closed.end(), same) || byGoal(id)) continue;
                     for (size_t i = 1; i < through.size() && wayDoor_ == kNoEntity; ++i)
                         if (FloorWay::crosses(through[i - 1], through[i], box)) wayDoor_ = id, wayDoorBox_ = box, wayDoorFor_ = o.entity;
                 }
@@ -988,7 +993,10 @@ const Entity* Game::gateAhead() {
 
 EntityId Game::openerOfBar(EntityId bar) const {
     const Entity* const e = world_->get(bar);
-    const Entity* const by = e ? world_->get(openers_.find(*world_, *e, motion_.feet)) : nullptr;
+    if (!e) return kNoEntity;
+    Vec3& from = barFrom_.try_emplace(bar, motion_.feet).first->second;
+    if (length(from - motion_.feet) > kBarAway) from = motion_.feet;
+    const Entity* const by = world_->get(openers_.find(*world_, *e, from));
     if (!by) return kNoEntity;
     if (!by->actor && (Openers::shot(*by) || world_->promptOf(*by))) return by->id;
     // Whoever has to die is in sight, or one gets there; as to anything else that is no switch. It may well lie behind the bar.
@@ -1394,7 +1402,7 @@ void Game::lookForGates(const std::vector<Aabb>& closed) {
 EntityId Game::openerOf(const Entity& door) const {
     if (const EntityId lock = lockOn(door); lock != kNoEntity) return lock;
     const auto behind = behindIt_.find(door.id);
-    return openers_.find(*world_, door, motion_.feet, behind == behindIt_.end() ? std::set<EntityId>() : behind->second);
+    return openers_.find(*world_, door, door.id == openedFor_ ? openedFrom_ : motion_.feet, behind == behindIt_.end() ? std::set<EntityId>() : behind->second);
 }
 
 // Which of the player's guns, with which rounds, sets that switch off. No gun: none of them, or only with rounds that

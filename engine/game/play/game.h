@@ -505,6 +505,9 @@ private:
     void toWhatEndsIt(Objective& o);
     std::string endsJob_;
     Vec3 endsAt_;
+    EntityId openedFor_ = kNoEntity;  // the door in the way, and where the player was when it first was: of two that open it
+    Vec3 openedFrom_;                 // the nearer one then stays the one, or the search for the way starts anew at every step
+    mutable std::map<EntityId, Vec3> barFrom_;  // the same for what stands in the way right here, until he is well away from there
     // The locked doors of the level: those whose key lies about, and all others.
     struct Locks {
         std::vector<Aabb> fields;  // of those that are shut, what hurts and is nothing solid

@@ -72,23 +72,28 @@ TEST(what_only_opens_from_behind_is_walked_round_at_once) {
     CHECK(behind.first().empty());
 }
 
-TEST(a_door_is_not_opened_from_behind_if_its_trigger_only_sleeps_on_this_side) {
-    for (const bool here : {true, false}) {
-        Rig r(twoWays());
-        r.assets.nav = floorTo(1900);
-        r.assets.script = "void crash( entity a, entity b ) { $bar.hide(); }\n";
-        Story story(*r.assets.decls);
-        story.newGame("game/test", "start");
-        GameOptions o;
-        o.story = &story;
-        o.part = [] { return std::make_unique<Goal>(Vec3{600, 0, 0}); };
-        CHECK(r.start(entity("bar", "idDynamicEntity", at(150, 0, 0) + kBar) + entity("asleep", "idTrigger", at(here ? -400 : 700, 600, 0) + kTouch + "triggerFirst = true; call = \"crash\";\n"), o));
-        r.run(3);
-        const std::vector<Vec3>& w = r.game->guide().line();
-        bool aside = false;
-        for (const Vec3& p : w) aside |= p.y > 250;
-        CHECK(r.game->guide().known() && aside == !here);
-    }
+TEST(a_trigger_that_still_sleeps_is_known_as_the_one_that_opens_a_door) {
+    Rig r(twoWays());
+    CHECK(r.start(entity("bar", "idDynamicEntity", at(150, 0, 0) + kBar) + entity("asleep", "idTrigger", at(-400, 200, 0) + kTouch + "triggerFirst = true; call = \"crash\";\n") + entity("other", "idTrigger", at(-400, 400, 0) + kTouch + "call = \"nothing\";\n")));
+    Openers o;
+    o.read("void crash( entity a, entity b ) { $bar.hide(); }\n");
+    World& world = r.game->world();
+    const Entity& bar = *world.find("bar");
+    const std::vector<EntityId> by = o.callers(world, bar);
+    CHECK(by.size() == 1 && by[0] == world.find("asleep")->id);
+    CHECK(o.find(world, bar, {}) == kNoEntity);  // nobody can go and set it off yet
+}
+
+TEST(of_two_that_open_a_door_the_same_one_stays_the_goal) {
+    std::vector<rig::Box> level = twoWays();
+    level.push_back({{140, 300, 0}, {160, 400, 300}});
+    Led r(level, {600, 0, 0}, entity("bar", "idDynamicEntity", at(150, 0, 0) + kBar) + entity("gone", "idTarget_Hide", target("bar")) + entity("left", "idTrigger", at(-700, 330, 0) + kTouch + target("gone")) + entity("right", "idTrigger", at(-700, -300, 0) + kTouch + target("gone")));
+    for (int i = 0; i < 40 && r.first().empty(); ++i) r.run(0.5);
+    CHECK(r.first() == "right");
+    // Now the other one is a little nearer.
+    r.game->placePlayer({0, 60, 0}, 0);
+    r.run(2);
+    CHECK(r.first() == "right");
 }
 
 TEST(a_trigger_that_wants_a_look_is_led_to_and_then_shows_where) {
