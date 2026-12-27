@@ -884,7 +884,8 @@ void Game::wholeGates(std::vector<Aabb>& closed, const std::vector<Aabb>& all) c
     std::set<std::string> functions;
     const auto& known = openers_.functions();
     for (const Aabb& b : closed)
-        if (const Entity* e = world_->get(solids_->ownerOf(b)); e && owners.insert(e->id).second)
+        // Only what opens at all: a large piece of a building has dozens of parts, and most of them are in nobody's way.
+        if (const Entity* e = world_->get(solids_->ownerOf(b)); e && !owners.count(e->id) && (e->className == "idMover" || openers_.scripted(*world_, *e) || openerOf(*e) != kNoEntity) && owners.insert(e->id).second)
             if (const auto f = known.find(lowerName(e->name)); f != known.end()) functions.insert(f->second.begin(), f->second.end());
     if (owners.empty()) return;
     for (const auto& [name, by] : known)
