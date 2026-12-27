@@ -3,7 +3,7 @@
 #include <simd/simd.h>
 
 enum { BufferVertices = 0, BufferFrame = 1, BufferInstances = 2, BufferMaterial = 3, BufferSkin = 4, BufferJoints = 5 };
-enum { TextureAlbedo = 0, TexturePageTable = 1, TexturePagePool = 2, TextureBehind = 3, TextureOther = 4, TextureScene = 5 };
+enum { TextureAlbedo = 0, TexturePageTable = 1, TexturePagePool = 2, TextureBehind = 3, TextureOther = 4, TextureScene = 5, TextureGlare = 6, TextureShine = 7, TextureAround = 8, TextureAroundBefore = 9 };
 enum { SamplerRepeat = 0, SamplerPages = 1 };
 enum { ConstantMask = 0, ConstantVirtual = 1, ConstantSkinned = 2, ConstantBlend = 3 };
 
@@ -25,6 +25,7 @@ struct FrameUniforms {
     float ringCount;
     float pad[2];
     simd_float4 rings[8];  // rage::DynamicFrame::rings
+    simd_float4 around;    // Surroundings::first of the two that are reflected, and the share of the first one: engine/render/shine.h
 };
 
 struct InstanceUniforms {
@@ -56,12 +57,32 @@ struct MaterialUniforms {
     float softDepth;             // Material::softDepth
     float edgeFade;              // 0 or 1
     float textured;              // of water only: 1 with a texture, 0 without
+    float shines;                // how much of its light goes into the glare around it: Material::glare
+    float softEdge;              // Material::softEdge
+    float shift[2];              // added to texture coordinates
+    float litByVertex;           // Material::litByVertex: the vertex colour is the light
+    float pad[3];
 };
 
 // rage::ScreenEffects
 struct ScreenUniforms {
     simd_float4 levels;  // blur, radialReach, radialShare, drained
     simd_float4 places;  // doubleVision, radialAt
+    simd_float4 glare;   // how strong it is
+};
+
+// ThrownDraw in engine/render/thrown.h
+struct ThrownUniforms {
+    simd_float4 across, up, along;
+    simd_float4 turned[2];
+    simd_float4 color;  // w: 1 takes light away, 0 adds it
+    simd_float4 fogged;  // x: 0 or 1
+};
+
+// engine/render/glare.h
+struct GlareUniforms {
+    simd_float2 step;  // from one sample to the next, for blurring; one pixel of the large picture, for making it small
+    simd_float2 pad;
 };
 
 // rage::ScreenPicture

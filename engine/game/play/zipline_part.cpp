@@ -9,7 +9,6 @@ namespace rage::game {
 namespace {
 
 constexpr float kTightens = 0.35f;     // seconds until the cable bears him, and until it is slack again
-constexpr float kWaits = 1.5f;         // seconds at the end before the grip runs back (guess)
 constexpr float kPixel = 1.0f / 900;   // of the height of the picture; the game does not know how fine it is
 constexpr float kGripWithin = 6000;
 constexpr float kGripReaches = -54;    // its lowest point, in the model
@@ -23,6 +22,7 @@ struct Line {
     float weight = 0, before = 0;      // on the cable, now and a step ago
     float along = 0, alongBefore = 0;  // share of the way that the grip has covered
     float rest = 0;                    // seconds since it was let go
+    float waits = 2;                   // before it runs back
 };
 
 class ZiplinePart : public GamePart {
@@ -43,6 +43,7 @@ class ZiplinePart : public GamePart {
                 if (!l.joints.empty()) l.grip = m->mesh;
             }
             const float scale = float(e.fields.number("renderModelInfo.scale.z", 1));
+            l.waits = clampf(float(e.fields.number("ziplineTimings.waitTime", 2000)) / 1000, 0, 60);
             l.scale = std::isfinite(scale) ? clampf(scale, 0.05f, 5) : 1;
             lines_.push_back(std::move(l));
         }
@@ -55,7 +56,7 @@ class ZiplinePart : public GamePart {
             const bool ridden = g.riding() && g.ridesOn() == l.id;
             l.weight = clampf(l.weight + (ridden ? dt : -dt) / kTightens, 0, 1);
             if (ridden) l.along = nearest(l, g.playerFeet()), l.rest = 0;
-            else if (l.along > 0 && (l.rest += dt) > kWaits) l.along = std::max(0.0f, l.along - dt / l.zip.returnSeconds);
+            else if (l.along > 0 && (l.rest += dt) > l.waits) l.along = std::max(0.0f, l.along - dt / l.zip.returnSeconds);
         }
     }
 

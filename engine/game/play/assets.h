@@ -39,7 +39,7 @@ struct EffectMeshes {
     uint32_t streak = kNone;  // two crossed unit strips along +x from 0 to 1, for tracers
 };
 // What fights need; game_effects.cpp.
-void addParticles(const GameData& game, ParticleLibrary& out);
+void addParticles(const GameData& game, DeclLibrary& decls, ParticleLibrary& out);
 // Appends them with their materials and textures. Call before the scene goes to the renderer.
 EffectMeshes addEffects(Scene& scene);
 
@@ -49,6 +49,7 @@ struct GameAssets {
     std::string entities;      // text of the .entities file
     std::shared_ptr<DeclLibrary> decls;
     ClipSource volumes;
+    std::vector<std::string> thrownLights;  // the entity of each of Scene::thrown
     std::vector<std::vector<std::string>> lookLayers;  // of each of Environment::areas
     std::map<std::string, GoreDef> gore;       // by lower case name of the decl
     std::map<std::string, WaterSheet> waters;  // by the render model of the entity

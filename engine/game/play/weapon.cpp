@@ -64,7 +64,7 @@ int roundsFor(const WeaponDef& gun, const std::function<int(const std::string& a
     return n;
 }
 
-bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, const std::string& wantedAmmo) {
+bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, const std::string& wantedAmmo, int skill) {
     out = WeaponDef();
     out.name = name;
     const Field* w = edit(decls, "weapon", name);
@@ -92,6 +92,9 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
     out.zoomTurn = float(w->number("ironSightZoom.sensitivity_scale", 1));
     out.zoomMove = float(w->number("ironSightZoom.movement_scale", 1));
     out.zoomSpread = float(w->number("ironSightZoom.spreadReductionWithZoom", 1));
+    out.fx = lowerName(w->text("weaponFX"));
+    out.zoomCrouch = clampf(float(w->number("ironSightZoom.crouched_scale", 1)), 0.1f, 1);
+    out.throwsWhileReloading = w->boolean("allowQuickuseDuringReload", true);
     out.scoped = w->boolean("ironSightZoom.hideHandsOnZoom");
     if (w->boolean("hasScopeUpgrade"))
         for (const Field* f : w->list("scopeZoom"))
@@ -112,6 +115,7 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
         out.barrel = w->text("nameRotation");
         out.barrelTop = radians(clampf(float(w->number("maxSpin", 700)), 0, 5000));
         out.barrelRate = radians(clampf(float(w->number("spinupRate", 1000)), 1, 50000));
+        out.barrelRest = radians(clampf(float(w->number("restSpin")), 0, 5000));
     }
     out.lockSeconds = clampf(float(w->number("lockTime", 1)), 0, 10);
     out.lockAngle = radians(clampf(float(w->number("lockAngle", 30)), 0, 90));
@@ -143,7 +147,9 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
         out.blow.damage = d ? float(d->number("maxDamage", 10)) : 10;
         out.blow.damageDecl = p->text("damageDecl");
     }
-    if (const Field* s = w->find("skillSettings.skillSettings[1]")) {
+    const Field* s = w->find("skillSettings.skillSettings[" + std::to_string(std::clamp(skill, 0, 4)) + "]");
+    if (!s) s = w->find("skillSettings.skillSettings[1]");
+    if (s) {
         out.pauseMax = seconds(*s, "maxRepullTriggerInterval", out.pauseMax);
         // One set leaves out what stands in all the others.
         const Field* const other = w->find("skillSettings.skillSettings[0]");
@@ -156,6 +162,8 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
     if (ammo) {
         out.shootPostfix = ammo->text("shootAnimPostfix");
         out.reloadPostfix = ammo->text("reloadAnimPostfix");
+        out.ammoKind = std::clamp(int(ammo->number("ammoSlot")), 0, 9);
+        out.lowAmmo = std::clamp(int(ammo->number("lowAmmoWarningCount")), 0, 1000), out.lowAmmoSound = ammo->text("lowAmmoWarningSound");
         addParts(out.hiddenParts, ammo->names("meshesHiddenOnWeapon"));
         addParts(out.loadedParts, ammo->names("meshesHiddenWhenEmpty"));
         if (ammo->boolean("chargeFire")) out.chargeSeconds = clampf(seconds(*ammo, "chargeTime", 1), 0, 20);
@@ -186,6 +194,17 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
         out.spread = radians(float(p->number("spread")));
         out.spreadPerShot = radians(float(p->number("weaponFeedBack.spreadAdditionPerShot")));
         out.spreadMax = radians(float(p->number("weaponFeedBack.spreadAdditionMax")));
+        if (const Field* f = p->find("weaponFeedBack")) {
+            // Read as degrees, and degrees a second.
+            const auto angle = [&](const char* key, float fallback, float least, float most) { return radians(clampf(float(f->number(key, double(fallback))), least, most)); };
+            WeaponDef::Kick& k = out.kick;
+            k.pitch = angle("pitchKickAmount", 2, 0, 20), k.pitchVaries = angle("pitchKickAmountDelta", 0, 0, 20), k.yaw = angle("yawKick", 0, -20, 20);
+            k.up = angle("pitchKickSpeedInto", 10, 1, 500), k.back = angle("pitchKickSpeedFrom", 20, 1, 500);
+            k.side = angle("yawKickSpeedInto", 10, 1, 500), k.sideBack = angle("yawKickSpeedFrom", 20, 1, 500);
+            k.oneWay = f->boolean("doUniqueKick");
+        }
+        out.assistRange = clampf(float(p->number("aimAssistRange", out.assistRange)), 0, 20000);
+        out.impactTable = lowerName(p->text("impactEffectTable"));
         out.shotSound = p->text("fireSound");
         out.lastShotSound = p->text("lastShotSound");
         if (const Field* d = edit(decls, "damage", p->text("damageDecl"))) {
@@ -217,7 +236,7 @@ void Gun::equip(const WeaponDef& def, int clip, int reserve, const ReloadTimes& 
     fov_ = def.scopes.empty() ? def.zoomFov : def.scopes[0].fov;
     clip_ = std::clamp(clip, 0, def.clipSize);
     reserve_ = std::max(0, reserve);
-    times_ = {std::max(0.1f, times.load), std::max(0.1f, times.again), std::max(0.0f, times.after)};
+    times_ = {std::max(0.1f, times.load), std::max(0.1f, times.again), std::max(0.0f, times.after), std::max(0.0f, times.early)};
 }
 
 Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
@@ -239,7 +258,8 @@ Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
     const bool pulled = trigger && !held_;
     // What is left of a burst comes whatever the finger does.
     if (left_ > 0 && (more_ -= dt) <= 0) {
-        --left_, more_ += def_.burstSeconds / float(def_.burstShots);
+        --left_, more_ += gap_, first_ = false;
+        if (def_.roundsPerPull > 1) clip_ = std::max(0, clip_ - 1);
         heat_ = std::min(def_.spreadMax, heat_ + def_.spreadPerShot);
         r.fired = true;
         held_ = trigger;
@@ -253,11 +273,15 @@ Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
         reload_ -= dt;
         // Shells that are in already can be fired.
         if (def_.shellsPerReload > 0 && pulled && clip_ > 0 && !loaded_) loaded_ = true, reload_ = std::max(0.05f, times_.after);
+        if (!loaded_ && !counted_ && reload_ <= times_.early + 1e-4f) {
+            counted_ = true;
+            const int room = std::min(def_.clipSize - clip_, reserve_), n = def_.shellsPerReload > 0 ? std::min(room, def_.shellsPerReload) : room;
+            clip_ += n, reserve_ -= n;
+        }
         if (reload_ > 0) return r;
         reload_ = 0;
         if (!loaded_) {
-            const int room = std::min(def_.clipSize - clip_, reserve_), n = def_.shellsPerReload > 0 ? std::min(room, def_.shellsPerReload) : room;
-            clip_ += n, reserve_ -= n;
+            counted_ = false;
             if (def_.shellsPerReload > 0 && clip_ < def_.clipSize && reserve_ > 0) {
                 reload_ = times_.again;
                 r.reloadAgain = true;
@@ -296,15 +320,16 @@ Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
         if (clip_ > 0) {
             --clip_;
             heat_ = std::min(def_.spreadMax, heat_ + def_.spreadPerShot);
-            r.fired = true;
-            if (def_.burstShots > 1) left_ = def_.burstShots - 1, more_ = def_.burstSeconds / float(def_.burstShots), wait_ = std::max(wait_, def_.burstSeconds);
+            r.fired = first_ = true;
+            if (def_.roundsPerPull > 1) left_ = std::min(def_.roundsPerPull - 1, clip_), more_ = gap_ = std::max(def_.burstGap, 0.01f);
+            else if (def_.burstShots > 1) gap_ = def_.burstGap > 0 ? def_.burstGap : def_.burstSeconds / float(def_.burstShots), left_ = def_.burstShots - 1, more_ = gap_, wait_ = std::max(wait_, def_.burstSeconds);
         } else if (reserve_ <= 0 && (pulled || !def_.automatic)) {
             r.dry = true;
         }
     }
     if (((reload && clip_ < def_.clipSize) || clip_ == 0) && reserve_ > 0 && wait_ <= 0) {
         reload_ = times_.load;
-        loaded_ = false;
+        loaded_ = counted_ = false;
         r.reloadStarted = true;
     }
     return r;

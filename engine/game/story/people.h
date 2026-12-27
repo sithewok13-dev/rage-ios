@@ -146,6 +146,7 @@ private:
     const JointTag* hand_ = nullptr;
     std::string modelName_, heldName_;
     void hideParts(World& world);
+    bool portrait_ = false;  // DynamicInstance::portrait
     uint64_t hidden_ = 0;  // parts of the model that are not to be seen; bit n + 1 for the part n
     Vec3 feet_;
     float yaw_ = 0, home_ = 0;

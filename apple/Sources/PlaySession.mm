@@ -1,5 +1,6 @@
 #import "PlaySession.h"
 #import "AppSettings.h"
+#import <UIKit/UIKit.h>
 
 #include "engine/scene/level_provider.h"
 
@@ -25,7 +26,9 @@ PlaySession::~PlaySession() {
 }
 
 bool PlaySession::start(std::string& error, game::Campaign* campaign) {
-    if (!game_) game_ = std::make_unique<game::Game>(assets_);
+    // A new one each time, also in the same level: what the last one had in mind is of no use to it, and it would not forget all.
+    game_.reset();
+    game_ = std::make_unique<game::Game>(assets_);
     game::GameOptions options;
     options.seed = arc4random();
     options.damageToPlayer = settings_.damageToPlayer(), options.skill = settings_.difficulty;
@@ -34,7 +37,7 @@ bool PlaySession::start(std::string& error, game::Campaign* campaign) {
     if (!campaign || campaign->keeps()) options.deeds = &appDeeds();  // what is only tried does not count
     if (campaign) options.story = &campaign->story(), options.noWayTo = campaign->wayCheck(), options.notHere = campaign->fileCheck();
     if (!game_->start(options, error)) return false;
-    game_->senses().setAmount(settings_.senses), game_->senses().setShaking(settings_.shaking), game_->setTears(settings_.gore), game_->setPlaces(settings_.places);
+    game_->senses().setAmount(settings_.senses), game_->senses().setShaking(settings_.shakes(UIAccessibilityIsReduceMotionEnabled())), game_->setTears(settings_.gore), game_->setPlaces(settings_.places);
     if (!sound_) {
         sound_ = std::make_unique<game::GameSound>(assets_);
         output_ = [[AudioOutput alloc] initWithMixer:&sound_->mixer()];
@@ -60,7 +63,7 @@ void PlaySession::applyVolume() {
 
 void PlaySession::apply(const app::Settings& settings) {
     settings_ = settings;
-    if (game_) game_->senses().setAmount(settings_.senses), game_->senses().setShaking(settings_.shaking), game_->setTears(settings_.gore), game_->setPlaces(settings_.places), game_->tune(settings_.damageToPlayer(), settings_.assistAngle(), settings_.difficulty, settings_.help);
+    if (game_) game_->senses().setAmount(settings_.senses), game_->senses().setShaking(settings_.shakes(UIAccessibilityIsReduceMotionEnabled())), game_->setTears(settings_.gore), game_->setPlaces(settings_.places), game_->tune(settings_.damageToPlayer(), settings_.assistAngle(), settings_.difficulty, settings_.help);
     if (sound_) applyVolume();
 }
 

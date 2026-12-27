@@ -44,10 +44,14 @@ private:
 // c4: a charge is laid here, ticks and goes off. Its own targets are left to the effects, which take their time.
 class ChargeLogic : public SequenceLogic {
 public:
-    void spawn(World&, Entity& self) override {
+    void spawn(World& world, Entity& self) override {
         const float ticks = clampf(float(self.fields.number("scriptObject.f_TimerLength", 2)), 1, 60);
-        // The lengths of the two sounds it waits for are ours.
-        const float laid = 0.7f, bell = laid + ticks + 0.1f, blast = bell + 2;
+        // It waits for the ends of the two sounds; guesses where the recordings do not tell.
+        const auto lasts = [&](const char* sound, float guess) {
+            const float s = float(world.soundSeconds(sound, false));
+            return s > 0 ? std::min(s, 10.0f) : guess;
+        };
+        const float laid = lasts("weapon/grenades/pin", 0.7f), bell = laid + ticks + 0.1f, blast = bell + lasts("weapon/dropbomb/bell", 1) + 1;
         acts_ = {{0, Act::Hide, ""}, {0, Act::Hide, "func_mover_1"}, {0, Act::Hide, "func_dynamic_134"}, {0, Act::Show, ".e_SolidC4"}, {0, Act::Show, "func_dynamic_133"},
                  {0, Act::Sound, "", "weapon/grenades/pin"}, {laid, Act::Fire, "speaker_wind_up"}, {laid + 1, Act::Fire, "speaker_ticking"},
                  {bell, Act::Sound, "", "weapon/dropbomb/bell"}, {blast, Act::Fire, "speaker_ticking"}, {blast, Act::Hide, ".e_SolidC4"}, {blast, Act::Hide, "func_dynamic_133"},

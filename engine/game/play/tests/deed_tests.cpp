@@ -125,6 +125,28 @@ TEST(kills_count_by_what_did_it) {
     CHECK(r.bandit("a").dead() && r.deeds.count("RAGE_STAT_TURRET_SINGLE_MAX_KILLS") == 2 && r.deeds.count("RAGE_STAT_KILLS_WITH_ENGINEERED_ITEM") == 2);
     kill("c", "projectile/wingstick", me, &head);
     CHECK(r.deeds.count("RAGE_STAT_HEADSHOT_KILLS_WINGSTICK") == 1);
+    CHECK(r.deeds.count("met/wingstick") == 1 && r.deeds.count("met/gun") == 0 && r.deeds.count("met/blast") == 0);
     kill("d", "", me);
     CHECK(r.bandit("d").dead() && r.deeds.count("RAGE_STAT_HEADSHOT_KILLS_WINGSTICK") == 1 && r.deeds.count("RAGE_STAT_VEHICLE_ROAD_KILLS") == 0);
+}
+
+TEST(what_the_player_has_met_is_remembered) {
+    Hall r;
+    std::string many;
+    for (int i = 0; i < 5; ++i) many += entity("b" + std::to_string(i), "idAI2", at(500, 60 * i - 120, 0) + facing(-1, 0) + carries("weapon/pistol"));
+    CHECK(r.begin(many));
+    for (const char* n : {"met/walk", "met/healed", "met/down", "met/crowd", "met/gun", "met/giant"}) CHECK(r.deeds.count(n) == 0);
+    for (int i = 0; i < 20 && r.deeds.count("met/crowd") == 0; ++i) r.run(0.5);
+    CHECK(r.deeds.count("met/crowd") == 1);
+    for (int i = 0; i < 400 && r.deeds.count("met/down") == 0; ++i) r.run(0.5);
+    CHECK(r.deeds.count("met/down") == 1 && r.deeds.count("met/healed") == 0);
+    CHECK(r.deeds.any("met/") && !r.deeds.any("won/"));
+
+    Hall calm;
+    CHECK(calm.begin(""));
+    calm.game->hurtPlayer(70, calm.game->playerEye() + Vec3{50, 0, 0}, kNoEntity);
+    calm.run(2);
+    CHECK(calm.deeds.count("met/healed") == 0);
+    calm.run(60);
+    CHECK(calm.deeds.count("met/healed") == 1 && calm.deeds.count("met/down") == 0);
 }

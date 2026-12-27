@@ -463,3 +463,24 @@ TEST(a_bomb_goes_off_beside_its_target) {
     }
     CHECK(blew);
 }
+
+TEST(how_often_and_when_a_vehicle_comes_back) {
+    Decls d;
+    const auto orders = [&](const std::string& death) {
+        DeclLibrary none;
+        JobLog jobs(none);
+        World w(none, jobs);
+        std::string error;
+        CHECK(w.load("Version 3\nentity { entityDef foe { class = \"idVehicleAI\"; edit = { setup = { controlVehicle = { vehicleDef = \"vehicle/foe\"; } death = { " + death + " } } } } }\n", "game/test", nullptr, {}, error));
+        VehicleOrders o;
+        CHECK(readVehicleOrders(d.library, w.find("foe")->fields, o));
+        return o;
+    };
+    const std::string back = "respawnType = \"RESPAWN_AT_SPAWN_POINT\"; ";
+    CHECK(orders(back).respawns < 0);
+    CHECK(orders(back + "numRespawns = 0; numWaves = 0;").respawns == 0);
+    CHECK(orders(back + "numRespawns = 3;").respawns == 3);
+    CHECK(orders("respawnType = \"NO_RESPAWN\";").respawns == 0 && orders("").respawns == 0);
+    const VehicleOrders o = orders(back + "maxRespawnTime = 10; minBackgroundDistance = 1000;");
+    CHECK(o.respawnMin <= 10 && o.respawnMax == 10 && o.backFrom == 1000);
+}

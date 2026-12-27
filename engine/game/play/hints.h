@@ -16,7 +16,7 @@ enum class Control : uint8_t { None, Use, Fire, Aim, Reload, Jump, Crouch, Sprin
 struct Hint {
     std::string name;           // of the tutorialevent, in lower case
     std::string title;          // string id; mostly empty
-    std::string touch, pad;     // the texts, ready to show
+    std::string touch, pad;     // the texts, ready to show; that for a controller has its buttons in brackets, "[A]": see app/pad_names.h
     Control control = Control::None;  // it goes away when the player has done that
     bool driving = false, walking = false;  // only good then
     bool minor = false;         // left out when there is another

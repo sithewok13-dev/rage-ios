@@ -161,6 +161,7 @@ void Person::begin(People& all, World& world) {
         if (const std::string key = e.fields.text("subtitleName"); !key.empty()) fresh.name_ = all.sources_.text ? all.sources_.text(key) : key;
     fresh.talks_ = lowerName(e.fields.text("aiEditable.interactions.playerInteraction"));
     fresh.modelName_ = lowerName(e.fields.text("renderModelInfo.model"));
+    fresh.portrait_ = e.fields.boolean("renderModelInfo.privateLightOnly");
     fresh.feet_ = e.origin;
     fresh.yaw_ = fresh.home_ = std::atan2(e.axis.x.y, e.axis.x.x);
     fresh.turns_ = !e.fields.boolean("aiEditable.movement.suppressBodyRotation") && e.className == "idAI2";
@@ -791,11 +792,12 @@ void People::draw(DynamicFrame& frame, const std::function<uint32_t(const std::s
         }
         DynamicInstance& body = frame.add(mesh, at);
         frame.pose(body, palette->data(), palette->size());
-        body.hidden = p.hidden_;
+        body.hidden = p.hidden_, body.portrait = p.portrait_;
         if (!p.hand_) continue;
         const uint32_t held = meshOf(p.heldName_);
         if (held == kNone) continue;
         DynamicInstance& i = frame.add(held, at * toMat4(toMatrix(tagTransform(*p.hand_, p.model_->skeleton, p.joints_))));
+        i.portrait = p.portrait_;
         if (p.held_) frame.pose(i, p.heldPalette_.data(), p.heldPalette_.size());
     }
 }

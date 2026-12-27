@@ -498,6 +498,21 @@ TEST(town_what_a_controller_cannot_reach_is_found) {
     CHECK(outOfReach(c, size).empty());
 }
 
+TEST(town_tables_are_played_with_a_controller_alone) {
+    for (const ScreenSize& size : kSizes) {
+        Bag bag;
+        bag.things[kDollars] = 100;
+        for (const auto& s : {makeDiceScreen(bag.purse(), {50, 5}, 5), makeFilletScreen(bag.purse(), {50, 5}, 5), makeStrumScreen(bag.purse(), {50, 5}, {{"one", "two", "three", "four"}, "miss", "round"}, 5)}) {
+            CHECK(outOfReach(*s, size).empty());  // the bet
+            while (s->page(size).focus != "begin" && !s->page(size).focus.empty()) s->key(PadKey::Right), s->key(PadKey::Down);
+            const int had = bag.things[kDollars];
+            s->key(PadKey::A);
+            CHECK(bag.things[kDollars] < had && !s->closable());
+            CHECK(outOfReach(*s, size).empty());  // and the game
+        }
+    }
+}
+
 TEST(town_dice_screen) {
     Bag bag;
     bag.things[kDollars] = 12;
@@ -558,6 +573,46 @@ TEST(town_fillet_screen) {
     for (const ScreenSize& size : kSizes) checkPage(s->page(size), size);
     s->key(PadKey::X);
     CHECK(bag.things[kDollars] == 102 && s->closable());
+}
+
+TEST(town_tables_have_their_own_times_and_sounds) {
+    const auto heard = [](Screen& s, const std::string& name) {
+        const std::vector<std::string> all = s.takeSounds();
+        return std::count(all.begin(), all.end(), name);
+    };
+    Bag bag;
+    bag.things[kDollars] = 100;
+    TableRules rules{50, 5};
+    rules.shake = 2.5f, rules.roll = 0.75f, rules.shakeSound = "shake";
+    const auto s = makeDiceScreen(bag.purse(), rules, 5);
+    s->page(kPhone), s->press("begin"), s->takeSounds();
+    s->page(kPhone), s->key(PadKey::A);
+    std::vector<std::string> all = s->takeSounds();
+    CHECK(std::count(all.begin(), all.end(), "shake") == 1 && std::count(all.begin(), all.end(), "games/dicegame/roll") == 0);
+    for (const ScreenSize& size : kSizes) checkPage(s->page(size), size);
+    CHECK(s->page(kPhone).find("roll")->enabled);
+    for (int i = 0; i < 140; ++i) s->step(1 / 60.0f);
+    CHECK(heard(*s, "games/dicegame/roll") == 0);
+    for (int i = 0; i < 15; ++i) s->step(1 / 60.0f);
+    CHECK(heard(*s, "games/dicegame/roll") == 1 && s->moving() && !s->page(kPhone).find("roll")->enabled);
+    for (int i = 0; i < 60; ++i) s->step(1 / 60.0f);
+    // Whoever does not want to wait throws at once.
+    if (!s->closable()) {
+        s->page(kPhone), s->key(PadKey::A), s->takeSounds();
+        s->page(kPhone), s->key(PadKey::A);
+        CHECK(heard(*s, "games/dicegame/roll") == 1);
+    }
+
+    TableRules knife{50, 5};
+    knife.count = "tick", knife.go = "go", knife.cry = "cry", knife.lost = "lost";
+    const auto f = makeFilletScreen(bag.purse(), knife, 5);
+    f->page(kPhone), f->press("begin");
+    int ticks = 0, go = 0, cries = 0, lost = 0;
+    for (int i = 0; i < 60 * 60 && !f->closable(); ++i) {
+        f->step(1 / 60.0f);
+        for (const std::string& n : f->takeSounds()) ticks += n == "tick", go += n == "go", cries += n == "cry", lost += n == "lost";
+    }
+    CHECK(ticks >= 2 && go == 1 && cries == 3 && lost == 1);
 }
 
 TEST(town_strum_screen) {

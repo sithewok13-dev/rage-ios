@@ -5,7 +5,7 @@
 namespace rage::game {
 namespace {
 
-// Guess: the decls give the brass knuckles a blow like that of bare fists; people would want to feel them.
+// The decls give the brass knuckles a blow like that of bare fists. This is for weapons without a meleeDamageScale. Guess
 constexpr float kKnuckles = 1.5f;
 
 const Field* edit(DeclLibrary& decls, const char* type, const std::string& name) {
@@ -75,7 +75,7 @@ Upgraded applyUpgrades(DeclLibrary& decls, WeaponDef& w, const std::function<boo
             const Field* p = edit(decls, "projectile", d->text("upgradedPistolWhipProjectile"));
             const Field* harm = p ? edit(decls, "damage", p->text("damageDecl")) : nullptr;
             const float said = harm ? float(harm->number("maxDamage")) : 0;
-            w.blow.damage = std::max(said, w.blow.damage * kKnuckles);
+            w.blow.damage = std::max(said, w.blow.damage * clampf(float(d->number("meleeDamageScale", kKnuckles)), 1, 10));
             if (p) w.blow.reach = std::max(w.blow.reach, float(p->number("maxRange", w.blow.reach)));
             show(w, *d, "MeleeUpgradeMD6Info");
         }

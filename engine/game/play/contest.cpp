@@ -27,7 +27,7 @@ void timeFacts(const Contest::Round& r, std::vector<ContestCard::Fact>& out) {
 }  // namespace
 
 void Contest::start(const std::string& name, float par, int perScore, int rounds, const std::string& onwards) {
-    planned_ = std::max(planned_, rounds);
+    if (planned_ <= 0) planned_ = rounds;  // a room of two shows starts the rounds of both, and says two numbers
     if (!running() || rounds_.back().name != name) {
         stop();
         rounds_.emplace_back();

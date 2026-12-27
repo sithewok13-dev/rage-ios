@@ -130,6 +130,7 @@ TEST(a_game_of_cards_by_touch_and_by_controller) {
         const auto find = [&](const std::string& id) { const Page p = s->page(size); const Widget* w = p.find(id); return w ? *w : Widget(); };
         const auto press = [&](const std::string& id) { s->page(size), s->press(id); };
         const auto key = [&](PadKey k) { s->page(size), s->key(k); };
+        CHECK(outOfReach(*makeCardScreen(*r.assets.decls, purse, [](const std::string& k) { return k; }, {weakDeck(), weakDeck()}, 3, {}, talk), size).empty());
         CHECK(find("who").text.find("Easy 1") != std::string::npos);
         if (pad) key(PadKey::Down);
         else press("deck 1");

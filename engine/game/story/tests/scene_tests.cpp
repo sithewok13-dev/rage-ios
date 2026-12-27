@@ -625,6 +625,33 @@ TEST(what_lies_behind_a_lid_is_the_goal_where_the_job_belongs) {
     }
 }
 
+TEST(the_story_goes_before_an_older_job_from_a_board) {
+    for (const std::string type : {"JOBTYPE_REQUIRED", "JOBTYPE_SIMPLE"}) {
+        Rig r(entity("gate", "idInfo", at(700, 0)) + entity("cellar", "idInfo", at(-700, 0)));
+        r.files["job/jobs/main"] = std::string("{ edit = { jobType = \"") + type + "\"; acceptedMiniMapTravelEnt = { num = 1; item[0] = \"gate\"; } } }";
+        r.files["job/jobs/posted"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL_POSTED\"; jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"note/posted\"; } }"
+                                     " acceptedMiniMapTravelEnt = { num = 1; item[0] = \"cellar\"; } } }";
+        r.files["jobnotes/note/posted"] = "{ edit = { jobDeclReference = \"jobs/posted\"; } }";
+        CHECK(r.enter());
+        const auto take = [&](const char* job) { r.world->applyJob(job, JobState::Accepted), r.seconds(0.1); };
+        take("jobs/posted");
+        CHECK(r.story.objective(*r.world).job == "jobs/posted");
+        take("jobs/main");
+        CHECK(r.story.objective(*r.world).job == "jobs/main" && r.story.objective(*r.world).place.x == 700);
+        // Also when a later step is over before that one.
+        r.files["job/jobs/later"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; } }";
+        take("jobs/later");
+        r.world->applyJob("jobs/later", JobState::Completed), r.seconds(0.1);
+        CHECK(r.story.objective(*r.world).job == "jobs/main");
+        // Unless he picks it, or takes it only now.
+        r.story.follow("jobs/posted");
+        CHECK(r.story.objective(*r.world).job == "jobs/posted");
+        r.story.follow("");
+        r.world->applyJob("jobs/posted", JobState::Failed), take("jobs/posted");
+        CHECK(r.story.objective(*r.world).job == "jobs/posted");
+    }
+}
+
 TEST(the_player_picks_which_job_the_objective_is_about) {
     Rig r(entity("over", "idTarget_Job", "jobDecl = \"jobs/aside\"; action = \"TARGETJOB_COMPLETED\";"));
     for (const std::string name : {"main", "aside", "silent"}) {
@@ -784,6 +811,10 @@ TEST(who_is_done_in_a_side_level_is_led_out) {
         r.world->applyJob("jobs/bones", JobState::Completed);
         const Objective o = r.story.objective(*r.world);
         CHECK(o.hasPlace == (type != "JOBTYPE_REQUIRED") && (!o.hasPlace || o.entity == r.world->find("gate")->id));
+        // Nor does it matter that the main story had something to do here before.
+        r.files["job/jobs/before"] = r.files["job/jobs/bones"].replace(r.files["job/jobs/bones"].find(type), type.size(), "JOBTYPE_REQUIRED");
+        r.world->applyJob("jobs/before", JobState::Completed);
+        CHECK(r.story.objective(*r.world).hasPlace == o.hasPlace);
     }
 }
 
