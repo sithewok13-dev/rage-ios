@@ -201,22 +201,3 @@ TEST(pieces_of_the_scenery_that_are_entities_are_solid) {
     // Ways go around it without being told.
     CHECK(s.obstacles(Mover::Player).empty() && s.obstacles().empty());
 }
-
-// Where the level says how long a group waits between two grenades, that counts, and for nobody else.
-TEST(a_group_has_its_own_time_between_grenades) {
-    Rig r;
-    const auto man = [](const char* name, int y, const char* group) { return entity(name, "idAI2", at(1500, y, 0) + "health = 100; " + carries("weapon/pistol") + "aiEditable = { groupName = \"" + group + "\"; }"); };
-    CHECK(r.start(man("a", 0, "quick") + man("b", 100, "quick") + man("c", 200, "other") +
-                  entity("orders", "idEncounterGroupMgr", "groups = { num = 2; item[0] = { groupName = \"quick\"; minGrenadeRethrowTime = 5; } item[1] = { groupName = \"other\"; } }")));
-    const EntityId a = r.game->world().find("a")->id, b = r.game->world().find("b")->id, c = r.game->world().find("c")->id;
-    r.run(0.1);
-    int quick = 0, other = 0;
-    double last = -100, least = 100;
-    for (int i = 0; i < 600; ++i) {
-        r.run(0.1);
-        if (r.game->mayThrowGrenade(i % 2 ? a : b)) ++quick, least = std::min(least, i * 0.1 - last), last = i * 0.1;
-        other += r.game->mayThrowGrenade(c);
-    }
-    CHECK(quick >= 6 && quick <= 12 && least >= 4.9);
-    CHECK(other >= 2 && other <= 5);
-}

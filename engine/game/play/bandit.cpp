@@ -936,7 +936,7 @@ void Bandit::cover(Game& game, float dt) {
         for (int s : {1, -1, 0})
             if (sight(s)) open.push_back(s);
         const Vec3 out{d.x, d.y, 0};
-        if (grenades_ > 0 && distance > 380 && distance < 1100 && dot(toward_, normalize(out)) > 0.7f && game.mayThrowGrenade(entity_)) {
+        if (grenades_ > 0 && distance > 380 && distance < 1100 && dot(toward_, normalize(out)) > 0.7f && game.mayThrowGrenade()) {
             side_ = game.random(-1, 1) < 0 ? -1 : 1;
             return act(game, int(Act::Toss));
         }

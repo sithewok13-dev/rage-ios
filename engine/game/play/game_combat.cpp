@@ -37,7 +37,6 @@ void Game::arm() {
     flying_.clear(), launched_.clear();
     switchTo_.clear(), throwing_.clear();
     switchFor_ = blowFor_ = blowAt_ = throwFor_ = throwAt_ = 0, grenadeWait_ = 8;
-    groupGrenades_.clear();
     combatHeld_ = thrown_ = false;
     lockOn_ = kNoEntity, lock_ = barrelAt_ = barrelSpeed_ = 0;
     DeclLibrary& decls = *assets_.decls;
@@ -378,7 +377,6 @@ void Game::lowerHands(const GameInput& in) {
 
 void Game::useWeapons(const GameInput& in) {
     grenadeWait_ -= kStep;
-    for (auto& [group, wait] : groupGrenades_) wait -= kStep;
     const bool free = ride_.empty();
     // Buttons that count once per press.
     const bool any = in.nextWeapon || in.previousWeapon || in.weapon >= 0 || in.nextAmmo || in.throwItem || in.nextThrowable || in.melee || in.nextScope;
@@ -1011,16 +1009,7 @@ bool Game::coverTaken(Vec3 spot, EntityId by) const {
     return false;
 }
 
-bool Game::mayThrowGrenade(EntityId by) {
-    const Entity* e = world_->get(by);
-    const CombatOrders* o = e && e->actor && !e->actor->group.empty() ? orders(e->actor->group) : nullptr;
-    if (o && o->grenadeInterval > 0) {
-        // The level gives the least; that it is often more is a guess, as with the others.
-        const auto [it, fresh] = groupGrenades_.try_emplace(e->actor->group, o->grenadeInterval);
-        if (fresh || it->second > 0) return false;
-        it->second = random(o->grenadeInterval, 1.8f * o->grenadeInterval);
-        return true;
-    }
+bool Game::mayThrowGrenade() {
     if (grenadeWait_ > 0) return false;
     grenadeWait_ = random(12, 22);
     return true;
