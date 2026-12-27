@@ -212,6 +212,7 @@ public:
     GameView view() const;
     GameView picture() const;  // the same with all that shakes it; for the camera only, since nothing may depend on it
     HudState hud() const;
+    bool telling() const;  // whether a message is over the picture, or somebody's words
     void draw(DynamicFrame& frame);
     std::vector<SoundCue> takeSounds() { return std::exchange(sounds_, {}); }
     std::vector<std::string> takeLog() { return std::exchange(log_, {}); }

@@ -265,6 +265,12 @@
     [self screenshot:@"look-foot"];
     [self checkClear:hint];
 
+    [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES" ]];
+    XCUIElement* message = _app.staticTexts[@"message"];
+    XCTAssertTrue([message waitForExistenceWithTimeout:60]);
+    [self screenshot:@"look-message"];
+    [self checkClear:message];
+
     [_app.buttons[@"Pause"] tap];
     XCTAssertTrue([_app.buttons[@"Achievements"] waitForExistenceWithTimeout:20]);
     [self screenshot:@"look-menu"];
@@ -277,7 +283,7 @@
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-controls"];
     [_app.buttons[@"Back"] tap];
-    [_app.buttons[@"Back"] tap];
+    [_app.buttons[@"Game"] tap];
     XCUIElement* help = _app.buttons[@"Help and log"];
     for (int i = 0; i < 3 && !help.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
     [help tap];

@@ -265,7 +265,8 @@ UIImage* imageOf(const app::AreaMap& map) {
             _preview.title.clear(), _preview.text.clear();
             _preview.hintTouch = "Press the boost button to boost.", _preview.hintPad = "Press A to boost.";
         } else if ([scene isEqualToString:@"hint"]) {
-            // On foot, together with all else that there can be.
+            // On foot. A message would have the picture to itself.
+            _preview.title.clear(), _preview.text.clear();
             _preview.hintTitle = "Name of a hint", _preview.hintTouch = "The longest of the hints takes about as many words as this one: hold the button with the crosshair to aim, and press the trigger to fire what is in the hands.";
             _preview.hintPad = _preview.hintTouch;
         } else if ([scene isEqualToString:@"offer"]) {

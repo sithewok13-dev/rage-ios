@@ -73,6 +73,26 @@ TEST(who_does_it_already_is_not_told) {
     CHECK(r.logged("hint lesson/jump") == 1 && r.logged("hint lesson/crouch") == 0);
 }
 
+TEST(a_hint_gives_way_to_a_message) {
+    School r;
+    CHECK(r.start(School::lesson("short")));
+    r.run(1);
+    r.game->message("Title", "What there is to do", 5);
+    r.tell("short");
+    r.run(4);
+    CHECK(r.shown().empty());
+    r.run(2);
+    CHECK(r.shown() == "A word.");
+    r.game->message("", "Something else", 5);
+    CHECK(r.shown().empty());
+    r.run(4.5);
+    CHECK(r.shown().empty());
+    r.run(1);
+    CHECK(r.shown() == "A word.");  // its time did not go by
+    r.run(3);
+    CHECK(r.shown().empty());
+}
+
 TEST(hints_wait_for_their_moment_and_some_are_left_out) {
     School r;
     CHECK(r.start(School::lesson("car") + School::lesson("nothing") + School::lesson("page") +
