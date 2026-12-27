@@ -29,6 +29,13 @@ std::vector<GuidePart> gettingStarted(const std::string& device) {
         {"The way", "The arrow at the top leads to what comes next. In the menu under “Jobs” you choose which job it follows."},
         {"Saving", "The game saves by itself. In the menu you can keep three games next to each other."},
         {"Too hard?", "Settings, Difficulty. You can change it at any time."},
+        {"Good to know on the way", ""},
+        {"The shotgun", "No shop sells it. You only get it for the job at the radio tower, from the Outrigger settlement."},
+        {"What shops show", "Rounds and upgrades appear once you own the gun they are for. Rounds for a gun you do not have are best sold."},
+        {"Before the prison", "Fill up in Wellspring. The next shop is a long way off, in Subway Town."},
+        {"Short of money?", "Side jobs pay, 100 to 350 dollars each: look at the job boards, and ask around in Subway Town. Many main jobs pay nothing."},
+        {"Armoured enemies", "Keep Steel, Feltrite and AV2x rounds for them. They hit armour twice as hard."},
+        {"Energy cores", "One EMP grenade only switches a core off for a few seconds. Throw two in a row, close to it."},
     };
 }
 
