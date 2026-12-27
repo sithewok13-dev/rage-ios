@@ -36,6 +36,8 @@ public:
             const std::string flags = self->fields.text("parms.soundShaderFlags");
             if (flags.find("SSF_GLOBAL") != std::string::npos) c.positioned = false;
             c.channel = "speaker", c.loop = e.value > 0;
+            // One that plays from the start has something else to end.
+            if (!self->fields.boolean("waitForTrigger")) game.sound(SoundCue{SoundCue::Kind::EmitterStop, self->name, self->origin, true, 0, {}, false});
             // Whatever else wants to play the music of the level goes the same way, so there is never more than one.
             const bool on = e.text == "speaker on";
             if (on ? c.sound.find("music/maps/") != std::string::npos : self->id == music_) {
@@ -43,8 +45,6 @@ public:
                 return game.levelMusic(c.sound, c.loop);
             }
             on ? start(game, c) : stop(game, c);
-            // One that plays from the start has something else to end.
-            if (!self->fields.boolean("waitForTrigger")) game.sound(SoundCue{SoundCue::Kind::EmitterStop, self->name, self->origin, true, 0, {}, false});
         } else if (after(e.text, "script sound ", channel)) {
             // What was on that channel makes way by itself.
             c.channel = channel == "SND_CHANNEL_ANY" ? "" : channel;
