@@ -73,7 +73,7 @@ private:
         Vec3 at;
         float along;
     };
-    bool ontoRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& walk, std::vector<RoadPoint>& road);
+    bool onTheRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 at, bool leaves, std::vector<Vec3>& walk, Vec3& place);
     bool byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, bool driving);
     // The ladder that leads up to, or down from, where no floor leads: from where to where it is.
     struct Climb {
@@ -124,6 +124,9 @@ private:
     bool goRound(const NavMesh& nav, const Aabb& box);
     bool wideRound(const Aabb& box, Vec3 a, Vec3 b, bool last, std::vector<Vec3>& out) const;  // by any places that are free
     Leg leg_;
+    Vec3 downTo_{1e9f, 0, 0}, downFrom_;  // for this goal, where the road is left; found once
+    std::vector<Vec3> down_;
+    bool goesDown_ = false;
     void keep(const std::vector<Vec3>& before, Vec3 from);
     std::vector<Aabb> around_, closed_;  // what the last way had to go round
     bool drove_ = false;

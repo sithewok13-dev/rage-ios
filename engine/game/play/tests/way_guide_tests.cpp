@@ -450,6 +450,12 @@ TEST(out_of_a_gorge_one_walks_to_where_the_road_can_be_reached) {
         const float right = std::max_element(line.begin(), line.end(), [](Vec3 a, Vec3 b) { return a.x < b.x; })->x;
         CHECK(g.known() && length(line.back() - car) < 1);
         CHECK(walks ? right > 2300 && line[1].z < 50 : right < 1500);
+        // And back down the same way.
+        WayGuide back;
+        back.legs([&](Vec3 from, Vec3&) { return walks && from.z < 100; });
+        back.plan(n, NavMesh(), {-2500, 300, 400}, {0, 0, 0}, false, floor);
+        const float far = std::max_element(back.line().begin(), back.line().end(), [](Vec3 a, Vec3 b) { return a.x < b.x; })->x;
+        CHECK(back.known() && length(back.line().back()) < 1 && (walks ? far > 2300 : far < 1500));
     }
 }
 

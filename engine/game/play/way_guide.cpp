@@ -19,7 +19,7 @@ constexpr float kDoorStep = 60;    // from the middle of a door to where one sta
 constexpr float kSteep = 0.8f, kCliff = 90, kBesideRoad = 200;  // of a road that nobody walks up, and how far off the ladder may be. Guess
 constexpr float kLadderSnap = 60, kStandOff = 36, kPlatform = 500, kFromLadder = 4000;
 constexpr float kUphill = 0.4f, kOntoRoad = 4000;  // so steep from the foot of it, a road is looked for that one gets to; and how far
-constexpr size_t kPlacesAsked = 6;
+constexpr size_t kPlacesAsked = 16;
 constexpr float kBody = 14;        // half of somebody, a little less than it is
 constexpr float kDeep = 380;       // a longer fall hurts
 constexpr float kOpens = 40;       // seconds; so much of a detour is better than to wait for something to open
@@ -39,6 +39,7 @@ constexpr size_t kCornersKept = 20;  // of those ahead; the others have time unt
 constexpr float kBeforeIt = 120, kWaitsForIt = 4;  // how near, and for how many seconds, until something counts as closed for good
 
 float flat(Vec3 v) { return length(Vec3{v.x, v.y, 0}); }
+bool isSteep(Vec3 up) { return up.z > kLevel && up.z > kUphill * flat(up); }
 
 bool crossesBox(const Aabb& box, Vec3 a, Vec3 b) { return RoadNetwork::crosses(box, a, b); }
 
@@ -163,20 +164,19 @@ bool WayGuide::byDoor(const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>&
     return true;
 }
 
-// Out of a gorge: to the nearest place on a road that the floor leads to. False if that is not known, or none of them is near.
-bool WayGuide::ontoRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec3 to, std::vector<Vec3>& walk, std::vector<RoadPoint>& road) {
+// Out of a gorge, or down into one: the nearest place on a road from which the ground leads to `at`, or back. False if that is not known, or none is near.
+bool WayGuide::onTheRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 at, bool leaves, std::vector<Vec3>& walk, Vec3& place) {
     std::vector<std::pair<float, Vec3>> near;
     for (const RoadNetwork::Road& r : roads.roads())
         for (const RoadPoint& p : r.points)
-            if (const float d = RoadNetwork::toWalk(from, p.position); d < kOntoRoad) near.push_back({d, p.position});
+            if (const float d = RoadNetwork::toWalk(at, p.position); d < kOntoRoad && std::none_of(near.begin(), near.end(), [&](const auto& n) { return lengthSq(n.second - p.position) < 1; })) near.push_back({d, p.position});
     std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     for (size_t i = 0; i < near.size() && i < kPlacesAsked; ++i) {
         walk.clear();
+        place = near[i].second;
+        const Vec3 from = leaves ? at : place;
         // Away from the settlements there are no paths: straight over the ground.
-        Vec3 at = near[i].second;
-        if (!onFoot(nav, from, at, walk) && !(leg_ && leg_(from, at))) continue;
-        road = roads.route(near[i].second, to, RoadNetwork::Use::Walk);
-        if (road.size() > 1) return true;
+        if (Vec3 to = leaves ? place : at; onFoot(nav, from, to, walk) || (leg_ && leg_(from, to))) return true;
     }
     return walk.clear(), false;
 }
@@ -187,6 +187,14 @@ bool WayGuide::byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, V
     if (!driving && !inTheWay_.empty()) road = roads.route(from, to, RoadNetwork::Use::Walk, 200, inTheWay_);
     if (road.size() < 2) road = roads.route(from, to, driving ? RoadNetwork::Use::DriveThenWalk : RoadNetwork::Use::Walk);
     if (road.size() < 2 || flat(road.front().position - from) > kOffRoad || flat(road.back().position - to) > kOffRoad) return false;
+    // Right above the goal nobody gets down to it.
+    Vec3 end = to;
+    bool below = false;
+    if (isSteep(road.back().position - to)) {
+        if (rage::length(downTo_ - to) > 1) downTo_ = to, goesDown_ = onTheRoad(roads, nav, to, false, down_, downFrom_);
+        if (goesDown_)
+            if (std::vector<RoadPoint> other = roads.route(from, downFrom_, driving ? RoadNetwork::Use::DriveThenWalk : RoadNetwork::Use::Walk); other.size() > 1) road = std::move(other), end = downFrom_, below = true;
+    }
     // From where one is, not from the place nearest to it: that may lie behind.
     size_t first = 0;
     for (size_t i = 1; i < road.size() && i < 40; ++i)
@@ -199,7 +207,9 @@ bool WayGuide::byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, V
     if (!driving && first < road.size()) {
         std::vector<Vec3> walk;
         const Vec3 up = road[first].position - from;
-        if (std::vector<RoadPoint> other; up.z > kLevel && up.z > kUphill * flat(up) && ontoRoad(roads, nav, from, to, walk, other)) {
+        std::vector<RoadPoint> other;
+        if (Vec3 place; isSteep(up) && onTheRoad(roads, nav, from, true, walk, place)) other = roads.route(place, end, RoadNetwork::Use::Walk);
+        if (other.size() > 1) {
             line_.insert(line_.end(), walk.begin(), walk.end());
             road = std::move(other), first = 0;
         } else if (flat(road[first].position - from) > kDirect && onFoot(nav, from, road[first].position, walk)) line_.insert(line_.end(), walk.begin(), walk.end());
@@ -212,7 +222,8 @@ bool WayGuide::byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, V
     }
     // The rest is for the feet, so what can be walked counts, also while still driving.
     std::vector<Vec3> walk;
-    if (onFoot(nav, first < road.size() ? road.back().position : from, to, walk)) line_.insert(line_.end(), walk.begin(), walk.end());
+    if (below) line_.insert(line_.end(), down_.begin(), down_.end());
+    else if (onFoot(nav, first < road.size() ? road.back().position : from, to, walk)) line_.insert(line_.end(), walk.begin(), walk.end());
     line_.push_back(to);
     return true;
 }

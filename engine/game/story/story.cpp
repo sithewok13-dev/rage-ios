@@ -720,7 +720,10 @@ Objective Story::objective(World& world) {
         const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
         if (!job || job->text("edit.jobType").compare(0, 16, "JOBTYPE_OPTIONAL") != 0 || !job->list("edit.jobNoteInfo.acceptJobNotes").empty()) continue;
         const std::vector<std::string> about = job->names("edit.relevantMaps");
-        if (about.size() != 1 || levelOf(about[0]) != lowerName(world.map())) continue;
+        // One from a board does not say which level it is about: the one that sets it to done.
+        const std::string& mine = name;
+        const bool sets = about.empty() && job->text("edit.jobType") == "JOBTYPE_OPTIONAL_POSTED" && std::any_of(world.entities().begin(), world.entities().end(), [&](const Entity& e) { return e.className == "idTarget_Job" && e.active && sameName(e.fields.text("jobDecl"), mine); });
+        if (!sets && (about.size() != 1 || levelOf(about[0]) != lowerName(world.map()))) continue;
         for (const Field* c : job->list("edit.completion"))
             if (o.noteKey.empty() && c->text("completion") == "JOBCOMPLETE_TRIGGER") o.noteKey = c->text("triggerMessage");
         if (o.noteKey.empty()) continue;
