@@ -239,7 +239,8 @@ public:
     Subtitle subtitle() const;  // of the nearest line; empty when nobody talks
 
     // A voice without a person, such as a loudspeaker: an entity with `voiceOver`.
-    void announce(World& world, EntityId speaker);
+    // If `person` is there and has nothing else to say, it is his line.
+    void announce(World& world, EntityId speaker, EntityId person = kNoEntity);
     bool announcing(EntityId speaker) const;  // and not done with it
     // The clip that an animation web has for a node, "ai/bandits/rifle/combined/rifle_combat/idle". Empty: none. If
     // there is no such web, or none is named, the node is looked for in `usual`.

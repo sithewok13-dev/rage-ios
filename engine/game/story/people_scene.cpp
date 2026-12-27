@@ -367,8 +367,11 @@ bool People::announcing(EntityId speaker) const {
     return std::any_of(voices_.begin(), voices_.end(), [&](const Voice& v) { return v.entity == speaker; });
 }
 
-void People::announce(World& world, EntityId speaker) {
-    if (const Entity* e = world.get(speaker)) announce(world, speaker, e->fields.text("voiceOver"), e->fields.text("voiceOverTalkerName"));
+void People::announce(World& world, EntityId speaker, EntityId person) {
+    const Entity* e = world.get(speaker);
+    Person* const p = person != kNoEntity ? find(person) : nullptr;
+    if (e && p && p->present_ && p->model_ && !p->waiting_ && (!p->speaking_ || p->why_ == Person::Reason::Scene)) return p->say(*this, e->fields.text("voiceOver"), Person::Reason::Scene);
+    if (e) announce(world, speaker, e->fields.text("voiceOver"), e->fields.text("voiceOverTalkerName"));
 }
 
 void People::announce(World& world, EntityId speaker, const std::string& voiceOver, const std::string& key) {
