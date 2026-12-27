@@ -119,7 +119,7 @@ protected:
             a.picture = p.icon, a.title = clean(text_(p.name)), a.text = clean(text_(p.description));
             a.facts.push_back({"Part", kindName(p.kind), Tone::Plain, ""});
             const bool on = fitted(p);
-            if (p.kind != CarPart::Kind::Paint && !p.standard && p.entityDef.empty() && p.adds.empty() && p.kind != CarPart::Kind::Booster) a.note = "Changes only the looks, which this version does not show";
+            if (p.kind != CarPart::Kind::Paint && !p.standard && p.entityDef.empty() && p.adds.empty() && p.kind != CarPart::Kind::Booster) a.note = "Only changes how it looks. This version does not show that";
             a.actions.push_back({"fit", on ? "Fitted" : p.kind == CarPart::Kind::Paint ? "Paint it" : "Fit it", "A", !on});
         }
         if (leave_ && !key.empty()) a.actions.push_back({"leave", "Drive out", "X", true});

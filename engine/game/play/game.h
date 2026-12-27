@@ -388,7 +388,7 @@ public:
     };
     std::vector<Choice> choices() const;
     bool selectThrowable(const std::string& name) { return inventory_.chooseThrowable(name); }
-    // What using a thing from the bag is called, "Put it up"; empty when it is not for that.
+    // What using a thing from the bag is called, "Set it up"; empty when it is not for that.
     std::string usable(const std::string& item);
     bool useItem(const std::string& item);
     void refit();                    // takes the weapon in hand anew, after an upgrade

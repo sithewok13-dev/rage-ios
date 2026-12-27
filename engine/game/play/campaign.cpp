@@ -241,7 +241,7 @@ bool Campaign::finished(const std::string& map) { return std::find(openMaps().be
 
 std::function<std::string(const std::string& map)> Campaign::wayCheck() const {
     return [this](const std::string& map) {
-        if (!finished(map)) return std::string("This place is not finished yet. The way there opens in a later version of the app.");
+        if (!finished(map)) return std::string("You cannot play this place in this version of the app.");
         return fileCheck()(map);
     };
 }

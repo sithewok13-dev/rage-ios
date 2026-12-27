@@ -812,7 +812,7 @@ static NSString* onePassVersion() {
                 runlog::line("Copying the game: %s", problem.UTF8String);
                 [me showPanel:@"This folder cannot be used" body:problem];
                 [me->_panel addButton:@"Choose another folder" primary:YES action:^{ [weak chooseGameFolder]; }];
-                [me->_panel addButton:@"Look again" primary:NO action:^{ [weak offerCopy:copy]; }];
+                [me->_panel addButton:@"Check again" primary:NO action:^{ [weak offerCopy:copy]; }];
                 [me->_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
                 return;
             }
@@ -834,7 +834,7 @@ static NSString* onePassVersion() {
             if (offer.firstIsBest) first();
             if (offer.everything) [me->_panel addButton:copy.first ? @"Copy everything" : @"Copy the rest" primary:!offer.firstIsBest action:^{ [weak startCopy:copy first:NO]; }];
             if (offer.first && !offer.firstIsBest) first();
-            if (!offer.whole || (!offer.everything && !offer.first)) [me->_panel addButton:@"Look again" primary:!offer.everything && !offer.first action:^{ [weak offerCopy:copy]; }];
+            if (!offer.whole || (!offer.everything && !offer.first)) [me->_panel addButton:@"Check again" primary:!offer.everything && !offer.first action:^{ [weak offerCopy:copy]; }];
             [me->_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
         });
     });
@@ -874,7 +874,7 @@ static NSString* onePassVersion() {
             me->_copying = NO;
             runlog::line("Copying the game: %s after %.0f s", problem ? problem.UTF8String : "complete", CACurrentMediaTime() - begun);
             if (!problem || stopped) return [me checkFolder];
-            [me showPanel:@"The copy broke off" body:str(app::copyFailedText(problem.UTF8String))];
+            [me showPanel:@"The copy stopped" body:str(app::copyFailedText(problem.UTF8String))];
             [me->_panel addButton:@"Try again" primary:YES action:^{ [weak offerCopy:copy]; }];
             [me->_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
         });
@@ -899,7 +899,7 @@ static NSString* onePassVersion() {
     BOOL readable = !_levels.empty();
     if (!_copyLater)
         if (GameImport* copy = [GameImport unfinished]) {
-            [self showPanel:@"Go on copying your game?" body:@"It is not complete yet. A copy stops when the app is closed or the screen is locked. What is there already stays, and it goes on from there.\n\nConnect the drive, or see that the computer is awake, before you go on."];
+            [self showPanel:@"Go on copying your game?" body:@"It is not complete yet. A copy stops when the app is closed or the screen is locked. What is there already stays, and it goes on from there.\n\nFirst connect the drive, or make sure that the computer is awake."];
             [_panel addButton:@"Go on" primary:YES action:^{ [weak offerCopy:copy]; }];
             [_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
             [_panel addButton:@"Do not ask again" primary:NO action:^{
@@ -922,7 +922,7 @@ static NSString* onePassVersion() {
         [self showPanel:@"Add your game files"
                    body:str(app::addFilesText(deviceWord()))];
     } else {
-        [self showPanel:problemTitle ?: @"The game cannot be read" body:problem ?: @"This version of the app cannot read the game's levels."];
+        [self showPanel:problemTitle ?: @"The game cannot be read" body:problem ?: @"This version of the app cannot read this copy of the game."];
     }
     [_panel addButton:@"Choose the game's folder" primary:YES action:^{ [weak chooseGameFolder]; }];
     if (!_gameFolder) [_panel addButton:@"How do I get the files?" primary:NO action:^{ [weak openMenuAt:app::MenuPage::Guide]; }];
@@ -1035,7 +1035,7 @@ static NSString* onePassVersion() {
     if (UIScreen* screen = self.view.window.windowScene.screen) f.displayRate = int(screen.maximumFramesPerSecond);
     f.controller = [self gamepad] != nil;
     if (!f.playing && [Diagnostics endedBadly]) f.notice = [@"The app ended unexpectedly last time. " stringByAppendingString:[Diagnostics lastEnd] ?: @""].UTF8String;
-    if (_gameFolder) f.help = [NSString stringWithFormat:@"%zu levels found in “%@”.", _levels.size(), _gameFolder.lastPathComponent].UTF8String;
+    if (_gameFolder) f.help = [NSString stringWithFormat:@"%zu places found in “%@”.", _levels.size(), _gameFolder.lastPathComponent].UTF8String;
     return f;
 }
 
@@ -1296,7 +1296,7 @@ static NSString* onePassVersion() {
 - (void)campaignFailed:(const std::string&)why {
     [self endCampaignLevel:NO];
     __weak GameViewController* weak = self;
-    [self showPanel:@"Could not load the level" body:str(why)];
+    [self showPanel:@"Could not load this place" body:str(why)];
     [_panel addButton:@"Send feedback" primary:NO action:^{ [weak sendFeedback]; }];
     [_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
 }
@@ -1332,7 +1332,7 @@ static NSString* onePassVersion() {
     [self finishSaving];
     std::shared_ptr<game::Campaign> c = _campaign->trying(name, arc4random());
     if (!c) {
-        [self showPanel:@"This cannot be tried" body:@"This copy of the game does not have what it needs."];
+        [self showPanel:@"This cannot be tried" body:@"Files that it needs are missing in your copy of the game."];
         [_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
         return;
     }
@@ -1367,7 +1367,7 @@ static NSString* onePassVersion() {
     [self endCampaignLevel:NO];
     _panelBlocksPlay = YES;
     __weak GameViewController* weak = self;
-    [self showPanel:what ? str(what->title) : @"" body:@"That was it. Nothing of it is kept."];
+    [self showPanel:what ? str(what->title) : @"" body:@"It is over. Nothing of it is saved."];
     [_panel addButton:@"Once more" primary:YES action:^{ [weak tryOut:name]; }];
     [_panel addButton:@"Something else" primary:NO action:^{ [weak openMenuAt:app::MenuPage::TryOut]; }];
     if (latest >= 0) [_panel addButton:@"Back to my game" primary:NO action:^{ [weak continueCampaign:latest earlier:-1]; }];
@@ -1430,7 +1430,7 @@ static NSString* onePassVersion() {
     runlog::line("Missing files:%s", list.c_str());
     __weak GameViewController* weak = self;
     [self showPanel:@"Some files are missing"
-               body:[@"Parts of this place are drawn in a plain colour without these files. To see them as they are, choose “Copy more of the game” in the menu.\n" stringByAppendingString:str(list)]];
+               body:[@"Without these files, parts of this place have a plain colour. To add them, choose “Copy more of the game” in the menu.\n" stringByAppendingString:str(list)]];
     [_panel addButton:@"Play" primary:YES action:^{ [weak hidePanel]; }];
 }
 
@@ -1570,7 +1570,7 @@ static NSString* onePassVersion() {
             runlog::level(self->_level ? self->_level->name : "");
             runlog::phase("Loading failed: " + why);
             if (campaign) return [self campaignFailed:why];
-            [self showPanel:@"Could not load the level" body:str(why)];
+            [self showPanel:@"Could not load this place" body:str(why)];
             [self->_panel addButton:@"Send feedback" primary:NO action:^{ [weak sendFeedback]; }];
             [self->_panel addButton:@"OK" primary:YES action:^{ [weak hidePanel]; }];
         });
@@ -1667,7 +1667,7 @@ static NSString* onePassVersion() {
     __weak GameViewController* weak = self;
     [_panel addButton:@"Look around" primary:NO action:^{ [weak hidePanel]; }];
     [_panel addButton:@"Play again" primary:NO action:^{ [weak restart]; }];
-    [_panel addButton:@"Choose a level" primary:YES action:^{ [weak openMenuAt:app::MenuPage::Levels]; }];
+    [_panel addButton:@"Choose a place" primary:YES action:^{ [weak openMenuAt:app::MenuPage::Levels]; }];
 }
 
 - (BOOL)playing {

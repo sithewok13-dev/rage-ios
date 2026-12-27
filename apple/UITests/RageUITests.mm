@@ -268,9 +268,9 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([fire waitForExistenceWithTimeout:kPatience]);
     XCTAssertTrue(_app.staticTexts[@"What the mission asks for"].exists);
     XCTAssertFalse(_app.buttons[@"Fly"].exists);
-    for (NSString* name in @[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Pause", @"Next weapon", @"Throw Grenades", @"Next throwable", @"Next ammunition", @"Strike" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
+    for (NSString* name in @[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Pause", @"Next weapon", @"Throw Grenades", @"Next throwable", @"Next ammo", @"Strike" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
     [self screenshot:@"mission-controls"];
-    [self checkApart:@[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Next weapon", @"Throw Grenades", @"Next throwable", @"Next ammunition", @"Strike" ]];
+    [self checkApart:@[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Next weapon", @"Throw Grenades", @"Next throwable", @"Next ammo", @"Strike" ]];
 
     // Firing, and looking around with the finger that fires.
     [fire tap];
@@ -291,7 +291,7 @@ static const NSTimeInterval kPatience = 90;
     s = [self status];
     XCTAssertTrue([s[@"aiming"] boolValue] && [s[@"crouching"] boolValue]);
     XCTAssertTrue(_app.buttons[@"Scope"].isHittable);
-    [self checkApart:@[ @"Scope", @"Aim", @"Fire", @"Next ammunition", @"Heal", @"Pause" ]];
+    [self checkApart:@[ @"Scope", @"Aim", @"Fire", @"Next ammo", @"Heal", @"Pause" ]];
     [self screenshot:@"scope"];
     [_app.buttons[@"Jump"] tap];
     [_app.buttons[@"Aim"] tap];
@@ -557,7 +557,7 @@ static const NSTimeInterval kPatience = 90;
     [self openMenu];
     [self pressAway:[self rowOf:@"Saved games"]];
     [self pressAway:[self rowOf:@"Slot 1"]];
-    XCTAssertTrue([_app.staticTexts[@"From where you came in"] waitForExistenceWithTimeout:kPatience]);
+    XCTAssertTrue([_app.staticTexts[@"Where you came in"] waitForExistenceWithTimeout:kPatience]);
     [self screenshot:@"look-stuck-saves"];
 }
 
@@ -671,7 +671,7 @@ static const NSTimeInterval kPatience = 90;
     [self launch:@[ @"-RageTestFolder", chosen, @"-RageTestSlow", @"YES" ]];
     press(choose, @"This copy of the game is not complete");
     told(@"This copy of the game is not complete", @"5-without");
-    XCTAssertTrue(_app.buttons[@"Look again"].exists);
+    XCTAssertTrue(_app.buttons[@"Check again"].exists);
     press(@"Not now", @"Add your game files");
     put(game, chosen);
     press(choose, @"Copy your game?");
@@ -689,8 +689,8 @@ static const NSTimeInterval kPatience = 90;
     [self launch:@[ @"-RageTestFolder", chosen, @"-RageTestBreak", @"YES" ]];
     told(@"Go on copying your game?", @"9-go-on");
     press(@"Go on", @"Copy your game?");
-    press(@"Copy everything", @"The copy broke off");
-    told(@"The copy broke off", @"10-broken-off");
+    press(@"Copy everything", @"The copy stopped");
+    told(@"The copy stopped", @"10-broken-off");
 
     // What is on the device already is no game, or half of one, or one that can be played, but for two places, and that
     // is one folder too deep.
@@ -744,7 +744,7 @@ static const NSTimeInterval kPatience = 90;
     XCUIElement* const later = _app.buttons[@"Not now"];
     [self launch:@[ @"-RageTestFolder", game, @"-RageTestRoom", @"1000" ]];
     XCTAssertTrue([choose waitForExistenceWithTimeout:kPatience]);
-    [self press:choose for:_app.buttons[@"Look again"]];
+    [self press:choose for:_app.staticTexts[@"Not enough free space"]];
     XCTAssertTrue(!first.exists && !_app.buttons[@"Copy everything"].exists && later.isHittable);
     [self screenshot:@"copy-no-room"];
 

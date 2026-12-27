@@ -219,7 +219,7 @@ void Game::restock() {
         const int bandages = 2 - inventory_.count(kBandages);
         if (bandages > 0) inventory_.give(*assets_.decls, kBandages, bandages);
         if (!gun_.def().melee) gun_.setReserve(inventory_.count(gun_.def().ammo));
-        if (inRow_ == kHardPlace) message({}, "Help: more rounds and bandages", 4);
+        if (inRow_ == kHardPlace) message({}, "Help: more ammo and bandages", 4);
         log("help for the " + std::to_string(inRow_) + ". time");
     }
     const Gun& g = gun_;
@@ -297,7 +297,7 @@ std::string Game::whereToBuyFor(const std::string& ammo) const {
         if (!readWeapon(*assets_.decls, name, gun) || std::none_of(gun.loads.begin(), gun.loads.end(), [&](const WeaponDef::Load& l) { return sameName(l.ammo, ammo); })) continue;
         const std::string title = itemName(name);
         if (title.empty() || roundsFor(gun, [&](const std::string& a) { return inventory_.count(a); }) > 0) return {};
-        return "You have no gun for these rounds yet. " + title + ": sold in " + where + ".";
+        return "You have no weapon for this ammo yet. " + title + ": sold in " + where + ".";
     }
     return {};
 }

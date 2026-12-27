@@ -51,7 +51,7 @@ static NSString* text(const std::string& s) { return [NSString stringWithUTF8Str
 }
 
 - (NSString*)look {
-    if (!_folder) return @"The folder cannot be reached any more. If it is on a drive, plug it in; if it is on a computer, see that it is awake and in the same network. Then choose the folder again.";
+    if (!_folder) return @"The app cannot reach the folder any more. Plug in the drive, or make sure that the computer is awake and in the same network. Then choose the folder again.";
     NSURLRelationship relation = NSURLRelationshipOther;
     [NSFileManager.defaultManager getRelationship:&relation ofDirectoryAtURL:[GameFolder documents] toItemAtURL:_folder error:nil];
     if (relation != NSURLRelationshipOther)

@@ -103,7 +103,7 @@ std::vector<RaceEntry> raceList(DeclLibrary& decls, Story& story, const std::vec
             const bool ready = std::all_of(e.race.needs.begin(), e.race.needs.end(), [&](const std::string& j) { return jobs.state(j) == JobState::Completed; });
             if (missing > 0) e.why = "Win " + std::to_string(missing) + " more certificates first";
             else if (!ready) e.why = "Not open to you yet";
-            else if (e.race.ownVehicle && !raceKey(decls, story, e.race.vehicleClass, e.race.key)) e.why = e.race.vehicleClass == 2 ? "You need a buggy for this" : "You need a better car for this";
+            else if (e.race.ownVehicle && !raceKey(decls, story, e.race.vehicleClass, e.race.key)) e.why = e.race.vehicleClass == 2 ? "You need a buggy for this" : "You need a better vehicle for this";
             else if (e.race.ownVehicle && !e.race.armsUpgrade.empty() && story.count(e.race.armsUpgrade) == 0) e.why = e.race.armsUpgrade.find("rocket") != std::string::npos ? "You need rocket launchers for this" : "Your vehicle needs other weapons for this";
             all.push_back(std::move(e));
         }
