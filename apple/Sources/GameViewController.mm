@@ -1,4 +1,5 @@
 #import "GameViewController.h"
+#import "FilmView.h"
 
 #import <GameController/GameController.h>
 #import <MetalKit/MetalKit.h>
@@ -31,6 +32,7 @@
 #include "engine/formats/wrong_folder.h"
 #include "engine/formats/rage_level.h"
 #include "engine/game/app/feedback.h"
+#include "engine/game/app/film_file.h"
 #include "engine/game/app/first_start.h"
 #include "engine/game/app/news.h"
 #include "engine/game/app/menu_facts.h"
@@ -195,6 +197,8 @@ struct SavingTo {
     app::Deaths _deaths;
     game::TryOutWatch _tryWatch;  // of what is tried, see tryOut:
     BOOL _endShown;  // the panel at the end of the mission
+    BOOL _endFilmed;  // the film before the names of the makers
+    FilmView* _film;
     double _completeFor;
     game::HudState _preview;  // see RageHudPreview
     int _previewTaps[4];      // fire, reload, jump, use
@@ -277,6 +281,9 @@ struct SavingTo {
     _menuView.onTouch = ^{ [weak setUsingPad:NO]; };
     _menuView.onCommand = ^(const app::MenuCommand& c) { [weak obey:c]; };
     _menuView.onPage = ^{ [weak menuTurned]; };
+    _film = [[FilmView alloc] initWithFrame:self.view.bounds];
+    _film.autoresizingMask = _view.autoresizingMask;
+    [self.view addSubview:_film];
     _phoneHaptics = [PhoneHaptics new];
     [self applySettings];
 
@@ -344,6 +351,7 @@ struct SavingTo {
     BOOL autoStart = [args boolForKey:@"RageAutoStart"];
     [self loadLevel:nil then:^{
         if (autoStart) [self hidePanel];
+        else if (NSString* film = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestFilm"]) [self hidePanel], [self playFilm:film.UTF8String then:^{ [self hidePanel]; }];
         else [self checkFolder];
     }];
 }
@@ -751,7 +759,7 @@ static NSString* onePassVersion() {
 
 // Nothing is in front of the game.
 - (BOOL)uncovered {
-    return _panel.hidden && _menuView.hidden && _loadingView.hidden;
+    return _panel.hidden && _menuView.hidden && _loadingView.hidden && _film.hidden;
 }
 
 - (void)showPanel:(NSString*)title body:(NSString*)body {
@@ -1286,7 +1294,7 @@ static NSString* onePassVersion() {
         if ([self.presentedViewController isKindOfClass:UIAlertController.class] && !self.presentedViewController.isBeingPresented) _script.erase(_script.begin()), _scriptWait = 1.5f;
         return;
     }
-    const BOOL opens = name == "weapons", takes = self.presentedViewController || !_menuView.hidden || !_panel.hidden || !_arms.hidden;
+    const BOOL opens = name == "weapons", takes = self.presentedViewController || !_menuView.hidden || !_panel.hidden || !_arms.hidden || !_film.hidden;
     if (opens == takes || (_scriptWait -= dt) > 0) return;
     _scriptWait = 0.7f;
     _script.erase(_script.begin());
@@ -1325,6 +1333,10 @@ static NSString* onePassVersion() {
             _acceptDialog = nil;
             [self dismissViewControllerAnimated:YES completion:^{ action(words); }];
         }
+        return;
+    }
+    if (!_film.hidden) {
+        for (const app::MenuKey k : keys) [_film key:k];
         return;
     }
     const CGPoint stick = CGPointMake(push.x, push.y);
@@ -1425,7 +1437,30 @@ static NSString* onePassVersion() {
     [self useSlot:slot];
     [self endCampaignLevel:NO];
     _campaign->newGame(_settings.opening ? game::Campaign::Beginning::Ark : game::Campaign::Beginning::Hagar);
-    [self loadCampaignLevel];
+    // Who begins at the first settlement wants to be spared the opening.
+    const std::string film = _settings.opening ? [self filmNamed:app::kOpeningFilm] : std::string();
+    if (film.empty()) return [self loadCampaignLevel];
+    [self hidePanel];
+    __weak GameViewController* weak = self;
+    [self playFilm:film then:^{ [weak loadCampaignLevel]; }];
+}
+
+- (std::string)filmNamed:(const char*)name {
+    return _gameFolder ? app::findFilm(_gameFolder.fileSystemRepresentation, name) : std::string();
+}
+
+// Over all else; the game waits behind it. Without the file nobody should get here: nothing is missing then.
+- (void)playFilm:(const std::string&)file then:(void (^)(void))over {
+    if (_level && _level->play) _level->play->setPaused(true);  // its sound first, or it would take that of the film away
+    _padKeys.hold();
+    _film.usingPad = _usingPad;
+    __weak GameViewController* weak = self;
+    [_film play:[NSURL fileURLWithPath:str(file)] volume:app::filmVolume(_settings) then:^{
+        [weak updateFrameRate];
+        over();
+    }];
+    if (!_film.hidden) _view.preferredFramesPerSecond = 30;  // there is nothing else to see
+    [self updateControlsVisibility];
 }
 
 // What the menu shows and what it leads to have to be the same.
@@ -1780,7 +1815,7 @@ static NSString* onePassVersion() {
     _report.begin(level->name, [self runState]);
     _reported = NO;
     if (level->gpu) runlog::line("On the GPU: %zu MB, %zu draws", level->gpu->bytes / kMegabyte, level->gpu->draws.items().size());
-    _endShown = NO, _completeFor = 0, _sprinting = NO, _aimingNow = NO;
+    _endShown = _endFilmed = NO, _completeFor = 0, _sprinting = NO, _aimingNow = NO;
     _haptics.reset();
     if (level->play) {
         __weak GameViewController* weak = self;
@@ -2053,7 +2088,7 @@ static NSString* onePassVersion() {
     _modeButton.hidden = playing;
     _thingsButton.hidden = !_level || !_level->play;
     _townView.usingPad = _usingPad;
-    _menuView.showsFocus = _panel.showsFocus = _usingPad;
+    _menuView.showsFocus = _panel.showsFocus = _film.usingPad = _usingPad;
     _gameHud.usingPad = _arms.showsFocus = _usingPad;
     _gameHud.padKind = _townView.padKind = [self padKind];
     _gameHud.hidden = panel || !playing;
@@ -2157,7 +2192,8 @@ static NSString* onePassVersion() {
     FrameCamera cam;
     if (!_loadingView.hidden) [_loadingView advance:dt];
     if (!_script.empty()) [self playScript:dt];
-    if (self.presentedViewController || !_menuView.hidden || !_panel.hidden) [self driveMenuWithPad:dt];
+    if (!_film.hidden) [_film step:dt];
+    if (self.presentedViewController || !_menuView.hidden || !_panel.hidden || !_film.hidden) [self driveMenuWithPad:dt];
     BOOL playing = [self uncovered] && !self.presentedViewController;
     if (_testSound && _testSounding != playing) [self setTestSounding:playing];
     if (_testSounding) [_testSound look];
@@ -2196,6 +2232,10 @@ static NSString* onePassVersion() {
                 if (_tryWatch.step(play.game()) && !_loading) dispatch_async(dispatch_get_main_queue(), ^{ [self tryOver]; });
             } else if (play.game().leaving()) dispatch_async(dispatch_get_main_queue(), ^{ [self travel]; });
             else if (play.game().takeSaveWish()) [self save];
+        }
+        if (hud.theEnd && playing && !_endFilmed && !_loading) {
+            _endFilmed = YES;
+            if (const std::string film = [self filmNamed:app::kClosingFilm]; !film.empty()) dispatch_async(dispatch_get_main_queue(), ^{ [self playFilm:film then:^{ [self hidePanel]; }]; });
         }
         if (playing && play.game().failed() && !_loading) dispatch_async(dispatch_get_main_queue(), ^{ [self died]; });
         if (playing && play.game().finished() && !_loading) dispatch_async(dispatch_get_main_queue(), ^{ [self leaveFinishedGame]; });
@@ -2319,7 +2359,7 @@ static NSString* onePassVersion() {
         @"folderFound" : @(_gameFolder != nil),
         @"scale" : @([self pictureScale]), @"pagesWaiting" : @(s.pagesWaiting), @"sprites" : @(s.sprites),
         @"sound" : _testSound ? @[ @(_testSound.running), @(_testMixer->rendered()), @(_testLosses), @(_testHeard) ] : @[],
-        @"lastEnd" : [Diagnostics lastEnd] ?: @"",
+        @"lastEnd" : [Diagnostics lastEnd] ?: @"", @"film" : @(_film.seconds), @"filmWaits" : @(_film.waiting),
         @"tried" : _level && _level->campaign ? str(_level->campaign->tried()) : @"", @"ownGame" : @([self ownGame]), @"loading" : @(_loading),
         @"playing" : @([self playing]), @"aiming" : @(_gameButtons.aiming), @"crouching" : @(_gameButtons.crouching),
         @"taps" : @[ @(_previewTaps[0]), @(_previewTaps[1]), @(_previewTaps[2]), @(_previewTaps[3]) ],
@@ -2328,7 +2368,7 @@ static NSString* onePassVersion() {
         ],
     };
     NSData* json = [NSJSONSerialization dataWithJSONObject:status options:NSJSONWritingPrettyPrinted error:nil];
-    _hud.accessibilityValue = _menuView.status = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
+    _hud.accessibilityValue = _menuView.status = _film.status = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
     [json writeToURL:[GameFolder.documents URLByAppendingPathComponent:@"status.json"] atomically:YES];
 }
 
