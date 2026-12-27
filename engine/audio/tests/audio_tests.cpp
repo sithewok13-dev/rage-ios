@@ -726,4 +726,97 @@ TEST(emitters_of_a_level) {
     CHECK(w.sounds.stats().active == 0);
 }
 
+TEST(the_world_fades_for_who_is_dazed) {
+    // Not what is his own, such as his heart, and not the interface.
+    for (const int kind : {0, 1, 2}) {
+        World w;
+        w.source->decls["sound own"] =
+            "{ edit = { parms = { minDistance = 100; maxDistance = 1000; soundShaderFlags = \"SSF_LOOPING SSF_NO_EFFECTS\"; }"
+            " soundFiles = { num = 1; item[0] = \"tone.wav\"; } } }";
+        PlayOptions o = at({90, 0, 0});
+        SoundParms menu;
+        menu.minDistance = 100, menu.maxDistance = 1000, menu.flags = SoundParms::Looping, menu.group = SoundGroup::Interface;
+        if (kind == 2) o.parms = &menu;
+        w.sounds.play(kind == 1 ? "own" : "loop", o);
+        w.run(0.3);
+        const double full = rms(w.run(0.2).l);
+        w.sounds.setWorldVolume(-20);
+        w.run(0.3);
+        CHECK(full > 0.01);
+        CHECK_NEAR(rms(w.run(0.2).l) / full, kind ? 1 : 0.1, 0.01);
+    }
+}
+
+TEST(a_report_says_what_became_of_each_sound) {
+    World w;
+    std::map<std::string, SoundSystem::Fate> fates;
+    w.sounds.setReport(&fates);
+    w.sounds.setListener({0, 0, 0}, 0, 0);
+    w.sounds.play("nothing");
+    w.sounds.play("shot", at({5000, 0, 0}));
+    w.sounds.play("loop", at({50, 0, 0}));
+    w.run(0.5);
+    CHECK(fates["nothing"].asked == 1 && fates["nothing"].unknown == 1 && fates["nothing"].seconds == 0);
+    CHECK(fates["shot"].far == 1 && fates["shot"].unknown == 0 && fates["shot"].seconds == 0);
+    CHECK(fates["loop"].asked == 1 && fates["loop"].seconds > 0.3 && fates["loop"].loudest > -60 && fates["loop"].loudest <= 0);
+}
+
+TEST(loudspeakers_say_what_they_are_told) {
+    World w;
+    Decl d;
+    std::string error;
+    CHECK(d.parse("entity { layers { \"day\" } entityDef horn { class = \"idSound\"; edit = { waitForTrigger = true; spawnPosition = { x = 300; y = 0; z = 0; }"
+                  " parms = { minDistance = 100; maxDistance = 400; volume = { min = -6; max = -6; } } } } }\n",
+                  error));
+    SoundEmitters e(w.sounds);
+    CHECK(e.load(d) == 1);
+    CHECK(!e.trigger("horn"));  // it has nothing of its own
+    const SoundHandle h = e.say("horn", "long.wav");
+    CHECK(h != 0 && e.handle("horn") == h && e.say("nobody", "long.wav") == 0);
+    w.run(0.2);
+    CHECK(w.sounds.playing(h));
+    const SoundHandle again = e.say("horn", "long.wav");  // one thing at a time
+    w.run(0.2);
+    CHECK(!w.sounds.playing(h) && w.sounds.playing(again));
+    w.sounds.setListener({-500, 0, 0}, 0, 0);
+    CHECK(e.say("horn", "long.wav") == 0);  // too far to be heard
+    w.sounds.setListener({0, 0, 0}, 0, 0);
+    e.setActiveLayers([](std::string_view) { return false; });
+    CHECK(e.say("horn", "long.wav") == 0);
+}
+
+TEST(what_echoes_and_what_does_not) {
+    World w;
+    EchoParams room;
+    room.roomDb = 0, room.decay = 2;
+    w.mixer.setEcho(room);
+    const auto echoes = [&](const char* parms, bool positioned = true, float distance = 50) {
+        SoundParms p;
+        Decl d;
+        std::string error;
+        CHECK(d.parse(std::string("{ parms = { minDistance = 100; maxDistance = 1000; ") + parms + " } }", error));
+        p.apply(*d.body().child("parms"));
+        PlayOptions o = at({distance, 0, 0});
+        o.positioned = positioned, o.parms = &p;
+        CHECK(w.sounds.play("tone.wav", o) != 0);
+        w.run(0.25);
+        const double heard = rms(w.run(0.3).l);  // after its end
+        for (int i = 0; i < 60 && w.mixer.echoing(); ++i) w.run(0.25);
+        CHECK(!w.mixer.echoing());
+        return heard;
+    };
+    const double near = echoes("");
+    CHECK(near > 0.01);
+    CHECK(echoes("soundShaderFlags = \"SSF_NO_EFFECTS\";") == 0);
+    CHECK(echoes("groups = \"SSG_MUSIC\";") == 0 && echoes("groups = \"SSG_SFX_UI\";") == 0);
+    CHECK(echoes("groups = \"SSG_VO\";") > 0.01 && echoes("groups = \"SSG_VO\";", false) == 0);
+    CHECK(echoes("", false) > 0.01);
+    CHECK_NEAR(echoes("", true, 550) / near, 0.5, 0.05);  // the sound itself is down to a quarter there
+    w.sounds.setWorldVolume(-20);  // for who is dazed, all of it fades
+    CHECK_NEAR(echoes("") / near, 0.1, 0.02);
+    w.sounds.setWorldVolume(0);
+    w.sounds.setEcho(0);
+    CHECK(echoes("") == 0);
+}
+
 int main() { return check::runAll(); }

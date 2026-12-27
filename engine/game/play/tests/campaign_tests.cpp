@@ -256,7 +256,7 @@ TEST(the_arrow_leads_to_where_a_core_can_be_shot_from) {
         World& w = t.game().world();
         t.game().placePlayer({-500, -400, 1}, 0);
         w.applyJob("m", JobState::Accepted);
-        t.rig.run(10);
+        t.rig.run(10);  // jumps and crawling are looked at first
         const EntityId core = w.find("core")->id;
         CHECK(t.game().wayOpener() == core && !t.game().coreInView(*w.get(core), t.game().playerEye()) && t.game().guide().known());
         const Vec3 to = t.game().guide().line().empty() ? Vec3{} : t.game().guide().line().back();
@@ -868,6 +868,22 @@ TEST(a_way_without_its_files_says_so) {
     t.rig.run(1);
     CHECK(!t.campaign.story().leaving() && !t.game().leaving());
     CHECK(t.game().hud().text.find("virtualtextures/cave.pages") != std::string::npos);
+}
+
+TEST(a_job_whose_place_is_missing_says_so_when_it_is_taken) {
+    for (const bool there : {false, true}) {
+        Trip t;
+        t.options.noWayTo = [there](const std::string& map) { return map == "game/cave" && !there ? Campaign::missingText("virtualtextures/cave.pages") : std::string(); };
+        t.rig.files["job/dig"] = "{ edit = { jobNameId = \"#str_dig\"; relevantMaps = { num = 1; item[0] = \"maps/game/cave.map\"; } } }";
+        t.rig.files["job/here"] = "{ edit = { relevantMaps = { num = 1; item[0] = \"maps/game/other.map\"; } } }";
+        CHECK(t.enter());
+        CHECK(t.game().lacking("here").empty() && t.game().lacking("nothing").empty() && t.game().lacking("dig").empty() == there);
+        t.game().world().applyJob("dig", JobState::Accepted);
+        bool said = false;
+        for (int i = 0; i < 40; ++i) t.rig.run(0.5), said |= t.game().hud().text.find("virtualtextures/cave.pages") != std::string::npos;
+        CHECK(said == !there);
+        CHECK(t.game().world().jobs().state("dig") == JobState::Accepted);  // the files may come later
+    }
 }
 
 TEST(the_picture_of_a_sewer_is_in_the_file_they_share) {

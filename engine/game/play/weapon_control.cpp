@@ -1,4 +1,5 @@
 // Who is not its own master: shocked by electricity, or led by the player with a bolt of the crossbow.
+#include "engine/game/play/deeds.h"
 #include "engine/game/play/part.h"
 
 namespace rage::game {
@@ -160,7 +161,7 @@ private:
     void burst(Game& game, Bandit& who) {
         DeclLibrary& decls = *game.assets().decls;
         ProjectileDef blast;
-        blast.name = "a led man";
+        blast.name = "led " + std::to_string(who.entity());
         const Field* d = decls.find("damage", "damage/mindcontrol/splash");
         blast.blast = d ? float(d->number("edit.maxDamage", 200)) : 200, blast.blastRadius = d ? clampf(float(d->number("edit.radius", 256)), 0, 2000) : 256;
         blast.blastHarm = kHarmHealth | kHarmExplosion;
@@ -171,7 +172,9 @@ private:
         who.control(game, false);
         who_ = kNoEntity;
         who.blownUp = true;
+        const Means means(game, "his own bolt");
         game.strikeBody(who, nullptr, 1000, at, {0, 0, 1}, player, kHarmHealth | kHarmExplosion);
+        const Means others(game, blast.name);
         game.explode(blast, at, player);
     }
 

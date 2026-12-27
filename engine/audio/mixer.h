@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "engine/audio/audio_clip.h"
+#include "engine/audio/echo.h"
 
 namespace rage {
 
@@ -20,6 +21,7 @@ struct VoiceParams {
     float gain[2][2] = {{0, 0}, {0, 0}};  // gain[clip channel][ear]; ear 0 is left
     float speed = 1;                      // 2 is an octave up
     float lowPassHz = 0;                  // 0 is off
+    float send = 0;                       // how much of it the room echoes; not included in gain
 };
 
 class Mixer {
@@ -55,12 +57,16 @@ public:
     void release(int voice);
     // Does that for discarded voices that have faded out. start() also does it when it needs to.
     void collect();
+    // The room that voices with a `send` are heard in, and how much of it, 0 to 1.
+    void setEcho(const EchoParams& room) { echo_.set(room); }
+    void setEchoLevel(float level) { echo_.setLevel(level); }
     void setMasterGain(float gain) { master_.store(gain, std::memory_order_relaxed); }
 
     // For meters and tests.
     float limiterGain() const { return shownLimiter_.load(std::memory_order_relaxed); }
     float peak() const { return peak_.load(std::memory_order_relaxed); }  // before limiting, last chunk
     int voicesInUse() const;
+    bool echoing() const { return shownEcho_.load(std::memory_order_relaxed); }  // it takes time now
 
 private:
     struct Voice;
@@ -74,11 +80,15 @@ private:
     std::atomic<float> master_{1.0f};
     std::atomic<float> shownLimiter_{1.0f};
     std::atomic<float> peak_{0.0f};
+    std::atomic<bool> shownEcho_{false};
 
     // Audio thread only.
     float smoothing_, pauseStep_;
     float masterNow_ = 1;
     float mix_[2][kChunk] = {};
+    Echo echo_;  // but for what its own comment says
+    float send_[kChunk] = {};
+    bool gathering_ = false, sent_ = false;  // the echo is on; something is in send_
     float held_[2][kChunk] = {};  // the chunk waiting for the limiter's look-ahead
     float ready_[2][kChunk] = {};
     int readyLeft_ = 0;

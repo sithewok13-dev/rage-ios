@@ -7,6 +7,8 @@
 
 @interface GameHudView : UIView
 @property(nonatomic) BOOL usingPad;  // names the controller's buttons where there are none on the glass
+// Where there is room for writing at the lower edge; 0 and 0: everywhere.
+- (void)keepBetween:(CGFloat)from and:(CGFloat)to;
 // fovY is that of the picture, for the size of the crosshair.
 - (void)show:(const rage::game::HudState&)hud fovY:(float)fovY;
 @end

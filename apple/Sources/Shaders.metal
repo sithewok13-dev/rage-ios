@@ -309,6 +309,107 @@ fragment half4 tintFragment(Varyings in [[stage_in]], constant MaterialUniforms&
     return half4(c.rgb * c.a, c.a);
 }
 
+// ---- The screen -----------------------------------------------------------------------------------
+//
+// The finished scene comes as a texture and goes to the screen from there. The same as engine/render/screen.cpp.
+
+constexpr sampler clamped(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
+
+struct ScreenVaryings {
+    float4 position [[position]];
+    float2 uv;  // within the picture
+    float2 at;  // on the screen
+};
+
+vertex ScreenVaryings screenVertex(uint vid [[vertex_id]]) {
+    ScreenVaryings out;
+    out.at = out.uv = float2(vid == 1 ? 2 : 0, vid == 2 ? 2 : 0);
+    out.position = float4(out.at.x * 2 - 1, 1 - out.at.y * 2, 0.5f, 1);
+    return out;
+}
+
+fragment float4 screenFragment(ScreenVaryings in [[stage_in]], constant ScreenUniforms& e [[buffer(BufferMaterial)]],
+                               texture2d<float> scene [[texture(TextureScene)]]) {
+    const float2 off = in.at * 2 - 1, apart = e.places.xy * saturate(0.8f - off * off), one = in.at + apart;
+    float3 c = scene.sample(clamped, one, level(e.levels.x)).rgb;
+    if (e.levels.y > 0 && e.levels.z > 0) {
+        constexpr int steps = 16;  // kRadialSteps
+        float3 sum = 0;
+        float all = 0;
+        for (int i = 0; i < steps; ++i) {
+            const float k = 1 - e.levels.y * float(i) / float(steps - 1), w = float(steps - i);
+            sum += scene.sample(clamped, k * one + (1 - k) * e.places.zw, level(0)).rgb * (w * w);
+            all += w * w;
+        }
+        sum = min(sum * (4.0f / 3 / all), 1.0f);
+        c = mix(c, sum, sqrt(saturate(saturate(dot(sum, float3(0.33f, 0.59f, 0.11f))) * e.levels.z)));
+    }
+    if (any(e.places.xy != 0)) c = mix(c, scene.sample(clamped, in.at - apart, level(e.levels.x)).rgb, 0.5f);
+    c = mix(c, float3(dot(c, float3(0.33f, 0.59f, 0.11f))), e.levels.w);
+    return float4(c, 1);
+}
+
+vertex ScreenVaryings screenPictureVertex(uint vid [[vertex_id]], constant ScreenPictureUniforms& p [[buffer(BufferMaterial)]]) {
+    ScreenVaryings out;
+    out.uv = float2(vid & 1, vid >> 1);
+    const float4 pair = p.corners[vid >> 1];
+    out.at = vid & 1 ? pair.zw : pair.xy;
+    out.position = float4(out.at.x * 2 - 1, 1 - out.at.y * 2, 0.5f, 1);
+    return out;
+}
+
+static float2 mirrored(float2 at) { return 1 - abs(1 - 2 * at); }
+
+fragment float4 screenPictureFragment(ScreenVaryings in [[stage_in]], constant ScreenPictureUniforms& p [[buffer(BufferMaterial)]],
+                                      texture2d<float> picture [[texture(TextureAlbedo)]], texture2d<float> other [[texture(TextureOther)]],
+                                      texture2d<float> scene [[texture(TextureScene)]]) {
+    const float s = p.color.w;
+    const float2 uv = p.rect.xy + in.uv * p.rect.zw;
+    float3 c = 0;
+    float a = 0;
+    switch (p.kind) {  // ScreenPicture::Kind
+        case 0: {
+            const float4 t = picture.sample(clamped, uv);
+            c = t.rgb * p.color.rgb, a = t.a * s;
+            break;
+        }
+        case 1: {
+            const float4 t = picture.sample(clamped, mirrored(in.uv));
+            c = (scene.sample(clamped, in.at, level(p.blur)).rgb + 0.2f) * t.rgb * p.color.rgb * 0.5f, a = smoothstep(1 - s, 1.27f - s, t.a);
+            break;
+        }
+        case 2: {
+            const float ring = picture.sample(clamped, uv).a;
+            c = other.sample(clamped, float2(clamp(ring, 0.01f, 0.99f), 0.5f), level(0)).rgb * p.color.rgb, a = ring * s;
+            break;
+        }
+        case 3: {
+            float spike = picture.sample(clamped, float2(1 - uv.y, uv.x)).b;
+            spike = clamp(spike * smoothstep(1 - s, 1.2f - s, spike), 0.001f, 0.99f);
+            c = other.sample(clamped, float2(spike, 0.5f), level(0)).rgb * p.color.rgb, a = spike;
+            break;
+        }
+        case 4: {
+            const float4 t = other.sample(clamped, mirrored(in.at), level(0));
+            c = t.rgb * p.color.rgb, a = t.a * picture.sample(clamped, uv).g * s;
+            break;
+        }
+        case 5: {
+            const float4 t = picture.sample(clamped, uv);
+            c = scene.sample(clamped, in.at + (t.xy * 2 - 1) * p.bend, level(p.blur)).rgb * (p.color.rgb + t.z) + t.w;
+            a = saturate(1 - t.z * 1.65f) * s;
+            break;
+        }
+        case 6: {
+            const float4 t = picture.sample(clamped, uv);
+            c = scene.sample(clamped, in.at + (t.xy * 2 - 1) * (p.bend * t.w * s), level(p.blur)).rgb * p.color.rgb, a = saturate(t.w * s * 8);
+            break;
+        }
+    }
+    a = saturate(a);
+    return float4(saturate(c) * a, a);
+}
+
 // ---- Water ----------------------------------------------------------------------------------------
 
 struct WaterVaryings {

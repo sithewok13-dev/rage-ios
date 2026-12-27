@@ -74,9 +74,7 @@ void registerInteractClasses(World& w) {
     w.registerClass("idProp_BreakableLoot", [] { return std::make_unique<HeapLogic>(); });
     w.registerClass("idProp_JobPosting", [] { return std::make_unique<BoardLogic>(); });
     w.registerClass("idPerceptionVolume", [] { return std::make_unique<PerceptionLogic>(); });
-    // What is on the player's glasses, and what others look at.
-    for (const char* name : {"idVolume_PlayerViewEffect", "idInfo_Trigger_Facing_Target"})
-        w.registerClass(name, [] { return std::make_unique<NothingLogic>(); });
+    w.registerClass("idInfo_Trigger_Facing_Target", [] { return std::make_unique<NothingLogic>(); });  // what others look at
 }
 
 }  // namespace rage::game

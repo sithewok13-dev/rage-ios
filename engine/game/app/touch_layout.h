@@ -22,6 +22,7 @@ struct TouchLayout {
     Spot button[kTouchButtons];
     float scale = 1;    // what the size came to: large buttons get smaller where there is no room for them
     Vec2 stick;         // where the resting stick is shown
+    float textFrom = 0, textTo = 0;  // between the two there is room for writing at the lower edge, 80 points high
 };
 
 // `size` 1 is the usual one. Left handed: all of it mirrored, except that nothing at the top moves.

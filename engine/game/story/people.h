@@ -246,6 +246,9 @@ public:
     std::string clipOfNode(std::string node, const std::string& usual);
     void announce(World& world, EntityId speaker, const std::string& voiceOver, const std::string& nameKey);
 
+    // For whoever lets a voice be heard by himself: finds the line and, with `at`, shows its text as if it came from there.
+    bool caption(EntityId speaker, const std::string& voiceOver, const std::string& nameKey, uint32_t pick, const Vec3* at, VoiceLine& line);
+
     bool moves(EntityId actor) const override;
     bool act(World& world, EntityId actor, const SceneStep& step, float seconds) override;
     void waits(World& world, EntityId actor, const SceneStep& step) override { if (others_) others_->waits(world, actor, step); }

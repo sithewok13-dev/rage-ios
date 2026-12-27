@@ -18,6 +18,10 @@ static NSString* text(const std::string& s) {
     CAShapeLayer* _cross;
     CAShapeLayer* _hit;
     CAShapeLayer* _hurt;
+    UIView* _hint;
+    UILabel *_hintTitle, *_hintText;
+    std::string _saidHint;
+    CGSize _hintFor;
     CALayer* _healthBack;
     CALayer* _healthBar;
     UILabel* _health;
@@ -27,6 +31,7 @@ static NSString* text(const std::string& s) {
     UILabel* _title;
     UILabel* _message;
     UILabel* _gear;
+    CGFloat _from, _to;
     UILabel* _speech;
     UILabel* _distance;
     CAShapeLayer* _arrow;
@@ -75,7 +80,17 @@ static NSString* text(const std::string& s) {
         _message.numberOfLines = 4;
         _ammo.textAlignment = NSTextAlignmentRight;
         _gear = [self label:12 weight:UIFontWeightSemibold name:@"gear"];
+        _gear.numberOfLines = 2;
         _speech = [self label:15 weight:UIFontWeightMedium name:@"speech"];
+        _hint = [UIView new];
+        _hint.backgroundColor = [UIColor colorWithWhite:0 alpha:0.6];
+        _hint.layer.cornerRadius = 8;
+        _hint.hidden = YES;
+        [self addSubview:_hint];
+        _hintTitle = [self label:15 weight:UIFontWeightBold name:@"hint title"];
+        _hintText = [self label:14 weight:UIFontWeightMedium name:@"hint"];
+        _hintText.numberOfLines = 0;
+        [_hint addSubview:_hintTitle], [_hint addSubview:_hintText];
         _speech.numberOfLines = 3;
         _distance = [self label:12 weight:UIFontWeightSemibold name:@"distance"];
         _arrow = [self line:1 color:[UIColor colorWithWhite:0 alpha:0.6]];
@@ -134,18 +149,45 @@ static NSString* text(const std::string& s) {
     return l;
 }
 
+// What a new player should know, on the left under the top, where neither the message nor a thumb is.
+- (void)showHint:(const HudState&)hud {
+    const std::string& said = _usingPad ? hud.hintPad : hud.hintTouch;
+    _hint.hidden = said.empty() || hud.offer || hud.film || hud.dead;
+    if (_hint.hidden || (said == _saidHint && CGSizeEqualToSize(_hintFor, self.bounds.size))) return;
+    _saidHint = said, _hintFor = self.bounds.size;
+    _hintTitle.text = text(hud.hintTitle);
+    _hintText.text = text(said);
+    const CGRect b = UIEdgeInsetsInsetRect(self.bounds, self.safeAreaInsets);
+    const CGFloat width = std::min<CGFloat>(300, CGRectGetWidth(b) * 0.36), top = hud.hintTitle.empty() ? 8 : 30;
+    const CGFloat high = std::ceil([_hintText sizeThatFits:CGSizeMake(width - 24, CGFLOAT_MAX)].height);
+    _hintTitle.frame = CGRectMake(12, 8, width - 24, 20);
+    _hintText.frame = CGRectMake(12, top, width - 24, high);
+    _hint.frame = CGRectMake(CGRectGetMinX(b) + 14, CGRectGetMinY(b) + 58, width, top + high + 9);
+    // Heard as well by who has the screen read out.
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, _hintText.text);
+}
+
+- (void)keepBetween:(CGFloat)from and:(CGFloat)to {
+    if (from == _from && to == _to) return;
+    _from = from, _to = to;
+    [self setNeedsLayout];
+}
+
 - (void)layoutSubviews {
     [super layoutSubviews];
     const CGRect b = UIEdgeInsetsInsetRect(self.bounds, self.safeAreaInsets);
     const CGFloat middle = CGRectGetMidX(self.bounds), bottom = CGRectGetMaxY(b) - 14;
-    _health.frame = CGRectMake(middle - 100, bottom - 34, 80, 20);
-    _healthBack.frame = CGRectMake(middle - 100, bottom - 10, 120, 6);
-    _ammo.frame = CGRectMake(middle, bottom - 38, 110, 32);
+    // In the middle, or as near to it as the buttons allow.
+    const CGFloat gear = _to > _from ? std::min<CGFloat>(320, _to - _from) : 320;
+    const CGFloat low = _to > _from ? std::min(std::max(middle, _from + gear / 2), _to - gear / 2) : middle;
+    _health.frame = CGRectMake(low - 100, bottom - 34, 80, 20);
+    _healthBack.frame = CGRectMake(low - 100, bottom - 10, 120, 6);
+    _ammo.frame = CGRectMake(low, bottom - 38, 110, 32);
     _objective.frame = CGRectMake(middle - 190, CGRectGetMinY(b) + 10, 380, 40);
     _title.frame = CGRectMake(middle - 280, CGRectGetHeight(self.bounds) * 0.2, 560, 34);
     _message.frame = CGRectMake(middle - 200, CGRectGetMaxY(_title.frame) + 4, 400, 76);
     _prompt.frame = CGRectMake(middle - 160, CGRectGetHeight(self.bounds) * 0.62, 320, 22);
-    _gear.frame = CGRectMake(middle - 160, bottom - 58, 320, 16);
+    _gear.frame = CGRectMake(low - gear / 2, bottom - 74, gear, 32);
     _arrow.position = CGPointMake(middle, CGRectGetMinY(b) + 62);
     _distance.frame = CGRectMake(middle - 120, CGRectGetMinY(b) + 71, 240, 15);
     // The buttons for the answer are below it, to the right.
@@ -278,7 +320,7 @@ static CGPathRef risePath(bool arrow) {
     _cross.opacity = out || hud.driving || hud.offer || hud.film ? 0 : 1 - hud.aim;
     _hit.opacity = out ? 0 : hud.hitMark;
     _hit.strokeColor = (hud.killMark ? UIColor.systemRedColor : UIColor.whiteColor).CGColor;
-    _hurt.opacity = hud.hurt;
+    _hurt.opacity = hud.hurtShown ? 0 : hud.hurt;
     _hurt.affineTransform = CGAffineTransformMakeRotation(-hud.hurtYaw);
     const CGFloat part = hud.maxHealth > 0 ? rage::clampf(hud.health / hud.maxHealth, 0, 1) : 0;
     const CGRect back = _healthBack.frame;
@@ -333,6 +375,7 @@ static CGPathRef risePath(bool arrow) {
     }
     put(_objective, hud.film ? @"" : text(hud.objective));
     put(_prompt, hud.offer ? @"" : text(hud.prompt));
+    [self showHint:hud];
     const bool dead = hud.dead && !hud.rise.on;
     put(_title, dead ? @"You died" : hud.offer ? @"" : text(hud.title));
     NSString* const holdOn = _usingPad && hud.rise.holding ? @"Hold both triggers" : _usingPad && hud.rise.arrows ? @"Push both sticks the way the arrows point" : nil;

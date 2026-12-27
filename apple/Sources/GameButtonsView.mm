@@ -118,6 +118,7 @@ const Look kLooks[kCount] = {
         [_buttons[i] setImage:[UIImage systemImageNamed:@(kLooks[i].symbol) withConfiguration:size] forState:UIControlStateNormal];
     }
     _shownScale = l.scale;
+    _textFrom = l.textFrom, _textTo = l.textTo;
 }
 
 - (UIView*)hitTest:(CGPoint)point withEvent:(UIEvent*)event {

@@ -29,6 +29,7 @@
 #include "engine/render/effects.h"
 #include "engine/render/resolution_scaler.h"
 #include "engine/render/run_log.h"
+#include "engine/render/screen.h"
 #include "engine/scene/level_provider.h"
 #include "engine/scene/test_level.h"
 
@@ -48,6 +49,7 @@ struct Level {
     std::shared_ptr<GpuScene> gpu;
     TriangleBvh collision;
     SpawnPoint spawn;
+    ScreenEffects glass;  // see RageScreen
     CameraTuning tuning;
     std::unique_ptr<PlaySession> play;  // only for levels with a mission; the others are for looking around
     std::shared_ptr<game::Campaign> campaign;  // that the level is played in, if it is not by itself
@@ -143,7 +145,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     BOOL _onePassTrial, _onePassSettled;
     BOOL _copying, _copyLater;  // files of the game
     BOOL _inBackground, _giveUpLater;  // later: a memory warning came in the background
-    DynamicFrame _show;  // see RageEffects
+    DynamicFrame _show;  // see RageEffects and RageScreen
 
     BOOL _endShown;  // the panel at the end of the mission
     double _completeFor;
@@ -153,7 +155,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     game::GameInput _previewBefore;
 
     // Automation, driven by launch arguments; see apple/README.md.
-    BOOL _writeStatus, _wantCapture, _hudPreview, _effects;
+    BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass;
     double _autoWalk;
 }
 
@@ -245,7 +247,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     _wantCapture = [args boolForKey:@"RageCapture"];
     _autoWalk = [args doubleForKey:@"RageWalk"];
     _hudPreview = [args boolForKey:@"RageHudPreview"];
-    _effects = [args boolForKey:@"RageEffects"];
+    _effects = [args boolForKey:@"RageEffects"], _onGlass = [args boolForKey:@"RageScreen"];
     if (NSString* how = [args stringForKey:@"RageTestCrash"])
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [Diagnostics crashForTesting:how]; });
     runlog::line("GPU: %s, %s textures", device.name.UTF8String,
@@ -261,6 +263,11 @@ UIImage* imageOf(const app::AreaMap& map) {
         if ([scene isEqualToString:@"drive"]) {
             _preview.driving = _preview.stuck = true, _preview.speed = 64, _preview.boost = 0.5f, _preview.vehicleHealth = 1340, _preview.vehicleMaxHealth = 2000, _preview.vehicleWeapons = 2, _preview.vehicleAmmo = 640, _preview.vehicleWeapon = "Minigun Ammo", _preview.repairs = 1, _preview.prompt = "Get out";
             _preview.title.clear(), _preview.text.clear();
+            _preview.hintTouch = "Press the boost button to boost.", _preview.hintPad = "Press A to boost.";
+        } else if ([scene isEqualToString:@"hint"]) {
+            // On foot, together with all else that there can be.
+            _preview.hintTitle = "Name of a hint", _preview.hintTouch = "The longest of the hints takes about as many words as this one: hold the button with the crosshair to aim, and press the trigger to fire what is in the hands.";
+            _preview.hintPad = _preview.hintTouch;
         } else if ([scene isEqualToString:@"offer"]) {
             _preview.offer = true, _preview.offerTitle = "Name of the job", _preview.offerGiver = "Somebody";
             _preview.offerText = "What there is to do, in a few sentences, and what it is good for. It can be longer than one line, and then it goes on in the next.";
@@ -838,6 +845,12 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         f.mission = true, f.place = "Name of the level";
         f.journal.next = _preview.objective;
         f.journal.jobs = {{"Name of a job", "What there is to do, in a few sentences, and what it is good for.", app::JournalJob::State::Open}, {"Another one", "It is over.", app::JournalJob::State::Done}};
+        for (int i = 0; i < 12; ++i) {
+            const bool counts = i % 3 != 0;
+            f.feats.push_back({counts ? "An achievement with a long name" : "A short one", "What there is to do for it, about as long as the longest of the game are", i * 7, 100, i < 4});
+            if (!counts) f.feats.back().have = 0, f.feats.back().need = 1;
+        }
+        f.credits = {{"A part of the work", ""}, {"What somebody did there", "First Name Lastname"}, {"Something else, with a long title", "Another Name With Many Parts"}, {"One more", "Somebody"}};
         f.things = {{"weapon/one", "Pistol", "", "Weapons", true, false}, {"weapon/two", "Shotgun", "", "Weapons", false, false}, {"throwable/one", "Grenades", "3", "To throw", false, false}};
     }
     f.slot = _slot;
@@ -1195,7 +1208,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         runlog::line("Letting go of \"%s\" first, %zu MB free", _level->name.c_str(), left / kMegabyte);
         _level.reset();
     }
-    const BOOL effects = _effects;
+    const BOOL effects = _effects, onGlass = _onGlass;
     const game::CarWishes wishes = campaign ? campaign->carWishes() : game::CarWishes();
     BOOL builtIn = !entry;
     const bool opening = campaign && campaign->opening();
@@ -1219,6 +1232,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
             if (builtIn) {
                 scene = makeTestLevel();
                 if (effects) showWater(scene, {9, 6, 0.06f});
+                if (onGlass) showScreen(scene, level->glass);
                 ok = validate(scene, &error);
             } else {
                 LoadOptions options;
@@ -1298,9 +1312,10 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
     if (pose && sscanf(pose.UTF8String, "%f,%f,%f,%f,%f", p, p + 1, p + 2, p + 3, p + 4) == 5)
         _camera.reset(Vec3{p[0], p[1], p[2] - level->tuning.eyeHeight}, radians(p[3]), radians(p[4]), level->tuning,
                       CameraController::Mode::Fly);
+    _show.clear();
+    if (_onGlass) _show.screen = level->glass;
     if (_effects) {
         const Vec3 feet = _camera.feet(), forward{std::cos(_camera.yaw()), std::sin(_camera.yaw()), 0};
-        _show.clear();
         showEffects(_show, feet + forward * (4 * level->tuning.eyeHeight / 1.65f), level->tuning.eyeHeight / 1.65f);
     }
     [self updateModeButton];
@@ -1588,7 +1603,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
             [self updateControlsVisibility];
         }
         [_townView show:screen pad:[self gamepad] dt:dt];
-        const game::GameView v = play.game().view();
+        const game::GameView v = play.game().picture();
         game::HudState hud = play.game().hud();
         _aimingNow = hud.aim > 0.5f;
         if (playing && _settings.vibration) {
@@ -1597,10 +1612,12 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         } else {
             _haptics.reset();
         }
+        if (!_settings.hints) hud.hintTitle.clear(), hud.hintTouch.clear(), hud.hintPad.clear();
         if (!_settings.subtitles) hud.subtitle.clear(), hud.speaker.clear();
         cam.view = game::viewMatrix(v);
         cam.eye = v.eye, cam.fovY = v.fovY, cam.nearPlane = _level->tuning.nearPlane;
         moving = &play.frame();
+        [_gameHud keepBetween:_gameButtons.hidden ? 0 : _gameButtons.textFrom and:_gameButtons.hidden ? 0 : _gameButtons.textTo];
         [_gameHud show:hud fovY:v.fovY];
         [_gameButtons show:hud];
         _scoped = hud.scope;
@@ -1619,6 +1636,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         _camera.update(dt, in, &_level->collision);
         cam.nearPlane = _level->tuning.nearPlane;
         if (_hudPreview) {
+            [_gameHud keepBetween:_gameButtons.hidden ? 0 : _gameButtons.textFrom and:_gameButtons.hidden ? 0 : _gameButtons.textTo];
             [_gameHud show:_preview fovY:cam.fovY];
             [_gameButtons show:_preview];
         }
@@ -1627,7 +1645,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         cam.view = _camera.view();
         cam.eye = _camera.eye();
     }
-    if (!moving && _effects) moving = &_show;
+    if (!moving && (_effects || _onGlass)) moving = &_show;
     // The capture is taken in the first frame, at time 0.
     cam.time = float(std::fmod(_time, 3600));
     _time += dt;

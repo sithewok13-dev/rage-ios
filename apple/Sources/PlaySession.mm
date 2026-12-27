@@ -1,4 +1,5 @@
 #import "PlaySession.h"
+#import "AppSettings.h"
 
 #include "engine/scene/level_provider.h"
 
@@ -16,6 +17,7 @@ bool PlaySession::bind(Scene& scene, std::string& error) {
 }
 
 PlaySession::~PlaySession() {
+    saveAppDeeds();
     // The output reads from the mixer until it has stopped.
     output_.onChange = nil;
     [output_ stop];
@@ -28,8 +30,10 @@ bool PlaySession::start(std::string& error, game::Campaign* campaign) {
     options.seed = arc4random();
     options.damageToPlayer = settings_.damageToPlayer(), options.skill = settings_.difficulty;
     options.aimAssist = settings_.assistAngle();
+    options.deeds = &appDeeds();
     if (campaign) options.story = &campaign->story(), options.noWayTo = campaign->wayCheck();
     if (!game_->start(options, error)) return false;
+    game_->senses().setAmount(settings_.senses), game_->senses().setShaking(settings_.shaking);
     if (!sound_) {
         sound_ = std::make_unique<game::GameSound>(assets_);
         output_ = [[AudioOutput alloc] initWithMixer:&sound_->mixer()];
@@ -49,15 +53,17 @@ void PlaySession::applyVolume() {
     s.setGroupVolume(SoundGroup::Music, output_.otherAudioPlaying ? 0 : settings_.music);
     for (const SoundGroup g : {SoundGroup::Effects, SoundGroup::Ambient, SoundGroup::Interface}) s.setGroupVolume(g, settings_.effects);
     s.setGroupVolume(SoundGroup::Voice, settings_.voices);
+    s.setEcho(settings_.echo);
 }
 
 void PlaySession::apply(const app::Settings& settings) {
     settings_ = settings;
-    if (game_) game_->tune(settings_.damageToPlayer(), settings_.assistAngle(), settings_.difficulty);
+    if (game_) game_->senses().setAmount(settings_.senses), game_->senses().setShaking(settings_.shaking), game_->tune(settings_.damageToPlayer(), settings_.assistAngle(), settings_.difficulty);
     if (sound_) applyVolume();
 }
 
 void PlaySession::setPaused(bool paused) {
+    if (paused) saveAppDeeds();
     if (paused == paused_ || !sound_) return;
     paused_ = paused;
     if (paused) [output_ stop];
@@ -69,6 +75,7 @@ void PlaySession::update(float dt, const game::GameInput& input) {
     if (!paused_) {
         game_->update(dt, input);
         sound_->update(dt, *game_);
+        if ((sinceDeeds_ += dt) > 3) sinceDeeds_ = 0, saveAppDeeds();
     }
     game_->draw(frame_);
 }

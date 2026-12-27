@@ -51,7 +51,7 @@ void Openers::read(std::string_view script) {
     functions_.clear(), known_ = nullptr;
     const std::string s = withoutComments(script);
     std::string function;
-    std::unordered_map<std::string, std::set<std::string>> callers;  // of the methods of an object, among each other
+    std::unordered_map<std::string, std::set<std::string>> callers;  // of the methods of an object, among each other, and of functions
     std::map<std::string, float> rises, falls;
     int depth = 0;
     for (size_t i = 0; i < s.size(); ++i) {
@@ -73,6 +73,8 @@ void Openers::read(std::string_view script) {
                 if (comma < end && end != how.npos && std::min(up, down) < comma) (up < down ? rises : falls)[function.substr(0, object)] = std::strtof(how.c_str() + comma + 1, nullptr);
             }
             if (!called.empty()) callers[function.substr(0, function.find(':')) + "::" + called].insert(function);
+        } else if (s[i] == '(' && depth && !function.empty()) {
+            if (const std::string called = lowerName(wordBefore(s, i)); !called.empty() && called.find_first_of(".:") == called.npos) callers[called].insert(function);
         } else if (s[i] == '$' && depth && !function.empty()) {
             size_t end = i + 1;
             while (end < s.size() && letter(s[end])) ++end;
@@ -80,7 +82,7 @@ void Openers::read(std::string_view script) {
             const size_t at = s.find_first_not_of(" \t", end);
             bool does = false;
             if (at != s.npos && s[at] == '.')
-                for (const std::string_view what : {".open", ".activate", ".move", ".moveto", ".hide", ".remove"})
+                for (const std::string_view what : {".open", ".activate", ".move", ".moveto", ".hide", ".remove", ".rotate", ".rotateonce", ".rotatedownto"})
                     does |= lowerName(s.substr(at, what.size())) == what && at + what.size() < s.size() && !letter(s[at + what.size()]);
             // A screen is switched on for use.
             if (at != s.npos && lowerName(s.substr(at, 15)) == ".enableinteract")
@@ -105,7 +107,7 @@ void Openers::read(std::string_view script) {
         std::vector<std::string> all = entry.second;
         std::set<std::string> seen(all.begin(), all.end());
         for (size_t i = 0; i < all.size(); ++i)
-            if (const auto c = outside(all[i]) ? callers.end() : callers.find(all[i]); c != callers.end())
+            if (const auto c = outside(all[i]) && all[i].find("::") != std::string::npos ? callers.end() : callers.find(all[i]); c != callers.end())
                 for (const std::string& by : c->second)
                     if (seen.insert(by).second) all.push_back(by);
         all.erase(std::remove_if(all.begin(), all.end(), [&](const std::string& f) { return !outside(f); }), all.end());
@@ -172,6 +174,17 @@ void Openers::know(const World& world) const {
         for (const char* death : {"aiEditable.death.trigger", "spawnEditable.deathTrigger", "deathTrigger"})
             if (const std::string t = e.fields.text(death); !t.empty()) by_[lowerName(t)].push_back(e.id);
     }
+}
+
+std::vector<EntityId> Openers::callers(const World& world, const Entity& door) const {
+    know(world);
+    std::vector<EntityId> out;
+    if (const auto f = functions_.find(lowerName(door.name)); f != functions_.end())
+        for (const std::string& function : f->second)
+            if (const auto by = calls_.find(function); by != calls_.end())
+                for (const EntityId id : by->second)
+                    if (const Entity& e = world.entities()[size_t(id)]; e.active && e.clipBounds.valid() && (e.className == "idTrigger" || e.className == "idTrigger_Facing")) out.push_back(id);
+    return out;
 }
 
 bool Openers::scripted(World& world, const Entity& e) const {

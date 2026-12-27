@@ -4,6 +4,7 @@
 #include <memory>
 
 #include "engine/audio/sound_emitters.h"
+#include "engine/audio/sound_rooms.h"
 #include "engine/game/play/game.h"
 #include "engine/game/vehicle/vehicle_sound.h"
 
@@ -19,6 +20,7 @@ public:
 
     Mixer& mixer() { return mixer_; }
     SoundSystem& system() { return *system_; }
+    EntityId room() const { return rooms_.id(); }  // the one whose echo is heard; kNoEntity: none
 
 private:
     void play(const SoundCue& cue);
@@ -27,6 +29,7 @@ private:
     std::unique_ptr<SoundLibrary> library_;
     std::unique_ptr<SoundSystem> system_;
     std::unique_ptr<SoundEmitters> emitters_;
+    SoundRooms rooms_;
     std::unique_ptr<VehicleSound> car_;
     const void* carKind_ = nullptr;
     std::vector<std::pair<const void*, std::unique_ptr<VehicleSound>>> others_;  // of the nearest other vehicles

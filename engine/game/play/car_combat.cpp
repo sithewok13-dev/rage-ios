@@ -1175,6 +1175,7 @@ private:
         r.hull.health = 0;
         r.car.driven = false;
         const bool bomb = r.brain.orders().mode == VehicleOrders::Mode::Bomb, own = by == g.world().player();
+        if (own) g.deed("RAGE_STAT_VEHICLE_KILLS");
         r.state = Foe::State::Wreck, r.since = bomb ? kWreckFor : 0;  // of a bomb nothing is left
         g.log("vehicle " + r.name + " is a wreck");
         std::vector<VehicleHull::Piece> lost = std::move(r.hull.pieces);

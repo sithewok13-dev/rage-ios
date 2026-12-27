@@ -233,6 +233,8 @@ private:
                 const std::string* image = sky && decl.image("spare1map") ? decl.image("spare1map") : decl.mainImage();
                 if (!image && forSprites) image = decl.image("transsortmap");
                 if (!image || state.blend == SurfaceBlend::Other) break;
+                // A light without a picture, meant for the glow around bright things: here it would be a white board.
+                if (forSprites && stage && *stage == "softparticleaddemissive") break;
                 look.material = imageMaterial(name, *image, state.blend, state.alphaTest, m.twoSided, sky, 0, stage && stage->find("noalpha") != std::string::npos);
                 if (look.material == kNone) break;
                 Material& made = scene_.materials[look.material];
@@ -421,12 +423,15 @@ private:
             image = BImage();
         }
         // Renderers know alpha blending and adding light, so express the other modes with them.
+        // A few particles are bright all over, and only alpha has their shape. Without it they would be squares.
+        bool shapeless = forSprites && blend == SurfaceBlend::Add;
+        for (size_t i = 0; i + 3 < px.size() && shapeless; i += 4) shapeless = std::max({px[i], px[i + 1], px[i + 2]}) > 64;
         for (size_t i = 0; i + 3 < px.size(); i += 4) {
             uint8_t* p = &px[i];
             const int luma = (p[0] * 54 + p[1] * 183 + p[2] * 19) >> 8;
             auto black = [&](int alpha) { p[0] = p[1] = p[2] = 0, p[3] = uint8_t(std::clamp(alpha, 0, 255)); };
             switch (blend) {
-                case SurfaceBlend::Add: p[3] = 255; break;  // Material::glow does the rest
+                case SurfaceBlend::Add: p[3] = shapeless ? p[3] : 255; break;  // Material::glow does the rest
                 case SurfaceBlend::Premultiplied:
                     for (int c = 0; c < 3; ++c) p[c] = uint8_t(p[3] ? std::min(255, p[c] * 255 / p[3]) : 0);
                     break;
