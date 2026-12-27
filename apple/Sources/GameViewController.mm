@@ -1358,6 +1358,10 @@ static NSString* onePassVersion() {
     if (level->gpu) runlog::line("On the GPU: %zu MB, %zu draws", level->gpu->bytes / kMegabyte, level->gpu->draws.items().size());
     _endShown = NO, _completeFor = 0, _sprinting = NO, _aimingNow = NO;
     _haptics.reset();
+    if (level->play) {
+        __weak GameViewController* weak = self;
+        level->play->onSoundLost(^{ [weak waitForPlayer:"The sound was taken away"]; });
+    }
     _gameButtons.aiming = NO;
     if (_gameButtons.crouching) [_gameButtons toggleCrouch];
     auto mode = level->collision.empty() ? CameraController::Mode::Fly : CameraController::Mode::Walk;
@@ -1587,8 +1591,18 @@ static NSString* onePassVersion() {
     _usingPad = pad;
     [self updateControlsVisibility];
 }
+// Its batteries may be empty in the middle of a fight.
 - (void)controllerLeft {
+    if ([self gamepad]) return;  // there is another one
+    if (_usingPad) [self waitForPlayer:"The controller is gone"];
     [self setUsingPad:NO];
+}
+
+// Something took the game out of the player's hands: it waits in its menu.
+- (void)waitForPlayer:(const char*)why {
+    if (_loading || _hudPreview || !_level || !_level->play || ![self uncovered] || self.presentedViewController) return;
+    runlog::line("%s: the game waits", why);
+    [self openMenu];
 }
 
 - (GCExtendedGamepad*)gamepad {

@@ -19,7 +19,7 @@ bool PlaySession::bind(Scene& scene, std::string& error) {
 PlaySession::~PlaySession() {
     saveAppDeeds();
     // The output reads from the mixer until it has stopped.
-    output_.onChange = nil;
+    output_.onChange = nil, output_.onLost = nil;
     [output_ stop];
     output_ = nil;
 }
@@ -39,6 +39,7 @@ bool PlaySession::start(std::string& error, game::Campaign* campaign) {
         output_ = [[AudioOutput alloc] initWithMixer:&sound_->mixer()];
         output_.ignoresSilentSwitch = YES;
         output_.onChange = ^{ this->applyVolume(); };
+        output_.onLost = ^{ if (this->soundLost_) this->soundLost_(); };
     }
     sound_->begin(*game_);
     applyVolume();
