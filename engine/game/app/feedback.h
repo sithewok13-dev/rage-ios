@@ -16,6 +16,7 @@ struct FeedbackFacts {
     std::string place;    // the level as the player knows it, and its map; empty: none is played
     std::string where;    // position and direction
     std::string next;     // what the objective says
+    std::string running;  // how it runs on this device, in plain words
     std::string lastEnd;  // how the app ended the time before
     int levels = 0;       // whose files are there
     std::vector<std::string> missing;  // files of this level

@@ -31,6 +31,7 @@ std::string feedbackText(const FeedbackFacts& f) {
         if (!value.empty()) out += std::string(what) + ": " + runlog::withoutPlaces(value) + "\n";
     };
     say("App and device", f.about);
+    say("How it runs", f.running);
     say("Place", f.place.empty() ? "no level" : f.place);
     say("Position", f.where);
     say("Objective", f.next);

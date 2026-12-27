@@ -856,7 +856,9 @@ TEST(feedback_says_what_is_needed_and_not_who) {
     f.log = "  1.0  Loading\n  2.0  /private/var/mobile/Shared/Ann Example's Mac/RAGE/base/game.pages cannot be read\n";
     f.missing = {"virtualtextures/pit.pages"};
     f.settings.invertLook = true;
+    f.running = "Mostly 60 frames a second.";
     const std::string t = feedbackText(f);
+    CHECK(t.find("How it runs: Mostly 60 frames a second.\n") != std::string::npos);
     const auto has = [&](const char* s) { return t.find(s) != std::string::npos; };
     CHECK(has("The door stays shut") && has("iPhone15,2") && has("Place: no level") && has("virtualtextures/pit.pages") && has("  1.0  Loading\n"));
     CHECK(has("…/game.pages cannot be read") && !has("Ann") && !has("/private"));

@@ -42,6 +42,7 @@
 #include "engine/render/resolution_scaler.h"
 #include "engine/render/wall_switch.h"
 #include "engine/render/run_log.h"
+#include "engine/render/run_report.h"
 #include "engine/render/screen.h"
 #include "engine/scene/level_provider.h"
 #include "engine/scene/test_level.h"
@@ -174,6 +175,9 @@ struct SavingTo {
     WallSwitch _walls;
     CFTimeInterval _poolTime, _logTime;
     double _logWorst, _logFrames;
+    RunReport _report;
+    BOOL _reported;   // the frame before counted for it
+    BOOL _lowPower;
     FrameTimes _cpuTimes;  // without waiting for the GPU and the display
     std::string _gpuErrorTold;
     BOOL _onePassTrial, _onePassSettled;
@@ -278,6 +282,8 @@ struct SavingTo {
 
     NSNotificationCenter* nc = NSNotificationCenter.defaultCenter;
     [nc addObserver:self selector:@selector(heatChanged) name:NSProcessInfoThermalStateDidChangeNotification object:nil];
+    UIDevice.currentDevice.batteryMonitoringEnabled = YES;  // for the report on how it runs
+    _lowPower = NSProcessInfo.processInfo.lowPowerModeEnabled;
     [nc addObserver:self selector:@selector(controllerLeft) name:GCControllerDidDisconnectNotification object:nil];
 
     NSUserDefaults* args = NSUserDefaults.standardUserDefaults;
@@ -423,6 +429,12 @@ struct SavingTo {
 
 // ---- Diagnostics ----------------------------------------------------------------------------
 
+static NSString* const kRanBefore = @"RageRanBefore";  // the words of RunReport, for a later start of the app
+
+static const char* deviceWord() {
+    return UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? "iPad" : "iPhone";
+}
+
 // Asks what happened, puts it into one file with the rest, and lets the player choose where that goes.
 - (void)sendFeedback {
     if (self.presentedViewController) return;
@@ -483,6 +495,9 @@ struct SavingTo {
     f.levels = int(_levels.size());
     f.settings = _settings;
     f.answers = appAnswers().told();
+    f.running = _report.words(deviceWord());
+    if (f.running.empty())  // what is wrong may have ended the app
+        if (NSString* before = [NSUserDefaults.standardUserDefaults stringForKey:kRanBefore]) f.running = std::string("the time before: ") + (before.UTF8String ?: "");
     f.log = Diagnostics.log.UTF8String ?: "";
     if (!_level) return f;
     f.place = _level->name;
@@ -496,8 +511,34 @@ struct SavingTo {
     return f;
 }
 
-static const char* deviceWord() {
-    return UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? "iPad" : "iPhone";
+- (RunReport::State)runState {
+    static constexpr const char* kDetails[] = {"low", "medium", "high"};
+    RunReport::State s;
+    s.heat = int(std::clamp<NSInteger>(NSProcessInfo.processInfo.thermalState, 0, 3));
+    s.lowPower = _lowPower;
+    UIDevice* device = UIDevice.currentDevice;
+    s.battery = device.batteryLevel;
+    s.charging = device.batteryState == UIDeviceBatteryStateCharging || device.batteryState == UIDeviceBatteryStateFull;
+    s.wanted = int(_view.preferredFramesPerSecond);
+    s.picture = [self pictureScale], s.chosen = _settings.pictureScale() > 0;
+    s.effects = s.chosen ? 1 : _resolution.effectShare();
+    s.detail = kDetails[std::clamp(int(_settings.detail), 0, 2)];
+    return s;
+}
+
+// Twice a second while something is played.
+- (void)watchRun {
+    const BOOL low = NSProcessInfo.processInfo.lowPowerModeEnabled;
+    if (low != _lowPower) runlog::line("Low power mode: %s", low ? "on" : "off");
+    _lowPower = low;
+    if (_report.look([self runState])) [self tellRun:_report.part()];
+}
+
+- (void)tellRun:(const std::string&)line {
+    if (line.empty()) return;
+    runlog::line("%s", line.c_str());
+    const std::string words = _report.words(deviceWord());
+    if (!words.empty()) [NSUserDefaults.standardUserDefaults setObject:str(words) forKey:kRanBefore];
 }
 
 static const char* heatName() {
@@ -660,6 +701,7 @@ static NSString* onePassVersion() {
 
 - (void)setInBackground:(BOOL)background {
     _inBackground = background;
+    if (background) [self tellRun:_report.part(60)];  // the app may be ended there without another word
     if (_renderer) _renderer->setInBackground(background);
     if (!background && _giveUpLater) {
         _giveUpLater = NO;
@@ -1564,6 +1606,7 @@ static NSString* onePassVersion() {
     if (_loading) return;
     _loading = YES;
     if (_level && _level->campaign && _level->play->game().canLeave()) [self save];
+    [self tellRun:_report.end()];
     [_loadingView beginTitle:entry ? str(entry->info.title) : @"Test level"];
     [self showLoading];
     const std::string title = entry ? entry->info.title : "Test level";
@@ -1675,6 +1718,8 @@ static NSString* onePassVersion() {
     _level = level;
     _resolution.reset();
     [self updateResolution];
+    _report.begin(level->name, [self runState]);
+    _reported = NO;
     if (level->gpu) runlog::line("On the GPU: %zu MB, %zu draws", level->gpu->bytes / kMegabyte, level->gpu->draws.items().size());
     _endShown = NO, _completeFor = 0, _sprinting = NO, _aimingNow = NO;
     _haptics.reset();
@@ -2001,7 +2046,8 @@ static NSString* onePassVersion() {
 - (void)drawInMTKView:(MTKView*)view {
     CFTimeInterval now = CACurrentMediaTime();
     float dt = _lastFrame > 0 ? float(std::min(now - _lastFrame, 0.1)) : 1 / 60.0f;
-    if (_lastFrame > 0) _worstMs = std::max(_worstMs, (now - _lastFrame) * 1000);
+    const double since = _lastFrame > 0 ? (now - _lastFrame) * 1000 : 0;
+    _worstMs = std::max(_worstMs, since);
     _lastFrame = now;
 
     FrameCamera cam;
@@ -2077,6 +2123,10 @@ static NSString* onePassVersion() {
     double cpu = (CACurrentMediaTime() - now) * 1000;
     _cpuMs += (cpu - _cpuMs) * 0.05;
     if (playing) _cpuTimes.add(cpu - _renderer->waitedMs());
+    // The first one after a menu took as long as that did.
+    const BOOL counts = playing && gpu && !_loading;
+    if (counts && _reported) _report.frame(since, cpu - _renderer->waitedMs(), _renderer->stats().gpuMs);
+    _reported = counts;
     if (playing && gpu && !_loading) _walls.add(float(cpu - _renderer->waitedMs()), float(_renderer->stats().gpuMs), dt);
     ++_frames;
     ++_hudFrames;
@@ -2092,6 +2142,7 @@ static NSString* onePassVersion() {
         // Before iOS says anything: its warning can come too late.
         const size_t left = [Diagnostics bytesFree];
         if (left && left < kLowMemory && now - _poolTime > 3) [self giveUpPages];
+        if (counts) [self watchRun];
         if (playing) [self logFrames:now];
         else [self startLogLine:0];
         _hudTime = now;
