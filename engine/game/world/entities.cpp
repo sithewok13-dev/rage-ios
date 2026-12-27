@@ -491,6 +491,13 @@ void TriggerLogic::touch(World& world, Entity& self, EntityId actor) {
 
 void TriggerLogic::go(World& world, Entity& self, EntityId activator) { fire(world, self, activator); }
 
+bool TriggerLogic::onlyAsks(World& world, const Entity& self) {
+    return !self.targets.empty() && std::all_of(self.targets.begin(), self.targets.end(), [&](const std::string& t) {
+        const Entity* e = world.find(t);
+        return e && e->className == "idTarget_TestPlayerState";
+    });
+}
+
 bool TriggerLogic::accepts(const World& world, const Entity& who) const {
     if (!byName_.empty() && sameName(who.name, byName_)) return true;
     switch (who.actor->kind) {

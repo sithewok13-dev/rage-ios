@@ -170,6 +170,9 @@ bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind
         self.layer.borderColor = colour(_shown.chosen ? Widget::Tone::Good : _shown.tone).CGColor;
     }
     const bool named = pad && !_shown.hint.empty();
+    // On a small button it takes the place of the symbol.
+    const bool instead = _shown.kind == Widget::Kind::Button && !_shown.picture.empty() && _shown.id != "close";
+    if (instead && _picture) _picture.hidden = named;
     if (!named) {
         _hint.hidden = YES;
         return;
@@ -178,7 +181,7 @@ bool forTouch(const Widget& w) { return w.kind == Widget::Kind::Button || w.kind
     l.text = str(_shown.hint), l.font = font(12, 2), l.textAlignment = NSTextAlignmentCenter;
     l.textColor = UIColor.blackColor, l.backgroundColor = [UIColor colorWithWhite:1 alpha:0.85];
     l.layer.cornerRadius = 10, l.clipsToBounds = YES;
-    l.frame = CGRectMake(10, (_shown.at.h - 20) / 2, 20, 20);
+    l.frame = CGRectMake(instead ? (_shown.at.w - 20) / 2 : 10, (_shown.at.h - 20) / 2, 20, 20);
 }
 
 - (void)setHighlighted:(BOOL)highlighted {

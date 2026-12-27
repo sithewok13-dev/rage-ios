@@ -78,6 +78,20 @@ TEST(the_lift_does_not_come_up_under_the_player) {
     CHECK(r.near(r.z("platform"), 12) && r.world.find("clip")->hidden);
 }
 
+// Whoever waits down in the shaft, on the platform, is in nobody's way.
+TEST(the_lift_takes_who_waits_on_it) {
+    TownRig r;
+    CHECK(r.load(garage(), {}, kMap));
+    r.world.spawnPlayer();
+    r.world.applyJob(kJob, JobState::Accepted), r.world.applyJob(kJob, JobState::Completed);
+    r.put(-20, 40, -198);
+    r.world.use(r.world.find("garage_switch_up")->id, r.world.player());
+    r.take();
+    r.steps(420);
+    r.take();
+    CHECK(r.near(r.z("platform"), 12) && r.count(Type::Signal, "shove towards") == 0 && r.count(Type::Teleported) == 0);
+}
+
 // Saved by an earlier version, on the ceiling of the hall.
 TEST(who_was_carried_onto_the_ceiling_comes_back) {
     for (const float z : {166.0f, 0.0f}) {
@@ -93,6 +107,24 @@ TEST(who_was_carried_onto_the_ceiling_comes_back) {
         CHECK(r.load(level, o, kMap) && r.world.stateProblem().empty());
         r.steps(5);
         CHECK(r.near(r.world.get(r.world.player())->origin.x, z > 0 ? 200 : -300));
+    }
+}
+
+TEST(the_lift_does_not_come_up_under_anybody) {
+    for (const bool below : {false, true}) {
+        TownRig r;
+        CHECK(r.load(garage(), {}, kMap));
+        const EntityId me = r.world.spawnPlayer();
+        r.world.setTransform(r.world.find("lift_trigger_upper")->id, {110, 0, 80}, Axis());
+        r.world.applyJob(kJob, JobState::Accepted), r.world.applyJob(kJob, JobState::Completed);
+        r.world.setTransform(me, {-20, 40, below ? -198.f : 0.f}, Axis());
+        r.take();
+        r.world.use(r.world.find("garage_switch_up")->id, me);
+        r.steps(30);
+        const Vec3 at = r.world.get(me)->origin;
+        CHECK(below ? r.near(at.x, -20) : r.near(at.x, 130) && r.near(at.y, 0) && r.near(at.z, 0));
+        r.take();
+        CHECK(r.count(Type::Teleported) == (below ? 0 : 1));
     }
 }
 

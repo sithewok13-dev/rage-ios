@@ -151,10 +151,11 @@ bool Game::start(const GameOptions& options, std::string& error) {
     // What opens what it says also where all that is done by hand.
     openers_.read(script.empty() ? assets_.jobScript : script);
     if (!world_->load(assets_.entities, assets_.map, assets_.volumes, w, error)) return false;
+    if (story && world_->renewed()) story->forget(assets_.map);
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
     floorWay_ = {};
     solids_->collect(*world_, assets_.shapes);
-    if (w.state && !w.resume)
+    if (w.state && !w.resume && !world_->renewed())
         for (EntityId id : solids_->leftStanding(*world_)) world_->setHidden(id, true);
 
     // The player.
@@ -1380,8 +1381,10 @@ void Game::handle(const Event& e) {
     case Event::Type::ZiplineUsed:
         if (e.other == world_->player() && self && ride_.empty()) {
             // Along the cable that is drawn. One lets go some way before the end, which may well hang beyond the edge.
-            ride_ = readZipline(self->fields, [&](const std::string& name) -> const Entity* { return world_->find(name); }).ride(standEye_);
+            const Zipline line = readZipline(self->fields, [&](const std::string& name) -> const Entity* { return world_->find(name); });
+            ride_ = line.ride(standEye_);
             if (ride_.empty()) break;
+            letGo(line);
             rideOn_ = e.entity;
             rideSpeed_ = 60;
             sound(self->fields.text("ziplineSounds.sndAttach"), playerEye());
@@ -1389,6 +1392,25 @@ void Game::handle(const Event& e) {
         }
         break;
     default: break;
+    }
+}
+
+// One lets go some way before the end of a zipline, which may well hang beyond the edge; but not right before a railing
+// if there is floor behind it.
+void Game::letGo(Zipline line) {
+    constexpr float kBetween = 15, kDrop = 300, kOnwards = 60;
+    const Traces trace = [this](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); };
+    for (; line.endsBefore >= 0; line.endsBefore -= kBetween) {
+        const std::vector<Vec3> way = line.ride(standEye_);
+        if (way.size() < 2) return;
+        const Vec3 d = way.back() - way[way.size() - 2], at = way.back();
+        const float l = length(Vec3{d.x, d.y, 0});
+        TraceHit floor;
+        if (l < 1 || !trace(at + Vec3{0, 0, 40}, at - Vec3{0, 0, kDrop}, floor)) continue;
+        Vec3 to = floor.position + Vec3{d.x, d.y, 0} * (kOnwards / l);
+        if (!hasRoom(floor.position) || !walksTo(trace, floor.position, to, [this](Vec3 p) { return hasRoom(p); })) continue;
+        ride_ = way;
+        return;
     }
 }
 

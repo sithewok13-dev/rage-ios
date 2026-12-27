@@ -370,8 +370,8 @@ protected:
     void betting(Page& p, Box at, const std::string& begin) {
         bet_ = std::clamp(bet_, rules_.step, std::max(rules_.step, most()));
         const float x = at.x, y = at.bottom() - 52;
-        Widget less = buttonAt("less", {x, y, 52, 52}, "Less", "", bet_ > rules_.step, Tone::Dim), more = less;
-        less.picture = "minus", more.id = "more", more.text = "More", more.picture = "plus", more.at.x = x + 52 + 116, more.enabled = bet_ + rules_.step <= most();
+        Widget less = buttonAt("less", {x, y, 52, 52}, "Less", "◀", bet_ > rules_.step, Tone::Dim), more = less;
+        less.picture = "minus", more.id = "more", more.text = "More", more.hint = "▶", more.picture = "plus", more.at.x = x + 52 + 116, more.enabled = bet_ + rules_.step <= most();
         p.widgets.push_back(less), p.widgets.push_back(more);
         p.widgets.push_back(textAt("bet label", {x + 52, y, 116, 20}, "Your bet", 13, 0, Tone::Dim, 0));
         p.widgets.push_back(textAt("bet", {x + 52, y + 18, 116, 32}, dollars(bet_), 24, 2, Tone::Accent, 0));

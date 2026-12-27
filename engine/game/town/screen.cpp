@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 namespace rage::game {
 namespace {
@@ -96,6 +97,23 @@ Page Screen::finish(Page p, const std::string& first) {
     p.focus = focus_;
     last_ = p;
     return p;
+}
+
+std::vector<std::string> outOfReach(Screen& screen, const ScreenSize& size) {
+    std::set<std::string> seen;
+    const Page first = screen.page(size);
+    // Not along a plan but here and there, long enough to have been everywhere that one can get to.
+    uint32_t dice = 1;
+    seen.insert(first.focus);
+    for (size_t i = 0; i < 400 + 200 * first.widgets.size(); ++i) {
+        dice = dice * 1664525 + 1013904223;
+        const PadKey way = PadKey(dice >> 30);
+        for (uint32_t n = 1 + (dice >> 24 & 7); n > 0; --n) screen.key(way), seen.insert(screen.page(size).focus);
+    }
+    std::vector<std::string> out;
+    for (const Widget& w : first.widgets)
+        if (w.enabled && (w.kind == Widget::Kind::Button || takesFocus(w)) && !seen.count(w.id) && w.hint.empty() && w.id != "close") out.push_back(w.id);  // B closes
+    return out;
 }
 
 Page beginPage(const ScreenSize& s, const std::string& title, const std::string& money, Box& body) {

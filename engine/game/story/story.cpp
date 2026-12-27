@@ -5,6 +5,7 @@
 #include <cmath>
 #include <tuple>
 
+#include "engine/game/story/save_file.h"
 #include "engine/game/world/entities.h"
 #include "engine/game/world/entities_common2.h"
 
@@ -135,6 +136,12 @@ WorldOptions Story::worldOptions() const {
     // The number only has to differ from visit to visit.
     o.seed = uint32_t(hashBytes(map_.data(), map_.size())) ^ uint32_t(playSeconds_ * kTicksPerSecond);
     return o;
+}
+
+void Story::forget(const std::string& map) {
+    const std::string end = " " + map;
+    for (auto e = extras_.begin(); e != extras_.end();)
+        e = e->first.size() > end.size() && e->first.compare(e->first.size() - end.size(), end.size(), end) == 0 ? extras_.erase(e) : std::next(e);
 }
 
 bool Story::entered(World& world, std::string* problem) {
@@ -794,6 +801,20 @@ Objective Story::objective(World& world) {
             return then = lowerName(t.item->job), true;
         });
         if (on && !on->fields.text("npcName").empty()) return o.job = then, o.personKey = on->fields.text("npcName"), there(on), o;
+        // Or one of the main story that says nothing of where to go ends when he comes to whoever has the next one.
+        for (const auto& [name, state] : jobs_.states()) {
+            const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
+            const std::vector<const Field*> ends = job && job->text("edit.jobType") == "JOBTYPE_REQUIRED" ? job->list("edit.completion") : std::vector<const Field*>();
+            if (ends.empty() || !std::all_of(ends.begin(), ends.end(), [](const Field* c) { return c->text("completion") == "JOBCOMPLETE_TRIGGER"; })) continue;
+            const Entity* after = person([&, n = name](const Interactions& all) {
+                return std::any_of(all.list.begin(), all.list.end(), [&](const Interaction& i) {
+                    const Field* next = i.job.empty() || jobs_.state(i.job) != JobState::None ? nullptr : decls_.find("job", i.job);
+                    const std::vector<const Field*> needs = next && next->text("edit.jobType") == "JOBTYPE_REQUIRED" ? next->list("edit.preconditions") : std::vector<const Field*>();
+                    return std::any_of(needs.begin(), needs.end(), [&](const Field* p) { return sameName(p->text("jobDecl"), n); });
+                });
+            });
+            if (after && !after->fields.text("npcName").empty()) return o.job = name, o.personKey = after->fields.text("npcName"), there(after), o;
+        }
         // Or somebody waits for him to come and listen.
         for (const Entity& s : world.entities())
             if (const SceneLogic* scene = isScene(s) ? sceneOf(world.get(s.id)) : nullptr)
@@ -961,7 +982,9 @@ const Entity* Story::wayOut(World& world, const std::function<bool(const std::st
                     return to && to->className == "idTarget_LevelTransition" && is(levelOf(to->fields.text("mapName")));
                 }))
                 continue;
-            const float far = player ? length(e.origin - player->origin) * (e.id == wayOut_ ? 0.5f : 1) : 0;
+            // Many floors up is a long way, and it may be shut behind him.
+            const Vec3 d = player ? e.origin - player->origin : Vec3{};
+            const float far = (std::hypot(d.x, d.y) + 3 * std::fabs(d.z)) * (e.id == wayOut_ ? 0.5f : 1);
             if (far < least) least = far, best = &e;
         }
         if (best) return wayOut_ = best->id, best;
@@ -1181,10 +1204,11 @@ namespace {
 
 constexpr uint16_t kStoryVersion = 1;
 
-void infoState(StateIo& io, SaveInfo& info) {
+void infoState(StateIo& io, SaveInfo& info, bool& newer) {
     uint16_t version = kStoryVersion;
     io.io(version);
     if (version != kStoryVersion) io.fail();
+    if (version > kStoryVersion) newer = true;
     io.io(info.map), io.io(info.jobKey), io.io(info.playSeconds), io.io(info.savedAt);
 }
 
@@ -1227,7 +1251,8 @@ std::vector<uint8_t> Story::save(const World& world, int64_t now) {
     }
     SaveInfo head = info(now);
     StateIo io;
-    infoState(io, head);
+    bool newer = false;
+    infoState(io, head, newer);
     resume_ = world.saveState();
     // Layers of the level now, should its saved state not fit any more.
     const std::set<std::string> layers = layers_;
@@ -1242,7 +1267,8 @@ std::vector<uint8_t> Story::save(const World& world, int64_t now) {
 std::vector<uint8_t> Story::save(int64_t now) {
     SaveInfo head = info(now);
     StateIo io;
-    infoState(io, head);
+    bool newer = false;
+    infoState(io, head, newer);
     keepTrip();
     state(io);
     return std::move(io.bytes());
@@ -1251,7 +1277,9 @@ std::vector<uint8_t> Story::save(int64_t now) {
 bool Story::load(const std::vector<uint8_t>& bytes, std::string& error) {
     StateIo io(bytes);
     SaveInfo info;
-    infoState(io, info);
+    bool newer = false;
+    infoState(io, info, newer);
+    if (newer) return error = kNewerSave, false;
     Story fresh(decls_);
     if (!io.failed()) fresh.state(io);
     if (io.failed() || io.left() || info.map.empty()) return error = "the save is damaged or from another version of the app", false;
@@ -1277,7 +1305,9 @@ bool Story::load(const std::vector<uint8_t>& bytes, std::string& error) {
 bool Story::readInfo(const std::vector<uint8_t>& bytes, SaveInfo& out, std::string& error) {
     StateIo io(bytes);
     SaveInfo info;
-    infoState(io, info);
+    bool newer = false;
+    infoState(io, info, newer);
+    if (newer) return error = kNewerSave, false;
     if (io.failed()) return error = "the save is damaged or from another version of the app", false;
     out = std::move(info);
     return true;

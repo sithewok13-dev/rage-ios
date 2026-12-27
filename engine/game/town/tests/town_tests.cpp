@@ -448,6 +448,28 @@ TEST(town_work_screen) {
     CHECK(used == "deployable/thing" && s->closed());
 }
 
+namespace {
+// A page on which a controller gets to some of it only.
+struct Corners : Screen {
+    std::string hint;
+    Page page(const ScreenSize&) override {
+        Page p;
+        p.widgets = {buttonAt("a", {0, 0, 40, 40}, "A"), buttonAt("b", {0, 100, 40, 40}, "B"), buttonAt("far", {0, 1000, 40, 40}, "Far", hint.c_str()), buttonAt("off", {0, 300, 40, 40}, "Off", "", false)};
+        p.widgets[2].scrolls = true;  // straight below, but a list is only entered from the side
+        return finish(std::move(p), "a");
+    }
+    void pressed(const std::string&) override {}
+};
+}  // namespace
+
+TEST(town_what_a_controller_cannot_reach_is_found) {
+    const ScreenSize size{667, 375, 0, 0, 0, 0};
+    Corners c;
+    CHECK((outOfReach(c, size) == std::vector<std::string>{"far"}));
+    c.hint = "Y";
+    CHECK(outOfReach(c, size).empty());
+}
+
 TEST(town_dice_screen) {
     Bag bag;
     bag.things[kDollars] = 12;

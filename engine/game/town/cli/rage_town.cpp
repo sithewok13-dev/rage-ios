@@ -3,7 +3,7 @@
 //
 //   rage_town <game folder> stock <map> [job=state ...] [item=count ...]
 //   rage_town <game folder> recipes
-//   rage_town <game folder> page <shop|make|use|dice|fillet|strum|cards> <width> <height> <left> <right> <bottom> <map> <merchant> [presses, "job:x=3", "item=count"]...
+//   rage_town <game folder> page <shop|make|use|dice|fillet|strum|cards> <width> <height> <left> <right> <bottom> <map> <merchant> [presses, "job:x=3", "item=count", "reach" to print what a controller cannot get to]...
 //   rage_town <game folder> icon <material> <out.rgba>
 #include <cstdio>
 #include <cstdlib>
@@ -182,7 +182,11 @@ int main(int argc, char** argv) {
         if (a.compare(0, 5, "wait:") == 0)
             for (int i = std::atoi(a.c_str() + 5); i > 0; --i) screen->step(1 / 60.0f);
         else if (a.compare(0, 4, "key:") == 0) screen->key(PadKey(std::clamp(std::atoi(a.c_str() + 4), 0, 9)));
-        else screen->press(a);
+        else if (a == "reach") {
+            for (const std::string& id : outOfReach(*screen, size)) std::printf("OUT OF REACH %s\n", id.c_str());
+            std::printf("on %s\n", screen->page(size).focus.c_str());
+            return 0;
+        } else screen->press(a);
     }
     print(screen->page(size), size);
     return 0;

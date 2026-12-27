@@ -16,6 +16,7 @@ const char* const kFriend = "ai_settlers_wellspring_elizabeth_downstairs";
 const char* const kRescue = "jobs/wasteland1/wellspring/rescuetheresistanceleader";
 const char* const kDrive = "jobs/wasteland1/wellspring/recoverlostidentificationdrive";
 const char* const kData = "jobs/wasteland1/wellspring/hidden/canretrievedata";  // the captain has the next errand to give
+const char* const kErrand = "jobs/wasteland1/wellspring/retrieveresearchdata";             // and that is it
 const char* const kNearby = "volume_default_player_near_bottom_interaction";
 constexpr double kBreath = 0.4, kLook = 0.1;  // seconds between two lines, and between two looks at how it goes
 constexpr float kClose = 260;                 // or as near as this to the captain, about where one can talk to him
@@ -64,13 +65,11 @@ private:
     void called(World& world, Entity& self, EntityId) override {
         if (at_ >= 0 && at_ < int(lines_.size())) return;
         at_ = 0, begun_ = false;
-        world.afterScript(self, kLook, 0, kNoEntity);
+        world.afterScript(self, kLook, kNext, kNoEntity);
     }
-    // It is meant to begin on the way to him; who gets to him past that place has the job over without it.
-    void jobChanged(World& world, Entity& self, const std::string& job, JobState now) override {
-        if (at_ < 0 && done_ && now == JobState::Completed && job == done_ && world.jobs().state(brings_) == JobState::None) called(world, self, world.player());
-    }
-    void timer(World& world, Entity& self, int, EntityId) override {
+    enum { kNext, kMissed };
+    void timer(World& world, Entity& self, int token, EntityId) override {
+        if (token == kMissed) return missed(world, self);
         if (at_ < 0 || at_ >= int(lines_.size())) return;
         const Line& l = lines_[size_t(at_)];
         double wait = kLook;
@@ -97,12 +96,18 @@ private:
             }
         }
         if (over) ++at_, begun_ = false, wait = kBreath;
-        if (at_ < int(lines_.size())) world.afterScript(self, wait, 0, kNoEntity);
+        if (at_ < int(lines_.size())) world.afterScript(self, wait, kNext, kNoEntity);
     }
     // He is free to be spoken to again.
     static void release(World& world, Entity& e) {
         world.emit(Type::Signal, e.id, kNoEntity, "script drops orders");
         e.actor->scripted = false, e.actor->order = Actor::Order::None;
+    }
+    // The errand can also be handed in without the talk, and what the talk leads to must not be missed then.
+    void jobChanged(World& world, Entity& self, const std::string&, JobState) override { missed(world, self); }
+    void start(World& world, Entity& self) override { world.afterScript(self, kLook, kMissed, kNoEntity); }
+    void missed(World& world, Entity& self) {
+        if (at_ < 0 && done_ && world.jobs().state(done_) == JobState::Completed && world.jobs().state(brings_) == JobState::None && world.jobs().state(kErrand) == JobState::None) called(world, self, kNoEntity);
     }
     static bool stays(World& world) {
         const Entity* volume = world.find(kNearby);
@@ -118,7 +123,7 @@ private:
     }
     void resumed(World& world, Entity& self) override {
         begun_ = false;  // says that line again
-        if (at_ < 0 && done_ && world.jobs().state(done_) == JobState::Completed && world.jobs().state(brings_) == JobState::None) called(world, self, world.player());
+        start(world, self);
     }
 
     const std::vector<Line>& lines_;

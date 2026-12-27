@@ -115,6 +115,12 @@ TEST(level_loads_from_archive) {
     CHECK_NEAR(floorBrightness(s, pages, 20, 20), 128, 6);
     CHECK_NEAR(floorBrightness(s, pages, 80, 20), 128, 6);
     CHECK(s.collision.indices.size() == 6);
+    // For a game with solids of its own.
+    Scene played;
+    LoadOptions without;
+    without.collision = false;
+    CHECK(load(f, without, played, error) && played.collision.indices.empty() && played.collision.vertices.empty());
+    CHECK(played.meshes.size() == s.meshes.size() && length(played.spawn.position - s.spawn.position) < 0.001f);
 }
 
 // A second area with a pond, and plants with a picture that is opaque on its lower half.

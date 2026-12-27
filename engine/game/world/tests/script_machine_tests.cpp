@@ -78,6 +78,23 @@ TEST(a_script_sends_a_lift_by_speed_and_by_time) {
     CHECK(scriptComplaints(r.world).empty());
 }
 
+TEST(the_distillery_works_again_after_a_jug_was_taken_early) {
+    for (const bool inside : {false, true}) {
+        Rig r;
+        useLevelScript(r.world,
+                       "float distMachineState = 2; float filled = 0;\n"
+                       "object distillery_machine {\n boolean use( entity actor, float usableState );\n};\n"
+                       "boolean distillery_machine::use( entity actor, float usableState ) { if ( distMachineState == 0 ) { filled = 1; } return true; }\n");
+        CHECK(r.load(entity("world", "idWorldspawn", "") + entity("holder", "idMover", at(0, 0, 0) + "scriptObject = { type = \"distillery_machine\"; }") +
+                     (inside ? entity("jug", "idProp_Moveable", at(0, 0, 0) + "inventoryDecl = \"inventory/jobitems/fullbottle\";") : "")));
+        r.steps(2);
+        CHECK(scriptGlobal(r.world, "distMachineState").number == 2);
+        r.world.use(r.world.find("holder")->id, kNoEntity);
+        r.steps(2);
+        CHECK((scriptGlobal(r.world, "filled").number == 1) == !inside);
+    }
+}
+
 TEST(a_script_turns_a_lift_to_where_it_stops) {
     Rig r;
     useLevelScript(r.world, "void down( entity activatedEntity, entity activator ) { $lift.setParmsForTime( 2, 0, 0 ); $lift.moveTo( $below ); sys.wait( 0.5 ); $lift.setParmsForTime( 1, 0, 0 ); $lift.rotateTo( $below.getAngles() ); }\n");

@@ -2,6 +2,9 @@
 //
 //   rage_play GAMEDIR LEVEL [options] COMMAND...
 //   rage_play GAMEDIR new --save FILE loop story town
+#ifdef __linux__
+#include <malloc.h>
+#endif
 #include <chrono>
 #include <cstdio>
 #include <functional>
@@ -47,6 +50,7 @@ const char* kUsage =
     "  --damage F     factor on what the player takes\n"
     "  --assist DEG   aim assist\n"
     "  --stop         at the first failure\n"
+    "  --piles        print what is in use before each level is left; see memory\n"
     "  --log          print what happens in the level\n"
     "  --memory MB    to load the picture into, as on a phone (default: no limit)\n"
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
@@ -83,8 +87,9 @@ const char* kUsage =
     "  page | press ID             what an open shop shows, and its buttons\n"
     "  trade                       buy one of everything in the shop that is open, sell what can be sold, and check it\n"
     "  outfit                      make bandages, go to whoever sells things here and stockup, as a careful player\n"
-        "  stockup                     in the open shop: sell the junk, buy a gun for the rounds in the bag, then what is short\n"
-        "  bench                       open the workbench and make one of everything\n"
+    "  stockup                     in the open shop: sell the junk, buy a gun for the rounds in the bag, then what is short\n"
+    "  bench                       open the workbench and make one of everything\n"
+    "  reach                       fail for all of an open screen that a controller cannot get to\n"
     "  close                       leave the shop, if one is open\n"
     "  enter [SECONDS]             presses what a controller is on, over and over, until the screen can be left\n"
     "  weapon NAME|next            and waits until it is in the hands\n"
@@ -122,6 +127,7 @@ const char* kUsage =
     "  chase VEHICLE SECONDS       drive after it and shoot, until it is a wreck\n"
     "  gun on|off                  the trigger, while driving\n"
     "  gunnext | repair            the vehicle's next weapon; mend it\n"
+    "  memory NAME                 what is in use now, and how many things there are\n"
     "  deeds                       the achievements, and what was counted for them in this run\n"
     "  hint NAME                   how that hint of the data reads here\n"
     "  carry NAME                  chooses what the vehicle has to use by the end of its name, and uses it\n"
@@ -158,7 +164,9 @@ const char* kUsage =
         "  blocks [DISTANCE]           print what is solid around the player, apart from the level itself\n"
     "  trail SECONDS               from then on print where he is that often; 0: no more\n"
     "  complaints                  what the level's script asked for and nobody could do\n"
-    "  who | things                print who can be talked to, and what the player has\n"
+    "  script NAME                 what a variable of the level's script is\n"
+        "  followjob JOB|-             as in the list of jobs: which one the arrow leads to; - leaves it to the story\n"
+        "  who | things                print who can be talked to, and what the player has\n"
     "  follow [SECONDS [FIGHT]]    walk where the arrow leads, as a person would\n"
     "  arrow [SECONDS]             the same all the way, with the vehicle where the arrow leads to it\n"
     "  errand [SECONDS]            all that is asked for here: fights, follows the arrow and takes or uses what it leads to\n"
@@ -297,6 +305,7 @@ public:
         if (pictures) {
             LevelRegistry registry;
             LoadOptions load;
+            load.collision = false;
             load.memoryBudget = memory;
             assets.addTo(load);
             const LevelRegistry::Entry* entry = nullptr;
@@ -332,6 +341,28 @@ public:
         }
         flush();
         return true;
+    }
+
+    // What is in use, and how many there are of what could pile up.
+    void printMemory(const std::string& name) {
+        size_t used = 0, whole = 0;
+#ifdef __GLIBC__
+        malloc_trim(0);
+        const struct mallinfo2 m = mallinfo2();
+        used = m.uordblks + m.hblkhd;
+        if (std::FILE* f = std::fopen("/proc/self/statm", "r")) {
+            size_t pages = 0, resident = 0;
+            if (std::fscanf(f, "%zu %zu", &pages, &resident) == 2) whole = resident * 4096;
+            std::fclose(f);
+        }
+#endif
+        size_t there = 0;
+        for (const Entity& e : game->world().entities()) there += e.active;
+        std::printf("  memory %s: %.1f MB in use, %.1f MB resident, %zu entities (%zu active), %zu bandits, %zu moving solids", name.c_str(), double(used) / 1048576,
+                    double(whole) / 1048576, game->world().entities().size(), there, game->bandits().size(), game->solids().movingCount());
+        if (sound) std::printf(", %d sounds", sound->system().stats().active), std::printf(", %.1f MB of recordings", double(sound->system().library().bytesLoaded()) / 1048576);
+        if (campaign) std::printf(", save %zu", campaign->pack(*game).size());
+        std::printf(", %.0f s in the level\n", game->seconds());
     }
 
     // Where the player fell, what was left, and who was near.
@@ -499,6 +530,7 @@ public:
     std::unique_ptr<Game> game;
     std::unique_ptr<Bot> bot;
     bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false, able = false;
+    bool piles = false;  // print what is in use before each level is left
     std::string waitingFor;  // cleared when it was logged
     double total = 0, worst = 0;
     size_t steps = 0;
@@ -630,6 +662,7 @@ int main(int argc, char** argv) {
         else if (o == "--assist") s.options.aimAssist = radians(float(std::atof(next())));
         else if (o == "--save") saveFile = next();
         else if (o == "--stop") stop = true;
+        else if (o == "--piles") s.piles = true;
         else if (o == "--log") s.log = true;
         else if (o == "--defib") s.defib = i + 1 < argc ? argv[++i] : "";
         else if (o == "--thrifty") s.thrifty = true;
@@ -1065,6 +1098,9 @@ int main(int argc, char** argv) {
             s.trail = double(number(1));
         } else if (c == "complaints") {
             for (const std::string& what : scriptComplaints(s.game->world())) std::printf("          script: %s\n", what.c_str());
+        } else if (c == "script") {
+            const std::string name = word();
+            std::printf("          script: %s is %s\n", name.c_str(), scriptGlobal(s.game->world(), name).asText().c_str());
         } else if (c == "ammo") {
             press(&GameInput::nextAmmo), run(0.8f, {});
         } else if (c == "load") {
@@ -1257,6 +1293,12 @@ int main(int argc, char** argv) {
             } else {
                 std::printf("  nothing is open\n");
             }
+        } else if (c == "reach") {
+            Screen* screen = s.game->screen();
+            if (!screen) fail("reach: nothing is open");
+            // The small phone, the large one and the tablet.
+            for (const ScreenSize& size : {ScreenSize{667, 375, 0, 0, 0, 0}, ScreenSize{932, 430, 59, 0, 59, 21}, ScreenSize{1180, 820, 0, 24, 0, 20}})
+                for (const std::string& id : screen ? outOfReach(*screen, size) : std::vector<std::string>{}) fail("reach " + id);
         } else if (c == "weapon") {
             const std::string name = word();
             if (name == "next") press(&GameInput::nextWeapon);
@@ -1727,6 +1769,8 @@ int main(int argc, char** argv) {
             if (!hit) std::printf("          nearest: %.0f (%.0f above it, at most %.0f fast of %.0f), from %.0f away, heading %.0f\n", double(best), double(bestAt.z), double(bestFast), double(s.game->car()->vehicle.spec().maxSpeed), double(bestFar), double(bestYaw * 180 / kPi)), fail("leap " + name);
         } else if (c == "gun") {
             s.gun = word() == "on";
+        } else if (c == "memory") {
+            s.printMemory(word());
         } else if (c == "deeds") {
             if (!s.game->deeds()) continue;
             std::vector<Achievement> all = readAchievements(*s.game->assets().decls);
@@ -1942,6 +1986,7 @@ int main(int argc, char** argv) {
                 continue;
             }
             }
+            if (s.piles) s.printMemory("before " + map);
             s.campaign->leave(*s.game);
             // As if the program ended on the way.
             if (!saveFile.empty() && (!s.campaign->write(s.campaign->pack(), error) || !s.campaign->resume(error))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;

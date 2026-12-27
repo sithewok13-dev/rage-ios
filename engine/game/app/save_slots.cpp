@@ -3,8 +3,22 @@
 #include <filesystem>
 
 #include "engine/game/story/save_file.h"
+#include "engine/game/story/save_history.h"
 
 namespace rage::app {
+namespace {
+
+SaveSlot readOne(const std::string& file) {
+    SaveSlot s;
+    s.file = file;
+    std::error_code ec;
+    s.there = std::filesystem::exists(file, ec);
+    std::vector<uint8_t> bytes;
+    s.good = s.there && game::readSaveFile(file, bytes, s.problem) && game::Story::readInfo(bytes, s.info, s.problem);
+    return s;
+}
+
+}  // namespace
 
 std::string slotFile(const std::string& folder, int slot) {
     return folder + "/Rage saved game" + (slot > 0 ? " " + std::to_string(slot + 1) : "") + ".dat";
@@ -14,16 +28,18 @@ SaveSlots readSlots(const std::string& folder) {
     SaveSlots slots;
     for (int i = 0; i < kSaveSlots; ++i) {
         SaveSlot& s = slots[size_t(i)];
-        s.file = slotFile(folder, i);
-        std::error_code ec;
-        s.there = std::filesystem::exists(s.file, ec);
-        std::vector<uint8_t> bytes;
-        s.good = s.there && game::readSaveFile(s.file, bytes, s.problem) && game::Story::readInfo(bytes, s.info, s.problem);
+        s = readOne(slotFile(folder, i));
+        for (const std::string& f : game::earlierSaves(s.file))
+            if (SaveSlot e = readOne(f); e.good) s.earlier.push_back(std::move(e));
+        if (s.good || s.earlier.empty()) continue;
+        if (!s.there) s.problem = "it is missing";
+        s.there = s.good = true, s.info = s.earlier.front().info;
     }
     return slots;
 }
 
-int latestSlot(const SaveSlots& slots) {
+int latestSlot(const SaveSlots& slots, int last) {
+    if (last >= 0 && last < kSaveSlots && slots[size_t(last)].good) return last;
     int best = -1;
     for (int i = 0; i < kSaveSlots; ++i)
         if (slots[size_t(i)].good && (best < 0 || slots[size_t(i)].info.savedAt > slots[size_t(best)].info.savedAt)) best = i;
@@ -37,10 +53,21 @@ int freeSlot(const SaveSlots& slots) {
 }
 
 bool deleteSlot(const std::string& folder, int slot, std::string& error) {
-    std::error_code ec;
-    std::filesystem::remove(slotFile(folder, slot), ec);
+    std::error_code ec, none;
+    const std::string file = slotFile(folder, slot);
+    // The earlier ones first: if it breaks off, there is still the last. What cannot be read, and so is not shown, stays.
+    for (const std::string& f : game::earlierSaves(file))
+        if (readOne(f).good) std::filesystem::remove(f, none);
+    for (int n = 1; n <= game::kEarlierSaves; ++n) std::filesystem::remove(game::earlierSave(file, n), none);
+    std::filesystem::remove(file, ec);
     if (ec) error = "The saved game cannot be deleted: " + ec.message();
     return !ec;
+}
+
+std::string saveFailedText(const std::string& error) {
+    if (error.find("No space left") != std::string::npos || error.find("quota") != std::string::npos)
+        return "There is no free space left on this device. Your last save is still there. Please make some room; the game goes on, and saves again as soon as it can.";
+    return "Your last save is still there. The game goes on, and tries again by itself.\n\nWhat happened: " + error;
 }
 
 }  // namespace rage::app

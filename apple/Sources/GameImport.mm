@@ -79,6 +79,8 @@ static NSString* text(const std::string& s) { return [NSString stringWithUTF8Str
     return nil;
 }
 
+- (BOOL)firstPartHolds:(const std::vector<std::string>&)maps { return rage::holdsAll(_beginning, _everything, maps); }
+
 - (NSString*)bring:(BOOL (^)(uint64_t, uint64_t))progress {
     NSData* where = [_folder bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:nil];
     if (where) [NSUserDefaults.standardUserDefaults setObject:where forKey:kUnfinished];

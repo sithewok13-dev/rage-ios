@@ -53,6 +53,7 @@ private:
     std::map<std::string, float> lifts_;
     mutable const World* known_ = nullptr;
     mutable size_t count_ = 0;
+    mutable std::vector<EntityId> managers_, spawns_;  // of groups, and what makes their members
     mutable std::unordered_map<std::string, std::vector<EntityId>> by_, calls_;  // who has it for a target, and who calls it
 };
 

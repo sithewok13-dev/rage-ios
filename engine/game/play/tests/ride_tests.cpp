@@ -10,9 +10,10 @@ TEST(the_player_looks_around_from_a_camera_that_is_carried) {
     Rig r;
     CHECK(r.start(entity("ship", "idMover", at(0, 500, 200)) +
                   entity("camera", "idRotatableCamera", at(0, 500, 260) + "bindInfo = { bindParent = \"ship\"; } startingAngles = { pitch = 10; yaw = 70; } clampedMinAngles = { pitch = -35; yaw = -100; } clampedMaxAngles = { pitch = 35; yaw = 80; }")));
-    r.run(0.5);
+    r.run(0.5, forward());  // it may begin any moment
     World& w = r.game->world();
     const Vec3 stood = r.game->playerFeet();
+    CHECK(length(Vec3{stood.x, stood.y, 0}) < 1);
     CHECK(!r.game->seated());
     w.activateByName("camera", w.player());
     r.run(0.1);
