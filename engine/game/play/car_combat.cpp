@@ -16,6 +16,7 @@ constexpr uint64_t kGunSound = (1ull << 42) + (1ull << 40);
 // Chosen by feel; the data has nothing for these.
 constexpr float kAimHelp = 16 * kPi / 180, kRocketHelp = 28 * kPi / 180, kGunReach = 5200, kRocketReach = 9000;
 constexpr float kPitchHelp = 14 * kPi / 180;               // his weapons go this much farther up and down than their decls say
+constexpr float kWarnFrom = 6000;                          // so near a rocket is heard to follow
 constexpr float kMissileTurn = 2.6f;                       // radians per second
 constexpr float kMendAfter = 9, kMendRate = 0.035f;        // it recovers by itself: seconds without a hit; share per second
 constexpr float kBumpFrom = 170, kBumpDamage = 0.32f;      // speed that does not hurt yet; damage for what is above
@@ -27,7 +28,8 @@ constexpr float kPeaceOnFoot = 12, kPeaceAfterBlast = 20;  // seconds after comi
 constexpr float kWreckFor = 25, kFarOff = 3500;
 constexpr float kBombMass = 0.06f;
 constexpr int kSpoils = 60;                                // rounds from the wreck of one that was armed
-constexpr const char* kBlastSound = "weapon/vehicle/rocket/explode_01";
+constexpr const char* kBlastSound = "weapon/vehicle/rocket/explode_01";  // of one that has none of its own
+constexpr uint64_t kWarnSound = kGunSound + (1ull << 38);
 constexpr const char* kUpgrades[] = {"weapons_machine_guns", "weapons_rocket_launchers"};
 constexpr const char* kRepairs[] = {"vehicle/quickuse/health", "vehicle/quickuse/repairbot"};
 
@@ -85,6 +87,7 @@ struct Missile {
     Vec3 at, before, velocity;
     float flown = 0;
     uint64_t sound = 0;
+    bool follows = false;  // the player
 };
 
 struct Puff {
@@ -158,6 +161,7 @@ public:
             if (fly(g, missiles_[i])) ++i;
             else g.silence(missiles_[i].sound), missiles_.erase(missiles_.begin() + std::ptrdiff_t(i));
         }
+        warn(g);
         for (Puff& p : puffs_) p.age += kDt, p.at += p.drift * kDt, p.drift = p.drift * 0.98f;
         puffs_.erase(std::remove_if(puffs_.begin(), puffs_.end(), [](const Puff& p) { return p.age >= p.life; }), puffs_.end());
         for (Scrap& s : scraps_) {
@@ -851,6 +855,20 @@ private:
         missiles_.push_back(std::move(m));
     }
 
+    // As long as a rocket is after the player's vehicle.
+    void warn(Game& g) {
+        const bool hunted = g.driving() && g.car() && g.playerAlive() &&
+                            std::any_of(missiles_.begin(), missiles_.end(), [&](const Missile& m) { return m.follows && length(m.at - g.car()->vehicle.middle()) < kWarnFrom; });
+        if (hunted == warned_) return;
+        warned_ = hunted;
+        if (hunted) g.sound(g.car()->kind->spec.sounds.lockedOn, g.playerEye(), kWarnSound, "warning");
+        else g.silence(kWarnSound);
+    }
+    static const std::string& blastOf(const Game::Car& c) {
+        static const std::string other = kBlastSound;
+        return c.kind->spec.sounds.explode.empty() ? other : c.kind->spec.sounds.explode;
+    }
+
     bool fly(Game& g, Missile& m) {
         const bool own = m.by == g.world().player();
         const float speed = length(m.velocity);
@@ -873,6 +891,7 @@ private:
         if (follows) {
             const Vec3 to = normalize(goal - m.at, dir);
             const float angle = std::acos(clampf(dot(to, dir), -1, 1)), most = (own ? kMissileTurn : kMissileTurn * 0.45f) * kDt;
+            m.follows = !own && angle < 1.3f && (!racing_ || m.target == g.world().player());
             if (angle < 1.3f && angle > 1e-4f) dir = normalize(lerp(dir, to, std::min(1.0f, most / angle)));
         }
         m.velocity = dir * speed;
@@ -1149,7 +1168,7 @@ private:
         if (d.guns.trigger.firing()) g.silence(d.guns.sound);
         d.guns.trigger.reset(d.guns.firing);
         burst(g, d.car->vehicle);
-        g.sound(kBlastSound, d.car->vehicle.middle());
+        g.sound(blastOf(*d.car), d.car->vehicle.middle());
         d.car->vehicle.shove(d.car->vehicle.middle() + d.car->vehicle.forward() * 25, {g.random(-60, 60), g.random(-60, 60), 330});
         wrecked_.push_back({index + 1, racerOf(by)});
         g.log(d.name + " is a wreck");
@@ -1190,7 +1209,7 @@ private:
         v.shove(v.middle() + v.forward() * 25, {g.random(-60, 60), g.random(-60, 60), 330});
         // A bomb does what it was made for; the others only frighten.
         ProjectileDef blast;
-        blast.name = r.name, blast.breakSound = kBlastSound, blast.sparesFriends = !own;
+        blast.name = r.name, blast.breakSound = blastOf(r.car), blast.sparesFriends = !own;
         blast.blast = 40, blast.blastRadius = 260;
         if (bomb) {
             VehicleWeaponDef w;
@@ -1365,6 +1384,7 @@ private:
     std::vector<Driver> racers_;
     std::vector<Wrecked> wrecked_;
     RaceArms arms_;
+    bool warned_ = false;
     bool racing_ = false, held_ = false, out_ = false;  // out_: the player's vehicle is a wreck in a race
     int full_ = 0;
     EntityId me_ = kNoEntity;
