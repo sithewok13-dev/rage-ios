@@ -16,7 +16,9 @@
 #include "engine/render/effects.h"
 #include "engine/render/occlusion.h"
 #include "engine/render/frame_times.h"
+#include "engine/render/glare.h"
 #include "engine/render/look.h"
+#include "engine/render/thrown.h"
 #include "engine/render/page_streamer.h"
 #include "engine/render/screen.h"
 #include "engine/scene/light_field.h"
@@ -60,6 +62,7 @@ struct GpuScene {
     std::map<uint32_t, Film> films;  // by texture; see DynamicFrame::pictures
     rage::Environment environment;
     std::shared_ptr<const rage::LightField> light;
+    std::vector<rage::ThrownLight> thrown;
     rage::DynamicDraws dynamic;
     rage::Occluders walls;
     rage::LookBlend look;
@@ -67,6 +70,8 @@ struct GpuScene {
     // Virtual textures. Null without any. Used on the main thread once upload() is done.
     std::unique_ptr<rage::PageStreamer> streamer;
     std::vector<id<MTLTexture>> pagePools, pageTables;  // by pool; by virtual texture
+    std::vector<id<MTLTexture>> shinePools;  // by pool, the second texture; nil if it has none or there was no memory
+    std::vector<id<MTLTexture>> around;      // by Environment::around; nil likewise
     std::shared_ptr<PageFeedback> feedback;
     uint32_t frame = 0;
     size_t bytes = 0;  // of graphics memory
@@ -84,6 +89,7 @@ struct FrameStats {
     size_t poolBytes = 0;                      // of that, for pages
     size_t sprites = 0;
     size_t behindWalls = 0;                    // draws that were left out
+    bool glare = false, thrown = false, reflections = false;        // what the quality allows: see RenderQuality
 };
 
 class MetalRenderer {
@@ -162,6 +168,8 @@ private:
     // app went to the background meanwhile. Returns the error, or nil.
     NSError* runUpload(const std::function<void(id<MTLBlitCommandEncoder>)>& encode);
     id<MTLTexture> makePool(const rage::PagePool& pool);
+    id<MTLTexture> makeShinePool(const rage::PagePool& pool);
+    void uploadAround(GpuScene& scene);
     bool fillPools(GpuScene& scene);
     bool createPages(const rage::Scene& scene, GpuScene& g, std::string& error);
     // Call in this order, all with the same slot.
@@ -184,6 +192,8 @@ private:
     // Lets the pass draw into a texture instead, if there is something to do on the way to the screen. Returns where
     // that goes with encodeScreen(); nil: the pass draws to the screen itself.
     id<MTLTexture> takeAside(MTLRenderPassDescriptor* pass, const rage::DynamicFrame* dynamic, NSUInteger width, NSUInteger height);
+    bool glareInView(const GpuScene& scene) const;
+    void encodeGlare(id<MTLCommandBuffer> cmd);  // from aside_ into glare_[0]; without memory glareStrength_ becomes 0
     void encodeScreen(id<MTLCommandBuffer> cmd, id<MTLTexture> target, const GpuScene& scene, const rage::ScreenEffects& effects);
     void finish(id<MTLCommandBuffer> cmd, const std::shared_ptr<GpuScene>& scene);
     id<MTLTexture> uploadTexture(const rage::Texture& t, id<MTLBlitCommandEncoder> blit, id<MTLBuffer> staging,
@@ -196,15 +206,24 @@ private:
     id<MTLDevice> device_;
     id<MTLCommandQueue> queue_, uploadQueue_;
     id<MTLRenderPipelineState> pipelines_[3][2][2];  // by AlphaMode, virtual texture, skin
+    id<MTLRenderPipelineState> reflectPipelines_[2][2];  // Opaque and Mask, skinned; all nil: nothing reflects
+    id<MTLTexture> around_, aroundBefore_;            // what is reflected in this frame; nil: nothing
     id<MTLRenderPipelineState> softEdgePipeline_;    // Material::softEdge; nil: cut hard
     id<MTLRenderPipelineState> feedbackPipeline_, spritePipeline_, filterPipeline_, waterPipeline_, tintPipelines_[2];  // the last by skin
     id<MTLRenderPipelineState> fadePipelines_[2], glowPipelines_[2];  // for one pass, for two
-    id<MTLDepthStencilState> depthWrite_, depthTest_;
+    id<MTLRenderPipelineState> thrownPipelines_[2];  // the same; without them such lights are not drawn
+    std::vector<rage::ThrownDraw> thrown_;  // in this frame
+    id<MTLDepthStencilState> depthWrite_, depthTest_, depthBefore_;
     id<MTLSamplerState> sampler_, pageSampler_;
     id<MTLTexture> white_, effects_, behind_;
     id<MTLTexture> spare_, color_, depth_;  // only for two passes
     // For ScreenEffects. Without them, or once they failed, everything else is drawn all the same.
     id<MTLRenderPipelineState> screenPipeline_, screenPicturePipeline_;
+    // For the glare around what shines, which needs the two above. Without them there is none.
+    id<MTLRenderPipelineState> shinePipelines_[2][2], shineSpritePipeline_, glarePipeline_, glareBlurPipeline_;  // the first by virtual texture, skin
+    id<MTLTexture> glare_[2];
+    float time_ = 0;
+    float glareStrength_ = 0, particlesShine_ = 1;  // in this frame; 0: nothing that shines is in view
     id<MTLTexture> aside_;
     uint32_t asideUnused_ = 0;  // frames
     bool screenUsed_ = false;   // in this frame

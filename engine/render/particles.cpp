@@ -209,7 +209,7 @@ size_t drawParticles(const ParticleDef& def, const ParticlePlay& r, DynamicFrame
             o.color = {std::max(0.0f, c.x) * bright, std::max(0.0f, c.y) * bright, std::max(0.0f, c.z) * bright, clampf(c.w, 0, 1)};
             o.color = {o.color.x * r.color.x, o.color.y * r.color.y, o.color.z * r.color.z, o.color.w * r.color.w};
             o.encoded = true, o.glow = s.additive ? 1.0f : 0.0f;
-            o.material = s.sceneMaterial;
+            o.material = s.sceneMaterial, o.soft = s.soft;
             frame.sprites.push_back(o);
         }
     }

@@ -96,6 +96,8 @@ size_t PagePool::bytes() const {
     size_t n = 0;
     for (uint32_t l = 0; l < mips; ++l)
         n += mipByteSize(format, tilesPerSide * pageSize >> l, tilesPerSide * pageSize >> l) * layers;
+    for (uint32_t l = 0; l < mips && shines; ++l)
+        n += mipByteSize(shineFormat, tilesPerSide * pageSize / kShinePart >> l, tilesPerSide * pageSize / kShinePart >> l) * layers;
     return n;
 }
 
@@ -295,7 +297,7 @@ PageStreamer::PageStreamer(const Scene& s, size_t poolBytes, unsigned threads) {
         const VirtualTextureInfo& v = t.info;
         for (; t.pool < pools_.size(); ++t.pool) {
             const PagePool& p = pools_[t.pool];
-            if (p.format == v.format && p.srgb == v.srgb && p.pageSize == v.pageSize && p.border == v.border && p.mips == v.mips) break;
+            if (p.format == v.format && p.srgb == v.srgb && p.pageSize == v.pageSize && p.border == v.border && p.mips == v.mips && (!p.shines || !v.shines || p.shineFormat == v.shineFormat)) break;
         }
         if (t.pool == pools_.size()) {
             PagePool p;
@@ -304,6 +306,8 @@ PageStreamer::PageStreamer(const Scene& s, size_t poolBytes, unsigned threads) {
             pools_.push_back(p);
             pagesIn.push_back(0);
         }
+        // One pool for pages with and without the second picture: two would leave less room for either.
+        if (v.shines) pools_[t.pool].shines = true, pools_[t.pool].shineFormat = v.shineFormat;
         for (uint32_t l = 0; l < v.levels; ++l) {
             const uint32_t w = v.widthPages >> l;
             t.table.emplace_back(size_t(w) * w, kNoPage);
@@ -511,25 +515,30 @@ void PageStreamer::work() {
 
         const VirtualTexture& t = textures_[PageKey::texture(page)];
         const VirtualTextureInfo& v = t.info;
-        Texture tile;
+        Texture tile, shine;
         bool ok = false;
         try {
-            ok = t.source->readPage(PageKey::level(page), PageKey::x(page), PageKey::y(page), tile);
+            ok = v.shines ? t.source->readPage(PageKey::level(page), PageKey::x(page), PageKey::y(page), tile, shine)
+                          : t.source->readPage(PageKey::level(page), PageKey::x(page), PageKey::y(page), tile);
         } catch (...) {
         }
-        ok = ok && tile.format == v.format && tile.width == v.pageSize && tile.height == v.pageSize && tile.mips.size() >= v.mips;
-        for (uint32_t l = 0; ok && l < v.mips; ++l) {
-            const MipLevel& m = tile.mips[l];
-            ok = m.width == v.pageSize >> l && m.height == m.width && m.size == mipByteSize(v.format, m.width, m.height) &&
-                 m.offset <= tile.data.size() && m.size <= tile.data.size() - m.offset;
-        }
+        const auto fits = [&](const Texture& x, TextureFormat format, uint32_t size) {
+            bool good = x.format == format && x.width == size && x.height == size && x.mips.size() >= v.mips;
+            for (uint32_t l = 0; good && l < v.mips; ++l) {
+                const MipLevel& m = x.mips[l];
+                good = m.width == size >> l && m.height == m.width && m.size == mipByteSize(format, m.width, m.height) &&
+                       m.offset <= x.data.size() && m.size <= x.data.size() - m.offset;
+            }
+            return good;
+        };
+        ok = ok && fits(tile, v.format, v.pageSize) && (!v.shines || fits(shine, v.shineFormat, v.pageSize / kShinePart));
 
         lock.lock();
         --busy_;
         ++stats_.read;
         Page& state = pages_[page];
         state.busy = false;
-        if (ok) finished_.push_back({page, std::move(tile)});
+        if (ok) finished_.push_back({page, std::move(tile), std::move(shine)});
         else state.failed = true, ++stats_.failed;
         ready_.notify_all();
     }
@@ -566,7 +575,7 @@ void PageStreamer::take(size_t most, std::vector<Upload>& uploads, std::vector<T
             ++stats_.loaded;
             setEntry(f.page, slot, changes);
             const uint32_t side = pools_[p].tilesPerSide, in = slot % (side * side);
-            uploads.push_back({p, slot / (side * side), in % side, in / side, std::move(f.tile)});
+            uploads.push_back({p, slot / (side * side), in % side, in / side, std::move(f.tile), std::move(f.shine)});
         }
     }
     // Also when all of them were of no use any more: the readers wait for room.

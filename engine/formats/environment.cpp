@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <map>
+
+#include "engine/formats/bimage.h"
 
 namespace rage {
 namespace {
@@ -37,7 +40,7 @@ Vec3 readRadius(const DeclNode* edit) {
 
 }  // namespace
 
-bool parseLook(std::string_view text, Look& look, std::vector<std::string>& parents, std::string& error) {
+bool parseLook(std::string_view text, Look& look, std::vector<std::string>& parents, std::string& error, std::string* around) {
     Decl decl;
     parents.clear();
     if (!decl.parse(std::string(text), error)) return false;
@@ -49,6 +52,7 @@ bool parseLook(std::string_view text, Look& look, std::vector<std::string>& pare
     if (!parms) return true;
     for (const DeclNode& p : parms->children) {
         const std::string key = lower(p.key());
+        if (key == "userenvmap" && around && p.tokens.size() > 1) *around = std::string(p.value());
         std::vector<float> v;
         numbers(p, v);
         if (v.empty()) continue;
@@ -61,6 +65,8 @@ bool parseLook(std::string_view text, Look& look, std::vector<std::string>& pare
         else if (key == "fogscale") look.fogDensity = std::max(0.0f, v[0]);
         else if (key == "fogstart") look.fogStart = v[0];
         else if (key == "fogend") look.fogEnd = std::max(0.0f, v[0]);
+        else if (key == "glarescale") look.glare = clampf(v[0], 0, 8);
+        else if (key == "glareprescale") look.glareOfParticles = clampf(v[0], 0, 8);
         else if (key == "cbshadow") g.shadow = all;
         else if (key == "cbmidtone") g.midtone = all;
         else if (key == "cbhighlight") g.highlight = all;
@@ -75,7 +81,7 @@ bool parseLook(std::string_view text, Look& look, std::vector<std::string>& pare
 }
 
 namespace {
-bool loadLook(const GameData& game, const std::string& name, Look& look, int depth) {
+bool loadLook(const GameData& game, const std::string& name, Look& look, std::string* around, int depth) {
     std::vector<uint8_t> bytes;
     std::string error;
     const GameData::Hit hit = depth < 8 ? game.find("env", name) : GameData::Hit();
@@ -85,12 +91,12 @@ bool loadLook(const GameData& game, const std::string& name, Look& look, int dep
     Look own;
     if (!parseLook(text, own, parents, error)) return false;
     for (const std::string& p : parents)
-        if (lower(p) != lower(name)) loadLook(game, p, look, depth + 1);
-    return parseLook(text, look, parents, error);
+        if (lower(p) != lower(name)) loadLook(game, p, look, around, depth + 1);
+    return parseLook(text, look, parents, error, around);
 }
 }  // namespace
 
-bool loadLook(const GameData& game, const std::string& name, Look& look) { return loadLook(game, name, look, 0); }
+bool loadLook(const GameData& game, const std::string& name, Look& look, std::string* around) { return loadLook(game, name, look, around, 0); }
 
 void LevelMood::collect(const LevelEntity& e, const DeclNode* edit) {
     if (e.className == "idWorldspawn") {
@@ -123,18 +129,81 @@ void LevelMood::collect(const LevelEntity& e, const DeclNode* edit) {
     }
     // Others are for one object alone, or throw a picture on the world.
     const std::string_view kind = entityValue(edit, "lightClass");
-    if (!kind.empty() && kind != "LIGHT_DYNAMIC_ONLY") return;
+    if (kind == "LIGHT_BLENDED_ONLY" && entityValue(edit, "lightType") != "LIGHT_SPOT") {
+        Thrown t;
+        t.material = std::string(entityValue(edit, "lightMaterial"));
+        t.layers = e.layers, t.off = entityValue(edit, "startOff") == "true";
+        t.color = {color.x, color.y, color.z, 1};
+        double alpha;
+        if (parseDeclNumber(entityValue(entityField(edit, "lightColor"), "a"), alpha) && std::fabs(alpha) < 100) t.color.w = float(alpha);
+        t.light.name = e.name, t.light.center = at, t.light.extent = readRadius(edit);
+        std::copy(lamp.axis, lamp.axis + 3, t.light.axis);
+        if (!t.material.empty() && t.light.extent.x > 0.5f && t.light.extent.y > 0.5f && t.light.extent.z > 0.5f && isFinite(at)) thrown.push_back(std::move(t));
+        return;
+    }
+    const bool portraits = kind == "LIGHT_PRIVATE_DYNAMIC_ONLY" || kind == "LIGHT_PRIVATE_PRIME";
+    if (!kind.empty() && kind != "LIGHT_DYNAMIC_ONLY" && !portraits) return;
     lamp.center = at, lamp.source = at + to, lamp.color = color;
     lamp.radius = readRadius(edit);
+    if (portraits) {
+        if (entityValue(edit, "startOff") == "true" || !isFinite(at)) return;
+        if (entityValue(edit, "lightType") == "LIGHT_SPOT") {
+            // Its axes are those of the lamp.
+            const DeclNode* spot = entityField(edit, "spotLight");
+            const auto side = [&](const char* key) {
+                const Vec3 v = readVec(entityField(spot, key), {0, 0, 0});
+                return lamp.axis[0] * v.x + lamp.axis[1] * v.y + lamp.axis[2] * v.z;
+            };
+            lamp.spot = true, lamp.source = at, lamp.target = side("lightTarget"), lamp.right = side("lightRight"), lamp.up = side("lightUp");
+            if (!(lengthSq(lamp.target) > 1 && lengthSq(lamp.right) > 1 && lengthSq(lamp.up) > 1)) return;
+        }
+        portrait.push_back(lamp), portraitLayers.push_back(e.layers);
+        return;
+    }
     lamps.push_back(lamp);
     lampLayers.push_back(e.layers);
 }
 
+// Four levels of the surroundings are in use, and the finest of a large picture is left out: hardly anything is that smooth.
+bool loadSurroundings(const GameData& game, const std::string& name, Surroundings& out) {
+    constexpr uint32_t kSize = 64;
+    BImage image;
+    std::vector<uint8_t> bytes, px;
+    std::string error;
+    GameData::Hit hit = game.find("image", normalizeImageName(name));
+    if (!hit) hit = game.findFile(bimagePath(name));
+    if (!hit || !game.read(hit, bytes, error) || !parseBImage(std::move(bytes), image)) return false;
+    if (image.type != BImageType::Cube || image.width != image.height || !image.width || (image.width & (image.width - 1)) || image.width > 4096) return false;
+    out = Surroundings();
+    out.name = name;
+    while (image.width >> out.first > kSize && out.first + 1 < image.levelCount) ++out.first;
+    out.size = image.width >> out.first;
+    if (out.size > kSize) return false;
+    for (uint32_t l = out.first; l < std::min(image.levelCount, 4u) && image.width >> l; ++l) {
+        for (uint32_t face = 0; face < 6; ++face) {
+            const BImageLevel* from = image.find(l, face);
+            const size_t wide = image.width >> l;
+            if (!from || from->width != wide || from->height != wide || !decodeBImage(image, *from, px) || px.size() != wide * wide * 4) return false;
+            out.rgba.insert(out.rgba.end(), px.begin(), px.end());
+        }
+        ++out.mips;
+    }
+    return out.mips > 0;
+}
+
 void applyMood(const GameData& game, const std::string& map, const LevelMood& mood, const EntityFile& entities, const Aabb& playable, Scene& s) {
     Environment& env = s.environment;
+    env.around.clear();
+    std::map<std::string, uint32_t> known;
+    const bool reflects = std::any_of(s.materials.begin(), s.materials.end(), [](const Material& m) { return m.reflects; });
     auto look = [&](const std::string& name) {
         Look l;
-        if (name.empty() || !loadLook(game, name, l)) loadLook(game, "default", l);
+        std::string around;
+        if (name.empty() || !loadLook(game, name, l, &around)) loadLook(game, "default", l, &around);
+        if (!reflects || around.empty()) return l;
+        const auto [it, fresh] = known.try_emplace(around, kNone);
+        if (Surroundings all; fresh && loadSurroundings(game, around, all)) it->second = uint32_t(env.around.size()), env.around.push_back(std::move(all));
+        l.around = it->second;
         return l;
     };
     env.look = look(mood.look);
@@ -177,6 +246,11 @@ void applyMood(const GameData& game, const std::string& map, const LevelMood& mo
         LevelEntity e;
         e.layers = mood.lampLayers[i];
         if (entities.initiallyActive(e)) field->lamps.push_back(mood.lamps[i]);
+    }
+    for (size_t i = 0; i < mood.portrait.size(); ++i) {
+        LevelEntity e;
+        e.layers = mood.portraitLayers[i];
+        if (entities.initiallyActive(e)) field->portrait.push_back(mood.portrait[i]);
     }
     if (mood.hasSun) {
         env.sunDirection = -mood.toSun;

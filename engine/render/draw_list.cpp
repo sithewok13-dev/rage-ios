@@ -38,7 +38,7 @@ void DrawList::build(const Scene& s) {
             const Submesh& u = m.submeshes[k];
             if (!u.indexCount) continue;
             items_.push_back({inst.mesh, k, u.material, i, u.firstIndex, u.indexCount,
-                              transformAabb(inst.transform, u.bounds), mirrored, u.nearDistance, u.drawDistance});
+                              transformAabb(inst.transform, u.bounds), mirrored, u.nearDistance, u.drawDistance, s.materials[u.material].sky});
         }
     }
     auto key = [&](const DrawItem& d) {
@@ -67,7 +67,7 @@ void DrawList::cull(const Mat4& vp, Vec3 eye, VisibleSet& out, float minSize) co
         (i < solidCount_ ? out.solid : out.blended).push_back(i);
     }
     std::sort(out.blended.begin(), out.blended.end(), [&](uint32_t a, uint32_t b) {
-        float da = lengthSq(items_[a].bounds.center() - eye), db = lengthSq(items_[b].bounds.center() - eye);
+        const float da = items_[a].farFrom(eye), db = items_[b].farFrom(eye);
         return da != db ? da > db : a < b;
     });
 }
@@ -151,7 +151,7 @@ void DynamicDraws::cull(const DynamicFrame& f, const Mat4& vp, Vec3 eye) {
 void mergeBlended(const DrawList& list, const VisibleSet& visible, const DynamicDraws* dynamic, Vec3 eye,
                   std::vector<BlendedDraw>& out) {
     out.clear();
-    for (uint32_t i : visible.blended) out.push_back({length(list.items()[i].bounds.center() - eye), false, i});
+    for (uint32_t i : visible.blended) out.push_back({list.items()[i].farFrom(eye), false, i});
     if (!dynamic || dynamic->blended.empty()) return;
     for (uint32_t i = 0; i < dynamic->blended.size(); ++i) out.push_back({dynamic->blended[i].distance, true, i});
     std::stable_sort(out.begin(), out.end(), [](const BlendedDraw& a, const BlendedDraw& b) { return a.distance > b.distance; });

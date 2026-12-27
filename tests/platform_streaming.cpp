@@ -378,6 +378,27 @@ TEST(streamer_goes_on_after_a_leap) {
     CHECK(c.s.stats().waiting == 0);
 }
 
+TEST(pages_come_with_how_they_reflect) {
+    const Scene level = makeTestLevel();
+    PageStreamer s(level, size_t(4) << 20);
+    CHECK(s.pools().size() == 1 && s.pools()[0].shines);
+    PagePool plain = s.pools()[0];
+    plain.shines = false;
+    CHECK(s.pools()[0].bytes() * 16 == plain.bytes() * 17);
+    s.setView(above(9, 7, 2));
+    std::vector<PageStreamer::Upload> uploads;
+    std::vector<PageStreamer::TableChange> changes;
+    size_t pages = 0;
+    while (s.wait()) {
+        s.take(8, uploads, changes);
+        for (const PageStreamer::Upload& u : uploads) {
+            ++pages;
+            CHECK(u.tile.width == 64 && u.shine.width == 64 / kShinePart && u.shine.mips.size() == u.tile.mips.size());
+        }
+    }
+    CHECK(pages > 0 && s.stats().failed == 0);
+}
+
 TEST(streamer_can_be_destroyed_while_busy) {
     for (int i = 0; i < 20; ++i) {
         Client c(floorScene(32, 64), size_t(4) << 20, 3);
@@ -385,6 +406,8 @@ TEST(streamer_can_be_destroyed_while_busy) {
         if (i % 2) c.take(4);
     }
     Scene empty = makeTestLevel();
+    empty.virtualTextures.clear();
+    for (Material& m : empty.materials) m.virtualTexture = kNone;
     PageStreamer s(empty, size_t(4) << 20);
     s.setView(above(0, 0, 1));
     CHECK(!s.wait());

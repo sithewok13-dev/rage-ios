@@ -45,7 +45,8 @@ public:
     // Moves to a view and copies pages in: at most `most`, or everything that the view asks for.
     void update(const PageStreamer::View& view, const std::vector<PagePlan::Dynamic>& dynamic = {}, size_t most = SIZE_MAX);
     void addFeedback();  // reports the pages that sample() wanted since the last call
-    Vec4 sample(const Material& m, Vec2 uv, Vec2 dx, Vec2 dy) const;  // derivatives per pixel
+    // Derivatives per pixel. `shine`: of the second picture, if there is one.
+    Vec4 sample(const Material& m, Vec2 uv, Vec2 dx, Vec2 dy, Vec4* shine = nullptr) const;
     PageStreamer& streamer() { return streamer_; }
 
 private:

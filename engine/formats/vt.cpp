@@ -335,7 +335,8 @@ public:
                AdaptiveCode(12), AdaptiveCode(6), AdaptiveCode(6), AdaptiveCode(12), AdaptiveCode(6), AdaptiveCode(6), AdaptiveCode(7), AdaptiveCode(7),
                AdaptiveCode(12), AdaptiveCode(6), AdaptiveCode(6), AdaptiveCode(12), AdaptiveCode(6), AdaptiveCode(6), AdaptiveCode(7), AdaptiveCode(7)} {}
 
-    bool run(JxrPlane& out) {
+    // `small`: a quarter as wide and high, each sample the mean of 4x4 ones, from the coarser coefficients alone.
+    bool run(JxrPlane& out, bool small) {
         if (!header()) return false;
         if (yuv_) cbpBlockCode_ = AdaptiveCode(9);
         std::memcpy(lpScan_.position, kScanH, 16);
@@ -355,6 +356,15 @@ public:
                 if (!macroblock(x, y) || bad_ || in_.overrun()) return false;
         out.channels = channels_;
         out.yuv444 = yuv_;
+        if (small) {
+            out.samples.clear();
+            for (int c = 0; c < channels_; c++) {
+                for (int i = 0; i < mbW_ * mbH_; i++) inverseLowpass(coef_[c].data() + size_t(i) * 256);
+                for (int y = 0; y < mbH_ * 4; y++)
+                    for (int x = 0; x < mbW_ * 4; x++) out.samples.push_back(*block(c, x, y));
+            }
+            return true;
+        }
         out.samples.resize(size_t(channels_) * mbW_ * mbH_ * 256);
         for (int c = 0; c < channels_; c++) {
             reconstruct(c);
@@ -943,9 +953,9 @@ bool decodeDct(const uint8_t* data, size_t size, DctLayout l, int lumaQuality, i
 
 }  // namespace
 
-bool decodeJxrPlane(const uint8_t* data, size_t size, int width, int height, int overlap, JxrPlane& out) {
+bool decodeJxrPlane(const uint8_t* data, size_t size, int width, int height, int overlap, JxrPlane& out, bool small) {
     if (width <= 0 || height <= 0 || width > 4096 || height > 4096 || (width | height) & 15) return false;
-    return JxrDecoder(data, size, width, height, overlap).run(out);
+    return JxrDecoder(data, size, width, height, overlap).run(out, small);
 }
 
 namespace {
@@ -1084,6 +1094,47 @@ bool decodeVtGloss(const VtPage& page, uint8_t* value) {
     int planes;
     if (!decodePlanes(page, kVtGloss, kVtGlossSize, 1, false, page.quality[4], 0, plane, planes)) return false;
     for (size_t i = 0; i < size_t(kVtGlossSize) * kVtGlossSize; i++) value[i] = clampByte(plane[0][i] + 128);
+    return true;
+}
+
+bool decodeVtShine(const VtPage& page, uint8_t* rgba) {
+    constexpr int kWide = kVtShineSize, kPart = kVtPageSize / kWide, kAll = kPart * kPart;
+    constexpr size_t kTexels = size_t(kWide) * kWide;
+    std::vector<uint8_t> gloss(size_t(kVtGlossSize) * kVtGlossSize);
+    std::vector<int> lean[2], light;
+    for (size_t i = 0; i < kTexels; i++) rgba[i * 4] = rgba[i * 4 + 1] = 128, rgba[i * 4 + 2] = rgba[i * 4 + 3] = 0;
+    if (page.codec == 5) {
+        // The mean of a block is a quarter of its first coefficient. In the middle of a page the overlap filter adds a
+        // factor of 1.207, as described in decodePlanes(). Samples have 3 fraction bits.
+        const auto small = [&](int stream, int channels, JxrPlane& p) {
+            if (!decodeJxrPlane(page.stream(stream), page.streamSize[stream], kVtPageSize, kVtPageSize, 1, p, true) || p.channels > channels) return false;
+            for (int32_t& v : p.samples) v = int(std::clamp<int64_t>((int64_t(v) * 2472 + 32768) >> 16, -512, 511));
+            return true;
+        };
+        JxrPlane p;
+        if (!small(kVtSpecular, 3, p)) return false;
+        // Brightness is what the first plane has, but for a sixth of the second colour plane.
+        for (size_t i = 0; i < kTexels; i++) light.push_back(p.samples[i] + 128 + (p.channels == 3 ? p.samples[i + 2 * kTexels] / 2 : 0));
+        if (*std::max_element(light.begin(), light.end()) <= 2) return true;  // as on many pages: no need to read the rest
+        if (!small(kVtNormal, 2, p) || p.channels != 2) return false;
+        for (int c = 0; c < 2; c++) lean[c].assign(p.samples.begin() + ptrdiff_t(kTexels) * c, p.samples.begin() + ptrdiff_t(kTexels) * (c + 1));
+    } else {
+        std::vector<uint8_t> xy(kVtPagePixels * 2), full(kVtPagePixels * 4);
+        if (!decodeVtSpecular(page, full.data()) || !decodeVtNormal(page, xy.data())) return false;
+        for (int y = 0; y < kWide; y++)
+            for (int x = 0; x < kWide; x++) {
+                int sum[3] = {};
+                for (int k = 0; k < kAll; k++) {
+                    const size_t at = size_t(y * kPart + k / kPart) * kVtPageSize + size_t(x * kPart + k % kPart);
+                    sum[0] += xy[at * 2] - 128, sum[1] += xy[at * 2 + 1] - 128;
+                    sum[2] += (full[at * 4] * 54 + full[at * 4 + 1] * 183 + full[at * 4 + 2] * 19) >> 8;
+                }
+                lean[0].push_back(sum[0] / kAll), lean[1].push_back(sum[1] / kAll), light.push_back(sum[2] / kAll);
+            }
+    }
+    if (!decodeVtGloss(page, gloss.data())) return false;
+    for (size_t i = 0; i < kTexels; i++, rgba += 4)
+        rgba[0] = clampByte(lean[0][i] + 128), rgba[1] = clampByte(lean[1][i] + 128), rgba[2] = gloss[i], rgba[3] = clampByte(light[i]);
     return true;
 }
 

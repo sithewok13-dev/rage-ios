@@ -2042,6 +2042,10 @@ void Game::draw(DynamicFrame& frame) {
     if (!world_) return;
     for (const std::vector<std::string>& layers : assets_.lookLayers)
         frame.areasThere.push_back(layers.empty() || std::any_of(layers.begin(), layers.end(), [&](const std::string& l) { return world_->layerOn(l); }));
+    for (const std::string& name : assets_.thrownLights) {
+        const Entity* const e = world_->find(name);
+        frame.lightsThere.push_back(e && e->present());
+    }
     for (const auto& [id, object] : objects_) {
         const Entity& e = world_->entities()[size_t(id)];
         // There are hundreds of those panels.
