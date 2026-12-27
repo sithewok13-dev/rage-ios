@@ -160,6 +160,18 @@ void SolidWorld::build(BcmModel model) {
         if (Ladder l{b, {}, {}}; findEnds(l)) ladders_.push_back(l);
 }
 
+bool SolidWorld::insideClip(Mover m, Vec3 feet) const {
+    constexpr int kWays = 8;
+    constexpr float kFar = 4000;
+    for (int i = 0; i < kWays; ++i) {
+        const float a = (float(i) + 0.3f) * 2 * kPi / kWays;  // not along the walls, which mostly run straight
+        const Vec3 way{std::cos(a), std::sin(a), 0};
+        RayHit hit;
+        if (!clip(m).raycast(feet + Vec3{0, 0, 40}, way, kFar, &hit) || dot(hit.normal, way) <= 0) return false;
+    }
+    return true;
+}
+
 // One steps onto it from the open side and over its last rung to the nearest floor. The clip around the upper end is no
 // matter: it keeps people from falling down there, and climbing leads through it.
 bool SolidWorld::findEnds(Ladder& l) const {
@@ -681,13 +693,22 @@ LevelSolids::Standing LevelSolids::askew(EntityId entity, bool straight) const {
     return {};
 }
 
+bool LevelSolids::holds(const Aabb& thing, const Aabb& part) {
+    const Vec3 lo = part.min - thing.min, hi = thing.max - part.max;
+    return !(std::min({lo.x, lo.y, lo.z, hi.x, hi.y, hi.z}) < -1);
+}
+
+void LevelSolids::boxesOf(EntityId entity, std::vector<Aabb>& add) const {
+    for (const Item& i : items_)
+        if (i.entity == entity && i.present && i.solid && i.box.valid()) add.push_back(i.box);
+}
+
 EntityId LevelSolids::ownerOf(const Aabb& box) const {
     EntityId best = kNoEntity;
     float least = FLT_MAX;
     for (const Item& i : items_) {
-        if (!i.present || !i.solid || i.entity == kNoEntity || !i.box.valid()) continue;
+        if (!i.present || !i.solid || i.entity == kNoEntity || !i.box.valid() || !holds(i.box, box)) continue;
         const Vec3 lo = box.min - i.box.min, hi = i.box.max - box.max;
-        if (std::min({lo.x, lo.y, lo.z, hi.x, hi.y, hi.z}) < -1) continue;
         if (const float spare = length(lo) + length(hi); spare < least) least = spare, best = i.entity;
     }
     return best;

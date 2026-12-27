@@ -435,6 +435,7 @@ void Game::stepStory(const GameInput& in) {
     if (Vec3 by; car_ && solids_->lifts(car_->vehicle.middle(), by)) car_->vehicle.shift(by);
     if (outSearch_.state() == WayOutSearch::State::Searching) outSearch_.step(assets_.solids.model(), assets_.nav);
     const bool looks = ticks_ % 30 == 1;
+    seekRounds();
     if (looks) findCar(), findWay(), stepParked();
     // Where to put it if it stands in something is known before he gets in.
     if (car_ && (driving() ? carWedged_ : length(car_->vehicle.position() - motion_.feet) < kToCar)) {
@@ -737,7 +738,7 @@ void Game::findWay() {
         for (const EntityId id : blockers_) still.push_back(solids_->boxOf(id));
         std::set<EntityId> of;
         const std::vector<FloorWay::Shut> lifts = liftsAbove(of);
-        for (std::vector<Aabb>* boxes : {&now, &still}) boxes->erase(std::remove_if(boxes->begin(), boxes->end(), [&](const Aabb& b) { return aroundMovingLift(b) || of.count(solids_->ownerOf(b)); }), boxes->end());
+        for (std::vector<Aabb>* boxes : {&now, &still}) boxes->erase(std::remove_if(boxes->begin(), boxes->end(), [&](const Aabb& b) { return aroundMovingLift(b) || (!of.empty() && of.count(solids_->ownerOf(b))); }), boxes->end());
         wholeGates(now, still);
         std::vector<Aabb> closed = staysShut_.look(now, still, wayTo_, motion_.feet, 0.5f);
         // What only opens from the other side is closed before anybody has stood there.
@@ -947,19 +948,22 @@ void Game::findWay() {
 // A gate may be made of many slats, and the way leads now through these and now through those. What belongs to the same
 // thing, or is moved by the same function of the script, is closed as one.
 void Game::wholeGates(std::vector<Aabb>& closed, const std::vector<Aabb>& all) const {
-    std::set<EntityId> owners;
+    std::set<EntityId> owners, looked;
     std::set<std::string> functions;
     const auto& known = openers_.functions();
     for (const Aabb& b : closed)
         // Only what opens at all: a large piece of a building has dozens of parts, and most of them are in nobody's way.
-        if (const Entity* e = world_->get(solids_->ownerOf(b)); e && !owners.count(e->id) && (e->className == "idMover" || openers_.scripted(*world_, *e) || openerOf(*e) != kNoEntity) && owners.insert(e->id).second)
+        if (const Entity* e = world_->get(solids_->ownerOf(b)); e && looked.insert(e->id).second && (e->className == "idMover" || openers_.scripted(*world_, *e) || openerOf(*e) != kNoEntity) && owners.insert(e->id).second)
             if (const auto f = known.find(lowerName(e->name)); f != known.end()) functions.insert(f->second.begin(), f->second.end());
     if (owners.empty()) return;
     for (const auto& [name, by] : known)
         if (!functions.empty() && std::any_of(by.begin(), by.end(), [&](const std::string& f) { return functions.count(f) > 0; }))
             if (const Entity* e = world_->find(name)) owners.insert(e->id);
+    // Whose each one is takes a while to find out, and most are nowhere near these.
+    std::vector<Aabb> theirs;
+    for (const EntityId id : owners) solids_->boxesOf(id, theirs);
     for (const Aabb& b : all)
-        if (owners.count(solids_->ownerOf(b)) && std::none_of(closed.begin(), closed.end(), [&](const Aabb& c) { return lengthSq(c.min - b.min) + lengthSq(c.max - b.max) < 1; })) closed.push_back(b);
+        if (std::any_of(theirs.begin(), theirs.end(), [&](const Aabb& t) { return LevelSolids::holds(t, b); }) && owners.count(solids_->ownerOf(b)) && std::none_of(closed.begin(), closed.end(), [&](const Aabb& c) { return lengthSq(c.min - b.min) + lengthSq(c.max - b.max) < 1; })) closed.push_back(b);
 }
 
 // The switch of a lift near here that brings one there, whether it has to be called first or not, if that takes less than

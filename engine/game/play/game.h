@@ -622,6 +622,8 @@ private:
     bool throughWall(const std::vector<Vec3>& line);
     bool walksUpTo(Vec3 there, float& far);
     EntityId lastRounds(const Entity& target);  // to shoot that with, if there is nothing else; see last_rounds.cpp
+    void seekRounds();                          // one look per step
+    void lineUpRounds();
     std::optional<Vec3> viewOf(const Entity& core);  // the nearest place to go to where coreInView holds
     const Entity* openerOnTheWay(const Entity** which = nullptr, bool any = false) const;  // of a closed gate close by, on the way that is planned now; also a trigger, or somebody who has to die
     void wholeGates(std::vector<Aabb>& closed, const std::vector<Aabb>& all) const;
@@ -865,7 +867,19 @@ private:
     EntityId wayKey_ = kNoEntity, wayKeyFor_ = kNoEntity;  // to be fetched first, and what for
     EntityId leverOnTheWay(std::optional<Vec3>& onto) const;
     std::optional<Vec3> wayOnto_;
+    bool insideClip_ = false;  // see SolidWorld::insideClip
     EntityId lastRounds_ = kNoEntity;
+    // The search for them: each thing that lies about costs a way through the level, too much for all of them in one step.
+    struct RoundsSought {
+        EntityId target = kNoEntity;
+        std::vector<std::string> fit;
+        int round = -1;  // -1: whether a blow does it
+        std::vector<std::pair<float, EntityId>> left;  // the nearest last
+        EntityId best = kNoEntity;
+        float least = 1e30f;
+        bool over = true;
+        double since = 0, asked = 0;  // that it is over; that they were last wanted
+    } sought_;
     EntityId viewFor_ = kNoEntity;  // see viewOf
     uint64_t viewSince_ = 0;
     std::optional<Vec3> viewFrom_;
