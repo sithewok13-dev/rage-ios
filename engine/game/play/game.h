@@ -590,6 +590,7 @@ private:
     bool onFootHere() const;  // on a trip without vehicles
     void fetchCar(bool anyway = false);  // to the road near who wakes up on foot far away from it, or cannot get to it
     void missCar();                      // watches for the latter
+    bool carInPit() const;
     bool foughtHere() const;
     void readyCar(bool turn);  // sees to it that one can drive off from where it is; `turn`: the way to go is ahead
     void enterCar();
@@ -780,6 +781,7 @@ private:
         Vec3 at;             // where it ended
         float top = 0;       // of the way down
         float tried = 0;     // seconds of wanting to get away
+        float stays = 0;     // the same, without a fall
         bool known = false;  // `from`: after loading nobody knows
         bool asks = false;
         PitSearch pit;       // whether something leads out of there, for a few steps
@@ -787,6 +789,7 @@ private:
     bool begins_ = false;
     void stepFall(float wish);
     bool caught() const;
+    bool onwards(Aabb pit);
     bool nothingHelps(Aabb pit, float around) const;  // that can be used, climbed or moved
     // Whoever has got into a gap that he does not get out of again is put beside it.
     struct Wedged {

@@ -867,6 +867,44 @@ TEST(who_falls_where_nothing_leads_out_is_put_back_up) {
     }
 }
 
+// Somebody who came down after him is no way out, and what might have been one is asked about again once it is gone.
+TEST(who_is_down_there_with_an_enemy_is_put_back_up_too) {
+    for (const bool enemy : {true, false}) {
+        Rig r;
+        r.assets.solids.build(boxes({{{-2000, -2000, -20}, {500, 2000, 0}}, {{800, -2000, -20}, {3000, 2000, 0}}, {{500, 150, -20}, {800, 2000, 0}}, {{500, -2000, -20}, {800, -150, 0}},
+                                     {{400, -300, -420}, {900, 300, -400}}, {{480, -170, -400}, {500, 170, -20}}, {{800, -170, -400}, {820, 170, -20}}, {{480, 150, -400}, {820, 170, -20}}, {{480, -170, -400}, {820, -150, -20}}}));
+        CHECK(r.start(enemy ? entity("guy", "idAI2", at(740, 100, -400) + facing(-1, 0) + "health = 100000; ") : entity("box", "idMover", at(650, 100, -390) + "clipModelInfo = { clipModelName = \"test/crate\"; }")));
+        r.run(3);
+        r.game->placePlayer({460, 0, 1}, 0);
+        r.run(2, forward());
+        CHECK(r.game->playerFeet().z < -390);
+        for (int i = 0; i < 120 && !r.logged("nothing leads out of there"); ++i) r.run(0.1, forward());
+        CHECK(r.logged("nothing leads out of there") == int(enemy));
+        if (enemy) continue;
+        r.game->world().setHidden(r.game->world().find("box")->id, true);
+        for (int i = 0; i < 400 && !r.logged("nothing leads out of there"); ++i) r.run(0.1, forward());
+        CHECK(r.logged("nothing leads out of there") == 1 && r.game->playerFeet().z > -10);
+    }
+}
+
+// He may also have come down there without a fall, by a slope say: then it takes a minute until he is helped.
+TEST(who_got_down_without_a_fall_is_put_back_up_later) {
+    for (const bool closed : {true, false}) {
+        Rig r;
+        std::vector<Box> all{{{-2000, -2000, -20}, {500, 2000, 0}}, {{800, -2000, -20}, {3000, 2000, 0}}, {{500, 150, -20}, {800, 2000, 0}}, {{500, -2000, -20}, {800, -150, 0}},
+                             {{400, -300, -420}, {900, 300, -400}}, {{480, -170, -400}, {500, 170, -20}}, {{480, 150, -400}, {820, 170, -20}}, {{480, -170, -400}, {820, -150, -20}}};
+        if (closed) all.push_back({{800, -170, -400}, {820, 170, -20}});
+        r.assets.solids.build(boxes(all));
+        CHECK(r.start(entity("start", "idPlayerStart", at(-300, 0, 1))));
+        r.run(3);
+        r.game->placePlayer({650, 0, -399}, closed ? 0 : kPi);
+        r.run(40, forward());
+        CHECK(r.game->playerFeet().z < -390 && r.logged("nothing leads out of there") == 0);
+        for (int i = 0; i < 600 && !r.logged("nothing leads out of there"); ++i) r.run(0.1, forward());
+        CHECK((r.game->playerFeet().z > -10) == closed && r.logged("nothing leads out of there") == int(closed));
+    }
+}
+
 // A gap in the floor, too deep to jump out of and hardly wider than the player.
 TEST(who_gets_into_a_gap_and_not_out_again_is_put_beside_it) {
     for (const bool lever : {false, true}) {

@@ -98,6 +98,7 @@ constexpr double kStaysOff = 10;         // unless it has been out for so many s
 constexpr float kDetour = 1.15f;          // the known way is so much longer: is there nothing between him and the goal?
 constexpr float kNoDrive = 2500;          // nor to one that is closer in a straight line, however the road winds
 constexpr float kRolls = 30;                 // a vehicle that moves so fast does not lie there
+constexpr float kPitDeep = 400;              // so far below the top of what kills in a pit nobody gets to it
 constexpr float kHitLately = 5;              // seconds
 constexpr float kNoCamp = 1200;              // from where somebody hostile stands, for a vehicle that is brought
 constexpr float kCarFar = 4000, kCarNear = 1500;  // from the player: the vehicle left behind, and one that waits here
@@ -1975,8 +1976,23 @@ bool Game::foughtHere() const {
     });
 }
 
+// It rolled into a pit that kills whoever climbs or jumps after it: well below the top of what does that, and in the open.
+bool Game::carInPit() const {
+    const Vehicle& v = car_->vehicle;
+    if (length(v.velocity()) > kRolls) return false;
+    const Vec3 at = v.position();
+    return std::any_of(world_->entities().begin(), world_->entities().end(), [&](const Entity& e) {
+        if (!e.present() || e.className != "idTrigger_Hurt" || !e.clipBounds.valid() || !e.fields.boolean("playerCanActivate", true)) return false;
+        const Vec3 &lo = e.clipBounds.min, &hi = e.clipBounds.max;
+        if (at.x < lo.x || at.x > hi.x || at.y < lo.y || at.y > hi.y || at.z > hi.z - kPitDeep) return false;
+        TraceHit hit;
+        return at.z > lo.z || !solids_->trace(at + Vec3{0, 0, 100}, {at.x, at.y, lo.z}, kContentsSolid, hit);
+    });
+}
+
 void Game::missCar() {
     if (!wayToCar_ || !car_) return noCar_.drop(), void(missed_ = 0);
+    if (playerAlive() && carInPit()) return fetchCar(true);
     const Vehicle& v = car_->vehicle;
     if (v.canEnter(motion_.feet) || v.canTurnOver(motion_.feet)) return noCar_.drop(), void(missed_ = 0);
     if (length(v.velocity()) > kRolls) return noCar_.drop();
