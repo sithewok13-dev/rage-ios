@@ -1,5 +1,6 @@
 #include "engine/game/play/part.h"
 #include "engine/game/play/way_out.h"
+#include "engine/game/play/zipline.h"
 #include "engine/game/town/town_part.h"
 
 #include "engine/game/world/entities.h"
@@ -103,7 +104,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = staysFrom_ = 0;
-    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = kNoEntity, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {};
+    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = kNoEntity, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear();
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed);
@@ -152,11 +153,8 @@ bool Game::start(const GameOptions& options, std::string& error) {
     solids_ = std::make_unique<LevelSolids>(assets_.solids);
     floorWay_ = {};
     solids_->collect(*world_, assets_.shapes);
-    // What was put up to keep the player at a fight, and nothing takes away again, does not outlast the visit: in the
-    // second Dead City the way of the next visit leads through there.
     if (w.state && !w.resume)
-        for (const Entity& e : world_->entities())
-            if (e.className == "idDynamicEntity" && e.present() && e.fields.boolean("flags.hide") && solids_->onlyBars(e.id)) world_->setHidden(e.id, true);
+        for (EntityId id : solids_->leftStanding(*world_)) world_->setHidden(id, true);
 
     // The player.
     const Field* def = assets_.decls->find("entitydef", "player");
@@ -1380,12 +1378,11 @@ void Game::handle(const Event& e) {
     case Event::Type::CinematicStarted: startFilm(e.entity, e.text); break;
     case Event::Type::ZiplineUsed:
         if (e.other == world_->player() && self && ride_.empty()) {
-            const Entity* path = world_->find(self->fields.text("ziplinePathParams.travelPath"));
-            if (!path) break;
-            for (const Field* p : path->fields.list("controlPoints"))
-                ride_.push_back(Vec3{float(p->number("x")), float(p->number("y")), float(p->number("z"))} - Vec3{0, 0, standEye_ + 8});
+            // Along the cable that is drawn. One lets go some way before the end, which may well hang beyond the edge.
+            const Zipline line = readZipline(self->fields, [&](const std::string& name) -> const Entity* { return world_->find(name); });
+            ride_ = line.ride(standEye_);
             if (ride_.empty()) break;
-            letGo(float(self->fields.number("ziplinePathParams.endDist")));
+            letGo(line);
             rideOn_ = e.entity;
             rideSpeed_ = 60;
             sound(self->fields.text("ziplineSounds.sndAttach"), playerEye());
@@ -1398,24 +1395,12 @@ void Game::handle(const Event& e) {
 
 // One lets go some way before the end of a zipline, which may well hang beyond the edge; but not right before a railing
 // if there is floor behind it.
-void Game::letGo(float before) {
+void Game::letGo(Zipline line) {
     constexpr float kBetween = 15, kDrop = 300, kOnwards = 60;
     const Traces trace = [this](Vec3 a, Vec3 b, TraceHit& hit) { return solids_->trace(a, b, kContentsSolid | kContentsPlayerClip, hit); };
-    const auto shorter = [&](float left) {
-        std::vector<Vec3> way = ride_;
-        while (left > 0 && way.size() > 1) {
-            const Vec3 d = way.back() - way[way.size() - 2];
-            const float l = length(d);
-            if (l > left) way.back() -= d * (left / l);
-            else way.pop_back();
-            left -= l;
-        }
-        return way;
-    };
-    const std::vector<Vec3> usual = shorter(before);
-    for (float left = before; left >= 0; left -= kBetween) {
-        const std::vector<Vec3> way = shorter(left);
-        if (way.size() < 2) break;
+    for (; line.endsBefore >= 0; line.endsBefore -= kBetween) {
+        const std::vector<Vec3> way = line.ride(standEye_);
+        if (way.size() < 2) return;
         const Vec3 d = way.back() - way[way.size() - 2], at = way.back();
         const float l = length(Vec3{d.x, d.y, 0});
         TraceHit floor;
@@ -1425,7 +1410,6 @@ void Game::letGo(float before) {
         ride_ = way;
         return;
     }
-    ride_ = usual;
 }
 
 // ---- Cinematics. What they show cannot be played yet, so the picture goes black, the level runs on at high speed
@@ -1619,7 +1603,7 @@ HudState Game::hud() const {
     if (people_) {
         Subtitle s = people_->subtitle();
         h.speaker = std::move(s.speaker), h.subtitle = std::move(s.text);
-        if (const JobOffer* o = director_ ? nullptr : people_->offer()) h.offer = true, h.offerTitle = o->title, h.offerText = o->summary, h.offerGiver = o->giver;
+        if (const JobOffer* o = director_ ? nullptr : people_->offer()) h.offer = true, h.offerTitle = o->title, h.offerText = lacking(o->job) + (lacking(o->job).empty() || o->summary.empty() ? "" : "\n\n") + o->summary, h.offerGiver = o->giver;
     }
     if (h.film = director_ || film_.running; director_)
         if (const std::string key = director_->subtitle(); !key.empty()) h.speaker.clear(), h.subtitle = assets_.strings.get(key);
@@ -1646,6 +1630,8 @@ HudState Game::hud() const {
 void Game::draw(DynamicFrame& frame) {
     frame.clear();
     if (!world_) return;
+    for (const std::vector<std::string>& layers : assets_.lookLayers)
+        frame.areasThere.push_back(layers.empty() || std::any_of(layers.begin(), layers.end(), [&](const std::string& l) { return world_->layerOn(l); }));
     for (const auto& [id, object] : objects_) {
         const Entity& e = world_->entities()[size_t(id)];
         // There are hundreds of those panels.
@@ -1749,6 +1735,13 @@ void Game::draw(DynamicFrame& frame) {
     skinningPalette(held_->model.skeleton, joints_, palette_);
     frame.pose(frame.add(held_->mesh, held, DynamicFrame::ViewModel), palette_.data(), palette_.size());
     const WeaponDef& gun = gun_.def();
+    if (!gun.casing.empty())
+        // One with two barrels throws them out on both sides in turn. They leave against the tag's own x.
+        for (const char* name : {"shelleject_left", "shelleject_right"})
+            if (const JointTag* t = held_->model.def.tag("_info", name); t && (*(name + 11) == 'l' || shots_ % 2)) {
+                const Mat4 there = held * toMat4(toMatrix(tagTransform(*t, held_->model.skeleton, joints_)));
+                ejector_.at = look.toLocal(transformPoint(there, {}) - v.eye), ejector_.way = look.toLocal(normalize(transformPoint(there, {-1, 0, 0}) - transformPoint(there, {}), look.y));
+            }
     const auto listed = [](const std::vector<std::string>& names, const std::string& n) { return std::find(names.begin(), names.end(), n) != names.end(); };
     const bool loaded = gun_.clip() > 0 || (gun_.reloading() && gun_.reserve() > 0);
     for (const CharacterModel::Piece& p : held_->pieces)

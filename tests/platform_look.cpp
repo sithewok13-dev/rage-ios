@@ -120,6 +120,13 @@ TEST(the_smallest_area_decides_and_changes_take_time) {
     CHECK(areaAt(env, {200, 0, 0}) == nullptr);
     CHECK(areaAt(env, {50, 0, 0}) == &env.areas[0]);
     CHECK(areaAt(env, {13, 0, 0}) == &env.areas[1]);  // a corner of the turned box
+    env.areas[1].there = false;
+    CHECK(areaAt(env, {13, 0, 0}) == &env.areas[0]);
+    DynamicFrame now;
+    CHECK(areaAt(env, {13, 0, 0}, &now) == &env.areas[0]);
+    now.areasThere = {0, 1};
+    CHECK(areaAt(env, {13, 0, 0}, &now) == &env.areas[1] && areaAt(env, {50, 0, 0}, &now) == nullptr);
+    env.areas[1].there = true;
     LookBlend b;
     CHECK(b.update(env, {200, 0, 0}, 5).exposure == 1);
     float last = 1;

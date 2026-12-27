@@ -131,6 +131,8 @@ public:
     void raceOver(const std::string& race, int place, World* world = nullptr);
     std::vector<Notice> takeNotices() { return std::exchange(notices_, {}); }
     Objective objective(World& world);
+    std::set<std::string> levelsOf(const std::string& job) const;  // that it is about, as map() names them
+    bool onlyHere(const World& world, const std::string& job);  // whether that job is about this level and no other
     double playSeconds() const { return playSeconds_; }
 
     // Anything that other parts of the game want in the save, by a name of their own: the player's health and

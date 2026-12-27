@@ -338,6 +338,28 @@ void LevelSolids::lay(Item& i) {
 }
 
 namespace {
+
+// The same for anything that lies there, whatever it is, so more has to be right: from above it is mostly a slope that one can walk up, from the floor to no
+// more than a man's height.
+bool isLowRamp(const SolidShape& shape, Vec3 origin, const Axis& axis, const Aabb& box) {
+    constexpr int kEach = 7;
+    constexpr float kLowest = 30, kHighest = 100, kNarrowest = 45, kFoot = 22;
+    const Vec3 size = box.max - box.min;
+    if (size.z < kLowest || size.z > kHighest || std::min(size.x, size.y) < kNarrowest) return false;
+    int slopes = 0, hits = 0;
+    float least = box.max.z;
+    for (int x = 0; x < kEach; ++x)
+        for (int y = 0; y < kEach; ++y) {
+            const Vec3 from{box.min.x + size.x * (float(x) + 0.5f) / kEach, box.min.y + size.y * (float(y) + 0.5f) / kEach, box.max.z + 4};
+            RayHit hit;
+            if (!shape.stops(Mover::Player).raycast(axis.toLocal(from - origin), axis.toLocal({0, 0, -1}), size.z + 8, &hit)) continue;
+            const float up = std::fabs(axis.toWorld(hit.normal).z);
+            ++hits, slopes += up > 0.7f && up < 0.985f;
+            least = std::min(least, from.z - hit.distance);
+        }
+    return hits * 4 >= kEach * kEach * 3 && slopes * 5 >= hits * 3 && least < box.min.z + kFoot;
+}
+
 // Planks up to a wall and the like: from above one mostly comes upon a slope that can be walked on.
 bool isRamp(const SolidShape& shape, const Axis& axis) {
     constexpr int kSamples = 8;
@@ -362,10 +384,18 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
     items_.clear(), stands_.clear(), standing_.clear();
     listed_ = false;
     std::map<std::string, std::shared_ptr<const SolidShape>> known;
+    constexpr float kOverRamp = 14;
+    std::vector<Aabb> ramps;
+    const auto onFloor = [&](const Aabb& box) {
+        const Vec3 above{box.center().x, box.center().y, box.min.z + 24};
+        return world_.solid().raycast(above, {0, 0, -1}, 60);
+    };
     for (const Entity& e : level.entities()) {
         const bool door = e.className == "idDoor_Parametric", mover = e.className == "idMover";
         const bool obstacle = e.className == "idAASObstacle";  // only for path finding
-        const bool still = e.className == "idStaticEntity";    // those that are entities are not in the level's own shape
+        // Those that are entities are not in the level's own shape. So is a board that leans somewhere: one walks up it.
+        const bool ramp = e.className == "idDynamicEntity" && e.axis.z.z > 0.7f && e.axis.z.z < 0.97f;
+        const bool still = e.className == "idStaticEntity" || ramp;
         const bool breaks = e.className == "idProp_Breakable" || e.className == "idBreakable";
         if (breaks && e.active && e.target && e.fields.text("clipModelInfo.type") != "CLIPMODEL_NONE") {
             // Not what cannot be seen: the kind of model that falls to pieces is not read yet.
@@ -403,9 +433,32 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
         i.moves = mover, i.still = ground;
         i.pushes = mover && !e.fields.boolean("noPush", true);
         place(i, e);
+        if (!door && !obstacle && !still && isLowRamp(*i.shape, i.origin, i.axis, i.box) && onFloor(i.box)) {
+            ramps.push_back(i.box);
+            if (!ground) i.deck = true, i.blocksPaths = false;
+        }
         items_.push_back(std::move(i));
     }
+    // And the rubble that a ramp was laid over.
+    for (Item& i : items_)
+        for (const Aabb& r : ramps)
+            if (i.blocksPaths && i.solid && i.box.max.z < r.max.z + kOverRamp && i.box.min.x > r.min.x - kOverRamp * 2 && i.box.min.y > r.min.y - kOverRamp * 2 && i.box.max.x < r.max.x + kOverRamp * 2 && i.box.max.y < r.max.y + kOverRamp * 2 && i.box.max.z > r.min.z)
+                i.deck = true, i.blocksPaths = false;
     follow(level);
+}
+
+std::vector<EntityId> LevelSolids::leftStanding(const World& level) const {
+    std::vector<EntityId> out;
+    for (const Item& i : items_) {
+        if (i.piece || i.entity < 0 || size_t(i.entity) >= level.entities().size()) continue;
+        const Entity* const e = &level.entities()[size_t(i.entity)];
+        if (!e->present() || e->className != "idDynamicEntity" || !e->fields.boolean("flags.hide")) continue;
+        uint32_t stops = 0;
+        for (const BcmChunk& c : i.shape->model.chunks)
+            for (const BcmMaterial& m : c.materials) stops |= m.contents;
+        if ((stops & kContentsPlayerClip) && !(stops & (kContentsSolid | kContentsOpaque | kContentsShotClip))) out.push_back(e->id);
+    }
+    return out;
 }
 
 size_t LevelSolids::addPiece(EntityId entity, std::shared_ptr<const SolidShape> shape, bool blocksPaths) {
@@ -620,16 +673,6 @@ Aabb LevelSolids::boxOf(EntityId entity) const {
     for (const Item& i : items_)
         if (i.entity == entity && i.solid) return i.box;
     return {};
-}
-
-bool LevelSolids::onlyBars(EntityId entity) const {
-    bool any = false;
-    for (const Item& i : items_)
-        if (i.entity == entity && i.shape) {
-            if (i.shape->model.contents & kContentsSolid) return false;
-            any = any || i.solid;
-        }
-    return any;
 }
 
 LevelSolids::Standing LevelSolids::askew(EntityId entity, bool straight) const {

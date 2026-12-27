@@ -103,6 +103,29 @@ TEST(what_he_said_by_himself_is_not_said_again) {
     CHECK(h.said.size() == 1 && h.said[0].find("elizabeth") != std::string::npos);
 }
 
+TEST(whoever_never_heard_of_the_next_errand_hears_of_it) {
+    for (const bool heard : {false, true}) {
+        Rig r;
+        jobs(r);
+        r.files["job/jobs/wasteland1/wellspring/hidden/canretrievedata"] = "{ edit = { } }";
+        std::string level = kLevel;
+        level.replace(level.find("afterRescueMarshallTrigger"), 26, "afterRecoverIdDrive");
+        CHECK(r.load(level, {}, kTown));
+        r.world.spawnPlayer();
+        r.world.jobs().setState(kDrive, JobState::Completed, "wellspring");
+        if (heard) r.world.jobs().setState("jobs/wasteland1/wellspring/hidden/canretrievedata", JobState::Accepted, "wellspring");
+        const std::vector<uint8_t> state = r.world.saveState();
+        WorldOptions o;
+        o.state = &state, o.resume = true;
+        CHECK(r.load(level, o, kTown));
+        r.world.jobs().setState(kDrive, JobState::Completed, "wellspring");
+        Host h{r, {}, kNoEntity, 0};
+        r.put(0, 300);
+        h.run(4);
+        CHECK(h.said.empty() == heard);
+    }
+}
+
 TEST(a_talk_without_people_or_a_place_does_no_harm) {
     Rig r;
     jobs(r);

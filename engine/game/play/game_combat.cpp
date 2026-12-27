@@ -15,6 +15,8 @@ constexpr float kShockFor = 1.8f;       // seconds; the data only says that it s
 constexpr float kQuietNoise = 220;      // of a silenced weapon
 constexpr float kBlowAngle = 0.6f;      // half of the angle in front in which blows find someone
 constexpr float kSearchReach = 100;
+constexpr float kFistsRest = 3;          // seconds without need until bare fists come down
+constexpr float kRestLower = 0.4f;
 constexpr const char* kPistol = "weapon/pistol";
 constexpr const char* kFists = "weapon/fists";
 constexpr const char* kHandsModel = "player/fp_hands.md6";
@@ -106,6 +108,14 @@ void Game::equip(const std::string& name) {
     gun_ = Gun();
     gun_.equip(def, w && !def.melee ? w->clip : 0, def.melee ? 0 : inventory_.count(def.ammo), times);
     if (w) w->ammo = lowerName(def.ammo);
+    // The game has a clip of bare hands that hang down, beside that of raised ones, but no name for it.
+    restClip_ = nullptr;
+    if (hands_ && assets_.anims && sameName(def.name, kFists)) {
+        restClip_ = assets_.anims(hands_->model.def, def.hands + "rest", 0);
+        const auto idle = assets_.anims(hands_->model.def, def.hands + handsAlias("idle"), 0);
+        if (const size_t at = idle ? idle->name().rfind("/idle.") : std::string::npos; !restClip_ && at != std::string::npos)
+            restClip_ = assets_.anims(hands_->model.def, idle->name().substr(0, at) + "/rest" + idle->name().substr(at + 5), 0);
+    }
     handsAlias_.clear();
     playHands("bringup", false);
     if (ticks_ > 0) gun_.busy(0.8f * seconds("bringup", 0.3f));
@@ -347,8 +357,12 @@ void Game::lowerHands(const GameInput& in) {
     // A moment longer, so that they do not go up and down between two people.
     friendFor_ = e && e->present() ? 1.2f : std::max(0.0f, friendFor_ - kStep);
     readyFor_ = in.fire || in.aim || in.reload || in.melee || in.throwItem || in.nextWeapon || in.previousWeapon || in.weapon >= 0 || fight ? 2 : std::max(0.0f, readyFor_ - kStep);
-    const bool low = friendFor_ > 0 && readyFor_ <= 0;
-    lowered_ = clampf(lowered_ + (low ? kStep / 0.35f : -kStep / 0.2f), 0, 1);
+    // Bare fists are only up when there is something to do for them.
+    const bool fists = sameName(gun_.def().name, kFists), busy = readyFor_ >= 2 || throwFor_ > 0 || blowFor_ > 0 || !switchTo_.empty();
+    quietFor_ = fists && !busy ? std::min(quietFor_ + kStep, kFistsRest) : 0;
+    // Hanging down they need to sink only a little to be out of the picture.
+    const float to = friendFor_ > 0 && readyFor_ <= 0 ? 1.0f : quietFor_ < kFistsRest ? 0.0f : restClip_ ? kRestLower : 1.0f;
+    lowered_ = lowered_ < to ? std::min(to, lowered_ + kStep / 0.35f) : std::max(to, lowered_ - kStep / 0.2f);
 }
 
 void Game::useWeapons(const GameInput& in) {
@@ -518,7 +532,7 @@ void Game::hit() {
         who->hitBy(eye, eye + d * (w.blow.reach + 40), body);
         const Vec3 at = body.box ? lerp(eye, eye + d * (w.blow.reach + 40), body.fraction) : who->chest();
         sound(w.blow.hitSound, at);
-        strikeBody(*who, body.box, w.blow.damage, at, d, world_->player());
+        strikeBody(*who, body.box, w.blow.damage, at, d, world_->player(), w.blow.harm);
         spatter(w.blow.damageDecl, w.blow.damage, length(at - eye));
         return;
     }
@@ -615,6 +629,7 @@ void Game::fireGun() {
     const float spread = gun_.spread(crouching_, length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed);
     kick_ += (w.recoilPitch + radians(w.pellets > 1 ? 4.0f : w.automatic ? 0.5f : 0.9f) * upgraded_.kick) * (w.scoped ? 1 - 0.7f * gun_.zoom() : 1);
     muzzleFlash_ = 1, ++shots_;
+    if (w.automatic) throwOwnCase();
     sound(gun_.clip() == 0 && !w.lastShotSound.empty() ? w.lastShotSound : w.shotSound, eye, uint64_t(world_->player()));
     if (gun_.firstShot()) {
         const std::string alias = gun_.zoom() > 0.5f && handsHave("zoomshoot") ? "zoomshoot" : "shoot";
@@ -643,6 +658,10 @@ void Game::fireGun() {
     } else if (w.boltAction) {
         tracer(side + dir * 40, end, {0.9f, 0.9f, 0.95f, 0.35f}, 1.2f);
     }
+}
+
+void Game::shotWent(Vec3 from, Vec3 to) {
+    for (const auto& p : parts_) p->shot(*this, from, to);
 }
 
 Vec3 Game::fireRays(const WeaponDef& w, Vec3 eye, Vec3 dir, float spread) {
@@ -681,6 +700,7 @@ Vec3 Game::fireRays(const WeaponDef& w, Vec3 eye, Vec3 dir, float spread) {
         if (part && ((who && body.fraction <= along) || (what && met.fraction <= along))) part = nullptr;
         if (what && (part || (who && body.fraction < met.fraction))) what = nullptr;
         const Vec3 at = lerp(eye, stop, part ? along : what ? met.fraction : who ? body.fraction : 1);
+        shotWent(eye, at);
         if (n == 0) first = at;
         if (part) {
             part->struck(*this, at, way, w.damage * damageAt(w, length(at - eye)), world_->player());
@@ -827,6 +847,7 @@ void Game::strikeTarget(Target& what, const Harm& full, Vec3 at, Vec3 direction,
 
 // From somebody who was hit that close. How much makes a small or a large splash is a guess.
 void Game::spatter(const std::string& how, float damage, float distance) {
+    if (std::exchange(tore_, false)) return senses_.splash(how, Senses::Splash::Gib, distance);
     senses_.splash(how, damage > 80 ? Senses::Splash::Large : damage > 30 ? Senses::Splash::Medium : Senses::Splash::Small, distance);
 }
 
@@ -855,6 +876,11 @@ void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, V
     world_->damage(who.entity(), damage, by);
     if (const Entity* e = world_->get(who.entity()); alive && e && e->actor && e->actor->dead) slain(who, where, by, unaware);
     harmKinds_ = kHarmHealth;
+    if (const Entity* e = world_->get(who.entity()); tears_ && !who.dead() && e && e->actor && e->actor->dead) {
+        // What armour is on keeps its limb, but no explosion minds it.
+        const uint32_t tears = stopped ? kinds & ~uint32_t(kHarmDismembers | kHarmBeheads) : kinds;
+        for (const auto& p : parts_) tore_ |= p->slain(*this, who, where, damage, at, direction, tears);
+    }
 }
 
 void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
@@ -1016,6 +1042,11 @@ void Game::animateHands(float dt) {
     const bool aim = gun_.zoom() > 0;
     handsPlayer_.update(dt);
     heldPlayer_.update(dt);
+    // The others throw it out when their animation has come to that; one of an automatic gun goes on for many shots.
+    if (held_ && heldPlayer_.clip() && !gun_.def().casing.empty() && !gun_.def().automatic)
+        if (const AnimEvents* list = held_->model.def.eventsOf(heldPlayer_.clip()->name()))
+            for (const AnimEvent* e : eventsBetween(*list, heldPlayer_.previousFrame(), heldPlayer_.frame()))
+                if (e->type == "ae_ejectShell") throwOwnCase();
     // The sounds that belong to what the hands do. The pistol's are played along with what it does.
     const bool pistol = sameName(gun_.def().name, kPistol) && (handsAlias_ == "reload" || handsAlias_ == "dryfire");
     if (hands_ && handsPlayer_.clip() && !pistol)
@@ -1023,7 +1054,7 @@ void Game::animateHands(float dt) {
             for (const AnimEvent* e : eventsBetween(*list, handsPlayer_.previousFrame(), handsPlayer_.frame()))
                 if (starts(e->type, "ae_sound") && e->parameters.size() == 1) sound(e->parameters[0].second, playerEye(), uint64_t(world_->player()));
     const bool aimed = starts(handsAlias_, "zoom") && !starts(handsAlias_, "zoomshoot");
-    const bool action = handsAlias_ != "idle" && !aimed;
+    const bool action = handsAlias_ != "idle" && !handsRest() && !aimed;
     if (action && !handsPlayer_.finished() && handsPlayer_.clip()) return;
     // The pistol has a monocular for looking further, which has animations of its own.
     const std::string kind = handsHave("zoomidle_withoutmonocular") ? "_withoutmonocular" : "";
@@ -1031,7 +1062,10 @@ void Game::animateHands(float dt) {
     if (aim && (!aimed || out)) playHands("zoomin" + kind, false);
     else if (aim && handsPlayer_.finished()) playHands("zoomidle" + kind, true, 0.1f);
     else if (!aim && aimed && !out) playHands("zoomout" + kind, false);
-    else if (!aim && (!aimed || handsPlayer_.finished())) playHands("idle", true, 0.15f);
+    else if (!aim && (!aimed || handsPlayer_.finished())) {
+        if (!restClip_ || quietFor_ < kFistsRest) playHands("idle", true, 0.15f);
+        else if (!handsRest()) handsAlias_ = "rest", handsPlayer_.play(restClip_, true, 0.4f);
+    }
 }
 
 }  // namespace rage::game

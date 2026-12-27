@@ -71,7 +71,7 @@ public:
     std::shared_ptr<const SoundDecl> find(std::string_view name);
     std::shared_ptr<SoundSample> request(std::string_view sample);
     // Recordings of a "voiceover" declaration, in order; empty when there is none.
-    std::vector<std::string> voiceOverSamples(std::string_view name) const;
+    std::vector<std::string> voiceOverSamples(std::string_view name);
     // A curve such as "sound/falloffs/slow". Null for an unknown name.
     std::shared_ptr<const SoundFalloff> falloff(const std::string& name);
     // Completes the parts of parms that refer to other declarations.

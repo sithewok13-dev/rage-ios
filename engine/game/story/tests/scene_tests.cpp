@@ -781,9 +781,12 @@ TEST(who_waits_for_the_player_is_shown_when_nothing_else_is) {
 }
 
 TEST(how_people_sit_and_stand_from_the_start) {
-    const auto man = [](const char* name, const std::string& more, const char* node = "") {
+    const auto routine = [](const char* pose) {
+        return std::string("spawnSettings = { actionScript = { num = 2; item[0] = { eventName = \"action_SetScriptAbort\"; } item[1] = { eventName = \"action_LoopAnim\"; parms = { num = 1; item[0] = { type = 3; strVal = \"") + pose + "\"; } } } } } ";
+    };
+    const auto man = [](const char* name, const std::string& more, const char* node = "", const std::string& start = "") {
         const std::string to = *node ? std::string("targets = { num = 1; item[0] = \"") + node + "\"; }" : "";
-        return entity(name, "idAI2", at(300, 0) + "aiEditable = { behaviors = { decl = \"behaviors/settlers/calm\"; } } aiConstants = { animation = { animWebs = { num = 1; animWebs[0] = \"w\"; } } } " + more + to);
+        return entity(name, "idAI2", at(300, 0) + "aiEditable = { behaviors = { decl = \"behaviors/settlers/calm\"; } " + start + "} aiConstants = { animation = { animWebs = { num = 1; animWebs[0] = \"w\"; } } } " + more + to);
     };
     const auto seat = [](const char* body, const char* state) { return std::string("actorEditable = { bodyState = \"") + body + "\"; sitState = \"" + state + "\"; } "; };
     Rig r(man("crate", seat("POSTURE_SITTING", "SITSTATE_11")) + man("stands", seat("POSTURE_STANDING", "SITSTATE_11")) + man("unknown", seat("POSTURE_SITTING", "SITSTATE_12")) +
@@ -791,6 +794,7 @@ TEST(how_people_sit_and_stand_from_the_start) {
           man("anyhow", "actorEditable = { bodyState = \"POSTURE_SITTING\"; } ") + man("leans", "actorEditable = { standState = \"STANDSTATE_4\"; } ") + man("other", "actorEditable = { standState = \"STANDSTATE_5\"; } ") +
           man("placed", "", "chair") + man("busy", seat("POSTURE_SITTING", "SITSTATE_11"), "bar") + entity("chair", "idActionNode", at(300, 0) + "sitState = \"SITSTATE_11\";") +
           entity("bar", "idActionNode", at(300, 0) + "anims = { num = 1; item[0] = { animWebNode = \"hands_relaxed/lean\"; } }") +
+          man("plays", "", "", routine("play")) + man("lost", seat("POSTURE_SITTING", "SITSTATE_11"), "", routine("nothing")) + man("long", "", "", routine("w/hands_relaxed/lean")) +
           scene("scene", "stands", {{"LoopAnim", {text("play")}}, {"Wait", {number(-1)}}}));
     const auto node = [](const char* name) { return std::string("node \"") + name + "\" { blendTrees { tree { anims { alias {\nname \"" + name + "\"\nwrap WRAP_REPEAT\n} } } } edges { } }\n"; };
     r.files["animweb/w"] = "{ subWebs { subWeb \"hands_relaxed\" {\n" + node("idle") + node("idle4") + node("idle_sit") + node("idle_sit11") + node("lean") + "} subWeb \"hands_actionScript\" {\n" + node("play") + "} } }";
@@ -803,6 +807,7 @@ TEST(how_people_sit_and_stand_from_the_start) {
         return p ? p->pose() : "nobody";
     };
     CHECK(pose("crate") == "hands_relaxed/idle_sit11" && pose("placed") == "hands_relaxed/idle_sit11");
+    CHECK(pose("plays") == "hands_actionscript/play" && pose("lost") == "hands_relaxed/idle_sit11" && pose("long") == "hands_relaxed/lean");
     CHECK(pose("stands") == "hands_relaxed/idle" && pose("unknown") == "hands_relaxed/idle" && pose("odd") == "hands_relaxed/idle_sit");
     CHECK(pose("anyhow") == "hands_relaxed/idle_sit" && pose("leans") == "hands_relaxed/idle4" && pose("other") == "hands_relaxed/idle");
     CHECK(pose("told") == "hands_relaxed/lean" && pose("busy") == "hands_relaxed/lean");

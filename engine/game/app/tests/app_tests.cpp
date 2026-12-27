@@ -63,7 +63,7 @@ struct Folder {
 
 TEST(settings_come_back_as_they_were) {
     Settings s;
-    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.detail = Detail::Low, s.difficulty = 3, s.subtitles = false, s.twoPasses = true, s.senses = 0.4f, s.shaking = false, s.echo = 0.3f;
+    s.touchSpeed = 1.35f, s.invertLook = s.leftHanded = true, s.assist = Assist::Strong, s.music = 0.05f, s.framesPerSecond = 120, s.picture = Picture::Low, s.detail = Detail::Low, s.difficulty = 3, s.subtitles = false, s.twoPasses = true, s.senses = 0.4f, s.gore = false, s.places = false, s.shaking = false, s.echo = 0.3f;
     const Settings t = Settings::parse(s.text());
     CHECK(t == s && t != Settings());
     CHECK_NEAR(t.touchSpeed, 1.35, 1e-5);
@@ -349,6 +349,20 @@ TEST(a_display_that_can_do_more_offers_more) {
     f.displayRate = 120;
     m.open(f, s, MenuPage::Picture);
     CHECK(m.rows()[0].value == "120");
+}
+
+TEST(the_version_is_at_the_top_of_the_help) {
+    Menu m;
+    MenuFacts f = playing();
+    m.open(f, {}, MenuPage::Help);
+    CHECK(m.rows()[0].command.kind != Do::CopyVersion);
+    f.version = "Version 0.1 (431), 27 Dec 2026, 3a4a8de";
+    m.open(f, {}, MenuPage::Help);
+    CHECK(m.rows()[0].title == f.version && m.rows()[0].detail == "Tap to copy");
+    CHECK(press(m, f.version).kind == Do::CopyVersion && m.page() == MenuPage::Help);
+    f.copied = true;
+    m.update(f);
+    CHECK(m.rows()[0].detail == "Copied");
 }
 
 TEST(everything_can_be_reached_with_a_controller) {

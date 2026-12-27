@@ -156,6 +156,7 @@ UIImage* imageOf(const app::AreaMap& map) {
 
     // Automation, driven by launch arguments; see apple/README.md.
     BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass;
+    BOOL _copied;  // the version, a moment ago
     double _autoWalk;
 }
 
@@ -405,6 +406,8 @@ UIImage* imageOf(const app::AreaMap& map) {
 }
 
 - (void)updateResolution {
+    // Where the phone cannot keep up, less smoke as well.
+    if (_renderer) _renderer->setQuality(RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))).with(_settings.pictureScale() > 0 ? 1 : _resolution.effectShare()));
     // Until the view is on a screen it does not know how fine that is.
     if (UIScreen* screen = self.view.window.windowScene.screen) {
         _view.contentScaleFactor = screen.nativeScale;
@@ -502,13 +505,14 @@ static NSString* onePassVersion() {
 }
 
 - (void)applySettings {
-    _controls.leftHanded = _settings.leftHanded;
-    [_gameButtons setSize:_settings.buttonSize leftHanded:_settings.leftHanded];
-    [NSLayoutConstraint deactivateConstraints:_settings.leftHanded ? _actionsRight : _actionsLeft];
-    [NSLayoutConstraint activateConstraints:_settings.leftHanded ? _actionsLeft : _actionsRight];
+    NSUserDefaults* args = NSUserDefaults.standardUserDefaults;
+    const BOOL left = _settings.leftHanded || ([args boolForKey:@"RageHudPreview"] && [args boolForKey:@"RageLeftHanded"]);
+    _controls.leftHanded = _gameHud.leftHanded = left;
+    [_gameButtons setSize:_settings.buttonSize leftHanded:left];
+    [NSLayoutConstraint deactivateConstraints:left ? _actionsRight : _actionsLeft];
+    [NSLayoutConstraint activateConstraints:left ? _actionsLeft : _actionsRight];
     if (_level && _level->play) _level->play->apply(_settings);
     if (_renderer) _renderer->useTwoPasses(_settings.twoPasses);
-    if (_renderer) _renderer->setQuality(RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))));
     [self updateFrameRate];
     [self updateResolution];
     [self updateHud];
@@ -874,6 +878,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         if (!_difficultyNames[i].empty()) f.difficulties[i] = _difficultyNames[i];
     for (const auto& e : _levels) f.levels.push_back(e.info.title);
     f.measurements = Diagnostics.overlay;
+    f.version = Diagnostics.version.UTF8String, f.copied = _copied;
     if (UIScreen* screen = self.view.window.windowScene.screen) f.displayRate = int(screen.maximumFramesPerSecond);
     f.controller = [self gamepad] != nil;
     if (!f.playing && [Diagnostics endedBadly]) f.notice = [@"The app ended unexpectedly last time. " stringByAppendingString:[Diagnostics lastEnd] ?: @""].UTF8String;
@@ -885,6 +890,11 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
     if (_menuView.hidden) return;
     _menuView.menu.update([self facts]);
     [_menuView refresh];
+}
+
+- (void)forgetCopy {
+    _copied = NO;
+    [self refreshMenu];
 }
 
 // What the menu asks for. It has already moved on by itself.
@@ -932,6 +942,12 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         [self updateHud];
         return [self refreshMenu];
     case Do::CheckFiles: return [self checkFolder];
+    case Do::CopyVersion:
+        UIPasteboard.generalPasteboard.string = Diagnostics.version;
+        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(forgetCopy) object:nil];
+        [self performSelector:@selector(forgetCopy) withObject:nil afterDelay:2];
+        _copied = YES;
+        return [self refreshMenu];
     }
 }
 

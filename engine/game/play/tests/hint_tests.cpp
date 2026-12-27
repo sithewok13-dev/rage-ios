@@ -129,6 +129,28 @@ TEST(a_campaign_remembers_its_hints) {
     CHECK(r.shown().empty() && r.logged("hint lesson") == 0);
 }
 
+TEST(who_goes_to_the_prison_hears_which_gun_the_rounds_there_are_for) {
+    const std::string job = "jobs/wasteland1/wellspring/rescuetheresistanceleader", gun = "weapon/regimemachinegun";
+    for (const bool owns : {false, true}) {
+        School r;
+        r.files["job/" + job] = "{ edit = { } }";
+        r.files[gun] = "{ edit = { clipSize = 40; } }";
+        Story story(*r.assets.decls);
+        story.newGame("game/test", "start");
+        GameOptions o;
+        o.story = &story;
+        CHECK(r.start("", o));
+        if (owns) r.game->give(gun, 1);
+        r.run(2);
+        CHECK(r.shown().empty());
+        r.game->world().applyJob(job, JobState::Accepted);
+        r.run(1);
+        CHECK((r.shown().find("Authority machine gun") != std::string::npos) == !owns);
+        r.run(20);
+        CHECK(r.shown().empty() && r.logged("hint own/prison_rounds") == (owns ? 0 : 1));  // once
+    }
+}
+
 TEST(somebody_hurt_hears_of_bandages) {
     School r;
     CHECK(r.start(""));

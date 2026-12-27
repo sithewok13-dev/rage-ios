@@ -1,5 +1,6 @@
 #include "bmodel.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -342,6 +343,144 @@ bool parseBModel(const uint8_t* data, size_t size, Model& out, std::string* erro
     if (!parseSources(r, out.sources, error)) return false;
     if (r.left() != 0) return fail(error, "unexpected data after model");
     return true;
+}
+
+bool parseDModel(const uint8_t* data, size_t size, BrokenModel& out, std::string* error) {
+    constexpr uint32_t kMagic = 0x014c4d44;  // "LMD", version 1
+    constexpr size_t kHull = 0x600, kCorners = 32;
+    out = BrokenModel();
+    Reader r(data, size);
+    if (r.u32() != kMagic) return fail(error, "not a dmodel");
+    out.model.timestamp = r.u32();
+    float bounds[7];  // a radius, the least and the greatest corner
+    r.floats(bounds, 7);
+    const std::string material = r.str();
+    const uint32_t count = r.u32();
+    if (!r.ok() || !count || count > 255 || count > r.left() / kHull) return fail(error, "bad piece count");
+    out.pieces.resize(count);
+    // The hulls: 32 numbers each of x, y and z of the corners, then edges, planes and the lists that join them up.
+    // How many of the 32 are used is not known to be stored; the rest is zero.
+    for (BrokenModel::Piece& p : out.pieces) {
+        const uint8_t* h = r.take(kHull);
+        for (size_t i = 0; h && i < kCorners; ++i) {
+            const float at[3] = {Reader::bef(h + i * 4), Reader::bef(h + (kCorners + i) * 4), Reader::bef(h + (2 * kCorners + i) * 4)};
+            if (!allFinite(at, 3)) return fail(error, "bad hull");
+            if (at[0] != 0 || at[1] != 0 || at[2] != 0) p.corners.insert(p.corners.end(), at, at + 3);
+        }
+    }
+    if (r.u32() != count) return fail(error, "bad placement count");
+    for (BrokenModel::Piece& p : out.pieces) {
+        r.floats(p.placement, 12);
+        if (!allFinite(p.placement, 12)) return fail(error, "bad placement");
+    }
+    if (!r.ok() || r.u32() != 1) return fail(error, "bad surface count");
+    out.model.surfaces.resize(1);
+    ModelSurface& s = out.model.surfaces[0];
+    s.material = r.str();
+    if (s.material.empty()) s.material = material;
+    r.u32();  // the number of pieces again
+    const uint32_t numVerts = r.u32(), numIndices = r.u32();
+    const uint8_t* v = r.take(uint64_t(numVerts) * 32);
+    const uint8_t* raw = r.take(uint64_t(numIndices) * 2);
+    if (!r.ok()) return fail(error, "truncated surface data");
+    s.format = kModelHasPosition | kModelHasSt | kModelHasNormal | kModelHasTangent;
+    s.vertices.resize(numVerts), out.pieceOf.resize(numVerts);
+    for (uint32_t i = 0; i < numVerts; ++i, v += 32) {
+        ModelVertex& o = s.vertices[i];
+        for (int k = 0; k < 3; ++k) o.position[k] = Reader::bef(v + k * 4);
+        for (int k = 0; k < 2; ++k) o.st[k] = Reader::bef(v + 12 + k * 4);
+        if (!allFinite(o.position, 3) || !allFinite(o.st, 2)) return fail(error, "bad vertex");
+        std::memcpy(o.normal, v + 20, 4), std::memcpy(o.tangent, v + 24, 4), std::memset(o.color, 255, 4);
+        out.pieceOf[i] = v[28];
+        if (v[28] >= count) return fail(error, "vertex of no piece");
+        for (int k = 0; k < 3; ++k) {
+            s.boundsMin[k] = i ? std::fmin(s.boundsMin[k], o.position[k]) : o.position[k];
+            s.boundsMax[k] = i ? std::fmax(s.boundsMax[k], o.position[k]) : o.position[k];
+        }
+    }
+    if (!appendTriangles(raw, 0, numIndices, false, numVerts, s.indices)) return fail(error, "index out of range");
+    s.secondRangeStart = uint32_t(s.indices.size());
+    if (!parseSources(r, out.model.sources, error)) return false;
+    if (r.left() != 0) return fail(error, "unexpected data after model");
+    return true;
+}
+
+bool parseWModel(const uint8_t* data, size_t size, WaterModel& out, std::string* error) {
+    constexpr uint32_t kMagic = 0x044c4d57;  // "LMW", version 4
+    out = WaterModel();
+    Reader r(data, size);
+    if (r.u32() != kMagic) return fail(error, "not a wmodel");
+    out.model.surfaces.resize(1);
+    ModelSurface& s = out.model.surfaces[0];
+    s.material = r.str(), s.masks = true;
+    float head[16];  // spacing, damping, speed, seconds of a step, two boxes
+    r.floats(head, 16);
+    const uint32_t numVerts = r.u32(), numIndices = r.u32();
+    const uint8_t* v = r.take(uint64_t(numVerts) * 32);
+    const uint8_t* raw = r.take(uint64_t(numIndices) * 2);
+    if (!r.ok()) return fail(error, "truncated water");
+    if (r.left() != 0) return fail(error, "unexpected data after water");
+    if (!allFinite(head, 16)) return fail(error, "bad water");
+    out.spacing = head[0], out.damping = head[1], out.speed = head[2];
+    s.format = kModelHasPosition | kModelHasSt | kModelHasNormal | kModelHasTangent | kModelHasColor;
+    s.vertices.resize(numVerts);
+    for (ModelVertex& o : s.vertices) {
+        for (int k = 0; k < 3; ++k) o.position[k] = Reader::bef(v + k * 4);
+        for (int k = 0; k < 2; ++k) o.st[k] = Reader::bef(v + 12 + k * 4);
+        if (!allFinite(o.position, 3) || !allFinite(o.st, 2)) return fail(error, "bad vertex");
+        std::memcpy(o.normal, v + 20, 4), std::memcpy(o.tangent, v + 24, 4), std::memcpy(o.color, v + 28, 4);
+        v += 32;
+    }
+    std::vector<uint16_t> all;
+    if (!appendTriangles(raw, 0, numIndices, false, numVerts, all)) return fail(error, "index out of range");
+    bool first = true;
+    for (size_t i = 0; i + 2 < all.size(); i += 3) {
+        if (!s.vertices[all[i]].color[3] && !s.vertices[all[i + 1]].color[3] && !s.vertices[all[i + 2]].color[3]) continue;
+        for (size_t k = i; k < i + 3; ++k) {
+            s.indices.push_back(all[k]);
+            for (int c = 0; c < 3; ++c) {
+                const float x = s.vertices[all[k]].position[c];
+                s.boundsMin[c] = first ? x : std::fmin(s.boundsMin[c], x), s.boundsMax[c] = first ? x : std::fmax(s.boundsMax[c], x);
+            }
+            first = false;
+        }
+    }
+    s.secondRangeStart = uint32_t(s.indices.size());
+    return true;
+}
+
+Model onePiece(const BrokenModel& whole, size_t piece) {
+    Model out;
+    if (piece >= whole.pieces.size() || whole.model.surfaces.empty()) return out;
+    const ModelSurface& from = whole.model.surfaces[0];
+    ModelSurface s;
+    s.material = from.material, s.format = from.format;
+    std::vector<uint32_t> at(from.vertices.size(), 0xffffffff);
+    for (size_t i = 0; i < from.vertices.size(); ++i) {
+        if (whole.pieceOf[i] != piece) continue;
+        at[i] = uint32_t(s.vertices.size());
+        s.vertices.push_back(from.vertices[i]);
+        for (int k = 0; k < 3; ++k) {
+            const float x = from.vertices[i].position[k];
+            s.boundsMin[k] = at[i] ? std::fmin(s.boundsMin[k], x) : x, s.boundsMax[k] = at[i] ? std::fmax(s.boundsMax[k], x) : x;
+        }
+    }
+    for (size_t i = 0; i + 2 < from.indices.size(); i += 3) {
+        const uint32_t t[3] = {at[from.indices[i]], at[from.indices[i + 1]], at[from.indices[i + 2]]};
+        if (t[0] != 0xffffffff && t[1] != 0xffffffff && t[2] != 0xffffffff)
+            for (uint32_t k : t) s.indices.push_back(uint16_t(k));
+    }
+    s.secondRangeStart = uint32_t(s.indices.size());
+    if (s.indices.empty()) return out;
+    // Ranges of vertices keep their order, so they stay ranges.
+    for (const ModelSourceMaterial& m : whole.model.sources) {
+        uint32_t first = 0xffffffff, last = 0;
+        for (size_t i = m.firstVertex; i <= m.lastVertex && i < at.size(); ++i)
+            if (at[i] != 0xffffffff) first = std::min(first, at[i]), last = at[i];
+        if (first != 0xffffffff) out.sources.push_back({m.material, 0, first, last});
+    }
+    out.surfaces.push_back(std::move(s));
+    return out;
 }
 
 bool parseBMd6Model(const uint8_t* data, size_t size, SkinnedModel& out, std::string* error) {

@@ -440,7 +440,7 @@ void addGlows(const std::vector<Glow>& still, const std::vector<Glow>& moving, c
 
 // ---- Water --------------------------------------------------------------------------------------
 
-Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, float time) {
+Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, float time, const WaterPlace& place) {
     // Direction, waves per ripple length, height of the slope, speed. Must match Shaders.metal.
     static const float waves[4][5] = {{0.80f, 0.60f, 1.00f, 0.100f, 1.1f}, {-0.55f, 0.84f, 1.73f, 0.090f, 1.6f},
                                       {0.25f, -0.97f, 3.10f, 0.085f, 2.3f}, {-0.92f, -0.39f, 5.30f, 0.070f, 3.1f}};
@@ -448,10 +448,29 @@ Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, fl
     const float distance = length(toEye);
     // Ripples smaller than a pixel would only flicker.
     const float calm = 1 / (1 + distance / (30 * m.water));
-    float gx = 0, gy = 0;
-    for (const float* w : waves) {
-        const float s = std::cos((at.x * w[0] + at.y * w[1]) * w[2] * 2 * kPi / m.water + time * w[4]) * w[3] * calm;
-        gx += w[0] * s, gy += w[1] * s;
+    float gx = 0, gy = 0, foam = 0, white = 1;
+    if (place.texture) {
+        // Large slow waves and small ones, and foam between them in scale.
+        const float unit = 1 / (4 * m.water);
+        const Vec2 p{at.x * unit, at.y * unit};
+        const Vec4 a = place.texture({p.x * 0.6f - time * 0.03f, p.y * 0.6f + time * 0.01f}, 0.6f * unit), b = place.texture({p.x * 2 + time * 0.012f, p.y * 2 - time * 0.025f}, 2 * unit);
+        const float steep = 1.2f + 3 * place.churns;
+        gx = (a.x + b.x - 1) * steep, gy = (a.y + b.y - 1) * steep;
+        if (place.foam > 0) {
+            const Vec4 f = place.texture({p.x + gx * 0.03f, p.y + gy * 0.03f + time * 0.01f}, unit);
+            foam = clampf(f.z * 1.6f, 0, 1) * place.foam, white = 0.6f + 1.2f * f.w;
+        }
+    } else {
+        for (const float* w : waves) {
+            const float s = std::cos((at.x * w[0] + at.y * w[1]) * w[2] * 2 * kPi / m.water + time * w[4]) * w[3] * calm;
+            gx += w[0] * s, gy += w[1] * s;
+        }
+    }
+    for (size_t i = 0; i < place.ringCount; ++i) {
+        const Vec4& r = place.rings[i];
+        const float dx = at.x - r.x, dy = at.y - r.y, d = std::sqrt(dx * dx + dy * dy), from = (d - r.z) * 0.08f;
+        const float s = r.w * std::sin(from * 4.5f) * std::exp(-from * from) / std::max(d, 1.0f);
+        gx += dx * s, gy += dy * s;
     }
     const Vec3 n = normalize({-gx, -gy, 1}), v = toEye * (1 / std::max(distance, 1e-6f));
     const float facing = clampf(std::fabs(dot(n, v)), 0, 1);
@@ -461,8 +480,12 @@ Vec4 shadeWater(const Material& m, const Environment& env, Vec3 at, Vec3 eye, fl
     // Higher up the sky is brighter than what stands around the water.
     const float up = clampf(2 * dot(n, v) * n.z - v.z, 0, 1);
     const Vec4 below = screenColor(m.baseColor);
-    Vec3 c = lerp({below.x, below.y, below.z}, screenColor(m.reflection) * (0.75f + 0.5f * up), mirror) + env.sunColor * glint;
-    return {c.x, c.y, c.z, clampf(m.baseColor.w + (1 - m.baseColor.w) * mirror + glint, 0, 1)};
+    // The side of a wave that leans away from the eye shows more of what is above, the near side less.
+    const float relief = clampf(1 - 0.8f * (gx * v.x + gy * v.y), 0.4f, 2);
+    Vec3 c = lerp({below.x, below.y, below.z}, screenColor(m.reflection) * (0.75f + 0.5f * up), mirror) * relief + env.sunColor * glint;
+    // Foam is as bright as what is around it.
+    c = lerp(c, screenColor(m.reflection) * white, foam);
+    return {c.x, c.y, c.z, clampf(m.baseColor.w + (1 - m.baseColor.w) * mirror + glint + foam, 0, 1) * place.covers};
 }
 
 void showWater(Scene& s, Vec3 middle) {
@@ -478,6 +501,7 @@ void showWater(Scene& s, Vec3 middle) {
     for (int i = 0; i < 4; ++i) {
         Vertex v;
         v.position = middle + Vec3{i & 1 ? 1.5f : -1.5f, i & 2 ? -1.0f : 1.0f, 0} * s.unitsPerMeter;
+        v.color[0] = v.color[1] = v.color[2] = 0;
         v.normal = {0, 0, 1}, v.tangent = {1, 0, 0, 1};
         mesh.vertices.push_back(v);
     }

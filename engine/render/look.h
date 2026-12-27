@@ -35,6 +35,12 @@ struct RenderQuality {
     float particleSize = 1;       // sprites covering more than this share of the screen's height are left out
     uint32_t marks = 96;          // bullet holes, blood on walls
     static RenderQuality of(EffectLevel level);
+    // The same with fewer particles.
+    RenderQuality with(float share) const {
+        RenderQuality q = *this;
+        q.particles = uint32_t(float(particles) * (share > 0 ? share < 1 ? share : 1 : 0));
+        return q;
+    }
 };
 
 // ---- Steps ----------------------------------------------------------------------------------------
@@ -71,7 +77,7 @@ Look mix(const Look& a, const Look& b, float t);
 class LookBlend {
 public:
     // `time` in seconds, from any start; a step back or of more than a second (another level, a pause) jumps.
-    const Look& update(const Environment& env, Vec3 eye, float time);
+    const Look& update(const Environment& env, Vec3 eye, float time, const DynamicFrame* now = nullptr);
     const Look& now() const { return now_; }
     void reset() { known_ = false; }
     uint32_t version() const { return version_; }  // changes whenever now() does
@@ -84,6 +90,6 @@ private:
     bool known_ = false, blending_ = false;
     uint32_t version_ = 0;
 };
-const LookArea* areaAt(const Environment& env, Vec3 p);
+const LookArea* areaAt(const Environment& env, Vec3 p, const DynamicFrame* now = nullptr);
 
 }  // namespace rage

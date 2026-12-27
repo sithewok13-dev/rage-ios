@@ -173,7 +173,7 @@ private:
         who_ = kNoEntity;
         who.blownUp = true;
         const Means means(game, "his own bolt");
-        game.strikeBody(who, nullptr, 1000, at, {0, 0, 1}, player, kHarmHealth | kHarmExplosion);
+        game.strikeBody(who, nullptr, 1000, at, {0, 0, 1}, player, kHarmHealth | kHarmExplosion | kHarmGibs);
         const Means others(game, blast.name);
         game.explode(blast, at, player);
     }

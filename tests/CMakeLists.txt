@@ -12,3 +12,5 @@ if(TARGET rage_formats)
   rage_warnings(rage_formats_tests)
   add_test(NAME formats COMMAND rage_formats_tests ${CMAKE_CURRENT_BINARY_DIR})
 endif()
+
+add_test(NAME version COMMAND ${CMAKE_COMMAND} -DWORK=${CMAKE_CURRENT_BINARY_DIR}/version -P ${CMAKE_CURRENT_SOURCE_DIR}/version_test.cmake)

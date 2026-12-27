@@ -81,6 +81,7 @@ private:
     bool stands(Vec3 feet, bool car = false) const;
     bool passes(Vec3 from, Vec3 to, bool car = false, How how = How::Upright) const;
     float barred(Vec3 from, Vec3 to, bool car = false) const;  // what going there costs more
+    float toll(Vec3 from, Vec3 to, bool car = false) const;    // the same on the way, where something long is paid for once
     bool straight(Vec3 from, Vec3 to) const;
     void offer(Vec3 at, float cost, int32_t next, bool car = false, bool low = false);
     int32_t cellAt(Vec3 from) const;

@@ -585,6 +585,17 @@ bool placeIs(const World& world, const Entity* e, Objective& o) {
 }
 }  // namespace
 
+std::set<std::string> Story::levelsOf(const std::string& job) const {
+    const Field* d = decls_.find("job", job);
+    return d ? mapsOf(*d) : std::set<std::string>();
+}
+
+bool Story::onlyHere(const World& world, const std::string& job) {
+    const Field* d = decls_.find("job", job);
+    const std::vector<std::string> about = d ? d->names("edit.relevantMaps") : std::vector<std::string>();
+    return about.size() == 1 && levelOf(about[0]) == lowerName(world.map());
+}
+
 Objective Story::objective(World& world) {
     Objective o;
     const auto there = [&](const Entity* e) { return placeIs(world, e, o); };
@@ -938,8 +949,34 @@ const Entity* Story::wayOut(World& world, const std::function<bool(const std::st
 
 // Who goes ahead as long as this is the newest note, and waits for the player.
 const std::vector<std::pair<const char*, const char*>> kGuides = {{"jobnote/wl1/wspr/prison/3_help", "ai_settlers_wellspring_marshall"}};
-// What a note says is to be used, without a place that names it.
-const std::vector<std::pair<const char*, const char*>> kToUse = {{"jobnote/wl2/power/3_switch", "game_func_mover_3"}};
+// What a note says is to be used, without a place that names it. Of several the first that can be used just now. With a
+// star, whatever begins so: what is spawned gets a number.
+const std::vector<std::pair<const char*, const char*>> kToUse = {
+    {"jobnote/wl2/power/3_switch", "game_func_mover_3"},
+    {"jobnote/wl2/mutant/4_detonator", "game_prop_useable_explosive_plunger_1"},
+    {"jobnote/wl2/distil/4_fill1", "game_prop_inventory_jobitems_full_bottle_*"},
+    {"jobnote/wl2/distil/4_fill1", "game_distil_switch"},
+    {"jobnote/wl2/distil/4_fill1", "game_bottle_holder"},
+    {"jobnote/wl2/distil/4_fill1", "game_prop_inventory_jobitems_empty_bottle_4"},
+    {"jobnote/wl2/distil/4_fill1", "game_prop_inventory_jobitems_empty_bottle_3"},
+    {"jobnote/wl2/distil/5_fill2", "game_prop_inventory_jobitems_full_bottle_*"},
+    {"jobnote/wl2/distil/5_fill2", "game_distil_switch"},
+    {"jobnote/wl2/distil/5_fill2", "game_bottle_holder"},
+    {"jobnote/wl2/distil/5_fill2", "game_prop_inventory_jobitems_empty_bottle_4"},
+    {"jobnote/wl2/distil/5_fill2", "game_prop_inventory_jobitems_empty_bottle_3"},
+    {"jobnote/wl2/posted/distil/3_take", "game_prop_inventory_jobitems_empty_bottle_6"},
+    {"jobnote/wl2/posted/distil/3_take", "game_prop_inventory_jobitems_empty_bottle_7"},
+    {"jobnote/wl2/posted/distil/4_use1", "game_prop_inventory_jobitems_full_bottle_*"},
+    {"jobnote/wl2/posted/distil/4_use1", "game_distil_switch"},
+    {"jobnote/wl2/posted/distil/4_use1", "game_bottle_holder"},
+    {"jobnote/wl2/posted/distil/4_use1", "game_prop_inventory_jobitems_empty_bottle_6"},
+    {"jobnote/wl2/posted/distil/4_use1", "game_prop_inventory_jobitems_empty_bottle_7"},
+    {"jobnote/wl2/posted/distil/5_use2", "game_prop_inventory_jobitems_full_bottle_*"},
+    {"jobnote/wl2/posted/distil/5_use2", "game_distil_switch"},
+    {"jobnote/wl2/posted/distil/5_use2", "game_bottle_holder"},
+    {"jobnote/wl2/posted/distil/5_use2", "game_prop_inventory_jobitems_empty_bottle_6"},
+    {"jobnote/wl2/posted/distil/5_use2", "game_prop_inventory_jobitems_empty_bottle_7"},
+};
 // And what stands where the thing is to be done that a note without a place of its own is about.
 const std::vector<std::pair<const char*, const char*>> kWhere = {
     {"jobnote/wl2/distil/5_fill2", "game_target_jobs_givenote_usestil_2"},
@@ -991,8 +1028,14 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
         }
         there(best);
     };
+    const auto called = [&](const std::string& what) -> const Entity* {
+        if (what.back() != '*') return world.find(what);
+        for (const Entity& e : world.entities())
+            if (e.present() && lowerName(e.name).compare(0, what.size() - 1, what, 0, what.size() - 1) == 0) return &e;
+        return nullptr;
+    };
     for (const auto& [of, what] : kToUse)
-        if (const Entity* e = sameName(of, newest) ? world.find(what) : nullptr; e && e->present() && world.promptOf(*e) && there(e)) return o;
+        if (const Entity* e = sameName(of, newest) ? called(what) : nullptr; e && e->present() && (world.promptOf(*e) || !e->fields.text("inventoryDecl").empty()) && there(e)) return o;
     for (const auto& [of, who] : kGuides) {
         const Entity *e = sameName(of, newest) ? world.find(who) : nullptr, *p = world.get(world.player());
         if (!e || !p || !e->present() || !e->actor || e->actor->dead) continue;
@@ -1106,7 +1149,7 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
     // The level it is about, unless this is the one.
     if (!here) wayOut([&](const std::string& map) { return maps.count(map) != 0; });
     // Or it names a place that is not here: then outside, unless something here is to come first. A level that it is about says itself what to do.
-    if (const std::vector<std::string> to = job->names("edit.acceptedMiniMapTravelEnt"); outside && !here && !o.hasPlace && !isOpenCountry(map_) && !to.empty() && std::none_of(to.begin(), to.end(), [&](const std::string& n) { return world.find(n); })) wayOut(isOpenCountry);
+    if (const std::vector<std::string> to = job->names("edit.acceptedMiniMapTravelEnt"); outside && !here && !o.hasPlace && !isOpenCountry(map_) && !to.empty() && std::none_of(to.begin(), to.end(), [&](const std::string& n) { return world.find(n); }) && !wayOut(isOpenCountry)) wayOut([&](const std::string& map) { return map != map_; });  // some only lead back into a town
     return o;
 }
 

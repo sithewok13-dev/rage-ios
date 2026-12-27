@@ -90,6 +90,10 @@ class TestPlayerTriggerLogic : public TriggerLogic {
 
 // idTarget_TestPlayerState
 class TestPlayerLogic : public EntityLogic {
+public:
+    bool passed() const { return used_; }
+
+private:
     void activate(World& world, Entity& self, EntityId activator) override {
         // Doors to other levels have one in front of them that does not say useOnce = false. A door that works once
         // would shut the player out for good.
@@ -496,7 +500,17 @@ void TriggerLogic::tryFire(World& world, Entity& self, EntityId activator) {
     if (delay_ > 0)
         world.after(self, delay_, 0, activator);
     else
-        go(world, self, activator);
+        go(world, self, activator), askAgain(world, self);
+}
+
+void TriggerLogic::askAgain(World& world, const Entity& self) {
+    if (!spent_ || self.targets.empty() || !self.fields.text("call").empty()) return;
+    for (const std::string& t : self.targets) {
+        const Entity* const e = world.find(t);
+        const auto* const test = e && e->className == "idTarget_TestPlayerState" ? dynamic_cast<const TestPlayerLogic*>(e->logic.get()) : nullptr;
+        if (!test || test->passed() || !e->fields.boolean("useOnce", true)) return;
+    }
+    spent_ = false;
 }
 
 // ---- Mover.
