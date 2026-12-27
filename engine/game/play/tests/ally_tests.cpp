@@ -144,7 +144,7 @@ TEST(rounds_of_a_contest_are_counted_and_paid_once) {
 TEST(the_way_through_a_contest_goes_on_after_each_round) {
     ContestWay w;
     CHECK(!w.next({}, 9) && w.done());
-    w.set({{{80, 0, 50}, 0}, {{500, 0, 50}, 0}, {{900, 0, 50}, 1}});
+    w.set({{{80, 0, 50}, 0, {}}, {{500, 0, 50}, 0, {}}, {{900, 0, 50}, 1, {}}});
     const Vec3* to = w.next({}, 0);
     CHECK(to && to->x == 500);                          // he stood close enough to the first
     CHECK(!w.next({500, 0, 0}, 0) && !w.done());        // then nothing, until the round is over
@@ -153,6 +153,13 @@ TEST(the_way_through_a_contest_goes_on_after_each_round) {
     to = w.next({900, 0, 400}, 1);
     CHECK(to);                                          // one floor above it is not there
     CHECK(!w.next({880, 0, 0}, 1) && w.done());
+    // A trigger like a curtain: near it is not through it, but whoever ran through between two questions has passed.
+    for (const bool runs : {false, true}) {
+        w.set({{{0, 0, 40}, 0, {{-100, -4, 0}, {100, 4, 90}}}});
+        CHECK(w.next({0, -60, 0}, 0) && !w.done());
+        w.next(runs ? Vec3{0, 60, 0} : Vec3{0, -40, 0}, 0);
+        CHECK(w.done() == runs);
+    }
     // What only starts for who sets foot in it.
     w.set({{{80, 0, 50}, 0, {{30, -50, 0}, {130, 50, 90}}}});
     CHECK(w.next({10, 0, 0}, 0) && !w.done());

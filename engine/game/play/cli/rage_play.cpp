@@ -42,6 +42,7 @@ const char* kUsage =
     "usage: rage_play GAMEDIR LEVEL [options] COMMAND...\n"
     "  LEVEL is an id such as sp:game/wasteland1/ghost_hideout, or for the campaign \"new\", \"continue\"\n"
     "  or \"step:NAME\", a point of the story as listed by rage_steps; \"step:ark\" is the very beginning\n"
+    "  or \"try:NAME\", what \"Try something\" in the app starts: race, clock, show, cards. It never saves\n"
     "options\n"
     "  --save FILE    of the campaign (default: nothing is saved)\n"
     "  --out DIR      where pictures go (default .)\n"
@@ -54,6 +55,8 @@ const char* kUsage =
     "  --piles        print what is in use before each level is left; see memory\n"
     "  --log          print what happens in the level\n"
     "  --memory MB    to load the picture into, as on a phone (default: no limit)\n"
+    "  --walls HOW    what is hidden behind walls: on (left out, as in the app), off (drawn all the same), or check: both,\n"
+    "                 and how many pixels differ\n"
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
     "  --sounds FILE  a table of all sounds that were asked for: how often, whether they exist, how long and how loud they were\n"
@@ -107,11 +110,13 @@ const char* kUsage =
     "  break ENTITY [SECONDS]      the bot looks for a place from where it can shoot a gas bottle, and does\n"
     "  foe [SECONDS]               the bot fights the great enemy whose health is shown\n"
     "  snipe [SECONDS]             the bot stays where it is and shoots at every enemy in sight, however far\n"
+    "  listen                      with --sounds: puts the ear, and nothing else, at everything that sounds on and on, and names\n"
+    "                 what is not to be heard even there\n"
     "  shot NAME                   save NAME.png\n"
     "  shotof ENTITY NAME [ANGLE DISTANCE]   the same, of somebody; degrees from its front\n"
     "  sweep NAME [EVERY [FIRST COUNT]]   pictures from all over the floor and roads, one place each EVERY units, as NAME_0001_a.png\n"
     "                              and so on: the two widest views and the closest wall; from the FIRST place on\n"
-    "  answer yes|no               to the offer of a job\n"
+    "  answer yes|no|story               to the offer of a job\n"
     "  agree                       yes, if there is an offer\n"
     "  visit INTERACTION [SECONDS] the bot walks up to whoever has it, until it can talk to them\n"
     "  talk [SECONDS]              use whoever is in front until there is an offer or nothing more to say\n"
@@ -261,11 +266,14 @@ public:
     uint32_t width = 960, height = 540;
     GameOptions options;
     float filmEvery = 0, echo = 1;
+    bool hideBehindWalls = true, checkWalls = false;
     RenderQuality quality;
     size_t memory = 0;  // see LoadOptions::memoryBudget
 
     // The campaign: the level is the one it is in.
-    std::unique_ptr<Campaign> campaign;
+    std::shared_ptr<Campaign> campaign;
+    TryOutWatch tryWatch;  // of "try:NAME"
+    bool tryOver = false;
     size_t saves = 0;
     double slowestSave = 0;
     int deaths = 0, rises = 0;
@@ -320,6 +328,11 @@ public:
             if (!validate(scene, &error)) return false;
             for (const std::string& f : scene.missingFiles) std::printf("missing: %s\n", f.c_str());
             pages = std::make_unique<SoftwarePages>(scene, 2);
+            DrawList draws;
+            draws.build(scene);
+            const auto w = now();
+            walls.build(scene, draws);
+            if (log) std::printf("walls: %zu triangles, %zu KB, %.0f ms\n", walls.triangles(), walls.bytes() >> 10, std::chrono::duration<double>(now() - w).count() * 1000);
         }
         const auto t2 = now();
         if (!startGame(error)) return false;
@@ -397,6 +410,33 @@ public:
 
     int still = 0;  // steps since its clock last went on
     double trail = 0, trailed = 0;  // seconds between two lines that say where he is; 0: none
+    void listen() {
+        if (!sound) return;
+        SoundSystem& system = sound->system();
+        const SoundListener ear = system.listener();
+        std::map<std::string, int> places;
+        std::set<std::string> silent;
+        std::vector<float> left(800), right(800);
+        for (const auto& [name, at] : system.loops()) {
+            ++places[name];
+            std::map<std::string, SoundSystem::Fate> here;
+            system.setReport(&here);
+            system.setListener(at, 0, 0);
+            // The recordings are read on the side.
+            for (int i = 0; i < 400 && here[name].seconds < 0.5; ++i) {
+                system.update(1.0f / kTicksPerSecond);
+                sound->mixer().render(left.data(), right.data(), 800);
+                if (here[name].seconds == 0) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+            const SoundSystem::Fate& f = here[name];
+            std::printf("listen: %s at %.0f %.0f %.0f: %.0f dB%s\n", name.c_str(), double(at.x), double(at.y), double(at.z), double(f.loudest), f.broken ? ", cannot be read" : f.seconds == 0 ? f.crowded > 0 ? ", others are louder" : ", not heard" : "");
+            if (f.seconds == 0) silent.insert(name);
+        }
+        std::printf("listen: %zu sounds go on and on; of these not heard: %zu\n", places.size(), silent.size());
+        system.setListener(ear);
+        system.setReport(table.empty() ? nullptr : &fates[assets.map]);
+    }
+
     void step(GameInput in) {
         getUp(in);
         if (trail > 0 && std::fabs(game->seconds() - trailed) >= trail) {
@@ -420,6 +460,7 @@ public:
         if (alive && !game->playerAlive()) fell(), lies = true;
         if (lies && (game->playerAlive() || !game->rising())) (game->playerAlive() ? rises : deaths) += 1, lies = false;
         std::string error;
+        if (campaign && !campaign->keeps() && tryWatch.step(*game) && !tryOver) tryOver = true, std::printf("%8.2f  what was tried is over\n", game->seconds());
         if (campaign && game->takeSaveWish() && !save(error)) std::printf("FAILED to save: %s\n", error.c_str());
         if (sound) {
             sound->update(1.0f / kTicksPerSecond, *game);
@@ -463,7 +504,17 @@ public:
         for (int i = 0; i < 4; ++i) pages->update(view, moving);
         p.quality = quality;
         RenderStats r;
+        if (hideBehindWalls) p.walls = &walls, walls.wake();
         Image image = renderSoftware(scene, p, &r, pages.get());
+        if (checkWalls) {
+            p.walls = nullptr;
+            RenderStats all;
+            const Image whole = renderSoftware(scene, p, &all, pages.get());
+            size_t differ = 0;
+            for (size_t i = 0; i < whole.rgba.size(); i += 4) differ += !std::equal(&whole.rgba[i], &whole.rgba[i] + 4, &image.rgba[i]);
+            std::printf("%8.2f  %s behind walls: draws %zu to %zu, triangles %zu to %zu, %zu pixels differ; %.2f ms\n", game->seconds(), name.c_str(), all.drawCalls, r.drawCalls, all.trianglesSubmitted, r.trianglesSubmitted, differ, r.wallsMs);
+            if (differ) writePng(out + "/" + name + "_whole.png", whole);
+        }
         if (log) std::printf("%8.2f  %s: %zu draws, %zu triangles, %zu sprites, shaded %.2f pictures full and %.2f blended\n", game->seconds(), name.c_str(), r.drawCalls, r.trianglesSubmitted, r.sprites, double(r.covered), double(r.blended));
         const float fade = game->hud().fade;
         if (fade > 0)
@@ -513,10 +564,10 @@ public:
         if (!table.empty()) {
             std::ofstream f(table);
             const char* const groups[] = {"effects", "ambient", "music", "voice", "interface"};
-            f << "level\tsound\tgroup\tasked\tunknown\tbroken\tfar\trefused\tseconds\tcrowded\tloudest\n";
+            f << "level\tsound\tgroup\tasked\tunknown\tbroken\tfar\trefused\tseconds\tcrowded\tloudest\tnearest\n";
             for (const auto& [level, all] : fates)
                 for (const auto& [name, t] : all)
-                    f << level << '\t' << name << '\t' << groups[size_t(t.group)] << '\t' << t.asked << '\t' << t.unknown << '\t' << t.broken << '\t' << t.far << '\t' << t.refused << '\t' << t.seconds << '\t' << t.crowded << '\t' << t.loudest << '\n';
+                    f << level << '\t' << name << '\t' << groups[size_t(t.group)] << '\t' << t.asked << '\t' << t.unknown << '\t' << t.broken << '\t' << t.far << '\t' << t.refused << '\t' << t.seconds << '\t' << t.crowded << '\t' << t.loudest << '\t' << t.nearest << '\n';
         }
         if (wav.empty()) return;
         std::ofstream f(wav, std::ios::binary);
@@ -546,6 +597,7 @@ private:
 
     Scene scene;
     std::unique_ptr<SoftwarePages> pages;
+    Occluders walls;
     std::unique_ptr<GameSound> sound;
     EntityId room = kNoEntity;  // whose echo is heard
     std::vector<float> samples;
@@ -671,6 +723,10 @@ int main(int argc, char** argv) {
         else if (o == "--files") s.files = true;
         else if (o == "--able" || o == "--careful") s.able = true;
         else if (o == "--watch") s.watch = true;
+        else if (o == "--walls") {
+            const std::string how = next();
+            s.hideBehindWalls = how != "off", s.checkWalls = how == "check";
+        }
         else if (o == "--memory") s.memory = size_t(std::atoi(next())) << 20;
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
         else if (o == "--effects") {
@@ -686,8 +742,15 @@ int main(int argc, char** argv) {
     for (const std::string& c : todo) s.pictures |= c == "shot" || c == "sweep" || c == "shotof" || c == "shotcar";
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     std::string error;
-    if (const bool step = s.level.compare(0, 5, "step:") == 0; step || s.level == "new" || s.level == "continue") {
-        s.campaign = std::make_unique<Campaign>();
+    if (s.level.compare(0, 4, "try:") == 0) {
+        // As from the menu of the app: beside the game in the save file, which stays as it is.
+        Campaign own;
+        if (!own.open(s.gameDir, saveFile, error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+        if (!(s.campaign = own.trying(s.level.substr(4), s.options.seed))) return std::fprintf(stderr, "no such thing to try\n"), 1;
+        s.tryWatch = TryOutWatch(*findTryOut(s.campaign->tried()));
+        s.campaign->setSaveFile(saveFile);
+    } else if (const bool step = s.level.compare(0, 5, "step:") == 0; step || s.level == "new" || s.level == "continue") {
+        s.campaign = std::make_shared<Campaign>();
         if (!s.campaign->open(s.gameDir, saveFile, error) || (s.level == "continue" && !s.campaign->resume(error))) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
         if (step && !s.campaign->startAt(s.level.substr(5))) return std::fprintf(stderr, "no such step\n"), 1;
     }
@@ -773,8 +836,9 @@ int main(int argc, char** argv) {
     };
 
     // Along the roads with the thumb on the stick, and a stop at the end.
-    auto driveTo = [&](Vec3 p, double end, double patience, const std::function<bool()>& until = nullptr) {
+    auto driveTo = [&](Vec3 p, double end, double patience, const std::function<bool()>& until = nullptr, bool arrow = false) {
         const double begun = s.game->seconds();
+        double turned = begun;
         Vehicle& v = s.game->car()->vehicle;
         std::vector<RoadPoint> way;
         const auto plan = [&] {
@@ -815,6 +879,9 @@ int main(int argc, char** argv) {
             // The marks on the ground are found anew all the time, so who has strayed gets others.
             if (thumb.off > 350 && s.game->seconds() - planned > 3) plan(), thumb.restart(), planned = s.game->seconds();
             top = std::max(top, s.game->hud().speed);
+            // The arrow may lead elsewhere by now.
+            if (!arrow || !s.game->hud().way || length(s.game->guide().roadEnd() - p) < 1000) turned = s.game->seconds();
+            else if (s.game->seconds() - turned > 1.5) break;
             // Near enough to walk, when something is in the way.
             if (const float away = length(v.position() - p); away < nearest - 40) nearest = away, since = s.game->seconds();
             else if (away < 1500 && s.game->seconds() - since > patience) break;
@@ -883,7 +950,9 @@ int main(int argc, char** argv) {
         const HudState h = s.game->hud();
         if (h.way && !h.wayName.empty() && s.game->car() && s.game->car()->vehicle.canEnter(s.game->playerFeet())) return true;
         const std::vector<Vec3>& line = s.game->guide().line();
-        return !line.empty() && s.bot->arrived(line.back(), s.game->hud().prompt.compare(0, 8, "Talk to ") == 0 ? 170 : 90);
+        // In the arena it leads through triggers as thin as a curtain.
+        const float near = s.campaign->map().find("bash_tv") != std::string::npos ? 20 : h.prompt.compare(0, 8, "Talk to ") == 0 ? 170 : 90;
+        return !line.empty() && s.bot->arrived(line.back(), near);
     };
 
     const auto storeOf = [&](const Objective& o) {
@@ -1487,6 +1556,8 @@ int main(int argc, char** argv) {
                 s.step(b ? s.bot->toward(b->feet()) : s.bot->stay());
             }
             if (!s.game->screen()) fail("round: not over");
+        } else if (c == "listen") {
+            s.listen();
         } else if (c == "foe") {
             const double end = s.game->seconds() + double(number(60));
             for (HudState h = s.game->hud(); !h.foe.empty() && s.game->seconds() < end; h = s.game->hud()) s.step(s.bot->foe(h));
@@ -1560,7 +1631,11 @@ int main(int argc, char** argv) {
             todo.insert(todo.begin() + std::ptrdiff_t(at), more.begin(), more.end());
         } else if (c == "answer") {
             if (!s.game->people() || !s.game->people()->offer()) fail("answer: nobody asks");
-            press(word() == "yes" ? &GameInput::accept : &GameInput::decline);
+            // "story": yes to the main story only.
+            const std::string how = word();
+            const auto* const asks = s.game->people() ? s.game->people()->offer() : nullptr;
+            const Field* const job = asks && how == "story" ? s.game->assets().decls->find("job", asks->job) : nullptr;
+            press(how == "yes" || (job && job->text("edit.jobType") == "JOBTYPE_REQUIRED") ? &GameInput::accept : &GameInput::decline);
         } else if (c == "agree") {
             if (s.game->people() && s.game->people()->offer()) press(&GameInput::accept);
         } else if (c == "talk") {
@@ -1878,7 +1953,7 @@ int main(int argc, char** argv) {
             // Another one drives, that well (1 is as good as the others), for so many seconds or until the end.
             Race* race = Race::of(*s.game);
             if (!race || race->racers().empty()) {
-                fail(c + ": there is none");
+                fail(c + ": there is none"), number(0), number(0);
                 continue;
             }
             if (c == "race") {
@@ -2004,7 +2079,8 @@ int main(int argc, char** argv) {
             }
             // The clock stands still while the next level is on its way.
             if (s.game->leaving()) {
-                fail("resume: on the way to another level");
+                s.campaign->leave(*s.game);
+                if (!s.campaign->write(s.campaign->pack(), error) || !s.campaign->resume(error) || !s.begin(error, false)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
                 continue;
             }
             const double end = s.game->seconds() + (c == "away" ? 0 : 45);
@@ -2016,7 +2092,10 @@ int main(int argc, char** argv) {
             if (c == "resume" && !s.game->calm()) {
                 // Out of rounds, perhaps. Then it leaves like somebody who puts the phone away.
                 if (s.game->canLeave()) std::printf("%8.2f  left in the middle of a fight\n", s.game->seconds());
-                else fail("resume: no peace for saving");
+                else {
+                    fail("resume: no peace for saving");
+                    continue;  // the app saves nothing then
+                }
             }
             const HudState was = s.game->hud();
             const Vec3 feet = s.game->playerFeet();
@@ -2165,7 +2244,7 @@ int main(int argc, char** argv) {
                     if (b && n % 240 == 60 && s.game->hud().clip == 0 && s.game->hud().reserve == 0) s.game->selectWeapon("weapon/fists");
                     GameInput in;
                     if (b) in = s.bot->toward(b->feet());
-                    else if (n > 5 * 60 && n % 300 < 30) in.forward = -1, in.jump = n % 300 == 0;  // off what one has climbed
+                    else if (!s.game->driving() && n > 5 * 60 && n % 300 < 30) in.forward = -1, in.jump = n % 300 == 0;  // off what one has climbed
                     s.bot->rearm(in);  // it may have found rounds since
                     s.step(in);
                 }
@@ -2198,7 +2277,11 @@ int main(int argc, char** argv) {
                     run(0.1f, {});
                 } else if (s.game->driving()) {
                     run(0.6f, {});
-                    driveTo(s.game->guide().roadEnd(), end, 8);
+                    // On a lift under way there is no arrow, and nobody drives over its edge.
+                    for (const double until = std::min(end, s.game->seconds() + 20); before(until) && s.game->driving() && !s.game->hud().way;) s.step({});
+                    if (!s.game->driving() || !s.game->hud().way) continue;
+                    driveTo(s.game->guide().roadEnd(), end, 8, nullptr, true);
+                    if (s.game->driving() && s.game->hud().way && length(s.game->guide().roadEnd() - s.game->car()->vehicle.position()) > 3000) continue;
                     for (int n = 0; n < 20 && s.game->driving(); ++n) press(&GameInput::use), run(0.3f, {});
                     run(0.6f, {});
                 } else if (const Entity* lever = s.game->world().get(s.game->wayLever())) {

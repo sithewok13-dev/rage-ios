@@ -45,6 +45,8 @@ constexpr float kGunSees = 2000;  // no waking up so close before a hostile gun.
 constexpr size_t kLately = 60;
 constexpr float kDeadlyWithin = 10;  // seconds after coming back
 constexpr int kDeadly = 2;
+constexpr int kBeforeHeFell = 6;  // seconds
+constexpr float kFloorBelow = 200;  // a place to come back to has one this close
 constexpr float kEarlier = 300;  // so far apart are the places kept to go back to
 constexpr float kPeace = 6, kSoonAgain = 60;  // seconds that nobody harms somebody who is back; what counts as the same fight
 constexpr float kGreat = 600;  // health of those who keep their wounds when the player dies
@@ -106,8 +108,8 @@ bool Game::start(const GameOptions& options, std::string& error) {
     options_ = options;
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
-    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, tries_.drop();
-    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = lastRounds_ = kNoEntity, sought_ = {}, shutRoad_ = {}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear();
+    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, tries_.drop(), sway_.drop();
+    walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = lastRounds_ = kNoEntity, sought_ = {}, shutRoad_ = {}, fieldAsked_ = {1e9f, 0, 0}, liftCalled_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear();
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed);
@@ -1103,9 +1105,16 @@ void Game::unlockSafePlace() {
     while (end > 0 && inFire(lately_[end - 1].feet)) --end;
     if (end == 0) return;
     const size_t count = end--;
-    const Vec3 last = lately_[end].feet;
     NavOptions open;
     open.maxDrop = 320;
+    NavScratch scratch;
+    NavPath path;
+    // He may have fallen on a slope or a thing that the paths know nothing of; a moment earlier he was on their floor.
+    // Where they know of no way at all they cannot tell.
+    const auto known = [&](Vec3 to) { return assets_.nav.findPath(safePlace_, to, open, scratch, path) && path.complete; };
+    for (int tries = 0; !known(lately_[end].feet); --end)
+        if (end == 0 || ++tries >= kBeforeHeFell) return;
+    const Vec3 last = lately_[end].feet;
     NavOptions now = open;
     // Not what he leaned against as he fell: a search does not end inside of anything.
     std::vector<Aabb> boxes;
@@ -1113,15 +1122,13 @@ void Game::unlockSafePlace() {
         if (last.x < b.min.x - r || last.x > b.max.x + r || last.y < b.min.y - r || last.y > b.max.y + r || last.z < b.min.z - 100 || last.z > b.max.z + r) boxes.push_back(b);
     boxes.insert(boxes.end(), live.begin(), live.end());
     now.obstacles = boxes.data(), now.obstacleCount = boxes.size();
-    NavScratch scratch;
-    NavPath path;
     const Capsule body{kRadius, kStandHeight};
-    const auto leads = [&](Vec3 from, const NavOptions& how) {
-        if (&how == &now && inFire(from)) return false;
-        if (!assets_.nav.findPath(from, last, how, scratch, path) || !path.complete) return false;
+    const auto leads = [&](Vec3 from) {
+        if (inFire(from)) return false;
+        if (!assets_.nav.findPath(from, last, now, scratch, path) || !path.complete) return false;
         // A search lets one out of the box that one is in, on any side. But who stands at a gate may not be through.
-        for (size_t i = 0; i < how.obstacleCount; ++i) {
-            const Aabb& b = how.obstacles[i];
+        for (size_t i = 0; i < now.obstacleCount; ++i) {
+            const Aabb& b = now.obstacles[i];
             if (from.x < b.min.x - r || from.x > b.max.x + r || from.y < b.min.y - r || from.y > b.max.y + r) continue;
             Contact c;
             if (LevelSolids::Query(*solids_, Mover::Player, world_->player()).deepest(body, from, 3, c)) return false;
@@ -1139,13 +1146,12 @@ void Game::unlockSafePlace() {
         }
         return true;
     };
-    // Where the path data know of no way at all they cannot tell.
-    if (!leads(safePlace_, open) || leads(safePlace_, now)) return;
+    if (leads(safePlace_)) return;
     // Once past the gate he stayed there: few searches find the first place, which counts in a large level.
     size_t shut = 0;
     while (shut < end) {
         const size_t middle = (shut + end) / 2;
-        if (leads(lately_[middle].feet, now)) end = middle;
+        if (leads(lately_[middle].feet)) end = middle;
         else shut = middle + 1;
     }
     for (; end < count; ++end) {
@@ -1221,6 +1227,14 @@ void Game::respawn() {
     }
     // Whoever came back only to die there again, and by nobody's hand, would do so for ever. A careless step beside an abyss is no reason yet.
     if (deadlyPlace_ >= kDeadly) leaveDeadlyPlace();
+    // Nor where the floor was only there for a while, as over the shaft of a lift.
+    const auto floorThere = [&] {
+        const Entity* const on = world_->get(safeOn_);
+        const Vec3 at = on && on->present() ? on->origin + on->axis.toWorld(safeLocal_) : safePlace_;
+        TraceHit hit;
+        return solids_->trace(at + Vec3{0, 0, 30}, at - Vec3{0, 0, kFloorBelow}, kContentsSolid | kContentsPlayerClip, hit);
+    };
+    for (size_t n = earlier_.size() + 1; n > 0 && !floorThere(); --n) leaveDeadlyPlace();
     if (const Entity* on = world_->get(safeOn_); on && on->present()) {
         safePlace_ = on->origin + on->axis.toWorld(safeLocal_);
         // Not below its floor, from where it may be the only way up.

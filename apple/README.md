@@ -57,15 +57,23 @@ stuck. The offer of a job has buttons to accept and decline. The arrow at the to
 
 A accepts a job that is offered, B declines it.
 
+## Trying something beside the game
+
+"Try something" in the menu starts a race, the show or the card game at once, without playing up to it
+(`engine/game/play/tryout.h`). Each is a campaign of its own that has no save file and cannot be given one, so the saved games
+stay as they are, whatever is played or tapped in it; achievements do not count either. The game under way is saved before,
+and stays the one that "Continue" and "Back to my game" lead to, also after the app was closed in between.
+
 ## When something goes wrong
 
 The app keeps a small text file, `Rage log.txt`, next to the game folder (Files app: On My iPhone > Rage). The
-menu shares it, under "Help and log", and shows how the app ended last time: closed, crashed, stuck, or most likely
+menu puts it into one file with what the player writes, the version, the device and the place ("Send feedback" under
+"Help and log"), for the player to send wherever they like, and shows how the app ended last time: closed, crashed, stuck, or most likely
 ended by iOS for its memory. At the top is
 the version, as "Help and log" shows it: the number of commits, the date of the last one, and its name. The file
 has the device model, the iOS version, level names, load phases, memory,
-frame times, positions in the level, warnings and crash addresses. It has nothing personal, and the app has no
-network code. To turn crash addresses (`app + 0x...`) into function names, use the same build:
+frame times, positions in the level, warnings and crash addresses. It has nothing personal: of the paths of files only the last
+part is written, so that no name of a folder, drive or computer gets in. The app has no network code. To turn crash addresses (`app + 0x...`) into function names, use the same build:
 `atos -o Rage.app/Rage -arch arm64 -l 0x100000000 0x1000ABCDE`, with the address
 added to 0x100000000.
 

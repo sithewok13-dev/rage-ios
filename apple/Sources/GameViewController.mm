@@ -22,15 +22,18 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdio>
 #include <tuple>
 
 #include "engine/core/camera.h"
+#include "engine/game/app/feedback.h"
 #include "engine/game/app/first_start.h"
 #include "engine/game/app/menu_facts.h"
 #include "engine/game/race/race_part.h"
 #include "engine/render/effects.h"
 #include "engine/render/frame_times.h"
 #include "engine/render/resolution_scaler.h"
+#include "engine/render/wall_switch.h"
 #include "engine/render/run_log.h"
 #include "engine/render/screen.h"
 #include "engine/scene/level_provider.h"
@@ -145,6 +148,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     double _worstMs, _worstShown;  // longest time between two frames of late
     double _time;                  // seconds of drawing, for what moves by itself
     ResolutionScaler _resolution;
+    WallSwitch _walls;
     CFTimeInterval _poolTime, _logTime;
     double _logWorst, _logFrames;
     FrameTimes _cpuTimes;  // without waiting for the GPU and the display
@@ -154,6 +158,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     BOOL _inBackground, _giveUpLater;  // later: a memory warning came in the background
     DynamicFrame _show;  // see RageEffects and RageScreen
 
+    game::TryOutWatch _tryWatch;  // of what is tried, see tryOut:
     BOOL _endShown;  // the panel at the end of the mission
     double _completeFor;
     game::HudState _preview;  // see RageHudPreview
@@ -370,8 +375,48 @@ UIImage* imageOf(const app::AreaMap& map) {
 
 // ---- Diagnostics ----------------------------------------------------------------------------
 
-- (void)shareLog {
-    [Diagnostics shareFrom:self source:_menuView.hidden ? _panel : _menuView];
+// Asks what happened, puts it into one file with the rest, and lets the player choose where that goes.
+- (void)sendFeedback {
+    if (self.presentedViewController) return;
+    UIAlertController* ask = [UIAlertController alertControllerWithTitle:@"Send feedback"
+                                                                 message:@"What happened, or what should be better? The file also says which version and device this is, where you are in the game, and how the app ran. Not who you are."
+                                                          preferredStyle:UIAlertControllerStyleAlert];
+    [ask addTextFieldWithConfigurationHandler:^(UITextField* field) { field.placeholder = @"In a few words"; }];
+    __weak GameViewController* weak = self;
+    __weak UIAlertController* asked = ask;
+    [ask addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    UIAlertAction* go = [UIAlertAction actionWithTitle:@"Choose where to" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+        GameViewController* me = weak;
+        if (!me) return;
+        const std::string text = app::feedbackText([me feedbackWith:asked.textFields.firstObject.text]);
+        [Diagnostics share:str(text) from:me source:me->_menuView.hidden ? me->_panel : me->_menuView];
+    }];
+    [ask addAction:go];
+    ask.preferredAction = go;
+    [self presentViewController:ask animated:YES completion:nil];
+}
+
+- (app::FeedbackFacts)feedbackWith:(NSString*)words {
+    app::FeedbackFacts f;
+    f.words = words.UTF8String ?: "";
+    f.about = Diagnostics.about.UTF8String;
+    f.lastEnd = [Diagnostics lastEnd].UTF8String ?: "";
+    f.levels = int(_levels.size());
+    f.settings = _settings;
+    f.log = Diagnostics.log.UTF8String ?: "";
+    if (!_level) return f;
+    f.place = _level->name;
+    if (_level->campaign) f.place += " (" + _level->campaign->map() + (_level->campaign->keeps() ? ", story)" : ", tried)");
+    f.missing = _level->missing;
+    const Vec3 at = _level->play ? _level->play->game().playerFeet() : _camera.feet();
+    char where[96];
+    std::snprintf(where, sizeof where, "%.0f %.0f %.0f, facing %.0f", double(at.x), double(at.y), double(at.z), double(_camera.yaw()) * 180 / M_PI);
+    f.where = where;
+    return f;
+}
+
+static const char* deviceWord() {
+    return UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? "iPad" : "iPhone";
 }
 
 static const char* heatName() {
@@ -437,6 +482,7 @@ static const char* heatName() {
     if (_view.preferredFramesPerSecond == rate) return;
     _view.preferredFramesPerSecond = rate;
     _resolution.setBudget(1000.0f / float(rate));
+    _walls.setBudget(1000.0f / float(rate));
     _resolution.reset();
 }
 
@@ -594,7 +640,7 @@ static NSString* onePassVersion() {
 - (void)checkFolder {
     _panelBlocksPlay = YES;
     LevelRegistry* registry = _registry.get();
-    if (_level && _level->campaign) {
+    if ([self ownGame]) {
         // From the menu of a level that is played: it goes on where it is, in its own slot.
         if (_level->play->game().canLeave()) [self save], [self finishSaving];
     } else if (const int latest = app::latestSlot(app::readSlots([self saveFolder]), [self lastSlot]); latest >= 0) {
@@ -675,7 +721,7 @@ static NSString* onePassVersion() {
             shown = percent;
             dispatch_async(dispatch_get_main_queue(), ^{ [self->_loadingView showTitle:title note:note fraction:done]; });
         }];
-        runlog::line("Unpacking %s: %s", packs[i].lastPathComponent.UTF8String, problem ? problem.UTF8String : "done");
+        runlog::line("Unpacking %lu of %lu: %s", (unsigned long)i + 1, (unsigned long)packs.count, problem ? problem.UTF8String : "done");
         if (problem) [problems addObject:problem];
     }
     return problems.count ? [problems componentsJoinedByString:@"\n\n"] : nil;
@@ -819,7 +865,7 @@ static NSString* onePassVersion() {
     }
     if (!_gameFolder) {
         [self showPanel:@"Add your game files"
-                   body:str(app::addFilesText(UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? "iPad" : "iPhone"))];
+                   body:str(app::addFilesText(deviceWord()))];
     } else {
         NSString* why = note.length ? note
                         : _registry->hasReaders()
@@ -828,11 +874,12 @@ static NSString* onePassVersion() {
         [self showPanel:@"Found your Rage folder" body:why];
     }
     [_panel addButton:@"Choose the game's folder" primary:YES action:^{ [weak chooseGameFolder]; }];
+    if (!_gameFolder) [_panel addButton:@"How do I get the files?" primary:NO action:^{ [weak openMenuAt:app::MenuPage::Guide]; }];
     [_panel addButton:@"Explore the test level" primary:NO action:^{ [weak playTestLevel]; }];
     [_panel addButton:@"Check again" primary:NO action:^{ [weak checkFolder]; }];
     if ([Diagnostics endedBadly]) {
         [_panel appendBody:[NSString stringWithFormat:@"\n\nThe app ended unexpectedly last time. %@", [Diagnostics lastEnd]]];
-        [_panel addButton:@"Share the log" primary:NO action:^{ [weak shareLog]; }];
+        [_panel addButton:@"Send feedback" primary:NO action:^{ [weak sendFeedback]; }];
     }
 }
 
@@ -883,7 +930,9 @@ static NSString* onePassVersion() {
     f.place = _level ? _level->name : "";
     if ([self mission]) {
         app::tellOfGame(f, _level->play->game());
-        f.campaign = _level->campaign != nullptr;
+        f.campaign = [self ownGame];
+        f.trying = _level->campaign && !f.campaign;
+        f.canSave &= f.campaign;
         f.place = [self titleOf:_level->play->map()];
     } else if (_hudPreview) {
         f.mission = true, f.place = "Name of the level";
@@ -894,6 +943,7 @@ static NSString* onePassVersion() {
             f.feats.push_back({counts ? "An achievement with a long name" : "A short one", "What there is to do for it, about as long as the longest of the game are", i * 7, 100, i < 4});
             if (!counts) f.feats.back().have = 0, f.feats.back().need = 1;
         }
+        for (const game::TryOut& t : game::tryOuts()) f.tryOuts.push_back({t.title, t.text, t.name == "show" ? "virtualtextures/a_file.pages" : ""});
         f.credits = {{"A part of the work", ""}, {"What somebody did there", "First Name Lastname"}, {"Something else, with a long title", "Another Name With Many Parts"}, {"One more", "Somebody"}};
         f.things = {{"weapon/one", "Pistol", "", "Weapons", true, false}, {"weapon/two", "Shotgun", "", "Weapons", false, false}, {"throwable/one", "Grenades", "3", "To throw", false, false}};
     }
@@ -922,7 +972,13 @@ static NSString* onePassVersion() {
         if (!_difficultyNames[i].empty()) f.difficulties[i] = _difficultyNames[i];
     for (const auto& e : _levels) f.levels.push_back(e.info.title);
     f.placesMissing = _placesMissing;
+    if (_campaign)
+        for (const game::TryOut& t : game::tryOuts()) {
+            const bool known = std::any_of(_levels.begin(), _levels.end(), [&t](const LevelRegistry::Entry& e) { return e.info.id == "sp:" + t.map; });
+            f.tryOuts.push_back({t.title, t.text, known ? _campaign->missingFor(t.map) : t.map});
+        }
     f.measurements = Diagnostics.overlay;
+    f.device = deviceWord();
     f.version = Diagnostics.version.UTF8String, f.copied = _copied;
     if (UIScreen* screen = self.view.window.windowScene.screen) f.displayRate = int(screen.maximumFramesPerSecond);
     f.controller = [self gamepad] != nil;
@@ -967,6 +1023,9 @@ static NSString* onePassVersion() {
     case Do::LastSave:
     case Do::Restart: return [self restart];
     case Do::Level: return [self pick:c.number];
+    case Do::TryOut:
+        if (c.number >= 0 && size_t(c.number) < game::tryOuts().size()) [self tryOut:game::tryOuts()[size_t(c.number)].name];
+        return;
     case Do::TestLevel: return [self playTestLevel];
     case Do::UseThing:
         [self useThing:c.item];
@@ -985,7 +1044,7 @@ static NSString* onePassVersion() {
         if (![self mission]) return;
         if (game::Race* race = game::Race::of(_level->play->game())) c.kind == Do::RaceAgain ? race->restart(_level->play->game()) : race->leave(_level->play->game());
         return;
-    case Do::ShareLog: return [self shareLog];
+    case Do::Feedback: return [self sendFeedback];
     case Do::Measurements:
         Diagnostics.overlay = !Diagnostics.overlay;
         [self updateHud];
@@ -1091,7 +1150,7 @@ static NSString* onePassVersion() {
 }
 
 - (void)saveTo:(int)slot {
-    if (!_level || !_level->campaign || !_level->play->game().calm()) return [self refreshMenu];
+    if (![self ownGame] || !_level->play->game().calm()) return [self refreshMenu];
     [self finishSaving];
     std::shared_ptr<game::Campaign> campaign = _level->campaign;
     const std::string before = campaign->saveFile();
@@ -1161,7 +1220,7 @@ static NSString* onePassVersion() {
     [self endCampaignLevel:NO];
     __weak GameViewController* weak = self;
     [self showPanel:@"Could not load the level" body:str(why)];
-    [_panel addButton:@"Share the log" primary:NO action:^{ [weak shareLog]; }];
+    [_panel addButton:@"Send feedback" primary:NO action:^{ [weak sendFeedback]; }];
     [_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
 }
 
@@ -1181,11 +1240,70 @@ static NSString* onePassVersion() {
     [self campaignFailed:"The level \"" + _campaign->map() + "\" is not in the game files."];
 }
 
+// ---- Something to try, beside the game. Its campaign keeps nothing, see Campaign::trying.
+
+// A game of the player's is played, and not only looked at or tried.
+- (BOOL)ownGame {
+    return _level && _level->campaign && _level->campaign->keeps();
+}
+
+- (void)tryOut:(std::string)name {
+    if (_loading || !_campaign) return;
+    __weak GameViewController* weak = self;
+    // On disk before anything else happens, so that it is there to go back to whatever comes.
+    if ([self ownGame] && _level->play->game().canLeave()) [self save];
+    [self finishSaving];
+    std::shared_ptr<game::Campaign> c = _campaign->trying(name, arc4random());
+    if (!c) {
+        [self showPanel:@"This cannot be tried" body:@"This copy of the game does not have what it needs."];
+        [_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
+        return;
+    }
+    runlog::line("Trying \"%s\"", name.c_str());
+    const std::string missing = c->missingFor(c->map());
+    if (!missing.empty()) return [self showNotHere:missing];
+    _tryWatch = game::TryOutWatch(*game::findTryOut(name));
+    // Once more the same, with the level still there.
+    if (_level && _level->campaign && !_level->campaign->keeps() && _level->play->map() == c->map() && c->fits(_level->play->assets()) && c->tripLayers() == _level->play->tripLayers()) {
+        std::string error;
+        [self endCampaignLevel:YES];
+        _level->campaign = c;
+        if (!_level->play->start(error, c.get())) return [self campaignFailed:error];
+        [self enterLevel:_level];
+        return [self hidePanel];
+    }
+    for (const LevelRegistry::Entry& e : _levels) {
+        if (e.info.id != c->level()) continue;
+        const LevelRegistry::Entry copy = e;
+        [self endCampaignLevel:NO];
+        [self loadLevel:&copy campaign:c then:^{ [weak hidePanelUnlessMissing]; }];
+        return;
+    }
+    [self campaignFailed:"The level \"" + c->map() + "\" is not in the game files."];
+}
+
+- (void)tryOver {
+    if (_loading || !_level || !_level->campaign || _level->campaign->keeps() || !_panel.hidden || self.presentedViewController) return;
+    const std::string name = _level->campaign->tried();
+    const game::TryOut* const what = game::findTryOut(name);
+    const int latest = app::latestSlot(app::readSlots([self saveFolder]), [self lastSlot]);
+    [self endCampaignLevel:NO];
+    _panelBlocksPlay = YES;
+    __weak GameViewController* weak = self;
+    [self showPanel:what ? str(what->title) : @"" body:@"That was it. Nothing of it is kept."];
+    [_panel addButton:@"Once more" primary:YES action:^{ [weak tryOut:name]; }];
+    [_panel addButton:@"Something else" primary:NO action:^{ [weak openMenuAt:app::MenuPage::TryOut]; }];
+    if (latest >= 0) [_panel addButton:@"Back to my game" primary:NO action:^{ [weak continueCampaign:latest earlier:-1]; }];
+    else [_panel addButton:@"To the menu" primary:NO action:^{ [weak openMenuAt:app::MenuPage::Game]; }];
+}
+
 - (void)save {
+    if (![self ownGame]) return;
     [self write:_level->campaign->pack(_level->play->game()) of:_level->campaign];
 }
 
 - (void)write:(std::vector<uint8_t>)packed of:(std::shared_ptr<game::Campaign>)campaign {
+    if (!campaign->keeps()) return;
     dispatch_async(_saver, ^{
         std::string error;
         const bool ok = campaign->write(packed, error);
@@ -1215,6 +1333,7 @@ static NSString* onePassVersion() {
 // The player took a way out, and the picture is black.
 - (void)travel {
     if (_loading || !_level || !_level->campaign) return;
+    if (![self ownGame]) return [self tryOver];
     _campaign = _level->campaign;
     _campaign->leave(_level->play->game());
     // Loading takes the most memory of all. Should the app end there, the way is not lost.
@@ -1367,7 +1486,7 @@ static NSString* onePassVersion() {
             runlog::phase("Loading failed: " + why);
             if (campaign) return [self campaignFailed:why];
             [self showPanel:@"Could not load the level" body:str(why)];
-            [self->_panel addButton:@"Share the log" primary:NO action:^{ [weak shareLog]; }];
+            [self->_panel addButton:@"Send feedback" primary:NO action:^{ [weak sendFeedback]; }];
             [self->_panel addButton:@"OK" primary:YES action:^{ [weak hidePanel]; }];
         });
     });
@@ -1411,6 +1530,7 @@ static NSString* onePassVersion() {
 
 - (void)restart {
     if (!_level || !_level->play) return;
+    if (_level->campaign && !_level->campaign->keeps()) return [self tryOut:_level->campaign->tried()];
     if (_level->campaign) {
         _campaign = _level->campaign;
         return [self continueCampaign:_slot earlier:-1];
@@ -1719,7 +1839,9 @@ static NSString* onePassVersion() {
         _scoped = hud.scope;
         if (!_arms.hidden && (hud.dead || hud.driving || hud.film || hud.offer)) [_arms close];
         if (_level->campaign && playing) {
-            if (play.game().leaving()) dispatch_async(dispatch_get_main_queue(), ^{ [self travel]; });
+            if (!_level->campaign->keeps()) {
+                if (_tryWatch.step(play.game()) && !_loading) dispatch_async(dispatch_get_main_queue(), ^{ [self tryOver]; });
+            } else if (play.game().leaving()) dispatch_async(dispatch_get_main_queue(), ^{ [self travel]; });
             else if (play.game().takeSaveWish()) [self save];
         }
         if (playing && play.game().failed() && !_loading) dispatch_async(dispatch_get_main_queue(), ^{ [self restart]; });
@@ -1748,10 +1870,12 @@ static NSString* onePassVersion() {
     std::shared_ptr<GpuScene> gpu = _level ? _level->gpu : nullptr;
     if (gpu && playing && !_loading && _settings.pictureScale() == 0 && _resolution.add(float(_renderer->stats().gpuMs), dt)) [self updateResolution];
     [self watchOnePass:gpu != nullptr];
+    _renderer->skipBehindWalls(_settings.walls == app::Walls::Automatic ? _walls.on() : _settings.walls == app::Walls::On);
     _renderer->draw(view, gpu, cam, moving);
     double cpu = (CACurrentMediaTime() - now) * 1000;
     _cpuMs += (cpu - _cpuMs) * 0.05;
     if (playing) _cpuTimes.add(cpu - _renderer->waitedMs());
+    if (playing && gpu && !_loading) _walls.add(float(cpu - _renderer->waitedMs()), float(_renderer->stats().gpuMs), dt);
     ++_frames;
     ++_hudFrames;
 
@@ -1776,7 +1900,7 @@ static NSString* onePassVersion() {
 
 - (void)startLogLine:(CFTimeInterval)now {
     _logTime = now, _logWorst = _logFrames = 0;
-    _cpuTimes.take(), _renderer->takeGpuTimes();
+    _cpuTimes.take(), _renderer->takeGpuTimes(), _renderer->takeWallTimes();
 }
 
 // Now and then a line about how it runs.
@@ -1786,13 +1910,15 @@ static NSString* onePassVersion() {
     if (now - _logTime < kLogEvery) return;
     const FrameStats& s = _renderer->stats();
     Vec3 f = _level && _level->play ? _level->play->game().playerFeet() : _camera.feet();
-    const FrameTimes::Result cpu = _cpuTimes.take(), gpu = _renderer->takeGpuTimes();
+    const FrameTimes::Result cpu = _cpuTimes.take(), gpu = _renderer->takeGpuTimes(), walls = _renderer->takeWallTimes();
     const bool chosen = _settings.pictureScale() > 0;
     runlog::line("%s: %.0f of %ld fps, worst frame %.0f ms, cpu %.1f to %.0f ms, gpu %.1f to %.0f ms, picture %.0f%%%s, effects %.0f%%%s, heat %s, "
-                 "%zu draws, %zuk triangles, %zu sprites, pages %zu + %zu waiting, %zu MB used, %zu free, at %.0f %.0f %.0f",
+                 "walls %s %.1f to %.0f ms in %zu of %.0f pictures, %zu draws left out, %zu draws, %zuk triangles, %zu sprites, pages %zu + %zu waiting, %zu MB used, %zu free, at %.0f %.0f %.0f",
                  _level ? _level->name.c_str() : "-", _logFrames / (now - _logTime), long(_view.preferredFramesPerSecond), _logWorst, cpu.mean, cpu.worst,
                  gpu.mean, gpu.worst, double([self pictureScale]) * 100, chosen ? " as set" : "", double(chosen ? 1 : _resolution.effectShare()) * 100,
-                 _settings.places ? "" : " without places", heatName(), s.drawCalls, s.triangles / 1000, s.sprites, s.pagesLoaded, s.pagesWaiting, [Diagnostics bytesInUse] / kMegabyte, [Diagnostics bytesFree] / kMegabyte, double(f.x),
+                 _settings.places ? "" : " without places", heatName(),
+                 _settings.walls == app::Walls::Automatic ? _walls.trying() ? "on trial" : _walls.on() ? "on" : "off" : _settings.walls == app::Walls::On ? "on as set" : "off as set",
+                 walls.mean, walls.worst, walls.count, _logFrames, s.behindWalls, s.drawCalls, s.triangles / 1000, s.sprites, s.pagesLoaded, s.pagesWaiting, [Diagnostics bytesInUse] / kMegabyte, [Diagnostics bytesFree] / kMegabyte, double(f.x),
                  double(f.y), double(f.z));
     _logTime = now, _logWorst = _logFrames = 0;
 }
@@ -1835,6 +1961,7 @@ static NSString* onePassVersion() {
         @"folderFound" : @(_gameFolder != nil),
         @"scale" : @([self pictureScale]), @"pagesWaiting" : @(s.pagesWaiting), @"sprites" : @(s.sprites),
         @"lastEnd" : [Diagnostics lastEnd] ?: @"",
+        @"tried" : _level && _level->campaign ? str(_level->campaign->tried()) : @"", @"ownGame" : @([self ownGame]), @"loading" : @(_loading),
         @"playing" : @([self playing]), @"aiming" : @(_gameButtons.aiming), @"crouching" : @(_gameButtons.crouching),
         @"taps" : @[ @(_previewTaps[0]), @(_previewTaps[1]), @(_previewTaps[2]), @(_previewTaps[3]) ],
         @"more" : @[

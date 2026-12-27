@@ -110,6 +110,8 @@ public:
     bool settled() const { return visit_ && settled_; }
     // Keeps how the level is and moves on to the next one.
     void leave(World& world);
+    // The same before any level was there to leave: for a story that begins with a visit. False if there is nowhere to go.
+    bool goThere();
 
     // ---- While playing.
     void handle(const std::vector<Event>& events);  // rewards, gifts, transitions
@@ -136,10 +138,10 @@ public:
     // Nothing leads to that way out but through this door, which nobody can open: another one is shown as long as that is so.
     void exitIsBarred(EntityId exit, EntityId door) { barred_[exit] = door; }
     // Of several jobs under way the player may pick the one that the objective is about; "" leaves it to the story. It
-    // holds until that job is over. Only what has a note says where to go.
+    // holds until that job is over. Only what has a note says where to go, or names somebody to talk to.
     void follow(const std::string& job);
     std::string followed() const;
-    bool canFollow(const std::string& job) const { return !noteOf(job).empty() || silentOf(job); }
+    bool canFollow(const std::string& job) const { return !noteOf(job).empty() || silentOf(job) || !personOf(job).empty(); }
     std::set<std::string> levelsOf(const std::string& job) const;  // that it is about, as map() names them
     bool onlyHere(const World& world, const std::string& job);  // whether that job is about this level and no other
     double playSeconds() const { return playSeconds_; }
@@ -174,12 +176,14 @@ private:
         Destination home;
         std::set<std::string> layers;  // that were put on for it
     };
+    void arrive();  // at next_
     void keepVisit();
     void state(StateIo& io);
     SaveInfo info(int64_t now);
     const Interactions& interactions(const std::string& decl, const std::string& npcName);
     int waitingFor(World& world, const std::string& job);  // how many jobs of this level need that one before
     std::string noteOf(const std::string& job) const;  // the newest of a job under way
+    std::string personOf(const std::string& job) const;  // whom a job under way without a note sends the player to
     const Field* silentOf(const std::string& job) const;  // one from a board that is under way and has no notes, but a place on the map
     Objective objectiveOf(World& world, const std::string& note, bool outside = false);
     const std::string& placeOf(World& world, const std::string& job);

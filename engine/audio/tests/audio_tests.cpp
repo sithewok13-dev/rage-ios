@@ -792,6 +792,44 @@ TEST(loudspeakers_say_what_they_are_told) {
     CHECK(e.say("horn", "long.wav") == 0);
 }
 
+TEST(scripts_switch_loudspeakers_and_fade_them) {
+    World w;
+    Decl d;
+    std::string error;
+    const std::string place = "class = \"idSound\"; edit = { spawnPosition = { x = 90; y = 0; z = 0; } soundShader = \"tone.wav\"; ";
+    CHECK(d.parse("entity { entityDef pump { " + place + "waitForTrigger = true; parms = { minDistance = 100; maxDistance = 1000; soundShaderFlags = \"SSF_LOOPING\"; volume = { min = -20; max = -20; } } } } }\n"
+                  "entity { entityDef engine { " + place + "parms = { minDistance = 100; maxDistance = 1000; soundShaderFlags = \"SSF_LOOPING\"; volume = { min = -80; max = -80; } } } } }\n", error));
+    SoundEmitters e(w.sounds);
+    CHECK(e.load(d) == 2);
+    const auto loud = [&] {
+        for (int i = 0; i < 30; ++i) e.update(0.01f), w.run(0.01);
+        return rms(w.run(0.2).l);
+    };
+    CHECK(loud() == 0);  // the engine is silent by itself
+    e.on("pump", "tone.wav");
+    const double own = loud();
+    w.run(3);  // over and over, though the sound alone would end
+    CHECK(own > 0.001 && std::fabs(loud() / own - 1) < 0.02);
+    e.fade("pump", -60, 0.1f);
+    CHECK(loud() < own * 0.01);
+    e.fade("pump", 0, 0.1f);
+    CHECK(std::fabs(loud() / own - 1) < 0.02);
+    e.fade("pump", -60, 0.1f), e.on("pump", "tone.wav");  // begins anew
+    CHECK(std::fabs(loud() / own - 1) < 0.02);
+    CHECK(e.stop("pump"));
+    CHECK(loud() == 0);
+    e.fade("engine", 60, 0.1f);  // on top of its own
+    CHECK(std::fabs(loud() / own - 1) < 0.02);
+    e.fade("nobody", 0, 0), e.on("nobody", "tone.wav");
+    // Before it has begun.
+    SoundEmitters late(w.sounds);
+    CHECK(late.load(d) == 2 && e.stop("engine"));
+    late.fade("engine", 60, 1);
+    CHECK(std::fabs(loud()) < own);
+    late.update(0.01f);
+    CHECK(std::fabs(loud() / own - 1) < 0.02);
+}
+
 TEST(what_echoes_and_what_does_not) {
     World w;
     EchoParams room;

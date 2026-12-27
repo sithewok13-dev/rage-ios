@@ -621,9 +621,10 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     }
     // Several definitions share a mesh; its vertices are wanted once.
     std::set<std::string> hiddenOfMesh;
+    KnownMd6Defs known;
     for (const std::string& name : wanted) {
         auto m = std::make_shared<CharacterModel>();
-        if (name.empty() || !loadAnimatedModel(*game, name, "", m->model, ignored)) continue;
+        if (name.empty() || !loadAnimatedModel(*game, name, "", m->model, ignored, &known)) continue;
         m->def = name;
         m->meshName = m->model.def.mesh;
         for (const AnimatedModel::Part& p : m->model.parts)

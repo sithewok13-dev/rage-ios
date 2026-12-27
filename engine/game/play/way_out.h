@@ -44,6 +44,9 @@ bool isCutOff(const BcmModel& solid, const NavMesh& nav, Vec3 at);
 // Both searches below would take many milliseconds at once, so they go on from step to step, each with so many traces.
 constexpr int kTracesPerStep = 400;
 
+constexpr float kOpenTo = 3000;     // so far it is looked whether the ground is free all the way to the goal,
+constexpr float kBeforeGoal = 170;  // except for the last bit, as it may be large itself,
+constexpr float kLevelWith = 100;   // and no further above or below it
 // Whether somebody tries in vain to get on: he walks and stays where he is. Who only stands there, to talk or to look
 // around, does not try. A way round that was in vain is not shown again for a while.
 class VainTries {
@@ -105,6 +108,7 @@ private:
     bool leadsOn(const BcmModel& solid, const NavMesh& nav, size_t n, int& spent);
     float toLine(Vec3 at) const;  // how far it is at least
     bool backOnLine(const BcmModel& solid, size_t n, int& spent);
+    bool straightOn(const BcmModel& solid, size_t n, int& spent);
     void take(size_t n, Vec3 last);
     void goOn(const std::vector<Vec3>& way);
     void spread(const BcmModel& solid, size_t n, int& spent);
@@ -116,7 +120,7 @@ private:
     std::vector<Key> keys_;
     std::map<Key, size_t> known_;
     std::priority_queue<Open, std::vector<Open>, std::greater<>> open_;
-    std::vector<Vec3> tried_, out_, line_;
+    std::vector<Vec3> tried_, straight_, out_, line_;
     Fits fits_;
     Traces placed_;
     NavScratch scratch_;

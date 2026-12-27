@@ -1,4 +1,5 @@
 #include "engine/game/play/contest.h"
+#include "engine/game/vehicle/roads.h"
 
 #include <algorithm>
 #include <cmath>
@@ -66,11 +67,17 @@ std::string Contest::line(const ContestText& text) const {
 }
 
 const Vec3* ContestWay::next(Vec3 feet, int roundsOver) {
-    constexpr float kThere = 90, kLevel = 150, kHalf = 14;
+    constexpr float kThere = 90, kLevel = 150, kHalf = 16, kStrides = 300;
+    // It is asked only now and then, and some triggers are as thin as a curtain.
+    const Vec3 from = length(feet - before_) < kStrides ? before_ : feet, waist{0, 0, 40};
+    before_ = feet;
+    const auto through = [&](Aabb box) {
+        box.min = box.min - Vec3{kHalf, kHalf, 30}, box.max = box.max + Vec3{kHalf, kHalf, 30};
+        return RoadNetwork::crosses(box, from + waist, feet + waist);
+    };
     for (size_t i = next_; i < places_.size() && places_[i].rounds <= roundsOver; ++i) {
         const Vec3 d = places_[i].at - feet;
-        const Aabb body{feet - Vec3{kHalf, kHalf, 0}, feet + Vec3{kHalf, kHalf, 80}};
-        if (places_[i].box.valid() ? places_[i].box.overlaps(body) : std::hypot(d.x, d.y) < kThere && std::fabs(d.z) < kLevel) next_ = i + 1;
+        if (places_[i].box.valid() ? through(places_[i].box) : std::hypot(d.x, d.y) < kThere && std::fabs(d.z) < kLevel) next_ = i + 1;
     }
     return !done() && places_[next_].rounds <= roundsOver ? &places_[next_].at : nullptr;
 }

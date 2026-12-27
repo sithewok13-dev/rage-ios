@@ -2,12 +2,15 @@
 // (aliases) and event lists, attaches tags to joints and groups joints for damage and aiming.
 // Declarations inherit from each other, so load them with loadMd6Def unless you want a single file.
 #pragma once
+#include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "engine/anim/pose.h"
+#include "engine/anim/shared_entries.h"
 
 namespace rage {
 
@@ -53,10 +56,10 @@ struct Md6Def {
     std::string mesh;       // "md6/.../ghosts1.md6mesh"
     Vec3 offset;            // of the model from its entity; meaning inferred from the name
     bool hasOffset = false;
-    std::vector<AnimAlias> aliases;
-    std::vector<AnimEvents> events;
-    std::vector<JointTag> tags;
-    std::vector<JointGroup> groups;
+    SharedEntries<AnimAlias> aliases;  // these four are shared with those it inherits from
+    SharedEntries<AnimEvents> events;
+    SharedEntries<JointTag> tags;
+    SharedEntries<JointGroup> groups;
 
     // Names are compared ignoring ASCII case. Null when absent.
     const AnimAlias* alias(std::string_view name) const;
@@ -71,7 +74,9 @@ bool parseMd6Def(std::string text, Md6Def& out, std::string& error);
 // replaces the parent's whole entry of that name.
 void inheritMd6Def(Md6Def& child, const Md6Def& parent);
 // `name` as other files write it: "bandits/ghost/ghost1/pistol.md6".
-bool loadMd6Def(const GameData& game, std::string_view name, Md6Def& out, std::string& error);
+// Whoever loads several gives them the same `known`: most characters inherit from the same few, which are then read once.
+using KnownMd6Defs = std::map<std::string, std::shared_ptr<const Md6Def>, std::less<>>;
+bool loadMd6Def(const GameData& game, std::string_view name, Md6Def& out, std::string& error, KnownMd6Defs* known = nullptr);
 
 // Events with from <= frame < to; when to < from, the clip has wrapped round after lastFrame.
 std::vector<const AnimEvent*> eventsBetween(const AnimEvents& events, float from, float to);

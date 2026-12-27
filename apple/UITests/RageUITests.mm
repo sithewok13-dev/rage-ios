@@ -283,6 +283,12 @@
     [_app.buttons[@"Pause"] tap];
     XCTAssertTrue([_app.buttons[@"Achievements"] waitForExistenceWithTimeout:20]);
     [self screenshot:@"look-menu"];
+    XCUIElement* tryOut = [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Try something'"]].firstMatch;
+    for (int i = 0; i < 3 && !tryOut.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    [tryOut tap];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-try"];
+    [_app.buttons[@"Back"] tap];
     [_app.buttons[@"Achievements"] tap];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-achievements"];
@@ -300,11 +306,96 @@
     XCTAssertTrue([version waitForExistenceWithTimeout:10]);
     [self screenshot:@"look-help"];
     [version tap];
+    [[_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Getting started'"]].firstMatch tap];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-guide"];
+    [self dragFrom:CGVectorMake(0.45, 0.85) to:CGVectorMake(0.45, 0.25) hold:0.2];
+    [self screenshot:@"look-guide-2"];
+    [_app.buttons[@"Back"] tap];
+    [[_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Send feedback'"]].firstMatch tap];
+    XCUIElement* where = _app.alerts.buttons[@"Choose where to"];
+    XCTAssertTrue([where waitForExistenceWithTimeout:10] && where.isHittable);
+    [self screenshot:@"look-feedback"];
+    [_app.alerts.buttons[@"Cancel"] tap];
     XCUIElement* credits = _app.buttons[@"Credits"];
     for (int i = 0; i < 3 && !credits.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
     [credits tap];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-credits"];
+}
+
+- (XCUIElement*)rowOf:(NSString*)beginning {
+    XCUIElement* row = [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH %@", beginning]].firstMatch;
+    XCTAssertTrue([row waitForExistenceWithTimeout:60], @"%@", beginning);
+    for (int i = 0; i < 3 && !row.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    return row;
+}
+
+// Until the app says so in its status.
+- (void)waitFor:(NSString*)what toBe:(id)value {
+    NSDictionary* s = nil;
+    for (int i = 0; i < 40; ++i)
+        if (s = [self status]; [s[what] isEqual:value] && ![s[@"loading"] boolValue]) return;
+    XCTFail(@"%@ is %@, not %@", what, s[what], value);
+}
+
+// "Try something" in a made-up game, see tests/stand_in_game.h: beside a game of one's own, closed in the middle of it, and
+// to its end, which a race without a course comes to at once. Each of them leads back to the game of one's own.
+- (void)testTryingInTheMadeUpGame {
+    NSString* const game = NSProcessInfo.processInfo.environment[@"RAGE_PLAYABLE"];
+    if (!game) return;
+    NSArray* const start = @[ @"-RageTestGame", game ];
+    [self launch:start];
+    [[self rowOf:@"New game"] tap];
+    [[self rowOf:@"Slot 1"] tap];
+    [[self rowOf:@"With the opening"] tap];
+    [[self rowOf:@"Gentle"] tap];
+    [self waitFor:@"ownGame" toBe:@YES];
+    [self waitFor:@"playing" toBe:@YES];
+    NSString* const own = [self status][@"level"];
+
+    [_app.buttons[@"Pause"] tap];
+    [[self rowOf:@"Try something"] tap];
+    [[self rowOf:@"Mutant Bash TV"] tap];
+    [self waitFor:@"tried" toBe:@"show"];
+    [self waitFor:@"playing" toBe:@YES];
+    XCTAssertNotEqualObjects([self status][@"level"], own);
+    [_app.buttons[@"Pause"] tap];
+    [self rowOf:@"Back to my game"];
+    [self screenshot:@"look-trying-menu"];
+
+    // Away in the middle of it.
+    [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome];
+    [NSThread sleepForTimeInterval:1];
+    [_app terminate];
+    [self launch:start];
+    XCUIElement* const on = [self rowOf:@"Continue"];
+    [self screenshot:@"look-continue"];
+    [on tap];
+    [self waitFor:@"ownGame" toBe:@YES];
+    [self waitFor:@"playing" toBe:@YES];
+    XCTAssertEqualObjects([self status][@"level"], own);
+    [self screenshot:@"look-continued"];
+
+    // To its end, twice, and back.
+    [_app.buttons[@"Pause"] tap];
+    [[self rowOf:@"Try something"] tap];
+    [[self rowOf:@"A race against the clock"] tap];
+    XCUIElement* const again = _app.buttons[@"Once more"];
+    XCUIElement* const back = _app.buttons[@"Back to my game"];
+    XCTAssertTrue([again waitForExistenceWithTimeout:60]);
+    XCTAssertTrue(again.isHittable && back.isHittable && _app.buttons[@"Something else"].isHittable);
+    [self screenshot:@"look-try-over"];
+    [again tap];
+    [NSThread sleepForTimeInterval:3];
+    XCTAssertTrue([again waitForExistenceWithTimeout:60]);
+    [_app.buttons[@"Something else"] tap];
+    [[self rowOf:@"A race against the clock"] tap];
+    XCTAssertTrue([back waitForExistenceWithTimeout:60]);
+    [back tap];
+    [self waitFor:@"ownGame" toBe:@YES];
+    [self waitFor:@"playing" toBe:@YES];
+    XCTAssertEqualObjects([self status][@"level"], own);
 }
 
 // Getting up again: an arrow for each thumb, and then both hold on.

@@ -100,6 +100,14 @@ TEST(no_defibrillator_without_one_nor_against_what_forbids_it) {
     r.run(0.2);
     r.fall();
     CHECK(!r.rise().on && !r.game->playerAlive());
+    // Nor in the middle of what would only take him again; beside it there is.
+    for (const bool within : {true, false}) {
+        Defib fire;
+        CHECK(fire.start(entity("foe", "idTrigger_Hurt", at(within ? 0 : 400, 0, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } damageDecl = \"faint\"; triggerOnce = false; wait = 1;\n")));
+        fire.run(0.2);
+        fire.fall();
+        CHECK(fire.rise().on == !within && !fire.game->playerAlive());
+    }
 }
 
 TEST(the_defibrillator_charges_and_the_campaign_remembers) {

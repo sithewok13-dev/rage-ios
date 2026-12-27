@@ -57,12 +57,14 @@ class DynamicDraws {
 public:
     void build(const Scene& scene);  // remembers the shape of every mesh
     void cull(const DynamicFrame& frame, const Mat4& viewProjection, Vec3 eye);
+    void leaveOut(uint32_t instance) { --instances, middles[instance] = {}; }  // the caller removes its draws
 
     std::vector<DynamicDraw> solid, blended;          // blended: far to near
     std::vector<DynamicDraw> viewSolid, viewBlended;  // view models, not culled
     std::vector<Glow> glows;                          // in world space, not culled
     size_t instances = 0;                             // visible ones, view models included
     std::vector<Vec3> middles;                        // by DynamicDraw::instance; only set for visible ones
+    std::vector<Aabb> boxes;                          // the same, in world space
 
     static const DynamicInstance& instance(const DynamicFrame& f, uint32_t i) {
         return i < f.world.size() ? f.world[i] : f.viewModel[i - f.world.size()];

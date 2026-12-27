@@ -3,6 +3,7 @@
 
 #include <algorithm>
 
+#include "engine/game/play/arrow_sway.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/play/way_out.h"
 
@@ -89,7 +90,22 @@ TEST(round_a_wall_back_onto_the_line) {
     if (s.corners().empty()) return;
     Vec3 last{0, 0, 0};
     for (const Vec3 p : s.corners()) CHECK(wayIsFree(solid, {last, p})), last = p;
-    CHECK(last.x > 120 && std::fabs(last.y) < 50);
+    CHECK(last.x > 120 && wayIsFree(solid, {last, {800, 0, 0}}));
+}
+
+// The way goes along a road behind a long wall, but on this side of it nothing stands between him and the goal.
+TEST(beside_a_wall_with_a_road_behind_it_straight_to_the_goal) {
+    const BcmModel solid = boxes({{{-1000, -1000, -20}, {1000, 1000, 0}}, {{-900, 100, 0}, {900, 110, 150}}, {{60, -40, 0}, {70, 100, 150}}});
+    WayOutSearch s;
+    int hot = 0;
+    for (const bool burns : {false, true}) {
+        s.begin({0, 0, 0}, {800, -200, 0}, {{0, 0, 0}, {0, 200, 0}, {950, 200, 0}, {800, -200, 0}}, [&](Vec3 p) { return !burns || p.x < 500 || p.x > 540 || (++hot, false); });
+        while (s.step(solid, NavMesh()) == WayOutSearch::State::Searching) {}
+        // Where it burns, at most round behind the wall.
+        if (burns) CHECK(s.state() != WayOutSearch::State::Found || s.corners().back().y > 100);
+        else CHECK(s.state() == WayOutSearch::State::Found && !s.corners().empty() && s.corners().back().y < -20 && s.corners().back().x < 700);
+    }
+    CHECK(hot > 0);
 }
 
 // Beside the ramp of a bridge that is let down over a gorge. The road runs a little under what one walks on.
@@ -124,11 +140,11 @@ TEST(a_line_too_far_for_that_is_found_by_going_toward_it) {
     const BcmModel solid = boxes({{{-2500, -2500, -20}, {2500, 2500, 0}}, {{-1500, 40, 0}, {1300, 60, 150}}});
     for (const bool line : {true, false}) {
         WayOutSearch s;
-        const Vec3 from{0, 0, 0}, goal{1500, -900, 0};
+        const Vec3 from{0, 0, 0}, goal{1500, 900, 0};  // behind the wall
         s.begin(from, goal, line ? std::vector<Vec3>{from, {1500, 300, 0}, goal} : std::vector<Vec3>());
         while (s.step(solid, NavMesh()) == WayOutSearch::State::Searching) {}
         CHECK((s.state() == WayOutSearch::State::Found) == line);
-        CHECK(!line || (!s.corners().empty() && s.corners().back().x > 1400));
+        CHECK(!line || (!s.corners().empty() && s.corners().back().x > 1300));
     }
 }
 
@@ -199,6 +215,25 @@ TEST(a_way_round_that_is_tried_in_vain_is_given_up) {
     CHECK(t.stuck());
     t.drop();
     CHECK(!t.stuck() && !t.vain(corner, 1001));
+}
+
+TEST(an_arrow_that_points_to_and_fro_is_looked_for_afresh) {
+    const Vec3 goal{5000, 0, 0};
+    const auto times = [&](Vec3 stride, float swing, bool walks, int looks) {
+        ArrowSway s;
+        int n = 0;
+        Vec3 feet;
+        for (int i = 0; i < looks; ++i) {
+            n += s.look(feet, feet + Vec3{100, 0, 0} * (i % 4 < 2 ? 1.f : swing), goal, walks);
+            feet = feet + stride * (i % 2 ? 1.f : 0.2f);
+        }
+        return n;
+    };
+    CHECK(times({}, -1, true, 40) == 1);         // once within 20 s, and later again
+    CHECK(times({}, -1, true, 100) == 2);
+    CHECK(times({}, 1, true, 200) == 0);         // it stays: whoever stands before a wall is told nothing else
+    CHECK(times({}, -1, false, 200) == 0);       // he only stands there
+    CHECK(times({150, 0, 0}, -1, true, 200) == 0);  // he gets on
 }
 
 TEST(no_way_out_of_a_closed_shed) {

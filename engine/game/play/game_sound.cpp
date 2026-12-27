@@ -87,6 +87,20 @@ void GameSound::play(const SoundCue& c) {
     }
     case SoundCue::Kind::EmitterStart: emitters_->trigger(c.sound); break;
     case SoundCue::Kind::EmitterStop: emitters_->stop(c.sound, 0.5f); break;
+    case SoundCue::Kind::Speaker:
+        // It is where it is now, and as loud and as far to be heard as the level says.
+        if (emitters_->setPosition(c.channel, c.position)) return emitters_->on(c.channel, c.sound);
+        o.channel = "speaker";
+        system_->play(c.sound, o);
+        break;
+    case SoundCue::Kind::Fade:
+        system_->fadeOwner(c.owner, c.channel, c.volumeDb, c.seconds);
+        emitters_->fade(c.sound, c.volumeDb, c.seconds);
+        break;
+    case SoundCue::Kind::Move:
+        system_->moveOwner(c.owner, c.position);
+        emitters_->setPosition(c.sound, c.position);
+        break;
     }
 }
 

@@ -233,7 +233,7 @@ void WayOutSearch::begin(Vec3 from, Vec3 goal, std::vector<Vec3> line, Fits fits
 
 void WayOutSearch::start(Vec3 from) {
     cells_.assign(1, Cell{from, 0, 0}), keys_.assign(1, Key{0, 0}), known_.clear(), known_[{0, 0}] = 0;
-    open_ = {}, open_.push({0, 0}), tried_.clear(), out_.clear(), state_ = State::Searching;
+    open_ = {}, open_.push({0, 0}), tried_.clear(), straight_.clear(), out_.clear(), state_ = State::Searching;
 }
 
 WayOutSearch::State WayOutSearch::step(const BcmModel& solid, const NavMesh& nav, int most) {
@@ -249,7 +249,7 @@ WayOutSearch::State WayOutSearch::step(const BcmModel& solid, const NavMesh& nav
         open_.pop();
         if (cells_[n].done) continue;
         cells_[n].done = true;
-        if (n != 0 && (spent += kNearest, backOnLine(solid, n, spent) || leadsOn(solid, nav, n, spent))) return state_ = State::Found;
+        if (n != 0 && (spent += kNearest, backOnLine(solid, n, spent) || straightOn(solid, n, spent) || leadsOn(solid, nav, n, spent))) return state_ = State::Found;
         spread(solid, n, spent);
     }
     return state_;
@@ -299,6 +299,19 @@ bool WayOutSearch::backOnLine(const BcmModel& solid, size_t n, int& spent) {
         return true;
     }
     return false;
+}
+
+// Outdoors, beside a wall that a road runs behind: nothing at all between there and the goal.
+bool WayOutSearch::straightOn(const BcmModel& solid, size_t n, int& spent) {
+    const Vec3 at = cells_[n].at;
+    const float far = length(goal_ - at);
+    if (line_.empty() || far < 2 * kBeforeGoal || far > kOpenTo || std::any_of(straight_.begin(), straight_.end(), [&](Vec3 p) { return lengthSq(p - at) < kApart * kApart; })) return false;
+    straight_.push_back(at), spent += kPath;
+    Vec3 to = lerp(goal_, at, kBeforeGoal / far);
+    if (!walksTo([&](Vec3 a, Vec3 b, TraceHit& hit) { return traceSegment(solid, a, b, kWalls, hit); }, at, to, fits_) || std::fabs(to.z - goal_.z) > kLevelWith) return false;
+    take(n, at);
+    goOn({at, to});
+    return true;
 }
 
 // In the open the search would else spread to all sides alike and be spent before it is round anything large.

@@ -211,6 +211,19 @@ TEST(who_drives_keeps_to_wide_and_open_roads) {
     CHECK(round(RoadNetwork::Use::Drive) && !round(RoadNetwork::Use::Walk));
 }
 
+// Down in a gorge, with one road along its floor and one on the edge right above, which meet further on.
+TEST(who_walks_does_not_go_straight_up_to_the_road_above) {
+    RoadNetwork r;
+    r.build({{"floor", {{{900, 0, 0}}, {{3000, 0, 0}}, {{5000, 0, 400}}}}, {"edge", {{{-3000, 300, 400}}, {{0, 300, 400}}, {{5000, 0, 400}}}}});
+    const Vec3 from{0, 0, 0}, car{0, 320, 400};
+    CHECK(r.nearest(from).road == 1 && r.nearest(from, true, {}, true).road == 0);
+    const auto way = r.route(from, car, RoadNetwork::Use::Walk);
+    CHECK(way.size() > 3 && way.front().position.z < 50 && length(way.back().position - car) < 50);
+    CHECK(r.route(from, car, RoadNetwork::Use::Drive).front().position.z > 350);
+    // Up a slope, or from above, it is the nearest as ever.
+    CHECK(r.nearest({-2000, -500, 0}, true, {}, true).road == 1 && r.nearest({0, 0, 700}, true, {}, true).road == 1);
+}
+
 TEST(roads) {
     RoadNetwork r;
     // A square with a shortcut that is for people only, and a road elsewhere.

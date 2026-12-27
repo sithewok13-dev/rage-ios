@@ -172,6 +172,16 @@ void Story::leave(World& world) {
         levels_[map_] = world.saveState();
         layers_ = world.nextLayers();
     }
+    arrive();
+}
+
+bool Story::goThere() {
+    if (!next_ || visit_ || trip_) return false;
+    arrive();
+    return true;
+}
+
+void Story::arrive() {
     visit_ = std::exchange(visitNext_, std::nullopt), settled_ = false;
     if (visit_)
         for (auto l = visit_->layers.begin(); l != visit_->layers.end();) l = layers_.insert(*l).second ? std::next(l) : visit_->layers.erase(l);
@@ -632,6 +642,16 @@ std::string Story::noteOf(const std::string& job) const {
     return newest;
 }
 
+std::string Story::personOf(const std::string& job) const {
+    const JobState s = jobs_.state(job);
+    const Field* d = s == JobState::Accepted || s == JobState::ReadyToTurnIn ? decls_.find("job", job) : nullptr;
+    if (!d || !noteOf(job).empty() || silentOf(job)) return "";
+    // What asks for more than a talk is to be done first.
+    const std::vector<const Field*> asks = d->list("edit.completion");
+    const bool talk = !asks.empty() && std::all_of(asks.begin(), asks.end(), [](const Field* c) { return c->text("completion") == "JOBCOMPLETE_JUSTDISPLAY"; });
+    return talk || s == JobState::ReadyToTurnIn ? d->text("edit.completeNPCName") : "";
+}
+
 const Field* Story::silentOf(const std::string& job) const {
     const Field* d = !job.empty() && jobs_.state(job) == JobState::Accepted ? decls_.find("job", job) : nullptr;
     return d && d->text("edit.jobType") == "JOBTYPE_OPTIONAL_POSTED" && d->list("edit.jobNoteInfo.acceptJobNotes").empty() && !d->names("edit.acceptedMiniMapTravelEnt").empty() ? d : nullptr;
@@ -720,7 +740,10 @@ Objective Story::objective(World& world) {
         const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
         if (!job || job->text("edit.jobType").compare(0, 16, "JOBTYPE_OPTIONAL") != 0 || !job->list("edit.jobNoteInfo.acceptJobNotes").empty()) continue;
         const std::vector<std::string> about = job->names("edit.relevantMaps");
-        if (about.size() != 1 || levelOf(about[0]) != lowerName(world.map())) continue;
+        // One from a board does not say which level it is about: the one that sets it to done.
+        const std::string& mine = name;
+        const bool sets = about.empty() && job->text("edit.jobType") == "JOBTYPE_OPTIONAL_POSTED" && std::any_of(world.entities().begin(), world.entities().end(), [&](const Entity& e) { return e.className == "idTarget_Job" && e.active && sameName(e.fields.text("jobDecl"), mine); });
+        if (!sets && (about.size() != 1 || levelOf(about[0]) != lowerName(world.map()))) continue;
         for (const Field* c : job->list("edit.completion"))
             if (o.noteKey.empty() && c->text("completion") == "JOBCOMPLETE_TRIGGER") o.noteKey = c->text("triggerMessage");
         if (o.noteKey.empty()) continue;
@@ -815,6 +838,16 @@ Objective Story::objective(World& world) {
             if (o.noteKey.empty()) o.noteKey = c->text("triggerMessage");
         if (!firstOf(*job, "edit.acceptedMiniMapTravelEnt") && !isOpenCountry(map_)) there(wayOut(world, isOpenCountry));
         return o;
+    }
+    // One without a note, that the player picked: to whoever it names, or to where he is to be found.
+    if (const std::string picked = followed(), who = personOf(picked); !who.empty()) {
+        o.job = picked, o.personKey = who;
+        for (const Entity& e : world.entities())
+            if (isFriendly(e) && e.present() && !(e.actor && e.actor->dead) && e.fields.text("npcName") == who && there(&e)) return o;
+        const Field& job = *decls_.find("job", picked);
+        if (firstOf(job, "edit.acceptedMiniMapTravelEnt")) return o;
+        if (!isOpenCountry(map_) && !job.names("edit.acceptedMiniMapTravelEnt").empty() && there(wayOut(world, isOpenCountry))) return o;
+        o = {};
     }
     if (newest.empty()) {
         if (background(true) || quietly(true)) return o;
@@ -1133,7 +1166,12 @@ Objective Story::objectiveOf(World& world, const std::string& newest, bool outsi
     if (!job) return o;
     const bool ready = jobs_.state(o.job) == JobState::ReadyToTurnIn;
     for (const auto& [of, where] : kWhere)
-        if (const Entity* e = sameName(of, newest) ? world.find(where) : nullptr; e && e->present() && there(e)) return o;
+        if (const Entity* e = sameName(of, newest) ? world.find(where) : nullptr; e && e->present()) {
+            // Unless he has come in again by the front door, and has that behind him: from there, too, nothing leads to the other.
+            const Entity *front = e->className == "idVolume_ShowGui_Leveltransition" ? wayOut(world, isOpenCountry) : nullptr, *p = world.get(world.player());
+            if (front && p && length(front->origin - p->origin) < length(e->origin - p->origin) && there(front)) return o;
+            if (there(e)) return o;
+        }
     if (firstOf(*job, ready ? "edit.readyToTurnInMiniMapCompletionEnt" : "edit.acceptedMiniMapTravelEnt")) return beside(), o;
 
     const std::set<std::string> maps = mapsOf(*job);  // it is about these
