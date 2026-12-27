@@ -589,6 +589,25 @@ TEST(does_not_go_back_to_where_it_got_caught) {
     CHECK(d.v.caught());
 }
 
+// After it was put on a road nothing is known of its way: free ground right here then, and not all the way back to where it
+// began. But not for ever, as the ground here may be a pit.
+TEST(is_not_put_back_at_once_to_a_start_that_is_far_away) {
+    Ground g;
+    g.floor(30000);
+    Drive d(g, {-20000, 0, 0});
+    d.run(1, go(0));
+    CHECK(d.v.moveTo({0, 0, 0}, 0));
+    DriveInput in = go(0);
+    in.recover = true;
+    int near = 0, begun = 0;
+    for (int i = 0; i < 12; ++i) {
+        d.run(0.1f, in), d.run(0.2f, go(0));
+        (length(d.v.position()) < 4000 ? near : begun) += 1;
+        if (i == 2) CHECK(near == 3);
+    }
+    CHECK(near < 9 && begun > 2);
+}
+
 TEST(stands_only_where_there_is_room) {
     Ground g;
     g.floor(3000).box({-600, 500, 0}, {600, 520, 200});
