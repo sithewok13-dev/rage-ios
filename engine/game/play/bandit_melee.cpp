@@ -119,7 +119,7 @@ void Bandit::readBlows(Game& game) {
         }
         for (const auto& p : e.parameters)
             if (starts(lowerName(p.second), "damage/"))
-                if (const float d = damageOf(*game.assets().decls, p.second); d > 0) b.damage = d, b.how = p.second, b.push = pushOf(*game.assets().decls, p.second);
+                if (const float d = damageOf(*game.assets().decls, p.second); d > 0) b.damage = d, b.push = pushOf(*game.assets().decls, p.second), b.how = p.second;
         blows_.push_back(std::move(b));
     }
     if (stretchTo_ <= stretchFrom_) stretchFrom_ = stretchTo_ = -1;

@@ -27,7 +27,7 @@ uint32_t findMesh(const Scene& scene, const std::string& name) {
 bool usable(const MovingPicture& p, const std::vector<Texture>& textures) {
     if (p.texture >= textures.size() || !p.pixels) return false;
     const Texture& t = textures[p.texture];
-    return t.format == TextureFormat::RGBA8 && t.mips.size() == 1 && p.pixels->size() == size_t(t.width) * t.height * 4;
+    return t.format == TextureFormat::RGBA8 && !t.mips.empty() && p.pixels->size() == t.mips.back().offset + t.mips.back().size;
 }
 
 size_t mipByteSize(TextureFormat f, uint32_t w, uint32_t h) {

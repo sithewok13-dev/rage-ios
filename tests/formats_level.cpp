@@ -115,6 +115,12 @@ TEST(level_loads_from_archive) {
     CHECK_NEAR(floorBrightness(s, pages, 20, 20), 128, 6);
     CHECK_NEAR(floorBrightness(s, pages, 80, 20), 128, 6);
     CHECK(s.collision.indices.size() == 6);
+    // For a game with solids of its own.
+    Scene played;
+    LoadOptions without;
+    without.collision = false;
+    CHECK(load(f, without, played, error) && played.collision.indices.empty() && played.collision.vertices.empty());
+    CHECK(played.meshes.size() == s.meshes.size() && length(played.spawn.position - s.spawn.position) < 0.001f);
 }
 
 // A second area with a pond, and plants with a picture that is opaque on its lower half.
@@ -265,7 +271,7 @@ TEST(level_has_plants_and_water) {
     // Two pictures for the one that stands alone, one each for the other two.
     CHECK(s.meshes[plants].vertices.size() == 16 && s.meshes[plants].indices.size() == 24);
     const Material& m = s.materials[s.meshes[plants].submeshes[0].material];
-    CHECK(m.alphaMode == AlphaMode::Mask && m.twoSided && m.albedoTexture != kNone);
+    CHECK(m.alphaMode == AlphaMode::Mask && m.softEdge && m.twoSided && m.albedoTexture != kNone);
     CHECK_NEAR(screenColor(m.baseColor).x, 2, 1e-3);
     float top = 0;
     for (const Vertex& v : s.meshes[plants].vertices) top = std::max(top, v.position.z);

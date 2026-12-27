@@ -31,6 +31,10 @@ NS_ASSUME_NONNULL_BEGIN
 // !output.running on to SoundSystem::setSuspended and mute the music group for otherAudioPlaying.
 @property(nonatomic, copy, nullable) void (^onChange)(void);
 
+// Called on the main thread when headphones were taken out, or a call or an alarm took the sound away: nobody hears the
+// game now, or not the one who plays it.
+@property(nonatomic, copy, nullable) void (^onLost)(void);
+
 @end
 
 NS_ASSUME_NONNULL_END

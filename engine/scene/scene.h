@@ -188,7 +188,7 @@ struct ScreenEffects {
 };
 
 // What a texture of the scene shows now instead of what it was loaded with: a film on a screen. RGBA, as large as the
-// texture, which is RGBA8 with a single mip level. It stays until there is another one.
+// texture, which is RGBA8, with all of its mip levels one after the other. It stays until there is another one.
 struct MovingPicture {
     uint32_t texture = kNone;
     uint64_t stamp = 0;  // of the pixels: a renderer copies them once
@@ -312,6 +312,7 @@ struct Material {
     Vec4 baseColor{1, 1, 1, 1};      // linear; multiplies the texture, or is the colour without one
     AlphaMode alphaMode = AlphaMode::Opaque;
     float alphaCutoff = 0.5f;        // Mask only
+    bool softEdge = false;           // Mask only: instead of the cutoff, alpha is the share of a pixel that is covered
     bool twoSided = false;
     bool unlit = false;              // lighting is already baked into the albedo or vertex colours
     bool litByVertex = false;        // with unlit: the vertex colour is the light, times kBakedScale (light_field.h)

@@ -124,7 +124,7 @@ jobs:
           docs="$(xcrun simctl get_app_container "$SIMULATOR_UDID" com.chihuahua2.rage data)/Documents"
           grep "Copying the game" "$docs/Rage log.txt"
           (cd "$docs/Rage" && find . -type f | sort) | tee copied.txt
-          for f in base/gameresources.resources virtualtextures/_vmtr.pages virtualtextures/cave.pages virtualtextures/town.pages; do
+          for f in base/gameresources.resources virtualtextures/_vmtr.pages virtualtextures/cave.pages virtualtextures/town.pages virtualtextures/race.pages; do
             cmp "$docs/Rage/$f" "stand-in/$f"
           done
           if grep -E "pit|part$|exe|bik" copied.txt; then exit 1; fi

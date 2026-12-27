@@ -20,10 +20,12 @@ bool wayIsFree(const BcmModel& solid, const std::vector<Vec3>& way, float stretc
 // Whether somebody of the player's size walks straight from one point to another: over the ground, up and down no more
 // than a step at a time or a drop that does no harm. `to` gets the height of the ground there. `trace` is what is solid.
 using Traces = std::function<bool(Vec3 from, Vec3 to, TraceHit& hit)>;
-bool walksTo(const Traces& trace, Vec3 from, Vec3& to);
+// `fits`, if given, is whether he has room there: a thin bar goes between the lines of a trace.
+using Fits = std::function<bool(Vec3 feet)>;
+bool walksTo(const Traces& trace, Vec3 from, Vec3& to, const Fits& fits = {});
 
 // Whether he walks so far along a way.
-bool walksAlong(const BcmModel& solid, const std::vector<Vec3>& way, float stretch);
+bool walksAlong(const BcmModel& solid, const std::vector<Vec3>& way, float stretch, const Fits& fits = {});
 
 // Whether something is above that place, not far over somebody's head.
 bool hasRoof(const BcmModel& solid, Vec3 at);
@@ -57,7 +59,7 @@ private:
 class WayOutSearch {
 public:
     enum class State : uint8_t { Idle, Searching, Found, None };
-    void begin(Vec3 from, Vec3 goal, std::vector<Vec3> line = {});
+    void begin(Vec3 from, Vec3 goal, std::vector<Vec3> line = {}, Fits fits = {});
     void drop() { state_ = State::Idle; }
     State step(const BcmModel& solid, const NavMesh& nav, int most = kTracesPerStep);
     State state() const { return state_; }
@@ -76,6 +78,7 @@ private:
     bool leadsOn(const BcmModel& solid, const NavMesh& nav, size_t n, int& spent);
     bool backOnLine(const BcmModel& solid, size_t n, int& spent);
     void take(size_t n, Vec3 last);
+    void goOn(const std::vector<Vec3>& way);
     void spread(const BcmModel& solid, size_t n, int& spent);
 
     State state_ = State::Idle;
@@ -85,6 +88,7 @@ private:
     std::map<Key, size_t> known_;
     std::priority_queue<Open, std::vector<Open>, std::greater<>> open_;
     std::vector<Vec3> tried_, out_, line_;
+    Fits fits_;
     NavScratch scratch_;
     NavPath path_;
 };

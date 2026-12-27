@@ -254,6 +254,20 @@ TEST(a_loudspeaker_has_a_subtitle) {
     CHECK(r.people->subtitle().text.empty());
 }
 
+TEST(a_line_that_the_level_gives_to_somebody_is_his) {
+    Rig r(entity("line", "idTarget_PlayVoiceOver", "voiceOver = \"vo/his\"; voiceOverTalkerName = \"#radio\"; targets = { num = 1; item[0] = \"ann\"; }"));
+    r.bodies = true;
+    CHECK(r.enter());
+    r.seconds(0.1);
+    r.people->announce(*r.world, r.world->find("line")->id, r.world->find("ann")->id);
+    CHECK(r.ann().talking() && r.people->subtitle().text == "#vo/his" && r.people->subtitle().speaker == "#ann");
+    r.seconds(1.1);
+    CHECK(!r.ann().talking() && r.people->subtitle().text.empty() && r.cues.size() == 1);
+    // Without anybody there it is only heard.
+    r.people->announce(*r.world, r.world->find("line")->id, r.world->find("line")->id);
+    CHECK(!r.ann().talking() && r.people->subtitle().speaker == "#radio");
+}
+
 namespace {
 std::string offer(const std::string& job) {
     return "{ edit = { interactList = { num = 1; item[0] = { interactName = \"it\"; interactionJob = \"" + job + "\"; interactionJobVO = { jobOfferVO = \"vo/offer\"; } } } } }";
@@ -769,6 +783,19 @@ TEST(a_job_of_the_story_without_a_note_leads_on) {
     CHECK(o.hasPlace && o.job == "jobs/bring" && o.personKey == "#ben" && o.place.x > 400);
 }
 
+// He walked off while somebody talked to him: back there.
+TEST(the_objective_leads_back_to_who_waits_for_him) {
+    struct Waiter : EntityLogic {
+        const char* waits() const override { return "ann"; }
+    };
+    Rig r(entity("talk", "idTarget_Count", at(0, 0)));
+    CHECK(r.enter());
+    CHECK(!r.story.objective(*r.world).hasPlace);
+    r.world->find("talk")->script = std::make_unique<Waiter>();
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.hasPlace && o.personKey == "#ann" && o.entity == r.world->find("ann")->id);
+}
+
 // Two who talk to each other, each with steps of his own; the second begins half a second later.
 TEST(a_talk_in_passing_has_steps_for_each) {
     const std::string bob = settler("bob", 150);
@@ -840,6 +867,18 @@ TEST(who_goes_on_when_the_player_comes_back_is_shown_when_nothing_else_is) {
     CHECK(!r.story.objective(*r.world).hasPlace);
 }
 
+TEST(a_job_that_does_not_say_where_to_go_leads_to_who_has_the_next_one) {
+    Rig r(settler("ann", 200) + settler("ben", 500));
+    r.files["job/jobs/travel"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; } } } }";
+    r.files["job/jobs/next"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; preconditions = { num = 1; item[0] = { precondition = \"JOBPRECONDITION_JOB\"; jobDecl = \"jobs/travel\"; } } } }";
+    r.files["aiplayerinteraction/talk/ben"] = "{ edit = { approachRadius = 150; departureRadius = 256; interactList = { num = 1; item[0] = { interactName = \"first\"; interactionJob = \"jobs/next\"; } } } }";
+    CHECK(r.enter());
+    CHECK(!r.story.objective(*r.world).hasPlace);
+    r.world->applyJob("jobs/travel", JobState::Accepted);
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.hasPlace && o.job == "jobs/travel" && o.personKey == "#ben" && o.place.x == 500);
+}
+
 TEST(who_waits_for_the_player_is_shown_when_nothing_else_is) {
     Rig r(settler("ben", 900) + counter("end") + scene("play", "ben", {{"WaitForEntity", {text("$player1"), wide(150)}}, {"Trigger", {text("end")}}}));
     CHECK(r.enter());
@@ -889,4 +928,10 @@ TEST(how_people_sit_and_stand_from_the_start) {
     r.start("scene");
     r.seconds(1);
     CHECK(pose("stands") == "hands_actionscript/play");
+    // What a script asks for lasts.
+    r.people->sendTo(r.world->find("other")->id, "hands_relaxed/lean");
+    r.people->sendTo(r.world->find("leans")->id, "hands_relaxed/nothing");
+    r.people->sendTo(r.world->find("chair")->id, "hands_relaxed/lean");
+    r.seconds(5);
+    CHECK(pose("other") == "hands_relaxed/lean" && pose("leans") == "hands_relaxed/idle4");
 }

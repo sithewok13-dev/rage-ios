@@ -179,6 +179,21 @@ TEST(what_appears_around_somebody_does_not_put_him_through_a_wall) {
     CHECK(std::fabs(r.game->playerFeet().y) < 18);
 }
 
+// An invisible wall fills a whole corner. From outside it holds, but who was thrown over it into the corner is not kept there.
+TEST(an_invisible_wall_keeps_nobody_inside_it) {
+    Rig r({{{200, -300, 0}, {600, 300, 400}, kContentsPlayerClip}});
+    CHECK(r.start(""));
+    GameInput in;
+    in.forward = 1;
+    r.game->placePlayer({0, 0, 1}, 0);
+    r.run(3, in);
+    CHECK(r.game->playerFeet().x > 150 && r.game->playerFeet().x < 200);
+    r.game->placePlayer({300, 0, 1}, kPi);
+    CHECK(r.assets.solids.insideClip(Mover::Player, r.game->playerFeet()) && !r.assets.solids.insideClip(Mover::Player, {0, 0, 1}));
+    r.run(3, in);
+    CHECK(r.game->playerFeet().x < 180);
+}
+
 TEST(things_are_as_solid_as_they_are_large) {
     Rig r;
     // The crate is 60 wide and 90 high. Its model may also lie beside its origin.
@@ -288,6 +303,25 @@ TEST(things_cannot_be_used_through_what_covers_them) {
     CHECK(r.game->useTarget() != kNoEntity);
     r.run(0.1, use);
     CHECK(r.game->riding());
+}
+
+// 75 units before the end of the line is right before a railing: on to behind it, but only if there is a way on.
+TEST(a_zipline_does_not_end_before_a_railing) {
+    for (const int kind : {0, 1, 2}) {
+        std::vector<Box> more;
+        if (kind > 0) more.push_back({{635, -400, 0}, {640, 400, 200}});
+        if (kind > 1) more.push_back({{690, -400, 0}, {1000, 400, 200}});
+        Rig r(more);
+        CHECK(r.start(entity("line", "idProp_Zipline", at(130, 0, 80) + "ziplinePathParams = { travelPath = \"way\"; endDist = 75; }") +
+                      entity("way", "idSplinePath", "controlPoints = { num = 2; item[0] = { x = 130; y = 0; z = 180; } item[1] = { x = 690; y = 0; z = 180; } }")));
+        GameInput use;
+        use.use = true;
+        r.run(0.1), r.run(0.1, use);
+        CHECK(r.game->riding());
+        r.run(4);
+        const float x = r.game->playerFeet().x;
+        CHECK(!r.game->riding() && (kind == 1 ? x > 655 : x < 625 && x > 600));
+    }
 }
 
 TEST(who_stands_right_under_a_line_can_take_hold_of_it) {

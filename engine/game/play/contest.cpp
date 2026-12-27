@@ -66,10 +66,11 @@ std::string Contest::line(const ContestText& text) const {
 }
 
 const Vec3* ContestWay::next(Vec3 feet, int roundsOver) {
-    constexpr float kThere = 90, kLevel = 150;
+    constexpr float kThere = 90, kLevel = 150, kHalf = 14;
     for (size_t i = next_; i < places_.size() && places_[i].rounds <= roundsOver; ++i) {
         const Vec3 d = places_[i].at - feet;
-        if (std::hypot(d.x, d.y) < kThere && std::fabs(d.z) < kLevel) next_ = i + 1;
+        const Aabb body{feet - Vec3{kHalf, kHalf, 0}, feet + Vec3{kHalf, kHalf, 80}};
+        if (places_[i].box.valid() ? places_[i].box.overlaps(body) : std::hypot(d.x, d.y) < kThere && std::fabs(d.z) < kLevel) next_ = i + 1;
     }
     return !done() && places_[next_].rounds <= roundsOver ? &places_[next_].at : nullptr;
 }

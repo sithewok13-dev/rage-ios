@@ -412,6 +412,7 @@ TEST(parts_are_fitted_and_kept) {
     bool left = false;
     std::unique_ptr<Screen> s = makeGarageScreen(d, *t.story, [](const std::string& k) { return k; }, [&] { left = true; });
     const ScreenSize size{874, 402};
+    CHECK(outOfReach(*s, size).empty());
     CHECK(s->page(size).find("up/boost2") && s->page(size).find("up/paint_red") && s->page(size).find("up/tires_plain"));
     for (const char* i : {"up/boost2", "up/paint_red"}) s->page(size), s->press(i), s->page(size), s->press("do fit");
     CHECK(carFit(d, *t.story, kBuggy).boost == 2 && Garage(*t.story).fitted(all, kBuggy, Kind::Paint, *t.story)->item == "up/paint_red");
@@ -441,6 +442,17 @@ TEST(the_result_fits_the_smallest_phone) {
     const Page p = ResultScreen(r).page({568, 320});
     const Widget *card = p.find("card"), *go = p.find("go"), *last = p.find("fact 10");
     CHECK(card && go && last && card->at.y >= 0 && card->at.y + card->at.h <= 320 && go->at.y >= last->at.y + last->at.h && last->at.h >= 11);
+}
+
+TEST(a_controller_reaches_all_of_the_board_and_the_result) {
+    std::vector<RaceEntry> races(4);
+    for (size_t i = 0; i < races.size(); ++i) races[i].race.name = "race" + std::to_string(i);
+    const auto board = makeRaceBoard(races, 3, [](const std::string& k) { return k; }, "Somebody", [](const RaceEntry&) { return std::string(); });
+    RaceResult r;
+    r.track = "track", r.place = 2, r.seconds = 100;
+    ResultScreen result(r);
+    for (const ScreenSize& size : {ScreenSize{667, 375, 0, 0, 0, 0}, ScreenSize{932, 430, 59, 0, 59, 21}, ScreenSize{1180, 820, 0, 24, 0, 20}})
+        CHECK(outOfReach(*board, size).empty() && outOfReach(result, size).empty());
 }
 
 TEST(times_and_places_read_well) {

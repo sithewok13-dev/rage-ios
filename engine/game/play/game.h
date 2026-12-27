@@ -558,6 +558,8 @@ private:
     std::vector<Aabb> gatesToAvoid();
     void lookForGates(const std::vector<Aabb>& closed);
     bool floorAt(Vec3 at, float& height) const;
+    bool hasRoom(Vec3 feet) const;
+    void letGo(struct Zipline line);
     bool leaveShed();
     bool drive(const GameInput& in);  // false when the player got out
     void bringCar(const Event& e);    // another vehicle for the player, or the same at another place
@@ -618,6 +620,10 @@ private:
     // What the player has to walk into to be put where a way leads on to the goal, if none does from here.
     const Entity* carriedTo(Vec3 goal);
     bool throughWall(const std::vector<Vec3>& line);
+    bool walksUpTo(Vec3 there, float& far);
+    EntityId lastRounds(const Entity& target);  // to shoot that with, if there is nothing else; see last_rounds.cpp
+    void seekRounds();                          // one look per step
+    void lineUpRounds();
     std::optional<Vec3> viewOf(const Entity& core);  // the nearest place to go to where coreInView holds
     const Entity* openerOnTheWay(const Entity** which = nullptr, bool any = false) const;  // of a closed gate close by, on the way that is planned now; also a trigger, or somebody who has to die
     void wholeGates(std::vector<Aabb>& closed, const std::vector<Aabb>& all) const;
@@ -627,6 +633,14 @@ private:
     void shutForCar(const std::vector<Vec3>& line);  // what the player cannot go through there
     EntityId blockedBy(const std::vector<Vec3>& line);
     EntityId switchedOff(const std::vector<Aabb>& closed) const;
+    std::vector<FloorWay::Shut> liftsAbove(std::set<EntityId>& of) const;
+    bool wayAboard(const std::vector<FloorWay::Shut>& lifts, const std::set<EntityId>& of);
+    struct Boarding {
+        Vec3 at;
+        float left;   // to walk
+        size_t next;  // the place after it; the first one is the platform
+    };
+    std::map<EntityId, std::vector<Boarding>> boarding_;  // of each lift, when it is above
     bool aroundMovingLift(const Aabb& box) const;
     EntityId openerOfBar(EntityId bar) const;
     std::vector<Aabb> openFromBehind(const std::vector<Aabb>& closed, EntityId goal);
@@ -852,6 +866,19 @@ private:
     EntityId wayKey_ = kNoEntity, wayKeyFor_ = kNoEntity;  // to be fetched first, and what for
     EntityId leverOnTheWay(std::optional<Vec3>& onto) const;
     std::optional<Vec3> wayOnto_;
+    bool insideClip_ = false;  // see SolidWorld::insideClip
+    EntityId lastRounds_ = kNoEntity;
+    // The search for them: each thing that lies about costs a way through the level, too much for all of them in one step.
+    struct RoundsSought {
+        EntityId target = kNoEntity;
+        std::vector<std::string> fit;
+        int round = -1;  // -1: whether a blow does it
+        std::vector<std::pair<float, EntityId>> left;  // the nearest last
+        EntityId best = kNoEntity;
+        float least = 1e30f;
+        bool over = true;
+        double since = 0, asked = 0;  // that it is over; that they were last wanted
+    } sought_;
     EntityId viewFor_ = kNoEntity;  // see viewOf
     uint64_t viewSince_ = 0;
     std::optional<Vec3> viewFrom_;

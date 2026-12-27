@@ -43,11 +43,11 @@ TEST(lights_and_areas_of_a_map) {
     const std::string map =
         "Version 3\n"
         "entity {\n entityDef worldspawn_1 {\n  class = \"idWorldspawn\";\n  edit = {\n   envSettings = \"toy/day\";\n  }\n }\n}\n"
-        "entity {\n entityDef area_1 {\n  class = \"idEnvArea\";\n  edit = {\n   envEffectsDecl = \"toy/night\";\n   lightRadius = {\n    x = 10;\n    y = 20;\n    z = 30;\n   }\n"
+        "entity {\n entityDef area_1 {\n  class = \"idEnvArea\";\n  edit = {\n   envEffectsDecl = \"toy/night\";\n   lightRadius = {\n    x = 10;\n    y = -20;\n    z = 30;\n   }\n"
         "   spawnPosition = {\n    x = 100;\n    y = 0;\n    z = 5;\n   }\n  }\n }\n}\n"
         "entity {\n entityDef sun_1 {\n  class = \"idLight\";\n  edit = {\n   lightType = \"LIGHT_PARALLEL\";\n   lightCenter = {\n    x = 0;\n    y = 300;\n    z = 400;\n   }\n"
         "   lightColor = {\n    b = 0.5;\n   }\n  }\n }\n}\n"
-        "entity {\n entityDef lamp_1 {\n  class = \"idLight\";\n  edit = {\n   lightClass = \"LIGHT_DYNAMIC_ONLY\";\n   lightCenter = {\n    z = 50;\n   }\n   lightRadius = {\n    x = 200;\n    y = 200;\n    z = 200;\n   }\n  }\n }\n}\n"
+        "entity {\n entityDef lamp_1 {\n  class = \"idLight\";\n  edit = {\n   lightClass = \"LIGHT_DYNAMIC_ONLY\";\n   lightCenter = {\n    z = 50;\n   }\n   lightRadius = {\n    x = 200;\n    y = -200;\n    z = 200;\n   }\n  }\n }\n}\n"
         "entity {\n entityDef lamp_2 {\n  class = \"idLight\";\n  edit = {\n   lightClass = \"LIGHT_BLENDED_ONLY\";\n  }\n }\n}\n";
     LevelMood mood;
     EntityFile file;
@@ -63,7 +63,7 @@ TEST(lights_and_areas_of_a_map) {
     CHECK_NEAR(mood.toSun.y, 0.6f, 1e-5f);
     CHECK_NEAR(mood.toSun.z, 0.8f, 1e-5f);
     CHECK(mood.lamps.size() == 1 && mood.lampLayers.size() == 1);
-    if (!mood.lamps.empty()) CHECK(mood.lamps[0].source.z == 50 && mood.lamps[0].radius.x == 200);
+    if (!mood.lamps.empty()) CHECK(mood.lamps[0].source.z == 50 && mood.lamps[0].radius.x == 200 && mood.lamps[0].radius.y == 200);
 }
 
 TEST(particle_declarations) {

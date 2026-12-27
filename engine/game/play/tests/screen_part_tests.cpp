@@ -48,8 +48,15 @@ struct Consoles : Rig {
         game->draw(f);
         if (f.pictures.empty()) return "none";
         const MovingPicture& p = f.pictures[0];
-        CHECK(f.pictures.size() == 1 && p.texture == 7 && p.stamp != 0 && p.pixels && p.pixels->size() == size_t(kScreenSize) * kScreenSize * 4);
+        Texture t;
+        t.width = t.height = kScreenSize;
+        t.data.resize(layoutMips(t, fullMipCount(kScreenSize, kScreenSize)));
+        CHECK(f.pictures.size() == 1 && p.texture == 7 && p.stamp != 0 && p.pixels && usable({0, 1, p.pixels}, {t}));
         version = p.stamp;
+        // The smaller ones show the same in the middle.
+        const MipLevel& small = t.mips[3];
+        const size_t large = (size_t(kScreenSize / 2 + 16) * kScreenSize + kScreenSize / 2 + 16) * 4, little = small.offset + (size_t(small.height / 2 + 2) * small.width + small.width / 2 + 2) * 4;
+        for (size_t k = 0; k < 4; ++k) CHECK(std::abs(int((*p.pixels)[large + k]) - int((*p.pixels)[little + k])) < 3);
         const uint8_t* c = &(*p.pixels)[(size_t(kScreenSize / 2) * kScreenSize + kScreenSize / 2) * 4];
         return c[0] > 250 && c[3] == 255 ? "red" : c[1] > 250 && c[3] == 255 ? "green" : c[2] > 250 && c[3] == 128 ? "blue" : "?";
     }

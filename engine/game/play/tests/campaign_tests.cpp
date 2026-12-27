@@ -335,6 +335,80 @@ TEST(the_arrow_leads_to_where_a_core_can_be_shot_from) {
     }
 }
 
+// While the gate to the hall is still shut, the only way seems to lead through a barrier that opens from its other side.
+// Once the hall is open the arrow goes there, though the barrier still stands.
+TEST(a_barrier_on_the_long_way_is_forgotten_once_the_hall_is_open) {
+    Trip t;
+    twoRooms(t.rig.assets.nav);
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -255, 0}, {20, 360, 300}}, {{-20, -2000, 0}, {20, -345, 300}}, {{-20, 440, 0}, {20, 2000, 300}}}));
+    const auto gate = [](const std::string& name, int y) { return entity(name, "idDynamicEntity", at(0, y, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }"); };
+    t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + gate("hall", -300) + gate("barrier", 400) +
+             entity("behind", "idTrigger", at(500, 400, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } " + target("away")) + entity("away", "idTarget_Hide", target("barrier"));
+    CHECK(t.enter());
+    World& w = t.game().world();
+    t.game().placePlayer({-48, 400, 1}, 0);
+    w.applyJob("m", JobState::Accepted);
+    t.rig.run(12);
+    CHECK(t.game().wayOpener() == w.find("behind")->id);
+    w.setHidden(w.find("hall")->id, true);
+    t.game().placePlayer({-300, -300, 1}, 0);  // what the characters know as straight would lead through the wall from there
+    t.rig.run(3);
+    CHECK(t.game().wayOpener() == kNoEntity && t.game().guide().known() && w.find("barrier")->present());
+    const std::vector<Vec3>& line = t.game().guide().line();
+    CHECK(line.size() > 1 && length(line.back() - Vec3{600, -300, 0}) < 100);
+    for (size_t i = 1; i < line.size(); ++i)
+        if (line[i - 1].x < 0 && line[i].x >= 0) CHECK(lerp(line[i - 1], line[i], -line[i - 1].x / (line[i].x - line[i - 1].x)).y < 0);
+}
+
+// Gas behind bars holds the gate shut. Whoever has nothing left to shoot it with finds what has lain here once more, but
+// not what lies on the other side, nor a second time while there is still a round.
+TEST(who_has_no_round_for_what_has_to_be_shot_finds_some_again) {
+    for (const std::string ammo : {"ammo/a", "ammo/r"}) {  // for the pistol, and for a gun that he does not have
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        // A window, and gates below and above it.
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{-20, -255, 0}, {20, 60, 300}}, {{-20, -2000, 0}, {20, -345, 300}}, {{-20, 60, 0}, {20, 340, 50}}, {{-20, 460, 0}, {20, 2000, 300}}}));
+        const auto gate = [](const std::string& name, int y) { return entity(name, "idDynamicEntity", at(0, y, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }"); };
+        const auto rounds = [](const std::string& name, int x, int y, const std::string& what) { return entity(name, "idProp_Moveable", at(x, y, 20) + "inventoryDecl = \"" + what + "\"; inventoryCount = 6;"); };
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + gate("near", -300) + gate("far", 400) + rounds("here", -700, 0, ammo) + rounds("beyond", 300, -100, "ammo/a") +
+                 entity("off", "idTarget_Hide", "targets = { num = 2; item[0] = \"near\"; item[1] = \"far\"; }") +
+                 entity("gas", "idProp_Breakable", at(400, 160, 0) + "explodes = true; health = 20; clipModelInfo = { type = \"CLIPMODEL_BOX\"; size = { x = 60; y = 60; z = 100; } } " + target("off"));
+        CHECK(t.enter());
+        World& w = t.game().world();
+        const auto lies = [&](const char* name) { const Entity* e = w.find(name); return e && e->present(); };
+        w.applyJob("m", JobState::Accepted);
+        t.game().give("weapon/pistol", 1), t.game().give("ammo/a", 6);
+        t.game().placePlayer({-700, 0, 1}, 0);
+        t.rig.run(1);
+        CHECK(!lies("here"));  // taken
+        t.game().placePlayer({-300, -300, 1}, 0);
+        t.rig.run(10);
+        CHECK(!lies("here") && t.game().wayOpener() == w.find("gas")->id);  // there are rounds in the gun
+        const auto left = [&] {
+            int n = t.game().inventory().count("ammo/a");
+            for (const Inventory::Weapon& g : t.game().inventory().weapons()) n += g.clip;
+            return n;
+        };
+        // Nobody shoots in this place, so they are taken away.
+        CHECK(left() > 0 && t.game().spend("ammo/a", left()) && left() == 0);
+        t.rig.run(8);
+        CHECK(lies("here") && lies("beyond") && w.find("here") && t.game().wayOpener() == w.find("here")->id);
+        // It is saved like that.
+        CHECK(t.reload());
+        World& again = t.game().world();
+        t.rig.run(6);
+        CHECK(again.find("here") && again.find("here")->present() && t.game().wayOpener() == again.find("here")->id);
+        t.game().placePlayer({-700, 0, 1}, 0);
+        t.rig.run(6);
+        CHECK(!again.find("here") && left() > 0);
+        CHECK(t.game().wayOpener() == again.find("gas")->id);
+    }
+}
+
 // A machine shows what it has made while its hatch is still shut. What stands about does not matter, nor what holds the thing.
 TEST(nobody_takes_a_thing_through_a_shut_hatch) {
     for (const bool hatch : {true, false}) {
@@ -526,6 +600,26 @@ TEST(a_vehicle_needs_its_key_and_stays_where_it_was_left) {
     CHECK(t.enter() && t.game().car() && length(t.game().car()->vehicle.position() - parked) < 5);
 }
 
+TEST(what_bars_the_way_during_a_fight_does_not_outlast_the_visit) {
+    Trip t;
+    const auto thing = [](const char* name, int y, const char* shape) { return entity(name, "idDynamicEntity", at(500, y, 0) + "solid = true; flags = { hide = true; } clipModelInfo = { clipModelName = \"" + std::string(shape) + "\"; }"); };
+    t.more = thing("bar", 500, "test/bar") + thing("rubble", 700, "test/crate") + entity("show", "idTarget_Show", "targets = { num = 2; item[0] = \"bar\"; item[1] = \"rubble\"; }");
+    CHECK(t.enter());
+    const auto there = [&](const char* name) { return t.game().world().find(name)->present(); };
+    t.game().world().activateByName("show", kNoEntity);
+    t.rig.run(0.2);
+    CHECK(there("bar") && there("rubble"));
+    // Saved and gone on in the middle of it: it is still there.
+    CHECK(t.reload());
+    CHECK(there("bar") && there("rubble"));
+    for (const char* map : {"game/cave", kTown}) {
+        t.campaign.story().goTo(map, map == kTown ? "back" : "mouth");
+        t.campaign.leave(t.game());
+        CHECK(t.enter());
+    }
+    CHECK(!there("bar") && there("rubble"));
+}
+
 TEST(a_lift_takes_the_parked_vehicle_along) {
     Trip t;
     t.more = entity("deck", "idMover", at(-300, 0, 1) + "clipModelInfo = { clipModelName = \"test/deck\"; }");
@@ -594,6 +688,26 @@ TEST(up_on_a_platform_the_arrow_leads_to_what_brings_the_vehicle_down) {
     CHECK(t.game().hud().way && t.game().wayOpener() == console);
     send(1);
     CHECK(t.game().hud().way && t.game().wayOpener() == kNoEntity);
+}
+
+// The goal lies in a valley close by, and the road goes a long way round to get down there.
+TEST(where_the_road_winds_the_arrow_leads_to_the_vehicle) {
+    for (const bool winds : {false, true}) {
+        Trip t;
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        if (winds) t.rig.assets.roads.build({{"road", {{{-300, 0, 0}}, {{-15300, 0, 0}}, {{-15300, 4800, -1000}}, {{-300, 4800, -2000}}}}});
+        else t.rig.assets.roads.build({{"road", {{{-300, 0, 0}}, {{-300, 4800, 0}}}}});
+        t.more = entity("goal", "idInfo", at(-300, 4800, winds ? -2000 : 0));
+        t.campaign.story().give(kKey, 1);
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.game().placePlayer({700, -700, 0}, 0);
+        t.rig.run(1);
+        CHECK(t.game().hud().way);
+        const Vec3 car = t.game().car()->vehicle.position();
+        CHECK(!t.game().guide().line().empty() && (length(t.game().guide().line().back() - car) < 100) == winds);
+    }
 }
 
 TEST(the_arrow_waits_while_somebody_near_fights_the_player) {

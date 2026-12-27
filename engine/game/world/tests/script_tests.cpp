@@ -274,6 +274,19 @@ TEST(a_job_can_say_with_which_to_go_on) {
     CHECK(r.jobs.notes().size() == 3 && r.jobs.notes().back() == "b1" && r.jobs.notes()[1] == "a2");
 }
 
+// Both are done: what tells the way back from there comes before the news of the other.
+TEST(a_job_does_not_go_on_with_one_that_is_done) {
+    for (const bool way : {true, false}) {
+        Rig r;
+        r.files["jobnotes/a1"] = std::string("{ edit = { jobDeclReference = \"a\"; ") + (way ? "waypointEntOverride = \"line\"; " : "") + "} }", r.files["jobnotes/b1"] = "{ edit = { jobDeclReference = \"b\"; } }";
+        r.files["job/a"] = "{ edit = { readyRewards = { num = 1; item[0] = { reward = \"JOBREWARD_ACTIVATE_JOB\"; jobDecl = \"b\"; } } jobNoteInfo = { readyJobNotes = { num = 1; item[0] = \"a1\"; } } } }";
+        r.files["job/b"] = "{ edit = { jobNoteInfo = { readyJobNotes = { num = 1; item[0] = \"b1\"; } } } }";
+        CHECK(r.load(""));
+        r.world.applyJob("b", JobState::ReadyToTurnIn), r.world.applyJob("a", JobState::ReadyToTurnIn);
+        CHECK(r.jobs.notes().size() == 2 && r.jobs.notes().back() == (way ? "a1" : "b1"));
+    }
+}
+
 TEST(a_script_switches_screens_and_fades_colours) {
     const std::string level = entity("world", "idWorldspawn", "") + entity("screen", "idGuiEntity", "initialState = \"INIT_STATE_OFFLINE\"; usable = true; target = \"used\";") +
                               entity("used", "idTarget_Count", "call = \"used\";") + entity("lamp", "idDynamicEntity", "renderModelInfo = { color = { r = 0.5; g = 0.25; } }") +

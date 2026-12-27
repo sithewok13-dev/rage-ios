@@ -123,6 +123,13 @@ void JobLog::step(const Field& edit, const std::string& job, JobState state, std
         } else if (reward.kind == "JOBREWARD_ACTIVATE_JOB") {
             // The job to go on with. The newest note is what the player is told to do, so those of this job become that.
             const std::string next = r->text("jobDecl");
+            // Unless that one is done already, and this one says how to get back from here.
+            const std::vector<std::string> told = edit.names("jobNoteInfo.readyJobNotes");
+            if (state == JobState::ReadyToTurnIn && this->state(next) == JobState::ReadyToTurnIn && std::any_of(told.begin(), told.end(), [&](const std::string& n) {
+                    const Field* note = decls_.find("jobnotes", n);
+                    return note && !note->text("edit.waypointEntOverride").empty();
+                }))
+                continue;
             std::stable_partition(notes_.begin(), notes_.end(), [&](const std::string& n) {
                 const Field* note = decls_.find("jobnotes", n);
                 return !note || !sameName(note->text("edit.jobDeclReference"), next);

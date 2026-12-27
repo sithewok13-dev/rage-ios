@@ -171,3 +171,26 @@ TEST(nobody_walks_up_what_is_too_steep_to_stand_on) {
     };
     CHECK(over(60) && !over(108) && !over(160));
 }
+
+// A bar right between two of the lines along which one looks.
+TEST(the_way_out_goes_round_a_thin_bar) {
+    const std::vector<Box> level{{{-1000, -1000, -20}, {1000, 1000, 0}}, {{100, -150, 50}, {102, 150, 52}}, {{-1000, 150, 0}, {102, 152, 80}}};
+    SolidWorld solids;
+    solids.build(boxes(level));
+    const Fits fits = [&](Vec3 feet) {
+        Contact c;
+        return !deepestContact(solids.solid(), {14, 58}, feet + Vec3{0, 0, 24}, 3, c);
+    };
+    const std::vector<Vec3> line{{13, 7, 0}, {800, 0, 0}};
+    CHECK(walksAlong(solids.model(), line, 500) && !walksAlong(solids.model(), line, 500, fits));
+    const NavMesh none;
+    WayOutSearch s;
+    s.begin(line[0], line[1], line, fits);
+    while (s.step(solids.model(), none) == WayOutSearch::State::Searching) {
+    }
+    CHECK(s.state() == WayOutSearch::State::Found && s.corners().size() > 1);
+    float south = 0;
+    for (const Vec3& p : s.corners()) south = std::min(south, p.y);
+    CHECK(south < -150);  // north is the wall
+    CHECK(s.corners().back().x > 200);  // and on behind it
+}

@@ -371,17 +371,55 @@
     XCTAssertTrue([_app.buttons[@"Choose another folder"] waitForExistenceWithTimeout:20]);
     [self screenshot:@"folder-wrong"];
 
-    [self launch:@[ @"-RageTestFolder", game ]];
+    // One that is inside the game.
+    [self launch:@[ @"-RageTestFolder", [game stringByAppendingPathComponent:@"base"] ]];
     XCTAssertTrue([choose waitForExistenceWithTimeout:60]);
     [choose tap];
-    XCUIElement* first = _app.buttons[@"Only the first part"];
+    XCTAssertTrue([_app.buttons[@"Choose another folder"] waitForExistenceWithTimeout:20]);
+
+    // The device is full.
+    XCUIElement* const first = _app.buttons[@"Only the first part"];
+    XCUIElement* const later = _app.buttons[@"Not now"];
+    [self launch:@[ @"-RageTestFolder", game, @"-RageTestRoom", @"1000" ]];
+    XCTAssertTrue([choose waitForExistenceWithTimeout:60]);
+    [choose tap];
+    XCTAssertTrue([_app.buttons[@"Look again"] waitForExistenceWithTimeout:20]);
+    XCTAssertTrue(!first.exists && !_app.buttons[@"Copy everything"].exists && later.isHittable);
+    [self screenshot:@"copy-no-room"];
+
+    // The drive is pulled out half way, and the app is opened again without it being asked for.
+    [self launch:@[ @"-RageTestFolder", game, @"-RageTestBreak", @"YES" ]];
+    XCTAssertTrue([choose waitForExistenceWithTimeout:60]);
+    [choose tap];
     XCTAssertTrue([first waitForExistenceWithTimeout:20]);
-    XCTAssertTrue(_app.buttons[@"Copy everything"].isHittable && first.isHittable && _app.buttons[@"Not now"].isHittable);
+    XCTAssertTrue(_app.buttons[@"Copy everything"].isHittable && first.isHittable && later.isHittable);
     [self screenshot:@"copy-offer"];
+    [first tap];
+    XCTAssertTrue([_app.buttons[@"Try again"] waitForExistenceWithTimeout:20]);
+    [self screenshot:@"copy-broken-off"];
+    [self launch:@[]];
+    XCUIElement* const on = _app.buttons[@"Go on"];
+    XCTAssertTrue([on waitForExistenceWithTimeout:60]);
+    [self screenshot:@"copy-go-on"];
+    [on tap];
+    XCTAssertTrue([first waitForExistenceWithTimeout:20]);
     [first tap];
     XCTAssertTrue([first waitForNonExistenceWithTimeout:20]);
     [NSThread sleepForTimeInterval:3];
     [self screenshot:@"copied"];
+
+    // The end of what was copied: the way on is the same folder again.
+    [self launch:@[ @"-RageTestFolder", game, @"-RageTestNotHere", @"virtualtextures/pit.pages" ]];
+    XCTAssertTrue([choose waitForExistenceWithTimeout:60]);
+    XCTAssertTrue([_app.staticTexts[@"This place is not here yet"] waitForExistenceWithTimeout:20]);
+    [NSThread sleepForTimeInterval:2];  // and it stays
+    XCTAssertTrue(_app.staticTexts[@"This place is not here yet"].exists);
+    [self screenshot:@"not-here-yet"];
+    [choose tap];
+    XCTAssertTrue([_app.buttons[@"Copy the rest"] waitForExistenceWithTimeout:20]);
+    XCTAssertTrue(!first.exists);
+    [self screenshot:@"copy-the-rest"];
+    [later tap];
 }
 
 @end

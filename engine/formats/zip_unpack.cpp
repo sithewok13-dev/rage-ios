@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <strings.h>
+#include <unistd.h>
 
 namespace rage {
 namespace {
@@ -29,17 +30,25 @@ bool readAt(std::FILE* f, uint64_t offset, void* out, size_t size) {
     return fseeko(f, off_t(offset), SEEK_SET) == 0 && std::fread(out, 1, size, f) == size;
 }
 
+// Eight bytes at a time: there are gigabytes to check.
 uint32_t crcUpdate(uint32_t crc, const uint8_t* p, size_t n) {
-    static const std::array<uint32_t, 256> table = [] {
-        std::array<uint32_t, 256> t{};
+    static const auto table = [] {
+        std::array<std::array<uint32_t, 256>, 8> t{};
         for (uint32_t i = 0; i < 256; ++i) {
             uint32_t c = i;
             for (int k = 0; k < 8; ++k) c = (c >> 1) ^ ((c & 1) ? 0xedb88320u : 0u);
-            t[i] = c;
+            t[0][i] = c;
         }
+        for (size_t k = 1; k < 8; ++k)
+            for (size_t i = 0; i < 256; ++i) t[k][i] = (t[k - 1][i] >> 8) ^ t[0][t[k - 1][i] & 0xff];
         return t;
     }();
-    for (size_t i = 0; i < n; ++i) crc = table[(crc ^ p[i]) & 0xff] ^ (crc >> 8);
+    for (; n >= 8; p += 8, n -= 8) {
+        const uint32_t a = crc ^ le32(p), b = le32(p + 4);
+        crc = table[7][a & 0xff] ^ table[6][(a >> 8) & 0xff] ^ table[5][(a >> 16) & 0xff] ^ table[4][a >> 24] ^
+              table[3][b & 0xff] ^ table[2][(b >> 8) & 0xff] ^ table[1][(b >> 16) & 0xff] ^ table[0][b >> 24];
+    }
+    for (; n; ++p, --n) crc = table[0][(crc ^ *p) & 0xff] ^ (crc >> 8);
     return crc;
 }
 
@@ -115,10 +124,40 @@ bool readDirectory(std::FILE* f, uint64_t fileSize, std::vector<Entry>& out, std
     return true;
 }
 
+constexpr uint64_t kSpare = 64u << 20;  // for saves and the log
+
+// The state of the checksum after everything that `path` holds. False if it can't be read to its end.
+bool crcOfFile(const fs::path& path, uint64_t size, std::vector<uint8_t>& piece, uint32_t& crc, const std::function<void(size_t)>& read) {
+    const File f(std::fopen(path.c_str(), "rb"));
+    if (!f) return false;
+    crc = 0xffffffffu;
+    while (size) {
+        const size_t n = size_t(std::min<uint64_t>(size, piece.size()));
+        if (std::fread(piece.data(), 1, n, f.get()) != n) return false;
+        crc = crcUpdate(crc, piece.data(), n);
+        size -= n;
+        read(n);
+    }
+    return true;
+}
+
+uint64_t sizeOf(const fs::path& p) {
+    std::error_code ec;
+    const uint64_t n = fs::is_regular_file(p, ec) ? fs::file_size(p, ec) : 0;
+    return ec ? 0 : n;
+}
+
+bool there(const fs::path& p, uint64_t size) {
+    std::error_code ec;
+    return fs::is_regular_file(p, ec) && sizeOf(p) == size;
+}
+
+fs::path partOf(const fs::path& target) { return fs::path(target) += ".part"; }
+
 }  // namespace
 
 bool unpackStoredZip(const std::string& zipPath, const std::string& outDir, std::string& error,
-                     const std::function<void(float)>& progress) {
+                     const std::function<void(float)>& progress, uint64_t room) {
     std::error_code ec;
     const uint64_t fileSize = fs::file_size(zipPath, ec);
     File in(ec ? nullptr : std::fopen(zipPath.c_str(), "rb"));
@@ -128,52 +167,78 @@ bool unpackStoredZip(const std::string& zipPath, const std::string& outDir, std:
     }
     std::vector<Entry> entries;
     if (!readDirectory(in.get(), fileSize, entries, error)) return false;
+    if (entries.empty()) {
+        error = "there are no files in it";
+        return false;
+    }
 
-    uint64_t total = 0, done = 0;
-    for (const Entry& e : entries) total += e.size;
-    std::vector<uint8_t> piece(1 << 20);
+    // Before anything is written: is there room for all of it?
+    fs::create_directories(outDir, ec);
+    uint64_t total = 0, done = 0, needed = 0;
     for (const Entry& e : entries) {
         const fs::path target = fs::path(outDir) / e.name;
-        if (fs::is_regular_file(target, ec) && fs::file_size(target, ec) == e.size && !ec) {
-            done += e.size;
-            continue;
-        }
+        const uint64_t had = sizeOf(partOf(target));
+        total += e.size;
+        if (!there(target, e.size)) needed += had <= e.size ? e.size - had : e.size;
+    }
+    if (room == kAskDevice) {
+        const fs::space_info space = fs::space(outDir, ec);
+        room = ec ? kAskDevice : uint64_t(space.available);
+    }
+    if (needed && room < needed + kSpare) {
+        error = "there is not enough free space on this device. Unpacking needs " + std::to_string((needed + kSpare - room) / 1000000 + 1) +
+                " MB more. The zip is removed afterwards";
+        return false;
+    }
+
+    std::vector<uint8_t> piece(1 << 20);
+    const auto tell = [&](size_t n) {
+        done += n;
+        if (progress && total) progress(std::min(1.0f, float(double(done) / double(total))));
+    };
+    for (const Entry& e : entries) {
+        const fs::path target = fs::path(outDir) / e.name, partial = partOf(target), note = fs::path(partial) += ".info";
+        const uint64_t before = done;
+        uint32_t crc = 0;
+        // The zip is removed in the end, so what is there already has to be the same to the last byte.
+        if (there(target, e.size) && crcOfFile(target, e.size, piece, crc, tell) && (crc ^ 0xffffffffu) == e.crc) continue;
         fs::create_directories(target.parent_path(), ec);
-        fs::path partial = target;
-        partial += ".part";
-        fs::remove(partial, ec);
-        const fs::space_info space = fs::space(target.parent_path(), ec);
-        if (!ec && space.available < e.size) {
-            error = "there is not enough free space on this device (" + std::to_string((e.size >> 20) + 1) + " MB more needed)";
-            return false;
-        }
+        // One with a note is of a copy from a folder (installation.h), perhaps of another edition.
+        if (fs::exists(note, ec)) fs::remove(partial, ec), fs::remove(note, ec);
         uint8_t local[30];
-        if (!readAt(in.get(), e.header, local, sizeof local) || std::memcmp(local, "PK\3\4", 4) != 0 ||
-            fseeko(in.get(), off_t(e.header + 30 + le16(local + 26) + le16(local + 28)), SEEK_SET) != 0) {
+        if (!readAt(in.get(), e.header, local, sizeof local) || std::memcmp(local, "PK\3\4", 4) != 0) {
             error = "it is damaged; download it again";
             return false;
         }
-        File out(std::fopen(partial.c_str(), "wb"));
-        uint32_t crc = 0xffffffffu;
-        uint64_t left = e.size;
-        const char* problem = out ? nullptr : "its files could not be written";
-        while (left && !problem) {
-            const size_t n = size_t(std::min<uint64_t>(left, piece.size()));
-            if (std::fread(piece.data(), 1, n, in.get()) != n) problem = "it is damaged; download it again";
-            else if (std::fwrite(piece.data(), 1, n, out.get()) != n) problem = "its files could not be written; is the device full?";
-            crc = crcUpdate(crc, piece.data(), n);
-            left -= n, done += n;
-            if (progress && total) progress(float(double(done) / double(total)));
+        const uint64_t data = e.header + 30 + le16(local + 26) + le16(local + 28);
+        const char* problem = nullptr;
+        for (bool again = true; again;) {
+            again = false, problem = nullptr, done = before, crc = 0xffffffffu;
+            // Where the last run broke off. Whether that part is sound shows in the end.
+            uint64_t had = sizeOf(partial);
+            if (had > e.size || (had && !crcOfFile(partial, had, piece, crc, tell))) had = 0, crc = 0xffffffffu, done = before;
+            File out(std::fopen(partial.c_str(), had ? "ab" : "wb"));
+            if (!out) problem = "its files could not be written";
+            else if (fseeko(in.get(), off_t(data + had), SEEK_SET) != 0) problem = "it is damaged; download it again";
+            for (uint64_t left = e.size - had; left && !problem;) {
+                const size_t n = size_t(std::min<uint64_t>(left, piece.size()));
+                if (std::fread(piece.data(), 1, n, in.get()) != n) problem = "it is damaged; download it again";
+                else if (std::fwrite(piece.data(), 1, n, out.get()) != n) problem = "its files could not be written; is the device full?";
+                crc = crcUpdate(crc, piece.data(), n);
+                left -= n;
+                tell(n);
+            }
+            // Really on the disk before it gets its name: the battery may give out.
+            if (!problem && (std::fflush(out.get()) != 0 || fsync(fileno(out.get())) != 0)) problem = "its files could not be written; is the device full?";
+            if (out && std::fclose(out.release()) != 0 && !problem) problem = "its files could not be written; is the device full?";
+            if (!problem && (crc ^ 0xffffffffu) != e.crc) problem = "it is damaged; download it again", again = had > 0;
+            if (problem) fs::remove(partial, ec);
         }
-        if (!problem && std::fclose(out.release()) != 0) problem = "its files could not be written; is the device full?";
-        if (!problem && (crc ^ 0xffffffffu) != e.crc) problem = "it is damaged; download it again";
-        out.reset();
         if (!problem) {
             fs::rename(partial, target, ec);
-            if (ec) problem = "its files could not be written";
+            if (ec) problem = "its files could not be written", fs::remove(partial, ec);
         }
         if (problem) {
-            fs::remove(partial, ec);
             error = problem;
             return false;
         }

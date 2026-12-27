@@ -792,6 +792,16 @@ void World::setHidden(EntityId id, bool hidden) {
     emit(hidden ? Event::Type::Hidden : Event::Type::Shown, id);
 }
 
+bool World::canBringBack(EntityId id) const {
+    return id != kNoEntity && size_t(id) < mapEntities_ && id != player_ && entities_[size_t(id)].removed && layerWants(entities_[size_t(id)]);
+}
+
+void World::bringBack(EntityId id) {
+    if (!canBringBack(id)) return;
+    entities_[size_t(id)].removed = false;
+    bringIn({id});
+}
+
 void World::remove(EntityId id) {
     Entity* e = get(id);
     if (!e || !e->active || id == player_) return;

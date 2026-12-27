@@ -975,6 +975,7 @@ private:
             const auto s = speakers_.find(on);
             return Value::of((s != speakers_.end() && s->second.on) || soundPlays(*e));
         }
+        if (name == "changeAnimState") return tell(world, on, "script pose", text(a, 0) + "/" + text(a, 1)), Value();
         if (name == "startFX" || name == "stopFX") return tell(world, on, "script fx", text(a, 0), name == "startFX"), Value();
         if (name == "setLinearVelocity" || name == "setAngularVelocity") {
             const Vec3 v = vector(a, 0);

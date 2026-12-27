@@ -5,6 +5,7 @@
 #include <fstream>
 
 #include "engine/core/touch_input.h"
+#include "engine/game/app/first_start.h"
 #include "engine/game/app/area_map.h"
 #include "engine/game/app/haptics.h"
 #include "engine/game/app/loading.h"
@@ -13,6 +14,9 @@
 #include "engine/game/play/bandit_traits.h"
 #include "engine/game/play/campaign.h"
 #include "engine/game/play/tests/rig.h"
+#include "engine/game/story/save_file.h"
+#include "engine/game/story/save_history.h"
+#include "engine/game/world/state_io.h"
 
 using namespace rage;
 using namespace rage::app;
@@ -171,6 +175,123 @@ TEST(three_games_next_to_each_other) {
     CHECK(deleteSlot(folder.path, 1, error));
 }
 
+namespace {
+
+// A campaign that saves to the first slot of a folder of its own.
+struct Saver {
+    Folder folder;
+    rig::Rig rig;
+    game::Campaign c;
+    std::string error, file = slotFile(folder.path, 0);
+    Saver() {
+        rig.files["job/jobs/support/support_game_start"] = "{ edit = { } }";
+        c.open(rig.assets.decls, file);
+    }
+    // What a save says about itself decides, so a made-up one does.
+    static std::vector<uint8_t> made(const std::string& map, double played, int64_t at) {
+        game::StateIo io;
+        uint16_t version = 1;
+        std::string m = map, job;
+        io.io(version), io.io(m), io.io(job), io.io(played), io.io(at);
+        return std::move(io.bytes());
+    }
+    bool put(const std::string& map, double played, int64_t at) { return c.write(made(map, played, at), error); }
+    SaveSlot slot() { return readSlots(folder.path)[0]; }
+    std::vector<double> played() {
+        std::vector<double> all;
+        for (const SaveSlot& e : slot().earlier) all.push_back(e.info.playSeconds);
+        return all;
+    }
+};
+
+}  // namespace
+
+TEST(the_last_saves_of_each_level_are_kept) {
+    Saver s;
+    CHECK(s.put("a", 10, 1) && s.put("a", 70, 2) && s.put("a", 130, 3) && s.played().empty());
+    CHECK(s.put("b", 140, 4) && (s.played() == std::vector<double>{130}));
+    CHECK(s.put("b", 200, 5) && s.played().size() == 1);
+    // Long in one level: one of every ten minutes.
+    CHECK(s.put("b", 740, 6) && s.put("b", 800, 7) && (s.played() == std::vector<double>{740, 130}));
+    // A clock that was set back changes nothing.
+    CHECK(s.put("c", 860, -100) && s.slot().info.playSeconds == 860 && (s.played() == std::vector<double>{800, 740, 130}));
+    // Gone back to an earlier one, or begun anew: what was the last is not lost.
+    CHECK(s.put("c", 150, 9) && (s.played() == std::vector<double>{860, 800, 740, 130}));
+    // In quick succession, and more than are kept.
+    for (int i = 0; i < 20; ++i) CHECK(s.put(i % 2 ? "d" : "e", 1000 + i, 10));
+    CHECK(int(s.played().size()) == game::kEarlierSaves && s.played()[0] == 1018 && s.slot().info.playSeconds == 1019);
+    CHECK(deleteSlot(s.folder.path, 0, s.error) && !s.slot().there && s.played().empty());
+}
+
+TEST(a_save_that_is_no_good_gives_way_to_the_one_before) {
+    for (const std::string& with : {std::string(), std::string("nonsense"), std::string("gone")}) {
+        Saver s;
+        s.c.story().give("thing/first", 1);
+        CHECK(s.c.write(s.c.story().save(1000), s.error));
+        CHECK(s.put("elsewhere", 50, 2000));
+        if (with == "gone") std::filesystem::remove(s.file);
+        else std::ofstream(s.file) << with;
+        SaveSlot slot = s.slot();
+        CHECK(slot.there && slot.good && slot.fromEarlier() && slot.info.savedAt == 1000 && latestSlot(readSlots(s.folder.path)) == 0);
+        s.c.newGame();
+        CHECK(s.c.resume(s.error, slot.goOnWith()) && s.c.story().count("thing/first") == 1);
+        CHECK(s.c.write(s.c.story().save(3000), s.error) && !s.slot().fromEarlier() && s.slot().info.savedAt == 3000);
+        CHECK(std::filesystem::exists(s.folder.path + "/Rage saved game (old).dat") == (with != "gone"));
+    }
+}
+
+TEST(a_save_of_a_newer_version_is_kept_for_it) {
+    Saver s;
+    CHECK(s.put("a", 10, 1) && s.put("b", 20, 2));
+    std::vector<uint8_t> newer = Saver::made("c", 30, 3);
+    newer[0] = 2;
+    CHECK(game::writeSaveFile(s.file, newer, s.error));
+    SaveSlot slot = s.slot();
+    CHECK(slot.fromEarlier() && slot.problem.find("newer version") != std::string::npos && slot.info.playSeconds == 10);
+    // Played on with this version: it is put aside whole, and deleting what can be seen does not take it.
+    CHECK(s.put("b", 40, 4) && s.slot().info.playSeconds == 40);
+    std::vector<uint8_t> got;
+    const std::string aside = s.folder.path + "/Rage saved game (old).dat";
+    CHECK(game::readSaveFile(aside, got, s.error) && got == newer);
+    CHECK(deleteSlot(s.folder.path, 0, s.error) && !s.slot().there && std::filesystem::exists(aside));
+}
+
+TEST(a_full_device_loses_no_save) {
+    Saver s;
+    CHECK(s.put("a", 10, 1) && s.put("b", 20, 2));
+    // In the way of what is written first; the same as no room.
+    std::filesystem::create_directory(s.file + ".part");
+    for (int i = 0; i < 20; ++i) CHECK(!s.put("c", 30 + i, 3 + i) && !s.error.empty());
+    CHECK(s.slot().info.playSeconds == 20 && !s.slot().fromEarlier() && (s.played() == std::vector<double>{20, 10}));
+    std::filesystem::remove(s.file + ".part");
+    CHECK(s.put("c", 60, 60) && s.slot().info.playSeconds == 60 && (s.played() == std::vector<double>{20, 10}));
+    CHECK(saveFailedText("cannot write x: No space left on device").find("free space") != std::string::npos);
+    CHECK(saveFailedText("cannot write x: Input/output error").find("Input/output") != std::string::npos);
+}
+
+TEST(the_game_played_last_goes_on_whatever_the_clock_says) {
+    Saver s;
+    CHECK(s.put("a", 10, 5000));
+    s.c.setSaveFile(slotFile(s.folder.path, 1));
+    CHECK(s.put("b", 10, 100));  // the clock was set back
+    const SaveSlots slots = readSlots(s.folder.path);
+    CHECK(latestSlot(slots) == 0 && latestSlot(slots, 1) == 1 && latestSlot(slots, 2) == 0 && latestSlot(slots, 9) == 0);
+}
+
+TEST(earlier_saves_can_be_gone_back_to) {
+    Menu m;
+    MenuFacts f = playing();
+    f.slots[0].earlier.resize(2);
+    f.earlier[0] = {{"The town", "1:00 played"}, {"The dam", "0:40 played"}};
+    m.open(f, {});
+    press(m, "Go back further");
+    CHECK(m.page() == MenuPage::Slot);
+    press(m, "The dam");
+    CHECK(m.page() == MenuPage::Confirm);
+    const MenuCommand c = press(m, "Go back");
+    CHECK(c.kind == Do::Continue && c.slot == 0 && c.earlier == 1);
+}
+
 // ---- What a level tells the menu.
 
 TEST(a_level_tells_of_jobs_belongings_and_places) {
@@ -205,7 +326,59 @@ TEST(a_level_tells_of_jobs_belongings_and_places) {
     CHECK(playedFor(3725) == "1:02 played" && playedFor(-5) == "0:00 played" && playedFor(NAN) == "0:00 played");
 }
 
+// ---- Before there is a game.
+
+TEST(the_offer_to_copy_tells_what_it_takes) {
+    CopyFacts f;
+    f.all = 14'500'000'000, f.first = 9'200'000'000, f.room = 60'000'000'000, f.bytesPerSecond = 35e6, f.storyIsFirst = true;
+    CopyOffer o = copyOffer(f);
+    CHECK(o.everything && o.first && o.firstIsBest);
+    CHECK(o.body.find("9.2 GB, about 5 minutes") != std::string::npos && o.body.find("14.5 GB, about 7 minutes") != std::string::npos && o.body.find("60.0 GB") != std::string::npos);
+    f.storyIsFirst = false;
+    CHECK(!copyOffer(f).firstIsBest);
+    // Room for the first part only.
+    f.room = 10'000'000'000;
+    o = copyOffer(f);
+    CHECK(!o.everything && o.first && o.firstIsBest && o.body.find("not enough room for everything") != std::string::npos);
+    // For nothing at all: how much has to go.
+    f.room = 4'000'000'000;
+    o = copyOffer(f);
+    CHECK(!o.everything && !o.first && o.title == "Not enough free space" && o.body.find("5.5 GB more room") != std::string::npos);
+    // After the first part.
+    f.first = 0, f.all = 5'300'000'000, f.room = 60'000'000'000, f.bytesPerSecond = 0, f.voices = false;
+    f.missing.assign(11, "virtualtextures/a.pages");
+    o = copyOffer(f);
+    CHECK(o.everything && !o.first && !o.firstIsBest && o.body.find("The rest of the game: 5.3 GB.") != std::string::npos);
+    CHECK(o.body.find("depends on") != std::string::npos && o.body.find("English") != std::string::npos && o.body.find("and 3 more") != std::string::npos);
+    f.all = 0;
+    o = copyOffer(f);
+    CHECK(!o.everything && !o.first && o.title == "Everything is there already");
+}
+
+TEST(sizes_and_times_are_said_roughly) {
+    CHECK(sizeText(0) == "1 MB" && sizeText(34'800'000) == "35 MB" && sizeText(1'208'000'000) == "1.2 GB");
+    CHECK(roughTime(5) == "less than a minute" && roughTime(59) == "about a minute" && roughTime(61) == "about 2 minutes" && roughTime(23 * 60) == "about 25 minutes");
+    CHECK(roughTime(3600) == "about an hour" && roughTime(95 * 60) == "about 1½ hours" && roughTime(3 * 3600) == "about 3 hours" && roughTime(1e12) == "several days" && roughTime(NAN) == "several days");
+    CHECK(copyFailedText("a cannot be read to its end").find("still connected") != std::string::npos);
+    CHECK(copyFailedText("a cannot be written; is the disk full?").find("free space") != std::string::npos);
+    CHECK(addFilesText("iPad").find("On My iPad") != std::string::npos);
+}
+
 // ---- The menu.
+
+TEST(what_was_not_copied_can_be_copied_later) {
+    Menu m;
+    MenuFacts f = playing();
+    m.open(f, {});
+    for (const MenuRow& r : m.rows()) CHECK(r.title != "Copy more of the game");
+    f.placesMissing = 12;
+    m.update(f);
+    CHECK(m.rows()[size_t(find(m, "Copy more of the game"))].detail.find("12 places are") == 0);
+    CHECK(press(m, "Copy more of the game").kind == Do::CopyMore);
+    f.canSave = false;  // what was played since the last save would be gone
+    m.update(f);
+    for (const MenuRow& r : m.rows()) CHECK(r.title != "Copy more of the game");
+}
 
 TEST(menu_resumes_and_goes_back) {
     Menu m;

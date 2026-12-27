@@ -5,6 +5,7 @@
 #include <filesystem>
 
 #include "engine/game/opening/opening_classes.h"
+#include "engine/game/story/save_history.h"
 #include "engine/game/story/story_steps.h"
 
 namespace rage::game {
@@ -38,12 +39,13 @@ std::string Campaign::text(const std::string& key) {
     return key.empty() ? key : strings_.get(key);
 }
 
-bool Campaign::saved(SaveInfo& info, std::string& error) const {
+bool Campaign::saved(SaveInfo& info, std::string& error, const std::string& from) const {
     error.clear();
     std::error_code ec;
-    if (saveFile_.empty() || !std::filesystem::exists(saveFile_, ec)) return false;
+    const std::string& file = from.empty() ? saveFile_ : from;
+    if (file.empty() || !std::filesystem::exists(file, ec)) return false;
     std::vector<uint8_t> bytes;
-    return readSaveFile(saveFile_, bytes, error) && Story::readInfo(bytes, info, error);
+    return readSaveFile(file, bytes, error) && Story::readInfo(bytes, info, error);
 }
 
 void Campaign::newGame(Beginning from) {
@@ -60,9 +62,9 @@ bool Campaign::startAt(const std::string& step) {
     return step == "ark" || startAtStep(*story_, *decls_, step);
 }
 
-bool Campaign::resume(std::string& error) {
+bool Campaign::resume(std::string& error, const std::string& from) {
     std::vector<uint8_t> bytes;
-    if (!readSaveFile(saveFile_, bytes, error)) return false;
+    if (!readSaveFile(from.empty() ? saveFile_ : from, bytes, error)) return false;
     auto story = makeStory();
     if (!story->load(bytes, error)) return false;
     // Until a level has started, which knows better; the garage asks before that.
@@ -89,7 +91,8 @@ bool Campaign::write(const std::vector<uint8_t>& packed, std::string& error) con
     if (saveFile_.empty()) return true;
     SaveInfo info;
     std::string why;
-    if (!saved(info, why) && !why.empty()) {
+    const bool good = saved(info, why);
+    if (!good && !why.empty()) {
         namespace fs = std::filesystem;
         const fs::path file(saveFile_);
         std::error_code ec;
@@ -100,6 +103,12 @@ bool Campaign::write(const std::vector<uint8_t>& packed, std::string& error) con
             break;
         }
         if (ec) return error = "the saved game that is there cannot be read or put aside: " + ec.message(), false;
+    }
+    if (SaveInfo is, kept; good && Story::readInfo(packed, is, why)) {
+        bool any = false;
+        for (const std::string& f : earlierSaves(saveFile_))
+            if ((any = saved(kept, why, f))) break;
+        if (worthKeeping(info, is, any ? &kept : nullptr)) keepEarlier(saveFile_);
     }
     return writeSaveFile(saveFile_, packed, error);
 }
@@ -126,7 +135,7 @@ std::string Campaign::pagesOf(const std::string& map) {
 }
 
 std::string Campaign::missingText(const std::string& file) {
-    return "The file " + file + " is missing. Copy it from the game's folder to the same place in the Rage folder here.";
+    return "This place is not on this device yet. To copy it, choose the game's folder again in the menu. Its file is " + file + ".";
 }
 
 std::unique_ptr<Story> Campaign::makeStory() const {
@@ -138,12 +147,17 @@ std::unique_ptr<Story> Campaign::makeStory() const {
     return story;
 }
 
-bool Campaign::finished(const std::string& map) {
-    static const char* const first[] = {"wasteland1", "ghost_hideout", "dam_facility", "wellspring", "scientist", "deadcity1", "deadcity2", "bash_tv_entrance", "bash_tv", "well", "rcbombbase", "prison"};
-    static const char* const second[] = {"wasteland2", "subway_town", "mutantcave", "plaza", "distillery"};
-    const auto in = [&](const char* where, const auto& all) { return std::any_of(std::begin(all), std::end(all), [&](const char* m) { return map == std::string("game/") + where + "/" + m; }); };
-    return map == "game/tracks/dusty8" || in("wasteland1", first) || in("wasteland2", second);
+const std::vector<std::string>& Campaign::openMaps() {
+    static const std::vector<std::string> all = [] {
+        std::vector<std::string> v{"game/tracks/dusty8"};
+        for (const char* m : {"wasteland1", "ghost_hideout", "dam_facility", "wellspring", "scientist", "deadcity1", "deadcity2", "bash_tv_entrance", "bash_tv", "well", "rcbombbase", "prison"}) v.push_back(std::string("game/wasteland1/") + m);
+        for (const char* m : {"wasteland2", "subway_town", "mutantcave", "plaza", "distillery"}) v.push_back(std::string("game/wasteland2/") + m);
+        return v;
+    }();
+    return all;
 }
+
+bool Campaign::finished(const std::string& map) { return std::find(openMaps().begin(), openMaps().end(), map) != openMaps().end(); }
 
 std::function<std::string(const std::string& map)> Campaign::wayCheck() const {
     return [this](const std::string& map) {

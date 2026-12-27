@@ -38,6 +38,9 @@ public:
     const TriangleBvh& clip(Mover m) const { return m == Mover::Player ? playerClip_ : characterClip_; }
     const TriangleBvh& vehicleClip() const { return vehicleClip_; }
     bool empty() const { return solid_.empty(); }
+    // Whether somebody has got into the block that an invisible wall is, thrown over it for one: whichever way he turns he
+    // sees such a wall from behind.
+    bool insideClip(Mover m, Vec3 feet) const;
     // Those that lead somewhere.
     const std::vector<Ladder>& ladders() const { return ladders_; }
     bool findEnds(Ladder& l) const;  // of the box; false when it leads nowhere
@@ -131,12 +134,14 @@ public:
         Axis axis;
         Aabb box;  // in the world
     };
+    static bool holds(const Aabb& thing, const Aabb& part);  // as ownerOf takes it
+    void boxesOf(EntityId entity, std::vector<Aabb>& add) const;  // of all its solid pieces that are there
     Aabb boxOf(EntityId entity) const;  // of what is solid about a thing, in the world; not valid if nothing is
     // The other way round, also for a box that was made smaller since.
     EntityId ownerOf(const Aabb& box) const;
     // How a solid thing stands that does so at an angle, so that its box holds much more than itself; without a shape
     // for all others.
-    Standing askew(EntityId entity) const;
+    Standing askew(EntityId entity, bool straight = false) const;  // or one that does not
     EntityId under(const Capsule& c, Vec3 feet) const;  // the thing, not the level, that somebody stands on
     bool trace(Vec3 a, Vec3 b, uint32_t contents, TraceHit& hit, EntityId* entity = nullptr) const;
     bool shootsPast(Vec3 a, Vec3 b) const;  // whether a bullet gets there
