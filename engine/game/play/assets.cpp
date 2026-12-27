@@ -43,6 +43,8 @@ struct Leap {
 const std::vector<Leap> kLeaps = {
     // Up a slope beside the road, where one of the meteors falls, and over its edge.
     {"game/wasteland1/wasteland1", {{9720, -4632, -398}, {9250, -4050, -420}, {8930, -3300, -95}, {8930, -2700, -25}, {9277, -1904, -698}}},
+    // Through a gap beside a hill and down to the scientist: the jump that the game itself counts there.
+    {"game/wasteland1/wasteland1", {{-4572, 17140, 997}, {-4900, 18300, 1010}, {-5900, 19500, 966}, {-6512, 21080, -90}}},
 };
 constexpr const char* kLargeNav = "aas_monster96";
 // What the player can come to hold early in the game, whatever the level itself has lying around.

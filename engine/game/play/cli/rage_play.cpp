@@ -6,6 +6,7 @@
 #include <malloc.h>
 #endif
 #include <chrono>
+#include <ctime>
 #include <cstdio>
 #include <functional>
 #include <cstdlib>
@@ -27,6 +28,7 @@
 #include "engine/game/play/hints.h"
 #include "engine/game/race/race_part.h"
 #include "engine/game/play/cli/bot.h"
+#include "engine/game/play/cli/courier.h"
 #include "engine/game/play/credits.h"
 #include "engine/game/play/game_sound.h"
 #include "engine/game/vehicle/cli/thumb.h"
@@ -151,7 +153,9 @@ const char* kUsage =
     "  shotcar VEHICLE|mine NAME [ANGLE DISTANCE]   a picture of a vehicle\n"
     "  steer PEDAL WHEEL SECONDS   -1 to 1 each: the vehicle by hand\n"
     "  drive ENTITY|X,Y,Z [SECONDS]  along the roads, until it is there\n"
-    "  deliver [SECONDS]           Stanley's mail or meteors, one after the other as the arrow leads; fires at whoever is in the sights\n"
+    "  deliver [SECONDS] [through]  Stanley's mail or meteors, one after the other as the arrow leads; fires at whoever is in the sights.\n"
+    "                              through: without braking before each\n"
+    "  courier [SECONDS GRIP CUTS] the same mail along the same way, driven by somebody who is in a hurry\n"
     "  ride ENTITY|X,Y,Z SECONDS   the same, but only for so long\n"
     "  thumb CLUMSY BOOST          how the bot drives: 0 to 1, and 0 or 1\n"
     "  visitmap MAP                into that level, whatever the story says of it\n"
@@ -167,6 +171,8 @@ const char* kUsage =
     "  job NAME STATE              as if it had come to that: ACCEPTED, READYTOTURNIN or COMPLETED\n"
     "  town                        after that: the town, its shops, the crater and the doctor, to where this version ends\n"
     "  layer NAME                  put a layer on\n"
+    "  miss NAME...                pass these triggers by: nobody who walks into them sets them off, until\n"
+    "  notice                      all of them can be walked into again\n"
     "  show ENTITY                 as if the level showed it\n"
     "  trigger ENTITY              as if the level set it off\n"
     "  tear ENTITY PART            a deadly hit there that may tear it off: head, left_lower_arm, ... or all\n"
@@ -272,6 +278,13 @@ const char* const kHideout[] = {
 };
 const char* const kHideoutFights[] = {"58", "16", "9", "39", "save", "sneaktut", "41", "20", "24", "25", "26", "50", "28", "30", "29", "42"};
 const char* const kHideoutEnd[] = {"go", "-970,525,1984", "60", "face", "prop_zipline_2", "wait", "0.2", "use", "wait", "12", "state", "touch", "game_triggers_trigger_38", "30", "wait", "3", "state"};
+
+// Milliseconds that this thread has worked. A busy computer lets it wait, which is no hitch of the game.
+double atWork() {
+    timespec t{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+    return double(t.tv_sec) * 1e3 + double(t.tv_nsec) / 1e6;
+}
 
 class Session {
 public:
@@ -498,12 +511,15 @@ public:
         getUp(in);
         if (trail > 0 && std::fabs(game->seconds() - trailed) >= trail) {
             const Vec3 p = game->playerFeet();
-            trailed = game->seconds(), std::printf("%8.2f  at (%.0f %.0f %.0f)\n", trailed, double(p.x), double(p.y), double(p.z));
+            trailed = game->seconds(), std::printf("%8.2f  at (%.0f %.0f %.0f)", trailed, double(p.x), double(p.y), double(p.z));
+            if (game->hud().way && game->driving()) std::printf(", arrow %.0f, warns %zu", double(game->hud().wayYaw + game->view().yaw) * 180 / double(kPi), game->guide().warnings());
+            std::printf("\n");
         }
         if (gun && game->driving()) in.fire = true;
         in.sprint |= sprint, in.crouch |= crouch, in.aim |= aim;
         if (!watch && game->phase() == Game::Phase::Cinematic && steps % 8 == 0) in.use |= game->hud().prompt == "Skip";
         const auto t = std::chrono::steady_clock::now();
+        const double worked = atWork();
         const bool alive = game->playerAlive();
         const double before = game->seconds();
         game->step(in);
@@ -515,7 +531,7 @@ public:
         if (still > 60000) std::printf("FAILED: the game stands still\n"), std::fflush(stdout), std::exit(3);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         total += ms, ++steps, worst = std::max(worst, ms);
-        if (log && ms > 12) std::printf("%8.2f  took %.1f ms\n", game->seconds(), ms);
+        if (log && ms > 12) std::printf("%8.2f  took %.1f ms, %.1f of them at work\n", game->seconds(), ms, atWork() - worked);
         flush();
         if (ledger && steps % 6 == 0) account();
         if (alive && !game->playerAlive()) fell(), lies = true;
@@ -843,7 +859,8 @@ int main(int argc, char** argv) {
         return v;
     };
     float clumsy = 0.5f;
-    bool boost = false;
+    bool boost = false, through = false;
+    std::vector<std::string> passedBy;
     auto run = [&](float seconds, const GameInput& in) {
         for (int n = int(seconds * kTicksPerSecond + 0.5f); n > 0; --n) s.step(in);
     };
@@ -937,7 +954,7 @@ int main(int argc, char** argv) {
         plan();
         double planned = begun;
         Thumb thumb(clumsy, s.options.seed);
-        thumb.racing = until != nullptr;
+        thumb.racing = until != nullptr, thumb.through = through;
         DriveInput d;
         double stuck = 0;
         float top = 0, nearest = 1e9f;
@@ -2192,6 +2209,7 @@ int main(int argc, char** argv) {
         } else if (c == "deliver") {
             // From one mailbox, or meteor, to the next as the arrow has them.
             const double end = s.game->seconds() + double(number(300));
+            through = at < todo.size() && todo[at] == "through" && ++at;
             GamePart* part = s.game->part("meteors");
             if (!part || !part->busy()) part = s.game->part("stanley");
             for (Vec3 to; part && s.game->driving() && before(end) && part->goal(*s.game, to);)
@@ -2199,6 +2217,52 @@ int main(int argc, char** argv) {
                     Vec3 now = to;
                     return !part->goal(*s.game, now) || length(now - to) > 1;
                 });
+        } else if (c == "courier") {
+            const double end = s.game->seconds() + double(number(300));
+            const float grip = number(1700);
+            Courier courier(grip, int(clampf(number(45), 0, 500)));
+            GamePart* const part = s.game->part("stanley");
+            for (Vec3 to; part && s.game->driving() && before(end) && part->goal(*s.game, to);) {
+                // Which one is likely to be next: the nearest by the roads.
+                Vec3 next;
+                float least = std::numeric_limits<float>::max();
+                for (const Entity& e : s.game->world().entities())
+                    if (e.className == "idProp_GameStateInt" && e.active && e.present() && std::hypot(e.origin.x - to.x, e.origin.y - to.y) > 10)
+                        if (const float effort = WayGuide::effort(s.assets.roads, to, e.origin, true, {}, true); effort < least) least = effort, next = e.origin;
+                courier.set(s.assets.roads, s.game->playerFeet(), to, least < std::numeric_limits<float>::max() ? &next : nullptr);
+                double slow = s.game->seconds();
+                for (Vec3 now = to; s.game->driving() && before(end) && part->goal(*s.game, now) && length(now - to) < 1;) {
+                    const Vehicle& v = s.game->car()->vehicle;
+                    const DriveInput d = courier.step(v);
+                    GameInput in;
+                    in.right = d.steer, in.throttle = d.throttle != 0 ? d.throttle : 0.001f, in.boost = d.boost, in.handbrake = d.handbrake;
+                    if (std::fabs(v.speed()) > 150) slow = s.game->seconds();
+                    if (s.game->seconds() - slow > 6) in.recover = true, slow = s.game->seconds();
+                    s.step(in);
+                }
+            }
+        } else if (c == "miss") {
+            while (at < todo.size())
+                if (Entity* const e = s.game->world().find(todo[at])) {
+                    e->touchable = false, passedBy.push_back(todo[at++]);
+                    // How much room there is beside it, as a leap or a step to the side may do for that.
+                    const Aabb& b = e->clipBounds;
+                    const Vec3 mid = (b.min + b.max) * 0.5f;
+                    float room[6];
+                    for (int k = 0; k < 6; ++k) {
+                        Vec3 to = mid;
+                        to[k / 2] += k % 2 ? 1000.0f : -1000.0f;
+                        TraceHit hit;
+                        const float half = (b.max[k / 2] - b.min[k / 2]) * 0.5f;
+                        room[k] = (s.game->solids().trace(mid, to, kContentsSolid | kContentsPlayerClip, hit) ? length(hit.position - mid) : 1000.0f) - half;
+                    }
+                    std::printf("          %s: (%.0f %.0f %.0f) to (%.0f %.0f %.0f), room beside it x %.0f %.0f, y %.0f %.0f, below %.0f, above %.0f\n", e->name.c_str(), double(b.min.x), double(b.min.y), double(b.min.z), double(b.max.x), double(b.max.y), double(b.max.z), double(room[0]),
+                                double(room[1]), double(room[2]), double(room[3]), double(room[4]), double(room[5]));
+                } else break;
+        } else if (c == "notice") {
+            for (const std::string& n : passedBy)
+                if (Entity* const e = s.game->world().find(n)) e->touchable = true, std::printf("          %s: %s\n", n.c_str(), e->present() ? "still there" : "gone");
+            passedBy.clear();
         } else if (c == "steer") {
             // By hand: how far the pedal is down, where the wheel is, and for how long.
             GameInput in;
