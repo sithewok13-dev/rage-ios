@@ -152,6 +152,22 @@ TEST(spec_from_decls) {
     CHECK(std::string(surfaceName(10)) == "dirt" && std::string(surfaceName(4000000000u)) == "none");
 }
 
+// What its engine has to move decides how a vehicle gets away.
+TEST(the_acceleration_goes_by_engine_and_weight) {
+    const auto of = [](const char* most, float density, float volume) {
+        VehicleSpec s;
+        CHECK(s.torque.parse(std::string("{ clamp min 0 max ") + most + " { 0:0.8, 0.5:1, 1:0.7 } }"));
+        s.density = density, s.weigh(volume);
+        return s.acceleration;
+    };
+    const float usual = VehicleSpec().acceleration;
+    CHECK_NEAR(of("650", 0.002f, 1822500), usual, 1);
+    CHECK_NEAR(of("850", 0.002f, 1822500), usual * 850 / 650, 1);
+    CHECK_NEAR(of("650", 0.0025f, 1822500), usual * 0.8f, 1);
+    // A table that gives only the shape, a toy, and one of which nothing is known.
+    CHECK(of("1", 0.002f, 1822500) == usual && of("600", 0.0001f, 40000) == usual && of("650", 0, 1822500) == usual && of("650", 0.002f, 0) == usual);
+}
+
 TEST(a_wide_road_is_led_round_a_rock_in_its_middle) {
     const Aabb rock{{800, -350, -100}, {1200, 250, 300}};
     const auto free = [&](Vec3 a, Vec3 b) { return !RoadNetwork::crosses(rock, a, b); };

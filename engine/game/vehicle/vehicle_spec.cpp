@@ -107,6 +107,7 @@ bool readVehicleSpec(DeclLibrary& decls, const DeclLibrary::Reader& text, const 
         return value > 0 && value < 1e6 ? float(value) : fallback;
     };
     s.clipModel = v->text("body.model");
+    s.density = positive(*v, "body.density", 0);
     // The decls leave out what is as in the program. Those without a top speed, the Monarch among them, have gears up to
     // 110 and 120, and the others none that ends below it, so that must be 100.
     s.maxSpeed = positive(*v, "maxSpeed", 100) * kMilesPerHour;
@@ -173,6 +174,14 @@ bool readVehicleSpec(DeclLibrary& decls, const DeclLibrary::Reader& text, const 
     }
     out = std::move(s);
     return true;
+}
+
+void VehicleSpec::weigh(float volume) {
+    // The unit of the torque is not known, so the buggy as it comes is the measure: 650 for 3645 pounds. The data has it 6 %
+    // above the Cuprino and 15 % below the Monarch. Toys and enemies have other tables, which only give the shape.
+    constexpr float kBuggy = 650 / 3645.0f, kBuggyPull = 640;
+    const float pull = density > 0 && volume > 0 ? torque.highest() / (density * volume) / kBuggy : 0;
+    if (pull > 0.5f && pull < 2) acceleration = kBuggyPull * pull;
 }
 
 void VehicleSpec::setBoost(int level) {

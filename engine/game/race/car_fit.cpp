@@ -127,7 +127,9 @@ void applyFit(DeclLibrary& decls, const DeclLibrary::Reader& text, const CarFit&
         std::string ignored;
         if (!readVehicleSpec(decls, text, def, other, ignored)) continue;
         if (kind == Kind::Engine) {
-            spec.maxSpeed = other.maxSpeed, spec.torque = other.torque, spec.acceleration *= 1.1f;
+            // Where the vehicle has a body to weigh, that comes to the same; see VehicleSpec::weigh.
+            if (spec.torque.highest() > 0) spec.acceleration *= clampf(other.torque.highest() / spec.torque.highest(), 0.5f, 2);
+            spec.maxSpeed = other.maxSpeed, spec.torque = other.torque;
         } else if (kind == Kind::Tires) {
             // The data has less braking force with the better tyres, 600 in place of 2000 for the buggy. They grip better, so
             // whatever that means, it is not that they need twice as far to stop.
