@@ -950,6 +950,10 @@ static NSString* onePassVersion() {
     case Do::UseThing:
         [self useThing:c.item];
         return [self hidePanel];
+    case Do::FollowJob:
+        if ([self mission])
+            if (game::Story* story = _level->play->game().story()) story->follow(c.item);
+        return [self hidePanel];
     case Do::Workbench:
         [self hidePanel];
         if ([self mission]) _level->play->game().openWorkbench();

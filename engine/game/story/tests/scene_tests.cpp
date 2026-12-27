@@ -345,6 +345,20 @@ TEST(the_objective_leads_to_a_screen_that_gives_the_next_note) {
     CHECK(r.story.objective(*r.world).entity == r.world->find("panel")->id);
 }
 
+// A job without any note, which is over once he has come to some place.
+TEST(the_objective_leads_on_where_the_main_story_waits_for_him) {
+    for (const bool main : {true, false}) {
+        Rig r(entity("gate", "idTrigger", at(700, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } targets = { num = 1; item[0] = \"over\"; }") +
+              entity("over", "idTarget_Job", at(900, 0) + "jobDecl = \"jobs/travel\"; action = \"TARGETJOB_COMPLETED\";"));
+        r.files["job/jobs/travel"] = std::string("{ edit = { jobType = \"") + (main ? "JOBTYPE_REQUIRED" : "JOBTYPE_OPTIONAL") + "\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; triggerMessage = \"#str_go\"; } } } }";
+        CHECK(r.enter());
+        CHECK(!r.story.objective(*r.world).hasPlace);
+        r.world->applyJob("jobs/travel", JobState::Accepted);
+        const Objective o = r.story.objective(*r.world);
+        CHECK(o.hasPlace == main && (!main || (o.entity == r.world->find("gate")->id && o.noteKey == "#str_go")));
+    }
+}
+
 // Nothing follows the last note of all, but something ends the game.
 TEST(the_last_objective_leads_to_what_ends_the_game) {
     Rig r(entity("panel", "idGuiEntity", at(700, 0) + "usable = true; initialState = \"INIT_STATE_STANDBY\"; target = \"relay\";") + entity("relay", "idTarget_Count", at(800, 0) + "targets = { num = 1; item[0] = \"over\"; }") +
@@ -583,6 +597,31 @@ TEST(what_lies_behind_a_lid_is_the_goal_where_the_job_belongs) {
     }
 }
 
+TEST(the_player_picks_which_job_the_objective_is_about) {
+    Rig r(entity("over", "idTarget_Job", "jobDecl = \"jobs/aside\"; action = \"TARGETJOB_COMPLETED\";"));
+    for (const std::string name : {"main", "aside", "silent"}) {
+        r.files["job/jobs/" + name] = std::string("{ edit = { jobType = \"") + (name == "main" ? "JOBTYPE_REQUIRED" : "JOBTYPE_OPTIONAL") + "\"; } }";
+        r.files["jobnotes/note/" + name] = "{ edit = { jobDeclReference = \"jobs/" + name + "\"; noteText = \"#" + name + "\"; } }";
+    }
+    CHECK(r.enter());
+    for (const std::string job : {"jobs/aside", "jobs/silent", "jobs/main"}) r.world->applyJob(job, JobState::Accepted);
+    r.world->jobs().giveNote("note/aside"), r.world->jobs().giveNote("note/main");
+    CHECK(r.story.objective(*r.world).job == "jobs/main" && r.story.followed().empty());
+    CHECK(r.story.canFollow("jobs/aside") && !r.story.canFollow("jobs/silent") && !r.story.canFollow("jobs/none"));
+    r.story.follow("jobs/aside");
+    CHECK(r.story.objective(*r.world).job == "jobs/aside");
+    // It is in the save.
+    Story other(r.decls);
+    std::string error;
+    CHECK(other.load(r.story.save(*r.world, 0), error) && other.followed() == "jobs/aside");
+    r.story.follow("");
+    CHECK(r.story.objective(*r.world).job == "jobs/main");
+    r.story.follow("jobs/aside");
+    r.start("over");
+    r.seconds(0.1);
+    CHECK(r.story.followed().empty() && r.story.objective(*r.world).job == "jobs/main");
+}
+
 TEST(the_objective_of_the_place_one_is_in_comes_first) {
     Rig r(entity("heap", "idProp_BreakableLoot", at(900, 0) + "targets = { num = 1; item[0] = \"done\"; }") + entity("done", "idTarget_Job", "jobDecl = \"jobs/cellar\"; action = \"TARGETJOB_COMPLETED\";"));
     const auto job = [](const std::string& map) {
@@ -695,20 +734,6 @@ TEST(a_job_of_the_story_without_a_note_leads_on) {
     r.world->applyJob("jobs/bring", JobState::Accepted);
     const Objective o = r.story.objective(*r.world);
     CHECK(o.hasPlace && o.job == "jobs/bring" && o.personKey == "#ben" && o.place.x > 400);
-}
-
-// It is over where one only has to go: that is told and shown.
-TEST(a_job_of_the_story_without_a_note_shows_where_it_ends) {
-    Rig r(entity("over", "idTarget_Job", at(0, 0) + "jobDecl = \"jobs/travel\";") + entity("way", "idTarget_Count", at(0, 0) + "count = 1; targets = { num = 1; item[0] = \"over\"; }") +
-          entity("gate", "idTrigger", at(700, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }\ntargets = { num = 1; item[0] = \"way\"; }"));
-    r.files["job/jobs/travel"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; triggerMessage = \"#go\"; } } } }";
-    CHECK(r.enter());
-    CHECK(!r.story.objective(*r.world).hasPlace);
-    r.world->applyJob("jobs/travel", JobState::Accepted);
-    const Objective o = r.story.objective(*r.world);
-    CHECK(o.hasPlace && o.job == "jobs/travel" && o.noteKey == "#go" && o.place.x > 600);
-    r.world->applyJob("jobs/travel", JobState::Completed);
-    CHECK(!r.story.objective(*r.world).hasPlace);
 }
 
 // Two who talk to each other, each with steps of his own; the second begins half a second later.

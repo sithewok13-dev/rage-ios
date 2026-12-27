@@ -353,6 +353,8 @@ public:
     struct OpenJob {
         std::string title, text;
         bool done = false;  // it only has to be handed in
+        std::string job = {};
+        bool leads = false;   // the arrow can lead there, if the player wants it to
     };
     std::vector<OpenJob> openJobs() const;
     // Returns how many were taken. `quiet`: without a message and a sound.

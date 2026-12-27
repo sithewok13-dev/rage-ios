@@ -205,6 +205,25 @@ TEST(a_trigger_that_only_asks_is_not_used_up_by_a_no) {
     CHECK(r.count(Type::ScriptCall, "talk_two") == 0);
 }
 
+TEST(nor_is_a_relay_on_the_way_to_the_question) {
+    Rig r;
+    r.files["job/first"] = "{ edit = { } }";
+    const std::string asks = entity("ask", "idTarget_TestPlayerState", "requiredJobsList = { num = 1; item[0] = { job = \"first\"; minStatus = \"JOBSTATUS_READYTOTURNIN\"; } } " + targets({"talk"}));
+    CHECK(r.load(entity("late", "idTarget_Count", "delay = 0.5; " + targets({"ask"})) + entity("more", "idTarget_Count", targets({"ask", "door"})) + asks + counter("talk") + counter("door")));
+    r.world.spawnPlayer();
+    const auto call = [&](const char* name) {
+        set(r, name), r.steps(60);
+        r.take();
+        return r.count(Type::ScriptCall, "talk");
+    };
+    CHECK(call("late") == 0);
+    CHECK(call("more") == 0 && r.count(Type::ScriptCall, "door") == 1);
+    r.world.jobs().setState("first", JobState::ReadyToTurnIn, "test");
+    CHECK(call("more") == 0);  // that one did something: once
+    CHECK(call("late") == 1);
+    CHECK(call("late") == 0);
+}
+
 TEST(a_gate_asks_again_on_the_next_visit) {
     const std::string level = entity("ask", "idTarget_TestPlayerState", targets({"way"})) + counter("way");
     Rig r;

@@ -455,6 +455,23 @@ TEST(things_and_levels_are_picked) {
     CHECK(press(m, "Test level (built in)").kind == Do::TestLevel);
 }
 
+TEST(the_player_picks_the_job_that_the_arrow_leads_to) {
+    using State = JournalJob::State;
+    MenuFacts f = playing();
+    f.journal.jobs = {{"Main", "", State::Open, "jobs/main", true}, {"Aside", "", State::HandIn, "jobs/aside"}, {"Silent", "", State::Open}, {"Over", "", State::Done, "jobs/over"}};
+    Menu m;
+    m.open(f, {}, MenuPage::Jobs);
+    MenuCommand c = press(m, "Aside");
+    CHECK(c.kind == Do::FollowJob && c.item == "jobs/aside");
+    CHECK(press(m, "Silent").kind == Do::None && press(m, "Over").kind == Do::None);
+    // Once more, and it is left to the story again.
+    f.journal.jobs[0].followed = false, f.journal.jobs[1].followed = f.journal.jobs[1].picked = true;
+    m.update(f);
+    for (const MenuRow& r : m.rows()) CHECK(r.on == (r.title == "Aside" || r.title == "Over"));
+    c = press(m, "Aside");
+    CHECK(c.kind == Do::FollowJob && c.item.empty());
+}
+
 TEST(the_menu_fits_the_screens) {
     const TouchArea screens[] = {{568, 320, 0, 0, 0, 0}, {667, 375, 0, 0, 0, 0}, {956, 440, 62, 0, 62, 21}, {1366, 1024, 0, 24, 0, 20}};
     for (const TouchArea& a : screens)
