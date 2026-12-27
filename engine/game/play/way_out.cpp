@@ -60,6 +60,26 @@ bool wayIsFree(const BcmModel& solid, const std::vector<Vec3>& way, float stretc
     return true;
 }
 
+bool wayMeets(const BcmModel& solid, const std::vector<Vec3>& way, float stretch, Vec3& at) {
+    for (size_t i = 1; i < way.size() && stretch > 0; ++i) {
+        const float l = length(way[i] - way[i - 1]);
+        const Vec3 up{0, 0, kChest}, to = l > stretch ? lerp(way[i - 1], way[i], stretch / l) : way[i];
+        TraceHit hit;
+        if (traceSegment(solid, way[i - 1] + up, to + up, kWalls, hit)) return at = hit.position - up, true;
+        stretch -= l;
+    }
+    return false;
+}
+
+bool comesBy(const std::vector<Vec3>& way, Vec3 place, float near) {
+    for (size_t i = 1; i < way.size(); ++i) {
+        const Vec3 a = way[i - 1], d = way[i] - a;
+        const float l = lengthSq(d), t = l > 0 ? clampf(dot(place - a, d) / l, 0, 1) : 0;
+        if (length(a + d * t - place) < near) return true;
+    }
+    return false;
+}
+
 bool walksTo(const Traces& trace, Vec3 from, Vec3& to, const Fits& fits) {
     constexpr float kStride = 24, kStep = 24, kHolds = 0.7f, kHarmless = 130, kKnees = 26, kHead = 78, kHalf = 14;
     const Vec3 d{to.x - from.x, to.y - from.y, 0};
@@ -135,6 +155,53 @@ bool PitSearch::leap(const Traces& trace, Vec3 at, int way) {
     return true;
 }
 
+constexpr float kWedge = 110;              // who gets further than this is not wedged
+constexpr int kWays = 16, kHows = 3;       // walks, jumps, crouches
+constexpr int kTrySteps = 50;              // of a 60th of a second
+constexpr size_t kMostPlaces = 40;
+
+void WedgeSearch::begin(const CharacterMotion& from, const Moves& moves) {
+    moves_ = moves, from_ = from.feet, places_.assign(1, from), known_.clear(), reached_ = {from_, from_};
+    next_ = 0, try_ = 0, state_ = State::Searching;
+    start();
+}
+
+void WedgeSearch::start() { body_ = places_[next_], body_.velocity = {}, steps_ = still_ = 0; }
+
+bool WedgeSearch::on() {
+    if (++try_ == kWays * kHows) try_ = 0, ++next_;
+    if (next_ >= places_.size()) return false;
+    start();
+    return true;
+}
+
+WedgeSearch::State WedgeSearch::step(const SolidQuery& world, int most) {
+    for (int n = 0; n < most && state_ == State::Searching; ++n) {
+        const float a = float(try_ % kWays) * 2 * kPi / kWays;
+        const int how = try_ / kWays;
+        const Vec3 was = body_.feet;
+        MotionTuning t = moves_.tuning;
+        if (how == 2) t.capsule.height = moves_.low;
+        body_.step(1.0f / 60, Vec3{std::cos(a), std::sin(a), 0} * (how == 2 ? moves_.crouch : moves_.run), how == 1 && !steps_ ? moves_.jump : 0, t, world);
+        const Vec3 p = body_.feet;
+        if (std::hypot(p.x - from_.x, p.y - from_.y) > kWedge || std::fabs(p.z - from_.z) > kWedge) return state_ = State::Free;
+        for (int c = 0; c < 3; ++c) reached_.min[c] = std::min(reached_.min[c], p[c]), reached_.max[c] = std::max(reached_.max[c], p[c]);
+        still_ = body_.canJump() && lengthSq(p - was) < 0.01f ? still_ + 1 : 0;
+        if (++steps_ < kTrySteps && still_ < 5) continue;
+        if (body_.canJump() && known_.insert({int(std::floor(p.x / 20)), int(std::floor(p.y / 20)), int(std::floor(p.z / 20))}).second) {
+            if (places_.size() >= kMostPlaces) return state_ = State::Free;
+            places_.push_back(body_);
+        }
+        if (!on()) state_ = State::Pit;
+    }
+    return state_;
+}
+
+void cutShort(const BcmModel& solid, Vec3 from, std::vector<Vec3>& corners, float near, const Fits& fits) {
+    for (size_t i = corners.size(); i-- > 1;)
+        if (length(corners[i] - from) < near && walksAlong(solid, {from, corners[i]}, near, fits)) return void(corners.erase(corners.begin(), corners.begin() + std::ptrdiff_t(i)));
+}
+
 bool hasRoof(const BcmModel& solid, Vec3 at) {
     TraceHit hit;
     return traceSegment(solid, at + Vec3{0, 0, kChest}, at + Vec3{0, 0, kRoof}, kWalls, hit);
@@ -160,13 +227,24 @@ void VainTries::giveUp(Vec3 corner, uint64_t now) { corner_ = corner, until_ = n
 
 void WayOutSearch::begin(Vec3 from, Vec3 goal, std::vector<Vec3> line, Fits fits, Traces placed) {
     line_ = std::move(line), fits_ = std::move(fits), placed_ = std::move(placed);
-    goal_ = goal, cells_.assign(1, Cell{from, 0, 0}), keys_.assign(1, Key{0, 0}), known_.clear(), known_[{0, 0}] = 0;
+    goal_ = goal, guided_ = false;
+    start(from);
+}
+
+void WayOutSearch::start(Vec3 from) {
+    cells_.assign(1, Cell{from, 0, 0}), keys_.assign(1, Key{0, 0}), known_.clear(), known_[{0, 0}] = 0;
     open_ = {}, open_.push({0, 0}), tried_.clear(), straight_.clear(), out_.clear(), state_ = State::Searching;
 }
 
 WayOutSearch::State WayOutSearch::step(const BcmModel& solid, const NavMesh& nav, int most) {
     for (int spent = 0; state_ == State::Searching && spent < most;) {
-        if (open_.empty() || tried_.size() >= kMostWays) return state_ = State::None;
+        if (open_.empty() || tried_.size() >= kMostWays) {
+            // Once more, now first toward the line: it may be too far for a search to all sides. Not at once, as that
+            // easily ends just behind what is in the way, from where the line leads him back.
+            if (guided_ || line_.size() < 3) return state_ = State::None;
+            guided_ = true, start(Vec3(cells_[0].at));
+            continue;
+        }
         const size_t n = open_.top().second;
         open_.pop();
         if (cells_[n].done) continue;
@@ -288,10 +366,10 @@ void WayOutSearch::spread(const BcmModel& solid, size_t n, int& spent) {
             for (const Vec3 side : {Vec3{kBody, 0, 0}, Vec3{-kBody, 0, 0}, Vec3{0, kBody, 0}, Vec3{0, -kBody, 0}}) room &= walks(solid, p, p + side);
             if (!room) continue;
             known_[key] = cells_.size(), keys_.push_back(key), cells_.push_back({p, n, cost});
-            open_.push({cost + toLine(p), cells_.size() - 1});
+            open_.push({cost + (guided_ ? toLine(p) : 0), cells_.size() - 1});
         } else if (std::fabs(at.z - p.z) < kUp && walksAlong(solid, {at, p}, 2 * kCell, fits_)) {
             cells_[it->second].before = n, cells_[it->second].cost = cost;
-            open_.push({cost + toLine(p), it->second});
+            open_.push({cost + (guided_ ? toLine(p) : 0), it->second});
         }
     }
 }

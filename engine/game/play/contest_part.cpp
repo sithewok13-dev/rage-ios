@@ -42,6 +42,8 @@ public:
         lead(g, kWay);
     }
 
+    bool contest() const override { return !job_.empty(); }
+
     bool goal(Game& g, Vec3& to) override {
         shows_ = true;
         if (job_.empty()) return false;

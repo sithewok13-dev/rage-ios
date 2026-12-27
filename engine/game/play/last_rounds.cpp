@@ -1,7 +1,7 @@
 // Nobody may be stuck for good. Some things have to be shot, such as gas behind a grille or the core of a field, and the
 // way back may be shut by then. Who comes there without a round, and has nothing to throw, is led to rounds that still
-// lie about; and if there are none within reach, some that the level had put there lie there once more. Fights are made
-// no easier by that: it is only while the arrow leads to such a thing, and while there is nothing at all to shoot with.
+// lie about; and if there are none within reach, some that the level had put there lie there once more. If he gets to none
+// of those either, he finds a magazine on himself. Fights are made no easier by that: it is only while the arrow leads to such a thing, and while there is nothing at all to shoot with.
 #include <algorithm>
 
 #include "engine/game/play/game.h"
@@ -35,7 +35,7 @@ bool Game::walksUpTo(Vec3 there, float& far) {
     std::vector<Vec3> line{motion_.feet};
     for (const auto& p : path.points) line.push_back(p.position);
     const Vec3 d = there - line.back();
-    if (std::hypot(d.x, d.y) > kAtHand || std::fabs(d.z) > kHighUp || plunges(line) || throughWall(line)) return false;
+    if (std::hypot(d.x, d.y) > kAtHand || std::fabs(d.z) > kHighUp || plunges(line) || throughWall(line) || locksOnTheWay().on(line, true)) return false;
     TraceHit hit;
     const Vec3 eye = line.back() + Vec3{0, 0, 60};
     if (solids_->trace(eye, there + normalize(eye - there) * 24, kContentsSolid, hit)) return false;
@@ -108,8 +108,16 @@ void Game::seekRounds() {
         return;
     }
     if (s.best == kNoEntity) {
-        if (++s.round > 2) return done();
-        return lineUpRounds();
+        if (++s.round <= 2) return lineUpRounds();
+        // Nothing that he could get to: then a last magazine turns up in his pockets.
+        for (const Inventory::Weapon& w : inventory_.weapons()) {
+            WeaponDef gun;
+            if (s.fit.empty() || !readArm(w.name, gun, s.fit.front()) || gun.melee || gun.clipSize <= 0 || std::none_of(gun.loads.begin(), gun.loads.end(), [&](const WeaponDef::Load& l) { return sameName(l.ammo, s.fit.front()); })) continue;
+            give(s.fit.front(), gun.clipSize);
+            log("no rounds within reach: a last magazine");
+            break;
+        }
+        return done();
     }
     lastRounds_ = s.best;
     if (!world_->get(lastRounds_)->active) {
