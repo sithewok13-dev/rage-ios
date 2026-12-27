@@ -38,12 +38,13 @@ static NSString* text(const std::string& s) { return [NSString stringWithUTF8Str
     return [[GameImport alloc] initWithFolder:folder];
 }
 
-+ (void)forget {
-    [NSUserDefaults.standardUserDefaults removeObjectForKey:kUnfinished];
++ (NSURL*)target {
+    return [GameFolder find] ?: [[GameFolder documents] URLByAppendingPathComponent:@"Rage" isDirectory:YES];
 }
 
-- (NSURL*)target {
-    return [GameFolder find] ?: [[GameFolder documents] URLByAppendingPathComponent:@"Rage" isDirectory:YES];
++ (void)forget {
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:kUnfinished];
+    rage::removeUnfinished([self target].fileSystemRepresentation);
 }
 
 - (NSString*)look {
@@ -53,19 +54,28 @@ static NSString* text(const std::string& s) { return [NSString stringWithUTF8Str
     if (relation != NSURLRelationshipOther)
         return @"This folder already is in the app's own folder, so nothing has to be copied. In the Files app, name the one that holds “base” “Rage”.";
     _root = rage::findInstallation(_folder.fileSystemRepresentation);
-    if (_root.empty()) return @"The game is not in this folder, or it cannot be read. Choose the one that contains the folder “base”; Steam calls it “RAGE”.";
+    if (_root.empty() && rage::isInsideInstallation(_folder.fileSystemRepresentation))
+        return @"This is one of the folders inside the game. Please choose the one around it. Steam calls it “RAGE”.";
+    if (_root.empty())
+        return @"The game is not in this folder. Please choose the one that contains the folder “base”. Steam calls it “RAGE”, and keeps it in “steamapps”, then “common”.\n\n"
+               @"It has to be RAGE from 2011 for Windows; RAGE 2 is another game.";
     std::string error;
-    if (!rage::readInstallation(_root, {}, _everything, error)) return text(error);
-    // Levels are in folders by the part of the world. In a game without the first one there is only everything.
-    if (!rage::readInstallation(_root, {"english", {"wasteland1/"}}, _beginning, error)) _beginning = _everything;
-    NSURL* target = [self target];
+    if (!rage::readInstallation(_root, {}, _everything, error))
+        return [@"The game is in this folder, but it cannot be read. Perhaps it was not copied or downloaded to its end.\n\nWhat happened: " stringByAppendingString:text(error)];
+    if (!rage::readFirstPart(_root, "english", _beginning, error)) _beginning = _everything;
+    NSURL* target = [GameImport target];
     _all = _everything.bytesLeft(target.fileSystemRepresentation), _first = _beginning.bytesLeft(target.fileSystemRepresentation);
     NSNumber* room = nil;
     [[GameFolder documents] getResourceValue:&room forKey:NSURLVolumeAvailableCapacityKey error:nil];
     _room = room.unsignedLongLongValue;
+    // For the check in the simulator, as if the device were that full.
+    if (NSString* bytes = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestRoom"]) _room = uint64_t(bytes.longLongValue);
+    _speed = _all ? rage::readSpeed(_root, _everything, 1) : 0;
+    _voices = std::count(_everything.languages.begin(), _everything.languages.end(), "english") > 0;
     NSMutableArray<NSString*>* names = [NSMutableArray array];
-    for (const std::string& f : _everything.missing()) [names addObject:text(f)];
-    _missing = names.count ? [names componentsJoinedByString:@"\n"] : nil;
+    for (const std::string& f : _everything.missing())
+        if (f != "base/english.streamed") [names addObject:text(f)];
+    _missing = names;
     return nil;
 }
 
@@ -73,9 +83,16 @@ static NSString* text(const std::string& s) { return [NSString stringWithUTF8Str
     NSData* where = [_folder bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:nil];
     if (where) [NSUserDefaults.standardUserDefaults setObject:where forKey:kUnfinished];
     const rage::Installation& what = _onlyFirst ? _beginning : _everything;
-    const std::string target = [self target].fileSystemRepresentation;
+    const std::string target = [GameImport target].fileSystemRepresentation;
     const uint64_t left = what.bytesLeft(target), total = what.bytes();
     std::string error;
+    // For the check in the simulator, as if the drive were pulled out half way.
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"RageTestBreak"]) {
+        rage::Installation half = what;
+        half.files.resize(half.files.size() / 2);
+        if (rage::copyInstallation(_root, half, target, error)) error = "virtualtextures/a_file.pages cannot be read to its end";
+        return text(error);
+    }
     // Its share counts what was there before as done.
     const bool done = rage::copyInstallation(_root, what, target, error, [&](float share) {
         const double bytes = double(share) * double(total) - double(total - left);

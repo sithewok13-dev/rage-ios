@@ -20,7 +20,7 @@ namespace rage::app {
 enum class MenuPage : uint8_t {
     Game, Jobs, Map, Things, Settings,           // these have a tab
     Controls, Sound, Picture, Difficulty,        // of the settings
-    Slots, Slot, NewGame, NewDifficulty, Levels, Help, Confirm,
+    Slots, Slot, NewGame, NewDifficulty, Levels, Help, Credits, Achievements, Confirm,
 };
 
 // What is asked of the app. The menu stays open unless it says so.
@@ -39,10 +39,13 @@ struct MenuCommand {
         Level,        // `number` in MenuFacts::levels
         TestLevel,
         UseThing,     // `item`
+        FollowJob,    // the arrow is to lead to that of `item`; without one it chooses by itself
         Workbench,    // to make things
         RaceAgain, LeaveRace,
         ShareLog, Measurements,
         CheckFiles,   // look again for the game's files
+        CopyVersion,
+        CopyMore,     // from the game's folder: `placesMissing`
     };
     Kind kind = Kind::None;
     int slot = 0, number = 0;
@@ -65,6 +68,7 @@ struct MenuFacts {
     std::array<std::string, kSaveSlots> slotDetail;
     std::array<std::string, Settings::kDifficulties> difficulties{"Easy", "Normal", "Hard", "Nightmare"};
     std::vector<std::string> levels;
+    int placesMissing = 0;   // of them, without the file that shows them
     Journal journal;
     struct Thing {
         std::string item, title, detail, group;
@@ -79,7 +83,16 @@ struct MenuFacts {
     int displayRate = 60;    // what the display can do
     bool controller = false; // one is connected
     std::string notice;      // on the first page: how the app ended last time
+    std::vector<std::pair<std::string, std::string>> credits;  // a part and who did it; without the second: a headline
+    struct Feat {
+        std::string title, text;
+        int have = 0, need = 1;
+        bool done = false;
+    };
+    std::vector<Feat> feats;  // the achievements
     std::string help;        // a few lines about files and the log
+    std::string version;     // of the app
+    bool copied = false;     // that was just copied
 };
 
 struct MenuRow {

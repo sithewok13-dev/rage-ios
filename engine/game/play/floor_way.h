@@ -18,6 +18,7 @@ public:
     struct Shut {
         Aabb box;
         bool forGood = false;
+        LevelSolids::Standing thing = {};  // if that fills only a part of the box
     };
 
     enum class To {
@@ -36,13 +37,19 @@ public:
     // From there to the goal; empty if that is not known yet, or if there is no way.
     std::vector<Vec3> way(Vec3 from) const;
 
+    // Where only the bomb car gets on: from there to the goal, square by square.
+    std::vector<Vec3> beyond(Vec3 from) const;
+
     // While it still looks: what is left of the way last found to the same goal, for whoever is still on it.
     std::vector<Vec3> meanwhile(Vec3 from) const;
 
+    bool low(Vec3 from) const;  // whether one has to crouch there, or a few steps on
+
     // Whether whoever walks along that line has to go through the box.
     static bool crosses(Vec3 from, Vec3 to, const Aabb& box);
+    static bool meets(Vec3 from, Vec3 to, const Shut& s, bool car);
 
-    bool seeking() const { return world_ && (!queue_.empty() || (to_ != To::ByCar && leapt_ < cells_.size() && cells_.size() <= kMostCells)); }
+    bool seeking() const { return world_ && (!queue_.empty() || (to_ != To::ByCar && (leapt_ < cells_.size() || crawled_ < cells_.size()) && cells_.size() <= kMostCells)); }
     size_t size() const { return cells_.size(); }
 
 private:
@@ -53,36 +60,41 @@ private:
         int32_t next;  // towards the goal; -1 there
         bool closed;
         bool car;  // the car drives here
+        bool low;  // only crouching
     };
     void begin(float around, bool seen);  // where the way may end: near the goal, or only what sees it
     // What the level is like, whatever the goal: the floors of a piece of a column, and whether one gets from one to another.
     struct Spot {
         float z;
-        bool stands;
+        bool stands, low;  // or only whoever crouches
     };
     struct Piece {
         uint32_t first = 0, count = 0;
     };
     Piece floors(int x, int y, int slab, bool car);
-    bool joined(Vec3 from, Vec3 to, bool car);
+    enum class How { Upright, Low, Hop };
+    bool joined(Vec3 from, Vec3 to, bool car, How how = How::Upright);
     void forget();
 
     float cast(Vec3 from, Vec3 to, float* up = nullptr, bool car = false) const;  // how far, 0 to 1
     bool clear(Vec3 from, Vec3 to, bool car = false) const { return cast(from, to, nullptr, car) >= 1; }
     bool stands(Vec3 feet, bool car = false) const;
-    bool passes(Vec3 from, Vec3 to, bool car = false) const;
-    float barred(Vec3 from, Vec3 to) const;  // what going there costs more
+    bool passes(Vec3 from, Vec3 to, bool car = false, How how = How::Upright) const;
+    float barred(Vec3 from, Vec3 to, bool car = false) const;  // what going there costs more
+    float toll(Vec3 from, Vec3 to, bool car = false) const;    // the same on the way, where something long is paid for once
     bool straight(Vec3 from, Vec3 to) const;
-    void offer(Vec3 at, float cost, int32_t next, bool car = false);
+    void offer(Vec3 at, float cost, int32_t next, bool car = false, bool low = false);
     int32_t cellAt(Vec3 from) const;
     void expand(int32_t c);
     // Over gaps, once it is known that nothing else leads there: from where one can jump to that place.
     void leaps(int32_t c);
+    void crawl(int32_t c);
+    void more(int work);  // both of these, while nothing else is left to look at
 
     const SolidWorld* world_ = nullptr;
     Vec3 goal_, from_;
     bool wide_ = false;
-    size_t leapt_ = 0;  // for so many of the cells that has been asked
+    size_t leapt_ = 0, crawled_ = 0;  // for so many of the cells that has been asked
     To to_ = To::There;
     Links links_;
     std::vector<Shut> shut_;

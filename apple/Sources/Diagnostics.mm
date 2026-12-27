@@ -18,9 +18,23 @@ dispatch_source_t timer_;
 dispatch_queue_t sampler_;
 
 void onException(NSException* e) {
+    static std::atomic<bool> told{false};
+    if (told.exchange(true)) return;
     std::vector<uintptr_t> calls;
     for (NSNumber* a in e.callStackReturnAddresses) calls.push_back(uintptr_t(a.unsignedLongLongValue));
     runlog::exception(e.name.UTF8String ?: "NSException", e.reason.UTF8String ?: "", calls);
+}
+
+// The C++ runtime is asked before the handler above is, and may be all that the system leaves time for.
+bool nameException() {
+    @try {
+        throw;
+    } @catch (NSException* e) {
+        onException(e);
+        return true;
+    } @catch (...) {
+        return false;
+    }
 }
 
 NSString* deviceModel() {
@@ -39,21 +53,25 @@ NSString* deviceModel() {
     return [documents URLByAppendingPathComponent:@"Rage log.txt"];
 }
 
++ (NSString*)version {
+    NSDictionary* info = NSBundle.mainBundle.infoDictionary;
+    return [NSString stringWithFormat:@"Version %@ (%@), %@", info[@"CFBundleShortVersionString"], info[@"CFBundleVersion"], info[@"RageBuilt"]];
+}
+
 + (void)start {
     NSFileManager* files = NSFileManager.defaultManager;
     NSURL* support = [files URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
     [files createDirectoryAtURL:support withIntermediateDirectories:YES attributes:nil error:nil];
     [files createDirectoryAtURL:self.logFile.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
     NSProcessInfo* process = NSProcessInfo.processInfo;
-    NSDictionary* info = NSBundle.mainBundle.infoDictionary;
 
     runlog::Options o;
     o.logFile = self.logFile.fileSystemRepresentation;
     o.stateFile = [support URLByAppendingPathComponent:@"run.state"].fileSystemRepresentation;
-    o.about = [NSString stringWithFormat:@"Rage %@ (%@), %@, iOS %@, %llu MB of memory", info[@"CFBundleShortVersionString"],
-                                         info[@"CFBundleVersion"], deviceModel(), process.operatingSystemVersionString,
+    o.about = [NSString stringWithFormat:@"%@, %@, iOS %@, %llu MB of memory", self.version, deviceModel(), process.operatingSystemVersionString,
                                          process.physicalMemory >> 20].UTF8String;
     o.hide = NSHomeDirectory().UTF8String;
+    o.other = nameException;
     runlog::open(o, previous_);
     NSSetUncaughtExceptionHandler(onException);
 
@@ -82,7 +100,12 @@ NSString* deviceModel() {
 
 + (void)shareFrom:(UIViewController*)controller source:(UIView*)source {
     if (controller.presentedViewController) return;
-    UIActivityViewController* share = [[UIActivityViewController alloc] initWithActivityItems:@[ self.logFile ] applicationActivities:nil];
+    // A copy with the version at the top; below it, each run says its own.
+    NSURL* file = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:self.logFile.lastPathComponent];
+    NSMutableData* log = [[[self.version stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding] mutableCopy];
+    if (NSData* all = [NSData dataWithContentsOfURL:self.logFile]) [log appendData:all];
+    if (![log writeToURL:file atomically:YES]) file = self.logFile;
+    UIActivityViewController* share = [[UIActivityViewController alloc] initWithActivityItems:@[ file ] applicationActivities:nil];
     share.popoverPresentationController.sourceView = source;  // iPad
     share.popoverPresentationController.sourceRect = source.bounds;
     [controller presentViewController:share animated:YES completion:nil];

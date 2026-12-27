@@ -104,6 +104,13 @@ const std::vector<StoryStep>& storySteps() {
             {"vault", under, "player_start_return", {{subway + "stopthemutantexpansion", done}, {subway + "findforemanjones", done}}, {}},
             {"plaza", "game/wasteland2/plaza", "player_start_from_subway", {{subway + "raidthegearheadvault", taken}}, {{"weapon/regimeshotgun", 1}, {"weapon/regimemachinegun", 1}, {"ammo/shotgun/buckshot_standard", 50}, {"ammo/regimemachinegun/standard", 300}, {"inventory/health/bandages", 10}}, true},
             {"power", under, "player_start_return_from_vault", {{subway + "raidthegearheadvault", ready}}, {{"inventory/jobitems/plutonium_feltrite", 1}, {"inventory/jobitems/keys/management_office", 1}}},
+            // The same places once more, for the jobs on the board.
+            {"still_again", "game/wasteland2/distillery", "player_start_from_wasteland", {{subway + "raidthegearheadvault", done}, {subway + "stopthemutantexpansion", done}, {subway + "defend_distillery", done}, {subway + "posted/distillery_1", taken}},
+             {{"weapon/regimeshotgun", 1}, {"weapon/regimemachinegun", 1}, {"ammo/shotgun/buckshot_standard", 50}, {"ammo/regimemachinegun/standard", 300}, {"inventory/health/bandages", 10}}, true},
+            {"mutants_again", "game/wasteland2/mutantcave", "player_start_from_wasteland_1", {{subway + "raidthegearheadvault", done}, {subway + "stopthemutantexpansion", done}, {subway + "defend_distillery", done}, {subway + "posted/cave_1", taken}},
+             {{"weapon/regimeshotgun", 1}, {"weapon/regimemachinegun", 1}, {"ammo/shotgun/buckshot_standard", 50}, {"ammo/regimemachinegun/standard", 300}, {"inventory/health/bandages", 10}}, true},
+            {"plaza_again", "game/wasteland2/plaza", "player_start_from_subway", {{subway + "raidthegearheadvault", done}, {subway + "stopthemutantexpansion", done}, {subway + "defend_distillery", done}, {subway + "posted/plaza_1", taken}},
+             {{"weapon/regimeshotgun", 1}, {"weapon/regimemachinegun", 1}, {"ammo/shotgun/buckshot_standard", 50}, {"ammo/regimemachinegun/standard", 300}, {"inventory/health/bandages", 10}}, true},
             // With the cards from the first town.
             {"subway", under, "player_start_return_from_vault", {}, {{"inventory/cardsets/basic_cardset", 1}, {"inventory/collectorcard/settler_mayor_clayton", 1}, {"inventory/collectorcard/settler_sheriff_black", 1}}, true},
             {"power_plant", "game/wasteland2/power_surge", "player_start_from_wasteland", {{subway + "raidthegearheadvault", done}, {subway + "infiltratethepowerplant", taken}},
@@ -115,6 +122,9 @@ const std::vector<StoryStep>& storySteps() {
             {"bridge", "game/wasteland2/wasteland2", "player_start_subwaytown_vehicle", {{subway + "retrieve_ark_equipment", done}, {subway + "hidden/delay_assault_bridge", done}, {subway + "assault_the_bridge", taken}},
              {{"weapon/regimeshotgun", 1}, {"weapon/regimemachinegun", 1}, {"ammo/shotgun/buckshot_standard", 50}, {"ammo/regimemachinegun/standard", 300}, {"inventory/health/bandages", 10}}, true},
             {"bridge_done", under, "player_start_return", {{subway + "retrieve_ark_equipment", done}, {subway + "hidden/delay_assault_bridge", done}, {subway + "assault_the_bridge", ready}}, {}},
+            {"prime", "game/wasteland2/authority_base", "player_start_from_wasteland",
+             {{subway + "assault_the_bridge", done}, {subway + "pickup_plasma", done}, {subway + "hidden/waitforplasmapickup", done}, {subway + "hidden/waitforplasmapickup2", done}, {subway + "hidden/pre_assault_capital_prime", done}, {subway + "assault_capital_prime", taken}},
+             {{"weapon/plasmarifle", 1}, {"ammo/plasmarifle/standard", 200}, {"weapon/regimeshotgun", 1}, {"weapon/regimemachinegun", 1}, {"ammo/shotgun/buckshot_standard", 50}, {"ammo/regimemachinegun/standard", 300}, {"inventory/health/bandages", 10}}},
         };
     }();
     return steps;

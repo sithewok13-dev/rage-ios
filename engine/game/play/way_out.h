@@ -1,7 +1,12 @@
 // Out of a place that the walkable floor of a level knows nothing of. In open country it leads right through the walls of
 // a trailer or a shed: whoever follows it from inside stands before the wall for good.
 #pragma once
+#include <array>
 #include <functional>
+#include <map>
+#include <queue>
+#include <set>
+#include <utility>
 #include <vector>
 
 #include "engine/ai/nav/nav_mesh.h"
@@ -17,18 +22,78 @@ bool wayIsFree(const BcmModel& solid, const std::vector<Vec3>& way, float stretc
 using Traces = std::function<bool(Vec3 from, Vec3 to, TraceHit& hit)>;
 bool walksTo(const Traces& trace, Vec3 from, Vec3& to);
 
+// Whether he walks so far along a way.
+bool walksAlong(const BcmModel& solid, const std::vector<Vec3>& way, float stretch);
+
 // Whether something is above that place, not far over somebody's head.
 bool hasRoof(const BcmModel& solid, Vec3 at);
 
 // Whether the nearest floor is behind a wall, or there is none near.
 bool isCutOff(const BcmModel& solid, const NavMesh& nav, Vec3 at);
 
-// From `from` to a place on the floor from where the way to `goal` is free; `out` gets the corners, `from` not among
-// them. False if there is none near. Takes a few milliseconds: only for who is cut off and has no free way.
-bool findWayOut(const BcmModel& solid, const NavMesh& nav, Vec3 from, Vec3 goal, std::vector<Vec3>& out);
+// Both searches below would take many milliseconds at once, so they go on from step to step, each with so many traces.
+constexpr int kTracesPerStep = 400;
+
+// From where somebody is cut off to a place from where the way to `goal` is free: on the floor of the paths, or where
+// `line`, the way that he was to go, can be walked on.
+class WayOutSearch {
+public:
+    enum class State : uint8_t { Idle, Searching, Found, None };
+    void begin(Vec3 from, Vec3 goal, std::vector<Vec3> line = {});
+    void drop() { state_ = State::Idle; }
+    State step(const BcmModel& solid, const NavMesh& nav, int most = kTracesPerStep);
+    State state() const { return state_; }
+    Vec3 from() const { return cells_.empty() ? Vec3{} : cells_[0].at; }
+    const std::vector<Vec3>& corners() const { return out_; }  // `from` not among them
+
+private:
+    struct Cell {
+        Vec3 at;
+        size_t before;
+        float cost;
+        bool done = false;
+    };
+    using Key = std::pair<int, int>;
+    using Open = std::pair<float, size_t>;
+    bool leadsOn(const BcmModel& solid, const NavMesh& nav, size_t n, int& spent);
+    bool backOnLine(const BcmModel& solid, size_t n, int& spent);
+    void take(size_t n, Vec3 last);
+    void spread(const BcmModel& solid, size_t n, int& spent);
+
+    State state_ = State::Idle;
+    Vec3 goal_;
+    std::vector<Cell> cells_;
+    std::vector<Key> keys_;
+    std::map<Key, size_t> known_;
+    std::priority_queue<Open, std::vector<Open>, std::greater<>> open_;
+    std::vector<Vec3> tried_, out_, line_;
+    NavScratch scratch_;
+    NavPath path_;
+};
 
 // Whether somebody is caught there: neither walking nor jumping nor dropping leads further than a few steps. In doubt it
-// says no. `reached` gets what there is of it. A few milliseconds.
-bool isPit(const Traces& trace, Vec3 from, Aabb& reached);
+// is no pit.
+class PitSearch {
+public:
+    enum class State : uint8_t { Idle, Searching, Pit, Free };
+    void begin(Vec3 from);
+    void drop() { state_ = State::Idle; }
+    State step(const Traces& trace, int most = kTracesPerStep);
+    State state() const { return state_; }
+    const Aabb& reached() const { return reached_; }  // what there is of it
+
+private:
+    using Key = std::array<int, 3>;
+    Key key(Vec3 p) const;
+    bool leap(const Traces& trace, Vec3 at, int way);
+
+    State state_ = State::Idle;
+    Vec3 from_;
+    std::vector<Vec3> cells_;
+    std::set<Key> known_;
+    Aabb reached_;
+    size_t next_ = 0;
+    int way_ = 0, traces_ = 0;
+};
 
 }  // namespace rage::game

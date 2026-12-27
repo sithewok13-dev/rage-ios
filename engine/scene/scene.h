@@ -23,6 +23,7 @@
 namespace rage {
 
 struct Scene;
+struct Texture;
 
 constexpr uint32_t kNone = 0xffffffffu;  // "no texture", "no virtual texture"
 
@@ -186,6 +187,15 @@ struct ScreenEffects {
     void clear() { pictures.clear(), blur = drained = radialReach = radialShare = lookShare = 0, doubleVision = {}; }
 };
 
+// What a texture of the scene shows now instead of what it was loaded with: a film on a screen. RGBA, as large as the
+// texture, which is RGBA8, with all of its mip levels one after the other. It stays until there is another one.
+struct MovingPicture {
+    uint32_t texture = kNone;
+    uint64_t stamp = 0;  // of the pixels: a renderer copies them once
+    std::shared_ptr<const std::vector<uint8_t>> pixels;
+};
+// Whether it fits.
+bool usable(const MovingPicture& p, const std::vector<Texture>& textures);
 constexpr size_t kMostRings = 8;  // on water, in one picture
 
 struct DynamicFrame {
@@ -198,8 +208,9 @@ struct DynamicFrame {
     float viewModelFovY = radians(55);
     float viewModelNear = 0;  // 0: a quarter of the camera's
     ScreenEffects screen;
+    std::vector<MovingPicture> pictures;  // of each texture one at most; all of them each time
 
-    void clear() { world.clear(), viewModel.clear(), sprites.clear(), rings.clear(), joints.clear(), areasThere.clear(), screen.clear(); }
+    void clear() { pictures.clear(), world.clear(), viewModel.clear(), sprites.clear(), rings.clear(), joints.clear(), areasThere.clear(), screen.clear(); }
     // The reference is valid until the next add.
     DynamicInstance& add(uint32_t mesh, const Mat4& transform, Layer layer = World) {
         std::vector<DynamicInstance>& list = layer == ViewModel ? viewModel : world;
@@ -223,6 +234,7 @@ struct SceneObject {
     uint32_t mesh = 0;
     Mat4 transform;    // where it starts
     Vec4 tint{1, 1, 1, 1};
+    Vec3 flip{1, 1, 1};  // -1 along the axes that are mirrored
 };
 
 // ---- Textures -------------------------------------------------------------------------------

@@ -270,6 +270,33 @@ TEST(nav_moves) {
     CHECK(p.points.empty());
 }
 
+// What can be reached at all is told without looking for the way, and just the same.
+TEST(nav_reach) {
+    NavMesh m = makeMesh();
+    NavScratch s;
+    NavPath p;
+    std::vector<Vec3> middles(m.areaCount());
+    for (uint32_t a = 1; a < m.areaCount(); ++a)
+        for (size_t i = 0; i < m.cornerCount(a); ++i) middles[a] = middles[a] + m.corner(a, i) * (1.0f / float(m.cornerCount(a)));
+    int yes = 0, no = 0;
+    for (const uint32_t moves : {kNavWalkOnly, kNavDefaultMoves, kNavAllMoves})
+        for (const float fall : {100.0f, 1e9f}) {
+            NavOptions o;
+            o.moves = moves, o.maxDrop = fall;
+            for (uint32_t a = 1; a < m.areaCount(); ++a) {
+                const NavHit from = m.nearest(middles[a]);
+                if (!from) continue;
+                const std::vector<bool> there = m.reach(from.area, o);
+                for (uint32_t b = 1; b < m.areaCount(); ++b)
+                    if (const NavHit to = m.nearest(middles[b])) {
+                        CHECK(m.findPath(middles[a], middles[b], o, s, p) == there[to.area]);
+                        ++(there[to.area] ? yes : no);
+                    }
+            }
+        }
+    CHECK(yes > 20 && no > 20 && m.reach(uint32_t(m.areaCount()), {}) == std::vector<bool>(m.areaCount()));
+}
+
 TEST(nav_doors) {
     NavMesh m = makeMesh();
     NavScratch s;

@@ -94,6 +94,36 @@ TEST(a_gunner_fires_in_bursts_until_he_dies_and_opens_the_way) {
     CHECK(r.alive() == 0 && r.logged("by gunner") == 0);
 }
 
+// Behind the wall he hits nobody, but he goes on firing at it. With no places there he waits.
+TEST(a_gunner_fires_at_the_places_around_where_one_hides) {
+    for (const bool places : {true, false}) {
+        GunRig r;
+        const std::string crate = "clipModelInfo = { clipModelName = \"test/wide\"; } solid = true;\n";
+        const auto was = r.assets.shapes;
+        const std::shared_ptr<const SolidShape> wide = makeShape(boxes({{{-20, -200, 0}, {20, 200, 300}}}));
+        r.assets.shapes = [was, wide](const std::string& name) { return name == "test/wide" ? wide : was(name); };
+        const char* const kind = places ? "idAICombatHint_SuppressionFirePoint" : "idInfo";
+        CHECK(r.start(GunRig::level() + entity("cover", "idDynamicEntity", at(200, 0, 0) + crate) +
+                      entity("p1", kind, at(230, 150, 40) + target("p2") + "sprayTime = 100;") + entity("p2", kind, at(230, -150, 60) + target("p1") + "sprayTime = 100;")));
+        r.game->placePlayer({100, 400, 1}, 0);
+        r.game->world().activateByName("fall", r.game->world().player());
+        r.game->world().activateByName("minions", kNoEntity);
+        r.run(6);
+        r.game->world().get(r.game->world().player())->actor->health = 100;
+        for (const Entity& e : r.game->world().entities())
+            if (e.className == "idAI2" && e.actor) r.game->world().damage(e.id, 1000, kNoEntity);
+        r.game->placePlayer({100, 0, 1}, 0);
+        r.run(5);  // what he had begun is over
+        r.log.clear();
+        r.game->takeSounds();
+        r.run(12);
+        size_t shots = 0;
+        for (const SoundCue& c : r.game->takeSounds()) shots += c.sound == "weapon/vehicle/mounted_turret/mono_fire_01";
+        CHECK(places ? shots > 5 : shots == 0);
+        CHECK(r.logged("Damaged player1 by gunner") == 0);
+    }
+}
+
 TEST(characters_go_round_what_stops_nobody) {
     Rig r;
     const auto was = r.assets.shapes;

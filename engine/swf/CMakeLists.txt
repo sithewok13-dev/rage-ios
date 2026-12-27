@@ -1,0 +1,16 @@
+# The pictures on the consoles inside levels.
+file(GLOB RAGE_SCREEN_SOURCES CONFIGURE_DEPENDS *.cpp *.h)
+add_library(rage_screens STATIC ${RAGE_SCREEN_SOURCES})
+target_link_libraries(rage_screens PUBLIC rage_formats)
+rage_warnings(rage_screens)
+
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  add_executable(rage_screen cli/rage_screen.cpp)
+  target_link_libraries(rage_screen PRIVATE rage_screens rage_software)
+  rage_warnings(rage_screen)
+  file(GLOB RAGE_SCREEN_TESTS CONFIGURE_DEPENDS tests/*.cpp)
+  add_executable(rage_screen_tests ${RAGE_SCREEN_TESTS})
+  target_link_libraries(rage_screen_tests PRIVATE rage_screens)
+  rage_warnings(rage_screen_tests)
+  add_test(NAME screens COMMAND rage_screen_tests)
+endif()

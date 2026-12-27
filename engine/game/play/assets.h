@@ -11,6 +11,7 @@
 #include "engine/ai/nav/nav_mesh.h"
 #include "engine/formats/particle_decl.h"
 #include "engine/formats/resources.h"
+#include "engine/formats/screen_video.h"
 #include "engine/game/cinematic/music_cues.h"
 #include "engine/game/play/bandit_moves.h"
 #include "engine/game/play/character_model.h"
@@ -84,6 +85,13 @@ struct GameAssets {
     std::map<std::pair<std::string, int>, uint32_t> cables;  // of ziplines, by material and sides
     std::map<std::string, uint32_t> props;      // static models of things that fly, by lower case name; kNone if absent
     std::map<std::string, ObjectMesh> objects;  // level objects that may move, by lower case name of the entity
+    struct ConsolePlace {
+        uint32_t texture = kNone;  // for a MovingPicture
+        Vec3 middle;               // as seen from the entity
+    };
+    std::map<std::string, ConsolePlace> consoles;  // of those, the ones that show something; see screen_part.cpp
+    // Reads their files, also from several threads. Empty: they stay dark.
+    std::function<bool(const std::string& path, std::vector<uint8_t>& out, std::string& error)> screenFiles;
     EffectMeshes effects;
     ParticleLibrary particles;  // may be empty
     SenseAssets senses;         // may be empty
@@ -118,6 +126,17 @@ struct GameAssets {
     std::shared_ptr<ClipLibrary> clips;
 
     const CharacterModel* model(const std::string& def) const;
+    // Textures of the scene for the films on screens, by number; kNone where the level has no such screen.
+    std::array<uint32_t, 6> screens{kNone, kNone, kNone, kNone, kNone, kNone};
+    // Where in the level they hang, as spheres.
+    struct ScreenPlace {
+        size_t screen;
+        Vec3 at;
+        float radius;
+    };
+    std::vector<ScreenPlace> screenPlaces;
+    std::map<std::string, std::shared_ptr<const ScreenVideo>> screenFilms;  // that need no file; for tests
+
     // What to pass to the level loader so that the scene has what the game draws. Moves the vertices out.
     void addTo(LoadOptions& options);
     // Finds the meshes again in the loaded scene and adds the effects.

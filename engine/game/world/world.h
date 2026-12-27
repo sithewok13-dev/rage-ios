@@ -126,6 +126,8 @@ public:
     virtual void jobChanged(World&, Entity&, const std::string& /*job*/, JobState) {}  // lower case name
     // Touching it does nothing now: it waits for something else first, or is used up.
     virtual bool idle() const { return false; }
+    // By name: somebody who goes on only once the player comes back to him. Null: nobody.
+    virtual const char* waits() const { return nullptr; }
     // Reads or writes whatever spawn() and start() do not work out again.
     virtual void state(StateIo&) {}
     // Its state was put back: time to repeat events that the host must know about, such as a sound that
@@ -316,6 +318,9 @@ public:
     // `fallback` when nothing is known of either.
     void useStrikes(Entity& entity, const Aabb& fallback = {{-16, -16, 0}, {16, 16, 32}});
     void remove(EntityId entity);
+    // Something of the level that was taken lies there again, as in the beginning.
+    bool canBringBack(EntityId id) const;
+    void bringBack(EntityId id);
     // Brings somebody or something new into the level; it is there, and shown, at once. `def` is an entityDef or a file
     // that the map has for this, "generated/maps/....decl"; `over` is laid over its fields. The name gets a number when
     // it is taken; empty: that of the def. It is saved with the level, and stays when the player comes back.

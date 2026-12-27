@@ -45,7 +45,7 @@ void axesAlong(Vec3 x, Vec3 (&a)[3]) {
 }  // namespace
 
 void addParticles(const GameData& game, ParticleLibrary& out) {
-    for (const char* name : {kWallHit, kBodyHit, kForeignShot, kBlast, kBlastLight, kBigBlast, kWaterHit}) out.add(game, name);
+    for (const char* name : {kWallHit, kBodyHit, kForeignShot, kBlast, kBlastLight, kBigBlast, kWaterHit, "regime/scout/explode"}) out.add(game, name);
     for (const Muzzle& m : kMuzzles) out.add(game, m.flash);
     for (const char* name : {"gore/body_explode", "gore/headshot01", "gore/neck_spray", "gore/neck_spray_trickle", "gore/gib_trail", "gore/gib_splash"}) out.add(game, name);  // see gore_part.cpp
     out.addMark(kBulletHole), out.addMark(kScorch);
@@ -114,6 +114,12 @@ void Game::blood(Vec3 at, Vec3 away) {
         const Vec3 v = away * 40 + Vec3{looks(-30, 30), looks(-30, 30), looks(0, 40)};
         effects_.push_back({Effect::Kind::Blood, at, v, 0, looks(0.25f, 0.4f), looks(7, 12)});
     }
+}
+
+bool Game::burst(const std::string& effect, Vec3 at) {
+    const auto def = assets_.particles.find(effect);
+    if (def) show_.start(def, at, Vec3{0, 0, 1});
+    return def != nullptr;
 }
 
 bool Game::burst(Vec3 at, bool big) {

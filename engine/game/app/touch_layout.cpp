@@ -14,6 +14,7 @@ constexpr Place kPlaces[kTouchButtons] = {
     {42, 262, 150}, {42, 128, 230}, {46, 262, 94},  {42, 262, 206}, {44, 262, 38}, {62, 146, 104}, {62, 126, 36}, {58, 52, 194}, {66, 58, 66},   {66, 150, 66},
 };
 constexpr float kMargin = 14;
+constexpr float kTextHeight = 80, kTextGap = 6;
 constexpr float kTopButtons = 60;  // that much is theirs
 
 }  // namespace
@@ -23,8 +24,8 @@ float touchSize(TouchButton b) { return kPlaces[int(b)].size; }
 bool shownTogether(TouchButton a, TouchButton b) {
     const auto group = [](TouchButton t) { return t == TouchButton::Use ? 3 : t < TouchButton::Boost ? 1 : t < TouchButton::Accept ? 2 : 4; };
     const int g = group(a), h = group(b);
-    // A vehicle has weapons too, and can be repaired.
-    const auto either = [](TouchButton t) { return t == TouchButton::Fire || t == TouchButton::Heal || t == TouchButton::Weapon; };
+    // A vehicle has weapons too, can be repaired, and carries things to use on the way.
+    const auto either = [](TouchButton t) { return t == TouchButton::Fire || t == TouchButton::Heal || t == TouchButton::Weapon || t == TouchButton::Throw || t == TouchButton::NextThrow; };
     if ((either(a) && h == 2) || (either(b) && g == 2)) return true;
     if (g == 4 || h == 4) return g == h;
     return g == h || g == 3 || h == 3;
@@ -46,6 +47,15 @@ TouchLayout layTouch(const TouchArea& area, float size, bool leftHanded, float s
     }
     const float edge = stickRadius + 28;
     l.stick = {leftHanded ? area.width - area.right - edge : area.left + edge, area.height - area.bottom - edge};
+    float free = area.width / 2;
+    for (int i = 0; i < kTouchButtons; ++i) {
+        const TouchLayout::Spot& b = l.button[i];
+        if (b.middle.y + b.size / 2 < area.height - area.bottom - kTextHeight) continue;
+        const float side = b.middle.x + (leftHanded ? b.size : -b.size) / 2;
+        free = i == 0 ? side : leftHanded ? std::max(free, side) : std::min(free, side);
+    }
+    const float stick = l.stick.x + (leftHanded ? -stickRadius : stickRadius);
+    l.textFrom = (leftHanded ? free : stick) + kTextGap, l.textTo = (leftHanded ? stick : free) - kTextGap;
     return l;
 }
 

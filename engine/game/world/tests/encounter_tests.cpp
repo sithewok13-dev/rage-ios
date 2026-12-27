@@ -124,3 +124,29 @@ TEST(group_first_stage_and_expression) {
     r.world.activateByName("ask", kNoEntity), r.steps(2), r.take();
     CHECK(r.count(Type::ScriptCall, "alone") == 2 && r.count(Type::ScriptCall, "many") == 0);
 }
+
+// The second wave wants two, but one of its doors was busy: the way on would stay shut.
+TEST(who_is_missing_from_a_wave_comes_later) {
+    const auto level = [](const char* wave) {
+        return man("a") + man("b") + relay("door") + relay("open") + entity("wave", "idTarget_Count_Random", std::string("repeat = true; targets = { num = 1; item[0] = \"door\"; } ") + wave) +
+               manager("triggers = { num = 2; item[0] = " + condition("GROUP_MEMBERS_DEAD", "GREATER_THAN_EQUAL", 1, "wave") + " item[1] = " + condition("GROUP_MEMBERS_DEAD", "GREATER_THAN_EQUAL", 3, "open") + " }");
+    };
+    Rig r;
+    CHECK(r.load(level("numToActivate = 2;")));
+    r.world.spawnPlayer();
+    r.world.damage(r.world.find("a")->id, 1000, r.world.player());
+    r.steps(60 * 20), r.take();
+    CHECK(r.count(Type::ScriptCall, "door") == 1);  // the wave itself; somebody is still there
+    r.world.damage(r.world.find("b")->id, 1000, r.world.player());
+    r.steps(60 * 6), r.take();
+    CHECK(r.count(Type::ScriptCall, "door") == 0);
+    r.steps(60 * 4), r.take();
+    CHECK(r.count(Type::ScriptCall, "door") == 1 && r.count(Type::ScriptCall, "open") == 0);
+    // A wave that was never meant to be enough: something else comes first.
+    Rig s;
+    CHECK(s.load(level("numToActivate = 1;")));
+    s.world.spawnPlayer();
+    for (const char* n : {"a", "b"}) s.world.damage(s.world.find(n)->id, 1000, s.world.player());
+    s.steps(60 * 30), s.take();
+    CHECK(s.count(Type::ScriptCall, "door") == 1);
+}

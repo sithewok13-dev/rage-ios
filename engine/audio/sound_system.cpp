@@ -145,7 +145,10 @@ bool SoundSystem::chooseSample(Instance& s) {
 
 SoundHandle SoundSystem::play(std::string_view name, const PlayOptions& o) {
     std::shared_ptr<const SoundDecl> decl = library_.find(name);
+    Fate* const fate = report_ ? &(*report_)[std::string(name)] : nullptr;
+    if (fate) ++fate->asked, fate->unknown += !decl;
     if (!decl || int(sounds_.size()) >= limits_.active) return 0;
+    if (fate) fate->group = (o.parms ? *o.parms : decl->parms).group;
 
     auto s = std::make_unique<Instance>();
     s->decl = decl;
@@ -164,7 +167,10 @@ SoundHandle SoundSystem::play(std::string_view name, const PlayOptions& o) {
     s->fadeIn = o.fadeIn;
 
     if (!s->looping) {
-        if (suspended_ || (!s->global && length(s->position - listener_.position) >= s->parms.maxDistance)) return 0;
+        if (suspended_ || (!s->global && length(s->position - listener_.position) >= s->parms.maxDistance)) {
+            if (fate) ++fate->far;
+            return 0;
+        }
         Instance* oldest = nullptr;
         int copies = 0;
         for (auto& other : sounds_)
@@ -295,6 +301,19 @@ void SoundSystem::updateOcclusion(float seconds) {
         if (s->occlusion > 0) s->level = levelOf(*s);
 }
 
+float SoundSystem::powerOf(const AudioClip& clip) {
+    const auto [it, fresh] = power_.try_emplace(&clip, -100.0f);
+    if (!fresh) return it->second;
+    double sum = 0;
+    size_t n = 0;
+    int16_t block[AudioClip::kFramesPerBlock * 2];
+    for (uint32_t b = 0; b < clip.blockCount(); ++b) {
+        clip.decodeBlock(b, block);
+        for (uint32_t i = 0; i < AudioClip::kFramesPerBlock * clip.channels; ++i, ++n) sum += double(block[i]) * block[i];
+    }
+    return it->second = n ? float(10 * std::log10(std::max(sum / double(n) / (32768.0 * 32768.0), 1e-10))) : -100;
+}
+
 void SoundSystem::update(float seconds) {
     seconds = clampf(seconds, 0, 1);
     mixer_.collect();
@@ -326,7 +345,10 @@ void SoundSystem::update(float seconds) {
             chooseSample(s);
         }
         const SoundSample::State state = s.sample->state();
-        if (state == SoundSample::State::Failed) s.ended = true;
+        if (state == SoundSample::State::Failed) {
+            s.ended = true;
+            if (report_) ++(*report_)[s.decl->name].broken;
+        }
         if (state != SoundSample::State::Ready) continue;
         if (s.waitFor && playing(s.waitFor)) continue;
         s.waitFor = 0;
@@ -364,6 +386,11 @@ void SoundSystem::update(float seconds) {
     });
     const size_t mixed = std::min(order_.size(), size_t(limits_.voices));
     for (size_t i = mixed; i < order_.size(); ++i) dropVoice(*order_[i], 0.05f);
+    for (size_t i = 0; report_ && i < order_.size(); ++i) {
+        Fate& fate = (*report_)[order_[i]->decl->name];
+        (i < mixed ? fate.seconds : fate.crowded) += double(seconds);
+        if (i < mixed) fate.loudest = std::max(fate.loudest, 20 * std::log10(std::max(order_[i]->level, 1e-5f)) + powerOf(*order_[i]->sample->clip()));
+    }
     stats_ = {int(count), int(order_.size()), 0};
     for (size_t i = 0; i < mixed; ++i) {
         Instance& s = *order_[i];

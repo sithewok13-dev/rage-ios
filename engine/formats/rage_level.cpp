@@ -18,6 +18,7 @@
 #include "engine/formats/level.h"
 #include "engine/formats/material.h"
 #include "engine/formats/page_atlas.h"
+#include "engine/formats/screen_video.h"
 #include "engine/render/look.h"
 #include "engine/render/simplify.h"
 
@@ -76,6 +77,7 @@ public:
 
     size_t maxImageSize = 16384;
     bool forSprites = false;  // for now; see kSpriteMeshes
+    std::string screenOf;     // for now: the entity whose screen it is; empty: screens are left out
 
     // One texture with the pictures of the plants and their places in it, by foliage decl. An empty rectangle
     // stands for a picture that is missing. Returns the material, or kNone without any picture.
@@ -156,7 +158,7 @@ public:
     }
 
     const SurfaceLook& look(const std::string& name) {
-        auto [it, fresh] = looks_.try_emplace(forSprites ? kSpriteMeshes + name : name);
+        auto [it, fresh] = looks_.try_emplace(!screenOf.empty() ? screenTexture(screenOf) + "/" + name : forSprites ? kSpriteMeshes + name : name);
         if (fresh) it->second = make(name);
         return it->second;
     }
@@ -211,6 +213,14 @@ private:
                 break;
             case MaterialKind::Images: {
                 const std::string* stage = decl.program("stageprogram");
+                if (const std::string* on = decl.image("transmap"); on && *on == "_gui") {  // what the entity shows
+                    if (screenOf.empty()) break;
+                    m.unlit = true, m.alphaMode = AlphaMode::Blend, m.glow = state.blend == SurfaceBlend::Add ? 1 : 0;
+                    m.albedoTexture = screenPicture();
+                    look.kind = SurfaceLook::Kind::Plain;
+                    look.material = addMaterial(m);
+                    break;
+                }
                 if (stage && (startsWith(*stage, "watersurface") || startsWith(*stage, "flowingwater"))) {
                     look.kind = SurfaceLook::Kind::Plain;
                     look.material = waterMaterial(decl), look.water = true;
@@ -245,7 +255,7 @@ private:
                     made.baseColor = {srgbToLinear(std::max(c[0], 0.0f)), srgbToLinear(std::max(c[1], 0.0f)), srgbToLinear(std::max(c[2], 0.0f)), counts ? clampf(c[3], 0, 1) : 1};
                 }
                 look.kind = SurfaceLook::Kind::Plain;
-                look.vertexColor = !sky;
+                look.vertexColor = !sky && !startsWith(*image, "_video");  // which is black on some screens
                 look.blended = !sky && state.blend != SurfaceBlend::Opaque;
                 look.spriteType = state.spriteType;
                 break;
@@ -425,6 +435,12 @@ private:
             px.assign(64, 255);
             const std::vector<float> color = constantColor(wanted);
             for (size_t i = 0; i < px.size() && !color.empty(); ++i) px[i] = uint8_t(clampf(color[i % 4], 0, 1) * 255 + 0.5f);
+        } else if (startsWith(wanted, "_video")) {
+            // A screen: off until the game shows something on it, see DynamicFrame::pictures.
+            t.width = t.height = ScreenVideo::kSize;
+            t.data.resize(layoutMips(t, 1));
+            for (size_t i = 3; i < t.data.size(); i += 4) t.data[i] = 255;
+            return addTexture(std::move(t), wanted);
         } else {
             const GameData::Hit hit = findImage(name);
             if (!hit || !game_.read(hit, bytes, error) || !parseBImage(std::move(bytes), image)) return kNone;
@@ -479,6 +495,16 @@ private:
         t = makeTextureRGBA8("", w, h, std::move(px));
         if (w % 4 == 0 && h % 4 == 0) t = compressTexture(t, alphaTest || blend != SurfaceBlend::Opaque, formats_);
         return addTexture(std::move(t), wanted);
+    }
+
+    uint32_t screenPicture() {
+        const std::string name = screenTexture(screenOf);
+        for (size_t i = scene_.textures.size(); i-- > 0;)
+            if (scene_.textures[i].name == name) return uint32_t(i);
+        Texture t;  // clear
+        t.width = t.height = kScreenSize;
+        t.data.resize(layoutMips(t, fullMipCount(kScreenSize, kScreenSize)));
+        return addTexture(std::move(t), name);
     }
 
     uint32_t addTexture(Texture t, const std::string& name) {
@@ -619,7 +645,7 @@ public:
         return uint32_t(scene_.meshes.size()) - 1;
     }
 
-    Vec3 tint{1, 1, 1};         // for what add() adds: the entity's colour
+    Vec4 tint{1, 1, 1, 1};      // for what add() adds: the entity's colour and how strong it is
     Vec3 skyCenter;             // of sky boxes, which look right only from their middle
     size_t squeezed = 0;        // triangles whose texture repeats too often to be cut
 
@@ -690,8 +716,10 @@ private:
                 v.uv = {clampf(v.uv.x, 0, 1) * look.mapping.scaleS + look.mapping.biasS,
                         clampf(v.uv.y, 0, 1) * look.mapping.scaleT + look.mapping.biasT};
             if (glow) v.position += v.normal * kGlowOffset;
-            if (look.blended)
-                for (int c = 0; c < 3; ++c) v.color[c] = uint8_t(float(v.color[c]) * clampf(to.tint[c], 0, 1) + 0.5f);
+            if (look.blended) {
+                const float by[4] = {to.tint.x, to.tint.y, to.tint.z, to.tint.w};
+                for (int c = 0; c < 4; ++c) v.color[c] = uint8_t(float(v.color[c]) * clampf(by[c], 0, 1) + 0.5f);
+            }
             to.mesh_.vertices.push_back(v);
             if (s) to.mesh_.skin.resize(to.mesh_.vertices.size() - 1), to.mesh_.skin.push_back(*s);
             return uint32_t(to.mesh_.vertices.size()) - 1;
@@ -713,7 +741,7 @@ private:
         for (size_t i = 0; i + 5 < s.indices.size(); i += 6) {
             Glow g;
             g.material = look.material;
-            g.color = {base.x * tint.x, base.y * tint.y, base.z * tint.z, base.w};
+            g.color = {base.x * tint.x, base.y * tint.y, base.z * tint.z, base.w * tint.w};
             const Vec3 start = vec(s.vertices[s.indices[i]].position);
             int found = 0;
             for (size_t k = i; k < i + 6; ++k) {
@@ -803,7 +831,7 @@ struct Placement {
     Mat4 transform;
     Vec3 center;
     size_t triangles;
-    Vec3 tint{1, 1, 1};
+    Vec4 tint{1, 1, 1, 1};
 };
 
 // Splits the list in halves at the middle of its longer side until the parts are small enough.
@@ -1029,10 +1057,10 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         size_t piece;
     };
     std::vector<Placed> placed;
-    std::map<const ResourceEntry*, size_t> props;
+    std::map<std::pair<const ResourceEntry*, std::string>, size_t> props;
     std::map<std::string, BrokenModel> broken;
     std::map<std::string, size_t> brokenPieces;
-    auto prop = [&](const std::string& name, size_t& piece) {
+    auto prop = [&](const std::string& name, std::string material, size_t& piece) {
         // "….lwo#3": one piece of a model that has come apart.
         if (const size_t cut = name.rfind('#'); cut != std::string::npos) {
             const auto [known, first] = brokenPieces.try_emplace(name, pieces.size());
@@ -1051,11 +1079,16 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         GameData::Hit hit = game.find("model", name);
         if (!hit) hit = game.find("model", name + ".bmodel");
         if (!hit) return false;
-        auto [it, fresh] = props.try_emplace(hit.entry, pieces.size());
+        // What blinks has its own material for that, but here the game makes it blink.
+        if (!material.empty() && (material.find("_strobe") != std::string::npos || !game.find("material", material))) material.clear();
+        auto [it, fresh] = props.try_emplace({hit.entry, material}, pieces.size());
         if (fresh) {
             pieces.emplace_back();
-            pieces.back().name = name;
+            pieces.back().name = material.empty() ? name : name + " as " + material;
             if (!loadModel(game, hit, pieces.back().model)) ++report.missingModels, pieces.back().model = Model();
+            if (!material.empty())
+                for (ModelSurface& s : pieces.back().model.surfaces)
+                    if (!startsWith(s.material, "textures/common/")) s.material = material;  // those are for the engine: what one bumps into
             measure(pieces.back());
         }
         piece = it->second;
@@ -1078,7 +1111,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
                 continue;
             }
         }
-        if (!prop(e.renderModel, piece)) {
+        if (!prop(e.renderModel, e.customMaterial, piece)) {
             report.missingModels += e.renderModel != "NULL";
             continue;
         }
@@ -1088,7 +1121,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     }
     std::vector<size_t> extra(options.extraMeshes.size(), SIZE_MAX);
     for (size_t i = 0; i < extra.size(); ++i)
-        if (options.extraMeshes[i].mesh.vertices.empty()) prop(options.extraMeshes[i].mesh.name, extra[i]);
+        if (options.extraMeshes[i].mesh.vertices.empty()) prop(options.extraMeshes[i].mesh.name, "", extra[i]);
     Model sky;
     loadModel(game, game.findFile(skyModelPath(map)), sky);
     if (!step(0.42f, "Materials")) return false;
@@ -1114,9 +1147,10 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     builder.skyCenter = out.spawn.position;
     std::vector<Placement> still;
     for (size_t i = 0; i < report.areas; ++i)
-        if (pieces[i].triangles) still.push_back({i, true, {}, pieces[i].bounds.center(), pieces[i].triangles, {1, 1, 1}});
+        if (pieces[i].triangles) still.push_back({i, true, {}, pieces[i].bounds.center(), pieces[i].triangles, {1, 1, 1, 1}});
     std::vector<uint32_t> uses(pieces.size(), 0), meshes(pieces.size(), kNone);
     for (const Placed& p : placed) ++uses[p.piece];
+    const auto colourOf = [](const LevelEntity& e) { return Vec4{e.color[0], e.color[1], e.color[2], e.strength}; };
     auto meshOf = [&](size_t piece) {
         if (meshes[piece] == kNone && pieces[piece].triangles) {
             builder.begin(pieces[piece].name);
@@ -1125,17 +1159,45 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         }
         return meshes[piece];
     };
+    // The colour of an entity is that of its lights and glass, not of all of it.
+    std::map<std::tuple<size_t, float, float, float, float>, uint32_t> coloured;
+    auto colouredMesh = [&](size_t piece, Vec4 colour) {
+        Model& model = pieces[piece].model;
+        if ((colour.x == 1 && colour.y == 1 && colour.z == 1 && colour.w == 1) || !pieces[piece].triangles ||
+            std::none_of(model.surfaces.begin(), model.surfaces.end(), [&](const ModelSurface& s) { return materials.look(s.material).blended; }))
+            return meshOf(piece);
+        const auto [it, fresh] = coloured.try_emplace(std::make_tuple(piece, colour.x, colour.y, colour.z, colour.w), kNone);
+        if (fresh) {
+            builder.begin(pieces[piece].name + " in colour " + std::to_string(coloured.size()));
+            builder.tint = colour;
+            builder.add(model);
+            builder.tint = {1, 1, 1, 1};
+            it->second = builder.finish();
+        }
+        return it->second;
+    };
     for (const Placed& p : placed) {
         const Mat4 at = placement(*p.entity);
         const Piece& piece = pieces[p.piece];
         const bool movable = options.movable && options.movable(p.entity->name, p.entity->className);
         if (!movable && (uses[p.piece] - 1) * piece.triangles <= kRepeatedTriangles && normalMatrix(at).determinant > 0) {
-            still.push_back({p.piece, false, at, transformPoint(at, piece.bounds.center()), piece.triangles, vec(p.entity->color.data())});
+            still.push_back({p.piece, false, at, transformPoint(at, piece.bounds.center()), piece.triangles, colourOf(*p.entity)});
             continue;
         }
-        const uint32_t mesh = meshOf(p.piece);
+        uint32_t mesh;
+        if (movable && p.entity->className == "idGuiEntity" && piece.triangles) {
+            materials.screenOf = p.entity->name;
+            builder.begin(piece.name + " of " + p.entity->name);
+            builder.tint = colourOf(*p.entity);
+            builder.add(pieces[p.piece].model);
+            builder.tint = {1, 1, 1, 1};
+            mesh = builder.finish();
+            materials.screenOf.clear();
+        } else {
+            mesh = colouredMesh(p.piece, colourOf(*p.entity));
+        }
         if (mesh == kNone) continue;
-        if (movable) out.objects.push_back({p.entity->name, mesh, at, {p.entity->color[0], p.entity->color[1], p.entity->color[2], 1}});
+        if (movable) out.objects.push_back({p.entity->name, mesh, at, {1, 1, 1, 1}, {std::copysign(1.0f, p.entity->scale[0]), std::copysign(1.0f, p.entity->scale[1]), std::copysign(1.0f, p.entity->scale[2])}});
         else out.instances.push_back({mesh, at});
     }
     for (size_t i = 0; i < extra.size(); ++i) {
@@ -1163,7 +1225,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
             Piece& piece = pieces[p->piece];
             builder.tint = p->tint;
             builder.add(piece.model, p->world ? nullptr : &p->transform);
-            builder.tint = {1, 1, 1};
+            builder.tint = {1, 1, 1, 1};
             if (!--uses[p->piece]) piece.model = Model();
         }
         const uint32_t mesh = builder.finish();

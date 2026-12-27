@@ -18,6 +18,10 @@ static NSString* text(const std::string& s) {
     CAShapeLayer* _cross;
     CAShapeLayer* _hit;
     CAShapeLayer* _hurt;
+    UIView* _hint;
+    UILabel *_hintTitle, *_hintText;
+    std::string _saidHint;
+    CGSize _hintFor;
     CALayer* _healthBack;
     CALayer* _healthBar;
     UILabel* _health;
@@ -27,6 +31,7 @@ static NSString* text(const std::string& s) {
     UILabel* _title;
     UILabel* _message;
     UILabel* _gear;
+    CGFloat _from, _to;
     UILabel* _speech;
     UILabel* _distance;
     CAShapeLayer* _arrow;
@@ -75,7 +80,17 @@ static NSString* text(const std::string& s) {
         _message.numberOfLines = 4;
         _ammo.textAlignment = NSTextAlignmentRight;
         _gear = [self label:12 weight:UIFontWeightSemibold name:@"gear"];
+        _gear.numberOfLines = 3;
         _speech = [self label:15 weight:UIFontWeightMedium name:@"speech"];
+        _hint = [UIView new];
+        _hint.backgroundColor = [UIColor colorWithWhite:0 alpha:0.6];
+        _hint.layer.cornerRadius = 8;
+        _hint.hidden = YES;
+        [self addSubview:_hint];
+        _hintTitle = [self label:15 weight:UIFontWeightBold name:@"hint title"];
+        _hintText = [self label:14 weight:UIFontWeightMedium name:@"hint"];
+        _hintText.numberOfLines = 0;
+        [_hint addSubview:_hintTitle], [_hint addSubview:_hintText];
         _speech.numberOfLines = 3;
         _distance = [self label:12 weight:UIFontWeightSemibold name:@"distance"];
         _arrow = [self line:1 color:[UIColor colorWithWhite:0 alpha:0.6]];
@@ -134,18 +149,65 @@ static NSString* text(const std::string& s) {
     return l;
 }
 
+// What a new player should know, under the top on the side of the stick, where no thumb is. A message needs the room for itself.
+- (void)showHint:(const HudState&)hud {
+    const std::string& said = _usingPad ? hud.hintPad : hud.hintTouch;
+    _hint.hidden = said.empty() || hud.offer || hud.film || hud.dead || !hud.title.empty() || !hud.text.empty();
+    if (_hint.hidden || (said == _saidHint && CGSizeEqualToSize(_hintFor, self.bounds.size))) return;
+    _saidHint = said, _hintFor = self.bounds.size;
+    _hintTitle.text = text(hud.hintTitle);
+    _hintText.text = text(said);
+    const CGRect b = UIEdgeInsetsInsetRect(self.bounds, self.safeAreaInsets);
+    const CGFloat width = std::min<CGFloat>(300, CGRectGetWidth(b) * 0.36), top = hud.hintTitle.empty() ? 8 : 30;
+    const CGFloat high = std::ceil([_hintText sizeThatFits:CGSizeMake(width - 24, CGFLOAT_MAX)].height);
+    _hintTitle.frame = CGRectMake(12, 8, width - 24, 20);
+    _hintText.frame = CGRectMake(12, top, width - 24, high);
+    _hint.frame = CGRectMake(_leftHanded ? CGRectGetMaxX(b) - 14 - width : CGRectGetMinX(b) + 14, CGRectGetMinY(b) + 58, width, top + high + 9);
+    // Heard as well by who has the screen read out.
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, _hintText.text);
+}
+
+- (void)setLeftHanded:(BOOL)on {
+    if (on == _leftHanded) return;
+    _leftHanded = on;
+    _hintFor = CGSizeZero;
+}
+
+- (void)keepBetween:(CGFloat)from and:(CGFloat)to {
+    if (from == _from && to == _to) return;
+    _from = from, _to = to;
+    [self setNeedsLayout];
+}
+
+// As many lines as it takes, from the ammunition upwards.
+- (void)fitGear {
+    CGRect f = _gear.frame;
+    const CGFloat bottom = CGRectGetMaxY(f), high = std::ceil([_gear sizeThatFits:CGSizeMake(f.size.width, CGFLOAT_MAX)].height);
+    if (high == f.size.height) return;
+    f.origin.y = bottom - high, f.size.height = high;
+    _gear.frame = f;
+}
+
 - (void)layoutSubviews {
     [super layoutSubviews];
     const CGRect b = UIEdgeInsetsInsetRect(self.bounds, self.safeAreaInsets);
     const CGFloat middle = CGRectGetMidX(self.bounds), bottom = CGRectGetMaxY(b) - 14;
-    _health.frame = CGRectMake(middle - 100, bottom - 34, 80, 20);
-    _healthBack.frame = CGRectMake(middle - 100, bottom - 10, 120, 6);
-    _ammo.frame = CGRectMake(middle, bottom - 38, 110, 32);
+    // In the middle, or as near to it as the buttons allow.
+    const CGFloat gear = _to > _from ? std::min<CGFloat>(320, _to - _from) : 320;
+    const CGFloat low = _to > _from ? std::min(std::max(middle, _from + gear / 2), _to - gear / 2) : middle;
+    _health.frame = CGRectMake(low - 100, bottom - 34, 80, 20);
+    _healthBack.frame = CGRectMake(low - 100, bottom - 10, 120, 6);
+    _ammo.frame = CGRectMake(low, bottom - 38, 110, 32);
     _objective.frame = CGRectMake(middle - 190, CGRectGetMinY(b) + 10, 380, 40);
-    _title.frame = CGRectMake(middle - 280, CGRectGetHeight(self.bounds) * 0.2, 560, 34);
-    _message.frame = CGRectMake(middle - 200, CGRectGetMaxY(_title.frame) + 4, 400, 76);
+    // A phone has no room for it under the way: it is in its place.
+    _title.frame = CGRectMake(middle - 280, [self isLow] ? CGRectGetMinY(b) + 50 : CGRectGetHeight(self.bounds) * 0.2, 560, 34);
+    // On a small phone the upper buttons are beside it.
+    const CGFloat wide = std::min<CGFloat>(400, self.bounds.size.width * 0.5);
+    _message.frame = CGRectMake(middle - wide / 2, CGRectGetMaxY(_title.frame) + 2, wide, 0);
+    [self fitMessage];
     _prompt.frame = CGRectMake(middle - 160, CGRectGetHeight(self.bounds) * 0.62, 320, 22);
-    _gear.frame = CGRectMake(middle - 160, bottom - 58, 320, 16);
+    _gear.frame = CGRectMake(low - gear / 2, bottom - 74, gear, 32);
+    [self fitGear];
     _arrow.position = CGPointMake(middle, CGRectGetMinY(b) + 62);
     _distance.frame = CGRectMake(middle - 120, CGRectGetMinY(b) + 71, 240, 15);
     // The buttons for the answer are below it, to the right.
@@ -165,6 +227,17 @@ static NSString* text(const std::string& s) {
     CGPathRelease(x);
     [self layoutScope];
     _hurt.path = [UIBezierPath bezierPathWithArcCenter:CGPointZero radius:92 startAngle:-M_PI_2 - 0.4 endAngle:-M_PI_2 + 0.4 clockwise:YES].CGPath;
+}
+
+- (BOOL)isLow {
+    return self.bounds.size.height < 500;
+}
+
+// As high as its lines: the upper buttons begin right below.
+- (void)fitMessage {
+    CGRect f = _message.frame;
+    f.size.height = _message.text.length ? std::min<CGFloat>(76, std::ceil([_message sizeThatFits:CGSizeMake(f.size.width, CGFLOAT_MAX)].height)) : 0;
+    if (!CGRectEqualToRect(f, _message.frame)) _message.frame = f;
 }
 
 - (void)layoutScope {
@@ -287,8 +360,9 @@ static CGPathRef risePath(bool arrow) {
     _healthBack.opacity = _healthBar.opacity = hud.film ? 0 : 1;
     [self showRise:hud];
     // Straight up is straight ahead.
-    const bool way = hud.way && !hud.offer && !out;
-    _arrow.opacity = way ? 1 : 0;
+    const bool told = [self isLow] && (!hud.title.empty() || !hud.text.empty());
+    const bool way = hud.way && !hud.offer && !out && !told;
+    _arrow.opacity = !way ? 0 : hud.wayWaits ? 0.25 : 1;
     _arrow.affineTransform = CGAffineTransformMakeRotation(-hud.wayYaw);
     [CATransaction commit];
 
@@ -309,6 +383,7 @@ static CGPathRef risePath(bool arrow) {
         [gear addObject:[NSString stringWithFormat:@"Boost %d%%", int(std::round(hud.boost * 100))]];
         if (hud.vehicleMaxHealth > 0) [gear addObject:[NSString stringWithFormat:@"Vehicle %d%%", int(std::ceil(hud.vehicleHealth / hud.vehicleMaxHealth * 100))]];
         if (hud.vehicleWeapons > 0) [gear addObject:[NSString stringWithFormat:@"%@ %@%@", text(hud.vehicleWeapon), hud.vehicleReloading ? @"-" : [NSString stringWithFormat:@"%d", hud.vehicleAmmo], hud.vehicleLock >= 1 ? @" LOCKED" : @""]];
+        if (hud.throwables > 0) [gear addObject:[NSString stringWithFormat:@"%@ %d", text(hud.throwable), hud.throwables]];
     } else {
         if (!hud.foe.empty()) [gear addObject:[NSString stringWithFormat:@"%@ %d%%", text(hud.foe), int(std::ceil(hud.foeHealth * 100))]];
         if (!hud.weapon.empty()) [gear addObject:hud.ammoKinds > 1 ? [NSString stringWithFormat:@"%@, %@", text(hud.weapon), text(hud.ammo)] : text(hud.weapon)];
@@ -318,7 +393,10 @@ static CGPathRef risePath(bool arrow) {
         if (hud.defib >= 0) [gear addObject:hud.defibs > 1 ? [NSString stringWithFormat:@"Defibrillator x%d", hud.defibs] : hud.defibs > 0 ? @"Defibrillator ready" : [NSString stringWithFormat:@"Defibrillator %d%%", int(hud.defib * 100)]];
         if (hud.money > 0) [gear addObject:[NSString stringWithFormat:@"$%d", hud.money]];
     }
+    // Lines break between things, not between a name and its number.
+    for (NSUInteger i = 0; i < gear.count; ++i) gear[i] = [gear[i] stringByReplacingOccurrencesOfString:@" " withString:@"\u00a0"];
     put(_gear, [gear componentsJoinedByString:@"   "]);
+    [self fitGear];
     put(_offerTitle, text(hud.offerTitle));
     NSString* offer = hud.offerGiver.empty() ? text(hud.offerText) : [NSString stringWithFormat:@"%@: %@", text(hud.offerGiver), text(hud.offerText)];
     put(_offerText, _usingPad ? [offer stringByAppendingString:@"\n\nA: accept     B: decline"] : offer);
@@ -332,14 +410,17 @@ static CGPathRef risePath(bool arrow) {
     }
     put(_objective, hud.film ? @"" : text(hud.objective));
     put(_prompt, hud.offer ? @"" : text(hud.prompt));
+    [self showHint:hud];
     const bool dead = hud.dead && !hud.rise.on;
     put(_title, dead ? @"You died" : hud.offer ? @"" : text(hud.title));
     NSString* const holdOn = _usingPad && hud.rise.holding ? @"Hold both triggers" : _usingPad && hud.rise.arrows ? @"Push both sticks the way the arrows point" : nil;
     put(_message, holdOn ? holdOn : dead || hud.offer ? @"" : text(hud.text));
+    [self fitMessage];
     put(_speech, hud.subtitle.empty() || hud.offer ? @"" : hud.speaker.empty() ? text(hud.subtitle) : [NSString stringWithFormat:@"%@: %@", text(hud.speaker), text(hud.subtitle)]);
     // Below a message, or in its place.
-    const CGFloat y = _title.text.length || _message.text.length ? CGRectGetMaxY(_message.frame) - 8 : CGRectGetMinY(_title.frame) + 14;
-    const CGRect speech = CGRectMake(CGRectGetMidX(self.bounds) - 220, y, 440, 56);
+    const CGFloat y = _title.text.length || _message.text.length ? CGRectGetMaxY(_message.frame) + 6 : std::max(CGRectGetHeight(self.bounds) * 0.2 + 14, CGRectGetMaxY(_distance.frame) + 2);
+    const CGFloat said = std::min<CGFloat>(440, self.bounds.size.width * 0.51);
+    const CGRect speech = CGRectMake(CGRectGetMidX(self.bounds) - said / 2, y, said, said < 400 ? 76 : 56);
     if (!CGRectEqualToRect(_speech.frame, speech)) _speech.frame = speech;
 }
 

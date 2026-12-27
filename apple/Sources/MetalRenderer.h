@@ -5,6 +5,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -48,6 +49,14 @@ struct GpuScene {
     std::vector<rage::Material> materials;
     std::vector<id<MTLBuffer>> buffers;
     std::vector<id<MTLTexture>> textures;
+    struct Film {
+        id<MTLTexture> before;  // what the level has there without a film
+        id<MTLTexture> copies[4];  // one more than there are frames under way
+        int next = 0;
+        uint64_t stamp = 0;
+        bool shown = false;
+    };
+    std::map<uint32_t, Film> films;  // by texture; see DynamicFrame::pictures
     rage::Environment environment;
     std::shared_ptr<const rage::LightField> light;
     rage::DynamicDraws dynamic;
@@ -150,6 +159,7 @@ private:
     bool fillPools(GpuScene& scene);
     bool createPages(const rage::Scene& scene, GpuScene& g, std::string& error);
     // Call in this order, all with the same slot.
+    void showPictures(GpuScene& scene, const rage::DynamicFrame* dynamic);
     void prepare(GpuScene& scene, const FrameCamera& camera, const rage::DynamicFrame* dynamic, NSUInteger width,
                  NSUInteger height, FrameSlot& slot);
     void streamPages(id<MTLCommandBuffer> cmd, GpuScene& scene, const rage::DynamicFrame* dynamic, NSUInteger height,

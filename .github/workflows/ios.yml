@@ -50,6 +50,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0  # the number of commits is that of the build
       - name: Build for iPhone
         run: |
           cmake -S . -B build-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
@@ -70,6 +71,8 @@ jobs:
           test "$(get CFBundleIdentifier)" = com.chihuahua2.rage
           test "$(get CFBundleDisplayName)" = Rage
           test "$(get CFBundleExecutable)" = Rage
+          test "$(get CFBundleVersion)" = "$(git rev-list --count HEAD)"
+          get RageBuilt | grep -q ", $(git rev-parse --short=7 HEAD)$"
           test "$(get MinimumOSVersion)" = 15.0
           test "$(get UIFileSharingEnabled)" = true
           test "$(get LSSupportsOpeningDocumentsInPlace)" = true
@@ -91,6 +94,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0  # the number of commits is that of the build
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: software-renderer-pictures
@@ -111,7 +115,8 @@ jobs:
         run: |
           xcrun clang++ -std=c++17 -I. tests/stand_in_game.cpp -o stand_in_game && ./stand_in_game "$PWD/stand-in"
           TEST_RUNNER_RAGE_STAND_IN="$PWD/stand-in" TEST_RUNNER_RAGE_SCREENSHOTS="$PWD/screenshots" xcodebuild test -project build-sim/rage_ios.xcodeproj \
-            -scheme RageApp -configuration Release -destination "id=$SIMULATOR_UDID" > ui-tests.log 2>&1 ||
+            -scheme RageApp -configuration Release -destination "id=$SIMULATOR_UDID" \
+            -skip-testing:RageUITests/RageUITests/testLooksOnThisDevice > ui-tests.log 2>&1 ||
             { grep -E "error:|status|Executed" ui-tests.log | tail -40; tail -40 ui-tests.log; exit 1; }
           grep -E "^Test Case|Executed" ui-tests.log
           # What the app copied of the stand-in: the first part of the world, whole, and nothing else.
@@ -119,7 +124,7 @@ jobs:
           docs="$(xcrun simctl get_app_container "$SIMULATOR_UDID" com.chihuahua2.rage data)/Documents"
           grep "Copying the game" "$docs/Rage log.txt"
           (cd "$docs/Rage" && find . -type f | sort) | tee copied.txt
-          for f in base/gameresources.resources virtualtextures/_vmtr.pages virtualtextures/cave.pages virtualtextures/town.pages; do
+          for f in base/gameresources.resources virtualtextures/_vmtr.pages virtualtextures/cave.pages virtualtextures/town.pages virtualtextures/race.pages; do
             cmp "$docs/Rage/$f" "stand-in/$f"
           done
           if grep -E "pit|part$|exe|bik" copied.txt; then exit 1; fi
@@ -141,3 +146,47 @@ jobs:
       - name: Reduced copies in the log
         if: always()
         run: venv/bin/python apple/scripts/log_pictures.py screenshots/*.png
+
+  screens:
+    name: Small and large screens
+    needs: linux
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0  # the number of commits is that of the build
+      - name: Build for the simulator
+        run: |
+          cmake -S . -B build-sim -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_SYSROOT=iphonesimulator -DRAGE_WERROR=ON -DRAGE_UI_TESTS=ON
+          xcodebuild build-for-testing -project build-sim/rage_ios.xcodeproj -scheme RageApp -configuration Release \
+            -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -quiet CODE_SIGNING_ALLOWED=NO
+      - name: Look at the screens
+        run: |
+          failed=
+          for device in small large tablet; do
+            mkdir -p "looks/$device"
+            id="$(apple/scripts/make_simulator.sh "$device")"
+            TEST_RUNNER_RAGE_SCREENSHOTS="$PWD/looks/$device" xcodebuild test-without-building -project build-sim/rage_ios.xcodeproj \
+              -scheme RageApp -configuration Release -destination "id=$id" \
+              -only-testing:RageUITests/RageUITests/testLooksOnThisDevice > "$device.log" 2>&1 ||
+              { echo "$device failed"; grep -E "error:|Executed" "$device.log" | tail -20; tail -20 "$device.log"; failed=1; }
+            xcrun simctl delete "$id"
+            for f in looks/"$device"/*.png; do if [ -e "$f" ]; then apple/scripts/upright.sh "$f"; fi; done
+          done
+          test -z "$failed"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: screens
+          path: looks
+      - name: Reduced copies in the log
+        if: always()
+        run: |
+          python3 -m venv venv && venv/bin/pip install --quiet pillow
+          for device in small large tablet; do
+            for f in looks/"$device"/*.png; do if [ -e "$f" ]; then cp "$f" "looks/$device-$(basename "$f")"; fi; done
+          done
+          venv/bin/python apple/scripts/log_pictures.py looks/*.png

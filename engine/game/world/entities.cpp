@@ -90,6 +90,10 @@ class TestPlayerTriggerLogic : public TriggerLogic {
 
 // idTarget_TestPlayerState
 class TestPlayerLogic : public EntityLogic {
+public:
+    bool passed() const { return used_; }
+
+private:
     void activate(World& world, Entity& self, EntityId activator) override {
         // Doors to other levels have one in front of them that does not say useOnce = false. A door that works once
         // would shut the player out for good.
@@ -107,6 +111,18 @@ class TestPlayerLogic : public EntityLogic {
     void cameBack(World&, Entity&, bool) override { used_ = false; }
     bool used_ = false;
 };
+
+// Whether all that this one does is to ask, and it has only heard no so far.
+bool onlyAsked(World& world, const Entity& self, int depth = 0) {
+    if (depth > 3 || self.targets.empty() || !self.fields.text("call").empty()) return false;
+    return std::all_of(self.targets.begin(), self.targets.end(), [&](const std::string& t) {
+        const Entity* const e = world.find(t);
+        if (!e) return false;
+        if (e->className == "idTarget_Count") return onlyAsked(world, *e, depth + 1);
+        const auto* const test = e->className == "idTarget_TestPlayerState" ? dynamic_cast<const TestPlayerLogic*>(e->logic.get()) : nullptr;
+        return test && !test->passed() && e->fields.boolean("useOnce", true);
+    });
+}
 
 // idTarget_JobTriggered fires by itself when a job reaches a state, when the level starts with the job in
 // that state, or on both occasions.
@@ -186,10 +202,14 @@ class CountLogic : public EntityLogic {
         if (delay_ > 0)
             world.after(self, delay_, 0, activator);
         else
-            fire(world, self, activator);
+            timer(world, self, 0, activator);
     }
-    void timer(World& world, Entity& self, int, EntityId activator) override { fire(world, self, activator); }
+    void timer(World& world, Entity& self, int, EntityId activator) override { fire(world, self, activator), resumed(world, self); }
     void state(StateIo& io) override { io.io(seen_), io.io(done_), io.io(next_); }
+    // Whoever comes into Wellspring sets off one that asks whether the well is to give alarm: each time, until it is.
+    void resumed(World& world, Entity& self) override {
+        if (done_ && onlyAsked(world, self)) done_ = false;
+    }
 
     int count_ = 1, seen_ = 0;
     bool repeat_ = false, done_ = false;
@@ -489,7 +509,11 @@ void TriggerLogic::tryFire(World& world, Entity& self, EntityId activator) {
     if (delay_ > 0)
         world.after(self, delay_, 0, activator);
     else
-        go(world, self, activator);
+        go(world, self, activator), askAgain(world, self);
+}
+
+void TriggerLogic::askAgain(World& world, const Entity& self) {
+    if (spent_ && onlyAsked(world, self)) spent_ = false;
 }
 
 // ---- Mover.

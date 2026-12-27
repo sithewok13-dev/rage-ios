@@ -53,6 +53,7 @@ struct Rig {
     std::unique_ptr<People> people;
     Listener who;
     std::vector<std::string> cues, signals;
+    bool bodies = false;  // without bones, but they have poses
 
     explicit Rig(const std::string& map) {
         files["entitydef/none"] = "{ edit = { } }";
@@ -68,6 +69,8 @@ struct Rig {
         const bool ok = story.entered(*world);
         PeopleSources s;
         s.line = [](const std::string& vo, uint32_t, VoiceLine& out) { return out.textKey = "#" + vo, out.sample = vo, out.seconds = 1, true; };
+        if (bodies) s.model = [](const std::string&) -> const AnimatedModel* { static const AnimatedModel none; return &none; };
+        if (bodies) s.clip = [](const auto&, const std::string&) { return std::make_shared<const AnimClip>(); };
         people = std::make_unique<People>(s, story, decls);
         if (staged) people->enter(*world);
         look({0, 0, 0});
@@ -251,6 +254,20 @@ TEST(a_loudspeaker_has_a_subtitle) {
     CHECK(r.people->subtitle().text.empty());
 }
 
+TEST(a_line_that_the_level_gives_to_somebody_is_his) {
+    Rig r(entity("line", "idTarget_PlayVoiceOver", "voiceOver = \"vo/his\"; voiceOverTalkerName = \"#radio\"; targets = { num = 1; item[0] = \"ann\"; }"));
+    r.bodies = true;
+    CHECK(r.enter());
+    r.seconds(0.1);
+    r.people->announce(*r.world, r.world->find("line")->id, r.world->find("ann")->id);
+    CHECK(r.ann().talking() && r.people->subtitle().text == "#vo/his" && r.people->subtitle().speaker == "#ann");
+    r.seconds(1.1);
+    CHECK(!r.ann().talking() && r.people->subtitle().text.empty() && r.cues.size() == 1);
+    // Without anybody there it is only heard.
+    r.people->announce(*r.world, r.world->find("line")->id, r.world->find("line")->id);
+    CHECK(!r.ann().talking() && r.people->subtitle().speaker == "#radio");
+}
+
 namespace {
 std::string offer(const std::string& job) {
     return "{ edit = { interactList = { num = 1; item[0] = { interactName = \"it\"; interactionJob = \"" + job + "\"; interactionJobVO = { jobOfferVO = \"vo/offer\"; } } } } }";
@@ -328,6 +345,32 @@ TEST(the_objective_leads_to_a_screen_that_gives_the_next_note) {
     CHECK(r.story.objective(*r.world).entity == r.world->find("panel")->id);
 }
 
+// A job without any note, which is over once he has come to some place.
+TEST(the_objective_leads_on_where_the_main_story_waits_for_him) {
+    for (const bool main : {true, false}) {
+        Rig r(entity("gate", "idTrigger", at(700, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } targets = { num = 1; item[0] = \"over\"; }") +
+              entity("over", "idTarget_Job", at(900, 0) + "jobDecl = \"jobs/travel\"; action = \"TARGETJOB_COMPLETED\";"));
+        r.files["job/jobs/travel"] = std::string("{ edit = { jobType = \"") + (main ? "JOBTYPE_REQUIRED" : "JOBTYPE_OPTIONAL") + "\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; triggerMessage = \"#str_go\"; } } } }";
+        CHECK(r.enter());
+        CHECK(!r.story.objective(*r.world).hasPlace);
+        r.world->applyJob("jobs/travel", JobState::Accepted);
+        const Objective o = r.story.objective(*r.world);
+        CHECK(o.hasPlace == main && (!main || (o.entity == r.world->find("gate")->id && o.noteKey == "#str_go")));
+    }
+}
+
+// Nothing follows the last note of all, but something ends the game.
+TEST(the_last_objective_leads_to_what_ends_the_game) {
+    Rig r(entity("panel", "idGuiEntity", at(700, 0) + "usable = true; initialState = \"INIT_STATE_STANDBY\"; target = \"relay\";") + entity("relay", "idTarget_Count", at(800, 0) + "targets = { num = 1; item[0] = \"over\"; }") +
+          entity("over", "idTarget_CompleteGame", at(900, 0)));
+    r.files["jobnotes/note/last"] = "{ edit = { jobDeclReference = \"jobs/extra\"; } }";
+    CHECK(r.enter());
+    r.files["job/jobs/extra"] = "{ edit = { relevantMaps = { num = 1; item[0] = \"maps/" + r.world->map() + ".map\"; } } }";
+    r.world->applyJob("jobs/extra", JobState::Accepted);
+    r.world->jobs().giveNote("note/last");
+    CHECK(r.story.objective(*r.world).entity == r.world->find("panel")->id);
+}
+
 // Or it goes on once somebody has fallen, who may not be there yet.
 TEST(the_objective_leads_to_whose_death_gives_the_next_note) {
     for (const bool hidden : {false, true}) {
@@ -343,6 +386,29 @@ TEST(the_objective_leads_to_whose_death_gives_the_next_note) {
         CHECK(to && to->name == (r.world->find("chief")->present() ? "chief" : "gate"));
         CHECK(r.world->find("chief")->present() == !hidden);
     }
+}
+
+TEST(a_note_without_a_place_may_be_about_one_that_is_known) {
+    const std::string note = "jobnote/wl2/distil/5_fill2";
+    Rig r(entity("gate", "idTrigger", at(300, 0) + "clipModelInfo = { clipModelName = \"test/box\"; }") + entity("game_target_jobs_givenote_usestil_2", "idTarget_GiveJobNote", at(900, 0) + "jobNote = \"" + note + "\";"));
+    r.files["jobnotes/" + note] = "{ edit = { jobDeclReference = \"jobs/extra\"; } }";
+    CHECK(r.enter());
+    r.files["job/jobs/extra"] = "{ edit = { relevantMaps = { num = 1; item[0] = \"maps/" + r.world->map() + ".map\"; } } }";
+    r.world->applyJob("jobs/extra", JobState::Accepted);
+    r.world->jobs().giveNote(note);
+    CHECK(r.story.objective(*r.world).entity == r.world->find("game_target_jobs_givenote_usestil_2")->id);
+}
+
+TEST(what_brings_the_next_note_when_it_is_taken_is_where_the_arrow_leads) {
+    Rig r(entity("case", "idProp_Moveable", at(700, 0) + "inventoryDecl = \"inventory/papers\"; targets = { num = 1; item[0] = \"relay\"; }") + entity("relay", "idTarget_Count", at(100, 0) + "targets = { num = 1; item[0] = \"second\"; }") +
+          entity("second", "idTarget_GiveJobNote", at(800, 0) + "jobNote = \"note/second\";"));
+    r.files["jobnotes/note/first"] = "{ edit = { jobDeclReference = \"jobs/extra\"; } }";
+    r.files["jobnotes/note/second"] = "{ edit = { jobDeclReference = \"jobs/extra\"; removeNote = \"note/first\"; } }";
+    CHECK(r.enter());
+    r.files["job/jobs/extra"] = "{ edit = { relevantMaps = { num = 1; item[0] = \"maps/" + r.world->map() + ".map\"; } } }";
+    r.world->applyJob("jobs/extra", JobState::Accepted);
+    r.world->jobs().giveNote("note/first");
+    CHECK(r.story.objective(*r.world).entity == r.world->find("case")->id);
 }
 
 TEST(a_switch_that_a_note_asks_for_comes_first) {
@@ -531,6 +597,31 @@ TEST(what_lies_behind_a_lid_is_the_goal_where_the_job_belongs) {
     }
 }
 
+TEST(the_player_picks_which_job_the_objective_is_about) {
+    Rig r(entity("over", "idTarget_Job", "jobDecl = \"jobs/aside\"; action = \"TARGETJOB_COMPLETED\";"));
+    for (const std::string name : {"main", "aside", "silent"}) {
+        r.files["job/jobs/" + name] = std::string("{ edit = { jobType = \"") + (name == "main" ? "JOBTYPE_REQUIRED" : "JOBTYPE_OPTIONAL") + "\"; } }";
+        r.files["jobnotes/note/" + name] = "{ edit = { jobDeclReference = \"jobs/" + name + "\"; noteText = \"#" + name + "\"; } }";
+    }
+    CHECK(r.enter());
+    for (const std::string job : {"jobs/aside", "jobs/silent", "jobs/main"}) r.world->applyJob(job, JobState::Accepted);
+    r.world->jobs().giveNote("note/aside"), r.world->jobs().giveNote("note/main");
+    CHECK(r.story.objective(*r.world).job == "jobs/main" && r.story.followed().empty());
+    CHECK(r.story.canFollow("jobs/aside") && !r.story.canFollow("jobs/silent") && !r.story.canFollow("jobs/none"));
+    r.story.follow("jobs/aside");
+    CHECK(r.story.objective(*r.world).job == "jobs/aside");
+    // It is in the save.
+    Story other(r.decls);
+    std::string error;
+    CHECK(other.load(r.story.save(*r.world, 0), error) && other.followed() == "jobs/aside");
+    r.story.follow("");
+    CHECK(r.story.objective(*r.world).job == "jobs/main");
+    r.story.follow("jobs/aside");
+    r.start("over");
+    r.seconds(0.1);
+    CHECK(r.story.followed().empty() && r.story.objective(*r.world).job == "jobs/main");
+}
+
 TEST(the_objective_of_the_place_one_is_in_comes_first) {
     Rig r(entity("heap", "idProp_BreakableLoot", at(900, 0) + "targets = { num = 1; item[0] = \"done\"; }") + entity("done", "idTarget_Job", "jobDecl = \"jobs/cellar\"; action = \"TARGETJOB_COMPLETED\";"));
     const auto job = [](const std::string& map) {
@@ -645,6 +736,19 @@ TEST(a_job_of_the_story_without_a_note_leads_on) {
     CHECK(o.hasPlace && o.job == "jobs/bring" && o.personKey == "#ben" && o.place.x > 400);
 }
 
+// He walked off while somebody talked to him: back there.
+TEST(the_objective_leads_back_to_who_waits_for_him) {
+    struct Waiter : EntityLogic {
+        const char* waits() const override { return "ann"; }
+    };
+    Rig r(entity("talk", "idTarget_Count", at(0, 0)));
+    CHECK(r.enter());
+    CHECK(!r.story.objective(*r.world).hasPlace);
+    r.world->find("talk")->script = std::make_unique<Waiter>();
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.hasPlace && o.personKey == "#ann" && o.entity == r.world->find("ann")->id);
+}
+
 // Two who talk to each other, each with steps of his own; the second begins half a second later.
 TEST(a_talk_in_passing_has_steps_for_each) {
     const std::string bob = settler("bob", 150);
@@ -728,4 +832,47 @@ TEST(who_waits_for_the_player_is_shown_when_nothing_else_is) {
     r.look({850, 0, 0});
     r.seconds(0.5);
     CHECK(r.set("end") && !r.story.objective(*r.world).hasPlace);
+}
+
+TEST(how_people_sit_and_stand_from_the_start) {
+    const auto routine = [](const char* pose) {
+        return std::string("spawnSettings = { actionScript = { num = 2; item[0] = { eventName = \"action_SetScriptAbort\"; } item[1] = { eventName = \"action_LoopAnim\"; parms = { num = 1; item[0] = { type = 3; strVal = \"") + pose + "\"; } } } } } ";
+    };
+    const auto man = [](const char* name, const std::string& more, const char* node = "", const std::string& start = "") {
+        const std::string to = *node ? std::string("targets = { num = 1; item[0] = \"") + node + "\"; }" : "";
+        return entity(name, "idAI2", at(300, 0) + "aiEditable = { behaviors = { decl = \"behaviors/settlers/calm\"; } " + start + "} aiConstants = { animation = { animWebs = { num = 1; animWebs[0] = \"w\"; } } } " + more + to);
+    };
+    const auto seat = [](const char* body, const char* state) { return std::string("actorEditable = { bodyState = \"") + body + "\"; sitState = \"" + state + "\"; } "; };
+    Rig r(man("crate", seat("POSTURE_SITTING", "SITSTATE_11")) + man("stands", seat("POSTURE_STANDING", "SITSTATE_11")) + man("unknown", seat("POSTURE_SITTING", "SITSTATE_12")) +
+          man("odd", seat("POSTURE_SITTING", "SITSTATE_x/y")) + man("told", seat("POSTURE_SITTING", "SITSTATE_11") + "animWebParms = { initialWebNode = \"hands_relaxed/lean\"; } ") +
+          man("anyhow", "actorEditable = { bodyState = \"POSTURE_SITTING\"; } ") + man("leans", "actorEditable = { standState = \"STANDSTATE_4\"; } ") + man("other", "actorEditable = { standState = \"STANDSTATE_5\"; } ") +
+          man("placed", "", "chair") + man("busy", seat("POSTURE_SITTING", "SITSTATE_11"), "bar") + entity("chair", "idActionNode", at(300, 0) + "sitState = \"SITSTATE_11\";") +
+          entity("bar", "idActionNode", at(300, 0) + "anims = { num = 1; item[0] = { animWebNode = \"hands_relaxed/lean\"; } }") +
+          man("plays", "", "", routine("play")) + man("lost", seat("POSTURE_SITTING", "SITSTATE_11"), "", routine("nothing")) + man("long", "", "", routine("w/hands_relaxed/lean")) +
+          scene("scene", "stands", {{"LoopAnim", {text("play")}}, {"Wait", {number(-1)}}}));
+    const auto node = [](const char* name) { return std::string("node \"") + name + "\" { blendTrees { tree { anims { alias {\nname \"" + name + "\"\nwrap WRAP_REPEAT\n} } } } edges { } }\n"; };
+    r.files["animweb/w"] = "{ subWebs { subWeb \"hands_relaxed\" {\n" + node("idle") + node("idle4") + node("idle_sit") + node("idle_sit11") + node("lean") + "} subWeb \"hands_actionScript\" {\n" + node("play") + "} } }";
+    r.bodies = true;
+    CHECK(r.enter());
+    r.seconds(0.1);
+    const auto pose = [&](const char* name) -> std::string {
+        const Entity* e = r.world->find(name);
+        const Person* p = e ? r.people->find(e->id) : nullptr;
+        return p ? p->pose() : "nobody";
+    };
+    CHECK(pose("crate") == "hands_relaxed/idle_sit11" && pose("placed") == "hands_relaxed/idle_sit11");
+    CHECK(pose("plays") == "hands_actionscript/play" && pose("lost") == "hands_relaxed/idle_sit11" && pose("long") == "hands_relaxed/lean");
+    CHECK(pose("stands") == "hands_relaxed/idle" && pose("unknown") == "hands_relaxed/idle" && pose("odd") == "hands_relaxed/idle_sit");
+    CHECK(pose("anyhow") == "hands_relaxed/idle_sit" && pose("leans") == "hands_relaxed/idle4" && pose("other") == "hands_relaxed/idle");
+    CHECK(pose("told") == "hands_relaxed/lean" && pose("busy") == "hands_relaxed/lean");
+    // Scenes name some poses without where they are.
+    r.start("scene");
+    r.seconds(1);
+    CHECK(pose("stands") == "hands_actionscript/play");
+    // What a script asks for lasts.
+    r.people->sendTo(r.world->find("other")->id, "hands_relaxed/lean");
+    r.people->sendTo(r.world->find("leans")->id, "hands_relaxed/nothing");
+    r.people->sendTo(r.world->find("chair")->id, "hands_relaxed/lean");
+    r.seconds(5);
+    CHECK(pose("other") == "hands_relaxed/lean" && pose("leans") == "hands_relaxed/idle4");
 }

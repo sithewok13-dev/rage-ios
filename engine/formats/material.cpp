@@ -374,11 +374,12 @@ bool MaterialDecl::constant(const std::string& key, float out[4]) const {
 
 const std::string* MaterialDecl::mainImage() const {
     // The atlas slots name the source picture; the matching transmap is only the engine's
-    // run-time atlas of all of them.
+    // run-time atlas of all of them. What begins with _ is made by the engine; of that, only white and the films
+    // on screens are known here.
     for (const char* slot : {"transatlasmap", "transsortmap", "transmap", "spare1map", "texturemap", "transmap1", "transmap2",
                              "lightprojectmap", "envmap"})
         if (const std::string* i = image(slot))
-            if (startsWith(*i, "_white") || (*i)[0] != '_') return i;
+            if (startsWith(*i, "_white") || startsWith(*i, "_video") || (*i)[0] != '_') return i;
     return nullptr;
 }
 

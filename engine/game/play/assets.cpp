@@ -43,7 +43,7 @@ constexpr const char* kGadgets[] = {"deployable/turret", "deployable/turretfull"
 bool hasJoints(const std::string& model) { return model.size() > 4 && sameName(std::string_view(model).substr(model.size() - 4), ".md6"); }
 
 bool movable(const std::string&, const std::string& className) {
-    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idProp_Boost", "idRegimeTile", "idProp_Breakable", "idBreakable", "idProp_Explosive", "idDynamicWaterEntity"};
+    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idProp_Boost", "idRegimeTile", "idProp_Breakable", "idBreakable", "idProp_Explosive", "idProp_VehicleJump", "idGuiEntity", "idDynamicWaterEntity"};
     return kinds.count(className) != 0;
 }
 
@@ -188,10 +188,20 @@ void GameAssets::bind(Scene& scene) {
     // The level may have placed the same model under a name in other letters.
     for (size_t i = 0; i < scene.meshes.size() && !props.empty(); ++i)
         if (const auto it = props.find(lowerName(scene.meshes[i].name)); it != props.end()) it->second = uint32_t(i);
-    objects.clear();
+    objects.clear(), consoles.clear();
     for (const SceneObject& o : scene.objects) {
         const float* t = o.transform.m;
-        objects[lowerName(o.name)] = {o.mesh, {length(Vec3{t[0], t[1], t[2]}), length(Vec3{t[4], t[5], t[6]}), length(Vec3{t[8], t[9], t[10]})}, o.tint, false};
+        objects[lowerName(o.name)] = {o.mesh, {o.flip.x * length(Vec3{t[0], t[1], t[2]}), o.flip.y * length(Vec3{t[4], t[5], t[6]}), o.flip.z * length(Vec3{t[8], t[9], t[10]})}, o.tint, false};
+        if (o.mesh >= scene.meshes.size()) continue;
+        const Mesh& mesh = scene.meshes[o.mesh];
+        for (const Submesh& s : mesh.submeshes) {
+            const uint32_t picture = s.material < scene.materials.size() ? scene.materials[s.material].albedoTexture : kNone;
+            if (picture < scene.textures.size() && scene.textures[picture].name == screenTexture(o.name)) {
+                ConsolePlace& p = consoles[lowerName(o.name)];
+                const Vec3 size = objects[lowerName(o.name)].scale, middle = s.bounds.center();
+                p.texture = picture, p.middle = {middle.x * size.x, middle.y * size.y, middle.z * size.z};
+            }
+        }
     }
     if (car) car->model.bind(scene);
     for (const auto& [name, c] : bombCars) c->model.bind(scene);
@@ -200,6 +210,27 @@ void GameAssets::bind(Scene& scene) {
     for (const auto& [name, c] : foes) c->model.bind(scene);
     for (const auto& [name, c] : openingCars) c->model.bind(scene);
     for (const auto& [name, c] : rideCars) c->model.bind(scene);
+    for (size_t n = 0; n < screens.size(); ++n) {
+        screens[n] = kNone;
+        for (size_t i = 0; i < scene.textures.size() && screens[n] == kNone; ++i)
+            if (scene.textures[i].name == "_video" + std::to_string(n)) screens[n] = uint32_t(i);
+    }
+    screenPlaces.clear();
+    const auto findScreens = [&](uint32_t mesh, const Mat4& transform, bool moves) {
+        const Mesh& m = scene.meshes[mesh];
+        for (const Submesh& u : m.submeshes) {
+            const uint32_t texture = u.material < scene.materials.size() ? scene.materials[u.material].albedoTexture : kNone;
+            const auto n = std::find(screens.begin(), screens.end(), texture);
+            if (texture == kNone || n == screens.end()) continue;
+            Aabb box;
+            for (size_t i = u.firstIndex; i < size_t(u.firstIndex) + u.indexCount && i < m.indices.size(); ++i) box.add(m.vertices[m.indices[i]].position);
+            if (!box.valid()) continue;
+            box = transformAabb(transform, box);
+            screenPlaces.push_back({size_t(n - screens.begin()), (box.min + box.max) * 0.5f, moves ? 1e9f : length(box.max - box.min) * 0.5f});
+        }
+    };
+    for (const Instance& i : scene.instances) findScreens(i.mesh, i.transform, false);
+    for (const SceneObject& o : scene.objects) findScreens(o.mesh, o.transform, true);
     effects = addEffects(scene);
     particles.bind(scene);
     senses.images.bind(scene);
@@ -225,6 +256,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     auto game = std::make_shared<GameData>();
     if (!game->open(gameDir, GameData::Mode::SinglePlayer, error)) return false;
     out.game = game;
+    out.screenFiles = [game](const std::string& path, std::vector<uint8_t>& to, std::string& why) { return game->readFile(path, to, why); };
     std::vector<uint8_t> bytes;
     if (!game->readFile(entitiesPath(map), bytes, error)) return false;
     out.entities.assign(bytes.begin(), bytes.end());
@@ -547,7 +579,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         }
     out.nav.join(rides);
     out.nav.joinDoors(doors, kDoorReach);  // after the stairs, which are looked for between floors that nothing joins
-    for (const std::string& m : vehicleGear(*out.decls, out, upgrades))
+    for (const std::string& m : vehicleGear(*out.decls, out, upgrades, wishes.raceWeapons))
         if (m.size() > 4 && m.compare(m.size() - 4, 4, ".lwo") == 0) out.props[m] = kNone;
         else wanted.insert(m);
     const auto flies = [&](const std::string& projectile) {

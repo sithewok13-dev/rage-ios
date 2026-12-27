@@ -29,9 +29,16 @@ target_link_libraries(RageApp PRIVATE rage_levels rage_formats rage_audio rage_g
 target_compile_options(RageApp PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 rage_warnings(RageApp)
 target_compile_options(RageApp PRIVATE -Wno-unused-parameter)
+include(version.cmake)
+rage_version(${CMAKE_SOURCE_DIR})
+if(EXISTS "${RAGE_HISTORY}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${RAGE_HISTORY}")
+endif()
+message(STATUS "Build ${RAGE_BUILD}: ${RAGE_BUILT}")
+configure_file(Info.plist.in ${CMAKE_CURRENT_BINARY_DIR}/Info.plist @ONLY)
 set_target_properties(RageApp PROPERTIES
   OUTPUT_NAME Rage
-  MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in
+  MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_BINARY_DIR}/Info.plist
   XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER com.chihuahua2.rage
   XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon
   XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"

@@ -60,6 +60,8 @@ public:
 
     // The player drives: this part may change what his vehicle is told. True: he cannot get off, nor stop driving.
     virtual bool drives(Game&, DriveInput&) { return false; }
+    // The player drives: this part may look at it from somewhere else.
+    virtual void camera(const Game&, GameView&, float /*ahead*/) const {}
     virtual void hud(const Game&, HudState&) {}  // may add to what is shown, last of all
     virtual bool failing() const { return false; }  // the mission is lost, or the game over: nothing may be saved any more
     virtual bool failed() const { return false; }   // see Game::failed
@@ -103,11 +105,13 @@ std::unique_ptr<GamePart> makeEnemyTurretPart(); // enemy_turret.cpp
 std::unique_ptr<GamePart> makeMountedGunPart();  // weapon_mounted.cpp
 std::unique_ptr<GamePart> makeControlPart();     // weapon_control.cpp
 std::unique_ptr<GamePart> makeRcBasePart();      // rcbase_part.cpp
+std::unique_ptr<GamePart> makeScreenPart();  // screen_part.cpp
 std::unique_ptr<GamePart> makeRidePart();    // ride_part.cpp
 std::unique_ptr<GamePart> makeScriptPart();  // script_part.cpp
 std::unique_ptr<GamePart> makeLevelPart();   // level_part.cpp
 std::unique_ptr<GamePart> makeEndingPart();      // ending.cpp
 std::unique_ptr<GamePart> makeTownPart();    // town/town_part.cpp
+std::unique_ptr<GamePart> makeCarGadgetPart();  // car_gadgets.cpp; before the next, whose vehicle its shield covers
 std::unique_ptr<GamePart> makeCarCombatPart();  // car_combat.cpp
 std::unique_ptr<GamePart> makeTowerPart();      // tower.cpp
 std::unique_ptr<GamePart> makeCardPart();    // town/card_part.cpp
@@ -122,6 +126,11 @@ std::unique_ptr<GamePart> makeCasingPart();      // casing_part.cpp
 std::unique_ptr<GamePart> makeFlarePart();       // flare_part.cpp
 std::unique_ptr<GamePart> makeFirePart();        // fire_part.cpp
 std::unique_ptr<GamePart> makeDrivenPart();      // driven_part.cpp
+std::unique_ptr<GamePart> makeJumpPart();        // jump_part.cpp
+std::unique_ptr<GamePart> makeDeedsPart();       // deeds.cpp
+std::unique_ptr<GamePart> makeHintPart();        // hints.cpp
+std::unique_ptr<GamePart> makeDriveMusicPart();  // drive_music.cpp; after all that may have music
+std::unique_ptr<GamePart> makeVideoPart();       // video_part.cpp
 std::unique_ptr<GamePart> makeStanleyPart();    // stanley_part.cpp
 std::unique_ptr<GamePart> makeRacePart();       // race/race_part.cpp
 std::unique_ptr<GamePart> makePaddockPart();    // race/paddock_part.cpp

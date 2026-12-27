@@ -5,6 +5,7 @@
 #include <fstream>
 
 #include "engine/core/touch_input.h"
+#include "engine/game/app/first_start.h"
 #include "engine/game/app/area_map.h"
 #include "engine/game/app/haptics.h"
 #include "engine/game/app/loading.h"
@@ -205,7 +206,59 @@ TEST(a_level_tells_of_jobs_belongings_and_places) {
     CHECK(playedFor(3725) == "1:02 played" && playedFor(-5) == "0:00 played" && playedFor(NAN) == "0:00 played");
 }
 
+// ---- Before there is a game.
+
+TEST(the_offer_to_copy_tells_what_it_takes) {
+    CopyFacts f;
+    f.all = 14'500'000'000, f.first = 9'200'000'000, f.room = 60'000'000'000, f.bytesPerSecond = 35e6, f.storyIsFirst = true;
+    CopyOffer o = copyOffer(f);
+    CHECK(o.everything && o.first && o.firstIsBest);
+    CHECK(o.body.find("9.2 GB, about 5 minutes") != std::string::npos && o.body.find("14.5 GB, about 7 minutes") != std::string::npos && o.body.find("60.0 GB") != std::string::npos);
+    f.storyIsFirst = false;
+    CHECK(!copyOffer(f).firstIsBest);
+    // Room for the first part only.
+    f.room = 10'000'000'000;
+    o = copyOffer(f);
+    CHECK(!o.everything && o.first && o.firstIsBest && o.body.find("not enough room for everything") != std::string::npos);
+    // For nothing at all: how much has to go.
+    f.room = 4'000'000'000;
+    o = copyOffer(f);
+    CHECK(!o.everything && !o.first && o.title == "Not enough free space" && o.body.find("5.5 GB more room") != std::string::npos);
+    // After the first part.
+    f.first = 0, f.all = 5'300'000'000, f.room = 60'000'000'000, f.bytesPerSecond = 0, f.voices = false;
+    f.missing.assign(11, "virtualtextures/a.pages");
+    o = copyOffer(f);
+    CHECK(o.everything && !o.first && !o.firstIsBest && o.body.find("The rest of the game: 5.3 GB.") != std::string::npos);
+    CHECK(o.body.find("depends on") != std::string::npos && o.body.find("English") != std::string::npos && o.body.find("and 3 more") != std::string::npos);
+    f.all = 0;
+    o = copyOffer(f);
+    CHECK(!o.everything && !o.first && o.title == "Everything is there already");
+}
+
+TEST(sizes_and_times_are_said_roughly) {
+    CHECK(sizeText(0) == "1 MB" && sizeText(34'800'000) == "35 MB" && sizeText(1'208'000'000) == "1.2 GB");
+    CHECK(roughTime(5) == "less than a minute" && roughTime(59) == "about a minute" && roughTime(61) == "about 2 minutes" && roughTime(23 * 60) == "about 25 minutes");
+    CHECK(roughTime(3600) == "about an hour" && roughTime(95 * 60) == "about 1½ hours" && roughTime(3 * 3600) == "about 3 hours" && roughTime(1e12) == "several days" && roughTime(NAN) == "several days");
+    CHECK(copyFailedText("a cannot be read to its end").find("still connected") != std::string::npos);
+    CHECK(copyFailedText("a cannot be written; is the disk full?").find("free space") != std::string::npos);
+    CHECK(addFilesText("iPad").find("On My iPad") != std::string::npos);
+}
+
 // ---- The menu.
+
+TEST(what_was_not_copied_can_be_copied_later) {
+    Menu m;
+    MenuFacts f = playing();
+    m.open(f, {});
+    for (const MenuRow& r : m.rows()) CHECK(r.title != "Copy more of the game");
+    f.placesMissing = 12;
+    m.update(f);
+    CHECK(m.rows()[size_t(find(m, "Copy more of the game"))].detail.find("12 places are") == 0);
+    CHECK(press(m, "Copy more of the game").kind == Do::CopyMore);
+    f.canSave = false;  // what was played since the last save would be gone
+    m.update(f);
+    for (const MenuRow& r : m.rows()) CHECK(r.title != "Copy more of the game");
+}
 
 TEST(menu_resumes_and_goes_back) {
     Menu m;
@@ -351,12 +404,29 @@ TEST(a_display_that_can_do_more_offers_more) {
     CHECK(m.rows()[0].value == "120");
 }
 
+TEST(the_version_is_at_the_top_of_the_help) {
+    Menu m;
+    MenuFacts f = playing();
+    m.open(f, {}, MenuPage::Help);
+    CHECK(m.rows()[0].command.kind != Do::CopyVersion);
+    f.version = "Version 0.1 (431), 27 Dec 2026, 3a4a8de";
+    m.open(f, {}, MenuPage::Help);
+    CHECK(m.rows()[0].title == f.version && m.rows()[0].detail == "Tap to copy");
+    CHECK(press(m, f.version).kind == Do::CopyVersion && m.page() == MenuPage::Help);
+    f.copied = true;
+    m.update(f);
+    CHECK(m.rows()[0].detail == "Copied");
+}
+
 TEST(everything_can_be_reached_with_a_controller) {
     // From every page, by the direction keys alone, each row gets the focus.
     for (const MenuPage page : {MenuPage::Game, MenuPage::Jobs, MenuPage::Map, MenuPage::Things, MenuPage::Settings, MenuPage::Controls, MenuPage::Sound, MenuPage::Picture, MenuPage::Difficulty,
-                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::Help}) {
+                                MenuPage::Slots, MenuPage::Slot, MenuPage::NewGame, MenuPage::NewDifficulty, MenuPage::Levels, MenuPage::Help, MenuPage::Credits, MenuPage::Achievements}) {
         Menu m;
-        m.open(playing(), {}, page);
+        MenuFacts f = playing();
+        f.feats = {{"First", "Do it", 1, 1, true}, {"Second", "Do it ten times", 4, 10, false}};
+        f.credits = {{"Made by", ""}, {"Work", "Somebody\nAnother"}, {"Thanks", "All"}};
+        m.open(f, {}, page);
         CHECK(m.page() == page && !m.title().empty());
         for (size_t i = 0; i < m.rows().size(); ++i) m.key(MenuKey::Up);
         std::set<int> seen{m.focus()};
@@ -383,6 +453,23 @@ TEST(things_and_levels_are_picked) {
     c = press(m, "Level 7");
     CHECK(c.kind == Do::Level && c.number == 7);
     CHECK(press(m, "Test level (built in)").kind == Do::TestLevel);
+}
+
+TEST(the_player_picks_the_job_that_the_arrow_leads_to) {
+    using State = JournalJob::State;
+    MenuFacts f = playing();
+    f.journal.jobs = {{"Main", "", State::Open, "jobs/main", true}, {"Aside", "", State::HandIn, "jobs/aside"}, {"Silent", "", State::Open}, {"Over", "", State::Done, "jobs/over"}};
+    Menu m;
+    m.open(f, {}, MenuPage::Jobs);
+    MenuCommand c = press(m, "Aside");
+    CHECK(c.kind == Do::FollowJob && c.item == "jobs/aside");
+    CHECK(press(m, "Silent").kind == Do::None && press(m, "Over").kind == Do::None);
+    // Once more, and it is left to the story again.
+    f.journal.jobs[0].followed = false, f.journal.jobs[1].followed = f.journal.jobs[1].picked = true;
+    m.update(f);
+    for (const MenuRow& r : m.rows()) CHECK(r.on == (r.title == "Aside" || r.title == "Over"));
+    c = press(m, "Aside");
+    CHECK(c.kind == Do::FollowJob && c.item.empty());
 }
 
 TEST(the_menu_fits_the_screens) {
@@ -496,6 +583,10 @@ TEST(touch_buttons_fit_for_both_hands) {
                         if (shownTogether(TouchButton(i), TouchButton(k))) CHECK(length(s.middle - l.button[k].middle) > (s.size + l.button[k].size) / 2);
                 }
                 CHECK((l.stick.x < a.width / 2) != left);
+                // What is written at the lower edge has room, and nothing lies over it.
+                CHECK(l.textTo - l.textFrom > (a.width < 600 ? 100 : 150));
+                for (const TouchLayout::Spot& s : l.button)
+                    CHECK(s.middle.y + s.size / 2 <= a.height - a.bottom - 80 || s.middle.x + s.size / 2 <= l.textFrom || s.middle.x - s.size / 2 >= l.textTo);
             }
     // On the phone that is played on, the usual size is as it always was.
     const TouchLayout l = layTouch({956, 440, 62, 0, 62, 21}, 1, false, 60);

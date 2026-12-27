@@ -62,7 +62,7 @@ const Look kLooks[kCount] = {
     float _size;
     BOOL _left;
     float _shownScale;
-    std::string _gadget;
+    std::string _gadget, _throwable;
     BOOL _boostInFront;  // where the trigger is otherwise: a vehicle without weapons
 }
 
@@ -118,6 +118,7 @@ const Look kLooks[kCount] = {
         [_buttons[i] setImage:[UIImage systemImageNamed:@(kLooks[i].symbol) withConfiguration:size] forState:UIControlStateNormal];
     }
     _shownScale = l.scale;
+    _textFrom = l.textFrom, _textTo = l.textTo;
 }
 
 - (UIView*)hitTest:(CGPoint)point withEvent:(UIEvent*)event {
@@ -212,6 +213,7 @@ const Look kLooks[kCount] = {
 - (void)show:(const HudState&)hud {
     // It says what it is about to use.
     if (hud.gadgets > 0 && hud.gadget != _gadget) _gadget = hud.gadget, _buttons[Gadget].accessibilityLabel = [@"Use " stringByAppendingString:@(_gadget.c_str()) ?: @""];
+    if (hud.throwables > 0 && hud.throwable != _throwable) _throwable = hud.throwable, _buttons[Throw].accessibilityLabel = [(hud.driving ? @"Use " : @"Throw ") stringByAppendingString:@(_throwable.c_str()) ?: @""];
     // While he steers a bomb car there is only the trigger, which sets it off.
     const bool foot = !hud.rise.on && !hud.driving && !hud.offer && !hud.film && !hud.remote, gun = foot && !hud.fists;
     const bool drives = hud.driving && !hud.offer && !hud.film, armed = drives && hud.vehicleWeapons > 0;
@@ -223,8 +225,8 @@ const Look kLooks[kCount] = {
     shown[Use] = !hud.offer && !hud.rise.on && !hud.prompt.empty();
     shown[Heal] = drives ? hud.repairs > 0 && hud.vehicleHealth < hud.vehicleMaxHealth : foot && hud.bandages > 0 && hud.health < hud.maxHealth;
     shown[Weapon] = drives ? hud.vehicleWeapons > 1 : foot && hud.weapons > 1;
-    shown[Throw] = foot && hud.throwables > 0;
-    shown[NextThrow] = foot && hud.throwableKinds > 1;
+    shown[Throw] = (foot || drives) && hud.throwables > 0;
+    shown[NextThrow] = (foot || drives) && hud.throwableKinds > 1;
     shown[Ammo] = gun && hud.ammoKinds > 1;
     shown[Scope] = gun && hud.scope && hud.scopeLevels > 1;
     shown[Gadget] = foot && hud.gadgets > 0;

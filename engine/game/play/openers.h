@@ -22,16 +22,22 @@ public:
     void read(std::string_view script);
     // Of those equally far from the door, the one nearest to `from`; kNoEntity if there is none.
     EntityId find(World& world, const Entity& door, Vec3 from, const std::set<EntityId>& except = {}) const;
+    bool scripted(const std::string& name) const { return functions_.count(lowerName(name)) != 0; }  // that the script opens it at all
+    // The triggers whose own function of the script opens it, also those that still wait for something else to wake them.
+    std::vector<EntityId> callers(const World& world, const Entity& door) const;
     // An energy core that has power and that shots can take it from.
     static bool isLiveCore(World& world, const Entity& e);
     static bool isTarget(World& world, const Entity& e);
-    static bool isShot(World& world, const Entity& e) { return isLiveCore(world, e) || isTarget(world, e); }
+    static bool isBomb(World& world, const Entity& e);  // a gas cylinder, say, that is still whole
+    static bool isShot(World& world, const Entity& e) { return isLiveCore(world, e) || isTarget(world, e) || isBomb(world, e); }
     static bool shot(const Entity& e);  // breaking it sets something off
     static bool taken(const Entity& e);  // or to take it does
     // What bars the way until somebody turns this switch, a valve of a flame for one; null if there is no such thing.
     static const Entity* gateOf(World& world, const Entity& turned);
 
     const std::map<std::string, std::vector<std::string>>& functions() const { return functions_; }  // by what they open
+    // Whether a script moves it: by its name, or as a part of another thing that has a script.
+    bool scripted(World& world, const Entity& e) const;
     // The objects of the script, in lower case, that go up when they are set off and down the next time, and how far.
     const std::map<std::string, float>& lifts() const { return lifts_; }
 

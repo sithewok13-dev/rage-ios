@@ -26,6 +26,10 @@ public:
     // A place to walk to from where `thing` can be hit, somewhat away from it. Moves `thing` up to what is seen of it.
     bool sightOf(Vec3& thing, Vec3& from);
     GameInput shootAt(Vec3 thing, Vec3 from);
+    int left(const Inventory::Weapon& w) const;  // rounds
+    bool armed() const;               // with rounds for anything carried
+    bool rounds(const std::vector<Vec3>& except, Vec3& at);  // that lie about for a weapon carried, and can be walked to
+    bool lies(Vec3 at) const;         // still, something to take
     // Only defends itself.
     GameInput stay() { return toward(game_.playerFeet()); }
     // Stays where it is and shoots at the enemies that can be seen, however far, through the sights of the weapon.
@@ -61,8 +65,10 @@ private:
     bool gathers(Vec3& at);
     void follow(GameInput& in, Vec3 goal);
     void watchProgress();
+    bool breaks(GameInput& in, Vec3 to);  // boards in the way there
     void startAround();
     void goAround(GameInput& in);
+    void duck(GameInput& in, Vec3 to) const;  // under what is low on the way there
     // Live barriers, fire and the like.
     std::vector<Aabb> dangers() const;
     void keepOut(GameInput& in, const std::vector<Aabb>& of) const;
@@ -77,6 +83,7 @@ private:
     size_t next_ = 0;
     Vec3 pathGoal_, lastFeet_;
     float repath_ = 0, watching_ = 0, trigger_ = 0, stuck_ = 0, strafe_ = 1, strafeFor_ = 0;
+    float barred_ = 0;  // how long there has been something in the line of a shot
     float change_ = 0;
     bool hiding_ = false;
     Vec3 hideAt_;
@@ -89,6 +96,7 @@ private:
     float around_ = 0, sideways_ = 0, side_ = 1, yaw_ = 0;
     float vain_ = 0, closer_ = 0;
     int tries_ = 0;
+    float boards_ = 0;  // for so long it goes on breaking them
     bool noWay_ = false;
     EntityId floor_ = kNoEntity;
     float floorAt_ = 0;

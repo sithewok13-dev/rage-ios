@@ -24,6 +24,7 @@
 #include <atomic>
 
 #include "engine/core/camera.h"
+#include "engine/game/app/first_start.h"
 #include "engine/game/app/menu_facts.h"
 #include "engine/game/race/race_part.h"
 #include "engine/render/effects.h"
@@ -118,6 +119,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     app::PadKeys _padKeys;   // in the menu and on the panel
     int _slot;               // of the campaign that is played, or was last
     std::array<std::string, app::Settings::kDifficulties> _difficultyNames;
+    int _placesMissing;         // levels whose file is not on this device
     std::string _storyProblem;  // why the campaign cannot be played from the start
     std::string _mapOf;      // the level that _areaMap is of, or will be
     app::AreaMap _areaMap;   // without its pixels, which are in the image
@@ -158,6 +160,7 @@ UIImage* imageOf(const app::AreaMap& map) {
 
     // Automation, driven by launch arguments; see apple/README.md.
     BOOL _writeStatus, _wantCapture, _hudPreview, _effects, _onGlass;
+    BOOL _copied;  // the version, a moment ago
     double _autoWalk;
 }
 
@@ -265,6 +268,12 @@ UIImage* imageOf(const app::AreaMap& map) {
         if ([scene isEqualToString:@"drive"]) {
             _preview.driving = _preview.stuck = true, _preview.speed = 64, _preview.boost = 0.5f, _preview.vehicleHealth = 1340, _preview.vehicleMaxHealth = 2000, _preview.vehicleWeapons = 2, _preview.vehicleAmmo = 640, _preview.vehicleWeapon = "Minigun Ammo", _preview.repairs = 1, _preview.prompt = "Get out";
             _preview.title.clear(), _preview.text.clear();
+            _preview.hintTouch = "Press the boost button to boost.", _preview.hintPad = "Press A to boost.";
+        } else if ([scene isEqualToString:@"hint"]) {
+            // On foot. A message would have the picture to itself.
+            _preview.title.clear(), _preview.text.clear();
+            _preview.hintTitle = "Name of a hint", _preview.hintTouch = "The longest of the hints takes about as many words as this one: hold the button with the crosshair to aim, and press the trigger to fire what is in the hands.";
+            _preview.hintPad = _preview.hintTouch;
         } else if ([scene isEqualToString:@"offer"]) {
             _preview.offer = true, _preview.offerTitle = "Name of the job", _preview.offerGiver = "Somebody";
             _preview.offerText = "What there is to do, in a few sentences, and what it is good for. It can be longer than one line, and then it goes on in the next.";
@@ -504,10 +513,12 @@ static NSString* onePassVersion() {
 }
 
 - (void)applySettings {
-    _controls.leftHanded = _settings.leftHanded;
-    [_gameButtons setSize:_settings.buttonSize leftHanded:_settings.leftHanded];
-    [NSLayoutConstraint deactivateConstraints:_settings.leftHanded ? _actionsRight : _actionsLeft];
-    [NSLayoutConstraint activateConstraints:_settings.leftHanded ? _actionsLeft : _actionsRight];
+    NSUserDefaults* args = NSUserDefaults.standardUserDefaults;
+    const BOOL left = _settings.leftHanded || ([args boolForKey:@"RageHudPreview"] && [args boolForKey:@"RageLeftHanded"]);
+    _controls.leftHanded = _gameHud.leftHanded = left;
+    [_gameButtons setSize:_settings.buttonSize leftHanded:left];
+    [NSLayoutConstraint deactivateConstraints:left ? _actionsRight : _actionsLeft];
+    [NSLayoutConstraint activateConstraints:left ? _actionsLeft : _actionsRight];
     if (_level && _level->play) _level->play->apply(_settings);
     if (_renderer) _renderer->useTwoPasses(_settings.twoPasses);
     [self updateFrameRate];
@@ -610,6 +621,9 @@ static NSString* onePassVersion() {
             }
         }
         std::string storyProblem;
+        int placesMissing = 0;
+        if (campaign)
+            for (const LevelRegistry::Entry& e : levels) placesMissing += e.info.id.compare(0, 3, "sp:") == 0 && !campaign->missingFor(e.info.id).empty();
         std::array<std::string, app::Settings::kDifficulties> names;
         if (campaign) {
             const std::string missing = campaign->missingFor(campaign->map());
@@ -622,6 +636,7 @@ static NSString* onePassVersion() {
             self->_levels = levels;
             self->_campaign = campaign;  // a level that is still there keeps its own
             self->_storyProblem = storyProblem;
+            self->_placesMissing = placesMissing;
             self->_difficultyNames = names;
             if (self->_loading || self->_copying || !self->_panelBlocksPlay) return;
             [self showFolderPanel:str(note)];
@@ -672,10 +687,10 @@ static NSString* onePassVersion() {
     [self checkFolder];
 }
 
-static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@"%.1f GB", double(bytes) / 1e9]; }
-
 // How much it is, and whether to.
 - (void)offerCopy:(GameImport*)copy {
+    // From the menu of a level that is played.
+    if (_level && _level->campaign && _level->play && _level->play->game().canLeave()) [self save], [self finishSaving];
     _panelBlocksPlay = _copying = YES;
     __weak GameViewController* weak = self;
     [self showPanel:@"Looking at the folder" body:@"One moment."];
@@ -693,14 +708,22 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
                 return;
             }
             runlog::line("Copying the game: %.1f MB for all, %.1f MB for the first part, %.0f MB free", double(copy.all) / 1e6, double(copy.first) / 1e6, double(copy.room) / 1e6);
-            [me showPanel:@"Copy your game?"
-                     body:[NSString stringWithFormat:@"All levels take %@. The first part of the story takes %@; the rest can follow later. "
-                                                     @"%@ are free on this device.\n\nKeep the app open meanwhile. If it is interrupted, it goes on "
-                                                     @"where it stopped. Nothing is changed in the folder you chose.",
-                                                     gigabytes(copy.all), gigabytes(copy.first), gigabytes(copy.room)]];
-            if (copy.missing) [me->_panel appendBody:[@"\n\nThese files are missing in the folder, and their levels cannot be played:\n" stringByAppendingString:copy.missing]];
-            [me->_panel addButton:@"Copy everything" primary:YES action:^{ [weak startCopy:copy first:NO]; }];
-            [me->_panel addButton:@"Only the first part" primary:NO action:^{ [weak startCopy:copy first:YES]; }];
+            app::CopyFacts facts;
+            facts.all = copy.all, facts.first = copy.first, facts.room = copy.room, facts.bytesPerSecond = copy.speed, facts.voices = copy.voices;
+            facts.storyIsFirst = !game::Campaign::finished("game/wasteland2/wasteland2");
+            for (NSString* f in copy.missing) facts.missing.push_back(f.UTF8String);
+            const app::CopyOffer offer = app::copyOffer(facts);
+            [me showPanel:str(offer.title) body:str(offer.body)];
+            if (copy.all == 0) {
+                [GameImport forget];
+                [me->_panel addButton:@"OK" primary:YES action:^{ [weak checkFolder]; }];
+                return;
+            }
+            const auto first = ^{ [me->_panel addButton:@"Only the first part" primary:offer.firstIsBest action:^{ [weak startCopy:copy first:YES]; }]; };
+            if (offer.firstIsBest) first();
+            if (offer.everything) [me->_panel addButton:copy.first ? @"Copy everything" : @"Copy the rest" primary:!offer.firstIsBest action:^{ [weak startCopy:copy first:NO]; }];
+            if (offer.first && !offer.firstIsBest) first();
+            if (!offer.everything && !offer.first) [me->_panel addButton:@"Look again" primary:YES action:^{ [weak offerCopy:copy]; }];
             [me->_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
         });
     });
@@ -721,9 +744,9 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
             const CFTimeInterval now = CACurrentMediaTime();
             if (now - told < 0.5) return !*stop;
             told = now;
-            NSMutableString* body = [NSMutableString stringWithFormat:@"%.0f %%, %@ of %@.", 100 * double(done) / double(std::max<uint64_t>(of, 1)), gigabytes(done), gigabytes(of)];
+            NSMutableString* body = [NSMutableString stringWithFormat:@"%.0f %%, %@ of %@.", 100 * double(done) / double(std::max<uint64_t>(of, 1)), str(app::sizeText(done)), str(app::sizeText(of))];
             // As fast as so far. At the start that says nothing yet.
-            if (now - begun > 10 && done) [body appendFormat:@" About %.0f minutes more.", std::ceil(double(of - done) / double(done) * (now - begun) / 60)];
+            if (now - begun > 10 && done) [body appendFormat:@" It takes %s more.", app::roughTime(double(of - done) / double(done) * (now - begun)).c_str()];
             [body appendString:@"\n\nKeep the app open."];
             dispatch_async(dispatch_get_main_queue(), ^{
                 GameViewController* me = weak;
@@ -738,15 +761,26 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
             me->_copying = NO;
             runlog::line("Copying the game: %s after %.0f s", problem ? problem.UTF8String : "complete", CACurrentMediaTime() - begun);
             if (!problem || stopped) return [me checkFolder];
-            [me showPanel:@"The game could not be copied" body:problem];
+            [me showPanel:@"The copy broke off" body:str(app::copyFailedText(problem.UTF8String))];
             [me->_panel addButton:@"Try again" primary:YES action:^{ [weak offerCopy:copy]; }];
             [me->_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
         });
     });
 }
 
+// The story leads to a place that was not copied.
+- (void)showNotHere:(const std::string&)file {
+    __weak GameViewController* weak = self;
+    [self showPanel:@"This place is not here yet"
+               body:[NSString stringWithFormat:@"Choose the game's folder again to copy it. Your game is saved and goes on afterwards.\n\nIts file is %s.", file.c_str()]];
+    [_panel addButton:@"Choose the game's folder" primary:YES action:^{ [weak chooseGameFolder]; }];
+    [_panel addButton:@"Menu" primary:NO action:^{ [weak checkFolder]; }];
+}
+
 - (void)showFolderPanel:(NSString*)note {
     __weak GameViewController* weak = self;
+    // For the check in the simulator. The folder is looked at more than once at the start.
+    if (NSString* file = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestNotHere"]) return [self showNotHere:file.UTF8String];
     BOOL readable = !_levels.empty();
     if (!_copyLater)
         if (GameImport* copy = [GameImport unfinished]) {
@@ -771,13 +805,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
     }
     if (!_gameFolder) {
         [self showPanel:@"Add your game files"
-                   body:@"This app shows levels from your own copy of RAGE. It does not come with any.\n\n"
-                        @"If the game's install folder is on a drive or in a shared folder that the Files app shows, choose it "
-                        @"here. Only what is needed is copied.\n\n"
-                        @"Or put it on this device by hand, for example by cable or AirDrop: in the Files app, open "
-                        @"On My iPhone, then Rage, and put the folder there with the name “Rage”. It should contain a folder called "
-                        @"“base”. Zips named “rage-…” can go there as they are. Then come back here.\n\n"
-                        @"Until then you can walk around a built-in test level."];
+                   body:str(app::addFilesText(UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? "iPad" : "iPhone"))];
     } else {
         NSString* why = note.length ? note
                         : _registry->hasReaders()
@@ -847,6 +875,12 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         f.mission = true, f.place = "Name of the level";
         f.journal.next = _preview.objective;
         f.journal.jobs = {{"Name of a job", "What there is to do, in a few sentences, and what it is good for.", app::JournalJob::State::Open}, {"Another one", "It is over.", app::JournalJob::State::Done}};
+        for (int i = 0; i < 12; ++i) {
+            const bool counts = i % 3 != 0;
+            f.feats.push_back({counts ? "An achievement with a long name" : "A short one", "What there is to do for it, about as long as the longest of the game are", i * 7, 100, i < 4});
+            if (!counts) f.feats.back().have = 0, f.feats.back().need = 1;
+        }
+        f.credits = {{"A part of the work", ""}, {"What somebody did there", "First Name Lastname"}, {"Something else, with a long title", "Another Name With Many Parts"}, {"One more", "Somebody"}};
         f.things = {{"weapon/one", "Pistol", "", "Weapons", true, false}, {"weapon/two", "Shotgun", "", "Weapons", false, false}, {"throwable/one", "Grenades", "3", "To throw", false, false}};
     }
     f.slot = _slot;
@@ -868,7 +902,9 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
     for (size_t i = 0; i < f.difficulties.size(); ++i)
         if (!_difficultyNames[i].empty()) f.difficulties[i] = _difficultyNames[i];
     for (const auto& e : _levels) f.levels.push_back(e.info.title);
+    f.placesMissing = _placesMissing;
     f.measurements = Diagnostics.overlay;
+    f.version = Diagnostics.version.UTF8String, f.copied = _copied;
     if (UIScreen* screen = self.view.window.windowScene.screen) f.displayRate = int(screen.maximumFramesPerSecond);
     f.controller = [self gamepad] != nil;
     if (!f.playing && [Diagnostics endedBadly]) f.notice = [@"The app ended unexpectedly last time. " stringByAppendingString:[Diagnostics lastEnd] ?: @""].UTF8String;
@@ -880,6 +916,11 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
     if (_menuView.hidden) return;
     _menuView.menu.update([self facts]);
     [_menuView refresh];
+}
+
+- (void)forgetCopy {
+    _copied = NO;
+    [self refreshMenu];
 }
 
 // What the menu asks for. It has already moved on by itself.
@@ -911,6 +952,10 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
     case Do::UseThing:
         [self useThing:c.item];
         return [self hidePanel];
+    case Do::FollowJob:
+        if ([self mission])
+            if (game::Story* story = _level->play->game().story()) story->follow(c.item);
+        return [self hidePanel];
     case Do::Workbench:
         [self hidePanel];
         if ([self mission]) _level->play->game().openWorkbench();
@@ -927,6 +972,13 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         [self updateHud];
         return [self refreshMenu];
     case Do::CheckFiles: return [self checkFolder];
+    case Do::CopyMore: return [self chooseGameFolder];
+    case Do::CopyVersion:
+        UIPasteboard.generalPasteboard.string = Diagnostics.version;
+        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(forgetCopy) object:nil];
+        [self performSelector:@selector(forgetCopy) withObject:nil afterDelay:2];
+        _copied = YES;
+        return [self refreshMenu];
     }
 }
 
@@ -1085,11 +1137,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
     __weak GameViewController* weak = self;
     if (!missing.empty()) {
         runlog::line("Missing for \"%s\": %s", _campaign->map().c_str(), missing.c_str());
-        [self showPanel:@"A file is missing" body:str(game::Campaign::missingText(missing))];
-        [_panel addButton:@"Choose the game's folder" primary:NO action:^{ [weak chooseGameFolder]; }];
-        [_panel addButton:@"Choose a level" primary:NO action:^{ [weak openMenuAt:app::MenuPage::Levels]; }];
-        [_panel addButton:@"Check again" primary:YES action:^{ [weak checkFolder]; }];
-        return;
+        return [self showNotHere:missing];
     }
     for (const LevelRegistry::Entry& e : _levels) {
         if (e.info.id != _campaign->level()) continue;
@@ -1150,8 +1198,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
     runlog::line("Missing files:%s", list.c_str());
     __weak GameViewController* weak = self;
     [self showPanel:@"Some files are missing"
-               body:[@"Parts of this level are drawn in a plain colour without these files. To see them as they are, copy them from the game's folder "
-                     @"to the same place in the Rage folder here.\n" stringByAppendingString:str(list)]];
+               body:[@"Parts of this place are drawn in a plain colour without these files. To see them as they are, choose “Copy more of the game” in the menu.\n" stringByAppendingString:str(list)]];
     [_panel addButton:@"Play" primary:YES action:^{ [weak hidePanel]; }];
 }
 
@@ -1408,6 +1455,8 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
             in.recover |= pad.dpad.up.isPressed;
             in.fire |= pad.rightShoulder.isPressed;
             in.nextWeapon |= pad.leftShoulder.isPressed;
+            in.throwItem |= pad.dpad.left.isPressed || pad.rightThumbstickButton.isPressed;
+            in.nextThrowable |= pad.dpad.right.isPressed;
             in.heal |= pad.dpad.down.isPressed;
         } else {
             in.fire |= pad.rightTrigger.value > 0.4f;
@@ -1606,10 +1655,12 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         } else {
             _haptics.reset();
         }
+        if (!_settings.hints) hud.hintTitle.clear(), hud.hintTouch.clear(), hud.hintPad.clear();
         if (!_settings.subtitles) hud.subtitle.clear(), hud.speaker.clear();
         cam.view = game::viewMatrix(v);
         cam.eye = v.eye, cam.fovY = v.fovY, cam.nearPlane = _level->tuning.nearPlane;
         moving = &play.frame();
+        [_gameHud keepBetween:_gameButtons.hidden ? 0 : _gameButtons.textFrom and:_gameButtons.hidden ? 0 : _gameButtons.textTo];
         [_gameHud show:hud fovY:v.fovY];
         [_gameButtons show:hud];
         _scoped = hud.scope;
@@ -1628,6 +1679,7 @@ static NSString* gigabytes(uint64_t bytes) { return [NSString stringWithFormat:@
         _camera.update(dt, in, &_level->collision);
         cam.nearPlane = _level->tuning.nearPlane;
         if (_hudPreview) {
+            [_gameHud keepBetween:_gameButtons.hidden ? 0 : _gameButtons.textFrom and:_gameButtons.hidden ? 0 : _gameButtons.textTo];
             [_gameHud show:_preview fovY:cam.fovY];
             [_gameButtons show:_preview];
         }

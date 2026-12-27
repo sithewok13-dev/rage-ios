@@ -50,3 +50,34 @@ TEST(the_end_comes_without_its_films_too) {
     r.run(15);
     CHECK(r.game->hud().fade == 1 && !r.game->finished());
 }
+
+TEST(the_names_roll_by_at_the_end) {
+    Rig r;
+    r.files["credits/credits"] = "{ edit = { creditList = { num = 6; item[0] = { entryType = \"CREDIT_HEADING\"; localizedStr = \"#str_none\"; entry0 = \"A TEAM\"; }"
+        " item[2] = { entryType = \"CREDIT_DOUBLE\"; entry0 = \"One\"; entry1 = \"Two\"; } item[4] = { entryType = \"CREDIT_IMAGE\"; } item[-3] = { entry0 = \"No\"; } } } }";
+    CHECK(r.start(kEnd));
+    r.game->world().activateByName("done", kNoEntity);
+    r.game->world().activateByName("menu", kNoEntity);
+    r.run(0.1);
+    Screen* s = r.game->screen();
+    CHECK(s && s->moving() && s->pauses() && r.game->music() == "music/credits");
+    const auto at = [&](const char* id) {
+        const Page p = r.game->screen()->page({800, 400});
+        const Widget* w = p.find(id);
+        return w ? w->at.y : -1000.0f;
+    };
+    CHECK(at("end") > 0 && at("a0") > at("end") && at("b2") == at("a2") && at("a2") > at("a0") && at("a4") == -1000);
+    const float before = at("a0");
+    r.run(5);
+    CHECK(at("a0") < before && at("end") < at("a0"));
+    // To the end it closes by itself; a press does it earlier.
+    r.run(12);
+    CHECK(r.game->finished() && !r.game->screen());
+    CHECK(r.start(kEnd));
+    r.game->world().activateByName("done", kNoEntity);
+    r.game->world().activateByName("menu", kNoEntity);
+    r.run(0.1);
+    r.game->screen()->page({800, 400}), r.game->screen()->press("leave");
+    r.run(0.1);
+    CHECK(r.game->finished());
+}

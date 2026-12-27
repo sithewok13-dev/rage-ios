@@ -48,6 +48,14 @@
         }
 }
 
+// Nothing that can be pressed is under it.
+- (void)checkClear:(XCUIElement*)box {
+    const CGRect r = box.frame;
+    for (XCUIElement* b in _app.buttons.allElementsBoundByIndex)
+        XCTAssertFalse(CGRectIntersectsRect(r, b.frame), @"%@ is over the button %@", box.label, b.label);
+    XCTAssertTrue(CGRectContainsRect(_app.windows.firstMatch.frame, r));
+}
+
 - (void)dragFrom:(CGVector)a to:(CGVector)b hold:(NSTimeInterval)hold {
     [[_app coordinateWithNormalizedOffset:a] pressForDuration:0.05
                                          thenDragToCoordinate:[_app coordinateWithNormalizedOffset:b]
@@ -168,9 +176,9 @@
     XCTAssertTrue([fire waitForExistenceWithTimeout:60]);
     XCTAssertTrue(_app.staticTexts[@"What the mission asks for"].exists);
     XCTAssertFalse(_app.buttons[@"Fly"].exists);
-    for (NSString* name in @[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Pause", @"Next weapon", @"Throw", @"Next throwable", @"Next ammunition", @"Strike" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
+    for (NSString* name in @[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Pause", @"Next weapon", @"Throw Grenades", @"Next throwable", @"Next ammunition", @"Strike" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
     [self screenshot:@"mission-controls"];
-    [self checkApart:@[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Next weapon", @"Throw", @"Next throwable", @"Next ammunition", @"Strike" ]];
+    [self checkApart:@[ @"Fire", @"Aim", @"Reload", @"Jump", @"Crouch", @"Use", @"Heal", @"Next weapon", @"Throw Grenades", @"Next throwable", @"Next ammunition", @"Strike" ]];
 
     // Firing, and looking around with the finger that fires.
     [fire tap];
@@ -209,7 +217,7 @@
     [_app.buttons[@"Heal"] tap];
     [self status];
     XCTAssertFalse(_app.buttons[@"Heal"].exists);
-    for (NSString* name in @[ @"Next weapon", @"Throw", @"Strike" ]) [_app.buttons[name] tap];
+    for (NSString* name in @[ @"Next weapon", @"Throw Grenades", @"Strike" ]) [_app.buttons[name] tap];
     s = [self status];
     for (int i = 0; i < 3; ++i) XCTAssertEqual([s[@"more"][i] intValue], 1);
     XCTAssertFalse(_app.buttons[@"Boost"].exists || _app.buttons[@"Accept"].exists);
@@ -227,17 +235,76 @@
 - (void)testDrivingControls {
     [self launch:@[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageHudScene", @"drive" ]];
     XCTAssertTrue([_app.buttons[@"Boost"] waitForExistenceWithTimeout:60]);
-    for (NSString* name in @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Heal" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
+    for (NSString* name in @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Heal", @"Use Grenades", @"Next throwable" ]) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
     XCTAssertFalse(_app.buttons[@"Aim"].exists || _app.buttons[@"Reload"].exists);
     XCTAssertTrue(_app.staticTexts[@"64 km/h"].exists && _app.staticTexts[@"340 m"].exists);
+    XCTAssertEqualObjects(_app.staticTexts[@"hint"].label, @"Press the boost button to boost.");
     [self screenshot:@"driving-controls"];
-    [self checkApart:@[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Heal" ]];
+    [self checkApart:@[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Heal", @"Use Grenades", @"Next throwable" ]];
     [_app.buttons[@"Boost"] pressForDuration:0.4];
     [_app.buttons[@"Handbrake"] tap];
     NSDictionary* s = [self status];
     XCTAssertEqual([s[@"more"][3] intValue], 1);
     XCTAssertEqual([s[@"more"][4] intValue], 1);
     XCTAssertEqual([s[@"taps"][0] intValue], 0);
+}
+
+// Pictures of what is tight on a small screen and lost on a large one. The workflow runs it on several devices.
+- (void)testLooksOnThisDevice {
+    NSArray* const driving = @[ @"Boost", @"Handbrake", @"Back on the wheels", @"Use", @"Fire", @"Next weapon", @"Heal", @"Use Grenades", @"Next throwable" ];
+    // The right hand last, for what follows.
+    for (NSString* left in @[ @"YES", @"NO" ]) {
+        NSArray* const preview = @[ @"-RageHudPreview", @"YES", @"-RageAutoStart", @"YES", @"-RageLeftHanded", left ];
+        NSString* const look = left.boolValue ? @"look-left-" : @"look-";
+        [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"drive" ]]];
+        XCUIElement* hint = _app.staticTexts[@"hint"];
+        XCTAssertTrue([hint waitForExistenceWithTimeout:60]);
+        [self screenshot:[look stringByAppendingString:@"drive"]];
+        for (NSString* name in driving) XCTAssertTrue(_app.buttons[name].isHittable, @"%@", name);
+        XCTAssertEqual(CGRectGetMidX(_app.buttons[@"Fire"].frame) < CGRectGetMidX(_app.windows.firstMatch.frame), left.boolValue);
+        [self checkApart:driving];
+        [self checkClear:hint];
+
+        [self launch:[preview arrayByAddingObjectsFromArray:@[ @"-RageHudScene", @"hint" ]]];
+        XCTAssertTrue([hint waitForExistenceWithTimeout:60]);
+        [self screenshot:[look stringByAppendingString:@"foot"]];
+        [self checkClear:hint];
+
+        [self launch:preview];
+        XCUIElement* message = _app.staticTexts[@"message"];
+        XCTAssertTrue([message waitForExistenceWithTimeout:60]);
+        [self screenshot:[look stringByAppendingString:@"message"]];
+        [self checkClear:message];
+        XCTAssertFalse(CGRectIntersectsRect(_app.staticTexts[@"title"].frame, _app.staticTexts[@"objective"].frame));
+        XCUIElement* distance = _app.staticTexts[@"distance"];
+        if (distance.exists && distance.label.length) XCTAssertFalse(CGRectIntersectsRect(_app.staticTexts[@"title"].frame, distance.frame));
+    }
+
+    [_app.buttons[@"Pause"] tap];
+    XCTAssertTrue([_app.buttons[@"Achievements"] waitForExistenceWithTimeout:20]);
+    [self screenshot:@"look-menu"];
+    [_app.buttons[@"Achievements"] tap];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-achievements"];
+    [_app.buttons[@"Back"] tap];
+    [_app.buttons[@"Settings"] tap];
+    [_app.buttons[@"Controls"] tap];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-controls"];
+    [_app.buttons[@"Back"] tap];
+    [_app.buttons[@"Game"] tap];
+    XCUIElement* help = _app.buttons[@"Help and log"];
+    for (int i = 0; i < 3 && !help.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    [help tap];
+    XCUIElement* version = [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Version '"]].firstMatch;
+    XCTAssertTrue([version waitForExistenceWithTimeout:10]);
+    [self screenshot:@"look-help"];
+    [version tap];
+    XCUIElement* credits = _app.buttons[@"Credits"];
+    for (int i = 0; i < 3 && !credits.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
+    [credits tap];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-credits"];
 }
 
 // Getting up again: an arrow for each thumb, and then both hold on.
@@ -304,17 +371,55 @@
     XCTAssertTrue([_app.buttons[@"Choose another folder"] waitForExistenceWithTimeout:20]);
     [self screenshot:@"folder-wrong"];
 
-    [self launch:@[ @"-RageTestFolder", game ]];
+    // One that is inside the game.
+    [self launch:@[ @"-RageTestFolder", [game stringByAppendingPathComponent:@"base"] ]];
     XCTAssertTrue([choose waitForExistenceWithTimeout:60]);
     [choose tap];
-    XCUIElement* first = _app.buttons[@"Only the first part"];
+    XCTAssertTrue([_app.buttons[@"Choose another folder"] waitForExistenceWithTimeout:20]);
+
+    // The device is full.
+    XCUIElement* const first = _app.buttons[@"Only the first part"];
+    XCUIElement* const later = _app.buttons[@"Not now"];
+    [self launch:@[ @"-RageTestFolder", game, @"-RageTestRoom", @"1000" ]];
+    XCTAssertTrue([choose waitForExistenceWithTimeout:60]);
+    [choose tap];
+    XCTAssertTrue([_app.buttons[@"Look again"] waitForExistenceWithTimeout:20]);
+    XCTAssertTrue(!first.exists && !_app.buttons[@"Copy everything"].exists && later.isHittable);
+    [self screenshot:@"copy-no-room"];
+
+    // The drive is pulled out half way, and the app is opened again without it being asked for.
+    [self launch:@[ @"-RageTestFolder", game, @"-RageTestBreak", @"YES" ]];
+    XCTAssertTrue([choose waitForExistenceWithTimeout:60]);
+    [choose tap];
     XCTAssertTrue([first waitForExistenceWithTimeout:20]);
-    XCTAssertTrue(_app.buttons[@"Copy everything"].isHittable && first.isHittable && _app.buttons[@"Not now"].isHittable);
+    XCTAssertTrue(_app.buttons[@"Copy everything"].isHittable && first.isHittable && later.isHittable);
     [self screenshot:@"copy-offer"];
+    [first tap];
+    XCTAssertTrue([_app.buttons[@"Try again"] waitForExistenceWithTimeout:20]);
+    [self screenshot:@"copy-broken-off"];
+    [self launch:@[]];
+    XCUIElement* const on = _app.buttons[@"Go on"];
+    XCTAssertTrue([on waitForExistenceWithTimeout:60]);
+    [self screenshot:@"copy-go-on"];
+    [on tap];
+    XCTAssertTrue([first waitForExistenceWithTimeout:20]);
     [first tap];
     XCTAssertTrue([first waitForNonExistenceWithTimeout:20]);
     [NSThread sleepForTimeInterval:3];
     [self screenshot:@"copied"];
+
+    // The end of what was copied: the way on is the same folder again.
+    [self launch:@[ @"-RageTestFolder", game, @"-RageTestNotHere", @"virtualtextures/pit.pages" ]];
+    XCTAssertTrue([choose waitForExistenceWithTimeout:60]);
+    XCTAssertTrue([_app.staticTexts[@"This place is not here yet"] waitForExistenceWithTimeout:20]);
+    [NSThread sleepForTimeInterval:2];  // and it stays
+    XCTAssertTrue(_app.staticTexts[@"This place is not here yet"].exists);
+    [self screenshot:@"not-here-yet"];
+    [choose tap];
+    XCTAssertTrue([_app.buttons[@"Copy the rest"] waitForExistenceWithTimeout:20]);
+    XCTAssertTrue(!first.exists);
+    [self screenshot:@"copy-the-rest"];
+    [later tap];
 }
 
 @end

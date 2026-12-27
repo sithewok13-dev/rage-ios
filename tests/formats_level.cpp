@@ -187,6 +187,38 @@ TEST(constant_colours_and_fading_surfaces) {
     CHECK(found == 3);
 }
 
+// The colour of an entity, and how strong it is, are for its light. What is solid keeps its own.
+TEST(colour_and_strength_of_an_entity) {
+    std::vector<fake::Entry> e = levelEntries();
+    e.push_back({"model", "shaft.bmodel", "shaft.bmodel", str(fake::squareModel("shaft", 50, 1))});
+    e.push_back({"material", "shaft", "shaft.decl", "{\nstageProgram softAdd\ntransMap constantColor( .6, .6, .6, 1)\n}"});
+    e.push_back({"renderProg", "softadd", "renderprogs/softadd.decl", "{\nstate {\nblend GL_SRC_ALPHA GL_ONE\ndepthmask\n}\n}"});
+    const auto thing = [](const char* name, const char* model) {
+        return std::string("entity {\nentityDef ") + name + " {\nclass = \"idDynamicEntity\";\nedit = {\nrenderModelInfo = {\nmodel = \"" + model + "\";\ncolor = {\ng = 0;\na = 0.2;\n}\n}\n}\n}\n}\n";
+    };
+    e.push_back({"file", "maps/game/toy/toy.entities", "maps/game/toy/toy.entities", "Version 3\n" + thing("beam", "shaft") + thing("moves_beam", "shaft") + thing("box", "crate") + thing("moves_box", "crate")});
+    Folder f("strength");
+    write(f.path / "base/gameresources.resources", str(fake::archive(e)));
+    LoadOptions options;
+    options.movable = [](const std::string& name, const std::string&) { return name.compare(0, 5, "moves") == 0; };
+    Scene s;
+    std::string error;
+    CHECK(load(f, options, s, error));
+    CHECK(s.objects.size() == 2);
+    int beams = 0, boxes = 0;
+    const auto look = [&](uint32_t mesh) {
+        for (const Submesh& u : s.meshes[mesh].submeshes) {
+            const uint8_t* c = s.meshes[mesh].vertices[s.meshes[mesh].indices[u.firstIndex]].color;
+            const std::string& name = s.materials[u.material].name;
+            if (name == "shaft") CHECK(++beams && c[0] == 255 && c[1] == 0 && c[3] == 51);
+            if (name == "_vmtr") CHECK(++boxes && c[1] * 2 > c[0] && c[3] == 255);  // lit, but not without its green
+        }
+    };
+    for (const Instance& i : s.instances) look(i.mesh);
+    for (const SceneObject& o : s.objects) CHECK(o.tint.y == 1 && o.tint.w == 1), look(o.mesh);
+    CHECK(beams == 2 && boxes == 2);
+}
+
 TEST(lamps_have_a_glow_that_turns_with_the_viewer) {
     const std::string at = "maps/game/toy/toy/";
     std::vector<fake::Entry> e = levelEntries();

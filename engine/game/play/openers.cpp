@@ -1,4 +1,5 @@
 #include "engine/game/play/openers.h"
+#include "engine/game/story/action_script.h"
 #include "engine/game/world/entities.h"
 #include "engine/game/world/entities_common2.h"
 #include "engine/game/world/entities_regime.h"
@@ -13,6 +14,7 @@
 namespace rage::game {
 namespace {
 
+constexpr float kSentNear = 40;  // somebody sent there is within the trigger, or as good as
 constexpr int kSteps = 12;  // from the door to whoever starts it all
 
 bool letter(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
@@ -49,7 +51,7 @@ void Openers::read(std::string_view script) {
     functions_.clear(), known_ = nullptr;
     const std::string s = withoutComments(script);
     std::string function;
-    std::unordered_map<std::string, std::set<std::string>> callers;  // of the methods of an object, among each other
+    std::unordered_map<std::string, std::set<std::string>> callers;  // of the methods of an object, among each other, and of functions
     std::map<std::string, float> rises, falls;
     int depth = 0;
     for (size_t i = 0; i < s.size(); ++i) {
@@ -71,6 +73,8 @@ void Openers::read(std::string_view script) {
                 if (comma < end && end != how.npos && std::min(up, down) < comma) (up < down ? rises : falls)[function.substr(0, object)] = std::strtof(how.c_str() + comma + 1, nullptr);
             }
             if (!called.empty()) callers[function.substr(0, function.find(':')) + "::" + called].insert(function);
+        } else if (s[i] == '(' && depth && !function.empty()) {
+            if (const std::string called = lowerName(wordBefore(s, i)); !called.empty() && called.find_first_of(".:") == called.npos) callers[called].insert(function);
         } else if (s[i] == '$' && depth && !function.empty()) {
             size_t end = i + 1;
             while (end < s.size() && letter(s[end])) ++end;
@@ -78,8 +82,11 @@ void Openers::read(std::string_view script) {
             const size_t at = s.find_first_not_of(" \t", end);
             bool does = false;
             if (at != s.npos && s[at] == '.')
-                for (const std::string_view what : {".open", ".activate", ".move", ".moveto", ".hide", ".remove"})
+                for (const std::string_view what : {".open", ".activate", ".move", ".moveto", ".hide", ".remove", ".rotate", ".rotateonce", ".rotatedownto"})
                     does |= lowerName(s.substr(at, what.size())) == what && at + what.size() < s.size() && !letter(s[at + what.size()]);
+            // A screen is switched on for use.
+            if (at != s.npos && lowerName(s.substr(at, 15)) == ".enableinteract")
+                if (const size_t in = s.find_first_not_of(" \t(", at + 15); in != s.npos) does |= lowerName(s.substr(in, 4)) == "true";
             const size_t open = s.find_last_not_of(" \t", i - 1);
             does |= open != s.npos && s[open] == '(' && wordBefore(s, open) == "sys.trigger";
             std::vector<std::string>& all = functions_[name];
@@ -100,7 +107,7 @@ void Openers::read(std::string_view script) {
         std::vector<std::string> all = entry.second;
         std::set<std::string> seen(all.begin(), all.end());
         for (size_t i = 0; i < all.size(); ++i)
-            if (const auto c = outside(all[i]) ? callers.end() : callers.find(all[i]); c != callers.end())
+            if (const auto c = outside(all[i]) && all[i].find("::") != std::string::npos ? callers.end() : callers.find(all[i]); c != callers.end())
                 for (const std::string& by : c->second)
                     if (seen.insert(by).second) all.push_back(by);
         all.erase(std::remove_if(all.begin(), all.end(), [&](const std::string& f) { return !outside(f); }), all.end());
@@ -126,6 +133,27 @@ bool Openers::isTarget(World& world, const Entity& e) {
     return e.className == "idTrigger_TakeDamage" && e.present() && e.activatable && e.logic && !e.logic->idle() && world.get(e.id)->clipBounds.valid();
 }
 
+bool Openers::isBomb(World& world, const Entity& e) {
+    if (e.className != "idProp_Breakable" || !e.present() || !e.fields.boolean("explodes")) return false;
+    const auto* const logic = dynamic_cast<const BreakableLogic*>(world.get(e.id)->logic.get());
+    return logic && !logic->broken();
+}
+
+// Many a trigger is only for the enemies, or for whoever tried the level out.
+static bool forPlayer(const Field& f) { return f.boolean("playerCanActivate", true) || f.boolean("playerVehicleCanActivate") || f.boolean("anyVehicleCanActivate"); }
+
+// Whether these orders lead whoever gets them to that place.
+static bool sendsTo(World& world, const Entity& orders, const Aabb& place) {
+    const Vec3 more{kSentNear, kSentNear, kSentNear};
+    const Aabb near{place.min - more, place.max + more};
+    for (const SceneStep& s : readScene(orders.fields)) {
+        if (s.kind != SceneStep::Kind::MoveTo) continue;
+        const Entity* const to = s.spot ? nullptr : world.find(s.entity);
+        if ((s.spot && near.overlaps({s.at, s.at})) || (to && near.overlaps({to->origin, to->origin}))) return true;
+    }
+    return false;
+}
+
 // Who points at whom, the other way round. That only changes when something new comes into the level.
 void Openers::know(const World& world) const {
     if (known_ == &world && count_ == world.entities().size()) return;
@@ -141,10 +169,34 @@ void Openers::know(const World& world) const {
                     if (f.key != "type") by_[lowerName(f.value)].push_back(e.id);
                     else calls_[lowerName(f.value) + "::use"].push_back(e.id), calls_[lowerName(f.value) + "::ontrigger"].push_back(e.id);
                 }
+        if (const std::string t = e.fields.text("spawner"); !t.empty()) by_[lowerName(t)].push_back(e.id);
         if (const std::string f = e.fields.text("call"); !f.empty()) calls_[lowerName(f)].push_back(e.id);
         for (const char* death : {"aiEditable.death.trigger", "spawnEditable.deathTrigger", "deathTrigger"})
             if (const std::string t = e.fields.text(death); !t.empty()) by_[lowerName(t)].push_back(e.id);
     }
+}
+
+std::vector<EntityId> Openers::callers(const World& world, const Entity& door) const {
+    know(world);
+    std::vector<EntityId> out;
+    if (const auto f = functions_.find(lowerName(door.name)); f != functions_.end())
+        for (const std::string& function : f->second)
+            if (const auto by = calls_.find(function); by != calls_.end())
+                for (const EntityId id : by->second)
+                    if (const Entity& e = world.entities()[size_t(id)]; e.active && e.clipBounds.valid() && (e.className == "idTrigger" || e.className == "idTrigger_Facing")) out.push_back(id);
+    return out;
+}
+
+bool Openers::scripted(World& world, const Entity& e) const {
+    const std::string name = lowerName(e.name);
+    if (functions_.count(name)) return true;
+    know(world);
+    const auto it = by_.find(name);
+    return it != by_.end() && std::any_of(it->second.begin(), it->second.end(), [&](EntityId id) {
+        const Entity* const other = world.get(id);
+        const Field* const script = other ? other->fields.find("scriptObject") : nullptr;
+        return script && std::any_of(script->children.begin(), script->children.end(), [&](const Field& f) { return !f.block && f.key != "type" && lowerName(f.value) == name; });
+    });
 }
 
 EntityId Openers::find(World& world, const Entity& door, Vec3 from, const std::set<EntityId>& except) const {
@@ -157,6 +209,9 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from, const std::s
     std::unordered_map<std::string, std::vector<EntityId>> members;
     for (const Entity& e : world.entities())
         if (const std::string group = e.active && e.actor && e.actor->kind == ActorKind::Ai ? e.fields.text("aiEditable.groupName") : std::string(); !group.empty()) members[lowerName(group)].push_back(e.id);
+    // Those yet to come count by what makes them.
+    for (const Entity& e : world.entities())
+        if (const std::string group = e.active && e.className == "idTarget_Spawn" ? e.fields.text("spawnEditable.groupName") : std::string(); !group.empty()) members[lowerName(group)].push_back(e.id);
     for (const Entity& e : world.entities()) {
         if (!e.active || e.className != "idEncounterGroupMgr" || members.empty()) continue;
         for (const Field* g : e.fields.list("groups")) {
@@ -195,6 +250,16 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from, const std::s
             if (const auto f = functions_.find(name); f != functions_.end())
                 for (const std::string& function : f->second) add(calls, function);
         }
+        // A trigger that waits for somebody else: whatever sends them there.
+        for (size_t i = 0, n = next.size(); i < n; ++i) {
+            const Entity& e = *world.get(next[i]);
+            const std::string who = e.className == "idTrigger" && e.clipBounds.valid() ? e.fields.text("entityCanActivate") : "";
+            const Entity* const other = who.empty() ? nullptr : world.find(who);
+            if (!other || !other->actor || other->id == world.player()) continue;
+            if (const auto it = by.find(lowerName(who)); it != by.end())
+                for (const EntityId id : it->second)
+                    if (const Entity* orders = world.get(id); orders && orders->active && orders->className == "idTarget_ActionScript" && sendsTo(world, *orders, e.clipBounds) && seen.insert(id).second) next.push_back(id);
+        }
         EntityId best = kNoEntity;
         float least = 1e30f;
         for (const EntityId id : next) {
@@ -202,7 +267,7 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from, const std::s
             if (!e.present() || except.count(id)) continue;
             // Some wait for somebody else.
             const std::string who = e.className == "idTrigger" ? e.fields.text("entityCanActivate") : "";
-            const bool waits = (e.className == "idTrigger" || e.className == "idTrigger_Facing") && e.activatable && e.logic && !e.logic->idle() && (who.empty() || world.find(who) == world.get(world.player()));
+            const bool waits = (e.className == "idTrigger" || e.className == "idTrigger_Facing") && e.activatable && e.logic && !e.logic->idle() && (who.empty() ? forPlayer(e.fields) : world.find(who) == world.get(world.player()));
             const bool lives = e.actor && e.actor->kind == ActorKind::Ai && !e.actor->dead;
             if (!waits && !lives && !shot(e) && !taken(e) && !world.promptOf(e) && !isShot(world, e)) continue;
             if (const float d = length(e.origin - from); d < least) least = d, best = id;

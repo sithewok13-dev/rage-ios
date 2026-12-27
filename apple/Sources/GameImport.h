@@ -7,13 +7,15 @@
 - (instancetype)initWithFolder:(NSURL*)folder;
 // The one that is not finished, or nil. Its folder may be out of reach by now: `look` tells.
 + (GameImport*)unfinished;
-+ (void)forget;
++ (void)forget;  // also what is left of the file it was at
 
 // Off the main thread. What is wrong with the folder, or nil.
 - (NSString*)look;
 // After that: sizes in bytes of what is still to be copied, for all levels and for the first part of the story.
 @property(nonatomic, readonly) uint64_t all, first, room;
-@property(nonatomic, readonly) NSString* missing;   // files that the folder does not have, one per line, or nil
+@property(nonatomic, readonly) NSArray<NSString*>* missing;  // files that the folder does not have; empty at best
+@property(nonatomic, readonly) double speed;  // bytes a second, as fast as the folder was read; 0: not known
+@property(nonatomic, readonly) BOOL voices;    // the English ones are there
 @property(nonatomic) BOOL onlyFirst;
 
 // Off the main thread. Returns what went wrong, or nil. `progress` gets the bytes done of those that were left, and

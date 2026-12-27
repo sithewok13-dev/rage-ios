@@ -18,8 +18,8 @@ moves, right stick looks, A jumps (or rises), B descends, Y switches walking and
 trigger runs, Menu pauses.
 
 The pause button opens the menu: go on, save, start or change games, the jobs, a map of the wasteland (drag, pinch, tap
-twice), what is carried, and the settings: look speed for touch, controller and aiming, invert, aim assist, left-handed
-layout, size of the buttons, vibration, volume of music, effects and voices, subtitles, frames per second (120 where the
+twice), what is carried, the achievements, and the settings: look speed for touch, controller and aiming, invert, aim assist, left-handed
+layout, size of the buttons, vibration, hints, volume of music, effects and voices, subtitles, frames per second (120 where the
 display can), resolution, how much is seen and heard of being hurt, and difficulty. All of it, and the panels with instructions, can be used with a controller:
 D-pad or left stick to move and to change a setting, A to choose, B to go back, the shoulder buttons for the next page,
 the right stick to scroll or move the map, Menu to go on playing. What is in the menu and how one moves through it is in
@@ -49,7 +49,7 @@ stuck. The offer of a job has buttons to accept and decline. The arrow at the to
 | A, B, X, Y | jump, crouch, reload, use | boost, handbrake, handbrake, get out |
 | right shoulder, left shoulder | next weapon, throw | fire, next weapon |
 | D-pad up, down | bandage, previous weapon | back on the wheels, repair |
-| D-pad left, right | next ammunition (closer, while looking through a scope), next throwable | |
+| D-pad left, right | next ammunition (closer, while looking through a scope), next throwable | use the mine, shield or such that is chosen (or press the right stick), choose another |
 | left trigger and D-pad right | the turret, bomb car or such used last | |
 | Options, Menu | inventory, pause menu; the same button closes them | |
 
@@ -59,7 +59,9 @@ A accepts a job that is offered, B declines it.
 
 The app keeps a small text file, `Rage log.txt`, next to the game folder (Files app: On My iPhone > Rage). The
 menu shares it, under "Help and log", and shows how the app ended last time: closed, crashed, stuck, or most likely
-ended by iOS for its memory. The file has the device model, the iOS version, level names, load phases, memory,
+ended by iOS for its memory. At the top is
+the version, as "Help and log" shows it: the number of commits, the date of the last one, and its name. The file
+has the device model, the iOS version, level names, load phases, memory,
 frame times, positions in the level, warnings and crash addresses. It has nothing personal, and the app has no
 network code. To turn crash addresses (`app + 0x...`) into function names, use the same build:
 `atos -o Rage.app/Rage -arch arm64 -l 0x100000000 0x1000ABCDE`, with the address
@@ -84,4 +86,5 @@ Launch arguments used by CI (`scripts/simulator_check.sh`):
 | `-RageTestCrash signal` or `exception` | crash after three seconds |
 | `-RageSettings "left_handed 100"` | these settings instead of those that are kept; hundredths, see `settings.cpp` |
 | `-RageHudPreview YES` | show the controls of a mission over the test level |
-| `-RageHudScene drive`, `talk`, `offer` or `rise` | with it, what that shows in a vehicle, in a conversation, for a job, or to get up again |
+| `-RageHudScene drive`, `hint`, `talk`, `offer` or `rise` | with it, what that shows in a vehicle, with a hint on foot, in a conversation, for a job, or to get up again |
+| `-RageLeftHanded YES` | with it, the buttons on the left, whatever the settings say |

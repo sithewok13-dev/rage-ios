@@ -268,6 +268,22 @@ bool Bandit::orderedClip(Game& game, bool moves) {
     return true;
 }
 
+// Where one has to aim. Somebody who squats is not where the chest of somebody who stands would be.
+void Bandit::feelTrunk() {
+    if (!told_.on || state_ != State::Idle || told_.clip.empty() || alias_ != told_.clip || !model_) return void(trunk_.reset());
+    if (trunk_ && --trunkWait_ > 0) return;
+    trunkWait_ = 6;
+    pose();
+    Vec3 sum;
+    float n = 0;
+    for (const HitBox& h : model_->hitBoxes)
+        if (h.damageGroup.compare(0, 5, "torso") == 0 && size_t(h.joint) < joints_.size()) sum += transformPoint(joints_[size_t(h.joint)], (h.box.min + h.box.max) * 0.5f), n += 1;
+    if (n <= 0) return void(trunk_.reset());
+    const Vec3 p = sum * (1 / n);
+    const float c = std::cos(yaw_), s = std::sin(yaw_);
+    trunk_ = motion_.feet + Vec3{p.x * c - p.y * s, p.x * s + p.y * c, p.z};
+}
+
 void Bandit::orderedMotion(const RigidTransform& moved, Game& game) {
     if (told_.clip.empty() || told_.loop || told_.played || !player_.clip()) return;
     const float c = std::cos(yaw_ + told_.turn), s = std::sin(yaw_ + told_.turn);

@@ -142,7 +142,15 @@ void Menu::build() {
             add(opens("Saved games", MenuPage::Slots));
         }
         if (!facts_.levels.empty()) add(opens("Choose a level", MenuPage::Levels));
-        else add(action("Add your game files", Do::CheckFiles, "How to get them onto this device"));
+        if (facts_.placesMissing > 0 && (!facts_.campaign || facts_.canSave))
+            add(action("Copy more of the game", Do::CopyMore, (facts_.placesMissing == 1 ? "One place is" : std::to_string(facts_.placesMissing) + " places are") + " not on this device yet"));
+        if (facts_.levels.empty()) add(action("Add your game files", Do::CheckFiles, "How to get them onto this device"));
+        if (!facts_.feats.empty()) {
+            const auto done = std::count_if(facts_.feats.begin(), facts_.feats.end(), [](const MenuFacts::Feat& f) { return f.done; });
+            MenuRow r = opens("Achievements", MenuPage::Achievements);
+            r.value = std::to_string(done) + " of " + std::to_string(facts_.feats.size());
+            add(std::move(r));
+        }
         add(opens("Help and log", MenuPage::Help));
         if (!facts_.notice.empty()) {
             add(text(facts_.notice));
@@ -159,9 +167,12 @@ void Menu::build() {
         for (const JournalJob& j : facts_.journal.jobs) {
             if (j.state != State::Done && !open) open = true, add(heading("Under way"));
             if (j.state == State::Done && !done) done = true, add(heading("Done"));
-            add(text(j.title, j.state == State::Done ? "" : j.text));  // what is over is only a list
+            const bool leads = j.state != State::Done && !j.job.empty();
+            add(leads ? action(j.title, Do::FollowJob, j.text) : text(j.title, j.state == State::Done ? "" : j.text));  // what is over is only a list
             if (j.state == State::HandIn) rows_.back().value = "Hand it in";
-            rows_.back().on = j.state == State::Done;
+            if (j.followed && j.state != State::Done) rows_.back().value = "The arrow leads there";
+            if (leads && !j.picked) rows_.back().command.item = j.job;
+            rows_.back().on = j.state == State::Done || j.followed;
         }
         if (rows_.empty()) add(text("No jobs yet", "People who need something done will offer you some."));
         break;
@@ -204,6 +215,7 @@ void Menu::build() {
         add(toggle("Left-handed", settings_.leftHanded, [](Settings& s, bool on) { s.leftHanded = on; }, "The stick on the right, the buttons on the left"));
         add(slider("Size of the buttons", settings_.buttonSize, Settings::kSmallest, Settings::kLargest, 0.05f, [](Settings& s, float v) { s.buttonSize = v; }));
         add(toggle("Vibration", settings_.vibration, [](Settings& s, bool on) { s.vibration = on; }, "Of the phone, or of the controller"));
+        add(toggle("Hints", settings_.hints, [](Settings& s, bool on) { s.hints = on; }, "Which button does what, when it is first of use"));
         break;
     }
     case MenuPage::Sound: {
@@ -302,14 +314,40 @@ void Menu::build() {
         add(action("Test level (built in)", Do::TestLevel));
         break;
     }
+    case MenuPage::Achievements: {
+        title_ = "Achievements";
+        const auto row = [&](const MenuFacts::Feat& f) {
+            MenuRow r = text(f.title, f.text);
+            r.on = f.done;
+            if (!f.done && f.need > 1) r.value = std::to_string(f.have) + " of " + std::to_string(f.need);
+            add(std::move(r));
+        };
+        for (const bool done : {true, false}) {
+            bool any = false;
+            for (const MenuFacts::Feat& f : facts_.feats) {
+                if (f.done != done) continue;
+                if (!any) add(heading(done ? "Reached" : "Still to do")), any = true;
+                row(f);
+            }
+        }
+        break;
+    }
+    case MenuPage::Credits:
+        title_ = "Credits";
+        for (const auto& [what, who] : facts_.credits)
+            if (who.empty()) add(heading(what));
+            else add(text(what, who));
+        break;
     case MenuPage::Help: {
         title_ = "Help and log";
+        if (!facts_.version.empty()) add(action(facts_.version, Do::CopyVersion, facts_.copied ? "Copied" : "Tap to copy"));
         MenuRow m = action("Show measurements", Do::Measurements, "Frame times, memory and draws, over the picture");
         m.on = facts_.measurements;
         add(std::move(m));
         add(action("Share the log", Do::ShareLog, "A small text file about how the app ran. Nothing personal."));
         add(action("Check the files again", Do::CheckFiles));
         rows_.back().enabled = !facts_.playing;
+        if (!facts_.credits.empty()) add(opens("Credits", MenuPage::Credits));
         if (!facts_.help.empty()) add(text("Files", facts_.help));
         add(heading("Controller, on foot"));
         add(text("Left stick, right stick", "Move, look. Press the left one to run, the right one to strike."));
@@ -319,7 +357,9 @@ void Menu::build() {
         add(text("D-pad", "Up: bandage. Down: previous weapon. Left: ammunition. Right: what to throw. Right while aiming: the turret or other machine used last."));
         add(heading("Controller, in a vehicle"));
         add(text("Right trigger, left trigger", "Accelerate; brake and go back"));
-        add(text("A, B or X, Y", "Boost, handbrake, get out. D-pad up: back on the wheels."));
+        add(text("A, B or X, Y", "Boost, handbrake, get out"));
+        add(text("Right shoulder, left shoulder", "Fire, next weapon"));
+        add(text("D-pad", "Up: back on the wheels. Down: repair. Left: use the mine, shield or such that is chosen, and so does pressing the right stick. Right: choose another."));
         add(heading("Controller, anywhere"));
         add(text("Menu, Options", "This menu, the inventory. The shoulder buttons change the page."));
         break;
