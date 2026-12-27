@@ -67,6 +67,8 @@ const char* kUsage =
     "                 and how many pixels differ\n"
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
+    "  --asks         as in the app, all that its pictures and its menu ask for is asked before the first step and every 7 after\n"
+    "  --first again|leave  with --asks: the menu starts a race again, or leaves it, before its first step\n"
     "  --subtitles FILE  what is said, and what the picture shows of it; not together with --wav or --sounds\n"
     "  --sounds FILE  a table of all sounds that were asked for: how often, whether they exist, how long and how loud they were\n"
     "  --echo F       how much of the echo of rooms, 0 to 1 (default 1); with --log and --wav the rooms are named\n"
@@ -172,6 +174,7 @@ const char* kUsage =
     "  visitmap MAP                into that level, whatever the story says of it\n"
     "  entry RACE                  as if somebody had taken the entry for it; then travel\n"
     "  race [SKILL SECONDS]        another one drives the race, that well\n"
+    "  racemenu again|leave        what the menu can do in a race, without a step before\n"
     "  travel [MAP]                use the way out in front; the next level loads\n"
     "  resume                      save, go on from the file, and compare\n"
     "  away                        the same at once, as when the app is left in the middle of a fight\n"
@@ -188,6 +191,7 @@ const char* kUsage =
     "  trigger ENTITY              as if the level set it off\n"
     "  tear ENTITY PART            a deadly hit there that may tear it off: head, left_lower_arm, ... or all\n"
     "  hurt ENTITY AMOUNT          hurts somebody, nobody knows who did it\n"
+    "  goon [fresh]                on from the last save, as from the menu; fresh: with a new game and not the same once more\n"
     "  restart                     after a mission that failed: from where it was saved last\n"
     "  until TEXT [SECONDS]        do nothing until a line with it turns up in the log\n"
     "  state                       print health, ammunition, mission and bandits\n"
@@ -436,8 +440,13 @@ public:
         return true;
     }
 
+    void forget() { bot.reset(), sound.reset(), game.reset(); }
+
     bool startGame(std::string& error) {
-        bot.reset(), sound.reset(), game.reset();
+        bot.reset();
+        // The app keeps its sound where the level stays.
+        if (!asks) sound.reset();
+        game.reset();
         game = std::make_unique<Game>(assets);
         options.trace = true;
         if (!game->start(options, error)) return false;
@@ -446,16 +455,36 @@ public:
             DynamicFrame first;
             game->draw(first), game->hud(), game->picture();
         }
+        if (asks) {
+            if (!sound) sound = std::make_unique<GameSound>(assets);
+            sound->begin(*game), askAll();
+        }
+        if (Race* race = first.empty() ? nullptr : Race::of(*game)) first == "again" ? race->restart(*game) : race->leave(*game), askAll();
         bot = std::make_unique<Bot>(*game);
         bot->thrifty = thrifty, bot->able = able, bot->knowsShields = knowsShields;
         if (person) bot->beLike(PhonePlayer(), options.seed + uint32_t(steps));
-        if (!wav.empty() || !table.empty()) {
+        if (!sound && (!wav.empty() || !table.empty())) {
             sound = std::make_unique<GameSound>(assets);
             if (!table.empty()) sound->system().setReport(&fates[assets.map]);
             sound->system().setEcho(echo), sound->begin(*game), room = kNoEntity;
         }
         flush();
         return true;
+    }
+
+    // All that the app asks for in a picture, whether there was a step before it or not, and what its menu asks for besides.
+    void askAll() {
+        game->update(0, {});
+        if (sound) sound->update(1.0f / 240, *game);
+        game->draw(frame);
+        if (Screen* s = game->screen()) s->page({874, 402});
+        game->hud(), game->picture(), game->choices(), game->rising(), game->calm(), game->failed(), game->finished();
+        for (const Game::Thing& t : game->things()) game->usable(t.item);
+        std::vector<Game::Hum> hums = game->hums();
+        for (Game::Car* c : game->otherCars()) c->vehicle.middle();
+        game->tune(options.damageToPlayer, options.aimAssist, options.skill, options.help);
+        if (campaign && game->canLeave()) campaign->pack(*game);
+        ++asked;
     }
 
     // The most memory that was in use since this was last asked for, in MB; 0 where that is not known.
@@ -589,6 +618,7 @@ public:
         total += ms, ++steps, worst = std::max(worst, ms);
         if (log && ms > 12) std::printf("%8.2f  took %.1f ms, %.1f of them at work\n", time(), ms, atWork() - worked);
         flush();
+        if (asks && steps % 7 == 0) askAll();
         if (ledger && steps % 6 == 0) account();
         if (alive && !game->playerAlive()) fell(), lies = true;
         if (lies && (game->playerAlive() || !game->rising())) (game->playerAlive() ? rises : deaths) += 1, lies = false;
@@ -727,6 +757,9 @@ public:
     GameAssets assets;
     std::unique_ptr<Game> game;
     std::unique_ptr<Bot> bot;
+    bool asks = false;  // see askAll
+    size_t asked = 0;
+    std::string first;  // what the menu does in a race before the first step
     bool sprint = false, crouch = false, aim = false, gun = false, pictures = true, log = false, watch = false, thrifty = false, able = false, person = false, knowsShields = false;
     bool piles = false;  // print what is in use before each level is left
     std::string waitingFor;  // cleared when it was logged
@@ -887,7 +920,9 @@ int main(int argc, char** argv) {
         else if (o == "--effects") {
             const std::string v = next();
             s.quality = RenderQuality::of(v == "low" ? EffectLevel::Low : v == "medium" ? EffectLevel::Medium : EffectLevel::High);
-        } else if (o == "--wav") s.wav = next();
+        } else if (o == "--asks") s.asks = true;
+        else if (o == "--first") s.first = next(), s.asks = true;
+        else if (o == "--wav") s.wav = next();
         else if (o == "--sounds") s.table = next();
         else if (o == "--subtitles") s.told = std::fopen(next(), "w");
         else if (o == "--echo") s.echo = float(std::atof(next()));
@@ -2265,6 +2300,16 @@ int main(int argc, char** argv) {
             if (!open || std::string(jobStateName(s.game->world().jobs().state("jobs/wasteland1/wellspring/winsponsoredrace"))) != "ACCEPTED") continue;
             const char* const next[] = {"press", "do race", "wait", "0.5", "try", "travel", "try", "race", "1", "600", "wait", "5", "close", "wait", "1", "try", "travel"};
             todo.insert(todo.begin() + std::ptrdiff_t(at), std::begin(next), std::end(next));
+        } else if (c == "racemenu") {
+            // What the menu can do in a race, from between two steps: "again" or "leave".
+            Race* race = Race::of(*s.game);
+            const bool again = word() == "again";
+            if (!race) {
+                fail("racemenu: there is none");
+                continue;
+            }
+            again ? race->restart(*s.game) : race->leave(*s.game);
+            if (s.asks) s.askAll();
         } else if (c == "race" || c == "racers") {
             // Another one drives, that well (1 is as good as the others), for so many seconds or until the end.
             Race* race = Race::of(*s.game);
@@ -2436,6 +2481,17 @@ int main(int argc, char** argv) {
         } else if (c == "restart") {
             if (!s.game->failed()) fail("restart: nothing failed");
             else if (!s.campaign || !s.campaign->resume(error) || !s.begin(error, true)) return std::fprintf(stderr, "restart: %s\n", error.c_str()), 1;
+        } else if (c == "goon") {
+            // As the menu does it: on from the last save, in the level that is still there. "fresh": with nothing left of before.
+            const std::string was = s.campaign ? s.campaign->map() : "";
+            const bool fresh = at < todo.size() && todo[at] == "fresh" && ++at;
+            if (!s.campaign || !s.campaign->resume(error)) {
+                fail("goon: " + error);
+                continue;
+            }
+            if (fresh) s.forget();
+            if (!s.begin(error, s.campaign->map() == was && s.campaign->fits(s.assets))) return std::fprintf(stderr, "goon: %s\n", error.c_str()), 1;
+            std::printf("on from the last save\n");
         } else if (c == "entrances") {
             // Once for each level on the way: to where it was entered, then to where the one before was, and on from there.
             if (!s.campaign) {
@@ -3050,6 +3106,7 @@ int main(int argc, char** argv) {
     if (s.log && s.game)
         for (const std::string& what : scriptComplaints(s.game->world())) std::printf("the level's script: %s\n", what.c_str());
     if (s.ledger) s.printLedger();
+    if (s.asked) std::printf("asked as the app does %zu times\n", s.asked);
     std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures%s\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures, oncemore ? (", " + std::to_string(oncemore) + " times once more after a death").c_str() : "");
     return failures ? 1 : 0;
 }
