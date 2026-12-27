@@ -82,6 +82,12 @@ struct WeaponDef {
     bool pierces = false;         // goes through people, up to a wall
     int burstShots = 1;           // that one pull and one round of ammunition fire,
     float burstSeconds = 0;       // spread over this time
+    // How a shot throws up the view, in radians and radians per second.
+    struct Kick {
+        float pitch = radians(2.0f), pitchVaries = 0, yaw = 0;
+        float up = radians(10.0f), back = radians(20.0f), side = radians(10.0f), sideBack = radians(20.0f);
+        bool oneWay = false;      // to the same side each time
+    } kick;
     float chargeSeconds = 0;      // the trigger has to be held for so long
     std::string chargeStopSound;
     std::string reloadPostfix;    // on the names of reloading animations

@@ -183,7 +183,8 @@ bool Game::start(const GameOptions& options, std::string& error) {
     phase_ = Phase::Playing;
     ticks_ = 0, rest_ = 0, ahead_ = 1;
     rising(false, 1);
-    pitch_ = kick_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
+    kicking_ = false;
+    pitch_ = kick_ = kickYaw_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
     sinceHurt_ = sinceBack_ = 1e9f;
     fallen_ = deadlyPlace_ = inRow_ = 0, stirred_ = false, earlier_.clear();
     fall_ = {}, wedged_ = {}, begins_ = true;
@@ -1720,7 +1721,7 @@ GameView Game::view() const {
     }
     v.eye = lerp(before_, motion_.feet, ahead_) + Vec3{0, 0, eyeBefore_ + (eyeHeight_ - eyeBefore_) * ahead_ + motion_.stepOffset};
     v.yaw = yaw_;
-    v.pitch = clampf(pitch_ + kick_, -1.5f, 1.5f);
+    v.yaw += kickYaw_, v.pitch = clampf(pitch_ + kick_, -1.5f, 1.5f);
     const Vec2 drift = sway();
     v.yaw += drift.x, v.pitch += drift.y;
     const float hip = verticalFov(radians(kHipFov)), zoomed = gun_.zoomFov() > 0 ? verticalFov(gun_.zoomFov()) : hip;

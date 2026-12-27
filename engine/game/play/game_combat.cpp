@@ -17,6 +17,7 @@ constexpr float kBlowAngle = 0.6f;      // half of the angle in front in which b
 constexpr float kSearchReach = 100;
 constexpr float kFistsRest = 3;          // seconds without need until bare fists come down
 constexpr float kRestLower = 0.4f;
+constexpr float kKickShare = 0.5f;       // of the kick that the data has: the view is held with thumbs. Guess
 constexpr const char* kPistol = "weapon/pistol";
 constexpr const char* kBandages = "inventory/health/bandages";
 constexpr const char* kFists = "weapon/fists";
@@ -633,11 +634,15 @@ void Game::turnBarrel() {
 void Game::fireGun() {
     const WeaponDef& w = gun_.def();
     const Vec2 drift = sway();
-    const Vec3 eye = playerEye(), ahead = forwardFromAngles(yaw_ + drift.x, clampf(pitch_ + kick_ + drift.y, -1.5f, 1.5f));
+    const Vec3 eye = playerEye(), ahead = forwardFromAngles(yaw_ + kickYaw_ + drift.x, clampf(pitch_ + kick_ + drift.y, -1.5f, 1.5f));
     // Through a scope the help is as much smaller as things are larger.
     const Vec3 dir = w.scopes.empty() ? assisted(eye, ahead) : assisted(eye, ahead, 1 + (gun_.zoomFov() / radians(kHipFov) - 1) * gun_.zoom(), gun_.zoom() > 0.5f ? reach(w) : 1088);
     const float spread = gun_.spread(crouching_, length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed);
-    kick_ += (w.recoilPitch + radians(w.pellets > 1 ? 4.0f : w.automatic ? 0.5f : 0.9f) * upgraded_.kick) * (w.scoped ? 1 - 0.7f * gun_.zoom() : 1);
+    // It is as high as that at most, however fast the shots come.
+    const float kicks = kKickShare * upgraded_.kick * (w.scoped ? 1 - 0.7f * gun_.zoom() : 1);
+    kickTo_ = std::max(kick_, (w.kick.pitch + w.kick.pitchVaries * looks(-1, 1)) * kicks);
+    kickYawTo_ = w.kick.yaw * kicks * (w.kick.oneWay ? 1 : looks(-1, 1));
+    kicking_ = true;
     muzzleFlash_ = 1, ++shots_;
     if (w.automatic) throwOwnCase();
     sound(gun_.clip() == 0 && !w.lastShotSound.empty() ? w.lastShotSound : w.shotSound, eye, uint64_t(world_->player()));
@@ -1048,7 +1053,15 @@ void Game::playHands(const std::string& alias, bool loop, float fade) {
 }
 
 void Game::animateHands(float dt) {
-    kick_ *= std::exp(-9 * dt);
+    if (kicking_) {
+        const WeaponDef::Kick& k = gun_.def().kick;
+        kick_ = std::min(kickTo_, kick_ + k.up * dt);
+        kickYaw_ += clampf(kickYawTo_ - kickYaw_, -k.side * dt, k.side * dt);
+        if (kick_ >= kickTo_) kicking_ = false;
+    } else {
+        kick_ = std::max(0.0f, kick_ - gun_.def().kick.back * dt);
+        kickYaw_ -= clampf(kickYaw_, -gun_.def().kick.sideBack * dt, gun_.def().kick.sideBack * dt);
+    }
     const bool aim = gun_.zoom() > 0;
     handsPlayer_.update(dt);
     heldPlayer_.update(dt);
