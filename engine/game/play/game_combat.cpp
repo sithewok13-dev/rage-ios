@@ -103,10 +103,14 @@ void Game::equip(const std::string& name) {
     ReloadTimes times;
     if (def.shellsPerReload > 0) times = {seconds("reloadshellinto", 0.9f), seconds("reloadshellcycle", 0.7f), 0.8f * seconds("reloadshellout", 0.8f)};
     else times.load = std::max(0.8f, seconds("reload", 1.95f) - 0.35f);
+    // The rounds count when the hands have put them in, though they are not back at the trigger yet.
+    if (const float in = handsEvent(def.shellsPerReload > 0 ? "reloadshellinto" : "reload", "ae_reloadWeaponRight"); in > 0) times.load = std::max(times.load, in), times.early = times.load - in;
     // The time between shots of a bolt action is that for working it, which goes on right after the shot.
-    if (def.boltAction && def.clipSize == 1) times.load = std::max(0.3f, std::max(def.interval, seconds("reload", 1.2f)) - 0.25f), def.interval = 0.25f;
+    if (def.boltAction && def.clipSize == 1) times.load = std::max(0.3f, std::max(def.interval, seconds("reload", 1.2f)) - 0.25f), times.early = 0, def.interval = 0.25f;
     // A pump gun is as fast as the hand that works it.
     if (!def.timed) def.interval = clampf(0.9f * seconds("shoot", def.interval), 0.1f, 1.5f);
+    if (def.burstShots > 1) def.burstGap = handsEvent("shoot" + def.shootPostfix, "ae_fireWeaponRightBurstShot");
+    if (size_t n = 0; !def.melee && (handsEvent("shoot", "ae_fireWeaponRight", &n), n > 1)) def.roundsPerPull = int(std::min(n, size_t(def.clipSize))), def.burstGap = 1.0f / 30;
     gun_ = Gun();
     gun_.equip(def, w && !def.melee ? w->clip : 0, def.melee ? 0 : inventory_.count(def.ammo), times);
     if (w) w->ammo = lowerName(def.ammo);
@@ -121,6 +125,23 @@ void Game::equip(const std::string& name) {
     handsAlias_.clear();
     playHands("bringup", false);
     if (ticks_ > 0) gun_.busy(0.8f * seconds("bringup", 0.3f));
+}
+
+float Game::clipSeconds(const std::string& alias, float fallback) const {
+    const auto clip = hands_ && assets_.anims ? assets_.anims(hands_->model.def, gun_.def().hands + handsAlias(alias), 0) : nullptr;
+    return clip ? clip->seconds() : fallback;
+}
+
+float Game::handsEvent(const std::string& alias, const char* type, size_t* count) const {
+    const auto clip = hands_ && assets_.anims ? assets_.anims(hands_->model.def, gun_.def().hands + handsAlias(alias), 0) : nullptr;
+    const AnimEvents* const list = clip ? hands_->model.def.eventsOf(clip->name()) : nullptr;
+    float first = 0;
+    size_t n = 0;
+    if (list && clip->lastFrame() > 0)
+        for (const AnimEvent& e : list->events)
+            if (e.type == type && n++ == 0) first = clampf(clip->seconds() * float(e.frame) / float(clip->lastFrame()), 0, clip->seconds());
+    if (count) *count = n;
+    return first;
 }
 
 const std::string& Game::handsAlias(const std::string& alias) const {

@@ -81,7 +81,9 @@ struct WeaponDef {
     bool boltAction = false;      // one stays aimed while the next round goes in
     bool pierces = false;         // goes through people, up to a wall
     int burstShots = 1;           // that one pull and one round of ammunition fire,
-    float burstSeconds = 0;       // spread over this time
+    float burstSeconds = 0;       // which takes this long until the next pull,
+    float burstGap = 0;           // and so long from each to the next; 0: spread evenly over it
+    int roundsPerPull = 1;        // both barrels
     // How a shot throws up the view, in radians and radians per second.
     struct Kick {
         float pitch = radians(2.0f), pitchVaries = 0, yaw = 0;
@@ -114,6 +116,7 @@ int roundsFor(const WeaponDef& gun, const std::function<int(const std::string& a
 // and are ready `after` that; others once, at the end of `load`.
 struct ReloadTimes {
     float load = 1, again = 0.7f, after = 0;
+    float early = 0;  // the rounds count so long before `load` and `again` are over
 };
 
 // The player's gun: trigger, clip, reload and spread. Each step() is one tick; it says what happened.
@@ -139,8 +142,8 @@ public:
     void busy(float seconds) { wait_ = std::max(wait_, seconds), queued_ = false; }  // nothing happens for so long
     void ready() { wait_ = 0; }
     bool bursting() const { return left_ > 0; }
-    bool firstShot() const { return def_.burstShots <= 1 || left_ == def_.burstShots - 1; }
-    void stopReload() { reload_ = 0, loaded_ = false; }
+    bool firstShot() const { return first_; }  // of a pull
+    void stopReload() { reload_ = 0, loaded_ = counted_ = false; }
     bool reloading() const { return reload_ > 0; }
     float zoom() const { return zoom_; }  // 0 from the hip to 1 aimed
     float charge() const { return def_.chargeSeconds > 0 ? clampf(charge_ / def_.chargeSeconds, 0, 1) : 0; }
@@ -158,11 +161,12 @@ private:
     WeaponDef def_;
     int clip_ = 0, reserve_ = 0;
     float wait_ = 0, reload_ = 0, zoom_ = 0, heat_ = 0;
-    float charge_ = 0, more_ = 0, fov_ = 0, steady_ = 0;
+    float charge_ = 0, more_ = 0, gap_ = 0, fov_ = 0, steady_ = 0;
     int left_ = 0;  // of a burst
     size_t scope_ = 0;
     ReloadTimes times_;
     bool held_ = false, queued_ = false, loaded_ = false, waits_ = false;  // loaded_: only closing the gun is left
+    bool counted_ = false, first_ = true;  // what the reload puts in is in; the shot is the first of its pull
 };
 
 // A direction within `halfAngle` of `forward`, denser towards the middle.

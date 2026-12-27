@@ -617,6 +617,9 @@ private:
     bool stand_ = false;                      // the player shoots from one, see JobTrip
     void stepStand();
     Vec2 sway() const;  // yaw and pitch that an unsteady hand adds
+    // When something happens in a clip of the hands, in seconds, and how often; 0 if it does not.
+    float handsEvent(const std::string& alias, const char* type, size_t* count = nullptr) const;
+    float clipSeconds(const std::string& alias, float fallback) const;
     const std::string& handsAlias(const std::string& alias) const;  // as this weapon calls it
     const Entity* container(Vec3 eye, Vec3 ahead) const;
     void take(const std::vector<LootItem>& items, const std::string& own = {});  // own: how it sounds to pick that up

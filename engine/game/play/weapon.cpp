@@ -225,7 +225,7 @@ void Gun::equip(const WeaponDef& def, int clip, int reserve, const ReloadTimes& 
     fov_ = def.scopes.empty() ? def.zoomFov : def.scopes[0].fov;
     clip_ = std::clamp(clip, 0, def.clipSize);
     reserve_ = std::max(0, reserve);
-    times_ = {std::max(0.1f, times.load), std::max(0.1f, times.again), std::max(0.0f, times.after)};
+    times_ = {std::max(0.1f, times.load), std::max(0.1f, times.again), std::max(0.0f, times.after), std::max(0.0f, times.early)};
 }
 
 Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
@@ -247,7 +247,8 @@ Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
     const bool pulled = trigger && !held_;
     // What is left of a burst comes whatever the finger does.
     if (left_ > 0 && (more_ -= dt) <= 0) {
-        --left_, more_ += def_.burstSeconds / float(def_.burstShots);
+        --left_, more_ += gap_, first_ = false;
+        if (def_.roundsPerPull > 1) clip_ = std::max(0, clip_ - 1);
         heat_ = std::min(def_.spreadMax, heat_ + def_.spreadPerShot);
         r.fired = true;
         held_ = trigger;
@@ -261,11 +262,15 @@ Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
         reload_ -= dt;
         // Shells that are in already can be fired.
         if (def_.shellsPerReload > 0 && pulled && clip_ > 0 && !loaded_) loaded_ = true, reload_ = std::max(0.05f, times_.after);
+        if (!loaded_ && !counted_ && reload_ <= times_.early + 1e-4f) {
+            counted_ = true;
+            const int room = std::min(def_.clipSize - clip_, reserve_), n = def_.shellsPerReload > 0 ? std::min(room, def_.shellsPerReload) : room;
+            clip_ += n, reserve_ -= n;
+        }
         if (reload_ > 0) return r;
         reload_ = 0;
         if (!loaded_) {
-            const int room = std::min(def_.clipSize - clip_, reserve_), n = def_.shellsPerReload > 0 ? std::min(room, def_.shellsPerReload) : room;
-            clip_ += n, reserve_ -= n;
+            counted_ = false;
             if (def_.shellsPerReload > 0 && clip_ < def_.clipSize && reserve_ > 0) {
                 reload_ = times_.again;
                 r.reloadAgain = true;
@@ -304,15 +309,16 @@ Gun::Result Gun::step(float dt, bool trigger, bool reload, bool aim) {
         if (clip_ > 0) {
             --clip_;
             heat_ = std::min(def_.spreadMax, heat_ + def_.spreadPerShot);
-            r.fired = true;
-            if (def_.burstShots > 1) left_ = def_.burstShots - 1, more_ = def_.burstSeconds / float(def_.burstShots), wait_ = std::max(wait_, def_.burstSeconds);
+            r.fired = first_ = true;
+            if (def_.roundsPerPull > 1) left_ = std::min(def_.roundsPerPull - 1, clip_), more_ = gap_ = std::max(def_.burstGap, 0.01f);
+            else if (def_.burstShots > 1) gap_ = def_.burstGap > 0 ? def_.burstGap : def_.burstSeconds / float(def_.burstShots), left_ = def_.burstShots - 1, more_ = gap_, wait_ = std::max(wait_, def_.burstSeconds);
         } else if (reserve_ <= 0 && (pulled || !def_.automatic)) {
             r.dry = true;
         }
     }
     if (((reload && clip_ < def_.clipSize) || clip_ == 0) && reserve_ > 0 && wait_ <= 0) {
         reload_ = times_.load;
-        loaded_ = false;
+        loaded_ = counted_ = false;
         r.reloadStarted = true;
     }
     return r;
