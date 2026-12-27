@@ -78,6 +78,11 @@ struct ParticlePlay {
 size_t drawParticles(const ParticleDef& def, const ParticlePlay& play, DynamicFrame& frame);  // how many
 
 // What is going on right now. Everything is played once.
+// How much of the picture these sprites cover, each pixel counted as often as it is drawn. Blending is what a phone
+// has least time for: if it is more than `most`, the large ones get smaller, so far that it is about that much. That
+// goes smoothly, where leaving some out would flicker. Marks on surfaces do not count.
+float limitCover(std::vector<Sprite>& sprites, size_t from, Vec3 eye, Vec3 forward, float fovY, float most);
+
 class ParticleShow {
 public:
     explicit ParticleShow(uint32_t seed = 1) : seed_(seed) {}

@@ -300,6 +300,7 @@ struct Material {
     Vec4 baseColor{1, 1, 1, 1};      // linear; multiplies the texture, or is the colour without one
     AlphaMode alphaMode = AlphaMode::Opaque;
     float alphaCutoff = 0.5f;        // Mask only
+    bool softEdge = false;           // Mask only: instead of the cutoff, alpha is the share of a pixel that is covered
     bool twoSided = false;
     bool unlit = false;              // lighting is already baked into the albedo or vertex colours
     bool litByVertex = false;        // with unlit: the vertex colour is the light, times kBakedScale (light_field.h)

@@ -22,11 +22,12 @@ float lerpf(float a, float b, float t) { return a + (b - a) * t; }
 
 }  // namespace
 
-GradingTerms gradingTerms(const Grading& g) {
+GradingTerms gradingTerms(const Grading& g, float brightest) {
     GradingTerms t;
     t.shadow = g.shadow * (6.75f * kBalance / 100), t.midtone = g.midtone * (4 * kBalance / 100), t.highlight = g.highlight * (6.75f * kBalance / 100);
     for (int i = 0; i < 3; ++i) {
         t.dodge[i] = 1 / std::max(0.01f, 1 - g.dodge[i]);
+        if (const float most = t.dodge[i] * clampf(brightest, 0, 1); most > 1) t.bend[i] = 1 / (1 - kBendFrom) - 1 / (most - kBendFrom);
         // Screen comes before burn: levels that burn by b mostly screen by about 1 - b, which cancels out only this way
         // round. The other way everything darker than 1 - b becomes one flat colour.
         t.burn[i] = (1 - g.screen[i]) / std::max(0.01f, g.burn[i]);
@@ -44,13 +45,15 @@ Vec3 applyGrading(Vec3 c, const GradingTerms& g) {
     c = lerp(c, {gray, gray, gray}, g.desaturate);
     const Vec3 u = one - c;
     c += c * u * (g.shadow * u + g.midtone + g.highlight * c);
-    c = vmin(c * g.dodge, one);
+    c = c * g.dodge;
+    const Vec3 over = vmax(c - one * kBendFrom, {});
+    c = vmin(c - over + Vec3{over.x / (1 + over.x * g.bend.x), over.y / (1 + over.y * g.bend.y), over.z / (1 + over.z * g.bend.z)}, one);
     c = vmax(c * g.burn + g.burnOffset, {});
     return vmin(vmax(c * g.gain, {}), one);
 }
 
 FinishTerms finishTerms(const Look& look, const RenderQuality& quality) {
-    FinishTerms f{look, gradingTerms(look.grading), {}, quality.fog && look.fogDensity > 0, quality.grading};
+    FinishTerms f{look, gradingTerms(look.grading, look.exposure), {}, quality.fog && look.fogDensity > 0, quality.grading};
     f.under = applyGrading({kUnderGlow, kUnderGlow, kUnderGlow}, f.grading);
     return f;
 }

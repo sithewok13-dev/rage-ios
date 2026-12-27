@@ -120,12 +120,13 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
         [values setConstantValue:&blend type:MTLDataTypeBool atIndex:ConstantBlend];
         return [lib newFunctionWithName:name constantValues:values error:&e];
     };
-    auto pipeline = [&](AlphaMode mode, bool isVirtual, bool skinned) -> id<MTLRenderPipelineState> {
+    auto pipeline = [&](AlphaMode mode, bool isVirtual, bool skinned, bool softEdge = false) -> id<MTLRenderPipelineState> {
         MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
         d.vertexFunction = function(@"sceneVertex", false, false, skinned, false);
         d.fragmentFunction = function(@"sceneFragment", mode == AlphaMode::Mask, isVirtual, false, mode == AlphaMode::Blend);
         if (!d.vertexFunction || !d.fragmentFunction) return nil;
         d.rasterSampleCount = kSamples;
+        d.alphaToCoverageEnabled = softEdge;
         d.depthAttachmentPixelFormat = kDepthFormat;
         d.colorAttachments[0].pixelFormat = kColorFormat;
         if (mode == AlphaMode::Blend) {
@@ -147,6 +148,7 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
                 r->pipelines_[mode][isVirtual][skinned] = p;
                 built = built && p;
             }
+    r->softEdgePipeline_ = pipeline(AlphaMode::Mask, false, false, true);
     // Sprites, water and what fades.
     auto special = [&](id<MTLFunction> vertex, NSString* fragmentName, MTLBlendFactor source) -> id<MTLRenderPipelineState> {
         MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
@@ -697,14 +699,15 @@ struct MetalRenderer::Pass {
         const Material& m = g.materials[index];
         const bool isVirtual = m.virtualTexture != kNone;
         const bool fades = m.alphaMode == AlphaMode::Blend && (m.softDepth > 0 || m.edgeFade) && !isVirtual && !skinned;
-        id<MTLRenderPipelineState> wanted = feedback ? r.feedbackPipeline_ : m.water > 0 ? r.waterPipeline_ : m.filter && m.alphaMode == AlphaMode::Blend && !isVirtual ? r.tintPipelines_[skinned] : fades ? r.fadePipelines_[r.twoPasses_] : r.pipelines_[int(m.alphaMode)][isVirtual][skinned];
+        const bool softEdge = m.softEdge && m.alphaMode == AlphaMode::Mask && !isVirtual && !skinned && r.softEdgePipeline_;
+        id<MTLRenderPipelineState> wanted = feedback ? r.feedbackPipeline_ : m.water > 0 ? r.waterPipeline_ : m.filter && m.alphaMode == AlphaMode::Blend && !isVirtual ? r.tintPipelines_[skinned] : fades ? r.fadePipelines_[r.twoPasses_] : softEdge ? r.softEdgePipeline_ : r.pipelines_[int(m.alphaMode)][isVirtual][skinned];
         if (wanted != pipeline) [enc setRenderPipelineState:pipeline = wanted];
         if (index != material) {
             material = index;
             MaterialUniforms u{};
             u.baseColor = v4(screenColor(m.baseColor)), u.virtualRect = v4(m.virtualRect);
             u.reflection = v4(screenColor(m.reflection), m.water);
-            u.alphaCutoff = m.alphaCutoff, u.lit = m.unlit ? 0 : 1, u.twoSided = m.twoSided ? 1 : 0;
+            u.alphaCutoff = softEdge ? 0.02f : m.alphaCutoff, u.lit = m.unlit ? 0 : 1, u.twoSided = m.twoSided ? 1 : 0;
             u.vertexScale = m.litByVertex ? kBakedScale : 1, u.glow = m.glow, u.sky = m.sky ? 1 : 0, u.nearFade = m.nearFade > 0 ? m.nearFade : 1e9f;
             u.softDepth = m.softDepth, u.edgeFade = m.edgeFade ? 1 : 0, u.textured = m.albedoTexture != kNone ? 1 : 0;
             if (isVirtual) {
@@ -829,6 +832,7 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
     u.fog = simd_make_float4(f.look.fogStart, std::max(0.0f, f.look.fogEnd), f.fog ? f.look.fogDensity : 0, f.graded ? 1 : 0);
     const GradingTerms& t = f.grading;
     u.shadow = v4(t.shadow, t.desaturate), u.midtone = v4(t.midtone), u.highlight = v4(t.highlight);
+    u.bend = v4(t.bend, kBendFrom);
     u.dodge = v4(t.dodge), u.burn = v4(t.burn), u.burnOffset = v4(t.burnOffset);
     u.gain = v4(t.gain), u.under = v4(f.under, kUnderGlow);
     clear_ = finishColor(screenColor(env.skyColor), 0, 0, true, f);
