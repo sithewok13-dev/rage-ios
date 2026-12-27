@@ -43,6 +43,9 @@ bool readInstallation(const std::string& root, const InstallationChoice& choice,
 // no such part.
 bool readFirstPart(const std::string& root, const std::string& language, Installation& out, std::string& error);
 
+// Whether of `maps`, as "game/wasteland1/well", all that `whole` has are in `part` as well.
+bool holdsAll(const Installation& part, const Installation& whole, const std::vector<std::string>& maps);
+
 // Somebody chose a folder inside the game, as "base", instead of the one that holds it.
 bool isInsideInstallation(const std::string& folder);
 

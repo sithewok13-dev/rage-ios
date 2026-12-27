@@ -91,6 +91,8 @@ public:
     WorldOptions worldOptions() const;
     // Call after World::load, before the first step. Puts the player there; false if there is no place for
     // that. `problem` tells when the remembered state of the level could not be used.
+    // Of a level that begins anew: what others keep about it, under a name that ends with the map.
+    void forget(const std::string& map);
     bool entered(World& world, std::string* problem = nullptr);
     // A level transition was set off; the next leave() goes there.
     bool leaving() const { return next_.has_value(); }
@@ -131,11 +133,13 @@ public:
     void raceOver(const std::string& race, int place, World* world = nullptr);
     std::vector<Notice> takeNotices() { return std::exchange(notices_, {}); }
     Objective objective(World& world);
+    // Nothing leads to that way out but through this door, which nobody can open: another one is shown as long as that is so.
+    void exitIsBarred(EntityId exit, EntityId door) { barred_[exit] = door; }
     // Of several jobs under way the player may pick the one that the objective is about; "" leaves it to the story. It
     // holds until that job is over. Only what has a note says where to go.
     void follow(const std::string& job);
     std::string followed() const;
-    bool canFollow(const std::string& job) const { return !noteOf(job).empty(); }
+    bool canFollow(const std::string& job) const { return !noteOf(job).empty() || silentOf(job); }
     std::set<std::string> levelsOf(const std::string& job) const;  // that it is about, as map() names them
     bool onlyHere(const World& world, const std::string& job);  // whether that job is about this level and no other
     double playSeconds() const { return playSeconds_; }
@@ -176,13 +180,17 @@ private:
     const Interactions& interactions(const std::string& decl, const std::string& npcName);
     int waitingFor(World& world, const std::string& job);  // how many jobs of this level need that one before
     std::string noteOf(const std::string& job) const;  // the newest of a job under way
+    const Field* silentOf(const std::string& job) const;  // one from a board that is under way and has no notes, but a place on the map
     Objective objectiveOf(World& world, const std::string& note, bool outside = false);
     const std::string& placeOf(World& world, const std::string& job);
     const std::string& placeAfter(World& world, const std::string& note);
-    static std::string behind(World& world, std::set<std::string> front);
+    // `again`: without what has had its turn or is not there.
+    static std::string behind(World& world, std::set<std::string> front, bool again = false);
+    bool placeIsOver(World& world, const std::string& key, const std::string& name);
     // The way out of the level to a map for which `is` holds.
     const Entity* wayOut(World& world, const std::function<bool(const std::string& map)>& is) const;
     mutable EntityId wayOut_ = kNoEntity;  // the one last pointed at
+    std::map<EntityId, EntityId> barred_;  // ways out of this level, and the door that keeps from each
     std::optional<Vec3> metGuide_;  // where the player last caught up with who goes ahead
     void applyLayers(const std::vector<JobChange>& changes);
     void handOver(const std::string& job);
@@ -211,6 +219,7 @@ private:
     std::map<std::string, std::set<std::string>> needs_;  // jobs of the level needsOf_, and what has to be done first
     std::string needsOf_;
     std::map<std::string, std::string> places_;  // see placeOf, by map and job
+    std::map<std::string, double> placeAsked_;    // when to look for the next one again
 };
 
 // Whether an entity is a settler who stands around and may talk, rather than somebody to fight.

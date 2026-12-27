@@ -55,7 +55,7 @@ public:
     struct Place {
         Vec3 at;
         int rounds = 0;
-        Aabb box;  // of its trigger: only who comes through there has passed it
+        Aabb box = {};  // of its trigger: only who comes through there has passed it
     };
     void set(std::vector<Place> places) { places_ = std::move(places), next_ = 0, before_ = {1e6f, 0, 0}; }
     // The next one for somebody who stands there; null: none now. What he has passed is behind him.

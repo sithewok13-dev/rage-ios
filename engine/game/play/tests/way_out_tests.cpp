@@ -11,23 +11,28 @@ using namespace rage::game;
 using namespace rig;
 
 namespace {
-// One floor, 2000 units square.
-NavMesh field() {
+// One floor, 2000 units square. `other`: and a second one to the east of it that no path leads to.
+NavMesh field(bool other = false) {
     AasFile f;
     f.settings.bounds.min = {-24, -24, 0}, f.settings.bounds.max = {24, 24, 96};
     f.settings.maxStepHeight = 18, f.settings.groundSpeed = 250;
     f.planes = {{}, {1, 0, 0, 0}};
     f.vertices = {{-1000, -1000, 0}, {-1000, 1000, 0}, {1000, 1000, 0}, {1000, -1000, 0}};
+    if (other)
+        for (const float x : {1200.0f, 3000.0f})
+            for (const float y : {-1000.0f, 1000.0f}) f.vertices.push_back({x, x < 2000 ? y : -y, 0});
+    const uint32_t floors = other ? 2 : 1;
     f.edges.resize(1), f.edgeRefs.push_back(0);
-    for (uint32_t i = 0; i < 4; ++i) {
+    for (uint32_t i = 0; i < 4 * floors; ++i) {
         AasEdge e;
-        e.v[0] = i, e.v[1] = (i + 1) % 4, e.flags = 1;
+        e.v[0] = i, e.v[1] = i / 4 * 4 + (i + 1) % 4, e.flags = 1;
         f.edges.push_back(e), f.edgeRefs.push_back(int32_t(i + 1));
     }
-    f.areas.resize(2);
-    f.areas[1].contents = 8, f.areas[1].flags = 2, f.areas[1].firstEdge = 1, f.areas[1].numEdges = 4;
+    f.areas.resize(1 + floors);
+    for (uint32_t a = 1; a <= floors; ++a) f.areas[a].contents = 8, f.areas[a].flags = 2, f.areas[a].firstEdge = 4 * a - 3, f.areas[a].numEdges = 4;
     f.nodes.resize(2);
     f.nodes[1].plane = 1, f.nodes[1].child[0] = -1, f.nodes[1].child[1] = -1;
+    if (other) f.planes[1] = {1, 0, 0, 1100}, f.nodes[1].child[0] = -2;
     NavMesh out;
     std::string error;
     CHECK(out.build(f, error));
@@ -99,6 +104,41 @@ TEST(beside_a_wall_with_a_road_behind_it_straight_to_the_goal) {
         if (!burns) CHECK(!s.corners().empty() && s.corners().back().y < -20 && s.corners().back().x < 700);
     }
     CHECK(hot > 0);
+}
+
+TEST(who_knows_a_way_is_not_sent_into_a_dead_end) {
+    // The paths end long before the goal, which the line gets to all the same.
+    const BcmModel solid = shed(false);
+    const NavMesh nav = field(true);
+    const Vec3 from{13, 7, 0}, goal{1900, 0, 0};
+    const auto found = [&](std::vector<Vec3> line) {
+        WayOutSearch s;
+        s.begin(from, goal, std::move(line));
+        while (s.step(solid, nav) == WayOutSearch::State::Searching) {}
+        return s.state() == WayOutSearch::State::Found;
+    };
+    CHECK(found({}) && found({from, {900, 0, 0}}));
+    CHECK(!found({from, {13, 7, 900}, {1900, 0, 900}, goal}));
+}
+
+TEST(a_way_round_that_is_tried_in_vain_is_given_up) {
+    const Vec3 feet{0, 0, 0}, corner{100, 0, 0};
+    VainTries t;
+    const auto walk = [&](Vec3 wish, const Vec3* to, int steps) { while (steps-- > 0) t.step(feet, wish, to); };
+    // Neither standing there nor going elsewhere counts.
+    walk({}, &corner, 1000), walk({0, 1, 0}, &corner, 1000), walk({-1, 0, 0}, &corner, 1000);
+    CHECK(!t.stuck());
+    walk({1, 0, 0}, &corner, 100), t.at({200, 0, 0});
+    walk({1, 0, 0}, &corner, 100);
+    CHECK(!t.stuck());
+    walk({1, 0.2f, 0}, &corner, 100);
+    CHECK(t.stuck());
+    t.giveUp(corner, 1000);
+    CHECK(!t.stuck() && t.vain({110, 10, 0}, 1001) && !t.vain({300, 0, 0}, 1001) && !t.vain(corner, 2000));
+    walk({0, 1, 0}, nullptr, 200);
+    CHECK(t.stuck());
+    t.drop();
+    CHECK(!t.stuck() && !t.vain(corner, 1001));
 }
 
 TEST(no_way_out_of_a_closed_shed) {

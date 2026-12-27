@@ -25,7 +25,7 @@ constexpr float kOffTheWay = 150;  // further from the last way it is no use any
 constexpr float kCarCost = 4;       // so the player walks as far as there is a way
 constexpr float kCarSide = 26;      // half as wide as the bomb car, and a little more
 constexpr float kCarHead = 26;      // the bomb car goes under what is higher than this
-constexpr size_t kMostKnown = 600000;  // pieces, and ways between two places
+constexpr size_t kMostKnown = 600000;  // pieces
 constexpr int kPlace = 3;            // as much work as so many rays: what a place costs whose surroundings are known
 constexpr int kLooks = 4;            // looks whether there is a place, as much work as a ray
 constexpr float kSlab = 256, kSlabFrom = 7.3f;  // floors tend to lie at even heights: none is on the edge of a piece
@@ -90,9 +90,10 @@ FloorWay::Piece FloorWay::floors(int x, int y, int slab, bool car) {
 }
 
 bool FloorWay::joined(Vec3 from, Vec3 to, bool car, How how) {
-    const auto [it, fresh] = joins_.try_emplace(mixed(keyOf(from, car), keyOf(to, car) ^ (how == How::Low ? ~0ull : how == How::Hop ? 0x5555555555555555ull : 0)));
-    if (fresh) it->second = passes(from, to, car, how);
-    return it->second;
+    bool fresh = false;
+    bool& yes = joins_.at(mixed(keyOf(from, car), keyOf(to, car) ^ (how == How::Low ? ~0ull : how == How::Hop ? 0x5555555555555555ull : 0)), fresh);
+    if (fresh) yes = passes(from, to, car, how);
+    return yes;
 }
 
 void FloorWay::clear() {
@@ -112,9 +113,9 @@ void FloorWay::seek(const SolidWorld& world, Vec3 goal, const Links& lifts, cons
     if (!std::isfinite(goal.x + goal.y + goal.z) || length(goal) > 1e6f) return;
     if (other) things_ = things, thingsWere_ = things ? things->standingChanges() : 0, about_.clear();
     if (other && things) list();
-    if (other || ground_ != &world || pieces_.size() > kMostKnown || joins_.size() > kMostKnown) forget();
+    if (other || ground_ != &world || pieces_.size() > kMostKnown) forget();
     // Tables that grow later on hold up a picture.
-    if (std::exchange(ground_, &world) != &world) pieces_.reserve(150000), joins_.reserve(300000), index_.reserve(80000), cells_.reserve(80000);
+    if (std::exchange(ground_, &world) != &world) pieces_.reserve(150000), index_.reserve(80000), cells_.reserve(80000);
     world_ = &world, goal_ = goal, links_ = lifts, shut_ = shut, to_ = to;
     for (const Ladder& l : world.ladders()) links_.push_back({l.foot, l.landing, 48});
     begin(kAround, true);

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <tuple>
 
+#include "engine/game/story/save_file.h"
 #include "engine/game/world/entities.h"
 #include "engine/game/world/entities_common2.h"
 
@@ -137,9 +138,16 @@ WorldOptions Story::worldOptions() const {
     return o;
 }
 
+void Story::forget(const std::string& map) {
+    const std::string end = " " + map;
+    for (auto e = extras_.begin(); e != extras_.end();)
+        e = e->first.size() > end.size() && e->first.compare(e->first.size() - end.size(), end.size(), end) == 0 ? extras_.erase(e) : std::next(e);
+}
+
 bool Story::entered(World& world, std::string* problem) {
     if (problem) *problem = world.stateProblem();
-    places_.clear();  // other layers may be on this time
+    places_.clear(), placeAsked_.clear();  // other layers may be on this time
+    barred_.clear(), wayOut_ = kNoEntity;
     world.setPlayerQuery(query());
     // A save whose level has changed since brings the player to where that level is entered.
     const bool there = !resume_.empty() && world.stateProblem().empty() && world.player() != kNoEntity;
@@ -512,29 +520,43 @@ int Story::waitingFor(World& world, const std::string& job) {
 const std::string& Story::placeOf(World& world, const std::string& job) {
     const std::string key = world.map() + " " + lowerName(job);
     const auto [it, fresh] = places_.try_emplace(key);
-    if (!fresh) return it->second;
+    if (!fresh && !placeIsOver(world, key, it->second)) return it->second;
     std::set<std::string> front;
     for (const Entity& e : world.entities()) {
         if (e.className != "idTarget_Job" || !e.active || !sameName(e.fields.text("jobDecl"), job)) continue;
         const std::string action = e.fields.text("action", "TARGETJOB_COMPLETED");
         if (action == "TARGETJOB_READYTOTURNIN" || action == "TARGETJOB_COMPLETED") front.insert(lowerName(e.name));
     }
-    return it->second = behind(world, std::move(front));
+    // Of all that have to fall, say, the next one; if there is none, what was there may yet come back.
+    if (const std::string at = behind(world, std::move(front), !fresh); fresh || !at.empty()) it->second = at;
+    return it->second;
+}
+
+// Whether that place has had its turn, so that another has to be looked for. Not at every step, as that takes a while.
+bool Story::placeIsOver(World& world, const std::string& key, const std::string& name) {
+    const Entity* e = name.empty() ? nullptr : world.find(name);
+    if (!e || (e->present() && !(e->logic && e->logic->idle()) && !(e->actor && e->actor->dead))) return false;
+    const auto [at, first] = placeAsked_.try_emplace(key, 0);
+    if (!first && world.seconds() < at->second) return false;
+    at->second = world.seconds() + 2;
+    return true;
 }
 
 // The same for what makes a note give way to the next one of its job.
 const std::string& Story::placeAfter(World& world, const std::string& note) {
     const std::string key = world.map() + " note " + lowerName(note);
     const auto [it, fresh] = places_.try_emplace(key);
-    if (!fresh) return it->second;
+    if (!fresh && !placeIsOver(world, key, it->second)) return it->second;
     std::set<std::string> front;
     for (const Entity& e : world.entities())
         if (e.className == "idTarget_GiveJobNote" && e.active)
             if (const Field* next = decls_.find("jobnotes", e.fields.text("jobNote")); next && sameName(next->text("edit.removeNote"), note)) front.insert(lowerName(e.name));
-    return it->second = behind(world, std::move(front));
+    // Of all that have to fall, say, the next one; if there is none, what was there may yet come back.
+    if (const std::string at = behind(world, std::move(front), !fresh); fresh || !at.empty()) it->second = at;
+    return it->second;
 }
 
-std::string Story::behind(World& world, std::set<std::string> front) {
+std::string Story::behind(World& world, std::set<std::string> front, bool again) {
     std::set<std::string> seen;
     for (int depth = 0; depth < 6 && !front.empty(); ++depth) {
         std::set<std::string> before;
@@ -553,6 +575,11 @@ std::string Story::behind(World& world, std::set<std::string> front) {
             const auto leads = [&](const std::string& t) { return front.count(lowerName(t)) != 0; };
             if (!screen && std::none_of(e.targets.begin(), e.targets.end(), leads) && std::none_of(ordered.begin(), ordered.end(), leads)) continue;
             if (e.className == "idAnimatedInteractable") continue;  // the makers' own way out, inside the walls
+            if (again && e.logic && e.logic->idle()) continue;
+            if (again && !e.present() && e.clip) {
+                before.insert(lowerName(e.name));  // whatever brings it
+                continue;
+            }
             // A thing sets that off when it is taken.
             if (screen || e.clip || (e.present() && !e.fields.text("inventoryDecl").empty()) || world.promptOf(e)) return e.name;
             before.insert(lowerName(e.name));
@@ -603,6 +630,11 @@ std::string Story::noteOf(const std::string& job) const {
     for (const std::string& n : jobs_.notes())
         if (const Field* d = decls_.find("jobnotes", n); d && sameName(d->text("edit.jobDeclReference"), job)) newest = n;
     return newest;
+}
+
+const Field* Story::silentOf(const std::string& job) const {
+    const Field* d = !job.empty() && jobs_.state(job) == JobState::Accepted ? decls_.find("job", job) : nullptr;
+    return d && d->text("edit.jobType") == "JOBTYPE_OPTIONAL_POSTED" && d->list("edit.jobNoteInfo.acceptJobNotes").empty() && !d->names("edit.acceptedMiniMapTravelEnt").empty() ? d : nullptr;
 }
 
 void Story::follow(const std::string& job) {
@@ -776,6 +808,14 @@ Objective Story::objective(World& world) {
     };
     if (!aside.empty() && here(aside) && !here(newest)) newest = aside;
     if (const std::string picked = noteOf(followed()); !picked.empty()) newest = picked;
+    // One without a note that the player picked: to where it is, or out of here.
+    else if (const Field* job = silentOf(followed())) {
+        o.job = followed();
+        for (const Field* c : job->list("edit.completion"))
+            if (o.noteKey.empty()) o.noteKey = c->text("triggerMessage");
+        if (!firstOf(*job, "edit.acceptedMiniMapTravelEnt") && !isOpenCountry(map_)) there(wayOut(world, isOpenCountry));
+        return o;
+    }
     if (newest.empty()) {
         if (background(true) || quietly(true)) return o;
         // Else somebody may have a job that the rest of the story waits for.
@@ -815,15 +855,16 @@ Objective Story::objective(World& world) {
                     if (const Entity* who = world.find(name); who && isFriendly(*who) && who->present() && !(who->actor && who->actor->dead) && !who->fields.text("npcName").empty())
                         return o.personKey = who->fields.text("npcName"), there(who), o;
         for (const Entity& s : world.entities())
-            if (const char* const name = s.active && s.script ? s.script->waitsWith(world) : nullptr)
-                if (const Entity* who = world.find(name); who && who->present() && who->actor && !who->actor->dead && !who->fields.text("npcName").empty()) return o.personKey = who->fields.text("npcName"), there(who), o;
+            for (const EntityLogic* l : {s.active ? s.logic.get() : nullptr, s.active ? s.script.get() : nullptr})
+                if (const char* const name = l ? l->waits() : nullptr)
+                    if (const Entity* who = world.find(name); who && who->present() && !(who->actor && who->actor->dead)) return o.personKey = who->fields.text("npcName"), there(who), o;
         // Or the main story goes on by itself once he has come to some place: whoever has just arrived in the second town
         // has only been told to go there, and stands at the far end of a corridor.
         for (const auto& [name, state] : jobs_.states()) {
             const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
             if (!job || job->text("edit.jobType") != "JOBTYPE_REQUIRED") continue;
             const Entity* at = world.find(placeOf(world, name));
-            if (!at || !at->present()) continue;
+            if (!at || !at->present() || (at->logic && at->logic->idle())) continue;
             for (const Field* c : job->list("edit.completion"))
                 if (o.noteKey.empty()) o.noteKey = c->text("triggerMessage");
             return o.job = name, there(at), o;
@@ -957,11 +998,18 @@ const Entity* Story::wayOut(World& world, const std::function<bool(const std::st
     // Between the sign and the way there may be a test or two, such as whether the player has his vehicle here.
     // Of several, the nearest; but whoever is on the way to one is not sent back for another that is not much nearer.
     const Entity* player = world.get(world.player());
-    for (int between = 0; between < 4; ++between) {
+    const auto barred = [&](const Entity& exit) {
+        const auto it = barred_.find(exit.id);
+        const Entity* door = it == barred_.end() ? nullptr : world.get(it->second);
+        const DoorLogic* d = door && door->present() ? dynamic_cast<const DoorLogic*>(door->logic.get()) : nullptr;
+        return d && d->locked() && d->state() == DoorLogic::State::Closed;
+    };
+    // If all of them are, it is the nearest as before.
+    for (const bool all : {false, true}) for (int between = 0; between < 4; ++between) {
         const Entity* best = nullptr;
         float least = 1e30f;
         for (const Entity& e : world.entities()) {
-            if (!transitionAvailable(world, e)) continue;
+            if (!transitionAvailable(world, e) || (!all && barred(e))) continue;
             std::set<std::string> next(e.targets.begin(), e.targets.end());
             for (int i = 0; i < between; ++i) {
                 std::set<std::string> further;
@@ -974,7 +1022,9 @@ const Entity* Story::wayOut(World& world, const std::function<bool(const std::st
                     return to && to->className == "idTarget_LevelTransition" && is(levelOf(to->fields.text("mapName")));
                 }))
                 continue;
-            const float far = player ? length(e.origin - player->origin) * (e.id == wayOut_ ? 0.5f : 1) : 0;
+            // Many floors up is a long way, and it may be shut behind him.
+            const Vec3 d = player ? e.origin - player->origin : Vec3{};
+            const float far = (std::hypot(d.x, d.y) + 3 * std::fabs(d.z)) * (e.id == wayOut_ ? 0.5f : 1);
             if (far < least) least = far, best = &e;
         }
         if (best) return wayOut_ = best->id, best;
@@ -1199,10 +1249,11 @@ namespace {
 
 constexpr uint16_t kStoryVersion = 1;
 
-void infoState(StateIo& io, SaveInfo& info) {
+void infoState(StateIo& io, SaveInfo& info, bool& newer) {
     uint16_t version = kStoryVersion;
     io.io(version);
     if (version != kStoryVersion) io.fail();
+    if (version > kStoryVersion) newer = true;
     io.io(info.map), io.io(info.jobKey), io.io(info.playSeconds), io.io(info.savedAt);
 }
 
@@ -1245,7 +1296,8 @@ std::vector<uint8_t> Story::save(const World& world, int64_t now) {
     }
     SaveInfo head = info(now);
     StateIo io;
-    infoState(io, head);
+    bool newer = false;
+    infoState(io, head, newer);
     resume_ = world.saveState();
     // Layers of the level now, should its saved state not fit any more.
     const std::set<std::string> layers = layers_;
@@ -1260,7 +1312,8 @@ std::vector<uint8_t> Story::save(const World& world, int64_t now) {
 std::vector<uint8_t> Story::save(int64_t now) {
     SaveInfo head = info(now);
     StateIo io;
-    infoState(io, head);
+    bool newer = false;
+    infoState(io, head, newer);
     keepTrip();
     state(io);
     return std::move(io.bytes());
@@ -1269,7 +1322,9 @@ std::vector<uint8_t> Story::save(int64_t now) {
 bool Story::load(const std::vector<uint8_t>& bytes, std::string& error) {
     StateIo io(bytes);
     SaveInfo info;
-    infoState(io, info);
+    bool newer = false;
+    infoState(io, info, newer);
+    if (newer) return error = kNewerSave, false;
     Story fresh(decls_);
     if (!io.failed()) fresh.state(io);
     if (io.failed() || io.left() || info.map.empty()) return error = "the save is damaged or from another version of the app", false;
@@ -1295,7 +1350,9 @@ bool Story::load(const std::vector<uint8_t>& bytes, std::string& error) {
 bool Story::readInfo(const std::vector<uint8_t>& bytes, SaveInfo& out, std::string& error) {
     StateIo io(bytes);
     SaveInfo info;
-    infoState(io, info);
+    bool newer = false;
+    infoState(io, info, newer);
+    if (newer) return error = kNewerSave, false;
     if (io.failed()) return error = "the save is damaged or from another version of the app", false;
     out = std::move(info);
     return true;

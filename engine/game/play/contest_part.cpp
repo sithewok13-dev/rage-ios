@@ -119,8 +119,9 @@ private:
     template <size_t N>
     void lead(Game& g, const Stop (&stops)[N]) {
         std::vector<ContestWay::Place> places;
+        const bool boss = g.world().find("bossdeath_relay") != nullptr;  // the second episode ends without one, and so a round earlier
         for (const Stop& s : stops)
-            if (const Entity* e = job_.empty() ? nullptr : g.world().find(s.name)) places.push_back({e->origin, s.rounds, e->className == "idTrigger" ? e->clipBounds : Aabb()});
+            if (const Entity* e = job_.empty() ? nullptr : g.world().find(s.name)) places.push_back({e->origin, boss ? s.rounds : std::min(s.rounds, 4), e->className == "idTrigger" ? e->clipBounds : Aabb{}});
         way_.set(std::move(places));
     }
     // Away from the middle of what hit him, or toward what it points at.
@@ -171,10 +172,10 @@ private:
 
     ContestText text_;
     Contest contest_;
-    int earned_ = 0;  // in all its rounds
     ContestWay way_;
     bool home_ = false;
     bool shows_ = false;  // whether there is somewhere to go now
+    int earned_ = 0;  // in all its rounds
     std::string job_;  // of the contest that this level is; empty: it is none now
     std::string goal_;  // its text for the player
     float lost_ = 0;

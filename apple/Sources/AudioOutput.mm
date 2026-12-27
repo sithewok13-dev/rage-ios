@@ -27,6 +27,10 @@
                    name:AVAudioSessionInterruptionNotification
                  object:session];
     [center addObserver:self
+               selector:@selector(routeChanged:)
+                   name:AVAudioSessionRouteChangeNotification
+                 object:session];
+    [center addObserver:self
                selector:@selector(servicesReset:)
                    name:AVAudioSessionMediaServicesWereResetNotification
                  object:session];
@@ -188,6 +192,16 @@
         output->_interrupted = began;
         output->_retries = 0;
         [output update];
+        if (began && output->_wanted && output->_onLost) output->_onLost();
+    }];
+}
+
+// What a changed device means for the engine comes to configurationChanged.
+- (void)routeChanged:(NSNotification*)note {
+    NSNumber* why = note.userInfo[AVAudioSessionRouteChangeReasonKey];
+    if (why.unsignedIntegerValue != AVAudioSessionRouteChangeReasonOldDeviceUnavailable) return;
+    [self onMain:^(AudioOutput* output) {
+        if (output->_wanted && output->_onLost) output->_onLost();
     }];
 }
 

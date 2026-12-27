@@ -102,4 +102,8 @@ Widget textAt(const std::string& id, Box at, const std::string& text, float size
 Widget buttonAt(const std::string& id, Box at, const std::string& text, const char* hint = "", bool enabled = true, Widget::Tone tone = Widget::Tone::Accent);
 std::string dollars(int64_t n);
 
+// What of the page a controller cannot press: its focus does not get there with the direction keys, and no other key of
+// the controller is named on it. For checks; the focus is somewhere else afterwards.
+std::vector<std::string> outOfReach(Screen& screen, const ScreenSize& size);
+
 }  // namespace rage::game

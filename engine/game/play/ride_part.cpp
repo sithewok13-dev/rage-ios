@@ -41,6 +41,11 @@ class RidePart : public GamePart {
     void event(Game& game, const Event& e) override {
         if (e.type != Event::Type::Signal) return;
         if (e.text == "script hide hud") bare_ = true;
+        if (e.text == "shove towards")  // out of the way of a machine
+            if (const Entity* const to = game.world().get(e.other)) {
+                const Vec3 d = to->origin - game.playerFeet();
+                game.knock(normalize(Vec3{d.x, d.y, 0}, {1, 0, 0}) * 220 + Vec3{0, 0, 160});
+            }
         if (e.text != "ride camera") return;
         const Entity* const c = game.world().get(e.entity);
         camera_ = e.value > 0 && c ? c->id : kNoEntity, rode_ = true;

@@ -230,6 +230,7 @@ TEST(bolts_stay_and_come_back) {
     r.run(1.5);
     CHECK(r.game->flying().size() == 1 && r.game->flying()[0].stuck());
     CHECK_NEAR(r.game->flying()[0].position().x, 2000, 12);
+    CHECK(r.game->calm());  // that is no reason not to save
     const auto rounds = [&] { return r.game->inventory().count("ammo/steel") + r.game->gun().clip(); };
     const int before = rounds();
     r.game->placePlayer({1960, 0, 0}, 0);
@@ -248,7 +249,7 @@ TEST(a_fuse_burns_in_whom_it_hit) {
     r.shoot(r.bandit("one").chest());
     r.run(0.4);
     CHECK(r.logged("hit one") == 1 && !r.bandit("one").dead() && r.logged("explosion") == 0);
-    CHECK(r.game->flying().size() == 1 && r.game->flying()[0].stuck());
+    CHECK(r.game->flying().size() == 1 && r.game->flying()[0].stuck() && !r.game->canLeave());
     r.run(1.5);
     CHECK(r.logged("explosion") == 1 && r.bandit("one").dead() && r.bandit("two").dead() && r.game->flying().empty());
 }

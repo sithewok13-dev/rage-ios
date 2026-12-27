@@ -422,6 +422,7 @@ bool World::load(std::string_view text, const std::string& map, const ClipSource
     map_ = map;
     clipCache_.clear();
     stateProblem_.clear();
+    renewed_ = false;
     const std::vector<uint8_t>* state = std::exchange(options_.state, nullptr);
     if (!state) return options_.resume = false, begin(text, nullptr, error);
 
@@ -433,7 +434,7 @@ bool World::load(std::string_view text, const std::string& map, const ClipSource
         stateProblem_ = "the saved state is damaged";
     } else if (!begin(text, &saved, error)) {
         return false;
-    } else if (stateProblem_.empty() && restore(saved, stateProblem_)) {
+    } else if (renewed_ || (stateProblem_.empty() && restore(saved, stateProblem_))) {
         return true;
     }
     options_ = asked;
@@ -442,6 +443,27 @@ bool World::load(std::string_view text, const std::string& map, const ClipSource
     const bool ok = begin(text, nullptr, error);
     stateProblem_ = problem;
     return ok;
+}
+
+// Whether a job from a board brings something here that was not there the last time.
+bool World::postedAnew(const std::set<std::string>& before) const {
+    // Unless something else is under way in this level, which would be lost.
+    for (const auto& [name, state] : jobs_.states()) {
+        const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
+        if (!job || job->text("edit.jobType") == "JOBTYPE_OPTIONAL_POSTED") continue;
+        for (const std::string& map : job->names("edit.relevantMaps"))
+            if (sameMap(map, map_)) return false;
+    }
+    for (const auto& [name, state] : jobs_.states()) {
+        const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
+        if (!job || job->text("edit.jobType") != "JOBTYPE_OPTIONAL_POSTED") continue;
+        for (const std::string& l : job->names("edit.jobLayerInfo.acceptLayers")) {
+            const auto same = [&](const std::string& x) { return sameName(x, l); };
+            if (before.count(lowerName(l)) || std::none_of(options_.layers->begin(), options_.layers->end(), same)) continue;
+            if (std::any_of(entities_.begin(), entities_.end(), [&](const Entity& e) { return std::any_of(e.layers.begin(), e.layers.end(), same); })) return true;
+        }
+    }
+    return false;
 }
 
 // Reads the entities and brings in the ones whose layers are on.
@@ -491,6 +513,8 @@ bool World::begin(std::string_view text, const SavedState* saved, std::string& e
         return false;
     }
     mapEntities_ = entities_.size();
+    // What was done there for another job would be in the way: waves that have come, things that are used up.
+    if (saved && !options_.resume && options_.layers && postedAnew(saved->layers)) renewed_ = true, saved = nullptr, tick_ = 0, order_ = 0;
     if (saved) {
         // Every id in it is below kMaxEntities; the hash covers the number of entities too.
         const auto beyond = [&](EntityId id) { return size_t(id) >= mapEntities_; };
@@ -766,6 +790,16 @@ void World::setHidden(EntityId id, bool hidden) {
     if (!e || !e->active || e->hidden == hidden) return;
     e->hidden = hidden;
     emit(hidden ? Event::Type::Hidden : Event::Type::Shown, id);
+}
+
+bool World::canBringBack(EntityId id) const {
+    return id != kNoEntity && size_t(id) < mapEntities_ && id != player_ && entities_[size_t(id)].removed && layerWants(entities_[size_t(id)]);
+}
+
+void World::bringBack(EntityId id) {
+    if (!canBringBack(id)) return;
+    entities_[size_t(id)].removed = false;
+    bringIn({id});
 }
 
 void World::remove(EntityId id) {

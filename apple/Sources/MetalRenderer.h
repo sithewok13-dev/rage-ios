@@ -50,6 +50,7 @@ struct GpuScene {
     std::vector<id<MTLBuffer>> buffers;
     std::vector<id<MTLTexture>> textures;
     struct Film {
+        id<MTLTexture> before;  // what the level has there without a film
         id<MTLTexture> copies[4];  // one more than there are frames under way
         int next = 0;
         uint64_t stamp = 0;

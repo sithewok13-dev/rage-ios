@@ -160,6 +160,10 @@ TEST(the_way_through_a_contest_goes_on_after_each_round) {
         w.next(runs ? Vec3{0, 60, 0} : Vec3{0, -40, 0}, 0);
         CHECK(w.done() == runs);
     }
+    // What only starts for who sets foot in it.
+    w.set({{{80, 0, 50}, 0, {{30, -50, 0}, {130, 50, 90}}}});
+    CHECK(w.next({10, 0, 0}, 0) && !w.done());
+    CHECK(!w.next({40, 0, 0}, 0) && w.done());
 }
 
 TEST(a_contest_shows_its_clock_and_a_card_after_each_round) {
