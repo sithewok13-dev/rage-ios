@@ -447,7 +447,7 @@ TEST(town_work_screen) {
     Bag bag;
     bag.things["inventory/recipes/thing"] = 1, bag.things["inventory/ingredients/rag"] = 2, bag.things["inventory/ingredients/wire"] = 1, bag.things["inventory/ingredients/pliers"] = 1;
     Uses u;
-    u.usable = [](const std::string& i) { return i == "deployable/thing" ? "Put it up" : ""; };
+    u.usable = [](const std::string& i) { return i == "deployable/thing" ? "Set it up" : ""; };
     std::string used;
     u.use = [&](const std::string& i) { return used = i, true; };
     const auto s = makeWorkScreen(d, bag.purse(), show, u);
@@ -746,7 +746,7 @@ TEST(town_turret_guards_and_comes_back) {
     t.run(0.3);
     CHECK(!t.game->useItem("deployable/thing"));
     t.game->give("deployable/thing", 1, true);
-    CHECK(t.game->usable("deployable/thing") == "Put it up" && t.game->useItem("deployable/thing"));
+    CHECK(t.game->usable("deployable/thing") == "Set it up" && t.game->useItem("deployable/thing"));
     CHECK(t.game->inventory().count("deployable/thing") == 0);
     t.run(6);
     CHECK(t.game->bandits().size() == 1);

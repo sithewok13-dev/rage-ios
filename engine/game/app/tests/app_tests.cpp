@@ -462,7 +462,7 @@ TEST(the_menu_leads_out_of_where_one_is_stuck) {
     CHECK(c.kind == Do::Continue && c.slot == 0 && c.entrance == 0 && c.earlier == -1);
     // One step further away, and on the page of the save.
     press(m, "Go back further");
-    CHECK(m.page() == MenuPage::Slot && find(m, "From where you came in") > 0 && m.rows()[size_t(find(m, "The dam"))].detail == "0:01 played");
+    CHECK(m.page() == MenuPage::Slot && find(m, "Where you came in") > 0 && m.rows()[size_t(find(m, "The dam"))].detail == "0:01 played");
     press(m, "The dam");
     c = press(m, "Go back");
     CHECK(c.kind == Do::Continue && c.entrance == 1);
@@ -608,7 +608,7 @@ TEST(the_places_that_are_missing_are_those_of_the_story) {
 
 TEST(half_a_copy_is_told_in_words) {
     const std::string s = unreadableText("/private/var/x/Rage", "/private/var/x/Rage/base/gameresources.resources: directory is outside the file", true);
-    CHECK(s.find("/private") == std::string::npos && s.find("base/gameresources.resources") != std::string::npos && s.find("not copied to its end") != std::string::npos);
+    CHECK(s.find("/private") == std::string::npos && s.find("base/gameresources.resources") != std::string::npos && s.find("the copy stopped too early") != std::string::npos);
     CHECK(unreadableText("/x", "/x/base/a: b", false).find("Verify integrity") != std::string::npos);
     CHECK(nothingInItText().find("“base”") != std::string::npos);
     CHECK(copyFailedText("a cannot be read to its end").find("screen is locked") != std::string::npos);
@@ -662,7 +662,7 @@ TEST(start_menu_goes_on_with_the_latest_game) {
     CHECK(m.rows()[size_t(m.focus())].title == "New game" && m.rows()[size_t(m.focus())].primary);
     f.story = false;
     m.open(f, {});
-    CHECK(m.rows()[size_t(m.focus())].title == "Choose a level");
+    CHECK(m.rows()[size_t(m.focus())].title == "Choose a place");
 }
 
 TEST(a_new_game_asks_before_it_takes_a_place) {

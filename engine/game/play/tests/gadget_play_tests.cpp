@@ -108,7 +108,7 @@ TEST(things_from_the_bag_and_the_button_for_the_last_one) {
     for (const char* i : {"deployable/turret", "deployable/bot", "damageboost/twice"}) r.game->give(i, 2);
     r.game->give("inventory/monocular", 1);
     r.run(0.1);
-    CHECK(r.game->usable("Deployable/Bot") == "Put it up" && r.game->usable("inventory/monocular") == "Look through it" && r.game->usable("damageboost/twice") == "Use");
+    CHECK(r.game->usable("Deployable/Bot") == "Set it up" && r.game->usable("inventory/monocular") == "Look through it" && r.game->usable("damageboost/twice") == "Use");
     CHECK(r.game->useItem("damageboost/twice"));
     r.run(0.1);
     CHECK(r.hud().gadgets == 1 && r.hud().gadget == "Damage boost" && r.hud().stronger > 1);

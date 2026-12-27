@@ -141,10 +141,10 @@ void Menu::build() {
         if (facts_.race) {
             add(action("Start the race over", Do::RaceAgain));
             add(action("Leave the race", Do::LeaveRace));
-            rows_.back().ask = facts_.trying ? "Leave the race?" : "Leave the race?\nYou go back to where you took the entry.", rows_.back().answer = "Leave";
+            rows_.back().ask = facts_.trying ? "Leave the race?" : "Leave the race?\nYou go back to where you started it.", rows_.back().answer = "Leave";
         }
         if (facts_.campaign) {
-            add(action("Save now", Do::SaveNow, facts_.canSave ? "In " + slotName(facts_.slot) + ". The game also saves by itself." : "Not in a fight, in the air or in the middle of something."));
+            add(action("Save now", Do::SaveNow, facts_.canSave ? "In " + slotName(facts_.slot) + ". The game also saves by itself." : "Not in a fight or in the air. Try again when it is quiet."));
             rows_.back().enabled = facts_.canSave;
             if (facts_.justSaved) rows_.back().value = "Saved";
             add(action("Go back to the last save", Do::LastSave));
@@ -180,7 +180,7 @@ void Menu::build() {
             add(opens("Try something", MenuPage::TryOut));
             rows_.back().detail = "A race, a show, a game of cards. Your saved games stay as they are";
         }
-        if (!facts_.levels.empty()) add(opens("Choose a level", MenuPage::Levels));
+        if (!facts_.levels.empty()) add(opens("Choose a place", MenuPage::Levels));
         if (!facts_.notHere.empty()) {
             const auto wanted = std::find_if(facts_.notHere.begin(), facts_.notHere.end(), [](const MenuFacts::Place& p) { return p.wanted; });
             const auto places = std::count_if(facts_.notHere.begin(), facts_.notHere.end(), [](const MenuFacts::Place& p) { return !p.map.empty(); });
@@ -215,7 +215,7 @@ void Menu::build() {
         if (!facts_.journal.next.empty()) add(heading("Next")), add(text(facts_.journal.next));
         bool open = false, done = false;
         for (const JournalJob& j : facts_.journal.jobs) {
-            if (j.state != State::Done && !open) open = true, add(heading("Under way"));
+            if (j.state != State::Done && !open) open = true, add(heading("Open"));
             if (j.state == State::Done && !done) done = true, add(heading("Done"));
             const bool leads = j.state != State::Done && !j.job.empty();
             add(leads ? action(j.title, Do::FollowJob, j.text) : text(j.title, j.state == State::Done ? "" : j.text));  // what is over is only a list
@@ -259,14 +259,14 @@ void Menu::build() {
         };
         speed("Look speed", &Settings::touchSpeed, "By touch");
         speed("Controller look speed", &Settings::stickSpeed, "With the right stick");
-        speed("Speed while aiming", &Settings::aimSpeed, "Times the look speed");
+        speed("Speed while aiming", &Settings::aimSpeed, "Compared with the look speed");
         add(toggle("Invert up and down", settings_.invertLook, [](Settings& s, bool on) { s.invertLook = on; }));
-        add(choice("Aim assist", {"Off", "Slight", "Normal", "Strong"}, int(settings_.assist), [](Settings& s, int i) { s.assist = Assist(i); }, "Bends shots that nearly hit"));
-        add(toggle("Left-handed", settings_.leftHanded, [](Settings& s, bool on) { s.leftHanded = on; }, "The stick on the right, the buttons on the left"));
+        add(choice("Aim assist", {"Off", "Slight", "Normal", "Strong"}, int(settings_.assist), [](Settings& s, int i) { s.assist = Assist(i); }, "Shots that nearly hit do hit"));
+        add(toggle("Left-handed", settings_.leftHanded, [](Settings& s, bool on) { s.leftHanded = on; }, "Move with the right thumb, the buttons are on the left"));
         add(slider("Size of the buttons", settings_.buttonSize, Settings::kSmallest, Settings::kLargest, 0.05f, [](Settings& s, float v) { s.buttonSize = v; }));
         add(toggle("Vibration", settings_.vibration, [](Settings& s, bool on) { s.vibration = on; }, "Of the phone, or of the controller"));
-        add(toggle("Hints", settings_.hints, [](Settings& s, bool on) { s.hints = on; }, "Which button does what, when it is first of use"));
-        add(toggle("Help when stuck", settings_.help, [](Settings& s, bool on) { s.help = on; }, "More rounds and bandages, later weaker enemies, if you fall in the same place again and again"));
+        add(toggle("Hints", settings_.hints, [](Settings& s, bool on) { s.hints = on; }, "Tells you which button to press when you first need it"));
+        add(toggle("Help after many deaths", settings_.help, [](Settings& s, bool on) { s.help = on; }, "If you die in the same place again and again: more ammo and bandages, later weaker enemies"));
         break;
     }
     case MenuPage::Sound: {
@@ -277,7 +277,7 @@ void Menu::build() {
         volume("Music", &Settings::music);
         volume("Effects", &Settings::effects);
         volume("Voices", &Settings::voices);
-        volume("Echo of rooms", &Settings::echo);
+        volume("Echo", &Settings::echo);
         add(toggle("Subtitles", settings_.subtitles, [](Settings& s, bool on) { s.subtitles = on; }));
         break;
     }
@@ -288,20 +288,20 @@ void Menu::build() {
         if (facts_.displayRate > 60) rates.push_back("120"), each.push_back(120);
         int at = 0;
         while (at + 1 < int(each.size()) && each[size_t(at)] < settings_.framesPerSecond) ++at;
-        add(choice("Frames per second", rates, at, [each](Settings& s, int i) { s.framesPerSecond = each[size_t(i)]; }, "30 keeps the phone cooler and lasts longer"));
+        add(choice("Frames per second", rates, at, [each](Settings& s, int i) { s.framesPerSecond = each[size_t(i)]; }, "30 saves battery and keeps the device cooler"));
         add(choice("Resolution", {"Automatic", "Full", "High", "Medium", "Low"}, int(settings_.picture), [](Settings& s, int i) { s.picture = Picture(i); },
-                   "Automatic: as fine as the frame rate allows"));
+                   "Automatic: as sharp as your device can do smoothly"));
         add(choice("Effects", {"Low", "Medium", "High"}, int(settings_.detail), [](Settings& s, int i) { s.detail = Detail(i); },
-                   "Smoke, fire, marks, shadows and the colours of each place. Low helps a phone that gets hot"));
-        add(toggle("Smoke and fire of places", settings_.places, [](Settings& s, bool on) { s.places = on; }, "What burns, smokes and drips in a level. Off is faster"));
+                   "Smoke, fire, marks, shadows and colours. Choose Low if the device gets hot"));
+        add(toggle("Smoke and fire in places", settings_.places, [](Settings& s, bool on) { s.places = on; }, "What always burns, smokes or drips there. Off is faster"));
         add(choice("Skip what walls hide", {"Automatic", "On", "Off"}, int(settings_.walls), [](Settings& s, int i) { s.walls = Walls(i); },
-                   "It looks the same. Automatic takes what is faster on this device"));
-        add(slider("Hits and blasts", settings_.senses, 0, 1, 0.1f, [](Settings& s, float v) { s.senses = v; }, "Red edges, blood, blur, heartbeat and heavy breath. At 0 the picture is drawn once only, which is faster"));
-        add(toggle("Shaking", settings_.shaking, [](Settings& s, bool on) { s.shaking = on; }, "Of the picture, by blasts and blows"));
+                   "It looks the same. Automatic chooses what is faster on this device"));
+        add(slider("Hits and blasts", settings_.senses, 0, 1, 0.1f, [](Settings& s, float v) { s.senses = v; }, "When you are hurt: red edges, blood, blur, heartbeat. 0 is fastest"));
+        add(toggle("Shaking", settings_.shaking, [](Settings& s, bool on) { s.shaking = on; }, "The picture shakes when something explodes or hits you"));
         add(toggle("Bodies come apart", settings_.gore, [](Settings& s, bool on) { s.gore = on; }, "By explosions and heavy hits, as in the original. Off: they only fall"));
         add(toggle("Show the frame rate", settings_.showFrameRate, [](Settings& s, bool on) { s.showFrameRate = on; }));
-        add(toggle("Draw in two passes", settings_.twoPasses, [](Settings& s, bool on) { s.twoPasses = on; },
-                   "Only if glass, light or smoke look wrong: it takes longer. Off counts from the next start on"));
+        add(toggle("Repair wrong glass and smoke", settings_.twoPasses, [](Settings& s, bool on) { s.twoPasses = on; },
+                   "Only if glass, light or smoke look wrong. It is slower. If you turn it off, start the app again"));
         break;
     }
     case MenuPage::Difficulty:
@@ -313,17 +313,17 @@ void Menu::build() {
             r.on = i == settings_.difficulty;
             r.change = [i](Settings& s, int step) { if (step == 0) s.difficulty = i; };
             r.command.slot = place.number;
-            if (fresh && facts_.slots[size_t(place.number)].there) r.ask = "Start a new game in " + slotName(place.number) + "?\nWhat is saved there is lost.", r.answer = "New game";
+            if (fresh && facts_.slots[size_t(place.number)].there) r.ask = "Start a new game in " + slotName(place.number) + "?\nThe game there is kept among the earlier saves.", r.answer = "New game";
             add(std::move(r));
         }
-        if (fresh) add(toggle("With the opening", settings_.opening, [](Settings& s, bool on) { s.opening = on; }, "Wake up in the Ark and ride along, about five minutes. Without it the game starts at the first talk."));
-        add(text("", fresh ? "It can be changed at any time in the settings." : "How hard you are hit changes at once, the habits of enemies when they next appear."));
+        if (fresh) add(toggle("With the opening", settings_.opening, [](Settings& s, bool on) { s.opening = on; }, "You wake up and ride to the first settlement, about five minutes. Without it you start there."));
+        add(text("", fresh ? "It can be changed at any time in the settings." : "The damage changes at once. Enemies change when they next appear."));
         break;
     }
     case MenuPage::Slots:
     case MenuPage::NewGame: {
         const bool fresh = place.page == MenuPage::NewGame;
-        title_ = fresh ? "New game: where to save it" : "Saved games";
+        title_ = fresh ? "New game: choose a slot" : "Saved games";
         for (int i = 0; i < kSaveSlots; ++i) {
             const SaveSlot& s = facts_.slots[size_t(i)];
             MenuRow r = opens(slotName(i), fresh ? MenuPage::NewDifficulty : MenuPage::Slot, {}, i);
@@ -347,19 +347,19 @@ void Menu::build() {
         if (facts_.playing) go.ask = playing ? "Go back to the last save?" : "Leave this game and play the one in " + title_ + "?", go.answer = playing ? "Go back" : "Play it";
         add(std::move(go));
         if (facts_.campaign) {
-            MenuRow save = action("Save the game here", playing ? Do::SaveNow : Do::SaveTo, facts_.canSave ? "" : "Not in a fight, in the air or in the middle of something.");
+            MenuRow save = action("Save the game here", playing ? Do::SaveNow : Do::SaveTo, facts_.canSave ? "" : "Not in a fight or in the air. Try again when it is quiet.");
             save.command.slot = place.number, save.enabled = facts_.canSave;
             if (facts_.justSaved && playing) save.value = "Saved";
-            if (s.there && !playing) save.ask = "Save over what is in " + title_ + "?", save.answer = "Save";
+            if (s.there && !playing) save.ask = "Save over the game in " + title_ + "?", save.answer = "Save";
             add(std::move(save));
         }
-        MenuRow erase = action("Delete", Do::Delete, playing ? "Not while it is played." : "");
+        MenuRow erase = action("Delete", Do::Delete, playing ? "Not while you play it." : "");
         erase.command.slot = place.number, erase.enabled = s.there && !playing, erase.danger = true;
         erase.ask = "Delete the game in " + title_ + (s.earlier.empty() ? "?" : " and its earlier saves?"), erase.answer = "Delete";
         bool came = false;
         for (size_t i = 0; i < s.entrances.size(); ++i) {
             if (!s.entrances[i].good) continue;
-            if (!came) came = true, add(heading("From where you came in"));
+            if (!came) came = true, add(heading("Where you came in"));
             add(entranceRow(place.number, i));
         }
         const auto& earlier = facts_.earlier[size_t(place.number)];
@@ -374,7 +374,7 @@ void Menu::build() {
         break;
     }
     case MenuPage::Levels: {
-        title_ = "Levels";
+        title_ = "Places";
         for (size_t i = 0; i < facts_.levels.size(); ++i) {
             const bool away = std::any_of(facts_.notHere.begin(), facts_.notHere.end(), [&](const MenuFacts::Place& p) { return !p.map.empty() && p.title == facts_.levels[i]; });
             add(action(facts_.levels[i], Do::Level, away ? "Not on this device yet: it will be grey" : ""));
@@ -392,14 +392,14 @@ void Menu::build() {
             // What cannot be saved now would be lost.
             if (facts_.campaign && !facts_.canSave) rows_.back().ask = "Leave your game?\nIt cannot be saved right now. You can go back to its last save.", rows_.back().answer = "Leave";
         }
-        add(text("", facts_.campaign ? "Your game is saved first. Nothing that happens here is kept, and “Back to my game” in the menu leads back." : "Nothing that happens here is kept. Your saved games stay as they are."));
+        add(text("", facts_.campaign ? "Your game is saved first. Nothing that happens here is saved. “Back to my game” in the menu leads back." : "Nothing that happens here is saved. Your saved games stay as they are."));
         break;
     case MenuPage::NotHere: {
         title_ = "Not on this device yet";
         const bool now = !facts_.campaign || facts_.canSave;
-        add(action("Choose the game's folder", Do::CopyMore, now ? "On the drive or the computer. Only what is missing is copied, and your saved games stay" : "Not at this moment: your game cannot be saved. Try again when it is quiet"));
+        add(action("Choose the game's folder", Do::CopyMore, now ? "On the drive or the computer. Only what is missing is copied. Your saved games stay" : "Not now: your game cannot be saved. Try again when it is quiet"));
         rows_.back().enabled = now, rows_.back().primary = now;
-        add(text("", "Whoever copies by hand puts the files into the game's folder in the Files app, in the same place as on the computer."));
+        add(text("", "To copy by hand: put the files into the game's folder in the Files app, in the same place as on the computer."));
         const auto group = [&](const char* name, const auto& is) {
             bool any = false;
             for (const MenuFacts::Place& p : facts_.notHere) {
@@ -411,7 +411,7 @@ void Menu::build() {
         group("Your job leads there", [](const MenuFacts::Place& p) { return p.wanted; });
         group("The first part of the game", [](const MenuFacts::Place& p) { return !p.wanted && !p.map.empty() && p.first; });
         group("The rest of the game", [](const MenuFacts::Place& p) { return !p.wanted && !p.map.empty() && !p.first; });
-        group("Playable without, but better with", [](const MenuFacts::Place& p) { return !p.wanted && p.map.empty(); });
+        group("Not needed, but better with them", [](const MenuFacts::Place& p) { return !p.wanted && p.map.empty(); });
         break;
     }
     case MenuPage::Achievements: {
@@ -426,7 +426,7 @@ void Menu::build() {
             bool any = false;
             for (const MenuFacts::Feat& f : facts_.feats) {
                 if (f.done != done) continue;
-                if (!any) add(heading(done ? "Reached" : "Still to do")), any = true;
+                if (!any) add(heading(done ? "Done" : "Open")), any = true;
                 row(f);
             }
         }
@@ -449,7 +449,7 @@ void Menu::build() {
         if (!facts_.version.empty()) add(action(facts_.version, Do::CopyVersion, facts_.copied ? "Copied" : "Tap to copy"));
         add(opens("Getting started", MenuPage::Guide));
         add(action("Send feedback", Do::Feedback, "What you write, the version, the device, the place in the game and the log, but not who you are. You choose where it goes"));
-        MenuRow m = action("Show measurements", Do::Measurements, "Frame times, memory and draws, over the picture");
+        MenuRow m = action("Show measurements", Do::Measurements, "For experts: speed and memory, on top of the picture");
         m.on = facts_.measurements;
         add(std::move(m));
         add(action("Check the files again", Do::CheckFiles));
@@ -461,9 +461,9 @@ void Menu::build() {
         add(text("Right trigger, left trigger", "Fire, aim"));
         add(text("A, B, X, Y", "Jump, crouch, reload, use"));
         add(text("Right shoulder, left shoulder", "Next weapon, throw"));
-        add(text("D-pad", "Up: bandage. Down: previous weapon. Left: ammunition. Right: what to throw. Right while aiming: the turret or other machine used last."));
+        add(text("D-pad", "Up: bandage. Down: previous weapon. Left: next ammo. Right: what to throw. Right while aiming: the turret or other machine used last."));
         add(heading("Controller, in a vehicle"));
-        add(text("Right trigger, left trigger", "Accelerate; brake and go back"));
+        add(text("Right trigger, left trigger", "Drive; brake and go back"));
         add(text("A, B or X, Y", "Boost, handbrake, get out"));
         add(text("Right shoulder, left shoulder", "Fire, next weapon"));
         add(text("D-pad", "Up: back on the wheels. Down: repair. Left: use the mine, shield or such that is chosen, and so does pressing the right stick. Right: choose another."));
