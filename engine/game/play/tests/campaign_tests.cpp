@@ -1310,10 +1310,10 @@ TEST(a_job_whose_place_is_missing_says_so_when_it_is_taken) {
 TEST(whoever_comes_to_the_end_of_what_is_finished_is_told_so) {
     Trip t;
     const auto why = t.campaign.wayCheck();
-    for (const char* open : {"game/wasteland1/prison", "game/wasteland1/sewer_level_01", "game/wasteland1/sewer_level_07", "game/wasteland2/wasteland2", "game/wasteland2/subway_town", "game/wasteland2/mutantcave", "game/wasteland2/plaza", "game/wasteland2/distillery", "game/wasteland2/power_surge", "game/wasteland2/jackalcanyon", "game/wasteland2/authority_base"}) CHECK(why(open).empty());
-    for (const char* shut : {"game/wasteland1/plaza", "game/wasteland2/sewer_level_08", "game/online/another"}) CHECK(why(shut).find("not finished yet") != std::string::npos);
+    for (const char* open : {"game/wasteland1/prison", "game/wasteland1/sewer_level_01", "game/wasteland1/sewer_level_07", "game/wasteland2/wasteland2", "game/wasteland2/subway_town", "game/wasteland2/mutantcave", "game/wasteland2/plaza", "game/wasteland2/distillery", "game/wasteland2/power_surge", "game/wasteland2/jackalcanyon", "game/wasteland2/authority_base", "game/wasteland2/sewer_level_08", "game/wasteland2/sewer_level_09"}) CHECK(why(open).empty());
+    for (const char* shut : {"game/wasteland1/plaza", "game/wasteland2/sewer_level_10", "game/online/another"}) CHECK(why(shut).find("not finished yet") != std::string::npos);
     // At the door he stays where he is, and whatever he does then still counts.
-    t.options.noWayTo = [&](const std::string&) { return why("game/wasteland2/sewer_level_08"); };
+    t.options.noWayTo = [&](const std::string&) { return why("game/wasteland2/sewer_level_10"); };
     CHECK(t.enter());
     t.game().placePlayer({0, 1000, 0}, 0);
     t.rig.run(0.1);
@@ -1325,6 +1325,12 @@ TEST(whoever_comes_to_the_end_of_what_is_finished_is_told_so) {
 TEST(the_picture_of_a_sewer_is_in_the_file_they_share) {
     CHECK(Campaign::pagesOf("game/wasteland1/sewer_level_03") == "dlc/dlc2/virtualtextures/sewer_boneyard_export");
     CHECK(Campaign::pagesOf("game/town") == "virtualtextures/town");
+}
+
+TEST(the_ground_of_a_track_is_in_a_file_of_its_own) {
+    CHECK(Campaign::groundOf("game/tracks/dusty8") == "virtualtextures/dirttrack_terrain");
+    CHECK(Campaign::groundOf("game/online/online_meteor") == "virtualtextures/online_meteor_terrain");
+    CHECK(Campaign::groundOf("game/wasteland1/wasteland1").empty());
 }
 
 TEST(a_damaged_save_leaves_the_campaign_alone) {

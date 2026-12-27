@@ -84,6 +84,7 @@ public:
     // For people.
     // The file with a level's picture, from the game's folder and without its ending.
     static std::string pagesOf(const std::string& map);
+    static std::string groundOf(const std::string& map);  // the one with its ground, where that is another; or empty
     static std::string missingText(const std::string& file);
 
 private:

@@ -673,6 +673,8 @@ const Field* Story::silentOf(const std::string& job) const {
     const std::string type = d->text("edit.jobType");
     // The main story leads on by itself.
     if (type != "JOBTYPE_OPTIONAL_POSTED" && type != "JOBTYPE_OPTIONAL" && type != "JOBTYPE_REPEATING" && type != "JOBTYPE_SIMPLE") return nullptr;
+    // One that is done ends with whoever it names, a mark on the map or not.
+    if (s == JobState::ReadyToTurnIn && !d->text("edit.completeNPCName").empty()) return d;
     return d->names(s == JobState::Accepted ? "edit.acceptedMiniMapTravelEnt" : "edit.readyToTurnInMiniMapCompletionEnt").empty() ? nullptr : d;
 }
 
@@ -875,7 +877,10 @@ Objective Story::objective(World& world) {
             if (const Entity* mark = world.get(o.entity)) there(wayOutUnder(world, *mark));
             return o;
         }
-        if (isOpenCountry(map_)) return o;
+        // Without a mark he is where the job is from: "jobs/land/town/name" is one of the level "game/land/town".
+        const bool unmarked = ready && job->names(marks).empty();
+        const auto from = [&](const std::string& map) { return lowerName(o.job).compare(0, map.size() + 1, "jobs" + map.substr(std::min<size_t>(4, map.size())) + "/") == 0; };
+        if (isOpenCountry(map_) && !unmarked) return o;
         const auto to = [&](const Entity* e) {
             if (!there(e)) return false;
             return o.personKey = e->fields.text("npcName"), true;
@@ -893,7 +898,8 @@ Objective Story::objective(World& world) {
             if (to(person([&](const Interactions& all) { return std::any_of(all.list.begin(), all.list.end(), after); }))) return o;
             if (to(person([&](const Interactions& all) { return std::any_of(all.list.begin(), all.list.end(), [&](const Interaction& i) { return sameName(i.job, o.job); }); }))) return o;
         }
-        there(wayOut(world, isOpenCountry));
+        if (unmarked && there(wayOut(world, from))) return o;
+        if (!isOpenCountry(map_)) there(wayOut(world, isOpenCountry));
         return o;
     }
     // One without a note, that the player picked: to whoever it names, or to where he is to be found.

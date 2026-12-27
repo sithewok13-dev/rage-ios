@@ -730,6 +730,33 @@ TEST(a_job_for_somebody_without_a_note_leads_out_and_back_to_him) {
     CHECK(to("far") == "gate");
 }
 
+// A race against the clock is over where nobody marked the map: back to whoever it names, or through the door behind which he is.
+TEST(a_job_that_is_done_leads_to_whom_it_names_without_a_mark) {
+    const auto door = [](const std::string& name, const std::string& map, float x) {
+        return entity(name, "idVolume_ShowGui_Leveltransition", at(x, 0) + "targets = { num = 1; item[0] = \"to_" + name + "\"; }") + entity("to_" + name, "idTarget_LevelTransition", "mapName = \"" + map + "\"; spawnSpot = \"s\";");
+    };
+    for (const bool here : {true, false}) {
+        Rig r((here ? settler("bob", 500) : std::string()) + door("wild", "game/wild/wild", 300) + door("inn", "game/wild/inn", 700));
+        for (const std::string n : {"wild/inn/lap", "wild/camp/lap"}) r.files["job/jobs/" + n] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; completeNPCName = \"#bob\"; } }";
+        r.files["job/jobs/wild/inn/nobody"] = "{ edit = { jobType = \"JOBTYPE_OPTIONAL\"; } }";
+        CHECK(r.enter());
+        for (const std::string n : {"jobs/wild/inn/lap", "jobs/wild/camp/lap", "jobs/wild/inn/nobody"}) {
+            r.world->applyJob(n, JobState::Accepted);
+            CHECK(!r.story.canFollow(n));
+            r.world->applyJob(n, JobState::ReadyToTurnIn);
+        }
+        CHECK(!r.story.canFollow("jobs/wild/inn/nobody"));
+        const auto to = [&](const std::string& job) {
+            r.story.follow(job);
+            const Objective o = r.story.objective(*r.world);
+            const Entity* e = r.world->get(o.entity);
+            return o.job != job || !e || o.personKey != "#bob" ? "" : e->name;
+        };
+        CHECK(to("jobs/wild/inn/lap") == (here ? "bob" : "inn"));
+        CHECK(to("jobs/wild/camp/lap") == (here ? "bob" : "wild"));
+    }
+}
+
 TEST(the_objective_of_the_place_one_is_in_comes_first) {
     Rig r(entity("heap", "idProp_BreakableLoot", at(900, 0) + "targets = { num = 1; item[0] = \"done\"; }") + entity("done", "idTarget_Job", "jobDecl = \"jobs/cellar\"; action = \"TARGETJOB_COMPLETED\";"));
     const auto job = [](const std::string& map) {

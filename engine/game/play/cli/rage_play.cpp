@@ -13,6 +13,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <set>
 
 #include "engine/game/town/crafting.h"
 #include "engine/game/town/goods.h"
@@ -279,6 +280,7 @@ public:
     size_t saves = 0;
     double slowestSave = 0;
     int deaths = 0, rises = 0;
+    std::set<std::string> shut;  // levels entered that no player can go to yet, see Campaign::openMaps
     bool files = false;  // --files: what has no page files cannot be entered, as in the app
     std::string defib;  // see getUp
     int thumbs = 0;     // steps since the last pair of arrows
@@ -298,6 +300,10 @@ public:
             level = campaign->level();
             options.story = &campaign->story();
             if (files) options.noWayTo = campaign->wayCheck();
+            if (!Campaign::finished(campaign->map())) {
+                std::printf("NOT FOR PLAYERS: a player could not go here, %s is not open. Nothing that is done here is proven.\n", campaign->map().c_str());
+                shut.insert(campaign->map());
+            }
             static Deeds deeds;  // of this run
             options.deeds = &deeds;
         }
@@ -2556,6 +2562,7 @@ int main(int argc, char** argv) {
     s.state();
     s.saveSound();
     if (s.campaign) std::printf("%zu saves, slowest %.1f ms; %.0f s in the campaign\n", s.saves, s.slowestSave, s.campaign->story().playSeconds());
+    for (const std::string& map : s.shut) std::printf("NOT FOR PLAYERS: was in %s, where a player could not go.\n", map.c_str());
     if (s.log && s.game)
         for (const std::string& what : scriptComplaints(s.game->world())) std::printf("the level's script: %s\n", what.c_str());
     std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures%s\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures, oncemore ? (", " + std::to_string(oncemore) + " times once more after a death").c_str() : "");
