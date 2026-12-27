@@ -25,7 +25,9 @@ PlaySession::~PlaySession() {
 }
 
 bool PlaySession::start(std::string& error, game::Campaign* campaign) {
-    if (!game_) game_ = std::make_unique<game::Game>(assets_);
+    // A new one each time, also in the same level: what the last one had in mind is of no use to it, and it would not forget all.
+    game_.reset();
+    game_ = std::make_unique<game::Game>(assets_);
     game::GameOptions options;
     options.seed = arc4random();
     options.damageToPlayer = settings_.damageToPlayer(), options.skill = settings_.difficulty;
