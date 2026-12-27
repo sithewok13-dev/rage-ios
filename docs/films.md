@@ -17,5 +17,6 @@ On Windows, run the line that begins with `ffmpeg` twice, with the names written
 
 What the sound tracks are: the first is the front pair, the second the rear pair, the third the bass, and from the fourth on the
 middle, where the voices are. The first film has eight of the last kind, by all appearances one for each language. The
-fourth track is taken to be English because it comes first; nobody has listened to it yet. For another one, replace
-`[0:a:3]` by `[0:a:4]` up to `[0:a:10]`, for `rage_intro` only.
+fourth track is taken to be English because it comes first; nobody has listened to it yet. If you hear another language in
+the opening, use the next one: write `[0:a:4]` in place of `[0:a:3]` for `rage_intro`, and so on up to `[0:a:10]`. The closing
+film has only `[0:a:3]`.
