@@ -155,6 +155,7 @@ const char* kUsage =
     "  car                         print where the vehicle is\n"
         "  box ENTITY                  print the space it takes up\n"
         "  blocks [DISTANCE]           print what is solid around the player, apart from the level itself\n"
+    "  trail SECONDS               from then on print where he is that often; 0: no more\n"
     "  complaints                  what the level's script asked for and nobody could do\n"
     "  who | things                print who can be talked to, and what the player has\n"
     "  follow [SECONDS [FIGHT]]    walk where the arrow leads, as a person would\n"
@@ -362,8 +363,13 @@ public:
     }
 
     int still = 0;  // steps since its clock last went on
+    double trail = 0, trailed = 0;  // seconds between two lines that say where he is; 0: none
     void step(GameInput in) {
         getUp(in);
+        if (trail > 0 && std::fabs(game->seconds() - trailed) >= trail) {
+            const Vec3 p = game->playerFeet();
+            trailed = game->seconds(), std::printf("%8.2f  at (%.0f %.0f %.0f)\n", trailed, double(p.x), double(p.y), double(p.z));
+        }
         if (gun && game->driving()) in.fire = true;
         in.sprint |= sprint, in.crouch |= crouch, in.aim |= aim;
         if (!watch && game->phase() == Game::Phase::Cinematic && steps % 8 == 0) in.use |= game->hud().prompt == "Skip";
@@ -1054,6 +1060,8 @@ int main(int argc, char** argv) {
                 continue;
             }
             steer(way, end, chased);
+        } else if (c == "trail") {
+            s.trail = double(number(1));
         } else if (c == "complaints") {
             for (const std::string& what : scriptComplaints(s.game->world())) std::printf("          script: %s\n", what.c_str());
         } else if (c == "ammo") {

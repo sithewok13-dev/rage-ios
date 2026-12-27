@@ -35,6 +35,7 @@ TEST(the_lift_comes_and_goes) {
     TownRig r;
     CHECK(r.load(garage(), {}, kMap));
     r.world.spawnPlayer();
+    r.put(0, 200);
     CHECK(!r.prompt("garage_switch_up"));  // not for strangers
     CHECK(r.world.passages().size() == 2 && r.world.passages()[0].a.z == -200 && r.world.passages()[0].b.z == 12);  // one for each switch
     CHECK(r.world.passages()[0].floor == r.world.find("platform")->id && r.world.passages()[0].lever == r.world.find("garage_switch_main")->id && r.world.passages()[1].lever == r.world.find("garage_switch_up")->id);
@@ -55,6 +56,26 @@ TEST(the_lift_comes_and_goes) {
     r.steps(60 * 7);
     CHECK(r.near(r.z("platform"), -200) && r.near(r.x("plate1"), 50) && r.near(r.x("plate2"), -50) && r.near(r.z("plate2"), 0));
     CHECK(r.prompt("garage_switch_up"));
+}
+
+// The cage has a roof, and the hall a ceiling.
+TEST(the_lift_does_not_come_up_under_the_player) {
+    TownRig r;
+    CHECK(r.load(garage(), {}, kMap));
+    r.world.spawnPlayer();
+    r.world.applyJob(kJob, JobState::Accepted), r.world.applyJob(kJob, JobState::Completed);
+    r.put(0, 200);
+    CHECK(r.prompt("garage_switch_up"));
+    r.world.use(r.world.find("garage_switch_up")->id, r.world.player());
+    r.steps(30);
+    r.put(60, 0);  // back again
+    r.take();
+    r.steps(600);
+    r.take();
+    CHECK(r.near(r.z("platform"), -200) && r.count(Type::Signal, "shove towards") > 2);
+    r.put(0, 200);
+    r.steps(330);
+    CHECK(r.near(r.z("platform"), 12) && r.world.find("clip")->hidden);
 }
 
 TEST(the_lift_waits_for_who_arrives) {

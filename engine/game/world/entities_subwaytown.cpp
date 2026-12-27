@@ -13,6 +13,7 @@ using Type = Event::Type;
 const char* const kTown = "subway_town";
 const char* const kGuest = "jobs/wasteland2/subwaytown/hidden/elevator";
 constexpr float kRise = 212, kWide = 110;  // the width is a guess
+constexpr float kCageLong = 116, kCageWide = 98;  // from the middle of the shaft to where somebody stands clear of the cage
 constexpr double kSettle = 1.5 / kTicksPerSecond;  // after which a mover has arrived
 
 Entity* named(World& world, const Entity& self, const char* field) { return world.find(self.fields.text(std::string("scriptObject.") + field)); }
@@ -24,6 +25,7 @@ void slide(World& world, Entity* e, Vec3 by, float seconds, float accelerate, fl
 }
 
 // garage_lift: two plates in the floor above make way, and the platform comes up; or it goes down and they close.
+// Signals: "shove towards" of the player: he is to be pushed to where `other` is; see play/ride_part.cpp.
 class LiftLogic : public EntityLogic {
 public:
     enum Place : int8_t { Down = -1, Moving = 0, Up = 1 };
@@ -42,6 +44,13 @@ public:
     }
     Place place() const { return Place(place_); }
     bool ready() const { return ready_; }  // no switch is busy
+    // The player stands above the shaft. The cage has a roof: it would take him along, up to the ceiling of the hall.
+    static bool above(World& world, const Entity& self) {
+        const Entity *lift = named(world, self, "elevator"), *player = world.get(world.player());
+        if (!lift || !player) return false;
+        const Vec3 d = player->origin - lift->origin;
+        return std::fabs(d.x) < kCageLong && std::fabs(d.y) < kCageWide && d.z > kRise / 2;
+    }
 
     void take(bool ready) { ready_ = ready; }
     void go(World& world, Entity& self) {
@@ -77,6 +86,10 @@ private:
             if (place_ != Up) then(0.75, kLift);
             break;
         case kLift:
+            if (above(world, self)) {
+                if (const Entity* by = world.find("garage_switch_up")) world.emit(Type::Signal, world.player(), by->id, "shove towards");
+                return world.afterScript(self, 0.5, kLift, kNoEntity);
+            }
             sound(world, lift, "5s_lift_01");
             slide(world, lift, {0, 0, kRise}, 5, 2, 2);
             then(5, kArrived);
