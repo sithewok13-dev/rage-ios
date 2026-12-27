@@ -33,6 +33,8 @@ struct LoadOptions {
     // Says which placed entities the game may move or remove. Those become Scene::objects, the others are
     // merged into the level. Empty: nothing moves.
     std::function<bool(const std::string& entity, const std::string& className)> movable;
+    // Whether Scene::collision is wanted. A game that is played has solids of its own (game/play/solids.h).
+    bool collision = true;
     // Fraction done and a short description. Return false to cancel. May be empty.
     std::function<bool(float, const char*)> progress;
 };

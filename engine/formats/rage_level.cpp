@@ -801,14 +801,14 @@ Mat4 placement(const LevelEntity& e) {
     return m;
 }
 
-void loadCollision(const GameData& game, const std::string& map, CollisionMesh& out, Aabb& bounds) {
+void loadCollision(const GameData& game, const std::string& map, bool wanted, CollisionMesh& out, Aabb& bounds) {
     std::vector<uint8_t> bytes, stream;
     std::string error;
     BcmModel model;
     if (!game.readFile(worldCollisionPath(map), bytes, error) || !parseBcm(bytes.data(), bytes.size(), model, error)) return;
-    if (model.external && !game.readFile(worldCollisionStreamPath(map), stream, error)) return;
     bounds.add(vec(model.bounds.min));
     bounds.add(vec(model.bounds.max));
+    if (!wanted || (model.external && !game.readFile(worldCollisionStreamPath(map), stream, error))) return;
     std::vector<BcmVertex> vertices;
     std::vector<uint32_t> indices;
     for (size_t i = 0; i < model.chunkInfo.size(); ++i) {
@@ -939,7 +939,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     out.name = titleOf(map);
     out.unitsPerMeter = kRageUnitsPerMeter;
     Aabb playable;
-    loadCollision(game, map, out.collision, playable);
+    loadCollision(game, map, options.collision, out.collision, playable);
     if (const LevelEntity* start = defaultPlayerStart(entities)) {
         out.spawn.position = vec(start->position.data());
         out.spawn.yaw = std::atan2(start->axis[0][1], start->axis[0][0]);

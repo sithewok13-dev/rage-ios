@@ -291,6 +291,7 @@ public:
         if (pictures) {
             LevelRegistry registry;
             LoadOptions load;
+            load.collision = false;
             load.memoryBudget = memory;
             assets.addTo(load);
             const LevelRegistry::Entry* entry = nullptr;

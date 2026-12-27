@@ -1317,6 +1317,7 @@ static NSString* onePassVersion() {
                     level->play = std::make_unique<PlaySession>();
                     ok = level->play->load(folder, e.info.id, wishes, opening, tripLayers, error);
                     if (ok) level->play->addTo(options);
+                    options.collision = false;  // that is for looking around
                 }
                 ok = ok && LevelRegistry::load(e, folder, options, scene, error);
                 if (ok && level->play) ok = level->play->bind(scene, error);
@@ -1376,7 +1377,7 @@ static NSString* onePassVersion() {
     }
     _gameButtons.aiming = NO;
     if (_gameButtons.crouching) [_gameButtons toggleCrouch];
-    auto mode = level->collision.empty() ? CameraController::Mode::Fly : CameraController::Mode::Walk;
+    auto mode = level->collision.empty() && !level->play ? CameraController::Mode::Fly : CameraController::Mode::Walk;
     _camera.reset(level->spawn.position, level->spawn.yaw, level->spawn.pitch, level->tuning, mode);
     // Automation: start flying at a given eye position, "x,y,z,yaw,pitch" in degrees.
     float p[5];
