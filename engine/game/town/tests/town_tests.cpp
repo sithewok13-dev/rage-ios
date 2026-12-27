@@ -433,6 +433,16 @@ TEST(town_shop_tells_about_what_one_has) {
     CHECK(p.find("weapon/pistol")->chosen && !p.find("weapon/pistol")->enabled && p.find("note") && !p.find("do buy")->enabled);
     s->press("do buy");
     CHECK(bag.things[kDollars] == 1000 && bag.things["ammo/plain"] == 0);
+    // And what comes along with it.
+    bag.things.erase("weapon/pistol");
+    const auto fresh = makeShopScreen(d, jobs, merchant(), bag.purse(), show, "");
+    const auto told = [&](const char* item, const char* what) {
+        fresh->page(kPhone);
+        fresh->press(item);
+        const Page q = fresh->page(kPhone);
+        return std::any_of(q.widgets.begin(), q.widgets.end(), [&](const Widget& w) { return w.text.find(what) != std::string::npos || w.detail.find(what) != std::string::npos; });
+    };
+    CHECK(told("inventory/vehicleupgrades/gun", "Comes with") && !told("ammo/plain", "Comes with"));
 }
 
 TEST(town_empty_shop_screen) {

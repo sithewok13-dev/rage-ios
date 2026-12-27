@@ -2035,6 +2035,7 @@ void Game::warnOfMissing() {
 void Game::tellNews() {
     warnOfMissing();
     using Kind = Notice::Kind;
+    bool things = false, money = true;
     for (const Notice& n : options_.story->takeNotices()) {
         const std::string name = n.key.empty() ? "" : assets_.strings.get(n.key);
         switch (n.kind) {
@@ -2053,20 +2054,15 @@ void Game::tellNews() {
             sound("ui/event/job_completed", playerEye());
             break;
         case Kind::JobFailed: news_.push_back({"Job failed", name, 6}); break;
-        case Kind::Item: {
-            const std::string known = name.empty() ? itemName(n.decl) : name;
-            if (known.empty()) break;
-            const std::string text = known + (n.count > 1 ? " x" + std::to_string(n.count) : "");
-            // Several things at once are one message.
-            if (!news_.empty() && news_.back().title.empty()) news_.back().text += ", " + text;
-            else news_.push_back({"", text, 3.5f});
-            sound("ui/pickup/item", playerFeet());
+        case Kind::Item:
+            got(n.decl, n.count);
+            things = true, money &= sameName(n.decl, "inventory/currency/currency_unit");
             break;
-        }
         case Kind::Note: break;  // the objective shows it
         }
         log("news " + n.decl);
     }
+    if (things) sound(money ? "ui/pickup/money" : "ui/pickup/item", playerFeet());
     if (messageFor_ > 0 || news_.empty()) return;
     message(news_.front().title, news_.front().text, news_.front().seconds);
     news_.pop_front();
