@@ -645,6 +645,10 @@ void Game::fireGun() {
     }
 }
 
+void Game::shotWent(Vec3 from, Vec3 to) {
+    for (const auto& p : parts_) p->shot(*this, from, to);
+}
+
 Vec3 Game::fireRays(const WeaponDef& w, Vec3 eye, Vec3 dir, float spread) {
     // Every pellet goes its own way; what they do to somebody adds up.
     struct Wound {
@@ -681,6 +685,7 @@ Vec3 Game::fireRays(const WeaponDef& w, Vec3 eye, Vec3 dir, float spread) {
         if (part && ((who && body.fraction <= along) || (what && met.fraction <= along))) part = nullptr;
         if (what && (part || (who && body.fraction < met.fraction))) what = nullptr;
         const Vec3 at = lerp(eye, stop, part ? along : what ? met.fraction : who ? body.fraction : 1);
+        shotWent(eye, at);
         if (n == 0) first = at;
         if (part) {
             part->struck(*this, at, way, w.damage * damageAt(w, length(at - eye)), world_->player());

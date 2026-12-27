@@ -454,6 +454,8 @@ public:
     void throwCase(const WeaponDef& w, Vec3 at, Vec3 way, Vec3 along = {});
     std::vector<SpentCase> takeSpentCases() { return std::exchange(spent_, {}); }
     void flash(Vec3 at, float size, Vec3 direction = {});  // with a direction: a shot from a gun
+    void splash(const char* particle, Vec3 at);  // one of addParticles() in game_effects.cpp, upwards
+    void shotWent(Vec3 from, Vec3 to);           // tells the parts
     bool burst(Vec3 at, bool big);  // something goes up; false if there are no pictures for it
     void glow(Vec3 at, float size, Vec4 tint, float seconds);  // light that fades, in any colour
     void puff(Vec3 at, Vec3 drift, float size, Vec4 tint, float seconds);

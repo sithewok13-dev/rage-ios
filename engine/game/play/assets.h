@@ -20,6 +20,7 @@
 #include "engine/game/play/senses.h"
 #include "engine/game/play/solids.h"
 #include "engine/game/play/strings.h"
+#include "engine/game/play/water_part.h"
 #include "engine/game/play/weapon.h"
 #include "engine/game/race/car_fit.h"
 #include "engine/game/vehicle/roads.h"
@@ -46,6 +47,7 @@ struct GameAssets {
     std::string entities;      // text of the .entities file
     std::shared_ptr<DeclLibrary> decls;
     ClipSource volumes;
+    std::map<std::string, WaterSheet> waters;  // by the render model of the entity
     ShapeSource shapes;
     SolidWorld solids;
     NavMesh nav;               // may be empty: characters then walk straight at things

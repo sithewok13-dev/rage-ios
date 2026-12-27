@@ -52,6 +52,7 @@ struct SurfaceLook {
     uint32_t glow = kNone;            // Plain: an extra layer on top
     bool vertexColor = false;         // Plain: multiply by the model's colours
     bool blended = false;             // Plain: also by the colour of the entity
+    bool water = false;               // Plain: the model's colours are masks, if it has any of that kind
     int spriteType = 0;               // Plain: RenderProg::spriteType, becomes a Glow
     uint32_t faces[6] = {};           // SkyBox: materials for +x -x +y -y +z -z
 };
@@ -214,7 +215,7 @@ private:
                 const std::string* stage = decl.program("stageprogram");
                 if (stage && (startsWith(*stage, "watersurface") || startsWith(*stage, "flowingwater"))) {
                     look.kind = SurfaceLook::Kind::Plain;
-                    look.material = waterMaterial(decl);
+                    look.material = waterMaterial(decl), look.water = true;
                     break;
                 }
                 const std::string* blend = decl.program("blendprogram");
@@ -321,10 +322,43 @@ private:
         m.water = 2.5f * kRageUnitsPerMeter;
         float c[4] = {0.1f, 0.1f, 0.08f, 0};
         decl.constant("waterfognearcolor", c);
-        m.baseColor = {clampf(c[0], 0, 1), clampf(c[1], 0, 1), clampf(c[2], 0, 1), 0.72f};
+        // The game goes from this to the far one with the depth of what is below, which is not known here.
+        float far[4] = {c[0], c[1], c[2], 0};
+        decl.constant("waterfogfarcolor", far);
+        for (int k = 0; k < 3; ++k) c[k] = clampf((c[k] + far[k]) / 2, 0, 1);
         const std::string* around = decl.image("envmap");
         if (around) averageColor(*around, m.reflection);
+        // Nor does it shine: in a dark place it is as dark as what is around it.
+        const auto light = [](Vec3 v) { return dot(v, Vec3{0.2126f, 0.7152f, 0.0722f}); };
+        const Vec3 murk{c[0], c[1], c[2]};
+        const Vec3 seen = murk * (around ? clampf(light(m.reflection) / std::max(1e-4f, light(murk)), 0.25f, 1) : 1);
+        m.baseColor = {seen.x, seen.y, seen.z, 0.72f};
+        const std::string *waves = decl.image("sparebumpmap"), *foam = decl.image("transmap");
+        if (waves) m.albedoTexture = waterTexture(*waves, foam ? *foam : std::string());
         return addMaterial(m);
+    }
+
+    // Everything that a surface of water needs in one: the slopes of its waves in red and green, foam in blue and how
+    // bright that is in alpha.
+    uint32_t waterTexture(const std::string& waves, const std::string& foam) {
+        constexpr uint32_t kSize = 256;
+        const auto [known, fresh] = waters_.try_emplace(waves + "|" + foam, kNone);
+        if (!fresh) return known->second;
+        uint32_t w = 0, h = 0, fw = 0, fh = 0;
+        std::vector<uint8_t> slopes, white;
+        if (!readImage(waves, kSize, w, h, slopes)) return kNone;
+        if (foam.empty() || !readImage(foam, kSize, fw, fh, white)) white.clear();
+        std::vector<uint8_t> px(kSize * kSize * 4, 0);
+        for (uint32_t y = 0; y < kSize; ++y)
+            for (uint32_t x = 0; x < kSize; ++x) {
+                uint8_t* p = &px[(y * kSize + x) * 4];
+                const uint8_t* n = &slopes[(y * h / kSize * w + x * w / kSize) * 4];
+                p[0] = n[3], p[1] = n[1];  // as such maps are packed
+                if (white.empty()) continue;
+                const uint8_t* q = &white[(y * fh / kSize * fw + x * fw / kSize) * 4];
+                p[2] = q[3], p[3] = uint8_t((q[0] * 54 + q[1] * 183 + q[2] * 19) >> 8);
+            }
+        return known->second = addTexture(makeTextureRGBA8("", kSize, kSize, std::move(px), false), "water " + waves);
     }
 
     GameData::Hit findImage(const std::string& name) const {
@@ -459,6 +493,7 @@ private:
     std::map<std::tuple<uint32_t, bool, bool>, uint32_t> pageMaterials_;
     std::map<std::string, SurfaceLook> looks_;
     std::map<std::pair<std::string, int>, uint32_t> textures_;
+    std::map<std::string, uint32_t> waters_;
 };
 
 Vertex convert(const ModelVertex& v, bool useColor) {
@@ -700,8 +735,12 @@ private:
             for (size_t i = 0; i + 2 < s.indices.size(); i += 3) {
                 const uint32_t v[3] = {s.indices[i], s.indices[i + 1], s.indices[i + 2]};
                 if (v[0] < first || v[0] > last) continue;
-                e.triangle(v, {convert(s.vertices[v[0]], look.vertexColor), convert(s.vertices[v[1]], look.vertexColor),
-                               convert(s.vertices[v[2]], look.vertexColor)});
+                std::array<Vertex, 3> t;
+                for (size_t k = 0; k < 3; ++k) {
+                    t[k] = convert(s.vertices[v[k]], look.water ? s.masks : look.vertexColor);
+                    if (look.water && !s.masks) t[k].color[0] = t[k].color[1] = t[k].color[2] = 0;
+                }
+                e.triangle(v, t);
             }
         }
     }
@@ -913,6 +952,16 @@ bool loadBrokenModel(const GameData& game, const std::string& name, BrokenModel&
     return game.read(hit, bytes, error) && parseDModel(bytes.data(), bytes.size(), out, &error);
 }
 
+bool loadWaterModel(const GameData& game, const std::string& name, WaterModel& out, std::string& error) {
+    // Longer file names were cut in two.
+    constexpr size_t kLongest = 30;
+    const size_t slash = name.rfind('/'), start = slash == std::string::npos ? 0 : slash + 1;
+    std::string file = name.substr(start) + "_surface";
+    if (file.size() > kLongest) file.insert(kLongest, "/");
+    std::vector<uint8_t> bytes;
+    return game.readFile("generated/" + name.substr(0, start) + file + ".wmodel", bytes, error) && parseWModel(bytes.data(), bytes.size(), out, &error);
+}
+
 bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptions& options, Scene& out,
                    std::string& error, RageLevelReport* reportOut) {
     RageLevelReport ignored, &report = reportOut ? *reportOut : ignored;
@@ -1014,6 +1063,18 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         // The game may show what is hidden at first, or put other layers on.
         if ((e.hidden || !entities.initiallyActive(e)) && !(options.movable && options.movable(e.name, e.className))) continue;
         size_t piece;
+        if (e.className == "idDynamicWaterEntity") {
+            WaterModel water;
+            std::string why;
+            if (loadWaterModel(game, e.renderModel, water, why)) {
+                pieces.emplace_back();
+                pieces.back().name = e.renderModel + " surface", pieces.back().model = std::move(water.model);
+                measure(pieces.back());
+                placed.push_back({&e, pieces.size() - 1});
+                ++report.entities;
+                continue;
+            }
+        }
         if (!prop(e.renderModel, piece)) {
             report.missingModels += e.renderModel != "NULL";
             continue;

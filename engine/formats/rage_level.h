@@ -37,6 +37,9 @@ struct RageLevelReport {
 // A model that has come apart, by its name in the declarations: "models/….lwo".
 bool loadBrokenModel(const GameData& game, const std::string& name, BrokenModel& out, std::string& error);
 
+// The surface of an idDynamicWaterEntity, by its render model: "maps/game/…/func_dynamicwater_1".
+bool loadWaterModel(const GameData& game, const std::string& name, WaterModel& out, std::string& error);
+
 bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptions& options, Scene& out,
                    std::string& error, RageLevelReport* report = nullptr);
 

@@ -16,6 +16,7 @@ constexpr const char* kBodyHit = "weapons/impacts/flesh_impact_base";
 constexpr const char* kForeignShot = "weapons/muzzleflash/ai_muzzleflash_base";
 constexpr const char* kBlast = "weapons/grenades/default_base";
 constexpr const char* kBlastLight = "weapons/grenades/default_flash";
+constexpr const char* kWaterHit = "weapons/impacts/water_impact_base";  // see water_part.cpp
 constexpr const char* kBigBlast = "weapons/rocket/explode_base";
 
 // The player's own shots, by words in the name of the weapon. `scale` is the size its effects give.
@@ -44,7 +45,7 @@ void axesAlong(Vec3 x, Vec3 (&a)[3]) {
 }  // namespace
 
 void addParticles(const GameData& game, ParticleLibrary& out) {
-    for (const char* name : {kWallHit, kBodyHit, kForeignShot, kBlast, kBlastLight, kBigBlast}) out.add(game, name);
+    for (const char* name : {kWallHit, kBodyHit, kForeignShot, kBlast, kBlastLight, kBigBlast, kWaterHit}) out.add(game, name);
     for (const Muzzle& m : kMuzzles) out.add(game, m.flash);
     out.addMark(kBulletHole), out.addMark(kScorch);
 }
@@ -92,6 +93,10 @@ void Game::flash(Vec3 at, float size, Vec3 direction) {
     Vec3 axis[3];
     axesAlong(direction, axis);
     show_.start(def, at, axis, 0.4f);
+}
+
+void Game::splash(const char* particle, Vec3 at) {
+    if (const auto def = assets_.particles.find(particle)) show_.start(def, at, Vec3{0, 0, 1}, 0.8f);
 }
 
 void Game::blood(Vec3 at, Vec3 away) {

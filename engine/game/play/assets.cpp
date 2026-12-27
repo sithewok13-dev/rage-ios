@@ -2,6 +2,7 @@
 
 #include <set>
 
+#include "engine/formats/rage_level.h"
 #include "engine/formats/level.h"
 #include "engine/game/cinematic/actors.h"
 #include "engine/game/play/gadget.h"
@@ -41,7 +42,7 @@ constexpr const char* kGadgets[] = {"deployable/turret", "deployable/turretfull"
 bool hasJoints(const std::string& model) { return model.size() > 4 && sameName(std::string_view(model).substr(model.size() - 4), ".md6"); }
 
 bool movable(const std::string&, const std::string& className) {
-    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idProp_Boost", "idRegimeTile", "idProp_Breakable", "idBreakable", "idProp_Explosive"};
+    static const std::set<std::string> kinds = {"idDynamicEntity", "idMover", "idDoor_Parametric", "idProp_Moveable", "idProp_LockGrinder", "idFuncRotate", "idWingStickGameTarget", "idProp_Boost", "idRegimeTile", "idProp_Breakable", "idBreakable", "idProp_Explosive", "idDynamicWaterEntity"};
     return kinds.count(className) != 0;
 }
 
@@ -370,6 +371,11 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
                 auto car = std::make_shared<GameAssets::Car>();
                 if (readVehicleSpec(*out.decls, declReader(*game), def, car->spec, ignored) && car->model.load(*game, car->spec, ignored)) out.borrowed[def] = std::move(car);
             }
+        if (e.className == "idDynamicWaterEntity") {
+            WaterModel water;
+            if (loadWaterModel(*game, e.renderModel, water, ignored))
+                if (WaterSheet s = waterSheet(water); s.rows) out.waters.emplace(lowerName(e.renderModel), std::move(s));
+        }
         if (e.className == "idFuncCloth" && edit)
             if (ClothShape s = clothShape(fieldsFrom(edit), *out.decls); !s.material.empty()) out.cloths.emplace(std::move(s), kNone);
         if (e.className == "idInfo") places[lowerName(e.name)] = {e.position[0], e.position[1], e.position[2]};

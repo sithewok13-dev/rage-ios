@@ -706,7 +706,7 @@ struct MetalRenderer::Pass {
             u.reflection = v4(screenColor(m.reflection), m.water);
             u.alphaCutoff = m.alphaCutoff, u.lit = m.unlit ? 0 : 1, u.twoSided = m.twoSided ? 1 : 0;
             u.vertexScale = m.litByVertex ? kBakedScale : 1, u.glow = m.glow, u.sky = m.sky ? 1 : 0, u.nearFade = m.nearFade > 0 ? m.nearFade : 1e9f;
-            u.softDepth = m.softDepth, u.edgeFade = m.edgeFade ? 1 : 0;
+            u.softDepth = m.softDepth, u.edgeFade = m.edgeFade ? 1 : 0, u.textured = m.albedoTexture != kNone ? 1 : 0;
             if (isVirtual) {
                 const VirtualTextureInfo& v = g.streamer->info(m.virtualTexture);
                 const uint32_t pool = g.streamer->poolOf(m.virtualTexture);
@@ -832,6 +832,12 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
     u.dodge = v4(t.dodge), u.burn = v4(t.burn), u.burnOffset = v4(t.burnOffset);
     u.gain = v4(t.gain), u.under = v4(f.under, kUnderGlow);
     clear_ = finishColor(screenColor(env.skyColor), 0, 0, true, f);
+    if (dynamic) {
+        static_assert(sizeof(u.rings) == kMostRings * sizeof(u.rings[0]), "as many as in the shader");
+        const size_t rings = std::min(dynamic->rings.size(), kMostRings);
+        for (size_t i = 0; i < rings; ++i) u.rings[i] = v4(dynamic->rings[i]);
+        u.ringCount = float(rings);
+    }
     u.derivativeScale = 1;
     uint8_t* uniforms = static_cast<uint8_t*>(slot.uniforms.contents);
     memcpy(uniforms + UniformsWorld * kUniformStride, &u, sizeof(u));

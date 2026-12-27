@@ -445,3 +445,37 @@ TEST(models_that_have_come_apart_are_read_piece_by_piece) {
             for (size_t p = 0; p <= b.pieces.size(); ++p) onePiece(b, p);
     }
 }
+
+TEST(water_that_moves_has_a_surface_with_masks) {
+    fake::Bytes m;
+    m.be32(0x044c4d57).string("murk").f32(8).f32(0.98f).f32(90).f32(0.016f);
+    for (int i = 0; i < 12; ++i) m.f32(0);
+    m.be32(6).be32(12);
+    // Three by two corners; the last column is dry, and so is the triangle that has only one such.
+    for (uint32_t i = 0; i < 6; ++i)
+        m.f32(float(i % 3) * 8).f32(float(i / 3) * 8).f32(5).f32(0).f32(0).raw("\x80\x80\xff\xff\xff\x80\x80\xff", 8).raw(i % 3 == 2 ? "\0\0\0\0" : "\x20\x40\0\xff", 4);
+    for (uint16_t i : {0, 1, 3, 1, 4, 3, 1, 2, 4, 2, 5, 2}) m.u8(0).u8(uint8_t(i));
+    WaterModel w;
+    std::string error;
+    CHECK(parseWModel(m.b.data(), m.b.size(), w, &error));
+    CHECK(w.spacing == 8 && w.speed == 90 && w.model.surfaces.size() == 1);
+    CHECK(w.model.surfaces[0].masks && w.model.surfaces[0].material == "murk" && w.model.surfaces[0].indices.size() == 9);
+    CHECK(w.model.surfaces[0].boundsMax[0] == 16 && w.model.surfaces[0].vertices[0].color[1] == 0x40);
+    for (size_t n = 0; n < m.b.size(); ++n) {
+        const std::vector<uint8_t> cut(m.b.begin(), m.b.begin() + long(n));
+        CHECK(!parseWModel(cut.data(), cut.size(), w));
+        std::vector<uint8_t> bent = m.b;
+        bent[n] = 0xff;
+        parseWModel(bent.data(), bent.size(), w);
+    }
+
+    // Long file names are cut in two.
+    Folder f("water");
+    const std::string bytes(m.b.begin(), m.b.end());
+    write(f.path / "base/gameresources.resources",
+          str(fake::archive({{"file", "a", "generated/maps/x/pool_surface.wmodel", bytes}, {"file", "b", "generated/maps/x/a_pool_with_quite_a_long_name_/surface.wmodel", bytes}})));
+    GameData game;
+    CHECK(game.open(f.path.string(), GameData::Mode::SinglePlayer, error));
+    CHECK(loadWaterModel(game, "maps/x/pool", w, error) && loadWaterModel(game, "maps/x/a_pool_with_quite_a_long_name", w, error));
+    CHECK(!loadWaterModel(game, "maps/x/none", w, error) && !loadWaterModel(game, "", w, error));
+}

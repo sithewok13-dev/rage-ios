@@ -159,6 +159,29 @@ TEST(water_moves_and_mirrors) {
     CHECK(std::isfinite(shadeWater(m, env, {1, 2, 3}, {1, 2, 3}, 5).x));  // the eye in the surface
 }
 
+TEST(water_shows_foam_and_rings_where_they_are) {
+    Material m;
+    m.water = 100, m.baseColor = {0.05f, 0.05f, 0.05f, 0.7f}, m.reflection = {0.4f, 0.4f, 0.4f};
+    Environment env;
+    env.sunColor = {0, 0, 0};
+    WaterPlace p;
+    p.texture = [](Vec2, float) { return Vec4{0.5f, 0.5f, 1, 0.5f}; };  // flat, and foam everywhere
+    const auto at = [&](float x) { return shadeWater(m, env, {x, 0, 0}, {0, -200, 100}, 0, p); };
+    const Vec4 plain = at(50);
+    p.foam = 1;
+    CHECK(at(50).y > plain.y + 0.1f && at(50).w > plain.w);
+    p.foam = 0, p.covers = 0;
+    CHECK(at(50).w == 0);
+    p.covers = 1;
+    const Vec4 ring{0, 0, 50, 1};
+    p.rings = &ring, p.ringCount = 1;
+    float most = 0;
+    for (float x = 40; x < 60; x += 1) most = std::max(most, std::fabs(at(x).y - shadeWater(m, env, {x, 0, 0}, {0, -200, 100}, 0).y));
+    CHECK(most > 0.01f);
+    CHECK_NEAR(at(200).y, shadeWater(m, env, {200, 0, 0}, {0, -200, 100}, 0, {0, 0, 1, nullptr, 0, p.texture}).y, 1e-5);
+    CHECK(std::isfinite(at(0).x));
+}
+
 TEST(resolution_follows_the_gpu) {
     ResolutionScaler r(16);
     auto run = [&](float fullMs, float seconds) {  // the time goes with the number of pixels
