@@ -85,6 +85,8 @@ struct FrameStats {
     size_t drawsVisible = 0, drawsTotal = 0, drawCalls = 0, triangles = 0;
     double gpuMs = 0;  // of a recent frame
     size_t pagesLoaded = 0, pagesWaiting = 0;  // of virtual textures
+    size_t pagesMissing = 0;                   // of those waiting, in view
+    float sharpness = 1;                       // PageStreamer::Stats::sharpness
     size_t sceneBytes = 0;                     // graphics memory of the scene
     size_t poolBytes = 0;                      // of that, for pages
     size_t sprites = 0;

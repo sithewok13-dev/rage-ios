@@ -17,7 +17,7 @@ constexpr MTLStorageMode kOnlyInTiles = MTLStorageModeMemoryless;
 #endif
 
 
-constexpr size_t kPagesPerFrame = 24;
+constexpr size_t kPagesPerFrame = 48;      // some 0.5 MB; with fewer the readers wait for the picture
 constexpr size_t kFirstPages = 1536;       // read before the level is shown
 constexpr uint32_t kFeedbackEvery = 6;     // frames
 constexpr NSUInteger kFeedbackScale = 8;   // of the picture's size
@@ -789,7 +789,8 @@ void MetalRenderer::streamPages(id<MTLCommandBuffer> cmd, GpuScene& g, const Dyn
     bool lost = g.pagesLost.exchange(false);
     if (std::any_of(g.pagePools.begin(), g.pagePools.end(), [](id<MTLTexture> t) { return t == nil; }) && ++g.poolWait % 60 == 0) lost |= fillPools(g);
     if (lost) g.streamer->forget();
-    g.streamer->take(kPagesPerFrame, uploads_, tableChanges_);
+    // Reflections are the first to go when the phone gets warm or falls behind: then this goes slower as well.
+    g.streamer->take(quality_.reflections ? kPagesPerFrame : kPagesPerFrame / 2, uploads_, tableChanges_);
     if (lost) g.streamer->allTables(tableChanges_);
     if (uploads_.empty() && tableChanges_.empty()) return;
     id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
@@ -1169,7 +1170,7 @@ void MetalRenderer::encodeScene(id<MTLCommandBuffer> cmd, MTLRenderPassDescripto
         for (id<MTLTexture> t : *pools) stats_.poolBytes += t.allocatedSize;
     if (g.streamer) {
         const PageStreamer::Stats s = g.streamer->stats();
-        stats_.pagesLoaded = s.loaded, stats_.pagesWaiting = s.waiting;
+        stats_.pagesLoaded = s.loaded, stats_.pagesWaiting = s.waiting, stats_.pagesMissing = s.missing, stats_.sharpness = s.sharpness;
     }
     if (!slot.instances || !slot.joints) return [[cmd renderCommandEncoderWithDescriptor:target] endEncoding];
 
