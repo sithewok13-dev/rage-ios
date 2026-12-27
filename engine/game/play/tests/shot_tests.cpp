@@ -52,6 +52,35 @@ TEST(a_wingstick_is_known_by_its_body) {
     CHECK(readProjectile(*r.assets.decls, "stick", d) && d.kind == ProjectileDef::Kind::Wingstick && d.victims == 3);
 }
 
+TEST(an_advanced_wingstick_goes_on_to_other_enemies_only) {
+    Rig r;
+    r.files["projectile/stick"] = "{ edit = { hitscan = false; damageDecl = \"cut\"; notHitscanInfo = { speed = 750; entityDef = \"stick\"; } } }";
+    r.files["entitydef/stick"] = "{ class = \"idProjectile_Wingstick_Multitarget\"; edit = { maxNumTargets = 3; } }";
+    r.files["damage/cut"] = "{ edit = { maxDamage = 10; } }";
+    r.files["faction/faction/settlers"] =
+        "{ edit = { relationships = { relationships = { num = 1; item[0] = { otherFaction = \"faction/player\"; attitude = \"ATTITUDE_LIKE\"; } } } } }";
+    const auto man = [](const char* name, int x, int y, const std::string& more = "") { return entity(name, "idAI2", at(x, y, 0) + "health = 1000;\n" + more); };
+    CHECK(r.start(man("first", 500, 0) + man("second", 700, 120) + man("friend", 560, 60, std::string("faction = { myFaction = \"faction/settlers\"; } factionType = \"FACTIONTYPE_BANDIT\";\n") + carries("weapon/club"))));
+    CHECK(r.bandit("friend").friendly());
+    ProjectileDef d;
+    CHECK(readProjectile(*r.assets.decls, "stick", d));
+    r.game->launch(d, r.game->world().player(), {100, 0, 50}, {750, 0, 0}, r.bandit("first").entity());
+    r.run(5);
+    CHECK(r.logged("hit first") == 1 && r.logged("hit second") == 1 && r.logged("hit friend") == 0);  // and never back to the first
+}
+
+TEST(an_engineer_throws_the_better_one) {
+    Rig r;
+    r.files["throwable/plain"] = "{ edit = { projectileDecl = \"stick\"; } }";
+    r.files["throwable/better"] = "{ edit = { projectileDecl = \"stick\"; boostProjectileDecl = \"sharp\"; } }";
+    r.files["throwable/lost"] = "{ edit = { projectileDecl = \"stick\"; boostProjectileDecl = \"nowhere\"; } }";
+    r.files["projectile/stick"] = r.files["projectile/sharp"] = "{ edit = { hitscan = false; } }";
+    CHECK(r.start(""));
+    DeclLibrary& decls = *r.assets.decls;
+    CHECK(projectileOf(decls, "plain", true) == "stick" && projectileOf(decls, "lost", true) == "stick");
+    CHECK(projectileOf(decls, "better") == "stick" && projectileOf(decls, "better", true) == "sharp");
+}
+
 TEST(one_rocket_does_not_kill_a_healthy_player_on_foot) {
     Rig r;
     CHECK(r.start(entity("foe", "idAI2", at(1500, 0, 0) + "team = 1; health = 100;\n")));

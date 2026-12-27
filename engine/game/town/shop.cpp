@@ -50,6 +50,12 @@ Merchant readMerchant(const Field& entity) {
         for (const Field* c : f->list("additionalMerchantConditions")) list.conditions.push_back(readCondition(*c));
         m.lists.push_back(std::move(list));
     }
+    // One of them has no lists with conditions, but a few things for less than anywhere else.
+    if (const Field* special = all->find("specialDynamicMerchantInventory"); special && m.empty()) {
+        Merchant::List list;
+        for (const std::string& item : special->names("itemList")) list.items.push_back(lowerName(item));
+        if (!list.items.empty()) m.lists.push_back(std::move(list)), m.discount = clampf(float(special->number("discount")), 0, 0.9f);
+    }
     return m;
 }
 
@@ -63,6 +69,8 @@ std::vector<std::string> stockOf(const Merchant& m, const JobLog& jobs, const Pu
     return out;
 }
 
+double Shop::share() const { return (1 - double(clothesOf(decls_, purse_.items()).discount)) * (1 - double(merchant_.discount)); }
+
 Offer Shop::offer(const Goods& g) const {
     Offer o;
     o.goods = g;
@@ -71,8 +79,7 @@ Offer Shop::offer(const Goods& g) const {
     // Parts are for certificates; what is used up on the road is for dollars.
     const bool part = g.item.rfind("inventory/vehicleupgrades/", 0) == 0;
     o.money = part ? kCertificates : kDollars;
-    const float off = part ? 0 : clothesOf(decls_, purse_.items()).discount;
-    o.cost = std::max(1, int(std::ceil(double(g.price) * o.count / g.bundle * (1 - double(off)) - 1e-4)));
+    o.cost = std::max(1, int(std::ceil(double(g.price) * o.count / g.bundle * (part ? 1 : share()) - 1e-4)));
     using State = Offer::State;
     WeaponDef gun;
     if (g.kind == Goods::Kind::Weapon && o.have == 0 && readWeapon(decls_, g.item, gun)) o.rounds = roundsFor(gun, purse_.count);
@@ -85,7 +92,7 @@ Offer Shop::offer(const Goods& g) const {
 // Never more than they cost him, or his discount would be a way to make money out of nothing.
 int Shop::worth(const Goods& g, int count) const {
     double each = double(g.sellPrice) / g.sellBundle;
-    if (g.price > 0) each = std::min(each, double(g.price) * (1 - double(clothesOf(decls_, purse_.items()).discount)) / g.bundle);
+    if (g.price > 0) each = std::min(each, double(g.price) * share() / g.bundle);
     return int(std::min(each * count + 1e-6, 1e9));
 }
 

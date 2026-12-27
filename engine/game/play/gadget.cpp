@@ -76,6 +76,10 @@ bool readGadget(DeclLibrary& decls, const std::string& item, GadgetDef& out) {
         const Field f = entityFields(decls, g.entity);
         g.model = f.text("renderModelInfo.model");
         g.health = within(f, "health", 100, 1, 100000);
+        if (const std::string better = e->text("boostEntityDef"); !better.empty() && decls.entityDef(better)) {
+            g.engineerEntity = better;
+            g.engineerHealth = std::max(g.health, within(entityFields(decls, better), "health", g.health, 1, 100000));
+        }
         std::string weapon;
         if (type == "idTurret") {
             g.kind = Kind::Turret;

@@ -69,6 +69,7 @@ const char* kUsage =
     "                 dead, and looks for a view of whom it cannot get to\n"
     "  --defib HOW    how the bot gets up again when it fell: well (without it), badly or not\n"
     "  --files        a level whose picture files are missing cannot be entered, as in the app\n"
+    "  --ledger       for each level: the rounds he had, found, bought, used and has left\n"
     "  --thrifty      the bot changes weapon when one is empty, picks up what is near after a hunt, and gets its time back\n"
     "                 when it dies\n"
     "commands\n"
@@ -99,6 +100,7 @@ const char* kUsage =
     "  close                       leave the shop, if one is open\n"
     "  enter [SECONDS]             presses what a controller is on, over and over, until the screen can be left\n"
     "  weapon NAME|next            and waits until it is in the hands\n"
+    "  throwable NAME              the one that throw throws\n"
     "  place X Y Z YAW             put the player somewhere\n"
     "  go ENTITY|X,Y,Z [SECONDS]   the bot walks there and fights on the way\n"
     "  touch ENTITY [SECONDS]      the bot walks into a trigger\n"
@@ -293,7 +295,41 @@ public:
         return ++saves, true;
     }
     // Goes on where the campaign is. `again`: in the same level as before.
+    // Rounds, things to throw and bandages: what came in, from the level and from shops, and what was used.
+    struct Flow {
+        int first = 0, found = 0, bought = 0, used = 0, now = 0;
+    };
+    std::map<std::string, Flow> flows;
+    std::string flowsOf;
+    bool ledger = false;
+    void account() {
+        std::map<std::string, int> have;
+        for (const auto& [item, n] : game->inventory().state().items)
+            if ((isAmmo(item) && item.rfind("ammo/vehicle", 0) != 0) || isThrowable(item) || item == "inventory/health/bandages") have[item] += n;
+        const HudState h = game->hud();
+        for (const Inventory::Weapon& w : game->inventory().weapons())
+            if (!w.ammo.empty()) have[w.ammo] += w.name == game->inventory().heldName() && !game->driving() ? h.clip : w.clip;
+        const bool fresh = flowsOf.empty();
+        if (fresh) flowsOf = campaign ? campaign->map() : level;
+        for (auto& [item, f] : flows)
+            if (!have.count(item)) have[item] = 0;
+        for (const auto& [item, n] : have) {
+            Flow& f = flows[item];
+            if (fresh) f.first = f.now = n;
+            const int more = n - f.now;
+            (more < 0 ? f.used : game->screen() ? f.bought : f.found) += std::abs(more);
+            f.now = n;
+        }
+    }
+    void printLedger() {
+        for (const auto& [item, f] : flows)
+            if (f.found || f.bought || f.used || f.now) std::printf("  ledger %s %s: %d, found %d, bought %d, used %d, left %d\n", flowsOf.c_str(), item.c_str(), f.first, f.found, f.bought, f.used, f.now);
+        if (!flowsOf.empty()) std::printf("  ledger %s money %d kills %d\n", flowsOf.c_str(), game->hud().money, game->hud().kills);
+        flows.clear(), flowsOf.clear();
+    }
+
     bool begin(std::string& error, bool again) {
+        if (ledger && game && !again) printLedger();
         if (campaign) {
             const std::string missing = campaign->missingFor(campaign->map());
             if (pictures && !missing.empty()) return error = Campaign::missingText(missing), false;
@@ -462,12 +498,14 @@ public:
         // A command that waits for a clock that stands still, before an open screen or on the way out, would wait forever.
         still = game->seconds() > before ? 0 : still + 1;
         credits |= dynamic_cast<CreditsScreen*>(game->screen()) != nullptr;  // they are gone once they have been read
+        if (still > 60000 && ledger) printLedger();
         if (still > 60000 && credits) std::printf("the end of the game: the names of who made it\n"), std::fflush(stdout), std::exit(0);
         if (still > 60000) std::printf("FAILED: the game stands still\n"), std::fflush(stdout), std::exit(3);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         total += ms, ++steps, worst = std::max(worst, ms);
         if (log && ms > 12) std::printf("%8.2f  took %.1f ms\n", game->seconds(), ms);
         flush();
+        if (ledger && steps % 6 == 0) account();
         if (alive && !game->playerAlive()) fell(), lies = true;
         if (lies && (game->playerAlive() || !game->rising())) (game->playerAlive() ? rises : deaths) += 1, lies = false;
         std::string error;
@@ -731,6 +769,7 @@ int main(int argc, char** argv) {
         else if (o == "--log") s.log = true;
         else if (o == "--defib") s.defib = i + 1 < argc ? argv[++i] : "";
         else if (o == "--thrifty") s.thrifty = true;
+        else if (o == "--ledger") s.ledger = true;
         else if (o == "--files") s.files = true;
         else if (o == "--able" || o == "--careful") s.able = true;
         else if (o == "--watch") s.watch = true;
@@ -1303,6 +1342,7 @@ int main(int argc, char** argv) {
             if (!more.empty()) spent = money;
             todo.insert(todo.begin() + std::ptrdiff_t(at), more.begin(), more.end());
         } else if (c == "stockup") {
+            if (s.ledger) s.account();
             Screen* const shop = s.game->screen();
             if (!shop) {
                 std::printf("  stockup: no shop is open\n");
@@ -1345,19 +1385,22 @@ int main(int argc, char** argv) {
                     if (Goods g; price(item, g) && g.price + 60 <= have(kDollars) && rounds(d) > most) most = rounds(d), best = item;
             if (!best.empty()) act("buy", best, "do buy"), std::printf("  stockup: buys %s, %d rounds were there, money %d\n", best.c_str(), most, have(kDollars));
             // Then a little of everything, in turn, till a few coins are left.
+            int keep = 40, times = 1;
             const auto fill = [&](const std::string& item, int upTo) {
                 Goods g;
-                if (std::find(goods.begin(), goods.end(), item) == goods.end() || have(item) >= upTo || !price(item, g) || have(kDollars) - g.price < 40) return false;
+                if (std::find(goods.begin(), goods.end(), item) == goods.end() || have(item) >= upTo || !price(item, g) || have(kDollars) - g.price < keep) return false;
                 const int had = have(item);
                 act("buy", item, "do buy");
                 return have(item) > had;
             };
-            for (bool more = true; more;) {
+            for (bool more = true; more || times == 1;) {
+                if (!more) keep = 300, times = 3;  // rich enough for more of the same
                 more = fill(kBandages, 10);
                 for (const Inventory::Weapon& w : s.game->inventory().weapons())
-                    if (WeaponDef d; readWeapon(*s.assets.decls, w.name, d) && !d.melee && !d.loads.empty()) more |= fill(d.loads.front().ammo, d.interval < 0.2f ? 240 : d.hitscan && d.pellets == 1 && d.damage > 60 ? 20 : 60);
+                    if (WeaponDef d; readWeapon(*s.assets.decls, w.name, d) && !d.melee && !d.loads.empty()) more |= fill(d.loads.front().ammo, times * (d.interval < 0.2f ? 240 : d.hitscan && d.pellets == 1 && d.damage > 60 ? 20 : 60));
             }
             spent = have(kDollars);
+            if (s.ledger) s.account();
             std::printf("  stockup: money %d, bandages %d\n", spent, have(kBandages));
         } else if (c == "bench") {
             // Everything that there is a schematic for, once, at the workbench.
@@ -1399,6 +1442,10 @@ int main(int argc, char** argv) {
             if (name == "next") press(&GameInput::nextWeapon);
             else if (!s.game->selectWeapon(name)) fail("weapon " + name);
             run(1.3f, {});
+        } else if (c == "throwable") {
+            const std::string name = word();
+            for (int i = 0; i < 9 && s.game->inventory().throwable() != name; ++i) press(&GameInput::nextThrowable);
+            if (s.game->inventory().throwable() != name) fail("throwable " + name);
         } else if (c == "near") {
             const std::string name = word();
             const float distance = number(150);
@@ -2565,6 +2612,7 @@ int main(int argc, char** argv) {
     for (const std::string& map : s.shut) std::printf("NOT FOR PLAYERS: was in %s, where a player could not go.\n", map.c_str());
     if (s.log && s.game)
         for (const std::string& what : scriptComplaints(s.game->world())) std::printf("the level's script: %s\n", what.c_str());
+    if (s.ledger) s.printLedger();
     std::printf("%zu steps, %.3f ms each, worst %.1f ms; %d failures%s\n", s.steps, s.total / double(std::max<size_t>(1, s.steps)), s.worst, failures, oncemore ? (", " + std::to_string(oncemore) + " times once more after a death").c_str() : "");
     return failures ? 1 : 0;
 }
