@@ -2220,6 +2220,9 @@ int main(int argc, char** argv) {
                         in.reload = hud.clip <= 0 && hud.reserve > 0 && !hud.reloading;
                         s.step(in);
                     }
+                } else if (const Bandit* man = s.game->wayMan(); man && s.game->guide().line().empty()) {
+                    // No way leads to him, up on a gallery, say: from where he can be hit.
+                    s.step(s.bot->toward(man->feet()));
                 } else if (s.game->wayOnto()) {
                     s.step(s.bot->straight(*s.game->wayOnto()));
                 } else if (const Entity* core = s.game->world().get(s.game->wayOpener()); core && Openers::isShot(s.game->world(), *core) && s.game->coreInView(*core, s.game->playerEye()) && !s.bot->nearest(true)) {
