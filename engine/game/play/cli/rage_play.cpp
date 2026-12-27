@@ -53,6 +53,8 @@ const char* kUsage =
     "  --piles        print what is in use before each level is left; see memory\n"
     "  --log          print what happens in the level\n"
     "  --memory MB    to load the picture into, as on a phone (default: no limit)\n"
+    "  --walls HOW    what is hidden behind walls: on (left out, as in the app), off (drawn all the same), or check: both,\n"
+    "                 and how many pixels differ\n"
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
     "  --sounds FILE  a table of all sounds that were asked for: how often, whether they exist, how long and how loud they were\n"
@@ -260,6 +262,7 @@ public:
     uint32_t width = 960, height = 540;
     GameOptions options;
     float filmEvery = 0, echo = 1;
+    bool hideBehindWalls = true, checkWalls = false;
     RenderQuality quality;
     size_t memory = 0;  // see LoadOptions::memoryBudget
 
@@ -319,6 +322,11 @@ public:
             if (!validate(scene, &error)) return false;
             for (const std::string& f : scene.missingFiles) std::printf("missing: %s\n", f.c_str());
             pages = std::make_unique<SoftwarePages>(scene, 2);
+            DrawList draws;
+            draws.build(scene);
+            const auto w = now();
+            walls.build(scene, draws);
+            if (log) std::printf("walls: %zu triangles, %zu KB, %.0f ms\n", walls.triangles(), walls.bytes() >> 10, std::chrono::duration<double>(now() - w).count() * 1000);
         }
         const auto t2 = now();
         if (!startGame(error)) return false;
@@ -462,7 +470,17 @@ public:
         for (int i = 0; i < 4; ++i) pages->update(view, moving);
         p.quality = quality;
         RenderStats r;
+        if (hideBehindWalls) p.walls = &walls, walls.wake();
         Image image = renderSoftware(scene, p, &r, pages.get());
+        if (checkWalls) {
+            p.walls = nullptr;
+            RenderStats all;
+            const Image whole = renderSoftware(scene, p, &all, pages.get());
+            size_t differ = 0;
+            for (size_t i = 0; i < whole.rgba.size(); i += 4) differ += !std::equal(&whole.rgba[i], &whole.rgba[i] + 4, &image.rgba[i]);
+            std::printf("%8.2f  %s behind walls: draws %zu to %zu, triangles %zu to %zu, %zu pixels differ; %.2f ms\n", game->seconds(), name.c_str(), all.drawCalls, r.drawCalls, all.trianglesSubmitted, r.trianglesSubmitted, differ, r.wallsMs);
+            if (differ) writePng(out + "/" + name + "_whole.png", whole);
+        }
         if (log) std::printf("%8.2f  %s: %zu draws, %zu triangles, %zu sprites, shaded %.2f pictures full and %.2f blended\n", game->seconds(), name.c_str(), r.drawCalls, r.trianglesSubmitted, r.sprites, double(r.covered), double(r.blended));
         const float fade = game->hud().fade;
         if (fade > 0)
@@ -545,6 +563,7 @@ private:
 
     Scene scene;
     std::unique_ptr<SoftwarePages> pages;
+    Occluders walls;
     std::unique_ptr<GameSound> sound;
     EntityId room = kNoEntity;  // whose echo is heard
     std::vector<float> samples;
@@ -669,6 +688,10 @@ int main(int argc, char** argv) {
         else if (o == "--files") s.files = true;
         else if (o == "--able" || o == "--careful") s.able = true;
         else if (o == "--watch") s.watch = true;
+        else if (o == "--walls") {
+            const std::string how = next();
+            s.hideBehindWalls = how != "off", s.checkWalls = how == "check";
+        }
         else if (o == "--memory") s.memory = size_t(std::atoi(next())) << 20;
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
         else if (o == "--effects") {

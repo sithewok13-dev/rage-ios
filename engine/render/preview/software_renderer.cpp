@@ -309,7 +309,13 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
     DynamicDraws moving;
     if (p.dynamic) {
         moving.build(s);
-        moving.cull(*p.dynamic, vp, p.eye);
+        moving.cull(*p.dynamic, vp, p.eye, p.minSize);
+    }
+    double wallsMs = 0;
+    if (p.walls) {
+        const auto from = std::chrono::steady_clock::now();
+        p.walls->leaveOut(vp, p.eye, p.nearPlane, list, visible, moving);
+        wallsMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
     }
 
     // Everything in drawing order.
@@ -527,7 +533,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
     }
     if (parts.size() == solidParts) addSprites(quads.decals);
     if (parts.size() == worldParts) addSprites(quads.glows), addSprites(quads.sprites);
-    if (stats) *stats = {parts.size(), list.items().size(), tris.size(), calls, submitted, quads.quads(), 0, 0};
+    if (stats) *stats = {parts.size(), list.items().size(), tris.size(), calls, submitted, quads.quads(), wallsMs, 0, 0};
     std::atomic<size_t> pixelsCovered{0}, pixelsBlended{0};
 
     // Bin by horizontal band; each band keeps submission order, so blending stays correct.

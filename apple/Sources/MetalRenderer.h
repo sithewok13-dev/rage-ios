@@ -14,6 +14,7 @@
 #include "ShaderTypes.h"
 #include "engine/render/draw_list.h"
 #include "engine/render/effects.h"
+#include "engine/render/occlusion.h"
 #include "engine/render/frame_times.h"
 #include "engine/render/look.h"
 #include "engine/render/page_streamer.h"
@@ -60,6 +61,7 @@ struct GpuScene {
     rage::Environment environment;
     std::shared_ptr<const rage::LightField> light;
     rage::DynamicDraws dynamic;
+    rage::Occluders walls;
     rage::LookBlend look;
 
     // Virtual textures. Null without any. Used on the main thread once upload() is done.
