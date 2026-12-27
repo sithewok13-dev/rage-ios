@@ -1938,7 +1938,13 @@ int main(int argc, char** argv) {
                 continue;
             }
             const double end = s.time() + 15;
-            while (offers() && before(end)) s.step(length(Vec3{p.x - s.game->playerFeet().x, p.y - s.game->playerFeet().y, 0}) > 80 ? s.bot->straight(p) : s.bot->reach(p));
+            GameInput press;
+            while (offers() && before(end)) {
+                // Where the button does it already he need not go nearer, and something may stand there.
+                press.use = int(s.time() * 5) % 2 == 0;
+                if (s.game->useTarget() == s.game->world().find(name)->id) s.step(press);
+                else s.step(length(Vec3{p.x - s.game->playerFeet().x, p.y - s.game->playerFeet().y, 0}) > 80 ? s.bot->straight(p) : s.bot->reach(p));
+            }
             if (offers()) fail("pull " + name), s.state();
         } else if (c == "board" || c == "leave") {
             const double end = s.time() + 10;
