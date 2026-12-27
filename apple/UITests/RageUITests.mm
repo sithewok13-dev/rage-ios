@@ -461,7 +461,12 @@ static const NSTimeInterval kPatience = 90;
     XCUIElement* const on = [self rowOf:@"Continue"];
     [self screenshot:@"look-continue"];
     [self pressAway:on];
+    // Away once more, while it loads or just after.
+    [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome];
+    [NSThread sleepForTimeInterval:2];
+    [_app activate];
     [self waitFor:@"ownGame" toBe:@YES];
+    if (_app.buttons[@"Resume"].exists) [self pressAway:_app.buttons[@"Resume"]];
     [self waitFor:@"playing" toBe:@YES];
     XCTAssertEqualObjects([self status][@"level"], own);
     [self screenshot:@"look-continued"];

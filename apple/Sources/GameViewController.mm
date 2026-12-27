@@ -1452,6 +1452,9 @@ static NSString* onePassVersion() {
                 }
                 ok = ok && LevelRegistry::load(e, folder, options, scene, error);
                 if (ok && level->play) ok = level->play->bind(scene, error);
+                if (ok && level->play) runlog::line("Loading took: %s", level->play->loadTimes().c_str());
+                if (ok) runlog::line("Loading took: %s", scene.loadTimes.c_str());
+                if (!ok) level->play.reset();  // here, as it may have to wait for a thread of its own
             }
             if (ok) {
                 runlog::phase("Loading: copying to the GPU");
@@ -1480,6 +1483,11 @@ static NSString* onePassVersion() {
                 runlog::phase("Playing");
                 [self enterLevel:level];
                 done();
+                // Finished while the app was away: nobody is ready then, see setActive.
+                if (self->_view.paused && level->play && !self->_hudPreview && [self uncovered]) {
+                    level->play->setPaused(true);
+                    [self openMenu];
+                }
                 return;
             }
             __weak GameViewController* weak = self;

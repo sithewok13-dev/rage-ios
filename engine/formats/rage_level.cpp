@@ -2,6 +2,8 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <map>
@@ -18,6 +20,7 @@
 #include "engine/formats/level.h"
 #include "engine/formats/material.h"
 #include "engine/formats/page_atlas.h"
+#include "engine/formats/texture_packer.h"
 #include "engine/formats/screen_video.h"
 #include "engine/render/look.h"
 #include "engine/render/simplify.h"
@@ -153,9 +156,12 @@ public:
         m.baseColor = {twice, twice, twice, 1};
         m.alphaMode = AlphaMode::Mask, m.alphaCutoff = 0.4f;
         m.softEdge = true;  // cut hard, thin leaves would vanish in the distance or run together
-        m.albedoTexture = addTexture(compressTexture(t, true, formats_), "plants");
+        m.albedoTexture = pack(std::move(t), "plants", [formats = formats_](const Texture& x) { return compressTexture(x, true, formats); });
         return addMaterial(m);
     }
+
+    // Those of the scene's textures that were added until now are there after this. More may follow, and then another call.
+    const TexturePacker& finish() { return packer_.finish(scene_.textures), packer_; }
 
     const SurfaceLook& look(const std::string& name) {
         auto [it, fresh] = looks_.try_emplace(!screenOf.empty() ? screenTexture(screenOf) + "/" + name : forSprites ? kSpriteMeshes + name : name);
@@ -462,7 +468,8 @@ private:
                     ok = from && from->size == t.mips[l].size;
                     if (ok) std::memcpy(t.data.data() + t.mips[l].offset, image.pixels(*from), from->size);
                 }
-                if (ok) return addTexture(convertTexture(std::move(t), formats_), wanted);
+                if (ok && isSupported(t.format, formats_)) return addTexture(std::move(t), wanted);
+                if (ok) return pack(std::move(t), wanted, [formats = formats_](Texture x) { return convertTexture(std::move(x), formats); });
                 t = Texture();
             }
             if (!decodeBImage(image, *base, px)) return kNone;
@@ -493,7 +500,8 @@ private:
             }
         }
         t = makeTextureRGBA8("", w, h, std::move(px));
-        if (w % 4 == 0 && h % 4 == 0) t = compressTexture(t, alphaTest || blend != SurfaceBlend::Opaque, formats_);
+        if (w % 4 == 0 && h % 4 == 0 && formats_ != BlockFormats::None)
+            return pack(std::move(t), wanted, [alpha = alphaTest || blend != SurfaceBlend::Opaque, formats = formats_](const Texture& x) { return compressTexture(x, alpha, formats); });
         return addTexture(std::move(t), wanted);
     }
 
@@ -507,6 +515,12 @@ private:
         return addTexture(std::move(t), name);
     }
 
+    // One whose data comes with finish().
+    uint32_t pack(Texture t, const std::string& name, TexturePacker::Pack how) {
+        const uint32_t at = addTexture({}, name);
+        packer_.add(at, std::move(t), std::move(how));
+        return at;
+    }
     uint32_t addTexture(Texture t, const std::string& name) {
         t.name = name;
         scene_.textures.push_back(std::move(t));
@@ -523,6 +537,7 @@ private:
     std::map<std::string, SurfaceLook> looks_;
     std::map<std::pair<std::string, int>, uint32_t> textures_;
     std::map<std::string, uint32_t> waters_;
+    TexturePacker packer_;
 };
 
 Vertex convert(const ModelVertex& v, bool useColor) {
@@ -1007,6 +1022,15 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         return !cancelled;
     };
 
+    std::string times;
+    auto since = std::chrono::steady_clock::now();
+    const auto took = [&](const char* what) {
+        const auto now = std::chrono::steady_clock::now();
+        char t[64];
+        std::snprintf(t, sizeof(t), "%s%s %.2f s", times.empty() ? "" : ", ", what, std::chrono::duration<double>(now - since).count());
+        times += t, since = now;
+    };
+
     std::vector<uint8_t> bytes;
     ProcFile proc;
     if (!game.readFile(procPath(map), bytes, error) || !parseProc(text(bytes), proc, error)) return false;
@@ -1125,6 +1149,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     Model sky;
     loadModel(game, game.findFile(skyModelPath(map)), sky);
     if (!step(0.42f, "Materials")) return false;
+    took("models");
 
     // Materials, and with them the ordinary images.
     Materials materials(game, out, options.blockFormats, report);
@@ -1140,6 +1165,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     for (const Piece& a : pieces) prepare(a.model);
     prepare(sky);
     if (!step(0.7f, "Geometry")) return false;
+    took("materials");
 
     // Meshes. What does not move is merged, so that few draw calls are needed and small parts can still be
     // skipped. Models are released as they are converted.
@@ -1233,6 +1259,8 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         going = step(0.7f + 0.2f * float(finished) / float(still.size()), "Geometry");
     });
     if (!going) return false;
+    materials.finish();  // most are done by now; idle threads would only hold on to memory while the next ones work
+    took("merging");
     SimplifyOptions simplify;
     simplify.unitsPerMeter = out.unitsPerMeter;
     finalize(out);
@@ -1245,6 +1273,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
             return n % 16 || step(0.9f + 0.1f * float(n) / float(out.meshes.size()), "Geometry");
         }))
         return false;
+    took("shapes for the distance");
     builder.begin("sky");
     builder.add(sky);
     const uint32_t skyMesh = builder.finish();
@@ -1258,6 +1287,12 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         if (material != kNone) report.plants = addPlants(plants, rects, material, out);
     }
     applyMood(game, map, mood, entities, playable, out);
+    const TexturePacker& packer = materials.finish();
+    took("the rest");
+    char packed[96];
+    std::snprintf(packed, sizeof(packed), "; %zu of %zu textures packed as %s, waited %.2f s for that", packer.packed(), out.textures.size(),
+                  options.blockFormats == BlockFormats::BC ? "BC" : options.blockFormats == BlockFormats::ETC2 ? "ETC2" : "nothing", packer.secondsWaited());
+    out.loadTimes = times + packed;
 
     // What is left of the budget goes to the pages near the player.
     size_t used = out.collision.vertices.size() * sizeof(Vec3) + out.collision.indices.size() * 4;
