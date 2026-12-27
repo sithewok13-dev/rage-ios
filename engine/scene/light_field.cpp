@@ -159,10 +159,13 @@ PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p
     Vec3 sum;
     for (const Vec3& c : l.cube) sum += c * (1.0f / 6);
     const float have = gray(sum) + gray(l.sun) * 0.2f, missing = (held ? kLeastLightHeld : kLeastLight) - have;
-    if (!(missing > 0)) return l;
     // Mostly gray, with a touch of the colour that is there, and a little more from above.
     const Vec3 tone = lerp(Vec3{1, 1, 1}, (sum + Vec3{0.02f, 0.02f, 0.02f}) * (1 / (gray(sum) + 0.02f)), 0.5f);
-    for (int i = 0; i < 6; ++i) l.cube[i] += tone * (missing * (i == 4 ? 1.5f : i == 5 ? 0.5f : 1.0f));
+    if (missing > 0)
+        for (int i = 0; i < 6; ++i) l.cube[i] += tone * (missing * (i == 4 ? 1.5f : i == 5 ? 0.5f : 1.0f));
+    // Where it is bright, some of that comes back from all around: no side is black.
+    const float side = std::min(kLeastOfSide, have * 0.5f);
+    for (Vec3& c : l.cube) c += tone * std::max(0.0f, side - gray(c));
     return l;
 }
 

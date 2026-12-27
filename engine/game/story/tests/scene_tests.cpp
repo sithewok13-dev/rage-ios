@@ -807,6 +807,18 @@ TEST(who_goes_on_when_the_player_comes_back_is_shown_when_nothing_else_is) {
     CHECK(!r.story.objective(*r.world).hasPlace);
 }
 
+TEST(a_job_that_does_not_say_where_to_go_leads_to_who_has_the_next_one) {
+    Rig r(settler("ann", 200) + settler("ben", 500));
+    r.files["job/jobs/travel"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; } } } }";
+    r.files["job/jobs/next"] = "{ edit = { jobType = \"JOBTYPE_REQUIRED\"; preconditions = { num = 1; item[0] = { precondition = \"JOBPRECONDITION_JOB\"; jobDecl = \"jobs/travel\"; } } } }";
+    r.files["aiplayerinteraction/talk/ben"] = "{ edit = { approachRadius = 150; departureRadius = 256; interactList = { num = 1; item[0] = { interactName = \"first\"; interactionJob = \"jobs/next\"; } } } }";
+    CHECK(r.enter());
+    CHECK(!r.story.objective(*r.world).hasPlace);
+    r.world->applyJob("jobs/travel", JobState::Accepted);
+    const Objective o = r.story.objective(*r.world);
+    CHECK(o.hasPlace && o.job == "jobs/travel" && o.personKey == "#ben" && o.place.x == 500);
+}
+
 TEST(who_waits_for_the_player_is_shown_when_nothing_else_is) {
     Rig r(settler("ben", 900) + counter("end") + scene("play", "ben", {{"WaitForEntity", {text("$player1"), wide(150)}}, {"Trigger", {text("end")}}}));
     CHECK(r.enter());

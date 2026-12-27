@@ -23,6 +23,7 @@ inline BcmModel boxes(const std::vector<Box>& list) {
         const uint16_t first = uint16_t(c.vertices.size());
         BcmMaterial material;
         material.contents = b.contents, material.surfaceFlags = b.surface;
+        m.contents |= b.contents;
         c.materials.push_back(material);
         for (int i = 0; i < 8; ++i) c.vertices.push_back({i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z});
         for (const auto& face : corners) {
@@ -87,7 +88,7 @@ struct Rig {
             return true;
         };
         assets.shapes = [](const std::string& name) -> std::shared_ptr<const SolidShape> {
-            return name == "test/leaf" ? makeShape(boxes({{{0, -4, 0}, {60, 4, 120}}})) : name == "test/ladder" ? makeShape(boxes({{{-3, -20, -100}, {3, 20, 100}, kContentsPlayerClip, kSurfaceLadder}})) : name == "test/deck" ? makeShape(boxes({{{-150, -150, -20}, {150, 150, 0}}})) : name == "test/crate" ? makeShape(boxes({{{-30, -30, 0}, {30, 30, 90}}})) : nullptr;
+            return name == "test/leaf" ? makeShape(boxes({{{0, -4, 0}, {60, 4, 120}}})) : name == "test/ladder" ? makeShape(boxes({{{-3, -20, -100}, {3, 20, 100}, kContentsPlayerClip, kSurfaceLadder}})) : name == "test/deck" ? makeShape(boxes({{{-150, -150, -20}, {150, 150, 0}}})) : name == "test/bar" ? makeShape(boxes({{{-30, -30, 0}, {30, 30, 90}, kContentsPlayerClip}})) : name == "test/crate" ? makeShape(boxes({{{-30, -30, 0}, {30, 30, 90}}})) : nullptr;
         };
         files["entitydef/none"] = "{ edit = { } }";
         files["weapon/weapon/pistol"] =

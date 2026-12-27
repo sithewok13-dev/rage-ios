@@ -41,7 +41,9 @@ static half3 finishColor(half3 c, float depth, half glow, float sky, constant Fr
         c = mix(c, half3(dot(c, half3(0.33h, 0.59h, 0.11h))), half(frame.shadow.w));
         half3 u = 1 - c;
         c += c * u * (half3(frame.shadow.xyz) * u + half3(frame.midtone.xyz) + half3(frame.highlight.xyz) * c);
-        c = min(c * half3(frame.dodge.xyz), half3(1.0h));
+        c *= half3(frame.dodge.xyz);
+        const half3 over = max(c - half(frame.bend.w), half3(0.0h));
+        c = min(c - over + over / (1 + over * half3(frame.bend.xyz)), half3(1.0h));
         c = max(c * half3(frame.burn.xyz) + half3(frame.burnOffset.xyz), half3(0.0h));
         c = saturate(c * half3(frame.gain.xyz));
         c = saturate(c - half3(frame.under.xyz) * glow);

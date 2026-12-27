@@ -135,6 +135,37 @@ TEST(a_talk_without_people_or_a_place_does_no_harm) {
     r.steps(1200);
 }
 
+// Handed in without the talk, and also in a save that is past that: what the talk leads to comes all the same, once.
+TEST(what_a_talk_leads_to_is_not_missed) {
+    const char* const kData = "jobs/wasteland1/wellspring/retrieveresearchdata";
+    const std::string level = kLevel + entity("drive", "idTarget_Count", "call = \"afterRecoverIdDrive\";") +
+                              entity("target_jobs_setstate_canretrievedata", "idTarget_Job", "jobDecl = \"jobs/wasteland1/wellspring/hidden/canretrievedata\"; action = \"TARGETJOB_COMPLETED\";");
+    const std::string whole = level + entity("target_jobs_setstate_recoveriddrivecomplete", "idTarget_Job", std::string("jobDecl = \"") + kDrive + "\"; action = \"TARGETJOB_COMPLETED\";");
+    for (const int kind : {0, 1, 2, 3}) {
+        Rig r;
+        jobs(r);
+        for (const char* job : {kData, "jobs/wasteland1/wellspring/hidden/canretrievedata"}) r.files[std::string("job/") + job] = "{ edit = { } }";
+        if (kind) r.world.jobs().setState(kDrive, JobState::Completed, "wellspring");
+        if (kind == 2) r.world.jobs().setState(kData, JobState::Accepted, "wellspring");
+        CHECK(r.load(whole, {}, kTown));
+        if (kind == 3) {  // a save from before anybody took care of this
+            const std::vector<uint8_t> state = r.world.saveState();
+            WorldOptions o;
+            o.state = &state, o.resume = true;
+            CHECK(r.load(whole, o, kTown) && r.world.stateProblem().empty());
+        }
+        r.world.spawnPlayer();
+        r.put(0, 300);
+        Host h{r, {}, kNoEntity, 0};
+        h.run(2);
+        if (!kind) CHECK(h.said.empty());
+        r.world.activateByName("target_jobs_setstate_recoveriddrivecomplete", r.world.player());
+        h.run(30);
+        CHECK(h.said.size() == (kind == 2 ? 0u : 7u));
+        CHECK((r.world.jobs().state("jobs/wasteland1/wellspring/hidden/canretrievedata") == JobState::Completed) == (kind != 2));
+    }
+}
+
 TEST(the_button_in_the_ark_gives_the_drive_once) {
     Rig r;
     CHECK(r.load(entity("func_mover_iddrive_button", "idMover", "scriptObject = { type = \"id_drive_eject\"; }") + entity("func_mover_id_drive", "idMover", at(-23131, 13749, -271)) +

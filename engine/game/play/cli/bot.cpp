@@ -604,6 +604,15 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
     if (able && fight && hides(in)) return keepOut(in, hot), in;
     // Without rounds it is better to keep going.
     Bandit* enemy = fight && hud.clip + hud.reserve > 0 ? nearest(true) : nullptr;
+    // With nothing left to fire it hits whoever stands before it.
+    if (const Bandit* close = able && fight && !enemy && hud.clip + hud.reserve <= 0 ? nearest(true) : nullptr; close && length(close->feet() - feet) < 95) {
+        const Vec3 d = close->chest() - game_.playerEye();
+        turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 6);
+        in.forward = flat(d) > 50 ? 1.0f : 0.0f;
+        if (trigger_ <= 0 && std::fabs(in.yaw) < 0.1f) in.melee = true, trigger_ = 0.6f;
+        path_.points.clear();
+        return in;
+    }
     gunFor_ = gunFor_ > 3 ? (gunFor_ > 23 ? 0 : gunFor_ + kStep) : gunFor_;
     const Target* gun = able && gunFor_ <= 3 && fight && !enemy && hud.clip + hud.reserve > 0 ? this->gun() : nullptr;
     if (enemy || gun) {

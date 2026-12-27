@@ -794,6 +794,20 @@ Objective Story::objective(World& world) {
             return then = lowerName(t.item->job), true;
         });
         if (on && !on->fields.text("npcName").empty()) return o.job = then, o.personKey = on->fields.text("npcName"), there(on), o;
+        // Or one of the main story that says nothing of where to go ends when he comes to whoever has the next one.
+        for (const auto& [name, state] : jobs_.states()) {
+            const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
+            const std::vector<const Field*> ends = job && job->text("edit.jobType") == "JOBTYPE_REQUIRED" ? job->list("edit.completion") : std::vector<const Field*>();
+            if (ends.empty() || !std::all_of(ends.begin(), ends.end(), [](const Field* c) { return c->text("completion") == "JOBCOMPLETE_TRIGGER"; })) continue;
+            const Entity* after = person([&, n = name](const Interactions& all) {
+                return std::any_of(all.list.begin(), all.list.end(), [&](const Interaction& i) {
+                    const Field* next = i.job.empty() || jobs_.state(i.job) != JobState::None ? nullptr : decls_.find("job", i.job);
+                    const std::vector<const Field*> needs = next && next->text("edit.jobType") == "JOBTYPE_REQUIRED" ? next->list("edit.preconditions") : std::vector<const Field*>();
+                    return std::any_of(needs.begin(), needs.end(), [&](const Field* p) { return sameName(p->text("jobDecl"), n); });
+                });
+            });
+            if (after && !after->fields.text("npcName").empty()) return o.job = name, o.personKey = after->fields.text("npcName"), there(after), o;
+        }
         // Or somebody waits for him to come and listen.
         for (const Entity& s : world.entities())
             if (const SceneLogic* scene = isScene(s) ? sceneOf(world.get(s.id)) : nullptr)

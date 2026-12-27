@@ -4,8 +4,12 @@
 #include "engine/game/play/part.h"
 #include "engine/anim/pose.h"
 
+#include <algorithm>
+
 namespace rage::game {
 namespace {
+
+constexpr double kBegins = 1.5;  // seconds
 
 class RidePart : public GamePart {
     const char* name() const override { return "ride"; }
@@ -39,7 +43,7 @@ class RidePart : public GamePart {
         if (e.text == "script hide hud") bare_ = true;
         if (e.text != "ride camera") return;
         const Entity* const c = game.world().get(e.entity);
-        camera_ = e.value > 0 && c ? c->id : kNoEntity;
+        camera_ = e.value > 0 && c ? c->id : kNoEntity, rode_ = true;
         if (camera_ == kNoEntity) return;
         const auto angle = [&](const char* key, float other) { return radians(clampf(float(c->fields.number(key, double(other))), -180, 180)); };
         // The maps have down as positive.
@@ -54,6 +58,15 @@ class RidePart : public GamePart {
         if (!c || !c->present()) return void(camera_ = kNoEntity);
         now_ = placeOf(*c);
         look_ = hold({look_.yaw + in.yaw, look_.pitch + in.pitch});
+    }
+
+    // The ride begins a moment after the player has come there, and he stands right at a way out.
+    bool steer(Game& game, GameInput& in) override {
+        if (game.seconds() > kBegins || rode_) return false;
+        const auto& all = game.world().entities();
+        if (std::none_of(all.begin(), all.end(), [](const Entity& e) { return e.className == "idRotatableCamera" && e.present(); })) return false;
+        in.forward = in.right = 0, in.jump = in.use = false;
+        return true;
     }
 
     const GameView* seat(float) override {
@@ -91,7 +104,7 @@ class RidePart : public GamePart {
     Look look_, low_, high_;
     Place now_;
     GameView view_;
-    bool bare_ = false;
+    bool bare_ = false, rode_ = false;
 };
 
 }  // namespace

@@ -57,6 +57,24 @@ TEST(the_lift_comes_and_goes) {
     CHECK(r.prompt("garage_switch_up"));
 }
 
+TEST(the_lift_does_not_come_up_under_anybody) {
+    for (const bool below : {false, true}) {
+        TownRig r;
+        CHECK(r.load(garage(), {}, kMap));
+        const EntityId me = r.world.spawnPlayer();
+        r.world.setTransform(r.world.find("lift_trigger_upper")->id, {110, 0, 80}, Axis());
+        r.world.applyJob(kJob, JobState::Accepted), r.world.applyJob(kJob, JobState::Completed);
+        r.world.setTransform(me, {-20, 40, below ? -198.f : 0.f}, Axis());
+        r.take();
+        r.world.use(r.world.find("garage_switch_up")->id, me);
+        r.steps(30);
+        const Vec3 at = r.world.get(me)->origin;
+        CHECK(below ? r.near(at.x, -20) : r.near(at.x, 130) && r.near(at.y, 0) && r.near(at.z, 0));
+        r.take();
+        CHECK(r.count(Type::Teleported) == (below ? 0 : 1));
+    }
+}
+
 TEST(the_lift_waits_for_who_arrives) {
     TownRig r;
     CHECK(r.load(garage(), {}, kMap));

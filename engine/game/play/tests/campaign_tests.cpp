@@ -462,6 +462,26 @@ TEST(a_vehicle_needs_its_key_and_stays_where_it_was_left) {
     CHECK(t.enter() && t.game().car() && length(t.game().car()->vehicle.position() - parked) < 5);
 }
 
+TEST(what_bars_the_way_during_a_fight_does_not_outlast_the_visit) {
+    Trip t;
+    const auto thing = [](const char* name, int y, const char* shape) { return entity(name, "idDynamicEntity", at(500, y, 0) + "solid = true; flags = { hide = true; } clipModelInfo = { clipModelName = \"" + std::string(shape) + "\"; }"); };
+    t.more = thing("bar", 500, "test/bar") + thing("rubble", 700, "test/crate") + entity("show", "idTarget_Show", "targets = { num = 2; item[0] = \"bar\"; item[1] = \"rubble\"; }");
+    CHECK(t.enter());
+    const auto there = [&](const char* name) { return t.game().world().find(name)->present(); };
+    t.game().world().activateByName("show", kNoEntity);
+    t.rig.run(0.2);
+    CHECK(there("bar") && there("rubble"));
+    // Saved and gone on in the middle of it: it is still there.
+    CHECK(t.reload());
+    CHECK(there("bar") && there("rubble"));
+    for (const char* map : {"game/cave", kTown}) {
+        t.campaign.story().goTo(map, map == kTown ? "back" : "mouth");
+        t.campaign.leave(t.game());
+        CHECK(t.enter());
+    }
+    CHECK(!there("bar") && there("rubble"));
+}
+
 TEST(a_lift_takes_the_parked_vehicle_along) {
     Trip t;
     t.more = entity("deck", "idMover", at(-300, 0, 1) + "clipModelInfo = { clipModelName = \"test/deck\"; }");
@@ -530,6 +550,26 @@ TEST(up_on_a_platform_the_arrow_leads_to_what_brings_the_vehicle_down) {
     CHECK(t.game().hud().way && t.game().wayOpener() == console);
     send(1);
     CHECK(t.game().hud().way && t.game().wayOpener() == kNoEntity);
+}
+
+// The goal lies in a valley close by, and the road goes a long way round to get down there.
+TEST(where_the_road_winds_the_arrow_leads_to_the_vehicle) {
+    for (const bool winds : {false, true}) {
+        Trip t;
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        if (winds) t.rig.assets.roads.build({{"road", {{{-300, 0, 0}}, {{-15300, 0, 0}}, {{-15300, 4800, -1000}}, {{-300, 4800, -2000}}}}});
+        else t.rig.assets.roads.build({{"road", {{{-300, 0, 0}}, {{-300, 4800, 0}}}}});
+        t.more = entity("goal", "idInfo", at(-300, 4800, winds ? -2000 : 0));
+        t.campaign.story().give(kKey, 1);
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.game().placePlayer({700, -700, 0}, 0);
+        t.rig.run(1);
+        CHECK(t.game().hud().way);
+        const Vec3 car = t.game().car()->vehicle.position();
+        CHECK(!t.game().guide().line().empty() && (length(t.game().guide().line().back() - car) < 100) == winds);
+    }
 }
 
 TEST(the_arrow_waits_while_somebody_near_fights_the_player) {

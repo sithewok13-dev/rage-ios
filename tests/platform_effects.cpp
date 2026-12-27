@@ -4,6 +4,8 @@
 #include <cstring>
 
 #include "engine/render/effects.h"
+#include "engine/render/frame_times.h"
+#include "engine/render/particles.h"
 #include "engine/render/preview/software_renderer.h"
 #include "engine/render/resolution_scaler.h"
 #include "engine/scene/test_level.h"
@@ -180,6 +182,36 @@ TEST(water_shows_foam_and_rings_where_they_are) {
     CHECK(most > 0.01f);
     CHECK_NEAR(at(200).y, shadeWater(m, env, {200, 0, 0}, {0, -200, 100}, 0, {0, 0, 1, nullptr, 0, p.texture}).y, 1e-5);
     CHECK(std::isfinite(at(0).x));
+}
+
+TEST(sprites_cover_only_so_much) {
+    const Vec3 eye{0, 0, 60}, ahead{1, 0, 0};
+    const auto cloud = [&](float size, float away) {
+        std::vector<Sprite> all(12);
+        for (size_t i = 0; i < all.size(); ++i) all[i].position = eye + Vec3{away, float(i) * 2 - 12, 0}, all[i].size = size;
+        return all;
+    };
+    std::vector<Sprite> s = cloud(80, 100), few = cloud(4, 100), mark = cloud(500, 100), none;
+    CHECK(limitCover(s, 0, eye, ahead, radians(60), 100) > 2.5f && s[0].size == 80);
+    const float now = limitCover(s, 0, eye, ahead, radians(60), 1.5f);
+    CHECK(now > 1.2f && now < 1.65f && s[0].size < 70 && s[0].size > 30);
+    CHECK(limitCover(few, 0, eye, ahead, radians(60), 0.001f) > 0 && few[0].size == 4);
+    for (Sprite& m : mark) m.normal = {0, 0, 1};
+    CHECK(limitCover(mark, 0, eye, ahead, radians(60), 1) == 0 && mark[0].size == 500);
+    CHECK(limitCover(none, 0, eye, ahead, radians(60), 1) == 0);
+    // What is larger than the picture is not drawn, and must not come back by being made smaller.
+    s = cloud(5000, 30);
+    CHECK(limitCover(s, 0, eye, ahead, radians(60), 2) == 0 && s[0].size == 5000);
+}
+
+TEST(frame_times_are_summed_up) {
+    FrameTimes t;
+    CHECK(t.take().count == 0 && t.take().mean == 0);
+    for (double ms : {4.0, 8.0, 30.0, -1.0, std::nan("")}) t.add(ms);
+    const FrameTimes::Result r = t.take();
+    CHECK(r.count == 3 && r.worst == 30);
+    CHECK_NEAR(r.mean, 14, 1e-9);
+    CHECK(t.take().worst == 0);
 }
 
 TEST(resolution_follows_the_gpu) {
