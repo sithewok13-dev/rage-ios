@@ -7,7 +7,7 @@
 //   monocular  brings things near, until he fires or puts it away
 //
 // Where the data says nothing, it is a guess: how a bot keeps to him, that a car goes off where the signal ends, and how
-// far a sentry's shots go astray. What enemies fire at them and
+// far a bot's shots go astray, how often it strikes. What enemies fire at them and
 // what goes off nearby damages them.
 #include <algorithm>
 #include <cmath>
@@ -30,7 +30,7 @@ constexpr float kStep = 1.0f / kTicksPerSecond;
 constexpr size_t kMostSentries = 16;
 constexpr float kPutAt = 75, kPickUpFrom = 90;  // units in front of the player
 constexpr float kGoneAfter = 12;                // seconds that a wreck lies there
-constexpr float kStray = 0.012f;                // radians
+constexpr float kStray = 0.012f;                // radians, of one whose ammunition says nothing
 constexpr float kLoud = 900;                    // how far off a sentry is heard
 constexpr float kNear = 170, kFar = 260, kGoAfter = 1100, kKeepOff = 330;  // a bot: from the player, and from whom it fights
 constexpr uint64_t kSoundBase = uint64_t(1) << 50;
@@ -82,6 +82,11 @@ public:
     NavPath path;
     size_t next = 0;
     float repath = 0, look = 0;
+    const BotBlow* blow = nullptr;  // under way, on `victim`
+    EntityId victim = kNoEntity;
+    float blowFor = 0, blowWait = 0, leapWait = 0;
+    bool landed = false;
+    Vec3 leapWay;                   // units a second
     uint64_t sound = 0;
 
     bool bot() const { return def.kind == Kind::Bot; }
@@ -457,9 +462,10 @@ private:
         const Sentry::Did did = p.sentry.step(kStep, p.eye(), p.bot() ? 0 : p.yaw, p.foes);
         if (did.woke) g.sound(p.def.readySound, p.eye(), p.sound);
         if (did.found) g.sound(p.def.foundSound, p.eye(), p.sound, "voice");
-        if (p.bot()) walk(g, p);
+        const bool strikes = p.bot() && strike(g, p);
+        if (p.bot() && !strikes) walk(g, p);
         p.pose();
-        for (int i = 0; i < did.shots; ++i) fire(g, p);
+        for (int i = 0; i < did.shots && !strikes; ++i) fire(g, p);
     }
 
     void search(Game& g, Placed& p) {
@@ -474,6 +480,68 @@ private:
             if (t->hostile() && t->entity() != kNoEntity && length(t->middle() - p.eye()) < range) p.foes.push_back({t->entity(), t->middle(), g.solids().sees(p.eye(), t->middle())});
     }
 
+    // While it leaps or strikes it does nothing else.
+    bool strike(Game& g, Placed& p) {
+        p.blowWait -= kStep, p.leapWait -= kStep;
+        const auto way = [&](const Bandit& b) { return Vec3{b.feet().x - p.motion.feet.x, b.feet().y - p.motion.feet.y, 0}; };
+        const auto side = [&](Vec3 d) { return std::remainder(std::atan2(d.y, d.x) - p.sentry.yaw(), 2 * kPi); };
+        if (!p.blow) {
+            if (p.blowWait > 0 || p.shown < 1 || !p.motion.grounded) return false;
+            const Bandit* who = nullptr;
+            float best = 1e9f;
+            for (const Sentry::Foe& f : p.foes) {
+                const Bandit* b = f.clear ? g.banditAt(f.id) : nullptr;
+                if (!b || b->dead() || std::fabs(b->feet().z - p.motion.feet.z) > 80) continue;
+                if (const float d = flat(way(*b)); d < best) best = d, who = b;
+            }
+            if (!who) return false;
+            const float a = side(way(*who));
+            std::vector<const BotBlow*> fit;
+            for (const BotBlow& b : p.def.blows)
+                if (best >= b.least && best <= b.most && a >= b.from && a <= b.to && (!b.leaps || (p.leapWait <= 0 && open(g, p.motion.feet, who->feet())))) fit.push_back(&b);
+            if (fit.empty()) return false;
+            p.blow = fit[size_t(g.random(0, 0.999f) * float(fit.size()))], p.victim = who->entity(), p.blowFor = 0, p.landed = false;
+            p.playing.clear();
+            p.play(g, p.blow->clip.c_str(), false);
+            p.leapWay = p.blow->leaps ? normalize(way(*who), {1, 0, 0}) * ((best - 45) / std::max(0.1f, contact(p).first)) : Vec3{};
+        }
+        p.blowFor += kStep;
+        const auto [from, to] = contact(p);
+        const Bandit* seen = g.banditAt(p.victim);
+        const float away = seen ? flat(way(*seen)) : 1e9f;
+        const LevelSolids::Query solid(g.solids(), Mover::Character, kNoEntity);
+        MotionTuning quick = p.tuning;
+        quick.walkSpeed = std::max(quick.walkSpeed, flat(p.leapWay));
+        p.motion.step(kStep, p.blowFor < to && away > 45 ? p.leapWay : Vec3{}, 0, quick, solid);
+        // The head follows whom it aims at anyway; the feet go with it.
+        p.facing = p.sentry.yaw();
+        if (Bandit* b = g.banditAt(p.victim); b && !b->dead() && !p.landed && p.blowFor >= from && p.blowFor <= to && away < 60 + p.half() + 25 && std::fabs(b->feet().z - p.motion.feet.z) < 80) {
+            p.landed = true;
+            const Means means(g, "bot " + std::to_string(p.sound));
+            g.strikeBody(*b, nullptr, p.blow->damage * p.power, b->chest(), normalize(way(*b), {1, 0, 0}), kNoEntity);
+            g.log(p.blow->leaps ? "the bot leaps" : "the bot strikes");
+        }
+        if (p.blowFor < lasts(p)) return true;
+        p.leapWait = p.blow->leaps ? g.random(2, 5) : p.leapWait, p.blowWait = g.random(0.8f, 1.6f);
+        p.blow = nullptr, p.playing.clear();
+        return true;
+    }
+    static float lasts(const Placed& p) { return p.player.clip() && p.player.clip()->seconds() > 0.2f ? p.player.clip()->seconds() : 0.9f; }
+    // When its clip hits, in seconds.
+    static std::pair<float, float> contact(const Placed& p) {
+        const AnimClip* c = p.player.clip();
+        const AnimEvents* list = c && p.model ? p.model->model.def.eventsOf(c->name()) : nullptr;
+        const float all = lasts(p), a_picture = c && c->lastFrame() > 0 ? all / float(c->lastFrame()) : 0;
+        if (list && a_picture > 0)
+            for (const AnimEvent& e : list->events)
+                if (e.type.compare(0, 18, "ae_startMeleeTrace") == 0 || e.type == "ae_meleePunch" || e.type == "ae_meleeKick") return {float(e.frame) * a_picture, float(e.frame + 5) * a_picture};
+        return {0.4f * all, 0.6f * all};
+    }
+    static bool open(Game& g, Vec3 from, Vec3 to) {
+        if (!g.solids().sees(from + Vec3{0, 0, 26}, to + Vec3{0, 0, 26})) return false;
+        return g.assets().nav.empty() || g.assets().nav.walkStraight(from, to).reached;
+    }
+
     void walk(Game& g, Placed& p) {
         const Vec3 feet = p.motion.feet;
         // After those who fight, but not far from the player; otherwise with him.
@@ -483,7 +551,7 @@ private:
             for (const auto& b : g.bandits()) {
                 const Entity* e = g.world().get(b->entity());
                 if (!e || !e->present() || !b->fighting() || b->dead() || length(b->feet() - g.playerFeet()) > kGoAfter) continue;
-                if (const float d = length(b->feet() - feet); d < best) best = d, goal = b->feet(), stop = kKeepOff;
+                if (const float d = length(b->feet() - feet); d < best) best = d, goal = b->feet(), stop = p.def.blows.empty() ? kKeepOff : 0.6f * p.def.blows[0].most;
             }
         bool blocked = false;
         if (best < kGoAfter) blocked = !g.solids().sees(p.eye(), goal + Vec3{0, 0, 60});
@@ -535,7 +603,7 @@ private:
         // It aims from the middle of its head; the shots seem to come out of the barrel.
         const Vec3 aim = forwardFromAngles(p.heading(), p.sentry.pitch());
         for (int n = 0; n < std::max(1, w.pellets); ++n) {
-            const Vec3 way = spreadDirection(aim, std::max(kStray, w.pellets > 1 ? w.spread : 0), g.rng()), end = eye + way * w.range;
+            const Vec3 way = spreadDirection(aim, w.spread > 0 ? w.spread : kStray, g.rng()), end = eye + way * w.range;
             TraceHit wall;
             const bool stopped = g.solids().trace(eye, end, kShotContents, wall);
             const Vec3 stop = stopped ? wall.position : end;
@@ -567,7 +635,8 @@ private:
         r.signal = 1 - clampf((away - (r.def.range - r.def.noise)) / std::max(1.0f, r.def.noise), 0, 1);
         if (!off && !r.off && r.signal > 0) return;
         const Vec3 at = r.vehicle.middle();
-        const float yaw = r.playerYaw;
+        const float yaw = r.playerYaw, heading = std::atan2(r.vehicle.forward().y, r.vehicle.forward().x);
+        const std::string scraps = r.def.scraps;
         ProjectileDef bomb;
         const bool goesOff = readProjectile(*g.assets().decls, r.def.bomb, bomb);
         g.log(r.signal > 0 ? "set off the car" : "lost the car");
@@ -575,6 +644,12 @@ private:
         g.placePlayer(g.playerFeet(), yaw);
         const Means means(g, "bomb car " + std::to_string(g.world().tick()));
         if (goesOff) g.explode(bomb, at, g.world().player());
+        // What is left lies there to be taken, also after loading: it is a thing of the level from now on.
+        if (TraceHit ground; !scraps.empty() && g.solids().trace(at, at - Vec3{0, 0, 400}, kContentsSolid | kContentsMoveableClip, ground)) {
+            Axis lies;
+            lies.x = {std::cos(heading), std::sin(heading), 0}, lies.y = {-lies.x.y, lies.x.x, 0};
+            g.world().spawn(scraps, ground.position, lies);
+        }
     }
 
     std::map<std::string, GadgetDef> defs_;
