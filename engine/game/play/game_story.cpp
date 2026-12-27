@@ -91,6 +91,10 @@ constexpr float kShaft = 24;              // of a lift, wider than its platform 
 constexpr float kBeforeLift = 60;         // where one stands before getting on
 constexpr float kApart = 24;              // of the places around it that are tried
 constexpr int kAround = 8;                // so many to each side
+constexpr int kFlickers = 2;             // a fire that has been lit more often than that may be lit again,
+constexpr double kComeLate = 45;         // seconds that somebody stands before what only opens once others have come
+constexpr double kElsewhere = 15;
+constexpr double kStaysOff = 10;         // unless it has been out for so many seconds
 constexpr float kDetour = 1.15f;          // the known way is so much longer: is there nothing between him and the goal?
 constexpr float kNoDrive = 2500;          // nor to one that is closer in a straight line, however the road winds
 constexpr float kCarFar = 4000, kCarNear = 1500;  // from the player: the vehicle left behind, and one that waits here
@@ -558,6 +562,7 @@ void Game::findWay() {
     }
     // The paths are for characters, who are wider: the player also gets through gaps that are too narrow for them.
     const float spare = std::max(0.f, assets_.nav.agentRadius() - tuning_.capsule.radius);
+    watchFires(), callLatecomers();
     std::vector<Aabb> narrow = solids_->obstacles(Mover::Player), walls = solids_->walls();
     for (std::vector<Aabb>* all : {&narrow, &walls}) {
         const std::vector<Aabb> whole = *all;
@@ -816,7 +821,7 @@ void Game::findWay() {
                     if (solids_->ownerOf(b) != kNoEntity) all.push_back({b, !opens(b), solids_->askew(solids_->ownerOf(b))});
             // Nobody goes through steam and fire who can go round it. Some of it comes and goes, but the way need not.
             for (const Entity& e : world_->entities())
-                if (e.active && e.className == "idTrigger_Hurt" && e.clipBounds.valid() && e.fields.boolean("playerCanActivate", true)) all.push_back({e.clipBounds, false});
+                if (mayBurn(e)) all.push_back({e.clipBounds, false});
             all.insert(all.end(), lifts.begin(), lifts.end());
             // One can talk to somebody over a counter or a fence.
             const bool behind = !key && goal && isFriendly(*goal);
@@ -1798,6 +1803,47 @@ bool Game::burns(const Entity& e) {
     return e.className == "idTrigger_Hurt" && e.present() && e.activatable && e.touchable && e.clip && e.clipBounds.valid() && e.fields.boolean("playerCanActivate", true) && !(e.logic && e.logic->idle());
 }
 
+// Whoever finds another way down has gone past the trigger that shows them, and nothing would ever open again.
+void Game::callLatecomers() {
+    const Entity* gate = world_->get(wayDoor_);
+    if (const Entity* wheel = gate ? nullptr : world_->get(wayOpener_)) gate = Openers::gateOf(*world_, *wheel);
+    const std::vector<EntityId> late = gate && gate->present() && !driving() ? openers_.latecomers(*world_, *gate) : std::vector<EntityId>();
+    // Now and then the arrow leads somewhere else in between.
+    if (late.empty()) return void(lateFor_ = seconds() - lateSeen_ > kElsewhere ? kNoEntity : lateFor_);
+    if (std::exchange(lateFor_, late.front()) != late.front()) lateSince_ = seconds();
+    lateSeen_ = seconds();
+    if (seconds() - lateSince_ < kComeLate) return;
+    lateFor_ = kNoEntity;
+    log("they come by themselves, as the way to " + gate->name + " hangs on them");
+    for (const EntityId id : late) {
+        const std::string name = world_->get(id)->name;
+        for (const Entity& e : world_->entities())
+            if (e.active && e.className == "idTarget_Show" && std::any_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return sameName(t, name); })) {
+                world_->activateByName(e.name, world_->player());
+                break;
+            }
+        if (world_->get(id)->hidden) world_->setHidden(id, false);
+    }
+}
+
+// What somebody has turned off is no longer in the way. But where it comes and goes by itself, the way does not.
+void Game::watchFires() {
+    for (const Entity& e : world_->entities()) {
+        if (e.className != "idTrigger_Hurt") continue;
+        const bool now = burns(e);
+        Fire& f = fires_[e.id];
+        if (now && !std::exchange(f.on, now)) ++f.lit;
+        if (f.on = now; now) f.last = seconds();
+    }
+}
+
+bool Game::mayBurn(const Entity& e) const {
+    if (e.className != "idTrigger_Hurt") return false;
+    if (burns(e)) return true;
+    const auto it = fires_.find(e.id);
+    return it != fires_.end() && it->second.lit > kFlickers && seconds() - it->second.last < kStaysOff;
+}
+
 // Of those with a key, some take it at a button beside them. And a script may leave one shut, but not locked.
 static bool opensByHand(const World& world, const Entity& self, const DoorLogic& door) {
     if (door.locked() && !door.hasKey(world, self)) return false;
@@ -1888,7 +1934,7 @@ bool Game::hasRoom(Vec3 feet) const {
 Fits Game::wayFits() const {
     std::vector<Aabb> hurts;
     for (const Entity& e : world_->entities())
-        if (e.active && e.className == "idTrigger_Hurt" && e.clipBounds.valid() && e.fields.boolean("playerCanActivate", true)) hurts.push_back(e.clipBounds);
+        if (mayBurn(e)) hurts.push_back(e.clipBounds);
     return [this, hurts = std::move(hurts)](Vec3 p) { return hasRoom(p) && std::none_of(hurts.begin(), hurts.end(), [&](const Aabb& b) { return b.overlaps({p + Vec3{-16, -16, 0}, p + Vec3{16, 16, kStandHeight}}); }); };
 }
 

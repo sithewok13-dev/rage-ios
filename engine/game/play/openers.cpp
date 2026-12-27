@@ -291,6 +291,32 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from, const std::s
     return found;
 }
 
+std::vector<EntityId> Openers::latecomers(const World& world, const Entity& door) const {
+    know(world);
+    if (losses_.empty()) return {};
+    std::unordered_set<std::string> names{lowerName(door.name)};
+    std::vector<std::string> now(names.begin(), names.end());
+    for (int step = 0; step < kSteps && !now.empty(); ++step) {
+        std::vector<std::string> next;
+        for (const std::string& name : now)
+            if (const auto it = by_.find(name); it != by_.end())
+                for (const EntityId id : it->second)
+                    if (const Entity& e = world.entities()[size_t(id)]; e.active && names.insert(lowerName(e.name)).second) next.push_back(lowerName(e.name));
+        now = std::move(next);
+    }
+    for (const Losses& l : losses_) {
+        if (l.alive || !names.count(l.target) || !world.entities()[size_t(l.manager)].active) continue;
+        const World::GroupCount n = world.countGroup(l.group);
+        if (n.dead < 1 || n.dead >= l.count || n.dead + n.alive < l.count) continue;
+        std::vector<EntityId> out;
+        bool others = false;
+        for (const Entity& e : world.entities())
+            if (e.active && e.actor && !e.actor->dead && sameName(e.actor->group, l.group)) others |= !e.hidden, out.push_back(e.id);
+        if (!others) return out;
+    }
+    return {};
+}
+
 std::vector<EntityId> Openers::heldBy(World& world, const Entity& lock) {
     constexpr float kReach = 130, kSame = 8;
     std::vector<EntityId> out;

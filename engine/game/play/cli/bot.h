@@ -1,8 +1,10 @@
 // Plays a level through the same input as a person: finds its way, opens doors, aims, shoots and reloads.
 // It turns at a limited rate and takes a moment to react.
 #pragma once
+#include <map>
 #include <optional>
 
+#include "engine/game/play/cli/person.h"
 #include "engine/game/play/game.h"
 
 namespace rage::game {
@@ -55,6 +57,9 @@ public:
     // looks for a view of those it cannot get to.
     bool able = false;
     bool thrifty = false;  // changes weapon by itself, and keeps out of what would hurt it
+    // Plays as a person does on a phone; see person.h. Then lookAround() has to be called before every step of the game.
+    void beLike(const PhonePlayer& p, uint32_t seed) { person_ = p, rng_.seed(seed); }
+    void lookAround();
 
 private:
     // Out of everybody's sight until it is well again; false: nothing to hide from, or nowhere.
@@ -76,6 +81,8 @@ private:
     bool viewpoint(Vec3& at);
     bool headOf(Bandit& b, Vec3& at) const;
     void turn(GameInput& in, float yaw, float pitch, float rate);
+    bool turnedTo(float within) const { return std::fabs(offYaw_) < within && std::fabs(offPitch_) < within; }  // after turn()
+    bool knows(EntityId who) const;
 
     Game& game_;
     NavScratch scratch_;
@@ -104,6 +111,18 @@ private:
     Vec3 view_;
     float seek_ = 0, viewFor_ = 0;
     std::optional<Vec3> foeHome_;
+    float offYaw_ = 0, offPitch_ = 0;  // what was left to turn by
+
+    std::optional<PhonePlayer> person_;
+    std::mt19937 rng_;
+    LookThumb across_, up_, acrossWas_, upWas_;  // the last two: before this step
+    double turned_ = -1;
+    Unsteady aim_;
+    std::map<EntityId, Noticed> noticed_;
+    EntityId aimsAt_ = kNoEntity, hitBy_ = kNoEntity;
+    float hitFor_ = 0, wasWell_ = 100;
+    float lowFor_ = 0, emptyFor_ = 0, reloads_ = 0;
+    int kills_ = 0;
 };
 
 }  // namespace rage::game

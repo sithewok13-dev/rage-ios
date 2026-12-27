@@ -64,6 +64,25 @@ TEST(a_door_may_wait_until_enough_of_a_group_are_dead) {
     CHECK(next().empty());
 }
 
+TEST(it_is_known_who_has_not_come_although_a_door_hangs_on_them) {
+    test::Rig r;
+    const auto one = [](const char* name, int x, bool there) { return entity(name, "idAI2", at(x, 0, 0) + (there ? "" : "hide = true;") + "health = 10; aiEditable = { groupName = \"Yard\"; }"); };
+    CHECK(r.load(entity("door", "idDoor_Animated", at(1000, 0, 0) + "locked = true; playerUsable = false;") + entity("other", "idDoor_Animated", at(1500, 0, 0)) + one("a", 100, true) + one("b", 200, true) +
+                 one("c", 300, false) + entity("relay", "idTarget_Count", "count = 1;" + targets({"door"})) +
+                 entity("orders", "idEncounterGroupMgr", "groups = { num = 1; item[0] = { groupName = \"yard\"; triggers = { num = 1;"
+                        " item[0] = { value = 3; op = \"TRIGGEROP_GREATER_THAN_EQUAL\"; type = \"GROUP_MEMBERS_DEAD\"; target = \"relay\"; } } } }")));
+    r.steps(2);
+    const Openers o;
+    const auto late = [&](const char* door) { return o.latecomers(r.world, *r.world.find(door)); };
+    CHECK(late("door").empty());
+    r.world.damage(r.world.find("a")->id, 100, kNoEntity), r.steps(2);
+    CHECK(late("door").empty());  // there is still somebody to fight
+    r.world.damage(r.world.find("b")->id, 100, kNoEntity), r.steps(2);
+    CHECK(late("door") == std::vector<EntityId>{r.world.find("c")->id} && late("other").empty());
+    r.world.setHidden(r.world.find("c")->id, false);
+    CHECK(late("door").empty());
+}
+
 // The same said the other way round, by how many are left, and by what belongs to one stage of the fight.
 TEST(a_door_may_wait_until_only_so_many_of_a_group_are_left) {
     test::Rig r;
