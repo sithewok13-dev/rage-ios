@@ -62,6 +62,7 @@ public:
     void release(Game& game);
     bool ordered() const { return told_.on; }
     bool unarmed() const { return unarmed_; }  // the weapon is not to be seen, by order
+    bool stowed() const { return stowed_; }    // nor before he fights
     void setUnarmed(bool on) { unarmed_ = on; }
 
     // ---- For who sits at a mounted gun. From the first sit() on somebody else decides where it is and what it does.
@@ -287,6 +288,9 @@ private:
     const JointTag* hand_ = nullptr;
     const CharacterModel* second_ = nullptr;  // in the left hand
     const JointTag* left_ = nullptr;
+    std::string tool_;                        // held until he draws his gun
+    const JointTag* toolHand_ = nullptr;
+    bool stowed_ = false;                     // the gun is not in the hand yet
     WeaponDef weapon_;
     ProjectileDef missile_;   // what it throws, or what its weapon fires
     bool hasMissile_ = false;
