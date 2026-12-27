@@ -776,6 +776,7 @@ private:
         Vec3 at;             // where it ended
         float top = 0;       // of the way down
         float tried = 0;     // seconds of wanting to get away
+        float stays = 0;     // the same, without a fall
         bool known = false;  // `from`: after loading nobody knows
         bool asks = false;
         PitSearch pit;       // whether something leads out of there, for a few steps
@@ -783,6 +784,7 @@ private:
     bool begins_ = false;
     void stepFall(float wish);
     bool caught() const;
+    bool onwards(Aabb pit);
     bool nothingHelps(Aabb pit, float around) const;  // that can be used, climbed or moved
     // Whoever has got into a gap that he does not get out of again is put beside it.
     struct Wedged {
