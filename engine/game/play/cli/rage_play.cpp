@@ -169,6 +169,8 @@ const char* kUsage =
     "  job NAME STATE              as if it had come to that: ACCEPTED, READYTOTURNIN or COMPLETED\n"
     "  town                        after that: the town, its shops, the crater and the doctor, to where this version ends\n"
     "  layer NAME                  put a layer on\n"
+    "  miss NAME...                pass these triggers by: nobody who walks into them sets them off, until\n"
+    "  notice                      all of them can be walked into again\n"
     "  show ENTITY                 as if the level showed it\n"
     "  trigger ENTITY              as if the level set it off\n"
     "  tear ENTITY PART            a deadly hit there that may tear it off: head, left_lower_arm, ... or all\n"
@@ -846,6 +848,7 @@ int main(int argc, char** argv) {
     };
     float clumsy = 0.5f;
     bool boost = false;
+    std::vector<std::string> passedBy;
     auto run = [&](float seconds, const GameInput& in) {
         for (int n = int(seconds * kTicksPerSecond + 0.5f); n > 0; --n) s.step(in);
     };
@@ -2226,6 +2229,28 @@ int main(int argc, char** argv) {
                     s.step(in);
                 }
             }
+        } else if (c == "miss") {
+            while (at < todo.size())
+                if (Entity* const e = s.game->world().find(todo[at])) {
+                    e->touchable = false, passedBy.push_back(todo[at++]);
+                    // How much room there is beside it, as a leap or a step to the side may do for that.
+                    const Aabb& b = e->clipBounds;
+                    const Vec3 mid = (b.min + b.max) * 0.5f;
+                    float room[6];
+                    for (int k = 0; k < 6; ++k) {
+                        Vec3 to = mid;
+                        to[k / 2] += k % 2 ? 1000.0f : -1000.0f;
+                        TraceHit hit;
+                        const float half = (b.max[k / 2] - b.min[k / 2]) * 0.5f;
+                        room[k] = (s.game->solids().trace(mid, to, kContentsSolid | kContentsPlayerClip, hit) ? length(hit.position - mid) : 1000.0f) - half;
+                    }
+                    std::printf("          %s: (%.0f %.0f %.0f) to (%.0f %.0f %.0f), room beside it x %.0f %.0f, y %.0f %.0f, below %.0f, above %.0f\n", e->name.c_str(), double(b.min.x), double(b.min.y), double(b.min.z), double(b.max.x), double(b.max.y), double(b.max.z), double(room[0]),
+                                double(room[1]), double(room[2]), double(room[3]), double(room[4]), double(room[5]));
+                } else break;
+        } else if (c == "notice") {
+            for (const std::string& n : passedBy)
+                if (Entity* const e = s.game->world().find(n)) e->touchable = true, std::printf("          %s: %s\n", n.c_str(), e->present() ? "still there" : "gone");
+            passedBy.clear();
         } else if (c == "steer") {
             // By hand: how far the pedal is down, where the wheel is, and for how long.
             GameInput in;
