@@ -2058,8 +2058,9 @@ int main(int argc, char** argv) {
                     // Into what waits for the player, not only up to it.
                     const Objective o = s.campaign ? s.campaign->story().objective(s.game->world()) : Objective();
                     const Entity* waits = s.game->world().get(o.entity);
-                    // A switch, say, is used.
-                    if (waits && waits->className.compare(0, 9, "idTrigger") != 0 && !h.prompt.empty() && s.game->useTarget() == waits->id) {
+                    // A switch, say, is used. Whom to talk to, what to take and where to leave have commands of their own.
+                    const bool own = waits && ((s.game->people() && s.game->people()->find(waits->id)) || !waits->fields.text("inventoryDecl").empty() || waits->className.find("Leveltransition") != std::string::npos || waits->className.find("Vehicle") != std::string::npos);
+                    if (waits && !own && waits->className.compare(0, 9, "idTrigger") != 0 && !h.prompt.empty() && s.game->useTarget() == waits->id) {
                         press(&GameInput::use), run(1, {});
                         const Entity* e = s.game->world().get(o.entity);
                         if (e && s.game->hud().way && s.game->useTarget() == e->id) break;  // that did nothing
