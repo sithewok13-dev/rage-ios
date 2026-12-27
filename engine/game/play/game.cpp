@@ -104,7 +104,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     options_ = options;
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
-    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = staysFrom_ = 0;
+    ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = 0, tries_.drop();
     walls_.clear(), blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = lastRounds_ = kNoEntity, sought_ = {}, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear();
     climbing_ = false, stepOver_ = {};
     complete_ = false;
@@ -715,6 +715,7 @@ void Game::movePlayer(const GameInput& in) {
     float speed = crouching_ ? kCrouchSpeed : sprint ? kSprintSpeed : kRunSpeed;
     speed *= 1 + (gun_.zoomMove() - 1) * gun_.zoom();
     wish_ = wish;
+    tries_.step(motion_.feet, wish, wayOut_.empty() ? nullptr : &wayOut_.front());
 
     if (climb(in, wish)) return tendHealth(in);
 

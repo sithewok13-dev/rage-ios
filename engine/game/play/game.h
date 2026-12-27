@@ -770,8 +770,7 @@ private:
     std::vector<Vec3> wayOut_;   // corners still ahead, out of a trailer or the like
     WayOutSearch outSearch_;     // for the next ones
     uint64_t searchOut_ = 0;     // not again before this tick
-    Vec3 staysAt_;               // on foot in open country, about here
-    uint64_t staysFrom_ = 0;     // since this tick
+    VainTries tries_;            // to get on, on foot in open country
     bool outOfShed_ = false;     // what wayOut_ is for; else it leads round something
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back
     int deadlyPlace_ = 0;   // times in a row that he died there as soon as he was back; at once kDeadly if he had not stirred
