@@ -622,6 +622,17 @@ TEST(half_a_copy_is_told_in_words) {
     CHECK(!o.whole && o.everything && o.title.find("not complete") != std::string::npos && o.body.find("1 of the 54 files") == 0 && o.body.find("well.pages (only a part of it)") != std::string::npos);
 }
 
+TEST(every_wrong_folder_gets_a_sentence_that_helps) {
+    using K = WrongFolder::Kind;
+    CHECK(wrongFolderText({}, true).empty());
+    for (int k = int(K::Nothing) + 1; k <= int(K::OtherGame); ++k)
+        for (const bool ours : {true, false}) {
+            const std::string s = wrongFolderText({K(k), "a file"}, ours);
+            CHECK(s.size() > 80 && s.size() < 520 && s.back() == '.' && nameOf(K(k))[0] != 0);
+        }
+    CHECK(wrongFolderText({K::Installer, "Setup.exe"}, false).find("“Setup.exe” is a program") == 0);
+}
+
 TEST(menu_resumes_and_goes_back) {
     Menu m;
     m.open(playing(), {});

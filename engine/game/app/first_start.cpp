@@ -108,6 +108,35 @@ std::string nothingInItText() {
            "If you are copying it by hand, wait until that is done, then choose “Check again”. Or choose the game's folder on the drive or the computer, and the app copies it.";
 }
 
+std::string wrongFolderText(const WrongFolder& what, bool ours) {
+    using K = WrongFolder::Kind;
+    const std::string name = "“" + what.name + "”", again = ours ? "check again" : "choose the folder again";
+    static const std::string kWindows = "You need RAGE from 2011 for Windows, for example from Steam.";
+    static const std::string kTake = "Then take the folder “RAGE” that is on that computer afterwards. Steam keeps it in “steamapps”, then “common”.";
+    switch (what.kind) {
+    case K::Nothing: return "";
+    case K::Console: return name + " belongs to a game for a PlayStation or an Xbox. The app cannot read that version.\n\n" + kWindows;
+    case K::Rage2: return "This is RAGE 2. The app plays only the first game, RAGE.\n\n" + kWindows;
+    case K::BaseFiles:
+        return std::string("The files from the folder “base” are here, but not the folder itself. The app needs the whole folder “RAGE”, with “base” in it.\n\n") +
+               (ours ? "Copy the whole folder “RAGE” again. Or make a new folder “base” in the Files app, and move all these files into it." : "Choose the folder around it. If there is none, copy the whole folder “RAGE” from the computer again.");
+    case K::BaseName: return "The folder " + name + " must have the name “base”, in small letters. Rename it, then " + again + ".";
+    case K::Loading: return name + " is not finished. The download still runs, or it stopped too early.\n\nWait until it is done, then " + again + ".";
+    case K::Zip:
+        return name + " is a zip file. If the game is in it, unpack it first: on the computer, or tap it in the Files app. Then " + again + ".\n\nTo unpack it on this device, you need free space for the zip and for the game.";
+    case K::HalfZip: return name + " is a zip file, but it is not complete. It is still being copied or downloaded, or that stopped too early.\n\nWait until it is done. If it was done already, copy or download it again. The zip must also be unpacked before you " + again + ".";
+    case K::Packed: return "If the game is in " + name + ", unpack it on a computer first. " + "Then copy the folder “RAGE” that comes out of it.";
+    case K::Disc: return name + " is a copy of a disc. The game on it has to be installed first, on a Windows computer.\n\n" + kTake;
+    case K::Installer: return name + " is a program that installs something on a Windows computer. It is not the game itself.\n\nInstall RAGE on that computer first. " + kTake;
+    case K::Shortcut: return name + " is only a link to the game. The game itself is in another folder on the computer.\n\nIn Steam: right-click RAGE, Manage, Browse local files. Copy the folder “RAGE” that opens.";
+    case K::MacApp: return name + " looks like the game for the Mac. The app cannot read that version.\n\n" + kWindows + " “Getting started” in the menu says how to get it with a Mac.";
+    case K::NoBase:
+        return "The program of the game is here, but not its files: they are in the folder “base”, and that is missing or not complete.\n\nIf the game is still being copied or downloaded, wait until that is done, then " + again + ". Otherwise repair it on the computer. " + kRepair;
+    case K::OtherGame: return "RAGE is not here. " + name + " belongs to another game or program.\n\n" + kWindows + " Its folder is called “RAGE”, and it has a folder “base” in it.";
+    }
+    return "";
+}
+
 std::string copyFailedText(const std::string& error) {
     std::string s = "What was copied so far stays, and it goes on from there. This happens when the screen is locked, another app is opened, or the drive is pulled out.";
     if (error.find("read") != std::string::npos) s += " Make sure that the drive or the computer with the game is still connected and awake.";
