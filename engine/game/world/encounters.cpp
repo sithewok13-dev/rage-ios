@@ -98,7 +98,7 @@ private:
         int still = 0, lost = 0;    // the same, with some of them hidden
     };
     static constexpr int kQuiet = 8;   // longer than there is between two of a wave
-    static constexpr int kStill = 20;  // he looks about first, and may find the way himself
+    static constexpr int kStill = 20, kStillLong = 60;  // he looks about first, and may find the way himself
 
     void spawn(World& world, Entity& self) override {
         for (const Field* f : self.fields.list("groups")) {
@@ -194,26 +194,27 @@ private:
             g.still = 0, g.lost = dead;
             return;
         }
-        if (++g.still < kStill) return;
-        g.still = 0;
+        if (++g.still % kStill != 0) return;
         std::vector<EntityId> shows;
         for (const Entity& e : world.entities())
-            if (e.active && e.className == "idTarget_Show" && std::any_of(hidden.begin(), hidden.end(), [&](const Entity* h) { return aims(e, *h); }) && onlyAsleep(world, e)) shows.push_back(e.id);
+            if (e.active && e.className == "idTarget_Show" && std::any_of(hidden.begin(), hidden.end(), [&](const Entity* h) { return aims(e, *h); }) && passedBy(world, e, g.still >= kStillLong)) shows.push_back(e.id);
         for (EntityId id : shows) world.activate(id, world.player());
     }
     static bool aims(const Entity& e, const Entity& at) {
         return std::any_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return sameName(t, at.name); });
     }
     // Whether what sets this off, over any number of relays, is a trigger that still sleeps, and none that could be walked into.
-    static bool onlyAsleep(const World& world, const Entity& target) {
+    // Later also one that has been woken since: he may have leapt over it.
+    static bool passedBy(const World& world, const Entity& target, bool woken) {
         std::vector<const Entity*> from{&target};
         bool asleep = false;
         for (size_t i = 0; i < from.size(); ++i)
             for (const Entity& e : world.entities()) {
                 if (!e.active || !aims(e, *from[i]) || std::find(from.begin(), from.end(), &e) != from.end()) continue;
                 if (const auto* t = dynamic_cast<const TriggerLogic*>(e.logic.get())) {
-                    if (t->awake()) return false;
-                    asleep |= t->asleep();
+                    const bool leapt = woken && t->awake() && e.fields.boolean("triggerFirst");
+                    if (t->awake() && !leapt) return false;
+                    asleep |= t->asleep() || leapt;
                 } else {
                     from.push_back(&e);
                 }
