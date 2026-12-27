@@ -1789,6 +1789,15 @@ int main(int argc, char** argv) {
             RaceDef def;
             const std::string name = word();
             if (!s.campaign || !readRace(*s.assets.decls, name, def) || !enterRace(*s.assets.decls, s.campaign->story(), def, 1, s.game->world().map(), "")) fail("signup " + name);
+        } else if (c == "event") {
+            // The race that a mission asks for lies on top when the board opens: enter it, drive it and come back.
+            Screen* const board = s.game->screen();
+            bool open = false;
+            if (board)
+                for (const Widget& w : board->page({874, 402}).widgets) open |= w.id == "do race" && w.enabled;
+            if (!open || std::string(jobStateName(s.game->world().jobs().state("jobs/wasteland1/wellspring/winsponsoredrace"))) != "ACCEPTED") continue;
+            const char* const next[] = {"press", "do race", "wait", "0.5", "try", "travel", "try", "race", "1", "600", "wait", "5", "close", "wait", "1", "try", "travel"};
+            todo.insert(todo.begin() + std::ptrdiff_t(at), std::begin(next), std::end(next));
         } else if (c == "race" || c == "racers") {
             // Another one drives, that well (1 is as good as the others), for so many seconds or until the end.
             Race* race = Race::of(*s.game);
