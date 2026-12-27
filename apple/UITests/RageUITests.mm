@@ -411,9 +411,12 @@
     // The end of what was copied: the way on is the same folder again.
     [self launch:@[ @"-RageTestFolder", game, @"-RageTestNotHere", @"virtualtextures/pit.pages" ]];
     XCTAssertTrue([choose waitForExistenceWithTimeout:60]);
+    XCTAssertTrue([_app.staticTexts[@"This place is not here yet"] waitForExistenceWithTimeout:20]);
+    [NSThread sleepForTimeInterval:2];  // and it stays
+    XCTAssertTrue(_app.staticTexts[@"This place is not here yet"].exists);
     [self screenshot:@"not-here-yet"];
     [choose tap];
-    XCTAssertTrue([_app.buttons[@"Copy everything"] waitForExistenceWithTimeout:20]);
+    XCTAssertTrue([_app.buttons[@"Copy the rest"] waitForExistenceWithTimeout:20]);
     XCTAssertTrue(!first.exists);
     [self screenshot:@"copy-the-rest"];
     [later tap];

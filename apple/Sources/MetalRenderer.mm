@@ -780,6 +780,12 @@ struct MetalRenderer::Pass {
 // Films on screens. Each new picture goes into the oldest of a few copies of the texture, which no frame under way uses.
 void MetalRenderer::showPictures(GpuScene& g, const DynamicFrame* dynamic) {
     if (!dynamic) return;
+    // A game that starts again in the same level may have no film running there.
+    for (auto& [texture, film] : g.films) {
+        if (!film.shown || std::any_of(dynamic->pictures.begin(), dynamic->pictures.end(), [&](const MovingPicture& p) { return p.texture == texture; })) continue;
+        g.textures[texture] = film.before;
+        film.shown = false;
+    }
     for (const MovingPicture& p : dynamic->pictures) {
         if (p.texture >= g.textures.size() || !p.pixels) continue;
         GpuScene::Film& film = g.films[p.texture];
@@ -808,6 +814,7 @@ void MetalRenderer::showPictures(GpuScene& g, const DynamicFrame* dynamic) {
             [copy replaceRegion:MTLRegionMake2D(0, 0, lw, lh) mipmapLevel:l withBytes:from bytesPerRow:lw * 4];
             from += lw * lh * 4;
         }
+        if (!film.before) film.before = now;
         g.textures[p.texture] = copy;
         film.stamp = p.stamp, film.shown = true;
     }
