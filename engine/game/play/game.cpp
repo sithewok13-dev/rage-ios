@@ -102,7 +102,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     world_.reset();
     bandits_.clear(), banditOf_.clear(), pickups_.clear(), sounds_.clear(), effects_.clear(), marks_.clear(), show_.clear(), silenced_.clear(), objects_.clear(), dummies.clear();
     ride_.clear(), doorMiddles_.clear(), lately_.clear(), wayOut_.clear(), outSearch_.drop(), searchOut_ = staysFrom_ = 0;
-    blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = kNoEntity, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {};
+    blockers_.clear(), wayBlocked_ = wayBomb_ = wayBombGate_ = wayGate_ = wayOpener_ = wayFlame_ = wayValve_ = wayFor_ = viewFor_ = kNoEntity, gates_.clear(), fields_.clear(), behindIt_.clear(), gatesKnown_ = false, staysShut_ = {}, endsJob_.clear(), behind_.clear(), openedFor_ = kNoEntity, barFrom_.clear(), lacking_.clear();
     climbing_ = false, stepOver_ = {};
     complete_ = false;
     rng_.seed(options.seed), looksRng_.seed(options.seed);
@@ -1586,7 +1586,7 @@ HudState Game::hud() const {
     if (people_) {
         Subtitle s = people_->subtitle();
         h.speaker = std::move(s.speaker), h.subtitle = std::move(s.text);
-        if (const JobOffer* o = director_ ? nullptr : people_->offer()) h.offer = true, h.offerTitle = o->title, h.offerText = o->summary, h.offerGiver = o->giver;
+        if (const JobOffer* o = director_ ? nullptr : people_->offer()) h.offer = true, h.offerTitle = o->title, h.offerText = lacking(o->job) + (lacking(o->job).empty() || o->summary.empty() ? "" : "\n\n") + o->summary, h.offerGiver = o->giver;
     }
     if (h.film = director_ || film_.running; director_)
         if (const std::string key = director_->subtitle(); !key.empty()) h.speaker.clear(), h.subtitle = assets_.strings.get(key);

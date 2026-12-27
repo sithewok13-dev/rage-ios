@@ -300,8 +300,9 @@ public:
     EntityId wayKey() const { return wayKey_; }  // lies about, and comes before the door that it is for
     EntityId wayOpener() const { return wayOpener_; }  // that the arrow leads to first, see openers.h
     const WayGuide& guide() const { return guide_; }
-    bool wayLow() const { return !driving() && floorWay_.low(motion_.feet); }  // it goes on where one has to crouch
+    bool wayLow() const;  // it goes on where one has to crouch
     std::vector<Vec3> carWay() const { return floorWay_.beyond(motion_.feet); }  // on from here, where only the bomb car gets through
+    bool plunges(const std::vector<Vec3>& line) const;  // whether it falls deeper than anybody survives, with no ladder or lift there
     Vec3 wayAhead(float distance) const;  // that far along it, but not over the edge where a zipline begins
     Story* story() { return options_.story; }
     Deeds* deeds() { return options_.deeds; }
@@ -312,6 +313,7 @@ public:
     // the next level.
     bool leaving() const { return options_.story && options_.story->leaving() && fade_ >= 1; }
     // Why he cannot go to that level, for people; empty if he can.
+    const std::string& lacking(const std::string& job) const;  // why one cannot get to where a job is done; empty if one can
     std::string noWayTo(const std::string& map) const { return options_.noWayTo ? options_.noWayTo(lowerName(map)) : std::string(); }
     // Between levels: what the player has according to a story whose game is not running, for Story::count.
     static std::map<std::string, int> belongingsIn(Story& story);
@@ -507,6 +509,13 @@ private:
     void digest();  // passes on what the level reported
     void tellNews();
     void findWay();
+    void toWhatEndsIt(Objective& o);
+    std::string endsJob_;
+    mutable std::map<std::string, std::string> lacking_;  // by job
+    Vec3 endsAt_;
+    EntityId openedFor_ = kNoEntity;  // the door in the way, and where the player was when it first was: of two that open it
+    Vec3 openedFrom_;                 // the nearer one then stays the one, or the search for the way starts anew at every step
+    mutable std::map<EntityId, Vec3> barFrom_;  // the same for what stands in the way right here, until he is well away from there
     // The locked doors of the level: those whose key lies about, and all others.
     struct Locks {
         std::vector<Aabb> fields;  // of those that are shut, what hurts and is nothing solid
@@ -599,6 +608,7 @@ private:
     EntityId switchedOff(const std::vector<Aabb>& closed) const;
     bool aroundMovingLift(const Aabb& box) const;
     EntityId openerOfBar(EntityId bar) const;
+    std::vector<Aabb> openFromBehind(const std::vector<Aabb>& closed, EntityId goal);
     bool belowTheLevel() const;
     void makeRoom();  // around the player, if he is stuck in something
     bool cutsOff(const Entity& mover) const;
@@ -793,6 +803,14 @@ private:
     EntityId barAhead_ = kNoEntity;
     std::vector<Aabb> carShut_;  // on the way to wayNoCar_ or the store now looked for
     EntityId carShutFor_ = kNoEntity;
+    struct Behind {
+        Aabb box;
+        bool from = false;  // only from the other side
+        int again = 0;
+    };
+    std::map<EntityId, Behind> behind_;
+    EntityId behindFor_ = kNoEntity;
+    int behindTurn_ = 0;
     bool wayStill_ = true;  // the player stands on nothing that moves
     int barSeen_ = 0, barsWait_ = 0;  // so many looks in turn
     size_t barsLooked_ = 0;  // for so many closed things that has been asked

@@ -22,6 +22,9 @@ public:
     void read(std::string_view script);
     // Of those equally far from the door, the one nearest to `from`; kNoEntity if there is none.
     EntityId find(World& world, const Entity& door, Vec3 from, const std::set<EntityId>& except = {}) const;
+    bool scripted(const std::string& name) const { return functions_.count(lowerName(name)) != 0; }  // that the script opens it at all
+    // The triggers whose own function of the script opens it, also those that still wait for something else to wake them.
+    std::vector<EntityId> callers(const World& world, const Entity& door) const;
     // An energy core that has power and that shots can take it from.
     static bool isLiveCore(World& world, const Entity& e);
     static bool isTarget(World& world, const Entity& e);

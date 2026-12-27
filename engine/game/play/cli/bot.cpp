@@ -66,7 +66,9 @@ bool Bot::rearm(GameInput& in) {
     }
     const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
     for (size_t i = 0; i < all.size(); ++i) {
-        if (all[i].clip + (all[i].ammo.empty() ? 0 : game_.inventory().count(all[i].ammo)) <= 0) continue;
+        WeaponDef gun;
+        const bool shoots = readWeapon(*game_.assets().decls, all[i].name, gun) && !gun.melee;
+        if (all[i].clip + (shoots ? roundsFor(gun, [&](const std::string& a) { return game_.inventory().count(a); }) : 0) <= 0) continue;
         if (change_ <= 0) in.weapon = int(i), change_ = 1.5f;
         return true;
     }
@@ -96,7 +98,7 @@ std::vector<Aabb> Bot::dangers() const {
     std::vector<Aabb> out;
     if (!thrifty) return out;
     for (const Entity& e : game_.world().entities())
-        if (e.className == "idTrigger_Hurt" && e.present() && e.activatable && e.touchable && e.clip && e.clipBounds.valid() && (!e.logic || !e.logic->idle())) out.push_back(e.clipBounds);
+        if (e.className == "idTrigger_Hurt" && e.present() && e.activatable && e.touchable && e.clip && e.clipBounds.valid() && e.fields.boolean("playerCanActivate", true) && (!e.logic || !e.logic->idle())) out.push_back(e.clipBounds);
     return out;
 }
 
@@ -324,6 +326,7 @@ GameInput Bot::straight(Vec3 goal) {
     in.forward = std::cos(off), in.right = -std::sin(off), in.sprint = flat(d) > 300;
     if (game_.climbing() && d.z < -20) in.forward = -in.forward, in.right = -in.right;  // down a ladder leads away from it
     watchProgress();
+    if (breaks(in, goal)) return in;
     if (const std::string p = game_.hud().prompt; stuck_ > 0.1f && (p == "Open" || p == "Unlock")) in.use = int(game_.seconds() * 6) % 2 == 0;
     if (stuck_ > 0.4f) in.jump = int(game_.seconds() * 3) % 2 == 0;
     if (stuck_ > 1.2f) startAround();
@@ -338,6 +341,26 @@ void Bot::watchProgress() {
     // On a ladder one may hang without getting anywhere too; a jump lets go of it.
     if (flat(feet - lastFeet_) > 10 || (game_.climbing() && std::fabs(feet.z - lastFeet_.z) > 10)) lastFeet_ = feet, stuck_ = 0;
     else stuck_ += kStep;
+}
+
+bool Bot::breaks(GameInput& in, Vec3 to) {
+    if (stuck_ > 0.3f) boards_ = 1.5f;
+    if ((boards_ -= kStep) <= 0 || game_.hud().clip <= 0) return false;
+    const Vec3 eye = game_.playerEye(), feet = game_.playerFeet(), on = normalize(Vec3{to.x - feet.x, to.y - feet.y, 0}, {1, 0, 0});
+    for (const Entity& e : game_.world().entities()) {
+        if (e.className != "idProp_Breakable" || !e.present()) continue;
+        Aabb box = game_.solids().boxOf(e.id);
+        if (!box.valid()) continue;
+        const Vec3 middle = box.center();
+        box.min = box.min - Vec3{45, 45, 90}, box.max = box.max + Vec3{45, 45, 0};
+        if (!box.overlaps({feet, feet}) || dot(middle - feet, on) <= 0) continue;
+        const Vec3 d = middle - eye;
+        turn(in, std::atan2(d.y, d.x), std::atan2(d.z, flat(d)), 5);
+        in.forward = in.right = 0, in.jump = in.sprint = false;
+        in.fire = std::fabs(in.yaw) < 0.03f && std::fabs(in.pitch) < 0.03f && int(game_.seconds() * 6) % 2 == 0;
+        return true;
+    }
+    return false;
 }
 
 void Bot::startAround() {
@@ -653,6 +676,7 @@ void Bot::follow(GameInput& in, Vec3 goal) {
     in.sprint = flat(goal - feet) > 400;
     // Doors, and whatever else stops it.
     watchProgress();
+    if (breaks(in, to)) return;
     if (const std::string p = game_.hud().prompt; stuck_ > 0.1f && (p == "Open" || p == "Unlock")) in.use = int(game_.seconds() * 6) % 2 == 0;
     if (stuck_ > 0.7f) in.jump = int(game_.seconds() * 3) % 2 == 0;
     if (stuck_ > 1.4f) startAround();

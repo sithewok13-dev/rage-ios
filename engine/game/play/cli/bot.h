@@ -64,6 +64,7 @@ private:
     bool gathers(Vec3& at);
     void follow(GameInput& in, Vec3 goal);
     void watchProgress();
+    bool breaks(GameInput& in, Vec3 to);  // boards in the way there
     void startAround();
     void goAround(GameInput& in);
     // Live barriers, fire and the like.
@@ -92,6 +93,7 @@ private:
     float around_ = 0, sideways_ = 0, side_ = 1, yaw_ = 0;
     float vain_ = 0, closer_ = 0;
     int tries_ = 0;
+    float boards_ = 0;  // for so long it goes on breaking them
     bool noWay_ = false;
     EntityId floor_ = kNoEntity;
     float floorAt_ = 0;
