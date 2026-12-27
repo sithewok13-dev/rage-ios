@@ -230,6 +230,25 @@ TEST(the_arrow_leads_to_the_button_beside_a_door) {
     }
 }
 
+// A blast door is made of several pieces, and beside the first one stands the next. The bomb car's way leads through there, where
+// no path does.
+TEST(a_door_of_several_pieces_is_shut_where_any_of_them_is) {
+    Trip t;
+    twoRooms(t.rig.assets.nav, false);
+    t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+    t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+    t.rig.assets.script = "object button { boolean use( entity actor, float state ); };\nboolean button::use( entity actor, float state ) { $door.activate( actor ); return true; }\n";
+    t.rig.assets.solids.build(boxes({{{-800, -600, -50}, {800, 300, 0}}, {{-20, -2000, 0}, {20, -430, 300}}, {{-20, -270, 0}, {20, 2000, 300}}}));
+    t.more = entity("world", "idWorldspawn", "") + entity("goal", "idTrigger_RcBombcar_Damage", at(600, -300, 0)) + entity("door", "idDoor_Parametric", at(0, -300, 0) + "locked = true; playerUsable = false; opensWhenUnlocked = true; clipModelInfo = { clipModelName = \"test/crate\"; }") + entity("push", "idMover", at(-500, 100, 50) + "scriptObject = { type = \"button\"; }");
+    CHECK(t.enter());
+    LevelSolids& solids = t.game().solids();
+    for (const float y : {-345.0f, -400.0f}) solids.movePiece(solids.addPiece(t.game().world().find("door")->id, t.rig.assets.shapes("test/crate"), true), {0, y, 0}, Axis{});
+    t.game().placePlayer({-500, -300, 1}, 0);
+    t.game().world().applyJob("m", JobState::Accepted);
+    t.rig.run(8);
+    CHECK(t.game().wayOpener() == t.game().world().find("push")->id);
+}
+
 // There is no way round the flame, and its valve is on this side, or another one on this side turns that.
 TEST(the_arrow_leads_to_the_valve_of_a_flame) {
     for (const bool itself : {true, false}) {
@@ -661,6 +680,40 @@ TEST(who_wakes_up_far_from_the_vehicle_finds_it_near) {
     }
 }
 
+// He got out of it up on a rock, and slid down. A step up is no reason, and nor is it that he looks about nearby.
+TEST(a_vehicle_that_cannot_be_reached_comes_to_the_road) {
+    for (const float height : {600.0f, 12.0f}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-14000, -5000, -50}, {5000, 5000, 0}}, {{600, -500, 0}, {1600, 500, height}}}));
+        t.rig.assets.roads.build({{"road", {{{-300, 1200, 0}}, {{-5000, 1200, 0}}, {{-11000, 1200, 0}}}}});
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.more = entity("goal", "idInfo", at(-11000, 1200, 0));
+        CHECK(t.enter());
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.campaign.story().give(kKey, 1);
+        Vehicle& v = t.game().car()->vehicle;
+        t.game().placePlayer(v.position() + Vec3{0, 85, 0}, -kPi / 2);
+        t.press(&GameInput::use);
+        t.rig.run(1);
+        CHECK(t.game().driving());
+        t.press(&GameInput::use);
+        CHECK(!t.game().driving());
+        CHECK(v.moveTo({1000, 0, height}, 0));
+        t.game().placePlayer({300, 0, 0}, 0);
+        t.rig.run(5);
+        const Vec3 left = v.position();
+        CHECK(t.game().hud().wayName == "Your vehicle");
+        // He stands and looks.
+        t.rig.run(30);
+        CHECK(length(v.position() - left) < 50);
+        t.rig.run(25, forward());
+        const Vec3 car = v.position(), feet = t.game().playerFeet();
+        if (height > 100) CHECK(car.z < 100 && std::fabs(car.y - 1200) < 100 && length(car - feet) < 3000 && v.freeAhead());
+        else CHECK(length(car - left) < 100);
+    }
+}
+
 TEST(what_bars_the_way_during_a_fight_does_not_outlast_the_visit) {
     Trip t;
     const auto thing = [](const char* name, int y, const char* shape) { return entity(name, "idDynamicEntity", at(500, y, 0) + "solid = true; flags = { hide = true; } clipModelInfo = { clipModelName = \"" + std::string(shape) + "\"; }"); };
@@ -844,6 +897,38 @@ TEST(the_arrow_waits_for_a_lift_that_moves) {
         t.game().world().applyJob("m", JobState::Accepted);
         t.rig.run(12);
         CHECK((t.game().wayOpener() == t.game().world().find("plate")->id) == !moves);
+    }
+}
+
+// What opens the way lies where the paths end, as on the deck of a lift: onto it, and not up to the edge and back.
+TEST(the_arrow_leads_onto_a_plate_beyond_the_paths) {
+    for (const bool wall : {false, true}) {
+        Trip t;
+        twoRooms(t.rig.assets.nav);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"goal\"; } }";
+        t.rig.assets.script = "void open( entity a, entity b ) { $rail.hide(); }\n";
+        const auto shut = [](const std::string& name, int x, int y) { return entity(name, "idDynamicEntity", at(x, y, 0) + "solid = true; clipModelInfo = { clipModelName = \"test/crate\"; }"); };
+        t.more = entity("world", "idWorldspawn", "") + entity("goal", "idInfo", at(600, -300, 0)) + shut("rail", 0, -300) + shut("far", 0, 400) + entity("deck", "idMover", at(0, -300, 600)) +
+                 entity("plate", "idTrigger", at(-600, 570, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } call = \"open\";") + shut("post", -600, 470);
+        CHECK(t.enter());
+        t.game().world().passages().push_back({{0, -300, 0}, {0, -300, 600}, 100, kNoEntity, false, t.game().world().find("deck")->id});
+        const EntityId post = t.game().world().find("post")->id;
+        t.game().world().setHidden(post, true);
+        t.game().placePlayer({-60, -300, 1}, 0);
+        t.game().world().applyJob("m", JobState::Accepted);
+        t.rig.run(12);
+        const Entity* const plate = t.game().world().find("plate");
+        CHECK(t.game().wayOpener() == plate->id);
+        t.game().world().setHidden(post, !wall);
+        t.game().placePlayer({-600, 380, 1}, 0);
+        t.rig.run(0.6);
+        const std::vector<Vec3>& line = t.game().guide().line();
+        CHECK(!line.empty());
+        if (line.empty()) continue;
+        const bool on = std::hypot(line.back().x - plate->clipBounds.center().x, line.back().y - plate->clipBounds.center().y) < 5;
+        if (wall) CHECK(line.size() != 2 || !on);
+        else CHECK(line.size() == 2 && on);
     }
 }
 

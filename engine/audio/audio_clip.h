@@ -20,6 +20,7 @@ struct AudioClip {
     // have 0 and frames here. A loopStart above 0 means the file begins with a start-up part.
     uint32_t loopStart = 0;
     uint32_t loopEnd = 0;
+    float loudness = -100;  // dB, see meanLoudness(); 0 is a square wave as loud as can be
     std::vector<uint8_t> data;
 
     bool hasIntro() const { return loopStart > 0; }
@@ -29,6 +30,9 @@ struct AudioClip {
     // Unpacks 128 frames, interleaved. Blocks past the end give silence.
     void decodeBlock(uint32_t block, int16_t* out) const;
 };
+
+// The mean over some of its blocks, all over the recording: near enough, and quick for long ones too.
+float meanLoudness(const AudioClip& clip);
 
 // Unpacks one ADPCM block of 70 * channels bytes to 128 frames. Any input is safe.
 void decodeAdpcmBlock(const uint8_t* block, uint32_t channels, int16_t* out);

@@ -393,7 +393,7 @@ void Menu::build() {
         title_ = "Help and log";
         if (!facts_.version.empty()) add(action(facts_.version, Do::CopyVersion, facts_.copied ? "Copied" : "Tap to copy"));
         add(opens("Getting started", MenuPage::Guide));
-        add(action("Send feedback", Do::Feedback, "Puts what you write, the version, the place and the log into one file. You choose where it goes."));
+        add(action("Send feedback", Do::Feedback, "What you write, the version, the device, the place in the game and the log, but not who you are. You choose where it goes"));
         MenuRow m = action("Show measurements", Do::Measurements, "Frame times, memory and draws, over the picture");
         m.on = facts_.measurements;
         add(std::move(m));

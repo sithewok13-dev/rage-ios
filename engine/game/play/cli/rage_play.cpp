@@ -446,6 +446,7 @@ public:
     }
 
     int still = 0;  // steps since its clock last went on
+    bool credits = false;
     double trail = 0, trailed = 0;  // seconds between two lines that say where he is; 0: none
     void listen() {
         if (!sound) return;
@@ -489,8 +490,10 @@ public:
         game->step(in);
         // A command that waits for a clock that stands still, before an open screen or on the way out, would wait forever.
         still = game->seconds() > before ? 0 : still + 1;
-        if (still > 60000 && dynamic_cast<CreditsScreen*>(game->screen())) std::printf("the end of the game: the names of who made it\n"), ledger ? printLedger() : void(), std::fflush(stdout), std::exit(0);
-        if (still > 60000) std::printf("FAILED: the game stands still\n"), ledger ? printLedger() : void(), std::fflush(stdout), std::exit(3);
+        credits |= dynamic_cast<CreditsScreen*>(game->screen()) != nullptr;  // they are gone once they have been read
+        if (still > 60000 && ledger) printLedger();
+        if (still > 60000 && credits) std::printf("the end of the game: the names of who made it\n"), std::fflush(stdout), std::exit(0);
+        if (still > 60000) std::printf("FAILED: the game stands still\n"), std::fflush(stdout), std::exit(3);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         total += ms, ++steps, worst = std::max(worst, ms);
         if (log && ms > 12) std::printf("%8.2f  took %.1f ms\n", game->seconds(), ms);
@@ -876,9 +879,11 @@ int main(int argc, char** argv) {
     };
 
     // Along the roads with the thumb on the stick, and a stop at the end.
+    bool elsewhere = false;  // it stopped because the arrow leads to another place by now
     auto driveTo = [&](Vec3 p, double end, double patience, const std::function<bool()>& until = nullptr, bool arrow = false) {
         const double begun = s.game->seconds();
         double turned = begun;
+        elsewhere = false;
         Vehicle& v = s.game->car()->vehicle;
         std::vector<RoadPoint> way;
         const auto plan = [&] {
@@ -921,7 +926,10 @@ int main(int argc, char** argv) {
             top = std::max(top, s.game->hud().speed);
             // The arrow may lead elsewhere by now.
             if (!arrow || !s.game->hud().way || length(s.game->guide().roadEnd() - p) < 1000) turned = s.game->seconds();
-            else if (s.game->seconds() - turned > 1.5) break;
+            else if (s.game->seconds() - turned > 1.5) {
+                elsewhere = true;
+                break;
+            }
             // Near enough to walk, when something is in the way.
             if (const float away = length(v.position() - p); away < nearest - 40) nearest = away, since = s.game->seconds();
             else if (away < 1500 && s.game->seconds() - since > patience) break;
@@ -944,6 +952,12 @@ int main(int argc, char** argv) {
         const Vec3 feet = s.game->playerFeet();
         // On a lift under way.
         if (way.line().empty() && !s.game->driving() && !s.game->assets().nav.empty()) return s.step({});
+        // By a lever or a zipline it goes on, and onto a lift.
+        if (const Entity* const lever = s.game->driving() || s.bot->carried() ? nullptr : s.game->world().get(s.game->wayLever())) {
+            const Vec3 grip = s.game->gripOf(*lever), d = grip - feet;
+            return s.step(length(Vec3{d.x, d.y, 0}) > 80 ? s.bot->straight(grip) : s.bot->reach(grip));
+        }
+        if (const auto onto = s.game->wayOnto(); onto && !s.game->driving()) return s.step(s.bot->straight(*onto));
         Vec3 to = way.line().empty() ? feet : s.game->wayAhead(90);
         // Round the corner of a ledge one goes close, and does not step off it on the inside.
         for (const float t : {0.3f, 0.6f, 0.85f}) {
@@ -992,6 +1006,8 @@ int main(int argc, char** argv) {
         const std::vector<Vec3>& line = s.game->guide().line();
         // In the arena it leads through triggers as thin as a curtain.
         const float near = s.campaign->map().find("bash_tv") != std::string::npos ? 20 : h.prompt.compare(0, 8, "Talk to ") == 0 ? 170 : 90;
+        // Before what opens the way he is not there yet.
+        if (const Entity* const first = s.game->world().get(s.game->wayOpener()); first && first->className == "idTrigger" && h.prompt.empty()) return false;
         return !line.empty() && s.bot->arrived(line.back(), near);
     };
 
@@ -2329,7 +2345,8 @@ int main(int argc, char** argv) {
                     for (const double until = std::min(end, s.game->seconds() + 20); before(until) && s.game->driving() && !s.game->hud().way;) s.step({});
                     if (!s.game->driving() || !s.game->hud().way) continue;
                     driveTo(s.game->guide().roadEnd(), end, 8, nullptr, true);
-                    if (s.game->driving() && s.game->hud().way && length(s.game->guide().roadEnd() - s.game->car()->vehicle.position()) > 3000) continue;
+                    // Not where it only got no further: from there one walks, however far off the end of the road is.
+                    if (elsewhere && s.game->driving() && s.game->hud().way && length(s.game->guide().roadEnd() - s.game->car()->vehicle.position()) > 3000) continue;
                     for (int n = 0; n < 20 && s.game->driving(); ++n) press(&GameInput::use), run(0.3f, {});
                     run(0.6f, {});
                 } else if (const Entity* lever = s.game->world().get(s.game->wayLever())) {

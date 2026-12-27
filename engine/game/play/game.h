@@ -576,7 +576,9 @@ private:
     void findCar();
     void arriveByCar();
     bool onFootHere() const;  // on a trip without vehicles
-    void fetchCar();  // to the road near who wakes up on foot far away from it
+    void fetchCar(bool anyway = false);  // to the road near who wakes up on foot far away from it, or cannot get to it
+    void missCar();                      // watches for the latter
+    bool foughtHere() const;
     void readyCar(bool turn);  // sees to it that one can drive off from where it is; `turn`: the way to go is ahead
     void enterCar();
     bool leaveCar();
@@ -793,6 +795,8 @@ private:
     WallBefore wallBefore_;
     std::optional<Vec3> obstacle_;  // that it leads round
     ArrowSway sway_;
+    OutOfReach noCar_;
+    int missed_ = 0;  // how often he has tried for long
     void watchArrow();
     bool outOfShed_ = false;     // what wayOut_ is for; else it leads round something
     float sparedFor_ = 0, sinceBack_ = 1e9f;  // after coming back

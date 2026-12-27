@@ -162,6 +162,7 @@ private:
     void advance(Instance& s, float seconds);
     void updateOcclusion(float seconds);
     bool chooseSample(Instance& s);
+    void makeWayForSpeech(size_t mixed, float seconds);
 
     SoundLibrary& library_;
     Mixer& mixer_;
@@ -176,6 +177,7 @@ private:
     size_t occlusionNext_ = 0;
     float groupGain_[size_t(SoundGroup::Count)];
     float worldDb_ = 0;
+    float yieldDb_ = 0;  // how much all else is turned down while somebody speaks
     SoundHandle lastHandle_ = 0;
     bool paused_ = false, suspended_ = false;
     Stats stats_;
