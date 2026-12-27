@@ -65,7 +65,7 @@ public:
 
     void event(Game& g, const Event& e) override {
         if (e.type == Event::Type::Died && e.entity == g.world().player()) return screen_.reset();
-        if (e.type == Event::Type::Signal && e.text == kStart) return begin(g, e.entity);
+        if (e.type == Event::Type::Signal && e.text == kStart) return toRace(g, e.entity);
         if (e.type != Event::Type::Signal || e.text != kGarage || !g.story() || g.story()->leaving() || screen_ || g.screen()) return;
         const Entity* self = g.world().get(e.entity);
         if (!self) return;
@@ -91,7 +91,7 @@ private:
         return best ? best->name : "";
     }
     // Whatever is missing is told, and the job is given back: it can be taken again.
-    void begin(Game& g, EntityId target) {
+    void toRace(Game& g, EntityId target) {
         const Entity* self = g.world().get(target);
         if (!self || !g.story() || g.story()->leaving() || g.story()->visiting()) return;
         DeclLibrary& decls = *g.assets().decls;
