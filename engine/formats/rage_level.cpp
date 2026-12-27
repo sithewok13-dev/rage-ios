@@ -76,6 +76,7 @@ public:
 
     size_t maxImageSize = 16384;
     bool forSprites = false;  // for now; see kSpriteMeshes
+    std::string screenOf;     // for now: the entity whose screen it is; empty: screens are left out
 
     // One texture with the pictures of the plants and their places in it, by foliage decl. An empty rectangle
     // stands for a picture that is missing. Returns the material, or kNone without any picture.
@@ -158,7 +159,7 @@ public:
     }
 
     const SurfaceLook& look(const std::string& name) {
-        auto [it, fresh] = looks_.try_emplace(forSprites ? kSpriteMeshes + name : name);
+        auto [it, fresh] = looks_.try_emplace(!screenOf.empty() ? screenTexture(screenOf) + "/" + name : forSprites ? kSpriteMeshes + name : name);
         if (fresh) it->second = make(name);
         return it->second;
     }
@@ -213,6 +214,14 @@ private:
                 break;
             case MaterialKind::Images: {
                 const std::string* stage = decl.program("stageprogram");
+                if (const std::string* on = decl.image("transmap"); on && *on == "_gui") {  // what the entity shows
+                    if (screenOf.empty()) break;
+                    m.unlit = true, m.alphaMode = AlphaMode::Blend, m.glow = state.blend == SurfaceBlend::Add ? 1 : 0;
+                    m.albedoTexture = screenPicture();
+                    look.kind = SurfaceLook::Kind::Plain;
+                    look.material = addMaterial(m);
+                    break;
+                }
                 if (stage && (startsWith(*stage, "watersurface") || startsWith(*stage, "flowingwater"))) {
                     look.kind = SurfaceLook::Kind::Plain;
                     look.material = waterMaterial(decl);
@@ -449,6 +458,16 @@ private:
         t = makeTextureRGBA8("", w, h, std::move(px));
         if (w % 4 == 0 && h % 4 == 0) t = compressTexture(t, alphaTest || blend != SurfaceBlend::Opaque, formats_);
         return addTexture(std::move(t), wanted);
+    }
+
+    uint32_t screenPicture() {
+        const std::string name = screenTexture(screenOf);
+        for (size_t i = scene_.textures.size(); i-- > 0;)
+            if (scene_.textures[i].name == name) return uint32_t(i);
+        Texture t;  // clear, with a single level as DynamicFrame::pictures wants it
+        t.width = t.height = kScreenSize;
+        t.data.resize(layoutMips(t, 1));
+        return addTexture(std::move(t), name);
     }
 
     uint32_t addTexture(Texture t, const std::string& name) {
@@ -1071,7 +1090,18 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
             still.push_back({p.piece, false, at, transformPoint(at, piece.bounds.center()), piece.triangles, vec(p.entity->color.data())});
             continue;
         }
-        const uint32_t mesh = colouredMesh(p.piece, vec(p.entity->color.data()));
+        uint32_t mesh;
+        if (movable && p.entity->className == "idGuiEntity" && piece.triangles) {
+            materials.screenOf = p.entity->name;
+            builder.begin(piece.name + " of " + p.entity->name);
+            builder.tint = vec(p.entity->color.data());
+            builder.add(pieces[p.piece].model);
+            builder.tint = {1, 1, 1};
+            mesh = builder.finish();
+            materials.screenOf.clear();
+        } else {
+            mesh = colouredMesh(p.piece, vec(p.entity->color.data()));
+        }
         if (mesh == kNone) continue;
         if (movable) out.objects.push_back({p.entity->name, mesh, at, {1, 1, 1, 1}, {std::copysign(1.0f, p.entity->scale[0]), std::copysign(1.0f, p.entity->scale[1]), std::copysign(1.0f, p.entity->scale[2])}});
         else out.instances.push_back({mesh, at});
