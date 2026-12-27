@@ -32,6 +32,7 @@
 #include "engine/game/play/credits.h"
 #include "engine/game/play/game_sound.h"
 #include "engine/game/vehicle/cli/thumb.h"
+#include "engine/game/world/job_board.h"
 #include "engine/game/world/script_machine.h"
 #include "engine/game/world/entities.h"
 #include "engine/render/preview/software_renderer.h"
@@ -74,6 +75,7 @@ const char* kUsage =
     "  --defib HOW    how the bot gets up again when it fell: well (without it), badly or not\n"
     "  --files        a level whose picture files are missing cannot be entered, as in the app\n"
     "  --ledger       for each level: the rounds he had, found, bought, used and has left\n"
+    "  --deeds FILE   what counts for the achievements goes on from that file and back into it, as in the app\n"
     "  --thrifty      the bot changes weapon when one is empty, picks up what is near after a hunt, and gets its time back\n"
     "                 when it dies\n"
     "commands\n"
@@ -147,6 +149,10 @@ const char* kUsage =
     "  gun on|off                  the trigger, while driving\n"
     "  gunnext | repair            the vehicle's next weapon; mend it\n"
     "  memory NAME                 what is in use now, and how many things there are\n"
+    "  cards [DISTANCE]            goes to every collector's card that near and takes it\n"
+    "  greet [DISTANCE]            to everybody that near who has something to say or to offer, and yes to it\n"
+    "  offers [JOB...]             for programs: people with something to say, doors, boards, the state of every job, and which\n"
+    "                              of these jobs could be given now\n"
     "  deeds                       the achievements, and what was counted for them in this run\n"
     "  hint NAME                   how that hint of the data reads here\n"
     "  carry NAME                  chooses what the vehicle has to use by the end of its name, and uses it\n"
@@ -325,6 +331,8 @@ public:
     std::map<std::string, Flow> flows;
     std::string flowsOf;
     bool ledger = false;
+    Deeds deeds;            // over all runs with the same file, or of this run
+    std::string deedsFile;
     void account() {
         std::map<std::string, int> have;
         for (const auto& [item, n] : game->inventory().state().items)
@@ -363,7 +371,6 @@ public:
                 std::printf("NOT FOR PLAYERS: a player could not go here, %s is not open. Nothing that is done here is proven.\n", campaign->map().c_str());
                 shut.insert(campaign->map());
             }
-            static Deeds deeds;  // of this run
             options.deeds = &deeds;
         }
         nextFilm = filmEvery / 4;  // the clock starts again
@@ -810,6 +817,11 @@ int main(int argc, char** argv) {
         else if (o == "--defib") s.defib = i + 1 < argc ? argv[++i] : "";
         else if (o == "--thrifty") s.thrifty = true;
         else if (o == "--ledger") s.ledger = true;
+        else if (o == "--deeds") {
+            s.deedsFile = next();
+            std::ifstream in(s.deedsFile);
+            s.deeds = Deeds::parse(std::string(std::istreambuf_iterator<char>(in), {}));
+        }
         else if (o == "--files") s.files = true;
         else if (o == "--able" || o == "--careful") s.able = true;
         else if (o == "--watch") s.watch = true;
@@ -1405,10 +1417,17 @@ int main(int argc, char** argv) {
             const auto act = [&](const char* tab, const std::string& item, const char* what) {
                 shop->page({874, 402}), shop->press(tab), shop->page({874, 402}), shop->press(item), shop->page({874, 402}), shop->press(what);
             };
-            // Things that are of no other use.
+            // Things that are of no other use, and that nobody waits for.
             const int before = have(kDollars);
+            const auto wanted = [&](const std::string& item) {
+                for (const auto& [job, state] : s.game->world().jobs().states())
+                    if (const Field* d = state == JobState::Accepted ? s.assets.decls->find("job", job) : nullptr)
+                        for (const Field* f : d->list("edit.completion"))
+                            if (sameName(f->text("inventoryDecl"), item)) return true;
+                return false;
+            };
             for (const std::string& item : rows("sell"))
-                for (int n = have(item), last = n + 1; item.compare(0, 19, "inventory/sellable/") == 0 && n > 0 && n < last; n = have(item)) last = n, act("sell", item, "do sell");
+                for (int n = wanted(item) ? 0 : have(item), last = n + 1; item.compare(0, 19, "inventory/sellable/") == 0 && n > 0 && n < last; n = have(item)) last = n, act("sell", item, "do sell");
             std::printf("  stockup: sold for %d, money %d\n", have(kDollars) - before, have(kDollars));
             // The gun that most of the rounds in the bag are for, or any that fires by itself if there is none yet.
             const std::vector<std::string> goods = rows("buy");
@@ -1868,11 +1887,23 @@ int main(int argc, char** argv) {
             // Up to him, and where he does not answer, for he may have a wall at his back, around him.
             double since = -1, begun = s.game->seconds();
             float turn = 0;
+            bool byPath = false;
             while (who != kNoEntity && people && people->usable() != who && before(end)) {
                 const Vec3 head = people->find(who)->head(), d = head - s.game->playerEye();
                 const double now = s.game->seconds();
                 if (since < 0 && length(Vec3{d.x, d.y, 0}) > 95 && now - begun < 40) {
                     s.step(s.bot->meet(head));
+                    // Up on a tower, say: by the paths of an open level.
+                    if (!s.bot->noWay() || byPath) continue;
+                    byPath = true;
+                    std::vector<RoadPoint> way = s.assets.roads.route(s.game->playerFeet(), head - Vec3{0, 0, 70}, RoadNetwork::Use::Walk);
+                    float whole = way.empty() ? 1e9f : length(way.front().position - s.game->playerFeet()) + length(way.back().position - head);
+                    for (size_t i = 1; i < way.size(); ++i) whole += length(way[i].position - way[i - 1].position);
+                    if (whole > 2500 + 2 * length(d)) way.clear();
+                    for (const RoadPoint& r : way) {
+                        const auto far = [&] { return length(Vec3{r.position.x - s.game->playerFeet().x, r.position.y - s.game->playerFeet().y, 0}); };
+                        while (far() > 40 && before(end) && people->usable() != who) s.step(s.bot->straight(r.position));
+                    }
                     continue;
                 }
                 if (since < 0) since = now;
@@ -1917,8 +1948,19 @@ int main(int argc, char** argv) {
             while (offers() && before(end)) s.step(length(Vec3{p.x - s.game->playerFeet().x, p.y - s.game->playerFeet().y, 0}) > 80 ? s.bot->straight(p) : s.bot->reach(p));
             if (offers()) fail("pull " + name), s.state();
         } else if (c == "board" || c == "leave") {
-            const double end = s.game->seconds() + 10;
             const bool in = c == "board";
+            if (in && s.game->car() && !s.game->driving() && !s.assets.roads.empty()) {
+                // It may stand some way off.
+                const Vec3 car = s.game->car()->vehicle.position();
+                const auto far = [&](Vec3 q) { return length(Vec3{q.x - s.game->playerFeet().x, q.y - s.game->playerFeet().y, 0}); };
+                if (const double late = s.game->seconds() + 90; far(car) > 250 && far(car) < 8000) {
+                    std::vector<RoadPoint> way = s.assets.roads.route(s.game->playerFeet(), car, RoadNetwork::Use::Walk);
+                    way.push_back({car, 200});
+                    for (const RoadPoint& r : way)
+                        while (far(r.position) > 60 && far(car) > 150 && before(late) && s.game->playerAlive()) s.step(s.bot->straight(r.position));
+                }
+            }
+            const double end = s.game->seconds() + 10;
             while (s.game->driving() != in && s.game->car() && before(end)) {
                 press(&GameInput::use);
                 if (in) run(0.2f, s.game->driving() ? GameInput() : s.bot->toward(s.game->car()->vehicle.position()));
@@ -2509,6 +2551,63 @@ int main(int argc, char** argv) {
                     const Vec3 h = s.game->people()->find(e.id)->head();
                     std::printf("          %s with %s, eyes at (%.0f %.0f %.0f), %.0f away\n", e.name.c_str(), talks.c_str(), double(h.x), double(h.y), double(h.z), double(length(h - s.game->playerEye())));
                 }
+        } else if (c == "greet") {
+            // To everybody nearby who has something to say or to offer, the nearest first, and yes to all of it.
+            const float most = number(4000);
+            Story* const story = s.game->story();
+            std::vector<std::pair<float, std::string>> people;
+            for (const Entity& e : s.game->world().entities()) {
+                const std::string talks = e.fields.text("aiEditable.interactions.playerInteraction");
+                const Field* const d = !e.present() || talks.empty() ? nullptr : s.assets.decls->find("aiplayerinteraction", talks);
+                if (!d || !story || !s.game->people() || !s.game->people()->find(e.id)) continue;
+                Interactions all = readInteractions(*d);
+                for (Interaction& i : all.list) i.name = lowerName(talks) + "#" + i.name;
+                const TalkChoice::What what = chooseTalk(all, s.game->world().jobs(), story->query(), story->heard()).what;
+                if (const float far = length(s.game->people()->find(e.id)->head() - s.game->playerEye()); far < most && what != TalkChoice::What::Nothing && what != TalkChoice::What::Progress) people.push_back({far, talks});
+            }
+            std::sort(people.begin(), people.end());
+            std::vector<std::string> next;
+            for (const auto& [far, who] : people)
+                for (const char* w : {"try", "visit", "", "60", "try", "talk", "60", "try", "agree", "wait", "1", "try", "talk", "40", "try", "agree", "wait", "1", "try", "close"}) next.push_back(*w ? w : who);
+            todo.insert(todo.begin() + std::ptrdiff_t(at), next.begin(), next.end());
+        } else if (c == "cards") {
+            // Every collector's card that lies that near and can be walked to, the nearest first.
+            const float most = number(3000);
+            std::vector<std::pair<float, std::string>> cards;
+            for (const Entity& e : s.game->world().entities())
+                if (const float far = length(e.origin - s.game->playerFeet()); e.present() && far < most && e.fields.text("inventoryDecl").find("collectorcard") != std::string::npos) cards.push_back({far, e.name});
+            std::sort(cards.begin(), cards.end());
+            std::vector<std::string> next;
+            for (const auto& [far, card] : cards)
+                for (const char* w : {"try", "go", "", "60", "try", "take", ""}) next.push_back(*w ? w : card);
+            todo.insert(todo.begin() + std::ptrdiff_t(at), next.begin(), next.end());
+        } else if (c == "offers") {
+            // What a thorough player finds here, one thing a line: people with something to say, doors, boards, jobs, money.
+            Story* const story = s.game->story();
+            if (!story) continue;
+            World& w = s.game->world();
+            const Vec3 me = s.game->playerFeet();
+            std::printf("AT %s %.0f,%.0f,%.0f %s dollars %d\n", s.assets.map.c_str(), double(me.x), double(me.y), double(me.z), s.game->driving() ? "driving" : "afoot", s.game->inventory().count("inventory/currency/currency_unit"));
+            for (const Entity& e : w.entities()) {
+                if (!e.present()) continue;
+                const Vec3 at = e.clipBounds.valid() ? e.clipBounds.center() : e.origin;
+                const int far = int(length(at - me));
+                if (e.className == "idVolume_ShowGui_Leveltransition") std::printf("DOOR %s %d\n", e.name.c_str(), far);
+                if (e.fields.text("inventoryDecl").find("collectorcard") != std::string::npos) std::printf("CARD %s %d %s %.0f,%.0f,%.0f\n", e.name.c_str(), far, e.fields.text("inventoryDecl").c_str(), double(at.x), double(at.y), double(at.z));
+                if (e.className == "idProp_JobPosting") for (const std::string& job : jobsOnBoard(w, e)) std::printf("BOARD %s %d %s\n", e.name.c_str(), far, job.c_str());
+                const std::string talks = e.fields.text("aiEditable.interactions.playerInteraction");
+                const Field* const d = talks.empty() ? nullptr : s.assets.decls->find("aiplayerinteraction", talks);
+                if (!d || !s.game->people() || !s.game->people()->find(e.id)) continue;
+                Interactions all = readInteractions(*d);
+                for (Interaction& i : all.list) i.name = lowerName(talks) + "#" + i.name;
+                const TalkChoice t = chooseTalk(all, w.jobs(), story->query(), story->heard());
+                const char* const what[] = {"-", "message", "offer", "progress", "complete", "outfits"};
+                std::printf("TALK %s %s %d %s\n", talks.c_str(), what[int(t.what)], far, t.item && !t.item->job.empty() ? t.item->job.c_str() : "-");
+            }
+            for (const auto& [job, state] : w.jobs().states())
+                if (state != JobState::None) std::printf("JOB %s %s\n", job.c_str(), jobStateName(state));
+            for (; at < todo.size() && todo[at].compare(0, 5, "jobs/") == 0; ++at)
+                if (w.jobs().state(todo[at]) != JobState::Completed && w.jobs().available(todo[at], story->query())) std::printf("CAN %s\n", todo[at].c_str());
         } else if (c == "follow") {
             const double end = s.game->seconds() + double(number(120));
             const bool fight = number(1) > 0;
@@ -2863,6 +2962,7 @@ int main(int argc, char** argv) {
     }
     s.state();
     s.saveSound();
+    if (!s.deedsFile.empty()) std::ofstream(s.deedsFile) << s.deeds.text();
     if (s.campaign) std::printf("%zu saves, slowest %.1f ms; %.0f s in the campaign\n", s.saves, s.slowestSave, s.campaign->story().playSeconds());
     for (const std::string& map : s.shut) std::printf("NOT FOR PLAYERS: was in %s, where a player could not go.\n", map.c_str());
     if (s.log && s.game)
