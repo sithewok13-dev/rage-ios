@@ -25,6 +25,7 @@
 #include "engine/game/play/hints.h"
 #include "engine/game/race/race_part.h"
 #include "engine/game/play/cli/bot.h"
+#include "engine/game/play/credits.h"
 #include "engine/game/play/game_sound.h"
 #include "engine/game/vehicle/cli/thumb.h"
 #include "engine/game/world/script_machine.h"
@@ -452,6 +453,7 @@ public:
         game->step(in);
         // A command that waits for a clock that stands still, before an open screen or on the way out, would wait forever.
         still = game->seconds() > before ? 0 : still + 1;
+        if (still > 60000 && dynamic_cast<CreditsScreen*>(game->screen())) std::printf("the end of the game: the names of who made it\n"), std::fflush(stdout), std::exit(0);
         if (still > 60000) std::printf("FAILED: the game stands still\n"), std::fflush(stdout), std::exit(3);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         total += ms, ++steps, worst = std::max(worst, ms);
