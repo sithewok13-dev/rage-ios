@@ -517,7 +517,7 @@ void Game::hit() {
         who->hitBy(eye, eye + d * (w.blow.reach + 40), body);
         const Vec3 at = body.box ? lerp(eye, eye + d * (w.blow.reach + 40), body.fraction) : who->chest();
         sound(w.blow.hitSound, at);
-        strikeBody(*who, body.box, w.blow.damage, at, d, world_->player());
+        strikeBody(*who, body.box, w.blow.damage, at, d, world_->player(), w.blow.harm);
         spatter(w.blow.damageDecl, w.blow.damage, length(at - eye));
         return;
     }
@@ -832,6 +832,7 @@ void Game::strikeTarget(Target& what, const Harm& full, Vec3 at, Vec3 direction,
 
 // From somebody who was hit that close. How much makes a small or a large splash is a guess.
 void Game::spatter(const std::string& how, float damage, float distance) {
+    if (std::exchange(tore_, false)) return senses_.splash(how, Senses::Splash::Gib, distance);
     senses_.splash(how, damage > 80 ? Senses::Splash::Large : damage > 30 ? Senses::Splash::Medium : Senses::Splash::Small, distance);
 }
 
@@ -856,6 +857,11 @@ void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, V
     who.hurt(*this, where, by == world_->player() ? playerEye() : at - direction * 100);
     world_->damage(who.entity(), damage, by);
     harmKinds_ = kHarmHealth;
+    if (const Entity* e = world_->get(who.entity()); tears_ && !who.dead() && e && e->actor && e->actor->dead) {
+        // What armour is on keeps its limb, but no explosion minds it.
+        const uint32_t tears = stopped ? kinds & ~uint32_t(kHarmDismembers | kHarmBeheads) : kinds;
+        for (const auto& p : parts_) tore_ |= p->slain(*this, who, where, damage, at, direction, tears);
+    }
 }
 
 void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {

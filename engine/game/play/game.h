@@ -454,6 +454,9 @@ public:
     void throwCase(const WeaponDef& w, Vec3 at, Vec3 way, Vec3 along = {});
     std::vector<SpentCase> takeSpentCases() { return std::exchange(spent_, {}); }
     void flash(Vec3 at, float size, Vec3 direction = {});  // with a direction: a shot from a gun
+    void particle(const char* name, Vec3 at, Vec3 up, float scale = 1);  // one of addParticles() in game_effects.cpp
+    void stain(const std::string& material, const TraceHit& on, float size);
+    void setTears(bool on) { tears_ = on; }  // whether bodies come apart, see gore_part.cpp
     void splash(const char* particle, Vec3 at);  // one of addParticles() in game_effects.cpp, upwards
     void shotWent(Vec3 from, Vec3 to);           // tells the parts
     bool burst(Vec3 at, bool big);  // something goes up; false if there are no pictures for it
@@ -604,6 +607,7 @@ private:
     std::vector<Target*> targets_;
     std::vector<Hum> hums_;
     uint32_t harmKinds_ = kHarmHealth;
+    bool tears_ = true, tore_ = false;  // tore_: the last hit took a body apart
     std::unique_ptr<Allegiance> sides_;
     EncounterBoard board_;
     bool mixed_ = false;

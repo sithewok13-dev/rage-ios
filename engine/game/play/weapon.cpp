@@ -46,6 +46,9 @@ Harm readHarm(DeclLibrary& decls, const std::string& name) {
     for (const auto& [kind, bit] : names)
         if (kinds.find(" DAMAGETYPE_" + std::string(kind) + " ") != std::string::npos) h.kinds |= bit;
     if (d->boolean("stuns")) h.kinds |= kHarmStuns;
+    if (d->boolean("causesGibs")) h.kinds |= kHarmGibs;
+    if (d->boolean("causesDismemberment")) h.kinds |= kHarmDismembers;
+    if (d->boolean("causesDecapitation")) h.kinds |= kHarmBeheads;
     return h;
 }
 
@@ -193,6 +196,7 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
         out.melee = true;
         out.blow = {out.damage, float(edit(decls, "projectile", out.projectile) ? edit(decls, "projectile", out.projectile)->number("maxRange", 112) : 112), {}, out.damageDecl};
     }
+    if (const uint32_t kinds = readHarm(decls, out.blow.damageDecl).kinds) out.blow.harm = kinds;
     if (out.blow.damage > 0) {
         // Found by name: what a fist sounds like on a body.
         out.blow.hitSound = "weapons/fist/impact_body";

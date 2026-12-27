@@ -1396,19 +1396,47 @@ Vec3 Bandit::muzzle() {
     return motion_.feet + Vec3{p.x * c - p.y * s, p.x * s + p.y * c, p.z};
 }
 
+bool Bandit::bone(int joint, float ahead, Mat4& out) {
+    if (!model_) return false;
+    pose();
+    if (joint < 0 || size_t(joint) >= palette_.size()) return false;
+    out = placement(ahead) * toMat4(palette_[size_t(joint)]);
+    return true;
+}
+
+void Bandit::sever(int joint) {
+    if (!model_ || joint < 0 || size_t(joint) >= model_->model.skeleton.size()) return;
+    const std::vector<int32_t>& parents = model_->model.skeleton.parents;
+    std::vector<bool> under(parents.size());
+    for (size_t i = size_t(joint); i < parents.size(); ++i)
+        if (under[i] = i == size_t(joint) || (parents[i] >= 0 && under[size_t(parents[i])]); under[i]) severed_.push_back({int(i), joint});
+}
+
 void Bandit::draw(DynamicFrame& frame, const Game& game, float ahead) {
     if (gone_ || blownUp || !model_ || model_->mesh == kNone) return;
     pose();
     const Mat4 at = placement(ahead);
     DynamicInstance& body = frame.add(model_->mesh, at);
-    frame.pose(body, palette_.data(), palette_.size());
+    if (severed_.empty()) frame.pose(body, palette_.data(), palette_.size());
+    else {
+        // All of it in one point.
+        std::vector<JointMatrix> cut = palette_;
+        for (const auto& [joint, from] : severed_) {
+            JointMatrix& m = cut[size_t(joint)];
+            const Vec3 end = transformPoint(joints_[size_t(from)], {});
+            for (float& f : m.m) f *= 0.001f;
+            m.m[3] = end.x, m.m[7] = end.y, m.m[11] = end.z;
+        }
+        frame.pose(body, cut.data(), cut.size());
+    }
     body.hidden = bareParts();
-    if (gun_ && hand_ && gun_->mesh != kNone && !empty_ && !unarmed_) {
+    const auto lost = [&](const JointTag& tag) { return std::any_of(severed_.begin(), severed_.end(), [&](const auto& s) { return s.first == model_->model.skeleton.find(tag.joint); }); };
+    if (gun_ && hand_ && gun_->mesh != kNone && !empty_ && !unarmed_ && !lost(*hand_)) {
         DynamicInstance& gun = frame.add(gun_->mesh, at * toMat4(toMatrix(tagTransform(*hand_, model_->model.skeleton, joints_))));
         frame.pose(gun, gunPalette_.data(), gunPalette_.size());
     }
     drawShield(frame, game, at);
-    if (second_ && left_ && second_->mesh != kNone) {
+    if (second_ && left_ && second_->mesh != kNone && !lost(*left_)) {
         DynamicInstance& other = frame.add(second_->mesh, at * toMat4(toMatrix(tagTransform(*left_, model_->model.skeleton, joints_))));
         frame.pose(other, secondPalette_.data(), secondPalette_.size());
     }

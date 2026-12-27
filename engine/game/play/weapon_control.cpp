@@ -171,7 +171,7 @@ private:
         who.control(game, false);
         who_ = kNoEntity;
         who.blownUp = true;
-        game.strikeBody(who, nullptr, 1000, at, {0, 0, 1}, player, kHarmHealth | kHarmExplosion);
+        game.strikeBody(who, nullptr, 1000, at, {0, 0, 1}, player, kHarmHealth | kHarmExplosion | kHarmGibs);
         game.explode(blast, at, player);
     }
 

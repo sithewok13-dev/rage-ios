@@ -15,6 +15,7 @@
 #include "engine/game/play/bandit_moves.h"
 #include "engine/game/play/character_model.h"
 #include "engine/game/play/cloth.h"
+#include "engine/game/play/gore.h"
 #include "engine/game/play/level_effects.h"
 #include "engine/game/play/script_flights.h"
 #include "engine/game/play/senses.h"
@@ -47,6 +48,7 @@ struct GameAssets {
     std::string entities;      // text of the .entities file
     std::shared_ptr<DeclLibrary> decls;
     ClipSource volumes;
+    std::map<std::string, GoreDef> gore;       // by lower case name of the decl
     std::map<std::string, WaterSheet> waters;  // by the render model of the entity
     ShapeSource shapes;
     SolidWorld solids;

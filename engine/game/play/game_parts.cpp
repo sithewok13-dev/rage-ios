@@ -10,7 +10,7 @@ void Game::makeParts() {
     director_ = seat_ = nullptr;
     targets_.clear(), hums_.clear();
     parts_.clear();
-    for (auto* make : {makeOpeningPart, makeEndingPart, makeFilmPart, makeTurretPart, makeLevelPart, makeRidePart, makeDrivenPart, makeScriptPart, makeScenePart, makeOrderPart, makeWingstickPart, makeDropShipPart, makeDronePart, makeEnemyTurretPart, makeMountedGunPart, makeControlPart, makeCarCombatPart, makeTowerPart, makeTownPart, makeCardPart, makeGadgetPart, makeRcBasePart, makeStanleyPart, makeRacePart, makePaddockPart, makeContestPart, makeDefibPart, makeGiantPart, makeFirePart, makeEffectsPart, makeAnnouncementPart, makeFlarePart, makeCrowdPart, makeClothPart, makeCasingPart, makeWaterPart})
+    for (auto* make : {makeOpeningPart, makeEndingPart, makeFilmPart, makeTurretPart, makeLevelPart, makeRidePart, makeDrivenPart, makeScriptPart, makeScenePart, makeOrderPart, makeWingstickPart, makeDropShipPart, makeDronePart, makeEnemyTurretPart, makeMountedGunPart, makeControlPart, makeCarCombatPart, makeTowerPart, makeTownPart, makeCardPart, makeGadgetPart, makeRcBasePart, makeStanleyPart, makeRacePart, makePaddockPart, makeContestPart, makeDefibPart, makeGiantPart, makeFirePart, makeEffectsPart, makeAnnouncementPart, makeFlarePart, makeCrowdPart, makeClothPart, makeCasingPart, makeWaterPart, makeGorePart})
         if (std::unique_ptr<GamePart> p = make()) parts_.push_back(std::move(p));
     if (options_.part) parts_.push_back(options_.part());
     registerSceneClasses(*world_);
@@ -97,6 +97,7 @@ void Game::storeParts() {
 // True while one of them has the picture.
 bool Game::stepParts(const GameInput& in) {
     hums_.clear();
+    tore_ = false;
     for (const auto& p : parts_) p->step(*this, in);
     targets_.clear();
     seat_ = nullptr;

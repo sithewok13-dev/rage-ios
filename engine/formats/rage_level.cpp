@@ -470,6 +470,13 @@ private:
                     for (int c = 0; c < 3; ++c) p[c] = uint8_t(p[3] ? std::min(255, p[c] * 255 / p[3]) : 0);
                     break;
                 case SurfaceBlend::InverseMultiply: black(luma); break;
+                case SurfaceBlend::Stain: {
+                    // As a colour that covers: what all channels take away together is how much it does.
+                    const int least = std::min({p[0], p[1], p[2]}), covers = 255 - least;
+                    for (int c = 0; c < 3; ++c) p[c] = uint8_t(covers ? (p[c] - least) * 130 / covers : 0);
+                    p[3] = uint8_t(covers < 10 ? 0 : covers);
+                    break;
+                }
                 default: break;
             }
         }

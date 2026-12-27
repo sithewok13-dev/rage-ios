@@ -294,6 +294,11 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     bool soldiers = false;
     const auto someone = [&](const std::string& model, const Field& fields, const char* carries) {
         wanted.insert(lowerName(model));
+        if (const std::string how = lowerName(fields.text(std::string(fields.find("edit") ? "edit." : "") + "aiEditable.death.goreDef")); !how.empty() && !out.gore.count(how)) {
+            const GoreDef& d = out.gore[how] = readGore(*out.decls, how, [&](const std::string& broken) { return brokenPieces(*game, broken); });
+            for (const std::string& m : d.models()) out.props[m] = kNone;
+            for (const std::string& m : d.stains()) out.particles.addMark(m);
+        }
         soldiers |= lowerName(model).compare(0, 7, "regime/") == 0;
         for (const Field* item : fields.list(carries)) items.insert(lowerName(item->text("inventoryDecl")));
         const std::string at = fields.find("edit") ? "edit.aiConstants." : "aiConstants.";

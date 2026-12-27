@@ -47,6 +47,7 @@ void axesAlong(Vec3 x, Vec3 (&a)[3]) {
 void addParticles(const GameData& game, ParticleLibrary& out) {
     for (const char* name : {kWallHit, kBodyHit, kForeignShot, kBlast, kBlastLight, kBigBlast, kWaterHit}) out.add(game, name);
     for (const Muzzle& m : kMuzzles) out.add(game, m.flash);
+    for (const char* name : {"gore/body_explode", "gore/headshot01", "gore/neck_spray", "gore/neck_spray_trickle", "gore/gib_trail", "gore/gib_splash"}) out.add(game, name);  // see gore_part.cpp
     out.addMark(kBulletHole), out.addMark(kScorch);
 }
 
@@ -93,6 +94,14 @@ void Game::flash(Vec3 at, float size, Vec3 direction) {
     Vec3 axis[3];
     axesAlong(direction, axis);
     show_.start(def, at, axis, 0.4f);
+}
+
+void Game::particle(const char* name, Vec3 at, Vec3 up, float scale) {
+    if (const auto def = assets_.particles.find(name)) show_.start(def, at, up, scale);
+}
+
+void Game::stain(const std::string& material, const TraceHit& on, float size) {
+    show_.mark(assets_.particles.mark(material), on.position, on.normal, size, 60, looks(0, 6.28f));
 }
 
 void Game::splash(const char* particle, Vec3 at) {

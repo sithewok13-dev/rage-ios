@@ -48,6 +48,7 @@ struct WeaponDef {
         float damage = 0, reach = 0;  // no damage: cannot
         std::string hitSound;
         std::string damageDecl;
+        uint32_t harm = 1;  // HarmKinds
     } blow;
     std::string projectile;       // what flies when it is not a ray; also how a melee weapon is thrown
     bool hitscan = true;
