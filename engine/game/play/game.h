@@ -536,7 +536,7 @@ private:
     mutable std::map<EntityId, Vec3> barFrom_;  // the same for what stands in the way right here, until he is well away from there
     // The locked doors of the level: those whose key lies about, and all others.
     struct Locks {
-        std::vector<Aabb> fields;  // of those that are shut, what hurts and is nothing solid
+        std::vector<std::pair<Aabb, EntityId>> fields;  // of those that are shut, what hurts and is nothing solid
         std::vector<FloorWay::Shut> shut;
         std::vector<std::pair<Aabb, EntityId>> keys;
         std::vector<EntityId> doors;  // of `shut`
@@ -618,7 +618,8 @@ private:
     void leaveDeadlyPlace();
     void addPassages();
     const Entity* gateAhead();
-    const Entity* liftTo(Vec3 goal, float& least, bool barred = false) const;
+    const Entity* liftTo(Vec3 goal, float& least, const Vec3* car = nullptr) const;  // `car`: from where it can be driven to
+    float roadEffort(Vec3 from, Vec3 goal, bool driving) const { return WayGuide::effort(assets_.roads, from, goal, driving, shutRoad_.pieces); }
     // What the player has to walk into to be put where a way leads on to the goal, if none does from here.
     const Entity* carriedTo(Vec3 goal);
     bool throughWall(const std::vector<Vec3>& line);
@@ -869,6 +870,14 @@ private:
     EntityId leverOnTheWay(std::optional<Vec3>& onto) const;
     std::optional<Vec3> wayOnto_;
     bool insideClip_ = false;  // see SolidWorld::insideClip
+    std::pair<EntityId, uint64_t> liftCalled_{kNoEntity, 0};  // the switch that the arrow led to, and when
+    // Something that is shut on a road, found where there was no way on. Slanted things are given in small pieces.
+    struct ShutRoad {
+        EntityId by = kNoEntity;
+        Aabb box;
+        std::vector<Aabb> pieces;
+    } shutRoad_;
+    ShutRoad shutOnRoad(Vec3 from, Vec3 goal) const;  // the first one on the road, near its beginning
     EntityId lastRounds_ = kNoEntity;
     // The search for them: each thing that lies about costs a way through the level, too much for all of them in one step.
     struct RoundsSought {

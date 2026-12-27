@@ -168,6 +168,7 @@ bool WayGuide::byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, V
     if (!driving && !inTheWay_.empty()) road = roads.route(from, to, RoadNetwork::Use::Walk, 200, inTheWay_);
     // A thing beside a bridge must not send him to a road on the other side of the ravine.
     if (!road.empty() && rage::length(road.front().position - from) > 1.5f * roads.nearest(from, true).distance + kKnownWay) road.clear();
+    if (road.size() < 2 && !barred_.empty()) road = roads.route(from, to, driving ? RoadNetwork::Use::DriveThenWalk : RoadNetwork::Use::Walk, 200, barred_);
     if (road.size() < 2) road = roads.route(from, to, driving ? RoadNetwork::Use::DriveThenWalk : RoadNetwork::Use::Walk);
     if (road.size() < 2 || flat(road.front().position - from) > kOffRoad || flat(road.back().position - to) > kOffRoad) return false;
     // From where one is, not from the place nearest to it: that may lie behind.
@@ -195,8 +196,11 @@ bool WayGuide::byRoad(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, V
     return true;
 }
 
-float WayGuide::effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving) {
-    const std::vector<RoadPoint> road = roads.route(from, to, driving ? RoadNetwork::Use::DriveThenWalk : RoadNetwork::Use::Walk);
+float WayGuide::effort(const RoadNetwork& roads, Vec3 from, Vec3 to, bool driving, const std::vector<Aabb>& closed) {
+    constexpr float kNoWayOn = 60000;  // worth any way round
+    const auto use = driving ? RoadNetwork::Use::DriveThenWalk : RoadNetwork::Use::Walk;
+    const std::vector<RoadPoint> road = roads.route(from, to, use, 200, closed);
+    if (road.empty() && !closed.empty()) return effort(roads, from, to, driving) + (roads.empty() ? 0 : kNoWayOn);
     const float straight = rage::length(to - from);
     if (road.empty()) return driving ? straight * kDriven : straight;
     float sum = rage::length(to - road.back().position);
