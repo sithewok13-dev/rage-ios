@@ -92,8 +92,6 @@ constexpr float kBeforeLift = 60;         // where one stands before getting on
 constexpr float kApart = 24;              // of the places around it that are tried
 constexpr int kAround = 8;                // so many to each side
 constexpr int kFlickers = 2;             // a fire that has been lit more often than that may be lit again,
-constexpr double kComeLate = 45;         // seconds that somebody stands before what only opens once others have come
-constexpr double kElsewhere = 15;
 constexpr double kStaysOff = 10;         // unless it has been out for so many seconds
 constexpr float kDetour = 1.15f;          // the known way is so much longer: is there nothing between him and the goal?
 constexpr float kNoDrive = 2500;          // nor to one that is closer in a straight line, however the road winds
@@ -568,7 +566,7 @@ void Game::findWay() {
     }
     // The paths are for characters, who are wider: the player also gets through gaps that are too narrow for them.
     const float spare = std::max(0.f, assets_.nav.agentRadius() - tuning_.capsule.radius);
-    watchFires(), callLatecomers();
+    watchFires();
     std::vector<Aabb> narrow = solids_->obstacles(Mover::Player), walls = solids_->walls();
     for (std::vector<Aabb>* all : {&narrow, &walls}) {
         const std::vector<Aabb> whole = *all;
@@ -1807,29 +1805,6 @@ EntityId Game::lockOn(const Entity& door) const {
 
 bool Game::burns(const Entity& e) {
     return e.className == "idTrigger_Hurt" && e.present() && e.activatable && e.touchable && e.clip && e.clipBounds.valid() && e.fields.boolean("playerCanActivate", true) && !(e.logic && e.logic->idle());
-}
-
-// Whoever finds another way down has gone past the trigger that shows them, and nothing would ever open again.
-void Game::callLatecomers() {
-    const Entity* gate = world_->get(wayDoor_);
-    if (const Entity* wheel = gate ? nullptr : world_->get(wayOpener_)) gate = Openers::gateOf(*world_, *wheel);
-    const std::vector<EntityId> late = gate && gate->present() && !driving() ? openers_.latecomers(*world_, *gate) : std::vector<EntityId>();
-    // Now and then the arrow leads somewhere else in between.
-    if (late.empty()) return void(lateFor_ = seconds() - lateSeen_ > kElsewhere ? kNoEntity : lateFor_);
-    if (std::exchange(lateFor_, late.front()) != late.front()) lateSince_ = seconds();
-    lateSeen_ = seconds();
-    if (seconds() - lateSince_ < kComeLate) return;
-    lateFor_ = kNoEntity;
-    log("they come by themselves, as the way to " + gate->name + " hangs on them");
-    for (const EntityId id : late) {
-        const std::string name = world_->get(id)->name;
-        for (const Entity& e : world_->entities())
-            if (e.active && e.className == "idTarget_Show" && std::any_of(e.targets.begin(), e.targets.end(), [&](const std::string& t) { return sameName(t, name); })) {
-                world_->activateByName(e.name, world_->player());
-                break;
-            }
-        if (world_->get(id)->hidden) world_->setHidden(id, false);
-    }
 }
 
 // What somebody has turned off is no longer in the way. But where it comes and goes by itself, the way does not.

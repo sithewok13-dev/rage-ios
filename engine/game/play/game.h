@@ -564,7 +564,6 @@ private:
     static bool burns(const Entity& e);  // a fire or a field that hurts now
     bool mayBurn(const Entity& e) const;  // or soon again
     void watchFires();
-    void callLatecomers();
     Locks locksOnTheWay();
     EntityId wayBomb_ = kNoEntity, wayBombGate_ = kNoEntity;  // what has to be blown up, and for the sake of what
     std::map<EntityId, std::set<EntityId>> behindIt_;  // what opens a door but is on its other side
@@ -960,8 +959,6 @@ private:
         double last = 0;
     };
     std::map<EntityId, Fire> fires_;
-    EntityId lateFor_ = kNoEntity;  // the first of those whom a gate waits for
-    double lateSince_ = 0, lateSeen_ = 0;
     std::vector<Vec3> walls_;  // where the characters' paths go through what stops the player
     bool wayNone_ = false;  // nothing leads to the goal over any floor from here
     EntityId wayNoneFor_ = kNoEntity;
