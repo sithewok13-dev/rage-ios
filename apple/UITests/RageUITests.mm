@@ -571,7 +571,9 @@ static const NSTimeInterval kPatience = 90;
     [self screenshot:@"look-saved"];
     [self pressAway:[self rowOf:@"Saved games"]];
     [self pressAway:[self rowOf:@"Slot 1"]];
-    XCTAssertTrue([_app.staticTexts[@"Where you came in"] waitForExistenceWithTimeout:kPatience]);
+    // A heading is no static text to the system, so whatever kind it is.
+    XCUIElement* const came = [_app descendantsMatchingType:XCUIElementTypeAny][@"Where you came in"];
+    XCTAssertTrue([came waitForExistenceWithTimeout:kPatience]);
     [self screenshot:@"look-stuck-saves"];
 }
 

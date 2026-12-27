@@ -470,6 +470,7 @@ TEST(the_menu_leads_out_of_where_one_is_stuck) {
     CHECK(!offered("Stuck? Back to the start of this place"));
     SaveSlot b, a;
     b.good = a.good = true, b.info.map = "game/b", b.info.playSeconds = 300, a.info.map = "game/a", a.info.playSeconds = 100;
+    f.slots[0].there = f.slots[0].good = true;
     f.slots[0].entrances = {b, a};
     f.entrances[0] = {{"The town", "0:05 played"}, {"The dam", "0:01 played"}};
     m.open(f, {});
@@ -481,6 +482,7 @@ TEST(the_menu_leads_out_of_where_one_is_stuck) {
     CHECK(c.kind == Do::Continue && c.slot == 0 && c.entrance == 0 && c.earlier == -1);
     // One step further away, and on the page of the save.
     press(m, "Go back further");
+    CHECK(!offered("It cannot be read") && !offered("Empty"));  // of a save that is all right
     CHECK(m.page() == MenuPage::Slot && find(m, "Where you came in") > 0 && m.rows()[size_t(find(m, "The dam"))].detail == "0:01 played");
     press(m, "The dam");
     c = press(m, "Go back");
