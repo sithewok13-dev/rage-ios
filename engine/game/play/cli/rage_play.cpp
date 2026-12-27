@@ -326,7 +326,7 @@ public:
         assets.settle();
         const auto t2 = now();
         if (!startGame(error)) return false;
-        std::printf("loaded: game %.1f s, level %.1f s, start %.2f s; %zu models, %zu moving solids\n", std::chrono::duration<double>(t1 - t0).count(),
+        std::printf("loaded: %s, game %.1f s, level %.1f s, start %.2f s; %zu models, %zu moving solids\n", level.c_str(), std::chrono::duration<double>(t1 - t0).count(),
                     std::chrono::duration<double>(t2 - t1).count(), std::chrono::duration<double>(now() - t2).count(), assets.models.size(), game->solids().movingCount());
         if (log) std::printf("  %s\n  %s\n", assets.loadTimes.c_str(), scene.loadTimes.c_str());
         return true;
