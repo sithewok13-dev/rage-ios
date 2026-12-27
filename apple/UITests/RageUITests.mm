@@ -270,6 +270,9 @@
     XCTAssertTrue([message waitForExistenceWithTimeout:60]);
     [self screenshot:@"look-message"];
     [self checkClear:message];
+    XCTAssertFalse(CGRectIntersectsRect(_app.staticTexts[@"title"].frame, _app.staticTexts[@"objective"].frame));
+    XCUIElement* distance = _app.staticTexts[@"distance"];
+    if (distance.exists && distance.label.length) XCTAssertFalse(CGRectIntersectsRect(_app.staticTexts[@"title"].frame, distance.frame));
 
     [_app.buttons[@"Pause"] tap];
     XCTAssertTrue([_app.buttons[@"Achievements"] waitForExistenceWithTimeout:20]);
