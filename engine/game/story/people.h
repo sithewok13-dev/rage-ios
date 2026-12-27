@@ -249,6 +249,7 @@ public:
 
     // For whoever lets a voice be heard by himself: finds the line and, with `at`, shows its text as if it came from there.
     bool caption(EntityId speaker, const std::string& voiceOver, const std::string& nameKey, uint32_t pick, const Vec3* at, VoiceLine& line);
+    void cut(EntityId speaker);  // the text of what he said goes: he says something else, or no more
     // On to that node of the web, through what lies between, and there he stays: a script asks for it.
     void sendTo(EntityId person, const std::string& node);
 

@@ -118,6 +118,14 @@ static const NSTimeInterval kPatience = 90;
     [self press:_app.buttons[@"Pause"] for:_app.staticTexts[@"menu"]];
 }
 
+// Until the app is really in the background: while it is on its way there, the simulator may fail to end it.
+- (void)goHome {
+    [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome];
+    XCTAssertTrue([self within:kPatience comes:^BOOL {
+        return _app.state == XCUIApplicationStateRunningBackground || _app.state == XCUIApplicationStateRunningBackgroundSuspended;
+    }]);
+}
+
 - (void)screenshot:(NSString*)name {
     NSString* dir = NSProcessInfo.processInfo.environment[@"RAGE_SCREENSHOTS"];
     if (!dir) return;
@@ -384,6 +392,16 @@ static const NSTimeInterval kPatience = 90;
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-controls"];
     [self pressAway:_app.buttons[@"Back"]];
+    XCUIElement* walls = _app.buttons[@"Skip what walls hide"];
+    [self press:_app.buttons[@"Picture"] for:walls];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-picture"];
+    // All of the row, not only its upper edge: as far up as a small screen lets it come.
+    const CGFloat below = CGRectGetMaxY(_app.windows.firstMatch.frame) - walls.frame.size.height / 2;
+    for (int i = 0; i < 3 && CGRectGetMaxY(walls.frame) > below; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.5) hold:0.2];
+    XCTAssertTrue(walls.isHittable);
+    [self screenshot:@"look-picture-walls"];
+    [self pressAway:_app.buttons[@"Back"]];
     [self press:_app.buttons[@"Game"] for:_app.buttons[@"Achievements"]];
     XCUIElement* help = _app.buttons[@"Help and log"];
     for (int i = 0; i < 3 && !help.isHittable; ++i) [self dragFrom:CGVectorMake(0.45, 0.8) to:CGVectorMake(0.45, 0.4) hold:0.2];
@@ -410,6 +428,42 @@ static const NSTimeInterval kPatience = 90;
     [self pressAway:credits];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-credits"];
+}
+
+// "sound" of the status: whether it runs, how much the device has asked for, how often it was taken away, and how much it
+// had asked for before that.
+- (void)checkSounding:(NSString*)when {
+    __block NSArray *first = nil, *now = nil;
+    const BOOL came = [self within:kPatience comes:^BOOL {
+        now = [self statusNow][@"sound"] ?: now;
+        if (!first) first = now;
+        return [now[0] boolValue] && [now[1] longLongValue] > [first[1] longLongValue];
+    }];
+    XCTAssertTrue(came, @"no sound %@: %@, then %@; the app %@", when, first, now, [self stateOfTheApp]);
+}
+
+// Whatever takes the sound away, it comes back; and the game waits if the player cannot have wanted that.
+- (void)testTheSoundComesBack {
+    NSDictionary<NSString*, NSNumber*>* const waits = @{@"call" : @YES, @"unplugged" : @YES, @"suspended" : @NO, @"reset" : @NO, @"stuck" : @NO};
+    for (NSString* what in waits) {
+        [self launch:@[ @"-RageAutoStart", @"YES", @"-RageTestSound", what ]];
+        __block NSDictionary* s = nil;
+        XCTAssertTrue([self within:kPatience comes:^BOOL { return [(s = [self statusNow] ?: s)[@"sound"][2] intValue] == 1; }], @"%@: %@", what, s[@"sound"]);
+        XCTAssertGreaterThan([s[@"sound"][3] longLongValue], 0, @"no sound before %@", what);
+        s = [self status];
+        XCTAssertEqual([s[@"panel"] boolValue], waits[what].boolValue, @"%@", what);
+        if (waits[what].boolValue) {
+            XCTAssertFalse([s[@"sound"][0] boolValue], @"%@", what);
+            [self pressAway:_app.buttons[@"Resume"]];
+        }
+        [self checkSounding:[@"after " stringByAppendingString:what]];
+    }
+    // Away and back.
+    [self goHome];
+    [NSThread sleepForTimeInterval:3];
+    [_app activate];
+    XCTAssertTrue([_app waitForState:XCUIApplicationStateRunningForeground timeout:kPatience]);
+    [self checkSounding:@"after a while away"];
 }
 
 - (XCUIElement*)rowOf:(NSString*)beginning {
@@ -455,7 +509,7 @@ static const NSTimeInterval kPatience = 90;
     [self screenshot:@"look-trying-menu"];
 
     // Away in the middle of it.
-    [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome];
+    [self goHome];
     [NSThread sleepForTimeInterval:1];
     [_app terminate];
     [self launch:start];

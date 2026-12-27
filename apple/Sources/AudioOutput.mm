@@ -1,10 +1,30 @@
 #import "AudioOutput.h"
 
 #import <AVFoundation/AVFoundation.h>
+#import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
 
 #include <algorithm>
 #include <cstring>
+
+#include "engine/render/run_log.h"
+
+namespace {
+// Both ways to tell are out of date since iOS 16, which no longer does so; the app also runs on older ones.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+NSString* wasSuspendedKey() { return AVAudioSessionInterruptionWasSuspendedKey; }
+
+BOOL wasOnlySuspended(NSDictionary* info) {
+    if ([info[wasSuspendedKey()] boolValue]) return YES;
+    if (@available(iOS 14.5, *)) {
+        NSNumber* reason = info[AVAudioSessionInterruptionReasonKey];
+        return reason && reason.unsignedIntegerValue == AVAudioSessionInterruptionReasonAppWasSuspended;
+    }
+    return NO;
+}
+#pragma clang diagnostic pop
+}  // namespace
 
 @implementation AudioOutput {
     rage::Mixer* _mixer;
@@ -13,7 +33,10 @@
     BOOL _wanted;       // between start and stop
     BOOL _interrupted;  // by a call, an alarm, ...
     BOOL _background;
-    NSUInteger _retries;
+    NSUInteger _failures;   // to start, one after the other
+    NSUInteger _stalls;     // looks without any sound asked for, one after the other
+    CFTimeInterval _nextLook;
+    uint32_t _rendered;     // at the last look
 }
 
 - (instancetype)initWithMixer:(rage::Mixer*)mixer {
@@ -64,7 +87,9 @@
 
 - (void)start {
     _wanted = YES;
-    _retries = 0;
+    // Somebody goes on playing. Not every interruption is said to have ended; if this one has not, the device says so.
+    _interrupted = NO;
+    _failures = 0;
     [self update];
 }
 
@@ -96,11 +121,11 @@
                                           mode:AVAudioSessionModeDefault
                                        options:0
                                          error:&error];
-    if (!ok) NSLog(@"Audio: cannot set the category: %@", error);
+    if (!ok) rage::runlog::line("Sound: cannot set the category: %s", error.localizedDescription.UTF8String ?: "");
     // About 10 ms; the system may choose something else.
     [session setPreferredIOBufferDuration:0.01 error:nil];
     if ([session setActive:YES error:&error]) return YES;
-    NSLog(@"Audio: cannot activate the session: %@", error);
+    if (!_failures) rage::runlog::line("Sound: cannot activate the session: %s", error.localizedDescription.UTF8String ?: "");
     return NO;
 }
 
@@ -157,22 +182,43 @@
             if (!_engine) [self buildEngine];
             ok = [_engine startAndReturnError:&error];
             if (!ok) {
-                NSLog(@"Audio: cannot start: %@", error);
+                if (!_failures) rage::runlog::line("Sound: cannot start: %s", error.localizedDescription.UTF8String ?: "");
                 [self dropEngine];
             }
         }
-        if (ok) {
-            _retries = 0;
-        } else if (_retries < 5) {
-            // The device can be busy for a moment, for example right after a call.
-            ++_retries;
-            __weak AudioOutput* weakSelf = self;
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-                [weakSelf update];
-            });
-        }
+        // The device can be busy for a moment, for example right after a call: look tries again.
+        _failures = ok ? 0 : _failures + 1;
+        _nextLook = CACurrentMediaTime() + (_failures > 5 ? 5 : _failures ? 1 : double(4 << std::min<NSUInteger>(_stalls, 3)));  // wireless ones take their time
+        _rendered = _mixer->rendered();
     }
     if (_onChange) _onChange();
+}
+
+- (void)look {
+    if (!_wanted || _interrupted || _background || CACurrentMediaTime() < _nextLook) return;
+    const uint32_t rendered = _mixer->rendered();
+    if (self.running && rendered != _rendered) {
+        _rendered = rendered, _stalls = 0;
+        _nextLook = CACurrentMediaTime() + 2;
+        return;
+    }
+    if (!_failures && !_stalls) rage::runlog::line("Sound: it had stopped (%s), and is started again", self.running ? "nobody asked for any" : "the engine");
+    ++_stalls;
+    [self dropEngine];
+    [self update];
+}
+
+- (void)pretend:(NSString*)what {
+    NSNotificationCenter* center = NSNotificationCenter.defaultCenter;
+    AVAudioSession* session = AVAudioSession.sharedInstance;
+    if ([what isEqualToString:@"stuck"]) return [_engine pause];
+    if ([what isEqualToString:@"reset"]) return [center postNotificationName:AVAudioSessionMediaServicesWereResetNotification object:session];
+    if ([what isEqualToString:@"unplugged"])
+        return [center postNotificationName:AVAudioSessionRouteChangeNotification object:session userInfo:@{AVAudioSessionRouteChangeReasonKey : @(AVAudioSessionRouteChangeReasonOldDeviceUnavailable)}];
+    NSMutableDictionary* began = [@{AVAudioSessionInterruptionTypeKey : @(AVAudioSessionInterruptionTypeBegan)} mutableCopy];
+    if ([what isEqualToString:@"suspended"]) began[wasSuspendedKey()] = @YES;
+    else [_engine pause];  // as the system does
+    [center postNotificationName:AVAudioSessionInterruptionNotification object:session userInfo:began];
 }
 
 // Notifications can arrive on any thread.
@@ -187,10 +233,12 @@
 - (void)interrupted:(NSNotification*)note {
     NSNumber* type = note.userInfo[AVAudioSessionInterruptionTypeKey];
     const BOOL began = type.unsignedIntegerValue == AVAudioSessionInterruptionTypeBegan;
+    // Told after coming back, of the time away; no end follows, and nobody calls.
+    if (began && wasOnlySuspended(note.userInfo)) return;
     [self onMain:^(AudioOutput* output) {
         // The "should resume" hint is for music players. A game that is on the screen always resumes.
         output->_interrupted = began;
-        output->_retries = 0;
+        output->_failures = 0;
         [output update];
         if (began && output->_wanted && output->_onLost) output->_onLost();
     }];
@@ -209,7 +257,7 @@
     [self onMain:^(AudioOutput* output) {
         // A new engine is the surest way to pick up the new hardware format.
         [output dropEngine];
-        output->_retries = 0;
+        output->_failures = 0;
         [output update];
     }];
 }
@@ -219,7 +267,7 @@
         // All audio objects are dead; make new ones.
         [output dropEngine];
         output->_interrupted = NO;
-        output->_retries = 0;
+        output->_failures = 0;
         [output update];
     }];
 }
@@ -239,7 +287,7 @@
     _background = NO;
     // An interruption that ended while the app was away is not always reported.
     _interrupted = NO;
-    _retries = 0;
+    _failures = 0;
     [self update];
 }
 

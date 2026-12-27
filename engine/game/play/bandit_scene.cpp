@@ -111,12 +111,14 @@ bool Bandit::obey(Game& game, const SceneStep& s, float t) {
     case Kind::SayNear: {
         const Entity* to = s.kind == Kind::SayNear && s.distance > 0 ? at(s.entity) : nullptr;
         if (to && length(to->origin - motion_.feet) > s.distance) return false;
-        if (t <= 0 || speakingPriority_ != 1000) {
-            game.voice(s.text, eye(), uint64_t(entity_));
-            speaking_ = float(game.seconds()) + 2, speakingPriority_ = 1000;  // guess: about as long as a short line
+        if (t <= 0 || !telling_) {
+            telling_ = true;
+            // Nothing that he shouts in a fight cuts it short.
+            const float length = game.tell(s.text, eye(), uint64_t(entity_), false, s.speaker);
+            speaking_ = float(game.seconds()) + (length > 0 ? length : 2), speakingPriority_ = 1000;
         }
         if (s.flag && speaking_ > float(game.seconds())) return false;
-        speakingPriority_ = 0;
+        telling_ = false;
         return true;
     }
     case Kind::Loop:

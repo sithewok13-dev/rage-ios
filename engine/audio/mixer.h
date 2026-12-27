@@ -66,6 +66,7 @@ public:
     float limiterGain() const { return shownLimiter_.load(std::memory_order_relaxed); }
     float peak() const { return peak_.load(std::memory_order_relaxed); }  // before limiting, last chunk
     int voicesInUse() const;
+    uint32_t rendered() const { return rendered_.load(std::memory_order_relaxed); }  // chunks so far: whether anybody asks for sound
     bool echoing() const { return shownEcho_.load(std::memory_order_relaxed); }  // it takes time now
 
 private:
@@ -80,6 +81,7 @@ private:
     std::atomic<float> master_{1.0f};
     std::atomic<float> shownLimiter_{1.0f};
     std::atomic<float> peak_{0.0f};
+    std::atomic<uint32_t> rendered_{0};
     std::atomic<bool> shownEcho_{false};
 
     // Audio thread only.

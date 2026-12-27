@@ -77,6 +77,7 @@ void PlaySession::update(float dt, const game::GameInput& input) {
     if (!paused_) {
         game_->update(dt, input);
         sound_->update(dt, *game_);
+        [output_ look];
         if ((sinceDeeds_ += dt) > 3) sinceDeeds_ = 0, saveAppDeeds();
     }
     game_->draw(frame_);

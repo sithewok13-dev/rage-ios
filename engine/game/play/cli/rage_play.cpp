@@ -61,6 +61,7 @@ const char* kUsage =
     "                 and how many pixels differ\n"
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
+    "  --subtitles FILE  what is said, and what the picture shows of it; not together with --wav or --sounds\n"
     "  --sounds FILE  a table of all sounds that were asked for: how often, whether they exist, how long and how loud they were\n"
     "  --echo F       how much of the echo of rooms, 0 to 1 (default 1); with --log and --wav the rooms are named\n"
     "  --effects L    low, medium or high: the switch in the settings\n"
@@ -268,6 +269,8 @@ const char* const kHideoutEnd[] = {"go", "-970,525,1984", "60", "face", "prop_zi
 class Session {
 public:
     std::string gameDir, level, out = ".", wav, table;
+    std::FILE* told = nullptr;
+    std::string lastTold;
     uint32_t width = 960, height = 540;
     GameOptions options;
     float filmEvery = 0, echo = 1;
@@ -523,7 +526,8 @@ public:
             sound->mixer().render(left, right, 800);
             for (int k = 0; k < 800 && !wav.empty(); ++k) samples.push_back(left[k]), samples.push_back(right[k]);
         } else {
-            game->takeSounds();
+            const std::vector<SoundCue> cues = game->takeSounds();
+            if (told) tell(cues);
         }
         if (filmEvery > 0 && game->seconds() >= nextFilm) {
             char name[32];
@@ -531,6 +535,17 @@ public:
             nextFilm = game->seconds() + filmEvery;
             shot(name);
         }
+    }
+
+    // What was said, and what was shown of it. The speaker's name goes in the same line of the picture.
+    void tell(const std::vector<SoundCue>& cues) {
+        for (const SoundCue& c : cues)
+            if (!c.sound.empty() && (c.kind == SoundCue::Kind::Speech || c.kind == SoundCue::Kind::Voice || c.kind == SoundCue::Kind::Announce || c.sound.find("vo/") != std::string::npos))
+                std::fprintf(told, "%.2f\tSAID\t%s\t%s\n", game->seconds(), c.kind == SoundCue::Kind::Speech ? "speech" : c.kind == SoundCue::Kind::Voice ? "voice" : "sound", c.sound.c_str());
+        const HudState h = game->hud();
+        if (h.subtitle == lastTold) return;
+        lastTold = h.subtitle;
+        std::fprintf(told, "%.2f\tSHOWN\t%s\t%s\n", game->seconds(), h.speaker.c_str(), h.subtitle.c_str()), std::fflush(told);
     }
 
     void shot(const std::string& name) { shot(name, nullptr); }
@@ -786,6 +801,7 @@ int main(int argc, char** argv) {
             s.quality = RenderQuality::of(v == "low" ? EffectLevel::Low : v == "medium" ? EffectLevel::Medium : EffectLevel::High);
         } else if (o == "--wav") s.wav = next();
         else if (o == "--sounds") s.table = next();
+        else if (o == "--subtitles") s.told = std::fopen(next(), "w");
         else if (o == "--echo") s.echo = float(std::atof(next()));
         else return std::fputs(kUsage, stderr), 2;
     }

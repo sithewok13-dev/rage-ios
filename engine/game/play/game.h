@@ -467,6 +467,9 @@ public:
     bool watching() const { return film_.running; }  // a cinematic of the level
     void silence(uint64_t owner);  // stops what goes on and on of its sounds
     void voice(const std::string& name, Vec3 at, uint64_t owner);
+    // The same of what one should get to know, with its text while it lasts: seconds, 0 if nobody knows. The text is only
+    // for those near enough, unless it is heard everywhere.
+    float tell(const std::string& name, Vec3 at, uint64_t owner, bool everywhere = false, const std::string& nameKey = {});
     void speak(const std::string& sample, Vec3 at, uint64_t owner);  // one recording; empty: be quiet
     void hush(uint64_t owner);                                       // stops all of its sounds
     void music(const std::string& name, bool loop);                  // instead of what is playing; empty: none

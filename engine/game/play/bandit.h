@@ -301,6 +301,7 @@ private:
     std::map<std::string, float> said_;            // seconds since the level began
     float speaking_ = 0;
     int speakingPriority_ = 0;
+    bool telling_ = false;  // a line of a scene, which goes on
     std::map<std::string, float> damageScales_;
     std::string routine_;   // clip to loop while idle
     std::vector<std::string> entrance_;  // clips that bring it into the level

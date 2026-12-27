@@ -192,11 +192,11 @@ public:
         if (stage_ != Stage::Riding) return films_ ? films_->prompt() : nullptr;
         return skipping_ ? nullptr : own()->ride->letsOut() ? "Get out" : "Skip";
     }
-    std::string subtitle() override { return stage_ == Stage::Riding || date_ > 0 || !films_ ? std::string() : films_->subtitle(); }
+    std::string subtitle(const StringTable& strings) override { return stage_ == Stage::Riding || date_ > 0 || !films_ ? std::string() : films_->subtitle(strings); }
 
     void hud(const Game& g, HudState& h) override {
         if (date_ > 0) h.title.clear(), h.text = dateText_;
-        if (h.subtitle.empty() && !caption_.empty()) h.speaker = speaker_, h.subtitle = caption_;
+        if (h.subtitle.empty() && !caption_.empty()) h.speaker = speaker_, h.subtitle = subtitlePart(caption_, captionLine_, std::max(1.0f, captionLine_.seconds) - said_);
         if (near_ && h.prompt.empty() && !h.film && g.playerAlive()) h.prompt = "Get in";
         if (noHands_) h.weapon.clear(), h.ammo.clear(), h.fists = true, h.weapons = 0;
     }
@@ -288,7 +288,8 @@ private:
         g.speak(line.sample, lengthSq(at - g.playerEye()) < 600 * 600 ? g.view().eye : at, kLineSound);
         caption_ = g.assets().strings.get(line.textKey), speaker_ = g.assets().strings.get(who);
         if (caption_ == line.textKey) caption_.clear();  // some are only sounds
-        return said_ = std::max(1.0f, line.seconds);
+        captionLine_ = std::move(line);
+        return said_ = std::max(1.0f, captionLine_.seconds);
     }
 
     // ---- The vehicles.
@@ -429,6 +430,7 @@ private:
     float date_ = 0, fadeIn_ = 0;
     EntityId dateEntity_ = kNoEntity;
     std::string dateText_, caption_, speaker_;
+    VoiceLine captionLine_;
     float said_ = 0, shown_ = 0;
     bool released_ = false, held_ = false, useHeld_ = false;
 

@@ -40,7 +40,7 @@ public:
     virtual bool handsDown() { return false; }  // the player's hands are out of sight, and of use
     // While it has the picture: what the use button would do, and the key of what is being said. Null and empty: nothing.
     virtual const char* prompt() { return nullptr; }
-    virtual std::string subtitle() { return {}; }
+    virtual std::string subtitle(const StringTable&) { return {}; }  // as much of it as goes with what is said now
 
     // What of it can be hit now. Asked for in every step, after step(); the pointers have to last until the next.
     virtual void targets(Game&, std::vector<Target*>&) {}
