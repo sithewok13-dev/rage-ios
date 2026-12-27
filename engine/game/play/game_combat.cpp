@@ -19,6 +19,13 @@ constexpr float kFistsRest = 3;          // seconds without need until bare fist
 constexpr float kRestLower = 0.4f;
 constexpr float kKickShare = 0.5f;       // of the kick that the data has: the view is held with thumbs. Guess
 constexpr const char* kPistol = "weapon/pistol";
+// The data say how hard a shot or a blast throws a dead body, not how heavy that is. Guess, by eye
+constexpr float kBodyWeight = 16;
+
+float throwOf(DeclLibrary& decls, const std::string& name) {
+    const Field* d = name.empty() ? nullptr : decls.find("damage", name);
+    return d ? clampf(float(d->number("edit.ragdollImpulseMag")), 0, 40000) / kBodyWeight : 0;
+}
 constexpr const char* kBandages = "inventory/health/bandages";
 constexpr const char* kFists = "weapon/fists";
 constexpr const char* kHandsModel = "player/fp_hands.md6";
@@ -565,7 +572,7 @@ void Game::hit() {
         who->hitBy(eye, eye + d * (w.blow.reach + 40), body);
         const Vec3 at = body.box ? lerp(eye, eye + d * (w.blow.reach + 40), body.fraction) : who->chest();
         sound(w.blow.hitSound, at);
-        strikeBody(*who, body.box, w.blow.damage, at, d, world_->player(), w.blow.harm);
+        strikeBody(*who, body.box, w.blow.damage, at, d, world_->player(), w.blow.harm, w.blow.damageDecl);
         spatter(w.blow.damageDecl, w.blow.damage, length(at - eye));
         return;
     }
@@ -763,7 +770,7 @@ Vec3 Game::fireRays(const WeaponDef& w, Vec3 eye, Vec3 dir, float spread) {
     for (const Wound& o : wounds) {
         const float scale = o.who->damageScale(o.box);
         sound("projectile/impacts/bullet/flesh_01", o.at);
-        strikeBody(*o.who, o.box, scale > 0 ? o.damage / scale : 0, o.at, dir, world_->player(), w.harm);
+        strikeBody(*o.who, o.box, scale > 0 ? o.damage / scale : 0, o.at, dir, world_->player(), w.harm, w.damageDecl);
         spatter(w.damageDecl, o.damage, length(o.at - eye));
     }
     return first;
@@ -888,7 +895,7 @@ void Game::spatter(const std::string& how, float damage, float distance) {
     senses_.splash(how, damage > 80 ? Senses::Splash::Large : damage > 30 ? Senses::Splash::Medium : Senses::Splash::Small, distance);
 }
 
-void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by, uint32_t kinds) {
+void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by, uint32_t kinds, const std::string& decl) {
     // Nothing that the player does hurts a friend, but whoever is only at peace with him is another matter; nor do those on
     // one side hurt each other.
     if (by == world_->player() && !who.quarry()) return;
@@ -911,6 +918,8 @@ void Game::strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, V
     who.turnOn(*this, by);
     who.hurt(*this, where, by == world_->player() ? playerEye() : at - direction * 100);
     world_->damage(who.entity(), damage, by);
+    if (const Entity* e = world_->get(who.entity()); alive && e && e->actor && e->actor->dead && !decl.empty())
+        who.throwBody(normalize(direction + Vec3{0, 0, (kinds & kHarmExplosion) ? 0.5f : 0.0f}, {0, 0, 1}) * throwOf(*assets_.decls, decl));
     if (const Entity* e = world_->get(who.entity()); alive && e && e->actor && e->actor->dead) slain(who, where, by, unaware);
     harmKinds_ = kHarmHealth;
     if (const Entity* e = world_->get(who.entity()); tears_ && !who.dead() && e && e->actor && e->actor->dead) {
@@ -966,8 +975,14 @@ void Game::explode(const ProjectileDef& def, Vec3 at, EntityId by) {
     for (size_t i = 0; all && i < bandits_.size(); ++i) {
         Bandit& b = *bandits_[i];
         const Entity* e = world_->get(b.entity());
-        if (!e || !e->present() || b.dead()) continue;
-        if (const float s = share(b.chest()); s > 0) strikeBody(b, nullptr, (def.blastHarm & kHarmHealth) ? def.blast * s : 0, b.chest(), normalize(b.chest() - at, {0, 0, 1}), by, def.blastHarm);
+        if (!e || !e->present()) continue;
+        if (b.dead()) {
+            // Whom the shot itself killed a moment ago as well.
+            if (!b.gone())
+                if (const float s = share(b.chest()); s > 0) b.throwBody(normalize(b.chest() - at + Vec3{0, 0, 20}, {0, 0, 1}) * (s * throwOf(*assets_.decls, def.blastDecl)));
+            continue;
+        }
+        if (const float s = share(b.chest()); s > 0) strikeBody(b, nullptr, (def.blastHarm & kHarmHealth) ? def.blast * s : 0, b.chest(), normalize(b.chest() - at, {0, 0, 1}), by, def.blastHarm, def.blastDecl);
     }
     // From here on nothing is left of `def` if it belonged to one that is gone.
     const std::vector<Target*> machines = by == world_->player() ? targets_ : std::vector<Target*>();

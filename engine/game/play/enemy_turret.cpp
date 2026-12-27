@@ -349,7 +349,7 @@ private:
         Bandit* who = g.bodyOn(from, stop, body, kNoEntity);
         const Vec3 met = lerp(from, stop, who ? body.fraction : 1);
         g.tracer(from, met);
-        if (who) g.strikeBody(*who, body.box, weapon_.damage * damageAt(weapon_, length(met - from)), met, dir, id_, weapon_.harm);
+        if (who) g.strikeBody(*who, body.box, weapon_.damage * damageAt(weapon_, length(met - from)), met, dir, id_, weapon_.harm, weapon_.damageDecl);
         else if (wall) g.impact(hit);
     }
 

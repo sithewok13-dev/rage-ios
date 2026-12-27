@@ -122,6 +122,8 @@ public:
     // Behind cover and not leaning out.
     bool hiding() const { return state_ == State::Cover && (act_ == Act::Hide || act_ == Act::Reload); }
     bool gone() const { return gone_; }  // the body went away
+    // Only for one that has died, even if it does not know yet: by what killed it or strikes it now. Too little to lift it does nothing.
+    void throwBody(Vec3 velocity);
     const Ragdoll& ragdoll() const { return doll_; }
     // The place it is in or on its way to; null if none.
     const Vec3* coverSpot() const { return state_ == State::Cover ? &spot_ : nullptr; }
@@ -430,6 +432,7 @@ private:
 
     // A dead body.
     Ragdoll doll_;
+    Vec3 thrownBy_;  // when it falls
     int fallWait_ = 0;
     float airborne_ = 0, dead_ = 0;
     bool gone_ = false;

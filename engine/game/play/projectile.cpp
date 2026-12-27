@@ -217,7 +217,7 @@ bool Projectile::stepWingstick(Game& game, float dt) {
         const Vec3 at = lerp(at_, end, body.fraction);
         if (!def_.fleshSound.empty()) game.sound(def_.fleshSound, at);
         const Means means(game, thrower_ == game.world().player() ? def_.name : "");
-        game.strikeBody(*who, body.box, def_.damage, at, dir, thrower_, def_.harm);
+        game.strikeBody(*who, body.box, def_.damage, at, dir, thrower_, def_.harm, def_.damageDecl);
         target_ = kNoEntity;
         victims_.push_back(struck_);
         if (int(victims_.size()) < def_.victims) {
@@ -415,7 +415,7 @@ bool Projectile::stepDart(Game& game, float dt) {
             if (who && def_.controls && game.control(*who)) return gone(game);
             game.sound(def_.fleshSound, at);
             const Means means(game, thrower_ == game.world().player() ? def_.name : "");
-            if (who) game.strikeBody(*who, body.box, def_.damage, at, dir, thrower_, def_.harm);
+            if (who) game.strikeBody(*who, body.box, def_.damage, at, dir, thrower_, def_.harm, def_.damageDecl);
             else game.strikeTarget(*what, {def_.damage, def_.harm}, at, dir, thrower_);
             if (blasts && def_.delayed) return stick(game, at, in), true;
             if (blasts) game.explode(def_, at - dir * 8, thrower_);
