@@ -194,7 +194,7 @@ protected:
     std::string nothing(const std::string& tab) const override {
         return tab == "sell" ? "You have nothing that " + (name_.empty() ? "the shop" : name_) + " would buy." : (name_.empty() ? "The shop" : name_) + " has nothing to sell now.";
     }
-    static std::string price(const Offer& o) { return o.money == kCertificates ? std::to_string(o.cost) + (o.cost == 1 ? " certificate" : " certificates") : dollars(o.cost); }
+    static std::string price(const Offer& o) { return o.cost == 0 ? "free" : o.money == kCertificates ? std::to_string(o.cost) + (o.cost == 1 ? " certificate" : " certificates") : dollars(o.cost); }
 
     std::vector<Line> lines(const std::string& tab) override {
         const bool buy = tab == "buy";
@@ -234,10 +234,10 @@ protected:
         if (!o->goods.once) a.facts.push_back({"You have", std::to_string(o->have) + (o->goods.most < 9999 ? " of " + std::to_string(o->goods.most) : ""), Tone::Plain, ""});
         const std::string for_ = (o->count > 1 ? std::to_string(o->count) + " for " : "for ") + price(*o);
         if (tab == "buy") {
-            if (o->state == State::Owned) a.note = "You have it already";
+            if (o->state == State::Owned) a.note = o->cost == 0 && o->money == kCertificates ? "You have it. The garage puts it on" : "You have it already";
             else if (o->state == State::Full) a.note = "You cannot carry more";
             else if (o->state == State::TooDear) a.note = o->money == kCertificates ? "Win more certificates in races" : "Not enough money";
-            a.actions.push_back({"buy", "Buy " + for_, "A", o->state == State::Ok});
+            a.actions.push_back({"buy", (o->cost == 0 ? "Take it" : "Buy " + for_), "A", o->state == State::Ok});
         } else {
             a.actions.push_back({"sell", "Sell " + for_, "A", true});
             if (o->have > o->count) a.actions.push_back({"all", "Sell all", "X", true});

@@ -88,7 +88,7 @@ public:
         for (const char* key : {"inventory/keys/dunebuster", "inventory/keys/cuprino", "inventory/keys/monarch"})
             if (story.count(key) > 0) keys_.push_back(key);
         tab_ = garage_.car();
-        if (std::find(keys_.begin(), keys_.end(), tab_) == keys_.end()) tab_ = keys_.empty() ? "" : keys_[0];
+        if (std::find(keys_.begin(), keys_.end(), tab_) == keys_.end()) tab_ = keys_.empty() ? "" : keys_.back();  // the best, as if he had not been here
     }
 
 protected:

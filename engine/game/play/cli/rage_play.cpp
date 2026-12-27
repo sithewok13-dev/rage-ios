@@ -137,6 +137,7 @@ const char* kUsage =
     "  send VEHICLE                it comes now\n"
     "  gang SECONDS                after every vehicle that comes, the nearest first\n"
     "  chase VEHICLE SECONDS       drive after it and shoot, until it is a wreck\n"
+    "  ram VEHICLE SECONDS         the same without shooting\n"
     "  gun on|off                  the trigger, while driving\n"
     "  gunnext | repair            the vehicle's next weapon; mend it\n"
     "  memory NAME                 what is in use now, and how many things there are\n"
@@ -1320,7 +1321,7 @@ int main(int argc, char** argv) {
                 const int got = have(row.id) - had, dollars = before.first - now.first, certificates = before.second - now.second;
                 std::printf("  buys %-60s %4d for %d and %d, %s%s\n", row.id.c_str(), got, dollars, certificates, row.side.c_str(), can ? "" : " (off)");
                 if (row.text.empty() || row.picture.empty()) fail("trade " + row.id + ": no name or picture");
-                if (can && (got <= 0 || (dollars > 0) == (certificates > 0))) fail("trade " + row.id + ": bought for nothing, or got nothing");
+                if (can && (got <= 0 || (row.side == "free" ? dollars || certificates : (dollars > 0) == (certificates > 0)))) fail("trade " + row.id + ": bought for nothing, or got nothing");
                 if (can && got > 0 && certificates == 0) cost[row.id] = double(dollars) / got;
             }
             for (const Widget& row : rows("sell")) {
@@ -1970,7 +1971,7 @@ int main(int argc, char** argv) {
             if (s.game->inventory().count(item) != had - 1) fail(c + " " + item);
         } else if (c == "gunnext" || c == "repair") {
             press(c == "repair" ? &GameInput::heal : &GameInput::nextWeapon);
-        } else if (c == "foes" || c == "gang" || c == "send" || c == "chase" || c == "shotcar") {
+        } else if (c == "foes" || c == "gang" || c == "send" || c == "chase" || c == "ram" || c == "shotcar") {
             CarCombat* cars = CarCombat::of(*s.game);
             if (!cars) {
                 fail(c);
@@ -2031,11 +2032,11 @@ int main(int argc, char** argv) {
                     s.step(in);
                 }
                 std::printf("%8.2f  hunted for %.0f s, %d beaten, the own vehicle %.0f\n", s.game->seconds(), s.game->seconds() - begun, beaten, double(s.game->hud().vehicleHealth));
-            } else if (c == "chase") {
+            } else if (c == "chase" || c == "ram") {
                 const std::string name = word();
                 const double begun = s.game->seconds(), end = begun + double(number(30));
                 if (!s.game->driving() || !foe(name, f)) {
-                    fail("chase " + name);
+                    fail(c + " " + name);
                     continue;
                 }
                 Thumb thumb(clumsy, s.options.seed);
@@ -2047,7 +2048,7 @@ int main(int argc, char** argv) {
                     way[0].position = f.at;
                     thumb.drive(v, way, false, d);
                     GameInput in;
-                    in.right = thumb.stick().x, in.forward = thumb.stick().y, in.fire = true;
+                    in.right = thumb.stick().x, in.forward = thumb.stick().y, in.fire = c == "chase";
                     stuck = v.stuck() ? stuck + 1.0 / kTicksPerSecond : 0;
                     if (stuck > 3) in.recover = true, stuck = 0;
                     s.step(in);
