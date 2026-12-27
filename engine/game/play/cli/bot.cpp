@@ -393,7 +393,8 @@ void Bot::duck(GameInput& in, Vec3 to) const {
     const Vec3 feet = game_.playerFeet();
     Vec3 d = to - feet;
     d.z = 0;
-    if (length(d) < 1 || game_.climbing()) return;
+    // Nor where it goes up something that one has to jump onto.
+    if (length(d) < 1 || game_.climbing() || to.z - feet.z > 22) return;
     d = d * (1 / length(d));
     const auto shut = [&](Vec3 a, Vec3 b) {
         TraceHit hit;
