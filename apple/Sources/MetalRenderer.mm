@@ -830,7 +830,12 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
     g.draws.cull(viewProjection_, cam.eye, visible_, kMinDrawSize);
     static const DynamicFrame nothing;
     g.dynamic.cull(dynamic ? *dynamic : nothing, viewProjection_, cam.eye);
-    g.walls.leaveOut(viewProjection_, cam.eye, cam.nearPlane, g.draws, visible_, g.dynamic);
+    stats_.behindWalls = 0;
+    if (skipBehindWalls_) {
+        const CFTimeInterval from = CACurrentMediaTime();
+        if (g.walls.leaveOut(viewProjection_, cam.eye, cam.nearPlane, g.draws, visible_, g.dynamic)) wallTimes_.add((CACurrentMediaTime() - from) * 1000);
+        stats_.behindWalls = g.walls.leftOut();
+    }
     mergeBlended(g.draws, visible_, &g.dynamic, cam.eye, blended_);
 
     // Static instances first, in the order of visible_, then all dynamic ones.

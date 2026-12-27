@@ -17,8 +17,8 @@ public:
     void build(const Scene& scene, const DrawList& list, float leastArea = 0.5f, size_t most = 600000, unsigned threads = 4);
 
     // Takes out of both lists what cannot be seen. That is not tried where there is little to draw, and not all the
-    // time where it has saved little.
-    void leaveOut(const Mat4& viewProjection, Vec3 eye, float nearPlane, const DrawList& list, VisibleSet& still, DynamicDraws& moving);
+    // time where it has saved little; false then.
+    bool leaveOut(const Mat4& viewProjection, Vec3 eye, float nearPlane, const DrawList& list, VisibleSet& still, DynamicDraws& moving);
 
     void wake() { pause_ = 0; }  // for pictures that do not follow each other: the next one is tried in any case
 
@@ -28,6 +28,7 @@ public:
 
     size_t triangles() const { return triangles_.size(); }
     size_t bytes() const { return vertices_.capacity() * sizeof(Vec3) + triangles_.capacity() * sizeof(Triangle) + groups_.capacity() * sizeof(Group); }
+    size_t leftOut() const { return leftOut_; }  // draws, by the last leaveOut()
     size_t drawn() const { return drawn_; }  // triangles, in the last picture
 
 private:
@@ -62,7 +63,7 @@ private:
     std::vector<float> nearness_, least_;  // 1 / distance of every pixel, and the least of every kTile x kTile
     Mat4 viewProjection_;
     float near_ = 1;
-    size_t drawn_ = 0;
+    size_t drawn_ = 0, leftOut_ = 0;
     int pause_ = 0;
     // Only for the time of a call.
     std::vector<Corner> corners_;

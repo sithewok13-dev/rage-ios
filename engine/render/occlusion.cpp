@@ -289,10 +289,11 @@ bool Occluders::hidden(const Aabb& b) const {
     return true;
 }
 
-void Occluders::leaveOut(const Mat4& viewProjection, Vec3 eye, float nearPlane, const DrawList& list, VisibleSet& still, DynamicDraws& moving) {
+bool Occluders::leaveOut(const Mat4& viewProjection, Vec3 eye, float nearPlane, const DrawList& list, VisibleSet& still, DynamicDraws& moving) {
     const auto count = [&] { return still.solid.size() + still.blended.size() + moving.solid.size() + moving.blended.size(); };
     const size_t all = count();
-    if (groups_.empty() || all < kLeastDraws || (pause_ > 0 && pause_--)) return;
+    leftOut_ = 0;
+    if (groups_.empty() || all < kLeastDraws || (pause_ > 0 && pause_--)) return false;
     draw(viewProjection, eye, nearPlane);
     const auto behind = [&](uint32_t i) { return hidden(list.items()[i].bounds); };
     for (std::vector<uint32_t>* of : {&still.solid, &still.blended}) of->erase(std::remove_if(of->begin(), of->end(), behind), of->end());
@@ -304,7 +305,9 @@ void Occluders::leaveOut(const Mat4& viewProjection, Vec3 eye, float nearPlane, 
         return known == 2;
     };
     for (std::vector<DynamicDraw>* of : {&moving.solid, &moving.blended}) of->erase(std::remove_if(of->begin(), of->end(), gone), of->end());
+    leftOut_ = all - count();
     if (count() * 10 > all * 7) pause_ = kPause;
+    return true;
 }
 
 }  // namespace rage

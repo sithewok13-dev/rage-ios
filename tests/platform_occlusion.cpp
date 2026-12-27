@@ -5,6 +5,7 @@
 
 #include "engine/render/occlusion.h"
 #include "engine/render/preview/software_renderer.h"
+#include "engine/render/wall_switch.h"
 #include "tests/check.h"
 
 using namespace rage;
@@ -215,4 +216,30 @@ TEST(leaving_out_what_walls_hide_changes_no_picture) {
         }
     }
     CHECK(after < before * 3 / 4);
+}
+
+TEST(the_quicker_way_with_walls_is_found_by_trying) {
+    const auto run = [](WallSwitch& w, float with, float without, float gpu, int frames) {
+        int on = 0;
+        for (int i = 0; i < frames; ++i) on += w.on(), w.add(w.on() ? with : without, gpu, 1 / 60.0f);
+        return on;
+    };
+    WallSwitch w;
+    CHECK(run(w, 10, 5, 10, 600) == 600);  // in time: nothing is tried
+    CHECK(run(w, 20, 17, 25, 600) == 600);  // the GPU is late as well
+    WallSwitch dear, cheap;
+    run(dear, 20, 17, 5, 240);
+    CHECK(!dear.trying() && !dear.on());
+    run(cheap, 20, 24, 5, 240);
+    CHECK(!cheap.trying() && cheap.on());
+    run(dear, 20, 17, 25, 60);  // now the GPU needs it
+    CHECK(dear.on());
+    // Later it is looked at again.
+    WallSwitch later;
+    run(later, 20, 17, 5, 240);
+    CHECK(!later.on());
+    run(later, 10, 9, 5, 1500);
+    CHECK(later.on());
+    later.add(NAN, NAN, NAN), later.add(20, NAN, 1);
+    CHECK(later.on());
 }
