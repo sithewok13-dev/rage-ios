@@ -7,8 +7,9 @@
 //   * One pool per page format: an array of square textures of tilesPerSide x tilesPerSide tiles.
 //   * One page table per virtual texture: an entry per page and level saying where that page is, or
 //     the nearest coarser one that is loaded.
-// Each frame call setView(), then take() and copy what it returns before drawing. Reading, decoding and
-// choosing happen on the streamer's own threads.
+// Each frame call setView(), then take() and copy what it returns before drawing. Reading and decoding happen on
+// `threads` threads, choosing on another one. That goes on while the viewer moves, and the others never wait for it:
+// they follow the plan before until the new one is there.
 #pragma once
 #include <condition_variable>
 #include <deque>
@@ -16,6 +17,7 @@
 #include <mutex>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "engine/render/draw_list.h"
@@ -52,6 +54,21 @@ struct PageKey {
     static uint32_t y(uint64_t k) { return uint32_t(k >> 14 & 0x3fff); }
     // The next coarser page. Not for the coarsest level.
     static uint64_t parent(uint64_t k) { return pack(texture(k), level(k) + 1, x(k) / 2, y(k) / 2); }
+};
+
+// A set of pages; much faster than the library's.
+class PageSet {
+public:
+    explicit PageSet(size_t expected = 0);
+    bool insert(uint64_t key);  // false if it was there
+    bool has(uint64_t key) const;
+    size_t size() const { return size_; }
+
+private:
+    static constexpr uint64_t kFree = ~uint64_t(0);
+    size_t place(uint64_t key) const;
+    std::vector<uint64_t> keys_;  // a power of two of them
+    size_t size_ = 0;
 };
 
 // Which pages a scene uses, and which of them a view needs.
@@ -159,7 +176,11 @@ public:
     struct Stats {
         size_t pagesInUse = 0;    // in the scene, all levels
         size_t wanted = 0;        // by the current view, limited to the pool
-        size_t loaded = 0, waiting = 0;
+        size_t loaded = 0;
+        size_t waiting = 0;       // of `wanted`, still to be read or taken, also far away and behind the viewer
+        size_t missing = 0;       // of those, on screen as far as addFeedback() told, when the plan was made
+        size_t plans = 0;
+        float planMs = 0;         // for the last one
         size_t read = 0, failed = 0;  // since the start
         size_t capacity = 0;
         float sharpness = 1;      // screen pixels per texel that the pool can sustain in view; 1 is full detail
@@ -174,39 +195,39 @@ private:
         uint32_t pool = 0;
         std::vector<std::vector<uint32_t>> table;
     };
-    struct Page {
-        uint32_t slot = kNone;
-        uint32_t seen = 0;  // number of the last report that had it, from 1
-        bool wanted = false, urgent = false, busy = false, failed = false;
-    };
     struct Slots {
         std::vector<uint64_t> page;       // by slot; kNoKey: free
-        std::vector<uint32_t> available;  // slots to use next, last first; free or no longer wanted
+        // Slots to use next, last first; free or no longer wanted when the plan was made. Look before using one.
+        std::vector<uint32_t> available;
     };
     static constexpr uint64_t kNoKey = ~uint64_t(0);
 
-    void work();
+    void read();
+    void choose();
     void plan(std::unique_lock<std::mutex>& lock);
     void setEntry(uint64_t page, uint32_t slot, std::vector<TableChange>& changes);  // kNone: not there
     void fill(VirtualTexture& t, uint32_t level, uint32_t x, uint32_t y, uint32_t entry, uint32_t& finest);
-    bool idle() const { return !planWanted_ && !planning_ && queue_.empty() && !busy_ && finished_.empty(); }
+    bool idle() const { return !planWanted_ && !planning_ && queue_.empty() && busy_.empty(); }
 
     PagePlan plan_;
     std::vector<VirtualTexture> textures_;
     std::vector<PagePool> pools_;
     mutable std::mutex mutex_;
-    std::condition_variable wake_, ready_;
-    std::unordered_map<uint64_t, Page> pages_;  // those that anything is known about
-    uint32_t report_ = 0;
+    std::condition_variable wake_, planner_, ready_;
+    std::unordered_map<uint64_t, uint32_t> slotOf_;  // of the pages that are loaded
+    PageSet wanted_, onScreen_, failed_;             // by the last plan, but for the third
+    std::unordered_set<uint64_t> busy_;              // being read, or read and not taken yet
+    std::vector<std::vector<uint64_t>> reports_;     // from addFeedback(), for the next plan
+    std::unordered_map<uint64_t, uint32_t> seen_;    // number of the last report that had it; only for plan()
+    uint32_t report_ = 0;                            // likewise
     std::vector<Slots> slots_;     // by pool
-    std::vector<uint64_t> queue_;  // pages to read, most important last
+    std::vector<uint64_t> queue_;  // pages to read, most important last; some may have been read since
     struct Finished {
         uint64_t page;
         Texture tile, shine;
     };
     std::deque<Finished> finished_;
-    size_t busy_ = 0;
-    bool stop_ = false, planWanted_ = false, planning_ = false;
+    bool stop_ = false, planWanted_ = false, planning_ = false, hurry_ = false;
     View view_, planned_;
     std::vector<PagePlan::Dynamic> dynamic_, plannedDynamic_;
     bool haveView_ = false;

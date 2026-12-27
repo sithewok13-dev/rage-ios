@@ -1678,6 +1678,7 @@ static NSString* onePassVersion() {
         runlog::line("Letting go of \"%s\" first, %zu MB free", _level->name.c_str(), left / kMegabyte);
         _level.reset();
     }
+    const size_t before = _level && _level->gpu ? _level->gpu->bytes : 0;
     const BOOL effects = _effects, onGlass = _onGlass;
     const game::CarWishes wishes = campaign ? campaign->carWishes() : game::CarWishes();
     BOOL builtIn = !entry;
@@ -1706,7 +1707,8 @@ static NSString* onePassVersion() {
                 ok = validate(scene, &error);
             } else {
                 LoadOptions options;
-                options.memoryBudget = [Diagnostics bytesFree] / 2;
+                // What the level before still holds is free again soon.
+                options.memoryBudget = ([Diagnostics bytesFree] + before) / 2;
                 options.blockFormats = renderer->blockFormats();
                 std::string phase;
                 options.progress = [tell, phase](float f, const char* what) mutable {
@@ -2279,12 +2281,12 @@ static NSString* onePassVersion() {
     const FrameTimes::Result cpu = _cpuTimes.take(), gpu = _renderer->takeGpuTimes(), walls = _renderer->takeWallTimes();
     const bool chosen = _settings.pictureScale() > 0;
     runlog::line("%s: %.0f of %ld fps, worst frame %.0f ms, cpu %.1f to %.0f ms, gpu %.1f to %.0f ms, picture %.0f%%%s, effects %.0f%%%s, glare %s, reflections %s, lights on walls %s, heat %s, "
-                 "walls %s %.1f to %.0f ms in %zu of %.0f pictures, %zu draws left out, %zu draws, %zuk triangles, %zu sprites, pages %zu + %zu waiting, %zu MB used, %zu free, at %.0f %.0f %.0f",
+                 "walls %s %.1f to %.0f ms in %zu of %.0f pictures, %zu draws left out, %zu draws, %zuk triangles, %zu sprites, pages %zu + %zu waiting, %zu of them in view, in %zu MB, %.1f pixels for each texel or better, %zu MB used, %zu free, at %.0f %.0f %.0f",
                  _level ? _level->name.c_str() : "-", _logFrames / (now - _logTime), long(_view.preferredFramesPerSecond), _logWorst, cpu.mean, cpu.worst,
                  gpu.mean, gpu.worst, double([self pictureScale]) * 100, chosen ? " as set" : "", double(chosen ? 1 : _resolution.effectShare()) * 100,
                  _settings.places ? "" : " without places", s.glare ? "on" : "off", s.reflections ? "on" : "off", s.thrown ? "on" : "off", heatName(),
                  _settings.walls == app::Walls::Automatic ? _walls.trying() ? "on trial" : _walls.on() ? "on" : "off" : _settings.walls == app::Walls::On ? "on as set" : "off as set",
-                 walls.mean, walls.worst, walls.count, _logFrames, s.behindWalls, s.drawCalls, s.triangles / 1000, s.sprites, s.pagesLoaded, s.pagesWaiting, [Diagnostics bytesInUse] / kMegabyte, [Diagnostics bytesFree] / kMegabyte, double(f.x),
+                 walls.mean, walls.worst, walls.count, _logFrames, s.behindWalls, s.drawCalls, s.triangles / 1000, s.sprites, s.pagesLoaded, s.pagesWaiting, s.pagesMissing, s.poolBytes / kMegabyte, double(s.sharpness), [Diagnostics bytesInUse] / kMegabyte, [Diagnostics bytesFree] / kMegabyte, double(f.x),
                  double(f.y), double(f.z));
     _logTime = now, _logWorst = _logFrames = 0;
 }

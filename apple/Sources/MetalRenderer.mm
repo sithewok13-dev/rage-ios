@@ -17,7 +17,7 @@ constexpr MTLStorageMode kOnlyInTiles = MTLStorageModeMemoryless;
 #endif
 
 
-constexpr size_t kPagesPerFrame = 24;
+constexpr size_t kPagesPerFrame = 48;      // some 0.5 MB; with fewer the readers wait for the picture
 constexpr size_t kFirstPages = 1536;       // read before the level is shown
 constexpr uint32_t kFeedbackEvery = 6;     // frames
 constexpr NSUInteger kFeedbackScale = 8;   // of the picture's size
@@ -219,8 +219,10 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
             e = nil;
             r->fadePipelines_[0] = special(fadeVertex, @"fadeFragment", MTLBlendFactorOne);
             r->glowPipelines_[0] = special(spriteVertex, @"glowFragment", MTLBlendFactorOne);
-            if (!r->fadePipelines_[0] || !r->glowPipelines_[0]) r->onePassFailure_ = describe(e, "the pipelines cannot be made");
             r->thrownPipelines_[0] = special(thrownVertex, @"thrownFragment", MTLBlendFactorDestinationColor);
+            // Lights on walls are no reason for two passes if they cannot be drawn in those either.
+            if (!r->fadePipelines_[0] || !r->glowPipelines_[0] || (r->thrownPipelines_[1] && !r->thrownPipelines_[0]))
+                r->onePassFailure_ = describe(e, "the pipelines cannot be made");
         }
     } else if (passes == Passes::TestFail) {
         // Something that can be drawn in one pass anywhere.
@@ -789,7 +791,8 @@ void MetalRenderer::streamPages(id<MTLCommandBuffer> cmd, GpuScene& g, const Dyn
     bool lost = g.pagesLost.exchange(false);
     if (std::any_of(g.pagePools.begin(), g.pagePools.end(), [](id<MTLTexture> t) { return t == nil; }) && ++g.poolWait % 60 == 0) lost |= fillPools(g);
     if (lost) g.streamer->forget();
-    g.streamer->take(kPagesPerFrame, uploads_, tableChanges_);
+    // Reflections are the first to go when the phone gets warm or falls behind: then this goes slower as well.
+    g.streamer->take(quality_.reflections ? kPagesPerFrame : kPagesPerFrame / 2, uploads_, tableChanges_);
     if (lost) g.streamer->allTables(tableChanges_);
     if (uploads_.empty() && tableChanges_.empty()) return;
     id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
@@ -1169,7 +1172,7 @@ void MetalRenderer::encodeScene(id<MTLCommandBuffer> cmd, MTLRenderPassDescripto
         for (id<MTLTexture> t : *pools) stats_.poolBytes += t.allocatedSize;
     if (g.streamer) {
         const PageStreamer::Stats s = g.streamer->stats();
-        stats_.pagesLoaded = s.loaded, stats_.pagesWaiting = s.waiting;
+        stats_.pagesLoaded = s.loaded, stats_.pagesWaiting = s.waiting, stats_.pagesMissing = s.missing, stats_.sharpness = s.sharpness;
     }
     if (!slot.instances || !slot.joints) return [[cmd renderCommandEncoderWithDescriptor:target] endEncoding];
 

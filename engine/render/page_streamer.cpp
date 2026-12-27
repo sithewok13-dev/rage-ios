@@ -1,6 +1,7 @@
 #include "engine/render/page_streamer.h"
 
 #include <algorithm>
+#include <chrono>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -9,7 +10,8 @@
 namespace rage {
 namespace {
 
-constexpr size_t kMaxFinished = 48;       // decoded pages waiting for take()
+constexpr size_t kMaxFinished = 64;       // pages being read or waiting for take()
+constexpr std::chrono::milliseconds kPlanEvery{100};
 constexpr float kLoadedLoad = 2;          // how much more pages count that are there already: one level
 constexpr float kOutOfView = 0.25f;       // how much less pages behind the viewer count: two levels
 constexpr float kWiderView = 1.5f;        // but what is just outside the picture counts in full
@@ -99,6 +101,33 @@ size_t PagePool::bytes() const {
     for (uint32_t l = 0; l < mips && shines; ++l)
         n += mipByteSize(shineFormat, tilesPerSide * pageSize / kShinePart >> l, tilesPerSide * pageSize / kShinePart >> l) * layers;
     return n;
+}
+
+PageSet::PageSet(size_t expected) {
+    size_t n = 16;
+    while (n < expected * 2) n *= 2;
+    keys_.assign(n, kFree);
+}
+
+size_t PageSet::place(uint64_t key) const {
+    size_t i = size_t((key * 0x9e3779b97f4a7c15u) >> 32) & (keys_.size() - 1);
+    while (keys_[i] != kFree && keys_[i] != key) i = (i + 1) & (keys_.size() - 1);
+    return i;
+}
+
+bool PageSet::has(uint64_t key) const { return keys_[place(key)] == key; }
+
+bool PageSet::insert(uint64_t key) {
+    const size_t i = place(key);
+    if (keys_[i] == key) return false;
+    keys_[i] = key;
+    if (++size_ * 2 > keys_.size()) {
+        PageSet more(keys_.size());
+        for (uint64_t k : keys_)
+            if (k != kFree) more.insert(k);
+        std::swap(*this, more);
+    }
+    return true;
 }
 
 // ---- PagePlan -----------------------------------------------------------------------------------
@@ -347,7 +376,10 @@ PageStreamer::PageStreamer(const Scene& s, size_t poolBytes, unsigned threads) {
     stats_.pagesInUse = pages;
     stats_.bookkeepingBytes += plan_.bytes();
     if (pages)
-        for (unsigned i = 0; i < std::max(1u, threads); ++i) threads_.emplace_back([this] { work(); });
+        {
+        threads_.emplace_back([this] { choose(); });
+        for (unsigned i = 0; i < std::max(1u, threads); ++i) threads_.emplace_back([this] { read(); });
+    }
 }
 
 PageStreamer::~PageStreamer() {
@@ -356,6 +388,7 @@ PageStreamer::~PageStreamer() {
         stop_ = true;
     }
     wake_.notify_all();
+    planner_.notify_all();
     ready_.notify_all();
     for (std::thread& t : threads_) t.join();
 }
@@ -376,141 +409,168 @@ void PageStreamer::setView(const View& v, const std::vector<PagePlan::Dynamic>& 
                       std::fabs(dynamic[i].distance - plannedDynamic_[i].distance) > std::max(moveStep_, 0.25f * plannedDynamic_[i].distance);
     }
     if (!changed) return;
+    const bool far = !haveView_ || lengthSq(v.eye - planned_.eye) > 400 * moveStep_ * moveStep_;
     planned_ = v, plannedDynamic_ = dynamic, haveView_ = true;
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        // After a jump there is nothing to follow: at once.
+        hurry_ |= far;
         view_ = v, dynamic_ = dynamic;
         planWanted_ = true;
     }
-    wake_.notify_one();
+    planner_.notify_one();
 }
 
 void PageStreamer::addFeedback(const std::vector<Seen>& pages) {
     if (threads_.empty()) return;
+    std::vector<uint64_t> keys;
+    keys.reserve(pages.size());
+    for (const Seen& s : pages) {
+        if (s.texture >= textures_.size() || s.level >= textures_[s.texture].info.levels) continue;
+        const uint32_t wide = textures_[s.texture].info.widthPages >> s.level;
+        if (s.x < wide && s.y < wide) keys.push_back(PageKey::pack(s.texture, s.level, s.x, s.y));
+    }
     bool missing = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        ++report_;
-        for (const Seen& s : pages) {
-            if (s.texture >= textures_.size() || s.level >= textures_[s.texture].info.levels) continue;
-            const uint32_t wide = textures_[s.texture].info.widthPages >> s.level;
-            if (s.x >= wide || s.y >= wide) continue;
-            Page& p = pages_[PageKey::pack(s.texture, s.level, s.x, s.y)];
-            p.seen = report_;
-            missing |= p.slot == kNone && !p.failed && !p.urgent;
-        }
+        for (size_t i = 0; i < keys.size() && !missing; ++i) missing = !slotOf_.count(keys[i]) && !failed_.has(keys[i]) && !onScreen_.has(keys[i]);
+        reports_.push_back(std::move(keys));
+        // Without a plan nobody would clear them away.
+        if (reports_.size() > kRemember) reports_.erase(reports_.begin());
         planWanted_ |= missing;
     }
-    if (missing) wake_.notify_one();
+    if (missing) planner_.notify_one();
 }
 
-// Chooses the pages to have and the order to read them in.
+// Chooses the pages to have and the order to read them in. All that takes long is done without the lock, which the
+// thread that draws needs as well.
 void PageStreamer::plan(std::unique_lock<std::mutex>& lock) {
+    const auto start = std::chrono::steady_clock::now();
     planWanted_ = false, planning_ = true;
     const View view = view_;
     const std::vector<PagePlan::Dynamic> dynamic = dynamic_;
-    std::vector<uint64_t> seen, failed;
-    std::unordered_set<uint64_t> loaded;
-    for (auto it = pages_.begin(); it != pages_.end();) {
-        const Page& p = it->second;
-        const bool recent = p.seen && report_ - p.seen < kRemember;
-        if (p.failed) failed.push_back(it->first);  // when on screen, its parent stands in for it
-        if (recent) seen.push_back(it->first);
-        if (p.slot != kNone) loaded.insert(it->first);
-        // Forget what nothing refers to any more.
-        if (p.slot == kNone && !p.busy && !p.failed && !recent) it = pages_.erase(it);
-        else ++it;
-    }
+    std::vector<std::vector<uint64_t>> reports, slots;
+    reports.swap(reports_);
+    for (const Slots& s : slots_) slots.push_back(s.page);
+    const PageSet failed = failed_;
     lock.unlock();
 
+    for (const std::vector<uint64_t>& r : reports) {
+        ++report_;
+        for (uint64_t key : r) seen_[key] = report_;
+    }
+    PageSet loaded(stats_.capacity);
+    for (const auto& s : slots)
+        for (uint64_t key : s)
+            if (key != kNoKey) loaded.insert(key);
     Mat4 wide = view.viewProjection;
     for (int c = 0; c < 4; ++c) wide.at(0, c) /= kWiderView, wide.at(1, c) /= kWiderView;
     const Frustum frustum = Frustum::fromViewProjection(wide);
     std::vector<PagePlan::Page> all;
     plan_.evaluate(view.eye, &frustum, view.pixelsPerRadian, dynamic, all);
+    // Pages on screen, and through them their parents, come before all others.
+    PageSet onScreen(seen_.size() * 2);
+    std::vector<PagePlan::Page> first;
+    for (auto it = seen_.begin(); it != seen_.end();) {
+        if (report_ - it->second >= kRemember) {
+            it = seen_.erase(it);
+            continue;
+        }
+        for (uint64_t key = it->first;; key = PageKey::parent(key)) {
+            if (!onScreen.insert(key)) break;
+            const float n = kSeenNeed * float(1u << PageKey::level(key));
+            if (!failed.has(key)) first.push_back({key, n, n});  // when it is on screen, its parent stands in for it
+            if (PageKey::level(key) + 1 >= textures_[PageKey::texture(key)].info.levels) break;
+        }
+        ++it;
+    }
+    std::vector<std::vector<PagePlan::Page>> chosen(pools_.size());
+    for (const PagePlan::Page& p : first) chosen[textures_[PageKey::texture(p.key)].pool].push_back(p);
     // Without this, pages of about equal value would replace each other at every step. What the viewer is
     // close to and looks at still comes before anything that is merely there.
     constexpr float most = 0.99f * kMostNeed;
-    for (PagePlan::Page& p : all)
-        if (p.load < most && loaded.count(p.key)) p.load = std::min(most, p.load * kLoadedLoad);
-    // Pages on screen, and through them their parents, come before all others.
-    const size_t planned = all.size();
-    std::unordered_set<uint64_t> onScreen;
-    for (uint64_t key : seen)
-        for (;;) {
-            if (!onScreen.insert(key).second) break;
-            const float n = kSeenNeed * float(1u << PageKey::level(key));
-            all.push_back({key, n, n});
-            if (PageKey::level(key) + 1 >= textures_[PageKey::texture(key)].info.levels) break;
-            key = PageKey::parent(key);
-        }
-    if (!onScreen.empty())
-        all.erase(std::remove_if(all.begin(), all.begin() + std::ptrdiff_t(planned),
-                                 [&](const PagePlan::Page& p) { return onScreen.count(p.key) != 0; }),
-                  all.begin() + std::ptrdiff_t(planned));
-    if (!failed.empty()) {
-        const std::unordered_set<uint64_t> skip(failed.begin(), failed.end());
-        all.erase(std::remove_if(all.begin(), all.end(), [&](const PagePlan::Page& p) { return skip.count(p.key) != 0; }), all.end());
+    for (PagePlan::Page& p : all) {
+        if ((onScreen.size() && onScreen.has(p.key)) || (failed.size() && failed.has(p.key))) continue;
+        if (p.load < most && loaded.has(p.key)) p.load = std::min(most, p.load * kLoadedLoad);
+        chosen[textures_[PageKey::texture(p.key)].pool].push_back(p);
     }
-    std::vector<std::vector<PagePlan::Page>> chosen(pools_.size());
-    for (const PagePlan::Page& p : all) chosen[textures_[PageKey::texture(p.key)].pool].push_back(p);
     all.clear();
     float sharpness = 1;
     auto more = [](const PagePlan::Page& a, const PagePlan::Page& b) { return a.load != b.load ? a.load > b.load : a.key > b.key; };
+    std::vector<size_t> room;  // it may shrink only while no plan is made
+    for (const PagePool& p : pools_) room.push_back(p.capacity);
+    PageSet wanted(stats_.capacity);
+    size_t chosenPages = 0, missing = 0;
     for (size_t p = 0; p < chosen.size(); ++p) {
         std::vector<PagePlan::Page>& c = chosen[p];
-        const size_t room = pools_[p].capacity;
-        if (c.size() > room) {
-            std::nth_element(c.begin(), c.begin() + std::ptrdiff_t(room), c.end(), more);
-            sharpness = std::max(sharpness, c[room].load);
-            c.resize(room);
+        if (c.size() > room[p]) {
+            std::nth_element(c.begin(), c.begin() + std::ptrdiff_t(room[p]), c.end(), more);
+            sharpness = std::max(sharpness, c[room[p]].load);
+            c.resize(room[p]);
         }
-        all.insert(all.end(), c.begin(), c.end());
+        chosenPages += c.size();
+        for (const PagePlan::Page& q : c) {
+            wanted.insert(q.key);
+            if (loaded.has(q.key)) continue;
+            all.push_back(q);
+            missing += onScreen.has(q.key);
+        }
     }
     std::sort(all.begin(), all.end(), [&](const auto& a, const auto& b) { return more(b, a); });
+    std::vector<uint64_t> queue;
+    queue.reserve(all.size());
+    for (const PagePlan::Page& p : all) queue.push_back(p.key);
+    std::vector<std::vector<uint32_t>> available(slots.size());
+    for (size_t p = 0; p < slots.size(); ++p) {
+        // Free slots go first, then pages nobody wants, finest first so that no page outlives its parent.
+        std::vector<uint32_t> free;
+        for (uint32_t i = 0; i < slots[p].size(); ++i) {
+            if (slots[p][i] == kNoKey) free.push_back(i);
+            else if (!wanted.has(slots[p][i])) available[p].push_back(i);
+        }
+        std::sort(available[p].begin(), available[p].end(), [&](uint32_t a, uint32_t b) { return PageKey::level(slots[p][a]) > PageKey::level(slots[p][b]); });
+        available[p].insert(available[p].end(), free.begin(), free.end());
+    }
 
     lock.lock();
-    for (auto& p : pages_) p.second.wanted = p.second.urgent = false;
-    queue_.clear();
-    for (const PagePlan::Page& p : all) {
-        Page& state = pages_[p.key];
-        state.wanted = true, state.urgent = onScreen.count(p.key) != 0;
-        if (state.slot == kNone && !state.busy && !state.failed) queue_.push_back(p.key);
-    }
-    for (Slots& s : slots_) {
-        // Free slots go first, then pages nobody wants, finest first so that no page outlives its parent.
-        std::vector<uint32_t> old;
-        s.available.clear();
-        for (uint32_t i = 0; i < s.page.size(); ++i) {
-            if (s.page[i] == kNoKey) s.available.push_back(i);
-            else if (!pages_[s.page[i]].wanted) old.push_back(i);
-        }
-        std::sort(old.begin(), old.end(), [&](uint32_t a, uint32_t b) { return PageKey::level(s.page[a]) > PageKey::level(s.page[b]); });
-        s.available.insert(s.available.begin(), old.begin(), old.end());
-    }
-    stats_.wanted = all.size();
+    std::swap(wanted_, wanted), std::swap(onScreen_, onScreen);
+    queue_.swap(queue);
+    for (size_t p = 0; p < slots_.size(); ++p) slots_[p].available.swap(available[p]);
+    stats_.wanted = chosenPages, stats_.missing = missing;
     stats_.sharpness = sharpness;
+    ++stats_.plans;
+    stats_.planMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
     planning_ = false;
     wake_.notify_all();
     ready_.notify_all();
 }
 
-void PageStreamer::work() {
+void PageStreamer::choose() {
     runlog::guardThread();
     std::unique_lock<std::mutex> lock(mutex_);
     for (;;) {
-        wake_.wait(lock, [&] {
-            return stop_ || (planWanted_ && !planning_) || (!planning_ && !queue_.empty() && finished_.size() + busy_ < kMaxFinished);
-        });
+        planner_.wait(lock, [&] { return stop_ || planWanted_; });
         if (stop_) return;
-        if (planWanted_ && !planning_) {
-            plan(lock);
-            continue;
-        }
+        plan(lock);
+        // Whoever moves wants the next one at once, but it would hardly differ.
+        const auto rest = std::max(kPlanEvery, std::chrono::milliseconds(int(stats_.planMs * 2)));
+        planner_.wait_for(lock, rest, [&] { return stop_ || hurry_; });
+        hurry_ = false;
+    }
+}
+
+void PageStreamer::read() {
+    runlog::guardThread();
+    std::unique_lock<std::mutex> lock(mutex_);
+    for (;;) {
+        wake_.wait(lock, [&] { return stop_ || (!queue_.empty() && busy_.size() < kMaxFinished); });
+        if (stop_) return;
         const uint64_t page = queue_.back();
         queue_.pop_back();
-        pages_[page].busy = true;
-        ++busy_;
+        if (slotOf_.count(page) || failed_.has(page) || !busy_.insert(page).second) {  // came in while the plan was made
+            if (idle()) ready_.notify_all();
+            continue;
+        }
         lock.unlock();
 
         const VirtualTexture& t = textures_[PageKey::texture(page)];
@@ -534,12 +594,9 @@ void PageStreamer::work() {
         ok = ok && fits(tile, v.format, v.pageSize) && (!v.shines || fits(shine, v.shineFormat, v.pageSize / kShinePart));
 
         lock.lock();
-        --busy_;
         ++stats_.read;
-        Page& state = pages_[page];
-        state.busy = false;
         if (ok) finished_.push_back({page, std::move(tile), std::move(shine)});
-        else state.failed = true, ++stats_.failed;
+        else busy_.erase(page), failed_.insert(page), ++stats_.failed;
         ready_.notify_all();
     }
 }
@@ -552,26 +609,31 @@ bool PageStreamer::wait() {
 
 void PageStreamer::take(size_t most, std::vector<Upload>& uploads, std::vector<TableChange>& changes) {
     uploads.clear(), changes.clear();
-    bool room = false;
+    bool room = false, late = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         while (uploads.size() < most && !finished_.empty()) {
             Finished f = std::move(finished_.front());
             finished_.pop_front();
             room = true;
-            Page& state = pages_[f.page];
-            if (!state.wanted || state.slot != kNone) continue;
+            busy_.erase(f.page);
+            if (!wanted_.has(f.page) || slotOf_.count(f.page)) continue;
             const uint32_t p = textures_[PageKey::texture(f.page)].pool;
             Slots& s = slots_[p];
-            if (s.available.empty()) continue;
+            // Something wanted may have come into a slot since the plan was made.
+            while (!s.available.empty() && s.page[s.available.back()] != kNoKey && wanted_.has(s.page[s.available.back()])) s.available.pop_back();
+            if (s.available.empty()) {
+                late = planWanted_ = true;  // it has to be read again
+                continue;
+            }
             const uint32_t slot = s.available.back();
             s.available.pop_back();
             if (s.page[slot] != kNoKey) {
-                pages_[s.page[slot]].slot = kNone;
+                slotOf_.erase(s.page[slot]);
                 setEntry(s.page[slot], kNone, changes);
                 --stats_.loaded;
             }
-            s.page[slot] = f.page, state.slot = slot;
+            s.page[slot] = f.page, slotOf_[f.page] = slot;
             ++stats_.loaded;
             setEntry(f.page, slot, changes);
             const uint32_t side = pools_[p].tilesPerSide, in = slot % (side * side);
@@ -579,7 +641,8 @@ void PageStreamer::take(size_t most, std::vector<Upload>& uploads, std::vector<T
         }
     }
     // Also when all of them were of no use any more: the readers wait for room.
-    if (room) wake_.notify_all();
+    if (room) wake_.notify_all(), ready_.notify_all();
+    if (late) planner_.notify_one();
     if (uploads.empty()) return;
     // Many or large pieces: everything once is simpler.
     size_t entries = 0, all = 0;
@@ -609,7 +672,7 @@ bool PageStreamer::shrink(size_t poolBytes, bool keep) {
             const uint32_t capacity = std::min(p.capacity, p.tilesPerSide * p.tilesPerSide * layers[i]);
             for (uint32_t slot = keep ? capacity : 0; slot < p.capacity; ++slot) {
                 if (s.page[slot] == kNoKey) continue;
-                pages_[s.page[slot]].slot = kNone;
+                slotOf_.erase(s.page[slot]);
                 setEntry(s.page[slot], kNone, unused);
                 unused.clear();
                 s.page[slot] = kNoKey;
@@ -621,9 +684,9 @@ bool PageStreamer::shrink(size_t poolBytes, bool keep) {
             s.page.shrink_to_fit();
             s.available.clear();  // the plan fills it again; until then nothing is handed out
         }
-        planWanted_ = true;
+        planWanted_ = hurry_ = true;
     }
-    wake_.notify_all();
+    planner_.notify_all();
     return true;
 }
 
@@ -635,7 +698,7 @@ void PageStreamer::forget() {
         for (Slots& s : slots_) {
             for (uint64_t& page : s.page) {
                 if (page == kNoKey) continue;
-                pages_[page].slot = kNone;
+                slotOf_.erase(page);
                 setEntry(page, kNone, unused);
                 unused.clear();
                 page = kNoKey;
@@ -643,9 +706,9 @@ void PageStreamer::forget() {
             }
             s.available.clear();  // as in shrink()
         }
-        planWanted_ = true;
+        planWanted_ = hurry_ = true;
     }
-    wake_.notify_all();
+    planner_.notify_all();
 }
 
 void PageStreamer::allTables(std::vector<TableChange>& changes) const {
@@ -703,7 +766,7 @@ std::vector<PagePlan::Dynamic> streamedMeshes(const DynamicFrame& f, const Dynam
 PageStreamer::Stats PageStreamer::stats() const {
     std::lock_guard<std::mutex> lock(mutex_);
     Stats s = stats_;
-    s.waiting = queue_.size() + busy_ + finished_.size();
+    s.waiting = queue_.size() + busy_.size();
     return s;
 }
 

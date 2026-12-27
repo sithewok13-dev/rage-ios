@@ -230,6 +230,30 @@ TEST(streamer_loads_what_the_view_needs) {
     CHECK(far.s.stats().loaded < c.s.stats().loaded);
 }
 
+TEST(streamer_reads_every_page_once_while_plans_change) {
+    std::shared_ptr<FakePages> source;
+    Client c(floorScene(32, 64, &source), size_t(64) << 20);
+    c.s.setView(above(10, 10, 2));
+    // Pages that were read but not copied yet must not be read again by the next plan.
+    for (int i = 0; i < 30; ++i) {
+        c.s.addFeedback({{0, 0, uint32_t(i), 20}});
+        c.take(2);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    c.settle();
+    c.checkTables();
+    const PageStreamer::Stats s = c.s.stats();
+    CHECK(s.plans >= 2 && s.planMs >= 0 && s.waiting == 0);
+    CHECK(s.loaded <= source->reads && source->reads <= s.loaded + 20);  // a report is forgotten after some others
+}
+
+TEST(sets_of_pages) {
+    PageSet s;
+    CHECK(!s.has(0) && s.size() == 0);
+    for (uint64_t i = 0; i < 5000; ++i) CHECK(s.insert(i * i * 977) == true);
+    CHECK(s.size() == 5000 && !s.insert(977) && s.has(0) && s.has(4999ull * 4999 * 977) && !s.has(978));
+}
+
 TEST(streamer_stays_within_its_pool_while_moving) {
     const size_t page = 32 * 32 * 4, budget = 100 * page;
     std::shared_ptr<FakePages> source;
