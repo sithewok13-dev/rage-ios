@@ -309,7 +309,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
     DynamicDraws moving;
     if (p.dynamic) {
         moving.build(s);
-        moving.cull(*p.dynamic, vp, p.eye, p.minSize);
+        moving.cull(*p.dynamic, vp, p.eye);
     }
     double wallsMs = 0;
     if (p.walls) {

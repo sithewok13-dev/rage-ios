@@ -109,7 +109,7 @@ Aabb DynamicDraws::bounds(const DynamicFrame& f, const DynamicInstance& i) const
     return transformAabb(i.transform, b);
 }
 
-void DynamicDraws::cull(const DynamicFrame& f, const Mat4& vp, Vec3 eye, float minSize) {
+void DynamicDraws::cull(const DynamicFrame& f, const Mat4& vp, Vec3 eye) {
     solid.clear(), blended.clear(), viewSolid.clear(), viewBlended.clear(), glows.clear();
     instances = 0;
     middles.assign(f.world.size() + f.viewModel.size(), {});
@@ -126,7 +126,6 @@ void DynamicDraws::cull(const DynamicFrame& f, const Mat4& vp, Vec3 eye, float m
             }
         const Aabb box = bounds(f, i);
         if (!box.valid() || !isFinite(box.min) || !isFinite(box.max) || (!view && !frustum.intersects(box))) continue;
-        if (!view && length(box.extent()) < distanceTo(box, eye) * minSize) continue;
         ++instances;
         middles[n] = box.center(), boxes[n] = box;
         const bool mirrored = normalMatrix(i.transform).determinant < 0, skinned = posed(f, i);

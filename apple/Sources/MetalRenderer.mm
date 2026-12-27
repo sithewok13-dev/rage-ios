@@ -829,7 +829,7 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
     eye_ = cam.eye;
     g.draws.cull(viewProjection_, cam.eye, visible_, kMinDrawSize);
     static const DynamicFrame nothing;
-    g.dynamic.cull(dynamic ? *dynamic : nothing, viewProjection_, cam.eye, kMinDrawSize);
+    g.dynamic.cull(dynamic ? *dynamic : nothing, viewProjection_, cam.eye);
     g.walls.leaveOut(viewProjection_, cam.eye, cam.nearPlane, g.draws, visible_, g.dynamic);
     mergeBlended(g.draws, visible_, &g.dynamic, cam.eye, blended_);
 

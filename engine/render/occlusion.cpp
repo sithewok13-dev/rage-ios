@@ -20,15 +20,11 @@ constexpr size_t kMostInGroup = 65000, kWideLand = 1500000;
 
 auto order(const Vec3& p) { return std::tie(p.x, p.y, p.z); }
 
-Vec3 normalOf(const Vec3& a, const Vec3& b, const Vec3& c) { return normalize(cross(b - a, c - a), {0, 0, 1}); }
-
-// The edge of one triangle and the same one of its neighbour run in opposite directions.
+// The edge of one triangle and the same one of its neighbour run in opposite directions. There are many: small.
 struct Edge {
-    Vec3 from, to;
-    uint32_t group, triangle;
-    uint8_t side;
+    uint32_t from, to;   // vertices
+    uint32_t triangle;   // * 4 + side
 };
-bool before(const Edge& a, const Edge& b) { return std::tie(a.from.x, a.from.y, a.from.z, a.to.x, a.to.y, a.to.z) < std::tie(b.from.x, b.from.y, b.from.z, b.to.x, b.to.y, b.to.z); }
 
 }  // namespace
 
@@ -98,30 +94,36 @@ void Occluders::build(const Scene& s, const DrawList& list, float leastArea, siz
     vertices_.shrink_to_fit(), triangles_.shrink_to_fit(), groups_.shrink_to_fit();
 
     // Who is beside whom: first within each group, then among the edges that are left. Near and far versions of a thing
-    // are never there together.
-    std::vector<Edge> left;
-    const auto edgeOf = [&](uint32_t group, uint32_t triangle, int side, bool back) {
-        const Group& g = groups_[group];
-        const Triangle& t = triangles_[g.first + triangle];
-        const Vec3 a = vertices_[g.firstVertex + t.v[side]], b = vertices_[g.firstVertex + t.v[(side + 1) % 3]];
-        return Edge{back ? b : a, back ? a : b, group, triangle, uint8_t(side)};
+    // are never there together, so only the near ones are joined.
+    const auto same = [&](uint32_t a, uint32_t b) { return a == b || order(vertices_[a]) == order(vertices_[b]); };
+    const auto before = [&](const Edge& a, const Edge& b) {
+        if (!same(a.from, b.from)) return order(vertices_[a.from]) < order(vertices_[b.from]);
+        return !same(a.to, b.to) && order(vertices_[a.to]) < order(vertices_[b.to]);
     };
+    const auto edgeOf = [&](const Group& g, uint32_t triangle, uint32_t side) {
+        const Triangle& t = triangles_[triangle];
+        return Edge{g.firstVertex + t.v[side], g.firstVertex + t.v[(side + 1) % 3], triangle * 4 + side};
+    };
+    // Calls `found` for all that run the other way, until it returns true.
+    const auto across = [&](const std::vector<Edge>& edges, const Edge& e, const auto& found) {
+        const Edge back{e.to, e.from, 0};
+        for (auto it = std::lower_bound(edges.begin(), edges.end(), back, before); it != edges.end() && same(it->from, back.from) && same(it->to, back.to); ++it)
+            if (found(it->triangle / 4)) return true;
+        return false;
+    };
+    std::vector<Edge> left;
     std::atomic<uint32_t> next{0};
     std::mutex lock;
     const auto work = [&] {
         std::vector<Edge> edges, alone;
         for (uint32_t n; (n = next++) < groups_.size();) {
+            const Group& g = groups_[n];
             edges.clear();
-            for (uint32_t t = 0; t < groups_[n].count; ++t)
-                for (int i = 0; i < 3; ++i) edges.push_back(edgeOf(n, t, i, false));
+            for (uint32_t t = g.first; t < g.first + g.count; ++t)
+                for (uint32_t i = 0; i < 3; ++i) edges.push_back(edgeOf(g, t, i));
             std::sort(edges.begin(), edges.end(), before);
-            for (uint32_t t = 0; t < groups_[n].count; ++t)
-                for (int i = 0; i < 3; ++i) {
-                    const Edge back = edgeOf(n, t, i, true);
-                    const auto it = std::lower_bound(edges.begin(), edges.end(), back, before);
-                    if (it != edges.end() && order(it->from) == order(back.from) && order(it->to) == order(back.to)) triangles_[groups_[n].first + t].beside[i] = uint16_t(it->triangle);
-                    else alone.push_back(edgeOf(n, t, i, false));
-                }
+            for (const Edge& e : edges)
+                if (!across(edges, e, [&](uint32_t other) { return triangles_[e.triangle / 4].beside[e.triangle % 4] = uint16_t(other - g.first), true; }) && g.nearDistance <= 0) alone.push_back(e);
         }
         std::lock_guard<std::mutex> l(lock);
         left.insert(left.end(), alone.begin(), alone.end());
@@ -131,18 +133,14 @@ void Occluders::build(const Scene& s, const DrawList& list, float leastArea, siz
     work();
     for (std::thread& t : pool) t.join();
     std::sort(left.begin(), left.end(), before);
-    for (const Edge& e : left) {
-        const Group& g = groups_[e.group];
-        Triangle& t = triangles_[g.first + e.triangle];
-        const auto normal = [&](const Group& of, const Triangle& u) { return normalOf(vertices_[of.firstVertex + u.v[0]], vertices_[of.firstVertex + u.v[1]], vertices_[of.firstVertex + u.v[2]]); };
-        const Edge back{e.to, e.from, 0, 0, 0};
-        for (auto it = std::lower_bound(left.begin(), left.end(), back, before); it != left.end() && order(it->from) == order(back.from) && order(it->to) == order(back.to); ++it) {
-            const Group& other = groups_[it->group];
-            // With another distance for the change, one may be there without the other.
-            if (other.nearDistance > 0 || g.nearDistance > 0) continue;
-            if (dot(normal(g, t), normal(other, triangles_[other.first + it->triangle])) > kFlat) t.beside[e.side] = kJoined;
-        }
-    }
+    const auto normal = [&](uint32_t triangle) {
+        const Group& g = *(std::upper_bound(groups_.begin(), groups_.end(), triangle, [](uint32_t t, const Group& of) { return t < of.first; }) - 1);
+        const Vec3* p = &vertices_[g.firstVertex];
+        const Triangle& t = triangles_[triangle];
+        return normalize(cross(p[t.v[1]] - p[t.v[0]], p[t.v[2]] - p[t.v[0]]), {0, 0, 1});
+    };
+    for (const Edge& e : left)
+        if (across(left, e, [&](uint32_t other) { return dot(normal(e.triangle / 4), normal(other)) > kFlat; })) triangles_[e.triangle / 4].beside[e.triangle % 4] = kJoined;
 }
 
 Occluders::Corner Occluders::corner(Vec4 p) const {
@@ -302,7 +300,7 @@ void Occluders::leaveOut(const Mat4& viewProjection, Vec3 eye, float nearPlane, 
     out_.assign(moving.boxes.size(), 0);
     const auto gone = [&](const DynamicDraw& d) {
         uint8_t& known = out_[d.instance];
-        if (!known && (known = hidden(moving.boxes[d.instance]) ? 2 : 1) == 2) --moving.instances;
+        if (!known && (known = hidden(moving.boxes[d.instance]) ? 2 : 1) == 2) moving.leaveOut(d.instance);
         return known == 2;
     };
     for (std::vector<DynamicDraw>* of : {&moving.solid, &moving.blended}) of->erase(std::remove_if(of->begin(), of->end(), gone), of->end());

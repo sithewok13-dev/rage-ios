@@ -56,7 +56,8 @@ struct DynamicDraw {
 class DynamicDraws {
 public:
     void build(const Scene& scene);  // remembers the shape of every mesh
-    void cull(const DynamicFrame& frame, const Mat4& viewProjection, Vec3 eye, float minSize = 0);  // see DrawList::cull
+    void cull(const DynamicFrame& frame, const Mat4& viewProjection, Vec3 eye);
+    void leaveOut(uint32_t instance) { --instances, middles[instance] = {}; }  // the caller removes its draws
 
     std::vector<DynamicDraw> solid, blended;          // blended: far to near
     std::vector<DynamicDraw> viewSolid, viewBlended;  // view models, not culled
