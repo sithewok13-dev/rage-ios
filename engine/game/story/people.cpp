@@ -115,6 +115,16 @@ void Person::hideParts(World& world) {
         if (std::find(hidden.begin(), hidden.end(), lowerName(model_->parts[i].surface)) != hidden.end()) hidden_ |= uint64_t(2) << i;
 }
 
+// Who sits from the start, and how: "SITSTATE_11" is the node "idle_sit11" of the web. Empty: he stands.
+static std::string seatOf(const Entity& e, const Entity* place) {
+    std::string seat = e.fields.text("actorEditable.bodyState") == "POSTURE_SITTING" ? e.fields.text("actorEditable.sitState") : "";
+    if (seat.empty() && place) seat = place->fields.text("sitState");
+    constexpr std::string_view kSeat = "SITSTATE_";
+    if (seat.size() <= kSeat.size() || seat.size() > kSeat.size() + 3 || seat.compare(0, kSeat.size(), kSeat) != 0) return {};
+    seat.erase(0, kSeat.size());
+    return seat.find_first_not_of("0123456789") == std::string::npos ? "hands_relaxed/idle_sit" + seat : std::string();
+}
+
 // The entity came into the level, or came back.
 void Person::begin(People& all, World& world) {
     const Entity& e = *world.get(entity_);
@@ -156,6 +166,7 @@ void Person::begin(People& all, World& world) {
     // One who has a place stays there; only who starts out away from all of them goes about.
     if (stops_.empty() || length(stops_[0].at - start) < 48) stops_.clear();
     std::string idle = e.fields.text("animWebParms.initialWebNode");
+    if (idle.empty()) idle = seatOf(e, place);
     if (idle.empty()) idle = rifle ? "rifle_relaxed/idle" : "hands_relaxed/idle";
     settle(all, place, idle);
     if (!kept.idle.empty() && !place)
