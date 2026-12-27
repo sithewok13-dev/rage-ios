@@ -141,9 +141,25 @@ void LevelMood::collect(const LevelEntity& e, const DeclNode* edit) {
         if (!t.material.empty() && t.light.extent.x > 0.5f && t.light.extent.y > 0.5f && t.light.extent.z > 0.5f && isFinite(at)) thrown.push_back(std::move(t));
         return;
     }
-    if (!kind.empty() && kind != "LIGHT_DYNAMIC_ONLY") return;
+    const bool portraits = kind == "LIGHT_PRIVATE_DYNAMIC_ONLY" || kind == "LIGHT_PRIVATE_PRIME";
+    if (!kind.empty() && kind != "LIGHT_DYNAMIC_ONLY" && !portraits) return;
     lamp.center = at, lamp.source = at + to, lamp.color = color;
     lamp.radius = readRadius(edit);
+    if (portraits) {
+        if (entityValue(edit, "startOff") == "true" || !isFinite(at)) return;
+        if (entityValue(edit, "lightType") == "LIGHT_SPOT") {
+            // Its axes are those of the lamp.
+            const DeclNode* spot = entityField(edit, "spotLight");
+            const auto side = [&](const char* key) {
+                const Vec3 v = readVec(entityField(spot, key), {0, 0, 0});
+                return lamp.axis[0] * v.x + lamp.axis[1] * v.y + lamp.axis[2] * v.z;
+            };
+            lamp.spot = true, lamp.source = at, lamp.target = side("lightTarget"), lamp.right = side("lightRight"), lamp.up = side("lightUp");
+            if (!(lengthSq(lamp.target) > 1 && lengthSq(lamp.right) > 1 && lengthSq(lamp.up) > 1)) return;
+        }
+        portrait.push_back(lamp), portraitLayers.push_back(e.layers);
+        return;
+    }
     lamps.push_back(lamp);
     lampLayers.push_back(e.layers);
 }
@@ -230,6 +246,11 @@ void applyMood(const GameData& game, const std::string& map, const LevelMood& mo
         LevelEntity e;
         e.layers = mood.lampLayers[i];
         if (entities.initiallyActive(e)) field->lamps.push_back(mood.lamps[i]);
+    }
+    for (size_t i = 0; i < mood.portrait.size(); ++i) {
+        LevelEntity e;
+        e.layers = mood.portraitLayers[i];
+        if (entities.initiallyActive(e)) field->portrait.push_back(mood.portrait[i]);
     }
     if (mood.hasSun) {
         env.sunDirection = -mood.toSun;

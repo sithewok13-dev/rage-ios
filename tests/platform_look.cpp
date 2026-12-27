@@ -211,6 +211,22 @@ TEST(light_comes_from_samples_lamps_and_sun) {
     CHECK_NEAR(l.on({0, 0, 1}).y, 2, 1e-4f);
     CHECK_NEAR(l.on({0, 0, -1}).y, 0, 1e-4f);
     CHECK(f.at({500, -5, -5}).cube[4].y == 0);
+    // The lamps of a portrait: nobody else sees them, and no other lamp shines on whom they are for.
+    lamp.color = {1, 0, 0}, f.portrait.push_back(lamp);
+    f.nodes.clear();
+    CHECK_NEAR(f.at({5, -5, -5}).on({0, 0, 1}).x, 0, 1e-6f);
+    PlaceLight own;
+    CHECK(f.portraitAt({5, -5, -5}, own) == 1 && own.on({0, 0, 1}).y == 0);
+    CHECK_NEAR(own.on({0, 0, 1}).x, 2, 1e-4f);
+    CHECK(f.portraitAt({500, -5, -5}, own) == 0);
+    const float edge = f.portraitAt({5, -5, 43}, own);
+    CHECK(edge > 0 && edge < 1);
+    const Environment none;
+    CHECK(lightOnMoving(&f, none, {5, -5, -5}, false, 1e9f, true).on({0, 0, 1}).x > lightOnMoving(&f, none, {5, -5, -5}, false).on({0, 0, 1}).x);
+    CHECK_NEAR(lightOnMoving(&f, none, {500, -5, -5}, false, 1e9f, true).cube[0].x, lightOnMoving(&f, none, {500, -5, -5}, false).cube[0].x, 1e-6f);
+    lamp.spot = true, lamp.target = {100, 0, 0}, lamp.right = {0, 50, 0}, lamp.up = {0, 0, 50}, lamp.center = {0, 0, 0};
+    CHECK(lamp.reaches({50, 0, 0}) > lamp.reaches({50, 20, 0}) && lamp.reaches({50, 20, 0}) > 0);
+    CHECK(lamp.reaches({50, 26, 0}) == 0 && lamp.reaches({-5, 0, 0}) == 0 && lamp.reaches({101, 0, 0}) == 0);
     // Damaged data: a loop, and a sample that is not there.
     f.nodes[0].fill(0);
     CHECK(f.at({1, 1, 1}).cube[0].x == 0);

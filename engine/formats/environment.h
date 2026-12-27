@@ -33,6 +33,8 @@ public:
     std::vector<Area> areas;
     std::vector<LightField::Lamp> lamps;
     std::vector<std::vector<std::string>> lampLayers;
+    std::vector<LightField::Lamp> portrait;  // LIGHT_PRIVATE_...: for those who are "privateLightOnly"
+    std::vector<std::vector<std::string>> portraitLayers;
     struct Thrown {  // its pictures come from the material
         std::string material;
         std::vector<std::string> layers;

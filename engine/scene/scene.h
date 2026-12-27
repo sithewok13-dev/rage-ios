@@ -107,6 +107,7 @@ struct DynamicInstance {
     Mat4 transform;           // mesh to world; affine
     Vec4 tint{1, 1, 1, 1};    // linear, multiplies the colour; alpha fades only Blend materials
     uint32_t firstJoint = 0, jointCount = 0;  // in DynamicFrame::joints; 0 joints: bind pose
+    bool portrait = false;    // has lamps of its own in the level, if any are near: LightField::portrait
     uint64_t hidden = 0;      // bit n: submeshes of part n are not drawn, armour that came off
 };
 
