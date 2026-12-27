@@ -157,9 +157,22 @@ static bool sendsTo(World& world, const Entity& orders, const Aabb& place) {
 // Who points at whom, the other way round. That only changes when something new comes into the level.
 void Openers::know(const World& world) const {
     if (known_ == &world && count_ == world.entities().size()) return;
-    known_ = &world, count_ = world.entities().size(), by_.clear(), calls_.clear(), managers_.clear(), spawns_.clear();
+    known_ = &world, count_ = world.entities().size(), by_.clear(), calls_.clear(), losses_.clear(), spawns_.clear();
     for (const Entity& e : world.entities()) {
-        if (e.className == "idEncounterGroupMgr") managers_.push_back(e.id);
+        if (e.className == "idEncounterGroupMgr")
+            for (const Field* g : e.fields.list("groups")) {
+                const std::string group = lowerName(g->text("groupName"));
+                const auto add = [&](const Field& of, const char* list) {
+                    for (const Field* t : of.list(list)) {
+                        const std::string to = lowerName(t->text("target")), type = t->text("type"), op = t->text("op");
+                        const bool alive = type == "GROUP_MEMBERS_ALIVE";
+                        if (to.empty() || (alive ? op.compare(0, 22, "TRIGGEROP_GREATER_THAN") == 0 : type != "GROUP_MEMBERS_DEAD")) continue;
+                        losses_.push_back({e.id, group, to, alive, int(t->number("value")) - int(op == "TRIGGEROP_LESS_THAN")});
+                    }
+                };
+                add(*g, "triggers");
+                for (const Field* stage : g->list("combatStages")) add(*stage, "stageTriggers");
+            }
         if (e.className == "idTarget_Spawn") spawns_.push_back(e.id);
         for (const std::string& t : e.targets) by_[lowerName(t)].push_back(e.id);
         for (const std::string& t : orderedTriggers(e)) by_[lowerName(t)].push_back(e.id);
@@ -209,7 +222,7 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from, const std::s
     std::vector<std::pair<std::string, size_t>> before;
     // And what comes once so many of a group are dead.
     std::unordered_map<std::string, std::vector<EntityId>> members;
-    if (!managers_.empty()) {
+    if (!losses_.empty()) {
         for (const Entity& e : world.entities())
             if (const std::string group = e.active && e.actor && e.actor->kind == ActorKind::Ai ? e.fields.text("aiEditable.groupName") : std::string(); !group.empty()) members[lowerName(group)].push_back(e.id);
         // Those yet to come count by what makes them.
@@ -217,21 +230,14 @@ EntityId Openers::find(World& world, const Entity& door, Vec3 from, const std::s
             if (const Entity& e = world.entities()[size_t(id)]; e.active)
                 if (const std::string group = e.fields.text("spawnEditable.groupName"); !group.empty()) members[lowerName(group)].push_back(id);
     }
-    for (const EntityId id : managers_) {
-        const Entity& e = world.entities()[size_t(id)];
-        if (!e.active || members.empty()) continue;
-        for (const Field* g : e.fields.list("groups")) {
-            const std::string group = g->text("groupName");
-            const auto m = members.find(lowerName(group));
-            if (m == members.end()) continue;
-            const int dead = world.countGroup(group).dead;
-            for (const Field* t : g->list("triggers"))
-                if (const std::string to = t->text("target"); !to.empty() && t->text("type") == "GROUP_MEMBERS_DEAD" && dead < t->number("value")) {
-                    std::vector<EntityId>& all = by[lowerName(to)];
-                    before.push_back({lowerName(to), all.size()});
-                    all.insert(all.end(), m->second.begin(), m->second.end());
-                }
-        }
+    for (const Losses& l : losses_) {
+        const auto m = members.find(l.group);
+        if (m == members.end() || !world.entities()[size_t(l.manager)].active) continue;
+        const World::GroupCount n = world.countGroup(l.group);
+        if (l.alive ? n.alive <= l.count && n.alive + n.dead > 0 : n.dead >= l.count) continue;  // it has happened
+        std::vector<EntityId>& all = by[l.target];
+        before.push_back({l.target, all.size()});
+        all.insert(all.end(), m->second.begin(), m->second.end());
     }
     EntityId found = kNoEntity;
     std::unordered_set<EntityId> seen{door.id};

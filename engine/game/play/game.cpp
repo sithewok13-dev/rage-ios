@@ -9,6 +9,7 @@
 namespace rage::game {
 namespace {
 
+constexpr float kOtherFloor = 100;  // so much higher or lower somebody is to be looked for above or below
 constexpr float kFightNear = 1000;  // on foot, whoever fights the player from so near
 constexpr float kStep = 1.0f / kTicksPerSecond;
 
@@ -1695,9 +1696,12 @@ HudState Game::hud() const {
         const Vec3 d = way_ - v.eye;
         h.wayYaw = std::remainder(std::atan2(d.y, d.x) - v.yaw, 2 * kPi);
         h.wayMeters = length(wayTo_ - motion_.feet) / kUnitsPerMeter;
+        const Bandit* const man = wayMan();
         if (wayToCar_) h.wayName = "Your vehicle";
+        // The arrow only turns to the sides, and he may stand on a gallery.
+        else if (man) h.wayName = std::fabs(man->feet().z - motion_.feet.z) < kOtherFloor ? "Enemy" : man->feet().z > motion_.feet.z ? "Enemy above" : "Enemy below";
         h.wayWaits = !driving() && std::any_of(bandits_.begin(), bandits_.end(), [&](const auto& b) {
-            const Entity* e = b->dead() || !b->threatens() ? nullptr : world_->get(b->entity());
+            const Entity* e = b.get() == man || b->dead() || !b->threatens() ? nullptr : world_->get(b->entity());
             return e && e->present() && length(b->feet() - motion_.feet) < kFightNear;
         });
     }
@@ -1708,6 +1712,27 @@ HudState Game::hud() const {
     }
     for (const auto& p : parts_) p->hud(*this, h);
     return h;
+}
+
+const Bandit* Game::wayMan() const {
+    const EntityId id = driving() || wayToCar_ || !wayKnown_ ? kNoEntity : wayOpener_ != kNoEntity ? wayOpener_ : wayFor_;
+    if (id == kNoEntity) return nullptr;
+    const auto b = std::find_if(bandits_.begin(), bandits_.end(), [&](const auto& b) { return b->entity() == id; });
+    const Entity* const e = world_->get(id);
+    return b != bandits_.end() && !(*b)->dead() && !(*b)->friendly() && e && e->present() ? b->get() : nullptr;
+}
+
+// A light over his head, in the colour of the way there, as there may be none to walk.
+void Game::markMan(DynamicFrame& frame) const {
+    const Bandit* const man = wayMan();
+    if (!man || assets_.effects.glow == kNone) return;
+    const Vec3 at = man->eye() + Vec3{0, 0, 45}, to = normalize(view().eye - at, {1, 0, 0}), side = normalize(Vec3{-to.y, to.x, 0}, {0, 1, 0}), up = cross(to, side);
+    const float wave = 0.5f + 0.5f * std::sin(float(seconds()) * 5), size = clampf(length(view().eye - at) * 0.05f, 14, 90) * (0.85f + 0.3f * wave);
+    Mat4 m = Mat4::translation(at);
+    m.m[0] = to.x, m.m[1] = to.y, m.m[2] = to.z;
+    m.m[4] = side.x * size, m.m[5] = side.y * size, m.m[6] = side.z * size;
+    m.m[8] = up.x * size, m.m[9] = up.y * size, m.m[10] = up.z * size;
+    frame.add(assets_.effects.glow, m).tint = {0.03f, 0.5f, 1.6f, 0.6f + 0.4f * wave};
 }
 
 void Game::draw(DynamicFrame& frame) {
@@ -1750,7 +1775,7 @@ void Game::draw(DynamicFrame& frame) {
     for (const Parked& p : parked_)
         if (p.there && (!car_ || p.entity != car_->entity) && lengthSq(p.car->vehicle.position() - view().eye) < kParkedSeen * kParkedSeen) p.car->kind->model.draw(p.car->vehicle, 1, false, frame);
 
-    if (wayKnown_ && !director_ && !film_.running && playerAlive() && !(people_ && people_->offer())) guide_.draw(frame, assets_.effects.glow, view().eye, float(seconds()));
+    if (wayKnown_ && !director_ && !film_.running && playerAlive() && !(people_ && people_->offer())) guide_.draw(frame, assets_.effects.glow, view().eye, float(seconds())), markMan(frame);
     for (const Projectile& p : flying_) p.draw(frame, assets_, ahead_);
     for (const auto& p : parts_) p->draw(*this, frame, ahead_);
     drawShadows(frame, standing, people);

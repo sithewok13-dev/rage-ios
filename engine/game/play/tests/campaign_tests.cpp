@@ -796,6 +796,37 @@ TEST(the_arrow_waits_while_somebody_near_fights_the_player) {
     }
 }
 
+// The door opens once he is dead, who stands on a gallery that nobody gets up to. The arrow stays on him as long as he can be
+// hit from here, says where he is, and does not fade because of him.
+TEST(the_arrow_names_the_man_the_door_waits_for) {
+    for (const float x : {-300.f, -950.f}) {
+        const bool near = x > -500;
+        Trip t;
+        twoRooms(t.rig.assets.nav, false);
+        t.rig.files["job/m"] = "{ edit = { jobNoteInfo = { acceptJobNotes = { num = 1; item[0] = \"go\"; } } } }";
+        t.rig.files["jobnotes/go"] = "{ edit = { jobDeclReference = \"m\"; hudInformation = \"#str_go\"; waypointEntOverride = \"count\"; } }";
+        t.rig.assets.effects.glow = 7;
+        t.rig.assets.solids.build(boxes({{{-2000, -2000, -50}, {2000, 2000, 0}}, {{600, -400, 250}, {900, 0, 300}}}));
+        t.more = entity("world", "idWorldspawn", "") + entity("count", "idTarget_Count", at(1500, 0, 0)) +
+                 entity("raider", "idAI2", at(800, -200, 300) + facing(-1, 0) + "health = 50; aiEditable = { death = { trigger = \"count\"; } }\n" + carries("weapon/pistol"));
+        CHECK(t.enter());
+        t.game().placePlayer({x, -200, 1}, 0);
+        t.game().world().applyJob("m", JobState::Accepted);
+        const auto marks = [&] {
+            DynamicFrame f;
+            t.game().draw(f);
+            return std::count_if(f.world.begin(), f.world.end(), [](const auto& i) { return i.mesh == 7 && i.transform.m[14] > 380; });
+        };
+        bool waits = false;
+        for (int i = 0; i < 80; ++i) t.rig.run(0.1), waits |= t.game().hud().wayWaits;
+        const HudState h = t.game().hud();
+        CHECK(!t.game().guide().known() && h.way == near && h.wayName == (near ? "Enemy above" : "") && !waits && marks() == int(near));
+        t.game().world().damage(t.game().world().find("raider")->id, 500, t.game().world().player());
+        t.rig.run(1);
+        CHECK(!t.game().wayMan() && t.game().hud().wayName.empty() && marks() == 0);
+    }
+}
+
 // A rail that is there only while the lift moves is not shut for good, so nobody has to go and open it.
 TEST(the_arrow_waits_for_a_lift_that_moves) {
     for (const bool moves : {true, false}) {

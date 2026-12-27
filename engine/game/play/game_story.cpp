@@ -13,6 +13,7 @@ namespace rage::game {
 namespace {
 
 constexpr int kBehindAgain = 40;       // times the way is looked for until it is asked again what opens from the other side
+constexpr float kShotFrom = 1500;  // so near somebody can be hit whom no way leads to
 constexpr float kDeepSlide = 200, kDeepest = 1500, kChuteWide = 80;  // of a chute. Guess
 
 // The level alone, without what stands about in it.
@@ -964,7 +965,9 @@ void Game::findWay() {
     // On a lift under way he cannot follow it anywhere, and it tells how far there is to go.
     if (assets_.roads.empty() && !assets_.nav.empty() && !guide_.known()) {
         guide_.clear(), wayLever_ = kNoEntity, wayOnto_.reset();
-        if (wayStill_ || driving()) wayKnown_ = false;
+        // But whoever has to die is only to be hit, and may stand where nobody gets to.
+        if (const Bandit* const man = wayMan(); man && length(man->feet() - motion_.feet) < kShotFrom) way_ = man->chest(), wayTo_ = man->feet();
+        else if (wayStill_ || driving()) wayKnown_ = false;
         return;
     }
     if (length(wayTo_ - motion_.feet) > kNearGoal || (!driving() && guide_.known())) way_ = (driving() ? guide_.ahead(motion_.feet, kRoadAhead) : wayAhead(kWalkAhead)) + Vec3{0, 0, 40};
