@@ -87,11 +87,13 @@ private:
 // Light at a place: from the scene's field, or its Environment without one.
 PlaceLight lightAt(const LightField* field, const Environment& env, Vec3 p);
 // The same for what moves, never quite dark: the game also shows reflections on it, which are not drawn here, and in dim
-// rooms they are what one sees of it. `held`: in the player's hands, where it must be made out.
-PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p, bool held);
+// rooms they are what one sees of it. `held`: in the player's hands, where it must be made out. `away`: from the eye;
+// what is as near as his hands, such as his arms in a film, has the same upper limit.
+PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p, bool held, float away = 1e9f);
 constexpr float kLeastLight = 0.34f, kLeastLightHeld = 0.42f;  // mean brightness of the six colours, sun included
 constexpr float kLeastOfSide = 0.42f;                            // of each of the six, where it is bright
 constexpr float kMostLightHeld = 0.8f;                           // of each of the six
+constexpr float kHandsAway = 40, kHandsEnd = 80;                 // up to where that limit is whole, and from where on it is gone
 
 // Merged geometry that is neither baked nor moves: puts the light of each vertex' place into its colour. The materials
 // become copies that are `unlit` and scaled (kBakedScale), so that what moves can keep using the old ones.

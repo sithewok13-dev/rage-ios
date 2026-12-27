@@ -150,12 +150,13 @@ PlaceLight LightField::at(Vec3 p) const {
 
 PlaceLight lightAt(const LightField* field, const Environment& env, Vec3 p) { return field ? field->at(p) : placeLight(env); }
 
-PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p, bool held) {
+PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p, bool held, float away) {
     PlaceLight l = lightAt(field, env, p);
     auto gray = [](Vec3 c) { return c.x * 0.3f + c.y * 0.59f + c.z * 0.11f; };
     // The bare arm so close to a lamp would be nothing but white.
-    if (held)
-        for (Vec3& c : l.cube) c = c * std::min(1.0f, kMostLightHeld / std::max(gray(c), 1e-3f));
+    const float near = held ? 1 : clampf((kHandsEnd - away) / (kHandsEnd - kHandsAway), 0, 1);
+    if (near > 0)
+        for (Vec3& c : l.cube) c = c * (1 - near + near * std::min(1.0f, kMostLightHeld / std::max(gray(c), 1e-3f)));
     Vec3 sum;
     for (const Vec3& c : l.cube) sum += c * (1.0f / 6);
     const float have = gray(sum) + gray(l.sun) * 0.2f, missing = (held ? kLeastLightHeld : kLeastLight) - have;

@@ -316,7 +316,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
     std::vector<Part> parts;
     std::vector<std::unique_ptr<PlaceLight>> still(s.instances.size()), moved(p.dynamic ? p.dynamic->world.size() + p.dynamic->viewModel.size() : 0);
     auto light = [&](std::unique_ptr<PlaceLight>& known, Vec3 at, bool moves, bool held) {
-        if (!known) known = std::make_unique<PlaceLight>(moves ? lightOnMoving(s.light.get(), s.environment, at, held) : lightAt(s.light.get(), s.environment, at));
+        if (!known) known = std::make_unique<PlaceLight>(moves ? lightOnMoving(s.light.get(), s.environment, at, held, length(at - p.eye)) : lightAt(s.light.get(), s.environment, at));
         return known.get();
     };
     size_t calls = 0, submitted = 0;
