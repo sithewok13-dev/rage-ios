@@ -10,6 +10,7 @@
 #include "engine/game/app/area_map.h"
 #include "engine/game/app/haptics.h"
 #include "engine/game/app/loading.h"
+#include "engine/formats/rage_level.h"
 #include "engine/game/app/menu_facts.h"
 #include "engine/game/app/menu_layout.h"
 #include "engine/game/play/bandit_traits.h"
@@ -464,6 +465,8 @@ TEST(the_places_that_are_missing_are_those_of_the_story) {
     const std::vector<MenuFacts::Place> p = missingPlaces(here);
     CHECK(p.size() == 4);
     if (p.size() != 4) return;
+    CHECK(levelTitle("game/wasteland1/deadcity1") == "Dead City 1" && levelTitle("game/wasteland1/bash_tv_entrance") == "Bash TV Entrance" && levelTitle("game/wasteland1/rcbombbase") == "RC Bomb Base");
+    CHECK(levelTitle("game/wasteland2/mutantcave") == "Mutant Cave" && levelTitle("game/wasteland2/authority_base") == "Authority Base" && levelTitle("dusty8") == "Dusty 8");
     CHECK(p[0].title == "Wellspring" && p[0].first && p[0].partly && p[0].file == "virtualtextures/wellspring.pages");
     CHECK(p[1].title == "Subway Town" && !p[1].first);
     CHECK(p[2].map.empty() && p[2].title == "Voices" && p[3].title == "A part of Wasteland 1" && !p[3].without.empty());

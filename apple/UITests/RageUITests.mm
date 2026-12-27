@@ -635,7 +635,7 @@ static const NSTimeInterval kPatience = 90;
     cut(some, @"virtualtextures/bash_tv.pages", 1000);
     [self launch:@[ @"-RageTestGame", deep ]];
     [self pressAway:[self rowOf:@"Copy more of the game"]];
-    XCTAssertTrue([_app.staticTexts[@"Wellspring"] waitForExistenceWithTimeout:kPatience] && _app.staticTexts[@"Bash Tv"].exists);
+    XCTAssertTrue([_app.staticTexts[@"Wellspring"] waitForExistenceWithTimeout:kPatience] && _app.staticTexts[@"Bash TV"].exists);
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-first-13-not-here"];
     [files removeItemAtPath:here error:nil];
