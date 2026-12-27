@@ -109,7 +109,7 @@ const char* kUsage =
     "  run ENTITY|X,Y,Z [SECONDS]  the same without fighting\n"
     "  stroll [SECONDS]            anywhere but where the arrow leads: to things nearby, or off in some direction, leaps too\n"
     "  afoot [SECONDS]             towards the goal without a vehicle, for as long as that gets it nearer\n"
-    "  entrances                   once in each level on the way: \"stuck 0\", on for a while, and \"stuck 1\"\n"
+    "  entrances                   once in each level for each thing to do there: \"stuck 0\", on for a while, and \"stuck 1\"\n"
     "  hunt [SECONDS]              the bot goes after everyone who is there\n"
     "  round [SECONDS]             the same until a screen opens, as between the rounds of a contest\n"
     "  near ENTITY DISTANCE        put the player in front of it, looking at it\n"
@@ -976,8 +976,7 @@ int main(int argc, char** argv) {
     // tries to get on top: a run-up and a jump with the legs drawn in.
     bool fromArk = false;
     std::mt19937 strolls(s.options.seed);
-    std::string entered;  // see "entrances": the level he is in, how many it is from the first, and the most so far
-    int depth = 0, deepest = 0;
+    std::set<std::string> entered;  // see "entrances": levels, each with what was to be done there
     Vec3 stoodAt;
     double stoodSince = 0, asideUntil = 0, upSince = -9;
     float aside = 1;
@@ -2284,13 +2283,12 @@ int main(int argc, char** argv) {
                 fail("entrances: only in the campaign");
                 continue;
             }
-            if (s.campaign->map() != entered) entered = s.campaign->map(), ++depth;
-            if (depth <= deepest) continue;
-            deepest = depth;
+            // He may walk out again at once by the door that he came in by, so it is not levels that are counted.
+            if (!entered.insert(s.campaign->map() + "|" + s.game->hud().objective).second) continue;
             const std::vector<std::string> files = s.campaign->entranceFiles();
-            std::printf("%8.2f  entrances of level %d, %s: %zu\n", s.game->seconds(), depth, entered.c_str(), files.size());
+            std::printf("%8.2f  entrances of %s: %zu\n", s.game->seconds(), s.campaign->map().c_str(), files.size());
             std::vector<std::string> more{"try", "stuck", "0", "state", "try", "arrow", "30"};
-            if (files.size() > 1 && !files[1].empty()) more.insert(more.end(), {"try", "stuck", "1", "state", "entrances"}), depth -= 2;
+            if (files.size() > 1 && !files[1].empty()) more.insert(more.end(), {"try", "stuck", "1", "state"});
             todo.insert(todo.begin() + std::ptrdiff_t(at), more.begin(), more.end());
         } else if (c == "stuck") {
             // As the menu does it: to where the player came into this level, 0, or into the one before, 1.
