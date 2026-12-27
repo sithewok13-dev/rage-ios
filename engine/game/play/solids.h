@@ -76,6 +76,9 @@ public:
 
     // Collects the doors, movers and solid props of a level. Call once after loading it.
     void collect(const World& level, const ShapeSource& shapes);
+    // Walls that nobody sees and that only stop people, put up in the course of an earlier visit: a fight was to stay
+    // where it was. The first Dead City never takes down its own, and the way leads through there later on.
+    std::vector<EntityId> leftStanding(const World& level) const;
     // Follows them; call after each World::step.
     void follow(const World& level);
 

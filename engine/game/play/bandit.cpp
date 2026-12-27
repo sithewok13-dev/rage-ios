@@ -1174,6 +1174,7 @@ void Bandit::animate(Game& game, float dt) {
     aimPitch_ += (pitch - aimPitch_) * (1 - std::exp(-8 * dt));
     events(game);
     posed_ = false;
+    feelTrunk();
 }
 
 void Bandit::events(Game& game) {
