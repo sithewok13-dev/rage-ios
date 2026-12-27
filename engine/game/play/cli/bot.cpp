@@ -64,7 +64,8 @@ bool Bot::rearm(GameInput& in) {
             // Most of a shotgun's pellets miss from where one mostly shoots.
             if (const float does = d.damage * float(std::min(d.pellets, 3)) / std::max(0.05f, d.interval); d.hitscan && does > most) most = does, best = int(i);
         }
-        if (best >= 0) return in.weapon = best, change_ = 1.5f, true;
+        // That may be the one in hand, with other rounds.
+        if (best >= 0 && all[size_t(best)].name != game_.inventory().heldName()) return in.weapon = best, change_ = 1.5f, true;
     }
     // Another kind of round for the same one first.
     if (hud.ammoKinds > 1) {
