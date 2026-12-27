@@ -2,6 +2,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -61,7 +62,6 @@ TEST(installation_copies_one_level_and_goes_on) {
     std::string error;
     CHECK(readInstallation(g.root(), {"French", {"cave"}}, some, error));
     CHECK(!copyInstallation(g.root(), some, g.out(), error, [](float) { return false; }));
-    for (const auto& e : fs::recursive_directory_iterator(g.out())) CHECK(e.path().extension() != ".part");
     CHECK(copyInstallation(g.root(), some, g.out(), error));
     CHECK(fs::exists(g.out() + "/base/french.streamed") && !fs::exists(g.out() + "/base/english.streamed"));
     CHECK(fs::exists(g.out() + "/virtualtextures/cave.pages") && !fs::exists(g.out() + "/virtualtextures/town.pages"));
@@ -98,6 +98,41 @@ TEST(installation_takes_a_part_of_the_world) {
     CHECK(readFirstPart(g.root(), "english", first, error));
     CHECK(first.levels == std::vector<std::string>({"game/tracks/race", "game/wasteland1/cave", "game/wasteland1/town"}));
     CHECK(copyInstallation(g.root(), first, g.out(), error) && all.bytesLeft(g.out()) == 3);
+}
+
+TEST(installation_goes_on_in_the_middle_of_a_file) {
+    const Game g;
+    std::string big, error;
+    for (int i = 0; i < 5 << 20; ++i) big += char(i * 7 + (i >> 11));
+    const std::string name = "/virtualtextures/town.pages", from = g.root() + name, to = g.out() + name;
+    std::ofstream(from, std::ios::binary) << big;
+    Installation town;
+    CHECK(readInstallation(g.root(), {"english", {"town"}}, town, error));
+    // Stops when `share` of all is there. Returns the first share that was told.
+    const auto copy = [&](float share) {
+        float first = -1;
+        const bool done = copyInstallation(g.root(), town, g.out(), error, [&](float s) { return first = first < 0 && s > 0.1f ? s : first, s < share; });
+        CHECK(done == (share > 1));
+        return first;
+    };
+    copy(0.5f);
+    const uint64_t left = town.bytesLeft(g.out());
+    CHECK(fs::file_size(to + ".part") >= 2 << 20 && !fs::exists(to) && left == big.size() - fs::file_size(to + ".part"));
+    CHECK(copy(2) > 0.5f && read(to) == big && !fs::exists(to + ".part") && !fs::exists(to + ".part.info") && town.bytesLeft(g.out()) == 0);
+    // Not if what is there is damaged, or the original is another one by now.
+    for (const bool damaged : {true, false}) {
+        fs::remove(to);
+        copy(0.5f);
+        if (damaged) {
+            std::fstream f(to + ".part", std::ios::in | std::ios::out | std::ios::binary);
+            f.seekp(-100, std::ios::end), f << "nothing";
+        } else {
+            big[5] = '!';
+            std::ofstream(from, std::ios::binary) << big;
+            fs::last_write_time(from, fs::last_write_time(from) + std::chrono::hours(1));
+        }
+        CHECK(copy(2) < 0.5f && read(to) == big);
+    }
 }
 
 TEST(installation_leaves_nothing_half_done_behind) {

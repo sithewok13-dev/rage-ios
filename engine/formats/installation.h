@@ -53,7 +53,8 @@ double readSpeed(const std::string& root, const Installation& what, double secon
 void removeUnfinished(const std::string& outDir);
 
 // Copies them below `outDir`. A file appears under its name once it is complete, and one that is there with the right
-// size is left alone, so an interrupted run can be repeated. `progress` gets the share done, and stops it by false.
+// size is left alone, so an interrupted run can be repeated. What there was of a file when it was interrupted is gone on with, if the original
+// has the same size and date and pieces of the two are the same. `progress` gets the share done, and stops it by false.
 bool copyInstallation(const std::string& root, const Installation& what, const std::string& outDir, std::string& error,
                       const std::function<bool(float)>& progress = {});
 

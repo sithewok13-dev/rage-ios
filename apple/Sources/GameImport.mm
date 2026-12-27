@@ -64,7 +64,6 @@ static NSString* text(const std::string& s) { return [NSString stringWithUTF8Str
         return [@"The game is in this folder, but it cannot be read. Perhaps it was not copied or downloaded to its end.\n\nWhat happened: " stringByAppendingString:text(error)];
     if (!rage::readFirstPart(_root, "english", _beginning, error)) _beginning = _everything;
     NSURL* target = [GameImport target];
-    rage::removeUnfinished(target.fileSystemRepresentation);  // or it would count as room that is taken
     _all = _everything.bytesLeft(target.fileSystemRepresentation), _first = _beginning.bytesLeft(target.fileSystemRepresentation);
     NSNumber* room = nil;
     [[GameFolder documents] getResourceValue:&room forKey:NSURLVolumeAvailableCapacityKey error:nil];
