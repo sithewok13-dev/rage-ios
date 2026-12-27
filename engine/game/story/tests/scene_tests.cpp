@@ -331,6 +331,20 @@ TEST(the_objective_leads_to_a_screen_that_gives_the_next_note) {
     CHECK(r.story.objective(*r.world).entity == r.world->find("panel")->id);
 }
 
+// A job without any note, which is over once he has come to some place.
+TEST(the_objective_leads_on_where_the_main_story_waits_for_him) {
+    for (const bool main : {true, false}) {
+        Rig r(entity("gate", "idTrigger", at(700, 0) + "clipModelInfo = { clipModelName = \"test/box\"; } targets = { num = 1; item[0] = \"over\"; }") +
+              entity("over", "idTarget_Job", at(900, 0) + "jobDecl = \"jobs/travel\"; action = \"TARGETJOB_COMPLETED\";"));
+        r.files["job/jobs/travel"] = std::string("{ edit = { jobType = \"") + (main ? "JOBTYPE_REQUIRED" : "JOBTYPE_OPTIONAL") + "\"; completion = { num = 1; item[0] = { completion = \"JOBCOMPLETE_TRIGGER\"; triggerMessage = \"#str_go\"; } } } }";
+        CHECK(r.enter());
+        CHECK(!r.story.objective(*r.world).hasPlace);
+        r.world->applyJob("jobs/travel", JobState::Accepted);
+        const Objective o = r.story.objective(*r.world);
+        CHECK(o.hasPlace == main && (!main || (o.entity == r.world->find("gate")->id && o.noteKey == "#str_go")));
+    }
+}
+
 // Nothing follows the last note of all, but something ends the game.
 TEST(the_last_objective_leads_to_what_ends_the_game) {
     Rig r(entity("panel", "idGuiEntity", at(700, 0) + "usable = true; initialState = \"INIT_STATE_STANDBY\"; target = \"relay\";") + entity("relay", "idTarget_Count", at(800, 0) + "targets = { num = 1; item[0] = \"over\"; }") +
