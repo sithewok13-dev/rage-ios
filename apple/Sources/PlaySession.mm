@@ -1,5 +1,6 @@
 #import "PlaySession.h"
 #import "AppSettings.h"
+#import <UIKit/UIKit.h>
 
 #include "engine/scene/level_provider.h"
 
