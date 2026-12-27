@@ -18,6 +18,7 @@ struct FrameUniforms {
     simd_float4 fog;                         // start, end, density (0: no fog), 1 with grading
     simd_float4 shadow, midtone, highlight;  // w of the first: desaturate
     simd_float4 dodge, burn, burnOffset, gain, under;
+    simd_float4 bend;       // w: from where on
     float derivativeScale;  // 1, or less in the small picture that finds out which pages are in use
     float ringCount;
     float pad[2];

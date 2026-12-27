@@ -35,6 +35,7 @@ constexpr const char* kHandsModel = "player/fp_hands.md6";
 constexpr float kFarOff = 24;
 constexpr float kBeforeRungs = 6;
 constexpr float kEdge = 60, kDeep = 300;  // no waking up so close to such a fall
+constexpr float kMostCover = 2.5f;  // pictures full of smoke and blood from explosions and hits, on top of each other
 constexpr float kGrip = 30;  // so far below a zipline hangs what one takes hold of
 constexpr float kShutNear = 1500;
 constexpr float kFarOn = 1200;
@@ -1670,7 +1671,10 @@ void Game::draw(DynamicFrame& frame) {
     for (const Projectile& p : flying_) p.draw(frame, assets_, ahead_);
     for (const auto& p : parts_) p->draw(*this, frame, ahead_);
     drawShadows(frame, standing, people);
+    const size_t before = frame.sprites.size();
     show_.draw(frame);
+    const GameView seen = picture();
+    limitCover(frame.sprites, before, seen.eye, forwardFromAngles(seen.yaw, seen.pitch), seen.fovY, kMostCover);
 
     const GameView v = picture();
     senses_.draw(frame.screen, v.eye, v.yaw, v.pitch, v.fovY);

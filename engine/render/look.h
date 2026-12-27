@@ -46,14 +46,18 @@ struct RenderQuality {
 // ---- Steps ----------------------------------------------------------------------------------------
 
 // A Grading, made ready for each pixel: what the shaders get.
+constexpr float kBendFrom = 0.85f;
 struct GradingTerms {
     Vec3 shadow, midtone, highlight;          // of the colour balance
     Vec3 dodge{1, 1, 1};                      // factor
+    Vec3 bend;                                // from kBendFrom on; 0: none, what is above 1 is cut off
     Vec3 burn{1, 1, 1}, burnOffset;           // of screen and burn together: factor and what is added
     Vec3 gain{1, 1, 1};                       // multiply and brightness together
     float desaturate = 0;
 };
-GradingTerms gradingTerms(const Grading& g);
+// `brightest`: what goes in at most. If dodge makes more than white of it, the bright end is bent so that it ends there
+// (ours: cut off, sand in the sun would lose its drawing).
+GradingTerms gradingTerms(const Grading& g, float brightest = 1);
 
 // Steps shared with Shaders.metal.
 Vec3 applyGrading(Vec3 c, const GradingTerms& g);  // in 0 to 1 and out of it

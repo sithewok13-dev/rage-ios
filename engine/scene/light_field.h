@@ -90,6 +90,7 @@ PlaceLight lightAt(const LightField* field, const Environment& env, Vec3 p);
 // rooms they are what one sees of it. `held`: in the player's hands, where it must be made out.
 PlaceLight lightOnMoving(const LightField* field, const Environment& env, Vec3 p, bool held);
 constexpr float kLeastLight = 0.34f, kLeastLightHeld = 0.42f;  // mean brightness of the six colours, sun included
+constexpr float kLeastOfSide = 0.42f;                            // of each of the six, where it is bright
 constexpr float kMostLightHeld = 0.8f;                           // of each of the six
 
 // Merged geometry that is neither baked nor moves: puts the light of each vertex' place into its colour. The materials

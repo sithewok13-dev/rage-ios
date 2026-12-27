@@ -145,12 +145,6 @@ public:
         t.width = wide, t.height = high, t.srgb = full.srgb;
         t.data.resize(layoutMips(t, levels));
         std::memcpy(t.data.data(), full.data.data(), t.data.size());
-        // Thin leaves would vanish in the distance.
-        for (uint32_t l = 1; l < levels; ++l)
-            for (size_t i = 3; i < t.mips[l].size; i += 4) {
-                uint8_t& a = t.data[t.mips[l].offset + i];
-                a = uint8_t(std::min(255, int(a) * (4 + int(l)) / 4));
-            }
         Material m;
         m.name = "plants";
         m.unlit = true, m.twoSided = true;
@@ -158,6 +152,7 @@ public:
         const float twice = srgbToLinear(2.0f);
         m.baseColor = {twice, twice, twice, 1};
         m.alphaMode = AlphaMode::Mask, m.alphaCutoff = 0.4f;
+        m.softEdge = true;  // cut hard, thin leaves would vanish in the distance or run together
         m.albedoTexture = addTexture(compressTexture(t, true, formats_), "plants");
         return addMaterial(m);
     }

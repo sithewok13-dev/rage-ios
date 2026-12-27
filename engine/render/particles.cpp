@@ -228,4 +228,40 @@ float ParticleDef::reach() const {
     return std::min(most, 6000.0f);
 }
 
+float limitCover(std::vector<Sprite>& sprites, size_t from, Vec3 eye, Vec3 forward, float fovY, float most) {
+    constexpr float kLarge = 0.02f;  // of the picture; smaller ones stay as they are
+    const float high = 2 * std::tan(fovY * 0.5f), wide = high * 16 / 9;
+    const Vec3 right = normalize(cross(forward, {0, 0, 1}), {0, 1, 0}), up = cross(right, forward);
+    const auto covers = [&](const Sprite& s) {
+        const Vec3 d = s.position - eye;
+        const float away = dot(d, forward);
+        if (away < 1 || lengthSq(s.normal) > 0 || s.onLens) return 0.0f;
+        const auto inside = [](float at, float half, float edge) { return std::max(0.0f, std::min(at + half, edge) - std::max(at - half, -edge)); };
+        const float w = high * away, h = s.size * s.aspect;
+        if (std::max(s.size, h) > w) return 0.0f;  // buildSprites() leaves it out; made smaller it would come back
+        return inside(dot(d, right) / w, s.size / w / 2, wide / high / 2) * inside(dot(d, up) / w, h / w / 2, 0.5f) * high / wide;
+    };
+    float all = 0, large = 0;
+    for (size_t i = from; i < sprites.size(); ++i) {
+        const float c = covers(sprites[i]);
+        all += c, large += c > kLarge ? c : 0;
+    }
+    if (!(all > most) || !(large > 0)) return all;
+    // What reaches over the edge gives nothing away at first: towards the goal in a few steps.
+    float now = all;
+    for (int round = 0; round < 4 && now > most * 1.05f; ++round) {
+        const float k = std::sqrt(std::max(0.05f, (most - (now - large)) / large));
+        now = large = 0;
+        for (size_t i = from; i < sprites.size(); ++i) {
+            const float c = covers(sprites[i]);
+            // The larger one is, the more of it goes.
+            sprites[i].size *= 1 - (1 - k) * clampf((c - kLarge) / kLarge, 0, 1);
+            const float left = covers(sprites[i]);
+            now += left, large += left > kLarge ? left : 0;
+        }
+        if (!(large > 0)) break;
+    }
+    return now;
+}
+
 }  // namespace rage

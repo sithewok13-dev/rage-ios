@@ -80,6 +80,18 @@ TEST(grading_steps) {
     CHECK(near(applyGrading({0, 1, 0}, gradingTerms(g)), {0, 1, 0}));  // black and white stay
     // Nothing leaves the range.
     g.shadow = g.midtone = g.highlight = {100, -100, 100}, g.dodge = {1, 1, 1}, g.burn = {}, g.brightness = 3;
+    {
+        // Dodge does not cut bright colours off, and leaves the others as they are.
+        Grading d;
+        d.dodge = {0.3f, 0, 0};
+        const GradingTerms bent = gradingTerms(d, 0.9f), none = gradingTerms(d, 0.6f);
+        const float x = applyGrading({0.8f, 0.8f, 0.8f}, bent).x, y = applyGrading({0.85f, 0.85f, 0.85f}, bent).x;
+        CHECK(x > 0.9f && y > x + 0.01f && y < 1);
+        CHECK_NEAR(applyGrading({0.9f, 0.9f, 0.9f}, bent).x, 1, 1e-4);
+        CHECK_NEAR(applyGrading({0.9f, 0.9f, 0.9f}, bent).y, 0.9f, 1e-4);
+        CHECK_NEAR(applyGrading({0.5f, 0.5f, 0.5f}, bent).x, 0.5f / 0.7f, 1e-4);
+        CHECK(lengthSq(none.bend) == 0 && applyGrading({0.9f, 0.9f, 0.9f}, none).x == 1);
+    }
     const Vec3 wild = applyGrading({7, -3, 0.5f}, gradingTerms(g));
     for (int i = 0; i < 3; ++i) CHECK(wild[i] >= 0 && wild[i] <= 1);
 }
@@ -236,6 +248,16 @@ TEST(what_moves_is_never_quite_dark) {
     CHECK(thing.cube[4].x > thing.cube[5].x);
     // Where there is light enough, nothing is added.
     f.samples[0].fill({0.4f, 0.4f, 0.3f});
+    {
+        // One bright side does not leave the others black.
+        LightField one;
+        one.samples.push_back({Vec3{3, 3, 3}, {}, {}, {}, {}, {}});
+        one.nodes.push_back({});
+        one.nodes[0].fill(LightField::kLeaf);
+        one.scale = 1;
+        const PlaceLight l = lightOnMoving(&one, env, {}, false);
+        CHECK(l.cube[0].x == 3 && l.cube[1].x > 0.2f && l.cube[1].x <= kLeastOfSide + 0.01f && l.cube[5].y > 0.2f);
+    }
     const PlaceLight bright = lightAt(&f, env, {}), same = lightOnMoving(&f, env, {}, true);
     for (int i = 0; i < 6; ++i) CHECK(near(bright.cube[i], same.cube[i], 1e-6f));
     f.samples[0].fill({2, 2, 2});
