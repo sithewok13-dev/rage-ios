@@ -41,7 +41,7 @@ bool RoadNetwork::load(std::string_view entities, std::string& error) {
 }
 
 void RoadNetwork::build(std::vector<Road> roads) {
-    roads_.clear(), first_.clear(), links_.clear(), walkers_.clear();
+    roads_.clear(), first_.clear(), links_.clear(), walkers_.clear(), lies_.clear();
     for (Road& r : roads)
         if (r.points.size() >= 2) roads_.push_back(std::move(r));
     for (const Road& r : roads_) {
@@ -184,6 +184,31 @@ int RoadNetwork::part(const std::function<bool(const RoadPoint&, const RoadPoint
     return parted;
 }
 
+void RoadNetwork::settle(const std::function<bool(Vec3&)>& ground) {
+    constexpr float kEvery = 200, kFar = 200;  // what is further off is not the ground of this road, but what a bridge leads over
+    lies_.assign(links_.size(), {});
+    for (size_t r = 0; r < roads_.size(); ++r)
+        for (size_t k = 0; k + 1 < roads_[r].points.size(); ++k) {
+            const Vec3 a = roads_[r].points[k].position, b = roads_[r].points[k + 1].position;
+            const int parts = std::clamp(int(length(b - a) / kEvery) + 1, 1, 200);
+            std::vector<float>& all = lies_[first_[r] + k];
+            for (int i = 0; i <= parts; ++i) {
+                const Vec3 on = lerp(a, b, float(i) / float(parts));
+                Vec3 p = on;
+                all.push_back(ground(p) && std::fabs(p.z - on.z) < kFar ? p.z - on.z : 0);
+            }
+        }
+}
+
+float RoadNetwork::lies(size_t road, float along) const {
+    if (lies_.empty()) return 0;
+    const size_t k = std::min(size_t(along), roads_[road].points.size() - 2);
+    const std::vector<float>& all = lies_[first_[road] + k];
+    const float at = clampf(along - float(k), 0, 1) * float(all.size() - 1);
+    const size_t i = std::min(size_t(at), all.size() - 2);
+    return all[i] + (all[i + 1] - all[i]) * (at - float(i));
+}
+
 Vec3 RoadNetwork::pointOf(uint32_t node) const {
     const size_t road = size_t(std::upper_bound(first_.begin(), first_.end(), node) - first_.begin()) - 1;
     return roads_[road].points[node - first_[road]].position;
@@ -231,8 +256,11 @@ RoadNetwork::Place RoadNetwork::nearest(Vec3 p, bool onFoot, const std::vector<A
             const RoadPoint &a = roads_[i].points[k], &b = roads_[i].points[k + 1];
             const Vec3 e = b.position - a.position;
             const float l = lengthSq(e), t = l > 0 ? clampf(dot(p - a.position, e) / l, 0, 1) : 0;
-            const Vec3 q = a.position + e * t;
-            if (const float d = climbs ? toWalk(p, q) : length(p - q); d < least && (closed.empty() || !crossesAny(closed, p, q))) least = d, out = {i, float(k) + t, q, a.width + (b.width - a.width) * t, length(p - q)};
+            const Vec3 on = a.position + e * t;
+            Vec3 q = on;
+            // Looking it up takes longer than most of them are worth.
+            if (climbs && std::hypot(q.x - p.x, q.y - p.y) < least) q.z += lies(i, float(k) + t);
+            if (const float d = climbs ? toWalk(p, q) : length(p - q); d < least && (closed.empty() || !crossesAny(closed, p, q))) least = d, out = {i, float(k) + t, on, a.width + (b.width - a.width) * t, length(p - q)};
         }
     }
     return out;
@@ -240,6 +268,7 @@ RoadNetwork::Place RoadNetwork::nearest(Vec3 p, bool onFoot, const std::vector<A
 
 std::vector<RoadPoint> RoadNetwork::route(Vec3 from, Vec3 to, Use use, float spacing, const std::vector<Aabb>& closed) const {
     std::vector<RoadPoint> way;
+    std::vector<std::pair<size_t, float>> at;  // the road of each, and where on it
     const Place a = nearest(from, use == Use::Walk, closed, use == Use::Walk), b = nearest(to, use != Use::Drive);
     if (!a || !b) return way;
     // Along one road there is nothing to choose, unless it is a bad one to drive on.
@@ -252,15 +281,16 @@ std::vector<RoadPoint> RoadNetwork::route(Vec3 from, Vec3 to, Use use, float spa
     };
     if (a.road == b.road && !bad()) {
         const std::vector<RoadPoint>& p = roads_[a.road].points;
-        way.push_back({a.position, a.width, roads_[a.road].onFoot});
+        const auto pass = [&](size_t k) { way.push_back({p[k].position, p[k].width, roads_[a.road].onFoot}), at.push_back({a.road, float(k)}); };
+        way.push_back({a.position, a.width, roads_[a.road].onFoot}), at.push_back({a.road, a.along});
         if (a.along <= b.along)
-            for (size_t k = size_t(a.along) + 1; float(k) < b.along; ++k) way.push_back({p[k].position, p[k].width, roads_[a.road].onFoot});
+            for (size_t k = size_t(a.along) + 1; float(k) < b.along; ++k) pass(k);
         else
-            for (size_t k = size_t(std::ceil(a.along)); k-- > 0 && float(k) > b.along;) way.push_back({p[k].position, p[k].width, roads_[a.road].onFoot});
-        way.push_back({b.position, b.width, roads_[b.road].onFoot});
+            for (size_t k = size_t(std::ceil(a.along)); k-- > 0 && float(k) > b.along;) pass(k);
+        way.push_back({b.position, b.width, roads_[b.road].onFoot}), at.push_back({b.road, b.along});
         for (size_t i = 1; i < way.size(); ++i)
             if (!closed.empty() && crossesAny(closed, way[i - 1].position, way[i].position)) {
-                way.clear();
+                way.clear(), at.clear();
                 break;
             }
     }
@@ -299,37 +329,40 @@ std::vector<RoadPoint> RoadNetwork::route(Vec3 from, Vec3 to, Use use, float spa
                 if (d < cost[to] && (closed.empty() || !crossesAny(closed, pointOf(here), pointOf(l.to)))) reach(to, d, n);
             }
         }
-        uint32_t at = UINT32_MAX;
+        uint32_t node = UINT32_MAX;
         float best = FLT_MAX;
         ends(a, [&](uint32_t n, float d) {
             if (!closed.empty() && crossesAny(closed, a.position, pointOf(n))) return;
             const uint32_t k = use == Use::Walk || walkers_[n] ? n + count : n;
-            if (cost[k] < FLT_MAX && cost[k] + d < best) best = cost[k] + d, at = k;
+            if (cost[k] < FLT_MAX && cost[k] + d < best) best = cost[k] + d, node = k;
         });
-        if (at == UINT32_MAX) return way;
-        way.push_back({a.position, a.width, roads_[a.road].onFoot});
-        for (uint32_t last = UINT32_MAX; at != UINT32_MAX; last = at, at = next[at]) {
-            const uint32_t n = at % count;
-            if (last == n && at != n) continue;  // the same place, now on foot
+        if (node == UINT32_MAX) return way;
+        way.push_back({a.position, a.width, roads_[a.road].onFoot}), at.push_back({a.road, a.along});
+        for (uint32_t last = UINT32_MAX; node != UINT32_MAX; last = node, node = next[node]) {
+            const uint32_t n = node % count;
+            if (last == n && node != n) continue;  // the same place, now on foot
             const size_t road = size_t(std::upper_bound(first_.begin(), first_.end(), n) - first_.begin()) - 1;
-            way.push_back(roads_[road].points[n - first_[road]]);
-            way.back().onFoot = at >= count && (use != Use::Walk || roads_[road].onFoot);
+            way.push_back(roads_[road].points[n - first_[road]]), at.push_back({road, float(n - first_[road])});
+            way.back().onFoot = node >= count && (use != Use::Walk || roads_[road].onFoot);
         }
-        way.push_back({b.position, b.width, roads_[b.road].onFoot || (use == Use::DriveThenWalk && way.back().onFoot)});
+        way.push_back({b.position, b.width, roads_[b.road].onFoot || (use == Use::DriveThenWalk && way.back().onFoot)}), at.push_back({b.road, b.along});
     }
     std::vector<RoadPoint> fine;
-    for (const RoadPoint& p : way) {
-        if (!fine.empty()) {
-            const RoadPoint last = fine.back();
+    for (size_t n = 0; n < way.size(); ++n) {
+        const RoadPoint& p = way[n];
+        if (n > 0) {
+            const RoadPoint& last = way[n - 1];
             const float l = length(p.position - last.position);
-            if (l < 1) continue;
             const int parts = std::max(1, int(std::ceil(l / std::max(1.0f, spacing))));
             for (int i = 1; i < parts; ++i) {
                 const float t = float(i) / float(parts);
                 fine.push_back({lerp(last.position, p.position, t), last.width + (p.width - last.width) * t, last.onFoot || p.onFoot});
+                if (use == Use::Walk && at[n].first == at[n - 1].first) fine.back().position.z += lies(at[n].first, at[n - 1].second + (at[n].second - at[n - 1].second) * t);
             }
+            if (l < 1) continue;
         }
         fine.push_back(p);
+        if (use == Use::Walk) fine.back().position.z += lies(at[n].first, at[n].second);
     }
     return fine;
 }

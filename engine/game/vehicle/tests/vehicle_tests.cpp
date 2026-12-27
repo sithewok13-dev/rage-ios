@@ -224,6 +224,24 @@ TEST(who_walks_does_not_go_straight_up_to_the_road_above) {
     CHECK(r.nearest({-2000, -500, 0}, true, {}, true).road == 1 && r.nearest({0, 0, 700}, true, {}, true).road == 1);
 }
 
+// Between its points the road is a straight line, and the ground may lie some metres below it: that is no cliff.
+TEST(who_walks_goes_by_the_ground_below_a_road) {
+    RoadNetwork roads;
+    roads.build({{"r", {{{-2000, 0, 0}, 300}, {{0, 0, 0}, 300}, {{3000, 0, 0}, 300}}}});
+    const Vec3 from{1500, 0, -150}, to{3000, 0, 0};
+    CHECK(roads.route(from, to, RoadNetwork::Use::Walk).front().position.x < 1);  // all the way back
+    const auto ground = [](Vec3& p) {
+        if (p.x < -1000) return p.z = -900, true;  // over a bridge, whose own floor it does not find
+        return p.z = -150 * (1 - std::fabs(p.x - 1500) / 1500), p.x >= 0;
+    };
+    roads.settle(ground);
+    const std::vector<RoadPoint> way = roads.route(from, to, RoadNetwork::Use::Walk);
+    CHECK(way.size() > 4 && std::fabs(way.front().position.x - 1500) < 1 && way.back().position.x > 2999);
+    for (const RoadPoint& p : way) CHECK(std::fabs(p.position.z + 150 * (1 - std::fabs(p.position.x - 1500) / 1500)) < 15);
+    for (const RoadPoint& p : roads.route({-1500, 0, 0}, {-1100, 0, 0}, RoadNetwork::Use::Walk)) CHECK(p.position.z == 0);
+    for (const RoadPoint& p : roads.route(from, to)) CHECK(p.position.z == 0);  // for a vehicle it is as it was
+}
+
 TEST(roads) {
     RoadNetwork r;
     // A square with a shortcut that is for people only, and a road elsewhere.

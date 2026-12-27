@@ -39,6 +39,10 @@ public:
     // short way for people joins the two pieces. `shut` says whether all of the road is, and where. Returns how many.
     int part(const std::function<bool(const RoadPoint& a, const RoadPoint& b, Vec3& at)>& shut);
 
+    // Between two of its points a road is a straight line, which the ground may well leave by a few metres. Whoever walks
+    // goes by the ground, or he would take a road that he stands on for one up a cliff. Call it last; `ground` as above.
+    void settle(const std::function<bool(Vec3& p)>& ground);
+
     bool empty() const { return roads_.empty(); }
     const std::vector<Road>& roads() const { return roads_; }
 
@@ -68,11 +72,13 @@ private:
         float drive = 1;  // times that for somebody in a vehicle
     };
     Vec3 pointOf(uint32_t node) const;
+    float lies(size_t road, float along) const;  // how far the ground is above the line there
 
     std::vector<Road> roads_;
     std::vector<uint32_t> first_;           // node of a road's first point
     std::vector<std::vector<Link>> links_;  // by node
     std::vector<bool> walkers_;             // nodes of roads that are only for people
+    std::vector<std::vector<float>> lies_;  // by the node that a stretch begins at: at equal distances, from one end to the other
 };
 
 }  // namespace rage::game
