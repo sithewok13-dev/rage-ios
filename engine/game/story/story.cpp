@@ -585,6 +585,11 @@ bool placeIs(const World& world, const Entity* e, Objective& o) {
 }
 }  // namespace
 
+std::set<std::string> Story::levelsOf(const std::string& job) const {
+    const Field* d = decls_.find("job", job);
+    return d ? mapsOf(*d) : std::set<std::string>();
+}
+
 bool Story::onlyHere(const World& world, const std::string& job) {
     const Field* d = decls_.find("job", job);
     const std::vector<std::string> about = d ? d->names("edit.relevantMaps") : std::vector<std::string>();

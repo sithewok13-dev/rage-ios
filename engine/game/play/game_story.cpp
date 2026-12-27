@@ -1593,6 +1593,14 @@ bool Game::floorAt(Vec3 at, float& height) const {
     return true;
 }
 
+const std::string& Game::lacking(const std::string& job) const {
+    const auto [it, fresh] = lacking_.try_emplace(lowerName(job));
+    if (fresh && !job.empty() && options_.story)
+        for (const std::string& map : options_.story->levelsOf(job))
+            if (it->second.empty() && map != lowerName(world_->map())) it->second = noWayTo(map);
+    return it->second;
+}
+
 void Game::tellNews() {
     using Kind = Notice::Kind;
     for (const Notice& n : options_.story->takeNotices()) {
@@ -1600,6 +1608,8 @@ void Game::tellNews() {
         switch (n.kind) {
         case Kind::JobAccepted:
             news_.push_back({name, assets_.strings.get(world_->jobs().jobSummary(n.decl)), 7});
+            // Rather now than at the door.
+            if (const std::string& why = lacking(n.decl); !why.empty()) news_.push_back({name, why, 9}), log("says " + why);
             sound("ui/event/job_updated", playerEye());
             break;
         case Kind::JobReady:

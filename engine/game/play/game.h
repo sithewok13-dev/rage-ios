@@ -311,6 +311,7 @@ public:
     // the next level.
     bool leaving() const { return options_.story && options_.story->leaving() && fade_ >= 1; }
     // Why he cannot go to that level, for people; empty if he can.
+    const std::string& lacking(const std::string& job) const;  // why one cannot get to where a job is done; empty if one can
     std::string noWayTo(const std::string& map) const { return options_.noWayTo ? options_.noWayTo(lowerName(map)) : std::string(); }
     // Between levels: what the player has according to a story whose game is not running, for Story::count.
     static std::map<std::string, int> belongingsIn(Story& story);
@@ -508,6 +509,7 @@ private:
     void findWay();
     void toWhatEndsIt(Objective& o);
     std::string endsJob_;
+    mutable std::map<std::string, std::string> lacking_;  // by job
     Vec3 endsAt_;
     EntityId openedFor_ = kNoEntity;  // the door in the way, and where the player was when it first was: of two that open it
     Vec3 openedFrom_;                 // the nearer one then stays the one, or the search for the way starts anew at every step

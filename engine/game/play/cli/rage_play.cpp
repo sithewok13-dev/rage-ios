@@ -55,6 +55,7 @@ const char* kUsage =
     "  --able, --careful   the bot fights as a careful person does: bursts at heads, out of sight when it is hurt, searches the\n"
     "                 dead, and looks for a view of whom it cannot get to\n"
     "  --defib HOW    how the bot gets up again when it fell: well (without it), badly or not\n"
+    "  --files        a level whose picture files are missing cannot be entered, as in the app\n"
     "  --thrifty      the bot changes weapon when one is empty, picks up what is near after a hunt, and gets its time back\n"
     "                 when it dies\n"
     "commands\n"
@@ -252,6 +253,7 @@ public:
     size_t saves = 0;
     double slowestSave = 0;
     int deaths = 0, rises = 0;
+    bool files = false;  // --files: what has no page files cannot be entered, as in the app
     std::string defib;  // see getUp
     int thumbs = 0;     // steps since the last pair of arrows
     bool lies = false;
@@ -269,6 +271,7 @@ public:
             if (pictures && !missing.empty()) return error = Campaign::missingText(missing), false;
             level = campaign->level();
             options.story = &campaign->story();
+            if (files) options.noWayTo = campaign->wayCheck();
             static Deeds deeds;  // of this run
             options.deeds = &deeds;
         }
@@ -598,6 +601,7 @@ int main(int argc, char** argv) {
         else if (o == "--log") s.log = true;
         else if (o == "--defib") s.defib = i + 1 < argc ? argv[++i] : "";
         else if (o == "--thrifty") s.thrifty = true;
+        else if (o == "--files") s.files = true;
         else if (o == "--able" || o == "--careful") s.able = true;
         else if (o == "--watch") s.watch = true;
         else if (o == "--memory") s.memory = size_t(std::atoi(next())) << 20;
