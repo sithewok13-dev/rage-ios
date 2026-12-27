@@ -18,6 +18,8 @@
 }
 
 + (NSURL*)find {
+    // For the check in the simulator: a made-up game, where it lies.
+    if (NSString* path = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestGame"]) return [NSURL fileURLWithPath:path isDirectory:YES];
     NSURL* docs = [self documents];
     NSArray<NSURL*>* entries = [NSFileManager.defaultManager contentsOfDirectoryAtURL:docs
                                                            includingPropertiesForKeys:@[ NSURLIsDirectoryKey ]
