@@ -590,7 +590,7 @@ float Game::reach(const WeaponDef& gun) const { return stand_ && !gun.scopes.emp
 Vec2 Game::sway() const {
     // How much is a guess; the data has only the time until it settles.
     if (!gun_.def().scoped || gun_.zoom() <= 0) return {};
-    const float size = radians(0.03f + 0.4f * gun_.unsteady()) * gun_.zoom() * (crouching_ ? 0.5f : 1), t = float(seconds());
+    const float size = radians(0.03f + 0.4f * gun_.unsteady()) * gun_.zoom() * (crouching_ ? 0.5f : 1), t = waveSeconds();
     return {size * std::sin(1.9f * t) + 0.4f * size * std::sin(4.3f * t), 0.7f * size * std::sin(2.7f * t + 1)};
 }
 

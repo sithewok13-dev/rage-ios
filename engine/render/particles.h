@@ -67,10 +67,11 @@ struct ParticleDef {
 // One effect as it is at some moment.
 struct ParticlePlay {
     Vec3 at, axis[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
-    float scale = 1, age = 0;
+    float scale = 1;
+    double age = 0;                      // some of it burns for hours: a float would have steps in it by then
     uint32_t seed = 1;
     bool goesOn = false;                 // its stages begin again and again
-    float ended = 1e9f;                  // age at which it stopped to make new ones; those that are there live on
+    double ended = 1e9;                  // age at which it stopped to make new ones; those that are there live on
     Vec3 spread{1, 1, 1};                // factor on where they begin
     Vec4 color{1, 1, 1, 1};
     float largest = 1e9f;                // stages whose pictures get larger than this are left out

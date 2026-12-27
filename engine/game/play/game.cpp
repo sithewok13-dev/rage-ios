@@ -146,6 +146,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
         w.seed = options.seed;
         jobs_ = std::make_unique<JobLog>(*assets_.decls);
     }
+    w.clock = uint64_t(options.clock) * kTicksPerSecond;
     world_ = std::make_unique<World>(*assets_.decls, story ? story->jobs() : *jobs_);
     makeParts();
     sides_ = std::make_unique<Allegiance>(*assets_.decls);
@@ -258,6 +259,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
         readyCar(spot && std::hypot(spot->origin.x - motion_.feet.x, spot->origin.y - motion_.feet.y) < 60);
     }
     if (car_ && car_->driven) car_->driven = false, enterCar();
+    ticks_ += uint64_t(options.clock) * kTicksPerSecond;
     return true;
 }
 
@@ -1786,7 +1788,7 @@ void Game::markMan(DynamicFrame& frame) const {
     const Bandit* const man = wayMan();
     if (!man || assets_.effects.glow == kNone) return;
     const Vec3 at = man->eye() + Vec3{0, 0, 45}, to = normalize(view().eye - at, {1, 0, 0}), side = normalize(Vec3{-to.y, to.x, 0}, {0, 1, 0}), up = cross(to, side);
-    const float wave = 0.5f + 0.5f * std::sin(float(seconds()) * 5), size = clampf(length(view().eye - at) * 0.05f, 14, 90) * (0.85f + 0.3f * wave);
+    const float wave = 0.5f + 0.5f * std::sin(waveSeconds() * 5), size = clampf(length(view().eye - at) * 0.05f, 14, 90) * (0.85f + 0.3f * wave);
     Mat4 m = Mat4::translation(at);
     m.m[0] = to.x, m.m[1] = to.y, m.m[2] = to.z;
     m.m[4] = side.x * size, m.m[5] = side.y * size, m.m[6] = side.z * size;
@@ -1834,7 +1836,7 @@ void Game::draw(DynamicFrame& frame) {
     for (const Parked& p : parked_)
         if (p.there && (!car_ || p.entity != car_->entity) && lengthSq(p.car->vehicle.position() - view().eye) < kParkedSeen * kParkedSeen) p.car->kind->model.draw(p.car->vehicle, 1, false, frame);
 
-    if (wayKnown_ && !director_ && !film_.running && playerAlive() && !(people_ && people_->offer())) guide_.draw(frame, assets_.effects.glow, view().eye, float(seconds())), markMan(frame);
+    if (wayKnown_ && !director_ && !film_.running && playerAlive() && !(people_ && people_->offer())) guide_.draw(frame, assets_.effects.glow, view().eye, waveSeconds()), markMan(frame);
     for (const Projectile& p : flying_) p.draw(frame, assets_, ahead_);
     for (const auto& p : parts_) p->draw(*this, frame, ahead_);
     drawShadows(frame, standing, people);

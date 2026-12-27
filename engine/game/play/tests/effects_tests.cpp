@@ -115,3 +115,25 @@ TEST(only_the_picture_shakes) {
     const float most = off();
     CHECK(std::isfinite(most) && most < 8);
 }
+
+// What burns from the start of a level still goes evenly after a week.
+TEST(smoke_that_has_burned_for_days_rises_as_evenly_as_ever) {
+    ParticleDef d;
+    std::string error;
+    CHECK(parseParticle("{\n \"stage\" {\n count 1\n material m\n time constant \"4.0\"\n sizeX constant \"5.0\"\n }\n}", {}, d, error));
+    CHECK(d.stages.size() == 1);
+    ParticleStage& s = d.stages[0];
+    s.sceneMaterial = 0, s.fadeIn = s.fadeOut = 0;
+    ParticlePlay p;
+    p.goesOn = true;
+    const auto shown = [&](double age) {
+        DynamicFrame frame;
+        p.age = age;
+        CHECK(drawParticles(d, p, frame) == 1);
+        return frame.sprites[0].color.w;
+    };
+    s.color[3] = ParticleParm();
+    s.color[3].kind = ParticleParm::Kind::Ramp, s.color[3].a = 0, s.color[3].b = 1;
+    for (const double begun : {0.0, 36000.0, 600000.0})
+        for (int i = 1; i < 200; ++i) CHECK_NEAR(double(shown(begun + (i + 1) / 60.0) - shown(begun + i / 60.0)), 1 / 240.0, 2e-5);
+}
