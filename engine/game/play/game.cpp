@@ -1569,6 +1569,8 @@ HudState Game::hud() const {
 void Game::draw(DynamicFrame& frame) {
     frame.clear();
     if (!world_) return;
+    for (const std::vector<std::string>& layers : assets_.lookLayers)
+        frame.areasThere.push_back(layers.empty() || std::any_of(layers.begin(), layers.end(), [&](const std::string& l) { return world_->layerOn(l); }));
     for (const auto& [id, object] : objects_) {
         const Entity& e = world_->entities()[size_t(id)];
         // There are hundreds of those panels.

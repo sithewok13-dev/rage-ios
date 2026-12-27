@@ -676,6 +676,13 @@ TEST(library_cache_and_missing_recordings) {
     CHECK(library.find("SOME") && library.find("some")->samples.size() == 1);
     CHECK(!library.find("none") && !library.find("broken") && !library.find(""));
     CHECK(library.voiceOverSamples("hello") == std::vector<std::string>{"sound/vo/english/a.wav"});
+    // Speech is known by its recording, and has what its declaration says; that may even name another recording.
+    source->decls["sound vo/english/far"] = "{ edit = { parms = { minDistance = 512; maxDistance = 4096; groups = \"SSG_VO\"; } soundFiles = { num = 1; item[0] = \"s4\"; } } }";
+    source->decls["voiceover far"] = "{ edit = { tracks = { num = 1; item[0] = \"voicetrack/english/far.vtr\"; } } }";
+    const auto far = library.find("sound/vo/english/far.wav"), plain = library.find("sound/vo/english/a.wav");
+    CHECK(far && far->parms.maxDistance == 4096 && far->parms.group == SoundGroup::Voice && far->samples == std::vector<std::string>{"s4"});
+    CHECK(plain && plain->parms.maxDistance == 1024 && !library.find("sound/vo/english/none.wav"));
+    CHECK(library.voiceOverSamples("far").size() == 1);
     const auto held = library.request("s0");
     for (int i = 1; i < 20; ++i) library.request("s" + std::to_string(i));
     library.waitForLoads();

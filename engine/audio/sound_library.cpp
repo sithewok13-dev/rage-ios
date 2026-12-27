@@ -105,6 +105,10 @@ std::shared_ptr<const SoundDecl> SoundLibrary::find(std::string_view name) {
     else if (source_->readDecl("sound", key, text)) {
         if (!decl.parse(std::move(text), error) || !sound->parse(decl.body())) sound = nullptr;
     } else {
+        // A recording of speech has a declaration of its own, which says how far a voice carries.
+        constexpr std::string_view kSpeech = "sound/vo/", kEnd = ".wav";
+        if (key.size() > kSpeech.size() + kEnd.size() && key.compare(0, kSpeech.size(), kSpeech) == 0 && key.compare(key.size() - kEnd.size(), kEnd.size(), kEnd) == 0)
+            if (const auto speech = find(key.substr(6, key.size() - 6 - kEnd.size()))) return decls_[std::move(key)] = speech;
         sound->samples.push_back(key);
     }
     if (sound) {
@@ -120,7 +124,7 @@ std::shared_ptr<const SoundDecl> SoundLibrary::find(std::string_view name) {
     return decls_[std::move(key)] = sound;
 }
 
-std::vector<std::string> SoundLibrary::voiceOverSamples(std::string_view name) const {
+std::vector<std::string> SoundLibrary::voiceOverSamples(std::string_view name) {
     std::vector<std::string> out;
     std::string text, error;
     Decl decl;
@@ -128,7 +132,7 @@ std::vector<std::string> SoundLibrary::voiceOverSamples(std::string_view name) c
     if (const DeclNode* tracks = decl.body().find("edit.tracks"))
         for (const DeclNode& n : tracks->children) {
             std::string sample = sampleOfVoiceTrack(n.value());
-            if (!sample.empty() && source_->hasSample(sample)) out.push_back(std::move(sample));
+            if (!sample.empty() && find(sample)) out.push_back(std::move(sample));
         }
     return out;
 }

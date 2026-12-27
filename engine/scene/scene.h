@@ -194,11 +194,12 @@ struct DynamicFrame {
     std::vector<Sprite> sprites;  // decals are drawn in this order, the others far to near
     std::vector<Vec4> rings;      // on water, that run outwards: x, y, radius, how steep. At most kMostRings
     std::vector<PaletteMatrix> joints;
+    std::vector<uint8_t> areasThere;  // for each of Environment::areas; empty: as when the level begins
     float viewModelFovY = radians(55);
     float viewModelNear = 0;  // 0: a quarter of the camera's
     ScreenEffects screen;
 
-    void clear() { world.clear(), viewModel.clear(), sprites.clear(), rings.clear(), joints.clear(), screen.clear(); }
+    void clear() { world.clear(), viewModel.clear(), sprites.clear(), rings.clear(), joints.clear(), areasThere.clear(), screen.clear(); }
     // The reference is valid until the next add.
     DynamicInstance& add(uint32_t mesh, const Mat4& transform, Layer layer = World) {
         std::vector<DynamicInstance>& list = layer == ViewModel ? viewModel : world;
@@ -327,6 +328,8 @@ struct LookArea {
     Vec3 axis[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};  // unit length, at right angles
     Vec3 extent;                                       // half of each side
     Look look;
+    std::vector<std::string> layers;  // of the level; it is only there while one of them is. Empty: always
+    bool there = true;                // when the level begins
     bool contains(Vec3 p) const {
         const Vec3 d = p - center;
         for (int i = 0; i < 3; ++i)

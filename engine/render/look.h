@@ -71,7 +71,7 @@ Look mix(const Look& a, const Look& b, float t);
 class LookBlend {
 public:
     // `time` in seconds, from any start; a step back or of more than a second (another level, a pause) jumps.
-    const Look& update(const Environment& env, Vec3 eye, float time);
+    const Look& update(const Environment& env, Vec3 eye, float time, const DynamicFrame* now = nullptr);
     const Look& now() const { return now_; }
     void reset() { known_ = false; }
     uint32_t version() const { return version_; }  // changes whenever now() does
@@ -84,6 +84,6 @@ private:
     bool known_ = false, blending_ = false;
     uint32_t version_ = 0;
 };
-const LookArea* areaAt(const Environment& env, Vec3 p);
+const LookArea* areaAt(const Environment& env, Vec3 p, const DynamicFrame* now = nullptr);
 
 }  // namespace rage

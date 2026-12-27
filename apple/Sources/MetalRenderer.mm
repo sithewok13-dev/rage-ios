@@ -822,7 +822,7 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
     u.eye = v4(cam.eye, cam.time);
     u.viewProjection = toSimd(viewProjection_);
     u.toSun = v4(normalize(-env.sunDirection)), u.sunColor = v4(env.sunColor);
-    Look look = g.look.update(env, cam.eye, cam.time);
+    Look look = g.look.update(env, cam.eye, cam.time, dynamic);
     if (dynamic && dynamic->screen.lookShare > 0) look = mix(look, dynamic->screen.look, std::min(dynamic->screen.lookShare, 1.0f));
     const FinishTerms f = finishTerms(look, quality_);
     u.fogColor = v4(f.look.fogColor, f.look.exposure);

@@ -201,6 +201,8 @@ void GameAssets::bind(Scene& scene) {
     particles.bind(scene);
     senses.images.bind(scene);
     unitsPerMeter = scene.unitsPerMeter;
+    lookLayers.clear();
+    for (const LookArea& a : scene.environment.areas) lookLayers.push_back(a.layers);
 }
 
 std::string mapOfLevel(const std::string& level) {

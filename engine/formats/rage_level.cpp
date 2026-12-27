@@ -239,6 +239,7 @@ private:
                 look.material = imageMaterial(name, *image, state.blend, state.alphaTest, m.twoSided, sky, 0, stage && stage->find("noalpha") != std::string::npos);
                 if (look.material == kNone) break;
                 Material& made = scene_.materials[look.material];
+                if (stage && startsWith(*stage, "eyehighquality")) made.unlit = false;  // they do not shine by themselves
                 made.nearFade = state.nearFade, made.softDepth = state.softDepth, made.edgeFade = state.edgeFade;
                 // One that changes with time is an expression, and stays as it is.
                 if (float c[4]; decl.constant("color", c)) {
@@ -326,13 +327,10 @@ private:
         float far[4] = {c[0], c[1], c[2], 0};
         decl.constant("waterfogfarcolor", far);
         for (int k = 0; k < 3; ++k) c[k] = clampf((c[k] + far[k]) / 2, 0, 1);
-        const std::string* around = decl.image("envmap");
-        if (around) averageColor(*around, m.reflection);
-        // Nor does it shine: in a dark place it is as dark as what is around it.
-        const auto light = [](Vec3 v) { return dot(v, Vec3{0.2126f, 0.7152f, 0.0722f}); };
-        const Vec3 murk{c[0], c[1], c[2]};
-        const Vec3 seen = murk * (around ? clampf(light(m.reflection) / std::max(1e-4f, light(murk)), 0.25f, 1) : 1);
-        m.baseColor = {seen.x, seen.y, seen.z, 0.72f};
+        if (const std::string* around = decl.image("envmap")) averageColor(*around, m.reflection);
+        // Those are colours of the screen, and half as bright again there. Others are kept linear.
+        const auto seen = [&](int k) { return srgbToLinear(clampf(1.5f * c[k], 0, 1)); };
+        m.baseColor = {seen(0), seen(1), seen(2), 0.72f};
         const std::string *waves = decl.image("sparebumpmap"), *foam = decl.image("transmap");
         if (waves) m.albedoTexture = waterTexture(*waves, foam ? *foam : std::string());
         return addMaterial(m);

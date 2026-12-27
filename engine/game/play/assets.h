@@ -48,6 +48,7 @@ struct GameAssets {
     std::string entities;      // text of the .entities file
     std::shared_ptr<DeclLibrary> decls;
     ClipSource volumes;
+    std::vector<std::vector<std::string>> lookLayers;  // of each of Environment::areas
     std::map<std::string, GoreDef> gore;       // by lower case name of the decl
     std::map<std::string, WaterSheet> waters;  // by the render model of the entity
     ShapeSource shapes;

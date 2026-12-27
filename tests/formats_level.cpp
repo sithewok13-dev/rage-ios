@@ -240,7 +240,7 @@ TEST(level_has_plants_and_water) {
     for (const Material& w : s.materials)
         if (w.water > 0) {
             ++water;
-            CHECK_NEAR(w.baseColor.y, 0.2, 1e-5);
+            CHECK_NEAR(w.baseColor.y, double(srgbToLinear(0.3f)), 1e-5);
             CHECK(w.reflection.y > w.reflection.x && w.alphaMode == AlphaMode::Blend);
         }
     CHECK(water == 1);
