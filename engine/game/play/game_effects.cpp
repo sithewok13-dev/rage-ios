@@ -71,6 +71,21 @@ void Game::leaveMark(const std::string& material, Vec3 at, float size) {
     if (solids_ && size > 0 && solids_->trace(at + Vec3{0, 0, 20}, at - Vec3{0, 0, 120}, 1, ground)) show_.mark(assets_.particles.mark(material), ground.position, ground.normal, size, 60, looks(0, 6.28f));
 }
 
+void Game::throwCase(const WeaponDef& w, Vec3 at, Vec3 way, Vec3 along) {
+    if (w.casing.empty() || spent_.size() >= 16) return;
+    // How fast is a guess: the number in the data is far more than a hand's breadth would take to cross the picture.
+    const float s = w.casingSpread;
+    const Vec3 off = normalize(way + Vec3{looks(-s, s), looks(-s, s), looks(-s, s)}, {0, 0, 1});
+    spent_.push_back({w.casing, at, off * looks(110, 170) + along});
+}
+
+// Out of the gun in the hands, where that was drawn last.
+void Game::throwOwnCase() {
+    Axis look;
+    look.x = forwardFromAngles(yaw_, pitch_), look.y = -rightFromYaw(yaw_), look.z = cross(look.x, look.y);
+    throwCase(gun_.def(), playerEye() + look.toWorld(ejector_.at), look.toWorld(ejector_.way), motion_.velocity);
+}
+
 void Game::flash(Vec3 at, float size, Vec3 direction) {
     const auto def = lengthSq(direction) > 0 ? assets_.particles.find(kForeignShot) : nullptr;
     if (!def) return effects_.push_back({Effect::Kind::Flash, at, {}, 0, 0.05f, size});

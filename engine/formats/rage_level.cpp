@@ -903,6 +903,16 @@ std::string titleOf(const std::string& map) {
 
 }  // namespace
 
+bool loadBrokenModel(const GameData& game, const std::string& name, BrokenModel& out, std::string& error) {
+    const GameData::Hit hit = game.find("discreteAnimation", name);
+    std::vector<uint8_t> bytes;
+    if (!hit) {
+        error = "no broken model " + name;
+        return false;
+    }
+    return game.read(hit, bytes, error) && parseDModel(bytes.data(), bytes.size(), out, &error);
+}
+
 bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptions& options, Scene& out,
                    std::string& error, RageLevelReport* reportOut) {
     RageLevelReport ignored, &report = reportOut ? *reportOut : ignored;
@@ -968,7 +978,24 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     };
     std::vector<Placed> placed;
     std::map<const ResourceEntry*, size_t> props;
+    std::map<std::string, BrokenModel> broken;
+    std::map<std::string, size_t> brokenPieces;
     auto prop = [&](const std::string& name, size_t& piece) {
+        // "….lwo#3": one piece of a model that has come apart.
+        if (const size_t cut = name.rfind('#'); cut != std::string::npos) {
+            const auto [known, first] = brokenPieces.try_emplace(name, pieces.size());
+            piece = known->second;
+            if (!first) return true;
+            const std::string whole = name.substr(0, cut);
+            const auto [it, fresh] = broken.try_emplace(whole);
+            std::string why;
+            if (fresh && !loadBrokenModel(game, whole, it->second, why)) ++report.missingModels, it->second = BrokenModel();
+            pieces.emplace_back();
+            pieces.back().name = name;
+            pieces.back().model = onePiece(it->second, size_t(std::strtoul(name.c_str() + cut + 1, nullptr, 10)));
+            measure(pieces.back());
+            return true;
+        }
         GameData::Hit hit = game.find("model", name);
         if (!hit) hit = game.find("model", name + ".bmodel");
         if (!hit) return false;

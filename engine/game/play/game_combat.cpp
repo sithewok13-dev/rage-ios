@@ -614,6 +614,7 @@ void Game::fireGun() {
     const float spread = gun_.spread(crouching_, length(Vec3{motion_.velocity.x, motion_.velocity.y, 0}) / kRunSpeed);
     kick_ += (w.recoilPitch + radians(w.pellets > 1 ? 4.0f : w.automatic ? 0.5f : 0.9f) * upgraded_.kick) * (w.scoped ? 1 - 0.7f * gun_.zoom() : 1);
     muzzleFlash_ = 1, ++shots_;
+    if (w.automatic) throwOwnCase();
     sound(gun_.clip() == 0 && !w.lastShotSound.empty() ? w.lastShotSound : w.shotSound, eye, uint64_t(world_->player()));
     if (gun_.firstShot()) {
         const std::string alias = gun_.zoom() > 0.5f && handsHave("zoomshoot") ? "zoomshoot" : "shoot";
@@ -1010,6 +1011,11 @@ void Game::animateHands(float dt) {
     const bool aim = gun_.zoom() > 0;
     handsPlayer_.update(dt);
     heldPlayer_.update(dt);
+    // The others throw it out when their animation has come to that; one of an automatic gun goes on for many shots.
+    if (held_ && heldPlayer_.clip() && !gun_.def().casing.empty() && !gun_.def().automatic)
+        if (const AnimEvents* list = held_->model.def.eventsOf(heldPlayer_.clip()->name()))
+            for (const AnimEvent* e : eventsBetween(*list, heldPlayer_.previousFrame(), heldPlayer_.frame()))
+                if (e->type == "ae_ejectShell") throwOwnCase();
     // The sounds that belong to what the hands do. The pistol's are played along with what it does.
     const bool pistol = sameName(gun_.def().name, kPistol) && (handsAlias_ == "reload" || handsAlias_ == "dryfire");
     if (hands_ && handsPlayer_.clip() && !pistol)

@@ -1672,6 +1672,13 @@ void Game::draw(DynamicFrame& frame) {
     skinningPalette(held_->model.skeleton, joints_, palette_);
     frame.pose(frame.add(held_->mesh, held, DynamicFrame::ViewModel), palette_.data(), palette_.size());
     const WeaponDef& gun = gun_.def();
+    if (!gun.casing.empty())
+        // One with two barrels throws them out on both sides in turn. They leave against the tag's own x.
+        for (const char* name : {"shelleject_left", "shelleject_right"})
+            if (const JointTag* t = held_->model.def.tag("_info", name); t && (*(name + 11) == 'l' || shots_ % 2)) {
+                const Mat4 there = held * toMat4(toMatrix(tagTransform(*t, held_->model.skeleton, joints_)));
+                ejector_.at = look.toLocal(transformPoint(there, {}) - v.eye), ejector_.way = look.toLocal(normalize(transformPoint(there, {-1, 0, 0}) - transformPoint(there, {}), look.y));
+            }
     const auto listed = [](const std::vector<std::string>& names, const std::string& n) { return std::find(names.begin(), names.end(), n) != names.end(); };
     const bool loaded = gun_.clip() > 0 || (gun_.reloading() && gun_.reserve() > 0);
     for (const CharacterModel::Piece& p : held_->pieces)

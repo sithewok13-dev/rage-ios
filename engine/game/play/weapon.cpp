@@ -98,6 +98,11 @@ bool readWeapon(DeclLibrary& decls, const std::string& name, WeaponDef& out, con
     if (!out.scopes.empty()) out.scoped = true, out.zoomSeconds = out.scopes[0].seconds;
     if (!w->boolean("canZoom", true)) out.scopes.clear(), out.scoped = false, out.zoomFov = 0;
     out.silenced = w->boolean("silenced");
+    if (const std::string thrown = lowerName(w->text("shellEmitter.breakableEmitter")); !thrown.empty())
+        if (const Field* d = decls.find("breakable", thrown)) {
+            if (out.casing = lowerName(d->text("model")); !out.casing.empty()) out.casing += "#0";  // ten of the same are in it
+            out.casingSpread = radians(clampf(float(w->number("shellEmitter.deltaAngle", 15)), 0, 90));
+        }
     out.boltAction = w->boolean("isBoltAction");
     out.chargeStopSound = w->text("bfgCancleFire");
     if (w->boolean("barrelSpin")) {

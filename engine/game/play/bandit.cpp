@@ -603,6 +603,7 @@ void Bandit::volley(Game& game, Vec3 from, Vec3 target, float spread) {
     kick_ = 1;
     game.flash(at, weapon_.automatic || weapon_.pellets > 1 ? 26.0f : 20.0f, target - from);
     game.sound(clip_ == 0 && !weapon_.lastShotSound.empty() ? weapon_.lastShotSound : weapon_.shotSound, at, uint64_t(entity_));
+    if (const Vec3 way = normalize(target - from); !weapon_.casing.empty()) game.throwCase(weapon_, at - way * 16, rightFromYaw(std::atan2(way.y, way.x)) + Vec3{0, 0, 0.5f});
     const Vec3 aim = spreadDirection(normalize(target - from), radians(spread), game.rng());
     if (hasMissile_ && !weapon_.hitscan) {
         game.launch(missile_, entity_, from + aim * 30, aim * missile_.speed);

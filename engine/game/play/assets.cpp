@@ -541,6 +541,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         if (!isWeapon(i) || !readWeapon(*out.decls, i, def)) continue;
         flies(def.projectile);
         if (!def.worldModel.empty()) wanted.insert(lowerName(def.worldModel));
+        if (!def.casing.empty()) out.props[def.casing] = kNone;
     }
     std::map<std::string, std::vector<std::string>> changes;
     for (const std::string& i : playerItems) {
@@ -553,6 +554,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         if (!isWeapon(i) || !readWeapon(*out.decls, i, def) || def.handsModel.empty()) continue;
         wanted.insert(lowerName(def.handsModel));
         flies(def.projectile);
+        if (!def.casing.empty()) out.props[def.casing] = kNone;
         std::vector<std::string>& changing = changes[lowerName(def.handsModel)];
         changing.insert(changing.end(), def.changingParts.begin(), def.changingParts.end());
         // Every kind of ammunition flies in its own way.
