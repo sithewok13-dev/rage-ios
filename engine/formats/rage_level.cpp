@@ -19,10 +19,12 @@
 #include "engine/formats/particle_decl.h"
 #include "engine/formats/level.h"
 #include "engine/formats/material.h"
+#include "engine/formats/material_motion.h"
 #include "engine/formats/page_atlas.h"
 #include "engine/formats/texture_packer.h"
 #include "engine/formats/screen_video.h"
 #include "engine/render/look.h"
+#include "engine/render/shine.h"
 #include "engine/render/simplify.h"
 
 namespace rage {
@@ -59,6 +61,7 @@ struct SurfaceLook {
     bool water = false;               // Plain: the model's colours are masks, if it has any of that kind
     int spriteType = 0;               // Plain: RenderProg::spriteType, becomes a Glow
     uint32_t faces[6] = {};           // SkyBox: materials for +x -x +y -y +z -z
+    uint32_t clouds[3] = {kNone, kNone, kNone};  // SkyBox: layers above, the first one higher than the others
 };
 
 // Builds materials and small textures on demand, by material name.
@@ -80,6 +83,7 @@ public:
 
     size_t maxImageSize = 16384;
     bool forSprites = false;  // for now; see kSpriteMeshes
+    std::string around;       // what drops of water reflect: see loadSurroundings()
     std::string screenOf;     // for now: the entity whose screen it is; empty: screens are left out
 
     // One texture with the pictures of the plants and their places in it, by foliage decl. An empty rectangle
@@ -160,6 +164,31 @@ public:
         return addMaterial(m);
     }
 
+    // The pictures of a light that is thrown on the walls, and how it changes. False if its material does not say so.
+    bool throwing(const std::string& name, Vec4 color, ThrownLight& light) {
+        MaterialDecl decl;
+        std::vector<uint8_t> bytes;
+        std::string error;
+        const GameData::Hit hit = game_.find("material", name);
+        if (!hit || !game_.read(hit, bytes, error) || !parseMaterial(name, std::string(text(bytes)), decl)) return false;
+        const std::string* program = decl.program("stageprogram");
+        if (!program || !startsWith(*program, "blendlight")) return false;
+        light.shades = program->find("invfilter") != std::string::npos, light.fogged = program->find("nofog") == std::string::npos;
+        const auto picture = [&](const char* slot, const char* common) {
+            const std::string* image = decl.image(slot);
+            const std::string wanted = image ? *image : common;
+            if (wanted.empty() || startsWith(wanted, "_")) return kNone;
+            const auto [it, fresh] = textures_.try_emplace({"thrown/" + wanted, 0}, kNone);
+            if (fresh) it->second = loadImage(wanted, SurfaceBlend::Alpha, false, false, 0, false);
+            if (it->second == kNone) ++report_.missingTextures;
+            return it->second;
+        };
+        light.picture = picture("lightprojectmap", "lights/squarelight1.tga"), light.falloff = picture("lightfalloffmap", "lights/squarelight1.tga");
+        const MotionTables tables = [&](const std::string& table) { return motionTable(table); };
+        light.color = readMotion(decl, "lightcolor", color, tables), light.turn = readMotion(decl, "lightrotation", {}, tables);
+        return true;
+    }
+
     // Those of the scene's textures that were added until now are there after this. More may follow, and then another call.
     const TexturePacker& finish() { return packer_.finish(scene_.textures), packer_; }
 
@@ -170,6 +199,36 @@ public:
     }
 
 private:
+    std::shared_ptr<const MotionTable> motionTable(const std::string& name) {
+        const auto [it, fresh] = tables_.try_emplace(name);
+        std::vector<uint8_t> bytes;
+        std::string error;
+        const GameData::Hit at = fresh ? game_.find("table", name) : GameData::Hit();
+        if (at && game_.read(at, bytes, error)) it->second = parseMotionTable(text(bytes));
+        return it->second;
+    }
+
+    // What of its picture moves, and its colour if that does. `number`: "1" for a second pair of coordinates.
+    void setMotion(uint32_t material, const MaterialDecl& decl, const std::string& number = "", bool colored = true) {
+        const MotionTables tables = [&](const std::string& table) { return motionTable(table); };
+        MaterialMotion m;
+        m.across = readMotion(decl, "smatrix" + number, {1, 0, 0, 0}, tables), m.down = readMotion(decl, "tmatrix" + number, {0, 1, 0, 0}, tables);
+        if (colored) m.color = readMotion(decl, "color", {1, 1, 1, 1}, tables), m.colored = m.color.moves();
+        if (m.across.moves() || m.down.moves() || m.colored) scene_.materials[material].motion = std::make_shared<MaterialMotion>(std::move(m));
+    }
+
+    // A layer of clouds over the sky, or kNone. Light that is only added, as bright as `scale`.
+    uint32_t cloudMaterial(const std::string& name, const std::string* image, const MaterialDecl& decl, const char* scale, const std::string& number) {
+        if (!image) return kNone;
+        const uint32_t made = imageMaterial(name + " clouds", *image, SurfaceBlend::Add, false, true, true);
+        if (made == kNone) return kNone;
+        float c[4] = {1, 1, 1, 1};
+        decl.constant(scale, c);
+        scene_.materials[made].baseColor = {srgbToLinear(clampf(c[0], 0, 8)), srgbToLinear(clampf(c[1], 0, 8)), srgbToLinear(clampf(c[2], 0, 8)), 1};
+        setMotion(made, decl, number, false);
+        return made;
+    }
+
     uint32_t addMaterial(Material m) {
         scene_.materials.push_back(std::move(m));
         return uint32_t(scene_.materials.size()) - 1;
@@ -197,7 +256,8 @@ private:
             case MaterialKind::VmtrByPart: look.kind = SurfaceLook::Kind::ByPart; break;
             case MaterialKind::Unique: {
                 look.kind = SurfaceLook::Kind::Plain;
-                look.material = pageMaterial(decl.pageFile, true, state.alphaTest, state.alphaTest);
+                const std::string* stage = decl.program("stageprogram");
+                look.material = pageMaterial(decl.pageFile, true, state.alphaTest, state.alphaTest, false, stage && startsWith(*stage, "landuniquebump"));
                 if (look.material != kNone) break;
                 ++report_.missingTextures;
                 m.baseColor = {0.35f, 0.32f, 0.28f, 1};
@@ -208,14 +268,16 @@ private:
                 look.kind = SurfaceLook::Kind::Plain;
                 look.mapped = true;
                 look.mapping = decl.mapping;
-                look.material = pageMaterial(decl.pageFile, false, state.alphaTest, m.twoSided, state.blend == SurfaceBlend::Add);  // holograms, the shine on an eye
+                look.material = pageMaterial(decl.pageFile, false, state.alphaTest, m.twoSided, state.blend == SurfaceBlend::Add, state.blend != SurfaceBlend::Add);  // holograms, the shine on an eye
                 if (look.material == kNone) {
                     ++report_.missingTextures;
                     m.baseColor = {0.3f, 0.3f, 0.3f, 1};
                     look.material = addMaterial(m);
                 }
-                if (decl.program("addprogram") && decl.mainImage())
+                if (decl.program("addprogram") && decl.mainImage()) {
                     look.glow = imageMaterial(name + " glow", *decl.mainImage(), SurfaceBlend::Add, false, m.twoSided, false);
+                    if (look.glow != kNone) scene_.materials[look.glow].glare = glareOf(decl), setMotion(look.glow, decl);
+                }
                 break;
             case MaterialKind::Images: {
                 const std::string* stage = decl.program("stageprogram");
@@ -232,17 +294,25 @@ private:
                     look.material = waterMaterial(decl), look.water = true;
                     break;
                 }
+                if (forSprites && stage && (*stage == "particleenvadd" || *stage == "particleenvblend")) {
+                    look.kind = SurfaceLook::Kind::Plain;
+                    look.material = dropMaterial(decl, *stage == "particleenvadd"), look.blended = true, look.vertexColor = true;
+                    if (look.material == kNone) look.kind = SurfaceLook::Kind::Hidden;
+                    break;
+                }
                 const std::string* blend = decl.program("blendprogram");
                 RenderProg prog;
                 if (stage && blend && startsWith(*stage, "environment") && programs_.resolve(*blend, prog))
                     state.blend = classifyBlend(prog.state);  // reflections are not drawn, only the tint
                 const bool sky = stage && startsWith(*stage, "sky");
                 if (stage && startsWith(*stage, "skybox") && decl.image("envmap")) {
-                    look.kind = SurfaceLook::Kind::SkyBox;  // the cloud layers are not drawn
+                    look.kind = SurfaceLook::Kind::SkyBox;
                     for (uint32_t f = 0; f < 6; ++f) {
                         look.faces[f] = imageMaterial(name, *decl.image("envmap"), SurfaceBlend::Opaque, false, true, true, f);
                         if (look.faces[f] == kNone) look.kind = SurfaceLook::Kind::Hidden;
                     }
+                    const char* const layers[3] = {"transmap", "transmap1", "transmap2"};
+                    for (size_t l = 0; l < 3 && *stage == "skyboxmerge"; ++l) look.clouds[l] = cloudMaterial(name, decl.image(layers[l]), decl, "color", l == 2 ? "1" : "");
                     break;
                 }
                 const std::string* image = sky && decl.image("spare1map") ? decl.image("spare1map") : decl.mainImage();
@@ -255,12 +325,15 @@ private:
                 if (look.material == kNone) break;
                 Material& made = scene_.materials[look.material];
                 if (stage && startsWith(*stage, "eyehighquality")) made.unlit = false;  // they do not shine by themselves
+                if (made.alphaMode == AlphaMode::Blend && !made.filter && !sky) made.glare = glareOf(decl);
                 made.nearFade = state.nearFade, made.softDepth = state.softDepth, made.edgeFade = state.edgeFade;
                 // One that changes with time is an expression, and stays as it is.
                 if (float c[4]; decl.constant("color", c)) {
                     const bool counts = state.blend == SurfaceBlend::Alpha || state.blend == SurfaceBlend::AddAlpha;
                     made.baseColor = {srgbToLinear(std::max(c[0], 0.0f)), srgbToLinear(std::max(c[1], 0.0f)), srgbToLinear(std::max(c[2], 0.0f)), counts ? clampf(c[3], 0, 1) : 1};
                 }
+                if (!sky) setMotion(look.material, decl);
+                if (stage && *stage == "skydrawandscroll") look.glow = cloudMaterial(name, decl.image("transmap"), decl, "cloudscale", "");
                 look.kind = SurfaceLook::Kind::Plain;
                 look.vertexColor = !sky && !startsWith(*image, "_video");  // which is black on some screens
                 look.blended = !sky && state.blend != SurfaceBlend::Opaque;
@@ -271,9 +344,21 @@ private:
         return look;
     }
 
+    // Some programs draw what shines both into the picture and into the glare around it, others only into the latter:
+    // particles have those besides the one that shows them.
+    Glare glareOf(const MaterialDecl& decl) const {
+        RenderProg prog;
+        for (const char* slot : {"stageprogram", "addprogram"})
+            if (const std::string* name = decl.program(slot); name && programs_.resolve(*name, prog)) {
+                if (prog.stageSort == "sortemit") return Glare::Light;
+                if (prog.stageSort == "sortemitonly") return Glare::Particle;
+            }
+        return Glare::None;
+    }
+
     // The material for everything that shows pages of one file in the same way, or kNone without the file.
     // Surfaces of the level (`baked`) are already lit.
-    uint32_t pageMaterial(const std::string& file, bool baked, bool masked, bool twoSided, bool glows = false) {
+    uint32_t pageMaterial(const std::string& file, bool baked, bool masked, bool twoSided, bool glows = false, bool reflects = false) {
         const auto source = std::make_tuple(file, baked, masked);
         auto known = sources_.find(source);
         if (known == sources_.end()) {
@@ -283,6 +368,7 @@ private:
             uint32_t index = kNone;
             if (pages->usable()) {
                 index = uint32_t(scene_.virtualTextures.size());
+                pageFiles_[index] = pages;
                 scene_.virtualTextures.push_back(std::move(pages));
             } else if (std::error_code ec; std::filesystem::file_size(game_.virtualTexturePath(file, ".pages"), ec) > kEmptyPageFile || ec) {
                 // Some levels come with an empty one, as their picture is in another; that is not missing.
@@ -293,15 +379,16 @@ private:
             known = sources_.emplace(source, index).first;
         }
         if (known->second == kNone) return kNone;
-        auto [it, fresh] = pageMaterials_.try_emplace(std::make_tuple(known->second, twoSided, glows));
+        if (reflects) pageFiles_[known->second]->setShines();
+        auto [it, fresh] = pageMaterials_.try_emplace(std::make_tuple(known->second, twoSided, glows, reflects));
         if (fresh) {
             Material m;
             m.name = file + (masked ? " masked" : "") + (twoSided ? " two-sided" : "") + (glows ? " added" : "");
             m.unlit = baked;
             m.alphaMode = glows ? AlphaMode::Blend : masked ? AlphaMode::Mask : AlphaMode::Opaque;
-            m.glow = glows ? 1 : 0;
+            m.glow = glows ? 1 : 0, m.glare = glows ? Glare::Light : Glare::None;
             m.twoSided = twoSided;
-            m.virtualTexture = known->second;
+            m.virtualTexture = known->second, m.reflects = reflects;
             it->second = addMaterial(m);
         }
         return it->second;
@@ -348,6 +435,26 @@ private:
         m.baseColor = {seen(0), seen(1), seen(2), 0.72f};
         const std::string *waves = decl.image("sparebumpmap"), *foam = decl.image("transmap");
         if (waves) m.albedoTexture = waterTexture(*waves, foam ? *foam : std::string());
+        return addMaterial(m);
+    }
+
+    // Drops, splashes and ripples, which are nothing but a reflection.
+    uint32_t dropMaterial(const MaterialDecl& decl, bool adds) {
+        const std::string *bumps = decl.image("sparebumpmap"), *shape = decl.image("sparespecularmap");
+        uint32_t w = 0, h = 0, sw = 0, sh = 0;
+        std::vector<uint8_t> slopes, mask, fitting;
+        if (!bumps || !shape || !readImage(*shape, 256, w, h, mask) || !readImage(*bumps, 256, sw, sh, slopes)) return kNone;
+        if (!surroundings_.mips && !loadSurroundings(game_, around, surroundings_)) return kNone;
+        for (size_t y = 0; y < h; ++y)
+            for (size_t x = 0; x < w; ++x) {
+                const uint8_t* from = &slopes[(y * sh / h * sw + x * sw / w) * 4];
+                fitting.insert(fitting.end(), from, from + 4);
+            }
+        Material m;
+        m.name = decl.name;
+        m.unlit = true, m.twoSided = true;
+        m.alphaMode = AlphaMode::Blend, m.glow = adds ? 1.0f : 0.0f;
+        m.albedoTexture = addTexture(makeTextureRGBA8("", w, h, paintDrops(surroundings_, fitting, mask)), "drops " + *shape);
         return addMaterial(m);
     }
 
@@ -539,10 +646,13 @@ private:
     RageLevelReport& report_;
     RenderProgSet programs_;
     std::map<std::tuple<std::string, bool, bool>, uint32_t> sources_;     // to Scene::virtualTextures
-    std::map<std::tuple<uint32_t, bool, bool>, uint32_t> pageMaterials_;
+    std::map<std::tuple<uint32_t, bool, bool, bool>, uint32_t> pageMaterials_;
+    std::map<uint32_t, std::shared_ptr<PageFileSource>> pageFiles_;  // by virtual texture
     std::map<std::string, SurfaceLook> looks_;
     std::map<std::pair<std::string, int>, uint32_t> textures_;
+    std::map<std::string, std::shared_ptr<const MotionTable>> tables_;
     std::map<std::string, uint32_t> waters_;
+    Surroundings surroundings_;
     TexturePacker packer_;
 };
 
@@ -820,6 +930,31 @@ private:
             }
             std::vector<uint32_t>& list = lists_[{look.faces[f], part_}];
             for (uint32_t i : {0u, 1u, 2u, 2u, 1u, 3u}) list.push_back(base + i);
+        }
+        // Clouds lie on a dome: the picture's coordinates are those of the direction, and they thin out towards the horizon.
+        constexpr uint32_t kAround = 32, kUp = 10;
+        for (int l = 0; l < 3; ++l) {
+            if (look.clouds[l] == kNone) continue;
+            const uint32_t base = uint32_t(mesh_.vertices.size());
+            for (uint32_t j = 0; j <= kUp; ++j)
+                for (uint32_t i = 0; i <= kAround; ++i) {
+                    const float round = 2 * kPi * float(i) / float(kAround), rise = kPi / 2 * float(j) / float(kUp);
+                    const Vec3 d{std::cos(round) * std::cos(rise), std::sin(round) * std::cos(rise), std::sin(rise)};
+                    Vertex o;
+                    o.position = skyCenter + d * (r * 0.9f);
+                    o.normal = -d;
+                    o.tangent = {1, 0, 0, 1};
+                    const float size = 0.25f * (l == 0 ? 1.9f : 1);
+                    o.uv = {d.x * size, d.y * size};
+                    o.color[0] = o.color[1] = o.color[2] = uint8_t(clampf(d.z * d.z, 0, 1) * 255 + 0.5f), o.color[3] = 255;
+                    mesh_.vertices.push_back(o);
+                }
+            std::vector<uint32_t>& list = lists_[{look.clouds[l], part_}];
+            for (uint32_t j = 0; j < kUp; ++j)
+                for (uint32_t i = 0; i < kAround; ++i) {
+                    const uint32_t a = base + j * (kAround + 1) + i;
+                    for (uint32_t k : {a, a + 1, a + kAround + 1, a + kAround + 1, a + 1, a + kAround + 2}) list.push_back(k);
+                }
         }
     }
 
@@ -1165,6 +1300,7 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
     // Materials, and with them the ordinary images.
     Materials materials(game, out, options.blockFormats, report);
     if (options.memoryBudget) materials.maxImageSize = 512;
+    if (Look look; mood.look.empty() || !loadLook(game, mood.look, look, &materials.around) || materials.around.empty()) loadLook(game, "default", look, &materials.around);
     size_t vertices = 0, indices = 0;
     auto prepare = [&](const Model& m) {
         for (const ModelSurface& s : m.surfaces) {
@@ -1298,6 +1434,13 @@ bool loadRageLevel(const GameData& game, const std::string& map, const LoadOptio
         if (material != kNone) report.plants = addPlants(plants, rects, material, out);
     }
     applyMood(game, map, mood, entities, playable, out);
+    for (LevelMood::Thrown& t : mood.thrown) {
+        if (!materials.throwing(t.material, t.color, t.light)) continue;
+        LevelEntity e;
+        e.layers = std::move(t.layers);
+        t.light.there = !t.off && entities.initiallyActive(e);
+        out.thrown.push_back(std::move(t.light));
+    }
     const TexturePacker& packer = materials.finish();
     took("the rest");
     char packed[96];

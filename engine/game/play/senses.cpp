@@ -269,7 +269,7 @@ std::string Senses::lensEffect(const char* key) const { return props_ ? lowerNam
 
 Senses::Shaken Senses::shaken() const {
     Shaken out;
-    if (!shaking_ || !shown_) return out;
+    if (!(shaking_ > 0) || !shown_) return out;
     for (const Shake& s : shakes_) {
         const float left = 1 - s.age / s.seconds, t = 2 * kPi * s.age / s.period + s.phase;
         // Each direction swings at a rate of its own, or it would go to and fro on one line.
@@ -283,7 +283,8 @@ Senses::Shaken Senses::shaken() const {
     }
     const float most = 0.12f;
     out.pitch = clampf(out.pitch, -most, most), out.yaw = clampf(out.yaw, -most, most), out.roll = clampf(out.roll, -most, most);
-    for (int k = 0; k < 3; ++k) out.move[k] = clampf(out.move[k], -4, 4);
+    for (int k = 0; k < 3; ++k) out.move[k] = clampf(out.move[k], -4, 4) * shaking_;
+    out.pitch *= shaking_, out.yaw *= shaking_, out.roll *= shaking_;
     return out;
 }
 

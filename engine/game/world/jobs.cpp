@@ -9,6 +9,8 @@ constexpr int kMaxChain = 16;  // jobs changing other jobs
 
 // Can be taken again and again.
 bool repeats(const Field* edit) { return edit && edit->text("jobType") == "JOBTYPE_REPEATING"; }
+// Left over from tests and demos. Somebody in a town still has one to offer, without a name and never paid.
+bool leftOver(const Field* edit) { return edit && edit->boolean("testOrDemoJob"); }
 
 }  // namespace
 
@@ -182,7 +184,7 @@ bool JobLog::available(std::string_view job, const PlayerQuery& player) {
     if (closed_.count(lowerName(job))) return false;
     const Field* decl = decls_.find("job", job);
     const Field* edit = decl ? decl->child("edit") : nullptr;
-    if (!edit) return false;
+    if (!edit || leftOver(edit)) return false;
     if (const JobState s = state(job); s != JobState::None && s != JobState::Failed && !(s == JobState::Completed && repeats(edit))) return false;
     for (const Field* p : edit->list("preconditions")) {
         const std::string kind = p->text("precondition");
@@ -200,6 +202,15 @@ bool JobLog::available(std::string_view job, const PlayerQuery& player) {
         }
     }
     return true;
+}
+
+void JobLog::restore(std::map<std::string, JobState> states, std::vector<std::string> notes) {
+    // Older versions gave them.
+    for (auto it = states.begin(); it != states.end();) {
+        const Field* const d = it->second == JobState::Accepted || it->second == JobState::ReadyToTurnIn ? decls_.find("job", it->first) : nullptr;
+        it = d && leftOver(d->child("edit")) ? states.erase(it) : std::next(it);
+    }
+    states_ = std::move(states), notes_ = std::move(notes);
 }
 
 bool JobLog::giveNote(std::string_view name, std::string* replaced) {

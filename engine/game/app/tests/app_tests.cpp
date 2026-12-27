@@ -3,8 +3,11 @@
 
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <set>
 
 #include "engine/core/touch_input.h"
+#include "engine/game/app/arms_focus.h"
 #include "engine/game/app/feedback.h"
 #include "engine/game/app/first_start.h"
 #include "engine/game/app/area_map.h"
@@ -17,6 +20,7 @@
 #include "engine/game/app/stuck.h"
 #include "engine/game/play/bandit_traits.h"
 #include "engine/game/play/campaign.h"
+#include "engine/game/play/deeds.h"
 #include "engine/game/play/tests/rig.h"
 #include "engine/game/story/save_file.h"
 #include "engine/game/story/save_history.h"
@@ -785,7 +789,7 @@ TEST(settings_change_by_touch_and_by_controller) {
     CHECK(press(m, "Easy").kind == Do::Settings && m.settings().difficulty == 0);
     // A slider in all its steps, there and back.
     m.back();
-    press(m, "Sound and subtitles");
+    press(m, "Sound and text");
     int steps = 0;
     while (m.step(0, -1).kind == Do::Settings) ++steps;
     CHECK(steps == 20 && m.settings().music == 0);
@@ -855,7 +859,9 @@ TEST(feedback_says_what_is_needed_and_not_who) {
     f.log = "  1.0  Loading\n  2.0  /private/var/mobile/Shared/Ann Example's Mac/RAGE/base/game.pages cannot be read\n";
     f.missing = {"virtualtextures/pit.pages"};
     f.settings.invertLook = true;
+    f.running = "Mostly 60 frames a second.";
     const std::string t = feedbackText(f);
+    CHECK(t.find("How it runs: Mostly 60 frames a second.\n") != std::string::npos);
     const auto has = [&](const char* s) { return t.find(s) != std::string::npos; };
     CHECK(has("The door stays shut") && has("iPhone15,2") && has("Place: no level") && has("virtualtextures/pit.pages") && has("  1.0  Loading\n"));
     CHECK(has("…/game.pages cannot be read") && !has("Ann") && !has("/private"));
@@ -891,9 +897,19 @@ TEST(something_can_be_tried_beside_the_game) {
     CHECK(press(m, "A show").kind == Do::None);
     const MenuCommand c = press(m, "A race");
     CHECK(c.kind == Do::TryOut && c.number == 0);
+    for (const char* const device : {"iPhone", "iPad"}) {
+        MenuFacts g = playing();
+        g.device = device;
+        Menu controls;
+        controls.open(g, {}, MenuPage::Controls);
+        for (const MenuRow& r : controls.rows())
+            if (r.title == "Vibration") CHECK((r.detail.find("phone") != std::string::npos) == (g.device == "iPhone"));  // the other has no motor
+    }
     // In a fight: what was done since the last save would be gone, so that is asked.
     f.canSave = false;
+    CHECK(m.rows().back().detail.find("is saved first") != std::string::npos);
     m.open(f, {}, MenuPage::TryOut);
+    CHECK(m.rows().back().detail.find("is saved first") == std::string::npos);
     CHECK(press(m, "A race").kind == Do::None && m.page() == MenuPage::Confirm);
     CHECK(press(m, "Leave").kind == Do::TryOut);
     // While something is tried there is nothing to save, and a way back to the game that was played last.
@@ -1192,3 +1208,212 @@ TEST(loading_only_goes_on) {
 }
 
 int main() { return check::runAll(); }
+
+TEST(players_are_asked_only_about_what_they_have_met) {
+    const auto shows = [](const Menu& m, const char* title) { return std::any_of(m.rows().begin(), m.rows().end(), [&](const MenuRow& r) { return r.title == title; }); };
+    game::Deeds deeds;
+    CHECK(questionsFor(deeds).empty() && questions().size() == 15);
+    for (const Question& q : questions()) CHECK(!q.id.empty() && !q.met.empty() && q.answers.size() >= 3 && q.answers.size() <= 4 && q.answers.back() == "I don't remember" && q.ask.back() == '?');
+    MenuFacts f = playing();
+    Menu m;
+    m.open(f, {}, MenuPage::Help);
+    CHECK(!shows(m, "Played the original?"));  // nothing to ask yet
+    deeds.add("won/races/a"), deeds.add("met/giant");
+    f.met = questionsFor(deeds), f.version = "Version 1";
+    CHECK(f.met == std::vector<std::string>({"giant", "races"}));
+
+    m.open(f, {}, MenuPage::Help);
+    press(m, "Played the original?");
+    CHECK(m.page() == MenuPage::Questions && m.rows()[0].detail.find("Nothing is sent by itself") != std::string::npos);
+    CHECK(!shows(m, "Your answers") && !shows(m, "Send feedback") && m.rows()[size_t(find(m, "Start"))].detail == "2 questions. More come as you play");
+    press(m, "Start");
+    CHECK(m.page() == MenuPage::Question && m.title() == "The giant in Dead City");
+    CHECK(press(m, "Longer").kind == Do::Answer && m.page() == MenuPage::Answered && m.facts().answers.size() == 1);
+    CHECK(m.rows()[0].detail == "Your answer: Longer");
+    const MenuCommand words = press(m, "Add a line, if you like");
+    CHECK(words.kind == Do::AnswerWords && words.item == "giant");
+    // Another answer keeps the line.
+    f.answers = m.facts().answers;
+    f.answers.set("giant", {"Longer", "12 minutes\twith\nthe shotgun", "Version 1"});
+    m.update(f);
+    CHECK(m.page() == MenuPage::Answered && m.rows()[0].detail == "Your answer: Longer. 12 minutes with the shotgun");
+    press(m, "Change my answer");
+    CHECK(m.page() == MenuPage::Question && m.rows()[size_t(find(m, "Longer"))].on);
+    press(m, "The same");
+    CHECK(m.page() == MenuPage::Answered && m.facts().answers.find("giant")->answer == "The same" && m.facts().answers.find("giant")->words == "12 minutes with the shotgun");
+    press(m, "Next question");
+    CHECK(m.page() == MenuPage::Question && m.title() == "Races");
+    press(m, "Yes");
+    press(m, "Done");
+    CHECK(m.page() == MenuPage::Questions && !shows(m, "Start") && !shows(m, "Go on") && find(m, "Thank you! No more questions for now") > 0);
+    CHECK(press(m, "Send feedback").kind == Do::Feedback);
+    CHECK(m.key(MenuKey::Back).kind == Do::None && m.page() == MenuPage::Help);  // one step, however many were asked
+
+    // What is kept, and what is told.
+    const Answers kept = Answers::parse(m.facts().answers.text());
+    CHECK(kept.size() == 2 && kept.find("giant")->words == "12 minutes with the shotgun" && kept.find("races")->version == "Version 1");
+    CHECK(Answers::parse("nonsense\n\t\t\t\n\n").empty());
+    Answers odd;
+    odd.set("giant", {"", "without an answer", ""});
+    CHECK(odd.empty());
+    odd.set("giant", {"Longer", std::string(Answers::kMostWords - 1, 'x') + "\xc3\xa9", ""});
+    CHECK(odd.find("giant")->words == std::string(Answers::kMostWords - 1, 'x'));
+    FeedbackFacts told;
+    CHECK(feedbackText(told).find("Compared with the original") == std::string::npos);
+    told.answers = kept.told();
+    CHECK(feedbackText(told).find("how long does that fight take?\n  The same. 12 minutes") != std::string::npos);
+
+    press(m, "Played the original?");
+    CHECK(press(m, "Delete my answers").kind == Do::None && m.page() == MenuPage::Confirm);
+    CHECK(press(m, "Delete").kind == Do::Answer && m.page() == MenuPage::Questions && m.facts().answers.empty() && find(m, "Start") > 0);
+}
+
+// With the keys of a controller alone: every page there is, everything on it that can be chosen or changed, and back.
+TEST(a_controller_reaches_all_of_the_menu) {
+    MenuFacts f = playing();
+    f.device = "iPhone", f.version = "Version 1", f.help = "3 places";
+    f.slots[0].there = f.slots[0].good = true, f.slots[1].there = true, f.slots[1].problem = "it is damaged";
+    f.slotTitle[0] = "A town", f.slotDetail[0] = "2:05 played";
+    f.levels = {"First level", "Second level"};
+    f.tryOuts = {{"A race", "Three laps", ""}};
+    f.feats = {{"First", "What to do", 1, 3, false}};
+    f.credits = {{"Work", "Somebody"}};
+    f.journal.jobs = {{"A letter", "Bring it.", JournalJob::State::Open}};
+    f.things = {{"weapon/a", "Pistol", "", "Weapons", true, false}, {"weapon/b", "Rifle", "", "Weapons", false, true}};
+    MenuFacts::Place lacking;
+    lacking.title = "A town", lacking.file = "a.pages", lacking.map = "a";
+    f.notHere = {lacking};
+    for (const Question& q : questions()) f.met.push_back(q.id);
+    MenuFacts before = f;
+    before.playing = before.mission = before.campaign = false;
+
+    std::set<MenuPage> seen;
+    int changed = 0, commands = 0;
+    // The way to a page: how often down and then accept, for each page before it. The first number is the page of the tab.
+    const std::function<void(const MenuFacts&, std::vector<int>)> walk = [&](const MenuFacts& facts, std::vector<int> way) {
+        const auto there = [&] {
+            Menu m;
+            m.open(facts, {});
+            for (int i = 0; i < way[0]; ++i) m.key(MenuKey::NextTab);
+            for (size_t i = 1; i < way.size(); ++i) {
+                while (m.focus() < way[i]) {
+                    const int was = m.focus();
+                    m.key(MenuKey::Down);
+                    if (m.focus() == was) break;
+                }
+                m.key(MenuKey::Accept);
+            }
+            return m;
+        };
+        Menu m = there();
+        const bool fresh = seen.insert(m.page()).second;
+        if (!fresh || way.size() > 6) return;
+        const std::vector<MenuRow> rows = m.rows();
+        std::set<int> stood = {m.focus()};
+        for (size_t i = 0; i <= rows.size(); ++i) m.key(MenuKey::Up), stood.insert(m.focus());
+        for (size_t i = 0; i <= rows.size(); ++i) m.key(MenuKey::Down), stood.insert(m.focus());
+        for (size_t i = 0; i < rows.size(); ++i) {
+            const MenuRow& r = rows[i];
+            using Kind = MenuRow::Kind;
+            if (r.kind == Kind::Heading || r.kind == Kind::Text || r.kind == Kind::Map || !r.enabled) continue;
+            if (!stood.count(int(i))) std::printf("out of reach: \"%s\" on \"%s\"\n", r.title.c_str(), m.title().c_str());
+            CHECK(stood.count(int(i)));
+            Menu at = there();
+            while (at.focus() < int(i)) at.key(MenuKey::Down);
+            const Settings old = at.settings();
+            if (r.kind == Kind::Slider || r.kind == Kind::Toggle || r.kind == Kind::Choice) {
+                at.key(MenuKey::Right);
+                if (at.settings() == old) at.key(MenuKey::Left);
+                CHECK(at.settings() != old);
+                ++changed;
+            } else if (r.kind == Kind::Open || !r.ask.empty()) {
+                std::vector<int> on = way;
+                on.push_back(int(i));
+                walk(facts, on);
+            } else {
+                const MenuPage from = at.page();
+                commands += at.key(MenuKey::Accept).kind != Do::None;
+                if (!at.isOpen() || at.page() == from) continue;
+                std::vector<int> on = way;  // an answer leads on by itself
+                on.push_back(int(i));
+                walk(facts, on);
+            }
+        }
+        if (way.size() > 1) {
+            const MenuPage here = m.page();
+            m.key(MenuKey::Back);
+            CHECK(m.isOpen() && m.page() != here);
+        }
+    };
+    for (const MenuFacts& facts : {f, before}) {
+        Menu m;
+        m.open(facts, {});
+        const size_t tabs = m.tabs().size();
+        for (size_t i = 0; i < tabs; ++i) walk(facts, {int(i)});
+    }
+    for (int page = 0; page <= int(MenuPage::Confirm); ++page)
+        if (!seen.count(MenuPage(page))) std::printf("page %d was not reached\n", page), CHECK(false);
+    CHECK(changed >= 25 && commands >= 15);
+}
+
+TEST(buttons_are_called_as_on_the_controller) {
+    CHECK(padKind("DualSense") == PadKind::PlayStation5 && padKind("DualShock 4") == PadKind::PlayStation4 && padKind("Xbox One") == PadKind::Xbox && padKind("MFi") == PadKind::Other);
+    CHECK(padWords("Press [A] to jump. [RB] is next.", PadKind::Xbox) == "Press A to jump. RB is next.");
+    CHECK(padWords("Press [A] to jump. [RT] fires.", PadKind::PlayStation5) == "Press Cross to jump. R2 fires.");
+    CHECK(padWords("Hold [LT]. [RT] fires.", PadKind::Other) == "Hold the left trigger. The right trigger fires.");
+    CHECK(padWords("[Note] a [B", PadKind::Xbox) == "[Note] a [B");
+    CHECK(padMark("X", PadKind::PlayStation4) == "□" && padMark("X", PadKind::Nintendo) == "X" && padMark("▶", PadKind::PlayStation5) == "▶");
+    MenuFacts f = playing();
+    f.pad = PadKind::PlayStation5;
+    Menu m;
+    m.open(f, {}, MenuPage::Help);
+    CHECK(m.rows()[size_t(find(m, "Cross, Circle, Square, Triangle"))].detail == "Jump, crouch, reload, use");
+    for (const MenuRow& r : m.rows()) CHECK(r.title.find('[') == std::string::npos && r.detail.find('[') == std::string::npos);
+}
+
+TEST(the_quick_choice_goes_by_keys) {
+    const std::vector<ArmsColumn> all = {{true, 2}, {true, 0}, {false, 3}};
+    ArmsFocus a;
+    a.key(MenuKey::Up, all), a.key(MenuKey::Left, all);
+    CHECK(a.column == 0 && a.row == 0);
+    for (int i = 0; i < 5; ++i) a.key(MenuKey::Down, all);
+    CHECK(a.row == 2);
+    a.key(MenuKey::Right, all);
+    CHECK(a.column == 1 && a.row == 0);
+    a.key(MenuKey::NextTab, all);
+    CHECK(a.column == 2 && a.row == 1);  // its head is only a name
+    a.key(MenuKey::Up, all), a.key(MenuKey::Right, all);
+    CHECK(a.column == 2 && a.row == 1);
+    a.keep({});
+    CHECK(a.column == 0 && a.row == 0);
+}
+
+TEST(settings_for_eyes_and_hands) {
+    Settings s;
+    CHECK(!s.aimHolds(false) && s.aimHolds(true) && !s.crouchHolds() && s.textScale() == 1 && s.shakes(false) == 1);
+    CHECK(s.shakes(true) > 0 && s.shakes(true) < 0.5f);
+    s.aim = Press::Hold, s.crouch = Press::Hold, s.textSize = 2, s.shaking = false;
+    CHECK(s.aimHolds(false) && s.crouchHolds() && s.textScale() > 1.3f && s.shakes(false) == 0 && s.shakes(true) == 0);
+    CHECK(Settings::parse(s.text()) == s);
+    s.aim = Press::Tap;
+    CHECK(!s.aimHolds(true));
+    CHECK(Settings::parse("text_size 900\naim_press 700\n").textSize == 2);
+}
+
+// Everything that is taken in hand, thrown or used, for who has a button to hold and a way to go through it.
+TEST(the_quick_choice_has_what_is_thrown_and_used) {
+    rig::Rig r;
+    r.files["weapon/weapon/bow"] = "{ edit = { displayName = \"Bow\"; } }";
+    r.files["throwable/throwable/ball"] = "{ edit = { displayName = \"Ball\"; } }";
+    r.files["inventoryitem/health/bandage"] = "{ edit = { displayName = \"Bandage\"; } }";
+    CHECK(r.start(""));
+    CHECK(r.game->give("weapon/bow") == 1);
+    const size_t arms = r.game->choices().size();
+    CHECK(quickChoices(*r.game).size() == arms);  // no empty column
+    CHECK(r.game->give("throwable/ball", 2) == 2 && r.game->give("health/bandage", 1) == 1);
+    const std::vector<game::Game::Choice> all = quickChoices(*r.game);
+    CHECK(all.size() == arms + 2);
+    if (all.size() != arms + 2) return;
+    CHECK(all[arms].weapon.empty() && all[arms].name == "To throw" && all[arms].rounds.size() == 1 && all[arms].rounds[0].ammo == "throwable/ball" && all[arms].rounds[0].count == 2);
+    CHECK(all[arms + 1].weapon.empty() && all[arms + 1].name == "To use" && all[arms + 1].rounds.size() == 1 && all[arms + 1].rounds[0].ammo == "health/bandage");
+}

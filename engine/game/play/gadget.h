@@ -10,6 +10,15 @@
 
 namespace rage::game {
 
+// A bot strikes whoever is close, and leaps at who is a little further off.
+struct BotBlow {
+    std::string clip;
+    float least = 0, most = 110;     // units from its enemy
+    float from = -0.7f, to = 0.7f;   // where he is, radians, left positive
+    float damage = 50;
+    bool leaps = false;
+};
+
 struct GadgetDef {
     enum class Kind : uint8_t { None, Turret, Bot, BombCar, DamageBoost, Monocular };
     Kind kind = Kind::None;
@@ -31,6 +40,8 @@ struct GadgetDef {
     std::string readySound, foundSound, deathSound;  // of a sentry
     std::string head;             // the joint of a turret that turns
     float speed = 260;            // of a Bot at a run
+    std::vector<BotBlow> blows;   // and what it hits with
+    std::string scraps;           // of a BombCar: the entityDef of what is left when it has gone off
 };
 bool isGadget(const std::string& item);  // by its name
 // False if there is no such thing, or if it is something else.
@@ -49,6 +60,9 @@ struct SentryTuning {
     float ready = 0, windup = 0.3f;        // seconds until it works, and from finding somebody to the first shot
     float interval = 0.1f;                 // between shots
     float forget = 1.5f;                   // seconds that it goes on looking where somebody was
+    float suppress = 0;                    // and that it fires there, while he hides
+    float burstLeast = 0, burstMost = 0;   // seconds that it fires on end, 0: as long as it likes
+    float restLeast = 0, restMost = 0;     // and then rests
 };
 SentryTuning sentryTuning(DeclLibrary& decls, const GadgetDef& gadget);
 
@@ -80,7 +94,8 @@ private:
     SentryTuning tuning_;
     EntityId target_ = kNoEntity;
     Vec3 last_;
-    float yaw_ = 0, pitch_ = 0, age_ = 0, aimed_ = 0, wait_ = 0, unseen_ = 0, sweep_ = 0;
+    float yaw_ = 0, pitch_ = 0, age_ = 0, aimed_ = 0, wait_ = 0, unseen_ = 0, sweep_ = 0, burst_ = 0, rest_ = 0;
+    std::minstd_rand rng_;
 };
 
 }  // namespace rage::game

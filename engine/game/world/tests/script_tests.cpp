@@ -30,6 +30,21 @@ bool offers(Rig& r, const char* name) { return r.world.promptOf(*r.world.find(na
 
 }  // namespace
 
+TEST(a_charge_waits_for_its_sounds_to_end) {
+    for (const bool known : {false, true}) {
+        Rig r;
+        if (known) r.world.setSoundSeconds([](const std::string& name, bool voiceOver) { return voiceOver ? 0 : name == "weapon/grenades/pin" ? 1.5 : name == "weapon/dropbomb/bell" ? 3 : 0; });
+        CHECK(r.load(entity("charge", "idMover", at(10, 0, 0) + script("c4", "e_SolidC4 = \"solid\"; f_TimerLength = 2;")) + entity("solid", "idDynamicEntity", kHide)));
+        r.world.spawnPlayer();
+        use(r, "charge");
+        const int gone = int((known ? 1.5 + 2.1 + 3 + 1 : 0.7 + 2.1 + 1 + 1) * 60);
+        r.steps(gone - 6);
+        CHECK(there(r, "solid"));
+        r.steps(12);
+        CHECK(!there(r, "solid"));
+    }
+}
+
 TEST(a_charge_is_laid_and_a_chain_of_explosions_follows) {
     const auto emitter = [](const char* name, const char* next, const char* more) {
         return entity(name, "idParticleEmitter", "startOff = true; cycleTrigger = true; startDelay = 150; particleSystem = \"boom\"; " + targets({next}) + more);

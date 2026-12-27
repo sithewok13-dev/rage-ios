@@ -106,6 +106,35 @@ TEST(threads_wait_and_movers_move) {
     CHECK(q.world.saveState() == r.world.saveState());
 }
 
+TEST(scripts_wait_until_it_was_said) {
+    const char* const script = R"(
+        float stage;
+        void main() {
+            sys.wait( $box.playVoiceOver( @voiceover( "vo/hello" ), 3, "#str_who" ) );
+            stage = 1;
+            sys.wait( $box.startSoundShader( @sound( "door/shut" ), 0 ) + 0.5 );
+            stage = 2;
+            sys.wait( $box.startSoundShader( @sound( "door/unknown" ), 0 ) );
+            stage = 3;
+            sys.wait( $box.startSoundShader( @sound( "door/endless" ), 0 ) );
+            stage = 4;
+        }
+    )";
+    Rig r;
+    r.world.setSoundSeconds([](const std::string& name, bool voiceOver) { return voiceOver ? (name == "vo/hello" ? 7 : 0) : name == "door/shut" ? 1 : name == "door/endless" ? 1e9 : 0; });
+    useLevelScript(r.world, script);
+    CHECK(r.load(kWorld + entity("box", "idStaticEntity", at(0, 0, 0))));
+    const auto after = [&](float seconds) { return r.steps(int(seconds * 60)), number(r, "stage"); };
+    CHECK(after(6.8f) == 0);
+    CHECK(after(0.4f) == 1);
+    CHECK(after(1.2f) == 1);
+    CHECK(after(0.3f) == 2);
+    CHECK(after(1.8f) == 2);  // a guess, where it is not known
+    CHECK(after(0.4f) == 3);
+    CHECK(after(59) == 3);
+    CHECK(after(2) == 4);
+}
+
 TEST(a_lever_of_the_script_wants_its_key) {
     // Maps write every member of the object, a 0 for false too.
     Rig r;

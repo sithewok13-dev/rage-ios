@@ -18,6 +18,7 @@ public:
     float budget() const { return budget_; }
     float scale() const { return kSteps[step_]; }
     // How much of the smoke and fire to draw. Much of it on top of each other is what costs most.
+    bool behind() const { return step_ > 0; }
     float effectShare() const { return step_ < 2 ? 1 : 1 - 0.2f * float(step_ - 1); }
     void reset() { *this = ResolutionScaler(budget_); }
 
@@ -57,6 +58,39 @@ private:
     }
     float budget_, average_ = 0, slow_ = 0, fast_ = 0, settle_ = 0, sinceUp_ = 1000, patience_ = 4;
     int step_ = 0;
+};
+
+// Whether there is time for what is only nice to have: the glare, the lights on walls. They are the first to go when the
+// device gets warm or falls behind, and are slow to come back, so that they do not go on and off all the time.
+class ExtraEffects {
+public:
+    static constexpr float kWait = 60, kLongestWait = 600;  // seconds
+    bool on() const { return on_; }
+    void reset() { *this = ExtraEffects(); }
+    // Once per frame, with the GPU time of the latest finished one and what it may take. `behind`: the picture is made
+    // smaller already. `warm`: the device says that it is hot. True if on() has changed.
+    bool add(float gpuMs, float budgetMs, bool behind, bool warm, float dt) {
+        if (!(dt > 0)) return false;
+        dt = std::min(dt, 0.1f);
+        if (gpuMs > 0) average_ = average_ > 0 ? average_ + (std::min(gpuMs, budgetMs * 6) - average_) * std::min(1.0f, dt / 0.25f) : gpuMs;
+        slow_ = average_ > budgetMs * 0.95f ? slow_ + dt : 0;
+        const bool trouble = behind || warm || slow_ > 0.25f;
+        since_ += dt;
+        calm_ = trouble ? 0 : calm_ + dt;
+        if (on_ && trouble) {
+            // If they did not last, wait longer before the next time.
+            wait_ = tried_ && since_ < kWait ? std::min(wait_ * 2, kLongestWait) : kWait;
+            on_ = false, since_ = 0;
+            return true;
+        }
+        if (on_ || calm_ < wait_) return false;
+        on_ = tried_ = true, since_ = 0;
+        return true;
+    }
+
+private:
+    bool on_ = true, tried_ = false;
+    float average_ = 0, slow_ = 0, calm_ = 0, since_ = 0, wait_ = kWait;
 };
 
 }  // namespace rage

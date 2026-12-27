@@ -23,6 +23,7 @@ public:
     };
     // True if there is anything to see of `fx`; otherwise the caller has to make something up.
     bool knows(const EffectLibrary& effects, const ParticleLibrary& particles, const std::string& fx);
+    bool has(const std::string& fx) const { const Kind* k = kind(fx); return k && !k->fires.empty(); }  // after `knows`
     // It went from `from` to `to`. `chance` in 0..1 is for the look alone.
     void moved(const std::string& fx, Way& way, Vec3 from, Vec3 to, float dt, float chance);
     void step(float dt);

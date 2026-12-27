@@ -33,8 +33,8 @@ struct School : Rig {
 
 TEST(buttons_have_the_names_they_have_here) {
     CHECK(sayControls("Press _jump to jump.", false, false) == "Press the jump button to jump.");
-    CHECK(sayControls("Press _jump to jump.", true, false) == "Press A to jump.");
-    CHECK(sayControls("_use", false, false) == "The use button" && sayControls("Hit _USE!", true, true) == "Hit A!");
+    CHECK(sayControls("Press _jump to jump.", true, false) == "Press [A] to jump.");
+    CHECK(sayControls("_use", false, false) == "The use button" && sayControls("Hit _USE!", true, true) == "Hit [A]!");
     CHECK(sayControls("Two\\nlines, _unknown and 5_", false, false) == "Two\nlines, _unknown and 5_");
     CHECK(sayControls("a _quickuse b", false, true) == "a the throw button b");
     CHECK(sayControls("", true, true).empty());
@@ -46,7 +46,7 @@ TEST(a_hint_comes_once_and_goes_when_it_was_followed) {
     r.run(1);
     r.tell("jump"), r.tell("crouch"), r.tell("jump");
     r.run(0.2);
-    CHECK(r.shown() == "Press the jump button to jump." && r.game->hud().hintPad == "Press A to jump.");
+    CHECK(r.shown() == "Press the jump button to jump." && r.game->hud().hintPad == "Press [A] to jump.");
     GameInput in;
     in.jump = true;
     r.run(0.1, in);
@@ -148,6 +148,27 @@ TEST(who_goes_to_the_prison_hears_which_gun_the_rounds_there_are_for) {
         CHECK((r.shown().find("Authority machine gun") != std::string::npos) == !owns);
         r.run(20);
         CHECK(r.shown().empty() && r.logged("hint own/prison_rounds") == (owns ? 0 : 1));  // once
+    }
+}
+
+TEST(who_lost_the_show_and_has_few_rounds_hears_where_to_get_some) {
+    const std::string job = "jobs/wasteland1/wellspring/mutantcontest1";
+    for (const int kind : {0, 1, 2}) {  // lost; with plenty of rounds; not lost
+        School r;
+        r.assets.map = "game/wasteland1/bash_tv_entrance";
+        r.files["job/" + job] = "{ edit = { } }";
+        r.files["ammo/ammo/a"] = "{ edit = { projectileDecl = \"a\"; maxInventoryCount = 200; } }";
+        Story story(*r.assets.decls);
+        story.newGame("game/wasteland1/bash_tv_entrance", "start");
+        GameOptions o;
+        o.story = &story;
+        CHECK(r.start("", o));
+        r.game->give("weapon/pistol");
+        if (kind == 1) r.game->give("ammo/a", 150);
+        r.game->world().applyJob(job, JobState::Accepted);
+        if (kind != 2) r.game->world().applyJob(job, JobState::Failed);
+        r.run(2);
+        CHECK((r.shown().find("Low on ammo") != std::string::npos) == (kind == 0));
     }
 }
 

@@ -26,6 +26,8 @@ public:
     // Text of a declaration of this type ("sound", "table", "voiceover"). False if there is none.
     virtual bool readDecl(std::string_view type, std::string_view name, std::string& text) const = 0;
     virtual bool hasSample(std::string_view name) const = 0;
+    // How long it is, without reading all of it; 0 if that is not known.
+    virtual double seconds(std::string_view) const { return 0; }
     // Called from the loader thread.
     virtual bool readSample(std::string_view name, AudioClip& clip, std::string& error) const = 0;
 };
@@ -72,6 +74,8 @@ public:
     std::shared_ptr<SoundSample> request(std::string_view sample);
     // Recordings of a "voiceover" declaration, in order; empty when there is none.
     std::vector<std::string> voiceOverSamples(std::string_view name);
+    // The longest of the recordings of a sound, or of a "voiceover"; 0 if that is not known.
+    double seconds(std::string_view name, bool voiceOver);
     // A curve such as "sound/falloffs/slow". Null for an unknown name.
     std::shared_ptr<const SoundFalloff> falloff(const std::string& name);
     // Completes the parts of parms that refer to other declarations.
@@ -91,6 +95,7 @@ private:
     Options options_;
     std::unordered_map<std::string, std::shared_ptr<const SoundDecl>> decls_;
     std::unordered_map<std::string, std::shared_ptr<const SoundFalloff>> falloffs_;
+    std::unordered_map<std::string, double> seconds_[2];
 
     mutable std::mutex mutex_;  // guards what follows
     std::condition_variable wake_, idle_;

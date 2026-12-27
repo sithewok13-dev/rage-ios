@@ -355,3 +355,56 @@ TEST(an_engineer_builds_sturdier_ones) {
     r.game->give("playerarmor/fitter", 1);
     CHECK(stands());
 }
+
+TEST(a_bot_strikes_who_is_close_and_leaps_at_who_is_not_far) {
+    for (const bool strikes : {true, false}) {
+        Yard r;
+        r.files["aibehavior/behavior/bot"] = "{ edit = { closeMeleeDist = 110; closeMeleePunchDamage = \"strike\"; maxLeapAttackDistance = 400; } }";
+        r.files["damage/strike"] = "{ edit = { maxDamage = 50; } }";
+        r.files["entitydef/ai/bot"] = std::string("{ class = \"idAI2\"; edit = { health = 300; ") + (strikes ? "aiEditable = { behaviors = { decl = \"behavior/bot\"; } } " : "") +
+                                      "startingInventory = { num = 1; item[0] = { inventoryDecl = \"weapon/rifle\"; } } } }";
+        CHECK(r.start(entity("guy", "idAI2", at(420, 0, 0) + facing(1, 0) + "health = 900; aiEditable = { death = { trigger = \"\"; } }\n")));
+        r.game->give("deployable/bot", 1);
+        r.run(0.2);
+        r.press(&GameInput::gadget);
+        r.run(12);
+        CHECK((r.logged("the bot leaps") + r.logged("the bot strikes") > 0) == strikes);
+    }
+}
+
+TEST(a_car_that_went_off_leaves_something) {
+    Yard r;
+    r.files["entitydef/vehicle/car"] = "{ class = \"idVehicle_Car\"; edit = { health = 12; remoteRange = 1000; remoteStaticRange = 300; rcBombDropItem = \"prop/scraps\"; "
+                                       "startingWeapons = { num = 1; item[0] = \"weapon/bomb\"; } } }";
+    r.files["entitydef/prop/scraps"] = "{ class = \"idProp_Loot\"; edit = { randomLootPool = { num = 2; item[0] = \"loot/a\"; item[1] = \"loot/b\"; } } }";
+    r.files["inventoryitem/loot/a"] = r.files["inventoryitem/loot/b"] = "{ edit = { maxCount = 9; } }";
+    Story story(*r.assets.decls);
+    story.newGame("game/test", "start");
+    GameOptions o;
+    o.story = &story;
+    CHECK(r.start("", o));
+    r.game->give("vehicle/rcbombcontroller", 1);
+    r.run(0.2);
+    r.press(&GameInput::gadget);
+    GameInput ahead;
+    ahead.forward = 1;
+    r.run(2, ahead);
+    const Vec3 there = r.game->targets().empty() ? Vec3{} : r.game->targets()[0]->middle();
+    r.press(&GameInput::fire);
+    r.run(0.5);
+    const auto lies = [&] {
+        int n = 0;
+        for (const Entity& e : r.game->world().entities()) n += e.className == "idProp_Loot" && e.present();
+        return n;
+    };
+    CHECK(r.logged("set off the car") == 1 && lies() == 1);
+    r.game->store();
+    const std::vector<uint8_t> bytes = story.save(r.game->world());
+    std::string error;
+    CHECK(story.load(bytes, error) && r.start("", o));
+    r.run(0.1);
+    CHECK(lies() == 1);
+    r.game->placePlayer({there.x - 10, there.y, 0}, 0);
+    r.run(0.3);
+    CHECK(r.logged("took loot/a") + r.logged("took loot/b") == 1 && lies() == 0);
+}

@@ -80,7 +80,7 @@ TEST(validate_reports_each_kind_of_damage) {
     CHECK(broken([](Scene& s) { s.meshes[0].submeshes.back().firstIndex = 0xfffffff0u; }));
     CHECK(broken([](Scene& s) { s.meshes[0].submeshes[0].bounds = Aabb(); }));
     CHECK(broken([](Scene& s) { s.materials[0].albedoTexture = 50; }));
-    CHECK(broken([](Scene& s) { s.materials[0].virtualTexture = 0; }));
+    CHECK(broken([](Scene& s) { s.materials[0].virtualTexture = 7; }));
     CHECK(broken([](Scene& s) { s.textures[0].data.pop_back(); }));
     CHECK(broken([](Scene& s) { s.textures[0].mips[1].width = 7; }));
     CHECK(broken([](Scene& s) { s.textures[0].mips[0].offset = SIZE_MAX - 4; }));

@@ -20,10 +20,12 @@
 #include <unordered_map>
 #include <vector>
 
+#include "engine/formats/fx_decl.h"
 #include "engine/game/play/arrow_sway.h"
 #include "engine/game/play/assets.h"
 #include "engine/game/play/allegiance.h"
 #include "engine/game/play/bandit.h"
+#include "engine/game/play/impacts.h"
 #include "engine/game/play/inventory.h"
 #include "engine/game/play/loot.h"
 #include "engine/game/play/openers.h"
@@ -194,7 +196,7 @@ Mat4 viewMatrix(const GameView& view);
 class Game {
 public:
     static constexpr float kStandHeight = 88, kCrouchHeight = 50;
-    static constexpr float kHipFov = 90;  // degrees across a 16:9 picture
+    static constexpr float kHipFov = 80;  // degrees across a 16:9 picture; films that end in the player's own view end at this
     enum class Phase : uint8_t { Playing, Cinematic, Dead, Complete };
 
     explicit Game(const GameAssets& assets);
@@ -403,6 +405,7 @@ public:
     Screen* screen();
     void openWorkbench();
     const std::vector<Projectile>& flying() const { return flying_; }
+    FlightTrail& trails() { return trails_; }  // of rockets fired on foot
 
     // ---- Combat, for bandits and projectiles.
     // Things that wingsticks turn to and break on, apart from bandits. Who puts them here hears of a hit by the
@@ -423,7 +426,7 @@ public:
     Bandit* bodyOn(Vec3 a, Vec3 b, BodyHit& hit, EntityId except);
     bool playerOn(Vec3 a, Vec3 b, float width, float* along = nullptr) const;
     // `damage` before what the place it hit makes of it.
-    void strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by, uint32_t kinds = kHarmHealth);
+    void strikeBody(Bandit& who, const HitBox* where, float damage, Vec3 at, Vec3 direction, EntityId by, uint32_t kinds = kHarmHealth, const std::string& decl = {});  // decl: of the damage, for how it throws the dead
     // The HarmKinds of what is striking somebody just now, for whoever is told of it.
     uint32_t harmKinds() const { return harmKinds_; }
     // The machines that can be hit; see part.h.
@@ -486,7 +489,7 @@ public:
     bool otherMusic() const { return world_->tick() < musicUntil_ || film_.running; }
     void hasMusic(float seconds) { musicUntil_ = std::max(musicUntil_, world_->tick() + uint64_t(seconds * kTicksPerSecond)); }
     // A shot through the level from a to b that was already found to miss or hit the player.
-    void impact(const TraceHit& hit, bool quiet = false, bool mark = true);  // mark: a hole stays there
+    void impact(const TraceHit& hit, bool quiet = false, bool mark = true, const std::string& table = {});  // mark: a hole stays there; see impacts.h
     void tracer(Vec3 from, Vec3 to, Vec4 tint = {1, 0.85f, 0.5f, 0.8f}, float width = 1.6f);
     // An empty case leaves a gun that is held like that. Whoever draws them takes them; see casing_part.cpp.
     struct SpentCase {
@@ -620,6 +623,9 @@ private:
     bool stand_ = false;                      // the player shoots from one, see JobTrip
     void stepStand();
     Vec2 sway() const;  // yaw and pitch that an unsteady hand adds
+    // When something happens in a clip of the hands, in seconds, and how often; 0 if it does not.
+    float handsEvent(const std::string& alias, const char* type, size_t* count = nullptr) const;
+    float clipSeconds(const std::string& alias, float fallback) const;
     const std::string& handsAlias(const std::string& alias) const;  // as this weapon calls it
     const Entity* container(Vec3 eye, Vec3 ahead) const;
     void take(const std::vector<LootItem>& items, const std::string& own = {});  // own: how it sounds to pick that up
@@ -727,7 +733,8 @@ private:
     MotionTuning tuning_;
     Vec3 before_;
     float eyeBefore_ = 0;
-    float yaw_ = 0, pitch_ = 0, kick_ = 0;
+    float yaw_ = 0, pitch_ = 0, kick_ = 0, kickYaw_ = 0, kickTo_ = 0, kickYawTo_ = 0;
+    bool kicking_ = false;
     float eyeHeight_ = 0, standEye_ = 0, crouchEye_ = 0;
     bool crouching_ = false, jumpHeld_ = false, useHeld_ = false, healHeld_ = false, fireHeld_ = false;
     Vec3 wish_;                        // where the stick points, in the level
@@ -736,7 +743,12 @@ private:
     float stride_ = 0, handsMove_ = 0;  // where in two steps the hands swing, and how much
     float quietFor_ = 0;  // for so long nobody has threatened and the hands have done nothing
     float lowered_ = 0, friendFor_ = 0, readyFor_ = 0;  // the hands; how long yet after he looked away; how long yet after they were used
-    float walked_ = 0, sinceHurt_ = 1e9f, healing_ = 0, fallSpeed_ = 0;
+    float walked_ = 0, sinceHurt_ = 1e9f, healing_ = 0, healWait_ = 0, fallSpeed_ = 0;
+    float sprintWait_ = 0;     // who has just fired does not sprint
+    bool sprints_ = false;
+    enum class Gait : uint8_t { Run, Sprint, Slow, Crouch, Landing, Count };
+    std::string stepTables_[size_t(Gait::Count)];
+    void footstep(Gait gait);
     float hurtYaw_ = 0, hurt_ = 0, hitMark_ = 0, calmFor_ = 0;
     bool killMark_ = false;
     Senses senses_;
@@ -759,6 +771,7 @@ private:
     LootTables loot_;
     std::set<EntityId> containers_;                       // that have not been opened
     std::vector<Projectile> flying_, launched_;
+    FlightTrail trails_;
     bool fliesNow_ = false;  // each has its turn: what it launches joins them only afterwards
     std::vector<std::pair<EntityId, ClipVolume>> waters_;  // that a current can go through; read when it first does
     bool watersKnown_ = false;
@@ -771,7 +784,7 @@ private:
         Vec3 at{16, -5, -5}, way{0, -0.9f, 0.4f};  // as the eye sees it: ahead, left, up
     } ejector_;
     float lock_ = 0, barrelAt_ = 0, barrelSpeed_ = 0;
-    float switchFor_ = 0, blowFor_ = 0, blowAt_ = 0, throwFor_ = 0, throwAt_ = 0, grenadeWait_ = 8;
+    float switchFor_ = 0, blowFor_ = 0, blowAt_ = 0, throwFor_ = 0, throwAt_ = 0, throwOut_ = 0.17f, grenadeWait_ = 8;
     bool combatHeld_ = false, thrown_ = false;
     std::vector<Vec3> ride_;  // the rest of the zipline
     EntityId rideOn_ = kNoEntity;
@@ -977,6 +990,8 @@ private:
     Vec3 wayNoCarFrom_;
     Vec3 wayShortTo_, wayCheckedTo_;  // where a way over the ground is much shorter, and where it was asked last whether one is
     bool wayShort_ = false;
+    std::vector<EntityId> shortShut_;  // what such a way to this place led through
+    Vec3 shortShutTo_;
     uint64_t wayChecks_ = 0;  // until then
     EntityId wayDoor_ = kNoEntity, wayDoorFor_ = kNoEntity;  // one on the way that somebody has to open
     Openers openers_;
@@ -1015,6 +1030,7 @@ private:
     friend class Means;
     std::string means_;                       // see deeds.h
     std::map<std::string, int> killsWith_;    // of one turret, bomb car or such
+    std::map<std::string, std::vector<ImpactLook>> impacts_;  // by table
     std::deque<Effect> effects_, marks_;  // where `show_` has nothing
     ParticleShow show_;
     uint64_t shots_ = 0;
@@ -1027,6 +1043,8 @@ private:
     std::string handsAlias_;
     std::shared_ptr<const AnimClip> restClip_;  // how bare hands hang down; null for weapons
     float muzzleFlash_ = 0;
+    std::optional<FxPart> ownFlash_;  // what the gun in hand shows when it fires
+    void findOwnFlash();
     std::vector<JointMatrix> joints_, palette_;
     Pose pose_;
 };

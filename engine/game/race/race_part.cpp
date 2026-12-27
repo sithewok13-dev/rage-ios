@@ -545,6 +545,7 @@ private:
         for (const RaceDef::Prize& p : race_.prizes)
             if (me.place == 1 && g.story()->count(p.item) == 0) won_.push_back(p.item);
         g.story()->raceOver(race_.name, me.place, &g.world());
+        g.deed("met/race");
         if (me.place == 1) g.deed("won/" + race_.name);
         g.story()->settleVisit(true);
         g.wishSave();

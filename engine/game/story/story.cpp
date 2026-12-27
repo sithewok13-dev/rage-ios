@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <tuple>
 
 #include "engine/game/story/save_file.h"
@@ -32,7 +33,7 @@ const Field* itemDecl(DeclLibrary& decls, const std::string& name) {
     return nullptr;
 }
 
-const char* const kVisit = "visit", *const kFollowed = "followed", *const kEntered = "entrances";  // among the extras
+const char* const kVisit = "visit", *const kFollowed = "followed", *const kEntered = "entrances", *const kUnwritten = "unwritten ", *const kUnwrittenEnd = "unwritten!";  // among the extras
 
 int countOf(const Field& f) { return int(clampf(float(f.number("count", 1)), 0, 1e6f)); }
 
@@ -368,7 +369,7 @@ void Story::receive(const std::string& item, int n, bool tell) {
 bool Story::canTake(const World& world, EntityId id) const {
     if (id < 0 || size_t(id) >= world.entities().size()) return false;
     const Entity& e = world.entities()[size_t(id)];
-    if (!e.present() || e.fields.text("inventoryDecl").empty()) return false;
+    if (!e.present() || (e.fields.text("inventoryDecl").empty() && e.className != "idProp_Loot")) return false;  // that one has a pool to draw from
     if (e.script && e.script->idle()) return false;
     const std::string job = e.fields.text("requiredJobDecl");
     const JobState s = jobs_.state(job);
@@ -379,6 +380,7 @@ bool Story::take(World& world, EntityId id) {
     if (!canTake(world, id)) return false;
     const Entity& e = *world.get(id);
     const std::string item = e.fields.text("inventoryDecl");
+    if (item.empty()) return false;
     const int n = std::max(1, int(clampf(float(e.fields.number("inventoryCount", 1)), 1, 1e6f)));
     reward("JOBREWARD_ITEM", item, n, true);
     world.itemTaken(id);
@@ -434,6 +436,13 @@ void Story::handle(const std::vector<Event>& events) {
                 const JobState s = jobs_.state(e.text);
                 handOver(e.text);
                 planTrip(lowerName(e.text));
+                // A step of the main story without a note is still newer than what came off a board before it.
+                if (const Field* d = s == JobState::Accepted ? decls_.find("job", e.text) : nullptr) {
+                    const std::string type = d->text("edit.jobType");
+                    const bool told = type == "JOBTYPE_REQUIRED" || (type == "JOBTYPE_SIMPLE" && (d->boolean("edit.normalFlowVars.showsGUI", true) || !d->text("edit.completeNPCName").empty()));
+                    if (told && d->list("edit.jobNoteInfo.acceptJobNotes").empty()) extras_[kUnwritten + lowerName(e.text)] = {};
+                    else if (type == "JOBTYPE_OPTIONAL_POSTED") extras_.erase(extras_.lower_bound(kUnwritten), extras_.lower_bound(kUnwrittenEnd));
+                }
                 if (name.empty() || s == JobState::None) break;
                 notice({s == JobState::Accepted        ? Notice::Kind::JobAccepted
                         : s == JobState::ReadyToTurnIn ? Notice::Kind::JobReady
@@ -698,8 +707,9 @@ bool Story::overHere() const {
     for (const auto& [name, state] : jobs_.states()) {
         const Field* job = state == JobState::None ? nullptr : decls_.find("job", name);
         if (!job || !mapsOf(*job).count(map_)) continue;
-        if (state != JobState::Completed || job->text("edit.jobType").compare(0, 16, "JOBTYPE_OPTIONAL") != 0) return false;
-        done = true;
+        if (state != JobState::Completed) return false;
+        // What the main story had to do here long ago says nothing about now.
+        done |= job->text("edit.jobType").compare(0, 16, "JOBTYPE_OPTIONAL") == 0;
     }
     return done;
 }
@@ -876,6 +886,14 @@ Objective Story::nextGoal(World& world) {
         return false;
     };
     if (!aside.empty() && here(aside) && !here(newest)) newest = aside;
+    if (!newest.empty() && !here(newest)) {
+        const Field* about = decls_.find("job", decls_.find("jobnotes", newest)->text("edit.jobDeclReference"));
+        const bool after = std::any_of(extras_.lower_bound(kUnwritten), extras_.lower_bound(kUnwrittenEnd), [&](const auto& e) {
+            const JobState s = jobs_.state(e.first.substr(std::strlen(kUnwritten)));
+            return s == JobState::Accepted || s == JobState::ReadyToTurnIn;
+        });
+        if (after && about && about->text("edit.jobType") == "JOBTYPE_OPTIONAL_POSTED") aside = newest, newest.clear();
+    }
     if (const std::string picked = noteOf(followed()); !picked.empty()) newest = picked;
     // One without a note that the player picked: to where it is, to whom, or out of here.
     else if (const Field* job = silentOf(followed())) {

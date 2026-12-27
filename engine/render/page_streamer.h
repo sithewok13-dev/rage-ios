@@ -27,6 +27,8 @@ struct PagePool {
     bool srgb = true;
     uint32_t pageSize = 0, border = 0, mips = 0;
     uint32_t tilesPerSide = 0, layers = 0;
+    bool shines = false;  // there is a second texture, kShinePart times narrower, for VirtualTextureInfo::shines
+    TextureFormat shineFormat = TextureFormat::RGBA8;
     uint32_t capacity = 0;  // pages; at most tilesPerSide^2 * layers
     size_t bytes() const;
 };
@@ -128,7 +130,7 @@ public:
 
     struct Upload {
         uint32_t pool, layer, x, y;  // tile position
-        Texture tile;                // as VirtualTextureSource::readPage gave it
+        Texture tile, shine;         // as VirtualTextureSource::readPage gave them; the second one may be empty
     };
     struct TableChange {
         uint32_t texture, level, x, y, width, height;  // entries of table() to copy again
@@ -200,7 +202,7 @@ private:
     std::vector<uint64_t> queue_;  // pages to read, most important last
     struct Finished {
         uint64_t page;
-        Texture tile;
+        Texture tile, shine;
     };
     std::deque<Finished> finished_;
     size_t busy_ = 0;

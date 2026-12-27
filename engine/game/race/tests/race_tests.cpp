@@ -117,6 +117,10 @@ struct Track : Rig {
         files["damage/v"] = "{ edit = { maxDamage = 10; } }";
         files["racecircuit/one"] =
             "{ edit = { circuitName = \"#one\"; circuitRaces = { num = 3; item[0] = \"races/ring/trial\"; item[1] = \"races/ring/guns\"; item[2] = \"races/ring/many\"; } } }";
+        // On a track that was also there for several players.
+        files["race/races/ring/shared"] = "{ edit = { raceDescription = \"d/shared\"; usePlayerKey = false; } }";
+        files["racedescription/d/shared"] = "{ edit = { raceType = \"RACETYPE_TIMETRIAL\"; mapName = \"game/online/ring\"; raceLayers = { num = 1; item[0] = \"race/ring\"; } } }";
+        files["racecircuit/shared"] = "{ edit = { circuitName = \"#shared\"; circuitRaces = { num = 1; item[0] = \"races/ring/shared\"; } } }";
         files["racecircuit/two"] = "{ edit = { circuitName = \"#two\"; tokenType = \"inventory/token\"; tokensRequired = 45; circuitRaces = { num = 1; item[0] = \"races/ring/trial\"; } } }";
         files["racecircuit/job"] = "{ edit = { circuitName = \"#job\"; availableJobDecl = \"jobs/never\"; circuitRaces = { num = 1; item[0] = \"races/ring/trial\"; } } }";
         files["key/inventory/keys/dunebuster"] =
@@ -289,6 +293,7 @@ TEST(races_are_listed_as_the_player_gets_to_them) {
     t.story->give("inventory/token", 45), t.story->receive(kBuggy, -1);
     all = raceList(*t.assets.decls, *t.story, {"one", "two"});
     CHECK(all.size() == 3);
+    CHECK(raceList(*t.assets.decls, *t.story, {"shared"}).size() == 1);
 }
 
 TEST(a_time_trial_from_the_lights_to_the_prize) {

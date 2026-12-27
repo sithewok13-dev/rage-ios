@@ -81,10 +81,7 @@ public:
 
     // For saving and restoring.
     const std::map<std::string, JobState>& states() const { return states_; }
-    void restore(std::map<std::string, JobState> states, std::vector<std::string> notes) {
-        states_ = std::move(states);
-        notes_ = std::move(notes);
-    }
+    void restore(std::map<std::string, JobState> states, std::vector<std::string> notes);
 
 private:
     void change(const std::string& job, JobState state, std::string_view map, std::vector<JobChange>& out, int depth);
