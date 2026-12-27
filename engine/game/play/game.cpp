@@ -245,6 +245,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     checkpoint();
     arriveByCar();
     if (car_) {
+        if (!car_->driven) fetchCar();
         // Who comes out of a door finds it ready to leave; who loads a game finds it as it was, if it can get away.
         const Entity* spot = story && !car_->driven ? world_->find(options.story->spot()) : nullptr;
         readyCar(spot && std::hypot(spot->origin.x - motion_.feet.x, spot->origin.y - motion_.feet.y) < 60);
@@ -1237,6 +1238,7 @@ void Game::respawn() {
     keepCount();
     clearFlying();
     handsAlias_.clear();
+    fetchCar();
     log("respawn at " + std::to_string(int(safePlace_.x)) + " " + std::to_string(int(safePlace_.y)) + " " + std::to_string(int(safePlace_.z)));
 }
 

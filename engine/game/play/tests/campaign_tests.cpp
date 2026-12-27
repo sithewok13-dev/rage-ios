@@ -600,6 +600,35 @@ TEST(a_vehicle_needs_its_key_and_stays_where_it_was_left) {
     CHECK(t.enter() && t.game().car() && length(t.game().car()->vehicle.position() - parked) < 5);
 }
 
+TEST(who_wakes_up_far_from_the_vehicle_finds_it_near) {
+    for (const bool own : {true, false}) {
+        Trip t;
+        t.rig.assets.solids.build(boxes({{{-12000, -2000, -50}, {3000, 2000, 0}}}));
+        t.rig.assets.roads.build({{"road", {{{-300, 300, 0}}, {{-5000, 300, 0}}, {{-11000, 300, 0}}}}});
+        CHECK(t.enter());
+        if (own) {
+            t.campaign.story().give(kKey, 1);
+            t.game().placePlayer({-300, 85, 0}, -kPi / 2);
+            t.press(&GameInput::use);
+            t.rig.run(1);
+            t.press(&GameInput::use);
+            CHECK(!t.game().driving());
+        }
+        const Vec3 left = t.game().car()->vehicle.position();
+        t.game().placePlayer({-9000, 0, 1}, 0);
+        t.rig.run(3, forward());
+        t.rig.run(60);
+        t.game().world().damage(t.game().world().player(), 1000, kNoEntity);
+        t.rig.run(1);
+        CHECK(!t.game().playerAlive());
+        for (int i = 0; i < 100 && !t.game().playerAlive(); ++i) t.rig.run(0.1);
+        t.rig.run(1);
+        const Vec3 car = t.game().car()->vehicle.position(), feet = t.game().playerFeet();
+        CHECK(own ? length(car - feet) < 1600 : length(car - left) < 50);
+        CHECK(length(feet - Vec3{-9000, 0, 0}) < 1000);
+    }
+}
+
 TEST(what_bars_the_way_during_a_fight_does_not_outlast_the_visit) {
     Trip t;
     const auto thing = [](const char* name, int y, const char* shape) { return entity(name, "idDynamicEntity", at(500, y, 0) + "solid = true; flags = { hide = true; } clipModelInfo = { clipModelName = \"" + std::string(shape) + "\"; }"); };

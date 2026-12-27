@@ -568,6 +568,7 @@ private:
     void findCar();
     void arriveByCar();
     bool onFootHere() const;  // on a trip without vehicles
+    void fetchCar();  // to the road near who wakes up on foot far away from it
     void readyCar(bool turn);  // sees to it that one can drive off from where it is; `turn`: the way to go is ahead
     void enterCar();
     bool leaveCar();

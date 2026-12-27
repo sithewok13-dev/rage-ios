@@ -2127,6 +2127,32 @@ bool Game::lend(const std::string& vehicle, Vec3 at, float yaw) {
     return true;
 }
 
+// Who fell a long way from it might never get back to it: gates shut, and the road is long.
+void Game::fetchCar() {
+    if (!car_ || driving() || assets_.roads.empty() || onFootHere()) return;
+    if (!car_->started || (!car_->kind->key.empty() && inventory_.count(car_->kind->key) == 0)) return;  // not his yet
+    Vehicle& v = car_->vehicle;
+    const auto flat = [&](Vec3 a) { return std::hypot(a.x - motion_.feet.x, a.y - motion_.feet.y); };
+    if (flat(v.position()) < kCarFar) return;
+    Vec3 to = v.position();
+    if (options_.story)
+        if (const Objective o = options_.story->objective(*world_); o.hasPlace) to = o.place;
+    solids_->near(motion_.feet, 2000, car_->ground.placed);
+    const std::vector<RoadPoint> way = assets_.roads.route(motion_.feet, to);
+    const Vec3 eye = motion_.feet + Vec3{0, 0, 60};
+    for (size_t i = 0; i + 1 < way.size() && flat(way[i].position) < 1500; ++i) {
+        const Vec3 at = way[i].position, d = way[i + 1].position - at;
+        if (std::fabs(at.z - motion_.feet.z) > 300 || std::hypot(d.x, d.y) < 10) continue;
+        TraceHit hit;
+        EntityId what = kNoEntity;
+        if (solids_->trace(eye, at + Vec3{0, 0, 60}, kContentsSolid | kContentsPlayerClip | kContentsVehicleClip, hit, &what) && what != kNoEntity) break;
+        float z = at.z;
+        if (flat(at) < 200 || !floorAt(at + Vec3{0, 0, 60}, z) || !v.moveTo({at.x, at.y, z}, std::atan2(d.y, d.x))) continue;
+        v.beginHere();
+        return log("the vehicle is brought near");
+    }
+}
+
 // It may have been left with its nose against a door, or a post of the level may stand right in it, which was not there yet
 // when the level began.
 void Game::readyCar(bool turn) {
