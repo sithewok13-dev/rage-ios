@@ -447,7 +447,7 @@ fragment float4 waterFragment(WaterVaryings in [[stage_in]], constant FrameUnifo
                               texture2d<float> picture [[texture(TextureAlbedo)]], sampler repeating [[sampler(SamplerRepeat)]]) {
     const float4 waves[4] = {float4(0.80f, 0.60f, 1.00f, 0.100f), float4(-0.55f, 0.84f, 1.73f, 0.090f),
                              float4(0.25f, -0.97f, 3.10f, 0.085f), float4(-0.92f, -0.39f, 5.30f, 0.070f)};
-    const float speeds[4] = {1.1f, 1.6f, 2.3f, 3.1f};
+    const float speeds[4] = {175, 255, 366, 493};  // so often in kPictureSeconds: see engine/render/effects.h
     const float ripple = mat.reflection.w;
     float3 toEye = frame.eye.xyz - in.world;
     float away = length(toEye);
@@ -464,7 +464,7 @@ fragment float4 waterFragment(WaterVaryings in [[stage_in]], constant FrameUnifo
     } else {
         for (uint i = 0; i < 4; ++i) {
             float4 w = waves[i];
-            float phase = dot(in.world.xy, w.xy) * w.z * 6.2831853f / ripple + frame.eye.w * speeds[i];
+            float phase = dot(in.world.xy, w.xy) * w.z * 6.2831853f / ripple + frame.eye.w * speeds[i] * (6.2831853f / 1000);
             slope += w.xy * (cos(phase) * w.w * calm);
         }
     }

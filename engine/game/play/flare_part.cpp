@@ -72,7 +72,7 @@ class FlarePart : public GamePart {
             ++tried;
         }
         for (Lamp& l : lamps_) l.shown = clampf(l.shown + (l.seen ? dt : -dt) / kWakes, 0, 1);
-        time_ += dt;
+        time_ += double(dt);
     }
 
     Vec3 to(const Lamp& l, const Entity& e, Vec3 eye) const { return l.sun ? toSun_ * kSunAway : e.origin - eye; }
@@ -111,7 +111,7 @@ class FlarePart : public GamePart {
             if (l.fadeTo > l.fadeFrom) s.strength *= clampf((l.fadeTo - away) / (l.fadeTo - l.fadeFrom), 0, 1);
             else if (!l.sun) s.strength *= clampf((1 - away / l.range) * 5, 0, 1);
             if (l.def->facingTo > l.def->facingFrom) s.strength *= clampf((-dot(e->axis.x, d) / std::max(1.0f, away) - l.def->facingFrom) / (l.def->facingTo - l.def->facingFrom), 0, 1);
-            if (l.flicker) s.strength *= clampf(at(l.flicker, time_ / l.pace), 0, 2);
+            if (l.flicker) s.strength *= clampf(at(l.flicker, float(std::fmod(time_ / double(l.pace), 1))), 0, 2);
             if (s.strength > 0.02f) shown.push_back(s);
         }
         std::sort(shown.begin(), shown.end(), [](const Shown& a, const Shown& b) { return a.off < b.off; });
@@ -139,7 +139,7 @@ class FlarePart : public GamePart {
     std::vector<Lamp> lamps_;
     Vec3 toSun_{0, 0, 0};
     size_t next_ = 0;
-    float time_ = 0;
+    double time_ = 0;
 };
 
 }  // namespace

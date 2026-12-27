@@ -16,7 +16,7 @@ namespace rage::game {
 
 // The models that the vehicles of a level need besides their own: armour, weapons and what those fire. Lower case names
 // of static models and md6 defs. `upgrades`: more of them than the usual ones.
-std::set<std::string> vehicleGear(DeclLibrary& decls, const GameAssets& assets, const std::set<std::string>& upgrades, const std::vector<std::string>& weapons = {});
+std::set<std::string> vehicleGear(DeclLibrary& decls, const GameAssets& assets, const std::set<std::string>& upgrades, const std::vector<std::string>& weapons = {}, std::set<std::string>* effects = nullptr);
 
 class CarCombat : public GamePart {
 public:

@@ -25,6 +25,8 @@ constexpr float kBody = 14;        // half of somebody, a little less than it is
 constexpr float kDeep = 380;       // a longer fall hurts
 constexpr float kOpens = 40;       // seconds; so much of a detour is better than to wait for something to open
 constexpr float kLift = 5;         // of the marks over the ground
+constexpr float kLookStep = 100, kCutsCorner = 220;  // how finely a driver looks ahead, and how far off the road he may be led
+constexpr float kWarnBefore = 1600, kWarnSize = 1.9f;  // of the marks before a leap: from how far, and how much larger
 constexpr int kAgain = 3;             // times that a way found is taken again before it is looked for anew
 constexpr int kNoneAgain = 9;         // and that there is none, which takes longest to find out
 constexpr size_t kReaches = 300;      // places from where it is remembered what one gets to
@@ -298,6 +300,12 @@ void WayGuide::plan(const RoadNetwork& roads, const NavMesh& nav, Vec3 from, Vec
         if (found_.nav == &nav && stillOnIt(from, to, driving, inTheWay, parked, walls, places)) return mark(driving, floor);
         std::swap(found_, other_);
     }
+    edges_.clear();
+    for (const RoadNetwork::Road& r : roads.roads())
+        if (driving && hurries_ && r.leap && r.points.size() > 1) {
+            edges_.emplace_back();
+            for (const RoadPoint& p : r.points) edges_.back().push_back(p.position);
+        }
     if (lengthSq(found_.to - to) > 1) other_ = std::move(found_);
     const std::vector<Vec3> before = std::move(line_);
     bool ladder = false;
@@ -661,12 +669,11 @@ float WayGuide::length() const {
     return l;
 }
 
-Vec3 WayGuide::ahead(Vec3 from, float distance) const {
-    if (line_.empty()) return from;
-    // The nearest place on the first stretch.
+// Within the first part of it.
+size_t WayGuide::nearestStretch(Vec3 from, Vec3& p) const {
     size_t at = 0;
     float best = 1e30f, walked = 0;
-    Vec3 p = line_[0];
+    p = line_[0];
     for (size_t i = 0; i + 1 < line_.size() && walked < 4000; ++i) {
         const Vec3 e = line_[i + 1] - line_[i];
         const float l = lengthSq(e), t = l > 0 ? clampf(dot(from - line_[i], e) / l, 0, 1) : 0;
@@ -674,6 +681,41 @@ Vec3 WayGuide::ahead(Vec3 from, float distance) const {
         if (const float d = lengthSq(q - from); d < best) best = d, at = i, p = q;
         walked += std::sqrt(l);
     }
+    return at;
+}
+
+Vec3 WayGuide::aheadOnRoad(Vec3 from, float least, float most) const {
+    if (line_.empty()) return from;
+    Vec3 p, to = ahead(from, least);
+    const size_t at = nearestStretch(from, p);
+    const auto beside = [&](Vec3 q, Vec3 end) {
+        const Vec3 e{end.x - p.x, end.y - p.y, 0}, d{q.x - p.x, q.y - p.y, 0};
+        const float l = lengthSq(e);
+        return flat(d - e * (l > 0 ? clampf(dot(d, e) / l, 0, 1) : 0));
+    };
+    float along = 0;
+    Vec3 q = p;
+    for (size_t i = at + 1; i < line_.size() && along < most; ++i) {
+        const float l = rage::length(line_[i] - q);
+        for (float d = std::max(least - along, 0.0f) + kLookStep; d < l + kLookStep && along + std::min(d, l) > least; d += kLookStep) {
+            const float on = std::min({d, l, most - along});
+            const Vec3 end = q + (line_[i] - q) * (on / std::max(l, 1e-3f));
+            for (size_t k = at + 1; k < i; ++k)
+                if (beside(line_[k], end) > kCutsCorner) return to;
+            to = end;
+            if (on >= most - along) return to;
+        }
+        along += l, q = line_[i];
+    }
+    return to;
+}
+
+size_t WayGuide::warnings() const { return size_t(std::count_if(marks_.begin(), marks_.end(), [](const Mark& m) { return m.leap; })); }
+
+Vec3 WayGuide::ahead(Vec3 from, float distance) const {
+    if (line_.empty()) return from;
+    Vec3 p;
+    const size_t at = nearestStretch(from, p);
     for (size_t i = at + 1; i < line_.size(); ++i) {
         const float l = rage::length(line_[i] - p);
         if (l >= distance) return p + (line_[i] - p) * (distance / l);
@@ -691,6 +733,17 @@ void WayGuide::mark(bool driving, const Floor& floor) {
     marks_.clear();
     const float gap = driving ? 260.0f : 130.0f, first = driving ? 420.0f : 110.0f, last = driving ? 4200.0f : 1500.0f;
     float along = 0, next = first;
+    // From where to where along the line it leads up to an edge.
+    std::vector<std::pair<float, float>> over;
+    for (const std::vector<Vec3>& e : edges_) {
+        float at = 0, edge = -1, begins = -1;
+        for (size_t i = 0; driving && i < line_.size(); at += i + 1 < line_.size() ? rage::length(line_[i + 1] - line_[i]) : 0, ++i) {
+            if (begins < 0 && flat(line_[i] - e[0]) < 1) begins = at;
+            if (flat(line_[i] - e[e.size() - 2]) < 1) edge = at;
+        }
+        // Who is past its beginning has only the rest of it before him.
+        if (edge >= 0) over.push_back({(begins >= 0 ? begins : 0) - kWarnBefore, edge + 1});
+    }
     // They stay where they are while one goes along: their places count from the goal.
     if (const float all = length(); all > first) next = first + std::fmod(all - first, gap);
     for (size_t i = 1; i < line_.size() && next < last; ++i) {
@@ -702,7 +755,7 @@ void WayGuide::mark(bool driving, const Floor& floor) {
                 if (!floor(p, height)) continue;
                 p.z = height;
             }
-            marks_.push_back({p + Vec3{0, 0, kLift}, next});
+            marks_.push_back({p + Vec3{0, 0, kLift}, next, std::any_of(over.begin(), over.end(), [&](const auto& o) { return next > o.first && next < o.second; })});
         }
         along += l;
     }
@@ -716,14 +769,15 @@ void WayGuide::draw(DynamicFrame& frame, uint32_t disc, Vec3 eye, float seconds)
         if (away < 60) continue;
         // A light runs along them, to tell the direction.
         const float wave = 0.5f + 0.5f * std::cos(m.along * 0.006f - seconds * 5);
-        const float size = clampf(away * 0.06f, 16, 150) * (0.8f + 0.4f * wave);
+        const float size = clampf(away * 0.06f, 16, 150) * (0.8f + 0.4f * wave) * (m.leap ? kWarnSize : 1);
         // Open country is drawn coarser than it is walked on; higher up they do not sink into it.
         Mat4 at = Mat4::translation(m.at + Vec3{0, 0, std::min(away * 0.02f, 40.0f)});
         // Lying on the ground: its own x is up.
         at.m[0] = 0, at.m[1] = 0, at.m[2] = 1;
         at.m[4] = size, at.m[5] = 0, at.m[6] = 0;
         at.m[8] = 0, at.m[9] = size, at.m[10] = 0;
-        frame.add(disc, at).tint = {0.03f, 0.5f, 1.6f, (0.6f + 0.4f * wave) * (1 - 0.5f * m.along / end)};
+        const float shows = (0.6f + 0.4f * wave) * (1 - 0.5f * m.along / end);
+        frame.add(disc, at).tint = m.leap ? Vec4{1.5f, 0.02f, 0.5f, 0.5f + 0.5f * shows} : Vec4{0.03f, 0.5f, 1.6f, shows};
     }
 }
 

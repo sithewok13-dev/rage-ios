@@ -4,12 +4,15 @@
 #include <cfloat>
 
 #include "engine/game/play/car_gadgets.h"
+#include "engine/game/play/flight_trail.h"
 #include "engine/game/play/projectile.h"
 #include "engine/game/world/script_acts.h"
+#include "engine/render/particles.h"
 
 namespace rage::game {
 namespace {
 
+constexpr float kMostSmoke = 0.8f;    // of the picture by that of rockets, each pixel counted as often as it is drawn (guess, for phones)
 constexpr float kDt = 1.0f / kTicksPerSecond;
 constexpr uint64_t kGunSound = (1ull << 42) + (1ull << 40);
 
@@ -86,6 +89,7 @@ struct Missile {
     Vec3 at, before, velocity;
     float flown = 0;
     uint64_t sound = 0;
+    FlightTrail::Way way;
 };
 
 struct Puff {
@@ -155,6 +159,7 @@ public:
         for (const std::unique_ptr<Rider>& r : riders_) ride(g, *r);
         for (size_t i = 0; i < racers_.size(); ++i) duel(g, i);
         meet(g);
+        trails_.step(kDt);
         for (size_t i = 0; i < missiles_.size();) {
             if (fly(g, missiles_[i])) ++i;
             else g.silence(missiles_[i].sound), missiles_.erase(missiles_.begin() + std::ptrdiff_t(i));
@@ -275,7 +280,7 @@ public:
     // ---- Races.
     void race(Game& g, const RaceArms& arms, const std::vector<Racer>& rivals) override {
         for (const Missile& m : missiles_) g.silence(m.sound);
-        missiles_.clear(), racers_.clear(), wrecked_.clear();
+        missiles_.clear(), trails_.clear(), racers_.clear(), wrecked_.clear();
         racing_ = held_ = true, out_ = false, arms_ = arms, full_ = arms.rounds, armed_ = "?";
         hull_.repair(), kind_ = nullptr, savedHealth_ = 0;
         DeclLibrary& decls = *g.assets().decls;
@@ -328,7 +333,7 @@ public:
     }
 
     void renew() override {
-        hull_.repair(), missiles_.clear();
+        hull_.repair(), missiles_.clear(), trails_.clear();
         for (const std::unique_ptr<Rider>& r : riders_) r->brain.calm();
     }
 
@@ -356,8 +361,12 @@ public:
                 for (int r = 0; r < 3; ++r) t.at(r, 0) = a.x[r], t.at(r, 1) = a.y[r], t.at(r, 2) = a.z[r], t.at(r, 3) = at[r];
                 frame.add(it->second, t);
             }
-            if (glow != kNone) frame.add(glow, facing(at - normalize(m.velocity) * 18, eye, 34)).tint = {1, 0.7f, 0.35f, 1};
+            if (trails_.knows(g.assets().effectDecls, g.assets().particles, m.def.missileFx)) trails_.draw(m.def.missileFx, m.way, at, m.velocity, ahead * kDt, frame);
+            else if (glow != kNone) frame.add(glow, facing(at - normalize(m.velocity) * 18, eye, 34)).tint = {1, 0.7f, 0.35f, 1};
         }
+        const size_t before = frame.sprites.size();
+        trails_.drawSmoke(eye, ahead * kDt, frame);
+        limitCover(frame.sprites, before, eye, forwardFromAngles(g.view().yaw, g.view().pitch), g.view().fovY, kMostSmoke);
         for (const Scrap& s : scraps_) {
             const Quat q = axisAngle(s.axis, s.turn);
             frame.add(s.mesh, matrixOf({q, lerp(s.before, s.at, ahead)}));
@@ -845,7 +854,7 @@ private:
         Missile m;
         m.def = w, m.by = by, m.target = target, m.scale = scale;
         m.at = m.before = from, m.velocity = way * (w.speed + std::max(0.0f, dot(carried, way)));
-        m.sound = g.nextSoundOwner() + (1ull << 43);
+        m.sound = g.nextSoundOwner() + (1ull << 43), m.way.seed = uint32_t(m.sound);
         g.sound(w.fireSound, from, m.sound, "fire");
         g.sound(w.flySound, from, m.sound, "fly");
         g.flash(from, 60);
@@ -883,7 +892,8 @@ private:
         const bool stopped = g.solids().trace(m.at, to, kShotContents, wall);
         const Vec3 end = stopped ? wall.position : to;
         m.flown += speed * kDt;
-        puff(m.at, {0, 0, 14}, 20, 0.7f, {0.55f, 0.52f, 0.5f});
+        if (trails_.knows(g.assets().effectDecls, g.assets().particles, m.def.missileFx)) trails_.moved(m.def.missileFx, m.way, m.at, end, kDt, g.looks(0, 1));
+        else puff(m.at, {0, 0, 14}, 20, 0.7f, {0.55f, 0.52f, 0.5f});
         ProjectileDef blast;
         blast.name = m.def.name, blast.breakSound = m.def.explodeSound;
         blast.blast = m.def.blast * m.scale, blast.blastRadius = m.def.blastRadius, blast.sparesFriends = true;
@@ -940,7 +950,7 @@ private:
             footHurt_ = footPeace_ = 0;
             for (const std::unique_ptr<Rider>& r : riders_) r->brain.calm();
             for (const Missile& m : missiles_) g.silence(m.sound);
-            missiles_.clear();
+            missiles_.clear(), trails_.clear();
         }
         wasAlive_ = alive;
         Game::Car* car = g.car();
@@ -1358,6 +1368,7 @@ private:
     std::vector<Squad> squads_;
     std::map<std::string, Past> past_;
     std::vector<Missile> missiles_;
+    FlightTrail trails_;
     std::vector<Puff> puffs_;
     std::vector<Scrap> scraps_;
     LevelSolids* solids_ = nullptr;
@@ -1387,13 +1398,14 @@ private:
 
 }  // namespace
 
-std::set<std::string> vehicleGear(DeclLibrary& decls, const GameAssets& assets, const std::set<std::string>& upgrades, const std::vector<std::string>& weapons) {
+std::set<std::string> vehicleGear(DeclLibrary& decls, const GameAssets& assets, const std::set<std::string>& upgrades, const std::vector<std::string>& weapons, std::set<std::string>* effects) {
     std::set<std::string> out, all = upgrades;
     const auto weapon = [&](const std::string& name) {
         VehicleWeaponDef w;
         if (!readVehicleWeapon(decls, name, w)) return;
         for (const std::string& m : {w.model, w.missileModel})
             if (!m.empty()) out.insert(lowerName(m));
+        if (effects && !w.missileFx.empty()) effects->insert(w.missileFx);
     };
     const auto vehicle = [&](const GameAssets::Car& c) {
         for (const std::string& m : armourModels(decls, c.spec)) out.insert(lowerName(m));

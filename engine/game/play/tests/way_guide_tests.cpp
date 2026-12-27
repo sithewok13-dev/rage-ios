@@ -58,6 +58,49 @@ TEST(the_way_follows_the_road) {
     for (const DynamicInstance& i : f.world) CHECK(i.transform.at(2, 3) > 3 && i.transform.at(1, 3) > 200);
 }
 
+TEST(who_drives_fast_is_shown_the_road_further_ahead) {
+    WayGuide g;
+    CHECK(length(g.aheadOnRoad({1, 2, 3}, 1100, 2600) - Vec3{1, 2, 3}) < 1);
+    g.plan(bend(), NavMesh(), {0, 100, 0}, {10300, 100, 0}, true, flat);
+    CHECK(std::fabs(length(g.aheadOnRoad({0, 2000, 0}, 1100, 2600) - Vec3{0, 4600, 0})) < 2);
+    CHECK(length(g.aheadOnRoad({0, 2000, 0}, 1100, 1100) - g.ahead({0, 2000, 0}, 1100)) < 1);
+    // Before a corner it stays with the road, but never comes nearer than it would for somebody slow.
+    float before = 0;
+    for (float y = 6000; y < 9900; y += 50) {
+        const Vec3 from{0, y, 0};
+        g.plan(bend(), NavMesh(), from, {10300, 100, 0}, true, flat);
+        const Vec3 to = g.aheadOnRoad(from, 1100, 2600);
+        const Vec3 near = g.ahead(from, 1100);
+        // Further than that only while the corner is hardly cut.
+        const Vec3 d = to - from;
+        CHECK(length(to - near) < 1 || to.x < 1 || std::fabs(d.x * (10000 - y)) / length(d) < 221);
+        const float turn = std::atan2(to.x, to.y - y);
+        CHECK(turn > before - 0.02f && turn - before < 0.25f);
+        before = turn;
+    }
+    g.plan(bend(), NavMesh(), {10000, 500, 0}, {10300, 100, 0}, true, flat);
+    CHECK(length(g.aheadOnRoad({10000, 500, 0}, 1100, 2600) - Vec3{10300, 100, 0}) < 1);
+}
+
+// The marks change before an edge that one has to leap over, and only for whoever is in a hurry.
+TEST(the_marks_warn_of_a_leap) {
+    RoadNetwork roads;
+    roads.build({{"up", {{{0, 0, 1000}, 300}, {{6000, 0, 1000}, 300}}}, {"round", {{{0, 0, 1000}, 300}, {{0, 9000, 500}, 300}, {{9000, 9000, 0}, 300}, {{9000, 0, 0}, 300}}}});
+    roads.add({"leap", {{{6000, 0, 1000}}, {{7000, 0, 900}}, {{8800, 0, 0}}}, false, 0, true});
+    const Vec3 to{9000, 100, 0};
+    WayGuide g;
+    g.plan(roads, NavMesh(), {3500, 0, 1000}, to, true, flat);
+    CHECK(g.warnings() == 0);
+    WayGuide h;
+    h.hurry(true);
+    h.plan(roads, NavMesh(), {1000, 0, 1000}, to, true, flat);
+    CHECK(h.warnings() > 0 && h.warnings() < 6);
+    h.plan(roads, NavMesh(), {4500, 0, 1000}, to, true, flat);
+    CHECK(h.warnings() >= 7);
+    h.plan(roads, NavMesh(), {8900, 0, 0}, to, true, flat);
+    CHECK(h.warnings() == 0);
+}
+
 // He stands on a bridge with something beside him; the only other road starts far away on the other side.
 TEST(a_thing_beside_a_bridge_does_not_send_him_across_the_ravine) {
     RoadNetwork n;

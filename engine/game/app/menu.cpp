@@ -6,6 +6,7 @@
 #include "engine/game/app/app_name.h"
 #include "engine/game/app/first_start.h"
 #include "engine/game/app/guide.h"
+#include "engine/game/app/news.h"
 
 namespace rage::app {
 namespace {
@@ -138,6 +139,10 @@ void Menu::build() {
             rows_.back().primary = true, rows_.back().command.slot = latest;
             if (facts_.slots[size_t(latest)].fromEarlier()) rows_.back().detail += ". The last save cannot be used, so this is the one before.";
         }
+        if (facts_.news && !facts_.playing && !news().empty()) {
+            add(opens("New in this version", MenuPage::News));
+            rows_.back().detail = "The app was updated. Your saved games are still here";
+        }
         if (facts_.race) {
             add(action("Start the race over", Do::RaceAgain));
             add(action("Leave the race", Do::LeaveRace));
@@ -146,7 +151,8 @@ void Menu::build() {
         if (facts_.campaign) {
             add(action("Save now", Do::SaveNow, facts_.canSave ? "In " + slotName(facts_.slot) + ". The game also saves by itself." : "Not in a fight or in the air. Try again when it is quiet."));
             rows_.back().enabled = facts_.canSave;
-            if (facts_.justSaved) rows_.back().value = "Saved";
+            if (facts_.savingTo == facts_.slot) rows_.back().value = "Saving";
+            else if (facts_.justSaved) rows_.back().value = "Saved";
             add(action("Go back to the last save", Do::LastSave));
             rows_.back().enabled = facts_.slots[size_t(facts_.slot)].good;
             rows_.back().ask = "Go back to the last save?", rows_.back().answer = "Go back";
@@ -292,7 +298,7 @@ void Menu::build() {
         add(choice("Resolution", {"Automatic", "Full", "High", "Medium", "Low"}, int(settings_.picture), [](Settings& s, int i) { s.picture = Picture(i); },
                    "Automatic: as sharp as your device can do smoothly"));
         add(choice("Effects", {"Low", "Medium", "High"}, int(settings_.detail), [](Settings& s, int i) { s.detail = Detail(i); },
-                   "Smoke, fire, marks, shadows and colours. Choose Low if the device gets hot"));
+                   "Smoke, fire, marks, shadows and colors. Choose Low if the device gets hot"));
         add(toggle("Smoke and fire in places", settings_.places, [](Settings& s, bool on) { s.places = on; }, "What always burns, smokes or drips there. Off is faster"));
         add(choice("Skip what walls hide", {"Automatic", "On", "Off"}, int(settings_.walls), [](Settings& s, int i) { s.walls = Walls(i); },
                    "It looks the same. Automatic chooses what is faster on this device"));
@@ -349,7 +355,8 @@ void Menu::build() {
         if (facts_.campaign) {
             MenuRow save = action("Save the game here", playing ? Do::SaveNow : Do::SaveTo, facts_.canSave ? "" : "Not in a fight or in the air. Try again when it is quiet.");
             save.command.slot = place.number, save.enabled = facts_.canSave;
-            if (facts_.justSaved && playing) save.value = "Saved";
+            if (facts_.savingTo == place.number) save.value = "Saving";
+            else if (facts_.justSaved && playing) save.value = "Saved";
             if (s.there && !playing) save.ask = "Save over the game in " + title_ + "?", save.answer = "Save";
             add(std::move(save));
         }
@@ -377,7 +384,7 @@ void Menu::build() {
         title_ = "Places";
         for (size_t i = 0; i < facts_.levels.size(); ++i) {
             const bool away = std::any_of(facts_.notHere.begin(), facts_.notHere.end(), [&](const MenuFacts::Place& p) { return !p.map.empty() && p.title == facts_.levels[i]; });
-            add(action(facts_.levels[i], Do::Level, away ? "Not on this device yet: it will be grey" : ""));
+            add(action(facts_.levels[i], Do::Level, away ? "Not on this device yet: it will be gray" : ""));
             rows_.back().command.number = int(i);
         }
         add(action("Test level (built in)", Do::TestLevel));
@@ -444,9 +451,18 @@ void Menu::build() {
             if (p.text.empty()) add(heading(p.title));
             else add(text(p.title, p.text));
         break;
+    case MenuPage::News:
+        title_ = "New in this version";
+        for (const News& n : news()) {
+            add(heading(n.build ? "Version " + std::to_string(n.build) + ", " + n.date : "This version, " + n.date));
+            for (const std::string& line : n.lines) add(text(line));
+        }
+        break;
     case MenuPage::Help: {
         title_ = "Help and log";
         if (!facts_.version.empty()) add(action(facts_.version, Do::CopyVersion, facts_.copied ? "Copied" : "Tap to copy"));
+        if (!news().empty()) add(opens("New in this version", MenuPage::News));
+        add(text("Updating", "Install a new version over this one. If you delete the app first, your saved games and the game files are gone."));
         add(opens("Getting started", MenuPage::Guide));
         add(action("Send feedback", Do::Feedback, "What you write, the version, the device, the place in the game and the log, but not who you are. You choose where it goes"));
         MenuRow m = action("Show measurements", Do::Measurements, "For experts: speed and memory, on top of the picture");
@@ -529,7 +545,12 @@ MenuCommand Menu::press(int i) {
         return {};
     }
     switch (r.kind) {
-    case Kind::Open: go(r.page, r.number); return {};
+    case Kind::Open: {
+        MenuCommand c;
+        if (r.page == MenuPage::News) c.kind = Do::NewsRead;
+        go(r.page, r.number);
+        return c;
+    }
     case Kind::Toggle:
     case Kind::Choice:
         if (!r.change) return {};

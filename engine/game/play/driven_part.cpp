@@ -177,7 +177,8 @@ public:
         uint8_t layout = 1;
         io.io(layout);
         if (layout != 1) return io.fail();
-        std::vector<Saved> all = std::move(saved_);
+        // Written many times in one level: what is there now, and not all that ever was.
+        std::vector<Saved> all;
         if (!io.reading())
             for (const auto& d : cars_) {
                 Saved s{d->id_, d->car.vehicle.position(), d->car.vehicle.yaw(), d->health, d->wreck, {}};
@@ -189,7 +190,7 @@ public:
         if (n > 256) return io.fail();
         all.resize(n);
         for (Saved& s : all) io.io(s.car), io.io(s.at), io.io(s.yaw), io.io(s.health), io.io(s.wreck), io.io(s.ride);
-        saved_ = std::move(all);
+        if (io.reading()) saved_ = std::move(all);
     }
 
 private:

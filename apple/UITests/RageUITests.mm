@@ -408,6 +408,11 @@ static const NSTimeInterval kPatience = 90;
     XCTAssertTrue([version waitForExistenceWithTimeout:kPatience]);
     [self screenshot:@"look-help"];
     [version tap];
+    // The app was not updated here, so these wait in the help only.
+    [self pressAway:[_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'New in this version'"]].firstMatch];
+    [NSThread sleepForTimeInterval:1];
+    [self screenshot:@"look-news"];
+    [self press:_app.buttons[@"Back"] for:version];
     [self pressAway:[_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Getting started'"]].firstMatch];
     [NSThread sleepForTimeInterval:1];
     [self screenshot:@"look-guide"];
@@ -510,7 +515,9 @@ static const NSTimeInterval kPatience = 90;
     [self goHome];
     [NSThread sleepForTimeInterval:1];
     [_app terminate];
-    [self launch:start];
+    // As after an update: what is new was not read yet.
+    [self launch:[start arrayByAddingObjectsFromArray:@[ @"-RageNewsRead", @"older" ]]];
+    [self rowOf:@"New in this version"];
     XCUIElement* const on = [self rowOf:@"Continue"];
     [self screenshot:@"look-continue"];
     [self pressAway:on];
@@ -554,7 +561,14 @@ static const NSTimeInterval kPatience = 90;
     [self waitFor:@"ownGame" toBe:@YES];
     [self waitFor:@"playing" toBe:@YES];
     XCTAssertEqualObjects([self status][@"level"], own);
+    [NSThread sleepForTimeInterval:1];  // to stand on the ground
     [self openMenu];
+    // On the disk before it says so.
+    XCUIElement* const save = [self rowOf:@"Save now"];
+    [save tap];
+    NSPredicate* const saved = [NSPredicate predicateWithFormat:@"value == 'Saved'"];
+    XCTAssertEqual([XCTWaiter waitForExpectations:@[ [[XCTNSPredicateExpectation alloc] initWithPredicate:saved object:save] ] timeout:kPatience], XCTWaiterResultCompleted);
+    [self screenshot:@"look-saved"];
     [self pressAway:[self rowOf:@"Saved games"]];
     [self pressAway:[self rowOf:@"Slot 1"]];
     // A heading is no static text to the system, so whatever kind it is.
@@ -656,6 +670,9 @@ static const NSTimeInterval kPatience = 90;
     told(@"Add your game files", @"1-nothing");
     press(choose, @"The game is not in this folder");
     told(@"This folder cannot be used", @"2-wrong");
+    [NSData.data writeToFile:[chosen stringByAppendingPathComponent:@"Setup.exe"] atomically:YES];
+    press(another, @"“Setup.exe” is a program");
+    told(@"This folder cannot be used", @"2-installer");
     put([game stringByAppendingPathComponent:@"virtualtextures"], chosen);
     press(another, @"This is one of the folders inside");
     told(@"This folder cannot be used", @"3-inside");
@@ -700,6 +717,9 @@ static const NSTimeInterval kPatience = 90;
     [self launch:@[ @"-RageTestGame", present ]];
     press(@"Do not ask again", @"The game is not here yet");
     told(@"The game is not here yet", @"11-empty");
+    [NSData.data writeToFile:[present stringByAppendingPathComponent:@"My game.zip"] atomically:YES];
+    press(@"Check again", @"“My game.zip” is a zip file, but");
+    told(@"The game is not here yet", @"11-half-zip");
     put(game, present);
     cut(present, @"base/gameresources.resources", 100);
     press(@"Check again", @"The game is not complete");

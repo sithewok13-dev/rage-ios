@@ -52,6 +52,10 @@ public:
     void lie(Game& game);  // died on an earlier visit
     void hear(Game& game, Vec3 where);  // a shot, or a companion's shout
     bool behindShield() const { return kind_ && kind_->shielded; }
+    bool bearsShield() const { return kind_ && armour_.carried; }   // whether it is up or not
+    bool heldOff() const { return heldOff_; }                       // the shield on his arm took the last hit
+    float yaw() const { return yaw_; }
+    static constexpr float kShieldHalf = 0.55f;  // radians to each side that a carried shield covers: from further round, pictures show him beside it
     void calm(Game& game);              // back to its post, as at the start: after the player died
     void moveHome(Game& game);          // if a gate has shut between it and its post: to this side of it
 
@@ -298,8 +302,8 @@ private:
     int grenades_ = 0;
     BanditTraits traits_;
     std::map<std::string, std::string> names_;     // see named()
-    std::map<std::string, float> said_;            // seconds since the level began
-    float speaking_ = 0;
+    std::map<std::string, double> said_;           // seconds since the level began
+    double speaking_ = 0;
     int speakingPriority_ = 0;
     bool telling_ = false;  // a line of a scene, which goes on
     std::map<std::string, float> damageScales_;
@@ -364,6 +368,7 @@ private:
     float yaw_ = 0, yawBefore_ = 0, homeYaw_ = 0;
     Vec3 home_, wish_;
     float health_ = 100;
+    bool heldOff_ = false;
 
     // What it knows of the player.
     bool sees_ = false;

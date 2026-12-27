@@ -116,7 +116,7 @@ bool readDirectory(std::FILE* f, uint64_t fileSize, std::vector<Entry>& out, std
         }
         e.size = le32(p + 24), e.header = le32(p + 42), e.crc = le32(p + 16);
         if ((le16(p + 8) & 1) || le16(p + 10) != 0 || le32(p + 20) != e.size || e.size == 0xffffffffu) {
-            error = "it is compressed; tap it in the Files app to unpack it instead";
+            error = "it is compressed, and this app cannot unpack that. Tap it in the Files app to unpack it, then delete the zip";
             return false;
         }
         out.push_back(std::move(e));

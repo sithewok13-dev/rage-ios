@@ -13,8 +13,8 @@ namespace rig {
 
 using namespace rage;
 
-// A clip for two joints: the second turns by `turn` and goes evenly from `a` to `b`. See md6_anim.cpp for the layout.
-inline std::shared_ptr<const AnimClip> makeClip(const std::string& name, int frames, Vec3 a, Vec3 b, Quat turn = {}) {
+// A clip for two joints: the second turns by `turn` and goes evenly from `a` to `b`. Or the first one does, and so the whole. See md6_anim.cpp for the layout.
+inline std::shared_ptr<const AnimClip> makeClip(const std::string& name, int frames, Vec3 a, Vec3 b, Quat turn = {}, bool whole = false) {
     std::vector<uint8_t> d(144), out;
     const auto to16 = [](std::vector<uint8_t>& v, uint32_t x) { v.push_back(uint8_t(x >> 8)), v.push_back(uint8_t(x)); };
     const auto f32 = [&](float f) {
@@ -27,7 +27,7 @@ inline std::shared_ptr<const AnimClip> makeClip(const std::string& name, int fra
     const auto align = [&] { d.resize((d.size() + 15) & ~size_t(15)); };
     put(8, size_t(frames)), put(10, 30), put(12, 2);
     const size_t masks = d.size();
-    for (uint8_t m : {2, 0, 0, 0, 0, 2}) d.push_back(m);  // constant rotation, scale, translation; the same animated
+    for (int m : {2, 0, 0, 0, 0, whole ? 1 : 2}) d.push_back(uint8_t(m));  // constant rotation, scale, translation; the same animated
     for (size_t i = 0; i < 3; ++i) put(18 + 2 * i, masks + i), put(34 + 2 * i, masks + 3 + i);
     put(24, masks + 3), put(40, masks + 6);
     align();

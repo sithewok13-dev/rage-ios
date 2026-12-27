@@ -148,14 +148,26 @@ void Horizon::build(const Scene& s, const DrawList& list, unsigned threads) {
         levels_.push_back(std::move(n));
     }
     const float far = length(size);
-    for (float d = levels_[0].cell; d < far; d *= kStep) distances_.push_back(d);
+    size_t fine = 0, broad = 0;
+    for (float d = levels_[0].cell; d < far; d *= kStep) {
+        const float width = d * kPi2 / kSectors;
+        while (fine + 1 < levels_.size() && levels_[fine].cell < width * 1.01f) ++fine;
+        // Holes must not be missed between one distance and the next.
+        while (broad + 1 < levels_.size() && levels_[broad].cell < std::max(width, d * (kStep - 1)) * 1.01f) ++broad;
+        distances_.push_back(d), fits_.push_back({uint8_t(fine), uint8_t(broad)});
+    }
+}
+
+size_t Horizon::cellAt(float x, float y) const {
+    if (levels_.empty()) return SIZE_MAX;
+    const Level& l = levels_[0];
+    const float i = std::floor((x - x0_) / l.cell), j = std::floor((y - y0_) / l.cell);
+    return i >= 0 && j >= 0 && i < float(l.wide) && j < float(l.high) ? size_t(j) * size_t(l.wide) + size_t(i) : SIZE_MAX;
 }
 
 float Horizon::height(float x, float y) const {
-    if (levels_.empty()) return kUnknown;
-    const Level& l = levels_[0];
-    const float i = std::floor((x - x0_) / l.cell), j = std::floor((y - y0_) / l.cell);
-    return i >= 0 && j >= 0 && i < float(l.wide) && j < float(l.high) ? l.lowest[size_t(j) * size_t(l.wide) + size_t(i)] : kUnknown;
+    const size_t c = cellAt(x, y);
+    return c == SIZE_MAX ? kUnknown : levels_[0].lowest[c];
 }
 
 size_t Horizon::bytes() const {
@@ -183,39 +195,39 @@ Horizon::Range Horizon::around(const Level& l, float x, float y) const {
 
 void Horizon::look(Vec3 eye) {
     eye_ = eye;
-    above_ = !distances_.empty() && eye.z > height(eye.x, eye.y);
+    const size_t c = cellAt(eye.x, eye.y);
+    // From under the ground one sees the back of it, which is not drawn: it hides nothing.
+    above_ = !distances_.empty() && std::isfinite(eye.x + eye.y + eye.z) && (c == SIZE_MAX || eye.z > levels_[0].lowest[c]);
     if (!above_) return;
     lines_.resize(size_t(kSectors) * distances_.size());
-    known_.assign(kSectors, false);
+    known_.assign(kSectors, Known());
 }
 
-const Horizon::Lines* Horizon::sector(int s) const {
-    const size_t steps = distances_.size();
-    Lines* out = &lines_[size_t(s) * steps];
-    if (known_[size_t(s)]) return out;
-    known_[size_t(s)] = true;
-    const float angle = (float(s) + 0.5f) * kPi2 / kSectors, dx = std::cos(angle), dy = std::sin(angle);
-    Lines best{-1e9f, -1e9f};
-    size_t level = 0, broad = 0;
-    bool hole = false;
-    for (size_t i = 0; i < steps; ++i) {
-        const float d = distances_[i], width = d * kPi2 / kSectors, x = eye_.x + dx * d, y = eye_.y + dy * d;
-        while (level + 1 < levels_.size() && levels_[level].cell < width * 1.01f) ++level;
-        // Holes must not be missed between one distance and the next.
-        while (broad + 1 < levels_.size() && levels_[broad].cell < std::max(width, d * (kStep - 1)) * 1.01f) ++broad;
-        const Range z = around(levels_[level], x, y), all = broad == level ? z : around(levels_[broad], x, y);
-        if (all.lowest == kUnknown || hole) {
+Horizon::Lines Horizon::lines(int s, size_t at) const {
+    Lines* const out = &lines_[size_t(s) * distances_.size()];
+    Known& k = known_[size_t(s)];
+    if (at < k.count) return out[at];
+    if (!k.count) {
+        const float angle = (float(s) + 0.5f) * kPi2 / kSectors;
+        k.x = std::cos(angle), k.y = std::sin(angle);
+    }
+    Lines best = k.count ? out[k.count - 1] : Lines{-1e9f, -1e9f};
+    for (; k.count <= at; ++k.count) {
+        const float d = distances_[k.count], x = eye_.x + k.x * d, y = eye_.y + k.y * d;
+        const auto [fine, broad] = fits_[k.count];
+        const Range z = around(levels_[fine], x, y), all = broad == fine ? z : around(levels_[broad], x, y);
+        if (all.lowest == kUnknown || k.hole) {
             // All the ground beside the hole, and the first behind it.
             if (all.highest > kUnknown) {
                 const float up = all.highest - eye_.z, slope = up / (up > 0 ? d / kStep : d * kStep) + kMargin;
                 if (slope > best.steepest) best.open = std::max(best.open, slope);
             }
-            hole = all.lowest == kUnknown;
+            k.hole = all.lowest == kUnknown;
         }
         if (z.lowest > kUnknown) best.steepest = std::max(best.steepest, (z.lowest - eye_.z) / d - kMargin);
-        out[i] = best;
+        out[k.count] = best;
     }
-    return out;
+    return best;
 }
 
 bool Horizon::hidden(const Aabb& b) const {
@@ -238,7 +250,7 @@ bool Horizon::hidden(const Aabb& b) const {
     }
     const int from = int(std::floor((middle + left) * kSectors / kPi2)), to = int(std::floor((middle + right) * kSectors / kPi2));
     for (int s = from; s <= to; ++s)
-        if (const Lines& l = sector(((s % kSectors) + kSectors) % kSectors)[i]; !(l.steepest > slope && l.open < lowest)) return false;
+        if (const Lines l = lines(((s % kSectors) + kSectors) % kSectors, i); !(l.steepest > slope && l.open < lowest)) return false;
     return true;
 }
 

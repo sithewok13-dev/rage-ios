@@ -204,26 +204,48 @@ private:
     // Everything as at the beginning.
     void set(Game& g) {
         for (const Mailbox& b : boxes_) g.story()->setGameState(b.counts, 0), g.world().setHidden(b.entity, false);
-        const Entity* spot = g.world().find(g.story()->spot());
-        const Entity& from = spot && spot->className == "idPlayerStart" ? *spot : *g.world().get(self_);
+        const Entity& from = start(g);
         if (!g.lend(vehicle_, from.origin, std::atan2(from.axis.x.y, from.axis.x.x))) g.log("stanley: there is no vehicle " + vehicle_);
         if (CarCombat* cars = CarCombat::of(g)) cars->renew();
         load(g, true);
         clock_.start(time_), down_ = 0, next_ = boxes_.size();
     }
 
+    const Entity& start(Game& g) const {
+        const Entity* spot = g.world().find(g.story()->spot());
+        return spot && spot->className == "idPlayerStart" ? *spot : *g.world().get(self_);
+    }
+
+    // Whether that way leads over an edge somewhere: only a driver who knows it is fast enough there.
+    bool leaps(Game& g) {
+        Vec3 from = start(g).origin;
+        std::vector<size_t> left;
+        for (size_t i = 0; i < boxes_.size(); ++i) left.push_back(i);
+        while (!left.empty()) {
+            const size_t to = best(g, from, left);
+            const RoadNetwork& roads = g.assets().roads;
+            if (WayGuide::effort(roads, from, boxes_[to].at, true, {}, true) < WayGuide::effort(roads, from, boxes_[to].at, true) - 1) return true;
+            from = boxes_[to].at, left.erase(std::find(left.begin(), left.end(), to));
+        }
+        return false;
+    }
+
     // The first of those left on the shortest way through all of them.
     size_t best(Game& g) {
         std::vector<size_t> left;
-        for (size_t i = 0; i < boxes_.size() && left.size() < 7; ++i)
+        for (size_t i = 0; i < boxes_.size(); ++i)
             if (!counted(g, boxes_[i])) left.push_back(i);
+        return best(g, g.playerFeet(), std::move(left));
+    }
+    size_t best(Game& g, Vec3 at, std::vector<size_t> left) {
+        if (left.size() > 7) left.resize(7);
         if (left.size() < 2) return left.empty() ? boxes_.size() : left[0];
         const auto effort = [&](Vec3 a, Vec3 b) { return WayGuide::effort(g.assets().roads, a, b, true, {}, true); };
         if (between_.empty())
             for (const Mailbox& a : boxes_)
                 for (const Mailbox& b : boxes_) between_.push_back(&a == &b ? 0 : effort(a.at, b.at));
         std::vector<float> from(boxes_.size());
-        for (const size_t i : left) from[i] = effort(g.playerFeet(), boxes_[i].at);
+        for (const size_t i : left) from[i] = effort(at, boxes_[i].at);
         size_t first = left[0];
         float least = FLT_MAX;
         do {
@@ -294,6 +316,7 @@ private:
             screen_->text = text(about ? about->text("edit.bodyText") : "", "");
             screen_->yes = "Start";
         }
+        if (leaps(g)) screen_->text += std::string(screen_->text.empty() ? "" : "\n\n") + "The arrow leads over a jump. Be fast there.";
     }
 
     void music(Game& g) {

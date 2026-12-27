@@ -1,0 +1,31 @@
+#include "engine/game/app/news.h"
+
+namespace rage::app {
+
+const std::vector<News>& news() {
+    static const std::vector<News> kNews = {
+        {0,
+         "27 December 2026",
+         {
+             "The missions in the vault, the prison and the canyon can no longer get stuck where they did.",
+             "Stanley's mail: the arrow knows the jump, and looks further ahead when you drive fast.",
+             "A hint for enemies with a shield.",
+             "Put the wrong files in? The app says what they are and what to do.",
+             "This page is new.",
+         }},
+        {841,
+         "27 December 2026",
+         {
+             "Stuck? The menu can take you back to the start of the place you are in, or to the place before.",
+             "Armor, spikes and tires for your car now do something, and you can see them.",
+             "The arrow takes you right up to the sewer doors.",
+             "Much less to draw out in the wasteland, so your phone should stay cooler.",
+             "You now see and hear what you pick up.",
+         }},
+    };
+    return kNews;
+}
+
+std::string newsKey() { return news().empty() || news()[0].lines.empty() ? "" : news()[0].date + ": " + news()[0].lines[0]; }
+
+}  // namespace rage::app

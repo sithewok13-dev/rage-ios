@@ -112,6 +112,25 @@ TEST(a_delivery_is_driven_against_the_clock) {
     CHECK(r.game->inventory().count(kRounds) == 3);
 }
 
+// Up on the road over an edge the other mailbox is near, but only for whoever leaps.
+TEST(a_delivery_over_a_jump_says_so) {
+    const auto text = [](Post& r) {
+        std::string out;
+        if (r.game->screen())
+            for (const Widget& w : r.game->screen()->page({874, 402}).widgets)
+                if (w.id == "text") out = w.text;
+        return out;
+    };
+    Post r;
+    CHECK(text(r).find("jump") == std::string::npos);
+    r.assets.roads.build({{"up", {{{0, 0, 0}, 300}, {{1500, 0, 0}, 300}}}, {"round", {{{0, 0, 0}, 300}, {{0, 9000, 0}, 300}, {{3000, 9000, 0}, 300}, {{3000, 0, 0}, 300}}}});
+    r.reload();
+    CHECK(text(r).find("jump") == std::string::npos);
+    r.assets.roads.add({"leap", {{{1500, 0, 0}}, {{2000, 0, 0}}, {{3000, 0, 0}}}, false, 0, true});
+    r.reload();
+    CHECK(text(r).find("The arrow leads over a jump. Be fast there.") != std::string::npos);
+}
+
 TEST(a_delivery_that_is_late_can_be_tried_again_or_left) {
     Post r(2000);
     r.press("yes");

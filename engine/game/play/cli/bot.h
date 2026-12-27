@@ -1,15 +1,17 @@
 // Plays a level through the same input as a person: finds its way, opens doors, aims, shoots and reloads.
 // It turns at a limited rate and takes a moment to react.
 #pragma once
+#include <map>
 #include <optional>
 
+#include "engine/game/play/cli/person.h"
 #include "engine/game/play/game.h"
 
 namespace rage::game {
 
 class Bot {
 public:
-    explicit Bot(Game& game) : game_(game) {}
+    explicit Bot(Game& game) : game_(game), begun_(game.ticks()) {}
 
     // The next step's input for walking to `goal` while dealing with whoever is in the way. `fight` false:
     // runs on regardless.
@@ -55,8 +57,21 @@ public:
     // looks for a view of those it cannot get to.
     bool able = false;
     bool thrifty = false;  // changes weapon by itself, and keeps out of what would hurt it
+    // Plays as a person does on a phone; see person.h. Then lookAround() has to be called before every step of the game.
+    void beLike(const PhonePlayer& p, uint32_t seed) { person_ = p, rng_.seed(seed); }
+    void lookAround();
+    // Knows what to do about a shield on somebody's arm: throws what bursts, else goes round him. It learns that by falling
+    // to one, or from the hint.
+    bool knowsShields = false;
 
 private:
+    bool outflanks(GameInput& in, const Bandit& who);  // true if it has its hands full with that
+    bool readiesBlast();                               // what bursts is what it throws next; false if it has nothing like that
+    void learns();
+    NavPath round_;  // beside who has a shield
+    size_t roundNext_ = 1;
+    float roundSide_ = 0, roundFor_ = 0, blastWait_ = 0, burning_ = 0;
+    bool blast_ = false;
     // Out of everybody's sight until it is well again; false: nothing to hide from, or nowhere.
     bool hides(GameInput& in);
     int seenFrom(Vec3 feet, int enough = 1) const;  // by how many; counts no further than `enough`
@@ -76,8 +91,12 @@ private:
     bool viewpoint(Vec3& at);
     bool headOf(Bandit& b, Vec3& at) const;
     void turn(GameInput& in, float yaw, float pitch, float rate);
+    bool turnedTo(float within) const { return std::fabs(offYaw_) < within && std::fabs(offPitch_) < within; }  // after turn()
+    bool knows(EntityId who) const;
 
+    double time() const { return double(game_.ticks() - begun_) / kTicksPerSecond; }  // since then
     Game& game_;
+    uint64_t begun_;
     NavScratch scratch_;
     NavPath path_;
     size_t next_ = 0;
@@ -104,6 +123,18 @@ private:
     Vec3 view_;
     float seek_ = 0, viewFor_ = 0;
     std::optional<Vec3> foeHome_;
+    float offYaw_ = 0, offPitch_ = 0;  // what was left to turn by
+
+    std::optional<PhonePlayer> person_;
+    std::mt19937 rng_;
+    LookThumb across_, up_, acrossWas_, upWas_;  // the last two: before this step
+    double turned_ = -1;
+    Unsteady aim_;
+    std::map<EntityId, Noticed> noticed_;
+    EntityId aimsAt_ = kNoEntity, hitBy_ = kNoEntity;
+    float hitFor_ = 0, wasWell_ = 100;
+    float lowFor_ = 0, emptyFor_ = 0, reloads_ = 0;
+    int kills_ = 0;
 };
 
 }  // namespace rage::game
