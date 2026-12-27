@@ -22,7 +22,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <mutex>
 
 #include "engine/core/camera.h"
 #include "engine/game/app/first_start.h"
@@ -715,7 +714,7 @@ static NSString* onePassVersion() {
             }
             const auto first = ^{ [me->_panel addButton:@"Only the first part" primary:offer.firstIsBest action:^{ [weak startCopy:copy first:YES]; }]; };
             if (offer.firstIsBest) first();
-            if (offer.everything) [me->_panel addButton:@"Copy everything" primary:!offer.firstIsBest action:^{ [weak startCopy:copy first:NO]; }];
+            if (offer.everything) [me->_panel addButton:copy.first ? @"Copy everything" : @"Copy the rest" primary:!offer.firstIsBest action:^{ [weak startCopy:copy first:NO]; }];
             if (offer.first && !offer.firstIsBest) first();
             if (!offer.everything && !offer.first) [me->_panel addButton:@"Look again" primary:YES action:^{ [weak offerCopy:copy]; }];
             [me->_panel addButton:@"Not now" primary:NO action:^{ [weak copyLater]; }];
@@ -773,12 +772,8 @@ static NSString* onePassVersion() {
 
 - (void)showFolderPanel:(NSString*)note {
     __weak GameViewController* weak = self;
-    static std::once_flag once;  // for the check in the simulator
-    if (NSString* file = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestNotHere"]) {
-        bool show = false;
-        std::call_once(once, [&] { show = true; });
-        if (show) return [self showNotHere:file.UTF8String];
-    }
+    // For the check in the simulator. The folder is looked at more than once at the start.
+    if (NSString* file = [NSUserDefaults.standardUserDefaults stringForKey:@"RageTestNotHere"]) return [self showNotHere:file.UTF8String];
     BOOL readable = !_levels.empty();
     if (!_copyLater)
         if (GameImport* copy = [GameImport unfinished]) {
