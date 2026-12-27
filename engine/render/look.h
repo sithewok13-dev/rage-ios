@@ -35,6 +35,12 @@ struct RenderQuality {
     float particleSize = 1;       // sprites covering more than this share of the screen's height are left out
     uint32_t marks = 96;          // bullet holes, blood on walls
     static RenderQuality of(EffectLevel level);
+    // The same with fewer particles.
+    RenderQuality with(float share) const {
+        RenderQuality q = *this;
+        q.particles = uint32_t(float(particles) * (share > 0 ? share < 1 ? share : 1 : 0));
+        return q;
+    }
 };
 
 // ---- Steps ----------------------------------------------------------------------------------------

@@ -190,13 +190,14 @@ TEST(resolution_follows_the_gpu) {
         return changes;
     };
     run(10, 20);
-    CHECK(r.scale() == 1);
+    CHECK(r.scale() == 1 && r.effectShare() == 1);
     CHECK(run(24, 3) > 0);
     CHECK(24 * r.scale() * r.scale() < 16);
     const float held = r.scale();
     CHECK(run(24, 60) <= 2 && r.scale() == held);
     run(200, 5);
-    CHECK(r.scale() == 0.5f);
+    CHECK(r.scale() == 0.5f && r.effectShare() > 0.3f && r.effectShare() < 0.5f);
+    CHECK(RenderQuality().with(r.effectShare()).particles < RenderQuality().particles && RenderQuality().with(1).particles == RenderQuality().particles && RenderQuality().with(NAN).particles == 0);
     run(8, 60);
     CHECK(r.scale() == 1);
     // One slow frame is no reason.

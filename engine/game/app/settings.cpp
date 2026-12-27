@@ -32,6 +32,7 @@ void each(S& s, F&& f) {
     f("senses", s.senses, 0, 1);
     f("shaking", s.shaking, 0, 1);
     f("gore", s.gore, 0, 1);
+    f("places", s.places, 0, 1);
     f("two_passes", s.twoPasses, 0, 1);
     f("difficulty", s.difficulty, 0, float(Settings::kDifficulties - 1));
     f("opening", s.opening, 0, 1);
