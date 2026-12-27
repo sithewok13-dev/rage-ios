@@ -106,6 +106,23 @@ uint32_t addMesh(Scene& scene, Mesh mesh, uint32_t material) {
     return uint32_t(scene.meshes.size() - 1);
 }
 
+// Skins are grouped in files named after the models they belong to.
+std::map<std::string, Skin> readSkins(const GameData& game, const std::map<std::string, std::string>& byModel) {
+    std::set<std::string> names;
+    for (const auto& [model, skin] : byModel) names.insert(skin);
+    std::map<std::string, Skin> out;
+    for (const auto& archive : game.archives())
+        for (const ResourceEntry& e : archive->entries()) {
+            std::vector<uint8_t> bytes;
+            std::vector<Skin> all;
+            std::string ignored;
+            if (e.type != "skins" || e.file.empty() || !archive->read(e, bytes, ignored) || !parseSkins(std::string(bytes.begin(), bytes.end()), all, ignored)) continue;
+            for (Skin& s : all)
+                if (const std::string name = lowerName(s.name); names.count(name)) out[name] = std::move(s);
+        }
+    return out;
+}
+
 }  // namespace
 
 EffectMeshes addEffects(Scene& scene) {
@@ -150,12 +167,12 @@ bool GameAssets::isOwnCar(const std::string& entity) const {
 
 void GameAssets::addTo(LoadOptions& options) {
     std::set<std::string> done;
-    const auto add = [&](const std::string& meshName, AnimatedModel& a) {
+    const auto add = [&](const std::string& meshName, AnimatedModel& a, const std::vector<std::string>* skin = nullptr) {
         if (a.vertices.empty() || !done.insert(meshName).second) return;
         LoadOptions::ExtraMesh x;
         x.mesh.name = meshName;
-        x.mesh.vertices = std::move(a.vertices);
-        x.mesh.indices = std::move(a.indices);
+        if (skin) x.mesh.vertices = a.vertices, x.mesh.indices = a.indices;  // the shape is still wanted
+        else x.mesh.vertices = std::move(a.vertices), x.mesh.indices = std::move(a.indices);
         x.mesh.skin.resize(a.weights.size());
         for (size_t i = 0; i < a.weights.size(); ++i) std::memcpy(x.mesh.skin[i].joints, a.weights[i].joints, 4), std::memcpy(x.mesh.skin[i].weights, a.weights[i].weights, 4);
         for (const AnimatedModel::Part& p : a.parts) {
@@ -166,10 +183,12 @@ void GameAssets::addTo(LoadOptions& options) {
             const std::string surface = lowerName(p.surface);
             if (part < 64 && (surface.find("armor") != std::string::npos || surface.find("plate") != std::string::npos || switched.count(surface))) s.part = uint8_t(part);
             x.mesh.submeshes.push_back(s);
-            x.materials.push_back(p.material);
+            x.materials.push_back(skin ? (*skin)[part - 1] : p.material);
         }
         options.extraMeshes.push_back(std::move(x));
     };
+    for (auto& [name, m] : models)
+        if (!m->woundedName.empty() && m->woundedMaterials.size() == m->model.parts.size()) add(m->woundedName, m->model, &m->woundedMaterials);
     for (auto& [name, m] : models) {
         add(m->meshName, m->model);
         for (CharacterModel::Piece& p : m->pieces) add(p.meshName, p.shape), p.shape = {};
@@ -199,6 +218,7 @@ void GameAssets::bind(Scene& scene) {
     settle();
     for (auto& [name, m] : models) {
         m->mesh = findMesh(scene, m->meshName);
+        if (!m->woundedName.empty()) m->wounded = findMesh(scene, m->woundedName);
         for (CharacterModel::Piece& p : m->pieces) p.mesh = findMesh(scene, p.meshName);
     }
     for (auto& [shape, mesh] : cloths) mesh = findMesh(scene, clothMeshName(shape));
@@ -388,9 +408,13 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
     std::set<std::string> wanted = {kHands}, webs, hidden, items, playerItems(std::begin(kPlayerItems), std::end(kPlayerItems)), upgrades;
     bool large = false;
     bool soldiers = false;
+    std::map<std::string, std::string> stained;  // skins that show where somebody was hurt, by model
     const auto someone = [&](const std::string& model, const Field& fields, const char* carries) {
         wanted.insert(lowerName(model));
-        if (const std::string how = lowerName(fields.text(std::string(fields.find("edit") ? "edit." : "") + "aiEditable.death.goreDef")); !how.empty() && !out.gore.count(how)) {
+        const std::string part = fields.find("edit") ? "edit." : "";
+        if (const std::string skin = lowerName(fields.text(part + "damageSwapSkin")); !skin.empty()) stained.emplace(lowerName(model), skin);
+        if (const std::string spray = fields.text(part + "aiEditable.death.hurtSprayDecalParms.decalMat"); !spray.empty()) out.particles.addMark(spray);
+        if (const std::string how = lowerName(fields.text(part + "aiEditable.death.goreDef")); !how.empty() && !out.gore.count(how)) {
             const GoreDef& d = out.gore[how] = readGore(*out.decls, how, [&](const std::string& broken) { return brokenPieces(*game, broken); });
             for (const std::string& m : d.models()) out.props[m] = kNone;
             for (const std::string& m : d.stains()) out.particles.addMark(m);
@@ -729,10 +753,19 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
         if (!m->aim.empty()) findDeathClips(*m, out.anims);
         out.models[name] = std::move(m);
     }
+    const std::map<std::string, Skin> skins = stained.empty() ? std::map<std::string, Skin>() : readSkins(*game, stained);
     for (auto& entry : out.models) {
         CharacterModel& m = *entry.second;
         std::vector<AnimatedModel::Part>& parts = m.model.parts;
         parts.erase(std::remove_if(parts.begin(), parts.end(), [&](const auto& p) { return hiddenOfMesh.count(lowerName(m.meshName + " " + p.surface)); }), parts.end());
+        const auto skin = stained.find(entry.first);
+        if (skin == stained.end()) continue;
+        const auto it = skins.find(skin->second);
+        if (it == skins.end()) continue;
+        bool differs = false;
+        for (const AnimatedModel::Part& p : parts) m.woundedMaterials.push_back(it->second.replace(p.material)), differs |= m.woundedMaterials.back() != p.material;
+        if (differs) m.woundedName = m.meshName + " " + skin->second;
+        else m.woundedMaterials.clear();
     }
     out.loadTimes = timeOf("things of the game", secondsSince(begun)) + ", " + timeOf("solids", solidsTook) + " beside them, " + timeOf("waited", solidsWaited) + " for those";
     if (!out.model(kHands)) return error = map + ": the player's hands could not be read", false;

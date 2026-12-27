@@ -5,7 +5,7 @@
 enum { BufferVertices = 0, BufferFrame = 1, BufferInstances = 2, BufferMaterial = 3, BufferSkin = 4, BufferJoints = 5 };
 enum { TextureAlbedo = 0, TexturePageTable = 1, TexturePagePool = 2, TextureBehind = 3, TextureOther = 4, TextureScene = 5, TextureGlare = 6, TextureShine = 7, TextureAround = 8, TextureAroundBefore = 9 };
 enum { SamplerRepeat = 0, SamplerPages = 1 };
-enum { ConstantMask = 0, ConstantVirtual = 1, ConstantSkinned = 2, ConstantBlend = 3 };
+enum { ConstantMask = 0, ConstantVirtual = 1, ConstantSkinned = 2, ConstantBlend = 3, ConstantReflects = 4 };
 
 // Colours are encoded for the screen, not linear; see engine/render/look.h.
 struct FrameUniforms {
@@ -34,7 +34,8 @@ struct InstanceUniforms {
     simd_float4 tint;
     simd_float4 light[6];     // rage::PlaceLight::cube
     unsigned int firstJoint;  // skinned only
-    unsigned int pad[3];
+    unsigned int firstWound, woundCount;  // as rows of the joints; engine/render/wounds.h
+    unsigned int wounded;
 };
 
 struct MaterialUniforms {

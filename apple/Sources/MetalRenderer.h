@@ -212,6 +212,7 @@ private:
     id<MTLCommandQueue> queue_, uploadQueue_;
     id<MTLRenderPipelineState> pipelines_[3][2][2];  // by AlphaMode, virtual texture, skin
     id<MTLRenderPipelineState> reflectPipelines_[2][2];  // Opaque and Mask, skinned; all nil: nothing reflects
+    id<MTLRenderPipelineState> woundPipelines_[2][2];     // Opaque and Mask, reflecting; all nil: no wounds show
     id<MTLTexture> around_, aroundBefore_;            // what is reflected in this frame; nil: nothing
     id<MTLRenderPipelineState> softEdgePipeline_;    // Material::softEdge; nil: cut hard
     id<MTLRenderPipelineState> feedbackPipeline_, spritePipeline_, filterPipeline_, waterPipeline_, tintPipelines_[2];  // the last by skin

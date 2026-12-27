@@ -113,6 +113,7 @@ public:
     void draw(DynamicFrame& frame, const Game& game, float ahead);
     // For gore_part.cpp. What moves in the bind pose with this joint is there in the world; false without a model.
     bool bone(int joint, float ahead, Mat4& out);
+    void wound(const HitBox* where, Vec3 at, float damage);  // shows from now on; `at` in the world
     void sever(int joint);  // it and what hangs on it are not drawn any more
 
     EntityId entity() const { return entity_; }
@@ -286,6 +287,7 @@ private:
     void events(Game& game);
     void pose();
     Mat4 placement(float ahead) const;
+    Vec3 local(Vec3 p) const;  // of a point in the world, without what placement() smooths
     Vec3 muzzle();
     // "awareness.enemySighted"; silent if its kind has no such line.
     void say(Game& game, const char* event, float chance = 1);
@@ -445,6 +447,7 @@ private:
     int fallWait_ = 0;
     float airborne_ = 0, dead_ = 0;
     bool gone_ = false;
+    std::vector<Vec4> wounds_;                 // see DynamicFrame::wounds; not kept in a save
     std::vector<std::pair<int, int>> severed_;  // joints, and the one at which each was cut
 
     // On a jet pack. See bandit_drop.cpp.

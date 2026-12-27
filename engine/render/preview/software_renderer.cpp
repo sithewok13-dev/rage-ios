@@ -11,6 +11,7 @@
 #include "engine/render/screen.h"
 #include "engine/render/shine.h"
 #include "engine/render/thrown.h"
+#include "engine/render/wounds.h"
 #include "engine/scene/light_field.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -62,7 +63,7 @@ Vec4 sample(const DecodedTexture& t, float u, float v, float lod) {
     return f < 0.004f || l0 == l1 ? a : a * (1 - f) + sampleLevel(t.levels[l1], u, v) * f;
 }
 
-constexpr int kAttribs = 9;  // uv, colour rgba, world normal (water: position; sprites: glow)
+constexpr int kAttribs = 12;  // uv, colour rgba, world normal (water: position; sprites: glow), place in the stored mesh
 struct ClipVertex {
     Vec4 pos;
     float a[kAttribs];
@@ -83,6 +84,7 @@ struct Part {
     Vec4 tint;
     bool view;
     const PlaceLight* light;  // for what is not baked
+    const DynamicInstance* wounds = nullptr;  // if only a part of it shows
 };
 
 struct RasterTriangle {
@@ -99,6 +101,7 @@ struct RasterTriangle {
     Glare glare;
     uint32_t thrown = kNone;  // of a ThrownDraw
     const PlaceLight* light = nullptr;  // for what is lit pixel by pixel
+    const DynamicInstance* wounds = nullptr;
     float spread = 1;  // of what is in the hands, which has its own angle of view
 };
 
@@ -347,7 +350,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
         const DynamicInstance& i = DynamicDraws::instance(*p.dynamic, d.instance);
         parts.push_back({d.mesh, d.material, d.firstIndex, d.indexCount, d.mirrored, i.transform,
                          d.skinned ? &p.dynamic->joints[i.firstJoint] : nullptr, screenColor(i.tint), view,
-                         s.materials[d.material].unlit ? nullptr : light(moved[d.instance], view ? p.eye : moving.middles[d.instance], true, view, DynamicDraws::instance(*p.dynamic, d.instance).portrait)});
+                         s.materials[d.material].unlit ? nullptr : light(moved[d.instance], view ? p.eye : moving.middles[d.instance], true, view, DynamicDraws::instance(*p.dynamic, d.instance).portrait), d.wounds ? &i : nullptr});
         submitted += d.indexCount / 3, ++calls;
     };
     for (size_t k = 0; k < visible.solid.size(); ++k) {
@@ -498,7 +501,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                     for (size_t k = 0; k < 3; ++k) {
                         const SpriteVertex& v = quads.vertices[size_t(q) * 4 + size_t(corners[k])];
                         in[k].pos = vp * Vec4{v.position.x, v.position.y, v.position.z, 1};
-                        const float a[kAttribs] = {v.uv.x, v.uv.y, v.color.x, v.color.y, v.color.z, v.color.w, b.filter ? -1 : v.glow, 0, 0};
+                        const float a[kAttribs] = {v.uv.x, v.uv.y, v.color.x, v.color.y, v.color.z, v.color.w, b.filter ? -1 : v.glow, 0, 0, 0, 0, 0};
                         std::copy(a, a + kAttribs, in[k].a);
                     }
                     addTriangle(in, p.nearPlane, false, false, true, 0, {1, 1, 1, 1}, texture, b.softDepth, b.glare);
@@ -558,14 +561,16 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                 const bool away = mat.twoSided && dot(n, p.eye - transformPoint(model, at)) < 0;
                 lit = lit * item.light->on(away ? -n : n);
             }
-            const float a[kAttribs] = {v.uv.x + shift.x, v.uv.y + shift.y, lit.x, lit.y, lit.z, v.color[3] / 255.0f, n.x, n.y, n.z};
+            const float a[kAttribs] = {v.uv.x + shift.x, v.uv.y + shift.y, lit.x, lit.y, lit.z, v.color[3] / 255.0f, n.x, n.y, n.z, v.position.x, v.position.y, v.position.z};
             std::copy(a, a + kAttribs, c.a);
             return c;
         };
         for (uint32_t i = 0; i < item.indexCount; i += 3) {
             ClipVertex in[3];
             for (int k = 0; k < 3; ++k) in[k] = shadeVertex(mesh.indices[item.firstIndex + i + uint32_t(k)]);
+            const size_t from = tris.size();
             addTriangle(in, nearPlane, item.view, item.mirrored, mat.twoSided, item.material, item.tint, nullptr, mat.softDepth, mat.glare, mat.reflects ? item.light : nullptr);
+            for (size_t k = from; k < tris.size(); ++k) tris[k].wounds = item.wounds;
         }
     }
     if (parts.size() == solidParts) addSprites(quads.decals), addThrown();
@@ -648,6 +653,7 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                     double w = 1 / iw;
                     float a[kAttribs];
                     for (int j = 0; j < kAttribs; ++j) a[j] = float(t.attr[j].at(px, py) * w);
+                    if (const DynamicInstance* i = t.wounds; i && showsWound(woundAt({a[9], a[10], a[11]}, p.dynamic->wounds.data() + i->firstWound, i->woundCount), xi, yi) != i->wounded) continue;
 
                     Vec4 c = encoded ? colorNow(mat, p.time) : mat.baseColor;
                     Vec3 mirrored;  // what the vertex colour does not dim

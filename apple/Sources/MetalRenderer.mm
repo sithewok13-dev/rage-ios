@@ -170,6 +170,30 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
     }
     if (!reflects)
         for (auto& of : r->reflectPipelines_) of[0] = of[1] = nil;
+    // Where somebody was hurt.
+    bool wounds = true;
+    for (int kind = 0; wounds && kind < 4; ++kind) {
+        const bool mask = kind & 2, shines = kind & 1, yes = true;
+        MTLFunctionConstantValues* values = [MTLFunctionConstantValues new];
+        [values setConstantValue:&mask type:MTLDataTypeBool atIndex:ConstantMask];
+        [values setConstantValue:&yes type:MTLDataTypeBool atIndex:ConstantVirtual];
+        [values setConstantValue:&yes type:MTLDataTypeBool atIndex:ConstantSkinned];
+        [values setConstantValue:&shines type:MTLDataTypeBool atIndex:ConstantReflects];
+        MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
+        d.vertexFunction = [lib newFunctionWithName:@"woundVertex" constantValues:values error:&e];
+        d.fragmentFunction = [lib newFunctionWithName:@"woundFragment" constantValues:values error:&e];
+        d.rasterSampleCount = kSamples;
+        d.depthAttachmentPixelFormat = kDepthFormat;
+        d.colorAttachments[0].pixelFormat = kColorFormat;
+        d.colorAttachments[1].pixelFormat = kBehindFormat;
+        if (d.vertexFunction && d.fragmentFunction) r->woundPipelines_[kind >> 1][kind & 1] = [device newRenderPipelineStateWithDescriptor:d error:&e];
+        wounds = r->woundPipelines_[kind >> 1][kind & 1];
+    }
+    if (!wounds) {
+        NSLog(@"RAGE: wounds cannot be shown: %@", e.localizedDescription);
+        for (auto& of : r->woundPipelines_) of[0] = of[1] = nil;
+    }
+    e = nil;
     // Sprites, water and what fades.
     auto special = [&](id<MTLFunction> vertex, NSString* fragmentName, MTLBlendFactor source) -> id<MTLRenderPipelineState> {
         MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
@@ -365,6 +389,7 @@ std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, Scene* release, 
     auto g = std::make_shared<GpuScene>();
     g->draws.build(s);
     g->dynamic.build(s);
+    g->dynamic.showWounds = woundPipelines_[0][0] != nil;
     g->walls.build(s, g->draws);
     g->materials = s.materials;
     g->environment = s.environment, g->light = s.light;
@@ -815,14 +840,14 @@ struct MetalRenderer::Pass {
     id<MTLRenderPipelineState> pipeline = nil;
 
     // `shine`: what it adds to the glare instead of the surface itself.
-    void bind(uint32_t index, uint32_t meshIndex, bool mirror, bool skinned, bool shine = false) {
+    void bind(uint32_t index, uint32_t meshIndex, bool mirror, bool skinned, bool shine = false, bool wounds = false) {
         const Material& m = g.materials[index];
         const bool isVirtual = m.virtualTexture != kNone;
         const bool fades = m.alphaMode == AlphaMode::Blend && (m.softDepth > 0 || m.edgeFade) && !isVirtual && !skinned;
         const bool softEdge = m.softEdge && m.alphaMode == AlphaMode::Mask && !isVirtual && !skinned && r.softEdgePipeline_;
         const bool reflects = m.reflects && isVirtual && !feedback && !shine && m.alphaMode != AlphaMode::Blend && r.around_ &&
                               r.reflectPipelines_[0][0] && g.shinePools[g.streamer->poolOf(m.virtualTexture)];
-        id<MTLRenderPipelineState> wanted = reflects ? r.reflectPipelines_[m.alphaMode == AlphaMode::Mask][skinned] : feedback ? r.feedbackPipeline_ : shine ? r.shinePipelines_[isVirtual][skinned] : m.water > 0 ? r.waterPipeline_ : m.filter && m.alphaMode == AlphaMode::Blend && !isVirtual ? r.tintPipelines_[skinned] : fades ? r.fadePipelines_[r.twoPasses_] : softEdge ? r.softEdgePipeline_ : r.pipelines_[int(m.alphaMode)][isVirtual][skinned];
+        id<MTLRenderPipelineState> wanted = wounds ? r.woundPipelines_[m.alphaMode == AlphaMode::Mask][reflects] : reflects ? r.reflectPipelines_[m.alphaMode == AlphaMode::Mask][skinned] : feedback ? r.feedbackPipeline_ : shine ? r.shinePipelines_[isVirtual][skinned] : m.water > 0 ? r.waterPipeline_ : m.filter && m.alphaMode == AlphaMode::Blend && !isVirtual ? r.tintPipelines_[skinned] : fades ? r.fadePipelines_[r.twoPasses_] : softEdge ? r.softEdgePipeline_ : r.pipelines_[int(m.alphaMode)][isVirtual][skinned];
         if (wanted != pipeline) [enc setRenderPipelineState:pipeline = wanted];
         if (index != material) {
             material = index;
@@ -931,6 +956,7 @@ struct MetalRenderer::Pass {
         [enc setVertexBuffer:slot.instances offset:0 atIndex:BufferInstances];
         [enc setFragmentBuffer:slot.instances offset:0 atIndex:BufferInstances];
         [enc setVertexBuffer:slot.joints offset:0 atIndex:BufferJoints];
+        [enc setFragmentBuffer:slot.joints offset:0 atIndex:BufferJoints];  // for woundFragment
         [enc setFragmentSamplerState:r.sampler_ atIndex:SamplerRepeat];
         [enc setFragmentSamplerState:r.pageSampler_ atIndex:SamplerPages];
     }
@@ -1017,7 +1043,7 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
         if (b.length < bytes) b = [device_ newBufferWithLength:bytes * 3 / 2 options:MTLResourceStorageModeShared];
     };
     grow(slot.instances, std::max<size_t>(1, still + moving) * sizeof(InstanceUniforms));
-    grow(slot.joints, std::max<size_t>(1, dynamic ? dynamic->joints.size() : 0) * sizeof(PaletteMatrix));
+    grow(slot.joints, std::max<size_t>(1, dynamic ? dynamic->joints.size() * sizeof(PaletteMatrix) + dynamic->wounds.size() * sizeof(Vec4) : 0));
     if (slot.instances) {
         auto* out = static_cast<InstanceUniforms*>(slot.instances.contents);
         for (uint32_t i : visible_.solid) *out++ = g.instances[i];
@@ -1027,11 +1053,15 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
             // What is held in the hands has the light of the eye, which does not jump when it moves.
             const bool world = i < dynamic->world.size(), seen = !world || lengthSq(g.dynamic.middles[i]) > 0;
             const PlaceLight light = seen ? lightOnMoving(g.light.get(), g.environment, world ? g.dynamic.middles[i] : cam.eye, !world, length(g.dynamic.middles[i] - cam.eye), d.portrait) : PlaceLight();
-            *out++ = instanceUniforms(d.transform, screenColor(d.tint), d.firstJoint, &light);
+            *out = instanceUniforms(d.transform, screenColor(d.tint), d.firstJoint, &light);
+            out->firstWound = uint32_t(dynamic->joints.size() * 3) + d.firstWound, out->woundCount = d.woundCount, out->wounded = d.wounded;
+            ++out;
         }
     }
     if (slot.joints && dynamic && !dynamic->joints.empty())
         memcpy(slot.joints.contents, dynamic->joints.data(), dynamic->joints.size() * sizeof(PaletteMatrix));
+    if (slot.joints && dynamic && !dynamic->wounds.empty())
+        memcpy(static_cast<char*>(slot.joints.contents) + dynamic->joints.size() * sizeof(PaletteMatrix), dynamic->wounds.data(), dynamic->wounds.size() * sizeof(Vec4));
 
     static const std::vector<Sprite> none;
     buildSprites(dynamic ? dynamic->sprites : none, g.materials, cam.view, viewProjection_, cam.eye, cam.nearPlane, sprites_, quality_, cam.fovY);
@@ -1196,7 +1226,7 @@ void MetalRenderer::encodeScene(id<MTLCommandBuffer> cmd, MTLRenderPassDescripto
     Pass pass{*this, g, [cmd renderCommandEncoderWithDescriptor:target], slot};
     auto count = [&](uint32_t indices, size_t n) { ++stats_.drawCalls, stats_.triangles += indices / 3 * n; };
     auto drawDynamic = [&](const DynamicDraw& d) {
-        pass.bind(d.material, d.mesh, d.mirrored, d.skinned);
+        pass.bind(d.material, d.mesh, d.mirrored, d.skinned, false, d.wounds);
         pass.draw(d.firstIndex, d.indexCount, still + d.instance, 1);
         count(d.indexCount, 1);
         if (!(glareStrength_ > 0) || g.materials[d.material].glare == Glare::None) return;
