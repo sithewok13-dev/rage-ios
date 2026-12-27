@@ -790,6 +790,7 @@ private:
     void stepFall(float wish);
     bool caught() const;
     bool onwards(Aabb pit);
+    bool treadAt(Vec3 at, float& height) const;
     bool nothingHelps(Aabb pit, float around) const;  // that can be used, climbed or moved
     // Whoever has got into a gap that he does not get out of again is put beside it.
     struct Wedged {
@@ -798,6 +799,9 @@ private:
         WedgeSearch search;
     } wedged_;
     void stepWedged(float wish);
+    float filledFor_ = 0;  // seconds of wanting to get away from where something has come to rest on him
+    Vec3 filledAt_;
+    void stepFilled(float wish);
     std::vector<SafePlace> earlier_;  // the last ones, some way apart
     struct Step {
         Vec3 feet;

@@ -88,7 +88,7 @@ struct Rig {
             return true;
         };
         assets.shapes = [](const std::string& name) -> std::shared_ptr<const SolidShape> {
-            return name == "test/leaf" ? makeShape(boxes({{{0, -4, 0}, {60, 4, 120}}})) : name == "test/ladder" ? makeShape(boxes({{{-3, -20, -100}, {3, 20, 100}, kContentsPlayerClip, kSurfaceLadder}})) : name == "test/deck" ? makeShape(boxes({{{-150, -150, -20}, {150, 150, 0}}})) : name == "test/bar" ? makeShape(boxes({{{-30, -30, 0}, {30, 30, 90}, kContentsPlayerClip}})) : name == "test/crate" ? makeShape(boxes({{{-30, -30, 0}, {30, 30, 90}}})) : nullptr;
+            return name == "test/hall" ? makeShape(boxes({{{-400, -400, 0}, {400, 400, 12}}, {{-400, -400, 0}, {-390, 400, 80}}, {{390, -400, 0}, {400, 400, 80}}, {{-400, -400, 0}, {400, -390, 80}}, {{-400, 390, 0}, {400, 400, 80}}})) : name == "test/leaf" ? makeShape(boxes({{{0, -4, 0}, {60, 4, 120}}})) : name == "test/ladder" ? makeShape(boxes({{{-3, -20, -100}, {3, 20, 100}, kContentsPlayerClip, kSurfaceLadder}})) : name == "test/deck" ? makeShape(boxes({{{-150, -150, -20}, {150, 150, 0}}})) : name == "test/bar" ? makeShape(boxes({{{-30, -30, 0}, {30, 30, 90}, kContentsPlayerClip}})) : name == "test/crate" ? makeShape(boxes({{{-30, -30, 0}, {30, 30, 90}}})) : nullptr;
         };
         files["entitydef/none"] = "{ edit = { } }";
         files["weapon/weapon/pistol"] =

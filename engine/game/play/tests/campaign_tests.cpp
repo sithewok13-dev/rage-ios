@@ -542,6 +542,40 @@ TEST(who_stands_under_a_lift_that_comes_down_is_crushed) {
     }
 }
 
+// It has come to rest where he fell, and he is not put back into it; and who is in it all the same, from an earlier game, gets out.
+TEST(nobody_stays_in_what_has_come_to_rest) {
+    for (const bool dies : {true, false}) {
+        Trip t;
+        t.rig.files["damage/flat"] = "{ edit = { minDamage = 9999; maxDamage = 9999; } }";
+        t.more = entity("deck", "idMover", at(500, 0, 300) + "clipModelInfo = { clipModelName = \"test/" + (dies ? "deck" : "hall") + "\"; } noPush = false; crushDamage = \"flat\";");
+        CHECK(t.enter());
+        World& w = t.game().world();
+        const EntityId deck = w.find("deck")->id;
+        t.rig.run(1);
+        const auto filled = [&] { return t.game().solids().filledBy(Mover::Player, {16, 88}, t.game().playerFeet()) != kNoEntity; };
+        if (dies) {
+            t.game().placePlayer({500, 0, 1}, 0);
+            t.rig.run(20);  // long enough to come back to
+            for (float z = 300; z > 60; z -= 1) w.setTransform(deck, {500, 0, z}, Axis()), t.rig.run(1 / 60.0);
+            CHECK(!t.game().playerAlive());
+            t.rig.run(6);
+            CHECK(t.game().playerAlive() && !filled());
+        } else {
+            w.setTransform(deck, {500, 0, 60}, Axis());
+            t.rig.run(0.5);
+            t.game().placePlayer({500, 0, 1}, 0);
+            CHECK(filled());
+            // To and fro, as somebody does who finds no way.
+            for (int n = 0; n < 16 && filled(); ++n) {
+                GameInput in = forward();
+                if (n % 2) in.forward = -1;
+                t.rig.run(0.5, in);
+            }
+            CHECK(!filled() && t.rig.logged("something came to rest on him") == 1);
+        }
+    }
+}
+
 // The way out hangs in the middle of a ladder, where nothing is to stand on.
 TEST(the_arrow_leads_up_the_ladder_that_the_goal_hangs_on) {
     Trip t;

@@ -120,6 +120,9 @@ public:
     // `pressed`: what comes down on somebody who has no room to give way.
     bool pushed(Mover mover, const Capsule& c, Vec3 feet, EntityId self, Vec3& to, EntityId* pressed = nullptr) const;
 
+    // What moves at times, stands still now, and fills the place where somebody would stand.
+    EntityId filledBy(Mover mover, const Capsule& c, Vec3 feet) const;
+
     // Whether something has come to be there in the last follow() that was not before.
     bool appeared() const { return appeared_; }
     // The nearest place around where somebody fits who is stuck in something, best on the same thing as before. False if
