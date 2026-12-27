@@ -131,19 +131,34 @@ static Footprint footprint(float2 uv, constant FrameUniforms& frame, constant Ma
 static uint2 pageAt(float2 uv, uint wide) { return min(uint2(uv * float(wide)), uint2(wide - 1)); }
 
 // Page table entries are described in engine/render/page_streamer.h (PageEntry).
-static half4 sampleVirtual(float2 uv, constant FrameUniforms& frame, constant MaterialUniforms& mat,
-                           texture2d<uint> table, texture2d_array<half> pool, sampler smp) {
+struct PagePlace {
+    float2 at, dx, dy;  // in the pool, 0..1, the same for both of its textures
+    uint layer;
+    bool there;
+};
+
+static PagePlace placeInPool(float2 uv, constant FrameUniforms& frame, constant MaterialUniforms& mat, texture2d<uint> table) {
+    PagePlace p;
     Footprint f = footprint(uv, frame, mat);
     uint level = uint(f.level);
     uint entry = table.read(pageAt(f.uv, mat.pagesWide >> level), level).r;
-    if (entry == 0xffffffffu) return half4(0.2h, 0.2h, 0.2h, 1.0h);
+    p.there = entry != 0xffffffffu;
     uint wide = mat.pagesWide >> (entry >> 28);
     float payload = mat.pageSize - 2 * mat.pageBorder;
     float2 inPage = f.uv * float(wide) - float2(pageAt(f.uv, wide));
     float2 tile = float2(entry & 255, entry >> 8 & 255);
-    float2 at = (tile * mat.pageSize + mat.pageBorder + inPage * payload) / mat.poolSize;
+    p.at = (tile * mat.pageSize + mat.pageBorder + inPage * payload) / mat.poolSize;
     float scale = float(wide) * payload / mat.poolSize;
-    return pool.sample(smp, at, entry >> 16 & 4095, gradient2d(f.dx * scale, f.dy * scale));
+    p.dx = f.dx * scale, p.dy = f.dy * scale;
+    p.layer = entry >> 16 & 4095;
+    return p;
+}
+
+static half4 sampleVirtual(float2 uv, constant FrameUniforms& frame, constant MaterialUniforms& mat,
+                           texture2d<uint> table, texture2d_array<half> pool, sampler smp) {
+    const PagePlace p = placeInPool(uv, frame, mat, table);
+    if (!p.there) return half4(0.2h, 0.2h, 0.2h, 1.0h);
+    return pool.sample(smp, p.at, p.layer, gradient2d(p.dx, p.dy));
 }
 
 // Keep in step with the software renderer (engine/render/preview): CI compares the two.
@@ -165,6 +180,78 @@ fragment ScenePixel sceneFragment(Varyings in [[stage_in]],
     }
     // The picture's alpha tells what shines: see engine/render/glare.h. A soft edge needs it to cover its share of the pixel.
     if (!alphaMask || mat.softEdge < 0.5f) c.a = 1;
+    return {c, in.depth};
+}
+
+// ---- Floors and walls that reflect: engine/render/shine.h ------------------------------------------
+
+struct ReflectVaryings {
+    float4 position [[position]];
+    float2 uv;
+    half4 color;
+    float depth;
+    float3 normal, ray;  // from the eye
+};
+
+vertex ReflectVaryings reflectVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
+                                     const device VertexData* vertices [[buffer(BufferVertices)]],
+                                     constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                                     const device InstanceUniforms* instances [[buffer(BufferInstances)]],
+                                     constant MaterialUniforms& mat [[buffer(BufferMaterial)]]) {
+    const device VertexData& v = vertices[vid];
+    const device InstanceUniforms& inst = instances[iid];
+    const float4 at = inst.model * float4(float3(v.position), 1);
+    const float3 n = float3(char4(v.normal).xyz);
+    ReflectVaryings out;
+    out.position = frame.viewProjection * at;
+    out.depth = out.position.w;
+    out.uv = float2(v.uv);
+    float4 color = float4(uchar4(v.color)) / 255.0f * inst.tint;
+    color.rgb *= mat.vertexScale;
+    out.color = half4(color);
+    out.normal = inst.normal0.xyz * n.x + inst.normal1.xyz * n.y + inst.normal2.xyz * n.z;
+    out.ray = at.xyz - frame.eye.xyz;
+    return out;
+}
+
+fragment ScenePixel reflectFragment(ReflectVaryings in [[stage_in]],
+                                    constant FrameUniforms& frame [[buffer(BufferFrame)]],
+                                    constant MaterialUniforms& mat [[buffer(BufferMaterial)]],
+                                    texture2d<uint> table [[texture(TexturePageTable)]],
+                                    texture2d_array<half> pool [[texture(TexturePagePool)]],
+                                    texture2d_array<half> shines [[texture(TextureShine)]],
+                                    texturecube<half> around [[texture(TextureAround)]],
+                                    texturecube<half> before [[texture(TextureAroundBefore)]],
+                                    sampler pages [[sampler(SamplerPages)]]) {
+    constexpr sampler cube(filter::linear, mip_filter::nearest, address::clamp_to_edge);
+    const float3 right = dfdx(in.ray), below = dfdy(in.ray);
+    const float2 uvRight = dfdx(in.uv), uvBelow = dfdy(in.uv);
+    const PagePlace p = placeInPool(in.uv, frame, mat, table);
+    half4 c = half4(0.2h, 0.2h, 0.2h, 1.0h), shine = half4(0.5h, 0.5h, 0.0h, 0.0h);
+    if (p.there) {
+        c = pool.sample(pages, p.at, p.layer, gradient2d(p.dx, p.dy));
+        shine = shines.sample(pages, p.at, p.layer, gradient2d(p.dx, p.dy));
+    }
+    c *= half4(mat.baseColor) * in.color;
+    if (alphaMask && c.a < half(mat.alphaCutoff)) discard_fragment();
+    // alongTexture() and leaning()
+    float3 n = normalize(in.normal);
+    if (dot(n, in.ray) > 0) n = -n;
+    const float turn = uvRight.x * uvBelow.y - uvBelow.x * uvRight.y, way = turn < 0 ? -1.0f : 1.0f;
+    float3 along = (right * uvBelow.y - below * uvRight.y) * way, up = (below * uvRight.x - right * uvBelow.x) * way;
+    along -= n * dot(along, n), up -= n * dot(up, n);
+    const float a = length_squared(along), b = length_squared(up);
+    if (shine.a > 0 && a > 0 && b > 0) {
+        const float2 lean = float2(shine.rg) * 2 - 256.0f / 255;
+        const float3 facing = along * (lean.x / sqrt(a)) + up * (lean.y / sqrt(b)) + n * sqrt(max(0.0f, 1 - length_squared(lean)));
+        const float3 d = in.ray - facing * (2 * dot(in.ray, facing));
+        const float rough = floor(clamp((1 - float(shine.b)) * 4, 0.0f, 3.0f));
+        half3 light = around.sample(cube, d, level(max(rough - frame.around.x, 0.0f))).rgb;
+        if (frame.around.z < 1) light = mix(before.sample(cube, d, level(max(rough - frame.around.y, 0.0f))).rgb, light, half(frame.around.z));
+        c.rgb += light * (shine.a * 2 / half(max(frame.fogColor.w, 0.05f)));
+    }
+    c.rgb = finishColor(c.rgb, in.depth, 0, 0, frame);
+    c.a = 1;
     return {c, in.depth};
 }
 

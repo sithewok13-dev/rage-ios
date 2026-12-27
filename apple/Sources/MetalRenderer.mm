@@ -154,6 +154,17 @@ std::unique_ptr<MetalRenderer> MetalRenderer::create(id<MTLDevice> device, Passe
                 built = built && p;
             }
     r->softEdgePipeline_ = pipeline(AlphaMode::Mask, false, false, true);
+    for (int mask = 0; mask < 2; ++mask) {
+        MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
+        d.vertexFunction = [lib newFunctionWithName:@"reflectVertex"];
+        d.fragmentFunction = function(@"reflectFragment", mask, true, false, false);
+        if (!d.vertexFunction || !d.fragmentFunction) continue;
+        d.rasterSampleCount = kSamples;
+        d.depthAttachmentPixelFormat = kDepthFormat;
+        d.colorAttachments[0].pixelFormat = kColorFormat;
+        d.colorAttachments[1].pixelFormat = kBehindFormat;
+        r->reflectPipelines_[mask] = [device newRenderPipelineStateWithDescriptor:d error:&e];
+    }
     // Sprites, water and what fades.
     auto special = [&](id<MTLFunction> vertex, NSString* fragmentName, MTLBlendFactor source) -> id<MTLRenderPipelineState> {
         MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
@@ -442,6 +453,7 @@ std::shared_ptr<GpuScene> MetalRenderer::upload(const Scene& s, Scene* release, 
             first = last;
         }
     }
+    uploadAround(*g);
     return g;
 }
 
@@ -489,6 +501,51 @@ id<MTLTexture> MetalRenderer::makePool(const PagePool& p) {
     return t;
 }
 
+id<MTLTexture> MetalRenderer::makeShinePool(const PagePool& p) {
+    if (!p.shines || !uploadsNatively(p.shineFormat)) return nil;
+    PagePool small = p;
+    small.format = p.shineFormat, small.srgb = false, small.pageSize = p.pageSize / kShinePart;
+    return makePool(small);
+}
+
+// Nothing depends on it: without memory for one nothing reflects there.
+void MetalRenderer::uploadAround(GpuScene& g) {
+    g.around.clear();
+    for (Surroundings& s : g.environment.around) {
+        id<MTLTexture> t = nil;
+        size_t size = 0;
+        for (uint32_t l = 0; l < s.mips; ++l) size += size_t(s.size >> l) * (s.size >> l) * 24;
+        if (s.mips && s.size && s.rgba.size() == size) {
+            MTLTextureDescriptor* d = [MTLTextureDescriptor textureCubeDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm size:s.size mipmapped:NO];
+            d.mipmapLevelCount = s.mips;
+            d.storageMode = MTLStorageModePrivate;
+            d.usage = MTLTextureUsageShaderRead;
+            id<MTLBuffer> staging = [device_ newBufferWithBytes:s.rgba.data() length:size options:MTLResourceStorageModeShared];
+            t = staging ? [device_ newTextureWithDescriptor:d] : nil;
+            t.label = @"surroundings";
+            if (t && runUpload([&](id<MTLBlitCommandEncoder> blit) {
+                    for (uint32_t l = 0; l < s.mips; ++l)
+                        for (uint32_t face = 0; face < 6; ++face) {
+                            const NSUInteger wide = s.size >> l;
+                            [blit copyFromBuffer:staging
+                                       sourceOffset:s.offset(l, face)
+                                  sourceBytesPerRow:wide * 4
+                                sourceBytesPerImage:wide * wide * 4
+                                         sourceSize:MTLSizeMake(wide, wide, 1)
+                                          toTexture:t
+                                   destinationSlice:face
+                                   destinationLevel:l
+                                  destinationOrigin:MTLOriginMake(0, 0, 0)];
+                        }
+                }))
+                t = nil;
+            g.bytes += t.allocatedSize;
+        }
+        g.around.push_back(t);
+        std::vector<uint8_t>().swap(s.rgba);
+    }
+}
+
 bool MetalRenderer::shrinkPages(const std::shared_ptr<GpuScene>& scene, size_t bytes, bool keep) {
     GpuScene& g = *scene;
     {
@@ -515,6 +572,18 @@ bool MetalRenderer::shrinkPages(const std::shared_ptr<GpuScene>& scene, size_t b
                        levelCount:p.mips];
             g.pagePools[i] = t;
             g.bytes = g.bytes - old.allocatedSize + t.allocatedSize;
+            id<MTLTexture> oldShine = g.shinePools[i], shine = oldShine ? makeShinePool(p) : nil;
+            if (!shine) continue;
+            [blit copyFromTexture:oldShine
+                      sourceSlice:0
+                      sourceLevel:0
+                        toTexture:shine
+                 destinationSlice:0
+                 destinationLevel:0
+                       sliceCount:p.layers
+                       levelCount:p.mips];
+            g.shinePools[i] = shine;
+            g.bytes = g.bytes - oldShine.allocatedSize + shine.allocatedSize;
         }
     } else {
         // The old textures are gone once the frames under way are done with them.
@@ -523,8 +592,8 @@ bool MetalRenderer::shrinkPages(const std::shared_ptr<GpuScene>& scene, size_t b
         for (;;) {
             for (size_t i = 0; i < g.pagePools.size(); ++i)
                 if (g.pagePools[i] && g.pagePools[i].arrayLength != g.streamer->pools()[i].layers) {
-                    g.bytes -= g.pagePools[i].allocatedSize;
-                    g.pagePools[i] = nil;
+                    g.bytes -= g.pagePools[i].allocatedSize + g.shinePools[i].allocatedSize;
+                    g.pagePools[i] = g.shinePools[i] = nil;
                 }
             if (fillPools(g)) break;
             // Not even that much is left. With no texture at all streamPages() tries again later.
@@ -549,8 +618,8 @@ bool MetalRenderer::fillPools(GpuScene& g) {
         if (g.pagePools[i]) continue;
         id<MTLTexture> t = makePool(g.streamer->pools()[i]);
         if (!t) return false;
-        g.pagePools[i] = t;
-        g.bytes += t.allocatedSize;
+        g.pagePools[i] = t, g.shinePools[i] = makeShinePool(g.streamer->pools()[i]);
+        g.bytes += t.allocatedSize + g.shinePools[i].allocatedSize;
     }
     return true;
 }
@@ -563,7 +632,7 @@ bool MetalRenderer::createPages(const Scene& s, GpuScene& g, std::string& error)
     };
     for (size_t bytes = s.virtualPoolBytes;; bytes /= 2) {
         g.streamer = std::make_unique<PageStreamer>(s, bytes);
-        g.pagePools.clear();
+        g.pagePools.clear(), g.shinePools.clear();
         for (const PagePool& p : g.streamer->pools()) {
             if (!uploadsNatively(p.format)) {
                 error = "This GPU cannot use the level's texture format.";
@@ -571,12 +640,13 @@ bool MetalRenderer::createPages(const Scene& s, GpuScene& g, std::string& error)
             }
             id<MTLTexture> t = makePool(p);
             if (!t) break;
-            g.pagePools.push_back(t);
+            g.pagePools.push_back(t), g.shinePools.push_back(makeShinePool(p));
         }
         if (g.pagePools.size() == g.streamer->pools().size()) break;
         if (bytes < size_t(24) << 20) return fail();
     }
-    for (id<MTLTexture> t : g.pagePools) g.bytes += t.allocatedSize;
+    for (const auto* pools : {&g.pagePools, &g.shinePools})
+        for (id<MTLTexture> t : *pools) g.bytes += t.allocatedSize;
     for (uint32_t i = 0; i < s.virtualTextures.size(); ++i) {
         const VirtualTextureInfo& v = g.streamer->info(i);
         MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR32Uint
@@ -632,20 +702,25 @@ void MetalRenderer::copyPages(id<MTLBlitCommandEncoder> blit, GpuScene& g, const
     for (const PageStreamer::Upload& u : uploads) {
         const PagePool& pool = g.streamer->pools()[u.pool];
         if (!g.pagePools[u.pool]) continue;  // see streamPages
-        for (uint32_t l = 0; l < pool.mips; ++l) {
-            const MipLevel& m = u.tile.mips[l];
-            memcpy(static_cast<uint8_t*>(staging.contents) + offset, u.tile.data.data() + m.offset, m.size);
-            [blit copyFromBuffer:staging
-                       sourceOffset:offset
-                  sourceBytesPerRow:bytesPerRow(u.tile, m)
-                sourceBytesPerImage:m.size
-                         sourceSize:MTLSizeMake(m.width, m.height, 1)
-                          toTexture:g.pagePools[u.pool]
-                   destinationSlice:u.layer
-                   destinationLevel:l
-                  destinationOrigin:MTLOriginMake(u.x * m.width, u.y * m.height, 0)];
-            offset += alignUp(m.size, 64);
-        }
+        const auto copy = [&](const Texture& tile, id<MTLTexture> to) {
+            for (uint32_t l = 0; l < pool.mips; ++l) {
+                const MipLevel& m = tile.mips[l];
+                memcpy(static_cast<uint8_t*>(staging.contents) + offset, tile.data.data() + m.offset, m.size);
+                [blit copyFromBuffer:staging
+                           sourceOffset:offset
+                      sourceBytesPerRow:bytesPerRow(tile, m)
+                    sourceBytesPerImage:m.size
+                             sourceSize:MTLSizeMake(m.width, m.height, 1)
+                              toTexture:to
+                       destinationSlice:u.layer
+                       destinationLevel:l
+                      destinationOrigin:MTLOriginMake(u.x * m.width, u.y * m.height, 0)];
+                offset += alignUp(m.size, 64);
+            }
+        };
+        copy(u.tile, g.pagePools[u.pool]);
+        // A quarter as wide, so there is room for it in twice the size of the finest level.
+        if (!u.shine.data.empty() && g.shinePools[u.pool]) copy(u.shine, g.shinePools[u.pool]);
     }
 }
 
@@ -737,7 +812,9 @@ struct MetalRenderer::Pass {
         const bool isVirtual = m.virtualTexture != kNone;
         const bool fades = m.alphaMode == AlphaMode::Blend && (m.softDepth > 0 || m.edgeFade) && !isVirtual && !skinned;
         const bool softEdge = m.softEdge && m.alphaMode == AlphaMode::Mask && !isVirtual && !skinned && r.softEdgePipeline_;
-        id<MTLRenderPipelineState> wanted = feedback ? r.feedbackPipeline_ : shine ? r.shinePipelines_[isVirtual][skinned] : m.water > 0 ? r.waterPipeline_ : m.filter && m.alphaMode == AlphaMode::Blend && !isVirtual ? r.tintPipelines_[skinned] : fades ? r.fadePipelines_[r.twoPasses_] : softEdge ? r.softEdgePipeline_ : r.pipelines_[int(m.alphaMode)][isVirtual][skinned];
+        const bool reflects = m.reflects && isVirtual && !skinned && !feedback && !shine && m.alphaMode != AlphaMode::Blend && r.around_ &&
+                              r.reflectPipelines_[m.alphaMode == AlphaMode::Mask] && g.shinePools[g.streamer->poolOf(m.virtualTexture)];
+        id<MTLRenderPipelineState> wanted = reflects ? r.reflectPipelines_[m.alphaMode == AlphaMode::Mask] : feedback ? r.feedbackPipeline_ : shine ? r.shinePipelines_[isVirtual][skinned] : m.water > 0 ? r.waterPipeline_ : m.filter && m.alphaMode == AlphaMode::Blend && !isVirtual ? r.tintPipelines_[skinned] : fades ? r.fadePipelines_[r.twoPasses_] : softEdge ? r.softEdgePipeline_ : r.pipelines_[int(m.alphaMode)][isVirtual][skinned];
         if (wanted != pipeline) [enc setRenderPipelineState:pipeline = wanted];
         if (index != material) {
             material = index;
@@ -760,6 +837,11 @@ struct MetalRenderer::Pass {
                 if (!feedback) {
                     [enc setFragmentTexture:g.pageTables[m.virtualTexture] atIndex:TexturePageTable];
                     [enc setFragmentTexture:g.pagePools[pool] atIndex:TexturePagePool];
+                }
+                if (reflects) {
+                    [enc setFragmentTexture:g.shinePools[pool] atIndex:TextureShine];
+                    [enc setFragmentTexture:r.around_ atIndex:TextureAround];
+                    [enc setFragmentTexture:r.aroundBefore_ atIndex:TextureAroundBefore];
                 }
             } else if (!feedback) {
                 [enc setFragmentTexture:m.albedoTexture == kNone ? r.white_ : g.textures[m.albedoTexture] atIndex:TextureAlbedo];
@@ -977,6 +1059,16 @@ void MetalRenderer::prepare(GpuScene& g, const FrameCamera& cam, const DynamicFr
         for (size_t i = 0; i < rings; ++i) u.rings[i] = v4(dynamic->rings[i]);
         u.ringCount = float(rings);
     }
+    const auto aroundOf = [&](uint32_t i) -> id<MTLTexture> { return quality_.reflections && i < g.around.size() ? g.around[i] : nil; };
+    around_ = aroundOf(look.around), aroundBefore_ = aroundOf(look.aroundBefore);
+    // With only one of the two, that one counts from the start.
+    float share = look.aroundShare;
+    if (!around_ || !aroundBefore_ || around_ == aroundBefore_) share = 1;
+    if (around_) {
+        const auto& all = g.environment.around;
+        if (!aroundBefore_) aroundBefore_ = around_;
+        u.around = simd_make_float4(float(all[look.around].first), share < 1 ? float(all[look.aroundBefore].first) : 0, share, 0);
+    }
     u.derivativeScale = 1;
     uint8_t* uniforms = static_cast<uint8_t*>(slot.uniforms.contents);
     memcpy(uniforms + UniformsWorld * kUniformStride, &u, sizeof(u));
@@ -1065,8 +1157,9 @@ void MetalRenderer::encodeScene(id<MTLCommandBuffer> cmd, MTLRenderPassDescripto
               shared_->gpuMs.load()};
     stats_.sceneBytes = g.bytes;
     stats_.sprites = sprites_.quads();
-    stats_.glare = quality_.glare, stats_.thrown = quality_.thrown;
-    for (id<MTLTexture> t : g.pagePools) stats_.poolBytes += t.allocatedSize;
+    stats_.glare = quality_.glare, stats_.thrown = quality_.thrown, stats_.reflections = quality_.reflections;
+    for (const auto* pools : {&g.pagePools, &g.shinePools})
+        for (id<MTLTexture> t : *pools) stats_.poolBytes += t.allocatedSize;
     if (g.streamer) {
         const PageStreamer::Stats s = g.streamer->stats();
         stats_.pagesLoaded = s.loaded, stats_.pagesWaiting = s.waiting;

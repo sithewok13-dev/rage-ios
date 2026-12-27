@@ -3,7 +3,7 @@
 #include <simd/simd.h>
 
 enum { BufferVertices = 0, BufferFrame = 1, BufferInstances = 2, BufferMaterial = 3, BufferSkin = 4, BufferJoints = 5 };
-enum { TextureAlbedo = 0, TexturePageTable = 1, TexturePagePool = 2, TextureBehind = 3, TextureOther = 4, TextureScene = 5, TextureGlare = 6 };
+enum { TextureAlbedo = 0, TexturePageTable = 1, TexturePagePool = 2, TextureBehind = 3, TextureOther = 4, TextureScene = 5, TextureGlare = 6, TextureShine = 7, TextureAround = 8, TextureAroundBefore = 9 };
 enum { SamplerRepeat = 0, SamplerPages = 1 };
 enum { ConstantMask = 0, ConstantVirtual = 1, ConstantSkinned = 2, ConstantBlend = 3 };
 
@@ -25,6 +25,7 @@ struct FrameUniforms {
     float ringCount;
     float pad[2];
     simd_float4 rings[8];  // rage::DynamicFrame::rings
+    simd_float4 around;    // Surroundings::first of the two that are reflected, and the share of the first one: engine/render/shine.h
 };
 
 struct InstanceUniforms {

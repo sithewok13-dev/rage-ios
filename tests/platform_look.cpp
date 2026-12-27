@@ -3,6 +3,8 @@
 #include <cmath>
 
 #include "engine/render/draw_list.h"
+#include "engine/scene/test_level.h"
+#include "engine/render/shine.h"
 #include "engine/render/effects.h"
 #include "engine/render/glare.h"
 #include "engine/render/look.h"
@@ -649,4 +651,47 @@ TEST(materials_move_with_the_time) {
     const RenderParams q = ahead();
     list.cull(perspectiveReversedInfinite(q.fovY, 1, q.nearPlane) * q.view, q.eye, seen);
     CHECK(seen.blended.size() == 2 && list.items()[seen.blended[0]].material == 1);
+}
+
+TEST(surfaces_reflect_what_is_around) {
+    // Six faces of one colour each, and a second level that is black.
+    Surroundings all;
+    all.size = 2, all.mips = 2;
+    for (int face = 0; face < 6; ++face)
+        for (int t = 0; t < 4; ++t) all.rgba.insert(all.rgba.end(), {uint8_t(face * 40), uint8_t(255 - face * 40), 0, 255});
+    all.rgba.resize(all.rgba.size() + 6 * 4);
+    CHECK(all.offset(1, 5) == 6 * 16 + 5 * 4 && all.rgba.size() == all.offset(1, 6));
+    const Vec3 ways[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    for (int face = 0; face < 6; ++face) CHECK_NEAR(lookAround(all, ways[face] * 7, 0).x, float(face * 40) / 255, 1e-5f);
+    CHECK(lookAround(all, {1, 0, 0}, 3).y == 0 && lookAround(all, {}, 0).x == 0 && lookAround(Surroundings(), {1, 0, 0}, 0).x == 0);
+    // Directions along the texture, on a wall whose picture is mirrored too.
+    Vec3 u, v;
+    CHECK(alongTexture({0, 0, 1}, {2, 0, 0}, {0, -3, 0}, {1, 0}, {0, 1}, u, v) && u.x == 1 && v.y == -1);
+    CHECK(alongTexture({0, 0, 1}, {2, 0, 0}, {0, -3, 0}, {-1, 0}, {0, 1}, u, v) && u.x == -1 && v.y == -1);
+    CHECK(!alongTexture({0, 0, 1}, {2, 0, 0}, {0, -3, 0}, {1, 0}, {1, 0}, u, v));
+    const Vec4 flat{128 / 255.0f, 128 / 255.0f, 1, 0.5f};
+    CHECK_NEAR(leaning(flat, {0, 0, 1}, {1, 0, 0}, {0, 1, 0}).z, 1, 1e-6f);
+    CHECK(roughLevel(flat) == 0 && roughLevel({0, 0, 0, 0}) == kRoughLevels - 1 && roughLevel({0, 0, 0.5f, 0}) == 2);
+    Environment env;
+    env.around.push_back(all);
+    Look look;
+    CHECK(reflection(env, look, flat, {0, 0, -1}, {0, 0, 1}, {1, 0, 0}, {0, 1, 0}).x == 0);
+    look.around = 0, look.exposure = 2;
+    CHECK_NEAR(reflection(env, look, flat, {0, 0, -5}, {0, 0, 1}, {1, 0, 0}, {0, 1, 0}).x, 160 / 255.0f / 2, 1e-5f);
+    look.aroundShare = 0.25f;
+    CHECK_NEAR(reflection(env, look, flat, {0, 0, -5}, {0, 0, 1}, {1, 0, 0}, {0, 1, 0}).x, 160 / 255.0f / 8, 1e-5f);
+}
+
+TEST(the_panel_of_the_test_level_reflects) {
+    const Scene s = makeTestLevel();
+    RenderParams p;
+    p.width = 64, p.height = 48, p.supersample = 1;
+    p.eye = {9.5f, 7.5f, 1.9f};
+    p.view = viewFromAngles(p.eye, radians(90), 0);
+    const Image with = renderSoftware(s, p);
+    p.quality.reflections = false;
+    const Image without = renderSoftware(s, p);
+    size_t brighter = 0, darker = 0;
+    for (size_t i = 0; i < with.rgba.size(); ++i) brighter += with.rgba[i] > without.rgba[i] + 8, darker += with.rgba[i] < without.rgba[i];
+    CHECK(brighter > with.rgba.size() / 4 && darker == 0);
 }

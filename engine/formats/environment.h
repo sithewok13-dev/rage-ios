@@ -12,9 +12,10 @@
 namespace rage {
 
 // Reads one "env" declaration on top of what is in `look`. `parents` are the names it inherits from, in order.
-bool parseLook(std::string_view text, Look& look, std::vector<std::string>& parents, std::string& error);
+bool parseLook(std::string_view text, Look& look, std::vector<std::string>& parents, std::string& error, std::string* around = nullptr);
 // The same by name, with all it inherits. False if there is none.
-bool loadLook(const GameData& game, const std::string& name, Look& look);
+// `around`: the picture of the surroundings that surfaces reflect.
+bool loadLook(const GameData& game, const std::string& name, Look& look, std::string* around = nullptr);
 
 // Collects what is needed while the entities of a level are read: pass collect() to parseEntities.
 class LevelMood {

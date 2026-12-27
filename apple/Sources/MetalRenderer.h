@@ -70,6 +70,8 @@ struct GpuScene {
     // Virtual textures. Null without any. Used on the main thread once upload() is done.
     std::unique_ptr<rage::PageStreamer> streamer;
     std::vector<id<MTLTexture>> pagePools, pageTables;  // by pool; by virtual texture
+    std::vector<id<MTLTexture>> shinePools;  // by pool, the second texture; nil if it has none or there was no memory
+    std::vector<id<MTLTexture>> around;      // by Environment::around; nil likewise
     std::shared_ptr<PageFeedback> feedback;
     uint32_t frame = 0;
     size_t bytes = 0;  // of graphics memory
@@ -87,7 +89,7 @@ struct FrameStats {
     size_t poolBytes = 0;                      // of that, for pages
     size_t sprites = 0;
     size_t behindWalls = 0;                    // draws that were left out
-    bool glare = false, thrown = false;        // what the quality allows: see RenderQuality
+    bool glare = false, thrown = false, reflections = false;        // what the quality allows: see RenderQuality
 };
 
 class MetalRenderer {
@@ -166,6 +168,8 @@ private:
     // app went to the background meanwhile. Returns the error, or nil.
     NSError* runUpload(const std::function<void(id<MTLBlitCommandEncoder>)>& encode);
     id<MTLTexture> makePool(const rage::PagePool& pool);
+    id<MTLTexture> makeShinePool(const rage::PagePool& pool);
+    void uploadAround(GpuScene& scene);
     bool fillPools(GpuScene& scene);
     bool createPages(const rage::Scene& scene, GpuScene& g, std::string& error);
     // Call in this order, all with the same slot.
@@ -202,6 +206,8 @@ private:
     id<MTLDevice> device_;
     id<MTLCommandQueue> queue_, uploadQueue_;
     id<MTLRenderPipelineState> pipelines_[3][2][2];  // by AlphaMode, virtual texture, skin
+    id<MTLRenderPipelineState> reflectPipelines_[2];  // Opaque and Mask; nil: nothing reflects
+    id<MTLTexture> around_, aroundBefore_;            // what is reflected in this frame; nil: nothing
     id<MTLRenderPipelineState> softEdgePipeline_;    // Material::softEdge; nil: cut hard
     id<MTLRenderPipelineState> feedbackPipeline_, spritePipeline_, filterPipeline_, waterPipeline_, tintPipelines_[2];  // the last by skin
     id<MTLRenderPipelineState> fadePipelines_[2], glowPipelines_[2];  // for one pass, for two

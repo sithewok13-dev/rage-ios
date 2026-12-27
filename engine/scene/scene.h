@@ -148,6 +148,9 @@ struct Look {
     float glare = 0.3f;               // around what shines: engine/render/glare.h
     float glareOfParticles = 1;       // how much of the light of particles goes into it
     float blendTime = 2.2f;           // seconds, when coming in from another one
+    // What surfaces reflect: of Environment::around. While one look goes over to another there are two of them.
+    uint32_t around = kNone, aroundBefore = kNone;
+    float aroundShare = 1;            // of the first one
     Grading grading;
 };
 
@@ -297,7 +300,12 @@ struct VirtualTextureInfo {
     uint32_t mips = 1;        // levels in the texture that readPage returns; 2 give smooth transitions
     TextureFormat format = TextureFormat::RGBA8;
     bool srgb = true;
+    // With every page comes a second picture, kShinePart times narrower, its border too, with as many levels: how the surface
+    // reflects. Red and green: where it leans along u and v, blue: how sharp it reflects, alpha: how much.
+    bool shines = false;
+    TextureFormat shineFormat = TextureFormat::RGBA8;
 };
+constexpr uint32_t kShinePart = 4;
 
 class VirtualTextureSource {
 public:
@@ -306,6 +314,8 @@ public:
     // Fills `out` with a pageSize x pageSize texture as info() describes it. Returns false for a page
     // that does not exist; the coarser one is shown there. Called from worker threads, several at once.
     virtual bool readPage(uint32_t level, uint32_t x, uint32_t y, Texture& out) = 0;
+    // With the second picture, for sources that have one.
+    virtual bool readPage(uint32_t level, uint32_t x, uint32_t y, Texture& out, Texture&) { return readPage(level, x, y, out); }
 };
 
 // ---- Materials ------------------------------------------------------------------------------
@@ -341,6 +351,7 @@ struct Material {
     std::shared_ptr<const MaterialMotion> motion;  // of albedoTexture and baseColor; may be null
 
     uint32_t virtualTexture = kNone;  // index into Scene::virtualTextures; replaces albedoTexture
+    bool reflects = false;            // what is around it, as the second picture of the pages says: engine/render/shine.h
     Vec4 virtualRect{0, 0, 1, 1};     // mesh uv * zw + xy = position in the whole texture, clamped to 0..1
 
     // A water surface when above 0: the length of its longer ripples in world units. Its albedoTexture, if it has one,
@@ -368,6 +379,16 @@ struct LookArea {
     }
 };
 
+// What can be seen all around a place, for reflections: a cube of six pictures, +x -x +y -y +z -z, as graphics hardware
+// has them. Screen space, four bytes per texel. Each level is half as wide as the one before and more blurred.
+struct Surroundings {
+    std::string name;
+    uint32_t size = 0, mips = 0;
+    uint32_t first = 0;         // the level that the game would call this one
+    std::vector<uint8_t> rgba;  // level by level, six faces in each
+    size_t offset(uint32_t level, uint32_t face) const;
+};
+
 struct Environment {
     Vec3 skyColor{0.35f, 0.50f, 0.70f};      // linear, background
     // Light on what is not `unlit`, unless Scene::light says more. Factors on screen colours.
@@ -377,6 +398,7 @@ struct Environment {
     Vec3 ambientDown{0.46f, 0.44f, 0.41f};   // light on surfaces facing down
     Look look;                               // outside of all areas
     std::vector<LookArea> areas;             // the smallest one around the eye counts
+    std::vector<Surroundings> around;        // see Look::around
 };
 
 // Throws a picture on what stands in its box, on top of the baked light: engine/render/thrown.h.

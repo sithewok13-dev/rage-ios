@@ -1983,7 +1983,7 @@ static NSString* onePassVersion() {
         const bool warm = NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateSerious;
         if (_extras.add(float(_renderer->stats().gpuMs), _resolution.budget(), _settings.pictureScale() == 0 && _resolution.behind(), warm, dt)) {
             [self updateResolution];
-            runlog::line("Glare and lights on walls %s, heat %s, gpu %.1f ms", _extras.on() ? "allowed again" : "off to spare the device", heatName(), _renderer->stats().gpuMs);
+            runlog::line("Glare, reflections and lights on walls %s, heat %s, gpu %.1f ms", _extras.on() ? "allowed again" : "off to spare the device", heatName(), _renderer->stats().gpuMs);
         }
     }
     if (gpu && playing && !_loading && _settings.pictureScale() == 0 && _resolution.add(float(_renderer->stats().gpuMs), dt)) [self updateResolution];
@@ -2030,11 +2030,11 @@ static NSString* onePassVersion() {
     Vec3 f = _level && _level->play ? _level->play->game().playerFeet() : _camera.feet();
     const FrameTimes::Result cpu = _cpuTimes.take(), gpu = _renderer->takeGpuTimes(), walls = _renderer->takeWallTimes();
     const bool chosen = _settings.pictureScale() > 0;
-    runlog::line("%s: %.0f of %ld fps, worst frame %.0f ms, cpu %.1f to %.0f ms, gpu %.1f to %.0f ms, picture %.0f%%%s, effects %.0f%%%s, glare %s, lights on walls %s, heat %s, "
+    runlog::line("%s: %.0f of %ld fps, worst frame %.0f ms, cpu %.1f to %.0f ms, gpu %.1f to %.0f ms, picture %.0f%%%s, effects %.0f%%%s, glare %s, reflections %s, lights on walls %s, heat %s, "
                  "walls %s %.1f to %.0f ms in %zu of %.0f pictures, %zu draws left out, %zu draws, %zuk triangles, %zu sprites, pages %zu + %zu waiting, %zu MB used, %zu free, at %.0f %.0f %.0f",
                  _level ? _level->name.c_str() : "-", _logFrames / (now - _logTime), long(_view.preferredFramesPerSecond), _logWorst, cpu.mean, cpu.worst,
                  gpu.mean, gpu.worst, double([self pictureScale]) * 100, chosen ? " as set" : "", double(chosen ? 1 : _resolution.effectShare()) * 100,
-                 _settings.places ? "" : " without places", s.glare ? "on" : "off", s.thrown ? "on" : "off", heatName(),
+                 _settings.places ? "" : " without places", s.glare ? "on" : "off", s.reflections ? "on" : "off", s.thrown ? "on" : "off", heatName(),
                  _settings.walls == app::Walls::Automatic ? _walls.trying() ? "on trial" : _walls.on() ? "on" : "off" : _settings.walls == app::Walls::On ? "on as set" : "off as set",
                  walls.mean, walls.worst, walls.count, _logFrames, s.behindWalls, s.drawCalls, s.triangles / 1000, s.sprites, s.pagesLoaded, s.pagesWaiting, [Diagnostics bytesInUse] / kMegabyte, [Diagnostics bytesFree] / kMegabyte, double(f.x),
                  double(f.y), double(f.z));

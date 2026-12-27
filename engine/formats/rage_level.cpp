@@ -254,7 +254,8 @@ private:
             case MaterialKind::VmtrByPart: look.kind = SurfaceLook::Kind::ByPart; break;
             case MaterialKind::Unique: {
                 look.kind = SurfaceLook::Kind::Plain;
-                look.material = pageMaterial(decl.pageFile, true, state.alphaTest, state.alphaTest);
+                const std::string* stage = decl.program("stageprogram");
+                look.material = pageMaterial(decl.pageFile, true, state.alphaTest, state.alphaTest, false, stage && startsWith(*stage, "landuniquebump"));
                 if (look.material != kNone) break;
                 ++report_.missingTextures;
                 m.baseColor = {0.35f, 0.32f, 0.28f, 1};
@@ -349,7 +350,7 @@ private:
 
     // The material for everything that shows pages of one file in the same way, or kNone without the file.
     // Surfaces of the level (`baked`) are already lit.
-    uint32_t pageMaterial(const std::string& file, bool baked, bool masked, bool twoSided, bool glows = false) {
+    uint32_t pageMaterial(const std::string& file, bool baked, bool masked, bool twoSided, bool glows = false, bool reflects = false) {
         const auto source = std::make_tuple(file, baked, masked);
         auto known = sources_.find(source);
         if (known == sources_.end()) {
@@ -359,6 +360,7 @@ private:
             uint32_t index = kNone;
             if (pages->usable()) {
                 index = uint32_t(scene_.virtualTextures.size());
+                pageFiles_[index] = pages;
                 scene_.virtualTextures.push_back(std::move(pages));
             } else if (std::error_code ec; std::filesystem::file_size(game_.virtualTexturePath(file, ".pages"), ec) > kEmptyPageFile || ec) {
                 // Some levels come with an empty one, as their picture is in another; that is not missing.
@@ -369,7 +371,8 @@ private:
             known = sources_.emplace(source, index).first;
         }
         if (known->second == kNone) return kNone;
-        auto [it, fresh] = pageMaterials_.try_emplace(std::make_tuple(known->second, twoSided, glows));
+        if (reflects) pageFiles_[known->second]->setShines();
+        auto [it, fresh] = pageMaterials_.try_emplace(std::make_tuple(known->second, twoSided, glows, reflects));
         if (fresh) {
             Material m;
             m.name = file + (masked ? " masked" : "") + (twoSided ? " two-sided" : "") + (glows ? " added" : "");
@@ -377,7 +380,7 @@ private:
             m.alphaMode = glows ? AlphaMode::Blend : masked ? AlphaMode::Mask : AlphaMode::Opaque;
             m.glow = glows ? 1 : 0, m.glare = glows ? Glare::Light : Glare::None;
             m.twoSided = twoSided;
-            m.virtualTexture = known->second;
+            m.virtualTexture = known->second, m.reflects = reflects;
             it->second = addMaterial(m);
         }
         return it->second;
@@ -615,7 +618,8 @@ private:
     RageLevelReport& report_;
     RenderProgSet programs_;
     std::map<std::tuple<std::string, bool, bool>, uint32_t> sources_;     // to Scene::virtualTextures
-    std::map<std::tuple<uint32_t, bool, bool>, uint32_t> pageMaterials_;
+    std::map<std::tuple<uint32_t, bool, bool, bool>, uint32_t> pageMaterials_;
+    std::map<uint32_t, std::shared_ptr<PageFileSource>> pageFiles_;  // by virtual texture
     std::map<std::string, SurfaceLook> looks_;
     std::map<std::pair<std::string, int>, uint32_t> textures_;
     std::map<std::string, std::shared_ptr<const MotionTable>> tables_;

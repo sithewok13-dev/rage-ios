@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <map>
+
+#include "engine/formats/bimage.h"
 
 namespace rage {
 namespace {
@@ -37,7 +40,7 @@ Vec3 readRadius(const DeclNode* edit) {
 
 }  // namespace
 
-bool parseLook(std::string_view text, Look& look, std::vector<std::string>& parents, std::string& error) {
+bool parseLook(std::string_view text, Look& look, std::vector<std::string>& parents, std::string& error, std::string* around) {
     Decl decl;
     parents.clear();
     if (!decl.parse(std::string(text), error)) return false;
@@ -49,6 +52,7 @@ bool parseLook(std::string_view text, Look& look, std::vector<std::string>& pare
     if (!parms) return true;
     for (const DeclNode& p : parms->children) {
         const std::string key = lower(p.key());
+        if (key == "userenvmap" && around && p.tokens.size() > 1) *around = std::string(p.value());
         std::vector<float> v;
         numbers(p, v);
         if (v.empty()) continue;
@@ -77,7 +81,7 @@ bool parseLook(std::string_view text, Look& look, std::vector<std::string>& pare
 }
 
 namespace {
-bool loadLook(const GameData& game, const std::string& name, Look& look, int depth) {
+bool loadLook(const GameData& game, const std::string& name, Look& look, std::string* around, int depth) {
     std::vector<uint8_t> bytes;
     std::string error;
     const GameData::Hit hit = depth < 8 ? game.find("env", name) : GameData::Hit();
@@ -87,12 +91,12 @@ bool loadLook(const GameData& game, const std::string& name, Look& look, int dep
     Look own;
     if (!parseLook(text, own, parents, error)) return false;
     for (const std::string& p : parents)
-        if (lower(p) != lower(name)) loadLook(game, p, look, depth + 1);
-    return parseLook(text, look, parents, error);
+        if (lower(p) != lower(name)) loadLook(game, p, look, around, depth + 1);
+    return parseLook(text, look, parents, error, around);
 }
 }  // namespace
 
-bool loadLook(const GameData& game, const std::string& name, Look& look) { return loadLook(game, name, look, 0); }
+bool loadLook(const GameData& game, const std::string& name, Look& look, std::string* around) { return loadLook(game, name, look, around, 0); }
 
 void LevelMood::collect(const LevelEntity& e, const DeclNode* edit) {
     if (e.className == "idWorldspawn") {
@@ -144,11 +148,48 @@ void LevelMood::collect(const LevelEntity& e, const DeclNode* edit) {
     lampLayers.push_back(e.layers);
 }
 
+namespace {
+// Four levels of the surroundings are in use, and the finest of a large picture is left out: hardly anything is that smooth.
+bool loadSurroundings(const GameData& game, const std::string& name, Surroundings& out) {
+    constexpr uint32_t kSize = 64;
+    BImage image;
+    std::vector<uint8_t> bytes, px;
+    std::string error;
+    GameData::Hit hit = game.find("image", normalizeImageName(name));
+    if (!hit) hit = game.findFile(bimagePath(name));
+    if (!hit || !game.read(hit, bytes, error) || !parseBImage(std::move(bytes), image)) return false;
+    if (image.type != BImageType::Cube || image.width != image.height || !image.width || (image.width & (image.width - 1)) || image.width > 4096) return false;
+    out = Surroundings();
+    out.name = name;
+    while (image.width >> out.first > kSize && out.first + 1 < image.levelCount) ++out.first;
+    out.size = image.width >> out.first;
+    if (out.size > kSize) return false;
+    for (uint32_t l = out.first; l < std::min(image.levelCount, 4u) && image.width >> l; ++l) {
+        for (uint32_t face = 0; face < 6; ++face) {
+            const BImageLevel* from = image.find(l, face);
+            const size_t wide = image.width >> l;
+            if (!from || from->width != wide || from->height != wide || !decodeBImage(image, *from, px) || px.size() != wide * wide * 4) return false;
+            out.rgba.insert(out.rgba.end(), px.begin(), px.end());
+        }
+        ++out.mips;
+    }
+    return out.mips > 0;
+}
+}  // namespace
+
 void applyMood(const GameData& game, const std::string& map, const LevelMood& mood, const EntityFile& entities, const Aabb& playable, Scene& s) {
     Environment& env = s.environment;
+    env.around.clear();
+    std::map<std::string, uint32_t> known;
+    const bool reflects = std::any_of(s.materials.begin(), s.materials.end(), [](const Material& m) { return m.reflects; });
     auto look = [&](const std::string& name) {
         Look l;
-        if (name.empty() || !loadLook(game, name, l)) loadLook(game, "default", l);
+        std::string around;
+        if (name.empty() || !loadLook(game, name, l, &around)) loadLook(game, "default", l, &around);
+        if (!reflects || around.empty()) return l;
+        const auto [it, fresh] = known.try_emplace(around, kNone);
+        if (Surroundings all; fresh && loadSurroundings(game, around, all)) it->second = uint32_t(env.around.size()), env.around.push_back(std::move(all));
+        l.around = it->second;
         return l;
     };
     env.look = look(mood.look);

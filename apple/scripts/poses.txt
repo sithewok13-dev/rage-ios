@@ -6,3 +6,4 @@ yard 22,24,1.7 -60 0
 details 25,19.5,2.5 105 -12
 effects 2,5,1.65 0 0 effects
 glass 21,5,3.3 0 0 screen
+panel 9.5,7,1.9 80 0

@@ -48,9 +48,13 @@ public:
     ~PageFileSource() override;
     bool usable() const { return levels_ != 0; }
     VirtualTextureInfo info() const override;
-    bool readPage(uint32_t level, uint32_t x, uint32_t y, Texture& out) override;
+    bool readPage(uint32_t level, uint32_t x, uint32_t y, Texture& out) override { return read(level, x, y, out, nullptr); }
+    bool readPage(uint32_t level, uint32_t x, uint32_t y, Texture& out, Texture& shine) override { return read(level, x, y, out, &shine); }
+    // Some surface reflects: the pages come with what is needed for that. Before anything asks for info().
+    void setShines() { shines_ = true; }
 
 private:
+    bool read(uint32_t level, uint32_t x, uint32_t y, Texture& out, Texture* shine);
     struct Handle {
         std::unique_ptr<VtFile> file;
         size_t uses = 0;
@@ -58,6 +62,7 @@ private:
     std::string path_;
     Options options_;
     uint32_t levels_ = 0;
+    bool shines_ = false;
     std::mutex mutex_;
     std::vector<Handle> idle_;  // open files; each is used by one thread at a time
 };

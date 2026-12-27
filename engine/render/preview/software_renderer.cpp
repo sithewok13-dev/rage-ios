@@ -9,6 +9,7 @@
 #include "engine/render/effects.h"
 #include "engine/render/glare.h"
 #include "engine/render/screen.h"
+#include "engine/render/shine.h"
 #include "engine/render/thrown.h"
 #include "engine/scene/light_field.h"
 
@@ -208,8 +209,8 @@ void finishScreen(Image& image, const Scene& s, const ScreenEffects& e, unsigned
 // Pages are decoded when they are first looked at.
 struct SoftwarePages::Tile {
     std::once_flag once;
-    Texture packed;
-    DecodedTexture decoded;
+    Texture packed, packedShine;
+    DecodedTexture decoded, shine;
 };
 struct SoftwarePages::Wishes {  // one flag per page table entry, by texture and level
     std::vector<std::vector<std::vector<std::atomic<bool>>>> flags;
@@ -239,6 +240,7 @@ void SoftwarePages::update(const PageStreamer::View& view, const std::vector<Pag
             auto tile = std::make_unique<Tile>();
             tile->packed = std::move(u.tile);
             tile->packed.srgb = streamer_.pools()[u.pool].srgb;
+            tile->packedShine = std::move(u.shine), tile->packedShine.srgb = false;
             tiles_[u.pool][size_t(u.layer) * side * side + u.y * side + u.x] = std::move(tile);
         }
         if (most == SIZE_MAX) continue;
@@ -267,7 +269,7 @@ PageStreamer::View streamingView(const RenderParams& p) {
 }
 
 // Same steps as sampleVirtual() in Shaders.metal.
-Vec4 SoftwarePages::sample(const Material& m, Vec2 uv, Vec2 dx, Vec2 dy) const {
+Vec4 SoftwarePages::sample(const Material& m, Vec2 uv, Vec2 dx, Vec2 dy, Vec4* shine) const {
     const VirtualTextureInfo& info = streamer_.info(m.virtualTexture);
     const PagePool& pool = streamer_.pools()[streamer_.poolOf(m.virtualTexture)];
     const float payload = float(info.pageSize - 2 * info.border);
@@ -288,13 +290,15 @@ Vec4 SoftwarePages::sample(const Material& m, Vec2 uv, Vec2 dx, Vec2 dy) const {
     const PageEntry e = PageEntry::unpack(entry);
     wide = info.widthPages >> e.level;
     Tile& tile = *tiles_[streamer_.poolOf(m.virtualTexture)][size_t(e.layer) * pool.tilesPerSide * pool.tilesPerSide + e.y * pool.tilesPerSide + e.x];
-    std::call_once(tile.once, [&] { tile.decoded = decode(tile.packed), tile.packed = Texture(); });
+    std::call_once(tile.once, [&] { tile.decoded = decode(tile.packed), tile.packed = Texture();
+                                   if (!tile.packedShine.data.empty()) tile.shine = decode(tile.packedShine), tile.packedShine = Texture(); });
     const float px = float(info.pageSize), down = 1 / float(1u << e.level);
     const Vec2 at = {(float(info.border) + (uv.x * float(wide) - float(pageOf(uv.x, wide))) * payload) / px,
                      (float(info.border) + (uv.y * float(wide) - float(pageOf(uv.y, wide))) * payload) / px};
     const float inTile = clampf(0.5f * std::log2(std::max(width2, 1e-12f)) - float(e.level), 0, float(info.mips - 1));
     // Up to four samples along the longer side of the footprint, as the GPU's anisotropic filter does.
     const int n = int(clampf(std::ceil(std::sqrt(dot2(major) / std::max(width2, 1e-12f)) - 0.01f), 1, 4));
+    if (shine && !tile.shine.levels.empty()) *shine = rage::sample(tile.shine, clampf(at.x, 0, 0.9999f), clampf(at.y, 0, 0.9999f), clampf(0.5f * std::log2(std::max(width2, 1e-12f)) - float(e.level) - std::log2(float(kShinePart)), 0, float(info.mips - 1)));
     Vec4 sum;
     for (int i = 0; i < n; ++i) {
         const Vec2 q = at + major * (((float(i) + 0.5f) / float(n) - 0.5f) * down / px);
@@ -646,9 +650,21 @@ Image renderSoftware(const Scene& s, const RenderParams& p, RenderStats* stats, 
                         auto slope = [&](const Plane& u, float value, bool down) {
                             return float(((down ? u.dy : u.dx) - value * (down ? t.invW.dy : t.invW.dx)) * w);
                         };
-                        Vec4 q = pages->sample(mat, {a[0], a[1]}, {slope(t.attr[0], a[0], false), slope(t.attr[1], a[1], false)},
-                                               {slope(t.attr[0], a[0], true), slope(t.attr[1], a[1], true)});
+                        const Vec2 dx{slope(t.attr[0], a[0], false), slope(t.attr[1], a[1], false)}, dy{slope(t.attr[0], a[0], true), slope(t.attr[1], a[1], true)};
+                        const bool reflects = mat.reflects && shaded && p.quality.reflections;
+                        Vec4 how{0.5f, 0.5f, 0, 0};
+                        Vec4 q = pages->sample(mat, {a[0], a[1]}, dx, dy, reflects ? &how : nullptr);
                         c = {c.x * q.x, c.y * q.y, c.z * q.z, c.w * q.w};
+                        if (reflects && how.w > 0) {
+                            const Vec3 ray = right * (float(px / W) * 2 - 1) + up * (1 - float(py / H) * 2) - back;
+                            const Vec3 toRight = ray * float(-t.invW.dx * w * w) + right * float(2 * w / W), below = ray * float(-t.invW.dy * w * w) - up * float(2 * w / H);
+                            const Vec3 facing = normalize(Vec3{a[6], a[7], a[8]}) * t.flip;
+                            Vec3 u, v;
+                            if (alongTexture(facing, toRight, below, dx, dy, u, v)) {
+                                const Vec3 more = reflection(env, look, how, ray, facing, u, v);
+                                c.x += more.x, c.y += more.y, c.z += more.z;
+                            }
+                        }
                     } else if (tex) {
                         const auto& top = tex->levels[0];
                         double dudx = (t.attr[0].dx - a[0] * t.invW.dx) * w * top.w;
