@@ -192,7 +192,7 @@ void onSignal(int s, siginfo_t* info, void* context) {
             } catch (const std::exception& x) {
                 why = x.what();
             } catch (...) {
-                why = "of unknown type";
+                if (!options_.other || !options_.other()) why = "of unknown type";
             }
         }
         if (state_ && !state_->exception) exception("C++ exception", why);
