@@ -137,7 +137,7 @@ std::vector<Game::OpenJob> Game::openJobs() const {
     for (const auto& [job, state] : jobs.states()) {
         if (state != JobState::Accepted && state != JobState::ReadyToTurnIn) continue;
         std::string title = assets_.strings.get(jobs.jobName(job));
-        if (!title.empty()) all.push_back({std::move(title), assets_.strings.get(jobs.jobSummary(job)), state == JobState::ReadyToTurnIn});
+        if (!title.empty()) all.push_back({std::move(title), assets_.strings.get(jobs.jobSummary(job)), state == JobState::ReadyToTurnIn, job, options_.story && options_.story->canFollow(job)});
     }
     return all;
 }

@@ -31,7 +31,7 @@ const Field* itemDecl(DeclLibrary& decls, const std::string& name) {
     return nullptr;
 }
 
-const char* const kVisit = "visit";  // among the extras
+const char* const kVisit = "visit", *const kFollowed = "followed";  // among the extras
 
 int countOf(const Field& f) { return int(clampf(float(f.number("count", 1)), 0, 1e6f)); }
 
@@ -596,6 +596,26 @@ bool Story::onlyHere(const World& world, const std::string& job) {
     return about.size() == 1 && levelOf(about[0]) == lowerName(world.map());
 }
 
+std::string Story::noteOf(const std::string& job) const {
+    const JobState s = jobs_.state(job);
+    std::string newest;
+    if (job.empty() || (s != JobState::Accepted && s != JobState::ReadyToTurnIn)) return newest;
+    for (const std::string& n : jobs_.notes())
+        if (const Field* d = decls_.find("jobnotes", n); d && sameName(d->text("edit.jobDeclReference"), job)) newest = n;
+    return newest;
+}
+
+void Story::follow(const std::string& job) {
+    if (job.empty()) extras_.erase(kFollowed);
+    else extras_[kFollowed].assign(job.begin(), job.end());
+}
+
+std::string Story::followed() const {
+    const auto it = extras_.find(kFollowed);
+    const std::string job = it == extras_.end() ? "" : std::string(it->second.begin(), it->second.end());
+    return canFollow(job) ? job : "";
+}
+
 Objective Story::objective(World& world) {
     Objective o;
     const auto there = [&](const Entity* e) { return placeIs(world, e, o); };
@@ -755,6 +775,7 @@ Objective Story::objective(World& world) {
         return false;
     };
     if (!aside.empty() && here(aside) && !here(newest)) newest = aside;
+    if (const std::string picked = noteOf(followed()); !picked.empty()) newest = picked;
     if (newest.empty()) {
         if (background(true) || quietly(true)) return o;
         // Else somebody may have a job that the rest of the story waits for.
@@ -779,6 +800,17 @@ Objective Story::objective(World& world) {
                 for (const std::string& name : scene->waiting())
                     if (const Entity* who = world.find(name); who && isFriendly(*who) && who->present() && !(who->actor && who->actor->dead) && !who->fields.text("npcName").empty())
                         return o.personKey = who->fields.text("npcName"), there(who), o;
+        // Or the main story goes on by itself once he has come to some place: whoever has just arrived in the second town
+        // has only been told to go there, and stands at the far end of a corridor.
+        for (const auto& [name, state] : jobs_.states()) {
+            const Field* job = state == JobState::Accepted ? decls_.find("job", name) : nullptr;
+            if (!job || job->text("edit.jobType") != "JOBTYPE_REQUIRED") continue;
+            const Entity* at = world.find(placeOf(world, name));
+            if (!at || !at->present()) continue;
+            for (const Field* c : job->list("edit.completion"))
+                if (o.noteKey.empty()) o.noteKey = c->text("triggerMessage");
+            return o.job = name, there(at), o;
+        }
         if (aside.empty()) return o;
         newest = aside;
     }
