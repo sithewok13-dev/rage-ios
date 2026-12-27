@@ -6,6 +6,7 @@
 
 #include "engine/render/draw_list.h"
 #include "engine/render/look.h"
+#include "engine/render/occlusion.h"
 #include "engine/render/page_streamer.h"
 
 namespace rage {
@@ -30,6 +31,7 @@ struct RenderParams {
     unsigned threads = 0;  // 0: one per core
     const DynamicFrame* dynamic = nullptr;
     float minSize = kMinDrawSize;
+    Occluders* walls = nullptr;  // built for the scene; null: what they hide is drawn too
     float time = 0;  // seconds, for water
     const Look* look = nullptr;  // null: the one of the place where the eye is
     RenderQuality quality;
@@ -59,6 +61,7 @@ struct RenderStats {
     size_t drawsVisible = 0, drawsTotal = 0, trianglesDrawn = 0;
     size_t drawCalls = 0, trianglesSubmitted = 0;  // as the app counts them, with instancing
     size_t sprites = 0;
+    double wallsMs = 0;  // for RenderParams::walls
     float covered = 0, blended = 0;  // pixels shaded that hide or that blend with what is behind, in pictures full
 };
 

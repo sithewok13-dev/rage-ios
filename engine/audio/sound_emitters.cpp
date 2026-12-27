@@ -90,6 +90,7 @@ void SoundEmitters::play(Emitter& e) {
             ? e.sound
             : e.recordings[e.picker.pick(e.recordings.size(), e.parms.has(SoundParms::Sequential), sounds_.random())];
     e.handle = sounds_.play(name, o);
+    if (e.faded != 0) sounds_.fade(e.handle, e.faded, 0);
 }
 
 SoundEmitters::Emitter* SoundEmitters::find(std::string_view entity) {
@@ -112,6 +113,27 @@ SoundHandle SoundEmitters::say(std::string_view entity, const std::string& sound
     o.parms = &e->parms;
     sounds_.stop(e->handle);
     return e->handle = sounds_.play(sound, o);
+}
+
+void SoundEmitters::on(std::string_view entity, const std::string& sound) {
+    Emitter* e = find(entity);
+    if (!e) return;
+    e->faded = 0;
+    if (sound != e->sound) {
+        e->running = false;
+        say(entity, sound);
+    } else {
+        sounds_.stop(e->handle);
+        e->handle = 0;
+        trigger(entity);
+    }
+}
+
+void SoundEmitters::fade(std::string_view entity, float db, float seconds) {
+    Emitter* e = find(entity);
+    if (!e || !std::isfinite(db)) return;
+    e->faded = db;
+    sounds_.fade(e->handle, db, seconds);
 }
 
 bool SoundEmitters::stop(std::string_view entity, float fade) {

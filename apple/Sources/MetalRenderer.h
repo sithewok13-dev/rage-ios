@@ -14,6 +14,7 @@
 #include "ShaderTypes.h"
 #include "engine/render/draw_list.h"
 #include "engine/render/effects.h"
+#include "engine/render/occlusion.h"
 #include "engine/render/frame_times.h"
 #include "engine/render/look.h"
 #include "engine/render/page_streamer.h"
@@ -60,6 +61,7 @@ struct GpuScene {
     rage::Environment environment;
     std::shared_ptr<const rage::LightField> light;
     rage::DynamicDraws dynamic;
+    rage::Occluders walls;
     rage::LookBlend look;
 
     // Virtual textures. Null without any. Used on the main thread once upload() is done.
@@ -81,6 +83,7 @@ struct FrameStats {
     size_t sceneBytes = 0;                     // graphics memory of the scene
     size_t poolBytes = 0;                      // of that, for pages
     size_t sprites = 0;
+    size_t behindWalls = 0;                    // draws that were left out
 };
 
 class MetalRenderer {
@@ -104,6 +107,9 @@ public:
     // Main thread; from the next frame on. Without `two` it is one pass again, unless that has failed.
     // Of all frames since the last call.
     rage::FrameTimes::Result takeGpuTimes() { return shared_->gpuTimes.take(); }
+    // The processor's time for finding what walls hide, of the frames where that was done.
+    rage::FrameTimes::Result takeWallTimes() { return wallTimes_.take(); }
+    void skipBehindWalls(bool skip) { skipBehindWalls_ = skip; }
     // How long the last draw() waited for the GPU and the display.
     double waitedMs() const { return waitedMs_; }
     void useTwoPasses(bool two) { twoPasses_ = two || !onePassFailure_.empty(); }
@@ -233,4 +239,6 @@ private:
     };
     std::shared_ptr<Shared> shared_ = std::make_shared<Shared>();
     double waitedMs_ = 0;
+    rage::FrameTimes wallTimes_;
+    bool skipBehindWalls_ = true;
 };

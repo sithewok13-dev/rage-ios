@@ -33,6 +33,7 @@
 #include "engine/render/effects.h"
 #include "engine/render/frame_times.h"
 #include "engine/render/resolution_scaler.h"
+#include "engine/render/wall_switch.h"
 #include "engine/render/run_log.h"
 #include "engine/render/screen.h"
 #include "engine/scene/level_provider.h"
@@ -147,6 +148,7 @@ UIImage* imageOf(const app::AreaMap& map) {
     double _worstMs, _worstShown;  // longest time between two frames of late
     double _time;                  // seconds of drawing, for what moves by itself
     ResolutionScaler _resolution;
+    WallSwitch _walls;
     CFTimeInterval _poolTime, _logTime;
     double _logWorst, _logFrames;
     FrameTimes _cpuTimes;  // without waiting for the GPU and the display
@@ -480,6 +482,7 @@ static const char* heatName() {
     if (_view.preferredFramesPerSecond == rate) return;
     _view.preferredFramesPerSecond = rate;
     _resolution.setBudget(1000.0f / float(rate));
+    _walls.setBudget(1000.0f / float(rate));
     _resolution.reset();
 }
 
@@ -1867,10 +1870,12 @@ static NSString* onePassVersion() {
     std::shared_ptr<GpuScene> gpu = _level ? _level->gpu : nullptr;
     if (gpu && playing && !_loading && _settings.pictureScale() == 0 && _resolution.add(float(_renderer->stats().gpuMs), dt)) [self updateResolution];
     [self watchOnePass:gpu != nullptr];
+    _renderer->skipBehindWalls(_settings.walls == app::Walls::Automatic ? _walls.on() : _settings.walls == app::Walls::On);
     _renderer->draw(view, gpu, cam, moving);
     double cpu = (CACurrentMediaTime() - now) * 1000;
     _cpuMs += (cpu - _cpuMs) * 0.05;
     if (playing) _cpuTimes.add(cpu - _renderer->waitedMs());
+    if (playing && gpu && !_loading) _walls.add(float(cpu - _renderer->waitedMs()), float(_renderer->stats().gpuMs), dt);
     ++_frames;
     ++_hudFrames;
 
@@ -1895,7 +1900,7 @@ static NSString* onePassVersion() {
 
 - (void)startLogLine:(CFTimeInterval)now {
     _logTime = now, _logWorst = _logFrames = 0;
-    _cpuTimes.take(), _renderer->takeGpuTimes();
+    _cpuTimes.take(), _renderer->takeGpuTimes(), _renderer->takeWallTimes();
 }
 
 // Now and then a line about how it runs.
@@ -1905,13 +1910,15 @@ static NSString* onePassVersion() {
     if (now - _logTime < kLogEvery) return;
     const FrameStats& s = _renderer->stats();
     Vec3 f = _level && _level->play ? _level->play->game().playerFeet() : _camera.feet();
-    const FrameTimes::Result cpu = _cpuTimes.take(), gpu = _renderer->takeGpuTimes();
+    const FrameTimes::Result cpu = _cpuTimes.take(), gpu = _renderer->takeGpuTimes(), walls = _renderer->takeWallTimes();
     const bool chosen = _settings.pictureScale() > 0;
     runlog::line("%s: %.0f of %ld fps, worst frame %.0f ms, cpu %.1f to %.0f ms, gpu %.1f to %.0f ms, picture %.0f%%%s, effects %.0f%%%s, heat %s, "
-                 "%zu draws, %zuk triangles, %zu sprites, pages %zu + %zu waiting, %zu MB used, %zu free, at %.0f %.0f %.0f",
+                 "walls %s %.1f to %.0f ms in %zu of %.0f pictures, %zu draws left out, %zu draws, %zuk triangles, %zu sprites, pages %zu + %zu waiting, %zu MB used, %zu free, at %.0f %.0f %.0f",
                  _level ? _level->name.c_str() : "-", _logFrames / (now - _logTime), long(_view.preferredFramesPerSecond), _logWorst, cpu.mean, cpu.worst,
                  gpu.mean, gpu.worst, double([self pictureScale]) * 100, chosen ? " as set" : "", double(chosen ? 1 : _resolution.effectShare()) * 100,
-                 _settings.places ? "" : " without places", heatName(), s.drawCalls, s.triangles / 1000, s.sprites, s.pagesLoaded, s.pagesWaiting, [Diagnostics bytesInUse] / kMegabyte, [Diagnostics bytesFree] / kMegabyte, double(f.x),
+                 _settings.places ? "" : " without places", heatName(),
+                 _settings.walls == app::Walls::Automatic ? _walls.trying() ? "on trial" : _walls.on() ? "on" : "off" : _settings.walls == app::Walls::On ? "on as set" : "off as set",
+                 walls.mean, walls.worst, walls.count, _logFrames, s.behindWalls, s.drawCalls, s.triangles / 1000, s.sprites, s.pagesLoaded, s.pagesWaiting, [Diagnostics bytesInUse] / kMegabyte, [Diagnostics bytesFree] / kMegabyte, double(f.x),
                  double(f.y), double(f.z));
     _logTime = now, _logWorst = _logFrames = 0;
 }

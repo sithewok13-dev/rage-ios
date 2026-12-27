@@ -74,6 +74,9 @@ public:
 
     void stop(SoundHandle sound, float fade = 0.05f);
     void stopOwner(uint64_t owner, std::string_view channel = {}, float fade = 0.05f);  // no channel: all
+    // Of all it plays. `db` is added to the volume that each has by itself.
+    void fadeOwner(uint64_t owner, std::string_view channel, float db, float seconds);
+    void moveOwner(uint64_t owner, Vec3 position);
     void stopLoops(uint64_t owner, float fade = 0.05f);
     void stopAll(float fade = 0.05f);
     bool playing(SoundHandle sound) const { return byHandle_.count(sound) != 0; }
@@ -113,6 +116,7 @@ public:
         double seconds = 0;           // it was heard
         double crowded = 0;           // seconds without a voice, because louder ones had them all
         float loudest = -100;         // dB: of the recording at the ear, where 0 is a square wave as loud as can be
+        float nearest = 1000;         // how near the ear came to it, where 1 is as far as it reaches
     };
     void setReport(std::map<std::string, Fate>* report) { report_ = report; }
 
@@ -120,6 +124,7 @@ public:
         int active = 0, audible = 0, mixed = 0;
     };
     Stats stats() const { return stats_; }
+    std::vector<std::pair<std::string, Vec3>> loops() const;  // that are at some place, heard or not
     SoundRandom& random() { return random_; }
     SoundLibrary& library() { return library_; }
 
@@ -150,6 +155,7 @@ private:
     Instance* get(SoundHandle sound);
     float distanceGain(const Instance& s, float distance) const;
     float levelOf(const Instance& s) const;
+    float nearness(const SoundParms& parms, bool positioned, Vec3 at) const;  // see Fate
     float sendOf(const Instance& s) const;
     VoiceParams voiceParams(const Instance& s) const;
     void dropVoice(Instance& s, float fade);

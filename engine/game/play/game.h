@@ -81,7 +81,8 @@ struct GameOptions {
 };
 
 struct SoundCue {
-    enum class Kind : uint8_t { Play, Stop, StopLoops, Voice, Speech, EmitterStart, EmitterStop, Announce };
+    enum class Kind : uint8_t { Play, Stop, StopLoops, Voice, Speech, EmitterStart, EmitterStop, Announce,
+                                Speaker, Fade, Move };  // on: the loudspeaker `channel`; the others: of `owner`, and the loudspeaker `sound`
     Kind kind = Kind::Play;
     std::string sound;        // a sound decl; for Voice a voiceover decl; for Speech a recording, or empty to be
                               // quiet; for emitters the entity's name; for Announce a sound, recording or voiceover
@@ -90,7 +91,8 @@ struct SoundCue {
     uint64_t owner = 0;       // stopping goes by owner and channel
     std::string channel;      // for Announce the entity of the loudspeaker
     bool loop = false;
-    float volumeDb = 0;
+    float volumeDb = 0;            // for Fade what is added from now on, within `seconds`
+    float seconds = 0;
     EntityId follows = kNoEntity;  // one of otherCars() that it goes along with
 };
 

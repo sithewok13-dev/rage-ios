@@ -143,6 +143,17 @@ bool SoundSystem::chooseSample(Instance& s) {
     return s.sample != nullptr;
 }
 
+std::vector<std::pair<std::string, Vec3>> SoundSystem::loops() const {
+    std::vector<std::pair<std::string, Vec3>> all;
+    for (const auto& s : sounds_)
+        if (s->looping && !s->global && !s->ended && !s->stopping) all.push_back({s->decl->name, s->position});
+    return all;
+}
+
+float SoundSystem::nearness(const SoundParms& p, bool positioned, Vec3 at) const {
+    return !positioned || p.has(SoundParms::Global) ? 0 : length(at - listener_.position) / std::max(p.maxDistance, 1.0f);
+}
+
 SoundHandle SoundSystem::play(std::string_view name, const PlayOptions& o) {
     std::shared_ptr<const SoundDecl> decl = library_.find(name);
     Fate* const fate = report_ ? &(*report_)[decl ? decl->name : std::string(name)] : nullptr;
@@ -152,7 +163,10 @@ SoundHandle SoundSystem::play(std::string_view name, const PlayOptions& o) {
         if (fate) ++fate->refused;
         return 0;
     }
-    if (fate) fate->group = (o.parms ? *o.parms : decl->parms).group;
+    if (fate) {
+        const SoundParms& p = o.parms ? *o.parms : decl->parms;
+        fate->group = p.group, fate->nearest = std::min(fate->nearest, nearness(p, o.positioned, o.position));
+    }
 
     auto s = std::make_unique<Instance>();
     s->decl = decl;
@@ -233,6 +247,16 @@ void SoundSystem::stopOwner(uint64_t owner, std::string_view channel, float fade
             stop(sounds_[i]->handle, fade);
 }
 
+void SoundSystem::fadeOwner(uint64_t owner, std::string_view channel, float db, float seconds) {
+    for (const auto& s : sounds_)
+        if (s->owner == owner && !s->stopping && (channel.empty() || s->channel == channel)) fade(s->handle, db, seconds);
+}
+
+void SoundSystem::moveOwner(uint64_t owner, Vec3 position) {
+    for (const auto& s : sounds_)
+        if (s->owner == owner && s->positioned) setPosition(s->handle, position);
+}
+
 void SoundSystem::stopLoops(uint64_t owner, float fade) {
     for (size_t i = 0; i < sounds_.size(); ++i)
         if (sounds_[i]->owner == owner && sounds_[i]->looping) stop(sounds_[i]->handle, fade);
@@ -253,7 +277,7 @@ void SoundSystem::setSpeed(SoundHandle sound, float speed) {
 void SoundSystem::fade(SoundHandle sound, float db, float seconds) {
     Instance* s = get(sound);
     if (!s) return;
-    s->fadeTarget = clampf(db, kSilenceDb, 24);
+    s->fadeTarget = clampf(db, kSilenceDb, std::max(24.0f, 6 - s->volumeDb));  // some are silent by themselves, and are only heard with that
     if (seconds > 0)
         s->fadeRate = std::fabs(s->fadeTarget - s->fadeDb) / seconds;
     else
@@ -344,6 +368,10 @@ void SoundSystem::update(float seconds) {
         }
         if (s.ended) continue;
         s.level = levelOf(s);
+        if (report_) {
+            float& nearest = (*report_)[s.decl->name].nearest;
+            nearest = std::min(nearest, nearness(s.parms, s.positioned, s.position));
+        }
         if (!s.sample) {
             if (s.level <= kInaudible) continue;
             chooseSample(s);

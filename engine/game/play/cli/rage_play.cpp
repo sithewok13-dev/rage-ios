@@ -54,6 +54,8 @@ const char* kUsage =
     "  --piles        print what is in use before each level is left; see memory\n"
     "  --log          print what happens in the level\n"
     "  --memory MB    to load the picture into, as on a phone (default: no limit)\n"
+    "  --walls HOW    what is hidden behind walls: on (left out, as in the app), off (drawn all the same), or check: both,\n"
+    "                 and how many pixels differ\n"
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
     "  --sounds FILE  a table of all sounds that were asked for: how often, whether they exist, how long and how loud they were\n"
@@ -107,6 +109,8 @@ const char* kUsage =
     "  break ENTITY [SECONDS]      the bot looks for a place from where it can shoot a gas bottle, and does\n"
     "  foe [SECONDS]               the bot fights the great enemy whose health is shown\n"
     "  snipe [SECONDS]             the bot stays where it is and shoots at every enemy in sight, however far\n"
+    "  listen                      with --sounds: puts the ear, and nothing else, at everything that sounds on and on, and names\n"
+    "                 what is not to be heard even there\n"
     "  shot NAME                   save NAME.png\n"
     "  shotof ENTITY NAME [ANGLE DISTANCE]   the same, of somebody; degrees from its front\n"
     "  sweep NAME [EVERY [FIRST COUNT]]   pictures from all over the floor and roads, one place each EVERY units, as NAME_0001_a.png\n"
@@ -261,6 +265,7 @@ public:
     uint32_t width = 960, height = 540;
     GameOptions options;
     float filmEvery = 0, echo = 1;
+    bool hideBehindWalls = true, checkWalls = false;
     RenderQuality quality;
     size_t memory = 0;  // see LoadOptions::memoryBudget
 
@@ -322,6 +327,11 @@ public:
             if (!validate(scene, &error)) return false;
             for (const std::string& f : scene.missingFiles) std::printf("missing: %s\n", f.c_str());
             pages = std::make_unique<SoftwarePages>(scene, 2);
+            DrawList draws;
+            draws.build(scene);
+            const auto w = now();
+            walls.build(scene, draws);
+            if (log) std::printf("walls: %zu triangles, %zu KB, %.0f ms\n", walls.triangles(), walls.bytes() >> 10, std::chrono::duration<double>(now() - w).count() * 1000);
         }
         const auto t2 = now();
         if (!startGame(error)) return false;
@@ -399,6 +409,33 @@ public:
 
     int still = 0;  // steps since its clock last went on
     double trail = 0, trailed = 0;  // seconds between two lines that say where he is; 0: none
+    void listen() {
+        if (!sound) return;
+        SoundSystem& system = sound->system();
+        const SoundListener ear = system.listener();
+        std::map<std::string, int> places;
+        std::set<std::string> silent;
+        std::vector<float> left(800), right(800);
+        for (const auto& [name, at] : system.loops()) {
+            ++places[name];
+            std::map<std::string, SoundSystem::Fate> here;
+            system.setReport(&here);
+            system.setListener(at, 0, 0);
+            // The recordings are read on the side.
+            for (int i = 0; i < 400 && here[name].seconds < 0.5; ++i) {
+                system.update(1.0f / kTicksPerSecond);
+                sound->mixer().render(left.data(), right.data(), 800);
+                if (here[name].seconds == 0) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+            const SoundSystem::Fate& f = here[name];
+            std::printf("listen: %s at %.0f %.0f %.0f: %.0f dB%s\n", name.c_str(), double(at.x), double(at.y), double(at.z), double(f.loudest), f.broken ? ", cannot be read" : f.seconds == 0 ? f.crowded > 0 ? ", others are louder" : ", not heard" : "");
+            if (f.seconds == 0) silent.insert(name);
+        }
+        std::printf("listen: %zu sounds go on and on; of these not heard: %zu\n", places.size(), silent.size());
+        system.setListener(ear);
+        system.setReport(table.empty() ? nullptr : &fates[assets.map]);
+    }
+
     void step(GameInput in) {
         getUp(in);
         if (trail > 0 && std::fabs(game->seconds() - trailed) >= trail) {
@@ -466,7 +503,17 @@ public:
         for (int i = 0; i < 4; ++i) pages->update(view, moving);
         p.quality = quality;
         RenderStats r;
+        if (hideBehindWalls) p.walls = &walls, walls.wake();
         Image image = renderSoftware(scene, p, &r, pages.get());
+        if (checkWalls) {
+            p.walls = nullptr;
+            RenderStats all;
+            const Image whole = renderSoftware(scene, p, &all, pages.get());
+            size_t differ = 0;
+            for (size_t i = 0; i < whole.rgba.size(); i += 4) differ += !std::equal(&whole.rgba[i], &whole.rgba[i] + 4, &image.rgba[i]);
+            std::printf("%8.2f  %s behind walls: draws %zu to %zu, triangles %zu to %zu, %zu pixels differ; %.2f ms\n", game->seconds(), name.c_str(), all.drawCalls, r.drawCalls, all.trianglesSubmitted, r.trianglesSubmitted, differ, r.wallsMs);
+            if (differ) writePng(out + "/" + name + "_whole.png", whole);
+        }
         if (log) std::printf("%8.2f  %s: %zu draws, %zu triangles, %zu sprites, shaded %.2f pictures full and %.2f blended\n", game->seconds(), name.c_str(), r.drawCalls, r.trianglesSubmitted, r.sprites, double(r.covered), double(r.blended));
         const float fade = game->hud().fade;
         if (fade > 0)
@@ -516,10 +563,10 @@ public:
         if (!table.empty()) {
             std::ofstream f(table);
             const char* const groups[] = {"effects", "ambient", "music", "voice", "interface"};
-            f << "level\tsound\tgroup\tasked\tunknown\tbroken\tfar\trefused\tseconds\tcrowded\tloudest\n";
+            f << "level\tsound\tgroup\tasked\tunknown\tbroken\tfar\trefused\tseconds\tcrowded\tloudest\tnearest\n";
             for (const auto& [level, all] : fates)
                 for (const auto& [name, t] : all)
-                    f << level << '\t' << name << '\t' << groups[size_t(t.group)] << '\t' << t.asked << '\t' << t.unknown << '\t' << t.broken << '\t' << t.far << '\t' << t.refused << '\t' << t.seconds << '\t' << t.crowded << '\t' << t.loudest << '\n';
+                    f << level << '\t' << name << '\t' << groups[size_t(t.group)] << '\t' << t.asked << '\t' << t.unknown << '\t' << t.broken << '\t' << t.far << '\t' << t.refused << '\t' << t.seconds << '\t' << t.crowded << '\t' << t.loudest << '\t' << t.nearest << '\n';
         }
         if (wav.empty()) return;
         std::ofstream f(wav, std::ios::binary);
@@ -549,6 +596,7 @@ private:
 
     Scene scene;
     std::unique_ptr<SoftwarePages> pages;
+    Occluders walls;
     std::unique_ptr<GameSound> sound;
     EntityId room = kNoEntity;  // whose echo is heard
     std::vector<float> samples;
@@ -673,6 +721,10 @@ int main(int argc, char** argv) {
         else if (o == "--files") s.files = true;
         else if (o == "--able" || o == "--careful") s.able = true;
         else if (o == "--watch") s.watch = true;
+        else if (o == "--walls") {
+            const std::string how = next();
+            s.hideBehindWalls = how != "off", s.checkWalls = how == "check";
+        }
         else if (o == "--memory") s.memory = size_t(std::atoi(next())) << 20;
         else if (o == "--film") s.filmEvery = float(std::atof(next()));
         else if (o == "--effects") {
@@ -1502,6 +1554,8 @@ int main(int argc, char** argv) {
                 s.step(b ? s.bot->toward(b->feet()) : s.bot->stay());
             }
             if (!s.game->screen()) fail("round: not over");
+        } else if (c == "listen") {
+            s.listen();
         } else if (c == "foe") {
             const double end = s.game->seconds() + double(number(60));
             for (HudState h = s.game->hud(); !h.foe.empty() && s.game->seconds() < end; h = s.game->hud()) s.step(s.bot->foe(h));
