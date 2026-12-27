@@ -1,5 +1,5 @@
 // The soldier of the Authority behind an energy shield. He walks up slowly, kneels behind it to fire, and is only to
-// be hurt from the side, by what explodes, or once the shield is gone, which gives him up for a while.
+// be hurt from the side or once the shield is gone. What explodes knocks him down from all sides, and he gets up without it.
 #include <algorithm>
 #include <cmath>
 #include <utility>

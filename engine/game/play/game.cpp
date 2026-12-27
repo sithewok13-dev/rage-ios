@@ -1441,7 +1441,7 @@ void Game::handle(const Event& e) {
     case Event::Type::Died:
         if (e.entity == world_->player()) {
             phase_ = Phase::Dead;
-            deadFor_ = 0;
+            deadFor_ = 0, felledBy_ = e.other;
             inRow_ = driving() ? 0 : inRow_ && length(motion_.feet - fellAt_) < kSamePlace ? inRow_ + 1 : 1, fellAt_ = motion_.feet;
             if (const Entity* by = world_->get(e.other); sinceBack_ < kDeadlyWithin && (by ? !by->actor : belowTheLevel())) deadlyPlace_ += stirred_ ? 1 : kDeadly;
             else deadlyPlace_ = 0;

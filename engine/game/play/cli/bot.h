@@ -60,8 +60,18 @@ public:
     // Plays as a person does on a phone; see person.h. Then lookAround() has to be called before every step of the game.
     void beLike(const PhonePlayer& p, uint32_t seed) { person_ = p, rng_.seed(seed); }
     void lookAround();
+    // Knows what to do about a shield on somebody's arm: throws what bursts, else goes round him. It learns that by falling
+    // to one, or from the hint.
+    bool knowsShields = false;
 
 private:
+    bool outflanks(GameInput& in, const Bandit& who);  // true if it has its hands full with that
+    bool readiesBlast();                               // what bursts is what it throws next; false if it has nothing like that
+    void learns();
+    NavPath round_;  // beside who has a shield
+    size_t roundNext_ = 1;
+    float roundSide_ = 0, roundFor_ = 0, blastWait_ = 0, burning_ = 0;
+    bool blast_ = false;
     // Out of everybody's sight until it is well again; false: nothing to hide from, or nowhere.
     bool hides(GameInput& in);
     int seenFrom(Vec3 feet, int enough = 1) const;  // by how many; counts no further than `enough`
