@@ -337,10 +337,41 @@ void LevelSolids::lay(Item& i) {
     }
 }
 
+namespace {
+
+// Whether something lies there like a ramp: from above it is mostly a slope that one can walk up, from the floor to no
+// more than a man's height.
+bool isRamp(const SolidShape& shape, Vec3 origin, const Axis& axis, const Aabb& box) {
+    constexpr int kEach = 7;
+    constexpr float kLowest = 30, kHighest = 100, kNarrowest = 45, kFoot = 22;
+    const Vec3 size = box.max - box.min;
+    if (size.z < kLowest || size.z > kHighest || std::min(size.x, size.y) < kNarrowest) return false;
+    int slopes = 0, hits = 0;
+    float least = box.max.z;
+    for (int x = 0; x < kEach; ++x)
+        for (int y = 0; y < kEach; ++y) {
+            const Vec3 from{box.min.x + size.x * (float(x) + 0.5f) / kEach, box.min.y + size.y * (float(y) + 0.5f) / kEach, box.max.z + 4};
+            RayHit hit;
+            if (!shape.stops(Mover::Player).raycast(axis.toLocal(from - origin), axis.toLocal({0, 0, -1}), size.z + 8, &hit)) continue;
+            const float up = std::fabs(axis.toWorld(hit.normal).z);
+            ++hits, slopes += up > 0.7f && up < 0.985f;
+            least = std::min(least, from.z - hit.distance);
+        }
+    return hits * 4 >= kEach * kEach * 3 && slopes * 5 >= hits * 3 && least < box.min.z + kFoot;
+}
+
+}  // namespace
+
 void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
     items_.clear(), stands_.clear(), standing_.clear();
     listed_ = false;
     std::map<std::string, std::shared_ptr<const SolidShape>> known;
+    constexpr float kOverRamp = 14;
+    std::vector<Aabb> ramps;
+    const auto onFloor = [&](const Aabb& box) {
+        const Vec3 above{box.center().x, box.center().y, box.min.z + 24};
+        return world_.solid().raycast(above, {0, 0, -1}, 60);
+    };
     for (const Entity& e : level.entities()) {
         const bool door = e.className == "idDoor_Parametric", mover = e.className == "idMover";
         const bool obstacle = e.className == "idAASObstacle";  // only for path finding
@@ -383,8 +414,14 @@ void LevelSolids::collect(const World& level, const ShapeSource& shapes) {
         i.moves = mover, i.still = still;
         i.pushes = mover && !e.fields.boolean("noPush", true);
         place(i, e);
+        if (!door && !obstacle && !still && isRamp(*i.shape, i.origin, i.axis, i.box) && onFloor(i.box)) i.deck = true, i.blocksPaths = false, ramps.push_back(i.box);
         items_.push_back(std::move(i));
     }
+    // And the rubble that a ramp was laid over.
+    for (Item& i : items_)
+        for (const Aabb& r : ramps)
+            if (i.blocksPaths && i.solid && i.box.max.z < r.max.z + kOverRamp && i.box.min.x > r.min.x - kOverRamp * 2 && i.box.min.y > r.min.y - kOverRamp * 2 && i.box.max.x < r.max.x + kOverRamp * 2 && i.box.max.y < r.max.y + kOverRamp * 2 && i.box.max.z > r.min.z)
+                i.deck = true, i.blocksPaths = false;
     follow(level);
 }
 

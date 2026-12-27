@@ -62,6 +62,7 @@ constexpr int kViewTries = 24;
 constexpr float kBeforeField = 70;
 constexpr float kGateHere = 500;          // a closed gate that one stands before, about
 constexpr float kBesideRungs = 48;        // what hangs on a ladder
+constexpr float kPlunge = 380, kByLadder = 110;  // a deeper fall hurts
 constexpr float kBody = 16;               // half of somebody who climbs
 const Vec3 kBeforePanel{112, -69, -69}, kFallen{10, -35, -1176};  // from the panel of a lift to where one stands, and where it comes down
 constexpr float kPlatform = 220;  // half as wide as one that takes a vehicle
@@ -707,7 +708,9 @@ void Game::findWay() {
         const bool long_ = !dead && !car && known > kLongRound && known > 4 * length(wayTo_ - motion_.feet);
         // Once a much shorter one is found it stays, although from elsewhere the other may look less long.
         const bool shorter = wayShort_ && lengthSq(wayShortTo_ - wayTo_) < 1, detour = !round && (long_ || (shorter && !dead && !car));
-        if (dead || car || round || detour || locks.on(guide_.line(), false)) {
+        // Mutants climb down shafts that nobody else survives.
+        const bool plunge = !dead && !round && !car && plunges(guide_.line());
+        if (dead || car || round || detour || plunge || locks.on(guide_.line(), false)) {
             std::vector<FloorWay::Shut> all = locks.shut;
             for (const Aabb& leaf : locks.open) all.push_back({leaf, false});
             if (key)
@@ -734,7 +737,7 @@ void Game::findWay() {
             // One can talk to somebody over a counter or a fence.
             const bool behind = !key && goal && isFriendly(*goal);
             // What hangs on a pillar or on a wall is reached from the floor beside it.
-            const NavHit beside = !round && !opener && !car ? NavHit() : assets_.nav.nearest(wayTo_, 200);
+            const NavHit beside = !round && !plunge && !opener && !car ? NavHit() : assets_.nav.nearest(wayTo_, 200);
             // The level's own ladders it knows.
             FloorWay::Links links = world_->passages();
             const std::vector<Ladder>& ladders = solids_->ladders();
@@ -744,7 +747,7 @@ void Game::findWay() {
             if (car && line.empty() && !floorWay_.seeking()) wayNoCar_ = o.entity, wayNoCarFrom_ = motion_.feet;  // something has to open first
             // Also while it is only asked again for the car, or he would turn back each time.
             if (line.empty()) line = floorWay_.meanwhile(motion_.feet);
-            if (detour && !locks.on(guide_.line(), false)) {
+            if (detour && !plunge && !locks.on(guide_.line(), false)) {
                 float found = 0;
                 bool falls = false;  // that is for where nothing else leads
                 for (size_t i = 1; i < line.size(); ++i) {
@@ -759,9 +762,9 @@ void Game::findWay() {
             if (known > kRoundAll && long_ && line.empty() && floorWay_.seeking() && ticks_ < wayChecks_) return wayKnown_ = false, guide_.clear();
             if (!key && (wayKey_ = locks.keyFor(line)) != kNoEntity) wayKeyFor_ = o.entity;
             // Meanwhile, or if there is no other way: up to the door, which may open by then.
-            if (dead || (line.size() > 1 && (car || round || !locks.on(line, false)))) guide_.follow(line, ground);
+            if (dead || (line.size() > 1 && (car || round || plunge || !locks.on(line, false)))) guide_.follow(line, ground);
             if (car) shutForCar(line);
-            if ((dead || round) && line.size() > 1) wayBlocked_ = blockedBy(line);
+            if ((dead || round || plunge) && line.size() > 1) wayBlocked_ = blockedBy(line);
             if (!key && !car && !detour && !floorWay_.seeking() && line.empty()) wayDoor_ = locks.doorOn(guide_.line()), wayDoorFor_ = o.entity;
             if (!key && line.size() > 1) wayDoor_ = locks.doorOn(line), wayDoorFor_ = o.entity, wayDoorBox_ = {};
             // The way over the ground leads through a gate only where none leads round it.
@@ -1225,6 +1228,36 @@ void Game::addPassages() {
         for (const Entity& c : world_->entities())
             if (sameName(c.fields.text("scriptObject.plat_ref"), e.name)) world_->passages().push_back({low->origin, high->origin, kPlatform, c.id});
     }
+}
+
+bool Game::wayLow() const {
+    if (driving() || !playerAlive()) return false;
+    if (floorWay_.low(motion_.feet)) return true;
+    if (!guide_.known()) return false;
+    // The paths also go where only a crouching person fits. Going by what he stands on, as they may lie below it.
+    for (const float d : {30.0f, 55.0f}) {
+        const Vec3 to = guide_.ahead(motion_.feet, d);
+        if (std::fabs(to.z - motion_.feet.z) > kBody * 4) return false;
+        const Vec3 p{to.x, to.y, std::max(to.z, motion_.feet.z)};
+        TraceHit hit;
+        // Not where the way goes on through a wall or a door.
+        if (solids_->trace(motion_.feet + Vec3{0, 0, kCrouchHeight - 6}, p + Vec3{0, 0, kCrouchHeight - 6}, kContentsSolid | kContentsPlayerClip, hit)) return false;
+        if (solids_->trace(p + Vec3{0, 0, kCrouchHeight - 6}, p + Vec3{0, 0, kStandHeight + 2}, kContentsSolid | kContentsPlayerClip, hit)) return true;
+    }
+    return false;
+}
+
+bool Game::plunges(const std::vector<Vec3>& line) const {
+    for (size_t i = 1; i < line.size(); ++i) {
+        const Vec3 a = line[i - 1], b = line[i];
+        const float down = a.z - b.z;
+        if (down < kPlunge || std::hypot(a.x - b.x, a.y - b.y) > down) continue;
+        const auto by = [&](Vec3 p, float wide) { return std::min(std::hypot(p.x - a.x, p.y - a.y), std::hypot(p.x - b.x, p.y - b.y)) < wide; };
+        const bool ladder = std::any_of(solids_->ladders().begin(), solids_->ladders().end(), [&](const Ladder& l) { return by(l.box.center(), kByLadder) && l.box.max.z > b.z && l.box.min.z < a.z; });
+        const bool lift = std::any_of(world_->passages().begin(), world_->passages().end(), [&](const World::Passage& p) { return by(p.a, p.radius + kByLadder) || by(p.b, p.radius + kByLadder); });
+        if (!ladder && !lift) return true;
+    }
+    return false;
 }
 
 Vec3 Game::wayAhead(float distance) const {

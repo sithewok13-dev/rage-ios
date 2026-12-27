@@ -12,7 +12,7 @@ constexpr float kFree = 0.7f;          // seconds until the next one may follow 
 constexpr float kRough = 100, kSlope = 160, kNothingBelow = 400;  // how far up a move along the ground may lead; how deep holes are
 constexpr float kHangs = 0.12f;        // seconds a dead body may be off the ground before it falls
 constexpr float kSunk = 90;            // below the floor at the end of a clip
-constexpr float kLanding = 96, kLandingAside = 24;  // how far from the floor a way in may end
+constexpr float kLanding = 96, kLandingAside = 24, kFarDown = 150;  // how far from the floor a way in may end
 constexpr float kGoneAfter = 25, kGoneFrom = 500;  // seconds and distance
 
 Vec3 turned(Vec3 v, float yaw) {
@@ -65,8 +65,8 @@ bool Bandit::startWay(Game& game, State as, std::vector<std::string> clips, Vec3
     }
     // One that drops from high up may go well through it.
     else if (game.solids().trace({end.x, end.y, hangs ? std::max(from.z, end.z + 40) : end.z + (from.z - end.z > 150 ? 100 : 40)}, end - Vec3{0, 0, 60}, kShotContents, ground)) way.miss = ground.position - end;
-    // Up a slope it would end below the ground, with nothing to stand on.
-    else if (!hangs && !game.solids().trace(end, end - Vec3{0, 0, kNothingBelow}, kShotContents, ground) && game.solids().trace({end.x, end.y, std::max(from.z, end.z) + kSlope}, end, kShotContents, ground)) way.miss = ground.position - end;
+    // Up a slope it would end below the ground, with nothing to stand on. But whoever leaps far down goes down, wherever that is.
+    else if (!hangs && from.z - end.z < kFarDown && !game.solids().trace(end, end - Vec3{0, 0, kNothingBelow}, kShotContents, ground) && game.solids().trace({end.x, end.y, std::max(from.z, end.z) + kSlope}, end, kShotContents, ground)) way.miss = ground.position - end;
     way.after = fighting() || as == State::Enter ? State::Chase : State::Idle;
     way.off = motion_.feet - from, way.turn = std::remainder(yaw_ - yaw, 2 * kPi);
     way.place = from, way.yaw = yaw;
