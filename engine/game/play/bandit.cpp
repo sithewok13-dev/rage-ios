@@ -12,7 +12,6 @@ namespace {
 constexpr float kSetOutAgain = 6;  // seconds
 constexpr float kFallsForGood = 2;  // seconds, and faster than this in units per second
 constexpr float kFallsFast = 1000;
-constexpr int kHard = 2;        // from this difficulty on they fire as often as the data says for it
 constexpr float kPatience = 5;  // seconds at a post without a shot. Guess
 constexpr float kPostNear = 600;                              // a place to guard is no further away
 constexpr float kLookout = 4000;                              // the most a lookout sees

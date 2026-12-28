@@ -76,6 +76,7 @@ public:
     bool shielded = false;                   // the shield is up, on the left arm
     float renews = 0;                        // set when the shield comes back: the share of it; whoever acts on it clears it
     float turnRate = 0;                      // radians a second; 0: as usual
+    float eases = 1;                         // so many times as long as its clip a turn on the spot takes, where the game is to be easier than the data
 };
 
 // What a kind needs to know of the model: whether it has a clip, and how long that is. 0: it has none.

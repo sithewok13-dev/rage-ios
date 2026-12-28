@@ -35,6 +35,8 @@ void Bandit::becomeKind(Game& game, const Entity& e) {
     armour_.carried = !shieldMesh_.empty();
     if (!shieldMesh_.empty()) shieldTag_ = model_->model.def.tag(shieldMesh_, "left_hand");
     if (!kind_) return;
+    // Chosen by measurement: whoever knows it and runs round one with a shield gets past it, whoever stands before it mostly loses.
+    if (game.skill() < kHard) kind_->eases = 2;
     // The jet's fire says 400 units, less than the weapon wants to be used from.
     if (hasMissile_) missile_.range = std::max(missile_.range, 1.5f * std::min(weapon_.range, 4096.0f));
     // And the rocket of the boss would leave nobody alive. Two in a row may.

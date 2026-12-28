@@ -115,6 +115,7 @@ public:
             order_.spinClip = order_.gait + (std::fabs(s.angle) > 2.1f ? "/turn157" : "/turn90") + (s.angle > 0 ? "left" : "right");
             turnFor_ = clips_(order_.spinClip);
             if (turnFor_ < 0.2f) turnFor_ = 0.55f, order_.spinClip.clear();
+            turnFor_ *= eases;
             turnBy_ = s.angle / turnFor_;
         }
         order_.spin = turnFor_ > 0 ? turnBy_ : 0;

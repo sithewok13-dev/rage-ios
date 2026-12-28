@@ -57,6 +57,7 @@ public:
     bool bearsShield() const { return kind_ && armour_.carried; }   // whether it is up or not
     bool heldOff() const { return heldOff_; }                       // the shield on his arm took the last hit
     float yaw() const { return yaw_; }
+    static constexpr int kHard = 2;  // from this difficulty on they fire as often, and turn as fast, as the data says
     static constexpr float kShieldHalf = 0.55f;  // radians to each side that a carried shield covers: from further round, pictures show him beside it
     void calm(Game& game);              // back to its post, as at the start: after the player died
     void moveHome(Game& game);          // if a gate has shut between it and its post: to this side of it

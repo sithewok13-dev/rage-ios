@@ -267,7 +267,8 @@ TEST(a_blow_that_is_broken_off_is_not_waited_for) {
 
 // He turns by the clip, to where the enemy was: who runs round him near by gets ahead of the shield, from afar nobody does.
 TEST(shield_bearer_can_be_got_round_near_by) {
-    for (const auto& [pace, away] : {std::pair{200.0f, 140.0f}, {200.0f, 340.0f}, {60.0f, 140.0f}}) {
+    struct Try { float pace, away, eases, least, most; };  // the last two: seconds of 20 in which there is something to hit
+    for (const auto& [pace, away, eases, least, most] : {Try{200, 140, 1, 8, 20}, {200, 340, 1, 0, 0.5f}, {60, 140, 1, 0, 0.5f}, {200, 200, 1, 0, 6}, {200, 200, 2, 8, 20}, {60, 140, 2, 0, 0.5f}}) {
         Body b;
         for (const char* k : {"walkforward", "crouch/idle", "activateshield", "sheildgoesaway"}) b.clips[std::string("shield/combat/") + k] = {1, 0};
         for (const char* k : {"turn90left", "turn90right", "crouch/turn90left", "crouch/turn90right"}) b.clips[std::string("shield/combat/") + k] = {0.55f, 0};
@@ -276,6 +277,7 @@ TEST(shield_bearer_can_be_got_round_near_by) {
         b.kind = makeKind(b.decls, fields("shieldPoints = 200; maxShieldPoints = 200; aiEditable = { attachment = { name = \"shield.lwo\"; } }"), gun, b.seconds());
         CHECK(b.kind && b.kind->shielded);
         if (!b.kind) return;
+        b.kind->eases = eases;
         float open = 0, round = 0;
         for (int i = 0; i < 60 * 20; ++i) {
             round += pace / away / 60;
@@ -284,7 +286,7 @@ TEST(shield_bearer_can_be_got_round_near_by) {
             const Vec3 d = b.enemy - b.at;
             open += std::fabs(std::remainder(std::atan2(d.y, d.x) - b.facing, 2 * kPi)) > Bandit::kShieldHalf + 0.05f ? 1 / 60.0f : 0;
         }
-        CHECK(pace > 100 && away < 200 ? open > 8 : open < 0.5f);
+        CHECK(open >= least && open <= most);
         CHECK(pace > 100 || b.shots > 0);  // he fires between two turns
     }
 }
