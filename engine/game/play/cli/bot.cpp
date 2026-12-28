@@ -645,6 +645,20 @@ void Bot::learns() {
     if (knowsShields) game_.log("test player knows about shields");
 }
 
+// A launcher is the thing for a shield, from where its blast does not reach him.
+bool Bot::takesLauncher(GameInput& in, const Bandit& who) {
+    const float away = length(who.feet() - game_.playerFeet());
+    if (!knowsShields || !who.behindShield() || change_ > 0 || away > 1200) return false;
+    const std::vector<Inventory::Weapon> all = game_.inventory().weapons();
+    for (size_t i = 0; i < all.size(); ++i) {
+        WeaponDef d;
+        ProjectileDef what;
+        if (left(all[i]) <= 0 || all[i].name == game_.inventory().heldName() || !readWeapon(*game_.assets().decls, all[i].name, d) || d.hitscan || d.melee) continue;
+        if (readProjectile(*game_.assets().decls, d.projectile, what) && what.blast > 0 && away > 1.5f * what.blastRadius) return in.weapon = int(i), change_ = 1.5f, true;
+    }
+    return false;
+}
+
 bool Bot::readiesBlast() {
     DeclLibrary& decls = *game_.assets().decls;
     for (const auto& [item, n] : game_.inventory().state().items) {
@@ -657,8 +671,19 @@ bool Bot::readiesBlast() {
 // Round him, near enough to be faster than he turns and out of reach of his kicks, until there is something to hit.
 bool Bot::outflanks(GameInput& in, const Bandit& who) {
     if (!knowsShields || !who.behindShield()) return false;
+    // What bursts gets him from the front.
+    if (ProjectileDef what; !game_.gun().def().hitscan && readProjectile(*game_.assets().decls, game_.gun().def().projectile, what) && what.blast > 0) return false;
+    // Nor while somebody else has him in sight: whoever goes round the one has the other before him.
+    for (const std::unique_ptr<Bandit>& b : game_.bandits())
+        if (b.get() != &who && !b->dead() && b->fighting() && !b->friendly() && length(b->feet() - game_.playerFeet()) < 1200 && game_.solids().sees(b->eye(), game_.playerEye())) return false;
     const Vec3 feet = game_.playerFeet(), d = who.feet() - feet;
     const float away = flat(d), off = std::remainder(std::atan2(-d.y, -d.x) - who.yaw(), 2 * kPi);
+    // Where he does not get round him in a while he shoots at the shield instead, which breaks in the end.
+    if (std::fabs(off) > Bandit::kShieldHalf + 0.05f) circled_ = 0;
+    else if ((circled_ += kStep) > kCircles) {
+        if (circled_ > 3 * kCircles) circled_ = 0;
+        return false;
+    }
     // Once there is something to hit he fires, and goes on round him, who turns after him.
     const bool open = std::fabs(off) > Bandit::kShieldHalf + 0.05f;
     in.fire &= open;
@@ -668,6 +693,8 @@ bool Bot::outflanks(GameInput& in, const Bandit& who) {
         return true;
     }
     in.aim = in.sprint = false;
+    // With something that bursts in hand he keeps off and throws it as soon as he may.
+    if (!open && blast_ && burning_ <= 0 && away < 700 && throw_ < 4) return in.forward = away < 260 ? -1.0f : 0.0f, in.right = strafe_ * 0.5f, true;
     // Not into his own grenade.
     if ((burning_ -= kStep) > 0) return in.right = strafe_ * 0.8f, in.forward = away < 330 ? -1.0f : 0.0f, true;
     // Along a way that leads to beside him, but with the eyes on him.
@@ -787,6 +814,7 @@ GameInput Bot::toward(Vec3 goal, bool fight) {
             if (change_ <= 0 && hud.ammoKinds > 1) in.nextAmmo = true, change_ = 1.5f;
             else if (change_ <= 0) in.nextWeapon = true, change_ = 1.5f;
         }
+        if (able && enemy && takesLauncher(in, *enemy)) return in;
         if (able && enemy && outflanks(in, *enemy)) {
             in.reload = !in.fire && hud.reserve > 0 && !hud.reloading && 2 * hud.clip < gun.clipSize;
             path_.points.clear();
