@@ -10,6 +10,7 @@
 #include "engine/formats/level.h"
 #include "engine/game/cinematic/actors.h"
 #include "engine/game/play/gadget.h"
+#include "engine/game/play/jointed_part.h"
 #include "engine/game/opening/opening_classes.h"
 #include "engine/game/play/car_combat.h"
 #include "engine/game/play/flight_trail.h"
@@ -549,6 +550,7 @@ bool loadGameAssets(const std::string& gameDir, const std::string& map, GameAsse
             for (const std::string& u : fieldsFrom(edit).names("upgradeDecls")) upgrades.insert(lowerName(u));
         if (e.className == "idDoor_Animated" || (e.className == "idRaceSpectator" && out.race)) wanted.insert(lowerName(e.renderModel));
         if (e.className == "idAnimCamera" || (e.className == "idMover" && hasJoints(e.renderModel))) wanted.insert(lowerName(e.renderModel));
+        if (standsJointed(e.className, e.renderModel)) wanted.insert(lowerName(e.renderModel));
         if (e.className == "idHugeMutant") wanted.insert(lowerName(e.renderModel)), out.props[kGiantRock] = kNone, out.particles.addMark(edit ? fieldsFrom(edit).text("targetDecal.decalMat") : "");
         if ((e.className == "idProp_Breakable" || e.className == "idBreakable" || e.className == "idDamageableEntity" || e.className == "idProp_BreakableLoot") && edit)
             if (const std::string into = breaksInto(fieldsFrom(edit)); !into.empty() && !out.breakables.count(into)) {

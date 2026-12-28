@@ -278,6 +278,18 @@ TEST(a_thing_breaks_into_burning_pieces) {
     CHECK(r.drawn(kChunk) == 0 && seen() == 0);
 }
 
+// A weapon that lies about is seen until it is taken.
+TEST(what_has_joints_lies_about_too) {
+    Butcher r;
+    const std::string gun = "renderModelInfo = { model = \"test/man.md6\"; scale = { x = 2; } }\n";
+    CHECK(r.start(entity("gun", "idProp_Moveable", at(300, 0, 0) + gun) + entity("other", "idMover", at(300, 90, 0) + gun)));
+    const int with = r.drawn(kBody);
+    World& w = r.game->world();
+    if (Entity* e = w.find("gun")) w.remove(e->id);
+    r.run(0.1);
+    CHECK(with > 0 && r.drawn(kBody) == with - 1);
+}
+
 // A heap that is searched falls apart.
 TEST(a_heap_falls_apart_when_it_is_searched) {
     Butcher r;
