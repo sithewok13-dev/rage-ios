@@ -26,6 +26,9 @@ constexpr const char *kShieldHint = "own/shield", *kShieldAgain = "own/shield_ag
 // And one for who lost the show and stands before it with hardly a round: the arrow only leads back in.
 constexpr const char *kShowHint = "own/show_rounds", *kShowHall = "game/wasteland1/bash_tv_entrance";
 constexpr const char* kShowJobs[] = {"jobs/wasteland1/wellspring/mutantcontest1", "jobs/wasteland1/wellspring/mutantcontest2"};
+// A great enemy is there, his launcher is empty and the machine that fills it is not looked at.
+constexpr const char *kRocketHint = "own/new_rockets", *kLauncher = "weapon/regimerocketlauncher";
+constexpr float kDry = 20;
 // And for who does not get on at all.
 constexpr const char* kEasierHint = "own/easier";
 constexpr int kFewRounds = 60;  // guess; whoever wins it uses up some hundreds
@@ -205,6 +208,19 @@ private:
         want(g, std::move(h));
     }
 
+    static bool noRockets(Game& g) {
+        const auto& all = g.inventory().weapons();
+        return std::any_of(all.begin(), all.end(), [&](const Inventory::Weapon& w) {
+            WeaponDef d;
+            const int clip = w.name == g.inventory().heldName() ? g.hud().clip : w.clip;
+            return sameName(w.name, kLauncher) && readWeapon(*g.assets().decls, w.name, d) && clip + roundsFor(d, [&](const std::string& a) { return g.inventory().count(a); }) <= 0;
+        });
+    }
+    static bool dispenserReady(Game& g) {
+        const auto& all = g.world().entities();
+        return std::any_of(all.begin(), all.end(), [&](const Entity& e) { return e.present() && sameName(e.fields.text("scriptObject.type"), "rocket_dispenser") && g.world().promptOf(e); });
+    }
+
     // What no level speaks of.
     void notice(Game& g) {
         const Entity* self = g.world().get(g.world().player());
@@ -239,6 +255,17 @@ private:
             want(g, std::move(h));
         }
         const HudState h = g.hud();
+        if (!h.foe.empty() && !seen_.count(kRocketHint)) {
+            dry_ = noRockets(g) ? dry_ + 0.5f : 0;
+            if (dry_ >= kDry && dispenserReady(g)) {
+                Hint t;
+                t.name = kRocketHint, t.walking = true, t.seconds = 8;
+                t.touch = t.pad = "The dispenser has new rockets for your launcher.";
+                want(g, std::move(t));
+            }
+        } else {
+            dry_ = 0;
+        }
         if (h.clip == 0 && h.reserve > 0 && !h.fists && !h.reloading && !h.weapon.empty()) want(g, kReloadHint);
     }
 
@@ -247,6 +274,7 @@ private:
     Hint now_;
     bool shows_ = false, done_ = false;
     float shown_ = 0, since_ = 0;
+    float dry_ = 0;  // seconds without rockets before a great enemy
     int ticks_ = 0, heldOff_ = 0, shieldFalls_ = 0;
 };
 
