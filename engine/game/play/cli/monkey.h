@@ -28,6 +28,8 @@ public:
     Monkey(Host host, uint32_t seed, bool wild) : host_(std::move(host)), rng_(seed), wild_(wild) {}
     // Returns how much is wrong.
     int play(double seconds);
+    // By every way out of the level that there is now, on foot or by car as it is meant, and back in: can he move each time?
+    int commute();
 
 private:
     float roll(float lo, float hi) { return lo + (hi - lo) * float(rng_() >> 8) / float(1 << 24); }  // the same on every machine
@@ -40,6 +42,9 @@ private:
     bool openMenu();   // and thumbs all over it; false if it leads to nothing more
     void meddle();     // what the menu and the buttons over the picture do
     void work(Screen& s);
+    void leave();      // by any way out of the level there is, wherever he stands
+    void board();      // his vehicle, if it is about
+    bool leaveBy(EntityId way);  // and has arrived
     void wander();     // beside something in the level
     void goOn();       // what the app does by itself between two pictures
     void look();       // whether anything is no number, or far from everywhere
@@ -52,6 +57,7 @@ private:
     int found_ = 0;
     std::string said_;
     double played_ = 0, falls_ = 0, came_ = -1e9;
+    bool arrived_ = false;
     Vec3 begun_;        // where, and in which level
     std::string home_;
     // What the thumbs are at.

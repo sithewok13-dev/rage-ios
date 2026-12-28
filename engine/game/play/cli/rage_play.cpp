@@ -197,6 +197,7 @@ const char* kUsage =
     "  hurt ENTITY AMOUNT          hurts somebody, nobody knows who did it\n"
     "  monkey [SECONDS] [wild]     random thumbs on everything, the menu, saving and loading in between, as the app does it; then sees\n"
     "                              whether the player can still get on. wild: also beside anything in the level. Needs --save, a copy\n"
+    "  commute                     by every way out of the level and back in, the same way: can he move each time?\n"
     "  goon [fresh]                on from the last save, as from the menu; fresh: with a new game and not the same once more\n"
     "  restart                     after a mission that failed: from where it was saved last\n"
     "  until TEXT [SECONDS]        do nothing until a line with it turns up in the log\n"
@@ -2571,9 +2572,9 @@ int main(int argc, char** argv) {
         } else if (c == "restart") {
             if (!s.game->failed()) fail("restart: nothing failed");
             else if (!s.campaign || !s.campaign->resume(error) || !s.begin(error, true)) return std::fprintf(stderr, "restart: %s\n", error.c_str()), 1;
-        } else if (c == "monkey") {
+        } else if (c == "monkey" || c == "commute") {
             // For so many seconds; "wild": also beside things that it did not walk to.
-            const double seconds = double(number(60));
+            const double seconds = c == "monkey" ? double(number(60)) : 0;
             const bool wild = at < todo.size() && todo[at] == "wild" && ++at;
             const uint32_t seed = s.options.seed * 1000003u + uint32_t(at);
             if (!s.campaign || saveFile.empty()) {
@@ -2611,7 +2612,8 @@ int main(int argc, char** argv) {
             };
             if (SaveInfo info; !s.campaign->saved(info, error)) s.save(error);  // so that there is one to go back to
             std::printf("%8.2f  monkey %u%s\n", s.time(), seed, wild ? ", wild" : "");
-            failures += Monkey(host, seed, wild).play(seconds) + std::exchange(s.broken, 0);
+            Monkey monkey(host, seed, wild);
+            failures += (c == "monkey" ? monkey.play(seconds) : monkey.commute()) + std::exchange(s.broken, 0);
             std::printf("%8.2f  the monkey is done\n", s.time());
         } else if (c == "goon") {
             // As the menu does it: on from the last save, in the level that is still there. "fresh": with nothing left of before.

@@ -79,7 +79,7 @@ void Monkey::goOn() {
     Game& g = game();
     if (g.leaving()) {
         came_ = played_, host_.menu("travel");
-        begun_ = game().playerFeet(), home_ = game().assets().map;
+        begun_ = game().playerFeet(), home_ = game().assets().map, arrived_ = true;
         return;
     }
     if (g.failed() || g.finished()) host_.menu("last");
@@ -129,6 +129,82 @@ void Monkey::work(Screen& s) {
     for (const Widget& w : page.widgets)
         if (!w.id.empty() && w.enabled && w.kind != Widget::Kind::Text && w.kind != Widget::Kind::Card) there.push_back(&w);
     if (!there.empty()) s.press(there[pick(there.size())]->id);
+}
+
+void Monkey::board() {
+    Game& g = game();
+    if (g.driving() || !g.car() || !g.playerAlive()) return;
+    const Vehicle& v = g.car()->vehicle;
+    g.placePlayer(v.position() + cross(v.up(), v.forward()) * 110, 0);
+    for (int i = 0; i < 300 && game().car() && !game().driving(); ++i) {
+        GameInput in = host_.bot().toward(game().car()->vehicle.position());
+        in.use = i % 20 == 10;
+        picture(1 / 60.0f, in);
+    }
+    host_.say(game().driving() ? "  monkey: drives" : "  monkey: does not get in");
+}
+
+bool Monkey::leaveBy(EntityId way) {
+    if (chance(0.5f)) board();
+    Game& g = game();
+    const double was = came_;
+    host_.say("  monkey: leaves by " + g.world().get(way)->name + " for " + g.world().get(way)->fields.text("mapName"));
+    g.world().activate(way, g.world().player());
+    for (const double end = played_ + 20; played_ < end && came_ == was;) picture(1 / 60.0f, {});
+    return came_ != was;
+}
+
+int Monkey::commute() {
+    const std::string home = game().assets().map;
+    const auto ways = [&](const std::string& to) {
+        std::vector<EntityId> all;
+        for (const Entity& e : game().world().entities())
+            if (e.active && e.className == "idTarget_LevelTransition" && (to.empty() || e.fields.text("mapName") == to)) all.push_back(e.id);
+        return all;
+    };
+    const auto moves = [&](const std::string& by) {
+        host_.say(std::string("  monkey: came ") + (game().driving() ? "by car" : "on foot"));
+        if (!free()) wrong("he cannot get on after " + by);
+    };
+    std::set<std::string> done;
+    int n = 0;
+    for (double end = played_ + 200; played_ < end && (game().phase() != Game::Phase::Playing || game().screen());) free();
+    while (game().assets().map == home) {
+        std::vector<EntityId> all = ways("");
+        all.erase(std::remove_if(all.begin(), all.end(), [&](EntityId id) { return done.count(game().world().get(id)->name) > 0; }), all.end());
+        if (all.empty()) break;
+        const EntityId way = all[pick(all.size())];
+        const std::string by = game().world().get(way)->name;
+        done.insert(by);
+        if (!leaveBy(way)) {
+            host_.say("  monkey: that leads nowhere now");
+            continue;
+        }
+        moves(by), ++n;
+        if (game().assets().map == home) continue;
+        const std::vector<EntityId> back = ways(home);
+        if (back.empty()) {
+            host_.say("  monkey: from " + game().assets().map + " there is no way back");
+            break;
+        }
+        const EntityId over = back[pick(back.size())];
+        const std::string name = game().world().get(over)->name;
+        if (leaveBy(over)) moves(by + " and " + name), ++n;
+    }
+    host_.say("  monkey: " + std::to_string(n) + " journeys by " + std::to_string(done.size()) + " ways");
+    return found_;
+}
+
+void Monkey::leave() {
+    Game& g = game();
+    if (g.phase() != Game::Phase::Playing || !g.playerAlive() || g.leaving() || !g.story()) return;
+    std::vector<EntityId> ways;
+    for (const Entity& e : g.world().entities())
+        if (e.active && e.className == "idTarget_LevelTransition") ways.push_back(e.id);
+    if (ways.empty()) return;
+    const EntityId way = ways[pick(ways.size())];
+    host_.say("  monkey: leaves by " + g.world().get(way)->name);
+    g.world().activate(way, g.world().player());
 }
 
 void Monkey::wander() {
@@ -320,6 +396,9 @@ int Monkey::play(double seconds) {
         picture(dt, thumbs(dt));
         if (chance(game().screen() ? 0.1f : 0.006f)) meddle();
         if (wild_ && chance(0.003f)) wander();
+        if (wild_ && chance(0.0012f)) leave();
+        // What was left half done and kept with a level may hold him when he comes back into it.
+        if (std::exchange(arrived_, false) && chance(0.4f) && !free()) wrong("came in and cannot get on");
         if (++n % 20 == 0) look();
     }
     const Game::Phase was = game().phase();
