@@ -2347,11 +2347,11 @@ void Game::drawAll(DynamicFrame& frame) {
         p.draw(frame, assets_, ahead_);
         if (p.smokes()) p.drawTrail(trails_, frame, ahead_);
     }
-    trails_.drawSmoke(view().eye, ahead_ * kStep, frame);
+    trails_.drawSmoke(view().eye, ahead_ * kStep, frame, sun());
     for (const auto& p : parts_) p->draw(*this, frame, ahead_);
     drawShadows(frame, standing, people);
     const size_t before = frame.sprites.size();
-    show_.draw(frame);
+    show_.draw(frame, sun());
     const GameView seen = picture();
     limitCover(frame.sprites, before, seen.eye, forwardFromAngles(seen.yaw, seen.pitch), seen.fovY, kMostCover);
 

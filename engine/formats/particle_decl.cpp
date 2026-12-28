@@ -78,12 +78,17 @@ void readStage(const Words& w, const ParticleTables& tables, const std::vector<P
         s.gravityInWorld = w[1] == "world";
         readParm(w, s.gravityInWorld ? 2 : 1, tables, s.gravity);
     } else if (key == "orientation" && w.size() > 1) {
-        s.facing = w[1] == "trail" ? ParticleStage::Facing::Trail : w[1] == "aimed" ? ParticleStage::Facing::Along : w[1] == "z" ? ParticleStage::Facing::Flat : ParticleStage::Facing::Viewer;
-        if (s.facing == ParticleStage::Facing::Trail) s.trail = clampf(number(w, 3), 0, 2);
+        using Facing = ParticleStage::Facing;
+        s.facing = w[1] == "trail" ? Facing::Trail : w[1] == "aimed" ? Facing::Along : w[1] == "x" ? Facing::AcrossX : w[1] == "y" ? Facing::AcrossY : w[1] == "z" ? Facing::Flat : w[1] == "xyz" ? Facing::Tumbling : Facing::Viewer;
+        if (s.facing == Facing::Trail) s.trail = clampf(number(w, 3), 0, 2);
     } else if (key == "sizex") parm(s.size);
     else if (key == "aspect") parm(s.aspect);
-    else if (key == "anglex") parm(s.angle);
+    else if (key == "anglex") parm(s.angle), s.angled = true;
+    else if (key == "angley" || key == "anglez") s.angled = true;
+    else if (key == "staticmesh") s.mesh = true;
     else if (key == "rotationspeedx") parm(s.turning);
+    else if (key == "rotationspeedy") parm(s.rolling[0]);
+    else if (key == "rotationspeedz") parm(s.rolling[1]);
     else if (key == "pivoty") s.pivot = clampf(number(w, 1), -4, 4);
     else if (key == "animationframes") s.frames = positive(1, 256);
     else if (key == "animationrows") s.rows = positive(1, 64);
@@ -97,6 +102,8 @@ void readStage(const Words& w, const ParticleTables& tables, const std::vector<P
     else if (key == "rndfliptext") s.flipT = true;
     else if (key == "fadein") s.fadeIn = clampf(number(w, 1), 0, 1);
     else if (key == "softparticlealphascale") s.soft = clampf(number(w, 1), 0, 1000);
+    else if (key == "minshadowval") s.inShade = clampf(number(w, 1), 0, 1);
+    else if (key == "useglobalshadows") s.shaded = number(w, 1) != 0;
     else if (key == "fadeout") s.fadeOut = clampf(number(w, 1), 0, 1);
     else if (key == "fadecolor") s.hasFadeColor = true, s.fadeColor = {number(w, 1), number(w, 2), number(w, 3), number(w, 4)};
     else if (key == "colorr") parm(s.color[0]);

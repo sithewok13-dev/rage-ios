@@ -518,6 +518,7 @@ public:
     void setPlaces(bool on) { places_ = on; }  // whether the smoke and fire of the level are drawn, see level_effects.cpp
     bool places() const { return places_; }
     void setCalm(bool on) { calm_ = on; }    // shots and blasts hardly flash, see CalmGlow
+    const SunMap* sun() const { return assets_.light && !assets_.light->sun.empty() ? &assets_.light->sun : nullptr; }
     bool lessFlashing() const { return calm_; }
     void setTears(bool on) { tears_ = on; }  // whether bodies come apart, see gore_part.cpp
     void splash(const char* particle, Vec3 at);  // one of addParticles() in game_effects.cpp, upwards

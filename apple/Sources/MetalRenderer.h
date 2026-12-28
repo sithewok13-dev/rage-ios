@@ -223,6 +223,7 @@ private:
     id<MTLDepthStencilState> depthWrite_, depthTest_, depthBefore_;
     id<MTLSamplerState> sampler_, pageSampler_;
     id<MTLTexture> white_, effects_, behind_;
+    id<MTLTexture> nothingAround_;  // bound where the shader wants one and there is none; never read
     id<MTLTexture> spare_, color_, depth_;  // only for two passes
     // For ScreenEffects. Without them, or once they failed, everything else is drawn all the same.
     id<MTLRenderPipelineState> screenPipeline_, screenPicturePipeline_;

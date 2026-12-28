@@ -643,7 +643,7 @@ static const char* heatName() {
 - (void)updateResolution {
     // Where the phone cannot keep up, less smoke as well.
     if (_renderer) {
-        RenderQuality q = RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))).with(_settings.pictureScale() > 0 ? 1 : _resolution.effectShare()).spared(!_extras.on());
+        RenderQuality q = RenderQuality::of(EffectLevel(std::clamp(int(_settings.detail), 0, 2))).with(_settings.pictureScale() > 0 ? 1 : _resolution.effectShare()).spared(!_extras.on(), _extras.least());
         q.calm = _calm;
         _renderer->setQuality(q);
     }
@@ -2450,9 +2450,11 @@ static uint64_t ownState(uint64_t* bytes) {
     std::shared_ptr<GpuScene> gpu = _level ? _level->gpu : nullptr;
     if (gpu && playing && !_loading) {
         const bool warm = NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateSerious;
-        if (_extras.add(float(_renderer->stats().gpuMs), _resolution.budget(), _settings.pictureScale() == 0 && _resolution.behind(), warm, dt)) {
+        if (_extras.add(float(_renderer->stats().gpuMs), _resolution.budget(), _settings.pictureScale() == 0 && _resolution.behind(), _settings.pictureScale() == 0 && _resolution.farBehind(), warm, dt)) {
             [self updateResolution];
-            runlog::line("Glare, reflections and lights on walls %s, heat %s, gpu %.1f ms", _extras.on() ? "allowed again" : "off to spare the device", heatName(), _renderer->stats().gpuMs);
+            runlog::line("Effects %s, heat %s, gpu %.1f ms of %.1f, this frame %.1f ms, picture %.0f%%",
+                         _extras.on() ? "up: all that is set" : _extras.least() ? "down to the least: little smoke, no shadows" : "down: no glare, reflections, lights on walls",
+                         heatName(), _renderer->stats().gpuMs, double(_resolution.budget()), double(dt) * 1000, double([self pictureScale]) * 100);
         }
     }
     if (gpu && playing && !_loading && _settings.pictureScale() == 0 && _resolution.add(float(_renderer->stats().gpuMs), dt)) [self updateResolution];

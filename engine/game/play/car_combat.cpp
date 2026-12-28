@@ -371,11 +371,11 @@ public:
                 for (int r = 0; r < 3; ++r) t.at(r, 0) = a.x[r], t.at(r, 1) = a.y[r], t.at(r, 2) = a.z[r], t.at(r, 3) = at[r];
                 frame.add(it->second, t);
             }
-            if (trails_.knows(g.assets().effectDecls, g.assets().particles, m.def.missileFx)) trails_.draw(m.def.missileFx, m.way, at, m.velocity, ahead * kDt, frame);
+            if (trails_.knows(g.assets().effectDecls, g.assets().particles, m.def.missileFx)) trails_.draw(m.def.missileFx, m.way, at, m.velocity, ahead * kDt, frame, g.sun());
             else if (glow != kNone) frame.add(glow, facing(at - normalize(m.velocity) * 18, eye, 34)).tint = {1, 0.7f, 0.35f, 1};
         }
         const size_t before = frame.sprites.size();
-        trails_.drawSmoke(eye, ahead * kDt, frame);
+        trails_.drawSmoke(eye, ahead * kDt, frame, g.sun());
         limitCover(frame.sprites, before, eye, forwardFromAngles(g.view().yaw, g.view().pitch), g.view().fovY, kMostSmoke);
         for (const Scrap& s : scraps_) {
             const Quat q = axisAngle(s.axis, s.turn);

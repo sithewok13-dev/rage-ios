@@ -43,6 +43,7 @@ struct MaterialUniforms {
     simd_float4 virtualRect;
     simd_float4 mirror;      // rage::Material::mirror
     simd_float4 reflection;  // of water, and the length of its ripples; 0 for all else
+    simd_float4 waterWaves[3];  // rage::Material::waterWaves
     float alphaCutoff;
     float lit;       // 1: by InstanceUniforms, 0: not at all
     float twoSided;  // 0 or 1
@@ -63,7 +64,8 @@ struct MaterialUniforms {
     float softEdge;              // Material::softEdge
     float shift[2];              // added to texture coordinates
     float litByVertex;           // Material::litByVertex: the vertex colour is the light
-    float pad[3];
+    float waterLevel;            // of water only: the level of what is around it that it shows; below 0: only the mean colour
+    float pad[2];
 };
 
 // rage::ScreenEffects
