@@ -111,6 +111,7 @@ struct SavingTo {
     TownView* _townView;
     PanelView* _panel;
     MenuView* _menuView;
+    int _menuWaits;  // how often it was put off, see refreshMenuUnasked
     LoadingView* _loadingView;
     PhoneHaptics* _phoneHaptics;
     GameHudView* _gameHud;
@@ -1185,8 +1186,7 @@ static uint64_t ownState(uint64_t* bytes) {
     if (readable) {
         // Coming back from Files, the menu stays where it was.
         if (!_menuView.hidden && !_menuView.menu.facts().playing) {
-            _menuView.menu.update([self facts]);
-            [_menuView refresh];
+            [self refreshMenuUnasked];
         } else {
             [self openMenuAt:app::MenuPage::Game];
         }
@@ -1326,6 +1326,18 @@ static uint64_t ownState(uint64_t* bytes) {
     [_menuView refresh];
 }
 
+// Not because of what the player pressed. While a finger is on something the rows under it stay where they are, or it would
+// choose another one. A press that never ends does not hold it up for long.
+- (void)refreshMenuUnasked {
+    if (_menuView.hidden) return;
+    if (!_menuView.pressed || ++_menuWaits > 40) {
+        _menuWaits = 0;
+        return [self refreshMenu];
+    }
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(refreshMenuUnasked) object:nil];
+    [self performSelector:@selector(refreshMenuUnasked) withObject:nil afterDelay:0.1];
+}
+
 // Only for somebody who has played an earlier version: whoever is new here has no use for it.
 - (BOOL)newsWaiting {
     NSUserDefaults* kept = NSUserDefaults.standardUserDefaults;
@@ -1345,7 +1357,7 @@ static uint64_t ownState(uint64_t* bytes) {
 
 - (void)forgetCopy {
     _copied = NO;
-    [self refreshMenu];
+    [self refreshMenuUnasked];
 }
 
 // What the menu asks for. It has already moved on by itself.
@@ -1578,7 +1590,7 @@ static uint64_t ownState(uint64_t* bytes) {
         _slot = saving->slot;
         [self rememberSlot:_slot];
         _justSaved = YES, _toldNotSaved = 0;
-        return [self refreshMenu];
+        return [self refreshMenuUnasked];
     }
     _justSaved = NO;
     runlog::line("Could not save: %s", saving->error.c_str());
@@ -2302,7 +2314,7 @@ static uint64_t ownState(uint64_t* bytes) {
         pad.buttonOptions.preferredSystemGestureState = GCSystemGestureStateAlwaysReceive;
     }
     [self updateControlsVisibility];
-    [self refreshMenu];
+    [self refreshMenuUnasked];
 }
 
 - (GCExtendedGamepad*)gamepad {
@@ -2537,7 +2549,7 @@ static uint64_t ownState(uint64_t* bytes) {
         @"folderFound" : @(_gameFolder != nil),
         @"scale" : @([self pictureScale]), @"pagesWaiting" : @(s.pagesWaiting), @"sprites" : @(s.sprites),
         @"sound" : _testSound ? @[ @(_testSound.running), @(_testMixer->rendered()), @(_testLosses), @(_testHeard) ] : @[],
-        @"lastEnd" : [Diagnostics lastEnd] ?: @"", @"film" : @(_film.seconds), @"filmWaits" : @(_film.waiting),
+        @"lastEnd" : [Diagnostics lastEnd] ?: @"", @"presses" : _menuView.presses ?: @"", @"film" : @(_film.seconds), @"filmWaits" : @(_film.waiting),
         @"tried" : _level && _level->campaign ? str(_level->campaign->tried()) : @"", @"ownGame" : @([self ownGame]), @"loading" : @(_loading),
         @"playing" : @([self playing]), @"aiming" : @(_gameButtons.aiming), @"crouching" : @(_gameButtons.crouching),
         @"taps" : @[ @(_previewTaps[0]), @(_previewTaps[1]), @(_previewTaps[2]), @(_previewTaps[3]) ],

@@ -97,10 +97,10 @@ static const NSTimeInterval kPatience = 90;
     [button tap];
     if ([self within:20 comes:came]) return;
     if (button.exists && button.isHittable && !came()) {
-        [self note:[NSString stringWithFormat:@"LOST TAP on \"%@\", pressing it again", name]];
+        [self note:[NSString stringWithFormat:@"LOST TAP on \"%@\", pressing it again; in the menu %@", name, [self statusNow][@"presses"]]];
         [button tap];
     }
-    XCTAssertTrue([self within:kPatience comes:came], @"\"%@\" was pressed, and nothing came of it; the app %@", name, [self stateOfTheApp]);
+    XCTAssertTrue([self within:kPatience comes:came], @"\"%@\" was pressed, and nothing came of it; the app %@; in the menu %@", name, [self stateOfTheApp], [self statusNow][@"presses"]);
 }
 
 - (void)press:(XCUIElement*)button for:(XCUIElement*)next {
