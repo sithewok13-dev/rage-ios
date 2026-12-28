@@ -485,7 +485,13 @@ void Game::useWeapons(const GameInput& in) {
                     // In a curve.
                     dir = normalize(look - rightFromYaw(yaw_) * 0.18f + Vec3{0, 0, 0.03f});
                 } else {
-                    dir = forwardFromAngles(yaw_, clampf(pitch_ + radians(10), -1.5f, 1.5f));
+                    // In an arc that comes down on what he looks at: a fixed one goes over the heads of those who are near.
+                    TraceHit seen;
+                    BodyHit body;
+                    const Vec3 most = eye + look * def.range;
+                    const Vec3 end = solids_->trace(eye, most, kShotContents, seen) ? seen.position : most;
+                    const float away = length(end - eye) * (bodyOn(eye, end, body, world_->player()) ? body.fraction : 1);
+                    dir = forwardFromAngles(yaw_, clampf(pitch_ + std::min(radians(10), def.gravity * away / (2 * def.speed * def.speed)), -1.5f, 1.5f));
                 }
                 launch(def, world_->player(), from, dir * def.speed, target);
                 log("threw " + throwing_);

@@ -7,6 +7,7 @@
 namespace rage::game {
 namespace {
 
+constexpr float kOffPeople = 0.1f;     // of its speed, for a grenade that hits somebody. Guess
 constexpr float kMostOnFoot = 65;  // health, for a missile and its blast together; chosen, the data say 100 and more
 constexpr float kGravity = 1066;       // as for people
 constexpr float kPlayerWidth = 18;     // thrown things hit the player within this
@@ -287,7 +288,17 @@ bool Projectile::stepGrenade(Game& game, float dt) {
     for (int i = 0; i < 3 && left > 0.01f; ++i) {
         const Vec3 to = at_ + velocity_ * (dt * left);
         TraceHit hit;
-        if (!game.solids().trace(at_, to, kShotContents, hit)) {
+        const bool wall = game.solids().trace(at_, to, kShotContents, hit);
+        // The data has a harm for whom it hits: so it does not fly through people, but falls down before them.
+        if (BodyHit body; thrower_ == game.world().player() && struck_ == kNoEntity)
+            if (const Bandit* const who = game.bodyOn(at_, wall ? hit.position : to, body, thrower_)) {
+                struck_ = who->entity();
+                at_ = lerp(at_, wall ? hit.position : to, body.fraction * 0.9f);
+                velocity_ = {velocity_.x * -kOffPeople, velocity_.y * -kOffPeople, std::min(velocity_.z, 0.0f)};
+                game.sound(def_.bounceSound, at_);
+                break;
+            }
+        if (!wall) {
             at_ = to;
             break;
         }

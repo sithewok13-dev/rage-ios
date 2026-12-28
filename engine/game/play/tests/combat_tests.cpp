@@ -489,6 +489,26 @@ TEST(grenades_bounce_and_go_off) {
     CHECK(r.bandit("near").dead() && !r.bandit("behind").dead());  // the wall is in between
 }
 
+// Thrown at whom one looks at it comes down before his feet, near by as well as further off, and does not fly through him.
+TEST(a_grenade_comes_down_on_whom_one_looks_at) {
+    for (const float away : {250.0f, 400.0f, 500.0f}) {
+        Rig r;
+        stock(r);
+        CHECK(r.start(guy("him", away, 0, carries("weapon/club") + "health = 60;", 1)));
+        ProjectileDef bomb;
+        CHECK(readProjectile(*r.assets.decls, projectileOf(*r.assets.decls, "throwable/bomb"), bomb));
+        CHECK(r.game->give("throwable/bomb") == 1 && r.game->selectThrowable("throwable/bomb"));
+        const Vec3 d = r.bandit("him").chest() - r.game->playerEye();
+        r.game->placePlayer(r.game->playerFeet(), std::atan2(d.y, d.x));
+        r.run(kTick, press(&GameInput::throwItem));
+        for (int i = 0; i < 60 && r.game->flying().empty(); ++i) r.run(kTick);
+        CHECK(r.game->flying().size() == 1);
+        r.run(bomb.fuse - 0.2);
+        CHECK(r.game->flying().size() == 1);
+        if (!r.game->flying().empty()) CHECK_NEAR(r.game->flying()[0].position().x, away, 130);
+    }
+}
+
 // It launches its parts in the middle of its own step, which must not move it away from under itself.
 TEST(a_grenade_may_fall_apart_into_others) {
     Rig r;
