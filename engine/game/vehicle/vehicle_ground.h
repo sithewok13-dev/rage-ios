@@ -17,6 +17,7 @@ struct SphereContact {
     Vec3 normal;      // towards the sphere's side
     float depth = 0;  // how far the sphere is in
     uint32_t surfaceType = 0;
+    bool vehiclesOnly = false;  // nothing is there for anybody else
 };
 
 class VehicleGround {
@@ -32,6 +33,9 @@ public:
         Aabb box;  // in the world
     };
     std::vector<Placed> placed;
+    // For enemies: the gates that they come out of are shut to the outside only, by one face for vehicles alone, which
+    // looks away from the cave. From behind it is not there then.
+    bool comesOut = false;
 
     // The first thing from a to b.
     bool trace(Vec3 a, Vec3 b, TraceHit& hit, uint32_t contents = kVehicleContents) const;

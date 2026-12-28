@@ -19,6 +19,7 @@
 #include <numeric>
 #include <set>
 
+#include "engine/core/memory.h"
 #include "engine/game/town/crafting.h"
 #include "engine/game/town/goods.h"
 #include "engine/game/town/shop.h"
@@ -417,6 +418,10 @@ public:
     }
 
     bool open(std::string& error) {
+        return withMemory([&] { return load(error); }, error);
+    }
+
+    bool load(std::string& error) {
         // What depended on the last level goes before it does.
         bot.reset(), sound.reset(), game.reset(), pages.reset();
         frame = DynamicFrame(), scene = Scene(), decoded.clear(), meter.clear();
@@ -3350,6 +3355,7 @@ int main(int argc, char** argv) {
                 if (what == "save") return s.save(error) || (broke("cannot save"), false);
                 const std::string was = c.map();
                 if (what == "travel") {
+                    if (s.piles) s.printMemory("before " + c.map());
                     c.leave(*s.game);
                     if (!c.write(c.pack(), error)) broke("cannot save on the way");
                 } else if (what == "entrance") {

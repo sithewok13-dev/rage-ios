@@ -47,6 +47,7 @@ void touch(const BcmChunk& c, const BcmPolygon& p, Vec3 centre, float radius, st
     }
     SphereContact k;
     k.surfaceType = c.materials[p.material].surfaceType;
+    k.vehiclesOnly = !(c.materials[p.material].contents & kContentsSolid);
     if (inside) {
         k.point = centre + foot, k.normal = n, k.depth = radius - side;
     } else {
@@ -88,6 +89,7 @@ Aabb VehicleGround::bounds() const {
 
 bool VehicleGround::trace(Vec3 a, Vec3 b, TraceHit& hit, uint32_t contents) const {
     bool found = traceSegment(*world_, a, b, contents, hit);
+    if (found && comesOut && !(hit.contents & kContentsSolid) && contents & kContentsSolid && dot(hit.normal, b - a) > 0) found = traceSegment(*world_, a, b, kContentsSolid, hit);
     if (placed.empty()) return found;
     Aabb box;
     box.add(a), box.add(b);
