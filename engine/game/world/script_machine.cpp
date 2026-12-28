@@ -297,6 +297,7 @@ public:
             for (size_t i = 0; i < told->second.names.size(); ++i) tell(world, t.self, "script " + told->second.names[i], told->second.arguments[i]);
             if (t.wait == Thread::Wait::Order) e->actor->order = Actor::Order::Given;
         }
+        if (!world.resuming()) held_ = false, shade_ = 0;  // what held him there, or was dark, was before he went away
         if (held_) tell(world, world.player(), "hold player", "", 1);
         if (shade_ > 0) tell(world, world.player(), "fade", "0", shade_);
         createAll(world);  // jobs may have brought some while nobody was here

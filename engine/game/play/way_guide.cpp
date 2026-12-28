@@ -35,6 +35,7 @@ constexpr float kOnStretch = 40, kStretchHigh = 48;  // beside, and above or bel
 constexpr float kBesideIt = 80;                 // a parked vehicle
 constexpr float kWalking = 300, kAtCorner = 25; // nobody drives by an arrow this short; and so near he is at a corner
 constexpr float kBeginning = 250;
+constexpr float kMostWalked = 28000;            // in search of a way round a vehicle; of 111 that were found, 108 took less
 constexpr float kClearlyShorter = 0.7f;         // another way has to be, to be shown instead
 
 constexpr float kFromEdge = 28, kEdge = 40;  // so far the way keeps off where it goes down by more than that
@@ -550,19 +551,22 @@ bool WayGuide::wideRound(const Aabb& box, Vec3 a, Vec3 b, bool last, std::vector
             if (const float far = sofar + flat(places[i] - places[at]); !done[i] && passes(places[at], places[i])) open.push({far + flat(b - places[i]), far, at, i});
     };
     leave(0, 0);
-    while (!open.empty()) {
+    // Where nothing leads round it, every leg would be tried in vain, all at once in one step.
+    float left = kMostWalked;
+    const auto walks = [&](Vec3 from, Vec3& to) { return left -= flat(to - from), leg_(from, to); };
+    while (!open.empty() && left > 0) {
         const Leg leg = open.top();
         open.pop();
         const Vec3 from = places[leg.from];
         if (leg.to == places.size()) {
             Vec3 to = flat(b - from) > kBeginning ? lerp(from, b, kBeginning / flat(b - from)) : b;
-            if (!last && !leg_(from, to)) continue;
+            if (!last && !walks(from, to)) continue;
             for (size_t i = leg.from; i != 0; i = before[i]) out.push_back(places[i]);
             std::reverse(out.begin(), out.end());
             return true;
         }
         Vec3 to = places[leg.to];
-        if (done[leg.to] || !leg_(from, to)) continue;
+        if (done[leg.to] || !walks(from, to)) continue;
         places[leg.to].z = to.z, before[leg.to] = leg.from;
         leave(leg.to, leg.sofar);
     }

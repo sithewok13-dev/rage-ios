@@ -734,7 +734,7 @@ private:
     std::unordered_map<EntityId, Bandit*> banditOf_;
     std::mt19937 rng_, looksRng_;
     Phase phase_ = Phase::Playing;
-    uint64_t ticks_ = 0;
+    uint64_t ticks_ = 0, roomAgain_ = 0;
     float rest_ = 0;    // time not simulated yet
     float ahead_ = 1;   // where between the last two steps the picture is
 

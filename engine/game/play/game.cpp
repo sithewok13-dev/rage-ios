@@ -193,7 +193,7 @@ bool Game::start(const GameOptions& options, std::string& error) {
     tuning_.stepHeight = kStepHeight, tuning_.gravity = kGravity, tuning_.walkSpeed = kRunSpeed;
     motion_ = CharacterMotion();
     phase_ = Phase::Playing;
-    ticks_ = 0, rest_ = 0, ahead_ = 1;
+    ticks_ = 0, roomAgain_ = 0, rest_ = 0, ahead_ = 1;
     rising(false, 1);
     kicking_ = sprints_ = false, healWait_ = sprintWait_ = 0;
     pitch_ = kick_ = kickYaw_ = walked_ = stride_ = handsMove_ = healing_ = pushing_ = letGo_ = onEdge_ = hurt_ = hitMark_ = fallSpeed_ = deadFor_ = messageFor_ = fade_ = calmFor_ = muzzleFlash_ = sparedFor_ = 0;
@@ -298,7 +298,11 @@ void Game::placePlayer(Vec3 feet, float yaw) {
 // and beside a lift one of them is the shaft.
 void Game::makeRoom() {
     Vec3 to;
-    if (!solids_->freePlace(Mover::Player, tuning_.capsule, motion_.feet, world_->player(), to)) return;
+    bool stuck = false;
+    if (!solids_->freePlace(Mover::Player, tuning_.capsule, motion_.feet, world_->player(), to, &stuck)) {
+        if (stuck) roomAgain_ = ticks_ + 15;  // it looks at some 200 places, too much for each step on the way
+        return;
+    }
     motion_.feet = before_ = to;
     world_->setTransform(world_->player(), to, playerAxis());
 }
@@ -816,7 +820,7 @@ void Game::step(const GameInput& input) {
     // Under a gate or a lift that comes down.
     if (const Entity* by = world_->get(pressed); by && ticks_ % 6 == 0)
         if (const std::string how = by->fields.text("crushDamage"); !how.empty()) world_->damage(world_->player(), damageOf(*assets_.decls, how), by->id);
-    if ((solids_->appeared() || taken) && playerAlive() && !driving() && !seat_ && ride_.empty()) makeRoom();
+    if ((solids_->appeared() || (taken && ticks_ >= roomAgain_)) && playerAlive() && !driving() && !seat_ && ride_.empty()) makeRoom();
 
     if (ticks_ % 60 == 0) {
         buryDead();

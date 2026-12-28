@@ -30,6 +30,7 @@
 #include "engine/game/race/race_part.h"
 #include "engine/game/play/cli/bot.h"
 #include "engine/game/play/cli/courier.h"
+#include "engine/game/play/cli/monkey.h"
 #include "engine/game/play/cli/on_foot.h"
 #include "engine/game/play/credits.h"
 #include "engine/game/play/game_sound.h"
@@ -69,6 +70,7 @@ const char* kUsage =
     "                 and how many pixels differ\n"
     "  --film SECONDS a picture every so often, film_0000.png and so on\n"
     "  --wav FILE     what it sounds like\n"
+    "  --slow MS      with monkey: tells of steps that take longer\n"
     "  --asks         as in the app, all that its pictures and its menu ask for is asked before the first step and every 7 after\n"
     "  --first again|leave  with --asks: the menu starts a race again, or leaves it, before its first step\n"
     "  --subtitles FILE  what is said, and what the picture shows of it; not together with --wav or --sounds\n"
@@ -200,6 +202,9 @@ const char* kUsage =
     "  trigger ENTITY              as if the level set it off\n"
     "  tear ENTITY PART            a deadly hit there that may tear it off: head, left_lower_arm, ... or all\n"
     "  hurt ENTITY AMOUNT          hurts somebody, nobody knows who did it\n"
+    "  monkey [SECONDS] [wild]     random thumbs on everything, the menu, saving and loading in between, as the app does it; then sees\n"
+    "                              whether the player can still get on. wild: also beside anything in the level. Needs --save, a copy\n"
+    "  commute                     by every way out of the level and back in, the same way: can he move each time?\n"
     "  play [TIMES [MS]]           at the cards, dice, knife or banjo that is open, with a thumb that is off by so much\n"
     "  goon [fresh]                on from the last save, as from the menu; fresh: with a new game and not the same once more\n"
     "  restart                     after a mission that failed: from where it was saved last\n"
@@ -559,6 +564,28 @@ public:
         if (campaign) std::printf(", save %zu", campaign->pack(*game).size());
         std::printf(", %.0f s in the level\n", time());
     }
+
+    // One picture of the app, with all that is asked for in it. 0 seconds: behind the menu, where nothing goes on.
+    void appPicture(float dt, const GameInput& in) {
+        const auto t = std::chrono::steady_clock::now();
+        const double worked = atWork();
+        if (dt > 0) game->update(dt, in);
+        const double ms = atWork() - worked, all = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+        total += ms, ++steps, worst = std::max(worst, ms);
+        if (ms > slow) std::printf("%8.2f  took %.1f ms, %.1f of them at work\n", time(), all, ms);
+        if (dt > 0 && sound) {
+            sound->update(dt, *game);
+            float left[4800], right[4800];
+            sound->mixer().render(left, right, std::min(4800, int(dt * 48000)));
+        }
+        game->draw(frame);
+        if (Screen* s = game->screen(); s && dt > 0) s->page({874, 402});
+        game->picture(), game->hud();
+        if (std::string error; campaign && campaign->keeps() && dt > 0 && !game->leaving() && game->takeSaveWish() && !save(error)) std::printf("FAILED to save: %s\n", error.c_str()), ++broken;
+        flush();
+    }
+    double slow = 1e9;  // milliseconds; longer steps of appPicture are said
+    int broken = 0;
 
     // Where the player fell, what was left, and who was near.
     void fell() {
@@ -1000,6 +1027,7 @@ int main(int argc, char** argv) {
             const std::string v = next();
             s.quality = RenderQuality::of(v == "low" ? EffectLevel::Low : v == "medium" ? EffectLevel::Medium : EffectLevel::High);
         } else if (o == "--asks") s.asks = true;
+        else if (o == "--slow") s.slow = std::atof(next());
         else if (o == "--first") s.first = next(), s.asks = true;
         else if (o == "--wav") s.wav = next();
         else if (o == "--sounds") s.table = next();
@@ -2801,6 +2829,49 @@ int main(int argc, char** argv) {
         } else if (c == "restart") {
             if (!s.game->failed()) fail("restart: nothing failed");
             else if (!s.campaign || !s.campaign->resume(error) || !s.begin(error, true)) return std::fprintf(stderr, "restart: %s\n", error.c_str()), 1;
+        } else if (c == "monkey" || c == "commute") {
+            // For so many seconds; "wild": also beside things that it did not walk to.
+            const double seconds = c == "monkey" ? double(number(60)) : 0;
+            const bool wild = at < todo.size() && todo[at] == "wild" && ++at;
+            const uint32_t seed = s.options.seed * 1000003u + uint32_t(at);
+            if (!s.campaign || saveFile.empty()) {
+                fail("monkey: only in the campaign, with --save");
+                continue;
+            }
+            const auto broke = [&](const std::string& what) { std::printf("%8.2f  MONKEY %s: %s\n", s.time(), what.c_str(), error.c_str()), ++s.broken, std::fflush(stdout); };
+            Monkey::Host host;
+            host.game = [&]() -> Game& { return *s.game; };
+            host.bot = [&]() -> Bot& { return *s.bot; };
+            host.picture = [&](float dt, const GameInput& in) { s.appPicture(dt, in); };
+            host.say = [&](const std::string& what) { std::printf("%8.2f  %s\n", s.time(), what.c_str()); };
+            host.menu = [&](const std::string& what) {
+                Campaign& c = *s.campaign;
+                if (what == "picture") return s.shot("monkey"), s.pictures;
+                if (what == "save") return s.save(error) || (broke("cannot save"), false);
+                const std::string was = c.map();
+                if (what == "travel") {
+                    c.leave(*s.game);
+                    if (!c.write(c.pack(), error)) broke("cannot save on the way");
+                } else if (what == "entrance") {
+                    const std::vector<std::string> files = c.entranceFiles();
+                    SaveInfo info;
+                    if (files.empty() || files[0].empty() || !c.saved(info, error, files[0])) return false;
+                    if (!c.goBack(files[0], error)) return broke("cannot go back"), false;
+                } else {
+                    SaveInfo info;
+                    if (!c.saved(info, error)) return false;
+                    if (!c.resume(error)) return broke("cannot go on from the save"), false;
+                }
+                if (what == "anew") s.forget();
+                if (!s.begin(error, what != "travel" && c.map() == was && c.fits(s.assets))) broke("cannot begin " + c.map()), std::exit(4);
+                std::printf("          in %s, %s\n", c.map().c_str(), what.c_str());
+                return true;
+            };
+            if (SaveInfo info; !s.campaign->saved(info, error)) s.save(error);  // so that there is one to go back to
+            std::printf("%8.2f  monkey %u%s\n", s.time(), seed, wild ? ", wild" : "");
+            Monkey monkey(host, seed, wild);
+            failures += (c == "monkey" ? monkey.play(seconds) : monkey.commute()) + std::exchange(s.broken, 0);
+            std::printf("%8.2f  the monkey is done\n", s.time());
         } else if (c == "goon") {
             // As the menu does it: on from the last save, in the level that is still there. "fresh": with nothing left of before.
             const std::string was = s.campaign ? s.campaign->map() : "";
